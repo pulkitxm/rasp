@@ -38,7 +38,7 @@ var unused = 1;
 let count = 0;
 if (count == null) {}
 if (count === count) {}
-console.log(typeof count === "strng");
+console.log(typeof count === "bool");
 eval("1");
 const list = new Array(3);
 if (list.indexOf(1) !== -1) {}
@@ -263,6 +263,7 @@ fn normalize(text: &[u8], root: &Path) -> String {
             } else {
                 line.replace("oxlint", "<bin>")
                     .replace("rasp lint", "<bin>")
+                    .replace("<bin>.exe", "<bin>")
             }
         })
         .collect::<Vec<_>>()
