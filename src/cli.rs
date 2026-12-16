@@ -1,5 +1,5 @@
 use std::collections::HashSet;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -88,20 +88,100 @@ enum Command {
     Loc(LocArgs),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, clap::ValueEnum)]
+pub(crate) enum LogLevel {
+    Silent,
+    Error,
+    Warn,
+    Log,
+    Debug,
+}
+
 #[derive(Debug, Args, Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent CLI flags map naturally to bools"
+)]
 pub(crate) struct FmtArgs {
     #[arg(help = "Files or directories to format, defaults to the project root")]
     paths: Vec<PathBuf>,
     #[arg(long, help = "Report unformatted files without writing them")]
     check: bool,
+    #[arg(
+        long,
+        help = "Print a unified diff of every change without writing files"
+    )]
+    diff: bool,
+    #[arg(
+        long,
+        short = 'l',
+        help = "Print only the paths of unformatted files, without writing them"
+    )]
+    list_different: bool,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "Format stdin as if it were the file at PATH and print the result"
+    )]
+    stdin_filepath: Option<PathBuf>,
+    #[arg(long, value_name = "START:END", value_parser = parse_line_range, help = "Only change lines START to END (1-based, inclusive) of a single file or stdin")]
+    range: Option<(usize, usize)>,
+    #[arg(
+        long,
+        value_name = "BYTE",
+        requires = "range_end",
+        conflicts_with = "range",
+        help = "Only change the lines from this byte offset of a single file or stdin"
+    )]
+    range_start: Option<usize>,
+    #[arg(
+        long,
+        value_name = "BYTE",
+        requires = "range_start",
+        help = "Only change the lines up to this byte offset"
+    )]
+    range_end: Option<usize>,
     #[arg(long, num_args = 0..=1, default_missing_value = "HEAD", value_name = "REF", help = "Only format files changed since REF (default HEAD) plus untracked files")]
     changed: Option<String>,
     #[arg(long, help = "Only format files staged in git")]
     staged: bool,
-    #[arg(long, help = "Path to a rasp.toml")]
+    #[arg(
+        long,
+        help = "Path to a rasp.toml, or to a Prettier or Biome config that applies to every file"
+    )]
     config: Option<PathBuf>,
+    #[arg(
+        long,
+        conflicts_with = "config",
+        help = "Ignore rasp.toml [fmt], Prettier, Biome and EditorConfig settings and use the defaults"
+    )]
+    no_config: bool,
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "Ignore files listed in this gitignore-style file, repeatable (default .prettierignore)"
+    )]
+    ignore_path: Vec<PathBuf>,
+    #[arg(long, value_enum, default_value = "log", help = "How much to print")]
+    log_level: LogLevel,
     #[arg(long, short, help = "Print only the summary line")]
     quiet: bool,
+}
+
+fn parse_line_range(value: &str) -> Result<(usize, usize), String> {
+    let (start, end) = value
+        .split_once(':')
+        .ok_or_else(|| "expected START:END".to_owned())?;
+    let start: usize = start
+        .parse()
+        .map_err(|_| format!("invalid start line `{start}`"))?;
+    let end: usize = end
+        .parse()
+        .map_err(|_| format!("invalid end line `{end}`"))?;
+    if start == 0 || end < start {
+        return Err("lines are 1-based and END must not be before START".to_owned());
+    }
+    Ok((start, end))
 }
 
 #[derive(Debug, Args, Clone)]
@@ -308,13 +388,58 @@ fn diagnose(args: &CheckArgs, label: &str, run: Engine) -> Result<ExitCode> {
 }
 
 fn format_files(args: &FmtArgs) -> Result<ExitCode> {
+    let formatter_config = args
+        .config
+        .as_deref()
+        .filter(|path| path.file_name().and_then(|n| n.to_str()) != Some("rasp.toml"));
+    let rasp_config = args
+        .config
+        .as_deref()
+        .filter(|_| formatter_config.is_none());
     let scope = scope(
-        args.config.as_deref(),
+        rasp_config,
         &args.paths,
         args.staged,
         args.changed.as_deref(),
     )?;
-    let spinner = Spinner::start("formatting files", !args.quiet);
+    let discovery = if args.no_config {
+        fmt::Discovery::Off
+    } else if let Some(path) = formatter_config {
+        let path = std::env::current_dir()?.join(path);
+        fmt::Discovery::Fixed(fmt::Resolver::explicit(&path)?)
+    } else {
+        fmt::Discovery::Auto
+    };
+    let resolver =
+        fmt::Resolver::new(&scope.root, &scope.config.fmt, discovery, &args.ignore_path)?;
+    let range = match (args.range, args.range_start, args.range_end) {
+        (Some((start, end)), _, _) => Some(fmt::Span::Lines(start, end)),
+        (None, Some(start), Some(end)) => Some(fmt::Span::Bytes(start, end)),
+        _ => None,
+    };
+    let level = if args.quiet {
+        args.log_level.min(LogLevel::Error)
+    } else {
+        args.log_level
+    };
+    if let Some(path) = &args.stdin_filepath {
+        return format_stdin(args, &resolver, &scope.root, path, range, level);
+    }
+    let single_file = matches!(scope.paths.as_slice(), [only] if only.is_file());
+    if range.is_some() && !single_file {
+        anyhow::bail!("--range needs exactly one file or --stdin-filepath");
+    }
+    let dry = args.check || args.diff || args.list_different;
+    let mode = fmt::Mode {
+        write: !dry,
+        diff: args.diff,
+        range,
+        trace: level >= LogLevel::Debug,
+    };
+    let spinner = Spinner::start(
+        "formatting files",
+        level >= LogLevel::Log && !args.list_different,
+    );
     let request = Request {
         root: &scope.root,
         config: &scope.config,
@@ -323,12 +448,114 @@ fn format_files(args: &FmtArgs) -> Result<ExitCode> {
         fix: false,
         rule_filter: Vec::new(),
     };
-    let report = fmt::run(&request, !args.check, &|done| spinner.files(done))?;
+    let report = fmt::run(&request, &resolver, &mode, &|done| spinner.files(done))?;
     spinner.finish();
     let mut out = std::io::stdout().lock();
-    output::fmt_report(&mut out, &report, args.check, args.quiet, Style::stdout())?;
-    let failed = !report.failed.is_empty() || (args.check && !report.changed.is_empty());
+    let mut err = std::io::stderr().lock();
+    if level >= LogLevel::Warn {
+        for note in &report.notes {
+            writeln!(err, "warning: {note}")?;
+        }
+    }
+    if level >= LogLevel::Debug {
+        for (path, source) in &report.sources {
+            writeln!(err, "debug: {path} uses {source}")?;
+        }
+    }
+    if args.list_different {
+        for changed in &report.changed {
+            writeln!(out, "{}", changed.path)?;
+        }
+        if level >= LogLevel::Error {
+            for failed in &report.failed {
+                writeln!(err, "error: {}: {}", failed.path, failed.message)?;
+            }
+        }
+    } else if args.diff {
+        for changed in &report.changed {
+            if let Some(diff) = &changed.diff {
+                write!(out, "{diff}")?;
+            }
+        }
+        if level >= LogLevel::Error {
+            output::fmt_report(
+                &mut out,
+                &report,
+                true,
+                level < LogLevel::Log,
+                Style::stdout(),
+            )?;
+        }
+    } else if level >= LogLevel::Error {
+        output::fmt_report(
+            &mut out,
+            &report,
+            dry,
+            level < LogLevel::Log,
+            Style::stdout(),
+        )?;
+    }
+    let failed = !report.failed.is_empty() || (dry && !report.changed.is_empty());
     Ok(if failed {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
+fn format_stdin(
+    args: &FmtArgs,
+    resolver: &fmt::Resolver,
+    root: &Path,
+    path: &Path,
+    range: Option<fmt::Span>,
+    level: LogLevel,
+) -> Result<ExitCode> {
+    let mut text = String::new();
+    _ = std::io::stdin().read_to_string(&mut text)?;
+    let absolute = std::env::current_dir()?.join(path);
+    let rel = engine::relative(root, &absolute);
+    let formatted = if resolver.ignored(&absolute) {
+        None
+    } else {
+        match fmt::format_file(resolver, &absolute, &rel, &text, range) {
+            Ok(formatted) => formatted,
+            Err(error) => {
+                if level >= LogLevel::Error {
+                    writeln!(
+                        std::io::stderr().lock(),
+                        "error: {}: {error:#}",
+                        path.display()
+                    )?;
+                }
+                return Ok(ExitCode::from(2));
+            }
+        }
+    };
+    let formatted = formatted.unwrap_or_else(|| text.clone());
+    if level >= LogLevel::Warn {
+        let mut err = std::io::stderr().lock();
+        for note in resolver.notes() {
+            writeln!(err, "warning: {note}")?;
+        }
+    }
+    let differs = formatted != text;
+    let mut out = std::io::stdout().lock();
+    if args.list_different {
+        if differs {
+            writeln!(out, "{}", path.display())?;
+        }
+    } else if args.diff {
+        write!(out, "{}", fmt::unified_diff(&rel, &text, &formatted))?;
+    } else if args.check {
+        if differs && level >= LogLevel::Log {
+            writeln!(out, "{} is not formatted", path.display())?;
+        }
+    } else {
+        out.write_all(formatted.as_bytes())?;
+    }
+    let dry = args.check || args.diff || args.list_different;
+    Ok(if dry && differs {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
