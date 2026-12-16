@@ -161,6 +161,8 @@ function checkedByBiome(tools, dir, file) {
   return result.status === 0 ? file.text : undefined;
 }
 
+const print = (line) => process.stdout.write(`${line}\n`);
+
 const tools = ensureTools();
 const files = corpus();
 const prettierResult = await prettierParity(tools, files);
@@ -172,14 +174,14 @@ const report = {
   againstPrettier: prettierResult.table,
   againstBiome: biomeResult?.table,
 };
-console.log("language     files  matched  percent   (vs prettier)");
+print("language     files  matched  percent   (vs prettier)");
 for (const [language, row] of Object.entries(prettierResult.table)) {
-  console.log(`${language.padEnd(12)} ${String(row.files).padStart(5)}  ${String(row.matched).padStart(7)}  ${String(row.percent).padStart(6)}%`);
+  print(`${language.padEnd(12)} ${String(row.files).padStart(5)}  ${String(row.matched).padStart(7)}  ${String(row.percent).padStart(6)}%`);
 }
 if (biomeResult) {
-  console.log("language     files  matched  percent   (vs biome)");
+  print("language     files  matched  percent   (vs biome)");
   for (const [language, row] of Object.entries(biomeResult.table)) {
-    console.log(`${language.padEnd(12)} ${String(row.files).padStart(5)}  ${String(row.matched).padStart(7)}  ${String(row.percent).padStart(6)}%`);
+    print(`${language.padEnd(12)} ${String(row.files).padStart(5)}  ${String(row.matched).padStart(7)}  ${String(row.percent).padStart(6)}%`);
   }
 }
 writeFileSync(join(work, "mismatches.txt"), [...prettierResult.mismatches.map((m) => `prettier ${m}`), ...(biomeResult?.mismatches ?? []).map((m) => `biome ${m}`)].join("\n"));
