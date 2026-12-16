@@ -142,9 +142,10 @@ fn json(path: &Utf8Path, options: &Options, text: &str) -> Result<String> {
     use biome_json_parser::JsonParserOptions;
 
     let source = JsonFileSource::try_from(path).unwrap_or_else(|_| JsonFileSource::json());
-    let mut parser = JsonParserOptions::default();
-    parser.allow_comments = source.allow_comments();
-    parser.allow_trailing_commas = source.allow_trailing_commas();
+    let parser = JsonParserOptions {
+        allow_comments: source.allow_comments(),
+        allow_trailing_commas: source.allow_trailing_commas(),
+    };
     let parsed = biome_json_parser::parse_json(text, parser);
     if parsed.has_errors() {
         bail!("biome could not parse {path}");
