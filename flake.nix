@@ -39,7 +39,7 @@
       packages = forEach (
         pkgs:
         let
-          toolchain = pkgs.rust-bin.stable.${manifest.rust-version}.minimal;
+          toolchain = pkgs.rust-bin.stable.latest.minimal;
           rustPlatform = pkgs.makeRustPlatform {
             cargo = toolchain;
             rustc = toolchain;
