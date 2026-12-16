@@ -11,10 +11,10 @@ const rows: Row[] = reference.demo.flatMap((step, index) => [
 ---
 <figure class="term" aria-label="A recorded rasp run on a sample project">
   <div class="term-bar"><i></i><i></i><i></i><span>~/shop</span></div>
-  <pre><code>{rows.map((row, i) =>
+  <pre><code style={`--rows:${rows.length}`}>{rows.map((row) =>
     row.kind === "prompt" ? (
-      <span class="line" style={`--i:${i}`}><span class="prompt">$ </span><span class="typed" style={`--i:${i};--n:${row.command.length}`}>{row.command}</span></span>
+      <span class="line"><span class="prompt">$ </span>{row.command}</span>
     ) : (
-      <span class="line" style={`--i:${i}`}>{row.segments.map((segment) => <span class={segment.classes.join(" ") || undefined}>{segment.text}</span>)}</span>
+      <span class="line">{row.segments.map((segment) => <span class={segment.classes.join(" ") || undefined}>{segment.text}</span>)}</span>
     ))}</code></pre>
 </figure>
