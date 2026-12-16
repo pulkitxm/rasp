@@ -60,8 +60,12 @@ fn grep_respects_raspignore_with_ripgrep_output() {
     assert_eq!(invalid.status.code(), Some(2), "error exit code");
 }
 
+fn slashed(output: &Output) -> String {
+    stdout(output).replace('\\', "/")
+}
+
 fn sorted_lines(output: &Output) -> Vec<String> {
-    let mut lines: Vec<String> = stdout(output).lines().map(str::to_owned).collect();
+    let mut lines: Vec<String> = slashed(output).lines().map(str::to_owned).collect();
     lines.sort_unstable();
     lines
 }
@@ -88,7 +92,7 @@ fn files_lists_by_name_and_type() {
         ["node_modules/", "node_modules/pkg/", "src/"],
         "directories"
     );
-    let hidden = stdout(&rasp(dir.path(), &["files", "secret", "--hidden"]));
+    let hidden = slashed(&rasp(dir.path(), &["files", "secret", "--hidden"]));
     assert_eq!(hidden, ".hidden/secret.txt\n", "hidden files");
 }
 
@@ -113,9 +117,9 @@ fn loc_counts_per_language() {
 #[test]
 fn files_glob_and_file_type() {
     let dir = fixture();
-    let globbed = stdout(&rasp(dir.path(), &["files", "-g", "*.py"]));
+    let globbed = slashed(&rasp(dir.path(), &["files", "-g", "*.py"]));
     assert_eq!(globbed, "src/util.py\n", "glob: {globbed}");
-    let only_files = stdout(&rasp(dir.path(), &["files", "--type", "f", "^ma"]));
+    let only_files = slashed(&rasp(dir.path(), &["files", "--type", "f", "^ma"]));
     assert_eq!(only_files, "src/main.rs\n", "type f: {only_files}");
     let none = rasp(dir.path(), &["files", "nothing-here"]);
     assert_eq!(
