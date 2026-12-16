@@ -1,0 +1,29 @@
+[package]
+name = "rasp-oxc-language-server"
+version = "1.41.0"
+edition = "2024"
+description = "The oxc language server core, vendored from oxc for rasp"
+repository = "https://github.com/pulkitxm/rasp"
+license = "MIT"
+rust-version = "1.98"
+authors = ["Boshen <boshenc@gmail.com>", "Oxc contributors"]
+keywords = ["javascript", "typescript", "linter", "oxc"]
+categories = ["development-tools"]
+
+[lib]
+name = "oxc_language_server"
+path = "src/lib.rs"
+test = false
+doctest = false
+
+[dependencies]
+cow-utils = { version = "0.1.3" }
+futures-util = { version = "0.3.32" }
+papaya = { version = "0.2.5", default-features = false }
+percent-encoding = { version = "2.3.2" }
+tracing = { version = "0.1.44" }
+rustc-hash = { version = "2" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1" }
+tokio = { version = "1.52.3", default-features = false, features = ["io-std", "macros", "rt-multi-thread"] }
+tower-lsp-server = { version = "0.24.0-rc.1", features = ["url-url"] }

@@ -1,0 +1,28 @@
+[package]
+name = "rasp-oxc-macros"
+version = "1.98.0"
+edition = "2024"
+description = "Procedural macros of the oxc linter, vendored from oxc for rasp"
+repository = "https://github.com/pulkitxm/rasp"
+license = "MIT"
+rust-version = "1.98"
+authors = ["Boshen <boshenc@gmail.com>", "Oxc contributors"]
+keywords = ["javascript", "typescript", "linter", "oxc"]
+categories = ["development-tools"]
+
+[lib]
+name = "oxc_macros"
+path = "src/lib.rs"
+proc-macro = true
+test = false
+doctest = false
+
+[dependencies]
+convert_case = { version = "0.12.0" }
+itertools = { version = "0.16.0" }
+proc-macro2 = { version = "1" }
+quote = { version = "1" }
+syn = { version = "3", default-features = false, features = ["derive", "parsing", "printing", "proc-macro"] }
+
+[features]
+ruledocs = []
