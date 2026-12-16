@@ -49,7 +49,6 @@ pub(crate) struct Config {
 
     pub(crate) ls_colors: Option<LsColors>,
 
-    #[cfg_attr(not(unix), expect(dead_code, reason = "only read on unix"))]
     pub(crate) interactive_terminal: bool,
 
     pub(crate) file_types: Option<FileTypes>,

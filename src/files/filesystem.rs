@@ -61,7 +61,7 @@ fn strip_verbatim_prefix(path: &Path) -> PathBuf {
     if has_root {
         let _ = components.next();
     }
-    if components.as_path().is_empty() {
+    if components.as_path().as_os_str().is_empty() {
         return PathBuf::from(base);
     }
     Path::new(&base).join(components)
@@ -89,7 +89,7 @@ pub(crate) fn is_block_device(ft: fs::FileType) -> bool {
 }
 
 #[cfg(windows)]
-pub(crate) fn is_block_device(_: fs::FileType) -> bool {
+pub(crate) const fn is_block_device(_: fs::FileType) -> bool {
     false
 }
 
@@ -99,7 +99,7 @@ pub(crate) fn is_char_device(ft: fs::FileType) -> bool {
 }
 
 #[cfg(windows)]
-pub(crate) fn is_char_device(_: fs::FileType) -> bool {
+pub(crate) const fn is_char_device(_: fs::FileType) -> bool {
     false
 }
 
@@ -109,7 +109,7 @@ pub(crate) fn is_socket(ft: fs::FileType) -> bool {
 }
 
 #[cfg(windows)]
-pub(crate) fn is_socket(_: fs::FileType) -> bool {
+pub(crate) const fn is_socket(_: fs::FileType) -> bool {
     false
 }
 
@@ -119,7 +119,7 @@ pub(crate) fn is_pipe(ft: fs::FileType) -> bool {
 }
 
 #[cfg(windows)]
-pub(crate) fn is_pipe(_: fs::FileType) -> bool {
+pub(crate) const fn is_pipe(_: fs::FileType) -> bool {
     false
 }
 
@@ -182,10 +182,7 @@ mod windows_tests {
             strip_verbatim_prefix(Path::new(r"\\?\C:\")),
             Path::new(r"C:\")
         );
-        assert_eq!(
-            strip_verbatim_prefix(Path::new(r"\\?\C:")),
-            Path::new(r"C:")
-        );
+        assert_eq!(strip_verbatim_prefix(Path::new(r"\\?\C:")), Path::new("C:"));
     }
 
     #[test]
@@ -231,7 +228,7 @@ mod windows_tests {
             r"C:\foo\bar",
             r"\\server\share\foo",
             r"\\.\COM1",
-            r"C:",
+            "C:",
             r"foo\bar",
         ] {
             assert_eq!(strip_verbatim_prefix(Path::new(path)), Path::new(path));

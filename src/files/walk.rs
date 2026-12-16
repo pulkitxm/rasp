@@ -559,7 +559,7 @@ fn accepts(entry: &DirEntry, patterns: &Patterns, config: &Config) -> bool {
                 config
                     .time_constraints
                     .iter()
-                    .all(|tf| tf.applies_to(&modified))
+                    .all(|tf| tf.applies_to(modified))
             });
         if !matched {
             return false;

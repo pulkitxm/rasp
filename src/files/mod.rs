@@ -125,7 +125,8 @@ fn ensure_single_search_pattern_is_not_a_path(pattern: &str) -> Result<()> {
     #[cfg(windows)]
     {
         should_warn = should_warn
-            || (pattern.contains(std::path::MAIN_SEPARATOR) && Path::new(pattern).is_dir());
+            || (pattern.contains(std::path::MAIN_SEPARATOR)
+                && std::path::Path::new(pattern).is_dir());
     }
 
     if should_warn {
@@ -185,7 +186,7 @@ fn construct_config(mut opts: FilesArgs) -> Result<Config> {
 
     #[cfg(windows)]
     let ansi_colors_support =
-        nu_ansi_term::enable_ansi_support().is_ok() || std::env::var_os("TERM").is_some();
+        nu_ansi_term::enable_ansi_support().is_ok() || env::var_os("TERM").is_some();
     #[cfg(not(windows))]
     let ansi_colors_support = true;
 
@@ -290,7 +291,6 @@ fn extract_command(opts: &mut FilesArgs, colored_output: bool) -> Result<Option<
 }
 
 fn determine_ls_command(colored_output: bool) -> Result<Vec<&'static str>> {
-    #[cfg_attr(windows, expect(unused, reason = "only some platforms use GNU ls"))]
     let gnu_ls = |command_name| {
         let color_arg = if colored_output {
             "--color=always"

@@ -52,10 +52,10 @@ impl TimeFilter {
         Self::from_str(s).map(TimeFilter::After)
     }
 
-    pub(crate) fn applies_to(&self, t: &SystemTime) -> bool {
+    pub(crate) fn applies_to(&self, t: SystemTime) -> bool {
         match self {
-            Self::Before(limit) => t < limit,
-            Self::After(limit) => t > limit,
+            Self::Before(limit) => t < *limit,
+            Self::After(limit) => t > *limit,
         }
     }
 }
@@ -100,41 +100,33 @@ mod tests {
         );
         let mut ref_time = test_time.timestamp();
 
-        assert!(TimeFilter::after("1min").unwrap().applies_to(&ref_time));
-        assert!(!TimeFilter::before("1min").unwrap().applies_to(&ref_time));
+        assert!(TimeFilter::after("1min").unwrap().applies_to(ref_time));
+        assert!(!TimeFilter::before("1min").unwrap().applies_to(ref_time));
 
         let t1m_ago = ref_time - Duration::from_secs(60);
-        assert!(!TimeFilter::after("30sec").unwrap().applies_to(&t1m_ago));
-        assert!(TimeFilter::after("2min").unwrap().applies_to(&t1m_ago));
+        assert!(!TimeFilter::after("30sec").unwrap().applies_to(t1m_ago));
+        assert!(TimeFilter::after("2min").unwrap().applies_to(t1m_ago));
 
-        assert!(TimeFilter::before("30sec").unwrap().applies_to(&t1m_ago));
-        assert!(!TimeFilter::before("2min").unwrap().applies_to(&t1m_ago));
+        assert!(TimeFilter::before("30sec").unwrap().applies_to(t1m_ago));
+        assert!(!TimeFilter::before("2min").unwrap().applies_to(t1m_ago));
 
         let t10s_before = "2010-10-10 10:10:00";
         assert!(
             !TimeFilter::before(t10s_before)
                 .unwrap()
-                .applies_to(&ref_time)
+                .applies_to(ref_time)
         );
-        assert!(
-            TimeFilter::before(t10s_before)
-                .unwrap()
-                .applies_to(&t1m_ago)
-        );
+        assert!(TimeFilter::before(t10s_before).unwrap().applies_to(t1m_ago));
 
-        assert!(
-            TimeFilter::after(t10s_before)
-                .unwrap()
-                .applies_to(&ref_time)
-        );
-        assert!(!TimeFilter::after(t10s_before).unwrap().applies_to(&t1m_ago));
+        assert!(TimeFilter::after(t10s_before).unwrap().applies_to(ref_time));
+        assert!(!TimeFilter::after(t10s_before).unwrap().applies_to(t1m_ago));
 
         let same_day = "2010-10-10";
-        assert!(!TimeFilter::before(same_day).unwrap().applies_to(&ref_time));
-        assert!(!TimeFilter::before(same_day).unwrap().applies_to(&t1m_ago));
+        assert!(!TimeFilter::before(same_day).unwrap().applies_to(ref_time));
+        assert!(!TimeFilter::before(same_day).unwrap().applies_to(t1m_ago));
 
-        assert!(TimeFilter::after(same_day).unwrap().applies_to(&ref_time));
-        assert!(TimeFilter::after(same_day).unwrap().applies_to(&t1m_ago));
+        assert!(TimeFilter::after(same_day).unwrap().applies_to(ref_time));
+        assert!(TimeFilter::after(same_day).unwrap().applies_to(t1m_ago));
 
         test_time.set(
             "2010-10-10T10:10:10+00:00"
@@ -148,20 +140,12 @@ mod tests {
         assert!(
             !TimeFilter::before(t10s_before)
                 .unwrap()
-                .applies_to(&ref_time)
+                .applies_to(ref_time)
         );
-        assert!(
-            TimeFilter::before(t10s_before)
-                .unwrap()
-                .applies_to(&t1m_ago)
-        );
+        assert!(TimeFilter::before(t10s_before).unwrap().applies_to(t1m_ago));
 
-        assert!(
-            TimeFilter::after(t10s_before)
-                .unwrap()
-                .applies_to(&ref_time)
-        );
-        assert!(!TimeFilter::after(t10s_before).unwrap().applies_to(&t1m_ago));
+        assert!(TimeFilter::after(t10s_before).unwrap().applies_to(ref_time));
+        assert!(!TimeFilter::after(t10s_before).unwrap().applies_to(t1m_ago));
 
         let ref_timestamp = 1_707_723_412_u64;
         test_time.set(
@@ -177,22 +161,22 @@ mod tests {
         assert!(
             TimeFilter::before(&format!("@{ref_timestamp}"))
                 .unwrap()
-                .applies_to(&t1m_ago)
+                .applies_to(t1m_ago)
         );
         assert!(
             !TimeFilter::before(&format!("@{ref_timestamp}"))
                 .unwrap()
-                .applies_to(&t1s_later)
+                .applies_to(t1s_later)
         );
         assert!(
             !TimeFilter::after(&format!("@{ref_timestamp}"))
                 .unwrap()
-                .applies_to(&t1m_ago)
+                .applies_to(t1m_ago)
         );
         assert!(
             TimeFilter::after(&format!("@{ref_timestamp}"))
                 .unwrap()
-                .applies_to(&t1s_later)
+                .applies_to(t1s_later)
         );
     }
 
