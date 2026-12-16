@@ -82,3 +82,32 @@ fn loc_counts_per_language() {
     assert_eq!(rust["blanks"], 1, "rust blanks: {out}");
     assert_eq!(value["total"]["files"], 2, "total files: {out}");
 }
+
+#[test]
+fn grep_word_count_and_json_modes() {
+    let dir = fixture();
+    std::fs::write(dir.path().join("src/words.txt"), "needles\nneedle needle\n").unwrap();
+    let counts = stdout(&rasp(
+        dir.path(),
+        &["grep", "-c", "-w", "needle", "-g", "*.txt"],
+    ));
+    assert_eq!(counts, "src/words.txt:1\n", "word count: {counts}");
+    let loose = stdout(&rasp(dir.path(), &["grep", "-c", "needle", "-g", "*.txt"]));
+    assert_eq!(loose, "src/words.txt:2\n", "substring count: {loose}");
+    let json = stdout(&rasp(dir.path(), &["grep", "--json", "-F", "needle = 2"]));
+    let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(value[0]["path"], "src/util.py", "json path: {json}");
+    assert_eq!(value[0]["matches"][0]["line"], 2, "json line: {json}");
+    assert_eq!(value[0]["matches"][0]["column"], 1, "json column: {json}");
+}
+
+#[test]
+fn files_glob_and_file_type() {
+    let dir = fixture();
+    let globbed = stdout(&rasp(dir.path(), &["files", "-g", "*.py"]));
+    assert_eq!(globbed, "src/util.py\n", "glob: {globbed}");
+    let only_files = stdout(&rasp(dir.path(), &["files", "--type", "f", "^ma"]));
+    assert_eq!(only_files, "src/main.rs\n", "type f: {only_files}");
+    let none = rasp(dir.path(), &["files", "nothing-here"]);
+    assert_eq!(none.status.code(), Some(1), "no match exit code");
+}
