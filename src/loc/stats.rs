@@ -102,7 +102,9 @@ impl Language {
         self.blanks += other.blanks;
         self.code += other.code;
         self.reports.append(&mut other.reports);
-        self.children.append(&mut other.children);
+        for (lang, mut reports) in std::mem::take(&mut other.children) {
+            self.children.entry(lang).or_default().append(&mut reports);
+        }
         self.inaccurate |= other.inaccurate;
     }
 }

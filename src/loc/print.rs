@@ -355,13 +355,7 @@ impl<W: Write> Printer<W> {
 }
 
 fn display_width(text: &str) -> usize {
-    text.chars()
-        .map(|c| match c {
-            '\u{200b}' => 0,
-            c if u32::from(c) >= 0x1_F000 => 2,
-            _ => 1,
-        })
-        .sum()
+    text.chars().count()
 }
 
 fn pad(text: &str, width: usize) -> String {

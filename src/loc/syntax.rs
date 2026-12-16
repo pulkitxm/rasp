@@ -51,6 +51,7 @@ struct Matchers {
     important: AhoCorasick,
     fortran: bool,
     family: Family,
+    interesting: Option<[bool; 256]>,
 }
 
 fn family(key: &str) -> Family {
@@ -61,6 +62,40 @@ fn family(key: &str) -> Family {
         "Html" | "RubyHtml" | "Svelte" | "Vue" | "GlimmerJs" | "GlimmerTs" => Family::Html,
         _ => Family::Plain,
     }
+}
+
+fn token_starts(def: &Definition, family: Family) -> Option<[bool; 256]> {
+    let pairs = def
+        .multi_line_comments
+        .iter()
+        .chain(def.nested_comments)
+        .chain(def.quotes)
+        .chain(def.verbatim_quotes)
+        .chain(def.doc_quotes)
+        .flat_map(|(open, close)| [*open, *close]);
+    let triggers: &[&str] = match family {
+        Family::Plain => &[],
+        Family::Markdown => &["`"],
+        Family::LinguaFranca => &["{"],
+        Family::Html => &["<"],
+        Family::Rust => &["/", " ", "\t", "\n", "\x0b", "\x0c", "\r"],
+    };
+    let mut table = [false; 256];
+    for token in def
+        .line_comments
+        .iter()
+        .copied()
+        .chain(pairs)
+        .chain(["\\"])
+        .chain(triggers.iter().copied())
+    {
+        let first = *token.as_bytes().first()?;
+        if first.is_ascii_whitespace() && family != Family::Rust {
+            return None;
+        }
+        *table.get_mut(usize::from(first))? = true;
+    }
+    Some(table)
 }
 
 fn build_matchers(lang: Lang) -> Option<Matchers> {
@@ -74,6 +109,7 @@ fn build_matchers(lang: Lang) -> Option<Matchers> {
         important,
         fortran: matches!(def.key, "FortranModern" | "FortranLegacy"),
         family: family(def.key),
+        interesting: token_starts(def, family(def.key)),
     })
 }
 
@@ -303,15 +339,25 @@ impl Syntax {
         })
     }
 
+    fn next_interesting(&self, lines: &[u8], from: usize, end: usize) -> Option<usize> {
+        let Some(table) = &self.m.interesting else {
+            return Some(from);
+        };
+        span(lines, from, end)
+            .iter()
+            .position(|b| table.get(usize::from(*b)).copied().unwrap_or(true))
+            .map(|offset| from + offset)
+    }
+
     fn multi_line(&mut self, lines: &[u8], start: usize, end: usize) -> Analysis {
         let mut ended_with_comments = false;
-        let mut skip = 0;
         let cache = Cache::build(self.m.family, lines, start, end);
-        for i in start..end {
-            if skip != 0 {
-                skip -= 1;
-                continue;
-            }
+        let mut i = start;
+        while i < end {
+            let Some(next) = self.next_interesting(lines, i, end) else {
+                break;
+            };
+            i = next;
             let window = tail(lines, i);
             if is_blank(window) {
                 break;
@@ -322,10 +368,11 @@ impl Syntax {
                 .or_else(|| self.end_of_multi_line(window))
             {
                 ended_with_comments = true;
-                skip = len - 1;
+                i += len;
                 continue;
             }
             if self.quote.is_some() {
+                i += 1;
                 continue;
             }
             if let Some(child) = self.context(lines, i, end, &cache) {
@@ -335,13 +382,14 @@ impl Syntax {
                 .quote_start(window)
                 .or_else(|| self.multi_line_start(window))
             {
-                skip = len - 1;
+                i += len;
                 continue;
             }
             if self.line_comment(window) {
                 ended_with_comments = true;
                 break;
             }
+            i += 1;
         }
         Analysis::Normal(ended_with_comments)
     }
