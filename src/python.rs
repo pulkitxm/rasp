@@ -43,8 +43,6 @@ pub(crate) struct Invocation {
     notebook_stdout: bool,
     pub(crate) files: Vec<PathBuf>,
     pub(crate) stdin: bool,
-    pub(crate) machine_output: bool,
-    pub(crate) fix: bool,
     pub(crate) check: bool,
     pub(crate) diff: bool,
     pub(crate) range: Option<String>,
@@ -127,24 +125,6 @@ pub(crate) fn parse(
         )
     };
     let flag = |id: &str| explicit(id) && sub.get_flag(id);
-    let machine_output = match mode {
-        Mode::Check => [
-            "output_format",
-            "output_file",
-            "show_settings",
-            "show_files",
-            "statistics",
-            "add_noqa",
-            "add_ignore",
-            "diff",
-            "watch",
-        ]
-        .iter()
-        .any(|id| sub.try_contains_id(id).unwrap_or(false) && explicit(id)),
-        Mode::Format => ["diff", "range", "output_format"]
-            .iter()
-            .any(|id| sub.try_contains_id(id).unwrap_or(false) && explicit(id)),
-    };
     let fix = mode == Mode::Check && (flag("fix") || flag("fix_only"));
     let check = mode == Mode::Format && flag("check");
     let diff = flag("diff");
@@ -168,8 +148,6 @@ pub(crate) fn parse(
         notebook_stdout,
         files,
         stdin,
-        machine_output,
-        fix,
         check,
         diff,
         range,
