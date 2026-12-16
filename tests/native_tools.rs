@@ -36,7 +36,18 @@ fn fixture() -> tempfile::TempDir {
 #[test]
 fn grep_respects_raspignore_with_ripgrep_output() {
     let dir = fixture();
-    let out = rasp(dir.path(), &["grep", "--sort", "path", "-n", "needle"]);
+    let out = rasp(
+        dir.path(),
+        &[
+            "grep",
+            "--sort",
+            "path",
+            "--path-separator",
+            "/",
+            "-n",
+            "needle",
+        ],
+    );
     assert!(out.status.success(), "grep exit code");
     assert_eq!(
         stdout(&out),
