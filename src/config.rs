@@ -79,6 +79,8 @@ pub(crate) struct Config {
     pub(crate) overrides: Vec<Override>,
     #[serde(default)]
     pub(crate) custom: Vec<CustomRule>,
+    #[serde(default)]
+    pub(crate) loc: crate::loc::LocConfig,
 }
 
 #[derive(Debug)]
