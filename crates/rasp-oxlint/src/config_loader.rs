@@ -316,6 +316,7 @@ impl<'a> ConfigLoader<'a> {
             .map_err(|error| ConfigLoadError::Parse { path: path.to_path_buf(), error })
     }
 
+    #[cfg_attr(not(feature = "napi"), expect(clippy::unused_self, clippy::needless_return))]
     pub fn load_js_configs(
         &self,
         paths: &[PathBuf],

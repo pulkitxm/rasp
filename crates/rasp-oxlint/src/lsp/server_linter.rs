@@ -356,7 +356,6 @@ impl ServerLinterBuilder {
     ) -> (FxHashMap<PathBuf, Config>, Vec<ClientMessage>) {
         let config_paths = discover_configs_in_tree(root_path, base_config_path);
 
-        #[cfg_attr(not(feature = "napi"), allow(unused_mut))]
         let mut loader = ConfigLoader::new(
             self.external_linter.as_ref(),
             external_plugin_store,
