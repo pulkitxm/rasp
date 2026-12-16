@@ -178,7 +178,7 @@ fn css(path: &Utf8Path, options: &Options, text: &str) -> Result<String> {
 
     let source = CssFileSource::try_from(path).unwrap_or_else(|_| CssFileSource::css());
     let mut parser = CssParserOptions::default();
-    if options.css_modules == Some(true) || path.as_str().ends_with(".module.css") {
+    if options.css_modules != Some(false) {
         parser = parser.allow_css_modules();
     }
     if options.css_tailwind == Some(true) {
