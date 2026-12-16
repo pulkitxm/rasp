@@ -1,0 +1,3 @@
+[[overrides]]
+files = ["tests/fixtures/**"]
+rules = { debug-leftovers = "off" }
