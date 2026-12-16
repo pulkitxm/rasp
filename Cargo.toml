@@ -1,6 +1,6 @@
 [package]
 name = "rasp-cli"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "One fast binary that keeps any project clean: policy checks, formatters, linters and type checkers across every language"
 repository = "https://github.com/pulkitxm/rasp"
@@ -11,7 +11,7 @@ license = "MIT"
 rust-version = "1.88"
 keywords = ["lint", "monorepo", "ci", "formatter", "code-quality"]
 categories = ["command-line-utilities", "development-tools"]
-exclude = [".github/", "site/", "bench/", "assets/", "tests/fixtures/"]
+exclude = [".github/", "site/", "bench/", "assets/", "npm/", "packaging/", "scripts/", "flake.*", "install.*", "tests/fixtures/"]
 
 [[bin]]
 name = "rasp"
@@ -39,8 +39,9 @@ memchr = "2.8"
 rayon = "1.12"
 regex = { version = "1.13", default-features = false, features = ["std", "perf", "unicode-perl"] }
 serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+serde_json = { version = "1.0", features = ["preserve_order"] }
 serde_yaml_ng = "0.10"
+similar = "3.3"
 terminal_size = "0.4"
 toml = { version = "1.2", default-features = false, features = ["parse", "serde", "std"] }
 

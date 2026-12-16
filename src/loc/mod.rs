@@ -283,7 +283,9 @@ fn is_file(file_type: std::fs::FileType) -> bool {
 fn stream(mode: Streaming, lang: Lang, report: &Report) {
     let line = match mode {
         Streaming::Json => {
-            serde_json::json!({ "language": lang.name(), "stats": report }).to_string()
+            let mut record = serde_json::json!({ "language": lang.name(), "stats": report });
+            record.sort_all_objects();
+            record.to_string()
         }
         Streaming::Simple => format!(
             "{:>10} {:<80} {:>12} {:>12} {:>12} {:>12}",
