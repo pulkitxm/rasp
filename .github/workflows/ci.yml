@@ -59,7 +59,7 @@ jobs:
           name="ripgrep-$RG_VERSION-$target"
           cd "$RUNNER_TEMP"
           curl -sSfL -o "ripgrep.$ext" "https://github.com/BurntSushi/ripgrep/releases/download/$RG_VERSION/$name.$ext"
-          if [ "$ext" = zip ]; then unzip -q "ripgrep.$ext"; else tar xzf "ripgrep.$ext"; fi
+          if [ "$ext" = zip ]; then 7z x -y "ripgrep.$ext" > /dev/null; else tar xzf "ripgrep.$ext"; fi
           echo "RASP_PARITY_RG=$RUNNER_TEMP/$name/$exe" >> "$GITHUB_ENV"
       - run: cargo test --workspace --locked
 
