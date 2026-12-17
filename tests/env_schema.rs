@@ -56,7 +56,7 @@ fn has(list: &[String], needle: &str) -> bool {
     list.iter().any(|m| m.contains(needle))
 }
 
-const SECRET: &str = "sk_live_9f8e7d6c5b4a39281706";
+const SECRET: &str = "sk_test_mockvalue7f3a91c2";
 
 #[test]
 fn env_check_types_required_example_sync_and_never_prints_values() {
