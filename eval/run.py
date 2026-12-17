@@ -447,6 +447,16 @@ def ci_times(repo, toolchain):
     return out
 
 
+def normalize(repo):
+    for tools in repo["commands"].values():
+        for tool, entry in tools.items():
+            if tool in ("prettier", "eslint") and entry["status"] == "error" and entry["exit"] == 2 and "Cannot find" not in entry["stderr"]:
+                entry["status"] = "partial"
+                entry["median_s"] = entry["probe_s"]
+                entry["runs"] = 1
+    return repo
+
+
 def summarize(repos, toolchain):
     comparisons = {}
     for repo in repos:
@@ -545,19 +555,38 @@ def fmt_mb(value):
     return "n/a" if value is None else f"{value / 1e6:.1f} MB"
 
 
-def render_markdown(summary, repos, title, intro):
+def verdict(speedup):
+    if speedup is None:
+        return "n/a"
+    if speedup >= 1:
+        return f"rasp {speedup:.2f}x faster"
+    return f"rasp {1 / speedup:.2f}x slower"
+
+
+def startup():
+    rows = {}
+    for name, cmd in {"rasp": [rasp_binary(), "--version"], "rg": ["rg", "--version"], "fd": ["fd", "--version"], "tokei": ["tokei", "--version"], "typos": ["typos", "--version"]}.items():
+        rows[name] = hyperfine(cmd, Path.cwd(), 0)["median_s"]
+    return rows
+
+
+def render_markdown(summary, repos, title, intro, env):
     lines = [f"# {title}", "", *intro, ""]
     lines += ["## Headline", ""]
     for row in summary["comparisons"]:
         if row["repos"]:
             slower = len(row["rasp_slower"])
-            lines.append(f"- `rasp {row['task']}` vs {row['tool']}: median {fmt_x(row['median_speedup'])} faster over {row['repos']} repos (geomean {fmt_x(row['geomean_speedup'])}); rasp slower on {slower}.")
+            lines.append(f"- `rasp {row['task']}` vs {row['tool']}: {verdict(row['median_speedup'])} at the median over {row['repos']} repos (geomean {fmt_x(row['geomean_speedup'])}); rasp slower on {slower} of them.")
+    check_times = [r["commands"]["check"]["rasp"].get("median_s") for r in repos]
+    lines.append(f"- `rasp check` (native policy rules, nothing comparable to time it against): median {fmt_s(median(check_times))}, slowest {fmt_s(max([t for t in check_times if t is not None], default=None))}.")
     tc = summary["toolchain"]
     lines += [
         f"- Toolchain: {len(tc['replaced_tools'])} replaced tools take {fmt_mb(tc['replaced_bytes'])} with {tc['replaced_dependencies']} transitive dependencies; rasp is one {fmt_mb(tc['rasp_bytes'])} binary with none.",
         f"- Config files: {summary['config_files']['total']} tool config files across {summary['config_files']['repos_with_any']} repos (median {summary['config_files']['median']}, max {summary['config_files']['max']}).",
         "",
         "## Speed by command",
+        "",
+        "Startup alone (`--version`, median): " + ", ".join(f"{name} {fmt_s(value)}" for name, value in env["startup_s"].items()) + ". Process start is not the gap, but `rasp grep` and `rasp files` still carry a fixed cost of tens of milliseconds per run even on tiny repos (in an empty directory `rasp files` ranged from 14 ms to 91 ms across runs), which dominates against rg and fd, which finish in a few milliseconds.",
         "",
         "Speedup is the replaced tool's median wall time divided by rasp's on the same repo; below 1x means rasp was slower. RSS ratio is the tool's peak RSS divided by rasp's.",
         "",
@@ -618,28 +647,28 @@ def environment():
     cpu = next((line.split(":", 1)[1].strip() for line in Path("/proc/cpuinfo").read_text().splitlines() if line.startswith("model name")), "unknown")
     mem = int(Path("/proc/meminfo").read_text().split()[1]) // 1024 // 1024
     rasp_version = sh([rasp_binary(), "--version"], check=False).stdout.strip()
-    return {"cpu": cpu, "cores": os.cpu_count(), "memory_gb": mem, "rasp": rasp_version, "hyperfine": sh(["hyperfine", "--version"]).stdout.strip()}
+    return {"cpu": cpu, "cores": os.cpu_count(), "memory_gb": mem, "rasp": rasp_version, "hyperfine": sh(["hyperfine", "--version"]).stdout.strip(), "startup_s": startup()}
 
 
 def cmd_report(args):
     toolchain = json.loads((RESULTS / "toolchain.json").read_text())
     source = Path(args.results) if args.results else RESULTS / "repos"
-    repos = [json.loads(p.read_text()) for p in sorted(source.glob("*.json"))]
+    repos = [normalize(json.loads(p.read_text())) for p in sorted(source.glob("*.json"))]
     summary = summarize(repos, toolchain)
     env = environment()
     intro = [
         f"Measured on {env['cpu']} ({env['cores']} cores, {env['memory_gb']} GB RAM) with {env['rasp']} built in release mode and {env['hyperfine']}. Benchmarks ran one at a time; every tool used its default parallelism.",
         "",
-        "Every command runs from the repository root with the repository's own configuration where the tool finds one. ESLint uses a fixed config (`@eslint/js` recommended plus `typescript-eslint` recommended) because most repos' configs need plugins that are not installed. JS tools run only on repos that contain JS or TS, Python tools only on repos that contain Python. `rasp fmt --check` and `rasp lint` always cover every language they support, so on mixed repos they do more work than any single tool they are compared with. A tool that crashed or timed out on a repo is left out of that comparison and counted in the failure columns.",
+        "Every command runs from the repository root with the repository's own configuration where the tool finds one. ESLint uses a fixed config (`@eslint/js` recommended plus `typescript-eslint` recommended) because most repos' configs need plugins that are not installed. JS tools run only on repos that contain JS or TS, Python tools only on repos that contain Python. `rasp fmt --check` and `rasp lint` always cover every language they support, so on mixed repos they do more work than any single tool they are compared with. A tool that crashed or timed out on a repo is left out of that comparison and counted in the failure columns. When prettier or ESLint finished the run but exited 2 (a file it could not parse, or stale ESLint suppressions), its single timed run is kept. Commands that take 10 s or more are timed once; faster ones get a warmup and 3 to 10 hyperfine runs. Only speed and memory are compared here, not whether the outputs agree; formatter parity is measured separately on the fmt docs page.",
         "",
         "Regenerate with `python3 eval/run.py toolchain && python3 eval/run.py bench && python3 eval/run.py report`.",
     ]
     if args.local:
-        markdown = render_markdown(summary, repos, "rasp on local repositories", intro[:1])
+        markdown = render_markdown(summary, repos, "rasp on local repositories", intro[:1], env)
         Path(args.local).write_text(markdown)
         return
     (RESULTS / "summary.json").write_text(json.dumps({"environment": env, **summary}, indent=1))
-    (ROOT / "REPORT.md").write_text(render_markdown(summary, repos, "rasp real-world evaluation", [f"rasp against the tools it replaces on {len(repos)} popular public repositories pinned in `eval/repos.toml`.", "", *intro]))
+    (ROOT / "REPORT.md").write_text(render_markdown(summary, repos, "rasp real-world evaluation", env=env, intro=[f"rasp against the tools it replaces on {len(repos)} popular public repositories pinned in `eval/repos.toml`.", "", *intro]))
     site_data = {
         "environment": env,
         "summary": {k: v for k, v in summary.items() if k != "rasp_failures"},
