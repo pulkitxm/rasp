@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -111,12 +111,6 @@ struct Entry {
     touched: bool,
 }
 
-#[derive(Debug, Default, Clone, Copy)]
-pub(crate) struct Counters {
-    pub(crate) hits: usize,
-    pub(crate) misses: usize,
-}
-
 #[derive(Debug, Default)]
 struct State {
     namespace: u128,
@@ -128,8 +122,6 @@ pub(crate) struct ResultCache {
     file: Option<PathBuf>,
     state: Mutex<State>,
     dirty: AtomicBool,
-    hits: AtomicUsize,
-    misses: AtomicUsize,
 }
 
 static RESIDENT: std::sync::OnceLock<Mutex<HashMap<PathBuf, Arc<ResultCache>>>> =
@@ -144,14 +136,15 @@ pub(crate) fn acquire(root: &Path, tool: &str, namespace: u128) -> Arc<ResultCac
         return Arc::new(ResultCache::open(root, tool, namespace));
     };
     let key = root.join(format!("#{tool}"));
-    let mut map = resident
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let cache = map
-        .entry(key)
-        .or_insert_with(|| Arc::new(ResultCache::open(root, tool, namespace)));
+    let cache = Arc::clone(
+        resident
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(key)
+            .or_insert_with(|| Arc::new(ResultCache::open(root, tool, namespace))),
+    );
     cache.retarget(namespace);
-    Arc::clone(cache)
+    cache
 }
 
 pub(crate) fn resident_caches() -> Vec<Arc<ResultCache>> {
@@ -192,8 +185,6 @@ impl ResultCache {
             file: None,
             state: Mutex::default(),
             dirty: AtomicBool::new(false),
-            hits: AtomicUsize::new(0),
-            misses: AtomicUsize::new(0),
         }
     }
 
@@ -212,8 +203,6 @@ impl ResultCache {
             file: Some(file),
             state: Mutex::new(State { namespace, entries }),
             dirty: AtomicBool::new(false),
-            hits: AtomicUsize::new(0),
-            misses: AtomicUsize::new(0),
         }
     }
 
@@ -227,8 +216,6 @@ impl ResultCache {
             file: Some(file),
             state: Mutex::new(State { namespace, entries }),
             dirty: AtomicBool::new(false),
-            hits: AtomicUsize::new(0),
-            misses: AtomicUsize::new(0),
         }
     }
 
@@ -237,20 +224,12 @@ impl ResultCache {
     }
 
     fn retarget(&self, namespace: u128) {
-        self.hits.store(0, Ordering::Relaxed);
-        self.misses.store(0, Ordering::Relaxed);
         let mut state = self.lock();
         state.namespace = namespace;
-        for entry in state.entries.values_mut() {
-            entry.touched = false;
-        }
-    }
-
-    pub(crate) fn counters(&self) -> Counters {
-        Counters {
-            hits: self.hits.load(Ordering::Relaxed),
-            misses: self.misses.load(Ordering::Relaxed),
-        }
+        state
+            .entries
+            .values_mut()
+            .for_each(|entry| entry.touched = false);
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -294,12 +273,11 @@ impl ResultCache {
         {
             return Some(value);
         }
-        _ = self.misses.fetch_add(1, Ordering::Relaxed);
         let computed = compute(Some(bytes))?;
         if computed.cacheable
             && let Ok(payload) = serde_json::to_vec(&computed.value)
         {
-            _ = self.lock().entries.insert(
+            drop(self.lock().entries.insert(
                 rel.to_owned(),
                 Entry {
                     stamp,
@@ -308,7 +286,7 @@ impl ResultCache {
                     payload: payload.into(),
                     touched: true,
                 },
-            );
+            ));
             self.dirty.store(true, Ordering::Relaxed);
         }
         Some(computed.value)
@@ -316,7 +294,6 @@ impl ResultCache {
 
     fn hit<T: DeserializeOwned>(&self, rel: &str, entry: &Entry, stamp: Stamp) -> Option<T> {
         let value = serde_json::from_slice(&entry.payload).ok()?;
-        _ = self.hits.fetch_add(1, Ordering::Relaxed);
         if let Some(stored) = self.lock().entries.get_mut(rel) {
             stored.touched = true;
             if stored.stamp != stamp {
@@ -336,12 +313,13 @@ impl ResultCache {
         }
         let bytes = {
             let mut state = self.lock();
-            let entries = &mut state.entries;
-            let touched = entries.values().filter(|e| e.touched).count();
-            if touched > 0 && entries.len() > touched + SPARE_ENTRIES {
-                entries.retain(|_, entry| entry.touched);
+            let touched = state.entries.values().filter(|e| e.touched).count();
+            if touched > 0 && state.entries.len() > touched + SPARE_ENTRIES {
+                state.entries.retain(|_, entry| entry.touched);
             }
-            encode(entries)
+            let bytes = encode(&state.entries);
+            drop(state);
+            bytes
         };
         let dir = file.parent().context("cache file has no parent")?;
         std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
@@ -419,7 +397,7 @@ fn decode(bytes: &[u8]) -> Option<HashMap<String, Entry>> {
         let namespace = u128::from_le_bytes(reader.array()?);
         let len = reader.len()?;
         let payload: Arc<[u8]> = reader.take(len)?.into();
-        _ = entries.insert(
+        drop(entries.insert(
             rel,
             Entry {
                 stamp: Stamp { size, modified },
@@ -428,7 +406,7 @@ fn decode(bytes: &[u8]) -> Option<HashMap<String, Entry>> {
                 payload,
                 touched: false,
             },
-        );
+        ));
     }
     Some(entries)
 }
@@ -447,12 +425,15 @@ pub(crate) fn stats(root: Option<&Path>) -> Stats {
     let Some(base) = base_dir() else {
         return stats;
     };
-    let repos: Vec<PathBuf> = match root {
-        Some(root) => vec![base.join(repo_key(root))],
-        None => std::fs::read_dir(&base)
-            .map(|dir| dir.filter_map(Result::ok).map(|e| e.path()).collect())
-            .unwrap_or_default(),
-    };
+    let repos: Vec<PathBuf> = root.map_or_else(
+        || {
+            std::fs::read_dir(&base).map_or_else(
+                |_| Vec::new(),
+                |dir| dir.filter_map(Result::ok).map(|e| e.path()).collect(),
+            )
+        },
+        |root| vec![base.join(repo_key(root))],
+    );
     let mut tools: HashMap<String, (usize, u64)> = HashMap::new();
     for repo in repos.into_iter().filter(|r| r.is_dir()) {
         stats.repos += 1;
@@ -494,7 +475,8 @@ pub(crate) fn clean(root: Option<&Path>) -> Result<Option<PathBuf>> {
     if !target.exists() {
         return Ok(None);
     }
-    std::fs::remove_dir_all(&target).with_context(|| format!("cannot remove {}", target.display()))?;
+    std::fs::remove_dir_all(&target)
+        .with_context(|| format!("cannot remove {}", target.display()))?;
     Ok(Some(target))
 }
 

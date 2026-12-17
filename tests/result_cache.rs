@@ -114,7 +114,11 @@ fn fix_still_applies_after_a_cached_run() {
     assert_eq!(project.rules(&["check"]), ["trailing-whitespace"], "found");
     assert_eq!(project.rules(&["check"]), ["trailing-whitespace"], "cached");
     let output = project.rasp(&["check", "--fix"]);
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
     assert_eq!(
         std::fs::read_to_string(project.path().join("notes.txt")).unwrap(),
         "trailing\n",
@@ -138,14 +142,23 @@ fn spell_cache_follows_config_changes() {
 fn fmt_cache_follows_formatter_config() {
     let project = Project::new();
     project.write("main.js", "function f() {\n  return 1;\n}\n");
-    assert!(project.rasp(&["fmt", "--check"]).status.success(), "formatted");
+    assert!(
+        project.rasp(&["fmt", "--check"]).status.success(),
+        "formatted"
+    );
     assert!(project.rasp(&["fmt", "--check"]).status.success(), "cached");
     assert_eq!(project.cached("fmt"), 1, "clean file cached");
     project.write(".prettierrc", "{ \"useTabs\": true }\n");
-    assert!(!project.rasp(&["fmt", "--check"]).status.success(), "tabs now wanted");
+    assert!(
+        !project.rasp(&["fmt", "--check"]).status.success(),
+        "tabs now wanted"
+    );
     std::fs::remove_file(project.path().join(".prettierrc")).unwrap();
     project.write("main.js", "function f() { return 1 }\n");
-    assert!(!project.rasp(&["fmt", "--check"]).status.success(), "content change seen");
+    assert!(
+        !project.rasp(&["fmt", "--check"]).status.success(),
+        "content change seen"
+    );
 }
 
 #[test]
@@ -169,7 +182,10 @@ fn cache_clean_removes_results() {
     project.write("notes.txt", "fine\n");
     assert!(project.rasp(&["check"]).status.success(), "check ran");
     assert!(project.cached("check") > 0, "stored");
-    assert!(project.rasp(&["cache", "clean"]).status.success(), "cleaned");
+    assert!(
+        project.rasp(&["cache", "clean"]).status.success(),
+        "cleaned"
+    );
     assert_eq!(project.cached("check"), 0, "gone");
 }
 
@@ -187,7 +203,11 @@ fn daemon_serves_checks_and_sees_edits() {
             .unwrap()
     };
     let started = daemon(&["daemon", "start"]);
-    assert!(started.status.success(), "{}", String::from_utf8_lossy(&started.stderr));
+    assert!(
+        started.status.success(),
+        "{}",
+        String::from_utf8_lossy(&started.stderr)
+    );
     assert!(daemon(&["daemon", "status"]).status.success(), "running");
     let rules = |project: &Project| {
         let output = daemon(&["check", "--format", "json"]);

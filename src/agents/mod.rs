@@ -46,9 +46,7 @@ pub(crate) fn check(
         fix,
         rule_filter: Vec::new(),
     };
-    if let Some(outcome) =
-        crate::daemon::remote(root, None, crate::daemon::Tool::Check, &request)
-    {
+    if let Some(outcome) = crate::daemon::remote(root, None, crate::daemon::Tool::Check, &request) {
         return Ok(outcome);
     }
     engine::run(&request, &|_| {})

@@ -1302,8 +1302,7 @@ fn check_usage(
         files,
         &i18n.usage.functions,
         separator,
-        &include,
-        i18n.usage.include.is_empty(),
+        (!i18n.usage.include.is_empty()).then_some(&include),
         Some(segments),
         Some(root),
     );

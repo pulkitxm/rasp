@@ -456,7 +456,9 @@ fn cached_check(
     }
     let diagnostics = results.get_or_compute(path, rel, |bytes| {
         let found = check_file(path, rel, plan, false, bytes);
-        Some(Computed::keep(found.map(|f| f.diagnostics).unwrap_or_default()))
+        Some(Computed::keep(
+            found.map_or_else(Vec::new, |f| f.diagnostics),
+        ))
     })?;
     if fix && diagnostics.iter().any(|d| d.fixable) {
         return check_file(path, rel, plan, true, None);

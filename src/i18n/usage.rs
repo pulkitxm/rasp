@@ -528,8 +528,7 @@ pub(crate) fn scan(
     files: &[(PathBuf, String)],
     extra_functions: &[String],
     separator: &str,
-    include: &globset::GlobSet,
-    include_all: bool,
+    include: Option<&globset::GlobSet>,
     segments: Option<std::collections::HashSet<String>>,
     root: Option<&Path>,
 ) -> Vec<Usage> {
@@ -570,24 +569,26 @@ pub(crate) fn scan(
                         || rel.ends_with("AndroidManifest.xml")
                         || rel.contains("/menu/")
                         || rel.contains("/xml/")));
-            is_code && (include_all || include.is_match(rel))
+            is_code && include.is_none_or(|include| include.is_match(rel))
         })
         .flat_map_iter(|(path, rel)| {
             let scan = |bytes: Option<Vec<u8>>| {
-                let text = match bytes {
-                    Some(bytes) => String::from_utf8(bytes).ok(),
-                    None => std::fs::read_to_string(path).ok(),
-                };
+                let text = bytes.map_or_else(
+                    || std::fs::read_to_string(path).ok(),
+                    |bytes| String::from_utf8(bytes).ok(),
+                );
                 text.map_or_else(Vec::new, |text| scan_file(rel, &text, &matcher, separator))
             };
-            match &results {
-                Some(results) => results
-                    .get_or_compute(path, rel, |bytes| {
-                        Some(crate::cache::Computed::keep(scan(Some(bytes?))))
-                    })
-                    .unwrap_or_default(),
-                None => scan(None),
-            }
+            results.as_ref().map_or_else(
+                || scan(None),
+                |results| {
+                    results
+                        .get_or_compute(path, rel, |bytes| {
+                            Some(crate::cache::Computed::keep(scan(Some(bytes?))))
+                        })
+                        .unwrap_or_default()
+                },
+            )
         })
         .collect();
     usages.par_sort_by(|a, b| (&a.rel, a.line, a.column).cmp(&(&b.rel, b.line, b.column)));

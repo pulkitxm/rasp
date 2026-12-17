@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::{Outcome, Request};
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Copy, Subcommand)]
 pub(crate) enum DaemonCommand {
     #[command(about = "Start a warm daemon for this project in the background")]
     Start,
@@ -38,20 +38,20 @@ pub(crate) enum Tool {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 enum Message {
-    Ping {
-        build: String,
-    },
+    Ping { build: String },
     Stop,
-    Run {
-        build: String,
-        tool: Tool,
-        start: PathBuf,
-        config: Option<PathBuf>,
-        paths: Vec<PathBuf>,
-        only: Option<Vec<PathBuf>>,
-        fix: bool,
-        rules: Vec<String>,
-    },
+    Run { build: String, job: Job },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Job {
+    tool: Tool,
+    start: PathBuf,
+    config: Option<PathBuf>,
+    paths: Vec<PathBuf>,
+    only: Option<Vec<PathBuf>>,
+    fix: bool,
+    rules: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -112,7 +112,12 @@ fn exchange(root: &Path, message: &Message) -> Result<Reply> {
     Ok(serde_json::from_str(&answer)?)
 }
 
-pub(crate) fn remote(root: &Path, config: Option<&Path>, tool: Tool, request: &Request<'_>) -> Option<Outcome> {
+pub(crate) fn remote(
+    root: &Path,
+    config: Option<&Path>,
+    tool: Tool,
+    request: &Request<'_>,
+) -> Option<Outcome> {
     if disabled() || crate::cache::disabled() {
         return None;
     }
@@ -123,16 +128,18 @@ pub(crate) fn remote(root: &Path, config: Option<&Path>, tool: Tool, request: &R
     let start = std::env::current_dir().ok()?.canonicalize().ok()?;
     let message = Message::Run {
         build: build(),
-        tool,
-        config: config.map(|path| start.join(path)),
-        start,
-        paths: request.paths.clone(),
-        only: request
-            .only
-            .as_ref()
-            .map(|only| only.iter().cloned().collect()),
-        fix: request.fix,
-        rules: request.rule_filter.clone(),
+        job: Job {
+            tool,
+            config: config.map(|path| start.join(path)),
+            start,
+            paths: request.paths.clone(),
+            only: request
+                .only
+                .as_ref()
+                .map(|only| only.iter().cloned().collect()),
+            fix: request.fix,
+            rules: request.rule_filter.clone(),
+        },
     };
     match exchange(root, &message) {
         Ok(Reply::Done(outcome)) => Some(*outcome),
@@ -153,13 +160,15 @@ pub(crate) fn command(command: DaemonCommand) -> Result<ExitCode> {
                     writeln!(out, "daemon already running, pid {}", status.pid)?;
                     return Ok(ExitCode::SUCCESS);
                 }
-                _ = exchange(&root, &Message::Stop);
+                drop(exchange(&root, &Message::Stop));
                 std::thread::sleep(Duration::from_millis(200));
             }
             let pid = spawn(&root)?;
             let deadline = Instant::now() + Duration::from_secs(10);
             while Instant::now() < deadline {
-                if let Ok(Reply::Status(status)) = exchange(&root, &Message::Ping { build: build() }) {
+                if let Ok(Reply::Status(status)) =
+                    exchange(&root, &Message::Ping { build: build() })
+                {
                     writeln!(out, "daemon started, pid {}", status.pid)?;
                     return Ok(ExitCode::SUCCESS);
                 }
@@ -181,7 +190,10 @@ pub(crate) fn command(command: DaemonCommand) -> Result<ExitCode> {
                 _ => None,
             };
             if json {
-                serde_json::to_writer_pretty(&mut out, &serde_json::json!({ "running": status.is_some(), "daemon": status }))?;
+                serde_json::to_writer_pretty(
+                    &mut out,
+                    &serde_json::json!({ "running": status.is_some(), "daemon": status }),
+                )?;
                 writeln!(out)?;
             } else if let Some(status) = &status {
                 writeln!(
@@ -234,14 +246,6 @@ fn spawn(root: &Path) -> Result<u32> {
     Ok(child.id())
 }
 
-#[derive(Debug, Clone)]
-struct Last {
-    tool: Tool,
-    start: PathBuf,
-    config: Option<PathBuf>,
-    rules: Vec<String>,
-}
-
 #[derive(Debug)]
 struct Shared {
     root: PathBuf,
@@ -249,12 +253,14 @@ struct Shared {
     requests: AtomicU64,
     watching: AtomicBool,
     changed: Mutex<HashSet<PathBuf>>,
-    last: Mutex<Option<Last>>,
+    last: Mutex<Option<Job>>,
     run: Mutex<()>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn serve(root: &Path) -> Result<()> {
@@ -304,11 +310,11 @@ fn serve(root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn warm(shared: &Shared) {
+fn warm(shared: &Shared) -> ! {
     let mut idle = 0_u32;
     loop {
         std::thread::sleep(Duration::from_millis(250));
-        let changed: Vec<PathBuf> = lock(&shared.changed).drain().collect();
+        let changed = std::mem::take(&mut *lock(&shared.changed));
         idle += 1;
         if idle >= 20 {
             idle = 0;
@@ -325,13 +331,12 @@ fn warm(shared: &Shared) {
         }
         drop(run(
             shared,
-            last.tool,
-            &last.start,
-            last.config.as_deref(),
-            files.clone(),
-            Some(files),
-            false,
-            last.rules,
+            Job {
+                paths: files.clone(),
+                only: Some(files),
+                fix: false,
+                ..last
+            },
         ));
     }
 }
@@ -352,25 +357,11 @@ fn handle(shared: &Shared, stream: &Stream) -> bool {
             watching: shared.watching.load(Ordering::Relaxed),
         }),
         Ok(Message::Stop) => Reply::Stopping,
-        Ok(Message::Run {
-            build: wanted,
-            tool,
-            start,
-            config,
-            paths,
-            only,
-            fix,
-            rules,
-        }) => {
+        Ok(Message::Run { build: wanted, job }) => {
             if wanted == build() {
                 _ = shared.requests.fetch_add(1, Ordering::Relaxed);
-                *lock(&shared.last) = Some(Last {
-                    tool,
-                    start: start.clone(),
-                    config: config.clone(),
-                    rules: rules.clone(),
-                });
-                match run(shared, tool, &start, config.as_deref(), paths, only, fix, rules) {
+                *lock(&shared.last) = Some(job.clone());
+                match run(shared, job) {
                     Ok(outcome) => Reply::Done(Box::new(outcome)),
                     Err(error) => Reply::Failed {
                         message: format!("{error:#}"),
@@ -395,30 +386,21 @@ fn handle(shared: &Shared, stream: &Stream) -> bool {
     stopping
 }
 
-fn run(
-    shared: &Shared,
-    tool: Tool,
-    start: &Path,
-    config: Option<&Path>,
-    paths: Vec<PathBuf>,
-    only: Option<Vec<PathBuf>>,
-    fix: bool,
-    rules: Vec<String>,
-) -> Result<Outcome> {
+fn run(shared: &Shared, job: Job) -> Result<Outcome> {
     let _guard = lock(&shared.run);
-    let loaded = crate::config::load(start, config)?;
+    let loaded = crate::config::load(&job.start, job.config.as_deref())?;
     if loaded.root.canonicalize().unwrap_or(loaded.root) != shared.root {
         bail!("this request belongs to another project root");
     }
     let request = Request {
         root: &shared.root,
         config: &loaded.config,
-        paths,
-        only: only.map(|only| only.into_iter().collect()),
-        fix,
-        rule_filter: rules,
+        paths: job.paths,
+        only: job.only.map(|only| only.into_iter().collect()),
+        fix: job.fix,
+        rule_filter: job.rules,
     };
-    match tool {
+    match job.tool {
         Tool::Check => crate::engine::run(&request, &|_| {}),
         Tool::Spell => crate::spell::run(&request, &|_| {}),
     }
@@ -437,38 +419,48 @@ fn watch(shared: &Arc<Shared>) -> bool {
         .chain(std::iter::once(shared.root.clone()))
         .collect();
     for dir in &dirs {
-        if watcher.watch(dir, notify::RecursiveMode::NonRecursive).is_err() {
+        if watcher
+            .watch(dir, notify::RecursiveMode::NonRecursive)
+            .is_err()
+        {
             return false;
         }
     }
     let watcher = Arc::new(Mutex::new(watcher));
     let handle = Arc::clone(&watcher);
     let shared = Arc::clone(shared);
-    _ = std::thread::spawn(move || {
+    drop(std::thread::spawn(move || {
         for event in receiver {
             let Ok(event) = event else { continue };
+            let created = matches!(event.kind, notify::EventKind::Create(_));
             let mut found = Vec::new();
             for path in event.paths {
                 if path.components().any(|c| c.as_os_str() == ".git") {
                     continue;
                 }
-                if matches!(event.kind, notify::EventKind::Create(_)) && path.is_dir() {
-                    let fresh = crate::engine::walk(std::slice::from_ref(&path), true);
-                    let mut guard = lock(&handle);
-                    drop(guard.watch(&path, notify::RecursiveMode::NonRecursive));
-                    for entry in fresh {
-                        if entry.is_dir {
-                            drop(guard.watch(&entry.path, notify::RecursiveMode::NonRecursive));
-                        } else {
-                            found.push(entry.path);
-                        }
-                    }
-                    continue;
+                if created && path.is_dir() {
+                    found.extend(watch_new_dir(&handle, &path));
+                } else {
+                    found.push(path);
                 }
-                found.push(path);
             }
             lock(&shared.changed).extend(found);
         }
-    });
+    }));
+
     true
+}
+
+fn watch_new_dir(watcher: &Mutex<notify::RecommendedWatcher>, dir: &Path) -> Vec<PathBuf> {
+    use notify::Watcher as _;
+    let (dirs, files): (Vec<_>, Vec<_>) = crate::engine::walk(&[dir.to_path_buf()], true)
+        .into_iter()
+        .partition(|entry| entry.is_dir);
+    let mut guard = lock(watcher);
+    drop(guard.watch(dir, notify::RecursiveMode::NonRecursive));
+    for entry in &dirs {
+        drop(guard.watch(&entry.path, notify::RecursiveMode::NonRecursive));
+    }
+    drop(guard);
+    files.into_iter().map(|entry| entry.path).collect()
 }

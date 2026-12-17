@@ -404,7 +404,7 @@ pub(crate) fn run(
                 progress(count);
             }
             if let (Some(results), false) = (&results, matches!(kind, Kind::External(_))) {
-                return cached(results, request, resolver, mode, path, rel, *kind);
+                return cached(results, resolver, mode, path, rel, *kind);
             }
             let text = engine::read_source(path, rel)?;
             if let Kind::External(formatter) = kind {
@@ -475,14 +475,12 @@ pub(crate) fn run(
 
 fn cached(
     results: &crate::cache::ResultCache,
-    request: &Request<'_>,
     resolver: &Resolver,
     mode: &Mode,
     path: &Path,
     rel: &str,
     kind: Kind,
 ) -> Option<(FileOutcome, Option<(String, String)>)> {
-    let _ = request;
     let settings = match resolver.resolve(path, kind.group()) {
         Ok(settings) => settings,
         Err(error) => {
