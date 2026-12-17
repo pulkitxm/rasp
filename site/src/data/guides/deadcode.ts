@@ -18,7 +18,7 @@ const guide: CommandGuide = {
             ],
           },
         },
-        "If none of those files exist and you pass a `.py` file, Python runs on it. Otherwise rasp stops with `nothing to analyze` and exit code `2`.",
+        "If none of those files exist and you pass a `.py` file, Python runs on it. Otherwise rasp prints `nothing to analyze` on stderr, reports no issues and exits `0`, so a shared pipeline still passes on a docs-only repository.",
         { h3: "JavaScript and TypeScript" },
         "Every workspace in the repository is analyzed together. rasp parses each file, resolves its imports, and walks the graph from the entry files. Entry files come from `package.json` (`main`, `bin`, `exports` and the scripts), from common names such as `index` and `main`, and from 225 built-in plugins for frameworks and tools. A plugin turns on when a workspace lists its package, so Next.js, Vite or Vitest entry files count only when those packages are dependencies.",
         "Anything the walk does not reach is reported. These are the issue types, the same keys knip uses:",
@@ -223,7 +223,7 @@ const guide: CommandGuide = {
             rows: [
               ["`0`", "No issues, or only warnings, or no more than `--max-issues`, or `--no-exit-code` was given, or `--fix` ran."],
               ["`1`", "Issues were found."],
-              ["`2`", "rasp could not run: nothing to analyze, a path that does not exist, or a config it cannot parse."],
+              ["`2`", "rasp could not run: a path that does not exist, or a config it cannot parse."],
             ],
           },
         },
