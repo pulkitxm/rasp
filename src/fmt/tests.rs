@@ -366,3 +366,14 @@ fn range_only_changes_touched_lines() {
 fn diff_summary_counts_lines() {
     assert_eq!(super::line_changes("a\nb\n", "a\nc\nd\n"), (2, 1), "counts");
 }
+
+#[test]
+#[cfg(all(feature = "markup", feature = "js"))]
+fn svelte_keeps_identifiers_attributes_and_comments_that_end_in_multibyte_characters() {
+    let text = "<script>\n  let caf\u{e9} = 1; // na\u{ef}ve \u{65e5}\u{672c}\n</script>\n\n{#each things as \u{102a7}}\n  <p class=caf\u{e9}>{\u{102a7}}</p>\n{/each}\n";
+    let out = format_default("multibyte.svelte", text);
+    assert!(out.contains("{#each things as \u{102a7}}"), "{out}");
+    assert!(out.contains("class=\"caf\u{e9}\""), "{out}");
+    assert!(out.contains("// na\u{ef}ve \u{65e5}\u{672c}"), "{out}");
+    assert_eq!(format_default("multibyte.svelte", &out), out);
+}

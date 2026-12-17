@@ -875,7 +875,7 @@ impl<'s> Parser<'s> {
                         }
                     }
                     Some((i, c)) if is_unquoted_attr_value_char(*c) => {
-                        end = *i;
+                        end = *i + c.len_utf8() - 1;
                         self.chars.next();
                     }
                     _ => break,
@@ -1191,13 +1191,13 @@ impl<'s> Parser<'s> {
             c.is_ascii_alphanumeric() || c == '-' || c == '_' || !c.is_ascii() || c == '\\'
         }
 
-        let Some((start, _)) = self.chars.next_if(|(_, c)| is_identifier_char(*c)) else {
+        let Some((start, first)) = self.chars.next_if(|(_, c)| is_identifier_char(*c)) else {
             return Err(self.emit_error(SyntaxErrorKind::ExpectIdentifier));
         };
-        let mut end = start;
+        let mut end = start + first.len_utf8() - 1;
 
-        while let Some((i, _)) = self.chars.next_if(|(_, c)| is_identifier_char(*c)) {
-            end = i;
+        while let Some((i, c)) = self.chars.next_if(|(_, c)| is_identifier_char(*c)) {
+            end = i + c.len_utf8() - 1;
         }
 
         unsafe { Ok(self.source.get_unchecked(start..=end)) }
@@ -1408,7 +1408,7 @@ impl<'s> Parser<'s> {
             loop {
                 match self.chars.next() {
                     Some((_, '\n')) | None => break,
-                    Some((i, _)) => end = i,
+                    Some((i, c)) => end = i + c.len_utf8() - 1,
                 }
             }
             Ok(JsComment {
