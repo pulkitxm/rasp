@@ -101,7 +101,7 @@ fn make_executable(path: &Path) -> Result<()> {
     }
     #[cfg(not(unix))]
     {
-        drop(path);
+        _ = path;
     }
     Ok(())
 }

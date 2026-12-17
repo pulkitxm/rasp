@@ -147,7 +147,7 @@ fn install_list_and_uninstall() {
 
 #[test]
 fn rejects_unknown_hook_names() {
-    let dir = repo("[hooks.pre-comit]\ncommands = [{ run = \"true\" }]\n");
+    let dir = repo("[hooks.pre-landing]\ncommands = [{ run = \"true\" }]\n");
     let out = rasp(dir.path(), &["hooks", "install"]);
     assert_eq!(out.status.code(), Some(2), "{}", text(&out.stderr));
     assert!(

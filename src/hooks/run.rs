@@ -635,6 +635,14 @@ fn terminate(child: &mut Child) {
             nix::sys::signal::Signal::SIGKILL,
         );
     }
+    #[cfg(windows)]
+    drop(
+        Command::new("taskkill")
+            .args(["/T", "/F", "/PID", &child.id().to_string()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status(),
+    );
     drop(child.kill());
     drop(child.wait());
 }
