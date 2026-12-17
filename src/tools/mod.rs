@@ -1,10 +1,21 @@
 mod actions;
+mod cfamily;
+mod dart;
 mod docker;
 mod golang;
+mod java;
+mod kotlin;
+mod links;
 pub(crate) mod managed;
+mod php;
+mod proto;
+mod ruby;
+mod rust;
 pub(crate) mod shell;
 #[cfg(feature = "sql")]
 mod sql;
+mod swift;
+mod terraform;
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
@@ -22,6 +33,16 @@ use crate::engine::{self, Outcome, Plan};
 pub(crate) enum Formatter {
     Shfmt,
     Gofmt,
+    SwiftFormat,
+    Ktlint,
+    Dart,
+    Terraform,
+    Rustfmt,
+    ClangFormat,
+    GoogleJavaFormat,
+    Buf,
+    Mago,
+    Rubocop,
     #[cfg(feature = "sql")]
     Sqruff,
 }
@@ -32,6 +53,17 @@ pub(crate) enum Linter {
     Hadolint,
     Actionlint,
     Govet,
+    Swiftlint,
+    Ktlint,
+    Dart,
+    Clippy,
+    Buf,
+    Mago,
+    Rubocop,
+    Lychee,
+    ClangTidy,
+    Java,
+    Tflint,
     #[cfg(feature = "sql")]
     Sqruff,
 }
@@ -91,6 +123,36 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     if golang::is_go(name) {
         return Some(Formatter::Gofmt);
     }
+    if terraform::is_terraform(name) {
+        return Some(Formatter::Terraform);
+    }
+    if cfamily::is_c_family(name) {
+        return Some(Formatter::ClangFormat);
+    }
+    if java::is_java(name) {
+        return Some(Formatter::GoogleJavaFormat);
+    }
+    if proto::is_proto(name) {
+        return Some(Formatter::Buf);
+    }
+    if php::is_php(name) {
+        return Some(Formatter::Mago);
+    }
+    if ruby::is_ruby(name) && ruby::available() {
+        return Some(Formatter::Rubocop);
+    }
+    if rust::is_rust(name) && rust::can_format() {
+        return Some(Formatter::Rustfmt);
+    }
+    if dart::is_dart(name) && dart::available() {
+        return Some(Formatter::Dart);
+    }
+    if kotlin::is_kotlin(name) && kotlin::available() {
+        return Some(Formatter::Ktlint);
+    }
+    if swift::is_swift(name) && swift::can_format() {
+        return Some(Formatter::SwiftFormat);
+    }
     shell::is_shell(name).then_some(Formatter::Shfmt)
 }
 
@@ -103,6 +165,16 @@ pub(crate) fn format(
     match formatter {
         Formatter::Shfmt => shell::format(path, text, &config.shell),
         Formatter::Gofmt => golang::format(path, text, &config.go),
+        Formatter::SwiftFormat => swift::format(path, text),
+        Formatter::Ktlint => kotlin::format(path, text),
+        Formatter::Dart => dart::format(path, text),
+        Formatter::Terraform => terraform::format(path, text),
+        Formatter::Rustfmt => rust::format(path, text),
+        Formatter::ClangFormat => cfamily::format(path, text),
+        Formatter::GoogleJavaFormat => java::format(path, text, &config.java),
+        Formatter::Buf => proto::format(path, text),
+        Formatter::Mago => php::format(path, text),
+        Formatter::Rubocop => ruby::format(path, text),
         #[cfg(feature = "sql")]
         Formatter::Sqruff => sql::format(path, text),
     }
@@ -118,6 +190,39 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     }
     if golang::is_go(name) || golang::is_go_mod(name) {
         return Some(Linter::Govet);
+    }
+    if swift::is_swift(name) {
+        return Some(Linter::Swiftlint);
+    }
+    if kotlin::is_kotlin(name) {
+        return Some(Linter::Ktlint);
+    }
+    if dart::is_dart(name) {
+        return Some(Linter::Dart);
+    }
+    if rust::is_rust(name) {
+        return Some(Linter::Clippy);
+    }
+    if proto::is_proto(name) {
+        return Some(Linter::Buf);
+    }
+    if php::is_php(name) {
+        return Some(Linter::Mago);
+    }
+    if ruby::is_ruby(name) {
+        return Some(Linter::Rubocop);
+    }
+    if links::is_markdown(name) {
+        return Some(Linter::Lychee);
+    }
+    if cfamily::is_c_family(name) {
+        return Some(Linter::ClangTidy);
+    }
+    if java::is_java(name) {
+        return Some(Linter::Java);
+    }
+    if terraform::is_terraform(name) {
+        return Some(Linter::Tflint);
     }
     #[cfg(feature = "sql")]
     if sql::is_sql(name) {
@@ -136,7 +241,18 @@ fn configured(config: &Config, rule: &str) -> bool {
             .any(|o| keys.iter().any(|key| o.rules.contains_key(*key)))
 }
 
-fn collect(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct LintOptions {
+    pub(crate) fix: bool,
+    pub(crate) online: bool,
+}
+
+fn collect(
+    root: &Path,
+    config: &Config,
+    files: &[PathBuf],
+    options: LintOptions,
+) -> Result<Vec<Found>> {
     let mut by_linter: BTreeMap<Linter, Vec<PathBuf>> = BTreeMap::new();
     for file in files {
         if let Some(linter) = linter(file) {
@@ -150,6 +266,17 @@ fn collect(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
             Linter::Hadolint => docker::lint(root, &files)?,
             Linter::Actionlint => actions::lint(root, &files)?,
             Linter::Govet => golang::lint(root, &files)?,
+            Linter::Swiftlint => swift::lint(root, &files)?,
+            Linter::Ktlint => kotlin::lint(root, &files)?,
+            Linter::Dart => dart::lint(root, &files)?,
+            Linter::Clippy => rust::lint(root, &files)?,
+            Linter::Buf => proto::lint(root, &files)?,
+            Linter::Mago => php::lint(root, &files)?,
+            Linter::Rubocop => ruby::lint(root, &files)?,
+            Linter::Lychee => links::lint(root, &files, &config.lint.links, options.online)?,
+            Linter::ClangTidy => cfamily::lint(root, &files, &config.lint.cpp)?,
+            Linter::Java => java::lint(root, &files, &config.lint.java)?,
+            Linter::Tflint => terraform::lint(root, &files, &config.lint.terraform)?,
             #[cfg(feature = "sql")]
             Linter::Sqruff => sql::lint(root, &files)?,
         });
@@ -157,7 +284,15 @@ fn collect(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
     Ok(found)
 }
 
-pub(crate) fn lint(root: &Path, config: &Config, files: &[PathBuf], fix: bool) -> Result<Outcome> {
+type Fixer = fn(&Path, &[PathBuf]) -> Result<usize>;
+
+pub(crate) fn lint(
+    root: &Path,
+    config: &Config,
+    files: &[PathBuf],
+    options: LintOptions,
+) -> Result<Outcome> {
+    let fix = options.fix;
     let started = Instant::now();
     let plan = Plan::new(config, &[])?;
     let mut outcome = Outcome::default();
@@ -170,7 +305,27 @@ pub(crate) fn lint(root: &Path, config: &Config, files: &[PathBuf], fix: bool) -
             .collect();
         outcome.files_fixed += sql::fix(root, &queries)?;
     }
-    let mut found = collect(root, files)?;
+    if fix {
+        let fixers: [(Linter, Fixer); 6] = [
+            (Linter::Swiftlint, swift::fix),
+            (Linter::Ktlint, kotlin::fix),
+            (Linter::Dart, dart::fix),
+            (Linter::Clippy, rust::fix),
+            (Linter::Mago, php::fix),
+            (Linter::Rubocop, ruby::fix),
+        ];
+        for (fixer, run) in fixers {
+            let sources: Vec<PathBuf> = files
+                .iter()
+                .filter(|file| linter(file) == Some(fixer))
+                .cloned()
+                .collect();
+            if !sources.is_empty() {
+                outcome.files_fixed += run(root, &sources)?;
+            }
+        }
+    }
+    let mut found = collect(root, config, files, options)?;
     if fix {
         let mut edits: BTreeMap<String, Vec<Fix>> = BTreeMap::new();
         for item in &mut found {
@@ -192,7 +347,7 @@ pub(crate) fn lint(root: &Path, config: &Config, files: &[PathBuf], fix: bool) -
             }
         }
         if outcome.files_fixed > 0 {
-            found = collect(root, files)?;
+            found = collect(root, config, files, options)?;
         }
     }
     let mut texts: BTreeMap<String, (String, LineIndex)> = BTreeMap::new();
@@ -249,6 +404,38 @@ const ECOSYSTEMS: &[Ecosystem] = &[
         tools: &[&golang::GOFMT],
     },
     Ecosystem {
+        name: "swift",
+        tools: &[&swift::SWIFTLINT],
+    },
+    Ecosystem {
+        name: "kotlin",
+        tools: &[&kotlin::KTLINT],
+    },
+    Ecosystem {
+        name: "terraform",
+        tools: &[&terraform::TERRAFORM, &terraform::TFLINT],
+    },
+    Ecosystem {
+        name: "c-family",
+        tools: &[&cfamily::CLANG_FORMAT, &cfamily::CLANG_TIDY],
+    },
+    Ecosystem {
+        name: "java",
+        tools: &[&java::GOOGLE_JAVA_FORMAT, &java::CHECKSTYLE],
+    },
+    Ecosystem {
+        name: "protobuf",
+        tools: &[&proto::BUF],
+    },
+    Ecosystem {
+        name: "php",
+        tools: &[&php::MAGO],
+    },
+    Ecosystem {
+        name: "markdown",
+        tools: &[&links::LYCHEE],
+    },
+    Ecosystem {
         name: "github-actions",
         tools: &[&actions::ACTIONLINT, &shell::SHELLCHECK],
     },
@@ -260,10 +447,32 @@ fn ecosystem(path: &Path) -> Option<&'static str> {
         Linter::Hadolint => "dockerfile",
         Linter::Actionlint => "github-actions",
         Linter::Govet => "go",
+        Linter::Swiftlint => "swift",
+        Linter::Ktlint => "kotlin",
+        Linter::Dart => "dart",
+        Linter::Clippy => "rust",
+        Linter::Buf => "protobuf",
+        Linter::Mago => "php",
+        Linter::Rubocop => "ruby",
+        Linter::Lychee => "markdown",
+        Linter::ClangTidy => "c-family",
+        Linter::Java => "java",
+        Linter::Tflint => "terraform",
         #[cfg(feature = "sql")]
         Linter::Sqruff => "sql",
     })
 }
+
+const TOOLCHAINS: &[(&str, &str)] = &[
+    ("go", "go vet and go mod tidy from your Go toolchain"),
+    ("swift", "swift-format from your Swift toolchain"),
+    ("kotlin", "your Java to run ktlint"),
+    ("dart", "dart format and dart analyze from your Dart SDK"),
+    ("rust", "rustfmt and cargo clippy from your Rust toolchain"),
+    ("ruby", "your RuboCop"),
+    ("java", "your Java to run Checkstyle or PMD"),
+    ("sql", "sqruff, compiled into rasp"),
+];
 
 pub(crate) fn walk(root: &Path) -> impl Iterator<Item = ignore::DirEntry> {
     ignore::WalkBuilder::new(root)
@@ -275,10 +484,7 @@ pub(crate) fn walk(root: &Path) -> impl Iterator<Item = ignore::DirEntry> {
 
 pub(crate) fn detect(root: &Path) -> Vec<&'static str> {
     let mut found = Vec::new();
-    for entry in ignore::WalkBuilder::new(root)
-        .build()
-        .filter_map(Result::ok)
-    {
+    for entry in walk(root) {
         if let Some(name) = ecosystem(entry.path())
             && !found.contains(&name)
         {
@@ -294,12 +500,15 @@ pub(crate) fn init(root: &Path) -> Result<ExitCode> {
     if found.is_empty() {
         writeln!(
             out,
-            "no ecosystem here needs a managed tool; run `rasp init --agents` to wire coding agents or `rasp init --ci github` to add a CI workflow"
+            "no ecosystem here needs an external tool; run `rasp init --agents` to wire coding agents or `rasp init --ci github` to add a CI workflow"
         )?;
         return Ok(ExitCode::SUCCESS);
     }
+    for (name, uses) in TOOLCHAINS.iter().filter(|(name, _)| found.contains(name)) {
+        writeln!(out, "{name}: uses {uses}")?;
+    }
     for eco in ECOSYSTEMS.iter().filter(|eco| found.contains(&eco.name)) {
-        for tool in eco.tools {
+        for tool in eco.tools.iter().filter(|tool| tool.native()) {
             let path = tool.binary()?;
             writeln!(
                 out,
@@ -312,4 +521,43 @@ pub(crate) fn init(root: &Path) -> Result<ExitCode> {
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::detect;
+
+    #[test]
+    fn detects_every_ecosystem() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = [
+            ("deploy.sh", "shell"),
+            ("Dockerfile", "dockerfile"),
+            (".github/workflows/ci.yml", "github-actions"),
+            ("main.go", "go"),
+            ("App.swift", "swift"),
+            ("App.kt", "kotlin"),
+            ("lib/main.dart", "dart"),
+            ("src/lib.rs", "rust"),
+            ("api.proto", "protobuf"),
+            ("index.php", "php"),
+            ("Gemfile", "ruby"),
+            ("README.md", "markdown"),
+            ("main.tf", "terraform"),
+            ("src/vec.cpp", "c-family"),
+            ("App.java", "java"),
+        ];
+        for (rel, _) in files {
+            let path = dir.path().join(rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        let found = detect(dir.path());
+        for (rel, ecosystem) in files {
+            assert!(
+                found.contains(&ecosystem),
+                "{rel} is {ecosystem}: {found:?}"
+            );
+        }
+    }
 }

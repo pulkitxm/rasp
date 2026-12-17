@@ -118,6 +118,8 @@ pub(crate) struct FmtConfig {
     #[serde(default)]
     pub(crate) go: FmtTable,
     #[serde(default)]
+    pub(crate) java: FmtTable,
+    #[serde(default)]
     pub(crate) overrides: Vec<FmtOverride>,
     #[serde(flatten)]
     pub(crate) options: FmtTable,
@@ -169,6 +171,14 @@ pub(crate) struct Config {
 pub(crate) struct LintConfig {
     #[serde(default)]
     pub(crate) python: toml::Table,
+    #[serde(default)]
+    pub(crate) cpp: FmtTable,
+    #[serde(default)]
+    pub(crate) java: FmtTable,
+    #[serde(default)]
+    pub(crate) terraform: FmtTable,
+    #[serde(default)]
+    pub(crate) links: FmtTable,
 }
 
 #[derive(Debug)]

@@ -45,6 +45,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: clippy, rustfmt
       - if: runner.os == 'Windows'
         run: git config --global core.longpaths true
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -206,6 +208,141 @@ jobs:
           case "$asset" in *.zip) 7z x -y "go.$asset" > /dev/null ;; *) tar xzf "go.$asset" ;; esac
           echo "RASP_PARITY_GO=$dir/go/bin/go$exe" >> "$GITHUB_ENV"
           echo "RASP_PARITY_GOFMT=$dir/go/bin/gofmt$exe" >> "$GITHUB_ENV"
+      - name: Install the Swift toolchain that SwiftLint loads SourceKit from on Windows
+        if: runner.os == 'Windows'
+        uses: compnerd/gha-setup-swift@9ff1ee4c44888c5817fc14d1b257ac8cabb4935f
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Install SwiftLint for the Swift parity tests
+        shell: bash
+        env:
+          SWIFTLINT_VERSION: 0.65.1
+        run: |
+          base="https://github.com/realm/SwiftLint/releases/download/$SWIFTLINT_VERSION"
+          dir="$RUNNER_TEMP/swiftlint"
+          mkdir -p "$dir"
+          cd "$dir"
+          case "$RUNNER_OS" in
+            Linux) curl -sSfL -o s.zip "$base/swiftlint_linux_amd64.zip"; unzip -q s.zip; exe="$dir/swiftlint-static" ;;
+            macOS) curl -sSfL -o s.zip "$base/portable_swiftlint.zip"; unzip -q s.zip; exe="$dir/swiftlint" ;;
+            Windows) curl -sSfL -o s.zip "$base/SwiftLint.amd64.zip"; 7z x -y s.zip > /dev/null; exe="$dir/swiftlint.exe" ;;
+          esac
+          echo "RASP_PARITY_SWIFTLINT=$exe" >> "$GITHUB_ENV"
+          if [ "$RUNNER_OS" = Windows ]; then exit 0; fi
+          if command -v swift-format > /dev/null; then
+            echo "RASP_PARITY_SWIFT_FORMAT=$(command -v swift-format)" >> "$GITHUB_ENV"
+          else
+            echo "RASP_PARITY_SWIFT_FORMAT=$(xcrun --find swift-format 2> /dev/null || command -v swift)" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install ktlint for the Kotlin parity tests
+        shell: bash
+        run: |
+          dir="$RUNNER_TEMP/ktlint"
+          mkdir -p "$dir"
+          curl -sSfL -o "$dir/ktlint" https://github.com/pinterest/ktlint/releases/download/2.0.0/ktlint
+          echo "RASP_PARITY_KTLINT=$dir/ktlint" >> "$GITHUB_ENV"
+          echo "RASP_PARITY_JAVA=$JAVA_HOME/bin/java" >> "$GITHUB_ENV"
+      - name: Install Dart and Terraform for their parity tests
+        shell: bash
+        env:
+          DART_VERSION: 3.14.4
+          TERRAFORM_VERSION: 1.17.3
+        run: |
+          case "$RUNNER_OS" in
+            Linux) dart=linux-x64; tf=linux_amd64; exe= ;;
+            macOS) dart=macos-arm64; tf=darwin_arm64; exe= ;;
+            Windows) dart=windows-x64; tf=windows_amd64; exe=.exe ;;
+          esac
+          dir="$RUNNER_TEMP/langs"
+          mkdir -p "$dir"
+          cd "$dir"
+          curl -sSfL -o dart.zip "https://storage.googleapis.com/dart-archive/channels/stable/release/$DART_VERSION/sdk/dartsdk-$dart-release.zip"
+          curl -sSfL -o tf.zip "https://releases.hashicorp.com/terraform/$TERRAFORM_VERSION/terraform_${TERRAFORM_VERSION}_$tf.zip"
+          7z x -y dart.zip > /dev/null
+          7z x -y -otf tf.zip > /dev/null
+          echo "RASP_PARITY_DART=$dir/dart-sdk/bin/dart$exe" >> "$GITHUB_ENV"
+          echo "RASP_PARITY_TERRAFORM=$dir/tf/terraform$exe" >> "$GITHUB_ENV"
+      - name: Install clang-format, google-java-format and buf for their parity tests
+        shell: bash
+        env:
+          CLANG_FORMAT_VERSION: 23.1.8
+          GJF_VERSION: 2.0.0
+          BUF_VERSION: 1.76.0
+        run: |
+          case "$RUNNER_OS" in
+            Linux) gjf=linux-x86-64; buf=Linux-x86_64; exe= ;;
+            macOS) gjf=darwin-arm64; buf=Darwin-arm64; exe= ;;
+            Windows) gjf=windows-x86-64.exe; buf=Windows-x86_64.exe; exe=.exe ;;
+          esac
+          dir="$RUNNER_TEMP/formatters"
+          mkdir -p "$dir"
+          python -m pip install --quiet --target "$dir/cf" "clang-format==$CLANG_FORMAT_VERSION"
+          curl -sSfL -o "$dir/google-java-format$exe" "https://github.com/google/google-java-format/releases/download/v$GJF_VERSION/google-java-format_$gjf"
+          curl -sSfL -o "$dir/buf$exe" "https://github.com/bufbuild/buf/releases/download/v$BUF_VERSION/buf-$buf"
+          chmod +x "$dir/google-java-format$exe" "$dir/buf$exe"
+          echo "RASP_PARITY_CLANG_FORMAT=$dir/cf/clang_format/data/bin/clang-format$exe" >> "$GITHUB_ENV"
+          echo "RASP_PARITY_GOOGLE_JAVA_FORMAT=$dir/google-java-format$exe" >> "$GITHUB_ENV"
+          echo "RASP_PARITY_BUF=$dir/buf$exe" >> "$GITHUB_ENV"
+      - name: Install clang-tidy, Checkstyle, PMD and tflint for their lint parity tests
+        shell: bash
+        env:
+          CLANG_TIDY_VERSION: 23.1.7
+          CHECKSTYLE_VERSION: 14.5.0
+          PMD_VERSION: 7.30.0
+          TFLINT_VERSION: 0.66.0
+        run: |
+          case "$RUNNER_OS" in
+            Linux) tfl=linux_amd64; exe=; pmd=pmd ;;
+            macOS) tfl=darwin_arm64; exe=; pmd=pmd ;;
+            Windows) tfl=windows_amd64; exe=.exe; pmd=pmd.bat ;;
+          esac
+          dir="$RUNNER_TEMP/linters"
+          mkdir -p "$dir"
+          cd "$dir"
+          python -m pip install --quiet --target "$dir/ct" "clang-tidy==$CLANG_TIDY_VERSION"
+          curl -sSfL -o checkstyle.jar "https://github.com/checkstyle/checkstyle/releases/download/checkstyle-$CHECKSTYLE_VERSION/checkstyle-$CHECKSTYLE_VERSION-all.jar"
+          curl -sSfL -o pmd.zip "https://github.com/pmd/pmd/releases/download/pmd_releases%2F$PMD_VERSION/pmd-dist-$PMD_VERSION-bin.zip"
+          7z x -y pmd.zip > /dev/null
+          curl -sSfL -o tflint.zip "https://github.com/terraform-linters/tflint/releases/download/v$TFLINT_VERSION/tflint_$tfl.zip"
+          7z x -y -otfl tflint.zip > /dev/null
+          chmod +x "$dir/pmd-bin-$PMD_VERSION/bin/pmd" "$dir/tfl/tflint$exe"
+          echo "RASP_PARITY_CLANG_TIDY=$dir/ct/clang_tidy/data/bin/clang-tidy$exe" >> "$GITHUB_ENV"
+          echo "RASP_PARITY_CHECKSTYLE=$dir/checkstyle.jar" >> "$GITHUB_ENV"
+          echo "RASP_PARITY_PMD=$dir/pmd-bin-$PMD_VERSION/bin/$pmd" >> "$GITHUB_ENV"
+          echo "RASP_PARITY_TFLINT=$dir/tfl/tflint$exe" >> "$GITHUB_ENV"
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+        with:
+          ruby-version: "3.4"
+      - name: Install mago, RuboCop and lychee for their parity tests
+        shell: bash
+        env:
+          MAGO_VERSION: 1.66.3
+          RUBOCOP_VERSION: 1.93.0
+          LYCHEE_VERSION: 0.24.2
+        run: |
+          case "$RUNNER_OS" in
+            Linux) target=x86_64-unknown-linux-gnu; ext=tar.gz; exe= ;;
+            macOS) target=aarch64-apple-darwin; ext=tar.gz; exe= ;;
+            Windows) target=x86_64-pc-windows-msvc; ext=zip; exe=.exe ;;
+          esac
+          dir="$RUNNER_TEMP/mago"
+          mkdir -p "$dir"
+          cd "$dir"
+          curl -sSfL -o "mago.$ext" "https://github.com/carthage-software/mago/releases/download/$MAGO_VERSION/mago-$MAGO_VERSION-$target.$ext"
+          case "$ext" in zip) 7z x -y "mago.$ext" > /dev/null ;; *) tar xzf "mago.$ext" ;; esac
+          echo "RASP_PARITY_MAGO=$dir/mago-$MAGO_VERSION-$target/mago$exe" >> "$GITHUB_ENV"
+          curl -sSfL -o "lychee.$ext" "https://github.com/lycheeverse/lychee/releases/download/lychee-v$LYCHEE_VERSION/lychee-$target.$ext"
+          case "$ext" in zip) 7z x -y "lychee.$ext" > /dev/null ;; *) tar xzf "lychee.$ext" ;; esac
+          echo "RASP_PARITY_LYCHEE=$dir/lychee-$target/lychee$exe" >> "$GITHUB_ENV"
+          gem install rubocop -v "$RUBOCOP_VERSION" --no-document
+          rubocop=$(command -v rubocop)
+          if [ "$RUNNER_OS" = Windows ]; then rubocop="$(cygpath -w "$(dirname "$rubocop")")\\rubocop.bat"; fi
+          echo "RASP_PARITY_RUBOCOP=$rubocop" >> "$GITHUB_ENV"
       - run: cargo test --workspace --locked --exclude 'rasp-oxc-*' --exclude rasp-oxlint
       - name: The action installs a verified release
         id: release
