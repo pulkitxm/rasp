@@ -138,12 +138,12 @@ fn serve() -> String {
     use std::io::{BufRead as _, BufReader, Write as _};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
-    std::thread::spawn(move || {
+    drop(std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { continue };
             let mut request = String::new();
             let mut reader = BufReader::new(stream.try_clone().unwrap());
-            _ = reader.read_line(&mut request);
+            drop(reader.read_line(&mut request));
             loop {
                 let mut header = String::new();
                 if reader.read_line(&mut header).unwrap_or(0) <= 2 {
@@ -155,12 +155,12 @@ fn serve() -> String {
             } else {
                 "404 Not Found"
             };
-            _ = write!(
+            drop(write!(
                 stream,
                 "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-            );
+            ));
         }
-    });
+    }));
     format!("http://{address}")
 }
 
@@ -179,7 +179,9 @@ fn online_links_match_lychee() {
         .unwrap();
     std::fs::write(
         root.join("README.md"),
-        format!("# Web\n\nUp: [ok]({base}/ok)\nDown: [gone]({base}/gone)\n\nAlso [missing](nope.md).\n"),
+        format!(
+            "# Web\n\nUp: [ok]({base}/ok)\nDown: [gone]({base}/gone)\n\nAlso [missing](nope.md).\n"
+        ),
     )
     .unwrap();
     let output = Command::new(&lychee)
@@ -230,7 +232,10 @@ fn online_links_match_lychee() {
         .map(|d| d["line"].as_u64().unwrap())
         .collect();
     assert_eq!(got, want);
-    assert!(root.join(".lycheecache").is_file(), "online runs are cached");
+    assert!(
+        root.join(".lycheecache").is_file(),
+        "online runs are cached"
+    );
     let offline = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--output-format", "json", "."])
         .current_dir(&root)
@@ -239,5 +244,9 @@ fn online_links_match_lychee() {
         .output()
         .unwrap();
     let value: serde_json::Value = serde_json::from_slice(&offline.stdout).unwrap();
-    assert_eq!(value["diagnostics"].as_array().unwrap().len(), 1, "offline skips the web");
+    assert_eq!(
+        value["diagnostics"].as_array().unwrap().len(),
+        1,
+        "offline skips the web"
+    );
 }

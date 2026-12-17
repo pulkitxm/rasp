@@ -442,26 +442,25 @@ const ECOSYSTEMS: &[Ecosystem] = &[
 ];
 
 fn ecosystem(path: &Path) -> Option<&'static str> {
-    linter(path)
-        .map(|linter| match linter {
-            Linter::Shellcheck => "shell",
-            Linter::Hadolint => "dockerfile",
-            Linter::Actionlint => "github-actions",
-            Linter::Govet => "go",
-            Linter::Swiftlint => "swift",
-            Linter::Ktlint => "kotlin",
-            Linter::Dart => "dart",
-            Linter::Clippy => "rust",
-            Linter::Buf => "protobuf",
-            Linter::Mago => "php",
-            Linter::Rubocop => "ruby",
-            Linter::Lychee => "markdown",
-            Linter::ClangTidy => "c-family",
-            Linter::Java => "java",
-            Linter::Tflint => "terraform",
-            #[cfg(feature = "sql")]
-            Linter::Sqruff => "sql",
-        })
+    linter(path).map(|linter| match linter {
+        Linter::Shellcheck => "shell",
+        Linter::Hadolint => "dockerfile",
+        Linter::Actionlint => "github-actions",
+        Linter::Govet => "go",
+        Linter::Swiftlint => "swift",
+        Linter::Ktlint => "kotlin",
+        Linter::Dart => "dart",
+        Linter::Clippy => "rust",
+        Linter::Buf => "protobuf",
+        Linter::Mago => "php",
+        Linter::Rubocop => "ruby",
+        Linter::Lychee => "markdown",
+        Linter::ClangTidy => "c-family",
+        Linter::Java => "java",
+        Linter::Tflint => "terraform",
+        #[cfg(feature = "sql")]
+        Linter::Sqruff => "sql",
+    })
 }
 
 const TOOLCHAINS: &[(&str, &str)] = &[

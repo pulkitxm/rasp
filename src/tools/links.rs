@@ -140,7 +140,11 @@ pub(crate) fn lychee_args(table: &FmtTable, online: bool) -> Result<Vec<String>>
     let online = online
         || table
             .get("online")
-            .map(|value| value.as_bool().context("lint.links.online must be a boolean"))
+            .map(|value| {
+                value
+                    .as_bool()
+                    .context("lint.links.online must be a boolean")
+            })
             .transpose()?
             .unwrap_or(false);
     for key in table.keys() {
@@ -163,9 +167,7 @@ pub(crate) fn lychee_args(table: &FmtTable, online: bool) -> Result<Vec<String>>
     } else {
         args.push("--offline".to_owned());
     }
-    args.extend(
-        ["--include-fragments", "--no-progress", "--format", "json"].map(str::to_owned),
-    );
+    args.extend(["--include-fragments", "--no-progress", "--format", "json"].map(str::to_owned));
     Ok(args)
 }
 

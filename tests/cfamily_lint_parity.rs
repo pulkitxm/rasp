@@ -49,7 +49,14 @@ fn project(database: bool) -> (tempfile::TempDir, PathBuf) {
         let entries: Vec<serde_json::Value> = FILES
             .iter()
             .map(|(rel, _)| {
-                let compiler = if rel.ends_with(".cpp") { "clang++" } else { "clang" };
+                let compiler = if Path::new(rel)
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("cpp"))
+                {
+                    "clang++"
+                } else {
+                    "clang"
+                };
                 serde_json::json!({
                     "directory": root.to_string_lossy(),
                     "file": rel,
@@ -167,7 +174,11 @@ fn clang_tidy_file_replaces_the_default_checks() {
         return;
     };
     let (_dir, root) = project(true);
-    std::fs::write(root.join(".clang-tidy"), "Checks: '-*,bugprone-sizeof-expression'\n").unwrap();
+    std::fs::write(
+        root.join(".clang-tidy"),
+        "Checks: '-*,bugprone-sizeof-expression'\n",
+    )
+    .unwrap();
     let output = Command::new(&tidy)
         .args(["--quiet", "-p"])
         .arg(root.join("build"))

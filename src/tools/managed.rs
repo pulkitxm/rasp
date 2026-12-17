@@ -147,13 +147,7 @@ impl Tool {
 }
 
 impl Tool {
-    fn install_tree(
-        &self,
-        bytes: &[u8],
-        keep: &[&str],
-        path: &Path,
-        asset: &Asset,
-    ) -> Result<()> {
+    fn install_tree(&self, bytes: &[u8], keep: &[&str], path: &Path, asset: &Asset) -> Result<()> {
         let dir = tools_dir()?.join(format!("{}-{}", self.name, self.version));
         let parent = dir.parent().context("tool directory has no parent")?;
         std::fs::create_dir_all(parent)

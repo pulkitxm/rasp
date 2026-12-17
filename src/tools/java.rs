@@ -217,7 +217,12 @@ fn format_on_jvm(args: &[String], text: &str, dir: &Path) -> Result<Output> {
         })
         .collect();
     command.push("-jar".to_owned());
-    command.push(GOOGLE_JAVA_FORMAT_JAR.binary()?.to_string_lossy().into_owned());
+    command.push(
+        GOOGLE_JAVA_FORMAT_JAR
+            .binary()?
+            .to_string_lossy()
+            .into_owned(),
+    );
     command.extend(args.iter().cloned());
     run_java(&command, Some(text), dir)
 }
@@ -232,7 +237,10 @@ pub(crate) fn format(path: &Path, text: &str, table: &FmtTable) -> Result<String
     for (key, value) in table {
         let flag = match key.as_str() {
             "runtime" => {
-                jvm = match value.as_str().context("fmt.java.runtime must be a string")? {
+                jvm = match value
+                    .as_str()
+                    .context("fmt.java.runtime must be a string")?
+                {
                     "native" => false,
                     "jvm" => true,
                     other => bail!("fmt.java.runtime must be native or jvm, not {other}"),
@@ -317,6 +325,10 @@ struct PmdConfigError {
     message: String,
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "the pattern is a constant exercised by the tests"
+)]
 static CHECKSTYLE_LINE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
     regex::Regex::new(r"^\[(WARN|ERROR|INFO)\] (.+?):(\d+):(?:(\d+):)? (.*) \[(\w+)\]$")
         .expect("valid checkstyle pattern")
@@ -333,7 +345,10 @@ pub(crate) fn settings(root: &Path, table: &FmtTable) -> Result<Settings> {
     for (key, value) in table {
         match key.as_str() {
             "engine" => {
-                engine = match value.as_str().context("lint.java.engine must be a string")? {
+                engine = match value
+                    .as_str()
+                    .context("lint.java.engine must be a string")?
+                {
                     "checkstyle" => Engine::Checkstyle,
                     "pmd" => Engine::Pmd,
                     other => bail!("lint.java.engine must be checkstyle or pmd, not {other}"),
@@ -408,7 +423,11 @@ fn checkstyle(root: &Path, sources: &[String], config: &str, found: &mut Vec<Fou
             continue;
         };
         matched = true;
-        let number = |i: usize| caps.get(i).and_then(|m| m.as_str().parse().ok()).unwrap_or(1);
+        let number = |i: usize| {
+            caps.get(i)
+                .and_then(|m| m.as_str().parse().ok())
+                .unwrap_or(1)
+        };
         let (line, column) = (number(3), number(4));
         let file = root.join(caps.get(2).map_or("", |m| m.as_str()));
         found.push(Found {
@@ -444,7 +463,7 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str, found: &mut Vec<Found>) -
         .join("lib");
     let separator = if cfg!(windows) { ";" } else { ":" };
     let classpath = format!("{}{separator}{}", lib.join("*").display(), lib.display());
-    let mut args = vec![
+    let args = vec![
         "-cp".to_owned(),
         classpath,
         "net.sourceforge.pmd.cli.PmdCli".to_owned(),

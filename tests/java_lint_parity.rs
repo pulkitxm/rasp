@@ -142,7 +142,13 @@ fn lint_matches_pmd() {
             "rulesets/java/quickstart.xml",
             "-d",
         ])
-        .arg(FILES.iter().map(|(rel, _)| *rel).collect::<Vec<_>>().join(","))
+        .arg(
+            FILES
+                .iter()
+                .map(|(rel, _)| *rel)
+                .collect::<Vec<_>>()
+                .join(","),
+        )
         .current_dir(&root)
         .env("JAVA_HOME", java.parent().unwrap().parent().unwrap())
         .output()

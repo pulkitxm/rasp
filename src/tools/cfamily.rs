@@ -95,6 +95,10 @@ pub(crate) static CLANG_TIDY: Tool = Tool {
 
 const DEFAULT_CHECKS: &str = "clang-diagnostic-*,clang-analyzer-*,bugprone-*";
 
+#[expect(
+    clippy::expect_used,
+    reason = "the pattern is a constant exercised by the tests"
+)]
 static DIAGNOSTIC: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
     regex::Regex::new(r"^(.+?):(\d+):(\d+): (warning|error): (.*) \[([^\]]+)\]$")
         .expect("valid clang-tidy pattern")
@@ -142,7 +146,9 @@ pub(crate) fn tidy_args(root: &Path, table: &FmtTable) -> Result<(Vec<String>, b
     }
     let mut args = vec!["--quiet".to_owned()];
     if let Some(checks) = table.get("checks") {
-        let checks = checks.as_str().context("lint.cpp.checks must be a string")?;
+        let checks = checks
+            .as_str()
+            .context("lint.cpp.checks must be a string")?;
         args.push(format!("--checks={checks}"));
     } else if !has_config(root) {
         args.push(format!("--checks={DEFAULT_CHECKS}"));
@@ -171,7 +177,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], table: &FmtTable) -> Result<V
             let Some(caps) = DIAGNOSTIC.captures(line) else {
                 continue;
             };
-            let number = |i: usize| caps.get(i).and_then(|m| m.as_str().parse().ok()).unwrap_or(1);
+            let number = |i: usize| {
+                caps.get(i)
+                    .and_then(|m| m.as_str().parse().ok())
+                    .unwrap_or(1)
+            };
             let (line, column) = (number(2), number(3));
             let file = root.join(caps.get(1).map_or("", |m| m.as_str()));
             found.push(Found {
