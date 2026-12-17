@@ -303,13 +303,13 @@ pub(crate) fn plan(args: &PlanArgs) -> Result<ExitCode> {
         .count();
     writeln!(
         out,
-        "{} {} {}: {}, {} would run, {} cached, up to {} at once",
+        "{} {}{}: {}, {} would run, {} cached, up to {} at once",
         style.bold(graph.kind.label()),
         style.bold(&graph.name),
         graph
             .description
             .as_deref()
-            .map_or_default(|d| style.dim(&format!("({d})"))),
+            .map_or_default(|d| format!(" {}", style.dim(&format!("({d})")))),
         plural(graph.nodes.len(), "task"),
         would_run,
         graph.nodes.len() - would_run,
