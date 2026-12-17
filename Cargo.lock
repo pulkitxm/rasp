@@ -4397,6 +4397,7 @@ dependencies = [
  "jiff",
  "json5",
  "jsonschema",
+ "log",
  "lscolors",
  "markup_fmt",
  "memchr",

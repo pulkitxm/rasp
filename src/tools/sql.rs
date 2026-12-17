@@ -12,11 +12,18 @@ pub(crate) fn is_sql(name: &str) -> bool {
         .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("sql"))
 }
 
+fn quiet() {
+    if log::max_level() > log::LevelFilter::Warn {
+        log::set_max_level(log::LevelFilter::Warn);
+    }
+}
+
 fn config(root: &Path) -> Result<FluffConfig> {
     FluffConfig::from_path(root, None, false, None).map_err(|error| anyhow!("{}", error.value))
 }
 
 fn linter(root: &Path, parse_errors: bool) -> Result<(Linter, FluffConfig)> {
+    quiet();
     let config = config(root)?;
     let linter = Linter::new(config.clone(), None, None, parse_errors).map_err(|e| anyhow!(e))?;
     Ok((linter, config))
