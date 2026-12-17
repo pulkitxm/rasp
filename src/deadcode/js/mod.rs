@@ -175,7 +175,7 @@ fn package_location(text: &str, section: &str, name: &str) -> Option<Position> {
     }
     let body = text.get(open..end)?;
     let needle = format!("\"{name}\"");
-    let pos = open + body.find(&needle)?;
+    let pos = open + body.find(&needle)? + 1;
     let before = text.get(..pos)?;
     let line = before.matches('\n').count() + 1;
     let col = pos - before.rfind('\n').map_or(0, |i| i + 1) + 1;
@@ -336,7 +336,7 @@ impl Graph<'_> {
             match resolver.resolve_file(from, clean) {
                 Ok(resolution) => return Ok(resolution.into_path_buf()),
                 Err(ResolveError::Builtin { .. }) => builtin = true,
-                Err(e) => { if std::env::var_os("DCDBG").is_some() { std::eprintln!("{} {clean} {e:?}", from.display()); } }
+                Err(_) => {}
             }
         }
         if builtin {
@@ -380,8 +380,7 @@ impl Graph<'_> {
         {
             return (Target::Skip, None);
         }
-        let dir = from.parent().unwrap_or(from);
-        match self.resolve(dir, specifier) {
+        match self.resolve(from, specifier) {
             Ok(path) => {
                 let in_modules = path.components().any(|c| c.as_os_str() == "node_modules");
                 if !in_modules && path.starts_with(&self.root) {
@@ -729,6 +728,36 @@ fn project_files(root: &Path, skip_dirs: &[PathBuf]) -> Vec<PathBuf> {
     files
 }
 
+fn implied_dependencies(plugin: &str, text: &str) -> Vec<String> {
+    match plugin {
+        "postcss" if text.contains("tailwindcss") => vec!["postcss".to_owned()],
+        "vitest" | "vite" if text.contains("coverage") => {
+            let provider = if text.contains("istanbul") { "istanbul" } else { "v8" };
+            vec![format!("@vitest/coverage-{provider}")]
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn css_dependencies(dir: &Path) -> Vec<String> {
+    let Ok(regex) = regex::Regex::new(r#"@(?:import|plugin|config|reference)\s+(?:url\()?["']([^"'.~/][^"']*)["']"#) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let walker = ignore::WalkBuilder::new(dir)
+        .filter_entry(|e| e.file_name() != "node_modules")
+        .build();
+    for entry in walker.flatten() {
+        let path = entry.path();
+        if path.extension().is_some_and(|e| e == "css" || e == "scss" || e == "pcss")
+            && let Ok(text) = std::fs::read_to_string(path)
+        {
+            out.extend(regex.captures_iter(&text).filter_map(|c| c.get(1)).filter_map(|m| package_name(m.as_str())));
+        }
+    }
+    out
+}
+
 fn config_matches(dir: &Path, patterns: &[String]) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut walk_needed = Vec::new();
@@ -1016,18 +1045,6 @@ impl Deputy<'_> {
                 return true;
             }
         }
-        for c in &chain {
-            let found = self.workspaces.get(*c).and_then(|w| {
-                w.all
-                    .iter()
-                    .find(|d| *d == binary || d.rsplit('/').next() == Some(binary))
-                    .cloned()
-            });
-            if let Some(package) = found {
-                self.reference(*c, &package);
-                return true;
-            }
-        }
         false
     }
 }
@@ -1195,10 +1212,16 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         }
         for plugin in &ws.plugins {
             for path in config_matches(&ws.dir, &plugin.config) {
+                if path.file_name().is_some_and(|n| n != "package.json") {
+                    let text = std::fs::read_to_string(&path).unwrap_or_default();
+                    config_texts.extend(implied_dependencies(&plugin.name, &text).into_iter().map(|d| (index, d)));
+                }
                 if is_script(&path) {
                     _ = string_files.insert(path.clone());
                     _ = entries.insert(path);
-                } else if let Ok(text) = std::fs::read_to_string(&path) {
+                } else if path.file_name().is_some_and(|n| n != "package.json")
+                    && let Ok(text) = std::fs::read_to_string(&path)
+                {
                     config_texts.push((index, text));
                 }
             }
@@ -1212,6 +1235,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 }
             }
         }
+        config_texts.extend(css_dependencies(&ws.dir).into_iter().map(|d| (index, d)));
         for reference in tsconfig_refs(&ws.dir) {
             config_texts.push((index, reference));
         }
@@ -1388,12 +1412,20 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     }
                     continue;
                 }
-                if in_file
+                if (in_file || export.kind.is_type())
                     && export
                         .local
                         .as_deref()
                         .and_then(|l| node.module.local.get(l))
                         .is_some_and(|u| u.whole || u.typed || !u.members.is_empty())
+                {
+                    continue;
+                }
+                if export
+                    .local
+                    .as_deref()
+                    .and_then(|l| node.module.local.get(l))
+                    .is_some_and(|u| u.typed)
                 {
                     continue;
                 }
@@ -1423,6 +1455,34 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                         other => Some(other.label()),
                     },
                     at: at(export.pos),
+                    group: Vec::new(),
+                    warn: false,
+                });
+            }
+        }
+        if !is_entry && !used.all {
+            for reexport in &node.module.reexports {
+                let exported = match &reexport.kind {
+                    ReExportKind::Named { imported, exported } if imported != exported => exported,
+                    ReExportKind::Namespace { exported } => exported,
+                    ReExportKind::Named { .. } | ReExportKind::Star => continue,
+                };
+                if used.names.contains_key(exported) {
+                    continue;
+                }
+                let kind = match (used.namespace_all, reexport.typed) {
+                    (true, true) => Kind::NsTypes,
+                    (true, false) => Kind::NsExports,
+                    (false, true) => Kind::Types,
+                    (false, false) => Kind::Exports,
+                };
+                issues.push(Issue {
+                    kind,
+                    file: node.rel.clone(),
+                    name: exported.clone(),
+                    namespace: if used.namespace_all { None } else { used.namespaces.iter().next().cloned() },
+                    symbol: None,
+                    at: at(reexport.at),
                     group: Vec::new(),
                     warn: false,
                 });
@@ -1484,6 +1544,16 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     let mut unlisted: Vec<(usize, Issue)> = Vec::new();
     let mut unlisted_binaries: Vec<(usize, String)> = Vec::new();
     {
+        let workspaces_scripts: Vec<BTreeSet<String>> = workspaces
+            .iter()
+            .map(|w| {
+                w.manifest
+                    .get("scripts")
+                    .and_then(Json::as_object)
+                    .map(|o| o.keys().cloned().collect())
+                    .unwrap_or_default()
+            })
+            .collect();
         let mut deputy = Deputy {
             workspaces: &mut workspaces,
             names,
@@ -1507,16 +1577,25 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                         .zip(&node.reexport_targets),
                 );
             for ((specifier, pos, type_only), target) in externals {
-                if let Target::External { package, resolved } = target
-                    && !deputy.external(ws, package, specifier, type_only, *resolved)
-                {
+                let internal = match target {
+                    Target::External { .. } => None,
+                    _ => package_name(specifier).filter(|name| deputy.names.contains(name)),
+                };
+                let missing = match (target, &internal) {
+                    (Target::External { package, resolved }, _) => {
+                        (!deputy.external(ws, package, specifier, type_only, *resolved)).then(|| package.clone())
+                    }
+                    (_, Some(name)) => (!deputy.external(ws, name, specifier, type_only, true)).then(|| name.clone()),
+                    _ => None,
+                };
+                if let Some(package) = missing {
                     let (line, col) = node.module.line_col(pos);
                     unlisted.push((
                         ws,
                         Issue {
                             kind: Kind::Unlisted,
                             file: node.rel.clone(),
-                            name: package.clone(),
+                            name: package,
                             namespace: None,
                             symbol: None,
                             at: Some(Position { line, col, pos: pos as usize }),
@@ -1550,7 +1629,8 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 deputy.soft(*ws, binary);
             }
             for binary in &parsed.binaries {
-                if deputy.binary(*ws, binary) || !report {
+                let is_script_name = workspaces_scripts.get(*ws).is_some_and(|names| names.contains(binary));
+                if is_script_name || deputy.binary(*ws, binary) || !report {
                     continue;
                 }
                 unlisted_binaries.push((*ws, binary.clone()));

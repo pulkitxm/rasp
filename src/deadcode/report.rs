@@ -201,6 +201,12 @@ fn grouped(issues: &[Issue]) -> BTreeMap<Kind, Vec<&Issue>> {
     for issue in issues {
         map.entry(issue.kind).or_default().push(issue);
     }
+    for list in map.values_mut() {
+        list.sort_by(|a, b| {
+            let key = |i: &Issue| (i.file.clone(), i.at.map_or((0, 0), |p| (p.line, p.col)));
+            key(a).cmp(&key(b))
+        });
+    }
     map
 }
 
@@ -233,30 +239,33 @@ fn symbols(out: &mut dyn Write, issues: &[Issue], style: Style) -> Result<()> {
             }
             continue;
         }
-        let rows: Vec<[String; 3]> = list
+        let rows: Vec<[String; 4]> = list
             .iter()
             .map(|i| {
-                let middle = i
-                    .namespace
-                    .clone()
-                    .or_else(|| i.symbol.map(str::to_owned))
-                    .unwrap_or_default();
                 let loc = if matches!(kind, Kind::Binaries | Kind::Duplicates | Kind::Cycles) {
                     i.file.clone()
                 } else {
                     location(i)
                 };
-                [display_name(i), middle, loc]
+                [
+                    display_name(i),
+                    i.namespace.clone().unwrap_or_default(),
+                    i.symbol.map(str::to_owned).unwrap_or_default(),
+                    loc,
+                ]
             })
             .collect();
-        let width0 = rows.iter().map(|r| r[0].len()).max().unwrap_or(0);
-        let width1 = rows.iter().map(|r| r[1].len()).max().unwrap_or(0);
-        for [name, middle, loc] in rows {
-            let line = if width1 == 0 {
-                format!("{name:width0$}  {}", style.dim(&loc))
-            } else {
-                format!("{name:width0$}  {middle:width1$}  {}", style.dim(&loc))
-            };
+        let widths: Vec<usize> = (0..3)
+            .map(|c| rows.iter().map(|r| r.get(c).map_or(0, String::len)).max().unwrap_or(0))
+            .collect();
+        for row in rows {
+            let mut line = String::new();
+            for (cell, width) in row.iter().zip(&widths) {
+                if *width > 0 {
+                    line.push_str(&format!("{cell:width$}  "));
+                }
+            }
+            line.push_str(&style.dim(row.get(3).map_or("", String::as_str)));
             writeln!(out, "{}", line.trim_end())?;
         }
     }
@@ -307,6 +316,9 @@ pub(crate) fn js_json(issues: &[Issue]) -> Json {
                 if !matches!(kind, Kind::NsExports | Kind::NsTypes | Kind::Cycles) {
                     drop(map.insert(kind.key().to_owned(), json!([])));
                 }
+            }
+            for key in ["catalog", "catalogReferences", "subpaths"] {
+                drop(map.insert(key.to_owned(), json!([])));
             }
             map
         });

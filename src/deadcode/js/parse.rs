@@ -89,6 +89,8 @@ pub(crate) enum ReExportKind {
 #[derive(Debug, Clone)]
 pub(crate) struct ReExport {
     pub(crate) specifier: String,
+    pub(crate) at: u32,
+    pub(crate) typed: bool,
     pub(crate) pos: u32,
     pub(crate) kind: ReExportKind,
 }
@@ -557,6 +559,8 @@ fn declarations(program: &Program<'_>, source: &str, module: &mut Module, uses: 
                         module.reexports.push(ReExport {
                             specifier: from.clone(),
                             pos: *pos,
+                            at: specifier.exported.span().start,
+                            typed: specifier.export_kind == ImportOrExportKind::Type || export.export_kind == ImportOrExportKind::Type,
                             kind,
                         });
                         continue;
@@ -590,6 +594,8 @@ fn declarations(program: &Program<'_>, source: &str, module: &mut Module, uses: 
                     module.reexports.push(ReExport {
                         specifier: from.clone(),
                         pos: export.source.span.start,
+                        at: specifier.exported.span().start,
+                        typed: specifier.export_kind == ImportOrExportKind::Type || export.export_kind == ImportOrExportKind::Type,
                         kind: ReExportKind::Named {
                             imported: export_name(&specifier.local),
                             exported: export_name(&specifier.exported),
@@ -601,6 +607,8 @@ fn declarations(program: &Program<'_>, source: &str, module: &mut Module, uses: 
                 module.reexports.push(ReExport {
                     specifier: text(export.source.value),
                     pos: export.source.span.start,
+                    at: export.exported.as_ref().map_or(export.source.span.start, |n| n.span().start),
+                    typed: export.export_kind == ImportOrExportKind::Type,
                     kind: export.exported.as_ref().map_or(ReExportKind::Star, |name| {
                         ReExportKind::Namespace {
                             exported: export_name(name),
@@ -634,6 +642,8 @@ fn declarations(program: &Program<'_>, source: &str, module: &mut Module, uses: 
                                     module.reexports.push(ReExport {
                                         specifier: from.clone(),
                                         pos: *pos,
+                                        at: span.start,
+                                        typed: false,
                                         kind: if imported_name == "*" {
                                             ReExportKind::Namespace {
                                                 exported: "default".to_owned(),
@@ -826,6 +836,20 @@ impl<'a> Visit<'a> for Collector<'a> {
         if let Expression::Identifier(id) = &it.object {
             let property = it.property.name.as_str().to_owned();
             _ = self.usage(id.name.as_str()).members.insert(property);
+        } else if matches!(it.object.get_inner_expression(), Expression::AwaitExpression(_))
+            && let Some((specifier, pos)) = module_call(&it.object)
+        {
+            self.imports.push(Import {
+                specifier,
+                pos,
+                names: vec![Binding {
+                    name: it.property.name.as_str().to_owned(),
+                    members: None,
+                }],
+                all: false,
+                type_only: false,
+                namespace: None,
+            });
         } else {
             walk::walk_static_member_expression(self, it);
         }
@@ -915,7 +939,7 @@ impl<'a> Visit<'a> for Collector<'a> {
                 let resolve = property == "resolve"
                     && (object.is_specific_id("require")
                         || matches!(object, Expression::ImportMeta(_)));
-                let mock = matches!(property, "mock" | "doMock" | "requireActual" | "importActual" | "unmock")
+                let mock = matches!(property, "requireActual" | "importActual")
                     && (object.is_specific_id("vi") || object.is_specific_id("jest"));
                 if resolve || mock {
                     self.side_effect(specifier, pos, mock);
