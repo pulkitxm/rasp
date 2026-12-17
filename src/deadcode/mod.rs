@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result};
 use clap::{Args, ValueEnum};
 
 use self::report::{Report, Reporter};
@@ -214,14 +214,15 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     };
     langs.sort();
     langs.dedup();
-    if langs.is_empty() {
-        bail!(
-            "nothing to analyze in {}; pass --lang js, python or rust",
-            base.display()
-        );
-    }
     let mut report = Report::default();
     let mut err = std::io::stderr().lock();
+    if langs.is_empty() {
+        drop(writeln!(
+            err,
+            "rasp deadcode: no JS, TS, Python or Rust project in {}, nothing to analyze",
+            base.display()
+        ));
+    }
     for lang in &langs {
         let lang_started = Instant::now();
         match lang {
@@ -272,7 +273,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                     report.js = Some(issues);
                 }
                 #[cfg(not(feature = "js"))]
-                bail!("this rasp build has no JS support");
+                anyhow::bail!("this rasp build has no JS support");
             }
             Lang::Python => {
                 report.langs.push("python");
@@ -302,7 +303,7 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                     report.findings.extend(findings);
                 }
                 #[cfg(not(feature = "python"))]
-                bail!("this rasp build has no Python support");
+                anyhow::bail!("this rasp build has no Python support");
             }
             Lang::Rust => {
                 report.langs.push("rust");
