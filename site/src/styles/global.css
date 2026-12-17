@@ -190,10 +190,6 @@ p { text-wrap: pretty; }
 .term .yellow { color: #f2c94c; }
 .term .green { color: #4ade80; }
 .term .cyan { color: #52c7ea; }
-@media (prefers-reduced-motion: no-preference) {
-  .term code { display: block; clip-path: inset(0 0 100% 0); animation: reveal calc(var(--rows) * 70ms) steps(var(--rows)) 300ms forwards; }
-}
-@keyframes reveal { to { clip-path: inset(0 0 0 0); } }
 
 .prose { min-width: 0; font-size: 16px; }
 .prose > :first-child { margin-top: 0; }

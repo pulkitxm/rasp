@@ -3,14 +3,18 @@ name: Site
 on:
   push:
     branches: [main]
+  pull_request:
+    paths:
+      - "site/**"
+      - ".github/workflows/site.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: site-deploy
-  cancel-in-progress: false
+  group: site-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -32,13 +36,31 @@ jobs:
         run: |
           npm ci
           RASP_BIN="$GITHUB_WORKSPACE/target/debug/rasp" npm run build
-      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d
-      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.4.5
+      - name: Test the Lighthouse tooling
+        working-directory: site
+        run: npm test
+      - name: Audit every page with Lighthouse on mobile and desktop
+        working-directory: site
+        run: npm run lighthouse -- --min-score 95
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: lighthouse
+          path: site/reports/lighthouse
+          if-no-files-found: ignore
+      - if: github.event_name != 'pull_request'
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf
         with:
           path: site/dist
 
   deploy:
     name: Deploy to GitHub Pages
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     permissions:
