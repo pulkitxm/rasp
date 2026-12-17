@@ -6,8 +6,7 @@
     "reference": "node scripts/reference.mjs",
     "dev": "node scripts/reference.mjs && astro dev",
     "build": "node scripts/reference.mjs && astro build",
-    "preview": "astro preview",
-    "deploy": "npm run build && npx wrangler deploy"
+    "preview": "astro preview"
   },
   "dependencies": {
     "@astrojs/sitemap": "3.7.7",
