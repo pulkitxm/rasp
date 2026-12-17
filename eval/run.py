@@ -69,7 +69,7 @@ def rasp_binary():
     found = os.environ.get("RASP_BIN")
     if found:
         return found
-    for candidate in [ROOT / "target" / "release" / "rasp", ROOT.parent / "rasp" / "target" / "release" / "rasp"]:
+    for candidate in [ROOT / "target" / "release" / "rasp", CACHE / "target" / "release" / "rasp"]:
         if candidate.exists():
             return str(candidate)
     sys.exit("build rasp first: cargo build --release, or set RASP_BIN")
@@ -191,6 +191,7 @@ def probe(cmd, cwd):
             proc = subprocess.run(
                 ["/usr/bin/time", "-f", "%M", "-o", out.name, "timeout", str(TIMEOUT), *cmd],
                 cwd=cwd,
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -203,7 +204,7 @@ def probe(cmd, cwd):
     status = "ok"
     if code == 124:
         status = "timeout"
-    elif code not in (0, 1):
+    elif code not in (0, 1) and not (code == 2 and Path(cmd[0]).name == "typos"):
         status = "error"
     return {"exit": code, "status": status, "probe_s": elapsed, "rss_mb": rss_kb / 1024 if rss_kb else None, "stderr": proc.stderr[-400:]}
 
@@ -216,8 +217,13 @@ def hyperfine(cmd, cwd, probe_s):
              "--export-json", out.name, subprocess.list2cmdline(cmd)],
             cwd=cwd, check=True, capture_output=True,
         )
-        result = json.loads(Path(out.name).read_text())["results"][0]
-    return {"median_s": result["median"], "mean_s": result["mean"], "stddev_s": result.get("stddev"), "runs": runs}
+        result = json.loads(Path(out.name).read_text())["results"][0]["summary"]
+    wall = result["time_wall_clock"]
+    measured = {"median_s": wall["median"], "mean_s": wall["mean"], "stddev_s": wall.get("stddev"), "runs": runs}
+    memory = result.get("memory_peak_resident")
+    if memory:
+        measured["rss_mb"] = memory["max"] / 1024 / 1024
+    return measured
 
 
 def bench_repo(name, path, meta):
@@ -288,6 +294,8 @@ def cmd_bench(args):
         finally:
             if args.local:
                 shutil.rmtree(path.parent, ignore_errors=True)
+            elif not args.keep:
+                shutil.rmtree(path, ignore_errors=True)
 
 
 def dir_size(path):
@@ -656,6 +664,7 @@ def main():
     bench.add_argument("--force", action="store_true", help="Rerun repos that already have results")
     bench.add_argument("--local", nargs="*", help="Benchmark local repositories through a temporary clone")
     bench.add_argument("--out", help="Results directory")
+    bench.add_argument("--keep", action="store_true", help="Keep clones in the cache after benchmarking")
     sub.add_parser("toolchain", help="Measure install size, dependencies and install time of each tool")
     report = sub.add_parser("report", help="Write REPORT.md, results/summary.json and the site data")
     report.add_argument("--results", help="Results directory")
