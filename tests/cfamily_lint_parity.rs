@@ -85,9 +85,13 @@ fn tidy_findings(tidy: &Path, root: &Path, database: bool) -> BTreeSet<Key> {
         _ = command.arg("--");
     }
     let output = command.current_dir(root).output().unwrap();
+    parse_tidy(root, &output.stdout)
+}
+
+fn parse_tidy(root: &Path, stdout: &[u8]) -> BTreeSet<Key> {
     let pattern =
         regex::Regex::new(r"^(.+?):(\d+):(\d+): (?:warning|error): .* \[([^\]]+)\]$").unwrap();
-    String::from_utf8_lossy(&output.stdout)
+    String::from_utf8_lossy(stdout)
         .lines()
         .filter_map(|line| pattern.captures(line))
         .map(|caps| {
@@ -186,14 +190,16 @@ fn clang_tidy_file_replaces_the_default_checks() {
         .current_dir(&root)
         .output()
         .unwrap();
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let want = stdout.matches("[bugprone-sizeof-expression]").count();
-    assert_eq!(want, 1, "{stdout}");
-    let got = rasp_findings(&root);
-    assert_eq!(got.len(), 1, "{got:?}");
-    assert!(
-        got.iter()
-            .all(|(_, _, _, rule)| rule == "clang-tidy/bugprone-sizeof-expression"),
-        "{got:?}"
+    let want = parse_tidy(&root, &output.stdout);
+    let checks: BTreeSet<&str> = want
+        .iter()
+        .map(|(_, _, _, rule)| rule.as_str())
+        .filter(|rule| *rule != "clang-tidy/clang-diagnostic-error")
+        .collect();
+    assert_eq!(
+        checks,
+        BTreeSet::from(["clang-tidy/bugprone-sizeof-expression"]),
+        "{want:?}"
     );
+    assert_eq!(rasp_findings(&root), want);
 }
