@@ -603,7 +603,10 @@ fn run_parallel(
                 None if (failed && fail_fast) || interrupted => {
                     terminate(&mut job.child);
                     failed |= interrupted;
-                    finish_job(&mut outcomes, job, Status::NotRun);
+                    if let Some(outcome) = outcomes.get_mut(job.index) {
+                        outcome.status = Status::NotRun;
+                    }
+                    drop(job.readers);
                 }
                 None => still.push(job),
                 Some(status) => {
