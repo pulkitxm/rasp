@@ -1,3 +1,5 @@
+#[cfg(feature = "js")]
+mod ast;
 pub(crate) mod check;
 pub(crate) mod config;
 pub(crate) mod discover;

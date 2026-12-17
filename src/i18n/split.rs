@@ -144,14 +144,12 @@ pub(crate) fn merge(dir: &Path, separator: &str, prefixed: bool) -> Result<(Valu
         })
         .collect();
     files.sort();
-    let order: Vec<String> = match std::fs::read_to_string(dir.join(ORDER_FILE)) {
-        Ok(text) => serde_json::from_str::<Value>(&text)
-            .ok()
-            .and_then(|v| v.get("order").cloned())
-            .and_then(|v| serde_json::from_value(v).ok())
-            .unwrap_or_default(),
-        Err(_) => Vec::new(),
-    };
+    let order: Vec<String> = std::fs::read_to_string(dir.join(ORDER_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|v| v.get("order").cloned())
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default();
     let rank: std::collections::HashMap<&str, usize> = order
         .iter()
         .enumerate()
