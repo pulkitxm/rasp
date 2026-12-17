@@ -426,7 +426,7 @@ fn flutter_arb_android_and_rails_layouts() {
     write(
         d,
         "lib/l10n/app_es.arb",
-        r#"{"@@locale":"es","hello":"Hola","count":"{n, plural, =0{nada} one{uno} many{{n} muchos} other{{n} varios}}"}"#,
+        r#"{"@@locale":"es","hello":"Hola","count":"{n, plural, =0{nada} one{uno} many{{n} muchos} other{{n} cosas}}"}"#,
     );
     write(
         d,
@@ -838,13 +838,13 @@ fn translate_prompt_and_validated_apply() {
     write(
         d,
         "reply.txt",
-        "Sure!\n```json\n{\"fr\": {\"items\": \"{n, plural, one {# article} other {# articles}}\", \"save\": \"Enregistrer <b>maintenant</b>\"}}\n```\n",
+        "Sure!\n```json\n{\"fr\": {\"items\": \"{n, plural, one {# article} other {# articles}}\", \"save\": \"Enregistrer <b>vite</b>\"}}\n```\n",
     );
     let out = code(d, &["i18n", "translate", "--apply", "reply.txt"], 1);
     assert!(out.contains("rejected fr items"), "{out}");
     assert!(out.contains("wrote 1 translation in 1 file"), "{out}");
     let fr: Value = serde_json::from_str(&read(d, "messages/fr.json")).unwrap();
-    assert_eq!(fr["save"], "Enregistrer <b>maintenant</b>", "{fr}");
+    assert_eq!(fr["save"], "Enregistrer <b>vite</b>", "{fr}");
     assert!(fr.get("items").is_none(), "{fr}");
     write(
         d,
@@ -872,7 +872,7 @@ fn translate_runs_a_configured_agent() {
     write(
         d,
         "agent.sh",
-        "cat > prompt.txt\nprintf '%s\\n' 'Here you go:' '```json' '{\"fr\": {\"items\": \"{n, plural, one {# article} many {# articles} other {# articles}}\", \"save\": \"Enregistrer <b>maintenant</b>\"}}' '```'\n",
+        "cat > prompt.txt\nprintf '%s\\n' 'Here you go:' '```json' '{\"fr\": {\"items\": \"{n, plural, one {# article} many {# articles} other {# articles}}\", \"save\": \"Enregistrer <b>vite</b>\"}}' '```'\n",
     );
     let config = read(d, "rasp.toml");
     write(
@@ -907,7 +907,7 @@ fn mcp_exposes_i18n_tools() {
     let requests = [
         r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"i18n_check","arguments":{"usage":false}}}"#,
         r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"i18n_missing","arguments":{}}}"#,
-        r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"i18n_apply","arguments":{"translations":{"fr":{"save":"Enregistrer <b>maintenant</b>","items":"{n, plural, one {#} many {#} other {#}}"}}}}}"#,
+        r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"i18n_apply","arguments":{"translations":{"fr":{"save":"Enregistrer <b>vite</b>","items":"{n, plural, one {#} many {#} other {#}}"}}}}}"#,
     ];
     {
         let mut stdin = child.stdin.take().unwrap();
