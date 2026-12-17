@@ -1,0 +1,137 @@
+---
+import Docs from "../../layouts/Docs.astro";
+
+const stats = `$ rasp cache stats
+cache     ~/.cache/rasp/results/16e6460ea5dce6db
+check     301 files, 24.9 KiB
+fmt       301 files, 35.2 KiB
+spell     301 files, 25.1 KiB
+total     903 files, 85.1 KiB`;
+
+const statsJson = `$ rasp cache stats --json
+{
+  "dir": "/home/dev/.cache/rasp/results/16e6460ea5dce6db",
+  "repos": 1,
+  "entries": 903,
+  "bytes": 87181,
+  "tools": {
+    "check": { "entries": 301, "bytes": 25491 },
+    "fmt": { "entries": 301, "bytes": 36026 },
+    "spell": { "entries": 301, "bytes": 25664 }
+  }
+}`;
+
+const daemonSession = `$ rasp daemon start
+daemon started, pid 47063
+$ rasp check -q
+✓ no problems
+Checked 301 files in 18ms
+$ rasp daemon status
+running, pid 47063, up 0s, 1 requests, watching on`;
+---
+<Docs title="Performance" description="How rasp stays fast: parallel file walks, a per-file result cache, a warm daemon and a task cache.">
+  <h1>Performance</h1>
+  <p class="lead">rasp is built to run on every save and every commit without you noticing. It walks files in parallel, remembers per-file results between runs, can keep a warm daemon in the background, and restores whole pipeline tasks from a cache. This page explains each layer, what invalidates it and how to turn it off.</p>
+
+  <h2 id="layers">Four layers</h2>
+  <table>
+    <thead><tr><th>Layer</th><th>What it saves</th><th>Used by</th><th>Where it lives</th></tr></thead>
+    <tbody>
+      <tr><td>Parallel walk</td><td>Wall time on every run</td><td>Every command</td><td>In memory</td></tr>
+      <tr><td><a href="#the-result-cache">Result cache</a></td><td>Rechecking files that did not change</td><td><code>rasp check</code>, <code>rasp spell</code>, <code>rasp fmt</code> and the i18n usage scan</td><td><code>~/.cache/rasp/results</code></td></tr>
+      <tr><td><a href="#the-daemon">Daemon</a></td><td>Process start and cache loading</td><td><code>rasp check</code>, <code>rasp spell</code>, git hooks, agent hooks and MCP</td><td>A background process per project</td></tr>
+      <tr><td><a href="#the-task-cache">Task cache</a></td><td>Rerunning pipeline tasks whose inputs did not change</td><td><code>rasp run</code></td><td><code>.rasp/cache</code> in the project</td></tr>
+    </tbody>
+  </table>
+
+  <h2 id="parallel-walk">The parallel walk</h2>
+  <p>Every command walks the project on all CPU cores, honoring <code>.gitignore</code>, <a href="/docs/raspignore/"><code>.raspignore</code></a> and <code>files.exclude</code>, and skipping build and dependency folders, binary files and files that are not UTF-8. Each file is read once and every enabled rule runs on it in the same pass. Formatters, linters and the spell checker are compiled into the binary, so most languages need no subprocess at all.</p>
+  <p>The fastest file is one rasp never reads. Scope runs whenever you can:</p>
+  <pre><code>{`rasp check --staged
+rasp check --changed main
+rasp check --affected=origin/main
+rasp check src/payments`}</code></pre>
+  <p>See <a href="/docs/commands/check/">rasp check</a> and <a href="/docs/monorepos/">Monorepos</a> for what each scope includes.</p>
+
+  <h2 id="the-result-cache">The result cache</h2>
+  <p>The result cache remembers what each command found in each file. When you run the command again and a file has not changed, rasp reuses the stored result instead of reading and checking the file. It is on by default and needs no setup.</p>
+
+  <h3>What is cached</h3>
+  <ul>
+    <li><code>rasp check</code>: the findings for each file.</li>
+    <li><code>rasp spell</code>: the misspellings in each file.</li>
+    <li><code>rasp fmt</code>: whether each file is already formatted, for the languages rasp formats in process. Files formatted by a downloaded or toolchain tool, and runs with <code>--range</code>, are not cached.</li>
+    <li><code>rasp i18n</code>: the keys each source file uses, for the usage checks.</li>
+  </ul>
+
+  <h3>How rasp decides a result is still valid</h3>
+  <ol>
+    <li>Each command keeps its results under a key built from the rasp binary (its version, size and modification time), the command, and the settings that affect the result. For <code>rasp check</code> and <code>rasp spell</code> that is the loaded configuration and any <code>--rule</code> filter. For <code>rasp fmt</code> it is the formatting options resolved for each file. Change <code>rasp.toml</code>, upgrade rasp or pass another <code>--rule</code>, and the old results no longer match.</li>
+    <li>If the file's size and modification time match what was stored, the result is reused without reading the file.</li>
+    <li>Otherwise rasp reads the file and hashes its content. If the hash matches, the result is reused, so touching a file or switching branches back and forth costs a read but not a recheck.</li>
+    <li>A file modified in the last two seconds is never trusted by its timestamp alone, because a second write in the same instant could leave the timestamp unchanged. It is always hashed.</li>
+  </ol>
+  <p>Results for files that no run has touched in a while are dropped when there are more than 50,000 of them beyond the files in use, so the cache stays bounded on long-lived machines.</p>
+
+  <h3>Where it lives</h3>
+  <p>Results are stored in your user cache directory under <code>rasp/results</code>, which is <code>~/.cache/rasp/results</code> on macOS and Linux. Each project gets a folder named after a hash of its root path, with one file per command: <code>check.bin</code>, <code>spell.bin</code>, <code>fmt.bin</code> and <code>i18n.bin</code>. Nothing is written into your project.</p>
+  <pre><code>{stats}</code></pre>
+  <pre><code>{statsJson}</code></pre>
+  <p><code>rasp cache stats --all</code> reports every project on the machine, and <code>rasp cache clean</code> deletes this project's results along with its task cache. See <a href="/docs/commands/cache/">rasp cache</a>.</p>
+
+  <h3>Turning it off</h3>
+  <dl>
+    <dt><code>RASP_NO_CACHE=1</code></dt>
+    <dd>Run without the result cache. Nothing is read or written. This also keeps runs from going to the daemon.</dd>
+    <dt><code>RASP_CACHE_DIR=/path</code></dt>
+    <dd>Store results somewhere else, for example on a faster disk. The task cache also follows this variable; see <a href="/docs/commands/cache/">rasp cache</a> for how the two share it.</dd>
+  </dl>
+  <div class="callout"><p>The result cache does not help in CI when rasp is installed fresh in each job. A new install has a new modification time, which counts as a new build, so every stored result is ignored. Cache <code>.rasp/cache</code> for the <a href="#the-task-cache">task cache</a> instead.</p></div>
+
+  <h2 id="the-daemon">The daemon</h2>
+  <p>A fresh <code>rasp check</code> starts a process, loads the config and reads the result cache from disk before it checks anything. On a big project that setup is most of the time a cached run takes. <code>rasp daemon start</code> keeps a process running for the project with the cache already in memory:</p>
+  <pre><code>{daemonSession}</code></pre>
+  <p>While it runs, <code>rasp check</code> and <code>rasp spell</code> send their work to it over a local socket and print its answer, so the output and exit code are exactly what a local run would give. The daemon also watches the project and rechecks files as you save them, so the next run finds them done. If the daemon is missing or comes from another rasp binary, commands quietly run locally.</p>
+  <p>Use it on your own machine when an editor, a coding agent or frequent commits run rasp many times an hour. Skip it in CI. <a href="/docs/commands/daemon/">rasp daemon</a> has every subcommand, the environment variables and the troubleshooting notes.</p>
+  <div class="callout warn"><p>Run <code>rasp daemon stop</code> before <code>rasp cache clean</code>. Cleaning deletes the socket, so the old daemon keeps running but nothing can reach it.</p></div>
+
+  <h2 id="the-task-cache">The task cache</h2>
+  <p><code>rasp run</code> caches whole tasks. Before a task runs, rasp hashes its definition, its input files, <code>rasp.toml</code> and the keys of the tasks it depends on. If a run with the same hash already passed, its output is replayed and its <code>outputs</code> are restored, and the task is reported as cached. The cache lives in <code>.rasp/cache</code> in the project, which <code>rasp init --ci github</code> adds to <code>.gitignore</code> and the GitHub Action saves between jobs.</p>
+  <p>This is the layer that pays off in CI. <a href="/docs/pipelines/">Pipelines</a> explains inputs, outputs and the cache key, and <a href="/docs/ci/">CI</a> shows how to keep the cache between jobs.</p>
+
+  <h2 id="measurements">What to expect</h2>
+  <p>One measurement on a synthetic project of 4,000 TypeScript files on an Apple silicon laptop, with <code>hyperfine</code> and <code>rasp check -q</code>. The machine was busy with other work, so treat the numbers as a rough guide and measure your own project the same way.</p>
+  <table>
+    <thead><tr><th>Run</th><th>Mean wall time</th></tr></thead>
+    <tbody>
+      <tr><td>Result cache off (<code>RASP_NO_CACHE=1</code>)</td><td>156 ms</td></tr>
+      <tr><td>Empty result cache</td><td>159 ms</td></tr>
+      <tr><td>Warm result cache, no daemon</td><td>114 ms</td></tr>
+      <tr><td>Served by the daemon</td><td>59 ms</td></tr>
+    </tbody>
+  </table>
+  <pre><code>{`hyperfine -N --warmup 2 "RASP_NO_DAEMON=1 rasp check -q"
+rasp daemon start
+hyperfine -N --warmup 2 "rasp check -q"
+rasp daemon stop`}</code></pre>
+
+  <h2 id="troubleshooting">Troubleshooting</h2>
+  <dl>
+    <dt>A result looks stale</dt>
+    <dd>Results are keyed by content and configuration, so this should not happen. If you suspect it, run the command with <code>RASP_NO_CACHE=1</code> to compare, then <code>rasp daemon stop</code> and <code>rasp cache clean</code>, and please report it.</dd>
+    <dt>The first run after an upgrade is slow</dt>
+    <dd>Expected. A new binary starts with an empty cache, and a running daemon from the old binary is ignored until you run <code>rasp daemon start</code> again.</dd>
+    <dt><code>rasp daemon start</code> says the daemon did not answer within 10 seconds</dt>
+    <dd>The socket path is probably too long. Use a shorter <code>RASP_CACHE_DIR</code> or unset it.</dd>
+    <dt>The cache folder grows</dt>
+    <dd>Each project you run rasp in gets a folder. <code>rasp cache stats --all</code> shows them, and <code>rasp cache clean --all</code> removes every project's results.</dd>
+  </dl>
+
+  <h2 id="related">Related</h2>
+  <ul>
+    <li><a href="/docs/commands/daemon/">rasp daemon</a></li>
+    <li><a href="/docs/commands/cache/">rasp cache</a></li>
+    <li><a href="/docs/pipelines/">Pipelines</a></li>
+    <li><a href="/docs/ci/">CI</a></li>
+  </ul>
+</Docs>

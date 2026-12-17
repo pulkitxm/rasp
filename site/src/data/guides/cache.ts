@@ -1,7 +1,7 @@
 import type { CommandGuide } from "../commands";
 
 const guide: CommandGuide = {
-  group: "Pipelines",
+  group: "Performance",
   lead: "`rasp cache` shows and clears the two caches rasp keeps: the task cache that `rasp run` stores under `.rasp/cache` in your project, and the per-file result cache that lets `rasp check`, `rasp spell` and `rasp fmt` skip files that have not changed. `rasp cache stats` reports how big the result cache is, and `rasp cache clean` deletes both.",
   sections: [
     {
