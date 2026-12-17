@@ -16,9 +16,11 @@
 
 mod agents;
 mod audit;
+mod cache;
 mod cli;
 mod comments;
 mod config;
+mod daemon;
 mod diagnostic;
 mod engine;
 mod env;

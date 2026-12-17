@@ -24,6 +24,7 @@ export const docsNav: NavGroup[] = [
       { href: "/docs/pipelines/", label: "Pipelines" },
       { href: "/docs/ci/", label: "CI" },
       { href: "/docs/languages/", label: "Languages" },
+      { href: "/docs/performance/", label: "Performance" },
       { href: "/docs/env/", label: "Env validation" },
       { href: "/docs/schemas/", label: "Schema validation" },
       { href: "/docs/roadmap/", label: "Roadmap" },

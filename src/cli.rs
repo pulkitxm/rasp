@@ -179,7 +179,14 @@ enum Command {
     Plan(pipeline::PlanArgs),
     #[command(about = "List the tasks and pipelines defined in rasp.toml and the built-in steps")]
     Tasks,
-    #[command(about = "Manage the task cache under .rasp/cache")]
+    #[command(
+        about = "Run a warm background daemon that check, spell, hooks, MCP and editors use automatically"
+    )]
+    Daemon {
+        #[command(subcommand)]
+        command: crate::daemon::DaemonCommand,
+    },
+    #[command(about = "Inspect or clear the task cache and the per-file result cache")]
     Cache {
         #[command(subcommand)]
         command: CacheCommand,
@@ -188,8 +195,18 @@ enum Command {
 
 #[derive(Debug, Subcommand)]
 enum CacheCommand {
-    #[command(about = "Delete every cached task result and output")]
-    Clean,
+    #[command(about = "Show how many file results are cached and how much space they use")]
+    Stats {
+        #[arg(long, help = "Report every repository, not just this one")]
+        all: bool,
+        #[arg(long)]
+        json: bool,
+    },
+    #[command(about = "Delete cached task results and per-file results")]
+    Clean {
+        #[arg(long, help = "Delete per-file results for every repository")]
+        all: bool,
+    },
 }
 
 #[derive(Debug, Args, Clone)]
@@ -277,10 +294,104 @@ pub(crate) fn run() -> Result<ExitCode> {
         Some(Command::Plan(args)) => pipeline::plan(&args),
         Some(Command::Tasks) => pipeline::list(),
         Some(Command::Cache {
-            command: CacheCommand::Clean,
-        }) => pipeline::clean(),
+            command: CacheCommand::Clean { all },
+        }) => cache_clean(all),
+        Some(Command::Cache {
+            command: CacheCommand::Stats { all, json },
+        }) => cache_stats(all, json),
         Some(Command::I18n { command }) => i18n::command(command),
+        Some(Command::Daemon { command }) => crate::daemon::command(command),
         Some(Command::Audit { command }) => crate::audit::command(command),
+    }
+}
+
+fn project_root() -> Result<PathBuf> {
+    let cwd = std::env::current_dir()?.canonicalize()?;
+    let loaded = config::load(&cwd, None)?;
+    Ok(loaded.root.canonicalize().unwrap_or(loaded.root))
+}
+
+fn cache_clean(all: bool) -> Result<ExitCode> {
+    let root = project_root()?;
+    let code = pipeline::clean()?;
+    let mut out = std::io::stdout().lock();
+    match crate::cache::clean((!all).then_some(root.as_path()))? {
+        Some(dir) => writeln!(out, "removed {}", dir.display())?,
+        None => writeln!(out, "no file results cached")?,
+    }
+    Ok(code)
+}
+
+fn cache_stats(all: bool, json: bool) -> Result<ExitCode> {
+    let root = project_root()?;
+    let stats = crate::cache::stats((!all).then_some(root.as_path()));
+    let mut out = std::io::stdout().lock();
+    let dir = crate::cache::base_dir().map(|base| {
+        if all {
+            base
+        } else {
+            base.join(crate::cache::repo_key(&root))
+        }
+    });
+    if json {
+        let tools: serde_json::Map<String, serde_json::Value> = stats
+            .tools
+            .iter()
+            .map(|(tool, entries, bytes)| {
+                (
+                    tool.clone(),
+                    serde_json::json!({ "entries": entries, "bytes": bytes }),
+                )
+            })
+            .collect();
+        serde_json::to_writer_pretty(
+            &mut out,
+            &serde_json::json!({
+                "dir": dir.map(|d| d.display().to_string()),
+                "repos": stats.repos,
+                "entries": stats.entries,
+                "bytes": stats.bytes,
+                "tools": tools,
+            }),
+        )?;
+        writeln!(out)?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    if let Some(dir) = dir {
+        writeln!(out, "cache     {}", dir.display())?;
+    }
+    if all {
+        writeln!(out, "repos     {}", stats.repos)?;
+    }
+    for (tool, entries, bytes) in &stats.tools {
+        writeln!(out, "{tool:<9} {entries} files, {}", human_bytes(*bytes))?;
+    }
+    writeln!(
+        out,
+        "total     {} files, {}",
+        stats.entries,
+        human_bytes(stats.bytes)
+    )?;
+    Ok(ExitCode::SUCCESS)
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "a byte count only needs one decimal for display"
+)]
+fn human_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "KiB", "MiB", "GiB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit + 1 < UNITS.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+    let name = UNITS.get(unit).copied().unwrap_or("B");
+    if unit == 0 {
+        format!("{bytes} {name}")
+    } else {
+        format!("{value:.1} {name}")
     }
 }
 
@@ -426,7 +537,15 @@ fn diagnose(args: &CheckArgs, label: &str, run: Engine) -> Result<ExitCode> {
         fix: args.fix,
         rule_filter: args.rules.clone(),
     };
-    let outcome = run(&request, &|done| spinner.files(done))?;
+    let tool = if label == "spell checking" {
+        crate::daemon::Tool::Spell
+    } else {
+        crate::daemon::Tool::Check
+    };
+    let outcome = match crate::daemon::remote(&scope.root, args.config.as_deref(), tool, &request) {
+        Some(outcome) => outcome,
+        None => run(&request, &|done| spinner.files(done))?,
+    };
     spinner.finish();
     let mut out = std::io::stdout().lock();
     if args.quiet {

@@ -558,6 +558,7 @@ fn run_split(args: &SplitArgs) -> Result<ExitCode> {
             &all,
             true,
             None,
+            Some(&ctx.root),
         );
         let mut routes: std::collections::HashMap<String, std::collections::BTreeSet<String>> =
             std::collections::HashMap::new();
