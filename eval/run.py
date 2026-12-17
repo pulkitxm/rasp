@@ -242,7 +242,7 @@ def bench_repo(name, path, meta):
         result["commands"][task] = {}
         for tool, cmd in tools.items():
             measured = probe(cmd, path)
-            if measured["status"] == "ok" and measured["probe_s"] >= 30:
+            if measured["status"] == "ok" and measured["probe_s"] >= 10:
                 measured.update({"median_s": measured["probe_s"], "mean_s": measured["probe_s"], "stddev_s": None, "runs": 1})
             elif measured["status"] == "ok":
                 measured.update(hyperfine(cmd, path, measured["probe_s"]))
