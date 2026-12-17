@@ -59,6 +59,7 @@ struct Scanner<'s> {
     index: &'s LineIndex,
     separator: &'s str,
     functions: &'s HashSet<String>,
+    segments: Option<&'s HashSet<String>>,
     scopes: Vec<HashMap<String, Binding>>,
     namespaces: Vec<String>,
     consumed: HashSet<u32>,
@@ -216,7 +217,16 @@ impl Scanner<'_> {
         }
     }
 
+    fn known(&self, name: &str) -> bool {
+        let last = name.rsplit(['.', ':']).next().unwrap_or(name);
+        let last = last.rsplit(self.separator).next().unwrap_or(last);
+        self.segments.is_none_or(|segments| segments.contains(last))
+    }
+
     fn chain_usage(&mut self, path: &str, whole: bool, at: u32) {
+        if !self.known(path) {
+            return;
+        }
         let separator = self.separator;
         let key = path.replace('.', separator);
         let mut tails: Vec<String> = path
@@ -596,7 +606,7 @@ impl<'a> Visit<'a> for Scanner<'_> {
         let Some(value) = it.value.as_str() else {
             return;
         };
-        if value.is_empty() || value.len() > 200 || !keyish(value) {
+        if value.is_empty() || value.len() > 200 || !keyish(value) || !self.known(value) {
             return;
         }
         let usage = Usage {
@@ -632,6 +642,7 @@ pub(crate) fn scan_blocks(
     blocks: &[Block<'_>],
     separator: &str,
     functions: &HashSet<String>,
+    segments: Option<&HashSet<String>>,
 ) -> Option<Vec<Usage>> {
     let index = LineIndex::new(text);
     let mut found = Vec::new();
@@ -648,6 +659,7 @@ pub(crate) fn scan_blocks(
             index: &index,
             separator,
             functions,
+            segments,
             scopes: vec![HashMap::new()],
             namespaces: Vec::new(),
             consumed: HashSet::new(),

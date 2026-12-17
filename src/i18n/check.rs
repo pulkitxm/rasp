@@ -1269,14 +1269,6 @@ fn check_usage(
     if keyed.is_empty() {
         return Ok(());
     }
-    let include = crate::config::globset(&i18n.usage.include)?;
-    let usages = usage::scan(
-        files,
-        &i18n.usage.functions,
-        separator,
-        &include,
-        i18n.usage.include.is_empty(),
-    );
     let mut defined: HashSet<String> = HashSet::new();
     let mut entries = Vec::new();
     for bundle in &keyed {
@@ -1290,6 +1282,25 @@ fn check_usage(
             entries.push((namespace, key, located));
         }
     }
+    let segments: HashSet<String> = defined
+        .iter()
+        .flat_map(|k| {
+            let base = plural_suffix(k).map(|(b, _)| b);
+            k.split(separator)
+                .chain(base.into_iter().flat_map(|b| b.split(separator)))
+                .flat_map(|part| part.split(':'))
+                .map(str::to_owned)
+        })
+        .collect();
+    let include = crate::config::globset(&i18n.usage.include)?;
+    let usages = usage::scan(
+        files,
+        &i18n.usage.functions,
+        separator,
+        &include,
+        i18n.usage.include.is_empty(),
+        Some(segments),
+    );
     let parents: HashSet<&str> = defined
         .iter()
         .flat_map(|k| k.match_indices(separator).filter_map(|(at, _)| k.get(..at)))

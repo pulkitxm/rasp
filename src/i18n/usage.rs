@@ -87,6 +87,8 @@ pub(crate) struct Matcher {
     regex: Regex,
     #[cfg(feature = "js")]
     names: std::collections::HashSet<String>,
+    #[cfg(feature = "js")]
+    segments: Option<std::collections::HashSet<String>>,
 }
 
 impl Matcher {
@@ -99,6 +101,8 @@ impl Matcher {
             regex: call_regex(&functions),
             #[cfg(feature = "js")]
             names: functions.into_iter().collect(),
+            #[cfg(feature = "js")]
+            segments: None,
         }
     }
 }
@@ -153,7 +157,14 @@ fn scan_ast(rel: &str, text: &str, matcher: &Matcher, separator: &str) -> Option
             source: text,
             source_type: source_type(ext)?,
         };
-        return scan_blocks(rel, text, &[block], separator, &matcher.names);
+        return scan_blocks(
+            rel,
+            text,
+            &[block],
+            separator,
+            &matcher.names,
+            matcher.segments.as_ref(),
+        );
     }
     if !matches!(ext, "vue" | "svelte") {
         return None;
@@ -169,7 +180,14 @@ fn scan_ast(rel: &str, text: &str, matcher: &Matcher, separator: &str) -> Option
             })
         })
         .collect();
-    let mut found = scan_blocks(rel, text, &blocks, separator, &matcher.names)?;
+    let mut found = scan_blocks(
+        rel,
+        text,
+        &blocks,
+        separator,
+        &matcher.names,
+        matcher.segments.as_ref(),
+    )?;
     let mut template = text.to_owned();
     for (start, end, _) in &ranges {
         if let Some(slice) = text.get(*start..*end) {
@@ -512,8 +530,19 @@ pub(crate) fn scan(
     separator: &str,
     include: &globset::GlobSet,
     include_all: bool,
+    segments: Option<std::collections::HashSet<String>>,
 ) -> Vec<Usage> {
-    let matcher = Matcher::new(extra_functions);
+    #[cfg_attr(
+        not(feature = "js"),
+        expect(unused_mut, reason = "segments only filter the AST scan")
+    )]
+    let mut matcher = Matcher::new(extra_functions);
+    #[cfg(feature = "js")]
+    {
+        matcher.segments = segments;
+    }
+    #[cfg(not(feature = "js"))]
+    drop(segments);
     let mut usages: Vec<Usage> = files
         .par_iter()
         .filter(|(path, rel)| {
