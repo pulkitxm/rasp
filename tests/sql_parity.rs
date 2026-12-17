@@ -159,13 +159,17 @@ fn check_fmt(config: Option<&str>) {
         "rasp fmt failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    for (rel, _) in FILES {
+    let mut changed = 0;
+    for (rel, original) in FILES {
+        let got = std::fs::read_to_string(root.join(rel)).unwrap();
+        changed += usize::from(got != *original);
         assert_eq!(
-            std::fs::read_to_string(root.join(rel)).unwrap(),
+            got,
             std::fs::read_to_string(expected.join(rel)).unwrap(),
             "{rel} differs from sqruff fix"
         );
     }
+    assert!(changed >= 2, "rasp fmt rewrote the parsable files");
     let output = rasp(&root, &["fmt", "--check", "."]);
     assert!(output.status.success(), "formatted SQL passes --check");
 }
