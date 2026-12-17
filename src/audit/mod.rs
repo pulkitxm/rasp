@@ -139,7 +139,7 @@ fn targets(args: &WebArgs, web: &WebConfig, root: &Path, cwd: &Path) -> Result<V
                     dir.display()
                 );
             }
-            Ok(Target::Dir(dir))
+            Ok(Target::Dir(dir.canonicalize().unwrap_or(dir)))
         })
         .collect()
 }
