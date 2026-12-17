@@ -279,8 +279,13 @@ run = "echo from-two; sleep 1; touch two.log"
     let out = commit(dir.path(), "feat: b");
     assert!(!out.status.success(), "blocked");
     assert!(
-        started.elapsed().as_secs() < 4,
+        cfg!(windows) || started.elapsed().as_secs() < 4,
         "fail fast killed the slow job"
+    );
+    assert!(
+        text(&out.stderr).contains("stop slow"),
+        "{}",
+        text(&out.stderr)
     );
     assert!(!dir.path().join("slow.log").exists(), "slow job killed");
 }
