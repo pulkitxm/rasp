@@ -47,6 +47,35 @@ pub fn write_head_body_separator(body_start: u32, f: &mut JsFormatter<'_, '_>) {
     FormatLeadingComments::Comments(comments).fmt(f);
 }
 
+pub fn write_head_body_separator_moving_into_body(
+    body_start: u32,
+    moves_into_body: impl Fn(&Comment) -> bool,
+    f: &mut JsFormatter<'_, '_>,
+) {
+    let comments = f.context().comments().comments_before(body_start);
+    let outer_len = comments.iter().position(moves_into_body).unwrap_or(comments.len());
+    let outer = &comments[..outer_len];
+    if outer.first().is_some_and(Comment::preceded_by_newline) {
+        write!(f, hard_line_break());
+    } else {
+        write!(f, space());
+    }
+    FormatLeadingComments::Comments(outer).fmt(f);
+}
+
+pub fn write_body_first_comments(body_start: u32, f: &mut JsFormatter<'_, '_>) {
+    let comments = f.context().comments().comments_before(body_start);
+    FormatLeadingComments::Comments(comments).fmt(f);
+}
+
+pub fn has_body_first_comments(body_start: u32, f: &JsFormatter<'_, '_>) -> bool {
+    !f.context().comments().comments_before(body_start).is_empty()
+}
+
+pub fn is_own_line_or_end_of_line_comment(comment: &Comment) -> bool {
+    comment.preceded_by_newline() || comment.followed_by_newline()
+}
+
 /// Prints `node` with its generic trailing pass suppressed, then its trailing
 /// comments bounded at the next `character` (a `:` clause colon, a head's `)`).
 /// The caller prints that token next; comments past it are left pending
