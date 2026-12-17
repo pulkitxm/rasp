@@ -122,6 +122,10 @@ pub(crate) fn collect(
                                     LoadedBundle::plural_locale(&bundle.source, config),
                                 )
                                 && message::has_letters(&located.entry.message.display())
+                                && !message::only_acronyms(&located.entry.message.display())
+                                && !config.allow_untranslated.iter().any(|a| {
+                                    a.eq_ignore_ascii_case(located.entry.message.display().trim())
+                                })
                                 && !allow_keys.as_ref().is_some_and(|g| g.is_match(key)) =>
                         {
                             Some("untranslated")

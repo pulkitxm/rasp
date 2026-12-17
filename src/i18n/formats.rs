@@ -428,7 +428,7 @@ fn flatten(
                 }
                 match value {
                     Node::Str(s) | Node::Other(s) => {
-                        catalog.push(path, Message::Text(s.clone()), line)
+                        catalog.push(path, Message::Text(s.clone()), line);
                     }
                     Node::Map(_) | Node::Seq(_) => {
                         flatten(value, &path, separator, lines, seen, catalog);
@@ -446,7 +446,7 @@ fn flatten(
                     .unwrap_or(1);
                 match value {
                     Node::Str(s) | Node::Other(s) => {
-                        catalog.push(path, Message::Text(s.clone()), line)
+                        catalog.push(path, Message::Text(s.clone()), line);
                     }
                     Node::Map(_) | Node::Seq(_) => {
                         flatten(value, &path, separator, lines, seen, catalog);
@@ -803,6 +803,10 @@ fn position(reader: &Reader<&[u8]>) -> usize {
     usize::try_from(reader.buffer_position()).unwrap_or(usize::MAX)
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "handles XLIFF 1.2 and 2.0 events in a single streaming pass"
+)]
 fn xliff(text: &str) -> Document {
     let mut doc = Document::default();
     let mut reader = Reader::from_str(text);

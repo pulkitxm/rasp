@@ -352,6 +352,10 @@ pub(crate) fn source_catalog(
     Ok(None)
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "prints the plan, rewrites files and reports in the order the user reads them"
+)]
 fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
     let ctx = context(args.config.as_deref())?;
     let i18n = &ctx.config.i18n;
@@ -508,6 +512,10 @@ fn run_extract(args: &ExtractArgs) -> Result<ExitCode> {
     })
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "plans, previews and writes every split file in one command flow"
+)]
 fn run_split(args: &SplitArgs) -> Result<ExitCode> {
     let ctx = context(args.config.as_deref())?;
     let separator = ctx.config.i18n.separator().to_owned();

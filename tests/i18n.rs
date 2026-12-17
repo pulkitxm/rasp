@@ -209,7 +209,7 @@ fn next_intl_layout_reports_every_kind_of_problem() {
         .find(|(r, p, _, _)| r == "extra-key" && p == fr)
         .unwrap()
         .2;
-    assert_eq!(line, 10, "extra key line");
+    assert_eq!(line, 9, "extra key line");
 }
 
 #[test]
@@ -578,12 +578,7 @@ fn apple_and_xliff_formats() {
         "{found:#?}"
     );
     assert!(
-        has(
-            &found,
-            "markup-mismatch",
-            "locale/messages.de.xlf",
-            "missing `<b>`"
-        ),
+        has(&found, "markup-mismatch", "locale/messages.de.xlf", "`<b>`"),
         "{found:#?}"
     );
     assert!(

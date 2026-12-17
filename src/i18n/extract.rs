@@ -257,7 +257,7 @@ mod jsx {
                                     span.end as usize,
                                 )),
                                 None => {
-                                    finish_run(self.source, &mut run, &mut self.out, self.ignore)
+                                    finish_run(self.source, &mut run, &mut self.out, self.ignore);
                                 }
                             }
                         }

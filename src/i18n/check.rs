@@ -376,6 +376,7 @@ impl Checker<'_> {
                 .iter()
                 .any(|a| a.eq_ignore_ascii_case(text.trim()))
             || !message::has_letters(text)
+            || message::only_acronyms(text)
     }
 
     fn naming(&self, key: &str) -> Option<String> {
@@ -469,6 +470,10 @@ pub(crate) struct Finding {
     pub(crate) message: String,
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one block per comparison rule keeps every finding in source order"
+)]
 pub(crate) fn compare(
     source: &Message,
     target: &Message,
@@ -615,7 +620,7 @@ pub(crate) fn compare(
                 let missing: Vec<&str> = plural::categories(locale)
                     .iter()
                     .copied()
-                    .filter(|c| !other.selectors.contains(*c))
+                    .filter(|c| !plural::covered(c, &other.selectors))
                     .collect();
                 if !missing.is_empty() {
                     out.push(Finding {
@@ -751,6 +756,51 @@ fn source_namespace(bundle: &LoadedBundle, namespace: &str) -> Option<Namespace>
     (!synthesized.entries.is_empty()).then_some(synthesized)
 }
 
+fn check_source_text(
+    sink: &mut Sink<'_>,
+    rel: &str,
+    line: usize,
+    key: &str,
+    text: &str,
+    locale: Option<&str>,
+) {
+    let analysis = message::analyze(text);
+    if let Some(error) = analysis.error {
+        sink.emit(
+            "invalid-message",
+            rel,
+            line,
+            format!("`{key}` is not valid ICU MessageFormat: {error}"),
+        );
+    }
+    let Some(locale) = locale else {
+        return;
+    };
+    for branching in analysis.branchings.iter().filter(|b| b.kind == "plural") {
+        let missing: Vec<&str> = plural::categories(locale)
+            .iter()
+            .copied()
+            .filter(|c| !plural::covered(c, &branching.selectors))
+            .collect();
+        if !missing.is_empty() {
+            sink.emit(
+                "plural-forms",
+                rel,
+                line,
+                format!(
+                    "`{key}`: plural `{}` lacks `{}` required by {locale}",
+                    branching.name,
+                    missing.join("`, `")
+                ),
+            );
+        }
+    }
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "walks every source and target entry once, emitting each per-bundle rule in order"
+)]
 fn check_bundle(
     bundle: &LoadedBundle,
     checker: &Checker<'_>,
@@ -787,15 +837,9 @@ fn check_bundle(
                         format!("`{key}` has an empty source message"),
                     );
                 }
+                let locale = (bundle.source != TEMPLATE_MARKER).then_some(source_locale.as_str());
                 for text in located.entry.message.texts() {
-                    if let Some(error) = message::analyze(text).error {
-                        sink.emit(
-                            "invalid-message",
-                            rel,
-                            located.entry.line,
-                            format!("`{key}` is not valid ICU MessageFormat: {error}"),
-                        );
-                    }
+                    check_source_text(sink, rel, located.entry.line, key, text, locale);
                 }
                 if let Message::Plural(forms) = &located.entry.message
                     && !forms.keys().all(|k| k.chars().all(|c| c.is_ascii_digit()))
@@ -1075,6 +1119,10 @@ pub(crate) fn defined_keys(
     out
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "resolves every usage and then reports unused keys in one pass over shared indexes"
+)]
 fn check_usage(
     root: &std::path::Path,
     config: &crate::config::Config,
@@ -1099,7 +1147,7 @@ fn check_usage(
         &include,
         i18n.usage.include.is_empty(),
     );
-    let mut defined: HashSet<String> = HashSet::new();
+    let mut defined: BTreeSet<String> = BTreeSet::new();
     let mut entries = Vec::new();
     for bundle in &keyed {
         for (namespace, key, located) in defined_keys(bundle, separator) {
@@ -1123,6 +1171,14 @@ fn check_usage(
         .iter()
         .filter_map(|k| plural_suffix(k).map(|(b, _)| b.to_owned()))
         .collect();
+    let mut suffixes: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for full in &defined {
+        for (at, _) in full.match_indices(separator) {
+            if let Some(tail) = full.get(at + separator.len()..) {
+                suffixes.entry(tail).or_default().push(full);
+            }
+        }
+    }
     let resolves = |key: &str| {
         let plain = key.split_once(':').map_or(key, |(_, rest)| rest);
         [key, plain]
@@ -1133,16 +1189,40 @@ fn check_usage(
     let mut used: HashSet<String> = HashSet::new();
     let mut prefixes: Vec<String> = Vec::new();
     for usage in &usages {
+        let names = std::iter::once(&usage.key).chain(usage.alternatives.iter());
         if usage.dynamic {
-            prefixes.push(usage.key.clone());
+            prefixes.extend(names.filter(|n| !n.is_empty()).cloned());
             continue;
         }
-        if resolves(&usage.key) {
-            matched_any = true;
-            _ = used.insert(usage.key.clone());
-            if let Some((_, rest)) = usage.key.split_once(':') {
-                _ = used.insert(rest.to_owned());
+        let mut found = false;
+        let leaf_only = usage.soft && usage.unbound;
+        for name in names {
+            let plain = name.split_once(':').map_or(name.as_str(), |(_, rest)| rest);
+            let hit = if leaf_only {
+                defined.contains(name.as_str()) || defined.contains(plain)
+            } else {
+                resolves(name)
+            };
+            if hit {
+                found = true;
+                _ = used.insert(name.clone());
+                if let Some((_, rest)) = name.split_once(':') {
+                    _ = used.insert(rest.to_owned());
+                }
             }
+        }
+        if !found
+            && usage.unbound
+            && let Some(fulls) = suffixes.get(usage.key.as_str())
+        {
+            found = true;
+            used.extend(fulls.iter().map(|f| (*f).to_owned()));
+        }
+        if usage.soft {
+            continue;
+        }
+        if found {
+            matched_any = true;
         } else if looks_like_key(&usage.key, separator) {
             sink.emit(
                 "undefined-key",

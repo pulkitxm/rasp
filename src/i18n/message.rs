@@ -20,10 +20,14 @@ pub(crate) struct Analysis {
 
 static DOUBLE: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"\{\{\s*-?\s*([^{}\s,]+)\s*(?:,\s*[^{}]*)?\}\}"));
+static BRANCHING: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"\{\s*[\w.]+\s*,\s*(?:plural|select|selectordinal)\s*,"));
+static ARGUMENT: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"\{+[^{}]*\}+|%(?:\d+\$)?[-+0#]*\d*(?:\.\d+)?[a-zA-Z@]"));
 static NESTING: LazyLock<Regex> = LazyLock::new(|| pattern(r"\$t\(\s*([^,)\s]+)"));
 static PRINTF: LazyLock<Regex> = LazyLock::new(|| {
     pattern(
-        r"%(?:(\d+)\$)?[-+ 0#]*(?:\d+|\*)?(?:\.\d+)?(?:hh|h|ll|l|L|z|j|t|q)?([sdifuxXoeEgGcp@])|%\((\w+)\)[-+ 0#]*\d*(?:\.\d+)?[sdifr]|%%",
+        r"%(?:(\d+)\$)?[-+0#]*(?:\d+|\*)?(?:\.\d+)?(?:hh|h|ll|l|L|z|j|t|q)?([sdifuxXoeEgGcp@])|%\((\w+)\)[-+0#]*\d*(?:\.\d+)?[sdifr]|%%",
     )
 });
 static TAG: LazyLock<Regex> =
@@ -39,7 +43,7 @@ pub(crate) fn pattern(source: &str) -> Regex {
 
 pub(crate) fn analyze(text: &str) -> Analysis {
     let mut analysis = Analysis::default();
-    for capture in TAG.captures_iter(text) {
+    for capture in TAG.captures_iter(if text.contains('<') { text } else { "" }) {
         let close = capture.get(1).is_some_and(|m| !m.as_str().is_empty());
         let name = capture.get(2).map_or("", |m| m.as_str());
         let selfclose = capture.get(4).is_some_and(|m| !m.as_str().is_empty());
@@ -53,7 +57,7 @@ pub(crate) fn analyze(text: &str) -> Analysis {
         *analysis.tags.entry(token).or_default() += 1;
     }
     let mut positional = 0;
-    for capture in PRINTF.captures_iter(text) {
+    for capture in PRINTF.captures_iter(if text.contains('%') { text } else { "" }) {
         let whole = capture.get(0).map_or("", |m| m.as_str());
         if whole == "%%" {
             continue;
@@ -74,14 +78,14 @@ pub(crate) fn analyze(text: &str) -> Analysis {
         );
         *analysis.placeholders.entry(token).or_default() += 1;
     }
-    for capture in NESTING.captures_iter(text) {
+    for capture in NESTING.captures_iter(if text.contains("$t(") { text } else { "" }) {
         let key = capture.get(1).map_or("", |m| m.as_str());
         *analysis
             .placeholders
             .entry(format!("$t({})", key.trim_matches(['"', '\''])))
             .or_default() += 1;
     }
-    if text.contains("{{") {
+    if text.contains("{{") && DOUBLE.is_match(text) && !BRANCHING.is_match(text) {
         for capture in DOUBLE.captures_iter(text) {
             let name = capture.get(1).map_or("", |m| m.as_str());
             *analysis
@@ -290,6 +294,16 @@ impl Icu<'_> {
     }
 }
 
+pub(crate) fn only_acronyms(text: &str) -> bool {
+    let untagged = TAG.replace_all(text, "");
+    let stripped = ARGUMENT.replace_all(&untagged, "");
+    let words: Vec<&str> = stripped
+        .split(|c: char| !c.is_alphabetic())
+        .filter(|w| w.chars().count() > 1)
+        .collect();
+    words.len() < 2 || words.iter().all(|w| w.chars().all(char::is_uppercase))
+}
+
 pub(crate) fn has_letters(text: &str) -> bool {
     let stripped = TAG.replace_all(text, "");
     let stripped = DOUBLE.replace_all(&stripped, "");
@@ -343,6 +357,12 @@ mod tests {
     fn other_placeholder_syntaxes_and_tags() {
         let a = analyze("Hi {{ name }}, see $t(common.ok) <b>now</b><br/>");
         assert!(a.placeholders.contains_key("{{name}}"), "{a:?}");
+        let nested =
+            analyze("{n, plural, =0 {{total, number} done} other {{total, number} done, # left}}");
+        assert!(
+            nested.error.is_none() && nested.placeholders.contains_key("{total, number}"),
+            "{nested:?}"
+        );
         assert!(a.placeholders.contains_key("$t(common.ok)"), "{a:?}");
         assert_eq!(a.tags.get("<b>"), Some(&1), "{a:?}");
         assert_eq!(a.tags.get("<br/>"), Some(&1), "{a:?}");
@@ -362,5 +382,11 @@ mod tests {
         assert!(has_letters("Hello {name}"), "text");
         assert!(!has_letters("{count} / {total}"), "only args");
         assert!(!has_letters("%s"), "printf");
+        assert!(
+            super::only_acronyms("OK") && super::only_acronyms("API / URL"),
+            "acronyms"
+        );
+        assert!(super::only_acronyms("Dashboard"), "single word");
+        assert!(!super::only_acronyms("Save changes"), "sentence");
     }
 }

@@ -12,6 +12,9 @@ use super::formats::line_at;
 pub(crate) struct Usage {
     pub(crate) key: String,
     pub(crate) dynamic: bool,
+    pub(crate) soft: bool,
+    pub(crate) unbound: bool,
+    pub(crate) alternatives: Vec<String>,
     pub(crate) rel: String,
     pub(crate) line: usize,
     pub(crate) column: usize,
@@ -26,9 +29,26 @@ const STRING: &str = r#"(?:'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\
 
 static BINDING: LazyLock<Regex> = LazyLock::new(|| {
     pattern(&format!(
-        r"(?:const|let|var)\s+(?:\{{\s*t\s*(?::\s*(\w+))?\s*\}}|(\w+))\s*=\s*(?:await\s+)?(?:useTranslations|getTranslations|useTranslation|getFixedT|useScopedI18n|getScopedI18n)\(\s*(?:\{{[^}}]*namespace\s*:\s*{STRING}[^}}]*\}}|{STRING})?"
+        r"(?:const|let|var)\s+(?:\{{\s*t\s*(?::\s*(\w+))?\s*\}}|(\w+))\s*(?::\s*[^=;]+?)?=\s*(?:await\s+)?(?:useTranslations|getTranslations|useTranslation|getFixedT|useScopedI18n|getScopedI18n)\(\s*(?:\{{[^}}]*namespace\s*:\s*{STRING}[^}}]*\}}|{STRING})?"
     ))
 });
+
+static NAMESPACE_ARG: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(&format!(
+        r"(?:useTranslations|getTranslations|useTranslation|getFixedT|useScopedI18n|getScopedI18n)(?:\(\s*|<\s*)(?:\{{[^}}]*namespace\s*:\s*{STRING}[^}}]*\}}|{STRING})"
+    ))
+});
+
+static LITERAL: LazyLock<Regex> = LazyLock::new(|| pattern(STRING));
+
+static PARAMETER: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(r"[(,]\s*(\w+)\s*(?:\?\s*)?(?::\s*[^,)=]+)?\s*(?:,|\)\s*(?::[^={]+)?(?:=>|\{))")
+});
+
+static MEMBER: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"\b[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)+"));
+
+static KEYISH: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[A-Za-z_$][\w.:-]*$"));
 
 static ATTRS: LazyLock<Regex> = LazyLock::new(|| {
     pattern(&format!(
@@ -38,7 +58,7 @@ static ATTRS: LazyLock<Regex> = LazyLock::new(|| {
 
 static FORMATJS: LazyLock<Regex> = LazyLock::new(|| {
     pattern(&format!(
-        r"(?:<FormattedMessage|<Trans|formatMessage\(|defineMessage\(|\bmsg\(|\bt\()\s*[^>]*?\bid\s*[:=]\s*\{{?\s*{STRING}"
+        r"(?:(?:<FormattedMessage|<Trans)\b[^>]*?\bid\s*=\s*\{{?|(?:formatMessage|defineMessage|\bmsg|\bt)\(\s*\{{[^}}]*?\bid\s*:)\s*{STRING}"
     ))
 });
 
@@ -125,9 +145,18 @@ fn rails_scope(rel: &str) -> Option<String> {
     )
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one pass per call syntax over the same file text and offsets"
+)]
 pub(crate) fn scan_file(rel: &str, text: &str, functions: &Regex, separator: &str) -> Vec<Usage> {
     let mut found = Vec::new();
-    let mut push = |key: String, dynamic: bool, at: usize| {
+    let mut push = |key: String,
+                    dynamic: bool,
+                    soft: bool,
+                    unbound: bool,
+                    alternatives: Vec<String>,
+                    at: usize| {
         if key.is_empty() && !dynamic {
             return;
         }
@@ -142,6 +171,9 @@ pub(crate) fn scan_file(rel: &str, text: &str, functions: &Regex, separator: &st
         found.push(Usage {
             key,
             dynamic,
+            soft,
+            unbound,
+            alternatives,
             rel: rel.to_owned(),
             line,
             column,
@@ -151,27 +183,53 @@ pub(crate) fn scan_file(rel: &str, text: &str, functions: &Regex, separator: &st
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or("");
-    let mut scopes: Vec<(usize, String, String)> = Vec::new();
+    let mut scopes: Vec<(usize, String, String, bool)> = Vec::new();
     for captures in BINDING.captures_iter(text) {
         let var = captures
             .get(1)
             .or_else(|| captures.get(2))
             .map_or("t", |m| m.as_str())
             .to_owned();
-        let namespace = string_of(&captures, 3)
+        let (namespace, dynamic_namespace) = string_of(&captures, 3)
             .or_else(|| string_of(&captures, 6))
-            .map_or_default(|(ns, _, _)| ns);
+            .map_or_default(|(ns, dynamic, _)| (ns, dynamic));
         let at = captures.get(0).map_or(0, |m| m.start());
-        scopes.push((at, var, namespace));
+        scopes.push((at, var, namespace, dynamic_namespace));
     }
+    let mut shadows: Vec<(usize, String)> = PARAMETER
+        .captures_iter(text)
+        .filter_map(|c| c.get(1).map(|m| (m.start(), m.as_str().to_owned())))
+        .filter(|(_, name)| scopes.iter().any(|(_, var, _, _)| var == name))
+        .collect();
+    shadows.sort();
+    let mut namespaces: Vec<String> = NAMESPACE_ARG
+        .captures_iter(text)
+        .filter_map(|c| string_of(&c, 1).or_else(|| string_of(&c, 4)))
+        .filter(|(ns, dynamic, _)| !dynamic && !ns.is_empty())
+        .map(|(ns, _, _)| ns)
+        .collect();
+    namespaces.sort();
+    namespaces.dedup();
+    let qualify = |key: &str| -> Vec<String> {
+        if key.contains(':') {
+            return Vec::new();
+        }
+        namespaces
+            .iter()
+            .map(|ns| format!("{ns}{separator}{key}"))
+            .collect()
+    };
     let scope_for = |at: usize, var: &str| {
-        scopes
+        let binding = scopes
             .iter()
             .rev()
-            .find(|(start, name, _)| *start <= at && name == var)
-            .map(|(_, _, ns)| ns.clone())
+            .find(|(start, name, _, _)| *start <= at && name == var)?;
+        let shadowed = shadows
+            .iter()
+            .any(|(start, name)| name == var && *start > binding.0 && *start <= at);
+        (!shadowed).then(|| (binding.2.clone(), binding.3))
     };
-    let mut extra_names: Vec<String> = scopes.iter().map(|(_, v, _)| v.clone()).collect();
+    let mut extra_names: Vec<String> = scopes.iter().map(|(_, v, _, _)| v.clone()).collect();
     extra_names.sort();
     extra_names.dedup();
     let bound = (!extra_names.is_empty()).then(|| {
@@ -191,7 +249,19 @@ pub(crate) fn scan_file(rel: &str, text: &str, functions: &Regex, separator: &st
                 continue;
             }
             let name = captures.get(1).map_or("", |m| m.as_str());
-            let key = match (scope_for(at, name), key.strip_prefix('.')) {
+            let scope = scope_for(at, name);
+            if let Some((ns, true)) = &scope {
+                push(ns.clone(), true, false, false, Vec::new(), at);
+                continue;
+            }
+            let unbound = scope.is_none() && !key.contains(':');
+            let scope = scope.map(|(ns, _)| ns);
+            let alternatives = if scope.as_deref().is_none_or(str::is_empty) {
+                qualify(&key)
+            } else {
+                Vec::new()
+            };
+            let key = match (scope, key.strip_prefix('.')) {
                 (_, Some(lazy)) if matches!(ext, "erb" | "haml" | "slim" | "rb") => {
                     rails_scope(rel).map_or_else(
                         || lazy.to_owned(),
@@ -203,7 +273,7 @@ pub(crate) fn scan_file(rel: &str, text: &str, functions: &Regex, separator: &st
                 }
                 _ => key,
             };
-            push(key, dynamic, at);
+            push(key, dynamic, false, unbound, alternatives, at);
         }
     }
     for re in [&*ATTRS, &*FORMATJS] {
@@ -211,7 +281,7 @@ pub(crate) fn scan_file(rel: &str, text: &str, functions: &Regex, separator: &st
             if let Some((key, dynamic, at)) = string_of(&captures, 1)
                 && seen_offsets.insert(at)
             {
-                push(key, dynamic, at);
+                push(key, dynamic, false, false, Vec::new(), at);
             }
         }
     }
@@ -221,32 +291,106 @@ pub(crate) fn scan_file(rel: &str, text: &str, functions: &Regex, separator: &st
                 if let Some(m) = captures.get(1)
                     && m.as_str() != "of"
                 {
-                    push(m.as_str().to_owned(), false, m.start());
+                    push(
+                        m.as_str().to_owned(),
+                        false,
+                        false,
+                        false,
+                        Vec::new(),
+                        m.start(),
+                    );
                 }
             }
         }
         "kt" | "java" | "xml" => {
             for captures in ANDROID.captures_iter(text) {
                 if let Some(m) = captures.get(1) {
-                    push(m.as_str().to_owned(), false, m.start());
+                    push(
+                        m.as_str().to_owned(),
+                        false,
+                        false,
+                        false,
+                        Vec::new(),
+                        m.start(),
+                    );
                 }
             }
         }
         "swift" | "m" | "mm" => {
             for captures in SWIFT.captures_iter(text) {
                 if let Some(m) = captures.get(1) {
-                    push(unescape(m.as_str()), false, m.start());
+                    push(
+                        unescape(m.as_str()),
+                        false,
+                        false,
+                        false,
+                        Vec::new(),
+                        m.start(),
+                    );
                 }
             }
         }
         "py" | "php" | "twig" => {
             for captures in GETTEXT.captures_iter(text) {
                 if let Some((key, dynamic, at)) = string_of(&captures, 1) {
-                    push(key, dynamic, at);
+                    push(key, dynamic, false, false, Vec::new(), at);
                 }
             }
         }
         _ => {}
+    }
+    {
+        let mut chains = std::collections::HashSet::new();
+        for chain in MEMBER.find_iter(text) {
+            let path = chain.as_str().replace("?.", ".");
+            if !chains.insert(path.clone()) {
+                continue;
+            }
+            let tails: Vec<String> = path
+                .match_indices('.')
+                .filter_map(|(at, _)| path.get(at + 1..))
+                .map(|tail| tail.replace('.', separator))
+                .collect();
+            push(
+                path.replace('.', separator),
+                false,
+                true,
+                false,
+                tails,
+                chain.start(),
+            );
+        }
+        let mut regions = vec![(0, text)];
+        while let Some((base, region)) = regions.pop() {
+            for captures in LITERAL.captures_iter(region) {
+                if let Some(template) = captures.get(3).filter(|m| m.as_str().contains("${")) {
+                    regions.push((base + template.start(), template.as_str()));
+                    let prefix = template.as_str().split("${").next().unwrap_or_default();
+                    let at = base + template.start();
+                    if prefix.contains(separator)
+                        && !seen_offsets.contains(&at)
+                        && KEYISH.is_match(prefix.trim_end_matches(['.', '_', '-']))
+                    {
+                        let alternatives = qualify(prefix);
+                        push(unescape(prefix), true, true, true, alternatives, at);
+                    }
+                    continue;
+                }
+                let Some((key, dynamic, offset)) = string_of(&captures, 1) else {
+                    continue;
+                };
+                let at = base + offset;
+                if dynamic
+                    || seen_offsets.contains(&at)
+                    || key.len() > 200
+                    || !KEYISH.is_match(&key)
+                {
+                    continue;
+                }
+                let alternatives = qualify(&key);
+                push(key, dynamic, true, true, alternatives, at);
+            }
+        }
     }
     found
 }
@@ -291,6 +435,7 @@ mod tests {
         let functions: Vec<String> = DEFAULT_FUNCTIONS.iter().map(|s| (*s).to_owned()).collect();
         scan_file(rel, text, &call_regex(&functions), ".")
             .into_iter()
+            .filter(|u| !u.soft)
             .map(|u| (u.key, u.dynamic))
             .collect()
     }
@@ -314,6 +459,44 @@ mod tests {
         assert!(
             vue.contains(&("nav.home".into(), false)) && vue.contains(&("nav.about".into(), false)),
             "{vue:?}"
+        );
+        let typed = keys(
+            "c.tsx",
+            "const t: any = useTranslations(\n'jobs.apply' as any);\nt('name');\nconst x = t('a');\n<section id=\"verdict\">",
+        );
+        assert!(
+            typed.contains(&("jobs.apply.name".into(), false)),
+            "{typed:?}"
+        );
+        assert!(!typed.iter().any(|(k, _)| k == "verdict"), "{typed:?}");
+        let shadowed = keys(
+            "d.tsx",
+            "const t = useTranslations('hero');\nconst labels = (\n\tt: Translator,\n): Labels => ({ a: t('rows.one') });",
+        );
+        assert!(
+            shadowed.contains(&("rows.one".into(), false)),
+            "{shadowed:?}"
+        );
+        let scoped = keys(
+            "b.tsx",
+            "const t = useTranslations(`plans.${id}`);\nt('title');\nconst u = useTranslations('about.origin');\nconst KEYS = ['p1', 'p2'];\nKEYS.map((k) => u(k));",
+        );
+        assert!(scoped.contains(&("plans.".into(), true)), "{scoped:?}");
+        assert!(!scoped.iter().any(|(k, _)| k == "title"), "{scoped:?}");
+        let functions: Vec<String> = DEFAULT_FUNCTIONS.iter().map(|s| (*s).to_owned()).collect();
+        let soft: Vec<_> = scan_file(
+            "b.tsx",
+            "const u = useTranslations('about.origin');\nconst KEYS = ['p1', 'p2'];\nconst s = `${ctx.t(\"ratio\")}`;",
+            &call_regex(&functions),
+            ".",
+        )
+        .into_iter()
+        .filter(|u| u.soft)
+        .collect();
+        assert!(
+            soft.iter()
+                .any(|u| u.key == "p1" && u.alternatives == ["about.origin.p1"]),
+            "{soft:?}"
         );
     }
 

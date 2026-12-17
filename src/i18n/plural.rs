@@ -93,6 +93,16 @@ pub(crate) fn categories(locale: &str) -> &'static [&'static str] {
         .map_or(ONE, |(_, cats)| cats)
 }
 
+pub(crate) fn covered(category: &str, selectors: &std::collections::BTreeSet<String>) -> bool {
+    selectors.contains(category)
+        || match category {
+            "zero" => selectors.contains("=0"),
+            "one" => selectors.contains("=1"),
+            "two" => selectors.contains("=2"),
+            _ => false,
+        }
+}
+
 pub(crate) fn is_category(word: &str) -> bool {
     CATEGORIES.contains(&word)
 }
