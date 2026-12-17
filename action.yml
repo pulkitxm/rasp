@@ -94,10 +94,11 @@ runs:
             exit 1
           fi
           if command -v sha256sum > /dev/null; then
-            actual=$(sha256sum "$work/$asset" | awk '{ print $1 }')
+            actual=$(sha256sum < "$work/$asset" | awk '{ print $1 }')
           else
-            actual=$(shasum -a 256 "$work/$asset" | awk '{ print $1 }')
+            actual=$(shasum -a 256 < "$work/$asset" | awk '{ print $1 }')
           fi
+          actual=${actual#\\}
           if [ "$actual" != "$expected" ]; then
             echo "::error title=rasp::checksum mismatch for $asset: expected $expected, got $actual"
             exit 1
