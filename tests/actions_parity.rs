@@ -16,11 +16,11 @@ fn official(env: &str, name: &str) -> Option<PathBuf> {
 const FILES: &[(&str, &str)] = &[
     (
         ".github/workflows/ci.yml",
-        "on: push\njobs:\n  build:\n    runs-on: ubuntu-lates\n    steps:\n      - uses: actions/checkout@v4\n      - run: echo ${{ github.event.issue.title }} $FOO\n      - run: echo ${{ matrix.missing }}\n",
+        "on: push\njobs:\n  build:\n    runs-on: ubuntu-nightly\n    steps:\n      - uses: actions/checkout@v4\n      - run: echo ${{ github.event.issue.title }} $FOO\n      - run: echo ${{ matrix.missing }}\n",
     ),
     (
         ".github/workflows/release.yaml",
-        "on:\n  push:\n    tags: ['v*']\njobs:\n  publish:\n    needs: build\n    runs-on: ubuntu-latest\n    timeout-minutes: abc\n    steps:\n      - uses: actions/setup-node\n      - run: |\n          cd dist\n          ls $HOME/*\n",
+        "on:\n  push:\n    tags: ['v*']\njobs:\n  publish:\n    needs: build\n    runs-on: ubuntu-nightlyt\n    timeout-minutes: abc\n    steps:\n      - uses: actions/setup-node\n      - run: |\n          cd dist\n          ls $HOME/*\n",
     ),
 ];
 
@@ -126,7 +126,7 @@ fn lint_respects_actionlint_config_and_rasp_rules() {
     let (_dir, root) = project();
     std::fs::write(
         root.join(".github/actionlint.yaml"),
-        "self-hosted-runner:\n  labels:\n    - ubuntu-lates\n",
+        "self-hosted-runner:\n  labels:\n    - ubuntu-nightly\n",
     )
     .unwrap();
     let want = actionlint_findings(&actionlint, &shellcheck, &root);
