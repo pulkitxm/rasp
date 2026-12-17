@@ -49,7 +49,13 @@ fn swiftlint_findings(swiftlint: &Path, root: &Path) -> BTreeSet<Key> {
         .current_dir(root)
         .output()
         .unwrap();
-    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
+        panic!(
+            "swiftlint printed no JSON ({error}), {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        )
+    });
     value
         .as_array()
         .unwrap()
@@ -155,12 +161,18 @@ fn lint_fix_matches_swiftlint_fix() {
         return;
     };
     let (_expected_dir, expected) = project();
-    _ = Command::new(&swiftlint)
+    let fixed = Command::new(&swiftlint)
         .args(["--fix", "--quiet"])
         .args(FILES.iter().map(|(rel, _)| *rel))
         .current_dir(&expected)
-        .status()
+        .output()
         .unwrap();
+    assert!(
+        fixed.status.success(),
+        "swiftlint --fix {}: {}",
+        fixed.status,
+        String::from_utf8_lossy(&fixed.stderr)
+    );
     let (_dir, root) = project();
     drop(rasp(&root, &["lint", "--fix", "."]));
     let mut changed = 0;
