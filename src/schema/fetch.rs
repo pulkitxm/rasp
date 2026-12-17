@@ -42,7 +42,7 @@ fn agent() -> &'static ureq::Agent {
 
 pub(crate) fn download(url: &str, limit: u64) -> Result<Vec<u8>> {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
-    let agent = AGENT.get_or_init(|| build_agent(Duration::from_secs(900)));
+    let agent = AGENT.get_or_init(|| build_agent(Duration::from_mins(15)));
     let mut response = agent
         .get(url)
         .call()

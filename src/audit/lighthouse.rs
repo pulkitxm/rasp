@@ -152,14 +152,13 @@ pub(crate) fn parse_report(report: &Value) -> Result<Run> {
         warnings: report
             .get("runWarnings")
             .and_then(Value::as_array)
-            .map(|items| {
+            .map_or_default(|items| {
                 items
                     .iter()
                     .filter_map(Value::as_str)
                     .map(str::to_owned)
                     .collect()
-            })
-            .unwrap_or_default(),
+            }),
     })
 }
 
@@ -205,16 +204,16 @@ pub(crate) fn run_once(runtime: &Runtime, url: &str, form_factor: FormFactor) ->
 }
 
 pub(crate) fn median_of(values: &mut [f64]) -> Option<f64> {
-    if values.is_empty() {
-        return None;
-    }
     values.sort_by(f64::total_cmp);
-    let middle = values.len() / 2;
-    Some(if values.len() % 2 == 0 {
-        f64::midpoint(values[middle - 1], values[middle])
+    let middle = values.len().div_euclid(2);
+    let upper = *values.get(middle)?;
+    if values.len().is_multiple_of(2) {
+        values
+            .get(middle.wrapping_sub(1))
+            .map(|lower| f64::midpoint(*lower, upper))
     } else {
-        values[middle]
-    })
+        Some(upper)
+    }
 }
 
 fn median_map<T>(

@@ -39,10 +39,6 @@ pub(crate) enum ReportFormat {
 }
 
 #[derive(Debug, Args, Clone)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent CLI flags map naturally to bools"
-)]
 pub(crate) struct WebArgs {
     #[arg(
         help = "URLs or a built static directory to serve and audit, defaults to urls and dir under [audit.web]"
@@ -226,34 +222,44 @@ fn lighthouse_pass(
         };
         for (label, url) in list {
             for &form_factor in &form_factors {
-                let mut measurements = Vec::new();
-                let mut warnings = Vec::new();
-                for run in 1..=runs {
-                    progress(&format!(
-                        "rasp audit: {label} [{}] run {run}/{runs}",
-                        form_factor.name()
-                    ));
-                    let outcome = lighthouse::run_once(runtime, &url, form_factor)?;
-                    measurements.push(outcome.measurement);
-                    for warning in outcome.warnings {
-                        if !warnings.contains(&warning) {
-                            warnings.push(warning);
-                        }
-                    }
-                }
-                results.push(TargetResult {
-                    target: label.clone(),
-                    url: url.clone(),
-                    form_factor,
-                    runs,
-                    median: lighthouse::median(&measurements),
-                    warnings,
-                });
+                results.push(measure(runtime, &label, &url, form_factor, runs)?);
             }
         }
         drop(server);
     }
     Ok(results)
+}
+
+fn measure(
+    runtime: &Runtime,
+    label: &str,
+    url: &str,
+    form_factor: FormFactor,
+    runs: usize,
+) -> Result<TargetResult> {
+    let mut measurements = Vec::new();
+    let mut warnings: Vec<String> = Vec::new();
+    for run in 1..=runs {
+        progress(&format!(
+            "rasp audit: {label} [{}] run {run}/{runs}",
+            form_factor.name()
+        ));
+        let outcome = lighthouse::run_once(runtime, url, form_factor)?;
+        measurements.push(outcome.measurement);
+        for warning in outcome.warnings {
+            if !warnings.contains(&warning) {
+                warnings.push(warning);
+            }
+        }
+    }
+    Ok(TargetResult {
+        target: label.to_owned(),
+        url: url.to_owned(),
+        form_factor,
+        runs,
+        median: lighthouse::median(&measurements),
+        warnings,
+    })
 }
 
 fn default_format() -> ReportFormat {

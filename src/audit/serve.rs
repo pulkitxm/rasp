@@ -67,8 +67,7 @@ impl Drop for StaticServer {
 pub(crate) fn content_type(path: &Path) -> &'static str {
     let extension = path
         .extension()
-        .map(|e| e.to_string_lossy().to_ascii_lowercase())
-        .unwrap_or_default();
+        .map_or_default(|e| e.to_string_lossy().to_ascii_lowercase());
     match extension.as_str() {
         "html" | "htm" => "text/html; charset=utf-8",
         "css" => "text/css; charset=utf-8",
@@ -119,9 +118,8 @@ pub(crate) fn resolve(root: &Path, url_path: &str) -> Option<PathBuf> {
         .find(|candidate| candidate.is_file() && candidate.starts_with(root))
 }
 
-fn header(name: &str, value: &str) -> Header {
-    Header::from_bytes(name.as_bytes(), value.as_bytes())
-        .unwrap_or_else(|()| unreachable!("static header names are valid"))
+fn header(name: &str, value: &str) -> Option<Header> {
+    Header::from_bytes(name.as_bytes(), value.as_bytes()).ok()
 }
 
 fn respond(root: &Path, request: tiny_http::Request) -> Result<()> {
@@ -137,10 +135,16 @@ fn respond(root: &Path, request: tiny_http::Request) -> Result<()> {
         },
     };
     let body = std::fs::read(&file)?;
-    let response = Response::from_data(body)
-        .with_status_code(StatusCode(status))
-        .with_header(header("Content-Type", content_type(&file)))
-        .with_header(header("Cache-Control", "no-cache"));
+    let mut response = Response::from_data(body).with_status_code(StatusCode(status));
+    for value in [
+        header("Content-Type", content_type(&file)),
+        header("Cache-Control", "no-cache"),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        response.add_header(value);
+    }
     request.respond(response)?;
     Ok(())
 }

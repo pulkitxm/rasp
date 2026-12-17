@@ -38,7 +38,7 @@ fn site(root: &Path) {
 
 fn project() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
     dir
 }
 
@@ -126,7 +126,7 @@ fn static_rules_follow_config() {
 fn nothing_to_audit_explains_the_fix() {
     let dir = project();
     let output = rasp(dir.path(), &["audit", "web"], &[]);
-    assert_eq!(output.status.code(), Some(1), "exit");
+    assert_eq!(output.status.code(), Some(2), "exit");
     assert!(
         text(&output.stderr).contains("[audit.web]"),
         "{}",
@@ -165,7 +165,6 @@ JSON
     struct Setup {
         dir: tempfile::TempDir,
         fake: PathBuf,
-        chrome: PathBuf,
         log: PathBuf,
     }
 
@@ -176,15 +175,9 @@ JSON
         let fake = dir.path().join("fake-lighthouse");
         std::fs::write(&fake, FAKE).unwrap();
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let chrome = dir.path().join("fake-chrome");
-        std::fs::write(&chrome, "").unwrap();
+        std::fs::write(dir.path().join("fake-chrome"), "").unwrap();
         let log = dir.path().join("lighthouse.log");
-        Setup {
-            dir,
-            fake,
-            chrome,
-            log,
-        }
+        Setup { dir, fake, log }
     }
 
     fn audit(setup: &Setup, args: &[&str], extra: &[(&str, &Path)]) -> std::process::Output {

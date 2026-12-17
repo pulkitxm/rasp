@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use globset::{Glob, GlobSet, GlobSetBuilder};
-use scraper::{ElementRef, Html, Selector};
+use scraper::{ElementRef, Html};
 
 use super::config::{Bytes, StaticConfig};
 use crate::diagnostic::{Diagnostic, Severity};
@@ -165,31 +165,34 @@ fn tag_lines(source: &str, tag: &str) -> Vec<usize> {
     let mut lines = Vec::new();
     let mut line = 1;
     let mut index = 0;
-    while index < lower.len() {
-        let rest = &lower[index..];
-        let mut next = index + rest.chars().next().map_or(1, char::len_utf8);
-        if rest.starts_with("<!--") {
-            next = rest.find("-->").map_or(lower.len(), |end| index + end + 3);
+    while let Some(rest) = lower.get(index..).filter(|rest| !rest.is_empty()) {
+        let step = index + rest.chars().next().map_or(1, char::len_utf8);
+        let next = if rest.starts_with("<!--") {
+            rest.find("-->").map_or(lower.len(), |end| index + end + 3)
         } else {
             if opens(rest, &needle) {
                 lines.push(line);
             }
-            if let Some(raw) = ["script", "style"]
+            ["script", "style"]
                 .into_iter()
                 .find(|name| opens(rest, &format!("<{name}")))
-                && let Some(end) = rest.find(&format!("</{raw}"))
-            {
-                next = index + end + 2;
-            }
-        }
-        line += lower[index..next].matches('\n').count();
+                .and_then(|raw| rest.find(&format!("</{raw}")))
+                .map_or(step, |end| index + end + 2)
+        };
+        line += lower
+            .get(index..next)
+            .map_or(0, |skipped| skipped.matches('\n').count());
         index = next;
     }
     lines
 }
 
-fn selector(text: &str) -> Selector {
-    Selector::parse(text).unwrap_or_else(|_| unreachable!("static selector `{text}` is valid"))
+fn elements<'a>(document: &'a Html, tag: &'a str) -> impl Iterator<Item = ElementRef<'a>> {
+    document
+        .root_element()
+        .descendants()
+        .filter_map(ElementRef::wrap)
+        .filter(move |element| element.value().name() == tag)
 }
 
 fn attr<'a>(element: &ElementRef<'a>, name: &str) -> Option<&'a str> {
@@ -235,8 +238,7 @@ pub(crate) fn audit_html(
 
 fn document_rules(emitter: &mut Emitter<'_>, document: &Html, source: &str) {
     let html_line = tag_lines(source, "html").first().copied().unwrap_or(1);
-    let lang = document
-        .select(&selector("html"))
+    let lang = elements(document, "html")
         .next()
         .and_then(|html| attr(&html, "lang").map(str::trim).map(str::to_owned));
     if lang.as_deref().is_none_or(str::is_empty) {
@@ -246,8 +248,7 @@ fn document_rules(emitter: &mut Emitter<'_>, document: &Html, source: &str) {
             "<html> has no lang attribute; add one like lang=\"en\"".to_owned(),
         );
     }
-    let title = document
-        .select(&selector("title"))
+    let title = elements(document, "title")
         .next()
         .map(|t| t.text().collect::<String>());
     if title.as_deref().map(str::trim).is_none_or(str::is_empty) {
@@ -263,8 +264,7 @@ fn document_rules(emitter: &mut Emitter<'_>, document: &Html, source: &str) {
         );
     }
     let metas = tag_lines(source, "meta");
-    let viewport = document
-        .select(&selector("meta"))
+    let viewport = elements(document, "meta")
         .zip(metas.iter().copied().chain(std::iter::repeat(1)))
         .find(|(meta, _)| {
             attr(meta, "name").is_some_and(|name| name.eq_ignore_ascii_case("viewport"))
@@ -315,7 +315,7 @@ fn document_rules(emitter: &mut Emitter<'_>, document: &Html, source: &str) {
 
 fn image_rules(emitter: &mut Emitter<'_>, document: &Html, source: &str) {
     let lines = tag_lines(source, "img");
-    for (index, image) in document.select(&selector("img")).enumerate() {
+    for (index, image) in elements(document, "img").enumerate() {
         let line = lines.get(index).copied().unwrap_or(1);
         let name = attr(&image, "src")
             .or_else(|| attr(&image, "srcset"))
@@ -345,7 +345,7 @@ fn blocking_rules(
     resolve: &dyn Fn(&str) -> Option<u64>,
 ) {
     let script_lines = tag_lines(source, "script");
-    for (index, script) in document.select(&selector("script")).enumerate() {
+    for (index, script) in elements(document, "script").enumerate() {
         let Some(src) = attr(&script, "src") else {
             continue;
         };
@@ -364,7 +364,7 @@ fn blocking_rules(
     let mut blocking_bytes = 0;
     let mut first_line = None;
     let mut sheets = 0;
-    for (index, link) in document.select(&selector("link")).enumerate() {
+    for (index, link) in elements(document, "link").enumerate() {
         let is_sheet = attr(&link, "rel").is_some_and(|rel| {
             rel.split_ascii_whitespace()
                 .any(|r| r.eq_ignore_ascii_case("stylesheet"))
@@ -442,7 +442,7 @@ pub(crate) fn audit_dir(
         .hidden(false)
         .build()
         .filter_map(std::result::Result::ok)
-        .filter(|entry| entry.file_type().is_some_and(|t| t.is_file()))
+        .filter(|entry| entry.file_type().is_some_and(|t| !t.is_dir()))
         .map(ignore::DirEntry::into_path)
         .filter(|path| {
             path.strip_prefix(site)
@@ -451,31 +451,31 @@ pub(crate) fn audit_dir(
         .collect();
     files.sort();
     let mut out = Vec::new();
-    for file in files {
-        let display = file
+    for page in files {
+        let display = page
             .strip_prefix(display_root)
-            .unwrap_or(&file)
+            .unwrap_or(&page)
             .to_string_lossy()
             .replace('\\', "/");
-        let size = std::fs::metadata(&file)?.len();
-        let is_html = file
+        let bytes = std::fs::metadata(&page)?.len();
+        let is_html = page
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"));
         if is_html {
-            let source = String::from_utf8_lossy(&std::fs::read(&file)?).into_owned();
+            let source = String::from_utf8_lossy(&std::fs::read(&page)?).into_owned();
             let resolve = |reference: &str| {
-                local_target(site, &file, reference)
+                local_target(site, &page, reference)
                     .and_then(|target| std::fs::metadata(target).ok())
                     .map(|meta| meta.len())
             };
             out.extend(audit_html(&display, &source, config, &resolve));
             continue;
         }
-        let Some(kind) = AssetKind::of(&file) else {
+        let Some(kind) = AssetKind::of(&page) else {
             continue;
         };
         let limit = kind.limit(config);
-        if size > limit.0 {
+        if bytes > limit.0 {
             let mut emitter = Emitter {
                 config,
                 path: &display,
@@ -488,7 +488,7 @@ pub(crate) fn audit_dir(
                     "{} {} is {}, over the {} limit",
                     kind.name(),
                     display,
-                    human_bytes(size),
+                    human_bytes(bytes),
                     human_bytes(limit.0)
                 ),
             );

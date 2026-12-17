@@ -107,10 +107,10 @@ fn chrome(source: &ChromeSource, root: &Path) -> Result<(PathBuf, String)> {
                 )
             }),
         ChromeSource::Managed => managed_chrome(),
-        ChromeSource::Auto => match system_chrome() {
-            Some(path) => Ok((path.clone(), path.display().to_string())),
-            None => managed_chrome(),
-        },
+        ChromeSource::Auto => system_chrome().map_or_else(managed_chrome, |path| {
+            let label = path.display().to_string();
+            Ok((path, label))
+        }),
     }
 }
 
@@ -252,7 +252,7 @@ fn parse_node_version(text: &str) -> Option<(u64, u64)> {
     Some((major, minor))
 }
 
-fn npm() -> &'static str {
+const fn npm() -> &'static str {
     if cfg!(windows) { "npm.cmd" } else { "npm" }
 }
 
