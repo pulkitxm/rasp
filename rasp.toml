@@ -1,5 +1,5 @@
 [files]
-exclude = ["tests/fixtures/**", "crates/rasp-oxc-*/**", "crates/rasp-oxlint/**"]
+exclude = ["tests/fixtures/**", "crates/rasp-oxc-*/**", "crates/rasp-oxlint/**", "crates/rasp-markup-fmt/**"]
 
 [audit.web]
 dir = "site/dist"
