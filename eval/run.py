@@ -210,7 +210,7 @@ def probe(cmd, cwd):
 
 
 def hyperfine(cmd, cwd, probe_s):
-    runs = 10 if probe_s < 0.5 else 5 if probe_s < 5 else 3 if probe_s < 30 else 1
+    runs = 10 if probe_s < 0.5 else 5 if probe_s < 5 else 3
     with tempfile.NamedTemporaryFile("r", suffix=".json") as out:
         subprocess.run(
             ["hyperfine", "-N", "-i", "--style", "none", "--warmup", "0" if runs == 1 else "1", "--runs", str(runs),
@@ -242,7 +242,9 @@ def bench_repo(name, path, meta):
         result["commands"][task] = {}
         for tool, cmd in tools.items():
             measured = probe(cmd, path)
-            if measured["status"] == "ok":
+            if measured["status"] == "ok" and measured["probe_s"] >= 30:
+                measured.update({"median_s": measured["probe_s"], "mean_s": measured["probe_s"], "stddev_s": None, "runs": 1})
+            elif measured["status"] == "ok":
                 measured.update(hyperfine(cmd, path, measured["probe_s"]))
             else:
                 measured["median_s"] = None
