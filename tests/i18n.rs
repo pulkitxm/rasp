@@ -678,6 +678,45 @@ fn extract_rewrites_components_and_adds_keys() {
 }
 
 #[test]
+fn split_all_locales_only_touches_the_same_namespace() {
+    let dir = project();
+    let d = dir.path();
+    write(
+        d,
+        "locales/en/app.json",
+        "{\"nav\":{\"home\":\"Home\"},\"footer\":{\"about\":\"About\"}}",
+    );
+    write(
+        d,
+        "locales/en/auth.json",
+        "{\"login\":{\"title\":\"Log in\"}}",
+    );
+    write(
+        d,
+        "locales/fr/app.json",
+        "{\"nav\":{\"home\":\"Accueil\"},\"footer\":{\"about\":\"A propos\"}}",
+    );
+    write(
+        d,
+        "locales/fr/auth.json",
+        "{\"login\":{\"title\":\"Connexion\"}}",
+    );
+    let out = code(
+        d,
+        &["i18n", "split", "locales/en/app.json", "--all-locales"],
+        0,
+    );
+    assert!(out.contains("locales/fr/app/nav.json"), "{out}");
+    assert!(!out.contains("auth/"), "{out}");
+    assert!(
+        !d.join("locales/en/auth").exists() && !d.join("locales/fr/auth").exists(),
+        "{out}"
+    );
+    let nav: Value = serde_json::from_str(&read(d, "locales/fr/app/nav.json")).unwrap();
+    assert_eq!(nav, serde_json::json!({ "home": "Accueil" }), "{nav}");
+}
+
+#[test]
 fn split_by_prefix_and_route_then_merge_back() {
     let dir = project();
     let d = dir.path();

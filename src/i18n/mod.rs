@@ -527,12 +527,14 @@ fn run_split(args: &SplitArgs) -> Result<ExitCode> {
     let mut targets: Vec<PathBuf> = vec![file.clone()];
     if args.all_locales {
         let project = discover::discover(&ctx.root, &ctx.config)?;
-        if let Some(bundle) = project.bundles.iter().find(|b| {
+        let origin = project.bundles.iter().find_map(|b| {
             b.files
                 .iter()
-                .any(|f| f.path.canonicalize().is_ok_and(|p| p == file))
-        }) {
-            for other in &bundle.files {
+                .find(|f| f.path.canonicalize().is_ok_and(|p| p == file))
+                .map(|f| (b, f.namespace.clone()))
+        });
+        if let Some((bundle, namespace)) = origin {
+            for other in bundle.files.iter().filter(|f| f.namespace == namespace) {
                 let path = other
                     .path
                     .canonicalize()
@@ -614,7 +616,7 @@ fn run_split(args: &SplitArgs) -> Result<ExitCode> {
                 ),
             }
         };
-        let plan = split::plan(&value, &separator, &groups, keep_prefix, &dir, &indent);
+        let plan = split::plan(&value, &separator, &groups, keep_prefix, &dir);
         writeln!(
             out,
             "{}",
@@ -658,8 +660,8 @@ fn run_merge(args: &MergeArgs) -> Result<ExitCode> {
         .join(&args.dir)
         .canonicalize()
         .with_context(|| format!("no such directory {}", args.dir.display()))?;
-    let merged = split::merge(&dir, &separator, !args.keep_prefix)?;
-    let text = write::json_string(&merged, "  ")?;
+    let (merged, indent) = split::merge(&dir, &separator, !args.keep_prefix)?;
+    let text = write::json_string(&merged, &indent)?;
     let out_path = args.out.clone().map_or_else(
         || dir.with_extension("json"),
         |p| std::env::current_dir().map_or_else(|_| p.clone(), |c| c.join(&p)),
@@ -727,7 +729,9 @@ fn run_translate(args: &TranslateArgs) -> Result<ExitCode> {
                 .map(|k| format!("/{k}"))
                 .collect::<Vec<_>>(),
         )?;
-        items.retain(|i| keys.is_match(format!("/{}", i.key)));
+        items.retain(|i| {
+            keys.is_match(format!("/{}", i.key)) || keys.is_match(format!("/{}", i.id))
+        });
     }
     if items.is_empty() {
         writeln!(out, "{} nothing to translate", style.green("✓"))?;
@@ -773,7 +777,7 @@ fn run_translate(args: &TranslateArgs) -> Result<ExitCode> {
                         format!(
                             "{}  {}  {}",
                             i.locale,
-                            i.key,
+                            i.id,
                             i.source.display().chars().take(50).collect::<String>()
                         )
                     })

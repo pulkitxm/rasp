@@ -286,11 +286,11 @@ fn tools() -> Value {
         {
             "name": "i18n_apply",
             "title": "Write translations",
-            "description": "Validate translations against their source messages (placeholders, ICU plural and select branches, tags) and write the valid ones into the locale files. Pass {\"translations\": {\"fr\": {\"home.title\": \"Accueil\"}}}; plural messages take an object of category to text.",
+            "description": "Validate translations against their source messages (placeholders, ICU plural and select branches, tags) and write the valid ones into the locale files. Pass {\"translations\": {\"fr\": {\"home.title\": \"Accueil\"}}} keyed by the `id` values from i18n_missing; plural messages take an object of category to text.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "translations": { "type": "object", "description": "Locale to key to translation" },
+                    "translations": { "type": "object", "description": "Locale to item id to translation" },
                     "dry_run": { "type": "boolean" }
                 },
                 "required": ["translations"],

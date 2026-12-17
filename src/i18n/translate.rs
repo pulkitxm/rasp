@@ -18,6 +18,8 @@ use super::{message, plural, write};
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct Item {
     pub(crate) locale: String,
+    pub(crate) id: String,
+    #[serde(skip)]
     pub(crate) key: String,
     pub(crate) source: Message,
     pub(crate) reason: &'static str,
@@ -82,6 +84,9 @@ pub(crate) fn collect(
                     .map(|(b, _)| b)
                     .collect();
                 let mut push = |key: String, source: Message, reason: &'static str| {
+                    if source.is_empty() {
+                        return;
+                    }
                     let forms = match &source {
                         Message::Plural(_) => Some(
                             plural::categories(&plural_locale)
@@ -91,8 +96,14 @@ pub(crate) fn collect(
                         ),
                         Message::Text(_) => None,
                     };
+                    let id = if namespace.is_empty() {
+                        key.clone()
+                    } else {
+                        format!("{namespace}:{key}")
+                    };
                     items.push(Item {
                         locale: LoadedBundle::display_locale(&target),
+                        id,
                         key,
                         source,
                         reason,
@@ -223,7 +234,7 @@ pub(crate) fn prompt(
             by_locale
                 .entry(item.locale.as_str())
                 .or_default()
-                .insert(item.key.clone(), Value::Object(entry)),
+                .insert(item.id.clone(), Value::Object(entry)),
         );
     }
     let mut text = String::new();
@@ -351,10 +362,10 @@ pub(crate) fn apply(
     let mut applied = Applied::default();
     let mut writes: BTreeMap<(PathBuf, Kind, String), Vec<(String, Message)>> = BTreeMap::new();
     for item in items {
-        let Some(value) = response.get(&item.locale).and_then(|m| m.get(&item.key)) else {
+        let Some(value) = response.get(&item.locale).and_then(|m| m.get(&item.id)) else {
             applied.skipped.push(Rejection {
                 locale: item.locale.clone(),
-                key: item.key.clone(),
+                key: item.id.clone(),
                 reason: "no translation in the reply".to_owned(),
             });
             continue;
@@ -362,7 +373,7 @@ pub(crate) fn apply(
         let Some(candidate) = to_message(item, value) else {
             applied.rejected.push(Rejection {
                 locale: item.locale.clone(),
-                key: item.key.clone(),
+                key: item.id.clone(),
                 reason: "wrong shape, expected a string or plural forms object".to_owned(),
             });
             continue;
@@ -381,7 +392,7 @@ pub(crate) fn apply(
         {
             applied.rejected.push(Rejection {
                 locale: item.locale.clone(),
-                key: item.key.clone(),
+                key: item.id.clone(),
                 reason: format!("{}: {}", problem.rule, problem.message),
             });
             continue;

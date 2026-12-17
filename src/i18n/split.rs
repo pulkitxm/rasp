@@ -91,9 +91,7 @@ pub(crate) fn plan(
     groups: &dyn Fn(&str) -> Option<String>,
     keep_prefix: bool,
     out_dir: &Path,
-    indent_hint: &str,
 ) -> SplitPlan {
-    let _ = indent_hint;
     let mut flat = Vec::new();
     flatten(value, "", separator, &mut flat);
     let mut buckets: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
@@ -124,7 +122,7 @@ pub(crate) fn plan(
     SplitPlan { outputs, counts }
 }
 
-pub(crate) fn merge(dir: &Path, separator: &str, prefixed: bool) -> Result<Value> {
+pub(crate) fn merge(dir: &Path, separator: &str, prefixed: bool) -> Result<(Value, String)> {
     let mut files: Vec<PathBuf> = ignore::WalkBuilder::new(dir)
         .hidden(false)
         .build()
@@ -138,10 +136,12 @@ pub(crate) fn merge(dir: &Path, separator: &str, prefixed: bool) -> Result<Value
     }
     let mut root = Map::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
+    let mut indent = None;
     for path in files {
         let rel = super::discover::normalize(path.strip_prefix(dir).unwrap_or(&path));
         let namespace = rel.trim_end_matches(".json").to_owned();
-        let (value, _) = read_json(&path)?;
+        let (value, file_indent) = read_json(&path)?;
+        let _: &String = indent.get_or_insert(file_indent);
         let mut flat = Vec::new();
         flatten(&value, "", separator, &mut flat);
         for (key, item) in flat {
@@ -162,7 +162,10 @@ pub(crate) fn merge(dir: &Path, separator: &str, prefixed: bool) -> Result<Value
             insert_path(&mut root, &full, separator, item, false);
         }
     }
-    Ok(Value::Object(root))
+    Ok((
+        Value::Object(root),
+        indent.unwrap_or_else(|| "  ".to_owned()),
+    ))
 }
 
 pub(crate) fn write_plan(plan: &SplitPlan, indent: &str) -> Result<()> {
@@ -193,7 +196,6 @@ mod tests {
             &|k| prefix_group(k, ".", 1),
             false,
             Path::new("out"),
-            "  ",
         );
         assert_eq!(
             p.outputs[Path::new("out/home.json")],
