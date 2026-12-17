@@ -25,31 +25,67 @@ pub(crate) enum Lang {
 }
 
 #[derive(Debug, Args)]
-#[expect(clippy::struct_excessive_bools, reason = "independent CLI flags map naturally to bools")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent CLI flags map naturally to bools"
+)]
 pub(crate) struct DeadcodeArgs {
-    #[arg(help = "Directories or files to analyze (Python .py files given here also act as whitelists); defaults to the project root")]
+    #[arg(
+        help = "Directories or files to analyze (Python files given here also act as whitelists); defaults to the project root"
+    )]
     paths: Vec<PathBuf>,
-    #[arg(long, value_enum, value_delimiter = ',', help = "Languages to analyze, defaults to every language found")]
+    #[arg(
+        long,
+        value_enum,
+        value_delimiter = ',',
+        help = "Languages to analyze, defaults to every language found"
+    )]
     lang: Vec<Lang>,
     #[arg(long, value_enum, default_value = "symbols", help = "Output format")]
     reporter: Reporter,
     #[arg(long, help = "Remove unused exports and dependencies in place")]
     fix: bool,
-    #[arg(long = "fix-type", value_delimiter = ',', value_name = "TYPE", help = "Only fix these issue types: exports, types, dependencies, devDependencies, files")]
+    #[arg(
+        long = "fix-type",
+        value_delimiter = ',',
+        value_name = "TYPE",
+        help = "Only fix these issue types: exports, types, dependencies, devDependencies, files"
+    )]
     fix_type: Vec<String>,
     #[arg(long, help = "Let --fix delete unused files")]
     allow_remove_files: bool,
-    #[arg(long, help = "JS: analyze only production code (production entries, no tests, no devDependencies)")]
+    #[arg(
+        long,
+        help = "JS: analyze only production code (production entries, no tests, no devDependencies)"
+    )]
     production: bool,
-    #[arg(long, help = "JS: only count dependencies listed in each workspace itself")]
+    #[arg(
+        long,
+        help = "JS: only count dependencies listed in each workspace itself"
+    )]
     strict: bool,
     #[arg(long, help = "JS: report unused exports of entry files too")]
     include_entry_exports: bool,
-    #[arg(long, short = 'W', value_name = "NAME", help = "JS: only report issues for this workspace (name or directory)")]
+    #[arg(
+        long,
+        short = 'W',
+        value_name = "NAME",
+        help = "JS: only report issues for this workspace (name or directory)"
+    )]
     workspace: Option<String>,
-    #[arg(long, value_delimiter = ',', value_name = "TYPE", help = "JS: report only these issue types")]
+    #[arg(
+        long,
+        value_delimiter = ',',
+        value_name = "TYPE",
+        help = "JS: report only these issue types"
+    )]
     include: Vec<String>,
-    #[arg(long, value_delimiter = ',', value_name = "TYPE", help = "JS: skip these issue types")]
+    #[arg(
+        long,
+        value_delimiter = ',',
+        value_name = "TYPE",
+        help = "JS: skip these issue types"
+    )]
     exclude: Vec<String>,
     #[arg(long, help = "JS: report only dependency issues")]
     dependencies: bool,
@@ -57,23 +93,52 @@ pub(crate) struct DeadcodeArgs {
     exports: bool,
     #[arg(long, help = "JS: report only unused files")]
     files: bool,
-    #[arg(long, short = 'c', value_name = "FILE", help = "JS: path to a knip config (knip.json, knip.jsonc, knip.ts)")]
+    #[arg(
+        long,
+        short = 'c',
+        value_name = "FILE",
+        help = "JS: path to a knip config (knip.json, knip.jsonc, knip.ts)"
+    )]
     config: Option<PathBuf>,
     #[arg(long, help = "Exit 0 even when issues are found")]
     no_exit_code: bool,
-    #[arg(long, value_name = "N", help = "Exit 0 when the number of issues is at most N")]
+    #[arg(
+        long,
+        value_name = "N",
+        help = "Exit 0 when the number of issues is at most N"
+    )]
     max_issues: Option<usize>,
-    #[arg(long, default_value_t = 0, value_name = "N", help = "Python: minimum confidence (0-100) for reported code")]
+    #[arg(
+        long,
+        default_value_t = 0,
+        value_name = "N",
+        help = "Python: minimum confidence (0-100) for reported code"
+    )]
     min_confidence: u8,
     #[arg(long, help = "Python: sort unused code by size")]
     sort_by_size: bool,
     #[arg(long, help = "Python: print a whitelist for the reported code")]
     make_whitelist: bool,
-    #[arg(long, value_delimiter = ',', value_name = "PATTERN", help = "Python: names to ignore (fnmatch patterns)")]
+    #[arg(
+        long,
+        value_delimiter = ',',
+        value_name = "PATTERN",
+        help = "Python: names to ignore (fnmatch patterns)"
+    )]
     ignore_names: Vec<String>,
-    #[arg(long, value_delimiter = ',', value_name = "PATTERN", help = "Python: decorators whose functions and classes are ignored")]
+    #[arg(
+        long,
+        value_delimiter = ',',
+        value_name = "PATTERN",
+        help = "Python: decorators whose functions and classes are ignored"
+    )]
     ignore_decorators: Vec<String>,
-    #[arg(long = "exclude-path", value_delimiter = ',', value_name = "PATTERN", help = "Python: paths to skip (fnmatch patterns)")]
+    #[arg(
+        long = "exclude-path",
+        value_delimiter = ',',
+        value_name = "PATTERN",
+        help = "Python: paths to skip (fnmatch patterns)"
+    )]
     exclude_paths: Vec<String>,
     #[arg(long, help = "Python: skip the dependency checks")]
     no_deps: bool,
@@ -86,9 +151,14 @@ fn detect(root: &Path) -> Vec<Lang> {
     if root.join("package.json").is_file() {
         langs.push(Lang::Js);
     }
-    let python = ["pyproject.toml", "setup.py", "setup.cfg", "requirements.txt"]
-        .iter()
-        .any(|f| root.join(f).is_file());
+    let python = [
+        "pyproject.toml",
+        "setup.py",
+        "setup.cfg",
+        "requirements.txt",
+    ]
+    .iter()
+    .any(|f| root.join(f).is_file());
     if python {
         langs.push(Lang::Python);
     }
@@ -108,14 +178,21 @@ pub(crate) struct PythonOptions {
     pub(crate) deps: bool,
 }
 
-#[expect(clippy::too_many_lines, reason = "dispatches every language and reporter")]
+#[expect(
+    clippy::too_many_lines,
+    reason = "dispatches every language and reporter"
+)]
 pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     let started = Instant::now();
     let cwd = std::env::current_dir()?.canonicalize()?;
     let paths: Vec<PathBuf> = args
         .paths
         .iter()
-        .map(|p| cwd.join(p).canonicalize().with_context(|| format!("no such path {}", p.display())))
+        .map(|p| {
+            cwd.join(p)
+                .canonicalize()
+                .with_context(|| format!("no such path {}", p.display()))
+        })
         .collect::<Result<_>>()?;
     let base = paths
         .iter()
@@ -124,7 +201,11 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
         .unwrap_or_else(|| cwd.clone());
     let mut langs = if args.lang.is_empty() {
         let mut found = detect(&base);
-        if found.is_empty() && paths.iter().any(|p| p.extension().is_some_and(|e| e == "py")) {
+        if found.is_empty()
+            && paths
+                .iter()
+                .any(|p| p.extension().is_some_and(|e| e == "py"))
+        {
             found.push(Lang::Python);
         }
         found
@@ -134,7 +215,10 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     langs.sort();
     langs.dedup();
     if langs.is_empty() {
-        bail!("nothing to analyze in {}; pass --lang js, python or rust", base.display());
+        bail!(
+            "nothing to analyze in {}; pass --lang js, python or rust",
+            base.display()
+        );
     }
     let mut report = Report::default();
     let mut err = std::io::stderr().lock();
@@ -194,19 +278,19 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
                 report.langs.push("python");
                 #[cfg(feature = "python")]
                 {
-                    let mut targets = paths.clone();
-                    if targets.iter().all(|p| p.is_file()) {
-                        targets.push(base.clone());
-                    }
                     let options = PythonOptions {
-                        paths: targets,
+                        paths: if paths.is_empty() {
+                            vec![base.clone()]
+                        } else {
+                            paths.clone()
+                        },
                         min_confidence: args.min_confidence,
                         ignore_names: args.ignore_names.clone(),
                         ignore_decorators: args.ignore_decorators.clone(),
                         exclude: args.exclude_paths.clone(),
                         deps: !args.no_deps && !args.make_whitelist,
                     };
-                    let findings = python::analyze(&base, &cwd, &options)?;
+                    let findings = python::analyze(&base, &cwd, &options);
                     if args.stats {
                         writeln!(
                             err,
@@ -239,7 +323,11 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
             }
         }
     }
-    let reporter = if args.make_whitelist { Reporter::Whitelist } else { args.reporter };
+    let reporter = if args.make_whitelist {
+        Reporter::Whitelist
+    } else {
+        args.reporter
+    };
     let mut out = std::io::stdout().lock();
     report::render(&mut out, &report, reporter, args.sort_by_size)?;
     if args.stats {
@@ -247,8 +335,19 @@ pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     }
     let errors = report.errors();
     let failed = !args.no_exit_code && errors > args.max_issues.unwrap_or(0) && !args.fix;
-    if reporter == Reporter::Symbols && report.total() == 0 && std::io::IsTerminal::is_terminal(&std::io::stdout()) {
-        writeln!(out, "{}", crate::style::Style::stdout().green("No dead code found"))?;
+    if reporter == Reporter::Symbols
+        && report.total() == 0
+        && std::io::IsTerminal::is_terminal(&std::io::stdout())
+    {
+        writeln!(
+            out,
+            "{}",
+            crate::style::Style::stdout().green("No dead code found")
+        )?;
     }
-    Ok(if failed { ExitCode::from(1) } else { ExitCode::SUCCESS })
+    Ok(if failed {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    })
 }

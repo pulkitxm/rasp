@@ -25,12 +25,27 @@ const RUNNERS: &[&str] = &[
     "node-dev",
 ];
 
-const WRAPPERS: &[&str] = &["cross-env", "dotenv", "env-cmd", "dotenvx", "infisical", "op", "doppler", "with-env", "time", "nice", "nohup", "exec", "env"];
+const WRAPPERS: &[&str] = &[
+    "cross-env",
+    "dotenv",
+    "env-cmd",
+    "dotenvx",
+    "infisical",
+    "op",
+    "doppler",
+    "with-env",
+    "time",
+    "nice",
+    "nohup",
+    "exec",
+    "env",
+];
 
 const SHELL: &[&str] = &[
-    "if", "then", "else", "elif", "fi", "for", "do", "done", "while", "until", "case", "esac", "in", "function", "select",
-    "{", "}", "[", "[[", "]]", "]", "!", "(", ")", "test", "set", "unset", "source", ".", "return", "shift", "trap",
-    "wait", "read", "printf", "true", "false", "sleep", "exit", "export", "local", "eval", "cd", "echo",
+    "if", "then", "else", "elif", "fi", "for", "do", "done", "while", "until", "case", "esac",
+    "in", "function", "select", "{", "}", "[", "[[", "]]", "]", "!", "(", ")", "test", "set",
+    "unset", "source", ".", "return", "shift", "trap", "wait", "read", "printf", "true", "false",
+    "sleep", "exit", "export", "local", "eval", "cd", "echo",
 ];
 
 fn tokenize(script: &str) -> Vec<Vec<String>> {
@@ -95,7 +110,10 @@ fn tokenize(script: &str) -> Vec<Vec<String>> {
                 while chars.peek() == Some(&' ') {
                     _ = chars.next();
                 }
-                while chars.peek().is_some_and(|n| !n.is_whitespace() && !matches!(n, ';' | '&' | '|')) {
+                while chars
+                    .peek()
+                    .is_some_and(|n| !n.is_whitespace() && !matches!(n, ';' | '&' | '|'))
+                {
                     _ = chars.next();
                 }
             }
@@ -133,7 +151,33 @@ fn strip_version(name: &str) -> &str {
     }
 }
 
-const VALUE_FLAGS: &[&str] = &["-r", "--require", "--import", "--loader", "--experimental-loader", "-e", "--eval", "-p", "--print", "--env-file", "--conditions", "-C", "--inspect-port", "--max-old-space-size", "--title", "--watch-path", "--config", "-c", "--cwd", "-w", "--watch", "--exec", "-x", "--ext", "-f"];
+const VALUE_FLAGS: &[&str] = &[
+    "-r",
+    "--require",
+    "--import",
+    "--loader",
+    "--experimental-loader",
+    "-e",
+    "--eval",
+    "-p",
+    "--print",
+    "--env-file",
+    "--conditions",
+    "-C",
+    "--inspect-port",
+    "--max-old-space-size",
+    "--title",
+    "--watch-path",
+    "--config",
+    "-c",
+    "--cwd",
+    "-w",
+    "--watch",
+    "--exec",
+    "-x",
+    "--ext",
+    "-f",
+];
 
 pub(crate) fn parse(script: &str) -> Parsed {
     let mut parsed = Parsed::default();
@@ -143,6 +187,10 @@ pub(crate) fn parse(script: &str) -> Parsed {
     parsed
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "one match over every known command shape"
+)]
 fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
     if depth > 6 {
         return;
@@ -163,7 +211,11 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
         .strip_prefix("./node_modules/.bin/")
         .or_else(|| binary.strip_prefix("node_modules/.bin/"))
         .unwrap_or(binary);
-    if binary.is_empty() || binary.starts_with('-') || binary.contains(['$', '=', '`', '{']) || SHELL.contains(&binary) {
+    if binary.is_empty()
+        || binary.starts_with('-')
+        || binary.contains(['$', '=', '`', '{'])
+        || SHELL.contains(&binary)
+    {
         return;
     }
     if binary.contains('/') {
@@ -182,7 +234,22 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
                 let mut index = 0;
                 while let Some(arg) = args.get(index) {
                     if arg.starts_with('-') {
-                        index += if arg.contains('=') || !matches!(arg.as_str(), "-e" | "-f" | "-c" | "--file" | "--environments" | "-r" | "--env" | "--project" | "--config") { 1 } else { 2 };
+                        index += if arg.contains('=')
+                            || !matches!(
+                                arg.as_str(),
+                                "-e" | "-f"
+                                    | "-c"
+                                    | "--file"
+                                    | "--environments"
+                                    | "-r"
+                                    | "--env"
+                                    | "--project"
+                                    | "--config"
+                            ) {
+                            1
+                        } else {
+                            2
+                        };
                     } else if arg.contains('=') {
                         index += 1;
                     } else {
@@ -212,8 +279,14 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
             }
             if let Some(target) = args.get(index) {
                 let name = strip_version(target);
-                parsed.optional_binaries.push(name.rsplit('/').next().unwrap_or(name).to_owned());
-                command_into(args.get(index..).unwrap_or(&[]), &mut Parsed::default(), depth + 1);
+                parsed
+                    .optional_binaries
+                    .push(name.rsplit('/').next().unwrap_or(name).to_owned());
+                command_into(
+                    args.get(index..).unwrap_or(&[]),
+                    &mut Parsed::default(),
+                    depth + 1,
+                );
             }
         }
         "npm" | "pnpm" | "yarn" => {
@@ -227,7 +300,9 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
                 }
                 Some("dlx") => {
                     if let Some(target) = positional.get(1) {
-                        parsed.optional_binaries.push(strip_version(target).to_owned());
+                        parsed
+                            .optional_binaries
+                            .push(strip_version(target).to_owned());
                     }
                 }
                 Some("node") if binary == "yarn" => {
@@ -245,7 +320,10 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
         "concurrently" | "npm-run-all" | "run-p" | "run-s" | "npm-run-all2" => {
             parsed.binaries.push(binary.to_owned());
             if binary == "concurrently" {
-                for arg in args.iter().filter(|a| !a.starts_with('-') && a.contains(' ')) {
+                for arg in args
+                    .iter()
+                    .filter(|a| !a.starts_with('-') && a.contains(' '))
+                {
                     for command in tokenize(arg) {
                         command_into(&command, parsed, depth + 1);
                     }
@@ -262,7 +340,10 @@ fn runner_args(binary: &str, args: &[String], parsed: &mut Parsed, depth: u8) {
         if let Some((flag, value)) = arg.split_once('=')
             && flag.starts_with('-')
         {
-            if matches!(flag, "-r" | "--require" | "--import" | "--loader" | "--experimental-loader") {
+            if matches!(
+                flag,
+                "-r" | "--require" | "--import" | "--loader" | "--experimental-loader"
+            ) {
                 loader(value, parsed);
             }
             index += 1;
@@ -271,7 +352,10 @@ fn runner_args(binary: &str, args: &[String], parsed: &mut Parsed, depth: u8) {
         if arg.starts_with('-') {
             let takes = VALUE_FLAGS.contains(&arg.as_str());
             if takes && let Some(value) = args.get(index + 1) {
-                if matches!(arg.as_str(), "-r" | "--require" | "--import" | "--loader" | "--experimental-loader") {
+                if matches!(
+                    arg.as_str(),
+                    "-r" | "--require" | "--import" | "--loader" | "--experimental-loader"
+                ) {
                     loader(value, parsed);
                 } else if binary == "nodemon" && matches!(arg.as_str(), "--exec" | "-x") {
                     for command in tokenize(value) {
@@ -287,7 +371,9 @@ fn runner_args(binary: &str, args: &[String], parsed: &mut Parsed, depth: u8) {
         if matches!(binary, "bun" | "deno") && matches!(arg.as_str(), "run" | "--bun" | "x") {
             if arg == "x" {
                 if let Some(target) = args.get(index + 1) {
-                    parsed.optional_binaries.push(strip_version(target).to_owned());
+                    parsed
+                        .optional_binaries
+                        .push(strip_version(target).to_owned());
                 }
                 return;
             }
@@ -300,7 +386,25 @@ fn runner_args(binary: &str, args: &[String], parsed: &mut Parsed, depth: u8) {
         }
         if is_script_file(arg) {
             parsed.files.push(arg.clone());
-        } else if binary == "bun" && !matches!(arg.as_str(), "test" | "install" | "add" | "remove" | "build" | "init" | "create" | "upgrade" | "pm" | "link" | "outdated" | "update" | "publish" | "patch") {
+        } else if binary == "bun"
+            && !matches!(
+                arg.as_str(),
+                "test"
+                    | "install"
+                    | "add"
+                    | "remove"
+                    | "build"
+                    | "init"
+                    | "create"
+                    | "upgrade"
+                    | "pm"
+                    | "link"
+                    | "outdated"
+                    | "update"
+                    | "publish"
+                    | "patch"
+            )
+        {
             command_into(args.get(index..).unwrap_or(&[]), parsed, depth + 1);
         }
         return;
@@ -321,7 +425,8 @@ mod tests {
 
     #[test]
     fn commands() {
-        let p = parse("tsc && NODE_ENV=1 node -r dotenv/config scripts/build.ts --flag | tee out.log");
+        let p =
+            parse("tsc && NODE_ENV=1 node -r dotenv/config scripts/build.ts --flag | tee out.log");
         assert_eq!(p.binaries, ["tsc", "node", "tee"], "binaries");
         assert_eq!(p.files, ["scripts/build.ts"], "files");
         assert_eq!(p.packages, ["dotenv"], "loader packages");

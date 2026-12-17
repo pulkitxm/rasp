@@ -50,8 +50,12 @@ fn members(root: &Path) -> Vec<PathBuf> {
     let excluded: Vec<PathBuf> = workspace
         .and_then(|w| w.get("exclude"))
         .and_then(toml::Value::as_array)
-        .map(|a| a.iter().filter_map(toml::Value::as_str).map(|s| root.join(s)).collect())
-        .unwrap_or_default();
+        .map_or_default(|a| {
+            a.iter()
+                .filter_map(toml::Value::as_str)
+                .map(|s| root.join(s))
+                .collect()
+        });
     for pattern in workspace
         .and_then(|w| w.get("members"))
         .and_then(toml::Value::as_array)
@@ -68,8 +72,14 @@ fn members(root: &Path) -> Vec<PathBuf> {
             let mut dirs: Vec<PathBuf> = read.flatten().map(|e| e.path()).collect();
             dirs.sort();
             for dir in dirs {
-                let rel = dir.strip_prefix(root).unwrap_or(&dir).to_string_lossy().replace('\\', "/");
-                if regex.as_ref().is_some_and(|r| r.is_match(&rel)) && dir.join("Cargo.toml").is_file() {
+                let rel = dir
+                    .strip_prefix(root)
+                    .unwrap_or(&dir)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                if regex.as_ref().is_some_and(|r| r.is_match(&rel))
+                    && dir.join("Cargo.toml").is_file()
+                {
                     out.push(dir);
                 }
             }
@@ -89,15 +99,22 @@ fn line_of(text: &str, section_header: &str, key: &str) -> usize {
         let trimmed = line.trim();
         if trimmed.starts_with('[') {
             in_section = trimmed == section_header;
-            if let Some(rest) = trimmed.strip_prefix(&section_header[..section_header.len().saturating_sub(1)])
-                && rest.strip_prefix('.').is_some_and(|r| r.trim_end_matches(']') == key)
+            if let Some(rest) =
+                trimmed.strip_prefix(section_header.strip_suffix(']').unwrap_or(section_header))
+                && rest
+                    .strip_prefix('.')
+                    .is_some_and(|r| r.trim_end_matches(']') == key)
             {
                 return index + 1;
             }
             continue;
         }
         if in_section {
-            let name = trimmed.split(['=', ' ', '.']).next().unwrap_or("").trim_matches('"');
+            let name = trimmed
+                .split(['=', ' ', '.'])
+                .next()
+                .unwrap_or("")
+                .trim_matches('"');
             if name == key {
                 return index + 1;
             }
@@ -113,7 +130,10 @@ fn dependencies(text: &str) -> Vec<Dependency> {
     let mut out = Vec::new();
     let mut push = |table: &toml::Table, section: &str, target: Option<&str>| {
         for key in table.keys() {
-            let header = target.map_or_else(|| format!("[{section}]"), |t| format!("[target.{t}.{section}]"));
+            let header = target.map_or_else(
+                || format!("[{section}]"),
+                |t| format!("[target.{t}.{section}]"),
+            );
             out.push(Dependency {
                 key: key.clone(),
                 section: section.to_owned(),
@@ -152,7 +172,12 @@ fn ignored(text: &str) -> BTreeSet<String> {
                 .and_then(|m| m.get(tool))
                 .and_then(|t| t.get("ignored"))
                 .and_then(toml::Value::as_array);
-            out.extend(list.into_iter().flatten().filter_map(toml::Value::as_str).map(str::to_owned));
+            out.extend(
+                list.into_iter()
+                    .flatten()
+                    .filter_map(toml::Value::as_str)
+                    .map(str::to_owned),
+            );
         }
     }
     out
@@ -170,7 +195,10 @@ fn sources(dir: &Path, nested: &[PathBuf]) -> String {
         .build();
     for entry in walker.flatten() {
         let path = entry.path();
-        if nested.iter().any(|n| n != dir && n.starts_with(dir) && path.starts_with(n)) {
+        if nested
+            .iter()
+            .any(|n| n != dir && n.starts_with(dir) && path.starts_with(n))
+        {
             continue;
         }
         if path.extension().is_some_and(|e| e == "rs")
@@ -193,7 +221,8 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
     let mut findings = Vec::new();
     for dir in &packages {
         let manifest = dir.join("Cargo.toml");
-        let text = std::fs::read_to_string(&manifest).with_context(|| format!("cannot read {}", manifest.display()))?;
+        let text = std::fs::read_to_string(&manifest)
+            .with_context(|| format!("cannot read {}", manifest.display()))?;
         let deps = dependencies(&text);
         if deps.is_empty() {
             continue;
@@ -204,7 +233,11 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
             .iter()
             .map(|d| (d.key.clone(), lib_name(&d.key)))
             .collect();
-        let alternation = idents.values().map(|i| regex::escape(i)).collect::<Vec<_>>().join("|");
+        let alternation = idents
+            .values()
+            .map(|i| regex::escape(i))
+            .collect::<Vec<_>>()
+            .join("|");
         let path_use = Regex::new(&format!(r"(?:^|[^A-Za-z0-9_:$])({alternation})\s*::"))?;
         let item_use = Regex::new(&format!(r"\b(?:use|crate)\s+::?\s*({alternation})\b"))?;
         let mut used: BTreeSet<&str> = BTreeSet::new();
@@ -223,16 +256,19 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
         let mut reported = BTreeSet::new();
         for dep in &deps {
             let ident = idents.get(&dep.key).map_or("", String::as_str);
-            if used.contains(ident) || skip.contains(&dep.key) || workspace_ignored.contains(&dep.key) {
+            if used.contains(ident)
+                || skip.contains(&dep.key)
+                || workspace_ignored.contains(&dep.key)
+            {
                 continue;
             }
             if !reported.insert((dep.key.clone(), dep.section.clone(), dep.target.clone())) {
                 continue;
             }
-            let section = dep
-                .target
-                .as_ref()
-                .map_or_else(|| dep.section.clone(), |t| format!("target.{t}.{}", dep.section));
+            let section = dep.target.as_ref().map_or_else(
+                || dep.section.clone(),
+                |t| format!("target.{t}.{}", dep.section),
+            );
             findings.push(Finding {
                 lang: "rust",
                 file: rel.clone(),
@@ -253,7 +289,10 @@ pub(crate) fn analyze(start: &Path, cwd: &Path) -> Result<Vec<Finding>> {
 pub(crate) fn fix(findings: &[Finding], cwd: &Path) -> Result<usize> {
     let mut by_file: BTreeMap<&str, Vec<&Finding>> = BTreeMap::new();
     for finding in findings.iter().filter(|f| f.lang == "rust") {
-        by_file.entry(finding.file.as_str()).or_default().push(finding);
+        by_file
+            .entry(finding.file.as_str())
+            .or_default()
+            .push(finding);
     }
     let mut removed = 0;
     for (file, list) in by_file {
@@ -261,7 +300,12 @@ pub(crate) fn fix(findings: &[Finding], cwd: &Path) -> Result<usize> {
         let text = std::fs::read_to_string(&path)?;
         let mut doc: toml_edit::DocumentMut = text.parse()?;
         for finding in list {
-            let section = finding.message.rsplit('[').next().unwrap_or("").trim_end_matches(']');
+            let section = finding
+                .message
+                .rsplit('[')
+                .next()
+                .unwrap_or("")
+                .trim_end_matches(']');
             let mut item: Option<&mut toml_edit::Item> = Some(doc.as_item_mut());
             for part in split_section(section) {
                 item = item.and_then(|i| i.get_mut(part.as_str()));
@@ -278,11 +322,11 @@ pub(crate) fn fix(findings: &[Finding], cwd: &Path) -> Result<usize> {
 }
 
 fn split_section(section: &str) -> Vec<String> {
-    if let Some(rest) = section.strip_prefix("target.") {
-        if let Some(kind) = SECTIONS.iter().find(|s| rest.ends_with(&format!(".{s}"))) {
-            let target = rest.get(..rest.len() - kind.len() - 1).unwrap_or(rest);
-            return vec!["target".to_owned(), target.to_owned(), (*kind).to_owned()];
-        }
+    if let Some(rest) = section.strip_prefix("target.")
+        && let Some(kind) = SECTIONS.iter().find(|s| rest.ends_with(&format!(".{s}")))
+    {
+        let target = rest.get(..rest.len() - kind.len() - 1).unwrap_or(rest);
+        return vec!["target".to_owned(), target.to_owned(), (*kind).to_owned()];
     }
     vec![section.to_owned()]
 }

@@ -1,3 +1,8 @@
+#![expect(
+    clippy::excessive_nesting,
+    reason = "AST, glob and graph walks mirror nested node shapes"
+)]
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
@@ -50,18 +55,26 @@ impl Plan {
                     _ => "exports",
                 };
                 if wants(key) {
-                    by_file.entry(&removal.path).or_default().push(removal.range);
+                    by_file
+                        .entry(&removal.path)
+                        .or_default()
+                        .push(removal.range);
                 }
             }
+            let empty = regex::Regex::new(r"(?m)^\s*export\s+(type\s+)?\{\s*,?\s*\};?[ \t]*\n?")?;
+            let dangling = regex::Regex::new(r"(export\s+(?:type\s+)?\{[^}]*?),(\s*)\}")?;
             for (path, mut ranges) in by_file {
-                let source = std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+                let source = std::fs::read_to_string(path)
+                    .with_context(|| format!("cannot read {}", path.display()))?;
                 ranges.sort_unstable();
                 ranges.dedup();
                 let mut out = source.clone();
                 for (start, end) in ranges.into_iter().rev() {
                     let (start, mut end) = (start as usize, end as usize);
                     let tail = out.get(end..).unwrap_or("");
-                    let is_specifier = out.get(start..end).is_some_and(|s| !s.starts_with("export"));
+                    let is_specifier = out
+                        .get(start..end)
+                        .is_some_and(|s| !s.starts_with("export"));
                     if is_specifier {
                         let skip = tail.len() - tail.trim_start_matches([' ', '\t']).len();
                         if out.get(end + skip..).is_some_and(|t| t.starts_with(',')) {
@@ -75,12 +88,11 @@ impl Plan {
                         applied.exports += 1;
                     }
                 }
-                let empty = regex::Regex::new(r"(?m)^\s*export\s+(type\s+)?\{\s*,?\s*\};?[ \t]*\n?")?;
                 let out = empty.replace_all(&out, "").into_owned();
-                let dangling = regex::Regex::new(r"(export\s+(?:type\s+)?\{[^}]*?),(\s*)\}")?;
                 let out = dangling.replace_all(&out, "$1$2}").into_owned();
                 if out != source {
-                    std::fs::write(path, out).with_context(|| format!("cannot write {}", path.display()))?;
+                    std::fs::write(path, out)
+                        .with_context(|| format!("cannot write {}", path.display()))?;
                 }
             }
         }
@@ -93,10 +105,13 @@ impl Plan {
                 }
             }
             for (path, removals) in by_file {
-                let source = std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+                let source = std::fs::read_to_string(path)
+                    .with_context(|| format!("cannot read {}", path.display()))?;
                 let mut value: serde_json::Value = serde_json::from_str(&source)?;
                 for (section, name) in removals {
-                    if let Some(map) = value.get_mut(section).and_then(serde_json::Value::as_object_mut)
+                    if let Some(map) = value
+                        .get_mut(section)
+                        .and_then(serde_json::Value::as_object_mut)
                         && map.shift_remove(name).is_some()
                     {
                         applied.dependencies += 1;
@@ -109,13 +124,18 @@ impl Plan {
                     .filter(|n| *n > 0)
                     .unwrap_or(2);
                 let tabs = source.lines().nth(1).is_some_and(|l| l.starts_with('\t'));
-                let indent_bytes = if tabs { b"\t".repeat(1) } else { b" ".repeat(indent) };
+                let indent_bytes = if tabs {
+                    b"\t".to_vec()
+                } else {
+                    b" ".repeat(indent)
+                };
                 let mut buffer = Vec::new();
                 let formatter = serde_json::ser::PrettyFormatter::with_indent(&indent_bytes);
                 let mut serializer = serde_json::Serializer::with_formatter(&mut buffer, formatter);
                 serde::Serialize::serialize(&value, &mut serializer)?;
                 buffer.push(b'\n');
-                std::fs::write(path, buffer).with_context(|| format!("cannot write {}", path.display()))?;
+                std::fs::write(path, buffer)
+                    .with_context(|| format!("cannot write {}", path.display()))?;
             }
         }
         if remove_files && wants("files") {

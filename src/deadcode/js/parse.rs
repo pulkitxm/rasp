@@ -1,13 +1,18 @@
+#![expect(
+    clippy::excessive_nesting,
+    reason = "AST, glob and graph walks mirror nested node shapes"
+)]
+
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Argument, BindingPattern, Declaration, ExportDefaultDeclarationKind, Expression,
-    ImportDeclarationSpecifier, ImportOrExportKind, JSXMemberExpression,
-    JSXMemberExpressionObject, ModuleExportName, ObjectPropertyKind, Program, PropertyKey,
-    Statement, StaticMemberExpression, TSEnumMemberName, TSModuleReference, TSQualifiedName,
-    TSTypeName, TSTypeQuery, TSTypeQueryExprName, VariableDeclarator,
+    ImportDeclarationSpecifier, ImportOrExportKind, JSXMemberExpression, JSXMemberExpressionObject,
+    ModuleExportName, ObjectPropertyKind, Program, PropertyKey, Statement, StaticMemberExpression,
+    TSEnumMemberName, TSModuleReference, TSQualifiedName, TSTypeName, TSTypeQuery,
+    TSTypeQueryExprName, VariableDeclarator,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
@@ -158,7 +163,9 @@ fn source_type(path: &Path) -> SourceType {
 pub(crate) fn blank(source: &str, keep: &[(usize, usize)]) -> String {
     let mut out = String::with_capacity(source.len());
     for (index, ch) in source.char_indices() {
-        let kept = keep.iter().any(|(start, end)| index >= *start && index < *end);
+        let kept = keep
+            .iter()
+            .any(|(start, end)| index >= *start && index < *end);
         if kept || ch == '\n' {
             out.push(ch);
         } else {
@@ -207,7 +214,10 @@ fn mdx_blocks(source: &str) -> Vec<(usize, usize)> {
         if trimmed.starts_with("```") {
             fence = !fence;
         }
-        if !fence && active.is_none() && (trimmed.starts_with("import ") || trimmed.starts_with("export ")) {
+        if !fence
+            && active.is_none()
+            && (trimmed.starts_with("import ") || trimmed.starts_with("export "))
+        {
             active = Some(offset);
         }
         if let Some(start) = active
@@ -333,12 +343,7 @@ fn quoted_after<'s>(text: &'s str, attr: &str) -> Option<&'s str> {
 }
 
 fn has_public_tag(program: &Program<'_>, source: &str, start: u32) -> bool {
-    let Some(comment) = program
-        .comments
-        .iter()
-        .rev()
-        .find(|c| c.span.end <= start)
-    else {
+    let Some(comment) = program.comments.iter().rev().find(|c| c.span.end <= start) else {
         return false;
     };
     let between = source
@@ -363,7 +368,9 @@ fn binding_names<'a>(pattern: &'a BindingPattern<'a>) -> Vec<(String, u32)> {
         .collect()
 }
 
-fn declaration_exports(declaration: &Declaration<'_>) -> Vec<(String, u32, ExportKind, Vec<Member>)> {
+fn declaration_exports(
+    declaration: &Declaration<'_>,
+) -> Vec<(String, u32, ExportKind, Vec<Member>)> {
     match declaration {
         Declaration::VariableDeclaration(var) => var
             .declarations
@@ -371,18 +378,37 @@ fn declaration_exports(declaration: &Declaration<'_>) -> Vec<(String, u32, Expor
             .flat_map(|d| binding_names(&d.id))
             .map(|(name, pos)| (name, pos, ExportKind::Variable, Vec::new()))
             .collect(),
-        Declaration::FunctionDeclaration(f) => f
-            .id
-            .iter()
-            .map(|id| (id.name.as_str().to_owned(), id.span.start, ExportKind::Function, Vec::new()))
-            .collect(),
-        Declaration::ClassDeclaration(c) => c
-            .id
-            .iter()
-            .map(|id| (id.name.as_str().to_owned(), id.span.start, ExportKind::Class, Vec::new()))
-            .collect(),
+        Declaration::FunctionDeclaration(f) => {
+            f.id.iter()
+                .map(|id| {
+                    (
+                        id.name.as_str().to_owned(),
+                        id.span.start,
+                        ExportKind::Function,
+                        Vec::new(),
+                    )
+                })
+                .collect()
+        }
+        Declaration::ClassDeclaration(c) => {
+            c.id.iter()
+                .map(|id| {
+                    (
+                        id.name.as_str().to_owned(),
+                        id.span.start,
+                        ExportKind::Class,
+                        Vec::new(),
+                    )
+                })
+                .collect()
+        }
         Declaration::TSTypeAliasDeclaration(t) => {
-            vec![(t.id.name.as_str().to_owned(), t.id.span.start, ExportKind::Type, Vec::new())]
+            vec![(
+                t.id.name.as_str().to_owned(),
+                t.id.span.start,
+                ExportKind::Type,
+                Vec::new(),
+            )]
         }
         Declaration::TSInterfaceDeclaration(t) => vec![(
             t.id.name.as_str().to_owned(),
@@ -400,14 +426,21 @@ fn declaration_exports(declaration: &Declaration<'_>) -> Vec<(String, u32, Expor
                         name: id.name.as_str().to_owned(),
                         pos: id.span.start,
                     }),
-                    TSEnumMemberName::String(s) | TSEnumMemberName::ComputedString(s) => Some(Member {
-                        name: text(s.value),
-                        pos: s.span.start,
-                    }),
+                    TSEnumMemberName::String(s) | TSEnumMemberName::ComputedString(s) => {
+                        Some(Member {
+                            name: text(s.value),
+                            pos: s.span.start,
+                        })
+                    }
                     TSEnumMemberName::ComputedTemplateString(_) => None,
                 })
                 .collect();
-            vec![(e.id.name.as_str().to_owned(), e.id.span.start, ExportKind::Enum, members)]
+            vec![(
+                e.id.name.as_str().to_owned(),
+                e.id.span.start,
+                ExportKind::Enum,
+                members,
+            )]
         }
         Declaration::TSNamespaceDeclaration(n) => vec![(
             n.id.name.as_str().to_owned(),
@@ -453,7 +486,15 @@ fn import_locals(program: &Program<'_>) -> HashMap<String, (String, String, u32,
                         (s.local.name.as_str().to_owned(), "*".to_owned())
                     }
                 };
-                drop(locals.insert(local, (source.clone(), imported, import.source.span.start, type_only)));
+                drop(locals.insert(
+                    local,
+                    (
+                        source.clone(),
+                        imported,
+                        import.source.span.start,
+                        type_only,
+                    ),
+                ));
             }
         }
     }
@@ -473,7 +514,12 @@ fn binding_for(local: &str, imported: String, uses: &HashMap<&str, Usage>) -> Bi
 }
 
 #[expect(clippy::too_many_lines, reason = "one pass over the module items")]
-fn declarations(program: &Program<'_>, source: &str, module: &mut Module, uses: &HashMap<&str, Usage>) {
+fn declarations(
+    program: &Program<'_>,
+    source: &str,
+    module: &mut Module,
+    uses: &HashMap<&str, Usage>,
+) {
     let kinds = local_kinds(program);
     let imported = import_locals(program);
     let mut seen = BTreeSet::new();
@@ -495,15 +541,15 @@ fn declarations(program: &Program<'_>, source: &str, module: &mut Module, uses: 
                 };
                 for specifier in import.specifiers.iter().flatten() {
                     match specifier {
-                        ImportDeclarationSpecifier::ImportSpecifier(s) => entry.names.push(binding_for(
-                            s.local.name.as_str(),
-                            export_name(&s.imported),
-                            uses,
-                        )),
+                        ImportDeclarationSpecifier::ImportSpecifier(s) => entry.names.push(
+                            binding_for(s.local.name.as_str(), export_name(&s.imported), uses),
+                        ),
                         ImportDeclarationSpecifier::ImportDefaultSpecifier(s) => {
-                            entry
-                                .names
-                                .push(binding_for(s.local.name.as_str(), "default".to_owned(), uses));
+                            entry.names.push(binding_for(
+                                s.local.name.as_str(),
+                                "default".to_owned(),
+                                uses,
+                            ));
                         }
                         ImportDeclarationSpecifier::ImportNamespaceSpecifier(s) => {
                             entry.namespace = Some(s.local.name.as_str().to_owned());
@@ -560,7 +606,8 @@ fn declarations(program: &Program<'_>, source: &str, module: &mut Module, uses: 
                             specifier: from.clone(),
                             pos: *pos,
                             at: specifier.exported.span().start,
-                            typed: specifier.export_kind == ImportOrExportKind::Type || export.export_kind == ImportOrExportKind::Type,
+                            typed: specifier.export_kind == ImportOrExportKind::Type
+                                || export.export_kind == ImportOrExportKind::Type,
                             kind,
                         });
                         continue;
@@ -569,7 +616,9 @@ fn declarations(program: &Program<'_>, source: &str, module: &mut Module, uses: 
                         .get(&local)
                         .cloned()
                         .unwrap_or((ExportKind::Unknown, Vec::new()));
-                    let kind = if specifier.export_kind == ImportOrExportKind::Type && kind == ExportKind::Unknown {
+                    let kind = if specifier.export_kind == ImportOrExportKind::Type
+                        && kind == ExportKind::Unknown
+                    {
                         ExportKind::Type
                     } else {
                         kind
@@ -595,7 +644,8 @@ fn declarations(program: &Program<'_>, source: &str, module: &mut Module, uses: 
                         specifier: from.clone(),
                         pos: export.source.span.start,
                         at: specifier.exported.span().start,
-                        typed: specifier.export_kind == ImportOrExportKind::Type || export.export_kind == ImportOrExportKind::Type,
+                        typed: specifier.export_kind == ImportOrExportKind::Type
+                            || export.export_kind == ImportOrExportKind::Type,
                         kind: ReExportKind::Named {
                             imported: export_name(&specifier.local),
                             exported: export_name(&specifier.exported),
@@ -607,7 +657,10 @@ fn declarations(program: &Program<'_>, source: &str, module: &mut Module, uses: 
                 module.reexports.push(ReExport {
                     specifier: text(export.source.value),
                     pos: export.source.span.start,
-                    at: export.exported.as_ref().map_or(export.source.span.start, |n| n.span().start),
+                    at: export
+                        .exported
+                        .as_ref()
+                        .map_or(export.source.span.start, |n| n.span().start),
                     typed: export.export_kind == ImportOrExportKind::Type,
                     kind: export.exported.as_ref().map_or(ReExportKind::Star, |name| {
                         ReExportKind::Namespace {
@@ -629,9 +682,11 @@ fn declarations(program: &Program<'_>, source: &str, module: &mut Module, uses: 
                         c.id.as_ref().map_or(c.span.start, |id| id.span.start),
                         c.id.as_ref().map(|id| id.name.as_str().to_owned()),
                     ),
-                    ExportDefaultDeclarationKind::TSInterfaceDeclaration(i) => {
-                        (ExportKind::Interface, i.id.span.start, Some(i.id.name.as_str().to_owned()))
-                    }
+                    ExportDefaultDeclarationKind::TSInterfaceDeclaration(i) => (
+                        ExportKind::Interface,
+                        i.id.span.start,
+                        Some(i.id.name.as_str().to_owned()),
+                    ),
                     other => {
                         let expression = other.to_expression();
                         let span = expression.span();
@@ -667,8 +722,7 @@ fn declarations(program: &Program<'_>, source: &str, module: &mut Module, uses: 
                 let members = local
                     .as_ref()
                     .and_then(|l| kinds.get(l))
-                    .map(|k| k.1.clone())
-                    .unwrap_or_default();
+                    .map_or_default(|k| k.1.clone());
                 push(
                     module,
                     Export {
@@ -685,7 +739,10 @@ fn declarations(program: &Program<'_>, source: &str, module: &mut Module, uses: 
             Statement::TSExportAssignment(assign) => {
                 if let Expression::Identifier(id) = assign.expression.get_inner_expression() {
                     let name = id.name.as_str().to_owned();
-                    let (kind, members) = kinds.get(&name).cloned().unwrap_or((ExportKind::Unknown, Vec::new()));
+                    let (kind, members) = kinds
+                        .get(&name)
+                        .cloned()
+                        .unwrap_or((ExportKind::Unknown, Vec::new()));
                     push(
                         module,
                         Export {
@@ -701,7 +758,8 @@ fn declarations(program: &Program<'_>, source: &str, module: &mut Module, uses: 
                 }
             }
             Statement::TSImportEqualsDeclaration(decl) => {
-                if let TSModuleReference::ExternalModuleReference(external) = &decl.module_reference {
+                if let TSModuleReference::ExternalModuleReference(external) = &decl.module_reference
+                {
                     module.imports.push(Import {
                         specifier: text(external.expression.value),
                         pos: external.expression.span.start,
@@ -767,7 +825,10 @@ fn commonjs_exports(expression: &Expression<'_>) -> Vec<(String, u32)> {
             return Vec::new();
         }
         if member.object.is_specific_id("exports") || is_module_exports(&member.object) {
-            return vec![(member.property.name.as_str().to_owned(), member.property.span.start)];
+            return vec![(
+                member.property.name.as_str().to_owned(),
+                member.property.span.start,
+            )];
         }
     }
     Vec::new()
@@ -802,10 +863,11 @@ fn module_call(expression: &Expression<'_>) -> Option<(String, u32)> {
     };
     match expression {
         Expression::ImportExpression(import) => literal_specifier(&import.source),
-        Expression::CallExpression(call) if call.callee.is_specific_id("require") => match call.arguments.first() {
-            Some(argument) => argument.as_expression().and_then(literal_specifier),
-            None => None,
-        },
+        Expression::CallExpression(call) if call.callee.is_specific_id("require") => call
+            .arguments
+            .first()
+            .and_then(Argument::as_expression)
+            .and_then(literal_specifier),
         _ => None,
     }
 }
@@ -836,8 +898,10 @@ impl<'a> Visit<'a> for Collector<'a> {
         if let Expression::Identifier(id) = &it.object {
             let property = it.property.name.as_str().to_owned();
             _ = self.usage(id.name.as_str()).members.insert(property);
-        } else if matches!(it.object.get_inner_expression(), Expression::AwaitExpression(_))
-            && let Some((specifier, pos)) = module_call(&it.object)
+        } else if matches!(
+            it.object.get_inner_expression(),
+            Expression::AwaitExpression(_)
+        ) && let Some((specifier, pos)) = module_call(&it.object)
         {
             self.imports.push(Import {
                 specifier,
@@ -899,10 +963,13 @@ impl<'a> Visit<'a> for Collector<'a> {
                 .properties
                 .iter()
                 .map(|p| {
-                    p.key.static_name().and_then(|n| n.as_str().map(str::to_owned)).map(|name| Binding {
-                        name,
-                        members: None,
-                    })
+                    p.key
+                        .static_name()
+                        .and_then(|n| n.as_str().map(str::to_owned))
+                        .map(|name| Binding {
+                            name,
+                            members: None,
+                        })
                 })
                 .collect();
             if let Some(names) = names {
@@ -929,7 +996,11 @@ impl<'a> Visit<'a> for Collector<'a> {
     }
 
     fn visit_call_expression(&mut self, it: &oxc_ast::ast::CallExpression<'a>) {
-        let first = it.arguments.first().and_then(Argument::as_expression).and_then(literal_specifier);
+        let first = it
+            .arguments
+            .first()
+            .and_then(Argument::as_expression)
+            .and_then(literal_specifier);
         if let Some((specifier, pos)) = first {
             if it.callee.is_specific_id("require") {
                 self.side_effect(specifier, pos, true);
@@ -962,12 +1033,17 @@ impl<'a> Visit<'a> for Collector<'a> {
                             oxc_ast::ast::TSImportTypeQualifier::Identifier(id) => {
                                 break id.name.as_str().to_owned();
                             }
-                            oxc_ast::ast::TSImportTypeQualifier::QualifiedName(inner) => left = &inner.left,
+                            oxc_ast::ast::TSImportTypeQualifier::QualifiedName(inner) => {
+                                left = &inner.left;
+                            }
                         }
                     }
                 }
             })
-            .map(|name| Binding { name, members: None })
+            .map(|name| Binding {
+                name,
+                members: None,
+            })
             .into_iter()
             .collect::<Vec<_>>();
         self.imports.push(Import {
@@ -1050,7 +1126,11 @@ pub(crate) fn config_object(path: &Path, source: &str) -> Option<Json> {
     None
 }
 
-fn to_json(expression: &Expression<'_>, constants: &HashMap<&str, &Expression<'_>>, depth: u8) -> Option<Json> {
+fn to_json(
+    expression: &Expression<'_>,
+    constants: &HashMap<&str, &Expression<'_>>,
+    depth: u8,
+) -> Option<Json> {
     if depth > 32 {
         return None;
     }
@@ -1072,7 +1152,10 @@ fn to_json(expression: &Expression<'_>, constants: &HashMap<&str, &Expression<'_
             array
                 .elements
                 .iter()
-                .filter_map(|e| e.as_expression().and_then(|e| to_json(e, constants, depth + 1)))
+                .filter_map(|e| {
+                    e.as_expression()
+                        .and_then(|e| to_json(e, constants, depth + 1))
+                })
                 .collect(),
         )),
         Expression::ObjectExpression(object) => {
@@ -1082,14 +1165,20 @@ fn to_json(expression: &Expression<'_>, constants: &HashMap<&str, &Expression<'_
                     ObjectPropertyKind::ObjectProperty(p) => {
                         let key = match &p.key {
                             PropertyKey::StaticIdentifier(id) => Some(id.name.as_str().to_owned()),
-                            other => other.static_name().and_then(|n| n.as_str().map(str::to_owned)),
+                            other => other
+                                .static_name()
+                                .and_then(|n| n.as_str().map(str::to_owned)),
                         };
-                        if let (Some(key), Some(value)) = (key, to_json(&p.value, constants, depth + 1)) {
+                        if let (Some(key), Some(value)) =
+                            (key, to_json(&p.value, constants, depth + 1))
+                        {
                             drop(map.insert(key, value));
                         }
                     }
                     ObjectPropertyKind::SpreadProperty(spread) => {
-                        if let Some(Json::Object(inner)) = to_json(&spread.argument, constants, depth + 1) {
+                        if let Some(Json::Object(inner)) =
+                            to_json(&spread.argument, constants, depth + 1)
+                        {
                             map.extend(inner);
                         }
                     }
@@ -1117,11 +1206,21 @@ mod tests {
         );
         let names: Vec<_> = m.exports.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, ["x", "T", "K"], "exports");
-        let first = m.imports.first().map(|i| i.names.clone()).unwrap_or_default();
+        let first = m.imports.first().map_or_default(|i| i.names.clone());
         assert_eq!(first.len(), 2, "two bindings");
-        let e = first.iter().find(|b| b.name == "E").and_then(|b| b.members.clone());
-        assert_eq!(e, Some(BTreeSet::from(["One".to_owned()])), "enum member use");
-        let ns: Vec<_> = m.imports.get(1).map(|i| i.names.iter().map(|b| b.name.clone()).collect()).unwrap_or_default();
+        let e = first
+            .iter()
+            .find(|b| b.name == "E")
+            .and_then(|b| b.members.clone());
+        assert_eq!(
+            e,
+            Some(BTreeSet::from(["One".to_owned()])),
+            "enum member use"
+        );
+        let ns: Vec<_> = m
+            .imports
+            .get(1)
+            .map_or_default(|i| i.names.iter().map(|b| b.name.clone()).collect());
         assert_eq!(ns, ["two"], "namespace member");
         assert_eq!(m.reexports.len(), 2, "reexports");
     }
@@ -1143,7 +1242,15 @@ mod tests {
     fn script_blocks_keep_offsets() {
         let source = "<template><A/></template>\n<script setup lang=\"ts\">\nimport A from './A.vue'\n</script>\n";
         let m = parse(Path::new("x.vue"), source, false);
-        assert_eq!(m.imports.first().map(|i| i.specifier.as_str()), Some("./A.vue"), "vue import");
-        assert_eq!(m.imports.first().map(|i| m.line_col(i.pos).0), Some(3), "line kept");
+        assert_eq!(
+            m.imports.first().map(|i| i.specifier.as_str()),
+            Some("./A.vue"),
+            "vue import"
+        );
+        assert_eq!(
+            m.imports.first().map(|i| m.line_col(i.pos).0),
+            Some(3),
+            "line kept"
+        );
     }
 }

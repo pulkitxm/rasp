@@ -3,13 +3,12 @@ mod deps;
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
 use rayon::prelude::*;
 use regex::Regex;
 use ruff_python_ast::visitor::{self, Visitor};
 use ruff_python_ast::{
-    BoolOp, ElifElseClause, ExceptHandler, Expr, ExprContext, Number, Operator, Parameter, PatternKeyword, Stmt,
-    UnaryOp,
+    BoolOp, ElifElseClause, ExceptHandler, Expr, ExprContext, Number, Operator, Parameter,
+    PatternKeyword, Stmt, UnaryOp,
 };
 use ruff_text_size::{Ranged, TextSize};
 
@@ -17,24 +16,82 @@ use super::PythonOptions;
 use super::report::Finding;
 
 const WHITELISTS: &[(&str, &str)] = &[
-    ("argparse", include_str!("../../../data/vulture-whitelists/argparse_whitelist.py")),
-    ("ast", include_str!("../../../data/vulture-whitelists/ast_whitelist.py")),
-    ("collections", include_str!("../../../data/vulture-whitelists/collections_whitelist.py")),
-    ("ctypes", include_str!("../../../data/vulture-whitelists/ctypes_whitelist.py")),
-    ("enum", include_str!("../../../data/vulture-whitelists/enum_whitelist.py")),
-    ("logging", include_str!("../../../data/vulture-whitelists/logging_whitelist.py")),
-    ("pint", include_str!("../../../data/vulture-whitelists/pint_whitelist.py")),
-    ("socketserver", include_str!("../../../data/vulture-whitelists/socketserver_whitelist.py")),
-    ("ssl", include_str!("../../../data/vulture-whitelists/ssl_whitelist.py")),
-    ("string", include_str!("../../../data/vulture-whitelists/string_whitelist.py")),
-    ("sys", include_str!("../../../data/vulture-whitelists/sys_whitelist.py")),
-    ("threading", include_str!("../../../data/vulture-whitelists/threading_whitelist.py")),
-    ("unittest", include_str!("../../../data/vulture-whitelists/unittest_whitelist.py")),
+    (
+        "argparse",
+        include_str!("../../../data/vulture-whitelists/argparse_whitelist.py"),
+    ),
+    (
+        "ast",
+        include_str!("../../../data/vulture-whitelists/ast_whitelist.py"),
+    ),
+    (
+        "collections",
+        include_str!("../../../data/vulture-whitelists/collections_whitelist.py"),
+    ),
+    (
+        "ctypes",
+        include_str!("../../../data/vulture-whitelists/ctypes_whitelist.py"),
+    ),
+    (
+        "enum",
+        include_str!("../../../data/vulture-whitelists/enum_whitelist.py"),
+    ),
+    (
+        "logging",
+        include_str!("../../../data/vulture-whitelists/logging_whitelist.py"),
+    ),
+    (
+        "pint",
+        include_str!("../../../data/vulture-whitelists/pint_whitelist.py"),
+    ),
+    (
+        "socketserver",
+        include_str!("../../../data/vulture-whitelists/socketserver_whitelist.py"),
+    ),
+    (
+        "ssl",
+        include_str!("../../../data/vulture-whitelists/ssl_whitelist.py"),
+    ),
+    (
+        "string",
+        include_str!("../../../data/vulture-whitelists/string_whitelist.py"),
+    ),
+    (
+        "sys",
+        include_str!("../../../data/vulture-whitelists/sys_whitelist.py"),
+    ),
+    (
+        "threading",
+        include_str!("../../../data/vulture-whitelists/threading_whitelist.py"),
+    ),
+    (
+        "unittest",
+        include_str!("../../../data/vulture-whitelists/unittest_whitelist.py"),
+    ),
 ];
 
-const PYTEST_FUNCTIONS: &[&str] = &["setup_module", "teardown_module", "setup_function", "teardown_function"];
-const PYTEST_METHODS: &[&str] = &["setup_class", "teardown_class", "setup_method", "teardown_method"];
-const TYPES: &[&str] = &["attribute", "class", "function", "import", "method", "property", "variable", "unreachable_code"];
+const PYTEST_FUNCTIONS: &[&str] = &[
+    "setup_module",
+    "teardown_module",
+    "setup_function",
+    "teardown_function",
+];
+const PYTEST_METHODS: &[&str] = &[
+    "setup_class",
+    "teardown_class",
+    "setup_method",
+    "teardown_method",
+];
+const TYPES: &[&str] = &[
+    "attribute",
+    "class",
+    "function",
+    "import",
+    "method",
+    "property",
+    "variable",
+    "unreachable_code",
+];
 
 fn error_code(typ: &str) -> &'static str {
     match typ {
@@ -51,7 +108,7 @@ fn error_code(typ: &str) -> &'static str {
 
 pub(crate) fn fnmatch(pattern: &str, case: bool) -> Option<Regex> {
     let mut out = String::from(if case { "^" } else { "(?i)^" });
-    let mut chars = pattern.chars().peekable();
+    let mut chars = pattern.chars();
     while let Some(c) = chars.next() {
         match c {
             '*' => out.push_str("(?s:.*)"),
@@ -67,7 +124,9 @@ pub(crate) fn fnmatch(pattern: &str, case: bool) -> Option<Regex> {
                     class.push(next);
                 }
                 if closed {
-                    let body = class.strip_prefix('!').map_or_else(|| class.clone(), |rest| format!("^{rest}"));
+                    let body = class
+                        .strip_prefix('!')
+                        .map_or_else(|| class.clone(), |rest| format!("^{rest}"));
                     out.push('[');
                     out.push_str(&body.replace('\\', "\\\\"));
                     out.push(']');
@@ -121,7 +180,9 @@ impl Lines {
     }
 
     fn line(&self, offset: TextSize) -> usize {
-        self.starts.partition_point(|s| *s <= offset.to_u32()).max(1)
+        self.starts
+            .partition_point(|s| *s <= offset.to_u32())
+            .max(1)
     }
 }
 
@@ -161,7 +222,7 @@ fn noqa_lines(source: &str) -> HashMap<String, BTreeSet<usize>> {
 }
 
 fn is_special(name: &str) -> bool {
-    name.len() >= 4 && name.starts_with("__") && name.ends_with("__")
+    name.starts_with("__") && name.ends_with("__")
 }
 
 fn decorator_name(expr: &Expr) -> String {
@@ -218,16 +279,25 @@ fn literal_truth(expr: &Expr) -> Option<bool> {
             .iter()
             .all(|item| item.key.as_ref().is_some_and(is_literal) && is_literal(&item.value))
             .then_some(!d.items.is_empty()),
-        Expr::UnaryOp(u) if matches!(u.op, UnaryOp::USub | UnaryOp::UAdd) => match u.operand.as_ref() {
-            Expr::NumberLiteral(n) => Some(number_truth(&n.value)),
-            _ => None,
-        },
+        Expr::UnaryOp(u) if matches!(u.op, UnaryOp::USub | UnaryOp::UAdd) => {
+            match u.operand.as_ref() {
+                Expr::NumberLiteral(n) => Some(number_truth(&n.value)),
+                _ => None,
+            }
+        }
         Expr::BinOp(b) if matches!(b.op, Operator::Add | Operator::Sub) => {
             let complex = |e: &Expr| matches!(e, Expr::NumberLiteral(n) if matches!(n.value, Number::Complex { .. }));
-            let number = |e: &Expr| matches!(e, Expr::NumberLiteral(_)) || matches!(e, Expr::UnaryOp(u) if matches!(u.operand.as_ref(), Expr::NumberLiteral(_)));
+            let number = |e: &Expr| {
+                matches!(e, Expr::NumberLiteral(_))
+                    || matches!(e, Expr::UnaryOp(u) if matches!(u.operand.as_ref(), Expr::NumberLiteral(_)))
+            };
             (number(&b.left) && complex(&b.right)).then_some(true)
         }
-        Expr::Call(c) if c.arguments.args.is_empty() && c.arguments.keywords.is_empty() && matches!(c.func.as_ref(), Expr::Name(n) if n.id.as_str() == "set") => {
+        Expr::Call(c)
+            if c.arguments.args.is_empty()
+                && c.arguments.keywords.is_empty()
+                && matches!(c.func.as_ref(), Expr::Name(n) if n.id.as_str() == "set") =>
+        {
             Some(false)
         }
         _ => None,
@@ -256,7 +326,7 @@ fn always_true(expr: &Expr) -> bool {
     safe_eval(expr, false)
 }
 
-fn stmt_kind(stmt: &Stmt) -> &'static str {
+const fn stmt_kind(stmt: &Stmt) -> &'static str {
     match stmt {
         Stmt::Return(_) => "return",
         Stmt::Raise(_) => "raise",
@@ -277,9 +347,10 @@ fn body_has_break(stmts: &[Stmt]) -> bool {
     for stmt in stmts {
         match stmt {
             Stmt::Break(_) => return true,
-            Stmt::While(_) | Stmt::For(_) | Stmt::FunctionDef(_) | Stmt::ClassDef(_) => {}
             Stmt::If(s) => {
-                if body_has_break(&s.body) || s.elif_else_clauses.iter().any(|c| body_has_break(&c.body)) {
+                if body_has_break(&s.body)
+                    || s.elif_else_clauses.iter().any(|c| body_has_break(&c.body))
+                {
                     return true;
                 }
             }
@@ -292,14 +363,16 @@ fn body_has_break(stmts: &[Stmt]) -> bool {
                 let handlers = s.handlers.iter().any(|h| match h {
                     ExceptHandler::ExceptHandler(h) => body_has_break(&h.body),
                 });
-                if body_has_break(&s.body) || handlers || body_has_break(&s.orelse) || body_has_break(&s.finalbody) {
+                if body_has_break(&s.body)
+                    || handlers
+                    || body_has_break(&s.orelse)
+                    || body_has_break(&s.finalbody)
+                {
                     return true;
                 }
             }
-            Stmt::Match(s) => {
-                if s.cases.iter().any(|c| body_has_break(&c.body)) {
-                    return true;
-                }
+            Stmt::Match(s) if s.cases.iter().any(|c| body_has_break(&c.body)) => {
+                return true;
             }
             _ => {}
         }
@@ -314,14 +387,30 @@ impl Scanner<'_> {
             Stmt::ClassDef(c) => c.decorator_list.first(),
             _ => None,
         };
-        decorators.map_or_else(|| self.lines.line(stmt.start()), |d| self.lines.line(d.start()))
+        decorators.map_or_else(
+            || self.lines.line(stmt.start()),
+            |d| self.lines.line(d.start()),
+        )
     }
 
     fn last_line<T: Ranged>(&self, node: &T) -> usize {
         self.lines.line(node.end())
     }
 
-    fn define(&mut self, typ: &'static str, name: &str, first: usize, last: usize, message: Option<String>, confidence: u8, ignored: bool) {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "mirrors vulture's define signature"
+    )]
+    fn define(
+        &mut self,
+        typ: &'static str,
+        name: &str,
+        first: usize,
+        last: usize,
+        message: Option<String>,
+        confidence: u8,
+        ignored: bool,
+    ) {
         let code = error_code(typ);
         let noqa = self.noqa.get(code).is_some_and(|l| l.contains(&first))
             || self.noqa.get("all").is_some_and(|l| l.contains(&first));
@@ -340,12 +429,23 @@ impl Scanner<'_> {
     }
 
     fn define_variable(&mut self, name: &str, line: usize, confidence: u8) {
-        let ignored = name == "object" || name == "self" || (name.starts_with('_') && !name.starts_with("__")) || is_special(name);
+        let ignored = name == "object"
+            || name == "self"
+            || (name.starts_with('_') && !name.starts_with("__"))
+            || is_special(name);
         self.define("variable", name, line, line, None, confidence, ignored);
     }
 
     fn report_unreachable(&mut self, name: &str, first: usize, last: usize, message: String) {
-        self.define("unreachable_code", name, first, last, Some(message), 100, false);
+        self.define(
+            "unreachable_code",
+            name,
+            first,
+            last,
+            Some(message),
+            100,
+            false,
+        );
     }
 
     fn statements(&mut self, stmts: &[Stmt]) -> bool {
@@ -355,7 +455,12 @@ impl Scanner<'_> {
                     let kind = stmt_kind(stmt);
                     let first = self.first_line(next);
                     let end = self.last_line(last);
-                    self.report_unreachable(kind, first, end, format!("unreachable code after '{kind}'"));
+                    self.report_unreachable(
+                        kind,
+                        first,
+                        end,
+                        format!("unreachable code after '{kind}'"),
+                    );
                 }
                 return false;
             }
@@ -363,24 +468,42 @@ impl Scanner<'_> {
         true
     }
 
-    fn if_chain(&mut self, test: &Expr, body: &[Stmt], first: usize, end: usize, rest: &[ElifElseClause]) -> bool {
+    fn if_chain(
+        &mut self,
+        test: &Expr,
+        body: &[Stmt],
+        first: usize,
+        end: usize,
+        rest: &[ElifElseClause],
+    ) -> bool {
         let nested = match rest.first() {
             Some(clause) if clause.test.is_some() => {
                 let tail = rest.get(1..).unwrap_or_default();
                 let clause_end = rest.last().map_or(end, |c| self.last_line(c));
-                clause
-                    .test
-                    .as_ref()
-                    .map(|t| self.if_chain(t, &clause.body, self.lines.line(clause.start()), clause_end, tail))
+                clause.test.as_ref().map(|t| {
+                    self.if_chain(
+                        t,
+                        &clause.body,
+                        self.lines.line(clause.start()),
+                        clause_end,
+                        tail,
+                    )
+                })
             }
             _ => None,
         };
         let has_else = !rest.is_empty();
         let else_bounds = rest.first().and_then(|clause| {
             if clause.test.is_some() {
-                Some((self.lines.line(clause.start()), rest.last().map_or(end, |c| self.last_line(c))))
+                Some((
+                    self.lines.line(clause.start()),
+                    rest.last().map_or(end, |c| self.last_line(c)),
+                ))
             } else {
-                Some((self.first_line(clause.body.first()?), clause.body.last().map_or(end, |s| self.last_line(s))))
+                Some((
+                    self.first_line(clause.body.first()?),
+                    clause.body.last().map_or(end, |s| self.last_line(s)),
+                ))
             }
         });
         let can_else = |this: &mut Self, condition_true: bool| -> bool {
@@ -430,12 +553,22 @@ impl Scanner<'_> {
                 if always_false(&w.test) {
                     let first = self.first_line(stmt);
                     let last = w.body.last().map_or(first, |s| self.last_line(s));
-                    self.report_unreachable("while", first, last, "unsatisfiable 'while' condition".to_owned());
+                    self.report_unreachable(
+                        "while",
+                        first,
+                        last,
+                        "unsatisfiable 'while' condition".to_owned(),
+                    );
                 } else if always_true(&w.test) {
                     if let (Some(a), Some(b)) = (w.orelse.first(), w.orelse.last()) {
                         let first = self.first_line(a);
                         let last = self.last_line(b);
-                        self.report_unreachable("else", first, last, "unreachable 'else' block".to_owned());
+                        self.report_unreachable(
+                            "else",
+                            first,
+                            last,
+                            "unreachable 'else' block".to_owned(),
+                        );
                     }
                     if !body_has_break(&w.body) {
                         _ = self.no_fall_through.insert(key(stmt));
@@ -455,7 +588,12 @@ impl Scanner<'_> {
                 if !try_ft && let (Some(a), Some(b)) = (t.orelse.first(), t.orelse.last()) {
                     let first = self.first_line(a);
                     let last = self.last_line(b);
-                    self.report_unreachable("else", first, last, "unreachable 'else' block".to_owned());
+                    self.report_unreachable(
+                        "else",
+                        first,
+                        last,
+                        "unreachable 'else' block".to_owned(),
+                    );
                 }
                 let mut any_except = false;
                 for handler in &t.handlers {
@@ -480,7 +618,7 @@ impl Scanner<'_> {
         let Ok(brackets) = Regex::new(r"\[\w*\]") else {
             return;
         };
-        let Ok(ident) = Regex::new(r"^[a-zA-Z_][a-zA-Z0-9_]*") else {
+        let Ok(ident) = Regex::new("^[a-zA-Z_][a-zA-Z0-9_]*") else {
             return;
         };
         let cleaned = text.replace("{{", "").replace("}}", "");
@@ -510,30 +648,51 @@ impl<'a> Visitor<'a> for Scanner<'_> {
         self.reachability(stmt);
         match stmt {
             Stmt::FunctionDef(f) => {
-                let decorators: Vec<String> = f.decorator_list.iter().map(|d| decorator_name(&d.expression)).collect();
+                let decorators: Vec<String> = f
+                    .decorator_list
+                    .iter()
+                    .map(|d| decorator_name(&d.expression))
+                    .collect();
                 let first_arg = f.parameters.args.first().map(|p| p.parameter.name.as_str());
                 let typ = if decorators.iter().any(|d| d == "@property") {
                     "property"
-                } else if decorators.iter().any(|d| d == "@staticmethod" || d == "@classmethod") || first_arg == Some("self") {
+                } else if decorators
+                    .iter()
+                    .any(|d| d == "@staticmethod" || d == "@classmethod")
+                    || first_arg == Some("self")
+                {
                     "method"
                 } else {
                     "function"
                 };
-                if decorators.iter().any(|d| matches_any(d, self.ignore_decorators)) {
+                if decorators
+                    .iter()
+                    .any(|d| matches_any(d, self.ignore_decorators))
+                {
                     return;
                 }
                 let name = f.name.as_str();
                 let first = self.first_line(stmt);
                 let last = self.last_line(stmt);
                 let ignored = match typ {
-                    "method" => is_special(name) || ((PYTEST_METHODS.contains(&name) || name.starts_with("test_")) && self.is_test),
-                    "function" => (PYTEST_FUNCTIONS.contains(&name) || name.starts_with("test_")) && self.is_test,
+                    "method" => {
+                        is_special(name)
+                            || ((PYTEST_METHODS.contains(&name) || name.starts_with("test_"))
+                                && self.is_test)
+                    }
+                    "function" => {
+                        (PYTEST_FUNCTIONS.contains(&name) || name.starts_with("test_"))
+                            && self.is_test
+                    }
                     _ => false,
                 };
                 self.define(typ, name, first, last, None, 60, ignored);
             }
             Stmt::ClassDef(c) => {
-                if c.decorator_list.iter().any(|d| matches_any(&decorator_name(&d.expression), self.ignore_decorators)) {
+                if c.decorator_list
+                    .iter()
+                    .any(|d| matches_any(&decorator_name(&d.expression), self.ignore_decorators))
+                {
                     return;
                 }
                 let name = c.name.as_str();
@@ -558,7 +717,10 @@ impl<'a> Visitor<'a> for Scanner<'_> {
                 }
             }
             Stmt::ImportFrom(i) => {
-                if i.module.as_ref().is_some_and(|m| m.as_str() == "__future__") {
+                if i.module
+                    .as_ref()
+                    .is_some_and(|m| m.as_str() == "__future__")
+                {
                     return;
                 }
                 let line = self.lines.line(stmt.start());
@@ -578,7 +740,10 @@ impl<'a> Visitor<'a> for Scanner<'_> {
                 }
             }
             Stmt::Assign(a) => {
-                let all = a.targets.iter().any(|t| matches!(t, Expr::Name(n) if n.id.as_str() == "__all__"));
+                let all = a
+                    .targets
+                    .iter()
+                    .any(|t| matches!(t, Expr::Name(n) if n.id.as_str() == "__all__"));
                 if all && let Expr::List(_) | Expr::Tuple(_) = a.value.as_ref() {
                     let elts = match a.value.as_ref() {
                         Expr::List(l) => &l.elts,
@@ -640,7 +805,8 @@ impl<'a> Visitor<'a> for Scanner<'_> {
                 if let Expr::Name(func) = c.func.as_ref() {
                     let count = c.arguments.args.len();
                     let id = func.id.as_str();
-                    if ((id == "getattr" && (2..=3).contains(&count)) || (id == "hasattr" && count == 2))
+                    if ((id == "getattr" && (2..=3).contains(&count))
+                        || (id == "hasattr" && count == 2))
                         && let Some(Expr::StringLiteral(s)) = c.arguments.args.get(1)
                     {
                         _ = self.result.used.insert(s.value.to_str().to_owned());
@@ -649,7 +815,10 @@ impl<'a> Visitor<'a> for Scanner<'_> {
                 if let Expr::Attribute(attr) = c.func.as_ref()
                     && attr.attr.as_str() == "format"
                     && let Expr::StringLiteral(s) = attr.value.as_ref()
-                    && c.arguments.keywords.iter().any(|k| k.arg.is_none() && is_locals_call(&k.value))
+                    && c.arguments
+                        .keywords
+                        .iter()
+                        .any(|k| k.arg.is_none() && is_locals_call(&k.value))
                 {
                     let text = s.value.to_str().to_owned();
                     self.format_names(&text);
@@ -659,11 +828,21 @@ impl<'a> Visitor<'a> for Scanner<'_> {
                 if always_false(&i.test) {
                     let first = self.lines.line(expr.start());
                     let last = self.last_line(i.body.as_ref());
-                    self.report_unreachable("ternary", first, last, "unsatisfiable 'ternary' condition".to_owned());
+                    self.report_unreachable(
+                        "ternary",
+                        first,
+                        last,
+                        "unsatisfiable 'ternary' condition".to_owned(),
+                    );
                 } else if always_true(&i.test) {
                     let first = self.lines.line(i.orelse.start());
                     let last = self.last_line(i.orelse.as_ref());
-                    self.report_unreachable("ternary", first, last, "unreachable 'else' expression".to_owned());
+                    self.report_unreachable(
+                        "ternary",
+                        first,
+                        last,
+                        "unreachable 'else' expression".to_owned(),
+                    );
                 }
             }
             _ => {}
@@ -682,7 +861,14 @@ impl<'a> Visitor<'a> for Scanner<'_> {
     }
 }
 
-fn scan(file: usize, path: &Path, source: &str, ignore_names: &[Regex], ignore_decorators: &[Regex], is_test: bool) -> Option<FileResult> {
+fn scan(
+    file: usize,
+    path: &Path,
+    source: &str,
+    ignore_names: &[Regex],
+    ignore_decorators: &[Regex],
+    is_test: bool,
+) -> Option<FileResult> {
     let parsed = ruff_python_parser::parse_module(source).ok()?;
     let module = parsed.syntax();
     let mut scanner = Scanner {
@@ -720,13 +906,11 @@ fn collect(paths: &[PathBuf], exclude: &[Regex]) -> Vec<PathBuf> {
             out.push(path.clone());
         } else if path.is_dir() {
             let walker = ignore::WalkBuilder::new(path)
-                .hidden(false)
-                .require_git(false)
-                .filter_entry(|e| e.file_name() != ".git")
+                .standard_filters(false)
                 .build();
             let mut found: Vec<PathBuf> = walker
                 .flatten()
-                .filter(|e| e.file_type().is_some_and(|t| t.is_file()))
+                .filter(|e| e.file_type().is_some_and(|t| !t.is_dir()))
                 .map(ignore::DirEntry::into_path)
                 .filter(|p| p.extension().is_some_and(|e| e == "py"))
                 .collect();
@@ -735,12 +919,17 @@ fn collect(paths: &[PathBuf], exclude: &[Regex]) -> Vec<PathBuf> {
         }
     }
     let mut seen = BTreeSet::new();
-    out.retain(|p| seen.insert(p.clone()) && !exclude.iter().any(|r| r.is_match(&p.to_string_lossy())));
+    out.retain(|p| {
+        seen.insert(p.clone()) && !exclude.iter().any(|r| r.is_match(&p.to_string_lossy()))
+    });
     out
 }
 
 fn display(path: &Path, cwd: &Path) -> String {
-    path.strip_prefix(cwd).unwrap_or(path).to_string_lossy().replace('\\', "/")
+    path.strip_prefix(cwd)
+        .unwrap_or(path)
+        .to_string_lossy()
+        .replace('\\', "/")
 }
 
 #[derive(Debug, Default)]
@@ -766,8 +955,12 @@ fn vulture_config(root: &Path) -> VultureConfig {
         table
             .get(key)
             .and_then(toml::Value::as_array)
-            .map(|a| a.iter().filter_map(toml::Value::as_str).map(str::to_owned).collect())
-            .unwrap_or_default()
+            .map_or_default(|a| {
+                a.iter()
+                    .filter_map(toml::Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
     };
     VultureConfig {
         paths: list("paths"),
@@ -781,17 +974,30 @@ fn vulture_config(root: &Path) -> VultureConfig {
     }
 }
 
-pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Result<Vec<Finding>> {
+#[expect(
+    clippy::too_many_lines,
+    reason = "vulture's report pipeline in one place"
+)]
+pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<Finding> {
     let config = vulture_config(root);
     let pick = |cli: &[String], file: Vec<String>| if cli.is_empty() { file } else { cli.to_vec() };
-    let ignore_names: Vec<Regex> = pick(&options.ignore_names, config.ignore_names).iter().filter_map(|p| fnmatch(p, true)).collect();
+    let ignore_names: Vec<Regex> = pick(&options.ignore_names, config.ignore_names)
+        .iter()
+        .filter_map(|p| fnmatch(p, true))
+        .collect();
     let ignore_decorators: Vec<Regex> = pick(&options.ignore_decorators, config.ignore_decorators)
         .iter()
         .filter_map(|p| fnmatch(p, true))
         .collect();
     let exclude: Vec<Regex> = pick(&options.exclude, config.exclude)
         .iter()
-        .map(|p| if p.contains(['*', '?', '[']) { p.clone() } else { format!("*{p}*") })
+        .map(|p| {
+            if p.contains(['*', '?', '[']) {
+                p.clone()
+            } else {
+                format!("*{p}*")
+            }
+        })
         .filter_map(|p| fnmatch(&p, false))
         .collect();
     let min_confidence = if options.min_confidence > 0 {
@@ -810,14 +1016,24 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Resul
         .enumerate()
         .map(|(index, path)| {
             let source = std::fs::read_to_string(path).unwrap_or_default();
-            (index, scan(index, path, &source, &ignore_names, &ignore_decorators, is_test_file(path)))
+            (
+                index,
+                scan(
+                    index,
+                    path,
+                    &source,
+                    &ignore_names,
+                    &ignore_decorators,
+                    is_test_file(path),
+                ),
+            )
         })
         .collect();
     let mut names: Vec<String> = files.iter().map(|p| display(p, cwd)).collect();
     let mut items: Vec<Item> = Vec::new();
     let mut used: BTreeSet<String> = BTreeSet::new();
     let mut imports: BTreeSet<String> = BTreeSet::new();
-    for (_, result) in results.into_iter() {
+    for (_, result) in results {
         if let Some(result) = result {
             items.extend(result.items);
             used.extend(result.used);
@@ -829,12 +1045,22 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Resul
             continue;
         }
         let virtual_path = PathBuf::from(format!("whitelists/{module}_whitelist.py"));
-        if exclude.iter().any(|r| r.is_match(&virtual_path.to_string_lossy())) {
+        if exclude
+            .iter()
+            .any(|r| r.is_match(&virtual_path.to_string_lossy()))
+        {
             continue;
         }
         let index = names.len();
         names.push(virtual_path.to_string_lossy().into_owned());
-        if let Some(result) = scan(index, &virtual_path, source, &ignore_names, &ignore_decorators, false) {
+        if let Some(result) = scan(
+            index,
+            &virtual_path,
+            source,
+            &ignore_names,
+            &ignore_decorators,
+            false,
+        ) {
             items.extend(result.items);
             used.extend(result.used);
         }
@@ -875,10 +1101,10 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Resul
         })
         .collect();
     if options.deps {
-        findings.extend(deps::analyze(root, cwd)?);
+        findings.extend(deps::analyze(root, cwd));
     }
 
-    Ok(findings)
+    findings
 }
 
 #[cfg(test)]
@@ -899,18 +1125,38 @@ mod tests {
 
     #[test]
     fn vulture_semantics() {
-        let found = run("import os\nimport sys\n\ndef used(a):\n    return a\n    print(1)\n\ndef unused():\n    pass\n\nprint(used(sys))\nif False:\n    x = 1\n");
+        let found = run(
+            "import os\nimport sys\n\ndef used(a):\n    return a\n    print(1)\n\ndef unused():\n    pass\n\nprint(used(sys))\nif False:\n    x = 1\n",
+        );
         let messages: Vec<&str> = found.iter().map(|f| f.0.as_str()).collect();
-        assert!(messages.contains(&"unused import 'os'"), "import: {messages:?}");
-        assert!(messages.contains(&"unused function 'unused'"), "function: {messages:?}");
-        assert!(messages.contains(&"unreachable code after 'return'"), "return: {messages:?}");
-        assert!(messages.contains(&"unsatisfiable 'if' condition"), "if: {messages:?}");
+        assert!(
+            messages.contains(&"unused import 'os'"),
+            "import: {messages:?}"
+        );
+        assert!(
+            messages.contains(&"unused function 'unused'"),
+            "function: {messages:?}"
+        );
+        assert!(
+            messages.contains(&"unreachable code after 'return'"),
+            "return: {messages:?}"
+        );
+        assert!(
+            messages.contains(&"unsatisfiable 'if' condition"),
+            "if: {messages:?}"
+        );
         assert!(!messages.iter().any(|m| m.contains("'sys'")), "sys used");
     }
 
     #[test]
     fn fnmatch_patterns() {
-        assert!(fnmatch("*/tests/*", false).is_some_and(|r| r.is_match("/a/TESTS/b.py")), "case insensitive");
-        assert!(fnmatch("visit_*", true).is_some_and(|r| r.is_match("visit_Name")), "prefix");
+        assert!(
+            fnmatch("*/tests/*", false).is_some_and(|r| r.is_match("/a/TESTS/b.py")),
+            "case insensitive"
+        );
+        assert!(
+            fnmatch("visit_*", true).is_some_and(|r| r.is_match("visit_Name")),
+            "prefix"
+        );
     }
 }

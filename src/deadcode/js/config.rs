@@ -113,9 +113,11 @@ fn scope(value: &Json) -> Scope {
     };
     if let Some(Json::Object(paths)) = value.get("paths") {
         for (alias, targets) in paths {
-            drop(scope
-                .paths
-                .insert(alias.clone(), strings(Some(targets)).unwrap_or_default()));
+            drop(
+                scope
+                    .paths
+                    .insert(alias.clone(), strings(Some(targets)).unwrap_or_default()),
+            );
         }
     }
     if let Json::Object(map) = value {
@@ -145,14 +147,14 @@ fn scope(value: &Json) -> Scope {
 }
 
 fn read_value(path: &Path) -> Result<Option<Json>> {
-    let source = std::fs::read_to_string(path)
-        .with_context(|| format!("cannot read {}", path.display()))?;
+    let source =
+        std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
     let is_json = path
         .extension()
         .is_some_and(|e| e == "json" || e == "jsonc");
     if is_json {
-        let value: Json = json5::from_str(&source)
-            .with_context(|| format!("cannot parse {}", path.display()))?;
+        let value: Json =
+            json5::from_str(&source).with_context(|| format!("cannot parse {}", path.display()))?;
         return Ok(Some(value));
     }
     #[cfg(feature = "js")]
@@ -166,17 +168,23 @@ fn read_value(path: &Path) -> Result<Option<Json>> {
 }
 
 pub(crate) fn load(root: &Path, explicit: Option<&Path>) -> Result<KnipConfig> {
-    let mut found = None;
-    if let Some(path) = explicit {
-        found = Some((path.to_path_buf(), read_value(path)?));
-    } else {
-        for name in CONFIG_FILES {
-            let path = root.join(name);
-            if path.is_file() {
-                found = Some((path.clone(), read_value(&path)?));
-                break;
-            }
+    let candidate = explicit.map_or_else(
+        || {
+            CONFIG_FILES
+                .iter()
+                .map(|name| root.join(name))
+                .find(|path| path.is_file())
+        },
+        |path| Some(path.to_path_buf()),
+    );
+    let mut found = match candidate {
+        Some(path) => {
+            let value = read_value(&path)?;
+            Some((path, value))
         }
+        None => None,
+    };
+    {
         if found.is_none() {
             let manifest = root.join("package.json");
             if let Ok(source) = std::fs::read_to_string(&manifest)
@@ -238,10 +246,12 @@ fn merge(base: &mut Scope, extra: &Scope) {
     base.ignore.extend(extra.ignore.iter().cloned());
     base.ignore_dependencies
         .extend(extra.ignore_dependencies.iter().cloned());
-    base.ignore_binaries.extend(extra.ignore_binaries.iter().cloned());
+    base.ignore_binaries
+        .extend(extra.ignore_binaries.iter().cloned());
     base.ignore_unresolved
         .extend(extra.ignore_unresolved.iter().cloned());
-    base.ignore_members.extend(extra.ignore_members.iter().cloned());
+    base.ignore_members
+        .extend(extra.ignore_members.iter().cloned());
     if extra.ignore_exports_used_in_file.is_some() {
         base.ignore_exports_used_in_file = extra.ignore_exports_used_in_file;
     }
@@ -295,12 +305,18 @@ impl KnipConfig {
 pub(crate) fn matches_name(patterns: &[String], name: &str) -> bool {
     patterns.iter().any(|pattern| {
         let pattern = pattern.trim_end_matches('!');
-        if let Some(body) = pattern.strip_prefix('/').and_then(|p| p.rfind('/').map(|end| p.get(..end).unwrap_or(""))) {
-            regex::Regex::new(body).is_ok_and(|r| r.is_match(name))
-        } else if pattern.contains('*') {
-            compile(pattern).is_some_and(|r| r.is_match(name))
-        } else {
-            pattern == name
-        }
+        pattern
+            .strip_prefix('/')
+            .and_then(|p| p.rfind('/').map(|end| p.get(..end).unwrap_or("")))
+            .map_or_else(
+                || {
+                    if pattern.contains('*') {
+                        compile(pattern).is_some_and(|r| r.is_match(name))
+                    } else {
+                        pattern == name
+                    }
+                },
+                |body| regex::Regex::new(body).is_ok_and(|r| r.is_match(name)),
+            )
     })
 }

@@ -55,10 +55,21 @@ fn enabled_by(enabler: &str, deps: &BTreeSet<String>) -> bool {
     }
 }
 
-fn custom_enabled(name: &str, ws_dir: &Path, root_dir: &Path, deps: &BTreeSet<String>, is_root: bool) -> bool {
+fn custom_enabled(
+    name: &str,
+    ws_dir: &Path,
+    root_dir: &Path,
+    deps: &BTreeSet<String>,
+    is_root: bool,
+) -> bool {
     let has = |file: &str| ws_dir.join(file).exists() || root_dir.join(file).exists();
     match name {
-        "bun" => has("bun.lock") || has("bun.lockb") || deps.contains("bun-types") || deps.contains("@types/bun"),
+        "bun" => {
+            has("bun.lock")
+                || has("bun.lockb")
+                || deps.contains("bun-types")
+                || deps.contains("@types/bun")
+        }
         "github-actions" => is_root && root_dir.join(".github/workflows").is_dir(),
         "node" => true,
         "tsx" => deps.contains("tsx"),
@@ -68,9 +79,15 @@ fn custom_enabled(name: &str, ws_dir: &Path, root_dir: &Path, deps: &BTreeSet<St
         "mise" => is_root && (has("mise.toml") || has(".mise.toml")),
         "travis" => is_root && has(".travis.yml"),
         "taskfile" => has("Taskfile.yml") || has("taskfile.yml"),
-        "env-cmd" | "c8" | "glob" | "retry-cli" | "start-server-and-test" | "ts-node-dev" | "vite-node" | "oxc-node" | "firebase" => {
-            deps.contains(name)
-        }
+        "env-cmd"
+        | "c8"
+        | "glob"
+        | "retry-cli"
+        | "start-server-and-test"
+        | "ts-node-dev"
+        | "vite-node"
+        | "oxc-node"
+        | "firebase" => deps.contains(name),
         _ => false,
     }
 }

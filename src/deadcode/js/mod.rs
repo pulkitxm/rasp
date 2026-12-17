@@ -1,3 +1,8 @@
+#![expect(
+    clippy::excessive_nesting,
+    reason = "AST, glob and graph walks mirror nested node shapes"
+)]
+
 pub(crate) mod config;
 pub(crate) mod fix;
 mod parse;
@@ -24,6 +29,7 @@ const RUNTIMES: &[&str] = &["node", "bun", "deno"];
 const DEFINITELY_TYPED_IGNORED: &[&str] = &["node", "bun", "jest"];
 
 #[derive(Debug, Clone, Default)]
+#[expect(clippy::struct_excessive_bools, reason = "independent CLI flags")]
 pub(crate) struct Options {
     pub(crate) config: Option<PathBuf>,
     pub(crate) production: bool,
@@ -119,17 +125,54 @@ fn is_builtin(specifier: &str) -> bool {
 }
 
 const NODE_BUILTINS: &[&str] = &[
-    "assert", "async_hooks", "buffer", "child_process", "cluster", "console", "constants", "crypto", "dgram",
-    "diagnostics_channel", "dns", "domain", "events", "fs", "http", "http2", "https", "inspector", "module", "net",
-    "os", "path", "perf_hooks", "process", "punycode", "querystring", "readline", "repl", "stream", "string_decoder",
-    "sys", "timers", "tls", "trace_events", "tty", "url", "util", "v8", "vm", "wasi", "worker_threads", "zlib",
+    "assert",
+    "async_hooks",
+    "buffer",
+    "child_process",
+    "cluster",
+    "console",
+    "constants",
+    "crypto",
+    "dgram",
+    "diagnostics_channel",
+    "dns",
+    "domain",
+    "events",
+    "fs",
+    "http",
+    "http2",
+    "https",
+    "inspector",
+    "module",
+    "net",
+    "os",
+    "path",
+    "perf_hooks",
+    "process",
+    "punycode",
+    "querystring",
+    "readline",
+    "repl",
+    "stream",
+    "string_decoder",
+    "sys",
+    "timers",
+    "tls",
+    "trace_events",
+    "tty",
+    "url",
+    "util",
+    "v8",
+    "vm",
+    "wasi",
+    "worker_threads",
+    "zlib",
 ];
 
 fn names(value: Option<&Json>) -> Vec<String> {
     value
         .and_then(Json::as_object)
-        .map(|m| m.keys().cloned().collect())
-        .unwrap_or_default()
+        .map_or_default(|m| m.keys().cloned().collect())
 }
 
 fn rel_path(root: &Path, path: &Path) -> String {
@@ -142,7 +185,10 @@ fn rel_path(root: &Path, path: &Path) -> String {
 fn find_manifest(start: &Path, root: &Path, package: &str) -> Option<Json> {
     let mut dir = Some(start);
     while let Some(current) = dir {
-        let path = current.join("node_modules").join(package).join("package.json");
+        let path = current
+            .join("node_modules")
+            .join(package)
+            .join("package.json");
         if let Ok(text) = std::fs::read_to_string(&path) {
             return serde_json::from_str(&text).ok();
         }
@@ -158,7 +204,7 @@ fn package_location(text: &str, section: &str, name: &str) -> Option<Position> {
     let key = format!("\"{section}\"");
     let start = text.find(&key)?;
     let open = start + text.get(start..)?.find('{')?;
-    let mut depth = 0usize;
+    let mut depth = 0_usize;
     let mut end = open;
     for (index, ch) in text.get(open..)?.char_indices() {
         match ch {
@@ -198,14 +244,18 @@ fn collect_strings(value: &Json, out: &mut Vec<String>) {
 
 fn manifest_entries(manifest: &Json) -> Vec<String> {
     let mut out = Vec::new();
-    for key in ["main", "module", "browser", "source", "types", "typings", "svelte"] {
+    for key in [
+        "main", "module", "browser", "source", "types", "typings", "svelte",
+    ] {
         if let Some(Json::String(s)) = manifest.get(key) {
             out.push(s.clone());
         }
     }
     match manifest.get("bin") {
         Some(Json::String(s)) => out.push(s.clone()),
-        Some(Json::Object(map)) => out.extend(map.values().filter_map(|v| v.as_str().map(str::to_owned))),
+        Some(Json::Object(map)) => {
+            out.extend(map.values().filter_map(|v| v.as_str().map(str::to_owned)));
+        }
         _ => {}
     }
     if let Some(exports) = manifest.get("exports") {
@@ -310,7 +360,9 @@ struct Graph<'r> {
 
 impl std::fmt::Debug for Graph<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Graph").field("nodes", &self.nodes.len()).finish_non_exhaustive()
+        f.debug_struct("Graph")
+            .field("nodes", &self.nodes.len())
+            .finish_non_exhaustive()
     }
 }
 
@@ -346,7 +398,10 @@ impl Graph<'_> {
             && let Some(ws) = self.workspace_names.get(&name)
             && let Some(dir) = self.workspace_paths.get(*ws)
         {
-            let sub = clean.get(name.len()..).unwrap_or("").trim_start_matches('/');
+            let sub = clean
+                .get(name.len()..)
+                .unwrap_or("")
+                .trim_start_matches('/');
             if sub.is_empty() {
                 let manifest = std::fs::read_to_string(dir.join("package.json"))
                     .ok()
@@ -390,7 +445,13 @@ impl Graph<'_> {
                     return (Target::Skip, None);
                 }
                 package_name(specifier).map_or((Target::Skip, None), |package| {
-                    (Target::External { package, resolved: true }, None)
+                    (
+                        Target::External {
+                            package,
+                            resolved: true,
+                        },
+                        None,
+                    )
                 })
             }
             Err(true) => (Target::Skip, None),
@@ -399,8 +460,16 @@ impl Graph<'_> {
                     return (Target::Skip, None);
                 }
                 match package_name(specifier) {
-                    Some(package) if !specifier.starts_with('@') || !specifier.starts_with("@/") => {
-                        (Target::External { package, resolved: false }, None)
+                    Some(package)
+                        if !specifier.starts_with('@') || !specifier.starts_with("@/") =>
+                    {
+                        (
+                            Target::External {
+                                package,
+                                resolved: false,
+                            },
+                            None,
+                        )
                     }
                     _ => (Target::Unresolved, None),
                 }
@@ -427,7 +496,7 @@ impl Graph<'_> {
             });
         }
         while !frontier.is_empty() {
-            let parsed: Vec<(PathBuf, Module, Vec<(Target, Option<PathBuf>)>, Vec<(Target, Option<PathBuf>)>)> = frontier
+            let parsed: Vec<Parsed> = frontier
                 .par_iter()
                 .map(|path| {
                     let source = std::fs::read_to_string(path).unwrap_or_default();
@@ -436,8 +505,16 @@ impl Graph<'_> {
                     } else {
                         Module::default()
                     };
-                    let imports = module.imports.iter().map(|i| self.target(path, &i.specifier)).collect();
-                    let reexports = module.reexports.iter().map(|r| self.target(path, &r.specifier)).collect();
+                    let imports = module
+                        .imports
+                        .iter()
+                        .map(|i| self.target(path, &i.specifier))
+                        .collect();
+                    let reexports = module
+                        .reexports
+                        .iter()
+                        .map(|r| self.target(path, &r.specifier))
+                        .collect();
                     (path.clone(), module, imports, reexports)
                 })
                 .collect();
@@ -484,7 +561,13 @@ struct Marker<'g> {
 }
 
 impl Marker<'_> {
-    fn mark(&mut self, file: usize, name: &str, members: Option<&BTreeSet<String>>, namespace: Option<&str>) {
+    fn mark(
+        &mut self,
+        file: usize,
+        name: &str,
+        members: Option<&BTreeSet<String>>,
+        namespace: Option<&str>,
+    ) {
         if !self.seen.insert((file, format!("{name}\0{members:?}"))) {
             return;
         }
@@ -495,7 +578,10 @@ impl Marker<'_> {
             if let Some(ns) = namespace {
                 _ = used.namespaces.insert(ns.to_owned());
             }
-            let slot = used.names.entry(name.to_owned()).or_insert_with(|| Some(BTreeSet::new()));
+            let slot = used
+                .names
+                .entry(name.to_owned())
+                .or_insert_with(|| Some(BTreeSet::new()));
             match (slot.as_mut(), members) {
                 (Some(set), Some(m)) => set.extend(m.iter().cloned()),
                 _ => *slot = None,
@@ -567,7 +653,9 @@ impl Marker<'_> {
                     let imported = imported.clone();
                     self.mark(*to, &imported, None, None);
                 }
-                ReExportKind::Star | ReExportKind::Namespace { .. } => self.mark_all(*to, namespace),
+                ReExportKind::Star | ReExportKind::Namespace { .. } => {
+                    self.mark_all(*to, namespace);
+                }
             }
         }
     }
@@ -596,17 +684,23 @@ fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
     let mut list: Vec<Ws> = dirs
         .into_iter()
         .map(|(rel, dir)| {
-            let manifest_text = std::fs::read_to_string(dir.join("package.json")).unwrap_or_default();
+            let manifest_text =
+                std::fs::read_to_string(dir.join("package.json")).unwrap_or_default();
             let manifest: Json = serde_json::from_str(&manifest_text).unwrap_or(Json::Null);
             let deps = names(manifest.get("dependencies"));
             let dev = names(manifest.get("devDependencies"));
-            let peer: BTreeSet<String> = names(manifest.get("peerDependencies")).into_iter().collect();
+            let peer: BTreeSet<String> = names(manifest.get("peerDependencies"))
+                .into_iter()
+                .collect();
             let optional = names(manifest.get("optionalDependencies"));
             let optional_peer: BTreeSet<String> = peer
                 .iter()
                 .filter(|p| {
                     manifest
-                        .pointer(&format!("/peerDependenciesMeta/{}/optional", p.replace('~', "~0").replace('/', "~1")))
+                        .pointer(&format!(
+                            "/peerDependenciesMeta/{}/optional",
+                            p.replace('~', "~0").replace('/', "~1")
+                        ))
                         .and_then(Json::as_bool)
                         == Some(true)
                 })
@@ -620,9 +714,16 @@ fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
                 .cloned()
                 .collect();
             Ws {
-                name: manifest.get("name").and_then(Json::as_str).unwrap_or(&rel).to_owned(),
+                name: manifest
+                    .get("name")
+                    .and_then(Json::as_str)
+                    .unwrap_or(&rel)
+                    .to_owned(),
                 engines: names(manifest.get("engines")).into_iter().collect(),
-                private: manifest.get("private").and_then(Json::as_bool).unwrap_or(false),
+                private: manifest
+                    .get("private")
+                    .and_then(Json::as_bool)
+                    .unwrap_or(false),
                 scope: config.workspace(&rel),
                 rel,
                 dir,
@@ -645,7 +746,8 @@ fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
             .filter(|(_, d)| **d != ws.dir && ws.dir.starts_with(d))
             .map(|(i, _)| i)
             .collect();
-        ancestors.sort_by_key(|i| std::cmp::Reverse(dirs.get(*i).map_or(0, |d| d.as_os_str().len())));
+        ancestors
+            .sort_by_key(|i| std::cmp::Reverse(dirs.get(*i).map_or(0, |d| d.as_os_str().len())));
         ws.ancestors = ancestors;
     }
     list
@@ -679,7 +781,9 @@ fn install_metadata(ws: &mut Ws, root: &Path, production: bool) {
         for peer in names(manifest.get("peerDependencies")) {
             _ = ws.hosts.entry(peer).or_default().insert(package.clone());
         }
-        if !package.starts_with("@types/") && (manifest.get("types").is_some() || manifest.get("typings").is_some()) {
+        if !package.starts_with("@types/")
+            && (manifest.get("types").is_some() || manifest.get("typings").is_some())
+        {
             _ = ws.has_types.insert(package);
         }
     }
@@ -714,7 +818,7 @@ fn project_files(root: &Path, skip_dirs: &[PathBuf]) -> Vec<PathBuf> {
         let tx = tx.clone();
         Box::new(move |entry| {
             if let Ok(entry) = entry
-                && entry.file_type().is_some_and(|t| t.is_file())
+                && entry.file_type().is_some_and(|t| !t.is_dir())
                 && is_script(entry.path())
             {
                 drop(tx.send(entry.into_path()));
@@ -723,7 +827,10 @@ fn project_files(root: &Path, skip_dirs: &[PathBuf]) -> Vec<PathBuf> {
         })
     });
     drop(tx);
-    let mut files: Vec<PathBuf> = rx.into_iter().filter(|p| !skip_dirs.iter().any(|d| p.starts_with(d))).collect();
+    let mut files: Vec<PathBuf> = rx
+        .into_iter()
+        .filter(|p| !skip_dirs.iter().any(|d| p.starts_with(d)))
+        .collect();
     files.sort();
     files
 }
@@ -732,7 +839,11 @@ fn implied_dependencies(plugin: &str, text: &str) -> Vec<String> {
     match plugin {
         "postcss" if text.contains("tailwindcss") => vec!["postcss".to_owned()],
         "vitest" | "vite" if text.contains("coverage") => {
-            let provider = if text.contains("istanbul") { "istanbul" } else { "v8" };
+            let provider = if text.contains("istanbul") {
+                "istanbul"
+            } else {
+                "v8"
+            };
             vec![format!("@vitest/coverage-{provider}")]
         }
         _ => Vec::new(),
@@ -740,7 +851,9 @@ fn implied_dependencies(plugin: &str, text: &str) -> Vec<String> {
 }
 
 fn css_dependencies(dir: &Path) -> Vec<String> {
-    let Ok(regex) = regex::Regex::new(r#"@(?:import|plugin|config|reference)\s+(?:url\()?["']([^"'.~/][^"']*)["']"#) else {
+    let Ok(regex) = regex::Regex::new(
+        r#"@(?:import|plugin|config|reference)\s+(?:url\()?["']([^"'.~/][^"']*)["']"#,
+    ) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -749,10 +862,17 @@ fn css_dependencies(dir: &Path) -> Vec<String> {
         .build();
     for entry in walker.flatten() {
         let path = entry.path();
-        if path.extension().is_some_and(|e| e == "css" || e == "scss" || e == "pcss")
+        if path
+            .extension()
+            .is_some_and(|e| e == "css" || e == "scss" || e == "pcss")
             && let Ok(text) = std::fs::read_to_string(path)
         {
-            out.extend(regex.captures_iter(&text).filter_map(|c| c.get(1)).filter_map(|m| package_name(m.as_str())));
+            out.extend(
+                regex
+                    .captures_iter(&text)
+                    .filter_map(|c| c.get(1))
+                    .filter_map(|m| package_name(m.as_str())),
+            );
         }
     }
     out
@@ -784,7 +904,7 @@ fn config_matches(dir: &Path, patterns: &[String]) -> Vec<PathBuf> {
             .filter_entry(|e| e.file_name() != "node_modules" && e.file_name() != ".git")
             .build();
         for entry in walker.flatten() {
-            if entry.file_type().is_some_and(|t| t.is_file()) {
+            if entry.file_type().is_some_and(|t| !t.is_dir()) {
                 let rel = rel_path(dir, entry.path());
                 if set.matches(&rel) {
                     out.push(entry.into_path());
@@ -845,14 +965,19 @@ fn hook_scripts(root: &Path) -> Vec<String> {
     let mut out = Vec::new();
     if let Ok(read) = std::fs::read_dir(root.join(".husky")) {
         for entry in read.flatten() {
-            if entry.file_type().is_ok_and(|t| t.is_file())
+            if entry.file_type().is_ok_and(|t| !t.is_dir())
                 && let Ok(text) = std::fs::read_to_string(entry.path())
             {
                 out.push(text);
             }
         }
     }
-    for name in ["lefthook.yml", "lefthook.yaml", ".lefthook.yml", "lefthook-local.yml"] {
+    for name in [
+        "lefthook.yml",
+        "lefthook.yaml",
+        ".lefthook.yml",
+        "lefthook-local.yml",
+    ] {
         if let Ok(text) = std::fs::read_to_string(root.join(name))
             && let Ok(value) = serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text)
         {
@@ -862,6 +987,17 @@ fn hook_scripts(root: &Path) -> Vec<String> {
     out
 }
 
+type Parsed = (
+    PathBuf,
+    Module,
+    Vec<(Target, Option<PathBuf>)>,
+    Vec<(Target, Option<PathBuf>)>,
+);
+
+#[expect(
+    clippy::case_sensitive_file_extension_comparisons,
+    reason = "tsconfig names are lowercase by convention"
+)]
 fn tsconfig_refs(dir: &Path) -> Vec<String> {
     let mut out = Vec::new();
     let Ok(read) = std::fs::read_dir(dir) else {
@@ -869,7 +1005,9 @@ fn tsconfig_refs(dir: &Path) -> Vec<String> {
     };
     for entry in read.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        if !(name.starts_with("tsconfig") || name.starts_with("jsconfig")) || !name.ends_with(".json") {
+        if !(name.starts_with("tsconfig") || name.starts_with("jsconfig"))
+            || !name.ends_with(".json")
+        {
             continue;
         }
         let Ok(text) = std::fs::read_to_string(entry.path()) else {
@@ -880,7 +1018,9 @@ fn tsconfig_refs(dir: &Path) -> Vec<String> {
         };
         match value.get("extends") {
             Some(Json::String(s)) => out.push(s.clone()),
-            Some(Json::Array(items)) => out.extend(items.iter().filter_map(|v| v.as_str().map(str::to_owned))),
+            Some(Json::Array(items)) => {
+                out.extend(items.iter().filter_map(|v| v.as_str().map(str::to_owned)));
+            }
             _ => {}
         }
         let options = value.get("compilerOptions");
@@ -894,7 +1034,11 @@ fn tsconfig_refs(dir: &Path) -> Vec<String> {
             out.push(source.clone());
         }
         if let Some(Json::Array(plugins)) = options.and_then(|o| o.get("plugins")) {
-            out.extend(plugins.iter().filter_map(|p| p.get("name").and_then(Json::as_str).map(str::to_owned)));
+            out.extend(
+                plugins
+                    .iter()
+                    .filter_map(|p| p.get("name").and_then(Json::as_str).map(str::to_owned)),
+            );
         }
     }
     out
@@ -914,7 +1058,14 @@ fn candidates(value: &str) -> Vec<String> {
     if value.starts_with('@') {
         if let Some((scope, rest)) = value.split_once('/') {
             let rest = rest.split('/').next().unwrap_or(rest);
-            for prefix in ["eslint-config-", "eslint-plugin-", "prettier-plugin-", "stylelint-config-", "babel-plugin-", "babel-preset-"] {
+            for prefix in [
+                "eslint-config-",
+                "eslint-plugin-",
+                "prettier-plugin-",
+                "stylelint-config-",
+                "babel-plugin-",
+                "babel-preset-",
+            ] {
                 out.push(format!("{scope}/{prefix}{rest}"));
             }
         }
@@ -961,7 +1112,9 @@ impl Deputy<'_> {
     }
 
     fn listed(&self, ws: usize, package: &str) -> bool {
-        self.workspaces.get(ws).is_some_and(|w| w.all.contains(package))
+        self.workspaces
+            .get(ws)
+            .is_some_and(|w| w.all.contains(package))
     }
 
     fn reference(&mut self, ws: usize, package: &str) {
@@ -977,7 +1130,14 @@ impl Deputy<'_> {
         }
     }
 
-    fn external(&mut self, ws: usize, package: &str, specifier: &str, type_only: bool, resolved: bool) -> bool {
+    fn external(
+        &mut self,
+        ws: usize,
+        package: &str,
+        specifier: &str,
+        type_only: bool,
+        resolved: bool,
+    ) -> bool {
         if is_builtin(specifier) || RUNTIMES.contains(&package) {
             return true;
         }
@@ -994,7 +1154,10 @@ impl Deputy<'_> {
             .as_ref()
             .and_then(|t| chain.iter().copied().find(|c| self.listed(*c, t)));
         if let (Some(ct), Some(t)) = (closest_types, &types)
-            && !self.workspaces.get(ct).is_some_and(|w| w.has_types.contains(package))
+            && !self
+                .workspaces
+                .get(ct)
+                .is_some_and(|w| w.has_types.contains(package))
         {
             self.reference(ct, t);
         }
@@ -1076,7 +1239,13 @@ fn is_referenced(ws: &Ws, dependency: &str, visited: &mut BTreeSet<String>) -> b
         }
         return ws.referenced.contains(dependency) && ws.referenced.contains(&typed);
     }
-    let hosts: Vec<String> = ws.hosts.get(dependency).into_iter().flatten().cloned().collect();
+    let hosts: Vec<String> = ws
+        .hosts
+        .get(dependency)
+        .into_iter()
+        .flatten()
+        .cloned()
+        .collect();
     hosts.iter().any(|h| is_referenced(ws, h, visited))
 }
 
@@ -1094,7 +1263,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         return Ok(Analysis::default());
     }
     let production = options.production;
-    let root_deps: BTreeSet<String> = workspaces.first().map(|w| w.all.clone()).unwrap_or_default();
+    let root_deps: BTreeSet<String> = workspaces.first().map_or_default(|w| w.all.clone());
     for (index, ws) in workspaces.iter_mut().enumerate() {
         install_metadata(ws, root, production);
         let mut deps = ws.all.clone();
@@ -1109,17 +1278,26 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     format!("src/{{index,cli,main}}.{DEFAULT_EXTENSIONS}!"),
                 ]
             },
-            |e| e.into_iter().map(|p| if production { p } else { p.trim_end_matches('!').to_owned() }).collect(),
+            |e| {
+                e.into_iter()
+                    .map(|p| {
+                        if production {
+                            p
+                        } else {
+                            p.trim_end_matches('!').to_owned()
+                        }
+                    })
+                    .collect()
+            },
         );
         if production && ws.scope.entry.is_some() && entry.iter().all(|e| !e.ends_with('!')) {
             entry = entry.into_iter().map(|e| format!("{e}!")).collect();
         }
         let mut entry_patterns = expand(&entry, production);
-        let mut project = ws
-            .scope
-            .project
-            .clone()
-            .map_or_else(|| vec![format!("**/*.{DEFAULT_EXTENSIONS}")], |p| expand(&p, false));
+        let mut project = ws.scope.project.clone().map_or_else(
+            || vec![format!("**/*.{DEFAULT_EXTENSIONS}")],
+            |p| expand(&p, false),
+        );
         for plugin in &ws.plugins {
             entry_patterns.extend(plugin.production.iter().cloned());
             if !production {
@@ -1133,7 +1311,9 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     project.push("**/*.astro".to_owned());
                     project.push("**/*.mdx".to_owned());
                 }
-                "mdx" | "next-mdx" | "docusaurus" | "storybook" => project.push("**/*.mdx".to_owned()),
+                "mdx" | "next-mdx" | "docusaurus" | "storybook" => {
+                    project.push("**/*.mdx".to_owned());
+                }
                 _ => {}
             }
         }
@@ -1146,7 +1326,11 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     } else {
         Patterns::new(&config.root.ignore)
     };
-    let mut workspace_dirs: Vec<(PathBuf, usize)> = workspaces.iter().enumerate().map(|(i, w)| (w.dir.clone(), i)).collect();
+    let mut workspace_dirs: Vec<(PathBuf, usize)> = workspaces
+        .iter()
+        .enumerate()
+        .map(|(i, w)| (w.dir.clone(), i))
+        .collect();
     workspace_dirs.sort_by_key(|(d, _)| std::cmp::Reverse(d.as_os_str().len()));
 
     let all_files = project_files(root, &[]);
@@ -1166,15 +1350,15 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     let mut ws_scripts: Vec<(usize, String, bool)> = Vec::new();
     let mut project_sets: Vec<BTreeSet<PathBuf>> = vec![BTreeSet::new(); workspaces.len()];
     for (index, ws) in workspaces.iter().enumerate() {
-        let files = owned.get(index).map(Vec::as_slice).unwrap_or_default();
+        let files = owned.get(index).map_or_default(Vec::as_slice);
         for (path, rel) in files {
             if ws.entry.matches(rel) {
                 _ = entries.insert(path.clone());
             }
-            if ws.project.matches(rel) {
-                if let Some(set) = project_sets.get_mut(index) {
-                    _ = set.insert(path.clone());
-                }
+            if ws.project.matches(rel)
+                && let Some(set) = project_sets.get_mut(index)
+            {
+                _ = set.insert(path.clone());
             }
         }
         for entry in manifest_entries(&ws.manifest) {
@@ -1187,7 +1371,10 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         if let Some(Json::Object(scripts)) = ws.manifest.get("scripts") {
             for (name, script) in scripts {
                 if let Some(script) = script.as_str() {
-                    let prod = matches!(name.as_str(), "start" | "build" | "postinstall" | "prepare" | "preinstall" | "install");
+                    let prod = matches!(
+                        name.as_str(),
+                        "start" | "build" | "postinstall" | "prepare" | "preinstall" | "install"
+                    );
                     if !production || prod {
                         ws_scripts.push((index, script.to_owned(), true));
                     }
@@ -1203,7 +1390,21 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 }
             }
         }
-        for key in ["prettier", "eslintConfig", "stylelint", "babel", "jest", "commitlint", "release", "remarkConfig", "ava", "mocha", "c8", "nyc", "xo"] {
+        for key in [
+            "prettier",
+            "eslintConfig",
+            "stylelint",
+            "babel",
+            "jest",
+            "commitlint",
+            "release",
+            "remarkConfig",
+            "ava",
+            "mocha",
+            "c8",
+            "nyc",
+            "xo",
+        ] {
             if let Some(value) = ws.manifest.get(key) {
                 let mut strings = Vec::new();
                 collect_strings(value, &mut strings);
@@ -1214,7 +1415,11 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             for path in config_matches(&ws.dir, &plugin.config) {
                 if path.file_name().is_some_and(|n| n != "package.json") {
                     let text = std::fs::read_to_string(&path).unwrap_or_default();
-                    config_texts.extend(implied_dependencies(&plugin.name, &text).into_iter().map(|d| (index, d)));
+                    config_texts.extend(
+                        implied_dependencies(&plugin.name, &text)
+                            .into_iter()
+                            .map(|d| (index, d)),
+                    );
                 }
                 if is_script(&path) {
                     _ = string_files.insert(path.clone());
@@ -1253,7 +1458,10 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         let parsed = scripts::parse(&script);
         if let Some(ws) = workspaces.get(index) {
             for file in &parsed.files {
-                for path in source_candidates(&ws.dir, file).into_iter().chain(source_candidates(root, file)) {
+                for path in source_candidates(&ws.dir, file)
+                    .into_iter()
+                    .chain(source_candidates(root, file))
+                {
                     if is_script(&path) {
                         _ = entries.insert(path);
                         break;
@@ -1266,7 +1474,11 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
 
     let primary = resolver(root, &config.root.paths, true);
     let fallback = resolver(root, &config.root.paths, false);
-    let workspace_names: HashMap<String, usize> = workspaces.iter().enumerate().map(|(i, w)| (w.name.clone(), i)).collect();
+    let workspace_names: HashMap<String, usize> = workspaces
+        .iter()
+        .enumerate()
+        .map(|(i, w)| (w.name.clone(), i))
+        .collect();
     let mut graph = Graph {
         root: root.to_path_buf(),
         resolvers: [&primary, &fallback],
@@ -1279,7 +1491,10 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     };
     graph.build(&entries);
 
-    let entry_index: HashSet<usize> = entries.iter().filter_map(|p| graph.index.get(p).copied()).collect();
+    let entry_index: HashSet<usize> = entries
+        .iter()
+        .filter_map(|p| graph.index.get(p).copied())
+        .collect();
     let mut marker = Marker {
         nodes: &graph.nodes,
         used: vec![Used::default(); graph.nodes.len()],
@@ -1303,13 +1518,21 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 marker.mark_all(*to, import.namespace.is_some());
             }
             for binding in &import.names {
-                marker.mark(*to, &binding.name, binding.members.as_ref(), import.namespace.as_deref());
+                marker.mark(
+                    *to,
+                    &binding.name,
+                    binding.members.as_ref(),
+                    import.namespace.as_deref(),
+                );
             }
         }
         for (reexport, target) in node.module.reexports.iter().zip(&node.reexport_targets) {
-            if let (Target::File(to), true) = (target, entry_index.contains(&index) && !ws_include) {
+            if let (Target::File(to), true) = (target, entry_index.contains(&index) && !ws_include)
+            {
                 match &reexport.kind {
-                    ReExportKind::Named { imported, .. } => marker.mark(*to, &imported.clone(), None, None),
+                    ReExportKind::Named { imported, .. } => {
+                        marker.mark(*to, &imported.clone(), None, None);
+                    }
                     _ => marker.mark_all(*to, false),
                 }
             }
@@ -1371,11 +1594,18 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         let used = used.get(index).cloned().unwrap_or_default();
         let at = |pos: u32| {
             let (line, col) = node.module.line_col(pos);
-            Some(Position { line, col, pos: pos as usize })
+            Some(Position {
+                line,
+                col,
+                pos: pos as usize,
+            })
         };
         let in_file = ws.scope.ignore_exports_used_in_file.unwrap_or(false);
         let is_entry = entry_index.contains(&index)
-            && !ws.scope.include_entry_exports.unwrap_or(options.include_entry_exports);
+            && !ws
+                .scope
+                .include_entry_exports
+                .unwrap_or(options.include_entry_exports);
         if !is_entry && !used.all {
             for export in &node.module.exports {
                 let usage = used.names.get(&export.name);
@@ -1431,7 +1661,14 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 }
                 let is_type = export.kind.is_type();
                 let (kind, namespace) = if used.namespace_all {
-                    (if is_type { Kind::NsTypes } else { Kind::NsExports }, None)
+                    (
+                        if is_type {
+                            Kind::NsTypes
+                        } else {
+                            Kind::NsExports
+                        },
+                        None,
+                    )
                 } else if is_type {
                     (Kind::Types, used.namespaces.iter().next().cloned())
                 } else {
@@ -1480,7 +1717,11 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     kind,
                     file: node.rel.clone(),
                     name: exported.clone(),
-                    namespace: if used.namespace_all { None } else { used.namespaces.iter().next().cloned() },
+                    namespace: if used.namespace_all {
+                        None
+                    } else {
+                        used.namespaces.iter().next().cloned()
+                    },
                     symbol: None,
                     at: at(reexport.at),
                     group: Vec::new(),
@@ -1501,7 +1742,11 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 issues.push(Issue {
                     kind: Kind::Duplicates,
                     file: node.rel.clone(),
-                    name: group.iter().map(|e| e.name.as_str()).collect::<Vec<_>>().join("|"),
+                    name: group
+                        .iter()
+                        .map(|e| e.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join("|"),
                     namespace: None,
                     symbol: None,
                     at: None,
@@ -1511,7 +1756,9 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             }
         }
         for (import, target) in node.module.imports.iter().zip(&node.import_targets) {
-            if matches!(target, Target::Unresolved) && !matches_name(&ws.scope.ignore_unresolved, &import.specifier) {
+            if matches!(target, Target::Unresolved)
+                && !matches_name(&ws.scope.ignore_unresolved, &import.specifier)
+            {
                 issues.push(Issue {
                     kind: Kind::Unresolved,
                     file: node.rel.clone(),
@@ -1525,7 +1772,9 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             }
         }
         for (reexport, target) in node.module.reexports.iter().zip(&node.reexport_targets) {
-            if matches!(target, Target::Unresolved) && !matches_name(&ws.scope.ignore_unresolved, &reexport.specifier) {
+            if matches!(target, Target::Unresolved)
+                && !matches_name(&ws.scope.ignore_unresolved, &reexport.specifier)
+            {
                 issues.push(Issue {
                     kind: Kind::Unresolved,
                     file: node.rel.clone(),
@@ -1550,8 +1799,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 w.manifest
                     .get("scripts")
                     .and_then(Json::as_object)
-                    .map(|o| o.keys().cloned().collect())
-                    .unwrap_or_default()
+                    .map_or_default(|o| o.keys().cloned().collect())
             })
             .collect();
         let mut deputy = Deputy {
@@ -1582,10 +1830,11 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     _ => package_name(specifier).filter(|name| deputy.names.contains(name)),
                 };
                 let missing = match (target, &internal) {
-                    (Target::External { package, resolved }, _) => {
-                        (!deputy.external(ws, package, specifier, type_only, *resolved)).then(|| package.clone())
-                    }
-                    (_, Some(name)) => (!deputy.external(ws, name, specifier, type_only, true)).then(|| name.clone()),
+                    (Target::External { package, resolved }, _) => (!deputy
+                        .external(ws, package, specifier, type_only, *resolved))
+                    .then(|| package.clone()),
+                    (_, Some(name)) => (!deputy.external(ws, name, specifier, type_only, true))
+                        .then(|| name.clone()),
                     _ => None,
                 };
                 if let Some(package) = missing {
@@ -1598,7 +1847,11 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                             name: package,
                             namespace: None,
                             symbol: None,
-                            at: Some(Position { line, col, pos: pos as usize }),
+                            at: Some(Position {
+                                line,
+                                col,
+                                pos: pos as usize,
+                            }),
                             group: Vec::new(),
                             warn: false,
                         },
@@ -1629,7 +1882,9 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 deputy.soft(*ws, binary);
             }
             for binary in &parsed.binaries {
-                let is_script_name = workspaces_scripts.get(*ws).is_some_and(|names| names.contains(binary));
+                let is_script_name = workspaces_scripts
+                    .get(*ws)
+                    .is_some_and(|names| names.contains(binary));
                 if is_script_name || deputy.binary(*ws, binary) || !report {
                     continue;
                 }
@@ -1681,7 +1936,11 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             {
                 continue;
             }
-            plan.dependencies.push((ws.dir.join("package.json"), "dependencies".to_owned(), dep.clone()));
+            plan.dependencies.push((
+                ws.dir.join("package.json"),
+                "dependencies".to_owned(),
+                dep.clone(),
+            ));
             issues.push(Issue {
                 kind: Kind::Dependencies,
                 file: manifest.clone(),
@@ -1700,10 +1959,16 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 if !in_deps && is_referenced(ws, dep, &mut BTreeSet::new()) {
                     continue;
                 }
-                if (IGNORED_DEPENDENCIES.contains(&dep.as_str()) && !in_deps) || matches_name(&ws.scope.ignore_dependencies, dep) {
+                if (IGNORED_DEPENDENCIES.contains(&dep.as_str()) && !in_deps)
+                    || matches_name(&ws.scope.ignore_dependencies, dep)
+                {
                     continue;
                 }
-                plan.dependencies.push((ws.dir.join("package.json"), "devDependencies".to_owned(), dep.clone()));
+                plan.dependencies.push((
+                    ws.dir.join("package.json"),
+                    "devDependencies".to_owned(),
+                    dep.clone(),
+                ));
                 issues.push(Issue {
                     kind: Kind::DevDependencies,
                     file: manifest.clone(),
@@ -1752,12 +2017,16 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             && workspace_filter
                 .as_ref()
                 .is_none_or(|w| w.is_empty() || issue.file.starts_with(&format!("{w}/")))
-            && !ignore_issues
-                .iter()
-                .any(|(p, types)| p.matches(&issue.file) && (types.is_empty() || types.iter().any(|t| t == issue.kind.key())))
+            && !ignore_issues.iter().any(|(p, types)| {
+                p.matches(&issue.file)
+                    && (types.is_empty() || types.iter().any(|t| t == issue.kind.key()))
+            })
     });
     for issue in &mut issues {
-        issue.warn = config.rules.get(issue.kind.key()).is_some_and(|l| l == "warn")
+        issue.warn = config
+            .rules
+            .get(issue.kind.key())
+            .is_some_and(|l| l == "warn")
             || (issue.kind == Kind::Cycles && !config.rules.contains_key("cycles"));
     }
     plan.retain(&issues);
@@ -1776,12 +2045,30 @@ fn enabled_kinds(config: &KnipConfig, options: &Options) -> BTreeSet<Kind> {
     exclude.extend(options.exclude.iter().cloned());
     if options.only_dependencies {
         include.extend(
-            ["dependencies", "devDependencies", "optionalPeerDependencies", "unlisted", "binaries", "unresolved"]
-                .map(str::to_owned),
+            [
+                "dependencies",
+                "devDependencies",
+                "optionalPeerDependencies",
+                "unlisted",
+                "binaries",
+                "unresolved",
+            ]
+            .map(str::to_owned),
         );
     }
     if options.only_exports {
-        include.extend(["exports", "nsExports", "types", "nsTypes", "enumMembers", "namespaceMembers", "duplicates"].map(str::to_owned));
+        include.extend(
+            [
+                "exports",
+                "nsExports",
+                "types",
+                "nsTypes",
+                "enumMembers",
+                "namespaceMembers",
+                "duplicates",
+            ]
+            .map(str::to_owned),
+        );
     }
     if options.only_files {
         include.push("files".to_owned());
@@ -1864,7 +2151,7 @@ fn cycles(graph: &Graph<'_>) -> Vec<Issue> {
                     *slot = true;
                 }
             }
-            let neighbours = edges.get(v).map(Vec::as_slice).unwrap_or_default();
+            let neighbours = edges.get(v).map_or_default(Vec::as_slice);
             if let Some(&w) = neighbours.get(child) {
                 work.push((v, child + 1));
                 if index.get(w) == Some(&usize::MAX) {
@@ -1930,7 +2217,13 @@ fn resolver(root: &Path, paths: &BTreeMap<String, Vec<String>>, types: bool) -> 
             let key = key.trim_end_matches("/*").to_owned();
             let values = targets
                 .iter()
-                .map(|t| oxc_resolver::AliasValue::Path(root.join(t.trim_end_matches("/*")).to_string_lossy().into_owned()))
+                .map(|t| {
+                    oxc_resolver::AliasValue::Path(
+                        root.join(t.trim_end_matches("/*"))
+                            .to_string_lossy()
+                            .into_owned(),
+                    )
+                })
                 .collect();
             (key, values)
         })
@@ -1939,21 +2232,47 @@ fn resolver(root: &Path, paths: &BTreeMap<String, Vec<String>>, types: bool) -> 
     if types {
         conditions.push("types".to_owned());
     }
-    conditions.extend(["development", "import", "require", "node", "module", "browser", "default"].map(str::to_owned));
+    conditions.extend(
+        [
+            "development",
+            "import",
+            "require",
+            "node",
+            "module",
+            "browser",
+            "default",
+        ]
+        .map(str::to_owned),
+    );
     Resolver::new(ResolveOptions {
         extensions: [
-            ".ts", ".tsx", ".d.ts", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".json", ".vue", ".svelte", ".astro", ".mdx", ".node",
+            ".ts", ".tsx", ".d.ts", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".json", ".vue",
+            ".svelte", ".astro", ".mdx", ".node",
         ]
         .map(str::to_owned)
         .to_vec(),
         extension_alias: vec![
-            (".js".into(), vec![".ts".into(), ".tsx".into(), ".d.ts".into(), ".js".into(), ".jsx".into()]),
+            (
+                ".js".into(),
+                vec![
+                    ".ts".into(),
+                    ".tsx".into(),
+                    ".d.ts".into(),
+                    ".js".into(),
+                    ".jsx".into(),
+                ],
+            ),
             (".jsx".into(), vec![".tsx".into(), ".jsx".into()]),
             (".mjs".into(), vec![".mts".into(), ".mjs".into()]),
             (".cjs".into(), vec![".cts".into(), ".cjs".into()]),
         ],
         main_fields: if types {
-            vec!["types".into(), "typings".into(), "module".into(), "main".into()]
+            vec![
+                "types".into(),
+                "typings".into(),
+                "module".into(),
+                "main".into(),
+            ]
         } else {
             vec!["module".into(), "main".into()]
         },

@@ -134,9 +134,17 @@ impl Finding {
 
     pub(crate) fn text(&self, with_size: bool) -> String {
         let mut out = match self.col {
-            Some(col) => format!("{}:{}:{}: {} {}", self.file, self.line, col, self.code, self.message),
-            None if self.confidence.is_some() => format!("{}:{}: {}", self.file, self.line, self.message),
-            None => format!("{}:{}: {} {}", self.file, self.line, self.code, self.message),
+            Some(col) => format!(
+                "{}:{}:{}: {} {}",
+                self.file, self.line, col, self.code, self.message
+            ),
+            None if self.confidence.is_some() => {
+                format!("{}:{}: {}", self.file, self.line, self.message)
+            }
+            None => format!(
+                "{}:{}: {} {}",
+                self.file, self.line, self.code, self.message
+            ),
         };
         if let Some(confidence) = self.confidence {
             let size = if with_size {
@@ -159,7 +167,10 @@ impl Finding {
         } else {
             ""
         };
-        format!("{prefix}{}  # unused {} ({}:{})", self.name, self.kind, self.file, self.line)
+        format!(
+            "{prefix}{}  # unused {} ({}:{})",
+            self.name, self.kind, self.file, self.line
+        )
     }
 }
 
@@ -183,12 +194,7 @@ pub(crate) enum Reporter {
 
 impl Report {
     pub(crate) fn errors(&self) -> usize {
-        self.js
-            .iter()
-            .flatten()
-            .filter(|i| !i.warn)
-            .count()
-            + self.findings.len()
+        self.js.iter().flatten().filter(|i| !i.warn).count() + self.findings.len()
     }
 
     pub(crate) fn total(&self) -> usize {
@@ -219,7 +225,11 @@ fn location(issue: &Issue) -> String {
 
 fn display_name(issue: &Issue) -> String {
     if issue.kind == Kind::Duplicates || issue.kind == Kind::Cycles {
-        let joiner = if issue.kind == Kind::Cycles { " -> " } else { "|" };
+        let joiner = if issue.kind == Kind::Cycles {
+            " -> "
+        } else {
+            "|"
+        };
         return issue
             .group
             .iter()
@@ -232,7 +242,11 @@ fn display_name(issue: &Issue) -> String {
 
 fn symbols(out: &mut dyn Write, issues: &[Issue], style: Style) -> Result<()> {
     for (kind, list) in grouped(issues) {
-        writeln!(out, "{}", style.bold(&format!("{} ({})", kind.title(), list.len())))?;
+        writeln!(
+            out,
+            "{}",
+            style.bold(&format!("{} ({})", kind.title(), list.len()))
+        )?;
         if kind == Kind::Files {
             for issue in list {
                 writeln!(out, "{}", issue.file)?;
@@ -250,19 +264,24 @@ fn symbols(out: &mut dyn Write, issues: &[Issue], style: Style) -> Result<()> {
                 [
                     display_name(i),
                     i.namespace.clone().unwrap_or_default(),
-                    i.symbol.map(str::to_owned).unwrap_or_default(),
+                    i.symbol.map_or_default(str::to_owned),
                     loc,
                 ]
             })
             .collect();
         let widths: Vec<usize> = (0..3)
-            .map(|c| rows.iter().map(|r| r.get(c).map_or(0, String::len)).max().unwrap_or(0))
+            .map(|c| {
+                rows.iter()
+                    .map(|r| r.get(c).map_or(0, String::len))
+                    .max()
+                    .unwrap_or(0)
+            })
             .collect();
         for row in rows {
             let mut line = String::new();
             for (cell, width) in row.iter().zip(&widths) {
                 if *width > 0 {
-                    line.push_str(&format!("{cell:width$}  "));
+                    _ = write!(line, "{cell:width$}  ");
                 }
             }
             line.push_str(&style.dim(row.get(3).map_or("", String::as_str)));
@@ -277,7 +296,12 @@ fn compact(out: &mut dyn Write, issues: &[Issue], style: Style) -> Result<()> {
         let mut by_file: BTreeMap<&str, Vec<String>> = BTreeMap::new();
         for issue in &list {
             let mut name = if kind == Kind::Duplicates {
-                issue.group.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>().join(", ")
+                issue
+                    .group
+                    .iter()
+                    .map(|(n, _)| n.clone())
+                    .collect::<Vec<_>>()
+                    .join(", ")
             } else {
                 display_name(issue)
             };
@@ -286,7 +310,11 @@ fn compact(out: &mut dyn Write, issues: &[Issue], style: Style) -> Result<()> {
             }
             by_file.entry(issue.file.as_str()).or_default().push(name);
         }
-        writeln!(out, "{}", style.bold(&format!("{} ({})", kind.title(), by_file.len())))?;
+        writeln!(
+            out,
+            "{}",
+            style.bold(&format!("{} ({})", kind.title(), by_file.len()))
+        )?;
         for (file, names) in by_file {
             writeln!(out, "{file}: {}", names.join(", "))?;
         }
@@ -386,7 +414,10 @@ fn markdown(out: &mut dyn Write, report: &Report) -> Result<()> {
                     writeln!(out, "* {}", issue.file)?;
                 }
             } else {
-                writeln!(out, "| Name | Location | Severity |\n| :--- | :--- | :--- |")?;
+                writeln!(
+                    out,
+                    "| Name | Location | Severity |\n| :--- | :--- | :--- |"
+                )?;
                 for issue in list {
                     writeln!(
                         out,
@@ -406,7 +437,10 @@ fn markdown(out: &mut dyn Write, report: &Report) -> Result<()> {
     }
     for (lang, list) in by_lang {
         writeln!(out, "## {lang} ({})\n", list.len())?;
-        writeln!(out, "| Name | Kind | Location | Confidence |\n| :--- | :--- | :--- | :--- |")?;
+        writeln!(
+            out,
+            "| Name | Kind | Location | Confidence |\n| :--- | :--- | :--- | :--- |"
+        )?;
         for f in list {
             writeln!(
                 out,
@@ -415,7 +449,8 @@ fn markdown(out: &mut dyn Write, report: &Report) -> Result<()> {
                 f.kind,
                 f.file,
                 f.line,
-                f.confidence.map_or_else(|| "-".to_owned(), |c| format!("{c}%"))
+                f.confidence
+                    .map_or_else(|| "-".to_owned(), |c| format!("{c}%"))
             )?;
         }
         writeln!(out)?;
@@ -492,16 +527,31 @@ fn github(out: &mut dyn Write, report: &Report) -> Result<()> {
         )?;
     }
     for f in &report.findings {
-        let mut props = format!("file={},line={},endLine={}", escape_property(&f.file), f.line, f.last_line);
+        let mut props = format!(
+            "file={},line={},endLine={}",
+            escape_property(&f.file),
+            f.line,
+            f.last_line
+        );
         if let Some(col) = f.col {
             _ = write!(props, ",col={col}");
         }
-        writeln!(out, "::error {props},title={}::{}", escape_property(&f.code), f.message.replace('\n', "%0A"))?;
+        writeln!(
+            out,
+            "::error {props},title={}::{}",
+            escape_property(&f.code),
+            f.message.replace('\n', "%0A")
+        )?;
     }
     Ok(())
 }
 
-pub(crate) fn render(out: &mut dyn Write, report: &Report, reporter: Reporter, sort_by_size: bool) -> Result<()> {
+pub(crate) fn render(
+    out: &mut dyn Write,
+    report: &Report,
+    reporter: Reporter,
+    sort_by_size: bool,
+) -> Result<()> {
     let style = Style::stdout();
     match reporter {
         Reporter::Json => {
@@ -521,10 +571,18 @@ pub(crate) fn render(out: &mut dyn Write, report: &Report, reporter: Reporter, s
                     .collect();
                 drop(root.insert((*lang).to_owned(), Json::Array(list)));
             }
-            writeln!(out, "{}", serde_json::to_string_pretty(&Json::Object(root))?)?;
+            writeln!(
+                out,
+                "{}",
+                serde_json::to_string_pretty(&Json::Object(root))?
+            )?;
         }
         Reporter::Markdown => markdown(out, report)?,
-        Reporter::Codeclimate => writeln!(out, "{}", serde_json::to_string_pretty(&codeclimate(report))?)?,
+        Reporter::Codeclimate => writeln!(
+            out,
+            "{}",
+            serde_json::to_string_pretty(&codeclimate(report))?
+        )?,
         Reporter::GithubActions => github(out, report)?,
         Reporter::Symbols | Reporter::Compact | Reporter::Whitelist => {
             if let Some(issues) = &report.js {
@@ -537,7 +595,11 @@ pub(crate) fn render(out: &mut dyn Write, report: &Report, reporter: Reporter, s
             let mut findings: Vec<&Finding> = report.findings.iter().collect();
             if sort_by_size {
                 findings.sort_by(|a, b| {
-                    (a.size(), a.file.to_lowercase(), a.line).cmp(&(b.size(), b.file.to_lowercase(), b.line))
+                    (a.size(), a.file.to_lowercase(), a.line).cmp(&(
+                        b.size(),
+                        b.file.to_lowercase(),
+                        b.line,
+                    ))
                 });
             }
             for finding in findings {

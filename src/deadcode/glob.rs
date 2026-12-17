@@ -1,3 +1,10 @@
+#![expect(
+    clippy::excessive_nesting,
+    reason = "AST, glob and graph walks mirror nested node shapes"
+)]
+
+use std::fmt::Write as _;
+
 use regex::Regex;
 
 #[derive(Debug, Clone, Default)]
@@ -30,9 +37,9 @@ impl Patterns {
         }
     }
 
-
     pub(crate) fn matches(&self, path: &str) -> bool {
-        self.include.iter().any(|r| r.is_match(path)) && !self.exclude.iter().any(|r| r.is_match(path))
+        self.include.iter().any(|r| r.is_match(path))
+            && !self.exclude.iter().any(|r| r.is_match(path))
     }
 }
 
@@ -47,6 +54,7 @@ fn at(chars: &[char], index: usize) -> Option<char> {
     chars.get(index).copied()
 }
 
+#[expect(clippy::too_many_lines, reason = "one match over every glob token")]
 fn translate(chars: &[char], index: &mut usize, stops: &[char]) -> String {
     let mut out = String::new();
     while let Some(c) = at(chars, *index) {
@@ -98,10 +106,10 @@ fn translate(chars: &[char], index: &mut usize, stops: &[char]) -> String {
                 }
                 let group = alternatives.join("|");
                 match c {
-                    '*' => out.push_str(&format!("(?:{group})*")),
-                    '?' => out.push_str(&format!("(?:{group})?")),
-                    '+' => out.push_str(&format!("(?:{group})+")),
-                    '@' => out.push_str(&format!("(?:{group})")),
+                    '*' => _ = write!(out, "(?:{group})*"),
+                    '?' => _ = write!(out, "(?:{group})?"),
+                    '+' => _ = write!(out, "(?:{group})+"),
+                    '@' => _ = write!(out, "(?:{group})"),
                     _ => out.push_str("[^/]*"),
                 }
             }
@@ -131,7 +139,7 @@ fn translate(chars: &[char], index: &mut usize, stops: &[char]) -> String {
                     }
                 }
                 if closed {
-                    out.push_str(&format!("(?:{})", alternatives.join("|")));
+                    _ = write!(out, "(?:{})", alternatives.join("|"));
                 } else {
                     *index = save + 1;
                     out.push_str("\\{");
@@ -213,8 +221,14 @@ mod tests {
         assert!(is("{,src/}index.ts", "src/index.ts"), "brace");
         assert!(is("**/*.?(c|m)[jt]s?(x)", "x/y.test.mjs"), "extglob");
         assert!(is("**/*.?(c|m)[jt]s?(x)", "y.tsx"), "extglob optional");
-        assert!(is("app/{,[(]*[)]/}robots.ts", "app/(site)/robots.ts"), "class parens");
-        assert!(is("**/*.@(mdx|stories.@(mdx|js|tsx))", "a/b.stories.tsx"), "nested extglob");
+        assert!(
+            is("app/{,[(]*[)]/}robots.ts", "app/(site)/robots.ts"),
+            "class parens"
+        );
+        assert!(
+            is("**/*.@(mdx|stories.@(mdx|js|tsx))", "a/b.stories.tsx"),
+            "nested extglob"
+        );
         assert!(is("src/**", "src/a/b.ts"), "trailing globstar");
         assert!(is("{{a,b/},c}x", "b/x"), "nested braces");
         assert!(!is("app/**/page.ts", "apps/page.ts"), "segment boundary");

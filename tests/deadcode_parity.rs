@@ -15,7 +15,12 @@ fn tool(env: &str, names: &[&str]) -> PathBuf {
         .into_iter()
         .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
         .find(|path| path.is_file())
-        .unwrap_or_else(|| panic!("{} must be installed to run the deadcode parity tests", names[0]))
+        .unwrap_or_else(|| {
+            panic!(
+                "{} must be installed to run the deadcode parity tests",
+                names[0]
+            )
+        })
 }
 
 fn rasp() -> PathBuf {
@@ -37,13 +42,19 @@ fn copy(from: &Path, to: &Path) {
 
 fn fixture(name: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/deadcode").join(name);
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/deadcode")
+        .join(name);
     copy(&source, dir.path());
     dir
 }
 
 fn run(program: &Path, args: &[&str], cwd: &Path) -> Output {
-    Command::new(program).args(args).current_dir(cwd).output().unwrap()
+    Command::new(program)
+        .args(args)
+        .current_dir(cwd)
+        .output()
+        .unwrap()
 }
 
 fn issues(value: &Value) -> BTreeSet<String> {
@@ -66,7 +77,11 @@ fn knip_parity(name: &str) {
     let knip = tool("RASP_PARITY_KNIP", &["knip", "knip.cmd"]);
     let dir = fixture(name);
     let theirs = run(&knip, &["--no-progress", "--reporter", "json"], dir.path());
-    let ours = run(&rasp(), &["deadcode", "--lang", "js", "--reporter", "json"], dir.path());
+    let ours = run(
+        &rasp(),
+        &["deadcode", "--lang", "js", "--reporter", "json"],
+        dir.path(),
+    );
     let theirs: Value = serde_json::from_slice(&theirs.stdout).unwrap();
     let ours: Value = serde_json::from_slice(&ours.stdout).unwrap();
     let theirs = issues(&theirs);
@@ -106,7 +121,11 @@ fn lines(output: &Output) -> BTreeSet<String> {
 fn matches_vulture() {
     let vulture = tool("RASP_PARITY_VULTURE", &["vulture", "vulture.exe"]);
     let dir = fixture("py-basic");
-    for args in [&["."][..], &[".", "--min-confidence", "80"][..], &[".", "--sort-by-size"][..]] {
+    for args in [
+        &["."][..],
+        &[".", "--min-confidence", "80"][..],
+        &[".", "--sort-by-size"][..],
+    ] {
         let theirs = run(&vulture, args, dir.path());
         let mut ours_args = vec!["deadcode", "--lang", "python", "--no-deps"];
         ours_args.extend_from_slice(args);
@@ -121,33 +140,72 @@ fn reports_python_dependency_issues() {
     let dir = fixture("py-basic");
     let out = run(&rasp(), &["deadcode", "--lang", "python"], dir.path());
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(text.contains("DEP001 'yaml' imported but missing"), "{text}");
-    assert!(text.contains("DEP002 'click' defined as a dependency but not used"), "{text}");
+    assert!(
+        text.contains("DEP001 'yaml' imported but missing"),
+        "{text}"
+    );
+    assert!(
+        text.contains("DEP002 'click' defined as a dependency but not used"),
+        "{text}"
+    );
     assert!(!text.contains("'requests'"), "{text}");
 }
 
 #[test]
 fn reports_and_fixes_unused_rust_dependencies() {
     let dir = fixture("rust-basic");
-    let out = run(&rasp(), &["deadcode", "--lang", "rust", "--reporter", "compact"], dir.path());
+    let out = run(
+        &rasp(),
+        &["deadcode", "--lang", "rust", "--reporter", "compact"],
+        dir.path(),
+    );
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(text.contains("'serde'") && text.contains("'tempfile'"), "{text}");
-    assert!(!text.contains("'anyhow'") && !text.contains("'regex-lite'"), "{text}");
+    assert!(
+        text.contains("'serde'") && text.contains("'tempfile'"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("'anyhow'") && !text.contains("'regex-lite'"),
+        "{text}"
+    );
     assert_eq!(out.status.code(), Some(1));
-    let fixed = run(&rasp(), &["deadcode", "--lang", "rust", "--fix"], dir.path());
+    let fixed = run(
+        &rasp(),
+        &["deadcode", "--lang", "rust", "--fix"],
+        dir.path(),
+    );
     assert!(fixed.status.success());
     let manifest = std::fs::read_to_string(dir.path().join("Cargo.toml")).unwrap();
-    assert!(!manifest.contains("serde") && !manifest.contains("tempfile") && manifest.contains("anyhow"), "{manifest}");
+    assert!(
+        !manifest.contains("serde")
+            && !manifest.contains("tempfile")
+            && manifest.contains("anyhow"),
+        "{manifest}"
+    );
 }
 
 #[test]
 fn fixes_unused_js_exports_and_dependencies() {
     let dir = fixture("js-basic");
-    let fixed = run(&rasp(), &["deadcode", "--lang", "js", "--fix", "--allow-remove-files"], dir.path());
-    assert!(fixed.status.success(), "{}", String::from_utf8_lossy(&fixed.stderr));
+    let fixed = run(
+        &rasp(),
+        &["deadcode", "--lang", "js", "--fix", "--allow-remove-files"],
+        dir.path(),
+    );
+    assert!(
+        fixed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&fixed.stderr)
+    );
     assert!(!dir.path().join("src/orphan.ts").exists());
     let util = std::fs::read_to_string(dir.path().join("src/util.ts")).unwrap();
-    assert!(util.contains("\nfunction unusedFn()") && util.contains("export function used"), "{util}");
+    assert!(
+        util.contains("\nfunction unusedFn()") && util.contains("export function used"),
+        "{util}"
+    );
     let manifest = std::fs::read_to_string(dir.path().join("package.json")).unwrap();
-    assert!(!manifest.contains("left-pad") && manifest.contains("lodash"), "{manifest}");
+    assert!(
+        !manifest.contains("left-pad") && manifest.contains("lodash"),
+        "{manifest}"
+    );
 }
