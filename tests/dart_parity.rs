@@ -110,17 +110,28 @@ fn analyze_findings(dart: &Path, root: &Path) -> BTreeSet<Key> {
         .unwrap();
     let text = String::from_utf8_lossy(&output.stderr).into_owned()
         + &String::from_utf8_lossy(&output.stdout);
+    let prefix = root
+        .to_string_lossy()
+        .trim_start_matches(r"\\?\")
+        .to_owned();
     text.lines()
         .filter_map(|line| {
-            let parts: Vec<&str> = line.splitn(8, '|').collect();
-            let [_, _, code, file, line, column, _, _] = parts[..] else {
+            let mut fields = vec![String::new()];
+            let mut chars = line.chars();
+            while let Some(c) = chars.next() {
+                match c {
+                    '\\' => fields.last_mut().unwrap().extend(chars.next()),
+                    '|' => fields.push(String::new()),
+                    _ => fields.last_mut().unwrap().push(c),
+                }
+            }
+            let [_, _, code, file, line, column, _, _] = &fields[..] else {
                 return None;
             };
-            let file = PathBuf::from(file);
             let rel = file
-                .strip_prefix(root)
-                .unwrap_or(&file)
-                .to_string_lossy()
+                .strip_prefix(&prefix)
+                .unwrap_or(file)
+                .trim_start_matches(['/', '\\'])
                 .replace('\\', "/");
             Some((
                 rel,

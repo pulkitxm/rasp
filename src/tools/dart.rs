@@ -108,16 +108,27 @@ pub(crate) fn fix(_: &Path, files: &[PathBuf]) -> Result<usize> {
         .count())
 }
 
+fn fields(line: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut field = String::new();
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => field.extend(chars.next()),
+            '|' => fields.push(std::mem::take(&mut field)),
+            _ => field.push(c),
+        }
+    }
+    fields.push(field);
+    fields
+}
+
 fn finding(root: &Path, line: &str) -> Option<Found> {
-    let mut parts = line.splitn(8, '|');
-    let severity = parts.next()?;
-    let _kind = parts.next()?;
-    let code = parts.next()?;
-    let file = parts.next()?;
-    let line_no: usize = parts.next()?.parse().ok()?;
-    let column: usize = parts.next()?.parse().ok()?;
-    let _length = parts.next()?;
-    let message = parts.next()?.replace("\\|", "|");
+    let [severity, _, code, file, line_no, column, _, message] = &fields(line)[..] else {
+        return None;
+    };
+    let line_no: usize = line_no.parse().ok()?;
+    let column: usize = column.parse().ok()?;
     Some(Found {
         rule: format!("dart/{}", code.to_ascii_lowercase()),
         severity: if severity == "INFO" {
@@ -130,7 +141,7 @@ fn finding(root: &Path, line: &str) -> Option<Found> {
         column,
         end_line: line_no,
         end_column: column,
-        message,
+        message: message.clone(),
         fixes: Vec::new(),
     })
 }
