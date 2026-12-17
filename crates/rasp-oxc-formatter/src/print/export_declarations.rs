@@ -90,7 +90,7 @@ pub fn export_default_needs_wrapping_parens(expression: &Expression<'_>) -> bool
                 ChainElement::StaticMemberExpression(member) => &member.object,
                 ChainElement::ComputedMemberExpression(member) => &member.object,
                 ChainElement::PrivateFieldExpression(member) => &member.object,
-                _ => return false,
+                ChainElement::TSNonNullExpression(_) => return false,
             },
             _ => return false,
         };

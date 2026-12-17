@@ -718,7 +718,7 @@ fn normalize_custom_property_braces(value: &str) -> String {
             ':' | ',' | ';' => {
                 pending_space = false;
                 out.push(c);
-                while chars.peek().is_some_and(|next| next.is_ascii_whitespace()) {
+                while chars.peek().is_some_and(char::is_ascii_whitespace) {
                     chars.next();
                 }
                 if chars.peek().is_some_and(|&next| next != '}') {
