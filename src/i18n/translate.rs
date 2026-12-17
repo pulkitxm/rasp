@@ -24,6 +24,10 @@ pub(crate) struct Item {
     pub(crate) source: Message,
     pub(crate) reason: &'static str,
     pub(crate) forms: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) current: Option<Message>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) problem: Option<String>,
     #[serde(skip)]
     pub(crate) path: PathBuf,
     #[serde(skip)]
@@ -46,6 +50,59 @@ pub(crate) struct Scope {
 fn plural_suffix(key: &str) -> Option<(&str, &str)> {
     let (base, category) = key.rsplit_once('_')?;
     plural::is_category(category).then_some((base, category))
+}
+
+struct Assessment<'a> {
+    plural_locale: &'a str,
+    source_locale: &'a str,
+    nplurals: Option<usize>,
+    config: &'a I18nConfig,
+    allow_keys: Option<&'a globset::GlobSet>,
+    scope: Scope,
+}
+
+fn assess(
+    key: &str,
+    source: &Message,
+    existing: Option<&super::formats::Entry>,
+    context: &Assessment<'_>,
+) -> (Option<&'static str>, Option<(Message, String)>) {
+    let Some(existing) = existing else {
+        return (Some("missing"), None);
+    };
+    let problem = check::compare(
+        source,
+        &existing.message,
+        context.plural_locale,
+        context.nplurals,
+        true,
+        true,
+    )
+    .into_iter()
+    .find(|f| f.rule != "untranslated" && f.rule != "fuzzy")
+    .map(|f| (existing.message.clone(), f.message));
+    let text = source.display();
+    let untranslated_ok = plural::same_language(context.plural_locale, context.source_locale)
+        || !message::has_letters(&text)
+        || message::only_acronyms(&text)
+        || context
+            .config
+            .allow_untranslated
+            .iter()
+            .any(|a| a.eq_ignore_ascii_case(text.trim()))
+        || context.allow_keys.is_some_and(|g| g.is_match(key));
+    let reason = if existing.message.is_empty() {
+        Some("empty")
+    } else if context.scope.fuzzy && existing.fuzzy {
+        Some("fuzzy")
+    } else if context.scope.untranslated && !untranslated_ok && existing.message == *source {
+        Some("untranslated")
+    } else if problem.is_some() {
+        Some("invalid")
+    } else {
+        None
+    };
+    (reason, problem.filter(|_| reason != Some("empty")))
 }
 
 pub(crate) fn collect(
@@ -83,7 +140,10 @@ pub(crate) fn collect(
                     .filter(|(_, c)| *c == "other")
                     .map(|(b, _)| b)
                     .collect();
-                let mut push = |key: String, source: Message, reason: &'static str| {
+                let mut push = |key: String,
+                                source: Message,
+                                reason: &'static str,
+                                broken: Option<(Message, String)>| {
                     if source.is_empty() {
                         return;
                     }
@@ -108,6 +168,8 @@ pub(crate) fn collect(
                         source,
                         reason,
                         forms,
+                        current: broken.as_ref().map(|(m, _)| m.clone()),
+                        problem: broken.map(|(_, p)| p),
                         path: path.clone(),
                         kind: bundle.bundle.kind,
                         write_locale: write_locale.clone(),
@@ -121,34 +183,25 @@ pub(crate) fn collect(
                         continue;
                     }
                     let existing = translated.and_then(|t| t.entries.get(key));
-                    let reason = match existing {
-                        None => Some("missing"),
-                        Some(t) if t.entry.message.is_empty() => Some("empty"),
-                        Some(t) if scope.fuzzy && t.entry.fuzzy => Some("fuzzy"),
-                        Some(t)
-                            if scope.untranslated
-                                && t.entry.message == located.entry.message
-                                && !plural::same_language(
-                                    &plural_locale,
-                                    LoadedBundle::plural_locale(&bundle.source, config),
-                                )
-                                && message::has_letters(&located.entry.message.display())
-                                && !message::only_acronyms(&located.entry.message.display())
-                                && !config.allow_untranslated.iter().any(|a| {
-                                    a.eq_ignore_ascii_case(located.entry.message.display().trim())
-                                })
-                                && !allow_keys.as_ref().is_some_and(|g| g.is_match(key)) =>
-                        {
-                            Some("untranslated")
-                        }
-                        Some(_) => None,
-                    };
+                    let (reason, problem) = assess(
+                        key,
+                        &located.entry.message,
+                        existing.map(|t| &t.entry),
+                        &Assessment {
+                            plural_locale: &plural_locale,
+                            source_locale: LoadedBundle::plural_locale(&bundle.source, config),
+                            nplurals,
+                            config,
+                            allow_keys: allow_keys.as_ref(),
+                            scope,
+                        },
+                    );
                     if let Some(reason) = reason {
                         let source_message = existing
                             .and_then(|t| t.entry.reference.clone())
                             .filter(|_| bundle.bundle.kind == Kind::Xliff)
                             .unwrap_or_else(|| located.entry.message.clone());
-                        push(key.clone(), source_message, reason);
+                        push(key.clone(), source_message, reason, problem);
                     }
                 }
                 let plural_keys = groups.iter().flat_map(|base| {
@@ -165,7 +218,7 @@ pub(crate) fn collect(
                         .get(&key)
                         .or_else(|| source.entries.get(&format!("{base}_other")));
                     if let Some(reference) = reference.filter(|_| missing) {
-                        push(key, reference.entry.message.clone(), "missing");
+                        push(key, reference.entry.message.clone(), "missing", None);
                     }
                 }
             }
@@ -230,6 +283,13 @@ pub(crate) fn prompt(
         if item.reason != "missing" {
             drop(entry.insert("reason".to_owned(), json!(item.reason)));
         }
+        if let (Some(current), Some(problem)) = (&item.current, &item.problem) {
+            drop(entry.insert(
+                "current".to_owned(),
+                serde_json::to_value(current).unwrap_or(Value::Null),
+            ));
+            drop(entry.insert("problem".to_owned(), json!(problem)));
+        }
         drop(
             by_locale
                 .entry(item.locale.as_str())
@@ -248,6 +308,7 @@ pub(crate) fn prompt(
     text.push_str("- Keep ICU MessageFormat structure: keep argument names, types and select keys, and translate only the text inside branches. A plural or selectordinal argument needs one branch for every plural category of the target locale listed below, plus any exact =N branches of the source.\n");
     text.push_str("- Keep HTML and rich-text tags such as <b>, <0>, <link>, <x id=\"...\"/> with the same names, counts and nesting.\n");
     text.push_str("- When an item lists \"forms\", return an object that maps each listed plural category to its text instead of a string.\n");
+    text.push_str("- When an item has \"current\" and \"problem\", its existing translation fails validation: return a corrected translation that fixes the problem.\n");
     text.push_str("- Write natural, concise UI text in the target language and keep the tone and capitalization style of the source.\n");
     text.push_str("- Do not translate brand names, code, URLs or keys.\n");
     if !glossary.is_empty() {

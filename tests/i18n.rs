@@ -861,6 +861,22 @@ fn translate_prompt_and_validated_apply() {
     drop(code(d, &["i18n", "check"], 0));
     let out = code(d, &["i18n", "translate", "--yes"], 0);
     assert!(out.contains("nothing to translate"), "{out}");
+    let broken = read(d, "messages/fr.json").replace("Enregistrer <b>vite</b>", "Enregistrer vite");
+    write(d, "messages/fr.json", &broken);
+    let prompt = code(d, &["i18n", "translate", "--print-prompt"], 0);
+    assert!(prompt.contains("\"reason\": \"invalid\""), "{prompt}");
+    assert!(
+        prompt.contains("\"current\": \"Enregistrer vite\""),
+        "{prompt}"
+    );
+    assert!(prompt.contains("missing `</b>`, `<b>`"), "{prompt}");
+    write(
+        d,
+        "fix.json",
+        "{\"fr\": {\"save\": \"Enregistrer <b>vite</b>\"}}",
+    );
+    drop(code(d, &["i18n", "translate", "--apply", "fix.json"], 0));
+    drop(code(d, &["i18n", "check"], 0));
 }
 
 #[cfg(unix)]
