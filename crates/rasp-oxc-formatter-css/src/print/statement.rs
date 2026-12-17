@@ -385,13 +385,7 @@ pub(super) fn write_declaration_until<'a>(
     // Printed as written, as Prettier does, with a `//`, a Less merge marker or a line break inside it
     // (a comment starting a line after the `:` or alone on its line keeps it, and so does a second pass);
     // otherwise its block comments are spaced (DIVERGENCES.md#declaration-colon-comments)
-    let verbatim_between = trimmed_between != ":"
-        && (decl.less_property_merge.is_some()
-            || trimmed_between.contains('\n')
-            || f.context()
-                .comments()
-                .iter_before(between_upper)
-                .any(|c| c.inline && c.span.start >= name_span.end));
+    let verbatim_between = trimmed_between != ":";
     // The value starts the next line after a `//`, and after a block comment ending its source line
     // (`BlockCommentAfter::Space`)
     let between_breaks = trimmed_between != ":"
