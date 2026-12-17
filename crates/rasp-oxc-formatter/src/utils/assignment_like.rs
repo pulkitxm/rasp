@@ -1005,16 +1005,18 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
             } else {
                 (&[][..], operator_end.map_or(&[][..], |end| Self::operator_line_run(end, f)))
             };
-            let mut flushes_past_right = is_assignment_like_node
-                && !operator_line_run.is_empty()
-                && !matches!(self, AssignmentLike::TSTypeAliasDeclaration(_));
             let left_may_break = formatted_left.may_directly_break();
             let printed_line_comment_before_operator =
                 f.context().comments().printed_line_comment_after(self.left_end()).is_some();
+            let mut flushes_past_right = is_assignment_like_node
+                && (!operator_line_run.is_empty() || printed_line_comment_before_operator)
+                && right_leading_run.is_empty()
+                && !matches!(self, AssignmentLike::TSTypeAliasDeclaration(_));
             let natural_layout = flushes_past_right.then(|| {
                 let snapshot = f.context().comments().snapshot();
-                let run_end = operator_line_run.last().map_or(0, |comment| comment.span.end);
-                f.context_mut().comments_mut().skip_comments_before(run_end);
+                if let Some(last) = operator_line_run.last() {
+                    f.context_mut().comments_mut().skip_comments_before(last.span.end);
+                }
                 let natural_layout = self.layout(is_left_short, left_may_break, false, f);
                 f.context_mut().comments_mut().restore(snapshot);
                 natural_layout
@@ -1037,10 +1039,10 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
             };
             // A line comment on the operator's line, before it (printed by the left side) or after it (the run):
             // the pending `line_suffix` must be followed by the break, or it flushes past the right-hand side
-            let has_line_comment_on_operator_line = (!operator_line_run.is_empty()
+            let has_line_comment_on_operator_line = ((!operator_line_run.is_empty()
+                || printed_line_comment_before_operator)
                 && !flushes_past_right)
-                || !right_leading_run.is_empty()
-                || printed_line_comment_before_operator;
+                || !right_leading_run.is_empty();
 
             let left = format_once(move |f| f.write_elements(formatted_left.drain()));
 

@@ -54,7 +54,7 @@ pub use union_type::{
 use cow_utils::CowUtils;
 
 use oxc_allocator::ArenaVec;
-use oxc_ast::ast::*;
+use oxc_ast::{CommentKind, ast::*};
 use oxc_formatter_core::{Format, arena_cow_str};
 use oxc_span::{GetSpan, Span};
 
@@ -692,7 +692,16 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, DoWhileStatement<'a>> {
             // The block's trailing pass would claim a comment past the `while` keyword;
             // the keyword site splits the comments instead.
             write!(f, "do");
-            write_head_body_separator(body.span().start, f);
+            let head_comments = f.context().comments().comments_before(body.span().start);
+            if !head_comments.is_empty()
+                && head_comments.iter().all(|comment| {
+                    comment.kind == CommentKind::SingleLineBlock && !comment.preceded_by_newline()
+                })
+            {
+                write!(f, [FormatTrailingComments::Comments(head_comments), space()]);
+            } else {
+                write_head_body_separator(body.span().start, f);
+            }
             FormatNodeWithoutTrailingComments(&body).fmt(f);
         } else {
             write!(f, group(&format_args!("do", FormatStatementBody::new(&body))));
