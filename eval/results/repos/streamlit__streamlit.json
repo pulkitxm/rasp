@@ -105,7 +105,7 @@
     "status": "error",
     "probe_s": 135.5054292550194,
     "rss_mb": 102.984375,
-    "stderr": "error: cannot parse for target version Python 3.15: /home/pulkit/.cache/rasp-eval/repos/streamlit__streamlit/e2e_playwright/compilation_error_dialog.py:20:4\n    123 foo # noqa: E999\n       ^\nParseError: bad input\n",
+    "stderr": "error: cannot parse for target version Python 3.15: $RASP_EVAL_CACHE/repos/streamlit__streamlit/e2e_playwright/compilation_error_dialog.py:20:4\n    123 foo # noqa: E999\n       ^\nParseError: bad input\n",
     "median_s": null
    }
   },

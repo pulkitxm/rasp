@@ -206,7 +206,8 @@ def probe(cmd, cwd):
         status = "timeout"
     elif code not in (0, 1) and not (code == 2 and Path(cmd[0]).name == "typos"):
         status = "error"
-    return {"exit": code, "status": status, "probe_s": elapsed, "rss_mb": rss_kb / 1024 if rss_kb else None, "stderr": proc.stderr[-400:]}
+    stderr = proc.stderr.replace(str(CACHE), "$RASP_EVAL_CACHE")[-400:]
+    return {"exit": code, "status": status, "probe_s": elapsed, "rss_mb": rss_kb / 1024 if rss_kb else None, "stderr": stderr}
 
 
 def hyperfine(cmd, cwd, probe_s):
@@ -266,6 +267,7 @@ def cmd_pin(_):
 def cmd_bench(args):
     out_dir = Path(args.out) if args.out else RESULTS / "repos"
     out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir.parent / "environment.json").write_text(json.dumps(environment(), indent=1) + "\n")
     if args.local:
         targets = [(Path(p).name, Path(p).resolve(), {"category": "local"}) for p in args.local]
     else:
@@ -292,7 +294,7 @@ def cmd_bench(args):
                 print(f"  clone failed: {error.stderr}", flush=True)
                 continue
         try:
-            dest.write_text(json.dumps(bench_repo(name, path, meta), indent=1))
+            dest.write_text(json.dumps(bench_repo(name, path, meta), indent=1) + "\n")
         finally:
             if args.local:
                 shutil.rmtree(path.parent, ignore_errors=True)
@@ -377,7 +379,7 @@ def cmd_toolchain(_):
         shutil.rmtree(scratch, ignore_errors=True)
     tools["rasp"]["installed_bytes"] = Path(rasp_binary()).stat().st_size
     RESULTS.mkdir(parents=True, exist_ok=True)
-    (RESULTS / "toolchain.json").write_text(json.dumps(tools, indent=1))
+    (RESULTS / "toolchain.json").write_text(json.dumps(tools, indent=1) + "\n")
 
 
 def median(values):
@@ -447,13 +449,21 @@ def ci_times(repo, toolchain):
     return out
 
 
+def parses_partially(task, tool, entry):
+    if entry["status"] != "error" or entry["exit"] != 2:
+        return False
+    if tool in ("prettier", "eslint"):
+        return "Cannot find" not in entry["stderr"]
+    return tool == "rasp" and task == "fmt"
+
+
 def normalize(repo):
-    for tools in repo["commands"].values():
+    for task, tools in repo["commands"].items():
         for tool, entry in tools.items():
-            if tool in ("prettier", "eslint") and entry["status"] == "error" and entry["exit"] == 2 and "Cannot find" not in entry["stderr"]:
+            if parses_partially(task, tool, entry):
                 entry["status"] = "partial"
-                entry["median_s"] = entry["probe_s"]
-                entry["runs"] = 1
+                entry["median_s"] = entry.get("median_s") or entry["probe_s"]
+                entry["runs"] = entry.get("runs") or 1
     return repo
 
 
@@ -609,7 +619,7 @@ def render_markdown(summary, repos, title, intro, env):
     lines += ["", "## Toolchain size", "", "| Tool | Source | Installed size | Transitive dependencies | Cold install | Cached install |", "| --- | --- | --- | --- | --- | --- |"]
     for tool, data in tc["tools"].items():
         lines.append(f"| {tool} | {data['ecosystem']} | {fmt_mb(data['installed_bytes'])} | {data['dependencies']} | {fmt_s(data['install_cold_s'])} | {fmt_s(data['install_cached_s'])} |")
-    lines += ["", "npm and pip packages are installed into a fresh directory or virtualenv; dependencies are the transitive packages beyond the tool itself. Binaries are the musl release tarballs from GitHub (tokei 12.1.2, the newest tokei release with binaries). rasp's install times download the latest published release, while its installed size is the binary benchmarked here. knip is listed for reference only: rasp has no dead code command yet, so knip is not counted as replaced."]
+    lines += ["", "npm and pip packages are installed into a fresh directory or virtualenv; dependencies are the transitive packages beyond the tool itself. Binaries are the musl release tarballs from GitHub (tokei 12.1.2, the newest tokei release with binaries). rasp's install times download the latest published release, while its installed size is the binary benchmarked here. knip is listed for reference only: this run predates `rasp deadcode`, so knip is not counted as replaced."]
     lines += ["", "## Simulated CI", "", "Each setup installs its tools (cold: empty package cache; cached: warm cache) and then runs format check, lint and spell check, plus `rasp check` for rasp. Classic is prettier, eslint, black, flake8 and typos; modern is biome, oxlint, ruff and typos; each repo only installs and runs the tools for the languages it contains. Only repos where every setup completed are counted.", "", "| Setup | Repos | Median cold | Median cached | Median run only | Total cold | Total cached |", "| --- | --- | --- | --- | --- | --- | --- |"]
     for stack, data in summary["ci"].items():
         lines.append(f"| {stack} | {data['repos']} | {fmt_s(data['median_cold_s'])} | {fmt_s(data['median_cached_s'])} | {fmt_s(data['median_run_s'])} | {fmt_s(data['total_cold_s'])} | {fmt_s(data['total_cached_s'])} |")
@@ -656,7 +666,7 @@ def cmd_report(args):
     source = Path(args.results) if args.results else RESULTS / "repos"
     repos = [normalize(json.loads(p.read_text())) for p in sorted(source.glob("*.json"))]
     summary = summarize(repos, toolchain)
-    env = environment()
+    env = json.loads((source.parent / "environment.json").read_text())
     intro = [
         f"Measured on {env['cpu']} ({env['cores']} cores, {env['memory_gb']} GB RAM) with {env['rasp']} built in release mode and {env['hyperfine']}. Benchmarks ran one at a time; every tool used its default parallelism.",
         "",
@@ -668,7 +678,7 @@ def cmd_report(args):
         markdown = render_markdown(summary, repos, "rasp on local repositories", intro[:1], env)
         Path(args.local).write_text(markdown)
         return
-    (RESULTS / "summary.json").write_text(json.dumps({"environment": env, **summary}, indent=1))
+    (RESULTS / "summary.json").write_text(json.dumps({"environment": env, **summary}, indent=1) + "\n")
     (ROOT / "REPORT.md").write_text(render_markdown(summary, repos, "rasp real-world evaluation", env=env, intro=[f"rasp against the tools it replaces on {len(repos)} popular public repositories pinned in `eval/repos.toml`.", "", *intro]))
     site_data = {
         "environment": env,
@@ -684,7 +694,7 @@ def cmd_report(args):
         ],
     }
     target = ROOT / "site" / "src" / "data" / "eval.json"
-    target.write_text(json.dumps(site_data, indent=1))
+    target.write_text(json.dumps(site_data, indent=1) + "\n")
 
 
 def main():

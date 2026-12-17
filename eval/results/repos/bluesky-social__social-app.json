@@ -71,7 +71,7 @@
     "status": "error",
     "probe_s": 1.8059654629905708,
     "rss_mb": 91.4296875,
-    "stderr": "[error] Invalid configuration for file \"/home/pulkit/.cache/rasp-eval/repos/bluesky-social__social-app/__e2e__/setupServer.js\":\n[error] Cannot find package 'prettier' imported from /home/pulkit/.cache/rasp-eval/repos/bluesky-social__social-app/prettier.config.ts\n",
+    "stderr": "[error] Invalid configuration for file \"$RASP_EVAL_CACHE/repos/bluesky-social__social-app/__e2e__/setupServer.js\":\n[error] Cannot find package 'prettier' imported from $RASP_EVAL_CACHE/repos/bluesky-social__social-app/prettier.config.ts\n",
     "median_s": null
    },
    "biome": {

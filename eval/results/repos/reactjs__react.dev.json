@@ -48,7 +48,7 @@
     "status": "ok",
     "probe_s": 0.892113342997618,
     "rss_mb": 71.25,
-    "stderr": "warning: /home/pulkit/.cache/rasp-eval/repos/reactjs__react.dev: option `parser` is not supported and was ignored\n",
+    "stderr": "warning: $RASP_EVAL_CACHE/repos/reactjs__react.dev: option `parser` is not supported and was ignored\n",
     "median_s": 0.799537472,
     "mean_s": 0.8207749268000001,
     "stddev_s": 0.14814439882576133,

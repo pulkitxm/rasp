@@ -71,7 +71,7 @@
     "status": "ok",
     "probe_s": 0.8999482350191101,
     "rss_mb": 74.125,
-    "stderr": "warning: /home/pulkit/.cache/rasp-eval/repos/facebook__react-native/private/helloworld: option `parser` is not supported and was ignored\nwarning: /home/pulkit/.cache/rasp-eval/repos/facebook__react-native: option `parser` is not supported and was ignored\n",
+    "stderr": "warning: $RASP_EVAL_CACHE/repos/facebook__react-native/private/helloworld: option `parser` is not supported and was ignored\nwarning: $RASP_EVAL_CACHE/repos/facebook__react-native: option `parser` is not supported and was ignored\n",
     "median_s": 0.99982665,
     "mean_s": 0.9756341034,
     "stddev_s": 0.10742499498162039,

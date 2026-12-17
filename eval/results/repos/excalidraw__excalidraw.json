@@ -67,7 +67,7 @@
     "status": "error",
     "probe_s": 0.6849242579774,
     "rss_mb": 65.65234375,
-    "stderr": "[error] Invalid configuration for file \"/home/pulkit/.cache/rasp-eval/repos/excalidraw__excalidraw/.codesandbox/Dockerfile\":\n[error] Cannot find package '@excalidraw/prettier-config' imported from /home/pulkit/.cache/rasp-eval/repos/excalidraw__excalidraw/package.json\n",
+    "stderr": "[error] Invalid configuration for file \"$RASP_EVAL_CACHE/repos/excalidraw__excalidraw/.codesandbox/Dockerfile\":\n[error] Cannot find package '@excalidraw/prettier-config' imported from $RASP_EVAL_CACHE/repos/excalidraw__excalidraw/package.json\n",
     "median_s": null
    },
    "biome": {

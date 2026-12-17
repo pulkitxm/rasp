@@ -54,7 +54,7 @@
     "status": "ok",
     "probe_s": 0.6041951450170018,
     "rss_mb": 83.625,
-    "stderr": "warning: /home/pulkit/.cache/rasp-eval/repos/jestjs__jest: option `parser` is not supported and was ignored\n",
+    "stderr": "warning: $RASP_EVAL_CACHE/repos/jestjs__jest: option `parser` is not supported and was ignored\n",
     "median_s": 0.49457027800000003,
     "mean_s": 0.4952161486000001,
     "stddev_s": 0.003890358845868514,

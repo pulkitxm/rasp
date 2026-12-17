@@ -10,9 +10,9 @@ Regenerate with `python3 eval/run.py toolchain && python3 eval/run.py bench && p
 
 ## Headline
 
-- `rasp fmt` vs biome: rasp 2.65x faster at the median over 62 repos (geomean 2.46x); rasp slower on 4 of them.
-- `rasp fmt` vs black: rasp 39.35x faster at the median over 26 repos (geomean 49.31x); rasp slower on 0 of them.
-- `rasp fmt` vs prettier: rasp 123.40x faster at the median over 59 repos (geomean 66.34x); rasp slower on 4 of them.
+- `rasp fmt` vs biome: rasp 2.65x faster at the median over 66 repos (geomean 2.58x); rasp slower on 5 of them.
+- `rasp fmt` vs black: rasp 39.35x faster at the median over 28 repos (geomean 43.54x); rasp slower on 1 of them.
+- `rasp fmt` vs prettier: rasp 123.40x faster at the median over 63 repos (geomean 68.23x); rasp slower on 4 of them.
 - `rasp fmt` vs ruff format: rasp 3.98x slower at the median over 27 repos (geomean 0.24x); rasp slower on 26 of them.
 - `rasp lint` vs eslint: rasp 121.86x faster at the median over 50 repos (geomean 125.55x); rasp slower on 0 of them.
 - `rasp lint` vs flake8: rasp 26.90x faster at the median over 14 repos (geomean 21.47x); rasp slower on 1 of them.
@@ -34,9 +34,9 @@ Speedup is the replaced tool's median wall time divided by rasp's on the same re
 
 | Command | Compared with | Repos | Median speedup | Geomean | Range | Total rasp | Total tool | Median RSS ratio | rasp slower on | Tool failed | rasp failed |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `rasp fmt` | biome | 62 | 2.65x | 2.46x | 0.05x to 27.29x | 46.91 s | 105.77 s | 1.34x | 4 | 0 | 5 |
-| `rasp fmt` | black | 26 | 39.35x | 49.31x | 5.81x to 585.19x | 18.83 s | 848.77 s | 0.74x | 0 | 2 | 2 |
-| `rasp fmt` | prettier | 59 | 123.40x | 66.34x | 0.66x to 377.66x | 40.72 s | 4676.73 s | 5.35x | 4 | 3 | 5 |
+| `rasp fmt` | biome | 66 | 2.65x | 2.58x | 0.05x to 290.84x | 49.23 s | 312.52 s | 1.33x | 5 | 0 | 1 |
+| `rasp fmt` | black | 28 | 39.35x | 43.54x | 0.83x to 585.19x | 21.05 s | 931.95 s | 0.70x | 1 | 2 | 0 |
+| `rasp fmt` | prettier | 63 | 123.40x | 68.23x | 0.66x to 377.66x | 43.05 s | 4914.49 s | 5.32x | 4 | 3 | 1 |
 | `rasp fmt` | ruff format | 27 | 0.25x | 0.24x | 0.04x to 1.08x | 20.11 s | 6.35 s | 0.37x | 26 | 3 | 0 |
 | `rasp lint` | eslint | 50 | 121.86x | 125.55x | 12.36x to 709.34x | 20.56 s | 2786.54 s | 11.91x | 0 | 1 | 16 |
 | `rasp lint` | flake8 | 14 | 26.90x | 21.47x | 0.62x to 112.97x | 7.90 s | 106.84 s | 0.78x | 1 | 0 | 16 |
@@ -111,7 +111,7 @@ Speedup is the replaced tool's median wall time divided by rasp's on the same re
 | `rasp files` | fd | encode/starlette | 0.15x |
 | `rasp lint` | ruff check | encode/httpx | 0.16x |
 | `rasp files` | fd | helix-editor/helix | 0.16x |
-| ... | | 254 more in results JSON | |
+| ... | | 256 more in results JSON | |
 
 ## Toolchain size
 
@@ -131,7 +131,7 @@ Speedup is the replaced tool's median wall time divided by rasp's on the same re
 | tokei | binary | 6.4 MB | 0 | 818 ms | 185 ms |
 | rasp | binary | 73.4 MB | 0 | 1.70 s | 488 ms |
 
-npm and pip packages are installed into a fresh directory or virtualenv; dependencies are the transitive packages beyond the tool itself. Binaries are the musl release tarballs from GitHub (tokei 12.1.2, the newest tokei release with binaries). rasp's install times download the latest published release, while its installed size is the binary benchmarked here. knip is listed for reference only: rasp has no dead code command yet, so knip is not counted as replaced.
+npm and pip packages are installed into a fresh directory or virtualenv; dependencies are the transitive packages beyond the tool itself. Binaries are the musl release tarballs from GitHub (tokei 12.1.2, the newest tokei release with binaries). rasp's install times download the latest published release, while its installed size is the binary benchmarked here. knip is listed for reference only: this run predates `rasp deadcode`, so knip is not counted as replaced.
 
 ## Simulated CI
 
@@ -139,9 +139,9 @@ Each setup installs its tools (cold: empty package cache; cached: warm cache) an
 
 | Setup | Repos | Median cold | Median cached | Median run only | Total cold | Total cached |
 | --- | --- | --- | --- | --- | --- | --- |
-| classic | 77 | 64.15 s | 52.90 s | 39.00 s | 8074.71 s | 7466.36 s |
-| modern | 77 | 28.24 s | 15.12 s | 1.48 s | 1664.27 s | 1042.56 s |
-| rasp | 77 | 2.70 s | 1.49 s | 998 ms | 264.06 s | 170.80 s |
+| classic | 78 | 64.52 s | 54.26 s | 39.15 s | 8210.14 s | 7589.81 s |
+| modern | 78 | 28.27 s | 15.18 s | 1.48 s | 1693.13 s | 1058.23 s |
+| rasp | 78 | 2.66 s | 1.44 s | 956 ms | 266.66 s | 172.19 s |
 
 ## rasp errors
 
@@ -167,12 +167,12 @@ Runs where rasp exited with an error or timed out; these repos are left out of t
 | `rasp lint` | streamlit/streamlit | error | 2 | rasp: attempted to set a logger after the logging system was already initialized |
 | `rasp lint` | vercel/next.js | error | 2 | rasp: attempted to set a logger after the logging system was already initialized |
 | `rasp lint` | vercel/turborepo | error | 2 | rasp: attempted to set a logger after the logging system was already initialized |
-| `rasp fmt` | XAMPPRocky/tokei | error | 2 |  |
-| `rasp fmt` | django/django | error | 2 |  |
-| `rasp fmt` | go-gitea/gitea | error | 2 |  |
-| `rasp fmt` | psf/black | error | 2 | warning: /home/pulkit/.cache/rasp-eval/repos/psf__black: option `parser` is not supported and was ignored |
-| `rasp fmt` | reduxjs/redux-toolkit | error | 2 |  |
-| `rasp fmt` | sharkdp/bat | error | 2 |  |
+| `rasp fmt` | XAMPPRocky/tokei | partial | 2 |  |
+| `rasp fmt` | django/django | partial | 2 |  |
+| `rasp fmt` | go-gitea/gitea | partial | 2 |  |
+| `rasp fmt` | psf/black | partial | 2 | warning: $RASP_EVAL_CACHE/repos/psf__black: option `parser` is not supported and was ignored |
+| `rasp fmt` | reduxjs/redux-toolkit | partial | 2 |  |
+| `rasp fmt` | sharkdp/bat | partial | 2 |  |
 | `rasp fmt` | sveltejs/svelte | error | 139 | timeout: the monitored command dumped core |
 
 ## Per repo
@@ -189,7 +189,7 @@ Median wall time per command; the replaced tool shown is the fastest that comple
 | [TanStack/query](https://github.com/TanStack/query/tree/cc65113e3e72b826564659d594241e283c5d5aa4) | js | 309,250 | 191 | 254 ms | 1.32 s | 2.70 s (biome) | 304 ms | 461 ms (oxlint) | 806 ms / 798 ms | 100 ms / 98 ms | 94 ms / 49 ms | 195 ms / 304 ms | 357.07 s / 31.14 s / 4.39 s |
 | [Textualize/rich](https://github.com/Textualize/rich/tree/7d1483398facc2a90e7dd247cf5a355980fb2d97) | python | 54,771 | 0 | 148 ms | 343 ms | 107 ms (ruff format) | 207 ms | 199 ms (ruff check) | 400 ms / 391 ms | 86 ms / 12 ms | 44 ms / 9 ms | 88 ms / 97 ms | 21.58 s / 8.99 s / 2.80 s |
 | [Textualize/textual](https://github.com/Textualize/textual/tree/f69e7d783f28bea326823a6a8d03ac7c2f4e6a18) | python | 199,053 | 1 | 196 ms | 311 ms | 204 ms (ruff format) | n/a | 287 ms (oxlint) | 1.41 s / 1.40 s | 90 ms / 48 ms | 87 ms / 9 ms | 105 ms / 387 ms | 116.71 s / 36.76 s / n/a |
-| [XAMPPRocky/tokei](https://github.com/XAMPPRocky/tokei/tree/c14f744716272fadeb27a74443cdffa0af35f82f) | rust | 6,253 | 1 | 50 ms | n/a | n/a | n/a | n/a | 97 ms / 101 ms | 48 ms / 8 ms | 47 ms / 8 ms | 87 ms / 9 ms | 1.61 s / 1.61 s / n/a |
+| [XAMPPRocky/tokei](https://github.com/XAMPPRocky/tokei/tree/c14f744716272fadeb27a74443cdffa0af35f82f) | rust | 6,253 | 1 | 50 ms | 88 ms | n/a | n/a | n/a | 97 ms / 101 ms | 48 ms / 8 ms | 47 ms / 8 ms | 87 ms / 9 ms | 1.61 s / 1.61 s / n/a |
 | [alacritty/alacritty](https://github.com/alacritty/alacritty/tree/3eb15387addf2861e07fbc02c3aa628725199333) | rust | 29,486 | 0 | 196 ms | 6.63 s | n/a | 100 ms | n/a | 3.59 s / 4.29 s | 315 ms / 285 ms | 76 ms / 9 ms | 483 ms / 494 ms | 5.80 s / 5.80 s / 12.22 s |
 | [android/architecture-samples](https://github.com/android/architecture-samples/tree/ee66e1526b84c026615df032c705842b7d2a521f) | kotlin | 4,808 | 0 | 20 ms | 85 ms | n/a | 92 ms | n/a | 86 ms / 100 ms | 18 ms / 7 ms | 50 ms / 7 ms | 51 ms / 7 ms | 1.61 s / 1.61 s / 1.98 s |
 | [android/nowinandroid](https://github.com/android/nowinandroid/tree/2982e63cb691ad49cd009aab43dc206fee6699c2) | kotlin | 32,577 | 0 | 106 ms | 198 ms | n/a | 200 ms | n/a | 207 ms / 285 ms | 79 ms / 9 ms | 81 ms / 9 ms | 70 ms / 83 ms | 1.79 s / 1.79 s / 2.41 s |
@@ -205,7 +205,7 @@ Median wall time per command; the replaced tool shown is the fastest that comple
 | [coil-kt/coil](https://github.com/coil-kt/coil/tree/7a0dd412e27f452c515b10679bcc3c6feb4b6465) | kotlin | 44,783 | 0 | 102 ms | 154 ms | 320 ms (biome) | 120 ms | 254 ms (oxlint) | 191 ms / 474 ms | 84 ms / 12 ms | 93 ms / 8 ms | 88 ms / 81 ms | 59.18 s / 28.23 s / 2.27 s |
 | [colinhacks/zod](https://github.com/colinhacks/zod/tree/e3309646b9165cffa3e0af305d9c01f6167bc2da) | js | 100,825 | 2 | 108 ms | 704 ms | 206 ms (biome) | 197 ms | 321 ms (oxlint) | 401 ms / 404 ms | 22 ms / 9 ms | 40 ms / 10 ms | 83 ms / 88 ms | 146.46 s / 28.11 s / 3.11 s |
 | [date-fns/date-fns](https://github.com/date-fns/date-fns/tree/a9739fb3e5384a810e90d7376446f6d84ecc5029) | js | 108,633 | 1 | 115 ms | 486 ms | 2.01 s (biome) | 251 ms | 270 ms (oxlint) | 402 ms / 487 ms | 83 ms / 14 ms | 46 ms / 12 ms | 90 ms / 107 ms | 187.67 s / 29.95 s / 2.95 s |
-| [django/django](https://github.com/django/django/tree/7045038d1c888baf7efa694770e04b04fbfbce6b) | python | 740,328 | 3 | 286 ms | n/a | 349 ms (biome) | n/a | 392 ms (oxlint) | 1.69 s / 1.88 s | 100 ms / 88 ms | 83 ms / 48 ms | 196 ms / 497 ms | 238.70 s / n/a / n/a |
+| [django/django](https://github.com/django/django/tree/7045038d1c888baf7efa694770e04b04fbfbce6b) | python | 740,328 | 3 | 286 ms | 913 ms | 349 ms (biome) | n/a | 392 ms (oxlint) | 1.69 s / 1.88 s | 100 ms / 88 ms | 83 ms / 48 ms | 196 ms / 497 ms | 238.70 s / n/a / n/a |
 | [drizzle-team/drizzle-orm](https://github.com/drizzle-team/drizzle-orm/tree/3bcb6a27ec1f4f1602aeeb0af2f5aec61010d72d) | js | 407,705 | 2 | 110 ms | 775 ms | 1.72 s (biome) | 245 ms | 328 ms (oxlint) | 405 ms / 492 ms | 20 ms / 10 ms | 18 ms / 8 ms | 86 ms / 102 ms | 238.41 s / 29.73 s / 3.23 s |
 | [encode/httpx](https://github.com/encode/httpx/tree/e347fb5e93b91f7cf63a575f595f33db8d90fe20) | python | 24,678 | 1 | 25 ms | 81 ms | 20 ms (ruff format) | 88 ms | 14 ms (ruff check) | 88 ms / 100 ms | 17 ms / 6 ms | 17 ms / 6 ms | 19 ms / 8 ms | 20.88 s / 8.43 s / 1.98 s |
 | [encode/starlette](https://github.com/encode/starlette/tree/2cbdcfb54fa54032862ba05df12b2921c897118b) | python | 19,702 | 1 | 22 ms | 92 ms | 21 ms (ruff format) | 47 ms | 14 ms (ruff check) | 111 ms / 190 ms | 48 ms / 7 ms | 41 ms / 6 ms | 69 ms / 48 ms | 28.09 s / 8.52 s / 1.97 s |
@@ -220,7 +220,7 @@ Median wall time per command; the replaced tool shown is the fastest that comple
 | [felangel/bloc](https://github.com/felangel/bloc/tree/9b5cc1fefefebcab55968913a840ad223cd137a9) | flutter | 68,931 | 2 | 200 ms | 298 ms | 685 ms (biome) | 391 ms | 295 ms (oxlint) | 1.90 s / 83.61 s | 102 ms / 97 ms | 81 ms / 16 ms | 109 ms / 299 ms | 138.35 s / 111.78 s / 4.48 s |
 | [flutter/samples](https://github.com/flutter/samples/tree/6e54d9000b5d39be3e29c4938a248da570579347) | flutter | 227,182 | 0 | 254 ms | 403 ms | 106 ms (ruff format) | n/a | 147 ms (ruff check) | 2.39 s / 1.10 s | 187 ms / 116 ms | 102 ms / 93 ms | 199 ms / 251 ms | 94.34 s / 36.24 s / n/a |
 | [gin-gonic/gin](https://github.com/gin-gonic/gin/tree/c46982bef4e631cd6e8af239a581325625c73dcc) | go | 21,023 | 0 | 91 ms | 100 ms | n/a | 86 ms | n/a | 103 ms / 257 ms | 48 ms / 6 ms | 49 ms / 6 ms | 81 ms / 9 ms | 1.76 s / 1.76 s / 2.08 s |
-| [go-gitea/gitea](https://github.com/go-gitea/gitea/tree/da51aab5ed3301c3ec5d50551dde01f5b8d91a2b) | go | 669,760 | 1 | 202 ms | n/a | 906 ms (biome) | n/a | 281 ms (oxlint) | 1.39 s / 1.49 s | 72 ms / 77 ms | 64 ms / 14 ms | 113 ms / 299 ms | 132.85 s / 29.86 s / n/a |
+| [go-gitea/gitea](https://github.com/go-gitea/gitea/tree/da51aab5ed3301c3ec5d50551dde01f5b8d91a2b) | go | 669,760 | 1 | 202 ms | 402 ms | 906 ms (biome) | n/a | 281 ms (oxlint) | 1.39 s / 1.49 s | 72 ms / 77 ms | 64 ms / 14 ms | 113 ms / 299 ms | 132.85 s / 29.86 s / n/a |
 | [gohugoio/hugo](https://github.com/gohugoio/hugo/tree/5d9ab126504211538076c166bf2294d3e73f144a) | go | 254,759 | 3 | 100 ms | 418 ms | 1.40 s (biome) | 208 ms | 318 ms (oxlint) | 689 ms / 803 ms | 87 ms / 46 ms | 42 ms / 9 ms | 103 ms / 107 ms | 112.89 s / 29.70 s / 3.11 s |
 | [helix-editor/helix](https://github.com/helix-editor/helix/tree/ffcec2edeb996a0169ca50e5d3e707cf1a1fb4b4) | rust | 153,327 | 0 | 221 ms | 287 ms | 84 ms (ruff format) | n/a | 82 ms (ruff check) | 699 ms / 801 ms | 99 ms / 51 ms | 92 ms / 14 ms | 101 ms / 106 ms | 80.58 s / 36.01 s / n/a |
 | [honojs/hono](https://github.com/honojs/hono/tree/aa9467bcdbb4fc82e2b94c12d6d7cf2692c432d6) | js | 94,380 | 0 | 76 ms | 285 ms | 800 ms (biome) | 106 ms | 250 ms (oxlint) | 146 ms / 192 ms | 19 ms / 8 ms | 21 ms / 9 ms | 23 ms / 21 ms | 115.06 s / 28.42 s / 2.31 s |
@@ -243,19 +243,19 @@ Median wall time per command; the replaced tool shown is the fastest that comple
 | [pmndrs/zustand](https://github.com/pmndrs/zustand/tree/e76346b36c1e29e4de747996748fda3b22cda6d9) | js | 15,009 | 5 | 74 ms | 92 ms | 599 ms (biome) | 101 ms | 201 ms (oxlint) | 75 ms / 101 ms | 29 ms / 8 ms | 16 ms / 6 ms | 18 ms / 8 ms | 50.76 s / 28.08 s / 2.04 s |
 | [pointfreeco/swift-composable-architecture](https://github.com/pointfreeco/swift-composable-architecture/tree/6bb56dad8d624d7ffdfc8e5929cb8585c63d18f0) | swift | 76,683 | 0 | 191 ms | 197 ms | n/a | 110 ms | n/a | 403 ms / 348 ms | 48 ms / 11 ms | 42 ms / 10 ms | 96 ms / 83 ms | 1.85 s / 1.85 s / 2.60 s |
 | [prometheus/prometheus](https://github.com/prometheus/prometheus/tree/dd1907f32a13abbbf594e6206514d1bf70c25c93) | go | 510,840 | 5 | 104 ms | 301 ms | 723 ms (biome) | 104 ms | 284 ms (oxlint) | 1.82 s / 1.80 s | 50 ms / 14 ms | 19 ms / 8 ms | 203 ms / 294 ms | 116.85 s / 29.99 s / 4.03 s |
-| [psf/black](https://github.com/psf/black/tree/6afc958c2591bde57e9ff1c10896e8e2ff5b0dd1) | python | 133,801 | 3 | 62 ms | n/a | 1.08 s (black) | 2.89 s | 1.80 s (flake8) | 202 ms / 211 ms | 21 ms / 9 ms | 19 ms / 8 ms | 64 ms / 107 ms | 16.48 s / n/a / n/a |
+| [psf/black](https://github.com/psf/black/tree/6afc958c2591bde57e9ff1c10896e8e2ff5b0dd1) | python | 133,801 | 3 | 62 ms | 1.31 s | 1.08 s (black) | 2.89 s | 1.80 s (flake8) | 202 ms / 211 ms | 21 ms / 9 ms | 19 ms / 8 ms | 64 ms / 107 ms | 16.48 s / n/a / 6.16 s |
 | [psf/requests](https://github.com/psf/requests/tree/76dfda3dbbe33933fa68700320ad889a3b97aa6a) | python | 12,027 | 1 | 42 ms | 89 ms | 18 ms (ruff format) | 44 ms | 15 ms (ruff check) | 389 ms / 399 ms | 46 ms / 7 ms | 18 ms / 6 ms | 21 ms / 18 ms | 19.70 s / 8.72 s / 2.26 s |
 | [pydantic/pydantic](https://github.com/pydantic/pydantic/tree/7ca24548dc4edc11b5162bd68c8cdac95261b095) | python | 239,870 | 3 | 108 ms | 219 ms | 101 ms (ruff format) | n/a | 26 ms (ruff check) | 596 ms / 704 ms | 79 ms / 17 ms | 45 ms / 11 ms | 99 ms / 151 ms | 230.16 s / 35.63 s / n/a |
 | [pypa/pip](https://github.com/pypa/pip/tree/4a58567566995695d5b3ca5c7699316cc92a30c0) | python | 187,015 | 2 | 104 ms | 200 ms | 113 ms (ruff format) | n/a | 18 ms (ruff check) | 388 ms / 411 ms | 43 ms / 11 ms | 22 ms / 8 ms | 72 ms / 87 ms | 108.23 s / 35.07 s / n/a |
 | [pytest-dev/pytest](https://github.com/pytest-dev/pytest/tree/40d0459c6248051c3a76e9e9760b88bf466caf1e) | python | 144,738 | 2 | 99 ms | 94 ms | 48 ms (ruff format) | 102 ms | 24 ms (ruff check) | 401 ms / 391 ms | 41 ms / 12 ms | 26 ms / 10 ms | 85 ms / 87 ms | 61.04 s / 8.76 s / 2.40 s |
 | [python-poetry/poetry](https://github.com/python-poetry/poetry/tree/3e3f1827b91d1c9b11be8fe6a8bcdb59732d2bfe) | python | 82,249 | 4 | 88 ms | 173 ms | 48 ms (ruff format) | 101 ms | 19 ms (ruff check) | 201 ms / 295 ms | 79 ms / 10 ms | 77 ms / 8 ms | 80 ms / 79 ms | 55.17 s / 8.66 s / 2.26 s |
 | [reactjs/react.dev](https://github.com/reactjs/react.dev/tree/3d9862bce9612a3aefb110d6e1f623e907e8bce2) | docs | 64,026 | 4 | 299 ms | 800 ms | 2.12 s (biome) | 297 ms | 301 ms (oxlint) | 448 ms / 593 ms | 89 ms / 13 ms | 74 ms / 10 ms | 98 ms / 98 ms | 96.72 s / 30.20 s / 3.54 s |
-| [reduxjs/redux-toolkit](https://github.com/reduxjs/redux-toolkit/tree/53d701b699b402b5baf1bae740f7c5c82a48f171) | js | 128,348 | 16 | 85 ms | n/a | 1.07 s (biome) | 313 ms | 396 ms (oxlint) | 198 ms / 202 ms | 42 ms / 11 ms | 41 ms / 9 ms | 73 ms / 87 ms | 135.43 s / 28.85 s / n/a |
+| [reduxjs/redux-toolkit](https://github.com/reduxjs/redux-toolkit/tree/53d701b699b402b5baf1bae740f7c5c82a48f171) | js | 128,348 | 16 | 85 ms | 306 ms | 1.07 s (biome) | 313 ms | 396 ms (oxlint) | 198 ms / 202 ms | 42 ms / 11 ms | 41 ms / 9 ms | 73 ms / 87 ms | 135.43 s / 28.85 s / 2.60 s |
 | [remix-run/react-router](https://github.com/remix-run/react-router/tree/76e71b6e8a005d9a47e11934edb7fc95fe1e1223) | js | 222,084 | 4 | 100 ms | 390 ms | 1.70 s (biome) | 205 ms | 706 ms (oxlint) | 496 ms / 495 ms | 49 ms / 11 ms | 19 ms / 8 ms | 94 ms / 105 ms | 183.85 s / 30.09 s / 2.89 s |
 | [scrapy/scrapy](https://github.com/scrapy/scrapy/tree/585bfeca02fe6a089d431439958ff8b7c7ac610c) | python | 122,875 | 1 | 76 ms | 86 ms | 40 ms (ruff format) | 100 ms | 22 ms (ruff check) | 297 ms / 300 ms | 19 ms / 9 ms | 18 ms / 8 ms | 87 ms / 51 ms | 52.39 s / 8.65 s / 2.26 s |
 | [serde-rs/serde](https://github.com/serde-rs/serde/tree/0233d417233589e5429d6235cacdb93d738d543a) | rust | 33,463 | 0 | 95 ms | 101 ms | n/a | 96 ms | n/a | 198 ms / 208 ms | 96 ms / 15 ms | 96 ms / 47 ms | 98 ms / 77 ms | 1.71 s / 1.71 s / 2.19 s |
 | [shadcn-ui/ui](https://github.com/shadcn-ui/ui/tree/a934a52d241f9c6648a153680ea52bd13eb924a1) | js | 766,052 | 54 | 294 ms | 998 ms | 789 ms (prettier) | 497 ms | 597 ms (oxlint) | 1.52 s / 1.51 s | 100 ms / 90 ms | 50 ms / 12 ms | 182 ms / 390 ms | 180.48 s / 32.11 s / 5.01 s |
-| [sharkdp/bat](https://github.com/sharkdp/bat/tree/b6818f5a163832963cb0b9ce928c12c41956333a) | rust | 52,942 | 0 | 189 ms | n/a | 25.78 s (prettier) | n/a | 323 ms (oxlint) | 507 ms / 547 ms | 90 ms / 13 ms | 50 ms / 10 ms | 100 ms / 100 ms | n/a / n/a / n/a |
+| [sharkdp/bat](https://github.com/sharkdp/bat/tree/b6818f5a163832963cb0b9ce928c12c41956333a) | rust | 52,942 | 0 | 189 ms | 703 ms | 25.78 s (prettier) | n/a | 323 ms (oxlint) | 507 ms / 547 ms | 90 ms / 13 ms | 50 ms / 10 ms | 100 ms / 100 ms | n/a / n/a / n/a |
 | [sharkdp/fd](https://github.com/sharkdp/fd/tree/d5e53849ce96ee1dd8a9a8daa50942bc820d7811) | rust | 8,691 | 0 | 87 ms | 93 ms | n/a | 75 ms | n/a | 104 ms / 112 ms | 45 ms / 9 ms | 66 ms / 8 ms | 82 ms / 10 ms | 1.62 s / 1.62 s / 2.06 s |
 | [socketio/socket.io](https://github.com/socketio/socket.io/tree/be68fad6bd041cf0d7d1a10062e8eb421bacf147) | js | 252,658 | 14 | 79 ms | 693 ms | 705 ms (biome) | 110 ms | 225 ms (oxlint) | 982 ms / 1.01 s | 23 ms / 12 ms | 19 ms / 8 ms | 104 ms / 150 ms | 101.90 s / 29.12 s / 3.56 s |
 | [software-mansion/react-native-reanimated](https://github.com/software-mansion/react-native-reanimated/tree/726ddce52fdb28327ab5b80df47d07df5296784b) | react-native | 324,418 | 18 | 201 ms | 1.00 s | 2.79 s (biome) | 254 ms | 613 ms (oxlint) | 2.58 s / 1.21 s | 106 ms / 100 ms | 98 ms / 84 ms | 191 ms / 307 ms | 416.60 s / 31.80 s / 5.74 s |

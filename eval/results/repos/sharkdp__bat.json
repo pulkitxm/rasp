@@ -171,7 +171,7 @@
     "status": "error",
     "probe_s": 38.295304569997825,
     "rss_mb": 161.26953125,
-    "stderr": "error: cannot parse: /home/pulkit/.cache/rasp-eval/repos/sharkdp__bat/tests/syntax-tests/highlighted/Python/battest.py:1:0\n    from os import getcwd\n    ^\nParseError: bad input\n",
+    "stderr": "error: cannot parse: $RASP_EVAL_CACHE/repos/sharkdp__bat/tests/syntax-tests/highlighted/Python/battest.py:1:0\n    from os import getcwd\n    ^\nParseError: bad input\n",
     "median_s": null
    }
   },

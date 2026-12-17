@@ -64,7 +64,7 @@
     "status": "ok",
     "probe_s": 1.8012547499965876,
     "rss_mb": 108.1484375,
-    "stderr": "[warn] .github/scripts/generate-matrix.js\n[warn] .gitpod.yml\n[error] Cannot find package '@ianvs/prettier-plugin-sort-imports' imported from /home/pulkit/.cache/rasp-eval/repos/t3-oss__create-t3-app/noop.js\n",
+    "stderr": "[warn] .github/scripts/generate-matrix.js\n[warn] .gitpod.yml\n[error] Cannot find package '@ianvs/prettier-plugin-sort-imports' imported from $RASP_EVAL_CACHE/repos/t3-oss__create-t3-app/noop.js\n",
     "median_s": 1.814852227,
     "mean_s": 1.8440694766,
     "stddev_s": 0.054899125191231656,

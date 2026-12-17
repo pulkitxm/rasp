@@ -74,7 +74,7 @@
     "status": "ok",
     "probe_s": 0.8639273559674621,
     "rss_mb": 77.76953125,
-    "stderr": "[error] Cannot find package 'prettier-plugin-hermes-parser' imported from /home/pulkit/.cache/rasp-eval/repos/facebook__react/noop.js\n",
+    "stderr": "[error] Cannot find package 'prettier-plugin-hermes-parser' imported from $RASP_EVAL_CACHE/repos/facebook__react/noop.js\n",
     "median_s": 0.7900152250000001,
     "mean_s": 0.7567263580000001,
     "stddev_s": 0.0506241632590564,

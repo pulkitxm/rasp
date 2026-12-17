@@ -52,7 +52,7 @@
     "status": "error",
     "probe_s": 1.3070787340402603,
     "rss_mb": 127.375,
-    "stderr": "warning: /home/pulkit/.cache/rasp-eval/repos/psf__black: option `parser` is not supported and was ignored\n",
+    "stderr": "warning: $RASP_EVAL_CACHE/repos/psf__black: option `parser` is not supported and was ignored\n",
     "median_s": null
    },
    "ruff format": {
@@ -103,7 +103,7 @@
     "status": "ok",
     "probe_s": 1.9974654859979637,
     "rss_mb": 36.5,
-    "stderr": "_parallel()\n  File \"/home/pulkit/.cache/rasp-eval/tools/py/lib/python3.12/site-packages/flake8/checker.py\", line 203, in run_parallel\n    self.results = list(pool.imap_unordered(_mp_run, self.filenames))\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/python3.12/multiprocessing/pool.py\", line 873, in next\n    raise value\nIndexError: string index out of range\n",
+    "stderr": "_parallel()\n  File \"$RASP_EVAL_CACHE/tools/py/lib/python3.12/site-packages/flake8/checker.py\", line 203, in run_parallel\n    self.results = list(pool.imap_unordered(_mp_run, self.filenames))\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/python3.12/multiprocessing/pool.py\", line 873, in next\n    raise value\nIndexError: string index out of range\n",
     "median_s": 1.801541688,
     "mean_s": 1.8236500096000001,
     "stddev_s": 0.16263393679149246,

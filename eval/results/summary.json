@@ -18,14 +18,14 @@
   {
    "task": "fmt",
    "tool": "biome",
-   "repos": 62,
+   "repos": 66,
    "median_speedup": 2.6459102623542368,
-   "geomean_speedup": 2.4566865547363403,
+   "geomean_speedup": 2.5781289799486644,
    "min_speedup": 0.046775710716332554,
-   "max_speedup": 27.28566807422802,
-   "total_rasp_s": 46.9107860825,
-   "total_tool_s": 105.77339678798441,
-   "median_rss_ratio": 1.3431090637011824,
+   "max_speedup": 290.83922209145936,
+   "total_rasp_s": 49.233974955566104,
+   "total_tool_s": 312.52248185696476,
+   "median_rss_ratio": 1.3288971945646582,
    "rasp_slower": [
     {
      "repo": "calcom/cal.com",
@@ -40,39 +40,48 @@
      "speedup": 0.2925957992029423
     },
     {
+     "repo": "django/django",
+     "speedup": 0.38193580388224113
+    },
+    {
      "repo": "vercel/turborepo",
      "speedup": 0.6814053241439915
     }
    ],
    "failed_tool": 0,
-   "failed_rasp": 5
+   "failed_rasp": 1
   },
   {
    "task": "fmt",
    "tool": "black",
-   "repos": 26,
+   "repos": 28,
    "median_speedup": 39.34967510077129,
-   "geomean_speedup": 49.3129853778307,
-   "min_speedup": 5.811097015571231,
+   "geomean_speedup": 43.53531192152665,
+   "min_speedup": 0.8252289245544224,
    "max_speedup": 585.1902216612272,
-   "total_rasp_s": 18.8320828285,
-   "total_tool_s": 848.7741790519864,
-   "median_rss_ratio": 0.7421612575841956,
-   "rasp_slower": [],
+   "total_rasp_s": 21.051915979529888,
+   "total_tool_s": 931.9545499109603,
+   "median_rss_ratio": 0.7027723887205659,
+   "rasp_slower": [
+    {
+     "repo": "psf/black",
+     "speedup": 0.8252289245544224
+    }
+   ],
    "failed_tool": 2,
-   "failed_rasp": 2
+   "failed_rasp": 0
   },
   {
    "task": "fmt",
    "tool": "prettier",
-   "repos": 59,
+   "repos": 63,
    "median_speedup": 123.39699989473439,
-   "geomean_speedup": 66.34263162390202,
+   "geomean_speedup": 68.22730138206063,
    "min_speedup": 0.6568925568234559,
    "max_speedup": 377.6608847173245,
-   "total_rasp_s": 40.724179908,
-   "total_tool_s": 4676.730381603027,
-   "median_rss_ratio": 5.351100470430108,
+   "total_rasp_s": 43.047368781066105,
+   "total_tool_s": 4914.492844938033,
+   "median_rss_ratio": 5.318548387096774,
    "rasp_slower": [
     {
      "repo": "facebook/react",
@@ -92,7 +101,7 @@
     }
    ],
    "failed_tool": 3,
-   "failed_rasp": 5
+   "failed_rasp": 1
   },
   {
    "task": "fmt",
@@ -1617,28 +1626,28 @@
  },
  "ci": {
   "classic": {
-   "repos": 77,
-   "median_cold_s": 64.1494586499526,
-   "median_cached_s": 52.90183975056299,
-   "median_run_s": 39.00101344752511,
-   "total_cold_s": 8074.706651900107,
-   "total_cached_s": 7466.359609178178
+   "repos": 78,
+   "median_cold_s": 64.51579281769828,
+   "median_cached_s": 54.26183902033293,
+   "median_run_s": 39.15079581301545,
+   "total_cold_s": 8210.138662718029,
+   "total_cached_s": 7589.81133276122
   },
   "modern": {
-   "repos": 77,
-   "median_cold_s": 28.241523867987468,
-   "median_cached_s": 15.118550559478658,
-   "median_run_s": 1.4761287315,
-   "total_cold_s": 1664.2748500358023,
-   "total_cached_s": 1042.558396292926
+   "repos": 78,
+   "median_cold_s": 28.27063511973747,
+   "median_cached_s": 15.180538810978657,
+   "median_run_s": 1.4798877422499999,
+   "total_cold_s": 1693.1281977082897,
+   "total_cached_s": 1058.2305481534047
   },
   "rasp": {
-   "repos": 77,
-   "median_cold_s": 2.697148740958962,
-   "median_cached_s": 1.4860088669500124,
-   "median_run_s": 0.997614013,
-   "total_cold_s": 264.0552693468401,
-   "total_cached_s": 170.79749904815097
+   "repos": 78,
+   "median_cold_s": 2.655076189958962,
+   "median_cached_s": 1.4439363159500125,
+   "median_run_s": 0.955541462,
+   "total_cold_s": 266.656361662279,
+   "total_cached_s": 172.1874514895809
   }
  },
  "config_files": {
@@ -1761,37 +1770,37 @@
   "fmt": [
    {
     "repo": "XAMPPRocky/tokei",
-    "status": "error",
+    "status": "partial",
     "exit": 2,
     "stderr": ""
    },
    {
     "repo": "django/django",
-    "status": "error",
+    "status": "partial",
     "exit": 2,
     "stderr": ""
    },
    {
     "repo": "go-gitea/gitea",
-    "status": "error",
+    "status": "partial",
     "exit": 2,
     "stderr": ""
    },
    {
     "repo": "psf/black",
-    "status": "error",
+    "status": "partial",
     "exit": 2,
-    "stderr": "warning: /home/pulkit/.cache/rasp-eval/repos/psf__black: option `parser` is not supported and was ignored\n"
+    "stderr": "warning: $RASP_EVAL_CACHE/repos/psf__black: option `parser` is not supported and was ignored\n"
    },
    {
     "repo": "reduxjs/redux-toolkit",
-    "status": "error",
+    "status": "partial",
     "exit": 2,
     "stderr": ""
    },
    {
     "repo": "sharkdp/bat",
-    "status": "error",
+    "status": "partial",
     "exit": 2,
     "stderr": ""
    },
