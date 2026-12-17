@@ -184,13 +184,12 @@ pub(crate) struct PythonOptions {
 )]
 pub(crate) fn run(args: &DeadcodeArgs) -> Result<ExitCode> {
     let started = Instant::now();
-    let cwd = std::env::current_dir()?.canonicalize()?;
+    let cwd = dunce::canonicalize(std::env::current_dir()?)?;
     let paths: Vec<PathBuf> = args
         .paths
         .iter()
         .map(|p| {
-            cwd.join(p)
-                .canonicalize()
+            dunce::canonicalize(cwd.join(p))
                 .with_context(|| format!("no such path {}", p.display()))
         })
         .collect::<Result<_>>()?;

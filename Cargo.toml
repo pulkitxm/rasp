@@ -48,6 +48,7 @@ pkg-fmt = "zip"
 aho-corasick = "1.1"
 anyhow = "1.0"
 clap = { version = "4.6", features = ["derive", "wrap_help"] }
+dunce = "1.0.5"
 globset = "0.4"
 quick-xml = "0.42"
 dialoguer = { version = "0.12", default-features = false }
