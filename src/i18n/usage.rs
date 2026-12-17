@@ -562,7 +562,7 @@ pub(crate) fn scan(
             )
         })
         .collect();
-    usages.sort_by(|a, b| (&a.rel, a.line, a.column).cmp(&(&b.rel, b.line, b.column)));
+    usages.par_sort_by(|a, b| (&a.rel, a.line, a.column).cmp(&(&b.rel, b.line, b.column)));
     usages
 }
 

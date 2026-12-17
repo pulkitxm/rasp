@@ -1282,16 +1282,20 @@ fn check_usage(
             entries.push((namespace, key, located));
         }
     }
-    let segments: HashSet<String> = defined
-        .iter()
-        .flat_map(|k| {
-            let base = plural_suffix(k).map(|(b, _)| b);
-            k.split(separator)
-                .chain(base.into_iter().flat_map(|b| b.split(separator)))
-                .flat_map(|part| part.split(':'))
-                .map(str::to_owned)
-        })
-        .collect();
+    let segments: HashSet<String> = distinct(
+        defined
+            .par_iter()
+            .flat_map_iter(|k| {
+                let base = plural_suffix(k).map(|(b, _)| b);
+                k.split(separator)
+                    .chain(base.into_iter().flat_map(|b| b.split(separator)))
+                    .flat_map(|part| part.split(':'))
+            })
+            .collect(),
+    )
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
     let include = crate::config::globset(&i18n.usage.include)?;
     let usages = usage::scan(
         files,
@@ -1301,24 +1305,27 @@ fn check_usage(
         i18n.usage.include.is_empty(),
         Some(segments),
     );
-    let parents: HashSet<&str> = defined
-        .iter()
-        .flat_map(|k| k.match_indices(separator).filter_map(|(at, _)| k.get(..at)))
+    let parents = distinct(
+        defined
+            .par_iter()
+            .flat_map_iter(|k| k.match_indices(separator).filter_map(|(at, _)| k.get(..at)))
+            .collect(),
+    );
+    let bases = distinct(
+        defined
+            .par_iter()
+            .filter_map(|k| plural_suffix(k).map(|(b, _)| b))
+            .collect(),
+    );
+    let mut suffixes: Vec<(&str, &str)> = defined
+        .par_iter()
+        .flat_map_iter(|full| {
+            full.match_indices(separator)
+                .filter_map(|(at, _)| full.get(at + separator.len()..))
+                .map(move |tail| (tail, full.as_str()))
+        })
         .collect();
-    let bases: HashSet<&str> = defined
-        .iter()
-        .filter_map(|k| plural_suffix(k).map(|(b, _)| b))
-        .collect();
-    let mut suffixes: HashMap<&str, Vec<&str>> = HashMap::new();
-    let mut ordered: Vec<&String> = defined.iter().collect();
-    ordered.sort_unstable();
-    for full in ordered {
-        for (at, _) in full.match_indices(separator) {
-            if let Some(tail) = full.get(at + separator.len()..) {
-                suffixes.entry(tail).or_default().push(full);
-            }
-        }
-    }
+    suffixes.par_sort_unstable();
     let resolves = |key: &str| {
         let plain = key.split_once(':').map_or(key, |(_, rest)| rest);
         [key, plain]
@@ -1353,11 +1360,16 @@ fn check_usage(
                     }
                 }
             }
-            if used.is_empty()
-                && usage.unbound
-                && let Some(fulls) = suffixes.get(usage.key.as_str())
-            {
-                used.extend(fulls.iter().copied());
+            if used.is_empty() && usage.unbound {
+                let key = usage.key.as_str();
+                let start = suffixes.partition_point(|(tail, _)| *tail < key);
+                used.extend(
+                    suffixes
+                        .iter()
+                        .skip(start)
+                        .take_while(|(tail, _)| *tail == key)
+                        .map(|(_, full)| *full),
+                );
             }
             if !used.is_empty() || usage.soft {
                 Resolution::Used(used, !usage.soft)
@@ -1366,30 +1378,43 @@ fn check_usage(
             }
         })
         .collect();
-    let mut matched_any = false;
-    let mut used: HashSet<&str> = HashSet::new();
-    let mut prefixes: HashSet<&str> = HashSet::new();
-    for resolution in outcomes {
-        match resolution {
-            Resolution::Prefixes(names) => prefixes.extend(names),
-            Resolution::Used(names, hard) => {
-                matched_any |= hard && !names.is_empty();
-                used.extend(names);
-            }
-            Resolution::Undefined(usage) => {
-                if looks_like_key(&usage.key, separator) {
-                    sink.emit_at(
-                        "undefined-key",
-                        &usage.rel,
-                        usage.line,
-                        (usage.column, usage.column + usage.key.chars().count()),
-                        format!(
-                            "`{}` is used here but not defined in any source locale",
-                            usage.key
-                        ),
-                    );
-                }
-            }
+    let matched_any = outcomes
+        .par_iter()
+        .any(|r| matches!(r, Resolution::Used(names, true) if !names.is_empty()));
+    let used = distinct(
+        outcomes
+            .par_iter()
+            .flat_map_iter(|r| match r {
+                Resolution::Used(names, _) => names.as_slice(),
+                _ => &[],
+            })
+            .copied()
+            .collect(),
+    );
+    let prefixes = distinct(
+        outcomes
+            .par_iter()
+            .flat_map_iter(|r| match r {
+                Resolution::Prefixes(names) => names.as_slice(),
+                _ => &[],
+            })
+            .copied()
+            .collect(),
+    );
+    for resolution in &outcomes {
+        if let Resolution::Undefined(usage) = resolution
+            && looks_like_key(&usage.key, separator)
+        {
+            sink.emit_at(
+                "undefined-key",
+                &usage.rel,
+                usage.line,
+                (usage.column, usage.column + usage.key.chars().count()),
+                format!(
+                    "`{}` is used here but not defined in any source locale",
+                    usage.key
+                ),
+            );
         }
     }
     if !matched_any {
@@ -1431,6 +1456,12 @@ fn check_usage(
         );
     }
     Ok(())
+}
+
+fn distinct(mut items: Vec<&str>) -> HashSet<&str> {
+    items.par_sort_unstable();
+    items.dedup();
+    items.into_iter().collect()
 }
 
 fn looks_like_key(key: &str, separator: &str) -> bool {
