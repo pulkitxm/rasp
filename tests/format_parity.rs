@@ -228,7 +228,7 @@ fn proto_lint_matches_buf_lint() {
         .map(|line| {
             let v: serde_json::Value = serde_json::from_str(line).unwrap();
             (
-                v["path"].as_str().unwrap().to_owned(),
+                v["path"].as_str().unwrap().replace('\\', "/"),
                 v["start_line"].as_u64().unwrap().max(1),
                 v["start_column"].as_u64().unwrap().max(1),
                 format!("buf/{}", v["type"].as_str().unwrap()),
