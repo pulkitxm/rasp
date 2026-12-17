@@ -43,13 +43,6 @@ pub(crate) static SWIFTLINT: Tool = Tool {
             archive: Archive::Zip,
             member: "swiftlint",
         },
-        Asset {
-            target: "windows-x86_64",
-            url: "https://github.com/realm/SwiftLint/releases/download/0.65.1/SwiftLint.amd64.zip",
-            sha256: "7bc65a2eb0829cb16c358ec1725577b9dbd2bb987e924193f1e12f45b458e074",
-            archive: Archive::Zip,
-            member: "swiftlint.exe",
-        },
     ],
 };
 

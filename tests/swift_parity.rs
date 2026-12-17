@@ -3,6 +3,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn official() -> Option<PathBuf> {
+    if cfg!(windows) {
+        return None;
+    }
     if let Some(path) = std::env::var_os("RASP_PARITY_SWIFTLINT") {
         return Some(PathBuf::from(path));
     }
