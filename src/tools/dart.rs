@@ -123,7 +123,23 @@ fn fields(line: &str) -> Vec<String> {
     fields
 }
 
-fn finding(root: &Path, line: &str) -> Option<Found> {
+fn plain(path: &str) -> String {
+    path.trim_start_matches(r"\\?\").to_ascii_lowercase()
+}
+
+fn locate(package: &Path, file: &str) -> PathBuf {
+    let base = plain(&package.to_string_lossy());
+    let full = plain(file);
+    full.strip_prefix(&base).map_or_else(
+        || PathBuf::from(file),
+        |rest| {
+            let tail = file.get(file.len() - rest.len()..).unwrap_or(rest);
+            package.join(tail.trim_start_matches(['/', '\\']))
+        },
+    )
+}
+
+fn finding(root: &Path, package: &Path, line: &str) -> Option<Found> {
     let [severity, _, code, file, line_no, column, _, message] = &fields(line)[..] else {
         return None;
     };
@@ -136,7 +152,7 @@ fn finding(root: &Path, line: &str) -> Option<Found> {
         } else {
             Severity::Error
         },
-        path: crate::engine::relative(root, Path::new(file)),
+        path: crate::engine::relative(root, &locate(package, file)),
         line: line_no,
         column,
         end_line: line_no,
@@ -161,7 +177,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
             + &String::from_utf8_lossy(&output.stdout);
         found.extend(
             text.lines()
-                .filter_map(|line| finding(root, line))
+                .filter_map(|line| finding(root, &package, line))
                 .filter(|item| wanted.contains(&item.path)),
         );
     }
