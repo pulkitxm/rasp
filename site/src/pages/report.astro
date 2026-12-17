@@ -87,7 +87,7 @@ const best = (commands: Record<string, Record<string, { median_s: number | null 
         </tbody>
       </table>
     </div>
-    <p class="note">knip is shown for reference; rasp has no dead code command yet, so it is not counted as replaced.</p>
+    <p class="note">knip is shown for reference; this run predates <code>rasp deadcode</code>, so it is not counted as replaced.</p>
 
     <h2>Simulated CI</h2>
     <p class="note">Install the tools, then run format check, lint and spell check (plus <code>rasp check</code>). Classic is prettier, eslint, black, flake8 and typos; modern is biome, oxlint, ruff and typos; each repo only gets the tools for its languages. Medians over repos where every setup completed.</p>
