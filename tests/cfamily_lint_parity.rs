@@ -83,6 +83,15 @@ fn tidy_findings(tidy: &Path, root: &Path, database: bool) -> BTreeSet<Key> {
     _ = command.args(FILES.iter().map(|(rel, _)| *rel));
     if !database {
         _ = command.arg("--");
+        if cfg!(target_os = "macos") {
+            let sdk = Command::new("xcrun")
+                .arg("--show-sdk-path")
+                .output()
+                .unwrap();
+            _ = command
+                .arg("-isysroot")
+                .arg(String::from_utf8_lossy(&sdk.stdout).trim());
+        }
     }
     let output = command.current_dir(root).output().unwrap();
     parse_tidy(root, &output.stdout)

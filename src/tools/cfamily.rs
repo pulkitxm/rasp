@@ -1,4 +1,6 @@
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::OnceLock;
 
 use anyhow::{Context as _, Result, bail};
 
@@ -161,6 +163,19 @@ pub(crate) fn tidy_args(root: &Path, table: &FmtTable) -> Result<(Vec<String>, b
     Ok((args, database.is_some()))
 }
 
+fn sysroot() -> Option<&'static str> {
+    static SDK: OnceLock<Option<String>> = OnceLock::new();
+    SDK.get_or_init(|| {
+        if !cfg!(target_os = "macos") {
+            return None;
+        }
+        let output = Command::new("xcrun").arg("--show-sdk-path").output().ok()?;
+        let path = String::from_utf8(output.stdout).ok()?.trim().to_owned();
+        (output.status.success() && !path.is_empty()).then_some(path)
+    })
+    .as_deref()
+}
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf], table: &FmtTable) -> Result<Vec<Found>> {
     let (base, database) = tidy_args(root, table)?;
     let mut found = Vec::new();
@@ -169,6 +184,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], table: &FmtTable) -> Result<V
         args.extend(chunk.iter().map(|p| crate::engine::relative(root, p)));
         if !database {
             args.push("--".to_owned());
+            if let Some(sdk) = sysroot() {
+                args.extend(["-isysroot".to_owned(), sdk.to_owned()]);
+            }
         }
         let output = run_tool(&CLANG_TIDY, &args, None, Some(root))?;
         let stdout = String::from_utf8_lossy(&output.stdout);
