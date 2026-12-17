@@ -20,7 +20,7 @@ const FILES: &[(&str, &str)] = &[
     ),
     (
         ".github/workflows/release.yaml",
-        "on:\n  push:\n    tags: ['v*']\njobs:\n  publish:\n    needs: build\n    runs-on: ubuntu-nightlyt\n    timeout-minutes: abc\n    steps:\n      - uses: actions/setup-node\n      - run: |\n          cd dist\n          ls $HOME/*\n",
+        "on:\n  push:\n    tags: ['v*']\njobs:\n  publish:\n    needs: build\n    runs-on: ubuntu-latest\n    timeout-minutes: abc\n    steps:\n      - uses: actions/setup-node\n      - run: |\n          cd dist\n          ls $HOME/*\n",
     ),
 ];
 
