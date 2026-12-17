@@ -178,6 +178,12 @@ struct Pending {
     message: String,
 }
 
+enum Resolution<'u> {
+    Prefixes(Vec<&'u str>),
+    Used(Vec<&'u str>, bool),
+    Undefined(&'u usage::Usage),
+}
+
 type TargetResult<'t> = (&'t String, Vec<Pending>, (usize, usize, usize));
 
 struct Sink<'a> {
@@ -1271,7 +1277,7 @@ fn check_usage(
         &include,
         i18n.usage.include.is_empty(),
     );
-    let mut defined: BTreeSet<String> = BTreeSet::new();
+    let mut defined: HashSet<String> = HashSet::new();
     let mut entries = Vec::new();
     for bundle in &keyed {
         for (namespace, key, located) in defined_keys(bundle, separator) {
@@ -1284,19 +1290,18 @@ fn check_usage(
             entries.push((namespace, key, located));
         }
     }
-    let parents: HashSet<String> = defined
+    let parents: HashSet<&str> = defined
         .iter()
-        .flat_map(|k| {
-            let parts: Vec<&str> = k.split(separator).collect();
-            (1..parts.len()).map(move |n| parts.get(..n).map_or_default(|p| p.join(separator)))
-        })
+        .flat_map(|k| k.match_indices(separator).filter_map(|(at, _)| k.get(..at)))
         .collect();
-    let bases: HashSet<String> = defined
+    let bases: HashSet<&str> = defined
         .iter()
-        .filter_map(|k| plural_suffix(k).map(|(b, _)| b.to_owned()))
+        .filter_map(|k| plural_suffix(k).map(|(b, _)| b))
         .collect();
-    let mut suffixes: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for full in &defined {
+    let mut suffixes: HashMap<&str, Vec<&str>> = HashMap::new();
+    let mut ordered: Vec<&String> = defined.iter().collect();
+    ordered.sort_unstable();
+    for full in ordered {
         for (at, _) in full.match_indices(separator) {
             if let Some(tail) = full.get(at + separator.len()..) {
                 suffixes.entry(tail).or_default().push(full);
@@ -1309,55 +1314,71 @@ fn check_usage(
             .iter()
             .any(|k| defined.contains(*k) || parents.contains(*k) || bases.contains(*k))
     };
-    let mut matched_any = false;
-    let mut used: HashSet<String> = HashSet::new();
-    let mut prefixes: HashSet<String> = HashSet::new();
-    for usage in &usages {
-        let names = std::iter::once(&usage.key).chain(usage.alternatives.iter());
-        if usage.dynamic {
-            prefixes.extend(names.filter(|n| !n.is_empty()).cloned());
-            continue;
-        }
-        let mut found = false;
-        let leaf_only = usage.soft && usage.unbound;
-        for name in names {
-            let plain = name.split_once(':').map_or(name.as_str(), |(_, rest)| rest);
-            let hit = if leaf_only {
-                defined.contains(name.as_str()) || defined.contains(plain)
-            } else {
-                resolves(name)
-            };
-            if hit {
-                found = true;
-                _ = used.insert(name.clone());
-                if let Some((_, rest)) = name.split_once(':') {
-                    _ = used.insert(rest.to_owned());
+    let outcomes: Vec<Resolution<'_>> = usages
+        .par_iter()
+        .map(|usage| {
+            let names = std::iter::once(&usage.key).chain(usage.alternatives.iter());
+            if usage.dynamic {
+                return Resolution::Prefixes(
+                    names
+                        .filter(|n| !n.is_empty())
+                        .map(String::as_str)
+                        .collect(),
+                );
+            }
+            let mut used = Vec::new();
+            let leaf_only = usage.soft && usage.unbound;
+            for name in names {
+                let plain = name.split_once(':').map_or(name.as_str(), |(_, rest)| rest);
+                let hit = if leaf_only {
+                    defined.contains(name.as_str()) || defined.contains(plain)
+                } else {
+                    resolves(name)
+                };
+                if hit {
+                    used.push(name.as_str());
+                    if let Some((_, rest)) = name.split_once(':') {
+                        used.push(rest);
+                    }
                 }
             }
-        }
-        if !found
-            && usage.unbound
-            && let Some(fulls) = suffixes.get(usage.key.as_str())
-        {
-            found = true;
-            used.extend(fulls.iter().map(|f| (*f).to_owned()));
-        }
-        if usage.soft {
-            continue;
-        }
-        if found {
-            matched_any = true;
-        } else if looks_like_key(&usage.key, separator) {
-            sink.emit_at(
-                "undefined-key",
-                &usage.rel,
-                usage.line,
-                (usage.column, usage.column + usage.key.chars().count()),
-                format!(
-                    "`{}` is used here but not defined in any source locale",
-                    usage.key
-                ),
-            );
+            if used.is_empty()
+                && usage.unbound
+                && let Some(fulls) = suffixes.get(usage.key.as_str())
+            {
+                used.extend(fulls.iter().copied());
+            }
+            if !used.is_empty() || usage.soft {
+                Resolution::Used(used, !usage.soft)
+            } else {
+                Resolution::Undefined(usage)
+            }
+        })
+        .collect();
+    let mut matched_any = false;
+    let mut used: HashSet<&str> = HashSet::new();
+    let mut prefixes: HashSet<&str> = HashSet::new();
+    for resolution in outcomes {
+        match resolution {
+            Resolution::Prefixes(names) => prefixes.extend(names),
+            Resolution::Used(names, hard) => {
+                matched_any |= hard && !names.is_empty();
+                used.extend(names);
+            }
+            Resolution::Undefined(usage) => {
+                if looks_like_key(&usage.key, separator) {
+                    sink.emit_at(
+                        "undefined-key",
+                        &usage.rel,
+                        usage.line,
+                        (usage.column, usage.column + usage.key.chars().count()),
+                        format!(
+                            "`{}` is used here but not defined in any source locale",
+                            usage.key
+                        ),
+                    );
+                }
+            }
         }
     }
     if !matched_any {
@@ -1373,18 +1394,18 @@ fn check_usage(
                 format!("{ns}{separator}{key}"),
                 format!("{ns}:{key}"),
             ];
-            let base = plural_suffix(key).map(|(b, _)| b.to_owned());
+            let base = plural_suffix(key).map(|(b, _)| b);
             let is_used = names.iter().any(|n| {
-                used.contains(n)
+                used.contains(n.as_str())
                     || n.match_indices(separator)
                         .any(|(at, _)| n.get(..at).is_some_and(|parent| used.contains(parent)))
                     || n.char_indices()
                         .map(|(at, c)| at + c.len_utf8())
                         .any(|end| n.get(..end).is_some_and(|p| prefixes.contains(p)))
-            }) || base.as_ref().is_some_and(|b| {
+            }) || base.is_some_and(|b| {
                 used.contains(b)
-                    || used.contains(&format!("{ns}{separator}{b}"))
-                    || used.contains(&format!("{ns}:{b}"))
+                    || used.contains(format!("{ns}{separator}{b}").as_str())
+                    || used.contains(format!("{ns}:{b}").as_str())
             });
             !is_used && !ignore.is_match(key)
         })
