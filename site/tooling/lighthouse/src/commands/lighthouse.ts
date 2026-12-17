@@ -134,8 +134,8 @@ try {
         const key = `${site.domain}${route}`;
         runs.set(key, [...(runs.get(key) ?? []), { formFactor, lhr }]);
         completed += 1;
-        console.log(
-          `[${completed}/${total}] ${site.domain}${route} ${formFactor}: ${categories.map((category) => score(categoryOf(lhr, category).score).replaceAll("*", "")).join(" / ")}`,
+        process.stdout.write(
+          `[${completed}/${total}] ${site.domain}${route} ${formFactor}: ${categories.map((category) => score(categoryOf(lhr, category).score).replaceAll("*", "")).join(" / ")}\n`,
         );
       }
     }),
@@ -232,9 +232,11 @@ writeFileSync(
   `${JSON.stringify({ id: runId, sites: siteNames, pages: pageCount, formFactors, failed: failed.length, minimumScore: options.minimumScore, belowTarget }, null, 2)}\n`,
 );
 writeFileSync(join(reportsDirectory, "README.md"), runIndex(reportsDirectory));
-console.log(
-  `Audited ${pageCount} pages on ${siteNames} in ${Math.round((performance.now() - startedAt) / 1000)}s.`,
+process.stdout.write(
+  [
+    `Audited ${pageCount} pages on ${siteNames} in ${Math.round((performance.now() - startedAt) / 1000)}s.`,
+    `Report ${runId}: ${join(outputDirectory, "README.md")}`,
+    `All reports: ${join(reportsDirectory, "README.md")}`,
+    `Research: ${join(outputDirectory, "research.json")}`,
+  ].join("\n") + "\n",
 );
-console.log(`Report ${runId}: ${join(outputDirectory, "README.md")}`);
-console.log(`All reports: ${join(reportsDirectory, "README.md")}`);
-console.log(`Research: ${join(outputDirectory, "research.json")}`);
