@@ -125,6 +125,7 @@ pub(crate) struct Extract {
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub(crate) struct AgentDef {
+    #[schemars(with = "Option<Vec<String>>")]
     pub(crate) command: Vec<String>,
     #[serde(default)]
     pub(crate) stdin: bool,

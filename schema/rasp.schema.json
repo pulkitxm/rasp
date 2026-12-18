@@ -1851,7 +1851,10 @@
           ]
         },
         "tasks": {
-          "type": "array",
+          "type": [
+            "array",
+            "null"
+          ],
           "items": {
             "type": "string"
           }
@@ -1870,10 +1873,7 @@
             "null"
           ]
         }
-      },
-      "required": [
-        "tasks"
-      ]
+      }
     },
     "EnvConfig": {
       "type": "object",
@@ -2480,7 +2480,10 @@
       "additionalProperties": false,
       "properties": {
         "command": {
-          "type": "array",
+          "type": [
+            "array",
+            "null"
+          ],
           "items": {
             "type": "string"
           }
@@ -2489,10 +2492,7 @@
           "type": "boolean",
           "default": false
         }
-      },
-      "required": [
-        "command"
-      ]
+      }
     },
     "AuditConfig": {
       "type": "object",

@@ -326,3 +326,28 @@ fn accepted_spellings_validate_like_the_config_parser() {
     );
     assert_clean(dir.path(), "rasp.toml", "accepted spellings");
 }
+
+#[test]
+fn child_configs_may_leave_out_keys_they_inherit() {
+    let root = "[tasks.build]\nrun = \"true\"\n[tasks.publish]\nrun = \"true\"\n[pipelines.release]\ntasks = [\"build\", \"publish\"]\n[i18n.translate.agents.mine]\ncommand = [\"translate\"]\n";
+    let child =
+        "[pipelines.release]\nfail_fast = false\n[i18n.translate.agents.mine]\nstdin = true\n";
+    let dir = project(&[("rasp.toml", root), ("pkg/rasp.toml", child)]);
+    let loaded = rasp(&dir.path().join("pkg"), &["tasks"]);
+    assert_eq!(loaded.status.code(), Some(0), "{}", text(&loaded.stderr));
+    assert_clean(dir.path(), "pkg/rasp.toml", "child config");
+
+    let alone = project(&[("rasp.toml", child)]);
+    let rejected = rasp(alone.path(), &["tasks"]);
+    assert_eq!(
+        rejected.status.code(),
+        Some(2),
+        "{}",
+        text(&rejected.stdout)
+    );
+    assert!(
+        text(&rejected.stderr).contains("missing field"),
+        "{}",
+        text(&rejected.stderr)
+    );
+}
