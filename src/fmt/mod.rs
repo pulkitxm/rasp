@@ -1,6 +1,6 @@
 #[cfg(feature = "js")]
 mod biome;
-mod depth;
+pub(crate) mod depth;
 pub(crate) mod discover;
 #[cfg(feature = "markup")]
 mod markup;
@@ -247,7 +247,8 @@ fn depth_syntax(kind: Kind, path: &Path) -> Option<depth::Syntax> {
             ),
         },
         Group::Svelte => depth::Syntax::Markup { expressions: true },
-        Group::Python | Group::External => return None,
+        Group::Python => depth::Syntax::Python,
+        Group::External => return None,
     })
 }
 

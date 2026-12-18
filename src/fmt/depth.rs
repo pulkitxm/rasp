@@ -9,6 +9,7 @@ pub(crate) enum Syntax {
     Graphql,
     Markdown,
     Markup { expressions: bool },
+    Python,
 }
 
 pub(crate) fn nesting(text: &str, syntax: Syntax) -> usize {
@@ -20,6 +21,7 @@ pub(crate) fn nesting(text: &str, syntax: Syntax) -> usize {
         Syntax::Yaml => yaml(text),
         Syntax::Markdown => markdown(text),
         Syntax::Markup { expressions } => Markup::new(expressions).scan(bytes, 0),
+        Syntax::Python => python(bytes),
     }
 }
 
@@ -38,6 +40,7 @@ fn for_language(info: &str) -> Option<Syntax> {
         "toml" => Syntax::Toml,
         "graphql" | "gql" => Syntax::Graphql,
         "md" | "markdown" => Syntax::Markdown,
+        "py" | "python" => Syntax::Python,
         "html" | "vue" | "svelte" | "astro" => Syntax::Markup {
             expressions: name != "html",
         },
@@ -197,6 +200,76 @@ fn yaml(text: &str) -> usize {
             block_scalar = Some(width);
         }
         deepest = deepest.max(level + markers + line_flow.max(flow));
+    }
+    deepest
+}
+
+fn is_word_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_' || byte >= 0x80
+}
+
+fn python(bytes: &[u8]) -> usize {
+    let mut indents = Indents(vec![0]);
+    let mut level = 0;
+    let mut brackets = 0_usize;
+    let mut chain = 0_usize;
+    let mut deepest = 0_usize;
+    let mut index = 0;
+    let mut line_start = true;
+    while let Some(&byte) = bytes.get(index) {
+        if std::mem::take(&mut line_start) && brackets == 0 {
+            let width = bytes
+                .iter()
+                .skip(index)
+                .take_while(|c| matches!(c, b' ' | b'\t'))
+                .count();
+            if !matches!(bytes.get(index + width), None | Some(b'\n' | b'\r' | b'#')) {
+                level = indents.level(width);
+                chain = 0;
+            }
+        }
+        let before = index.checked_sub(1).and_then(|at| bytes.get(at)).copied();
+        let next = bytes.get(index + 1).copied();
+        index = match byte {
+            b'\n' => {
+                line_start = true;
+                index + 1
+            }
+            b'\\' => index + 2,
+            b'#' => line_end(bytes, index),
+            b'"' | b'\'' => skip_quoted(bytes, index),
+            b'(' | b'[' | b'{' => {
+                brackets += 1;
+                index + 1
+            }
+            b')' | b']' | b'}' => {
+                brackets = brackets.saturating_sub(1);
+                index + 1
+            }
+            b',' | b';' => {
+                chain = 0;
+                index + 1
+            }
+            b'.' if next.is_some_and(|c| c.is_ascii_alphabetic() || c == b'_')
+                && !before.is_some_and(|c| c.is_ascii_digit()) =>
+            {
+                chain += 1;
+                index + 1
+            }
+            _ if is_word_byte(byte) => {
+                let length = bytes
+                    .iter()
+                    .skip(index)
+                    .take_while(|c| is_word_byte(**c))
+                    .count();
+                if bytes.get(index..index + length) == Some(b"lambda") {
+                    chain += 1;
+                }
+                index + length
+            }
+            _ => index + 1,
+        };
+        deepest = deepest.max(level + brackets + chain);
     }
     deepest
 }
@@ -416,10 +489,10 @@ impl Markup {
                 b'{' if self.expressions => {
                     let block = next;
                     let (inner, end) = Script::new(bytes, index, true).run(true);
+                    deepest = deepest.max(self.open.len() + inner);
                     if block == Some(b'#') {
                         self.open.push("{#".to_owned());
                     }
-                    deepest = deepest.max(self.open.len() + inner);
                     end
                 }
                 _ => index + 1,
@@ -561,6 +634,7 @@ enum Frame {
         head: bool,
         chains: [usize; CHAINS],
         saved_statement: usize,
+        assigned: bool,
     },
     Template,
     JsxTag,
@@ -620,6 +694,7 @@ impl<'b> Script<'b> {
             head,
             chains: [0; CHAINS],
             saved_statement: 0,
+            assigned: false,
         }
     }
 
@@ -640,9 +715,13 @@ impl<'b> Script<'b> {
         if let Some(Frame::Code {
             chains,
             saved_statement,
+            assigned,
             ..
         }) = self.frames.last_mut()
         {
+            if which.contains(&ASSIGN) {
+                *assigned = false;
+            }
             for &chain in which {
                 if let Some(count) = chains.get_mut(chain) {
                     if chain == STATEMENT && *count > 0 {
@@ -652,6 +731,13 @@ impl<'b> Script<'b> {
                     *count = 0;
                 }
             }
+        }
+    }
+
+    fn assigned_before(&mut self) -> bool {
+        match self.frames.last_mut() {
+            Some(Frame::Code { assigned, .. }) => std::mem::replace(assigned, true),
+            _ => false,
         }
     }
 
@@ -977,7 +1063,9 @@ impl<'b> Script<'b> {
             b'=' => {
                 self.index += 1;
                 self.clear(&[UNARY, MEMBER, ANGLE]);
-                self.bump(ASSIGN);
+                if self.assigned_before() {
+                    self.bump(ASSIGN);
+                }
                 self.operator();
             }
             b'.' if next == Some(b'.') => {

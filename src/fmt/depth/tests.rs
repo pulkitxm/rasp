@@ -9,6 +9,16 @@ fn lines(count: usize, line: &str) -> String {
     format!("{line}\n").repeat(count)
 }
 
+fn indented(count: usize, unit: &str, line: &str) -> String {
+    (0..count).fold(String::new(), |mut text, level| {
+        text.push_str(&unit.repeat(level));
+        text.push_str(line);
+        text.push('\n');
+        text
+    }) + &unit.repeat(count)
+        + "pass\n"
+}
+
 #[test]
 fn one_level_per_construct_in_every_syntax() {
     let n = 37;
@@ -45,7 +55,7 @@ fn one_level_per_construct_in_every_syntax() {
         (format!("x = {}1;\n", "a => ".repeat(n)), JS),
         (format!("x = {}a;\n", "!".repeat(n)), JS),
         (format!("x = {}a;\n", "- ".repeat(n)), JS),
-        (format!("{}1;\n", "a = ".repeat(n)), JS),
+        (format!("{}1;\n", "a = ".repeat(n + 1)), JS),
         (format!("x = a{};\n", ".b".repeat(n)), JS),
         (format!("x = a{};\n", "()".repeat(n)), JS),
         (format!("x = {}A;\n", "new ".repeat(n)), JS),
@@ -67,6 +77,14 @@ fn one_level_per_construct_in_every_syntax() {
             format!("x = `${{{}1{}}}`;\n", "[".repeat(n), "]".repeat(n)),
             JS,
         ),
+        (
+            format!("x = {}1{}\n", "[".repeat(n), "]".repeat(n)),
+            Syntax::Python,
+        ),
+        (indented(n, "    ", "if a:"), Syntax::Python),
+        (indented(n, "\t", "for a in b:"), Syntax::Python),
+        (format!("x = {}1\n", "lambda: ".repeat(n)), Syntax::Python),
+        (format!("x = a{}\n", ".b".repeat(n)), Syntax::Python),
     ];
     for (text, syntax) in cases {
         let found = nesting(&text, syntax);
@@ -120,7 +138,15 @@ fn ordinary_files_stay_shallow() {
         3000,
         "- name: x (y\n  run: echo \"[\" # {\n  text: |\n      [[[\n        (((",
     );
+    let python = format!(
+        "def f(\n        a,\n            b,\n):\n    \"\"\"Docs with ((( and [[[.\n\n        more\n    \"\"\"\n{}",
+        lines(
+            3000,
+            "    x = call(a, b)  # (((\n    y = 1.5 + a.b + f'{c}'\n    z = (\n  1\n    )"
+        )
+    );
     let cases = [
+        (python, Syntax::Python),
         (changelog, Syntax::Markdown),
         (api, Syntax::Markdown),
         (fence, Syntax::Markdown),
