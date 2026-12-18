@@ -200,6 +200,7 @@ fn files_nested_too_deep_are_errors_and_the_rest_still_formats() {
     let text = printed(&output);
     assert_eq!(output.status.code(), Some(2), "{text}");
     assert!(!text.contains("overflowed"), "{text}");
+    assert!(text.contains("14 files could not be formatted"), "{text}");
     assert_reported_and_untouched(&root, &files, &text);
     assert_eq!(
         std::fs::read_to_string(root.join("messy.json")).unwrap(),
@@ -367,4 +368,23 @@ fn chains_that_overflowed_before_are_reported_without_aborting() {
             "{rel} not reported in {text}"
         );
     }
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn an_explicit_thread_count_is_capped_at_64() {
+    let (_dir, root) = project(&[("a.json", "{\"a\":1}\n".to_owned())]);
+    let output = Command::new("sh")
+        .arg("-c")
+        .arg(r#"ulimit -v 16000000 && exec "$0" fmt ."#)
+        .arg(env!("CARGO_BIN_EXE_rasp"))
+        .env("RAYON_NUM_THREADS", "100000")
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", printed(&output));
+    assert_eq!(
+        std::fs::read_to_string(root.join("a.json")).unwrap(),
+        "{ \"a\": 1 }\n"
+    );
 }

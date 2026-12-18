@@ -187,10 +187,9 @@ fn worker_threads() -> usize {
         .and_then(|threads| threads.parse::<usize>().ok())
         .filter(|&threads| threads > 0)
         .unwrap_or_else(|| {
-            std::thread::available_parallelism()
-                .map_or(1, std::num::NonZeroUsize::get)
-                .min(MAX_THREADS)
+            std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get)
         })
+        .min(MAX_THREADS)
 }
 
 static WORKERS: LazyLock<Result<rayon::ThreadPool, String>> = LazyLock::new(|| {
