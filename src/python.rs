@@ -192,11 +192,7 @@ pub(crate) fn formattable(user_args: &[OsString], overrides: &[String]) -> Resul
             let settings = resolver.resolve(file.path());
             let excluded = (settings.file_resolver.force_exclude || !file.is_root())
                 && match_exclusion(file.path(), file.file_name(), &settings.formatter.exclude);
-            !excluded
-                && file
-                    .path()
-                    .extension()
-                    .is_some_and(|ext| ext == "py" || ext == "pyi")
+            !excluded && file.path().extension().is_none_or(|ext| ext != "toml")
         })
         .map(|file| file.path().to_path_buf())
         .collect();
@@ -204,9 +200,11 @@ pub(crate) fn formattable(user_args: &[OsString], overrides: &[String]) -> Resul
         candidates
             .par_iter()
             .map(|path| {
-                std::fs::read_to_string(path).is_ok_and(|text| {
-                    depth::nesting(&text, depth::Syntax::Python) > depth::MAX_NESTING
-                })
+                path.extension()
+                    .is_some_and(|ext| ext == "py" || ext == "pyi")
+                    && std::fs::read_to_string(path).is_ok_and(|text| {
+                        depth::nesting(&text, depth::Syntax::Python) > depth::MAX_NESTING
+                    })
             })
             .collect::<Vec<bool>>()
     })?;

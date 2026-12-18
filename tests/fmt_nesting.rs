@@ -211,6 +211,8 @@ fn python_files_nested_too_deep_are_skipped_and_the_rest_formats() {
         ("blocks.py", blocks.clone()),
         ("messy.py", "x=1\n".to_owned()),
     ]);
+    let latin1 = b"# Men\xfa\n\n```python\nx=1\n```\n";
+    std::fs::write(root.join("notes.md"), latin1).unwrap();
     let output = rasp(&root, &["fmt", "."]);
     let text = printed(&output);
     assert_eq!(output.status.code(), Some(2), "{text}");
@@ -232,6 +234,7 @@ fn python_files_nested_too_deep_are_skipped_and_the_rest_formats() {
         std::fs::read_to_string(root.join("messy.py")).unwrap(),
         "x = 1\n"
     );
+    assert_eq!(std::fs::read(root.join("notes.md")).unwrap(), latin1);
 
     let output = rasp(&root, &["fmt", "brackets.py"]);
     assert_eq!(output.status.code(), Some(2), "{}", printed(&output));
