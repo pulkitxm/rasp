@@ -29,74 +29,154 @@ mod checker {
 
     use super::RULE;
 
-    struct Speller<'s> {
-        engine: typos_cli::policy::ConfigEngine<'s>,
-        root: PathBuf,
-        explicit: Vec<PathBuf>,
+    type Policy<'a> = typos_cli::policy::Policy<'a, 'a, 'a>;
+
+    struct Start {
+        dir: PathBuf,
+        file: Option<PathBuf>,
         excludes: ignore::gitignore::Gitignore,
         ignore_hidden: bool,
+    }
+
+    impl Start {
+        fn skips(&self, path: &Path) -> bool {
+            let Ok(rel) = path.strip_prefix(&self.dir) else {
+                return false;
+            };
+            let parts: Vec<_> = rel.components().collect();
+            let mut current = self.dir.clone();
+            parts.iter().enumerate().any(|(index, part)| {
+                current.push(part);
+                let hidden = part.as_os_str().to_string_lossy().starts_with('.');
+                (self.ignore_hidden && hidden)
+                    || self
+                        .excludes
+                        .matched(&current, index + 1 < parts.len())
+                        .is_ignore()
+            })
+        }
+    }
+
+    struct Speller<'s> {
+        engine: typos_cli::policy::ConfigEngine<'s>,
+        starts: Vec<Start>,
     }
 
     impl<'s> Speller<'s> {
         fn new(
             storage: &'s typos_cli::policy::ConfigStorage,
             root: &Path,
-            explicit: &[PathBuf],
+            paths: &[PathBuf],
         ) -> Result<Self> {
             let mut engine = typos_cli::policy::ConfigEngine::new(storage);
-            engine.init_dir(root)?;
-            let walk = engine.walk(root);
-            let mut excludes = ignore::gitignore::GitignoreBuilder::new(root);
-            for pattern in &walk.extend_exclude {
-                _ = excludes.add_line(None, pattern)?;
+            let explicit = if paths.is_empty() {
+                vec![root.to_path_buf()]
+            } else {
+                paths.to_vec()
+            };
+            let mut starts = Vec::with_capacity(explicit.len());
+            for path in explicit {
+                let (dir, file) = if path.is_file() {
+                    let dir = path
+                        .parent()
+                        .map_or_else(|| path.clone(), Path::to_path_buf);
+                    (dir, Some(path))
+                } else {
+                    (path, None)
+                };
+                engine.init_dir(&dir)?;
+                let walk = engine.walk(&dir);
+                let anchor = if dir.starts_with(root) { root } else { &dir };
+                let mut excludes = ignore::gitignore::GitignoreBuilder::new(anchor);
+                for pattern in &walk.extend_exclude {
+                    _ = excludes.add_line(None, pattern)?;
+                }
+                starts.push(Start {
+                    excludes: excludes.build()?,
+                    ignore_hidden: walk.ignore_hidden(),
+                    dir,
+                    file,
+                });
             }
-            let excludes = excludes.build()?;
-            let ignore_hidden = walk.ignore_hidden();
-            Ok(Self {
-                engine,
-                root: root.to_path_buf(),
-                explicit: explicit.to_vec(),
-                excludes,
-                ignore_hidden,
-            })
+            Ok(Self { engine, starts })
         }
 
-        fn policy(&self, path: &Path) -> Option<typos_cli::policy::Policy<'_, '_, '_>> {
-            let name = path.file_name()?.to_str()?;
-            if typos_cli::config::SUPPORTED_FILE_NAMES.contains(&name) {
-                return None;
-            }
-            if !path.starts_with(&self.root) {
-                return Some(typos_cli::policy::Policy::new());
-            }
-            if !self.explicit.iter().any(|start| start == path)
-                && (self.hidden(path)
-                    || self
-                        .excludes
-                        .matched_path_or_any_parents(path, false)
-                        .is_ignore())
+        fn policy(&self, path: &Path) -> Option<(Policy<'_>, bool)> {
+            let name = path.file_name()?;
+            if typos_cli::config::SUPPORTED_FILE_NAMES
+                .iter()
+                .any(|config| name == *config)
             {
                 return None;
             }
-            Some(self.engine.policy(path))
-        }
-
-        fn hidden(&self, path: &Path) -> bool {
-            let base = self
-                .explicit
+            if self
+                .starts
                 .iter()
-                .filter(|start| path.starts_with(start))
-                .max_by_key(|start| start.components().count())
-                .unwrap_or(&self.root);
-            self.ignore_hidden
-                && path.strip_prefix(base).is_ok_and(|rel| {
-                    rel.components()
-                        .any(|part| part.as_os_str().to_string_lossy().starts_with('.'))
-                })
+                .any(|start| start.file.as_deref() == Some(path))
+            {
+                return Some((self.engine.policy(path), true));
+            }
+            let Some(start) = self
+                .starts
+                .iter()
+                .filter(|start| start.file.is_none() && path.starts_with(&start.dir))
+                .max_by_key(|start| start.dir.components().count())
+            else {
+                return Some((Policy::new(), false));
+            };
+            (!start.skips(path)).then(|| (self.engine.policy(path), false))
         }
     }
 
-    fn find(text: &str, policy: &typos_cli::policy::Policy<'_, '_, '_>) -> Vec<Finding> {
+    struct Source {
+        text: String,
+        lossless: bool,
+    }
+
+    fn read(path: &Path, explicit: bool, policy: &Policy<'_>) -> Option<Source> {
+        use content_inspector::ContentType;
+
+        let bytes = std::fs::read(path).ok()?;
+        match content_inspector::inspect(&bytes) {
+            ContentType::UTF_8 | ContentType::UTF_8_BOM => Some(utf8(bytes)),
+            ContentType::UTF_16LE => utf16(encoding_rs::UTF_16LE, &bytes),
+            ContentType::UTF_16BE => utf16(encoding_rs::UTF_16BE, &bytes),
+            ContentType::BINARY | ContentType::UTF_32LE | ContentType::UTF_32BE => {
+                (explicit || policy.binary).then(|| utf8(bytes))
+            }
+        }
+    }
+
+    fn utf8(bytes: Vec<u8>) -> Source {
+        match String::from_utf8(bytes) {
+            Ok(text) => Source {
+                text,
+                lossless: true,
+            },
+            Err(error) => {
+                let bytes = error.into_bytes();
+                let mut text = String::with_capacity(bytes.len());
+                for chunk in bytes.utf8_chunks() {
+                    text.push_str(chunk.valid());
+                    text.extend(std::iter::repeat_n('?', chunk.invalid().len()));
+                }
+                Source {
+                    text,
+                    lossless: false,
+                }
+            }
+        }
+    }
+
+    fn utf16(encoding: &'static encoding_rs::Encoding, bytes: &[u8]) -> Option<Source> {
+        let (text, had_errors) = encoding.decode_with_bom_removal(bytes);
+        (!had_errors).then(|| Source {
+            text: text.into_owned(),
+            lossless: false,
+        })
+    }
+
+    fn find(text: &str, policy: &Policy<'_>) -> Vec<Finding> {
         let ignored: Vec<std::ops::Range<usize>> = policy
             .ignore
             .iter()
@@ -143,7 +223,7 @@ mod checker {
         }
     }
 
-    fn file_name_typos(path: &Path, policy: &typos_cli::policy::Policy<'_, '_, '_>) -> Vec<String> {
+    fn file_name_typos(path: &Path, policy: &Policy<'_>) -> Vec<String> {
         if !policy.check_filenames {
             return Vec::new();
         }
@@ -174,7 +254,9 @@ mod checker {
                 }
                 let rel = engine::relative(request.root, path);
                 let level = plan.engine_level(RULE, &rel);
-                let Some(policy) = speller.policy(path).filter(|_| level != Severity::Off) else {
+                let Some((policy, explicit)) =
+                    speller.policy(path).filter(|_| level != Severity::Off)
+                else {
                     return Vec::new();
                 };
                 let mut diagnostics: Vec<Diagnostic> = file_name_typos(path, &policy)
@@ -192,16 +274,21 @@ mod checker {
                         fixable: false,
                     })
                     .collect();
-                let text = if policy.check_files {
-                    engine::read_source(path, &rel)
+                let source = if policy.check_files {
+                    read(path, explicit, &policy)
                 } else {
                     None
                 };
-                let Some(mut text) = text else {
+                let Some(Source { mut text, lossless }) = source else {
                     return diagnostics;
                 };
                 let mut found = find(&text, &policy);
-                if request.fix {
+                if !lossless {
+                    for finding in &mut found {
+                        finding.fix = None;
+                    }
+                }
+                if request.fix && lossless {
                     let edits: Vec<_> = found.iter().filter_map(|f| f.fix.clone()).collect();
                     let count = edits.len();
                     if let Some(updated) = engine::apply_fixes(&text, edits)

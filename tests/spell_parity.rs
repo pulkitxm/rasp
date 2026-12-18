@@ -90,9 +90,49 @@ fn rasp_findings(dir: &Path, args: &[&str]) -> BTreeSet<(String, usize, String)>
         .collect()
 }
 
-fn typos_findings(binary: &Path, dir: &Path) -> BTreeSet<(String, usize, String)> {
+fn edge_cases() -> tempfile::TempDir {
+    let the = misspelled(&["t", "eh"]);
+    let dir = project(&[
+        (
+            "_typos.toml",
+            "[files]\nextend-exclude = [\"vendor/\"]\n".to_owned(),
+        ),
+        ("vendor/lib.txt", format!("{the}\n")),
+        (
+            "pkg/_typos.toml",
+            format!("[default.extend-words]\n{the} = \"{the}\"\n"),
+        ),
+        ("pkg/a.txt", format!("{the}\n")),
+        ("ui/__snapshots__/view.snap", format!("{the}\n")),
+        ("app.min.js", format!("var a=\"{the}\";\n")),
+    ]);
+    let utf16: Vec<u8> = [0xFF, 0xFE]
+        .into_iter()
+        .chain(
+            format!("{the} end\n")
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes),
+        )
+        .collect();
+    std::fs::write(dir.path().join("utf16.txt"), utf16).unwrap();
+    let latin1: Vec<u8> = [b"ca".as_slice(), b"f\xe9 "]
+        .concat()
+        .into_iter()
+        .chain(format!("{the}\n").into_bytes())
+        .collect();
+    std::fs::write(dir.path().join("latin1.txt"), latin1).unwrap();
+    let blob: Vec<u8> = [0, 0, 0]
+        .into_iter()
+        .chain(format!("{the}\n").into_bytes())
+        .collect();
+    std::fs::write(dir.path().join("blob.bin"), blob).unwrap();
+    dir
+}
+
+fn typos_findings(binary: &Path, dir: &Path, args: &[&str]) -> BTreeSet<(String, usize, String)> {
     let output = Command::new(binary)
         .args(["--format", "json"])
+        .args(args)
         .current_dir(dir)
         .output()
         .unwrap();
@@ -164,8 +204,65 @@ fn rasp_spell_matches_typos() {
         ("package-lock.json", format!("{{\"{the}\": 1}}\n")),
     ]);
     for dir in [configured(), plain] {
-        let expected = typos_findings(&binary, dir.path());
+        let expected = typos_findings(&binary, dir.path(), &[]);
         assert!(!expected.is_empty(), "the fixture has typos");
         assert_eq!(rasp_findings(dir.path(), &[]), expected);
     }
+    let edges = edge_cases();
+    for args in [&[][..], &["pkg"], &["vendor"], &["blob.bin"]] {
+        assert_eq!(
+            rasp_findings(edges.path(), args),
+            typos_findings(&binary, edges.path(), args),
+            "rasp spell {args:?}"
+        );
+    }
+}
+
+#[test]
+fn rasp_spell_follows_typos_for_paths_encodings_and_binaries() {
+    let dir = edge_cases();
+    let the = misspelled(&["t", "eh"]);
+    let found = |path: &str| (path.to_owned(), 1, the.clone());
+    let expected: BTreeSet<_> = [
+        found("app.min.js"),
+        ("latin1.txt".to_owned(), 1, misspelled(&["ca", "f"])),
+        found("latin1.txt"),
+        found("pkg/a.txt"),
+        found("ui/__snapshots__/view.snap"),
+        found("utf16.txt"),
+    ]
+    .into();
+    assert_eq!(rasp_findings(dir.path(), &[]), expected);
+    assert_eq!(
+        rasp_findings(dir.path(), &["pkg"]),
+        BTreeSet::new(),
+        "the config next to a path argument applies"
+    );
+    assert_eq!(
+        rasp_findings(dir.path(), &["vendor"]),
+        [found("vendor/lib.txt")].into(),
+        "extend-exclude does not apply to a directory named on the command line"
+    );
+    assert_eq!(
+        rasp_findings(dir.path(), &["blob.bin"]),
+        [found("blob.bin")].into(),
+        "a binary file named on the command line is checked"
+    );
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn rasp_spell_checks_files_whose_names_are_not_utf8() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let the = misspelled(&["t", "eh"]);
+    let dir = project(&[]);
+    let name = std::ffi::OsStr::from_bytes(b"notes-\xff.txt");
+    std::fs::write(dir.path().join(name), format!("{the}\n")).unwrap();
+    let found = rasp_findings(dir.path(), &[]);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found
+            .iter()
+            .all(|(_, line, word)| *line == 1 && *word == the)
+    );
 }
