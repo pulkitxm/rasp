@@ -240,23 +240,22 @@ impl Cache {
     }
 
     pub(crate) fn clean(&self) -> Result<bool> {
-        let mut removed = false;
-        for name in ["runs", "outputs", ".gitignore"] {
-            let path = self.dir.join(name);
-            let gone = if path.is_dir() {
+        let Ok(entries) = std::fs::read_dir(&self.dir) else {
+            return Ok(false);
+        };
+        for entry in entries {
+            let path = entry?.path();
+            if path.file_name().is_some_and(|name| name == "results") {
+                continue;
+            }
+            if path.is_dir() {
                 std::fs::remove_dir_all(&path)
             } else {
                 std::fs::remove_file(&path)
-            };
-            match gone {
-                Ok(()) => removed = true,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => {
-                    return Err(error).with_context(|| format!("cannot remove {}", path.display()));
-                }
             }
+            .with_context(|| format!("cannot remove {}", path.display()))?;
         }
         drop(std::fs::remove_dir(&self.dir));
-        Ok(removed)
+        Ok(true)
     }
 }
