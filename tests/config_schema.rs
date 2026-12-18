@@ -133,14 +133,14 @@ fn js_string(source: &str) -> Option<String> {
     None
 }
 
-fn code_blocks(file: &Path, page: &str) -> Vec<String> {
-    if file.extension().is_some_and(|ext| ext == "ts") {
-        return page
-            .split("code:")
-            .skip(1)
-            .filter_map(|chunk| js_string(chunk.trim_start()))
-            .collect();
-    }
+fn string_fields(page: &str, field: &str) -> Vec<String> {
+    page.split(field)
+        .skip(1)
+        .filter_map(|chunk| js_string(chunk.trim_start()))
+        .collect()
+}
+
+fn pre_blocks(page: &str) -> Vec<String> {
     page.split("<pre><code>")
         .skip(1)
         .filter_map(|chunk| {
@@ -153,43 +153,134 @@ fn code_blocks(file: &Path, page: &str) -> Vec<String> {
         .collect()
 }
 
-fn config_keys() -> Vec<String> {
-    let schema: Value = serde_json::from_str(
-        &std::fs::read_to_string(repo().join("schema/rasp.schema.json")).unwrap(),
-    )
-    .unwrap();
-    schema["properties"]
-        .as_object()
-        .unwrap()
-        .keys()
-        .cloned()
+fn code_blocks(relative: &str, page: &str) -> Vec<String> {
+    let mut blocks = string_fields(page, "optionExample:");
+    if relative != "site/src/data/rules.ts" {
+        blocks.extend(string_fields(page, "code:"));
+    }
+    if relative.ends_with(".astro") {
+        blocks.extend(pre_blocks(page));
+    }
+    blocks
+        .into_iter()
+        .map(|block| block.replace("${rule.id}", "no-em-dash"))
         .collect()
 }
 
-fn doc_examples() -> Vec<(String, String)> {
+const OTHER_FILES: &[&str] = &["[tool.", "[package.", "[mcp_servers.", "[sqruff]"];
+
+fn first_line(block: &str) -> Option<&str> {
+    block
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && !line.starts_with('#'))
+}
+
+fn looks_like_toml(block: &str) -> bool {
+    let Some(line) = first_line(block) else {
+        return false;
+    };
+    let is_header = line.starts_with('[')
+        && line.ends_with(']')
+        && line
+            .chars()
+            .nth(1)
+            .is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, '[' | '"' | '\'' | '_'));
+    let is_key = line.split_once(" = ").is_some_and(|(key, _)| {
+        !key.is_empty()
+            && key
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '"' | '\''))
+    });
+    is_header || is_key
+}
+
+fn file_parts(block: &str) -> Vec<(Option<String>, String)> {
+    let mut parts: Vec<(Option<String>, String)> = vec![(None, String::new())];
+    for line in block.lines() {
+        let named = line
+            .strip_prefix("# ")
+            .and_then(|rest| rest.split_whitespace().next())
+            .filter(|word| word.ends_with(".toml"));
+        if let Some(name) = named {
+            parts.push((Some(name.to_owned()), String::new()));
+            continue;
+        }
+        if let Some((_, text)) = parts.last_mut() {
+            text.push_str(line);
+            text.push('\n');
+        }
+    }
+    parts
+        .into_iter()
+        .filter(|(name, text)| name.is_some() || !text.trim().is_empty())
+        .collect()
+}
+
+fn is_rasp_toml(name: Option<&str>, text: &str) -> bool {
+    match name {
+        Some(path) => {
+            let file = path.rsplit('/').next().unwrap_or(path);
+            file == "rasp.toml" || file == ".rasp.toml"
+        }
+        None => {
+            looks_like_toml(text)
+                && !first_line(text)
+                    .is_some_and(|line| OTHER_FILES.iter().any(|other| line.starts_with(other)))
+        }
+    }
+}
+
+fn doc_examples() -> Vec<(String, String, String)> {
     let mut files = Vec::new();
     site_files(&repo().join("site/src"), &mut files);
     files.sort();
-    let keys = config_keys();
     let mut examples = Vec::new();
     for file in files {
+        let relative = file
+            .strip_prefix(repo())
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
         let page = std::fs::read_to_string(&file).unwrap();
-        for (index, block) in code_blocks(&file, &page).into_iter().enumerate() {
-            let is_rasp_toml = block
-                .parse::<toml::Table>()
-                .is_ok_and(|table| !table.is_empty() && table.keys().all(|key| keys.contains(key)));
-            if is_rasp_toml {
-                let origin = format!(
-                    "{} block {}",
-                    file.strip_prefix(repo()).unwrap().display(),
-                    index + 1
-                );
-                examples.push((origin, block));
+        for (index, block) in code_blocks(&relative, &page).into_iter().enumerate() {
+            for (name, text) in file_parts(&block) {
+                if is_rasp_toml(name.as_deref(), &text) {
+                    let origin = format!("{relative} block {}", index + 1);
+                    examples.push((relative.clone(), origin, text));
+                }
             }
         }
     }
     examples
 }
+
+const EXAMPLES_PER_PAGE: &[(&str, usize)] = &[
+    ("site/src/data/guides/audit.ts", 1),
+    ("site/src/data/guides/check.ts", 2),
+    ("site/src/data/guides/deadcode.ts", 1),
+    ("site/src/data/guides/env.ts", 3),
+    ("site/src/data/guides/fmt.ts", 2),
+    ("site/src/data/guides/hook.ts", 1),
+    ("site/src/data/guides/hooks.ts", 1),
+    ("site/src/data/guides/i18n.ts", 1),
+    ("site/src/data/guides/lint.ts", 2),
+    ("site/src/data/guides/loc.ts", 1),
+    ("site/src/data/guides/run.ts", 1),
+    ("site/src/data/guides/schema.ts", 2),
+    ("site/src/data/guides/spell.ts", 3),
+    ("site/src/data/rules.ts", 4),
+    ("site/src/pages/docs/agents.astro", 2),
+    ("site/src/pages/docs/configuration.astro", 8),
+    ("site/src/pages/docs/env.astro", 3),
+    ("site/src/pages/docs/hooks.astro", 6),
+    ("site/src/pages/docs/index.astro", 1),
+    ("site/src/pages/docs/languages.astro", 8),
+    ("site/src/pages/docs/monorepos.astro", 3),
+    ("site/src/pages/docs/rules/[id].astro", 2),
+    ("site/src/pages/docs/rules/index.astro", 1),
+    ("site/src/pages/docs/schemas.astro", 5),
+];
 
 #[test]
 fn committed_schema_matches_the_generated_one() {
@@ -215,10 +306,16 @@ fn repository_configs_validate_cleanly() {
 #[test]
 fn every_documented_rasp_toml_example_validates() {
     let examples = doc_examples();
-    assert!(examples.len() >= 20, "found only {}", examples.len());
-    for (origin, example) in examples {
-        let dir = project(&[("rasp.toml", &example)]);
-        assert_clean(dir.path(), "rasp.toml", &origin);
+    let mut counts = std::collections::BTreeMap::new();
+    for (page, _, _) in &examples {
+        *counts.entry(page.as_str()).or_insert(0_usize) += 1;
+    }
+    let expected: std::collections::BTreeMap<&str, usize> =
+        EXAMPLES_PER_PAGE.iter().copied().collect();
+    assert_eq!(counts, expected, "rasp.toml examples per page");
+    for (_, origin, example) in &examples {
+        let dir = project(&[("rasp.toml", example)]);
+        assert_clean(dir.path(), "rasp.toml", origin);
     }
 }
 
