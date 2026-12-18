@@ -413,17 +413,25 @@ impl Loader {
         validator: &'i jsonschema::Validator<F>,
         documents: &'i [Value],
         node: impl Fn(&'i Value) -> F::Node<'i>,
-    ) -> Vec<(usize, String, String)> {
+    ) -> Vec<(usize, String, String, String)> {
         documents
             .iter()
             .enumerate()
             .flat_map(|(number, document)| {
                 validator.iter_errors(node(document)).map(move |error| {
-                    (
-                        number,
-                        error.instance_path().to_string(),
-                        self.message(source, &error),
-                    )
+                    let pointer = error.instance_path().to_string();
+                    let at = match error.kind() {
+                        jsonschema::error::ValidationErrorKind::AdditionalProperties {
+                            unexpected,
+                        } => unexpected.first().map_or_else(
+                            || pointer.clone(),
+                            |key| {
+                                format!("{pointer}/{}", key.replace('~', "~0").replace('/', "~1"))
+                            },
+                        ),
+                        _ => pointer.clone(),
+                    };
+                    (number, pointer, at, self.message(source, &error))
                 })
             })
             .collect()
@@ -834,8 +842,8 @@ fn check_file(
                 continue;
             }
         };
-        for (number, pointer, message) in reported {
-            let line = locate::line(&text, &pointer, syntax, number);
+        for (number, pointer, at, message) in reported {
+            let line = locate::line(&text, &at, syntax, number);
             let at = if pointer.is_empty() {
                 "/".to_owned()
             } else {

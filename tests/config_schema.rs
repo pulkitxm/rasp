@@ -331,7 +331,7 @@ fn misspelled_keys_and_wrong_types_are_reported_with_their_path() {
         ),
         (
             "[agents]\nautofx = true\n",
-            "schema pkg/rasp.toml:1 /agents: Additional properties are not allowed ('autofx' was unexpected)",
+            "schema pkg/rasp.toml:2 /agents: Additional properties are not allowed ('autofx' was unexpected)",
         ),
         (
             "[rules]\nno-em-dash = \"warning\"\n",
