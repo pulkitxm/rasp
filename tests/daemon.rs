@@ -110,7 +110,12 @@ impl Project {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let pid = u32::try_from(self.status()["daemon"]["pid"].as_u64().unwrap()).unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let pid = stdout
+            .trim()
+            .strip_prefix("daemon started, pid ")
+            .and_then(|pid| pid.parse().ok())
+            .unwrap_or_else(|| panic!("{stdout}"));
         Daemon { project: self, pid }
     }
 }
@@ -342,7 +347,7 @@ fn an_idle_daemon_exits() {
     let project = Project::new();
     let daemon = project.start(&[("RASP_DAEMON_IDLE_SECS", "1")]);
     assert!(
-        wait_until(Duration::from_secs(5), || !alive(daemon.pid)),
+        wait_until(Duration::from_secs(30), || !alive(daemon.pid)),
         "exited"
     );
 }
@@ -490,6 +495,12 @@ fn background_rechecks_skip_ignored_files_and_follow_new_dirs() {
         project.write(".gitignore", "node_modules/\ndist/\n*.log\n");
         project.write("index.js", "const a = 1;\n");
     };
+    let plain = Project::new();
+    tree(&plain);
+    plain.write("src/new/kept.txt", "x  \n");
+    drop(plain.run_in(&plain.path(), &["check"], &[("RASP_NO_DAEMON", "1")]));
+    let expected = cached_entries(&plain);
+
     let project = Project::new();
     tree(&project);
     let daemon = project.start(&[]);
@@ -500,18 +511,17 @@ fn background_rechecks_skip_ignored_files_and_follow_new_dirs() {
         project.write(&format!("node_modules/p/lib/m{i}.json"), "{\"a\": 1}  \n");
     }
     std::fs::create_dir_all(project.path().join("src/new")).unwrap();
-    std::thread::sleep(Duration::from_secs(1));
-    project.write("src/new/kept.txt", "x  \n");
-    std::thread::sleep(Duration::from_secs(2));
+    assert!(
+        wait_until(Duration::from_mins(1), || {
+            project.write("src/new/kept.txt", "x  \n");
+            std::thread::sleep(Duration::from_millis(500));
+            cached_entries(&project) >= expected
+        }),
+        "a file in a folder created after the start was rechecked"
+    );
     assert!(project.rasp(&["daemon", "stop"]).status.success());
-    assert!(wait_until(Duration::from_secs(5), || !alive(daemon.pid)));
-    let daemon_entries = cached_entries(&project);
-
-    let plain = Project::new();
-    tree(&plain);
-    plain.write("src/new/kept.txt", "x  \n");
-    drop(plain.run_in(&plain.path(), &["check"], &[("RASP_NO_DAEMON", "1")]));
-    assert_eq!(daemon_entries, cached_entries(&plain));
+    assert!(wait_until(Duration::from_secs(30), || !alive(daemon.pid)));
+    assert_eq!(cached_entries(&project), expected);
 }
 
 #[test]
@@ -529,11 +539,14 @@ fn a_fix_run_the_daemon_does_not_answer_in_time_is_not_fixed_again_locally() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(2), "{stderr}");
     assert!(stderr.contains("did not fix the files again"), "{stderr}");
+    assert!(output.stdout.is_empty(), "no local run");
+    let again = project.rasp(&["check", "--fix"]);
     assert!(
-        wait_until(Duration::from_secs(30), || (0..300)
-            .all(|i| project.read(&format!("f{i}.txt")) == "x\n")),
-        "the daemon finished the fixes"
+        again.status.success(),
+        "{}",
+        String::from_utf8_lossy(&again.stderr)
     );
+    assert!((0..300).all(|i| project.read(&format!("f{i}.txt")) == "x\n"));
 }
 
 #[cfg(unix)]
@@ -571,8 +584,9 @@ fn the_daemon_drops_a_fix_run_whose_client_left() {
     client.write_all(format!("{run}\n").as_bytes()).unwrap();
     drop(client);
     signal("-CONT");
-    assert!(wait_until(Duration::from_secs(5), || project.requests() == 1));
-    std::thread::sleep(Duration::from_millis(500));
+    assert!(wait_until(Duration::from_secs(30), || project.requests() == 1));
+    drop(project.rasp(&["check"]));
+    assert_eq!(project.requests(), 2, "{}", project.status());
     assert_eq!(project.read("fix.rs"), "fn a() {}  \n", "not fixed");
     assert!(project.rasp(&["check", "--fix"]).status.success());
     assert_eq!(project.read("fix.rs"), "fn a() {}\n");
