@@ -34,7 +34,7 @@ fn key_pattern(key: &str, syntax: Syntax) -> Option<Regex> {
         Syntax::Json | Syntax::Json5 => format!(r#"["']?{escaped}["']?\s*:"#),
         Syntax::Yaml => format!(r#"(?m)^[ \t-]*["']?{escaped}["']?[ \t]*:"#),
         Syntax::Toml => format!(
-            r#"(?m)(^[ \t]*["']?{escaped}["']?[ \t]*=|^[ \t]*\[\[?[^\]]*\b{escaped}["']?\]\]?|[{{,]\s*["']?{escaped}["']?\s*=)"#
+            r#"(?m)(^[ \t]*["']?{escaped}["']?[ \t]*=|^[ \t]*\[\[?[ \t]*(?:[^\]\n]*\.[ \t]*)?["']?{escaped}["']?[ \t]*[.\]]|[{{,]\s*["']?{escaped}["']?\s*=)"#
         ),
     };
     Regex::new(&pattern).ok()
@@ -56,7 +56,9 @@ pub(crate) fn line(text: &str, pointer: &str, syntax: Syntax, document: usize) -
         };
         cursor += hit.start();
         found = cursor;
-        cursor += hit.len();
+        if syntax != Syntax::Toml || !hit.as_str().trim_start().starts_with('[') {
+            cursor += hit.len();
+        }
     }
     text.get(..found)
         .map_or(1, |before| before.matches('\n').count() + 1)
@@ -74,6 +76,17 @@ mod tests {
         assert_eq!(line(yaml, "/services/0/port", Syntax::Yaml, 0), 4, "yaml");
         let toml = "name = 'x'\n[db]\nport = 0\n";
         assert_eq!(line(toml, "/db/port", Syntax::Toml, 0), 3, "toml");
+        let dotted = "[a]\nx = 1\n[audit.web]\nruns = 'x'\n[[hooks.pre-commit.commands]]\nrun = 'make'\nglob = 3\n";
+        assert_eq!(
+            line(dotted, "/audit/web/runs", Syntax::Toml, 0),
+            4,
+            "dotted header"
+        );
+        assert_eq!(
+            line(dotted, "/hooks/pre-commit/commands/0/glob", Syntax::Toml, 0),
+            7,
+            "array of tables"
+        );
         assert_eq!(line(json, "", Syntax::Json, 0), 1, "root");
     }
 }

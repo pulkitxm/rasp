@@ -71,5 +71,7 @@ autofix = true</code></pre>
 TOKEN = "fixture-not-a-real-key"</code></pre>
 
   <h2>Editor support</h2>
-  <p><code>rasp schema</code> prints a JSON Schema for <code>rasp.toml</code>. A typed schema for editors is <span class="badge coming">coming</span>.</p>
+  <p><code>rasp schema</code> prints the JSON Schema for <code>rasp.toml</code>, generated from the same types rasp reads the file with, so it accepts exactly the keys and values rasp does. <code>rasp schema validate</code> checks every <code>rasp.toml</code> and <code>.rasp.toml</code> against it and reports each problem with its key path, such as <code>/agents: Additional properties are not allowed ('autofx' was unexpected)</code>.</p>
+  <p>The schema is published at <code>https://raw.githubusercontent.com/pulkitxm/rasp/main/schema/rasp.schema.json</code>. Point a TOML language server such as Taplo or Even Better TOML at it with a comment on the first line of <code>rasp.toml</code>:</p>
+  <pre><code>#:schema https://raw.githubusercontent.com/pulkitxm/rasp/main/schema/rasp.schema.json</code></pre>
 </Docs>

@@ -13,6 +13,7 @@ rasp schema validate --offline --format sarif</code></pre>
   <ol>
     <li><code>--schema PATH_OR_URL</code> applies one schema to every file given.</li>
     <li><code>[[schema.mappings]]</code> and <code>[[schema.rules]]</code> in <code>rasp.toml</code>, matched by glob.</li>
+    <li>rasp's own schema, printed by <code>rasp schema</code>, for every <code>rasp.toml</code> and <code>.rasp.toml</code>.</li>
     <li>The file itself: a top-level <code>"$schema"</code> key in JSON, YAML or TOML, a <code># yaml-language-server: $schema=...</code> comment in YAML, or a <code>#:schema ...</code> comment in TOML. Relative paths resolve from the file. Turn this off with <code>discover = false</code>.</li>
     <li>The SchemaStore catalog, when <code>catalog</code> is set: its <code>fileMatch</code> globs pick a schema for files nothing else covers.</li>
   </ol>

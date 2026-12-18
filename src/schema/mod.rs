@@ -155,6 +155,7 @@ impl Syntax {
 enum Source {
     Location(String),
     Rule(usize),
+    Rasp,
 }
 
 #[derive(Debug, Clone)]
@@ -407,6 +408,7 @@ impl Loader {
         match source {
             Source::Rule(index) => self.rules.get(*index).cloned(),
             Source::Location(location) => self.fetcher.value(location).ok(),
+            Source::Rasp => Some(crate::config::schema()),
         }
     }
 
@@ -448,6 +450,7 @@ impl Loader {
     fn build(&self, source: &Source) -> Compiled {
         let (schema, base) = match source {
             Source::Rule(index) => (self.rules.get(*index).cloned().ok_or("missing rule")?, None),
+            Source::Rasp => (crate::config::schema(), None),
             Source::Location(location) => {
                 let schema = self.fetcher.value(location).map_err(|e| format!("{e:#}"))?;
                 let base = if is_remote(location) || location.starts_with("file://") {
@@ -711,6 +714,18 @@ fn check_file(
             return (!assigned.is_empty(), found);
         }
     };
+    let file_name = path
+        .file_name()
+        .map_or_default(|n| n.to_string_lossy().into_owned());
+    if forced.is_none()
+        && assigned.is_empty()
+        && crate::config::FILE_NAMES.contains(&file_name.as_str())
+    {
+        assigned.push(Assigned {
+            source: Source::Rasp,
+            label: "rasp schema".to_owned(),
+        });
+    }
     if forced.is_none() && discover && assigned.is_empty() {
         let base_dir = path.parent().unwrap_or(path);
         if let Some(reference) =
@@ -724,9 +739,6 @@ fn check_file(
         }
     }
     if assigned.is_empty() {
-        let file_name = path
-            .file_name()
-            .map_or_default(|n| n.to_string_lossy().into_owned());
         for (include, exclude, url, name) in &matchers.catalog {
             let hit = |m: &GlobMatcher| m.is_match(relative) || m.is_match(&file_name);
             if include.iter().any(hit) && !exclude.iter().any(hit) {
