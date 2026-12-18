@@ -573,3 +573,18 @@ fn the_daemon_drops_a_fix_run_whose_client_left() {
     assert!(project.rasp(&["check", "--fix"]).status.success());
     assert_eq!(project.read("fix.rs"), "fn a() {}\n");
 }
+
+#[cfg(unix)]
+#[test]
+fn the_daemon_exits_when_its_project_is_deleted() {
+    let project = Project::new();
+    let daemon = project.start(&[]);
+    let pid = daemon.pid;
+    std::mem::forget(daemon);
+    std::fs::remove_dir_all(project.path()).unwrap();
+    let exited = wait_until(Duration::from_secs(5), || !alive(pid));
+    if !exited {
+        kill(pid);
+    }
+    assert!(exited);
+}

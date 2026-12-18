@@ -574,7 +574,7 @@ fn tick(shared: &Shared) -> ! {
     let mut saved = Instant::now();
     loop {
         std::thread::sleep(TICK);
-        if gone(&shared.paths) {
+        if gone(&shared.paths) || !shared.root.is_dir() {
             shutdown(shared, false);
         }
         if lock(&shared.last_request).elapsed() >= idle {

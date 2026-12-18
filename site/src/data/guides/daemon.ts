@@ -17,7 +17,7 @@ const guide: CommandGuide = {
           list: [
             "`rasp daemon stop`, which saves the cache first.",
             "`rasp cache clean`, which stops this project's daemon before it deletes anything, and `rasp cache clean --all`, which stops every project's daemon. Nothing is written back afterwards.",
-            "When its lock file or its socket is deleted by anything else. It then exits without saving.",
+            "When its lock file, its socket or the project folder is deleted by anything else. It then exits without saving.",
             "After 30 minutes without a `rasp check` or `rasp spell` run. It saves the cache first.",
           ],
         },
