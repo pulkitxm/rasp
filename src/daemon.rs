@@ -693,6 +693,9 @@ fn watch(shared: &Arc<Shared>) -> bool {
     drop(std::thread::spawn(move || {
         for event in receiver {
             let Ok(event) = event else { continue };
+            if !changes_files(event.kind) {
+                continue;
+            }
             let created = matches!(event.kind, notify::EventKind::Create(_));
             let mut found = Vec::new();
             for path in event.paths {
@@ -709,6 +712,20 @@ fn watch(shared: &Arc<Shared>) -> bool {
         }
     }));
     true
+}
+
+const fn changes_files(kind: notify::EventKind) -> bool {
+    use notify::EventKind;
+    use notify::event::ModifyKind;
+    matches!(
+        kind,
+        EventKind::Any
+            | EventKind::Create(_)
+            | EventKind::Remove(_)
+            | EventKind::Modify(
+                ModifyKind::Any | ModifyKind::Data(_) | ModifyKind::Name(_) | ModifyKind::Other
+            )
+    )
 }
 
 fn watch_new_dir(watcher: &Mutex<notify::RecommendedWatcher>, dir: &Path) -> Vec<PathBuf> {

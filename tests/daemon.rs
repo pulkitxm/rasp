@@ -435,3 +435,41 @@ fn start_reports_why_the_daemon_failed() {
     assert!(stderr.contains("cannot remove"), "{stderr}");
     assert!(started.elapsed() < Duration::from_secs(5), "did not wait");
 }
+
+#[test]
+fn the_daemon_goes_idle_after_a_cold_run_and_stops_promptly() {
+    let project = Project::new();
+    project.write(".gitignore", "dist/\n");
+    project.write("_typos.toml", "[default]\n");
+    project.write("package.json", "{\"name\": \"shop\"}\n");
+    for dir in ["src", "src/models", "test", "docs"] {
+        project.write(&format!("{dir}/.gitignore"), "*.tmp\n");
+        for index in 0..5 {
+            project.write(
+                &format!("{dir}/file{index}.ts"),
+                &format!("export const value{index} = {index};\n"),
+            );
+        }
+    }
+    let daemon = project.start(&[]);
+    drop(project.rules(&["check"]));
+    drop(project.rules(&["spell"]));
+    std::thread::sleep(Duration::from_secs(1));
+    #[cfg(target_os = "linux")]
+    {
+        let ticks = || {
+            let stat = std::fs::read_to_string(format!("/proc/{}/stat", daemon.pid)).unwrap();
+            let fields: Vec<&str> = stat.rsplit_once(") ").unwrap().1.split(' ').collect();
+            fields[11].parse::<u64>().unwrap() + fields[12].parse::<u64>().unwrap()
+        };
+        let before = ticks();
+        std::thread::sleep(Duration::from_secs(2));
+        let used = ticks() - before;
+        assert!(used < 20, "busy while idle: {used} ticks in 2s");
+    }
+    assert!(project.rasp(&["daemon", "stop"]).status.success());
+    assert!(
+        wait_until(Duration::from_secs(1), || !alive(daemon.pid)),
+        "stopped promptly"
+    );
+}
