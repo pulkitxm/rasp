@@ -71,7 +71,7 @@ const guide: CommandGuide = {
       blocks: [
         {
           defs: [
-            ["`RASP_CACHE_DIR`", "Moves both caches. The task cache uses the directory itself and resolves a relative value from the project root. The result cache uses its `results` subdirectory, with one directory per project, and resolves a relative value from the directory you run rasp in. Cleaning one never deletes the other."],
+            ["`RASP_CACHE_DIR`", "Moves both caches. The task cache uses the directory itself and the result cache its `results` subdirectory, with one directory per project. A relative value is resolved from the project root, and a cache directory inside the project is never checked. Cleaning one never deletes the other."],
             ["`RASP_NO_CACHE`", "Any value other than empty or `0` turns the per-file result cache off for that command."],
           ],
         },

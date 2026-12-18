@@ -39,7 +39,7 @@ rasp check src/payments`}</code></pre>
   <ul>
     <li><code>rasp check</code>: the findings for each file. Files over the <a href="/docs/rules/max-file-size/"><code>max-file-size</code></a> budget are never read or cached; they are reported from their size alone.</li>
     <li><code>rasp spell</code>: the misspellings in each file.</li>
-    <li><code>rasp fmt</code>: whether each file is already formatted, for the languages rasp formats in process. Files formatted by a downloaded or toolchain tool, and runs with <code>--range</code>, are not cached.</li>
+    <li><code>rasp fmt</code>: whether each file is already formatted, for the languages rasp formats in process, except Python. Python files, files formatted by a downloaded or toolchain tool, and runs with <code>--range</code> are not cached yet.</li>
     <li><code>rasp i18n check</code>: the keys each source file uses, for the usage checks.</li>
   </ul>
 
@@ -62,7 +62,7 @@ rasp check src/payments`}</code></pre>
     <dt><code>RASP_NO_CACHE=1</code></dt>
     <dd>Run without the result cache. Nothing is read from it or written to it.</dd>
     <dt><code>RASP_CACHE_DIR=/path</code></dt>
-    <dd>Store results in <code>/path/results</code> instead, for example on a faster disk. The task cache moves to <code>/path</code> itself.</dd>
+    <dd>Store results in <code>/path/results</code> instead, for example on a faster disk. The task cache moves to <code>/path</code> itself. A relative path is resolved from the project root, wherever you run rasp, and a cache directory inside the project is never checked.</dd>
   </dl>
   <p>If the cache directory cannot be written, rasp runs normally and only loses the speedup.</p>
   <div class="callout"><p>The result cache does not help in CI when rasp is installed fresh in each job. A new install has a new modification time, which counts as a new build, so every stored result is ignored. Cache <code>.rasp/cache</code> for the <a href="#the-task-cache">task cache</a> instead.</p></div>
@@ -102,10 +102,8 @@ rasp check src/payments`}</code></pre>
     <dd>Results are keyed by content and configuration, so this should not happen. If you suspect it, run the command with <code>RASP_NO_CACHE=1</code> to compare, then <code>rasp cache clean</code>, and please report it.</dd>
     <dt>The first run after an upgrade is slow</dt>
     <dd>Expected. A new binary starts with an empty cache.</dd>
-    <dt>The same project starts cold from a differently spelled path</dt>
-    <dd>The project folder is named after the project root exactly as the operating system reports it. On case-insensitive file systems, the default on macOS and Windows, <code>~/Code/app</code> and <code>~/code/app</code> are the same directory but get separate caches. Open the project with one spelling.</dd>
     <dt>Windows and restored timestamps</dt>
-    <dd>Windows does not expose a change time to rasp, so the stamp there is the size, the modification and creation times and the file index. A tool that rewrites a file in place, keeps its size and restores its modification time can hide that edit until the content is hashed again. Run <code>rasp cache clean</code> after such a tool.</dd>
+    <dd>Windows does not expose a change time to rasp, so the stamp there is the size, the modification and creation times and the file index. A tool that rewrites a file in place, keeps its size and restores its modification time can hide that edit until the file changes again. Run <code>rasp cache clean</code> after such a tool.</dd>
     <dt>The cache folder grows</dt>
     <dd>Each project you run rasp in gets a folder. <code>rasp cache stats --all</code> shows them, <code>rasp cache clean</code> removes the folders of projects that are gone, and <code>rasp cache clean --all</code> removes every project's results.</dd>
   </dl>
