@@ -473,3 +473,67 @@ fn the_daemon_goes_idle_after_a_cold_run_and_stops_promptly() {
         "stopped promptly"
     );
 }
+
+#[test]
+fn a_fix_run_the_daemon_does_not_answer_in_time_is_not_fixed_again_locally() {
+    let project = Project::new();
+    for i in 0..300 {
+        project.write(&format!("f{i}.txt"), "x  \n");
+    }
+    let _daemon = project.start(&[]);
+    let output = project.run_in(
+        &project.path(),
+        &["check", "--fix"],
+        &[("RASP_DAEMON_TIMEOUT_MS", "1")],
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("did not fix the files again"), "{stderr}");
+    assert!(
+        wait_until(Duration::from_secs(30), || (0..300)
+            .all(|i| project.read(&format!("f{i}.txt")) == "x\n")),
+        "the daemon finished the fixes"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn the_daemon_drops_a_fix_run_whose_client_left() {
+    let project = Project::new();
+    project.write("fix.rs", "fn a() {}  \n");
+    let daemon = project.start(&[]);
+    let status = project.status();
+    let socket = status["socket"].as_str().unwrap().to_owned();
+    let run = json!({
+        "op": "run",
+        "build": status["daemon"]["build"],
+        "job": {
+            "tool": "Check",
+            "start": project.path(),
+            "config": null,
+            "paths": [],
+            "only": null,
+            "fix": true,
+            "rules": [],
+        },
+    });
+    let signal = |name: &str| {
+        assert!(
+            Command::new("kill")
+                .args([name, &daemon.pid.to_string()])
+                .status()
+                .unwrap()
+                .success()
+        );
+    };
+    signal("-STOP");
+    let mut client = std::os::unix::net::UnixStream::connect(&socket).unwrap();
+    client.write_all(format!("{run}\n").as_bytes()).unwrap();
+    drop(client);
+    signal("-CONT");
+    assert!(wait_until(Duration::from_secs(5), || project.requests() == 1));
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(project.read("fix.rs"), "fn a() {}  \n", "not fixed");
+    assert!(project.rasp(&["check", "--fix"]).status.success());
+    assert_eq!(project.read("fix.rs"), "fn a() {}\n");
+}

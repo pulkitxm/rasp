@@ -590,7 +590,7 @@ fn diagnose(args: &CheckArgs, label: &str, run: Engine) -> Result<ExitCode> {
     };
     let start = std::env::current_dir()?.canonicalize()?;
     let outcome =
-        match crate::daemon::remote(&scope.root, &start, args.config.as_deref(), tool, &request) {
+        match crate::daemon::remote(&scope.root, &start, args.config.as_deref(), tool, &request)? {
             Some(outcome) => outcome,
             None => run(&request, &|done| spinner.files(done))?,
         };

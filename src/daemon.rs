@@ -234,17 +234,19 @@ pub(crate) fn remote(
     config: Option<&Path>,
     tool: Tool,
     request: &Request<'_>,
-) -> Option<Outcome> {
+) -> Result<Option<Outcome>> {
     if disabled() || crate::cache::disabled() {
-        return None;
+        return Ok(None);
     }
-    let paths = Paths::of(root).ok()?;
+    let Ok(paths) = Paths::of(root) else {
+        return Ok(None);
+    };
     if !paths.running() {
-        return None;
+        return Ok(None);
     }
     let timeout = run_timeout();
-    if ping(&paths, PING_TIMEOUT.min(timeout))?.build != build() {
-        return None;
+    if ping(&paths, PING_TIMEOUT).is_none_or(|status| status.build != build()) {
+        return Ok(None);
     }
     let message = Message::Run {
         build: build(),
@@ -262,8 +264,12 @@ pub(crate) fn remote(
         },
     };
     match exchange(&paths, &message, timeout) {
-        Ok(Reply::Done(outcome)) => Some(*outcome),
-        _ => None,
+        Ok(Reply::Done(outcome)) => Ok(Some(*outcome)),
+        Err(error) if request.fix => Err(error.context(
+            "the daemon may still be applying these fixes, so rasp did not fix the files again; \
+             check them and rerun, or run `rasp daemon stop` first",
+        )),
+        _ => Ok(None),
     }
 }
 
@@ -592,6 +598,7 @@ fn tick(shared: &Shared) -> ! {
                 fix: false,
                 ..last
             },
+            None,
         ));
     }
 }
@@ -621,7 +628,7 @@ fn handle(shared: &Shared, stream: &Stream) {
                 *lock(&shared.last_request) = Instant::now();
                 _ = shared.requests.fetch_add(1, Ordering::Relaxed);
                 *lock(&shared.last) = Some(job.clone());
-                match run(shared, job) {
+                match run(shared, job, Some(stream)) {
                     Ok(outcome) => Reply::Done(Box::new(outcome)),
                     Err(error) => Reply::Failed {
                         message: format!("{error:#}"),
@@ -647,8 +654,11 @@ fn handle(shared: &Shared, stream: &Stream) {
     }
 }
 
-fn run(shared: &Shared, job: Job) -> Result<Outcome> {
+fn run(shared: &Shared, job: Job, client: Option<&Stream>) -> Result<Outcome> {
     let _guard = lock(&shared.run);
+    if job.fix && client.is_some_and(left) {
+        bail!("the client left before its fix run started");
+    }
     let loaded = crate::config::load(&job.start, job.config.as_deref())?;
     if loaded.root.canonicalize().unwrap_or(loaded.root) != shared.root {
         bail!("this request belongs to another project root");
@@ -665,6 +675,20 @@ fn run(shared: &Shared, job: Job) -> Result<Outcome> {
         Tool::Check => crate::engine::run(&request, &|_| {}),
         Tool::Spell => crate::spell::run(&request, &|_| {}),
     }
+}
+
+fn left(stream: &Stream) -> bool {
+    use std::io::Read as _;
+    if stream.set_nonblocking(true).is_err() {
+        return false;
+    }
+    let mut byte = [0_u8; 1];
+    let left = match (&*stream).read(&mut byte) {
+        Ok(read) => read == 0,
+        Err(error) => error.kind() != std::io::ErrorKind::WouldBlock,
+    };
+    drop(stream.set_nonblocking(false));
+    left
 }
 
 fn watch(shared: &Arc<Shared>) -> bool {
