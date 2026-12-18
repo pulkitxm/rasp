@@ -21,6 +21,7 @@ JS_BIN = TOOLS / "js" / "node_modules" / ".bin"
 PY_BIN = TOOLS / "py" / "bin"
 RESULTS = EVAL_DIR / "results"
 TIMEOUT = int(os.environ.get("RASP_EVAL_TIMEOUT", "600"))
+MAX_FILE_LIST_BYTES = 500_000
 
 JS_PACKAGES = {
     "prettier": ["prettier@3.10.3"],
@@ -265,10 +266,16 @@ def bench_repo(name, path, meta):
     scripts = Path(tempfile.mkdtemp(prefix="rasp-eval-scripts-", dir=CACHE))
     py_files = python_files(path) if info["py"] else []
     result["python_files"] = len(py_files)
+    listed = sum(len(shlex.quote(file)) + 1 for file in py_files)
+    if listed > MAX_FILE_LIST_BYTES:
+        result["skipped"] = {"fmt-python": f"{len(py_files)} Python files make a {listed:,} byte command line, over the {MAX_FILE_LIST_BYTES:,} byte limit"}
+        py_files = []
     try:
         measure_commands(result, commands(info, py_files, scripts), path)
     finally:
         shutil.rmtree(scripts, ignore_errors=True)
+    if "skipped" in result:
+        result["commands"]["fmt-python"] = {}
     return result
 
 
@@ -649,6 +656,9 @@ def render_markdown(summary, repos, title, intro, env):
             f"{fmt_x(row['min_speedup'])} to {fmt_x(row['max_speedup'])} | {fmt_s(row['total_rasp_s'])} | {fmt_s(row['total_tool_s'])} | "
             f"{fmt_x(row['median_rss_ratio'])} | {len(row['rasp_slower'])} | {row['failed_tool']} | {row['failed_rasp']} |"
         )
+    skipped = [(repo["name"], task, reason) for repo in repos for task, reason in repo.get("skipped", {}).items()]
+    if skipped:
+        lines += ["", "Skipped comparisons: " + "; ".join(f"`rasp {label(task)}` on {name} ({reason})" for name, task, reason in skipped) + "."]
     slow_rows = [(row, s) for row in summary["comparisons"] for s in row["rasp_slower"]]
     if slow_rows:
         lines += ["", "## Where rasp is slower", "", "| Command | Compared with | Repo | Speedup |", "| --- | --- | --- | --- |"]
@@ -710,7 +720,7 @@ def cmd_report(args):
     intro = [
         f"Measured on {env['cpu']} ({env['cores']} cores, {env['memory_gb']} GB RAM) with {env['rasp']} built in release mode and {env['hyperfine']}. Benchmarks ran one at a time; every tool used its default parallelism.",
         "",
-        "Every command runs from the repository root with the repository's own configuration where the tool finds one. ESLint uses a fixed config (`@eslint/js` recommended plus `typescript-eslint` recommended) because most repos' configs need plugins that are not installed. JS tools run only on repos that contain JS or TS, Python tools only on repos that contain Python. `rasp fmt --check` and `rasp lint` always cover every language they support, so on mixed repos they do more work than any single tool they are compared with. This matters most against ruff: ruff format and ruff check only touch Python, while rasp also formats the repo's Markdown, YAML, JSON and other files in the same run. So ruff format and Black are compared with `rasp fmt` on the same Python files: the `.py` and `.pyi` files `ruff check --show-files` lists, passed to all three tools (with `--force-exclude` for ruff and rasp) through a small `sh` script that execs the tool, so each pays the same wrapper cost. Their whole-repository runs are still measured for the simulated CI below. A tool that crashed or timed out on a repo is left out of that comparison and counted in the failure columns. When prettier or ESLint finished the run but exited 2 (a file it could not parse, or stale ESLint suppressions), its single timed run is kept. Commands that take 10 s or more are timed once; faster ones get a warmup and 3 to 10 hyperfine runs. Only speed and memory are compared here, not whether the outputs agree; formatter parity is measured separately on the fmt docs page.",
+        "Every command runs from the repository root with the repository's own configuration where the tool finds one. ESLint uses a fixed config (`@eslint/js` recommended plus `typescript-eslint` recommended) because most repos' configs need plugins that are not installed. JS tools run only on repos that contain JS or TS, Python tools only on repos that contain Python. `rasp fmt --check` and `rasp lint` always cover every language they support, so on mixed repos they do more work than any single tool they are compared with. This matters most against ruff: ruff format and ruff check only touch Python, while rasp also formats the repo's Markdown, YAML, JSON and other files in the same run. So ruff format and Black are compared with `rasp fmt` on the same Python files: the `.py` and `.pyi` files `ruff check --show-files` lists, passed to all three tools (with `--force-exclude` for ruff and rasp) through a small `sh` script that execs the tool, so each pays the same wrapper cost. Their whole-repository runs are still measured for the simulated CI below. A repo whose list would make a command line over 500 KB, which could pass the argument limit on macOS, is left out of this comparison and named under it. A tool that crashed or timed out on a repo is left out of that comparison and counted in the failure columns. When prettier or ESLint finished the run but exited 2 (a file it could not parse, or stale ESLint suppressions), its single timed run is kept. Commands that take 10 s or more are timed once; faster ones get a warmup and 3 to 10 hyperfine runs. Only speed and memory are compared here, not whether the outputs agree; formatter parity is measured separately on the fmt docs page.",
         "",
         "Regenerate with `python3 eval/run.py toolchain && python3 eval/run.py bench && python3 eval/run.py report`.",
     ]
