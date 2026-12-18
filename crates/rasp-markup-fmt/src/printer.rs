@@ -509,6 +509,15 @@ impl<'s> DocGen<'s> for Element<'s> {
             || state.in_svg)
             && ctx.is_whitespace_sensitive(tag_name);
         let is_empty = is_empty_element(&self.children, is_whitespace_sensitive);
+        let svelte_edges = ctx.language == Language::Svelte
+            && is_whitespace_sensitive
+            && matches!(
+                ctx.options.whitespace_sensitivity,
+                WhitespaceSensitivity::Css
+            )
+            && !tag_name.eq_ignore_ascii_case("title")
+            && !tag_name.eq_ignore_ascii_case("pre");
+        let edges_sensitive = is_whitespace_sensitive && !svelte_edges;
 
         let mut docs = Vec::with_capacity(5);
 
@@ -525,7 +534,7 @@ impl<'s> DocGen<'s> for Element<'s> {
                     docs.push(Doc::char('>'));
                     return Doc::list(docs).group();
                 }
-                if is_empty || !is_whitespace_sensitive {
+                if is_empty || !edges_sensitive {
                     docs.push(Doc::char('>'));
                 } else {
                     docs.push(Doc::line_or_nil().append(Doc::char('>')).group());
@@ -611,7 +620,7 @@ impl<'s> DocGen<'s> for Element<'s> {
                     docs.push(attrs.append(Doc::char('>')).group());
                 } else {
                     // for #16
-                    if is_whitespace_sensitive
+                    if edges_sensitive
                         && self.children.first().is_some_and(|child| {
                             if let NodeKind::Text(text_node) = &child.kind {
                                 !text_node.raw.starts_with(|c: char| c.is_ascii_whitespace())
@@ -658,6 +667,8 @@ impl<'s> DocGen<'s> for Element<'s> {
                     }]
                 ) {
             (Doc::nil(), Doc::nil())
+        } else if svelte_edges {
+            format_svelte_edge_ws(&self.children, !helpers::is_component(tag_name))
         } else if is_whitespace_sensitive {
             (
                 format_ws_sensitive_leading_ws(&self.children),
@@ -2689,6 +2700,44 @@ fn format_ws_sensitive_trailing_ws<'s>(children: &[Node<'s>]) -> Doc<'s> {
         Doc::nil()
     }
 }
+fn format_svelte_edge_ws<'s>(children: &[Node<'s>], inline: bool) -> (Doc<'s>, Doc<'s>) {
+    let first = match children.first() {
+        Some(Node {
+            kind: NodeKind::Text(text_node),
+            ..
+        }) => Some(text_node.raw),
+        _ => None,
+    };
+    let last = match children.last() {
+        Some(Node {
+            kind: NodeKind::Text(text_node),
+            ..
+        }) => Some(text_node.raw),
+        _ => None,
+    };
+    let starts_with_line_break = first.is_some_and(|raw| {
+        raw.trim_start_matches([' ', '\t'])
+            .starts_with(['\n', '\r'])
+    });
+    let starts_with_ws =
+        first.is_some_and(|raw| raw.starts_with(|c: char| c.is_ascii_whitespace()));
+    let ends_with_ws = last.is_some_and(|raw| raw.ends_with(|c: char| c.is_ascii_whitespace()));
+    if starts_with_line_break && children.len() > 1 && (!inline || ends_with_ws) {
+        return (Doc::hard_line(), Doc::hard_line());
+    }
+    let leading = if inline && starts_with_ws {
+        Doc::line_or_space()
+    } else {
+        Doc::line_or_nil()
+    };
+    let trailing = if inline && ends_with_ws {
+        Doc::line_or_space()
+    } else {
+        Doc::line_or_nil()
+    };
+    (leading, trailing)
+}
+
 fn format_ws_insensitive_leading_ws<'s>(children: &[Node<'s>]) -> Doc<'s> {
     match children.first() {
         Some(Node {
