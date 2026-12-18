@@ -109,6 +109,11 @@ fn entry(key: &str, def: &Value) -> String {
 
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-changed={SOURCE}");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
+        && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("gnu")
+    {
+        println!("cargo:rustc-link-arg-bins=-Wl,-z,pack-relative-relocs");
+    }
     let text = std::fs::read_to_string(SOURCE)?;
     let json: Value = serde_json::from_str(&text)?;
     let languages: BTreeMap<String, Value> = json
