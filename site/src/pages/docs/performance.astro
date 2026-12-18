@@ -67,6 +67,31 @@ rasp check src/payments`}</code></pre>
   <p>If the cache directory cannot be written, rasp runs normally and only loses the speedup.</p>
   <div class="callout"><p>The result cache does not help in CI when rasp is installed fresh in each job. A new install has a new modification time, which counts as a new build, so every stored result is ignored. Cache <code>.rasp/cache</code> for the <a href="#the-task-cache">task cache</a> instead.</p></div>
 
+  <h3 id="measurements">What to expect</h3>
+  <p>Measured with <a href="https://github.com/sharkdp/hyperfine">hyperfine</a> (2 warmup runs, 10 timed runs, mean and standard deviation) on four public repositories, on an 8-core Linux machine shared with other work, starting each benchmark only when the one-minute load average was below 1.5. Both binaries were release builds with thin LTO and 16 codegen units. <em>Before</em> is rasp just before the result cache and parallel lint engines, <em>first run</em> starts with an empty cache, and <em>repeat run</em> reuses the cache from the run before.</p>
+  <table>
+    <thead><tr><th>Repository</th><th>Command</th><th>Before</th><th>First run</th><th>Repeat run</th></tr></thead>
+    <tbody>
+      <tr><td>swr (346 files)</td><td><code>check</code></td><td>63 ± 32 ms</td><td>59 ± 27 ms</td><td>48 ± 29 ms</td></tr>
+      <tr><td></td><td><code>spell</code></td><td>180 ± 48 ms</td><td>189 ± 24 ms</td><td>129 ± 39 ms</td></tr>
+      <tr><td></td><td><code>fmt --check</code></td><td>150 ± 44 ms</td><td>128 ± 47 ms</td><td>138 ± 41 ms</td></tr>
+      <tr><td></td><td><code>lint</code></td><td>290 ± 23 ms</td><td>239 ± 44 ms</td><td>230 ± 38 ms</td></tr>
+      <tr><td>fastapi (3,303 files)</td><td><code>check</code></td><td>190 ± 28 ms</td><td>157 ± 44 ms</td><td>89 ± 34 ms</td></tr>
+      <tr><td></td><td><code>spell</code></td><td>320 ± 41 ms</td><td>367 ± 42 ms</td><td>173 ± 47 ms</td></tr>
+      <tr><td></td><td><code>fmt --check</code></td><td>499 ± 47 ms</td><td>487 ± 29 ms</td><td>469 ± 40 ms</td></tr>
+      <tr><td></td><td><code>lint</code></td><td>2.14 ± 0.08 s</td><td>1.97 ± 0.08 s</td><td>1.96 ± 0.14 s</td></tr>
+      <tr><td>ripgrep (231 files)</td><td><code>check</code></td><td>51 ± 25 ms</td><td>75 ± 25 ms</td><td>32 ± 17 ms</td></tr>
+      <tr><td></td><td><code>spell</code></td><td>220 ± 41 ms</td><td>217 ± 37 ms</td><td>120 ± 37 ms</td></tr>
+      <tr><td></td><td><code>fmt --check</code></td><td>1.83 ± 0.11 s</td><td>2.06 ± 0.19 s</td><td>2.02 ± 0.09 s</td></tr>
+      <tr><td></td><td><code>lint</code></td><td>8.32 ± 1.00 s</td><td>7.09 ± 0.35 s</td><td>7.60 ± 1.34 s</td></tr>
+      <tr><td>prometheus (1,797 files)</td><td><code>check</code></td><td>130 ± 39 ms</td><td>158 ± 47 ms</td><td>101 ± 3 ms</td></tr>
+      <tr><td></td><td><code>spell</code></td><td>2.40 ± 0.36 s</td><td>2.10 ± 0.25 s</td><td>302 ± 75 ms</td></tr>
+      <tr><td></td><td><code>fmt --check</code></td><td>4.81 ± 0.65 s</td><td>4.28 ± 0.21 s</td><td>3.93 ± 0.22 s</td></tr>
+      <tr><td></td><td><code>lint</code></td><td>3.97 ± 0.18 s</td><td>3.16 ± 0.21 s</td><td>3.14 ± 0.18 s</td></tr>
+    </tbody>
+  </table>
+  <p>Every command reported the same findings and exit code before and after: on a first run, on a repeat run and with <code>RASP_NO_CACHE=1</code>. The biggest gain is <code>rasp spell</code> on a large repository, about eight times faster on a repeat run. <code>rasp check</code> is already fast, so the cache mostly saves reading files. <code>rasp fmt</code> gains little where an external formatter such as rustfmt or gofmt does most of the work, because those files are not cached: on ripgrep, three more alternating rounds of <code>fmt --check</code> ranged from 1% faster to 10% slower than before, within the noise of a shared machine. <code>rasp lint</code> is not cached; its gain comes from running the lint engines in parallel. Timings under about 100 ms vary more from run to run than they differ between columns.</p>
+
   <h2 id="the-task-cache">The task cache</h2>
   <p><code>rasp run</code> caches whole tasks. Before a task runs, rasp hashes its definition, its input files, <code>rasp.toml</code> and the keys of the tasks it depends on. If a run with the same hash already passed, its output is replayed and its <code>outputs</code> are restored, and the task is reported as cached. The cache lives in <code>.rasp/cache</code> in the project, which <code>rasp init --ci github</code> adds to <code>.gitignore</code> and the GitHub Action saves between jobs.</p>
   <p>This is the layer that pays off in CI. <a href="/docs/pipelines/">Pipelines</a> explains inputs, outputs and the cache key, and <a href="/docs/ci/">CI</a> shows how to keep the cache between jobs.</p>
