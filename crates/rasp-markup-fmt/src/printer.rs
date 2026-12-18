@@ -667,6 +667,9 @@ impl<'s> DocGen<'s> for Element<'s> {
                     }]
                 ) {
             (Doc::nil(), Doc::nil())
+        } else if ctx.language == Language::Svelte && self.children.iter().any(forces_svelte_break)
+        {
+            (Doc::hard_line(), Doc::hard_line())
         } else if svelte_edges {
             format_svelte_edge_ws(&self.children, !helpers::is_component(tag_name))
         } else if is_whitespace_sensitive {
@@ -889,6 +892,7 @@ impl<'s> DocGen<'s> for Element<'s> {
             docs.push(Doc::line_or_space());
         } else {
             let should_not_indent = is_whitespace_sensitive
+                && ctx.language != Language::Svelte
                 && self.children.iter().all(|child| {
                     matches!(
                         &child.kind,
@@ -903,11 +907,11 @@ impl<'s> DocGen<'s> for Element<'s> {
             if !should_not_indent {
                 state.indent_level += 1;
             }
-            let children_doc = leading_ws.append(format_children_without_inserting_linebreak(
-                &self.children,
-                ctx,
-                &state,
-            ));
+            let children_doc = leading_ws.append(if ctx.language == Language::Svelte {
+                format_inline_children(&self.children, ctx, &state)
+            } else {
+                format_children_without_inserting_linebreak(&self.children, ctx, &state)
+            });
             if should_not_indent {
                 // This lets it format like this:
                 // ```
@@ -1413,6 +1417,8 @@ impl<'s> DocGen<'s> for Root<'s> {
         {
             format_children_with_inserting_linebreak(&self.children, ctx, state)
                 .append(Doc::hard_line())
+        } else if ctx.language == Language::Svelte {
+            format_inline_children(&self.children, ctx, state).append(Doc::hard_line())
         } else {
             format_children_without_inserting_linebreak(&self.children, ctx, state)
                 .append(Doc::hard_line())
@@ -1680,15 +1686,11 @@ impl<'s> DocGen<'s> for SvelteInterpolation<'s> {
         F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
     {
         Doc::char('{')
-            .append(Doc::line_or_nil())
             .concat(reflow_with_indent(
                 &ctx.format_expr(self.expr.0, false, self.expr.1),
                 true,
             ))
-            .nest(ctx.indent_width)
-            .append(Doc::line_or_nil())
             .append(Doc::char('}'))
-            .group()
     }
 }
 
@@ -2564,7 +2566,18 @@ fn format_children_without_inserting_linebreak<'s, F>(
 where
     F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
 {
-    let children_doc = Doc::list(
+    format_inline_children(children, ctx, state).group()
+}
+
+fn format_inline_children<'s, F>(
+    children: &[Node<'s>],
+    ctx: &mut Ctx<'s, F>,
+    state: &State<'s>,
+) -> Doc<'s>
+where
+    F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
+{
+    Doc::list(
         children
             .iter()
             .enumerate()
@@ -2586,7 +2599,7 @@ where
                                 0 => {
                                     let next = children.get(i + 1);
                                     if ctx.language == Language::Svelte
-                                        && next.is_some_and(is_svelte_tag)
+                                        && next.is_some_and(breaks_with_svelte_parent)
                                         || !is_prev_text_like
                                             && next.is_some_and(|next| {
                                                 !is_text_like(next, ctx.language)
@@ -2623,24 +2636,31 @@ where
                 },
             )
             .0,
-    );
-    if ctx.language == Language::Svelte {
-        children_doc
-    } else {
-        children_doc.group()
-    }
+    )
 }
 
-const fn is_svelte_tag(node: &Node) -> bool {
+const fn breaks_with_svelte_parent(node: &Node) -> bool {
     matches!(
         node.kind,
-        NodeKind::SvelteInterpolation(..)
-            | NodeKind::SvelteAtTag(..)
-            | NodeKind::SvelteAwaitBlock(..)
+        NodeKind::SvelteInterpolation(..) | NodeKind::SvelteAtTag(..) | NodeKind::Comment(..)
+    ) || is_svelte_block(node)
+}
+
+const fn is_svelte_block(node: &Node) -> bool {
+    matches!(
+        node.kind,
+        NodeKind::SvelteAwaitBlock(..)
             | NodeKind::SvelteEachBlock(..)
             | NodeKind::SvelteIfBlock(..)
             | NodeKind::SvelteKeyBlock(..)
             | NodeKind::SvelteSnippetBlock(..)
+    )
+}
+
+const fn forces_svelte_break(node: &Node) -> bool {
+    matches!(
+        node.kind,
+        NodeKind::SvelteEachBlock(..) | NodeKind::SvelteIfBlock(..) | NodeKind::SvelteKeyBlock(..)
     )
 }
 
