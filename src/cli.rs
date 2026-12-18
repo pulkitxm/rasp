@@ -766,6 +766,14 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         }
         (ruff, script) => (ruff.ok(), script.ok()),
     };
+    let ruff = ruff.and_then(|python| {
+        python_only(
+            python,
+            &setup.extras.rest,
+            python::Mode::Check,
+            &setup.overrides,
+        )
+    });
     if script.as_ref().is_some_and(oxlint::Invocation::standalone) {
         return script.map_or(Ok(ExitCode::SUCCESS), |s| Ok(combine(&[oxlint::run(s)?])));
     }
@@ -775,7 +783,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
             return finish_lint(setup, None, None);
         }
     }
-    if let (Some(python), Some(scripts)) = (&ruff, &script) {
+    if let Some(scripts) = &script {
         let targets: Vec<PathBuf> = if scripts.paths().is_empty() {
             vec![setup.cwd.clone()]
         } else {
@@ -784,7 +792,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         let (has_python, has_scripts) = languages(&targets);
         if !has_scripts {
             script = None;
-        } else if !has_python && !python.stdin {
+        } else if !has_python && ruff.as_ref().is_some_and(|python| !python.stdin) {
             return finish_lint(setup, None, script);
         }
     }
@@ -1146,25 +1154,33 @@ fn python_targets(
     if flags.stdin_filepath.is_some() || invocation.stdin {
         return invocation.stdin.then_some(invocation);
     }
-    if invocation.files.is_empty() {
+    python_only(
+        invocation,
+        rest,
+        python::Mode::Format,
+        &python::overrides(config),
+    )
+}
+
+fn python_only(
+    invocation: python::Invocation,
+    rest: &[OsString],
+    mode: python::Mode,
+    overrides: &[String],
+) -> Option<python::Invocation> {
+    if invocation.stdin || invocation.files.is_empty() {
         return Some(invocation);
     }
-    let kept: Vec<&PathBuf> = invocation
+    let (kept, dropped): (Vec<&PathBuf>, Vec<&PathBuf>) = invocation
         .files
         .iter()
-        .filter(|file| file.is_dir() || python::is_python(file))
-        .collect();
+        .partition(|file| !file.exists() || file.is_dir() || python::is_python(file));
     if kept.is_empty() {
         return None;
     }
-    if kept.len() == invocation.files.len() {
+    if dropped.is_empty() {
         return Some(invocation);
     }
-    let dropped: Vec<&PathBuf> = invocation
-        .files
-        .iter()
-        .filter(|file| !kept.contains(file))
-        .collect();
     let args: Vec<OsString> = rest
         .iter()
         .filter(|arg| {
@@ -1174,10 +1190,7 @@ fn python_targets(
         })
         .cloned()
         .collect();
-    Some(
-        python::parse(python::Mode::Format, &args, &python::overrides(config))
-            .unwrap_or_else(|error| error.exit()),
-    )
+    Some(python::parse(mode, &args, overrides).unwrap_or_else(|error| error.exit()))
 }
 
 fn without_too_deep(
