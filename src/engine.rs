@@ -408,7 +408,7 @@ pub(crate) fn decode(bytes: Vec<u8>) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-pub(crate) fn result_cache(request: &Request<'_>, tool: &str) -> ResultCache {
+pub(crate) fn result_cache(request: &Request<'_>, tool: &str) -> std::sync::Arc<ResultCache> {
     let namespace = cache::namespace(
         tool,
         &[
@@ -416,7 +416,7 @@ pub(crate) fn result_cache(request: &Request<'_>, tool: &str) -> ResultCache {
             &request.rule_filter.join("\n"),
         ],
     );
-    ResultCache::open(request.root, tool, namespace)
+    cache::acquire(request.root, tool, namespace)
 }
 
 pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> Result<Outcome> {
