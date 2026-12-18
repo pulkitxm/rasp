@@ -59,7 +59,11 @@ fn build_id() -> u128 {
     static ID: std::sync::LazyLock<u128> = std::sync::LazyLock::new(|| {
         let mut hasher = XxHash3_128::new();
         hasher.write(env!("CARGO_PKG_VERSION").as_bytes());
-        if let Ok(meta) = std::env::current_exe().and_then(std::fs::metadata) {
+        let exe = std::env::current_exe().map(|exe| exe.canonicalize().unwrap_or(exe));
+        if let Ok(exe) = &exe {
+            hasher.write(exe.as_os_str().as_encoded_bytes());
+        }
+        if let Ok(meta) = exe.and_then(std::fs::metadata) {
             hasher.write(&meta.len().to_le_bytes());
             if let Ok(modified) = meta.modified() {
                 hasher.write(&nanos(modified).to_le_bytes());
