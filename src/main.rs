@@ -20,6 +20,7 @@ mod cache;
 mod cli;
 mod comments;
 mod config;
+mod daemon;
 mod deadcode;
 mod diagnostic;
 mod engine;

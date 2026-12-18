@@ -186,6 +186,13 @@ enum Command {
         about = "Find unused files, exports, dependencies and dead code in JS/TS (like knip), Python (like vulture and deptry) and Rust (like cargo-machete)"
     )]
     Deadcode(Box<crate::deadcode::DeadcodeArgs>),
+    #[command(
+        about = "Run a warm background daemon that check, spell, hooks, MCP and editors use automatically"
+    )]
+    Daemon {
+        #[command(subcommand)]
+        command: crate::daemon::DaemonCommand,
+    },
     #[command(about = "Inspect or clear the task cache and the per-file result cache")]
     Cache {
         #[command(subcommand)]
@@ -301,6 +308,7 @@ pub(crate) fn run() -> Result<ExitCode> {
             command: CacheCommand::Stats { all, json },
         }) => cache_stats(all, json),
         Some(Command::I18n { command }) => i18n::command(command),
+        Some(Command::Daemon { command }) => crate::daemon::command(command),
         Some(Command::Audit { command }) => crate::audit::command(command),
     }
 }
@@ -313,6 +321,7 @@ fn project_root() -> Result<PathBuf> {
 
 fn cache_clean(all: bool) -> Result<ExitCode> {
     let root = project_root()?;
+    crate::daemon::stop_for_clean(&root, all);
     let (tasks, tasks_removed) = pipeline::clean(&root)?;
     let cleaned = crate::cache::clean(&root, all)?;
     let mut out = std::io::stdout().lock();
@@ -574,7 +583,17 @@ fn diagnose(args: &CheckArgs, label: &str, run: Engine) -> Result<ExitCode> {
         fix: args.fix,
         rule_filter: args.rules.clone(),
     };
-    let outcome = run(&request, &|done| spinner.files(done))?;
+    let tool = if label == "spell checking" {
+        crate::daemon::Tool::Spell
+    } else {
+        crate::daemon::Tool::Check
+    };
+    let start = std::env::current_dir()?.canonicalize()?;
+    let outcome =
+        match crate::daemon::remote(&scope.root, &start, args.config.as_deref(), tool, &request)? {
+            Some(outcome) => outcome,
+            None => run(&request, &|done| spinner.files(done))?,
+        };
     spinner.finish();
     let mut err = std::io::stderr().lock();
     for note in &outcome.notes {

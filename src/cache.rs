@@ -193,6 +193,40 @@ pub(crate) struct ResultCache {
     dirty: AtomicBool,
 }
 
+static RESIDENT: std::sync::OnceLock<Mutex<HashMap<PathBuf, Arc<ResultCache>>>> =
+    std::sync::OnceLock::new();
+
+pub(crate) fn keep_resident() {
+    _ = RESIDENT.get_or_init(Mutex::default);
+}
+
+pub(crate) fn acquire(root: &Path, tool: &str, namespace: u128) -> Arc<ResultCache> {
+    let Some(resident) = RESIDENT.get() else {
+        return Arc::new(ResultCache::open(root, tool, namespace));
+    };
+    let key = root.join(format!("#{tool}"));
+    let cache = Arc::clone(
+        resident
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(key)
+            .or_insert_with(|| Arc::new(ResultCache::open(root, tool, namespace))),
+    );
+    cache.lock().namespace = namespace;
+    cache
+}
+
+pub(crate) fn resident_caches() -> Vec<Arc<ResultCache>> {
+    RESIDENT.get().map_or_else(Vec::new, |resident| {
+        resident
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .values()
+            .map(Arc::clone)
+            .collect()
+    })
+}
+
 pub(crate) struct Computed<T> {
     pub(crate) value: T,
     pub(crate) cacheable: bool,
@@ -476,7 +510,7 @@ pub(crate) struct Stats {
     pub(crate) stale: usize,
 }
 
-fn repo_dirs(base: &Path) -> Vec<PathBuf> {
+pub(crate) fn repo_dirs(base: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(base).map_or_else(
         |_| Vec::new(),
         |dir| {

@@ -90,8 +90,8 @@ const guide: CommandGuide = {
           recipes: [
             { command: "rasp cache stats", text: "See how many file results this project has cached." },
             { command: "rasp cache stats --all --json", text: "Report every project's result cache as JSON." },
-            { command: "rasp cache clean", text: "Delete this project's task results and file results, and the results of deleted projects." },
-            { command: "rasp cache clean --all", text: "Delete every project's file results, plus this project's task cache." },
+            { command: "rasp cache clean", text: "Stop this project's [daemon](/docs/commands/daemon/), then delete its task results and file results, and the results of deleted projects." },
+            { command: "rasp cache clean --all", text: "Stop every project's daemon, then delete every project's file results, plus this project's task cache." },
             { command: "RASP_NO_CACHE=1 rasp check", text: "Check every file from scratch without reading or writing file results." },
           ],
         },

@@ -15,7 +15,7 @@ export const commandGroups: { title: CommandGroup; text: string }[] = [
   { title: "Validate", text: "Check env files and JSON, YAML and TOML data against typed schemas." },
   { title: "Hooks and monorepos", text: "Run git hooks from rasp.toml and work with monorepo packages." },
   { title: "Pipelines", text: "Run cached, parallel tasks and pipelines locally and in CI." },
-  { title: "Performance", text: "Inspect and clear the task cache and the per-file result cache." },
+  { title: "Performance", text: "Keep a warm daemon running and inspect or clear the task cache and the per-file result cache." },
   { title: "Translations and audits", text: "Keep locale files complete and hold built sites to performance budgets." },
   { title: "Agents", text: "Give coding agents rasp as hooks and MCP tools." },
   { title: "Setup", text: "Set rasp up in a project and look up its rules." },

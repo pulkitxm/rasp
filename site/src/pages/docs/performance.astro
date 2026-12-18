@@ -8,16 +8,17 @@ fmt       11 files, 1.9 KiB
 spell     207 files, 44.7 KiB
 total     443 files, 80.7 KiB`;
 ---
-<Docs title="Performance" description="How rasp stays fast: a parallel file walk, a per-file result cache and a task cache.">
+<Docs title="Performance" description="How rasp stays fast: a parallel file walk, a per-file result cache, a warm daemon and a task cache.">
   <h1>Performance</h1>
-  <p class="lead">rasp is built to run on every save and every commit without you noticing. It walks files in parallel, remembers per-file results between runs and restores whole pipeline tasks from a cache. This page explains each layer, what invalidates it and how to turn it off.</p>
+  <p class="lead">rasp is built to run on every save and every commit without you noticing. It walks files in parallel, remembers per-file results between runs, can keep a warm daemon in the background and restores whole pipeline tasks from a cache. This page explains each layer, what invalidates it and how to turn it off.</p>
 
-  <h2 id="layers">Three layers</h2>
+  <h2 id="layers">Four layers</h2>
   <table>
     <thead><tr><th>Layer</th><th>What it saves</th><th>Used by</th><th>Where it lives</th></tr></thead>
     <tbody>
       <tr><td><a href="#parallel-walk">Parallel walk</a></td><td>Wall time on every run</td><td>Every command</td><td>In memory</td></tr>
       <tr><td><a href="#the-result-cache">Result cache</a></td><td>Rechecking files that did not change</td><td><code>rasp check</code>, <code>rasp spell</code>, <code>rasp fmt</code> and the i18n usage scan</td><td><code>~/.cache/rasp/results</code></td></tr>
+      <tr><td><a href="#the-daemon">Daemon</a></td><td>Process start and loading the result cache</td><td><code>rasp check</code>, <code>rasp spell</code>, git hooks, agent hooks and MCP</td><td>A background process per project</td></tr>
       <tr><td><a href="#the-task-cache">Task cache</a></td><td>Rerunning pipeline tasks whose inputs did not change</td><td><code>rasp run</code></td><td><code>.rasp/cache</code> in the project</td></tr>
     </tbody>
   </table>
@@ -91,6 +92,9 @@ rasp check src/payments`}</code></pre>
     </tbody>
   </table>
   <p>Every command reported the same findings and exit code before and after: on a first run, on a repeat run and with <code>RASP_NO_CACHE=1</code>. The biggest gain is <code>rasp spell</code> on a large repository, about eight times faster on a repeat run. <code>rasp check</code> is already fast, so the cache mostly saves reading files. <code>rasp fmt</code> gains little where an external formatter such as rustfmt or gofmt does most of the work, because those files are not cached: on ripgrep, three more alternating rounds of <code>fmt --check</code> ranged from 1% faster to 10% slower than before, within the noise of a shared machine. <code>rasp lint</code> is not cached; its gain comes from running the lint engines in parallel. Timings under about 100 ms vary more from run to run than they differ between columns.</p>
+
+  <h2 id="the-daemon">The daemon</h2>
+  <p>A fresh <code>rasp check</code> starts a process, loads the config and reads the result cache from disk before it checks anything. <code>rasp daemon start</code> keeps a process running for the project with the cache already in memory, and it rechecks files in the background as you save them. While it runs, <code>rasp check</code>, <code>rasp spell</code>, the agent hooks and the MCP <code>check</code> tool send their work to it and print its answer, so the output and exit code are exactly what a local run would give. When no daemon answers in time, the command runs locally. The daemon stops on <code>rasp daemon stop</code>, on <code>rasp cache clean</code>, and after 30 minutes without a run. See <a href="/docs/commands/daemon/">rasp daemon</a>.</p>
 
   <h2 id="the-task-cache">The task cache</h2>
   <p><code>rasp run</code> caches whole tasks. Before a task runs, rasp hashes its definition, its input files, <code>rasp.toml</code> and the keys of the tasks it depends on. If a run with the same hash already passed, its output is replayed and its <code>outputs</code> are restored, and the task is reported as cached. The cache lives in <code>.rasp/cache</code> in the project, which <code>rasp init --ci github</code> adds to <code>.gitignore</code> and the GitHub Action saves between jobs.</p>
