@@ -186,8 +186,12 @@ pub(crate) fn format_text(
     if options.require_pragma == Some(true) && !has_pragma(text) {
         return Ok(text.to_owned());
     }
-    let markup = matches!(kind.group(), Group::Html | Group::Svelte | Group::Markdown);
-    if !matches!(kind, Kind::External(_)) && depth::nesting(text, markup) > depth::MAX_NESTING {
+    let syntax = match kind.group() {
+        Group::Script | Group::Json => depth::Syntax::Script,
+        Group::Html | Group::Svelte | Group::Markdown => depth::Syntax::Markup,
+        _ => depth::Syntax::Plain,
+    };
+    if !matches!(kind, Kind::External(_)) && depth::nesting(text, syntax) > depth::MAX_NESTING {
         bail!(
             "nested more than {} levels deep, too deep to format",
             depth::MAX_NESTING
