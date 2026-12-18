@@ -160,7 +160,7 @@ todo-comments = "warn"`}</code></pre>
   <pre><code>{`.github/workflows/rasp.yml: runs \`rasp run ci\` on pull requests and pushes to main
 .gitignore: added .rasp/cache/`}</code></pre>
   <p>This writes a workflow that installs the same rasp release you have locally and runs the <code>ci</code> pipeline, and keeps the task cache out of git:</p>
-  <pre><code>{workflow}</code></pre>
+  <pre data-title=".github/workflows/rasp.yml"><code>{workflow}</code></pre>
   <ol class="steps">
     <li>Commit <code>rasp.toml</code>, <code>.gitignore</code> and <code>.github/workflows/rasp.yml</code>.</li>
     <li>Push a branch and open a pull request.</li>

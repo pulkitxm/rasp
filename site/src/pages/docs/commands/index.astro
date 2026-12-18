@@ -42,5 +42,5 @@ const ungrouped = reference.commands.filter((command) => !commandGuides[command.
   )}
   <h2>Global options</h2>
   <p>These options belong to <code>rasp check</code>, and work without the command name because check is the default. See <a href="/docs/commands/check/">rasp check</a> for what each one does.</p>
-  <pre><code>{reference.help}</code></pre>
+  <pre data-lang="console"><code>{`$ rasp --help\n${reference.help}`}</code></pre>
 </Docs>

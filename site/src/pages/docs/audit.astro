@@ -32,14 +32,14 @@ const S = {
 
   <h3>1. Run the static pass</h3>
   <p>Start with a build whose home page has a few common problems. <code>dist/index.html</code>:</p>
-  <pre><code>{S.broken}</code></pre>
+  <pre data-title="dist/index.html"><code>{S.broken}</code></pre>
   <p>Next to it sit <code>dist/app.js</code>, a 293 KB <code>dist/hero.png</code> and a correct <code>dist/docs/index.html</code>. Run the static pass, which needs no browser:</p>
   <pre><code>{S.static1}</code></pre>
   <p>Each line gives the file, the line, the level, the rule and what to change. Errors fail the run with exit code <code>1</code>. Warnings are reported but do not fail it. The summary shows <code>0 target(s)</code> because no Lighthouse run happened.</p>
 
   <h3>2. Fix the page</h3>
   <p>Add <code>lang</code>, a viewport, a title, <code>defer</code> on the script, and <code>alt</code>, <code>width</code> and <code>height</code> on the image. Then shrink the image below 250 KB:</p>
-  <pre><code>{S.fixed}</code></pre>
+  <pre data-title="dist/index.html"><code>{S.fixed}</code></pre>
   <pre><code>{S.static2}</code></pre>
 
   <h3>3. Run Lighthouse</h3>
@@ -57,7 +57,7 @@ const S = {
   <p>Budgets catch numbers past a fixed line. A baseline catches anything that got worse, even inside the budget. With the budgets above relaxed to pass, save the current medians:</p>
   <pre><code>{S.baseline}</code></pre>
   <p>This writes <code>.rasp/audit/baseline.json</code>, keyed by page and form factor (trimmed here):</p>
-  <pre><code>{S.baselinejson}</code></pre>
+  <pre data-title=".rasp/audit/baseline.json"><code>{S.baselinejson}</code></pre>
   <p>Commit it. Later runs compare against it and fail when a score drops by more than <code>regression.score</code> (default <code>0.05</code>), or when a metric or a resource type's transfer size grows by more than <code>regression.metric</code> (default <code>0.1</code>, which is 10%):</p>
   <pre><code>{S.regress}</code></pre>
   <div class="callout warn"><p>This regression came from a single run, and the TBT jump was noise. Lab numbers vary, which is why rasp keeps the median of several runs. Keep <code>runs</code> at 3 or more for a baseline you gate on. Changes under 50 ms, 0.01 CLS or 1 KB never count as regressions.</p></div>
@@ -76,9 +76,9 @@ const S = {
   <p>Inside GitHub Actions the format switches to <code>github</code>. Every budget failure, regression and static finding becomes an annotation:</p>
   <pre><code>{S.annot}</code></pre>
   <p>When <code>GITHUB_STEP_SUMMARY</code> is set, rasp appends the markdown report to the job summary:</p>
-  <pre><code>{S.summary}</code></pre>
+  <pre data-lang="markdown"><code>{S.summary}</code></pre>
   <p>A workflow that runs the pipeline above with the rasp action. It sets up Node.js for Lighthouse and caches the Lighthouse install, which lives in <code>~/.cache/rasp/audit</code> on Linux:</p>
-  <pre><code>{S.gha}</code></pre>
+  <pre data-title=".github/workflows/site.yml"><code>{S.gha}</code></pre>
 
   <h2>Chrome and Lighthouse</h2>
   <p>rasp does not bundle a browser. Lighthouse is always the pinned npm release 13.9.0. Both live in <code>rasp/audit</code> under the user cache folder: <code>~/.cache</code> on Linux and macOS (or <code>XDG_CACHE_HOME</code> when set), and the local app data folder on Windows. Set <code>RASP_AUDIT_CACHE</code> to use another folder. The Chrome archive is checked against a SHA-256 pinned in rasp for each platform, and the Lighthouse tarball against its npm integrity hash.</p>

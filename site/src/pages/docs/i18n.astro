@@ -47,13 +47,13 @@ const S = {
   <p>The app uses next-intl, with English as the source and a German translation that has fallen behind.</p>
   <pre><code>{S.layout}</code></pre>
   <p><code>package.json</code> lists <code>next-intl</code>, which tells rasp which framework conventions to expect:</p>
-  <pre><code>{S.pkg}</code></pre>
+  <pre data-title="package.json"><code>{S.pkg}</code></pre>
   <p><code>messages/en.json</code>:</p>
-  <pre><code>{S.en}</code></pre>
+  <pre data-title="messages/en.json"><code>{S.en}</code></pre>
   <p><code>messages/de.json</code>:</p>
-  <pre><code>{S.de}</code></pre>
+  <pre data-title="messages/de.json"><code>{S.de}</code></pre>
   <p><code>src/app/page.tsx</code>:</p>
-  <pre><code>{S.page}</code></pre>
+  <pre data-title="src/app/page.tsx"><code>{S.page}</code></pre>
 
   <h3>2. Run the check</h3>
   <pre><code>{S.first}</code></pre>
@@ -71,23 +71,23 @@ const S = {
 
   <h3>3. Fix the catalogs</h3>
   <p>Add <code>home.subtitle</code> to English, then bring German up to date:</p>
-  <pre><code>{S.defix}</code></pre>
+  <pre data-title="messages/de.json"><code>{S.defix}</code></pre>
   <p>The plural and cart keys were unused because no code called them. Add a component that does:</p>
-  <pre><code>{S.cart}</code></pre>
+  <pre data-title="src/app/cart.tsx"><code>{S.cart}</code></pre>
   <pre><code>{S.pass}</code></pre>
   <p>The check passes and exits <code>0</code>.</p>
 
   <h3>4. Move hardcoded text into the catalog</h3>
   <p>A new login form was written with plain English text:</p>
-  <pre><code>{S.login}</code></pre>
+  <pre data-title="src/app/login.tsx"><code>{S.login}</code></pre>
   <p>Run <code>extract</code> to see what it would move. Nothing is written yet:</p>
   <pre><code>{S.extract}</code></pre>
   <p>The key is the file name plus the first words of the text. Text mixed with an expression becomes one ICU message with a named argument. Add <code>--write</code> to apply it:</p>
   <pre><code>{S.write}</code></pre>
   <p>The component now calls <code>t()</code>:</p>
-  <pre><code>{S.after}</code></pre>
+  <pre data-title="src/app/login.tsx"><code>{S.after}</code></pre>
   <p>And <code>messages/en.json</code> gained a <code>login</code> section:</p>
-  <pre><code>{S.endiff}</code></pre>
+  <pre data-title="messages/en.json"><code>{S.endiff}</code></pre>
   <div class="callout"><p><code>extract</code> does not add imports or hooks. Add <code>const t = useTranslations();</code> (or your framework's equivalent) to each component it rewrites.</p></div>
   <p>German now lacks four keys, and the check says so:</p>
   <pre><code>{S.missing}</code></pre>
@@ -96,9 +96,9 @@ const S = {
   <p><code>rasp i18n translate</code> builds a prompt for every missing, empty, fuzzy or broken message, lists the CLDR plural categories of each locale, and asks for one JSON object back. You can run it without any agent. Print the prompt and use any tool you like:</p>
   <pre><code>{S.prompt}</code></pre>
   <p>The prompt starts with rules for placeholders, ICU structure and tags, and ends with the work to do:</p>
-  <pre><code>{S.prompttail}</code></pre>
+  <pre data-title="prompt.md" data-lang="markdown"><code>{S.prompttail}</code></pre>
   <p>Save the answer to a file. This one forgot the <code>{"{name}"}</code> placeholder:</p>
-  <pre><code>{S.reply}</code></pre>
+  <pre data-title="reply.json"><code>{S.reply}</code></pre>
   <p>Validate it first with <code>--dry-run</code>. Every translation goes through the same checks as <code>rasp i18n check</code>, so the broken one is rejected:</p>
   <pre><code>{S.dry}</code></pre>
   <p>After fixing the reply to <code>Willkommen zurück, {"{name}"}!</code>, apply it. rasp writes the translations into <code>messages/de.json</code> in the right place, then checks again:</p>
@@ -115,7 +115,7 @@ const S = {
   <p>When one file holds every string of a large app, split it into namespace files. <code>--all-locales</code> splits German the same way:</p>
   <pre><code>{S.split}</code></pre>
   <p><code>messages/en/home.json</code> now holds only the <code>home</code> keys, without the prefix:</p>
-  <pre><code>{S.home}</code></pre>
+  <pre data-title="messages/en/home.json"><code>{S.home}</code></pre>
   <p>The originals stay until you pass <code>--remove</code>. Each folder gets a <code>.rasp-split.json</code> that records the original key order. <code>merge</code> uses it to rebuild the file exactly as it was:</p>
   <pre><code>{S.merge}</code></pre>
   <p>With <code>--by route</code>, keys go to the Next.js, SvelteKit or Remix route that uses them, and keys shared by several routes go to <code>common.json</code>. Preview it with <code>--dry-run</code>.</p>
@@ -124,7 +124,7 @@ const S = {
   <p>Inside GitHub Actions the output format switches to <code>github</code>, so each finding becomes an annotation on the pull request:</p>
   <pre><code>{S.annot}</code></pre>
   <p>A workflow that installs rasp with the rasp action and gates on both checks:</p>
-  <pre><code>{S.gha}</code></pre>
+  <pre data-title=".github/workflows/i18n.yml"><code>{S.gha}</code></pre>
   <p><code>--deny-warnings</code> also fails on untranslated, unused and extra keys. <code>extract --check</code> fails when new hardcoded text appears. For other CI systems, <code>--format junit</code>, <code>gitlab</code> and <code>sarif</code> write reports those systems read.</p>
   <p>To run it as part of a <a href="/docs/pipelines/">pipeline</a>, add a task with a shell command. Its <code>inputs</code> let rasp restore the result from the cache when no catalog or source file changed:</p>
   <pre><code>{S.task}</code></pre>

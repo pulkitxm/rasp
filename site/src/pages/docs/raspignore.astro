@@ -12,7 +12,7 @@ import Docs from "../../layouts/Docs.astro";
     <li>Run <code>rasp</code> again. The files are gone from the report and from the <code>Checked N files</code> count.</li>
     <li>Commit <code>.raspignore</code>, so CI and your teammates skip the same files.</li>
   </ol>
-  <pre><code>{`fixtures/
+  <pre data-title=".raspignore"><code>{`fixtures/
 *.min.js
 docs/legacy/**
 !docs/legacy/README.md`}</code></pre>
@@ -35,8 +35,7 @@ docs/legacy/**
 
   <h2>Nested files</h2>
   <p>A <code>.raspignore</code> applies to its own folder and everything below it, and you can place one in any folder. Patterns in a nested file are relative to that folder. A package in a monorepo can carry its own <code>.raspignore</code> next to its code.</p>
-  <pre><code>{`# packages/api/.raspignore
-generated/
+  <pre data-title="packages/api/.raspignore"><code>{`generated/
 openapi.json`}</code></pre>
 
   <h2>How rasp chooses files</h2>

@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
 import { createHighlighter } from "shiki";
+
+const subcommands = new Set(JSON.parse(readFileSync(new URL("../src/generated/reference.json", import.meta.url), "utf8")).commands.map((command) => command.name));
 
 const themes = { light: "github-light-default", dark: "github-dark-default" };
 
@@ -23,6 +26,8 @@ const grammars = [
   "xml",
   "ruby",
   "sql",
+  "dockerfile",
+  "make",
 ];
 
 const labels = {
@@ -48,10 +53,25 @@ const labels = {
   xml: "XML",
   ruby: "Ruby",
   sql: "SQL",
+  dockerfile: "Dockerfile",
+  make: "Makefile",
+  ignore: "Ignore file",
+  script: "Shell script",
   text: "Text",
 };
 
-const aliases = { ts: "typescript", js: "javascript", py: "python", rs: "rust", yml: "yaml", sh: "bash", shell: "bash", env: "dotenv", md: "markdown", rb: "ruby" };
+const byName = { Dockerfile: "dockerfile", Makefile: "make", ".raspignore": "ignore", ".gitignore": "ignore", ".ignore": "ignore", ".npmrc": "ini", ".editorconfig": "ini" };
+
+function fromTitle(title) {
+  if (!title) return undefined;
+  const base = title.split("/").at(-1);
+  if (byName[base]) return byName[base];
+  if (/^\.env(\.|$)/.test(base)) return "dotenv";
+  const extension = base.includes(".") ? base.split(".").at(-1).toLowerCase() : "";
+  return aliases[extension] ?? (grammars.includes(extension) ? extension : "text");
+}
+
+const aliases = { ts: "typescript", mts: "typescript", cts: "typescript", js: "javascript", mjs: "javascript", cjs: "javascript", jsx: "tsx", py: "python", rs: "rust", yml: "yaml", sh: "script", shell: "bash", env: "dotenv", md: "markdown", rb: "ruby", htm: "html", svelte: "html", vue: "html" };
 
 const commandWords =
   /^(rasp|git|npm|npx|pnpm|yarn|bun|cargo|curl|brew|cd|echo|printf|export|cat|mkdir|cp|mv|rm|ls|touch|jq|node|python3?|pip|uv|go|docker|gh|irm|iex|sh|bash|time|hyperfine|env|for|while|if|test|set|source|claude|codex|wc|sort|xargs|find|grep|chmod|RASP_\w+=|[A-Z_]+=\S*\s)/;
@@ -99,7 +119,7 @@ export function isCommandLine(line) {
 export function detect(text) {
   const lines = text.split("\n");
   if (lines.some((line) => /^\$ /.test(line))) return "console";
-  if (/^#!/.test(text)) return "bash";
+  if (/^#!/.test(text)) return "script";
   if (/^<\?xml/.test(text)) return "xml";
   if (/^<(!doctype|html)/i.test(text)) return "html";
   if (/^(import|export) /m.test(text) && /[;{}]\s*$/m.test(text)) return "tsx";
@@ -151,6 +171,11 @@ function outputLine(raw, state) {
     const [, lead, position, gap, level, rest] = loose;
     state.level = levelClass[level];
     return `${lead}<span class="o-dim">${position}</span>${gap}<span class="${levelClass[level]}">${level}</span>${escape(rest)}`;
+  }
+  const compact = raw.match(/^(\S+?:\d+(?::\d+)?:?)(\s+)(error|warning|warn|info|note|hint)(\s*)(\[[^\]]+\])?(.*)$/);
+  if (compact) {
+    const [, location, gap, level, gap2, rule = "", rest] = compact;
+    return `<span class="o-strong">${escape(location)}</span>${gap}<span class="${levelClass[level]}">${level}</span>${gap2}<span class="o-dim">${escape(rule)}</span>${escape(rest)}`;
   }
   const labelled = raw.match(/^(\s*)(error|warning|warn|note|hint)(\[[^\]]+\])?(:)(.*)$/);
   if (labelled) {
@@ -218,9 +243,34 @@ function commandsOf(code) {
   return commands.join("\n");
 }
 
+function strictCommand(line) {
+  const words = line.trim().split(/\s+/);
+  if (/:\s/.test(line) || /:$/.test(line)) return false;
+  if (words[0] === "rasp") return words.length === 1 || subcommands.has(words[1]) || words[1].startsWith("-");
+  return /^(ls|cat|git|npm|npx|cargo|jq|echo) /.test(line.trim());
+}
+
+function promptify(text) {
+  const lines = text.split("\n");
+  let count = 0;
+  while (count < lines.length && strictCommand(lines[count])) count += 1;
+  if (count === 0 || count === lines.length || lines.slice(count).every((line) => !line.trim())) return undefined;
+  return [...lines.slice(0, count).map((line) => `$ ${line}`), ...lines.slice(count)].join("\n");
+}
+
 export function render(code, requested, title) {
-  const text = code.replace(/\n+$/, "");
-  const lang = aliases[requested] ?? requested ?? detect(text);
+  let text = code.replace(/\n+$/, "");
+  if (!requested && !title) {
+    const prompted = detect(text) === "output" ? promptify(text) : undefined;
+    if (prompted) {
+      text = prompted;
+      requested = "console";
+    }
+  }
+  const lang = aliases[requested] ?? requested ?? fromTitle(title) ?? detect(text);
+  if (!title && lang === "toml" && !/^\s*\[(mcp_servers|package|tool|sqruff|dependencies|workspace|project)\b/m.test(text)) {
+    title = "rasp.toml";
+  }
   let lines;
   let copy = text;
   if (lang === "console") {
@@ -232,13 +282,19 @@ export function render(code, requested, title) {
       const starts = source[index].trim() && !/^\s*#/.test(source[index]) && !/\\$/.test(source[index - 1] ?? "") && !/^\s/.test(source[index]);
       return wrapLine(`${starts ? '<span class="prompt" aria-hidden="true">$ </span>' : ""}${html}`, "cmd");
     });
+  } else if (lang === "script") {
+    lines = tokenLines(text, "bash").map((html) => wrapLine(html));
   } else if (grammars.includes(lang)) {
     lines = tokenLines(text, lang).map((html) => wrapLine(html));
+  } else if (lang === "ignore") {
+    lines = text.split("\n").map((line) => wrapLine(/^\s*#/.test(line) ? `<span class="o-dim">${escape(line)}</span>` : /^!/.test(line) ? `<span class="o-ok">${escape(line)}</span>` : escape(line)));
+  } else if (lang === "text") {
+    lines = text.split("\n").map((line) => wrapLine(escape(line)));
   } else {
     lines = outputLines(text).map((html) => wrapLine(html));
   }
   const label = labels[lang] ?? lang;
-  const kind = lang === "console" || lang === "bash" ? "term" : lang === "output" || lang === "text" ? "plain" : "source";
+  const kind = lang === "console" || lang === "bash" ? "term" : lang === "output" ? "plain" : "source";
   const head = title
     ? `<div class="code-head"><span class="code-title">${escape(title)}</span><span class="code-lang">${escape(label)}</span></div>`
     : "";

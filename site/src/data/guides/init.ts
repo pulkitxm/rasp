@@ -72,7 +72,7 @@ const guide: CommandGuide = {
       title: "Output and exit codes",
       blocks: [
         "Plain init in a repository with a shell script, a SQL file and a README prints one line per tool:",
-        { code: "sql: uses sqruff, compiled into rasp\nshell: shfmt 3.15.0 at ~/.cache/rasp/tools/shfmt-3.15.0/shfmt\nshell: shellcheck 0.12.0 at ~/.cache/rasp/tools/shellcheck-0.12.0/shellcheck\nmarkdown: lychee 0.24.2 at ~/.cache/rasp/tools/lychee-0.24.2/lychee" },
+        { lang: "output", code: "sql: uses sqruff, compiled into rasp\nshell: shfmt 3.15.0 at ~/.cache/rasp/tools/shfmt-3.15.0/shfmt\nshell: shellcheck 0.12.0 at ~/.cache/rasp/tools/shellcheck-0.12.0/shellcheck\nmarkdown: lychee 0.24.2 at ~/.cache/rasp/tools/lychee-0.24.2/lychee" },
         "In a project with nothing that needs a tool it prints:",
         { code: "no ecosystem here needs an external tool; run `rasp init --agents` to wire coding agents or `rasp init --ci github` to add a CI workflow" },
         "`--agents` prints one line per change. In a fresh repository with a `.cursor` directory:",
@@ -85,10 +85,10 @@ const guide: CommandGuide = {
         { code: ".github/workflows/rasp.yml: runs `rasp run ci` on pull requests and pushes to main\n.gitignore: added .rasp/cache/" },
         "The workflow it writes, for rasp 0.1.1:",
         {
-          code: "name: rasp\n\non:\n  pull_request:\n  push:\n    branches: [main]\n\npermissions:\n  contents: read\n\njobs:\n  rasp:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v5\n        with:\n          fetch-depth: 0\n      - uses: pulkitxm/rasp@v0.1.1\n        with:\n          version: v0.1.1\n          pipeline: ci",
+          title: ".github/workflows/rasp.yml", code: "name: rasp\n\non:\n  pull_request:\n  push:\n    branches: [main]\n\npermissions:\n  contents: read\n\njobs:\n  rasp:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v5\n        with:\n          fetch-depth: 0\n      - uses: pulkitxm/rasp@v0.1.1\n        with:\n          version: v0.1.1\n          pipeline: ci",
         },
         "With `--pipeline release --reusable` the job calls the reusable workflow instead:",
-        { code: "jobs:\n  rasp:\n    uses: pulkitxm/rasp/.github/workflows/rasp.yml@v0.1.1\n    with:\n      pipeline: release\n      version: v0.1.1" },
+        { title: ".github/workflows/rasp.yml", code: "jobs:\n  rasp:\n    uses: pulkitxm/rasp/.github/workflows/rasp.yml@v0.1.1\n    with:\n      pipeline: release\n      version: v0.1.1" },
         "The exit code is `0` on success and `2` on an error: a config file that is not valid JSON or TOML, a workflow that already exists without `--force`, a failed download, or `--pipeline` or `--reusable` without `--ci`.",
       ],
     },

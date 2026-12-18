@@ -6,7 +6,7 @@ export type Block =
   | { list: string[] }
   | { numbered: string[] }
   | { steps: string[] }
-  | { code: string }
+  | { code: string; lang?: string; title?: string }
   | { callout: string; warn?: boolean }
   | { table: { head: string[]; rows: string[][] } }
   | { defs: [string, string][] }
@@ -43,7 +43,7 @@ export function block(value: Block): string {
   if ("list" in value) return `<ul>${items(value.list)}</ul>`;
   if ("numbered" in value) return `<ol>${items(value.numbered)}</ol>`;
   if ("steps" in value) return `<ol class="steps">${items(value.steps)}</ol>`;
-  if ("code" in value) return `<pre><code>${escape(value.code)}</code></pre>`;
+  if ("code" in value) return `<pre${value.lang ? ` data-lang="${escape(value.lang)}"` : ""}${value.title ? ` data-title="${escape(value.title)}"` : ""}><code>${escape(value.code)}</code></pre>`;
   if ("callout" in value) return `<div class="${value.warn ? "callout warn" : "callout"}"><p>${inline(value.callout)}</p></div>`;
   if ("table" in value) {
     const head = value.table.head.map((cell) => `<th>${inline(cell)}</th>`).join("");
@@ -52,7 +52,7 @@ export function block(value: Block): string {
   }
   if ("defs" in value) return `<dl>${value.defs.map(([term, text]) => `<dt>${inline(term)}</dt><dd>${inline(text)}</dd>`).join("")}</dl>`;
   if ("options" in value) return `<dl>${value.options.map(option).join("")}</dl>`;
-  return value.recipes.map((recipe) => `<p>${inline(recipe.text)}</p><pre><code>${escape(recipe.command)}</code></pre>`).join("");
+  return value.recipes.map((recipe) => `<p>${inline(recipe.text)}</p><pre data-lang="bash"><code>${escape(recipe.command)}</code></pre>`).join("");
 }
 
 export function blocks(values: Block[]): string {

@@ -97,7 +97,7 @@ const guide: CommandGuide = {
       title: "CI and git hooks",
       blocks: [
         "In GitHub Actions the default format is `github`, so findings show up as annotations. Check the variables your workflow injects with `--process`:",
-        { code: "- run: rasp env check --process --deny-warnings\n  env:\n    DATABASE_URL: ${{ secrets.DATABASE_URL }}" },
+        { title: ".github/workflows/rasp.yml", code: "- run: rasp env check --process --deny-warnings\n  env:\n    DATABASE_URL: ${{ secrets.DATABASE_URL }}" },
         "In a [pipeline](/docs/pipelines/), the built-in `env` task runs `rasp env check`:",
         { code: '[pipelines.ci]\ntasks = ["check", "env", "schema"]' },
         "As a [git hook](/docs/hooks/), run it before each commit:",

@@ -58,14 +58,11 @@ autofix = true`}</code></pre>
 
   <h3>Nested configs in a monorepo</h3>
   <p>A package config inherits from every config above it up to the repository root. Tables merge key by key, so a package can change one rule and keep the rest:</p>
-  <pre><code>{`# rasp.toml at the repository root
-preset = "recommended"
+  <pre data-title="rasp.toml"><code>{`preset = "recommended"
 
 [rules]
-todo-comments = "warn"
-
-# packages/api/rasp.toml
-[rules]
+todo-comments = "warn"`}</code></pre>
+  <pre data-title="packages/api/rasp.toml"><code>{`[rules]
 todo-comments = "error"`}</code></pre>
   <p>Running <code>rasp</code> inside <code>packages/api</code> reports TODO markers as errors there and keeps every other root setting. Add <code>root = true</code> to the package config to ignore the root config completely.</p>
   <p>Most arrays are replaced by the nearer config. These are combined instead, parent entries first: <code>overrides</code>, <code>custom</code>, <code>files.exclude</code>, <code>fmt.overrides</code>, <code>schema.mappings</code>, <code>schema.rules</code> and <code>i18n.exclude</code>. Inherited globs are still matched against the nearest config's directory, so a root pattern like <code>packages/api/gen/**</code> does not match inside <code>packages/api</code>; write such patterns in the package config.</p>
@@ -217,7 +214,7 @@ level = "warn"`}</code></pre>
 
   <h2 id="suppressing">Suppressing one finding</h2>
   <p>When a single line is a deliberate exception, say so in a comment instead of weakening the config. <code>rasp-ignore</code> followed by rule ids silences those rules on its own line; <code>rasp-ignore-next-line</code> silences them on the next line. Separate several ids with spaces or commas. With no ids, every rule on that line is silenced.</p>
-  <pre><code>{`const padded = "  ";  // rasp-ignore trailing-whitespace
+  <pre data-lang="text"><code>{`const padded = "  ";  // rasp-ignore trailing-whitespace
 # rasp-ignore-next-line secrets
 TOKEN = "fixture-not-a-real-key"`}</code></pre>
   <p>Any comment syntax works, because rasp looks for the words, not the comment marker. Suppressions apply to native rules and custom rules in <code>rasp check</code>.</p>
@@ -226,7 +223,7 @@ TOKEN = "fixture-not-a-real-key"`}</code></pre>
   <p><code>rasp schema</code> prints the JSON Schema for <code>rasp.toml</code>. It is generated from the same types rasp reads the file with, so a key or value the schema rejects is one rasp rejects too. The one open table is <code>[lint.python]</code>, which rasp hands to ruff for ruff to check. Keys a child config can inherit from a parent, such as a pipeline's <code>tasks</code>, are optional in the schema, and rasp still requires them once the configs are merged.</p>
   <p><code>rasp schema validate</code> checks every <code>rasp.toml</code> and <code>.rasp.toml</code> against it, on top of any mapping or rule that also matches the file, and reports each problem with its key path and line, such as <code>/agents: Additional properties are not allowed ('autofx' was unexpected)</code>.</p>
   <p>For completion and checks while you type, point a TOML language server such as Taplo or Even Better TOML at the published schema with a comment on the first line of <code>rasp.toml</code>:</p>
-  <pre><code>#:schema https://raw.githubusercontent.com/pulkitxm/rasp/main/schema/rasp.schema.json</code></pre>
+  <pre data-title="rasp.toml"><code>#:schema https://raw.githubusercontent.com/pulkitxm/rasp/main/schema/rasp.schema.json</code></pre>
 
   <h2>Related</h2>
   <ul>

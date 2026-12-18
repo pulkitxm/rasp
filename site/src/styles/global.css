@@ -242,11 +242,13 @@ p { text-wrap: pretty; }
   .code-block pre[data-lang]::before { display: none; }
 }
 .code-head {
-  display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 76px 0 16px;
+  display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 16px;
   border-bottom: 1px solid var(--line); background: var(--bg-3); font-size: 12px; color: var(--faint);
 }
 .code-title { font-family: var(--mono); color: var(--text); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.code-lang { margin-left: auto; flex: none; }
+.code-lang { margin-left: auto; flex: none; transition: opacity 0.15s; }
+.code-block:hover .code-lang, .code-block:focus-within .code-lang { opacity: 0; }
+@media (hover: none) { .code-lang { display: none; } }
 .code-block[data-kind="term"] { background: #0a0a0a; border-color: var(--line-2); color: #ededed; }
 .code-block[data-kind="term"] .code-head { background: #111111; border-color: #242424; color: #8f8f8f; }
 .code-block[data-kind="term"] .code-title { color: #ededed; }

@@ -152,7 +152,7 @@ const guide: CommandGuide = {
         { h3: "knip config for JavaScript and TypeScript" },
         "rasp reads the first of `knip.json`, `knip.jsonc`, `.knip.json`, `.knip.jsonc`, `knip.ts`, `knip.js`, `knip.config.ts` and `knip.config.js` in the project root, or the `knip` key in `package.json`. TypeScript and JavaScript configs are read statically from the exported object, so they must be a plain object literal.",
         {
-          code: '{\n  "entry": ["src/index.ts", "scripts/*.ts"],\n  "project": ["src/**/*.ts", "scripts/**/*.ts"],\n  "ignore": ["src/legacy.ts"],\n  "ignoreDependencies": ["chalk"],\n  "rules": { "types": "warn", "enumMembers": "off" }\n}',
+          title: "knip.json", code: '{\n  "entry": ["src/index.ts", "scripts/*.ts"],\n  "project": ["src/**/*.ts", "scripts/**/*.ts"],\n  "ignore": ["src/legacy.ts"],\n  "ignoreDependencies": ["chalk"],\n  "rules": { "types": "warn", "enumMembers": "off" }\n}',
         },
         {
           defs: [
@@ -174,7 +174,7 @@ const guide: CommandGuide = {
         "With the config above, `src/legacy.ts` and `chalk` drop out of the report, and the unused type becomes a warning:",
         { code: "::error file=src/price.ts,line=5,col=17,title=Unused exports::parsePrice\n::warning file=src/price.ts,line=9,col=13,title=Unused exported types::Currency\n::error file=src/price.ts,line=11,col=13,title=Unused exports::Region\n::error file=package.json,line=7,col=22,title=Unused dependencies::left-pad" },
         { h3: "pyproject.toml for Python" },
-        { code: '[tool.vulture]\nmin_confidence = 70\nignore_names = ["legacy_*"]\nignore_decorators = ["@app.route"]\nexclude = ["migrations"]\npaths = ["app"]\n\n[tool.deptry]\nknown_first_party = ["app"]\nignore = ["click"]\nextend_exclude = ["scripts"]\n\n[tool.deptry.per_rule_ignores]\nDEP001 = ["yaml"]\n\n[tool.deptry.package_module_name_map]\npyyaml = "yaml"' },
+        { title: "pyproject.toml", code: '[tool.vulture]\nmin_confidence = 70\nignore_names = ["legacy_*"]\nignore_decorators = ["@app.route"]\nexclude = ["migrations"]\npaths = ["app"]\n\n[tool.deptry]\nknown_first_party = ["app"]\nignore = ["click"]\nextend_exclude = ["scripts"]\n\n[tool.deptry.per_rule_ignores]\nDEP001 = ["yaml"]\n\n[tool.deptry.package_module_name_map]\npyyaml = "yaml"' },
         {
           defs: [
             ["`[tool.vulture]` `min_confidence`, `ignore_names`, `ignore_decorators`, `exclude`, `paths`", "Defaults for the matching options. A flag on the command line replaces the value from the file."],
@@ -186,7 +186,7 @@ const guide: CommandGuide = {
           ],
         },
         { h3: "Cargo.toml for Rust" },
-        { code: '[package.metadata.cargo-machete]\nignored = ["serde"]' },
+        { title: "Cargo.toml", code: '[package.metadata.cargo-machete]\nignored = ["serde"]' },
         "A crate listed in `ignored` is never reported, which is how you keep a dependency that is only used by a macro or a build script rasp cannot see.",
       ],
     },
@@ -207,7 +207,7 @@ const guide: CommandGuide = {
         { code: '{\n  "rust": [\n    {\n      "file": "Cargo.toml",\n      "line": 8,\n      "col": null,\n      "last_line": 8,\n      "code": "unused-dependency",\n      "kind": "dependencies",\n      "name": "serde",\n      "message": "unused dependency \'serde\' in [dependencies]",\n      "confidence": null\n    }\n  ]\n}' },
         { h3: "markdown" },
         "A report with a heading and table per issue type, for a pull request comment or a job summary:",
-        { code: "# Dead code report\n\n## rust (2)\n\n| Name | Kind | Location | Confidence |\n| :--- | :--- | :--- | :--- |\n| serde | dependencies | Cargo.toml:8 | - |\n| tempfile | dev-dependencies | Cargo.toml:12 | - |" },
+        { lang: "markdown", code: "# Dead code report\n\n## rust (2)\n\n| Name | Kind | Location | Confidence |\n| :--- | :--- | :--- | :--- |\n| serde | dependencies | Cargo.toml:8 | - |\n| tempfile | dev-dependencies | Cargo.toml:12 | - |" },
         { h3: "codeclimate" },
         "A Code Climate JSON array that GitLab reads as a code quality report. JS errors are `major` and warnings `minor`. Python and Rust findings are `major`.",
         { code: '[\n  {\n    "type": "issue",\n    "check_name": "V201",\n    "description": "unreachable code after \'return\'",\n    "categories": [\n      "Bug Risk"\n    ],\n    "location": {\n      "path": "app/cart.py",\n      "lines": {\n        "begin": 15,\n        "end": 15\n      }\n    },\n    "fingerprint": "e29213902a7660d1627336a2dd261817",\n    "severity": "major"\n  }\n]' },
@@ -216,7 +216,7 @@ const guide: CommandGuide = {
         { code: "::error file=src/legacy.ts,title=Unused files::src/legacy.ts\n::error file=src/price.ts,line=5,col=17,title=Unused exports::parsePrice\n::error file=src/index.ts,line=3,col=19,title=Unlisted dependencies::chalk\n::error file=package.json,line=7,col=22,title=Unused dependencies::left-pad\n::error file=Cargo.toml,line=8,endLine=8,title=unused-dependency::unused dependency 'serde' in [dependencies]" },
         { h3: "whitelist" },
         "A Python file that names every finding, so vulture style analysis treats them as used. `--make-whitelist` does the same.",
-        { code: "os  # unused import (app/cart.py:1)\nlegacy_total  # unused function (app/cart.py:10)\n# unreachable code after 'return' (app/cart.py:15)\nCart  # unused class (app/cart.py:18)\n_.discount  # unused attribute (app/cart.py:21)\n_.add  # unused method (app/cart.py:23)\nfetch  # unused function (app/cart.py:27)" },
+        { title: "whitelist.py", code: "os  # unused import (app/cart.py:1)\nlegacy_total  # unused function (app/cart.py:10)\n# unreachable code after 'return' (app/cart.py:15)\nCart  # unused class (app/cart.py:18)\n_.discount  # unused attribute (app/cart.py:21)\n_.add  # unused method (app/cart.py:23)\nfetch  # unused function (app/cart.py:27)" },
         { h3: "Exit codes" },
         {
           table: {
@@ -235,7 +235,7 @@ const guide: CommandGuide = {
       title: "Fixing",
       blocks: [
         "Run `--fix` on a clean git tree so you can review the result with `git diff`. In the TypeScript example it turned the unused exports into local declarations and dropped `left-pad`:",
-        { code: "-export function parsePrice(text: string) {\n+function parsePrice(text: string) {\n\n-export type Currency = \"USD\" | \"EUR\";\n+type Currency = \"USD\" | \"EUR\";\n\n-export enum Region {\n+enum Region {" },
+        { lang: "diff", code: "-export function parsePrice(text: string) {\n+function parsePrice(text: string) {\n\n-export type Currency = \"USD\" | \"EUR\";\n+type Currency = \"USD\" | \"EUR\";\n\n-export enum Region {\n+enum Region {" },
         {
           callout: "`--fix` rewrites `package.json` with each object on its own lines, so a compact manifest comes back expanded. Run `rasp fmt package.json` afterwards if your formatter prefers another layout.",
         },
