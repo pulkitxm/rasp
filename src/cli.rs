@@ -774,6 +774,14 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         if !has_python && !has_scripts && !external_files(&setup)?.is_empty() {
             return finish_lint(setup, None, None);
         }
+        if ruff.is_none()
+            && !has_scripts
+            && script
+                .as_ref()
+                .is_some_and(|scripts| scripts.paths().is_empty())
+        {
+            script = None;
+        }
     }
     if let (Some(python), Some(scripts)) = (&ruff, &script) {
         let targets: Vec<PathBuf> = if scripts.paths().is_empty() {
