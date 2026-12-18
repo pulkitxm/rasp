@@ -92,6 +92,8 @@ pub(crate) struct Outcome {
     pub(crate) files_fixed: usize,
     pub(crate) fixes_applied: usize,
     pub(crate) duration: Duration,
+    #[serde(default)]
+    pub(crate) notes: Vec<String>,
 }
 
 impl Outcome {
@@ -440,6 +442,7 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
     sort(&mut diagnostics);
     progress(files.len());
     Ok(Outcome {
+        notes: Vec::new(),
         diagnostics,
         files_checked: files.len(),
         files_fixed: fixed_files.into_inner(),

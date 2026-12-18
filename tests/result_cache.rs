@@ -507,7 +507,7 @@ fn fmt_reports_a_file_that_is_not_utf8_under_a_broken_config_the_same_with_and_w
 }
 
 #[test]
-fn spell_does_not_read_files_over_the_size_budget() {
+fn spell_reads_files_up_to_its_own_limit_and_warns_past_it() {
     let project = Project::new();
     project.write(
         "rasp.toml",
@@ -515,9 +515,14 @@ fn spell_does_not_read_files_over_the_size_budget() {
     );
     let word = ["t", "eh"].concat();
     project.write("small.txt", &format!("{word}\n"));
-    project.write("big.txt", &format!("{word}\n{}\n", "x".repeat(200)));
+    project.write("large.txt", &format!("{word}\n{}\n", "x".repeat(2 << 20)));
+    let huge = std::fs::File::create(project.path().join("huge.txt")).unwrap();
+    std::io::Write::write_all(&mut &huge, format!("{word}\n").as_bytes()).unwrap();
+    huge.set_len(65 << 20).unwrap();
+    drop(huge);
     let spelled = |project: &Project| {
-        let value = project.json(&["spell", "--format", "json"]);
+        let output = project.rasp(&["spell", "--format", "json"]);
+        let value: Value = serde_json::from_slice(&output.stdout).unwrap();
         let mut paths: Vec<String> = value
             .get("diagnostics")
             .and_then(Value::as_array)
@@ -527,11 +532,19 @@ fn spell_does_not_read_files_over_the_size_budget() {
             .map(str::to_owned)
             .collect();
         paths.sort();
-        paths
+        (paths, String::from_utf8_lossy(&output.stderr).into_owned())
     };
-    assert_eq!(spelled(&project), ["small.txt"], "cold");
-    assert_eq!(spelled(&project), ["small.txt"], "warm");
-    assert_eq!(project.cached("spell"), 2, "rasp.toml and small.txt");
+    for run in ["cold", "warm"] {
+        let (paths, stderr) = spelled(&project);
+        assert_eq!(paths, ["large.txt", "small.txt"], "{run}");
+        assert_eq!(stderr.matches("warning: ").count(), 1, "{run}: {stderr}");
+        assert!(
+            stderr.contains(
+                "warning: huge.txt is 65 MiB, over the 64 MiB that rasp spell reads, so it was not checked"
+            ),
+            "{run}: {stderr}"
+        );
+    }
 }
 
 #[test]

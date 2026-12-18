@@ -1,4 +1,5 @@
 pub(crate) const RULE: &str = "typos";
+const MAX_BYTES: u64 = 64 << 20;
 
 #[cfg(feature = "spell")]
 pub(crate) use checker::run;
@@ -296,6 +297,7 @@ mod checker {
         let done = AtomicUsize::new(0);
         let fixed_files = AtomicUsize::new(0);
         let fixes_applied = AtomicUsize::new(0);
+        let too_big = std::sync::Mutex::new(Vec::new());
         let mut diagnostics: Vec<Diagnostic> = files
             .par_iter()
             .flat_map_iter(|path| {
@@ -311,8 +313,18 @@ mod checker {
                 let Resolved {
                     policy, explicit, ..
                 } = &resolved;
-                if std::fs::metadata(path).is_ok_and(|meta| meta.len() > plan.options().max_bytes) {
-                    return diagnose(path, &rel, level, policy, None);
+                if let Ok(meta) = std::fs::metadata(path)
+                    && meta.len() > super::MAX_BYTES
+                {
+                    too_big
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .push(format!(
+                            "{rel} is {} MiB, over the {} MiB that rasp spell reads, so it was not checked",
+                            meta.len() >> 20,
+                            super::MAX_BYTES >> 20
+                        ));
+                    return Vec::new();
                 }
                 let cached: Vec<Diagnostic> = results
                     .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {
@@ -355,7 +367,12 @@ mod checker {
             .collect();
         progress(files.len());
         engine::sort(&mut diagnostics);
+        let mut notes = too_big
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        notes.sort();
         Ok(Outcome {
+            notes,
             diagnostics,
             files_checked: files.len(),
             files_fixed: fixed_files.into_inner(),

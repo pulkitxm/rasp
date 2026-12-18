@@ -556,6 +556,11 @@ fn diagnose(args: &CheckArgs, label: &str, run: Engine) -> Result<ExitCode> {
     };
     let outcome = run(&request, &|done| spinner.files(done))?;
     spinner.finish();
+    let mut err = std::io::stderr().lock();
+    for note in &outcome.notes {
+        writeln!(err, "warning: {note}")?;
+    }
+    drop(err);
     let mut out = std::io::stdout().lock();
     if args.quiet {
         output::summary(&mut out, &outcome, Style::stdout())?;
