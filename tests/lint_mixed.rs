@@ -152,3 +152,85 @@ fn external_engines_and_oxlint_run_in_one_process() {
     );
     assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
 }
+
+#[cfg(unix)]
+#[test]
+fn engine_results_do_not_depend_on_lint_jobs() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    _ = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&root)
+        .status()
+        .unwrap();
+    std::fs::write(root.join("app.py"), "import os\n").unwrap();
+    std::fs::write(root.join("index.js"), "debugger;\n").unwrap();
+    std::fs::write(root.join("Dockerfile"), "FROM alpine\n").unwrap();
+    std::fs::write(root.join("run.sh"), "#!/bin/sh\necho hi\n").unwrap();
+    std::fs::create_dir_all(root.join(".github/workflows")).unwrap();
+    std::fs::write(
+        root.join(".github/workflows/ci.yml"),
+        "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n",
+    )
+    .unwrap();
+    let broken = |name: &str| {
+        let path = root.join(format!("broken-{name}"));
+        std::fs::write(
+            &path,
+            format!("#!/bin/sh\necho '{name} is broken' >&2\nexit 1\n"),
+        )
+        .unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    };
+    let engines = [
+        ("RASP_HADOLINT", broken("hadolint")),
+        ("RASP_SHELLCHECK", broken("shellcheck")),
+        ("RASP_ACTIONLINT", broken("actionlint")),
+    ];
+    let lint = |jobs: &str| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+        _ = command
+            .args(["lint", "."])
+            .current_dir(&root)
+            .env_remove("GITHUB_ACTIONS")
+            .env("RASP_LINT_JOBS", jobs);
+        for (key, path) in &engines {
+            _ = command.env(key, path);
+        }
+        let output = command.output().unwrap();
+        (
+            output.status.code(),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    };
+    let serial = lint("1");
+    let (code, stdout, stderr) = &serial;
+    assert_eq!(*code, Some(2), "{stdout}{stderr}");
+    assert!(stdout.contains("F401"), "ruff ran: {stdout}{stderr}");
+    assert!(
+        stdout.contains("no-debugger"),
+        "oxlint ran: {stdout}{stderr}"
+    );
+    for name in ["hadolint", "shellcheck", "actionlint"] {
+        assert!(
+            stderr.contains(&format!("rasp: {name} ")),
+            "{name}: {stderr}"
+        );
+    }
+    let parallel = lint("3");
+    let lines = |text: &str| {
+        let mut lines: Vec<String> = text
+            .lines()
+            .filter(|line| !line.contains(" in ") || !line.contains("ms"))
+            .map(str::to_owned)
+            .collect();
+        lines.sort();
+        lines
+    };
+    assert_eq!(parallel.0, serial.0, "same exit code");
+    assert_eq!(lines(&parallel.1), lines(&serial.1), "same findings");
+    assert_eq!(parallel.2, serial.2, "same failures in the same order");
+}

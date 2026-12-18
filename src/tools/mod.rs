@@ -267,26 +267,11 @@ fn collect(
             by_linter.entry(linter).or_default().push(file.clone());
         }
     }
-    let results: Vec<Result<Vec<Found>>> = std::thread::scope(|scope| {
-        #[expect(
-            clippy::needless_collect,
-            reason = "every engine has to start before the first join"
-        )]
-        let running: Vec<_> = by_linter
-            .into_iter()
-            .map(|(linter, files)| {
-                scope.spawn(move || run_linter(linter, root, config, &files, options))
-            })
-            .collect();
-        running
-            .into_iter()
-            .map(|handle| {
-                handle
-                    .join()
-                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-            })
-            .collect()
-    });
+    let results = run_bounded(
+        by_linter.into_iter().collect(),
+        lint_jobs(),
+        |(linter, files)| run_linter(linter, root, config, &files, options),
+    );
     let mut found = Vec::new();
     for result in results {
         match result {
@@ -295,6 +280,55 @@ fn collect(
         }
     }
     found
+}
+
+fn lint_jobs() -> usize {
+    std::env::var("RASP_LINT_JOBS")
+        .ok()
+        .and_then(|value| value.trim().parse::<usize>().ok())
+        .filter(|&jobs| jobs > 0)
+        .unwrap_or_else(|| {
+            std::thread::available_parallelism()
+                .map_or(1, |cores| cores.get().div_euclid(4).clamp(1, 4))
+        })
+}
+
+fn run_bounded<T, R, F>(items: Vec<T>, jobs: usize, work: F) -> Vec<R>
+where
+    T: Send,
+    R: Send,
+    F: Fn(T) -> R + Sync,
+{
+    let queue = std::sync::Mutex::new(items.into_iter().enumerate());
+    let done = std::sync::Mutex::new(Vec::new());
+    let workers = jobs.max(1);
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            drop(scope.spawn(|| {
+                loop {
+                    let next = queue
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .next();
+                    let Some((index, item)) = next else {
+                        break;
+                    };
+                    let result =
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(item)));
+                    done.lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .push((index, result));
+                }
+            }));
+        }
+    });
+    let mut done = done
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    done.sort_unstable_by_key(|(index, _)| *index);
+    done.into_iter()
+        .map(|(_, result)| result.unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+        .collect()
 }
 
 fn run_linter(
@@ -632,6 +666,40 @@ pub(crate) fn init(root: &Path) -> Result<ExitCode> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn bounded_runs_keep_order_cap_concurrency_and_reraise_panics() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let active = AtomicUsize::new(0);
+        let peak = AtomicUsize::new(0);
+        let finished = AtomicUsize::new(0);
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            super::run_bounded((0..6).collect(), 2, |n: u32| {
+                let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+                _ = peak.fetch_max(now, Ordering::SeqCst);
+                std::thread::sleep(std::time::Duration::from_millis(30));
+                _ = active.fetch_sub(1, Ordering::SeqCst);
+                _ = finished.fetch_add(1, Ordering::SeqCst);
+                assert_ne!(n, 2, "engine two panics");
+                if n == 4 { Err(n) } else { Ok(n) }
+            })
+        }));
+        assert!(outcome.is_err(), "the panic is raised again");
+        assert_eq!(finished.load(Ordering::SeqCst), 6, "every engine ran");
+        assert_eq!(
+            peak.load(Ordering::SeqCst),
+            2,
+            "never more than two at once"
+        );
+        let results = super::run_bounded((0..5).collect(), 3, |n: u32| {
+            if n == 1 { Err(n) } else { Ok(n * 10) }
+        });
+        assert_eq!(
+            results,
+            [Ok(0), Err(1), Ok(20), Ok(30), Ok(40)],
+            "results in input order"
+        );
+    }
+
     use super::detect;
 
     #[test]
