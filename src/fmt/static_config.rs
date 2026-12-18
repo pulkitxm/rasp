@@ -44,7 +44,7 @@ pub(super) fn evaluate_external(config: &Path, spec: &str) -> Result<Value> {
 }
 
 fn resolve(from: &Path, spec: &str, resolver: &Resolver) -> Result<PathBuf> {
-    let dir = from.parent().unwrap_or(from);
+    let dir = dunce::simplified(from.parent().unwrap_or(from));
     let found = resolver
         .resolve(dir, spec)
         .map_err(|error| anyhow!("`{spec}` cannot be resolved: {error}"))?;

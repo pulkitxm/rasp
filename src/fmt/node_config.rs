@@ -72,6 +72,7 @@ pub(super) fn evaluate(config: &Path, spec: Option<&str>) -> Result<Value, NodeE
 
 fn run(config: &Path, spec: Option<&str>) -> Result<Value, NodeError> {
     let script = SCRIPT.replace("MARK", &serde_json::to_string(MARK).unwrap_or_default());
+    let config = dunce::simplified(config);
     let mut command = Command::new("node");
     _ = command.arg("-e").arg(script).arg(config).args(spec);
     if let Some(dir) = config.parent() {
