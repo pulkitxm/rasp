@@ -49,7 +49,10 @@ fn a_utf16_markdown_file_is_skipped_with_a_warning_and_the_run_goes_on() {
     assert_eq!(check.status.code(), Some(1), "{text}");
     assert!(text.contains("app.js"), "{text}");
     assert_eq!(text.matches(warning).count(), 1, "{text}");
-    assert!(!text.contains("stream did not contain valid UTF-8"), "{text}");
+    assert!(
+        !text.contains("stream did not contain valid UTF-8"),
+        "{text}"
+    );
 
     let write = rasp(&root, &["fmt"], None);
     let text = printed(&write);
