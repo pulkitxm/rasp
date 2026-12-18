@@ -33,6 +33,13 @@ impl Mode {
             Self::Format => "format",
         }
     }
+
+    const fn rasp_command(self) -> &'static str {
+        match self {
+            Self::Check => "rasp lint",
+            Self::Format => "rasp fmt",
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -161,9 +168,51 @@ fn matches(
         command_line.push(value.into());
     }
     command_line.extend(user_args.iter().cloned());
-    Args::command()
-        .bin_name("rasp")
-        .try_get_matches_from(command_line)
+    command(mode).try_get_matches_from(command_line)
+}
+
+fn command(mode: Mode) -> clap::Command {
+    let base = Args::command().bin_name("rasp");
+    let base = if mode == Mode::Format {
+        base
+    } else {
+        base.mut_subcommand("check", |check| {
+            check
+                .arg(
+                    clap::Arg::new("rasp_explain")
+                        .long("explain")
+                        .value_name("RULE")
+                        .help("Explain one rule, such as F401, and exit"),
+                )
+                .arg(
+                    clap::Arg::new("rasp_online")
+                        .long("online")
+                        .action(clap::ArgAction::SetTrue)
+                        .help("Also check that web links in Markdown resolve"),
+                )
+        })
+    };
+    with_rasp_usage(base, mode)
+}
+
+fn with_rasp_usage(command: clap::Command, mode: Mode) -> clap::Command {
+    let mut built = command.clone();
+    built.build();
+    let Some(usage) = built
+        .find_subcommand_mut(mode.subcommand())
+        .map(|sub| sub.render_usage().ansi().to_string())
+    else {
+        return command;
+    };
+    let ruff_command = format!("rasp {}", mode.subcommand());
+    let Some((before, after)) = usage.split_once(&ruff_command) else {
+        return command;
+    };
+    let style = before.rsplit_once(' ').map_or(before, |(_, style)| style);
+    let rasp_usage = format!("{style}{}{after}", mode.rasp_command());
+    command.mut_subcommand(mode.subcommand(), |sub| {
+        sub.override_usage(clap::builder::StyledStr::from(rasp_usage))
+    })
 }
 
 pub(crate) struct Formattable {

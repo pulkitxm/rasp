@@ -16,6 +16,7 @@
 
 mod agents;
 mod audit;
+mod cache;
 mod cli;
 mod comments;
 mod config;
@@ -63,7 +64,7 @@ static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 fn main() -> ExitCode {
     let mut args = std::env::args_os();
     if args.nth(1).is_some_and(|command| command == "grep") {
-        return rasp_grep::main(args.collect());
+        return rasp_grep::main(args.collect(), env!("CARGO_PKG_VERSION"));
     }
     match cli::run() {
         Ok(code) => code,
