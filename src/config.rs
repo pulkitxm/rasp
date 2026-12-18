@@ -30,7 +30,7 @@ pub(crate) enum RuleSetting {
 pub(crate) struct RuleTable {
     pub(crate) level: Option<Severity>,
     #[serde(flatten)]
-    #[schemars(with = "FmtTable")]
+    #[schemars(with = "OpenTable")]
     pub(crate) options: toml::Table,
 }
 
@@ -83,7 +83,9 @@ const fn default_error() -> Severity {
     Severity::Error
 }
 
-pub(crate) type FmtTable = BTreeMap<String, serde_json::Value>;
+pub(crate) type OpenTable = BTreeMap<String, serde_json::Value>;
+
+use crate::fmt::FmtOptions;
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -92,39 +94,40 @@ pub(crate) struct FmtOverride {
     #[serde(default)]
     pub(crate) exclude_files: Vec<String>,
     #[serde(default)]
-    pub(crate) options: FmtTable,
+    pub(crate) options: FmtOptions,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct FmtConfig {
     #[serde(default)]
-    pub(crate) python: FmtTable,
+    pub(crate) python: FmtOptions,
     #[serde(default)]
-    pub(crate) javascript: FmtTable,
+    pub(crate) javascript: FmtOptions,
     #[serde(default)]
-    pub(crate) json: FmtTable,
+    pub(crate) json: FmtOptions,
     #[serde(default)]
-    pub(crate) markdown: FmtTable,
+    pub(crate) markdown: FmtOptions,
     #[serde(default)]
-    pub(crate) css: FmtTable,
+    pub(crate) css: FmtOptions,
     #[serde(default)]
-    pub(crate) html: FmtTable,
+    pub(crate) html: FmtOptions,
     #[serde(default)]
-    pub(crate) yaml: FmtTable,
+    pub(crate) yaml: FmtOptions,
     #[serde(default)]
-    pub(crate) toml: FmtTable,
+    pub(crate) toml: FmtOptions,
     #[serde(default)]
-    pub(crate) graphql: FmtTable,
+    pub(crate) graphql: FmtOptions,
     #[serde(default)]
-    pub(crate) shell: FmtTable,
+    pub(crate) shell: crate::tools::ShellFormat,
     #[serde(default)]
-    pub(crate) go: FmtTable,
+    pub(crate) go: crate::tools::GoFormat,
     #[serde(default)]
-    pub(crate) java: FmtTable,
+    pub(crate) java: crate::tools::JavaFormat,
     #[serde(default)]
     pub(crate) overrides: Vec<FmtOverride>,
     #[serde(flatten)]
-    pub(crate) options: FmtTable,
+    pub(crate) options: FmtOptions,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
@@ -173,16 +176,16 @@ pub(crate) struct Config {
 #[serde(deny_unknown_fields)]
 pub(crate) struct LintConfig {
     #[serde(default)]
-    #[schemars(with = "FmtTable")]
+    #[schemars(with = "OpenTable")]
     pub(crate) python: toml::Table,
     #[serde(default)]
-    pub(crate) cpp: FmtTable,
+    pub(crate) cpp: crate::tools::CppLint,
     #[serde(default)]
-    pub(crate) java: FmtTable,
+    pub(crate) java: crate::tools::JavaLint,
     #[serde(default)]
-    pub(crate) terraform: FmtTable,
+    pub(crate) terraform: crate::tools::TerraformLint,
     #[serde(default)]
-    pub(crate) links: FmtTable,
+    pub(crate) links: crate::tools::LinksLint,
 }
 
 #[derive(Debug)]

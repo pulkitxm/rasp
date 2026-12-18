@@ -188,6 +188,34 @@ fn misspelled_keys_and_wrong_types_are_reported_with_their_path() {
             "[loc]\ntypes = [\"Rust\", \"Klingon\"]\n",
             "schema pkg/rasp.toml:2 /loc/types/1:",
         ),
+        (
+            "[lint.cpp]\ncompile_comands = \"build\"\n",
+            "/lint/cpp: Additional properties are not allowed",
+        ),
+        ("[lint.java]\nengine = \"spotbugs\"\n", "/lint/java/engine:"),
+        ("[lint.links]\nonline = \"yes\"\n", "/lint/links/online:"),
+        (
+            "[lint.terraform]\nconfg = \".tflint.hcl\"\n",
+            "/lint/terraform: Additional properties are not allowed",
+        ),
+        (
+            "[fmt.shell]\nindnt = 4\n",
+            "/fmt/shell: Additional properties are not allowed",
+        ),
+        (
+            "[fmt.go]\nsimplfy = true\n",
+            "/fmt/go: Additional properties are not allowed",
+        ),
+        ("[fmt.java]\nstyle = \"gnu\"\n", "/fmt/java/style:"),
+        (
+            "[fmt]\nprint_widht = 80\n",
+            "/fmt: Additional properties are not allowed",
+        ),
+        ("[fmt.javascript]\nsemi = \"no\"\n", "/fmt/javascript/semi:"),
+        (
+            "[[fmt.overrides]]\nfiles = [\"legacy/**\"]\noptions = { tab_widht = 2 }\n",
+            "/fmt/overrides/0/options: Additional properties are not allowed",
+        ),
     ];
     for (config, expected) in cases {
         std::fs::write(package.join("rasp.toml"), config).unwrap();
@@ -215,7 +243,7 @@ fn misspelled_keys_and_wrong_types_are_reported_with_their_path() {
 fn accepted_spellings_validate_like_the_config_parser() {
     let dir = project(&[(
         "rasp.toml",
-        "[loc]\nsort = \"Lines\"\ntypes = [\"Rust\", \"Python\"]\n[audit.web.budgets.resources]\ntotal = { size = \"1.5mb\", count = 3 }\nscript = { size = 300 }\n[hooks.commit-msg]\nconventional = { types = [\"feat\"] }\n[[hooks.pre-commit.commands]]\nrun = \"make\"\nglob = \"*.rs\"\nskip = [\"merge\"]\n[tasks.build]\nrun = \"make\"\ninputs = \"src/**\"\nworkspaces = [\"web\"]\n",
+        "[loc]\nsort = \"Lines\"\ntypes = [\"Rust\", \"Python\"]\n[audit.web.budgets.resources]\ntotal = { size = \"1.5mb\", count = 3 }\nscript = { size = 300 }\n[hooks.commit-msg]\nconventional = { types = [\"feat\"] }\n[[hooks.pre-commit.commands]]\nrun = \"make\"\nglob = \"*.rs\"\nskip = [\"merge\"]\n[tasks.build]\nrun = \"make\"\ninputs = \"src/**\"\nworkspaces = [\"web\"]\n[fmt]\nprint_width = 100\ntrailing_comma = \"es5\"\n[fmt.python]\nprint_width = 88\n[fmt.shell]\nindent = 4\nswitch_case_indent = true\n[fmt.go]\nsimplify = true\n[fmt.java]\nstyle = \"aosp\"\nruntime = \"jvm\"\nsort_imports = false\n[[fmt.overrides]]\nfiles = [\"legacy/**\"]\noptions = { tab_width = 4 }\n[lint.python]\nselect = [\"E\"]\nline-length = 100\n[lint.cpp]\nchecks = \"-*,bugprone-*\"\n[lint.java]\nengine = \"pmd\"\n[lint.terraform]\nconfig = \".tflint.hcl\"\n[lint.links]\nmax_cache_age = \"2d\"\nmax_retries = 3\n",
     )]);
     let accepted = rasp(dir.path(), &["tasks"]);
     assert_eq!(

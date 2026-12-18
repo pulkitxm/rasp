@@ -211,75 +211,581 @@
     },
     "FmtConfig": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
         "python": {
-          "type": "object",
-          "additionalProperties": true,
-          "default": {}
+          "$ref": "#/$defs/FmtOptions"
         },
         "javascript": {
-          "type": "object",
-          "additionalProperties": true,
-          "default": {}
+          "$ref": "#/$defs/FmtOptions"
         },
         "json": {
-          "type": "object",
-          "additionalProperties": true,
-          "default": {}
+          "$ref": "#/$defs/FmtOptions"
         },
         "markdown": {
-          "type": "object",
-          "additionalProperties": true,
-          "default": {}
+          "$ref": "#/$defs/FmtOptions"
         },
         "css": {
-          "type": "object",
-          "additionalProperties": true,
-          "default": {}
+          "$ref": "#/$defs/FmtOptions"
         },
         "html": {
-          "type": "object",
-          "additionalProperties": true,
-          "default": {}
+          "$ref": "#/$defs/FmtOptions"
         },
         "yaml": {
-          "type": "object",
-          "additionalProperties": true,
-          "default": {}
+          "$ref": "#/$defs/FmtOptions"
         },
         "toml": {
-          "type": "object",
-          "additionalProperties": true,
-          "default": {}
+          "$ref": "#/$defs/FmtOptions"
         },
         "graphql": {
-          "type": "object",
-          "additionalProperties": true,
-          "default": {}
+          "$ref": "#/$defs/FmtOptions"
         },
         "shell": {
-          "type": "object",
-          "additionalProperties": true,
-          "default": {}
+          "$ref": "#/$defs/ShellFormat"
         },
         "go": {
-          "type": "object",
-          "additionalProperties": true,
-          "default": {}
+          "$ref": "#/$defs/GoFormat"
         },
         "java": {
-          "type": "object",
-          "additionalProperties": true,
-          "default": {}
+          "$ref": "#/$defs/JavaFormat"
         },
         "overrides": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/FmtOverride"
           }
+        },
+        "print_width": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "tab_width": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "use_tabs": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "end_of_line": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EndOfLine"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "semi": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "single_quote": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "jsx_single_quote": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "quote_props": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QuoteProps"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "trailing_comma": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TrailingComma"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bracket_spacing": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "object_wrap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ObjectWrap"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bracket_same_line": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "arrow_parens": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArrowParens"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "prose_wrap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProseWrap"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "html_whitespace_sensitivity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WhitespaceSensitivity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "vue_indent_script_and_style": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "embedded_language_formatting": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EmbeddedFormatting"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "single_attribute_per_line": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "experimental_ternaries": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "experimental_operator_position": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OperatorPosition"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "require_pragma": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "insert_pragma": {
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
-      },
-      "additionalProperties": true
+      }
+    },
+    "FmtOptions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "print_width": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "tab_width": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "use_tabs": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "end_of_line": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EndOfLine"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "semi": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "single_quote": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "jsx_single_quote": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "quote_props": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QuoteProps"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "trailing_comma": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TrailingComma"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bracket_spacing": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "object_wrap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ObjectWrap"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bracket_same_line": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "arrow_parens": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArrowParens"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "prose_wrap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProseWrap"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "html_whitespace_sensitivity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WhitespaceSensitivity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "vue_indent_script_and_style": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "embedded_language_formatting": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EmbeddedFormatting"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "single_attribute_per_line": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "experimental_ternaries": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "experimental_operator_position": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OperatorPosition"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "require_pragma": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "insert_pragma": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
+    "EndOfLine": {
+      "type": "string",
+      "enum": [
+        "lf",
+        "crlf",
+        "cr",
+        "auto"
+      ]
+    },
+    "QuoteProps": {
+      "type": "string",
+      "enum": [
+        "as-needed",
+        "consistent",
+        "preserve"
+      ]
+    },
+    "TrailingComma": {
+      "type": "string",
+      "enum": [
+        "all",
+        "es5",
+        "none"
+      ]
+    },
+    "ObjectWrap": {
+      "type": "string",
+      "enum": [
+        "preserve",
+        "collapse"
+      ]
+    },
+    "ArrowParens": {
+      "type": "string",
+      "enum": [
+        "always",
+        "avoid"
+      ]
+    },
+    "ProseWrap": {
+      "type": "string",
+      "enum": [
+        "always",
+        "never",
+        "preserve"
+      ]
+    },
+    "WhitespaceSensitivity": {
+      "type": "string",
+      "enum": [
+        "css",
+        "strict",
+        "ignore"
+      ]
+    },
+    "EmbeddedFormatting": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "off"
+      ]
+    },
+    "OperatorPosition": {
+      "type": "string",
+      "enum": [
+        "start",
+        "end"
+      ]
+    },
+    "ShellFormat": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "indent": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "binary_next_line": {
+          "type": "boolean",
+          "default": false
+        },
+        "switch_case_indent": {
+          "type": "boolean",
+          "default": false
+        },
+        "space_redirects": {
+          "type": "boolean",
+          "default": false
+        },
+        "keep_padding": {
+          "type": "boolean",
+          "default": false
+        },
+        "func_next_line": {
+          "type": "boolean",
+          "default": false
+        },
+        "simplify": {
+          "type": "boolean",
+          "default": false
+        },
+        "minify": {
+          "type": "boolean",
+          "default": false
+        },
+        "language_dialect": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "GoFormat": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "simplify": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "JavaFormat": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "runtime": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Runtime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "style": {
+          "$ref": "#/$defs/Style"
+        },
+        "sort_imports": {
+          "type": "boolean",
+          "default": true
+        },
+        "remove_unused_imports": {
+          "type": "boolean",
+          "default": true
+        },
+        "reflow_long_strings": {
+          "type": "boolean",
+          "default": true
+        },
+        "format_javadoc": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "Runtime": {
+      "type": "string",
+      "enum": [
+        "native",
+        "jvm"
+      ]
+    },
+    "Style": {
+      "type": "string",
+      "enum": [
+        "google",
+        "aosp"
+      ]
     },
     "FmtOverride": {
       "type": "object",
@@ -299,9 +805,7 @@
           "default": []
         },
         "options": {
-          "type": "object",
-          "additionalProperties": true,
-          "default": {}
+          "$ref": "#/$defs/FmtOptions"
         }
       },
       "required": [
@@ -874,26 +1378,155 @@
           "default": {}
         },
         "cpp": {
-          "type": "object",
-          "additionalProperties": true,
-          "default": {}
+          "$ref": "#/$defs/CppLint"
         },
         "java": {
-          "type": "object",
-          "additionalProperties": true,
-          "default": {}
+          "$ref": "#/$defs/JavaLint"
         },
         "terraform": {
-          "type": "object",
-          "additionalProperties": true,
-          "default": {}
+          "$ref": "#/$defs/TerraformLint"
         },
         "links": {
-          "type": "object",
-          "additionalProperties": true,
-          "default": {}
+          "$ref": "#/$defs/LinksLint"
         }
       }
+    },
+    "CppLint": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "compile_commands": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "checks": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "JavaLint": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "engine": {
+          "$ref": "#/$defs/Engine"
+        },
+        "config": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "Engine": {
+      "type": "string",
+      "enum": [
+        "checkstyle",
+        "pmd"
+      ]
+    },
+    "TerraformLint": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "config": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "LinksLint": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "online": {
+          "type": "boolean",
+          "default": false
+        },
+        "max_cache_age": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Setting"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "max_concurrency": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Setting"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "host_concurrency": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Setting"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "host_request_interval": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Setting"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "max_retries": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Setting"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "timeout": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Setting"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "Setting": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer",
+          "format": "int64"
+        },
+        {
+          "type": "number",
+          "format": "double"
+        }
+      ]
     },
     "HookConfig": {
       "type": "object",
