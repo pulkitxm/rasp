@@ -57,6 +57,11 @@ const TOLERATED: &[(&str, &str, &str)] = &[
         "export-default.ts",
         "namespace N { export default 1 }\n",
     ),
+    (
+        "1243",
+        "declare-override.ts",
+        "class B { x!: number }\nclass A extends B { declare  override x: number }\n",
+    ),
     ("1545", "using.ts", "declare namespace N { using x = y }\n"),
     ("1546", "await-using.d.ts", "await using x = y\n"),
 ];
