@@ -43,11 +43,11 @@ fn check(files: &[(&str, &str)], args: &[&str]) -> Run {
 
 #[test]
 fn an_unknown_rule_flag_fails_with_the_closest_id() {
-    let run = check(&[("a.py", "x = 1\n")], &["--rule", "trailing-whitespce"]);
+    let run = check(&[("a.py", "x = 1\n")], &["--rule", "trailing-whitespaces"]);
     assert_eq!(run.code, Some(2), "{}{}", run.stdout, run.stderr);
     assert!(
         run.stderr
-            .contains("unknown rule `trailing-whitespce` (did you mean `trailing-whitespace`?)"),
+            .contains("unknown rule `trailing-whitespaces` (did you mean `trailing-whitespace`?)"),
         "{}",
         run.stderr
     );
@@ -71,14 +71,14 @@ fn an_unknown_id_in_rules_fails_loudly() {
     let run = check(
         &[
             ("a.py", "x = 1\n"),
-            ("rasp.toml", "[rules]\ntrailing-whitespce = \"error\"\n"),
+            ("rasp.toml", "[rules]\ntrailing-whitespaces = \"error\"\n"),
         ],
         &[],
     );
     assert_eq!(run.code, Some(2), "{}{}", run.stdout, run.stderr);
     assert!(
         run.stderr.contains(
-            "unknown rule `trailing-whitespce` in [rules] (did you mean `trailing-whitespace`?)"
+            "unknown rule `trailing-whitespaces` in [rules] (did you mean `trailing-whitespace`?)"
         ),
         "{}",
         run.stderr
