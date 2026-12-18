@@ -35,7 +35,7 @@ impl Mode {
 pub(crate) struct Invocation {
     args: Args,
     mode: Mode,
-    user_args: Vec<OsString>,
+    pub(crate) user_args: Vec<OsString>,
     notebook_stdout: bool,
     pub(crate) files: Vec<PathBuf>,
     pub(crate) stdin: bool,
