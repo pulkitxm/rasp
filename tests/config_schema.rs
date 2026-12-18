@@ -260,6 +260,15 @@ fn misspelled_keys_and_wrong_types_are_reported_with_their_path() {
             "[loc]\ntypes = [\"Rust\", \"Klingon\"]\n",
             "schema pkg/rasp.toml:2 /loc/types/1:",
         ),
+        ("[loc]\ncolumns = 80.0\n", "/loc/columns:"),
+        (
+            "[pipelines.ci]\ntasks = []\nparallel = 4.0\n",
+            "/pipelines/ci/parallel:",
+        ),
+        (
+            "[audit.web.budgets.resources]\ntotal = { size = 1024.0 }\n",
+            "/audit/web/budgets/resources/total/size:",
+        ),
         (
             "[lint.cpp]\ncompile_comands = \"build\"\n",
             "/lint/cpp: Additional properties are not allowed",

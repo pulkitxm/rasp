@@ -358,15 +358,18 @@ pub(crate) fn schema_text() -> String {
 
 #[cfg(debug_assertions)]
 fn schema_agrees(table: &toml::Value, origin: &Path) -> Result<()> {
-    static VALIDATOR: std::sync::LazyLock<Result<jsonschema::Validator, String>> =
+    use crate::schema::toml_json::{TomlJson, TomlNode};
+    static VALIDATOR: std::sync::LazyLock<Result<jsonschema::Validator<TomlJson>, String>> =
         std::sync::LazyLock::new(|| {
-            jsonschema::validator_for(&schema()).map_err(|e| e.to_string())
+            jsonschema::ValidationOptions::<_, TomlJson>::default()
+                .build(&schema())
+                .map_err(|e| e.to_string())
         });
     let validator = VALIDATOR
         .as_ref()
         .map_err(|e| anyhow::anyhow!("invalid rasp.toml schema: {e}"))?;
     let instance = crate::schema::zod::toml_to_json(table);
-    if let Some(error) = validator.iter_errors(&instance).next() {
+    if let Some(error) = validator.iter_errors(TomlNode(&instance)).next() {
         bail!(
             "{} is accepted by the config parser but rejected by `rasp schema` at {}: {error}",
             origin.display(),
