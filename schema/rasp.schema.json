@@ -721,12 +721,27 @@
           "default": false
         },
         "language_dialect": {
-          "type": [
-            "string",
-            "null"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Dialect"
+            },
+            {
+              "type": "null"
+            }
           ]
         }
       }
+    },
+    "Dialect": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "bash",
+        "posix",
+        "mksh",
+        "bats",
+        "zsh"
+      ]
     },
     "GoFormat": {
       "type": "object",

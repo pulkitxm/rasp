@@ -27,7 +27,31 @@ pub(crate) struct ShellFormat {
     simplify: bool,
     #[serde(default)]
     minify: bool,
-    language_dialect: Option<String>,
+    language_dialect: Option<Dialect>,
+}
+
+#[derive(Debug, Clone, Copy, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Dialect {
+    Auto,
+    Bash,
+    Posix,
+    Mksh,
+    Bats,
+    Zsh,
+}
+
+impl Dialect {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Bash => "bash",
+            Self::Posix => "posix",
+            Self::Mksh => "mksh",
+            Self::Bats => "bats",
+            Self::Zsh => "zsh",
+        }
+    }
 }
 use crate::diagnostic::{Fix, Severity};
 
@@ -143,8 +167,8 @@ fn shfmt_args(options: &ShellFormat) -> Vec<String> {
             .filter(|(on, _)| *on)
             .map(|(_, flag)| flag.to_owned()),
     );
-    if let Some(dialect) = &options.language_dialect {
-        args.push(format!("-ln={dialect}"));
+    if let Some(dialect) = options.language_dialect {
+        args.push(format!("-ln={}", dialect.name()));
     }
     args
 }
