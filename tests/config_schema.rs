@@ -158,7 +158,10 @@ fn code_blocks(relative: &str, page: &str) -> Vec<String> {
     if relative != "site/src/data/rules.ts" {
         blocks.extend(string_fields(page, "code:"));
     }
-    if relative.ends_with(".astro") {
+    if Path::new(relative)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("astro"))
+    {
         blocks.extend(pre_blocks(page));
     }
     blocks
@@ -201,7 +204,11 @@ fn file_parts(block: &str) -> Vec<(Option<String>, String)> {
         let named = line
             .strip_prefix("# ")
             .and_then(|rest| rest.split_whitespace().next())
-            .filter(|word| word.ends_with(".toml"));
+            .filter(|word| {
+                Path::new(word)
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("toml"))
+            });
         if let Some(name) = named {
             parts.push((Some(name.to_owned()), String::new()));
             continue;
@@ -218,17 +225,17 @@ fn file_parts(block: &str) -> Vec<(Option<String>, String)> {
 }
 
 fn is_rasp_toml(name: Option<&str>, text: &str) -> bool {
-    match name {
-        Some(path) => {
-            let file = path.rsplit('/').next().unwrap_or(path);
-            file == "rasp.toml" || file == ".rasp.toml"
-        }
-        None => {
+    name.map_or_else(
+        || {
             looks_like_toml(text)
                 && !first_line(text)
                     .is_some_and(|line| OTHER_FILES.iter().any(|other| line.starts_with(other)))
-        }
-    }
+        },
+        |path| {
+            let file = path.rsplit('/').next().unwrap_or(path);
+            file == "rasp.toml" || file == ".rasp.toml"
+        },
+    )
 }
 
 fn doc_examples() -> Vec<(String, String, String)> {

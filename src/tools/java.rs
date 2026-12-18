@@ -550,11 +550,11 @@ mod tests {
 
     #[test]
     fn defaults_keep_every_google_java_format_pass_on() {
-        assert!(format_flags(&JavaFormat::default()).is_empty());
+        assert_eq!(format_flags(&JavaFormat::default()), Vec::<String>::new());
         let empty: JavaFormat = toml::from_str("").unwrap();
-        assert!(format_flags(&empty).is_empty());
+        assert_eq!(format_flags(&empty), Vec::<String>::new());
         let config = crate::config::Config::parse("", std::path::Path::new("rasp.toml")).unwrap();
-        assert!(format_flags(&config.fmt.java).is_empty());
+        assert_eq!(format_flags(&config.fmt.java), Vec::<String>::new());
         let set: JavaFormat = toml::from_str("style = \"aosp\"\nsort_imports = false\n").unwrap();
         assert_eq!(format_flags(&set), ["--aosp", "--skip-sorting-imports"]);
     }
