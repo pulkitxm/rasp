@@ -501,3 +501,31 @@ fn fmt_reports_a_file_that_is_not_utf8_under_a_broken_config_the_same_with_and_w
     assert_eq!(printed(project.rasp(&args)), uncached);
     assert_eq!(printed(project.rasp(&args)), uncached);
 }
+
+#[test]
+fn spell_does_not_read_files_over_the_size_budget() {
+    let project = Project::new();
+    project.write(
+        "rasp.toml",
+        "[rules]\nmax-file-size = { level = \"error\", max_bytes = 64 }\n",
+    );
+    let word = ["t", "eh"].concat();
+    project.write("small.txt", &format!("{word}\n"));
+    project.write("big.txt", &format!("{word}\n{}\n", "x".repeat(200)));
+    let spelled = |project: &Project| {
+        let value = project.json(&["spell", "--format", "json"]);
+        let mut paths: Vec<String> = value
+            .get("diagnostics")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|d| d.get("path").and_then(Value::as_str))
+            .map(str::to_owned)
+            .collect();
+        paths.sort();
+        paths
+    };
+    assert_eq!(spelled(&project), ["small.txt"], "cold");
+    assert_eq!(spelled(&project), ["small.txt"], "warm");
+    assert_eq!(project.cached("spell"), 2, "rasp.toml and small.txt");
+}

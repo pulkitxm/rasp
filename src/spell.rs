@@ -311,6 +311,9 @@ mod checker {
                 let Resolved {
                     policy, explicit, ..
                 } = &resolved;
+                if std::fs::metadata(path).is_ok_and(|meta| meta.len() > plan.options().max_bytes) {
+                    return diagnose(path, &rel, level, policy, None);
+                }
                 let cached: Vec<Diagnostic> = results
                     .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {
                         let source = bytes
