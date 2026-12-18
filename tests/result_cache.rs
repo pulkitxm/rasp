@@ -533,3 +533,40 @@ fn spell_does_not_read_files_over_the_size_budget() {
     assert_eq!(spelled(&project), ["small.txt"], "warm");
     assert_eq!(project.cached("spell"), 2, "rasp.toml and small.txt");
 }
+
+#[test]
+fn fmt_reports_a_broken_config_once_with_and_without_the_cache() {
+    let project = Project::new();
+    project.write("a.ts", "const a = 1\n");
+    project.write("b.ts", "const b = 2\n");
+    project.write(".prettierrc", "{\"semi\": false,,}\n");
+    let printed = |output: Output| {
+        let text = format!(
+            "{}{}{:?}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+            output.status.code()
+        );
+        text.lines()
+            .filter(|line| !line.starts_with("Scanned "))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let uncached = printed(
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "--check"])
+            .current_dir(project.path())
+            .env("RASP_NO_CACHE", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(
+        uncached.matches("failed .prettierrc").count(),
+        1,
+        "{uncached}"
+    );
+    assert!(uncached.ends_with("Some(2)"), "{uncached}");
+    assert_eq!(printed(project.rasp(&["fmt", "--check"])), uncached);
+    assert_eq!(printed(project.rasp(&["fmt", "--check"])), uncached);
+}
