@@ -22,28 +22,32 @@ pub(crate) enum Style {
     Aosp,
 }
 
-#[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "each bool is one google-java-format switch read from rasp.toml"
 )]
 pub(crate) struct JavaFormat {
     runtime: Option<Runtime>,
-    #[serde(default)]
     style: Style,
-    #[serde(default = "enabled")]
     sort_imports: bool,
-    #[serde(default = "enabled")]
     remove_unused_imports: bool,
-    #[serde(default = "enabled")]
     reflow_long_strings: bool,
-    #[serde(default = "enabled")]
     format_javadoc: bool,
 }
 
-const fn enabled() -> bool {
-    true
+impl Default for JavaFormat {
+    fn default() -> Self {
+        Self {
+            runtime: None,
+            style: Style::Google,
+            sort_imports: true,
+            remove_unused_imports: true,
+            reflow_long_strings: true,
+            format_javadoc: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
@@ -278,11 +282,7 @@ pub(crate) fn is_java(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "java")
 }
 
-pub(crate) fn format(path: &Path, text: &str, options: &JavaFormat) -> Result<String> {
-    let jvm = options.runtime.map_or_else(
-        || !GOOGLE_JAVA_FORMAT.native(),
-        |runtime| matches!(runtime, Runtime::Jvm),
-    );
+fn format_flags(options: &JavaFormat) -> Vec<String> {
     let flags = [
         (options.style == Style::Aosp, "--aosp"),
         (!options.sort_imports, "--skip-sorting-imports"),
@@ -296,11 +296,19 @@ pub(crate) fn format(path: &Path, text: &str, options: &JavaFormat) -> Result<St
         ),
         (!options.format_javadoc, "--skip-javadoc-formatting"),
     ];
-    let mut args: Vec<String> = flags
+    flags
         .into_iter()
         .filter(|(on, _)| *on)
         .map(|(_, flag)| flag.to_owned())
-        .collect();
+        .collect()
+}
+
+pub(crate) fn format(path: &Path, text: &str, options: &JavaFormat) -> Result<String> {
+    let jvm = options.runtime.map_or_else(
+        || !GOOGLE_JAVA_FORMAT.native(),
+        |runtime| matches!(runtime, Runtime::Jvm),
+    );
+    let mut args = format_flags(options);
     args.push("-".to_owned());
     let output = if jvm {
         let dir = path
@@ -534,4 +542,20 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str, found: &mut Vec<Found>) -
         });
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{JavaFormat, format_flags};
+
+    #[test]
+    fn defaults_keep_every_google_java_format_pass_on() {
+        assert!(format_flags(&JavaFormat::default()).is_empty());
+        let empty: JavaFormat = toml::from_str("").unwrap();
+        assert!(format_flags(&empty).is_empty());
+        let config = crate::config::Config::parse("", std::path::Path::new("rasp.toml")).unwrap();
+        assert!(format_flags(&config.fmt.java).is_empty());
+        let set: JavaFormat = toml::from_str("style = \"aosp\"\nsort_imports = false\n").unwrap();
+        assert_eq!(format_flags(&set), ["--aosp", "--skip-sorting-imports"]);
+    }
 }
