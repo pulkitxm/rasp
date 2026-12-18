@@ -287,6 +287,21 @@ fn collect(
     found
 }
 
+fn reason(output: &Output) -> String {
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    if !stderr.is_empty() {
+        return stderr;
+    }
+    #[cfg(unix)]
+    if let Some(signal) = std::os::unix::process::ExitStatusExt::signal(&output.status) {
+        return format!("killed by signal {signal}");
+    }
+    output.status.code().map_or_else(
+        || "exited without a status".to_owned(),
+        |code| format!("exited with code {code} and printed no error"),
+    )
+}
+
 fn panic_message(panic: &(dyn std::any::Any + Send)) -> &str {
     panic
         .downcast_ref::<&str>()
