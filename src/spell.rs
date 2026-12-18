@@ -24,6 +24,7 @@ mod checker {
     use anyhow::Result;
     use rayon::prelude::*;
 
+    use crate::cache::Computed;
     use crate::diagnostic::{Diagnostic, Finding, Severity};
     use crate::engine::{self, Outcome, Plan, Request};
 
@@ -36,6 +37,17 @@ mod checker {
         file: Option<PathBuf>,
         excludes: ignore::gitignore::Gitignore,
         ignore_hidden: bool,
+    }
+
+    struct Resolved<'a> {
+        policy: Policy<'a>,
+        explicit: bool,
+    }
+
+    impl Resolved<'_> {
+        fn cache_key(&self, rel: &str) -> String {
+            format!("{rel}\0{}", u8::from(self.explicit))
+        }
     }
 
     impl Start {
@@ -101,7 +113,7 @@ mod checker {
             Ok(Self { engine, starts })
         }
 
-        fn policy(&self, path: &Path) -> Option<(Policy<'_>, bool)> {
+        fn policy(&self, path: &Path) -> Option<Resolved<'_>> {
             let name = path.file_name()?;
             if typos_cli::config::SUPPORTED_FILE_NAMES
                 .iter()
@@ -114,7 +126,10 @@ mod checker {
                 .iter()
                 .any(|start| start.file.as_deref() == Some(path))
             {
-                return Some((self.engine.policy(path), true));
+                return Some(Resolved {
+                    policy: self.engine.policy(path),
+                    explicit: true,
+                });
             }
             let Some(start) = self
                 .starts
@@ -122,9 +137,15 @@ mod checker {
                 .filter(|start| start.file.is_none() && path.starts_with(&start.dir))
                 .max_by_key(|start| start.dir.components().count())
             else {
-                return Some((Policy::new(), false));
+                return Some(Resolved {
+                    policy: Policy::new(),
+                    explicit: false,
+                });
             };
-            (!start.skips(path)).then(|| (self.engine.policy(path), false))
+            (!start.skips(path)).then(|| Resolved {
+                policy: self.engine.policy(path),
+                explicit: false,
+            })
         }
     }
 
@@ -134,9 +155,12 @@ mod checker {
     }
 
     fn read(path: &Path, explicit: bool, policy: &Policy<'_>) -> Option<Source> {
+        decode(std::fs::read(path).ok()?, explicit, policy)
+    }
+
+    fn decode(bytes: Vec<u8>, explicit: bool, policy: &Policy<'_>) -> Option<Source> {
         use content_inspector::ContentType;
 
-        let bytes = std::fs::read(path).ok()?;
         match content_inspector::inspect(&bytes) {
             ContentType::UTF_8 | ContentType::UTF_8_BOM => Some(utf8(bytes)),
             ContentType::UTF_16LE => utf16(encoding_rs::UTF_16LE, &bytes),
@@ -242,6 +266,7 @@ mod checker {
         let speller = Speller::new(&storage, request.root, &request.paths)?;
         let plan = Plan::new(request.config, &request.rule_filter)?;
         let files = engine::select_files(request)?;
+        let results = engine::result_cache(request, "spell");
         let done = AtomicUsize::new(0);
         let fixed_files = AtomicUsize::new(0);
         let fixes_applied = AtomicUsize::new(0);
@@ -254,58 +279,47 @@ mod checker {
                 }
                 let rel = engine::relative(request.root, path);
                 let level = plan.engine_level(RULE, &rel);
-                let Some((policy, explicit)) =
-                    speller.policy(path).filter(|_| level != Severity::Off)
-                else {
+                let Some(resolved) = speller.policy(path).filter(|_| level != Severity::Off) else {
                     return Vec::new();
                 };
-                let mut diagnostics: Vec<Diagnostic> = file_name_typos(path, &policy)
-                    .into_iter()
-                    .map(|message| Diagnostic {
-                        rule: RULE.to_owned(),
-                        severity: level,
-                        path: rel.clone(),
-                        line: 1,
-                        column: 1,
-                        end_line: 1,
-                        end_column: 1,
-                        message,
-                        source: None,
-                        fixable: false,
+                let Resolved { policy, explicit } = &resolved;
+                let cached: Vec<Diagnostic> = results
+                    .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {
+                        let source = bytes
+                            .filter(|_| policy.check_files)
+                            .and_then(|bytes| decode(bytes, *explicit, policy));
+                        Some(Computed::keep(diagnose(path, &rel, level, policy, source)))
                     })
-                    .collect();
-                let source = if policy.check_files {
-                    read(path, explicit, &policy)
-                } else {
-                    None
-                };
-                let Some(Source { mut text, lossless }) = source else {
-                    return diagnostics;
-                };
-                let mut found = find(&text, &policy);
-                if !lossless {
-                    for finding in &mut found {
-                        finding.fix = None;
-                    }
+                    .unwrap_or_default();
+                if !request.fix || !cached.iter().any(|d| d.fixable) {
+                    return cached;
                 }
-                if request.fix && lossless {
-                    let edits: Vec<_> = found.iter().filter_map(|f| f.fix.clone()).collect();
-                    let count = edits.len();
-                    if let Some(updated) = engine::apply_fixes(&text, edits)
-                        && std::fs::write(path, &updated).is_ok()
-                    {
-                        _ = fixed_files.fetch_add(1, Ordering::Relaxed);
-                        _ = fixes_applied.fetch_add(count, Ordering::Relaxed);
-                        text = updated;
-                        found = find(&text, &policy);
-                    }
-                }
-                let tagged = found
+                let Some(Source { text, lossless }) = read(path, *explicit, policy) else {
+                    return cached;
+                };
+                let edits: Vec<_> = find(&text, policy)
                     .into_iter()
-                    .map(|finding| (RULE.to_owned(), level, finding))
+                    .filter_map(|f| f.fix)
                     .collect();
-                diagnostics.extend(engine::to_diagnostics(&rel, &text, tagged));
-                diagnostics
+                let count = edits.len();
+                let Some(updated) = engine::apply_fixes(&text, edits)
+                    .filter(|_| lossless)
+                    .filter(|updated| std::fs::write(path, updated).is_ok())
+                else {
+                    return cached;
+                };
+                _ = fixed_files.fetch_add(1, Ordering::Relaxed);
+                _ = fixes_applied.fetch_add(count, Ordering::Relaxed);
+                diagnose(
+                    path,
+                    &rel,
+                    level,
+                    policy,
+                    Some(Source {
+                        text: updated,
+                        lossless,
+                    }),
+                )
             })
             .collect();
         progress(files.len());
@@ -317,6 +331,45 @@ mod checker {
             fixes_applied: fixes_applied.into_inner(),
             duration: started.elapsed(),
         })
+    }
+
+    fn diagnose(
+        path: &Path,
+        rel: &str,
+        level: Severity,
+        policy: &Policy<'_>,
+        source: Option<Source>,
+    ) -> Vec<Diagnostic> {
+        let mut diagnostics: Vec<Diagnostic> = file_name_typos(path, policy)
+            .into_iter()
+            .map(|message| Diagnostic {
+                rule: RULE.to_owned(),
+                severity: level,
+                path: rel.to_owned(),
+                line: 1,
+                column: 1,
+                end_line: 1,
+                end_column: 1,
+                message,
+                source: None,
+                fixable: false,
+            })
+            .collect();
+        let Some(Source { text, lossless }) = source else {
+            return diagnostics;
+        };
+        let mut found = find(&text, policy);
+        if !lossless {
+            for finding in &mut found {
+                finding.fix = None;
+            }
+        }
+        let tagged = found
+            .into_iter()
+            .map(|finding| (RULE.to_owned(), level, finding))
+            .collect();
+        diagnostics.extend(engine::to_diagnostics(rel, &text, tagged));
+        diagnostics
     }
 
     #[cfg(test)]
