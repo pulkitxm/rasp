@@ -254,7 +254,7 @@ fn depth_syntax(kind: Kind, path: &Path) -> Option<depth::Syntax> {
     })
 }
 
-fn ignores_require_pragma(kind: Kind) -> bool {
+const fn ignores_require_pragma(kind: Kind) -> bool {
     #[cfg(feature = "js")]
     {
         matches!(
