@@ -13,6 +13,7 @@ mod python;
 mod static_config;
 
 use std::path::Path;
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
@@ -175,6 +176,22 @@ fn web_language(name: &str, ext: &str) -> Option<oxc::Language> {
         "astro" => Language::Html(HtmlishVariant::Astro),
         _ => return None,
     })
+}
+
+const STACK_SIZE: usize = 64 << 20;
+
+static WORKERS: LazyLock<Option<rayon::ThreadPool>> = LazyLock::new(|| {
+    rayon::ThreadPoolBuilder::new()
+        .stack_size(STACK_SIZE)
+        .build()
+        .ok()
+});
+
+fn on_large_stacks<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    match WORKERS.as_ref() {
+        Some(pool) => pool.install(work),
+        None => work(),
+    }
 }
 
 pub(crate) fn format_text(
@@ -381,7 +398,7 @@ pub(crate) fn format_file(
     if settings.skip {
         return Ok(None);
     }
-    let formatted = format_text(path, kind, text, &settings.options)?;
+    let formatted = on_large_stacks(|| format_text(path, kind, text, &settings.options))?;
     Ok(Some(match range {
         Some(span) => splice_range(text, &formatted, span),
         None => formatted,
@@ -406,58 +423,60 @@ pub(crate) fn run(
         })
         .collect();
     let done = AtomicUsize::new(0);
-    let outcomes: Vec<(FileOutcome, Option<(String, String)>)> = files
-        .par_iter()
-        .filter_map(|(path, rel, kind)| {
-            let count = done.fetch_add(1, Ordering::Relaxed) + 1;
-            if count.is_multiple_of(64) {
-                progress(count);
-            }
-            let text = engine::read_source(path, rel)?;
-            if let Kind::External(formatter) = kind {
-                let outcome =
-                    match crate::tools::format(*formatter, path, &text, resolver.external()) {
-                        Ok(formatted) => finish(path, rel, &text, &formatted, mode),
-                        Err(error) => FileOutcome::Failed(Failed {
-                            path: rel.clone(),
-                            message: format!("{error:#}"),
-                        }),
-                    };
-                return Some((outcome, None));
-            }
-            let settings = match resolver.resolve(path, kind.group()) {
-                Ok(settings) => settings,
-                Err(error) => {
-                    return Some((
-                        FileOutcome::Failed(Failed {
-                            path: rel.clone(),
-                            message: format!("{error:#}"),
-                        }),
-                        None,
-                    ));
+    let outcomes: Vec<(FileOutcome, Option<(String, String)>)> = on_large_stacks(|| {
+        files
+            .par_iter()
+            .filter_map(|(path, rel, kind)| {
+                let count = done.fetch_add(1, Ordering::Relaxed) + 1;
+                if count.is_multiple_of(64) {
+                    progress(count);
                 }
-            };
-            let trace = mode.trace.then(|| {
-                let source = settings
-                    .source
-                    .as_ref()
-                    .map_or_else(|| "defaults".to_owned(), |p| p.display().to_string());
-                let source = format!("{source} ({:?})", settings.origin);
-                (rel.clone(), source)
-            });
-            if settings.skip {
-                return Some((FileOutcome::Skipped, trace));
-            }
-            let outcome = match format_text(path, *kind, &text, &settings.options) {
-                Ok(formatted) => finish(path, rel, &text, &formatted, mode),
-                Err(error) => FileOutcome::Failed(Failed {
-                    path: rel.clone(),
-                    message: format!("{error:#}"),
-                }),
-            };
-            Some((outcome, trace))
-        })
-        .collect();
+                let text = engine::read_source(path, rel)?;
+                if let Kind::External(formatter) = kind {
+                    let outcome =
+                        match crate::tools::format(*formatter, path, &text, resolver.external()) {
+                            Ok(formatted) => finish(path, rel, &text, &formatted, mode),
+                            Err(error) => FileOutcome::Failed(Failed {
+                                path: rel.clone(),
+                                message: format!("{error:#}"),
+                            }),
+                        };
+                    return Some((outcome, None));
+                }
+                let settings = match resolver.resolve(path, kind.group()) {
+                    Ok(settings) => settings,
+                    Err(error) => {
+                        return Some((
+                            FileOutcome::Failed(Failed {
+                                path: rel.clone(),
+                                message: format!("{error:#}"),
+                            }),
+                            None,
+                        ));
+                    }
+                };
+                let trace = mode.trace.then(|| {
+                    let source = settings
+                        .source
+                        .as_ref()
+                        .map_or_else(|| "defaults".to_owned(), |p| p.display().to_string());
+                    let source = format!("{source} ({:?})", settings.origin);
+                    (rel.clone(), source)
+                });
+                if settings.skip {
+                    return Some((FileOutcome::Skipped, trace));
+                }
+                let outcome = match format_text(path, *kind, &text, &settings.options) {
+                    Ok(formatted) => finish(path, rel, &text, &formatted, mode),
+                    Err(error) => FileOutcome::Failed(Failed {
+                        path: rel.clone(),
+                        message: format!("{error:#}"),
+                    }),
+                };
+                Some((outcome, trace))
+            })
+            .collect()
+    });
     progress(files.len());
     let mut report = Report {
         notes: resolver.notes(),
