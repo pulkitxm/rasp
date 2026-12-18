@@ -2564,7 +2564,7 @@ fn format_children_without_inserting_linebreak<'s, F>(
 where
     F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
 {
-    Doc::list(
+    let children_doc = Doc::list(
         children
             .iter()
             .enumerate()
@@ -2584,10 +2584,13 @@ where
                         if !is_first && !is_last && is_all_ascii_whitespace(text_node.raw) {
                             match text_node.line_breaks {
                                 0 => {
-                                    if !is_prev_text_like
-                                        && children
-                                            .get(i + 1)
-                                            .is_some_and(|next| !is_text_like(next, ctx.language))
+                                    let next = children.get(i + 1);
+                                    if ctx.language == Language::Svelte
+                                        && next.is_some_and(is_svelte_tag)
+                                        || !is_prev_text_like
+                                            && next.is_some_and(|next| {
+                                                !is_text_like(next, ctx.language)
+                                            })
                                     {
                                         docs.push(Doc::line_or_space());
                                     } else {
@@ -2620,8 +2623,25 @@ where
                 },
             )
             .0,
+    );
+    if ctx.language == Language::Svelte {
+        children_doc
+    } else {
+        children_doc.group()
+    }
+}
+
+const fn is_svelte_tag(node: &Node) -> bool {
+    matches!(
+        node.kind,
+        NodeKind::SvelteInterpolation(..)
+            | NodeKind::SvelteAtTag(..)
+            | NodeKind::SvelteAwaitBlock(..)
+            | NodeKind::SvelteEachBlock(..)
+            | NodeKind::SvelteIfBlock(..)
+            | NodeKind::SvelteKeyBlock(..)
+            | NodeKind::SvelteSnippetBlock(..)
     )
-    .group()
 }
 
 fn extract_slot_name(arg_and_modifiers: Option<&str>) -> &str {
