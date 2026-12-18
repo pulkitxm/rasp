@@ -2,7 +2,7 @@
 import Base from "../layouts/Base.astro";
 import Install from "../components/Install.astro";
 import Terminal from "../components/Terminal.astro";
-import { description, reference, repoUrl, tagline } from "../data/site";
+import { description, reference, repoUrl, siteUrl, tagline } from "../data/site";
 
 const replaces = [
   { command: "rasp fmt", title: "Format", tools: ["Prettier", "Biome", "Ruff", "Black", "gofmt", "rustfmt", "shfmt", "clang-format", "google-java-format", "terraform fmt", "dart format", "buf"] },
@@ -35,6 +35,22 @@ const groups: { title: string; names: string[] }[] = [
   { title: "Automate", names: ["init", "hooks", "run", "plan", "tasks", "new", "daemon", "cache"] },
   { title: "Agents", names: ["mcp", "hook"] },
 ];
+const jsonLd = [
+  {
+    "@type": "SoftwareApplication",
+    name: "rasp",
+    description,
+    url: siteUrl,
+    applicationCategory: "DeveloperApplication",
+    operatingSystem: "Linux, macOS, Windows",
+    softwareVersion: reference.version,
+    license: "https://opensource.org/licenses/MIT",
+    downloadUrl: `${repoUrl}/releases`,
+    codeRepository: repoUrl,
+    offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+  },
+  { "@type": "WebSite", name: "rasp", url: siteUrl },
+];
 const known = new Set(groups.flatMap((group) => group.names));
 const byName = new Map(reference.commands.map((command) => [command.name, command]));
 const commandGroups = [
@@ -42,7 +58,7 @@ const commandGroups = [
   { title: "Reference", commands: reference.commands.filter((command) => !known.has(command.name)) },
 ].filter((group) => group.commands.length > 0);
 ---
-<Base title="rasp: one fast binary that keeps any project clean" description={description}>
+<Base title="rasp: one fast binary that keeps any project clean" description={description} jsonLd={jsonLd}>
   <section class="hero">
     <div class="wrap hero-inner">
       <a class="pill" href={`${repoUrl}/releases`}><span class="dot" aria-hidden="true"></span>rasp {reference.version} is out<span aria-hidden="true">&rarr;</span></a>

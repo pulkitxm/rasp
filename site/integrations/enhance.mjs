@@ -40,6 +40,9 @@ export function enhance(html) {
   const used = new Set(root.querySelectorAll("[id]").map((element) => element.id));
   const entries = [];
   for (const heading of article.querySelectorAll("h2, h3")) {
+    if (heading.closest("a")) {
+      continue;
+    }
     const text = heading.textContent.trim();
     let id = heading.id;
     if (!id) {
