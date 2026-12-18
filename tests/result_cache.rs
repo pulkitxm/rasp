@@ -147,7 +147,11 @@ fn fmt_cache_follows_formatter_config() {
         "formatted"
     );
     assert!(project.rasp(&["fmt", "--check"]).status.success(), "cached");
-    assert_eq!(project.cached("fmt"), 2, "main.js and rasp.toml cached as clean");
+    assert_eq!(
+        project.cached("fmt"),
+        2,
+        "main.js and rasp.toml cached as clean"
+    );
     project.write(".prettierrc", "{ \"useTabs\": true }\n");
     assert!(
         !project.rasp(&["fmt", "--check"]).status.success(),
@@ -198,7 +202,12 @@ fn no_cache_env_still_finds_problems() {
     let spell = String::from_utf8_lossy(&run(&["spell"]).stdout).into_owned();
     assert!(spell.contains("addittion"), "{spell}");
     let fmt = run(&["fmt", "--check"]);
-    assert_eq!(fmt.status.code(), Some(1), "{}", String::from_utf8_lossy(&fmt.stderr));
+    assert_eq!(
+        fmt.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&fmt.stderr)
+    );
     assert!(
         String::from_utf8_lossy(&fmt.stdout).contains("app.ts"),
         "{}",
