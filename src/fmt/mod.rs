@@ -3,6 +3,7 @@ mod biome;
 pub(crate) mod discover;
 #[cfg(feature = "markup")]
 mod markup;
+mod node_config;
 pub(crate) mod options;
 #[cfg(feature = "js")]
 mod oxc;
@@ -11,6 +12,7 @@ mod python;
 #[cfg(feature = "js")]
 mod static_config;
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -18,6 +20,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Result, bail};
 use rayon::prelude::*;
 
+use self::discover::ConfigError;
 pub(crate) use self::discover::{Discovery, Group, Resolver, is_formatter_config};
 pub(crate) use self::options::{EndOfLine, FmtOptions, Options};
 use crate::engine::{self, Request};
@@ -328,6 +331,7 @@ enum FileOutcome {
     Skipped,
     Changed(Changed),
     Failed(Failed),
+    Config(ConfigError),
     NotText(String),
 }
 
@@ -420,13 +424,14 @@ pub(crate) fn run(
             let settings = match resolver.resolve(path, kind.group()) {
                 Ok(settings) => settings,
                 Err(error) => {
-                    return Some((
-                        FileOutcome::Failed(Failed {
+                    let outcome = match error.downcast::<ConfigError>() {
+                        Ok(config) => FileOutcome::Config(config),
+                        Err(error) => FileOutcome::Failed(Failed {
                             path: rel.clone(),
                             message: format!("{error:#}"),
                         }),
-                        None,
-                    ));
+                    };
+                    return Some((outcome, None));
                 }
             };
             let trace = mode.trace.then(|| {
@@ -455,6 +460,7 @@ pub(crate) fn run(
         notes: resolver.notes(),
         ..Report::default()
     };
+    let mut broken = BTreeSet::new();
     for (outcome, trace) in outcomes {
         report.sources.extend(trace);
         match outcome {
@@ -468,6 +474,14 @@ pub(crate) fn run(
             FileOutcome::Clean => {}
             FileOutcome::Changed(changed) => report.changed.push(changed),
             FileOutcome::Failed(failed) => report.failed.push(failed),
+            FileOutcome::Config(config) => {
+                if broken.insert(config.path.clone()) {
+                    report.failed.push(Failed {
+                        path: engine::relative(request.root, &config.path),
+                        message: config.reason,
+                    });
+                }
+            }
         }
         report.files += 1;
     }
