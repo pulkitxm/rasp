@@ -7,6 +7,10 @@ use super::managed::{Archive, Asset, Tool};
 use super::{Found, run_tool};
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each bool is one shfmt flag read from rasp.toml"
+)]
 pub(crate) struct ShellFormat {
     indent: Option<u32>,
     #[serde(default)]

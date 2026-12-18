@@ -120,9 +120,9 @@ fn js_string(source: &str) -> Option<String> {
             'u' => {
                 let rest = chars.as_str();
                 if let Some(braced) = rest.strip_prefix('{') {
-                    let end = braced.find('}')?;
-                    out.push(hex_char(&braced[..end]));
-                    chars = braced[end + 1..].chars();
+                    let (digits, after) = braced.split_once('}')?;
+                    out.push(hex_char(digits));
+                    chars = after.chars();
                 } else {
                     out.push(hex_char(&chars.by_ref().take(4).collect::<String>()));
                 }
@@ -289,12 +289,12 @@ fn misspelled_keys_and_wrong_types_are_reported_with_their_path() {
         ),
         ("[fmt.java]\nstyle = \"gnu\"\n", "/fmt/java/style:"),
         (
-            "[fmt]\nprint_widht = 80\n",
+            "[fmt]\nline_width = 80\n",
             "/fmt: Additional properties are not allowed",
         ),
         ("[fmt.javascript]\nsemi = \"no\"\n", "/fmt/javascript/semi:"),
         (
-            "[[fmt.overrides]]\nfiles = [\"legacy/**\"]\noptions = { tab_widht = 2 }\n",
+            "[[fmt.overrides]]\nfiles = [\"legacy/**\"]\noptions = { tab_size = 2 }\n",
             "/fmt/overrides/0/options: Additional properties are not allowed",
         ),
     ];

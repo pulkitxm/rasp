@@ -24,6 +24,10 @@ pub(crate) enum Style {
 
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each bool is one google-java-format switch read from rasp.toml"
+)]
 pub(crate) struct JavaFormat {
     runtime: Option<Runtime>,
     #[serde(default)]
@@ -275,11 +279,10 @@ pub(crate) fn is_java(name: &str) -> bool {
 }
 
 pub(crate) fn format(path: &Path, text: &str, options: &JavaFormat) -> Result<String> {
-    let jvm = options
-        .runtime
-        .map_or(!GOOGLE_JAVA_FORMAT.native(), |runtime| {
-            matches!(runtime, Runtime::Jvm)
-        });
+    let jvm = options.runtime.map_or_else(
+        || !GOOGLE_JAVA_FORMAT.native(),
+        |runtime| matches!(runtime, Runtime::Jvm),
+    );
     let flags = [
         (options.style == Style::Aosp, "--aosp"),
         (!options.sort_imports, "--skip-sorting-imports"),
@@ -371,7 +374,7 @@ pub(crate) struct Settings {
     pub(crate) config: String,
 }
 
-pub(crate) fn settings(root: &Path, options: &JavaLint) -> Result<Settings> {
+pub(crate) fn settings(root: &Path, options: &JavaLint) -> Settings {
     let engine = options.engine;
     let config = options.config.clone();
     let (candidates, fallback): (&[&str], &str) = match engine {
@@ -394,11 +397,11 @@ pub(crate) fn settings(root: &Path, options: &JavaLint) -> Result<Settings> {
                 .map(|path| path.to_string_lossy().into_owned())
         })
         .unwrap_or_else(|| fallback.to_owned());
-    Ok(Settings { engine, config })
+    Settings { engine, config }
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result<Vec<Found>> {
-    let settings = settings(root, options)?;
+    let settings = settings(root, options);
     if super::kotlin::java().is_none() {
         return Ok(Vec::new());
     }
