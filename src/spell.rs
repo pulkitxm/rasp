@@ -316,15 +316,17 @@ mod checker {
                 if let Ok(meta) = std::fs::metadata(path)
                     && meta.len() > super::MAX_BYTES
                 {
+                    let tenths = (meta.len() * 10).div_ceil(1 << 20);
                     too_big
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .push(format!(
-                            "{rel} is {} MiB, over the {} MiB that rasp spell reads, so it was not checked",
-                            meta.len() >> 20,
+                            "{rel} is {}.{} MiB, over the {} MiB that rasp spell reads, so only its name was checked",
+                            tenths.div_euclid(10),
+                            tenths.rem_euclid(10),
                             super::MAX_BYTES >> 20
                         ));
-                    return Vec::new();
+                    return diagnose(path, &rel, level, policy, None);
                 }
                 let cached: Vec<Diagnostic> = results
                     .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {

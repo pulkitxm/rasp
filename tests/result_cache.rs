@@ -526,9 +526,9 @@ fn spell_reads_files_up_to_its_own_limit_and_warns_past_it() {
     let word = ["t", "eh"].concat();
     project.write("small.txt", &format!("{word}\n"));
     project.write("large.txt", &format!("{word}\n{}\n", "x".repeat(2 << 20)));
-    let huge = std::fs::File::create(project.path().join("huge.txt")).unwrap();
+    let huge = std::fs::File::create(project.path().join(format!("{word}.txt"))).unwrap();
     std::io::Write::write_all(&mut &huge, format!("{word}\n").as_bytes()).unwrap();
-    huge.set_len(65 << 20).unwrap();
+    huge.set_len((64 << 20) + (512 << 10)).unwrap();
     drop(huge);
     let spelled = |project: &Project| {
         let output = project.rasp(&["spell", "--format", "json"]);
@@ -546,11 +546,19 @@ fn spell_reads_files_up_to_its_own_limit_and_warns_past_it() {
     };
     for run in ["cold", "warm"] {
         let (paths, stderr) = spelled(&project);
-        assert_eq!(paths, ["large.txt", "small.txt"], "{run}");
+        assert_eq!(
+            paths,
+            [
+                "large.txt".to_owned(),
+                "small.txt".to_owned(),
+                format!("{word}.txt")
+            ],
+            "{run}"
+        );
         assert_eq!(stderr.matches("warning: ").count(), 1, "{run}: {stderr}");
         assert!(
             stderr.contains(
-                "warning: huge.txt is 65 MiB, over the 64 MiB that rasp spell reads, so it was not checked"
+                &format!("warning: {word}.txt is 64.5 MiB, over the 64 MiB that rasp spell reads, so only its name was checked")
             ),
             "{run}: {stderr}"
         );
