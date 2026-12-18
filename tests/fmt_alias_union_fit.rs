@@ -4,7 +4,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-const SOURCE: &str = "export type RequestServerNextFnResul<TRegister, TMiddlewares, TServerContext> =
+const SOURCE: &str = "export type RequestServerNextFnValue<TRegister, TMiddlewares, TServerContext> =
   | Promise<RequestServerResult<TRegister, TMiddlewares, TServerContext>>
   | RequestServerResult<TRegister, TMiddlewares, TServerContext>
 export type RequestServerNextFnResult<TRegister, TMiddlewares, TServerContext> =
@@ -14,7 +14,7 @@ export type RequestServerNextFnResultX<TRegister, TMiddlewares, TServerContext> 
   | Promise<RequestServerResult<TRegister, TMiddlewares, TServerContext>>
   | RequestServerResult<TRegister, TMiddlewares, TServerContext>
 export type RequestServerNextFnResult<TRegister, TMiddlewares, TServerContext> = Promise<RequestServerResult<TRegister, TMiddlewares, TServerContext>>
-export type RequestServerNextFnResultXX<TRegister, TMiddlewares, TServerConte> = string
+export type RequestServerNextFnResultXX<TRegister, TMiddlewares, TServerStore> = string
 type Short<A> = B | C
 type Leading<TRegister, TMiddlewares, TServerContextLongNameXXXXXXXXXXXX> =
   /* lead */
