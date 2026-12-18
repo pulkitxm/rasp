@@ -267,33 +267,62 @@ fn collect(
             by_linter.entry(linter).or_default().push(file.clone());
         }
     }
+    let results: Vec<Result<Vec<Found>>> = std::thread::scope(|scope| {
+        #[expect(
+            clippy::needless_collect,
+            reason = "every engine has to start before the first join"
+        )]
+        let running: Vec<_> = by_linter
+            .into_iter()
+            .map(|(linter, files)| {
+                scope.spawn(move || run_linter(linter, root, config, &files, options))
+            })
+            .collect();
+        running
+            .into_iter()
+            .map(|handle| {
+                handle
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+            .collect()
+    });
     let mut found = Vec::new();
-    for (linter, files) in by_linter {
-        let result = match linter {
-            Linter::Shellcheck => shell::lint(root, &files),
-            Linter::Hadolint => docker::lint(root, &files),
-            Linter::Actionlint => actions::lint(root, &files),
-            Linter::Govet => golang::lint(root, &files),
-            Linter::Swiftlint => swift::lint(root, &files),
-            Linter::Ktlint => kotlin::lint(root, &files),
-            Linter::Dart => dart::lint(root, &files),
-            Linter::Clippy => rust::lint(root, &files),
-            Linter::Buf => proto::lint(root, &files),
-            Linter::Mago => php::lint(root, &files),
-            Linter::Rubocop => ruby::lint(root, &files),
-            Linter::Lychee => links::lint(root, &files, &config.lint.links, options.online),
-            Linter::ClangTidy => cfamily::lint(root, &files, &config.lint.cpp),
-            Linter::Java => java::lint(root, &files, &config.lint.java),
-            Linter::Tflint => terraform::lint(root, &files, &config.lint.terraform),
-            #[cfg(feature = "sql")]
-            Linter::Sqruff => sql::lint(root, &files),
-        };
+    for result in results {
         match result {
             Ok(items) => found.extend(items),
             Err(error) => failures.push(error),
         }
     }
     found
+}
+
+fn run_linter(
+    linter: Linter,
+    root: &Path,
+    config: &Config,
+    files: &[PathBuf],
+    options: LintOptions,
+) -> Result<Vec<Found>> {
+    match linter {
+        Linter::Shellcheck => shell::lint(root, files),
+        Linter::Hadolint => docker::lint(root, files),
+        Linter::Actionlint => actions::lint(root, files),
+        Linter::Govet => golang::lint(root, files),
+        Linter::Swiftlint => swift::lint(root, files),
+        Linter::Ktlint => kotlin::lint(root, files),
+        Linter::Dart => dart::lint(root, files),
+        Linter::Clippy => rust::lint(root, files),
+        Linter::Buf => proto::lint(root, files),
+        Linter::Mago => php::lint(root, files),
+        Linter::Rubocop => ruby::lint(root, files),
+        Linter::Lychee => links::lint(root, files, &config.lint.links, options.online),
+        Linter::ClangTidy => cfamily::lint(root, files, &config.lint.cpp),
+        Linter::Java => java::lint(root, files, &config.lint.java),
+        Linter::Tflint => terraform::lint(root, files, &config.lint.terraform),
+        #[cfg(feature = "sql")]
+        Linter::Sqruff => sql::lint(root, files),
+    }
 }
 
 type Fixer = fn(&Path, &[PathBuf]) -> Result<usize>;
