@@ -1186,3 +1186,55 @@ fn migrate_mentions_pre_commit_scripts_only_when_installed() {
     let (_, stderr) = migrate(dir.path(), &["--dry-run"]);
     assert!(stderr.contains(note), "{stderr}");
 }
+
+#[cfg(unix)]
+fn stub(dir: &Path, name: &str, body: &str) {
+    use std::os::unix::fs::PermissionsExt as _;
+    let path = dir.join(name);
+    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_tool_earlier_on_path_still_wins_over_the_rasp_directory() {
+    let rasp_dir = tempfile::tempdir().unwrap();
+    let rasp_copy = rasp_dir.path().join("rasp");
+    if std::fs::hard_link(bin(), &rasp_copy).is_err() {
+        let _copied = std::fs::copy(bin(), &rasp_copy).unwrap();
+    }
+    stub(rasp_dir.path(), "node", "echo node-next-to-rasp");
+    let earlier = tempfile::tempdir().unwrap();
+    stub(earlier.path(), "node", "echo node-from-path");
+    let dir = repo(
+        "[hooks.pre-commit]\ncommands = [{ name = \"tools\", run = \"node > tools.log; rasp --version >> tools.log\" }]\n",
+    );
+    let installed = Command::new(&rasp_copy)
+        .args(["hooks", "install"])
+        .current_dir(dir.path())
+        .env_remove("RASP_BIN")
+        .output()
+        .unwrap();
+    assert!(installed.status.success(), "{}", text(&installed.stderr));
+    write(dir.path(), "a.txt", "a\n");
+    drop(git(dir.path(), &["add", "a.txt"]));
+    let path = format!("{}:/usr/bin:/bin", earlier.path().display());
+    let out = Command::new("git")
+        .args(["commit", "-q", "-m", "feat: a"])
+        .current_dir(dir.path())
+        .env("PATH", path)
+        .env_remove("RASP_BIN")
+        .env_remove("RASP_SKIP_HOOKS")
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_INDEX_FILE")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let log = read(dir.path(), "tools.log");
+    let mut lines = log.lines();
+    assert_eq!(lines.next(), Some("node-from-path"), "{log}");
+    assert!(
+        lines.next().is_some_and(|line| line.starts_with("rasp ")),
+        "{log}"
+    );
+}

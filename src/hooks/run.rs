@@ -463,10 +463,12 @@ fn path_with_rasp() -> Option<std::ffi::OsString> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?.to_path_buf();
     let inherited = std::env::var_os("PATH").unwrap_or_default();
-    let rest: Vec<PathBuf> = std::env::split_paths(&inherited)
-        .filter(|entry| *entry != dir)
-        .collect();
-    std::env::join_paths(std::iter::once(dir).chain(rest)).ok()
+    let mut entries: Vec<PathBuf> = std::env::split_paths(&inherited).collect();
+    if entries.contains(&dir) {
+        return None;
+    }
+    entries.push(dir);
+    std::env::join_paths(entries).ok()
 }
 
 fn spawn(ctx: &Context<'_>, prepared: &Prepared, capture: bool) -> Result<Child> {
