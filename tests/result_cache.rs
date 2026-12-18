@@ -339,7 +339,7 @@ fn results_of_deleted_projects_are_reported_and_cleaned() {
     assert_eq!(stale(&project), 1, "reported");
     let cleaned = project.rasp(&["cache", "clean"]);
     assert!(
-        String::from_utf8_lossy(&cleaned.stdout).contains("1 projects that no longer exist"),
+        String::from_utf8_lossy(&cleaned.stdout).contains("1 project that no longer exists"),
         "{}",
         String::from_utf8_lossy(&cleaned.stdout)
     );
