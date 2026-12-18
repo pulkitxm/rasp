@@ -277,6 +277,13 @@ fn resolve_reference(reference: &str, base_dir: &Path) -> String {
         .into_owned()
 }
 
+fn without_schema_key(mut document: Value) -> Value {
+    if let Value::Object(map) = &mut document {
+        drop(map.remove("$schema"));
+    }
+    document
+}
+
 fn is_meta_schema(reference: &str) -> bool {
     reference.starts_with("http://json-schema.org/")
         || reference.starts_with("https://json-schema.org/")
@@ -800,6 +807,9 @@ fn check_file(
         return (false, found);
     }
     let documents = match parse_documents(&text, syntax) {
+        Ok(documents) if matches!(syntax, Syntax::Json | Syntax::Json5) => {
+            documents.into_iter().map(without_schema_key).collect()
+        }
         Ok(documents) => documents,
         Err(error) => {
             let message = format!("{error:#}");

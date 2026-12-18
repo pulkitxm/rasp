@@ -598,3 +598,35 @@ fn the_schema_rejects_names_and_limits_the_config_parser_rejects() {
         );
     }
 }
+
+#[test]
+fn a_root_schema_key_does_not_trip_closed_schemas() {
+    let dir = project(&[
+        (
+            "app.schema.json",
+            "{\"type\":\"object\",\"properties\":{\"port\":{\"type\":\"integer\"},\"nested\":{\"type\":\"object\",\"additionalProperties\":false}},\"additionalProperties\":false}",
+        ),
+        ("a.json", "{\"$schema\":\"./app.schema.json\",\"port\":2}\n"),
+        (
+            "b.jsonc",
+            "{\n  // linked for the editor\n  \"$schema\": \"./app.schema.json\",\n  \"port\": 2,\n}\n",
+        ),
+        (
+            "c.json",
+            "{\"$schema\":\"./app.schema.json\",\"port\":2,\"nested\":{\"$schema\":\"x\"}}\n",
+        ),
+    ]);
+    assert_clean(dir.path(), "a.json", "json");
+    assert_clean(dir.path(), "b.jsonc", "jsonc");
+    let out = rasp(
+        dir.path(),
+        &["schema", "validate", "c.json", "--format", "json"],
+    );
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    let found = messages(&out);
+    assert!(
+        found.iter().any(|m| m
+            .contains("/nested: Additional properties are not allowed ('$schema' was unexpected)")),
+        "{found:#?}"
+    );
+}
