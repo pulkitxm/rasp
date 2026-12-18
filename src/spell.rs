@@ -4,6 +4,7 @@ use std::time::Instant;
 use anyhow::Result;
 use rayon::prelude::*;
 
+use crate::cache::Computed;
 use crate::diagnostic::{Diagnostic, Finding, Severity};
 use crate::engine::{self, Outcome, Plan, Request};
 
@@ -55,6 +56,7 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
     let started = Instant::now();
     let plan = Plan::new(request.config, &request.rule_filter)?;
     let files = engine::select_files(request)?;
+    let results = engine::result_cache(request, "spell");
     let done = AtomicUsize::new(0);
     let fixed_files = AtomicUsize::new(0);
     let fixes_applied = AtomicUsize::new(0);
@@ -67,28 +69,35 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
             }
             let rel = engine::relative(request.root, path);
             let level = plan.engine_level(RULE, &rel);
-            let Some(mut text) = engine::read_source(path, &rel).filter(|_| level != Severity::Off)
-            else {
+            if level == Severity::Off || engine::skip_by_name(&rel) {
                 return Vec::new();
+            }
+            let cached: Vec<Diagnostic> = results
+                .get_or_compute(path, &rel, |bytes| {
+                    let text = engine::decode(bytes?);
+                    Some(Computed::keep(text.map_or_else(Vec::new, |text| {
+                        diagnose(&rel, &text, level, find(&text))
+                    })))
+                })
+                .unwrap_or_default();
+            if !request.fix || !cached.iter().any(|d| d.fixable) {
+                return cached;
+            }
+            let Some(mut text) = engine::read_source(path, &rel) else {
+                return cached;
             };
             let mut found = find(&text);
-            if request.fix {
-                let edits: Vec<_> = found.iter().filter_map(|f| f.fix.clone()).collect();
-                let count = edits.len();
-                if let Some(updated) = engine::apply_fixes(&text, edits)
-                    && std::fs::write(path, &updated).is_ok()
-                {
-                    _ = fixed_files.fetch_add(1, Ordering::Relaxed);
-                    _ = fixes_applied.fetch_add(count, Ordering::Relaxed);
-                    text = updated;
-                    found = find(&text);
-                }
+            let edits: Vec<_> = found.iter().filter_map(|f| f.fix.clone()).collect();
+            let count = edits.len();
+            if let Some(updated) = engine::apply_fixes(&text, edits)
+                && std::fs::write(path, &updated).is_ok()
+            {
+                _ = fixed_files.fetch_add(1, Ordering::Relaxed);
+                _ = fixes_applied.fetch_add(count, Ordering::Relaxed);
+                text = updated;
+                found = find(&text);
             }
-            let tagged = found
-                .into_iter()
-                .map(|finding| (RULE.to_owned(), level, finding))
-                .collect();
-            engine::to_diagnostics(&rel, &text, tagged)
+            diagnose(&rel, &text, level, found)
         })
         .collect();
     progress(files.len());
@@ -100,6 +109,14 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
         fixes_applied: fixes_applied.into_inner(),
         duration: started.elapsed(),
     })
+}
+
+fn diagnose(rel: &str, text: &str, level: Severity, found: Vec<Finding>) -> Vec<Diagnostic> {
+    let tagged = found
+        .into_iter()
+        .map(|finding| (RULE.to_owned(), level, finding))
+        .collect();
+    engine::to_diagnostics(rel, text, tagged)
 }
 
 #[cfg(test)]
