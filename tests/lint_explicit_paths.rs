@@ -130,3 +130,62 @@ fn a_missing_path_is_still_reported() {
     assert!(text.contains("missing.txt"), "{text}");
     assert_ne!(code, Some(0), "{text}");
 }
+
+fn scripts(root: &Path, body: &str) {
+    std::fs::create_dir_all(root.join("bin")).unwrap();
+    for (name, shebang) in [
+        ("manage", "#!/usr/bin/env python3"),
+        ("serve", "#!/usr/bin/python -u"),
+        ("worker", "#!/usr/bin/env -S python3 -u"),
+    ] {
+        std::fs::write(root.join("bin").join(name), format!("{shebang}\n{body}")).unwrap();
+    }
+    std::fs::write(
+        root.join("bin/deploy"),
+        "#!/bin/sh\ncase \"$1\" in\n  start) echo started ;;\nesac\n",
+    )
+    .unwrap();
+}
+
+#[test]
+fn lint_keeps_scripts_with_a_python_shebang_and_drops_others() {
+    let dir = project();
+    scripts(dir.path(), "import os\n");
+    let args = ["bin/manage", "bin/serve", "bin/worker", "bin/deploy"];
+    let (text, code) = run(dir.path(), "lint", &args);
+    assert_not_parsed_as_python(&text);
+    for name in ["bin/manage", "bin/serve", "bin/worker"] {
+        assert!(text.contains(name), "{name}: {text}");
+    }
+    assert_eq!(text.matches("F401").count(), 3, "{text}");
+    assert_eq!(code, Some(1), "{text}");
+}
+
+#[test]
+fn lint_drops_a_script_with_a_shell_shebang() {
+    let dir = project();
+    scripts(dir.path(), "import os\n");
+    let (text, code) = run(dir.path(), "lint", &["bin/deploy"]);
+    assert_not_parsed_as_python(&text);
+    assert_eq!(code, Some(0), "{text}");
+}
+
+#[test]
+fn fmt_keeps_scripts_with_a_python_shebang_and_drops_others() {
+    let dir = project();
+    scripts(dir.path(), "x  =  1\n");
+    let args = [
+        "--check",
+        "bin/manage",
+        "bin/serve",
+        "bin/worker",
+        "bin/deploy",
+    ];
+    let (text, code) = run(dir.path(), "fmt", &args);
+    assert_not_parsed_as_python(&text);
+    for name in ["bin/manage", "bin/serve", "bin/worker"] {
+        assert!(text.contains(name), "{name}: {text}");
+    }
+    assert!(!text.contains("bin/deploy"), "{text}");
+    assert_eq!(code, Some(1), "{text}");
+}
