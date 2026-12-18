@@ -270,7 +270,7 @@ pub(crate) fn run() -> Result<ExitCode> {
         Some(Command::Env { command }) => crate::env::command(command),
         Some(Command::Schema { command: None }) => {
             let mut out = std::io::stdout().lock();
-            out.write_all(SCHEMA.as_bytes())?;
+            out.write_all(config::schema_text().as_bytes())?;
             Ok(ExitCode::SUCCESS)
         }
         Some(Command::Grep { args }) => Ok(rasp_grep::main(args)),
@@ -290,8 +290,6 @@ pub(crate) fn run() -> Result<ExitCode> {
         Some(Command::Audit { command }) => crate::audit::command(command),
     }
 }
-
-pub(crate) const SCHEMA: &str = include_str!("../schema/rasp.schema.json");
 
 pub(crate) fn git_files(root: &Path, args: &[&str]) -> Result<Vec<PathBuf>> {
     let output = std::process::Command::new("git")
@@ -746,7 +744,7 @@ fn lint_external(setup: &Setup) -> Result<u8> {
         fix: setup.extras.rest.iter().any(|arg| arg == "--fix"),
         online: setup.extras.online,
     };
-    let (outcome, failures) = tools::lint(&setup.root, &setup.config, &files, options)?;
+    let (outcome, failures, warnings) = tools::lint(&setup.root, &setup.config, &files, options)?;
     let mut out = std::io::stdout().lock();
     output::render(
         &mut out,
@@ -755,6 +753,9 @@ fn lint_external(setup: &Setup) -> Result<u8> {
         &setup.root.to_string_lossy(),
     )?;
     let mut err = std::io::stderr().lock();
+    for warning in &warnings {
+        writeln!(err, "warning: {warning}")?;
+    }
     for failure in &failures {
         writeln!(err, "rasp: {failure:#}")?;
     }
@@ -1028,48 +1029,6 @@ fn python_targets(
     )
 }
 
-fn without_too_deep(
-    invocation: python::Invocation,
-    config: &config::Config,
-    level: LogLevel,
-) -> Result<(Option<python::Invocation>, u8)> {
-    let overrides = python::overrides(config);
-    let found = python::formattable(&invocation.user_args, &overrides)?;
-    if found.too_deep.is_empty() {
-        return Ok((Some(invocation), 0));
-    }
-    if level >= LogLevel::Error {
-        let cwd = std::env::current_dir()?;
-        let mut err = std::io::stderr().lock();
-        for path in &found.too_deep {
-            writeln!(
-                err,
-                "error: Failed to format {}: nested more than {} levels deep, too deep to format",
-                path.strip_prefix(&cwd).unwrap_or(path).display(),
-                fmt::depth::MAX_NESTING
-            )?;
-        }
-    }
-    if found.files.is_empty() {
-        return Ok((None, 2));
-    }
-    let args: Vec<OsString> = invocation
-        .user_args
-        .iter()
-        .filter(|arg| {
-            !invocation
-                .files
-                .iter()
-                .any(|file| file.as_os_str() == arg.as_os_str())
-        })
-        .cloned()
-        .chain(found.files.iter().map(|file| file.as_os_str().to_owned()))
-        .collect();
-    let invocation =
-        python::parse(python::Mode::Format, &args, &overrides).unwrap_or_else(|error| error.exit());
-    Ok((Some(invocation), 2))
-}
-
 fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let (flags, mut rest) = web_flags(raw)?;
     if let Some(path) = flags
@@ -1094,21 +1053,43 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         && let Some(invocation) = python_targets(invocation, &flags, &rest, &prepared.config)
     {
         native = !invocation.stdin && invocation.range.is_none();
-        let invocation = if invocation.stdin {
-            Some(invocation)
-        } else {
-            let (invocation, code) = without_too_deep(invocation, &prepared.config, flags.level())?;
-            codes.push(code);
-            invocation
-        };
-        if let Some(invocation) = invocation {
-            codes.push(python::run(invocation)?);
-        }
+        codes.push(python::run(without_non_utf8_markdown(
+            invocation, &prepared,
+        )?)?);
     }
     if native {
         codes.push(format_web(&prepared, &flags, range)?);
     }
     Ok(combine(&codes))
+}
+
+fn without_non_utf8_markdown(
+    invocation: python::Invocation,
+    prepared: &Prepared,
+) -> Result<python::Invocation> {
+    if invocation.stdin {
+        return Ok(invocation);
+    }
+    let request = Request {
+        root: &prepared.root,
+        config: &prepared.config,
+        paths: prepared.paths.clone(),
+        only: prepared.only.clone(),
+        fix: false,
+        rule_filter: Vec::new(),
+    };
+    let excluded: Vec<PathBuf> = engine::select_files(&request)?
+        .into_iter()
+        .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
+        .filter(|path| std::fs::read(path).is_ok_and(|bytes| std::str::from_utf8(&bytes).is_err()))
+        .collect();
+    Ok(python::exclude(
+        invocation,
+        &excluded,
+        &std::env::current_dir()?.canonicalize()?,
+        &python::overrides(&prepared.config),
+    )
+    .unwrap_or_else(|error| error.exit()))
 }
 
 fn format_web(prepared: &Prepared, flags: &WebFlags, range: Option<fmt::Span>) -> Result<u8> {
@@ -1192,11 +1173,9 @@ fn format_web(prepared: &Prepared, flags: &WebFlags, range: Option<fmt::Span>) -
             Style::stdout(),
         )?;
     }
-    Ok(if report.failed.is_empty() {
-        u8::from(dry && !report.changed.is_empty())
-    } else {
-        2
-    })
+    Ok(u8::from(
+        !report.failed.is_empty() || (dry && !report.changed.is_empty()),
+    ))
 }
 
 fn format_stdin(
@@ -1207,8 +1186,24 @@ fn format_stdin(
     range: Option<fmt::Span>,
     level: LogLevel,
 ) -> Result<u8> {
-    let mut text = String::new();
-    _ = std::io::stdin().read_to_string(&mut text)?;
+    let mut bytes = Vec::new();
+    _ = std::io::stdin().read_to_end(&mut bytes)?;
+    let text = match String::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(error) => {
+            if level >= LogLevel::Warn {
+                writeln!(
+                    std::io::stderr().lock(),
+                    "warning: {} could not be read as UTF-8 text, so it was left unformatted",
+                    path.display()
+                )?;
+            }
+            if !flags.dry() {
+                std::io::stdout().lock().write_all(error.as_bytes())?;
+            }
+            return Ok(0);
+        }
+    };
     let absolute = std::env::current_dir()?.join(path);
     let rel = engine::relative(root, &absolute);
     let formatted = if resolver.ignored(&absolute) {
