@@ -2,14 +2,16 @@
 import Base from "./Base.astro";
 import { docsNav } from "../lib/nav";
 import { siteName, siteUrl } from "../data/site";
+import { pageTitles } from "../data/seo";
 
 interface Props {
   title: string;
   description: string;
   faq?: { question: string; answer: string }[];
+  seoTitle?: string;
 }
 
-const { title, description, faq = [] } = Astro.props;
+const { title, description, faq = [], seoTitle } = Astro.props;
 const path = Astro.url.pathname;
 const flat = docsNav.flatMap((group) => group.items.map((item) => ({ ...item, group: group.title })));
 const index = flat.findIndex((item) => item.href === path);
@@ -50,7 +52,7 @@ const jsonLd: object[] = [
     : []),
 ];
 ---
-<Base title={`${title} | rasp docs`} description={description} type="article" jsonLd={jsonLd}>
+<Base title={`${seoTitle ?? pageTitles[path] ?? title} | rasp docs`} description={description} type="article" jsonLd={jsonLd}>
   <div class="wrap docs">
     <aside class="sidebar" aria-label="Documentation">
       <details class="sidebar-menu">

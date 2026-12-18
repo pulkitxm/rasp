@@ -15,7 +15,7 @@ const { rule, previous, next } = Astro.props;
 const doc = ruleDocs[rule.id];
 const label = (value: string) => (value === "warn" ? "warning" : value);
 ---
-<Docs title={rule.id} description={`${rule.summary}.`}>
+<Docs title={rule.id} seoTitle={`rasp ${rule.id} rule`} description={`${rule.summary}. What the rasp ${rule.id} rule flags, how to fix it and how to configure it.`}>
   <h1><code>{rule.id}</code></h1>
   <p class="lead">{rule.summary}. {rule.fixable ? "rasp can fix it for you with --fix." : "rasp reports it and leaves the fix to you."}</p>
   <table>

@@ -10,7 +10,7 @@ const grouped = commandGroups.map((group) => ({
 }));
 const ungrouped = reference.commands.filter((command) => !commandGuides[command.name]);
 ---
-<Docs title="Commands" description="Every rasp command, what it is for and where to read more.">
+<Docs title="Commands" description="Every rasp command grouped by job: check and fix, search, validate, hooks, pipelines, translations, audits and coding agents, with a guide for each.">
   <h1>Commands</h1>
   <p class="lead">rasp is one binary with {reference.commands.length} commands. Running <code>rasp</code> with no command is the same as <code>rasp check</code>. Each page below explains what a command does, how it works, every option, its configuration and recipes you can copy.</p>
   {grouped.filter((group) => group.commands.length > 0).map((group) => (
