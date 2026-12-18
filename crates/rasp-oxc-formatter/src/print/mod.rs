@@ -909,7 +909,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ForStatement<'a>> {
         // `for (;;)` prints without the slot separator spaces
         let is_headless = init.is_none() && test.is_none() && update.is_none();
 
-        if is_headless && !f.comments().has_comment_before(body.span().start) {
+        if is_headless {
             write!(
                 f,
                 group(&format_args!("for", space(), "(;;)", FormatStatementBody::new(&body)))
