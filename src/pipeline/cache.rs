@@ -241,6 +241,7 @@ impl Cache {
         let Ok(entries) = std::fs::read_dir(&self.dir) else {
             return Ok(false);
         };
+        let mut removed = false;
         for entry in entries {
             let path = entry?.path();
             if path.file_name().is_some_and(|name| name == "results") {
@@ -252,8 +253,9 @@ impl Cache {
                 std::fs::remove_file(&path)
             }
             .with_context(|| format!("cannot remove {}", path.display()))?;
+            removed = true;
         }
         drop(std::fs::remove_dir(&self.dir));
-        Ok(true)
+        Ok(removed)
     }
 }
