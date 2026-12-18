@@ -474,6 +474,42 @@ fn the_daemon_goes_idle_after_a_cold_run_and_stops_promptly() {
     );
 }
 
+fn cached_entries(project: &Project) -> u64 {
+    let output = project.rasp(&["cache", "stats", "--json"]);
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    value["entries"].as_u64().unwrap()
+}
+
+#[test]
+fn background_rechecks_skip_ignored_files_and_follow_new_dirs() {
+    let tree = |project: &Project| {
+        project.write(".gitignore", "node_modules/\ndist/\n*.log\n");
+        project.write("index.js", "const a = 1;\n");
+    };
+    let project = Project::new();
+    tree(&project);
+    let daemon = project.start(&[]);
+    assert!(project.rasp(&["check"]).status.success());
+    project.write("debug.log", "x  \n");
+    for i in 0..20 {
+        project.write(&format!("dist/b{i}.js"), "var x = 1;  \n");
+        project.write(&format!("node_modules/p/lib/m{i}.json"), "{\"a\": 1}  \n");
+    }
+    std::fs::create_dir_all(project.path().join("src/new")).unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+    project.write("src/new/kept.txt", "x  \n");
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(project.rasp(&["daemon", "stop"]).status.success());
+    assert!(wait_until(Duration::from_secs(5), || !alive(daemon.pid)));
+    let daemon_entries = cached_entries(&project);
+
+    let plain = Project::new();
+    tree(&plain);
+    plain.write("src/new/kept.txt", "x  \n");
+    drop(plain.run_in(&plain.path(), &["check"], &[("RASP_NO_DAEMON", "1")]));
+    assert_eq!(daemon_entries, cached_entries(&plain));
+}
+
 #[test]
 fn a_fix_run_the_daemon_does_not_answer_in_time_is_not_fixed_again_locally() {
     let project = Project::new();

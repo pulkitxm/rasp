@@ -446,6 +446,7 @@ struct Shared {
     requests: AtomicU64,
     watching: AtomicBool,
     changed: Mutex<HashSet<PathBuf>>,
+    watcher: Mutex<Option<notify::RecommendedWatcher>>,
     last: Mutex<Option<Job>>,
     run: Mutex<()>,
 }
@@ -523,6 +524,7 @@ fn serve(root: &Path, paths: &Paths) -> Result<()> {
         requests: AtomicU64::new(0),
         watching: AtomicBool::new(false),
         changed: Mutex::new(HashSet::new()),
+        watcher: Mutex::new(None),
         last: Mutex::new(None),
         run: Mutex::new(()),
     });
@@ -583,10 +585,17 @@ fn tick(shared: &Shared) -> ! {
             saved = Instant::now();
         }
         let changed = std::mem::take(&mut *lock(&shared.changed));
+        if changed.is_empty() {
+            continue;
+        }
+        let (dirs, files): (Vec<_>, Vec<_>) = crate::engine::walk_changed(&shared.root, changed)
+            .into_iter()
+            .partition(|entry| entry.is_dir);
+        watch_dirs(shared, dirs.into_iter().map(|entry| entry.path));
         let Some(last) = lock(&shared.last).clone() else {
             continue;
         };
-        let files: Vec<PathBuf> = changed.into_iter().filter(|path| path.is_file()).collect();
+        let files: Vec<PathBuf> = files.into_iter().map(|entry| entry.path).collect();
         if files.is_empty() {
             continue;
         }
@@ -711,8 +720,7 @@ fn watch(shared: &Arc<Shared>) -> bool {
             return false;
         }
     }
-    let watcher = Arc::new(Mutex::new(watcher));
-    let handle = Arc::clone(&watcher);
+    *lock(&shared.watcher) = Some(watcher);
     let shared = Arc::clone(shared);
     drop(std::thread::spawn(move || {
         for event in receiver {
@@ -720,19 +728,12 @@ fn watch(shared: &Arc<Shared>) -> bool {
             if !changes_files(event.kind) {
                 continue;
             }
-            let created = matches!(event.kind, notify::EventKind::Create(_));
-            let mut found = Vec::new();
-            for path in event.paths {
-                if path.components().any(|c| c.as_os_str() == ".git") {
-                    continue;
-                }
-                if created && path.is_dir() {
-                    found.extend(watch_new_dir(&handle, &path));
-                } else {
-                    found.push(path);
-                }
-            }
-            lock(&shared.changed).extend(found);
+            lock(&shared.changed).extend(
+                event
+                    .paths
+                    .into_iter()
+                    .filter(|path| !path.components().any(|c| c.as_os_str() == ".git")),
+            );
         }
     }));
     true
@@ -752,16 +753,18 @@ const fn changes_files(kind: notify::EventKind) -> bool {
     )
 }
 
-fn watch_new_dir(watcher: &Mutex<notify::RecommendedWatcher>, dir: &Path) -> Vec<PathBuf> {
+fn watch_dirs(shared: &Shared, dirs: impl Iterator<Item = PathBuf>) {
     use notify::Watcher as _;
-    let (dirs, files): (Vec<_>, Vec<_>) = crate::engine::walk(&[dir.to_path_buf()], true)
-        .into_iter()
-        .partition(|entry| entry.is_dir);
-    let mut guard = lock(watcher);
-    drop(guard.watch(dir, notify::RecursiveMode::NonRecursive));
-    for entry in &dirs {
-        drop(guard.watch(&entry.path, notify::RecursiveMode::NonRecursive));
+    let failed = lock(&shared.watcher).as_mut().is_some_and(|watcher| {
+        dirs.filter(|dir| {
+            watcher
+                .watch(dir, notify::RecursiveMode::NonRecursive)
+                .is_err()
+        })
+        .count()
+            > 0
+    });
+    if failed {
+        shared.watching.store(false, Ordering::Relaxed);
     }
-    drop(guard);
-    files.into_iter().map(|entry| entry.path).collect()
 }

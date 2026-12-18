@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -303,43 +303,73 @@ pub(crate) fn is_excluded_dir(dir: &Path) -> bool {
 }
 
 pub(crate) fn walk(starts: &[PathBuf], include_hidden: bool) -> Vec<WalkEntry> {
-    let found = Mutex::new(Vec::new());
+    let mut found = Vec::new();
     for start in starts {
         if start.is_file() {
-            if let Ok(mut guard) = found.lock() {
+            found.push(WalkEntry {
+                path: start.clone(),
+                is_dir: false,
+            });
+        } else {
+            found.extend(walk_dir(start, include_hidden, Arc::new(|_| true)));
+        }
+    }
+    found
+}
+
+pub(crate) fn walk_changed(root: &Path, changed: HashSet<PathBuf>) -> Vec<WalkEntry> {
+    let parents: HashSet<PathBuf> = changed
+        .iter()
+        .flat_map(|path| path.ancestors().skip(1))
+        .map(Path::to_path_buf)
+        .collect();
+    let changed = Arc::new(changed);
+    let within = {
+        let changed = Arc::clone(&changed);
+        move |path: &Path| path.ancestors().any(|ancestor| changed.contains(ancestor))
+    };
+    let keep = {
+        let within = within.clone();
+        Arc::new(move |path: &Path| parents.contains(path) || within(path))
+    };
+    walk_dir(root, true, keep)
+        .into_iter()
+        .filter(|entry| within(&entry.path))
+        .collect()
+}
+
+fn walk_dir(
+    start: &Path,
+    include_hidden: bool,
+    keep: Arc<dyn Fn(&Path) -> bool + Send + Sync>,
+) -> Vec<WalkEntry> {
+    let found = Mutex::new(Vec::new());
+    let walker = ignore::WalkBuilder::new(start)
+        .hidden(!include_hidden)
+        .add_custom_ignore_filename(".raspignore")
+        .git_global(false)
+        .require_git(false)
+        .filter_entry(move |entry| {
+            keep(entry.path())
+                && !(entry.file_type().is_some_and(|t| t.is_dir()) && is_excluded_dir(entry.path()))
+        })
+        .build_parallel();
+    walker.run(|| {
+        Box::new(|entry| {
+            if let Ok(entry) = entry
+                && entry.depth() > 0
+                && let Some(file_type) = entry.file_type()
+                && (file_type.is_dir() || is_regular_file(file_type))
+                && let Ok(mut guard) = found.lock()
+            {
                 guard.push(WalkEntry {
-                    path: start.clone(),
-                    is_dir: false,
+                    is_dir: file_type.is_dir(),
+                    path: entry.into_path(),
                 });
             }
-            continue;
-        }
-        let walker = ignore::WalkBuilder::new(start)
-            .hidden(!include_hidden)
-            .add_custom_ignore_filename(".raspignore")
-            .git_global(false)
-            .require_git(false)
-            .filter_entry(|entry| {
-                !(entry.file_type().is_some_and(|t| t.is_dir()) && is_excluded_dir(entry.path()))
-            })
-            .build_parallel();
-        walker.run(|| {
-            Box::new(|entry| {
-                if let Ok(entry) = entry
-                    && entry.depth() > 0
-                    && let Some(file_type) = entry.file_type()
-                    && (file_type.is_dir() || is_regular_file(file_type))
-                    && let Ok(mut guard) = found.lock()
-                {
-                    guard.push(WalkEntry {
-                        is_dir: file_type.is_dir(),
-                        path: entry.into_path(),
-                    });
-                }
-                ignore::WalkState::Continue
-            })
-        });
-    }
+            ignore::WalkState::Continue
+        })
+    });
     found.into_inner().unwrap_or_default()
 }
 
@@ -408,7 +438,7 @@ pub(crate) fn decode(bytes: Vec<u8>) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-pub(crate) fn result_cache(request: &Request<'_>, tool: &str) -> std::sync::Arc<ResultCache> {
+pub(crate) fn result_cache(request: &Request<'_>, tool: &str) -> Arc<ResultCache> {
     let namespace = cache::namespace(
         tool,
         &[
