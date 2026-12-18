@@ -37,17 +37,39 @@ mod checker {
         file: Option<PathBuf>,
         excludes: ignore::gitignore::Gitignore,
         ignore_hidden: bool,
+        config: u128,
     }
 
     struct Resolved<'a> {
         policy: Policy<'a>,
         explicit: bool,
+        config: u128,
     }
 
     impl Resolved<'_> {
         fn cache_key(&self, rel: &str) -> String {
-            format!("{rel}\0{}", u8::from(self.explicit))
+            format!(
+                "{rel}\0{:032x}{}{}{}",
+                self.config,
+                u8::from(self.explicit),
+                u8::from(self.policy.check_files),
+                u8::from(self.policy.check_filenames)
+            )
         }
+    }
+
+    fn config_key(dir: &Path) -> Result<u128> {
+        for ancestor in dir.ancestors() {
+            for name in typos_cli::config::SUPPORTED_FILE_NAMES {
+                let file = ancestor.join(name);
+                if file.exists() && typos_cli::config::Config::from_file(&file)?.is_some() {
+                    let mut seen = file.as_os_str().as_encoded_bytes().to_vec();
+                    seen.extend_from_slice(&std::fs::read(&file)?);
+                    return Ok(xxhash_rust::xxh3::xxh3_128(&seen));
+                }
+            }
+        }
+        Ok(0)
     }
 
     impl Start {
@@ -106,6 +128,7 @@ mod checker {
                 starts.push(Start {
                     excludes: excludes.build()?,
                     ignore_hidden: walk.ignore_hidden(),
+                    config: config_key(&dir)?,
                     dir,
                     file,
                 });
@@ -121,14 +144,15 @@ mod checker {
             {
                 return None;
             }
-            if self
+            if let Some(start) = self
                 .starts
                 .iter()
-                .any(|start| start.file.as_deref() == Some(path))
+                .find(|start| start.file.as_deref() == Some(path))
             {
                 return Some(Resolved {
                     policy: self.engine.policy(path),
                     explicit: true,
+                    config: start.config,
                 });
             }
             let Some(start) = self
@@ -140,11 +164,13 @@ mod checker {
                 return Some(Resolved {
                     policy: Policy::new(),
                     explicit: false,
+                    config: 0,
                 });
             };
             (!start.skips(path)).then(|| Resolved {
                 policy: self.engine.policy(path),
                 explicit: false,
+                config: start.config,
             })
         }
     }
@@ -282,7 +308,9 @@ mod checker {
                 let Some(resolved) = speller.policy(path).filter(|_| level != Severity::Off) else {
                     return Vec::new();
                 };
-                let Resolved { policy, explicit } = &resolved;
+                let Resolved {
+                    policy, explicit, ..
+                } = &resolved;
                 let cached: Vec<Diagnostic> = results
                     .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {
                         let source = bytes
