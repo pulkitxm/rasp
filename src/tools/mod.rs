@@ -453,7 +453,11 @@ pub(crate) fn lint(
         });
     }
     engine::sort(&mut outcome.diagnostics);
-    outcome.files_checked = files.iter().filter(|f| linter(f).is_some()).count();
+    outcome.files_checked = files
+        .iter()
+        .filter_map(|file| linter(file))
+        .filter(|engine| requirement(*engine).is_none_or(|(needed, _)| (needed.available)()))
+        .count();
     outcome.duration = started.elapsed();
     Ok((outcome, failures, missing_runtimes(files)))
 }

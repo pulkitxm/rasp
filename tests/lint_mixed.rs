@@ -106,6 +106,7 @@ fn a_missing_java_runtime_skips_jvm_engines_with_one_warning() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stdout.contains("F401"), "ruff still ran: {stdout}{stderr}");
     assert!(!stderr.contains("Unable to locate"), "{stderr}");
+    assert!(!stdout.contains("Checked 2 files"), "{stdout}");
     assert_eq!(
         stderr.matches("is not installed").count(),
         1,
