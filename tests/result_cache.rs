@@ -371,3 +371,56 @@ fn i18n_usage_cache_follows_usage_functions() {
     project.write("rasp.toml", "");
     assert_eq!(undefined(&project), 0, "and not again");
 }
+
+#[test]
+fn fmt_reports_files_that_are_not_utf8_the_same_with_and_without_the_cache() {
+    let project = Project::new();
+    project.write("main.js", "const a = 1;\n");
+    let mut wide = vec![0xFF, 0xFE];
+    wide.extend("const  b = 2;\n".encode_utf16().flat_map(u16::to_le_bytes));
+    std::fs::write(project.path().join("wide.js"), wide).unwrap();
+    let printed = |output: Output| {
+        let text = format!(
+            "{}{}{:?}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+            output.status.code()
+        );
+        text.lines()
+            .filter(|line| !line.starts_with("Scanned "))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let uncached = printed(
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "--check"])
+            .current_dir(project.path())
+            .env("RASP_NO_CACHE", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap(),
+    );
+    assert!(
+        uncached.contains("wide.js could not be read as UTF-8 text"),
+        "{uncached}"
+    );
+    assert_eq!(printed(project.rasp(&["fmt", "--check"])), uncached);
+    assert_eq!(printed(project.rasp(&["fmt", "--check"])), uncached);
+    project.write("other.js", "const  c = 3;\n");
+    project.write("biome.json", r#"{ "files": { "includes": ["main.js"] } }"#);
+    let skipped = printed(
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "--check"])
+            .current_dir(project.path())
+            .env("RASP_NO_CACHE", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap(),
+    );
+    assert!(
+        skipped.contains("wide.js could not be read as UTF-8 text"),
+        "{skipped}"
+    );
+    assert!(!skipped.contains("other.js"), "{skipped}");
+    assert_eq!(printed(project.rasp(&["fmt", "--check"])), skipped);
+}
