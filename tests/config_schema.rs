@@ -346,7 +346,7 @@ fn misspelled_keys_and_wrong_types_are_reported_with_their_path() {
         ),
         (
             "[audit.web]\nruns = \"three\"\n",
-            "schema pkg/rasp.toml:2 /audit/web/runs: *** is not of type \"integer\"",
+            "schema pkg/rasp.toml:2 /audit/web/runs: \"three\" is not of type \"integer\"",
         ),
         (
             "[[hooks.pre-commit.commands]]\nrun = \"make\"\nglob = 3\n",
