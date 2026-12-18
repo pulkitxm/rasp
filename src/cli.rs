@@ -21,6 +21,7 @@ use crate::oxlint;
 use crate::pipeline;
 use crate::progress::Spinner;
 use crate::python;
+use crate::ruff_capture;
 use crate::rules::{self, CATALOG};
 use crate::spell;
 use crate::style::Style;
@@ -1180,12 +1181,16 @@ fn without_too_deep(
     invocation: python::Invocation,
     config: &config::Config,
     level: LogLevel,
-) -> Result<(Option<python::Invocation>, u8)> {
+) -> Result<(Option<python::Invocation>, u8, PythonFiles)> {
     let overrides = python::overrides(config);
     let found = python::formattable(&invocation.user_args, &overrides)?;
+    let counted = PythonFiles {
+        formattable: found.files.len(),
+        too_deep: found.too_deep.len(),
+    };
     if found.too_deep.is_empty() {
         let any = !found.files.is_empty();
-        return Ok((any.then_some(invocation), 0));
+        return Ok((any.then_some(invocation), 0, counted));
     }
     if level >= LogLevel::Error {
         let cwd = std::env::current_dir()?;
@@ -1200,7 +1205,7 @@ fn without_too_deep(
         }
     }
     if found.files.is_empty() {
-        return Ok((None, 2));
+        return Ok((None, 2, counted));
     }
     let args: Vec<OsString> = invocation
         .user_args
@@ -1216,7 +1221,40 @@ fn without_too_deep(
         .collect();
     let invocation =
         python::parse(python::Mode::Format, &args, &overrides).unwrap_or_else(|error| error.exit());
-    Ok((Some(invocation), 2))
+    Ok((Some(invocation), 2, counted))
+}
+
+#[derive(Debug, Clone, Copy)]
+struct PythonFiles {
+    formattable: usize,
+    too_deep: usize,
+}
+
+fn python_tally(
+    files: PythonFiles,
+    captured: Option<&ruff_capture::Captured>,
+) -> Option<output::Others> {
+    let Some(captured) = captured else {
+        return (files.too_deep > 0).then_some(output::Others {
+            changed: 0,
+            failed: files.too_deep,
+            files: files.too_deep,
+            duration: std::time::Duration::ZERO,
+        });
+    };
+    let tally = captured.tally?;
+    let accounted = tally.changed + tally.unchanged;
+    let failed = if captured.code >= 2 {
+        files.formattable.saturating_sub(accounted).max(1)
+    } else {
+        0
+    };
+    Some(output::Others {
+        changed: tally.changed,
+        failed: failed + files.too_deep,
+        files: accounted + failed + files.too_deep,
+        duration: captured.duration,
+    })
 }
 
 fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
@@ -1236,27 +1274,56 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         rest.insert(0, "--check".into());
     }
     let mut prepared = prepare(python::Mode::Format, rest.clone())?;
+    if ruff_capture::ruff_only() {
+        return Ok(ExitCode::from(match prepared.invocation.take() {
+            Some(invocation) => python::run(invocation)?,
+            None => 0,
+        }));
+    }
     let range = flags.span()?;
     let mut codes = Vec::new();
     let mut native = true;
+    let mut others = None;
     if let Some(invocation) = prepared.invocation.take()
         && let Some(invocation) = python_targets(invocation, &flags, &rest, &prepared.config)
     {
         native = !invocation.stdin && invocation.range.is_none();
         let invocation = without_non_utf8_markdown(invocation, &prepared)?;
-        let invocation = if invocation.stdin {
-            Some(invocation)
-        } else {
-            let (invocation, code) = without_too_deep(invocation, &prepared.config, flags.level())?;
-            codes.push(code);
-            invocation
-        };
-        if let Some(invocation) = invocation {
+        if invocation.stdin {
             codes.push(python::run(invocation)?);
+        } else {
+            let (invocation, code, files) =
+                without_too_deep(invocation, &prepared.config, flags.level())?;
+            codes.push(code);
+            let summarized = native && !flags.diff;
+            let captured = match invocation {
+                Some(invocation) if summarized => {
+                    let captured = ruff_capture::run_captured(&invocation)?;
+                    codes.push(captured.code);
+                    Some(captured)
+                }
+                Some(invocation) => {
+                    codes.push(python::run(invocation)?);
+                    None
+                }
+                None => None,
+            };
+            if summarized {
+                others = python_tally(files, captured.as_ref());
+            }
+            if let Some(captured) = &captured {
+                if others.is_none() {
+                    std::io::stdout()
+                        .lock()
+                        .write_all(captured.stdout.as_bytes())?;
+                } else {
+                    captured.print()?;
+                }
+            }
         }
     }
     if native {
-        codes.push(format_web(&prepared, &flags, range)?);
+        codes.push(format_web(&prepared, &flags, range, others)?);
     }
     Ok(combine(&codes))
 }
@@ -1290,7 +1357,12 @@ fn without_non_utf8_markdown(
     .unwrap_or_else(|error| error.exit()))
 }
 
-fn format_web(prepared: &Prepared, flags: &WebFlags, range: Option<fmt::Span>) -> Result<u8> {
+fn format_web(
+    prepared: &Prepared,
+    flags: &WebFlags,
+    range: Option<fmt::Span>,
+    others: Option<output::Others>,
+) -> Result<u8> {
     let level = flags.level();
     let discovery = if flags.no_config {
         fmt::Discovery::Off
@@ -1355,7 +1427,7 @@ fn format_web(prepared: &Prepared, flags: &WebFlags, range: Option<fmt::Span>) -
                 writeln!(err, "error: {}: {}", failed.path, failed.message)?;
             }
         }
-    } else if report.files > 0 && level >= LogLevel::Error {
+    } else if (report.files > 0 || others.is_some()) && level >= LogLevel::Error {
         if flags.diff {
             for changed in &report.changed {
                 if let Some(diff) = &changed.diff {
@@ -1366,6 +1438,7 @@ fn format_web(prepared: &Prepared, flags: &WebFlags, range: Option<fmt::Span>) -
         output::fmt_report(
             &mut out,
             &report,
+            others.unwrap_or_default(),
             dry,
             level < LogLevel::Log,
             Style::stdout(),
