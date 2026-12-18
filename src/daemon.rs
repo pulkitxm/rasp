@@ -164,11 +164,6 @@ impl Paths {
             _ => false,
         }
     }
-
-    #[cfg(not(unix))]
-    fn socket_is_ours(&self) -> bool {
-        true
-    }
 }
 
 fn build() -> String {
@@ -196,6 +191,7 @@ fn idle_timeout() -> Duration {
 }
 
 fn exchange(paths: &Paths, message: &Message, timeout: Duration) -> Result<Reply> {
+    #[cfg(unix)]
     if !paths.socket_is_ours() {
         bail!("no daemon socket");
     }
