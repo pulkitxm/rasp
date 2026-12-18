@@ -65,18 +65,21 @@ fn assert_clean(dir: &Path, file: &str, origin: &str) {
     assert!(found.is_empty(), "{origin}: {found:#?}");
 }
 
-fn astro_files(dir: &Path, found: &mut Vec<PathBuf>) {
+fn site_files(dir: &Path, found: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         if path.is_dir() {
-            astro_files(&path, found);
-        } else if path.extension().is_some_and(|ext| ext == "astro") {
+            site_files(&path, found);
+        } else if path
+            .extension()
+            .is_some_and(|ext| ext == "astro" || ext == "ts")
+        {
             found.push(path);
         }
     }
 }
 
-fn unescape(block: &str) -> String {
+fn unescape_html(block: &str) -> String {
     block
         .replace("{\"{\"}", "{")
         .replace("{\"}\"}", "}")
@@ -91,22 +94,91 @@ fn unescape(block: &str) -> String {
         .replace("&amp;", "&")
 }
 
+fn hex_char(digits: &str) -> char {
+    char::from_u32(u32::from_str_radix(digits, 16).unwrap()).unwrap()
+}
+
+fn js_string(source: &str) -> Option<String> {
+    let mut chars = source.chars();
+    let quote = chars.next().filter(|c| matches!(c, '"' | '\'' | '`'))?;
+    let mut out = String::new();
+    while let Some(c) = chars.next() {
+        if c == quote {
+            return Some(out);
+        }
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next()? {
+            'n' => out.push('\n'),
+            't' => out.push('\t'),
+            'r' => out.push('\r'),
+            '0' => out.push('\0'),
+            '\n' => {}
+            'x' => out.push(hex_char(&chars.by_ref().take(2).collect::<String>())),
+            'u' => {
+                let rest = chars.as_str();
+                if let Some(braced) = rest.strip_prefix('{') {
+                    let end = braced.find('}')?;
+                    out.push(hex_char(&braced[..end]));
+                    chars = braced[end + 1..].chars();
+                } else {
+                    out.push(hex_char(&chars.by_ref().take(4).collect::<String>()));
+                }
+            }
+            other => out.push(other),
+        }
+    }
+    None
+}
+
+fn code_blocks(file: &Path, page: &str) -> Vec<String> {
+    if file.extension().is_some_and(|ext| ext == "ts") {
+        return page
+            .split("code:")
+            .skip(1)
+            .filter_map(|chunk| js_string(chunk.trim_start()))
+            .collect();
+    }
+    page.split("<pre><code>")
+        .skip(1)
+        .filter_map(|chunk| {
+            let (block, _) = chunk.split_once("</code></pre>")?;
+            match block.strip_prefix('{') {
+                Some(literal) if literal.starts_with('`') => js_string(literal),
+                _ => Some(unescape_html(block)),
+            }
+        })
+        .collect()
+}
+
+fn config_keys() -> Vec<String> {
+    let schema: Value = serde_json::from_str(
+        &std::fs::read_to_string(repo().join("schema/rasp.schema.json")).unwrap(),
+    )
+    .unwrap();
+    schema["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect()
+}
+
 fn doc_examples() -> Vec<(String, String)> {
     let mut files = Vec::new();
-    astro_files(&repo().join("site/src"), &mut files);
+    site_files(&repo().join("site/src"), &mut files);
     files.sort();
+    let keys = config_keys();
     let mut examples = Vec::new();
     for file in files {
         let page = std::fs::read_to_string(&file).unwrap();
-        for (index, chunk) in page.split("<pre><code>").skip(1).enumerate() {
-            let Some((block, _)) = chunk.split_once("</code></pre>") else {
-                continue;
-            };
-            let block = unescape(block);
-            if block
+        for (index, block) in code_blocks(&file, &page).into_iter().enumerate() {
+            let is_rasp_toml = block
                 .parse::<toml::Table>()
-                .is_ok_and(|table| !table.is_empty())
-            {
+                .is_ok_and(|table| !table.is_empty() && table.keys().all(|key| keys.contains(key)));
+            if is_rasp_toml {
                 let origin = format!(
                     "{} block {}",
                     file.strip_prefix(repo()).unwrap().display(),

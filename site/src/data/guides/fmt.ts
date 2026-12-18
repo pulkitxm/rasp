@@ -162,7 +162,7 @@ const guide: CommandGuide = {
         "In CI, run `rasp fmt --check`. The built-in `fmt` step of [rasp run](/docs/commands/run/) does exactly that, and it is part of the default `ci` pipeline.",
         { code: "rasp fmt --check" },
         "In a pre-commit hook, format the staged files and let rasp stage the result again. With [rasp hooks](/docs/hooks/), fixed files are re-staged for you:",
-        { code: '[hooks.pre-commit]\nrun = "rasp fmt {staged_files}"' },
+        { code: '[[hooks.pre-commit.commands]]\nname = "fmt"\nrun = "rasp fmt {staged_files}"' },
       ],
     },
     {
