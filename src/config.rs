@@ -10,6 +10,12 @@ use crate::diagnostic::Severity;
 
 pub(crate) const FILE_NAMES: [&str; 2] = ["rasp.toml", ".rasp.toml"];
 
+pub(crate) fn is_config_name(name: &str, case_insensitive: bool) -> bool {
+    FILE_NAMES
+        .iter()
+        .any(|known| *known == name || case_insensitive && known.eq_ignore_ascii_case(name))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Preset {
@@ -401,6 +407,16 @@ mod tests {
 
     use super::{Config, Preset, RuleSetting};
     use crate::diagnostic::Severity;
+
+    #[test]
+    fn config_names_ignore_case_only_where_the_file_system_does() {
+        assert!(super::is_config_name("rasp.toml", false));
+        assert!(super::is_config_name(".rasp.toml", false));
+        assert!(!super::is_config_name("Rasp.toml", false));
+        assert!(super::is_config_name("Rasp.toml", true));
+        assert!(super::is_config_name(".RASP.TOML", true));
+        assert!(!super::is_config_name("rasp.json", true));
+    }
 
     #[test]
     fn parses_levels_tables_and_overrides() {

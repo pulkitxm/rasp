@@ -747,10 +747,7 @@ fn check_file(
     let file_name = path
         .file_name()
         .map_or_default(|n| n.to_string_lossy().into_owned());
-    if forced.is_none()
-        && assigned.is_empty()
-        && crate::config::FILE_NAMES.contains(&file_name.as_str())
-    {
+    if crate::config::is_config_name(&file_name, cfg!(any(target_os = "macos", windows))) {
         assigned.push(Assigned {
             source: Source::Rasp,
             label: "rasp schema".to_owned(),

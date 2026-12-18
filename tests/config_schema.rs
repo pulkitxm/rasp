@@ -360,3 +360,27 @@ fn child_configs_may_leave_out_keys_they_inherit() {
         text(&rejected.stderr)
     );
 }
+
+#[test]
+fn rasp_schema_applies_alongside_user_mappings() {
+    let dir = project(&[
+        (
+            "rasp.toml",
+            "[[schema.mappings]]\nfiles = \"**/*.toml\"\nschema = \"schemas/any.json\"\n",
+        ),
+        ("schemas/any.json", "{}"),
+        ("pkg/rasp.toml", "prest = \"strict\"\n"),
+    ]);
+    let out = rasp(
+        dir.path(),
+        &["schema", "validate", "pkg/rasp.toml", "--format", "json"],
+    );
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    let found = messages(&out);
+    assert!(
+        found
+            .iter()
+            .any(|m| m.contains("'prest' was unexpected") && m.ends_with("(rasp schema)")),
+        "{found:#?}"
+    );
+}
