@@ -1141,9 +1141,11 @@ fn format_web(prepared: &Prepared, flags: &WebFlags, range: Option<fmt::Span>) -
             Style::stdout(),
         )?;
     }
-    Ok(u8::from(
-        !report.failed.is_empty() || (dry && !report.changed.is_empty()),
-    ))
+    Ok(if report.failed.is_empty() {
+        u8::from(dry && !report.changed.is_empty())
+    } else {
+        2
+    })
 }
 
 fn format_stdin(
