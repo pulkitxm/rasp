@@ -296,10 +296,10 @@ export function render(code, requested, title) {
   const label = labels[lang] ?? lang;
   const kind = lang === "console" || lang === "bash" ? "term" : lang === "output" ? "plain" : "source";
   const head = title
-    ? `<div class="code-head"><span class="code-title">${escape(title)}</span><span class="code-lang">${escape(label)}</span></div>`
+    ? `<div class="code-head"><span class="code-title">${escape(title)}</span><span class="code-lang" data-pagefind-ignore>${escape(label)}</span></div>`
     : "";
   const source = kind === "term" ? `data-copy="${escape(copy)}"` : "data-copy-pre";
-  const button = `<button type="button" class="copy" ${source} aria-label="Copy ${title ? escape(title) : "code"} to clipboard">Copy</button>`;
+  const button = `<button type="button" class="copy" data-pagefind-ignore ${source} aria-label="Copy ${title ? escape(title) : "code"} to clipboard">Copy</button>`;
   const pre = `<pre tabindex="0" class="${kind}"${title ? "" : ` data-lang="${escape(label)}"`}><code>${lines.join("")}</code></pre>`;
   return `<figure class="code-block${title ? " titled" : ""}" data-kind="${kind}">${head}${pre}${button}</figure>`;
 }

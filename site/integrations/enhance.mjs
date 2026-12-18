@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "node-html-parser";
+import * as pagefind from "pagefind";
 import { detect, loadHighlighter, render } from "./highlight.mjs";
 
 function htmlFiles(directory) {
@@ -50,7 +51,7 @@ export function enhance(html) {
       used.add(id);
       heading.setAttribute("id", id);
     }
-    heading.insertAdjacentHTML("beforeend", `<a class="anchor" href="#${id}" aria-label="Link to ${escape(text)}">#</a>`);
+    heading.insertAdjacentHTML("beforeend", `<a class="anchor" data-pagefind-ignore href="#${id}" aria-label="Link to ${escape(text)}">#</a>`);
     entries.push({ id, text, level: heading.tagName === "H2" ? 2 : 3 });
   }
   const textOf = (pre) => (pre.querySelector("code") ?? pre).text.replace(/\n+$/, "");
@@ -98,6 +99,10 @@ export default function enhanceIntegration() {
             writeFileSync(file, next);
           }
         }
+        const { index } = await pagefind.createIndex({});
+        await index.addDirectory({ path: fileURLToPath(dir) });
+        await index.writeFiles({ outputPath: join(fileURLToPath(dir), "pagefind") });
+        await pagefind.close();
       },
     },
   };
