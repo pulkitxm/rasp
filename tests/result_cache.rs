@@ -1,0 +1,276 @@
+use std::path::Path;
+use std::process::{Command, Output};
+
+use serde_json::Value;
+
+struct Project {
+    dir: tempfile::TempDir,
+    cache: tempfile::TempDir,
+}
+
+impl Project {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("rasp.toml"), "").unwrap();
+        Self {
+            dir,
+            cache: tempfile::tempdir().unwrap(),
+        }
+    }
+
+    fn path(&self) -> &Path {
+        self.dir.path()
+    }
+
+    fn write(&self, rel: &str, text: &str) {
+        std::fs::write(self.path().join(rel), text).unwrap();
+    }
+
+    fn rasp(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(args)
+            .current_dir(self.path())
+            .env("RASP_CACHE_DIR", self.cache.path())
+            .env("RASP_NO_DAEMON", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap()
+    }
+
+    fn json(&self, args: &[&str]) -> Value {
+        let output = self.rasp(args);
+        serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
+            panic!(
+                "{error}: {}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            )
+        })
+    }
+
+    fn rules(&self, args: &[&str]) -> Vec<String> {
+        let mut all = vec![args[0], "--format", "json"];
+        all.extend(&args[1..]);
+        let value = self.json(&all);
+        let list = value
+            .get("diagnostics")
+            .and_then(Value::as_array)
+            .cloned()
+            .or_else(|| value.as_array().cloned())
+            .unwrap_or_default();
+        let mut rules: Vec<String> = list
+            .iter()
+            .filter_map(|d| d.get("rule").and_then(Value::as_str))
+            .map(str::to_owned)
+            .collect();
+        rules.sort();
+        rules
+    }
+
+    fn cached(&self, tool: &str) -> u64 {
+        self.json(&["cache", "stats", "--json"])
+            .pointer(&format!("/tools/{tool}/entries"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+    }
+}
+
+const DASH: &str = "\u{2014}";
+
+#[test]
+fn check_results_are_cached_and_follow_content() {
+    let project = Project::new();
+    project.write("notes.txt", &format!("one {DASH} two\n"));
+    project.write("clean.txt", "fine\n");
+    assert_eq!(project.rules(&["check"]), ["no-em-dash"], "first run");
+    assert!(project.cached("check") >= 2, "every file cached");
+    assert_eq!(project.rules(&["check"]), ["no-em-dash"], "cached run");
+    project.write("notes.txt", "one, two\n");
+    assert!(project.rules(&["check"]).is_empty(), "edit seen");
+    project.write("clean.txt", &format!("now {DASH} dirty\n"));
+    assert_eq!(project.rules(&["check"]), ["no-em-dash"], "new finding");
+}
+
+#[test]
+fn check_cache_follows_config_changes() {
+    let project = Project::new();
+    project.write("notes.txt", &format!("one {DASH} two\n"));
+    assert_eq!(project.rules(&["check"]), ["no-em-dash"], "default config");
+    project.write("rasp.toml", "[rules]\nno-em-dash = \"off\"\n");
+    assert!(project.rules(&["check"]).is_empty(), "rule turned off");
+    project.write("rasp.toml", "");
+    assert_eq!(project.rules(&["check"]), ["no-em-dash"], "rule back on");
+    assert_eq!(
+        project.rules(&["check", "--rule", "trailing-whitespace"]),
+        Vec::<String>::new(),
+        "rule filter is part of the key"
+    );
+}
+
+#[test]
+fn fix_still_applies_after_a_cached_run() {
+    let project = Project::new();
+    project.write("notes.txt", "trailing   \n");
+    assert_eq!(project.rules(&["check"]), ["trailing-whitespace"], "found");
+    assert_eq!(project.rules(&["check"]), ["trailing-whitespace"], "cached");
+    let output = project.rasp(&["check", "--fix"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    assert_eq!(
+        std::fs::read_to_string(project.path().join("notes.txt")).unwrap(),
+        "trailing\n",
+        "fixed on disk"
+    );
+    assert!(project.rules(&["check"]).is_empty(), "clean afterwards");
+}
+
+#[test]
+fn spell_cache_follows_config_changes() {
+    let project = Project::new();
+    let word = ["t", "eh"].concat();
+    project.write("notes.md", &format!("{word} end\n"));
+    assert_eq!(project.rules(&["spell"]), ["typos"], "typo found");
+    assert_eq!(project.rules(&["spell"]), ["typos"], "cached");
+    project.write("rasp.toml", "[rules]\ntypos = \"off\"\n");
+    assert!(project.rules(&["spell"]).is_empty(), "typos off");
+}
+
+#[test]
+fn fmt_cache_follows_formatter_config() {
+    let project = Project::new();
+    project.write("main.js", "function f() {\n  return 1;\n}\n");
+    assert!(
+        project.rasp(&["fmt", "--check"]).status.success(),
+        "formatted"
+    );
+    assert!(project.rasp(&["fmt", "--check"]).status.success(), "cached");
+    assert_eq!(project.cached("fmt"), 2, "main.js and rasp.toml cached");
+    project.write(".prettierrc", "{ \"useTabs\": true }\n");
+    assert!(
+        !project.rasp(&["fmt", "--check"]).status.success(),
+        "tabs now wanted"
+    );
+    std::fs::remove_file(project.path().join(".prettierrc")).unwrap();
+    project.write("main.js", "function f() { return 1 }\n");
+    assert!(
+        !project.rasp(&["fmt", "--check"]).status.success(),
+        "content change seen"
+    );
+}
+
+#[test]
+fn no_cache_env_skips_the_store() {
+    let project = Project::new();
+    project.write("notes.txt", "fine\n");
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["check"])
+        .current_dir(project.path())
+        .env("RASP_CACHE_DIR", project.cache.path())
+        .env("RASP_NO_CACHE", "1")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "check ran");
+    assert_eq!(project.cached("check"), 0, "nothing stored");
+}
+
+#[test]
+fn cache_clean_removes_results() {
+    let project = Project::new();
+    project.write("notes.txt", "fine\n");
+    assert!(project.rasp(&["check"]).status.success(), "check ran");
+    assert!(project.cached("check") > 0, "stored");
+    assert!(
+        project.rasp(&["cache", "clean"]).status.success(),
+        "cleaned"
+    );
+    assert_eq!(project.cached("check"), 0, "gone");
+}
+
+#[test]
+fn oversized_files_are_reported_without_being_cached() {
+    let project = Project::new();
+    project.write(
+        "rasp.toml",
+        "[rules]\nmax-file-size = { level = \"error\", max_bytes = 64 }\n",
+    );
+    project.write("big.txt", &format!("{}\n", "x".repeat(200)));
+    assert_eq!(project.rules(&["check"]), ["max-file-size"], "cold");
+    assert_eq!(project.rules(&["check"]), ["max-file-size"], "warm");
+    assert_eq!(project.cached("check"), 1, "only rasp.toml is cached");
+}
+
+#[test]
+fn an_unwritable_cache_dir_changes_nothing() {
+    let project = Project::new();
+    project.write("notes.txt", &format!("one {DASH} two\n"));
+    let blocker = project.cache.path().join("not-a-dir");
+    std::fs::write(&blocker, "").unwrap();
+    let check = |key: &str, value: &Path| {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["check", "--format", "json"])
+            .current_dir(project.path())
+            .env(key, value)
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+        (output.status.code(), value["diagnostics"].clone())
+    };
+    let expected = check("RASP_NO_CACHE", Path::new("1"));
+    assert_eq!(check("RASP_CACHE_DIR", &blocker), expected, "first run");
+    assert_eq!(check("RASP_CACHE_DIR", &blocker), expected, "second run");
+}
+
+#[test]
+fn results_of_deleted_projects_are_reported_and_cleaned() {
+    let Project { dir, cache } = Project::new();
+    std::fs::write(dir.path().join("notes.txt"), "fine\n").unwrap();
+    let gone = Project { dir, cache };
+    assert!(gone.rasp(&["check"]).status.success(), "check ran");
+    let Project { dir, cache } = gone;
+    drop(dir);
+    let project = Project {
+        dir: tempfile::tempdir().unwrap(),
+        cache,
+    };
+    project.write("rasp.toml", "");
+    let stale =
+        |project: &Project| project.json(&["cache", "stats", "--json"])["stale_repos"].clone();
+    assert_eq!(stale(&project), 1, "reported");
+    let cleaned = project.rasp(&["cache", "clean"]);
+    assert!(
+        String::from_utf8_lossy(&cleaned.stdout).contains("1 projects that no longer exist"),
+        "{}",
+        String::from_utf8_lossy(&cleaned.stdout)
+    );
+    assert_eq!(stale(&project), 0, "removed");
+}
+
+#[test]
+fn i18n_usage_cache_follows_usage_functions() {
+    let project = Project::new();
+    std::fs::create_dir_all(project.path().join("messages")).unwrap();
+    std::fs::create_dir_all(project.path().join("src")).unwrap();
+    project.write("package.json", r#"{"dependencies":{"next-intl":"4.0.0"}}"#);
+    project.write("messages/en.json", r#"{"Home":{"a":"A"}}"#);
+    project.write(
+        "src/app.tsx",
+        "import {useTranslations} from \"next-intl\";\nexport function App() {\n  const t = useTranslations(\"Home\");\n  return [t(\"a\"), say(\"Home.nope\")];\n}\n",
+    );
+    let undefined = |project: &Project| {
+        project.json(&["i18n", "check", "--format", "json"])["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|d| d["rule"] == "i18n/undefined-key")
+            .count()
+    };
+    assert_eq!(undefined(&project), 0, "say is not a usage function");
+    project.write("rasp.toml", "[i18n.usage]\nfunctions = [\"say\"]\n");
+    assert_eq!(undefined(&project), 1, "now it is");
+    project.write("rasp.toml", "");
+    assert_eq!(undefined(&project), 0, "and not again");
+}
