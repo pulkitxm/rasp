@@ -104,12 +104,57 @@ fn assert_reported_and_untouched(root: &Path, files: &[(&str, String)], text: &s
     }
 }
 
+fn yaml_structure(text: &str) -> Vec<(usize, String)> {
+    let mut widths: Vec<usize> = Vec::new();
+    text.lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| {
+            let content = line.trim_start();
+            let width = line.len() - content.len();
+            while widths.last().is_some_and(|&last| last > width) {
+                widths.truncate(widths.len() - 1);
+            }
+            if widths.last().is_none_or(|&last| last < width) {
+                widths.push(width);
+            }
+            (widths.len(), content.to_owned())
+        })
+        .collect()
+}
+
+fn without_whitespace(text: &str) -> String {
+    let compact: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).collect();
+    compact
+        .iter()
+        .zip(compact.iter().skip(1).map(Some).chain([None]))
+        .filter(|(c, next)| !(**c == ',' && next.is_some_and(|n| matches!(n, ']' | '}' | ')'))))
+        .map(|(c, _)| *c)
+        .collect()
+}
+
+fn assert_same_content(root: &Path, files: &[(&str, String)]) {
+    let changed: Vec<&str> = files
+        .iter()
+        .filter(|(rel, original)| {
+            let formatted = std::fs::read_to_string(root.join(rel)).unwrap();
+            if Path::new(rel).extension().is_some_and(|ext| ext == "yaml") {
+                yaml_structure(&formatted) != yaml_structure(original)
+            } else {
+                without_whitespace(&formatted) != without_whitespace(original)
+            }
+        })
+        .map(|(rel, _)| *rel)
+        .collect();
+    assert!(changed.is_empty(), "formatting changed {changed:?}");
+}
+
 #[test]
 fn every_language_formats_1000_levels_and_rejects_1001() {
     let files = nested(1000);
     let (_dir, root) = project(&files);
     let output = rasp(&root, &["fmt", "."]);
     assert!(output.status.success(), "{}", printed(&output));
+    assert_same_content(&root, &files);
     let again = rasp(&root, &["fmt", "--check", "."]);
     assert!(again.status.success(), "{}", printed(&again));
 
@@ -129,11 +174,13 @@ fn every_language_formats_1000_levels_and_rejects_1001() {
 #[test]
 fn formatted_files_above_500_levels_pass_the_next_check_at_any_tab_width() {
     for tab_width in [2, 4] {
-        let mut files = nested(600);
-        files.push((".prettierrc", format!("tabWidth: {tab_width}\n")));
-        let (_dir, root) = project(&files);
+        let files = nested(600);
+        let mut all = files.clone();
+        all.push((".prettierrc", format!("tabWidth: {tab_width}\n")));
+        let (_dir, root) = project(&all);
         let output = rasp(&root, &["fmt", "."]);
         assert!(output.status.success(), "{}", printed(&output));
+        assert_same_content(&root, &files);
         let again = rasp(&root, &["fmt", "--check", "."]);
         assert!(
             again.status.success(),
