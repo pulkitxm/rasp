@@ -61,3 +61,35 @@ fn a_failing_engine_does_not_hide_the_others() {
     );
     assert_eq!(output.status.code(), Some(2), "{stdout}{stderr}");
 }
+
+#[test]
+#[cfg(unix)]
+fn external_engines_and_oxlint_run_in_one_process() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    _ = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&root)
+        .status()
+        .unwrap();
+    std::fs::write(root.join("index.js"), "debugger;\n").unwrap();
+    std::fs::write(root.join("Dockerfile"), "FROM alpine:3.20\n").unwrap();
+    let clean = root.join("clean-hadolint");
+    std::fs::write(&clean, "#!/bin/sh\necho '[]'\n").unwrap();
+    std::fs::set_permissions(&clean, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "."])
+        .current_dir(&root)
+        .env_remove("GITHUB_ACTIONS")
+        .env("RASP_HADOLINT", &clean)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stdout.contains("no-debugger"),
+        "oxlint ran: {stdout}{stderr}"
+    );
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+}
