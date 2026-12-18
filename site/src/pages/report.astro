@@ -8,7 +8,7 @@ const seconds = (value: number | null | undefined) =>
   value == null ? "n/a" : value < 1 ? `${Math.round(value * 1000)} ms` : `${value.toFixed(2)} s`;
 const times = (value: number | null | undefined) => (value == null ? "n/a" : `${value.toFixed(2)}x`);
 const megabytes = (value: number | null | undefined) => (value == null ? "n/a" : `${(value / 1e6).toFixed(1)} MB`);
-const label = (task: string) => (task === "fmt-python" ? "fmt (same Python files)" : task);
+const label = (task: string) => task.replace("-python", " (same Python files)");
 
 const comparisons = summary.comparisons.filter((row) => row.repos > 0);
 const maxLog = Math.max(...comparisons.map((row) => Math.abs(Math.log10(row.median_speedup ?? 1))), 1);
