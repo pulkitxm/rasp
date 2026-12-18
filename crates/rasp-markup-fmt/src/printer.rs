@@ -2582,8 +2582,9 @@ where
             .iter()
             .enumerate()
             .fold(
-                (Vec::with_capacity(children.len() * 2), true),
-                |(mut docs, is_prev_text_like), (i, child)| {
+                (Vec::with_capacity(children.len() * 2), true, false),
+                |(mut docs, is_prev_text_like, glue), (i, child)| {
+                    let glues = ctx.language == Language::Svelte;
                     if should_ignore_node(child, i, children, ctx) {
                         let raw = child.raw.trim_end_matches([' ', '\t']);
                         let last_line_break_removed = raw.strip_suffix(['\n', '\r']);
@@ -2608,6 +2609,7 @@ where
                                         docs.push(Doc::line_or_space());
                                     } else {
                                         docs.push(Doc::soft_line());
+                                        return (docs, true, glues);
                                     }
                                 }
                                 1 => docs.push(Doc::hard_line()),
@@ -2616,7 +2618,7 @@ where
                                     docs.push(Doc::hard_line());
                                 }
                             }
-                            return (docs, true);
+                            return (docs, true, false);
                         }
 
                         if let Some(doc) =
@@ -2629,10 +2631,17 @@ where
                         {
                             docs.push(doc);
                         }
+                    } else if glue && matches!(child.kind, NodeKind::Element(..)) {
+                        _ = docs.pop();
+                        docs.push(
+                            Doc::line_or_space()
+                                .append(child.kind.doc(ctx, state))
+                                .group(),
+                        );
                     } else {
                         docs.push(child.kind.doc(ctx, state))
                     }
-                    (docs, is_text_like(child, ctx.language))
+                    (docs, is_text_like(child, ctx.language), false)
                 },
             )
             .0,

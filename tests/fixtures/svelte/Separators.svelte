@@ -17,5 +17,9 @@
   <li>{#if count}{count} {items.length}{/if} {count}</li>
 </ul>
 <div>{#await Promise.resolve(1)}wait{:then v}{v}{/await}</div>
+<footer>
+  {#each items as item}<span class="tag">#{item}</span> {/each}
+  <span>{items.length} items</span> <em>{count > 20 ? "a long count" : "short"}</em>
+</footer>
 {count} {items.length}
 {#if count}top{/if} {count}
