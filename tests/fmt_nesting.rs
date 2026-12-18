@@ -1,5 +1,8 @@
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
+
+const TOO_DEEP: &str = "nested more than 1000 levels deep, too deep to format";
 
 fn project(files: &[(&str, String)]) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
@@ -11,12 +14,26 @@ fn project(files: &[(&str, String)]) -> (tempfile::TempDir, PathBuf) {
     (dir, root)
 }
 
-fn rasp(root: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_rasp"))
+fn run(root: &Path, args: &[&str], env: &[(&str, &str)], stdin: Option<&str>) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(args)
+        .envs(env.iter().copied())
         .current_dir(root)
-        .output()
-        .unwrap()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    input
+        .write_all(stdin.unwrap_or_default().as_bytes())
+        .unwrap();
+    drop(input);
+    child.wait_with_output().unwrap()
+}
+
+fn rasp(root: &Path, args: &[&str]) -> Output {
+    run(root, args, &[], None)
 }
 
 fn printed(output: &Output) -> String {
@@ -27,73 +44,219 @@ fn printed(output: &Output) -> String {
     )
 }
 
+fn indented(depth: usize, unit: &str, line: &str, last: &str) -> String {
+    (0..depth).fold(String::new(), |mut text, level| {
+        text.push_str(&unit.repeat(level));
+        text.push_str(line);
+        text.push('\n');
+        text
+    }) + &unit.repeat(depth)
+        + last
+}
+
 fn nested(depth: usize) -> Vec<(&'static str, String)> {
+    let wrap = |open: &str, inner: &str, close: &str| {
+        format!("{}{inner}{}", open.repeat(depth), close.repeat(depth))
+    };
     vec![
-        (
-            "styles.css",
-            format!("{}color:red;{}\n", "a{".repeat(depth), "}".repeat(depth)),
-        ),
+        ("styles.css", wrap("a{", "color:red;", "}") + "\n"),
+        ("styles.scss", wrap("a{", "color:red;", "}") + "\n"),
         ("quotes.md", format!("{} x\n", ">".repeat(depth))),
+        ("list.md", indented(depth - 1, "  ", "- x", "- x\n")),
         (
             "loops.js",
             format!("let c = 0;\n{}c++;\n", "for (;;) ".repeat(depth)),
         ),
         (
-            "data.json",
-            format!("{}{}\n", "[".repeat(depth), "]".repeat(depth)),
+            "ternary.js",
+            format!("x = {}c;\n", "a ? b : ".repeat(depth)),
         ),
+        ("arrays.ts", format!("x = {};\n", wrap("[", "1", "]"))),
+        ("data.json", wrap("[", "", "]") + "\n"),
+        ("page.html", wrap("<div>", "x", "</div>") + "\n"),
         (
-            "page.html",
-            format!("{}x{}\n", "<div>".repeat(depth), "</div>".repeat(depth)),
+            "page.vue",
+            format!(
+                "<template>{}x{}</template>\n",
+                "<div>".repeat(depth - 1),
+                "</div>".repeat(depth - 1)
+            ),
         ),
-        (
-            "config.yaml",
-            (0..depth).fold(String::new(), |mut yaml, level| {
-                yaml.push_str(&"  ".repeat(level));
-                yaml.push_str("a:\n");
-                yaml
-            }) + &"  ".repeat(depth)
-                + "b: 1\n",
-        ),
+        ("page.svelte", wrap("{#if a}", "x", "{/if}") + "\n"),
+        ("config.yaml", indented(depth, "  ", "a:", "b: 1\n")),
+        ("seq.yaml", format!("{}x\n", "- ".repeat(depth))),
+        ("data.toml", format!("a = {}\n", wrap("[", "1", "]"))),
     ]
 }
 
+fn assert_reported_and_untouched(root: &Path, files: &[(&str, String)], text: &str) {
+    for (rel, original) in files {
+        assert!(
+            text.lines()
+                .any(|line| line.starts_with(&format!("failed {rel} ")) && line.ends_with(TOO_DEEP)),
+            "{rel} not reported in {text}"
+        );
+        assert_eq!(
+            &std::fs::read_to_string(root.join(rel)).unwrap(),
+            original,
+            "{rel} was rewritten"
+        );
+    }
+}
+
 #[test]
-fn deeply_nested_files_format_on_large_stacks() {
-    let files = nested(400);
+fn every_language_formats_1000_levels_and_rejects_1001() {
+    let files = nested(1000);
     let (_dir, root) = project(&files);
     let output = rasp(&root, &["fmt", "."]);
     assert!(output.status.success(), "{}", printed(&output));
     let again = rasp(&root, &["fmt", "--check", "."]);
     assert!(again.status.success(), "{}", printed(&again));
-    for (rel, _) in &files {
-        let (_one, single) = project(&[(rel, std::fs::read_to_string(root.join(rel)).unwrap())]);
-        let output = rasp(&single, &["fmt", "--check", rel]);
-        assert!(output.status.success(), "{rel}: {}", printed(&output));
+
+    let files = nested(1001);
+    let (_dir, root) = project(&files);
+    let output = run(
+        &root,
+        &["fmt", "--check", "."],
+        &[("RAYON_NUM_THREADS", "1")],
+        None,
+    );
+    let text = printed(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert_reported_and_untouched(&root, &files, &text);
+}
+
+#[test]
+fn formatted_files_above_500_levels_pass_the_next_check_at_any_tab_width() {
+    for tab_width in [2, 4] {
+        let mut files = nested(600);
+        files.push((".prettierrc", format!("tabWidth: {tab_width}\n")));
+        let (_dir, root) = project(&files);
+        let output = rasp(&root, &["fmt", "."]);
+        assert!(output.status.success(), "{}", printed(&output));
+        let again = rasp(&root, &["fmt", "--check", "."]);
+        assert!(
+            again.status.success(),
+            "tabWidth {tab_width}: {}",
+            printed(&again)
+        );
     }
 }
 
 #[test]
 fn files_nested_too_deep_are_errors_and_the_rest_still_formats() {
-    let mut files = nested(5000);
-    files.push(("messy.json", "{\"a\":1,\n\"b\":[1,2]}\n".to_owned()));
-    let (_dir, root) = project(&files);
+    let files = nested(5000);
+    let mut all = files.clone();
+    all.push(("messy.json", "{\"a\":1,\n\"b\":[1,2]}\n".to_owned()));
+    let (_dir, root) = project(&all);
     let output = rasp(&root, &["fmt", "."]);
     let text = printed(&output);
-    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert_eq!(output.status.code(), Some(2), "{text}");
     assert!(!text.contains("overflowed"), "{text}");
-    for (rel, original) in &files {
-        let now = std::fs::read_to_string(root.join(rel)).unwrap();
-        if *rel == "messy.json" {
-            assert_eq!(now, "{ \"a\": 1, \"b\": [1, 2] }\n");
-        } else {
-            assert!(
-                text.lines()
-                    .any(|line| line.starts_with(&format!("failed {rel} "))
-                        && line.ends_with("nested more than 1000 levels deep, too deep to format")),
-                "{rel} not reported in {text}"
-            );
-            assert_eq!(&now, original, "{rel} was rewritten");
-        }
+    assert_reported_and_untouched(&root, &files, &text);
+    assert_eq!(
+        std::fs::read_to_string(root.join("messy.json")).unwrap(),
+        "{ \"a\": 1, \"b\": [1, 2] }\n"
+    );
+}
+
+#[test]
+fn too_deep_input_fails_on_stdin_with_a_range_and_when_listing_differences() {
+    let deep = format!("{}{}\n", "[".repeat(5000), "]".repeat(5000));
+    let (_dir, root) = project(&[
+        ("deep.json", deep.clone()),
+        ("messy.json", "{\"a\":1}\n".to_owned()),
+    ]);
+
+    let output = run(
+        &root,
+        &["fmt", "--stdin-filepath", "deep.json"],
+        &[],
+        Some(&deep),
+    );
+    let text = printed(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert!(output.stdout.is_empty(), "{text}");
+    assert!(text.contains(TOO_DEEP), "{text}");
+
+    let output = rasp(&root, &["fmt", "--range", "1-1", "deep.json"]);
+    let text = printed(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert!(text.contains(TOO_DEEP), "{text}");
+    assert_eq!(
+        std::fs::read_to_string(root.join("deep.json")).unwrap(),
+        deep
+    );
+
+    let output = rasp(
+        &root,
+        &["fmt", "--list-different", "deep.json", "messy.json"],
+    );
+    let text = printed(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "messy.json\n");
+    assert!(text.contains(TOO_DEEP), "{text}");
+    assert_eq!(
+        std::fs::read_to_string(root.join("deep.json")).unwrap(),
+        deep
+    );
+}
+
+#[test]
+fn python_files_nested_too_deep_are_skipped_and_the_rest_formats() {
+    let brackets = format!("x = {}1{}\n", "[".repeat(15000), "]".repeat(15000));
+    let blocks = indented(1001, "    ", "if a:", "pass\n");
+    let (_dir, root) = project(&[
+        ("brackets.py", brackets.clone()),
+        ("blocks.py", blocks.clone()),
+        ("messy.py", "x=1\n".to_owned()),
+    ]);
+    let output = rasp(&root, &["fmt", "."]);
+    let text = printed(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    for rel in ["brackets.py", "blocks.py"] {
+        assert!(
+            text.contains(&format!("error: Failed to format {rel}: {TOO_DEEP}")),
+            "{rel} not reported in {text}"
+        );
     }
+    assert_eq!(
+        std::fs::read_to_string(root.join("brackets.py")).unwrap(),
+        brackets
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("blocks.py")).unwrap(),
+        blocks
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("messy.py")).unwrap(),
+        "x = 1\n"
+    );
+
+    let output = rasp(&root, &["fmt", "brackets.py"]);
+    assert_eq!(output.status.code(), Some(2), "{}", printed(&output));
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn formatting_stops_with_an_error_when_large_stacks_cannot_be_allocated() {
+    let (_dir, root) = project(&[("a.json", "{\"a\":1}\n".to_owned())]);
+    let output = Command::new("sh")
+        .arg("-c")
+        .arg(r#"ulimit -v 2000000 && exec "$0" fmt ."#)
+        .arg(env!("CARGO_BIN_EXE_rasp"))
+        .env("RAYON_NUM_THREADS", "64")
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    let text = printed(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert!(
+        text.contains("cannot start formatter threads with 64 MiB stacks"),
+        "{text}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("a.json")).unwrap(),
+        "{\"a\":1}\n"
+    );
 }
