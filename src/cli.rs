@@ -320,11 +320,7 @@ fn cache_clean(all: bool) -> Result<ExitCode> {
         None => writeln!(out, "no file results cached")?,
     }
     if cleaned.stale > 0 {
-        writeln!(
-            out,
-            "removed results of {} projects that no longer exist",
-            cleaned.stale
-        )?;
+        writeln!(out, "removed results of {}", gone_projects(cleaned.stale))?;
     }
     Ok(code)
 }
@@ -383,11 +379,19 @@ fn cache_stats(all: bool, json: bool) -> Result<ExitCode> {
     if stats.stale > 0 {
         writeln!(
             out,
-            "stale     {} projects that no longer exist, removed by rasp cache clean",
-            stats.stale
+            "stale     {}, removed by rasp cache clean",
+            gone_projects(stats.stale)
         )?;
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn gone_projects(count: usize) -> String {
+    if count == 1 {
+        "1 project that no longer exists".to_owned()
+    } else {
+        format!("{count} projects that no longer exist")
+    }
 }
 
 #[expect(
