@@ -1080,10 +1080,13 @@ fn without_non_utf8_markdown(
         .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
         .filter(|path| std::fs::read(path).is_ok_and(|bytes| std::str::from_utf8(&bytes).is_err()))
         .collect();
-    Ok(
-        python::exclude(invocation, &excluded, &python::overrides(&prepared.config))
-            .unwrap_or_else(|error| error.exit()),
+    Ok(python::exclude(
+        invocation,
+        &excluded,
+        &std::env::current_dir()?.canonicalize()?,
+        &python::overrides(&prepared.config),
     )
+    .unwrap_or_else(|error| error.exit()))
 }
 
 fn format_web(prepared: &Prepared, flags: &WebFlags, range: Option<fmt::Span>) -> Result<u8> {
