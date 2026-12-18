@@ -766,6 +766,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
         }
         (ruff, script) => (ruff.ok(), script.ok()),
     };
+    let ruff_parsed = ruff.is_some();
     let ruff = ruff.and_then(|python| {
         python_only(
             python,
@@ -783,7 +784,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
             return finish_lint(setup, None, None);
         }
     }
-    if let Some(scripts) = &script {
+    if ruff_parsed && let Some(scripts) = &script {
         let targets: Vec<PathBuf> = if scripts.paths().is_empty() {
             vec![setup.cwd.clone()]
         } else {
