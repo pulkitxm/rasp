@@ -395,9 +395,15 @@ pub(crate) fn run(
         })
         .collect();
     let done = AtomicUsize::new(0);
-    let results = (mode.range.is_none()).then(|| {
-        crate::cache::ResultCache::open(request.root, "fmt", crate::cache::namespace("fmt", &[]))
-    });
+    let results = (mode.range.is_none())
+        .then(|| {
+            crate::cache::ResultCache::open(
+                request.root,
+                "fmt",
+                crate::cache::namespace("fmt", &[]),
+            )
+        })
+        .filter(crate::cache::ResultCache::enabled);
     let outcomes: Vec<(FileOutcome, Option<(String, String)>)> = files
         .par_iter()
         .filter_map(|(path, rel, kind)| {
@@ -495,9 +501,13 @@ fn cached(
     if engine::skip_by_name(rel) {
         return None;
     }
+    let not_text = || Some((FileOutcome::NotText(rel.to_owned()), None));
     let settings = match resolver.resolve(path, kind.group()) {
         Ok(settings) => settings,
         Err(error) => {
+            if engine::read_source(path, rel).is_none() {
+                return not_text();
+            }
             return Some((
                 FileOutcome::Failed(Failed {
                     path: rel.to_owned(),
@@ -507,6 +517,9 @@ fn cached(
             ));
         }
     };
+    if settings.skip && engine::read_source(path, rel).is_none() {
+        return not_text();
+    }
     let trace = mode.trace.then(|| {
         let source = settings
             .source
@@ -515,12 +528,7 @@ fn cached(
         (rel.to_owned(), format!("{source} ({:?})", settings.origin))
     });
     if settings.skip {
-        let outcome = if engine::read_source(path, rel).is_some() {
-            FileOutcome::Skipped
-        } else {
-            FileOutcome::NotText(rel.to_owned())
-        };
-        return Some((outcome, trace));
+        return Some((FileOutcome::Skipped, trace));
     }
     let key = format!(
         "{rel}\n{:032x}",
@@ -548,6 +556,7 @@ fn cached(
         })
     })?;
     match fresh {
+        Some(outcome @ FileOutcome::NotText(_)) => Some((outcome, None)),
         Some(outcome) => Some((outcome, trace)),
         None if clean => Some((FileOutcome::Clean, trace)),
         None => None,

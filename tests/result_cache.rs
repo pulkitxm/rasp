@@ -465,3 +465,39 @@ fn a_relative_cache_dir_is_one_folder_under_the_project_root_and_never_checked()
         .join("rcache/results");
     assert!(Path::new(dir).starts_with(&expected), "{dir}");
 }
+
+#[test]
+fn fmt_reports_a_file_that_is_not_utf8_under_a_broken_config_the_same_with_and_without_the_cache() {
+    let project = Project::new();
+    std::fs::write(project.path().join("latin.ts"), b"const caf\xe9 = 1;\n").unwrap();
+    project.write(".prettierrc", "{\"semi\": false,,}\n");
+    let printed = |output: Output| {
+        let text = format!(
+            "{}{}{:?}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+            output.status.code()
+        );
+        text.lines()
+            .filter(|line| !line.starts_with("Scanned "))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let args = ["fmt", "--check", "--log-level", "debug"];
+    let uncached = printed(
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(args)
+            .current_dir(project.path())
+            .env("RASP_NO_CACHE", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap(),
+    );
+    assert!(
+        uncached.contains("latin.ts could not be read as UTF-8 text"),
+        "{uncached}"
+    );
+    assert!(!uncached.contains("failed latin.ts"), "{uncached}");
+    assert_eq!(printed(project.rasp(&args)), uncached);
+    assert_eq!(printed(project.rasp(&args)), uncached);
+}
