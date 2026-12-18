@@ -63,6 +63,13 @@ jobs:
       - if: runner.os == 'Windows'
         run: git config --global core.longpaths true
       - run: cargo build --release --locked --target ${{ matrix.target }}
+      - if: failure()
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          find "target/$TARGET/release/build" -path '*tikv-jemalloc-sys*' -name config.log -exec \
+            sed -n '/checking whether C11 atomics/,/checking whether Darwin OSAtomic/p' {} \;
       - name: Package
         shell: bash
         env:
