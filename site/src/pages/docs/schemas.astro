@@ -47,20 +47,20 @@ api_token = "short"
 region = "eu"`}</code></pre>
     </li>
     <li>
-      <p>Run the check. Errors name the JSON pointer, the problem and the schema. Values of secret-looking keys are masked as <code>***</code>:</p>
+      <p>Run the check. Errors name the JSON pointer, the problem and the schema. Values are masked as <code>***</code> by default:</p>
       <pre><code>{`$ rasp schema validate
 services/auth.toml
+       1:1  error  /: Additional properties are not allowed ('region' was unexpected) (../schemas/service.json)  schema
        4:1  error  /api_token: *** is shorter than 20 characters (../schemas/service.json)  schema
-       5:1  error  /: Additional properties are not allowed ('region' was unexpected) (../schemas/service.json)  schema
 
 services/billing.json
-       4:1  error  /port: 70000 is greater than the maximum of 65535 (../schemas/service.json)  schema
+       4:1  error  /port: *** is greater than the maximum of 65535 (../schemas/service.json)  schema
 
 services/search.yaml
-       4:1  error  /owner: "not-an-email" is not a "email" (../schemas/service.json)  schema
+       4:1  error  /owner: *** is not a "email" (../schemas/service.json)  schema
 
 ✗ 4 errors and 0 warnings in 3 files`}</code></pre>
-      <p><code>api_token</code> stays masked because its name looks like a secret. In env files, such as <code>.env.json</code> or <code>app.env.yaml</code>, every value is masked unless you pass <code>--show-values</code>.</p>
+      <p><code>--show-values</code> prints <code>70000</code> and <code>"not-an-email"</code>, but <code>api_token</code> stays masked because its name looks like a secret.</p>
     </li>
     <li>
       <p>For files you cannot edit, map globs to schemas in <code>rasp.toml</code> instead:</p>
@@ -87,11 +87,11 @@ retry = { type = "union", of = ["int", "bool"] }
 version = { type = "literal", value = 2 }`}</code></pre>
       <p>With <code>replicas: 0</code>, <code>mode: purple</code>, <code>owners: []</code>, an unknown key under <code>db</code> and <code>retry: "3"</code>, the run reports:</p>
       <pre><code>{`config/app.yaml
-       3:1  error  /replicas: 0 is less than the minimum of 1 (app config)  schema
-       4:1  error  /mode: "purple" is not one of "blue" or "green" (app config)  schema
-       6:1  error  /owners: [] has less than 1 item (app config)  schema
+       3:1  error  /replicas: *** is less than the minimum of 1 (app config)  schema
+       4:1  error  /mode: *** is not one of "blue" or "green" (app config)  schema
+       6:1  error  /owners: *** has less than 1 item (app config)  schema
        7:1  error  /db: Additional properties are not allowed ('extra' was unexpected) (app config)  schema
-      11:1  error  /retry: "3" is not valid under any of the schemas listed in the 'anyOf' keyword (app config)  schema`}</code></pre>
+      11:1  error  /retry: *** is not valid under any of the schemas listed in the 'anyOf' keyword (app config)  schema`}</code></pre>
     </li>
     <li>
       <p>Turn on the SchemaStore catalog to check well-known files such as <code>package.json</code>, <code>tsconfig.json</code> and GitHub workflows without writing anything. This step needs network access the first time:</p>
@@ -99,10 +99,10 @@ version = { type = "literal", value = 2 }`}</code></pre>
 catalog = true`}</code></pre>
       <pre><code>{`$ rasp schema validate
 .github/workflows/ci.yml
-       4:1  error  /jobs/test: {"steps":[{"run":"make test"}]} is not valid under any of the schemas listed in the 'oneOf' keyword (GitHub Workflow (SchemaStore))  schema
+       4:1  error  /jobs/test: *** is not valid under any of the schemas listed in the 'oneOf' keyword (GitHub Workflow (SchemaStore))  schema
 
 package.json
-       3:1  error  /private: "yes" is not valid under any of the schemas listed in the 'oneOf' keyword (package.json (SchemaStore))  schema`}</code></pre>
+       1:1  error  /private: *** is not valid under any of the schemas listed in the 'oneOf' keyword (package.json (SchemaStore))  schema`}</code></pre>
     </li>
     <li>
       <p>Run it in CI. The built-in <code>schema</code> task runs it in a <a href="/docs/pipelines/">pipeline</a>, and inside GitHub Actions the findings become annotations. Cache <code>.rasp/cache</code> so remote schemas are downloaded once:</p>
@@ -192,13 +192,12 @@ schema = "https://json.schemastore.org/github-workflow.json"`}</code></pre>
   </ul>
 
   <h2>Secrets in messages</h2>
-  <p>Messages print the offending value, but mask it as <code>***</code> when:</p>
+  <p>Messages mask the offending value as <code>***</code> by default. <code>--show-values</code> prints it, and findings in <code>rasp.toml</code> and <code>.rasp.toml</code>, which are checked against rasp's own schema, always print it, except when:</p>
   <ul>
     <li>a key on the path to the value contains <code>password</code>, <code>passwd</code>, <code>token</code>, <code>secret</code>, <code>key</code> or <code>credential</code>,</li>
     <li>the value is an object or array that holds such a key, or</li>
     <li>the schema marks the property with <code>"secret": true</code>, <code>"x-secret": true</code>, <code>"writeOnly": true</code> or <code>"format": "password"</code>.</li>
   </ul>
-  <p>Env files, whose name has an <code>env</code> part such as <code>.env.json</code>, <code>.env.production.yaml</code> or <code>app.env.toml</code>, mask every value. <code>--show-values</code> prints their values too, apart from the secret ones above.</p>
 
   <h2>Formats and drafts</h2>
   <p>Format keywords are enforced: <code>email</code>, <code>uri</code>, <code>date-time</code>, <code>date</code>, <code>time</code>, <code>uuid</code>, <code>ipv4</code>, <code>ipv6</code>, <code>hostname</code> and the rest. The draft comes from the schema's own <code>$schema</code> and defaults to 2020-12; draft 4, 6, 7 and 2019-09 schemas work too. YAML files with several documents are validated one document at a time, and JSONC and JSON5 files may have comments and trailing commas.</p>

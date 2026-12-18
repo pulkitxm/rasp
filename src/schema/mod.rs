@@ -116,7 +116,7 @@ pub(crate) struct ValidateArgs {
     quiet: bool,
     #[arg(
         long,
-        help = "Show offending values in env files too; values of secret keys stay masked"
+        help = "Show offending values in messages, as rasp.toml messages always do; values of secret keys stay masked"
     )]
     show_values: bool,
 }
@@ -329,14 +329,6 @@ struct Loader {
     show_values: bool,
 }
 
-fn is_env_file(path: &Path) -> bool {
-    path.file_name().is_some_and(|name| {
-        name.to_string_lossy()
-            .split('.')
-            .any(|part| part.eq_ignore_ascii_case("env"))
-    })
-}
-
 const SECRET_WORDS: &[&str] = &["password", "passwd", "token", "secret", "key", "credential"];
 
 fn secret_name(name: &str) -> bool {
@@ -418,7 +410,6 @@ impl Loader {
     fn errors<'i, F: jsonschema::json::Json>(
         &self,
         source: &Source,
-        env_file: bool,
         validator: &'i jsonschema::Validator<F>,
         documents: &'i [Value],
         node: impl Fn(&'i Value) -> F::Node<'i>,
@@ -440,7 +431,7 @@ impl Loader {
                         ),
                         _ => pointer.clone(),
                     };
-                    (number, pointer, at, self.message(source, env_file, &error))
+                    (number, pointer, at, self.message(source, &error))
                 })
             })
             .collect()
@@ -454,12 +445,7 @@ impl Loader {
         }
     }
 
-    fn message(
-        &self,
-        source: &Source,
-        env_file: bool,
-        error: &jsonschema::ValidationError<'_>,
-    ) -> String {
+    fn message(&self, source: &Source, error: &jsonschema::ValidationError<'_>) -> String {
         let segments: Vec<String> = error
             .instance_path()
             .to_string()
@@ -472,7 +458,7 @@ impl Loader {
             || self
                 .schema_value(source)
                 .is_some_and(|schema| secret_in_schema(&schema, &schema, &segments, 0));
-        if secret || (env_file && !self.show_values) {
+        if secret || !(self.show_values || *source == Source::Rasp) {
             error.masked_with("***").to_string()
         } else {
             error.to_string()
@@ -723,7 +709,6 @@ fn check_file(
 ) -> (bool, Vec<Diagnostic>) {
     let mut found = Vec::new();
     let syntax = Syntax::of(path).unwrap_or(Syntax::Json5);
-    let env_file = is_env_file(path);
     let mut assigned: Vec<Assigned> = Vec::new();
     if let Some(forced) = forced {
         assigned.push(Assigned {
@@ -837,20 +822,12 @@ fn check_file(
             loader
                 .validator(&loader.compiled_toml, &schema.source)
                 .map(|validator| {
-                    loader.errors(
-                        &schema.source,
-                        env_file,
-                        &validator,
-                        &documents,
-                        toml_json::TomlNode,
-                    )
+                    loader.errors(&schema.source, &validator, &documents, toml_json::TomlNode)
                 })
         } else {
             loader
                 .validator(&loader.compiled, &schema.source)
-                .map(|validator| {
-                    loader.errors(&schema.source, env_file, &validator, &documents, |d| d)
-                })
+                .map(|validator| loader.errors(&schema.source, &validator, &documents, |d| d))
         };
         let reported = match reported {
             Ok(reported) => reported,

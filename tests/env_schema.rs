@@ -386,9 +386,9 @@ db = { type = "object", strict = true, shape = { url = "url", pool = "int?" } }
     let out = rasp(root, &["schema", "validate", "--format", "json"]);
     let found = messages(&report(&out));
     for expected in [
-        "schema config/bad.yaml:2 /replicas: 0 is less than the minimum of 1 (app config)",
+        "schema config/bad.yaml:2 /replicas: *** is less than the minimum of 1 (app config)",
         "schema config/bad.yaml:3 /mode:",
-        "schema config/bad.yaml:4 /owners: [] has less than 1 item",
+        "schema config/bad.yaml:4 /owners: *** has less than 1 item",
         "schema config/bad.yaml:5 /: Additional properties are not allowed ('extra' was unexpected)",
         "schema config/bad.yaml:8 /db: Additional properties are not allowed ('timeout' was unexpected)",
         "schema nested/widget.json:1 /: \"size\" is a required property (Widget (SchemaStore))",
@@ -422,7 +422,7 @@ fn schema_command_without_subcommand_prints_the_config_schema() {
 }
 
 #[test]
-fn schema_validate_shows_values_but_masks_secrets_and_env_files() {
+fn schema_validate_masks_values_and_never_prints_secrets() {
     let dir = project();
     let root = dir.path();
     write(
@@ -443,48 +443,29 @@ fn schema_validate_shows_values_but_masks_secrets_and_env_files() {
     write(
         root,
         "rasp.toml",
-        "root = true\n[[schema.mappings]]\nfiles = [\"app.json\", \"app.env.json\"]\nschema = \"schemas/app.json\"\n",
+        "root = true\n[[schema.mappings]]\nfiles = [\"app.json\"]\nschema = \"schemas/app.json\"\n",
     );
-    let document = r#"{"port":"plain-port","apiToken":"tok-value-1","db":{"password":"pw-value-2"},"pin":"pin-value-3","tags":["tag-value"]}"#;
-    write(root, "app.json", document);
-    write(root, "app.env.json", document);
-    let plain = rasp(root, &["schema", "validate", "--format", "json"]);
+    write(
+        root,
+        "app.json",
+        r#"{"port":"plain-port","apiToken":"tok-value-1","db":{"password":"pw-value-2"},"pin":"pin-value-3","tags":["tag-value"]}"#,
+    );
+    let masked = rasp(root, &["schema", "validate", "--format", "json"]);
     let shown = rasp(
         root,
         &["schema", "validate", "--format", "json", "--show-values"],
     );
-    for out in [&plain, &shown] {
-        let found = report(out);
-        let all = messages(&found);
-        assert_eq!(all.len(), 10, "{all:#?}");
-        for secret in ["tok-value-1", "pw-value-2", "pin-value-3"] {
-            assert!(!all.iter().any(|m| m.contains(secret)), "{all:#?}");
-        }
-        for value in ["plain-port", "tag-value"] {
-            assert!(
-                all.iter()
-                    .any(|m| m.contains("app.json") && m.contains(value)),
-                "{value} in {all:#?}"
-            );
-        }
+    let masked_text = text(&masked.stdout);
+    let shown_text = text(&shown.stdout);
+    for secret in ["tok-value-1", "pw-value-2", "pin-value-3"] {
+        assert!(!masked_text.contains(secret), "{masked_text}");
+        assert!(!shown_text.contains(secret), "{shown_text}");
     }
-    let env_plain = messages(&report(&plain));
-    let env_plain: Vec<&String> = env_plain
-        .iter()
-        .filter(|m| m.contains("app.env.json"))
-        .collect();
-    assert_eq!(env_plain.len(), 5, "{env_plain:#?}");
-    assert!(
-        env_plain.iter().all(|m| m.contains("***")),
-        "{env_plain:#?}"
-    );
-    let env_shown = messages(&report(&shown));
     for value in ["plain-port", "tag-value"] {
-        assert!(
-            env_shown
-                .iter()
-                .any(|m| m.contains("app.env.json") && m.contains(value)),
-            "{value} in {env_shown:#?}"
-        );
+        assert!(!masked_text.contains(value), "{masked_text}");
+        assert!(shown_text.contains(value), "{shown_text}");
     }
+    let found = messages(&report(&masked));
+    assert_eq!(found.len(), 5, "{found:#?}");
+    assert!(found.iter().all(|m| m.contains("***")), "{found:#?}");
 }
