@@ -8,7 +8,7 @@ const CONTEXT_CHECKS: [&str; 14] = [
     "1545", "1546",
 ];
 
-pub(crate) fn prettier_formats(program: &Program<'_>, diagnostics: &[OxcDiagnostic]) -> bool {
+pub fn prettier_formats(program: &Program<'_>, diagnostics: &[OxcDiagnostic]) -> bool {
     diagnostics.iter().all(is_context_check) && !EstreeRejects::any(program)
 }
 
