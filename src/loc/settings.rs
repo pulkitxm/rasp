@@ -35,7 +35,7 @@ impl JsonSchema for SortBy {
                 value
                     .get_name()
                     .chars()
-                    .map(|c| format!("[{}{}]", c.to_ascii_lowercase(), c.to_ascii_uppercase()))
+                    .flat_map(|c| ['[', c.to_ascii_lowercase(), c.to_ascii_uppercase(), ']'])
                     .collect()
             })
             .collect();

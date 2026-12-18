@@ -43,7 +43,7 @@ fn messages(out: &Output) -> Vec<String> {
 
 fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
     for (path, content) in files {
         let path = dir.path().join(path);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -154,7 +154,7 @@ fn every_documented_rasp_toml_example_validates() {
 fn misspelled_keys_and_wrong_types_are_reported_with_their_path() {
     let dir = project(&[("rasp.toml", "preset = \"recommended\"\n")]);
     let package = dir.path().join("pkg");
-    std::fs::create_dir(&package).unwrap();
+    std::fs::create_dir_all(&package).unwrap();
     let cases = [
         (
             "prest = \"strict\"\n",
@@ -165,7 +165,7 @@ fn misspelled_keys_and_wrong_types_are_reported_with_their_path() {
             "schema pkg/rasp.toml:1 /agents: Additional properties are not allowed ('autofx' was unexpected)",
         ),
         (
-            "[rules]\nno-em-dash = \"eror\"\n",
+            "[rules]\nno-em-dash = \"warning\"\n",
             "schema pkg/rasp.toml:2 /rules/no-em-dash:",
         ),
         (
