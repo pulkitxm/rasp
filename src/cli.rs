@@ -1234,20 +1234,29 @@ fn python_only(
     Some(python::parse(mode, &args, overrides).unwrap_or_else(|error| error.exit()))
 }
 
-fn without_too_deep(
+fn without_unformattable(
     invocation: python::Invocation,
-    config: &config::Config,
+    prepared: &Prepared,
     level: LogLevel,
 ) -> Result<(Option<python::Invocation>, u8, PythonFiles)> {
-    let overrides = python::overrides(config);
-    let found = python::formattable(&invocation.user_args, &overrides)?;
+    let overrides = python::overrides(&prepared.config);
+    let found = python::formattable(&prepared.root, &invocation.user_args, &overrides)?;
     let counted = PythonFiles {
         formattable: found.files.len(),
         too_deep: found.too_deep.len(),
     };
     if found.too_deep.is_empty() {
-        let any = !found.files.is_empty();
-        return Ok((any.then_some(invocation), 0, counted));
+        if found.files.is_empty() {
+            return Ok((None, 0, counted));
+        }
+        let invocation = python::exclude(
+            invocation,
+            &found.not_utf8,
+            &std::env::current_dir()?.canonicalize()?,
+            &overrides,
+        )
+        .unwrap_or_else(|error| error.exit());
+        return Ok((Some(invocation), 0, counted));
     }
     if level >= LogLevel::Error {
         let cwd = std::env::current_dir()?;
@@ -1355,12 +1364,11 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         && let Some(invocation) = python_targets(invocation, &flags, &rest, &prepared.config)
     {
         native = !invocation.stdin && invocation.range.is_none();
-        let invocation = without_non_utf8_markdown(invocation, &prepared)?;
         if invocation.stdin {
             codes.push(python::run(invocation)?);
         } else {
             let (invocation, code, files) =
-                without_too_deep(invocation, &prepared.config, flags.level())?;
+                without_unformattable(invocation, &prepared, flags.level())?;
             codes.push(code);
             let summarized = native && !flags.diff;
             let captured = match invocation {
@@ -1392,35 +1400,6 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         captured.print(false)?;
     }
     Ok(combine(&codes))
-}
-
-fn without_non_utf8_markdown(
-    invocation: python::Invocation,
-    prepared: &Prepared,
-) -> Result<python::Invocation> {
-    if invocation.stdin {
-        return Ok(invocation);
-    }
-    let request = Request {
-        root: &prepared.root,
-        config: &prepared.config,
-        paths: prepared.paths.clone(),
-        only: prepared.only.clone(),
-        fix: false,
-        rule_filter: Vec::new(),
-    };
-    let excluded: Vec<PathBuf> = engine::select_files(&request)?
-        .into_iter()
-        .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
-        .filter(|path| std::fs::read(path).is_ok_and(|bytes| std::str::from_utf8(&bytes).is_err()))
-        .collect();
-    Ok(python::exclude(
-        invocation,
-        &excluded,
-        &std::env::current_dir()?.canonicalize()?,
-        &python::overrides(&prepared.config),
-    )
-    .unwrap_or_else(|error| error.exit()))
 }
 
 fn format_web(

@@ -75,8 +75,8 @@ fn formatting_never_reads_notebooks_in_ignored_directories() {
         "rasp fmt blocked reading a notebook in an ignored directory"
     );
 
-    let notebook = std::fs::read_to_string(root.join("nb.ipynb"))
-        .unwrap_or_else(|error| panic!("{error}"));
+    let notebook =
+        std::fs::read_to_string(root.join("nb.ipynb")).unwrap_or_else(|error| panic!("{error}"));
     assert!(notebook.contains("\"x = 1\""), "{notebook}");
     let first = |key: &str| {
         notebook
@@ -85,7 +85,8 @@ fn formatting_never_reads_notebooks_in_ignored_directories() {
     };
     assert!(first("\"cell_type\"") < first("\"source\""), "{notebook}");
     assert!(first("\"cells\"") < first("\"nbformat\""), "{notebook}");
-    let python = std::fs::read_to_string(root.join("a.py")).unwrap_or_else(|error| panic!("{error}"));
+    let python =
+        std::fs::read_to_string(root.join("a.py")).unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(python, "y = 2\n");
 }
 

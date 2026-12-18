@@ -8,11 +8,12 @@ use anyhow::Result;
 use clap::parser::ValueSource;
 use clap::{CommandFactory, FromArgMatches};
 use ruff::args::Args;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use rayon::prelude::*;
-use ruff_workspace::resolver::{Resolver, ResolvedFile, match_exclusion, project_files_in_path};
+use ruff_workspace::resolver::{ResolvedFile, Resolver, match_exclusion, project_files_in_path};
 
+use crate::cache::{Computed, ResultCache};
 use crate::config::Config;
 use crate::fmt::depth;
 use crate::ruff_capture::CHILD;
@@ -222,6 +223,40 @@ fn with_rasp_usage(command: clap::Command, mode: Mode) -> clap::Command {
 pub(crate) struct Formattable {
     pub(crate) files: Vec<PathBuf>,
     pub(crate) too_deep: Vec<PathBuf>,
+    pub(crate) not_utf8: Vec<PathBuf>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+enum Verdict {
+    Fine,
+    TooDeep,
+    NotUtf8,
+}
+
+fn verdict(path: &Path, bytes: Option<Vec<u8>>) -> Computed<Verdict> {
+    let Some(bytes) = bytes else {
+        return Computed::skip(Verdict::Fine);
+    };
+    let Ok(text) = std::str::from_utf8(&bytes) else {
+        return Computed::keep(if has_extension(path, &["md"]) {
+            Verdict::NotUtf8
+        } else {
+            Verdict::Fine
+        });
+    };
+    let deep = has_extension(path, &["py", "pyi"])
+        && depth::nesting(text, depth::Syntax::Python) > depth::MAX_NESTING;
+    Computed::keep(if deep {
+        Verdict::TooDeep
+    } else {
+        Verdict::Fine
+    })
+}
+
+fn has_extension(path: &Path, extensions: &[&str]) -> bool {
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| extensions.contains(&ext))
 }
 
 fn discover<T>(
@@ -246,7 +281,11 @@ fn discover<T>(
     Ok(pick(&files, &resolver))
 }
 
-pub(crate) fn formattable(user_args: &[OsString], overrides: &[String]) -> Result<Formattable> {
+pub(crate) fn formattable(
+    root: &Path,
+    user_args: &[OsString],
+    overrides: &[String],
+) -> Result<Formattable> {
     let candidates: Vec<PathBuf> = discover(user_args, overrides, |files, resolver| {
         files
             .iter()
@@ -259,26 +298,38 @@ pub(crate) fn formattable(user_args: &[OsString], overrides: &[String]) -> Resul
             .map(|file| file.path().to_path_buf())
             .collect()
     })?;
-    let deep = crate::fmt::on_large_stacks(|| {
+    let results = ResultCache::open(
+        root,
+        "python-files",
+        crate::cache::namespace("python-files", &[&depth::MAX_NESTING.to_string()]),
+    );
+    let verdicts = crate::fmt::on_large_stacks(|| {
         candidates
             .par_iter()
             .map(|path| {
-                path.extension()
-                    .is_some_and(|ext| ext == "py" || ext == "pyi")
-                    && std::fs::read_to_string(path).is_ok_and(|text| {
-                        depth::nesting(&text, depth::Syntax::Python) > depth::MAX_NESTING
-                    })
+                if !has_extension(path, &["py", "pyi", "md"]) {
+                    return Verdict::Fine;
+                }
+                let rel = crate::engine::relative(root, path);
+                results
+                    .get_or_compute(path, &rel, |bytes| Some(verdict(path, bytes)))
+                    .unwrap_or(Verdict::Fine)
             })
-            .collect::<Vec<bool>>()
+            .collect::<Vec<Verdict>>()
     })?;
-    let (too_deep, files) = candidates
-        .into_iter()
-        .zip(deep)
-        .partition::<Vec<_>, _>(|(_, deep)| *deep);
-    Ok(Formattable {
-        files: files.into_iter().map(|(path, _)| path).collect(),
-        too_deep: too_deep.into_iter().map(|(path, _)| path).collect(),
-    })
+    let mut found = Formattable {
+        files: Vec::new(),
+        too_deep: Vec::new(),
+        not_utf8: Vec::new(),
+    };
+    for (path, verdict) in candidates.into_iter().zip(verdicts) {
+        match verdict {
+            Verdict::Fine => found.files.push(path),
+            Verdict::TooDeep => found.too_deep.push(path),
+            Verdict::NotUtf8 => found.not_utf8.push(path),
+        }
+    }
+    Ok(found)
 }
 
 pub(crate) fn parse(
@@ -464,14 +515,15 @@ fn notebooks(invocation: &Invocation) -> Result<Vec<(PathBuf, u64)>> {
     if !invocation.writes {
         return Ok(Vec::new());
     }
-    let paths: Vec<PathBuf> = discover(&invocation.selection, &invocation.overrides, |files, _| {
-        files
-            .iter()
-            .map(ResolvedFile::path)
-            .filter(|path| path.extension().is_some_and(|ext| ext == "ipynb"))
-            .map(Path::to_path_buf)
-            .collect()
-    })?;
+    let paths: Vec<PathBuf> =
+        discover(&invocation.selection, &invocation.overrides, |files, _| {
+            files
+                .iter()
+                .map(ResolvedFile::path)
+                .filter(|path| path.extension().is_some_and(|ext| ext == "ipynb"))
+                .map(Path::to_path_buf)
+                .collect()
+        })?;
     Ok(paths
         .into_iter()
         .filter_map(|path| {
