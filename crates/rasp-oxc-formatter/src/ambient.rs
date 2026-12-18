@@ -9,28 +9,21 @@ const CONTEXT_CHECKS: [&str; 14] = [
 ];
 
 const MODIFIER_PAIR: &str = "1243";
+const ACCESSOR_PAIR: &str = "'accessor' modifier";
 
 pub fn prettier_formats(program: &Program<'_>, diagnostics: &[OxcDiagnostic]) -> bool {
-    diagnostics.iter().all(|diagnostic| is_context_check(diagnostic, program.source_text))
-        && !EstreeRejects::any(program)
+    diagnostics.iter().all(is_context_check) && !EstreeRejects::any(program)
 }
 
-fn is_context_check(diagnostic: &OxcDiagnostic, source: &str) -> bool {
+fn is_context_check(diagnostic: &OxcDiagnostic) -> bool {
     if diagnostic.code.scope.as_deref() != Some("TS") {
         return false;
     }
     match diagnostic.code.number.as_deref() {
-        Some(MODIFIER_PAIR) => labelled_text(diagnostic, source) == Some("override"),
+        Some(MODIFIER_PAIR) => !diagnostic.message.starts_with(ACCESSOR_PAIR),
         Some(code) => CONTEXT_CHECKS.contains(&code),
         None => false,
     }
-}
-
-fn labelled_text<'s>(diagnostic: &OxcDiagnostic, source: &'s str) -> Option<&'s str> {
-    let label = diagnostic.labels.first()?;
-    let start = usize::try_from(label.offset()).ok()?;
-    let end = start + usize::try_from(label.len()).ok()?;
-    source.get(start..end)
 }
 
 #[derive(Default)]

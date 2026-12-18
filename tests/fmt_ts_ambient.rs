@@ -62,6 +62,36 @@ const TOLERATED: &[(&str, &str, &str)] = &[
         "declare-override.ts",
         "class B { x!: number }\nclass A extends B { declare  override x: number }\n",
     ),
+    (
+        "1243",
+        "static-abstract.ts",
+        "abstract class A { static  abstract m(): void }\n",
+    ),
+    (
+        "1243",
+        "abstract-static.ts",
+        "abstract class A { abstract static m():void }\n",
+    ),
+    (
+        "1243",
+        "private-abstract.ts",
+        "abstract class A { private abstract m(): void }\n",
+    ),
+    (
+        "1243",
+        "abstract-private.ts",
+        "abstract class A { abstract private m():void }\n",
+    ),
+    (
+        "1243",
+        "async-abstract.ts",
+        "abstract class A { async abstract m(): Promise<void> }\n",
+    ),
+    (
+        "1243",
+        "abstract-async.ts",
+        "abstract class A { abstract async m():Promise<void> }\n",
+    ),
     ("1545", "using.ts", "declare namespace N { using x = y }\n"),
     ("1546", "await-using.d.ts", "await using x = y\n"),
 ];
@@ -73,6 +103,7 @@ const REFUSED: &[(&str, &str)] = &[
     ("declare-generator.ts", "declare function* g(): any\n"),
     ("generator-signature.d.ts", "export function* g(): any\n"),
     ("syntax-error.ts", "let = ;\n"),
+    ("async-accessor.ts", "class A { async accessor x = 1 }\n"),
     (
         "context-and-syntax-error.ts",
         "declare class A { m() {} }\nlet = ;\n",
