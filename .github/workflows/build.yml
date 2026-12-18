@@ -63,6 +63,8 @@ jobs:
       - if: runner.os == 'Windows'
         run: git config --global core.longpaths true
       - run: cargo build --release --locked --target ${{ matrix.target }}
+        env:
+          CFLAGS_aarch64_unknown_linux_musl: -mno-outline-atomics
       - name: Package
         shell: bash
         env:
