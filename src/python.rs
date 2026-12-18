@@ -213,7 +213,10 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
         invocation.files.clone()
     };
     let before = notebooks(&roots);
-    let status = code(ruff::run(invocation.args)?);
+    let status = code(match invocation.mode {
+        Mode::Format => crate::fmt::on_large_stacks(|| ruff::run(invocation.args))??,
+        Mode::Check => ruff::run(invocation.args)?,
+    });
     for (path, digest) in before {
         let Ok(bytes) = std::fs::read(&path) else {
             continue;
