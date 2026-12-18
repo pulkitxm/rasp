@@ -3,13 +3,14 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use globset::{Glob, GlobSet, GlobSetBuilder};
-use serde::Deserialize;
+use schemars::JsonSchema;
+use serde::{Deserialize, Deserializer};
 
 use crate::diagnostic::Severity;
 
 pub(crate) const FILE_NAMES: [&str; 2] = ["rasp.toml", ".rasp.toml"];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Preset {
     #[default]
@@ -18,28 +19,29 @@ pub(crate) enum Preset {
     None,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub(crate) enum RuleSetting {
     Level(Severity),
     Table(RuleTable),
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 pub(crate) struct RuleTable {
     pub(crate) level: Option<Severity>,
     #[serde(flatten)]
+    #[schemars(with = "FmtTable")]
     pub(crate) options: toml::Table,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Files {
     #[serde(default)]
     pub(crate) exclude: Vec<String>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Override {
     pub(crate) files: Vec<String>,
@@ -47,7 +49,7 @@ pub(crate) struct Override {
     pub(crate) rules: BTreeMap<String, RuleSetting>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CustomRule {
     pub(crate) id: String,
@@ -60,7 +62,7 @@ pub(crate) struct CustomRule {
     pub(crate) replace: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Agents {
     #[serde(default = "default_true")]
@@ -83,7 +85,7 @@ const fn default_error() -> Severity {
 
 pub(crate) type FmtTable = BTreeMap<String, serde_json::Value>;
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FmtOverride {
     pub(crate) files: Vec<String>,
@@ -93,7 +95,7 @@ pub(crate) struct FmtOverride {
     pub(crate) options: FmtTable,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 pub(crate) struct FmtConfig {
     #[serde(default)]
     pub(crate) python: FmtTable,
@@ -125,8 +127,9 @@ pub(crate) struct FmtConfig {
     pub(crate) options: FmtTable,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(title = "rasp.toml")]
 pub(crate) struct Config {
     #[serde(rename = "$schema", default)]
     _schema: Option<String>,
@@ -166,10 +169,11 @@ pub(crate) struct Config {
     pub(crate) audit: crate::audit::config::AuditConfig,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LintConfig {
     #[serde(default)]
+    #[schemars(with = "FmtTable")]
     pub(crate) python: toml::Table,
     #[serde(default)]
     pub(crate) cpp: FmtTable,
@@ -193,9 +197,13 @@ impl Config {
     }
 
     fn from_table(table: toml::Table, origin: &Path) -> Result<Self> {
+        #[cfg(debug_assertions)]
+        let checked = toml::Value::Table(table.clone());
         let config: Self = toml::Value::Table(table)
             .try_into()
             .with_context(|| format!("invalid config {}", origin.display()))?;
+        #[cfg(debug_assertions)]
+        schema_agrees(&checked, origin)?;
         for custom in &config.custom {
             if regex::Regex::new(&custom.pattern).is_err() {
                 bail!("custom rule `{}` has an invalid pattern", custom.id);
@@ -317,6 +325,52 @@ fn merge(base: &mut toml::Table, layer: toml::Table, prefix: &str) {
             }
         }
     }
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub(crate) enum OneOrMany {
+    One(String),
+    Many(Vec<String>),
+}
+
+pub(crate) fn one_or_many<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<String>, D::Error> {
+    Ok(match OneOrMany::deserialize(deserializer)? {
+        OneOrMany::One(one) => vec![one],
+        OneOrMany::Many(many) => many,
+    })
+}
+
+pub(crate) fn schema() -> serde_json::Value {
+    schemars::schema_for!(Config).to_value()
+}
+
+pub(crate) fn schema_text() -> String {
+    let mut text = serde_json::to_string_pretty(&schema()).unwrap_or_default();
+    text.push('\n');
+    text
+}
+
+#[cfg(debug_assertions)]
+fn schema_agrees(table: &toml::Value, origin: &Path) -> Result<()> {
+    static VALIDATOR: std::sync::LazyLock<Result<jsonschema::Validator, String>> =
+        std::sync::LazyLock::new(|| {
+            jsonschema::validator_for(&schema()).map_err(|e| e.to_string())
+        });
+    let validator = VALIDATOR
+        .as_ref()
+        .map_err(|e| anyhow::anyhow!("invalid rasp.toml schema: {e}"))?;
+    let instance = crate::schema::zod::toml_to_json(table);
+    if let Some(error) = validator.iter_errors(&instance).next() {
+        bail!(
+            "{} is accepted by the config parser but rejected by `rasp schema` at {}: {error}",
+            origin.display(),
+            error.instance_path()
+        );
+    }
+    Ok(())
 }
 
 pub(crate) fn globset(patterns: &[String]) -> Result<GlobSet> {

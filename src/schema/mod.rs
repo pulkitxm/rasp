@@ -13,7 +13,8 @@ use clap::{Args, Subcommand};
 use globset::{Glob, GlobMatcher, GlobSet, GlobSetBuilder};
 use rayon::prelude::*;
 use regex::Regex;
-use serde::{Deserialize, Deserializer};
+use schemars::JsonSchema;
+use serde::Deserialize;
 use serde_json::Value;
 
 use self::fetch::{Fetcher, file_uri, is_remote};
@@ -24,20 +25,22 @@ use crate::output::Format;
 
 pub(crate) const SCHEMASTORE_CATALOG: &str = "https://www.schemastore.org/api/json/catalog.json";
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Mapping {
-    #[serde(deserialize_with = "one_or_many")]
+    #[serde(deserialize_with = "crate::config::one_or_many")]
+    #[schemars(with = "crate::config::OneOrMany")]
     pub(crate) files: Vec<String>,
     pub(crate) schema: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Rule {
     #[serde(default)]
     pub(crate) name: Option<String>,
-    #[serde(deserialize_with = "one_or_many")]
+    #[serde(deserialize_with = "crate::config::one_or_many")]
+    #[schemars(with = "crate::config::OneOrMany")]
     pub(crate) files: Vec<String>,
     #[serde(default)]
     pub(crate) strict: bool,
@@ -45,14 +48,14 @@ pub(crate) struct Rule {
     pub(crate) shape: BTreeMap<String, Field>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub(crate) enum Catalog {
     Enabled(bool),
     Location(String),
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SchemaConfig {
     #[serde(default)]
@@ -65,19 +68,6 @@ pub(crate) struct SchemaConfig {
     pub(crate) discover: Option<bool>,
     #[serde(default)]
     pub(crate) exclude: Vec<String>,
-}
-
-fn one_or_many<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum OneOrMany {
-        One(String),
-        Many(Vec<String>),
-    }
-    Ok(match OneOrMany::deserialize(deserializer)? {
-        OneOrMany::One(one) => vec![one],
-        OneOrMany::Many(many) => many,
-    })
 }
 
 #[derive(Debug, Subcommand)]
