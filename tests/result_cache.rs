@@ -469,7 +469,11 @@ fn a_relative_cache_dir_is_one_folder_under_the_project_root_and_never_checked()
 #[test]
 fn fmt_reports_a_file_that_is_not_utf8_under_a_broken_config_the_same_with_and_without_the_cache() {
     let project = Project::new();
-    std::fs::write(project.path().join("latin.ts"), b"const caf\xe9 = 1;\n").unwrap();
+    std::fs::write(
+        project.path().join("latin.ts"),
+        b"const value = \"\xe9t\xe9\";\n",
+    )
+    .unwrap();
     project.write(".prettierrc", "{\"semi\": false,,}\n");
     let printed = |output: Output| {
         let text = format!(
