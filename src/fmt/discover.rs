@@ -202,11 +202,13 @@ impl std::fmt::Display for ConfigError {
 
 impl std::error::Error for ConfigError {}
 
+type Found = Result<Option<Arc<External>>, ConfigError>;
+
 #[derive(Debug)]
 pub(crate) struct Resolver {
     discovery: Discovery,
     rasp: Option<RaspLayers>,
-    cache: Mutex<HashMap<PathBuf, Result<Option<Arc<External>>, ConfigError>>>,
+    cache: Mutex<HashMap<PathBuf, Found>>,
     editorconfig_dirs: Mutex<HashMap<PathBuf, bool>>,
     ignores: Vec<Gitignore>,
     notes: Mutex<BTreeSet<String>>,
@@ -295,7 +297,7 @@ impl Resolver {
         })
     }
 
-    fn external_for(&self, dir: &Path) -> Result<Option<Arc<External>>, ConfigError> {
+    fn external_for(&self, dir: &Path) -> Found {
         if let Some(found) = self
             .cache
             .lock()
@@ -334,10 +336,9 @@ impl Resolver {
         }
         self.note(notes, dir);
         let found = match found {
-            Ok(None) => match dir.parent() {
-                Some(parent) => self.external_for(parent),
-                None => Ok(None),
-            },
+            Ok(None) => dir
+                .parent()
+                .map_or(Ok(None), |parent| self.external_for(parent)),
             other => other,
         };
         drop(

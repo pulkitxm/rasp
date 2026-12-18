@@ -46,27 +46,27 @@ pub(super) enum NodeError {
 
 type Slot = Arc<OnceLock<Result<Value, NodeError>>>;
 type Key = (PathBuf, Option<String>);
+type Cache = Mutex<HashMap<Key, (Option<SystemTime>, Slot)>>;
 
-static CACHE: OnceLock<Mutex<HashMap<Key, (Option<SystemTime>, Slot)>>> = OnceLock::new();
+static CACHE: OnceLock<Cache> = OnceLock::new();
 
 pub(super) fn evaluate(config: &Path, spec: Option<&str>) -> Result<Value, NodeError> {
     let modified = std::fs::metadata(config)
         .and_then(|meta| meta.modified())
         .ok();
     let key = (config.to_path_buf(), spec.map(str::to_owned));
-    let slot = {
-        let mut cache = CACHE
-            .get_or_init(Mutex::default)
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let entry = cache
-            .entry(key)
-            .or_insert_with(|| (modified, Slot::default()));
-        if entry.0 != modified {
-            *entry = (modified, Slot::default());
-        }
-        Arc::clone(&entry.1)
-    };
+    let mut cache = CACHE
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let entry = cache
+        .entry(key)
+        .or_insert_with(|| (modified, Slot::default()));
+    if entry.0 != modified {
+        *entry = (modified, Slot::default());
+    }
+    let slot = Arc::clone(&entry.1);
+    drop(cache);
     slot.get_or_init(|| run(config, spec)).clone()
 }
 

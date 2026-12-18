@@ -6,8 +6,10 @@ use anyhow::{Context, Result, anyhow, bail};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Argument, ArrayExpression, ArrayExpressionElement, AssignmentTarget, BindingPattern,
-    Declaration, ExportDefaultDeclarationKind, Expression, ImportDeclarationSpecifier,
-    LogicalOperator, MemberExpression, ObjectPropertyKind, PropertyKey, Statement, TemplateLiteral,
+    CallExpression, Declaration, ExportDefaultDeclarationKind, Expression, ImportDeclaration,
+    ImportDeclarationSpecifier, LogicalOperator, MemberExpression, ObjectExpression,
+    ObjectPropertyKind, PropertyKey, Statement, TaggedTemplateExpression, TemplateLiteral,
+    UnaryExpression, VariableDeclaration,
 };
 use oxc_parser::Parser;
 use oxc_resolver::{ResolveOptions, Resolver};
@@ -79,6 +81,125 @@ enum Exported<'s, 'a> {
     From(String, Want),
 }
 
+struct Module<'s, 'a> {
+    scope: Scope<'s, 'a>,
+    commonjs: Option<&'s Expression<'a>>,
+    default: Option<Exported<'s, 'a>>,
+    named: HashMap<&'a str, Exported<'s, 'a>>,
+}
+
+const NOT_DECLARATIONS: &str =
+    "top-level statements that are not declarations cannot be read statically";
+
+impl<'s, 'a> Module<'s, 'a> {
+    fn statement(&mut self, statement: &'s Statement<'a>) -> Result<()> {
+        match statement {
+            Statement::VariableDeclaration(declaration) => self.declare(declaration, false)?,
+            Statement::ImportDeclaration(import) => self.import(import)?,
+            Statement::ExportDeclaration(export) => {
+                if let Declaration::VariableDeclaration(declaration) = &export.declaration {
+                    self.declare(declaration, true)?;
+                }
+            }
+            Statement::ExportNamedDeclaration(export) => {
+                for specifier in export
+                    .specifiers
+                    .iter()
+                    .filter(|s| !s.export_kind.is_type())
+                {
+                    let local = specifier.local.name().as_str();
+                    self.export(specifier.exported.name().as_str(), Exported::Local(local));
+                }
+            }
+            Statement::ExportFromDeclaration(export) => {
+                let spec = text_of(export.source.value)?;
+                for specifier in export
+                    .specifiers
+                    .iter()
+                    .filter(|s| !s.export_kind.is_type())
+                {
+                    let want = Want::import(specifier.local.name().as_str());
+                    self.export(
+                        specifier.exported.name().as_str(),
+                        Exported::From(spec.clone(), want),
+                    );
+                }
+            }
+            Statement::ExportDefaultDeclaration(export) => {
+                if let Some(expression) = export.declaration.as_expression() {
+                    self.default = Some(Exported::Value(expression));
+                } else if !matches!(
+                    export.declaration,
+                    ExportDefaultDeclarationKind::TSInterfaceDeclaration(_)
+                ) {
+                    bail!("the default export is not an object literal");
+                }
+            }
+            Statement::ExpressionStatement(statement) => match &statement.expression {
+                Expression::AssignmentExpression(assign) if is_commonjs(&assign.left) => {
+                    self.commonjs = Some(&assign.right);
+                }
+                _ => bail!(NOT_DECLARATIONS),
+            },
+            Statement::FunctionDeclaration(_)
+            | Statement::EmptyStatement(_)
+            | Statement::TSTypeAliasDeclaration(_)
+            | Statement::TSInterfaceDeclaration(_) => {}
+            _ => bail!(NOT_DECLARATIONS),
+        }
+        Ok(())
+    }
+
+    fn declare(&mut self, declaration: &'s VariableDeclaration<'a>, export: bool) -> Result<()> {
+        for declarator in &declaration.declarations {
+            let Some(init) = &declarator.init else {
+                continue;
+            };
+            if has_effects(init) {
+                bail!("a top-level call other than require() cannot be read statically");
+            }
+            if export && let BindingPattern::BindingIdentifier(id) = &declarator.id {
+                drop(self.named.insert(id.name.as_str(), Exported::Value(init)));
+            }
+            bind(&mut self.scope.bindings, &declarator.id, init);
+        }
+        Ok(())
+    }
+
+    fn import(&mut self, import: &'s ImportDeclaration<'a>) -> Result<()> {
+        if import.import_kind.is_type() {
+            return Ok(());
+        }
+        let spec = text_of(import.source.value)?;
+        for specifier in import.specifiers.iter().flatten() {
+            let (local, want) = match specifier {
+                ImportDeclarationSpecifier::ImportDefaultSpecifier(s) => {
+                    (s.local.name.as_str(), Want::Default)
+                }
+                ImportDeclarationSpecifier::ImportSpecifier(s) if !s.import_kind.is_type() => (
+                    s.local.name.as_str(),
+                    Want::import(s.imported.name().as_str()),
+                ),
+                _ => continue,
+            };
+            drop(
+                self.scope
+                    .bindings
+                    .insert(local, Binding::Import(spec.clone(), want)),
+            );
+        }
+        Ok(())
+    }
+
+    fn export(&mut self, name: &'a str, export: Exported<'s, 'a>) {
+        if name == "default" {
+            self.default = Some(export);
+        } else {
+            drop(self.named.insert(name, export));
+        }
+    }
+}
+
 struct Scope<'s, 'a> {
     path: &'s Path,
     bindings: HashMap<&'a str, Binding<'s, 'a>>,
@@ -128,132 +249,25 @@ impl Modules {
         if let Some(error) = parsed.diagnostics.first() {
             bail!("{error}");
         }
-        let mut scope = Scope {
-            path,
-            bindings: HashMap::new(),
+        let mut module = Module {
+            scope: Scope {
+                path,
+                bindings: HashMap::new(),
+            },
+            commonjs: None,
+            default: None,
+            named: HashMap::new(),
         };
-        let mut module_exports = None;
-        let mut default = None;
-        let mut named = HashMap::new();
         for statement in &parsed.program.body {
-            match statement {
-                Statement::VariableDeclaration(declaration) => {
-                    for declarator in &declaration.declarations {
-                        if let Some(init) = &declarator.init {
-                            if has_effects(init) {
-                                bail!(
-                                    "a top-level call other than require() cannot be read statically"
-                                );
-                            }
-                            bind(&mut scope.bindings, &declarator.id, init);
-                        }
-                    }
-                }
-                Statement::ImportDeclaration(import) => {
-                    if import.import_kind.is_type() {
-                        continue;
-                    }
-                    let spec = text_of(import.source.value)?;
-                    for specifier in import.specifiers.iter().flatten() {
-                        let (local, want) = match specifier {
-                            ImportDeclarationSpecifier::ImportDefaultSpecifier(s) => {
-                                (s.local.name.as_str(), Want::Default)
-                            }
-                            ImportDeclarationSpecifier::ImportSpecifier(s) => {
-                                if s.import_kind.is_type() {
-                                    continue;
-                                }
-                                (
-                                    s.local.name.as_str(),
-                                    Want::import(s.imported.name().as_str()),
-                                )
-                            }
-                            ImportDeclarationSpecifier::ImportNamespaceSpecifier(_) => continue,
-                        };
-                        drop(
-                            scope
-                                .bindings
-                                .insert(local, Binding::Import(spec.clone(), want)),
-                        );
-                    }
-                }
-                Statement::ExportDeclaration(export) => {
-                    if let Declaration::VariableDeclaration(declaration) = &export.declaration {
-                        for declarator in &declaration.declarations {
-                            if let Some(init) = &declarator.init {
-                                if has_effects(init) {
-                                    bail!(
-                                        "a top-level call other than require() cannot be read statically"
-                                    );
-                                }
-                                if let BindingPattern::BindingIdentifier(id) = &declarator.id {
-                                    drop(named.insert(id.name.as_str(), Exported::Value(init)));
-                                }
-                                bind(&mut scope.bindings, &declarator.id, init);
-                            }
-                        }
-                    }
-                }
-                Statement::ExportNamedDeclaration(export) => {
-                    for specifier in &export.specifiers {
-                        if specifier.export_kind.is_type() {
-                            continue;
-                        }
-                        let local = specifier.local.name().as_str();
-                        let exported = specifier.exported.name().as_str();
-                        if exported == "default" {
-                            default = Some(Exported::Local(local));
-                        } else {
-                            drop(named.insert(exported, Exported::Local(local)));
-                        }
-                    }
-                }
-                Statement::ExportFromDeclaration(export) => {
-                    let spec = text_of(export.source.value)?;
-                    for specifier in &export.specifiers {
-                        if specifier.export_kind.is_type() {
-                            continue;
-                        }
-                        let from = Exported::From(
-                            spec.clone(),
-                            Want::import(specifier.local.name().as_str()),
-                        );
-                        let exported = specifier.exported.name().as_str();
-                        if exported == "default" {
-                            default = Some(from);
-                        } else {
-                            drop(named.insert(exported, from));
-                        }
-                    }
-                }
-                Statement::ExportDefaultDeclaration(export) => {
-                    if let Some(expression) = export.declaration.as_expression() {
-                        default = Some(Exported::Value(expression));
-                    } else if !matches!(
-                        export.declaration,
-                        ExportDefaultDeclarationKind::TSInterfaceDeclaration(_)
-                    ) {
-                        bail!("the default export is not an object literal");
-                    }
-                }
-                Statement::ExpressionStatement(statement) => match &statement.expression {
-                    Expression::AssignmentExpression(assign) if is_module_exports(&assign.left) => {
-                        module_exports = Some(&assign.right);
-                    }
-                    _ => bail!(
-                        "top-level statements that are not declarations cannot be read statically"
-                    ),
-                },
-                Statement::FunctionDeclaration(_)
-                | Statement::EmptyStatement(_)
-                | Statement::TSTypeAliasDeclaration(_)
-                | Statement::TSInterfaceDeclaration(_) => {}
-                _ => bail!(
-                    "top-level statements that are not declarations cannot be read statically"
-                ),
-            }
+            module.statement(statement)?;
         }
-        if let Some(value) = module_exports {
+        let Module {
+            scope,
+            commonjs,
+            default,
+            mut named,
+        } = module;
+        if let Some(value) = commonjs {
             let value = self.eval(value, &scope, 0)?;
             return Ok(match want {
                 Want::Named(key) => value.and_then(|v| v.get(key).cloned()),
@@ -323,107 +337,24 @@ impl Modules {
             bail!("config is nested too deeply to read statically");
         }
         let next = depth + 1;
-        Ok(Some(match expression.get_inner_expression() {
-            Expression::ObjectExpression(object) => {
-                let mut map = Map::new();
-                for property in &object.properties {
-                    match property {
-                        ObjectPropertyKind::ObjectProperty(property) => {
-                            let key = self.key(&property.key, scope, next)?;
-                            let value = match property.value.get_inner_expression() {
-                                Expression::ArrayExpression(plugins)
-                                    if key == "plugins"
-                                        && plugins
-                                            .elements
-                                            .iter()
-                                            .all(|e| e.as_expression().is_some()) =>
-                                {
-                                    Some(self.plugins(plugins, scope, next))
-                                }
-                                other => self.eval(other, scope, next)?,
-                            };
-                            match value {
-                                Some(value) => drop(map.insert(key, value)),
-                                None => drop(map.shift_remove(&key)),
-                            }
-                        }
-                        ObjectPropertyKind::SpreadProperty(spread) => {
-                            match self.eval(&spread.argument, scope, next)? {
-                                Some(Value::Object(inner)) => map.extend(inner),
-                                None | Some(Value::Null | Value::Bool(_) | Value::Number(_)) => {}
-                                Some(_) => bail!("only objects can be spread statically"),
-                            }
-                        }
-                        ObjectPropertyKind::MethodProperty(_) => {
-                            bail!("methods cannot be read statically")
-                        }
-                    }
-                }
-                Value::Object(map)
-            }
-            Expression::ArrayExpression(array) => {
-                let mut items = Vec::new();
-                for element in &array.elements {
-                    match element {
-                        ArrayExpressionElement::SpreadElement(spread) => {
-                            match self.eval(&spread.argument, scope, next)? {
-                                Some(Value::Array(inner)) => items.extend(inner),
-                                _ => bail!("only arrays can be spread into an array statically"),
-                            }
-                        }
-                        ArrayExpressionElement::Elision(_) => {
-                            bail!("array holes cannot be read statically")
-                        }
-                        other => items.push(
-                            self.eval(other.to_expression(), scope, next)?
-                                .unwrap_or(Value::Null),
-                        ),
-                    }
-                }
-                Value::Array(items)
-            }
+        let expression = expression.get_inner_expression();
+        Ok(Some(match expression {
+            Expression::ObjectExpression(object) => self.object(object, scope, next)?,
+            Expression::ArrayExpression(array) => self.array(array, scope, next)?,
             Expression::StringLiteral(literal) => Value::String(text_of(literal.value)?),
             Expression::BooleanLiteral(literal) => Value::Bool(literal.value),
             Expression::NullLiteral(_) => Value::Null,
             Expression::NumericLiteral(literal) => number(literal.value)?,
-            Expression::UnaryExpression(unary) => {
-                let value = self.eval(&unary.argument, scope, next)?;
-                match (unary.operator.as_str(), value) {
-                    ("-", Some(Value::Number(n))) => number(-n.as_f64().unwrap_or_default())?,
-                    ("+", Some(Value::Number(n))) => Value::Number(n),
-                    ("!", value) => Value::Bool(!truthy(value.as_ref())),
-                    ("void", _) => return Ok(None),
-                    _ => bail!(
-                        "the `{}` operator cannot be read statically",
-                        unary.operator.as_str()
-                    ),
-                }
-            }
+            Expression::UnaryExpression(unary) => return self.unary(unary, scope, next),
             Expression::TemplateLiteral(template) => {
                 Value::String(self.template(template, scope, next)?)
             }
-            Expression::TaggedTemplateExpression(tagged) => {
-                let raw = matches!(&tagged.tag, Expression::StaticMemberExpression(member)
-                    if member.property.name == "raw"
-                        && matches!(&member.object, Expression::Identifier(id)
-                            if id.name == "String" && !scope.bindings.contains_key("String")));
-                if !raw || !tagged.quasi.expressions.is_empty() {
-                    bail!("tagged templates other than String.raw cannot be read statically");
-                }
-                Value::String(
-                    tagged
-                        .quasi
-                        .quasis
-                        .iter()
-                        .map(|q| q.value.raw.as_str())
-                        .collect(),
-                )
-            }
+            Expression::TaggedTemplateExpression(tagged) => raw_string(tagged, scope)?,
             Expression::Identifier(identifier) => {
                 return self.identifier(identifier.name.as_str(), scope, next);
             }
             Expression::StaticMemberExpression(_) | Expression::ComputedMemberExpression(_) => {
-                return self.member(expression.get_inner_expression(), scope, next);
+                return self.member(expression, scope, next);
             }
             Expression::ChainExpression(chain) => {
                 return match chain.expression.as_member_expression() {
@@ -454,17 +385,95 @@ impl Modules {
                 return self.eval(branch, scope, next);
             }
             Expression::CallExpression(call) => {
-                let spec = match (&call.callee, call.arguments.as_slice()) {
-                    (Expression::Identifier(id), [Argument::StringLiteral(spec)])
-                        if id.name == "require" && !scope.bindings.contains_key("require") =>
-                    {
-                        text_of(spec.value)?
-                    }
-                    _ => bail!("function calls other than require() cannot be read statically"),
-                };
-                return self.require(scope, &spec);
+                return self.require(scope, &required(call, scope)?);
             }
             _ => bail!("the config uses an expression that cannot be read statically"),
+        }))
+    }
+
+    fn object(
+        &mut self,
+        object: &ObjectExpression<'_>,
+        scope: &Scope<'_, '_>,
+        depth: usize,
+    ) -> Result<Value> {
+        let mut map = Map::new();
+        for property in &object.properties {
+            match property {
+                ObjectPropertyKind::ObjectProperty(property) => {
+                    let key = self.key(&property.key, scope, depth)?;
+                    let value = match property.value.get_inner_expression() {
+                        Expression::ArrayExpression(plugins)
+                            if key == "plugins"
+                                && plugins.elements.iter().all(|e| e.as_expression().is_some()) =>
+                        {
+                            Some(self.plugins(plugins, scope, depth))
+                        }
+                        other => self.eval(other, scope, depth)?,
+                    };
+                    match value {
+                        Some(value) => drop(map.insert(key, value)),
+                        None => drop(map.shift_remove(&key)),
+                    }
+                }
+                ObjectPropertyKind::SpreadProperty(spread) => {
+                    match self.eval(&spread.argument, scope, depth)? {
+                        Some(Value::Object(inner)) => map.extend(inner),
+                        None | Some(Value::Null | Value::Bool(_) | Value::Number(_)) => {}
+                        Some(_) => bail!("only objects can be spread statically"),
+                    }
+                }
+                ObjectPropertyKind::MethodProperty(_) => {
+                    bail!("methods cannot be read statically")
+                }
+            }
+        }
+        Ok(Value::Object(map))
+    }
+
+    fn array(
+        &mut self,
+        array: &ArrayExpression<'_>,
+        scope: &Scope<'_, '_>,
+        depth: usize,
+    ) -> Result<Value> {
+        let mut items = Vec::new();
+        for element in &array.elements {
+            match element {
+                ArrayExpressionElement::SpreadElement(spread) => {
+                    match self.eval(&spread.argument, scope, depth)? {
+                        Some(Value::Array(inner)) => items.extend(inner),
+                        _ => bail!("only arrays can be spread into an array statically"),
+                    }
+                }
+                ArrayExpressionElement::Elision(_) => {
+                    bail!("array holes cannot be read statically")
+                }
+                other => items.push(
+                    self.eval(other.to_expression(), scope, depth)?
+                        .unwrap_or(Value::Null),
+                ),
+            }
+        }
+        Ok(Value::Array(items))
+    }
+
+    fn unary(
+        &mut self,
+        unary: &UnaryExpression<'_>,
+        scope: &Scope<'_, '_>,
+        depth: usize,
+    ) -> Result<Option<Value>> {
+        let value = self.eval(&unary.argument, scope, depth)?;
+        Ok(Some(match (unary.operator.as_str(), value) {
+            ("-", Some(Value::Number(n))) => number(-n.as_f64().unwrap_or_default())?,
+            ("+", Some(Value::Number(n))) => Value::Number(n),
+            ("!", value) => Value::Bool(!truthy(value.as_ref())),
+            ("void", _) => return Ok(None),
+            _ => bail!(
+                "the `{}` operator cannot be read statically",
+                unary.operator.as_str()
+            ),
         }))
     }
 
@@ -571,6 +580,35 @@ impl Modules {
     }
 }
 
+fn raw_string(tagged: &TaggedTemplateExpression<'_>, scope: &Scope<'_, '_>) -> Result<Value> {
+    let raw = matches!(&tagged.tag, Expression::StaticMemberExpression(member)
+        if member.property.name == "raw"
+            && matches!(&member.object, Expression::Identifier(id)
+                if id.name == "String" && !scope.bindings.contains_key("String")));
+    if !raw || !tagged.quasi.expressions.is_empty() {
+        bail!("tagged templates other than String.raw cannot be read statically");
+    }
+    Ok(Value::String(
+        tagged
+            .quasi
+            .quasis
+            .iter()
+            .map(|q| q.value.raw.as_str())
+            .collect(),
+    ))
+}
+
+fn required(call: &CallExpression<'_>, scope: &Scope<'_, '_>) -> Result<String> {
+    match (&call.callee, call.arguments.as_slice()) {
+        (Expression::Identifier(id), [Argument::StringLiteral(spec)])
+            if id.name == "require" && !scope.bindings.contains_key("require") =>
+        {
+            text_of(spec.value)
+        }
+        _ => bail!("function calls other than require() cannot be read statically"),
+    }
+}
+
 fn bind<'s, 'a>(
     bindings: &mut HashMap<&'a str, Binding<'s, 'a>>,
     pattern: &'s BindingPattern<'a>,
@@ -619,7 +657,7 @@ fn has_effects(init: &Expression<'_>) -> bool {
     }
 }
 
-fn is_module_exports(target: &AssignmentTarget<'_>) -> bool {
+fn is_commonjs(target: &AssignmentTarget<'_>) -> bool {
     matches!(target, AssignmentTarget::StaticMemberExpression(member)
         if member.property.name == "exports"
             && matches!(&member.object, Expression::Identifier(id) if id.name == "module"))
