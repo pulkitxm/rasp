@@ -140,7 +140,7 @@ base64 = "0.23.1"
 percent-encoding = "2.3"
 tar = { version = "0.4", default-features = false }
 flate2 = "1.1"
-xxhash-rust = { version = "0.8", features = ["xxh3"] }
+twox-hash = { version = "2.1", default-features = false, features = ["std", "xxhash3_64", "xxhash3_128"] }
 tempfile = "3.20"
 
 [features]

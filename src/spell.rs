@@ -65,7 +65,7 @@ mod checker {
                 if file.exists() && typos_cli::config::Config::from_file(&file)?.is_some() {
                     let mut seen = file.as_os_str().as_encoded_bytes().to_vec();
                     seen.extend_from_slice(&std::fs::read(&file)?);
-                    return Ok(xxhash_rust::xxh3::xxh3_128(&seen));
+                    return Ok(twox_hash::XxHash3_128::oneshot(&seen));
                 }
             }
         }

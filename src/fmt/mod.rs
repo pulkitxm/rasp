@@ -524,7 +524,7 @@ fn cached(
     }
     let key = format!(
         "{rel}\n{:032x}",
-        xxhash_rust::xxh3::xxh3_128(format!("{kind:?}{:?}", settings.options).as_bytes())
+        twox_hash::XxHash3_128::oneshot(format!("{kind:?}{:?}", settings.options).as_bytes())
     );
     let mut fresh = None;
     let clean = results.get_or_compute(path, &key, |bytes| {

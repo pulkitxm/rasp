@@ -108,7 +108,7 @@ fn skipped_results_are_not_stored() {
 
 #[test]
 fn corrupt_store_starts_empty() {
-    assert!(super::decode(b"RASPRC03\xff\xff").is_none(), "truncated");
+    assert!(super::decode(b"RASPRC04\xff\xff").is_none(), "truncated");
     assert!(super::decode(b"nope").is_none(), "bad magic");
     let encoded = super::encode(&std::collections::HashMap::new());
     assert_eq!(
@@ -118,6 +118,7 @@ fn corrupt_store_starts_empty() {
     );
 }
 
+#[cfg(unix)]
 fn set_mtime(path: &Path, time: SystemTime) {
     std::fs::File::options()
         .write(true)

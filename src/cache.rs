@@ -9,9 +9,9 @@ use anyhow::{Context, Result};
 use etcetera::BaseStrategy as _;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use xxhash_rust::xxh3::{Xxh3, xxh3_64, xxh3_128};
+use twox_hash::{XxHash3_64, XxHash3_128};
 
-const MAGIC: &[u8; 8] = b"RASPRC03";
+const MAGIC: &[u8; 8] = b"RASPRC04";
 const RACY_WINDOW: Duration = Duration::from_secs(2);
 const MAX_UNUSED: Duration = Duration::from_hours(30 * 24);
 const USE_GRANULARITY: Duration = Duration::from_hours(24);
@@ -31,7 +31,10 @@ pub(crate) fn base_dir() -> Option<PathBuf> {
 }
 
 pub(crate) fn repo_key(root: &Path) -> String {
-    format!("{:016x}", xxh3_64(root.as_os_str().as_encoded_bytes()))
+    format!(
+        "{:016x}",
+        XxHash3_64::oneshot(root.as_os_str().as_encoded_bytes())
+    )
 }
 
 pub(crate) fn repo_dir(root: &Path) -> Option<PathBuf> {
@@ -40,28 +43,28 @@ pub(crate) fn repo_dir(root: &Path) -> Option<PathBuf> {
 
 fn build_id() -> u128 {
     static ID: std::sync::LazyLock<u128> = std::sync::LazyLock::new(|| {
-        let mut hasher = Xxh3::new();
-        hasher.update(env!("CARGO_PKG_VERSION").as_bytes());
+        let mut hasher = XxHash3_128::new();
+        hasher.write(env!("CARGO_PKG_VERSION").as_bytes());
         if let Ok(meta) = std::env::current_exe().and_then(std::fs::metadata) {
-            hasher.update(&meta.len().to_le_bytes());
+            hasher.write(&meta.len().to_le_bytes());
             if let Ok(modified) = meta.modified() {
-                hasher.update(&nanos(modified).to_le_bytes());
+                hasher.write(&nanos(modified).to_le_bytes());
             }
         }
-        hasher.digest128()
+        hasher.finish_128()
     });
     *ID
 }
 
 pub(crate) fn namespace(tool: &str, parts: &[&str]) -> u128 {
-    let mut hasher = Xxh3::new();
-    hasher.update(&build_id().to_le_bytes());
-    hasher.update(tool.as_bytes());
+    let mut hasher = XxHash3_128::new();
+    hasher.write(&build_id().to_le_bytes());
+    hasher.write(tool.as_bytes());
     for part in parts {
-        hasher.update(&(part.len() as u64).to_le_bytes());
-        hasher.update(part.as_bytes());
+        hasher.write(&(part.len() as u64).to_le_bytes());
+        hasher.write(part.as_bytes());
     }
-    hasher.digest128()
+    hasher.finish_128()
 }
 
 fn nanos(time: SystemTime) -> i128 {
@@ -273,7 +276,7 @@ impl ResultCache {
         let Ok(bytes) = std::fs::read(path) else {
             return compute(None).map(|computed| computed.value);
         };
-        let content = xxh3_128(&bytes);
+        let content = XxHash3_128::oneshot(&bytes);
         if let Some(entry) = &known
             && entry.namespace == namespace
             && entry.content == content
