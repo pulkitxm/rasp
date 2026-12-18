@@ -233,4 +233,20 @@ fn engine_results_do_not_depend_on_lint_jobs() {
     assert_eq!(parallel.0, serial.0, "same exit code");
     assert_eq!(lines(&parallel.1), lines(&serial.1), "same findings");
     assert_eq!(parallel.2, serial.2, "same failures in the same order");
+    let invalid = lint("abc");
+    assert_eq!(invalid.0, serial.0, "same exit code");
+    assert_eq!(lines(&invalid.1), lines(&serial.1), "same findings");
+    assert_eq!(
+        invalid.2.matches("warning: RASP_LINT_JOBS").count(),
+        1,
+        "one warning: {}",
+        invalid.2
+    );
+    assert!(
+        invalid
+            .2
+            .contains("RASP_LINT_JOBS must be a whole number above 0, not `abc`"),
+        "{}",
+        invalid.2
+    );
 }
