@@ -72,8 +72,12 @@ export const commandGuides: Record<string, { intro: string; examples: string }> 
     examples: "rasp tasks",
   },
   cache: {
-    intro: "Manages the task cache under .rasp/cache.",
-    examples: "rasp cache clean",
+    intro: "Shows and clears the per-file result cache that lets check, spell, fmt and the i18n usage scan skip unchanged files, and the task cache under .rasp/cache. Results live in the user cache directory, one store per repository, keyed by a hash of each file, the configuration and the rasp build.",
+    examples: "rasp cache stats\nrasp cache stats --all --json\nrasp cache clean\nrasp cache clean --all",
+  },
+  daemon: {
+    intro: "Keeps a warm rasp process per project. While it runs, rasp check, rasp spell, coding agent hooks, the MCP server and editors that call rasp hand their work to it over a local socket (a named pipe on Windows), so the result cache stays in memory and files that change are re-checked in the background as soon as they are saved. When no daemon is running, or it was built from another rasp binary, everything runs in process as before.",
+    examples: "rasp daemon start\nrasp daemon status\nrasp daemon status --json\nrasp daemon stop",
   },
   init: {
     intro: "Sets up rasp in the current project. With --agents it merges Claude Code hooks into .claude/settings.json and adds rasp to .mcp.json, keeping existing keys. With --ci github it writes a workflow that runs a rasp pipeline with the rasp GitHub Action, or the reusable workflow with --reusable.",

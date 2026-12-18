@@ -137,6 +137,9 @@ base64 = "0.23.1"
 percent-encoding = "2.3"
 tar = { version = "0.4", default-features = false }
 flate2 = "1.1"
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
+interprocess = "2.4"
+notify = { version = "8.2", default-features = false, features = ["macos_fsevent"] }
 
 [features]
 default = ["python", "js", "markup", "spell", "sql"]

@@ -394,12 +394,17 @@ pub(crate) fn run(
         })
         .collect();
     let done = AtomicUsize::new(0);
+    let results = (mode.range.is_none())
+        .then(|| crate::cache::acquire(request.root, "fmt", crate::cache::namespace("fmt", &[])));
     let outcomes: Vec<(FileOutcome, Option<(String, String)>)> = files
         .par_iter()
         .filter_map(|(path, rel, kind)| {
             let count = done.fetch_add(1, Ordering::Relaxed) + 1;
             if count.is_multiple_of(64) {
                 progress(count);
+            }
+            if let (Some(results), false) = (&results, matches!(kind, Kind::External(_))) {
+                return cached(results, resolver, mode, path, rel, *kind);
             }
             let text = engine::read_source(path, rel)?;
             if let Kind::External(formatter) = kind {
@@ -466,6 +471,68 @@ pub(crate) fn run(
     report.sources.sort();
     report.duration = started.elapsed();
     Ok(report)
+}
+
+fn cached(
+    results: &crate::cache::ResultCache,
+    resolver: &Resolver,
+    mode: &Mode,
+    path: &Path,
+    rel: &str,
+    kind: Kind,
+) -> Option<(FileOutcome, Option<(String, String)>)> {
+    let settings = match resolver.resolve(path, kind.group()) {
+        Ok(settings) => settings,
+        Err(error) => {
+            return Some((
+                FileOutcome::Failed(Failed {
+                    path: rel.to_owned(),
+                    message: format!("{error:#}"),
+                }),
+                None,
+            ));
+        }
+    };
+    let trace = mode.trace.then(|| {
+        let source = settings
+            .source
+            .as_ref()
+            .map_or_else(|| "defaults".to_owned(), |p| p.display().to_string());
+        (rel.to_owned(), format!("{source} ({:?})", settings.origin))
+    });
+    if settings.skip {
+        return Some((FileOutcome::Skipped, trace));
+    }
+    if engine::skip_by_name(rel) {
+        return None;
+    }
+    let key = format!(
+        "{rel}\n{:032x}",
+        xxhash_rust::xxh3::xxh3_128(format!("{kind:?}{:?}", settings.options).as_bytes())
+    );
+    let mut fresh = None;
+    let clean = results.get_or_compute(path, &key, |bytes| {
+        let text = engine::decode(bytes?)?;
+        let outcome = match format_text(path, kind, &text, &settings.options) {
+            Ok(formatted) => finish(path, rel, &text, &formatted, mode),
+            Err(error) => FileOutcome::Failed(Failed {
+                path: rel.to_owned(),
+                message: format!("{error:#}"),
+            }),
+        };
+        let is_clean = matches!(outcome, FileOutcome::Clean);
+        fresh = Some(outcome);
+        Some(if is_clean {
+            crate::cache::Computed::keep(true)
+        } else {
+            crate::cache::Computed::skip(false)
+        })
+    })?;
+    match fresh {
+        Some(outcome) => Some((outcome, trace)),
+        None if clean => Some((FileOutcome::Clean, trace)),
+        None => None,
+    }
 }
 
 fn finish(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> FileOutcome {
