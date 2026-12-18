@@ -424,3 +424,44 @@ fn fmt_reports_files_that_are_not_utf8_the_same_with_and_without_the_cache() {
     assert!(!skipped.contains("other.js"), "{skipped}");
     assert_eq!(printed(project.rasp(&["fmt", "--check"])), skipped);
 }
+
+#[test]
+fn a_relative_cache_dir_is_one_folder_under_the_project_root_and_never_checked() {
+    let project = Project::new();
+    std::fs::create_dir_all(project.path().join("src")).unwrap();
+    project.write("src/main.js", "const a = 1;\n");
+    let run = |cwd: &Path, args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(args)
+            .current_dir(cwd)
+            .env("RASP_CACHE_DIR", "rcache")
+            .env_remove("RASP_NO_CACHE")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap();
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        )
+    };
+    let src = project.path().join("src");
+    for _ in 0..2 {
+        for cwd in [src.as_path(), project.path()] {
+            for command in ["check", "spell"] {
+                let printed = run(cwd, &[command]);
+                assert!(!printed.contains("rcache"), "{command}: {printed}");
+            }
+        }
+    }
+    assert!(project.path().join("rcache/results").is_dir());
+    assert!(!src.join("rcache").exists());
+    let stats: Value = serde_json::from_str(&run(&src, &["cache", "stats", "--json"])).unwrap();
+    let dir = stats.get("dir").and_then(Value::as_str).unwrap();
+    let expected = project
+        .path()
+        .canonicalize()
+        .unwrap()
+        .join("rcache/results");
+    assert!(Path::new(dir).starts_with(&expected), "{dir}");
+}

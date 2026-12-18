@@ -158,9 +158,7 @@ pub(crate) fn key(parts: &KeyParts<'_>) -> Result<String> {
 
 impl Cache {
     pub(crate) fn new(root: &Path) -> Self {
-        let dir = std::env::var_os("RASP_CACHE_DIR")
-            .map(PathBuf::from)
-            .map_or_else(|| root.join(DIR), |dir| root.join(dir));
+        let dir = crate::cache::configured_dir(root).unwrap_or_else(|| root.join(DIR));
         Self { dir }
     }
 

@@ -264,9 +264,14 @@ pub(crate) fn collect_files(
         .filter(|entry| !entry.is_dir)
         .map(|entry| entry.path)
         .collect();
+    let cache = cache::dir_inside(root);
     files.retain(|path| {
         let rel = relative(root, path);
         !excludes.is_match(&rel)
+            && !cache.as_deref().is_some_and(|dir| {
+                rel.strip_prefix(dir)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+            })
     });
     files.sort_unstable();
     files.dedup();

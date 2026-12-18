@@ -314,7 +314,7 @@ fn cache_clean(all: bool) -> Result<ExitCode> {
     let root = project_root()?;
     let code = pipeline::clean()?;
     let mut out = std::io::stdout().lock();
-    let cleaned = crate::cache::clean((!all).then_some(root.as_path()))?;
+    let cleaned = crate::cache::clean(&root, all)?;
     match cleaned.removed {
         Some(dir) => writeln!(out, "removed {}", dir.display())?,
         None => writeln!(out, "no file results cached")?,
@@ -327,9 +327,9 @@ fn cache_clean(all: bool) -> Result<ExitCode> {
 
 fn cache_stats(all: bool, json: bool) -> Result<ExitCode> {
     let root = project_root()?;
-    let stats = crate::cache::stats((!all).then_some(root.as_path()));
+    let stats = crate::cache::stats(&root, all);
     let mut out = std::io::stdout().lock();
-    let dir = crate::cache::base_dir().map(|base| {
+    let dir = crate::cache::base_dir(&root).map(|base| {
         if all {
             base
         } else {

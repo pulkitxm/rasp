@@ -21,9 +21,23 @@ pub(crate) fn disabled() -> bool {
     std::env::var_os("RASP_NO_CACHE").is_some_and(|value| !value.is_empty() && value != "0")
 }
 
-pub(crate) fn base_dir() -> Option<PathBuf> {
-    if let Some(dir) = std::env::var_os("RASP_CACHE_DIR").filter(|d| !d.is_empty()) {
-        return Some(PathBuf::from(dir).join("results"));
+pub(crate) fn configured_dir(root: &Path) -> Option<PathBuf> {
+    std::env::var_os("RASP_CACHE_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map(|dir| root.join(dir))
+}
+
+pub(crate) fn dir_inside(root: &Path) -> Option<String> {
+    let dir = configured_dir(root)?;
+    let dir = dir.canonicalize().unwrap_or(dir);
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let rel = dir.strip_prefix(&root).ok()?;
+    (!rel.as_os_str().is_empty()).then(|| rel.to_string_lossy().replace('\\', "/"))
+}
+
+pub(crate) fn base_dir(root: &Path) -> Option<PathBuf> {
+    if let Some(dir) = configured_dir(root) {
+        return Some(dir.join("results"));
     }
     etcetera::choose_base_strategy()
         .ok()
@@ -38,7 +52,7 @@ pub(crate) fn repo_key(root: &Path) -> String {
 }
 
 pub(crate) fn repo_dir(root: &Path) -> Option<PathBuf> {
-    base_dir().map(|dir| dir.join(repo_key(root)))
+    base_dir(root).map(|dir| dir.join(repo_key(root)))
 }
 
 fn build_id() -> u128 {
@@ -465,14 +479,18 @@ fn is_stale(repo: &Path) -> bool {
     std::fs::read_to_string(repo.join(ROOT_FILE)).is_ok_and(|root| !Path::new(&root).exists())
 }
 
-pub(crate) fn stats(root: Option<&Path>) -> Stats {
+pub(crate) fn stats(root: &Path, all: bool) -> Stats {
     let mut stats = Stats::default();
-    let Some(base) = base_dir() else {
+    let Some(base) = base_dir(root) else {
         return stats;
     };
-    let all = repo_dirs(&base);
-    stats.stale = all.iter().filter(|repo| is_stale(repo)).count();
-    let repos = root.map_or(all, |root| vec![base.join(repo_key(root))]);
+    let every = repo_dirs(&base);
+    stats.stale = every.iter().filter(|repo| is_stale(repo)).count();
+    let repos = if all {
+        every
+    } else {
+        vec![base.join(repo_key(root))]
+    };
     let mut tools: HashMap<String, (usize, u64)> = HashMap::new();
     for repo in repos.into_iter().filter(|r| r.is_dir()) {
         stats.repos += 1;
@@ -510,16 +528,20 @@ pub(crate) struct Cleaned {
     pub(crate) stale: usize,
 }
 
-pub(crate) fn clean(root: Option<&Path>) -> Result<Cleaned> {
+pub(crate) fn clean(root: &Path, all: bool) -> Result<Cleaned> {
     let mut cleaned = Cleaned {
         removed: None,
         stale: 0,
     };
-    let Some(base) = base_dir() else {
+    let Some(base) = base_dir(root) else {
         return Ok(cleaned);
     };
-    let target = root.map_or_else(|| base.clone(), |root| base.join(repo_key(root)));
-    if root.is_some() {
+    let target = if all {
+        base.clone()
+    } else {
+        base.join(repo_key(root))
+    };
+    if !all {
         for repo in repo_dirs(&base) {
             if repo != target && is_stale(&repo) {
                 std::fs::remove_dir_all(&repo)
