@@ -147,7 +147,7 @@ fn fmt_cache_follows_formatter_config() {
         "formatted"
     );
     assert!(project.rasp(&["fmt", "--check"]).status.success(), "cached");
-    assert_eq!(project.cached("fmt"), 1, "clean file cached");
+    assert_eq!(project.cached("fmt"), 2, "main.js and rasp.toml cached as clean");
     project.write(".prettierrc", "{ \"useTabs\": true }\n");
     assert!(
         !project.rasp(&["fmt", "--check"]).status.success(),
@@ -174,6 +174,37 @@ fn no_cache_env_skips_the_store() {
         .unwrap();
     assert!(output.status.success(), "check ran");
     assert_eq!(project.cached("check"), 0, "nothing stored");
+}
+
+#[test]
+fn no_cache_env_still_finds_problems() {
+    let project = Project::new();
+    project.write("notes.md", "An addittion to the docs.\n");
+    project.write("todo.txt", "trailing  \n");
+    project.write("app.ts", "const  value=1\n");
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(args)
+            .current_dir(project.path())
+            .env("RASP_CACHE_DIR", project.cache.path())
+            .env("RASP_NO_CACHE", "1")
+            .env("RASP_NO_DAEMON", "1")
+            .env_remove("GITHUB_ACTIONS")
+            .output()
+            .unwrap()
+    };
+    let check = String::from_utf8_lossy(&run(&["check"]).stdout).into_owned();
+    assert!(check.contains("trailing-whitespace"), "{check}");
+    let spell = String::from_utf8_lossy(&run(&["spell"]).stdout).into_owned();
+    assert!(spell.contains("addittion"), "{spell}");
+    let fmt = run(&["fmt", "--check"]);
+    assert_eq!(fmt.status.code(), Some(1), "{}", String::from_utf8_lossy(&fmt.stderr));
+    assert!(
+        String::from_utf8_lossy(&fmt.stdout).contains("app.ts"),
+        "{}",
+        String::from_utf8_lossy(&fmt.stdout)
+    );
+    assert_eq!(project.cached("spell"), 0, "nothing stored");
 }
 
 #[test]
