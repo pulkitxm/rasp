@@ -4,7 +4,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-const SOURCE: &str = r#"export interface TypeMapCb<GlobalOmitOptions = {}> extends runtime.Types.Utils.Fn<{ extArgs: runtime.Types.Extensions.InternalArgs }, string> {}
+const SOURCE: &str = "export interface TypeMapCb<GlobalOmitOptions = {}> extends runtime.Types.Utils.Fn<{ extArgs: runtime.Types.Extensions.InternalArgs }, string> {}
 export interface TypeMapCb2 extends runtime.Types.Utils.Fn<{ extArgs: runtime.Types.Extensions.InternalArgs }, string> {}
 export interface TypeMapCb3<GlobalOmitOptions = {}> extends Fn<{ extArgs: runtime.Types.Extensions.InternalArgs }, string, number> {}
 export interface TypeMapCb4<GlobalOmitOptions = {}, Another = string, YetAnother = number> extends Base {}
@@ -25,7 +25,7 @@ class D implements a.b.c /* c4 */, e.f {}
 interface E extends /* c5 */ a.b.c<T> {}
 interface F extends a.b /* c6 */ .c /* c7 */ .d<T> {}
 interface G extends a /* c8 */ .b<T> {}
-"#;
+";
 
 fn prettier() -> PathBuf {
     if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
