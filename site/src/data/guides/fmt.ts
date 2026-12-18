@@ -149,8 +149,8 @@ const guide: CommandGuide = {
             head: ["Exit code", "Meaning"],
             rows: [
               ["`0`", "Every file is formatted, or was formatted."],
-              ["`1`", "With `--check`, `--diff` or `-l`, at least one file would change. In any mode, a file failed to format, for example because it does not parse."],
-              ["`2`", "A usage error, such as `--range` with more than one file, or `--stdin-filepath` input that does not parse."],
+              ["`1`", "With `--check`, `--diff` or `-l`, at least one file would change."],
+              ["`2`", "A file could not be formatted, for example because it does not parse, a Prettier config could not be loaded, or a usage error such as `--range` with more than one file. Prettier exits `2` in the same cases."],
             ],
           },
         },
@@ -203,11 +203,12 @@ const guide: CommandGuide = {
         {
           list: [
             "`experimentalTernaries`, `insertPragma`, `plugins` and `parser` from a Prettier config are not supported. rasp prints a warning and ignores them.",
-            "Prettier configs written in JavaScript are read statically from the exported object literal. A config built with function calls or imports cannot be read.",
+            "Prettier configs written in JavaScript are read without running them when they are built from object and array literals, local constants, `require()` and `import` of other config files or of a shared config package in `node_modules`, spreads, destructuring (`const { plugins, ...config } = require(\"../.prettierrc.js\")`), `export default` of a constant, `export { default } from`, member access, `??` and `||`, `String.raw`, and TypeScript `satisfies` and `as`. Plugins given as objects are noted and ignored, like plugin names.",
+            "A config that computes its options, such as one that calls a function, is evaluated with `node` the way Prettier loads it, once per config file per run. Without `node` on `PATH`, rasp reports that config once, with a hint, and exits 2.",
             "In a project without Python, ruff prints `warning: No Python files found under the given path(s)`. It is harmless.",
             "ruff keeps its own cache in `.ruff_cache` in the project. Add it to `.gitignore`, or pass `--no-cache`.",
             "The first run that meets a managed language downloads its formatter, so it is slower. Set `RASP_OFFLINE=1` to forbid downloads, and `RASP_TOOLS_DIR` to cache tools somewhere you can save between CI runs.",
-            "A file that does not parse is reported as an error and left unchanged. The other files are still formatted.",
+            "A file that does not parse is reported as an error and left unchanged. The other files are still formatted. TypeScript that breaks only a rule the type checker enforces, such as a method body inside `declare class` or `export =` inside a namespace, is formatted, as Prettier does; a body on a `declare function` or an initializer on `declare let` is still refused, also as Prettier does. One case goes the other way: rasp formats `declare async function f(): Promise<void>;`, which Prettier refuses.",
           ],
         },
       ],
