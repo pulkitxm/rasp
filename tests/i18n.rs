@@ -255,6 +255,45 @@ fn pretty_output_has_completion_and_config_tunes_rules() {
 }
 
 #[test]
+fn unknown_rules_and_locales_fail_and_counts_match() {
+    let dir = project();
+    let d = dir.path();
+    next_intl(d);
+    let out = code(d, &["i18n", "check"], 1);
+    let summary = out.lines().find(|l| l.starts_with('✗')).unwrap();
+    let in_files: usize = summary
+        .rsplit(" in ")
+        .next()
+        .and_then(|tail| tail.split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap();
+    let checked: usize = out
+        .lines()
+        .find_map(|l| l.strip_prefix("Checked "))
+        .and_then(|tail| tail.split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap();
+    assert!(in_files <= checked, "{out}");
+
+    let out = rasp(d, &["i18n", "check", "--locale", "xx"]);
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out.stdout));
+    let stderr = text(&out.stderr);
+    assert!(stderr.contains("unknown locale xx; found "), "{stderr}");
+    assert!(stderr.contains("fr"), "{stderr}");
+
+    write(d, "rasp.toml", "[i18n.rules]\nundefined-keys = \"error\"\n");
+    let out = rasp(d, &["i18n", "check"]);
+    assert_eq!(out.status.code(), Some(2), "{}", text(&out.stdout));
+    let stderr = text(&out.stderr);
+    assert!(
+        stderr.contains(
+            "unknown rule `undefined-keys` in [i18n.rules] (did you mean `undefined-key`?)"
+        ),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn i18next_namespaces_plural_suffixes_and_missing_files() {
     let dir = project();
     let d = dir.path();
@@ -678,6 +717,59 @@ fn extract_rewrites_components_and_adds_keys() {
 }
 
 #[test]
+fn extract_writes_keys_relative_to_the_bound_namespace() {
+    let dir = project();
+    let d = dir.path();
+    write(
+        d,
+        "messages/en.json",
+        "{\n  \"common\": {\n    \"save\": \"Save\"\n  }\n}\n",
+    );
+    write(d, "messages/de.json", "{}\n");
+    write(
+        d,
+        "src/components/Checkout.tsx",
+        "export function CartButton() {\n  const t = useTranslations(\"cart\");\n  return <button title=\"Pay now\">Save</button>;\n}\n\nexport async function Summary() {\n  const t = await getTranslations({ namespace: \"checkout.summary\" });\n  return <p>Order total</p>;\n}\n\nexport function Footer() {\n  return <span>Save</span>;\n}\n\nexport function Plans({ id }) {\n  const t = useTranslations(`plans.${id}`);\n  return <h2>Choose a plan</h2>;\n}\n",
+    );
+    write(
+        d,
+        "src/components/Profile.jsx",
+        "export function Profile() {\n  const { t } = useTranslation(\"profile\");\n  return <h1>Edit profile</h1>;\n}\n\nexport function CartTotal() {\n  const t = useTranslations(\"cart\");\n  return <button>Save</button>;\n}\n",
+    );
+    let out = code(d, &["i18n", "extract", "--write"], 0);
+    assert!(
+        out.contains("Checkout.tsx:17: t is bound to a namespace built at runtime"),
+        "{out}"
+    );
+    let tsx = read(d, "src/components/Checkout.tsx");
+    for expected in [
+        "<button title={t(\"payNow\")}>{t(\"save\")}</button>",
+        "<p>{t(\"orderTotal\")}</p>",
+        "<span>{t(\"common.save\")}</span>",
+        "<h2>Choose a plan</h2>",
+    ] {
+        assert!(tsx.contains(expected), "{expected}\n{tsx}");
+    }
+    let jsx = read(d, "src/components/Profile.jsx");
+    assert!(jsx.contains("<h1>{t(\"editProfile\")}</h1>"), "{jsx}");
+    assert!(jsx.contains("<button>{t(\"save\")}</button>"), "{jsx}");
+    let en: Value = serde_json::from_str(&read(d, "messages/en.json")).unwrap();
+    assert_eq!(en["cart"]["payNow"], "Pay now", "{en}");
+    assert_eq!(en["cart"]["save"], "Save", "{en}");
+    assert_eq!(
+        en["checkout"]["summary"]["orderTotal"], "Order total",
+        "{en}"
+    );
+    assert_eq!(en["profile"]["editProfile"], "Edit profile", "{en}");
+    assert_eq!(en["common"]["save"], "Save", "{en}");
+    let found = diagnostics(d, &["--locale", "en"], 0);
+    assert!(
+        found.iter().all(|(rule, ..)| rule != "undefined-key"),
+        "{found:#?}"
+    );
+}
+
+#[test]
 fn split_all_locales_only_touches_the_same_namespace() {
     let dir = project();
     let d = dir.path();
@@ -842,7 +934,7 @@ fn translate_prompt_and_validated_apply() {
     );
     let out = code(d, &["i18n", "translate", "--apply", "reply.txt"], 1);
     assert!(out.contains("rejected fr items"), "{out}");
-    assert!(out.contains("wrote 1 translation in 1 file"), "{out}");
+    assert!(out.contains("✗ wrote 1 translation in 1 file"), "{out}");
     let fr: Value = serde_json::from_str(&read(d, "messages/fr.json")).unwrap();
     assert_eq!(fr["save"], "Enregistrer <b>vite</b>", "{fr}");
     assert!(fr.get("items").is_none(), "{fr}");
