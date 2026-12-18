@@ -82,7 +82,7 @@ const S = {
   <pre><code>{S.login}</code></pre>
   <p>Run <code>extract</code> to see what it would move. Nothing is written yet:</p>
   <pre><code>{S.extract}</code></pre>
-  <p>The key is the file name plus the first words of the text. Text mixed with an expression becomes one ICU message with a named argument. Add <code>--write</code> to apply it:</p>
+  <p>The key is the file name plus the first words of the text. Inside a component whose <code>t</code> is bound to a namespace, such as <code>useTranslations("cart")</code>, the key goes under that namespace instead and the call uses the relative key. Text mixed with an expression becomes one ICU message with a named argument. Add <code>--write</code> to apply it:</p>
   <pre><code>{S.write}</code></pre>
   <p>The component now calls <code>t()</code>:</p>
   <pre><code>{S.after}</code></pre>
