@@ -1162,6 +1162,38 @@ fn python_targets(
     )
 }
 
+fn python_script(path: &Path) -> bool {
+    if path.extension().is_some() {
+        return false;
+    }
+    let Ok(file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut head = Vec::new();
+    if file.take(256).read_to_end(&mut head).is_err() {
+        return false;
+    }
+    let Some(command) = head.strip_prefix(b"#!") else {
+        return false;
+    };
+    let line = command
+        .split(|byte| *byte == b'\n')
+        .next()
+        .unwrap_or_default();
+    let line = String::from_utf8_lossy(line);
+    let mut words = line
+        .split_whitespace()
+        .filter(|word| !word.starts_with('-'))
+        .map(|word| word.rsplit('/').next().unwrap_or(word));
+    let program = words.next();
+    let interpreter = if program == Some("env") {
+        words.next()
+    } else {
+        program
+    };
+    interpreter.is_some_and(|name| name.starts_with("python"))
+}
+
 fn python_only(
     invocation: python::Invocation,
     rest: &[OsString],
@@ -1171,10 +1203,10 @@ fn python_only(
     if invocation.stdin || invocation.files.is_empty() {
         return Some(invocation);
     }
-    let (kept, dropped): (Vec<&PathBuf>, Vec<&PathBuf>) = invocation
-        .files
-        .iter()
-        .partition(|file| !file.exists() || file.is_dir() || python::is_python(file));
+    let (kept, dropped): (Vec<&PathBuf>, Vec<&PathBuf>) =
+        invocation.files.iter().partition(|file| {
+            !file.exists() || file.is_dir() || python::is_python(file) || python_script(file)
+        });
     if kept.is_empty() {
         return None;
     }
