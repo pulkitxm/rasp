@@ -17,7 +17,7 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use anyhow::{Result, bail};
+use anyhow::{Context as _, Result, bail};
 use rayon::prelude::*;
 
 pub(crate) use self::discover::{Discovery, Group, Resolver, is_formatter_config};
@@ -179,19 +179,76 @@ fn web_language(name: &str, ext: &str) -> Option<oxc::Language> {
 }
 
 const STACK_SIZE: usize = 64 << 20;
+const MAX_THREADS: usize = 64;
 
-static WORKERS: LazyLock<Option<rayon::ThreadPool>> = LazyLock::new(|| {
+fn worker_threads() -> usize {
+    std::env::var("RAYON_NUM_THREADS")
+        .ok()
+        .and_then(|threads| threads.parse::<usize>().ok())
+        .filter(|&threads| threads > 0)
+        .unwrap_or_else(|| {
+            std::thread::available_parallelism()
+                .map_or(1, std::num::NonZeroUsize::get)
+                .min(MAX_THREADS)
+        })
+}
+
+static WORKERS: LazyLock<Result<rayon::ThreadPool, String>> = LazyLock::new(|| {
     rayon::ThreadPoolBuilder::new()
+        .num_threads(worker_threads())
         .stack_size(STACK_SIZE)
         .build()
-        .ok()
+        .map_err(|error| error.to_string())
 });
 
-fn on_large_stacks<T: Send>(work: impl FnOnce() -> T + Send) -> T {
-    match WORKERS.as_ref() {
-        Some(pool) => pool.install(work),
-        None => work(),
+pub(crate) fn on_large_stacks<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T> {
+    match &*WORKERS {
+        Ok(pool) => Ok(pool.install(work)),
+        Err(error) => bail!(
+            "cannot start formatter threads with {} MiB stacks: {error}",
+            STACK_SIZE >> 20
+        ),
     }
+}
+
+fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T> {
+    std::thread::scope(|scope| {
+        let thread = std::thread::Builder::new()
+            .stack_size(STACK_SIZE)
+            .spawn_scoped(scope, work)
+            .with_context(|| {
+                format!(
+                    "cannot start a formatter thread with a {} MiB stack",
+                    STACK_SIZE >> 20
+                )
+            })?;
+        Ok(thread
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+    })
+}
+
+fn depth_syntax(kind: Kind, path: &Path) -> Option<depth::Syntax> {
+    let ext = extension(&path.to_string_lossy());
+    Some(match kind.group() {
+        Group::Script => depth::Syntax::Script {
+            jsx: !matches!(ext.as_str(), "ts" | "mts" | "cts"),
+        },
+        Group::Json => depth::Syntax::Script { jsx: false },
+        Group::Css => depth::Syntax::Css,
+        Group::Yaml => depth::Syntax::Yaml,
+        Group::Toml => depth::Syntax::Toml,
+        Group::Graphql => depth::Syntax::Graphql,
+        Group::Markdown => depth::Syntax::Markdown,
+        Group::Html => depth::Syntax::Markup {
+            expressions: !matches!(
+                ext.as_str(),
+                "html" | "htm" | "hta" | "inc" | "xhtml" | "xht"
+            ),
+        },
+        Group::Svelte => depth::Syntax::Markup { expressions: true },
+        Group::Python | Group::External => return None,
+    })
 }
 
 pub(crate) fn format_text(
@@ -203,12 +260,9 @@ pub(crate) fn format_text(
     if options.require_pragma == Some(true) && !has_pragma(text) {
         return Ok(text.to_owned());
     }
-    let syntax = match kind.group() {
-        Group::Script | Group::Json => depth::Syntax::Script,
-        Group::Html | Group::Svelte | Group::Markdown => depth::Syntax::Markup,
-        _ => depth::Syntax::Plain,
-    };
-    if !matches!(kind, Kind::External(_)) && depth::nesting(text, syntax) > depth::MAX_NESTING {
+    if depth_syntax(kind, path)
+        .is_some_and(|syntax| depth::nesting(text, syntax) > depth::MAX_NESTING)
+    {
         bail!(
             "nested more than {} levels deep, too deep to format",
             depth::MAX_NESTING
@@ -398,7 +452,7 @@ pub(crate) fn format_file(
     if settings.skip {
         return Ok(None);
     }
-    let formatted = on_large_stacks(|| format_text(path, kind, text, &settings.options))?;
+    let formatted = on_large_stack(|| format_text(path, kind, text, &settings.options))??;
     Ok(Some(match range {
         Some(span) => splice_range(text, &formatted, span),
         None => formatted,
@@ -476,7 +530,7 @@ pub(crate) fn run(
                 Some((outcome, trace))
             })
             .collect()
-    });
+    })?;
     progress(files.len());
     let mut report = Report {
         notes: resolver.notes(),
