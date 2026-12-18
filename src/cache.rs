@@ -252,7 +252,7 @@ impl ResultCache {
         F: FnOnce(Option<Vec<u8>>) -> Option<Computed<T>>,
     {
         if !self.enabled() {
-            return compute(None).map(|computed| computed.value);
+            return compute(std::fs::read(path).ok()).map(|computed| computed.value);
         }
         let (namespace, known) = {
             let state = self.lock();
