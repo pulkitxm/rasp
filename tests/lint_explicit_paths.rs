@@ -41,7 +41,8 @@ fn run(root: &Path, command: &str, args: &[&str]) -> (String, Option<i32>) {
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
-    );
+    )
+    .replace('\\', "/");
     (text, output.status.code())
 }
 
