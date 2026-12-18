@@ -170,8 +170,8 @@ pub(crate) struct Config {
     pub(crate) pipelines: BTreeMap<String, crate::pipeline::config::Pipeline>,
     #[serde(default)]
     pub(crate) env: crate::env::EnvConfig,
-    #[serde(default)]
-    pub(crate) schema: crate::schema::SchemaConfig,
+    #[serde(rename = "schema", default)]
+    _schema_settings: crate::schema::SchemaConfig,
     #[serde(default)]
     pub(crate) i18n: crate::i18n::config::I18nConfig,
     #[serde(default)]
@@ -242,7 +242,12 @@ impl RuleSetting {
     }
 }
 
-pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
+struct Layers {
+    root: PathBuf,
+    files: Vec<(PathBuf, Result<toml::Table>)>,
+}
+
+fn layers(start: &Path, explicit: Option<&Path>) -> Result<Layers> {
     if let Some(path) = explicit {
         let text = std::fs::read_to_string(path)
             .with_context(|| format!("cannot read {}", path.display()))?;
@@ -251,12 +256,13 @@ pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
             Some(dir) => dir.to_path_buf(),
             None => start.to_path_buf(),
         };
-        return Ok(Loaded {
-            config: Config::parse(&text, path)?,
+        return Ok(Layers {
             root,
+            files: vec![(path.to_path_buf(), table(&text, path))],
         });
     }
-    let mut chain: Vec<(PathBuf, PathBuf, toml::Table)> = Vec::new();
+    let mut root = None;
+    let mut files = Vec::new();
     let mut boundary = None;
     let mut dir = Some(start);
     while let Some(current) = dir {
@@ -267,9 +273,14 @@ pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
         {
             let text = std::fs::read_to_string(&candidate)
                 .with_context(|| format!("cannot read {}", candidate.display()))?;
-            let parsed = table(&text, &candidate)?;
-            let stop = parsed.get("root").and_then(toml::Value::as_bool) == Some(true);
-            chain.push((current.to_path_buf(), candidate, parsed));
+            let parsed = table(&text, &candidate);
+            let stop = parsed
+                .as_ref()
+                .is_ok_and(|t| t.get("root").and_then(toml::Value::as_bool) == Some(true));
+            if root.is_none() {
+                root = Some(current.to_path_buf());
+            }
+            files.push((candidate, parsed));
             if stop {
                 break;
             }
@@ -280,21 +291,50 @@ pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
         }
         dir = current.parent();
     }
-    let Some((root, origin, _)) = chain.first() else {
-        return Ok(Loaded {
-            config: Config::default(),
-            root: boundary.unwrap_or_else(|| start.to_path_buf()),
-        });
-    };
-    let (root, origin) = (root.clone(), origin.clone());
+    Ok(Layers {
+        root: root.or(boundary).unwrap_or_else(|| start.to_path_buf()),
+        files,
+    })
+}
+
+fn merged(tables: impl DoubleEndedIterator<Item = toml::Table>) -> toml::Table {
     let mut merged = toml::Table::new();
-    for (_, _, layer) in chain.into_iter().rev() {
+    for layer in tables.rev() {
         merge(&mut merged, layer, "");
     }
+    merged
+}
+
+pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
+    let Layers { root, files } = layers(start, explicit)?;
+    let Some(origin) = files.first().map(|(origin, _)| origin.clone()) else {
+        return Ok(Loaded {
+            config: Config::default(),
+            root,
+        });
+    };
+    let tables = files
+        .into_iter()
+        .map(|(_, table)| table)
+        .collect::<Result<Vec<_>>>()?;
     Ok(Loaded {
-        config: Config::from_table(merged, &origin)?,
+        config: Config::from_table(merged(tables.into_iter()), &origin)?,
         root,
     })
+}
+
+pub(crate) fn schema_settings(
+    start: &Path,
+    explicit: Option<&Path>,
+) -> Result<(crate::schema::SchemaConfig, PathBuf)> {
+    let Layers { root, files } = layers(start, explicit)?;
+    let tables = merged(files.into_iter().filter_map(|(_, table)| table.ok()));
+    let settings = tables
+        .get("schema")
+        .cloned()
+        .and_then(|schema| schema.try_into().ok())
+        .unwrap_or_default();
+    Ok((settings, root))
 }
 
 fn table(text: &str, origin: &Path) -> Result<toml::Table> {

@@ -496,3 +496,42 @@ fn rasp_schema_applies_alongside_user_mappings() {
         "{found:#?}"
     );
 }
+
+#[test]
+fn a_broken_project_config_is_reported_with_every_error() {
+    let dir = project(&[
+        (
+            "rasp.toml",
+            "[pipelines.ci]\ntasks = \"check\"\nparallel = 0\n",
+        ),
+        (
+            "s.json",
+            "{\"type\":\"object\",\"properties\":{\"port\":{\"type\":\"integer\"}}}",
+        ),
+        ("app.json", "{\"$schema\":\"./s.json\",\"port\":\"x\"}"),
+    ]);
+    let out = rasp(
+        dir.path(),
+        &["schema", "validate", "rasp.toml", "--format", "json"],
+    );
+    assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
+    let found = messages(&out);
+    assert!(
+        found
+            .iter()
+            .any(|m| m.starts_with("schema rasp.toml:2 /pipelines/ci/tasks:")),
+        "{found:#?}"
+    );
+    let other = rasp(
+        dir.path(),
+        &["schema", "validate", "app.json", "--format", "json"],
+    );
+    assert_eq!(other.status.code(), Some(1), "{}", text(&other.stderr));
+    assert!(
+        messages(&other)
+            .iter()
+            .any(|m| m.starts_with("schema app.json:1 /port:")),
+        "{:#?}",
+        messages(&other)
+    );
+}

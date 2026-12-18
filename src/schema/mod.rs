@@ -580,9 +580,9 @@ fn diagnostic(
 pub(crate) fn validate(args: &ValidateArgs) -> Result<ExitCode> {
     let started = Instant::now();
     let cwd = std::env::current_dir()?.canonicalize()?;
-    let loaded = crate::config::load(&cwd, args.config.as_deref())?;
-    let root = loaded.root.canonicalize().unwrap_or(loaded.root);
-    let config = &loaded.config.schema;
+    let (settings, root) = crate::config::schema_settings(&cwd, args.config.as_deref())?;
+    let root = root.canonicalize().unwrap_or(root);
+    let config = &settings;
     let fetcher = Fetcher {
         cache: crate::pipeline::cache_dir(&root).join("schemas"),
         offline: args.offline,
