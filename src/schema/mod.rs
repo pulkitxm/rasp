@@ -420,17 +420,19 @@ impl Loader {
             .flat_map(|(number, document)| {
                 validator.iter_errors(node(document)).map(move |error| {
                     let pointer = error.instance_path().to_string();
-                    let at = match error.kind() {
+                    let key = match error.kind() {
                         jsonschema::error::ValidationErrorKind::AdditionalProperties {
                             unexpected,
-                        } => unexpected.first().map_or_else(
-                            || pointer.clone(),
-                            |key| {
-                                format!("{pointer}/{}", key.replace('~', "~0").replace('/', "~1"))
-                            },
-                        ),
-                        _ => pointer.clone(),
+                        } => unexpected.first().map(String::as_str),
+                        jsonschema::error::ValidationErrorKind::PropertyNames { error } => {
+                            error.instance().as_str()
+                        }
+                        _ => None,
                     };
+                    let at = key.map_or_else(
+                        || pointer.clone(),
+                        |key| format!("{pointer}/{}", key.replace('~', "~0").replace('/', "~1")),
+                    );
                     (number, pointer, at, self.message(source, &error))
                 })
             })

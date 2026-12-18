@@ -163,8 +163,10 @@ pub(crate) struct Config {
     #[serde(default)]
     pub(crate) lint: LintConfig,
     #[serde(default)]
+    #[schemars(extend("propertyNames" = { "enum": crate::hooks::config::GIT_HOOKS }))]
     pub(crate) hooks: crate::hooks::config::Hooks,
     #[serde(default)]
+    #[schemars(extend("propertyNames" = { "pattern": "^[^#^][^#]*$" }))]
     pub(crate) tasks: BTreeMap<String, crate::pipeline::config::Task>,
     #[serde(default)]
     pub(crate) pipelines: BTreeMap<String, crate::pipeline::config::Pipeline>,
@@ -211,6 +213,7 @@ impl Config {
         let config: Self = toml::Value::Table(table)
             .try_into()
             .with_context(|| format!("invalid config {}", origin.display()))?;
+        config.check_names_and_limits()?;
         #[cfg(debug_assertions)]
         schema_agrees(&checked, origin)?;
         for custom in &config.custom {
@@ -219,6 +222,36 @@ impl Config {
             }
         }
         Ok(config)
+    }
+
+    fn check_names_and_limits(&self) -> Result<()> {
+        let hooks = crate::hooks::config::GIT_HOOKS;
+        if let Some(name) = self
+            .hooks
+            .keys()
+            .find(|name| !hooks.contains(&name.as_str()))
+        {
+            bail!(
+                "`[hooks.{name}]` is not a git hook; known hooks are {}",
+                hooks.join(", ")
+            );
+        }
+        if let Some(name) = self
+            .tasks
+            .keys()
+            .find(|name| name.is_empty() || name.contains('#') || name.starts_with('^'))
+        {
+            bail!("task name `{name}` may not be empty, contain `#` or start with `^`");
+        }
+        for (name, pipeline) in &self.pipelines {
+            if pipeline.tasks.is_empty() {
+                bail!("pipeline `{name}` has no tasks");
+            }
+            if pipeline.parallel == Some(0) {
+                bail!("pipeline `{name}` sets parallel = 0; use 1 or more");
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn setting(&self, rule: &str) -> Option<&RuleSetting> {

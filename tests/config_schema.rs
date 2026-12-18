@@ -522,6 +522,12 @@ fn a_broken_project_config_is_reported_with_every_error() {
             .any(|m| m.starts_with("schema rasp.toml:2 /pipelines/ci/tasks:")),
         "{found:#?}"
     );
+    assert!(
+        found
+            .iter()
+            .any(|m| m.starts_with("schema rasp.toml:3 /pipelines/ci/parallel:")),
+        "{found:#?}"
+    );
     let other = rasp(
         dir.path(),
         &["schema", "validate", "app.json", "--format", "json"],
@@ -534,4 +540,61 @@ fn a_broken_project_config_is_reported_with_every_error() {
         "{:#?}",
         messages(&other)
     );
+}
+
+#[test]
+fn the_schema_rejects_names_and_limits_the_config_parser_rejects() {
+    let dir = project(&[]);
+    let cases = [
+        (
+            "[hooks.pre-commit]\nparallel = true\n\n[[hooks.pre_commit.commands]]\nrun = \"make\"\n",
+            "schema rasp.toml:4 /hooks: \"pre_commit\" is not one of",
+            "is not a git hook",
+        ),
+        (
+            "[pipelines.ci]\ntasks = [\"check\"]\nparallel = 0\n",
+            "schema rasp.toml:3 /pipelines/ci/parallel:",
+            "use 1 or more",
+        ),
+        (
+            "[pipelines.ci]\ntasks = []\n",
+            "schema rasp.toml:2 /pipelines/ci/tasks:",
+            "has no tasks",
+        ),
+        (
+            "[tasks.ok]\nrun = \"true\"\n\n[tasks.\"a#b\"]\nrun = \"true\"\n",
+            "schema rasp.toml:4 /tasks: \"a#b\" does not match",
+            "may not be empty",
+        ),
+        (
+            "[tasks.\"^x\"]\nrun = \"true\"\n",
+            "schema rasp.toml:1 /tasks: \"^x\" does not match",
+            "may not be empty",
+        ),
+        (
+            "[tasks.\"\"]\nrun = \"true\"\n",
+            "schema rasp.toml:1 /tasks: \"\" does not match",
+            "may not be empty",
+        ),
+    ];
+    for (config, expected, parser) in cases {
+        std::fs::write(dir.path().join("rasp.toml"), config).unwrap();
+        let rejected = rasp(dir.path(), &["check", "--format", "json"]);
+        assert_eq!(rejected.status.code(), Some(2), "{config:?}");
+        assert!(
+            text(&rejected.stderr).contains(parser),
+            "{config:?}: {}",
+            text(&rejected.stderr)
+        );
+        let out = rasp(
+            dir.path(),
+            &["schema", "validate", "rasp.toml", "--format", "json"],
+        );
+        assert_eq!(out.status.code(), Some(1), "{config:?}");
+        let found = messages(&out);
+        assert!(
+            found.iter().any(|m| m.starts_with(expected)),
+            "missing `{expected}` for {config:?} in {found:#?}"
+        );
+    }
 }
