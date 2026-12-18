@@ -148,9 +148,11 @@ fn headless_for_loops_never_break_their_parentheses() {
 #[cfg(feature = "js")]
 fn headless_for_loops_with_comments_match_prettier_at_any_depth() {
     let pad = "  ".repeat(40);
-    let outer: String = (0..40)
-        .map(|level| format!("{}for (;;)\n", "  ".repeat(level)))
-        .collect();
+    let outer = (0..40).fold(String::new(), |mut outer, level| {
+        outer.push_str(&"  ".repeat(level));
+        outer.push_str("for (;;)\n");
+        outer
+    });
     let moved = |comment: &str| {
         (
             format!("for (;;) {comment} x();\n"),

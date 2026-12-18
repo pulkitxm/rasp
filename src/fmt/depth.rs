@@ -92,10 +92,7 @@ fn plain(bytes: &[u8], comments: Comments) -> usize {
     let mut index = 0;
     while let Some(&byte) = bytes.get(index) {
         let next = bytes.get(index + 1).copied();
-        let after_space = index == 0
-            || bytes
-                .get(index - 1)
-                .is_some_and(|before| before.is_ascii_whitespace());
+        let after_space = index == 0 || bytes.get(index - 1).is_some_and(u8::is_ascii_whitespace);
         index = match byte {
             b'"' | b'\'' => skip_quoted(bytes, index),
             b'/' if comments == Comments::Css && next == Some(b'*') => {
@@ -204,7 +201,7 @@ fn yaml(text: &str) -> usize {
     deepest
 }
 
-fn is_word_byte(byte: u8) -> bool {
+const fn is_word_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_' || byte >= 0x80
 }
 
@@ -449,7 +446,7 @@ fn implied_closes(opening: &str) -> &'static [&'static str] {
     }
 }
 
-fn is_name_byte(byte: u8) -> bool {
+const fn is_name_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b':' | b'.' | b'_')
 }
 
@@ -557,7 +554,7 @@ impl Markup {
                                 let name_start = before
                                     .get(..name_end)?
                                     .iter()
-                                    .rposition(|c| c.is_ascii_whitespace())
+                                    .rposition(u8::is_ascii_whitespace)
                                     .map_or(0, |at| at + 1);
                                 before.get(name_start..name_end)
                             })
@@ -586,7 +583,7 @@ impl Markup {
             .last()
             .is_some_and(|last| implied.contains(&last.as_str()))
         {
-            drop(self.open.pop());
+            self.open.truncate(self.open.len() - 1);
         }
         if self_closing || VOID_ELEMENTS.contains(&name.as_str()) {
             return (index, deepest.max(self.open.len() + 1));
@@ -641,6 +638,10 @@ enum Frame {
     JsxChildren,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is independent lexer state"
+)]
 struct Script<'b> {
     bytes: &'b [u8],
     index: usize,
@@ -767,12 +768,12 @@ impl<'b> Script<'b> {
         Some(frame)
     }
 
-    fn operand(&mut self) {
+    const fn operand(&mut self) {
         self.expect_operand = false;
         self.ended_operand = true;
     }
 
-    fn operator(&mut self) {
+    const fn operator(&mut self) {
         self.expect_operand = true;
         self.ended_operand = false;
     }
@@ -803,7 +804,7 @@ impl<'b> Script<'b> {
             Some(b'\\') => self.index += 2,
             Some(b'`') => {
                 self.index += 1;
-                drop(self.pop());
+                _ = self.pop();
                 self.operand();
             }
             Some(b'$') if self.peek(1) == Some(b'{') => {
@@ -819,7 +820,7 @@ impl<'b> Script<'b> {
         match self.peek(0) {
             Some(b'/') if self.peek(1) == Some(b'>') => {
                 self.index += 2;
-                drop(self.pop());
+                _ = self.pop();
                 self.after_jsx_element();
             }
             Some(b'>') => {
@@ -843,7 +844,7 @@ impl<'b> Script<'b> {
             Some(b'<') if self.peek(1) == Some(b'/') => {
                 self.index =
                     find(self.bytes, self.index, b">").map_or(self.bytes.len(), |at| at + 1);
-                drop(self.pop());
+                _ = self.pop();
                 self.after_jsx_element();
             }
             Some(b'<')
@@ -1081,10 +1082,6 @@ impl<'b> Script<'b> {
             }
             b'<' => self.angle(newline),
             b'>' => self.close_angle(),
-            b'!' | b'~' if self.expect_operand => {
-                self.index += 1;
-                self.bump(UNARY);
-            }
             b'+' | b'-' if next == Some(byte) => {
                 self.index += 2;
                 if self.expect_operand {
@@ -1093,7 +1090,7 @@ impl<'b> Script<'b> {
                     self.operand();
                 }
             }
-            b'+' | b'-' if self.expect_operand => {
+            b'!' | b'~' | b'+' | b'-' if self.expect_operand => {
                 self.index += 1;
                 self.bump(UNARY);
             }
