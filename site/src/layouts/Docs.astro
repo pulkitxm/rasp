@@ -1,13 +1,15 @@
 ---
 import Base from "./Base.astro";
 import { docsNav } from "../lib/nav";
+import { siteName, siteUrl } from "../data/site";
 
 interface Props {
   title: string;
   description: string;
+  faq?: { question: string; answer: string }[];
 }
 
-const { title, description } = Astro.props;
+const { title, description, faq = [] } = Astro.props;
 const path = Astro.url.pathname;
 const flat = docsNav.flatMap((group) => group.items.map((item) => ({ ...item, group: group.title })));
 const index = flat.findIndex((item) => item.href === path);
@@ -16,8 +18,39 @@ const previous = index > 0 ? flat[index - 1] : undefined;
 const next = index >= 0 && index < flat.length - 1 ? flat[index + 1] : undefined;
 const openGroup = (group: (typeof docsNav)[number], position: number) =>
   position === 0 || group.items.length <= 14 || group.items.some((item) => item.href === path);
+const url = new URL(path, siteUrl).href;
+const crumbs = [
+  { name: "Docs", url: new URL("/docs/", siteUrl).href },
+  ...(current && current.href !== "/docs/" ? [{ name: current.label, url }] : []),
+];
+const jsonLd: object[] = [
+  {
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    headline: title,
+    description,
+    url,
+    inLanguage: "en",
+    isPartOf: { "@type": "WebSite", name: siteName, url: siteUrl },
+    about: { "@type": "SoftwareApplication", name: siteName, applicationCategory: "DeveloperApplication" },
+  },
+  {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: crumbs.map((crumb, position) => ({ "@type": "ListItem", position: position + 1, name: crumb.name, item: crumb.url })),
+  },
+  ...(faq.length > 0
+    ? [
+        {
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          mainEntity: faq.map((item) => ({ "@type": "Question", name: item.question, acceptedAnswer: { "@type": "Answer", text: item.answer } })),
+        },
+      ]
+    : []),
+];
 ---
-<Base title={`${title} | rasp`} description={description} type="article">
+<Base title={`${title} | rasp docs`} description={description} type="article" jsonLd={jsonLd}>
   <div class="wrap docs">
     <aside class="sidebar" aria-label="Documentation">
       <details class="sidebar-menu">
