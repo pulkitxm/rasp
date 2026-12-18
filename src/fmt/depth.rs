@@ -370,7 +370,8 @@ fn markdown_markers(mut rest: &str) -> (usize, &str) {
 #[derive(Default)]
 struct Emphasis {
     offset: usize,
-    open: [Vec<usize>; 2],
+    stars: Vec<usize>,
+    underscores: Vec<usize>,
     pairs: Vec<(usize, usize)>,
 }
 
@@ -397,7 +398,11 @@ impl Emphasis {
             } else {
                 (left, right)
             };
-            let stack = &mut self.open[usize::from(byte == b'_')];
+            let stack = if byte == b'_' {
+                &mut self.underscores
+            } else {
+                &mut self.stars
+            };
             let position = self.offset + index;
             match stack.pop() {
                 Some(start) if closes => self.pairs.push((start, position)),
@@ -1253,19 +1258,7 @@ impl<'b> Script<'b> {
                 self.index += 1;
                 self.bump(UNARY);
             }
-            b':' => {
-                let label = self.chain(TERNARY) == 0
-                    && self.ended_operand
-                    && self
-                        .index_before(self.index)
-                        .is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'$'));
-                self.index += 1;
-                self.clear(&[UNARY, MEMBER, ANGLE]);
-                if label {
-                    self.bump(LABEL);
-                }
-                self.operator();
-            }
+            b':' => self.colon(),
             _ if byte.is_ascii_alphanumeric()
                 || matches!(byte, b'_' | b'$' | b'#' | b'@')
                 || byte >= 0x80 =>
@@ -1279,6 +1272,20 @@ impl<'b> Script<'b> {
                 self.operator();
             }
         }
+    }
+
+    fn colon(&mut self) {
+        let label = self.chain(TERNARY) == 0
+            && self.ended_operand
+            && self
+                .index_before(self.index)
+                .is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'$'));
+        self.index += 1;
+        self.clear(&[UNARY, MEMBER, ANGLE]);
+        if label {
+            self.bump(LABEL);
+        }
+        self.operator();
     }
 
     fn question(&mut self, next: Option<u8>) {

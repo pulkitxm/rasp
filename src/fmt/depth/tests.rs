@@ -19,6 +19,13 @@ fn indented(count: usize, unit: &str, line: &str) -> String {
         + "pass\n"
 }
 
+fn generate(count: usize, line: impl Fn(usize) -> String) -> String {
+    (0..count).fold(String::new(), |mut text, index| {
+        text.push_str(&line(index));
+        text
+    })
+}
+
 #[test]
 fn one_level_per_construct_in_every_syntax() {
     let n = 37;
@@ -90,13 +97,7 @@ fn one_level_per_construct_in_every_syntax() {
         (format!("x = {}a\n", "~".repeat(n)), Syntax::Python),
         (format!("x = a{}\n", "[0]".repeat(n)), Syntax::Python),
         (format!("x = f{}\n", "()".repeat(n)), Syntax::Python),
-        (
-            format!(
-                "{}x;\n",
-                (0..n).map(|i| format!("l{i}: ")).collect::<String>()
-            ),
-            JS,
-        ),
+        (format!("{}x;\n", generate(n, |i| format!("l{i}: "))), JS),
         (
             format!("{} b{}\n", "*a ".repeat(n), " a*".repeat(n)),
             Syntax::Markdown,
@@ -154,6 +155,30 @@ fn ordinary_files_stay_shallow() {
         3000,
         "- name: x (y\n  run: echo \"[\" # {\n  text: |\n      [[[\n        (((",
     );
+    let cases = [
+        (changelog, Syntax::Markdown),
+        (api, Syntax::Markdown),
+        (fence, Syntax::Markdown),
+        (html_table, HTML),
+        (html_list, HTML),
+        (vue, VUE),
+        (no_semicolons, JS),
+        (minified, JS),
+        (jsx, JS),
+        (regexes, JS),
+        (interface, TS),
+        (class_fields, TS),
+        (css, Syntax::Css),
+        (yaml, Syntax::Yaml),
+    ];
+    for (text, syntax) in cases {
+        let found = nesting(&text, syntax);
+        assert!(found < 10, "{syntax:?} found {found} levels in {text:.160}");
+    }
+}
+
+#[test]
+fn inputs_from_the_review_stay_shallow() {
     let python = format!(
         "def f(\n        a,\n            b,\n):\n    \"\"\"Docs with ((( and [[[.\n\n        more\n    \"\"\"\n{}",
         lines(
@@ -161,7 +186,7 @@ fn ordinary_files_stay_shallow() {
             "    x = call(a, b)  # (((\n    y = 1.5 + a.b + f'{c}'\n    z = (\n  1\n    )"
         )
     );
-    let reviewed = [
+    let cases = [
         (python, Syntax::Python),
         (
             format!(
@@ -171,9 +196,7 @@ fn ordinary_files_stay_shallow() {
             Syntax::Markdown,
         ),
         (
-            (0..1001)
-                .map(|i| format!("- Fix Option<T> handling in case {i}\n"))
-                .collect(),
+            generate(1001, |i| format!("- Fix Option<T> handling in case {i}\n")),
             Syntax::Markdown,
         ),
         (
@@ -196,18 +219,14 @@ fn ordinary_files_stay_shallow() {
         (
             format!(
                 "switch (x) {{\n{}  y();\n}}\n",
-                (0..2000)
-                    .map(|i| format!("  case {i}:\n"))
-                    .collect::<String>()
+                generate(2000, |i| format!("  case {i}:\n"))
             ),
             JS,
         ),
         (
             format!(
                 "const o = {{\n{}}};\n",
-                (0..2000)
-                    .map(|i| format!("  k{i}: v{i},\n"))
-                    .collect::<String>()
+                generate(2000, |i| format!("  k{i}: v{i},\n"))
             ),
             TS,
         ),
@@ -227,29 +246,11 @@ fn ordinary_files_stay_shallow() {
         ),
     ];
     for header in ["|-", "|+", ">-", ">+", "|2", ">2-", "| # comment"] {
-        let script: String = (0..1001)
-            .map(|i| format!("  {}- step{i}\n", " ".repeat(i)))
-            .collect();
+        let script = generate(1001, |i| format!("  {}- step{i}\n", " ".repeat(i)));
         let text = format!("script: {header}\n{script}after: 1\n");
         let found = nesting(&text, Syntax::Yaml);
         assert!(found < 10, "block scalar {header} found {found} levels");
     }
-    let cases = reviewed.into_iter().chain([
-        (changelog, Syntax::Markdown),
-        (api, Syntax::Markdown),
-        (fence, Syntax::Markdown),
-        (html_table, HTML),
-        (html_list, HTML),
-        (vue, VUE),
-        (no_semicolons, JS),
-        (minified, JS),
-        (jsx, JS),
-        (regexes, JS),
-        (interface, TS),
-        (class_fields, TS),
-        (css, Syntax::Css),
-        (yaml, Syntax::Yaml),
-    ]);
     for (text, syntax) in cases {
         let found = nesting(&text, syntax);
         assert!(found < 10, "{syntax:?} found {found} levels in {text:.160}");

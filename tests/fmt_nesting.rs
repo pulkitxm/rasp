@@ -148,6 +148,13 @@ fn assert_same_content(root: &Path, files: &[(&str, String)]) {
     assert!(changed.is_empty(), "formatting changed {changed:?}");
 }
 
+fn generate(count: usize, line: impl Fn(usize) -> String) -> String {
+    (0..count).fold(String::new(), |mut text, index| {
+        text.push_str(&line(index));
+        text
+    })
+}
+
 #[test]
 fn every_language_formats_1000_levels_and_rejects_1001() {
     let files = nested(1000);
@@ -314,19 +321,13 @@ fn formatting_stops_with_an_error_when_large_stacks_cannot_be_allocated() {
 
 #[test]
 fn ordinary_files_from_the_review_still_format() {
-    let rows: String = (0..1001)
-        .map(|i| format!("| Vec<T{i}> | a list |\n"))
-        .collect();
-    let fixes: String = (0..1001)
-        .map(|i| format!("- Fix Option<T> handling in case {i}\n"))
-        .collect();
+    let rows = generate(1001, |i| format!("| Vec<T{i}> | a list |\n"));
+    let fixes = generate(1001, |i| format!("- Fix Option<T> handling in case {i}\n"));
     let comparisons = (0..1100)
         .map(|i| format!("a{i} < b{i}"))
         .collect::<Vec<_>>()
         .join(" && ");
-    let steps: String = (0..1001)
-        .map(|i| format!("  {}- step{i}\n", " ".repeat(i)))
-        .collect();
+    let steps = generate(1001, |i| format!("  {}- step{i}\n", " ".repeat(i)));
     let (_dir, root) = project(&[
         ("table.md", format!("| type | kind |\n| - | - |\n{rows}")),
         ("changes.md", fixes),
@@ -339,7 +340,7 @@ fn ordinary_files_from_the_review_still_format() {
 
 #[test]
 fn chains_that_overflowed_before_are_reported_without_aborting() {
-    let labels: String = (0..70_000).map(|i| format!("l{i}: ")).collect();
+    let labels = generate(70_000, |i| format!("l{i}: "));
     let files = vec![
         ("labels.js", format!("{labels}x;\n")),
         (
