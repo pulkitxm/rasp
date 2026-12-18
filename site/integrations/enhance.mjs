@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "node-html-parser";
+import { detect, loadHighlighter, render } from "./highlight.mjs";
 
 function htmlFiles(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -30,7 +31,7 @@ function escape(text) {
 }
 
 export function enhance(html) {
-  const root = parse(html, { comment: false });
+  const root = parse(html, { comment: false, blockTextElements: { script: true, noscript: true, style: true } });
   const article = root.querySelector("article.prose");
   if (!article) {
     return html;
@@ -52,13 +53,22 @@ export function enhance(html) {
     heading.insertAdjacentHTML("beforeend", `<a class="anchor" href="#${id}" aria-label="Link to ${escape(text)}">#</a>`);
     entries.push({ id, text, level: heading.tagName === "H2" ? 2 : 3 });
   }
+  const textOf = (pre) => (pre.querySelector("code") ?? pre).text.replace(/\n+$/, "");
+  const bare = (pre) => !pre.getAttribute("data-lang") && !pre.getAttribute("data-title");
   for (const pre of article.querySelectorAll("pre")) {
-    if (pre.parentNode?.classList?.contains("code-block")) {
+    if (pre.closest(".code-block") || !pre.parentNode) {
       continue;
     }
-    pre.replaceWith(
-      `<div class="code-block">${pre.toString()}<button type="button" class="copy" data-copy-pre aria-label="Copy code to clipboard">Copy</button></div>`,
-    );
+    let text = textOf(pre);
+    let lang = pre.getAttribute("data-lang");
+    const next = pre.nextElementSibling;
+    if (bare(pre) && next?.tagName === "PRE" && bare(next) && detect(text) === "bash" && detect(textOf(next)) === "output") {
+      const commands = text.split("\n").map((line, index, all) => (/\\$/.test(all[index - 1] ?? "") ? line : `$ ${line}`));
+      text = `${commands.join("\n")}\n${textOf(next)}`;
+      lang = "console";
+      next.remove();
+    }
+    pre.replaceWith(render(text, lang, pre.getAttribute("data-title")));
   }
   const toc = root.querySelector("[data-toc]");
   if (toc) {
@@ -79,7 +89,8 @@ export default function enhanceIntegration() {
   return {
     name: "rasp-enhance",
     hooks: {
-      "astro:build:done": ({ dir }) => {
+      "astro:build:done": async ({ dir }) => {
+        await loadHighlighter();
         for (const file of htmlFiles(fileURLToPath(dir))) {
           const html = readFileSync(file, "utf8");
           const next = enhance(html);
