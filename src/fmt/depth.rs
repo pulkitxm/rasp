@@ -136,6 +136,21 @@ fn indentation(line: &str) -> (usize, &str) {
     (line.len() - rest.len(), rest)
 }
 
+fn block_scalar_header(body: &str) -> bool {
+    let value = body
+        .find(" #")
+        .and_then(|at| body.get(..at))
+        .unwrap_or(body)
+        .trim_end();
+    let token = value.rsplit(' ').next().unwrap_or(value).as_bytes();
+    matches!(token.first(), Some(b'|' | b'>'))
+        && token.len() <= 3
+        && token
+            .iter()
+            .skip(1)
+            .all(|c| matches!(c, b'+' | b'-' | b'1'..=b'9'))
+}
+
 fn yaml(text: &str) -> usize {
     let mut indents = Indents(vec![0]);
     let mut flow = 0_usize;
@@ -193,7 +208,7 @@ fn yaml(text: &str) -> usize {
             }
             index += 1;
         }
-        if flow == 0 && matches!(body.trim_end().as_bytes().last(), Some(b'|' | b'>')) {
+        if flow == 0 && block_scalar_header(body) {
             block_scalar = Some(width);
         }
         deepest = deepest.max(level + markers + line_flow.max(flow));
@@ -205,11 +220,20 @@ const fn is_word_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_' || byte >= 0x80
 }
 
+const PYTHON_OPERATOR_WORDS: &[&[u8]] = &[
+    b"and", b"or", b"in", b"is", b"if", b"else", b"elif", b"return", b"yield", b"await", b"assert",
+    b"del", b"for", b"while", b"with", b"as", b"from", b"import", b"raise", b"except", b"case",
+    b"match",
+];
+
 fn python(bytes: &[u8]) -> usize {
     let mut indents = Indents(vec![0]);
     let mut level = 0;
     let mut brackets = 0_usize;
-    let mut chain = 0_usize;
+    let mut prefix = 0_usize;
+    let mut postfix = 0_usize;
+    let mut operand = false;
+    let mut lambda_header = false;
     let mut deepest = 0_usize;
     let mut index = 0;
     let mut line_start = true;
@@ -222,7 +246,9 @@ fn python(bytes: &[u8]) -> usize {
                 .count();
             if !matches!(bytes.get(index + width), None | Some(b'\n' | b'\r' | b'#')) {
                 level = indents.level(width);
-                chain = 0;
+                prefix = 0;
+                postfix = 0;
+                operand = false;
             }
         }
         let before = index.checked_sub(1).and_then(|at| bytes.get(at)).copied();
@@ -232,25 +258,45 @@ fn python(bytes: &[u8]) -> usize {
                 line_start = true;
                 index + 1
             }
+            b' ' | b'\t' | b'\r' => index + 1,
             b'\\' => index + 2,
             b'#' => line_end(bytes, index),
-            b'"' | b'\'' => skip_quoted(bytes, index),
+            b'"' | b'\'' => {
+                prefix = 0;
+                operand = true;
+                skip_quoted(bytes, index)
+            }
             b'(' | b'[' | b'{' => {
+                if matches!(before, Some(b')' | b']')) {
+                    postfix += 1;
+                }
                 brackets += 1;
+                operand = false;
                 index + 1
             }
             b')' | b']' | b'}' => {
                 brackets = brackets.saturating_sub(1);
+                operand = true;
                 index + 1
             }
             b',' | b';' => {
-                chain = 0;
+                prefix = 0;
+                postfix = 0;
+                operand = false;
                 index + 1
             }
             b'.' if next.is_some_and(|c| c.is_ascii_alphabetic() || c == b'_')
                 && !before.is_some_and(|c| c.is_ascii_digit()) =>
             {
-                chain += 1;
+                postfix += 1;
+                index + 1
+            }
+            b'-' | b'+' | b'~' if !operand => {
+                prefix += 1;
+                index + 1
+            }
+            b':' if lambda_header => {
+                lambda_header = false;
                 index + 1
             }
             _ if is_word_byte(byte) => {
@@ -259,14 +305,31 @@ fn python(bytes: &[u8]) -> usize {
                     .skip(index)
                     .take_while(|c| is_word_byte(**c))
                     .count();
-                if bytes.get(index..index + length) == Some(b"lambda") {
-                    chain += 1;
+                let word = bytes.get(index..index + length).unwrap_or_default();
+                if word == b"lambda" {
+                    prefix += 1;
+                    lambda_header = true;
+                    operand = false;
+                } else if word == b"not" {
+                    prefix += 1;
+                    postfix = 0;
+                    operand = false;
+                } else if PYTHON_OPERATOR_WORDS.contains(&word) {
+                    postfix = 0;
+                    operand = false;
+                } else if !lambda_header {
+                    prefix = 0;
+                    operand = true;
                 }
                 index + length
             }
-            _ => index + 1,
+            _ => {
+                postfix = 0;
+                operand = false;
+                index + 1
+            }
         };
-        deepest = deepest.max(level + brackets + chain);
+        deepest = deepest.max(level + brackets + prefix + postfix);
     }
     deepest
 }
@@ -304,9 +367,75 @@ fn markdown_markers(mut rest: &str) -> (usize, &str) {
     }
 }
 
+#[derive(Default)]
+struct Emphasis {
+    offset: usize,
+    open: [Vec<usize>; 2],
+    pairs: Vec<(usize, usize)>,
+}
+
+impl Emphasis {
+    fn scan(&mut self, line: &[u8]) {
+        let mut index = 0;
+        while let Some(&byte) = line.get(index) {
+            if !matches!(byte, b'*' | b'_') {
+                index += 1;
+                continue;
+            }
+            let run = line.iter().skip(index).take_while(|c| **c == byte).count();
+            let before = index.checked_sub(1).and_then(|at| line.get(at)).copied();
+            let after = line.get(index + run).copied();
+            let space = |c: Option<u8>| c.is_none_or(|c| c.is_ascii_whitespace());
+            let punct = |c: Option<u8>| c.is_some_and(|c| c.is_ascii_punctuation());
+            let left = !space(after) && (!punct(after) || space(before) || punct(before));
+            let right = !space(before) && (!punct(before) || space(after) || punct(after));
+            let (opens, closes) = if byte == b'_' {
+                (
+                    left && (!right || punct(before)),
+                    right && (!left || punct(after)),
+                )
+            } else {
+                (left, right)
+            };
+            let stack = &mut self.open[usize::from(byte == b'_')];
+            let position = self.offset + index;
+            match stack.pop() {
+                Some(start) if closes => self.pairs.push((start, position)),
+                popped => {
+                    stack.extend(popped);
+                    if opens {
+                        stack.push(position);
+                    }
+                }
+            }
+            index += run;
+        }
+        self.offset += line.len() + 1;
+    }
+
+    fn finish(&mut self) -> usize {
+        let mut pairs = std::mem::take(&mut self.pairs);
+        *self = Self::default();
+        pairs.sort_unstable();
+        let mut ends: Vec<usize> = Vec::new();
+        let mut deepest = 0;
+        for (start, end) in pairs {
+            while ends.last().is_some_and(|&last| last < start) {
+                ends.truncate(ends.len() - 1);
+            }
+            ends.push(end);
+            deepest = deepest.max(ends.len());
+        }
+        deepest
+    }
+}
+
 fn markdown(text: &str) -> usize {
     let mut indents = Indents(vec![0]);
     let mut tags = Markup::new(false);
+    let mut html_block = false;
+    let mut emphasis = Emphasis::default();
+    let mut paragraph = 0_usize;
     let mut deepest = 0_usize;
     let mut fence: Option<(String, Option<Syntax>, usize, String)> = None;
     for line in text.lines() {
@@ -327,6 +456,9 @@ fn markdown(text: &str) -> usize {
         }
         if body.is_empty() {
             tags.open.clear();
+            html_block = false;
+            deepest = deepest.max(paragraph + emphasis.finish());
+            paragraph = 0;
             continue;
         }
         let container = indents.level(width) + markers;
@@ -344,14 +476,28 @@ fn markdown(text: &str) -> usize {
                     container,
                     String::new(),
                 ));
-                deepest = deepest.max(container);
+                deepest = deepest.max(container).max(paragraph + emphasis.finish());
+                paragraph = 0;
                 continue;
             }
         }
         let html = without_code_spans(body);
-        let tag_depth = tags.scan(html.as_bytes(), 0);
-        deepest = deepest.max(container + tag_depth.max(tags.open.len()));
+        let bytes = html.as_bytes();
+        html_block = html_block
+            || bytes.first() == Some(&b'<')
+                && bytes
+                    .get(1)
+                    .is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, b'/' | b'!' | b'?'));
+        let tag_depth = if html_block {
+            tags.scan(bytes, 0).max(tags.open.len())
+        } else {
+            Markup::new(false).scan(bytes, 0)
+        };
+        emphasis.scan(bytes);
+        paragraph = paragraph.max(container);
+        deepest = deepest.max(container + tag_depth);
     }
+    deepest = deepest.max(paragraph + emphasis.finish());
     if let Some((_, Some(syntax), container, code)) = fence {
         deepest = deepest.max(container + nesting(&code, syntax));
     }
@@ -623,7 +769,8 @@ const TERNARY: usize = 3;
 const ARROW: usize = 4;
 const ASSIGN: usize = 5;
 const ANGLE: usize = 6;
-const CHAINS: usize = 7;
+const LABEL: usize = 7;
+const CHAINS: usize = 8;
 
 enum Frame {
     Code {
@@ -743,11 +890,20 @@ impl<'b> Script<'b> {
     }
 
     fn end_statement(&mut self) {
-        self.clear(&[STATEMENT, UNARY, MEMBER, TERNARY, ARROW, ASSIGN, ANGLE]);
+        self.clear(&[
+            STATEMENT, UNARY, MEMBER, TERNARY, ARROW, ASSIGN, ANGLE, LABEL,
+        ]);
     }
 
     fn end_operand_chain(&mut self) {
-        self.clear(&[UNARY, MEMBER]);
+        self.clear(&[UNARY, MEMBER, ANGLE]);
+    }
+
+    fn chain(&self, which: usize) -> usize {
+        match self.frames.last() {
+            Some(Frame::Code { chains, .. }) => chains.get(which).copied().unwrap_or(0),
+            _ => 0,
+        }
     }
 
     fn push(&mut self, frame: Frame) {
@@ -917,6 +1073,9 @@ impl<'b> Script<'b> {
             self.bump(UNARY);
             self.operator();
         } else if OPERATOR_KEYWORDS.contains(&word) {
+            if word == b"case" || word == b"default" {
+                self.clear(&[LABEL]);
+            }
             self.end_operand_chain();
             self.operator();
         } else {
@@ -1046,7 +1205,7 @@ impl<'b> Script<'b> {
             }
             b',' => {
                 self.index += 1;
-                self.clear(&[UNARY, MEMBER, TERNARY, ARROW, ASSIGN, ANGLE]);
+                self.clear(&[UNARY, MEMBER, TERNARY, ARROW, ASSIGN, ANGLE, LABEL]);
                 self.operator();
             }
             b'?' => self.question(next),
@@ -1095,8 +1254,16 @@ impl<'b> Script<'b> {
                 self.bump(UNARY);
             }
             b':' => {
+                let label = self.chain(TERNARY) == 0
+                    && self.ended_operand
+                    && self
+                        .index_before(self.index)
+                        .is_some_and(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'$'));
                 self.index += 1;
-                self.clear(&[UNARY, MEMBER]);
+                self.clear(&[UNARY, MEMBER, ANGLE]);
+                if label {
+                    self.bump(LABEL);
+                }
                 self.operator();
             }
             _ if byte.is_ascii_alphanumeric()
@@ -1128,7 +1295,7 @@ impl<'b> Script<'b> {
             self.index += 1;
         } else {
             self.index += 1;
-            self.clear(&[UNARY, MEMBER]);
+            self.clear(&[UNARY, MEMBER, ANGLE]);
             self.bump(TERNARY);
             self.operator();
         }

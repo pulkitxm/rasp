@@ -310,3 +310,61 @@ fn formatting_stops_with_an_error_when_large_stacks_cannot_be_allocated() {
         "{\"a\":1}\n"
     );
 }
+
+#[test]
+fn ordinary_files_from_the_review_still_format() {
+    let rows: String = (0..1001)
+        .map(|i| format!("| Vec<T{i}> | a list |\n"))
+        .collect();
+    let fixes: String = (0..1001)
+        .map(|i| format!("- Fix Option<T> handling in case {i}\n"))
+        .collect();
+    let comparisons = (0..1100)
+        .map(|i| format!("a{i} < b{i}"))
+        .collect::<Vec<_>>()
+        .join(" && ");
+    let steps: String = (0..1001)
+        .map(|i| format!("  {}- step{i}\n", " ".repeat(i)))
+        .collect();
+    let (_dir, root) = project(&[
+        ("table.md", format!("| type | kind |\n| - | - |\n{rows}")),
+        ("changes.md", fixes),
+        ("compare.js", format!("x = {comparisons};\n")),
+        ("ci.yaml", format!("script: |-\n{steps}after: 1\n")),
+    ]);
+    let output = rasp(&root, &["fmt", "."]);
+    assert!(output.status.success(), "{}", printed(&output));
+}
+
+#[test]
+fn chains_that_overflowed_before_are_reported_without_aborting() {
+    let labels: String = (0..70_000).map(|i| format!("l{i}: ")).collect();
+    let files = vec![
+        ("labels.js", format!("{labels}x;\n")),
+        (
+            "emphasis.md",
+            format!("{} b{}\n", "*a ".repeat(100_000), " a*".repeat(100_000)),
+        ),
+    ];
+    let (_dir, root) = project(&files);
+    let output = rasp(&root, &["fmt", "."]);
+    let text = printed(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert_reported_and_untouched(&root, &files, &text);
+
+    let (_dir, root) = project(&[
+        ("nots.py", format!("x = {}a\n", "not ".repeat(30_000))),
+        ("negated.py", format!("x = {}a\n", "-".repeat(30_000))),
+        ("subscripts.py", format!("x = a{}\n", "[0]".repeat(100_000))),
+        ("calls.py", format!("x = f{}\n", "()".repeat(100_000))),
+    ]);
+    let output = rasp(&root, &["fmt", "."]);
+    let text = printed(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    for rel in ["nots.py", "negated.py", "subscripts.py", "calls.py"] {
+        assert!(
+            text.contains(&format!("error: Failed to format {rel}: {TOO_DEEP}")),
+            "{rel} not reported in {text}"
+        );
+    }
+}

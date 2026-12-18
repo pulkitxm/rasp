@@ -85,6 +85,22 @@ fn one_level_per_construct_in_every_syntax() {
         (indented(n, "\t", "for a in b:"), Syntax::Python),
         (format!("x = {}1\n", "lambda: ".repeat(n)), Syntax::Python),
         (format!("x = a{}\n", ".b".repeat(n)), Syntax::Python),
+        (format!("x = {}a\n", "not ".repeat(n)), Syntax::Python),
+        (format!("x = {}a\n", "-".repeat(n)), Syntax::Python),
+        (format!("x = {}a\n", "~".repeat(n)), Syntax::Python),
+        (format!("x = a{}\n", "[0]".repeat(n)), Syntax::Python),
+        (format!("x = f{}\n", "()".repeat(n)), Syntax::Python),
+        (
+            format!(
+                "{}x;\n",
+                (0..n).map(|i| format!("l{i}: ")).collect::<String>()
+            ),
+            JS,
+        ),
+        (
+            format!("{} b{}\n", "*a ".repeat(n), " a*".repeat(n)),
+            Syntax::Markdown,
+        ),
     ];
     for (text, syntax) in cases {
         let found = nesting(&text, syntax);
@@ -145,8 +161,80 @@ fn ordinary_files_stay_shallow() {
             "    x = call(a, b)  # (((\n    y = 1.5 + a.b + f'{c}'\n    z = (\n  1\n    )"
         )
     );
-    let cases = [
+    let reviewed = [
         (python, Syntax::Python),
+        (
+            format!(
+                "| a | b |\n| - | - |\n{}",
+                lines(1001, "| Vec<Ti> | a list |")
+            ),
+            Syntax::Markdown,
+        ),
+        (
+            (0..1001)
+                .map(|i| format!("- Fix Option<T> handling in case {i}\n"))
+                .collect(),
+            Syntax::Markdown,
+        ),
+        (
+            format!(
+                "{} closed*\n",
+                lines(1, &"see *args and _kw_ and *b* here ".repeat(2000))
+            ),
+            Syntax::Markdown,
+        ),
+        (
+            format!(
+                "x = {};\n",
+                (0..1100)
+                    .map(|i| format!("a{i} < b{i}"))
+                    .collect::<Vec<_>>()
+                    .join(" && ")
+            ),
+            JS,
+        ),
+        (
+            format!(
+                "switch (x) {{\n{}  y();\n}}\n",
+                (0..2000)
+                    .map(|i| format!("  case {i}:\n"))
+                    .collect::<String>()
+            ),
+            JS,
+        ),
+        (
+            format!(
+                "const o = {{\n{}}};\n",
+                (0..2000)
+                    .map(|i| format!("  k{i}: v{i},\n"))
+                    .collect::<String>()
+            ),
+            TS,
+        ),
+        (
+            format!(
+                "x = {}\n",
+                (0..2000)
+                    .map(|i| format!("a.b{i} + f({i}) - g(-y)"))
+                    .collect::<Vec<_>>()
+                    .join(" + ")
+            ),
+            Syntax::Python,
+        ),
+        (
+            lines(2000, "x = -a if not b and not c else ~d[0]"),
+            Syntax::Python,
+        ),
+    ];
+    for header in ["|-", "|+", ">-", ">+", "|2", ">2-", "| # comment"] {
+        let script: String = (0..1001)
+            .map(|i| format!("  {}- step{i}\n", " ".repeat(i)))
+            .collect();
+        let text = format!("script: {header}\n{script}after: 1\n");
+        let found = nesting(&text, Syntax::Yaml);
+        assert!(found < 10, "block scalar {header} found {found} levels");
+    }
+    let cases = reviewed.into_iter().chain([
         (changelog, Syntax::Markdown),
         (api, Syntax::Markdown),
         (fence, Syntax::Markdown),
@@ -161,7 +249,7 @@ fn ordinary_files_stay_shallow() {
         (class_fields, TS),
         (css, Syntax::Css),
         (yaml, Syntax::Yaml),
-    ];
+    ]);
     for (text, syntax) in cases {
         let found = nesting(&text, syntax);
         assert!(found < 10, "{syntax:?} found {found} levels in {text:.160}");
