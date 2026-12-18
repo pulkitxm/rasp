@@ -103,3 +103,17 @@ fn a_missing_explicit_script_still_reaches_oxlint() {
     assert!(text.contains("No files found"), "{text}");
     assert_eq!(code, Some(1), "{text}");
 }
+
+#[test]
+fn a_short_config_flag_value_is_not_taken_for_a_path() {
+    let dir = repo(&[
+        ("app.js", "debugger;\n"),
+        (
+            "alt.json",
+            "{ \"rules\": { \"no-debugger\": \"error\" } }\n",
+        ),
+    ]);
+    let (text, code) = rasp(dir.path(), &["lint", "-c", "alt.json"]);
+    assert!(text.contains("no-debugger"), "{text}");
+    assert_eq!(code, Some(1), "{text}");
+}
