@@ -4428,6 +4428,7 @@ dependencies = [
  "ruff_text_size",
  "ruff_workspace",
  "rustls",
+ "schemars",
  "scraper",
  "serde",
  "serde_json",

@@ -278,7 +278,7 @@ pub(crate) struct WalkEntry {
     pub(crate) is_dir: bool,
 }
 
-fn is_excluded_dir(dir: &Path) -> bool {
+pub(crate) fn is_excluded_dir(dir: &Path) -> bool {
     dir.file_name()
         .is_some_and(|name| DEFAULT_EXCLUDES.contains(&name.to_string_lossy().as_ref()))
         || dir.join("pyvenv.cfg").is_file()
@@ -343,7 +343,7 @@ pub(crate) fn relative(root: &Path, path: &Path) -> String {
     }
 }
 
-fn skip_by_name(rel: &str) -> bool {
+pub(crate) fn skip_by_name(rel: &str) -> bool {
     let name = rel.rsplit('/').next().unwrap_or(rel);
     if SKIPPED_NAMES.contains(&name) {
         return true;

@@ -118,7 +118,7 @@ const guide: CommandGuide = {
         },
         {
           defs: [
-            ["`[lint.python]`", "Written like a `ruff.toml`. Linter keys such as `select`, `ignore` and `per-file-ignores` work directly under `[lint.python]` or under `[lint.python.lint]`, and rasp moves them into ruff's `lint` section. rasp passes the table to ruff as an override, so it wins over `ruff.toml` and `pyproject.toml`."],
+            ["`[lint.python]`", "Written like a `ruff.toml`. Linter keys such as `select`, `ignore` and `per-file-ignores` work directly under `[lint.python]` or under `[lint.python.lint]`, and rasp moves them into ruff's `lint` section. rasp passes the table to ruff as an override, so it wins over `ruff.toml` and `pyproject.toml`. It is the one open table in rasp's schema: ruff checks its keys, so an editor does not flag a misspelled one."],
             ["`[lint.cpp]`", "`compile_commands` names the folder that holds `compile_commands.json`. `checks` sets clang-tidy's checks. Without a `.clang-tidy` file, rasp enables `clang-diagnostic-*,clang-analyzer-*,bugprone-*`."],
             ["`[lint.java]`", "`engine` is `checkstyle` (the default) or `pmd`. `config` names the rules file. Without it, rasp looks for `checkstyle.xml` or `config/checkstyle/checkstyle.xml`, or for PMD `pmd.xml`, `pmd-ruleset.xml` or `config/pmd/pmd.xml`, and falls back to Google style or PMD's quickstart rules."],
             ["`[lint.terraform]`", "`config` names a tflint config. The default is `.tflint.hcl` in the project root."],
@@ -157,7 +157,7 @@ const guide: CommandGuide = {
         "Inside GitHub Actions the official tools' findings become annotations without any flag. The built-in `lint` step of [rasp run](/docs/commands/run/) runs `rasp lint` and collects ruff's and oxlint's findings into the run's reports as `ruff/<code>` and `oxlint/<rule>`.",
         { code: "rasp lint --output-format github" },
         "Cache the managed tools between CI runs by caching the directory in `RASP_TOOLS_DIR`. In a pre-commit hook, lint only what you commit:",
-        { code: '[hooks.pre-commit]\nrun = "rasp lint --fix {staged_files}"' },
+        { code: '[[hooks.pre-commit.commands]]\nname = "lint"\nrun = "rasp lint --fix {staged_files}"' },
       ],
     },
     {
@@ -193,7 +193,7 @@ const guide: CommandGuide = {
             "`--output-format` and `-f` each run only one of ruff and oxlint. To get both in one format, run them separately or use [rasp run](/docs/commands/run/), whose reports merge them.",
             "`[rules]` levels apply to the official tools and sqruff only. Configure ruff in `[lint.python]` or `ruff.toml`, and oxlint in `.oxlintrc.json`.",
             "`--fix` applies every fix a tool offers, including fixes for rules you set to `off` in `[rules]`.",
-            "If a tool cannot run, rasp still lints with the others and prints their findings, then prints `rasp: hadolint failed: ...` or the like for the broken tool and exits `2`. Java linting needs a working `java`: set `RASP_JAVA` or `JAVA_HOME` if the one on `PATH` is a stub.",
+            "If a tool cannot run, rasp still lints with the others and prints their findings, then prints `rasp: hadolint failed: ...` or the like for the broken tool and exits `2`. Java and Kotlin linting need a working `java`, Dart linting the Dart SDK and Ruby linting RuboCop. When one is missing, or is a stub such as the macOS `/usr/bin/java` without a JDK, rasp skips those files with one warning, like `warning: Java is not installed, so Java and Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA`, and the exit code comes from the other tools.",
             "`go vet` runs per module and fails when the module does not build, for example with C files in a Go package that does not use cgo.",
             "`dart analyze` runs per package, so Dart files outside a folder with `pubspec.yaml` are not analyzed.",
             "The first run that meets a managed language downloads its tool. Set `RASP_OFFLINE=1` to forbid downloads.",
