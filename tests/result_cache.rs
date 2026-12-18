@@ -138,6 +138,64 @@ fn spell_cache_follows_config_changes() {
 }
 
 #[test]
+fn spell_cache_follows_typos_config() {
+    let word = ["t", "eh"].concat();
+    let allow = format!("{word} = \"{word}\"\n");
+    let configs = [
+        ("_typos.toml", format!("[default.extend-words]\n{allow}")),
+        ("typos.toml", format!("[default.extend-words]\n{allow}")),
+        (".typos.toml", format!("[default.extend-words]\n{allow}")),
+        (
+            "pyproject.toml",
+            format!("[tool.typos.default.extend-words]\n{allow}"),
+        ),
+        (
+            "Cargo.toml",
+            format!(
+                "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[package.metadata.typos.default.extend-words]\n{allow}"
+            ),
+        ),
+    ];
+    for (file, config) in configs {
+        let project = Project::new();
+        project.write("notes.md", &format!("{word} end\n"));
+        assert_eq!(project.rules(&["spell"]), ["typos"], "{file}: typo found");
+        assert_eq!(project.rules(&["spell"]), ["typos"], "{file}: cached");
+        project.write(file, &config);
+        assert!(
+            project.rules(&["spell"]).is_empty(),
+            "{file}: allowed by config"
+        );
+        project.write(file, &config.replace(&allow, ""));
+        assert_eq!(
+            project.rules(&["spell"]),
+            ["typos"],
+            "{file}: config edit seen"
+        );
+    }
+}
+
+#[test]
+fn spell_cache_follows_a_typos_config_in_the_start_directory() {
+    let word = ["t", "eh"].concat();
+    let project = Project::new();
+    std::fs::create_dir_all(project.path().join("sub")).unwrap();
+    project.write("sub/notes.md", &format!("{word} end\n"));
+    let spell_sub = |project: &Project| project.rules(&["spell", "sub"]);
+    assert_eq!(spell_sub(&project), ["typos"], "typo found");
+    assert_eq!(spell_sub(&project), ["typos"], "cached");
+    project.write(
+        "sub/_typos.toml",
+        &format!("[default.extend-words]\n{word} = \"{word}\"\n"),
+    );
+    assert!(spell_sub(&project).is_empty(), "sub/_typos.toml allows it");
+    project.write("sub/_typos.toml", "[default.extend-words]\n");
+    assert_eq!(spell_sub(&project), ["typos"], "edit seen");
+    project.write("sub/_typos.toml", "[default]\ncheck-file = false\n");
+    assert!(spell_sub(&project).is_empty(), "check-file off");
+}
+
+#[test]
 fn fmt_cache_follows_formatter_config() {
     let project = Project::new();
     project.write("main.js", "function f() {\n  return 1;\n}\n");
