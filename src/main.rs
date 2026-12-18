@@ -60,11 +60,34 @@ static ALLOC: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 #[global_allocator]
 static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+const STACK_SIZE: usize = 64 << 20;
+
 fn main() -> ExitCode {
     let mut args = std::env::args_os();
     if args.nth(1).is_some_and(|command| command == "grep") {
         return rasp_grep::main(args.collect());
     }
+    drop(
+        rayon::ThreadPoolBuilder::new()
+            .stack_size(STACK_SIZE)
+            .build_global(),
+    );
+    match std::thread::Builder::new()
+        .name("main".to_owned())
+        .stack_size(STACK_SIZE)
+        .spawn(run)
+        .map(std::thread::JoinHandle::join)
+    {
+        Ok(Ok(code)) => code,
+        Ok(Err(_)) => ExitCode::from(101),
+        Err(error) => {
+            drop(writeln!(std::io::stderr().lock(), "rasp: {error}"));
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn run() -> ExitCode {
     match cli::run() {
         Ok(code) => code,
         Err(error) => {
