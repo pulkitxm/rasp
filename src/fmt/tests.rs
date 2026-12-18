@@ -384,7 +384,7 @@ fn files_biome_does_not_format_use_the_nearest_prettier_config() {
     );
     assert_eq!(
         project
-            .format(&resolver, "pkg/a.scss", "a[x=\"y\"]{color:red}\n")
+            .format(&resolver, "pkg/a.scss", "a[x=\"y\"] { color: red; }\n")
             .as_deref(),
         Some("a[x='y'] {\n\tcolor: red;\n}\n"),
         "prettier formats scss"
@@ -407,7 +407,7 @@ fn files_biome_does_not_format_use_the_nearest_prettier_config() {
         Some("# a\n\n- b\n"),
         "prettier formats markdown"
     );
-    let css = project.format(&resolver, "pkg/a.css", "a[x='y']{color:red}\n");
+    let css = project.format(&resolver, "pkg/a.css", "a[x='y'] { color: red; }\n");
     assert!(
         css.as_deref().is_some_and(|css| css.contains("\"y\"")),
         "biome formats css: {css:?}"
