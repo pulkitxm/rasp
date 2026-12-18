@@ -16,6 +16,8 @@ const MAX_UNUSED: Duration = Duration::from_hours(30 * 24);
 const USE_GRANULARITY: Duration = Duration::from_hours(24);
 const ROOT_FILE: &str = "root";
 const SHARDS: usize = 256;
+const PERSIST_ATTEMPTS: usize = 5;
+const PERSIST_PAUSE: Duration = Duration::from_millis(5);
 
 pub(crate) fn disabled() -> bool {
     std::env::var_os("RASP_NO_CACHE").is_some_and(|value| !value.is_empty() && value != "0")
@@ -448,8 +450,29 @@ fn write_atomic(dir: &Path, file: &Path, bytes: &[u8]) -> Result<()> {
     let mut temp = tempfile::NamedTempFile::new_in(dir)
         .with_context(|| format!("cannot create a temporary file in {}", dir.display()))?;
     temp.write_all(bytes)?;
-    drop(temp.persist(file)?);
+    for _ in 1..PERSIST_ATTEMPTS {
+        match temp.persist(file) {
+            Ok(persisted) => {
+                drop(persisted);
+                return Ok(());
+            }
+            Err(error) if lost_race(&error.error, file) => {
+                temp = error.file;
+                std::thread::sleep(PERSIST_PAUSE);
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+    match temp.persist(file) {
+        Ok(persisted) => drop(persisted),
+        Err(error) if lost_race(&error.error, file) => {}
+        Err(error) => return Err(error.into()),
+    }
     Ok(())
+}
+
+fn lost_race(error: &std::io::Error, file: &Path) -> bool {
+    error.kind() == std::io::ErrorKind::PermissionDenied && !file.is_dir()
 }
 
 impl Drop for ResultCache {
