@@ -464,6 +464,13 @@ fn a_relative_cache_dir_is_one_folder_under_the_project_root_and_never_checked()
         .unwrap()
         .join("rcache/results");
     assert!(Path::new(dir).starts_with(&expected), "{dir}");
+    assert_eq!(
+        std::fs::read_to_string(project.path().join("rcache/.gitignore")).unwrap(),
+        "*\n"
+    );
+    drop(project.rasp(&["check"]));
+    assert!(project.cache.path().join("results").is_dir());
+    assert!(!project.cache.path().join(".gitignore").exists());
 }
 
 #[test]

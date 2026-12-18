@@ -353,6 +353,15 @@ impl ResultCache {
         let dir = file.parent().context("cache file has no parent")?;
         std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
         if !self.root.as_os_str().is_empty() {
+            if dir_inside(&self.root).is_some()
+                && let Some(configured) = configured_dir(&self.root)
+            {
+                let ignore = configured.join(".gitignore");
+                if !ignore.exists() {
+                    std::fs::write(&ignore, "*\n")
+                        .with_context(|| format!("cannot write {}", ignore.display()))?;
+                }
+            }
             let marker = dir.join(ROOT_FILE);
             if let Some(root) = self.root.to_str()
                 && !marker.exists()
