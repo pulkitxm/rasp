@@ -222,7 +222,6 @@ p { text-wrap: pretty; }
 .prose th, .prose td { text-align: left; padding: 10px 16px 10px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 .prose th { color: var(--faint); font-weight: 500; font-size: 13px; white-space: nowrap; }
 .prose td { color: var(--muted); }
-.prose td a { text-decoration: none; }
 .prose .anchor { margin-left: 8px; color: var(--faint); text-decoration: none; opacity: 0; font-weight: 400; }
 .prose :is(h2, h3):hover .anchor, .prose .anchor:focus-visible { opacity: 1; }
 .code-block { position: relative; margin: 18px 0 22px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-2); overflow: hidden; }
