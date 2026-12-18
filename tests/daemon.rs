@@ -122,7 +122,11 @@ struct Daemon<'a> {
 
 impl Drop for Daemon<'_> {
     fn drop(&mut self) {
-        drop(self.project.rasp(&["daemon", "stop"]));
+        drop(
+            self.project
+                .command(&["daemon", "stop"], self.project.dir.path(), &[])
+                .output(),
+        );
         if alive(self.pid) {
             kill(self.pid);
         }
@@ -579,12 +583,6 @@ fn the_daemon_drops_a_fix_run_whose_client_left() {
 fn the_daemon_exits_when_its_project_is_deleted() {
     let project = Project::new();
     let daemon = project.start(&[]);
-    let pid = daemon.pid;
-    std::mem::forget(daemon);
     std::fs::remove_dir_all(project.path()).unwrap();
-    let exited = wait_until(Duration::from_secs(5), || !alive(pid));
-    if !exited {
-        kill(pid);
-    }
-    assert!(exited);
+    assert!(wait_until(Duration::from_secs(5), || !alive(daemon.pid)));
 }
