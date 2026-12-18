@@ -105,7 +105,7 @@ fn without_node_a_dynamic_config_is_reported_once() {
         failed.iter().all(|l| l.contains("node is not on PATH")),
         "{text}"
     );
-    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert_eq!(output.status.code(), Some(2), "{text}");
 }
 
 #[test]
