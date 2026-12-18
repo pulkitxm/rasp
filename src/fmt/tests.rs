@@ -133,6 +133,19 @@ fn markdown_formats_embedded_code() {
 
 #[test]
 #[cfg(feature = "js")]
+fn headless_for_loops_never_break_their_parentheses() {
+    let expected: String = (0..45)
+        .map(|level| format!("{}for (;;)\n", "  ".repeat(level)))
+        .chain([format!("{}c++;\n", "  ".repeat(45))])
+        .collect();
+    assert_eq!(
+        format_default("a.js", &("for (;;) ".repeat(45) + "c++;\n")),
+        expected
+    );
+}
+
+#[test]
+#[cfg(feature = "js")]
 fn invalid_input_is_an_error() {
     let kind = Kind::detect("a.toml").unwrap_or_else(|| panic!("toml"));
     assert!(
