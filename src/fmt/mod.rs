@@ -1,5 +1,6 @@
 #[cfg(feature = "js")]
 mod biome;
+mod depth;
 pub(crate) mod discover;
 #[cfg(feature = "markup")]
 mod markup;
@@ -184,6 +185,13 @@ pub(crate) fn format_text(
 ) -> Result<String> {
     if options.require_pragma == Some(true) && !has_pragma(text) {
         return Ok(text.to_owned());
+    }
+    let markup = matches!(kind.group(), Group::Html | Group::Svelte | Group::Markdown);
+    if !matches!(kind, Kind::External(_)) && depth::nesting(text, markup) > depth::MAX_NESTING {
+        bail!(
+            "nested more than {} levels deep, too deep to format",
+            depth::MAX_NESTING
+        );
     }
     match kind {
         #[cfg(feature = "python")]
