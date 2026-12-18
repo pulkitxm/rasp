@@ -1,11 +1,14 @@
 use std::collections::HashMap;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use std::time::SystemTime;
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::Value;
+
+const TIMEOUT: Duration = Duration::from_secs(30);
 
 const MARK: &str = "\u{1}rasp-prettier-config\u{1}";
 
@@ -30,11 +33,8 @@ const plain = (key, value) =>
     ? value.map((plugin) => (typeof plugin === "string" ? plugin : "[plugin object]"))
     : typeof value === "bigint" ? String(value) : value;
 load().then(
-  (config) => process.stdout.write(MARK + JSON.stringify(config ?? null, plain)),
-  (error) => {
-    process.stderr.write(String(error?.message ?? error));
-    process.exitCode = 1;
-  },
+  (config) => process.stdout.write(MARK + JSON.stringify(config ?? null, plain), () => process.exit(0)),
+  (error) => process.stderr.write(String(error?.message ?? error), () => process.exit(1)),
 );
 "#;
 
@@ -42,6 +42,7 @@ load().then(
 pub(super) enum NodeError {
     Missing,
     Failed(String),
+    TimedOut(Duration),
 }
 
 type Slot = Arc<OnceLock<Result<Value, NodeError>>>;
@@ -67,10 +68,10 @@ pub(super) fn evaluate(config: &Path, spec: Option<&str>) -> Result<Value, NodeE
     }
     let slot = Arc::clone(&entry.1);
     drop(cache);
-    slot.get_or_init(|| run(config, spec)).clone()
+    slot.get_or_init(|| run(config, spec, TIMEOUT)).clone()
 }
 
-fn run(config: &Path, spec: Option<&str>) -> Result<Value, NodeError> {
+pub(super) fn run(config: &Path, spec: Option<&str>, limit: Duration) -> Result<Value, NodeError> {
     let script = SCRIPT.replace("MARK", &serde_json::to_string(MARK).unwrap_or_default());
     let config = dunce::simplified(config);
     let mut command = Command::new("node");
@@ -78,10 +79,22 @@ fn run(config: &Path, spec: Option<&str>) -> Result<Value, NodeError> {
     if let Some(dir) = config.parent() {
         _ = command.current_dir(dir);
     }
-    let output = match command.output() {
-        Ok(output) => output,
+    _ = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = match command.spawn() {
+        Ok(child) => child,
         Err(error) if error.kind() == ErrorKind::NotFound => return Err(NodeError::Missing),
         Err(error) => return Err(NodeError::Failed(error.to_string())),
+    };
+    let stdout = drain(child.stdout.take());
+    let stderr = drain(child.stderr.take());
+    let status = wait(&mut child, limit)?;
+    let output = Output {
+        status,
+        stdout: stdout.join().unwrap_or_default(),
+        stderr: stderr.join().unwrap_or_default(),
     };
     let stdout = String::from_utf8_lossy(&output.stdout);
     if !output.status.success() {
@@ -98,4 +111,36 @@ fn run(config: &Path, spec: Option<&str>) -> Result<Value, NodeError> {
         .map(|(_, json)| json)
         .ok_or_else(|| NodeError::Failed("node printed no config".to_owned()))?;
     serde_json::from_str(json).map_err(|error| NodeError::Failed(error.to_string()))
+}
+
+struct Output {
+    status: ExitStatus,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+}
+
+fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> JoinHandle<Vec<u8>> {
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        if let Some(mut pipe) = pipe {
+            drop(pipe.read_to_end(&mut bytes));
+        }
+        bytes
+    })
+}
+
+fn wait(child: &mut Child, limit: Duration) -> Result<ExitStatus, NodeError> {
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status),
+            Ok(None) if started.elapsed() >= limit => {
+                drop(child.kill());
+                drop(child.wait());
+                return Err(NodeError::TimedOut(limit));
+            }
+            Ok(None) => thread::sleep(Duration::from_millis(10)),
+            Err(error) => return Err(NodeError::Failed(error.to_string())),
+        }
+    }
 }

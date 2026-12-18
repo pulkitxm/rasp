@@ -638,6 +638,10 @@ fn node_value(config: &Path, spec: Option<&str>, reason: &str) -> Result<Value> 
             "{reason}, and node is not on PATH to evaluate it the way prettier does; install Node.js or write the config as a plain object"
         ),
         NodeError::Failed(message) => anyhow!("node could not load it: {message}"),
+        NodeError::TimedOut(limit) => anyhow!(
+            "node was still loading it after {}s, so rasp stopped it; a config must finish loading on its own",
+            limit.as_secs()
+        ),
     })
 }
 

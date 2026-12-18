@@ -687,3 +687,58 @@ fn resolved_javascript_configs_match_prettier() {
         assert_eq!(ours, theirs, "{} differs from prettier", shape.name);
     }
 }
+
+fn node_on_path() -> bool {
+    let found = std::process::Command::new("node")
+        .arg("--version")
+        .output()
+        .is_ok_and(|output| output.status.success());
+    assert!(
+        found || std::env::var_os("CI").is_none(),
+        "node must be on PATH in CI"
+    );
+    found
+}
+
+#[test]
+fn a_config_that_never_finishes_loading_is_stopped() {
+    if !node_on_path() {
+        return;
+    }
+    let project = Project::new(&[(".prettierrc.cjs", "while (true) {}\nmodule.exports = {};\n")]);
+    let started = std::time::Instant::now();
+    let result = super::node_config::run(
+        &project.root().join(".prettierrc.cjs"),
+        None,
+        std::time::Duration::from_secs(1),
+    );
+    assert!(
+        matches!(result, Err(super::node_config::NodeError::TimedOut(_))),
+        "{result:?}"
+    );
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(10),
+        "node was stopped at the limit"
+    );
+}
+
+#[test]
+fn a_config_that_leaves_a_timer_running_still_loads() {
+    if !node_on_path() {
+        return;
+    }
+    let project = Project::new(&[(
+        ".prettierrc.cjs",
+        "setInterval(() => {}, 1000);\nmodule.exports = { semi: false };\n",
+    )]);
+    let result = super::node_config::run(
+        &project.root().join(".prettierrc.cjs"),
+        None,
+        std::time::Duration::from_secs(20),
+    );
+    assert_eq!(
+        result.ok(),
+        Some(serde_json::json!({ "semi": false })),
+        "node exits once the config is printed"
+    );
+}
