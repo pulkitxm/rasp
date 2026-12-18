@@ -109,17 +109,26 @@ fn list_different_keeps_ruffs_files_without_its_summary() {
 }
 
 #[test]
-fn a_clean_python_only_repo_gets_a_passing_summary() {
-    let dir = repo(&[("a.py", "x = 1\n"), ("b.py", "y = 2\n")]);
-    let run = rasp(dir.path(), &["fmt", "--check"]);
-    assert_eq!(run.code, Some(0), "{}{}", run.stdout, run.stderr);
+fn a_python_only_repo_keeps_ruffs_own_output() {
+    let dir = repo(&[("a.py", "x = {  }\n"), ("b.py", "y = 2\n")]);
+    let check = rasp(dir.path(), &["fmt", "--check"]);
+    assert_eq!(check.code, Some(1), "{}{}", check.stdout, check.stderr);
     assert!(
-        run.stdout.contains("✓ 0 files need formatting"),
+        check
+            .stdout
+            .ends_with("1 file would be reformatted, 1 file already formatted\n"),
         "{}",
-        run.stdout
+        check.stdout
     );
-    assert!(run.stdout.contains("Scanned 2 files in"), "{}", run.stdout);
-    assert_no_ruff_summary(&run);
+    assert!(
+        !check.stdout.contains("need formatting"),
+        "{}",
+        check.stdout
+    );
+    assert!(!check.stdout.contains("Scanned"), "{}", check.stdout);
+    let write = rasp(dir.path(), &["fmt"]);
+    assert_eq!(write.code, Some(0), "{}{}", write.stdout, write.stderr);
+    assert_eq!(write.stdout, "1 file reformatted, 1 file left unchanged\n");
 }
 
 #[test]

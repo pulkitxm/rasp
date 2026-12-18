@@ -23,10 +23,10 @@ pub(crate) struct Captured {
 }
 
 impl Captured {
-    pub(crate) fn print(&self) -> Result<()> {
+    pub(crate) fn print(&self, without_summary: bool) -> Result<()> {
         let mut out = std::io::stdout().lock();
         for line in self.stdout.split_inclusive('\n') {
-            if self.tally.is_some() && summary(line.trim_end()).is_some() {
+            if without_summary && summary(line.trim_end()).is_some() {
                 continue;
             }
             out.write_all(line.as_bytes())?;

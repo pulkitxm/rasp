@@ -1224,6 +1224,16 @@ fn without_too_deep(
     Ok((Some(invocation), 2, counted))
 }
 
+struct Ruff {
+    captured: Option<ruff_capture::Captured>,
+    others: Option<output::Others>,
+}
+
+enum Native {
+    Stdin(u8),
+    Report(fmt::Report),
+}
+
 #[derive(Debug, Clone, Copy)]
 struct PythonFiles {
     formattable: usize,
@@ -1283,7 +1293,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let range = flags.span()?;
     let mut codes = Vec::new();
     let mut native = true;
-    let mut others = None;
+    let mut ruff = None;
     if let Some(invocation) = prepared.invocation.take()
         && let Some(invocation) = python_targets(invocation, &flags, &rest, &prepared.config)
     {
@@ -1309,21 +1319,17 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
                 None => None,
             };
             if summarized {
-                others = python_tally(files, captured.as_ref());
-            }
-            if let Some(captured) = &captured {
-                if others.is_none() {
-                    std::io::stdout()
-                        .lock()
-                        .write_all(captured.stdout.as_bytes())?;
-                } else {
-                    captured.print()?;
-                }
+                ruff = Some(Ruff {
+                    others: python_tally(files, captured.as_ref()),
+                    captured,
+                });
             }
         }
     }
     if native {
-        codes.push(format_web(&prepared, &flags, range, others)?);
+        codes.push(format_web(&prepared, &flags, range, ruff.as_ref())?);
+    } else if let Some(captured) = ruff.as_ref().and_then(|ruff| ruff.captured.as_ref()) {
+        captured.print(false)?;
     }
     Ok(combine(&codes))
 }
@@ -1361,51 +1367,22 @@ fn format_web(
     prepared: &Prepared,
     flags: &WebFlags,
     range: Option<fmt::Span>,
-    others: Option<output::Others>,
+    ruff: Option<&Ruff>,
 ) -> Result<u8> {
+    let native = native_report(prepared, flags, range);
+    let others = match &native {
+        Ok(Native::Report(report)) if report.files > 0 => ruff.and_then(|ruff| ruff.others),
+        _ => None,
+    };
+    if let Some(captured) = ruff.and_then(|ruff| ruff.captured.as_ref()) {
+        captured.print(others.is_some())?;
+    }
+    let report = match native? {
+        Native::Stdin(code) => return Ok(code),
+        Native::Report(report) => report,
+    };
     let level = flags.level();
-    let discovery = if flags.no_config {
-        fmt::Discovery::Off
-    } else if let Some(path) = &flags.formatter_config {
-        fmt::Discovery::Fixed(fmt::Resolver::explicit(
-            &std::env::current_dir()?.join(path),
-        )?)
-    } else {
-        fmt::Discovery::Auto
-    };
-    let resolver = fmt::Resolver::new(
-        &prepared.root,
-        &prepared.config.fmt,
-        discovery,
-        &flags.ignore_path,
-    )?;
-    if let Some(path) = flags
-        .stdin_filepath
-        .as_ref()
-        .filter(|path| !python::is_python(path))
-    {
-        return format_stdin(flags, &resolver, &prepared.root, path, range, level);
-    }
-    let single_file = matches!(prepared.paths.as_slice(), [only] if only.is_file());
-    if range.is_some() && !single_file {
-        bail!("--range needs exactly one file or --stdin-filepath");
-    }
     let dry = flags.dry();
-    let mode = fmt::Mode {
-        write: !dry,
-        diff: flags.diff,
-        range,
-        trace: level >= LogLevel::Debug,
-    };
-    let request = Request {
-        root: &prepared.root,
-        config: &prepared.config,
-        paths: prepared.paths.clone(),
-        only: prepared.only.clone(),
-        fix: false,
-        rule_filter: Vec::new(),
-    };
-    let report = fmt::run(&request, &resolver, &mode, &|_| {})?;
     let mut out = std::io::stdout().lock();
     let mut err = std::io::stderr().lock();
     if level >= LogLevel::Warn {
@@ -1427,7 +1404,7 @@ fn format_web(
                 writeln!(err, "error: {}: {}", failed.path, failed.message)?;
             }
         }
-    } else if (report.files > 0 || others.is_some()) && level >= LogLevel::Error {
+    } else if report.files > 0 && level >= LogLevel::Error {
         if flags.diff {
             for changed in &report.changed {
                 if let Some(diff) = &changed.diff {
@@ -1449,6 +1426,57 @@ fn format_web(
     } else {
         2
     })
+}
+
+fn native_report(
+    prepared: &Prepared,
+    flags: &WebFlags,
+    range: Option<fmt::Span>,
+) -> Result<Native> {
+    let level = flags.level();
+    let discovery = if flags.no_config {
+        fmt::Discovery::Off
+    } else if let Some(path) = &flags.formatter_config {
+        fmt::Discovery::Fixed(fmt::Resolver::explicit(
+            &std::env::current_dir()?.join(path),
+        )?)
+    } else {
+        fmt::Discovery::Auto
+    };
+    let resolver = fmt::Resolver::new(
+        &prepared.root,
+        &prepared.config.fmt,
+        discovery,
+        &flags.ignore_path,
+    )?;
+    if let Some(path) = flags
+        .stdin_filepath
+        .as_ref()
+        .filter(|path| !python::is_python(path))
+    {
+        return format_stdin(flags, &resolver, &prepared.root, path, range, level)
+            .map(Native::Stdin);
+    }
+    let single_file = matches!(prepared.paths.as_slice(), [only] if only.is_file());
+    if range.is_some() && !single_file {
+        bail!("--range needs exactly one file or --stdin-filepath");
+    }
+    let dry = flags.dry();
+    let mode = fmt::Mode {
+        write: !dry,
+        diff: flags.diff,
+        range,
+        trace: level >= LogLevel::Debug,
+    };
+    let request = Request {
+        root: &prepared.root,
+        config: &prepared.config,
+        paths: prepared.paths.clone(),
+        only: prepared.only.clone(),
+        fix: false,
+        rule_filter: Vec::new(),
+    };
+    fmt::run(&request, &resolver, &mode, &|_| {}).map(Native::Report)
 }
 
 fn format_stdin(
