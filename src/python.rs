@@ -35,7 +35,7 @@ impl Mode {
 pub(crate) struct Invocation {
     args: Args,
     mode: Mode,
-    pub(crate) user_args: Vec<OsString>,
+    user_args: Vec<OsString>,
     notebook_stdout: bool,
     pub(crate) files: Vec<PathBuf>,
     pub(crate) stdin: bool,
@@ -197,6 +197,22 @@ pub(crate) fn parse(
         stdin,
         range,
     })
+}
+
+pub(crate) fn exclude(
+    invocation: Invocation,
+    files: &[PathBuf],
+    overrides: &[String],
+) -> Result<Invocation, clap::Error> {
+    if files.is_empty() {
+        return Ok(invocation);
+    }
+    let mut args = invocation.user_args;
+    for file in files {
+        args.push("--extend-exclude".into());
+        args.push(globset::escape(&file.to_string_lossy()).into());
+    }
+    parse(invocation.mode, &args, overrides)
 }
 
 const CHILD: &str = "RASP_RUFF_CHILD";

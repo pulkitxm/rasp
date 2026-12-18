@@ -1075,32 +1075,15 @@ fn without_non_utf8_markdown(
         fix: false,
         rule_filter: Vec::new(),
     };
-    let excluded: Vec<OsString> = engine::select_files(&request)?
+    let excluded: Vec<PathBuf> = engine::select_files(&request)?
         .into_iter()
         .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
         .filter(|path| std::fs::read(path).is_ok_and(|bytes| std::str::from_utf8(&bytes).is_err()))
-        .flat_map(|path| {
-            [
-                OsString::from("--extend-exclude"),
-                OsString::from(globset::escape(&path.to_string_lossy())),
-            ]
-        })
         .collect();
-    if excluded.is_empty() {
-        return Ok(invocation);
-    }
-    let args: Vec<OsString> = invocation
-        .user_args
-        .iter()
-        .cloned()
-        .chain(excluded)
-        .collect();
-    Ok(python::parse(
-        python::Mode::Format,
-        &args,
-        &python::overrides(&prepared.config),
+    Ok(
+        python::exclude(invocation, &excluded, &python::overrides(&prepared.config))
+            .unwrap_or_else(|error| error.exit()),
     )
-    .unwrap_or_else(|error| error.exit()))
 }
 
 fn format_web(prepared: &Prepared, flags: &WebFlags, range: Option<fmt::Span>) -> Result<u8> {
