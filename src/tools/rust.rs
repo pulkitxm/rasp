@@ -4,9 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use anyhow::{Context as _, Result, bail};
-use etcetera::BaseStrategy as _;
 use serde::Deserialize;
-use sha2::{Digest as _, Sha256};
 
 use super::Found;
 use crate::diagnostic::Severity;
@@ -181,15 +179,42 @@ fn private_target(cargo: &Path, root: &Path, workspace: &Path) -> Option<PathBuf
     let target = serde_json::from_slice::<Metadata>(&output.stdout)
         .ok()?
         .target_directory;
-    let mut marked = target.clone().into_os_string();
-    marked.push("/");
-    if !target.starts_with(root) || target.exists() || ignored(root, Path::new(&marked)) {
+    if target.exists() {
         return None;
     }
-    let digest = Sha256::digest(workspace.to_string_lossy().as_bytes());
-    let key = crate::output::hex(digest.get(..8)?);
-    let base = etcetera::choose_base_strategy().ok()?;
-    Some(base.cache_dir().join("rasp").join("cargo-target").join(key))
+    let inner = relative_inside(root, &target)?;
+    if ignored(root, Path::new(&format!("{inner}/"))) {
+        return None;
+    }
+    crate::cache::cargo_target(root, workspace)
+}
+
+fn relative_inside(root: &Path, path: &Path) -> Option<String> {
+    let root = dunce::canonicalize(root).ok()?;
+    let mut existing = path;
+    let mut rest = Vec::new();
+    let base = loop {
+        if let Ok(found) = dunce::canonicalize(existing) {
+            break found;
+        }
+        rest.push(existing.file_name()?);
+        existing = existing.parent()?;
+    };
+    let inner = base.strip_prefix(&root).ok()?;
+    let parts: Vec<String> = inner
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy().into_owned())
+        .chain(
+            rest.iter()
+                .rev()
+                .map(|part| part.to_string_lossy().into_owned()),
+        )
+        .collect();
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
+fn lockfile_refused(stderr: &str) -> bool {
+    stderr.contains("--locked was passed")
 }
 
 fn stale_lockfile(root: &Path, lock: &Path) -> Found {
@@ -237,7 +262,7 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Path, fix: bool) -> Result<Vec<
     }
     if locked
         && !output.status.success()
-        && String::from_utf8_lossy(&output.stderr).contains("because --locked was passed")
+        && lockfile_refused(&String::from_utf8_lossy(&output.stderr))
     {
         return Ok(vec![stale_lockfile(root, &lock)]);
     }
@@ -329,4 +354,59 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
         );
     }
     Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{lockfile_refused, relative_inside};
+
+    #[test]
+    fn a_target_dir_is_inside_the_root_however_either_path_is_spelled() {
+        let dir = tempfile::tempdir().unwrap();
+        let plain = dir.path().to_path_buf();
+        let canonical = dunce::canonicalize(&plain).unwrap();
+        std::fs::create_dir_all(plain.join("helper")).unwrap();
+        let wanted = Some("helper/target".to_owned());
+        assert_eq!(
+            relative_inside(&plain, &canonical.join("helper").join("target")),
+            wanted
+        );
+        assert_eq!(
+            relative_inside(&canonical, &plain.join("helper").join("target")),
+            wanted
+        );
+        assert_eq!(
+            relative_inside(&plain, &plain.join("helper").join("target")),
+            wanted
+        );
+        assert_eq!(
+            relative_inside(&plain, &plain.join("target")),
+            Some("target".to_owned())
+        );
+        if let Ok(verbatim) = std::fs::canonicalize(&plain) {
+            assert_eq!(
+                relative_inside(&verbatim, &plain.join("helper").join("target")),
+                wanted
+            );
+        }
+        let outside = tempfile::tempdir().unwrap();
+        assert_eq!(
+            relative_inside(&plain, &outside.path().join("target")),
+            None
+        );
+        assert_eq!(relative_inside(&plain, &plain), None);
+    }
+
+    #[test]
+    fn a_refused_lockfile_update_is_seen_in_old_and_new_cargo_wording() {
+        assert!(lockfile_refused(
+            "error: the lock file /repo/Cargo.lock needs to be updated but --locked was passed to prevent this\nIf you want to try to generate the lock file without accessing the network, remove the --locked flag and use --offline instead."
+        ));
+        assert!(lockfile_refused(
+            "error: cannot update the lock file /repo/Cargo.lock because --locked was passed to prevent this\nhelp: to generate the lock file without accessing the network, remove the --locked flag and use --offline instead."
+        ));
+        assert!(!lockfile_refused(
+            "error: could not compile `demo` (lib) due to 1 previous error"
+        ));
+    }
 }
