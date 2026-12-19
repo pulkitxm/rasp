@@ -47,6 +47,12 @@ export const installOptions: InstallOption[] = [
     command: 'docker run --rm -v "$PWD:/work" pulkitxm/rasp',
   },
   {
+    id: "pacman",
+    label: "pacman",
+    command:
+      "curl -fsSLO https://github.com/pulkitxm/rasp/releases/latest/download/rasp-x86_64.pkg.tar.zst && sudo pacman -U rasp-x86_64.pkg.tar.zst",
+  },
+  {
     id: "winget",
     label: "WinGet",
     command: "winget install Pulkitxm.Rasp",
