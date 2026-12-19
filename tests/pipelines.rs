@@ -163,6 +163,34 @@ fn runs_dependencies_first_and_caches_by_content() {
     assert!(!root.join(".rasp/cache").exists(), "cache removed");
 }
 
+#[cfg(unix)]
+#[test]
+fn symlinked_inputs_hash_by_their_target() {
+    let dir = repo();
+    let root = dir.path();
+    write(
+        root,
+        "rasp.toml",
+        "[tasks.list]\nrun = \"echo listed\"\ninputs = [\"src/**\"]\n",
+    );
+    write(root, "pkg/brew/rasp.rb", "class Rasp; end\n");
+    write(root, "pkg/scoop/rasp.json", "{}\n");
+    write(root, "src/main.txt", "main\n");
+    std::os::unix::fs::symlink("../pkg/brew", root.join("src/Formula")).unwrap();
+    std::os::unix::fs::symlink("missing.txt", root.join("src/dangling")).unwrap();
+    let first = ok(root, &["run", "list"]);
+    assert!(!line_for(&first, "list").contains("cached"), "{first}");
+    let second = ok(root, &["run", "list"]);
+    assert!(line_for(&second, "list").contains("cached"), "{second}");
+    std::fs::remove_file(root.join("src/Formula")).unwrap();
+    std::os::unix::fs::symlink("../pkg/scoop", root.join("src/Formula")).unwrap();
+    let retargeted = ok(root, &["run", "list"]);
+    assert!(
+        !line_for(&retargeted, "list").contains("cached"),
+        "{retargeted}"
+    );
+}
+
 #[test]
 fn plan_prints_the_graph_and_cache_state() {
     let dir = repo();

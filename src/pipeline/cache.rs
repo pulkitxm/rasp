@@ -103,8 +103,11 @@ pub(crate) fn hash_inputs(
     let digests: Vec<Result<(String, String)>> = files
         .par_iter()
         .map(|(relative, path)| {
-            let bytes =
-                std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
+            let bytes = match std::fs::read_link(path) {
+                Ok(target) => format!("symlink {}", target.to_string_lossy()).into_bytes(),
+                Err(_) => std::fs::read(path)
+                    .with_context(|| format!("cannot read {}", path.display()))?,
+            };
             Ok((relative.clone(), hex(&Sha256::digest(&bytes))))
         })
         .collect();
