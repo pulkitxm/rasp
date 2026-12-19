@@ -23,12 +23,14 @@ pub(crate) struct Invocation {
 pub(crate) struct Formattable {
     pub(crate) files: Vec<PathBuf>,
     pub(crate) too_deep: Vec<PathBuf>,
+    pub(crate) not_utf8: Vec<PathBuf>,
 }
 
-pub(crate) const fn formattable(_: &[OsString], _: &[String]) -> Result<Formattable> {
+pub(crate) const fn formattable(_: &Path, _: &[OsString], _: &[String]) -> Result<Formattable> {
     Ok(Formattable {
         files: Vec::new(),
         too_deep: Vec::new(),
+        not_utf8: Vec::new(),
     })
 }
 
