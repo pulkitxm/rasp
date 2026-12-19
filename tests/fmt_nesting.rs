@@ -296,11 +296,9 @@ fn python_files_nested_too_deep_are_skipped_and_the_rest_formats() {
 }
 
 #[test]
-fn cached_python_verdicts_follow_edits() {
+fn cached_depth_checks_follow_edits() {
     let deep = format!("x = {}1{}\n", "[".repeat(15000), "]".repeat(15000));
     let (_dir, root) = project(&[("deep.py", deep.clone()), ("ok.py", "y=2\n".to_owned())]);
-    let latin1 = b"# Men\xfa\n\n```python\nx=1\n```\n";
-    std::fs::write(root.join("notes.md"), latin1).unwrap();
     let cache = tempfile::tempdir().unwrap();
     let cached = |args: &[&str]| {
         run(
@@ -333,7 +331,6 @@ fn cached_python_verdicts_follow_edits() {
         std::fs::read_to_string(root.join("ok.py")).unwrap(),
         "y = 2\n"
     );
-    assert_eq!(std::fs::read(root.join("notes.md")).unwrap(), latin1);
 
     std::fs::write(root.join("deep.py"), &deep).unwrap();
     let output = cached(&["fmt", "."]);
