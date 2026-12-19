@@ -178,10 +178,17 @@ fn symlinked_inputs_hash_by_their_target() {
     write(root, "src/main.txt", "main\n");
     std::os::unix::fs::symlink("../pkg/brew", root.join("src/Formula")).unwrap();
     std::os::unix::fs::symlink("missing.txt", root.join("src/dangling")).unwrap();
+    write(root, "shared/config.json", "{\"level\": 1}\n");
+    std::os::unix::fs::symlink("../shared/config.json", root.join("src/config.json")).unwrap();
     let first = ok(root, &["run", "list"]);
     assert!(!line_for(&first, "list").contains("cached"), "{first}");
     let second = ok(root, &["run", "list"]);
     assert!(line_for(&second, "list").contains("cached"), "{second}");
+    write(root, "shared/config.json", "{\"level\": 2}\n");
+    let edited = ok(root, &["run", "list"]);
+    assert!(!line_for(&edited, "list").contains("cached"), "{edited}");
+    let again = ok(root, &["run", "list"]);
+    assert!(line_for(&again, "list").contains("cached"), "{again}");
     std::fs::remove_file(root.join("src/Formula")).unwrap();
     std::os::unix::fs::symlink("../pkg/scoop", root.join("src/Formula")).unwrap();
     let retargeted = ok(root, &["run", "list"]);
