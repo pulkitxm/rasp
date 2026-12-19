@@ -179,7 +179,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
                 }
                 AstNodes::TSTypeAssertion(_)
                 | AstNodes::TSTupleType(_)
-                | AstNodes::TSTypeParameterInstantiation(_) => false,
+                | AstNodes::TSTypeParameterInstantiation(_)
+                | AstNodes::TSTemplateLiteralType(_) => false,
                 AstNodes::TSConditionalType(_) => !is_conditional_branch,
                 _ => true,
             }
@@ -232,6 +233,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
             }
         });
 
+        let leads_with_line = leading_soft_line_break_or_space && !self.needs_parentheses(f);
+        let follows_bracket =
+            matches!(union_type_at_top.parent(), AstNodes::TSIndexedAccessType(_));
         let format_inner_content = format_with(|f| {
             let only_type = union_type_at_top.types.len() == 1;
             let has_own_line_comment = comment_info.has_own_line_comment
@@ -255,8 +259,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
                 [
                     breaks_before_comments.then(soft_line_break),
                     FormatLeadingComments::Comments(before_pipe_comments),
-                    (leading_soft_line_break_or_space && !self.needs_parentheses(f))
-                        .then(soft_line_break_or_space),
+                    (leads_with_line && follows_bracket).then(soft_line_break),
+                    (leads_with_line && !follows_bracket).then(soft_line_break_or_space),
                     group(&content)
                 ]
             );

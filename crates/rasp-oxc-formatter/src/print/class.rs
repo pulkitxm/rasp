@@ -243,7 +243,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArenaVec<'a, TSClas
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSClassImplements<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write!(f, [self.expression(), self.type_arguments()]);
+        super::write_heritage_name(&self.expression(), f);
+        write!(f, self.type_arguments());
     }
 }
 
@@ -699,13 +700,11 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClassElementWithSemicolon<'a,
             // which the comment-move boundary `content_end` stops short of.
             let verbatim_end = self
                 .content_end(f)
+                .filter(|_| is_property)
                 .map(|end| f.comments().end_including_source_parens(end, span.end));
             let terminator = format_with(|f| {
                 if needs_semi {
                     write!(f, ";");
-                } else if !is_property {
-                    // A bodyless method / index signature: the formatter's `;`, per `semi`
-                    OptionalSemicolon.fmt(f);
                 }
             });
             write_suppressed_content(span, verbatim_end, terminator, f);

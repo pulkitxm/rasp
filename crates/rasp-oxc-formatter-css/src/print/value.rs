@@ -29,7 +29,7 @@ use oxc_css_parser::{
 use oxc_formatter_core::{
     SourceText, arena_cow_str,
     builders::{
-        empty_line, group, hard_line_break, if_group_breaks, indent, soft_block_indent,
+        dedent, empty_line, group, hard_line_break, if_group_breaks, indent, soft_block_indent,
         soft_line_break, soft_line_break_or_space, space, text, token,
     },
     format_args,
@@ -679,19 +679,28 @@ pub(super) fn write_declaration_value<'a>(
     let has_comments =
         f.context().comments().iter_before(value_end).any(|c| c.span.start >= value_start);
     let force_hard_line = !ctx.decl_prop.is_some_and(|p| p.starts_with("--"))
-        && (groups.iter().any(|(g, _)| comma_group_is_multi(g)) || has_comments);
+        && (groups
+            .iter()
+            .enumerate()
+            .any(|(position, (g, _))| comma_group_is_multi(g, position, f))
+            || has_comments);
 
     write_value_groups(&groups, ctx, force_hard_line, false, f);
 }
 
-/// Does this comma group count as a `value-comma_group` for Prettier's `shouldBreakList`?
-/// Multi-element groups do.
-/// A signed item (`Arial, -apple-system`, `0, -1px`) does not, though postcss-values splits it into an operator + word
-/// past the first position (DIVERGENCES.md#signed-value-resplit).
-pub(super) fn comma_group_is_multi(group: &[ComponentValue<'_>]) -> bool {
-    // Less `~'...'` lexes as TWO postcss-values nodes (`~` word + string),
-    // so it is a real `value-comma_group` in ANY position.
-    group.len() > 1 || matches!(group.first(), Some(ComponentValue::LessEscapedStr(_)))
+pub(super) fn comma_group_is_multi(
+    group: &[ComponentValue<'_>],
+    position: usize,
+    f: &CssFormatter<'_, '_>,
+) -> bool {
+    group.len() > 1
+        || matches!(group.first(), Some(ComponentValue::LessEscapedStr(_)))
+        || (position > 0 && group.first().is_some_and(|value| starts_with_sign(value, f)))
+}
+
+fn starts_with_sign(value: &ComponentValue<'_>, f: &CssFormatter<'_, '_>) -> bool {
+    let text = f.context().source_text().text_for(&to_span(value.span()));
+    text.starts_with('-') && !text.starts_with("--")
 }
 
 /// A group's separator comma:
@@ -978,7 +987,16 @@ pub(super) fn write_value_groups<'a>(
                             4
                         };
                     }
-                    write_comma_group(group_values, gctx, f);
+                    if group_values.len() == 1 {
+                        write!(
+                            f,
+                            indent(&format_with(|f: &mut CssFormatter<'_, 'a>| {
+                                write_comma_group(group_values, gctx, f);
+                            }))
+                        );
+                    } else {
+                        write_comma_group(group_values, gctx, f);
+                    }
                 }
                 if !is_last {
                     write_group_comma(comma, f);
@@ -1964,6 +1982,18 @@ pub(super) fn write_component_value<'a>(
                 write_component_value(&kw.value, ctx, f);
                 return;
             }
+            if ctx.map_break && scss::leads_with_paren_block(&kw.value) {
+                let name_span = to_span(kw.name.span());
+                write!(f, text(source.text_for(&name_span)));
+                write_colon(kw.colon_span.start, f);
+                write!(f, " ");
+                flush_value_comments(kw.value.span().start, f);
+                let value = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                    write_component_value(&kw.value, ctx, f);
+                });
+                write!(f, dedent(&value));
+                return;
+            }
             // Only a value that IS the paren group is a map item;
             // a paren nested in a math expression (`$foo: 2 * ($bar + $baz)`) never breaks (Prettier #18530).
             let ctx = ValueContext { paren_break: false, ..ctx };
@@ -2115,12 +2145,15 @@ fn write_sass_binary<'a>(
                 }
             }
             let run = &parts[i..=run_end];
+            let logical_op = run[run.len() - 1].1.filter(|op| {
+                matches!(op.kind, SassBinaryOperatorKind::And | SassBinaryOperatorKind::Or)
+            });
             let content = format_with(move |f: &mut CssFormatter<'_, 'a>| {
                 for (j, (operand, op)) in run.iter().enumerate() {
                     // A comment between the operands and operators stays there
                     flush_value_comments(operand.span().start, f);
                     write_component_value(operand, ctx, f);
-                    if let Some(op) = op {
+                    if let Some(op) = op.filter(|_| j + 1 < run.len() || logical_op.is_none()) {
                         let op_span = to_span(op.span);
                         let operand_end = operand.span().end;
                         let next_start = run.get(j + 1).map(|(next, _)| next.span().start);
@@ -2157,10 +2190,22 @@ fn write_sass_binary<'a>(
             });
             // Media feature values (`ValueContext::no_break`) are flat text and never break
             // (Prettier's `media-value`).
-            if ctx.no_break {
-                filler.entry(&text(" "), &content);
-            } else {
-                filler.entry(&soft_line_break_or_space(), &content);
+            let separator = format_with(|f: &mut CssFormatter<'_, 'a>| {
+                if ctx.no_break {
+                    write!(f, text(" "));
+                } else {
+                    write!(f, soft_line_break_or_space());
+                }
+            });
+            filler.entry(&separator, &content);
+            if let Some(op) = logical_op {
+                let op_span = to_span(op.span);
+                filler.entry(
+                    &separator,
+                    &format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                        write_text_with_leading_comments(op_span, f);
+                    }),
+                );
             }
             i = run_end + 1;
         }
@@ -2532,8 +2577,11 @@ pub(super) fn write_function<'a>(
                     write!(f, soft_line_break_or_space());
                 }
             }
-            let arg_ctx =
-                ValueContext { paren_break: first_arg_is_kw && is_kw_arg(group_values), ..ctx };
+            let arg_ctx = ValueContext {
+                paren_break: first_arg_is_kw && is_kw_arg(group_values),
+                map_break: ctx.decl_prop == Some("$") || !is_compound_argument(group_values),
+                ..ctx
+            };
             write_comma_group(group_values, arg_ctx, f);
             // `has_trailing_comma`: the kept `var(--x /* c */,)` comma counts too
             if i + 1 < groups_ref.len() || has_trailing_comma {
@@ -2674,4 +2722,13 @@ pub(super) fn write_url<'a>(url: &Url<'a>, f: &mut CssFormatter<'_, 'a>) {
         }
     }
     write!(f, ")");
+}
+
+pub(super) fn is_compound_argument(values: &[ComponentValue<'_>]) -> bool {
+    match values {
+        [ComponentValue::SassList(list)] => list.comma_spans.is_none(),
+        [ComponentValue::SassBinaryExpression(_)] => true,
+        [_] => false,
+        _ => true,
+    }
 }

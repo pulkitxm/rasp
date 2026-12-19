@@ -13,7 +13,7 @@ const guide: CommandGuide = {
             rows: [
               ["Filled by", "`rasp run`, for every task that passes", "`rasp check`, `rasp spell`, `rasp fmt` and `rasp i18n check`, per file"],
               ["Location", "`.rasp/cache` in the project root", "`rasp/results/<project>` in your user cache directory, such as `~/.cache/rasp/results/a11c237b94b741d1`"],
-              ["Holds", "Each run's log, findings and output files, under its cache key", "One file per tool, such as `check.bin`, with the results for each file rasp has seen"],
+              ["Holds", "Each run's log, findings and output files, under its cache key", "One folder per tool, such as `check`, with the results for each file rasp has seen split into up to 256 shard files"],
               ["Pruned", "Never; clean it yourself", "Results unused for 30 days are dropped when the tool next saves"],
               ["Turned off by", "`rasp run --no-cache`", "`RASP_NO_CACHE=1`"],
             ],
@@ -71,7 +71,7 @@ const guide: CommandGuide = {
       blocks: [
         {
           defs: [
-            ["`RASP_CACHE_DIR`", "Moves both caches. The task cache uses the directory itself and the result cache its `results` subdirectory, with one directory per project. A relative value is resolved from the project root, a cache directory inside the project gets a `.gitignore` with `*` and is never checked, and `rasp cache clean` reports the shared directory on one line. Cleaning one never deletes the other."],
+            ["`RASP_CACHE_DIR`", "Moves both caches. The task cache uses the directory itself and the result cache its `results` subdirectory, with one directory per project. A relative value is resolved from the project root, a cache directory inside the project gets a `.gitignore` with `*` and is never checked, and `rasp cache clean` reports the shared directory on one line. Projects that share the directory also share its task cache: `rasp cache clean` in one of them keeps the others' file results but deletes every project's task results, so their next `rasp run` starts uncached."],
             ["`RASP_NO_CACHE`", "Any value other than empty or `0` turns the per-file result cache off for that command."],
           ],
         },
