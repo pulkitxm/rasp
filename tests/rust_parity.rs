@@ -323,7 +323,7 @@ fn lint_leaves_the_tree_alone_and_says_a_lockfile_is_out_of_date() {
         .args(["lint", "--output-format", "json", "."])
         .current_dir(&root)
         .env("CARGO_BUILD_JOBS", "1")
-        .env("XDG_CACHE_HOME", cache.path())
+        .env("RASP_CACHE_DIR", cache.path())
         .env_remove("CARGO_TARGET_DIR")
         .env_remove("GITHUB_ACTIONS")
         .output()
@@ -351,9 +351,8 @@ fn rasp_cached(root: &Path, cache: &Path, args: &[&str]) -> std::process::Output
         .args(args)
         .current_dir(root)
         .env("CARGO_BUILD_JOBS", "1")
-        .env("XDG_CACHE_HOME", cache)
+        .env("RASP_CACHE_DIR", cache)
         .env_remove("CARGO_TARGET_DIR")
-        .env_remove("RASP_CACHE_DIR")
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap()
@@ -366,7 +365,7 @@ fn cache_clean_removes_the_cargo_builds_lint_made() {
     }
     let (_dir, root) = project_with("builds", STALE_FILES);
     let cache = tempfile::tempdir().unwrap();
-    let builds = cache.path().join("rasp").join("cargo-target");
+    let builds = cache.path().join("cargo-target");
     let stats = |root: &Path| -> serde_json::Value {
         serde_json::from_slice(
             &rasp_cached(root, cache.path(), &["cache", "stats", "--json"]).stdout,
