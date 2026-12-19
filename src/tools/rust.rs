@@ -4,7 +4,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use anyhow::{Context as _, Result, bail};
+use etcetera::BaseStrategy as _;
 use serde::Deserialize;
+use sha2::{Digest as _, Sha256};
 
 use super::Found;
 use crate::diagnostic::Severity;
@@ -149,7 +151,65 @@ struct Span {
     column_end: usize,
 }
 
+fn ignored(root: &Path, path: &Path) -> bool {
+    Command::new("git")
+        .arg("check-ignore")
+        .arg("-q")
+        .arg(path)
+        .current_dir(root)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+#[derive(Deserialize)]
+struct Metadata {
+    target_directory: PathBuf,
+}
+
+fn private_target(cargo: &Path, root: &Path, workspace: &Path) -> Option<PathBuf> {
+    if std::env::var_os("CARGO_TARGET_DIR").is_some() || workspace.join("target").exists() {
+        return None;
+    }
+    let output = Command::new(cargo)
+        .args(["metadata", "--no-deps", "--format-version", "1"])
+        .current_dir(workspace)
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    let target = serde_json::from_slice::<Metadata>(&output.stdout)
+        .ok()?
+        .target_directory;
+    let mut marked = target.clone().into_os_string();
+    marked.push("/");
+    if !target.starts_with(root) || target.exists() || ignored(root, Path::new(&marked)) {
+        return None;
+    }
+    let digest = Sha256::digest(workspace.to_string_lossy().as_bytes());
+    let key = crate::output::hex(digest.get(..8)?);
+    let base = etcetera::choose_base_strategy().ok()?;
+    Some(base.cache_dir().join("rasp").join("cargo-target").join(key))
+}
+
+fn stale_lockfile(root: &Path, lock: &Path) -> Found {
+    Found {
+        rule: "cargo/lockfile".to_owned(),
+        severity: Severity::Error,
+        path: crate::engine::relative(root, lock),
+        line: 1,
+        column: 1,
+        end_line: 1,
+        end_column: 1,
+        message: "Cargo.lock is out of date with Cargo.toml, so rasp did not lint this workspace; run `cargo update --workspace` here and commit the lockfile".to_owned(),
+        fixes: Vec::new(),
+    }
+}
+
 fn clippy(cargo: &Path, root: &Path, workspace: &Path, fix: bool) -> Result<Vec<Found>> {
+    let lock = workspace.join("Cargo.lock");
+    let had_lock = lock.is_file();
+    let locked = had_lock && !ignored(root, &lock);
     let mut command = Command::new(cargo);
     _ = command
         .arg("clippy")
@@ -160,12 +220,27 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Path, fix: bool) -> Result<Vec<
             "--message-format=json",
         ])
         .current_dir(workspace);
+    if locked {
+        _ = command.arg("--locked");
+    }
+    if let Some(target) = private_target(cargo, root, workspace) {
+        _ = command.arg("--target-dir").arg(target);
+    }
     if fix {
         _ = command.args(["--fix", "--allow-dirty", "--allow-staged", "--allow-no-vcs"]);
     }
     let output = command
         .output()
         .with_context(|| format!("cannot run {}", cargo.display()))?;
+    if !had_lock && lock.is_file() && !ignored(root, &lock) {
+        drop(std::fs::remove_file(&lock));
+    }
+    if locked
+        && !output.status.success()
+        && String::from_utf8_lossy(&output.stderr).contains("because --locked was passed")
+    {
+        return Ok(vec![stale_lockfile(root, &lock)]);
+    }
     let mut found = Vec::new();
     let mut seen = BTreeSet::new();
     for line in String::from_utf8_lossy(&output.stdout).lines() {
@@ -250,7 +325,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
         found.extend(
             clippy(&cargo, root, &workspace, false)?
                 .into_iter()
-                .filter(|item| wanted.contains(&item.path)),
+                .filter(|item| item.rule == "cargo/lockfile" || wanted.contains(&item.path)),
         );
     }
     Ok(found)
