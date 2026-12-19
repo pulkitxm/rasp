@@ -196,7 +196,7 @@ fn a_missing_path_fails_before_any_linter_reports() {
     let dir = project();
     for args in [
         &["--select", "E,F,I", "missing"][..],
-        &["-D", "correctness", "missing"][..],
+        &["--fix", "missing"][..],
         &["main.py", "missing"][..],
     ] {
         let (text, code) = run(dir.path(), "lint", args);
