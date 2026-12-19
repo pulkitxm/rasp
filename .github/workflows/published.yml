@@ -92,7 +92,8 @@ jobs:
           - route: pacman package on Arch Linux
             image: archlinux:latest
             script: |
-              pacman -U --noconfirm "https://github.com/pulkitxm/rasp/releases/download/v$VERSION/rasp-x86_64.pkg.tar.zst" >/dev/null
+              curl -fsSLo /tmp/rasp-x86_64.pkg.tar.zst "https://github.com/pulkitxm/rasp/releases/download/v$VERSION/rasp-x86_64.pkg.tar.zst"
+              pacman -U --noconfirm /tmp/rasp-x86_64.pkg.tar.zst >/dev/null
           - route: AUR on Arch Linux
             image: archlinux:latest
             probe: curl -gfsS 'https://aur.archlinux.org/rpc/v5/info?arg[]=rasp-bin' | grep -q '"resultcount":1'
@@ -120,7 +121,7 @@ jobs:
             image: node:24-slim
             script: |
               npm i -g --silent pnpm
-              export PNPM_HOME=/root/.pnpm PATH="/root/.pnpm:$PATH"
+              export PNPM_HOME=/root/.pnpm PATH="/root/.pnpm/bin:/root/.pnpm:$PATH"
               pnpm add -g @pulkitxm/rasp >/dev/null
           - route: yarn
             image: node:24-slim
