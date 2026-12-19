@@ -339,6 +339,9 @@ fn cache_clean(all: bool) -> Result<ExitCode> {
             None => writeln!(out, "no file results cached")?,
         }
     }
+    if let Some(dir) = cleaned.cargo {
+        writeln!(out, "removed cargo builds in {}", dir.display())?;
+    }
     if cleaned.stale > 0 {
         writeln!(out, "removed results of {}", gone_projects(cleaned.stale))?;
     }
@@ -375,6 +378,7 @@ fn cache_stats(all: bool, json: bool) -> Result<ExitCode> {
                 "entries": stats.entries,
                 "bytes": stats.bytes,
                 "tools": tools,
+                "cargo_builds": { "count": stats.cargo_builds, "bytes": stats.cargo_bytes },
                 "stale_repos": stats.stale,
             }),
         )?;
@@ -396,6 +400,19 @@ fn cache_stats(all: bool, json: bool) -> Result<ExitCode> {
         stats.entries,
         human_bytes(stats.bytes)
     )?;
+    if stats.cargo_builds > 0 {
+        writeln!(
+            out,
+            "cargo     {} {}, {}, removed by rasp cache clean",
+            stats.cargo_builds,
+            if stats.cargo_builds == 1 {
+                "build"
+            } else {
+                "builds"
+            },
+            human_bytes(stats.cargo_bytes)
+        )?;
+    }
     if stats.stale > 0 {
         writeln!(
             out,
@@ -1260,11 +1277,11 @@ fn python_only(
 
 fn without_too_deep(
     invocation: python::Invocation,
-    config: &config::Config,
+    prepared: &Prepared,
     level: LogLevel,
 ) -> Result<(Option<python::Invocation>, u8, PythonFiles)> {
-    let overrides = python::overrides(config);
-    let found = python::formattable(&invocation.user_args, &overrides)?;
+    let overrides = python::overrides(&prepared.config);
+    let found = python::formattable(&prepared.root, &invocation.user_args, &overrides)?;
     let counted = PythonFiles {
         formattable: found.files.len(),
         too_deep: found.too_deep.len(),
@@ -1395,8 +1412,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         if invocation.stdin {
             codes.push(python::run(invocation)?);
         } else {
-            let (invocation, code, files) =
-                without_too_deep(invocation, &prepared.config, flags.level())?;
+            let (invocation, code, files) = without_too_deep(invocation, &prepared, flags.level())?;
             codes.push(code);
             let summarized = native && !flags.diff;
             let captured = match invocation {
