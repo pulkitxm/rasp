@@ -11,6 +11,7 @@ on:
       - "packaging/nfpm.yaml"
       - "packaging/rasp.repo"
       - "scripts/build-repos.sh"
+      - "scripts/sign-arch.sh"
       - "scripts/sign-packages.sh"
       - "scripts/test-repos.sh"
   workflow_run:
@@ -114,8 +115,12 @@ jobs:
           scripts/build-repos.sh packages "$RUNNER_TEMP/local" http://127.0.0.1:8765 "$TAG" >/dev/null
       - name: Install from each repository
         env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
           VERSION: ${{ steps.release.outputs.version }}
         run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern rasp-x86_64.pkg.tar.zst --dir "$RUNNER_TEMP/local/arch"
+          scripts/sign-arch.sh "$RUNNER_TEMP/local/arch"
           (cd "$RUNNER_TEMP/local" && nohup python3 -m http.server 8765 >/dev/null 2>&1 &)
           sleep 1
           scripts/test-repos.sh http://127.0.0.1:8765 "$VERSION"

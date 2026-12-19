@@ -29,3 +29,9 @@ run opensuse/leap:15.6 "zypper -q --non-interactive modifyrepo --disable --all &
 run alpine:latest "wget -qO /etc/apk/keys/rasp.rsa.pub $base/apk/rasp.rsa.pub
 echo $base/apk >>/etc/apk/repositories
 apk add -q rasp"
+
+run archlinux:latest "curl -fsSL $base/apt/rasp.asc -o /tmp/rasp.asc
+pacman-key --init >/dev/null 2>&1
+pacman-key --add /tmp/rasp.asc >/dev/null 2>&1
+pacman-key --lsign-key \"\$(gpg --with-colons --show-keys /tmp/rasp.asc | awk -F: '\$1 == \"fpr\" { print \$10; exit }')\" >/dev/null 2>&1
+pacman -U --noconfirm $base/arch/rasp-x86_64.pkg.tar.zst >/dev/null"
