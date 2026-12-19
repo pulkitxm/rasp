@@ -11,7 +11,7 @@ for dsc in "$sources"/*.dsc; do
   echo "== ubuntu:$number $(basename "$dsc")"
   docker run --rm --platform linux/amd64 -v "$sources:/sources:ro" "ubuntu:$number" sh -euc "
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq && apt-get install -y -qq --no-install-recommends debhelper dpkg-dev >/dev/null
+apt-get update -qq && apt-get install -y -qq --no-install-recommends build-essential debhelper dpkg-dev >/dev/null
 cd /tmp && dpkg-source -x /sources/$(basename "$dsc") build >/dev/null
 cd build && dpkg-buildpackage -b -us -uc >/dev/null
 apt-get install -y -qq /tmp/rasp_*.deb >/dev/null
