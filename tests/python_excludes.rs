@@ -130,3 +130,102 @@ fn fmt_writes_only_the_files_rasp_keeps() {
         assert_eq!(read(untouched), "import os\nx=1\n", "{untouched}");
     }
 }
+
+fn reported(text: &str) -> Vec<String> {
+    let mut found: Vec<String> = text
+        .lines()
+        .filter_map(|line| {
+            line.strip_prefix(" --> ")
+                .map(|rest| rest.split(':').next().unwrap_or(rest))
+                .or_else(|| {
+                    line.strip_prefix("would reformat ")
+                        .and_then(|rest| rest.split("  ").next())
+                })
+        })
+        .map(str::to_owned)
+        .collect();
+    found.sort();
+    found
+}
+
+#[test]
+fn python_and_javascript_skip_the_same_exclude_patterns() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(
+        root.join("rasp.toml"),
+        "[files]\nexclude = [\"slashdir/\", \"starstar/**\", \"*.gen.*\", \"src/*.*\", \"legacy\", \"/lead\", \"./deep/x/only.*\"]\n",
+    )
+    .unwrap();
+    let stems = [
+        "slashdir/a",
+        "starstar/a",
+        "deep/x/b.gen",
+        "src/top",
+        "src/a/nested",
+        "legacy/l",
+        "keep",
+        "lead/a",
+        "deep/x/only",
+        "deep/x/other",
+    ];
+    for stem in stems {
+        let path = root.join(stem);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(root.join(format!("{stem}.py")), "x=1\n").unwrap();
+        std::fs::write(root.join(format!("{stem}.js")), "const a = [1,2]\n").unwrap();
+    }
+    let (text, code) = rasp(root, &["fmt", "--check"]);
+    assert_eq!(code, Some(1), "{text}");
+    let found = reported(&text);
+    let python: Vec<&str> = found
+        .iter()
+        .filter_map(|file| file.strip_suffix(".py"))
+        .collect();
+    let javascript: Vec<&str> = found
+        .iter()
+        .filter_map(|file| file.strip_suffix(".js"))
+        .collect();
+    assert_eq!(python, javascript, "{text}");
+    assert_eq!(
+        python,
+        ["deep/x/other", "keep", "lead/a", "legacy/l", "slashdir/a"],
+        "{text}"
+    );
+}
+
+#[test]
+fn thousands_of_excluded_files_stay_out_of_ruff() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(
+        root.join("rasp.toml"),
+        "[files]\nexclude = [\"vendor/**\", \"**/*_pb2.py\"]\n",
+    )
+    .unwrap();
+    std::fs::write(root.join(".raspignore"), "*_gen.py\n").unwrap();
+    for package in 0..20 {
+        let vendor = root.join(format!("vendor/pkg{package}"));
+        let proto = root.join(format!("app/proto{package}"));
+        std::fs::create_dir_all(&vendor).unwrap();
+        std::fs::create_dir_all(&proto).unwrap();
+        for file in 0..100 {
+            std::fs::write(vendor.join(format!("m{file}.py")), "x=1\n").unwrap();
+            std::fs::write(proto.join(format!("m{file}_pb2.py")), "x=1\n").unwrap();
+            std::fs::write(proto.join(format!("m{file}_gen.py")), "x=1\n").unwrap();
+        }
+        std::fs::write(proto.join("kept.py"), "import os\nx=1\n").unwrap();
+    }
+    let (text, code) = rasp(root, &["fmt", "--check"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("20 files need formatting"), "{text}");
+    assert!(!text.contains("vendor/"), "{text}");
+    assert!(!text.contains("_pb2"), "{text}");
+    assert!(!text.contains("_gen"), "{text}");
+    let (text, code) = rasp(root, &["lint"]);
+    assert_eq!(code, Some(1), "{text}");
+    assert_eq!(text.matches("F401").count(), 20, "{text}");
+    assert!(!text.contains("vendor/"), "{text}");
+    assert!(!text.contains("_pb2"), "{text}");
+    assert!(!text.contains("_gen"), "{text}");
+}
