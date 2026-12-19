@@ -359,6 +359,47 @@ pub(crate) fn is_excluded_dir(dir: &Path) -> bool {
 }
 
 pub(crate) fn walk(starts: &[PathBuf], include_hidden: bool) -> Vec<WalkEntry> {
+    walk_with(starts, include_hidden, true)
+}
+
+pub(crate) fn excluded(root: &Path, config: &Config) -> Result<Vec<PathBuf>> {
+    let excludes = config::globset(&config.files.exclude)?;
+    let start = [root.to_path_buf()];
+    let kept: HashSet<PathBuf> = walk_with(&start, true, true)
+        .into_iter()
+        .filter(|entry| entry.is_dir || !excludes.is_match(relative(root, &entry.path)))
+        .map(|entry| entry.path)
+        .collect();
+    let dropped: Vec<WalkEntry> = walk_with(&start, true, false)
+        .into_iter()
+        .filter(|entry| !kept.contains(&entry.path))
+        .filter(|entry| entry.is_dir || python_like(&entry.path))
+        .collect();
+    let dirs: HashSet<&Path> = dropped
+        .iter()
+        .filter(|entry| entry.is_dir)
+        .map(|entry| entry.path.as_path())
+        .collect();
+    let mut top: Vec<PathBuf> = dropped
+        .iter()
+        .filter(|entry| {
+            entry
+                .path
+                .parent()
+                .is_none_or(|parent| !dirs.contains(parent))
+        })
+        .map(|entry| entry.path.clone())
+        .collect();
+    top.sort_unstable();
+    Ok(top)
+}
+
+fn python_like(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| matches!(ext.to_str(), Some("py" | "pyi" | "pyw" | "ipynb")))
+}
+
+fn walk_with(starts: &[PathBuf], include_hidden: bool, raspignore: bool) -> Vec<WalkEntry> {
     let found = Mutex::new(Vec::new());
     for start in starts {
         if start.is_file() {
@@ -370,9 +411,12 @@ pub(crate) fn walk(starts: &[PathBuf], include_hidden: bool) -> Vec<WalkEntry> {
             }
             continue;
         }
-        let walker = ignore::WalkBuilder::new(start)
+        let mut builder = ignore::WalkBuilder::new(start);
+        if raspignore {
+            _ = builder.add_custom_ignore_filename(".raspignore");
+        }
+        let walker = builder
             .hidden(!include_hidden)
-            .add_custom_ignore_filename(".raspignore")
             .git_global(false)
             .require_git(false)
             .filter_entry(|entry| {
