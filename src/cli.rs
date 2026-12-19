@@ -644,6 +644,7 @@ struct Prepared {
     paths: Vec<PathBuf>,
     only: Option<HashSet<PathBuf>>,
     invocation: Option<python::Invocation>,
+    ruff_args: Vec<OsString>,
 }
 
 #[derive(Debug)]
@@ -685,6 +686,7 @@ fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -
         config,
         overrides,
     } = setup;
+    let ruff_args = extras.rest.clone();
     let paths = if first.stdin {
         Vec::new()
     } else {
@@ -733,6 +735,7 @@ fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -
         paths,
         only,
         invocation,
+        ruff_args,
     })
 }
 
@@ -1234,29 +1237,20 @@ fn python_only(
     Some(python::parse(mode, &args, overrides).unwrap_or_else(|error| error.exit()))
 }
 
-fn without_unformattable(
+fn without_too_deep(
     invocation: python::Invocation,
-    prepared: &Prepared,
+    config: &config::Config,
     level: LogLevel,
 ) -> Result<(Option<python::Invocation>, u8, PythonFiles)> {
-    let overrides = python::overrides(&prepared.config);
-    let found = python::formattable(&prepared.root, &invocation.user_args, &overrides)?;
+    let overrides = python::overrides(config);
+    let found = python::formattable(&invocation.user_args, &overrides)?;
     let counted = PythonFiles {
         formattable: found.files.len(),
         too_deep: found.too_deep.len(),
     };
     if found.too_deep.is_empty() {
-        if found.files.is_empty() {
-            return Ok((None, 0, counted));
-        }
-        let invocation = python::exclude(
-            invocation,
-            &found.not_utf8,
-            &std::env::current_dir()?.canonicalize()?,
-            &overrides,
-        )
-        .unwrap_or_else(|error| error.exit());
-        return Ok((Some(invocation), 0, counted));
+        let any = !found.files.is_empty();
+        return Ok((any.then_some(invocation), 0, counted));
     }
     if level >= LogLevel::Error {
         let cwd = std::env::current_dir()?;
@@ -1356,6 +1350,17 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
             None => 0,
         }));
     }
+    let stdin = flags.stdin_filepath.is_some()
+        || prepared
+            .invocation
+            .as_ref()
+            .is_some_and(|invocation| invocation.stdin);
+    let blocks = if stdin {
+        python::Blocks::default()
+    } else {
+        python::markdown_blocks(&prepared.ruff_args, &python::overrides(&prepared.config))
+            .unwrap_or_default()
+    };
     let range = flags.span()?;
     let mut codes = Vec::new();
     let mut native = true;
@@ -1364,11 +1369,13 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         && let Some(invocation) = python_targets(invocation, &flags, &rest, &prepared.config)
     {
         native = !invocation.stdin && invocation.range.is_none();
+        let invocation = python::without_markdown(invocation, &python::overrides(&prepared.config))
+            .unwrap_or_else(|error| error.exit());
         if invocation.stdin {
             codes.push(python::run(invocation)?);
         } else {
             let (invocation, code, files) =
-                without_unformattable(invocation, &prepared, flags.level())?;
+                without_too_deep(invocation, &prepared.config, flags.level())?;
             codes.push(code);
             let summarized = native && !flags.diff;
             let captured = match invocation {
@@ -1395,7 +1402,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         }
     }
     if native {
-        codes.push(format_web(&prepared, &flags, range, ruff.as_ref())?);
+        codes.push(format_web(&prepared, &flags, range, ruff.as_ref(), blocks)?);
     } else if let Some(captured) = ruff.as_ref().and_then(|ruff| ruff.captured.as_ref()) {
         captured.print(false)?;
     }
@@ -1407,8 +1414,9 @@ fn format_web(
     flags: &WebFlags,
     range: Option<fmt::Span>,
     ruff: Option<&Ruff>,
+    blocks: python::Blocks,
 ) -> Result<u8> {
-    let native = native_report(prepared, flags, range);
+    let native = native_report(prepared, flags, range, blocks);
     let others = match &native {
         Ok(Native::Report(report)) if report.files > 0 => ruff.and_then(|ruff| ruff.others),
         _ => None,
@@ -1476,6 +1484,7 @@ fn native_report(
     prepared: &Prepared,
     flags: &WebFlags,
     range: Option<fmt::Span>,
+    blocks: python::Blocks,
 ) -> Result<Native> {
     let level = flags.level();
     let discovery = if flags.no_config {
@@ -1511,6 +1520,7 @@ fn native_report(
         diff: flags.diff,
         range,
         trace: level >= LogLevel::Debug,
+        python_blocks: blocks,
     };
     let request = Request {
         root: &prepared.root,
