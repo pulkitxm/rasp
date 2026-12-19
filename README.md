@@ -25,6 +25,7 @@ rasp walks your repository in parallel and checks, formats, lints and spell chec
 | Windows      | `powershell -c "irm https://rasp.pulkit.page/install.ps1 \| iex"`                                                                         |
 | Node         | `npm i -g @pulkitxm/rasp` (or `bun`, `pnpm`, `yarn`, `deno`)                                                                              |
 | Python       | `uvx --from rasp-cli rasp`, `uv tool install rasp-cli` or `pipx install rasp-cli`                                                         |
+| Rust         | `cargo binstall rasp-cli` or `cargo install rasp-cli --locked`                                                                            |
 | Nix          | `nix profile install github:pulkitxm/rasp`                                                                                                |
 | mise         | `mise use -g github:pulkitxm/rasp`                                                                                                        |
 | Docker       | `docker run --rm -v "$PWD:/work" pulkitxm/rasp`                                                                                           |
