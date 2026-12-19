@@ -117,15 +117,10 @@ pub(crate) fn overrides(config: &Config, root: &Path) -> Result<Vec<String>> {
     if !config.lint.python.is_empty() {
         values.push(ruff_sections(&config.lint.python).to_string());
     }
-    let excluded: toml::Value = crate::engine::excluded(root, config)?
-        .iter()
-        .map(|path| {
-            toml::Value::String(globset::escape(&dunce::simplified(path).to_string_lossy()))
-        })
-        .collect::<Vec<_>>()
-        .into();
-    if excluded.as_array().is_some_and(|paths| !paths.is_empty()) {
-        values.push(toml::Table::from_iter([("extend-exclude".to_owned(), excluded)]).to_string());
+    let excluded = crate::ruff_excludes::globs(root, config)?;
+    if !excluded.is_empty() {
+        let globs = toml::Value::Array(excluded.into_iter().map(toml::Value::String).collect());
+        values.push(toml::Table::from_iter([("extend-exclude".to_owned(), globs)]).to_string());
     }
     Ok(values)
 }
