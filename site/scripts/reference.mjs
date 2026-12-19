@@ -83,9 +83,9 @@ function recordDemo() {
     writeFileSync(resolve(dir, path), content);
   };
   write("README.md", "# shop\n\nA tiny storefront.\n");
-  // rasp-ignore-next-line debug-leftovers
   write(
     "src/greet.ts",
+    // rasp-ignore-next-line debug-leftovers
     'export function greet(name: string) {\n  console.log("hi", name);\n  return `Hello, ${name}`;\n}\n',
   );
   write(
