@@ -452,13 +452,24 @@ pub(crate) fn exclude(
 }
 
 fn exclude_pattern(file: &Path, cwd: &Path) -> Option<String> {
-    let parts: Vec<String> = file
-        .strip_prefix(cwd)
-        .ok()?
+    let parts: Vec<String> = relative_to(file, cwd)?
         .components()
         .map(|part| globset::escape(&part.as_os_str().to_string_lossy()))
         .collect();
     (!parts.is_empty()).then(|| format!("./{}", parts.join("/")))
+}
+
+fn relative_to(file: &Path, cwd: &Path) -> Option<PathBuf> {
+    if let Ok(relative) = dunce::simplified(file).strip_prefix(dunce::simplified(cwd))
+        && relative
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)))
+    {
+        return Some(relative.to_path_buf());
+    }
+    let file = dunce::canonicalize(file).ok()?;
+    let cwd = dunce::canonicalize(cwd).ok()?;
+    file.strip_prefix(cwd).ok().map(Path::to_path_buf)
 }
 
 pub(crate) fn run(invocation: Invocation) -> Result<u8> {
@@ -638,6 +649,45 @@ mod exclude_tests {
             None
         );
         assert_eq!(exclude_pattern(cwd, cwd), None);
+    }
+
+    #[test]
+    fn differently_spelled_paths_to_the_same_file_give_the_same_pattern() {
+        let dir = tempfile::tempdir().unwrap();
+        let docs = dir.path().join("docs");
+        std::fs::create_dir_all(&docs).unwrap();
+        let file = docs.join("README.md");
+        std::fs::write(&file, "x").unwrap();
+        let canonical = std::fs::canonicalize(dir.path()).unwrap();
+        let roundabout = docs.join("..");
+        for (file, cwd) in [
+            (file.clone(), canonical.clone()),
+            (
+                std::fs::canonicalize(&file).unwrap(),
+                dir.path().to_path_buf(),
+            ),
+            (file, roundabout.clone()),
+            (roundabout.join("docs").join("README.md"), canonical),
+        ] {
+            assert_eq!(
+                exclude_pattern(&file, &cwd).as_deref(),
+                Some("./docs/README.md"),
+                "{} under {}",
+                file.display(),
+                cwd.display()
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_plain_windows_path_matches_a_verbatim_cwd() {
+        let cwd = Path::new(r"\\?\C:\Users\runneradmin\AppData\Local\Temp\.tmpAb12");
+        let file = Path::new(r"C:\Users\runneradmin\AppData\Local\Temp\.tmpAb12\docs\README.md");
+        assert_eq!(
+            exclude_pattern(file, cwd).as_deref(),
+            Some("./docs/README.md")
+        );
     }
 
     #[cfg(windows)]
