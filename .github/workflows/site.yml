@@ -209,8 +209,6 @@ jobs:
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
-      - run: echo "Deployed ${{ steps.deployment.outputs.page_url }}" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+      - run: echo "Deployed to GitHub Pages. rasp.pulkit.page is served by the Cloudflare Worker rasp-site; deploy this run's github-pages artifact there with wrangler." >> "$GITHUB_STEP_SUMMARY"
