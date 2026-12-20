@@ -6,6 +6,8 @@
 
 One fast binary that keeps any project clean, written in Rust!
 
+rasp fmt is a median 10.4x faster than prettier and 32.7x faster than Black. rasp lint is a median 11.8x faster than ESLint and 17.5x faster than Flake8. [See the benchmarks](https://rasp.pulkit.page/benchmarks/), with how each number is measured and how to check it.
+
 rasp walks your repository in parallel and checks, formats, lints and spell checks every language in it. It also runs your git hooks and your CI pipeline, so one tool replaces a pile of linters, formatters and hook managers.
 
 - Native checks for secrets, conflict markers, invisible Unicode, debug leftovers, whitespace, file budgets and broken JSON or TOML
@@ -34,6 +36,8 @@ rasp walks your repository in parallel and checks, formats, lints and spell chec
 | eget, ubi        | `eget pulkitxm/rasp` or `ubi --project pulkitxm/rasp --in ~/.local/bin`                                                                        |
 | Docker           | `docker run --rm -v "$PWD:/work" pulkitxm/rasp` (or `ghcr.io/pulkitxm/rasp`)                                                                   |
 | Arch Linux       | `curl -fsSLO https://github.com/pulkitxm/rasp/releases/latest/download/rasp-x86_64.pkg.tar.zst && sudo pacman -U rasp-x86_64.pkg.tar.zst`      |
+
+pnpm 12 installs a new release only once it is a day old (its `minimumReleaseAge` setting); add `--minimum-release-age=0` to `pnpm add -g` or `pnpm dlx` to get it on its first day.
 
 Coming soon: `winget install Pulkitxm.Rasp`, `choco install rasp`, `sudo snap install rasp`, `yay -S rasp-bin`, `conda install -c conda-forge rasp` and `pixi global install rasp`.
 
