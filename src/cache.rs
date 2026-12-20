@@ -47,18 +47,39 @@ pub(crate) fn base_dir(root: &Path) -> Option<PathBuf> {
 }
 
 pub(crate) const CARGO_TARGET: &str = "cargo-target";
+pub(crate) const RUFF_CACHE: &str = "ruff";
 
-pub(crate) fn cargo_base(root: &Path) -> Option<PathBuf> {
+fn named_base(root: &Path, name: &str) -> Option<PathBuf> {
     if let Some(dir) = configured_dir(root) {
-        return Some(dir.join(CARGO_TARGET));
+        return Some(dir.join(name));
     }
     etcetera::choose_base_strategy()
         .ok()
-        .map(|base| base.cache_dir().join("rasp").join(CARGO_TARGET))
+        .map(|base| base.cache_dir().join("rasp").join(name))
+}
+
+pub(crate) fn cargo_base(root: &Path) -> Option<PathBuf> {
+    named_base(root, CARGO_TARGET)
+}
+
+pub(crate) fn ruff_base(root: &Path) -> Option<PathBuf> {
+    named_base(root, RUFF_CACHE)
 }
 
 pub(crate) fn cargo_target(root: &Path, workspace: &Path) -> Option<PathBuf> {
-    let repo = cargo_base(root)?.join(repo_key(root));
+    let repo = project_dir(cargo_base(root)?, root)?;
+    Some(repo.join(format!(
+        "{:016x}",
+        XxHash3_64::oneshot(workspace.as_os_str().as_encoded_bytes())
+    )))
+}
+
+pub(crate) fn ruff_cache(root: &Path) -> Option<PathBuf> {
+    project_dir(ruff_base(root)?, root)
+}
+
+fn project_dir(base: PathBuf, root: &Path) -> Option<PathBuf> {
+    let repo = base.join(repo_key(root));
     std::fs::create_dir_all(&repo).ok()?;
     if dir_inside(root).is_some()
         && let Some(configured) = configured_dir(root)
@@ -72,10 +93,7 @@ pub(crate) fn cargo_target(root: &Path, workspace: &Path) -> Option<PathBuf> {
     if !marker.exists() {
         write_atomic(&repo, &marker, root.to_str()?.as_bytes()).ok()?;
     }
-    Some(repo.join(format!(
-        "{:016x}",
-        XxHash3_64::oneshot(workspace.as_os_str().as_encoded_bytes())
-    )))
+    Some(repo)
 }
 
 fn tree_size(path: &Path) -> u64 {
@@ -617,6 +635,7 @@ pub(crate) struct Stats {
     pub(crate) stale: usize,
     pub(crate) cargo_builds: usize,
     pub(crate) cargo_bytes: u64,
+    pub(crate) ruff_bytes: u64,
 }
 
 fn repo_dirs(base: &Path) -> Vec<PathBuf> {
@@ -645,7 +664,11 @@ fn stale_keys(bases: &[PathBuf]) -> std::collections::BTreeSet<std::ffi::OsStrin
 }
 
 fn bases(root: &Path) -> Vec<PathBuf> {
-    base_dir(root).into_iter().chain(cargo_base(root)).collect()
+    base_dir(root)
+        .into_iter()
+        .chain(cargo_base(root))
+        .chain(ruff_base(root))
+        .collect()
 }
 
 pub(crate) fn stats(root: &Path, all: bool) -> Stats {
@@ -663,6 +686,13 @@ pub(crate) fn stats(root: &Path, all: bool) -> Stats {
             stats.cargo_builds += 1;
             stats.cargo_bytes += tree_size(&build);
         }
+    }
+    if let Some(ruff) = ruff_base(root) {
+        stats.ruff_bytes = if all {
+            tree_size(&ruff)
+        } else {
+            tree_size(&ruff.join(repo_key(root)))
+        };
     }
     let Some(base) = base_dir(root) else {
         return stats;
@@ -715,24 +745,26 @@ pub(crate) fn stats(root: &Path, all: bool) -> Stats {
 pub(crate) struct Cleaned {
     pub(crate) removed: Option<PathBuf>,
     pub(crate) cargo: Option<PathBuf>,
+    pub(crate) ruff: Option<PathBuf>,
     pub(crate) stale: usize,
 }
 
-fn clean_cargo(
+fn clean_named(
+    base: Option<PathBuf>,
     root: &Path,
     all: bool,
     stale: &std::collections::BTreeSet<std::ffi::OsString>,
 ) -> Result<Option<PathBuf>> {
-    let Some(cargo) = cargo_base(root) else {
+    let Some(named) = base else {
         return Ok(None);
     };
     let target = if all {
-        cargo.clone()
+        named.clone()
     } else {
-        cargo.join(repo_key(root))
+        named.join(repo_key(root))
     };
     if !all {
-        for repo in repo_dirs(&cargo) {
+        for repo in repo_dirs(&named) {
             if repo != target && repo.file_name().is_some_and(|name| stale.contains(name)) {
                 std::fs::remove_dir_all(&repo)
                     .with_context(|| format!("cannot remove {}", repo.display()))?;
@@ -746,7 +778,7 @@ fn clean_cargo(
     } else {
         None
     };
-    drop(std::fs::remove_dir(&cargo));
+    drop(std::fs::remove_dir(&named));
     Ok(removed)
 }
 
@@ -754,7 +786,8 @@ pub(crate) fn clean(root: &Path, all: bool) -> Result<Cleaned> {
     let stale = stale_keys(&bases(root));
     let mut cleaned = Cleaned {
         removed: None,
-        cargo: clean_cargo(root, all, &stale)?,
+        cargo: clean_named(cargo_base(root), root, all, &stale)?,
+        ruff: clean_named(ruff_base(root), root, all, &stale)?,
         stale: if all { 0 } else { stale.len() },
     };
     let Some(base) = base_dir(root) else {
