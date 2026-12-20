@@ -516,7 +516,22 @@ function focusState(again) {
       rect.left >= innerWidth)
   )
     hidden = "outside the viewport";
-  if (hidden && !again) return { retry: true };
+  const covering = (() => {
+    if (hidden) return null;
+    const x = Math.min(Math.max(rect.left + rect.width / 2, 0), innerWidth - 1);
+    const y = Math.min(
+      Math.max(rect.top + rect.height / 2, 0),
+      innerHeight - 1,
+    );
+    const top = document.elementFromPoint(x, y);
+    return top &&
+      top !== element &&
+      !element.contains(top) &&
+      !top.contains(element)
+      ? top
+      : null;
+  })();
+  if ((hidden || covering) && !again) return { retry: true };
   if (hidden) {
     faults.push({
       kind: "focus on hidden element",
@@ -545,16 +560,12 @@ function focusState(again) {
       selector: describe(element),
       text,
     });
-  const x = Math.min(Math.max(rect.left + rect.width / 2, 0), innerWidth - 1);
-  const y = Math.min(Math.max(rect.top + rect.height / 2, 0), innerHeight - 1);
-  const top = document.elementFromPoint(x, y);
-  if (
-    top &&
-    top !== element &&
-    !element.contains(top) &&
-    !top.contains(element)
-  )
-    faults.push({ kind: "focus obscured", selector: describe(element), text });
+  if (covering)
+    faults.push({
+      kind: "focus obscured",
+      selector: describe(element),
+      text: `under ${describe(covering)}: ${text}`,
+    });
   return { faults };
 }
 
