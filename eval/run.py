@@ -1010,7 +1010,11 @@ def ci_times(repo, toolchain):
 
 
 def parses_partially(task, tool, entry):
-    if entry["status"] != "error" or entry["exit"] != 2 or entry.get("setup_error"):
+    if entry["status"] != "error":
+        return False
+    if entry.get("setup_error"):
+        return tool == "rasp" and task in REPEAT_TASKS
+    if entry["exit"] != 2:
         return False
     if tool in ("prettier", "eslint"):
         return "Cannot find" not in entry["stderr"]
@@ -1319,7 +1323,7 @@ def render_markdown(summary, repos, title, intro, env):
         for repo in repos
         for task, tools in repo["commands"].items()
         for tool, entry in tools.items()
-        if entry.get("setup_error")
+        if entry.get("setup_error") and entry["status"] == "error"
     ]
     if setup:
         lines += [
