@@ -74,7 +74,7 @@ pub(crate) fn enforce_cap(base: &Path, keep: &Path) {
     let Some(max) = max_bytes().unwrap_or(Some(DEFAULT_MAX_BYTES)) else {
         return;
     };
-    trim(base, keep, max);
+    _ = trim(base, keep, max);
 }
 
 fn shard_bytes(repo: &Path) -> u64 {
