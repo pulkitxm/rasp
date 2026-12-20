@@ -230,3 +230,22 @@ fn mcp_check_masks_secret_values() {
     let _status = child.wait().unwrap();
 }
 
+#[test]
+fn lint_excerpts_from_external_linters_are_masked() {
+    let dir = project();
+    std::fs::write(
+        dir.path().join("README.md"),
+        format!("[setup](missing.md) uses {}\n", aws_key()),
+    )
+    .unwrap();
+    for args in [
+        vec!["lint", "README.md"],
+        vec!["lint", "--output-format", "json", "README.md"],
+    ] {
+        let out = rasp(dir.path(), &args, "");
+        let shown = all_output(&out);
+        assert!(shown.contains("missing.md"), "{args:?}: {shown}");
+        assert!(shown.contains(&masked(&aws_key())), "{args:?}: {shown}");
+        assert_hidden(&shown);
+    }
+}
