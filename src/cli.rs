@@ -905,10 +905,9 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     };
     if let Some(python) = &ruff
         && !python.stdin
-        && let Some(missing) = python
-            .files
-            .iter()
-            .find(|path| !setup.cwd.join(path).exists())
+        && let Some(missing) = python.files.iter().find(|path| {
+            !setup.cwd.join(path).exists() && !(script.is_some() && oxlint::is_lintable(path))
+        })
     {
         bail!("no such path {}", missing.display());
     }
@@ -1741,7 +1740,10 @@ fn python_only(
     }
     let (kept, dropped): (Vec<&PathBuf>, Vec<&PathBuf>) =
         invocation.files.iter().partition(|file| {
-            !file.exists() || file.is_dir() || python::is_python(file) || python_script(file)
+            (!file.exists() && !oxlint::is_lintable(file))
+                || file.is_dir()
+                || python::is_python(file)
+                || python_script(file)
         });
     if kept.is_empty() {
         return None;
