@@ -222,6 +222,23 @@ fn write(
     Ok(())
 }
 
+fn project_name(root: &Path) -> String {
+    crate::engine::read_text(root.join("package.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|manifest| {
+            manifest
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .or_else(|| {
+            root.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+        })
+        .unwrap_or_else(|| ".".to_owned())
+}
+
 fn resolve_paths(cwd: &Path, root: &Path, paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
     if paths.is_empty() {
         return Ok(vec![root.to_path_buf()]);
@@ -308,6 +325,7 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
             .collect::<Vec<_>>()
             .join(" "),
         root: root.to_string_lossy().into_owned(),
+        name: project_name(&root),
         scope: "full",
         base: None,
         packs: effective.applied.iter().map(PackRef::from).collect(),

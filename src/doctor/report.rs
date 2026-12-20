@@ -109,6 +109,7 @@ pub(crate) struct Report {
     pub(crate) score_version: u32,
     pub(crate) preset_version: String,
     pub(crate) root: String,
+    pub(crate) name: String,
     pub(crate) scope: &'static str,
     pub(crate) base: Option<String>,
     pub(crate) packs: Vec<PackRef>,
@@ -127,10 +128,7 @@ impl Report {
     }
 
     fn name(&self) -> &str {
-        self.root
-            .rsplit('/')
-            .find(|part| !part.is_empty())
-            .unwrap_or(&self.root)
+        &self.name
     }
 }
 
