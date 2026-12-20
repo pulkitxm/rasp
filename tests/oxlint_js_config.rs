@@ -156,3 +156,111 @@ fn an_evaluated_config_is_cached_until_it_changes() {
     lint();
     assert_eq!(count(), 2, "an edited config is evaluated again");
 }
+
+fn lint_reports_eqeqeq(root: &Path, cache: &Path) -> bool {
+    let output = rasp(root, &["lint", "index.ts"], None, Some(cache));
+    let text = printed(&output);
+    assert!(!text.contains("Failed"), "{text}");
+    text.contains("eslint(eqeqeq)")
+}
+
+#[test]
+fn an_edited_import_of_the_config_is_seen_on_the_next_run() {
+    if !node_strips_types() {
+        return;
+    }
+    let cache = tempfile::tempdir().unwrap();
+    let (_dir, root) = project(&[
+        (
+            "oxlint.config.ts",
+            "import base from \"./base.ts\";\nexport default base;\n",
+        ),
+        (
+            "base.ts",
+            "export default { rules: { eqeqeq: \"error\" } };\n",
+        ),
+        ("index.ts", SOURCE),
+    ]);
+    assert!(lint_reports_eqeqeq(&root, cache.path()));
+    assert!(lint_reports_eqeqeq(&root, cache.path()));
+    std::fs::write(
+        root.join("base.ts"),
+        "export default { rules: { eqeqeq: \"off\" } };\n",
+    )
+    .unwrap();
+    assert!(
+        !lint_reports_eqeqeq(&root, cache.path()),
+        "the rule base.ts turned off stays off"
+    );
+}
+
+#[test]
+fn an_edited_shared_preset_is_seen_on_the_next_run() {
+    if !node_strips_types() {
+        return;
+    }
+    let cache = tempfile::tempdir().unwrap();
+    let (_dir, root) = project(&[
+        (
+            "oxlint.config.ts",
+            "import preset from \"@acme/oxlint-config\";\nexport default preset;\n",
+        ),
+        (
+            "node_modules/@acme/oxlint-config/package.json",
+            "{ \"name\": \"@acme/oxlint-config\", \"type\": \"module\", \"exports\": \"./index.js\" }\n",
+        ),
+        (
+            "node_modules/@acme/oxlint-config/index.js",
+            "export default { rules: { eqeqeq: \"error\" } };\n",
+        ),
+        ("index.ts", SOURCE),
+    ]);
+    assert!(lint_reports_eqeqeq(&root, cache.path()));
+    std::fs::write(
+        root.join("node_modules/@acme/oxlint-config/index.js"),
+        "export default { rules: { eqeqeq: \"off\" } };\n",
+    )
+    .unwrap();
+    assert!(!lint_reports_eqeqeq(&root, cache.path()));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_reinstalled_preset_is_seen_through_the_lockfile() {
+    if !node_strips_types() {
+        return;
+    }
+    let cache = tempfile::tempdir().unwrap();
+    let (_dir, root) = project(&[
+        (
+            "oxlint.config.ts",
+            "import preset from \"@acme/oxlint-config\";\nexport default preset;\n",
+        ),
+        ("pnpm-lock.yaml", "preset: 1.0.0\n"),
+        (
+            "node_modules/.pnpm/one/package.json",
+            "{ \"name\": \"@acme/oxlint-config\", \"type\": \"module\", \"exports\": \"./index.js\" }\n",
+        ),
+        (
+            "node_modules/.pnpm/one/index.js",
+            "export default { rules: { eqeqeq: \"error\" } };\n",
+        ),
+        (
+            "node_modules/.pnpm/two/package.json",
+            "{ \"name\": \"@acme/oxlint-config\", \"type\": \"module\", \"exports\": \"./index.js\" }\n",
+        ),
+        (
+            "node_modules/.pnpm/two/index.js",
+            "export default { rules: { eqeqeq: \"off\" } };\n",
+        ),
+        ("index.ts", SOURCE),
+    ]);
+    let link = root.join("node_modules/@acme/oxlint-config");
+    std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(root.join("node_modules/.pnpm/one"), &link).unwrap();
+    assert!(lint_reports_eqeqeq(&root, cache.path()));
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(root.join("node_modules/.pnpm/two"), &link).unwrap();
+    std::fs::write(root.join("pnpm-lock.yaml"), "preset: 2.0.0\n").unwrap();
+    assert!(!lint_reports_eqeqeq(&root, cache.path()));
+}

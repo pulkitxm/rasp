@@ -5,9 +5,10 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use oxc_diagnostics::OxcDiagnostic;
 use oxlint::js_config::{JsConfigLoaderCb, JsConfigResult, parse_js_config_response};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::cache::{self, Computed, ResultCache};
+use crate::cache;
 use crate::child::{self, Outcome};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
@@ -15,16 +16,36 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 const MARK: &str = "\u{1}rasp-oxlint-config\u{1}";
 
 const SCRIPT: &str = r#"
-const { pathToFileURL } = await import("node:url");
+const { pathToFileURL, fileURLToPath } = await import("node:url");
+const { registerHooks } = await import("node:module");
 const file = process.argv.at(-1);
+const loaded = typeof registerHooks === "function" ? new Set() : null;
+loaded && registerHooks({
+  resolve(specifier, context, next) {
+    const resolved = next(specifier, context);
+    if (resolved.url.startsWith("file:")) loaded.add(fileURLToPath(resolved.url));
+    return resolved;
+  },
+});
 try {
   const module = await import(pathToFileURL(file).href);
   if (module.default === undefined) throw new Error("Configuration file has no default export.");
-  process.stdout.write(MARK + JSON.stringify(module.default), () => process.exit(0));
+  const printed = { config: module.default, loaded: loaded && [...loaded] };
+  process.stdout.write(MARK + JSON.stringify(printed), () => process.exit(0));
 } catch (error) {
   process.stderr.write(String(error?.message ?? error), () => process.exit(1));
 }
 "#;
+
+const LOCKFILES: &[&str] = &[
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "bun.lock",
+    "bun.lockb",
+    "deno.lock",
+];
 
 const NO_RUNTIME: &str =
     "Install Node.js 22.18 or newer (or Bun or Deno), or convert the file to .oxlintrc.json.";
@@ -46,6 +67,26 @@ impl Kind {
             Self::Deno => "deno",
         }
     }
+}
+
+#[derive(Debug, Deserialize)]
+struct Evaluated {
+    config: Value,
+    loaded: Option<Vec<PathBuf>>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Read {
+    path: PathBuf,
+    content: Option<String>,
+    fingerprint: Option<u64>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Entry {
+    runtimes: String,
+    read: Vec<Read>,
+    config: Value,
 }
 
 #[derive(Debug)]
@@ -111,25 +152,27 @@ fn load(
     limit: Duration,
 ) -> Result<Vec<JsConfigResult>, Vec<OxcDiagnostic>> {
     let root = std::env::current_dir().unwrap_or_default();
-    let cache = ResultCache::open(
-        &root,
-        "oxlint-config",
-        cache::namespace("oxlint-config", &[&identity(runtimes)]),
-    );
+    let store = store(&root);
+    let identity = identity(runtimes);
     let mut loaded = Vec::new();
     let mut errors = Vec::new();
     for path in paths {
         let file = Path::new(path);
-        let rel = file.strip_prefix(&root).unwrap_or(file).to_string_lossy();
-        let evaluated = cache.get_or_compute(file, &rel, |_| {
-            Some(match evaluate(file, runtimes, limit) {
-                Ok(config) => Computed::keep(Ok(config)),
-                Err(error) => Computed::skip(Err(error)),
-            })
-        });
+        let slot = store.as_ref().map(|dir| slot(dir, file));
+        let cached = slot.as_deref().and_then(|slot| cached(slot, &identity));
+        let evaluated: Result<Value, String> = cached.map_or_else(
+            || {
+                let evaluated = evaluate(file, runtimes, limit)?;
+                if let (Some(slot), Some(read)) = (slot.as_deref(), &evaluated.loaded) {
+                    keep(slot, &identity, file, read, &evaluated.config);
+                }
+                Ok(evaluated.config)
+            },
+            Ok,
+        );
         match evaluated {
-            Some(Ok(config)) => loaded.push(json!({ "path": path, "config": config })),
-            Some(Err(error)) => {
+            Ok(config) => loaded.push(json!({ "path": path, "config": config })),
+            Err(error) => {
                 let help = if runtimes.is_empty() {
                     NO_RUNTIME
                 } else {
@@ -137,10 +180,6 @@ fn load(
                 };
                 errors.push(OxcDiagnostic::error(error).with_help(help));
             }
-            None => errors.push(OxcDiagnostic::error(format!(
-                "Could not read {}.",
-                file.display()
-            ))),
         }
     }
     if !errors.is_empty() {
@@ -149,7 +188,79 @@ fn load(
     parse_js_config_response(&json!({ "Success": loaded }).to_string())
 }
 
-fn evaluate(file: &Path, runtimes: &[Runtime], limit: Duration) -> Result<Value, String> {
+fn store(root: &Path) -> Option<PathBuf> {
+    if cache::disabled() {
+        return None;
+    }
+    cache::repo_dir(root).map(|dir| dir.join("oxlint-config"))
+}
+
+fn slot(store: &Path, file: &Path) -> PathBuf {
+    let key = cache::content(file.as_os_str().as_encoded_bytes());
+    store.join(format!("{key:032x}.json"))
+}
+
+fn cached(slot: &Path, identity: &str) -> Option<Value> {
+    let entry: Entry = serde_json::from_slice(&std::fs::read(slot).ok()?).ok()?;
+    (entry.runtimes == identity && entry.read.iter().all(unchanged)).then_some(entry.config)
+}
+
+fn unchanged(read: &Read) -> bool {
+    let Ok(bytes) = std::fs::read(&read.path) else {
+        return read.content.is_none();
+    };
+    if read.fingerprint.is_some() && read.fingerprint == cache::fingerprint(&read.path) {
+        return true;
+    }
+    read.content.as_deref() == Some(&hex(&bytes))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    format!("{:032x}", cache::content(bytes))
+}
+
+fn keep(slot: &Path, identity: &str, file: &Path, loaded: &[PathBuf], config: &Value) {
+    let mut paths: Vec<PathBuf> = loaded.to_vec();
+    paths.push(file.to_path_buf());
+    for dir in file.ancestors().skip(1) {
+        paths.extend(LOCKFILES.iter().map(|name| dir.join(name)));
+        if dir.join(".git").exists() {
+            break;
+        }
+    }
+    paths.sort();
+    paths.dedup();
+    let read = paths
+        .into_iter()
+        .map(|path| {
+            let content = std::fs::read(&path).ok().map(|bytes| hex(&bytes));
+            let fingerprint = content.as_ref().and_then(|_| cache::fingerprint(&path));
+            Read {
+                path,
+                content,
+                fingerprint,
+            }
+        })
+        .collect();
+    let entry = Entry {
+        runtimes: identity.to_owned(),
+        read,
+        config: config.clone(),
+    };
+    let Ok(bytes) = serde_json::to_vec(&entry) else {
+        return;
+    };
+    if let Some(dir) = slot.parent()
+        && std::fs::create_dir_all(dir).is_ok()
+    {
+        let staged = slot.with_extension(format!("{}.tmp", std::process::id()));
+        if std::fs::write(&staged, bytes).is_ok() {
+            drop(std::fs::rename(&staged, slot));
+        }
+    }
+}
+
+fn evaluate(file: &Path, runtimes: &[Runtime], limit: Duration) -> Result<Evaluated, String> {
     if runtimes.is_empty() {
         return Err(format!(
             "{} needs a JavaScript runtime to load, and rasp found none on PATH: it runs the file with Node.js 22.18 or newer, Bun or Deno.",
@@ -160,14 +271,14 @@ fn evaluate(file: &Path, runtimes: &[Runtime], limit: Duration) -> Result<Value,
     let mut failures = String::new();
     for runtime in runtimes {
         match run(runtime, &script, file, limit) {
-            Ok(config) => return Ok(config),
+            Ok(evaluated) => return Ok(evaluated),
             Err(error) => _ = write!(failures, "\n  {}: {error}", runtime.name()),
         }
     }
     Err(format!("Could not load {}:{failures}", file.display()))
 }
 
-fn run(runtime: &Runtime, script: &str, file: &Path, limit: Duration) -> Result<Value, String> {
+fn run(runtime: &Runtime, script: &str, file: &Path, limit: Duration) -> Result<Evaluated, String> {
     let output = match child::run(&mut runtime.command(script, file), limit) {
         Outcome::Finished(output) => output,
         Outcome::Missing => return Err("not found".to_owned()),
