@@ -88,19 +88,22 @@ impl Annotation {
     }
 
     fn json(&self) -> Value {
-        let mut value = json!({
-            "path": self.path,
-            "start_line": self.start_line,
-            "end_line": self.end_line,
-            "annotation_level": self.level,
-            "title": self.title,
-            "message": self.message,
-        });
-        if let Some((start, end)) = self.columns {
-            value["start_column"] = json!(start);
-            value["end_column"] = json!(end);
+        let mut fields = serde_json::Map::new();
+        for (key, value) in [
+            ("path", json!(self.path)),
+            ("start_line", json!(self.start_line)),
+            ("end_line", json!(self.end_line)),
+            ("annotation_level", json!(self.level)),
+            ("title", json!(self.title)),
+            ("message", json!(self.message)),
+        ] {
+            drop(fields.insert(key.to_owned(), value));
         }
-        value
+        if let Some((start, end)) = self.columns {
+            drop(fields.insert("start_column".to_owned(), json!(start)));
+            drop(fields.insert("end_column".to_owned(), json!(end)));
+        }
+        Value::Object(fields)
     }
 }
 
