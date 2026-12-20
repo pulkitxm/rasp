@@ -876,11 +876,9 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     }
     let original = raw.clone();
     let setup = setup(raw)?;
-    let ruff_rest: Vec<OsString> = json_for(&setup.extras.rest, "--output-format")
-        .into_iter()
-        .filter(|arg| arg != DENY_WARNINGS)
-        .collect();
-    let script_rest = json_for(&setup.extras.rest, "--format");
+    let (ruff_args, script_args) = engine_args(&setup.extras.rest);
+    let ruff_rest = json_for(&ruff_args, "--output-format");
+    let script_rest = json_for(&script_args, "--format");
     let ruff = python::parse(python::Mode::Check, &ruff_rest, &setup.overrides);
     let script = oxlint::parse(&script_rest);
     let (ruff, mut script) = match (ruff, script) {
@@ -891,7 +889,19 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
             }
             error.exit()
         }
-        (ruff, script) => (ruff.ok(), script.ok()),
+        (Err(error), Ok(script)) => {
+            if languages(&lint_targets(&setup)).0 {
+                error.exit()
+            }
+            (None, Some(script))
+        }
+        (Ok(ruff), Err(rejected)) => {
+            if languages(&lint_targets(&setup)).1 {
+                return Ok(rejected.report());
+            }
+            (Some(ruff), None)
+        }
+        (Ok(ruff), Ok(script)) => (Some(ruff), Some(script)),
     };
     if let Some(python) = &ruff
         && !python.stdin
@@ -1000,6 +1010,103 @@ pub(crate) const LINT_JSON: &str = "RASP_LINT_JSON";
 const LINT_CHILD: &str = "RASP_LINT_CHILD";
 const FORMAT_FLAGS: [&str; 3] = ["--output-format", "--format", "-f"];
 
+#[derive(Clone, Copy)]
+enum Owner {
+    Ruff,
+    Oxlint,
+    Both,
+}
+
+fn flag_owner(flag: &str) -> (Owner, bool) {
+    match (
+        python::flag_takes_value(flag),
+        oxlint::flag_takes_value(flag),
+    ) {
+        (Some(ruff), None) => (Owner::Ruff, ruff),
+        (None, Some(oxlint)) => (Owner::Oxlint, oxlint),
+        (Some(ruff), Some(oxlint)) => (Owner::Both, ruff || oxlint),
+        (None, None) => (Owner::Both, false),
+    }
+}
+
+fn ruff_format(value: &str) -> &str {
+    match value {
+        "unix" => "concise",
+        "default" | "stylish" => "full",
+        other => other,
+    }
+}
+
+fn oxlint_format(value: &str) -> &str {
+    match value {
+        "concise" | "pylint" => "unix",
+        "full" | "grouped" => "default",
+        "json-lines" => "json",
+        other => other,
+    }
+}
+
+fn engine_args(rest: &[OsString]) -> (Vec<OsString>, Vec<OsString>) {
+    let mut ruff = Vec::with_capacity(rest.len());
+    let mut oxlint = Vec::with_capacity(rest.len());
+    let mut args = rest.iter();
+    while let Some(arg) = args.next() {
+        let Some(text) = arg
+            .to_str()
+            .filter(|text| text.starts_with('-') && *text != "-")
+        else {
+            ruff.push(arg.clone());
+            oxlint.push(arg.clone());
+            continue;
+        };
+        if text == "--" {
+            ruff.extend(std::iter::once(arg).chain(args.clone()).cloned());
+            oxlint.extend(std::iter::once(arg).chain(args).cloned());
+            break;
+        }
+        let (name, inline) = text
+            .split_once('=')
+            .map_or((text, None), |(name, value)| (name, Some(value)));
+        if FORMAT_FLAGS.contains(&name) {
+            let value = match inline {
+                Some(value) => Some(value.to_owned()),
+                None => args
+                    .next()
+                    .and_then(|value| value.to_str())
+                    .map(str::to_owned),
+            };
+            let Some(value) = value else {
+                ruff.push(OsString::from("--output-format"));
+                oxlint.push(OsString::from("--format"));
+                continue;
+            };
+            ruff.extend([
+                OsString::from("--output-format"),
+                OsString::from(ruff_format(&value)),
+            ]);
+            oxlint.extend([
+                OsString::from("--format"),
+                OsString::from(oxlint_format(&value)),
+            ]);
+            continue;
+        }
+        let (owner, takes_value) = flag_owner(name);
+        let value = (takes_value && inline.is_none())
+            .then(|| args.next())
+            .flatten();
+        for (engine, list) in [(Owner::Ruff, &mut ruff), (Owner::Oxlint, &mut oxlint)] {
+            if matches!(
+                (owner, engine),
+                (Owner::Both, _) | (Owner::Ruff, Owner::Ruff) | (Owner::Oxlint, Owner::Oxlint)
+            ) {
+                list.push(arg.clone());
+                list.extend(value.cloned());
+            }
+        }
+    }
+    (ruff, oxlint)
+}
+
 fn json_for(rest: &[OsString], flag: &str) -> Vec<OsString> {
     let mut args = rest.to_vec();
     if std::env::var_os(LINT_JSON).is_some() {
@@ -1024,44 +1131,50 @@ fn format_value(rest: &[OsString]) -> Option<&str> {
     value
 }
 
-fn single_document(rest: &[OsString]) -> bool {
+fn merges(rest: &[OsString]) -> bool {
     std::env::var_os(LINT_JSON).is_none()
         && std::env::var_os(LINT_CHILD).is_none()
         && matches!(
             format_value(rest),
-            Some("json" | "sarif" | "junit" | "gitlab")
+            None | Some(
+                "json"
+                    | "json-lines"
+                    | "sarif"
+                    | "junit"
+                    | "gitlab"
+                    | "github"
+                    | "concise"
+                    | "unix"
+                    | "pylint"
+                    | "full"
+                    | "default"
+                    | "stylish"
+                    | "grouped"
+            )
         )
 }
 
-fn as_json(raw: &[OsString]) -> Vec<OsString> {
-    let mut args = Vec::with_capacity(raw.len());
-    let mut value_next = false;
-    for arg in raw {
-        let text = arg.to_str().unwrap_or_default();
-        if value_next {
-            args.push(OsString::from("json"));
-            value_next = false;
-        } else if FORMAT_FLAGS.contains(&text) {
-            args.push(arg.clone());
-            value_next = true;
-        } else if let Some((flag, _)) = text
-            .split_once('=')
-            .filter(|(flag, _)| matches!(*flag, "--output-format" | "--format"))
-        {
-            args.push(OsString::from(format!("{flag}=json")));
-        } else {
-            args.push(arg.clone());
+fn project_engines(cwd: &Path) -> usize {
+    let (mut python, mut scripts, mut external) = (false, false, false);
+    for entry in tools::walk(cwd) {
+        let path = entry.path();
+        python |= python::is_python(path);
+        scripts |= oxlint::is_lintable(path);
+        external |= tools::linter(path).is_some() && path.is_file();
+        if usize::from(python) + usize::from(scripts) + usize::from(external) > 1 {
+            return 2;
         }
     }
-    args
+    usize::from(python) + usize::from(scripts) + usize::from(external)
 }
 
 fn merged_lint(raw: &[OsString], setup: &Setup, python: bool, scripts: bool) -> Result<ExitCode> {
     let started = std::time::Instant::now();
     let output = crate::child::rasp()?
         .arg("lint")
-        .args(as_json(raw))
+        .args(without_format(raw))
         .env(LINT_CHILD, "1")
+        .env(LINT_JSON, "1")
         .current_dir(&setup.cwd)
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::inherit())
@@ -1088,12 +1201,17 @@ fn merged_lint(raw: &[OsString], setup: &Setup, python: bool, scripts: bool) -> 
         failed,
         ..engine::Outcome::default()
     };
-    output::render(
-        &mut out,
-        lint_format(&setup.extras.rest),
-        &outcome,
-        &setup.root.to_string_lossy(),
-    )?;
+    let format = lint_format(&setup.extras.rest);
+    let quiet = setup
+        .extras
+        .rest
+        .iter()
+        .any(|arg| arg == "-q" || arg == "--quiet");
+    if quiet && format == Format::Pretty {
+        output::summary(&mut out, &outcome, Style::stdout())?;
+    } else {
+        output::render(&mut out, format, &outcome, &setup.root.to_string_lossy())?;
+    }
     Ok(ExitCode::from(code))
 }
 
@@ -1309,12 +1427,13 @@ fn finish_lint(
     ruff: Option<python::Invocation>,
     script: Option<oxlint::Invocation>,
 ) -> Result<ExitCode> {
-    if single_document(&setup.extras.rest)
+    if merges(&setup.extras.rest)
         && ruff.as_ref().is_none_or(|python| !python.stdin)
-        && usize::from(!external_files(&setup)?.is_empty())
+        && (usize::from(!external_files(&setup)?.is_empty())
             + usize::from(script.is_some())
             + usize::from(ruff.is_some())
             > 1
+            || (lint_targets(&setup) != [setup.cwd.clone()] && project_engines(&setup.cwd) > 1))
     {
         return merged_lint(raw, &setup, ruff.is_some(), script.is_some());
     }
@@ -1364,6 +1483,8 @@ fn finish_lint(
         }
     }
     if let Some(first) = ruff {
+        let mut setup = setup;
+        setup.extras.rest = engine_args(&setup.extras.rest).0;
         let mut prepared = prepare_parsed(python::Mode::Check, setup, first)?;
         if let Some(invocation) = prepared.invocation.take() {
             codes.push(python::run(invocation)?);
