@@ -285,6 +285,7 @@ pub(crate) struct Resolver<'a> {
     snapshot: Vec<Pack>,
     resolved: Vec<Loaded>,
     seen: BTreeSet<String>,
+    stack: Vec<String>,
 }
 
 impl<'a> Resolver<'a> {
@@ -294,6 +295,7 @@ impl<'a> Resolver<'a> {
             snapshot: snapshot()?,
             resolved: Vec::new(),
             seen: BTreeSet::new(),
+            stack: Vec::new(),
         })
     }
 
@@ -304,12 +306,22 @@ impl<'a> Resolver<'a> {
         Ok(self.resolved)
     }
 
+    fn check_cycle(&self, name: &str) -> Result<()> {
+        if let Some(start) = self.stack.iter().position(|open| open == name) {
+            let mut chain = self.stack.get(start..).unwrap_or_default().to_vec();
+            chain.push(name.to_owned());
+            bail!("pack {name} extends itself: {}", chain.join(" -> "));
+        }
+        Ok(())
+    }
+
     fn add(&mut self, text: &str, depth: usize) -> Result<()> {
         if depth > 8 {
             bail!("pack {text}: extends is nested more than 8 levels deep");
         }
         let loaded = match spec(text, self.root)? {
             Spec::Official { name, range } => {
+                self.check_cycle(&name)?;
                 if self.seen.contains(&name) {
                     return Ok(());
                 }
@@ -329,6 +341,7 @@ impl<'a> Resolver<'a> {
                 let body = crate::engine::read_text(&path)
                     .with_context(|| format!("cannot read pack {}", path.display()))?;
                 let pack = parse(&body, text)?;
+                self.check_cycle(&pack.name)?;
                 if self.seen.contains(&pack.name) {
                     return Ok(());
                 }
@@ -348,9 +361,11 @@ impl<'a> Resolver<'a> {
             }
         };
         _ = self.seen.insert(loaded.pack.name.clone());
+        self.stack.push(loaded.pack.name.clone());
         for parent in &loaded.pack.extends {
             self.add(parent, depth + 1)?;
         }
+        drop(self.stack.pop());
         self.resolved.push(loaded);
         Ok(())
     }
@@ -478,6 +493,36 @@ mod tests {
             .unwrap();
         let names: Vec<&str> = resolved.iter().map(|l| l.pack.name.as_str()).collect();
         assert_eq!(names, ["rasp/strict", "rasp/react", "rasp/next"]);
+    }
+
+    #[test]
+    fn packs_that_extend_each_other_are_an_error_naming_the_cycle() {
+        let pack = |name: &str, parent: &str| {
+            parse(
+                &serde_json::json!({
+                    "schemaVersion": 1,
+                    "name": name,
+                    "version": "1.0.0",
+                    "minRasp": "0.1.0",
+                    "extends": [parent],
+                })
+                .to_string(),
+                "pack.json",
+            )
+            .unwrap()
+        };
+        let resolver = Resolver {
+            root: Path::new("."),
+            snapshot: vec![pack("acme/a", "acme/b@^1"), pack("acme/b", "acme/a@^1")],
+            resolved: Vec::new(),
+            seen: BTreeSet::new(),
+            stack: Vec::new(),
+        };
+        let error = resolver.resolve(&["acme/a@^1".to_owned()]).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "pack acme/a extends itself: acme/a -> acme/b -> acme/a"
+        );
     }
 
     #[test]
