@@ -45,15 +45,23 @@ const openGroup = (group: (typeof docsNav)[number], position: number) =>
             <details class="group" open={openGroup(group, position)}>
               <summary>{group.title}</summary>
               <ul>
-                {group.items.map((item) => (
-                  <li>
-                    <a
-                      href={item.href}
-                      aria-current={item.href === path ? "page" : undefined}
-                    >
-                      {item.label}
-                    </a>
-                  </li>
+                {group.items.map((item, position) => (
+                  <>
+                    {item.section &&
+                      item.section !== group.items[position - 1]?.section && (
+                        <li class="nav-section" aria-hidden="true">
+                          {item.section}
+                        </li>
+                      )}
+                    <li>
+                      <a
+                        href={item.href}
+                        aria-current={item.href === path ? "page" : undefined}
+                      >
+                        {item.label}
+                      </a>
+                    </li>
+                  </>
                 ))}
               </ul>
             </details>
@@ -69,7 +77,7 @@ const openGroup = (group: (typeof docsNav)[number], position: number) =>
           {current.group}
         </p>
       )}
-      <article class="prose">
+      <article class="prose" data-pagefind-body>
         <slot />
       </article>
       {(previous || next) && (
@@ -186,6 +194,14 @@ const openGroup = (group: (typeof docsNav)[number], position: number) =>
     color: var(--text);
     font-weight: 500;
     border-left-color: var(--text);
+  }
+  .nav-section {
+    padding: 14px 12px 4px;
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--faint);
   }
   .docs-main {
     min-width: 0;

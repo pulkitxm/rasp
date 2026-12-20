@@ -22,6 +22,7 @@
     "chrome-launcher": "1.2.1",
     "lighthouse": "13.5.0",
     "node-html-parser": "9.0.22",
+    "pagefind": "1.6.0",
     "vite": "8.4.4"
   }
 }

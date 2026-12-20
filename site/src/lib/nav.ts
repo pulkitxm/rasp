@@ -1,6 +1,7 @@
+import { commandGroups, commandGuides } from "../data/commands";
 import { reference } from "../data/site";
 
-export type NavItem = { href: string; label: string };
+export type NavItem = { href: string; label: string; section?: string };
 export type NavGroup = { title: string; items: NavItem[] };
 
 export const docsNav: NavGroup[] = [
@@ -34,10 +35,16 @@ export const docsNav: NavGroup[] = [
     title: "Commands",
     items: [
       { href: "/docs/commands/", label: "All commands" },
-      ...reference.commands.map((command) => ({
-        href: `/docs/commands/${command.name}/`,
-        label: `rasp ${command.name}`,
-      })),
+      ...[...commandGroups.map((group) => group.title), undefined].flatMap(
+        (section) =>
+          reference.commands
+            .filter((command) => commandGuides[command.name]?.group === section)
+            .map((command) => ({
+              href: `/docs/commands/${command.name}/`,
+              label: `rasp ${command.name}`,
+              section: section ?? "Other",
+            })),
+      ),
     ],
   },
   {
