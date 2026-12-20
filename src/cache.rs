@@ -983,6 +983,9 @@ pub(crate) fn clean(root: &Path, all: bool) -> Result<Cleaned> {
             .with_context(|| format!("cannot remove {}", target.display()))?;
         cleaned.removed = Some(target);
     }
+    if repo_dirs(&base).is_empty() {
+        drop(std::fs::remove_file(base.join(CAP_FILE)));
+    }
     drop(std::fs::remove_dir(&base));
     if let Some(configured) = configured_dir(root) {
         drop(std::fs::remove_dir(configured));
