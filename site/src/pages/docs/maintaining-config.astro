@@ -16,8 +16,8 @@ rasp.toml
 Checked 1 file in 4ms`;
 
 const raspignore = `fixtures/
-vendor/
-*.min.js`;
+third_party/
+docs/samples/`;
 ---
 
 <Docs
@@ -178,8 +178,9 @@ single_quote = true`}</code></pre>
 
   <h2 id="ignores">.raspignore or [files] exclude</h2>
   <p>
-    Both keep files out of <code>rasp check</code>, <code>rasp fmt</code> and{" "}
-    <code>rasp spell</code>. They differ in reach and syntax:
+    Both keep files out of <code>rasp check</code>, <code>rasp fmt</code>,{" "}
+    <code>rasp spell</code> and ruff in <code>rasp lint</code>. They differ in
+    reach and syntax:
   </p>
   <ul>
     <li>
@@ -201,9 +202,10 @@ single_quote = true`}</code></pre>
   <pre data-title="rasp.toml"><code>{`[files]
 exclude = ["fixtures/**", "*.generated.ts"]`}</code></pre>
   <p>
-    Build and dependency folders such as <code>node_modules</code>,{" "}
-    <code>dist</code> and <code>target</code> are skipped already. Do not list
-    them.
+    Those commands already skip build and dependency folders such as{" "}
+    <code>node_modules</code>, <code>dist</code>, <code>target</code> and{" "}
+    <code>vendor</code>, so you do not need to list them. See{" "}
+    <a href="/docs/raspignore/">.raspignore</a> for the full list.
   </p>
 
   <h2 id="catch-mistakes">Catch config mistakes early</h2>
