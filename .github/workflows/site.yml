@@ -168,7 +168,7 @@ jobs:
       - name: Test the site tooling
         working-directory: site
         run: npm test
-      - name: Audit the layout of every page in Chromium, WebKit and Firefox at 1440 and 390 wide, dark and light
+      - name: Audit the layout of every page in Chromium at 1440 and 390 wide, dark and light, and in WebKit and Firefox at 390 light and 1440 dark
         working-directory: site
         run: npm run audit -- --screenshots reports/layout
       - if: always()

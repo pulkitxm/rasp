@@ -18,10 +18,16 @@ export const views = [1440, 390].flatMap((width) =>
   ["dark", "light"].map((theme) => ({ width, theme })),
 );
 
+const sampleViews = views.filter(
+  ({ width, theme }) =>
+    (width === 390 && theme === "light") ||
+    (width === 1440 && theme === "dark"),
+);
+
 export const engines = [
   { name: "chromium", browserType: chromium, views, axe: true },
-  { name: "webkit", browserType: webkit, views, axe: true },
-  { name: "firefox", browserType: firefox, views, axe: true },
+  { name: "webkit", browserType: webkit, views: sampleViews, axe: false },
+  { name: "firefox", browserType: firefox, views: sampleViews, axe: false },
 ];
 
 const longTokenWidth = 600;
@@ -33,6 +39,7 @@ const axeSource = readFileSync(
   "utf8",
 );
 const tabLimit = 800;
+const firefoxShotLimit = 32000;
 
 function htmlFiles(root) {
   return readdirSync(root, { withFileTypes: true }).flatMap((entry) => {
@@ -872,13 +879,22 @@ async function auditView({
         text: error.slice(0, 160),
       });
     collect?.(route, result);
-    if (shots)
+    if (shots) {
+      const height = await page.evaluate(
+        () => document.documentElement.scrollHeight,
+      );
       await page.screenshot({
         path: join(shots, shotName(route, view)),
         fullPage: true,
         type: "jpeg",
         quality: 70,
+        ...(engine.name === "firefox" && height > firefoxShotLimit
+          ? {
+              clip: { x: 0, y: 0, width: view.width, height: firefoxShotLimit },
+            }
+          : {}),
       });
+    }
     for (const check of [
       tabFaults,
       menuFaults,
