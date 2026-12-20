@@ -1,8 +1,6 @@
 name: Benchmark
 
 on:
-  pull_request:
-    paths: [.github/workflows/bench.yml]
   workflow_dispatch:
     inputs:
       ref:
@@ -32,7 +30,7 @@ jobs:
           persist-credentials: false
       - id: repos
         env:
-          REPOS: ${{ github.event_name == 'pull_request' && 'psf/requests,vercel/swr' || inputs.repos }}
+          REPOS: ${{ inputs.repos }}
         run: |
           python3 - <<'EOF' >> "$GITHUB_OUTPUT"
           import json, os, tomllib
