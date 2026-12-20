@@ -161,19 +161,30 @@ fn one_run_over_several_linters_prints_one_report_and_one_summary() {
         let (text, code) = lint_with_shellcheck(&root, args, &shellcheck);
         assert!(text.contains("shellcheck/SC2086"), "{args:?}\n{text}");
         assert!(text.contains("ruff/F401"), "{args:?}\n{text}");
-        assert!(!text.contains("Found 1 error"), "no raw ruff report: {args:?}\n{text}");
+        assert!(
+            !text.contains("Found 1 error"),
+            "no raw ruff report: {args:?}\n{text}"
+        );
         assert_eq!(
             text.matches("1 error and 1 warning").count(),
             1,
             "one summary counting both linters: {args:?}\n{text}"
         );
         assert_eq!(
-            text.lines().filter(|line| line.starts_with("Linted ")).count(),
+            text.lines()
+                .filter(|line| line.starts_with("Linted "))
+                .count(),
             1,
             "one timing line, the footer: {args:?}\n{text}"
         );
-        assert!(!text.contains("Checked "), "no second timing line: {args:?}\n{text}");
-        assert!(!text.contains("All checks passed"), "no raw ruff summary: {args:?}\n{text}");
+        assert!(
+            !text.contains("Checked "),
+            "no second timing line: {args:?}\n{text}"
+        );
+        assert!(
+            !text.contains("All checks passed"),
+            "no raw ruff summary: {args:?}\n{text}"
+        );
         assert_eq!(code, Some(1), "{args:?}\n{text}");
     }
 }

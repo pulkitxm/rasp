@@ -177,5 +177,9 @@ fn a_ruff_only_flag_beside_a_script_path_still_lints_the_script() {
     let dir = project(&[("a.js", "debugger;\n")]);
     let output = lint(dir.path(), &["--force-exclude", "a.js"]);
     let text = String::from_utf8_lossy(&output.stdout);
-    assert!(text.contains("no-debugger"), "{text}{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        text.contains("no-debugger"),
+        "{text}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
