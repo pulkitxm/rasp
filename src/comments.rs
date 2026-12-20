@@ -21,7 +21,7 @@ struct Syntax {
     hash_needs_space: bool,
     triple_quotes: bool,
     escapes_outside_strings: bool,
-    template_literals: bool,
+    javascript: bool,
 }
 
 #[derive(Debug, Default)]
@@ -68,11 +68,11 @@ const CLIKE: Syntax = Syntax {
     hash_needs_space: false,
     triple_quotes: false,
     escapes_outside_strings: true,
-    template_literals: false,
+    javascript: false,
 };
 
 const SCRIPT: Syntax = Syntax {
-    template_literals: true,
+    javascript: true,
     ..CLIKE
 };
 
@@ -88,7 +88,7 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
             Syntax {
                 nested: rust,
                 quotes: if rust { b"\"" } else { CLIKE.quotes },
-                template_literals: lang.is_js_family(),
+                javascript: lang.is_js_family(),
                 ..CLIKE
             },
             rust,
@@ -104,7 +104,7 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
                 hash_needs_space: true,
                 triple_quotes: false,
                 escapes_outside_strings: false,
-                template_literals: false,
+                javascript: false,
             },
             false,
         ),
@@ -119,7 +119,7 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
                 hash_needs_space: false,
                 triple_quotes: true,
                 escapes_outside_strings: false,
-                template_literals: false,
+                javascript: false,
             },
             false,
         ),
@@ -134,7 +134,7 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
                 hash_needs_space: false,
                 triple_quotes: false,
                 escapes_outside_strings: false,
-                template_literals: false,
+                javascript: false,
             },
             false,
         ),
@@ -213,6 +213,7 @@ fn scan(text: &str, syntax: Syntax, rust: bool) -> Lexed {
         rust,
         found: Lexed::default(),
         end: 0,
+        last: None,
     };
     lexer.code(0, false);
     lexer.found
@@ -225,6 +226,7 @@ struct Lexer<'a> {
     rust: bool,
     found: Lexed,
     end: usize,
+    last: Option<usize>,
 }
 
 impl Lexer<'_> {
@@ -234,16 +236,21 @@ impl Lexer<'_> {
         let mut i = from;
         while let Some(&byte) = bytes.get(i) {
             if syntax.escapes_outside_strings && byte == b'\\' {
+                self.last = Some(i);
                 i += 2;
                 continue;
             }
             if let Some(next) = self.literal(i) {
-                self.found.strings.push((i, next));
-                i = next;
+                i = self.string(i, next);
                 continue;
             }
-            if syntax.template_literals && byte == b'`' {
+            if syntax.javascript && byte == b'`' {
                 i = self.template(i);
+                self.last = i.checked_sub(1);
+                continue;
+            }
+            if syntax.javascript && byte == b'/' && starts_regex(bytes, i, self.last) {
+                i = self.string(i, skip_regex(bytes, i));
                 continue;
             }
             if syntax.quotes.contains(&byte) {
@@ -251,11 +258,11 @@ impl Lexer<'_> {
                     || byte != b'\''
                     || !is_identifier_before(bytes, i)
                 {
-                    let next = skip_quoted(bytes, i, byte);
-                    self.found.strings.push((i, next));
-                    i = next;
+                    let multiline = byte == b'`' || (byte == b'"' && !syntax.javascript);
+                    i = self.string(i, skip_quoted(bytes, i, byte, multiline));
                     continue;
                 }
+                self.last = Some(i);
                 i += 1;
                 continue;
             }
@@ -275,9 +282,18 @@ impl Lexer<'_> {
                 i = end;
                 continue;
             }
+            if !byte.is_ascii_whitespace() {
+                self.last = Some(i);
+            }
             i += 1;
         }
         self.end = bytes.len();
+    }
+
+    fn string(&mut self, start: usize, end: usize) -> usize {
+        self.found.strings.push((start, end));
+        self.last = end.checked_sub(1);
+        end
     }
 
     fn literal(&self, i: usize) -> Option<usize> {
@@ -303,6 +319,7 @@ impl Lexer<'_> {
                 }
                 b'$' if bytes.get(i + 1) == Some(&b'{') => {
                     self.found.strings.push((segment, i + 2));
+                    self.last = Some(i + 1);
                     self.code(i + 2, true);
                     i = self.end;
                     segment = i.saturating_sub(1);
@@ -349,7 +366,7 @@ fn is_identifier_before(bytes: &[u8], i: usize) -> bool {
             .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
 }
 
-fn skip_quoted(bytes: &[u8], start: usize, quote: u8) -> usize {
+fn skip_quoted(bytes: &[u8], start: usize, quote: u8, multiline: bool) -> usize {
     let mut i = start + 1;
     while let Some(&byte) = bytes.get(i) {
         if byte == b'\\' {
@@ -359,10 +376,77 @@ fn skip_quoted(bytes: &[u8], start: usize, quote: u8) -> usize {
         if byte == quote {
             return i + 1;
         }
-        if byte == b'\n' && quote != b'`' && quote != b'"' {
+        if byte == b'\n' && !multiline {
             return i;
         }
         i += 1;
+    }
+    bytes.len()
+}
+
+const REGEX_KEYWORDS: &[&[u8]] = &[
+    b"return",
+    b"typeof",
+    b"case",
+    b"do",
+    b"else",
+    b"in",
+    b"of",
+    b"new",
+    b"delete",
+    b"void",
+    b"throw",
+    b"instanceof",
+    b"yield",
+    b"await",
+];
+
+fn starts_regex(bytes: &[u8], i: usize, last: Option<usize>) -> bool {
+    if matches!(bytes.get(i + 1), Some(b'/' | b'*')) {
+        return false;
+    }
+    let Some(last) = last else {
+        return true;
+    };
+    let before = bytes.get(..i).unwrap_or(&[]);
+    let Some(&previous) = before.get(last) else {
+        return true;
+    };
+    if b"(,=:[!&|?{};+-*%>~^".contains(&previous) {
+        return true;
+    }
+    if !(previous.is_ascii_alphanumeric() || previous == b'_' || previous == b'$') {
+        return false;
+    }
+    let word_start = before
+        .get(..=last)
+        .unwrap_or(&[])
+        .iter()
+        .rposition(|b| !(b.is_ascii_alphanumeric() || *b == b'_' || *b == b'$'))
+        .map_or(0, |at| at + 1);
+    before
+        .get(word_start..=last)
+        .is_some_and(|word| REGEX_KEYWORDS.contains(&word))
+}
+
+fn skip_regex(bytes: &[u8], start: usize) -> usize {
+    let mut class = false;
+    let mut i = start + 1;
+    while let Some(&byte) = bytes.get(i) {
+        match byte {
+            b'\\' => i += 2,
+            b'\n' => return i,
+            b'[' => {
+                class = true;
+                i += 1;
+            }
+            b']' => {
+                class = false;
+                i += 1;
+            }
+            b'/' if !class => return i + 1,
+            _ => i += 1,
+        }
     }
     bytes.len()
 }
@@ -508,6 +592,20 @@ mod tests {
             "segments"
         );
         assert_eq!(bodies(src, Lang::TypeScript), vec!["/* d */"], "comment");
+    }
+
+    #[test]
+    fn regex_literals_hold_quotes_and_slashes() {
+        let src = "const q = (v) => `'${v.replace(/'/g, `\\'`)}'`;\nconst k = `${a ?? \"\"}${/^[\\w$-]*/.exec(b)}`;\n// after\nconst r = a / b; // div\nreturn /x\\/[/]y/.test(s) // re\nconst p = [/a/, // word\n  /b%/, // kept\n];\n";
+        assert_eq!(
+            bodies(src, Lang::JavaScript),
+            vec!["// after", "// div", "// re", "// word", "// kept"],
+            "comments"
+        );
+        assert!(
+            strings(src, Lang::JavaScript).contains(&"/x\\/[/]y/"),
+            "regex"
+        );
     }
 
     #[test]

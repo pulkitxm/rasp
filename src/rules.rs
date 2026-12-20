@@ -767,6 +767,8 @@ mod tests {
         );
         let vue = "<script setup>\nconst x = 'console.log(1)'; console.log(x)\n</script>\n";
         assert_eq!(debug_columns("a.vue", vue), vec![43], "vue");
+        let regex = "s.replace(/(\"v\"\\s*)\"[^\"]*\"/, `$1\"x\"`);\nconsole.log(s);\n";
+        assert_eq!(debug_columns("a.mjs", regex), vec![39], "after a regex");
         let rust = format!("let s = \"{0}(x)\"; {0}(s);\n", "dbg!");
         assert_eq!(debug_columns("a.rs", &rust), vec![19], "rust");
     }
