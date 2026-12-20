@@ -700,13 +700,11 @@ fn the_cache_drops_the_project_used_least_recently_when_over_the_limit() {
         .collect();
     let results = cache.path().join("results");
     let repos = || -> usize {
-        std::fs::read_dir(&results)
-            .map(|dir| {
-                dir.filter_map(Result::ok)
-                    .filter(|e| e.path().is_dir())
-                    .count()
-            })
-            .unwrap_or(0)
+        std::fs::read_dir(&results).map_or(0, |dir| {
+            dir.filter_map(Result::ok)
+                .filter(|e| e.path().is_dir())
+                .count()
+        })
     };
     let mut one = 0_u64;
     for (index, project) in projects.iter().enumerate() {
@@ -714,7 +712,7 @@ fn the_cache_drops_the_project_used_least_recently_when_over_the_limit() {
         let cap = if index < 2 {
             "off".to_owned()
         } else {
-            format!("{}", one * 5 / 2)
+            format!("{}", (one * 5) >> 1)
         };
         let output = rasp_with_cap(project.path(), cache.path(), &cap, &["check"]);
         assert!(output.status.code().is_some(), "{output:?}");

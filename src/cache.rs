@@ -89,6 +89,10 @@ fn shard_bytes(repo: &Path) -> u64 {
         .sum()
 }
 
+#[expect(
+    clippy::integer_division,
+    reason = "nine tenths of the cap, rounded down"
+)]
 fn trim(base: &Path, keep: &Path, max: u64) -> u64 {
     let mut repos: Vec<(SystemTime, u64, PathBuf)> = repo_dirs(base)
         .into_iter()
