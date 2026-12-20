@@ -208,7 +208,9 @@ fn map_tool(line: &str, files: &str) -> Mapped {
             args,
             files,
         )),
-        "flake8" | "pylint" => Mapped::Command(with_files("rasp lint", args, files)),
+        "flake8" | "pylint" | "shellcheck" | "hadolint" | "actionlint" => {
+            Mapped::Command(with_files("rasp lint", args, files))
+        }
         "typos" | "codespell" | "cspell" => Mapped::Command(with_files("rasp spell", args, files)),
         _ => Mapped::Unknown,
     }
@@ -932,7 +934,29 @@ pub(crate) fn collect(top: &Path) -> Result<Migration> {
             "rasp lint reads .oxlintrc.json, not {eslint}; port the rules you rely on before you remove ESLint"
         ));
     }
+    let formats = migration
+        .hooks
+        .values()
+        .flat_map(|hook| &hook.commands)
+        .any(|command| command.run.starts_with("rasp fmt"));
+    if formats && configures_black(top) {
+        migration.notes.push(
+            "rasp fmt formats Python with ruff, which reads [tool.ruff], not [tool.black]; copy line-length and the other settings you rely on to [tool.ruff]".to_owned(),
+        );
+    }
     Ok(migration)
+}
+
+fn configures_black(top: &Path) -> bool {
+    std::fs::read_to_string(top.join("pyproject.toml"))
+        .ok()
+        .and_then(|text| text.parse::<toml::Table>().ok())
+        .is_some_and(|table| {
+            table
+                .get("tool")
+                .and_then(|tool| tool.get("black"))
+                .is_some()
+        })
 }
 
 #[derive(serde::Serialize)]
@@ -1149,6 +1173,11 @@ mod tests {
             cmd("isort --check-only"),
             Mapped::Command("rasp lint --select I {staged_files}".to_owned()),
             "isort check"
+        );
+        assert_eq!(
+            cmd("shellcheck {staged_files}"),
+            Mapped::Command("rasp lint {staged_files}".to_owned()),
+            "shellcheck"
         );
         assert_eq!(cmd("cargo test"), Mapped::Unknown, "other");
         assert_eq!(
