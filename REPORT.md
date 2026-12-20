@@ -145,7 +145,7 @@ Speedup is the replaced tool's median wall time divided by rasp's on the same re
 | tokei | binary | 6.4 MB | 0 | 818 ms | 185 ms |
 | rasp | binary | 91.5 MB | 0 | 1.70 s | 488 ms |
 
-npm and pip packages are installed into a fresh directory or virtualenv; dependencies are the transitive packages beyond the tool itself. Binaries are the musl release tarballs from GitHub (tokei 12.1.2, the newest tokei release with binaries). rasp's install times download the latest published release, while its installed size is the binary benchmarked here. knip is listed for reference only: this run predates `rasp deadcode`, so knip is not counted as replaced.
+npm and pip packages are installed into a fresh directory or virtualenv; dependencies are the transitive packages beyond the tool itself. Binaries are the musl release tarballs from GitHub (tokei 12.1.2, the newest tokei release with binaries). rasp's install times download the latest published release, while its installed size is the binary benchmarked here. knip is listed for reference only: this benchmark does not time `rasp deadcode`, so knip is not counted as replaced.
 
 ## Simulated CI
 
