@@ -1068,13 +1068,14 @@ fn engine_args(rest: &[OsString]) -> (Vec<OsString>, Vec<OsString>) {
             .split_once('=')
             .map_or((text, None), |(name, value)| (name, Some(value)));
         if FORMAT_FLAGS.contains(&name) {
-            let value = match inline {
-                Some(value) => Some(value.to_owned()),
-                None => args
-                    .next()
-                    .and_then(|value| value.to_str())
-                    .map(str::to_owned),
-            };
+            let value = inline.map_or_else(
+                || {
+                    args.next()
+                        .and_then(|value| value.to_str())
+                        .map(str::to_owned)
+                },
+                |value| Some(value.to_owned()),
+            );
             let Some(value) = value else {
                 ruff.push(OsString::from("--output-format"));
                 oxlint.push(OsString::from("--format"));
