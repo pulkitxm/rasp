@@ -13,10 +13,11 @@ import { findBinary } from "./binary.mjs";
 import {
   buildIndex,
   changedReleases,
+  openEnvelope,
   readPacks,
-  serializeIndex,
-  signIndex,
+  signEnvelope,
   trustedKeys,
+  unsignedEnvelope,
 } from "./doctor-packs.mjs";
 
 const say = (line) => process.stdout.write(`doctor: ${line}\n`);
@@ -52,7 +53,7 @@ function publish() {
     writeFileSync(file, pack.body);
   }
   mkdirSync(out, { recursive: true });
-  writeFileSync(join(out, "index.json"), serializeIndex(buildIndex(packs)));
+  writeFileSync(join(out, "index.json"), unsignedEnvelope(buildIndex(packs)));
   mkdirSync(join(publicDir, "schemas"), { recursive: true });
   copyFileSync(schema, join(publicDir, "schemas/doctor-pack-v1.json"));
   say(`published ${packs.length} pack versions`);
@@ -73,13 +74,18 @@ async function fetchPublished(url) {
 }
 
 async function checkPublished(directory, url) {
-  const built = JSON.parse(readFileSync(join(directory, "index.json"), "utf8"));
-  const published = await fetchPublished(url);
-  if (!published) {
+  const built = JSON.parse(
+    JSON.parse(readFileSync(join(directory, "index.json"), "utf8")).index,
+  );
+  const envelope = await fetchPublished(url);
+  if (!envelope) {
     say(`nothing published at ${url} yet`);
     return;
   }
-  const problems = changedReleases(published, built);
+  const problems = changedReleases(
+    openEnvelope(envelope, trustedKeys(keysDir)),
+    built,
+  );
   if (problems.length) {
     for (const problem of problems) console.error(`doctor: ${problem}`);
     process.exit(1);
@@ -89,14 +95,14 @@ async function checkPublished(directory, url) {
 
 function signDirectory(directory, keyFile, allowTestKey) {
   const index = join(directory, "index.json");
-  const signature = signIndex(
-    readFileSync(index),
+  const envelope = signEnvelope(
+    readFileSync(index, "utf8"),
     readFileSync(keyFile),
     trustedKeys(keysDir),
-    { allowTestKey },
+    { allowTestKey, ref: process.env.GITHUB_REF },
   );
-  writeFileSync(`${index}.sig`, signature);
-  say(`signed ${index} with key ${JSON.parse(signature).keyId}`);
+  writeFileSync(index, envelope);
+  say(`signed ${index} with key ${JSON.parse(envelope).keyId}`);
 }
 
 const { positionals, values } = parseArgs({

@@ -13,11 +13,12 @@ import {
   buildIndex,
   changedReleases,
   compareVersions,
+  openEnvelope,
   readPacks,
-  serializeIndex,
-  signIndex,
+  signEnvelope,
   trustedKeys,
-  verifyIndex,
+  unsignedEnvelope,
+  verifyEnvelope,
 } from "../scripts/doctor-packs.mjs";
 
 const scratch = [];
@@ -186,7 +187,9 @@ describe("published versions never change", () => {
 });
 
 describe("signing the index", () => {
-  const bytes = Buffer.from(serializeIndex(buildIndex([], now)));
+  const index = buildIndex([], now);
+  const unsigned = unsignedEnvelope(index);
+  const main = { ref: "refs/heads/main" };
 
   function keys(...pems) {
     const dir = folder();
@@ -194,34 +197,69 @@ describe("signing the index", () => {
     return trustedKeys(dir);
   }
 
-  test("signs with a committed key and names it", () => {
+  test("publishes one file: the index as a string inside an envelope", () => {
+    expect(Object.keys(JSON.parse(unsigned))).toEqual(["index"]);
+    expect(JSON.parse(JSON.parse(unsigned).index)).toEqual(index);
+  });
+
+  test("signs the exact index string on main with a committed key and names it", () => {
     const current = keyPair();
     const trusted = keys(keyPair().publicPem, current.publicPem);
-    const signature = JSON.parse(signIndex(bytes, current.privatePem, trusted));
-    expect(signature).toMatchObject({ keyId: "key-1", algorithm: "ed25519" });
-    expect(verifyIndex(bytes, signature, trusted)).toBe(true);
-    expect(verifyIndex(Buffer.from(`${bytes} `), signature, trusted)).toBe(
-      false,
+    const envelope = JSON.parse(
+      signEnvelope(unsigned, current.privatePem, trusted, main),
     );
+    expect(Object.keys(envelope)).toEqual([
+      "keyId",
+      "algorithm",
+      "signature",
+      "index",
+    ]);
+    expect(envelope).toMatchObject({ keyId: "key-1", algorithm: "ed25519" });
+    expect(verifyEnvelope(envelope, trusted)).toBe(true);
+    expect(openEnvelope(envelope, trusted)).toEqual(index);
+    const tampered = { ...envelope, index: envelope.index.replace("1", "2") };
+    expect(verifyEnvelope(tampered, trusted)).toBe(false);
+    expect(() => openEnvelope(tampered, trusted)).toThrow("does not verify");
+  });
+
+  test("uses the real key only on main", () => {
+    const current = keyPair();
+    const trusted = keys(current.publicPem);
+    for (const ref of ["refs/heads/feature", "refs/pull/7/merge", undefined]) {
+      expect(() =>
+        signEnvelope(unsigned, current.privatePem, trusted, {
+          ref,
+          allowTestKey: true,
+        }),
+      ).toThrow("signs only on refs/heads/main");
+    }
   });
 
   test("refuses a key that is not committed unless it is a test key", () => {
     const stranger = keyPair();
     const trusted = keys(keyPair().publicPem);
-    expect(() => signIndex(bytes, stranger.privatePem, trusted)).toThrow(
-      "matches none",
+    expect(() =>
+      signEnvelope(unsigned, stranger.privatePem, trusted, main),
+    ).toThrow("matches none");
+    const envelope = JSON.parse(
+      signEnvelope(unsigned, stranger.privatePem, trusted, {
+        allowTestKey: true,
+        ref: "refs/pull/7/merge",
+      }),
     );
-    const signature = JSON.parse(
-      signIndex(bytes, stranger.privatePem, trusted, { allowTestKey: true }),
-    );
-    expect(signature.keyId).toBe("test");
-    expect(verifyIndex(bytes, signature, trusted)).toBe(false);
+    expect(envelope.keyId).toBe("test");
+    expect(verifyEnvelope(envelope, trusted)).toBe(false);
   });
 
   test("refuses a key that is not ed25519", () => {
     const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
     expect(() =>
-      signIndex(bytes, privateKey.export({ type: "pkcs8", format: "pem" }), []),
+      signEnvelope(
+        unsigned,
+        privateKey.export({ type: "pkcs8", format: "pem" }),
+        [],
+        main,
+      ),
     ).toThrow("not ed25519");
   });
 
@@ -245,5 +283,6 @@ describe("signing the index", () => {
     expect(headers).toContain(
       "/doctor/v1/index.json\n  Cache-Control: public, max-age=300",
     );
+    expect(headers).not.toContain(".sig");
   });
 });

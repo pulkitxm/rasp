@@ -95,10 +95,6 @@ export function buildIndex(packs, now = Date.now()) {
   };
 }
 
-export function serializeIndex(index) {
-  return `${JSON.stringify(index, null, 2)}\n`;
-}
-
 export function changedReleases(published, built) {
   const problems = [];
   for (const [name, releases] of Object.entries(published.packs ?? {})) {
@@ -144,12 +140,20 @@ export function trustedKeys(directory) {
     }));
 }
 
-export function signIndex(
-  bytes,
+export function unsignedEnvelope(index) {
+  return `${JSON.stringify({ index: JSON.stringify(index) }, null, 2)}\n`;
+}
+
+export function signEnvelope(
+  text,
   privatePem,
   keys,
-  { allowTestKey = false } = {},
+  { allowTestKey = false, ref } = {},
 ) {
+  const { index } = JSON.parse(text);
+  if (typeof index !== "string") {
+    throw new Error("the envelope has no index string to sign");
+  }
   const privateKey = createPrivateKey(privatePem);
   if (privateKey.asymmetricKeyType !== "ed25519") {
     throw new Error(
@@ -163,25 +167,49 @@ export function signIndex(
       "the signing key matches none of the public keys in data/doctor/keys",
     );
   }
-  const signature = {
+  if (trusted && ref !== "refs/heads/main") {
+    throw new Error(
+      `the real signing key ${trusted.id} signs only on refs/heads/main, not ${ref ?? "an unknown ref"}`,
+    );
+  }
+  const envelope = {
     keyId: trusted ? trusted.id : "test",
     algorithm: "ed25519",
-    signature: sign(null, bytes, privateKey).toString("base64"),
+    signature: sign(null, Buffer.from(index, "utf8"), privateKey).toString(
+      "base64",
+    ),
+    index,
   };
   const check = trusted ? trusted.key : createPublicKey(privateKey);
-  if (!verifyIndex(bytes, signature, [{ id: signature.keyId, key: check }])) {
+  if (!verifyEnvelope(envelope, [{ id: envelope.keyId, key: check }])) {
     throw new Error("the signature does not verify");
   }
-  return `${JSON.stringify(signature, null, 2)}\n`;
+  return `${JSON.stringify(envelope, null, 2)}\n`;
 }
 
-export function verifyIndex(bytes, signature, keys) {
-  const entry = keys.find((candidate) => candidate.id === signature.keyId);
-  if (!entry || signature.algorithm !== "ed25519") return false;
+export function verifyEnvelope(envelope, keys) {
+  const entry = keys.find((candidate) => candidate.id === envelope.keyId);
+  if (
+    !entry ||
+    envelope.algorithm !== "ed25519" ||
+    typeof envelope.index !== "string" ||
+    typeof envelope.signature !== "string"
+  ) {
+    return false;
+  }
   return verify(
     null,
-    bytes,
+    Buffer.from(envelope.index, "utf8"),
     entry.key,
-    Buffer.from(signature.signature, "base64"),
+    Buffer.from(envelope.signature, "base64"),
   );
+}
+
+export function openEnvelope(envelope, keys) {
+  if (!verifyEnvelope(envelope, keys)) {
+    throw new Error(
+      `the index signature does not verify against data/doctor/keys (key ${envelope.keyId ?? "missing"})`,
+    );
+  }
+  return JSON.parse(envelope.index);
 }

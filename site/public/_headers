@@ -3,6 +3,3 @@
 
 /doctor/v1/index.json
   Cache-Control: public, max-age=300
-
-/doctor/v1/index.json.sig
-  Cache-Control: public, max-age=300
