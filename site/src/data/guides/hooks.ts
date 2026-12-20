@@ -11,7 +11,7 @@ const guide: CommandGuide = {
         "Every script rasp writes contains the line `: rasp-managed-hook`. That marker is how rasp tells its own scripts apart from hooks written by you or another tool. It only overwrites or removes scripts that carry the marker.",
         "When git runs a hook, rasp reads `rasp.toml` from the repository root, finds the matching table and runs its commands with `sh -c` from the repository root, with the directory of the running rasp added to the end of `PATH` when it is not already there, so a command such as `rasp fmt {staged_files}` works even when rasp was found through `$RASP_BIN` or its install path. On Windows it uses the `sh.exe` that ships with Git. File placeholders such as `{staged_files}` are replaced with shell-quoted paths, and a command whose file list ends up empty is skipped.",
         "On pre-commit, rasp hides unstaged edits in partially staged files before the commands run, so they only see what you are about to commit. After the commands pass it stages the files they changed and puts your unstaged edits back.",
-        "On commit-msg, rasp checks the message itself before running any commands: the conventional commit format if you turned it on, and em-dashes at the level of the `no-em-dash` rule.",
+        "On commit-msg, rasp checks the message itself before running any commands: the conventional commit format if you turned it on, em-dashes at the level of the `no-em-dash` rule, and AI attribution lines, which are errors by default.",
         "A hook that has no table in `rasp.toml` does nothing and exits `0`.",
       ],
     },
