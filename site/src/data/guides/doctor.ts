@@ -134,7 +134,7 @@ const guide: CommandGuide = {
         { h3: "Your own packs" },
         "A pack in the repository can extend an official one, change levels and add custom regex rules. It must match the [pack schema](/schemas/doctor-pack-v1.json):",
         { code: teamPack, lang: "json", title: "packs/team.json" },
-        "Packs are applied in order: what a pack extends first, then the pack, then the next one, and `[doctor.rules]` last. A later setting for the same rule wins.",
+        "Packs are applied in order: what a pack extends first, then the pack, then the next one, and `[doctor.rules]` last. A later setting for the same rule wins. The [Project health](/docs/doctor/) guide walks through this, the score and the trust model with real output.",
         {
           callout:
             "Packs are data only. The schema has no field for commands, scripts or downloads, and rasp refuses any pack that does not match it.",
@@ -243,6 +243,7 @@ const guide: CommandGuide = {
     },
   ],
   related: [
+    { href: "/docs/doctor/", label: "Project health guide" },
     { href: "/docs/doctor/rules/", label: "Doctor rules" },
     { href: "/docs/commands/check/", label: "rasp check" },
     { href: "/docs/commands/lint/", label: "rasp lint" },
