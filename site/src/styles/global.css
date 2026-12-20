@@ -736,7 +736,7 @@ p {
   align-items: center;
   gap: 10px;
   min-height: 38px;
-  padding: 0 76px 0 16px;
+  padding: 0 16px;
   border-bottom: 1px solid var(--line);
   background: var(--bg-3);
   font-size: 12px;
@@ -753,6 +753,16 @@ p {
 .code-lang {
   margin-left: auto;
   flex: none;
+  transition: opacity 0.15s;
+}
+.code-block:hover .code-lang,
+.code-block:focus-within .code-lang {
+  opacity: 0;
+}
+@media (hover: none) {
+  .code-lang {
+    display: none;
+  }
 }
 .code-block[data-kind="term"] {
   background: #0a0a0a;

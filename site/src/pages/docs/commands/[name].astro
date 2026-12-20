@@ -43,11 +43,11 @@ const subcommands = flatten(command.subcommands);
     The help text below is generated from the rasp {reference.version} binary
     when this site is built.
   </p>
-  <pre><code>{command.help}</code></pre>
+  <pre data-lang="console"><code>{`$ rasp ${command.name} --help\n${command.help}`}</code></pre>
   {subcommands.map((sub) => (
     <>
       <h3 id={slug(sub.name)}>rasp {sub.name}</h3>
-      <pre><code>{sub.help}</code></pre>
+      <pre data-lang="console"><code>{`$ rasp ${sub.name} --help\n${sub.help}`}</code></pre>
     </>
   ))}
   {guide && guide.related.length > 0 && (
