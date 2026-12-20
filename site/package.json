@@ -21,6 +21,7 @@
     "chrome-launcher": "1.2.1",
     "lighthouse": "13.5.0",
     "node-html-parser": "9.0.22",
+    "playwright-core": "1.66.1",
     "vite": "8.4.4"
   }
 }
