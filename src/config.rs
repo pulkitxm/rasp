@@ -560,10 +560,19 @@ message = "avoid any"
 level = "warning"
 "#;
         let config = Config::parse(text, Path::new("rasp.toml")).unwrap();
-        assert_eq!(config.setting("no-em-dash").and_then(RuleSetting::level), Some(Severity::Warn));
-        assert_eq!(config.setting("max-lines").and_then(RuleSetting::level), Some(Severity::Warn));
         assert_eq!(
-            config.overrides[0].rules.get("debug-leftovers").and_then(RuleSetting::level),
+            config.setting("no-em-dash").and_then(RuleSetting::level),
+            Some(Severity::Warn)
+        );
+        assert_eq!(
+            config.setting("max-lines").and_then(RuleSetting::level),
+            Some(Severity::Warn)
+        );
+        assert_eq!(
+            config.overrides[0]
+                .rules
+                .get("debug-leftovers")
+                .and_then(RuleSetting::level),
             Some(Severity::Warn)
         );
         assert_eq!(config.custom[0].level, Severity::Warn);
