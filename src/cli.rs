@@ -237,7 +237,11 @@ pub(crate) struct CheckArgs {
     config: Option<PathBuf>,
     #[arg(long, help = "Exit non-zero when warnings are found")]
     deny_warnings: bool,
-    #[arg(long, short, help = "Print only the summary lines")]
+    #[arg(
+        long,
+        short,
+        help = "Print only the problem count; machine formats print in full"
+    )]
     quiet: bool,
 }
 
@@ -626,7 +630,7 @@ fn diagnose(args: &CheckArgs, label: &str, run: Engine) -> Result<ExitCode> {
     drop(err);
     let mut out = std::io::stdout().lock();
     if args.quiet {
-        output::counts(&mut out, &outcome, Style::stdout())?;
+        output::render_quiet(&mut out, format, &outcome, &scope.root.to_string_lossy())?;
     } else {
         output::render(&mut out, format, &outcome, &scope.root.to_string_lossy())?;
     }

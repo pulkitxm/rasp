@@ -186,7 +186,11 @@ pub(crate) struct CheckArgs {
     pub(crate) config: Option<PathBuf>,
     #[arg(long, help = "Exit non-zero when warnings are found")]
     pub(crate) deny_warnings: bool,
-    #[arg(long, short, help = "Print only the summary lines")]
+    #[arg(
+        long,
+        short,
+        help = "Print only the problem count; machine formats print in full"
+    )]
     pub(crate) quiet: bool,
     #[arg(long, help = "Skip scanning code for used and unused keys")]
     pub(crate) no_usage: bool,
@@ -278,7 +282,12 @@ fn run_check(args: &CheckArgs) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     if args.quiet {
-        output::counts(&mut out, &report.outcome, style)?;
+        output::render_quiet(
+            &mut out,
+            format,
+            &report.outcome,
+            &ctx.root.to_string_lossy(),
+        )?;
     } else if format == Format::Pretty {
         output::findings(&mut out, &report.outcome, style)?;
         print_stats(&mut out, &report, style)?;

@@ -41,6 +41,24 @@ pub(crate) fn render(
     }
 }
 
+pub(crate) fn render_quiet(
+    out: &mut dyn Write,
+    format: Format,
+    outcome: &Outcome,
+    root: &str,
+) -> Result<()> {
+    match format {
+        Format::Pretty | Format::Compact => counts(out, outcome, Style::stdout()),
+        Format::Github => {
+            github(out, outcome)?;
+            counts(out, outcome, Style { color: false })
+        }
+        Format::Json | Format::Sarif | Format::Junit | Format::Gitlab => {
+            render(out, format, outcome, root)
+        }
+    }
+}
+
 fn severity_word(style: Style, severity: Severity) -> String {
     match severity {
         Severity::Error => style.red("error"),
