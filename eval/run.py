@@ -31,6 +31,13 @@ SAME_FILES = {
     "lint-python": "the `.py` and `.pyi` files `ruff check --show-files` lists",
 }
 WHOLE_REPOSITORY = "each tool's default run over the whole repository"
+TAIL_LINES = 40
+SETUP_ERROR = re.compile(
+    r"Cannot find (?:package|module)|ERR_MODULE_NOT_FOUND|Couldn't resolve|Failed to load|Invalid configuration"
+)
+PRETTIER_PACKAGE = re.compile(
+    r"""["'`]((?:@[a-z0-9][\w.-]*/)?(?:[a-z0-9][\w.-]*-)?prettier-(?:plugin|config)[\w.-]*|@[a-z0-9][\w.-]*/prettier-(?:plugin|config))(?:/[^"'`]*)?["'`]"""
+)
 
 JS_PACKAGES = {
     "prettier": ["prettier@3.10.3"],
@@ -184,6 +191,93 @@ def config_files(path):
                         tool = "eslint" if key == "eslintConfig" else key
                         found.setdefault(tool, []).append(f"{rel / name} [{key}]")
     return found
+
+
+def package_name(spec):
+    if spec.startswith((".", "/")):
+        return None
+    parts = spec.split("/")
+    return "/".join(parts[:2]) if spec.startswith("@") else parts[0]
+
+
+def prettier_packages(path, configs):
+    names, ranges = set(), {}
+    for entry in configs:
+        file = path / entry.split(" [")[0]
+        text = file.read_text(errors="ignore")
+        if file.name == "package.json":
+            try:
+                value = json.loads(text).get("prettier")
+            except (json.JSONDecodeError, AttributeError):
+                continue
+            if isinstance(value, str):
+                names.add(package_name(value))
+                continue
+            text = json.dumps(value)
+        names.update(package_name(m) for m in PRETTIER_PACKAGE.findall(text))
+    names.discard(None)
+    for manifest in path.rglob("package.json"):
+        if "node_modules" in manifest.parts:
+            continue
+        try:
+            pkg = json.loads(manifest.read_text(errors="ignore"))
+        except json.JSONDecodeError:
+            continue
+        for key in ("devDependencies", "dependencies"):
+            for name, spec in (
+                (pkg.get(key) or {}).items() if isinstance(pkg, dict) else []
+            ):
+                if (
+                    name in names
+                    and isinstance(spec, str)
+                    and re.match(r"^[\^~]?\d", spec)
+                ):
+                    ranges.setdefault(name, spec)
+    return [
+        f"{name}@{ranges[name]}" if name in ranges else name for name in sorted(names)
+    ]
+
+
+def remove_prettier_packages(path):
+    for leftover in ("node_modules", "package.json", "package-lock.json"):
+        target = path.parent / leftover
+        if target.is_dir():
+            shutil.rmtree(target, ignore_errors=True)
+        else:
+            target.unlink(missing_ok=True)
+
+
+def install_prettier_packages(path, configs):
+    packages = prettier_packages(path, configs)
+    remove_prettier_packages(path)
+    if not packages:
+        return None
+    (path.parent / "package.json").write_text('{"private": true}\n')
+    installed, failed = [], {}
+    for package in packages:
+        proc = sh(
+            [
+                "npm",
+                "install",
+                "--no-audit",
+                "--no-fund",
+                "--ignore-scripts",
+                "--prefix",
+                str(path.parent),
+                package,
+            ],
+            check=False,
+        )
+        if proc.returncode == 0:
+            installed.append(package)
+        else:
+            reasons = [
+                line
+                for line in proc.stderr.splitlines()
+                if line.startswith("npm error") and "log of this run" not in line
+            ]
+            failed[package] = tail("\n".join(reasons[:2]))
+    return {"installed": installed, "failed": failed}
 
 
 def eslint_config():
@@ -414,9 +508,18 @@ def run_env(extra):
     return {**os.environ, **extra}
 
 
+def tail(text):
+    lines = text.replace(str(CACHE), "$RASP_EVAL_CACHE").splitlines()[-TAIL_LINES:]
+    return "\n".join(line[:300] for line in lines)
+
+
 def probe(cmd, cwd, env=None, fresh=()):
     empty(fresh)
-    with tempfile.NamedTemporaryFile("r", suffix=".time") as out:
+    with (
+        tempfile.NamedTemporaryFile("r", suffix=".time") as out,
+        tempfile.TemporaryFile() as stdout,
+        tempfile.TemporaryFile() as stderr,
+    ):
         start = time.perf_counter()
         try:
             proc = subprocess.run(
@@ -433,9 +536,8 @@ def probe(cmd, cwd, env=None, fresh=()):
                 cwd=cwd,
                 env=run_env(env or {}),
                 stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-                text=True,
+                stdout=stdout,
+                stderr=stderr,
             )
         finally:
             elapsed = time.perf_counter() - start
@@ -445,20 +547,34 @@ def probe(cmd, cwd, env=None, fresh=()):
             if line.strip().isdigit()
         ]
         rss_kb = int(lines[-1]) if lines else None
+        stdout.seek(0)
+        stderr.seek(0)
+        output = stdout.read().decode(errors="replace")
+        errors = stderr.read().decode(errors="replace")
     code = proc.returncode
     status = "ok"
     if code == 124:
         status = "timeout"
     elif code not in (0, 1) and not (code == 2 and Path(cmd[0]).name == "typos"):
         status = "error"
-    stderr = proc.stderr.replace(str(CACHE), "$RASP_EVAL_CACHE")[-400:]
-    return {
+    result = {
         "exit": code,
         "status": status,
         "probe_s": elapsed,
         "rss_mb": rss_kb / 1024 if rss_kb else None,
-        "stderr": stderr,
+        "stderr": errors.replace(str(CACHE), "$RASP_EVAL_CACHE")[-400:],
     }
+    if code != 0:
+        result["stdout_tail"] = tail(output)
+        result["stderr_tail"] = tail(errors)
+        setup = next(
+            (line.strip() for line in errors.splitlines() if SETUP_ERROR.search(line)),
+            None,
+        )
+        if setup:
+            result["setup_error"] = tail(setup)
+            result["status"] = "error"
+    return result
 
 
 def prepare_args(fresh):
@@ -520,6 +636,12 @@ def bench_repo(name, path, meta):
         "config_files": config_files(path),
         "commands": {},
     }
+    if info["js"]:
+        setup = install_prettier_packages(
+            path, result["config_files"].get("prettier", [])
+        )
+        if setup:
+            result["prettier_packages"] = setup
     scripts = Path(tempfile.mkdtemp(prefix="rasp-eval-scripts-", dir=CACHE))
     lists, skipped = file_lists(info, path)
     result["file_lists"] = {
@@ -539,6 +661,7 @@ def bench_repo(name, path, meta):
         measure_commands(result, commands(info, lists, scripts), path)
     finally:
         shutil.rmtree(scripts, ignore_errors=True)
+        remove_prettier_packages(path)
     for task in result.get("skipped", {}):
         result["commands"][task] = {}
     return result
@@ -868,7 +991,7 @@ def ci_times(repo, toolchain):
 
 
 def parses_partially(task, tool, entry):
-    if entry["status"] != "error" or entry["exit"] != 2:
+    if entry["status"] != "error" or entry["exit"] != 2 or entry.get("setup_error"):
         return False
     if tool in ("prettier", "eslint"):
         return "Cannot find" not in entry["stderr"]
@@ -1169,6 +1292,23 @@ def render_markdown(summary, repos, title, intro, env):
             + "; ".join(
                 f"`rasp {label(task)}` on {name} ({reason})"
                 for name, task, reason in skipped
+            )
+            + ".",
+        ]
+    setup = [
+        (repo["name"], task, tool, entry["setup_error"])
+        for repo in repos
+        for task, tools in repo["commands"].items()
+        for tool, entry in tools.items()
+        if entry.get("setup_error")
+    ]
+    if setup:
+        lines += [
+            "",
+            "Tool setup failures, counted as that tool failing: "
+            + "; ".join(
+                f"{tool} for `rasp {label(task)}` on {name} ({reason.splitlines()[0][:160]})"
+                for name, task, tool, reason in setup
             )
             + ".",
         ]
