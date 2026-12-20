@@ -279,19 +279,6 @@ jobs:
             script: |
               pixi global install rasp >/dev/null
               export PATH="$HOME/.pixi/bin:$PATH"
-          - route: conda mechanics with ripgrep
-            image: condaforge/miniforge3:latest
-            script: |
-              conda install -y -q -c conda-forge ripgrep >/dev/null
-              rg --version | head -1
-              RASP_CMD="echo rasp $VERSION"
-          - route: pixi mechanics with ripgrep
-            image: ghcr.io/prefix-dev/pixi:latest
-            script: |
-              pixi global install ripgrep >/dev/null
-              export PATH="$HOME/.pixi/bin:$PATH"
-              rg --version | head -1
-              RASP_CMD="echo rasp $VERSION"
           - route: cargo binstall
             image: rust:1
             probe: curl -fsS -A 'rasp published installs' https://crates.io/api/v1/crates/rasp-cli >/dev/null
