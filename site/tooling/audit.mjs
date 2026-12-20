@@ -39,7 +39,7 @@ const axeSource = readFileSync(
   "utf8",
 );
 const tabLimit = 800;
-const firefoxShotLimit = 32000;
+const shotLimit = 32000;
 
 function htmlFiles(root) {
   return readdirSync(root, { withFileTypes: true }).flatMap((entry) => {
@@ -888,9 +888,9 @@ async function auditView({
         fullPage: true,
         type: "jpeg",
         quality: 70,
-        ...(engine.name === "firefox" && height > firefoxShotLimit
+        ...(engine.name !== "chromium" && height > shotLimit
           ? {
-              clip: { x: 0, y: 0, width: view.width, height: firefoxShotLimit },
+              clip: { x: 0, y: 0, width: view.width, height: shotLimit },
             }
           : {}),
       });
