@@ -33,7 +33,7 @@ const guide: CommandGuide = {
               [
                 "Pruned",
                 "Never; clean it yourself",
-                "Results unused for 30 days are dropped when the tool next saves",
+                "Results unused for 30 days are dropped when the tool next saves, and once an hour the projects used least recently are removed while all of them together take more than 1 GiB",
               ],
               ["Turned off by", "`rasp run --no-cache`", "`RASP_NO_CACHE=1`"],
             ],
@@ -54,7 +54,7 @@ const guide: CommandGuide = {
         {
           code: cacheStale,
         },
-        "When `rasp lint` has built a Rust crate whose `target` directory would otherwise appear untracked in the project, as described on the Languages page, that build lives under `cargo-target` next to `results` and a `cargo` line shows how many builds and how much space they take. These builds can reach gigabytes:",
+        "When `rasp lint` has built a Rust crate that had no `target` directory of its own, as described on the Languages page, that build lives under `cargo-target` next to `results` and a `cargo` line shows how many builds and how much space they take. Ruff's own cache, which ruff would otherwise write to `.ruff_cache` in the project, lives under `ruff` and a `ruff` line shows its size. These builds can reach gigabytes:",
         { code: "cargo     1 build, 412.6 MiB, removed by rasp cache clean" },
         {
           options: [
@@ -112,11 +112,15 @@ const guide: CommandGuide = {
           defs: [
             [
               "`RASP_CACHE_DIR`",
-              "Moves both caches. The task cache uses the directory itself, the result cache its `results` subdirectory and the cargo builds of `rasp lint` its `cargo-target` subdirectory, each with one directory per project. A relative value is resolved from the project root, a cache directory inside the project gets a `.gitignore` with `*` and is never checked, and `rasp cache clean` reports the shared directory on one line. Projects that share the directory also share its task cache: `rasp cache clean` in one of them keeps the others' file results but deletes every project's task results, so their next `rasp run` starts uncached.",
+              "Moves both caches. The task cache uses the directory itself, the result cache its `results` subdirectory, the cargo builds of `rasp lint` its `cargo-target` subdirectory and ruff's cache its `ruff` subdirectory, each with one directory per project. A relative value is resolved from the project root, a cache directory inside the project gets a `.gitignore` with `*` and is never checked, and `rasp cache clean` reports the shared directory on one line. Projects that share the directory also share its task cache: `rasp cache clean` in one of them keeps the others' file results but deletes every project's task results, so their next `rasp run` starts uncached.",
             ],
             [
               "`RASP_NO_CACHE`",
               "Any value other than empty or `0` turns the per-file result cache off for that command.",
+            ],
+            [
+              "`RASP_CACHE_MAX_SIZE`",
+              "The most space the result cache of all projects together may take, such as `500 MB` or `2 GB`; the default is `1 GB`. At most once an hour, a save that wrote results checks the total and removes whole projects, least recently used first, until they fit in nine tenths of it. The project being linted is never removed. `0`, `off`, `none` or `unlimited` turn the limit off. `rasp cache stats` prints the limit and how much all projects use.",
             ],
           ],
         },
