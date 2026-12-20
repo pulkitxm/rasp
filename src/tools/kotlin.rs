@@ -295,7 +295,20 @@ fn format_chunk(cwd: &Path, chunk: &[String]) -> Result<Vec<Report>> {
         }
         bail!("ktlint failed: {}", failure(&output));
     }
-    serde_json::from_slice(&output.stdout).context("ktlint printed invalid JSON")
+    parse_reports(&output.stdout)
+}
+
+fn parse_reports(stdout: &[u8]) -> Result<Vec<Report>> {
+    let text = String::from_utf8_lossy(stdout);
+    let json = if text.starts_with('[') {
+        text.as_ref()
+    } else {
+        text.match_indices("\n[")
+            .next()
+            .and_then(|(at, _)| text.get(at + 1..))
+            .unwrap_or(&text)
+    };
+    serde_json::from_str(json).context("ktlint printed invalid JSON")
 }
 
 #[derive(Debug, Deserialize)]
@@ -327,8 +340,7 @@ fn run(root: &Path, files: &[PathBuf], fix: bool) -> Result<Vec<Report>> {
             }
             bail!("ktlint failed: {}", failure(&output));
         }
-        let mut chunk: Vec<Report> =
-            serde_json::from_slice(&output.stdout).context("ktlint printed invalid JSON")?;
+        let mut chunk = parse_reports(&output.stdout)?;
         reports.append(&mut chunk);
     }
     Ok(reports)
@@ -384,6 +396,18 @@ mod tests {
         assert_eq!(split.len(), 2);
         assert_eq!(split.concat(), paths);
         assert_eq!(batches(&[]), Vec::<Vec<String>>::new());
+    }
+
+    #[test]
+    fn reports_after_log_lines_are_read() {
+        let stdout = b"12:00:00.000 [main] ERROR KtlintCommandLine -- Format was not able to autocorrect all errors\n[\n {\"file\": \"A.kt\", \"errors\": [{\"line\": 1, \"column\": 2, \"message\": \"m\", \"rule\": \"r\"}]}\n]\n";
+        let reports = parse_reports(stdout).unwrap();
+        assert_eq!(reports.len(), 1);
+        assert_eq!(
+            reports.first().map(|report| report.file.as_str()),
+            Some("A.kt")
+        );
+        assert_eq!(parse_reports(b"[\n]\n").unwrap().len(), 0);
     }
 
     #[test]
