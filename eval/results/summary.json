@@ -172,28 +172,6 @@
   },
   {
    "task": "fmt",
-   "tool": "black",
-   "repos": 1,
-   "median_speedup": 0.2591308485216756,
-   "geomean_speedup": 0.2591308485216756,
-   "min_speedup": 0.2591308485216756,
-   "max_speedup": 0.2591308485216756,
-   "total_rasp_s": 0.5954666740000001,
-   "median_rasp_s": 0.5954666740000001,
-   "median_rasp_repeat_s": 0.586396449,
-   "total_tool_s": 0.1543037845,
-   "median_rss_ratio": 0.728143063583815,
-   "rasp_slower": [
-    {
-     "repo": "BurntSushi/ripgrep",
-     "speedup": 0.2591308485216756
-    }
-   ],
-   "failed_tool": 0,
-   "failed_rasp": 0
-  },
-  {
-   "task": "fmt",
    "tool": "prettier",
    "repos": 64,
    "median_speedup": 10.429591472679208,
@@ -273,28 +251,6 @@
    ],
    "failed_tool": 2,
    "failed_rasp": 1
-  },
-  {
-   "task": "fmt",
-   "tool": "ruff format",
-   "repos": 1,
-   "median_speedup": 0.016721875353850616,
-   "geomean_speedup": 0.016721875353850613,
-   "min_speedup": 0.016721875353850616,
-   "max_speedup": 0.016721875353850616,
-   "total_rasp_s": 0.5954666740000001,
-   "median_rasp_s": 0.5954666740000001,
-   "median_rasp_repeat_s": 0.586396449,
-   "total_tool_s": 0.0099573195,
-   "median_rss_ratio": 0.3390534682080925,
-   "rasp_slower": [
-    {
-     "repo": "BurntSushi/ripgrep",
-     "speedup": 0.016721875353850616
-    }
-   ],
-   "failed_tool": 0,
-   "failed_rasp": 0
   },
   {
    "task": "fmt-python",
@@ -485,28 +441,6 @@
    ],
    "failed_tool": 0,
    "failed_rasp": 14
-  },
-  {
-   "task": "lint",
-   "tool": "flake8",
-   "repos": 1,
-   "median_speedup": 0.005186940480141683,
-   "geomean_speedup": 0.005186940480141684,
-   "min_speedup": 0.005186940480141683,
-   "max_speedup": 0.005186940480141683,
-   "total_rasp_s": 19.240760788000003,
-   "median_rasp_s": 19.240760788000003,
-   "median_rasp_repeat_s": 2.10657519,
-   "total_tool_s": 0.099800681,
-   "median_rss_ratio": 0.08187202247353711,
-   "rasp_slower": [
-    {
-     "repo": "BurntSushi/ripgrep",
-     "speedup": 0.005186940480141683
-    }
-   ],
-   "failed_tool": 0,
-   "failed_rasp": 0
   },
   {
    "task": "lint",
@@ -729,28 +663,6 @@
    ],
    "failed_tool": 0,
    "failed_rasp": 14
-  },
-  {
-   "task": "lint",
-   "tool": "ruff check",
-   "repos": 1,
-   "median_speedup": 0.00038716301720490985,
-   "geomean_speedup": 0.00038716301720490996,
-   "min_speedup": 0.00038716301720490985,
-   "max_speedup": 0.00038716301720490985,
-   "total_rasp_s": 19.240760788000003,
-   "median_rasp_s": 19.240760788000003,
-   "median_rasp_repeat_s": 2.10657519,
-   "total_tool_s": 0.007449311,
-   "median_rss_ratio": 0.04707568890369105,
-   "rasp_slower": [
-    {
-     "repo": "BurntSushi/ripgrep",
-     "speedup": 0.00038716301720490985
-    }
-   ],
-   "failed_tool": 0,
-   "failed_rasp": 0
   },
   {
    "task": "lint-python",

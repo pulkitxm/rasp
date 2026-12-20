@@ -6,22 +6,18 @@ Measured on GitHub-hosted ubuntu-latest runners (4 vCPU; AMD EPYC or Intel Xeon,
 
 Every timed run is cold: no tool can answer from a result cache it wrote on an earlier run. rasp runs with `RASP_NO_CACHE=1`, ruff with `--no-cache`, and Black with `BLACK_CACHE_DIR` pointing at a directory that is emptied before every run. prettier, ESLint, Biome, oxlint, flake8, typos, ripgrep, fd and tokei keep no result cache unless asked to, and none is asked. The operating system's file cache is warm for every tool alike, since each command gets an untimed warmup run first. Separately, `rasp check`, `rasp fmt --check`, `rasp lint` and `rasp spell` are also timed as a repeat run: a priming run fills a fresh rasp cache directory, then the same command is timed with the cache on, which is what a pre-commit hook or a CI run that restores the cache pays. Repeat runs are reported in their own column and never enter a speedup.
 
-Every command runs from the repository root with the repository's own configuration where the tool finds one. ESLint uses a fixed config (`@eslint/js` recommended plus `typescript-eslint` recommended) because most repos' configs need plugins that are not installed. JS tools run only on repos that contain JS or TS, Python tools only on repos that contain Python. `rasp fmt --check` and `rasp lint` always cover every language they support, so on mixed repos they do more work than any single tool they are compared with. This matters most against ruff: ruff format and ruff check only touch Python, while rasp also formats the repo's Markdown, YAML, JSON and other files in the same run. So ruff format and Black are compared with `rasp fmt`, and ruff check and flake8 with `rasp lint`, on the same Python files: the `.py` and `.pyi` files `ruff check --show-files` lists, passed to every tool (with `--force-exclude` for ruff and rasp) through a small `sh` script that execs the tool, so each pays the same wrapper cost. Their whole-repository runs are still measured for the simulated CI below. A repo whose list would make a command line over 500 KB, which could pass the argument limit on macOS, is left out of this comparison and named under it. A tool that crashed or timed out on a repo is left out of that comparison and counted in the failure columns. When prettier or ESLint finished the run but exited 2 (a file it could not parse, or stale ESLint suppressions), its single timed run is kept. Commands that take 10 s or more are timed once; faster ones get a warmup and 3 to 10 hyperfine runs. Only speed and memory are compared here, not whether the outputs agree; formatter parity is measured separately on the fmt docs page.
+Every command runs from the repository root with the repository's own configuration where the tool finds one. ESLint uses a fixed config (`@eslint/js` recommended plus `typescript-eslint` recommended) because most repos' configs need plugins that are not installed. JS tools run only on repos that contain JS or TS, Python tools only on repos that contain Python. `rasp fmt --check` and `rasp lint` always cover every language they support, so on mixed repos they do more work than any single tool they are compared with. This matters most against ruff: ruff format and ruff check only touch Python, while rasp also formats the repo's Markdown, YAML, JSON and other files in the same run. So ruff format and Black are compared with `rasp fmt`, and ruff check and flake8 with `rasp lint`, on the same Python files: the `.py` and `.pyi` files `ruff check --show-files` lists, passed to every tool (with `--force-exclude` for ruff and rasp) through a small `sh` script that execs the tool, so each pays the same wrapper cost. Their whole-repository runs are still measured for the simulated CI below. A repo whose list would make a command line over 500 KB, which could pass the argument limit on macOS, is left out of this comparison and named under it. A repo where ruff lists no Python files, because its configuration excludes them all, has nothing to compare and is left out of the ruff, Black and flake8 comparisons. A tool that crashed or timed out on a repo is left out of that comparison and counted in the failure columns. When prettier or ESLint finished the run but exited 2 (a file it could not parse, or stale ESLint suppressions), its single timed run is kept. Commands that take 10 s or more are timed once; faster ones get a warmup and 3 to 10 hyperfine runs. Only speed and memory are compared here, not whether the outputs agree; formatter parity is measured separately on the fmt docs page.
 
 Regenerate with `python3 eval/run.py toolchain && python3 eval/run.py bench && python3 eval/run.py report`.
 
 ## Headline
 
 - `rasp fmt` vs biome: rasp 1.14x faster at the median over 66 repos (geomean 0.36x); rasp slower on 32 of them.
-- `rasp fmt` vs black: rasp 3.86x slower at the median over 1 repos (geomean 0.26x); rasp slower on 1 of them.
 - `rasp fmt` vs prettier: rasp 10.43x faster at the median over 64 repos (geomean 5.61x); rasp slower on 16 of them.
-- `rasp fmt` vs ruff format: rasp 59.80x slower at the median over 1 repos (geomean 0.02x); rasp slower on 1 of them.
 - `rasp fmt (same Python files)` vs black: rasp 32.71x faster at the median over 26 repos (geomean 22.43x); rasp slower on 1 of them.
 - `rasp fmt (same Python files)` vs ruff format: rasp 2.01x slower at the median over 26 repos (geomean 0.35x); rasp slower on 23 of them.
 - `rasp lint` vs eslint: rasp 11.79x faster at the median over 53 repos (geomean 5.02x); rasp slower on 10 of them.
-- `rasp lint` vs flake8: rasp 192.79x slower at the median over 1 repos (geomean 0.01x); rasp slower on 1 of them.
 - `rasp lint` vs oxlint: rasp 4.17x slower at the median over 53 repos (geomean 0.12x); rasp slower on 51 of them.
-- `rasp lint` vs ruff check: rasp 2582.89x slower at the median over 1 repos (geomean 0.00x); rasp slower on 1 of them.
 - `rasp lint (same Python files)` vs flake8: rasp 17.49x faster at the median over 29 repos (geomean 6.46x); rasp slower on 4 of them.
 - `rasp lint (same Python files)` vs ruff check: rasp 1.72x slower at the median over 29 repos (geomean 0.24x); rasp slower on 25 of them.
 - `rasp spell` vs typos: rasp 1.04x slower at the median over 100 repos (geomean 1.04x); rasp slower on 64 of them.
@@ -45,15 +41,11 @@ Speedup is the replaced tool's median wall time divided by rasp's on the same re
 | Command | Compared with | Repos | Median speedup | Geomean | Range | Median rasp | Repeat run | Total rasp | Total tool | Median RSS ratio | rasp slower on | Tool failed | rasp failed |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `rasp fmt` | biome | 66 | 1.14x | 0.36x | 0.00x to 16.22x | 436 ms | 121 ms | 949.62 s | 53.36 s | 1.15x | 32 | 0 | 1 |
-| `rasp fmt` | black | 1 | 0.26x | 0.26x | 0.26x to 0.26x | 595 ms | 586 ms | 595 ms | 154 ms | 0.73x | 1 | 0 | 0 |
 | `rasp fmt` | prettier | 64 | 10.43x | 5.61x | 0.00x to 85.69x | 459 ms | 121 ms | 949.23 s | 856.37 s | 5.41x | 16 | 2 | 1 |
-| `rasp fmt` | ruff format | 1 | 0.02x | 0.02x | 0.02x to 0.02x | 595 ms | 586 ms | 595 ms | 10 ms | 0.34x | 1 | 0 | 0 |
 | `rasp fmt (same Python files)` | black | 26 | 32.71x | 22.43x | 0.98x to 343.10x | 57 ms | n/a | 2.85 s | 141.21 s | 0.96x | 1 | 2 | 1 |
 | `rasp fmt (same Python files)` | ruff format | 26 | 0.50x | 0.35x | 0.02x to 1.38x | 57 ms | n/a | 2.85 s | 1.60 s | 0.64x | 23 | 3 | 0 |
 | `rasp lint` | eslint | 53 | 11.79x | 5.02x | 0.02x to 50.18x | 470 ms | 465 ms | 392.11 s | 390.01 s | 9.55x | 10 | 0 | 14 |
-| `rasp lint` | flake8 | 1 | 0.01x | 0.01x | 0.01x to 0.01x | 19.24 s | 2.11 s | 19.24 s | 100 ms | 0.08x | 1 | 0 | 0 |
 | `rasp lint` | oxlint | 53 | 0.24x | 0.12x | 0.00x to 1.23x | 470 ms | 465 ms | 392.11 s | 6.81 s | 2.04x | 51 | 0 | 14 |
-| `rasp lint` | ruff check | 1 | 0.00x | 0.00x | 0.00x to 0.00x | 19.24 s | 2.11 s | 19.24 s | 7 ms | 0.05x | 1 | 0 | 0 |
 | `rasp lint (same Python files)` | flake8 | 29 | 17.49x | 6.46x | 0.00x to 90.31x | 67 ms | n/a | 61.49 s | 72.94 s | 0.70x | 4 | 0 | 0 |
 | `rasp lint (same Python files)` | ruff check | 29 | 0.58x | 0.24x | 0.00x to 2.02x | 67 ms | n/a | 61.49 s | 2.87 s | 0.68x | 25 | 0 | 0 |
 | `rasp spell` | typos | 100 | 0.96x | 1.04x | 0.63x to 5.67x | 157 ms | 36 ms | 36.92 s | 55.21 s | 0.52x | 64 | 0 | 0 |
@@ -67,7 +59,6 @@ Speedup is the replaced tool's median wall time divided by rasp's on the same re
 | --- | --- | --- | --- |
 | `rasp lint (same Python files)` | ruff check | Kotlin/kotlinx.coroutines | 0.00x |
 | `rasp fmt` | biome | coil-kt/coil | 0.00x |
-| `rasp lint` | ruff check | BurntSushi/ripgrep | 0.00x |
 | `rasp lint (same Python files)` | ruff check | flutter/samples | 0.00x |
 | `rasp lint (same Python files)` | ruff check | mattermost/mattermost-mobile | 0.00x |
 | `rasp lint` | oxlint | facebook/react-native | 0.00x |
@@ -84,7 +75,6 @@ Speedup is the replaced tool's median wall time divided by rasp's on the same re
 | `rasp lint` | oxlint | coil-kt/coil | 0.00x |
 | `rasp lint` | oxlint | facebook/react | 0.00x |
 | `rasp fmt` | biome | vercel/next.js | 0.00x |
-| `rasp lint` | flake8 | BurntSushi/ripgrep | 0.01x |
 | `rasp lint (same Python files)` | ruff check | jesseduffield/lazygit | 0.01x |
 | `rasp lint (same Python files)` | flake8 | flutter/samples | 0.01x |
 | `rasp lint (same Python files)` | flake8 | mattermost/mattermost-mobile | 0.01x |
@@ -97,7 +87,6 @@ Speedup is the replaced tool's median wall time divided by rasp's on the same re
 | `rasp fmt` | prettier | facebook/react | 0.01x |
 | `rasp fmt` | biome | square/retrofit | 0.02x |
 | `rasp lint` | oxlint | mattermost/mattermost-mobile | 0.02x |
-| `rasp fmt` | ruff format | BurntSushi/ripgrep | 0.02x |
 | `rasp fmt` | biome | calcom/cal.com | 0.02x |
 | `rasp lint` | eslint | pydantic/pydantic | 0.02x |
 | `rasp fmt (same Python files)` | ruff format | vercel/next.js | 0.02x |
@@ -125,7 +114,10 @@ Speedup is the replaced tool's median wall time divided by rasp's on the same re
 | `rasp fmt` | biome | socketio/socket.io | 0.10x |
 | `rasp fmt` | prettier | helix-editor/helix | 0.10x |
 | `rasp lint` | oxlint | streamlit/streamlit | 0.11x |
-| ... | | 398 more in results JSON | |
+| `rasp fmt (same Python files)` | ruff format | flutter/samples | 0.11x |
+| `rasp lint` | oxlint | facebook/docusaurus | 0.11x |
+| `rasp fmt (same Python files)` | ruff format | mermaid-js/mermaid | 0.11x |
+| ... | | 394 more in results JSON | |
 
 ## Toolchain size
 
