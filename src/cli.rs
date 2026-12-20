@@ -246,7 +246,10 @@ pub(crate) fn run() -> Result<ExitCode> {
     match cli.command {
         None => diagnose(&cli.check, "checking files", engine::run),
         Some(Command::Check(args)) => diagnose(&args, "checking files", engine::run),
-        Some(Command::Lint { args }) => lint_files(args),
+        Some(Command::Lint { args }) => match crate::slash::relay("lint", &args)? {
+            Some(code) => Ok(code),
+            None => lint_files(args),
+        },
         Some(Command::Spell(args)) => diagnose(&args, "spell checking", spell::run),
         Some(Command::Fmt { args }) => format_files(args),
         Some(Command::Rules { json }) => list_rules(json),
