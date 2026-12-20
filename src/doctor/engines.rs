@@ -20,15 +20,23 @@ pub(crate) const IGNORED: &[&str] = &[
     "**/*.min.js",
 ];
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Status {
+    Ran,
+    Skipped,
+    Unavailable,
+    Failed,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct EngineRun {
     pub(crate) name: &'static str,
     pub(crate) version: Option<String>,
     pub(crate) ran: bool,
+    pub(crate) status: Status,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) reason: Option<String>,
-    #[serde(skip)]
-    pub(crate) failed: bool,
 }
 
 impl EngineRun {
@@ -37,26 +45,38 @@ impl EngineRun {
             name,
             version,
             ran: true,
+            status: Status::Ran,
             reason: None,
-            failed: false,
         }
     }
 
-    fn skipped(name: &'static str, reason: impl Into<String>) -> Self {
+    fn not_run(name: &'static str, status: Status, reason: impl Into<String>) -> Self {
         Self {
             name,
             version: None,
             ran: false,
+            status,
             reason: Some(reason.into()),
-            failed: false,
         }
     }
 
+    fn skipped(name: &'static str, reason: impl Into<String>) -> Self {
+        Self::not_run(name, Status::Skipped, reason)
+    }
+
     fn failed(name: &'static str, error: &anyhow::Error) -> Self {
-        Self {
-            failed: true,
-            ..Self::skipped(name, format!("{error:#}"))
-        }
+        Self::not_run(name, Status::Failed, format!("{error:#}"))
+    }
+
+    pub(crate) fn unavailable(name: &'static str) -> Self {
+        Self::not_run(
+            name,
+            Status::Unavailable,
+            format!(
+                "unavailable on this platform: no {name} build for {}",
+                crate::tools::managed::target()
+            ),
+        )
     }
 }
 
@@ -148,6 +168,9 @@ pub(crate) fn run(
         Some(_) if files.swift.is_empty() => collected
             .engines
             .push(EngineRun::skipped("swiftlint", "no Swift files")),
+        Some(_) if !crate::tools::swift::SWIFTLINT.native() => {
+            collected.engines.push(EngineRun::unavailable("swiftlint"));
+        }
         Some(config) => collected.record(
             "swiftlint",
             Some(crate::tools::swift::SWIFTLINT.version.to_owned()),

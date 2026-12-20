@@ -216,6 +216,9 @@ fn write(
                 &root.to_string_lossy(),
             )?;
             writeln!(out, "rasp doctor: {}/100 {}", report.score, report.label)?;
+            if let Some(note) = report.partial_note() {
+                writeln!(out, "::warning title=rasp doctor::{note}")?;
+            }
         }
     }
     out.flush()?;
@@ -315,6 +318,10 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
         .filter(|f| shown.is_empty() || shown.contains(&f.category))
         .cloned()
         .collect();
+    let partial = collected
+        .engines
+        .iter()
+        .any(|engine| engine.status == engines::Status::Unavailable);
     let report = Report {
         schema_version: 1,
         score_version: effective.score.version,
@@ -332,6 +339,7 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
         engines: collected.engines,
         score: scored.score,
         label: scored.label,
+        partial,
         projects: vec![report::scored_project(".", scored, size)],
         summary: Summary {
             errors: all.iter().filter(|f| f.severity == Severity::Error).count(),
@@ -362,9 +370,10 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
 }
 
 fn exit(report: &Report) -> Result<ExitCode> {
-    if report.engines.iter().any(|engine| engine.failed) {
+    let failed = |engine: &&engines::EngineRun| engine.status == engines::Status::Failed;
+    if report.engines.iter().any(|engine| failed(&engine)) {
         let mut err = std::io::stderr().lock();
-        for engine in report.engines.iter().filter(|engine| engine.failed) {
+        for engine in report.engines.iter().filter(failed) {
             writeln!(
                 err,
                 "rasp doctor: {} failed: {}",

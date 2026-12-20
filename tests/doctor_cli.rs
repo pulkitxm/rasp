@@ -439,3 +439,121 @@ fn json_out_writes_the_report_next_to_the_pretty_output() {
         serde_json::from_slice(&std::fs::read(root.join("doctor.json")).unwrap()).unwrap();
     assert_eq!(finding(&saved, "eslint/no-debugger")["line"], 2);
 }
+
+fn local_pack(name: &str, extends: &[&str]) -> String {
+    serde_json::json!({
+        "schemaVersion": 1,
+        "name": name,
+        "version": "1.0.0",
+        "minRasp": "0.1.0",
+        "extends": extends,
+    })
+    .to_string()
+}
+
+#[test]
+fn a_pack_that_extends_itself_is_an_error_naming_the_cycle() {
+    let (_dir, root) = project(&[(
+        "packs/self.json",
+        &local_pack("acme/self", &["acme/self@^1"]),
+    )]);
+    let out = run(&root, &["--pack", "./packs/self.json"]);
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("pack acme/self extends itself: acme/self -> acme/self"),
+        "{stderr}"
+    );
+}
+
+const SWIFT_PROJECT: &[(&str, &str)] = &[
+    ("Package.swift", "let package = 1\n"),
+    (
+        "Sources/App/main.swift",
+        "let any: Any = 1\nlet number = any as! Int\nprint(number)\n",
+    ),
+];
+
+#[cfg(unix)]
+#[test]
+fn a_swiftlint_that_is_installed_but_fails_exits_2() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let (_dir, root) = project(SWIFT_PROJECT);
+    let tools = tempfile::tempdir().unwrap();
+    let fake = tools.path().join("swiftlint");
+    std::fs::write(&fake, "#!/bin/sh\necho 'swiftlint crashed' >&2\nexit 3\n").unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let out = command(&root, &["--format", "json"])
+        .env("RASP_SWIFTLINT", &fake)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(engine(&report, "swiftlint")["status"], "failed");
+    assert_eq!(report["partial"], false);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("swiftlint failed"));
+}
+
+#[cfg(windows)]
+#[test]
+fn swiftlint_without_a_build_for_this_platform_is_skipped_and_the_score_is_partial() {
+    let (_dir, root) = project(SWIFT_PROJECT);
+    let out = command(&root, &["--format", "json"])
+        .env_remove("RASP_SWIFTLINT")
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let swiftlint = engine(&report, "swiftlint");
+    assert_eq!(swiftlint["status"], "unavailable");
+    assert_eq!(swiftlint["ran"], false);
+    assert!(
+        swiftlint["reason"]
+            .as_str()
+            .unwrap()
+            .starts_with("unavailable on this platform")
+    );
+    assert_eq!(report["partial"], true);
+    let pretty = String::from_utf8(
+        command(&root, &[])
+            .env_remove("RASP_SWIFTLINT")
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    assert!(
+        pretty.contains("partial score: swiftlint unavailable on this platform"),
+        "{pretty}"
+    );
+    assert!(
+        pretty.contains("swiftlint unavailable on this platform"),
+        "{pretty}"
+    );
+    let markdown = String::from_utf8(
+        command(&root, &["--format", "markdown"])
+            .env_remove("RASP_SWIFTLINT")
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    assert!(
+        markdown.contains("**Partial score: swiftlint unavailable on this platform"),
+        "{markdown}"
+    );
+    let failing = command(&root, &["--fail-on", "error"])
+        .env_remove("RASP_SWIFTLINT")
+        .output()
+        .unwrap();
+    assert_eq!(
+        failing.status.code(),
+        Some(0),
+        "the gate decides, and no engine reported errors"
+    );
+}
