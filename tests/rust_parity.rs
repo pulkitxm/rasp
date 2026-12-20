@@ -409,9 +409,18 @@ fn lint_builds_an_ignored_target_in_the_cache_not_the_project() {
     let cache = tempfile::tempdir().unwrap();
     drop(rasp_cached(&root, cache.path(), &["lint", "."]));
     assert!(!root.join("target").exists(), "no build in the project");
-    assert!(!root.join(".ruff_cache").exists(), "no ruff cache in the project");
-    assert!(cache.path().join("cargo-target").is_dir(), "the build is in the cache");
-    assert!(cache.path().join("ruff").is_dir(), "ruff's cache is in the cache");
+    assert!(
+        !root.join(".ruff_cache").exists(),
+        "no ruff cache in the project"
+    );
+    assert!(
+        cache.path().join("cargo-target").is_dir(),
+        "the build is in the cache"
+    );
+    assert!(
+        cache.path().join("ruff").is_dir(),
+        "ruff's cache is in the cache"
+    );
     let stats: serde_json::Value = serde_json::from_slice(
         &rasp_cached(&root, cache.path(), &["cache", "stats", "--json"]).stdout,
     )
@@ -419,7 +428,10 @@ fn lint_builds_an_ignored_target_in_the_cache_not_the_project() {
     assert_eq!(stats["cargo_builds"]["count"], 1, "{stats}");
     assert!(stats["ruff_bytes"].as_u64().unwrap() > 0, "{stats}");
     drop(rasp_cached(&root, cache.path(), &["cache", "clean"]));
-    assert!(!cache.path().join("ruff").exists(), "cache clean removes ruff's cache");
+    assert!(
+        !cache.path().join("ruff").exists(),
+        "cache clean removes ruff's cache"
+    );
 }
 
 #[test]
@@ -431,12 +443,20 @@ fn lint_reuses_a_target_the_project_already_has() {
     std::fs::create_dir(root.join("target")).unwrap();
     let cache = tempfile::tempdir().unwrap();
     drop(rasp_cached(&root, cache.path(), &["lint", "."]));
-    assert!(root.join("target/debug").is_dir(), "clippy used the existing target");
+    assert!(
+        root.join("target/debug").is_dir(),
+        "clippy used the existing target"
+    );
     let builds = std::fs::read_dir(cache.path().join("cargo-target"))
         .into_iter()
         .flatten()
         .flatten()
-        .flat_map(|repo| std::fs::read_dir(repo.path()).into_iter().flatten().flatten())
+        .flat_map(|repo| {
+            std::fs::read_dir(repo.path())
+                .into_iter()
+                .flatten()
+                .flatten()
+        })
         .filter(|entry| entry.path().is_dir())
         .count();
     assert_eq!(builds, 0, "no second build in the cache");
