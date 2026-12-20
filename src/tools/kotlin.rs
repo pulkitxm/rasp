@@ -5,6 +5,7 @@ use std::process::{Command, Output, Stdio};
 use std::sync::OnceLock;
 
 use anyhow::{Context as _, Result, bail};
+use rayon::prelude::*;
 use serde::Deserialize;
 
 use super::Found;
@@ -158,7 +159,6 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 }
 
 const ARGS_BYTES: usize = if cfg!(windows) { 24_000 } else { 1_000_000 };
-const JVMS: usize = 2;
 
 fn mirrored(path: &Path) -> PathBuf {
     path.components()
@@ -185,20 +185,21 @@ fn common_dir(targets: &[PathBuf]) -> PathBuf {
     common.unwrap_or_default().into_iter().collect()
 }
 
-fn batches(paths: &[String]) -> Vec<&[String]> {
-    let mut out = Vec::new();
-    let mut start = 0;
+fn batches(paths: &[String]) -> Vec<Vec<String>> {
+    let mut out: Vec<Vec<String>> = Vec::new();
     let mut bytes = 0;
-    for (index, path) in paths.iter().enumerate() {
-        if index > start && bytes + path.len() + 1 > ARGS_BYTES {
-            out.push(&paths[start..index]);
-            start = index;
+    for path in paths {
+        if out
+            .last()
+            .is_none_or(|batch| !batch.is_empty() && bytes + path.len() + 1 > ARGS_BYTES)
+        {
+            out.push(Vec::new());
             bytes = 0;
         }
         bytes += path.len() + 1;
-    }
-    if start < paths.len() {
-        out.push(&paths[start..]);
+        if let Some(batch) = out.last_mut() {
+            batch.push(path.clone());
+        }
     }
     out
 }
@@ -242,35 +243,13 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>>
                 .into_owned()
         })
         .collect();
-    let chunks = batches(&relative);
-    let workers = JVMS.min(chunks.len()).max(1);
-    let reports = std::thread::scope(|scope| {
-        let handles: Vec<_> = (0..workers)
-            .map(|worker| {
-                let chunks = &chunks;
-                let cwd = cwd.as_path();
-                scope.spawn(move || {
-                    chunks
-                        .iter()
-                        .skip(worker)
-                        .step_by(workers)
-                        .map(|chunk| format_chunk(cwd, chunk))
-                        .collect::<Result<Vec<_>>>()
-                })
-            })
-            .collect();
-        handles
-            .into_iter()
-            .map(|handle| {
-                handle
-                    .join()
-                    .unwrap_or_else(|_| Err(anyhow::anyhow!("ktlint worker panicked")))
-            })
-            .collect::<Result<Vec<_>>>()
-    })?;
+    let reports = batches(&relative)
+        .par_iter()
+        .map(|chunk| format_chunk(&cwd, chunk))
+        .collect::<Result<Vec<_>>>()?;
     let roots = [mirror.path().to_path_buf(), mirror.path().canonicalize()?];
     let mut invalid = std::collections::HashMap::new();
-    for report in reports.into_iter().flatten().flatten() {
+    for report in reports.into_iter().flatten() {
         let reported = Path::new(&report.file);
         let target = roots
             .iter()
@@ -399,12 +378,12 @@ mod tests {
 
     #[test]
     fn batches_split_by_argument_bytes_and_keep_every_path() {
-        let long = "a".repeat(ARGS_BYTES / 2 - 1);
-        let paths = vec![long.clone(), long.clone(), long, "b.kt".to_owned()];
+        let long = "a".repeat(ARGS_BYTES - 10);
+        let paths = vec![long.clone(), long, "b.kt".to_owned()];
         let split = batches(&paths);
         assert_eq!(split.len(), 2);
         assert_eq!(split.concat(), paths);
-        assert!(batches(&[]).is_empty());
+        assert_eq!(batches(&[]), Vec::<Vec<String>>::new());
     }
 
     #[test]

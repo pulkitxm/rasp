@@ -511,11 +511,8 @@ pub(crate) fn run(
         })
         .collect();
     let total = files.len();
-    let (kotlin, files): (Vec<_>, Vec<_>) = files
-        .into_iter()
-        .partition(|(_, _, kind)| matches!(kind, Kind::External(crate::tools::Formatter::Ktlint)));
-    let mut kotlin_outcomes = format_kotlin(&kotlin, mode);
-    let done = AtomicUsize::new(kotlin.len());
+    let (files, kotlin_outcomes) = format_kotlin(files, mode);
+    let done = AtomicUsize::new(total - files.len());
     let results = (mode.range.is_none())
         .then(|| {
             crate::cache::ResultCache::open(
@@ -586,15 +583,13 @@ pub(crate) fn run(
             })
             .collect()
     })?;
-    let mut outcomes = outcomes;
-    outcomes.append(&mut kotlin_outcomes);
     progress(total);
     let mut report = Report {
         notes: resolver.notes(),
         ..Report::default()
     };
     let mut broken = BTreeSet::new();
-    for (outcome, trace) in outcomes {
+    for (outcome, trace) in outcomes.into_iter().chain(kotlin_outcomes) {
         report.sources.extend(trace);
         match outcome {
             FileOutcome::Skipped => continue,
@@ -726,13 +721,18 @@ fn format_with_blocks(
         .unwrap_or(formatted))
 }
 
+type Outcomes = Vec<(FileOutcome, Option<(String, String)>)>;
+
 fn format_kotlin(
-    files: &[(PathBuf, String, Kind)],
+    files: Vec<(PathBuf, String, Kind)>,
     mode: &Mode,
-) -> Vec<(FileOutcome, Option<(String, String)>)> {
+) -> (Vec<(PathBuf, String, Kind)>, Outcomes) {
+    let (kotlin, rest): (Vec<_>, Vec<_>) = files
+        .into_iter()
+        .partition(|(_, _, kind)| matches!(kind, Kind::External(crate::tools::Formatter::Ktlint)));
     let mut outcomes = Vec::new();
-    let mut readable = Vec::with_capacity(files.len());
-    for (path, rel, _) in files {
+    let mut readable = Vec::with_capacity(kotlin.len());
+    for (path, rel, _) in &kotlin {
         match engine::read_source(path, rel) {
             Some(text) => readable.push((path, rel, text)),
             None if !engine::skip_by_name(rel) => {
@@ -742,7 +742,7 @@ fn format_kotlin(
         }
     }
     if readable.is_empty() {
-        return outcomes;
+        return (rest, outcomes);
     }
     let sources: Vec<(&Path, &str)> = readable
         .iter()
@@ -763,7 +763,7 @@ fn format_kotlin(
         };
         outcomes.push((outcome, None));
     }
-    outcomes
+    (rest, outcomes)
 }
 
 fn finish(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> FileOutcome {

@@ -210,7 +210,11 @@ fn fmt_check_formats_kotlin_in_one_batch_without_writing() {
         .iter()
         .chain(&nested)
         .map(|(rel, _)| *rel)
-        .filter(|rel| rel.ends_with(".kt") || rel.ends_with(".kts"))
+        .filter(|rel| {
+            Path::new(rel).extension().is_some_and(|ext| {
+                ext.eq_ignore_ascii_case("kt") || ext.eq_ignore_ascii_case("kts")
+            })
+        })
         .collect();
     drop(
         Command::new(&java)
