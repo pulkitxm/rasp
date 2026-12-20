@@ -411,6 +411,8 @@ jobs:
           pipeline: smoke
           working-directory: tests/fixtures/action
           args: --report junit=out/rasp.xml
+          app-client-id: ${{ vars.RASP_APP_CLIENT_ID }}
+          app-private-key: ${{ secrets.RASP_APP_PRIVATE_KEY }}
       - name: The second run is served from the cache
         shell: bash
         working-directory: tests/fixtures/action

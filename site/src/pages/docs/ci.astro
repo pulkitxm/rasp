@@ -450,6 +450,35 @@ const annotations = `::group::check failed
         </td>
         <td>Repository to download releases from, for a fork or mirror.</td>
       </tr>
+      <tr>
+        <td>
+          <code>github-token</code>
+        </td>
+        <td>
+          the workflow's <code>GITHUB_TOKEN</code>
+        </td>
+        <td>
+          Token rasp uses for the GitHub API, such as check runs and pull
+          request comments.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>app-client-id</code>
+        </td>
+        <td>empty</td>
+        <td>
+          Client ID of your GitHub App. With <code>app-private-key</code>, rasp
+          acts as that app instead of <code>github-actions</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>app-private-key</code>
+        </td>
+        <td>empty</td>
+        <td>Private key of that app, from a secret.</td>
+      </tr>
     </tbody>
   </table>
   <p>
@@ -540,6 +569,16 @@ const annotations = `::group::check failed
         </td>
         <td>
           Restore and save <code>.rasp/cache</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>app-client-id</code>
+        </td>
+        <td>empty</td>
+        <td>
+          Client ID of your GitHub App; pass its private key as the{" "}
+          <code>app-private-key</code> secret.
         </td>
       </tr>
     </tbody>

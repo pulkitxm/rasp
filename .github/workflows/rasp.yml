@@ -31,6 +31,14 @@ on:
         description: Restore and save .rasp/cache between runs
         type: boolean
         default: true
+      app-client-id:
+        description: Client ID of a GitHub App whose token rasp uses for the GitHub API instead of GITHUB_TOKEN
+        type: string
+        default: ""
+    secrets:
+      app-private-key:
+        description: Private key of the GitHub App named by app-client-id
+        required: false
 
 permissions:
   contents: read
@@ -51,3 +59,5 @@ jobs:
           args: ${{ inputs.args }}
           working-directory: ${{ inputs.working-directory }}
           cache: ${{ inputs.cache }}
+          app-client-id: ${{ inputs.app-client-id }}
+          app-private-key: ${{ secrets.app-private-key }}
