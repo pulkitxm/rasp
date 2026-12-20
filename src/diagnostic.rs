@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Severity {
     Off,
+    #[serde(alias = "warning")]
     Warn,
     Error,
 }
