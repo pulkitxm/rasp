@@ -152,6 +152,13 @@ enum Command {
         command: hooks::HooksCommand,
     },
     #[command(
+        about = "Import ESLint, Black, isort and Flake8 settings into the configs rasp reads"
+    )]
+    Config {
+        #[command(subcommand)]
+        command: crate::migrate::ConfigCommand,
+    },
+    #[command(
         about = "List monorepo packages and their dependency graph for pnpm, npm, yarn, bun, Cargo, go.work, uv, Turborepo and Nx"
     )]
     Workspaces(workspaces::WorkspacesArgs),
@@ -295,6 +302,7 @@ pub(crate) fn run() -> Result<ExitCode> {
         Some(Command::Files(args)) => Ok(files::run(*args)),
         Some(Command::Loc(args)) => loc::run(&args),
         Some(Command::Hooks { command }) => hooks::command(command),
+        Some(Command::Config { command }) => crate::migrate::command(&command),
         Some(Command::Workspaces(args)) => workspaces::run(&args),
         Some(Command::New { command }) => workspaces::new_command(command),
         Some(Command::Run(args)) => pipeline::run(&args),
@@ -370,6 +378,9 @@ fn cache_clean(all: bool) -> Result<ExitCode> {
     if let Some(dir) = cleaned.cargo {
         writeln!(out, "removed cargo builds in {}", dir.display())?;
     }
+    if let Some(dir) = cleaned.ruff {
+        writeln!(out, "removed ruff's cache in {}", dir.display())?;
+    }
     if cleaned.stale > 0 {
         writeln!(out, "removed results of {}", gone_projects(cleaned.stale))?;
     }
@@ -408,6 +419,7 @@ fn cache_stats(all: bool, json: bool) -> Result<ExitCode> {
                 "bytes": stats.bytes,
                 "tools": tools,
                 "cargo_builds": { "count": stats.cargo_builds, "bytes": stats.cargo_bytes },
+                "ruff_bytes": stats.ruff_bytes,
                 "stale_repos": stats.stale,
             }),
         )?;
@@ -440,6 +452,13 @@ fn cache_stats(all: bool, json: bool) -> Result<ExitCode> {
                 "builds"
             },
             human_bytes(stats.cargo_bytes)
+        )?;
+    }
+    if stats.ruff_bytes > 0 {
+        writeln!(
+            out,
+            "ruff      {}, removed by rasp cache clean",
+            human_bytes(stats.ruff_bytes)
         )?;
     }
     if stats.stale > 0 {
