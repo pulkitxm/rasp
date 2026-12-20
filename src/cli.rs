@@ -976,19 +976,16 @@ fn external_files(setup: &Setup) -> Result<Vec<PathBuf>> {
         setup.extras.affected.as_deref(),
     )?;
     let mut files = Vec::new();
-    for target in lint_targets(setup) {
-        for entry in tools::walk(&target) {
-            let path = entry.path();
-            if tools::linter(path).is_none() || !path.is_file() {
-                continue;
-            }
-            let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-            if only
-                .as_ref()
-                .is_none_or(|selected| selected.contains(&path))
-            {
-                files.push(path);
-            }
+    for path in tools::walk(&lint_targets(setup)) {
+        if tools::linter(&path).is_none() || !path.is_file() {
+            continue;
+        }
+        let path = path.canonicalize().unwrap_or(path);
+        if only
+            .as_ref()
+            .is_none_or(|selected| selected.contains(&path))
+        {
+            files.push(path);
         }
     }
     files.sort();
@@ -1193,22 +1190,19 @@ fn lintable_files(setup: &Setup, python: bool, scripts: bool) -> Result<usize> {
         setup.extras.affected.as_deref(),
     )?;
     let mut files = HashSet::new();
-    for target in lint_targets(setup) {
-        for entry in tools::walk(&target) {
-            let path = entry.path();
-            let lintable = (python && python::is_python(path))
-                || (scripts && oxlint::is_lintable(path))
-                || tools::linter(path).is_some();
-            if !lintable || !path.is_file() {
-                continue;
-            }
-            let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-            if only
-                .as_ref()
-                .is_none_or(|selected| selected.contains(&path))
-            {
-                _ = files.insert(path);
-            }
+    for path in tools::walk(&lint_targets(setup)) {
+        let lintable = (python && python::is_python(&path))
+            || (scripts && oxlint::is_lintable(&path))
+            || tools::linter(&path).is_some();
+        if !lintable || !path.is_file() {
+            continue;
+        }
+        let path = path.canonicalize().unwrap_or(path);
+        if only
+            .as_ref()
+            .is_none_or(|selected| selected.contains(&path))
+        {
+            _ = files.insert(path);
         }
     }
     Ok(files.len())
@@ -1382,17 +1376,11 @@ fn finish_lint(
 fn languages(targets: &[PathBuf]) -> (bool, bool) {
     let mut python = false;
     let mut scripts = false;
-    for target in targets {
-        for entry in ignore::WalkBuilder::new(target)
-            .build()
-            .filter_map(Result::ok)
-        {
-            let path = entry.path();
-            python |= python::is_python(path);
-            scripts |= oxlint::is_lintable(path);
-            if python && scripts {
-                return (true, true);
-            }
+    for path in tools::paths(targets, |_| {}) {
+        python |= python::is_python(&path);
+        scripts |= oxlint::is_lintable(&path);
+        if python && scripts {
+            return (true, true);
         }
     }
     (python, scripts)
