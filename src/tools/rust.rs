@@ -182,7 +182,7 @@ fn private_target(cargo: &Path, root: &Path, workspace: &Path) -> Option<PathBuf
     if target.exists() {
         return None;
     }
-    relative_inside(root, &target)?;
+    _ = relative_inside(root, &target)?;
     crate::cache::cargo_target(root, workspace)
 }
 

@@ -67,7 +67,7 @@ pub(crate) fn ruff_base(root: &Path) -> Option<PathBuf> {
 }
 
 pub(crate) fn cargo_target(root: &Path, workspace: &Path) -> Option<PathBuf> {
-    let repo = project_dir(cargo_base(root)?, root)?;
+    let repo = project_dir(&cargo_base(root)?, root)?;
     Some(repo.join(format!(
         "{:016x}",
         XxHash3_64::oneshot(workspace.as_os_str().as_encoded_bytes())
@@ -75,10 +75,10 @@ pub(crate) fn cargo_target(root: &Path, workspace: &Path) -> Option<PathBuf> {
 }
 
 pub(crate) fn ruff_cache(root: &Path) -> Option<PathBuf> {
-    project_dir(ruff_base(root)?, root)
+    project_dir(&ruff_base(root)?, root)
 }
 
-fn project_dir(base: PathBuf, root: &Path) -> Option<PathBuf> {
+fn project_dir(base: &Path, root: &Path) -> Option<PathBuf> {
     let repo = base.join(repo_key(root));
     std::fs::create_dir_all(&repo).ok()?;
     if dir_inside(root).is_some()
