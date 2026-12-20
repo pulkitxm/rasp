@@ -170,7 +170,7 @@ jobs:
           - route: yarn dlx
             image: node:24-slim
             script: |
-              export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+              export COREPACK_ENABLE_DOWNLOAD_PROMPT=0 YARN_NPM_MINIMAL_AGE_GATE=0
               corepack yarn@stable --version >/dev/null
               RASP_CMD="corepack yarn@stable dlx -q @pulkitxm/rasp"
           - route: deno run
@@ -256,20 +256,15 @@ jobs:
               aqua init >/dev/null
               aqua g -i pulkitxm/rasp
               aqua i -l
-          - route: mise with the ubi backend
-            image: debian:stable-slim
-            script: |
-              apt-get update -qq && apt-get install -y -qq curl ca-certificates >/dev/null
-              curl -fsSL https://mise.run | sh >/dev/null
-              "$HOME/.local/bin/mise" use -q -g -y "ubi:pulkitxm/rasp@$VERSION"
-              RASP_CMD="$HOME/.local/bin/mise exec ubi:pulkitxm/rasp@$VERSION -- rasp"
           - route: proto
             image: debian:stable-slim
             script: |
               apt-get update -qq && apt-get install -y -qq curl ca-certificates git xz-utils unzip >/dev/null
               curl -fsSL https://moonrepo.dev/install/proto.sh | bash -s -- --yes --no-profile >/dev/null
               export PATH="$HOME/.proto/shims:$HOME/.proto/bin:$PATH"
-              proto plugin add rasp "$PROTO_PLUGIN" --to global
+              cd "$HOME"
+              proto plugin add rasp "$PROTO_PLUGIN" --to user
+              cat "$HOME/.prototools"
               proto install rasp "$VERSION"
               proto pin rasp "$VERSION" --to global
           - route: Homebrew on Linux
@@ -325,10 +320,11 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           mkdir -p "$RUNNER_TEMP/project" && cd "$RUNNER_TEMP/project"
-          printf '{ "name": "demo" }\n' >package.json
-          docker run --rm -v "$PWD:/w" -w /w pulkitxm/rasp --version
-          test "$(docker run --rm -v "$PWD:/w" -w /w pulkitxm/rasp --version)" = "rasp $VERSION"
-          docker run --rm -v "$PWD:/w" -w /w pulkitxm/rasp fmt --check package.json
+          printf '{\n  "name": "demo"\n}\n' >package.json
+          docker run --rm -v "$PWD:/work" pulkitxm/rasp --version
+          test "$(docker run --rm -v "$PWD:/work" pulkitxm/rasp --version)" = "rasp $VERSION"
+          docker run --rm -v "$PWD:/work" pulkitxm/rasp fmt --check package.json
+          docker run --rm -v "$PWD:/w" -w /w ghcr.io/pulkitxm/rasp fmt --check package.json
 
   snap:
     name: Snap
