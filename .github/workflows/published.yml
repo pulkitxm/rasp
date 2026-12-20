@@ -264,9 +264,7 @@ jobs:
               export PATH="$HOME/.proto/shims:$HOME/.proto/bin:$PATH"
               cd "$HOME"
               proto plugin add rasp "$PROTO_PLUGIN" --to user
-              cat "$HOME/.prototools"
-              proto install rasp "$VERSION"
-              proto pin rasp "$VERSION" --to global
+              proto install rasp --pin global
           - route: Homebrew on Linux
             image: homebrew/brew:latest
             script: |
