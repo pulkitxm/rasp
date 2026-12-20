@@ -1562,7 +1562,7 @@ fn unformatted(root: &Path, path: &str, code: &str, message: &str) -> serde_json
         "cell": null,
         "code": code,
         "end_location": start,
-        "filename": root.join(path).to_string_lossy(),
+        "filename": dunce::simplified(root).join(path).to_string_lossy(),
         "fix": null,
         "location": start,
         "message": message,
@@ -1607,7 +1607,17 @@ fn fmt_json(
             &failed.message,
         ));
     }
-    items.sort_by(|a, b| a["filename"].as_str().cmp(&b["filename"].as_str()));
+    let base = dunce::simplified(root);
+    items.sort_by_cached_key(|item| {
+        let filename = Path::new(item["filename"].as_str().unwrap_or_default());
+        let simple = dunce::simplified(filename);
+        simple
+            .strip_prefix(base)
+            .unwrap_or(simple)
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+    });
     let mut out = std::io::stdout().lock();
     match style {
         JsonStyle::Array => {

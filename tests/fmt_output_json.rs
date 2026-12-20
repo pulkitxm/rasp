@@ -133,3 +133,38 @@ fn check_json_lists_files_that_could_not_be_formatted() {
     );
     assert!(String::from_utf8_lossy(&output.stderr).contains("broken.ts"));
 }
+
+#[test]
+fn check_json_orders_entries_by_path_relative_to_the_root() {
+    let dir = project(&[
+        ("b.py", "def f( x ):\n  return x+1\n"),
+        ("a.ts", "const a = {b:1,\n  c:2}\n"),
+        ("c.ts", "const c = {d:1,\n  e:2}\n"),
+    ]);
+    std::fs::create_dir_all(dir.path().join("a")).unwrap();
+    std::fs::write(dir.path().join("a/z.py"), "y = ( 1 )\n").unwrap();
+    let output = fmt(dir.path(), &["--check", "--output-format", "json", "."]);
+    let roots = [dunce_root(dir.path()), dir.path().to_path_buf()];
+    let order: Vec<String> = array(&output)
+        .iter()
+        .map(|item| {
+            let path = Path::new(item["filename"].as_str().unwrap());
+            roots
+                .iter()
+                .find_map(|root| path.strip_prefix(root).ok())
+                .unwrap_or_else(|| panic!("{} is not under {roots:?}", path.display()))
+                .components()
+                .map(|part| part.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/")
+        })
+        .collect();
+    assert_eq!(order, ["a/z.py", "a.ts", "b.py", "c.ts"]);
+}
+
+fn dunce_root(path: &Path) -> std::path::PathBuf {
+    let canonical = path.canonicalize().unwrap();
+    let text = canonical.to_string_lossy();
+    text.strip_prefix(r"\\?\")
+        .map_or_else(|| canonical.clone(), std::path::PathBuf::from)
+}
