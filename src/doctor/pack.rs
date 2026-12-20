@@ -187,14 +187,14 @@ pub(crate) enum Condition {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Source {
     BuiltIn,
-    Local(PathBuf),
+    Local(String),
 }
 
 impl Source {
     pub(crate) fn describe(&self) -> String {
         match self {
             Self::BuiltIn => "built-in".to_owned(),
-            Self::Local(path) => path.display().to_string(),
+            Self::Local(spec) => spec.clone(),
         }
     }
 }
@@ -326,9 +326,9 @@ impl<'a> Resolver<'a> {
                 }
             }
             Spec::Local(path) => {
-                let text = crate::engine::read_text(&path)
+                let body = crate::engine::read_text(&path)
                     .with_context(|| format!("cannot read pack {}", path.display()))?;
-                let pack = parse(&text, &path.display().to_string())?;
+                let pack = parse(&body, text)?;
                 if self.seen.contains(&pack.name) {
                     return Ok(());
                 }
@@ -343,7 +343,7 @@ impl<'a> Resolver<'a> {
                 }
                 Loaded {
                     pack,
-                    source: Source::Local(path),
+                    source: Source::Local(text.to_owned()),
                 }
             }
         };

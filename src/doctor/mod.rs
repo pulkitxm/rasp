@@ -222,36 +222,41 @@ fn write(
     Ok(())
 }
 
+fn resolve_paths(cwd: &Path, root: &Path, paths: &[PathBuf]) -> Result<Vec<PathBuf>> {
+    if paths.is_empty() {
+        return Ok(vec![root.to_path_buf()]);
+    }
+    paths
+        .iter()
+        .map(|p| {
+            cwd.join(p)
+                .canonicalize()
+                .with_context(|| format!("no such path {}", p.display()))
+        })
+        .collect()
+}
+
+fn specs(args: &DoctorArgs, doctor: &config::DoctorConfig) -> Vec<String> {
+    if !args.packs.is_empty() {
+        return args.packs.clone();
+    }
+    doctor.packs.clone().unwrap_or_else(|| {
+        pack::OFFICIAL
+            .iter()
+            .map(|spec| (*spec).to_owned())
+            .collect()
+    })
+}
+
 pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
     let started = Instant::now();
     let cwd = std::env::current_dir()?.canonicalize()?;
     let loaded = crate::config::load(&cwd, args.config.as_deref())?;
     let root = loaded.root.canonicalize().unwrap_or(loaded.root);
     let project_config = loaded.config;
-    let paths = if args.paths.is_empty() {
-        vec![root.clone()]
-    } else {
-        args.paths
-            .iter()
-            .map(|p| {
-                cwd.join(p)
-                    .canonicalize()
-                    .with_context(|| format!("no such path {}", p.display()))
-            })
-            .collect::<Result<Vec<_>>>()?
-    };
+    let paths = resolve_paths(&cwd, &root, &args.paths)?;
     let doctor = &project_config.doctor;
-    let specs: Vec<String> = if !args.packs.is_empty() {
-        args.packs.clone()
-    } else if let Some(packs) = &doctor.packs {
-        packs.clone()
-    } else {
-        pack::OFFICIAL
-            .iter()
-            .map(|spec| (*spec).to_owned())
-            .collect()
-    };
-    let packs = pack::Resolver::new(&root)?.resolve(&specs)?;
+    let packs = pack::Resolver::new(&root)?.resolve(&specs(args, doctor))?;
     let project = pack::Project::detect(&root);
     let user = doctor
         .rules
@@ -335,6 +340,10 @@ pub(crate) fn run(args: &DoctorArgs) -> Result<ExitCode> {
         }
     });
     write(format, &report, &root, args.verbose, started.elapsed())?;
+    exit(&report)
+}
+
+fn exit(report: &Report) -> Result<ExitCode> {
     if report.engines.iter().any(|engine| engine.failed) {
         let mut err = std::io::stderr().lock();
         for engine in report.engines.iter().filter(|engine| engine.failed) {

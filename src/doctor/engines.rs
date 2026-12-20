@@ -231,6 +231,11 @@ fn native(
         .diagnostics
         .into_iter()
         .map(|mut diagnostic| {
+            if let Some(id) = diagnostic.rule.strip_prefix("custom/")
+                && effective.custom.iter().any(|rule| rule.id == id)
+            {
+                diagnostic.rule = id.to_owned();
+            }
             diagnostic.source = Some("rasp".to_owned());
             diagnostic
         })
