@@ -190,7 +190,11 @@ rasp check src/payments`}</code></pre>
     A result that no run has used for 30 days is dropped the next time that
     command saves its shard, so the cache stays bounded on long-lived machines.
     Scoped runs such as <code>--staged</code> never drop the results of files
-    they did not touch.
+    they did not touch. All projects together are also capped at 1 GiB: at most
+    once an hour, the projects used least recently are removed until the rest
+    fit, never the one being linted. Set <code>RASP_CACHE_MAX_SIZE</code> to
+    change the cap, as{" "}
+    <a href="/docs/commands/cache/#environment">rasp cache</a> describes.
   </p>
 
   <h3>Where it lives</h3>
@@ -199,11 +203,12 @@ rasp check src/payments`}</code></pre>
     <code>rasp/results</code>, which is <code>~/.cache/rasp/results</code> on
     macOS and Linux. Each project gets a folder named after a hash of its root
     path, with one folder per command, <code>check</code>, <code>spell</code>,{" "}
-    <code>fmt</code> and <code>i18n</code>, and a <code>root</code> file naming
-    the project. Each command's results are split into up to 256 shard files by
-    a hash of the file path, so a run on a few files reads and rewrites only
-    their shards, not the results for the whole project. Nothing is written into
-    your project. This is the ripgrep repository after one run of each command:
+    <code>fmt</code> and <code>i18n</code>, one per cached linter, such as{" "}
+    <code>lint-shellcheck</code>, and a <code>root</code> file naming the
+    project. Each command's results are split into up to 256 shard files by a
+    hash of the file path, so a run on a few files reads and rewrites only their
+    shards, not the results for the whole project. Nothing is written into your
+    project. This is the ripgrep repository after one run of each command:
   </p>
   <pre><code>{stats}</code></pre>
   <p>
@@ -314,11 +319,14 @@ rasp check src/payments`}</code></pre>
     more than finding its stored result. <code>rasp check</code> is already
     fast, so the cache mostly saves reading files. <code>rasp fmt</code> gains
     little where an external formatter such as rustfmt or gofmt does most of the
-    work, because those files are not cached. <code>rasp lint</code> does not
-    cache findings, so a repeat run costs about the same, except in Rust
-    projects: rasp keeps clippy's build directory next to its result cache, so a
-    repeat run skips most of the compile. Timings under about 100 ms vary more
-    from run to run than they differ between columns.
+    work, because those files are not cached. <code>rasp lint</code> reuses
+    findings only for shellcheck, hadolint, ktlint, actionlint and lychee, as{" "}
+    <a href="/docs/commands/cache/#what-rasp-lint-caches">rasp cache</a>{" "}
+    explains, and runs oxlint, ruff and clippy every time, so in these projects
+    a repeat run costs about the same. In Rust projects rasp keeps clippy's
+    build directory next to its result cache, so a repeat run skips most of the
+    compile. Timings under about 100 ms vary more from run to run than they
+    differ between columns.
   </p>
   <p>
     Results are split into shards so that a hook or an editor checking the file
