@@ -26,6 +26,7 @@ mod engine;
 mod env;
 mod files;
 mod fmt;
+mod footer;
 mod hooks;
 mod i18n;
 mod lang;
@@ -66,12 +67,16 @@ static ALLOC: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() -> ExitCode {
+    footer::start();
     let mut args = std::env::args_os();
     if args.nth(1).is_some_and(|command| command == "grep") {
-        return rasp_grep::main(args.collect(), env!("CARGO_PKG_VERSION"));
+        return cli::grep(args.collect());
     }
     match cli::run() {
-        Ok(code) => code,
+        Ok(code) => {
+            footer::finish();
+            code
+        }
         Err(error) => {
             let mut err = std::io::stderr().lock();
             drop(writeln!(err, "rasp: {error:#}"));

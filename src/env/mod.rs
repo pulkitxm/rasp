@@ -509,7 +509,7 @@ pub(crate) fn finish(
     });
     let mut out = std::io::stdout().lock();
     if quiet {
-        output::summary(&mut out, outcome, Style::stdout())?;
+        output::counts(&mut out, outcome, Style::stdout())?;
     } else {
         output::render(&mut out, format, outcome, &root.to_string_lossy())?;
     }
