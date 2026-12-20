@@ -542,6 +542,7 @@ impl<'s> DocGen<'s> for Element<'s> {
             }
             [attr]
                 if ctx.options.single_attr_same_line
+                    && ctx.language != Language::Svelte
                     && !is_whitespace_sensitive
                     && !is_multi_line_attr(attr) =>
             {
