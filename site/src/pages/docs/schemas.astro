@@ -66,8 +66,8 @@ region = "eu"`}</code></pre>
       </p>
       <pre><code>{`$ rasp schema validate
 services/auth.toml
-       1:1  error  /: Additional properties are not allowed ('region' was unexpected) (../schemas/service.json)  schema
        4:1  error  /api_token: *** is shorter than 20 characters (../schemas/service.json)  schema
+       5:1  error  /: Additional properties are not allowed ('region' was unexpected) (../schemas/service.json)  schema
 
 services/billing.json
        4:1  error  /port: *** is greater than the maximum of 65535 (../schemas/service.json)  schema
@@ -75,7 +75,8 @@ services/billing.json
 services/search.yaml
        4:1  error  /owner: *** is not a "email" (../schemas/service.json)  schema
 
-✗ 4 errors and 0 warnings in 3 files`}</code></pre>
+✗ 4 errors and 0 warnings in 3 files
+Checked 3 files in 1ms`}</code></pre>
       <p>
         <code>--show-values</code> prints <code>70000</code> and{" "}
         <code>"not-an-email"</code>, but <code>api_token</code> stays masked

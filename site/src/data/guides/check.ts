@@ -254,7 +254,7 @@ const guide: CommandGuide = {
             },
             {
               command: "rasp --fix",
-              text: "Fix whitespace, final newlines, line endings, invisible characters, em-dashes and curly quotes in place.",
+              text: "Fix trailing whitespace, final newlines, invisible characters and em-dashes in place. Line endings and curly quotes are fixed too once you turn on `no-crlf` and `no-smart-quotes`.",
             },
             {
               command: "rasp --changed main",
