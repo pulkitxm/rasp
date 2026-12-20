@@ -937,7 +937,7 @@ pub(crate) fn collect(top: &Path) -> Result<Migration> {
         && let Some(eslint) = ESLINT_CONFIGS.iter().find(|name| top.join(name).is_file())
     {
         migration.notes.push(format!(
-            "rasp lint reads .oxlintrc.json, not {eslint}; port the rules you rely on before you remove ESLint"
+            "rasp lint reads .oxlintrc.json, not {eslint}; run `rasp config migrate` to import its rules"
         ));
     }
     let formats = migration
@@ -947,7 +947,7 @@ pub(crate) fn collect(top: &Path) -> Result<Migration> {
         .any(|command| command.run.starts_with("rasp fmt"));
     if formats && configures_black(top) {
         migration.notes.push(
-            "rasp fmt formats Python with ruff, which reads [tool.ruff], not [tool.black]; copy line-length and the other settings you rely on to [tool.ruff]".to_owned(),
+            "rasp fmt formats Python with ruff, which reads [tool.ruff], not [tool.black]; run `rasp config migrate` to import its settings".to_owned(),
         );
     }
     Ok(migration)
