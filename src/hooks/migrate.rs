@@ -839,12 +839,7 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
                         }
                         run
                     }
-                    _ => {
-                        if !delegated.contains(&id) {
-                            delegated.push(id.clone());
-                        }
-                        format!("pre-commit run {id} --hook-stage {stage} --files {{files}}")
-                    }
+                    _ => delegate(&mut delegated, &id, stage),
                 };
                 let filters = local || matches!(mapped, Some(Mapped::Command(_)));
                 let command = HookCommand {
@@ -874,24 +869,35 @@ fn pre_commit(top: &Path, migration: &mut Migration) -> Result<()> {
     migration
         .imported
         .push(".pre-commit-config.yaml".to_owned());
-    if delegated.is_empty() {
-        migration.sources.push(Source::Path(path));
-    } else {
-        migration.notes.push(format!(
-            "kept .pre-commit-config.yaml for the hooks that still run through pre-commit: {}",
-            delegated
-                .iter()
-                .map(|id| format!("`{id}`"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ));
-    }
+    retire(migration, path, &delegated);
     if pre_commit_scripts_installed(top) {
         migration.notes.push(
             "pre-commit wrote scripts into the git hooks directory; run `rasp hooks install --force` to replace them".to_owned(),
         );
     }
     Ok(())
+}
+
+fn delegate(delegated: &mut Vec<String>, id: &str, stage: &str) -> String {
+    if !delegated.iter().any(|known| known == id) {
+        delegated.push(id.to_owned());
+    }
+    format!("pre-commit run {id} --hook-stage {stage} --files {{files}}")
+}
+
+fn retire(migration: &mut Migration, path: PathBuf, delegated: &[String]) {
+    if delegated.is_empty() {
+        migration.sources.push(Source::Path(path));
+        return;
+    }
+    migration.notes.push(format!(
+        "kept .pre-commit-config.yaml for the hooks that still run through pre-commit: {}",
+        delegated
+            .iter()
+            .map(|id| format!("`{id}`"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    ));
 }
 
 fn pre_commit_scripts_installed(top: &Path) -> bool {
