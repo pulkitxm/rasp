@@ -440,7 +440,7 @@ fn lint_reuses_a_target_the_project_already_has() {
         return;
     }
     let (_dir, root) = project_with("existing", FILES);
-    std::fs::create_dir(root.join("target")).unwrap();
+    std::fs::create_dir_all(root.join("target")).unwrap();
     let cache = tempfile::tempdir().unwrap();
     drop(rasp_cached(&root, cache.path(), &["lint", "."]));
     assert!(
