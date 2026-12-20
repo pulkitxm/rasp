@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
@@ -194,16 +194,7 @@ pub(crate) fn lychee_args(options: &LinksLint, online: bool) -> Vec<String> {
     } else {
         args.push("--offline".to_owned());
     }
-    args.extend(
-        [
-            "--include-fragments",
-            "--no-progress",
-            "--verbose",
-            "--format",
-            "json",
-        ]
-        .map(str::to_owned),
-    );
+    args.extend(["--include-fragments", "--no-progress", "--format", "json"].map(str::to_owned));
     args
 }
 
@@ -212,10 +203,14 @@ pub(crate) fn lint(
     files: &[PathBuf],
     options: &LinksLint,
     online: bool,
+    track: bool,
 ) -> Result<Linted> {
-    let base = lychee_args(options, online);
+    let mut base = lychee_args(options, online);
+    if track {
+        base.push("--verbose".to_owned());
+    }
     let mut found = Vec::new();
-    let mut deps: BTreeMap<String, Vec<Dependency>> = BTreeMap::new();
+    let mut targets: BTreeMap<String, BTreeSet<(PathBuf, bool)>> = BTreeMap::new();
     for chunk in files.chunks(256) {
         let mut args = base.clone();
         args.extend(chunk.iter().map(|p| crate::engine::relative(root, p)));
@@ -224,13 +219,13 @@ pub(crate) fn lint(
             bail!("lychee failed: {}", super::reason(&output));
         };
         for (input, entries) in report.success_map.iter().chain(&report.error_map) {
-            let checked = deps
+            let checked = targets
                 .entry(crate::engine::relative(root, &root.join(input)))
                 .or_default();
             checked.extend(entries.iter().filter_map(|entry| {
                 let url = url::Url::parse(&entry.url).ok()?;
                 let path = url.to_file_path().ok()?;
-                Some(Dependency::observe(path, url.fragment().is_some()))
+                Some((path, url.fragment().is_some()))
             }));
         }
         for (input, entries) in report.error_map.into_iter().chain(report.timeout_map) {
@@ -258,5 +253,22 @@ pub(crate) fn lint(
             }
         }
     }
+    let mut seen: HashMap<(PathBuf, bool), Dependency> = HashMap::new();
+    let deps = targets
+        .into_iter()
+        .map(|(input, checked)| {
+            let observed = checked
+                .into_iter()
+                .map(|target| {
+                    seen.entry(target)
+                        .or_insert_with_key(|(path, content)| {
+                            Dependency::observe(path.clone(), *content)
+                        })
+                        .clone()
+                })
+                .collect();
+            (input, observed)
+        })
+        .collect();
     Ok(Linted { found, deps })
 }

@@ -307,14 +307,14 @@ fn collect(
         };
         found.append(&mut ready.hits);
         let misses = std::mem::take(&mut ready.misses);
-        drop(prepared.insert(linter, ready));
         if !misses.is_empty() {
-            work.push((linter, misses));
+            work.push((linter, misses, ready.caching()));
         }
+        drop(prepared.insert(linter, ready));
     }
-    let engines: Vec<Linter> = work.iter().map(|(linter, _)| *linter).collect();
-    let results = run_bounded(work, jobs, |(linter, files)| {
-        run_linter(linter, root, config, &files, options)
+    let engines: Vec<Linter> = work.iter().map(|(linter, _, _)| *linter).collect();
+    let results = run_bounded(work, jobs, |(linter, files, track)| {
+        run_linter(linter, root, config, &files, options, track)
     });
     for (linter, result) in engines.into_iter().zip(results) {
         match result {
@@ -426,9 +426,10 @@ fn run_linter(
     config: &Config,
     files: &[PathBuf],
     options: LintOptions,
+    track: bool,
 ) -> Result<lint_cache::Linted> {
     if linter == Linter::Lychee {
-        return links::lint(root, files, &config.lint.links, options.online);
+        return links::lint(root, files, &config.lint.links, options.online, track);
     }
     let found = match linter {
         Linter::Shellcheck => shell::lint(root, files),

@@ -156,6 +156,10 @@ impl Prepared {
         }
     }
 
+    pub(crate) const fn caching(&self) -> bool {
+        self.results.is_some()
+    }
+
     pub(crate) fn finish(self, fresh: &Linted) {
         let Some(results) = self.results else {
             return;
@@ -188,6 +192,9 @@ pub(crate) fn prepare(
     files: Vec<PathBuf>,
     settings: &str,
 ) -> Prepared {
+    if crate::cache::disabled() {
+        return Prepared::uncached(files);
+    }
     let Some(policy) = policy(linter) else {
         return Prepared::uncached(files);
     };
