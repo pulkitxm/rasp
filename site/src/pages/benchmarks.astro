@@ -25,14 +25,31 @@ const run = environment.run;
 const ms = (value: number) => `${Math.round(value * 1000)} ms`;
 const startup = environment.startup_s;
 
-const notesByVersion: Record<string, { grep: string }> = {
+const notesByVersion: Record<string, Record<string, string>> = {
   "rasp 0.1.3": {
+    claims:
+      "Each comparison below says why rasp was slower on the repos where it was, checked against that repo's raw results. The next run, on the next release, compares the same files for every tool.",
     grep: "In 0.1.3 the rasp binary paid this startup cost on every run; #175 removed it after this run, so the next run will show it.",
+    prettier:
+      "Why rasp was slower on 16 repos. On 5 (immich, react, nodejs.org, shadcn-ui, typeorm) prettier stopped at once because the repo's config names a prettier plugin that was not installed, so it checked no files, yet its time was counted. On 6, Kotlin took most of rasp's time: 0.1.3 started one ktlint JVM per Kotlin file, about 0.8 s each. coil's 506 Kotlin files took 400 s, and 20 s with #196; at that rate Kotlin alone is two thirds or more of rasp's time on bloc, flutter/samples, mattermost-mobile, retrofit and reanimated. On the other 5 (AppFlowy, helix, bat, RxSwift, caddy), 84% or more of the files are in languages prettier does not format, mostly Dart, Rust, Scheme, Swift and Go, and rasp formats those it supports; caddy is about even (0.98x).",
+    eslint:
+      "Why rasp was slower on 10 repos. ESLint lints only JavaScript and TypeScript, while rasp lint lints every language in the repo. On 7 of the 10 (pydantic, bloc, flutter/samples, coil, retrofit, RxSwift, fastapi), JavaScript and TypeScript are under 5% of the files. On react-native and reanimated they are 35% and 53%, next to 1,061 and 65 Kotlin files and native code. The last, facebook/react, is the closest: 21.4 s against 18.0 s.",
+    black:
+      "The one slower repo, vercel/next.js, has 2 Python files, and both tools took 0.34 s.",
+    flake8:
+      "Why rasp was slower on 4 repos. Each has a single Python file, yet rasp took 0.9 to 34 s on it: in 0.1.3 a lint flag without a value swallowed the file names after it, so rasp lint linted the whole repository. #165 fixed this after the run; on kotlinx.coroutines the same file now takes 0.012 s instead of 34 s (run 50615209157).",
   },
 };
 const versionNote = notesByVersion[environment.rasp];
 
+const slowerNotes = Object.fromEntries(
+  ["prettier", "eslint", "black", "flake8"]
+    .filter((id) => versionNote?.[id])
+    .map((id) => [id, () => versionNote[id]]),
+);
+
 const reasons: Record<string, (row: Comparison) => string> = {
+  ...slowerNotes,
   biome: (row) => {
     const stopped = row.points.filter(
       (point) => point.speedup < 1 && point.raspStatus === "partial",
@@ -133,6 +150,7 @@ python3 eval/run.py report --results local/repos --local swr.md`;
           </li>
         ))}
       </ol>
+      {versionNote?.claims && <p class="claims-note">{versionNote.claims}</p>}
     </section>
 
     <section aria-labelledby="method">
@@ -657,6 +675,10 @@ python3 eval/run.py report --results local/repos --local swr.md`;
     gap: 12px;
     padding-left: 20px;
     font-size: 17px;
+  }
+  .claims-note {
+    margin-top: 16px;
+    color: var(--muted);
   }
   .claims a,
   .links a {
