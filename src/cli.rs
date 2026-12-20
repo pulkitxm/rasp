@@ -1207,10 +1207,17 @@ fn merged_lint(raw: &[OsString], setup: &Setup, python: bool, scripts: bool) -> 
         .rest
         .iter()
         .any(|arg| arg == "-q" || arg == "--quiet");
-    if quiet && format == Format::Pretty {
-        output::summary(&mut out, &outcome, Style::stdout())?;
-    } else {
-        output::render(&mut out, format, &outcome, &setup.root.to_string_lossy())?;
+    let root = setup.root.to_string_lossy();
+    match format {
+        Format::Pretty => {
+            if !quiet {
+                output::findings(&mut out, &outcome, Style::stdout())?;
+            }
+            output::counts(&mut out, &outcome, Style::stdout())?;
+            crate::footer::say(format!("Linted {}", plural(outcome.files_checked, "file")));
+        }
+        _ if quiet => output::render_quiet(&mut out, format, &outcome, &root)?,
+        _ => output::render(&mut out, format, &outcome, &root)?,
     }
     Ok(ExitCode::from(code))
 }

@@ -167,6 +167,13 @@ fn one_run_over_several_linters_prints_one_report_and_one_summary() {
             1,
             "one summary counting both linters: {args:?}\n{text}"
         );
+        assert_eq!(
+            text.lines().filter(|line| line.starts_with("Linted ")).count(),
+            1,
+            "one timing line, the footer: {args:?}\n{text}"
+        );
+        assert!(!text.contains("Checked "), "no second timing line: {args:?}\n{text}");
+        assert!(!text.contains("All checks passed"), "no raw ruff summary: {args:?}\n{text}");
         assert_eq!(code, Some(1), "{args:?}\n{text}");
     }
 }

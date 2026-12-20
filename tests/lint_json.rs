@@ -171,3 +171,11 @@ fn python_alone_keeps_ruff_json() {
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["code"], "F401");
 }
+
+#[test]
+fn a_ruff_only_flag_beside_a_script_path_still_lints_the_script() {
+    let dir = project(&[("a.js", "debugger;\n")]);
+    let output = lint(dir.path(), &["--force-exclude", "a.js"]);
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("no-debugger"), "{text}{}", String::from_utf8_lossy(&output.stderr));
+}
