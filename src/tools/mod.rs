@@ -6,6 +6,7 @@ mod golang;
 mod java;
 pub(crate) mod kotlin;
 mod links;
+mod lint_cache;
 pub(crate) mod managed;
 mod php;
 mod proto;
@@ -101,7 +102,7 @@ impl Linter {
 
 pub(crate) type EngineFailure = (Linter, anyhow::Error);
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Found {
     pub(crate) rule: String,
     pub(crate) severity: Severity,
@@ -294,14 +295,34 @@ fn collect(
             by_linter.entry(linter).or_default().push(file.clone());
         }
     }
-    let engines: Vec<Linter> = by_linter.keys().copied().collect();
-    let results = run_bounded(by_linter.into_iter().collect(), jobs, |(linter, files)| {
+    let mut found = Vec::new();
+    let mut prepared = BTreeMap::new();
+    let mut work = Vec::new();
+    for (linter, files) in by_linter {
+        let mut ready = if options.fix {
+            lint_cache::Prepared::uncached(files)
+        } else {
+            lint_cache::prepare(root, linter, files)
+        };
+        found.append(&mut ready.hits);
+        let misses = std::mem::take(&mut ready.misses);
+        drop(prepared.insert(linter, ready));
+        if !misses.is_empty() {
+            work.push((linter, misses));
+        }
+    }
+    let engines: Vec<Linter> = work.iter().map(|(linter, _)| *linter).collect();
+    let results = run_bounded(work, jobs, |(linter, files)| {
         run_linter(linter, root, config, &files, options)
     });
-    let mut found = Vec::new();
     for (linter, result) in engines.into_iter().zip(results) {
         match result {
-            Ok(Ok(items)) => found.extend(items),
+            Ok(Ok(items)) => {
+                if let Some(ready) = prepared.remove(&linter) {
+                    ready.finish(&items);
+                }
+                found.extend(items);
+            }
             Ok(Err(error)) => failures.push((linter, error)),
             Err(panic) => failures.push((
                 linter,

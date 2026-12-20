@@ -243,6 +243,25 @@ pub(crate) struct ResultCache {
     shards: Box<[Mutex<Shard>]>,
 }
 
+pub(crate) enum Lookup<T> {
+    Hit(T),
+    Miss(Option<Pending>),
+}
+
+pub(crate) struct Pending {
+    index: usize,
+    rel: String,
+    stamp: Stamp,
+    content: u128,
+    bytes: Vec<u8>,
+}
+
+impl Pending {
+    pub(crate) fn release_bytes(&mut self) {
+        self.bytes = Vec::new();
+    }
+}
+
 pub(crate) struct Computed<T> {
     pub(crate) value: T,
     pub(crate) cacheable: bool,
@@ -323,20 +342,16 @@ impl ResultCache {
         Some(shard)
     }
 
-    pub(crate) fn get_or_compute<T, F>(&self, path: &Path, rel: &str, compute: F) -> Option<T>
-    where
-        T: Serialize + DeserializeOwned,
-        F: FnOnce(Option<Vec<u8>>) -> Option<Computed<T>>,
-    {
+    pub(crate) fn lookup<T: DeserializeOwned>(&self, path: &Path, rel: &str) -> Lookup<T> {
         if !self.enabled() {
-            return compute(std::fs::read(path).ok()).map(|computed| computed.value);
+            return Lookup::Miss(None);
         }
         let index = shard_of(rel);
         let known = self
             .shard(index)
             .and_then(|shard| shard.entries.get(rel).cloned());
         let Ok(meta) = std::fs::metadata(path) else {
-            return compute(None).map(|computed| computed.value);
+            return Lookup::Miss(None);
         };
         let stamp = Stamp::of(path, &meta);
         if let Some(entry) = &known
@@ -345,10 +360,10 @@ impl ResultCache {
             && entry.stamp == stamp
             && let Some(value) = self.hit(index, rel, entry, stamp)
         {
-            return Some(value);
+            return Lookup::Hit(value);
         }
         let Ok(bytes) = std::fs::read(path) else {
-            return compute(None).map(|computed| computed.value);
+            return Lookup::Miss(None);
         };
         let content = XxHash3_128::oneshot(&bytes);
         if let Some(entry) = &known
@@ -356,28 +371,53 @@ impl ResultCache {
             && entry.content == content
             && let Some(value) = self.hit(index, rel, entry, stamp)
         {
-            return Some(value);
+            return Lookup::Hit(value);
         }
-        let computed = compute(Some(bytes))?;
-        if computed.cacheable
-            && let Ok(payload) = serde_json::to_vec(&computed.value)
-        {
-            let Some(mut shard) = self.shard(index) else {
-                return Some(computed.value);
-            };
-            drop(shard.entries.insert(
-                rel.to_owned(),
-                Entry {
-                    stamp,
-                    content,
-                    namespace: self.namespace,
-                    payload: payload.into(),
-                    used: now_secs(),
-                },
-            ));
-            shard.dirty = true;
+        Lookup::Miss(Some(Pending {
+            index,
+            rel: rel.to_owned(),
+            stamp,
+            content,
+            bytes,
+        }))
+    }
+
+    pub(crate) fn store<T: Serialize>(&self, pending: Pending, value: &T) {
+        let Ok(payload) = serde_json::to_vec(value) else {
+            return;
+        };
+        let Some(mut shard) = self.shard(pending.index) else {
+            return;
+        };
+        drop(shard.entries.insert(
+            pending.rel,
+            Entry {
+                stamp: pending.stamp,
+                content: pending.content,
+                namespace: self.namespace,
+                payload: payload.into(),
+                used: now_secs(),
+            },
+        ));
+        shard.dirty = true;
+    }
+
+    pub(crate) fn get_or_compute<T, F>(&self, path: &Path, rel: &str, compute: F) -> Option<T>
+    where
+        T: Serialize + DeserializeOwned,
+        F: FnOnce(Option<Vec<u8>>) -> Option<Computed<T>>,
+    {
+        match self.lookup(path, rel) {
+            Lookup::Hit(value) => Some(value),
+            Lookup::Miss(None) => compute(std::fs::read(path).ok()).map(|computed| computed.value),
+            Lookup::Miss(Some(mut pending)) => {
+                let computed = compute(Some(std::mem::take(&mut pending.bytes)))?;
+                if computed.cacheable {
+                    self.store(pending, &computed.value);
+                }
+                Some(computed.value)
+            }
         }
-        Some(computed.value)
     }
 
     fn hit<T: DeserializeOwned>(
