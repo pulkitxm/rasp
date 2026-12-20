@@ -365,10 +365,21 @@ function inspect({ codeLimit, overlapMargin }) {
     if (!node.data.trim() || !shown(node.parentElement)) continue;
     const clip = clipOf(node.parentElement);
     if (clip === null) continue;
+    const lineHeight = Number.parseFloat(
+      getComputedStyle(node.parentElement).lineHeight,
+    );
     const range = document.createRange();
     range.selectNodeContents(node);
     for (const rect of range.getClientRects()) {
-      const box = intersect(clip, rect);
+      const leading = Number.isFinite(lineHeight)
+        ? Math.max(0, (rect.height - lineHeight) / 2)
+        : 0;
+      const box = intersect(clip, {
+        left: rect.left,
+        right: rect.right,
+        top: rect.top + leading,
+        bottom: rect.bottom - leading,
+      });
       if (box) textBoxes.push({ ...box, node });
     }
   }
@@ -430,11 +441,13 @@ async function axeFaults(page) {
   );
 }
 
-function focusState() {
+function focusState(again) {
   const element = document.activeElement;
   if (!element || element === document.body) return { done: true };
-  if (window.auditVisited.has(element)) return { done: true };
-  window.auditVisited.add(element);
+  if (!again) {
+    if (window.auditVisited.has(element)) return { done: true };
+    window.auditVisited.add(element);
+  }
   const describe = (node) => {
     const parts = [];
     for (
@@ -462,16 +475,18 @@ function focusState() {
     .slice(0, 60);
   const faults = [];
   const rect = element.getBoundingClientRect();
-  let visible =
-    rect.width > 0 &&
-    rect.height > 0 &&
-    element.checkVisibility({
-      opacityProperty: true,
-      visibilityProperty: true,
-    });
+  let hidden =
+    rect.width === 0 || rect.height === 0
+      ? "zero size"
+      : element.checkVisibility({
+            opacityProperty: true,
+            visibilityProperty: true,
+          })
+        ? ""
+        : "transparent or invisible";
   for (
     let ancestor = element.parentElement;
-    visible && ancestor;
+    !hidden && ancestor;
     ancestor = ancestor.parentElement
   ) {
     const style = getComputedStyle(ancestor);
@@ -484,21 +499,22 @@ function focusState() {
       rect.bottom <= box.top ||
       rect.top >= box.bottom
     )
-      visible = false;
+      hidden = "clipped by an ancestor";
   }
   if (
-    visible &&
+    !hidden &&
     (rect.bottom <= 0 ||
       rect.top >= innerHeight ||
       rect.right <= 0 ||
       rect.left >= innerWidth)
   )
-    visible = false;
-  if (!visible) {
+    hidden = "outside the viewport";
+  if (hidden && !again) return { retry: true };
+  if (hidden) {
     faults.push({
       kind: "focus on hidden element",
       selector: describe(element),
-      text,
+      text: `${hidden}: ${text}`,
     });
     return { faults };
   }
@@ -572,7 +588,11 @@ async function tabFaults(page) {
   const faults = [];
   for (let step = 0; step < tabLimit; step += 1) {
     await pressTab(page);
-    const state = await page.evaluate(focusState);
+    let state = await page.evaluate(focusState, false);
+    if (state.retry) {
+      await page.waitForTimeout(100);
+      state = await page.evaluate(focusState, true);
+    }
     if (state.done) break;
     faults.push(...state.faults);
   }
