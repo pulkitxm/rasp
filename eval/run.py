@@ -32,11 +32,12 @@ SAME_FILES = {
 }
 WHOLE_REPOSITORY = "each tool's default run over the whole repository"
 TAIL_LINES = 40
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
 SETUP_ERROR = re.compile(
-    r"Cannot find (?:package|module)|ERR_MODULE_NOT_FOUND|Couldn't resolve|Failed to load|Invalid configuration"
+    r"Cannot find (?:package|module) '[^']+' imported from|ERR_MODULE_NOT_FOUND|Couldn't resolve|Failed to (?:load|parse)|Invalid configuration"
 )
 PRETTIER_PACKAGE = re.compile(
-    r"""["'`]((?:@[a-z0-9][\w.-]*/)?(?:[a-z0-9][\w.-]*-)?prettier-(?:plugin|config)[\w.-]*|@[a-z0-9][\w.-]*/prettier-(?:plugin|config))(?:/[^"'`]*)?["'`]"""
+    r"""["'`]((?:@[a-z0-9][\w.-]*/)?(?:[a-z0-9][\w.-]*-)?prettier-[\w.-]+|@[a-z0-9][\w.-]*/prettier(?:-[\w.-]+)?)(?:/[^"'`]*)?["'`]"""
 )
 
 JS_PACKAGES = {
@@ -343,6 +344,7 @@ def biome_files(path):
         (n for n, line in enumerate(lines) if "Files processed:" in line), None
     )
     if start is None:
+        out.check_returncode()
         return []
     files = []
     for line in lines[start + 1 :]:
@@ -356,7 +358,7 @@ def biome_files(path):
 
 
 def oxlint_files(path):
-    out = sh([str(JS_BIN / "oxlint"), "--debug=files", "."], cwd=path, check=False)
+    out = sh([str(JS_BIN / "oxlint"), "--debug=files", "."], cwd=path)
     return relative(out.stdout.splitlines(), path)
 
 
@@ -375,7 +377,12 @@ def file_lists(info, path):
         try:
             lists[task] = lister()
         except subprocess.CalledProcessError as error:
-            errors[task] = f"listing its files failed: {error.stderr.strip()[-200:]}"
+            text = f"{error.stderr or ''}\n{error.stdout or ''}"
+            lines = [line for line in ANSI.sub("", text).splitlines() if line.strip()]
+            reason = setup_error(text) or (
+                lines[-1] if lines else f"exit {error.returncode}"
+            )
+            errors[task] = f"listing its files failed: {tail(reason)}"
     return lists, errors
 
 
@@ -508,8 +515,23 @@ def run_env(extra):
     return {**os.environ, **extra}
 
 
+def setup_error(text):
+    return next(
+        (
+            line.strip()
+            for line in ANSI.sub("", text).splitlines()
+            if SETUP_ERROR.search(line)
+        ),
+        None,
+    )
+
+
 def tail(text):
-    lines = text.replace(str(CACHE), "$RASP_EVAL_CACHE").splitlines()[-TAIL_LINES:]
+    lines = (
+        ANSI.sub("", text)
+        .replace(str(CACHE), "$RASP_EVAL_CACHE")
+        .splitlines()[-TAIL_LINES:]
+    )
     return "\n".join(line[:300] for line in lines)
 
 
@@ -567,10 +589,7 @@ def probe(cmd, cwd, env=None, fresh=()):
     if code != 0:
         result["stdout_tail"] = tail(output)
         result["stderr_tail"] = tail(errors)
-        setup = next(
-            (line.strip() for line in errors.splitlines() if SETUP_ERROR.search(line)),
-            None,
-        )
+        setup = setup_error(errors + "\n" + output)
         if setup:
             result["setup_error"] = tail(setup)
             result["status"] = "error"
