@@ -28,7 +28,7 @@ fn policy(linter: Linter) -> Option<Policy> {
             configs: &[".shellcheckrc", "shellcheckrc"],
             home_configs: &[".shellcheckrc", ".config/shellcheckrc"],
             env_prefixes: &["SHELLCHECK_"],
-            whole_run: false,
+            whole_run: true,
         }),
         Linter::Hadolint => Some(Policy {
             tools: vec![&docker::HADOLINT],
@@ -283,6 +283,8 @@ fn namespace(
     }
     if policy.whole_run {
         candidates.extend(files.iter().cloned());
+    }
+    if linter == Linter::Actionlint {
         candidates.extend(local_references(root, files));
         candidates.extend(
             ["actionlint.yaml", "actionlint.yml"]
@@ -292,6 +294,9 @@ fn namespace(
     }
     for candidate in candidates {
         if let Ok(bytes) = std::fs::read(&candidate) {
+            if reads_outside_inputs(&candidate, &bytes) {
+                return None;
+            }
             parts.push(format!(
                 "{}={:x}",
                 candidate.display(),
@@ -315,6 +320,13 @@ fn namespace(
         &format!("lint-{}", linter.tool()),
         &parts,
     ))
+}
+
+fn reads_outside_inputs(path: &Path, bytes: &[u8]) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.ends_with("shellcheckrc"))
+        && String::from_utf8_lossy(bytes).contains("external-sources")
 }
 
 #[expect(

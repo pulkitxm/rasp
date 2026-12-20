@@ -10,6 +10,11 @@ const FILES: &[(&str, &str)] = &[
     ),
     ("scripts/build.sh", "#!/bin/bash\necho $1\nread name\n"),
     (
+        "run.sh",
+        "#!/bin/bash\nsource ./lib/env.sh\necho \"$greeting\"\n",
+    ),
+    ("lib/env.sh", "#!/bin/bash\nexport greeting=hi\n"),
+    (
         "README.md",
         "# Project\n\nRead [the guide](docs/guide.md#setup), [usage](docs/guide.md#usage) and [notes](docs/notes.md).\n",
     ),
@@ -128,9 +133,18 @@ fn cached_external_lint_matches_an_uncached_run() {
     );
     write(root, "Dockerfile", "FROM ubuntu:24.04\nRUN cd /tmp && ls\n");
     write(root, "docs/notes.md", "# Notes\n");
+    write(root, "lib/env.sh", "#!/bin/bash\nexport other=hi\n");
     write(root, "docs/guide.md", "# Guide\n\n## Usage\n\nRun it.\n");
     let changed = lint(root, None);
     assert_ne!(changed, uncached, "the edits change the findings");
+    assert!(
+        !uncached.contains("SC2154"),
+        "sourced file read: {uncached}"
+    );
+    assert!(
+        changed.contains("SC2154"),
+        "sourced file changed: {changed}"
+    );
     assert!(
         !changed.contains("links/missing-file"),
         "notes exist now: {changed}"
