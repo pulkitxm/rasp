@@ -47,3 +47,7 @@ pub(crate) fn is_lintable(_: &Path) -> bool {
 pub(crate) fn run(_: Invocation) -> Result<u8> {
     Ok(0)
 }
+
+pub(crate) fn capture(_: &Path, _: &[OsString]) -> Result<Vec<u8>> {
+    anyhow::bail!("this rasp build has no JS support, so oxlint cannot run")
+}

@@ -14,7 +14,7 @@ mod rust;
 pub(crate) mod shell;
 #[cfg(feature = "sql")]
 mod sql;
-mod swift;
+pub(crate) mod swift;
 mod terraform;
 
 pub(crate) use self::cfamily::CppLint;

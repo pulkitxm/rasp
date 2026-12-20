@@ -84,3 +84,17 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
     stderr.flush()?;
     Ok(u8::from(result.report() != ExitCode::SUCCESS))
 }
+
+pub(crate) fn capture(root: &Path, args: &[OsString]) -> Result<Vec<u8>> {
+    let command = parse(args)
+        .map_err(|rejected| anyhow::anyhow!("oxlint rejected its arguments: {:?}", rejected.0))?;
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+    _ = CliRunner::new(command.command, None)
+        .with_cwd(root.to_path_buf())
+        .run(&mut stdout, &mut stderr);
+    if stdout.is_empty() && !stderr.is_empty() {
+        anyhow::bail!("oxlint failed: {}", String::from_utf8_lossy(&stderr).trim());
+    }
+    Ok(stdout)
+}
