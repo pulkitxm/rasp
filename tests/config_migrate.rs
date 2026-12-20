@@ -251,8 +251,10 @@ fn a_flat_config_without_node_prints_the_command_to_run() {
 #[test]
 fn a_repo_without_old_configs_has_nothing_to_migrate() {
     let repo = Repo::new(&[("README.md", "# shop\n")]);
-    assert_eq!(
-        repo.rasp(&["config", "migrate"]),
-        "nothing to migrate: no ESLint, Black, isort or Flake8 config found\n"
+    let out = repo.rasp(&["config", "migrate"]);
+    assert!(
+        out.starts_with("Found no ESLint, Black, isort or Flake8 config to migrate in "),
+        "{out}"
     );
+    assert_eq!(out.lines().count(), 1, "{out}");
 }

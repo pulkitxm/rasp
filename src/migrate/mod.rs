@@ -253,14 +253,12 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     let mut sources = Vec::new();
     eslint::import(&mut files, &mut sources)?;
     python::import(&mut files, &mut sources)?;
-    let mut out = std::io::stdout().lock();
     if sources.is_empty() {
-        writeln!(
-            out,
-            "nothing to migrate: no ESLint, Black, isort or Flake8 config found"
-        )?;
+        crate::footer::say("Found no ESLint, Black, isort or Flake8 config to migrate");
         return Ok(ExitCode::SUCCESS);
     }
+    let mut out = std::io::stdout().lock();
+    let configs = crate::style::plural(sources.len(), "config");
     let mut removed = Vec::new();
     let mut kept = Vec::new();
     if remove_sources {
@@ -284,6 +282,7 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
     if dry_run {
         diff(&files, &mut out)?;
         report(&mut std::io::stderr().lock(), &sources)?;
+        crate::footer::say_beside_data(format!("Read {configs}"));
         return Ok(ExitCode::SUCCESS);
     }
     for (path, text) in &files.changed {
@@ -304,5 +303,6 @@ fn run(dry_run: bool, remove_sources: bool) -> Result<ExitCode> {
             "rerun with --remove-sources to delete the old configs that were fully imported"
         )?;
     }
+    crate::footer::say(format!("Migrated {configs}"));
     Ok(ExitCode::SUCCESS)
 }
