@@ -342,7 +342,11 @@ impl ResultCache {
         Some(shard)
     }
 
-    pub(crate) fn lookup<T: DeserializeOwned>(&self, path: &Path, rel: &str) -> Lookup<T> {
+    pub(crate) fn lookup<T, V>(&self, path: &Path, rel: &str, valid: V) -> Lookup<T>
+    where
+        T: DeserializeOwned,
+        V: Fn(&T) -> bool,
+    {
         if !self.enabled() {
             return Lookup::Miss(None);
         }
@@ -358,7 +362,7 @@ impl ResultCache {
             && entry.namespace == self.namespace
             && stamp.known()
             && entry.stamp == stamp
-            && let Some(value) = self.hit(index, rel, entry, stamp)
+            && let Some(value) = self.hit(index, rel, entry, stamp).filter(&valid)
         {
             return Lookup::Hit(value);
         }
@@ -369,7 +373,7 @@ impl ResultCache {
         if let Some(entry) = &known
             && entry.namespace == self.namespace
             && entry.content == content
-            && let Some(value) = self.hit(index, rel, entry, stamp)
+            && let Some(value) = self.hit(index, rel, entry, stamp).filter(&valid)
         {
             return Lookup::Hit(value);
         }
@@ -407,7 +411,7 @@ impl ResultCache {
         T: Serialize + DeserializeOwned,
         F: FnOnce(Option<Vec<u8>>) -> Option<Computed<T>>,
     {
-        match self.lookup(path, rel) {
+        match self.lookup(path, rel, |_: &T| true) {
             Lookup::Hit(value) => Some(value),
             Lookup::Miss(None) => compute(std::fs::read(path).ok()).map(|computed| computed.value),
             Lookup::Miss(Some(mut pending)) => {

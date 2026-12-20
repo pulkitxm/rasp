@@ -10,6 +10,11 @@ const FILES: &[(&str, &str)] = &[
     ),
     ("scripts/build.sh", "#!/bin/bash\necho $1\nread name\n"),
     (
+        "README.md",
+        "# Project\n\nRead [the guide](docs/guide.md#setup), [usage](docs/guide.md#usage) and [notes](docs/notes.md).\n",
+    ),
+    ("docs/guide.md", "# Guide\n\n## Setup\n\nInstall it.\n"),
+    (
         "Dockerfile",
         "FROM ubuntu\nRUN apt-get install -y curl\nRUN cd /tmp && ls\n",
     ),
@@ -95,10 +100,23 @@ fn cached_external_lint_matches_an_uncached_run() {
         uncached.contains("SC2086"),
         "actionlint ran shellcheck: {uncached}"
     );
+    assert!(
+        uncached.contains("links/missing-file"),
+        "lychee ran: {uncached}"
+    );
+    assert!(
+        uncached.contains("docs/guide.md#usage"),
+        "lychee checked fragments: {uncached}"
+    );
     assert_eq!(lint(root, Some(cache.path())), uncached, "cold cached run");
     assert_eq!(lint(root, Some(cache.path())), uncached, "warm cached run");
     let listed = stats(root, cache.path());
-    for tool in ["lint-shellcheck", "lint-hadolint", "lint-actionlint"] {
+    for tool in [
+        "lint-shellcheck",
+        "lint-hadolint",
+        "lint-actionlint",
+        "lint-lychee",
+    ] {
         assert!(listed.contains(tool), "{tool} cached: {listed}");
     }
 
@@ -109,8 +127,18 @@ fn cached_external_lint_matches_an_uncached_run() {
         "name: setup\ndescription: setup\nruns:\n  using: composite\n  steps:\n    - run: echo ready\n      shell: bash\n",
     );
     write(root, "Dockerfile", "FROM ubuntu:24.04\nRUN cd /tmp && ls\n");
+    write(root, "docs/notes.md", "# Notes\n");
+    write(root, "docs/guide.md", "# Guide\n\n## Usage\n\nRun it.\n");
     let changed = lint(root, None);
     assert_ne!(changed, uncached, "the edits change the findings");
+    assert!(
+        !changed.contains("links/missing-file"),
+        "notes exist now: {changed}"
+    );
+    assert!(
+        changed.contains("docs/guide.md#setup"),
+        "setup heading is gone: {changed}"
+    );
     assert_eq!(lint(root, Some(cache.path())), changed, "after edits");
 
     write(root, ".shellcheckrc", "disable=SC2045\n");

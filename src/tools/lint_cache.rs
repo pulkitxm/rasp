@@ -4,10 +4,11 @@ use std::sync::LazyLock;
 use std::time::UNIX_EPOCH;
 
 use regex::Regex;
+use serde::{Deserialize, Serialize};
 use twox_hash::XxHash3_128;
 
 use super::managed::Tool;
-use super::{Found, Linter, actions, docker, kotlin, shell};
+use super::{Found, Linter, actions, docker, kotlin, links, shell};
 use crate::cache::{Lookup, Pending, ResultCache};
 
 struct Policy {
@@ -60,8 +61,80 @@ fn policy(linter: Linter) -> Option<Policy> {
             env_prefixes: &["SHELLCHECK_", "ACTIONLINT_"],
             whole_run: true,
         }),
+        Linter::Lychee => Some(Policy {
+            tools: vec![&links::LYCHEE],
+            java: false,
+            configs: &["lychee.toml", ".lycheeignore"],
+            home_configs: &[],
+            env_prefixes: &["LYCHEE_"],
+            whole_run: false,
+        }),
         _ => None,
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+enum State {
+    Missing,
+    Dir,
+    File,
+    Content(String),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Dependency {
+    path: PathBuf,
+    content: bool,
+    state: State,
+}
+
+impl Dependency {
+    pub(crate) fn observe(path: PathBuf, content: bool) -> Self {
+        let state = match std::fs::metadata(&path) {
+            Err(_) => State::Missing,
+            Ok(meta) if meta.is_dir() => State::Dir,
+            Ok(_) if content => std::fs::read(&path).map_or(State::Missing, |bytes| {
+                State::Content(format!("{:x}", XxHash3_128::oneshot(&bytes)))
+            }),
+            Ok(_) => State::File,
+        };
+        Self {
+            path,
+            content,
+            state,
+        }
+    }
+
+    fn holds(&self) -> bool {
+        Self::observe(self.path.clone(), self.content).state == self.state
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Linted {
+    pub(crate) found: Vec<Found>,
+    pub(crate) deps: BTreeMap<String, Vec<Dependency>>,
+}
+
+impl From<Vec<Found>> for Linted {
+    fn from(found: Vec<Found>) -> Self {
+        Self {
+            found,
+            deps: BTreeMap::new(),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Cached {
+    found: Vec<Found>,
+    deps: Vec<Dependency>,
+}
+
+#[derive(Serialize)]
+struct CachedRef<'a> {
+    found: Vec<&'a Found>,
+    deps: &'a [Dependency],
 }
 
 pub(crate) struct Prepared {
@@ -83,7 +156,7 @@ impl Prepared {
         }
     }
 
-    pub(crate) fn finish(self, fresh: &[Found]) {
+    pub(crate) fn finish(self, fresh: &Linted) {
         let Some(results) = self.results else {
             return;
         };
@@ -92,7 +165,7 @@ impl Prepared {
             .iter()
             .map(|(rel, _)| (rel.clone(), Vec::new()))
             .collect();
-        for item in fresh {
+        for item in &fresh.found {
             if !self.known.contains(&item.path) {
                 return;
             }
@@ -102,17 +175,23 @@ impl Prepared {
         }
         for (rel, pending) in self.pending {
             let found = by_path.remove(&rel).unwrap_or_default();
-            results.store(pending, &found);
+            let deps = fresh.deps.get(&rel).map_or(&[][..], Vec::as_slice);
+            results.store(pending, &CachedRef { found, deps });
         }
         drop(results.save());
     }
 }
 
-pub(crate) fn prepare(root: &Path, linter: Linter, files: Vec<PathBuf>) -> Prepared {
+pub(crate) fn prepare(
+    root: &Path,
+    linter: Linter,
+    files: Vec<PathBuf>,
+    settings: &str,
+) -> Prepared {
     let Some(policy) = policy(linter) else {
         return Prepared::uncached(files);
     };
-    let Some(namespace) = namespace(root, linter, &policy, &files) else {
+    let Some(namespace) = namespace(root, linter, &policy, &files, settings) else {
         return Prepared::uncached(files);
     };
     let results = ResultCache::open(root, &format!("lint-{}", linter.tool()), namespace);
@@ -126,8 +205,10 @@ pub(crate) fn prepare(root: &Path, linter: Linter, files: Vec<PathBuf>) -> Prepa
     for file in &files {
         let rel = crate::engine::relative(root, file);
         _ = known.insert(rel.clone());
-        match results.lookup::<Vec<Found>>(file, &rel) {
-            Lookup::Hit(found) => hits.extend(found),
+        match results.lookup(file, &rel, |cached: &Cached| {
+            cached.deps.iter().all(Dependency::holds)
+        }) {
+            Lookup::Hit(cached) => hits.extend(cached.found),
             Lookup::Miss(Some(mut miss)) => {
                 miss.release_bytes();
                 pending.push((rel, miss));
@@ -167,8 +248,14 @@ fn stamp(path: &Path) -> Option<String> {
     Some(format!("{}:{}:{modified}", path.display(), meta.len()))
 }
 
-fn namespace(root: &Path, linter: Linter, policy: &Policy, files: &[PathBuf]) -> Option<u128> {
-    let mut parts = Vec::new();
+fn namespace(
+    root: &Path,
+    linter: Linter,
+    policy: &Policy,
+    files: &[PathBuf],
+    settings: &str,
+) -> Option<u128> {
+    let mut parts = vec![settings.to_owned()];
     for tool in &policy.tools {
         parts.push(identity(tool)?);
     }
