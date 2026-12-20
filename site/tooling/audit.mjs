@@ -11,12 +11,18 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { Launcher } from "chrome-launcher";
-import { chromium } from "playwright-core";
+import { chromium, firefox, webkit } from "playwright-core";
 import { preview } from "vite";
 
 export const views = [1440, 390].flatMap((width) =>
   ["dark", "light"].map((theme) => ({ width, theme })),
 );
+
+export const engines = [
+  { name: "chromium", browserType: chromium, views, axe: true },
+  { name: "webkit", browserType: webkit, views, axe: true },
+  { name: "firefox", browserType: firefox, views, axe: true },
+];
 
 const longTokenWidth = 600;
 const longTokenLength = 30;
@@ -538,6 +544,13 @@ function focusStart() {
   window.scrollTo(0, 0);
 }
 
+function pressTab(page) {
+  const safari =
+    page.context().browser()?.browserType().name() === "webkit" &&
+    process.platform === "darwin";
+  return page.keyboard.press(safari ? "Alt+Tab" : "Tab");
+}
+
 async function tabFaults(page) {
   await page.addStyleTag({
     content:
@@ -558,7 +571,7 @@ async function tabFaults(page) {
   await page.evaluate(focusStart);
   const faults = [];
   for (let step = 0; step < tabLimit; step += 1) {
-    await page.keyboard.press("Tab");
+    await pressTab(page);
     const state = await page.evaluate(focusState);
     if (state.done) break;
     faults.push(...state.faults);
@@ -569,7 +582,7 @@ async function tabFaults(page) {
 async function tabTo(page, selector) {
   await page.evaluate(focusStart);
   for (let step = 0; step < tabLimit; step += 1) {
-    await page.keyboard.press("Tab");
+    await pressTab(page);
     const state = await page.evaluate(
       (target) => ({
         found: document.activeElement?.matches(target) ?? false,
@@ -684,7 +697,7 @@ async function menuFaults(page) {
       fault("Enter does not open the menu");
       continue;
     }
-    await page.keyboard.press("Tab");
+    await pressTab(page);
     const inside = await page.evaluate(() => {
       const menu = document.querySelector("details[data-audit-menu]");
       const active = document.activeElement;
@@ -782,14 +795,97 @@ function shotName(route, { width, theme }) {
   return `${name}-${width}-${theme}.jpg`;
 }
 
-export async function audit({ dist, screenshots, executablePath }) {
+async function auditView({
+  engine,
+  browser,
+  view,
+  routes,
+  origin,
+  shots,
+  record,
+  collect,
+}) {
+  const context = await browser.newContext({
+    viewport: { width: view.width, height: view.width < 600 ? 844 : 900 },
+    deviceScaleFactor: 1,
+    colorScheme: view.theme,
+  });
+  await context.addInitScript((theme) => {
+    if (theme === "light") localStorage.setItem("rasp-theme", "light");
+    else localStorage.removeItem("rasp-theme");
+  }, view.theme);
+  for (const route of routes) {
+    const page = await context.newPage();
+    const errors = new Set();
+    page.on("pageerror", (error) => errors.add(error.message));
+    page.on("console", (message) => {
+      if (
+        message.type() === "error" &&
+        !message.text().startsWith("Failed to load resource")
+      )
+        errors.add(message.text());
+    });
+    page.on("response", (response) => {
+      if (response.status() >= 400)
+        errors.add(
+          `${response.status()} ${response.url().replace(origin, "")}`,
+        );
+    });
+    page.on("requestfailed", (request) =>
+      errors.add(
+        `${request.failure()?.errorText ?? "failed"} ${request.url().replace(origin, "")}`,
+      ),
+    );
+    await page.goto(`${origin}${route}`, { waitUntil: "load" });
+    await settle(page);
+    const result = await page.evaluate(inspect, {
+      codeLimit: view.width >= longTokenWidth ? Infinity : longTokenLength,
+      overlapMargin,
+    });
+    for (const fault of result.faults) record(route, fault);
+    if (engine.axe)
+      for (const fault of await axeFaults(page)) record(route, fault);
+    for (const error of errors)
+      record(route, {
+        kind: "console error",
+        selector: "page",
+        text: error.slice(0, 160),
+      });
+    collect?.(route, result);
+    if (shots)
+      await page.screenshot({
+        path: join(shots, shotName(route, view)),
+        fullPage: true,
+        type: "jpeg",
+        quality: 70,
+      });
+    for (const check of [
+      tabFaults,
+      menuFaults,
+      searchFaults,
+      themeFaults,
+      installFaults,
+    ])
+      for (const fault of await check(page)) record(route, fault);
+    await page.close();
+  }
+  await context.close();
+}
+
+export async function audit({
+  dist,
+  screenshots,
+  executablePath,
+  only = engines.map((engine) => engine.name),
+}) {
   const root = resolve(dist);
   const files = htmlFiles(root).sort();
   const routes = files.map((file) => routeOf(root, file));
   const faults = [];
-  const record = (route, view, fault) =>
+  const record = (route, view, fault, engine) =>
     faults.push({
       route,
+      engine: engine ?? "all",
       width: view ? view.width : "all",
       theme: view ? view.theme : "all",
       ...fault,
@@ -810,89 +906,48 @@ export async function audit({ dist, screenshots, executablePath }) {
     preview: { host: "127.0.0.1", port: 0 },
   });
   const origin = new URL(server.resolvedUrls?.local[0] ?? "").origin;
-  const browser = await chromium.launch({
-    executablePath: executablePath ?? Launcher.getInstallations()[0],
-  });
   const pagesById = new Map();
   const linksByRoute = new Map();
   try {
-    await Promise.all(
-      views.map(async (view) => {
-        const context = await browser.newContext({
-          viewport: { width: view.width, height: view.width < 600 ? 844 : 900 },
-          deviceScaleFactor: 1,
-          colorScheme: view.theme,
-        });
-        await context.addInitScript((theme) => {
-          if (theme === "light") localStorage.setItem("rasp-theme", "light");
-          else localStorage.removeItem("rasp-theme");
-        }, view.theme);
-        for (const route of routes) {
-          const page = await context.newPage();
-          const errors = new Set();
-          page.on("pageerror", (error) => errors.add(error.message));
-          page.on("console", (message) => {
-            if (
-              message.type() === "error" &&
-              !message.text().startsWith("Failed to load resource")
-            )
-              errors.add(message.text());
-          });
-          page.on("response", (response) => {
-            if (response.status() >= 400)
-              errors.add(
-                `${response.status()} ${response.url().replace(origin, "")}`,
-              );
-          });
-          page.on("requestfailed", (request) =>
-            errors.add(
-              `${request.failure()?.errorText ?? "failed"} ${request.url().replace(origin, "")}`,
-            ),
-          );
-          await page.goto(`${origin}${route}`, { waitUntil: "load" });
-          await settle(page);
-          const result = await page.evaluate(inspect, {
-            codeLimit:
-              view.width >= longTokenWidth ? Infinity : longTokenLength,
-            overlapMargin,
-          });
-          for (const fault of result.faults) record(route, view, fault);
-          for (const fault of await axeFaults(page)) record(route, view, fault);
-          for (const error of errors)
-            record(route, view, {
-              kind: "console error",
-              selector: "page",
-              text: error.slice(0, 160),
-            });
-          if (view === views[0]) {
-            pagesById.set(
-              fileOf(root, new URL(`${origin}${route}`).pathname),
-              new Set(result.ids),
-            );
-            linksByRoute.set(route, result.links);
-          }
-          if (screenshots)
-            await page.screenshot({
-              path: join(screenshots, shotName(route, view)),
-              fullPage: true,
-              type: "jpeg",
-              quality: 70,
-            });
-          for (const check of [
-            tabFaults,
-            menuFaults,
-            searchFaults,
-            themeFaults,
-            installFaults,
-          ])
-            for (const fault of await check(page)) record(route, view, fault);
-          await page.close();
-        }
-        await context.close();
-      }),
-    );
+    for (const engine of engines.filter(({ name }) => only.includes(name))) {
+      const browser = await engine.browserType.launch(
+        engine.name === "chromium"
+          ? { executablePath: executablePath ?? Launcher.getInstallations()[0] }
+          : engine.name === "firefox"
+            ? { firefoxUserPrefs: { "accessibility.tabfocus": 7 } }
+            : {},
+      );
+      const shots = screenshots && join(screenshots, engine.name);
+      if (shots) mkdirSync(shots, { recursive: true });
+      try {
+        await Promise.all(
+          engine.views.map((view) =>
+            auditView({
+              engine,
+              browser,
+              view,
+              routes,
+              origin,
+              shots,
+              record: (route, fault) => record(route, view, fault, engine.name),
+              collect:
+                linksByRoute.size === 0 && view === engine.views[0]
+                  ? (route, result) => {
+                      pagesById.set(
+                        fileOf(root, new URL(`${origin}${route}`).pathname),
+                        new Set(result.ids),
+                      );
+                      linksByRoute.set(route, result.links);
+                    }
+                  : undefined,
+            }),
+          ),
+        );
+      } finally {
+        await browser.close();
+      }
+    }
   } finally {
-    await browser.close();
     await server.close();
   }
 
@@ -922,7 +977,7 @@ export async function audit({ dist, screenshots, executablePath }) {
 
   const unique = new Map();
   for (const fault of faults) {
-    const line = `${fault.route} ${fault.width} ${fault.theme} ${fault.kind}: ${fault.selector}${fault.text ? ` "${fault.text}"` : ""}`;
+    const line = `${fault.route} ${fault.engine} ${fault.width} ${fault.theme} ${fault.kind}: ${fault.selector}${fault.text ? ` "${fault.text}"` : ""}`;
     unique.set(line, { ...fault, line });
   }
   return {
@@ -937,18 +992,26 @@ if (import.meta.main) {
     options: {
       dist: { type: "string", default: join(site, "dist") },
       screenshots: { type: "string" },
+      engine: { type: "string", multiple: true },
     },
   });
+  const only = values.engine ?? engines.map((engine) => engine.name);
   const { routes, faults } = await audit({
     dist: values.dist,
     screenshots: values.screenshots,
+    only,
   });
   const lines = faults.map((fault) => fault.line);
   const kinds = Object.entries(
     Object.groupBy(faults, (fault) => fault.kind),
   ).map(([kind, list]) => `${list.length} ${kind}`);
   lines.push(
-    `audit: ${routes.length} pages at ${views.length} views, ${faults.length} faults${kinds.length ? ` (${kinds.join(", ")})` : ""}`,
+    `audit: ${routes.length} pages in ${engines
+      .filter(({ name }) => only.includes(name))
+      .map(({ name, views: shown }) => `${name} at ${shown.length} views`)
+      .join(
+        ", ",
+      )}, ${faults.length} faults${kinds.length ? ` (${kinds.join(", ")})` : ""}`,
   );
   process.stdout.write(`${lines.join("\n")}\n`);
   process.exitCode = faults.length > 0 ? 1 : 0;
