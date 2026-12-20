@@ -457,11 +457,13 @@ jobs:
             image: debian:stable-slim
             setup: >-
               apt-get update -qq && apt-get install -y -qq bash ca-certificates curl fish xz-utils zsh >/dev/null &&
-              useradd -m tester
+              useradd -m -s /bin/bash tester
+            new-shell: bash -ic 'rasp --version'
           - name: Alpine
             os: ubuntu-latest
             image: alpine:latest
             setup: apk add -q bash curl fish zsh && adduser -D tester
+            new-shell: rasp --version
           - name: macOS
             os: macos-latest
     steps:
@@ -474,6 +476,13 @@ jobs:
           IMAGE: ${{ matrix.image }}
           SETUP: ${{ matrix.setup }}
         run: docker run --rm -v "$PWD:/src:ro" "$IMAGE" sh -euc "$SETUP && su tester -c 'cd /src && scripts/test-install-sh.sh'"
+      - name: Install as a new user, then run rasp from a new login shell
+        if: matrix.image
+        env:
+          IMAGE: ${{ matrix.image }}
+          SETUP: ${{ matrix.setup }}
+          NEW_SHELL: ${{ matrix.new-shell }}
+        run: docker run --rm -v "$PWD:/src:ro" -e NEW_SHELL "$IMAGE" sh -euc "$SETUP && su - tester -c 'sh /src/install.sh' && echo '$ rasp --version' && su - tester -c \"\$NEW_SHELL\" 2>/dev/null"
       - name: Test on macOS
         if: ${{ !matrix.image }}
         run: |
