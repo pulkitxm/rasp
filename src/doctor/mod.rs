@@ -198,7 +198,13 @@ fn write(
 ) -> Result<()> {
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
     match format {
-        DoctorFormat::Pretty => report::pretty(&mut out, report, verbose)?,
+        DoctorFormat::Pretty => {
+            report::pretty(&mut out, report, verbose)?;
+            crate::footer::say(format!(
+                "Scored {}",
+                crate::style::plural(report.summary.files, "file")
+            ));
+        }
         DoctorFormat::Json => report::json(&mut out, report)?,
         DoctorFormat::Sarif => report::sarif(&mut out, report)?,
         DoctorFormat::Markdown => report::markdown(&mut out, report)?,
