@@ -50,7 +50,7 @@ pub(crate) fn render_quiet(
     match format {
         Format::Pretty | Format::Compact => counts(out, outcome, Style::stdout()),
         Format::Github => {
-            github(out, outcome)?;
+            github(out, outcome, root)?;
             counts(out, outcome, Style { color: false })
         }
         Format::Json | Format::Sarif | Format::Junit | Format::Gitlab => {
