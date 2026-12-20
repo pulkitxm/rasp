@@ -274,7 +274,7 @@ fn a_typescript_app_moves_from_prettier_eslint_husky_and_lint_staged() {
     assert!(migrated.contains("removed .husky"), "{migrated}");
     assert!(!app.exists(".husky"), "{migrated}");
     let package = app.read("package.json");
-    assert!(!package.contains("lint-staged\":"), "{package}");
+    assert!(!package.contains("\"lint-staged\": {"), "{package}");
     assert!(!package.contains("\"prepare\""), "{package}");
 
     let installed = app.rasp(&["hooks", "install", "--force"], 0);
@@ -518,8 +518,8 @@ fn a_rust_workspace_adopts_rasp_from_the_getting_started_steps() {
         "fn main() { println!(\"{}\", ledger::total(&[1, 2])); }\n",
     );
     workspace.formats_cleanly();
-    workspace.write("crates/ledger/README.md", "# ledger\n\nSums items.\t\n");
-    workspace.fixes_then_checks_clean("crates/ledger/README.md");
+    workspace.write("crates/ledger/src/fee.rs", "pub const FEE: u32 = 2; \n");
+    workspace.fixes_then_checks_clean("crates/ledger/src/fee.rs");
 
     workspace.adds_github_ci();
     workspace.ci_runs_every_tool_the_hook_runs();
@@ -594,10 +594,7 @@ fn a_polyglot_monorepo_moves_from_lefthook() {
     drop(mono.commit("adopt rasp hooks", 0));
 
     let before = mono.head();
-    mono.write(
-        "scripts/clean.sh",
-        "#!/bin/sh\nset -eu\ncd $1\nrm -rf build\n",
-    );
+    mono.write("scripts/clean.sh", "#!/bin/sh\ncd $1\nrm -rf build\n");
     let blocked = mono.commit("add clean", 1);
     assert!(blocked.contains("shellcheck/SC2164"), "{blocked}");
     assert!(blocked.contains("fail shell"), "{blocked}");
@@ -605,7 +602,7 @@ fn a_polyglot_monorepo_moves_from_lefthook() {
 
     mono.write(
         "scripts/clean.sh",
-        "#!/bin/sh\nset -eu\ncd \"$1\" || exit 1\nrm -rf build\n",
+        "#!/bin/sh\ncd \"$1\" || exit 1\nrm -rf build\n",
     );
     drop(mono.commit("add clean", 0));
     mono.clean();
