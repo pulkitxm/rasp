@@ -466,6 +466,7 @@ fn a_pack_that_extends_itself_is_an_error_naming_the_cycle() {
     );
 }
 
+#[cfg(unix)]
 const SWIFT_PROJECT: &[(&str, &str)] = &[
     ("Package.swift", "let package = 1\n"),
     (
