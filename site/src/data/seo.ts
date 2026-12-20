@@ -47,7 +47,6 @@ export const commandTitles: Record<string, string> = {
   tasks: "list tasks and pipelines",
   deadcode: "unused files, exports and dependencies",
   cache: "inspect and clear the caches",
-  daemon: "a warm background process for fast checks",
 };
 
 export const commandDescriptions: Record<string, string> = {
