@@ -309,8 +309,8 @@ tasks = ["check", "fmt", "lint", "spell", "schema"]`}</code></pre>
       <tr>
         <td>black, isort and Flake8</td>
         <td>
-          <code>rasp fmt</code> and <code>rasp lint</code> run ruff, which
-          reads <code>[tool.ruff]</code> and <code>ruff.toml</code>, not{" "}
+          <code>rasp fmt</code> and <code>rasp lint</code> run ruff, which reads{" "}
+          <code>[tool.ruff]</code> and <code>ruff.toml</code>, not{" "}
           <code>[tool.black]</code>, <code>[tool.isort]</code> or{" "}
           <code>.flake8</code>. Copy <code>line-length</code> and the other
           settings you rely on to <code>[tool.ruff]</code>, then remove the old
