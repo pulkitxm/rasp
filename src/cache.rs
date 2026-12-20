@@ -18,6 +18,102 @@ const ROOT_FILE: &str = "root";
 const SHARDS: usize = 256;
 const PERSIST_ATTEMPTS: usize = 5;
 const PERSIST_PAUSE: Duration = Duration::from_millis(5);
+const DEFAULT_MAX_BYTES: u64 = 1 << 30;
+const CAP_EVERY: Duration = Duration::from_hours(1);
+const CAP_FILE: &str = ".capped";
+const USED_FILE: &str = "used";
+const USE_STAMP_EVERY: Duration = Duration::from_secs(60);
+pub(crate) const MAX_SIZE_ENV: &str = "RASP_CACHE_MAX_SIZE";
+
+pub(crate) fn max_bytes() -> Result<Option<u64>> {
+    let Some(value) = std::env::var_os(MAX_SIZE_ENV).filter(|value| !value.is_empty()) else {
+        return Ok(Some(DEFAULT_MAX_BYTES));
+    };
+    let text = value.to_string_lossy();
+    if matches!(text.trim(), "0" | "off" | "none" | "unlimited") {
+        return Ok(None);
+    }
+    crate::audit::config::parse_size(&text)
+        .map(|bytes| Some(bytes.0))
+        .with_context(|| format!("{MAX_SIZE_ENV} is invalid"))
+}
+
+fn modified(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok()
+}
+
+fn older_than(path: &Path, age: Duration) -> bool {
+    modified(path)
+        .and_then(|time| time.elapsed().ok())
+        .is_none_or(|elapsed| elapsed >= age)
+}
+
+fn last_used(repo: &Path) -> SystemTime {
+    modified(&repo.join(USED_FILE))
+        .or_else(|| modified(&repo.join(ROOT_FILE)))
+        .unwrap_or(UNIX_EPOCH)
+}
+
+fn stamp_use(repo: &Path) {
+    let used = repo.join(USED_FILE);
+    if repo.is_dir() && older_than(&used, USE_STAMP_EVERY) {
+        drop(std::fs::write(used, b""));
+    }
+}
+
+pub(crate) fn enforce_cap(base: &Path, keep: &Path) {
+    let checked = base.join(CAP_FILE);
+    if !older_than(&checked, CAP_EVERY) {
+        return;
+    }
+    if std::fs::write(&checked, b"").is_err() {
+        return;
+    }
+    let Some(max) = max_bytes().unwrap_or(Some(DEFAULT_MAX_BYTES)) else {
+        return;
+    };
+    _ = trim(base, keep, max);
+}
+
+fn shard_bytes(repo: &Path) -> u64 {
+    repo_dirs(repo)
+        .iter()
+        .filter_map(|tool| std::fs::read_dir(tool).ok())
+        .flatten()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "bin"))
+        .filter_map(|entry| entry.metadata().ok())
+        .map(|meta| meta.len())
+        .sum()
+}
+
+#[expect(
+    clippy::integer_division,
+    reason = "nine tenths of the cap, rounded down"
+)]
+fn trim(base: &Path, keep: &Path, max: u64) -> u64 {
+    let mut repos: Vec<(SystemTime, u64, PathBuf)> = repo_dirs(base)
+        .into_iter()
+        .map(|repo| (last_used(&repo), shard_bytes(&repo), repo))
+        .collect();
+    let mut total: u64 = repos.iter().map(|(_, size, _)| size).sum();
+    if total <= max {
+        return total;
+    }
+    let goal = max / 10 * 9;
+    repos.sort();
+    for (_, size, repo) in repos {
+        if total <= goal {
+            break;
+        }
+        if repo != keep && std::fs::remove_dir_all(&repo).is_ok() {
+            total = total.saturating_sub(size);
+        }
+    }
+    total
+}
 
 pub(crate) fn disabled() -> bool {
     std::env::var_os("RASP_NO_CACHE").is_some_and(|value| !value.is_empty() && value != "0")
@@ -47,18 +143,39 @@ pub(crate) fn base_dir(root: &Path) -> Option<PathBuf> {
 }
 
 pub(crate) const CARGO_TARGET: &str = "cargo-target";
+pub(crate) const RUFF_CACHE: &str = "ruff";
 
-pub(crate) fn cargo_base(root: &Path) -> Option<PathBuf> {
+fn named_base(root: &Path, name: &str) -> Option<PathBuf> {
     if let Some(dir) = configured_dir(root) {
-        return Some(dir.join(CARGO_TARGET));
+        return Some(dir.join(name));
     }
     etcetera::choose_base_strategy()
         .ok()
-        .map(|base| base.cache_dir().join("rasp").join(CARGO_TARGET))
+        .map(|base| base.cache_dir().join("rasp").join(name))
+}
+
+pub(crate) fn cargo_base(root: &Path) -> Option<PathBuf> {
+    named_base(root, CARGO_TARGET)
+}
+
+pub(crate) fn ruff_base(root: &Path) -> Option<PathBuf> {
+    named_base(root, RUFF_CACHE)
 }
 
 pub(crate) fn cargo_target(root: &Path, workspace: &Path) -> Option<PathBuf> {
-    let repo = cargo_base(root)?.join(repo_key(root));
+    let repo = project_dir(&cargo_base(root)?, root)?;
+    Some(repo.join(format!(
+        "{:016x}",
+        XxHash3_64::oneshot(workspace.as_os_str().as_encoded_bytes())
+    )))
+}
+
+pub(crate) fn ruff_cache(root: &Path) -> Option<PathBuf> {
+    project_dir(&ruff_base(root)?, root)
+}
+
+fn project_dir(base: &Path, root: &Path) -> Option<PathBuf> {
+    let repo = base.join(repo_key(root));
     std::fs::create_dir_all(&repo).ok()?;
     if dir_inside(root).is_some()
         && let Some(configured) = configured_dir(root)
@@ -72,10 +189,7 @@ pub(crate) fn cargo_target(root: &Path, workspace: &Path) -> Option<PathBuf> {
     if !marker.exists() {
         write_atomic(&repo, &marker, root.to_str()?.as_bytes()).ok()?;
     }
-    Some(repo.join(format!(
-        "{:016x}",
-        XxHash3_64::oneshot(workspace.as_os_str().as_encoded_bytes())
-    )))
+    Some(repo)
 }
 
 fn tree_size(path: &Path) -> u64 {
@@ -485,6 +599,12 @@ impl ResultCache {
             write_atomic(dir, &shard_file(dir, index), &bytes)?;
             shard.dirty = false;
         }
+        if let Some(repo) = dir.parent() {
+            stamp_use(repo);
+            if prepared && let Some(base) = repo.parent() {
+                enforce_cap(base, repo);
+            }
+        }
         Ok(())
     }
 
@@ -678,6 +798,8 @@ pub(crate) struct Stats {
     pub(crate) stale: usize,
     pub(crate) cargo_builds: usize,
     pub(crate) cargo_bytes: u64,
+    pub(crate) ruff_bytes: u64,
+    pub(crate) every_repo_bytes: u64,
 }
 
 fn repo_dirs(base: &Path) -> Vec<PathBuf> {
@@ -706,7 +828,11 @@ fn stale_keys(bases: &[PathBuf]) -> std::collections::BTreeSet<std::ffi::OsStrin
 }
 
 fn bases(root: &Path) -> Vec<PathBuf> {
-    base_dir(root).into_iter().chain(cargo_base(root)).collect()
+    base_dir(root)
+        .into_iter()
+        .chain(cargo_base(root))
+        .chain(ruff_base(root))
+        .collect()
 }
 
 pub(crate) fn stats(root: &Path, all: bool) -> Stats {
@@ -725,10 +851,25 @@ pub(crate) fn stats(root: &Path, all: bool) -> Stats {
             stats.cargo_bytes += tree_size(&build);
         }
     }
+    if let Some(ruff) = ruff_base(root) {
+        let repos = if all {
+            repo_dirs(&ruff)
+        } else {
+            vec![ruff.join(repo_key(root))]
+        };
+        stats.ruff_bytes = repos
+            .iter()
+            .flat_map(|repo| std::fs::read_dir(repo).into_iter().flatten())
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name() != ROOT_FILE)
+            .map(|entry| tree_size(&entry.path()))
+            .sum();
+    }
     let Some(base) = base_dir(root) else {
         return stats;
     };
     let every = repo_dirs(&base);
+    stats.every_repo_bytes = every.iter().map(|repo| shard_bytes(repo)).sum();
     let repos = if all {
         every
     } else {
@@ -776,24 +917,26 @@ pub(crate) fn stats(root: &Path, all: bool) -> Stats {
 pub(crate) struct Cleaned {
     pub(crate) removed: Option<PathBuf>,
     pub(crate) cargo: Option<PathBuf>,
+    pub(crate) ruff: Option<PathBuf>,
     pub(crate) stale: usize,
 }
 
-fn clean_cargo(
+fn clean_named(
+    base: Option<PathBuf>,
     root: &Path,
     all: bool,
     stale: &std::collections::BTreeSet<std::ffi::OsString>,
 ) -> Result<Option<PathBuf>> {
-    let Some(cargo) = cargo_base(root) else {
+    let Some(named) = base else {
         return Ok(None);
     };
     let target = if all {
-        cargo.clone()
+        named.clone()
     } else {
-        cargo.join(repo_key(root))
+        named.join(repo_key(root))
     };
     if !all {
-        for repo in repo_dirs(&cargo) {
+        for repo in repo_dirs(&named) {
             if repo != target && repo.file_name().is_some_and(|name| stale.contains(name)) {
                 std::fs::remove_dir_all(&repo)
                     .with_context(|| format!("cannot remove {}", repo.display()))?;
@@ -807,7 +950,7 @@ fn clean_cargo(
     } else {
         None
     };
-    drop(std::fs::remove_dir(&cargo));
+    drop(std::fs::remove_dir(&named));
     Ok(removed)
 }
 
@@ -815,7 +958,8 @@ pub(crate) fn clean(root: &Path, all: bool) -> Result<Cleaned> {
     let stale = stale_keys(&bases(root));
     let mut cleaned = Cleaned {
         removed: None,
-        cargo: clean_cargo(root, all, &stale)?,
+        cargo: clean_named(cargo_base(root), root, all, &stale)?,
+        ruff: clean_named(ruff_base(root), root, all, &stale)?,
         stale: if all { 0 } else { stale.len() },
     };
     let Some(base) = base_dir(root) else {
@@ -838,6 +982,9 @@ pub(crate) fn clean(root: &Path, all: bool) -> Result<Cleaned> {
         std::fs::remove_dir_all(&target)
             .with_context(|| format!("cannot remove {}", target.display()))?;
         cleaned.removed = Some(target);
+    }
+    if repo_dirs(&base).is_empty() {
+        drop(std::fs::remove_file(base.join(CAP_FILE)));
     }
     drop(std::fs::remove_dir(&base));
     if let Some(configured) = configured_dir(root) {
