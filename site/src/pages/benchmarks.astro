@@ -34,7 +34,9 @@ const notesByVersion: Record<string, Record<string, string>> = {
       "The 2 repos left out where rasp failed, TanStack/query and vitejs/vite, configure oxlint with an oxlint.config.ts, which rasp 0.1.4 could not load; #204 added that after this release.",
     black:
       "On django/django, rasp formats Python with ruff, and ruff format failed on the same files, so that repo is left out for rasp.",
-    grep: "rasp 0.1.4 starts in about 1 ms, down from 5 ms in 0.1.3 (#175).",
+    grep: "That is down from 5.0 ms in 0.1.3 (#175).",
+    biome:
+      "The top of the range, sharkdp/bat, is Biome's own time: it took 31 s on that repo's 156 files, as it took 26 s in the 0.1.3 run.",
     ci: "On AppFlowy, helix, immich, localsend, next.js and turborepo, rasp fmt let rustup download the Rust toolchain each repo pins during the run, so rasp's times there include that download; #217 makes rasp fmt use a toolchain that is already installed instead.",
   },
 };
@@ -49,7 +51,7 @@ const slowerNotes = Object.fromEntries(
 const reasons: Record<string, (row: Comparison) => string> = {
   ...slowerNotes,
   biome: (row) => {
-    if (row.slower === 0) return "";
+    if (row.slower === 0) return versionNote?.biome ?? "";
     const stopped = row.points.filter(
       (point) => point.speedup < 1 && point.raspStatus === "partial",
     ).length;
