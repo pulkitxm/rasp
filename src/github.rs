@@ -96,9 +96,9 @@ impl Annotation {
             "title": self.title,
             "message": self.message,
         });
-        if let (Some((start, end)), Some(object)) = (self.columns, value.as_object_mut()) {
-            _ = object.insert("start_column".to_owned(), json!(start));
-            _ = object.insert("end_column".to_owned(), json!(end));
+        if let Some((start, end)) = self.columns {
+            value["start_column"] = json!(start);
+            value["end_column"] = json!(end);
         }
         value
     }
@@ -218,12 +218,12 @@ pub(crate) fn publish(repo: &Repo, check: &Check<'_>) -> Result<String> {
         .and_then(Value::as_u64)
         .context("GitHub did not return the check run's id")?;
     for batch in batches {
-        _ = send(
+        drop(send(
             repo,
             Method::Patch,
             &format!("/repos/{}/check-runs/{id}", repo.repository),
             &json!({ "output": output(batch) }),
-        )?;
+        )?);
     }
     Ok(created
         .get("html_url")
@@ -262,6 +262,7 @@ pub(crate) fn annotate(
         .iter()
         .filter(|d| d.severity == Severity::Warn)
         .count();
+    let capped = errors > WORKFLOW_COMMAND_LIMIT || warnings > WORKFLOW_COMMAND_LIMIT;
     if let Some(repo) = Repo::from_env() {
         let name = std::env::var("RASP_CHECK_NAME")
             .ok()
@@ -292,7 +293,7 @@ pub(crate) fn annotate(
                 )?;
                 return Ok(());
             }
-            Err(error) => crate::output::annotation(
+            Err(error) if capped => crate::output::annotation(
                 out,
                 "notice",
                 "rasp",
@@ -300,8 +301,12 @@ pub(crate) fn annotate(
                     "could not create the check run {name} ({error:#}), so the findings are annotated with workflow commands, which GitHub caps at {WORKFLOW_COMMAND_LIMIT} errors and {WORKFLOW_COMMAND_LIMIT} warnings per step; give the token checks: write"
                 ),
             )?,
+            Err(error) => writeln!(
+                std::io::stderr(),
+                "rasp: could not create the check run {name} ({error:#}); annotating with workflow commands"
+            )?,
         }
-    } else if errors > WORKFLOW_COMMAND_LIMIT || warnings > WORKFLOW_COMMAND_LIMIT {
+    } else if capped {
         crate::output::annotation(
             out,
             "notice",

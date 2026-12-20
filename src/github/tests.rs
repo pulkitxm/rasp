@@ -27,12 +27,12 @@ fn serve(replies: Vec<(u16, &'static str)>) -> (String, Arc<Mutex<Vec<Request>>>
             };
             let mut reader = BufReader::new(stream);
             let mut line = String::new();
-            reader.read_line(&mut line).unwrap();
+            _ = reader.read_line(&mut line).unwrap();
             let mut length = 0;
             let mut authorization = String::new();
             loop {
                 let mut header = String::new();
-                reader.read_line(&mut header).unwrap();
+                _ = reader.read_line(&mut header).unwrap();
                 let header = header.trim_end();
                 if header.is_empty() {
                     break;
@@ -155,8 +155,8 @@ fn failed_runs_conclude_with_failure() {
         summary: "",
         annotations: annotations(1),
     };
-    _ = publish(&repo(api), &check).unwrap();
-    let seen = seen.lock().unwrap();
+    drop(publish(&repo(api), &check).unwrap());
+    let seen = seen.lock().unwrap().clone();
     assert_eq!(seen.len(), 1, "one request for one batch");
     assert_eq!(seen[0].body["conclusion"], "failure", "errors fail the run");
 }
@@ -174,8 +174,8 @@ fn caps_the_annotations_and_says_so() {
         summary: "### rasp",
         annotations: annotations(1030),
     };
-    _ = publish(&repo(api), &check).unwrap();
-    let seen = seen.lock().unwrap();
+    drop(publish(&repo(api), &check).unwrap());
+    let seen = seen.lock().unwrap().clone();
     assert_eq!(seen.len(), 20, "1000 annotations take 20 requests");
     assert!(
         seen[0].body["output"]["summary"]
