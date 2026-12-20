@@ -12,11 +12,26 @@ interface Props {
   description: string;
   type?: "website" | "article";
   noindex?: boolean;
+  jsonLd?: object[];
 }
 
-const { title, description, type = "website", noindex = false } = Astro.props;
+const {
+  title,
+  description,
+  type = "website",
+  noindex = false,
+  jsonLd = [],
+} = Astro.props;
 const canonical = new URL(Astro.url.pathname, siteUrl).href;
 const image = new URL("/og.png", siteUrl).href;
+const structuredData = JSON.stringify({
+  "@context": "https://schema.org",
+  "@graph": jsonLd.map((item) =>
+    Object.fromEntries(
+      Object.entries(item).filter(([key]) => key !== "@context"),
+    ),
+  ),
+});
 ---
 
 <!doctype html>
@@ -73,6 +88,9 @@ const image = new URL("/og.png", siteUrl).href;
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={image} />
+    {jsonLd.length > 0 && (
+      <script type="application/ld+json" set:html={structuredData} />
+    )}
   </head>
   <body>
     <a class="skip" href="#main">
