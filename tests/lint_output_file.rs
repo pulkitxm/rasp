@@ -73,7 +73,7 @@ fn output_file_holds_one_json_report_from_every_linter() {
         .collect();
     assert_eq!(
         found,
-        [("a.py", "ruff/F401"), ("b.ts", "oxlint/no-debugger")],
+        [("a.py", "ruff/F401"), ("b.ts", "oxlint/eslint/no-debugger")],
         "{report}"
     );
     assert_eq!(report["summary"]["errors"], 1, "{report}");
@@ -91,7 +91,7 @@ fn output_file_writes_the_text_report_for_every_linter() {
         "a.py\n",
         "ruff/F401",
         "b.ts\n",
-        "oxlint/no-debugger",
+        "oxlint/eslint/no-debugger",
         "1 error and 1 warning in 2 files",
     ] {
         assert!(report.contains(needle), "missing {needle}\n{report}");
@@ -114,13 +114,17 @@ fn output_file_takes_the_compact_format_from_concise() {
     assert_eq!(run.code, Some(1), "{}", run.both());
     let report = read(dir.path(), "out.txt");
     let lines: Vec<&str> = report.lines().collect();
-    assert_eq!(lines.len(), 2, "{report}");
+    assert_eq!(lines.len(), 3, "{report}");
     assert!(
         lines[0].starts_with("a.py:1:8: error [ruff/F401] "),
         "{report}"
     );
     assert!(
-        lines[1].starts_with("b.ts:1:1: warning [oxlint/no-debugger] "),
+        lines[1].starts_with("b.ts:1:1: warning [oxlint/eslint/no-debugger] "),
+        "{report}"
+    );
+    assert!(
+        lines[2].starts_with("1 error, 1 warning, 2 files, "),
         "{report}"
     );
 }
