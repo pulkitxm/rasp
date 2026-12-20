@@ -396,9 +396,17 @@ fn the_cap_removes_projects_used_least_recently_first() {
     let old = project_cache(base, "old", 100, 300);
     let middle = project_cache(base, "middle", 100, 200);
     let new = project_cache(base, "new", 100, 100);
-    assert_eq!(super::trim(base, &new, 400), 300, "under the cap nothing goes");
+    assert_eq!(
+        super::trim(base, &new, 400),
+        300,
+        "under the cap nothing goes"
+    );
     assert!(old.exists() && middle.exists() && new.exists());
-    assert_eq!(super::trim(base, &new, 250), 200, "down to nine tenths of the cap");
+    assert_eq!(
+        super::trim(base, &new, 250),
+        200,
+        "down to nine tenths of the cap"
+    );
     assert!(!old.exists(), "least recently used goes first");
     assert!(middle.exists() && new.exists());
 }
@@ -427,7 +435,10 @@ fn a_save_that_writes_checks_the_cap_at_most_once_an_hour() {
     cache.save().unwrap();
     let checked = base.join(super::CAP_FILE);
     assert!(checked.exists(), "the first save checks");
-    assert!(base.join("repo").join(super::USED_FILE).exists(), "use is stamped");
+    assert!(
+        base.join("repo").join(super::USED_FILE).exists(),
+        "use is stamped"
+    );
     let stamp = std::fs::metadata(&checked).unwrap().modified().unwrap();
     super::enforce_cap(&base, &base.join("repo"));
     assert_eq!(

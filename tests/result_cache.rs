@@ -649,16 +649,34 @@ fn rasp_with_cap(dir: &Path, cache: &Path, cap: &str, args: &[&str]) -> Output {
 fn cache_stats_shows_the_limit_from_the_environment() {
     let project = Project::new();
     let stats = |cap: &str| -> Value {
-        let output = rasp_with_cap(project.path(), project.cache.path(), cap, &["cache", "stats", "--json"]);
+        let output = rasp_with_cap(
+            project.path(),
+            project.cache.path(),
+            cap,
+            &["cache", "stats", "--json"],
+        );
         serde_json::from_slice(&output.stdout).unwrap()
     };
     assert_eq!(stats("")["limit"]["bytes"], 1_u64 << 30, "1 GB by default");
     assert_eq!(stats("2 GB")["limit"]["bytes"], 2_u64 << 30);
     assert!(stats("off")["limit"]["bytes"].is_null());
-    let text = rasp_with_cap(project.path(), project.cache.path(), "500mb", &["cache", "stats"]);
+    let text = rasp_with_cap(
+        project.path(),
+        project.cache.path(),
+        "500mb",
+        &["cache", "stats"],
+    );
     let text = String::from_utf8_lossy(&text.stdout);
-    assert!(text.contains("limit     500.0 MiB, all projects use "), "{text}");
-    let bad = rasp_with_cap(project.path(), project.cache.path(), "lots", &["cache", "stats"]);
+    assert!(
+        text.contains("limit     500.0 MiB, all projects use "),
+        "{text}"
+    );
+    let bad = rasp_with_cap(
+        project.path(),
+        project.cache.path(),
+        "lots",
+        &["cache", "stats"],
+    );
     assert_ne!(bad.status.code(), Some(0));
     assert!(String::from_utf8_lossy(&bad.stderr).contains("RASP_CACHE_MAX_SIZE"));
 }
@@ -683,17 +701,30 @@ fn the_cache_drops_the_project_used_least_recently_when_over_the_limit() {
     let results = cache.path().join("results");
     let repos = || -> usize {
         std::fs::read_dir(&results)
-            .map(|dir| dir.filter_map(Result::ok).filter(|e| e.path().is_dir()).count())
+            .map(|dir| {
+                dir.filter_map(Result::ok)
+                    .filter(|e| e.path().is_dir())
+                    .count()
+            })
             .unwrap_or(0)
     };
     let mut one = 0_u64;
     for (index, project) in projects.iter().enumerate() {
         drop(std::fs::remove_file(results.join(".capped")));
-        let cap = if index < 2 { "off".to_owned() } else { format!("{}", one * 5 / 2) };
+        let cap = if index < 2 {
+            "off".to_owned()
+        } else {
+            format!("{}", one * 5 / 2)
+        };
         let output = rasp_with_cap(project.path(), cache.path(), &cap, &["check"]);
         assert!(output.status.code().is_some(), "{output:?}");
         if index == 0 {
-            let stats = rasp_with_cap(project.path(), cache.path(), "off", &["cache", "stats", "--json"]);
+            let stats = rasp_with_cap(
+                project.path(),
+                cache.path(),
+                "off",
+                &["cache", "stats", "--json"],
+            );
             let stats: Value = serde_json::from_slice(&stats.stdout).unwrap();
             one = stats["bytes"].as_u64().unwrap();
             assert!(one > 0, "{stats}");
@@ -701,7 +732,12 @@ fn the_cache_drops_the_project_used_least_recently_when_over_the_limit() {
         std::thread::sleep(std::time::Duration::from_millis(1100));
     }
     assert_eq!(repos(), 2, "the first project was dropped to fit");
-    let first = rasp_with_cap(projects[0].path(), cache.path(), "off", &["cache", "stats", "--json"]);
+    let first = rasp_with_cap(
+        projects[0].path(),
+        cache.path(),
+        "off",
+        &["cache", "stats", "--json"],
+    );
     let first: Value = serde_json::from_slice(&first.stdout).unwrap();
     assert_eq!(first["entries"], 0, "{first}");
 }

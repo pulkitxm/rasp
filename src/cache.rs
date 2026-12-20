@@ -39,7 +39,9 @@ pub(crate) fn max_bytes() -> Result<Option<u64>> {
 }
 
 fn modified(path: &Path) -> Option<SystemTime> {
-    std::fs::metadata(path).and_then(|meta| meta.modified()).ok()
+    std::fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok()
 }
 
 fn older_than(path: &Path, age: Duration) -> bool {
