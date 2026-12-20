@@ -48,6 +48,16 @@ pub(crate) fn run(_: Invocation) -> Result<u8> {
     Ok(0)
 }
 
-pub(crate) fn capture(_: &Path, _: &[OsString]) -> Result<Vec<u8>> {
-    anyhow::bail!("this rasp build has no JS support, so oxlint cannot run")
+pub(crate) const VERSION: &str = "1.98.0";
+
+pub(crate) fn plugin(_: &str) -> Option<&'static str> {
+    None
+}
+
+pub(crate) fn rule(name: &str) -> Option<(String, Option<&'static str>)> {
+    Some((name.to_owned(), None))
+}
+
+pub(crate) fn validate(_: &serde_json::Value) -> Result<()> {
+    Ok(())
 }

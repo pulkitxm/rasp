@@ -89,16 +89,54 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
     Ok(u8::from(result.report() != ExitCode::SUCCESS))
 }
 
-pub(crate) fn capture(root: &Path, args: &[OsString]) -> Result<Vec<u8>> {
-    let command = parse(args)
-        .map_err(|rejected| anyhow::anyhow!("oxlint rejected its arguments: {:?}", rejected.0))?;
-    let mut stdout = Vec::new();
-    let mut stderr = Vec::new();
-    _ = CliRunner::new(command.command, None)
-        .with_cwd(root.to_path_buf())
-        .run(&mut stdout, &mut stderr);
-    if stdout.is_empty() && !stderr.is_empty() {
-        anyhow::bail!("oxlint failed: {}", String::from_utf8_lossy(&stderr).trim());
+pub(crate) const VERSION: &str = oxlint::cli::VERSION;
+
+pub(crate) fn plugin(name: &str) -> Option<&'static str> {
+    let normalized = oxc_linter::normalize_plugin_name(name);
+    let plugin = match normalized.as_ref() {
+        "@next" | "@next/next" | "next" => oxc_linter::LintPlugins::NEXTJS,
+        other => oxc_linter::LintPlugins::try_from(other).ok()?,
+    };
+    let shown: &'static str = plugin.into();
+    (!shown.is_empty()).then_some(shown)
+}
+
+pub(crate) fn rule(name: &str) -> Option<(String, Option<&'static str>)> {
+    let canonical = oxc_linter::normalize_rule_name(name);
+    let found = oxc_linter::rules::RULES.iter().find(|rule| {
+        let full = format!("{}/{}", rule.plugin_name(), rule.name());
+        oxc_linter::normalize_rule_name(&full) == canonical
+    })?;
+    let plugin = match found.plugin_name() {
+        "eslint" => None,
+        other => plugin(other),
+    };
+    Some((canonical, plugin))
+}
+
+pub(crate) fn validate(config: &serde_json::Value) -> Result<()> {
+    serde_json::from_value::<oxc_linter::Oxlintrc>(config.clone())
+        .map(drop)
+        .map_err(|error| anyhow::anyhow!("the generated .oxlintrc.json is invalid: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn maps_eslint_names_to_oxlint() {
+        assert_eq!(super::plugin("@typescript-eslint"), Some("typescript"));
+        assert_eq!(super::plugin("react-hooks"), Some("react"));
+        assert_eq!(super::plugin("eslint-plugin-jsx-a11y"), Some("jsx-a11y"));
+        assert_eq!(super::plugin("@next/next"), Some("nextjs"));
+        assert_eq!(super::plugin("local-rules"), None);
+        assert_eq!(
+            super::rule("no-debugger"),
+            Some(("no-debugger".to_owned(), None))
+        );
+        assert_eq!(
+            super::rule("@typescript-eslint/no-explicit-any"),
+            Some(("typescript/no-explicit-any".to_owned(), Some("typescript")))
+        );
+        assert_eq!(super::rule("no-restricted-syntax"), None);
     }
-    Ok(stdout)
 }
