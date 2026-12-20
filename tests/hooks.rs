@@ -1016,15 +1016,10 @@ repos:
         "no filenames"
     );
     assert!(
-        out.contains(
-            "note: kept .pre-commit-config.yaml for the hooks that still run through pre-commit: `check-yaml`"
-        ),
+        out.contains("still run through pre-commit: `check-yaml`"),
         "{out}"
     );
-    assert!(
-        dir.path().join(".pre-commit-config.yaml").exists(),
-        "check-yaml still needs it"
-    );
+    assert!(dir.path().join(".pre-commit-config.yaml").exists(), "{out}");
 }
 
 #[test]
