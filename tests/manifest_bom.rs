@@ -48,7 +48,10 @@ fn workspaces_read_manifests_that_start_with_a_bom() {
             "package.json",
             r#"{"name":"root","private":true,"workspaces":["packages/*"]}"#,
         ),
-        ("packages/a/package.json", r#"{"name":"a","version":"1.0.0"}"#),
+        (
+            "packages/a/package.json",
+            r#"{"name":"a","version":"1.0.0"}"#,
+        ),
         ("Cargo.toml", "[workspace]\nmembers = [\"crates/c\"]\n"),
         (
             "crates/c/Cargo.toml",
@@ -59,7 +62,7 @@ fn workspaces_read_manifests_that_start_with_a_bom() {
     let out = rasp(dir.path(), &["workspaces", "--json"]);
     assert_eq!(out.status.code(), Some(0), "{}", report(&out));
     let value: Value = serde_json::from_str(&text(&out.stdout)).unwrap();
-    let names: Vec<&str> = value["members"]
+    let names: Vec<&str> = value["packages"]
         .as_array()
         .unwrap()
         .iter()
@@ -91,11 +94,18 @@ fn schema_validate_checks_files_that_start_with_a_bom() {
             "config.schema.json",
             r#"{"type":"object","properties":{"a":{"type":"number"}}}"#,
         ),
-        ("data.json", r#"{"$schema":"./config.schema.json","a":"text"}"#),
+        (
+            "data.json",
+            r#"{"$schema":"./config.schema.json","a":"text"}"#,
+        ),
     ]);
     let out = rasp(dir.path(), &["schema", "validate"]);
     assert_eq!(out.status.code(), Some(1), "{}", report(&out));
-    assert!(text(&out.stdout).contains("is not of type"), "{}", report(&out));
+    assert!(
+        text(&out.stdout).contains("is not of type"),
+        "{}",
+        report(&out)
+    );
 }
 
 #[test]
@@ -117,7 +127,11 @@ fn hooks_migrate_reads_a_package_json_that_starts_with_a_bom() {
     ]);
     let out = rasp(dir.path(), &["hooks", "migrate"]);
     assert_eq!(out.status.code(), Some(0), "{}", report(&out));
-    assert!(text(&out.stdout).contains("lint-staged"), "{}", report(&out));
+    assert!(
+        text(&out.stdout).contains("lint-staged"),
+        "{}",
+        report(&out)
+    );
 }
 
 #[test]
