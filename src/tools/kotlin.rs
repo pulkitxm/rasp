@@ -1,5 +1,6 @@
+use std::collections::BTreeSet;
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::OnceLock;
 
@@ -156,6 +157,168 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?)
 }
 
+const ARGS_BYTES: usize = if cfg!(windows) { 24_000 } else { 1_000_000 };
+const JVMS: usize = 2;
+
+fn mirrored(path: &Path) -> PathBuf {
+    path.components()
+        .filter(|component| matches!(component, Component::Normal(_)))
+        .collect()
+}
+
+fn common_dir(targets: &[PathBuf]) -> PathBuf {
+    let mut common: Option<Vec<Component<'_>>> = None;
+    for target in targets {
+        let dir: Vec<_> = target
+            .parent()
+            .map_or_default(|dir| dir.components().collect());
+        common = Some(match common {
+            None => dir,
+            Some(prefix) => prefix
+                .into_iter()
+                .zip(dir)
+                .take_while(|(a, b)| a == b)
+                .map(|(a, _)| a)
+                .collect(),
+        });
+    }
+    common.unwrap_or_default().into_iter().collect()
+}
+
+fn batches(paths: &[String]) -> Vec<&[String]> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    let mut bytes = 0;
+    for (index, path) in paths.iter().enumerate() {
+        if index > start && bytes + path.len() + 1 > ARGS_BYTES {
+            out.push(&paths[start..index]);
+            start = index;
+            bytes = 0;
+        }
+        bytes += path.len() + 1;
+    }
+    if start < paths.len() {
+        out.push(&paths[start..]);
+    }
+    out
+}
+
+pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>> {
+    let mirror = tempfile::tempdir()?;
+    let mut configs = BTreeSet::new();
+    let mut targets = Vec::with_capacity(files.len());
+    for (path, text) in files {
+        let absolute = std::path::absolute(path)?;
+        let target = mirrored(&absolute);
+        let copy = mirror.path().join(&target);
+        if let Some(dir) = copy.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(&copy, text)?;
+        configs.extend(
+            absolute
+                .ancestors()
+                .skip(1)
+                .map(|dir| dir.join(".editorconfig")),
+        );
+        targets.push(target);
+    }
+    for config in configs.iter().filter(|config| config.is_file()) {
+        let copy = mirror.path().join(mirrored(config));
+        if let Some(dir) = copy.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        _ = std::fs::copy(config, copy)?;
+    }
+    let common = common_dir(&targets);
+    let cwd = mirror.path().join(&common);
+    let relative: Vec<String> = targets
+        .iter()
+        .map(|target| {
+            target
+                .strip_prefix(&common)
+                .unwrap_or(target)
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    let chunks = batches(&relative);
+    let workers = JVMS.min(chunks.len()).max(1);
+    let reports = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..workers)
+            .map(|worker| {
+                let chunks = &chunks;
+                let cwd = cwd.as_path();
+                scope.spawn(move || {
+                    chunks
+                        .iter()
+                        .skip(worker)
+                        .step_by(workers)
+                        .map(|chunk| format_chunk(cwd, chunk))
+                        .collect::<Result<Vec<_>>>()
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| {
+                handle
+                    .join()
+                    .unwrap_or_else(|_| Err(anyhow::anyhow!("ktlint worker panicked")))
+            })
+            .collect::<Result<Vec<_>>>()
+    })?;
+    let roots = [mirror.path().to_path_buf(), mirror.path().canonicalize()?];
+    let mut invalid = std::collections::HashMap::new();
+    for report in reports.into_iter().flatten().flatten() {
+        let reported = Path::new(&report.file);
+        let target = roots
+            .iter()
+            .find_map(|root| reported.strip_prefix(root).ok())
+            .map_or_else(|| common.join(reported), Path::to_path_buf);
+        if let Some(error) = report
+            .errors
+            .into_iter()
+            .find(|error| error.rule.is_empty())
+        {
+            drop(invalid.insert(target, error));
+        }
+    }
+    Ok(files
+        .iter()
+        .zip(&targets)
+        .map(|((path, _), target)| {
+            if let Some(error) = invalid.get(target) {
+                bail!(
+                    "ktlint failed on {}: {}:{}: {}",
+                    path.display(),
+                    error.line,
+                    error.column,
+                    error.message
+                );
+            }
+            Ok(std::fs::read_to_string(mirror.path().join(target))?)
+        })
+        .collect())
+}
+
+fn format_chunk(cwd: &Path, chunk: &[String]) -> Result<Vec<Report>> {
+    let mut args = vec![
+        "--format".to_owned(),
+        "--reporter=json".to_owned(),
+        "--log-level=error".to_owned(),
+    ];
+    args.extend(chunk.iter().cloned());
+    let output = ktlint(&args, None, cwd)?;
+    if output.stdout.is_empty() {
+        if output.status.success() {
+            return Ok(Vec::new());
+        }
+        bail!("ktlint failed: {}", failure(&output));
+    }
+    serde_json::from_slice(&output.stdout).context("ktlint printed invalid JSON")
+}
+
 #[derive(Debug, Deserialize)]
 struct Report {
     file: String,
@@ -228,4 +391,33 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
         }
     }
     Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn batches_split_by_argument_bytes_and_keep_every_path() {
+        let long = "a".repeat(ARGS_BYTES / 2 - 1);
+        let paths = vec![long.clone(), long.clone(), long, "b.kt".to_owned()];
+        let split = batches(&paths);
+        assert_eq!(split.len(), 2);
+        assert_eq!(split.concat(), paths);
+        assert!(batches(&[]).is_empty());
+    }
+
+    #[test]
+    fn common_dir_is_the_shared_parent() {
+        let targets = [
+            PathBuf::from("home/me/app/src/a/One.kt"),
+            PathBuf::from("home/me/app/src/b/Two.kt"),
+            PathBuf::from("home/me/app/src/Three.kt"),
+        ];
+        assert_eq!(common_dir(&targets), PathBuf::from("home/me/app/src"));
+        assert_eq!(
+            common_dir(&targets[..1]),
+            PathBuf::from("home/me/app/src/a")
+        );
+    }
 }
