@@ -444,6 +444,42 @@ jobs:
           persist-credentials: false
       - run: scripts/check-version.sh
 
+  install-sh:
+    name: install.sh (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Debian
+            os: ubuntu-latest
+            image: debian:stable-slim
+            setup: >-
+              apt-get update -qq && apt-get install -y -qq bash ca-certificates curl fish xz-utils zsh >/dev/null &&
+              useradd -m tester
+          - name: Alpine
+            os: ubuntu-latest
+            image: alpine:latest
+            setup: apk add -q bash curl fish zsh && adduser -D tester
+          - name: macOS
+            os: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test in a container as a regular user
+        if: matrix.image
+        env:
+          IMAGE: ${{ matrix.image }}
+          SETUP: ${{ matrix.setup }}
+        run: docker run --rm -v "$PWD:/src:ro" "$IMAGE" sh -euc "$SETUP && su tester -c 'cd /src && scripts/test-install-sh.sh'"
+      - name: Test on macOS
+        if: ${{ !matrix.image }}
+        run: |
+          brew install --quiet fish
+          scripts/test-install-sh.sh
+
   typos:
     name: Spelling
     runs-on: ubuntu-latest
