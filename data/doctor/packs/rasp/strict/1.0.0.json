@@ -3,7 +3,7 @@
   "schemaVersion": 1,
   "name": "rasp/strict",
   "version": "1.0.0",
-  "minRasp": "0.2.0",
+  "minRasp": "0.1.5",
   "description": "The strict base for every project: rasp's native checks and oxlint's correctness, TypeScript, unicorn, import, promise and vitest rules, plus ruff for Python.",
   "oxlint": {
     "plugins": [
@@ -37,10 +37,7 @@
       "unicorn/prefer-number-properties": "error",
       "eslint/prefer-const": "error",
       "eslint/no-var": "error",
-      "eslint/eqeqeq": [
-        "error",
-        "smart"
-      ],
+      "eslint/eqeqeq": ["error", "smart"],
       "eslint/yoda": "error",
       "eslint/no-debugger": "error",
       "unicorn/no-array-for-each": "error",
@@ -66,10 +63,7 @@
       "eslint/no-console": [
         "error",
         {
-          "allow": [
-            "warn",
-            "error"
-          ]
+          "allow": ["warn", "error"]
         }
       ],
       "vitest/no-focused-tests": "error",
@@ -92,10 +86,7 @@
       ],
       "promise/prefer-await-to-then": "warn",
       "promise/always-return": "warn",
-      "typescript/consistent-type-definitions": [
-        "warn",
-        "interface"
-      ],
+      "typescript/consistent-type-definitions": ["warn", "interface"],
       "eslint/no-implicit-coercion": "warn",
       "unicorn/prefer-string-replace-all": "warn",
       "unicorn/prefer-at": "warn",
@@ -189,9 +180,7 @@
     ]
   },
   "ruff": {
-    "select": [
-      "ALL"
-    ],
+    "select": ["ALL"],
     "ignore": [
       "D",
       "CPY001",

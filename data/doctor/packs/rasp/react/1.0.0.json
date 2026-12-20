@@ -3,19 +3,14 @@
   "schemaVersion": 1,
   "name": "rasp/react",
   "version": "1.0.0",
-  "minRasp": "0.2.0",
+  "minRasp": "0.1.5",
   "description": "React and JSX accessibility rules, including the React Compiler checks for state and effects.",
-  "extends": [
-    "rasp/strict@^1"
-  ],
+  "extends": ["rasp/strict@^1"],
   "when": {
     "dependency": "react"
   },
   "oxlint": {
-    "plugins": [
-      "react",
-      "jsx-a11y"
-    ],
+    "plugins": ["react", "jsx-a11y"],
     "rules": {
       "react-hooks/rules-of-hooks": "error",
       "react-hooks/exhaustive-deps": "error",

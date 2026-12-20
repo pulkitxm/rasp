@@ -3,11 +3,9 @@
   "schemaVersion": 1,
   "name": "rasp/next",
   "version": "1.0.0",
-  "minRasp": "0.2.0",
+  "minRasp": "0.1.5",
   "description": "Next.js rules on top of rasp/react, with route entry files allowed a default export.",
-  "extends": [
-    "rasp/react@^1"
-  ],
+  "extends": ["rasp/react@^1"],
   "when": {
     "any": [
       {
@@ -19,9 +17,7 @@
     ]
   },
   "oxlint": {
-    "plugins": [
-      "nextjs"
-    ],
+    "plugins": ["nextjs"],
     "rules": {
       "nextjs/no-html-link-for-pages": "error",
       "nextjs/no-head-element": "error",

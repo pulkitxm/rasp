@@ -3,11 +3,9 @@
   "schemaVersion": 1,
   "name": "rasp/swift",
   "version": "1.0.0",
-  "minRasp": "0.2.0",
+  "minRasp": "0.1.5",
   "description": "SwiftLint with strict thresholds and the opt-in rules that catch crashes and leaks.",
-  "extends": [
-    "rasp/strict@^1"
-  ],
+  "extends": ["rasp/strict@^1"],
   "when": {
     "any": [
       {
