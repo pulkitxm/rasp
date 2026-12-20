@@ -1439,10 +1439,11 @@ fn finish_lint(
         && ruff
             .as_ref()
             .is_none_or(|python| !python.stdin && !python.standalone)
-        && (usize::from(!external_files(&setup)?.is_empty())
-            + usize::from(script.is_some())
-            + usize::from(ruff.is_some())
-            > 1
+        && ((format_value(&setup.extras.rest).is_none() && (script.is_some() || ruff.is_some()))
+            || usize::from(!external_files(&setup)?.is_empty())
+                + usize::from(script.is_some())
+                + usize::from(ruff.is_some())
+                > 1
             || (lint_targets(&setup) != [setup.cwd.clone()] && project_engines(&setup.cwd) > 1))
     {
         return merged_lint(raw, &setup, ruff.is_some(), script.is_some());
