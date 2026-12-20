@@ -22,7 +22,15 @@ PY_BIN = TOOLS / "py" / "bin"
 RESULTS = EVAL_DIR / "results"
 TIMEOUT = int(os.environ.get("RASP_EVAL_TIMEOUT", "600"))
 MAX_FILE_LIST_BYTES = 500_000
-PYTHON_TASKS = ("fmt-python", "lint-python")
+SAME_FILES = {
+    "fmt-prettier": "the files `prettier --check .` checks: every file outside node_modules, .gitignore and .prettierignore that prettier infers a parser for, listed with prettier's own `getFileInfo`",
+    "fmt-biome": "the files `biome format .` processes, from its `--verbose` list",
+    "fmt-python": "the `.py` and `.pyi` files `ruff check --show-files` lists",
+    "lint-eslint": "the files ESLint lints with the benchmark config, listed with ESLint's own `calculateConfigForFile`",
+    "lint-oxlint": "the files `oxlint .` lints, from `oxlint --debug=files`",
+    "lint-python": "the `.py` and `.pyi` files `ruff check --show-files` lists",
+}
+WHOLE_REPOSITORY = "each tool's default run over the whole repository"
 
 JS_PACKAGES = {
     "prettier": ["prettier@3.10.3"],
@@ -192,18 +200,89 @@ def eslint_config():
     return str(target)
 
 
+def relative(files, path):
+    return [
+        os.path.relpath(file, path) if os.path.isabs(file) else file
+        for file in (line.strip() for line in files)
+        if file
+    ]
+
+
 def python_files(path):
     out = sh(
         [str(PY_BIN / "ruff"), "check", "--show-files", "."], cwd=path, check=False
     ).stdout
+    return [
+        file
+        for file in relative(out.splitlines(), path)
+        if Path(file).suffix in (".py", ".pyi")
+    ]
+
+
+def node_files(tool, path):
+    script = TOOLS / "js" / "list-files.mjs"
+    shutil.copyfile(Path(__file__).with_name("list-files.mjs"), script)
+    return relative(
+        sh(
+            ["node", str(script), tool, str(path), eslint_config()], cwd=path
+        ).stdout.splitlines(),
+        path,
+    )
+
+
+def biome_files(path):
+    out = sh(
+        [
+            str(JS_BIN / "biome"),
+            "format",
+            "--verbose",
+            "--colors=off",
+            "--max-diagnostics=none",
+            "--files-ignore-unknown=true",
+            ".",
+        ],
+        cwd=path,
+        check=False,
+    )
+    lines = (out.stdout + out.stderr).splitlines()
+    start = next(
+        (n for n, line in enumerate(lines) if "Files processed:" in line), None
+    )
+    if start is None:
+        return []
     files = []
-    for line in out.splitlines():
-        file = Path(line.strip())
-        if file.suffix in (".py", ".pyi"):
-            files.append(
-                os.path.relpath(file, path) if file.is_absolute() else str(file)
-            )
-    return files
+    for line in lines[start + 1 :]:
+        if not line.strip():
+            continue
+        match = re.match(r"^\s+- (.+)$", line)
+        if not match:
+            break
+        files.append(match.group(1))
+    return relative(files, path)
+
+
+def oxlint_files(path):
+    out = sh([str(JS_BIN / "oxlint"), "--debug=files", "."], cwd=path, check=False)
+    return relative(out.stdout.splitlines(), path)
+
+
+def file_lists(info, path):
+    listers = {}
+    if info["js"]:
+        listers["fmt-prettier"] = lambda: node_files("prettier", path)
+        listers["fmt-biome"] = lambda: biome_files(path)
+        listers["lint-eslint"] = lambda: node_files("eslint", path)
+        listers["lint-oxlint"] = lambda: oxlint_files(path)
+    if info["py"]:
+        listers["fmt-python"] = lambda: python_files(path)
+        listers["lint-python"] = listers["fmt-python"]
+    lists, errors = {}, {}
+    for task, lister in listers.items():
+        try:
+            lists[task] = lister()
+        except subprocess.CalledProcessError as error:
+            errors[task] = f"listing its files failed: {error.stderr.strip()[-200:]}"
+    return lists, errors
 
 
 def with_files(cmd, files, scripts):
@@ -235,7 +314,44 @@ def cold(pairs, scratch):
     return out
 
 
-def commands(info, py_files=(), scripts=None):
+def same_file_commands(rasp):
+    ruff = str(PY_BIN / "ruff")
+    return {
+        "fmt-prettier": {
+            "rasp": [rasp, "fmt", "--check"],
+            "prettier": [str(JS_BIN / "prettier"), "--check"],
+        },
+        "fmt-biome": {
+            "rasp": [rasp, "fmt", "--check"],
+            "biome": [str(JS_BIN / "biome"), "format", "--files-ignore-unknown=true"],
+        },
+        "fmt-python": {
+            "rasp": [rasp, "fmt", "--check", "--force-exclude"],
+            "ruff format": [ruff, "format", "--check", "--no-cache", "--force-exclude"],
+            "black": [str(PY_BIN / "black"), "--check", "--quiet"],
+        },
+        "lint-eslint": {
+            "rasp": [rasp, "lint"],
+            "eslint": [
+                str(JS_BIN / "eslint"),
+                "--config",
+                eslint_config(),
+                "--no-warn-ignored",
+            ],
+        },
+        "lint-oxlint": {
+            "rasp": [rasp, "lint"],
+            "oxlint": [str(JS_BIN / "oxlint")],
+        },
+        "lint-python": {
+            "rasp": [rasp, "lint", "--force-exclude"],
+            "ruff check": [ruff, "check", "--quiet", "--no-cache", "--force-exclude"],
+            "flake8": [str(PY_BIN / "flake8"), "--quiet"],
+        },
+    }
+
+
+def commands(info, lists=None, scripts=None):
     rasp = rasp_binary()
     pairs = {
         "check": {"rasp": [rasp, "check"]},
@@ -279,43 +395,12 @@ def commands(info, py_files=(), scripts=None):
             ".",
         ]
         pairs["lint"]["flake8"] = [str(PY_BIN / "flake8"), "--quiet", "."]
-    if py_files and scripts:
-        pairs["fmt-python"] = {
-            "rasp": with_files(
-                [rasp, "fmt", "--check", "--force-exclude"], py_files, scripts
-            ),
-            "ruff format": with_files(
-                [
-                    str(PY_BIN / "ruff"),
-                    "format",
-                    "--check",
-                    "--no-cache",
-                    "--force-exclude",
-                ],
-                py_files,
-                scripts,
-            ),
-            "black": with_files(
-                [str(PY_BIN / "black"), "--check", "--quiet"], py_files, scripts
-            ),
-        }
-        pairs["lint-python"] = {
-            "rasp": with_files([rasp, "lint", "--force-exclude"], py_files, scripts),
-            "ruff check": with_files(
-                [
-                    str(PY_BIN / "ruff"),
-                    "check",
-                    "--quiet",
-                    "--no-cache",
-                    "--force-exclude",
-                ],
-                py_files,
-                scripts,
-            ),
-            "flake8": with_files(
-                [str(PY_BIN / "flake8"), "--quiet"], py_files, scripts
-            ),
-        }
+    for task, files in (lists or {}).items():
+        if files:
+            pairs[task] = {
+                tool: with_files(cmd, files, scripts)
+                for tool, cmd in same_file_commands(rasp)[task].items()
+            }
     return cold(pairs, scripts or Path(tempfile.gettempdir()))
 
 
@@ -436,15 +521,22 @@ def bench_repo(name, path, meta):
         "commands": {},
     }
     scripts = Path(tempfile.mkdtemp(prefix="rasp-eval-scripts-", dir=CACHE))
-    py_files = python_files(path) if info["py"] else []
-    result["python_files"] = len(py_files)
-    listed = sum(len(shlex.quote(file)) + 1 for file in py_files)
-    if listed > MAX_FILE_LIST_BYTES:
-        reason = f"{len(py_files)} Python files make a {listed:,} byte command line, over the {MAX_FILE_LIST_BYTES:,} byte limit"
-        result["skipped"] = {task: reason for task in PYTHON_TASKS}
-        py_files = []
+    lists, skipped = file_lists(info, path)
+    result["file_lists"] = {
+        task: {"files": len(files), "source": SAME_FILES[task]}
+        for task, files in lists.items()
+    }
+    for task, files in list(lists.items()):
+        listed = sum(len(shlex.quote(file)) + 1 for file in files)
+        if listed > MAX_FILE_LIST_BYTES:
+            skipped[task] = (
+                f"{len(files)} files make a {listed:,} byte command line, over the {MAX_FILE_LIST_BYTES:,} byte limit"
+            )
+            del lists[task]
+    if skipped:
+        result["skipped"] = skipped
     try:
-        measure_commands(result, commands(info, py_files, scripts), path)
+        measure_commands(result, commands(info, lists, scripts), path)
     finally:
         shutil.rmtree(scripts, ignore_errors=True)
     for task in result.get("skipped", {}):
@@ -794,8 +886,12 @@ def normalize(repo):
 
 
 SCOPED = {
+    ("fmt", "prettier"): "fmt-prettier",
+    ("fmt", "biome"): "fmt-biome",
     ("fmt", "ruff format"): "fmt-python",
     ("fmt", "black"): "fmt-python",
+    ("lint", "eslint"): "lint-eslint",
+    ("lint", "oxlint"): "lint-oxlint",
     ("lint", "ruff check"): "lint-python",
     ("lint", "flake8"): "lint-python",
 }
@@ -811,7 +907,7 @@ def summarize(repos, toolchain):
                 scoped = SCOPED.get((task, tool))
                 if tool == "rasp" or scoped in repo["commands"]:
                     continue
-                if scoped and repo.get("python_files") == 0:
+                if scoped and not repo["file_lists"].get(scoped, {}).get("files"):
                     continue
                 key = f"{task}:{tool}"
                 bucket = comparisons.setdefault(
@@ -865,13 +961,18 @@ def summarize(repos, toolchain):
                 "rasp_slower": sorted(bucket["slower"], key=lambda s: s["speedup"]),
                 "failed_tool": bucket["failed_tool"],
                 "failed_rasp": bucket["failed_rasp"],
+                "file_list": SAME_FILES.get(bucket["task"], WHOLE_REPOSITORY),
             }
         )
     order = [
         "check",
         "fmt",
+        "fmt-prettier",
+        "fmt-biome",
         "fmt-python",
         "lint",
+        "lint-eslint",
+        "lint-oxlint",
         "lint-python",
         "spell",
         "grep",
@@ -924,9 +1025,24 @@ def summarize(repos, toolchain):
             "median_repeat_s": median([r for _, r in pairs]),
             "median_ratio": median([c / r for c, r in pairs if r]),
         }
+    whole = {}
+    for task in ("fmt", "lint"):
+        times = [
+            entry["median_s"]
+            for repo in repos
+            for entry in [repo["commands"].get(task, {}).get("rasp", {})]
+            if entry.get("median_s") is not None
+        ]
+        whole[task] = {
+            "label": f"rasp {task}, whole repository",
+            "repos": len(times),
+            "median_s": median(times),
+            "total_s": sum(times),
+        }
     return {
         "repo_count": len(repos),
         "comparisons": table,
+        "whole_repository": whole,
         "repeat": repeat,
         "toolchain": {
             "tools": toolchain,
@@ -951,7 +1067,12 @@ def summarize(repos, toolchain):
 
 
 def label(task):
-    return task.replace("-python", " (same Python files)")
+    command, _, files = task.partition("-")
+    if not files:
+        return task
+    if files == "python":
+        return f"{command} (same Python files)"
+    return f"{command} ({files}'s files)"
 
 
 def fmt_s(value):
@@ -997,6 +1118,11 @@ def render_markdown(summary, repos, title, intro, env):
             slower = len(row["rasp_slower"])
             lines.append(
                 f"- `rasp {label(row['task'])}` vs {row['tool']}: {verdict(row['median_speedup'])} at the median over {row['repos']} repos (geomean {fmt_x(row['geomean_speedup'])}); rasp slower on {slower} of them."
+            )
+    for task, row in summary["whole_repository"].items():
+        if row["repos"]:
+            lines.append(
+                f"- `{row['label']}` (`rasp {task}{' --check .' if task == 'fmt' else ''}`, every language rasp supports, as users run it; compared with nothing): median {fmt_s(row['median_s'])} over {row['repos']} repos, {fmt_s(row['total_s'])} in total."
             )
     check_times = [r["commands"]["check"]["rasp"].get("median_s") for r in repos]
     lines.append(
@@ -1199,7 +1325,7 @@ def cmd_report(args):
         "",
         "Every timed run is cold: no tool can answer from a result cache it wrote on an earlier run. rasp runs with `RASP_NO_CACHE=1`, ruff with `--no-cache`, and Black with `BLACK_CACHE_DIR` pointing at a directory that is emptied before every run. prettier, ESLint, Biome, oxlint, flake8, typos, ripgrep, fd and tokei keep no result cache unless asked to, and none is asked. The operating system's file cache is warm for every tool alike, since each command gets an untimed warmup run first. Separately, `rasp check`, `rasp fmt --check`, `rasp lint` and `rasp spell` are also timed as a repeat run: a priming run fills a fresh rasp cache directory, then the same command is timed with the cache on, which is what a pre-commit hook or a CI run that restores the cache pays. Repeat runs are reported in their own column and never enter a speedup.",
         "",
-        "Every command runs from the repository root with the repository's own configuration where the tool finds one. ESLint uses a fixed config (`@eslint/js` recommended plus `typescript-eslint` recommended) because most repos' configs need plugins that are not installed. JS tools run only on repos that contain JS or TS, Python tools only on repos that contain Python. `rasp fmt --check` and `rasp lint` always cover every language they support, so on mixed repos they do more work than any single tool they are compared with. This matters most against ruff: ruff format and ruff check only touch Python, while rasp also formats the repo's Markdown, YAML, JSON and other files in the same run. So ruff format and Black are compared with `rasp fmt`, and ruff check and flake8 with `rasp lint`, on the same Python files: the `.py` and `.pyi` files `ruff check --show-files` lists, passed to every tool (with `--force-exclude` for ruff and rasp) through a small `sh` script that execs the tool, so each pays the same wrapper cost. Their whole-repository runs are still measured for the simulated CI below. A repo whose list would make a command line over 500 KB, which could pass the argument limit on macOS, is left out of this comparison and named under it. A repo where `ruff check --show-files` lists no Python files has nothing to compare and is left out of the ruff, Black and flake8 comparisons. A tool that crashed or timed out on a repo is left out of that comparison and counted in the failure columns. When prettier or ESLint finished the run but exited 2 (a file it could not parse, or stale ESLint suppressions), its single timed run is kept. Commands that take 10 s or more are timed once; faster ones get a warmup and 3 to 10 hyperfine runs. Only speed and memory are compared here, not whether the outputs agree; formatter parity is measured separately on the fmt docs page.",
+        f"Every command runs from the repository root with the repository's own configuration where the tool finds one. ESLint uses a fixed config (`@eslint/js` recommended plus `typescript-eslint` recommended) because most repos' configs need plugins that are not installed. JS tools run only on repos that contain JS or TS, Python tools only on repos that contain Python. `rasp fmt --check .` and `rasp lint` cover every language they support, so on a mixed repo a whole-repository run does more work than any single tool: rasp also formats the repo's Markdown, YAML, Kotlin and other files that prettier or ruff never touch. So every comparison runs rasp on the same files as the tool it is compared with, taken from that tool's own list: for prettier, {SAME_FILES['fmt-prettier']}; for Biome, {SAME_FILES['fmt-biome']}; for ESLint, {SAME_FILES['lint-eslint']}; for oxlint, {SAME_FILES['lint-oxlint']}; for ruff format, Black, ruff check and flake8, {SAME_FILES['fmt-python']} (with `--force-exclude` for ruff and rasp). The list goes to both tools through a small `sh` script that execs the tool, so each pays the same wrapper cost. Each comparison names its list in the results JSON (`file_list`). rasp's whole-repository runs are reported on their own as `rasp fmt, whole repository` and `rasp lint, whole repository`, since that is what users run, and every tool's whole-repository run feeds the simulated CI below. A repo whose list would make a command line over 500 KB, which could pass the argument limit on macOS, is left out of that comparison and named under it. A repo where a tool lists no files has nothing to compare and is left out of that tool's comparison. A tool that crashed or timed out on a repo is left out of that comparison and counted in the failure columns. When prettier or ESLint finished the run but exited 2 (a file it could not parse, or stale ESLint suppressions), its single timed run is kept. Commands that take 10 s or more are timed once; faster ones get a warmup and 3 to 10 hyperfine runs. Only speed and memory are compared here, not whether the outputs agree; formatter parity is measured separately on the fmt docs page.",
         "",
         "Regenerate with `python3 eval/run.py toolchain && python3 eval/run.py bench && python3 eval/run.py report`.",
     ]

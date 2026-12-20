@@ -14,7 +14,10 @@ const times = (value: number | null | undefined) =>
   value == null ? "n/a" : `${value.toFixed(2)}x`;
 const megabytes = (value: number | null | undefined) =>
   value == null ? "n/a" : `${(value / 1e6).toFixed(1)} MB`;
-const label = (task: string) => task.replace("-python", " (same Python files)");
+const label = (task: string) =>
+  task.replace(/-(\w+)$/, (_, files: string) =>
+    files === "python" ? " (same Python files)" : ` (${files}'s files)`,
+  );
 
 const comparisons = summary.comparisons.filter((row) => row.repos > 0);
 const maxLog = Math.max(
