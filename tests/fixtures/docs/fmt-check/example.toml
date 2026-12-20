@@ -1,3 +1,5 @@
+os = ["linux", "macos"]
+
 [[step]]
 rasp = ["fmt", "--check"]
 exit = 1
