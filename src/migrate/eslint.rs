@@ -516,10 +516,15 @@ fn flat_config(files: &mut Files, sources: &mut Vec<Source>, name: &str) -> Resu
     if !status.success() {
         bail!("`{shown}` failed with {status}");
     }
-    let text =
+    let mut text =
         std::fs::read_to_string(&output).with_context(|| format!("`{shown}` wrote no {TARGET}"))?;
+    if !text.ends_with('\n') {
+        text.push('\n');
+    }
     files.write(files.path(TARGET), text);
-    source.imported(format!("rules, plugins and settings with `{shown}`"));
+    source.imported(format!(
+        "rules, plugins and settings with `{shown}`, which lists the rules it skipped above"
+    ));
     source.dropped(
         name,
         "rasp does not delete a JavaScript config; remove it once you have checked the result",
