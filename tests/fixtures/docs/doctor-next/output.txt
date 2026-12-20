@@ -23,3 +23,4 @@ packs rasp/strict 1.1.0 (built-in), rasp/react 1.0.0 (built-in), rasp/next 1.0.0
 engines rasp, oxlint, ruff skipped (no Python files)
 2 errors, 1 warning in 4 files
 gate failed: 2 errors
+Scored 4 files in 123ms
