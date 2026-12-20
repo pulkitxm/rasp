@@ -34,6 +34,7 @@ mod hooks;
 mod i18n;
 mod lang;
 mod loc;
+mod migrate;
 mod output;
 #[cfg(feature = "js")]
 mod oxlint;

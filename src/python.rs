@@ -122,6 +122,16 @@ pub(crate) fn overrides(config: &Config, root: &Path) -> Result<Vec<String>> {
         let globs = toml::Value::Array(excluded.into_iter().map(toml::Value::String).collect());
         values.push(toml::Table::from_iter([("extend-exclude".to_owned(), globs)]).to_string());
     }
+    if std::env::var_os("RUFF_CACHE_DIR").is_none()
+        && !config.lint.python.contains_key("cache-dir")
+        && let Some(dir) =
+            crate::cache::ruff_cache(root).and_then(|dir| dir.to_str().map(str::to_owned))
+    {
+        values.push(
+            toml::Table::from_iter([("cache-dir".to_owned(), toml::Value::String(dir))])
+                .to_string(),
+        );
+    }
     Ok(values)
 }
 
@@ -756,4 +766,30 @@ pub(crate) fn explain(rule: &str, rest: &[OsString]) -> Result<ExitCode> {
         .and_then(|matches| Args::from_arg_matches(&matches))
         .unwrap_or_else(|error| error.exit());
     Ok(ExitCode::from(code(ruff::run(parsed)?)))
+}
+
+#[derive(Debug)]
+pub(crate) struct RuffCode {
+    pub(crate) code: String,
+    pub(crate) stable: usize,
+    pub(crate) all: usize,
+}
+
+pub(crate) fn ruff_code(code: &str) -> Option<RuffCode> {
+    use ruff_linter::rule_selector::{PreviewOptions, RuleSelector};
+    let selector: RuleSelector = code.parse().ok()?;
+    let all = selector
+        .all_rules()
+        .filter(|rule| !rule.is_removed())
+        .count();
+    if all == 0 {
+        return None;
+    }
+    let stable = selector.rules(&PreviewOptions::default()).count();
+    let (prefix, suffix) = selector.prefix_and_code();
+    Some(RuffCode {
+        code: format!("{prefix}{suffix}"),
+        stable,
+        all,
+    })
 }
