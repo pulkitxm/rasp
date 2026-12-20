@@ -914,6 +914,9 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let ruff_parsed = ruff.is_some();
     let ruff = ruff
         .and_then(|python| python_only(python, &ruff_rest, python::Mode::Check, &setup.overrides));
+    if ruff.as_ref().is_some_and(|python| python.standalone) {
+        return finish_lint(&original, setup, ruff, None);
+    }
     if script.as_ref().is_some_and(oxlint::Invocation::standalone) {
         return script.map_or(Ok(ExitCode::SUCCESS), |s| Ok(combine(&[oxlint::run(s)?])));
     }
@@ -1433,7 +1436,9 @@ fn finish_lint(
     script: Option<oxlint::Invocation>,
 ) -> Result<ExitCode> {
     if merges(&setup.extras.rest)
-        && ruff.as_ref().is_none_or(|python| !python.stdin)
+        && ruff
+            .as_ref()
+            .is_none_or(|python| !python.stdin && !python.standalone)
         && (usize::from(!external_files(&setup)?.is_empty())
             + usize::from(script.is_some())
             + usize::from(ruff.is_some())
