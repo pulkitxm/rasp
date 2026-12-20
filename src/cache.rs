@@ -688,11 +688,18 @@ pub(crate) fn stats(root: &Path, all: bool) -> Stats {
         }
     }
     if let Some(ruff) = ruff_base(root) {
-        stats.ruff_bytes = if all {
-            tree_size(&ruff)
+        let repos = if all {
+            repo_dirs(&ruff)
         } else {
-            tree_size(&ruff.join(repo_key(root)))
+            vec![ruff.join(repo_key(root))]
         };
+        stats.ruff_bytes = repos
+            .iter()
+            .flat_map(|repo| std::fs::read_dir(repo).into_iter().flatten())
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name() != ROOT_FILE)
+            .map(|entry| tree_size(&entry.path()))
+            .sum();
     }
     let Some(base) = base_dir(root) else {
         return stats;
