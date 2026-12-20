@@ -252,11 +252,15 @@ fn sorted_lines(output: &Output) -> Vec<String> {
 fn streaming_matches_tokei() {
     let Some(tokei) = tokei() else { return };
     let dir = fixture_copy();
-    for mode in ["simple", "json"] {
+    for (mode, separator) in [("simple", "\\"), ("json", r"\\")] {
         let args = ["--streaming", mode, "edge"];
+        let expected: Vec<String> = sorted_lines(&run(&tokei, &args, dir.path()))
+            .iter()
+            .map(|line| slashed(line, separator))
+            .collect();
         assert_eq!(
             sorted_lines(&rasp(&args, dir.path())),
-            sorted_lines(&run(&tokei, &args, dir.path())),
+            expected,
             "streaming {mode}"
         );
     }
