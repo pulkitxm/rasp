@@ -6,7 +6,7 @@ use regex::{Captures, Regex};
 
 static LOCATED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
-        r"(?m)^((?:\x1b\[[0-9;]*m)*(?:[ \t]*(?:\x1b\[[0-9;]*m)*-->(?:\x1b\[[0-9;]*m)*[ \t]+|Would reformat: |(?:---|\+\+\+) |error: Failed to [a-z]+ )?(?:\x1b\[[0-9;]*m)*)((?:[A-Za-z]:)?[A-Za-z0-9_.~][^\s:\x1b]*\\[^\s:\x1b]*)",
+        r"(?m)^((?:\x1b\[[0-9;]*m)*(?:[ \t]*(?:\x1b\[[0-9;]*m)*-->(?:\x1b\[[0-9;]*m)*[ \t]+|Would reformat: |(?:---|\+\+\+) |error: Failed to [a-z]+ )?(?:\x1b\[[0-9;]*m)*)((?:[A-Za-z]:\\[^\s:\x1b]*|[A-Za-z0-9_.~][^\s:\x1b]*\\[^\s:\x1b]*))",
     )
     .ok()
 });
