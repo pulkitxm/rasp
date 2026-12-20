@@ -1439,7 +1439,9 @@ fn finish_lint(
         && ruff
             .as_ref()
             .is_none_or(|python| !python.stdin && !python.standalone)
-        && ((format_value(&setup.extras.rest).is_none() && (script.is_some() || ruff.is_some()))
+        && ((format_value(&setup.extras.rest).is_none()
+            && (script.is_some() || ruff.is_some())
+            && lint_targets(&setup).iter().all(|target| target.exists()))
             || usize::from(!external_files(&setup)?.is_empty())
                 + usize::from(script.is_some())
                 + usize::from(ruff.is_some())
