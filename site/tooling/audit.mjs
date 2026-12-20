@@ -482,12 +482,13 @@ if (import.meta.main) {
     dist: values.dist,
     screenshots: values.screenshots,
   });
-  for (const fault of faults) console.log(fault.line);
+  const lines = faults.map((fault) => fault.line);
   const kinds = Object.entries(
     Object.groupBy(faults, (fault) => fault.kind),
   ).map(([kind, list]) => `${list.length} ${kind}`);
-  console.log(
+  lines.push(
     `audit: ${routes.length} pages at ${views.length} views, ${faults.length} faults${kinds.length ? ` (${kinds.join(", ")})` : ""}`,
   );
+  process.stdout.write(`${lines.join("\n")}\n`);
   process.exitCode = faults.length > 0 ? 1 : 0;
 }
