@@ -9,6 +9,7 @@ use serde::Deserialize;
 
 const EXAMPLES: &str = "tests/fixtures/docs";
 const GUIDES: &str = "site/src/data/guides";
+const DEBUG_BUILD_ONLY: &str = "warning: Detected debug build without --no-cache.";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -166,7 +167,10 @@ fn display(text: &str, home: &Path) -> String {
         text = text.replace(&base, "/home/you");
     }
     let mut shown = String::new();
-    for line in text.lines() {
+    for line in text
+        .lines()
+        .filter(|line| line.trim_end() != DEBUG_BUILD_ONLY)
+    {
         shown.push_str(line.trim_end());
         shown.push('\n');
     }
