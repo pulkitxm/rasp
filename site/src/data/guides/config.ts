@@ -96,8 +96,9 @@ const guide: CommandGuide = {
           code: '$ rasp config migrate --remove-sources\n[flake8] in setup.cfg -> ruff.toml\n  imported line-length = 79, lint.mccabe.max-complexity = 12, lint.select = ["E", "F", "W", "C90", "B"], lint.per-file-ignores."__init__.py" = ["F401"], lint.pydocstyle.convention = "google"\n  left out select E: 41 of its 59 ruff rules are preview rules; set preview = true to run them\n  left out select W: 1 of its 7 ruff rules are preview rules; set preview = true to run them\n  left out select B: 4 of its 43 ruff rules are preview rules; set preview = true to run them\n  not imported select B950: ruff does not implement it\n[isort] in setup.cfg -> ruff.toml\n  imported lint.isort.known-first-party = ["shop"]\n  left out line-length = 79: ruff wraps imports at line-length\nremoved [isort] from setup.cfg\nkept [flake8] in setup.cfg: 1 setting not imported\nMigrated 2 configs in 29ms',
         },
         {
-          code: '# ruff.toml\nline-length = 79\n\n[lint]\nselect = ["E", "F", "W", "C90", "B"]\n\n[lint.mccabe]\nmax-complexity = 12\n\n[lint.per-file-ignores]\n"__init__.py" = ["F401"]\n\n[lint.pydocstyle]\nconvention = "google"\n\n[lint.isort]\nknown-first-party = ["shop"]',
+          code: 'line-length = 79\n\n[lint]\nselect = ["E", "F", "W", "C90", "B"]\n\n[lint.mccabe]\nmax-complexity = 12\n\n[lint.per-file-ignores]\n"__init__.py" = ["F401"]\n\n[lint.pydocstyle]\nconvention = "google"\n\n[lint.isort]\nknown-first-party = ["shop"]',
           lang: "toml",
+          title: "ruff.toml",
         },
         "On an `.eslintrc.json` that extends a React preset:",
         {
