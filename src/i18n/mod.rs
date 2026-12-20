@@ -694,7 +694,7 @@ fn run_merge(args: &MergeArgs) -> Result<ExitCode> {
         || {
             let mut file = dir.as_os_str().to_owned();
             file.push(".json");
-            std::path::PathBuf::from(file)
+            PathBuf::from(file)
         },
         |p| std::env::current_dir().map_or_else(|_| p.clone(), |c| c.join(&p)),
     );
