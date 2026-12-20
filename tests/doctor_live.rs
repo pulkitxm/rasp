@@ -81,10 +81,17 @@ fn the_live_index_locks_verifies_and_survives_going_offline() {
         entry["url"].as_str().unwrap(),
         format!("https://rasp.pulkit.page/doctor/v1/packs/rasp/strict/{version}.json")
     );
-    assert!(
+    let pinned: Value =
+        serde_json::from_str(include_str!("fixtures/doctor/published.json")).unwrap();
+    let built_in = pinned
+        .get(format!("rasp/strict@{version}"))
+        .is_some_and(|pack| pack["sha256"] == sha.as_str());
+    assert_eq!(
         home.join("packs/sha256")
             .join(format!("{sha}.json"))
-            .is_file()
+            .is_file(),
+        !built_in,
+        "only a pack that is not built in is downloaded"
     );
 
     let args = ["--locked", "--format", "json"];
@@ -92,14 +99,9 @@ fn the_live_index_locks_verifies_and_survives_going_offline() {
         strict(&doctor(&root, &home, &args, true)),
         (version.clone(), "locked".to_owned())
     );
-    let pinned: Value =
-        serde_json::from_str(include_str!("fixtures/doctor/published.json")).unwrap();
     std::fs::remove_dir_all(home.join("packs")).unwrap();
     let offline = doctor(&root, &home, &args, true);
-    if pinned
-        .get(format!("rasp/strict@{version}"))
-        .is_some_and(|pack| pack["sha256"] == sha.as_str())
-    {
+    if built_in {
         assert_eq!(strict(&offline), (version, "locked".to_owned()));
     } else {
         assert_eq!(offline.status.code(), Some(2), "{}", text(&offline));
