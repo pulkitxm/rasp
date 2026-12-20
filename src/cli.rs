@@ -906,7 +906,7 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     if let Some(python) = &ruff
         && !python.stdin
         && let Some(missing) = python.files.iter().find(|path| {
-            !setup.cwd.join(path).exists() && !(script.is_some() && oxlint::is_lintable(path))
+            !setup.cwd.join(path).exists() && (script.is_none() || !oxlint::is_lintable(path))
         })
     {
         bail!("no such path {}", missing.display());
@@ -1209,14 +1209,12 @@ fn merged_lint(raw: &[OsString], setup: &Setup, python: bool, scripts: bool) -> 
         .any(|arg| arg == "-q" || arg == "--quiet");
     let root = setup.root.to_string_lossy();
     match format {
+        _ if quiet => output::render_quiet(&mut out, format, &outcome, &root)?,
         Format::Pretty => {
-            if !quiet {
-                output::findings(&mut out, &outcome, Style::stdout())?;
-            }
+            output::findings(&mut out, &outcome, Style::stdout())?;
             output::counts(&mut out, &outcome, Style::stdout())?;
             crate::footer::say(format!("Linted {}", plural(outcome.files_checked, "file")));
         }
-        _ if quiet => output::render_quiet(&mut out, format, &outcome, &root)?,
         _ => output::render(&mut out, format, &outcome, &root)?,
     }
     Ok(ExitCode::from(code))
