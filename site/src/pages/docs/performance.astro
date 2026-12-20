@@ -143,9 +143,17 @@ rasp check src/payments`}</code></pre>
     </li>
     <li>
       <code>rasp fmt</code>: whether each file is already formatted, for the
-      languages rasp formats in process, except Python. Python files, files
-      formatted by a downloaded or toolchain tool, and runs with{" "}
+      languages rasp formats in process, and for files formatted by a downloaded
+      or toolchain tool such as shfmt, rustfmt or gofmt, their formatted text
+      too, keyed by the tool's version, its config files and the environment
+      variables it reads. Python and SQL files and runs with{" "}
       <code>--range</code> are not cached yet.
+    </li>
+    <li>
+      <code>rasp lint</code>: the findings of shellcheck, hadolint, ktlint,
+      actionlint and lychee for each file, except online link checks. See{" "}
+      <a href="/docs/commands/cache/#what-rasp-lint-caches">rasp cache</a> for
+      what each result depends on.
     </li>
     <li>
       <code>rasp i18n check</code>: the keys each source file uses, for the
@@ -317,16 +325,16 @@ rasp check src/payments`}</code></pre>
   <p>
     The spell cache pays off most, because checking a file's words costs far
     more than finding its stored result. <code>rasp check</code> is already
-    fast, so the cache mostly saves reading files. <code>rasp fmt</code> gains
-    little where an external formatter such as rustfmt or gofmt does most of the
-    work, because those files are not cached. <code>rasp lint</code> reuses
-    findings only for shellcheck, hadolint, ktlint, actionlint and lychee, as{" "}
+    fast, so the cache mostly saves reading files. The <code>rasp fmt</code> and{" "}
+    <code>rasp lint</code> numbers were measured before rasp cached the results
+    of external formatters such as rustfmt and gofmt and of linters such as
+    shellcheck and hadolint, as{" "}
     <a href="/docs/commands/cache/#what-rasp-lint-caches">rasp cache</a>{" "}
-    explains, and runs oxlint, ruff and clippy every time, so in these projects
-    a repeat run costs about the same. In Rust projects rasp keeps clippy's
-    build directory next to its result cache, so a repeat run skips most of the
-    compile. Timings under about 100 ms vary more from run to run than they
-    differ between columns.
+    explains; a repeat run now skips those too. oxlint, ruff and clippy still
+    run every time, but in Rust projects rasp keeps clippy's build directory
+    next to its result cache, so a repeat run skips most of the compile. Timings
+    under about 100 ms vary more from run to run than they differ between
+    columns.
   </p>
   <p>
     Results are split into shards so that a hook or an editor checking the file
