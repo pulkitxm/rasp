@@ -1511,6 +1511,11 @@ fn languages(targets: &[PathBuf]) -> (bool, bool) {
     let mut python = false;
     let mut scripts = false;
     for target in targets {
+        if !target.exists() {
+            python |= python::is_python(target);
+            scripts |= oxlint::is_lintable(target);
+            continue;
+        }
         for entry in ignore::WalkBuilder::new(target)
             .build()
             .filter_map(Result::ok)

@@ -209,6 +209,7 @@ pub(crate) fn flag_takes_value(flag: &str) -> Option<bool> {
     let long = flag.strip_prefix("--");
     check
         .get_arguments()
+        .chain(CHECK_COMMAND.get_arguments())
         .find(|arg| match (long, short) {
             (Some(long), _) => {
                 arg.get_long() == Some(long)
