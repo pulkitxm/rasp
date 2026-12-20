@@ -52,6 +52,8 @@ enum Show {
     Stderr,
     #[serde(rename = "merged")]
     Merged,
+    #[serde(rename = "all")]
+    All,
     #[serde(rename = "none")]
     Hidden,
 }
@@ -143,15 +145,14 @@ fn merged(mut command: Command) -> (Option<i32>, String) {
 
 fn separate(mut command: Command, show: Show) -> (Option<i32>, String) {
     let out = command.output().unwrap();
-    let stream = if show == Show::Stderr {
-        &out.stderr
-    } else {
-        &out.stdout
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let text = match show {
+        Show::Stderr => stderr.into_owned(),
+        Show::All => format!("{stdout}{stderr}"),
+        Show::Stdout | Show::Merged | Show::Hidden => stdout.into_owned(),
     };
-    (
-        out.status.code(),
-        String::from_utf8_lossy(stream).into_owned(),
-    )
+    (out.status.code(), text)
 }
 
 fn display(text: &str, home: &Path) -> String {
