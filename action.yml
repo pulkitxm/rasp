@@ -23,7 +23,7 @@ inputs:
     required: false
     default: .
   cache:
-    description: Restore and save the task cache (.rasp/cache) and rasp's per-file results between runs
+    description: Restore and save the task cache (.rasp/cache), rasp's per-file results and ruff's cache between runs
     required: false
     default: "true"
   cache-key:
@@ -163,22 +163,23 @@ runs:
         set -euo pipefail
         if [ -n "${RASP_CACHE_DIR:-}" ]; then
           case "$RASP_CACHE_DIR" in
-            /* | [A-Za-z]:*) results="$RASP_CACHE_DIR/results" ;;
-            *) results="$(pwd)/$RASP_CACHE_DIR/results" ;;
+            /* | [A-Za-z]:*) root="$RASP_CACHE_DIR" ;;
+            *) root="$(pwd)/$RASP_CACHE_DIR" ;;
           esac
         elif [ "$RUNNER_OS" = Windows ]; then
-          results="${LOCALAPPDATA:-$USERPROFILE/AppData/Local}/rasp/results"
+          root="${LOCALAPPDATA:-$USERPROFILE/AppData/Local}/rasp"
         else
           case "${XDG_CACHE_HOME:-}" in
-            /*) results="$XDG_CACHE_HOME/rasp/results" ;;
-            *) results="$HOME/.cache/rasp/results" ;;
+            /*) root="$XDG_CACHE_HOME/rasp" ;;
+            *) root="$HOME/.cache/rasp" ;;
           esac
         fi
         scope="rasp-$RUNNER_OS-$RASP_PIPELINE"
         if [ -n "$RASP_CACHE_KEY" ]; then scope="$scope-$RASP_CACHE_KEY"; fi
         {
           echo "tasks=$(pwd)/.rasp/cache"
-          echo "results=$results"
+          echo "results=$root/results"
+          echo "ruff=$root/ruff"
           echo "scope=$scope"
           echo "versioned=$scope-$RASP_INSTALLED"
         } >> "$GITHUB_OUTPUT"
@@ -191,6 +192,7 @@ runs:
         path: |
           ${{ steps.cache-dir.outputs.tasks }}
           ${{ steps.cache-dir.outputs.results }}
+          ${{ steps.cache-dir.outputs.ruff }}
         key: ${{ steps.cache-dir.outputs.versioned }}-${{ github.sha }}
         restore-keys: |
           ${{ steps.cache-dir.outputs.versioned }}-
@@ -214,7 +216,8 @@ runs:
       env:
         RASP_TASKS: ${{ steps.cache-dir.outputs.tasks }}
         RASP_RESULTS: ${{ steps.cache-dir.outputs.results }}
-      run: mkdir -p "$RASP_TASKS" "$RASP_RESULTS"
+        RASP_RUFF: ${{ steps.cache-dir.outputs.ruff }}
+      run: mkdir -p "$RASP_TASKS" "$RASP_RESULTS" "$RASP_RUFF"
 
     - name: Save the rasp cache
       if: ${{ !cancelled() && inputs.cache == 'true' && inputs.run == 'true' && steps.cache-restore.outputs.cache-hit != 'true' }}
@@ -223,6 +226,7 @@ runs:
         path: |
           ${{ steps.cache-dir.outputs.tasks }}
           ${{ steps.cache-dir.outputs.results }}
+          ${{ steps.cache-dir.outputs.ruff }}
         key: ${{ steps.cache-dir.outputs.versioned }}-${{ github.sha }}
 
     - name: Create a GitHub App token for rasp doctor

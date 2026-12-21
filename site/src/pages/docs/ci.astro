@@ -389,9 +389,9 @@ const annotations = `::group::check failed
       runner without a matching release fails with an error annotation.
     </li>
     <li>
-      Cache: restore <code>.rasp/cache</code> and rasp's per-file results with{" "}
-      <code>actions/cache</code>, and save them after the run, also when it
-      fails. The key is{" "}
+      Cache: restore <code>.rasp/cache</code>, rasp's per-file results and
+      ruff's cache with <code>actions/cache</code>, and save them after the run,
+      also when it fails. The key is{" "}
       <code>rasp-&lt;os&gt;-&lt;pipeline&gt;-&lt;version&gt;-&lt;sha&gt;</code>,
       with <code>cache-key</code> after the pipeline when set, falling back to
       the newest entry for the same OS, pipeline and version, then for the same
@@ -467,7 +467,8 @@ const annotations = `::group::check failed
           <code>true</code>
         </td>
         <td>
-          Restore and save <code>.rasp/cache</code> and rasp's per-file results.
+          Restore and save <code>.rasp/cache</code>, rasp's per-file results and
+          ruff's cache.
         </td>
       </tr>
       <tr>
@@ -658,7 +659,8 @@ const annotations = `::group::check failed
           <code>true</code>
         </td>
         <td>
-          Restore and save <code>.rasp/cache</code> and rasp's per-file results.
+          Restore and save <code>.rasp/cache</code>, rasp's per-file results and
+          ruff's cache.
         </td>
       </tr>
     </tbody>
@@ -771,13 +773,13 @@ tasks = ["check", "fmt", "lint", "spell"]`}</code></pre>
   <h3>What to cache</h3>
   <p>
     The rasp action restores and saves <code>.rasp/cache</code>, the task cache,
-    and rasp's per-file results on its own, so a push that changes a few files
-    only checks those again. It saves after failing runs too. Its key holds the
-    runner OS, the pipeline, the rasp version and the commit. It falls back to
-    an earlier cache for the same OS, pipeline and version, then for the same OS
-    and pipeline. Formatters and linters that rasp downloads, such as ShellCheck
-    or hadolint, are fetched once per runner. To skip that download too, restore{" "}
-    <code>RASP_TOOLS_DIR</code> from your CI cache.
+    rasp's per-file results and ruff's cache on its own, so a push that changes
+    a few files only checks those again. It saves after failing runs too. Its
+    key holds the runner OS, the pipeline, the rasp version and the commit. It
+    falls back to an earlier cache for the same OS, pipeline and version, then
+    for the same OS and pipeline. Formatters and linters that rasp downloads,
+    such as ShellCheck or hadolint, are fetched once per runner. To skip that
+    download too, restore <code>RASP_TOOLS_DIR</code> from your CI cache.
   </p>
   <h3>Pull requests, hooks and annotations</h3>
   <ul>
