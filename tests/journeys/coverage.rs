@@ -1,8 +1,7 @@
 use std::fmt::Write as _;
-use std::io::BufRead as _;
-use std::path::Path;
-use std::process::Stdio;
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -475,24 +474,8 @@ fn has_cache_tag(dir: &Path) -> bool {
         })
 }
 
-fn wait_for(lines: &Receiver<String>, needle: &str, seen: &mut String) {
-    let deadline = Instant::now() + Duration::from_secs(90);
-    while !seen.contains(needle) {
-        let left = deadline.saturating_duration_since(Instant::now());
-        match lines.recv_timeout(left) {
-            Ok(line) => {
-                seen.push_str(&line);
-                seen.push('\n');
-            }
-            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {
-                panic!("no `{needle}` from rasp lint --watch:\n{seen}")
-            }
-        }
-    }
-}
-
 #[test]
-fn a_ruff_user_keeps_show_settings_extension_watch_and_their_cache_dir() {
+fn a_ruff_user_keeps_show_settings_extension_and_their_cache_dir() {
     let cache = tempfile::tempdir().unwrap();
     let lab = Journey::cached(
         &[
@@ -536,26 +519,51 @@ fn a_ruff_user_keeps_show_settings_extension_watch_and_their_cache_dir() {
     assert!(unformatted.contains("cell.ipy"), "{unformatted}");
     drop(lab.rasp(&["fmt", mapped[0], mapped[1], mapped[2]], 0));
     assert_eq!(lab.read("notebooks/cell.ipy"), "import os\n\nx = 1\n");
+}
 
-    let mut watch = lab.build(RASP, &["lint", "--watch", "app.py"], &[]);
-    let mut child = watch
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    let stdout = child.stdout.take().unwrap();
-    let (sender, lines) = std::sync::mpsc::channel();
-    let reader = std::thread::spawn(move || {
-        for line in std::io::BufReader::new(stdout)
-            .lines()
-            .map_while(Result::ok)
-        {
+#[cfg(unix)]
+fn forward(
+    pipe: impl std::io::Read + Send + 'static,
+    sender: std::sync::mpsc::Sender<String>,
+) -> JoinHandle<()> {
+    std::thread::spawn(move || {
+        for line in std::io::BufRead::lines(std::io::BufReader::new(pipe)).map_while(Result::ok) {
             if sender.send(line).is_err() {
                 break;
             }
         }
-    });
+    })
+}
+
+#[cfg(unix)]
+fn wait_for(lines: &std::sync::mpsc::Receiver<String>, needle: &str, seen: &mut String) {
+    let deadline = Instant::now() + Duration::from_secs(90);
+    while !seen.contains(needle) {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let Ok(line) = lines.recv_timeout(left) else {
+            panic!("no `{needle}` from rasp lint --watch:\n{seen}")
+        };
+        seen.push_str(&line);
+        seen.push('\n');
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn lint_watch_relints_after_an_edit_on_unix_where_ruff_can_clear_a_piped_terminal() {
+    let lab = Journey::new(&[("app.py", "import sys\n")]);
+    let mut child = lab
+        .build(RASP, &["lint", "--watch", "app.py"], &[])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let (sender, lines) = std::sync::mpsc::channel();
+    let readers = [
+        forward(child.stdout.take().unwrap(), sender.clone()),
+        forward(child.stderr.take().unwrap(), sender),
+    ];
     let mut seen = String::new();
     wait_for(
         &lines,
@@ -572,7 +580,9 @@ fn a_ruff_user_keeps_show_settings_extension_watch_and_their_cache_dir() {
     wait_for(&lines, "`json` imported but unused", &mut seen);
     child.kill().unwrap();
     assert!(!child.wait().unwrap().success());
-    reader.join().unwrap();
+    for reader in readers {
+        reader.join().unwrap();
+    }
 }
 
 fn python_row(out: &str) -> Vec<u64> {
@@ -1102,4 +1112,359 @@ fn a_python_service_tunes_dead_code_and_reads_its_virtualenv() {
     assert!(!resolved.contains("'PIL'"), "{resolved}");
     assert!(!resolved.contains("acme-imaging"), "{resolved}");
     assert!(resolved.contains("DEP001 'pytest'"), "{resolved}");
+}
+
+fn reference(var: &str, name: &str) -> Option<PathBuf> {
+    let names = if cfg!(windows) {
+        vec![format!("{name}.cmd"), format!("{name}.exe")]
+    } else {
+        vec![name.to_owned()]
+    };
+    let found = std::env::var_os(var).map(PathBuf::from).or_else(|| {
+        std::env::var_os("PATH").and_then(|paths| {
+            std::env::split_paths(&paths)
+                .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
+                .find(|path| path.is_file())
+        })
+    });
+    assert!(
+        found.is_some() || std::env::var_os("CI").is_none(),
+        "CI must install {name} and set {var}, so this journey never passes by skipping"
+    );
+    found
+}
+
+fn prettier_write(prettier: &Path, dir: &Path, config: Option<&str>, files: &[(String, &str)]) {
+    std::fs::create_dir_all(dir).unwrap();
+    for (name, text) in files {
+        std::fs::write(dir.join(name), text).unwrap();
+    }
+    let flags: &[&str] = config.map_or(&["--no-config", "--write"], |config| {
+        std::fs::write(dir.join(".prettierrc"), config).unwrap();
+        &["--write"]
+    });
+    let out = Command::new(prettier)
+        .args(flags)
+        .args(files.iter().map(|(name, _)| name))
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+fn check_against_prettier(
+    repo: &Journey,
+    prettier: &Path,
+    prettierrc: &str,
+    files: &[(String, &str)],
+) {
+    let scratch = repo.root.parent().unwrap();
+    let (wanted, plain) = (
+        scratch.join("prettier-configured"),
+        scratch.join("prettier-plain"),
+    );
+    drop(std::fs::remove_dir_all(&wanted));
+    drop(std::fs::remove_dir_all(&plain));
+    prettier_write(prettier, &wanted, Some(prettierrc), files);
+    prettier_write(prettier, &plain, None, files);
+    for (name, text) in files {
+        repo.write(name, text);
+    }
+    drop(repo.rasp(&["fmt"], 0));
+    for (name, _) in files {
+        let want = std::fs::read(wanted.join(name)).unwrap();
+        assert_ne!(
+            want,
+            std::fs::read(plain.join(name)).unwrap(),
+            "{name} does not exercise its option"
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&std::fs::read(repo.root.join(name)).unwrap()),
+            String::from_utf8_lossy(&want),
+            "{name} differs from prettier"
+        );
+    }
+}
+
+const PRETTIER_OPTIONS: &[(&str, &str, &str, &str, &str)] = &[
+    (
+        "single_quote",
+        "singleQuote",
+        "true",
+        "js",
+        "const a = \"x\";\n",
+    ),
+    (
+        "jsx_single_quote",
+        "jsxSingleQuote",
+        "true",
+        "jsx",
+        "const e = <a b=\"c\" />;\n",
+    ),
+    (
+        "quote_props",
+        "quoteProps",
+        "\"consistent\"",
+        "js",
+        "const o = { a: 1, \"b-c\": 2 };\n",
+    ),
+    (
+        "bracket_spacing",
+        "bracketSpacing",
+        "false",
+        "js",
+        "const o = { a: 1 };\n",
+    ),
+    (
+        "bracket_same_line",
+        "bracketSameLine",
+        "true",
+        "jsx",
+        "const e = (\n  <div className=\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" id=\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\">\n    text\n  </div>\n);\n",
+    ),
+    (
+        "object_wrap",
+        "objectWrap",
+        "\"collapse\"",
+        "js",
+        "const o = {\n  a: 1 };\n",
+    ),
+    (
+        "arrow_parens",
+        "arrowParens",
+        "\"avoid\"",
+        "js",
+        "const f = (x) => x;\n",
+    ),
+    (
+        "prose_wrap",
+        "proseWrap",
+        "\"always\"",
+        "md",
+        "This paragraph is long enough that prose wrap always has to break it somewhere past eighty columns wide.\n",
+    ),
+    (
+        "end_of_line",
+        "endOfLine",
+        "\"crlf\"",
+        "ts",
+        "const a = 1;\nconst b = 2;\n",
+    ),
+    (
+        "use_tabs",
+        "useTabs",
+        "true",
+        "mjs",
+        "function f() {\n  return 1;\n}\n",
+    ),
+    (
+        "html_whitespace_sensitivity",
+        "htmlWhitespaceSensitivity",
+        "\"ignore\"",
+        "html",
+        "<div><span>   text   </span><span>more</span></div>\n",
+    ),
+    (
+        "vue_indent_script_and_style",
+        "vueIndentScriptAndStyle",
+        "true",
+        "vue",
+        "<template><p>hi</p></template>\n<script>\nexport default {};\n</script>\n",
+    ),
+    (
+        "embedded_language_formatting",
+        "embeddedLanguageFormatting",
+        "\"off\"",
+        "markdown",
+        "# T\n\n```js\nconst   a=1\n```\n",
+    ),
+    (
+        "single_attribute_per_line",
+        "singleAttributePerLine",
+        "true",
+        "tsx",
+        "const e = <a b=\"1\" c=\"2\" />;\n",
+    ),
+    (
+        "experimental_operator_position",
+        "experimentalOperatorPosition",
+        "\"start\"",
+        "cjs",
+        "const total = firstValueInTheSum + secondValueInTheSum + thirdValueInTheSum + fourthValueInTheSum;\n",
+    ),
+];
+
+#[test]
+fn a_team_moving_off_prettier_keeps_every_option_from_its_prettierrc() {
+    let Some(prettier) = reference("RASP_PARITY_PRETTIER", "prettier") else {
+        return;
+    };
+    let repo = Journey::new(&[("rasp.toml", "")]);
+    let mut toml = String::from("[fmt]\n");
+    let mut prettierrc = Vec::new();
+    let mut files = Vec::new();
+    for (key, camel, value, ext, text) in PRETTIER_OPTIONS {
+        _ = writeln!(toml, "{key} = {value}");
+        prettierrc.push(format!("{camel:?}: {value}"));
+        files.push((format!("{key}.{ext}"), *text));
+    }
+    repo.write("rasp.toml", &toml);
+    check_against_prettier(
+        &repo,
+        &prettier,
+        &format!("{{{}}}", prettierrc.join(", ")),
+        &files,
+    );
+}
+
+#[test]
+fn per_language_fmt_sections_and_pragmas_match_prettier_overrides() {
+    let Some(prettier) = reference("RASP_PARITY_PRETTIER", "prettier") else {
+        return;
+    };
+    let repo = Journey::new(&[("rasp.toml", "")]);
+    repo.write(
+        "rasp.toml",
+        "[fmt.css]\ntab_width = 4\n\n[fmt.html]\nprint_width = 40\n\n[fmt.graphql]\nbracket_spacing = false\n\n[fmt.toml]\nprint_width = 20\n",
+    );
+    let overrides = "{\"overrides\": [{\"files\": \"*.css\", \"options\": {\"tabWidth\": 4}}, {\"files\": \"*.html\", \"options\": {\"printWidth\": 40}}, {\"files\": \"*.graphql\", \"options\": {\"bracketSpacing\": false}}]}";
+    let files = [
+        (
+            "site.css".to_owned(),
+            "a{color:red;}\nb{margin:0;padding:0}\n",
+        ),
+        (
+            "page.html".to_owned(),
+            "<div><p>A paragraph that runs well past forty columns of width.</p></div>\n",
+        ),
+        (
+            "query.graphql".to_owned(),
+            "query { user(where: {id: 1}) { name } }\n",
+        ),
+    ];
+    repo.write("untouched.js", "function f() {\nreturn 1;\n}\n");
+    repo.write(
+        "tools.toml",
+        "[t]\nlist = [\"alpha\", \"beta\", \"gamma\", \"delta\"]\n",
+    );
+    check_against_prettier(&repo, &prettier, overrides, &files);
+    assert_eq!(
+        repo.read("untouched.js"),
+        "function f() {\n  return 1;\n}\n"
+    );
+    assert_eq!(
+        repo.read("tools.toml"),
+        "[t]\nlist = [\n  \"alpha\",\n  \"beta\",\n  \"gamma\",\n  \"delta\",\n]\n"
+    );
+
+    repo.write("rasp.toml", "[fmt]\nrequire_pragma = true\n");
+    repo.write("tagged.js", "/** @format */\nconst   a=1\n");
+    repo.write("untagged.js", "const   b=2\n");
+    drop(repo.rasp(&["fmt", "tagged.js", "untagged.js"], 0));
+    assert_eq!(repo.read("tagged.js"), "/** @format */\nconst a = 1;\n");
+    assert_eq!(repo.read("untagged.js"), "const   b=2\n");
+
+    repo.write(
+        "rasp.toml",
+        "[fmt]\nexperimental_ternaries = true\ninsert_pragma = true\n",
+    );
+    repo.write(
+        "pick.js",
+        "const animal = isBird ? \"bird\" : isCat ? \"cat\" : \"unknown creature in the tree\";\n",
+    );
+    let warned = repo.rasp(&["fmt", "pick.js"], 0);
+    assert!(
+        warned.contains(
+            "option `experimentalTernaries` is not supported by the oxc formatter and was ignored"
+        ),
+        "{warned}"
+    );
+    assert!(
+        warned.contains("option `insertPragma` is not supported and was ignored"),
+        "{warned}"
+    );
+    assert!(
+        !repo.read("pick.js").contains("@format"),
+        "{}",
+        repo.read("pick.js")
+    );
+}
+
+const SCRIPT: &str = "foo() {\necho   \"a\"     # keep\n}\nif [ -n \"$x\" ]; then\n  echo hi\nfi\n";
+
+const JAVA: &str = "package a;\n\n/**\n * Doc   with   spaces.\n *   indented\n */\nclass A {\n  String s = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\";\n}\n";
+
+#[test]
+fn shell_and_java_formatter_settings_reach_shfmt_and_google_java_format() {
+    let repo = Journey::new(&[("run.sh", SCRIPT)]);
+    let plain = repo.command(RASP, &["fmt", "run.sh"]);
+    if unavailable(&plain.out) {
+        return;
+    }
+    assert_eq!(
+        repo.read("run.sh"),
+        "foo() {\n\techo \"a\" # keep\n}\nif [ -n \"$x\" ]; then\n\techo hi\nfi\n"
+    );
+    for (key, want) in [
+        (
+            "keep_padding",
+            "foo() {\n\techo \"a\"    # keep\n}\nif [ -n \"$x\" ]; then\n\techo hi\nfi\n",
+        ),
+        (
+            "func_next_line",
+            "foo()\n{\n\techo \"a\" # keep\n}\nif [ -n \"$x\" ]; then\n\techo hi\nfi\n",
+        ),
+        (
+            "minify",
+            "foo(){\necho \"a\"\n}\nif [ -n \"$x\" ];then\necho hi\nfi\n",
+        ),
+    ] {
+        repo.write("rasp.toml", &format!("[fmt.shell]\n{key} = true\n"));
+        repo.write("run.sh", SCRIPT);
+        drop(repo.rasp(&["fmt", "run.sh"], 0));
+        assert_eq!(repo.read("run.sh"), want, "[fmt.shell] {key}");
+    }
+
+    let Some(gjf) = reference("RASP_PARITY_GOOGLE_JAVA_FORMAT", "google-java-format") else {
+        return;
+    };
+    let official = |flags: &[&str]| {
+        let mut child = Command::new(&gjf)
+            .args(flags)
+            .arg("-")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(JAVA.as_bytes())
+            .unwrap();
+        String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
+    };
+    let full = official(&[]);
+    for (key, flag) in [
+        ("format_javadoc", "--skip-javadoc-formatting"),
+        ("reflow_long_strings", "--skip-reflowing-long-strings"),
+    ] {
+        repo.write("rasp.toml", &format!("[fmt.java]\n{key} = false\n"));
+        repo.write("A.java", JAVA);
+        let ran = repo.command(RASP, &["fmt", "A.java"]);
+        if unavailable(&ran.out) {
+            return;
+        }
+        let want = official(&[flag]);
+        assert_ne!(want, full, "{key} does not change this sample");
+        assert_eq!(
+            repo.read("A.java"),
+            want,
+            "[fmt.java] {key} = false differs from {flag}"
+        );
+    }
 }
