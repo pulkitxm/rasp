@@ -806,8 +806,60 @@ pub(crate) fn exclude_globs(pattern: &str) -> Vec<String> {
 mod tests {
     use std::path::Path;
 
-    use super::{Config, Preset, RuleSetting};
+    use super::{Config, Preset, RuleSetting, Tree};
     use crate::diagnostic::Severity;
+
+    #[test]
+    fn interleaved_files_join_their_own_home_in_first_seen_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::create_dir_all(root.join("pkg/src")).unwrap();
+        std::fs::write(root.join("rasp.toml"), "[files]\nexclude = [\"gen/**\"]\n").unwrap();
+        std::fs::write(
+            root.join("pkg/rasp.toml"),
+            "[files]\nexclude = [\"src/skip.ts\"]\n",
+        )
+        .unwrap();
+        let files = [
+            "gen/a.ts",
+            "pkg/src/skip.ts",
+            "pkg/src/b.ts",
+            "a.ts",
+            "pkg/c.ts",
+            "pkg/src/d.ts",
+            "b.ts",
+        ]
+        .map(|rel| root.join(rel));
+        let tree = Tree::new(&root, None).unwrap();
+        let groups: Vec<(String, Vec<String>)> = tree
+            .groups(files.to_vec())
+            .unwrap()
+            .into_iter()
+            .map(|group| {
+                let rels = group
+                    .files
+                    .iter()
+                    .map(|file| group.home.rel(file))
+                    .collect();
+                (crate::engine::relative(&root, group.home.key()), rels)
+            })
+            .collect();
+        assert_eq!(
+            groups,
+            [
+                (
+                    "pkg".to_owned(),
+                    vec![
+                        "pkg/src/b.ts".to_owned(),
+                        "pkg/c.ts".to_owned(),
+                        "pkg/src/d.ts".to_owned()
+                    ]
+                ),
+                (String::new(), vec!["a.ts".to_owned(), "b.ts".to_owned()]),
+            ]
+        );
+    }
 
     #[test]
     fn config_names_ignore_case_only_where_the_file_system_does() {
