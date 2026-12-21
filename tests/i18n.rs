@@ -1399,7 +1399,7 @@ const APPLY_CASES: [ApplyCase; 5] = [
         r#"{"fr":{"messages:b":"Enregistrer & fermer"}}"#,
         "locale/messages.fr.xlf",
         &[
-            "<source>Save &amp; close</source>\n        <target state=\"translated\">Enregistrer &amp; fermer</target></trans-unit>",
+            "<source>Save &amp; close</source><target state=\"translated\">Enregistrer &amp; fermer</target></trans-unit>",
         ],
     ),
 ];
