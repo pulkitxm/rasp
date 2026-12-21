@@ -1639,6 +1639,31 @@ fn extracting_hardcoded_jsx_follows_attributes_ignores_and_the_catalog() {
         !app.read("messages/forms.en.json")
             .contains("freeShippingToday")
     );
+
+    app.write(
+        "src/Promo.jsx",
+        "export function Promo() {\n  return <p>Half price shoes</p>;\n}\n",
+    );
+    let nested = app
+        .build(RASP, &["i18n", "extract", "--write"], &[])
+        .current_dir(app.root.join("src"))
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&nested.stdout);
+    assert!(
+        nested.status.success(),
+        "{said}{}",
+        String::from_utf8_lossy(&nested.stderr)
+    );
+    assert!(
+        said.contains("added 1 key to messages/forms.en.json"),
+        "{said}"
+    );
+    assert!(
+        app.read("messages/forms.en.json")
+            .contains("\"halfPriceShoes\": \"Half price shoes\"")
+    );
+    assert!(!app.exists("src/messages/forms.en.json"));
 }
 
 #[cfg(unix)]
