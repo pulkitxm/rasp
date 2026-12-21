@@ -125,7 +125,7 @@ fn encodings(root: &Path) {
     write(
         root,
         "src/latin1.ts",
-        b"export const caf\xe9 = '\xe9t\xe9';\n",
+        b"export const name\xe9 = '\xe9t\xe9';\n",
     );
     write(root, "src/latin1.py", b"name = '\xff\xfe broken'\n");
     let mut utf16 = vec![0xff, 0xfe];
@@ -503,7 +503,7 @@ fn every_command_survives_every_hostile_tree() {
     for command in COMMANDS {
         _ = write!(matrix, "{:<width$}", command.name);
     }
-    matrix.push('\n');
+    matrix.push_str("time\n");
     for case in cases() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("tree");
@@ -513,6 +513,7 @@ fn every_command_survives_every_hostile_tree() {
         (case.build)(&root);
         let before = snapshot(&root);
         _ = write!(matrix, "{:<14}", case.name);
+        let started = Instant::now();
         for command in COMMANDS {
             let run = run(&root, &home, command);
             let problems = verdict(&case, command, &before, &root, &run);
@@ -530,7 +531,7 @@ fn every_command_survives_every_hostile_tree() {
                 );
             }
         }
-        matrix.push('\n');
+        _ = writeln!(matrix, "{:.0}s", started.elapsed().as_secs_f64());
         restore(&root);
     }
     println!("{matrix}");
