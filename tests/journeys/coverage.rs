@@ -204,3 +204,85 @@ fn a_pull_request_gets_one_check_run_with_every_finding_annotated() {
         "{refused}"
     );
 }
+
+const RELEASE_TASKS: &str = r#"[tasks.stamp]
+run = "printf '%s|%s|%s|%s\n' \"$RASP_TASK\" \"$RASP_TASK_ID\" \"$CHANNEL\" \"$(basename \"$PWD\")\" > stamp.txt"
+cwd = "tools"
+env = { CHANNEL = "beta" }
+inputs = ["tools/VERSION"]
+outputs = ["tools/stamp.txt"]
+pass_env = ["RELEASE_TRAIN"]
+
+[tasks.pack]
+run = "printf '%s|%s|%s|%s\n' \"$RASP_PACKAGE\" \"$RASP_TASK_ID\" \"$(basename \"$RASP_PACKAGE_DIR\")\" \"$(basename \"$RASP_ROOT\")\" > packed.txt"
+workspaces = true
+cache = false
+
+[pipelines.release]
+tasks = ["stamp", "pack"]
+"#;
+
+#[test]
+fn a_monorepo_release_pipeline_gives_each_task_its_env_dir_and_cache_rules() {
+    let cache = tempfile::tempdir().unwrap();
+    let mono = Journey::cached(
+        &[
+            (
+                "package.json",
+                "{\"name\":\"shop\",\"private\":true,\"workspaces\":[\"packages/*\"]}\n",
+            ),
+            (
+                "packages/ui/package.json",
+                "{\"name\":\"@shop/ui\",\"version\":\"1.0.0\"}\n",
+            ),
+            (
+                "packages/core/package.json",
+                "{\"name\":\"@shop/core\",\"version\":\"1.0.0\"}\n",
+            ),
+            ("tools/VERSION", "v1\n"),
+            ("rasp.toml", RELEASE_TASKS),
+        ],
+        cache.path(),
+    );
+    let train_a = [("RELEASE_TRAIN", "a")];
+
+    let first = mono.rasp_with(&["run", "release"], &train_a, 0);
+    assert!(
+        first.contains("✓ pipeline release: 3 passed (0 cached), 0 failed, 0 skipped"),
+        "{first}"
+    );
+    assert_eq!(mono.read("tools/stamp.txt"), "stamp|stamp|beta|tools\n");
+    assert_eq!(
+        mono.read("packages/ui/packed.txt"),
+        "@shop/ui|pack#@shop/ui|ui|repo\n"
+    );
+    assert_eq!(
+        mono.read("packages/core/packed.txt"),
+        "@shop/core|pack#@shop/core|core|repo\n"
+    );
+
+    let again = mono.rasp_with(&["run", "release"], &train_a, 0);
+    assert!(again.contains("✓ stamp cached"), "{again}");
+    assert!(
+        again.contains("3 passed (1 cached)"),
+        "cache = false must rerun pack in every package:\n{again}"
+    );
+
+    let new_train = mono.rasp_with(&["run", "release"], &[("RELEASE_TRAIN", "b")], 0);
+    assert!(
+        new_train.contains("3 passed (0 cached)"),
+        "a pass_env variable that changed must rerun stamp:\n{new_train}"
+    );
+
+    mono.write(
+        "rasp.toml",
+        &format!(
+            "{RELEASE_TASKS}\n[tasks.bad]\nrun = \"true\"\ncwd = \"tools\"\nworkspaces = true\n"
+        ),
+    );
+    let refused = mono.rasp(&["run", "bad"], 2);
+    assert!(
+        refused.contains("rasp: task `bad` sets both `cwd` (tools) and `workspaces`; workspace tasks run in each package"),
+        "{refused}"
+    );
+}
