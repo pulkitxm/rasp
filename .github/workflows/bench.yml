@@ -131,7 +131,7 @@ jobs:
     name: ${{ matrix.repo }}
     needs: [plan, build, tools]
     runs-on: ubuntu-latest
-    timeout-minutes: 330
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       max-parallel: 20
@@ -164,6 +164,7 @@ jobs:
           [ -x /usr/bin/time ] || { sudo apt-get update && sudo apt-get install -y time; }
           echo "slug=${REPO//\//__}" >> "$GITHUB_OUTPUT"
       - name: Benchmark
+        timeout-minutes: 90
         env:
           REPO: ${{ matrix.repo }}
           RASP_BIN: ${{ runner.temp }}/rasp/rasp
@@ -193,7 +194,7 @@ jobs:
           EOF
       - name: Inventory, findings and stability
         if: ${{ !cancelled() }}
-        timeout-minutes: 150
+        timeout-minutes: 60
         env:
           REPO: ${{ matrix.repo }}
           RASP_BIN: ${{ runner.temp }}/rasp/rasp

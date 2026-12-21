@@ -18,6 +18,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 run = importlib.import_module("run")
 
 TIMEOUT_S = int(os.environ.get("RASP_SWEEP_TIMEOUT", "600"))
+BUDGET_S = int(os.environ.get("RASP_SWEEP_BUDGET", "2700"))
+DEADLINE = [float("inf")]
+
+
+def time_left():
+    return max(0, min(TIMEOUT_S, DEADLINE[0] - time.monotonic()))
+
+
+SKIPPED = {"skipped": "repo budget"}
 HIGH_MEMORY_MB = 2048
 TAIL = 1500
 PR_SET_CHILD_SUBREAPER = 36
@@ -333,6 +342,9 @@ def reap(pids):
 
 
 def execute(args, cwd, env, track_orphans):
+    limit = time_left()
+    if limit <= 0:
+        return None
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         start = time.perf_counter()
         child = subprocess.Popen(
@@ -353,7 +365,7 @@ def execute(args, cwd, env, track_orphans):
             except OSError:
                 pass
 
-        timer = threading.Timer(TIMEOUT_S, expire)
+        timer = threading.Timer(limit, expire)
         timer.start()
         _, status, usage = os.wait4(child.pid, 0)
         timer.cancel()
@@ -378,7 +390,8 @@ def execute(args, cwd, env, track_orphans):
         "exit": child.returncode,
         "seconds": round(seconds, 3),
         "peak_rss_mb": round(usage.ru_maxrss / divisor, 1),
-        "timed_out": fired.is_set(),
+        "timed_out": fired.is_set() and limit >= TIMEOUT_S,
+        "stopped_by_budget": fired.is_set() and limit < TIMEOUT_S,
         "orphans": orphans,
         "stdout": stdout,
         "stderr": stderr,
@@ -413,6 +426,10 @@ def unformattable(name, result, root=None):
 
 
 def outcome(name, result, root=None):
+    if result is None:
+        return dict(SKIPPED)
+    if result["stopped_by_budget"]:
+        return {"stopped_by_budget": True, "seconds": result["seconds"]}
     classes = []
     failed_files = unformattable(name, result, root)
     if result["timed_out"]:
@@ -536,6 +553,14 @@ def chunks(files, size=400):
         yield files[start : start + size]
 
 
+def usable(result):
+    return (
+        result is not None
+        and not result["timed_out"]
+        and not result["stopped_by_budget"]
+    )
+
+
 def stability(path, rasp, env, track):
     commands, findings = {}, {}
     for name, args in STABILITY.items():
@@ -543,7 +568,7 @@ def stability(path, rasp, env, track):
         commands[name] = outcome(name, result, path)
         data = (
             parse_json(result["stdout"])
-            if name in ("check", "lint", "deadcode")
+            if usable(result) and name in ("check", "lint", "deadcode")
             else None
         )
         if name == "check":
@@ -553,48 +578,69 @@ def stability(path, rasp, env, track):
         elif name == "deadcode":
             findings["deadcode"] = (
                 None
-                if "nothing to analyze" in result["stderr"]
+                if not usable(result) or "nothing to analyze" in result["stderr"]
                 else deadcode_kinds(data)
             )
-        if name in REPEATED:
+        if name in REPEATED and usable(result):
             fresh = Path(tempfile.mkdtemp(prefix="rasp-sweep-cache-"))
             again = execute(
                 [rasp, *args], path, {**env, "RASP_CACHE_DIR": str(fresh)}, track
             )
             shutil.rmtree(fresh, ignore_errors=True)
             commands[f"{name} (second run)"] = outcome(name, again, path)
-            first, second = normalized(result["stdout"]), normalized(again["stdout"])
-            commands[name]["deterministic"] = (
-                first == second and result["exit"] == again["exit"]
-            )
-            if first != second:
-                commands[name]["difference"] = list(
-                    difflib.unified_diff(
-                        first.splitlines(), second.splitlines(), n=0, lineterm=""
-                    )
-                )[2:12]
+            if usable(again):
+                first, second = (
+                    normalized(result["stdout"]),
+                    normalized(again["stdout"]),
+                )
+                commands[name]["deterministic"] = (
+                    first == second and result["exit"] == again["exit"]
+                )
+                if first != second:
+                    commands[name]["difference"] = list(
+                        difflib.unified_diff(
+                            first.splitlines(), second.splitlines(), n=0, lineterm=""
+                        )
+                    )[2:12]
         restore(path)
     return commands, findings
 
 
 def idempotence(path, rasp, env, track, commands):
+    skipped = {
+        "files": None,
+        "rewritten": None,
+        "second_run_rewrote": [],
+        "check_after_fmt_exit": None,
+        "idempotent": None,
+    }
+    if (
+        "classes" in commands["fmt --check"]
+        and "timeout" in commands["fmt --check"]["classes"]
+    ):
+        return {**skipped, "skipped": "fmt --check timed out"}
     restore(path)
     head = git(path, "rev-parse", "HEAD^{tree}").strip()
-    first = execute([rasp, "fmt", "."], path, env, track)
-    commands["fmt"] = outcome("fmt", first, path)
-    after_first = snapshot(path)
-    second = execute([rasp, "fmt", "."], path, env, track)
-    commands["fmt (second run)"] = outcome("fmt (second run)", second, path)
-    after_second = snapshot(path)
-    check = execute([rasp, "fmt", "--check", "."], path, env, track)
-    commands["fmt --check (after fmt)"] = outcome(
-        "fmt --check (after fmt)", check, path
-    )
+    runs = {}
+    for name, args in (
+        ("fmt", ["fmt", "."]),
+        ("fmt (second run)", ["fmt", "."]),
+        ("fmt --check (after fmt)", ["fmt", "--check", "."]),
+    ):
+        runs[name] = execute([rasp, *args], path, env, track)
+        commands[name] = outcome(name, runs[name], path)
+        if not usable(runs[name]):
+            restore(path)
+            return {**skipped, "skipped": f"{name} did not finish"}
+        runs[f"{name} tree"] = (
+            snapshot(path) if name != "fmt --check (after fmt)" else None
+        )
+    first, check = runs["fmt"], runs["fmt --check (after fmt)"]
     scanned = re.search(
         r"Scanned ([\d,]+) files?", run.ANSI.sub("", first["stderr"] + first["stdout"])
     )
-    rewritten = changed(path, head, after_first)
-    unstable = changed(path, after_first, after_second)
+    rewritten = changed(path, head, runs["fmt tree"])
+    unstable = changed(path, runs["fmt tree"], runs["fmt (second run) tree"])
     restore(path)
     return {
         "files": int(scanned.group(1).replace(",", "")) if scanned else None,
@@ -615,7 +661,7 @@ def parity_run(path, files, reference, rasp, env):
             cwd=path,
             capture_output=True,
             text=True,
-            timeout=TIMEOUT_S,
+            timeout=time_left() or 1,
             check=False,
         )
         failures += proc.returncode != 0
@@ -627,7 +673,7 @@ def parity_run(path, files, reference, rasp, env):
             cwd=path,
             env=env,
             capture_output=True,
-            timeout=TIMEOUT_S,
+            timeout=time_left() or 1,
             check=False,
         )
     rasp_tree = snapshot(path)
@@ -646,6 +692,8 @@ def parity_run(path, files, reference, rasp, env):
 def parity(path, rasp, env, configs):
     out = {}
     if configs.get("prettier") and run.JS_BIN.joinpath("prettier").exists():
+        if not time_left():
+            return {"prettier": dict(SKIPPED)}
         packages = run.install_prettier_packages(path, configs["prettier"])
         try:
             files = run.node_files("prettier", path)
@@ -663,6 +711,8 @@ def parity(path, rasp, env, configs):
         finally:
             run.remove_prettier_packages(path)
     if configs.get("ruff") and run.PY_BIN.joinpath("ruff").exists():
+        if not time_left():
+            return {**out, "ruff format": dict(SKIPPED)}
         try:
             files = run.python_files(path)
             if files:
@@ -685,6 +735,14 @@ def failure_classes(result):
             classes.add((kind, name))
         if command.get("deterministic") is False:
             classes.add(("nondeterministic", name))
+    if any(
+        "skipped" in command or command.get("stopped_by_budget")
+        for command in [
+            *result["stability"]["commands"].values(),
+            *result["stability"]["parity"].values(),
+        ]
+    ):
+        classes.add(("repo budget", "sweep"))
     if result["stability"]["idempotence"]["idempotent"] is False:
         classes.add(("non-idempotent", "fmt"))
     for tool, found in result["stability"]["parity"].items():
@@ -700,6 +758,7 @@ def sweep_repo(name, path, meta):
     env.pop("GITHUB_ACTIONS", None)
     env.pop("GITHUB_STEP_SUMMARY", None)
     track = become_subreaper()
+    DEADLINE[0] = time.monotonic() + BUDGET_S
     try:
         restore(path)
         configs = run.config_files(path)
@@ -723,6 +782,7 @@ def sweep_repo(name, path, meta):
             "stability": {
                 "orphans_tracked": track,
                 "timeout_s": TIMEOUT_S,
+                "budget_s": BUDGET_S,
                 "commands": commands,
                 "idempotence": formatted,
                 "parity": parity(path, rasp, env, configs),

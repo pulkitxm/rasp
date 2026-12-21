@@ -1,4 +1,6 @@
+import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -93,6 +95,7 @@ class OutcomeTest(unittest.TestCase):
             "seconds": 1.0,
             "peak_rss_mb": 50.0,
             "timed_out": False,
+            "stopped_by_budget": False,
             "orphans": [],
             "stdout": "",
             "stderr": "",
@@ -180,6 +183,39 @@ class OutcomeTest(unittest.TestCase):
         self.assertEqual(data["unformattable"], {"a/b": ["x.json"]})
         self.assertIn("| panic | `lint` | a/b | 1 |", sweep.markdown(data))
         self.assertIn("a/b (1)", sweep.markdown(data))
+
+
+class BudgetTest(unittest.TestCase):
+    def setUp(self):
+        self.saved = sweep.TIMEOUT_S, sweep.DEADLINE[0]
+
+    def tearDown(self):
+        sweep.TIMEOUT_S, sweep.DEADLINE[0] = self.saved
+
+    def run_shell(self, script):
+        with tempfile.TemporaryDirectory() as root:
+            marker = Path(root, "alive")
+            command = ["sh", "-c", script.replace("MARKER", str(marker))]
+            result = sweep.execute(command, root, dict(os.environ), track_orphans=False)
+            time.sleep(1.5)
+            return result, marker.exists()
+
+    def test_a_command_over_its_limit_is_a_timeout_and_its_group_is_killed(self):
+        sweep.TIMEOUT_S = 1
+        sweep.DEADLINE[0] = float("inf")
+        result, survived = self.run_shell("(sleep 1.2; touch MARKER) & sleep 30")
+        self.assertTrue(result["timed_out"])
+        self.assertFalse(survived)
+        self.assertEqual(sweep.outcome("files", result)["classes"], ["timeout"])
+
+    def test_the_repo_budget_stops_a_command_and_skips_the_rest(self):
+        sweep.TIMEOUT_S = 600
+        sweep.DEADLINE[0] = time.monotonic() + 1
+        result, _ = self.run_shell("sleep 30")
+        self.assertTrue(result["stopped_by_budget"])
+        self.assertNotIn("classes", sweep.outcome("files", result))
+        self.assertIsNone(sweep.execute(["true"], ".", dict(os.environ), False))
+        self.assertEqual(sweep.outcome("files", None), {"skipped": "repo budget"})
 
 
 class MissingTest(unittest.TestCase):
