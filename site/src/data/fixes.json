@@ -1,9 +1,7 @@
 {
   "fixes": [
     {
-      "prs": [
-        295
-      ],
+      "prs": [295],
       "open": true,
       "before": "rasp lint ran actionlint once over all workflows, and actionlint reports a broken local action at only one of the workflows that use it, a different one from run to run",
       "after": "each workflow is linted on its own, so the report names every workflow that uses the action and is the same on every run"
