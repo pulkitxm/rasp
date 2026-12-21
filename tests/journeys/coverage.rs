@@ -1468,3 +1468,270 @@ fn shell_and_java_formatter_settings_reach_shfmt_and_google_java_format() {
         );
     }
 }
+
+const NEXT_INTL: &str = "{\"name\":\"shop\",\"dependencies\":{\"next-intl\":\"3.0.0\"}}\n";
+
+#[test]
+fn a_product_team_scopes_i18n_checks_to_its_locales_keys_and_code() {
+    let app = Journey::new(&[
+        ("package.json", NEXT_INTL),
+        (
+            "messages/en.json",
+            "{\"brand\": {\"name\": \"Acme Cloud\"}, \"home\": {\"title\": \"Welcome\", \"Bad_Key\": \"Oops\"}, \"cli\": {\"usage\": \"Run it\"}}\n",
+        ),
+        (
+            "messages/de.json",
+            "{\"brand\": {\"name\": \"Acme Cloud\"}, \"home\": {\"title\": \"Willkommen\", \"Bad_Key\": \"Hoppla\"}, \"cli\": {\"usage\": \"Ausführen\"}}\n",
+        ),
+        (
+            "messages/fr.json",
+            "{\"brand\": {\"name\": \"Acme Cloud\"}}\n",
+        ),
+        ("legacy/messages/en.json", "{\"old\": \"Old\"}\n"),
+        ("legacy/messages/de.json", "{}\n"),
+        (
+            "src/Home.jsx",
+            "import { useTranslations } from \"next-intl\";\nexport function Home() {\n  const t = useTranslations();\n  return <h1>{t(\"home.title\")}{t(\"brand.name\")}{t(\"home.Bad_Key\")}</h1>;\n}\n",
+        ),
+        (
+            "scripts/cli.js",
+            "const t = (k) => k;\nconsole.log(t(\"cli.usage\"));\n",
+        ),
+    ]);
+    let check = |config: &str, code: i32| {
+        app.write("rasp.toml", config);
+        app.rasp(&["i18n", "check"], code)
+    };
+
+    let all = check("", 1);
+    for finding in [
+        "de is missing `old`",
+        "`old` is not used in code",
+        "fr is missing `home.title`",
+        "`brand.name`: translation is identical to the source text",
+    ] {
+        assert!(all.contains(finding), "{finding}:\n{all}");
+    }
+    assert!(
+        !all.contains("key-naming") && !all.contains("`cli.usage` is not used"),
+        "{all}"
+    );
+
+    let german = check("[i18n]\nlocales = [\"de\"]\n", 1);
+    assert!(
+        !german.contains("fr is missing") && !german.contains("\n  fr "),
+        "{german}"
+    );
+    let current = check("[i18n]\nexclude = [\"legacy/**\"]\n", 1);
+    assert!(!current.contains("legacy/"), "{current}");
+    let branded = check("[i18n]\nallow-untranslated-keys = [\"brand.*\"]\n", 1);
+    assert!(
+        !branded.contains("`brand.name`: translation is identical"),
+        "{branded}"
+    );
+    let patterned = check("[i18n]\nkey-pattern = \"^[a-z][A-Za-z0-9.]*$\"\n", 1);
+    assert!(
+        patterned.contains(
+            "key `home.Bad_Key` does not match key-pattern `^[a-z][A-Za-z0-9.]*$`  i18n/key-naming"
+        ),
+        "{patterned}"
+    );
+    let unscanned = check("[i18n.usage]\nenabled = false\n", 1);
+    assert!(!unscanned.contains("is not used in code"), "{unscanned}");
+    let app_only = check("[i18n.usage]\ninclude = [\"src/**\"]\n", 1);
+    assert!(
+        app_only.contains("`cli.usage` is not used in code"),
+        "{app_only}"
+    );
+    let clean = check(
+        "[i18n]\nlocales = [\"de\"]\nexclude = [\"legacy/**\"]\nallow-untranslated-keys = [\"brand.*\"]\n",
+        0,
+    );
+    assert!(clean.contains("100.0%"), "{clean}");
+}
+
+const FORM: &str = "export function Form() {\n  return (\n    <form>\n      <p>Save your changes</p>\n      <p>TODO wire this up</p>\n      <TextField helperText=\"Pick a strong password\" placeholder=\"Password\" />\n    </form>\n  );\n}\n";
+
+#[test]
+fn extracting_hardcoded_jsx_follows_attributes_ignores_and_the_catalog() {
+    let app = Journey::new(&[
+        ("package.json", NEXT_INTL),
+        ("messages/en.json", "{\"home\": {\"title\": \"Welcome\"}}\n"),
+        (
+            "messages/de.json",
+            "{\"home\": {\"title\": \"Willkommen\"}}\n",
+        ),
+        ("src/Form.jsx", FORM),
+        (
+            "src/legacy/Old.jsx",
+            "export function Old() {\n  return <p>Legacy banner text</p>;\n}\n",
+        ),
+    ]);
+    let found = app.rasp(&["i18n", "extract"], 0);
+    assert!(found.contains("4 hardcoded strings in 2 files"), "{found}");
+    assert!(!found.contains("helperText"), "{found}");
+
+    let tuned = "[i18n.extract]\nattributes = [\"helperText\"]\nignore = [\"src/legacy/**\"]\nignore-text = [\"^TODO\"]\n";
+    app.write("rasp.toml", tuned);
+    let found = app.rasp(&["i18n", "extract"], 0);
+    assert!(
+        found.contains("helperText=\"Pick a strong password\"  -> form.pickAStrongPassword"),
+        "{found}"
+    );
+    assert!(
+        !found.contains("Legacy banner") && !found.contains("TODO"),
+        "{found}"
+    );
+    assert!(found.contains("3 hardcoded strings in 1 file"), "{found}");
+
+    app.write(
+        "rasp.toml",
+        &format!("{tuned}catalog = \"messages/forms.en.json\"\n"),
+    );
+    let written = app.rasp(
+        &["i18n", "extract", "--write", "--function", "translate"],
+        0,
+    );
+    assert!(
+        written.contains("added 3 keys to messages/forms.en.json"),
+        "{written}"
+    );
+    let form = app.read("src/Form.jsx");
+    assert!(
+        form.contains("<p>{translate(\"form.saveYourChanges\")}</p>"),
+        "{form}"
+    );
+    assert!(
+        form.contains("helperText={translate(\"form.pickAStrongPassword\")}"),
+        "{form}"
+    );
+    assert!(form.contains("<p>TODO wire this up</p>"), "{form}");
+    let catalog: Value = serde_json::from_str(&app.read("messages/forms.en.json")).unwrap();
+    assert_eq!(catalog["form"]["password"], "Password", "{catalog}");
+    assert_eq!(
+        app.read("messages/en.json"),
+        "{\"home\": {\"title\": \"Welcome\"}}\n"
+    );
+
+    app.write(
+        "src/Banner.jsx",
+        "export function Banner() {\n  return <p>Free shipping today</p>;\n}\n",
+    );
+    let flagged = app.rasp(
+        &[
+            "i18n",
+            "extract",
+            "--write",
+            "--catalog",
+            "messages/banner.en.json",
+        ],
+        0,
+    );
+    assert!(
+        flagged.contains("added 1 key to messages/banner.en.json"),
+        "{flagged}"
+    );
+    assert!(
+        app.read("messages/banner.en.json")
+            .contains("\"freeShippingToday\": \"Free shipping today\"")
+    );
+    assert!(
+        !app.read("messages/forms.en.json")
+            .contains("freeShippingToday")
+    );
+}
+
+const CATALOG: &str = "{\"sourceLanguage\":\"en\",\"strings\":{\
+\"Cancel\":{\"localizations\":{\"fr\":{\"stringUnit\":{\"state\":\"translated\",\"value\":\"Annuler\"}}}},\
+\"Done\":{\"localizations\":{\"fr\":{\"stringUnit\":{\"state\":\"needs_review\",\"value\":\"Fini\"}}}},\
+\"Leave the workspace\":{\"localizations\":{\"fr\":{\"stringUnit\":{\"state\":\"translated\",\"value\":\"Leave the workspace\"}}}},\
+\"Settings\":{},\"Workspace\":{}},\"version\":\"1.0\"}\n";
+
+const SCRIPT_AGENT: &str = "n=$(ls prompts 2>/dev/null | wc -l | tr -d ' ')\nmkdir -p prompts\ncat > \"prompts/$n.txt\"\nprintf '%s\\n' '```json' '{\"fr\": {\"Localizable:Done\": \"Terminé\", \"Localizable:Leave the workspace\": \"Quitter l’espace\", \"Localizable:Settings\": \"Réglages\", \"Localizable:Workspace\": \"Workspace\"}}' '```'\n";
+
+#[cfg(unix)]
+#[test]
+fn translating_through_a_script_agent_batches_and_filters_keys_on_unix_where_the_agent_is_a_shell_script()
+ {
+    let app = Journey::new(&[
+        ("Localizable.xcstrings", CATALOG),
+        ("agent.sh", SCRIPT_AGENT),
+        (
+            "glossary.txt",
+            "Workspace = keep in English\n# not a term\nSettings: use Réglages\n",
+        ),
+    ]);
+    let agents = "[i18n.translate.agents.fake]\ncommand = [\"sh\", \"agent.sh\"]\nstdin = true\n\n[i18n.translate.agents.other]\ncommand = [\"sh\", \"agent.sh\"]\n";
+    let translate = |settings: &str, flags: &[&str]| {
+        app.write(
+            "rasp.toml",
+            &format!("[i18n.translate]\n{settings}\n{agents}"),
+        );
+        app.write("Localizable.xcstrings", CATALOG);
+        drop(std::fs::remove_dir_all(app.root.join("prompts")));
+        let args: Vec<&str> = ["i18n", "translate", "--yes"]
+            .iter()
+            .chain(flags)
+            .copied()
+            .collect();
+        let out = app.rasp(&args, 0);
+        let prompts = std::fs::read_dir(app.root.join("prompts")).map_or(0, Iterator::count);
+        (out, prompts)
+    };
+
+    app.write("rasp.toml", agents);
+    let listed = app.rasp(&["i18n", "translate", "--list-agents"], 0);
+    assert!(
+        listed.lines().any(|line| line.starts_with("fake  ")),
+        "{listed}"
+    );
+    assert!(
+        listed.lines().any(|line| line.starts_with("other  ")),
+        "{listed}"
+    );
+
+    let (out, prompts) = translate("agent = \"fake\"\nglossary-file = \"glossary.txt\"", &[]);
+    assert!(out.contains("asking fake for 3 keys (1/1)"), "{out}");
+    assert!(out.contains("wrote 3 translations in 1 file"), "{out}");
+    assert_eq!(prompts, 1);
+    let prompt = app.read("prompts/0.txt");
+    assert!(
+        prompt.contains("- Workspace: keep in English")
+            && prompt.contains("- Settings: use Réglages"),
+        "{prompt}"
+    );
+    assert!(
+        !prompt.contains("not a term") && !prompt.contains("Leave the workspace"),
+        "{prompt}"
+    );
+    assert!(prompt.contains("\"reason\": \"fuzzy\""), "{prompt}");
+
+    let (out, _) = translate("agent = \"fake\"", &["--skip-fuzzy"]);
+    assert!(out.contains("asking fake for 2 keys"), "{out}");
+    assert!(
+        app.read("Localizable.xcstrings")
+            .contains("\"value\" : \"Fini\"")
+    );
+    let (out, _) = translate("agent = \"fake\"", &["--include-untranslated"]);
+    assert!(out.contains("asking fake for 4 keys"), "{out}");
+    assert!(
+        app.read("Localizable.xcstrings")
+            .contains("Quitter l’espace")
+    );
+
+    let (out, prompts) = translate("agent = \"fake\"\nbatch-size = 1", &[]);
+    assert!(out.contains("asking fake for 1 key (3/3)"), "{out}");
+    assert!(out.contains("wrote 3 translations in 1 file"), "{out}");
+    assert_eq!(prompts, 3);
+    drop(app.rasp(&["i18n", "check", "--no-usage"], 0));
+    let (out, prompts) = translate(
+        "agent = \"fake\"\nbatch-size = 1",
+        &["--agent", "other", "--batch-size", "2"],
+    );
+    assert!(
+        out.contains("asking other for 2 keys (1/2)")
+            && out.contains("asking other for 1 key (2/2)"),
+        "{out}"
+    );
+    assert_eq!(prompts, 2);
+}
