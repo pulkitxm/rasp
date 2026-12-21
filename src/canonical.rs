@@ -28,33 +28,13 @@ impl Canonical {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::Canonical;
 
-    #[test]
-    fn matches_canonicalize_for_files_dirs_and_symlinks() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        std::fs::create_dir_all(root.join("a/b")).unwrap();
-        std::fs::write(root.join("a/b/one.py"), "").unwrap();
-        std::fs::write(root.join("a/two.py"), "").unwrap();
-        let mut paths = vec![
-            root.join("a/b/one.py"),
-            root.join("a/./b/one.py"),
-            root.join("a/b/../two.py"),
-            root.join("a/b"),
-            root.join("a/b/.."),
-            root.join("a/two.py"),
-        ];
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink(root.join("a/b"), root.join("link")).unwrap();
-            std::os::unix::fs::symlink(root.join("a/two.py"), root.join("a/b/alias.py")).unwrap();
-            paths.push(root.join("link/one.py"));
-            paths.push(root.join("link"));
-            paths.push(root.join("a/b/alias.py"));
-        }
+    fn assert_matches(paths: &[PathBuf]) {
         let mut canonical = Canonical::default();
-        for path in &paths {
+        for path in paths {
             assert_eq!(
                 canonical.path(path).unwrap(),
                 path.canonicalize().unwrap(),
@@ -62,9 +42,51 @@ mod tests {
                 path.display()
             );
         }
+    }
+
+    fn tree() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("a/b")).unwrap();
+        std::fs::write(dir.path().join("a/b/one.py"), "").unwrap();
+        std::fs::write(dir.path().join("a/two.py"), "").unwrap();
+        dir
+    }
+
+    #[test]
+    fn matches_canonicalize_for_files_and_dirs() {
+        let dir = tree();
+        let root = dir.path();
+        assert_matches(&[
+            root.join("a/b/one.py"),
+            root.join("a/./b/one.py"),
+            root.join("a/b/../two.py"),
+            root.join("a/b"),
+            root.join("a/b/.."),
+            root.join("a/two.py"),
+        ]);
         assert_eq!(
-            canonical.path(&root.join("a/missing.py")).unwrap_err().kind(),
+            Canonical::default()
+                .path(&root.join("a/missing.py"))
+                .unwrap_err()
+                .kind(),
             std::io::ErrorKind::NotFound
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn matches_canonicalize_through_symlinks() {
+        let dir = tree();
+        let root = dir.path();
+        let link = |target: &str, at: &str| {
+            std::os::unix::fs::symlink(root.join(target), root.join(at)).unwrap();
+        };
+        link("a/b", "link");
+        link("a/two.py", "a/b/alias.py");
+        let paths: Vec<PathBuf> = ["link/one.py", "link", "a/b/alias.py"]
+            .iter()
+            .map(|path| root.join(path))
+            .collect();
+        assert_matches(&paths);
     }
 }
