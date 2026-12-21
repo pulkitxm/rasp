@@ -425,7 +425,7 @@ fn attribute(stderr: &str, relative: &[String], paths: &[&Path]) -> Option<HashM
         .collect();
     let mut errors: HashMap<usize, String> = HashMap::new();
     let mut current = None;
-    for line in stderr.lines() {
+    for line in stderr.split_inclusive('\n') {
         let owner = line
             .split_once(':')
             .and_then(|(file, rest)| Some((*index.get(file)?, rest)));
@@ -436,11 +436,7 @@ fn attribute(stderr: &str, relative: &[String], paths: &[&Path]) -> Option<HashM
             (None, None) => return None,
         };
         current = Some(at);
-        let block = errors.entry(at).or_default();
-        if !block.is_empty() {
-            block.push('\n');
-        }
-        block.push_str(&text);
+        errors.entry(at).or_default().push_str(&text);
     }
     (!errors.is_empty()).then(|| {
         errors
@@ -696,6 +692,14 @@ mod tests {
             errors.get(&1).map(String::as_str),
             Some(
                 "/repo/a/b/Bad.java:2:11: error: illegal start of expression\n  int x = ;\n          ^\n/repo/a/b/Bad.java:4:2: error: reached end of file while parsing\n}\n ^"
+            )
+        );
+        let windows = stderr.replace('\n', "\r\n");
+        let errors = attribute(&windows, &relative, &[two, bad, good]).unwrap();
+        assert_eq!(
+            errors.get(&0).map(String::as_str),
+            Some(
+                "/repo/a/Two.java:1:33: error: ';' expected\r\nclass Two { int y = 2 }\r\n                     ^"
             )
         );
         assert!(attribute("Exception in thread main\n", &relative, &[two, bad, good]).is_none());
