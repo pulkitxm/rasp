@@ -123,11 +123,13 @@ class OutcomeTest(unittest.TestCase):
     def test_a_file_rasp_cannot_parse_is_not_an_error_exit(self):
         text = self.result(
             exit=2,
-            stdout="formatted a.js  +1 -1\nfailed stream.json  Expected `,` at 1:3\n",
+            stdout="formatted a.js  +1 -1\nfailed stream.json  Expected `,` at 1:3\n"
+            "✗ formatted 1 file, 2 files could not be formatted\n",
+            stderr="error: Failed to parse bad.py:1:7: Simple statements\n",
         )
         record = sweep.outcome("fmt", text)
         self.assertNotIn("classes", record)
-        self.assertEqual(record["unformattable"], ["stream.json"])
+        self.assertEqual(record["unformattable"], ["bad.py", "stream.json"])
         report = self.result(
             exit=2,
             stdout='[{"code": "failed-to-format", "filename": "/r/stream.json"}]',
@@ -136,6 +138,16 @@ class OutcomeTest(unittest.TestCase):
         self.assertEqual(
             sweep.outcome("fmt --check", report)["unformattable"], ["/r/stream.json"]
         )
+        python = self.result(
+            exit=2, stdout='[{"code": "invalid-syntax", "filename": "/r/bad.py"}]'
+        )
+        self.assertEqual(
+            sweep.outcome("fmt --check", python)["unformattable"], ["/r/bad.py"]
+        )
+        other = self.result(
+            exit=2, stdout='[{"code": "unformatted", "filename": "/r/a.py"}]'
+        )
+        self.assertEqual(sweep.outcome("fmt --check", other)["classes"], ["error exit"])
         crash = self.result(
             exit=2, stdout="failed x.json  bad\n", stderr="rasp: cannot read config\n"
         )

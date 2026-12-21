@@ -84,7 +84,7 @@ REPEATED = ("fmt --check", "lint")
 VOLATILE = re.compile(
     r'"(durationMs|duration_ms|elapsed|start_time|threads_count|root|version)"\s*:\s*[^,\n}]+,?|'
     r"\b(Scanned|Checked|Formatted|Linted)\b[^\n]*\bin [\d.]+ ?m?s\b|"
-    r"\d+(\.\d+)?\s?m?s\b",
+    r"\d+(\.\d+)?\s?m?s\b|/tmp/\.tmp\w+",
 )
 
 CONFIGS = {
@@ -433,30 +433,37 @@ def execute(args, cwd, env, track_orphans):
 
 
 FAILED_FILE = re.compile(r"^failed (\S.*?)  ", re.MULTILINE)
-FILE_ERROR = re.compile(r"^error: \S.*?: ")
+PARSE_FAILED = re.compile(r"^error: Failed to parse (\S+?):\d+", re.MULTILINE)
+COULD_NOT_FORMAT = re.compile(r"\b\d+ files? could not be formatted")
+PER_FILE_CODES = {"failed-to-format", "invalid-syntax"}
 
 
 def unformattable(name, result, root=None):
-    if not name.startswith("fmt") or result["exit"] != 2:
+    if (
+        not name.startswith("fmt")
+        or result["exit"] != 2
+        or "panicked at" in result["stderr"]
+    ):
         return None
-    files = FAILED_FILE.findall(run.ANSI.sub("", result["stdout"]))
-    data = parse_json(result["stdout"])
-    if isinstance(data, list):
+    stdout = run.ANSI.sub("", result["stdout"])
+    stderr = run.ANSI.sub("", result["stderr"])
+    data = parse_json(stdout)
+    if isinstance(data, list) and data:
+        codes = {item.get("code") for item in data if isinstance(item, dict)}
+        if not codes & PER_FILE_CODES:
+            return None
         files = [
             item.get("filename")
             for item in data
-            if isinstance(item, dict) and item.get("code") == "failed-to-format"
+            if isinstance(item, dict) and item.get("code") in PER_FILE_CODES
         ]
-    other = [
-        line
-        for line in run.ANSI.sub("", result["stderr"]).splitlines()
-        if line.strip()
-        and not FILE_ERROR.match(line)
-        and not line.startswith("warning:")
-    ]
+    elif COULD_NOT_FORMAT.search(stdout + stderr):
+        files = FAILED_FILE.findall(stdout) + PARSE_FAILED.findall(stderr)
+    else:
+        return None
     if root:
         files = [os.path.relpath(f, root) if os.path.isabs(f) else f for f in files]
-    return sorted(set(files)) if files and not other else None
+    return sorted(set(filter(None, files))) or ["(not listed)"]
 
 
 def outcome(name, result, root=None):
