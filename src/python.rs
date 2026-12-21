@@ -66,10 +66,32 @@ pub(crate) struct Invocation {
     pub(crate) standalone: bool,
 }
 
+static MAPPED_EXTENSIONS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+
 pub(crate) fn is_python(path: &Path) -> bool {
     path.extension()
         .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| matches!(ext, "py" | "pyi" | "ipynb"))
+        .is_some_and(|ext| {
+            matches!(ext, "py" | "pyi" | "ipynb")
+                || MAPPED_EXTENSIONS
+                    .get()
+                    .is_some_and(|mapped| mapped.iter().any(|known| known == ext))
+        })
+}
+
+fn mapped_extensions(sub: &clap::ArgMatches) -> Vec<String> {
+    sub.get_raw("extension")
+        .into_iter()
+        .flatten()
+        .flat_map(|value| {
+            value
+                .to_string_lossy()
+                .split(',')
+                .filter_map(|pair| pair.split_once(':'))
+                .map(|(ext, _)| ext.trim().trim_start_matches('.').to_owned())
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 pub(crate) fn overrides(config: &Config, root: &Path, targets: &[PathBuf]) -> Result<Vec<String>> {
@@ -531,6 +553,9 @@ pub(crate) fn parse(
             Some(ValueSource::CommandLine | ValueSource::EnvVariable)
         )
     };
+    if explicit("extension") {
+        drop(MAPPED_EXTENSIONS.set(mapped_extensions(sub)));
+    }
     let flag = |id: &str| explicit(id) && sub.get_flag(id);
     let fix = mode == Mode::Check && (flag("fix") || flag("fix_only"));
     let check = mode == Mode::Format && flag("check");
@@ -614,19 +639,25 @@ fn selection_args(sub: &clap::ArgMatches, files: &[PathBuf]) -> Vec<OsString> {
     args
 }
 
+impl Invocation {
+    pub(crate) fn with_args(&self, user_args: &[OsString]) -> Result<Self, clap::Error> {
+        parse(self.mode, user_args, &self.overrides)
+    }
+}
+
 pub(crate) fn run(invocation: Invocation) -> Result<u8> {
     if invocation.notebook_stdout && std::env::var_os(CHILD).is_none() {
         return relay(invocation.mode, &invocation.user_args);
     }
-    if cfg!(windows)
-        && invocation.mode == Mode::Format
-        && !invocation.stdin
-        && std::env::var_os(CHILD).is_none()
-    {
+    if cfg!(windows) && invocation.mode == Mode::Format && !invocation.stdin {
         let captured = crate::ruff_capture::run_captured(&invocation, false)?;
         captured.print(false)?;
         return Ok(captured.code);
     }
+    run_here(invocation)
+}
+
+pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
     let before = notebooks(&invocation)?;
     let status = code(match invocation.mode {
         Mode::Format => crate::fmt::on_large_stacks(|| ruff::run(invocation.args))??,
@@ -674,7 +705,12 @@ fn hash(bytes: &[u8]) -> u64 {
 }
 
 fn notebooks(invocation: &Invocation) -> Result<Vec<(PathBuf, u64)>> {
-    if !invocation.writes {
+    let plain_files = !invocation.files.is_empty()
+        && invocation
+            .files
+            .iter()
+            .all(|file| file.extension().is_none_or(|ext| ext != "ipynb") && file.is_file());
+    if !invocation.writes || plain_files {
         return Ok(Vec::new());
     }
     let paths: Vec<PathBuf> =

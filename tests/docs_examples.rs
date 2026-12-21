@@ -1,14 +1,17 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::thread::JoinHandle;
 
 use regex::Regex;
 use serde::Deserialize;
 
 const EXAMPLES: &str = "tests/fixtures/docs";
 const GUIDES: &str = "site/src/data/guides";
+const PAGES: &str = "site/src/pages";
 const DEBUG_BUILD_ONLY: &str = "warning: Detected debug build without --no-cache.";
 
 #[derive(Deserialize)]
@@ -16,7 +19,74 @@ const DEBUG_BUILD_ONLY: &str = "warning: Detected debug build without --no-cache
 struct Example {
     #[serde(default)]
     os: Vec<String>,
+    #[serde(default)]
+    env: BTreeMap<String, String>,
+    serve: Option<Serve>,
     step: Vec<Step>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Serve {
+    dir: String,
+    #[serde(rename = "as")]
+    shown_as: String,
+}
+
+struct Host {
+    server: Arc<tiny_http::Server>,
+    url: String,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Host {
+    fn start(dir: PathBuf) -> Self {
+        let server = Arc::new(tiny_http::Server::http("127.0.0.1:0").unwrap());
+        let url = format!(
+            "http://127.0.0.1:{}",
+            server.server_addr().to_ip().unwrap().port()
+        );
+        let thread = {
+            let server = Arc::clone(&server);
+            std::thread::spawn(move || {
+                for request in server.incoming_requests() {
+                    let file = dir.join(request.url().trim_start_matches('/'));
+                    let response = std::fs::read(file).map_or_else(
+                        |_| tiny_http::Response::from_data(Vec::new()).with_status_code(404),
+                        tiny_http::Response::from_data,
+                    );
+                    drop(request.respond(response));
+                }
+            })
+        };
+        Self {
+            server,
+            url,
+            thread: Some(thread),
+        }
+    }
+}
+
+impl Drop for Host {
+    fn drop(&mut self) {
+        self.server.unblock();
+        if let Some(thread) = self.thread.take() {
+            thread.join().unwrap();
+        }
+    }
+}
+
+fn point_at(dir: &Path, from: &str, to: &str) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            point_at(&path, from, to);
+        } else if let Ok(text) = std::fs::read_to_string(&path)
+            && text.contains(from)
+        {
+            std::fs::write(&path, text.replace(from, to)).unwrap();
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -38,6 +108,8 @@ struct Step {
     show: Show,
     #[serde(default)]
     echo: bool,
+    #[serde(default, rename = "show-cd")]
+    show_cd: bool,
     #[serde(default)]
     keep: Vec<String>,
     head: Option<usize>,
@@ -76,6 +148,17 @@ fn examples() -> Vec<String> {
     names
 }
 
+fn pages(dir: &Path, found: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            pages(&path, found);
+        } else if path.extension().is_some_and(|ext| ext == "astro") {
+            found.push(path);
+        }
+    }
+}
+
 fn copy_tree(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     let Ok(entries) = std::fs::read_dir(from) else {
@@ -109,7 +192,13 @@ fn git(dir: &Path, temp: &Path, args: &[String]) {
     );
 }
 
-fn command(step: &Step, dir: &Path, home: &Path, temp: &Path) -> Command {
+fn command(
+    step: &Step,
+    env: &BTreeMap<String, String>,
+    dir: &Path,
+    home: &Path,
+    temp: &Path,
+) -> Command {
     let binary = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
     let mut path = vec![binary.parent().unwrap().to_path_buf()];
     path.extend(
@@ -133,6 +222,7 @@ fn command(step: &Step, dir: &Path, home: &Path, temp: &Path) -> Command {
         .env_remove("RASP_OFFLINE")
         .env_remove("RASP_CACHE_DIR")
         .env_remove("RASP_NO_CACHE")
+        .envs(env)
         .stdin(Stdio::null());
     command
 }
@@ -169,6 +259,11 @@ fn display(text: &str, home: &Path) -> String {
     for base in bases {
         text = text.replace(&base, "/home/you");
     }
+    let text = Regex::new(r#"/home/you\\[^\s`'"]*"#)
+        .unwrap()
+        .replace_all(&text, |found: &regex::Captures<'_>| {
+            found[0].replace('\\', "/")
+        });
     let mut shown = String::new();
     for line in text
         .lines()
@@ -192,6 +287,9 @@ fn shape(step: &Step, text: &str) -> String {
     }
     let mut shown = String::new();
     if step.echo {
+        if step.show_cd {
+            _ = writeln!(shown, "$ cd {}", step.dir);
+        }
         _ = writeln!(shown, "$ rasp {}", step.rasp.join(" "));
     }
     for line in lines {
@@ -209,6 +307,11 @@ fn run(name: &str, example: &Example) -> String {
     let temp = tempfile::tempdir().unwrap();
     let home = temp.path().join("home").join("you");
     copy_tree(&root().join(EXAMPLES).join(name).join("files"), &home);
+    let host = example.serve.as_ref().map(|serve| {
+        let host = Host::start(home.join(&serve.dir));
+        point_at(&home, &serve.shown_as, &host.url);
+        (host, serve.shown_as.as_str())
+    });
     let mut shown = String::new();
     for step in &example.step {
         let dir = home.join(&step.dir);
@@ -226,7 +329,7 @@ fn run(name: &str, example: &Example) -> String {
             git(&dir, temp.path(), &step.git);
             continue;
         }
-        let prepared = command(step, &dir, &home, temp.path());
+        let prepared = command(step, &example.env, &dir, &home, temp.path());
         let (code, text) = if step.show == Show::Merged {
             merged(prepared)
         } else {
@@ -239,7 +342,11 @@ fn run(name: &str, example: &Example) -> String {
             step.rasp
         );
         if step.show != Show::Hidden {
-            shown.push_str(&shape(step, &display(&text, &home)));
+            let mut text = display(&text, &home);
+            if let Some((host, shown_as)) = &host {
+                text = text.replace(&host.url, shown_as);
+            }
+            shown.push_str(&shape(step, &text));
         }
     }
     shown
@@ -294,8 +401,13 @@ fn docs_console_examples_match_the_binary() {
 fn every_example_is_imported_by_a_guide_and_every_import_exists() {
     let import = Regex::new(r"tests/fixtures/docs/([a-z0-9-]+)/output\.txt\?raw").unwrap();
     let mut imported = BTreeSet::new();
+    let mut sources = Vec::new();
     for entry in std::fs::read_dir(root().join(GUIDES)).unwrap() {
-        let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+        sources.push(entry.unwrap().path());
+    }
+    pages(&root().join(PAGES), &mut sources);
+    for source in sources {
+        let text = std::fs::read_to_string(source).unwrap();
         for found in import.captures_iter(&text) {
             _ = imported.insert(found[1].to_owned());
         }
@@ -303,6 +415,6 @@ fn every_example_is_imported_by_a_guide_and_every_import_exists() {
     let folders: BTreeSet<String> = examples().into_iter().collect();
     assert_eq!(
         imported, folders,
-        "every folder in {EXAMPLES} must be imported by a guide in {GUIDES}, and every import must name a folder"
+        "every folder in {EXAMPLES} must be imported by a guide in {GUIDES} or a page in {PAGES}, and every import must name a folder"
     );
 }

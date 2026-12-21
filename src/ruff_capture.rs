@@ -3,12 +3,6 @@ use std::io::Write as _;
 use anyhow::Result;
 
 pub(crate) const CHILD: &str = "RASP_RUFF_CHILD";
-const RUFF_ONLY: &str = "RASP_RUFF_ONLY";
-
-pub(crate) fn ruff_only() -> bool {
-    std::env::var_os(RUFF_ONLY).is_some()
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct Tally {
     pub(crate) changed: usize,
@@ -25,18 +19,19 @@ pub(crate) struct Captured {
 
 impl Captured {
     pub(crate) fn print(&self, without_summary: bool) -> Result<()> {
-        let mut out = std::io::stdout().lock();
+        let mut out = std::io::BufWriter::with_capacity(1 << 16, std::io::stdout().lock());
         for line in self.stdout.split_inclusive('\n') {
             if without_summary && summary(line.trim_end()).is_some() {
                 continue;
             }
             out.write_all(line.as_bytes())?;
         }
+        out.flush()?;
         Ok(())
     }
 
     pub(crate) fn print_terse(&self, paths: bool, errors: bool) -> Result<()> {
-        let mut out = std::io::stdout().lock();
+        let mut out = std::io::BufWriter::with_capacity(1 << 16, std::io::stdout().lock());
         let mut err = std::io::stderr().lock();
         for line in self.stdout.lines() {
             if line.trim().is_empty() || summary(line).is_some() {
@@ -50,11 +45,13 @@ impl Captured {
                 }
                 None => {
                     if errors {
+                        out.flush()?;
                         writeln!(err, "error: {line}")?;
                     }
                 }
             }
         }
+        out.flush()?;
         Ok(())
     }
 }
@@ -77,7 +74,6 @@ pub(crate) fn run_captured(
     invocation: &crate::python::Invocation,
     terse: bool,
 ) -> Result<Captured> {
-    let started = std::time::Instant::now();
     let terse = terse && !sets_output_format(&invocation.user_args);
     let mut args = invocation.user_args.clone();
     if terse {
@@ -85,33 +81,61 @@ pub(crate) fn run_captured(
         args.insert(0, "concise".into());
         args.insert(0, "--output-format".into());
     }
-    let mut command = crate::child::rasp()?;
-    _ = command
-        .arg("fmt")
-        .args(&args)
-        .env(CHILD, "1")
-        .env(RUFF_ONLY, "1")
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::inherit());
-    if terse {
-        _ = command.env_remove("CLICOLOR_FORCE").env("NO_COLOR", "1");
-    } else if crate::style::Style::stdout().color {
-        _ = command.env("CLICOLOR_FORCE", "1");
+    if let Some(color) = color(&args, terse) {
+        args.insert(0, color.into());
     }
-    let output = command.output()?;
-    let stdout = crate::slash::tool_text(&String::from_utf8_lossy(&output.stdout)).into_owned();
+    let invocation = invocation.with_args(&args)?;
+    let started = std::time::Instant::now();
+    let (code, stdout) = stdout_of(|| crate::python::run_here(invocation))?;
+    let stdout = crate::slash::tool_text(&String::from_utf8_lossy(&stdout)).into_owned();
     let tally = stdout.lines().rev().find_map(summary);
     Ok(Captured {
-        code: output
-            .status
-            .code()
-            .and_then(|code| u8::try_from(code).ok())
-            .unwrap_or(2),
+        code,
         stdout,
         tally,
         duration: started.elapsed(),
         terse,
     })
+}
+
+fn color(args: &[std::ffi::OsString], terse: bool) -> Option<&'static str> {
+    let chosen = args
+        .iter()
+        .any(|arg| arg.to_str().is_some_and(|text| text.starts_with("--color")));
+    if chosen {
+        None
+    } else if terse {
+        Some("--color=never")
+    } else if crate::style::Style::stdout().color
+        && std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty())
+    {
+        Some("--color=always")
+    } else {
+        None
+    }
+}
+
+fn stdout_of(run: impl FnOnce() -> Result<u8>) -> Result<(u8, Vec<u8>)> {
+    use filedescriptor::{FileDescriptor, Pipe, StdioDescriptor};
+    let Pipe { mut read, write } = Pipe::new()?;
+    let reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut read, &mut bytes).map(|_| bytes)
+    });
+    std::io::stdout().flush()?;
+    let original = FileDescriptor::redirect_stdio(&write, StdioDescriptor::Stdout)?;
+    drop(write);
+    let code = run();
+    let flushed = std::io::stdout().flush();
+    drop(FileDescriptor::redirect_stdio(
+        &original,
+        StdioDescriptor::Stdout,
+    )?);
+    let bytes = reader
+        .join()
+        .map_err(|_| anyhow::anyhow!("cannot read ruff's output"))??;
+    flushed?;
+    Ok((code?, bytes))
 }
 
 fn summary(line: &str) -> Option<Tally> {
