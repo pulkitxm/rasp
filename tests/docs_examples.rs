@@ -183,6 +183,11 @@ fn display(text: &str, home: &Path) -> String {
     for base in bases {
         text = text.replace(&base, "/home/you");
     }
+    let text = Regex::new(r#"/home/you\\[^\s`'"]*"#)
+        .unwrap()
+        .replace_all(&text, |found: &regex::Captures<'_>| {
+            found[0].replace('\\', "/")
+        });
     let mut shown = String::new();
     for line in text
         .lines()
