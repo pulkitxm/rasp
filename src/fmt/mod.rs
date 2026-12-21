@@ -496,6 +496,16 @@ enum FileOutcome {
     Config(ConfigError),
     NotText(String),
     Unparsed(String, Parser),
+    Stopped(String, String),
+}
+
+impl FileOutcome {
+    fn external_error(rel: &str, error: &anyhow::Error) -> Self {
+        error.downcast_ref::<crate::child::Stopped>().map_or_else(
+            || Self::Failed(Failed::external(rel, error)),
+            |stopped| Self::Stopped(rel.to_owned(), stopped.to_string()),
+        )
+    }
 }
 
 pub(crate) fn line_changes(before: &str, after: &str) -> (usize, usize) {
@@ -611,6 +621,10 @@ pub(crate) fn run(
                 report.notes.push(format!(
                     "{path} could not be read as UTF-8 text, so it was left unformatted"
                 ));
+                continue;
+            }
+            FileOutcome::Stopped(path, reason) => {
+                report.notes.push(format!("skipped: {path} ({reason})"));
                 continue;
             }
             FileOutcome::Unparsed(path, parser) => {
@@ -845,7 +859,7 @@ fn external(
             caches.store(tool, pending, &text, &output);
             finish(path, rel, &text, &output, mode)
         }
-        Err(error) => FileOutcome::Failed(Failed::external(rel, &error)),
+        Err(error) => FileOutcome::external_error(rel, &error),
     })
 }
 
@@ -897,13 +911,13 @@ fn format_kotlin(
                     caches.store(crate::tools::Formatter::Ktlint, pending, &text, formatted);
                     finish(path, rel, &text, formatted, mode)
                 }
-                Some(Err(error)) => FileOutcome::Failed(Failed::external(rel, error)),
+                Some(Err(error)) => FileOutcome::external_error(rel, error),
                 None => FileOutcome::Failed(Failed::external(
                     rel,
                     &anyhow::anyhow!("ktlint returned no result"),
                 )),
             },
-            Err(error) => FileOutcome::Failed(Failed::external(rel, error)),
+            Err(error) => FileOutcome::external_error(rel, error),
         };
         outcomes.push((outcome, None));
     }

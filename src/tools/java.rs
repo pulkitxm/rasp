@@ -1,6 +1,5 @@
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
@@ -235,30 +234,18 @@ pub(crate) enum Engine {
     Pmd,
 }
 
-fn run_java(args: &[String], stdin: Option<&str>, dir: &Path) -> Result<Output> {
+fn run_java(
+    args: &[String],
+    stdin: Option<&str>,
+    dir: &Path,
+    limits: crate::child::Limits,
+) -> Result<Output> {
     let java = super::kotlin::java()
         .context("Java linting and the google-java-format jar need Java; install a JDK or set JAVA_HOME or RASP_JAVA")?;
-    let mut child = Command::new(java)
-        .args(args)
-        .current_dir(dir)
-        .stdin(if stdin.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .with_context(|| format!("cannot run {}", java.display()))?;
-    let writer = stdin.zip(child.stdin.take()).map(|(text, mut pipe)| {
-        let text = text.to_owned();
-        std::thread::spawn(move || pipe.write_all(text.as_bytes()))
-    });
-    let output = child.wait_with_output()?;
-    if let Some(writer) = writer {
-        drop(writer.join());
-    }
-    Ok(output)
+    let mut command = Command::new(java);
+    _ = command.args(args).current_dir(dir);
+    crate::child::output(&mut command, stdin, limits)
+        .with_context(|| format!("cannot run {}", java.display()))
 }
 
 fn format_on_jvm(args: &[String], text: &str, dir: &Path) -> Result<Output> {
@@ -276,7 +263,7 @@ fn format_on_jvm(args: &[String], text: &str, dir: &Path) -> Result<Output> {
             .into_owned(),
     );
     command.extend(args.iter().cloned());
-    run_java(&command, Some(text), dir)
+    run_java(&command, Some(text), dir, crate::child::Limits::per_file(1))
 }
 
 pub(crate) fn is_java(name: &str) -> bool {
@@ -333,7 +320,13 @@ pub(crate) fn format(path: &Path, text: &str, options: &JavaFormat) -> Result<St
             .unwrap_or_else(|| Path::new("."));
         format_on_jvm(&args, text, dir)?
     } else {
-        run_tool(&GOOGLE_JAVA_FORMAT, &args, Some(text), path.parent())?
+        run_tool(
+            &GOOGLE_JAVA_FORMAT,
+            &args,
+            Some(text),
+            path.parent(),
+            crate::child::Limits::per_file(1),
+        )?
     };
     if !output.status.success() {
         bail!(
@@ -451,7 +444,12 @@ fn checkstyle(root: &Path, sources: &[String], config: &str, found: &mut Vec<Fou
         config.to_owned(),
     ];
     args.extend(sources.iter().cloned());
-    let output = run_java(&args, None, root)?;
+    let output = run_java(
+        &args,
+        None,
+        root,
+        crate::child::Limits::per_file(sources.len()),
+    )?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     let mut matched = false;
     for line in stdout.lines() {
@@ -510,7 +508,12 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str, found: &mut Vec<Found>) -
         "-d".to_owned(),
         sources.join(","),
     ];
-    let output = run_java(&args, None, root)?;
+    let output = run_java(
+        &args,
+        None,
+        root,
+        crate::child::Limits::per_file(sources.len()),
+    )?;
     let Ok(report) = serde_json::from_slice::<PmdReport>(&output.stdout) else {
         bail!("pmd failed: {}", super::reason(&output));
     };

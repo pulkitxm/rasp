@@ -1,5 +1,4 @@
 use std::collections::BTreeSet;
-use std::io::Write as _;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::OnceLock;
@@ -102,32 +101,18 @@ pub(crate) fn available() -> bool {
     java().is_some()
 }
 
-fn ktlint(args: &[String], stdin: Option<&str>, dir: &Path) -> Result<Output> {
+fn ktlint(
+    args: &[String],
+    stdin: Option<&str>,
+    dir: &Path,
+    limits: crate::child::Limits,
+) -> Result<Output> {
     let java = java().context("ktlint needs Java; install a JDK or set JAVA_HOME or RASP_JAVA")?;
     let jar = KTLINT.binary()?;
-    let mut child = Command::new(java)
-        .arg("-jar")
-        .arg(&jar)
-        .args(args)
-        .current_dir(dir)
-        .stdin(if stdin.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .with_context(|| format!("cannot run {}", java.display()))?;
-    let writer = stdin.zip(child.stdin.take()).map(|(text, mut pipe)| {
-        let text = text.to_owned();
-        std::thread::spawn(move || pipe.write_all(text.as_bytes()))
-    });
-    let output = child.wait_with_output()?;
-    if let Some(writer) = writer {
-        drop(writer.join());
-    }
-    Ok(output)
+    let mut command = Command::new(java);
+    _ = command.arg("-jar").arg(&jar).args(args).current_dir(dir);
+    crate::child::output(&mut command, stdin, limits)
+        .with_context(|| format!("cannot run {}", java.display()))
 }
 
 fn failure(output: &Output) -> String {
@@ -151,7 +136,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         format!("--stdin-path={}", path.display()),
         "--log-level=error".to_owned(),
     ];
-    let output = ktlint(&args, Some(text), dir)?;
+    let output = ktlint(&args, Some(text), dir, crate::child::Limits::per_file(1))?;
     if output.stdout.is_empty() && !output.status.success() {
         bail!("ktlint failed on {}: {}", path.display(), failure(&output));
     }
@@ -288,7 +273,12 @@ fn format_chunk(cwd: &Path, chunk: &[String]) -> Result<Vec<Report>> {
         "--log-level=error".to_owned(),
     ];
     args.extend(chunk.iter().cloned());
-    let output = ktlint(&args, None, cwd)?;
+    let output = ktlint(
+        &args,
+        None,
+        cwd,
+        crate::child::Limits::per_file(chunk.len()),
+    )?;
     if output.stdout.is_empty() {
         if output.status.success() {
             return Ok(Vec::new());
@@ -333,7 +323,12 @@ fn run(root: &Path, files: &[PathBuf], fix: bool) -> Result<Vec<Report>> {
             args.push("--format".to_owned());
         }
         args.extend(chunk.iter().map(|p| crate::engine::relative(root, p)));
-        let output = ktlint(&args, None, root)?;
+        let output = ktlint(
+            &args,
+            None,
+            root,
+            crate::child::Limits::per_file(chunk.len()),
+        )?;
         if output.stdout.is_empty() {
             if output.status.success() {
                 continue;
