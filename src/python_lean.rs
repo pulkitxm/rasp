@@ -15,6 +15,7 @@ pub(crate) enum Mode {
 #[derive(Debug)]
 pub(crate) struct Invocation {
     pub(crate) user_args: Vec<OsString>,
+    pub(crate) overrides: Vec<String>,
     pub(crate) files: Vec<PathBuf>,
     pub(crate) stdin: bool,
     pub(crate) range: Option<String>,
@@ -76,6 +77,7 @@ pub(crate) fn parse(
 ) -> Result<Invocation, clap::Error> {
     Ok(Invocation {
         user_args: user_args.to_vec(),
+        overrides: Vec::new(),
         files: user_args
             .iter()
             .filter(|arg| !arg.to_string_lossy().starts_with('-'))
@@ -85,6 +87,10 @@ pub(crate) fn parse(
         range: None,
         standalone: false,
     })
+}
+
+pub(crate) fn resolved(_: &Invocation) -> Result<Vec<PathBuf>> {
+    Ok(Vec::new())
 }
 
 pub(crate) fn run(_: Invocation) -> Result<u8> {
