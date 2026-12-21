@@ -1,7 +1,11 @@
 use std::fmt::Write as _;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use ring::signature::{Ed25519KeyPair, KeyPair as _};
 use serde_json::{Value, json};
 
 use super::Journey;
@@ -284,5 +288,173 @@ fn a_monorepo_release_pipeline_gives_each_task_its_env_dir_and_cache_rules() {
     assert!(
         refused.contains("rasp: task `bad` sets both `cwd` (tools) and `workspaces`; workspace tasks run in each package"),
         "{refused}"
+    );
+}
+
+struct SignedIndex {
+    http: Arc<tiny_http::Server>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl SignedIndex {
+    fn key() -> Ed25519KeyPair {
+        Ed25519KeyPair::from_seed_unchecked(&[9; 32]).unwrap()
+    }
+
+    fn start() -> Self {
+        let index = json!({
+            "schemaVersion": 1,
+            "serial": 1,
+            "issued": "2026-12-01T00:00:00Z",
+            "expires": "2099-01-01T00:00:00Z",
+            "packs": {},
+        })
+        .to_string();
+        let envelope = json!({
+            "keyId": "test",
+            "algorithm": "ed25519",
+            "signature": STANDARD.encode(Self::key().sign(index.as_bytes()).as_ref()),
+            "index": index,
+        })
+        .to_string();
+        let http = Arc::new(tiny_http::Server::http("127.0.0.1:0").unwrap());
+        let server = Arc::clone(&http);
+        let thread = std::thread::spawn(move || {
+            for request in server.incoming_requests() {
+                drop(request.respond(tiny_http::Response::from_string(envelope.clone())));
+            }
+        });
+        Self {
+            http,
+            thread: Some(thread),
+        }
+    }
+
+    fn env(&self, home: &Path) -> Vec<(String, String)> {
+        vec![
+            (
+                "RASP_DOCTOR_INDEX_URL".to_owned(),
+                format!(
+                    "http://127.0.0.1:{}/doctor/v1/index.json",
+                    self.http.server_addr().to_ip().unwrap().port()
+                ),
+            ),
+            (
+                "RASP_DOCTOR_TEST_KEY".to_owned(),
+                STANDARD.encode(Self::key().public_key().as_ref()),
+            ),
+            ("RASP_HOME".to_owned(), home.to_string_lossy().into_owned()),
+        ]
+    }
+}
+
+impl Drop for SignedIndex {
+    fn drop(&mut self) {
+        self.http.unblock();
+        if let Some(thread) = self.thread.take() {
+            thread.join().unwrap();
+        }
+    }
+}
+
+const TEAM_PACK: &str = r#"{"schemaVersion":1,"name":"acme/team","version":"1.0.0","minRasp":"0.1.0","custom":[{"id":"acme/no-legacy-api","pattern":"legacyFetch\\(","message":"Use the v2 client","level":"warn"},{"id":"acme/no-hardcoded-key","pattern":"API_KEY = \"","message":"Read keys from the environment","level":"error"}],"meta":{"acme/no-legacy-api":{"category":"architecture"},"acme/no-hardcoded-key":{"category":"security"}}}
+"#;
+
+fn legacy_calls(count: usize) -> String {
+    (1..=count).fold(String::new(), |mut text, index| {
+        _ = writeln!(
+            text,
+            "export const load{index} = () => legacyFetch(\"/v1/{index}\");"
+        );
+        text
+    })
+}
+
+#[test]
+fn ci_scores_one_package_of_a_monorepo_with_its_own_doctor_config() {
+    let mono = Journey::new(&[
+        ("web/package.json", "{\"name\":\"web\",\"private\":true}\n"),
+        ("web/src/api.js", &legacy_calls(7)),
+        (
+            "web/src/config.js",
+            "export const API_KEY = \"sk_live_123\";\n",
+        ),
+        ("web/packs/team.json", TEAM_PACK),
+        (
+            "web/rasp.toml",
+            "[doctor]\npacks = [\"./packs/team.json\"]\nfail-on = \"warn\"\nmin-score = 90\n",
+        ),
+        (
+            "api/src/handler.js",
+            "export function handle(x) {\n  debugger;\n  return x;\n}\n",
+        ),
+    ]);
+    let config = ["--config", "web/rasp.toml"];
+
+    let scored = mono.rasp(&["doctor", config[0], config[1]], 1);
+    assert!(
+        scored.starts_with("rasp doctor  web  86/100 Good\n"),
+        "{scored}"
+    );
+    assert!(
+        scored.contains("gate failed: 8 findings at warn or worse; score 86 is below 90"),
+        "[doctor] fail-on and min-score in rasp.toml gate the run without flags:\n{scored}"
+    );
+    assert!(!scored.contains("handler.js"), "{scored}");
+    assert!(
+        scored.contains("  2 more from acme/no-legacy-api (--verbose shows all)"),
+        "{scored}"
+    );
+    assert_eq!(
+        scored.matches("acme/no-legacy-api\n").count(),
+        5,
+        "{scored}"
+    );
+
+    let every = mono.rasp(&["doctor", config[0], config[1], "--verbose"], 1);
+    assert_eq!(every.matches("acme/no-legacy-api\n").count(), 7, "{every}");
+    assert!(!every.contains("more from"), "{every}");
+
+    let security = mono.rasp(
+        &["doctor", config[0], config[1], "--category", "security"],
+        1,
+    );
+    assert!(
+        security.starts_with("rasp doctor  web  86/100 Good\n")
+            && security.contains("\nSecurity\n  src/config.js\n"),
+        "{security}"
+    );
+    assert!(security.contains("acme/no-hardcoded-key"), "{security}");
+    assert!(!security.contains("\nArchitecture\n"), "{security}");
+    assert!(!security.contains("acme/no-legacy-api"), "{security}");
+
+    let listed = mono.rasp(&["doctor", "packs", "list", config[0], config[1]], 0);
+    assert!(
+        listed.starts_with("acme/team  1.0.0  ./packs/team.json\nNo .rasp/doctor.lock yet; run rasp doctor update to pin these packs\n"),
+        "{listed}"
+    );
+
+    let index = SignedIndex::start();
+    let home = mono.root.parent().unwrap().join("home");
+    let env = index.env(&home);
+    let env: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let locked = mono.rasp_with(&["doctor", "update", config[0], config[1]], &env, 0);
+    assert!(locked.contains("Wrote .rasp/doctor.lock"), "{locked}");
+    let lock = mono.read("web/.rasp/doctor.lock");
+    assert!(
+        lock.contains("name = \"acme/team\"\nversion = \"1.0.0\"\nurl = \"./packs/team.json\"\n"),
+        "{lock}"
+    );
+    assert!(lock.contains("signer = \"local\""), "{lock}");
+    assert!(!mono.exists(".rasp/doctor.lock"), "{locked}");
+
+    let ci = mono.rasp_with(
+        &["doctor", config[0], config[1], "--format", "json"],
+        &[("CI", "1")],
+        1,
+    );
+    assert!(
+        ci.contains("rasp doctor: gate failed: 8 findings at warn or worse; score 86 is below 90"),
+        "{ci}"
     );
 }
