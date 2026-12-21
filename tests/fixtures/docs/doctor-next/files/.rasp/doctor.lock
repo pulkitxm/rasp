@@ -1,0 +1,33 @@
+version = 1
+
+[[pack]]
+spec = "rasp/strict@^1"
+name = "rasp/strict"
+version = "1.1.0"
+url = "https://rasp.pulkit.page/doctor/v1/packs/rasp/strict/1.1.0.json"
+sha256 = "6ef3ff4fe056cafd42a5b02a108ffe05134996f5e9a06df882f53b1099a4d2d7"
+signer = "rasp-2026"
+
+[[pack]]
+spec = "rasp/react@^1"
+name = "rasp/react"
+version = "1.0.0"
+url = "https://rasp.pulkit.page/doctor/v1/packs/rasp/react/1.0.0.json"
+sha256 = "3993d4b22cae0e68381b878208ea15824a8b8b2bbf55610d7dc7bf51a32206d3"
+signer = "rasp-2026"
+
+[[pack]]
+spec = "rasp/next@^1"
+name = "rasp/next"
+version = "1.0.0"
+url = "https://rasp.pulkit.page/doctor/v1/packs/rasp/next/1.0.0.json"
+sha256 = "873bd1642f0834d4a77f65c4fa93dcec60b73a7aab918d15d24c62548617835e"
+signer = "rasp-2026"
+
+[[pack]]
+spec = "rasp/swift@^1"
+name = "rasp/swift"
+version = "1.0.0"
+url = "https://rasp.pulkit.page/doctor/v1/packs/rasp/swift/1.0.0.json"
+sha256 = "f210b0a555188dfd27c428568fcb9e291b70dd9fcc60ab3c33ff9998b95dc377"
+signer = "rasp-2026"

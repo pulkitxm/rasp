@@ -1,0 +1,36 @@
+name: doctor e2e
+
+on:
+  pull_request:
+    branches: [doctor-pr]
+
+permissions:
+  contents: read
+  pull-requests: write
+  checks: write
+
+concurrency:
+  group: doctor-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  doctor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - run: cargo build --locked
+      - uses: ./
+        with:
+          binary: target/debug/rasp
+          run: "false"
+          working-directory: tests/fixtures/docs/doctor-next/files
+          doctor: "true"
+          app-client-id: ${{ vars.RASP_APP_CLIENT_ID }}
+          app-private-key: ${{ secrets.RASP_APP_PRIVATE_KEY }}
