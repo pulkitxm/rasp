@@ -323,3 +323,67 @@ fn a_root_fmt_override_keeps_matching_inside_a_package() {
     assert_eq!(run.code, Some(1), "{}", run.both());
     assert!(run.stdout.contains("src/label.js"), "{}", run.both());
 }
+
+#[test]
+fn a_package_python_fmt_setting_reaches_ruff_from_any_directory() {
+    let repo = monorepo(&[
+        ("packages/web/rasp.toml", "[fmt]\nsingle_quote = true\n"),
+        ("packages/web/src/label.py", "label = \"cart\"\n"),
+        ("packages/api/src/label.py", "label = \"cart\"\n"),
+    ]);
+    for (dir, file) in [
+        ("", "packages/web/src/label.py"),
+        ("packages/web", "src/label.py"),
+    ] {
+        let run = repo.rasp(dir, &["fmt", "--list-different"]);
+        let listed = run.stdout.replace('\\', "/");
+        assert_eq!(run.code, Some(1), "{dir}: {}", run.both());
+        assert!(
+            listed.lines().any(|line| line == file),
+            "{dir}: {}",
+            run.both()
+        );
+        assert!(
+            !listed.contains("api/src/label.py"),
+            "{dir}: {}",
+            run.both()
+        );
+    }
+    let run = repo.rasp("", &["fmt"]);
+    assert_eq!(run.code, Some(0), "{}", run.both());
+    let text = std::fs::read_to_string(repo.root.join("packages/web/src/label.py")).unwrap();
+    assert_eq!(text, "label = 'cart'\n");
+    let text = std::fs::read_to_string(repo.root.join("packages/api/src/label.py")).unwrap();
+    assert_eq!(text, "label = \"cart\"\n");
+}
+
+#[test]
+fn a_package_python_lint_setting_reaches_ruff_from_any_directory() {
+    let repo = monorepo(&[
+        (
+            "packages/web/rasp.toml",
+            "[lint.python]\nextend-select = [\"T20\"]\n",
+        ),
+        ("packages/web/src/app.py", "print(\"cart\")\n"),
+        ("packages/api/src/app.py", "print(\"cart\")\n"),
+    ]);
+    for (dir, file) in [
+        ("", "packages/web/src/app.py"),
+        ("packages/web", "src/app.py"),
+    ] {
+        for format in [None, Some("concise")] {
+            let mut args = vec!["lint"];
+            args.extend(format.iter().flat_map(|format| ["--output-format", format]));
+            let run = repo.rasp(dir, &args);
+            let shown = run.stdout.replace('\\', "/");
+            assert_eq!(run.code, Some(1), "{dir} {format:?}: {}", run.both());
+            assert!(shown.contains(file), "{dir} {format:?}: {}", run.both());
+            assert!(shown.contains("T201"), "{dir} {format:?}: {}", run.both());
+            assert!(
+                !shown.contains("packages/api"),
+                "{dir} {format:?}: {}",
+                run.both()
+            );
+        }
+    }
+}

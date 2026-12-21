@@ -59,7 +59,7 @@ pub(crate) struct Invocation {
     notebook_stdout: bool,
     writes: bool,
     selection: Vec<OsString>,
-    overrides: Vec<String>,
+    pub(crate) overrides: Vec<String>,
     pub(crate) files: Vec<PathBuf>,
     pub(crate) stdin: bool,
     pub(crate) range: Option<String>,
@@ -458,6 +458,12 @@ fn discover<T>(
     let (paths, resolver) = project_files_in_path(&roots, &root, &config)?;
     let files: Vec<ResolvedFile> = paths.into_iter().flatten().collect();
     Ok(pick(&files, &resolver))
+}
+
+pub(crate) fn resolved(invocation: &Invocation) -> Result<Vec<PathBuf>> {
+    discover(&invocation.selection, &invocation.overrides, |files, _| {
+        files.iter().map(|file| file.path().to_path_buf()).collect()
+    })
 }
 
 fn candidates<T>(
