@@ -39,8 +39,8 @@ struct Step {
     show: Show,
     #[serde(default)]
     echo: bool,
-    #[serde(default, rename = "prompt-dir")]
-    prompt_dir: bool,
+    #[serde(default, rename = "show-cd")]
+    show_cd: bool,
     #[serde(default)]
     keep: Vec<String>,
     head: Option<usize>,
@@ -206,12 +206,10 @@ fn shape(step: &Step, text: &str) -> String {
     }
     let mut shown = String::new();
     if step.echo {
-        let prompt = if step.prompt_dir {
-            format!("{} $", step.dir)
-        } else {
-            "$".to_owned()
-        };
-        _ = writeln!(shown, "{prompt} rasp {}", step.rasp.join(" "));
+        if step.show_cd {
+            _ = writeln!(shown, "$ cd {}", step.dir);
+        }
+        _ = writeln!(shown, "$ rasp {}", step.rasp.join(" "));
     }
     for line in lines {
         shown.push_str(line);

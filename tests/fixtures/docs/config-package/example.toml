@@ -16,4 +16,4 @@ exit = 1
 rasp = ["check"]
 dir = "packages/web"
 echo = true
-prompt-dir = true
+show-cd = true
