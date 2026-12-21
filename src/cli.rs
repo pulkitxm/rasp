@@ -1000,29 +1000,55 @@ fn targets(rest: &[OsString], cwd: &Path) -> Vec<PathBuf> {
 }
 
 fn external_files(setup: &Setup) -> Result<Vec<PathBuf>> {
+    Ok(scan(setup, false, false)?.external)
+}
+
+struct Scan {
+    external: Vec<PathBuf>,
+    checked: usize,
+}
+
+fn scan(setup: &Setup, python: bool, scripts: bool) -> Result<Scan> {
     let only = selection(
         &setup.root,
         setup.extras.staged,
         setup.extras.changed.as_deref(),
         setup.extras.affected.as_deref(),
     )?;
-    let mut files = Vec::new();
+    let targets = lint_targets(setup);
+    let resolve = only.is_some() || targets.len() > 1;
+    let mut external = Vec::new();
+    let mut checked = HashSet::new();
     let mut canonical = crate::canonical::Canonical::default();
-    for path in tools::walk(&lint_targets(setup)) {
-        if tools::linter(&path).is_none() || !path.is_file() {
+    for path in tools::walk(&targets) {
+        let linted = tools::linter(&path).is_some();
+        let lintable = linted
+            || (python && python::is_python(&path))
+            || (scripts && oxlint::is_lintable(&path));
+        if !lintable || !path.is_file() {
             continue;
         }
-        let path = canonical.path(&path).unwrap_or(path);
+        let path = if linted || resolve {
+            canonical.path(&path).unwrap_or(path)
+        } else {
+            path
+        };
         if only
             .as_ref()
             .is_none_or(|selected| selected.contains(&path))
         {
-            files.push(path);
+            if linted {
+                external.push(path.clone());
+            }
+            _ = checked.insert(path);
         }
     }
-    files.sort();
-    files.dedup();
-    Ok(files)
+    external.sort();
+    external.dedup();
+    Ok(Scan {
+        external,
+        checked: checked.len(),
+    })
 }
 
 pub(crate) const LINT_JSON: &str = "RASP_LINT_JSON";
@@ -1187,6 +1213,7 @@ fn project_engines(cwd: &Path) -> usize {
 
 fn engine_reports(
     setup: &Setup,
+    external: &[PathBuf],
     ruff: Option<python::Invocation>,
     script: Option<oxlint::Invocation>,
 ) -> Result<(u8, String)> {
@@ -1197,7 +1224,7 @@ fn engine_reports(
         setup.extras.affected.as_deref(),
     )?;
     let mut json = Vec::new();
-    let (external, _) = external_into(setup, Format::Json, &mut json)?;
+    let (external, _) = external_into(setup, external, Format::Json, &mut json)?;
     let mut codes = vec![external];
     if let Some(script) = script {
         let args: Vec<OsString> = [OsString::from("--format"), OsString::from("json")]
@@ -1248,8 +1275,8 @@ fn merged_lint(
     script: Option<oxlint::Invocation>,
 ) -> Result<ExitCode> {
     let started = std::time::Instant::now();
-    let (python, scripts) = (ruff.is_some(), script.is_some());
-    let (code, text) = engine_reports(setup, ruff, script)?;
+    let scan = scan(setup, ruff.is_some(), script.is_some())?;
+    let (code, text) = engine_reports(setup, &scan.external, ruff, script)?;
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
     let Some((mut diagnostics, failed)) = pipeline::parse_lint(&text, &setup.root, &setup.cwd)
     else {
@@ -1262,7 +1289,7 @@ fn merged_lint(
     });
     let outcome = engine::Outcome {
         diagnostics,
-        files_checked: lintable_files(setup, python, scripts)?,
+        files_checked: scan.checked,
         duration: started.elapsed(),
         failed,
         ..engine::Outcome::default()
@@ -1331,7 +1358,9 @@ fn lint_to_file(
     script: Option<oxlint::Invocation>,
 ) -> Result<ExitCode> {
     let started = std::time::Instant::now();
-    let (code, text) = engine_reports(setup, ruff, script)?;
+    let (python, scripts) = languages(&lint_targets(setup));
+    let scan = scan(setup, python, scripts)?;
+    let (code, text) = engine_reports(setup, &scan.external, ruff, script)?;
     let parsed = pipeline::parse_lint(&text, &setup.root, &setup.cwd)
         .or_else(|| text.trim().is_empty().then(Default::default));
     let Some((mut diagnostics, failed)) = parsed else {
@@ -1341,10 +1370,9 @@ fn lint_to_file(
     diagnostics.sort_by(|a, b| {
         (&a.path, a.line, a.column, &a.rule).cmp(&(&b.path, b.line, b.column, &b.rule))
     });
-    let (python, scripts) = languages(&lint_targets(setup));
     let outcome = engine::Outcome {
         diagnostics,
-        files_checked: lintable_files(setup, python, scripts)?,
+        files_checked: scan.checked,
         duration: started.elapsed(),
         failed,
         ..engine::Outcome::default()
@@ -1359,39 +1387,6 @@ fn lint_to_file(
     }
     output::summary(&mut std::io::stdout().lock(), &outcome, Style::stdout())?;
     Ok(ExitCode::from(code))
-}
-
-fn lintable_files(setup: &Setup, python: bool, scripts: bool) -> Result<usize> {
-    let only = selection(
-        &setup.root,
-        setup.extras.staged,
-        setup.extras.changed.as_deref(),
-        setup.extras.affected.as_deref(),
-    )?;
-    let targets = lint_targets(setup);
-    let resolve = only.is_some() || targets.len() > 1;
-    let mut files = HashSet::new();
-    let mut canonical = crate::canonical::Canonical::default();
-    for path in tools::walk(&targets) {
-        let lintable = (python && python::is_python(&path))
-            || (scripts && oxlint::is_lintable(&path))
-            || tools::linter(&path).is_some();
-        if !lintable || !path.is_file() {
-            continue;
-        }
-        let path = if resolve {
-            canonical.path(&path).unwrap_or(path)
-        } else {
-            path
-        };
-        if only
-            .as_ref()
-            .is_none_or(|selected| selected.contains(&path))
-        {
-            _ = files.insert(path);
-        }
-    }
-    Ok(files.len())
 }
 
 fn lint_format(rest: &[OsString]) -> Format {
@@ -1412,15 +1407,20 @@ fn lint_format(rest: &[OsString]) -> Format {
 
 fn lint_external(setup: &Setup) -> Result<(u8, Option<String>)> {
     let format = lint_format(&setup.extras.rest);
-    external_into(setup, format, &mut std::io::stdout().lock())
+    external_into(
+        setup,
+        &external_files(setup)?,
+        format,
+        &mut std::io::stdout().lock(),
+    )
 }
 
 fn external_into(
     setup: &Setup,
+    files: &[PathBuf],
     format: Format,
     out: &mut dyn Write,
 ) -> Result<(u8, Option<String>)> {
-    let files = external_files(setup)?;
     if files.is_empty() {
         return Ok((0, None));
     }
@@ -1428,7 +1428,7 @@ fn external_into(
         fix: setup.extras.rest.iter().any(|arg| arg == "--fix"),
         online: setup.extras.online,
     };
-    let (outcome, failures, warnings) = tools::lint(&setup.root, &setup.config, &files, options)?;
+    let (outcome, failures, warnings) = tools::lint(&setup.root, &setup.config, files, options)?;
     let requested: BTreeSet<tools::Linter> = lint_targets(setup)
         .iter()
         .filter(|target| target.is_file())
@@ -1559,7 +1559,7 @@ fn finish_lint(
         ))
     .then(|| {
         let (python, scripts) = languages(&lint_targets(&setup));
-        lintable_files(&setup, python, scripts)
+        scan(&setup, python, scripts).map(|scan| scan.checked)
     })
     .transpose()?;
     let mut codes = vec![external];
