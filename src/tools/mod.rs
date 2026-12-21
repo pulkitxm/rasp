@@ -104,6 +104,25 @@ impl Linter {
 
 pub(crate) type EngineFailure = (Linter, anyhow::Error);
 
+#[derive(Debug)]
+pub(crate) struct FileFailure {
+    pub(crate) tool: &'static str,
+    pub(crate) path: String,
+    pub(crate) reason: String,
+}
+
+impl std::fmt::Display for FileFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} could not lint {}: {}",
+            self.tool, self.path, self.reason
+        )
+    }
+}
+
+impl std::error::Error for FileFailure {}
+
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Found {
     pub(crate) rule: String,
@@ -325,6 +344,12 @@ fn collect(
                     ready.finish(&linted);
                 }
                 found.extend(linted.found);
+                failures.extend(
+                    linted
+                        .failed
+                        .into_iter()
+                        .map(|failure| (linter, anyhow::Error::new(failure))),
+                );
             }
             Ok(Err(error)) => failures.push((linter, error)),
             Err(panic) => failures.push((
@@ -446,7 +471,9 @@ fn run_linter(
         Linter::Mago => php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files),
         Linter::Lychee => Ok(Vec::new()),
-        Linter::ClangTidy => cfamily::lint(root, files, &config.lint.cpp, !options.fix),
+        Linter::ClangTidy => {
+            return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
+        }
         Linter::Java => java::lint(root, files, &config.lint.java),
         Linter::Tflint => terraform::lint(root, files, &config.lint.terraform),
         #[cfg(feature = "sql")]

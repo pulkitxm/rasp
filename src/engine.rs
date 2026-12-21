@@ -105,6 +105,7 @@ pub(crate) struct Outcome {
 pub(crate) enum Problem {
     NotInstalled,
     Failed,
+    FileFailed,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -121,6 +122,8 @@ impl ToolFailure {
             tool: missing.map_or(tool, |missing| missing.tool).to_owned(),
             problem: if missing.is_some() {
                 Problem::NotInstalled
+            } else if error.downcast_ref::<crate::tools::FileFailure>().is_some() {
+                Problem::FileFailed
             } else {
                 Problem::Failed
             },
@@ -134,6 +137,7 @@ pub(crate) fn describe(failures: &[ToolFailure]) -> String {
     for (problem, phrase) in [
         (Problem::NotInstalled, "could not be installed"),
         (Problem::Failed, "could not run"),
+        (Problem::FileFailed, "could not lint every file"),
     ] {
         let mut tools: Vec<&str> = failures
             .iter()
