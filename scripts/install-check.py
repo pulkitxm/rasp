@@ -127,12 +127,21 @@ def size_of(path):
     path = Path(path)
     if path.is_file():
         return path.stat().st_size
+    seen = set()
     total = 0
-    for root, _, files in os.walk(path):
+    for root, directories, files in os.walk(path):
+        directories[:] = [
+            d for d in directories if not os.path.isjunction(Path(root) / d)
+        ]
         for name in files:
             entry = Path(root) / name
-            if not entry.is_symlink():
-                total += entry.stat().st_size
+            if entry.is_symlink():
+                continue
+            stat = entry.stat()
+            if (stat.st_dev, stat.st_ino) in seen:
+                continue
+            seen.add((stat.st_dev, stat.st_ino))
+            total += stat.st_size
     return total
 
 
