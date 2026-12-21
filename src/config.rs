@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, bail};
 use globset::{Glob, GlobSet, GlobSetBuilder};
+use rustc_hash::FxHashMap;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer};
 
@@ -415,7 +416,10 @@ impl Home {
     }
 
     pub(crate) fn excludes(&self, path: &Path) -> bool {
-        self.excludes.is_match(self.rel(path))
+        !self.excludes.is_empty()
+            && self
+                .excludes
+                .is_match(path.strip_prefix(&self.base).unwrap_or(path))
     }
 
     pub(crate) fn shown(&self, root: &Path, rel: &str) -> String {
@@ -438,7 +442,7 @@ pub(crate) struct Tree {
     root: PathBuf,
     single: Option<Arc<Home>>,
     fallback: Arc<Home>,
-    homes: Mutex<HashMap<PathBuf, Arc<Home>>>,
+    homes: Mutex<FxHashMap<PathBuf, Arc<Home>>>,
 }
 
 impl Tree {
@@ -464,7 +468,7 @@ impl Tree {
                 Config::default(),
                 Vec::new(),
             )?),
-            homes: Mutex::new(HashMap::new()),
+            homes: Mutex::new(FxHashMap::default()),
         })
     }
 
@@ -474,7 +478,7 @@ impl Tree {
             root: root.to_path_buf(),
             single: Some(Arc::clone(&home)),
             fallback: home,
-            homes: Mutex::new(HashMap::new()),
+            homes: Mutex::new(FxHashMap::default()),
         })
     }
 
@@ -550,23 +554,29 @@ impl Tree {
 
     fn grouped(&self, files: Vec<PathBuf>, exclude: bool) -> Result<Vec<Group>> {
         let mut groups: Vec<Group> = Vec::new();
-        let mut index: HashMap<*const Home, usize> = HashMap::new();
+        let mut last: Option<(PathBuf, Arc<Home>)> = None;
         for file in files {
-            let home = self.home(file.parent().unwrap_or(&self.root))?;
+            let dir = file.parent().unwrap_or(&self.root);
+            let home = match &last {
+                Some((seen, home)) if seen.as_os_str() == dir.as_os_str() => Arc::clone(home),
+                _ => {
+                    let home = self.home(dir)?;
+                    last = Some((dir.to_path_buf(), Arc::clone(&home)));
+                    home
+                }
+            };
             if exclude && home.excludes(&file) {
                 continue;
             }
-            if let Some(group) = index
-                .get(&Arc::as_ptr(&home))
-                .and_then(|at| groups.get_mut(*at))
+            match groups
+                .iter_mut()
+                .find(|group| Arc::ptr_eq(&group.home, &home))
             {
-                group.files.push(file);
-            } else {
-                _ = index.insert(Arc::as_ptr(&home), groups.len());
-                groups.push(Group {
+                Some(group) => group.files.push(file),
+                None => groups.push(Group {
                     home,
                     files: vec![file],
-                });
+                }),
             }
         }
         Ok(groups)

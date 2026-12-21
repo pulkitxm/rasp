@@ -4472,6 +4472,7 @@ dependencies = [
  "ruff_python_stdlib",
  "ruff_text_size",
  "ruff_workspace",
+ "rustc-hash",
  "rustls",
  "schemars",
  "scraper",
