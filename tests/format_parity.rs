@@ -206,6 +206,10 @@ fn java_in_many_batches_matches_google_java_format_file_by_file() {
         .map(|(rel, text)| (rel.as_str(), text.as_str()))
         .collect();
     let (_dir, root) = project(&files);
+    let broken_path = deep
+        .split('/')
+        .fold(root.clone(), |path, segment| path.join(segment))
+        .join("Broken.java");
     let output = rasp(&root, &["fmt", "--check", "."]);
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(output.status.code(), Some(2), "{stdout}");
@@ -227,10 +231,9 @@ fn java_in_many_batches_matches_google_java_format_file_by_file() {
         .write_all(broken.as_bytes())
         .unwrap();
     let failed = child.wait_with_output().unwrap();
-    let message = String::from_utf8_lossy(&failed.stderr).trim().replace(
-        "<stdin>",
-        &root.join(deep).join("Broken.java").display().to_string(),
-    );
+    let message = String::from_utf8_lossy(&failed.stderr)
+        .trim()
+        .replace("<stdin>", &broken_path.display().to_string());
     assert!(
         stdout.contains(&format!("failed {deep}/Broken.java  {message}")),
         "{stdout}"
@@ -256,10 +259,7 @@ fn java_in_many_batches_matches_google_java_format_file_by_file() {
             "{rel}"
         );
     }
-    assert_eq!(
-        std::fs::read_to_string(root.join(deep).join("Broken.java")).unwrap(),
-        broken
-    );
+    assert_eq!(std::fs::read_to_string(broken_path).unwrap(), broken);
 }
 
 #[test]
