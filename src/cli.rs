@@ -1906,9 +1906,16 @@ fn ruff_homes(tree: &config::Tree, root: &Path, files: &[PathBuf]) -> Result<Opt
         return Ok(None);
     }
     let cwd = std::env::current_dir()?.canonicalize()?;
+    let simple = dunce::simplified(root);
     let absolute: Vec<PathBuf> = files
         .iter()
-        .map(|file| cwd.join(file).components().collect())
+        .map(|file| {
+            let path: PathBuf = cwd.join(file).components().collect();
+            match path.strip_prefix(simple) {
+                Ok(rel) if simple != root => root.join(rel),
+                _ => path,
+            }
+        })
         .collect();
     let at_root = ruff_key(&*tree.home(root)?);
     let mut keyed: BTreeMap<String, (Arc<config::Home>, Vec<PathBuf>)> = BTreeMap::new();
@@ -1948,7 +1955,9 @@ fn ruff_runs(
                 })
                 .cloned()
                 .collect();
-            args.push("--force-exclude".into());
+            if !args.iter().any(|arg| arg == "--force-exclude") {
+                args.push("--force-exclude".into());
+            }
             args.extend(files.iter().map(|file| file.as_os_str().to_owned()));
             Ok(python::parse(mode, &args, &overrides).unwrap_or_else(|error| error.exit()))
         })
