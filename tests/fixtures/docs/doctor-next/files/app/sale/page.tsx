@@ -1,8 +1,8 @@
 export default function Sale({ items }: { items: string[] }) {
   return (
     <ul>
-      {items.map((item, index) => (
-        <li key={index}>{item}</li>
+      {items.map((item) => (
+        <li key={item}>{item}</li>
       ))}
     </ul>
   );
