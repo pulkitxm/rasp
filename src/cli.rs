@@ -1,9 +1,8 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::ffi::OsString;
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
@@ -625,7 +624,7 @@ fn selection(
 #[derive(Debug)]
 struct Scope {
     root: PathBuf,
-    tree: config::Tree,
+    config: config::Config,
     paths: Vec<PathBuf>,
     only: Option<HashSet<PathBuf>>,
 }
@@ -651,8 +650,8 @@ fn scope(
         .collect::<Result<Vec<_>>>()?;
     let only = selection(&root, staged, changed, affected)?;
     Ok(Scope {
-        tree: config::Tree::new(&root, config_path)?,
         root,
+        config: loaded.config,
         paths,
         only,
     })
@@ -678,7 +677,7 @@ fn diagnose(args: &CheckArgs, label: &str, run: Engine) -> Result<ExitCode> {
     let spinner = Spinner::start(label, format == Format::Pretty && !args.quiet);
     let request = Request {
         root: &scope.root,
-        tree: &scope.tree,
+        config: &scope.config,
         paths: scope.paths,
         only: scope.only,
         fix: args.fix,
@@ -750,8 +749,7 @@ fn extras(raw: Vec<OsString>) -> Extras {
 #[derive(Debug)]
 struct Prepared {
     root: PathBuf,
-    tree: Arc<config::Tree>,
-    scope: Vec<PathBuf>,
+    config: config::Config,
     paths: Vec<PathBuf>,
     only: Option<HashSet<PathBuf>>,
     invocation: Option<python::Invocation>,
@@ -764,8 +762,7 @@ struct Setup {
     extras: Extras,
     cwd: PathBuf,
     root: PathBuf,
-    tree: Arc<config::Tree>,
-    scope: Vec<PathBuf>,
+    config: config::Config,
     overrides: Vec<String>,
 }
 
@@ -779,19 +776,12 @@ fn setup(raw: Vec<OsString>) -> Result<Setup> {
         .into_iter()
         .map(|path| canonical.path(&path).unwrap_or(path))
         .collect();
-    let tree = Arc::new(config::Tree::new(&root, None)?);
-    let overrides = if let Some(overrides) = ruff_capture::passed_overrides() {
-        overrides
-    } else {
-        let home = tree.home(&root)?;
-        python::overrides(&home.config, &home.base, &scope)?
-    };
+    let overrides = python::overrides(&loaded.config, &root, &scope)?;
     Ok(Setup {
         extras,
         cwd,
         root,
-        tree,
-        scope,
+        config: loaded.config,
         overrides,
     })
 }
@@ -808,8 +798,7 @@ fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -
         extras,
         cwd,
         root,
-        tree,
-        scope,
+        config,
         overrides,
     } = setup;
     let ruff_args: Vec<OsString> = extras
@@ -862,8 +851,7 @@ fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -
     };
     Ok(Prepared {
         root,
-        tree,
-        scope,
+        config,
         paths,
         only,
         invocation,
@@ -896,11 +884,6 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     }
     let original = raw.clone();
     let setup = setup(raw)?;
-    if ruff_capture::ruff_only() {
-        let invocation = python::parse(python::Mode::Check, &setup.extras.rest, &setup.overrides)
-            .unwrap_or_else(|error| error.exit());
-        return Ok(ExitCode::from(python::run(invocation)?));
-    }
     let (ruff_args, script_args) = engine_args(&setup.extras.rest);
     let ruff_rest = json_for(&ruff_args, "--output-format");
     let script_rest = json_for(&script_args, "--format");
@@ -1380,39 +1363,6 @@ fn lint_format(rest: &[OsString]) -> Format {
     }
 }
 
-type Linted = (engine::Outcome, Vec<tools::EngineFailure>, Vec<String>);
-
-fn lint_by_home(setup: &Setup, files: Vec<PathBuf>, options: tools::LintOptions) -> Result<Linted> {
-    let mut merged = engine::Outcome::default();
-    let mut failures = Vec::new();
-    let mut warnings = Vec::new();
-    for group in setup.tree.partition(files)? {
-        let home = &group.home;
-        let (outcome, failed, warned) =
-            tools::lint(&home.base, &home.config, &group.files, options)?;
-        merged.diagnostics.extend(
-            outcome
-                .diagnostics
-                .into_iter()
-                .map(|diagnostic| engine::rebased(&setup.root, home, diagnostic)),
-        );
-        merged.failed.extend(outcome.failed);
-        merged.notes.extend(outcome.notes);
-        merged.files_checked += outcome.files_checked;
-        merged.files_fixed += outcome.files_fixed;
-        merged.fixes_applied += outcome.fixes_applied;
-        merged.duration += outcome.duration;
-        failures.extend(failed);
-        for warning in warned {
-            if !warnings.contains(&warning) {
-                warnings.push(warning);
-            }
-        }
-    }
-    engine::sort(&mut merged.diagnostics);
-    Ok((merged, failures, warnings))
-}
-
 fn lint_external(setup: &Setup) -> Result<(u8, Option<String>)> {
     let files = external_files(setup)?;
     if files.is_empty() {
@@ -1422,7 +1372,7 @@ fn lint_external(setup: &Setup) -> Result<(u8, Option<String>)> {
         fix: setup.extras.rest.iter().any(|arg| arg == "--fix"),
         online: setup.extras.online,
     };
-    let (outcome, failures, warnings) = lint_by_home(setup, files, options)?;
+    let (outcome, failures, warnings) = tools::lint(&setup.root, &setup.config, &files, options)?;
     let requested: BTreeSet<tools::Linter> = lint_targets(setup)
         .iter()
         .filter(|target| target.is_file())
@@ -1503,8 +1453,7 @@ fn finish_lint(
                 + usize::from(script.is_some())
                 + usize::from(ruff.is_some())
                 > 1
-            || (lint_targets(&setup) != [setup.cwd.clone()] && project_engines(&setup.cwd) > 1)
-            || ruff_splits(&setup, ruff.as_ref())?)
+            || (lint_targets(&setup) != [setup.cwd.clone()] && project_engines(&setup.cwd) > 1))
     {
         return merged_lint(raw, &setup, ruff.is_some(), script.is_some());
     }
@@ -1558,22 +1507,7 @@ fn finish_lint(
         setup.extras.rest = engine_args(&setup.extras.rest).0;
         let mut prepared = prepare_parsed(python::Mode::Check, setup, first)?;
         if let Some(invocation) = prepared.invocation.take() {
-            let files = if invocation.stdin || invocation.standalone {
-                Vec::new()
-            } else {
-                python::resolved(&invocation)?
-            };
-            let mut runs = ruff_runs(python::Mode::Check, invocation, &files, &prepared)?;
-            let code = if runs.len() == 1 {
-                python::run(runs.remove(0))?
-            } else {
-                let mut worst = 0;
-                for run in &runs {
-                    worst = worst.max(ruff_capture::run_lint(run)?);
-                }
-                worst
-            };
-            codes.push(code);
+            codes.push(python::run(invocation)?);
         }
     }
     if let Some(text) = incomplete.filter(|_| codes.len() > 1 && !quiet) {
@@ -1842,18 +1776,15 @@ fn without_too_deep(
     invocation: python::Invocation,
     prepared: &Prepared,
     level: LogLevel,
-) -> Result<(Vec<python::Invocation>, u8, PythonFiles)> {
+) -> Result<(Option<python::Invocation>, u8, PythonFiles)> {
     let found = python::formattable(&prepared.root, &invocation.user_args, &prepared.overrides)?;
     let counted = PythonFiles {
         formattable: found.files.len(),
         too_deep: found.too_deep.len(),
     };
     if found.too_deep.is_empty() {
-        if found.files.is_empty() {
-            return Ok((Vec::new(), 0, counted));
-        }
-        let runs = ruff_runs(python::Mode::Format, invocation, &found.files, prepared)?;
-        return Ok((runs, 0, counted));
+        let any = !found.files.is_empty();
+        return Ok((any.then_some(invocation), 0, counted));
     }
     if level >= LogLevel::Error {
         let cwd = std::env::current_dir()?;
@@ -1868,7 +1799,7 @@ fn without_too_deep(
         }
     }
     if found.files.is_empty() {
-        return Ok((Vec::new(), 2, counted));
+        return Ok((None, 2, counted));
     }
     let args: Vec<OsString> = invocation
         .user_args
@@ -1884,99 +1815,7 @@ fn without_too_deep(
         .collect();
     let invocation = python::parse(python::Mode::Format, &args, &prepared.overrides)
         .unwrap_or_else(|error| error.exit());
-    let runs = ruff_runs(python::Mode::Format, invocation, &found.files, prepared)?;
-    Ok((runs, 2, counted))
-}
-
-type RuffHomes = Vec<(Arc<config::Home>, Vec<PathBuf>)>;
-
-fn ruff_key(home: &config::Home) -> String {
-    format!(
-        "{}{:?}{:?}{:?}{:?}",
-        home.base.display(),
-        home.config.fmt.options,
-        home.config.fmt.python,
-        home.config.lint.python,
-        home.config.files.exclude
-    )
-}
-
-fn ruff_homes(tree: &config::Tree, root: &Path, files: &[PathBuf]) -> Result<Option<RuffHomes>> {
-    if files.is_empty() {
-        return Ok(None);
-    }
-    let cwd = std::env::current_dir()?.canonicalize()?;
-    let simple = dunce::simplified(root);
-    let mut given: HashMap<PathBuf, PathBuf> = HashMap::new();
-    for file in files {
-        let path: PathBuf = cwd.join(file).components().collect();
-        let path = match path.strip_prefix(simple) {
-            Ok(rel) if simple != root => root.join(rel),
-            _ => path,
-        };
-        drop(given.insert(path, file.clone()));
-    }
-    let at_root = ruff_key(&*tree.home(root)?);
-    let mut keyed: BTreeMap<String, (Arc<config::Home>, Vec<PathBuf>)> = BTreeMap::new();
-    for group in tree.partition(given.keys().cloned().collect())? {
-        let (_, files) = keyed
-            .entry(ruff_key(&group.home))
-            .or_insert_with(|| (Arc::clone(&group.home), Vec::new()));
-        files.extend(
-            group
-                .files
-                .iter()
-                .filter_map(|path| given.get(path).cloned()),
-        );
-    }
-    for (_, files) in keyed.values_mut() {
-        files.sort();
-    }
-    Ok((!keyed.keys().all(|key| *key == at_root)).then(|| keyed.into_values().collect()))
-}
-
-fn ruff_runs(
-    mode: python::Mode,
-    invocation: python::Invocation,
-    files: &[PathBuf],
-    prepared: &Prepared,
-) -> Result<Vec<python::Invocation>> {
-    if invocation.stdin || invocation.range.is_some() || invocation.standalone {
-        return Ok(vec![invocation]);
-    }
-    let Some(homes) = ruff_homes(&prepared.tree, &prepared.root, files)? else {
-        return Ok(vec![invocation]);
-    };
-    homes
-        .into_iter()
-        .map(|(home, files)| {
-            let overrides = python::overrides(&home.config, &home.base, &prepared.scope)?;
-            let mut args: Vec<OsString> = invocation
-                .user_args
-                .iter()
-                .filter(|arg| {
-                    !invocation
-                        .files
-                        .iter()
-                        .any(|file| file.as_os_str() == arg.as_os_str())
-                })
-                .cloned()
-                .collect();
-            if !args.iter().any(|arg| arg == "--force-exclude") {
-                args.push("--force-exclude".into());
-            }
-            args.extend(files.iter().map(|file| file.as_os_str().to_owned()));
-            Ok(python::parse(mode, &args, &overrides).unwrap_or_else(|error| error.exit()))
-        })
-        .collect()
-}
-
-fn ruff_splits(setup: &Setup, ruff: Option<&python::Invocation>) -> Result<bool> {
-    let Some(invocation) = ruff.filter(|python| !python.stdin && !python.standalone) else {
-        return Ok(false);
-    };
-    let files = python::resolved(invocation)?;
-    Ok(ruff_homes(&setup.tree, &setup.root, &files)?.is_some())
+    Ok((Some(invocation), 2, counted))
 }
 
 struct Ruff {
@@ -2039,15 +1878,6 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         rest.insert(0, "--check".into());
     }
     let mut prepared = prepare(python::Mode::Format, rest.clone())?;
-    if ruff_capture::ruff_only() {
-        if !ruff_capture::wait_for_go()? {
-            return Ok(ExitCode::SUCCESS);
-        }
-        return Ok(ExitCode::from(match prepared.invocation.take() {
-            Some(invocation) => python::run(invocation)?,
-            None => 0,
-        }));
-    }
     let stdin = flags.stdin_filepath.is_some()
         || prepared
             .invocation
@@ -2078,46 +1908,20 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
         } else {
             let summarized = native && !flags.diff;
             let terse = flags.list_different || flags.level() < LogLevel::Log;
-            let early_args = invocation.user_args.clone();
-            let mut waiting = if summarized {
-                Some(ruff_capture::spawn_waiting(&invocation, terse)?)
-            } else {
-                None
-            };
-            let (runs, code, files) = without_too_deep(invocation, &prepared, flags.level())?;
+            let (invocation, code, files) = without_too_deep(invocation, &prepared, flags.level())?;
             codes.push(code);
-            let reuse = runs.len() == 1 && runs.iter().all(|run| run.user_args == early_args);
-            let mut worst = None;
-            let mut captured = Vec::new();
-            for run in runs {
-                let code = match waiting.take() {
-                    Some(early) if reuse => {
-                        let run = early.go()?;
-                        let code = run.code;
-                        captured.push(run);
-                        code
-                    }
-                    early => {
-                        if let Some(early) = early {
-                            early.skip();
-                        }
-                        if summarized {
-                            let run = ruff_capture::run_captured(&run, terse)?;
-                            let code = run.code;
-                            captured.push(run);
-                            code
-                        } else {
-                            python::run(run)?
-                        }
-                    }
-                };
-                worst = worst.max(Some(code));
-            }
-            if let Some(early) = waiting {
-                early.skip();
-            }
-            codes.extend(worst);
-            let captured = ruff_capture::merge(captured);
+            let captured = match invocation {
+                Some(invocation) if summarized => {
+                    let captured = ruff_capture::run_captured(&invocation, terse)?;
+                    codes.push(captured.code);
+                    Some(captured)
+                }
+                Some(invocation) => {
+                    codes.push(python::run(invocation)?);
+                    None
+                }
+                None => None,
+            };
             if summarized {
                 ruff = Some(Ruff {
                     others: python_tally(files, captured.as_ref()),
@@ -2340,7 +2144,7 @@ fn native_report(
     };
     let resolver = fmt::Resolver::new(
         &prepared.root,
-        Arc::clone(&prepared.tree),
+        &prepared.config.fmt,
         discovery,
         &flags.ignore_path,
     )?;
@@ -2366,7 +2170,7 @@ fn native_report(
     };
     let request = Request {
         root: &prepared.root,
-        tree: &prepared.tree,
+        config: &prepared.config,
         paths: prepared.paths.clone(),
         only: prepared.only.clone(),
         fix: false,
