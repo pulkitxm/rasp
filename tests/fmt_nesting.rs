@@ -460,7 +460,7 @@ fn python_shapes_that_overflow_ruffs_stack_are_reported_before_ruff_runs() {
         ("subscripts.py", format!("x = a{}\n", "[0]".repeat(depth))),
         ("fstrings.py", format!("x = {fstring}\n")),
         ("nots.py", format!("x = {}y\n", "not ".repeat(depth))),
-        ("unary.py", format!("x = {}1\n", "-~+".repeat(depth / 3))),
+        ("unary.py", format!("x = {}1\n", "-~+".repeat(33_334))),
     ];
     let (_dir, root) = project(&shapes);
     for args in [&["fmt", "--check", "."][..], &["fmt", "."]] {
