@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use super::config::Step;
 use super::graph::Node;
+use crate::canonical::Canonical;
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::ToolFailure;
 
@@ -249,7 +250,7 @@ fn quiet_stderr(stderr: &str) -> String {
 struct Rebase {
     root: PathBuf,
     files: HashMap<PathBuf, PathBuf>,
-    dirs: HashMap<PathBuf, PathBuf>,
+    canonical: Canonical,
 }
 
 impl Rebase {
@@ -257,7 +258,7 @@ impl Rebase {
         Self {
             root: root.canonicalize().unwrap_or_else(|_| root.to_path_buf()),
             files: HashMap::new(),
-            dirs: HashMap::new(),
+            canonical: Canonical::default(),
         }
     }
 
@@ -268,29 +269,20 @@ impl Rebase {
         } else {
             child_root.join(candidate)
         };
-        let Self { root, files, dirs } = self;
-        let resolved = files
-            .entry(absolute)
-            .or_insert_with_key(|absolute| resolve(dirs, absolute));
+        let Self {
+            root,
+            files,
+            canonical,
+        } = self;
+        let resolved = files.entry(absolute).or_insert_with_key(|absolute| {
+            canonical
+                .path(absolute)
+                .unwrap_or_else(|_| absolute.clone())
+        });
         resolved.strip_prefix(root).map_or_else(
             |_| path.replace('\\', "/"),
             |relative| relative.to_string_lossy().replace('\\', "/"),
         )
-    }
-}
-
-fn resolve(dirs: &mut HashMap<PathBuf, PathBuf>, absolute: &Path) -> PathBuf {
-    let Ok(meta) = absolute.symlink_metadata() else {
-        return absolute.to_path_buf();
-    };
-    match (absolute.parent(), absolute.file_name()) {
-        (Some(parent), Some(name)) if !meta.file_type().is_symlink() => dirs
-            .entry(parent.to_path_buf())
-            .or_insert_with_key(|dir| dir.canonicalize().unwrap_or_else(|_| dir.clone()))
-            .join(name),
-        _ => absolute
-            .canonicalize()
-            .unwrap_or_else(|_| absolute.to_path_buf()),
     }
 }
 
