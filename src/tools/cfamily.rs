@@ -485,37 +485,14 @@ fn bounded<T: Send, R: Send>(
     work: impl Fn(T) -> Result<R> + Sync,
 ) -> Result<Vec<R>> {
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    run_bounded(items, tidy_jobs(cores, memory()), work)
+    run_bounded(items, tidy_jobs(cores, super::memory()), work)
         .into_iter()
         .map(|result| result.map_err(|_| anyhow::anyhow!("clang-tidy panicked"))?)
         .collect()
 }
 
 fn tidy_jobs(cores: usize, memory: Option<u64>) -> usize {
-    memory.map_or(cores, |bytes| {
-        usize::try_from(bytes.div_euclid(2 * TIDY_BYTES))
-            .unwrap_or(usize::MAX)
-            .clamp(1, cores.max(1))
-    })
-}
-
-fn memory() -> Option<u64> {
-    if cfg!(target_os = "linux") {
-        let info = std::fs::read_to_string("/proc/meminfo").ok()?;
-        let line = info
-            .lines()
-            .find(|line| line.starts_with("MemAvailable:"))?;
-        let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
-        return kib.checked_mul(1024);
-    }
-    if cfg!(target_os = "macos") {
-        let output = Command::new("sysctl")
-            .args(["-n", "hw.memsize"])
-            .output()
-            .ok()?;
-        return String::from_utf8(output.stdout).ok()?.trim().parse().ok();
-    }
-    None
+    super::memory_jobs(cores, memory, TIDY_BYTES)
 }
 
 fn dedupe(found: Vec<Found>) -> Vec<Found> {

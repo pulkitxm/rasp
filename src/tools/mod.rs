@@ -380,6 +380,33 @@ fn lint_jobs(value: Option<&str>, cores: usize) -> (usize, Option<String>) {
     }
 }
 
+fn memory_jobs(cores: usize, memory: Option<u64>, per_job: u64) -> usize {
+    memory.map_or(cores, |bytes| {
+        usize::try_from(bytes.div_euclid(2 * per_job))
+            .unwrap_or(usize::MAX)
+            .clamp(1, cores.max(1))
+    })
+}
+
+fn memory() -> Option<u64> {
+    if cfg!(target_os = "linux") {
+        let info = std::fs::read_to_string("/proc/meminfo").ok()?;
+        let line = info
+            .lines()
+            .find(|line| line.starts_with("MemAvailable:"))?;
+        let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
+        return kib.checked_mul(1024);
+    }
+    if cfg!(target_os = "macos") {
+        let output = Command::new("sysctl")
+            .args(["-n", "hw.memsize"])
+            .output()
+            .ok()?;
+        return String::from_utf8(output.stdout).ok()?.trim().parse().ok();
+    }
+    None
+}
+
 fn run_bounded<T, R, F>(items: Vec<T>, jobs: usize, work: F) -> Vec<std::thread::Result<R>>
 where
     T: Send,
