@@ -356,10 +356,10 @@ impl Builder<'_> {
                 self_closing = false;
             }
             NodeKind::Element(el) => {
-                self_closing = closes_at_start_tag(node);
+                self_closing = closes_at_start_tag(node) || self.astro_closes_when_empty(id, el);
                 pre_like = is_pre_like(el) || self.preserves_svg_text(id, el);
                 script_like = matches!(el.key, "script" | "style");
-                raw = el.content == Content::Raw && !script_like;
+                raw = (el.content == Content::Raw || self.astro_raw_text(id, el)) && !script_like;
             }
             _ => {}
         }
@@ -375,6 +375,58 @@ impl Builder<'_> {
         facts.raw = raw;
         facts.text_like = text_like;
         facts.display = display;
+    }
+
+    fn astro_closes_when_empty(&self, id: NodeId, el: &Element<'_>) -> bool {
+        const RAW_TEXT: [&str; 12] = [
+            "pre",
+            "listing",
+            "iframe",
+            "noembed",
+            "noframes",
+            "math",
+            "plaintext",
+            "script",
+            "style",
+            "textarea",
+            "title",
+            "xmp",
+        ];
+        let source = self.tree.source;
+        let name = el.name.slice(source);
+        let mut children = self.tree.root.children(id);
+        self.tree.rules.template_expressions == TemplateExpressions::Astro
+            && el.end_tag.is_some()
+            && !name.contains(['.', ':'])
+            && !RAW_TEXT.contains(&name)
+            && if name == "slot" {
+                children.next().is_none()
+            } else {
+                (name.starts_with(|c: char| c.is_ascii_uppercase())
+                    || el.attributes.iter().any(|attribute| {
+                        matches!(attribute.name.slice(source), "set:html" | "set:text")
+                    }))
+                    && children.all(|(_, child)| is_whitespace_text(child))
+            }
+    }
+
+    fn astro_raw_text(&self, id: NodeId, el: &Element<'_>) -> bool {
+        const RAW_TEXT: [&str; 10] = [
+            "pre",
+            "listing",
+            "iframe",
+            "noembed",
+            "noframes",
+            "math",
+            "plaintext",
+            "textarea",
+            "title",
+            "xmp",
+        ];
+        let root = &self.tree.root;
+        self.tree.rules.jsx_template
+            && RAW_TEXT.contains(&el.name.slice(self.tree.source))
+            && root.children(id).any(|(_, child)| !is_whitespace_text(child))
     }
 
     /// Where known names print lowercase (`DialectRules::lowercase_known_names`):
