@@ -255,3 +255,47 @@ fn every_chunk_of_a_large_project_is_reported() {
     );
     assert_eq!(rasp_findings(&root), want);
 }
+
+#[test]
+fn clang_tidy_and_oxlint_both_report_in_one_run() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    _ = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&root)
+        .status()
+        .unwrap();
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    for n in 0..10 {
+        std::fs::write(
+            root.join(format!("src/unit{n}.c")),
+            format!("int unit{n}(int *p) {{ return sizeof(p) / sizeof(int *); }}\n"),
+        )
+        .unwrap();
+    }
+    std::fs::write(root.join("src/app.js"), "var x = 1;\ndebugger;\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "json", "."])
+        .current_dir(&root)
+        .env("RASP_CLANG_TIDY", &tidy)
+        .env("RASP_NO_CACHE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("panicked"), "{stderr}");
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let engines: BTreeSet<&str> = value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|d| d["rule"].as_str()?.split('/').next())
+        .collect();
+    assert!(
+        engines.contains("clang-tidy") && engines.contains("oxlint"),
+        "{engines:?} {stderr}"
+    );
+}
