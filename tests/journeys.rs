@@ -5,6 +5,9 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+#[path = "journeys/coverage.rs"]
+mod coverage;
+
 const RASP: &str = env!("CARGO_BIN_EXE_rasp");
 
 static VARYING: LazyLock<Regex> = LazyLock::new(|| {
@@ -78,6 +81,14 @@ impl Journey {
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env_remove("CI")
             .env_remove("GITHUB_ACTIONS")
+            .env_remove("GITHUB_TOKEN")
+            .env_remove("RASP_GITHUB_TOKEN")
+            .env_remove("GITHUB_REPOSITORY")
+            .env_remove("GITHUB_SHA")
+            .env_remove("GITHUB_EVENT_PATH")
+            .env_remove("GITHUB_API_URL")
+            .env_remove("GITHUB_WORKSPACE")
+            .env_remove("RASP_CHECK_NAME")
             .env_remove("GITHUB_STEP_SUMMARY")
             .env_remove("RASP_SKIP_HOOKS")
             .env_remove("RASP_CACHE_MAX_SIZE")
