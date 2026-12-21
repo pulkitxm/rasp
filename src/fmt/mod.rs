@@ -477,7 +477,8 @@ pub(crate) fn format_file(
         bail!("no formatter handles {rel}");
     };
     if let Kind::External(formatter) = kind {
-        let formatted = crate::tools::format(formatter, path, text, resolver.external())?;
+        let home = resolver.home(path)?;
+        let formatted = crate::tools::format(formatter, path, text, &home.config.fmt)?;
         return Ok(Some(match range {
             Some(span) => splice_range(text, &formatted, span),
             None => formatted,
@@ -533,7 +534,7 @@ pub(crate) fn run(
                     progress(count);
                 }
                 if let Kind::External(formatter) = kind {
-                    return external(&caches, *formatter, path, rel, resolver.external(), mode)
+                    return external_with(&caches, *formatter, path, rel, resolver, mode)
                         .map(|outcome| (outcome, None));
                 }
                 if let Some(results) = &results {
@@ -734,11 +735,29 @@ fn external_caches(
     let external = files
         .iter()
         .filter_map(|(path, _, kind)| match kind {
-            Kind::External(tool) => Some((*tool, path.clone())),
+            Kind::External(tool) => Some((*tool, path.clone(), resolver.home(path).ok()?)),
             _ => None,
         })
         .collect();
-    external_cache::Caches::open(root, external, resolver.external())
+    external_cache::Caches::open(root, external)
+}
+
+fn external_with(
+    caches: &external_cache::Caches,
+    tool: crate::tools::Formatter,
+    path: &Path,
+    rel: &str,
+    resolver: &Resolver,
+    mode: &Mode,
+) -> Option<FileOutcome> {
+    match resolver.home(path) {
+        Ok(home) => external(caches, tool, path, rel, &home.config.fmt, mode),
+        Err(error) => Some(FileOutcome::Failed(Failed {
+            path: rel.to_owned(),
+            message: format!("{error:#}"),
+            missing: None,
+        })),
+    }
 }
 
 fn external(
@@ -764,7 +783,7 @@ fn external(
     };
     Some(match crate::tools::format(tool, path, &text, config) {
         Ok(output) => {
-            caches.store(tool, pending, &text, &output);
+            caches.store(tool, path, pending, &text, &output);
             finish(path, rel, &text, &output, mode)
         }
         Err(error) => FileOutcome::Failed(Failed::external(rel, &error)),
@@ -816,7 +835,13 @@ fn format_kotlin(
         let outcome = match &formatted {
             Ok(results) => match results.get(index) {
                 Some(Ok(formatted)) => {
-                    caches.store(crate::tools::Formatter::Ktlint, pending, &text, formatted);
+                    caches.store(
+                        crate::tools::Formatter::Ktlint,
+                        path,
+                        pending,
+                        &text,
+                        formatted,
+                    );
                     finish(path, rel, &text, formatted, mode)
                 }
                 Some(Err(error)) => FileOutcome::Failed(Failed::external(rel, error)),

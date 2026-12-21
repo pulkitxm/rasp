@@ -3,6 +3,7 @@ use std::ffi::OsString;
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
@@ -624,7 +625,7 @@ fn selection(
 #[derive(Debug)]
 struct Scope {
     root: PathBuf,
-    config: config::Config,
+    tree: config::Tree,
     paths: Vec<PathBuf>,
     only: Option<HashSet<PathBuf>>,
 }
@@ -650,8 +651,8 @@ fn scope(
         .collect::<Result<Vec<_>>>()?;
     let only = selection(&root, staged, changed, affected)?;
     Ok(Scope {
+        tree: config::Tree::new(&root, config_path)?,
         root,
-        config: loaded.config,
         paths,
         only,
     })
@@ -677,7 +678,7 @@ fn diagnose(args: &CheckArgs, label: &str, run: Engine) -> Result<ExitCode> {
     let spinner = Spinner::start(label, format == Format::Pretty && !args.quiet);
     let request = Request {
         root: &scope.root,
-        config: &scope.config,
+        tree: &scope.tree,
         paths: scope.paths,
         only: scope.only,
         fix: args.fix,
@@ -749,7 +750,7 @@ fn extras(raw: Vec<OsString>) -> Extras {
 #[derive(Debug)]
 struct Prepared {
     root: PathBuf,
-    config: config::Config,
+    tree: Arc<config::Tree>,
     paths: Vec<PathBuf>,
     only: Option<HashSet<PathBuf>>,
     invocation: Option<python::Invocation>,
@@ -762,7 +763,7 @@ struct Setup {
     extras: Extras,
     cwd: PathBuf,
     root: PathBuf,
-    config: config::Config,
+    tree: Arc<config::Tree>,
     overrides: Vec<String>,
 }
 
@@ -776,12 +777,14 @@ fn setup(raw: Vec<OsString>) -> Result<Setup> {
         .into_iter()
         .map(|path| canonical.path(&path).unwrap_or(path))
         .collect();
-    let overrides = python::overrides(&loaded.config, &root, &scope)?;
+    let tree = Arc::new(config::Tree::new(&root, None)?);
+    let home = tree.home(&root)?;
+    let overrides = python::overrides(&home.config, &home.base, &scope)?;
     Ok(Setup {
         extras,
         cwd,
         root,
-        config: loaded.config,
+        tree,
         overrides,
     })
 }
@@ -798,7 +801,7 @@ fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -
         extras,
         cwd,
         root,
-        config,
+        tree,
         overrides,
     } = setup;
     let ruff_args: Vec<OsString> = extras
@@ -851,7 +854,7 @@ fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -
     };
     Ok(Prepared {
         root,
-        config,
+        tree,
         paths,
         only,
         invocation,
@@ -1363,6 +1366,39 @@ fn lint_format(rest: &[OsString]) -> Format {
     }
 }
 
+type Linted = (engine::Outcome, Vec<tools::EngineFailure>, Vec<String>);
+
+fn lint_by_home(setup: &Setup, files: Vec<PathBuf>, options: tools::LintOptions) -> Result<Linted> {
+    let mut merged = engine::Outcome::default();
+    let mut failures = Vec::new();
+    let mut warnings = Vec::new();
+    for group in setup.tree.partition(files)? {
+        let home = &group.home;
+        let (outcome, failed, warned) =
+            tools::lint(&home.base, &home.config, &group.files, options)?;
+        merged.diagnostics.extend(
+            outcome
+                .diagnostics
+                .into_iter()
+                .map(|diagnostic| engine::rebased(&setup.root, home, diagnostic)),
+        );
+        merged.failed.extend(outcome.failed);
+        merged.notes.extend(outcome.notes);
+        merged.files_checked += outcome.files_checked;
+        merged.files_fixed += outcome.files_fixed;
+        merged.fixes_applied += outcome.fixes_applied;
+        merged.duration += outcome.duration;
+        failures.extend(failed);
+        for warning in warned {
+            if !warnings.contains(&warning) {
+                warnings.push(warning);
+            }
+        }
+    }
+    engine::sort(&mut merged.diagnostics);
+    Ok((merged, failures, warnings))
+}
+
 fn lint_external(setup: &Setup) -> Result<(u8, Option<String>)> {
     let files = external_files(setup)?;
     if files.is_empty() {
@@ -1372,7 +1408,7 @@ fn lint_external(setup: &Setup) -> Result<(u8, Option<String>)> {
         fix: setup.extras.rest.iter().any(|arg| arg == "--fix"),
         online: setup.extras.online,
     };
-    let (outcome, failures, warnings) = tools::lint(&setup.root, &setup.config, &files, options)?;
+    let (outcome, failures, warnings) = lint_by_home(setup, files, options)?;
     let requested: BTreeSet<tools::Linter> = lint_targets(setup)
         .iter()
         .filter(|target| target.is_file())
@@ -2152,7 +2188,7 @@ fn native_report(
     };
     let resolver = fmt::Resolver::new(
         &prepared.root,
-        &prepared.config.fmt,
+        Arc::clone(&prepared.tree),
         discovery,
         &flags.ignore_path,
     )?;
@@ -2178,7 +2214,7 @@ fn native_report(
     };
     let request = Request {
         root: &prepared.root,
-        config: &prepared.config,
+        tree: &prepared.tree,
         paths: prepared.paths.clone(),
         only: prepared.only.clone(),
         fix: false,

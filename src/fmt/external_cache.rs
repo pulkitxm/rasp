@@ -1,12 +1,15 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::cache::{Lookup, Pending, ResultCache};
-use crate::config::FmtConfig;
+use crate::config::{FmtConfig, Home};
 use crate::tools::tool_key::Key;
 use crate::tools::{self, Formatter};
 
 pub(super) struct Caches {
-    open: Vec<(Formatter, ResultCache)>,
+    open: Vec<ResultCache>,
+    files: HashMap<(Formatter, PathBuf), usize>,
 }
 
 pub(super) enum Cached {
@@ -16,41 +19,53 @@ pub(super) enum Cached {
 }
 
 impl Caches {
-    pub(super) const fn none() -> Self {
-        Self { open: Vec::new() }
+    pub(super) fn none() -> Self {
+        Self {
+            open: Vec::new(),
+            files: HashMap::new(),
+        }
     }
 
-    pub(super) fn open(root: &Path, files: Vec<(Formatter, PathBuf)>, config: &FmtConfig) -> Self {
+    pub(super) fn open(root: &Path, files: Vec<(Formatter, PathBuf, Arc<Home>)>) -> Self {
         if crate::cache::disabled() {
             return Self::none();
         }
-        let mut groups: Vec<(Formatter, Vec<PathBuf>)> = Vec::new();
-        for (formatter, path) in files {
-            match groups.iter_mut().find(|(known, _)| *known == formatter) {
-                Some((_, paths)) => paths.push(path),
-                None => groups.push((formatter, vec![path])),
+        let mut groups: Vec<(Formatter, Arc<Home>, Vec<PathBuf>)> = Vec::new();
+        for (formatter, path, home) in files {
+            match groups
+                .iter_mut()
+                .find(|(known, at, _)| *known == formatter && at.key() == home.key())
+            {
+                Some((_, _, paths)) => paths.push(path),
+                None => groups.push((formatter, home, vec![path])),
             }
         }
-        let open = groups
-            .into_iter()
-            .filter_map(|(formatter, paths)| {
-                let namespace = namespace(formatter, root, &paths, config)?;
-                let results = ResultCache::open(root, &name(formatter), namespace);
-                results.enabled().then_some((formatter, results))
-            })
-            .collect();
-        Self { open }
+        let mut caches = Self::none();
+        for (formatter, home, paths) in groups {
+            let Some(namespace) = namespace(formatter, root, &paths, &home.config.fmt) else {
+                continue;
+            };
+            let results = ResultCache::open(root, &name(formatter), namespace);
+            if !results.enabled() {
+                continue;
+            }
+            let index = caches.open.len();
+            caches.open.push(results);
+            for path in paths {
+                _ = caches.files.insert((formatter, path), index);
+            }
+        }
+        caches
     }
 
-    fn get(&self, formatter: Formatter) -> Option<&ResultCache> {
-        self.open
-            .iter()
-            .find(|(known, _)| *known == formatter)
-            .map(|(_, results)| results)
+    fn get(&self, formatter: Formatter, path: &Path) -> Option<&ResultCache> {
+        self.files
+            .get(&(formatter, path.to_path_buf()))
+            .and_then(|index| self.open.get(*index))
     }
 
     pub(super) fn lookup(&self, tool: Formatter, path: &Path, rel: &str) -> Cached {
-        let Some(results) = self.get(tool) else {
+        let Some(results) = self.get(tool, path) else {
             return Cached::Miss(None);
         };
         match results.lookup(path, rel, |_: &Option<String>| true) {
@@ -66,11 +81,12 @@ impl Caches {
     pub(super) fn store(
         &self,
         tool: Formatter,
+        path: &Path,
         pending: Option<Pending>,
         text: &str,
         output: &str,
     ) {
-        if let (Some(results), Some(pending)) = (self.get(tool), pending) {
+        if let (Some(results), Some(pending)) = (self.get(tool, path), pending) {
             let value = (output != text).then(|| output.to_owned());
             results.store(pending, &value);
         }

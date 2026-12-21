@@ -1,5 +1,6 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, bail};
 use globset::{Glob, GlobSet, GlobSetBuilder};
@@ -362,6 +363,273 @@ pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
         config: Config::from_table(merged(tables.into_iter()), &origin)?,
         root,
     })
+}
+
+#[derive(Debug, Clone)]
+struct Layer {
+    dir: PathBuf,
+    file: PathBuf,
+    table: toml::Table,
+}
+
+#[derive(Debug)]
+pub(crate) struct Home {
+    pub(crate) base: PathBuf,
+    pub(crate) config: Config,
+    layers: Vec<Layer>,
+    excludes: GlobSet,
+}
+
+impl Home {
+    fn new(base: PathBuf, layers: Vec<Layer>) -> Result<Self> {
+        let config = match layers.last() {
+            Some(nearest) => {
+                let anchored = layers.iter().rev().map(|layer| {
+                    let mut table = layer.table.clone();
+                    anchor(&mut table, &glob_prefix(&base, &layer.dir));
+                    table
+                });
+                Config::from_table(merged(anchored), &nearest.file)?
+            }
+            None => Config::default(),
+        };
+        Self::with(base, config, layers)
+    }
+
+    fn with(base: PathBuf, config: Config, layers: Vec<Layer>) -> Result<Self> {
+        let excludes = globset(&config.files.exclude)?;
+        Ok(Self {
+            base,
+            config,
+            layers,
+            excludes,
+        })
+    }
+
+    pub(crate) fn key(&self) -> &Path {
+        self.layers.last().map_or(&self.base, |layer| &layer.dir)
+    }
+
+    pub(crate) fn rel(&self, path: &Path) -> String {
+        crate::engine::relative(&self.base, path)
+    }
+
+    pub(crate) fn excludes(&self, path: &Path) -> bool {
+        self.excludes.is_match(self.rel(path))
+    }
+
+    pub(crate) fn shown(&self, root: &Path, rel: &str) -> String {
+        if self.base == root {
+            rel.to_owned()
+        } else {
+            crate::engine::relative(root, &self.base.join(rel))
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct Group {
+    pub(crate) home: Arc<Home>,
+    pub(crate) files: Vec<PathBuf>,
+}
+
+#[derive(Debug)]
+pub(crate) struct Tree {
+    root: PathBuf,
+    single: Option<Arc<Home>>,
+    fallback: Arc<Home>,
+    homes: Mutex<HashMap<PathBuf, Arc<Home>>>,
+}
+
+impl Tree {
+    pub(crate) fn new(root: &Path, explicit: Option<&Path>) -> Result<Self> {
+        let single = match explicit {
+            Some(path) => {
+                let text = crate::engine::read_text(path)
+                    .with_context(|| format!("cannot read {}", path.display()))?;
+                let config = Config::from_table(table(&text, path)?, path)?;
+                Some(Arc::new(Home::with(
+                    root.to_path_buf(),
+                    config,
+                    Vec::new(),
+                )?))
+            }
+            None => None,
+        };
+        Ok(Self {
+            root: root.to_path_buf(),
+            single,
+            fallback: Arc::new(Home::with(
+                root.to_path_buf(),
+                Config::default(),
+                Vec::new(),
+            )?),
+            homes: Mutex::new(HashMap::new()),
+        })
+    }
+
+    pub(crate) fn single(root: &Path, config: Config) -> Result<Self> {
+        let home = Arc::new(Home::with(root.to_path_buf(), config, Vec::new())?);
+        Ok(Self {
+            root: root.to_path_buf(),
+            single: Some(Arc::clone(&home)),
+            fallback: home,
+            homes: Mutex::new(HashMap::new()),
+        })
+    }
+
+    pub(crate) fn home(&self, dir: &Path) -> Result<Arc<Home>> {
+        if let Some(single) = &self.single {
+            return Ok(Arc::clone(single));
+        }
+        if let Some(found) = self
+            .homes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(dir)
+        {
+            return Ok(Arc::clone(found));
+        }
+        let above = match dir.parent() {
+            Some(parent) if !dir.join(".git").exists() => Some(self.home(parent)?),
+            _ => None,
+        };
+        let own = FILE_NAMES
+            .iter()
+            .map(|name| dir.join(name))
+            .find(|candidate| candidate.is_file());
+        let home = match (own, above) {
+            (Some(file), above) if !self.skips(dir, above.as_deref()) => {
+                Arc::new(Self::layered(dir, file, above.as_deref())?)
+            }
+            (_, Some(above)) => above,
+            (_, None) => Arc::clone(&self.fallback),
+        };
+        drop(
+            self.homes
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(dir.to_path_buf(), Arc::clone(&home)),
+        );
+        Ok(home)
+    }
+
+    fn skips(&self, dir: &Path, above: Option<&Home>) -> bool {
+        dir != self.root
+            && dir.starts_with(&self.root)
+            && above.is_some_and(|home| home.excludes(dir))
+    }
+
+    fn layered(dir: &Path, file: PathBuf, above: Option<&Home>) -> Result<Home> {
+        let text = crate::engine::read_text(&file)
+            .with_context(|| format!("cannot read {}", file.display()))?;
+        let table = table(&text, &file)?;
+        let fresh = table.get("root").and_then(toml::Value::as_bool) == Some(true);
+        let mut layers = match above {
+            Some(home) if !fresh => home.layers.clone(),
+            _ => Vec::new(),
+        };
+        let base = layers
+            .first()
+            .map_or_else(|| dir.to_path_buf(), |layer| layer.dir.clone());
+        layers.push(Layer {
+            dir: dir.to_path_buf(),
+            file,
+            table,
+        });
+        Home::new(base, layers)
+    }
+
+    pub(crate) fn groups(&self, files: Vec<PathBuf>) -> Result<Vec<Group>> {
+        self.grouped(files, true)
+    }
+
+    pub(crate) fn partition(&self, files: Vec<PathBuf>) -> Result<Vec<Group>> {
+        self.grouped(files, false)
+    }
+
+    fn grouped(&self, files: Vec<PathBuf>, exclude: bool) -> Result<Vec<Group>> {
+        let mut groups: Vec<Group> = Vec::new();
+        let mut index: HashMap<*const Home, usize> = HashMap::new();
+        for file in files {
+            let home = self.home(file.parent().unwrap_or(&self.root))?;
+            if exclude && home.excludes(&file) {
+                continue;
+            }
+            if let Some(group) = index
+                .get(&Arc::as_ptr(&home))
+                .and_then(|at| groups.get_mut(*at))
+            {
+                group.files.push(file);
+            } else {
+                _ = index.insert(Arc::as_ptr(&home), groups.len());
+                groups.push(Group {
+                    home,
+                    files: vec![file],
+                });
+            }
+        }
+        Ok(groups)
+    }
+}
+
+fn glob_prefix(base: &Path, dir: &Path) -> String {
+    let Ok(rel) = dir.strip_prefix(base) else {
+        return String::new();
+    };
+    rel.components()
+        .map(|part| globset::escape(&part.as_os_str().to_string_lossy()))
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+pub(crate) fn anchored(prefix: &str, pattern: &str) -> String {
+    let pattern = pattern.trim_start_matches("./");
+    if prefix.is_empty() {
+        pattern.to_owned()
+    } else if pattern.contains('/') || pattern.starts_with("**") {
+        format!("{prefix}/{pattern}")
+    } else {
+        format!("{prefix}/**/{pattern}")
+    }
+}
+
+fn anchor(table: &mut toml::Table, prefix: &str) {
+    if prefix.is_empty() {
+        return;
+    }
+    if let Some(toml::Value::Table(files)) = table.get_mut("files") {
+        anchor_list(files, "exclude", prefix);
+    }
+    for key in ["overrides", "custom"] {
+        for entry in entries(table, key) {
+            anchor_list(entry, "files", prefix);
+        }
+    }
+    if let Some(toml::Value::Table(fmt)) = table.get_mut("fmt") {
+        for entry in entries(fmt, "overrides") {
+            anchor_list(entry, "files", prefix);
+            anchor_list(entry, "exclude_files", prefix);
+        }
+    }
+}
+
+fn entries<'a>(table: &'a mut toml::Table, key: &str) -> impl Iterator<Item = &'a mut toml::Table> {
+    let items = match table.get_mut(key) {
+        Some(toml::Value::Array(items)) => items.as_mut_slice(),
+        _ => &mut [],
+    };
+    items.iter_mut().filter_map(toml::Value::as_table_mut)
+}
+
+fn anchor_list(table: &mut toml::Table, key: &str, prefix: &str) {
+    if let Some(toml::Value::Array(patterns)) = table.get_mut(key) {
+        for pattern in patterns {
+            if let toml::Value::String(text) = pattern {
+                *text = anchored(prefix, text);
+            }
+        }
+    }
 }
 
 pub(crate) fn schema_settings(

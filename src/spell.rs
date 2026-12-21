@@ -27,7 +27,7 @@ mod checker {
 
     use crate::cache::Computed;
     use crate::diagnostic::{Diagnostic, Finding, Severity};
-    use crate::engine::{self, Outcome, Plan, Request};
+    use crate::engine::{self, Outcome, Request};
 
     use super::RULE;
 
@@ -291,7 +291,7 @@ mod checker {
         let started = Instant::now();
         let storage = typos_cli::policy::ConfigStorage::new();
         let (speller, files) = std::thread::scope(|scope| {
-            let walk = scope.spawn(|| engine::select_files(request));
+            let walk = scope.spawn(|| engine::select_groups(request));
             let speller = Speller::new(&storage, request.root, &request.paths);
             let files = walk
                 .join()
@@ -299,22 +299,24 @@ mod checker {
             (speller, files)
         });
         let speller = speller?;
-        let files = files?;
-        let plan = Plan::new(request.config, &request.rule_filter)?;
-        let results = engine::result_cache(request, "spell");
+        let groups = files?;
+        let scopes = engine::scopes(request, &groups, "spell")?;
+        let files = engine::scoped_files(&scopes);
         let done = AtomicUsize::new(0);
         let fixed_files = AtomicUsize::new(0);
         let fixes_applied = AtomicUsize::new(0);
         let too_big = std::sync::Mutex::new(Vec::new());
         let mut diagnostics: Vec<Diagnostic> = files
             .par_iter()
-            .flat_map_iter(|path| {
+            .flat_map_iter(|(scope, path)| {
                 let count = done.fetch_add(1, Ordering::Relaxed) + 1;
                 if count.is_multiple_of(64) {
                     progress(count);
                 }
-                let rel = engine::relative(request.root, path);
-                let level = plan.engine_level(RULE, &rel);
+                let home = &scope.group.home;
+                let rel = home.rel(path);
+                let level = scope.plan.engine_level(RULE, &rel);
+                let found = (|| {
                 let Some(resolved) = speller.policy(path).filter(|_| level != Severity::Off) else {
                     return Vec::new();
                 };
@@ -328,13 +330,15 @@ mod checker {
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .push(format!(
-                            "{rel} is {} MiB, over the {} MiB that rasp spell reads, so it was not checked",
+                            "{} is {} MiB, over the {} MiB that rasp spell reads, so it was not checked",
+                            home.shown(request.root, &rel),
                             meta.len() >> 20,
                             super::MAX_BYTES >> 20
                         ));
                     return Vec::new();
                 }
-                let cached: Vec<Diagnostic> = results
+                let cached: Vec<Diagnostic> = scope
+                    .results
                     .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {
                         let source = bytes
                             .filter(|_| policy.check_files)
@@ -371,6 +375,10 @@ mod checker {
                         lossless,
                     }),
                 )
+                })();
+                found
+                    .into_iter()
+                    .map(|diagnostic| engine::rebased(request.root, home, diagnostic))
             })
             .collect();
         progress(files.len());

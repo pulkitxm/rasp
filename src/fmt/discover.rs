@@ -12,7 +12,7 @@ use super::options::{
     ArrowParens, EmbeddedFormatting, EndOfLine, Expand, ObjectWrap, OperatorPosition, Options,
     QuoteProps, TrailingComma, WhitespaceSensitivity,
 };
-use crate::config::FmtConfig;
+use crate::config::{FmtConfig, Home, Tree};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Group {
@@ -234,28 +234,22 @@ type Found = Result<Option<Arc<External>>, ConfigError>;
 #[derive(Debug)]
 pub(crate) struct Resolver {
     discovery: Discovery,
-    rasp: Option<RaspLayers>,
+    tree: Arc<Tree>,
+    rasp: Mutex<HashMap<PathBuf, Arc<RaspLayers>>>,
     cache: Mutex<HashMap<PathBuf, Found>>,
     prettier_cache: Mutex<HashMap<PathBuf, Found>>,
     editorconfig_dirs: Mutex<HashMap<PathBuf, bool>>,
     ignores: Vec<Gitignore>,
     notes: Mutex<BTreeSet<String>>,
-    external: FmtConfig,
 }
 
 impl Resolver {
     pub(crate) fn new(
         root: &Path,
-        fmt: &FmtConfig,
+        tree: Arc<Tree>,
         discovery: Discovery,
         ignore_paths: &[PathBuf],
     ) -> Result<Self> {
-        let mut notes = Vec::new();
-        let rasp = if matches!(discovery, Discovery::Off) {
-            None
-        } else {
-            Some(rasp_layers(root, fmt, &mut notes)?)
-        };
         let mut ignores = Vec::new();
         let defaults = [root.join(".prettierignore")];
         let paths = if ignore_paths.is_empty() {
@@ -280,13 +274,13 @@ impl Resolver {
         }
         Ok(Self {
             discovery,
-            rasp,
+            tree,
+            rasp: Mutex::new(HashMap::new()),
             cache: Mutex::new(HashMap::new()),
             prettier_cache: Mutex::new(HashMap::new()),
             editorconfig_dirs: Mutex::new(HashMap::new()),
             ignores,
-            notes: Mutex::new(notes.into_iter().collect()),
-            external: fmt.clone(),
+            notes: Mutex::new(BTreeSet::new()),
         })
     }
 
@@ -413,8 +407,36 @@ impl Resolver {
         found
     }
 
-    pub(crate) const fn external(&self) -> &FmtConfig {
-        &self.external
+    pub(crate) fn home(&self, path: &Path) -> Result<Arc<Home>> {
+        self.tree.home(path.parent().unwrap_or(path))
+    }
+
+    fn rasp_for(&self, path: &Path) -> Result<Option<Arc<RaspLayers>>> {
+        if matches!(self.discovery, Discovery::Off) {
+            return Ok(None);
+        }
+        let home = self.home(path)?;
+        if let Some(found) = self
+            .rasp
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(home.key())
+        {
+            return Ok(Some(Arc::clone(found)));
+        }
+        let mut notes = Vec::new();
+        let layers = Arc::new(rasp_layers(&home.base, &home.config.fmt, &mut notes)?);
+        self.notes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend(notes);
+        drop(
+            self.rasp
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(home.key().to_path_buf(), Arc::clone(&layers)),
+        );
+        Ok(Some(layers))
     }
 
     pub(crate) fn resolve(&self, path: &Path, group: Group) -> Result<Resolved> {
@@ -479,7 +501,7 @@ impl Resolver {
             }
             skip |= !external.enabled_for(path, group);
         }
-        if let Some(rasp) = &self.rasp {
+        if let Some(rasp) = self.rasp_for(path)? {
             options.layer(&rasp.global);
             if let Some(section) = rasp.sections.get(&group) {
                 options.layer(section);

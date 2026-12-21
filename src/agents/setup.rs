@@ -453,11 +453,16 @@ fn write_object(root: &Path, file: &str, value: &Map<String, Value>) -> Result<(
     let mut text = serde_json::to_string_pretty(value)?;
     text.push('\n');
     let path = root.join(file);
-    let formatted = crate::config::load(root, None)
+    let formatted = crate::config::Tree::new(root, None)
         .ok()
-        .and_then(|loaded| {
-            crate::fmt::Resolver::new(root, &loaded.config.fmt, crate::fmt::Discovery::Auto, &[])
-                .ok()
+        .and_then(|tree| {
+            crate::fmt::Resolver::new(
+                root,
+                std::sync::Arc::new(tree),
+                crate::fmt::Discovery::Auto,
+                &[],
+            )
+            .ok()
         })
         .and_then(|resolver| {
             crate::fmt::format_file(&resolver, &path, file, &text, None)
