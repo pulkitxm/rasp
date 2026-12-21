@@ -48,6 +48,22 @@ describe("research page", () => {
       expect(page).toContain(`id="${finding.href.slice(1)}"`);
   });
 
+  test("types no figure into the page's own text", () => {
+    const markup = page.split("---").slice(2).join("---");
+    let text = markup;
+    for (let previous = ""; previous !== text;) {
+      previous = text;
+      text = text.replace(/\{[^{}]*\}/g, " ");
+    }
+    text = text.replace(/<[^>]*>/g, " ").replace(/\b1x\b/g, " ");
+    expect(text.match(/(?<![A-Za-z])\d[\d,.]*/g)).toBeNull();
+    const strings = module.match(/"[^"\n]*"|`[^`]*`/g) ?? [];
+    const prose = strings
+      .map((value) => value.replace(/\$\{[^}]*\}/g, " "))
+      .filter((value) => value.includes(" "));
+    for (const value of prose) expect(value).not.toMatch(/(?<![A-Za-z#])\d/);
+  });
+
   test("links every fix to its public pull request", () => {
     for (const fix of fixes) {
       expect(fix.prs.length).toBeGreaterThan(0);
