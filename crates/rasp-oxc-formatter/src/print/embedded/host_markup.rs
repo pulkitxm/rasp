@@ -59,7 +59,6 @@ pub fn hugs(element: &JSXElement<'_>, f: &JsFormatter<'_, '_>) -> bool {
         && !f.context().comments().has_leading_own_line_comment(element.span.start)
 }
 
-/// `element` is a hole for the host's comment (Astro's `<!-- c -->`): a child JSX's printer counts as no tag.
 pub fn is_comment(element: &JSXElement<'_>, f: &JsFormatter<'_, '_>) -> bool {
     f.context().host_text().is_some_and(|host| host.is_comment(element.span.start))
 }

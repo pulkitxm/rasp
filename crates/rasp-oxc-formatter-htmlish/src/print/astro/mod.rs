@@ -226,7 +226,6 @@ pub struct JsText<'a> {
     masked: ArenaVec<'a, (u32, &'a str)>,
     /// The markup's IR, by the offset of its hole in [`Self::code`].
     parts: ArenaVec<'a, (u32, &'a [FormatElement<'a>])>,
-    /// The offsets of the holes in [`Self::parts`] that are comments.
     comments: ArenaVec<'a, u32>,
 }
 
@@ -294,8 +293,6 @@ impl<'a> JsText<'a> {
         self.anchor(span.end);
     }
 
-    /// Writes comment `ir`, `span` of the source, as a hole JSX lays out as a comment child (`Preformatted::comments`),
-    /// closed, as no self-closing element's rules apply to it.
     pub fn comment_hole(&mut self, ir: ArenaVec<'a, FormatElement<'a>>, span: Span) {
         let at = self.offset();
         self.comments.push(at);

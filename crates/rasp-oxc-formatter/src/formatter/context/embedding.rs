@@ -58,7 +58,6 @@ impl<'a> HostText<'a> {
         self.preformatted.parts.binary_search_by_key(&at, |&(at, _)| at).ok()
     }
 
-    /// The node starting at program offset `start` is a hole for the host's comment ([`Preformatted::comments`]).
     pub(crate) fn is_comment(&self, start: u32) -> bool {
         start
             .checked_sub(self.shift)
