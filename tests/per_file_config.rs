@@ -387,3 +387,68 @@ fn a_package_python_lint_setting_reaches_ruff_from_any_directory() {
         }
     }
 }
+
+fn doctor(repo: &Repo, dir: &str, args: &[&str]) -> BTreeSet<String> {
+    let out = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("doctor")
+        .args(["--format", "json"])
+        .args(args)
+        .current_dir(repo.root.join(dir))
+        .env("NO_COLOR", "1")
+        .env("RASP_HOME", repo.root.join("no-such-home"))
+        .env("GIT_CEILING_DIRECTORIES", repo.root.parent().unwrap())
+        .env_remove("RASP_OFFLINE")
+        .env_remove("CI")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|error| {
+        panic!(
+            "{error}: {}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )
+    });
+    report["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|found| found["rule"] == "eslint/no-debugger")
+        .map(|found| {
+            format!(
+                "{}:{}",
+                found["path"].as_str().unwrap().replace('\\', "/"),
+                found["rule"].as_str().unwrap()
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn doctor_applies_a_package_exclude_from_any_directory() {
+    let debugger = "export function total(prices) {\n  debugger;\n  return prices.length;\n}\n";
+    let repo = monorepo(&[
+        (
+            "packages/web/rasp.toml",
+            "[files]\nexclude = [\"legacy/**\"]\n",
+        ),
+        ("packages/web/src/total.js", debugger),
+        ("packages/web/legacy/total.js", debugger),
+        ("packages/api/src/total.js", debugger),
+    ]);
+    let found = |paths: &[&str]| -> BTreeSet<String> {
+        paths
+            .iter()
+            .map(|path| format!("{path}:eslint/no-debugger"))
+            .collect()
+    };
+    assert_eq!(
+        doctor(&repo, "", &[]),
+        found(&["packages/api/src/total.js", "packages/web/src/total.js"])
+    );
+    assert_eq!(doctor(&repo, "packages/web", &[]), found(&["src/total.js"]));
+    assert_eq!(
+        doctor(&repo, "", &["packages/web"]),
+        found(&["packages/web/src/total.js"])
+    );
+}

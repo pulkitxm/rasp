@@ -409,7 +409,7 @@ fn package_configs_inherit_from_the_root() {
     write(
         root,
         "rasp.toml",
-        "[rules]\nno-em-dash = \"error\"\ntrailing-whitespace = \"error\"\n[files]\nexclude = [\"gen/**\"]\n",
+        "[rules]\nno-em-dash = \"error\"\ntrailing-whitespace = \"error\"\n[files]\nexclude = [\"pkg/gen/**\"]\n",
     );
     write(
         root,
@@ -431,7 +431,7 @@ fn package_configs_inherit_from_the_root() {
     );
     assert!(
         !json.contains("b.md") && !json.contains("c.md"),
-        "excludes are combined: {json}"
+        "excludes are combined, each matched from its own rasp.toml: {json}"
     );
     write(
         root,
