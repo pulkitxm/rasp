@@ -371,7 +371,7 @@ pub(crate) struct ResultCache {
     dir: Option<PathBuf>,
     root: PathBuf,
     namespace: u128,
-    shards: Box<[Mutex<Shard>]>,
+    shards: Arc<[Mutex<Shard>]>,
 }
 
 pub(crate) enum Lookup<T> {
@@ -434,6 +434,15 @@ impl ResultCache {
 
     pub(crate) fn off() -> Self {
         Self::new(None, PathBuf::new(), 0)
+    }
+
+    pub(crate) fn fork(&self, namespace: u128) -> Self {
+        Self {
+            dir: self.dir.clone(),
+            root: self.root.clone(),
+            namespace,
+            shards: Arc::clone(&self.shards),
+        }
     }
 
     pub(crate) fn open(root: &Path, tool: &str, namespace: u128) -> Self {
@@ -705,7 +714,9 @@ fn lost_race(error: &std::io::Error, file: &Path) -> bool {
 
 impl Drop for ResultCache {
     fn drop(&mut self) {
-        drop(self.save());
+        if Arc::strong_count(&self.shards) == 1 {
+            drop(self.save());
+        }
     }
 }
 

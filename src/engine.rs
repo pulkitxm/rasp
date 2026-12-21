@@ -560,16 +560,20 @@ pub(crate) fn decode(bytes: Vec<u8>) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
-pub(crate) fn result_cache(request: &Request<'_>, home: &Home, tool: &str) -> ResultCache {
-    let namespace = cache::namespace(
+pub(crate) fn result_cache(
+    request: &Request<'_>,
+    home: &Home,
+    tool: &str,
+    shared: &ResultCache,
+) -> ResultCache {
+    shared.fork(cache::namespace(
         tool,
         &[
             &home.base.to_string_lossy(),
             &format!("{:?}", home.config),
             &request.rule_filter.join("\n"),
         ],
-    );
-    ResultCache::open(request.root, tool, namespace)
+    ))
 }
 
 pub(crate) struct Scope<'a> {
@@ -583,13 +587,14 @@ pub(crate) fn scopes<'a>(
     groups: &'a [Group],
     tool: &str,
 ) -> Result<Vec<Scope<'a>>> {
+    let shared = ResultCache::open(request.root, tool, 0);
     groups
         .iter()
         .map(|group| {
             Ok(Scope {
                 group,
                 plan: Plan::new(&group.home.config, &request.rule_filter)?,
-                results: result_cache(request, &group.home, tool),
+                results: result_cache(request, &group.home, tool, &shared),
             })
         })
         .collect()
