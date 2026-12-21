@@ -228,3 +228,77 @@
   border-radius: 8px;
   font-size: 13px;
 }
+.bench .ranges {
+  display: grid;
+  gap: 8px;
+  margin: 20px 0;
+}
+.bench .ranges figcaption {
+  font-size: 14px;
+  font-weight: 500;
+  margin-bottom: 4px;
+}
+.bench .range-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 220px) minmax(0, 1fr) 64px;
+  grid-template-areas: "name plot value";
+  gap: 4px 12px;
+  align-items: center;
+  font-size: 13px;
+}
+.bench .range-row .name {
+  grid-area: name;
+}
+.bench .range-row .range-plot,
+.bench .range-row .axis {
+  grid-area: plot;
+}
+.bench .range-row .value {
+  grid-area: value;
+  text-align: right;
+}
+.bench .range-plot {
+  margin-top: 0;
+  border-bottom: none;
+}
+.bench .range-plot .band {
+  fill: var(--blue);
+  fill-opacity: 0.45;
+}
+@media (max-width: 639px) {
+  .bench .range-row {
+    grid-template-columns: minmax(0, 1fr) 64px;
+    grid-template-areas:
+      "name value"
+      "plot plot";
+  }
+}
+.bench .bar-row.labelled {
+  grid-template-columns: minmax(150px, 240px) minmax(0, 1fr) 100px;
+}
+@media (max-width: 639px) {
+  .bench .bar-row.labelled {
+    grid-template-columns: minmax(0, 1fr) 100px;
+  }
+  .bench .bar-row.labelled .name {
+    grid-column: 1 / -1;
+  }
+}
+.bench .wrap-cells td {
+  white-space: normal;
+  min-width: 240px;
+  vertical-align: top;
+}
+.bench .wrap-cells td.row-head {
+  white-space: nowrap;
+  min-width: 0;
+}
+.bench .state {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
