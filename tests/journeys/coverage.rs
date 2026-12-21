@@ -574,3 +574,362 @@ fn a_ruff_user_keeps_show_settings_extension_watch_and_their_cache_dir() {
     assert!(!child.wait().unwrap().success());
     reader.join().unwrap();
 }
+
+fn python_row(out: &str) -> Vec<u64> {
+    out.lines()
+        .find(|line| line.trim_start().starts_with("Python "))
+        .unwrap_or_else(|| panic!("no Python row:\n{out}"))
+        .split_whitespace()
+        .skip(1)
+        .map(|cell| cell.parse().unwrap())
+        .collect()
+}
+
+fn age(journey: &Journey, path: &str, days: u64) {
+    std::fs::File::options()
+        .write(true)
+        .open(journey.root.join(path))
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - Duration::from_secs(days * 86_400))
+        .unwrap();
+}
+
+const DOCSTRING: &str =
+    "def total():\n    \"\"\"Doc line one.\n\n    Doc line two.\n    \"\"\"\n    return 1\n";
+
+#[test]
+fn housekeeping_in_a_busy_repo_follows_the_loc_files_schema_env_and_hook_settings() {
+    let repo = Journey::new(&[
+        (".gitignore", "generated/\n"),
+        ("src/.ignore", "local.py\n"),
+        ("src/app.py", DOCSTRING),
+        ("generated/gen.py", "x = 1\n"),
+        ("src/local.py", "y = 2\n"),
+        ("parent.py", "z = 3\n"),
+        ("notes.weird", "data\n"),
+        (
+            "schemas/app.json",
+            "{\"type\":\"object\",\"properties\":{\"port\":{\"type\":\"integer\"}},\"required\":[\"port\"]}\n",
+        ),
+        (
+            "config/app.json",
+            "{\"$schema\":\"../schemas/app.json\",\"port\":\"80\"}\n",
+        ),
+        (
+            "fixtures/broken.json",
+            "{\"$schema\":\"../schemas/app.json\"}\n",
+        ),
+        (".env", "PORT=8080\nDEBUG_TOOLBAR=1\n"),
+        ("config/env.example", "PORT=\n"),
+    ]);
+    std::fs::write(repo.root.parent().unwrap().join(".ignore"), "parent.py\n").unwrap();
+
+    let counted = repo.rasp(&["loc", "-t", "Python"], 0);
+    assert_eq!(python_row(&counted), [1, 6, 6, 0, 0], "{counted}");
+    let verbose = repo.rasp(&["loc", "-v"], 0);
+    assert!(verbose.contains("Unknown extension: weird"), "{verbose}");
+    for (key, row) in [
+        ("no_ignore", [4, 9, 9, 0, 0]),
+        ("no_ignore_dot", [3, 8, 8, 0, 0]),
+        ("no_ignore_vcs", [2, 7, 7, 0, 0]),
+        ("no_ignore_parent", [2, 7, 7, 0, 0]),
+        ("treat_doc_strings_as_comments", [1, 6, 2, 4, 0]),
+    ] {
+        repo.write("rasp.toml", &format!("[loc]\n{key} = true\n"));
+        let counted = repo.rasp(&["loc", "-t", "Python"], 0);
+        assert_eq!(python_row(&counted), row, "[loc] {key}:\n{counted}");
+    }
+
+    repo.write("rasp.toml", "");
+    age(&repo, "notes.weird", 30);
+    age(&repo, "src/app.py", 30);
+    repo.write("fresh.txt", "new\n");
+    let recent = repo.rasp(&["files", "--changed-after", "1day"], 0);
+    assert!(recent.lines().any(|line| line == "fresh.txt"), "{recent}");
+    assert!(
+        !recent.contains("notes.weird") && !recent.contains("app.py"),
+        "{recent}"
+    );
+    let as_glob = repo.command(RASP, &["files", "--glob", "app\\.py$"]);
+    assert!(as_glob.out.trim().is_empty(), "{}", as_glob.out);
+    let as_regex = repo.rasp(&["files", "--glob", "--regex", "app\\.py$"], 0);
+    assert_eq!(as_regex.trim(), "src/app.py");
+
+    let validated = repo.rasp(&["schema", "validate"], 1);
+    assert!(
+        validated.contains("config/app.json") && validated.contains("fixtures/broken.json"),
+        "{validated}"
+    );
+    repo.write("rasp.toml", "[schema]\nexclude = [\"fixtures/**\"]\n");
+    let excluded = repo.rasp(&["schema", "validate"], 1);
+    assert!(excluded.contains("config/app.json"), "{excluded}");
+    assert!(!excluded.contains("fixtures/broken.json"), "{excluded}");
+    repo.write("rasp.toml", "[schema]\ndiscover = false\n");
+    let undiscovered = repo.rasp(&["schema", "validate"], 0);
+    assert!(undiscovered.contains("✓ no problems"), "{undiscovered}");
+
+    let env = "[env]\nexample = \"config/env.example\"\n\n[env.vars.PORT]\ntype = \"int\"\n";
+    repo.write("rasp.toml", env);
+    let strict = repo.rasp(&["env", "check"], 0);
+    assert!(
+        strict.contains("DEBUG_TOOLBAR is not declared in the env schema  env-unknown"),
+        "{strict}"
+    );
+    assert!(
+        strict.contains("DEBUG_TOOLBAR is set here but missing from config/env.example"),
+        "{strict}"
+    );
+    repo.write(
+        "rasp.toml",
+        &env.replace("[env]\n", "[env]\nallow_extra = true\n"),
+    );
+    let relaxed = repo.rasp(&["env", "check"], 0);
+    assert!(!relaxed.contains("env-unknown"), "{relaxed}");
+    assert!(
+        relaxed.contains("missing from config/env.example"),
+        "{relaxed}"
+    );
+
+    repo.write("notes.md", "Ship it \u{2014} today.\n");
+    for forced in ["FORCE_COLOR", "CLICOLOR_FORCE"] {
+        let colored = repo.rasp_with(
+            &["check", "notes.md"],
+            &[("NO_COLOR", ""), (forced, "1")],
+            0,
+        );
+        assert!(
+            colored.contains("\u{1b}["),
+            "{forced} did not force colour through a pipe:\n{colored}"
+        );
+        let plain = repo.rasp_with(&["check", "notes.md"], &[(forced, "1")], 0);
+        assert!(
+            !plain.contains("\u{1b}["),
+            "NO_COLOR must win over {forced}:\n{plain}"
+        );
+    }
+}
+
+#[test]
+fn a_pre_commit_formatter_restages_its_fixes_unless_stage_fixed_is_off() {
+    let hooks =
+        "[[hooks.pre-commit.commands]]\nrun = \"rasp fmt {staged_files}\"\nglob = \"*.json\"\n";
+    let repo = Journey::new(&[("rasp.toml", &format!("[hooks.pre-commit]\n\n{hooks}"))]);
+    drop(repo.rasp(&["hooks", "install"], 0));
+
+    repo.write("on.json", "{\"a\":1,\n\"b\":[1,2]}\n");
+    let restaged = repo.commit("add on", 0);
+    assert!(restaged.contains("restaged 1 fixed file"), "{restaged}");
+    assert_eq!(repo.committed("on.json"), "{ \"a\": 1, \"b\": [1, 2] }\n");
+    repo.clean();
+
+    repo.write(
+        "rasp.toml",
+        &format!("[hooks.pre-commit]\nstage_fixed = false\n\n{hooks}"),
+    );
+    drop(repo.commit("turn restaging off", 0));
+    repo.write("off.json", "{\"c\":1,\n\"d\":2}\n");
+    let kept = repo.commit("add off", 0);
+    assert!(!kept.contains("restaged"), "{kept}");
+    assert_eq!(repo.committed("off.json"), "{\"c\":1,\n\"d\":2}\n");
+    assert_eq!(repo.git_ok(&["status", "--porcelain"]), " M off.json\n");
+    drop(repo.git_ok(&["checkout", "--", "off.json"]));
+
+    repo.write(
+        "rasp.toml",
+        &format!("[hooks.pre-commit]\nstage_fixed = false\n\n{hooks}stage_fixed = true\n"),
+    );
+    drop(repo.commit("restage this command only", 0));
+    repo.write("again.json", "{\"e\":1,\n\"f\":2}\n");
+    let overridden = repo.commit("add again", 0);
+    assert!(overridden.contains("restaged 1 fixed file"), "{overridden}");
+    assert_eq!(repo.committed("again.json"), "{ \"e\": 1, \"f\": 2 }\n");
+}
+
+type Visits = Arc<Mutex<Vec<(String, Instant, Instant)>>>;
+
+fn answer_slowly(request: tiny_http::Request, visits: &Visits) {
+    let started = Instant::now();
+    let path = request.url().to_owned();
+    let pause = if path.starts_with("/slow") { 3000 } else { 300 };
+    std::thread::sleep(Duration::from_millis(pause));
+    drop(request.respond(tiny_http::Response::empty(200)));
+    visits.lock().unwrap().push((path, started, Instant::now()));
+}
+
+struct SlowSite {
+    http: Arc<tiny_http::Server>,
+    visits: Visits,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl SlowSite {
+    fn start() -> Self {
+        let http = Arc::new(tiny_http::Server::http("127.0.0.1:0").unwrap());
+        let visits: Visits = Arc::default();
+        let thread = {
+            let (server, visits) = (Arc::clone(&http), Arc::clone(&visits));
+            std::thread::spawn(move || {
+                for request in server.incoming_requests() {
+                    let visits = Arc::clone(&visits);
+                    drop(std::thread::spawn(move || answer_slowly(request, &visits)));
+                }
+            })
+        };
+        Self {
+            http,
+            visits,
+            thread: Some(thread),
+        }
+    }
+
+    fn link(&self, path: &str) -> String {
+        format!(
+            "http://127.0.0.1:{}{path}",
+            self.http.server_addr().to_ip().unwrap().port()
+        )
+    }
+
+    fn take(&self) -> Vec<(String, Instant, Instant)> {
+        let mut visits = std::mem::take(&mut *self.visits.lock().unwrap());
+        visits.sort_by_key(|visit| visit.1);
+        visits
+    }
+}
+
+impl Drop for SlowSite {
+    fn drop(&mut self) {
+        self.http.unblock();
+        if let Some(thread) = self.thread.take() {
+            thread.join().unwrap();
+        }
+    }
+}
+
+fn overlaps(visits: &[(String, Instant, Instant)]) -> bool {
+    visits.windows(2).any(|pair| pair[1].1 < pair[0].2)
+}
+
+fn unavailable(out: &str) -> bool {
+    let missing = out.contains("could not be installed") || out.contains("is not installed");
+    assert!(
+        !missing || std::env::var_os("CI").is_none(),
+        "CI must have every tool this journey needs:\n{out}"
+    );
+    missing
+}
+
+const BRANCH_CLONE: &str = "#ifdef SHOP_BUILD\nint pick(int x) {\n  int a;\n  if (x) {\n    a = 1;\n  } else {\n    a = 1;\n  }\n  return a;\n}\n#endif\nint main(void) { return 0; }\n";
+
+#[test]
+fn link_checks_and_clang_tidy_follow_their_lint_settings() {
+    let site = SlowSite::start();
+    let round = |name: &str| {
+        ["a", "b", "c"]
+            .iter()
+            .fold(String::from("# Links\n\n"), |mut text, page| {
+                _ = writeln!(
+                    text,
+                    "- [{page}]({})",
+                    site.link(&format!("/{name}/{page}"))
+                );
+                text
+            })
+    };
+    let repo = Journey::new(&[
+        (
+            "docs/slow.md",
+            &format!("# Slow\n\n- [slow]({})\n", site.link("/slow")),
+        ),
+        ("main.c", BRANCH_CLONE),
+    ]);
+    let compile = |define: &str| {
+        format!(
+            "[{{\"directory\":{},\"command\":\"cc {define} -c main.c\",\"file\":\"main.c\"}}]\n",
+            serde_json::to_string(&repo.root.to_string_lossy()).unwrap()
+        )
+    };
+    repo.write("build-debug/compile_commands.json", &compile(""));
+    repo.write(
+        "build-release/compile_commands.json",
+        &compile("-DSHOP_BUILD"),
+    );
+
+    let links = "[lint.links]\nonline = true\nmax_retries = 0\n";
+    repo.write("rasp.toml", &format!("{links}timeout = 1\n"));
+    let timed_out = repo.command(RASP, &["lint", "docs/slow.md"]);
+    if unavailable(&timed_out.out) {
+        return;
+    }
+    assert_eq!(timed_out.code, Some(1), "{}", timed_out.out);
+    assert!(timed_out.out.contains("/slow"), "{}", timed_out.out);
+    repo.write("rasp.toml", &format!("{links}timeout = 10\n"));
+    drop(repo.rasp(&["lint", "docs/slow.md"], 0));
+    drop(site.take());
+
+    repo.write("docs/links.md", &round("default"));
+    drop(repo.rasp(&["lint", "docs/links.md"], 0));
+    assert!(
+        overlaps(&site.take()),
+        "the default settings check one host's links together"
+    );
+    repo.write("rasp.toml", &format!("{links}max_concurrency = 1\n"));
+    repo.write("docs/links.md", &round("single"));
+    drop(repo.rasp(&["lint", "docs/links.md"], 0));
+    let one_at_a_time = site.take();
+    assert_eq!(one_at_a_time.len(), 3, "{one_at_a_time:?}");
+    assert!(
+        !overlaps(&one_at_a_time),
+        "max_concurrency = 1 overlapped: {one_at_a_time:?}"
+    );
+    repo.write(
+        "rasp.toml",
+        &format!("{links}host_concurrency = 1\nhost_request_interval = \"500ms\"\n"),
+    );
+    repo.write("docs/links.md", &round("spaced"));
+    drop(repo.rasp(&["lint", "docs/links.md"], 0));
+    let spaced = site.take();
+    assert!(
+        !overlaps(&spaced),
+        "host_concurrency = 1 overlapped: {spaced:?}"
+    );
+    assert!(
+        spaced
+            .windows(2)
+            .all(|pair| pair[1].1.duration_since(pair[0].1) >= Duration::from_millis(450)),
+        "host_request_interval was not kept: {spaced:?}"
+    );
+
+    repo.write("rasp.toml", "");
+    let discovered = repo.command(RASP, &["lint", "main.c"]);
+    if unavailable(&discovered.out) {
+        return;
+    }
+    assert_eq!(
+        discovered.code,
+        Some(0),
+        "build-debug comes first and leaves SHOP_BUILD undefined:\n{}",
+        discovered.out
+    );
+    repo.write(
+        "rasp.toml",
+        "[lint.cpp]\ncompile_commands = \"build-release\"\n",
+    );
+    let release = repo.command(RASP, &["lint", "main.c"]);
+    assert!(
+        release
+            .out
+            .contains("if with identical then and else branches  clang-tidy/bugprone-branch-clone"),
+        "{}",
+        release.out
+    );
+    repo.write(
+        "rasp.toml",
+        "[lint.cpp]\ncompile_commands = \"build-missing\"\n",
+    );
+    let missing = repo.command(RASP, &["lint", "main.c"]);
+    assert!(
+        missing.out.contains("no compile_commands.json in"),
+        "{}",
+        missing.out
+    );
+}
