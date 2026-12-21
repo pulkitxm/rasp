@@ -16,7 +16,7 @@ const PAGE: &str = "<div>
 </script>
 <script>
       const = ;
-        if (x) {	
+        if (x) {\t
 
 
       }
