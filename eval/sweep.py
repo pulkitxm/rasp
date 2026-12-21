@@ -1,5 +1,6 @@
 import argparse
 import ctypes
+import difflib
 import importlib
 import json
 import os
@@ -46,7 +47,7 @@ EXPECTED_EXITS = {
 }
 REPEATED = ("fmt --check", "lint")
 VOLATILE = re.compile(
-    r'"(durationMs|duration_ms|elapsed|root|version)"\s*:\s*[^,\n}]+,?|'
+    r'"(durationMs|duration_ms|elapsed|start_time|threads_count|root|version)"\s*:\s*[^,\n}]+,?|'
     r"\b(Scanned|Checked|Formatted|Linted)\b[^\n]*\bin [\d.]+ ?m?s\b|"
     r"\d+(\.\d+)?\s?m?s\b",
 )
@@ -384,15 +385,43 @@ def execute(args, cwd, env, track_orphans):
     }
 
 
-def outcome(name, result):
+FAILED_FILE = re.compile(r"^failed (\S.*?)  ", re.MULTILINE)
+FILE_ERROR = re.compile(r"^error: \S.*?: ")
+
+
+def unformattable(name, result, root=None):
+    if not name.startswith("fmt") or result["exit"] != 2:
+        return None
+    files = FAILED_FILE.findall(run.ANSI.sub("", result["stdout"]))
+    data = parse_json(result["stdout"])
+    if isinstance(data, list):
+        files = [
+            item.get("filename")
+            for item in data
+            if isinstance(item, dict) and item.get("code") == "failed-to-format"
+        ]
+    other = [
+        line
+        for line in run.ANSI.sub("", result["stderr"]).splitlines()
+        if line.strip()
+        and not FILE_ERROR.match(line)
+        and not line.startswith("warning:")
+    ]
+    if root:
+        files = [os.path.relpath(f, root) if os.path.isabs(f) else f for f in files]
+    return sorted(set(files)) if files and not other else None
+
+
+def outcome(name, result, root=None):
     classes = []
+    failed_files = unformattable(name, result, root)
     if result["timed_out"]:
         classes.append("timeout")
     elif result["exit"] == 101 or "panicked at" in result["stderr"]:
         classes.append("panic")
     elif result["exit"] < 0:
         classes.append(f"signal {-result['exit']}")
-    elif result["exit"] not in EXPECTED_EXITS[name]:
+    elif result["exit"] not in EXPECTED_EXITS[name] and not failed_files:
         classes.append(
             "error exit" if result["exit"] == 2 else f"exit {result['exit']}"
         )
@@ -403,6 +432,8 @@ def outcome(name, result):
     record = {key: result[key] for key in ("exit", "seconds", "peak_rss_mb", "orphans")}
     if result["timed_out"]:
         record["timed_out"] = True
+    if failed_files:
+        record["unformattable"] = failed_files[:50]
     if classes:
         record["classes"] = classes
         record["stderr_tail"] = run.ANSI.sub("", result["stderr"])[-TAIL:]
@@ -509,7 +540,7 @@ def stability(path, rasp, env, track):
     commands, findings = {}, {}
     for name, args in STABILITY.items():
         result = execute([rasp, *args], path, env, track)
-        commands[name] = outcome(name, result)
+        commands[name] = outcome(name, result, path)
         data = (
             parse_json(result["stdout"])
             if name in ("check", "lint", "deadcode")
@@ -526,12 +557,22 @@ def stability(path, rasp, env, track):
                 else deadcode_kinds(data)
             )
         if name in REPEATED:
-            again = execute([rasp, *args], path, env, track)
-            commands[f"{name} (second run)"] = outcome(name, again)
-            commands[name]["deterministic"] = (
-                normalized(result["stdout"]) == normalized(again["stdout"])
-                and result["exit"] == again["exit"]
+            fresh = Path(tempfile.mkdtemp(prefix="rasp-sweep-cache-"))
+            again = execute(
+                [rasp, *args], path, {**env, "RASP_CACHE_DIR": str(fresh)}, track
             )
+            shutil.rmtree(fresh, ignore_errors=True)
+            commands[f"{name} (second run)"] = outcome(name, again, path)
+            first, second = normalized(result["stdout"]), normalized(again["stdout"])
+            commands[name]["deterministic"] = (
+                first == second and result["exit"] == again["exit"]
+            )
+            if first != second:
+                commands[name]["difference"] = list(
+                    difflib.unified_diff(
+                        first.splitlines(), second.splitlines(), n=0, lineterm=""
+                    )
+                )[2:12]
         restore(path)
     return commands, findings
 
@@ -540,13 +581,15 @@ def idempotence(path, rasp, env, track, commands):
     restore(path)
     head = git(path, "rev-parse", "HEAD^{tree}").strip()
     first = execute([rasp, "fmt", "."], path, env, track)
-    commands["fmt"] = outcome("fmt", first)
+    commands["fmt"] = outcome("fmt", first, path)
     after_first = snapshot(path)
     second = execute([rasp, "fmt", "."], path, env, track)
-    commands["fmt (second run)"] = outcome("fmt (second run)", second)
+    commands["fmt (second run)"] = outcome("fmt (second run)", second, path)
     after_second = snapshot(path)
     check = execute([rasp, "fmt", "--check", "."], path, env, track)
-    commands["fmt --check (after fmt)"] = outcome("fmt --check (after fmt)", check)
+    commands["fmt --check (after fmt)"] = outcome(
+        "fmt --check (after fmt)", check, path
+    )
     scanned = re.search(
         r"Scanned ([\d,]+) files?", run.ANSI.sub("", first["stderr"] + first["stdout"])
     )
@@ -558,7 +601,7 @@ def idempotence(path, rasp, env, track, commands):
         "rewritten": len(rewritten),
         "second_run_rewrote": unstable[:50],
         "check_after_fmt_exit": check["exit"],
-        "idempotent": not unstable and check["exit"] == 0,
+        "idempotent": not unstable and check["exit"] != 1,
     }
 
 
@@ -775,6 +818,11 @@ def summary(results):
                 r["inventory"]["ci"]["install_steps"] for r in swept
             ),
         },
+        "unformattable": {
+            r["name"]: r["stability"]["commands"]["fmt --check"]["unformattable"]
+            for r in swept
+            if r["stability"]["commands"]["fmt --check"].get("unformattable")
+        },
         "findings": {
             "check_rules": top(rules),
             "lint_rules": top(lint_rules),
@@ -798,6 +846,18 @@ def markdown(data):
                 f" and {len(names) - 8} more" if len(names) > 8 else ""
             )
             lines.append(f"| {kind} | `{command}` | {shown} | {len(names)} |")
+    unformattable = data.get("unformattable", {})
+    if unformattable:
+        lines += [
+            "",
+            f"{len(unformattable)} repos have files rasp reports as failed to format "
+            "(exit 2, the documented code for a file it cannot parse): "
+            + ", ".join(
+                f"{name} ({len(files)})"
+                for name, files in sorted(unformattable.items())
+            )
+            + ".",
+        ]
     return "\n".join(lines) + "\n"
 
 

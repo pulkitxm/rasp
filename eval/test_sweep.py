@@ -117,6 +117,27 @@ class OutcomeTest(unittest.TestCase):
         for result, classes in cases:
             self.assertEqual(sweep.outcome("files", result)["classes"], classes)
 
+    def test_a_file_rasp_cannot_parse_is_not_an_error_exit(self):
+        text = self.result(
+            exit=2,
+            stdout="formatted a.js  +1 -1\nfailed stream.json  Expected `,` at 1:3\n",
+        )
+        record = sweep.outcome("fmt", text)
+        self.assertNotIn("classes", record)
+        self.assertEqual(record["unformattable"], ["stream.json"])
+        report = self.result(
+            exit=2,
+            stdout='[{"code": "failed-to-format", "filename": "/r/stream.json"}]',
+            stderr="error: stream.json: Expected `,` at 1:3\n",
+        )
+        self.assertEqual(
+            sweep.outcome("fmt --check", report)["unformattable"], ["/r/stream.json"]
+        )
+        crash = self.result(
+            exit=2, stdout="failed x.json  bad\n", stderr="rasp: cannot read config\n"
+        )
+        self.assertEqual(sweep.outcome("fmt", crash)["classes"], ["error exit"])
+
     def test_summary_groups_failures_by_class_and_command(self):
         def repo(name, failures):
             return {
@@ -141,6 +162,13 @@ class OutcomeTest(unittest.TestCase):
                     "deadcode": None,
                     "fmt": {"files": 3, "rewritten": 1},
                 },
+                "stability": {
+                    "commands": {
+                        "fmt --check": {"unformattable": ["x.json"]}
+                        if name == "a/b"
+                        else {}
+                    }
+                },
             }
 
         data = sweep.summary(
@@ -149,7 +177,9 @@ class OutcomeTest(unittest.TestCase):
         self.assertEqual(data["stability"], {"panic": {"lint": ["a/b"]}})
         self.assertEqual(data["clean_repos"], 1)
         self.assertEqual(data["findings"]["check_rules"], {"r": 2})
+        self.assertEqual(data["unformattable"], {"a/b": ["x.json"]})
         self.assertIn("| panic | `lint` | a/b | 1 |", sweep.markdown(data))
+        self.assertIn("a/b (1)", sweep.markdown(data))
 
 
 class MissingTest(unittest.TestCase):
