@@ -172,8 +172,7 @@ impl Store {
         let bytes = super::remote::download(url, token)?;
         if sha256_hex(&bytes) != sha {
             bail!(
-                "{url} does not match the sha256 in {}, so rasp refuses it",
-                super::lock::PATH
+                "its host now serves bytes whose sha256 differs from the lock, so rasp refuses them; run rasp doctor update to review the change"
             );
         }
         self.keep(sha, &bytes)?;

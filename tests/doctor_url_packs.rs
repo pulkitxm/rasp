@@ -465,6 +465,29 @@ fn the_token_goes_only_to_its_own_host_and_is_never_written_down() {
 }
 
 #[test]
+fn adding_a_url_pack_to_a_locked_project_shows_only_what_it_adds() {
+    let host = Host::start();
+    publish_index(&host);
+    host.serve("/team.json", team_pack("1.0.0", "warn"));
+    let url = host.url("/team.json");
+    let project = Project::new(&host, "  \"rasp/strict@^1\",");
+    ok(&project.run(&["update"]));
+    project.config(&quoted(&url));
+    let update = ok_text(&project.run(&["update"]));
+    assert!(
+        update.contains(
+            "Packs:\n  + acme/team 1.0.0\nRules:\n  + acme/no-legacy-api warn\nScore 100 -> 98"
+        ),
+        "{update}"
+    );
+
+    project.config("  \"rasp/strict@^1\",");
+    let removed = ok_text(&project.run(&["update"]));
+    assert!(removed.contains("  - acme/team 1.0.0"), "{removed}");
+    assert!(removed.contains("Score 98 -> 100"), "{removed}");
+}
+
+#[test]
 fn a_changed_host_is_refused_until_update_shows_the_change() {
     let host = Host::start();
     publish_index(&host);
@@ -487,7 +510,9 @@ fn a_changed_host_is_refused_until_update_shows_the_change() {
             .output()
             .unwrap(),
         2,
-        &format!("{url} does not match the sha256 in .rasp/doctor.lock, so rasp refuses it"),
+        &format!(
+            "cannot load pack {url}: its host now serves bytes whose sha256 differs from the lock, so rasp refuses them"
+        ),
     );
 
     host.serve("/team.json", team_pack("1.1.0", "error"));

@@ -579,7 +579,7 @@ impl<'a> Resolver<'a> {
                 Some(entry) => {
                     let bytes = self
                         .locked_url(text, options, key.as_ref(), entry)
-                        .with_context(|| format!("cannot load pack {text} from {}", lock::PATH))?;
+                        .with_context(|| format!("cannot load pack {text}"))?;
                     (bytes, entry.clone(), true)
                 }
                 None if locked => return Err(not_in_lock(text)),

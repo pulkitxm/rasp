@@ -149,6 +149,12 @@ pub(crate) fn update(args: &UpdateArgs) -> Result<ExitCode> {
     let project = project(args.config.as_deref())?;
     let old = lock::read(&project.root)?;
     let store = Store::new()?;
+    let mut current = project.specs.clone();
+    for entry in old.iter().flat_map(|old| &old.packs) {
+        if !current.iter().any(|known| known.spec() == entry.spec) {
+            current.push(super::config::PackEntry::Spec(entry.spec.clone()));
+        }
+    }
     let before = Resolver::with(
         &project.root,
         Mode::Run {
@@ -157,7 +163,7 @@ pub(crate) fn update(args: &UpdateArgs) -> Result<ExitCode> {
         },
         Some(&store),
     )
-    .and_then(|resolver| resolver.pinned_only().resolve(&project.specs))
+    .and_then(|resolver| resolver.pinned_only().resolve(&current))
     .unwrap_or_else(|error| {
         store::warn(&format!("cannot load the current packs: {error:#}"));
         Vec::new()
