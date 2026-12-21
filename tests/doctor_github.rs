@@ -334,7 +334,7 @@ fn a_pull_request_gets_one_comment_edited_in_place_and_a_check_run_per_push() {
     assert_eq!(check[0].body["head_sha"], pr.head.as_str());
     assert_eq!(check[0].body["conclusion"], "success");
     let title = check[0].body["output"]["title"].as_str().unwrap();
-    assert!(title.contains("new: 1 error"), "{title}");
+    assert!(title.contains("1 new error"), "{title}");
     assert!(
         title.contains("the gate counts new findings and this PR's score"),
         "{title}"

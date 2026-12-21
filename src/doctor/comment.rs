@@ -66,6 +66,19 @@ fn line(finding: &Finding, links: &Links) -> String {
     )
 }
 
+pub(crate) fn new_counts(errors: usize, warnings: usize) -> String {
+    match (errors, warnings) {
+        (0, 0) => "no new findings".to_owned(),
+        (errors, 0) => plural(errors, "new error"),
+        (0, warnings) => plural(warnings, "new warning"),
+        (errors, warnings) => format!(
+            "{}, {}",
+            plural(errors, "new error"),
+            plural(warnings, "new warning")
+        ),
+    }
+}
+
 pub(crate) fn delta(base: &BaseReport) -> String {
     let at = format!("{} @ {}", base.name, short(&base.sha));
     match base.delta {
@@ -226,10 +239,7 @@ pub(crate) fn check_title(report: &Report) -> String {
         Some(change) => format!(" ({change:+})"),
         None => " (not comparable)".to_owned(),
     };
-    let new = match (report.summary.new_errors, report.summary.new_warnings) {
-        (0, 0) => "no new findings".to_owned(),
-        (errors, warnings) => format!("new: {}", counts(errors, warnings)),
-    };
+    let new = new_counts(report.summary.new_errors, report.summary.new_warnings);
     format!(
         "Health {}/100{change}, {new}; the gate counts new findings and this PR's score",
         report.score
@@ -368,7 +378,7 @@ mod tests {
         assert!(body.contains("Gate failed: 4 new errors."), "{body}");
         assert_eq!(
             check_title(&report),
-            "Health 88/100 (-2), new: 4 errors; the gate counts new findings and this PR's score"
+            "Health 88/100 (-2), 4 new errors; the gate counts new findings and this PR's score"
         );
     }
 }

@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::io::Write;
 
 use anyhow::Result;
@@ -411,6 +412,9 @@ pub(crate) fn pretty(out: &mut dyn Write, report: &Report, verbose: bool) -> Res
         report.name(),
         style.bold(&painted_score(style, report.score, report.label))
     )?;
+    if let Some(base) = &report.base {
+        writeln!(out, "{}", style.dim(&compared(report, base)))?;
+    }
     if let Some(note) = report.partial_note() {
         writeln!(out, "{}", style.yellow(&note))?;
     }
@@ -463,9 +467,14 @@ pub(crate) fn pretty(out: &mut dyn Write, report: &Report, verbose: bool) -> Res
                     Severity::Error => style.red("error"),
                     _ => style.yellow("warn "),
                 };
+                let new = if report.base.is_some() && finding.status == "new" {
+                    format!("  {}", style.bold("new"))
+                } else {
+                    String::new()
+                };
                 writeln!(
                     out,
-                    "    {:>4}:{:<3} {severity}  {}  {}",
+                    "    {:>4}:{:<3} {severity}  {}  {}{new}",
                     finding.line,
                     finding.column,
                     finding.message.lines().next().unwrap_or_default(),
@@ -483,6 +492,26 @@ pub(crate) fn pretty(out: &mut dyn Write, report: &Report, verbose: bool) -> Res
     }
     writeln!(out)?;
     footer(out, report, style)
+}
+
+fn compared(report: &Report, base: &BaseReport) -> String {
+    let summary = &report.summary;
+    let mut text = format!("{}: ", super::comment::delta(base));
+    text.push_str(&super::comment::new_counts(
+        summary.new_errors,
+        summary.new_warnings,
+    ));
+    if summary.fixed > 0 {
+        _ = write!(
+            text,
+            ", {} fixed",
+            crate::style::plural(summary.fixed, "finding")
+        );
+    }
+    if let Some(note) = &base.note {
+        _ = write!(text, "; {note}");
+    }
+    text
 }
 
 fn footer(out: &mut dyn Write, report: &Report, style: Style) -> Result<()> {

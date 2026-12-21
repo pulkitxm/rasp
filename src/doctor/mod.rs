@@ -166,8 +166,15 @@ fn default_fail_on() -> FailOn {
     }
 }
 
-fn gate(findings: &[Finding], fail_on: FailOn, min_score: Option<u8>, score: u8) -> Gate {
+fn gate(
+    findings: &[Finding],
+    fail_on: FailOn,
+    min_score: Option<u8>,
+    score: u8,
+    only_new: bool,
+) -> Gate {
     let mut reasons = Vec::new();
+    let new = if only_new { "new " } else { "" };
     let errors = findings
         .iter()
         .filter(|f| f.severity == Severity::Error)
@@ -177,11 +184,13 @@ fn gate(findings: &[Finding], fail_on: FailOn, min_score: Option<u8>, score: u8)
         .filter(|f| f.severity == Severity::Warn)
         .count();
     match fail_on {
-        FailOn::Error if errors > 0 => reasons.push(crate::style::plural(errors, "error")),
+        FailOn::Error if errors > 0 => {
+            reasons.push(crate::style::plural(errors, &format!("{new}error")));
+        }
         FailOn::Warn if errors + warnings > 0 => {
             reasons.push(format!(
                 "{} at warn or worse",
-                crate::style::plural(errors + warnings, "finding")
+                crate::style::plural(errors + warnings, &format!("{new}finding"))
             ));
         }
         _ => {}
@@ -483,6 +492,7 @@ fn build(
         fail_on,
         args.min_score.or(doctor.min_score),
         head.scored.score,
+        has_base,
     );
     let shown: BTreeSet<Category> = args.category.iter().copied().collect();
     let visible: Vec<Finding> = head
