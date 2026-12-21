@@ -1,6 +1,12 @@
 {
   "fixes": [
     {
+      "prs": [303],
+      "open": true,
+      "before": "in a Markdown list item or blockquote, a blank line inside an HTML block that is not a whole comment came out empty, where Prettier indents it, and kubernetes' CHANGELOG-1.23.md changed again on a second rasp fmt",
+      "after": "the blank line takes the container's indentation as in Prettier, and the changelog matches Prettier 3.10.3 byte for byte on the first pass"
+    },
+    {
       "prs": [279],
       "before": "with no .clang-tidy file, rasp lint ran clang-tidy's static analyzer on every C and C++ file, one process per core",
       "after": "the analyzer is opt-in: 21 NationalSecurityAgency/ghidra files took 26 s instead of 198 s, and clang-tidy runs only as many processes as fit in half the free memory"
