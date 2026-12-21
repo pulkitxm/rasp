@@ -1880,7 +1880,12 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
             .invocation
             .as_ref()
             .is_some_and(|invocation| invocation.stdin);
-    let blocks = if stdin {
+    let only_plain_files = !prepared.paths.is_empty()
+        && prepared
+            .paths
+            .iter()
+            .all(|path| path.is_file() && path.extension().is_none_or(|ext| ext != "md"));
+    let blocks = if stdin || only_plain_files {
         python::Blocks::default()
     } else {
         python::markdown_blocks(&prepared.ruff_args, &prepared.overrides).unwrap_or_default()

@@ -8,10 +8,11 @@ use crate::config::{self, Config};
 use crate::engine::{self, WalkEntry};
 
 pub(crate) fn globs(root: &Path, config: &Config, targets: &[PathBuf]) -> Result<Vec<String>> {
-    let above = root
+    let dirs: HashSet<&Path> = root
         .ancestors()
         .chain(targets.iter().flat_map(|target| target.ancestors().skip(1)))
-        .any(|dir| dir.join(".raspignore").is_file());
+        .collect();
+    let above = dirs.iter().any(|dir| dir.join(".raspignore").is_file());
     if config.files.exclude.is_empty() && !above && targets.iter().all(|target| target.is_file()) {
         return Ok(Vec::new());
     }
