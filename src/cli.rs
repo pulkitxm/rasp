@@ -1198,6 +1198,13 @@ fn merges(rest: &[OsString]) -> bool {
         )
 }
 
+fn schema_format(value: &str) -> bool {
+    matches!(
+        value,
+        "json" | "sarif" | "junit" | "gitlab" | "github" | "concise" | "unix" | "pylint"
+    )
+}
+
 fn project_engines(cwd: &Path) -> usize {
     let (mut python, mut scripts, mut external) = (false, false, false);
     for path in tools::walk(&[cwd.to_path_buf()]) {
@@ -1284,9 +1291,7 @@ fn merged_lint(
         out.flush()?;
         return Ok(ExitCode::from(code));
     };
-    diagnostics.sort_by(|a, b| {
-        (&a.path, a.line, a.column, &a.rule).cmp(&(&b.path, b.line, b.column, &b.rule))
-    });
+    diagnostics.sort();
     let outcome = engine::Outcome {
         diagnostics,
         files_checked: scan.checked,
@@ -1367,9 +1372,7 @@ fn lint_to_file(
         std::io::stdout().lock().write_all(text.as_bytes())?;
         return Ok(ExitCode::from(code));
     };
-    diagnostics.sort_by(|a, b| {
-        (&a.path, a.line, a.column, &a.rule).cmp(&(&b.path, b.line, b.column, &b.rule))
-    });
+    diagnostics.sort();
     let outcome = engine::Outcome {
         diagnostics,
         files_checked: scan.checked,
@@ -1528,7 +1531,7 @@ fn finish_lint(
         && ruff
             .as_ref()
             .is_none_or(|python| !python.stdin && !python.standalone)
-        && ((format_value(&setup.extras.rest).is_none()
+        && ((format_value(&setup.extras.rest).is_none_or(schema_format)
             && (script.is_some() || ruff.is_some())
             && lint_targets(&setup).iter().all(|target| target.exists()))
             || usize::from(!external_files(&setup)?.is_empty())
