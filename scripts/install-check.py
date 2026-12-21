@@ -363,15 +363,25 @@ def homebrew(_version, _root, _demo):
     return Installed([Path(prefix) / "bin" / "rasp"], size_of(cellar))
 
 
-def saved_size(reference):
-    with subprocess.Popen(
-        ["docker", "save", reference], stdout=subprocess.PIPE
-    ) as saving:
-        total = 0
-        while chunk := saving.stdout.read(1 << 20):
-            total += len(chunk)
-    if saving.returncode:
-        raise RuntimeError(f"docker save {reference} exited {saving.returncode}")
+def unpacked_size(reference):
+    created = run(["docker", "create", reference], capture=True)
+    if created.returncode:
+        raise RuntimeError(
+            f"docker create {reference} failed: {created.stderr.strip()}"
+        )
+    container_id = created.stdout.strip()
+    try:
+        with subprocess.Popen(
+            ["docker", "export", container_id], stdout=subprocess.PIPE
+        ) as exporting:
+            with tarfile.open(fileobj=exporting.stdout, mode="r|") as files:
+                total = sum(member.size for member in files if member.isfile())
+        if exporting.returncode:
+            raise RuntimeError(
+                f"docker export {reference} exited {exporting.returncode}"
+            )
+    finally:
+        run(["docker", "rm", container_id], capture=True)
     return total
 
 
@@ -381,7 +391,7 @@ def container(image):
         run(["docker", "pull", "--quiet", reference])
         return Installed(
             ["docker", "run", "--rm", "-v", f"{demo}:/work", "-w", "/work", reference],
-            saved_size(reference),
+            unpacked_size(reference),
         )
 
     return install
