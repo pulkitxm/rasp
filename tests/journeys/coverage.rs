@@ -1,14 +1,18 @@
 use std::fmt::Write as _;
+use std::io::BufRead as _;
 use std::path::Path;
+use std::process::Stdio;
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use ring::signature::{Ed25519KeyPair, KeyPair as _};
 use serde_json::{Value, json};
 
-use super::Journey;
+use super::{Journey, RASP};
 
 #[derive(Debug, Clone)]
 struct ApiCall {
@@ -457,4 +461,116 @@ fn ci_scores_one_package_of_a_monorepo_with_its_own_doctor_config() {
         ci.contains("rasp doctor: gate failed: 8 findings at warn or worse; score 86 is below 90"),
         "{ci}"
     );
+}
+
+fn has_cache_tag(dir: &Path) -> bool {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|entry| {
+            let path = entry.path();
+            path.file_name().is_some_and(|name| name == "CACHEDIR.TAG")
+                || (path.is_dir() && has_cache_tag(&path))
+        })
+}
+
+fn wait_for(lines: &Receiver<String>, needle: &str, seen: &mut String) {
+    let deadline = Instant::now() + Duration::from_secs(90);
+    while !seen.contains(needle) {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match lines.recv_timeout(left) {
+            Ok(line) => {
+                seen.push_str(&line);
+                seen.push('\n');
+            }
+            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {
+                panic!("no `{needle}` from rasp lint --watch:\n{seen}")
+            }
+        }
+    }
+}
+
+#[test]
+fn a_ruff_user_keeps_show_settings_extension_watch_and_their_cache_dir() {
+    let cache = tempfile::tempdir().unwrap();
+    let lab = Journey::cached(
+        &[
+            (
+                "pyproject.toml",
+                "[project]\nname = \"lab\"\n\n[tool.ruff]\nline-length = 100\n",
+            ),
+            ("app.py", "import sys\n"),
+            ("notebooks/cell.ipy", "import os\nx=1\n"),
+        ],
+        cache.path(),
+    );
+
+    let ruff_cache = lab.root.parent().unwrap().join("ruff-cache");
+    let own = ruff_cache.to_string_lossy().into_owned();
+    drop(lab.rasp_with(&["lint", "app.py"], &[("RUFF_CACHE_DIR", own.as_str())], 1));
+    assert!(has_cache_tag(&ruff_cache), "RUFF_CACHE_DIR was not used");
+    assert!(
+        !has_cache_tag(cache.path()),
+        "ruff wrote its cache under RASP_CACHE_DIR although RUFF_CACHE_DIR was set"
+    );
+    drop(lab.rasp(&["lint", "app.py"], 1));
+    assert!(
+        has_cache_tag(cache.path()),
+        "without RUFF_CACHE_DIR rasp keeps ruff's cache with its own"
+    );
+
+    let settings = lab.rasp(&["lint", "--show-settings", "app.py"], 0);
+    assert!(
+        settings.contains("linter.line_length = 100\n"),
+        "{settings}"
+    );
+
+    let skipped = lab.rasp(&["lint", "notebooks/cell.ipy"], 0);
+    assert!(!skipped.contains("cell.ipy"), "{skipped}");
+    let mapped = ["--extension", "ipy:python", "notebooks/cell.ipy"];
+    let linted = lab.rasp(&["lint", mapped[0], mapped[1], mapped[2]], 1);
+    assert!(linted.contains("notebooks/cell.ipy"), "{linted}");
+    assert!(linted.contains("ruff/F401"), "{linted}");
+    let unformatted = lab.rasp(&["fmt", "--check", mapped[0], mapped[1], mapped[2]], 1);
+    assert!(unformatted.contains("cell.ipy"), "{unformatted}");
+    drop(lab.rasp(&["fmt", mapped[0], mapped[1], mapped[2]], 0));
+    assert_eq!(lab.read("notebooks/cell.ipy"), "import os\n\nx = 1\n");
+
+    let mut watch = lab.build(RASP, &["lint", "--watch", "app.py"], &[]);
+    let mut child = watch
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let (sender, lines) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        for line in std::io::BufReader::new(stdout)
+            .lines()
+            .map_while(Result::ok)
+        {
+            if sender.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let mut seen = String::new();
+    wait_for(
+        &lines,
+        "Found 1 error. Watching for file changes.",
+        &mut seen,
+    );
+    lab.write("app.py", "import sys\nimport json\n");
+    wait_for(&lines, "File change detected...", &mut seen);
+    wait_for(
+        &lines,
+        "Found 3 errors. Watching for file changes.",
+        &mut seen,
+    );
+    wait_for(&lines, "`json` imported but unused", &mut seen);
+    child.kill().unwrap();
+    assert!(!child.wait().unwrap().success());
+    reader.join().unwrap();
 }

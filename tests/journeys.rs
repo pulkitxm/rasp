@@ -65,6 +65,18 @@ impl Journey {
     }
 
     fn command_with(&self, program: &str, args: &[&str], env: &[(&str, &str)]) -> Run {
+        let output = self.build(program, args, env).output().unwrap();
+        Run {
+            code: output.status.code(),
+            out: format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            ),
+        }
+    }
+
+    fn build(&self, program: &str, args: &[&str], env: &[(&str, &str)]) -> Command {
         let bin = Path::new(RASP).parent().unwrap();
         let path = std::env::join_paths(std::iter::once(bin.to_path_buf()).chain(
             std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
@@ -103,15 +115,7 @@ impl Journey {
                 .env_remove("RASP_CACHE_DIR"),
         };
         _ = command.envs(env.iter().copied());
-        let output = command.output().unwrap();
-        Run {
-            code: output.status.code(),
-            out: format!(
-                "{}{}",
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr)
-            ),
-        }
+        command
     }
 
     fn lock_doctor_packs(&self) {
