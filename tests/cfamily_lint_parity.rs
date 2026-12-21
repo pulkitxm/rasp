@@ -106,8 +106,8 @@ fn parse_tidy(root: &Path, stdout: &[u8]) -> BTreeSet<Key> {
         .filter_map(|line| pattern.captures(line))
         .map(|caps| {
             let path = root.join(&caps[1]);
-            let rel = path
-                .strip_prefix(root)
+            let rel = dunce::simplified(&path)
+                .strip_prefix(dunce::simplified(root))
                 .unwrap_or(&path)
                 .to_string_lossy()
                 .replace('\\', "/");
