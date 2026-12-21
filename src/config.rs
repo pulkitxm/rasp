@@ -748,6 +748,27 @@ fn schema_agrees(table: &toml::Value, origin: &Path) -> Result<()> {
 }
 
 pub(crate) fn globset(patterns: &[String]) -> Result<GlobSet> {
+    static COMPILED: std::sync::LazyLock<Mutex<HashMap<Vec<String>, GlobSet>>> =
+        std::sync::LazyLock::new(Mutex::default);
+    let known = COMPILED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(patterns)
+        .cloned();
+    if let Some(set) = known {
+        return Ok(set);
+    }
+    let set = compile_globset(patterns)?;
+    drop(
+        COMPILED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(patterns.to_vec(), set.clone()),
+    );
+    Ok(set)
+}
+
+fn compile_globset(patterns: &[String]) -> Result<GlobSet> {
     let mut builder = GlobSetBuilder::new();
     for pattern in patterns {
         for glob in exclude_globs(pattern) {
