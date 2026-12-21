@@ -459,7 +459,7 @@ fn run_linter(
         return links::lint(root, files, &config.lint.links, options.online, track);
     }
     let found = match linter {
-        Linter::Shellcheck => shell::lint(root, files),
+        Linter::Shellcheck => return shell::lint(root, files),
         Linter::Hadolint => docker::lint(root, files),
         Linter::Actionlint => actions::lint(root, files),
         Linter::Govet => golang::lint(root, files, options.online),
@@ -670,31 +670,13 @@ pub(crate) fn lint(
         .filter(|engine| requirement(*engine).is_none_or(|(needed, _)| (needed.available)()))
         .count();
     outcome.duration = started.elapsed();
-    let (failures, skipped) = skipped(failures);
     outcome.failed = failures
         .iter()
         .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
         .collect();
     let mut warnings = missing_runtimes(files);
     warnings.extend(jobs_warning);
-    warnings.extend(skipped);
     Ok((outcome, failures, warnings))
-}
-
-fn skipped(failures: Vec<EngineFailure>) -> (Vec<EngineFailure>, Vec<String>) {
-    let mut kept = Vec::new();
-    let mut skipped = Vec::new();
-    for (linter, error) in failures {
-        match error.downcast_ref::<crate::child::Stopped>() {
-            Some(stopped) => {
-                skipped.push(format!(
-                    "skipped: some files were not linted because {stopped}"
-                ));
-            }
-            None => kept.push((linter, error)),
-        }
-    }
-    (kept, skipped)
 }
 
 #[derive(Debug, Clone, Copy)]
