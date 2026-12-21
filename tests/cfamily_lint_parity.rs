@@ -212,3 +212,46 @@ fn clang_tidy_file_replaces_the_default_checks() {
     );
     assert_eq!(rasp_findings(&root), want);
 }
+
+#[test]
+fn every_chunk_of_a_large_project_is_reported() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    _ = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&root)
+        .status()
+        .unwrap();
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    let files: Vec<String> = (0..150).map(|n| format!("src/unit{n:03}.c")).collect();
+    for (n, rel) in files.iter().enumerate() {
+        std::fs::write(
+            root.join(rel),
+            format!(
+                "int unit{n}(int *p) {{\n{}  return sizeof(p) / sizeof(int *);\n}}\n",
+                "\n".repeat(n % 7)
+            ),
+        )
+        .unwrap();
+    }
+    let output = Command::new(&tidy)
+        .args(["--quiet", CHECKS])
+        .args(&files)
+        .arg("--")
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    let want = parse_tidy(&root, &output.stdout);
+    assert_eq!(
+        want.iter()
+            .map(|(path, ..)| path.as_str())
+            .collect::<BTreeSet<_>>()
+            .len(),
+        files.len(),
+        "{want:?}"
+    );
+    assert_eq!(rasp_findings(&root), want);
+}
