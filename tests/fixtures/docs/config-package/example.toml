@@ -17,3 +17,7 @@ rasp = ["check"]
 dir = "packages/web"
 echo = true
 show-cd = true
+
+[[step]]
+rasp = ["check", "packages/web/src/cart.ts"]
+echo = true

@@ -133,12 +133,14 @@ const sections: Section[] = [
   {
     title: "Per-package config",
     blocks: [
-      "A package can have its own `rasp.toml`. rasp looks for `rasp.toml` or `.rasp.toml` in the directory you run it from and in every directory above it, up to the git repository root, and merges what it finds. The nearest file wins.",
+      "A package can have its own `rasp.toml`. rasp resolves the config for each file from that file's directory, the way Prettier and ruff do: it merges every `rasp.toml` or `.rasp.toml` from there up to the git repository root, and the nearest file wins.",
       {
         list: [
           "Tables merge key by key, so a package can change one rule level and keep everything else.",
           "These arrays are combined instead of replaced: `overrides`, `custom`, `files.exclude`, `fmt.overrides`, `schema.mappings`, `schema.rules` and `i18n.exclude`.",
+          "Globs in `files.exclude`, `[[overrides]]`, `[[custom]]` and `[[fmt.overrides]]` match from the directory of the file that declares them, so `packages/utils/**` in the root file keeps matching when you run rasp inside `packages/utils`.",
           "`root = true` at the top of a file stops the search there, so nothing above it applies.",
+          "A `rasp.toml` inside a directory that the config above it excludes is never read.",
         ],
       },
       { code: '[rules]\ndebug-leftovers = "error"' },
@@ -147,14 +149,10 @@ const sections: Section[] = [
         title: "packages/utils/rasp.toml",
         code: '[rules]\ndebug-leftovers = "off"',
       },
-      "Run from the repository root, rasp reads only the root file and a `console.log` in utils is an error. Run from `packages/utils`, the package file is merged on top and the same line passes:",
-      {
-        code: "$ rasp check -q\n✗ 1 error and 0 warnings in 1 file\n\n$ cd packages/utils && rasp check -q\n✓ no problems",
-      },
+      "A `console.log` in utils passes and one in any other package is an error, whether you run rasp from the repository root, from `packages/utils` or with the file's path. `rasp lint`, `rasp fmt` and `rasp doctor` resolve their settings the same way.",
       {
         callout:
-          "The config chain starts at the directory you run rasp from, not at each file. To apply a package's own config, run rasp from inside that package, for example with a workspace task in a [pipeline](/docs/pipelines/).",
-        warn: true,
+          "Rule and format settings follow each file. Settings for the run itself, such as `[hooks]`, `[tasks]`, `[pipelines]` and `[doctor]`, come from the `rasp.toml` nearest the directory you run rasp from. [Keeping rasp.toml healthy](/docs/maintaining-config/#per-run) lists which is which.",
       },
       "With `root = true` in `packages/utils/rasp.toml`, the root file is ignored there, so `debug-leftovers` falls back to its default level, a warning.",
     ],
