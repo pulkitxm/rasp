@@ -6,7 +6,7 @@ const UNFORMATTED_PY: &str = "x = [1,2,\n  3]\n";
 
 const VENDORED: [&str; 5] = [
     "vendor/lib/data.json",
-    "Vendor/simde/data.json",
+    "ios/Vendor/simde/data.json",
     "third_party/zlib/data.json",
     "third-party/fmt/data.json",
     "src/external/data.json",
@@ -79,8 +79,8 @@ fn the_vendored_switch_formats_them() {
 #[test]
 fn a_vendored_path_given_on_the_command_line_is_checked() {
     let dir = project(None);
-    let text = check(dir.path(), &["Vendor/simde/data.json", "third_party"]);
-    assert!(text.contains("Vendor/simde/data.json"), "{text}");
+    let text = check(dir.path(), &["ios/Vendor/simde/data.json", "third_party"]);
+    assert!(text.contains("ios/Vendor/simde/data.json"), "{text}");
     assert!(text.contains("third_party/zlib/data.json"), "{text}");
     assert!(text.contains("third_party/tool/gen.py"), "{text}");
 }
