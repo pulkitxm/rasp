@@ -666,8 +666,8 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
 pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
     let before = notebooks(&invocation)?;
     let status = code(match invocation.mode {
-        Mode::Format => crate::fmt::on_large_stacks(|| ruff::run(invocation.args))??,
-        Mode::Check => ruff::run(invocation.args)?,
+        Mode::Format => crate::fmt::on_large_stacks(|| ruff_run(invocation.args))??,
+        Mode::Check => ruff_run(invocation.args)?,
     });
     for (path, digest) in before {
         let Ok(bytes) = std::fs::read(&path) else {
@@ -681,6 +681,15 @@ pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
         }
     }
     Ok(status)
+}
+
+fn ruff_run(args: Args) -> Result<ruff::ExitStatus> {
+    static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        ruff::run_command(args)
+    } else {
+        ruff::run(args)
+    }
 }
 
 fn relay(mode: Mode, user_args: &[OsString]) -> Result<u8> {

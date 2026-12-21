@@ -105,6 +105,7 @@ impl Invocation {
     pub(crate) fn with_args(&self, user_args: &[OsString]) -> Result<Self, clap::Error> {
         Ok(Self {
             user_args: user_args.to_vec(),
+            overrides: self.overrides.clone(),
             files: self.files.clone(),
             stdin: self.stdin,
             range: self.range.clone(),
