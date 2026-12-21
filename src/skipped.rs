@@ -63,11 +63,17 @@ fn reason(error: &ignore::Error) -> String {
 }
 
 fn shown(path: &Path) -> String {
-    let relative = std::env::current_dir()
-        .ok()
-        .and_then(|cwd| path.strip_prefix(cwd).ok().map(Path::to_path_buf));
-    let shown = relative.as_deref().unwrap_or(path);
-    let text = shown.to_string_lossy();
+    let relative = std::env::current_dir().ok().and_then(|cwd| {
+        let canonical = cwd.canonicalize().ok();
+        [Some(cwd), canonical]
+            .into_iter()
+            .flatten()
+            .find_map(|base| path.strip_prefix(base).ok().map(Path::to_path_buf))
+    });
+    let shown = relative
+        .as_deref()
+        .unwrap_or_else(|| dunce::simplified(path));
+    let text = crate::slash::path(shown);
     if text.is_empty() {
         ".".to_owned()
     } else {
