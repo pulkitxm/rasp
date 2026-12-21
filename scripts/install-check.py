@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -371,11 +372,13 @@ def unpacked_size(reference):
         )
     container_id = created.stdout.strip()
     try:
-        with subprocess.Popen(
-            ["docker", "export", container_id], stdout=subprocess.PIPE
-        ) as exporting:
-            with tarfile.open(fileobj=exporting.stdout, mode="r|") as files:
-                total = sum(member.size for member in files if member.isfile())
+        with (
+            subprocess.Popen(
+                ["docker", "export", container_id], stdout=subprocess.PIPE
+            ) as exporting,
+            tarfile.open(fileobj=exporting.stdout, mode="r|") as files,
+        ):
+            total = sum(member.size for member in files if member.isfile())
         if exporting.returncode:
             raise RuntimeError(
                 f"docker export {reference} exited {exporting.returncode}"
@@ -763,8 +766,8 @@ def result_path(out, channel_id, system):
     return Path(out) / f"{channel_id}-{system}.json"
 
 
-def cmd_matrix(args):
-    include = [
+def matrix_entries(job):
+    return [
         {
             "channel": channel.id,
             "name": channel.name,
@@ -772,10 +775,13 @@ def cmd_matrix(args):
             "runner": RUNNERS[system],
         }
         for channel in CHANNELS
-        if channel.job == args.job
+        if channel.job == job
         for system in channel.systems
     ]
-    print(json.dumps({"include": include}))
+
+
+def cmd_matrix(args):
+    print(json.dumps({"include": matrix_entries(args.job)}))
 
 
 def cmd_run(args):
@@ -878,6 +884,106 @@ def cmd_report(args):
     return 0
 
 
+def self_test():
+    for job in ("check", "aur"):
+        listed = {(entry["channel"], entry["os"]) for entry in matrix_entries(job)}
+        wanted = {
+            (c.id, system) for c in CHANNELS if c.job == job for system in c.systems
+        }
+        assert listed == wanted, f"{job} matrix lists {sorted(listed ^ wanted)} wrongly"
+    assert all(system in RUNNERS for c in CHANNELS for system in c.systems)
+    npm, homebrew, winget, snap = (
+        BY_ID[i] for i in ("npm", "homebrew", "winget", "snap")
+    )
+    cases = [
+        (npm, "0.1.4", "0.1.4", None),
+        (npm, "0.1.4", None, ("fail", "0.1.4 is not published")),
+        (homebrew, "0.1.4", "0.1.5", ("skip", "serves only 0.1.5")),
+        (
+            homebrew,
+            "0.1.5",
+            "0.1.4",
+            ("fail", "0.1.5 is not published (it serves 0.1.4)"),
+        ),
+        (winget, "0.1.4", None, ("skip", "not published yet")),
+        (snap, "0.1.5", "0.1.4", ("skip", "not published yet (it serves 0.1.4)")),
+        (snap, "0.1.4", "0.1.10", ("skip", "serves only 0.1.10")),
+    ]
+    for channel, version, served, verdict in cases:
+        got = judge(channel, version, served)
+        assert got == verdict, (
+            f"{channel.name} {version} served {served}: {got}, expected {verdict}"
+        )
+    with tempfile.TemporaryDirectory() as scratch:
+        scratch = Path(scratch)
+        write_demo(scratch / "demo")
+        assert sorted(
+            p.relative_to(scratch / "demo").as_posix()
+            for p in (scratch / "demo").rglob("*")
+            if p.is_file()
+        ) == sorted(DEMO)
+        cmd_ensure(
+            argparse.Namespace(
+                channel="ghcr", os="linux", version="v0.1.4", out=scratch / "results"
+            )
+        )
+        ensured = json.loads(
+            result_path(scratch / "results", "ghcr", "linux").read_text()
+        )
+        assert ensured["status"] == "fail" and ensured["version"] == "0.1.4"
+    rows = [
+        {
+            "channel": "npx",
+            "id": "npx",
+            "os": "windows",
+            "served": "0.1.4",
+            "status": "pass",
+            "detail": "",
+            "install_s": 3.04,
+            "size_bytes": 110_000_000,
+        },
+        {
+            "channel": "WinGet",
+            "id": "winget",
+            "os": "windows",
+            "served": None,
+            "status": "skip",
+            "detail": "not published yet",
+            "install_s": None,
+            "size_bytes": None,
+        },
+        {
+            "channel": "npx",
+            "id": "npx",
+            "os": "linux",
+            "served": None,
+            "status": "fail",
+            "detail": "0.1.4 is not published",
+            "install_s": None,
+            "size_bytes": None,
+        },
+    ]
+    table = markdown(rows, "0.1.4", "run").splitlines()
+    assert table[0].startswith(
+        "Install check of rasp 0.1.4: 1 passed, 1 skipped, 1 failed"
+    ), table[0]
+    assert table[4] == "| npx | linux |  |  |  | fail: 0.1.4 is not published |", table[
+        4
+    ]
+    assert table[5] == "| npx | windows | 0.1.4 | 3.0 s | 110.0 MB | pass |", table[5]
+    assert table[6] == "| WinGet | windows |  |  |  | skip: not published yet |", table[
+        6
+    ]
+    print(
+        f"install check self-test: {len(CHANNELS)} channels, {len(cases)} verdicts, table and results pass"
+    )
+    return 0
+
+
+def cmd_self_test(_args):
+    return self_test()
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(required=True)
@@ -896,6 +1002,7 @@ def main():
     report.add_argument("--version", required=True)
     report.add_argument("--out", required=True)
     report.set_defaults(func=cmd_report)
+    sub.add_parser("self-test").set_defaults(func=cmd_self_test)
     args = parser.parse_args()
     return args.func(args)
 
