@@ -4,7 +4,8 @@ use std::process::Command;
 
 type Key = (String, u64, u64, String);
 
-const CHECKS: &str = "--checks=clang-diagnostic-*,clang-analyzer-*,bugprone-*";
+const CHECKS: &str =
+    "--checks=clang-diagnostic-*,clang-analyzer-*,bugprone-*,-bugprone-easily-swappable-parameters";
 
 fn official() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("RASP_PARITY_CLANG_TIDY") {

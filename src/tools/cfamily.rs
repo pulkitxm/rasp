@@ -107,7 +107,8 @@ pub(crate) static CLANG_TIDY: Tool = Tool {
     ],
 };
 
-const DEFAULT_CHECKS: &str = "clang-diagnostic-*,clang-analyzer-*,bugprone-*";
+const DEFAULT_CHECKS: &str =
+    "clang-diagnostic-*,clang-analyzer-*,bugprone-*,-bugprone-easily-swappable-parameters";
 
 #[expect(
     clippy::expect_used,
