@@ -953,9 +953,13 @@ export async function audit({
   screenshots,
   executablePath,
   only = engines.map((engine) => engine.name),
+  shard = { index: 1, count: 1 },
 }) {
   const root = resolve(dist);
-  const files = htmlFiles(root).sort();
+  const all = htmlFiles(root).sort();
+  const files = all.filter(
+    (_, position) => position % shard.count === shard.index - 1,
+  );
   const routes = files.map((file) => routeOf(root, file));
   const faults = [];
   const record = (route, view, fault, engine) =>
@@ -1058,6 +1062,7 @@ export async function audit({
   }
   return {
     routes,
+    total: all.length,
     faults: [...unique.values()].sort((a, b) => a.line.localeCompare(b.line)),
   };
 }
@@ -1069,20 +1074,25 @@ if (import.meta.main) {
       dist: { type: "string", default: join(site, "dist") },
       screenshots: { type: "string" },
       engine: { type: "string", multiple: true },
+      shard: { type: "string", default: "1/1" },
     },
   });
   const only = values.engine ?? engines.map((engine) => engine.name);
-  const { routes, faults } = await audit({
+  const [index, count] = values.shard.split("/").map(Number);
+  if (!(Number.isInteger(count) && count >= 1 && index >= 1 && index <= count))
+    throw new Error(`--shard takes k/n with 1 <= k <= n, not ${values.shard}`);
+  const { routes, total, faults } = await audit({
     dist: values.dist,
     screenshots: values.screenshots,
     only,
+    shard: { index, count },
   });
   const lines = faults.map((fault) => fault.line);
   const kinds = Object.entries(
     Object.groupBy(faults, (fault) => fault.kind),
   ).map(([kind, list]) => `${list.length} ${kind}`);
   lines.push(
-    `audit: ${routes.length} pages in ${engines
+    `audit: ${routes.length} pages${count > 1 ? ` (shard ${index}/${count} of ${total})` : ""} in ${engines
       .filter(({ name }) => only.includes(name))
       .map(({ name, views: shown }) => `${name} at ${shown.length} views`)
       .join(

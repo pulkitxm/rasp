@@ -161,6 +161,20 @@ afterAll(() => {
 });
 
 describe("audit", () => {
+  test("shards split the pages without overlap and cover them all", async () => {
+    const shards = await Promise.all(
+      [1, 2, 3].map((index) =>
+        audit({ dist, only: [], shard: { index, count: 3 } }),
+      ),
+    );
+    const routes = shards.flatMap((shard) => shard.routes);
+    expect(new Set(routes).size).toBe(routes.length);
+    expect(routes.toSorted()).toEqual(result.routes.toSorted());
+    expect(shards.map((shard) => shard.total)).toEqual(
+      Array(3).fill(result.routes.length),
+    );
+  });
+
   test("visits every page", () => {
     expect(result.routes.toSorted()).toEqual(
       Object.keys(fixtures)
