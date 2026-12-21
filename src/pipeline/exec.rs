@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -167,7 +168,7 @@ fn builtin(step: Step, node: &Node, ctx: &Context<'_>) -> Result<StepResult> {
             let value: Option<Value> = serde_json::from_str(out.stdout.trim()).ok();
             let diagnostics = value
                 .as_ref()
-                .and_then(|value| report(value, ctx.root, &node.dir));
+                .and_then(|value| report(value, &mut Rebase::new(ctx.root), &node.dir));
             let mut log = out.stderr;
             if diagnostics.is_none() {
                 log.insert_str(0, &out.stdout);
@@ -245,19 +246,37 @@ fn quiet_stderr(stderr: &str) -> String {
         })
 }
 
-pub(crate) fn rebase(path: &str, child_root: &Path, root: &Path) -> String {
-    let candidate = Path::new(path);
-    let absolute = if candidate.is_absolute() {
-        candidate.to_path_buf()
-    } else {
-        child_root.join(candidate)
-    };
-    let absolute = absolute.canonicalize().unwrap_or(absolute);
-    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-    absolute.strip_prefix(&root).map_or_else(
-        |_| path.replace('\\', "/"),
-        |relative| relative.to_string_lossy().replace('\\', "/"),
-    )
+struct Rebase {
+    root: PathBuf,
+    canonical: HashMap<PathBuf, PathBuf>,
+}
+
+impl Rebase {
+    fn new(root: &Path) -> Self {
+        Self {
+            root: root.canonicalize().unwrap_or_else(|_| root.to_path_buf()),
+            canonical: HashMap::new(),
+        }
+    }
+
+    fn path(&mut self, path: &str, child_root: &Path) -> String {
+        let candidate = Path::new(path);
+        let absolute = if candidate.is_absolute() {
+            candidate.to_path_buf()
+        } else {
+            child_root.join(candidate)
+        };
+        let absolute = self
+            .canonical
+            .entry(absolute)
+            .or_insert_with_key(|absolute| {
+                absolute.canonicalize().unwrap_or_else(|_| absolute.clone())
+            });
+        absolute.strip_prefix(&self.root).map_or_else(
+            |_| path.replace('\\', "/"),
+            |relative| relative.to_string_lossy().replace('\\', "/"),
+        )
+    }
 }
 
 fn failures(value: &Value) -> Vec<ToolFailure> {
@@ -267,7 +286,7 @@ fn failures(value: &Value) -> Vec<ToolFailure> {
         .unwrap_or_default()
 }
 
-fn report(value: &Value, root: &Path, dir: &Path) -> Option<Vec<Diagnostic>> {
+fn report(value: &Value, rebase: &mut Rebase, dir: &Path) -> Option<Vec<Diagnostic>> {
     let child_root = value
         .get("root")
         .and_then(Value::as_str)
@@ -278,7 +297,7 @@ fn report(value: &Value, root: &Path, dir: &Path) -> Option<Vec<Diagnostic>> {
         diagnostics
             .into_iter()
             .map(|mut d| {
-                d.path = rebase(&d.path, &child_root, root);
+                d.path = rebase.path(&d.path, &child_root);
                 d
             })
             .collect(),
@@ -286,6 +305,7 @@ fn report(value: &Value, root: &Path, dir: &Path) -> Option<Vec<Diagnostic>> {
 }
 
 fn parse_fmt(output: &str, root: &Path, dir: &Path) -> Vec<Diagnostic> {
+    let mut rebase = Rebase::new(root);
     let mut found = Vec::new();
     let mut ruff_pending = false;
     for line in output.lines() {
@@ -318,7 +338,7 @@ fn parse_fmt(output: &str, root: &Path, dir: &Path) -> Vec<Diagnostic> {
         found.push(Diagnostic {
             rule: "fmt".to_owned(),
             severity: Severity::Error,
-            path: rebase(path, base, root),
+            path: rebase.path(path, base),
             line: position.0,
             column: position.1,
             end_line: position.0,
@@ -351,22 +371,23 @@ pub(crate) fn parse_lint(
     if documents.is_empty() {
         return None;
     }
+    let mut rebase = Rebase::new(root);
     let mut found = Vec::new();
     let mut failed = Vec::new();
     for document in &documents {
         match document {
-            Value::Array(items) => found.extend(ruff(items, root)),
+            Value::Array(items) => found.extend(ruff(items, root, &mut rebase)),
             _ if document.get("version").is_some() => {
-                found.extend(report(document, root, dir)?);
+                found.extend(report(document, &mut rebase, dir)?);
                 failed.extend(failures(document));
             }
-            _ => found.extend(oxlint(document, root, dir)?),
+            _ => found.extend(oxlint(document, &mut rebase, dir)?),
         }
     }
     Some((found, failed))
 }
 
-fn ruff(items: &[Value], root: &Path) -> Vec<Diagnostic> {
+fn ruff(items: &[Value], root: &Path, rebase: &mut Rebase) -> Vec<Diagnostic> {
     items
         .iter()
         .map(|item| {
@@ -376,11 +397,10 @@ fn ruff(items: &[Value], root: &Path) -> Vec<Diagnostic> {
             Diagnostic {
                 rule: format!("ruff/{code}"),
                 severity: Severity::Error,
-                path: rebase(
+                path: rebase.path(
                     item.get("filename")
                         .and_then(Value::as_str)
                         .unwrap_or_default(),
-                    root,
                     root,
                 ),
                 line: number(location.and_then(|l| l.get("row"))),
@@ -399,7 +419,7 @@ fn ruff(items: &[Value], root: &Path) -> Vec<Diagnostic> {
         .collect()
 }
 
-fn oxlint(value: &Value, root: &Path, dir: &Path) -> Option<Vec<Diagnostic>> {
+fn oxlint(value: &Value, rebase: &mut Rebase, dir: &Path) -> Option<Vec<Diagnostic>> {
     let items = value.get("diagnostics")?.as_array()?;
     Some(
         items
@@ -434,12 +454,11 @@ fn oxlint(value: &Value, root: &Path, dir: &Path) -> Option<Vec<Diagnostic>> {
                 Diagnostic {
                     rule: format!("oxlint/{}", oxlint_rule(code)),
                     severity,
-                    path: rebase(
+                    path: rebase.path(
                         item.get("filename")
                             .and_then(Value::as_str)
                             .unwrap_or_default(),
                         dir,
-                        root,
                     ),
                     line,
                     column,
