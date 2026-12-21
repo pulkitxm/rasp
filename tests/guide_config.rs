@@ -20,8 +20,12 @@ fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
 }
 
+fn text(path: &Path) -> String {
+    std::fs::read_to_string(path).unwrap().replace("\r\n", "\n")
+}
+
 fn page() -> String {
-    std::fs::read_to_string(root().join(PAGE)).unwrap()
+    text(&root().join(PAGE))
 }
 
 fn rasp_toml_blocks(page: &str) -> Vec<(String, String)> {
@@ -84,9 +88,9 @@ fn every_output_on_the_page_is_a_docs_example_the_binary_reproduces() {
 fn the_files_beside_each_example_are_the_files_it_ran() {
     let page = page();
     for file in FILES_ON_THE_PAGE {
-        let text = std::fs::read_to_string(root().join(EXAMPLES).join(file)).unwrap();
+        let shown = text(&root().join(EXAMPLES).join(file));
         assert!(
-            page.contains(text.trim_end()),
+            page.contains(shown.trim_end()),
             "{PAGE} does not show {EXAMPLES}/{file} as it is"
         );
     }
