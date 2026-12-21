@@ -6,6 +6,7 @@ use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
 
 use super::managed::{Archive, Asset, Tool};
+use super::relative::Relative;
 use super::tool_key::Key;
 use super::{Found, run_tool};
 use crate::diagnostic::Severity;
@@ -132,9 +133,11 @@ struct Violation {
 fn findings(root: &Path, stdout: &[u8]) -> Result<Vec<Found>> {
     let violations: Vec<Violation> =
         serde_json::from_slice(stdout).context("swiftlint printed invalid JSON")?;
+    let mut relative = Relative::new(root);
     Ok(violations
         .into_iter()
         .map(|violation| {
+            let path = relative.path(Path::new(&violation.file));
             let line = violation.line.unwrap_or(1).max(1);
             let column = violation.character.unwrap_or(1).max(1);
             Found {
@@ -144,7 +147,7 @@ fn findings(root: &Path, stdout: &[u8]) -> Result<Vec<Found>> {
                 } else {
                     Severity::Warn
                 },
-                path: crate::engine::relative(root, Path::new(&violation.file)),
+                path,
                 line,
                 column,
                 end_line: line,
@@ -243,5 +246,28 @@ mod tests {
                 ("a.swift", 1, 4, "swiftlint/todo"),
             ]
         );
+    }
+
+    #[test]
+    fn an_absolute_path_with_forward_slashes_is_relative_to_the_root() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("blank.swift"), "   \n\n").unwrap();
+        let file = dunce::canonicalize(dir.path())
+            .unwrap()
+            .join("blank.swift")
+            .to_string_lossy()
+            .replace('\\', "/");
+        let json = serde_json::json!([{
+            "character": null,
+            "file": file,
+            "line": null,
+            "reason": "Limit vertical whitespace to a single empty line; currently 2",
+            "rule_id": "vertical_whitespace",
+            "severity": "Warning",
+        }])
+        .to_string();
+        let found = findings(dir.path(), json.as_bytes()).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].path.as_str(), found[0].line), ("blank.swift", 1));
     }
 }
