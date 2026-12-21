@@ -8,7 +8,7 @@ prettier-plugin-astro 1.1.2 lays out a component's direct text like element text
 
 With a component `I` that renders `<em><slot /></em>`, and the source:
 
-```astro
+```text
 <p>Read the<I>
   docs
 </I>today.</p>
@@ -18,7 +18,7 @@ which renders `<p>Read the<em>\n  docs\n</em>today.</p>` and reads "Read the doc
 
 prettier-plugin-astro prints the following, which renders `<p>Read the<em>docs</em>today.</p>` and reads "Read thedocstoday.":
 
-```astro
+```text
 <p>
   Read the<I>docs</I>today.
 </p>
@@ -26,7 +26,7 @@ prettier-plugin-astro prints the following, which renders `<p>Read the<em>docs</
 
 rasp prints the following, which renders `<p>Read the<em>\n    docs\n  </em>today.</p>` and still reads "Read the docs today.":
 
-```astro
+```text
 <p>
   Read the
   <I>
