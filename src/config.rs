@@ -216,7 +216,7 @@ impl Config {
         let config: Self = toml::Value::Table(table)
             .try_into()
             .map_err(|error: toml::de::Error| anyhow::anyhow!(one_line(&error)))
-            .with_context(|| format!("invalid config {}", origin.display()))?;
+            .with_context(|| format!("invalid config {}", dunce::simplified(origin).display()))?;
         config.check_names_and_limits()?;
         #[cfg(debug_assertions)]
         schema_agrees(&checked, origin)?;
@@ -522,7 +522,7 @@ impl Tree {
 
     fn layered(dir: &Path, file: PathBuf, above: Option<&Home>) -> Result<Home> {
         let text = crate::engine::read_text(&file)
-            .with_context(|| format!("cannot read {}", file.display()))?;
+            .with_context(|| format!("cannot read {}", dunce::simplified(&file).display()))?;
         let table = table(&text, &file)?;
         let fresh = table.get("root").and_then(toml::Value::as_bool) == Some(true);
         let mut layers = match above {
@@ -659,7 +659,7 @@ fn one_line(error: &toml::de::Error) -> String {
 
 fn table(text: &str, origin: &Path) -> Result<toml::Table> {
     text.parse::<toml::Table>()
-        .with_context(|| format!("invalid config {}", origin.display()))
+        .with_context(|| format!("invalid config {}", dunce::simplified(origin).display()))
 }
 
 const CONCATENATED: &[&str] = &[

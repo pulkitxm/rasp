@@ -36,7 +36,7 @@ impl Repo {
             .output()
             .unwrap();
         assert!(out.status.success(), "{out:?}");
-        let root = root.canonicalize().unwrap();
+        let root = dunce::canonicalize(root).unwrap();
         Self { _temp: temp, root }
     }
 
@@ -243,11 +243,9 @@ fn an_invalid_package_config_fails_a_root_run() {
         "{}",
         run.both()
     );
-    assert!(
-        run.stderr.contains("packages/web/rasp.toml"),
-        "{}",
-        run.both()
-    );
+    let stderr = run.stderr.replace('\\', "/");
+    assert!(stderr.contains("packages/web/rasp.toml"), "{}", run.both());
+    assert!(!stderr.contains("//?/"), "{}", run.both());
 }
 
 #[test]
