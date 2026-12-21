@@ -7,14 +7,26 @@ on:
         description: rasp commit, branch or tag to build
         default: main
       repos:
-        description: Comma-separated repo names from eval/repos.toml
-        default: excalidraw/excalidraw,colinhacks/zod,shadcn-ui/ui,trpc/trpc,fastapi/fastapi,fastapi/sqlmodel,streamlit/streamlit
+        description: Comma-separated repo names from eval/repos.toml, empty for the default set
+        default: ""
       attempts:
         description: Times to repeat each pair of jobs
         default: "3"
+  pull_request:
+    paths:
+      - .github/workflows/ci-cost.yml
+      - .github/workflows/ci-cost-job.yml
+      - eval/ci_cost.py
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-cost-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DEFAULT_REPOS: excalidraw/excalidraw,colinhacks/zod,shadcn-ui/ui,trpc/trpc,fastapi/fastapi,fastapi/sqlmodel,streamlit/streamlit
 
 jobs:
   plan:
@@ -27,8 +39,8 @@ jobs:
           persist-credentials: false
       - id: matrix
         env:
-          REPOS: ${{ inputs.repos }}
-          ATTEMPTS: ${{ inputs.attempts }}
+          REPOS: ${{ inputs.repos || env.DEFAULT_REPOS }}
+          ATTEMPTS: ${{ inputs.attempts || '3' }}
         run: |
           python3 - <<'EOF' >> "$GITHUB_OUTPUT"
           import json, os, tomllib
