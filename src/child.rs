@@ -127,13 +127,13 @@ impl Limits {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Stopped {
     tool: String,
     reason: Reason,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 enum Reason {
     Time(Duration),
     Memory(u64),

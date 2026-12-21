@@ -34,15 +34,27 @@ fn fake(dir: &Path, name: &str, body: &str) -> PathBuf {
 }
 
 fn rasp(root: &Path, shfmt: &Path) -> Command {
+    rasp_with(root, "RASP_SHFMT", shfmt)
+}
+
+fn rasp_with(root: &Path, tool_env: &str, tool: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
     _ = command
         .args(["fmt", "--check", "."])
         .current_dir(root)
         .env("NO_COLOR", "1")
         .env("RASP_NO_CACHE", "1")
-        .env("RASP_SHFMT", shfmt)
+        .env(tool_env, tool)
         .env_remove("GITHUB_ACTIONS");
     command
+}
+
+fn slow_body() -> &'static str {
+    if cfg!(windows) {
+        "ping -n 31 127.0.0.1 >nul"
+    } else {
+        "sleep 30"
+    }
 }
 
 fn text(output: &Output) -> String {
@@ -57,12 +69,7 @@ fn text(output: &Output) -> String {
 fn a_formatter_past_the_time_limit_is_skipped_and_the_run_finishes() {
     let dir = project("[limits]\ntimeout = 1\n");
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-    let body = if cfg!(windows) {
-        "ping -n 31 127.0.0.1 >nul"
-    } else {
-        "sleep 30"
-    };
-    let slow = fake(tools.path(), "slow", body);
+    let slow = fake(tools.path(), "slow", slow_body());
     let started = Instant::now();
     let output = rasp(dir.path(), &slow)
         .output()
@@ -73,6 +80,36 @@ fn a_formatter_past_the_time_limit_is_skipped_and_the_run_finishes() {
         text.contains("skipped: deploy.sh (slow timed out after 1s)"),
         "{text}"
     );
+    assert_eq!(output.status.code(), Some(0), "{text}");
+}
+
+#[test]
+fn a_batched_java_format_past_the_time_limit_skips_its_files() {
+    let dir = project("[limits]\ntimeout = 1\n");
+    for name in ["A", "B", "C"] {
+        std::fs::write(
+            dir.path().join(format!("{name}.java")),
+            format!("class {name} {{ }}\n"),
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
+    }
+    std::fs::remove_file(dir.path().join("deploy.sh")).unwrap_or_else(|error| panic!("{error}"));
+    let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let slow = fake(tools.path(), "slowjava", slow_body());
+    let started = Instant::now();
+    let output = rasp_with(dir.path(), "RASP_GOOGLE_JAVA_FORMAT", &slow)
+        .output()
+        .unwrap_or_else(|error| panic!("{error}"));
+    let text = text(&output);
+    assert!(started.elapsed() < Duration::from_secs(20), "{text}");
+    for name in ["A", "B", "C"] {
+        assert!(
+            text.contains(&format!(
+                "skipped: {name}.java (slowjava timed out after 3s)"
+            )),
+            "{text}"
+        );
+    }
     assert_eq!(output.status.code(), Some(0), "{text}");
 }
 
