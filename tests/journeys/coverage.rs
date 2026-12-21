@@ -1641,13 +1641,15 @@ fn extracting_hardcoded_jsx_follows_attributes_ignores_and_the_catalog() {
     );
 }
 
+#[cfg(unix)]
 const CATALOG: &str = "{\"sourceLanguage\":\"en\",\"strings\":{\
 \"Cancel\":{\"localizations\":{\"fr\":{\"stringUnit\":{\"state\":\"translated\",\"value\":\"Annuler\"}}}},\
 \"Done\":{\"localizations\":{\"fr\":{\"stringUnit\":{\"state\":\"needs_review\",\"value\":\"Fini\"}}}},\
 \"Leave the workspace\":{\"localizations\":{\"fr\":{\"stringUnit\":{\"state\":\"translated\",\"value\":\"Leave the workspace\"}}}},\
 \"Settings\":{},\"Workspace\":{}},\"version\":\"1.0\"}\n";
 
-const SCRIPT_AGENT: &str = "n=$(ls prompts 2>/dev/null | wc -l | tr -d ' ')\nmkdir -p prompts\ncat > \"prompts/$n.txt\"\nprintf '%s\\n' '```json' '{\"fr\": {\"Localizable:Done\": \"Terminé\", \"Localizable:Leave the workspace\": \"Quitter l’espace\", \"Localizable:Settings\": \"Réglages\", \"Localizable:Workspace\": \"Workspace\"}}' '```'\n";
+#[cfg(unix)]
+const SCRIPT_AGENT: &str = "n=$(ls prompts 2>/dev/null | wc -l | tr -d ' ')\nmkdir -p prompts\ncat > \"prompts/$n.txt\"\nprintf '%s\\n' '```json' '{\"fr\": {\"Localizable:Done\": \"Terminé\", \"Localizable:Leave the workspace\": \"Quitter la salle\", \"Localizable:Settings\": \"Réglages\", \"Localizable:Workspace\": \"Workspace\"}}' '```'\n";
 
 #[cfg(unix)]
 #[test]
@@ -1716,7 +1718,7 @@ fn translating_through_a_script_agent_batches_and_filters_keys_on_unix_where_the
     assert!(out.contains("asking fake for 4 keys"), "{out}");
     assert!(
         app.read("Localizable.xcstrings")
-            .contains("Quitter l’espace")
+            .contains("Quitter la salle")
     );
 
     let (out, prompts) = translate("agent = \"fake\"\nbatch-size = 1", &[]);
@@ -1734,4 +1736,190 @@ fn translating_through_a_script_agent_batches_and_filters_keys_on_unix_where_the
         "{out}"
     );
     assert_eq!(prompts, 2);
+}
+
+const SHOP_PAGE: &str = "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Shop</title>\n<meta name=\"description\" content=\"A shop\">\n<link rel=\"stylesheet\" href=\"/site.css\">\n<link rel=\"preload\" href=\"/fonts/brand.woff2\" as=\"font\" type=\"font/woff2\" crossorigin>\n</head>\n<body><main><h1>Shop</h1><img src=\"/hero.png\" alt=\"Hero\" width=\"10\" height=\"10\"></main></body>\n</html>\n";
+
+fn built_shop() -> Journey {
+    let shop = Journey::new(&[("dist/index.html", SHOP_PAGE)]);
+    for (path, size) in [
+        ("dist/hero.png", 120_000),
+        ("dist/og/card.png", 60_000),
+        ("dist/fonts/brand.woff2", 90_000),
+    ] {
+        let path = shop.root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, vec![7_u8; size]).unwrap();
+    }
+    shop.write("dist/site.css", &"a{color:red}".repeat(6000));
+    shop
+}
+
+#[test]
+fn a_static_site_audit_follows_its_asset_limits_and_exclusions() {
+    let shop = built_shop();
+    let audit = |config: &str| {
+        shop.write("rasp.toml", config);
+        shop.rasp(&["audit", "web", "dist", "--static-only"], 0)
+    };
+
+    let default = audit("");
+    assert!(default.contains("render-blocking-css 1 blocking stylesheet(s) in <head> total 70.3 KB, over the 50.0 KB limit"), "{default}");
+    assert!(!default.contains("large-asset"), "{default}");
+
+    let limited = audit(
+        "[audit.web.static.limits]\nimage = \"100 KB\"\nstylesheet = \"50 KB\"\nfont = \"80 KB\"\nblocking-css = \"60 KB\"\n",
+    );
+    for line in [
+        "large-asset font dist/fonts/brand.woff2 is 87.9 KB, over the 80.0 KB limit",
+        "large-asset image dist/hero.png is 117.2 KB, over the 100.0 KB limit",
+        "large-asset stylesheet dist/site.css is 70.3 KB, over the 50.0 KB limit",
+        "total 70.3 KB, over the 60.0 KB limit",
+    ] {
+        assert!(limited.contains(line), "{line}:\n{limited}");
+    }
+    assert!(!limited.contains("og/card.png"), "{limited}");
+
+    let strict = "[audit.web.static.limits]\nimage = \"50 KB\"\n";
+    let cards = audit(strict);
+    assert!(
+        cards.contains("dist/og/card.png is 58.6 KB, over the 50.0 KB limit"),
+        "{cards}"
+    );
+    let excluded = audit(&format!(
+        "[audit.web.static]\nexclude = [\"og/**\"]\n\n{strict}"
+    ));
+    assert!(
+        !excluded.contains("og/card.png") && excluded.contains("dist/hero.png"),
+        "{excluded}"
+    );
+    let off = audit(&format!("[audit.web.static]\nenabled = false\n\n{strict}"));
+    assert!(
+        off.contains("0 static error(s), 0 static warning(s)"),
+        "{off}"
+    );
+}
+
+#[cfg(unix)]
+const FAKE_LIGHTHOUSE: &str = r#"#!/bin/sh
+url="$1"
+ff=mobile
+for arg in "$@"; do case "$arg" in --preset=desktop) ff=desktop ;; esac; done
+echo "$url $ff" >> "$FAKE_LOG"
+perf=0.95; [ "$ff" = desktop ] && perf=0.97
+cat <<JSON
+{"lighthouseVersion":"13.9.0","finalDisplayedUrl":"$url","categories":{"performance":{"score":$perf},"accessibility":{"score":0.9},"best-practices":{"score":0.92},"seo":{"score":1}},
+"audits":{"largest-contentful-paint":{"numericValue":${FAKE_LCP:-1200}},"cumulative-layout-shift":{"numericValue":${FAKE_CLS:-0.05}},"total-blocking-time":{"numericValue":150},"first-contentful-paint":{"numericValue":900},"speed-index":{"numericValue":1500},
+"network-requests":{"details":{"items":[{"url":"$url","resourceType":"Document","transferSize":2048}]}}}}
+JSON
+"#;
+
+#[cfg(unix)]
+#[test]
+fn lighthouse_budgets_per_form_factor_and_metric_regressions_gate_a_release_on_unix_where_the_fake_lighthouse_is_a_shell_script()
+ {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let shop = built_shop();
+    let fake = shop.root.parent().unwrap().join("fake-lighthouse");
+    std::fs::write(&fake, FAKE_LIGHTHOUSE).unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    shop.write("fake-chrome", "");
+    let log = shop.root.parent().unwrap().join("lighthouse.log");
+    let (fake, log) = (
+        fake.to_string_lossy().into_owned(),
+        log.to_string_lossy().into_owned(),
+    );
+    let lighthouse = |config: &str, args: &[&str], extra: &[(&str, &str)], code: i32| {
+        shop.write(
+            "rasp.toml",
+            &format!("{config}\n[audit.web.static]\nenabled = false\n"),
+        );
+        drop(std::fs::remove_file(&log));
+        let mut env = vec![
+            ("RASP_LIGHTHOUSE", fake.as_str()),
+            ("FAKE_LOG", log.as_str()),
+        ];
+        env.extend_from_slice(extra);
+        let all: Vec<&str> = ["audit", "web", "--chrome", "fake-chrome", "--runs", "1"]
+            .iter()
+            .chain(args)
+            .copied()
+            .collect();
+        let out = shop.rasp_with(&all, &env, code);
+        (out, std::fs::read_to_string(&log).unwrap_or_default())
+    };
+
+    let (out, runs) = lighthouse(
+        "[audit.web]\nurls = [\"https://shop.example/\", \"https://shop.example/cart\"]\nform-factors = [\"mobile\"]\n",
+        &[],
+        &[],
+        0,
+    );
+    assert_eq!(
+        runs,
+        "https://shop.example/ mobile\nhttps://shop.example/cart mobile\n"
+    );
+    assert!(
+        out.contains("✓ 2 target(s), 0 budget or regression failure(s)"),
+        "{out}"
+    );
+
+    let budgets = "[audit.web]\ndir = \"dist\"\n\n[audit.web.budgets]\naccessibility = 0.95\nbest-practices = 0.95\ncls = 0.1\ntbt = 100\nfcp = 800\nsi = 1400\n\n[audit.web.budgets.desktop]\nperformance = 0.96\n";
+    let (out, runs) = lighthouse(budgets, &["--format", "github"], &[("FAKE_CLS", "0.2")], 1);
+    assert_eq!(runs.lines().count(), 2, "{runs}");
+    for form_factor in ["mobile", "desktop"] {
+        for failure in [
+            "accessibility score 90 is below the budget 95",
+            "best practices score 92 is below the budget 95",
+            "CLS 0.200 is over the budget 0.100",
+            "TBT 150 ms is over the budget 100 ms",
+            "FCP 900 ms is over the budget 800 ms",
+            "Speed Index 1500 ms is over the budget 1400 ms",
+        ] {
+            assert!(
+                out.contains(&format!("::/ [{form_factor}] {failure}")),
+                "{form_factor} {failure}:\n{out}"
+            );
+        }
+    }
+    assert!(
+        !out.contains("performance score"),
+        "97 is inside the desktop budget of 96:\n{out}"
+    );
+    let (out, _) = lighthouse(
+        &budgets.replace("performance = 0.96", "performance = 0.98"),
+        &[],
+        &[],
+        1,
+    );
+    assert!(
+        out.contains("performance score 97 is below the budget 98"),
+        "{out}"
+    );
+    assert!(
+        !out.contains("performance score 95"),
+        "the desktop budget held mobile to it:\n{out}"
+    );
+
+    let mobile = "[audit.web]\ndir = \"dist\"\nform-factors = [\"mobile\"]\n";
+    drop(lighthouse(mobile, &["--update-baseline"], &[], 0));
+    let slower = [("FAKE_LCP", "1380"), ("FAKE_CLS", "0.2")];
+    let (out, _) = lighthouse(mobile, &[], &slower, 1);
+    assert!(
+        out.contains("LCP regressed from 1200 ms to 1380 ms"),
+        "{out}"
+    );
+    assert!(out.contains("CLS regressed from 0.050 to 0.200"), "{out}");
+    let (out, _) = lighthouse(
+        &format!("{mobile}\n[audit.web.regression]\nmetric = 0.2\n"),
+        &[],
+        &slower,
+        1,
+    );
+    assert!(
+        !out.contains("LCP regressed"),
+        "a 15% slower LCP is inside metric = 0.2:\n{out}"
+    );
+    assert!(out.contains("CLS regressed"), "{out}");
 }
