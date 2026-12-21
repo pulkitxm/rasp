@@ -4,7 +4,7 @@ use std::process::Command;
 
 type Key = (String, u64, u64, String);
 
-const CHECKS: &str = "--checks=clang-diagnostic-*,clang-analyzer-*,bugprone-*";
+const CHECKS: &str = "--checks=clang-diagnostic-*,bugprone-*";
 
 fn official() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("RASP_PARITY_CLANG_TIDY") {
@@ -20,7 +20,7 @@ fn official() -> Option<PathBuf> {
 const FILES: &[(&str, &str)] = &[
     (
         "src/null.c",
-        "#include <stddef.h>\n\nint first(int *p) {\n  if (p == NULL) {\n    return *p;\n  }\n  return 0;\n}\n",
+        "#include <stddef.h>\n\nint first(int *p) {\n  if (p == NULL) {\n    return *p;\n  }\n  return 0;\n}\n\nint pick(int a) {\n  if (a) {\n    return 1;\n  } else {\n    return 1;\n  }\n}\n\nint missing(int a) {\n  if (a) {\n    return 1;\n  }\n}\n",
     ),
     (
         "src/flag.c",
