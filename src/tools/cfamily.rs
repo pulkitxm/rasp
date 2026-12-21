@@ -487,7 +487,7 @@ fn bounded<T: Send, R: Send>(
 
 fn tidy_jobs(cores: usize, memory: Option<u64>) -> usize {
     memory.map_or(cores, |bytes| {
-        usize::try_from(bytes / 2 / TIDY_BYTES)
+        usize::try_from(bytes.div_euclid(2 * TIDY_BYTES))
             .unwrap_or(usize::MAX)
             .clamp(1, cores.max(1))
     })
@@ -567,7 +567,7 @@ mod tests {
     fn clang_tidy_runs_one_process_per_core_within_half_the_memory() {
         assert_eq!(super::tidy_jobs(4, Some(16 * GIB)), 4);
         assert_eq!(super::tidy_jobs(16, Some(8 * GIB)), 6);
-        assert_eq!(super::tidy_jobs(8, Some(GIB / 2)), 1);
+        assert_eq!(super::tidy_jobs(8, Some(GIB.div_euclid(2))), 1);
         assert_eq!(super::tidy_jobs(8, None), 8);
         assert_eq!(super::tidy_jobs(0, Some(16 * GIB)), 1);
     }
