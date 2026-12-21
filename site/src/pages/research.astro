@@ -334,10 +334,9 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
       <ul class="facts">
         <li>
           <strong>Benchmark.</strong> {summary.repo_count} public repositories
-          pinned to commits, one per GitHub-hosted runner ({environment.cpu},{" "}
-          {environment.cores} vCPU), {environment.hyperfine}, {environment.rasp}
-          , in <a href={run.url}>run {run.id}</a>. Comparisons give rasp exactly
-          the files the other tool checks.
+          pinned to commits on {environment.cpu}, with {environment.hyperfine}{" "}
+          and {environment.rasp}, in <a href={run.url}>run {run.id}</a>.
+          Comparisons give rasp exactly the files the other tool checks.
         </li>
         <li>
           <strong>CI jobs.</strong> {ciRuns.jobs} real jobs in{" "}
