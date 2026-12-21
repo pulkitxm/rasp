@@ -45,6 +45,8 @@ pub(crate) struct RuleTable {
 pub(crate) struct Files {
     #[serde(default)]
     pub(crate) exclude: Vec<String>,
+    #[serde(default)]
+    pub(crate) vendored: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
