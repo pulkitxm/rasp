@@ -1246,10 +1246,11 @@ fn merged_lint(
     let started = std::time::Instant::now();
     let (python, scripts) = (ruff.is_some(), script.is_some());
     let (code, text) = engine_reports(setup, ruff, script)?;
-    let mut out = std::io::stdout().lock();
+    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
     let Some((mut diagnostics, failed)) = pipeline::parse_lint(&text, &setup.root, &setup.cwd)
     else {
         out.write_all(text.as_bytes())?;
+        out.flush()?;
         return Ok(ExitCode::from(code));
     };
     diagnostics.sort_by(|a, b| {
@@ -1278,6 +1279,7 @@ fn merged_lint(
         }
         _ => output::render(&mut out, format, &outcome, &root)?,
     }
+    out.flush()?;
     Ok(ExitCode::from(code))
 }
 
