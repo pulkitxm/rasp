@@ -108,6 +108,11 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
 const languageNames: Record<string, string> = { js: "JS", py: "Python" };
 const ciTimeRun = ciTime.run;
 const ciTimeTotals = ciTime.totals;
+const languageList = (languages: string[]) =>
+  languages.map((name) => languageNames[name]).join(", ");
+const allLanguages = languageList([
+  ...new Set(ciTime.repos.flatMap((row) => row.languages)),
+]);
 const installRange = (key: "baseline_install_s" | "rasp_install_s") => {
   const values = ciTime.repos.map((row) => row[key]);
   return [Math.min(...values), Math.max(...values)].map(Math.round);
@@ -483,9 +488,7 @@ python3 eval/run.py report --results local/repos --local swr.md`;
                 <td class="row-head">
                   <a href={row.url}>{row.name}</a>
                 </td>
-                <td>
-                  {row.languages.map((name) => languageNames[name]).join(", ")}
-                </td>
+                <td>{languageList(row.languages)}</td>
                 <td>{wholeSeconds(row.baseline_first_s)}</td>
                 <td>{wholeSeconds(row.rasp_first_s)}</td>
                 <td>{wholeSeconds(row.baseline_second_s)}</td>
@@ -494,7 +497,7 @@ python3 eval/run.py report --results local/repos --local swr.md`;
             ))}
             <tr>
               <td class="row-head">Total</td>
-              <td />
+              <td>{allLanguages}</td>
               <td>{wholeSeconds(ciTimeTotals.baseline_first_s)}</td>
               <td>{wholeSeconds(ciTimeTotals.rasp_first_s)}</td>
               <td>{wholeSeconds(ciTimeTotals.baseline_second_s)}</td>
