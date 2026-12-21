@@ -933,3 +933,173 @@ fn link_checks_and_clang_tidy_follow_their_lint_settings() {
         missing.out
     );
 }
+
+fn section<'a>(out: &'a str, title: &str) -> Vec<&'a str> {
+    out.lines()
+        .skip_while(|line| !line.starts_with(title))
+        .skip(1)
+        .take_while(|line| !line.starts_with("Unused "))
+        .map(|line| line.split_whitespace().next().unwrap_or_default())
+        .collect()
+}
+
+#[test]
+fn a_js_workspace_cleans_up_dead_code_one_issue_type_and_package_at_a_time() {
+    let shop = Journey::new(&[
+        (
+            "package.json",
+            "{\"name\":\"shop\",\"private\":true,\"workspaces\":[\"packages/*\"]}\n",
+        ),
+        (
+            "packages/web/package.json",
+            "{\"name\":\"@shop/web\",\"version\":\"1.0.0\",\"main\":\"src/index.js\",\"dependencies\":{\"left-pad\":\"1.3.0\"}}\n",
+        ),
+        (
+            "packages/web/src/index.js",
+            "import { used } from \"./util.js\";\nexport const entry = used;\n",
+        ),
+        (
+            "packages/web/src/util.js",
+            "export const used = 1;\nexport const unusedWeb = 2;\n",
+        ),
+        ("packages/web/src/orphan.js", "export const orphan = 1;\n"),
+        (
+            "packages/api/package.json",
+            "{\"name\":\"@shop/api\",\"version\":\"1.0.0\",\"main\":\"src/index.js\",\"dependencies\":{\"is-even\":\"1.0.0\"}}\n",
+        ),
+        (
+            "packages/api/src/index.js",
+            "import { helper } from \"./lib.js\";\nexport const api = helper;\n",
+        ),
+        (
+            "packages/api/src/lib.js",
+            "export const helper = 1;\nexport const unusedApi = 2;\n",
+        ),
+    ]);
+
+    let all = shop.rasp(&["deadcode"], 1);
+    assert_eq!(
+        section(&all, "Unused files (1)"),
+        ["packages/web/src/orphan.js"],
+        "{all}"
+    );
+    assert_eq!(
+        section(&all, "Unused dependencies (2)"),
+        ["is-even", "left-pad"],
+        "{all}"
+    );
+    assert_eq!(
+        section(&all, "Unused exports (2)"),
+        ["unusedApi", "unusedWeb"],
+        "{all}"
+    );
+
+    let web = shop.rasp(&["deadcode", "-W", "@shop/web"], 1);
+    assert_eq!(
+        section(&web, "Unused dependencies (1)"),
+        ["left-pad"],
+        "{web}"
+    );
+    assert_eq!(section(&web, "Unused exports (1)"), ["unusedWeb"], "{web}");
+    assert!(!web.contains("api"), "{web}");
+
+    for (flags, only) in [
+        (&["--dependencies"][..], "Unused dependencies (2)"),
+        (&["--exports"][..], "Unused exports (2)"),
+        (&["--files"][..], "Unused files (1)"),
+        (&["--include", "files"][..], "Unused files (1)"),
+    ] {
+        let args: Vec<&str> = std::iter::once("deadcode")
+            .chain(flags.iter().copied())
+            .collect();
+        let narrowed = shop.rasp(&args, 1);
+        assert_eq!(
+            narrowed
+                .lines()
+                .filter(|line| line.starts_with("Unused "))
+                .collect::<Vec<_>>(),
+            [only],
+            "{flags:?}:\n{narrowed}"
+        );
+    }
+    let without_files = shop.rasp(&["deadcode", "--exclude", "files"], 1);
+    assert!(!without_files.contains("Unused files"), "{without_files}");
+    assert!(
+        without_files.contains("Unused exports (2)"),
+        "{without_files}"
+    );
+
+    let entries = shop.rasp(
+        &["deadcode", "--include-entry-exports", "-W", "@shop/api"],
+        1,
+    );
+    assert_eq!(
+        section(&entries, "Unused exports (2)"),
+        ["api", "unusedApi"],
+        "{entries}"
+    );
+
+    let stats = shop.rasp(&["deadcode", "--stats"], 1);
+    assert!(stats.contains("files in 3 workspaces"), "{stats}");
+    assert!(stats.contains("5 issues in"), "{stats}");
+}
+
+#[test]
+fn a_python_service_tunes_dead_code_and_reads_its_virtualenv() {
+    let service = Journey::new(&[
+        (
+            "pyproject.toml",
+            "[project]\nname = \"svc\"\nversion = \"0.1.0\"\ndependencies = [\"acme-imaging\"]\n",
+        ),
+        (
+            "svc/app.py",
+            "import pytest\nfrom PIL import Image\n\n\n@pytest.fixture\ndef client():\n    return Image\n\n\ndef handle_refund():\n    return 1\n\n\ndef stale_helper():\n    return 2\n\n\nprint(Image)\n",
+        ),
+        ("legacy/old.py", "def old_report():\n    return 3\n"),
+    ]);
+    let venv = service.root.parent().unwrap().join("venv");
+    let dist = venv.join("lib/python3.12/site-packages/acme_imaging-1.0.dist-info");
+    std::fs::create_dir_all(&dist).unwrap();
+    std::fs::write(
+        dist.join("METADATA"),
+        "Metadata-Version: 2.1\nName: acme-imaging\nVersion: 1.0\n",
+    )
+    .unwrap();
+    std::fs::write(dist.join("top_level.txt"), "PIL\n").unwrap();
+
+    let found = service.rasp(&["deadcode", "--lang", "python"], 1);
+    for name in ["old_report", "client", "handle_refund", "stale_helper"] {
+        assert!(
+            found.contains(&format!("unused function '{name}'")),
+            "{found}"
+        );
+    }
+    assert!(
+        found.contains("DEP001 'PIL' imported but missing from the dependency definitions"),
+        "{found}"
+    );
+    assert!(
+        found.contains("DEP002 'acme-imaging' defined as a dependency but not used"),
+        "{found}"
+    );
+
+    for (flag, value, gone) in [
+        ("--ignore-names", "handle_*", "handle_refund"),
+        ("--ignore-decorators", "@pytest.fixture", "'client'"),
+        ("--exclude-path", "*/legacy/*", "old_report"),
+    ] {
+        let tuned = service.rasp(&["deadcode", "--lang", "python", flag, value], 1);
+        assert!(!tuned.contains(gone), "{flag} {value}:\n{tuned}");
+        assert!(tuned.contains("stale_helper"), "{flag} {value}:\n{tuned}");
+    }
+
+    let venv = venv.to_string_lossy().into_owned();
+    let resolved = service.rasp_with(
+        &["deadcode", "--lang", "python"],
+        &[("VIRTUAL_ENV", venv.as_str())],
+        1,
+    );
+    assert!(!resolved.contains("'PIL'"), "{resolved}");
+    assert!(!resolved.contains("acme-imaging"), "{resolved}");
+    assert!(resolved.contains("DEP001 'pytest'"), "{resolved}");
+}
