@@ -71,6 +71,9 @@ pub struct Preformatted<'a> {
     /// Each is host IR in the child's, so the parent writes it as a `host_part`, and the child's IR in a `host_frame`
     /// (`builders::host_part`).
     pub parts: &'a [(u32, &'a [FormatElement<'a>])],
+    /// The offsets of the parts that are the parent's comments, in ascending order: the child lays each out as a comment child,
+    /// not a tag (JSX's printer in `prettier-plugin-astro` reads `<!-- c -->` as neither an element nor an expression).
+    pub comments: &'a [u32],
 }
 
 /// `len` bytes at `at` in a child's text are at `src` in the parent's source ([`Preformatted::runs`]).
