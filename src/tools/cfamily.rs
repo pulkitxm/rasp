@@ -3,10 +3,9 @@ use std::process::Command;
 use std::sync::OnceLock;
 
 use anyhow::{Result, bail};
-use rayon::prelude::*;
 
 use super::managed::{Archive, Asset, Tool};
-use super::{Found, run_tool};
+use super::{Found, run_bounded, run_tool};
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CppLint {
@@ -172,11 +171,14 @@ fn sysroot() -> Option<&'static str> {
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &CppLint) -> Result<Vec<Found>> {
     let (base, database) = tidy_args(root, options)?;
-    let chunks: Vec<Vec<Found>> = files
-        .par_chunks(64)
-        .map(|chunk| lint_chunk(root, chunk, &base, database))
-        .collect::<Result<_>>()?;
-    Ok(chunks.into_iter().flatten().collect())
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let mut found = Vec::new();
+    for chunk in run_bounded(files.chunks(64).collect(), cores, |chunk| {
+        lint_chunk(root, chunk, &base, database)
+    }) {
+        found.extend(chunk.map_err(|_| anyhow::anyhow!("clang-tidy panicked"))??);
+    }
+    Ok(found)
 }
 
 fn lint_chunk(
