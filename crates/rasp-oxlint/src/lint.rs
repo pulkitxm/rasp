@@ -11,7 +11,8 @@ use ignore::{gitignore::Gitignore, overrides::OverrideBuilder};
 
 use oxc_config::GitignoreChecker;
 use oxc_diagnostics::{
-    DiagnosticSender, DiagnosticService, GraphicalReportHandler, GraphicalTheme, OxcDiagnostic,
+    DiagnosticSender, DiagnosticService, Error, GraphicalReportHandler, GraphicalTheme,
+    OxcDiagnostic, SourceCode,
 };
 use oxc_linter::{
     AllowWarnDeny, ConfigBuilderError, ConfigStore, ExternalLinter, ExternalPluginStore,
@@ -634,7 +635,7 @@ impl CliRunner {
                 .with_quiet(warning_options.quiet)
                 .with_silent(misc_options.silent)
                 .with_max_warnings(max_warnings),
-            sender,
+            in_file_order(sender),
         )
     }
 
@@ -753,6 +754,27 @@ fn render_config_builder_error(
             .collect::<String>(),
         _ => render_report(handler, &OxcDiagnostic::error(error.to_string())),
     }
+}
+
+fn in_file_order(sender: DiagnosticSender) -> DiagnosticSender {
+    let (relay, batches) = std::sync::mpsc::channel::<Vec<Error>>();
+    std::thread::spawn(move || {
+        let mut all: Vec<Vec<Error>> = batches.into_iter().collect();
+        all.sort_by_cached_key(|batch| batch_key(batch));
+        for batch in all {
+            if sender.send(batch).is_err() {
+                break;
+            }
+        }
+    });
+    relay
+}
+
+fn batch_key(batch: &[Error]) -> (String, String) {
+    batch.first().map_or_else(Default::default, |first| {
+        let name = first.source_code().and_then(SourceCode::name).unwrap_or_default();
+        (name.to_owned(), first.to_string())
+    })
 }
 
 #[cfg(test)]
