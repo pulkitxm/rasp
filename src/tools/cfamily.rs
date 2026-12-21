@@ -3,6 +3,7 @@ use std::process::Command;
 use std::sync::OnceLock;
 
 use anyhow::{Result, bail};
+use rayon::prelude::*;
 
 use super::managed::{Archive, Asset, Tool};
 use super::{Found, run_tool};
@@ -171,51 +172,61 @@ fn sysroot() -> Option<&'static str> {
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &CppLint) -> Result<Vec<Found>> {
     let (base, database) = tidy_args(root, options)?;
+    let chunks: Vec<Vec<Found>> = files
+        .par_chunks(64)
+        .map(|chunk| lint_chunk(root, chunk, &base, database))
+        .collect::<Result<_>>()?;
+    Ok(chunks.into_iter().flatten().collect())
+}
+
+fn lint_chunk(
+    root: &Path,
+    chunk: &[PathBuf],
+    base: &[String],
+    database: bool,
+) -> Result<Vec<Found>> {
+    let mut args = base.to_vec();
+    args.extend(chunk.iter().map(|p| crate::engine::relative(root, p)));
+    if !database {
+        args.push("--".to_owned());
+        if let Some(sdk) = sysroot() {
+            args.extend(["-isysroot".to_owned(), sdk.to_owned()]);
+        }
+    }
+    let output = run_tool(&CLANG_TIDY, &args, None, Some(root))?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
     let mut found = Vec::new();
-    for chunk in files.chunks(64) {
-        let mut args = base.clone();
-        args.extend(chunk.iter().map(|p| crate::engine::relative(root, p)));
-        if !database {
-            args.push("--".to_owned());
-            if let Some(sdk) = sysroot() {
-                args.extend(["-isysroot".to_owned(), sdk.to_owned()]);
-            }
-        }
-        let output = run_tool(&CLANG_TIDY, &args, None, Some(root))?;
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let before = found.len();
-        for line in stdout.lines() {
-            let Some(caps) = DIAGNOSTIC.captures(line) else {
-                continue;
-            };
-            let number = |i: usize| {
-                caps.get(i)
-                    .and_then(|m| m.as_str().parse().ok())
-                    .unwrap_or(1)
-            };
-            let (line, column) = (number(2), number(3));
-            let file = root.join(caps.get(1).map_or("", |m| m.as_str()));
-            found.push(Found {
-                rule: format!("clang-tidy/{}", caps.get(6).map_or("", |m| m.as_str())),
-                severity: if caps.get(4).is_some_and(|m| m.as_str() == "error") {
-                    Severity::Error
-                } else {
-                    Severity::Warn
-                },
-                path: crate::engine::relative(root, &file),
-                line,
-                column,
-                end_line: line,
-                end_column: column,
-                message: caps.get(5).map_or("", |m| m.as_str()).to_owned(),
-                fixes: Vec::new(),
-            });
-        }
-        if found.len() == before && !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            if let Some(error) = stderr.lines().find(|l| l.starts_with("Error")) {
-                bail!("clang-tidy failed: {error}");
-            }
+    for line in stdout.lines() {
+        let Some(caps) = DIAGNOSTIC.captures(line) else {
+            continue;
+        };
+        let number = |i: usize| {
+            caps.get(i)
+                .and_then(|m| m.as_str().parse().ok())
+                .unwrap_or(1)
+        };
+        let (line, column) = (number(2), number(3));
+        let file = root.join(caps.get(1).map_or("", |m| m.as_str()));
+        found.push(Found {
+            rule: format!("clang-tidy/{}", caps.get(6).map_or("", |m| m.as_str())),
+            severity: if caps.get(4).is_some_and(|m| m.as_str() == "error") {
+                Severity::Error
+            } else {
+                Severity::Warn
+            },
+            path: crate::engine::relative(root, &file),
+            line,
+            column,
+            end_line: line,
+            end_column: column,
+            message: caps.get(5).map_or("", |m| m.as_str()).to_owned(),
+            fixes: Vec::new(),
+        });
+    }
+    if found.is_empty() && !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if let Some(error) = stderr.lines().find(|l| l.starts_with("Error")) {
+            bail!("clang-tidy failed: {error}");
         }
     }
     Ok(found)
