@@ -39,6 +39,8 @@ const axeSource = readFileSync(
   "utf8",
 );
 const tabLimit = 800;
+const loadingLimit = 60000;
+const quietAfterLoading = 3000;
 const shotLimit = 32000;
 
 function htmlFiles(root) {
@@ -639,6 +641,56 @@ async function tabTo(page, selector) {
   return false;
 }
 
+const networkOf = new WeakMap();
+
+function trackNetwork(page) {
+  const network = { inflight: 0, last: Date.now() };
+  const start = () => {
+    network.inflight += 1;
+    network.last = Date.now();
+  };
+  const end = () => {
+    network.inflight -= 1;
+    network.last = Date.now();
+  };
+  page.on("request", start);
+  page.on("requestfinished", end);
+  page.on("requestfailed", end);
+  networkOf.set(page, network);
+}
+
+async function waitWhileLoading(page, check) {
+  const network = networkOf.get(page);
+  const start = Date.now();
+  while (Date.now() - start < loadingLimit) {
+    if (await page.evaluate(check)) return true;
+    const quiet =
+      network.inflight === 0 &&
+      Date.now() - Math.max(network.last, start) >= quietAfterLoading;
+    if (quiet) return false;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return false;
+}
+
+async function scriptsReady(page) {
+  try {
+    await page.waitForFunction(
+      () => document.documentElement.dataset.scripts !== "loading",
+      undefined,
+      { timeout: loadingLimit },
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function closeOpenDialogs() {
+  for (const dialog of document.querySelectorAll("dialog[open]"))
+    dialog.close();
+}
+
 async function waitFor(page, check, argument) {
   try {
     await page.waitForFunction(check, argument, { timeout: 3000 });
@@ -682,7 +734,7 @@ async function searchFaults(page) {
   if (!(await waitFor(page, searchInputFocused)))
     return fault("Enter does not open the search with focus in its input");
   await page.keyboard.type("rasp");
-  const results = await waitFor(page, () =>
+  const results = await waitWhileLoading(page, () =>
     document.querySelector("dialog[data-search]")?.querySelector("a[href]"),
   );
   if (!results) return fault("typing a query shows no results");
@@ -902,8 +954,16 @@ async function auditView({
         `${request.failure()?.errorText ?? "failed"} ${request.url().replace(origin, "")}`,
       ),
     );
+    trackNetwork(page);
     await page.goto(`${origin}${route}`, { waitUntil: "load" });
     await settle(page);
+    const ready = await scriptsReady(page);
+    if (!ready)
+      record(route, {
+        kind: "page scripts",
+        selector: "html[data-scripts]",
+        text: "the page scripts never marked the page ready",
+      });
     const result = await page.evaluate(inspect, {
       codeLimit: view.width >= longTokenWidth ? Infinity : longTokenLength,
       overlapMargin,
@@ -935,14 +995,12 @@ async function auditView({
           : {}),
       });
     }
-    for (const check of [
-      tabFaults,
-      menuFaults,
-      searchFaults,
-      themeFaults,
-      installFaults,
-    ])
+    for (const check of ready
+      ? [tabFaults, menuFaults, searchFaults, themeFaults, installFaults]
+      : []) {
+      await page.evaluate(closeOpenDialogs);
       for (const fault of await check(page)) record(route, fault);
+    }
     await page.close();
   }
   await context.close();
