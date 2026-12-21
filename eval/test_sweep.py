@@ -218,6 +218,16 @@ class BudgetTest(unittest.TestCase):
         self.assertEqual(sweep.outcome("files", None), {"skipped": "repo budget"})
 
 
+class PeakMemoryTest(unittest.TestCase):
+    def test_gnu_time_reports_are_read_after_a_failing_exit(self):
+        with tempfile.TemporaryDirectory() as root:
+            report = Path(root, "rss")
+            report.write_text("Command exited with non-zero status 1\n2097152\n")
+            self.assertEqual(sweep.peak_rss_mb(str(report), None), (2048.0, "time"))
+            report.write_text("")
+            self.assertEqual(sweep.peak_rss_mb(str(report), None), (None, "time"))
+
+
 class MissingTest(unittest.TestCase):
     def test_a_benchmarked_repo_without_a_sweep_is_a_failure(self):
         with tempfile.TemporaryDirectory() as root:

@@ -27,6 +27,32 @@ def time_left():
 
 
 SKIPPED = {"skipped": "repo budget"}
+
+
+def gnu_time():
+    try:
+        version = subprocess.run(
+            ["/usr/bin/time", "--version"], capture_output=True, text=True, check=False
+        )
+    except OSError:
+        return None
+    return "/usr/bin/time" if "GNU" in version.stdout + version.stderr else None
+
+
+GNU_TIME = gnu_time()
+
+
+def peak_rss_mb(report, usage):
+    if report is not None:
+        try:
+            lines = Path(report).read_text().split()
+            return round(int(lines[-1]) / 1024, 1), "time"
+        except (OSError, ValueError, IndexError):
+            return None, "time"
+    divisor = 1024 * 1024 if sys.platform == "darwin" else 1024
+    return round(usage.ru_maxrss / divisor, 1), "wait4"
+
+
 HIGH_MEMORY_MB = 2048
 TAIL = 1500
 PR_SET_CHILD_SUBREAPER = 36
@@ -345,6 +371,11 @@ def execute(args, cwd, env, track_orphans):
     limit = time_left()
     if limit <= 0:
         return None
+    report = None
+    if GNU_TIME:
+        handle, report = tempfile.mkstemp(prefix="rasp-sweep-rss-")
+        os.close(handle)
+        args = [GNU_TIME, "-f", "%M", "-o", report, *args]
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         start = time.perf_counter()
         child = subprocess.Popen(
@@ -385,11 +416,14 @@ def execute(args, cwd, env, track_orphans):
         err.seek(0)
         stdout = out.read().decode(errors="replace")
         stderr = err.read().decode(errors="replace")
-    divisor = 1024 * 1024 if sys.platform == "darwin" else 1024
+    peak, source = peak_rss_mb(report, usage)
+    if report:
+        Path(report).unlink(missing_ok=True)
     return {
         "exit": child.returncode,
         "seconds": round(seconds, 3),
-        "peak_rss_mb": round(usage.ru_maxrss / divisor, 1),
+        "peak_rss_mb": peak,
+        "rss_source": source,
         "timed_out": fired.is_set() and limit >= TIMEOUT_S,
         "stopped_by_budget": fired.is_set() and limit < TIMEOUT_S,
         "orphans": orphans,
@@ -444,9 +478,12 @@ def outcome(name, result, root=None):
         )
     if result["orphans"]:
         classes.append("orphan")
-    if result["peak_rss_mb"] > HIGH_MEMORY_MB:
+    if (result["peak_rss_mb"] or 0) > HIGH_MEMORY_MB:
         classes.append("high memory")
-    record = {key: result[key] for key in ("exit", "seconds", "peak_rss_mb", "orphans")}
+    record = {
+        key: result.get(key)
+        for key in ("exit", "seconds", "peak_rss_mb", "rss_source", "orphans")
+    }
     if result["timed_out"]:
         record["timed_out"] = True
     if failed_files:
