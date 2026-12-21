@@ -726,7 +726,8 @@ def summary(results):
     tools, hooks, ci_tools, dev = {}, {}, {}, {}
     rules, lint_rules, deadcode = {}, {}, {}
     fmt_files = fmt_rewritten = 0
-    for result in results:
+    swept = [result for result in results if result.get("inventory")]
+    for result in swept:
         inventory_ = result["inventory"]
         for tool in inventory_["configs"]:
             tools[tool] = tools.get(tool, 0) + 1
@@ -764,14 +765,14 @@ def summary(results):
             "hook_managers": top(hooks),
             "ci_tools": top(ci_tools),
             "dev_tools": top(dev, 60),
-            "with_ci": sum(1 for r in results if r["inventory"]["ci"]["workflows"]),
-            "ci_steps": sum(r["inventory"]["ci"]["steps"] for r in results),
+            "with_ci": sum(1 for r in swept if r["inventory"]["ci"]["workflows"]),
+            "ci_steps": sum(r["inventory"]["ci"]["steps"] for r in swept),
             "ci_quality_steps": sum(
-                r["inventory"]["ci"]["quality_steps"] for r in results
+                r["inventory"]["ci"]["quality_steps"] for r in swept
             ),
-            "ci_setup_steps": sum(r["inventory"]["ci"]["setup_steps"] for r in results),
+            "ci_setup_steps": sum(r["inventory"]["ci"]["setup_steps"] for r in swept),
             "ci_install_steps": sum(
-                r["inventory"]["ci"]["install_steps"] for r in results
+                r["inventory"]["ci"]["install_steps"] for r in swept
             ),
         },
         "findings": {
@@ -800,8 +801,32 @@ def markdown(data):
     return "\n".join(lines) + "\n"
 
 
+def missing(results, expected):
+    swept = {result["name"] for result in results}
+    names = sorted(
+        {
+            json.loads(path.read_text()).get("name")
+            for path in Path(expected).glob("*.json")
+        }
+        - swept
+        - {None}
+    )
+    return [
+        {
+            "name": name,
+            "failures": [{"class": "no sweep result", "command": "sweep"}],
+            "inventory": None,
+            "findings": None,
+        }
+        for name in names
+    ]
+
+
 def cmd_report(args):
-    data = summary(load_results(args.results))
+    results = load_results(args.results)
+    if args.expected:
+        results += missing(results, args.expected)
+    data = summary(results)
     Path(args.out).write_text(json.dumps(data, indent=1) + "\n")
     text = markdown(data)
     if args.markdown:
@@ -822,6 +847,10 @@ def main():
     report.add_argument("--results", required=True)
     report.add_argument("--out", required=True)
     report.add_argument("--markdown")
+    report.add_argument(
+        "--expected",
+        help="folder of eval/run.py results: repos missing a sweep are listed",
+    )
     args = parser.parse_args()
     {"repo": cmd_repo, "report": cmd_report}[args.command](args)
 

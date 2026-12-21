@@ -1,4 +1,6 @@
 import argparse
+import datetime
+import hashlib
 import json
 import math
 import os
@@ -19,6 +21,7 @@ PER_LANGUAGE = 28
 MAX_SIZE_KB = 1_500_000
 MIN_CODE_BYTES = 50_000
 MIN_PRIMARY_SHARE = 0.3
+MIN_AGE_DAYS = 365
 
 LANGUAGES = {
     "JavaScript": "js",
@@ -41,13 +44,30 @@ LANGUAGES = {
     "Svelte": "js",
 }
 
-PROSE_WORDS = re.compile(
-    r"awesome|interview|books?\b|roadmap|cheat-?sheet|tutorials?\b|courses?\b|"
-    r"learn-|-learning|guide\b|curriculum|leetcode|questions|resources|"
-    r"free-programming|public-apis|system-design|notes\b|examples\b|exercises|"
-    r"study|handbook|best-practices|30-days|100-days|bootcamp",
+PROSE_NAME = re.compile(
+    r"(?<![a-z0-9])(?:awesome|interviews?|books|roadmaps?|cheat-?sheets?|tutorials?|"
+    r"courses?|learn(?:ing)?|guides?|curriculum|leetcode|questions|resources|"
+    r"free-programming|public-apis|system-design|notes|examples|exercises|study|"
+    r"handbook|best-practices|bootcamp|skills?|agents|prompts)(?![a-z0-9])|\d+-?days",
     re.IGNORECASE,
 )
+PROSE_TOPICS = {
+    "awesome-list",
+    "awesome-lists",
+    "books",
+    "free-books",
+    "tutorial",
+    "tutorials",
+    "course",
+    "courses",
+    "roadmap",
+    "cheatsheet",
+    "cheatsheets",
+    "interview-questions",
+    "leetcode",
+    "agent-skills",
+    "prompts",
+}
 
 
 def token():
@@ -57,10 +77,25 @@ def token():
     return found
 
 
+CACHE = None
+
+
 def get(path, params=None):
     url = f"{API}{path}"
     if params:
         url += "?" + urllib.parse.urlencode(params)
+    cached = (
+        CACHE / f"{hashlib.sha256(url.encode()).hexdigest()}.json" if CACHE else None
+    )
+    if cached and cached.exists():
+        return json.loads(cached.read_text())
+    data = fetch(url)
+    if cached:
+        cached.write_text(json.dumps(data))
+    return data
+
+
+def fetch(url):
     request = urllib.request.Request(
         url,
         headers={
@@ -74,14 +109,20 @@ def get(path, params=None):
         try:
             with urllib.request.urlopen(request, timeout=60) as response:
                 return json.load(response)
-        except urllib.error.HTTPError as error:
-            retry = error.code in (403, 429) or error.code >= 500
-            if not retry or attempt == 5:
+        except (urllib.error.URLError, TimeoutError) as error:
+            if (
+                isinstance(error, urllib.error.HTTPError)
+                and error.code not in (403, 429)
+                and error.code < 500
+            ):
                 raise
-            reset = error.headers.get("x-ratelimit-reset")
+            if attempt == 5:
+                raise
+            headers = error.headers if isinstance(error, urllib.error.HTTPError) else {}
+            reset = headers.get("x-ratelimit-reset")
             wait = (
                 max(int(reset) - time.time(), 1)
-                if reset and error.headers.get("x-ratelimit-remaining") == "0"
+                if reset and headers.get("x-ratelimit-remaining") == "0"
                 else 2**attempt * 5
             )
             time.sleep(min(wait, 120))
@@ -102,18 +143,24 @@ def search(language, pages):
             },
         )
         found.extend(data["items"])
-        time.sleep(2.5)
+        print(f"searched {language} page {page}", file=sys.stderr, flush=True)
     return found
 
 
 def prose_reason(repo):
-    words = " ".join(
-        [repo["name"], repo.get("description") or "", *repo.get("topics", [])]
-    )
-    if PROSE_WORDS.search(repo["name"]) or any(
-        PROSE_WORDS.fullmatch(t) for t in repo.get("topics", [])
-    ):
-        return f"prose: {PROSE_WORDS.search(words).group(0).lower()}"
+    found = PROSE_NAME.search(re.sub(r"(?<=[a-z])(?=[A-Z])", "-", repo["name"]))
+    if found:
+        return f"prose: {found.group(0).lower()}"
+    topics = sorted(PROSE_TOPICS.intersection(repo.get("topics", [])))
+    if topics:
+        return f"prose: topic {topics[0]}"
+    return None
+
+
+def too_new(repo, now):
+    created = datetime.datetime.fromisoformat(repo["created_at"])
+    if (now - created).days < MIN_AGE_DAYS:
+        return f"created {created.date()}, under {MIN_AGE_DAYS} days old"
     return None
 
 
@@ -136,7 +183,7 @@ def excluded(repo):
         return "mirror"
     if repo.get("size", 0) > MAX_SIZE_KB:
         return f"{repo['size'] / 1_000_000:.1f} GB"
-    return prose_reason(repo)
+    return prose_reason(repo) or too_new(repo, datetime.datetime.now(datetime.UTC))
 
 
 def head(full_name, branch):
@@ -215,6 +262,7 @@ def select(per_language, pages, log):
                 )
                 continue
             added.append(entry(repo, head(repo["full_name"], repo["default_branch"])))
+            print(f"  + {repo['full_name']}", file=sys.stderr, flush=True)
             known.add(repo["full_name"].lower())
             picked += 1
         log.append(f"{language}: {counts.get(language, 0)} kept, {picked} added")
@@ -235,7 +283,14 @@ def main():
         help="write eval/repos.toml instead of printing a summary",
     )
     parser.add_argument("--log", help="write the per-repo decisions to this file")
+    parser.add_argument(
+        "--cache", help="keep API responses in this folder so a rerun is cheap"
+    )
     args = parser.parse_args()
+    global CACHE
+    if args.cache:
+        CACHE = Path(args.cache)
+        CACHE.mkdir(parents=True, exist_ok=True)
     log = []
     repos = select(args.per_language, args.pages, log)
     if args.log:

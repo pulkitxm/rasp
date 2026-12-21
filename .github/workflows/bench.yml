@@ -131,7 +131,7 @@ jobs:
     name: ${{ matrix.repo }}
     needs: [plan, build, tools]
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 330
     strategy:
       fail-fast: false
       max-parallel: 20
@@ -193,6 +193,7 @@ jobs:
           EOF
       - name: Inventory, findings and stability
         if: ${{ !cancelled() }}
+        timeout-minutes: 150
         env:
           REPO: ${{ matrix.repo }}
           RASP_BIN: ${{ runner.temp }}/rasp/rasp
@@ -266,7 +267,7 @@ jobs:
           EOF
           python3 eval/run.py report --results bench-results/repos
           cp eval/results/summary.json REPORT.md site/src/data/eval.json bench-results/
-          python3 eval/sweep.py report --results bench-results/sweep --out bench-results/sweep-summary.json --markdown bench-results/STABILITY.md
+          python3 eval/sweep.py report --results bench-results/sweep --expected bench-results/repos --out bench-results/sweep-summary.json --markdown bench-results/STABILITY.md
           cat bench-results/STABILITY.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
