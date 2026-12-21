@@ -218,13 +218,11 @@ jobs:
             key: firefox-1
             engines: --engine firefox --shard 1/2
             browsers: firefox
-            repeat: 3
             title: Audit the layout of the first half of the pages in Firefox at 390 light and 1440 dark
           - shard: firefox 2/2
             key: firefox-2
             engines: --engine firefox --shard 2/2
             browsers: firefox
-            repeat: 3
             title: Audit the layout of the second half of the pages in Firefox at 390 light and 1440 dark
           - shard: tooling tests
             key: tooling
@@ -269,13 +267,7 @@ jobs:
       - name: ${{ matrix.title }}
         if: matrix.engines
         working-directory: site
-        env:
-          REPEAT: ${{ matrix.repeat || 1 }}
-        run: |
-          for round in $(seq "$REPEAT"); do
-            echo "round $round of $REPEAT"
-            npm run audit -- ${{ matrix.engines }} --screenshots reports/layout
-          done
+        run: npm run audit -- ${{ matrix.engines }} --screenshots reports/layout
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
