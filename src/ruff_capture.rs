@@ -1,6 +1,6 @@
 use std::io::Write as _;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 pub(crate) const CHILD: &str = "RASP_RUFF_CHILD";
 const RUFF_ONLY: &str = "RASP_RUFF_ONLY";
@@ -110,7 +110,9 @@ impl Waiting {
     pub(crate) fn go(mut self) -> Result<Captured> {
         let started = std::time::Instant::now();
         if let Some(mut stdin) = self.child.stdin.take() {
-            stdin.write_all(GO)?;
+            stdin
+                .write_all(GO)
+                .context("cannot start the captured ruff run")?;
         }
         let output = self.child.wait_with_output()?;
         Ok(captured(&output, started, self.terse))
