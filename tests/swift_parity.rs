@@ -75,6 +75,11 @@ fn swiftlint_findings_in(swiftlint: &Path, root: &Path, files: &[(&str, &str)]) 
         .iter()
         .map(|v| {
             let file = PathBuf::from(v["file"].as_str().unwrap());
+            let file = if file.is_absolute() {
+                file.canonicalize().unwrap_or(file)
+            } else {
+                file
+            };
             let rel = file
                 .strip_prefix(root)
                 .unwrap_or(&file)
