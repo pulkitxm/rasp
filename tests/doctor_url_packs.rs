@@ -17,6 +17,7 @@ const TOKEN: &str = "s3cret-pack-token-0f9e";
 #[derive(Clone)]
 enum Route {
     Body(Vec<u8>),
+    Private(Vec<u8>),
     Redirect(String),
 }
 
@@ -56,11 +57,18 @@ impl Host {
                         .map(|header| header.value.as_str().to_owned());
                     hits.lock().unwrap().push(Hit {
                         path: path.clone(),
-                        authorization,
+                        authorization: authorization.clone(),
                     });
                     let route = routes.lock().unwrap().get(&path).cloned();
+                    let allowed = authorization.as_deref() == Some(&*format!("Bearer {TOKEN}"));
                     let response = match route {
                         Some(Route::Body(body)) => tiny_http::Response::from_data(body),
+                        Some(Route::Private(body)) if allowed => {
+                            tiny_http::Response::from_data(body)
+                        }
+                        Some(Route::Private(_)) => {
+                            tiny_http::Response::from_data(Vec::new()).with_status_code(401)
+                        }
                         Some(Route::Redirect(to)) => tiny_http::Response::from_data(Vec::new())
                             .with_status_code(302)
                             .with_header(
@@ -91,6 +99,15 @@ impl Host {
                 .lock()
                 .unwrap()
                 .insert(path.to_owned(), Route::Body(body.into())),
+        );
+    }
+
+    fn private(&self, path: &str, body: impl Into<Vec<u8>>) {
+        drop(
+            self.routes
+                .lock()
+                .unwrap()
+                .insert(path.to_owned(), Route::Private(body.into())),
         );
     }
 
@@ -707,5 +724,121 @@ fn show_describes_a_url_pack_and_a_built_in_pack() {
         &project.run(&["packs", "show", "acme/nothing"]),
         2,
         "this project uses no pack acme/nothing",
+    );
+}
+
+fn publish_signed(host: &Host, body: &str) {
+    host.private("/team.json", body.to_owned());
+    host.private(
+        "/team.json.sig",
+        STANDARD.encode(team_pair().sign(body.as_bytes()).as_ref()),
+    );
+}
+
+#[test]
+fn a_team_shares_a_signed_pack_from_a_private_host_and_ci_holds_it_to_the_lock() {
+    let host = Host::start();
+    publish_index(&host);
+    let url = host.url("/team.json");
+    publish_signed(&host, &team_pack("1.0.0", "warn"));
+    let shop = Project::new(&host, "  \"rasp/strict@^1\",");
+    std::fs::create_dir_all(shop.root.join("keys")).unwrap();
+    std::fs::write(shop.root.join("keys/acme.pem"), public_pem(&team_pair())).unwrap();
+    ok(&shop.run(&["update"]));
+    let ci = |project: &Project, args: &[&str]| {
+        project
+            .command(args)
+            .env("CI", "true")
+            .env_remove("ACME_PACKS_TOKEN")
+            .output()
+            .unwrap()
+    };
+
+    shop.config(&format!(
+        "  {{ url = \"{url}\", token-env = \"ACME_PACKS_TOKEN\", key = \"keys/acme.pem\" }},"
+    ));
+    failed(
+        &ci(&shop, &[]),
+        2,
+        &format!("pack {url} is not in .rasp/doctor.lock"),
+    );
+    let without = shop
+        .command(&["update"])
+        .env_remove("ACME_PACKS_TOKEN")
+        .output()
+        .unwrap();
+    failed(
+        &without,
+        2,
+        "needs the token in ACME_PACKS_TOKEN, which is not set",
+    );
+    let wrong = shop
+        .command(&["update"])
+        .env("ACME_PACKS_TOKEN", "not-the-token")
+        .output()
+        .unwrap();
+    failed(&wrong, 2, "401");
+    let added = ok_text(&shop.run(&["update"]));
+    assert!(
+        added.contains(
+            "Packs:\n  + acme/team 1.0.0\nRules:\n  + acme/no-legacy-api warn\nScore 100 -> 98"
+        ),
+        "{added}"
+    );
+    let list = ok_text(&shop.run(&["packs", "list"]));
+    assert!(list.contains(", signed by ed25519:"), "{list}");
+    assert!(list.contains(", pinned by hash"), "{list}");
+
+    let first = ci(&shop, &["--format", "json"]);
+    assert_eq!(first.status.code(), Some(0), "{}", text(&first));
+    assert_eq!(findings(&first), vec!["acme/no-legacy-api".to_owned()]);
+    ok(&ci(&shop, &["packs", "verify"]));
+
+    publish_signed(&host, &team_pack("1.1.0", "error"));
+    let pinned = ci(&shop, &["--format", "json"]);
+    assert_eq!(pinned.status.code(), Some(0), "the lock still holds 1.0.0");
+    let moved = ok_text(&shop.run(&["update"]));
+    assert!(moved.contains("  acme/team 1.0.0 -> 1.1.0"), "{moved}");
+    assert!(
+        moved.contains("  ~ acme/no-legacy-api warn -> error"),
+        "{moved}"
+    );
+    failed(&ci(&shop, &[]), 1, "gate failed");
+
+    let lock = shop.lock();
+    host.private("/team.json", team_pack("1.2.0", "off"));
+    failed(
+        &shop.run(&["update"]),
+        2,
+        "the signature does not match ed25519:",
+    );
+    assert_eq!(shop.lock(), lock, "a refused update leaves the lock alone");
+
+    let sha = lock
+        .lines()
+        .skip_while(|line| !line.contains("team.json"))
+        .find_map(|line| line.strip_prefix("sha256 = \""))
+        .unwrap()
+        .trim_end_matches('"')
+        .to_owned();
+    std::fs::write(shop.cached(&sha), team_pack("1.1.0", "off")).unwrap();
+    failed(
+        &ci(&shop, &["packs", "verify"]),
+        1,
+        "FAIL  acme/team 1.1.0  the cached copy",
+    );
+    publish_signed(&host, &team_pack("1.1.0", "error"));
+    failed(
+        &shop.run(&["--locked", "--fail-on", "error"]),
+        1,
+        "gate failed",
+    );
+    ok(&ci(&shop, &["packs", "verify"]));
+
+    shop.cold_cache();
+    failed(
+        &shop.offline(&["--locked"]),
+        2,
+        "it is not in the pack cache and RASP_OFFLINE is set",
     );
 }
