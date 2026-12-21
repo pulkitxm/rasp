@@ -7,7 +7,7 @@ fn fake_tidy(dir: &Path, log: &Path) -> PathBuf {
     use std::os::unix::fs::PermissionsExt as _;
     let path = dir.join("clang-tidy");
     let script = format!(
-        "#!/bin/sh\necho \"$*\" >> '{}'\ncase \"$*\" in *slow.cpp*) sleep 30 ;; esac\nexit 0\n",
+        "#!/bin/sh\ncase \"$*\" in *slow.cpp*) echo slow >> '{}'; sleep 30 ;; esac\nexit 0\n",
         log.display()
     );
     std::fs::write(&path, script).unwrap_or_else(|error| panic!("{error}"));
@@ -20,7 +20,7 @@ fn fake_tidy(dir: &Path, log: &Path) -> PathBuf {
 fn fake_tidy(dir: &Path, log: &Path) -> PathBuf {
     let path = dir.join("clang-tidy.cmd");
     let script = format!(
-        "@echo off\r\necho %* >> \"{}\"\r\necho %* | findstr /C:\"slow.cpp\" >nul && ping -n 31 127.0.0.1 >nul\r\nexit /b 0\r\n",
+        "@echo off\r\necho %* | findstr /C:\"slow.cpp\" >nul || exit /b 0\r\necho slow>> \"{}\"\r\nping -n 31 127.0.0.1 >nul\r\nexit /b 0\r\n",
         log.display()
     );
     std::fs::write(&path, script).unwrap_or_else(|error| panic!("{error}"));
@@ -87,7 +87,6 @@ fn a_file_past_the_time_limit_is_reported_alone_and_linted_again() {
         let slow_runs = std::fs::read_to_string(&log)
             .unwrap_or_default()
             .lines()
-            .filter(|line| line.contains("slow.cpp"))
             .count();
         assert_eq!(slow_runs, run, "the timed-out file was cached on run {run}");
     }
