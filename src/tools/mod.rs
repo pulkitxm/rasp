@@ -8,6 +8,7 @@ pub(crate) mod kotlin;
 mod links;
 mod lint_cache;
 pub(crate) mod managed;
+mod mirror;
 pub(crate) mod php;
 pub(crate) mod proto;
 pub(crate) mod ruby;
@@ -29,7 +30,7 @@ pub(crate) use self::terraform::TerraformLint;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Output, Stdio};
+use std::process::{Command, ExitCode, Output};
 use std::time::Instant;
 
 use anyhow::{Context as _, Result};
@@ -121,32 +122,16 @@ pub(crate) fn run_tool(
     args: &[String],
     stdin: Option<&str>,
     cwd: Option<&Path>,
+    limits: crate::child::Limits,
 ) -> Result<Output> {
     let binary = tool.binary()?;
     let mut command = Command::new(&binary);
-    _ = command
-        .args(args)
-        .stdin(if stdin.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    _ = command.args(args);
     if let Some(dir) = cwd.filter(|dir| !dir.as_os_str().is_empty()) {
         _ = command.current_dir(dir);
     }
-    let mut child =
-        managed::spawn(&mut command).with_context(|| format!("cannot run {}", binary.display()))?;
-    let writer = stdin.zip(child.stdin.take()).map(|(text, mut pipe)| {
-        let text = text.to_owned();
-        std::thread::spawn(move || pipe.write_all(text.as_bytes()))
-    });
-    let output = child.wait_with_output()?;
-    if let Some(writer) = writer {
-        drop(writer.join());
-    }
-    Ok(output)
+    crate::child::output(&mut command, stdin, limits)
+        .with_context(|| format!("cannot run {}", binary.display()))
 }
 
 pub(crate) fn formatter(name: &str) -> Option<Formatter> {
@@ -211,6 +196,23 @@ pub(crate) fn format(
         Formatter::Rubocop => ruby::format(path, text),
         #[cfg(feature = "sql")]
         Formatter::Sqruff => sql::format(path, text),
+    }
+}
+
+pub(crate) const BATCHED: [Formatter; 2] = [Formatter::Ktlint, Formatter::GoogleJavaFormat];
+
+pub(crate) fn format_all(
+    formatter: Formatter,
+    files: &[(&Path, &str)],
+    config: &FmtConfig,
+) -> Result<Vec<Result<String>>> {
+    match formatter {
+        Formatter::Ktlint => kotlin::format_all(files),
+        Formatter::GoogleJavaFormat => java::format_all(files, &config.java),
+        _ => Ok(files
+            .iter()
+            .map(|(path, text)| format(formatter, path, text, config))
+            .collect()),
     }
 }
 
@@ -641,13 +643,31 @@ pub(crate) fn lint(
         .filter(|engine| requirement(*engine).is_none_or(|(needed, _)| (needed.available)()))
         .count();
     outcome.duration = started.elapsed();
+    let (failures, skipped) = skipped(failures);
     outcome.failed = failures
         .iter()
         .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
         .collect();
     let mut warnings = missing_runtimes(files);
     warnings.extend(jobs_warning);
+    warnings.extend(skipped);
     Ok((outcome, failures, warnings))
+}
+
+fn skipped(failures: Vec<EngineFailure>) -> (Vec<EngineFailure>, Vec<String>) {
+    let mut kept = Vec::new();
+    let mut skipped = Vec::new();
+    for (linter, error) in failures {
+        match error.downcast_ref::<crate::child::Stopped>() {
+            Some(stopped) => {
+                skipped.push(format!(
+                    "skipped: some files were not linted because {stopped}"
+                ));
+            }
+            None => kept.push((linter, error)),
+        }
+    }
+    (kept, skipped)
 }
 
 #[derive(Debug, Clone, Copy)]
