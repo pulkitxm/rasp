@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
@@ -1907,23 +1907,30 @@ fn ruff_homes(tree: &config::Tree, root: &Path, files: &[PathBuf]) -> Result<Opt
     }
     let cwd = std::env::current_dir()?.canonicalize()?;
     let simple = dunce::simplified(root);
-    let absolute: Vec<PathBuf> = files
-        .iter()
-        .map(|file| {
-            let path: PathBuf = cwd.join(file).components().collect();
-            match path.strip_prefix(simple) {
-                Ok(rel) if simple != root => root.join(rel),
-                _ => path,
-            }
-        })
-        .collect();
+    let mut given: HashMap<PathBuf, PathBuf> = HashMap::new();
+    for file in files {
+        let path: PathBuf = cwd.join(file).components().collect();
+        let path = match path.strip_prefix(simple) {
+            Ok(rel) if simple != root => root.join(rel),
+            _ => path,
+        };
+        drop(given.insert(path, file.clone()));
+    }
     let at_root = ruff_key(&*tree.home(root)?);
     let mut keyed: BTreeMap<String, (Arc<config::Home>, Vec<PathBuf>)> = BTreeMap::new();
-    for group in tree.partition(absolute)? {
+    for group in tree.partition(given.keys().cloned().collect())? {
         let (_, files) = keyed
             .entry(ruff_key(&group.home))
             .or_insert_with(|| (Arc::clone(&group.home), Vec::new()));
-        files.extend(group.files);
+        files.extend(
+            group
+                .files
+                .iter()
+                .filter_map(|path| given.get(path).cloned()),
+        );
+    }
+    for (_, files) in keyed.values_mut() {
+        files.sort();
     }
     Ok((!keyed.keys().all(|key| *key == at_root)).then(|| keyed.into_values().collect()))
 }
