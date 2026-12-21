@@ -541,12 +541,6 @@ pub(crate) fn skip_by_name(rel: &str) -> bool {
         .is_some_and(|(_, ext)| BINARY_EXTENSIONS.contains(&ext))
 }
 
-pub(crate) fn sort(diagnostics: &mut [Diagnostic]) {
-    diagnostics.sort_by(|a, b| {
-        (&a.path, a.line, a.column, &a.rule).cmp(&(&b.path, b.line, b.column, &b.rule))
-    });
-}
-
 pub(crate) fn select_files(request: &Request<'_>) -> Result<Vec<PathBuf>> {
     let mut files = collect_files(request.root, &request.paths, request.config)?;
     if let Some(only) = &request.only {
@@ -625,7 +619,7 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
         })
         .collect();
     diagnostics.extend(lockfile_conflicts(request.root, &files, &plan));
-    sort(&mut diagnostics);
+    diagnostics.sort();
     progress(files.len());
     Ok(Outcome {
         notes: Vec::new(),

@@ -21,6 +21,7 @@ TIMEOUT_S = int(os.environ.get("RASP_SWEEP_TIMEOUT", "600"))
 BUDGET_S = int(os.environ.get("RASP_SWEEP_BUDGET", "2700"))
 MEMORY_LIMIT_MB = int(os.environ.get("RASP_SWEEP_MEMORY", "12288"))
 SAMPLE_EVERY_S = 0.25
+GRACE_S = 10
 DEADLINE = [float("inf")]
 
 
@@ -57,6 +58,8 @@ def peak_rss_mb(report, usage):
 
 HIGH_MEMORY_MB = 2048
 TAIL = 1500
+DIFFS = 5
+DIFF_LINES = 60
 PR_SET_CHILD_SUBREAPER = 36
 
 STABILITY = {
@@ -404,6 +407,22 @@ def descendants(root, table):
     return found
 
 
+def running(pids):
+    if not pids:
+        return []
+    listing = subprocess.run(
+        ["ps", "-o", "pid=,stat=", "-p", ",".join(map(str, pids))],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout
+    return [
+        int(fields[0])
+        for fields in (line.split() for line in listing.splitlines())
+        if len(fields) == 2 and fields[0].isdigit() and not fields[1].startswith("Z")
+    ]
+
+
 class Watch(threading.Thread):
     def __init__(self, root, limit, cwd):
         super().__init__(daemon=True)
@@ -414,6 +433,7 @@ class Watch(threading.Thread):
         self.expired = False
         self.memory_killed = None
         self.heaviest = None
+        self.survivors = []
 
     def run(self):
         while True:
@@ -422,7 +442,7 @@ class Watch(threading.Thread):
                 return
             if time.monotonic() >= self.deadline:
                 self.expired = True
-                self.kill()
+                self.stop()
                 return
             tree = descendants(self.root, process_table())
             if tree:
@@ -442,8 +462,27 @@ class Watch(threading.Thread):
                 "command": command.replace(self.cwd + "/", "")[:400],
             }
 
-    def kill(self):
+    def stop(self):
         tree = descendants(self.root, process_table())
+        try:
+            os.killpg(self.root, signal.SIGTERM)
+        except OSError:
+            pass
+        end = time.monotonic() + GRACE_S
+        alive = running([pid for pid, _, _ in tree])
+        while alive and time.monotonic() < end:
+            time.sleep(0.2)
+            alive = running(alive)
+        self.survivors = [
+            command.replace(self.cwd + "/", "")[:200]
+            for pid, _, command in tree
+            if pid in alive
+        ]
+        self.kill(tree)
+
+    def kill(self, tree=None):
+        if tree is None:
+            tree = descendants(self.root, process_table())
         try:
             os.killpg(self.root, signal.SIGKILL)
         except OSError:
@@ -491,6 +530,8 @@ def execute(args, cwd, env, track_orphans):
             lingering = adopted()
             orphans = [command for _, command in lingering]
             reap([pid for pid, _ in lingering])
+        if watch.survivors:
+            orphans = [*(orphans or []), *watch.survivors]
         try:
             os.killpg(child.pid, signal.SIGKILL)
         except OSError:
@@ -835,12 +876,19 @@ def parity_run(path, files, reference, rasp, env):
     rasp_tree = snapshot(path)
     restore(path)
     differ = changed(path, reference_tree, rasp_tree)
+    diffs = {
+        name: git(path, "diff", reference_tree, rasp_tree, "--", name).splitlines()[
+            :DIFF_LINES
+        ]
+        for name in differ[:DIFFS]
+    }
     return {
         "files": len(files),
         "reference_changed": len(changed(path, head, reference_tree)),
         "rasp_changed": len(changed(path, head, rasp_tree)),
         "differ": len(differ),
         "differ_examples": differ[:20],
+        "differ_diffs": diffs,
         "reference_failed_batches": failures,
     }
 
