@@ -468,6 +468,7 @@ fn the_token_goes_only_to_its_own_host_and_is_never_written_down() {
         assert!(!file.to_string_lossy().contains(TOKEN));
     }
 
+    project.cold_cache();
     let missing = project
         .command(&["update"])
         .env_remove("ACME_PACKS_TOKEN")
@@ -479,6 +480,7 @@ fn the_token_goes_only_to_its_own_host_and_is_never_written_down() {
         "needs the token in ACME_PACKS_TOKEN, which is not set",
     );
     assert!(!all.contains(TOKEN));
+    assert_eq!(all.matches("ACME_PACKS_TOKEN").count(), 1, "{all}");
 }
 
 #[test]
@@ -693,6 +695,11 @@ fn show_describes_a_url_pack_and_a_built_in_pack() {
     host.serve("/team.json", team_pack("1.0.0", "warn"));
     let url = host.url("/team.json");
     let project = Project::new(&host, &quoted(&url));
+    failed(
+        &project.run(&["packs", "verify"]),
+        2,
+        "there is no .rasp/doctor.lock, so there is nothing to verify",
+    );
     ok(&project.run(&["update"]));
 
     let show = ok_text(&project.run(&["packs", "show", "acme/team"]));

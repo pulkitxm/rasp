@@ -147,6 +147,9 @@ fn score(project: &Project, packs: &[Loaded]) -> Result<u8> {
 
 pub(crate) fn update(args: &UpdateArgs) -> Result<ExitCode> {
     let project = project(args.config.as_deref())?;
+    for entry in &project.specs {
+        drop(super::remote::token(entry.spec(), entry.options())?);
+    }
     let old = lock::read(&project.root)?;
     let store = Store::new()?;
     let mut current = project.specs.clone();

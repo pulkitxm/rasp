@@ -308,10 +308,13 @@ impl Checker<'_> {
 pub(crate) fn verify(args: &VerifyArgs) -> Result<ExitCode> {
     let project = super::update::project(args.config.as_deref())?;
     let Some(lock) = lock::read(&project.root)? else {
-        bail!(
-            "there is no {}; run rasp doctor update and commit it",
+        writeln!(
+            std::io::stderr().lock(),
+            "rasp: there is no {}, so there is nothing to verify; run rasp doctor update and commit it",
             lock::PATH
-        );
+        )?;
+        crate::footer::say("Verified 0 packs");
+        return Ok(ExitCode::from(2));
     };
     let store = Store::new()?;
     let checker = Checker {
