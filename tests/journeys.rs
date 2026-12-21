@@ -62,8 +62,14 @@ impl Journey {
     }
 
     fn command_with(&self, program: &str, args: &[&str], env: &[(&str, &str)]) -> Run {
+        let bin = Path::new(RASP).parent().unwrap();
+        let path = std::env::join_paths(std::iter::once(bin.to_path_buf()).chain(
+            std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
+        ))
+        .unwrap();
         let mut command = Command::new(program);
         _ = command
+            .env("PATH", path)
             .args(args)
             .current_dir(&self.root)
             .env("NO_COLOR", "1")
@@ -95,6 +101,27 @@ impl Journey {
                 String::from_utf8_lossy(&output.stderr)
             ),
         }
+    }
+
+    fn lock_doctor_packs(&self) {
+        let published: serde_json::Value =
+            serde_json::from_str(include_str!("fixtures/doctor/published.json")).unwrap();
+        let mut lock = String::from("version = 1\n");
+        for (name, version) in [
+            ("rasp/strict", "1.1.0"),
+            ("rasp/react", "1.0.0"),
+            ("rasp/next", "1.0.0"),
+            ("rasp/swift", "1.0.0"),
+        ] {
+            let sha256 = published[format!("{name}@{version}")]["sha256"]
+                .as_str()
+                .unwrap();
+            _ = write!(
+                lock,
+                "\n[[pack]]\nspec = \"{name}@^1\"\nname = \"{name}\"\nversion = \"{version}\"\nurl = \"https://rasp.pulkit.page/doctor/v1/packs/{name}/{version}.json\"\nsha256 = \"{sha256}\"\nsigner = \"rasp-2026\"\n"
+            );
+        }
+        self.write(".rasp/doctor.lock", &lock);
     }
 
     fn rasp(&self, args: &[&str], code: i32) -> String {
@@ -705,6 +732,22 @@ export default function Page({ items }: { items: string[] }) {
 }
 ";
 
+fn removes_the_eslint_config_once_nothing_is_left_behind(app: &Journey) {
+    let kept = app.rasp(&["config", "migrate", "--remove-sources"], 0);
+    assert!(
+        kept.contains("kept .eslintrc.json: 1 setting not imported"),
+        "{kept}"
+    );
+    assert!(app.exists(".eslintrc.json"), "{kept}");
+    app.write(
+        ".eslintrc.json",
+        "{\n  \"extends\": [\"eslint:recommended\", \"prettier\"],\n  \"plugins\": [\"react\"],\n  \"rules\": { \"no-debugger\": \"error\", \"react/jsx-key\": \"error\" }\n}\n",
+    );
+    let removed = app.rasp(&["config", "migrate", "--remove-sources"], 0);
+    assert!(removed.contains("removed .eslintrc.json"), "{removed}");
+    assert!(!app.exists(".eslintrc.json"), "{removed}");
+}
+
 #[test]
 fn a_next_app_moves_from_eslint_and_prettier_and_gates_ci_on_doctor() {
     let cache = tempfile::tempdir().unwrap();
@@ -747,23 +790,15 @@ fn a_next_app_moves_from_eslint_and_prettier_and_gates_ci_on_doctor() {
         "config migrate wrote a file rasp fmt rewrites:\n{formatted}"
     );
 
-    let kept = app.rasp(&["config", "migrate", "--remove-sources"], 0);
-    assert!(
-        kept.contains("kept .eslintrc.json: 1 setting not imported"),
-        "{kept}"
-    );
-    assert!(app.exists(".eslintrc.json"), "{kept}");
-    app.write(
-        ".eslintrc.json",
-        "{\n  \"extends\": [\"eslint:recommended\", \"prettier\"],\n  \"plugins\": [\"react\"],\n  \"rules\": { \"no-debugger\": \"error\", \"react/jsx-key\": \"error\" }\n}\n",
-    );
-    let removed = app.rasp(&["config", "migrate", "--remove-sources"], 0);
-    assert!(removed.contains("removed .eslintrc.json"), "{removed}");
-    assert!(!app.exists(".eslintrc.json"), "{removed}");
+    removes_the_eslint_config_once_nothing_is_left_behind(&app);
     drop(app.commit("move to rasp", 0));
 
     let lint = app.rasp(&["lint"], 1);
-    assert!(lint.contains("eslint(no-debugger)"), "{lint}");
+    assert!(
+        lint.contains("error  `debugger` statement is not allowed: Remove the debugger statement  oxlint/eslint/no-debugger"),
+        "{lint}"
+    );
+    assert!(lint.contains("✗ 1 error and 1 warning in 1 file"), "{lint}");
 
     let doctor = app.rasp(&["doctor"], 0);
     assert!(
@@ -784,6 +819,13 @@ fn a_next_app_moves_from_eslint_and_prettier_and_gates_ci_on_doctor() {
     }
 
     let gate = [("CI", "1")];
+    let unlocked = app.rasp_with(&["doctor"], &gate, 2);
+    assert!(
+        unlocked.contains("rasp doctor needs .rasp/doctor.lock in CI and with --locked; run rasp doctor update and commit it"),
+        "{unlocked}"
+    );
+    app.lock_doctor_packs();
+    drop(app.commit("lock the doctor packs", 0));
     let comment = app.rasp_with(
         &["doctor", "--min-score", "80", "--format", "markdown"],
         &gate,
