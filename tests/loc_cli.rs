@@ -233,7 +233,7 @@ fn an_invalid_loc_config_value_names_the_key() {
     assert_eq!(output.status.code(), Some(2), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("Unsupported sorting option: bogus") && stderr.contains("loc.sort"),
+        stderr.contains("Unsupported sorting option: bogus in [loc.sort]"),
         "{stderr}"
     );
 }

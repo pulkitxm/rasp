@@ -1319,85 +1319,94 @@ fn translate_key_limits_the_prompt_to_matching_keys() {
     assert!(!some.contains("Nav.home"), "{some}");
 }
 
+type ApplyCase = (
+    &'static str,
+    &'static [(&'static str, &'static str)],
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+);
+
+const APPLY_CASES: [ApplyCase; 5] = [
+    (
+        "po",
+        &[
+            (
+                "po/en.po",
+                "msgid \"\"\nmsgstr \"\"\n\"Language: en\\n\"\n\nmsgid \"Open\"\nmsgstr \"Open\"\n\nmsgid \"Say \\\"hi\\\"\"\nmsgstr \"Say \\\"hi\\\"\"\n",
+            ),
+            (
+                "po/fr.po",
+                "msgid \"\"\nmsgstr \"\"\n\"Language: fr\\n\"\n\"Plural-Forms: nplurals=2; plural=(n > 1);\\n\"\n\nmsgid \"Open\"\nmsgstr \"Ouvrir\"\n",
+            ),
+        ],
+        r#"{"fr":{"Say \"hi\"":"Dis \"salut\""}}"#,
+        "po/fr.po",
+        &["msgid \"Say \\\"hi\\\"\"\nmsgstr \"Dis \\\"salut\\\"\"\n"],
+    ),
+    (
+        "android",
+        &[
+            (
+                "app/src/main/res/values/strings.xml",
+                "<resources>\n    <string name=\"open\">Open</string>\n    <string name=\"quote\">It's here</string>\n</resources>\n",
+            ),
+            (
+                "app/src/main/res/values-fr/strings.xml",
+                "<resources>\n    <string name=\"open\">Ouvrir</string>\n</resources>\n",
+            ),
+        ],
+        r#"{"fr":{"strings:quote":"C'est ici & là"}}"#,
+        "app/src/main/res/values-fr/strings.xml",
+        &["<string name=\"quote\">C\\'est ici &amp; là</string>\n</resources>"],
+    ),
+    (
+        "strings",
+        &[
+            (
+                "App/en.lproj/Localizable.strings",
+                "\"open\" = \"Open\";\n\"quote\" = \"Say \\\"hi\\\"\";\n",
+            ),
+            (
+                "App/fr.lproj/Localizable.strings",
+                "\"open\" = \"Ouvrir\";\n",
+            ),
+        ],
+        r#"{"fr":{"Localizable:quote":"Dis \"salut\""}}"#,
+        "App/fr.lproj/Localizable.strings",
+        &["\"open\" = \"Ouvrir\";\n\"quote\" = \"Dis \\\"salut\\\"\";\n"],
+    ),
+    (
+        "yaml",
+        &[
+            ("Gemfile", "gem \"rails\"\n"),
+            (
+                "config/locales/en.yml",
+                "en:\n  open: \"Open\"\n  users:\n    title: \"Users\"\n",
+            ),
+            ("config/locales/fr.yml", "fr:\n  open: \"Ouvrir\"\n"),
+        ],
+        r#"{"fr":{"users.title":"Utilisateurs"}}"#,
+        "config/locales/fr.yml",
+        &["users:\n    title: Utilisateurs\n"],
+    ),
+    (
+        "xliff",
+        &[(
+            "locale/messages.fr.xlf",
+            "<xliff version=\"1.2\"><file source-language=\"en\" target-language=\"fr\"><body><trans-unit id=\"a\"><source>Open</source><target>Ouvrir</target></trans-unit><trans-unit id=\"b\"><source>Save &amp; close</source></trans-unit></body></file></xliff>",
+        )],
+        r#"{"fr":{"messages:b":"Enregistrer & fermer"}}"#,
+        "locale/messages.fr.xlf",
+        &[
+            "<source>Save &amp; close</source>\n        <target state=\"translated\">Enregistrer &amp; fermer</target></trans-unit>",
+        ],
+    ),
+];
+
 #[test]
 fn translate_apply_writes_every_catalog_format() {
-    let cases: [(&str, &[(&str, &str)], &str, &str, &[&str]); 5] = [
-        (
-            "po",
-            &[
-                (
-                    "po/en.po",
-                    "msgid \"\"\nmsgstr \"\"\n\"Language: en\\n\"\n\nmsgid \"Open\"\nmsgstr \"Open\"\n\nmsgid \"Say \\\"hi\\\"\"\nmsgstr \"Say \\\"hi\\\"\"\n",
-                ),
-                (
-                    "po/fr.po",
-                    "msgid \"\"\nmsgstr \"\"\n\"Language: fr\\n\"\n\"Plural-Forms: nplurals=2; plural=(n > 1);\\n\"\n\nmsgid \"Open\"\nmsgstr \"Ouvrir\"\n",
-                ),
-            ],
-            r#"{"fr":{"Say \"hi\"":"Dis \"salut\""}}"#,
-            "po/fr.po",
-            &["msgid \"Say \\\"hi\\\"\"\nmsgstr \"Dis \\\"salut\\\"\"\n"],
-        ),
-        (
-            "android",
-            &[
-                (
-                    "app/src/main/res/values/strings.xml",
-                    "<resources>\n    <string name=\"open\">Open</string>\n    <string name=\"quote\">It's here</string>\n</resources>\n",
-                ),
-                (
-                    "app/src/main/res/values-fr/strings.xml",
-                    "<resources>\n    <string name=\"open\">Ouvrir</string>\n</resources>\n",
-                ),
-            ],
-            r#"{"fr":{"strings:quote":"C'est ici & là"}}"#,
-            "app/src/main/res/values-fr/strings.xml",
-            &["<string name=\"quote\">C\\'est ici &amp; là</string>\n</resources>"],
-        ),
-        (
-            "strings",
-            &[
-                (
-                    "App/en.lproj/Localizable.strings",
-                    "\"open\" = \"Open\";\n\"quote\" = \"Say \\\"hi\\\"\";\n",
-                ),
-                (
-                    "App/fr.lproj/Localizable.strings",
-                    "\"open\" = \"Ouvrir\";\n",
-                ),
-            ],
-            r#"{"fr":{"Localizable:quote":"Dis \"salut\""}}"#,
-            "App/fr.lproj/Localizable.strings",
-            &["\"open\" = \"Ouvrir\";\n\"quote\" = \"Dis \\\"salut\\\"\";\n"],
-        ),
-        (
-            "yaml",
-            &[
-                ("Gemfile", "gem \"rails\"\n"),
-                (
-                    "config/locales/en.yml",
-                    "en:\n  open: \"Open\"\n  users:\n    title: \"Users\"\n",
-                ),
-                ("config/locales/fr.yml", "fr:\n  open: \"Ouvrir\"\n"),
-            ],
-            r#"{"fr":{"users.title":"Utilisateurs"}}"#,
-            "config/locales/fr.yml",
-            &["users:\n    title: Utilisateurs\n"],
-        ),
-        (
-            "xliff",
-            &[(
-                "locale/messages.fr.xlf",
-                "<xliff version=\"1.2\"><file source-language=\"en\" target-language=\"fr\"><body><trans-unit id=\"a\"><source>Open</source><target>Ouvrir</target></trans-unit><trans-unit id=\"b\"><source>Save &amp; close</source></trans-unit></body></file></xliff>",
-            )],
-            r#"{"fr":{"messages:b":"Enregistrer & fermer"}}"#,
-            "locale/messages.fr.xlf",
-            &[
-                "<source>Save &amp; close</source>\n        <target state=\"translated\">Enregistrer &amp; fermer</target></trans-unit>",
-            ],
-        ),
-    ];
-    for (name, files, reply, target, expected) in cases {
+    for (name, files, reply, target, expected) in APPLY_CASES {
         let dir = project();
         let d = dir.path();
         for (path, content) in files {

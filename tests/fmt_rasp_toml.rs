@@ -85,8 +85,7 @@ fn an_invalid_fmt_option_type_fails_with_the_table_named() {
     assert_eq!(out.status.code(), Some(2), "{out:?}");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
-        stderr.contains("invalid type: string \"yes\", expected a boolean")
-            && stderr.contains("in `fmt`"),
+        stderr.contains("invalid type: string \"yes\", expected a boolean in [fmt]"),
         "{stderr}"
     );
     assert_eq!(read(dir.path(), "x.js"), "1\n");
