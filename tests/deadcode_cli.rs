@@ -270,7 +270,7 @@ fn whitelist_reporter_and_make_whitelist_print_vulture_whitelists() {
         &MIXED
             .iter()
             .copied()
-            .filter(|(path, _)| path.ends_with(".py") || path.ends_with(".toml"))
+            .filter(|(path, _)| matches!(*path, "app.py" | "pyproject.toml"))
             .collect::<Vec<_>>(),
     );
     let expected = "os  # unused import (app.py:1)\nunused_func  # unused function (app.py:6)\n";

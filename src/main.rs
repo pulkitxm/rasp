@@ -93,8 +93,13 @@ fn main() -> ExitCode {
 }
 
 fn closed_stdout(error: &anyhow::Error) -> bool {
-    error.chain().count() == 1
-        && error
-            .downcast_ref::<std::io::Error>()
-            .is_some_and(|io| io.kind() == std::io::ErrorKind::BrokenPipe)
+    let bare = |inner: &dyn std::fmt::Display| error.to_string() == inner.to_string();
+    if let Some(io) = error.downcast_ref::<std::io::Error>() {
+        return io.kind() == std::io::ErrorKind::BrokenPipe && bare(io);
+    }
+    error
+        .downcast_ref::<serde_json::Error>()
+        .is_some_and(|json| {
+            json.io_error_kind() == Some(std::io::ErrorKind::BrokenPipe) && bare(json)
+        })
 }
