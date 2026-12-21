@@ -498,38 +498,66 @@ pub(crate) fn formattable(
     user_args: &[OsString],
     overrides: &[String],
 ) -> Result<Formattable> {
-    let candidates = candidates(user_args, overrides, |path, _| {
-        path.extension()
-            .is_none_or(|ext| ext != "toml")
-            .then(|| path.to_path_buf())
-    })?;
     let results = ResultCache::open(
         root,
         "python-depth",
         crate::cache::namespace("python-depth", &[&depth::MAX_NESTING.to_string()]),
     );
-    let deep = crate::fmt::on_large_stacks(|| {
-        candidates
-            .par_iter()
-            .map(|path| {
-                path.extension()
-                    .is_some_and(|ext| ext == "py" || ext == "pyi")
-                    && results
-                        .get_or_compute(path, &crate::engine::relative(root, path), |bytes| {
-                            Some(too_deep(bytes))
-                        })
-                        .is_some_and(|TooDeep(deep)| deep)
-            })
-            .collect::<Vec<bool>>()
-    })?;
-    let (too_deep, files) = candidates
-        .into_iter()
-        .zip(deep)
-        .partition::<Vec<_>, _>(|(_, deep)| *deep);
-    Ok(Formattable {
-        files: files.into_iter().map(|(path, _)| path).collect(),
-        too_deep: too_deep.into_iter().map(|(path, _)| path).collect(),
-    })
+    let deep = |paths: &[PathBuf]| {
+        crate::fmt::on_large_stacks(|| {
+            paths
+                .par_iter()
+                .map(|path| {
+                    path.extension()
+                        .is_some_and(|ext| ext == "py" || ext == "pyi")
+                        && results
+                            .get_or_compute(path, &crate::engine::relative(root, path), |bytes| {
+                                Some(too_deep(bytes))
+                            })
+                            .is_some_and(|TooDeep(deep)| deep)
+                })
+                .collect::<Vec<bool>>()
+        })
+    };
+    let explicit: Vec<PathBuf> = user_args
+        .iter()
+        .map(PathBuf::from)
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|ext| ext == "py" || ext == "pyi")
+        })
+        .collect();
+    let (candidates, early) = std::thread::scope(|scope| {
+        let early = scope.spawn(|| {
+            let checked: Vec<PathBuf> =
+                explicit.into_iter().filter(|path| path.is_file()).collect();
+            deep(&checked).map(|deep| checked.into_iter().zip(deep).collect::<HashMap<_, _>>())
+        });
+        let candidates = candidates(user_args, overrides, |path, _| {
+            path.extension()
+                .is_none_or(|ext| ext != "toml")
+                .then(|| path.to_path_buf())
+        });
+        let early = early
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+        (candidates, early)
+    });
+    let (candidates, early) = (candidates?, early?);
+    let rest: Vec<PathBuf> = candidates
+        .iter()
+        .filter(|path| !early.contains_key(*path))
+        .cloned()
+        .collect();
+    let late: HashMap<PathBuf, bool> = rest.iter().cloned().zip(deep(&rest)?).collect();
+    let (too_deep, files) = candidates.into_iter().partition(|path| {
+        early
+            .get(path)
+            .or_else(|| late.get(path))
+            .copied()
+            .unwrap_or(false)
+    });
+    Ok(Formattable { files, too_deep })
 }
 
 pub(crate) fn parse(
