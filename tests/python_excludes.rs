@@ -121,7 +121,7 @@ fn explicit_paths_skip_what_rasp_excludes() {
     ];
     for command in [
         &["fmt", "--check", "--force-exclude"][..],
-        &["lint", "--force-exclude"][..],
+        &["lint", "--output-format", "full", "--force-exclude"][..],
     ] {
         let args: Vec<&str> = command.iter().copied().chain(paths).collect();
         let (text, code) = rasp(dir.path(), &args);
