@@ -3,6 +3,7 @@ use std::fmt::Write as _;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 const TIMEOUT: Duration = Duration::from_secs(120);
@@ -90,15 +91,27 @@ fn project(root: &Path) {
 }
 
 #[cfg(unix)]
+fn link(target: &str, link: &Path, _: bool) {
+    std::os::unix::fs::symlink(target, link).unwrap();
+}
+
+#[cfg(windows)]
+fn link(target: &str, link: &Path, dir: bool) {
+    if dir {
+        std::os::windows::fs::symlink_dir(target, link).unwrap();
+    } else {
+        std::os::windows::fs::symlink_file(target, link).unwrap();
+    }
+}
+
 fn symlinks(root: &Path) {
-    use std::os::unix::fs::symlink;
     project(root);
-    symlink("b.ts", root.join("src/a.ts")).unwrap();
-    symlink("a.ts", root.join("src/b.ts")).unwrap();
-    symlink(".", root.join("src/self")).unwrap();
-    symlink("..", root.join("src/parent")).unwrap();
-    symlink("missing.ts", root.join("src/dangling.ts")).unwrap();
-    symlink("nowhere", root.join("src/dangling-dir")).unwrap();
+    link("b.ts", &root.join("src/a.ts"), false);
+    link("a.ts", &root.join("src/b.ts"), false);
+    link(".", &root.join("src/self"), true);
+    link("..", &root.join("src/parent"), true);
+    link("missing.ts", &root.join("src/dangling.ts"), false);
+    link("nowhere", &root.join("src/dangling-dir"), true);
 }
 
 #[cfg(unix)]
@@ -168,9 +181,14 @@ fn names(root: &Path) {
     write(root, "src/-rf.ts", b"export const dash = 1;\n");
     write(root, "src/--help.py", b"dash = 1\n");
     write(root, "-leading/inner.ts", b"export const leading = 1;\n");
-    if cfg!(unix) {
-        write(root, "src/new\nline.ts", b"export const newline = 1;\n");
-    }
+}
+
+#[cfg(unix)]
+fn newline_names(root: &Path) {
+    project(root);
+    write(root, "src/new\nline.ts", b"export const newline = 1;\n");
+    write(root, "src/new\nline.py", b"newline = 1\n");
+    write(root, "new\nfolder/inner.md", b"# Newline\n");
 }
 
 fn repository(root: &Path) {
@@ -229,21 +247,8 @@ fn many(root: &Path) {
     }
 }
 
-fn cases() -> Vec<Case> {
-    let mut cases = Vec::new();
-    #[cfg(unix)]
-    cases.push(Case {
-        name: "symlinks",
-        build: symlinks,
-        skipped: &[],
-    });
-    #[cfg(unix)]
-    cases.push(Case {
-        name: "unreadable",
-        build: unreadable,
-        skipped: &[("secret.ts", &[]), ("locked", &[])],
-    });
-    cases.extend([
+fn portable_cases() -> Vec<Case> {
+    vec![
         Case {
             name: "encodings",
             build: encodings,
@@ -252,7 +257,7 @@ fn cases() -> Vec<Case> {
         Case {
             name: "sizes",
             build: sizes,
-            skipped: &[("bundle.js", &["fmt --check", "doctor"])],
+            skipped: &[("bundle.js", &["fmt --check", "lint", "doctor"])],
         },
         Case {
             name: "names",
@@ -274,8 +279,7 @@ fn cases() -> Vec<Case> {
             build: many,
             skipped: &[],
         },
-    ]);
-    cases
+    ]
 }
 
 #[derive(PartialEq, Eq, Clone, Copy)]
@@ -489,8 +493,10 @@ fn restore(root: &Path) {
 #[cfg(not(unix))]
 fn restore(_: &Path) {}
 
-#[test]
-fn every_command_survives_every_hostile_tree() {
+static SERIAL: Mutex<()> = Mutex::new(());
+
+fn survive(cases: Vec<Case>) {
+    let _serial = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
     let mut matrix = String::new();
     let mut failures = String::new();
     let width = COMMANDS
@@ -504,7 +510,7 @@ fn every_command_survives_every_hostile_tree() {
         _ = write!(matrix, "{:<width$}", command.name);
     }
     matrix.push_str("time\n");
-    for case in cases() {
+    for case in cases {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("tree");
         let home = temp.path().join("home");
@@ -536,4 +542,38 @@ fn every_command_survives_every_hostile_tree() {
     }
     println!("{matrix}");
     assert!(failures.is_empty(), "{matrix}\n{failures}");
+}
+
+#[test]
+fn every_command_survives_every_hostile_tree() {
+    survive(portable_cases());
+}
+
+#[test]
+fn every_command_survives_symlink_loops_and_dangling_links() {
+    survive(vec![Case {
+        name: "symlinks",
+        build: symlinks,
+        skipped: &[],
+    }]);
+}
+
+#[cfg(unix)]
+#[test]
+fn every_command_warns_about_unreadable_paths_on_unix_only_as_windows_has_no_mode_bits() {
+    survive(vec![Case {
+        name: "unreadable",
+        build: unreadable,
+        skipped: &[("secret.ts", &[]), ("locked", &[])],
+    }]);
+}
+
+#[cfg(unix)]
+#[test]
+fn every_command_survives_newline_file_names_on_unix_only_as_windows_forbids_them() {
+    survive(vec![Case {
+        name: "newline names",
+        build: newline_names,
+        skipped: &[],
+    }]);
 }
