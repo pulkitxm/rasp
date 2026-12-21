@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
 fn project(config: &str) -> tempfile::TempDir {
@@ -106,6 +106,7 @@ fn a_formatter_past_the_memory_limit_is_skipped() {
 #[test]
 fn a_terminated_rasp_takes_its_formatter_and_its_children_down() {
     use std::os::unix::process::ExitStatusExt as _;
+    use std::process::Stdio;
 
     use nix::sys::signal::{Signal, kill, killpg};
     use nix::unistd::Pid;
