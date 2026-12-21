@@ -248,14 +248,16 @@ fn quiet_stderr(stderr: &str) -> String {
 
 struct Rebase {
     root: PathBuf,
-    canonical: HashMap<PathBuf, PathBuf>,
+    files: HashMap<PathBuf, PathBuf>,
+    dirs: HashMap<PathBuf, PathBuf>,
 }
 
 impl Rebase {
     fn new(root: &Path) -> Self {
         Self {
             root: root.canonicalize().unwrap_or_else(|_| root.to_path_buf()),
-            canonical: HashMap::new(),
+            files: HashMap::new(),
+            dirs: HashMap::new(),
         }
     }
 
@@ -266,16 +268,29 @@ impl Rebase {
         } else {
             child_root.join(candidate)
         };
-        let absolute = self
-            .canonical
+        let Self { root, files, dirs } = self;
+        let resolved = files
             .entry(absolute)
-            .or_insert_with_key(|absolute| {
-                absolute.canonicalize().unwrap_or_else(|_| absolute.clone())
-            });
-        absolute.strip_prefix(&self.root).map_or_else(
+            .or_insert_with_key(|absolute| resolve(dirs, absolute));
+        resolved.strip_prefix(root).map_or_else(
             |_| path.replace('\\', "/"),
             |relative| relative.to_string_lossy().replace('\\', "/"),
         )
+    }
+}
+
+fn resolve(dirs: &mut HashMap<PathBuf, PathBuf>, absolute: &Path) -> PathBuf {
+    let Ok(meta) = absolute.symlink_metadata() else {
+        return absolute.to_path_buf();
+    };
+    match (absolute.parent(), absolute.file_name()) {
+        (Some(parent), Some(name)) if !meta.file_type().is_symlink() => dirs
+            .entry(parent.to_path_buf())
+            .or_insert_with_key(|dir| dir.canonicalize().unwrap_or_else(|_| dir.clone()))
+            .join(name),
+        _ => absolute
+            .canonicalize()
+            .unwrap_or_else(|_| absolute.to_path_buf()),
     }
 }
 
@@ -481,5 +496,41 @@ fn oxlint_rule(code: &str) -> String {
             rest.trim_end_matches(')')
         ),
         None => code.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Rebase;
+
+    #[test]
+    fn rebase_reports_paths_relative_to_the_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("src/deep")).unwrap();
+        std::fs::write(root.join("src/deep/a.js"), "").unwrap();
+        let mut rebase = Rebase::new(&root);
+        assert_eq!(rebase.path("src/deep/a.js", &root), "src/deep/a.js");
+        let absolute = root.join("src/deep/a.js");
+        assert_eq!(
+            rebase.path(&absolute.to_string_lossy(), &root),
+            "src/deep/a.js"
+        );
+        assert_eq!(rebase.path("src/deep/../deep/a.js", &root), "src/deep/a.js");
+        assert_eq!(rebase.path("src/missing.js", &root), "src/missing.js");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rebase_follows_symlinked_files_and_directories() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("real")).unwrap();
+        std::fs::write(root.join("real/a.js"), "").unwrap();
+        std::os::unix::fs::symlink(root.join("real/a.js"), root.join("link.js")).unwrap();
+        std::os::unix::fs::symlink(root.join("real"), root.join("alias")).unwrap();
+        let mut rebase = Rebase::new(&root);
+        assert_eq!(rebase.path("link.js", &root), "real/a.js");
+        assert_eq!(rebase.path("alias/a.js", &root), "real/a.js");
     }
 }

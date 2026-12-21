@@ -1364,15 +1364,21 @@ fn lintable_files(setup: &Setup, python: bool, scripts: bool) -> Result<usize> {
         setup.extras.changed.as_deref(),
         setup.extras.affected.as_deref(),
     )?;
+    let targets = lint_targets(setup);
+    let resolve = only.is_some() || targets.len() > 1;
     let mut files = HashSet::new();
-    for path in tools::walk(&lint_targets(setup)) {
+    for path in tools::walk(&targets) {
         let lintable = (python && python::is_python(&path))
             || (scripts && oxlint::is_lintable(&path))
             || tools::linter(&path).is_some();
         if !lintable || !path.is_file() {
             continue;
         }
-        let path = path.canonicalize().unwrap_or(path);
+        let path = if resolve {
+            path.canonicalize().unwrap_or(path)
+        } else {
+            path
+        };
         if only
             .as_ref()
             .is_none_or(|selected| selected.contains(&path))
