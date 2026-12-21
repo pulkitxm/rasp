@@ -198,6 +198,7 @@ fn pull_request(added: &str) -> Pr {
     write(&root, "src/cart.js", CART);
     write(&root, "src/old.js", OLD);
     drop(git(&root, &["init", "-q", "-b", "main"]));
+    drop(git(&root, &["config", "core.autocrlf", "false"]));
     drop(git(&root, &["add", "-A"]));
     drop(git(&root, &["commit", "-q", "-m", "base"]));
     let base = git(&root, &["rev-parse", "HEAD"]);
