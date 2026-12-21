@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use anyhow::{Context as _, Result, anyhow, bail};
-use rayon::prelude::*;
 use serde::Deserialize;
 
 use super::managed::{Archive, Asset, Tool};
@@ -365,7 +364,7 @@ pub(crate) fn format_all(
     let mirror = Mirror::new(files)?;
     let chunks = mirror
         .batches()
-        .into_par_iter()
+        .into_iter()
         .map(|range| format_range(options, &mirror, files, range))
         .collect::<Result<Vec<_>>>()?;
     Ok(chunks.into_iter().flatten().collect())

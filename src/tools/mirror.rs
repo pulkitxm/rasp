@@ -3,7 +3,7 @@ use std::path::{Component, Path, PathBuf};
 
 use anyhow::Result;
 
-const ARGS_BYTES: usize = if cfg!(windows) { 24_000 } else { 1_000_000 };
+const ARGS_BYTES: usize = if cfg!(windows) { 24_000 } else { 512_000 };
 
 pub(crate) struct Mirror {
     dir: tempfile::TempDir,
@@ -98,12 +98,13 @@ fn batches(paths: &[String]) -> Vec<Range<usize>> {
     let mut start = 0;
     let mut bytes = 0;
     for (index, path) in paths.iter().enumerate() {
-        if index > start && bytes + path.len() + 1 > ARGS_BYTES {
+        let size = path.len() + 1 + size_of::<usize>();
+        if index > start && bytes + size > ARGS_BYTES {
             out.push(start..index);
             start = index;
             bytes = 0;
         }
-        bytes += path.len() + 1;
+        bytes += size;
     }
     if start < paths.len() {
         out.push(start..paths.len());
@@ -117,7 +118,7 @@ mod tests {
 
     #[test]
     fn batches_split_by_argument_bytes_and_keep_every_path() {
-        let long = "a".repeat(ARGS_BYTES - 10);
+        let long = "a".repeat(ARGS_BYTES - 100);
         let paths = vec![long.clone(), long, "b.kt".to_owned()];
         assert_eq!(batches(&paths), vec![0..1, 1..3]);
         assert_eq!(batches(&[]), Vec::<Range<usize>>::new());

@@ -5,7 +5,6 @@ use std::process::{Command, Output, Stdio};
 use std::sync::OnceLock;
 
 use anyhow::{Context as _, Result, bail};
-use rayon::prelude::*;
 use serde::Deserialize;
 
 use super::Found;
@@ -179,7 +178,7 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>>
     let cwd = mirror.cwd();
     let reports = mirror
         .batches()
-        .into_par_iter()
+        .into_iter()
         .map(|range| format_chunk(&cwd, mirror.relative.get(range).unwrap_or_default()))
         .collect::<Result<Vec<_>>>()?;
     let roots = [mirror.root().to_path_buf(), mirror.root().canonicalize()?];
