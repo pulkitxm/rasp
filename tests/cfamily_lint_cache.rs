@@ -113,7 +113,7 @@ impl Project {
             serde_json::json!({
                 "directory": self.root.to_string_lossy(),
                 "file": rel,
-                "arguments": [compiler, "-Iinclude", define, "-c", rel],
+                "arguments": [compiler, "-I", "include", define, "-c", rel],
             })
         })
         .collect();
