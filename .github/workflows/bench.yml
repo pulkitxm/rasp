@@ -12,6 +12,10 @@ on:
       group:
         description: Shard of eval/repos.toml to run (its group field), empty when repos is set
         default: ""
+      timings:
+        description: Time the commands against other tools; off runs only the inventory, findings and stability sweep
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -164,6 +168,7 @@ jobs:
           [ -x /usr/bin/time ] || { sudo apt-get update && sudo apt-get install -y time; }
           echo "slug=${REPO//\//__}" >> "$GITHUB_OUTPUT"
       - name: Benchmark
+        if: ${{ inputs.timings }}
         timeout-minutes: 90
         env:
           REPO: ${{ matrix.repo }}
@@ -209,7 +214,7 @@ jobs:
           retention-days: 30
 
   report:
-    needs: bench
+    needs: [plan, bench]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
@@ -222,6 +227,8 @@ jobs:
           path: ${{ runner.temp }}/results
       - env:
           RESULTS: ${{ runner.temp }}/results
+          TIMINGS: ${{ inputs.timings }}
+          PLANNED: ${{ needs.plan.outputs.repos }}
         run: |
           python3 - <<'EOF'
           import collections, datetime, json, os, pathlib, shutil, statistics
@@ -241,7 +248,9 @@ jobs:
               if (job / "environment.json").exists():
                   envs.append(json.loads((job / "environment.json").read_text()))
           if not envs:
-              raise SystemExit("no results to report")
+              if os.environ["TIMINGS"] == "true":
+                  raise SystemExit("no results to report")
+              raise SystemExit(0)
           models = collections.Counter(r["cpu"] for r in runners)
           cores = statistics.median_low(e["cores"] for e in envs)
           known = {"AMD EPYC": "epyc", "Intel Xeon": "xeon"}
@@ -266,9 +275,12 @@ jobs:
           print(json.dumps(environment, indent=1))
           print(json.dumps(models, indent=1))
           EOF
-          python3 eval/run.py report --results bench-results/repos
-          cp eval/results/summary.json REPORT.md site/src/data/eval.json bench-results/
-          python3 eval/sweep.py report --results bench-results/sweep --expected bench-results/repos --out bench-results/sweep-summary.json --markdown bench-results/STABILITY.md
+          if [ "$TIMINGS" = true ]; then
+            python3 eval/run.py report --results bench-results/repos
+            cp eval/results/summary.json REPORT.md site/src/data/eval.json bench-results/
+          fi
+          printf '%s' "$PLANNED" > bench-results/planned.json
+          python3 eval/sweep.py report --results bench-results/sweep --expected bench-results/planned.json --out bench-results/sweep-summary.json --markdown bench-results/STABILITY.md
           cat bench-results/STABILITY.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

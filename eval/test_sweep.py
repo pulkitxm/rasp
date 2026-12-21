@@ -243,9 +243,9 @@ class PeakMemoryTest(unittest.TestCase):
 class MissingTest(unittest.TestCase):
     def test_a_benchmarked_repo_without_a_sweep_is_a_failure(self):
         with tempfile.TemporaryDirectory() as root:
-            Path(root, "a__b.json").write_text('{"name": "a/b"}')
-            Path(root, "c__d.json").write_text('{"name": "c/d"}')
-            found = sweep.missing([{"name": "a/b"}], root)
+            planned = Path(root, "planned.json")
+            planned.write_text('["a/b", "c/d"]')
+            found = sweep.missing([{"name": "a/b"}], planned)
         self.assertEqual([r["name"] for r in found], ["c/d"])
         data = sweep.summary(found)
         self.assertEqual(data["stability"], {"no sweep result": {"sweep": ["c/d"]}})

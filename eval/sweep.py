@@ -967,14 +967,6 @@ def markdown(data):
 
 def missing(results, expected):
     swept = {result["name"] for result in results}
-    names = sorted(
-        {
-            json.loads(path.read_text()).get("name")
-            for path in Path(expected).glob("*.json")
-        }
-        - swept
-        - {None}
-    )
     return [
         {
             "name": name,
@@ -982,7 +974,7 @@ def missing(results, expected):
             "inventory": None,
             "findings": None,
         }
-        for name in names
+        for name in sorted(set(json.loads(Path(expected).read_text())) - swept)
     ]
 
 
