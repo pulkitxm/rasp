@@ -921,6 +921,24 @@ fn config_matches(dir: &Path, patterns: &[String]) -> Vec<PathBuf> {
     out
 }
 
+fn named_scripts(config: &Path) -> Vec<PathBuf> {
+    let Some(dir) = config.parent() else {
+        return Vec::new();
+    };
+    let Ok(text) = crate::engine::read_text(config) else {
+        return Vec::new();
+    };
+    existing_scripts(dir, &parse::parse(config, &text, true).strings)
+}
+
+fn existing_scripts(dir: &Path, names: &[String]) -> Vec<PathBuf> {
+    names
+        .iter()
+        .map(|name| dir.join(name.trim_start_matches("./").trim_start_matches('/')))
+        .filter(|path| is_script(path) && path.is_file())
+        .collect()
+}
+
 fn tokens(text: &str) -> Vec<String> {
     text.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '@' | '/' | '.' | '-' | '_')))
         .filter(|t| !t.is_empty())
@@ -1387,6 +1405,11 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 }
             }
         }
+        if let Some(toolkit) = ws.manifest.get("10up-toolkit") {
+            let mut names = Vec::new();
+            collect_strings(toolkit, &mut names);
+            entries.extend(existing_scripts(&ws.dir, &names));
+        }
         for key in ["lint-staged", "nano-staged", "simple-git-hooks"] {
             if let Some(value) = ws.manifest.get(key) {
                 let mut strings = Vec::new();
@@ -1428,6 +1451,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     );
                 }
                 if is_script(&path) {
+                    entries.extend(named_scripts(&path));
                     _ = string_files.insert(path.clone());
                     _ = entries.insert(path);
                 } else if path.file_name().is_some_and(|n| n != "package.json")

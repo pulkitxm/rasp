@@ -25,6 +25,22 @@ const RUNNERS: &[&str] = &[
     "node-dev",
 ];
 
+const BUNDLERS: &[&str] = &[
+    "10up-toolkit",
+    "browserify",
+    "encore",
+    "esbuild",
+    "microbundle",
+    "parcel",
+    "rollup",
+    "swc",
+    "terser",
+    "tsup",
+    "uglifyjs",
+    "webpack",
+    "wp-scripts",
+];
+
 const WRAPPERS: &[&str] = &[
     "cross-env",
     "dotenv",
@@ -282,11 +298,9 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
                 parsed
                     .optional_binaries
                     .push(name.rsplit('/').next().unwrap_or(name).to_owned());
-                command_into(
-                    args.get(index..).unwrap_or(&[]),
-                    &mut Parsed::default(),
-                    depth + 1,
-                );
+                let mut inner = Parsed::default();
+                command_into(args.get(index..).unwrap_or(&[]), &mut inner, depth + 1);
+                parsed.files.extend(inner.files);
             }
         }
         "npm" | "pnpm" | "yarn" => {
@@ -330,7 +344,14 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
                 }
             }
         }
-        _ => parsed.binaries.push(binary.to_owned()),
+        _ => {
+            parsed.binaries.push(binary.to_owned());
+            if BUNDLERS.contains(&binary) {
+                parsed
+                    .files
+                    .extend(args.iter().filter(|arg| is_script_file(arg)).cloned());
+            }
+        }
     }
 }
 
