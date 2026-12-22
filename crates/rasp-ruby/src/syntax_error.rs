@@ -10,7 +10,13 @@ pub struct SyntaxError {
     pub message: String,
 }
 
+pub(crate) const TOO_DEEP: &str = "nested more than ";
+
 impl SyntaxError {
+    pub(crate) fn is_too_deep(&self) -> bool {
+        self.message.starts_with(TOO_DEEP)
+    }
+
     pub(crate) fn new((begin, end): (u32, u32), message: impl Into<String>) -> Self {
         Self {
             begin,

@@ -165,7 +165,7 @@ rest of the configuration and names what it left out. These gaps are the ones th
 - A file with syntax errors whose target version is Ruby 3.3 or later: RuboCop uses another parser there.
   The first error is the same in 158 of 174 files, the later ones mostly differ. The file is reported and
   left alone in the same way.
-- Code that is nested more than 1000 levels deep is left as it is, with a message.
+- Code that is nested more than 12000 levels deep is left as it is, with a message.
 - Regular expressions that Ruby rejects and rasp-ruby accepts: a look-behind of variable length, a
   group that calls itself without end, and an escape that starts a range backwards (`[b-\u{41}]`).
 - `rasp fmt` and `rasp lint` leave the files alone whose configuration inherits from a gem that is not installed.

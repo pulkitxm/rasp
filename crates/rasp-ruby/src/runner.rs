@@ -11,6 +11,7 @@ use crate::file::SourceFile;
 use crate::meaning::fingerprint;
 use crate::parse::{SyntaxError, parse};
 use crate::source::{Range, Source};
+use crate::stack::on_large_stack;
 use crate::team::{Pass, SCRIPT_PERMISSION, pass};
 
 const MAX_ITERATIONS: usize = 200;
@@ -243,6 +244,22 @@ pub fn run(
     config: &Config,
     request: Request<'_>,
 ) -> Result<Outcome, Error> {
+    let outcome = run_here(path, text, config, request);
+    if let Err(Error::Syntax(errors) | Error::BrokenByCorrection(errors)) = &outcome
+        && errors.iter().any(SyntaxError::is_too_deep)
+        && let Some(outcome) = on_large_stack(|| run_here(path, text, config, request))
+    {
+        return outcome;
+    }
+    outcome
+}
+
+fn run_here(
+    path: &str,
+    text: &str,
+    config: &Config,
+    request: Request<'_>,
+) -> Result<Outcome, Error> {
     for cop in enabled_cops(cops::ported(), config, request) {
         (cop.validate)(config.for_badge(cop.name)).map_err(Error::Config)?;
     }
@@ -318,6 +335,9 @@ fn syntax_offenses(source: &Source, errors: Vec<SyntaxError>, version: u16) -> V
         .filter(|error| seen.insert((error.begin, error.end)))
         .map(|error| {
             let range = source.range(error.begin as usize, error.end as usize);
+            if error.is_too_deep() {
+                return syntax_offense(range, error.message);
+            }
             let message = format!(
                 "{}\n(Using Ruby {}.{} parser; configure using `TargetRubyVersion` parameter, \
                  under `AllCops`)",

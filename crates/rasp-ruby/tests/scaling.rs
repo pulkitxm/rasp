@@ -1,9 +1,11 @@
 use std::path::Path;
 use std::sync::Arc;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use rasp_ruby::config::{Config, ConfigStore, Environment, Options};
-use rasp_ruby::runner::{Request, run};
+use rasp_ruby::cop::Offense;
+use rasp_ruby::runner::{Request, lint, run};
 
 type Case = (
     &'static str,
@@ -79,4 +81,39 @@ fn eight_times_the_code_takes_far_less_than_sixty_four_times_as_long() {
             "{cop} takes {few:?} for 500 and {many:?} for 4000"
         );
     }
+}
+
+fn on_a_worker_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    thread::scope(|scope| {
+        let worker = thread::Builder::new().stack_size(64 << 20);
+        worker.spawn_scoped(scope, work).unwrap().join().unwrap()
+    })
+}
+
+fn found(config: &Config, text: &str, only: &[&str]) -> Vec<Offense> {
+    let request = Request {
+        only,
+        ..Request::default()
+    };
+    on_a_worker_stack(|| run("a.rb", text, config, request).unwrap().offenses)
+}
+
+#[test]
+fn a_chain_of_ten_thousand_calls_is_checked() {
+    let config = config();
+    for link in [" + a", ".a", " && a"] {
+        let text = format!("x = a{}\n", link.repeat(10_000));
+        let found = found(&config, &text, &["Lint/UselessAssignment", "Style/For"]);
+        let cops: Vec<_> = found.iter().map(|offense| offense.cop).collect();
+        assert_eq!(cops, ["Lint/UselessAssignment"], "{link}");
+    }
+}
+
+#[test]
+fn code_that_is_nested_too_deep_gets_no_advice_about_the_ruby_version() {
+    let text = format!("x = a{}\n", " + a".repeat(30_000));
+    let config = config();
+    let found = on_a_worker_stack(|| lint("a.rb", text.into_bytes(), &config).unwrap());
+    let messages: Vec<_> = found.iter().map(|offense| &offense.message).collect();
+    assert_eq!(messages, ["nested more than 12000 levels deep"]);
 }

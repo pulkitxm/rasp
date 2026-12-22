@@ -20,6 +20,7 @@ pub mod rewriter;
 pub mod ruby_regex;
 pub mod runner;
 pub mod source;
+pub mod stack;
 mod strings;
 mod syntax_error;
 pub mod team;

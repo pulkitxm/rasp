@@ -17,7 +17,9 @@ use crate::number;
 use crate::prism_error;
 use crate::regexp;
 use crate::source::{Source, to_u32};
+use crate::stack::max_nesting;
 use crate::strings::{Dedenter, Mode, Piece, indent_of, pieces};
+use crate::syntax_error::TOO_DEEP;
 use crate::tokens::{self, Token};
 
 pub use crate::syntax_error::SyntaxError;
@@ -38,8 +40,6 @@ impl Parsed<'_> {
 }
 
 type Span = (u32, u32);
-
-pub const MAX_NESTING: usize = 1000;
 
 struct Convert<'s> {
     src: &'s Source,
@@ -77,7 +77,7 @@ fn regexp_problem(text: &[u8], regexp: &nodes::Regexp, version: u16) -> Option<S
 }
 
 fn too_deep() -> SyntaxError {
-    SyntaxError::new((0, 1), format!("nested more than {MAX_NESTING} levels deep"))
+    SyntaxError::new((0, 1), format!("{TOO_DEEP}{} levels deep", max_nesting()))
 }
 
 #[must_use]
@@ -543,7 +543,7 @@ impl<'s> Convert<'s> {
     }
 
     fn convert(&mut self, ast: &Ast) -> Slot {
-        if self.nesting == MAX_NESTING {
+        if self.nesting == max_nesting() {
             self.is_too_deep = true;
             self.error.get_or_insert_with(too_deep);
             return self.push(K::Nil, None, &[], Vec::new());
