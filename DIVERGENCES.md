@@ -57,3 +57,31 @@ which renders one item, Prettier prints the following on its second run, which r
 ```
 
 rasp prints the source as it is.
+
+## Rust: files that rustfmt would damage are left alone
+
+rustfmt 1.11.0 deletes some code and comments that it does not print. rasp compares the tokens and the comments before and after, and leaves the file as it was when one is missing. It names the place, so you can move the comment or put `#[rustfmt::skip]` on the item. For example, rustfmt turns this:
+
+```rust
+unsafe mod inner;
+macro_rules /* why */ ! name { () => {} }
+```
+
+into this:
+
+```rust
+mod inner;
+macro_rules! name {
+    () => {};
+}
+```
+
+`crates/rasp-rustfmt/PARITY.md` lists every kind of damage that was found.
+
+## Rust: one run is enough
+
+For a few files, a second run of rustfmt changes its own output. rasp formats such a file until nothing changes, so it prints what rustfmt prints after its last run.
+
+## Rust: a file that opts out keeps its line endings
+
+With `#![rustfmt::skip]` or `disable_all_formatting = true`, rustfmt still turns Windows line endings into Unix ones when it reads from standard input. rasp leaves the file untouched.
