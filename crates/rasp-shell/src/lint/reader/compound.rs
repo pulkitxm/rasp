@@ -87,9 +87,6 @@ impl Reader {
 
     pub(super) fn named_test(&mut self) -> Res<()> {
         self.at += 5;
-        if self.peek() == Some('\t') {
-            self.fill(self.at, self.at + 1, ' ');
-        }
         let length = self.rest().iter().take_while(|c| **c != '\n').count();
         let line = self.slice(self.at, self.at + length);
         let brace = line

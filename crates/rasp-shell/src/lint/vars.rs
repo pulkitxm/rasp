@@ -4,7 +4,9 @@ use std::collections::HashSet;
 use super::flow::{is_assign_op, plain};
 use super::reader;
 use super::tree::{Id, Tree};
-use super::words::{assign_name, is_field, is_name, literal, loose_sum, param_name};
+use super::words::{
+    assign_name, element_depths, is_field, is_name, literal, loose_sum, param_name,
+};
 use crate::ast::{
     ArithmExpr, Assign, Command, DeclClause, Loop, ParamExp, TestExpr, Word, WordPart,
 };
@@ -27,6 +29,7 @@ pub(super) struct Vars<'a> {
     pub(super) bats: bool,
     pub(super) exports: bool,
     maps: HashSet<&'a str>,
+    nested: HashSet<Id>,
     at: Id,
     events: usize,
 }
@@ -40,6 +43,7 @@ pub(super) fn collect<'a>(tree: &Tree<'a>) -> Vars<'a> {
         bats: false,
         exports: false,
         maps: HashSet::new(),
+        nested: HashSet::new(),
         at: 0,
         events: 0,
     };
@@ -48,6 +52,14 @@ pub(super) fn collect<'a>(tree: &Tree<'a>) -> Vars<'a> {
             && has_flag(decl, 'A')
         {
             vars.maps.extend(decl.args.iter().filter_map(assign_name));
+        }
+        if matches!(tree.node(id), Node::Array(_)) {
+            let inner = element_depths(tree, id).into_iter();
+            vars.nested.extend(
+                inner
+                    .filter(|(_, depth, _)| *depth > 0)
+                    .map(|(id, _, _)| id),
+            );
         }
     }
     if (0..tree.len()).any(|id| matches!(tree.node(id), Node::Command(Command::TestDecl(_)))) {
@@ -311,6 +323,9 @@ impl<'a> Vars<'a> {
     fn is_index(&self, tree: &Tree<'a>, id: Id) -> bool {
         let mut inner = id;
         for id in tree.ancestors(id) {
+            if self.nested.contains(&id) {
+                return true;
+            }
             let owner = match tree.node(id) {
                 Node::Arithm(_) => {
                     inner = id;

@@ -475,6 +475,9 @@ impl Reader {
             return Ok(());
         };
         let text = self.text_of(name);
+        if text == "@test" {
+            self.plain_mark(name.start);
+        }
         if text == "//" || text.starts_with("/*") {
             self.note(1127, name.start, name.stop);
         }

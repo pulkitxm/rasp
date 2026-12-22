@@ -292,8 +292,12 @@ impl Reader {
                     let stop = at + 1 + self.eat_while(|c| is_name(c) || c == '.');
                     let indexed = self.peek() == Some('[');
                     self.at = at;
-                    if indexed {
-                        self.fill(at, stop + 1, '_');
+                    let all = at > 1
+                        && self.char_at(at - 2) == Some('[')
+                        && matches!(self.char_at(at - 1), Some('*' | '@'));
+                    if indexed && all {
+                        self.fill(at + 1, at + 2, '[');
+                        self.fill(at + 2, stop + 1, '0');
                     } else {
                         self.fill(at, stop - 1, '_');
                         self.fill(stop - 1, stop, ']');
@@ -301,6 +305,7 @@ impl Reader {
                 }
             }
             _ if *open > 0 || is_name(c) => {}
+            '.' if at > start && self.char_at(at - 1) == Some(']') => {}
             '.' => self.fill(at, at + 1, MASK),
             '@' if self.look(1).is_some_and(is_name) && self.look(2).is_some_and(is_name) => {
                 self.fill(at, at + 1, MASK);

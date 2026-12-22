@@ -1,5 +1,5 @@
 use super::super::super::tree::{Id, Tree};
-use super::super::super::words::{assign_name, literal, part_literal, unescape};
+use super::super::super::words::{assign_name, element_depths, literal, part_literal, unescape};
 use super::command::ansi;
 use super::tool::invoked;
 use super::unindexed::{flag_word, has_letter};
@@ -140,22 +140,7 @@ fn unkeyed(lint: &mut Lint<'_, '_>, id: Id) {
     else {
         return;
     };
-    let mut last = tree.span(array).0 + 1;
-    let mut depth = 0_usize;
-    for element in tree.children(array) {
-        let (start, stop) = tree.span(element);
-        let start = tree
-            .words(element)
-            .next()
-            .map_or(start, |(word, _)| tree.span(word).0);
-        for c in tree.src.get(last..start).unwrap_or_default().chars() {
-            match c {
-                '(' => depth += 1,
-                ')' => depth = depth.saturating_sub(1),
-                _ => {}
-            }
-        }
-        last = stop;
+    for (element, _, depth) in element_depths(tree, array) {
         if depth == 0
             && matches!(tree.node(element), Node::Elem(elem) if elem.index.is_none())
             && let Some((word_id, word)) = tree.words(element).next()

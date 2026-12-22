@@ -418,7 +418,7 @@ impl Parser<'_> {
             }
             "[[" => self.test_clause(stmt)?,
             "]]" => return Err(self.cur_err("`]]` can only be used to close a test")),
-            "let" if !posix && !self.plain_token() => self.let_clause(stmt)?,
+            "let" if !posix => self.let_clause(stmt)?,
             "function" if posix => return Ok(Some("`function` declarations")),
             "function" => self.keyword_func(stmt)?,
             "declare" | "local" | "export" | "readonly" | "typeset" | "nameref" => {
@@ -428,7 +428,7 @@ impl Parser<'_> {
             }
             "time" if !posix => self.time_clause(stmt)?,
             "coproc" if self.lang.is_bash() => self.coproc_clause(stmt)?,
-            "@test" if self.lang == Lang::Bats => self.test_decl(stmt)?,
+            "@test" if self.lang == Lang::Bats && !self.plain_token() => self.test_decl(stmt)?,
             _ => {}
         }
         Ok(None)
