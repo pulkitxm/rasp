@@ -325,7 +325,7 @@ fn step(
             let is_user = |item: &&Element| item.property && item.value.contains(&placeholder);
             let user = faulty.or_else(|| all.iter().find(is_user))?;
             let owner = parent(&all, user)?;
-            if user.name == "cacheFile" {
+            if matches!(user.name.as_str(), "basedir" | "cacheFile") {
                 return Some((blanked(text, user.start, user.end)?, None));
             }
             let is_group = owner.parent.is_none() || simple(&owner.name) == "TreeWalker";

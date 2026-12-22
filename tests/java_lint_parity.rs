@@ -884,7 +884,7 @@ fn java_files_of_every_shape_are_linted_alike() {
         assert!(errors.contains("Broken.java"), "{errors}");
         let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         let rule = if engine == "checkstyle" {
-            "checkstyle/MemberName"
+            "checkstyle/ParameterName"
         } else {
             "pmd/FormalParameterNamingConventions"
         };
@@ -895,9 +895,12 @@ fn java_files_of_every_shape_are_linted_alike() {
             .filter(|one| one["rule"] == rule)
             .map(|one| one["path"].as_str().unwrap())
             .collect();
+        let reads_marks = engine == "pmd";
+        assert_eq!(errors.contains("bom/Shape.java"), !reads_marks, "{errors}");
         let want = ["bom", "crlf", "long", "no newline", "plain"];
         let want: BTreeSet<String> = want
             .iter()
+            .filter(|name| reads_marks || **name != "bom")
             .map(|name| format!("{name}/Shape.java"))
             .collect();
         assert_eq!(found, want.iter().map(String::as_str).collect(), "{engine}");
