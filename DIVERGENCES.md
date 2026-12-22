@@ -1223,3 +1223,33 @@ Berlin
 ```
 
 Prettier prints the lines without the spaces. rasp prints them as they are.
+
+## GitHub Actions: `shell: python` steps are checked with the Pyflakes rules of ruff
+
+actionlint 1.7.12 gives these steps to pyflakes when it is installed and skips them otherwise, so its findings depend on the machine. rasp always checks them, with the Pyflakes rules that `rasp lint` uses for `.py` files. The finding names the rule and the place in the script:
+
+```text
+.github/workflows/ci.yml:7:9: error [actionlint/pyflakes] this Python script has a problem: F401:1:8: `os` imported but unused
+```
+
+pyflakes has no rule names and other messages, and a few of its messages have no counterpart in ruff. Where the script holds `${{ }}` expressions, which are only known when the workflow runs, rasp reports no syntax errors.
+
+## GitHub Actions: the jobs are checked in the order of the file
+
+actionlint reads the jobs from a Go map, whose order changes from run to run. A broken local action is reported only where it is used first, so its line changes too. rasp takes the jobs in the order of the file.
+
+## GitHub Actions: a workflow that expands without end is reported
+
+YAML anchors can make a small file stand for millions of values. actionlint then runs until the memory is full. rasp stops when the work for one file is far above what its size explains, keeps the findings it has, and adds one that says the file is too large to check completely. YAML nested more than 1,000 levels deep and expressions nested more than 100 levels deep are errors.
+
+## Dockerfile: a file that stops hadolint is checked
+
+hadolint 2.16.1 ends with an internal error on some valid files, for example `FROM b${A}${B}` below a named stage, and then reports nothing for any file of the run. rasp checks these files.
+
+## Dockerfile: the messages are written for rasp
+
+The rule names, places and levels are those of hadolint 2.16.1, the messages are not. A `RUN` whose commands are nested more than 60 levels deep is reported as `hadolint/DL1000`, because its commands were not checked.
+
+## `RASP_ACTIONLINT` and `RASP_HADOLINT` have no effect
+
+These variables named the programs that rasp ran before it had these rules itself. When one of them is set and the project has files it was for, `rasp lint` says once that the variable has no effect.

@@ -243,9 +243,9 @@ fn image(cursor: &mut Cursor<'_>) -> Parsed<Image> {
 
 fn registry(cursor: &mut Cursor<'_>) -> Option<String> {
     let start = cursor.position;
-    let label = cursor.take_folded(|character| !is_space(character) && character != '.');
+    let label = braced(cursor, |character| !is_space(character) && character != '.');
     if !label.is_empty() && cursor.eat('.') {
-        let rest = cursor.take_folded(|character| !is_space(character) && character != '/');
+        let rest = braced(cursor, |character| !is_space(character) && character != '/');
         if !rest.is_empty() && cursor.eat('/') {
             return Some(format!("{label}.{rest}"));
         }
@@ -267,12 +267,23 @@ fn braced(cursor: &mut Cursor<'_>, wanted: fn(char) -> bool) -> String {
         text.push(character);
         cursor.position += 1;
         if text.ends_with("${") {
-            let name = cursor.raw_while(cursor.position, |character| {
-                !is_space(character) && character != '}'
-            });
-            cursor.position += name.chars().count();
-            text.push_str(&name);
-            if cursor.raw(cursor.position) != Some('}') {
+            let mut open = 1;
+            while let Some(character) = cursor
+                .raw(cursor.position)
+                .filter(|&character| !is_space(character))
+            {
+                match character {
+                    '{' if text.ends_with('$') => open += 1,
+                    '}' => open -= 1,
+                    _ => {}
+                }
+                text.push(character);
+                cursor.position += 1;
+                if open == 0 {
+                    break;
+                }
+            }
+            if open > 0 {
                 return text;
             }
         }

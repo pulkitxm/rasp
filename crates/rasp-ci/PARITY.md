@@ -2,14 +2,28 @@
 
 How the built-in linters compare with the official tools. Both linters are linters only: neither actionlint nor hadolint formats files, so this crate never writes one.
 
-| Linter         | Reference         | Status                                                            |
-| -------------- | ----------------- | ----------------------------------------------------------------- |
-| GitHub Actions | actionlint 1.7.12 | every rule done, identical on every file, runs inside `rasp lint` |
-| Dockerfile     | hadolint 2.16.1   | every rule done, identical on every file, runs inside `rasp lint` |
+| Linter         | Reference         | Rules              | Real files of the last run | Identical | Different |
+| -------------- | ----------------- | ------------------ | -------------------------- | --------- | --------- |
+| GitHub Actions | actionlint 1.7.12 | all but `pyflakes` | 1,446                      | 1,446     | 0         |
+| Dockerfile     | hadolint 2.16.1   | all                | 1,114                      | 1,114     | 0         |
+
+Known differences on other input are listed below and in `DIVERGENCES.md` of the repository.
+
+The real files of the last run are those of 132 public Go modules at the versions in `parity/modules.tsv`. `parity/modules.py` downloads them from the Go module proxy, so the run can be repeated without GitHub. The larger runs on GitHub repositories were made on the same day, with the commit `858c2bc`, before the limits, the shared values and the parser changes of this version. They have not been repeated since.
 
 ## GitHub Actions
 
-Last run: 2026-12-22. A file counts as identical only when the rule, line, column, end column and message of every finding match, in the same order.
+A file counts as identical only when the rule, line, column, end column and message of every finding match, in the same order. actionlint runs without pyflakes.
+
+Last run, 2026-12-22:
+
+| Input                                               | Files | Findings | Identical | Explained by reruns of actionlint | Different |
+| --------------------------------------------------- | ----- | -------- | --------- | --------------------------------- | --------- |
+| Workflows of the modules, with shellcheck           | 1,446 | 3,255    | 1,446     | 0                                 | 0         |
+| The same workflows without shellcheck               | 1,446 | 662      | 1,446     | 0                                 | 0         |
+| Randomly mutated workflows of them, seeds 11 and 12 | 5,000 | 7,127    | 4,963     | 37                                | 0         |
+
+Earlier run, commit `858c2bc`:
 
 | Input                                                                                                  | Files  | Findings | Identical | Explained by reruns of actionlint | Different |
 | ------------------------------------------------------------------------------------------------------ | ------ | -------- | --------- | --------------------------------- | --------- |
@@ -26,7 +40,7 @@ On 108 further repositories that were fetched only after the rules were finished
 
 ### Speed and size
 
-All 8,183 workflow files of the checkouts, without shellcheck, on 4 cores. Optimized build without fat LTO.
+All 8,183 workflow files of the checkouts of the earlier run, two of which are symlinks that the comparison leaves out. Without shellcheck, on 4 cores, commit `858c2bc`, optimized build without fat LTO.
 
 | Run                                                          | Wall time | CPU time |
 | ------------------------------------------------------------ | --------- | -------- |
@@ -34,7 +48,7 @@ All 8,183 workflow files of the checkouts, without shellcheck, on 4 cores. Optim
 | actionlint, one process for each repository                  | 7.6 s     | 16.6 s   |
 | actionlint, one process for each file, as rasp ran it before | 73 s      | 37 s     |
 
-The GitHub Actions linter adds 0.93 MB to a stripped binary that already has `regex` and `globset`, measured with thin LTO. 84 KB of that is data. actionlint is no longer downloaded.
+The GitHub Actions linter adds 0.93 MB to a stripped binary that already has `regex` and `globset`, measured with thin LTO at `858c2bc`. 84 KB of that is data. The size with the release profile, which uses fat LTO, has not been measured. actionlint is no longer downloaded.
 
 ### Proven bugs of actionlint
 
@@ -46,26 +60,47 @@ The comparison reruns actionlint on such a file up to 40 times. It accepts the f
 
 ### Choices
 
-- `pyflakes` is not run on `shell: python` steps. actionlint runs it only when it happens to be installed, so its findings depend on the machine, and rasp never installed it.
+- `pyflakes` is not run on `shell: python` steps. rasp checks these steps with its own Pyflakes rules, see `DIVERGENCES.md`.
 - Shell code goes through the `ShellLinter` trait in `src/shell.rs`, so that the shell linter can be plugged in later. The comparison uses the official shellcheck behind that trait.
 - `libyaml-safer` was tried first as the YAML parser and dropped. It panics when a block scalar ends the file without a line break, which 73 of the workflows do. The scanner and parser that actionlint itself uses are ported instead.
-- actionlint is no longer an external tool, so rasp has no `RASP_ACTIONLINT` variable. shellcheck stays a managed download until the shell linter is ready, and rasp gives it all scripts of a run in batches.
+- actionlint is no longer an external tool, so `RASP_ACTIONLINT` has no effect, and rasp says so when it is set. shellcheck stays a managed download until the shell linter is ready, and rasp gives it all scripts of a run in batches.
 - YAML nested more than 1,000 levels deep is refused with an error.
 
 ### Run it
 
 ```sh
-cargo build -p rasp-ci --example actions
+cargo build -p rasp-ci --examples
+python3 crates/rasp-ci/parity/modules.py CORPUS
 python3 crates/rasp-ci/parity/actions.py CORPUS --actionlint ACTIONLINT --shellcheck SHELLCHECK --ours target/debug/examples/actions --cache reference.jsonl
+python3 crates/rasp-ci/parity/mutate.py CORPUS MUTATED --count 2500 --seed 11
 ```
 
-`CORPUS` holds one checkout per repository, each with a `.commit` file that names the pinned commit.
+`CORPUS` can also hold one checkout per repository, each with a `.commit` file that names the pinned commit.
 
 ## Dockerfile
 
 hadolint is GPL-3.0, so this linter is written from its public documentation, the Dockerfile reference and the output of the official binary. No source, test or message text of hadolint was read or copied for it: the rule codes, lines, columns and levels are the same, the messages are its own.
 
-Last run: 2026-12-22. A file counts as identical when the rule, line, column and level of every finding match.
+A file counts as identical when the rule, line, column and level of every finding match.
+
+Last run, 2026-12-22:
+
+| Input                                                            | Files | Findings    | Identical | hadolint crashes | Different |
+| ---------------------------------------------------------------- | ----- | ----------- | --------- | ---------------- | --------- |
+| Files named like a Dockerfile in the modules                     | 1,114 | 2,704       | 1,114     | 0                | 0         |
+| Randomly mutated Dockerfiles of them, seeds 701 and 702          | 2,000 | not counted | 1,999     | 0                | 1         |
+| Random instructions made from Dockerfile syntax, seeds 21 and 22 | 8,000 | not counted | 7,988     | 9                | 3         |
+
+The first run on the 1,114 files had one difference: a dot inside a variable, as in `FROM ${A:-host.io/b}`, was taken for the name of a registry. It is fixed.
+
+```sh
+python3 crates/rasp-ci/parity/docker_reference.py CORPUS CACHE HADOLINT
+SHELLCHECK=SHELLCHECK target/debug/examples/docker_lint compare CORPUS CACHE
+HADOLINT=HADOLINT SHELLCHECK=SHELLCHECK python3 crates/rasp-ci/parity/docker_mutate.py CORPUS target/debug/examples/docker_lint 1000 701
+HADOLINT=HADOLINT SHELLCHECK=SHELLCHECK python3 crates/rasp-ci/parity/docker_grammar.py target/debug/examples/docker_lint 4000 21
+```
+
+Earlier run, commit `858c2bc`:
 
 | Input                                                                                         | Files  | Findings    | Identical | hadolint crashes | Different |
 | --------------------------------------------------------------------------------------------- | ------ | ----------- | --------- | ---------------- | --------- |
@@ -74,7 +109,7 @@ Last run: 2026-12-22. A file counts as identical when the rule, line, column and
 | Randomly mutated real Dockerfiles, seeds 601 and 602, not used for any fix                    | 3,000  | not counted | 2,999     | 1                | 0         |
 | Random instructions made from Dockerfile syntax, seeds 11 to 13                               | 15,000 | not counted | 14,983    | 10               | 7         |
 
-The first run on the 700 new files had one difference, a wrong count of `-q` in DL3014, which is fixed. The last two rows come from `parity/docker_mutate.py` and `parity/docker_grammar.py`. On its first run the last row had 11 differences; one cause, `COPY --from=1password/op`, was fixed after it. The random instructions found errors that no real file showed, such as unknown `ADD` flags, registries with a slash and `COPY --from` with the number of its own stage. They are fixed and are test cases in `tests/dockerfiles.rs`.
+The first earlier run on the 700 new files had one difference, a wrong count of `-q` in DL3014, which is fixed. The last two rows come from `parity/docker_mutate.py` and `parity/docker_grammar.py`. On its first run the last row had 11 differences; one cause, `COPY --from=1password/op`, was fixed after it. The random instructions found errors that no real file showed, such as unknown `ADD` flags, registries with a slash and `COPY --from` with the number of its own stage. They are fixed and are test cases in `tests/dockerfiles.rs`.
 
 The repositories use their real hadolint config files. `rasp lint` itself was compared on the same 7,699 files: 7,687 are identical, one crashes hadolint, and 11 are Go and Markdown files with names such as `dockerfile.go`, which rasp does not treat as Dockerfiles. `tests/docker_parity.rs` compares three written Dockerfiles that trigger more than 50 rules, and every version of them with one line removed or two lines swapped.
 
@@ -89,6 +124,7 @@ All of them come from input that no real file of the comparison has.
 | A bracket test without a blank after `[` and without a separator before `then`           | `RUN if [-f ] then (a)fi&cd`                   |
 | `!` directly before a command name                                                       | `RUN !cd ""`                                   |
 | A file descriptor directly followed by a word                                            | `RUN a&apt-get>&-t install`, `RUN &>&s sudo a` |
+| A redirection that is joined to another one or to `&`                                    | `RUN a &<& rm -rf b`                           |
 | Carriage returns at the start of a heredoc body                                          | `RUN <<E`, then `\r\rsudo a`                   |
 | Unfinished heredocs in `COPY` and `RUN`                                                  | `COPY <<E  <<E` without a body                 |
 | A shell name alone after the heredoc word                                                | `RUN <<E bash` after `SHELL ["a"]`             |
@@ -98,7 +134,7 @@ All of them come from input that no real file of the comparison has.
 
 ### Speed and size
 
-2,243 Dockerfiles of 70 repositories on 4 cores, two processes at a time.
+2,243 Dockerfiles of 70 repositories on 4 cores, two processes at a time, commit `858c2bc`.
 
 | Run                                                    | Wall time | CPU time |
 | ------------------------------------------------------ | --------- | -------- |
@@ -106,7 +142,7 @@ All of them come from input that no real file of the comparison has.
 | hadolint                                               | 35.5 s    | 72.1 s   |
 | rasp-ci without shellcheck, one thread                 | 0.16 s    | 0.16 s   |
 
-The Dockerfile linter adds 0.32 MB to the binary. hadolint is no longer downloaded.
+The Dockerfile linter adds 0.32 MB to the binary, measured with thin LTO at `858c2bc`, not with the release profile. hadolint is no longer downloaded.
 
 ### Proven bugs of hadolint
 

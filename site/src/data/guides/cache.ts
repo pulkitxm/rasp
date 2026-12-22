@@ -56,7 +56,7 @@ const guide: CommandGuide = {
             "for lychee, each local file and anchor a link points to: editing or deleting a target lints the files that link to it again.",
           ],
         },
-        "shellcheck and actionlint look at files together, since a script can source another and a workflow can use a local action, so when any of their files changed they run on all of them again. actionlint's key also covers the local actions a workflow names in `uses:`.",
+        "shellcheck looks at files together, since a script can source another, so when any of its files changed it runs on all of them again. A stored result of a workflow names every file its check looked at: local actions and the scripts they run, called workflows, and the files a `run:` script sources. The workflow is checked again when one of them changes, appears or goes away.",
         "Two cases are never cached. Web links checked with `rasp lint --online` or `online = true` in `[lint.links]` can break without any file changing, so those runs always go to lychee, which keeps its own response cache in `.lycheecache`. And shellcheck is not cached at all while a `.shellcheckrc` it reads turns on `external-sources`, because it may then follow `source` into files rasp does not see.",
         "The other linters run every time: oxlint and ruff are compiled into rasp and fast enough on their own, and clippy, go vet, SwiftLint and the rest keep whatever cache their tool has. Set `RASP_NO_CACHE=1` to run every linter from scratch. In `rasp cache stats` each cached linter has its own line:",
         {

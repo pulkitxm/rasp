@@ -1519,6 +1519,26 @@ fn nested(depth: usize, open: &str, close: &str) -> String {
 }
 
 #[test]
+fn dots_inside_variables_name_no_registry() {
+    for name in [
+        "${A:-b.io/c}",
+        "${A.x}/b",
+        "${A:-b.io}/c",
+        "\"${A:-b.io/c}\"",
+        "${A:-${B:-b.io}/c}",
+    ] {
+        assert!(findings("", &format!("FROM {name}\n")).is_empty(), "{name}");
+    }
+    for name in ["$A.io/b", "${A}.io/c", "a${B:-d.io/c}"] {
+        assert_eq!(
+            findings("", &format!("FROM {name}\n")),
+            ["DL3006 1:1 warning"],
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn commands_that_look_like_arithmetic_are_read_once() {
     let pairs = [
         ("echo $(($(cat <<A\n", "\nA\n) ) )"),

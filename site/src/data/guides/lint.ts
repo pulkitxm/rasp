@@ -45,7 +45,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`.github/workflows/*.yml`",
-                "actionlint 1.7.12 rules, with ShellCheck for `run:` scripts",
+                "actionlint 1.7.12 rules, with ShellCheck for `run:` scripts and ruff's Pyflakes rules for `shell: python`",
                 "compiled in, ShellCheck managed",
                 "`actionlint/expression`",
               ],
