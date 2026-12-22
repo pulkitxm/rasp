@@ -1,3 +1,5 @@
+mod classes;
+mod filters;
 mod modules;
 mod options;
 mod pattern;
@@ -6,7 +8,9 @@ mod xml;
 
 use super::super::File;
 use crate::token::SyntaxError;
-use modules::GROUPS;
+pub use filters::Files;
+use filters::{Active, Filter, Subject};
+use modules::{GROUPS, Reader};
 pub use options::Options;
 pub use pattern::Pattern;
 use source::{Found, Source};
@@ -40,18 +44,24 @@ type Build = fn(&mut Options<'_>) -> Check;
 
 struct Rule {
     name: String,
+    class: String,
+    id: Option<String>,
     severity: Severity,
     message: Option<String>,
     is_tree: bool,
+    tab_width: usize,
+    reads_text: bool,
     check: Check,
 }
 
 pub struct Config {
     rules: Vec<Rule>,
-    tab_width: usize,
+    filters: Vec<Filter>,
+    readers: Vec<Reader>,
 }
 
 struct Shared<'m> {
+    files: Files<'m>,
     severity: Option<&'m str>,
     tab_width: usize,
     reads_java: bool,
@@ -76,12 +86,18 @@ fn builder(name: &str) -> Option<Build> {
 
 impl Config {
     pub fn new(root: &Module) -> Result<Self, Vec<String>> {
+        Self::with_files(root, &|_| None)
+    }
+
+    pub fn with_files(root: &Module, files: Files<'_>) -> Result<Self, Vec<String>> {
         let mut config = Self {
             rules: Vec::new(),
-            tab_width: 8,
+            filters: Vec::new(),
+            readers: Vec::new(),
         };
         let mut missing = Vec::new();
         let shared = Shared {
+            files,
             severity: None,
             tab_width: 8,
             reads_java: true,
@@ -120,10 +136,6 @@ impl Config {
                 _ => missing.push(format!("{}.{name}", short_name(&group.name))),
             }
         }
-        if shared.is_tree && shared.tab_width != self.tab_width && !self.rules.is_empty() {
-            missing.push("TreeWalker.tabWidth".to_owned());
-        }
-        self.tab_width = shared.tab_width;
         for module in &group.children {
             if !shared.is_tree && short_name(&module.name) == "TreeWalker" {
                 self.group(module, &shared, missing);
@@ -135,12 +147,23 @@ impl Config {
 
     fn module(&mut self, module: &Module, shared: &Shared<'_>, missing: &mut Vec<String>) {
         let name = short_name(&module.name);
+        if let Some(is_allowed) = filters::is_allowed(name, shared.is_tree) {
+            let mut options = Options::new(&module.properties);
+            let filter = filters::build(name, &mut options, shared.severity, shared.files);
+            self.filters.push(filter);
+            let unknown = options.unknown().into_iter();
+            missing.extend(unknown.map(|property| format!("{name}.{property}")));
+            if !is_allowed || !module.children.is_empty() {
+                missing.push(name.to_owned());
+            }
+            return;
+        }
         let Some(build) = builder(&module.name).filter(|_| module.children.is_empty()) else {
             missing.push(name.to_owned());
             return;
         };
         let mut options = Options::new(&module.properties);
-        let id = options.given("id").unwrap_or(name).to_owned();
+        let id = options.given("id").map(str::to_owned);
         let severity = options
             .given("severity")
             .or(shared.severity)
@@ -157,6 +180,7 @@ impl Config {
         };
         let reads_java = options.given("fileExtensions").is_none_or(has_java);
         let check = build(&mut options);
+        self.readers.extend(options.reader());
         let unknown = options.unknown();
         missing.extend(
             unknown
@@ -172,25 +196,58 @@ impl Config {
                 _ => None,
             };
             self.rules.push(Rule {
-                name: id,
+                name: id.clone().unwrap_or_else(|| name.to_owned()),
+                class: classes::class_name(name),
+                id,
                 severity,
                 message,
                 is_tree: shared.is_tree,
+                tab_width: shared.tab_width,
+                reads_text: matches!(name, "Regexp" | "RegexpSinglelineJava"),
                 check,
             });
         }
     }
 
     pub fn check(&self, path: &str, text: &str) -> Result<Vec<Reported>, SyntaxError> {
-        let mut file = File::new(path, text)?;
-        file.tab_width = self.tab_width;
-        let has_code = file.next(0).is_some();
-        let source = Source::new(&file);
+        if self.filters.iter().any(|filter| filter.excludes(path)) {
+            return Ok(Vec::new());
+        }
+        let mut widths: Vec<usize> = self.rules.iter().map(|rule| rule.tab_width).collect();
+        widths.sort_unstable();
+        widths.dedup();
         let mut all = Vec::new();
-        for rule in self.rules.iter().filter(|rule| has_code || !rule.is_tree) {
-            let mut found = Found::new(&file);
+        for width in widths {
+            let mut file = File::new(path, text)?;
+            file.tab_width = width;
+            self.run(&file, &mut all)?;
+        }
+        all.sort_by(|a, b| (a.line, a.column, &a.rule).cmp(&(b.line, b.column, &b.rule)));
+        all.dedup();
+        Ok(all)
+    }
+
+    fn run<'f>(&'f self, file: &'f File<'f>, all: &mut Vec<Reported>) -> Result<(), SyntaxError> {
+        let has_code = file.next(0).is_some();
+        let source = Source::new(file, &self.readers);
+        let filters = Active::new(&self.filters, &source)?;
+        let rules = self.rules.iter();
+        let rules = rules.filter(|rule| rule.tab_width == file.tab_width);
+        for rule in rules.filter(|rule| has_code || !rule.is_tree || rule.reads_text) {
+            let hidden = filters.hidden(&Subject {
+                class: &rule.class,
+                id: rule.id.as_deref(),
+                severity: rule.severity,
+                is_tree: rule.is_tree,
+            });
+            if hidden.everything {
+                continue;
+            }
+            let mut found = Found::new(file);
             (rule.check)(&source, &mut found);
-            all.extend(found.into_findings().into_iter().map(|finding| Reported {
+            let shown = found.into_findings().into_iter();
+            let shown = shown.filter(|finding| !hidden.has(finding));
+            all.extend(shown.map(|finding| Reported {
                 rule: rule.name.clone(),
                 severity: rule.severity,
                 line: finding.line,
@@ -198,14 +255,15 @@ impl Config {
                 message: rule.message.clone().unwrap_or(finding.message),
             }));
         }
-        all.sort_by(|a, b| (a.line, a.column, &a.rule).cmp(&(b.line, b.column, &b.rule)));
-        all.dedup();
-        Ok(all)
+        Ok(())
     }
 }
 
 fn has_java(extensions: &str) -> bool {
-    let mut extensions = extensions.split(',').map(str::trim).peekable();
-    extensions.all(str::is_empty)
-        || extensions.any(|extension| extension.trim_start_matches('.') == "java")
+    let words = extensions.split(',').map(str::trim);
+    let words: Vec<&str> = words.filter(|word| !word.is_empty()).collect();
+    words.is_empty()
+        || words
+            .iter()
+            .any(|word| word.trim_start_matches('.') == "java")
 }

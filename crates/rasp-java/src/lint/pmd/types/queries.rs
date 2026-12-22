@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use super::Types;
-use super::model::{Engine, Kind, Shape, Sig, Ty};
+use super::model::{Engine, Kind, MethodId, Shape, Sig, Ty, access};
 use crate::ast::{Data, Id};
 
 const DEEPEST: usize = 20;
@@ -10,6 +10,13 @@ const DEEPEST: usize = 20;
 pub struct Symbol {
     pub name: String,
     pub is_unresolved: bool,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Style {
+    bounds: Option<bool>,
+    is_short: bool,
+    is_varargs: bool,
 }
 
 impl Types<'_, '_> {
@@ -29,9 +36,13 @@ impl Types<'_, '_> {
             let class = engine.class_of_node(class);
             class.is_some_and(|class| {
                 let own = engine.declaration(class);
-                engine.is_a(own, name)
+                engine.is_declared_a(own, name)
             })
         })
+    }
+
+    pub fn is_type_a(self, ty: Ty, above: Ty) -> bool {
+        self.with(|engine| engine.is_kind_of(above, ty, 0))
     }
 
     pub fn overloads(self, call: Id) -> Vec<Rc<Sig>> {
@@ -119,14 +130,39 @@ impl Types<'_, '_> {
     pub fn print(self, ty: Ty) -> String {
         self.with(|engine| {
             let mut text = String::new();
-            engine.print_type(&mut text, ty, &mut None, 0);
+            engine.print_type(&mut text, ty, &mut Style::default(), 0);
             text
+        })
+    }
+
+    pub fn print_short(self, ty: Ty) -> String {
+        self.with(|engine| {
+            let mut text = String::new();
+            let mut style = Style {
+                is_short: true,
+                ..Style::default()
+            };
+            engine.print_type(&mut text, ty, &mut style, 0);
+            text
+        })
+    }
+
+    pub fn print_method(self, method: MethodId) -> String {
+        self.with(|engine| engine.print_overload(method))
+    }
+
+    pub fn is_as_declared(self, sig: &Sig) -> bool {
+        self.with(|engine| {
+            let owner = engine.method(sig.sym).owner;
+            let owner = engine.declaration(owner);
+            let declared = engine.sig_of(owner, sig.sym);
+            engine.is_same_sig(&declared, sig)
         })
     }
 }
 
 impl Engine<'_, '_> {
-    fn print_type(&mut self, to: &mut String, ty: Ty, bounds: &mut Option<bool>, depth: usize) {
+    fn print_type(&mut self, to: &mut String, ty: Ty, style: &mut Style, depth: usize) {
         if depth > DEEPEST {
             return;
         }
@@ -141,41 +177,42 @@ impl Engine<'_, '_> {
                 if is_grouped {
                     to.push('(');
                 }
-                self.print_type(to, component, bounds, depth + 1);
+                let is_varargs = std::mem::take(&mut style.is_varargs);
+                self.print_type(to, component, style, depth + 1);
                 if is_grouped {
                     to.push(')');
                 }
-                to.push_str("[]");
+                to.push_str(if is_varargs { "..." } else { "[]" });
             }
             Shape::Wild { upper, bound } => {
                 to.push('?');
                 if ty != Ty::ANY {
                     to.push_str(if upper { " extends " } else { " super " });
-                    self.print_type(to, bound, bounds, depth + 1);
+                    self.print_type(to, bound, style, depth + 1);
                 }
             }
-            Shape::Inter { parts, .. } => self.print_list(to, &parts, " & ", bounds, depth),
+            Shape::Inter { parts, .. } => self.print_list(to, &parts, " & ", style, depth),
             Shape::Var(var) => {
                 if let Some((_, wild)) = self.captured(ty) {
                     to.push_str("capture of ");
-                    return self.print_type(to, wild, bounds, depth + 1);
+                    return self.print_type(to, wild, style, depth + 1);
                 }
                 to.push_str(&self.vars[var.at()].name);
-                if *bounds == Some(true) {
-                    *bounds = Some(false);
+                if style.bounds == Some(true) {
+                    style.bounds = Some(false);
                     let upper = self.upper_bound(var);
                     if upper != Ty::OBJECT {
                         to.push_str(" extends ");
-                        self.print_type(to, upper, bounds, depth + 1);
+                        self.print_type(to, upper, style, depth + 1);
                     }
-                    *bounds = Some(true);
+                    style.bounds = Some(true);
                 }
             }
             Shape::Class(class) => {
                 let is_anonymous = self.is_anonymous(class.sym);
                 match class.outer.filter(|_| !is_anonymous) {
                     Some(outer) => {
-                        self.print_type(to, outer, bounds, depth + 1);
+                        self.print_type(to, outer, style, depth + 1);
                         to.push('#');
                         if self.is_unresolved(class.sym) {
                             to.push('*');
@@ -186,22 +223,64 @@ impl Engine<'_, '_> {
                         if self.is_unresolved(class.sym) {
                             to.push('*');
                         }
-                        to.push_str(&self.class(class.sym).binary);
+                        let class = self.class(class.sym);
+                        to.push_str(if style.is_short {
+                            &class.simple
+                        } else {
+                            &class.binary
+                        });
                     }
                 }
                 let args = self.args(ty);
                 if class.kind == Kind::Raw || args.is_empty() {
                     return;
                 }
-                if class.kind == Kind::Declared && *bounds != Some(false) {
-                    *bounds = Some(true);
+                if class.kind == Kind::Declared && style.bounds != Some(false) {
+                    style.bounds = Some(true);
                 }
                 to.push('<');
-                self.print_list(to, &args, ", ", bounds, depth);
+                self.print_list(to, &args, ", ", style, depth);
                 to.push('>');
             }
             Shape::Infer(_) => to.push('?'),
         }
+    }
+
+    fn print_overload(&mut self, method: MethodId) -> String {
+        let owner = self.method(method).owner;
+        let owner = self.declaration(owner);
+        let mut style = Style {
+            is_short: true,
+            ..Style::default()
+        };
+        let mut text = String::new();
+        self.print_type(&mut text, owner, &mut style, 0);
+        text.push('.');
+        let vars = self.method_vars(method);
+        if !vars.is_empty() {
+            let bounds = style.bounds;
+            if bounds != Some(false) {
+                style.bounds = Some(true);
+            }
+            let vars: Vec<Ty> = vars.iter().map(|var| self.vars[var.at()].ty).collect();
+            text.push('<');
+            self.print_list(&mut text, &vars, ", ", &mut style, 0);
+            text.push_str("> ");
+            style.bounds = bounds;
+        }
+        text.push_str(&self.method_name(method));
+        text.push('(');
+        let params = Rc::clone(&self.raw_sig(method).params);
+        let has_varargs = self.method(method).flags & access::VARARGS != 0;
+        for (at, param) in params.iter().enumerate() {
+            if at > 0 {
+                text.push_str(", ");
+            }
+            style.is_varargs = has_varargs && at + 1 == params.len();
+            self.print_type(&mut text, *param, &mut style, 0);
+        }
+        text.push(')');
+        text
     }
 
     fn print_list(
@@ -209,14 +288,14 @@ impl Engine<'_, '_> {
         to: &mut String,
         types: &[Ty],
         between: &str,
-        bounds: &mut Option<bool>,
+        style: &mut Style,
         depth: usize,
     ) {
         for (at, ty) in types.iter().enumerate() {
             if at > 0 {
                 to.push_str(between);
             }
-            self.print_type(to, *ty, bounds, depth + 1);
+            self.print_type(to, *ty, style, depth + 1);
         }
     }
 }
