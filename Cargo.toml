@@ -293,5 +293,10 @@ opt-level = 3
 panic = "abort"
 strip = "symbols"
 
+[profile.thin]
+inherits = "release"
+codegen-units = 16
+lto = "thin"
+
 [profile.dev]
 debug = 1
