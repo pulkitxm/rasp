@@ -93,25 +93,21 @@ impl Source {
         self.finding(super::ERROR, Severity::Error, span, message.into())
     }
 
-    fn failure(&self, error: crate::Error) -> Finding {
-        Finding {
-            path: self.path.clone(),
-            rule: super::ERROR,
-            severity: Severity::Error,
-            line: error.line,
-            column: error.column,
-            end_line: error.line,
-            end_column: error.column,
-            message: error.message,
-        }
-    }
-
     pub(super) fn parse(&self) -> Result<Tree<'_>, Vec<Finding>> {
         if self.is_json() {
             return self.parse_json(json::terraform);
         }
-        let tokens = lexer::lex(&self.text).map_err(|error| vec![self.failure(error)])?;
-        let body = parser::parse(&self.text, &tokens).map_err(|error| vec![self.failure(error)])?;
+        let (tokens, mut faults) = lexer::scan(&self.text);
+        let (body, more) = parser::parse_all(&self.text, &tokens);
+        faults.extend(more);
+        if !faults.is_empty() {
+            faults.sort_by_key(|fault| fault.span.start);
+            faults.dedup_by_key(|fault| fault.span.start);
+            return Err(faults
+                .into_iter()
+                .map(|fault| self.error(fault.span, fault.message))
+                .collect());
+        }
         Ok(Tree {
             body,
             comments: annotation::comments(&self.text, &tokens),

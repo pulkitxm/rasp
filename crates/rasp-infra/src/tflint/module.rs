@@ -14,7 +14,7 @@ use crate::hcl::ast::{Attribute, Block, Expr, ExprKind, Item, Part};
 use crate::hcl::{lexer, parser};
 use crate::text::Span;
 
-const MAX_CALLS: usize = 32;
+const MAX_CALLS: usize = 10;
 const MAX_INSTANCES: u32 = 100;
 const MAX_CHILDREN: usize = 8;
 
@@ -674,16 +674,17 @@ impl Calls<'_> {
         scope: &Scope<'m, 'a>,
     ) -> Vec<Finding> {
         let mut findings = Vec::new();
-        if self.active.len() > MAX_CALLS {
-            return findings;
-        }
         let last: HashMap<&str, &Unit<'m, 'a>> = module
             .all("module")
             .map(|unit| (unit.label(0), unit))
             .collect();
-        for unit in module.all("module") {
-            if let Some(target) = last.get(unit.label(0)) {
-                self.call(module, unit, target, scope, &mut findings);
+        let mut units: Vec<_> = module.all("module").collect();
+        units.sort_by_key(|unit| unit.label(0));
+        for unit in units {
+            if let Some(target) = last.get(unit.label(0))
+                && !self.call(module, unit, target, scope, &mut findings)
+            {
+                break;
             }
         }
         findings
@@ -696,20 +697,20 @@ impl Calls<'_> {
         target: &Unit<'m, 'a>,
         scope: &Scope<'m, 'a>,
         findings: &mut Vec<Finding>,
-    ) {
+    ) -> bool {
         let Some((file, attribute)) = target.get("source") else {
             findings.push(module.error(
                 target.file,
                 module.span(target.file, target.block),
                 "this module has no `source`",
             ));
-            return;
+            return true;
         };
         let mut evaluator = Evaluator::new(Some(scope));
         let source = evaluator.eval_in(file, &attribute.value);
         let Some(source) = source else {
             report(module, evaluator, findings);
-            return;
+            return true;
         };
         let Some(source) = source.text() else {
             if !matches!(source, Value::Unknown(_)) {
@@ -719,27 +720,29 @@ impl Calls<'_> {
                     "the `source` of a module must be a string",
                 ));
             }
-            return;
+            return true;
         };
         let local = source.starts_with("./") || source.starts_with("../");
         if !local || !self.follow {
-            return;
+            return true;
         }
         let Some(dir) = self.active.last().map(|dir| normal(&dir.join(&source))) else {
-            return;
+            return true;
         };
-        if !self.root.join(&dir).is_dir() || self.active.contains(&dir) {
+        let deep = self.active.len() > MAX_CALLS;
+        if deep || !self.root.join(&dir).is_dir() {
             findings.push(module.error(
                 target.file,
                 module.span(target.file, target.block),
                 format!("the module directory `{source}` cannot be used"),
             ));
-            return;
+            return !deep;
         }
         let path = format!("{}/{source}", scope.module);
         if let Err(found) = self.child((dir, path), module, unit, scope, findings) {
             findings.extend(found);
         }
+        true
     }
 
     fn child<'m, 'a>(

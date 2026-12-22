@@ -1,5 +1,5 @@
 use crate::Error;
-use crate::text::{Span, error};
+use crate::text::{Fault, Span, error};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -45,6 +45,7 @@ pub enum Kind {
     GreaterEqual,
     And,
     Or,
+    Invalid,
     End,
 }
 
@@ -79,8 +80,8 @@ pub struct Token {
 #[derive(Debug, Clone, Copy)]
 enum Mode<'a> {
     Code { braces: usize },
-    Quoted { open: usize },
-    Heredoc { marker: &'a str, open: usize },
+    Quoted,
+    Heredoc { marker: &'a str },
     Bare,
 }
 
@@ -118,33 +119,99 @@ struct Lexer<'a> {
     offset: usize,
     tokens: Vec<Token>,
     modes: Vec<Mode<'a>>,
+    faults: Vec<Fault>,
+    seen: [usize; 4],
 }
 
 pub fn lex(source: &str) -> Result<Vec<Token>, Error> {
+    let (tokens, faults) = scan(source);
+    first(source, &faults).map_or(Ok(tokens), Err)
+}
+
+pub(crate) fn first(source: &str, faults: &[Fault]) -> Option<Error> {
+    faults
+        .iter()
+        .min_by_key(|fault| fault.span.start)
+        .map(|fault| error(source, fault.span.start, fault.message.clone()))
+}
+
+pub(crate) fn scan(source: &str) -> (Vec<Token>, Vec<Fault>) {
     let offset = if source.starts_with('\u{feff}') {
         '\u{feff}'.len_utf8()
     } else {
         0
     };
-    let mut lexer = Lexer {
-        source,
-        offset,
-        tokens: Vec::with_capacity(source.len() >> 2),
-        modes: vec![Mode::Code { braces: 0 }],
-    };
-    lexer.run()?;
-    Ok(lexer.tokens)
+    run(source, offset, Mode::Code { braces: 0 })
 }
 
 pub fn lex_template(source: &str, span: Span) -> Result<Vec<Token>, Error> {
+    let source = source.get(..span.end).unwrap_or(source);
+    let (tokens, faults) = run(source, span.start, Mode::Bare);
+    first(source, &faults).map_or(Ok(tokens), Err)
+}
+
+fn run(source: &str, offset: usize, mode: Mode<'_>) -> (Vec<Token>, Vec<Fault>) {
     let mut lexer = Lexer {
-        source: source.get(..span.end).unwrap_or(source),
-        offset: span.start,
-        tokens: Vec::new(),
-        modes: vec![Mode::Bare],
+        source,
+        offset,
+        tokens: Vec::with_capacity((source.len() - offset) >> 2),
+        modes: vec![mode],
+        faults: Vec::new(),
+        seen: [0; 4],
     };
-    lexer.run()?;
-    Ok(lexer.tokens)
+    lexer.run();
+    (lexer.tokens, lexer.faults)
+}
+
+pub(crate) fn escapes(source: &str, span: Span) -> Vec<Fault> {
+    let text = span.text(source);
+    let mut faults = Vec::new();
+    let mut rest = text;
+    while let Some(at) = rest.find('\\') {
+        let tail = rest.get(at + 1..).unwrap_or_default();
+        let start = span.end - tail.len() - 1;
+        let (length, message) = escape(tail);
+        if let Some(message) = message {
+            faults.push(Fault {
+                span: Span::new(start, start + 1 + length),
+                message,
+            });
+        }
+        rest = tail.get(length..).unwrap_or_default();
+    }
+    faults
+}
+
+fn escape(tail: &str) -> (usize, Option<String>) {
+    let digits = match tail.chars().next() {
+        Some('n' | 'r' | 't' | '"' | '\\') => return (1, None),
+        Some('u') => 4,
+        Some('U') => 8,
+        Some(character) => {
+            return (
+                character.len_utf8(),
+                Some("this escape sequence is not known".to_owned()),
+            );
+        }
+        None => return (0, Some("this escape sequence is not complete".to_owned())),
+    };
+    let hex: usize = tail
+        .bytes()
+        .skip(1)
+        .take(digits)
+        .take_while(u8::is_ascii_hexdigit)
+        .count();
+    if hex < digits {
+        let message = format!("this escape sequence needs {digits} hexadecimal digits");
+        return (hex + 1, Some(message));
+    }
+    let valid = tail
+        .get(1..=digits)
+        .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+        .and_then(char::from_u32)
+        .is_some();
+    let message = (!valid).then(|| "this escape sequence is not a character".to_owned());
+    (digits + 1, message)
 }
 
 fn is_ident_start(character: char) -> bool {
@@ -169,43 +236,31 @@ impl<'a> Lexer<'a> {
         });
     }
 
-    fn error(&self, offset: usize, message: impl Into<String>) -> Error {
-        error(self.source, offset, message)
+    fn fault(&mut self, at: usize, length: usize, message: impl Into<String>) {
+        self.faults.push(Fault {
+            span: Span::new(at, at + length),
+            message: message.into(),
+        });
     }
 
-    fn run(&mut self) -> Result<(), Error> {
+    fn run(&mut self) {
         while !self.rest().is_empty() {
             match self.modes.last().copied() {
-                Some(Mode::Quoted { open }) => self.quoted(open)?,
-                Some(Mode::Heredoc { marker, open }) => self.heredoc(marker, open)?,
+                Some(Mode::Quoted) => self.quoted(),
+                Some(Mode::Heredoc { marker }) => self.heredoc(marker),
                 Some(Mode::Bare) => self.bare(),
-                Some(Mode::Code { .. }) | None => self.code()?,
-            }
-        }
-        for mode in self.modes.iter().rev() {
-            match mode {
-                Mode::Quoted { open } => {
-                    return Err(self.error(*open, "this string has no closing quote"));
-                }
-                Mode::Heredoc { open, marker } => {
-                    return Err(self.error(
-                        *open,
-                        format!("this heredoc has no closing `{marker}` on a line of its own"),
-                    ));
-                }
-                Mode::Code { .. } | Mode::Bare => {}
+                Some(Mode::Code { .. }) | None => self.code(),
             }
         }
         self.push(Kind::End, 0);
-        Ok(())
     }
 
-    fn code(&mut self) -> Result<(), Error> {
+    fn code(&mut self) {
         let rest = self.rest();
         let blank = rest.len() - rest.trim_start_matches([' ', '\t']).len();
         if blank > 0 {
             self.offset += blank;
-            return Ok(());
+            return;
         }
         let newline = if rest.starts_with('\n') {
             1
@@ -216,86 +271,99 @@ impl<'a> Lexer<'a> {
         };
         if newline > 0 {
             self.push(Kind::Newline, newline);
-            return Ok(());
+            return;
         }
         if rest.starts_with('#') || rest.starts_with("//") {
             let length = rest.find('\n').unwrap_or(rest.len());
             let text = rest.get(..length).unwrap_or(rest);
             let length = text.strip_suffix('\r').unwrap_or(text).len();
             self.push(Kind::LineComment, length);
-            return Ok(());
+            return;
         }
-        if let Some(body) = rest.strip_prefix("/*") {
-            let Some(length) = body.find("*/") else {
-                return Err(self.error(self.offset, "this comment has no closing `*/`"));
-            };
+        let comment = rest.strip_prefix("/*").and_then(|body| body.find("*/"));
+        if let Some(length) = comment {
             self.push(Kind::BlockComment, length + 4);
-            return Ok(());
+            return;
         }
         let Some(first) = rest.chars().next() else {
-            return Ok(());
+            return;
         };
         if is_ident_start(first) {
             let length = rest
                 .find(|character| !is_ident_continue(character))
                 .unwrap_or(rest.len());
             self.push(Kind::Ident, length);
-            return Ok(());
+            return;
         }
         if first.is_ascii_digit() {
-            return self.number();
+            self.number();
+            return;
         }
         if first == '"' {
-            let open = self.offset;
             self.push(Kind::OpenQuote, 1);
-            self.modes.push(Mode::Quoted { open });
-            return Ok(());
+            self.modes.push(Mode::Quoted);
+            return;
         }
         if self.open_heredoc() || self.brace(rest) {
-            return Ok(());
+            return;
         }
         for (text, kind) in OPERATORS {
             if rest.starts_with(text) {
                 self.push(*kind, text.len());
-                return Ok(());
+                return;
             }
         }
-        Err(self.error(
-            self.offset,
-            format!("the character {first:?} has no meaning here"),
-        ))
+        self.invalid(first);
     }
 
-    fn number(&mut self) -> Result<(), Error> {
+    fn invalid(&mut self, character: char) {
+        let group = match character {
+            '\'' => 0,
+            '`' => 1,
+            ';' => 2,
+            '&' | '|' | '^' | '~' => 3,
+            _ => usize::MAX,
+        };
+        let seen = self.seen.get_mut(group).map_or(0, |seen| {
+            *seen += 1;
+            *seen
+        });
+        let known = match group {
+            0 | 1 => !matches!(seen, 1 | 3),
+            2 => seen > 1,
+            _ => seen > 4,
+        };
+        if !known {
+            self.fault(
+                self.offset,
+                character.len_utf8(),
+                format!("the character {character:?} has no meaning here"),
+            );
+        }
+        self.push(Kind::Invalid, character.len_utf8());
+    }
+
+    fn number(&mut self) {
         let bytes = self.rest().as_bytes();
         let digits = |from: usize| {
             bytes
                 .iter()
                 .skip(from)
-                .take_while(|byte| byte.is_ascii_digit())
-                .count()
+                .take_while(|byte| matches!(byte, b'0'..=b'9' | b'.'))
+                .enumerate()
+                .filter(|(_, byte)| **byte != b'.')
+                .last()
+                .map_or(0, |(index, _)| index + 1)
         };
         let mut length = digits(0);
-        let mut points = 0;
-        while bytes.get(length) == Some(&b'.') && digits(length + 1) > 0 {
-            length += 1 + digits(length + 1);
-            points += 1;
-        }
-        if points > 1 {
-            return Err(self.error(self.offset, "a number has at most one decimal point"));
-        }
         if matches!(bytes.get(length), Some(b'e' | b'E')) {
             let sign = usize::from(matches!(bytes.get(length + 1), Some(b'+' | b'-')));
-            let exponent = digits(length + 1 + sign);
-            if exponent > 0 {
-                length += 1 + sign + exponent;
-                if bytes.get(length) == Some(&b'.') && digits(length + 1) > 0 {
-                    return Err(self.error(self.offset, "an exponent has no decimal point"));
-                }
+            let start = length + 1 + sign;
+            if bytes.get(start).is_some_and(u8::is_ascii_digit) {
+                length = start + digits(start);
             }
         }
         self.push(Kind::Number, length);
-        Ok(())
     }
 
     fn open_heredoc(&mut self) -> bool {
@@ -315,9 +383,8 @@ impl<'a> Lexer<'a> {
         let Some(body) = tail.strip_prefix('\n') else {
             return false;
         };
-        let open = self.offset;
         self.push(Kind::OpenHeredoc, rest.len() - body.len());
-        self.modes.push(Mode::Heredoc { marker, open });
+        self.modes.push(Mode::Heredoc { marker });
         true
     }
 
@@ -335,6 +402,8 @@ impl<'a> Lexer<'a> {
         } else if rest.starts_with('}') {
             *braces = braces.saturating_sub(1);
             self.push(Kind::CloseBrace, 1);
+        } else if rest.starts_with("~}") {
+            self.push(Kind::TemplateEnd, 2);
         } else {
             return false;
         }
@@ -356,35 +425,44 @@ impl<'a> Lexer<'a> {
         true
     }
 
-    fn quoted(&mut self, open: usize) -> Result<(), Error> {
+    fn quoted(&mut self) {
         let rest = self.rest();
         if rest.starts_with('"') {
             self.push(Kind::CloseQuote, 1);
             _ = self.modes.pop();
-            return Ok(());
+            return;
         }
         if self.sequence() {
-            return Ok(());
+            return;
         }
         let bytes = rest.as_bytes();
         let mut length = 0;
         loop {
-            let tail = bytes.get(length..).unwrap_or_default();
-            match tail {
-                [] => return Err(self.error(open, "this string has no closing quote")),
-                [b'\n', ..] => {
-                    return Err(
-                        self.error(open, "a quoted string must end on the line where it starts")
-                    );
-                }
+            match bytes.get(length..).unwrap_or_default() {
+                [] | [b'"', ..] | [b'$' | b'%', b'{', ..] => break,
                 [b'$', b'$', b'{', ..] | [b'%', b'%', b'{', ..] => length += 3,
-                [b'"', ..] | [b'$' | b'%', b'{', ..] => break,
-                [b'\\', ..] => length += self.escape(length)?,
+                [b'\\', b'"' | b'\\', ..] => length += 2,
+                [b'\n' | b'\r', ..] => {
+                    let ends = bytes
+                        .iter()
+                        .skip(length)
+                        .take_while(|byte| matches!(byte, b'\n' | b'\r'))
+                        .count();
+                    self.line_end(length, ends);
+                    length += ends;
+                }
                 _ => length += 1,
             }
         }
         self.push(Kind::Literal, length);
-        Ok(())
+    }
+
+    fn line_end(&mut self, at: usize, length: usize) {
+        self.fault(
+            self.offset + at,
+            length,
+            "a quoted string must end on the line where it starts",
+        );
     }
 
     fn bare(&mut self) {
@@ -403,28 +481,7 @@ impl<'a> Lexer<'a> {
         self.push(Kind::Literal, length);
     }
 
-    fn escape(&self, at: usize) -> Result<usize, Error> {
-        let tail = self.rest().as_bytes().get(at + 1..).unwrap_or_default();
-        let digits = match tail.first() {
-            Some(b'n' | b'r' | b't' | b'"' | b'\\') => return Ok(2),
-            Some(b'u') => 4,
-            Some(b'U') => 8,
-            _ => return Err(self.error(self.offset + at, "this escape sequence is not known")),
-        };
-        let valid = tail
-            .get(1..=digits)
-            .is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit));
-        if valid {
-            Ok(digits + 2)
-        } else {
-            Err(self.error(
-                self.offset + at,
-                format!("this escape sequence needs {digits} hexadecimal digits"),
-            ))
-        }
-    }
-
-    fn heredoc(&mut self, marker: &str, open: usize) -> Result<(), Error> {
+    fn heredoc(&mut self, marker: &str) {
         let line_start = self
             .source
             .get(..self.offset)
@@ -432,10 +489,10 @@ impl<'a> Lexer<'a> {
         if line_start && let Some(length) = closing(self.rest(), marker) {
             self.push(Kind::CloseHeredoc, length);
             _ = self.modes.pop();
-            return Ok(());
+            return;
         }
         if self.sequence() {
-            return Ok(());
+            return;
         }
         let rest = self.rest();
         let bytes = rest.as_bytes();
@@ -443,14 +500,8 @@ impl<'a> Lexer<'a> {
         loop {
             let tail = bytes.get(length..).unwrap_or_default();
             match tail {
-                [] => {
-                    return Err(self.error(
-                        open,
-                        format!("this heredoc has no closing `{marker}` on a line of its own"),
-                    ));
-                }
                 [b'$', b'$', b'{', ..] | [b'%', b'%', b'{', ..] => length += 3,
-                [b'$' | b'%', b'{', ..] => break,
+                [] | [b'$' | b'%', b'{', ..] => break,
                 [b'\n', ..] => {
                     length += 1;
                     if rest
@@ -464,7 +515,6 @@ impl<'a> Lexer<'a> {
             }
         }
         self.push(Kind::Literal, length);
-        Ok(())
     }
 }
 

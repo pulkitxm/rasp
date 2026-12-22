@@ -6,6 +6,12 @@ pub struct Span {
     pub end: usize,
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct Fault {
+    pub(crate) span: Span,
+    pub(crate) message: String,
+}
+
 impl Span {
     #[must_use]
     pub const fn new(start: usize, end: usize) -> Self {

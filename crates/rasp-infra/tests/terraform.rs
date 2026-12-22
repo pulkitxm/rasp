@@ -120,10 +120,10 @@ fn keeps_line_endings() {
 #[test]
 fn reports_the_place_of_a_syntax_error() {
     assert_eq!(rejected("a = 1\nb = \n"), Some((2, 5)));
-    assert_eq!(rejected("resource \"x\" \"y\" {\n"), Some((2, 1)));
+    assert_eq!(rejected("resource \"x\" \"y\" {\n"), Some((1, 18)));
     assert_eq!(rejected("a = 1\na = 2\n"), Some((2, 1)));
     assert_eq!(rejected("a = 'x'\n"), Some((1, 5)));
-    assert_eq!(rejected("a = <<EOT\nx\n"), Some((1, 5)));
+    assert_eq!(rejected("a = <<EOT\nx\n"), Some((3, 1)));
     assert_eq!(rejected("a = \"\\q\"\n"), Some((1, 6)));
 }
 

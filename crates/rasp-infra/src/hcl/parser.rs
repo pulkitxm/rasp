@@ -4,14 +4,21 @@ use super::ast::{
     Attribute, Block, Body, Call, Expr, ExprKind, For, Item, Label, Name, Operator, Part, Step,
     Template,
 };
-use super::lexer::{Kind, Token};
+use super::lexer::{Kind, Token, escapes, first};
 use crate::Error;
-use crate::text::{Span, error};
+use crate::text::{Fault, Span};
 
 const MAX_DEPTH: usize = 128;
 const MAX_OPERATORS: usize = 1000;
 
-type Result<T> = std::result::Result<T, Error>;
+struct Failed;
+
+type Result<T> = std::result::Result<T, Failed>;
+
+struct Stop<'a> {
+    word: Name<'a>,
+    span: Span,
+}
 
 struct Parser<'a, 't> {
     source: &'a str,
@@ -19,26 +26,50 @@ struct Parser<'a, 't> {
     at: usize,
     multiline: Vec<bool>,
     depth: usize,
+    faults: Vec<Fault>,
+    recovering: bool,
 }
 
-pub fn parse<'a>(source: &'a str, tokens: &[Token]) -> Result<Body<'a>> {
-    Parser::new(source, tokens).body(Kind::End)
+pub fn parse<'a>(source: &'a str, tokens: &[Token]) -> std::result::Result<Body<'a>, Error> {
+    let (body, faults) = parse_all(source, tokens);
+    first(source, &faults).map_or(Ok(body), Err)
 }
 
-pub fn parse_template<'a>(source: &'a str, tokens: &[Token]) -> Result<Vec<Part<'a>>> {
+pub(crate) fn parse_all<'a>(source: &'a str, tokens: &[Token]) -> (Body<'a>, Vec<Fault>) {
     let mut parser = Parser::new(source, tokens);
-    let (parts, stop) = parser.parts()?;
-    if stop.is_some() || parser.current().kind != Kind::End {
-        return Err(parser.wanted("the end of the string"));
+    let body = parser.body(None).unwrap_or_else(|Failed| Body {
+        items: Vec::new(),
+        end: source.len(),
+    });
+    (body, parser.faults)
+}
+
+pub fn parse_template<'a>(
+    source: &'a str,
+    tokens: &[Token],
+) -> std::result::Result<Vec<Part<'a>>, Error> {
+    let mut parser = Parser::new(source, tokens);
+    let parts = parser.whole_parts(false);
+    if parser.current().kind != Kind::End {
+        _ = parser.wanted("the end of the string");
     }
-    Ok(parts)
+    first(source, &parser.faults).map_or(Ok(parts), Err)
 }
 
-pub fn parse_expression<'a>(source: &'a str, tokens: &[Token]) -> Result<Expr<'a>> {
+pub fn parse_expression<'a>(
+    source: &'a str,
+    tokens: &[Token],
+) -> std::result::Result<Expr<'a>, Error> {
     let mut parser = Parser::new(source, tokens);
-    let value = parser.expression()?;
-    _ = parser.expect(Kind::End, "the end of the value")?;
-    Ok(value)
+    let value = parser.expression();
+    if value.is_ok() {
+        _ = parser.expect(Kind::End, "the end of the value");
+    }
+    match (first(source, &parser.faults), value) {
+        (None, Ok(value)) => Ok(value),
+        (Some(error), _) => Err(error),
+        (None, Err(Failed)) => Err(crate::text::error(source, 0, "this value is not valid")),
+    }
 }
 
 const fn operator(kind: Kind) -> Option<(u8, Operator)> {
@@ -68,6 +99,8 @@ impl<'a, 't> Parser<'a, 't> {
             at: 0,
             multiline: vec![false],
             depth: 0,
+            faults: Vec::new(),
+            recovering: false,
         }
     }
 
@@ -94,6 +127,16 @@ impl<'a, 't> Parser<'a, 't> {
         })
     }
 
+    fn current_span(&self) -> Span {
+        let token = self.current();
+        let comment = self
+            .at
+            .checked_sub(1)
+            .and_then(|at| self.tokens.get(at))
+            .filter(|before| token.kind == Kind::Newline && before.kind == Kind::LineComment);
+        comment.map_or(token.span, |comment| comment.span.to(token.span))
+    }
+
     fn next(&mut self) -> Token {
         let token = self.peek();
         self.at += 1;
@@ -112,7 +155,7 @@ impl<'a, 't> Parser<'a, 't> {
         self.eat(kind).ok_or_else(|| self.wanted(wanted))
     }
 
-    fn wanted(&self, wanted: &str) -> Error {
+    fn found(&self, wanted: &str) -> String {
         let token = self.current();
         let found = match token.kind {
             Kind::End => "the end of the file".to_owned(),
@@ -123,11 +166,66 @@ impl<'a, 't> Parser<'a, 't> {
                 format!("`{line}`")
             }
         };
-        self.error(token.span, format!("expected {wanted}, found {found}"))
+        format!("expected {wanted}, found {found}")
     }
 
-    fn error(&self, span: Span, message: impl Into<String>) -> Error {
-        error(self.source, span.start, message)
+    fn wanted(&mut self, wanted: &str) -> Failed {
+        let message = self.found(wanted);
+        self.fail(self.current_span(), message)
+    }
+
+    fn report(&mut self, span: Span, message: impl Into<String>) {
+        self.faults.push(Fault {
+            span,
+            message: message.into(),
+        });
+    }
+
+    fn fail(&mut self, span: Span, message: impl Into<String>) -> Failed {
+        if !self.recovering {
+            self.report(span, message);
+        }
+        self.recovering = true;
+        Failed
+    }
+
+    fn fail_always(&mut self, span: Span, message: impl Into<String>) -> Failed {
+        self.recovering = false;
+        self.fail(span, message)
+    }
+
+    fn unclosed(&mut self, open: Span, wanted: &str) -> Failed {
+        if self.current().kind == Kind::End {
+            let text = open.text(self.source);
+            return self.fail(open, format!("`{text}` is never closed"));
+        }
+        self.wanted(wanted)
+    }
+
+    fn recover(&mut self, end: Kind) -> Token {
+        let mut depth = 0_usize;
+        loop {
+            let token = self.current();
+            if token.kind == Kind::End {
+                return token;
+            }
+            self.at += 1;
+            if depth == 0 && token.kind == end {
+                return token;
+            }
+            if token.kind.opens() {
+                depth += 1;
+            } else if token.kind.closes() {
+                depth = depth.saturating_sub(1);
+            }
+        }
+    }
+
+    fn closed<T>(&mut self, end: Kind, result: Result<T>) -> Result<T> {
+        if result.is_err() {
+            _ = self.recover(end);
+        }
+        result
     }
 
     fn name(&self, token: Token) -> Name<'a> {
@@ -156,7 +254,7 @@ impl<'a, 't> Parser<'a, 't> {
     ) -> Result<T> {
         if self.depth >= MAX_DEPTH {
             let token = self.current();
-            return Err(self.error(token.span, "the code is nested too deeply"));
+            return Err(self.fail(token.span, "the code is nested too deeply"));
         }
         self.depth += 1;
         self.multiline.push(multiline);
@@ -170,22 +268,43 @@ impl<'a, 't> Parser<'a, 't> {
         while self.eat(Kind::Newline).is_some() {}
     }
 
-    fn body(&mut self, end: Kind) -> Result<Body<'a>> {
+    fn body(&mut self, open: Option<Span>) -> Result<Body<'a>> {
+        let end = if open.is_some() {
+            Kind::CloseBrace
+        } else {
+            Kind::End
+        };
         let mut items = Vec::new();
         let mut names = HashSet::new();
         loop {
             self.skip_newlines();
-            if let Some(token) = self.eat(end) {
-                self.at -= 1;
+            let token = self.peek();
+            if token.kind != end && token.kind != Kind::Ident {
+                if let (Kind::End, Some(open)) = (token.kind, open) {
+                    return Err(self.unclosed(open, "`}`"));
+                }
+                _ = self.wanted("an argument or a block");
+                self.at += 1;
+                if open.is_some() {
+                    self.leave_block();
+                } else {
+                    _ = self.recover(end);
+                }
+            }
+            if token.kind != Kind::Ident {
                 return Ok(Body {
                     items,
-                    end: token.span.start,
+                    end: self.current().span.start,
                 });
             }
-            let item = self.item(&mut names)?;
+            let Ok(item) = self.item(&mut names) else {
+                _ = self.recover(Kind::Newline);
+                continue;
+            };
             items.push(item);
             if !matches!(self.peek().kind, Kind::Newline | Kind::End) {
-                return Err(self.wanted("a new line"));
+                _ = self.wanted("a new line");
+                _ = self.recover(Kind::Newline);
             }
         }
     }
@@ -196,17 +315,20 @@ impl<'a, 't> Parser<'a, 't> {
         match self.peek().kind {
             Kind::Assign => self.attribute(name, names).map(Item::Attribute),
             Kind::OpenBrace | Kind::Ident | Kind::OpenQuote => self.block(name).map(Item::Block),
-            _ => Err(self.wanted("`=` or `{`")),
+            _ => {
+                let message = self.found("`=` or `{`");
+                Err(self.fail_always(name.span, message))
+            }
         }
     }
 
     fn attribute(&mut self, name: Name<'a>, names: &mut HashSet<&'a str>) -> Result<Attribute<'a>> {
         _ = self.expect(Kind::Assign, "`=`")?;
         if !names.insert(name.text) {
-            return Err(self.error(
+            self.report(
                 name.span,
                 format!("the argument `{}` is set more than once", name.text),
-            ));
+            );
         }
         let value = self.expression()?;
         Ok(Attribute { name, value })
@@ -225,25 +347,41 @@ impl<'a, 't> Parser<'a, 't> {
             }
             Kind::OpenQuote => {
                 self.at += 1;
-                let literal = self.current();
                 let mut text = "";
-                if literal.kind == Kind::Literal {
+                loop {
+                    let part = self.current();
                     self.at += 1;
-                    text = literal.span.text(self.source);
+                    match part.kind {
+                        Kind::Literal => {
+                            self.check_escapes(part.span);
+                            text = part.span.text(self.source);
+                        }
+                        Kind::CloseQuote => {
+                            return Ok(Some(Label {
+                                text,
+                                span: token.span.to(part.span),
+                                quoted: true,
+                            }));
+                        }
+                        Kind::End => {
+                            self.at -= 1;
+                            self.recovering &= text.contains('\n');
+                            return Err(self.fail(part.span, "this block label is never closed"));
+                        }
+                        _ => {
+                            _ = self.fail_always(part.span, "a block label must be a plain string");
+                            _ = self.recover(Kind::TemplateEnd);
+                        }
+                    }
                 }
-                let close = self.current();
-                if close.kind != Kind::CloseQuote {
-                    return Err(self.error(close.span, "a block label must be a plain string"));
-                }
-                self.at += 1;
-                Ok(Some(Label {
-                    text,
-                    span: token.span.to(close.span),
-                    quoted: true,
-                }))
             }
             _ => Ok(None),
         }
+    }
+
+    fn check_escapes(&mut self, span: Span) {
+        self.recovering |= span.text(self.source).contains('\n');
+        self.faults.extend(escapes(self.source, span));
     }
 
     fn block(&mut self, name: Name<'a>) -> Result<Block<'a>> {
@@ -251,8 +389,13 @@ impl<'a, 't> Parser<'a, 't> {
         while let Some(label) = self.label()? {
             labels.push(label);
         }
+        let next = self.peek();
+        if matches!(next.kind, Kind::Assign | Kind::Newline) {
+            let message = self.found("`{`");
+            return Err(self.fail_always(next.span, message));
+        }
         let open = self.expect(Kind::OpenBrace, "`{`")?.span;
-        let body = self.nested(false, Self::block_body)?;
+        let body = self.nested(false, |parser| parser.block_body(open))?;
         let close = self.expect(Kind::CloseBrace, "`}`")?.span;
         Ok(Block {
             name,
@@ -263,36 +406,74 @@ impl<'a, 't> Parser<'a, 't> {
         })
     }
 
-    fn block_body(&mut self) -> Result<Body<'a>> {
-        let first = self.peek();
-        if matches!(first.kind, Kind::Newline | Kind::CloseBrace) {
-            return self.body(Kind::CloseBrace);
+    fn block_body(&mut self, open: Span) -> Result<Body<'a>> {
+        if matches!(
+            self.peek().kind,
+            Kind::Newline | Kind::CloseBrace | Kind::End
+        ) {
+            return self.body(Some(open));
         }
-        let token = self.expect(Kind::Ident, "an argument, `}` or a new line")?;
-        let name = self.name(token);
-        if self.peek().kind != Kind::Assign {
-            return Err(self.wanted("`=`, because a block on one line holds one argument"));
-        }
-        let attribute = self.attribute(name, &mut HashSet::new())?;
-        let close = self.peek();
-        if close.kind != Kind::CloseBrace {
-            return Err(self.wanted("`}` on the same line"));
+        let mut items = Vec::new();
+        if let Ok(attribute) = self.single() {
+            items.push(Item::Attribute(attribute));
+            let close = self.peek();
+            if matches!(close.kind, Kind::Comma | Kind::Newline) {
+                let message = self.found("`}` on the same line");
+                _ = self.fail_always(close.span, message);
+                self.leave_block();
+            } else if close.kind != Kind::CloseBrace {
+                _ = self.unclosed(open, "`}` on the same line");
+                self.leave_block();
+            }
+        } else {
+            _ = self.recover(Kind::Newline);
+            self.leave_block();
         }
         Ok(Body {
-            items: vec![Item::Attribute(attribute)],
-            end: close.span.start,
+            items,
+            end: self.current().span.start,
         })
+    }
+
+    fn leave_block(&mut self) {
+        if self.recover(Kind::CloseBrace).kind == Kind::CloseBrace {
+            self.at -= 1;
+        }
+    }
+
+    fn single(&mut self) -> Result<Attribute<'a>> {
+        let token = self.peek();
+        if token.kind != Kind::Ident {
+            let message = self.found("an argument, `}` or a new line");
+            return Err(self.fail_always(token.span, message));
+        }
+        self.at += 1;
+        let name = self.name(token);
+        if self.peek().kind != Kind::Assign {
+            let message = self.found("`=`, because a block on one line holds one argument");
+            return Err(self.fail_always(name.span, message));
+        }
+        self.attribute(name, &mut HashSet::new())
     }
 
     fn expression(&mut self) -> Result<Expr<'a>> {
         if self.depth >= MAX_DEPTH {
             let token = self.current();
-            return Err(self.error(token.span, "the code is nested too deeply"));
+            return Err(self.fail(token.span, "the code is nested too deeply"));
         }
         self.depth += 1;
-        let result = self.conditional();
+        let result = self.checked(Self::conditional);
         self.depth -= 1;
         result
+    }
+
+    fn checked<T>(&mut self, parse: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        let before = self.faults.len();
+        let result = parse(self)?;
+        if self.recovering && self.faults.len() > before {
+            return Err(Failed);
+        }
+        Ok(result)
     }
 
     fn conditional(&mut self) -> Result<Expr<'a>> {
@@ -301,7 +482,11 @@ impl<'a, 't> Parser<'a, 't> {
             return Ok(condition);
         }
         let then = self.expression()?;
-        _ = self.expect(Kind::Colon, "`:`")?;
+        if self.eat(Kind::Colon).is_none() {
+            let message = self.found("`:`");
+            self.report(self.current_span(), message);
+            return Ok(then);
+        }
         let otherwise = self.expression()?;
         Ok(Expr {
             span: condition.span.to(otherwise.span),
@@ -310,7 +495,7 @@ impl<'a, 't> Parser<'a, 't> {
     }
 
     fn binary(&mut self, lowest: u8) -> Result<Expr<'a>> {
-        let mut left = self.unary()?;
+        let mut left = self.checked(Self::unary)?;
         let mut operators = 0;
         while let Some((precedence, operator)) = operator(self.peek().kind) {
             if precedence < lowest {
@@ -318,7 +503,7 @@ impl<'a, 't> Parser<'a, 't> {
             }
             operators += 1;
             if operators > MAX_OPERATORS {
-                return Err(self.error(left.span, "this expression has too many operators"));
+                return Err(self.fail(left.span, "this expression has too many operators"));
             }
             self.at += 1;
             let right = self.binary(precedence + 1)?;
@@ -349,12 +534,15 @@ impl<'a, 't> Parser<'a, 't> {
     fn postfix(&mut self) -> Result<Expr<'a>> {
         let mut base = self.term()?;
         let mut steps = 0;
-        let mut splat = false;
+        let mut splat = None;
         loop {
             let (step, end) = match self.peek().kind {
                 Kind::Dot => {
                     self.at += 1;
-                    self.dot_step()?
+                    match self.dot_step(splat)? {
+                        Some(step) => step,
+                        None => continue,
+                    }
                 }
                 Kind::OpenBracket => {
                     self.at += 1;
@@ -363,16 +551,13 @@ impl<'a, 't> Parser<'a, 't> {
                 _ => return Ok(base),
             };
             if matches!(step, Step::AttributeSplat) {
-                if splat {
-                    return Err(self.error(end, "a splat inside a splat is not allowed"));
-                }
-                splat = true;
+                splat = Some(end);
             } else if matches!(step, Step::Index(_) | Step::FullSplat) {
-                splat = false;
+                splat = None;
             }
             steps += 1;
             if steps > MAX_DEPTH {
-                return Err(self.error(base.span, "the code is nested too deeply"));
+                return Err(self.fail(base.span, "the code is nested too deeply"));
             }
             base = Expr {
                 span: base.span.to(end),
@@ -381,25 +566,40 @@ impl<'a, 't> Parser<'a, 't> {
         }
     }
 
-    fn dot_step(&mut self) -> Result<(Step<'a>, Span)> {
+    fn dot_step(&mut self, splat: Option<Span>) -> Result<Option<(Step<'a>, Span)>> {
         let token = self.peek();
-        let step = match token.kind {
-            Kind::Ident => Step::Attribute(self.name(token)),
-            Kind::Star => Step::AttributeSplat,
-            Kind::Number => {
-                let text = token.span.text(self.source);
-                if !text.bytes().all(|byte| byte.is_ascii_digit()) {
-                    return Err(self.error(
-                        token.span,
-                        "write a chain of indexes with brackets, such as `[0][1]`",
-                    ));
-                }
-                Step::LegacyIndex(self.name(token))
+        let chain = token.kind == Kind::Number && token.span.text(self.source).contains('.');
+        let step = match (token.kind, splat) {
+            (Kind::Ident, _) => Step::Attribute(self.name(token)),
+            (Kind::Star, Some(_)) => {
+                return Err(self.fail(token.span, "a splat inside a splat is not allowed"));
             }
-            _ => return Err(self.wanted("an attribute name")),
+            (Kind::Star, None) => Step::AttributeSplat,
+            (Kind::Number, _) if !chain => Step::LegacyIndex(self.name(token)),
+            (Kind::Number, Some(splat)) => {
+                self.report(splat, "write this chain of indexes with brackets");
+                self.at += 1;
+                return Ok(None);
+            }
+            (_, Some(splat)) => {
+                return Err(self.fail(splat, "expected an attribute name after this splat"));
+            }
+            (Kind::Number, None) => {
+                self.report(
+                    token.span,
+                    "write a chain of indexes with brackets, such as `[0][1]`",
+                );
+                self.at += 1;
+                return Ok(None);
+            }
+            _ => {
+                let message = self.found("an attribute name");
+                _ = self.fail_always(token.span, message);
+                return Ok(None);
+            }
         };
         self.at += 1;
-        Ok((step, token.span))
+        Ok(Some((step, token.span)))
     }
 
     fn index_step(&mut self) -> Result<(Step<'a>, Span)> {
@@ -408,34 +608,49 @@ impl<'a, 't> Parser<'a, 't> {
             self.at += 1;
             Step::FullSplat
         } else {
-            Step::Index(Box::new(self.expression()?))
+            let index = self.expression();
+            Step::Index(Box::new(self.closed(Kind::CloseBracket, index)?))
         };
-        let close = self.expect(Kind::CloseBracket, "`]`")?;
-        Ok((step, close.span))
+        if let Some(close) = self.eat(Kind::CloseBracket) {
+            return Ok((step, close.span));
+        }
+        let close = self.recover(Kind::CloseBracket);
+        Err(self.fail(close.span, "expected only one value between the brackets"))
     }
 
     fn term(&mut self) -> Result<Expr<'a>> {
         let token = self.next();
         let text = token.span.text(self.source);
         let kind = match token.kind {
-            Kind::Number => ExprKind::Number(text),
+            Kind::Number => {
+                let (mantissa, exponent) = text.split_once(['e', 'E']).unwrap_or((text, ""));
+                if mantissa.matches('.').count() > 1 || exponent.contains('.') {
+                    self.report(token.span, "a number has at most one decimal point");
+                }
+                ExprKind::Number(text)
+            }
             Kind::Ident => return self.ident(token),
             Kind::OpenQuote | Kind::OpenHeredoc => return self.template(token),
             Kind::OpenParen => {
-                let inner = self.nested(true, |parser| {
-                    let inner = parser.expression()?;
-                    let close = parser.expect(Kind::CloseParen, "`)`")?;
-                    Ok((inner, close))
-                })?;
+                let inner = self.nested(true, Self::paren)?;
                 return Ok(Expr {
                     span: token.span.to(inner.1.span),
                     kind: ExprKind::Paren(Box::new(inner.0)),
                 });
             }
-            Kind::OpenBracket => return self.nested(true, |parser| parser.tuple(token)),
-            Kind::OpenBrace => return self.object(token),
+            Kind::OpenBracket => {
+                let tuple = self.nested(true, |parser| parser.tuple(token));
+                return self.closed(Kind::CloseBracket, tuple);
+            }
+            Kind::OpenBrace => {
+                let object = self.object(token);
+                return self.closed(Kind::CloseBrace, object);
+            }
             _ => {
                 self.at -= 1;
+                if self.recovering {
+                    return Ok(unknown(token.span));
+                }
                 return Err(self.wanted("a value"));
             }
         };
@@ -445,20 +660,52 @@ impl<'a, 't> Parser<'a, 't> {
         })
     }
 
+    fn paren(&mut self) -> Result<(Expr<'a>, Token)> {
+        let before = self.faults.len();
+        let inner = self.expression();
+        self.recovering |= self.faults.len() > before;
+        let inner = self.closed(Kind::CloseParen, inner)?;
+        self.close_paren("`)`").map(|close| (inner, close))
+    }
+
+    fn close_paren(&mut self, wanted: &str) -> Result<Token> {
+        self.eat(Kind::CloseParen).ok_or_else(|| {
+            let message = self.found(wanted);
+            self.fail_always(self.current_span(), message)
+        })
+    }
+
     fn ident(&mut self, token: Token) -> Result<Expr<'a>> {
         let mut name = self.name(token);
         while self.peek().kind == Kind::DoubleColon {
             self.at += 1;
-            let part = self.expect(Kind::Ident, "a function name")?;
-            name.span = name.span.to(part.span);
-            name.text = name.span.text(self.source);
-            if !matches!(self.peek().kind, Kind::DoubleColon | Kind::OpenParen) {
-                return Err(self.wanted("`(`"));
+            for (kinds, wanted) in [
+                ([Kind::Ident, Kind::Ident], "a function name"),
+                ([Kind::DoubleColon, Kind::OpenParen], "`(`"),
+            ] {
+                let part = self.peek();
+                if !kinds.contains(&part.kind) {
+                    let message = self.found(wanted);
+                    let failed = self.fail_always(part.span, message);
+                    self.at += if part.kind == Kind::Ident || wanted == "`(`" {
+                        1
+                    } else {
+                        2
+                    };
+                    _ = self.recover(Kind::CloseParen);
+                    return Err(failed);
+                }
+                if part.kind == Kind::Ident {
+                    self.at += 1;
+                    name.span = name.span.to(part.span);
+                    name.text = name.span.text(self.source);
+                }
             }
         }
         if self.peek().kind == Kind::OpenParen {
             self.at += 1;
-            return self.nested(true, |parser| parser.call(name));
+            let call = self.nested(true, |parser| parser.call(name));
+            return self.closed(Kind::CloseParen, call);
         }
         let kind = match name.text {
             "true" => ExprKind::Bool(true),
@@ -479,13 +726,22 @@ impl<'a, 't> Parser<'a, 't> {
             if let Some(close) = self.eat(Kind::CloseParen) {
                 break close;
             }
+            if self.recovering && self.current().kind == Kind::End {
+                return Err(self.fail_always(name.span, "this function call is never closed"));
+            }
             arguments.push(self.expression()?);
-            if self.eat(Kind::Ellipsis).is_some() {
+            if let Some(ellipsis) = self.eat(Kind::Ellipsis) {
                 expanded = true;
-                break self.expect(Kind::CloseParen, "`)`")?;
+                if let Some(close) = self.eat(Kind::CloseParen) {
+                    break close;
+                }
+                return Err(self.fail(ellipsis.span, "expected `)` after `...`"));
             }
             if self.eat(Kind::Comma).is_none() {
-                break self.expect(Kind::CloseParen, "`,` or `)`")?;
+                if self.peek().kind == Kind::End {
+                    return Err(self.fail_always(name.span, "this function call is never closed"));
+                }
+                break self.close_paren("`,` or `)`")?;
             }
         };
         Ok(Expr {
@@ -509,7 +765,8 @@ impl<'a, 't> Parser<'a, 't> {
             }
             items.push(self.expression()?);
             if self.eat(Kind::Comma).is_none() {
-                break self.expect(Kind::CloseBracket, "`,` or `]`")?;
+                let close = self.eat(Kind::CloseBracket);
+                break close.ok_or_else(|| self.unclosed(open.span, "`,` or `]`"))?;
             }
         };
         Ok(Expr {
@@ -540,7 +797,7 @@ impl<'a, 't> Parser<'a, 't> {
             }
             let key = self.expression()?;
             if !matches!(self.peek().kind, Kind::Assign | Kind::Colon) {
-                return Err(self.wanted("`=` or `:`"));
+                return Err(self.unclosed(open.span, "`=` or `:`"));
             }
             self.at += 1;
             let value = self.expression()?;
@@ -548,7 +805,7 @@ impl<'a, 't> Parser<'a, 't> {
             match self.peek().kind {
                 Kind::Comma | Kind::Newline => self.at += 1,
                 Kind::CloseBrace => {}
-                _ => return Err(self.wanted("`,`, `}` or a new line")),
+                _ => return Err(self.unclosed(open.span, "`,`, `}` or a new line")),
             }
         };
         Ok(Expr {
@@ -578,12 +835,27 @@ impl<'a, 't> Parser<'a, 't> {
         _ = self.expect(Kind::Colon, "`:`")?;
         let mut key = None;
         let mut value = self.expression()?;
-        if object {
-            _ = self.expect(Kind::Arrow, "`=>`")?;
+        let arrow = self.eat(Kind::Arrow).is_some();
+        if arrow != object {
+            self.report(
+                value.span,
+                if object {
+                    "a `for` in braces needs `key => value`"
+                } else {
+                    "a `for` in brackets has no key"
+                },
+            );
+        }
+        if arrow {
             key = Some(value);
             value = self.expression()?;
         }
-        let grouped = object && self.eat(Kind::Ellipsis).is_some();
+        let grouped = self.eat(Kind::Ellipsis);
+        if let Some(ellipsis) = grouped
+            && !object
+        {
+            self.report(ellipsis.span, "a `for` in brackets has no grouping");
+        }
         let condition = if self.keyword("if") {
             Some(self.expression()?)
         } else {
@@ -603,7 +875,7 @@ impl<'a, 't> Parser<'a, 't> {
                 collection,
                 key,
                 value,
-                grouped,
+                grouped: grouped.is_some(),
                 condition,
             })),
         })
@@ -611,107 +883,151 @@ impl<'a, 't> Parser<'a, 't> {
 
     fn template(&mut self, open: Token) -> Result<Expr<'a>> {
         let heredoc = open.kind == Kind::OpenHeredoc;
-        let end = if heredoc {
-            Kind::CloseHeredoc
-        } else {
-            Kind::CloseQuote
-        };
-        let (parts, stop) = self.parts()?;
-        if stop.is_some() || self.current().kind != end {
+        let parts = self.whole_parts(!heredoc);
+        let close = self.current();
+        if close.kind != Kind::End {
+            self.at += 1;
+        } else if !self.recovering {
             return Err(self.wanted("the end of the string"));
         }
-        let close = self.current();
-        self.at += 1;
         Ok(Expr {
             span: open.span.to(close.span),
             kind: ExprKind::Template(Template { heredoc, parts }),
         })
     }
 
-    fn parts(&mut self) -> Result<(Vec<Part<'a>>, Option<Name<'a>>)> {
+    fn whole_parts(&mut self, quoted: bool) -> Vec<Part<'a>> {
+        let start = self.current().span;
+        let mut whole = Vec::new();
+        loop {
+            let (parts, stop) = self.parts(start, quoted);
+            whole.extend(parts);
+            let Some(stop) = stop else {
+                return whole;
+            };
+            let word = stop.word.text;
+            self.report(stop.span, format!("this `{word}` closes nothing"));
+        }
+    }
+
+    fn parts(&mut self, start: Span, quoted: bool) -> (Vec<Part<'a>>, Option<Stop<'a>>) {
         let mut parts = Vec::new();
         loop {
             let token = self.current();
             match token.kind {
                 Kind::Literal => {
                     self.at += 1;
+                    if quoted {
+                        self.check_escapes(token.span);
+                    }
                     parts.push(Part::Literal(self.name(token)));
                 }
                 Kind::Interpolation => {
                     self.at += 1;
-                    let value = self.nested(true, |parser| {
-                        let value = parser.expression()?;
-                        _ = parser.expect(Kind::TemplateEnd, "`}`")?;
-                        Ok(value)
-                    })?;
-                    parts.push(Part::Interpolation(value));
+                    let value = self.nested(true, |parser| parser.interpolation(start));
+                    if let Ok(value) = self.closed(Kind::TemplateEnd, value) {
+                        parts.push(Part::Interpolation(value));
+                    }
                 }
                 Kind::Directive => {
                     self.at += 1;
-                    let part = self.nested(true, Self::directive)?;
-                    match part {
-                        Ok(part) => parts.push(part),
-                        Err(word) => return Ok((parts, Some(word))),
+                    let part =
+                        self.nested(true, |parser| parser.directive(token.span, start, quoted));
+                    match self.closed(Kind::TemplateEnd, part) {
+                        Ok(Ok(part)) => parts.push(part),
+                        Ok(Err(stop)) => return (parts, Some(stop)),
+                        Err(Failed) => {}
                     }
                 }
-                _ => return Ok((parts, None)),
+                _ => return (parts, None),
             }
         }
     }
 
-    fn directive(&mut self) -> Result<std::result::Result<Part<'a>, Name<'a>>> {
+    fn interpolation(&mut self, start: Span) -> Result<Expr<'a>> {
+        let value = self.expression()?;
+        if matches!(self.peek().kind, Kind::End | Kind::OpenQuote) {
+            return Err(self.fail(start, "this string has an interpolation without `}`"));
+        }
+        _ = self.expect(Kind::TemplateEnd, "`}`")?;
+        Ok(value)
+    }
+
+    fn header(&mut self) -> Option<Expr<'a>> {
+        let value = self.expression();
+        let ended = value.is_ok().then(|| self.end_directive());
+        if ended.is_none() {
+            _ = self.recover(Kind::TemplateEnd);
+        }
+        value.ok()
+    }
+
+    fn end_directive(&mut self) {
+        let end = self.expect(Kind::TemplateEnd, "`}`");
+        _ = self.closed(Kind::TemplateEnd, end);
+    }
+
+    fn directive(
+        &mut self,
+        open: Span,
+        start: Span,
+        quoted: bool,
+    ) -> Result<std::result::Result<Part<'a>, Stop<'a>>> {
         let token = self.expect(Kind::Ident, "`if` or `for`")?;
         let word = self.name(token);
         match word.text {
             "if" => {
-                let condition = self.expression()?;
-                _ = self.expect(Kind::TemplateEnd, "`}`")?;
-                let (then, stop) = self.parts()?;
+                let condition = self.header();
+                let (then, stop) = self.parts(start, quoted);
                 let mut otherwise = Vec::new();
-                let mut stop = self.stop(stop, "endif")?;
-                if stop.text == "else" {
-                    let (parts, next) = self.parts()?;
+                if stop.as_ref().is_some_and(|stop| stop.word.text == "else") {
+                    let (parts, stop) = self.parts(start, quoted);
                     otherwise = parts;
-                    stop = self.stop(next, "endif")?;
+                    self.closing(stop, "endif");
+                } else {
+                    self.closing(stop, "endif");
                 }
-                self.closing(stop, "endif")?;
                 Ok(Ok(Part::If {
-                    condition,
+                    condition: condition.unwrap_or(unknown(open)),
                     then,
                     otherwise,
                 }))
             }
             "for" => {
                 let (key, value) = self.for_names()?;
-                let collection = self.expression()?;
-                _ = self.expect(Kind::TemplateEnd, "`}`")?;
-                let (body, stop) = self.parts()?;
-                let stop = self.stop(stop, "endfor")?;
-                self.closing(stop, "endfor")?;
+                let collection = self.header();
+                let (body, stop) = self.parts(start, quoted);
+                self.closing(stop, "endfor");
                 Ok(Ok(Part::For {
                     key,
                     value,
-                    collection,
+                    collection: collection.unwrap_or(unknown(open)),
                     body,
                 }))
             }
             "else" | "endif" | "endfor" => {
-                _ = self.expect(Kind::TemplateEnd, "`}`")?;
-                Ok(Err(word))
+                self.end_directive();
+                Ok(Err(Stop { word, span: open }))
             }
-            _ => Err(self.error(word.span, "expected `if` or `for`")),
+            _ => Err(self.fail(word.span, "expected `if` or `for`")),
         }
     }
 
-    fn stop(&self, stop: Option<Name<'a>>, wanted: &str) -> Result<Name<'a>> {
-        stop.ok_or_else(|| self.wanted(&format!("`%{{ {wanted} }}`")))
-    }
-
-    fn closing(&self, stop: Name<'a>, wanted: &str) -> Result<()> {
-        if stop.text == wanted {
-            Ok(())
-        } else {
-            Err(self.error(stop.span, format!("expected `{wanted}`")))
+    fn closing(&mut self, stop: Option<Stop<'a>>, wanted: &str) {
+        match stop {
+            Some(stop) if stop.word.text == wanted => {}
+            Some(stop) => self.report(stop.span, format!("expected `{wanted}`")),
+            None => {
+                let message = self.found(&format!("`%{{ {wanted} }}`"));
+                self.report(self.current_span(), message);
+            }
         }
+    }
+}
+
+const fn unknown(span: Span) -> Expr<'static> {
+    Expr {
+        span,
+        kind: ExprKind::Null,
     }
 }
