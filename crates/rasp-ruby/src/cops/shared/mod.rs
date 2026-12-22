@@ -4,6 +4,7 @@ pub mod allowed_receivers;
 pub mod annotation_comment;
 pub mod comments_help;
 pub mod condition_corrector;
+pub mod dig_help;
 pub mod documentation_comment;
 pub mod duplication;
 pub mod each_to_for;
