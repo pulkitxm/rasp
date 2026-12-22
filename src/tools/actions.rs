@@ -2,13 +2,12 @@ use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result};
 use rasp_ci::actions::{Analysis, Project, analyze};
-use rasp_ci::shell::{Issue, Script};
+use rasp_ci::shell::Issue;
 
-use super::Found;
 use super::lint_cache::Linted;
-use super::shell_scripts::Shellcheck;
+use super::shell_scripts::{Embedded, Shellcheck};
+use super::{FileFailure, Found, Linter};
 use crate::diagnostic::Severity;
 
 pub(crate) fn is_workflow(path: &Path) -> bool {
@@ -25,59 +24,64 @@ struct Workflow {
     analysis: Analysis,
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
     let mut projects: BTreeMap<Option<&Path>, Option<Project>> = BTreeMap::new();
+    let mut failed = Vec::new();
+    let mut workflows = Vec::new();
     for file in files {
-        if let Entry::Vacant(slot) = projects.entry(file.parent()) {
-            _ = slot.insert(Project::find(file).map_err(failed)?);
+        let path = crate::engine::relative(root, file);
+        let checked = project_of(&mut projects, file).and_then(|project| {
+            let source = std::fs::read(file).map_err(|error| error.to_string())?;
+            Ok(Workflow {
+                analysis: analyze(&source, file, &path, project),
+                path: path.clone(),
+                source,
+            })
+        });
+        match checked {
+            Ok(workflow) => workflows.push(workflow),
+            Err(reason) => failed.push(FileFailure {
+                tool: Linter::Actionlint.tool(),
+                path,
+                reason,
+            }),
         }
     }
-    let workflows = files
-        .iter()
-        .map(|file| {
-            let project = projects.get(&file.parent()).and_then(Option::as_ref);
-            read(root, file, project)
-        })
-        .collect::<Result<Vec<Workflow>>>()?;
-    let scripts: Vec<&[Script]> = workflows
-        .iter()
-        .map(|workflow| workflow.analysis.scripts())
-        .collect();
     let shellcheck = Shellcheck {
-        linter: "actionlint",
+        linter: Linter::Actionlint.tool(),
         root,
         follow_sources: true,
     };
-    let paths: Vec<String> = workflows
+    let scripts: Vec<Embedded<'_>> = workflows
         .iter()
-        .map(|workflow| workflow.path.clone())
+        .map(|workflow| Embedded {
+            path: &workflow.path,
+            scripts: workflow.analysis.scripts(),
+            lines: workflow.analysis.script_lines().collect(),
+        })
         .collect();
-    let checked = shellcheck.check_files(&paths, &scripts);
-    Ok(Linted {
+    let checked = shellcheck.check_files(&scripts);
+    failed.extend(checked.failed);
+    Linted {
         found: workflows
             .into_iter()
             .zip(checked.issues)
             .flat_map(|(workflow, issues)| found(workflow, &issues))
             .collect(),
-        failed: checked.failed,
+        failed,
         unchecked: checked.unchecked,
         ..Linted::default()
-    })
+    }
 }
 
-fn failed(reason: impl std::fmt::Display) -> anyhow::Error {
-    anyhow::anyhow!("actionlint failed: {reason}")
-}
-
-fn read(root: &Path, file: &Path, project: Option<&Project>) -> Result<Workflow> {
-    let source = std::fs::read(file).with_context(|| format!("cannot read {}", file.display()))?;
-    let path = crate::engine::relative(root, file);
-    let analysis = analyze(&source, file, &path, project).map_err(failed)?;
-    Ok(Workflow {
-        path,
-        source,
-        analysis,
-    })
+fn project_of<'a, 'f>(
+    projects: &'a mut BTreeMap<Option<&'f Path>, Option<Project>>,
+    file: &'f Path,
+) -> Result<Option<&'a Project>, String> {
+    match projects.entry(file.parent()) {
+        Entry::Occupied(slot) => Ok(slot.into_mut().as_ref()),
+        Entry::Vacant(slot) => Ok(slot.insert(Project::find(file)?).as_ref()),
+    }
 }
 
 fn found(workflow: Workflow, issues: &[Vec<Issue>]) -> Vec<Found> {
@@ -86,8 +90,9 @@ fn found(workflow: Workflow, issues: &[Vec<Issue>]) -> Vec<Found> {
         source,
         analysis,
     } = workflow;
+    let python = super::python_steps::check(analysis.python_scripts());
     analysis
-        .finish(&source, issues)
+        .finish(&source, issues, &python)
         .into_iter()
         .map(|finding| Found {
             rule: format!("actionlint/{}", finding.rule),

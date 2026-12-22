@@ -26,6 +26,20 @@ pub struct Issue {
     pub message: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PythonScript {
+    pub text: Arc<str>,
+    pub masked: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PythonIssue {
+    pub code: String,
+    pub line: usize,
+    pub column: usize,
+    pub message: String,
+}
+
 pub trait ShellLinter: Sync {
     fn lint(&self, scripts: &[Script]) -> Result<Vec<Vec<Issue>>, String>;
 }

@@ -160,6 +160,10 @@ impl Analysis {
         &self.scripts
     }
 
+    pub fn script_lines(&self) -> impl Iterator<Item = usize> {
+        self.lines.iter().copied()
+    }
+
     #[must_use]
     pub fn finish(mut self, issues: &[Vec<Issue>]) -> Vec<Finding> {
         let shell = self.lines.iter().zip(&self.scripts).zip(issues).filter_map(

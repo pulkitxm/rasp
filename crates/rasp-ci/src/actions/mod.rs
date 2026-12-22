@@ -20,17 +20,17 @@ use unicode_width::UnicodeWidthChar;
 
 pub use project::Project;
 
-use crate::shell::{Issue, Script, ShellLinter};
+use crate::shell::{Issue, PythonIssue, PythonScript, Script, ShellLinter};
 use crate::{Finding, Severity};
 use budget::{Budget, EXHAUSTED};
 use report::Report;
-use rules::shellcheck::Shellcheck;
+use rules::Scripts;
 use yaml::YamlError;
 
 #[derive(Debug)]
 pub struct Analysis {
     reports: Vec<Report>,
-    shellcheck: Shellcheck,
+    embedded: Scripts,
     ignored: Vec<regex::Regex>,
 }
 
@@ -55,7 +55,7 @@ pub fn analyze(
         .into_iter()
         .cloned()
         .collect();
-    let mut shellcheck = Shellcheck::default();
+    let mut embedded = Scripts::default();
     let budget = Budget::new(source.len());
     let checked = yaml::load(source)
         .and_then(|document| parse::parse(document, &budget))
@@ -65,7 +65,7 @@ pub fn analyze(
                 &parsed.workflow,
                 path,
                 project,
-                &mut shellcheck,
+                &mut embedded,
                 &budget,
             ));
             reports
@@ -81,7 +81,7 @@ pub fn analyze(
     }
     Analysis {
         reports,
-        shellcheck,
+        embedded,
         ignored,
     }
 }
@@ -105,12 +105,27 @@ fn end_column(line: Option<&str>, column: usize) -> usize {
 impl Analysis {
     #[must_use]
     pub fn scripts(&self) -> &[Script] {
-        &self.shellcheck.scripts
+        &self.embedded.shell.scripts
+    }
+
+    pub fn script_lines(&self) -> impl Iterator<Item = usize> {
+        self.embedded.shell.positions.iter().map(|pos| pos.line)
     }
 
     #[must_use]
-    pub fn finish(mut self, source: &[u8], issues: &[Vec<Issue>]) -> Vec<Finding> {
-        self.reports.extend(self.shellcheck.reports(issues));
+    pub fn python_scripts(&self) -> &[PythonScript] {
+        &self.embedded.python.scripts
+    }
+
+    #[must_use]
+    pub fn finish(
+        mut self,
+        source: &[u8],
+        issues: &[Vec<Issue>],
+        python: &[Vec<PythonIssue>],
+    ) -> Vec<Finding> {
+        self.reports.extend(self.embedded.shell.reports(issues));
+        self.reports.extend(self.embedded.python.reports(python));
         self.reports
             .retain(|report| !self.ignored.iter().any(|re| re.is_match(&report.message)));
         self.reports
@@ -143,5 +158,5 @@ pub fn lint(
 ) -> Result<Vec<Finding>, String> {
     let analysis = analyze(source, path, shown_path, project);
     let issues = shell.lint(analysis.scripts())?;
-    Ok(analysis.finish(source, &issues))
+    Ok(analysis.finish(source, &issues, &[]))
 }

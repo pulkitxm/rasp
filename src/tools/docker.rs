@@ -1,12 +1,11 @@
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use rasp_ci::docker::{Analysis, Config, Environment, Locations, analyse};
-use rasp_ci::shell::Script;
 
-use super::Found;
 use super::lint_cache::Linted;
-use super::shell_scripts::Shellcheck;
+use super::shell_scripts::{Embedded, Shellcheck};
+use super::{FileFailure, Found, Linter};
 use crate::diagnostic::Severity;
 use crate::lang::Lang;
 
@@ -74,27 +73,39 @@ fn config(root: &Path) -> Result<Config> {
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let config = config(root)?;
-    let analyses = files
-        .iter()
-        .map(|file| {
-            let source =
-                std::fs::read(file).with_context(|| format!("cannot read {}", file.display()))?;
-            Ok(analyse(&String::from_utf8_lossy(&source), &config))
-        })
-        .collect::<Result<Vec<Analysis>>>()?;
-    let scripts: Vec<&[Script]> = analyses.iter().map(Analysis::scripts).collect();
+    let mut failed = Vec::new();
+    let mut analyses: Vec<(String, Analysis)> = Vec::new();
+    for file in files {
+        let path = crate::engine::relative(root, file);
+        match std::fs::read(file) {
+            Ok(source) => {
+                let analysis = analyse(&String::from_utf8_lossy(&source), &config);
+                analyses.push((path, analysis));
+            }
+            Err(error) => failed.push(FileFailure {
+                tool: Linter::Hadolint.tool(),
+                path,
+                reason: error.to_string(),
+            }),
+        }
+    }
     let shellcheck = Shellcheck {
-        linter: "hadolint",
+        linter: Linter::Hadolint.tool(),
         root,
         follow_sources: false,
     };
-    let paths: Vec<String> = files
+    let scripts: Vec<Embedded<'_>> = analyses
         .iter()
-        .map(|file| crate::engine::relative(root, file))
+        .map(|(path, analysis)| Embedded {
+            path,
+            scripts: analysis.scripts(),
+            lines: analysis.script_lines().collect(),
+        })
         .collect();
-    let checked = shellcheck.check_files(&paths, &scripts);
+    let checked = shellcheck.check_files(&scripts);
+    failed.extend(checked.failed);
     let mut found = Vec::new();
-    for ((path, analysis), issues) in paths.iter().zip(analyses).zip(checked.issues) {
+    for ((path, analysis), issues) in analyses.into_iter().zip(checked.issues) {
         found.extend(analysis.finish(&issues).into_iter().map(|finding| Found {
             rule: format!("hadolint/{}", finding.rule),
             severity: match finding.severity {
@@ -112,7 +123,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     }
     Ok(Linted {
         found,
-        failed: checked.failed,
+        failed,
         unchecked: checked.unchecked,
         ..Linted::default()
     })

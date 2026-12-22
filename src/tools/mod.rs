@@ -16,6 +16,11 @@ mod mirror;
 pub(crate) mod php;
 pub(crate) mod project_formatter;
 pub(crate) mod proto;
+#[cfg(feature = "python")]
+mod python_steps;
+#[cfg(not(feature = "python"))]
+#[path = "python_steps_lean.rs"]
+mod python_steps;
 pub(crate) mod relative;
 pub(crate) mod ruby;
 pub(crate) mod rust;
@@ -613,6 +618,24 @@ fn panic_message(panic: &(dyn std::any::Any + Send)) -> &str {
         .unwrap_or("no message")
 }
 
+fn replaced_tools(files: &[PathBuf]) -> impl Iterator<Item = String> {
+    [
+        ("RASP_ACTIONLINT", Linter::Actionlint, "workflows"),
+        ("RASP_HADOLINT", Linter::Hadolint, "Dockerfiles"),
+    ]
+    .into_iter()
+    .filter(|(variable, replaced, _)| {
+        std::env::var_os(variable).is_some()
+            && files.iter().any(|file| linter(file) == Some(*replaced))
+    })
+    .map(|(variable, replaced, what)| {
+        format!(
+            "{variable} has no effect: rasp checks {what} itself and does not run {}",
+            replaced.tool()
+        )
+    })
+}
+
 fn lint_jobs(value: Option<&str>, cores: usize) -> (usize, Option<String>) {
     let default = cores.div_euclid(4).clamp(1, 4);
     let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) else {
@@ -740,7 +763,7 @@ fn run_linter(
     let found = match linter {
         Linter::Shellcheck => return shell::lint(root, files),
         Linter::Hadolint => return docker::lint(root, files),
-        Linter::Actionlint => return actions::lint(root, files),
+        Linter::Actionlint => return Ok(actions::lint(root, files)),
         Linter::Govet => golang::lint(root, files, options.online),
         Linter::Swiftlint => return swift::lint(root, files),
         Linter::Ktlint => kotlin::lint(root, files),
@@ -1024,6 +1047,7 @@ pub(crate) fn lint(
     let mut warnings = missing_runtimes(files);
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
     warnings.extend(jobs_warning);
+    warnings.extend(replaced_tools(files));
     Ok((outcome, failures, warnings))
 }
 

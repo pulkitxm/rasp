@@ -21,7 +21,7 @@ pub(crate) struct Shellcheck {
     texts: HashMap<(*const u8, Dialect), Arc<str>>,
 }
 
-fn mask_expressions(source: &str) -> String {
+pub(super) fn mask_expressions(source: &str) -> String {
     let mut out = String::with_capacity(source.len());
     let mut rest = source;
     while let Some(start) = rest.find("${{") {

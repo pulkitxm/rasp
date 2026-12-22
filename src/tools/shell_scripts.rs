@@ -24,7 +24,7 @@ impl<'a> From<&'a Script> for Task<'a> {
     fn from(script: &'a Script) -> Self {
         Self {
             dialect: script.dialect.map(dialect),
-            excluded: &script.excluded,
+            excluded: script.excluded,
             text: &script.text,
         }
     }
@@ -46,6 +46,12 @@ struct Comment {
     message: String,
 }
 
+pub(super) struct Embedded<'a> {
+    pub(super) path: &'a str,
+    pub(super) scripts: &'a [Script],
+    pub(super) lines: Vec<usize>,
+}
+
 pub(super) struct Checked {
     pub(super) issues: Vec<Vec<Vec<Issue>>>,
     pub(super) failed: Vec<FileFailure>,
@@ -53,8 +59,8 @@ pub(super) struct Checked {
 }
 
 impl Shellcheck<'_> {
-    pub(super) fn check_files(&self, paths: &[String], files: &[&[Script]]) -> Checked {
-        let scripts = files.concat();
+    pub(super) fn check_files(&self, files: &[Embedded<'_>]) -> Checked {
+        let scripts: Vec<&Script> = files.iter().flat_map(|file| file.scripts).collect();
         let mut results: Vec<Result<Vec<Issue>, String>> = vec![Ok(Vec::new()); scripts.len()];
         let unchecked = self.check(&scripts, &mut results).err().map(|error| {
             if error.is::<NotInstalled>() {
@@ -68,25 +74,19 @@ impl Shellcheck<'_> {
         let mut results = results.into_iter();
         let mut issues = Vec::new();
         let mut failed = Vec::new();
-        for (path, scripts) in paths.iter().zip(files) {
-            let mut stopped = None;
-            issues.push(
-                results
-                    .by_ref()
-                    .take(scripts.len())
-                    .map(|result| {
-                        result.unwrap_or_else(|reason| {
-                            stopped = Some(reason);
-                            Vec::new()
-                        })
-                    })
-                    .collect(),
-            );
-            failed.extend(stopped.map(|reason| FileFailure {
-                tool: SHELLCHECK.name,
-                path: path.clone(),
-                reason,
-            }));
+        for file in files {
+            let mut found = Vec::with_capacity(file.scripts.len());
+            for (line, result) in file.lines.iter().zip(results.by_ref()) {
+                found.push(result.unwrap_or_else(|reason| {
+                    failed.push(FileFailure {
+                        tool: SHELLCHECK.name,
+                        path: file.path.to_owned(),
+                        reason: format!("{reason} on the script at line {line}"),
+                    });
+                    Vec::new()
+                }));
+            }
+            issues.push(found);
         }
         Checked {
             issues,
@@ -95,13 +95,13 @@ impl Shellcheck<'_> {
         }
     }
 
-    fn check(&self, scripts: &[Script], checked: &mut [Result<Vec<Issue>, String>]) -> Result<()> {
+    fn check(&self, scripts: &[&Script], checked: &mut [Result<Vec<Issue>, String>]) -> Result<()> {
         if scripts.is_empty() {
             return Ok(());
         }
         let mut uses: BTreeMap<Task<'_>, Vec<usize>> = BTreeMap::new();
         for (index, script) in scripts.iter().enumerate() {
-            uses.entry(Task::from(script)).or_default().push(index);
+            uses.entry(Task::from(*script)).or_default().push(index);
         }
         let dir = tempfile::tempdir().context("cannot create a directory for the scripts")?;
         let mut tasks = Vec::new();
@@ -144,10 +144,15 @@ impl Shellcheck<'_> {
         match self.run(tasks) {
             Ok(issues) => issues.into_iter().map(Ok).collect(),
             Err(error) if error.is::<Stopped>() && tasks.len() > 1 => {
-                let (first, second) = tasks.split_at(tasks.len().div_euclid(2));
-                let mut results = self.run_apart(first);
-                results.extend(self.run_apart(second));
-                results
+                let alone = tasks.iter().map(std::slice::from_ref).collect();
+                run_bounded(alone, cores().div_ceil(2), |task| self.run(task))
+                    .into_iter()
+                    .map(|result| {
+                        result
+                            .map_err(|_| anyhow::anyhow!("shellcheck panicked"))?
+                            .map(|issues| issues.into_iter().flatten().collect())
+                    })
+                    .collect()
             }
             Err(error) => std::iter::once(Err(error))
                 .chain(tasks.iter().skip(1).map(|_| Ok(Vec::new())))
@@ -172,7 +177,7 @@ impl Shellcheck<'_> {
             &args,
             None,
             Some(self.root),
-            crate::child::Limits::per_file(tasks.len()),
+            crate::child::Limits::per_batch(tasks.len()),
         )?;
         if output.status.code().is_none_or(|code| code > 1) {
             bail!("shellcheck failed: {}", super::reason(&output));

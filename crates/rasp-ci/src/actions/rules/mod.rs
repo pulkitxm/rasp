@@ -19,6 +19,7 @@ mod if_cond;
 mod job_needs;
 mod matrix;
 mod permissions;
+pub(crate) mod python_steps;
 mod runner_label;
 mod shell_name;
 pub(crate) mod shellcheck;
@@ -33,6 +34,12 @@ pub(crate) struct Context<'a> {
     pub(crate) workflows: Workflows<'a>,
 }
 
+#[derive(Debug, Default)]
+pub(crate) struct Scripts {
+    pub(crate) shell: shellcheck::Shellcheck,
+    pub(crate) python: python_steps::PythonSteps,
+}
+
 pub(crate) trait Rule<'a> {
     fn workflow_pre(&mut self, _cx: &mut Context<'a>, _out: &mut Reports) {}
     fn job_pre(&mut self, _cx: &mut Context<'a>, _job: &'a Job, _out: &mut Reports) {}
@@ -45,7 +52,7 @@ pub(crate) fn run<'a>(
     workflow: &'a Workflow,
     path: &'a Path,
     project: Option<&'a Project>,
-    scripts: &mut shellcheck::Shellcheck,
+    scripts: &mut Scripts,
     budget: &'a Budget,
 ) -> Vec<Report> {
     let root = project.map(Project::root);
@@ -92,7 +99,8 @@ pub(crate) fn run<'a>(
             Reports::new("deprecated-commands", budget),
         ),
         (&mut if_cond, Reports::new("if-cond", budget)),
-        (scripts, Reports::new("shellcheck", budget)),
+        (&mut scripts.shell, Reports::new("shellcheck", budget)),
+        (&mut scripts.python, Reports::new("pyflakes", budget)),
     ];
     for (rule, out) in &mut rules {
         rule.workflow_pre(cx, out);
