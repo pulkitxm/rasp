@@ -270,7 +270,7 @@ const sections: Section[] = [
   {
     title: "SQL",
     blocks: [
-      "SQL runs on sqruff 0.44.0, compiled into rasp. `rasp fmt` rewrites `.sql` files the way `sqruff fix` does, `rasp lint` reports sqruff's rules as `sqruff/LT01`, `sqruff/CP01` and so on, and `rasp lint --fix` applies sqruff's fixes. Settings come from `.sqruff` or `.sqlfluff` files, plus `-- noqa` comments in the SQL:",
+      "SQL runs on sqruff 0.44.0, compiled into rasp. `rasp fmt` applies the fixes of its layout rules and of keyword case, `rasp lint` reports sqruff's rules as `sqruff/LT01`, `sqruff/CP01` and so on, and `rasp lint --fix` applies sqruff's fixes. Settings come from `.sqruff` or `.sqlfluff` files, plus `-- noqa` comments in the SQL:",
       {
         title: ".sqruff",
         lang: "ini",
@@ -341,13 +341,13 @@ const sections: Section[] = [
     title: "Swift",
     blocks: [
       "`rasp lint` runs SwiftLint 0.65.1, managed, over `.swift` files. It reads `.swiftlint.yml`, reports violations as `swiftlint/<rule>`, and `rasp lint --fix` runs `swiftlint --fix`. On Linux the static build runs without SourceKit, so the few rules that need it are skipped, as in SwiftLint's own static build. On Windows rasp uses SwiftLint's official standalone `swiftlint.exe`, so no Swift toolchain is needed to lint.",
-      "`rasp fmt` formats Swift with swift-format from your toolchain: `swift-format` on `PATH`, then `swift format`, or `RASP_SWIFT_FORMAT`. It reads `.swift-format`. Without a toolchain, Swift files are not formatted.",
+      "`rasp fmt` formats Swift with swift-format from your toolchain: `swift-format` on `PATH`, then `swift format`, or `RASP_SWIFT_FORMAT`. It reads `.swift-format`. A project that has `.swiftformat`, the config of SwiftFormat, and no `.swift-format` keeps its Swift files as they are. Without a toolchain, Swift files are not formatted.",
     ],
   },
   {
     title: "Kotlin",
     blocks: [
-      "`.kt` and `.kts` files go through ktlint 2.0.0. rasp downloads the official ktlint jar, checks it, and runs it on your Java. `rasp fmt` gives the output of `ktlint --format`, `rasp lint` reports findings as `ktlint/standard/<rule>`, and `rasp lint --fix` applies ktlint's fixes. Configure ktlint in `.editorconfig`. Without Java, Kotlin files are not formatted.",
+      "`.kt` and `.kts` files go through ktlint 2.0.0. rasp downloads the official ktlint jar, checks it, and runs it on your Java. `rasp fmt` gives the output of `ktlint --format`, `rasp lint` reports findings as `ktlint/standard/<rule>`, and `rasp lint --fix` applies ktlint's fixes. ktlint's `when-entry-bracing` rule removes a `|` at the start of a line, as in a table inside a raw string, so rasp leaves `when` branches without new braces in such files. Configure ktlint in `.editorconfig`. Without Java, Kotlin files are not formatted.",
     ],
   },
   {
