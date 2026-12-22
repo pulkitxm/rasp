@@ -1,10 +1,12 @@
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use rayon::prelude::*;
 use serde::Deserialize;
 
+use super::checkstyle_compat::{self, LeftOut};
+use super::checkstyle_config::{self, Declared, Prepared};
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::tool_key::Key;
@@ -166,11 +168,8 @@ fn run_java(
 ) -> Result<Output> {
     let java = super::kotlin::java()
         .context("Java linting needs Java; install a JDK or set JAVA_HOME or RASP_JAVA")?;
-    let mut command = Command::new(java);
-    _ = command
-        .args(super::kotlin::JVM_LOGS_TO_STDERR)
-        .args(args)
-        .current_dir(dir);
+    let mut command = super::kotlin::jvm(java);
+    _ = command.args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
         .with_context(|| format!("cannot run {}", java.display()))
 }
@@ -273,37 +272,48 @@ static CHECKSTYLE_LINE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock:
         .expect("valid checkstyle pattern")
 });
 
-fn custom_config(root: &Path, options: &JavaLint) -> Option<String> {
+fn own_rules(root: &Path, options: &JavaLint) -> Option<Declared> {
     let candidates: &[&str] = match options.engine {
         Engine::Checkstyle => &["checkstyle.xml", "config/checkstyle/checkstyle.xml"],
         Engine::Pmd => &["pmd.xml", "pmd-ruleset.xml", "config/pmd/pmd.xml"],
     };
-    let named = options.config.as_ref().map(|path| root.join(path));
-    named
-        .or_else(|| {
-            candidates
-                .iter()
-                .map(|name| root.join(name))
-                .find(|path| path.is_file())
-        })
-        .map(|path| path.to_string_lossy().into_owned())
+    let plain = |path: PathBuf| Declared {
+        config: path.to_string_lossy().into_owned(),
+        ..Declared::default()
+    };
+    if let Some(path) = &options.config {
+        return Some(plain(root.join(path)));
+    }
+    let declared = match options.engine {
+        Engine::Checkstyle => checkstyle_config::declared(root),
+        Engine::Pmd => None,
+    };
+    if let Some(declared) = declared {
+        return (declared.config != "/google_checks.xml").then_some(declared);
+    }
+    candidates
+        .iter()
+        .map(|name| root.join(name))
+        .find(|path| path.is_file())
+        .map(plain)
 }
 
 pub(crate) fn needs_java(root: &Path, options: &JavaLint) -> bool {
-    custom_config(root, options).is_some()
+    own_rules(root, options).is_some()
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result<Linted> {
-    let Some(config) = custom_config(root, options) else {
+    let Some(rules) = own_rules(root, options) else {
         return built_in(root, files, options.engine);
     };
     if super::kotlin::java().is_none() {
-        return Ok(Vec::new().into());
+        return Ok(Linted::default());
     }
-    if let Ok(rules) = std::fs::read_to_string(&config) {
-        let name = crate::engine::relative(root, Path::new(&config));
-        super::java_rules::note(options.engine, &name, &rules);
+    if let Ok(text) = std::fs::read_to_string(&rules.config) {
+        let name = crate::engine::relative(root, Path::new(&rules.config));
+        super::java_rules::note(options.engine, &name, &text);
     }
+    let rules = rules.prepare()?;
     let chunks: Vec<Vec<String>> = files
         .chunks(256)
         .map(|chunk| {
@@ -313,16 +323,12 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
                 .collect()
         })
         .collect();
-    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    let runs = super::run_bounded(chunks, cores, |sources| match options.engine {
-        Engine::Checkstyle => checkstyle(root, &sources, &config),
-        Engine::Pmd => pmd(root, &sources, &config),
-    });
-    let mut found = Vec::new();
-    for run in runs {
-        found.extend(run.map_err(|_| anyhow!("the Java linter panicked"))??);
+    match options.engine {
+        Engine::Checkstyle => checkstyle_all(root, &chunks, rules),
+        Engine::Pmd => run_chunks(&chunks, |sources| {
+            pmd(root, sources, &rules.config).map(Linted::from)
+        }),
     }
-    Ok(found.into())
 }
 
 fn built_in(root: &Path, files: &[PathBuf], engine: Engine) -> Result<Linted> {
@@ -332,7 +338,7 @@ fn built_in(root: &Path, files: &[PathBuf], engine: Engine) -> Result<Linted> {
             .map(|file| std::panic::catch_unwind(|| check(root, file, engine)))
             .collect()
     })?;
-    let mut linted = Linted::from(Vec::new());
+    let mut linted = Linted::default();
     for (file, run) in files.iter().zip(runs) {
         let reason = match run {
             Ok(Ok(found)) => {
@@ -412,20 +418,151 @@ const fn pmd_severity(priority: u8) -> Severity {
     }
 }
 
-fn checkstyle(root: &Path, sources: &[String], config: &str) -> Result<Vec<Found>> {
-    let mut args = vec![
+fn run_chunks(
+    chunks: &[Vec<String>],
+    run: impl Fn(&[String]) -> Result<Linted> + Sync,
+) -> Result<Linted> {
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let runs = super::run_bounded(chunks.iter().collect(), cores, |sources| run(sources));
+    let mut linted = Linted::default();
+    for run in runs {
+        let run = run.map_err(|_| anyhow!("the Java linter panicked"))??;
+        linted.found.extend(run.found);
+        linted.failed.extend(run.failed);
+    }
+    Ok(linted)
+}
+
+fn checkstyle_all(root: &Path, chunks: &[Vec<String>], mut rules: Prepared) -> Result<Linted> {
+    let failed = match run_chunks(chunks, |sources| checkstyle(root, sources, &rules)) {
+        Ok(linted) => return Ok(linted),
+        Err(error) => error,
+    };
+    let config = PathBuf::from(&rules.config);
+    if !config.is_file() {
+        return Err(failed);
+    }
+    let folder = rules.source.parent().unwrap_or(root);
+    let adapted =
+        checkstyle_compat::adapt(&config, folder, |config| load_error(root, config, &rules))?;
+    let Some(adapted) = adapted else {
+        return Err(failed);
+    };
+    rules.config = adapted.config.to_string_lossy().into_owned();
+    let path = crate::engine::relative(root, &rules.source);
+    let mut linted = run_chunks(chunks, |sources| checkstyle(root, sources, &rules))?;
+    linted.found.extend(
+        adapted
+            .left_out
+            .iter()
+            .map(|left_out| left_out_finding(&path, left_out)),
+    );
+    Ok(linted)
+}
+
+fn left_out_finding(path: &str, left_out: &LeftOut) -> Found {
+    Found {
+        rule: "checkstyle/config".to_owned(),
+        severity: Severity::Warn,
+        path: path.to_owned(),
+        line: left_out.line,
+        column: 1,
+        end_line: left_out.line,
+        end_column: 1,
+        message: left_out.message.clone(),
+        fixes: Vec::new(),
+    }
+}
+
+fn load_error(root: &Path, config: &Path, rules: &Prepared) -> Result<Option<String>> {
+    let dir = tempfile::tempdir()?;
+    let probe = dir.path().join("Probe.java");
+    std::fs::write(&probe, "class Probe {}\n")?;
+    let output = run_checkstyle(root, &[probe.to_string_lossy().into_owned()], config, rules)?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    if stdout.contains("Audit done.") {
+        return Ok(None);
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    Ok(Some(format!("{stdout}\n{stderr}")))
+}
+
+fn checkstyle(root: &Path, sources: &[String], rules: &Prepared) -> Result<Linted> {
+    let mut linted = Linted::default();
+    let mut rest = sources;
+    loop {
+        let (found, stopped) = checkstyle_until_stopped(root, rest, rules)?;
+        linted.found.extend(found);
+        let Some(Unparsable { index, reason }) = stopped else {
+            return Ok(linted);
+        };
+        let (done, after) = rest.split_at_checked(index + 1).unwrap_or((rest, &[]));
+        linted.failed.extend(done.last().map(|path| FileFailure {
+            tool: "checkstyle",
+            path: path.clone(),
+            reason,
+        }));
+        if after.is_empty() {
+            return Ok(linted);
+        }
+        rest = after;
+    }
+}
+
+struct Unparsable {
+    index: usize,
+    reason: String,
+}
+
+fn stopped_on(stderr: &str, sources: &[String]) -> Option<Unparsable> {
+    let path = stderr
+        .lines()
+        .find_map(|line| line.split_once("Exception was thrown while processing "))
+        .map(|(_, path)| path.trim().replace('\\', "/"))?;
+    let index = sources.iter().position(|source| *source == path)?;
+    let reason = stderr
+        .lines()
+        .rev()
+        .filter(|line| line.starts_with("Caused by: "))
+        .find_map(|line| line.split_once("Exception: "))
+        .map_or("it could not be parsed", |(_, reason)| reason.trim());
+    Some(Unparsable {
+        index,
+        reason: reason.to_owned(),
+    })
+}
+
+fn run_checkstyle(
+    root: &Path,
+    sources: &[String],
+    config: &Path,
+    rules: &Prepared,
+) -> Result<Output> {
+    let mut args = rules.properties.clone();
+    if let Some(folder) = rules.source.parent().filter(|_| rules.source.is_file()) {
+        args.push(format!("-Dconfig_loc={}", folder.display()));
+    }
+    args.extend([
         "-jar".to_owned(),
         CHECKSTYLE.binary()?.to_string_lossy().into_owned(),
         "-c".to_owned(),
-        config.to_owned(),
-    ];
+        config.to_string_lossy().into_owned(),
+    ]);
     args.extend(sources.iter().cloned());
-    let output = run_java(
+    run_java(
         &args,
         None,
         root,
         crate::child::Limits::per_file(sources.len()),
-    )?;
+    )
+}
+
+fn checkstyle_until_stopped(
+    root: &Path,
+    sources: &[String],
+    rules: &Prepared,
+) -> Result<(Vec<Found>, Option<Unparsable>)> {
+    let output = run_checkstyle(root, sources, Path::new(&rules.config), rules)?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     let mut found = Vec::new();
     let mut matched = false;
@@ -457,10 +594,13 @@ fn checkstyle(root: &Path, sources: &[String], config: &str) -> Result<Vec<Found
             fixes: Vec::new(),
         });
     }
-    if !matched && !stdout.contains("Audit done.") {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stopped = stopped_on(&stderr, sources);
+    let finished = matched || stdout.contains("Audit done.");
+    if stopped.is_none() && (!finished || stderr.contains("CheckstyleException")) {
         bail!("checkstyle failed: {}", super::reason(&output));
     }
-    Ok(found)
+    Ok((found, stopped))
 }
 
 fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
