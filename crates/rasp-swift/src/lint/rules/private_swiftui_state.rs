@@ -1,6 +1,7 @@
 use super::Rule;
 use crate::lint::attributes::{has_attribute, has_private_modifier};
 use crate::lint::file::File;
+use crate::lint::file::end_of_blanks;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
 use crate::syntax::{
@@ -51,11 +52,8 @@ fn check_state(file: &File<'_>, variable: VariableDeclSyntax<'_>, report: &mut R
         if index == 0 && replaces_first {
             report.edit(position, level.start_position()..end, "private");
         } else {
-            let blanks = file.source[end..]
-                .bytes()
-                .take_while(|byte| matches!(byte, b' ' | b'\t'))
-                .count();
-            report.edit(position, level.start_position()..end + blanks, "");
+            let end = end_of_blanks(file.source, end);
+            report.edit(position, level.start_position()..end, "");
         }
     }
 }

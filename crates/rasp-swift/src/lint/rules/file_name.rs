@@ -1,7 +1,7 @@
 use fancy_regex::Regex;
 
 use super::Rule;
-use crate::lint::declarations::{TypeDeclaration, type_declarations};
+use crate::lint::declarations::{qualified_name, type_declarations};
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
@@ -84,17 +84,6 @@ fn named_declarations<'a>(file: &File<'a>) -> impl Iterator<Item = (Syntax<'a>, 
             file.nodes::<TypeAliasDeclSyntax<'_>>()
                 .map(|alias| (*alias, alias.name().text())),
         )
-}
-
-fn qualified_name<'a>(file: &File<'a>, node: Syntax<'a>, name: &'a str) -> String {
-    let mut parts: Vec<_> = node
-        .ancestors()
-        .filter_map(TypeDeclaration::new)
-        .map(|declaration| file.text(declaration.name))
-        .collect();
-    parts.reverse();
-    parts.push(name);
-    parts.join(".")
 }
 
 #[cfg(test)]

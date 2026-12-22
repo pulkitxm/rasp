@@ -6,12 +6,19 @@ mod contains_over_first_not_nil;
 mod contains_over_range_nil_comparison;
 mod convenience_type;
 mod discouraged_assert;
+mod discouraged_default_parameter;
 mod discouraged_direct_init;
 mod duplicate_conditions;
 mod duplicate_enum_cases;
 mod empty_collection_literal;
 mod empty_count;
 mod empty_string;
+mod enum_case_associated_values_count;
+mod explicit_acl;
+mod explicit_enum_raw_value;
+mod explicit_top_level_acl;
+mod explicit_type_interface;
+mod extension_access_modifier;
 mod fatal_error_message;
 mod file_name;
 mod file_name_no_space;
@@ -22,6 +29,8 @@ mod for_where;
 mod force_cast;
 mod force_try;
 mod force_unwrapping;
+mod function_default_parameter_at_end;
+mod ibinspectable_in_extension;
 mod ids;
 mod implicit_getter;
 mod implicitly_unwrapped_optional;
@@ -32,9 +41,12 @@ mod legacy_hashing;
 mod legacy_random;
 mod legacy_swiftui_aspect_ratio;
 mod line_length;
+mod lower_acl_than_parent;
 mod missing_docs;
 mod modifier_order;
+mod no_extension_access_modifier;
 mod no_fallthrough_only;
+mod no_grouping_extension;
 mod non_optional_string_data_conversion;
 mod prefer_type_checking;
 mod private_swiftui_state;
@@ -126,12 +138,19 @@ pub static RULES: &[Rule] = &[
     contains_over_range_nil_comparison::RULE,
     convenience_type::RULE,
     discouraged_assert::RULE,
+    discouraged_default_parameter::RULE,
     discouraged_direct_init::RULE,
     duplicate_conditions::RULE,
     duplicate_enum_cases::RULE,
     empty_collection_literal::RULE,
     empty_count::RULE,
     empty_string::RULE,
+    enum_case_associated_values_count::RULE,
+    explicit_acl::RULE,
+    explicit_enum_raw_value::RULE,
+    explicit_top_level_acl::RULE,
+    explicit_type_interface::RULE,
+    extension_access_modifier::RULE,
     fatal_error_message::RULE,
     file_name::RULE,
     file_name_no_space::RULE,
@@ -142,6 +161,8 @@ pub static RULES: &[Rule] = &[
     force_cast::RULE,
     force_try::RULE,
     force_unwrapping::RULE,
+    function_default_parameter_at_end::RULE,
+    ibinspectable_in_extension::RULE,
     implicit_getter::RULE,
     implicitly_unwrapped_optional::RULE,
     invalid_swiftlint_command::RULE,
@@ -151,9 +172,12 @@ pub static RULES: &[Rule] = &[
     legacy_random::RULE,
     legacy_swiftui_aspect_ratio::RULE,
     line_length::RULE,
+    lower_acl_than_parent::RULE,
     missing_docs::RULE,
     modifier_order::RULE,
+    no_extension_access_modifier::RULE,
     no_fallthrough_only::RULE,
+    no_grouping_extension::RULE,
     non_optional_string_data_conversion::RULE,
     prefer_type_checking::RULE,
     private_swiftui_state::RULE,

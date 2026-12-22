@@ -1,5 +1,5 @@
 use super::Rule;
-use crate::lint::access::AccessLevel;
+use crate::lint::access::{AccessLevel, AccessScopes};
 use crate::lint::attributes::has_modifier;
 use crate::lint::declarations::TypeDeclaration;
 use crate::lint::file::File;
@@ -24,8 +24,7 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
         excludes_extensions: options.bool("excludes_extensions", true),
         excludes_inherited_types: options.bool("excludes_inherited_types", true),
         excludes_trivial_init: options.bool("excludes_trivial_init", false),
-        is_effective: options.bool("evaluate_effective_access_control_level", false),
-        scopes: Vec::new(),
+        scopes: AccessScopes::new(options.bool("evaluate_effective_access_control_level", false)),
     };
     walk(&mut visitor, *file.root);
 }
@@ -56,19 +55,13 @@ fn configured_levels(options: &Options) -> Option<Vec<(AccessLevel, Severity)>> 
     Some(levels)
 }
 
-struct Scope {
-    level: AccessLevel,
-    gives_level_to_members: bool,
-}
-
 struct Visitor<'s, 'r, 'f> {
     report: &'s mut Report<'r, 'f>,
     levels: Vec<(AccessLevel, Severity)>,
     excludes_extensions: bool,
     excludes_inherited_types: bool,
     excludes_trivial_init: bool,
-    is_effective: bool,
-    scopes: Vec<Scope>,
+    scopes: AccessScopes,
 }
 
 impl<'a> SyntaxVisitor<'a> for Visitor<'_, '_, '_> {
@@ -102,7 +95,7 @@ impl<'a> SyntaxVisitor<'a> for Visitor<'_, '_, '_> {
 
     fn visit_post(&mut self, node: Syntax<'a>) {
         if TypeDeclaration::new(node).is_some() {
-            self.scopes.pop();
+            self.scopes.leave();
         }
     }
 }
@@ -110,31 +103,15 @@ impl<'a> SyntaxVisitor<'a> for Visitor<'_, '_, '_> {
 impl Visitor<'_, '_, '_> {
     fn visit_type(&mut self, declaration: TypeDeclaration<'_>) -> VisitorContinueKind {
         let is_extension = declaration.node.kind() == SyntaxKind::ExtensionDecl;
-        let is_protocol = declaration.node.kind() == SyntaxKind::ProtocolDecl;
         let is_excluded = self.excludes_inherited_types && inherits(declaration);
         if !is_excluded && !(is_extension && self.excludes_extensions) {
             self.check_declaration(declaration.node);
         }
-        self.scopes.push(Scope {
-            level: self.level(declaration.modifiers),
-            gives_level_to_members: is_extension || is_protocol,
-        });
+        self.scopes.enter(declaration);
         if is_excluded {
             VisitorContinueKind::SkipChildren
         } else {
             VisitorContinueKind::VisitChildren
-        }
-    }
-
-    fn level(&self, modifiers: DeclModifierListSyntax<'_>) -> AccessLevel {
-        let explicit = AccessLevel::explicit(modifiers);
-        match self.scopes.last() {
-            Some(parent) if parent.gives_level_to_members => explicit.unwrap_or(parent.level),
-            Some(parent) => match explicit {
-                Some(level) if !self.is_effective => level,
-                level => level.unwrap_or(AccessLevel::Internal).min(parent.level),
-            },
-            None => explicit.unwrap_or(AccessLevel::Internal),
         }
     }
 
@@ -146,7 +123,7 @@ impl Visitor<'_, '_, '_> {
             return;
         }
         if let Some(keyword) = node.child_as::<TokenSyntax<'_>>(KEYWORD) {
-            self.report_missing(keyword, self.level(modifiers));
+            self.report_missing(keyword, self.scopes.level(modifiers));
         }
     }
 
@@ -154,8 +131,7 @@ impl Visitor<'_, '_, '_> {
         if let Some(case) = node.as_::<EnumCaseDeclSyntax<'_>>()
             && !has_doc_comment(node)
         {
-            let level = self.scopes.last().map(|scope| scope.level);
-            self.report_missing(case.case_keyword(), level.unwrap_or(AccessLevel::Internal));
+            self.report_missing(case.case_keyword(), self.scopes.current());
         }
     }
 

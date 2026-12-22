@@ -1,4 +1,7 @@
-use crate::syntax::{DeclModifierListSyntax, DeclModifierSyntax, Keyword, SyntaxCollection};
+use super::declarations::TypeDeclaration;
+use crate::syntax::{
+    DeclModifierListSyntax, DeclModifierSyntax, Keyword, SyntaxCollection, SyntaxKind,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum AccessLevel {
@@ -46,6 +49,67 @@ impl AccessLevel {
     }
 
     pub fn explicit(modifiers: DeclModifierListSyntax<'_>) -> Option<Self> {
-        modifiers.iter().find_map(Self::of_modifier)
+        level_modifier(modifiers).map(|(level, _)| level)
     }
+}
+
+pub struct AccessScopes {
+    is_effective: bool,
+    scopes: Vec<AccessScope>,
+}
+
+struct AccessScope {
+    level: AccessLevel,
+    gives_level_to_members: bool,
+}
+
+impl AccessScopes {
+    pub const fn new(is_effective: bool) -> Self {
+        Self {
+            is_effective,
+            scopes: Vec::new(),
+        }
+    }
+
+    pub fn enter(&mut self, declaration: TypeDeclaration<'_>) {
+        self.scopes.push(AccessScope {
+            level: self.level(declaration.modifiers),
+            gives_level_to_members: matches!(
+                declaration.node.kind(),
+                SyntaxKind::ExtensionDecl | SyntaxKind::ProtocolDecl
+            ),
+        });
+    }
+
+    pub fn leave(&mut self) {
+        self.scopes.pop();
+    }
+
+    pub fn current(&self) -> AccessLevel {
+        self.scopes
+            .last()
+            .map_or(AccessLevel::Internal, |scope| scope.level)
+    }
+
+    pub fn level(&self, modifiers: DeclModifierListSyntax<'_>) -> AccessLevel {
+        let explicit = AccessLevel::explicit(modifiers);
+        let Some(parent) = self.scopes.last() else {
+            return explicit.unwrap_or(AccessLevel::Internal);
+        };
+        if parent.gives_level_to_members {
+            return explicit.unwrap_or(parent.level);
+        }
+        match explicit {
+            Some(level) if !self.is_effective => level,
+            level => level.unwrap_or(AccessLevel::Internal).min(parent.level),
+        }
+    }
+}
+
+pub fn level_modifier(
+    modifiers: DeclModifierListSyntax<'_>,
+) -> Option<(AccessLevel, DeclModifierSyntax<'_>)> {
+    modifiers
+        .iter()
+        .find_map(|modifier| Some((AccessLevel::of_modifier(modifier)?, modifier)))
 }

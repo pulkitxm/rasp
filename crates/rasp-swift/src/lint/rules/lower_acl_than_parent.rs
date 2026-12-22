@@ -1,0 +1,110 @@
+use super::Rule;
+use crate::lint::access::AccessLevel;
+use crate::lint::declarations::TypeDeclaration;
+use crate::lint::file::{File, end_of_blanks};
+use crate::lint::options::Options;
+use crate::lint::report::Report;
+use crate::syntax::{DeclModifierSyntax, Keyword, SyntaxKind};
+
+pub const RULE: Rule = Rule::warning("lower_acl_than_parent", check).opt_in();
+
+const REASON: &str =
+    "Ensure declarations have a lower access control level than their enclosing parent";
+
+fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
+    for modifier in file.nodes::<DeclModifierSyntax<'_>>() {
+        if !is_higher_than_parent(modifier) {
+            continue;
+        }
+        let start = modifier.start_position();
+        let end = modifier.end_position_before_trailing_trivia();
+        report.at(start, REASON);
+        if modifier.name().is_keyword(Keyword::Open) {
+            report.edit(start, start..end, "public");
+        } else {
+            report.edit(start, start..end_of_blanks(file.source, end), "");
+        }
+    }
+}
+
+fn is_higher_than_parent(modifier: DeclModifierSyntax<'_>) -> bool {
+    let level = modifier
+        .name()
+        .keyword()
+        .and_then(AccessLevel::from_keyword);
+    let Some(level @ (AccessLevel::Internal | AccessLevel::Public | AccessLevel::Open)) = level
+    else {
+        return false;
+    };
+    let Some(parent) = modifier
+        .ancestors()
+        .filter_map(TypeDeclaration::new)
+        .find(|declaration| is_nominal(*declaration))
+    else {
+        return false;
+    };
+    let parent_level = AccessLevel::explicit(parent.modifiers);
+    let is_private = |level: Option<AccessLevel>| {
+        matches!(level, Some(AccessLevel::Private | AccessLevel::Fileprivate))
+    };
+    match level {
+        AccessLevel::Internal => {
+            is_private(parent_level)
+                || (parent_level.is_none() && is_private(level_of_extension(parent)))
+        }
+        AccessLevel::Public => {
+            (is_private(parent_level) || matches!(parent_level, None | Some(AccessLevel::Internal)))
+                && level_of_extension(parent) != Some(AccessLevel::Public)
+        }
+        _ => parent_level != Some(AccessLevel::Open),
+    }
+}
+
+fn is_nominal(declaration: TypeDeclaration<'_>) -> bool {
+    !matches!(
+        declaration.node.kind(),
+        SyntaxKind::ExtensionDecl | SyntaxKind::ProtocolDecl
+    )
+}
+
+fn level_of_extension(declaration: TypeDeclaration<'_>) -> Option<AccessLevel> {
+    let parent = declaration
+        .node
+        .ancestors()
+        .filter_map(TypeDeclaration::new)
+        .find(|parent| parent.node.kind() != SyntaxKind::ProtocolDecl)?;
+    if is_nominal(parent) {
+        return None;
+    }
+    AccessLevel::explicit(parent.modifiers)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::lint::testing::{fixed, positions};
+
+    const RULE: &str = "lower_acl_than_parent";
+
+    #[test]
+    fn the_correction_keeps_comments() {
+        assert_eq!(
+            fixed(RULE, "class A { public /* b */ func c() {} }\n"),
+            "class A { /* b */ func c() {} }\n"
+        );
+    }
+
+    #[test]
+    fn open_becomes_public() {
+        assert_eq!(
+            fixed(RULE, "public class A { open func b() {} }\n"),
+            "public class A { public func b() {} }\n"
+        );
+    }
+
+    #[test]
+    fn nested_types_are_compared_with_themselves() {
+        assert!(positions(RULE, "private class A { public class B {} }\n").is_empty());
+        let source = "private class A { public protocol B {} }\n";
+        assert_eq!(positions(RULE, source), [(1, 19)]);
+    }
+}

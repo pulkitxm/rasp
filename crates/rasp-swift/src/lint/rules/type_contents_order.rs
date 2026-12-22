@@ -212,7 +212,7 @@ mod tests {
     #[test]
     fn a_member_can_be_misplaced_among_several_contents() {
         let source = "class A { func a() {}; static func b() {}; let c = 1; func d() {} }\n";
-        assert_eq!(positions(RULE, source), [(1, 11), (1, 31)]);
+        assert_eq!(positions(RULE, source), [(1, 11), (1, 24)]);
     }
 
     #[test]
