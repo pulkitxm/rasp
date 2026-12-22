@@ -352,3 +352,50 @@ fn an_outer_exclude_applies_to_nested_packages() {
         assert_eq!(changed, want.iter().any(|key| key.0 == *rel), "{rel}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn packages_that_share_analyzer_plugins_are_analyzed_together() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let shared = root.join("shared");
+    for (rel, text) in [
+        (
+            "shared/analysis_options.yaml",
+            "plugins:\n  house_lints:\n    path: house_lints\n",
+        ),
+        ("shared/one/pubspec.yaml", "name: one\n"),
+        ("shared/one/lib/one.dart", "void one() {}\n"),
+        ("shared/two/pubspec.yaml", "name: two\n"),
+        ("shared/two/lib/two.dart", "void two() {}\n"),
+        ("alone/pubspec.yaml", "name: alone\n"),
+        ("alone/lib/alone.dart", "void alone() {}\n"),
+    ] {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let tools = tempfile::tempdir().unwrap();
+    let dart = tools.path().join("dart");
+    let log = tools.path().join("log");
+    std::fs::write(
+        &dart,
+        format!("#!/bin/sh\necho \"$@\" >> '{}'\n", log.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&dart, std::fs::Permissions::from_mode(0o755)).unwrap();
+    drop(rasp(&root, &dart, &["lint", "--no-cache", "."]));
+    let runs = std::fs::read_to_string(&log).unwrap();
+    assert_eq!(
+        runs.lines()
+            .filter(|line| line.starts_with("analyze"))
+            .collect::<Vec<_>>(),
+        [format!(
+            "analyze --format=machine {} {}",
+            root.join("alone").display(),
+            shared.display()
+        )]
+    );
+}

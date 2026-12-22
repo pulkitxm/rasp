@@ -88,6 +88,7 @@ const TARGETS_PER_RUN: usize = 128;
 #[serde(default)]
 struct Options {
     analyzer: Option<Analyzer>,
+    plugins: Option<serde_yaml_ng::Value>,
 }
 
 #[derive(Default, serde::Deserialize)]
@@ -96,9 +97,22 @@ struct Analyzer {
     exclude: Option<Vec<String>>,
 }
 
-fn excluded_by(dir: &Path) -> Option<globset::GlobSet> {
+fn plugin_scope(root: &Path, file: &Path) -> Option<PathBuf> {
+    file.ancestors()
+        .skip(1)
+        .take_while(|dir| dir.starts_with(root))
+        .filter(|dir| options(dir).is_some_and(|options| options.plugins.is_some()))
+        .last()
+        .map(Path::to_path_buf)
+}
+
+fn options(dir: &Path) -> Option<Options> {
     let text = crate::engine::read_text(dir.join("analysis_options.yaml")).ok()?;
-    let options: Options = serde_yaml_ng::from_str(&text).ok()?;
+    serde_yaml_ng::from_str(&text).ok()
+}
+
+fn excluded_by(dir: &Path) -> Option<globset::GlobSet> {
+    let options = options(dir)?;
     let mut set = globset::GlobSetBuilder::new();
     for pattern in options.analyzer?.exclude? {
         if let Ok(glob) = globset::GlobBuilder::new(&pattern)
@@ -239,7 +253,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
         .collect();
     let targets: BTreeSet<PathBuf> = files
         .iter()
-        .map(|file| package(file).unwrap_or_else(|| file.clone()))
+        .map(|file| {
+            plugin_scope(root, file)
+                .or_else(|| package(file))
+                .unwrap_or_else(|| file.clone())
+        })
         .collect();
     let targets: Vec<PathBuf> = targets.into_iter().collect();
     let mut found = Vec::new();
