@@ -22,7 +22,8 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         let [WordPart::Lit(lit)] = redir.word.parts.as_slice() else {
             continue;
         };
-        let number = lit.value.chars().all(|c| c.is_ascii_digit() || c == '\\');
+        let number = lit.value.chars().all(|c| c.is_ascii_digit() || c == '\\')
+            && lit.value.contains(|c: char| c.is_ascii_digit());
         if !number || tests(lint, id) {
             continue;
         }

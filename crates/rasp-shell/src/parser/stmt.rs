@@ -418,7 +418,7 @@ impl Parser<'_> {
             }
             "[[" => self.test_clause(stmt)?,
             "]]" => return Err(self.cur_err("`]]` can only be used to close a test")),
-            "let" if !posix => self.let_clause(stmt)?,
+            "let" if !posix && !self.plain_token() => self.let_clause(stmt)?,
             "function" if posix => return Ok(Some("`function` declarations")),
             "function" => self.keyword_func(stmt)?,
             "declare" | "local" | "export" | "readonly" | "typeset" | "nameref" => {
@@ -452,7 +452,8 @@ impl Parser<'_> {
     pub(crate) fn is_decl_keyword(&self) -> bool {
         match self.val.as_str() {
             "declare" => self.lang.is_bash() || self.is_zsh(),
-            "local" | "export" | "readonly" | "typeset" | "nameref" => self.lang != Lang::Posix,
+            "local" | "export" | "readonly" | "typeset" => self.lang != Lang::Posix,
+            "nameref" => self.lang != Lang::Posix && !self.lenient,
             _ => false,
         }
     }
@@ -485,7 +486,7 @@ impl Parser<'_> {
                 continue;
             }
             if self.tok == Token::LitWord && args.is_empty() && self.is_decl_keyword() {
-                check_inline_assigns(&assigns)?;
+                self.check_inline_assigns(&assigns)?;
                 return self.decl_clause(stmt, assigns);
             }
             match self.tok {
@@ -517,18 +518,21 @@ impl Parser<'_> {
             }
         }
         if !args.is_empty() {
-            check_inline_assigns(&assigns)?;
+            self.check_inline_assigns(&assigns)?;
         }
         stmt.cmd = Some(Command::Call(Box::new(CallExpr { assigns, args })));
         Ok(())
     }
-}
 
-fn check_inline_assigns(assigns: &[Assign]) -> Res<()> {
-    assigns
-        .iter()
-        .find(|assign| assign.index.is_some() || assign.array.is_some())
-        .map_or(Ok(()), |assign| {
-            Err(fail(assign.pos(), "inline variables cannot be arrays"))
-        })
+    fn check_inline_assigns(&self, assigns: &[Assign]) -> Res<()> {
+        if self.lenient {
+            return Ok(());
+        }
+        assigns
+            .iter()
+            .find(|assign| assign.index.is_some() || assign.array.is_some())
+            .map_or(Ok(()), |assign| {
+                Err(fail(assign.pos(), "inline variables cannot be arrays"))
+            })
+    }
 }

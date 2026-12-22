@@ -61,6 +61,7 @@ impl<'a, V: Visitor<'a>> Walker<'_, V> {
             Node::Assign(assign) => {
                 self.lits(&assign.name);
                 self.arithms(&assign.index);
+                self.arithms(&assign.subscripts);
                 self.words(&assign.value);
                 if let Some(array) = &assign.array {
                     self.node(Node::Array(array));
@@ -75,6 +76,7 @@ impl<'a, V: Visitor<'a>> Walker<'_, V> {
             Node::Elem(elem) => {
                 self.comments(&elem.comments);
                 self.arithms(&elem.index);
+                self.arithms(&elem.subscripts);
                 self.words(&elem.value);
             }
             Node::Redirect(redir) => {

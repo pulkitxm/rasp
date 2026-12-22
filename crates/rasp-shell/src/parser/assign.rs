@@ -101,7 +101,7 @@ impl Parser<'_> {
         assign.name = Some(name);
         _ = self.rune();
         self.pos = self.pos.add_col(1);
-        assign.index = Some(self.either_index()?);
+        assign.index = Some(self.assigned_index(&mut assign.subscripts)?);
         if self.spaced || self.stop_token() {
             if need_equal {
                 return Err(follow_err(start, "a[b]", "`=`"));
@@ -110,7 +110,7 @@ impl Parser<'_> {
             return Ok(false);
         }
         if self.tok == Token::AssgnParen {
-            if !self.is_zsh() {
+            if !self.is_zsh() && !self.lenient {
                 return Err(self.cur_err("arrays cannot be nested"));
             }
             self.tok = Token::LeftParen;
@@ -166,7 +166,7 @@ impl Parser<'_> {
         };
         if self.tok == Token::LeftBrack {
             let left = self.pos;
-            elem.index = Some(self.either_index()?);
+            elem.index = Some(self.assigned_index(&mut elem.subscripts)?);
             if self.tok == Token::AssgnParen {
                 return Err(self.cur_err("arrays cannot be nested"));
             }

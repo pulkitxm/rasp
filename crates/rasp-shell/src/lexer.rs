@@ -228,10 +228,17 @@ impl Parser<'_> {
         (self.peek(), self.byte(self.bsp + 1).unwrap_or(NO_BYTE))
     }
 
+    pub(crate) fn plain_token(&self) -> bool {
+        self.is_plain(self.pos)
+    }
+
     fn plain_here(&self) -> bool {
+        self.is_plain(self.next_pos())
+    }
+
+    fn is_plain(&self, pos: Pos) -> bool {
         !self.plain.is_empty()
-            && usize::try_from(self.next_pos().offset())
-                .is_ok_and(|at| self.plain.binary_search(&at).is_ok())
+            && usize::try_from(pos.offset()).is_ok_and(|at| self.plain.binary_search(&at).is_ok())
     }
 
     pub(crate) fn next_pos(&self) -> Pos {
@@ -982,6 +989,7 @@ impl Parser<'_> {
                 .get(..self.lit.len().saturating_sub(1))
                 .is_some_and(valid_name)
             && (self.naked_index || self.index_assign())
+            && !self.plain_here()
     }
 
     fn peek_at(&self, at: usize) -> Peeked {
@@ -995,6 +1003,7 @@ impl Parser<'_> {
         let mut at = 0;
         loop {
             match self.peek_at(at) {
+                Peeked::Byte(b']') if self.lenient && self.indexed_again(at + 1) => at += 2,
                 Peeked::Byte(b']') => break,
                 Peeked::End
                 | Peeked::Full
@@ -1010,6 +1019,11 @@ impl Parser<'_> {
             next = self.after_continuations(&mut at);
         }
         matches!(next, Peeked::Byte(b'=') | Peeked::Full)
+    }
+
+    fn indexed_again(&self, at: usize) -> bool {
+        matches!(self.peek_at(at), Peeked::Byte(b'['))
+            && !matches!(self.peek_at(at + 1), Peeked::Byte(b']'))
     }
 
     fn after_continuations(&self, at: &mut usize) -> Peeked {

@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use super::word::Word;
 use super::{Reader, is_name};
 use crate::lexer::MASK;
@@ -6,8 +8,25 @@ use crate::lexer::MASK;
 pub(in super::super) struct Repairs {
     negations: Vec<usize>,
     plain: Vec<usize>,
-    edits: Vec<(usize, usize, char)>,
+    needed: Vec<Edit>,
+    edits: Vec<Edit>,
     forced: bool,
+}
+
+type Edit = (usize, usize, char);
+
+fn edited<'a>(text: &'a str, edits: impl Iterator<Item = &'a Edit>) -> Cow<'a, str> {
+    let mut edits = edits.peekable();
+    if edits.peek().is_none() {
+        return Cow::Borrowed(text);
+    }
+    let mut bytes = text.as_bytes().to_vec();
+    for (start, stop, fill) in edits {
+        if let (Some(range), Ok(fill)) = (bytes.get_mut(*start..*stop), u8::try_from(*fill)) {
+            range.fill(fill);
+        }
+    }
+    Cow::Owned(String::from_utf8(bytes).unwrap_or_default())
 }
 
 impl Repairs {
@@ -40,19 +59,29 @@ impl Repairs {
         plain
     }
 
-    pub(in super::super) fn apply(&self, text: &str) -> String {
-        let mut bytes = text.as_bytes().to_vec();
-        for (start, stop, fill) in &self.edits {
-            if let (Some(range), Ok(fill)) = (bytes.get_mut(*start..*stop), u8::try_from(*fill)) {
-                range.fill(fill);
-            }
-        }
-        String::from_utf8(bytes).unwrap_or_default()
+    pub(in super::super) fn needed<'a>(&'a self, text: &'a str) -> Cow<'a, str> {
+        edited(text, self.needed.iter())
+    }
+
+    pub(in super::super) fn all<'a>(&'a self, text: &'a str) -> Cow<'a, str> {
+        edited(text, self.needed.iter().chain(&self.edits))
     }
 }
 
 impl Reader {
-    pub(super) fn plain_negation(&mut self, start: usize) {
+    pub(super) fn visible_nulls(&mut self, text: &str) {
+        let nulls = text.match_indices('\0');
+        self.repairs
+            .needed
+            .extend(nulls.map(|(at, _)| (at, at + 1, '\u{2}')));
+    }
+
+    pub(super) fn end_line(&mut self, at: usize) {
+        let edit = (self.offset(at), self.offset(at + 1), '\n');
+        self.repairs.needed.push(edit);
+    }
+
+    pub(super) fn plain_mark(&mut self, start: usize) {
         self.repairs.negations.push(self.offset(start));
     }
 

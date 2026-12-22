@@ -1,5 +1,6 @@
 mod checks;
 mod context;
+mod decode;
 mod depth;
 mod directive;
 mod fix;
@@ -25,6 +26,7 @@ use reader::{End, Reading};
 use shell::{Program, Shell};
 use tree::{Id, Tree};
 
+pub use decode::decode;
 pub use fix::{Insertion, Replacement};
 
 const REPEATED: u16 = 2213;
@@ -218,13 +220,19 @@ fn run(path: &Path, text: &str) -> Vec<Finding> {
         End::Broken => "",
     };
     let repaired = || {
-        let repaired = reading.repairs.apply(readable);
+        let repaired = reading.repairs.all(readable);
         parse(&repaired, lang, header.ksh, &reading.repairs.plain())
     };
     let file = if reading.repairs.forced() {
         repaired()
     } else {
-        parse(readable, lang, header.ksh, &reading.repairs.negations()).or_else(|_| repaired())
+        parse(
+            &reading.repairs.needed(readable),
+            lang,
+            header.ksh,
+            &reading.repairs.negations(),
+        )
+        .or_else(|_| repaired())
     };
     let checked = reading.end != End::Broken && file.is_ok();
     let file = file.unwrap_or_default();
@@ -286,9 +294,9 @@ fn ends_with_return(tree: &Tree<'_>, start: usize, stop: usize) -> bool {
 }
 
 fn parse(text: &str, lang: Lang, ksh: bool, plain: &[usize]) -> Result<File, ParseError> {
-    parser::parse_plain(text, lang, parser::MAX_NESTING, plain).or_else(|error| {
+    parser::parse_plain(text, lang, parser::MAX_NESTING, Some(plain)).or_else(|error| {
         if ksh {
-            parser::parse_plain(text, Lang::Mksh, parser::MAX_NESTING, plain)
+            parser::parse_plain(text, Lang::Mksh, parser::MAX_NESTING, Some(plain))
         } else {
             Err(error)
         }

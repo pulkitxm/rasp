@@ -39,24 +39,26 @@ pub(super) fn alternative(param: &ParamExp) -> bool {
         .is_some_and(|exp| matches!(exp.op, Token::Plus | Token::ColPlus))
 }
 
-const fn subscript(param: &ParamExp) -> Option<&str> {
-    match &param.index {
-        Some(ArithmExpr::Word(word)) => plain(word),
-        _ => None,
-    }
+pub(in crate::lint::checks) fn indexed_all(param: &ParamExp) -> bool {
+    param
+        .index
+        .iter()
+        .chain(&param.subscripts)
+        .any(|index| matches!(index, ArithmExpr::Word(word) if plain(word) == Some("@")))
 }
 
 pub(super) fn every_element(param: &ParamExp) -> bool {
     match param.prefix {
-        ParamPrefix::None => param_name(param) == Some("@") || subscript(param) == Some("@"),
-        ParamPrefix::Excl => subscript(param) == Some("@"),
+        ParamPrefix::None => param_name(param) == Some("@") || indexed_all(param),
+        ParamPrefix::Excl => indexed_all(param),
         _ => false,
     }
 }
 
 pub(super) fn joined_elements(param: &ParamExp) -> bool {
     param.prefix == ParamPrefix::None
-        && (param_name(param) == Some("*") || subscript(param) == Some("*"))
+        && (param_name(param) == Some("*")
+            || matches!(&param.index, Some(ArithmExpr::Word(word)) if plain(word) == Some("*")))
 }
 
 fn evaluated(lint: &mut Lint<'_, '_>, id: Id, args: &[Word]) {

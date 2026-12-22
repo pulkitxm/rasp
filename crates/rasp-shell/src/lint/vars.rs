@@ -141,7 +141,8 @@ pub(super) fn name_span(tree: &Tree<'_>, id: Id, assign: &Assign) -> (usize, usi
         .name
         .as_ref()
         .map_or(start, |name| name.end.offset() as usize);
-    let stop = assign.index.as_ref().map_or(stop, |index| {
+    let last = assign.subscripts.last().or(assign.index.as_ref());
+    let stop = last.map_or(stop, |index| {
         let after = index.end().offset() as usize;
         tree.src
             .get(after..)

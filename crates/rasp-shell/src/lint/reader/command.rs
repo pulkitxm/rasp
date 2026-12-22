@@ -310,7 +310,7 @@ impl Reader {
     fn negation(&mut self) -> Res<()> {
         while self.peek() == Some('!') {
             if self.look(1) == Some('(') {
-                self.plain_negation(self.at);
+                self.plain_mark(self.at);
             }
             self.at += 1;
             self.separated = false;
@@ -442,6 +442,9 @@ impl Reader {
             self.note_at(1083, start);
         } else if SWALLOWED.iter().any(|word| self.sees_keyword(word)) {
             self.note_at(1010, start);
+            if start > 0 && self.char_at(start - 1) == Some(' ') {
+                self.fill(start - 1, start, ';');
+            }
         } else if let Some(word) = ["-a", "-o", "and", "or"]
             .iter()
             .find(|word| self.sees(word) && self.look(word.len()).is_none_or(ends_word))
@@ -458,6 +461,7 @@ impl Reader {
     fn simple(&mut self) -> Res<()> {
         loop {
             if !self.redirect()? && !self.assignment()? {
+                self.plain_index();
                 break;
             }
             _ = self.space();
@@ -716,9 +720,6 @@ impl Reader {
             self.note_at(1097, self.at);
         }
         for (start, stop) in subscripts {
-            if self.sees_at(stop, "][") {
-                self.fill(stop, stop + 2, '_');
-            }
             self.mask_index(start, stop);
             self.arithmetic_notes(start, stop);
         }
@@ -740,6 +741,17 @@ impl Reader {
         }
         self.within(start, Self::value)?;
         Ok(true)
+    }
+
+    fn plain_index(&mut self) {
+        let start = self.at;
+        if self.peek().is_some_and(is_name_start) {
+            _ = self.eat_while(is_name);
+            if self.peek() == Some('[') {
+                self.plain_mark(self.at);
+            }
+        }
+        self.at = start;
     }
 
     fn gap(&self) -> bool {

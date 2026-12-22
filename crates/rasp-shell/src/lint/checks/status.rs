@@ -141,19 +141,32 @@ fn ends_function(tree: &Tree<'_>, id: Id) -> bool {
 }
 
 pub(super) fn stops_on_error(tree: &Tree<'_>) -> bool {
+    turns_on(tree, 'e', "errexit")
+}
+
+pub(super) fn takes_globs_literally(tree: &Tree<'_>) -> bool {
+    turns_on(tree, 'f', "noglob")
+}
+
+fn turns_on(tree: &Tree<'_>, letter: char, option: &str) -> bool {
     let line = tree.src.lines().next().unwrap_or_default();
     if line.starts_with("#!")
         && line
             .match_indices([' ', '\t'])
             .filter_map(|(at, _)| line.get(at + 1..)?.strip_prefix('-')?.split('-').next())
-            .any(|flags| flags.contains('e'))
+            .any(|flags| flags.contains(letter))
     {
         return true;
     }
-    has_option(tree, "errexit")
+    has_option(tree, option)
 }
 
 pub(super) fn has_option(tree: &Tree<'_>, option: &str) -> bool {
+    let short = match option {
+        "errexit" => Some("e"),
+        "noglob" => Some("f"),
+        _ => None,
+    };
     (0..tree.len()).any(|id| {
         matches!(tree.node(id), Node::Command(Command::Call(_))) && {
             let cmd = Cmd::new(tree, id);
@@ -162,7 +175,7 @@ pub(super) fn has_option(tree: &Tree<'_>, option: &str) -> bool {
                 Some("shopt") => "s",
                 _ => return false,
             };
-            (long == "o" && option == "errexit" && cmd.has_flag("e"))
+            (long == "o" && short.is_some_and(|flag| cmd.has_flag(flag)))
                 || (cmd.has_flag(long)
                     && cmd
                         .args()

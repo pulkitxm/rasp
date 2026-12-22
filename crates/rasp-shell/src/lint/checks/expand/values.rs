@@ -18,7 +18,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         let Some(name) = assign_name(assign) else {
             continue;
         };
-        if assign.array.is_some() && keyed.contains(name) {
+        if assign.array.is_some() && assign.index.is_none() && keyed.contains(name) {
             unkeyed(lint, id);
         }
         let Some((value_id, value)) = tree.words(id).last().filter(|_| assign.value.is_some())
@@ -134,12 +134,30 @@ fn declared_name(assign: &Assign) -> Option<String> {
 
 fn unkeyed(lint: &mut Lint<'_, '_>, id: Id) {
     let tree = lint.tree;
-    let elements = tree
+    let Some(array) = tree
         .children(id)
-        .filter(|id| matches!(tree.node(*id), Node::Array(_)))
-        .flat_map(|array| tree.children(array));
-    for element in elements {
-        if matches!(tree.node(element), Node::Elem(elem) if elem.index.is_none())
+        .find(|id| matches!(tree.node(*id), Node::Array(_)))
+    else {
+        return;
+    };
+    let mut last = tree.span(array).0 + 1;
+    let mut depth = 0_usize;
+    for element in tree.children(array) {
+        let (start, stop) = tree.span(element);
+        let start = tree
+            .words(element)
+            .next()
+            .map_or(start, |(word, _)| tree.span(word).0);
+        for c in tree.src.get(last..start).unwrap_or_default().chars() {
+            match c {
+                '(' => depth += 1,
+                ')' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+        last = stop;
+        if depth == 0
+            && matches!(tree.node(element), Node::Elem(elem) if elem.index.is_none())
             && let Some((word_id, word)) = tree.words(element).next()
             && !spaced_equals(word)
         {

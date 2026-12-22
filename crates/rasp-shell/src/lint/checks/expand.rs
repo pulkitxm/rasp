@@ -21,6 +21,7 @@ mod unindexed;
 mod values;
 
 use super::{Lint, Severity};
+pub(super) use array::indexed_all;
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
     array::run(lint);

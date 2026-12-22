@@ -217,12 +217,14 @@ impl Parser<'_> {
                 if self.tok == Token::LeftParen && !self.spaced && valid_name(&lit.value) {
                     self.arithm_call(lit)?
                 } else if self.tok == Token::LeftBrack {
-                    let index = self.either_index()?;
+                    let mut subscripts = Vec::new();
+                    let index = self.assigned_index(&mut subscripts)?;
                     ArithmExpr::Word(Word {
                         parts: vec![WordPart::Param(Box::new(ParamExp {
                             short: true,
                             param: Some(lit),
                             index: Some(index),
+                            subscripts,
                             ..ParamExp::default()
                         }))],
                     })

@@ -150,7 +150,9 @@ impl Parser<'_> {
         pe.index = Some(self.either_index()?);
         while self.r == '[' {
             let pos = self.next_pos();
-            self.check_lang(pos, ZSH, "multiple subscripts")?;
+            if !self.lenient {
+                self.check_lang(pos, ZSH, "multiple subscripts")?;
+            }
             self.pos = pos;
             _ = self.rune();
             pe.subscripts.push(self.either_index()?);
@@ -415,6 +417,22 @@ impl Parser<'_> {
         }
         let word = self.get_word()?;
         Ok(Expansion { op, word })
+    }
+
+    pub(super) fn assigned_index(&mut self, more: &mut Vec<ArithmExpr>) -> Res<ArithmExpr> {
+        if !self.lenient {
+            return self.either_index();
+        }
+        let old = std::mem::replace(&mut self.quote, quote::RUNE_BY_RUNE);
+        let first = self.either_index()?;
+        while self.r == '[' {
+            self.pos = self.next_pos();
+            _ = self.rune();
+            more.push(self.either_index()?);
+        }
+        self.quote = old;
+        self.next()?;
+        Ok(first)
     }
 
     pub(crate) fn either_index(&mut self) -> Res<ArithmExpr> {

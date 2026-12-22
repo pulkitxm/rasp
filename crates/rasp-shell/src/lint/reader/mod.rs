@@ -78,6 +78,7 @@ struct Reader {
 
 pub(super) fn read(text: &str) -> Reading {
     let mut reader = Reader::new(text);
+    reader.visible_nulls(text);
     let end = reader.file();
     reader.directives.annotated.sort_unstable();
     Reading {
@@ -171,12 +172,6 @@ impl Reader {
     fn sees(&self, text: &str) -> bool {
         let mut chars = self.rest().iter();
         text.chars().all(|c| chars.next() == Some(&c))
-    }
-
-    fn sees_at(&self, at: usize, text: &str) -> bool {
-        text.chars()
-            .enumerate()
-            .all(|(ahead, c)| self.char_at(at + ahead) == Some(c))
     }
 
     fn eat(&mut self, text: &str) -> bool {

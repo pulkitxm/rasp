@@ -84,7 +84,7 @@ fn evaluated(lint: &mut Lint<'_, '_>, id: Id) {
         return;
     }
     let text = format!("(({text}))");
-    let Ok(file) = parser::parse_plain(&text, Lang::Bash, parser::MAX_NESTING, &[]) else {
+    let Ok(file) = parser::parse_plain(&text, Lang::Bash, parser::MAX_NESTING, None) else {
         return;
     };
     let inner = Tree::new(&text, &file);
