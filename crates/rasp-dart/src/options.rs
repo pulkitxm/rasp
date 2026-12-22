@@ -41,48 +41,105 @@ impl Default for Options {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+enum Flag {
+    Expired,
+    Current,
+    Since(Version),
+}
+
+impl Flag {
+    fn enables(self, version: Version, sdk: Version) -> bool {
+        match self {
+            Self::Expired => false,
+            Self::Current => version == sdk,
+            Self::Since(release) => version >= release || version >= sdk,
+        }
+    }
+}
+
 macro_rules! features {
-    ($($field:ident $flag:literal $major:literal $minor:literal)*) => {
+    ($($field:ident $flag:literal $release:expr, $mode:expr;)*) => {
+        #[derive(Clone, Copy, Debug, Default)]
+        struct Explicit {
+            $($field: Option<bool>,)*
+        }
+
         #[derive(Clone, Copy, Debug)]
         pub struct Features {
             $(pub $field: bool,)*
+            sdk: Version,
+            explicit: Explicit,
         }
 
         impl Features {
-            pub fn new(version: Version, experiments: &[String]) -> Self {
+            pub fn new(sdk: Version, experiments: &[String]) -> Self {
+                let mut explicit = Explicit::default();
+                for experiment in experiments {
+                    let (name, enabled) = experiment
+                        .strip_prefix("no-")
+                        .map_or((experiment.as_str(), true), |name| (name, false));
+                    match name {
+                        $($flag => explicit.$field = Some(enabled),)*
+                        _ => {}
+                    }
+                }
+                Self::resolve(sdk, sdk, explicit)
+            }
+
+            #[must_use]
+            pub fn for_version(self, version: Version) -> Self {
+                Self::resolve(version, self.sdk, self.explicit)
+            }
+
+            fn resolve(version: Version, sdk: Version, explicit: Explicit) -> Self {
+                let enabled = |release: Option<Version>, mode: Flag, flag: Option<bool>| {
+                    let released = release.is_some_and(|release| version >= release);
+                    match (mode, flag) {
+                        (Flag::Expired, _) | (_, None) => released,
+                        (_, Some(false)) => false,
+                        (mode, Some(true)) => released || mode.enables(version, sdk),
+                    }
+                };
                 Self {
-                    $($field: version >= Version::new($major, $minor)
-                        || experiments.iter().any(|flag| flag == $flag),)*
+                    $($field: enabled($release, $mode, explicit.$field),)*
+                    sdk,
+                    explicit,
                 }
             }
         }
     };
 }
 
+const fn since(major: u32, minor: u32) -> Option<Version> {
+    Some(Version::new(major, minor))
+}
+
 features! {
-    non_nullable "non-nullable" 2 12
-    triple_shift "triple-shift" 2 14
-    generic_metadata "generic-metadata" 2 14
-    constructor_tearoffs "constructor-tearoffs" 2 15
-    named_arguments_anywhere "named-arguments-anywhere" 2 17
-    super_parameters "super-parameters" 2 17
-    enhanced_enums "enhanced-enums" 2 17
-    unnamed_libraries "unnamed-libraries" 2 19
-    class_modifiers "class-modifiers" 3 0
-    sealed_class "sealed-class" 3 0
-    patterns "patterns" 3 0
-    records "records" 3 0
-    inline_class "inline-class" 3 3
-    digit_separators "digit-separators" 3 6
-    wildcard_variables "wildcard-variables" 3 7
-    null_aware_elements "null-aware-elements" 3 8
-    dot_shorthands "dot-shorthands" 3 10
-    primary_constructors "primary-constructors" 3 13
-    private_named_parameters "private-named-parameters" 3 12
-    augmentations "augmentations" 1000 0
-    enhanced_parts "enhanced-parts" 1000 0
-    variance "variance" 1000 0
-    anonymous_methods "anonymous-methods" 1000 0
+    non_nullable "non-nullable" since(2, 12), Flag::Expired;
+    nonfunction_type_aliases "nonfunction-type-aliases" since(2, 13), Flag::Expired;
+    triple_shift "triple-shift" since(2, 14), Flag::Expired;
+    generic_metadata "generic-metadata" since(2, 14), Flag::Expired;
+    constructor_tearoffs "constructor-tearoffs" since(2, 15), Flag::Expired;
+    named_arguments_anywhere "named-arguments-anywhere" since(2, 17), Flag::Expired;
+    super_parameters "super-parameters" since(2, 17), Flag::Expired;
+    enhanced_enums "enhanced-enums" since(2, 17), Flag::Expired;
+    unnamed_libraries "unnamed-libraries" since(2, 19), Flag::Expired;
+    class_modifiers "class-modifiers" since(3, 0), Flag::Expired;
+    sealed_class "sealed-class" since(3, 0), Flag::Expired;
+    patterns "patterns" since(3, 0), Flag::Expired;
+    records "records" since(3, 0), Flag::Expired;
+    inline_class "inline-class" since(3, 3), Flag::Expired;
+    digit_separators "digit-separators" since(3, 6), Flag::Expired;
+    wildcard_variables "wildcard-variables" since(3, 7), Flag::Expired;
+    null_aware_elements "null-aware-elements" since(3, 8), Flag::Expired;
+    dot_shorthands "dot-shorthands" since(3, 10), Flag::Expired;
+    private_named_parameters "private-named-parameters" since(3, 12), Flag::Expired;
+    primary_constructors "primary-constructors" since(3, 13), Flag::Since(Version::new(3, 12));
+    augmentations "augmentations" None, Flag::Since(Version::new(3, 6));
+    enhanced_parts "enhanced-parts" None, Flag::Since(Version::new(3, 6));
+    variance "variance" None, Flag::Current;
+    anonymous_methods "anonymous-methods" None, Flag::Current;
 }
 
 impl Options {
