@@ -203,7 +203,7 @@ impl<'a> Decoder<'a> {
         let mut seen = HashSet::new();
         let unique = keys.iter().all(|key| {
             let key = self.node(*key);
-            seen.insert((key.kind.name(), key.value.as_str()))
+            seen.insert((key.kind.name(), &*key.value))
         });
         if unique {
             return true;
@@ -237,7 +237,7 @@ impl<'a> Decoder<'a> {
                 }
                 Kind::Scalar => {
                     check_explicit_tag(node)?;
-                    return Ok(Some(node.value.clone()));
+                    return Ok(Some(node.value.to_string()));
                 }
                 Kind::Mapping if !this.has_unique_keys(id) => {}
                 _ => this.mismatch(id, "string"),
@@ -259,10 +259,10 @@ impl<'a> Decoder<'a> {
                     return Ok(false);
                 }
                 if node.is("!!bool") {
-                    return Ok(matches!(node.value.as_str(), "true" | "True" | "TRUE"));
+                    return Ok(matches!(&*node.value, "true" | "True" | "TRUE"));
                 }
                 if !matches!(node.tag.as_ref(), "!!int" | "!!float" | "!!timestamp") {
-                    match node.value.as_str() {
+                    match &*node.value {
                         "y" | "Y" | "yes" | "Yes" | "YES" | "on" | "On" | "ON" => return Ok(true),
                         "n" | "N" | "no" | "No" | "NO" | "off" | "Off" | "OFF" => {
                             return Ok(false);
@@ -320,7 +320,7 @@ impl<'a> Decoder<'a> {
             let mut merge = None;
             for (key, value) in this.document.pairs(id) {
                 let key_node = this.node(key);
-                if key_node.is_scalar() && key_node.value == "<<" && key_node.is("!!merge") {
+                if key_node.is_scalar() && &*key_node.value == "<<" && key_node.is("!!merge") {
                     merge = Some(value);
                     continue;
                 }

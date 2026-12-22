@@ -1,4 +1,6 @@
 use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
 
 use super::ast::{
     CallEvent, CallInput, CallOutput, CallSecret, Concurrency, Container, Credentials, DefaultsRun,
@@ -8,11 +10,13 @@ use super::ast::{
     ScheduleEntry, Service, Services, Snapshot, Step, Strategy, Text, WebhookEvent, Workflow,
     WorkflowCall, is_expression_assigned,
 };
+use super::budget::Budget;
 use super::go::{self, quote, sorted_quotes};
 use super::report::{Report, Reports};
-use super::yaml::{Document, Kind, Node, NodeId};
+use super::yaml::{Document, Kind, MAX_DEPTH, Node, NodeId, YamlError, too_deep};
 
-const VISIT_LIMIT: usize = 2_000_000;
+const VISIT_LIMIT: usize = 500_000;
+const WEIGHT_LIMIT: usize = 1_000_000;
 
 const COMMON_STEP_KEYS: [&str; 6] = [
     "id",
@@ -32,7 +36,9 @@ struct Entry {
 struct Parser<'a> {
     document: &'a Document,
     reports: Reports,
+    budget: &'a Budget,
     visits: usize,
+    shared: HashMap<NodeId, Option<Rc<Raw>>>,
 }
 
 #[derive(Debug)]
@@ -43,7 +49,7 @@ pub(crate) struct Parsed {
 
 fn text(node: &Node) -> Text {
     Text {
-        value: node.value.clone(),
+        value: Arc::clone(&node.value),
         quoted: node.quoted,
         pos: node.pos,
     }
@@ -55,10 +61,19 @@ struct Usage {
     defined: bool,
 }
 
-fn resolve_aliases(document: &mut Document, reports: &mut Reports) {
-    let mut anchors: HashMap<NodeId, Usage> = HashMap::new();
-    resolve_children(document, document.root, &mut anchors, reports);
-    let mut unused: Vec<NodeId> = anchors
+#[derive(Default)]
+struct Aliases {
+    anchors: HashMap<NodeId, Usage>,
+    depths: HashMap<NodeId, usize>,
+}
+
+fn resolve_aliases(document: &mut Document, reports: &mut Reports) -> Result<(), YamlError> {
+    let mut aliases = Aliases::default();
+    if aliases.resolve(document, document.root, reports) > MAX_DEPTH {
+        return Err(too_deep());
+    }
+    let mut unused: Vec<NodeId> = aliases
+        .anchors
         .into_iter()
         .filter(|(_, usage)| !usage.used)
         .map(|(id, _)| id)
@@ -72,51 +87,54 @@ fn resolve_aliases(document: &mut Document, reports: &mut Reports) {
             format!("anchor {} is defined but not used", quote(name)),
         );
     }
+    Ok(())
 }
 
-fn resolve_children(
-    document: &mut Document,
-    id: NodeId,
-    anchors: &mut HashMap<NodeId, Usage>,
-    reports: &mut Reports,
-) {
-    let node = document.node(id);
-    let anchored = node.anchor.as_ref().is_some_and(|name| !name.is_empty());
-    let children = node.content.clone();
-    if anchored {
-        _ = anchors.insert(id, Usage::default());
-    }
-    for (index, child) in children.into_iter().enumerate() {
-        let Kind::Alias(target) = document.node(child).kind else {
-            resolve_children(document, child, anchors, reports);
-            continue;
-        };
-        let Some(usage) = anchors.get_mut(&target) else {
-            continue;
-        };
-        usage.used = true;
-        if usage.defined {
-            document.replace_child(id, index, target);
-        } else {
-            let anchor = document.node(target);
-            reports.add(
-                document.node(child).pos,
-                format!(
-                    "recursive alias {} is found. anchor was declared at line:{}, column:{}",
-                    quote(anchor.anchor.as_deref().unwrap_or_default()),
-                    anchor.pos.line,
-                    anchor.pos.col
-                ),
-            );
+impl Aliases {
+    fn resolve(&mut self, document: &mut Document, id: NodeId, reports: &mut Reports) -> usize {
+        let node = document.node(id);
+        let anchored = node.anchor.as_ref().is_some_and(|name| !name.is_empty());
+        let children = node.content.clone();
+        if anchored {
+            _ = self.anchors.insert(id, Usage::default());
         }
-    }
-    if let Some(usage) = anchors.get_mut(&id) {
-        usage.defined = true;
+        let mut below = 0;
+        for (index, child) in children.into_iter().enumerate() {
+            let Kind::Alias(target) = document.node(child).kind else {
+                below = below.max(self.resolve(document, child, reports));
+                continue;
+            };
+            let Some(usage) = self.anchors.get_mut(&target) else {
+                continue;
+            };
+            usage.used = true;
+            if usage.defined {
+                document.replace_child(id, index, target);
+                below = below.max(self.depths.get(&target).copied().unwrap_or_default());
+            } else {
+                let anchor = document.node(target);
+                reports.add(
+                    document.node(child).pos,
+                    format!(
+                        "recursive alias {} is found. anchor was declared at line:{}, column:{}",
+                        quote(anchor.anchor.as_deref().unwrap_or_default()),
+                        anchor.pos.line,
+                        anchor.pos.col
+                    ),
+                );
+            }
+        }
+        let depth = below + 1;
+        if let Some(usage) = self.anchors.get_mut(&id) {
+            usage.defined = true;
+            _ = self.depths.insert(id, depth);
+        }
+        depth
     }
 }
 
-pub(crate) fn parse(document: Option<Document>) -> Result<Parsed, String> {
-    let mut reports = Reports::new("syntax-check");
+pub(crate) fn parse(document: Option<Document>, budget: &Budget) -> Result<Parsed, YamlError> {
+    let mut reports = Reports::new("syntax-check", budget);
     let Some(mut document) = document else {
         reports.add(Pos { line: 1, col: 1 }, "workflow is empty");
         return Ok(Parsed {
@@ -124,18 +142,16 @@ pub(crate) fn parse(document: Option<Document>) -> Result<Parsed, String> {
             reports: reports.items,
         });
     };
-    resolve_aliases(&mut document, &mut reports);
+    resolve_aliases(&mut document, &mut reports)?;
     let mut parser = Parser {
         document: &document,
         reports,
+        budget,
         visits: 0,
+        shared: HashMap::new(),
     };
-    let workflow = parser.workflow();
-    if parser.visits > VISIT_LIMIT {
-        return Err("the YAML aliases expand to too many nodes".to_owned());
-    }
     Ok(Parsed {
-        workflow,
+        workflow: parser.workflow(),
         reports: parser.reports.items,
     })
 }
@@ -143,6 +159,11 @@ pub(crate) fn parse(document: Option<Document>) -> Result<Parsed, String> {
 impl<'a> Parser<'a> {
     fn node(&self, id: NodeId) -> &'a Node {
         self.document.node(id)
+    }
+
+    fn text(&self, node: &Node) -> Text {
+        _ = self.budget.spend(node.value.len());
+        text(node)
     }
 
     fn error(&mut self, id: NodeId, message: impl Into<String>) {
@@ -229,21 +250,21 @@ impl<'a> Parser<'a> {
             );
             return None;
         }
-        Some(text(node))
+        Some(self.text(node))
     }
 
     fn maybe_expression(&self, id: NodeId) -> Option<Text> {
         let node = self.node(id);
-        (node.is("!!str") && is_expression_assigned(&node.value)).then(|| text(node))
+        (node.is("!!str") && is_expression_assigned(&node.value)).then(|| self.text(node))
     }
 
     fn string(&mut self, id: NodeId, allow_empty: bool) -> Text {
         let node = self.node(id);
         if self.check_string(id, allow_empty) {
-            text(node)
+            self.text(node)
         } else {
             Text {
-                value: String::new(),
+                value: Arc::from(""),
                 quoted: false,
                 pos: node.pos,
             }
@@ -294,7 +315,7 @@ impl<'a> Parser<'a> {
             None
         };
         Some(Flag {
-            value: node.is("!!bool") && node.value == "true",
+            value: node.is("!!bool") && &*node.value == "true",
             expression,
         })
     }
@@ -378,7 +399,10 @@ impl<'a> Parser<'a> {
 
     fn visit(&mut self, id: NodeId) -> bool {
         self.visits += self.node(id).content.len() + 1;
-        self.visits <= VISIT_LIMIT
+        if self.visits > self.document.len() * 4 + VISIT_LIMIT {
+            self.budget.exhaust();
+        }
+        !self.budget.is_spent()
     }
 
     fn mapping(
@@ -412,7 +436,7 @@ impl<'a> Parser<'a> {
         let mut seen: HashMap<String, Pos> = HashMap::new();
         for (key, value) in self.document.pairs(id) {
             let key = self.string(key, false);
-            if key.value == "<<" {
+            if &*key.value == "<<" {
                 self.reports.add(
                     key.pos,
                     "GitHub Actions does not support YAML merge key \"<<\"",
@@ -420,7 +444,7 @@ impl<'a> Parser<'a> {
                 continue;
             }
             let id = if case_sensitive {
-                key.value.clone()
+                key.value.to_string()
             } else {
                 key.value.to_lowercase()
             };
@@ -550,7 +574,7 @@ impl<'a> Parser<'a> {
 
     fn dispatch_input_type(&mut self, id: NodeId) -> Option<InputType> {
         let value = &self.node(id).value;
-        Some(match value.as_str() {
+        Some(match value.as_ref() {
             "string" => InputType::String,
             "number" => InputType::Number,
             "boolean" => InputType::Boolean,
@@ -686,7 +710,7 @@ impl<'a> Parser<'a> {
 
     fn call_input_type(&mut self, id: NodeId) -> Option<InputType> {
         let value = &self.node(id).value;
-        Some(match value.as_str() {
+        Some(match value.as_ref() {
             "boolean" => InputType::Boolean,
             "number" => InputType::Number,
             "string" => InputType::String,
@@ -800,7 +824,7 @@ impl<'a> Parser<'a> {
 
     fn bare_event(&mut self, id: NodeId) -> Option<Event> {
         let name = self.string(id, false);
-        match name.value.as_str() {
+        match &*name.value {
             "" => None,
             "schedule" => {
                 self.error(id, "schedule event must be configured with mapping");
@@ -967,10 +991,22 @@ impl<'a> Parser<'a> {
         outputs
     }
 
-    fn raw(&mut self, id: NodeId) -> Option<Raw> {
+    fn raw(&mut self, id: NodeId) -> Option<Rc<Raw>> {
+        if self.node(id).anchor.is_none() {
+            return self.fresh_raw(id);
+        }
+        if let Some(known) = self.shared.get(&id) {
+            return known.clone();
+        }
+        let raw = self.fresh_raw(id);
+        _ = self.shared.insert(id, raw.clone());
+        raw
+    }
+
+    fn fresh_raw(&mut self, id: NodeId) -> Option<Rc<Raw>> {
         let node = self.node(id);
         let kind = match node.kind {
-            Kind::Scalar => RawKind::Scalar(node.value.clone()),
+            Kind::Scalar => RawKind::Scalar(Arc::clone(&node.value)),
             Kind::Sequence => {
                 if !self.visit(id) {
                     return None;
@@ -999,10 +1035,12 @@ impl<'a> Parser<'a> {
                 return None;
             }
         };
-        Some(Raw {
-            kind,
-            pos: node.pos,
-        })
+        let raw = Raw::new(kind, node.pos);
+        if raw.weight > WEIGHT_LIMIT + self.document.len() {
+            self.budget.exhaust();
+            return None;
+        }
+        Some(Rc::new(raw))
     }
 
     fn matrix_combinations(&mut self, section: &str, id: NodeId) -> Option<MatrixCombinations> {
@@ -1013,7 +1051,7 @@ impl<'a> Parser<'a> {
                 combinations: Vec::new(),
             });
         }
-        if !self.check_sequence(section, id, false) {
+        if !self.check_sequence(section, id, false) || !self.visit(id) {
             return None;
         }
         let mut combinations = Vec::new();
@@ -1053,7 +1091,7 @@ impl<'a> Parser<'a> {
         if node.is_scalar() {
             return Some(MatrixRow {
                 name: None,
-                values: Vec::new(),
+                list: None,
                 expression: self.expression(id, "array value for matrix variations"),
             });
         }
@@ -1062,11 +1100,7 @@ impl<'a> Parser<'a> {
         }
         Some(MatrixRow {
             name: Some(name),
-            values: node
-                .content
-                .iter()
-                .filter_map(|child| self.raw(*child))
-                .collect(),
+            list: self.raw(id),
             expression: None,
         })
     }
@@ -1433,7 +1467,7 @@ impl<'a> Parser<'a> {
         let node = self.node(id);
         if !node.is_scalar() {
             call.secrets = self.named("secrets", id, false);
-        } else if node.value == "inherit" {
+        } else if &*node.value == "inherit" {
             call.inherit_secrets = true;
         } else {
             self.error(

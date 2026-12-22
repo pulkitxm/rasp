@@ -26,7 +26,7 @@ fn check(condition: Option<&Text>, out: &mut Reports) {
     let Some(condition) = condition else {
         return;
     };
-    let value = condition.value.as_str();
+    let value = &*condition.value;
     let (Some(start), Some(end)) = (value.find("${{"), value.find("}}")) else {
         return check_expression(condition.pos, value, out);
     };

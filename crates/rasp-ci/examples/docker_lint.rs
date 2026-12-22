@@ -116,7 +116,8 @@ impl ShellCheck {
             .current_dir(&folder);
         for (index, script) in scripts.iter().enumerate() {
             let name = format!("s{index}");
-            fs::write(folder.join(&name), &script.text).map_err(|error| error.to_string())?;
+            fs::write(folder.join(&name), script.text.as_bytes())
+                .map_err(|error| error.to_string())?;
             let _ = command.arg(name);
         }
         let output = command.output().map_err(|error| error.to_string())?;

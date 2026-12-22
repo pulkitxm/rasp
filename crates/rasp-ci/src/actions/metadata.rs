@@ -186,7 +186,7 @@ fn action_inputs(decoder: &mut Decoder<'_>, id: NodeId) -> Map<ActionInput> {
     let mut inputs = Map::new();
     let mut unexpected = None;
     for (key, value) in mapping_children(decoder, id, "inputs").unwrap_or_default() {
-        let name = decoder.node(key).value.clone();
+        let name = decoder.node(key).value.to_string();
         let fields = input_fields(decoder.document, value, "actionlint.actionInputMetadata");
         let Some(fields) = decoder.absorb(owner, fields) else {
             return inputs;
@@ -198,7 +198,7 @@ fn action_inputs(decoder: &mut Decoder<'_>, id: NodeId) -> Map<ActionInput> {
         }
         let mut deprecated = false;
         for (key, _) in decoder.document.pairs(value) {
-            match decoder.node(key).value.as_str() {
+            match &*decoder.node(key).value {
                 "deprecationMessage" => deprecated = true,
                 "description" | "required" | "default" => {}
                 other => {
@@ -367,7 +367,7 @@ fn workflow_inputs(decoder: &mut Decoder<'_>, id: NodeId) -> Map<WorkflowInput> 
     let mut inputs = Map::new();
     let children = mapping_children(decoder, id, "on.workflow_call.inputs").unwrap_or_default();
     for (key, value) in children {
-        let name = decoder.node(key).value.clone();
+        let name = decoder.node(key).value.to_string();
         let fields = input_fields(decoder.document, value, "actionlint.metadata");
         let Some(fields) = decoder.absorb(owner, fields) else {
             return inputs;
@@ -409,7 +409,7 @@ fn workflow_secrets(decoder: &mut Decoder<'_>, id: NodeId) -> Map<WorkflowSecret
     let mut secrets = Map::new();
     let children = mapping_children(decoder, id, "on.workflow_call.secrets").unwrap_or_default();
     for (key, value) in children {
-        let name = decoder.node(key).value.clone();
+        let name = decoder.node(key).value.to_string();
         let required = secret_required(decoder.document, value);
         let Some(required) = decoder.absorb(owner, required) else {
             return secrets;
@@ -549,7 +549,7 @@ impl<'a> Workflows<'a> {
                     _ => Ty::Any,
                 };
                 let input = WorkflowInput {
-                    name: input.name.value.clone(),
+                    name: input.name.value.to_string(),
                     required: input.required && input.default.is_none(),
                     ty,
                 };
@@ -562,7 +562,7 @@ impl<'a> Workflows<'a> {
             .flatten()
             .map(|(id, secret)| {
                 let secret = WorkflowSecret {
-                    name: secret.name.value.clone(),
+                    name: secret.name.value.to_string(),
                     required: secret.required,
                 };
                 (id.clone(), secret)

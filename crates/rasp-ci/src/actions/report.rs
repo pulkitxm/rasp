@@ -1,4 +1,5 @@
 use super::ast::Pos;
+use super::budget::Budget;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Report {
@@ -11,23 +12,28 @@ pub(crate) struct Report {
 #[derive(Debug)]
 pub(crate) struct Reports {
     rule: &'static str,
+    budget: Budget,
     pub(crate) items: Vec<Report>,
 }
 
 impl Reports {
-    pub(crate) const fn new(rule: &'static str) -> Self {
+    pub(crate) fn new(rule: &'static str, budget: &Budget) -> Self {
         Self {
             rule,
+            budget: budget.clone(),
             items: Vec::new(),
         }
     }
 
     pub(crate) fn add(&mut self, pos: Pos, message: impl Into<String>) {
-        self.items.push(Report {
-            line: pos.line,
-            column: pos.col,
-            message: message.into(),
-            rule: self.rule,
-        });
+        let message = message.into();
+        if self.budget.spend(message.len()) {
+            self.items.push(Report {
+                line: pos.line,
+                column: pos.col,
+                message,
+                rule: self.rule,
+            });
+        }
     }
 }

@@ -1,3 +1,8 @@
+use std::collections::hash_map::DefaultHasher;
+use std::hash::Hasher as _;
+use std::rc::Rc;
+use std::sync::Arc;
+
 use indexmap::IndexMap;
 
 use super::go;
@@ -18,7 +23,7 @@ impl std::fmt::Display for Pos {
 
 #[derive(Debug, Clone)]
 pub(crate) struct Text {
-    pub(crate) value: String,
+    pub(crate) value: Arc<str>,
     pub(crate) quoted: bool,
     pub(crate) pos: Pos,
 }
@@ -223,19 +228,77 @@ pub(crate) enum Exec {
 
 #[derive(Debug)]
 pub(crate) enum RawKind {
-    Object(Map<Raw>),
-    Array(Vec<Raw>),
-    Scalar(String),
+    Object(Map<Rc<Raw>>),
+    Array(Vec<Rc<Raw>>),
+    Scalar(Arc<str>),
 }
 
 #[derive(Debug)]
 pub(crate) struct Raw {
     pub(crate) kind: RawKind,
     pub(crate) pos: Pos,
+    pub(crate) hash: u64,
+    pub(crate) weight: usize,
+    pub(crate) dynamic: bool,
+}
+
+fn hash_of(value: impl std::hash::Hash) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
 }
 
 impl Raw {
+    pub(crate) fn new(kind: RawKind, pos: Pos) -> Self {
+        let mut hash = 0_u64;
+        let mut weight = 1_usize;
+        let mut dynamic = false;
+        match &kind {
+            RawKind::Object(props) => {
+                for (key, value) in props {
+                    hash = hash.wrapping_add(hash_of((key, value.hash)));
+                    weight = weight.saturating_add(value.weight);
+                    dynamic |= value.dynamic;
+                }
+            }
+            RawKind::Array(items) => {
+                let mut hasher = DefaultHasher::new();
+                for value in items {
+                    hasher.write_u64(value.hash);
+                    weight = weight.saturating_add(value.weight);
+                    dynamic |= value.dynamic;
+                }
+                hash = hasher.finish();
+            }
+            RawKind::Scalar(text) => {
+                hash = hash_of(text);
+                weight += text.len().div_euclid(16);
+                dynamic = text.contains("${{");
+            }
+        }
+        Self {
+            kind,
+            pos,
+            hash,
+            weight,
+            dynamic,
+        }
+    }
+
+    pub(crate) fn items(&self) -> &[Rc<Self>] {
+        match &self.kind {
+            RawKind::Array(items) => items,
+            RawKind::Object(_) | RawKind::Scalar(_) => &[],
+        }
+    }
+
     pub(crate) fn equals(&self, other: &Self) -> bool {
+        if std::ptr::eq(self, other) {
+            return true;
+        }
+        if self.hash != other.hash {
+            return false;
+        }
         match (&self.kind, &other.kind) {
             (RawKind::Object(left), RawKind::Object(right)) => {
                 left.len() == right.len()
@@ -275,14 +338,20 @@ impl std::fmt::Display for Raw {
 #[derive(Debug)]
 pub(crate) struct MatrixRow {
     pub(crate) name: Option<Text>,
-    pub(crate) values: Vec<Raw>,
+    pub(crate) list: Option<Rc<Raw>>,
     pub(crate) expression: Option<Text>,
+}
+
+impl MatrixRow {
+    pub(crate) fn values(&self) -> &[Rc<Raw>] {
+        self.list.as_ref().map_or(&[], |list| list.items())
+    }
 }
 
 #[derive(Debug)]
 pub(crate) struct MatrixAssign {
     pub(crate) key: Text,
-    pub(crate) value: Raw,
+    pub(crate) value: Rc<Raw>,
 }
 
 #[derive(Debug)]

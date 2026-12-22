@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use super::{Context, Rule};
@@ -6,6 +8,7 @@ use crate::actions::ast::{
     Filter, Flag, InputType, Job, Map, Matrix, MatrixCombination, MatrixRow, Number, Pos, Raw,
     RawKind, Services, Step, Text, WebhookEvent, WorkflowCall, is_expression_assigned,
 };
+use crate::actions::budget::Budget;
 use crate::actions::expr::ExprError;
 use crate::actions::expr::availability::Key;
 use crate::actions::expr::lexer::Lexer;
@@ -26,6 +29,8 @@ pub(super) struct Expressions {
     inputs: Option<Arc<ObjectTy>>,
     dispatch_inputs: Option<Arc<ObjectTy>>,
     jobs: Option<Arc<ObjectTy>>,
+    fixed: HashMap<*const Raw, Ty>,
+    dynamic: HashMap<*const Raw, Ty>,
 }
 
 struct Typed {
@@ -36,6 +41,7 @@ struct Typed {
 struct Checker<'c> {
     types: &'c mut Expressions,
     config: Option<&'c Config>,
+    budget: &'c Budget,
     out: &'c mut Reports,
 }
 
@@ -95,6 +101,9 @@ impl Checker<'_> {
         if let Some(secrets) = &types.secrets {
             sema.set_secrets(secrets);
         }
+        let defined = [&types.secrets, &types.inputs, &types.dispatch_inputs];
+        let copied = defined.into_iter().flatten().map(|ty| ty.props.len()).sum();
+        _ = self.budget.spend(copied);
         if let Some(inputs) = &types.inputs {
             sema.add_inputs(inputs);
         }
@@ -117,6 +126,9 @@ impl Checker<'_> {
         untrusted: bool,
         key: Key,
     ) -> Option<Vec<Typed>> {
+        if !self.budget.spend(text.len() + 1) {
+            return None;
+        }
         let column = pos.col + usize::from(quoted);
         let mut offset = 0;
         let mut found = Vec::new();
@@ -442,7 +454,7 @@ impl Checker<'_> {
         let jobs = cx.workflow.jobs.as_ref();
         for need in &job.needs {
             let id = need.value.to_lowercase();
-            if id == job.id.value || needs.props.contains_key(&id) {
+            if *id == *job.id.value || needs.props.contains_key(&id) {
                 continue;
             }
             let Some(needed) = jobs.and_then(|jobs| jobs.get(&id)) else {
@@ -452,6 +464,7 @@ impl Checker<'_> {
                 || strings(needed.outputs.keys()),
                 |call| self.called_outputs(cx, call),
             );
+            _ = self.budget.spend(outputs.props.len());
             let ty = ObjectTy::strict([("outputs", Ty::object(outputs)), ("result", Ty::String)]);
             _ = needs.props.insert(id, Ty::object(ty));
         }
@@ -476,7 +489,7 @@ impl Checker<'_> {
         let Some(uses) = uses else {
             return any_strings();
         };
-        let spec = uses.value.as_str();
+        let spec = &*uses.value;
         if spec.starts_with("./") {
             return match cx.actions.find(spec) {
                 Ok(Some((action, _))) => output_types(&action.interface),
@@ -496,7 +509,29 @@ impl Checker<'_> {
         }
     }
 
-    fn raw(&mut self, raw: &Raw) -> Ty {
+    fn raw(&mut self, raw: &Rc<Raw>) -> Ty {
+        if Rc::strong_count(raw) == 1 {
+            return self.fresh_raw(raw);
+        }
+        let key = Rc::as_ptr(raw);
+        if let Some(known) = self.known(raw.dynamic).get(&key) {
+            return known.clone().fresh(self.budget);
+        }
+        let ty = self.fresh_raw(raw);
+        let copy = ty.fresh(self.budget);
+        _ = self.known(raw.dynamic).insert(key, copy);
+        ty
+    }
+
+    const fn known(&mut self, dynamic: bool) -> &mut HashMap<*const Raw, Ty> {
+        if dynamic {
+            &mut self.types.dynamic
+        } else {
+            &mut self.types.fixed
+        }
+    }
+
+    fn fresh_raw(&mut self, raw: &Raw) -> Ty {
         match &raw.kind {
             RawKind::Object(props) => {
                 let props: Vec<(&str, Ty)> = props
@@ -506,8 +541,15 @@ impl Checker<'_> {
                 Ty::object(ObjectTy::strict(props))
             }
             RawKind::Array(items) => {
-                let elem = self.merged(items).unwrap_or(Ty::Any);
-                Ty::array(elem, false)
+                let mut elem: Option<Ty> = None;
+                for item in items {
+                    let ty = self.raw(item);
+                    match &mut elem {
+                        Some(elem) => elem.absorb(&ty),
+                        None => elem = Some(ty),
+                    }
+                }
+                Ty::array(elem.unwrap_or(Ty::Any), false)
             }
             RawKind::Scalar(text) => {
                 let found = self.expressions(text, raw.pos, false, false, Key::JobStrategy);
@@ -522,24 +564,16 @@ impl Checker<'_> {
         }
     }
 
-    fn merged(&mut self, values: &[Raw]) -> Option<Ty> {
-        let mut merged: Option<Ty> = None;
-        for value in values {
-            let ty = self.raw(value);
-            merged = Some(merged.map_or_else(|| ty.clone(), |merged| merged.merge(&ty)));
-        }
-        merged
-    }
-
     fn row(&mut self, row: &MatrixRow) -> Ty {
-        if row.expression.is_some() {
-            let text = row.expression.as_ref();
-            return match self.expect(text, "matrix row", "array", Key::JobStrategy) {
-                Some(Ty::Array(array)) => array.elem.clone(),
-                _ => Ty::Any,
-            };
+        let row = match (&row.expression, &row.list) {
+            (Some(text), _) => self.expect(Some(text), "matrix row", "array", Key::JobStrategy),
+            (None, Some(list)) => Some(self.raw(list)),
+            (None, None) => None,
+        };
+        match row {
+            Some(Ty::Array(array)) => array.elem.clone(),
+            _ => Ty::Any,
         }
-        self.merged(&row.values).unwrap_or(Ty::Any)
     }
 
     fn matrix_expression(&mut self, text: &Text) -> ObjectTy {
@@ -617,11 +651,11 @@ impl Checker<'_> {
             };
             for (name, assign) in assigns {
                 let ty = self.raw(&assign.value);
-                let merged = types
-                    .props
-                    .get(name)
-                    .map_or_else(|| ty.clone(), |own| own.merge(&ty));
-                _ = types.props.insert(name.clone(), merged);
+                if let Some(own) = types.props.get_mut(name) {
+                    own.absorb(&ty);
+                } else {
+                    _ = types.props.insert(name.clone(), ty);
+                }
             }
         }
         types
@@ -751,6 +785,7 @@ impl Expressions {
         Checker {
             types: self,
             config: cx.config,
+            budget: cx.budget,
             out,
         }
     }
@@ -801,6 +836,7 @@ impl<'a> Rule<'a> for Expressions {
             checker.flag(environment.deployment.as_ref(), Key::Job);
         }
         checker.strings(job.outputs.values().map(|o| &o.value), Key::JobOutputs);
+        self.dynamic.clear();
         self.matrix = None;
         self.steps = None;
         self.needs = None;

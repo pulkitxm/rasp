@@ -443,7 +443,7 @@ impl<'a> Sema<'a> {
                 }
                 Ty::Bool
             }
-            Expr::Logical { op, left, right } => self.logical(*op, left, right),
+            Expr::Logical { op, first, rest } => self.logical(*op, first, rest),
         };
         if let Some(checker) = &mut self.untrusted {
             checker.leave(expr);
@@ -451,21 +451,31 @@ impl<'a> Sema<'a> {
         ty
     }
 
-    fn logical(&mut self, op: LogicalOp, left: &Expr<'_>, right: &Expr<'_>) -> Ty {
-        let left = self.narrowed(left, op == LogicalOp::Or);
-        left.merge(&self.expr(right))
+    fn logical(&mut self, op: LogicalOp, first: &Expr<'_>, rest: &[Expr<'_>]) -> Ty {
+        let Some((last, middle)) = rest.split_last() else {
+            return self.expr(first);
+        };
+        let truthy = op == LogicalOp::Or;
+        let mut types = vec![self.narrowed(first, truthy)];
+        for term in middle {
+            types.push(self.narrowed(term, truthy));
+        }
+        let last = self.expr(last);
+        types
+            .iter()
+            .rev()
+            .fold(last, |right, left| left.merge(&right))
     }
 
     fn narrowed(&mut self, expr: &Expr<'_>, truthy: bool) -> Ty {
         match expr {
-            Expr::Logical { op, left, right } => {
-                if truthy == (*op == LogicalOp::And) {
-                    _ = self.expr(left);
-                    self.expr(right)
-                } else {
-                    self.logical(*op, left, right)
+            Expr::Logical { op, first, rest } => match rest.split_first() {
+                Some((second, rest)) if truthy == (*op == LogicalOp::And) => {
+                    _ = self.expr(first);
+                    self.logical(*op, second, rest)
                 }
-            }
+                _ => self.logical(*op, first, rest),
+            },
             Expr::Not { operand, .. } => self.narrowed(operand, !truthy),
             _ => self.expr(expr),
         }
@@ -789,9 +799,8 @@ pub(crate) fn is_constant(expr: &Expr<'_>) -> bool {
         | Expr::Filter { .. }
         | Expr::Index { .. } => false,
         Expr::Not { operand, .. } => is_constant(operand),
-        Expr::Compare { left, right, .. } | Expr::Logical { left, right, .. } => {
-            is_constant(left) && is_constant(right)
-        }
+        Expr::Compare { left, right, .. } => is_constant(left) && is_constant(right),
+        Expr::Logical { first, rest, .. } => is_constant(first) && rest.iter().all(is_constant),
         Expr::Call { callee, args, .. } => {
             args.iter().all(is_constant)
                 && FUNCTIONS

@@ -4,7 +4,7 @@ mod tokens;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use regex::Regex;
 
@@ -13,7 +13,7 @@ use super::go;
 use events::{Data, Event, Events, Properties};
 use tokens::{Fault, Mark, Stage, Style};
 
-const MAX_DEPTH: usize = 1_000;
+pub(crate) const MAX_DEPTH: usize = 1_000;
 const LONG_TAG_PREFIX: &str = "tag:yaml.org,2002:";
 
 pub(crate) type NodeId = usize;
@@ -43,7 +43,7 @@ impl Kind {
 pub(crate) struct Node {
     pub(crate) kind: Kind,
     pub(crate) tag: Cow<'static, str>,
-    pub(crate) value: String,
+    pub(crate) value: Arc<str>,
     pub(crate) quoted: bool,
     pub(crate) indicated: bool,
     pub(crate) pos: Pos,
@@ -96,10 +96,16 @@ impl YamlError {
     }
 }
 
+pub(crate) fn too_deep() -> YamlError {
+    YamlError::plain(&format!(
+        "collections are nested more than {MAX_DEPTH} levels deep"
+    ))
+}
+
 static EMPTY: LazyLock<Node> = LazyLock::new(|| Node {
     kind: Kind::Scalar,
     tag: Cow::Borrowed("!!null"),
-    value: String::new(),
+    value: Arc::from(""),
     quoted: false,
     indicated: false,
     pos: Pos { line: 1, col: 1 },
@@ -108,6 +114,10 @@ static EMPTY: LazyLock<Node> = LazyLock::new(|| Node {
 });
 
 impl Document {
+    pub(crate) const fn len(&self) -> usize {
+        self.nodes.len()
+    }
+
     pub(crate) fn node(&self, id: NodeId) -> &Node {
         self.nodes.get(id).unwrap_or(&EMPTY)
     }
@@ -250,7 +260,7 @@ impl Composer {
         self.nodes.push(Node {
             kind,
             tag,
-            value: String::new(),
+            value: Arc::from(""),
             quoted: false,
             indicated: false,
             pos: position(event_start),
@@ -274,9 +284,7 @@ impl Composer {
         let id = self.add(kind, tag, start, properties.anchor);
         self.open.push(id);
         if self.open.len() > MAX_DEPTH {
-            return Err(YamlError::plain(&format!(
-                "collections are nested more than {MAX_DEPTH} levels deep"
-            )));
+            return Err(too_deep());
         }
         Ok(())
     }
@@ -290,7 +298,7 @@ impl Composer {
         let tag = explicit_tag(&properties.tag).unwrap_or(Cow::Borrowed(default));
         let id = self.add(Kind::Scalar, tag, start, properties.anchor);
         if let Some(node) = self.nodes.get_mut(id) {
-            node.value = value;
+            node.value = value.into();
             node.quoted = matches!(style, Style::SingleQuoted | Style::DoubleQuoted);
             node.indicated = style != Style::Plain && node.tag == "!!str";
         }
@@ -313,7 +321,7 @@ impl Composer {
                 };
                 let id = self.add(Kind::Alias(target), Cow::Borrowed(""), start, None);
                 if let Some(node) = self.nodes.get_mut(id) {
-                    node.value = anchor;
+                    node.value = anchor.into();
                 }
             }
             Data::Scalar(properties, value, style) => {

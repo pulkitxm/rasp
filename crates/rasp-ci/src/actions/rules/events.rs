@@ -50,7 +50,7 @@ fn check_cron(cron: &Text, out: &mut Reports) {
 }
 
 fn check_timezone(zone: &Text, out: &mut Reports) {
-    let name = zone.value.as_str();
+    let name = &*zone.value;
     let generic = name.eq_ignore_ascii_case("utc") || name.eq_ignore_ascii_case("local");
     if generic || !is_timezone(name) {
         out.add(
@@ -114,7 +114,7 @@ fn check_types(event: &WebhookEvent, expected: &[&'static str], out: &mut Report
         return;
     }
     for ty in &event.types {
-        if !expected.contains(&ty.value.as_str()) {
+        if !expected.contains(&&*ty.value) {
             out.add(
                 ty.pos,
                 format!(
@@ -128,7 +128,7 @@ fn check_types(event: &WebhookEvent, expected: &[&'static str], out: &mut Report
 }
 
 fn check_webhook(event: &WebhookEvent, out: &mut Reports) {
-    let (hook, pos) = (event.hook.value.as_str(), event.hook.pos);
+    let (hook, pos) = (&*event.hook.value, event.hook.pos);
     let Some(types) = activity_types(hook) else {
         out.add(
             pos,
@@ -236,7 +236,7 @@ fn check_choice(id: &str, input: &DispatchInput, out: &mut Reports) {
     }
     let mut seen = HashSet::new();
     for option in &input.options {
-        if !seen.insert(option.value.as_str()) {
+        if !seen.insert(&*option.value) {
             out.add(
                 option.pos,
                 format!(
@@ -247,7 +247,7 @@ fn check_choice(id: &str, input: &DispatchInput, out: &mut Reports) {
         }
     }
     if let Some(default) = &input.default
-        && !seen.contains(default.value.as_str())
+        && !seen.contains(&*default.value)
     {
         let options = quotes(input.options.iter().map(|option| &option.value));
         out.add(

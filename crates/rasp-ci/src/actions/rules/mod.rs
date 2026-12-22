@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use super::ast::{Job, Step, Workflow};
+use super::budget::Budget;
 use super::metadata::{Actions, Workflows};
 use super::project::{Config, Project};
 use super::report::{Report, Reports};
@@ -27,6 +28,7 @@ pub(crate) struct Context<'a> {
     pub(crate) workflow: &'a Workflow,
     pub(crate) path: &'a Path,
     pub(crate) config: Option<&'a Config>,
+    pub(crate) budget: &'a Budget,
     pub(crate) actions: Actions<'a>,
     pub(crate) workflows: Workflows<'a>,
 }
@@ -44,17 +46,19 @@ pub(crate) fn run<'a>(
     path: &'a Path,
     project: Option<&'a Project>,
     scripts: &mut shellcheck::Shellcheck,
+    budget: &'a Budget,
 ) -> Vec<Report> {
     let root = project.map(Project::root);
     let mut cx = Context {
         workflow,
         path,
         config: project.and_then(|project| project.config.as_ref()),
+        budget,
         actions: Actions::new(root),
         workflows: Workflows::new(root),
     };
     let cx = &mut cx;
-    let mut matrix = matrix::Matrices;
+    let mut matrix = matrix::Matrices::default();
     let mut credentials = credentials::Credentials;
     let mut shell_name = shell_name::ShellName::default();
     let mut runner_label = runner_label::RunnerLabel::default();
@@ -70,34 +74,36 @@ pub(crate) fn run<'a>(
     let mut deprecated_commands = deprecated_commands::DeprecatedCommands;
     let mut if_cond = if_cond::IfCond;
     let mut rules: Vec<(&mut dyn Rule<'a>, Reports)> = vec![
-        (&mut matrix, Reports::new("matrix")),
-        (&mut credentials, Reports::new("credentials")),
-        (&mut shell_name, Reports::new("shell-name")),
-        (&mut runner_label, Reports::new("runner-label")),
-        (&mut events, Reports::new("events")),
-        (&mut job_needs, Reports::new("job-needs")),
-        (&mut action, Reports::new("action")),
-        (&mut env_var, Reports::new("env-var")),
-        (&mut id, Reports::new("id")),
-        (&mut glob, Reports::new("glob")),
-        (&mut permissions, Reports::new("permissions")),
-        (&mut workflow_call, Reports::new("workflow-call")),
-        (&mut expression, Reports::new("expression")),
+        (&mut matrix, Reports::new("matrix", budget)),
+        (&mut credentials, Reports::new("credentials", budget)),
+        (&mut shell_name, Reports::new("shell-name", budget)),
+        (&mut runner_label, Reports::new("runner-label", budget)),
+        (&mut events, Reports::new("events", budget)),
+        (&mut job_needs, Reports::new("job-needs", budget)),
+        (&mut action, Reports::new("action", budget)),
+        (&mut env_var, Reports::new("env-var", budget)),
+        (&mut id, Reports::new("id", budget)),
+        (&mut glob, Reports::new("glob", budget)),
+        (&mut permissions, Reports::new("permissions", budget)),
+        (&mut workflow_call, Reports::new("workflow-call", budget)),
+        (&mut expression, Reports::new("expression", budget)),
         (
             &mut deprecated_commands,
-            Reports::new("deprecated-commands"),
+            Reports::new("deprecated-commands", budget),
         ),
-        (&mut if_cond, Reports::new("if-cond")),
-        (scripts, Reports::new("shellcheck")),
+        (&mut if_cond, Reports::new("if-cond", budget)),
+        (scripts, Reports::new("shellcheck", budget)),
     ];
     for (rule, out) in &mut rules {
         rule.workflow_pre(cx, out);
     }
-    for job in workflow.jobs.iter().flat_map(|jobs| jobs.values()) {
+    let jobs = workflow.jobs.iter().flat_map(|jobs| jobs.values());
+    for job in jobs.take_while(|_| !budget.is_spent()) {
         for (rule, out) in &mut rules {
             rule.job_pre(cx, job, out);
         }
-        for step in job.steps.iter().flatten() {
+        let steps = job.steps.iter().flatten();
+        for step in steps.take_while(|_| !budget.is_spent()) {
             for (rule, out) in &mut rules {
                 rule.step(cx, step, out);
             }

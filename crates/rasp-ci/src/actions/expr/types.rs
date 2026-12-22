@@ -2,6 +2,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::actions::budget::Budget;
+
 #[derive(Debug, Clone)]
 pub(crate) enum Ty {
     Any,
@@ -75,29 +77,35 @@ impl ObjectTy {
     }
 
     pub(crate) fn merge(left: &Arc<Self>, right: &Arc<Self>) -> Arc<Self> {
-        if left.props.is_empty() && right.is_loose() {
-            return Arc::clone(right);
+        let mut merged = Arc::clone(left);
+        Self::absorb(&mut merged, right);
+        merged
+    }
+
+    pub(crate) fn absorb(own: &mut Arc<Self>, other: &Arc<Self>) {
+        if own.props.is_empty() && other.is_loose() {
+            *own = Arc::clone(other);
+            return;
         }
-        if right.props.is_empty() && left.is_loose() {
-            return Arc::clone(left);
+        if other.props.is_empty() && own.is_loose() {
+            return;
         }
-        let mut mapped = match (&left.mapped, &right.mapped) {
-            (Some(l), Some(r)) => Some(l.merge(r)),
-            (Some(one), None) | (None, Some(one)) => Some(one.clone()),
-            (None, None) => None,
-        };
-        let mut props = left.props.clone();
-        for (name, ty) in &right.props {
-            let merged = left.props.get(name).map_or_else(
-                || {
-                    mapped = mapped.as_ref().map(|m| m.merge(ty));
-                    ty.clone()
-                },
-                |own| own.merge(ty),
-            );
-            _ = props.insert(name.clone(), merged);
+        let Self { props, mapped } = Arc::make_mut(own);
+        match (mapped.as_mut(), &other.mapped) {
+            (Some(own), Some(other)) => own.absorb(other),
+            (None, Some(other)) => *mapped = Some(other.clone()),
+            (_, None) => {}
         }
-        Arc::new(Self { props, mapped })
+        for (name, ty) in &other.props {
+            if let Some(own) = props.get_mut(name) {
+                own.absorb(ty);
+                continue;
+            }
+            if let Some(mapped) = mapped.as_mut() {
+                mapped.absorb(ty);
+            }
+            _ = props.insert(name.clone(), ty.clone());
+        }
     }
 }
 
@@ -123,6 +131,32 @@ impl Ty {
             (Self::Object(left), Self::Object(right)) => left.assignable(right),
             (Self::Array(left), Self::Array(right)) => left.elem.assignable(&right.elem),
             _ => false,
+        }
+    }
+
+    pub(crate) fn absorb(&mut self, other: &Self) {
+        if let (Self::Object(own), Self::Object(other)) = (&mut *self, other) {
+            ObjectTy::absorb(own, other);
+        } else {
+            *self = self.merge(other);
+        }
+    }
+
+    pub(crate) fn fresh(&self, budget: &Budget) -> Self {
+        if !budget.spend(1) {
+            return Self::Any;
+        }
+        match self {
+            Self::Object(object) => Self::object(ObjectTy {
+                props: object
+                    .props
+                    .iter()
+                    .map(|(name, ty)| (name.clone(), ty.fresh(budget)))
+                    .collect(),
+                mapped: object.mapped.as_ref().map(|ty| ty.fresh(budget)),
+            }),
+            Self::Array(array) => Self::array(array.elem.fresh(budget), array.is_deref()),
+            simple => simple.clone(),
         }
     }
 

@@ -1,6 +1,8 @@
+use std::rc::Rc;
+
 use super::{Context, Rule};
 use crate::actions::ast::{
-    Job, Matrix, MatrixCombination, Pos, Raw, RawKind, Text, contains_expression,
+    Job, Matrix, MatrixCombination, MatrixRow, Pos, Raw, RawKind, Text, contains_expression,
 };
 use crate::actions::expr::lexer::Lexer;
 use crate::actions::expr::parser::{Expr, parse};
@@ -98,7 +100,7 @@ fn matrix_labels<'a>(label: &Text, matrix: Option<&'a Matrix>) -> Vec<Label<'a>>
     if !matches!(receiver.as_ref(), Expr::Variable { name, .. } if name == "matrix") {
         return Vec::new();
     }
-    let as_label = |raw: &'a Raw| match &raw.kind {
+    let as_label = |raw: &'a Rc<Raw>| match &raw.kind {
         RawKind::Scalar(value) if !contains_expression(value) => Some(Label {
             value,
             pos: raw.pos,
@@ -110,7 +112,7 @@ fn matrix_labels<'a>(label: &Text, matrix: Option<&'a Matrix>) -> Vec<Label<'a>>
         .include
         .iter()
         .flat_map(|include| &include.combinations);
-    rows.flat_map(|row| &row.values)
+    rows.flat_map(MatrixRow::values)
         .chain(included.filter_map(|combination| match combination {
             MatrixCombination::Assigns(assigns) => assigns.get(&property).map(|a| &a.value),
             MatrixCombination::Expression(_) => None,

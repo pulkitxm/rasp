@@ -1,4 +1,5 @@
 mod ast;
+mod budget;
 mod cron;
 mod decode;
 mod expr;
@@ -20,6 +21,7 @@ pub use project::Project;
 
 use crate::shell::{Issue, Script, ShellLinter};
 use crate::{Finding, Severity};
+use budget::{Budget, EXHAUSTED};
 use report::Report;
 use rules::shellcheck::Shellcheck;
 use yaml::YamlError;
@@ -45,7 +47,7 @@ pub fn analyze(
     path: &Path,
     shown_path: &str,
     project: Option<&Project>,
-) -> Result<Analysis, String> {
+) -> Analysis {
     let config = project.and_then(|project| project.config.as_ref());
     let ignored = config
         .map_or_default(|config| config.ignore_patterns(shown_path))
@@ -53,33 +55,42 @@ pub fn analyze(
         .cloned()
         .collect();
     let mut shellcheck = Shellcheck::default();
-    let reports = match yaml::load(source) {
-        Err(error) => vec![yaml_report(&error)],
-        Ok(document) => {
-            let parsed = parse::parse(document)?;
+    let budget = Budget::new(source.len());
+    let checked = yaml::load(source)
+        .and_then(|document| parse::parse(document, &budget))
+        .map(|parsed| {
             let mut reports = parsed.reports;
-            reports.extend(rules::run(&parsed.workflow, path, project, &mut shellcheck));
+            reports.extend(rules::run(
+                &parsed.workflow,
+                path,
+                project,
+                &mut shellcheck,
+                &budget,
+            ));
             reports
-        }
-    };
-    Ok(Analysis {
+        });
+    let mut reports = checked.unwrap_or_else(|error| vec![yaml_report(&error)]);
+    if budget.is_spent() {
+        reports.push(Report {
+            line: 1,
+            column: 1,
+            message: EXHAUSTED.to_owned(),
+            rule: "syntax-check",
+        });
+    }
+    Analysis {
         reports,
         shellcheck,
         ignored,
-    })
+    }
 }
 
-fn end_column(source: &str, report: &Report) -> usize {
-    let line = report
-        .line
-        .checked_sub(1)
-        .and_then(|index| source.lines().nth(index));
-    let parts = report
-        .column
+fn end_column(line: Option<&str>, column: usize) -> usize {
+    let parts = column
         .checked_sub(1)
         .and_then(|start| line?.split_at_checked(start));
     let Some((before, after)) = parts else {
-        return report.column;
+        return column;
     };
     let width = |text: &str| {
         text.chars()
@@ -106,6 +117,8 @@ impl Analysis {
         self.reports
             .dedup_by(|a, b| (a.line, a.column, &a.message) == (b.line, b.column, &b.message));
         let source = String::from_utf8_lossy(source);
+        let lines: Vec<&str> = source.lines().collect();
+        let line_of = |report: &Report| lines.get(report.line.checked_sub(1)?).copied();
         self.reports
             .into_iter()
             .map(|report| Finding {
@@ -113,7 +126,7 @@ impl Analysis {
                 severity: Severity::Error,
                 line: report.line,
                 column: report.column,
-                end_column: end_column(&source, &report),
+                end_column: end_column(line_of(&report), report.column),
                 message: report.message,
             })
             .collect()
@@ -127,7 +140,7 @@ pub fn lint(
     project: Option<&Project>,
     shell: &dyn ShellLinter,
 ) -> Result<Vec<Finding>, String> {
-    let analysis = analyze(source, path, shown_path, project)?;
+    let analysis = analyze(source, path, shown_path, project);
     let issues = shell.lint(analysis.scripts())?;
     Ok(analysis.finish(source, &issues))
 }

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::Severity;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -10,9 +12,9 @@ pub enum Dialect {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Script {
-    pub text: String,
+    pub text: Arc<str>,
     pub dialect: Option<Dialect>,
-    pub excluded: Vec<u32>,
+    pub excluded: &'static [u32],
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

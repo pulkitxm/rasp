@@ -1,3 +1,6 @@
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
 use super::{Context, Rule};
 use crate::Severity;
 use crate::actions::ast::{Exec, ExecRun, Job, Pos, Step};
@@ -5,7 +8,7 @@ use crate::actions::go::{from, sub};
 use crate::actions::report::{Report, Reports};
 use crate::shell::{Dialect, Issue, Script};
 
-const EXCLUDED: [u32; 7] = [1091, 2194, 2050, 2153, 2154, 2157, 2043];
+const EXCLUDED: &[u32] = &[1091, 2194, 2050, 2153, 2154, 2157, 2043];
 
 #[derive(Debug, Default)]
 pub(crate) struct Shellcheck {
@@ -14,6 +17,8 @@ pub(crate) struct Shellcheck {
     on_windows: bool,
     pub(crate) positions: Vec<Pos>,
     pub(crate) scripts: Vec<Script>,
+    seen: HashSet<(Pos, Dialect)>,
+    texts: HashMap<(*const u8, Dialect), Arc<str>>,
 }
 
 fn mask_expressions(source: &str) -> String {
@@ -34,7 +39,7 @@ fn mask_expressions(source: &str) -> String {
 impl Shellcheck {
     fn dialect(&self, run: &ExecRun) -> Option<Dialect> {
         let shell = match &run.shell {
-            Some(shell) => shell.value.as_str(),
+            Some(shell) => &*shell.value,
             None if !self.job_shell.is_empty() => &self.job_shell,
             None if !self.workflow_shell.is_empty() => &self.workflow_shell,
             None if self.on_windows => "pwsh",
@@ -50,7 +55,7 @@ impl Shellcheck {
     }
 
     pub(crate) fn reports(&self, issues: &[Vec<Issue>]) -> Vec<Report> {
-        let mut out = Reports::new("shellcheck");
+        let mut out = Vec::new();
         for (pos, issues) in self.positions.iter().zip(issues) {
             for issue in issues {
                 let level = match issue.severity {
@@ -60,30 +65,32 @@ impl Shellcheck {
                     Severity::Style => "style",
                 };
                 let message = issue.message.strip_suffix('.').unwrap_or(&issue.message);
-                out.add(
-                    *pos,
-                    format!(
+                out.push(Report {
+                    line: pos.line,
+                    column: pos.col,
+                    message: format!(
                         "shellcheck reported issue in this script: SC{}:{level}:{}:{}: {message}",
                         issue.code,
                         i64::try_from(issue.line).unwrap_or(i64::MAX) - 1,
                         issue.column
                     ),
-                );
+                    rule: "shellcheck",
+                });
             }
         }
-        out.items
+        out
     }
 }
 
 impl<'a> Rule<'a> for Shellcheck {
     fn workflow_pre(&mut self, cx: &mut Context<'a>, _out: &mut Reports) {
         let shell = cx.workflow.defaults.as_ref().and_then(|d| d.shell.as_ref());
-        self.workflow_shell = shell.map_or_default(|s| s.value.clone());
+        self.workflow_shell = shell.map_or_default(|s| s.value.to_string());
     }
 
     fn job_pre(&mut self, _cx: &mut Context<'a>, job: &'a Job, _out: &mut Reports) {
         let shell = job.defaults.as_ref().and_then(|d| d.shell.as_ref());
-        self.job_shell = shell.map_or_default(|s| s.value.clone());
+        self.job_shell = shell.map_or_default(|s| s.value.to_string());
         self.on_windows = job.runs_on.iter().flat_map(|r| &r.labels).any(|label| {
             let label = label.value.to_lowercase();
             label == "windows" || label.starts_with("windows-")
@@ -97,16 +104,25 @@ impl<'a> Rule<'a> for Shellcheck {
         let (Some(source), Some(dialect)) = (&run.run, self.dialect(run)) else {
             return;
         };
-        let setup = if dialect == Dialect::Bash {
-            "set -eo pipefail"
-        } else {
-            "set -e"
-        };
+        if !self.seen.insert((run.run_pos, dialect)) {
+            return;
+        }
+        let text = self
+            .texts
+            .entry((source.value.as_ptr(), dialect))
+            .or_insert_with(|| {
+                let setup = if dialect == Dialect::Bash {
+                    "set -eo pipefail"
+                } else {
+                    "set -e"
+                };
+                Arc::from(format!("{setup}\n{}\n", mask_expressions(&source.value)))
+            });
         self.positions.push(run.run_pos);
         self.scripts.push(Script {
-            text: format!("{setup}\n{}\n", mask_expressions(&source.value)),
+            text: Arc::clone(text),
             dialect: Some(dialect),
-            excluded: EXCLUDED.to_vec(),
+            excluded: EXCLUDED,
         });
     }
 }

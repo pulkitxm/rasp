@@ -2,8 +2,8 @@ use super::ExprError;
 use super::lexer::{Lexer, Token, TokenKind};
 use crate::actions::go::{self, quote, quotes};
 
-const MAX_DEPTH: usize = 200;
-const MAX_CHAIN: usize = 1_000;
+const MAX_DEPTH: usize = 100;
+const MAX_HEIGHT: usize = 500;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CompareOp {
@@ -73,8 +73,8 @@ pub(crate) enum Expr<'a> {
     },
     Logical {
         op: LogicalOp,
-        left: Box<Self>,
-        right: Box<Self>,
+        first: Box<Self>,
+        rest: Vec<Self>,
     },
     Call {
         callee: &'a str,
@@ -95,8 +95,20 @@ impl<'a> Expr<'a> {
             | Self::Call { token, .. } => *token,
             Self::Property { receiver, .. } | Self::Filter { receiver } => receiver.token(),
             Self::Index { operand, .. } => operand.token(),
-            Self::Compare { left, .. } | Self::Logical { left, .. } => left.token(),
+            Self::Compare { left, .. } => left.token(),
+            Self::Logical { first, .. } => first.token(),
         }
+    }
+}
+
+struct Tree<'a> {
+    expr: Expr<'a>,
+    height: usize,
+}
+
+impl<'a> Tree<'a> {
+    const fn leaf(expr: Expr<'a>) -> Self {
+        Self { expr, height: 1 }
     }
 }
 
@@ -123,7 +135,7 @@ pub(crate) fn parse<'a>(lexer: &mut Lexer<'a>) -> Result<Expr<'a>, ExprError> {
         return Err(parser.failure("expression could not be parsed".to_owned()));
     };
     if parser.current.kind == TokenKind::End {
-        return Ok(root);
+        return Ok(root.expr);
     }
     let mut rest = vec![parser.current.kind.name()];
     loop {
@@ -172,25 +184,28 @@ impl<'a> Parser<'_, 'a> {
         std::mem::replace(&mut self.current, next)
     }
 
-    fn identifier(&mut self) -> Option<Expr<'a>> {
+    fn identifier(&mut self) -> Option<Tree<'a>> {
         let token = self.advance();
         if self.current.kind != TokenKind::LeftParen {
-            return Some(match token.value {
+            return Some(Tree::leaf(match token.value {
                 "null" => Expr::Null(token),
                 "true" | "false" => Expr::Bool(token),
                 name => Expr::Variable {
                     name: name.to_lowercase(),
                     token,
                 },
-            });
+            }));
         }
         _ = self.advance();
         let mut args = Vec::new();
+        let mut height = 0;
         if self.current.kind == TokenKind::RightParen {
             _ = self.advance();
         } else {
             loop {
-                args.push(self.logical_or()?);
+                let arg = self.logical_or()?;
+                height = height.max(arg.height);
+                args.push(arg.expr);
                 match self.current.kind {
                     TokenKind::Comma => _ = self.advance(),
                     TokenKind::RightParen => {
@@ -207,14 +222,17 @@ impl<'a> Parser<'_, 'a> {
                 }
             }
         }
-        Some(Expr::Call {
-            callee: token.value,
-            args,
-            token,
-        })
+        self.grown(
+            Expr::Call {
+                callee: token.value,
+                args,
+                token,
+            },
+            height,
+        )
     }
 
-    fn nested(&mut self) -> Option<Expr<'a>> {
+    fn nested(&mut self) -> Option<Tree<'a>> {
         _ = self.advance();
         let nested = self.logical_or()?;
         if self.current.kind != TokenKind::RightParen {
@@ -228,7 +246,7 @@ impl<'a> Parser<'_, 'a> {
         Some(nested)
     }
 
-    fn number(&mut self) -> Option<Expr<'a>> {
+    fn number(&mut self) -> Option<Tree<'a>> {
         let token = self.current;
         let fault = if token.kind == TokenKind::Int {
             go::parse_signed(token.value, 1 << 31)
@@ -246,10 +264,10 @@ impl<'a> Parser<'_, 'a> {
             ));
             return None;
         }
-        Some(Expr::Number(self.advance()))
+        Some(Tree::leaf(Expr::Number(self.advance())))
     }
 
-    fn primary(&mut self) -> Option<Expr<'a>> {
+    fn primary(&mut self) -> Option<Tree<'a>> {
         match self.current.kind {
             TokenKind::Ident => self.identifier(),
             TokenKind::LeftParen => self.nested(),
@@ -261,10 +279,10 @@ impl<'a> Parser<'_, 'a> {
                     .strip_prefix('\'')
                     .and_then(|s| s.strip_suffix('\''))
                     .unwrap_or_default();
-                Some(Expr::String {
+                Some(Tree::leaf(Expr::String {
                     value: inner.replace("''", "'"),
                     token,
-                })
+                }))
             }
             _ => {
                 self.unexpected(
@@ -282,25 +300,33 @@ impl<'a> Parser<'_, 'a> {
         }
     }
 
-    fn postfix(&mut self) -> Option<Expr<'a>> {
-        let mut expr = self.primary()?;
-        for _ in 0..MAX_CHAIN {
+    fn grown(&mut self, expr: Expr<'a>, below: usize) -> Option<Tree<'a>> {
+        if below >= MAX_HEIGHT {
+            self.fail("expression is nested too deeply".to_owned());
+            return None;
+        }
+        Some(Tree {
+            expr,
+            height: below + 1,
+        })
+    }
+
+    fn postfix(&mut self) -> Option<Tree<'a>> {
+        let mut tree = self.primary()?;
+        loop {
             match self.current.kind {
                 TokenKind::Dot => {
                     _ = self.advance();
-                    match self.current.kind {
+                    let receiver = Box::new(tree.expr);
+                    let access = match self.current.kind {
                         TokenKind::Star => {
                             _ = self.advance();
-                            expr = Expr::Filter {
-                                receiver: Box::new(expr),
-                            };
+                            Expr::Filter { receiver }
                         }
-                        TokenKind::Ident => {
-                            expr = Expr::Property {
-                                receiver: Box::new(expr),
-                                property: self.advance().value.to_lowercase(),
-                            };
-                        }
+                        TokenKind::Ident => Expr::Property {
+                            receiver,
+                            property: self.advance().value.to_lowercase(),
+                        },
                         _ => {
                             self.unexpected(
                                 "object property dereference like 'a.b' or array element dereference like 'a.*'",
@@ -308,15 +334,18 @@ impl<'a> Parser<'_, 'a> {
                             );
                             return None;
                         }
-                    }
+                    };
+                    tree = self.grown(access, tree.height)?;
                 }
                 TokenKind::LeftBracket => {
                     _ = self.advance();
                     let index = self.logical_or()?;
-                    expr = Expr::Index {
-                        operand: Box::new(expr),
-                        index: Box::new(index),
+                    let height = tree.height.max(index.height);
+                    let access = Expr::Index {
+                        operand: Box::new(tree.expr),
+                        index: Box::new(index.expr),
                     };
+                    tree = self.grown(access, height)?;
                     if self.current.kind != TokenKind::RightBracket {
                         self.unexpected(
                             "closing bracket ']' for index access",
@@ -326,26 +355,25 @@ impl<'a> Parser<'_, 'a> {
                     }
                     _ = self.advance();
                 }
-                _ => return Some(expr),
+                _ => return Some(tree),
             }
         }
-        self.fail("expression has too many chained accesses".to_owned());
-        None
     }
 
-    fn prefix(&mut self) -> Option<Expr<'a>> {
+    fn prefix(&mut self) -> Option<Tree<'a>> {
         if self.current.kind != TokenKind::Not {
             return self.postfix();
         }
         let token = self.advance();
         let operand = self.nest(Self::prefix)?;
-        Some(Expr::Not {
-            operand: Box::new(operand),
+        let not = Expr::Not {
+            operand: Box::new(operand.expr),
             token,
-        })
+        };
+        self.grown(not, operand.height)
     }
 
-    fn nest(&mut self, parse: impl Fn(&mut Self) -> Option<Expr<'a>>) -> Option<Expr<'a>> {
+    fn nest(&mut self, parse: impl FnOnce(&mut Self) -> Option<Tree<'a>>) -> Option<Tree<'a>> {
         if self.depth >= MAX_DEPTH {
             self.fail("expression is nested too deeply".to_owned());
             return None;
@@ -356,7 +384,7 @@ impl<'a> Parser<'_, 'a> {
         parsed
     }
 
-    fn compare(&mut self) -> Option<Expr<'a>> {
+    fn compare(&mut self) -> Option<Tree<'a>> {
         let left = self.prefix()?;
         let op = match self.current.kind {
             TokenKind::Less => CompareOp::Less,
@@ -369,40 +397,46 @@ impl<'a> Parser<'_, 'a> {
         };
         _ = self.advance();
         let right = self.nest(Self::compare)?;
-        Some(Expr::Compare {
+        let height = left.height.max(right.height);
+        let compared = Expr::Compare {
             op,
-            left: Box::new(left),
-            right: Box::new(right),
-        })
+            left: Box::new(left.expr),
+            right: Box::new(right.expr),
+        };
+        self.grown(compared, height)
     }
 
-    fn logical_and(&mut self) -> Option<Expr<'a>> {
-        let left = self.compare()?;
-        if self.current.kind != TokenKind::And {
-            return Some(left);
+    fn logical(
+        &mut self,
+        op: LogicalOp,
+        operator: TokenKind,
+        term: impl Fn(&mut Self) -> Option<Tree<'a>>,
+    ) -> Option<Tree<'a>> {
+        let first = term(self)?;
+        if self.current.kind != operator {
+            return Some(first);
         }
-        _ = self.advance();
-        let right = self.nest(Self::logical_and)?;
-        Some(Expr::Logical {
-            op: LogicalOp::And,
-            left: Box::new(left),
-            right: Box::new(right),
-        })
+        let mut height = first.height;
+        let mut rest = Vec::new();
+        while self.current.kind == operator {
+            _ = self.advance();
+            let next = term(self)?;
+            height = height.max(next.height);
+            rest.push(next.expr);
+        }
+        let joined = Expr::Logical {
+            op,
+            first: Box::new(first.expr),
+            rest,
+        };
+        self.grown(joined, height)
     }
 
-    fn logical_or(&mut self) -> Option<Expr<'a>> {
-        self.nest(|parser| {
-            let left = parser.logical_and()?;
-            if parser.current.kind != TokenKind::Or {
-                return Some(left);
-            }
-            _ = parser.advance();
-            let right = parser.logical_or()?;
-            Some(Expr::Logical {
-                op: LogicalOp::Or,
-                left: Box::new(left),
-                right: Box::new(right),
-            })
-        })
+    fn logical_and(&mut self) -> Option<Tree<'a>> {
+        self.logical(LogicalOp::And, TokenKind::And, Self::compare)
+    }
+
+    fn logical_or(&mut self) -> Option<Tree<'a>> {
+        self.nest(|parser| parser.logical(LogicalOp::Or, TokenKind::Or, Self::logical_and))
     }
 }

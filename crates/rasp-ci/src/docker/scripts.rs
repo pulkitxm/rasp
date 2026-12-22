@@ -14,7 +14,7 @@ const PROXIES: [&str; 8] = [
     "NO_PROXY",
     "no_proxy",
 ];
-const EXCLUDED: [u32; 4] = [1090, 1091, 2096, 2187];
+const EXCLUDED: &[u32] = &[1090, 1091, 2096, 2187];
 const FOREIGN: [&str; 3] = ["pwsh", "powershell", "cmd"];
 const KNOWN_SHEBANGS: [&str; 6] = [
     "/bin/sh",
@@ -77,9 +77,9 @@ impl State {
         }
         full.push_str(text);
         Some(Script {
-            text: full,
+            text: full.into(),
             dialect: None,
-            excluded: EXCLUDED.to_vec(),
+            excluded: EXCLUDED,
         })
     }
 }

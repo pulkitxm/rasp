@@ -333,7 +333,7 @@ impl<'d> Reader<'d> {
 fn string(node: &Node) -> Option<&str> {
     let text =
         node.is_scalar() && (node.is("!!str") || node.is("!!timestamp") || node.is("!!merge"));
-    text.then_some(node.value.as_str())
+    text.then_some(&*node.value)
 }
 
 fn required_string<'d>(node: &'d Node, what: &str) -> Result<&'d str, String> {

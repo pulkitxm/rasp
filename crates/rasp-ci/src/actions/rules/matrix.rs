@@ -1,20 +1,89 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 
 use super::{Context, Rule};
 use crate::actions::ast::{
     Job, Matrix, MatrixCombination, MatrixCombinations, MatrixRow, Raw, RawKind,
     contains_expression,
 };
+use crate::actions::budget::Budget;
 use crate::actions::go::{quote, quotes};
 use crate::actions::report::Reports;
 
-pub(super) struct Matrices;
+type Repeats<'a> = Rc<[(&'a Raw, &'a Raw)]>;
 
-fn check_duplicates(name: &str, row: &MatrixRow, out: &mut Reports) {
-    let mut seen: Vec<&Raw> = Vec::new();
-    for value in &row.values {
-        if let Some(previous) = seen.iter().find(|seen| seen.equals(value)) {
-            let name = row.name.as_ref().map_or(name, |name| &name.value);
+#[derive(Default)]
+pub(super) struct Matrices<'a> {
+    repeats: HashMap<*const Raw, Repeats<'a>>,
+}
+
+#[derive(Default)]
+struct Values<'a> {
+    items: Vec<&'a Raw>,
+    by_hash: HashMap<u64, Vec<&'a Raw>>,
+    any_text: bool,
+}
+
+impl<'a> Values<'a> {
+    fn equal_to(&self, value: &Raw, budget: &Budget) -> Option<&'a Raw> {
+        self.by_hash
+            .get(&value.hash)?
+            .iter()
+            .take_while(|_| budget.spend(value.weight))
+            .find(|known| known.equals(value))
+            .copied()
+    }
+
+    fn push(&mut self, value: &'a Raw) {
+        self.items.push(value);
+        self.by_hash.entry(value.hash).or_default().push(value);
+        self.any_text |= matches!(&value.kind, RawKind::Scalar(text) if contains_expression(text));
+    }
+
+    fn cover(&self, wanted: &Raw, budget: &Budget) -> bool {
+        if self.any_text || self.equal_to(wanted, budget).is_some() {
+            return true;
+        }
+        if matches!(&wanted.kind, RawKind::Scalar(text) if !contains_expression(text)) {
+            return false;
+        }
+        self.items
+            .iter()
+            .take_while(|_| budget.spend(1))
+            .any(|value| covers(value, wanted))
+    }
+}
+
+fn find_repeats<'a>(list: &'a Raw, budget: &Budget) -> Repeats<'a> {
+    let mut seen = Values::default();
+    let mut repeats = Vec::new();
+    for value in list.items() {
+        if let Some(previous) = seen.equal_to(value, budget) {
+            repeats.push((value.as_ref(), previous));
+        } else {
+            seen.push(value);
+        }
+    }
+    repeats.into()
+}
+
+impl<'a> Matrices<'a> {
+    fn check_duplicates(
+        &mut self,
+        name: &str,
+        row: &'a MatrixRow,
+        budget: &Budget,
+        out: &mut Reports,
+    ) {
+        let Some(list) = &row.list else {
+            return;
+        };
+        let repeats = self
+            .repeats
+            .entry(Rc::as_ptr(list))
+            .or_insert_with(|| find_repeats(list, budget));
+        let name = row.name.as_ref().map_or(name, |name| &name.value);
+        for (value, previous) in repeats.iter().take_while(|_| !budget.is_spent()) {
             out.add(
                 value.pos,
                 format!(
@@ -23,8 +92,6 @@ fn check_duplicates(name: &str, row: &MatrixRow, out: &mut Reports) {
                     previous.pos
                 ),
             );
-        } else {
-            seen.push(value);
         }
     }
 }
@@ -62,7 +129,7 @@ fn assignments(
         .flatten()
 }
 
-fn check_exclude(matrix: &Matrix, out: &mut Reports) {
+fn check_exclude(matrix: &Matrix, budget: &Budget, out: &mut Reports) {
     let include = matrix.include.as_ref();
     let has_combinations =
         |section: Option<&MatrixCombinations>| section.is_some_and(|s| !s.combinations.is_empty());
@@ -84,22 +151,30 @@ fn check_exclude(matrix: &Matrix, out: &mut Reports) {
             .get(name)
             .is_some_and(|row| row.expression.is_some())
     };
-    let mut rows: BTreeMap<&String, Vec<&Raw>> = matrix
-        .rows
-        .iter()
-        .filter(|(_, row)| row.expression.is_none())
-        .map(|(name, row)| (name, row.values.iter().collect()))
+    let excluded: HashSet<&String> = assignments(matrix.exclude.as_ref())
+        .map(|(name, _)| name)
         .collect();
+    let mut rows: BTreeMap<&String, Values<'_>> = BTreeMap::new();
+    for (name, row) in &matrix.rows {
+        if row.expression.is_some() {
+            continue;
+        }
+        let values = rows.entry(name).or_default();
+        if excluded.contains(name) {
+            row.values().iter().for_each(|value| values.push(value));
+        }
+    }
     for (name, assign) in assignments(include) {
         if is_ignored(name) {
             continue;
         }
         let values = rows.entry(name).or_default();
-        if !values.iter().any(|value| value.equals(&assign.value)) {
+        if excluded.contains(name) && values.equal_to(&assign.value, budget).is_none() {
             values.push(&assign.value);
         }
     }
-    for (name, assign) in assignments(matrix.exclude.as_ref()) {
+    let names = quotes(rows.keys());
+    for (name, assign) in assignments(matrix.exclude.as_ref()).take_while(|_| !budget.is_spent()) {
         if is_ignored(name) {
             continue;
         }
@@ -109,15 +184,15 @@ fn check_exclude(matrix: &Matrix, out: &mut Reports) {
                 format!(
                     "{} in \"exclude\" section does not exist in matrix. available matrix configurations are {}",
                     quote(name),
-                    quotes(rows.keys())
+                    names
                 ),
             );
             continue;
         };
-        if values.iter().any(|value| covers(value, &assign.value)) {
+        if values.cover(&assign.value, budget) {
             continue;
         }
-        let possible: Vec<String> = values.iter().map(ToString::to_string).collect();
+        let possible: Vec<String> = values.items.iter().map(ToString::to_string).collect();
         out.add(
             assign.value.pos,
             format!(
@@ -130,15 +205,15 @@ fn check_exclude(matrix: &Matrix, out: &mut Reports) {
     }
 }
 
-impl<'a> Rule<'a> for Matrices {
-    fn job_pre(&mut self, _cx: &mut Context<'a>, job: &'a Job, out: &mut Reports) {
+impl<'a> Rule<'a> for Matrices<'a> {
+    fn job_pre(&mut self, cx: &mut Context<'a>, job: &'a Job, out: &mut Reports) {
         let matrix = job.strategy.as_ref().and_then(|s| s.matrix.as_ref());
         let Some(matrix) = matrix.filter(|matrix| matrix.expression.is_none()) else {
             return;
         };
         for (name, row) in &matrix.rows {
-            check_duplicates(name, row, out);
+            self.check_duplicates(name, row, cx.budget, out);
         }
-        check_exclude(matrix, out);
+        check_exclude(matrix, cx.budget, out);
     }
 }

@@ -29,7 +29,7 @@ fn check(permissions: Option<&Permissions>, out: &mut Reports) {
     let scopes = match permissions {
         None => return,
         Some(Permissions::All(all)) => {
-            if !matches!(all.value.as_str(), "write-all" | "read-all") {
+            if !matches!(&*all.value, "write-all" | "read-all") {
                 out.add(
                     all.pos,
                     format!(
@@ -44,7 +44,7 @@ fn check(permissions: Option<&Permissions>, out: &mut Reports) {
     };
     for scope in scopes.values() {
         let (name, value) = (&scope.name, &scope.value);
-        let Some((_, available)) = SCOPES.iter().find(|(known, _)| *known == name.value) else {
+        let Some((_, available)) = SCOPES.iter().find(|(known, _)| **known == *name.value) else {
             out.add(
                 name.pos,
                 format!(
@@ -55,7 +55,7 @@ fn check(permissions: Option<&Permissions>, out: &mut Reports) {
             );
             continue;
         };
-        if !available.contains(&value.value.as_str()) {
+        if !available.contains(&&*value.value) {
             out.add(
                 value.pos,
                 format!(

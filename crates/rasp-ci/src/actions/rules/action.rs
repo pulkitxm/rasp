@@ -392,7 +392,7 @@ impl<'a> Rule<'a> for Action {
         else {
             return;
         };
-        let (spec, pos) = (uses.value.as_str(), uses.pos);
+        let (spec, pos) = (&*uses.value, uses.pos);
         if spec.starts_with("./") {
             let found: Result<Option<(Rc<LocalAction>, bool)>, String> = cx.actions.find(spec);
             match found {
