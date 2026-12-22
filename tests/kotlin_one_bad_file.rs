@@ -109,9 +109,9 @@ fn a_rule_that_crashes_is_named_and_the_other_rules_still_run() {
         assert!(text.contains("multiline-if-else"), "{text}");
     }
     let (code, text) = project.rasp(&["fmt", "."]);
-    assert_eq!(code, Some(0), "{text}");
-    let text = String::from_utf8(project.read("Crash.kt")).unwrap();
-    assert!(text.contains("val d = 1"), "{text}");
+    assert_eq!(code, Some(2), "{text}");
+    assert!(text.contains("multiline-if-else"), "{text}");
+    assert_eq!(project.read("Crash.kt"), source.as_bytes());
 }
 
 #[test]

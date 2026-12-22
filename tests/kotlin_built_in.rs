@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const UNSAFE: &str = "fun f() // Why\n    = 1\n";
+const UNSAFE: &str = "fun f() {\n    if (a)\n        //\n    else {\n        b()\n    }\n}\n";
 
 const BARS: &str = "fun f(x: Any) =\n    when (x) {\n        1 -> x is Int\n            || x is Long\n        else -> false\n    }\n";
 

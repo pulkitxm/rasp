@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::process::Command;
 
-const BAD: &str = "fun bad(): Int // Why\n{\n    return  1\n}\n";
+const BAD: &str = "fun bad() {\n    if (a)\n        //\n    else {\n        b()\n    }\n}\n";
 
 #[test]
 fn a_fix_that_is_not_valid_kotlin_is_not_written() {
@@ -25,7 +25,7 @@ fn a_fix_that_is_not_valid_kotlin_is_not_written() {
     assert_eq!(read("Bad.kt"), BAD, "{text}");
     assert!(
         text.contains("Kotlin fixes left Bad.kt as it was")
-            && text.contains("code that is not valid Kotlin"),
+            && text.contains("would change what the code in this file does"),
         "{text}"
     );
 }

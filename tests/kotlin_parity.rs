@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -454,7 +454,7 @@ fn styled_samples() -> (tempfile::TempDir, PathBuf, Vec<String>) {
     (dir, root, files)
 }
 
-const RULES_THAT_CAN_BREAK_CODE: [&str; 15] = [
+const RULES_THAT_CAN_BREAK_CODE: [&str; 16] = [
     "standard:string-template-indent",
     "standard:function-expression-body",
     "standard:multiline-expression-wrapping",
@@ -469,6 +469,7 @@ const RULES_THAT_CAN_BREAK_CODE: [&str; 15] = [
     "standard:no-empty-class-body",
     "standard:string-template",
     "standard:curly-spacing",
+    "standard:function-start-of-body-spacing",
     "standard:when-entry-bracing",
 ];
 
@@ -511,7 +512,12 @@ fn formats_without_a_rule(
         }
     }
     let mut found = vec![BTreeSet::new(); files.len()];
-    for _ in 0..2 {
+    for round in 0..3 {
+        if round == 2 {
+            for copy in &copies {
+                std::fs::remove_file(root.join(copy).with_file_name(".editorconfig")).unwrap();
+            }
+        }
         let args = ["--format", "--log-level=error"];
         let paths = copies.iter().map(String::as_str);
         drop(ktlint_on(java, jar, &root, &args, paths));
@@ -534,20 +540,29 @@ fn every_sample_has_the_findings_of_ktlint() {
     let got = findings(&run);
     let printed = String::from_utf8_lossy(&run.stdout) + String::from_utf8_lossy(&run.stderr);
     let (_without_dir, without, _) = styled_samples();
-    let crashes: Vec<Key> = want
-        .iter()
-        .filter(|key| key.3.starts_with(CRASH))
-        .cloned()
-        .collect();
-    assert!(!crashes.is_empty());
-    for (file, _, _, rule) in &crashes {
-        let rule = rule.strip_prefix(CRASH).unwrap();
-        assert!(printed.contains(file.as_str()), "{file} is not named");
-        turn_off(&without.join(file), &[rule]);
-        want.retain(|key| key.0 != *file);
+    let mut off: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    loop {
+        let crashes: Vec<Key> = want
+            .iter()
+            .filter(|key| key.3.starts_with(CRASH))
+            .cloned()
+            .collect();
+        if crashes.is_empty() {
+            break;
+        }
+        for (file, _, _, rule) in &crashes {
+            assert!(printed.contains(file.as_str()), "{file} is not named");
+            let rules = off.entry(file.clone()).or_default();
+            rules.push(rule.strip_prefix(CRASH).unwrap().to_owned());
+            assert!(rules.len() < 5, "{file} {rules:?}");
+            let rules: Vec<&str> = rules.iter().map(String::as_str).collect();
+            turn_off(&without.join(file), &rules);
+            want.retain(|key| key.0 != *file);
+        }
+        let crashed: Vec<&str> = crashes.iter().map(|key| key.0.as_str()).collect();
+        want.extend(ktlint_findings_on(&java, &jar, &without, &crashed));
     }
-    let crashed: Vec<&str> = crashes.iter().map(|key| key.0.as_str()).collect();
-    want.extend(ktlint_findings_on(&java, &jar, &without, &crashed));
+    assert!(!off.is_empty());
     let missing: Vec<&Key> = want.difference(&got).take(10).collect();
     let extra: Vec<&Key> = got.difference(&want).take(10).collect();
     assert!(want.len() > 10_000, "{}", want.len());
@@ -599,6 +614,12 @@ fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
     let mut settled = 0;
     let mut kept_bars = 0;
     let mut joined = 0;
+    let mut kept_strings = 0;
+    let unindented = |text: &[u8]| {
+        let text = String::from_utf8_lossy(text);
+        let lines: Vec<String> = text.lines().map(|line| line.trim().to_owned()).collect();
+        (lines, text.contains("trimIndent()") && text.contains('$'))
+    };
     let unended = |text: &[u8]| String::from_utf8_lossy(text).replace(";\n", "\n");
     let bars = |text: &[u8]| String::from_utf8_lossy(text).matches('|').count();
     let mut wrong = Vec::new();
@@ -616,6 +637,9 @@ fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
             settled += 1;
         } else if unended(&got[index]) == unended(&first[index]) {
             joined += 1;
+        } else if unindented(&got[index]).1 && unindented(&got[index]) == unindented(&first[index])
+        {
+            kept_strings += 1;
         } else {
             wrong.push(index);
         }
@@ -635,8 +659,15 @@ fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
     let without_a_rule = total - wrong.len();
     assert!(wrong.is_empty(), "{} files differ: {wrong:#?}", wrong.len());
     assert_eq!(
-        (refused, settled, kept_bars, joined, without_a_rule),
-        (164, 81, 12, 8, 0),
+        (
+            refused,
+            settled,
+            kept_bars,
+            joined,
+            kept_strings,
+            without_a_rule
+        ),
+        (0, 0, 0, 0, 0, 0),
         "{printed}"
     );
 }

@@ -236,11 +236,13 @@ fn branches_that_a_semicolon_separates_are_formatted_at_once() {
         "1 -> println(\"p\"); else -> {}",
         "1 -> a = 3; 2 -> { b() }; else -> {}",
         "1 -> if (a) b() else c(); else -> {}",
-        "1 -> c(); 4 -> b(\"b\") /* v */; /* w */ 5 -> {}",
     ] {
         let text = formatted(&format!("fun f(x: Int) {{ when (x) {{ {branches} }} }}\n"));
         assert_eq!(text.matches("->").count(), branches.matches("->").count());
     }
+    let crash = "fun f(x: Int) { when (x) { 1 -> c(); 4 -> b() /* v */; /* w */ 5 -> {} } }\n";
+    let failure = format(crash, "A.kt", &config()).unwrap_err();
+    assert_eq!(failure.rule, Some("standard:when-entry-bracing"));
 }
 
 #[test]
@@ -250,6 +252,13 @@ fn a_brace_below_a_comment_does_not_stop_the_other_rules() {
         text.contains("val b = 1") && text.contains("// x"),
         "{text}"
     );
+    let text = formatted("fun f(): Int // x\n{\n    val  b = 1\n    return b\n}\n");
+    assert!(
+        text.contains("val b = 1") && text.contains("// x"),
+        "{text}"
+    );
+    let text = formatted("fun f() // x\n    = 1\n");
+    assert_eq!(text, "fun f() =\n    // x\n    1\n");
     let text = formatted("class L { ; }\nval  b = 1 /* * x */\n");
     assert!(text.contains("val b = 1") && text.contains("* x"), "{text}");
 }

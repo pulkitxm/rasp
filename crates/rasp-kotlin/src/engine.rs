@@ -36,6 +36,7 @@ const RISKY: &[&str] = &[
     "ktlint_standard_no-empty-class-body",
     "ktlint_standard_string-template",
     "ktlint_standard_curly-spacing",
+    "ktlint_standard_function-start-of-body-spacing",
     WHEN_ENTRY_BRACING,
 ];
 const WHEN_ENTRY_BRACING: &str = "ktlint_standard_when-entry-bracing";
@@ -718,13 +719,6 @@ fn without_crashed(config: &Config, rule: &str) -> Config {
 fn format_safely(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
     let mut config = Cow::Borrowed(config);
     let mut formatted = format_with_bars(source, path, &config);
-    for _ in 0..MOST_CRASHED_RULES {
-        let Some(rule) = formatted.as_ref().err().and_then(|failure| failure.rule) else {
-            break;
-        };
-        config = Cow::Owned(without_crashed(&config, rule));
-        formatted = format_with_bars(source, path, &config);
-    }
     let suppresses = |failure: &Failure| failure.message.ends_with(SUPPRESSES);
     if formatted.as_ref().is_err_and(suppresses) {
         config.to_mut().keeps_directives = true;

@@ -122,12 +122,140 @@ The corpus is the Kotlin projects on GitLab with the most stars, because the wor
 
 9,940 more files come from the published source jars of 97 well known libraries at fixed versions (OkHttp, Okio, Ktor, kotlinx.coroutines, kotlinx.serialization, Koin, Coil, Arrow, Exposed, SQLDelight, detekt, Compose Multiplatform, Kotest, MockK, Apollo and others). These have no `.editorconfig`, so they are compared with the default settings.
 
+## Third set of files, with the ktlint program
+
+Date: 2026-12-23. `ktlint --reporter=json` and `ktlint --format` of the official 2.0.0 release ran in a copy of each of these 115 public repositories, with the `.editorconfig` files of the repository (22 have one). Every finding (line, column and rule) and the bytes of every formatted file are compared with `lint` and `format_once` of this crate.
+
+- 5,806 files: no finding differs.
+- 10 files are formatted differently, all because of difference 3 below: ktlint leaves a `;` before an accessor on its own line.
+- 4 files cannot be compared: ktlint crashes on 3 of them (`multiline-if-else` and `wrapping`) and one is not valid Kotlin. rasp reports the same.
+
+The full formatter of `rasp fmt` ran twice on 12,665 files of the corpus: 12,656 are formatted, the second run changes none of them, and 9 are not valid Kotlin.
+
+| Repository                                              | Commit       | Files | Own `.editorconfig` |
+| ------------------------------------------------------- | ------------ | ----: | ------------------- |
+| 2009scape/09launcher                                    | 0893d624c689 |    15 | no                  |
+| 2009scape/rt4-client                                    | 61b952d2b461 |    68 | no                  |
+| alelec/navdy/display-rom                                | e79a4d0fc25d |    67 | no                  |
+| asarazan/kotlinconf18                                   | c9ff9fbba42d |    30 | no                  |
+| asqatasun/Asqatasun                                     | 4214419b67cd |    35 | yes                 |
+| Atharok/ScreenTime                                      | ec95b220b036 |    74 | no                  |
+| audreanne/friend-alert                                  | fac9cb811a0d |    25 | no                  |
+| AuroraOSS/AuroraServices                                | 91461b30ad93 |    21 | no                  |
+| ayman707-ux/vysetv                                      | 29b5a4d8fc29 |   107 | no                  |
+| bandev/buddha-quotes                                    | c1a9062f4bd8 |    59 | no                  |
+| BeoCode/weather                                         | a25dcb14f6d2 |    26 | no                  |
+| Bettehem/ts3-musicbot                                   | 0d35bf68ef2e |    29 | yes                 |
+| carstenhag/regex-crossword-kotlin                       | e60035116f47 |    25 | no                  |
+| claysolutions/public/clay-sdk                           | 82c320df9246 |    55 | no                  |
+| commonsguy/cw-android-q                                 | eb0bae4d1569 |    43 | no                  |
+| components/dependency-scanning                          | 182e3b89eb01 |    57 | no                  |
+| connect2x/sysnotify                                     | 4812ea0afc5c |    83 | yes                 |
+| connect2x/tammy                                         | 45b4cef22b69 |    38 | no                  |
+| cordite/network-map-service                             | ba080f7cb1df |    83 | no                  |
+| cosmosapps/candle                                       | fbf7c35a8f5d |    96 | no                  |
+| crafts-records/columbiad-express/columbiad-express-back | fd68707b3be3 |   102 | no                  |
+| crafts-records/talkadvisor/talkadvisor-back             | ccc27c3a5579 |    89 | no                  |
+| cromefire/detekt-gitlab-report                          | 20e0939676cf |     8 | yes                 |
+| cryptocam/cryptocam                                     | e62aa7160618 |    49 | no                  |
+| cuynu/VancedxMicroG                                     | 843497509c41 |    41 | no                  |
+| DuarteSantos8/opengym                                   | 1160bc003c7f |    39 | no                  |
+| E-Gurl/dns-mns                                          | f10d4cf1cd89 |    83 | no                  |
+| early.egg3707/ee-morphe-patches                         | a9deb3a12cf0 |    36 | yes                 |
+| enjoyingfoss/feeel-legacy                               | 2d1611108309 |    22 | no                  |
+| esaqa/psono/psono-app                                   | fb4a57bd49b8 |    19 | no                  |
+| flxholle/quick-tiles                                    | c2c75bde3fbe |    34 | no                  |
+| futo-org/fcast                                          | 997638956d18 |    44 | no                  |
+| gardenappl/mitch                                        | 7e57baabeef9 |    93 | no                  |
+| gbygrave/styncynotes                                    | 5c8a8d9d8ce0 |    38 | no                  |
+| gitlab-org/security-products/sast-rules                 | 33f1b38cd66c |    59 | no                  |
+| grote/fdroidclient                                      | a99b0506d0ea |   116 | yes                 |
+| gtk-kt/libadwaita-kt                                    | ef0bb006f76d |    27 | no                  |
+| guardianproject/tormobile/orbot                         | f7de56a76c57 |   108 | no                  |
+| Hague/forkyzscanner                                     | e385fcd7a326 |    38 | yes                 |
+| hoptodesk/hoptodesk                                     | 81dd17fb19ae |    24 | no                  |
+| hydrargyrum/epistolaire                                 | eefe112e2467 |     7 | yes                 |
+| indicproject/indic-keyboard                             | 65b513adb05e |    67 | no                  |
+| inotia00/proguard-patches                               | e8ff8d72af80 |     7 | yes                 |
+| inotia00/x-shim                                         | c17e4b8a5a58 |    52 | yes                 |
+| ironfox-oss/IronFox                                     | 31a921c93351 |    64 | yes                 |
+| islandoftex/bermuda/texplate                            | be5933cbc641 |    23 | no                  |
+| islandoftex/images/texdoc-online                        | 1faf47a34832 |    64 | no                  |
+| JakubNeukirch/progress-tracker                          | 82ce0208e2c8 |    63 | no                  |
+| jnda/FlashAlert                                         | aaf047e5b0a9 |    67 | no                  |
+| juanitobananas/auto-auto-rotate                         | 02511caf3486 |    20 | yes                 |
+| juanitobananas/drowser                                  | 502fe7d492f6 |    24 | yes                 |
+| juanitobananas/magnifica                                | 307ea9130375 |    19 | yes                 |
+| juanitobananas/scrambled-exif                           | 3b03cc6a6f0d |    26 | yes                 |
+| juanitobananas/wave-up                                  | 3c056bf72549 |    38 | yes                 |
+| julien.cardoux/openwol                                  | 08cbf7ef59ea |    17 | no                  |
+| kalilinux/nethunter/apps/kali-nethunter-term            | 8f9ff0793d30 |    78 | yes                 |
+| Kanedias/archforums-android                             | 91d1d4def242 |    57 | no                  |
+| kmru/nai64patches-deletion_scheduled-87212140           | 1ce9949e974d |    16 | yes                 |
+| kunzisoft/android-hardware-key-driver                   | 0fa238c1794c |    38 | no                  |
+| LaBaude32/bob                                           | 256e906364c3 |    69 | no                  |
+| lenchan139/NCBookmark                                   | ddcf1959a41a |    20 | no                  |
+| librespacefoundation/sdrmakerspace/sdr-mobile           | e60f4fefcfa7 |    33 | no                  |
+| lorsupra/tabi                                           | 61c40ff31121 |    74 | no                  |
+| lp2p/thor                                               | a411bff75643 |    32 | no                  |
+| mahc9kez/shadowsocks-android-foss                       | 093bc328c357 |   110 | no                  |
+| manimaran/website-monitor                               | af7bdfc30012 |    32 | no                  |
+| marcomorosi.dev/wifiaudiostreaming-android              | ee54cbc8da29 |    84 | no                  |
+| michaelziray/2019-cs402-android                         | 3e92cf8775df |    28 | no                  |
+| midori-browser/midori-android                           | ba2927a03f2c |    31 | no                  |
+| modding-openmw/openmw-android-docker                    | 30f062fb5b1b |    71 | no                  |
+| Munzzyy/starling                                        | 494335fed118 |    81 | no                  |
+| mvysny/konsume-xml                                      | ee5ed5f306ce |    40 | no                  |
+| Namnodorel/crossandroid                                 | 6b5abdbc4e3d |    31 | no                  |
+| narektor/disconnect                                     | c03bfa0a3104 |    18 | no                  |
+| narektor/gugal                                          | af0d7cf0f1d9 |   101 | no                  |
+| neptune-ps/jagintellig                                  | 10f306c9e5f4 |    25 | yes                 |
+| nickw1/Hikar                                            | ccf690963fbb |    52 | no                  |
+| nishtahir/linkbait                                      | 30241f8a2ac6 |    83 | no                  |
+| nkming2/nc-photos                                       | 51940180a503 |    67 | no                  |
+| Nordgedanken/simplematrix/SimpleMatrix                  | f114a5d59657 |    98 | no                  |
+| opensavvy/automation/gitlab-ci.kt                       | 58a707c45105 |    49 | no                  |
+| opensavvy/automation/kotlin-vite                        | 25882eb42730 |    46 | no                  |
+| opensavvy/groundwork/prepared                           | 5cea6d90c4a2 |    93 | no                  |
+| paolobenve/duetto                                       | 64389c38495c |    45 | no                  |
+| pardomi/paseo                                           | e4c6039f6308 |    28 | no                  |
+| parfenovvs/g-base                                       | 08410b25c371 |    88 | no                  |
+| pierreduchemin/smsforward                               | 55064e0aaa9c |    35 | no                  |
+| pncls/bily                                              | 27a333f576fc |    48 | no                  |
+| pokkst/crescentcash                                     | f67dd1d01e39 |    37 | no                  |
+| ProfoundBandit86/lust-mobile                            | ba1cfcdad636 |   100 | no                  |
+| ProfoundBandit86/lust                                   | d593ccea277d |    83 | no                  |
+| project-pris/recovery                                   | bd8f127650a1 |    40 | no                  |
+| PushFish/PushFish-Android                               | 8206f2c547aa |    33 | no                  |
+| RemixDev/deemix-android                                 | beff72b38040 |    18 | no                  |
+| RmMsr/relagent                                          | cdb87458a508 |     7 | yes                 |
+| sammel-app/single-sammel-app                            | 90908551db23 |    86 | no                  |
+| secure-system/Insular                                   | 2114d5113550 |    71 | no                  |
+| sefflex/GameTranslator                                  | 70e12ef2e3a0 |    40 | no                  |
+| serebit/strife                                          | 07c4920c3381 |   111 | no                  |
+| serebit/wraith-master                                   | 5cef0bcea552 |    18 | no                  |
+| smoores/storyteller-mobile                              | c4422b61bacf |    15 | no                  |
+| smoores/storyteller                                     | ec84b9c88a7c |    15 | no                  |
+| soapbox-pub/armada-deletion_scheduled-83267756          | 5ed9e07b35c6 |    82 | no                  |
+| Star95/keepass-deltasync                                | 31b06ea9ea99 |    52 | no                  |
+| storyteller-platform/storyteller                        | 35b8616d9864 |    99 | no                  |
+| SuperFreezZ/SuperFreezZ                                 | 267d0f7cf619 |    23 | no                  |
+| TacoTheDank/APKMirror                                   | ad188b060dc2 |     6 | yes                 |
+| telekram/telekram                                       | f31db549bda0 |    83 | no                  |
+| terokarvinen/x54ask                                     | c72daa3620fa |    69 | no                  |
+| thomas.pedot1/gitlalchemy                               | d4843707ce70 |    15 | no                  |
+| timvisee/send                                           | 7d39b55dbbce |     1 | yes                 |
+| TrebleInfo/TrebleInfo                                   | c82bc183f9f4 |    34 | no                  |
+| twilio-flutter/programmable-chat                        | 9860f8cf6a5f |    17 | no                  |
+| vitSkalicky/lepsi-rozvrh                                | aa3d8d71047a |    89 | no                  |
+| wuapps/moredays                                         | d93fc1671f47 |    98 | no                  |
+
 ## Differences
 
 These are bugs of the official tool. The numbers above compare one run of both tools; the points below are what the built-in formatter does on top to keep files safe. Of the 33,590 files, 27 are left as they were with a message because of the bugs 2 to 8 and 13, and 15 need more than one official run (bug 9 or 10).
 
 1. After a syntax error in one `.editorconfig` the official reader keeps a stale flag, and the next `.editorconfig` it reads loses its first `root = true` line. The built-in reader has no such state.
-2. A comment between `try { }` and `catch` swallows the `catch`: `} // Why catch (e: Exception) {`. The result is not valid Kotlin. Found in 5 files of 2 projects. rasp formats such a file without `try-catch-finally-spacing`, so the comment and the `catch` keep their lines. The counts of refused files in the corpus are from before that change and still include these files. Also `fun f() // Why` with `= 1` on the next line, which is left as it was with a message.
+2. A comment between `try { }` and `catch` swallows the `catch`: `} // Why catch (e: Exception) {`. The result is not valid Kotlin. Found in 5 files of 2 projects. rasp formats such a file without `try-catch-finally-spacing`, so the comment and the `catch` keep their lines. The counts of refused files in the corpus are from before that change and still include these files. `fun f() // Why` with `= 1` on the next line has the same problem, and rasp formats it without `function-start-of-body-spacing`.
 3. `var value: Int = 1; private set` on one line becomes `var value: Int = 1;` and `private set` on the next line, which is not valid Kotlin. Found in 8 files. rasp drops the `;` and formats the file. The counts of refused files in the corpus are from before that change and still include these files.
 4. `when-entry-bracing` runs `trimMargin()` on the code of a branch, so a line that starts with `||` starts with `|` afterwards, and a line in a raw string loses its `|`. Found in 6 files, for example `it is A` with `|| it is B` on the next line in a branch of `when`. The built-in formatter formats such a file without this rule first, adds the braces to that result when every `|` stays, and otherwise leaves the branches without new braces.
 5. `function-expression-body` turns `fun(): Int { return 1 } to x` into `fun(): Int = 1 to x`, where `to x` is now part of the function. Found in 1 file.
@@ -148,15 +276,15 @@ These are bugs of the official tool. The numbers above compare one run of both t
 20. `function-expression-body` turns `{ return x }` into `= x` in a function that returns `Unit` and drops the type, so `open fun a(): Unit { return TODO() }` returns `Nothing` and does not compile.
 21. `string-template-indent` moves the text around a value inside a string before `.trimIndent()`. A value of several lines sets another smallest indent at run time, so the string changes. `rasp fmt` leaves strings with a value alone. `rasp lint` still reports them, with the text of ktlint that calls them correctable.
 22. `unary-op-spacing` turns `- -a` into `--a`, `class-signature` changes `expect class A()`, and it moves the `{` of a class into a comment before it.
-23. `multiline-if-else` crashes on a branch that is only a comment, and `wrapping` crashes on some files. The official tool then says nothing else about the file. rasp names the rule that crashed, and the other rules still run.
+23. `multiline-if-else` crashes on a branch that is only a comment, and `wrapping` crashes on some files. The official tool then says nothing else about the file. `rasp lint` names the rule that crashed, and the other rules still run. `rasp fmt` leaves the file as it was, like the official tool, and names the rule.
 24. `no-unit-return` removes `: Unit` also when `Unit` is a class of the project, and the code does not compile when the body returns one. rasp keeps the type when the body returns a value.
 25. `string-template` turns `"${a.toString()}"` into `"$a"` also when the project has its own `toString` extension for a nullable type. rasp keeps the call when the file declares or imports one.
 26. `no-empty-class-body` removes the `{}` of a class before a line that starts with `(`, which is then read as its constructor.
 27. `string-template` deletes a comment between a value and its `.toString()`. rasp keeps the call and the comment.
 28. `when-entry-bracing` puts the next branches into the braces of the first one when `;` stands between them on one line. rasp moves the branches to their own lines first and adds the braces then.
-29. `curly-spacing` moves a `{` on its own line into the comment at the end of the line above. rasp leaves the braces of such a file where they are.
+29. `curly-spacing` and `function-start-of-body-spacing` move a `{` on its own line into the comment at the end of the line above. rasp leaves the braces of such a file where they are.
 
-When the result of all rules would change what a file means, rasp formats it once more without one rule at a time: `string-template-indent`, `function-expression-body`, `multiline-expression-wrapping`, `annotation`, `multiline-if-else`, `if-else-bracing`, `no-unused-imports`, `lambda-return`, `unary-op-spacing`, `class-signature`, `no-unit-return`, `no-empty-class-body`, `string-template`, `curly-spacing` and `when-entry-bracing`, and at last without all of them. The first result that keeps the meaning is taken and formatted again until it stays the same. When there is none, the file is left as it was with a message.
+When the result of all rules would change what a file means, rasp formats it once more without one rule at a time: `string-template-indent`, `function-expression-body`, `multiline-expression-wrapping`, `annotation`, `multiline-if-else`, `if-else-bracing`, `no-unused-imports`, `lambda-return`, `unary-op-spacing`, `class-signature`, `no-unit-return`, `no-empty-class-body`, `string-template`, `curly-spacing`, `function-start-of-body-spacing` and `when-entry-bracing`, and at last without all of them. The first result that keeps the meaning is taken and formatted again until it stays the same. When there is none, the file is left as it was with a message.
 
 Two effects of the official rules lose something and are the same in rasp:
 

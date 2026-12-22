@@ -69,6 +69,9 @@ fn check(mode: &str, file: &str, path: &Path, config: &Config) -> Result<String,
             format_once(&source, &path, config),
             format(&source, &path, config),
         ) {
+            (_, Ok(text)) if format(&text, &path, config).ok().as_ref() != Some(&text) => {
+                out.push_str("changes again\n");
+            }
             (Ok(once), Ok(text)) if once == text => out.push_str("safe\n"),
             (_, Ok(_)) => out.push_str("unstable\n"),
             (_, Err(error)) => writeln!(out, "error {error:?}")?,
