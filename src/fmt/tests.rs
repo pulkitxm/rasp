@@ -557,11 +557,17 @@ fn diff_summary_counts_lines() {
 
 #[test]
 #[cfg(all(feature = "markup", feature = "js"))]
-fn svelte_leaves_a_template_literal_with_a_block_comment_marker_as_written() {
+fn svelte_leaves_the_text_of_a_template_literal_as_written() {
     for text in [
         "<script>\n  let a = 1;\n  const page = `\n    <style>\n      a { b: c; } /* note */\n      d { e: f; }\n    </style>\n  `;\n  let b = 2;\n</script>\n",
         "<script>\n  const accept = \"*/*\";\n  const page = `\n    one\n      two\n  `;\n  let b = 2;\n</script>\n",
         "<script>\n  /* a `note` */\n  const page = `\n    one\n  `;\n  let b = 2;\n</script>\n",
+        "<script>\n  /* see https://example.com */\n  const page = `\n    one\n      two\n  `;\n  let b = 2;\n</script>\n",
+        "<script>\n  /* a { b */\n  const page = `\n    one\n      two\n  `;\n  let b = 2;\n</script>\n",
+        "<script>\n  /* all of src/* here */\n  const page = `\n    one\n      two\n  `;\n  let b = 2;\n</script>\n",
+        "<script>\n  const quote = /[/'`]/g;\n  const page = `\n    one\n      two\n  `;\n  let b = 2;\n</script>\n",
+        "<script>\n  const bare = (s) => {\n    return /`/.test(s) || s.replace(/\\/*$/, \"\");\n  };\n  const page = `\n    one\n      two\n  `;\n  let b = 2;\n</script>\n",
+        "<script>\n  const half = a / b + \"/\" + c / d;\n  const page = `\n    one\n      two\n  `;\n  let b = 2;\n</script>\n",
     ] {
         assert_eq!(format_default("a.svelte", text), text);
     }

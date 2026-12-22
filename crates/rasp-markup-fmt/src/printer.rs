@@ -2289,13 +2289,13 @@ fn reflow_lines<'i, 'o: 'i>(
                 {
                     pair_stack.push('$');
                 }
-                '{' if !matches!(pair_stack.last(), Some('`' | '\'' | '"' | '/')) => {
+                '{' if !matches!(pair_stack.last(), Some('`' | '\'' | '"' | '*')) => {
                     pair_stack.push('{');
                 }
                 '}' if matches!(pair_stack.last(), Some('$' | '{')) => {
                     pair_stack.pop();
                 }
-                '/' if !matches!(pair_stack.last(), Some('\'' | '"' | '`')) => {
+                '/' if !matches!(pair_stack.last(), Some('\'' | '"' | '`' | '*')) => {
                     if chars.next_if(|(_, next)| *next == '*').is_some() {
                         pair_stack.push('*');
                         raw_comment = raw_comments
@@ -2304,6 +2304,8 @@ fn reflow_lines<'i, 'o: 'i>(
                                 .is_some_and(helpers::is_indentable_block_comment);
                     } else if chars.next_if(|(_, next)| *next == '/').is_some() {
                         break;
+                    } else if let Some(end) = regex_end(s, at) {
+                        while chars.next_if(|(next, _)| *next <= end).is_some() {}
                     }
                 }
                 '*' if pair_stack.last() == Some(&'*')
@@ -2334,6 +2336,32 @@ fn reflow_lines<'i, 'o: 'i>(
         ]
         .into_iter()
     })
+}
+
+fn regex_end(line: &str, start: usize) -> Option<usize> {
+    let before = line.get(..start)?;
+    let after = line.get(start + 1..)?;
+    let follows_value = before.trim_end().ends_with(|c: char| {
+        c.is_alphanumeric() || matches!(c, '_' | '$' | ')' | ']' | '}' | '\'' | '"' | '`')
+    });
+    let opens_word = before.ends_with(' ') && !after.starts_with([' ', '=', '>']);
+    if before.ends_with('<') || follows_value && !opens_word {
+        return None;
+    }
+    let mut in_class = false;
+    let mut chars = after.char_indices();
+    while let Some((at, c)) = chars.next() {
+        match c {
+            '\\' => {
+                chars.next();
+            }
+            '[' => in_class = true,
+            ']' => in_class = false,
+            '/' if !in_class => return Some(start + 1 + at),
+            _ => {}
+        }
+    }
+    None
 }
 
 fn is_empty_element(children: &[Node], is_whitespace_sensitive: bool) -> bool {
