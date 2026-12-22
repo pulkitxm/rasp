@@ -36,7 +36,9 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
         return;
     }
     for initializer in file.nodes::<InitializerDeclSyntax<'_>>() {
-        if initializer.optional_mark().is_some() {
+        if initializer.optional_mark().is_some()
+            || has_modifier(initializer.modifiers(), Keyword::Private)
+        {
             continue;
         }
         let method = Method {
@@ -161,6 +163,8 @@ mod tests {
         assert!(positions(RULE, source).is_empty());
         let options = "{affect_initializers: true, excluded_methods: [init]}";
         assert_eq!(positions_with(RULE, options, source), [(1, 11)]);
+        let source = "class A { private override init() { super.init() } }";
+        assert!(positions_with(RULE, options, source).is_empty());
     }
 
     #[test]

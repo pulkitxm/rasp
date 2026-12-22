@@ -1,4 +1,5 @@
 mod blanket_disable_command;
+mod block_based_kvo;
 mod comma;
 mod contains_over_filter_count;
 mod contains_over_filter_is_empty;
@@ -8,6 +9,7 @@ mod discouraged_assert;
 mod discouraged_direct_init;
 mod duplicate_conditions;
 mod duplicate_enum_cases;
+mod dynamic_inline;
 mod empty_collection_literal;
 mod empty_count;
 mod empty_string;
@@ -30,11 +32,18 @@ mod legacy_swiftui_aspect_ratio;
 mod line_length;
 mod no_fallthrough_only;
 mod non_optional_string_data_conversion;
+mod notification_center_detachment;
+mod ns_number_init_as_function_reference;
+mod nsobject_prefer_isequal;
 mod prefer_type_checking;
 mod private_swiftui_state;
+mod private_unit_test;
 mod reduce_boolean;
 mod redundant_nil_coalescing;
 mod redundant_objc_attribute;
+mod redundant_sendable;
+mod redundant_set_access_control;
+mod self_in_property_initialization;
 mod shorthand_optional_binding;
 mod sorted_first_last;
 mod static_operator;
@@ -42,11 +51,14 @@ mod static_over_final_class;
 mod strict_fileprivate;
 mod superfluous_disable_command;
 mod trailing_whitespace;
+mod unavailable_condition;
 mod unneeded_override;
 mod unowned_variable_capture;
 mod untyped_error_in_catch;
 mod unused_control_flow_label;
 mod unused_enumerated;
+mod valid_ibinspectable;
+mod void_function_in_ternary;
 mod xctfail_message;
 mod yoda_condition;
 
@@ -110,6 +122,7 @@ impl Rule {
 
 pub static RULES: &[Rule] = &[
     blanket_disable_command::RULE,
+    block_based_kvo::RULE,
     comma::RULE,
     contains_over_filter_count::RULE,
     contains_over_filter_is_empty::RULE,
@@ -119,6 +132,7 @@ pub static RULES: &[Rule] = &[
     discouraged_direct_init::RULE,
     duplicate_conditions::RULE,
     duplicate_enum_cases::RULE,
+    dynamic_inline::RULE,
     empty_collection_literal::RULE,
     empty_count::RULE,
     empty_string::RULE,
@@ -140,11 +154,18 @@ pub static RULES: &[Rule] = &[
     line_length::RULE,
     no_fallthrough_only::RULE,
     non_optional_string_data_conversion::RULE,
+    notification_center_detachment::RULE,
+    ns_number_init_as_function_reference::RULE,
+    nsobject_prefer_isequal::RULE,
     prefer_type_checking::RULE,
     private_swiftui_state::RULE,
+    private_unit_test::RULE,
     reduce_boolean::RULE,
     redundant_nil_coalescing::RULE,
     redundant_objc_attribute::RULE,
+    redundant_sendable::RULE,
+    redundant_set_access_control::RULE,
+    self_in_property_initialization::RULE,
     shorthand_optional_binding::RULE,
     sorted_first_last::RULE,
     static_operator::RULE,
@@ -152,11 +173,14 @@ pub static RULES: &[Rule] = &[
     strict_fileprivate::RULE,
     superfluous_disable_command::RULE,
     trailing_whitespace::RULE,
+    unavailable_condition::RULE,
     unneeded_override::RULE,
     unowned_variable_capture::RULE,
     untyped_error_in_catch::RULE,
     unused_control_flow_label::RULE,
     unused_enumerated::RULE,
+    valid_ibinspectable::RULE,
+    void_function_in_ternary::RULE,
     xctfail_message::RULE,
     yoda_condition::RULE,
 ];

@@ -1,6 +1,6 @@
 use crate::syntax::{
-    AttributeListSyntax, AttributeSyntax, DeclModifierListSyntax, IdentifierTypeSyntax, Keyword,
-    SyntaxCollection,
+    AttributeListSyntax, AttributeSyntax, DeclModifierListSyntax, IdentifierTypeSyntax,
+    InheritanceClauseSyntax, Keyword, SyntaxCollection,
 };
 
 pub fn attributes<'a>(list: AttributeListSyntax<'a>) -> impl Iterator<Item = AttributeSyntax<'a>> {
@@ -30,5 +30,18 @@ pub fn has_private_modifier(list: DeclModifierListSyntax<'_>) -> bool {
                 modifier.name().keyword(),
                 Some(Keyword::Private | Keyword::Fileprivate)
             )
+    })
+}
+
+pub fn inherits_from(
+    clause: Option<InheritanceClauseSyntax<'_>>,
+    is_match: impl Fn(&str) -> bool,
+) -> bool {
+    clause.is_some_and(|clause| {
+        clause
+            .inherited_types()
+            .iter()
+            .filter_map(|inherited| inherited.type_().as_::<IdentifierTypeSyntax<'_>>())
+            .any(|type_| is_match(type_.name().text()))
     })
 }
