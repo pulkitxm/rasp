@@ -277,7 +277,7 @@ impl Checker<'_, '_> {
         self.at_least(dot, own.min() + shift);
         self.at_least(name, own.min());
         if let Some(receiver) = receiver.filter(|_| second.is_none() && rooted.is_none()) {
-            for token in self.first_tokens(start, self.end(receiver)) {
+            for token in self.first_tokens(self.after_paren(receiver), self.end(receiver)) {
                 self.at_least(token.start, own.min());
             }
         }
@@ -398,6 +398,14 @@ impl Checker<'_, '_> {
                         pending.push((child, Rc::clone(&parent), place));
                     });
                 }
+                Data::MemberSelect { expr, .. }
+                    if matches!(
+                        self.file.data(self.unwrapped(*expr)),
+                        Data::Conditional { .. }
+                    ) =>
+                {
+                    pending.push((*expr, parent, Place::Plain));
+                }
                 _ => place.children(data, |child, place| {
                     pending.push((child, Rc::clone(&parent), place));
                 }),
@@ -424,6 +432,23 @@ impl Checker<'_, '_> {
                 _ => break,
             }
         }
+        let (outer, place) = match (self.file.data(id), links.last()) {
+            (Data::Parenthesized { .. }, Some((_, select, _))) => {
+                let at = self.call_name(*select);
+                let levels = Levels::one(self.line_column(at));
+                let place = if self.is_handled(self.unwrapped(id)) {
+                    place
+                } else {
+                    Place::Plain
+                };
+                let parent = Parent {
+                    lambda: levels.clone(),
+                    ..self.parent(at, &levels).as_ref().clone()
+                };
+                (Rc::new(parent), place)
+            }
+            _ => (Rc::clone(parent), place),
+        };
         let inside = is_skipped(&self.arguments, self.start(root));
         let mut before: Option<Rc<Parent>> = None;
         for (call, select, args) in links.into_iter().rev() {
@@ -439,7 +464,26 @@ impl Checker<'_, '_> {
             }
             before = Some(here);
         }
-        pending.push((id, Rc::clone(parent), place.receiver()));
+        pending.push((id, outer, place.receiver()));
+    }
+
+    fn after_paren(&self, receiver: Id) -> u32 {
+        let mut id = receiver;
+        while let Data::MemberSelect { expr, .. } = self.file.data(id) {
+            id = *expr;
+        }
+        match self.file.data(id) {
+            Data::Parenthesized { .. } => self.end(id),
+            _ => self.start(id),
+        }
+    }
+
+    fn unwrapped(&self, id: Id) -> Id {
+        let mut id = id;
+        while let Data::Parenthesized { expr } = self.file.data(id) {
+            id = *expr;
+        }
+        id
     }
 
     pub fn is_called(&self, id: Id) -> bool {
