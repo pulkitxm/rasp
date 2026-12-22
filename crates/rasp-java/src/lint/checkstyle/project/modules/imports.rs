@@ -11,6 +11,7 @@ use super::super::Build;
 use super::super::options::Options;
 use super::super::source::Source;
 use crate::lint::checkstyle::tree::{Kind, Ref};
+use std::cmp::Ordering;
 
 pub(in super::super) const CHECKS: &[(&str, Build)] = &[
     ("AvoidStarImport", star::star_import),
@@ -59,4 +60,8 @@ fn no_tokens(options: &mut Options<'_>) {
     if options.given("tokens").is_some() {
         options.refuse("tokens");
     }
+}
+
+fn utf16_order(a: &str, b: &str) -> Ordering {
+    a.encode_utf16().cmp(b.encode_utf16())
 }

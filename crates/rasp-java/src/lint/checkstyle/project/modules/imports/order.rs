@@ -2,7 +2,7 @@ use super::super::super::Check;
 use super::super::super::options::Options;
 use super::super::super::pattern::Pattern;
 use super::super::super::source::{Found, Source};
-use super::{Import, imports};
+use super::{Import, imports, utf16_order};
 use crate::lint::checkstyle::tree::Kind;
 use std::cmp::Ordering;
 
@@ -52,7 +52,7 @@ struct Last<'i> {
 }
 
 pub(super) fn build(options: &mut Options<'_>) -> Check {
-    let kinds = options.tokens(&[Kind::Import, Kind::StaticImport], &[]);
+    _ = options.tokens(&[Kind::Import, Kind::StaticImport], &[]);
     let order = Order {
         place: options.choice(
             "option",
@@ -77,14 +77,17 @@ pub(super) fn build(options: &mut Options<'_>) -> Check {
     Box::new(move |source, found| {
         let imports = imports(source);
         let mut last: Option<Last<'_>> = None;
-        for import in imports.iter().filter(|import| kinds.has(import.kind)) {
+        for import in imports
+            .iter()
+            .filter(|import| import.kind != Kind::ModuleImport)
+        {
             let group = order.group(import);
             if let Some(last) = &last {
                 order.check(source, last, import, group, found);
             }
             last = Some(Last {
                 import,
-                line: source.file.line(source.start(import.at)),
+                line: source.file.line(source.end(source.deepest(import.at)) - 1),
                 group,
             });
         }
@@ -214,7 +217,7 @@ impl Order {
 
     fn compare(&self, a: &str, b: &str) -> Ordering {
         if self.is_exact {
-            return a.cmp(b);
+            return utf16_order(a, b);
         }
         let fold = |c: char| {
             let upper = c.to_uppercase().next().unwrap_or(c);

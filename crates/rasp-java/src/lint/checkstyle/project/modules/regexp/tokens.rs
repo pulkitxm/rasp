@@ -16,8 +16,10 @@ pub(super) fn todo(options: &mut Options<'_>) -> Check {
                 let text = text.strip_prefix("/*").unwrap_or(text);
                 text.strip_suffix("*/").unwrap_or(text)
             });
+            let ends_line =
+                text.starts_with("//") && (comment.end as usize) < source.file.source.len();
             let mut lines = content.split(['\n', '\r']);
-            if lines.any(|line| format.finds(line)) {
+            if ends_line && format.finds("") || lines.any(|line| format.finds(line)) {
                 found.token(comment.start + 2, "The comment matches the pattern");
             }
         }
