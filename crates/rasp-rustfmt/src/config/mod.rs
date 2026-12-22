@@ -139,7 +139,7 @@ create_config! {
     format_generated_files: bool = true, Nightly;
     generated_marker_line_search_limit: usize = 5, Nightly;
     required_version: String = String::new(), Nightly;
-    ignore: Vec<PathBuf> = Vec::new(), Nightly;
+    ignore: Vec<PathBuf> = Vec::new(), Stable;
     = width_heuristics: WidthHeuristics,
     version: Version,
     color: Color,

@@ -175,7 +175,6 @@ fn a_config_that_cannot_be_used_is_named() {
 fn files_left_out_stay_out_when_reached_through_a_link() {
     let text = "fn  main( ) { }\n";
     let (_dir, root) = project(&[
-        ("real/rust-toolchain", "nightly\n"),
         ("real/rustfmt.toml", "ignore = [\"vendor\"]\n"),
         ("real/vendor/lib.rs", text),
     ]);
