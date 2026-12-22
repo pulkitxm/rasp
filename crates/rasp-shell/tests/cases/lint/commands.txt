@@ -398,3 +398,27 @@ tr hello world; tr '\n\n' ab; tr 11 22; tr -dd x; tr '[:alpha:]a' x; tr '[=x=]x'
 2020 3:20-3:26 info
 2020 3:73-3:81 info
 2018 3:91-3:94 info
+=== status of a printed line|case.sh|2320
+#!/bin/bash
+f() { b $?; }
+echo a; exit $?
+---
+2320 3:14-3:16 warning
+=== status after branches|case.sh|2320
+#!/bin/bash
+if a; then echo b; else exit; fi; c $?
+case x in a) echo b;; *) exit;; esac; d $?
+if a; then echo b; fi; c $?
+echo a; b $(c) $?; echo a; x=$?; echo a > y; b $?; (echo a); b $?
+echo a && echo b; c $?; echo a | b $?; [ $? = 0 ] || echo a; b $?
+for x in a; do echo $?; done; b $?
+---
+2320 2:37-2:39 warning
+2320 3:41-3:43 warning
+2320 6:21-6:23 warning
+=== status inside a function|case.sh|2320
+#!/bin/bash
+f() { b $?; }; g() { c $?; }
+echo a; f; echo a; g; x; g
+---
+2320 2:9-2:11 warning
