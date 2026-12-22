@@ -13,7 +13,6 @@ impl Marks {
     pub const CASE_END: Self = Self(1 << 4);
     pub const LABEL_COLON: Self = Self(1 << 5);
     pub const CAST: Self = Self(1 << 6);
-    pub const ANNOTATION_START: Self = Self(1 << 7);
     pub const ANNOTATION_END: Self = Self(1 << 8);
     pub const ANNOTATION_ARGUMENTS: Self = Self(1 << 9);
     pub const YIELD: Self = Self(1 << 10);
@@ -408,7 +407,6 @@ impl<'f, 's> Sheet<'f, 's> {
             Data::Labeled { .. } => self.mark(first() + 1, Marks::LABEL_COLON),
             Data::TypeCast { .. } => self.mark_pair(first(), Marks::CAST),
             Data::Annotation { ty, .. } => {
-                self.mark(first(), Marks::ANNOTATION_START);
                 self.mark(last(), Marks::ANNOTATION_END);
                 self.mark(file.token_index(end_of(*ty)), Marks::ANNOTATION_ARGUMENTS);
             }

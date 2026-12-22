@@ -258,7 +258,8 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
         };
         let first_type = types.first().or(module.as_ref()).copied();
         if let Some(package) = package {
-            self.package(*package, first_type, found);
+            let types: Vec<Id> = types.iter().chain(module).copied().collect();
+            self.package(*package, imports, &types, found);
         }
         for id in imports {
             if !self.is_import(*id) {
@@ -310,7 +311,7 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
         text.is_some_and(|text| text.starts_with("/**") && text != "/**/")
     }
 
-    fn package(&self, id: Id, first_type: Option<Id>, found: &mut Vec<Finding>) {
+    fn package(&self, id: Id, imports: &[Id], types: &[Id], found: &mut Vec<Finding>) {
         let Data::Package {
             annotations, name, ..
         } = self.file.data(id)
@@ -335,28 +336,43 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
         let Some(next) = self.file.next(end) else {
             return;
         };
-        let declared = first_type.filter(|id| self.file.ast[*id].start == next.start);
+        let from = self.file.line_index(end.saturating_sub(1));
         let line = |at: u32| self.file.line_index(at);
-        let from = line(end.saturating_sub(1));
-        if next.kind == TokenKind::Semicolon && line(next.start) == from {
-            let after = self.file.next(next.end);
-            let after = after.filter(|after| line(after.start) == from + 1);
-            let at = after.map_or(next.start, |after| {
-                self.next_anchor(after.kind, after.start, first_type)
-            });
-            self.report(at, found);
-            return;
+        let nodes: Vec<Id> = imports.iter().chain(types).copied().collect();
+        let node_at = |at: u32| {
+            let index = nodes.binary_search_by_key(&at, |id| self.file.ast[*id].start);
+            index.ok().and_then(|index| nodes.get(index)).copied()
+        };
+        let mut token = next;
+        while line(token.start) == from {
+            let end = node_at(token.start).map_or(token.end, |id| self.file.ast[id].end);
+            match self.file.next(end) {
+                Some(after) => token = after,
+                None => break,
+            }
         }
-        if declared.is_none_or(|id| self.has_plain_modifier(id)) {
-            let at = self
-                .comments_before(next.start)
-                .find(|comment| line(*comment) > from)
-                .unwrap_or(next.start);
+        let node = node_at(token.start);
+        let is_import = |id: Id| {
+            matches!(
+                self.file.data(id),
+                Data::Import { .. } | Data::EmptyStatement
+            )
+        };
+        let comment = self
+            .comments_before(token.start)
+            .filter(|_| node.is_none_or(|id| is_import(id) || self.has_plain_modifier(id)))
+            .find(|comment| line(*comment) > from);
+        let at = comment.unwrap_or(node.map_or(token.start, |id| self.anchor(id)));
+        let first = node_at(next.start);
+        let first_at = first.map_or(next.start, |id| self.anchor(id));
+        if line(next.start) == from {
+            let close = line(at) == from + 1;
+            self.report(if close { at } else { first_at }, found);
+        } else {
             self.separate(end, at, found);
-        }
-        if declared.is_some() {
-            let at = self.next_anchor(next.kind, next.start, declared);
-            self.separate(end, at, found);
+            if first.is_some_and(|id| !is_import(id)) {
+                self.separate(end, first_at, found);
+            }
         }
     }
 

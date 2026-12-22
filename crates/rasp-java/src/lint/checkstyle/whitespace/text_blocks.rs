@@ -11,9 +11,7 @@ fn width(text: &str) -> usize {
 
 fn column(file: &File<'_>, at: u32) -> usize {
     let start = file.line_start(file.line_index(at));
-    file.source
-        .get(start..at as usize)
-        .map_or(0, |before| width(before))
+    file.source.get(start..at as usize).map_or(0, width)
 }
 
 struct Line<'c, 'f, 's> {
@@ -82,17 +80,17 @@ impl Line<'_, '_, '_> {
 
     fn follows_separator(&self, id: Id) -> bool {
         let file = self.sheet.file;
-        let is_last = |list: &[Id], id: Id| list.first() != Some(&id) && list.contains(&id);
+        let is_late = |list: &[Id]| list.first().is_some_and(|first| *first != id);
         let Some(parent) = file.parent(id) else {
             return false;
         };
         let in_list = match file.data(parent) {
-            Data::MethodInvocation { args, .. } | Data::NewClass { args, .. } => is_last(args, id),
+            Data::MethodInvocation { args, .. } | Data::NewClass { args, .. } => is_late(args),
             Data::Annotation { .. } => true,
             Data::NewArray {
                 initializers: Some(values),
                 ..
-            } => is_last(values, id),
+            } => is_late(values),
             Data::ConstantCaseLabel { .. } => true,
             Data::Conditional { otherwise, .. } => return *otherwise == id,
             Data::Assert { detail, .. } => return *detail == Some(id),

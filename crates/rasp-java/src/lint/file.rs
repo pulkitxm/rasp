@@ -96,8 +96,12 @@ impl<'s> File<'s> {
 
     pub fn column(&self, at: u32) -> u32 {
         let start = self.lines[self.line_index(at)];
+        let before = &self.source[start..at as usize];
+        if before.is_ascii() && !before.contains('\t') {
+            return u32::try_from(before.len() + 1).unwrap_or(u32::MAX);
+        }
         let mut column = 0;
-        for c in self.source[start..at as usize].chars() {
+        for c in before.chars() {
             column = if c == '\t' {
                 (column / TAB_WIDTH + 1) * TAB_WIDTH
             } else {
