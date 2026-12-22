@@ -1,3 +1,8 @@
+mod accessibility_label_for_image;
+mod accessibility_trait_for_button;
+mod anonymous_argument_in_multiline_closure;
+mod array_init;
+mod async_without_await;
 mod attribute_name_spacing;
 mod attributes;
 mod balanced_xctest_lifecycle;
@@ -26,9 +31,15 @@ mod control_statement;
 mod convenience_type;
 mod cyclomatic_complexity;
 mod deployment_target;
+mod direct_return;
+mod discarded_notification_center_observer;
 mod discouraged_assert;
 mod discouraged_default_parameter;
 mod discouraged_direct_init;
+mod discouraged_none_name;
+mod discouraged_object_literal;
+mod discouraged_optional_boolean;
+mod discouraged_optional_collection;
 mod duplicate_conditions;
 mod duplicate_enum_cases;
 mod duplicate_imports;
@@ -45,9 +56,11 @@ mod enum_case_associated_values_count;
 mod expiring_todo;
 mod explicit_acl;
 mod explicit_enum_raw_value;
+mod explicit_init;
 mod explicit_top_level_acl;
 mod explicit_type_interface;
 mod extension_access_modifier;
+mod fallthrough;
 mod fatal_error_message;
 mod file_header;
 mod file_length;
@@ -67,10 +80,12 @@ mod function_name_whitespace;
 mod function_parameter_count;
 mod generic_type_name;
 mod ibinspectable_in_extension;
+mod identical_operands;
 mod identifier_name;
 mod ids;
 mod implicit_getter;
 mod implicit_optional_initialization;
+mod implicit_return;
 mod implicitly_unwrapped_optional;
 mod inclusive_language;
 mod incompatible_concurrency_annotation;
@@ -78,6 +93,7 @@ mod indentation_width;
 mod invalid_swiftlint_command;
 mod invisible_character;
 mod is_disjoint;
+mod joined_default_parameter;
 mod large_tuple;
 mod last_where;
 mod leading_whitespace;
@@ -85,9 +101,12 @@ mod legacy_cggeometry_functions;
 mod legacy_constant;
 mod legacy_constructor;
 mod legacy_hashing;
+mod legacy_multiple;
 mod legacy_nsgeometry_functions;
+mod legacy_objc_type;
 mod legacy_random;
 mod legacy_swiftui_aspect_ratio;
+mod legacy_uigraphics_function;
 mod let_var_whitespace;
 mod line_length;
 mod literal_expression_end_indentation;
@@ -110,23 +129,35 @@ mod no_empty_block;
 mod no_extension_access_modifier;
 mod no_fallthrough_only;
 mod no_grouping_extension;
+mod no_magic_numbers;
 mod no_space_in_method_call;
 mod non_optional_string_data_conversion;
 mod non_overridable_class_declaration;
 mod notification_center_detachment;
 mod ns_number_init_as_function_reference;
+mod nslocalizedstring_key;
+mod nslocalizedstring_require_bundle;
 mod nsobject_prefer_isequal;
 mod number_separator;
+mod object_literal;
 mod one_declaration_per_file;
 mod opening_brace;
 mod operator_usage_whitespace;
 mod optional_data_string_conversion;
+mod optional_enum_case_matching;
 mod orphaned_doc_comment;
 mod overridden_super_call;
 mod override_in_extension;
+mod pattern_matching_keywords;
 mod period_spacing;
+mod prefer_asset_symbols;
+mod prefer_condition_list;
+mod prefer_key_path;
 mod prefer_nimble;
+mod prefer_self_in_static_references;
+mod prefer_self_type_over_type_of_self;
 mod prefer_type_checking;
+mod prefer_zero_over_explicit_init;
 mod prefixed_toplevel_constant;
 mod private_action;
 mod private_outlet;
@@ -142,18 +173,24 @@ mod quick_discouraged_focused_test;
 mod quick_discouraged_pending_test;
 mod raw_value_for_camel_cased_codable_enum;
 mod reduce_boolean;
+mod reduce_into;
 mod redundant_discardable_let;
 mod redundant_final;
 mod redundant_nil_coalescing;
 mod redundant_objc_attribute;
+mod redundant_self;
 mod redundant_sendable;
 mod redundant_set_access_control;
 mod redundant_string_enum_value;
+mod redundant_type_annotation;
 mod redundant_void_return;
 mod required_deinit;
 mod required_enum_case;
 mod return_arrow_whitespace;
+mod return_value_from_void_function;
+mod self_binding;
 mod self_in_property_initialization;
+mod shorthand_argument;
 mod shorthand_operator;
 mod shorthand_optional_binding;
 mod single_test_class;
@@ -172,6 +209,7 @@ mod switch_case_on_newline;
 mod syntactic_sugar;
 mod test_case_accessibility;
 mod todo;
+mod toggle_bool;
 mod trailing_closure;
 mod trailing_comma;
 mod trailing_newline;
@@ -182,17 +220,23 @@ mod type_contents_order;
 mod type_name;
 mod unavailable_condition;
 mod unavailable_function;
+mod unhandled_throwing_task;
 mod unneeded_break_in_switch;
+mod unneeded_escaping;
 mod unneeded_override;
+mod unneeded_parentheses_in_closure_argument;
 mod unneeded_synthesized_initializer;
+mod unneeded_throws_rethrows;
 mod unowned_variable_capture;
 mod untyped_error_in_catch;
 mod unused_closure_parameter;
 mod unused_control_flow_label;
 mod unused_enumerated;
 mod unused_optional_binding;
+mod unused_parameter;
 mod unused_setter_value;
 mod valid_ibinspectable;
+mod variable_shadowing;
 mod vertical_parameter_alignment;
 mod vertical_parameter_alignment_on_call;
 mod vertical_whitespace;
@@ -269,6 +313,11 @@ pub fn is_known(identifier: &str) -> bool {
 }
 
 pub static RULES: &[Rule] = &[
+    accessibility_label_for_image::RULE,
+    accessibility_trait_for_button::RULE,
+    anonymous_argument_in_multiline_closure::RULE,
+    array_init::RULE,
+    async_without_await::RULE,
     attribute_name_spacing::RULE,
     attributes::RULE,
     balanced_xctest_lifecycle::RULE,
@@ -297,9 +346,15 @@ pub static RULES: &[Rule] = &[
     convenience_type::RULE,
     cyclomatic_complexity::RULE,
     deployment_target::RULE,
+    direct_return::RULE,
+    discarded_notification_center_observer::RULE,
     discouraged_assert::RULE,
     discouraged_default_parameter::RULE,
     discouraged_direct_init::RULE,
+    discouraged_none_name::RULE,
+    discouraged_object_literal::RULE,
+    discouraged_optional_boolean::RULE,
+    discouraged_optional_collection::RULE,
     duplicate_conditions::RULE,
     duplicate_enum_cases::RULE,
     duplicate_imports::RULE,
@@ -316,9 +371,11 @@ pub static RULES: &[Rule] = &[
     expiring_todo::RULE,
     explicit_acl::RULE,
     explicit_enum_raw_value::RULE,
+    explicit_init::RULE,
     explicit_top_level_acl::RULE,
     explicit_type_interface::RULE,
     extension_access_modifier::RULE,
+    fallthrough::RULE,
     fatal_error_message::RULE,
     file_header::RULE,
     file_length::RULE,
@@ -338,9 +395,11 @@ pub static RULES: &[Rule] = &[
     function_parameter_count::RULE,
     generic_type_name::RULE,
     ibinspectable_in_extension::RULE,
+    identical_operands::RULE,
     identifier_name::RULE,
     implicit_getter::RULE,
     implicit_optional_initialization::RULE,
+    implicit_return::RULE,
     implicitly_unwrapped_optional::RULE,
     inclusive_language::RULE,
     incompatible_concurrency_annotation::RULE,
@@ -348,6 +407,7 @@ pub static RULES: &[Rule] = &[
     invalid_swiftlint_command::RULE,
     invisible_character::RULE,
     is_disjoint::RULE,
+    joined_default_parameter::RULE,
     large_tuple::RULE,
     last_where::RULE,
     leading_whitespace::RULE,
@@ -355,9 +415,12 @@ pub static RULES: &[Rule] = &[
     legacy_constant::RULE,
     legacy_constructor::RULE,
     legacy_hashing::RULE,
+    legacy_multiple::RULE,
     legacy_nsgeometry_functions::RULE,
+    legacy_objc_type::RULE,
     legacy_random::RULE,
     legacy_swiftui_aspect_ratio::RULE,
+    legacy_uigraphics_function::RULE,
     let_var_whitespace::RULE,
     line_length::RULE,
     literal_expression_end_indentation::RULE,
@@ -380,23 +443,35 @@ pub static RULES: &[Rule] = &[
     no_extension_access_modifier::RULE,
     no_fallthrough_only::RULE,
     no_grouping_extension::RULE,
+    no_magic_numbers::RULE,
     no_space_in_method_call::RULE,
     non_optional_string_data_conversion::RULE,
     non_overridable_class_declaration::RULE,
     notification_center_detachment::RULE,
     ns_number_init_as_function_reference::RULE,
+    nslocalizedstring_key::RULE,
+    nslocalizedstring_require_bundle::RULE,
     nsobject_prefer_isequal::RULE,
     number_separator::RULE,
+    object_literal::RULE,
     one_declaration_per_file::RULE,
     opening_brace::RULE,
     operator_usage_whitespace::RULE,
     optional_data_string_conversion::RULE,
+    optional_enum_case_matching::RULE,
     orphaned_doc_comment::RULE,
     overridden_super_call::RULE,
     override_in_extension::RULE,
+    pattern_matching_keywords::RULE,
     period_spacing::RULE,
+    prefer_asset_symbols::RULE,
+    prefer_condition_list::RULE,
+    prefer_key_path::RULE,
     prefer_nimble::RULE,
+    prefer_self_in_static_references::RULE,
+    prefer_self_type_over_type_of_self::RULE,
     prefer_type_checking::RULE,
+    prefer_zero_over_explicit_init::RULE,
     prefixed_toplevel_constant::RULE,
     private_action::RULE,
     private_outlet::RULE,
@@ -412,18 +487,24 @@ pub static RULES: &[Rule] = &[
     quick_discouraged_pending_test::RULE,
     raw_value_for_camel_cased_codable_enum::RULE,
     reduce_boolean::RULE,
+    reduce_into::RULE,
     redundant_discardable_let::RULE,
     redundant_final::RULE,
     redundant_nil_coalescing::RULE,
     redundant_objc_attribute::RULE,
+    redundant_self::RULE,
     redundant_sendable::RULE,
     redundant_set_access_control::RULE,
     redundant_string_enum_value::RULE,
+    redundant_type_annotation::RULE,
     redundant_void_return::RULE,
     required_deinit::RULE,
     required_enum_case::RULE,
     return_arrow_whitespace::RULE,
+    return_value_from_void_function::RULE,
+    self_binding::RULE,
     self_in_property_initialization::RULE,
+    shorthand_argument::RULE,
     shorthand_operator::RULE,
     shorthand_optional_binding::RULE,
     single_test_class::RULE,
@@ -442,6 +523,7 @@ pub static RULES: &[Rule] = &[
     syntactic_sugar::RULE,
     test_case_accessibility::RULE,
     todo::RULE,
+    toggle_bool::RULE,
     trailing_closure::RULE,
     trailing_comma::RULE,
     trailing_newline::RULE,
@@ -452,17 +534,23 @@ pub static RULES: &[Rule] = &[
     type_name::RULE,
     unavailable_condition::RULE,
     unavailable_function::RULE,
+    unhandled_throwing_task::RULE,
     unneeded_break_in_switch::RULE,
+    unneeded_escaping::RULE,
     unneeded_override::RULE,
+    unneeded_parentheses_in_closure_argument::RULE,
     unneeded_synthesized_initializer::RULE,
+    unneeded_throws_rethrows::RULE,
     unowned_variable_capture::RULE,
     untyped_error_in_catch::RULE,
     unused_closure_parameter::RULE,
     unused_control_flow_label::RULE,
     unused_enumerated::RULE,
     unused_optional_binding::RULE,
+    unused_parameter::RULE,
     unused_setter_value::RULE,
     valid_ibinspectable::RULE,
+    variable_shadowing::RULE,
     vertical_parameter_alignment::RULE,
     vertical_parameter_alignment_on_call::RULE,
     vertical_whitespace::RULE,

@@ -9,6 +9,8 @@ pub mod config;
 pub mod config_file;
 mod custom_rules;
 pub mod declarations;
+pub mod effects;
+pub mod escapes;
 pub mod file;
 pub mod folding;
 pub mod geometry;
@@ -33,6 +35,7 @@ pub mod test_classes;
 #[cfg(test)]
 mod testing;
 mod trivia;
+pub mod visible_names;
 
 use std::borrow::Cow;
 use std::path::Path;
@@ -219,3 +222,4 @@ pub mod tests {
         Configuration::from_yaml(&text).expect("the configuration is valid")
     }
 }
+pub mod views;

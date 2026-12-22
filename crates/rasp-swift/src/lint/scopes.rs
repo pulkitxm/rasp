@@ -12,6 +12,23 @@ pub fn is_local_name(node: Syntax<'_>, name: &str) -> bool {
         .any(|child| is_introduced_beside(child, name))
 }
 
+pub fn is_local_name_in_type(node: Syntax<'_>, name: &str) -> bool {
+    node.ancestors_or_self()
+        .take_while(|child| child.kind() != SyntaxKind::MemberBlock)
+        .any(|child| is_introduced_beside(child, name))
+}
+
+pub fn is_declared_around(node: Syntax<'_>, name: &str) -> bool {
+    node.ancestors()
+        .filter(|list| list.kind() == SyntaxKind::CodeBlockItemList && is_local_list(*list))
+        .flat_map(Syntax::children)
+        .any(|item| {
+            item.child(0)
+                .and_then(declared_name)
+                .is_some_and(|declared| is_named(declared, name))
+        })
+}
+
 fn is_introduced_beside(child: Syntax<'_>, name: &str) -> bool {
     let Some(parent) = child.parent() else {
         return false;
@@ -104,7 +121,11 @@ fn declares(item: Option<Syntax<'_>>, name: &str) -> bool {
     if let Some(guard) = item.as_::<GuardStmtSyntax<'_>>() {
         return binds(*guard.conditions(), name);
     }
-    let declared = match item.kind() {
+    declared_name(item).is_some_and(|declared| is_named(declared, name))
+}
+
+fn declared_name(item: Syntax<'_>) -> Option<TokenSyntax<'_>> {
+    let name = match item.kind() {
         SyntaxKind::FunctionDecl => item.child(FunctionDeclSyntax::NAME),
         SyntaxKind::TypeAliasDecl => item.child(TypeAliasDeclSyntax::NAME),
         SyntaxKind::ActorDecl
@@ -113,9 +134,7 @@ fn declares(item: Option<Syntax<'_>>, name: &str) -> bool {
         | SyntaxKind::StructDecl => item.child(3),
         _ => None,
     };
-    declared
-        .and_then(Syntax::as_)
-        .is_some_and(|token: TokenSyntax<'_>| is_named(token, name))
+    name?.as_()
 }
 
 fn binds(node: Syntax<'_>, name: &str) -> bool {
