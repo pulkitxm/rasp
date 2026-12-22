@@ -1,9 +1,17 @@
 use super::sheet::Sheet;
 use crate::ast::{Class, ClassKind, Data, Id, Method, UnaryOp, Variable};
+use crate::lint::checkstyle::tree::Kind;
 use crate::lint::{File, Finding};
 use crate::token::{Token, TokenKind};
 
 const RULE: &str = "EmptyLineSeparator";
+
+pub struct Settings {
+    pub listed: Vec<Kind>,
+    pub allows_many: bool,
+    pub allows_close_fields: bool,
+    pub anchors_annotated_types: bool,
+}
 
 #[derive(Clone, Copy)]
 struct Part {
@@ -12,14 +20,41 @@ struct Part {
 }
 
 struct Gaps<'c, 'f, 's> {
+    settings: &'c Settings,
     sheet: &'c Sheet<'f, 's>,
     file: &'f File<'s>,
     filled: Vec<u32>,
     comment_lines: Vec<(usize, bool)>,
 }
 
+const GOOGLE: [Kind; 13] = [
+    Kind::PackageDef,
+    Kind::Import,
+    Kind::StaticImport,
+    Kind::ClassDef,
+    Kind::InterfaceDef,
+    Kind::EnumDef,
+    Kind::StaticInit,
+    Kind::InstanceInit,
+    Kind::MethodDef,
+    Kind::CtorDef,
+    Kind::VariableDef,
+    Kind::RecordDef,
+    Kind::CompactCtorDef,
+];
+
 pub(super) fn check(sheet: &Sheet<'_, '_>, found: &mut Vec<Finding>) {
-    let gaps = Gaps::new(sheet);
+    let settings = Settings {
+        listed: GOOGLE.to_vec(),
+        allows_many: false,
+        allows_close_fields: true,
+        anchors_annotated_types: false,
+    };
+    check_with(sheet, &settings, found);
+}
+
+pub(super) fn check_with(sheet: &Sheet<'_, '_>, settings: &Settings, found: &mut Vec<Finding>) {
+    let gaps = Gaps::new(sheet, settings);
     gaps.top_level(found);
     for (id, node) in gaps.file.nodes() {
         match &node.data {
@@ -39,10 +74,10 @@ pub(super) fn check(sheet: &Sheet<'_, '_>, found: &mut Vec<Finding>) {
                 if gaps.is_listed(id) {
                     gaps.gap_before(id, found);
                 }
-                gaps.parts(
-                    &gaps.variable_parts(id, variable, gaps.is_member(id)),
-                    found,
-                );
+                if gaps.has_kind(Kind::VariableDef) {
+                    let parts = gaps.variable_parts(id, variable, gaps.is_member(id));
+                    gaps.parts(&parts, found);
+                }
             }
             Data::Block { statements, .. } => {
                 if gaps.is_listed(id) {
@@ -57,7 +92,7 @@ pub(super) fn check(sheet: &Sheet<'_, '_>, found: &mut Vec<Finding>) {
 }
 
 impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
-    fn new(sheet: &'c Sheet<'f, 's>) -> Self {
+    fn new(sheet: &'c Sheet<'f, 's>, settings: &'c Settings) -> Self {
         let file = sheet.file;
         let mut filled = vec![0];
         let mut count = 0;
@@ -66,6 +101,7 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
             filled.push(count);
         }
         let mut gaps = Self {
+            settings,
             sheet,
             file,
             filled,
@@ -93,7 +129,39 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
     }
 
     fn is_far(&self, line: usize) -> bool {
-        line >= 2 && self.blank_lines(line - 2, line) == 2
+        !self.settings.allows_many && line >= 2 && self.blank_lines(line - 2, line) == 2
+    }
+
+    fn has_kind(&self, kind: Kind) -> bool {
+        self.settings.listed.contains(&kind)
+    }
+
+    fn kind_of(&self, id: Id) -> Option<Kind> {
+        Some(match self.file.data(id) {
+            Data::Class(class) => match class.kind {
+                ClassKind::Class => Kind::ClassDef,
+                ClassKind::Interface => Kind::InterfaceDef,
+                ClassKind::Enum => Kind::EnumDef,
+                ClassKind::Record => Kind::RecordDef,
+                _ => return None,
+            },
+            Data::Method(method) if method.compact => Kind::CompactCtorDef,
+            Data::Method(method) if method.constructor => Kind::CtorDef,
+            Data::Method(_) => Kind::MethodDef,
+            Data::Variable(_) => Kind::VariableDef,
+            Data::Block {
+                is_static: true, ..
+            } => Kind::StaticInit,
+            Data::Block { .. } => Kind::InstanceInit,
+            Data::Import {
+                is_module: true, ..
+            } => Kind::ModuleImport,
+            Data::Import {
+                is_static: true, ..
+            } => Kind::StaticImport,
+            Data::Import { .. } => Kind::Import,
+            _ => return None,
+        })
     }
 
     fn comment_line(&self, line: usize) -> Option<bool> {
@@ -199,6 +267,10 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
     }
 
     fn is_listed(&self, id: Id) -> bool {
+        self.kind_of(id).is_some_and(|kind| self.has_kind(kind)) && self.is_separated(id)
+    }
+
+    fn is_separated(&self, id: Id) -> bool {
         match self.file.data(id) {
             Data::Class(class) => {
                 let named = !class.name.is_empty();
@@ -218,7 +290,7 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
                 named && self.is_declaration(id, variable)
             }
             Data::Block { .. } => self.is_member(id),
-            _ => self.is_import(id),
+            _ => matches!(self.file.data(id), Data::Import { .. }),
         }
     }
 
@@ -228,6 +300,9 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
             match self.file.data(id) {
                 Data::ArrayType { element } => id = *element,
                 Data::ParameterizedType { ty, .. } => id = *ty,
+                Data::AnnotatedType { ty, .. } if self.settings.anchors_annotated_types => {
+                    id = *ty;
+                }
                 Data::MemberSelect { expr, .. } => {
                     let dot = self.file.next(self.file.ast[*expr].end);
                     return dot.map_or(self.file.ast[id].start, |dot| dot.start);
@@ -297,12 +372,14 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
             return;
         };
         let first_type = types.first().or(module.as_ref()).copied();
-        if let Some(package) = package {
+        if let Some(package) = package
+            && self.has_kind(Kind::PackageDef)
+        {
             let types: Vec<Id> = types.iter().chain(module).copied().collect();
             self.package(*package, imports, &types, found);
         }
         for id in imports {
-            if !self.is_import(*id) {
+            if !self.is_listed(*id) {
                 continue;
             }
             self.gap_before(*id, found);
@@ -444,6 +521,7 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
                 continue;
             }
             let fields = field
+                && self.settings.allows_close_fields
                 && next.kind != TokenKind::Semicolon
                 && after.is_some_and(|after| matches!(self.file.data(after), Data::Variable(_)));
             if !fields {

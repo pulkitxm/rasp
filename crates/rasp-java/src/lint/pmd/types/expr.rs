@@ -829,7 +829,7 @@ impl<'s> Engine<'_, 's> {
             .is_some_and(|first| self.source.position(*first) <= self.source.position(child))
     }
 
-    fn cascade(&mut self, parent: Id, child: Id, internal: bool) -> Option<Id> {
+    pub fn cascade(&mut self, parent: Id, child: Id, internal: bool) -> Option<Id> {
         match self.file.data(parent) {
             Data::Case {
                 rule: true, body, ..

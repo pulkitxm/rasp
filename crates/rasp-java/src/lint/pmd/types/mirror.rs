@@ -440,7 +440,7 @@ impl<'f, 's> Engine<'f, 's> {
 
     fn simulation_of(&self, node: Id) -> Option<&Simulation> {
         let simulated = self.inference.simulated.as_ref();
-        simulated.filter(|simulated| simulated.lambda == node)
+        simulated.filter(|simulated| simulated.node == node)
     }
 
     pub fn set_inferred(&mut self, mirror: u32, ty: Option<Ty>) {
@@ -533,6 +533,7 @@ impl<'f, 's> Engine<'f, 's> {
                 let sig = self.standalone_call(mirror).sig;
                 (standalone || !self.is_context_dependent(&sig)).then_some(sig.ret)
             }
+            Shape::New if self.simulation_of(node).is_some() => None,
             Shape::New if self.is_diamond(node) => {
                 standalone.then(|| self.standalone_call(mirror).sig.ret)
             }
@@ -543,8 +544,9 @@ impl<'f, 's> Engine<'f, 's> {
     }
 
     pub fn standalone_species(&mut self, mirror: u32) -> Species {
+        let node = self.mirror(mirror).node;
         match self.mirror(mirror).shape {
-            Shape::New => Species::Reference,
+            Shape::New if self.simulation_of(node).is_none() => Species::Reference,
             Shape::Method => species(Some(self.standalone_call(mirror).sig.ret)),
             _ => species(self.standalone_type(mirror)),
         }
@@ -657,7 +659,8 @@ impl<'f, 's> Engine<'f, 's> {
         let Data::NewClass { ty, .. } = self.file.data(node) else {
             return false;
         };
-        matches!(self.file.data(*ty), Data::ParameterizedType { args, .. } if args.is_empty())
+        self.simulation_of(node).is_some()
+            || matches!(self.file.data(*ty), Data::ParameterizedType { args, .. } if args.is_empty())
     }
 
     pub fn anonymous_body(&self, node: Id) -> Option<Id> {
@@ -695,7 +698,7 @@ impl<'f, 's> Engine<'f, 's> {
 
     pub fn unresolved_type(&mut self, mirror: u32) -> Option<Ty> {
         let node = self.mirror(mirror).node;
-        if !self.is_constructor(mirror) {
+        if !self.is_constructor(mirror) || self.simulation_of(node).is_some() {
             return None;
         }
         let created = self.new_type(mirror);

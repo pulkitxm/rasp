@@ -158,6 +158,18 @@ impl<'f, 's> Source<'f, 's> {
         self.child(at, kind).is_some()
     }
 
+    pub fn leading(&self, at: Ref) -> u32 {
+        let mut start = self.start(at);
+        let mut node = at;
+        let is_real =
+            |child: &Ref| self.first(*child).is_some() || self.start(*child) < self.end(*child);
+        while let Some(child) = self.tree.children(node).find(is_real) {
+            start = start.min(self.start(child));
+            node = child;
+        }
+        start
+    }
+
     pub fn children(&self, at: Ref) -> impl Iterator<Item = Ref> {
         self.tree.children(at)
     }

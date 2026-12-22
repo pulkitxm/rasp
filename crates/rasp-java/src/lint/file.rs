@@ -4,6 +4,9 @@ use crate::ast::{Ast, Data, Id, Node};
 use crate::lexer::lex;
 use crate::parser::parse_with;
 use crate::token::{Lexed, SyntaxError, Token, TokenKind};
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+use std::rc::Rc;
 
 const TAB_WIDTH: usize = 8;
 
@@ -24,6 +27,7 @@ pub struct File<'s> {
     lines: Vec<usize>,
     plain: Vec<bool>,
     types: Cell<'s>,
+    pub(super) hiding: Rc<RefCell<BTreeSet<Id>>>,
     pub tab_width: usize,
 }
 
@@ -63,6 +67,7 @@ impl<'s> File<'s> {
             lines,
             plain,
             types: Cell::default(),
+            hiding: Rc::default(),
             tab_width: TAB_WIDTH,
         })
     }

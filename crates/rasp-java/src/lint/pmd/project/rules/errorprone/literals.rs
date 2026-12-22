@@ -118,7 +118,8 @@ fn duplicate_strings(file: &File<'_>, limits: &Limits, found: &mut Vec<Violation
     for (text, (first, count)) in seen {
         if count >= limits.most {
             let span = tree::location(file, first);
-            let line = file.line(span.0);
+            let line = grouped(&file.line(span.0).to_string());
+            let count = grouped(&count.to_string());
             let printed = printable(&literal::string(&text));
             let message = format!(
                 "The String literal \"{printed}\" appears {count} times in this file; the first occurrence is on line {line}"
@@ -126,6 +127,17 @@ fn duplicate_strings(file: &File<'_>, limits: &Limits, found: &mut Vec<Violation
             report(file, found, DUPLICATE, span, message);
         }
     }
+}
+
+fn grouped(digits: &str) -> String {
+    let mut out = String::new();
+    for (at, digit) in digits.chars().enumerate() {
+        if at > 0 && (digits.len() - at).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
 }
 
 fn printable(text: &str) -> String {

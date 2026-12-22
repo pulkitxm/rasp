@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::performance::support::{argument_of, number, receiver};
 use crate::ast::{Data, Id, LiteralKind};
@@ -32,6 +32,7 @@ fn check(file: &File<'_>, ty: &str, rule: Kind, message: &str, found: &mut Vec<V
     let mut search = Search {
         file,
         seen: BTreeSet::new(),
+        histories: BTreeMap::new(),
         spans: Vec::new(),
     };
     for (id, node) in file.nodes() {
@@ -55,9 +56,48 @@ fn check(file: &File<'_>, ty: &str, rule: Kind, message: &str, found: &mut Vec<V
     }
 }
 
+struct History {
+    places: BTreeMap<Id, usize>,
+    changed: Option<usize>,
+    assigned: Vec<(usize, Id)>,
+    taken: usize,
+}
+
+impl History {
+    fn new(file: &File<'_>, declaration: Id, usage: Id) -> Self {
+        let all = file.types().usages(declaration);
+        let is_bytes = is_exactly(file, declaration, "byte[]");
+        let assigned = all.iter().enumerate().filter_map(|(place, other)| {
+            let (target, value) = assignment_around(file, *other)?;
+            (target == *other).then_some((place, value))
+        });
+        Self {
+            places: all.iter().copied().zip(0..).collect(),
+            changed: all
+                .iter()
+                .position(|other| is_bytes && is_changed(file, usage, *other)),
+            assigned: assigned.collect(),
+            taken: 0,
+        }
+    }
+
+    fn take(&mut self, usage: Id) -> Option<Vec<Id>> {
+        let end = self.places.get(&usage).copied().unwrap_or(usize::MAX);
+        if self.changed.is_some_and(|changed| changed < end) {
+            return None;
+        }
+        let rest = self.assigned.get(self.taken..).unwrap_or_default();
+        let before = rest.iter().take_while(|(place, _)| *place < end);
+        let values: Vec<Id> = before.map(|(_, value)| *value).collect();
+        self.taken += values.len();
+        Some(values)
+    }
+}
+
 struct Search<'f, 's> {
     file: &'f File<'s>,
     seen: BTreeSet<Id>,
+    histories: BTreeMap<Id, History>,
     spans: Vec<Span>,
 }
 
@@ -115,23 +155,18 @@ impl Search<'_, '_> {
             }
             return;
         };
-        let all = types.usages(declaration);
-        let before = all.iter().position(|other| *other == usage);
-        let before = all.get(..before.unwrap_or(all.len())).unwrap_or_default();
-        if is_exactly(file, declaration, "byte[]")
-            && before.iter().any(|other| is_changed(file, usage, *other))
-        {
+        let history = self
+            .histories
+            .entry(declaration)
+            .or_insert_with(|| History::new(file, declaration, usage));
+        let Some(assigned) = history.take(usage) else {
             return;
-        }
+        };
         let variable = tree::variable(file, declaration);
         let init = variable
             .filter(|variable| !variable.enum_constant)
             .and_then(|variable| variable.init);
         pending.extend(init.map(|init| tree::strip(file, init)));
-        let assigned = before.iter().filter_map(|other| {
-            let (target, value) = assignment_around(file, *other)?;
-            (target == *other).then_some(value)
-        });
         pending.extend(assigned);
     }
 

@@ -5,6 +5,7 @@ use super::{number, positive};
 use crate::ast::{Class, ClassKind, Data, Id, Method};
 use crate::lint::checkstyle::project::Options;
 use crate::lint::pmd::File;
+use crate::lint::pmd::errorprone::list;
 use crate::lint::pmd::project::Check;
 use crate::lint::pmd::report::{Kind, report};
 use crate::lint::pmd::tree::{self, Role};
@@ -78,7 +79,7 @@ pub fn paths(options: &mut Options<'_>) -> Check {
 }
 
 fn choices(options: &mut Options<'_>, name: &'static str, known: &[&str]) -> Vec<String> {
-    let chosen = options.words(name, "");
+    let chosen = list(options, name, "");
     if chosen.iter().any(|word| !known.contains(&word.as_str())) {
         options.refuse(name);
     }
@@ -156,8 +157,11 @@ pub fn statements(options: &mut Options<'_>) -> Check {
     })
 }
 
-fn highest(file: &File<'_>, totals: &Totals, class: &Class<'_>) -> usize {
-    totals.of_operations(file, class).1
+fn highest(file: &File<'_>, totals: &Totals, class: &Class<'_>) -> String {
+    if metrics::operations(file, class).next().is_none() {
+        return i32::MIN.to_string();
+    }
+    totals.of_operations(file, class).1.to_string()
 }
 
 pub fn coupling(options: &mut Options<'_>) -> Check {
@@ -193,30 +197,32 @@ const fn is_counted(class: &Class<'_>) -> bool {
 }
 
 fn used_type(file: &File<'_>, id: Id) -> Option<Id> {
-    match file.data(id) {
+    let ty = match file.data(id) {
         Data::Method(method) if !method.constructor => method.return_type,
-        Data::Variable(variable) => {
-            let is_receiver = file
-                .parent(id)
-                .and_then(|above| tree::method(file, above))
-                .is_some_and(|method| method.receiver == Some(id));
-            let is_declaration = matches!(
-                tree::role(file, id),
-                Role::Field
-                    | Role::Local
-                    | Role::ForInit
-                    | Role::ForEach
-                    | Role::Resource
-                    | Role::Parameter
-            );
-            let is_typed = !variable.is_var && !is_receiver && is_declaration;
-            let ty = variable
-                .ty
-                .filter(|_| is_typed && tree::is_first_declarator(file, id))?;
-            Some(tree::written_type(file, ty, tree::name_span(file, id).0))
-        }
+        Data::Variable(variable) => variable
+            .ty
+            .filter(|_| !variable.is_var && is_typed_declaration(file, id)),
         _ => None,
-    }
+    };
+    let name = tree::name_span(file, id).0;
+    ty.map(|ty| tree::written_type(file, ty, name))
+}
+
+fn is_typed_declaration(file: &File<'_>, id: Id) -> bool {
+    let is_receiver = file
+        .parent(id)
+        .and_then(|above| tree::method(file, above))
+        .is_some_and(|method| method.receiver == Some(id));
+    let is_declaration = matches!(
+        tree::role(file, id),
+        Role::Field
+            | Role::Local
+            | Role::ForInit
+            | Role::ForEach
+            | Role::Resource
+            | Role::Parameter
+    );
+    is_declaration && !is_receiver && tree::is_first_declarator(file, id)
 }
 
 fn coupled_type(file: &File<'_>, id: Id, node: Id) -> Option<Ty> {

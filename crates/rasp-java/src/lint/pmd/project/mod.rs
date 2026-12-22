@@ -54,6 +54,7 @@ struct Rule {
     name: &'static str,
     priority: u8,
     message: Option<String>,
+    hiding: Option<Pattern>,
     check: Option<Check>,
 }
 
@@ -172,6 +173,20 @@ impl Config {
             .map(|(_, property, value)| ((*property).to_owned(), (*value).to_owned()));
         let properties: Vec<(String, String)> =
             base.chain(reference.properties.iter().cloned()).collect();
+        let (hiding, properties): (Vec<_>, Vec<_>) = properties
+            .into_iter()
+            .partition(|(name, _)| name == "violationSuppressRegex");
+        let hiding: Vec<Pattern> = hiding
+            .iter()
+            .filter(|(_, text)| !text.is_empty())
+            .filter_map(|(name, text)| {
+                let pattern = Pattern::new(text);
+                if pattern.is_none() {
+                    missing.push(format!("{}.{name}", entry.name));
+                }
+                pattern
+            })
+            .collect();
         let check = match builder(original.name) {
             Some(build) => {
                 let mut options = Options::new(&properties);
@@ -190,10 +205,14 @@ impl Config {
             }
         };
         let message = reference.message.clone();
+        if !hiding.is_empty() && message.as_ref().is_some_and(|text| text.contains('{')) {
+            missing.push(format!("{}.message", entry.name));
+        }
         let rule = Rule {
             name: entry.name,
             priority: reference.priority.unwrap_or(original.priority),
             message: message.filter(|message| !message.contains('{')),
+            hiding: hiding.into_iter().last(),
             check,
         };
         _ = self.rules.insert(entry.name, (original.name, rule));
@@ -213,8 +232,10 @@ impl Config {
             .unwrap_or(source);
         let file = File::new(path, source)?;
         let mut shared = Vec::new();
-        for rule in GROUPS.iter().copied().flatten() {
-            rule(&file, &mut shared);
+        if self.rules.values().any(|(_, rule)| rule.check.is_none()) {
+            for rule in GROUPS.iter().copied().flatten() {
+                rule(&file, &mut shared);
+            }
         }
         let mut all = Vec::new();
         for (original, rule) in self.rules.values() {
@@ -227,12 +248,17 @@ impl Config {
                     .filter(|violation| violation.rule == *original);
                 found.extend(of_rule.cloned());
             }
-            all.extend(found.into_iter().map(|violation| Violation {
+            let found = found.into_iter().map(|violation| Violation {
                 rule: rule.name,
                 priority: rule.priority,
                 message: rule.message.clone().unwrap_or(violation.message),
                 ..violation
-            }));
+            });
+            let is_hidden = |violation: &Violation| {
+                let hiding = rule.hiding.as_ref();
+                hiding.is_some_and(|hiding| hiding.is_match(&violation.message))
+            };
+            all.extend(found.filter(|violation| !is_hidden(violation)));
         }
         suppress::filter(&file, &mut all);
         all.sort();

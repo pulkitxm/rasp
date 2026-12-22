@@ -2,7 +2,7 @@ use super::File;
 use super::tree;
 use super::types::table;
 use super::types::{ClassId, Constant, FieldId, MethodId, Variable, access};
-use crate::ast::{ClassKind, Data, Id, LiteralKind};
+use crate::ast::{self, ClassKind, Data, Id, LiteralKind};
 use std::collections::BTreeMap;
 
 pub fn truth(file: &File<'_>, expression: Id) -> Option<bool> {
@@ -169,5 +169,14 @@ fn symbol(file: &File<'_>, id: Id) -> Option<(Option<Id>, Option<FieldId>)> {
     file.types().reference(id).map(|variable| match variable {
         Variable::Local(node) => (Some(node), None),
         Variable::Field { field, .. } => (None, Some(field)),
+    })
+}
+
+pub fn is_lombok_val(file: &File<'_>, variable: &ast::Variable<'_>) -> bool {
+    variable.ty.is_some_and(|ty| {
+        tree::simple_name(file, ty) == Some("val")
+            && file
+                .types()
+                .is_exactly(file.types().type_of(ty), "lombok.val")
     })
 }

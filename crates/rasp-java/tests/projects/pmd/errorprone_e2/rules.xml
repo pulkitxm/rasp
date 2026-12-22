@@ -1,0 +1,13 @@
+<ruleset name="x"><description>x</description>
+<rule ref="category/java/errorprone.xml/EmptyCatchBlock"><properties><property name="allowCommentedBlocks" value="true"/><property name="allowExceptionNameRegex" value="^(ignored?|expected)"/></properties></rule>
+<rule ref="category/java/errorprone.xml/AvoidLiteralsInIfCondition"><properties><property name="ignoreExpressions" value="false"/><property name="ignoreMagicNumbers" value="-1, 0 , 5,-5,'x', &quot;abc&quot;"/></properties></rule>
+<rule ref="category/java/errorprone.xml/AvoidDuplicateLiterals"><properties><property name="maxDuplicateLiterals" value="3"/><property name="minimumLength" value="2"/><property name="skipAnnotations" value="true"/><property name="exceptionList" value="ab, a\,b ,x\\y,/*c*/"/></properties></rule>
+<rule ref="category/java/errorprone.xml/AvoidUsingOctalValues"><properties><property name="strict" value="true"/></properties></rule>
+<rule ref="category/java/errorprone.xml/NonSerializableClass"><properties><property name="checkAbstractTypes" value="true"/></properties></rule>
+<rule ref="category/java/errorprone.xml/TestClassWithoutTestCases"><properties><property name="testClassPattern" value="p\.T.*"/></properties></rule>
+<rule ref="category/java/errorprone.xml/AvoidBranchingStatementAsLastInLoop"><properties><property name="checkBreakLoopTypes" value="for"/><property name="checkContinueLoopTypes" value="while,do"/><property name="checkReturnLoopTypes" value="while"/></properties></rule>
+<rule ref="category/java/errorprone.xml/CompareObjectsWithEquals"><properties><property name="typesThatCompareByReference" value="java.lang.Object"/></properties></rule>
+<rule ref="category/java/errorprone.xml/MissingStaticMethodInNonInstantiatableClass"><properties><property name="annotations" value="Foo,p.Foo"/></properties></rule>
+<rule ref="category/java/errorprone.xml/ProperLogger"><properties><property name="staticLoggerName" value="LOGGER"/><property name="loggerName" value="LOGGER"/><property name="loggerClass" value="org.slf4j.Logger"/></properties></rule>
+<rule ref="category/java/errorprone.xml/CloseResource"><properties><property name="closeNotInFinally" value="true"/><property name="closeTargets" value="IOUtils.closeQuietly,shut"/></properties></rule>
+</ruleset>

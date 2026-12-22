@@ -58,7 +58,27 @@ fn is_thread(file: &File<'_>, id: Id) -> bool {
 }
 
 fn is_type_of_threads(file: &File<'_>, id: Id) -> bool {
-    file.types().name_kind(id) == NameKind::Type && is_thread(file, id)
+    let types = file.types();
+    if types.name_kind(id) == NameKind::Type {
+        return is_thread(file, id);
+    }
+    let is_service = matches!(
+        file.parent(id).map(|above| file.data(above)),
+        Some(Data::Uses { .. } | Data::Provides { .. })
+    );
+    is_service
+        && types
+            .find_class(&written_name(file, id))
+            .is_some_and(|class| {
+                let ty = types.declared_type(class);
+                types.is_subtype_of(ty, THREAD) || types.is_subtype_of(ty, SERVICE)
+            })
+}
+
+fn written_name(file: &File<'_>, name: Id) -> String {
+    let (start, end) = tree::span(file, name);
+    let tokens = file.tokens(start, end).iter();
+    tokens.map(|token| file.token_text(*token)).collect()
 }
 
 fn whole_type(file: &File<'_>, id: Id) -> Id {

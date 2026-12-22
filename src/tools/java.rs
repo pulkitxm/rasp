@@ -313,10 +313,11 @@ fn choose(root: &Path, options: &JavaLint) -> Choice {
         });
     };
     let text = std::fs::read_to_string(&config).unwrap_or_default();
+    let read = |name: &str| std::fs::read_to_string(root.join(name)).ok();
     let rules = match options.engine {
         Engine::Checkstyle => checkstyle::project::Module::parse(&text)
             .ok_or_else(Vec::new)
-            .and_then(|rules| checkstyle::project::Config::new(&rules))
+            .and_then(|rules| checkstyle::project::Config::with_files(&rules, &read))
             .map(Rules::Checkstyle),
         Engine::Pmd => pmd::project::Ruleset::parse(&text)
             .ok_or_else(Vec::new)
