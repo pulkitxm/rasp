@@ -1243,9 +1243,9 @@ pub(crate) fn config_object(path: &Path, source: &str) -> Option<Json> {
     None
 }
 
-fn to_json(
-    expression: &Expression<'_>,
-    constants: &HashMap<&str, &Expression<'_>>,
+fn to_json<'e, 'a>(
+    expression: &'e Expression<'a>,
+    constants: &HashMap<&'e str, &'e Expression<'a>>,
     depth: u8,
 ) -> Option<Json> {
     if depth > 32 {
@@ -1265,6 +1265,26 @@ fn to_json(
         Expression::Identifier(id) => constants
             .get(id.name.as_str())
             .and_then(|e| to_json(e, constants, depth + 1)),
+        Expression::CallExpression(call) => {
+            let Expression::Identifier(id) = call.callee.get_inner_expression() else {
+                return None;
+            };
+            let Expression::ArrowFunctionExpression(arrow) =
+                constants.get(id.name.as_str())?.get_inner_expression()
+            else {
+                return None;
+            };
+            let mut scope = constants.clone();
+            for (at, param) in arrow.params.items.iter().enumerate() {
+                let given = call.arguments.get(at).and_then(|a| a.as_expression());
+                if let BindingPattern::BindingIdentifier(id) = &param.pattern
+                    && let Some(value) = given.or(param.initializer.as_deref())
+                {
+                    _ = scope.insert(id.name.as_str(), value);
+                }
+            }
+            to_json(arrow.body.as_expression()?, &scope, depth + 1)
+        }
         Expression::ArrayExpression(array) => Some(Json::Array(
             array
                 .elements

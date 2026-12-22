@@ -1810,6 +1810,13 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     let mut config_texts: Vec<(usize, String)> = Vec::new();
     let mut ws_scripts: Vec<(usize, String, bool)> = Vec::new();
     let mut project_sets: Vec<BTreeSet<PathBuf>> = vec![BTreeSet::new(); workspaces.len()];
+    entries.extend(
+        config
+            .file
+            .iter()
+            .filter(|path| is_script(path) && path.starts_with(root))
+            .cloned(),
+    );
     for (index, ws) in workspaces.iter().enumerate() {
         let files = owned.get(index).map_or_default(Vec::as_slice);
         for (path, rel) in files {
