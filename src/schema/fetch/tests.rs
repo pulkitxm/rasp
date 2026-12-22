@@ -4,7 +4,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use super::{Silent, Timeouts, download_agent, download_with, pem};
+#[cfg(all(unix, not(target_vendor = "apple")))]
+use super::pem;
+use super::{Silent, Timeouts, download_agent, download_with};
 
 const FAST: Timeouts = Timeouts {
     connect: Duration::from_millis(300),

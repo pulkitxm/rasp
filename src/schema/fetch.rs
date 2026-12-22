@@ -71,7 +71,7 @@ fn missing_roots() -> &'static [rustls::pki_types::CertificateDer<'static>] {
 }
 
 #[cfg(not(all(unix, not(target_vendor = "apple"))))]
-fn missing_roots() -> &'static [rustls::pki_types::CertificateDer<'static>] {
+const fn missing_roots() -> &'static [rustls::pki_types::CertificateDer<'static>] {
     &[]
 }
 
