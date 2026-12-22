@@ -1,6 +1,6 @@
 use super::gaps::{around_constants, inside_members};
 use crate::lint::checkstyle::comments::check;
-use crate::lint::checkstyle::indentation;
+use crate::lint::checkstyle::indentation::{self, Steps};
 use crate::lint::checkstyle::project::Check;
 use crate::lint::checkstyle::project::options::Options;
 use crate::lint::checkstyle::tree::Kind;
@@ -15,31 +15,26 @@ pub fn comments_indentation(options: &mut Options<'_>) -> Check {
     })
 }
 
-const LEVELS: [(&str, usize, usize); 6] = [
-    ("basicOffset", 4, 2),
-    ("braceAdjustment", 0, 2),
-    ("caseIndent", 4, 2),
-    ("throwsIndent", 4, 4),
-    ("lineWrappingIndentation", 4, 4),
-    ("arrayInitIndent", 4, 2),
-];
-
 pub fn indentation(options: &mut Options<'_>) -> Check {
-    let mut is_known = !options.flag("forceStrictCondition", false);
-    if !is_known {
-        options.refuse("forceStrictCondition");
+    let by = Steps {
+        basic: offset(options, "basicOffset", 4),
+        brace: offset(options, "braceAdjustment", 0),
+        case: offset(options, "caseIndent", 4),
+        throws: offset(options, "throwsIndent", 4),
+        wrap: offset(options, "lineWrappingIndentation", 4),
+        array: offset(options, "arrayInitIndent", 4),
+        strict: options.flag("forceStrictCondition", false),
+    };
+    Box::new(move |source, found| found.append(|all| indentation::check(source.file, by, all)))
+}
+
+fn offset(options: &mut Options<'_>, name: &'static str, default: usize) -> i32 {
+    let value = options.number(name, default);
+    if value > 1000 {
+        options.refuse(name);
+        return 0;
     }
-    for (name, default, wanted) in LEVELS {
-        if options.number(name, default) != wanted {
-            options.refuse(name);
-            is_known = false;
-        }
-    }
-    Box::new(move |_, found| {
-        for rule in indentation::RULES.iter().filter(|_| is_known) {
-            found.run(*rule);
-        }
-    })
+    i32::try_from(value).unwrap_or_default()
 }
 
 const MESSAGE: &str = "Put no more than one empty line here";

@@ -1,4 +1,4 @@
-use super::levels::{Levels, WRAP};
+use super::levels::{Levels, Steps};
 use crate::ast::{Data, Id};
 use crate::lint::{File, Finding};
 use crate::token::{Keyword, Token, TokenKind};
@@ -80,19 +80,19 @@ impl Place {
         }
     }
 
-    pub fn step(self, is_switch: bool) -> i32 {
+    pub fn step(self, is_switch: bool, wrap: i32) -> i32 {
         match self {
             Self::Plain => 0,
             Self::Result { switches } if is_switch && !switches => 0,
             Self::Choice { depth, assigned } if is_switch => {
                 if depth == 1 && assigned {
-                    WRAP
+                    wrap
                 } else {
                     0
                 }
             }
-            Self::Choice { depth, .. } => depth.saturating_mul(WRAP),
-            _ => WRAP,
+            Self::Choice { depth, .. } => depth.saturating_mul(wrap),
+            _ => wrap,
         }
     }
 
@@ -120,13 +120,15 @@ pub(super) struct Checker<'a, 's> {
     pub file: &'a File<'s>,
     pub tasks: Vec<Task>,
     pub arguments: Vec<(u32, u32)>,
+    constants: Vec<(u32, Option<u32>)>,
+    pub by: Steps,
     heads: Vec<Head>,
     found: &'a mut Vec<Finding>,
     before: usize,
 }
 
 impl<'a, 's> Checker<'a, 's> {
-    pub fn new(file: &'a File<'s>, found: &'a mut Vec<Finding>) -> Self {
+    pub fn new(file: &'a File<'s>, by: Steps, found: &'a mut Vec<Finding>) -> Self {
         let heads = (0..file.line_count())
             .map(|index| {
                 let text = file.line_text(index);
@@ -140,6 +142,8 @@ impl<'a, 's> Checker<'a, 's> {
             file,
             tasks: Vec::new(),
             arguments: arguments(file),
+            constants: constants(file),
+            by,
             heads,
             before: found.len(),
             found,
@@ -178,7 +182,7 @@ impl<'a, 's> Checker<'a, 's> {
                 Task::Nested(id, parent) => self.nested_node(id, &parent),
                 Task::Wrap(start, end, id) => {
                     let skip = self.exclusions(id);
-                    self.wrapped(start, end, &skip, WRAP);
+                    self.wrapped(start, end, &skip, self.by.wrap);
                 }
             }
             self.tasks[before..].reverse();
@@ -207,7 +211,7 @@ impl<'a, 's> Checker<'a, 's> {
         let mut start = self.start(id);
         if let Data::Package { annotations, .. } = self.file.data(id) {
             for id in annotations {
-                self.annotation(*id, WRAP);
+                self.annotation(*id, self.by.wrap);
                 start = self
                     .file
                     .next(self.end(*id))
@@ -215,7 +219,7 @@ impl<'a, 's> Checker<'a, 's> {
             }
         }
         self.exact_first(start, &Levels::one(0));
-        self.wrapped(start, end, &[], WRAP);
+        self.wrapped(start, end, &[], self.by.wrap);
     }
 
     pub fn parent(&self, at: u32, levels: &Levels) -> Rc<Parent> {
@@ -224,10 +228,15 @@ impl<'a, 's> Checker<'a, 's> {
             same: levels.clone(),
             call: levels.clone(),
             levels: levels.clone(),
-            lambda: Levels::one(self.line_column(at) + WRAP),
+            lambda: Levels::one(self.line_column(at) + self.by.wrap),
             extra: None,
             is_call: false,
         })
+    }
+
+    pub fn constant_around(&self, at: u32) -> Option<u32> {
+        let index = self.constants.partition_point(|(from, _)| *from <= at);
+        self.constants.get(index.checked_sub(1)?)?.1
     }
 
     pub fn start(&self, id: Id) -> u32 {
@@ -240,6 +249,10 @@ impl<'a, 's> Checker<'a, 's> {
 
     pub fn line(&self, at: u32) -> usize {
         self.file.line_index(at)
+    }
+
+    pub fn head_column(&self, line: usize) -> i32 {
+        self.heads.get(line).map_or(0, |head| head.column)
     }
 
     pub fn line_column(&self, at: u32) -> i32 {
@@ -278,6 +291,22 @@ impl<'a, 's> Checker<'a, 's> {
         if self.is_first(at) {
             self.exact(at, levels);
         }
+    }
+
+    pub fn fits(&self, column: i32, levels: &Levels) -> bool {
+        if self.by.strict {
+            levels.has(column)
+        } else {
+            column >= levels.min()
+        }
+    }
+
+    pub fn aligned(&mut self, at: u32, levels: &Levels) -> bool {
+        let fits = !self.is_first(at) || self.fits(self.line_column(at), levels);
+        if !fits {
+            self.report(at, &levels.describe());
+        }
+        fits
     }
 
     pub fn at_least(&mut self, at: u32, level: i32) {
@@ -338,15 +367,22 @@ impl<'a, 's> Checker<'a, 's> {
 
     pub fn wrapped_tokens(&mut self, base: i32, tokens: &[Token], skip: &[(u32, u32)], step: i32) {
         for token in tokens {
-            if is_skipped(skip, token.start) {
+            if is_skipped(skip, token.start) || self.is_ending(token) {
                 continue;
             }
             let closes = matches!(token.kind, TokenKind::RightParen);
             let level = if closes { base } else { base + step };
-            if self.column(token.start) < level {
+            let column = self.column(token.start);
+            if column < level {
                 self.report(token.start, &format!("at least {level}"));
+            } else if self.by.strict && column != level {
+                self.report(token.start, &level.to_string());
             }
         }
+    }
+
+    fn is_ending(&self, token: &Token) -> bool {
+        token.kind == TokenKind::TextBlock && !self.is_first(token.start)
     }
 
     pub fn is_reference_to_new(&self, token: &Token) -> bool {
@@ -428,4 +464,25 @@ fn arguments(file: &File<'_>) -> Vec<(u32, u32)> {
         true
     });
     merged(spans)
+}
+
+fn constants(file: &File<'_>) -> Vec<(u32, Option<u32>)> {
+    let mut parts = Vec::new();
+    let mut open: Vec<(u32, u32)> = Vec::new();
+    let leave = |open: &mut Vec<(u32, u32)>, parts: &mut Vec<_>, at: u32| {
+        while let Some((_, end)) = open.pop_if(|(_, end)| *end <= at) {
+            parts.push((end, open.last().map(|(start, _)| *start)));
+        }
+    };
+    file.ast.walk(file.root, &mut |id, _| {
+        let node = &file.ast[id];
+        if matches!(&node.data, Data::Variable(variable) if variable.enum_constant) {
+            leave(&mut open, &mut parts, node.start);
+            open.push((node.start, node.end));
+            parts.push((node.start, Some(node.start)));
+        }
+        true
+    });
+    leave(&mut open, &mut parts, u32::MAX);
+    parts
 }
