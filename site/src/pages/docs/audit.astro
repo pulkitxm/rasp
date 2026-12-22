@@ -5,22 +5,27 @@ import { version } from "../../data/site";
 const S = {
   broken:
     '<!doctype html>\n<html>\n  <head>\n    <meta charset="utf-8">\n    <script src="/app.js"></script>\n  </head>\n  <body>\n    <h1>Shop</h1>\n    <img src="/hero.png">\n  </body>\n</html>',
+  fix:
+    'rasp audit web dist --static-only --fix\ndist/hero.png:1 warn  large-asset image dist/hero.png is 293.0 KB, over the 250.0 KB limit\ndist/index.html:2 warn  landmark-one-main The page has no <main> element\ndist/index.html:3 error document-title page has no <title> or it is empty\ndist/index.html:3 warn  meta-description The page has no <meta name="description">\ndist/index.html:6 warn  render-blocking-script <script src="/app.js"> in <head> blocks rendering; add defer or async\ndist/index.html:10 error image-alt <img src="/hero.png"> has no alt attribute\nFixed 3 places (meta-viewport 1, html-lang 1, image-dimensions 1)\n✗ 0 target(s), 0 budget or regression failure(s), 2 static error(s), 4 static warning(s)',
+  problem:
+    '{\n  "rule": "image-alt",\n  "from": "static",\n  "severity": "error",\n  "page": "dist/index.html",\n  "selector": "body > img",\n  "snippet": "<img src=\\"/hero.png\\" width=\\"1200\\" height=\\"600\\">",\n  "file": "dist/index.html",\n  "line": 10,\n  "message": "<img src=\\"/hero.png\\"> has no alt attribute",\n  "expected": "Every <img> needs an alt attribute; use alt=\\"\\" for decorative images",\n  "fix": null\n}',
   static1:
-    'rasp audit web dist --static-only\ndist/hero.png:1 warn  large-asset image dist/hero.png is 293.0 KB, over the 250.0 KB limit\ndist/index.html:2 error html-lang <html> has no lang attribute; add one like lang="en"\ndist/index.html:3 error document-title page has no <title> or it is empty\ndist/index.html:3 error meta-viewport no <meta name="viewport">; mobile browsers will render the desktop layout\ndist/index.html:5 warn  render-blocking-script <script src="/app.js"> in <head> blocks rendering; add defer or async\ndist/index.html:9 error image-alt <img src="/hero.png"> has no alt attribute\ndist/index.html:9 warn  image-dimensions <img src="/hero.png"> is missing width or height\n✗ 0 target(s), 0 budget or regression failure(s), 4 static error(s), 3 static warning(s)',
+    'rasp audit web dist --static-only\ndist/hero.png:1 warn  large-asset image dist/hero.png is 293.0 KB, over the 250.0 KB limit\ndist/index.html:2 error html-lang <html> has no lang attribute; add one like lang="en"\ndist/index.html:2 warn  landmark-one-main The page has no <main> element\ndist/index.html:3 error document-title page has no <title> or it is empty\ndist/index.html:3 warn  meta-description The page has no <meta name="description">\ndist/index.html:3 error meta-viewport no <meta name="viewport">; mobile browsers will render the desktop layout\ndist/index.html:5 warn  render-blocking-script <script src="/app.js"> in <head> blocks rendering; add defer or async\ndist/index.html:9 error image-alt <img src="/hero.png"> has no alt attribute\ndist/index.html:9 warn  image-dimensions <img src="/hero.png"> is missing width or height\n3 problems can be fixed with --fix\n1 problem can be fixed with --fix --unsafe\n✗ 0 target(s), 0 budget or regression failure(s), 4 static error(s), 5 static warning(s)',
   fixed:
     '<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="utf-8">\n    <meta name="viewport" content="width=device-width, initial-scale=1">\n    <title>Shop</title>\n    <script src="/app.js" defer></script>\n  </head>\n  <body>\n    <h1>Shop</h1>\n    <img src="/hero.png" alt="A sunny storefront" width="1200" height="600">\n  </body>\n</html>',
   static2:
-    "rasp audit web dist --static-only\n✓ 0 target(s), 0 budget or regression failure(s), 0 static error(s), 0 static warning(s)",
-  lh: "rasp audit web dist --runs 1 --page / --page /docs/\nrasp audit: installing Lighthouse 13.9.0 into ~/.cache/rasp/audit/lighthouse-13.9.0\nrasp audit: / [mobile] run 1/1\nrasp audit: / [desktop] run 1/1\nrasp audit: /docs/ [mobile] run 1/1\nrasp audit: /docs/ [desktop] run 1/1\n/ [mobile] median of 1 run(s)\n  performance 100  accessibility 95  best practices 96  SEO 91\n  LCP 610 ms  CLS 0.000  TBT 14 ms  FCP 610 ms  Speed Index 610 ms\n  3 requests, 4.5 KB transferred\n/ [desktop] median of 1 run(s)\n  performance 100  accessibility 95  best practices 96  SEO 91\n  LCP 168 ms  CLS 0.000  TBT 0 ms  FCP 168 ms  Speed Index 168 ms\n  3 requests, 4.5 KB transferred\n/docs/ [mobile] median of 1 run(s)\n  performance 100  accessibility 94  best practices 96  SEO 90\n  LCP 601 ms  CLS 0.000  TBT 0 ms  FCP 601 ms  Speed Index 601 ms\n  1 requests, 381 B transferred\n/docs/ [desktop] median of 1 run(s)\n  performance 100  accessibility 94  best practices 96  SEO 90\n  LCP 183 ms  CLS 0.000  TBT 5 ms  FCP 183 ms  Speed Index 294 ms\n  1 requests, 381 B transferred\n✓ 4 target(s), 0 budget or regression failure(s), 0 static error(s), 0 static warning(s)",
+    'rasp audit web dist --static-only\ndist/index.html:2 warn  landmark-one-main The page has no <main> element\ndist/index.html:3 warn  meta-description The page has no <meta name="description">\n✓ 0 target(s), 0 budget or regression failure(s), 0 static error(s), 2 static warning(s)',
+  lh:
+    'rasp audit web dist --runs 1 --page / --page /docs/\nrasp audit: installing Lighthouse 13.9.0 into ~/.cache/rasp/audit/lighthouse-13.9.0\nrasp audit: / [mobile] run 1/1\nrasp audit: / [desktop] run 1/1\nrasp audit: /docs/ [mobile] run 1/1\nrasp audit: /docs/ [desktop] run 1/1\n/ [mobile] median of 1 run(s)\n  performance 100  accessibility 95  best practices 92  SEO 91\n  LCP 632 ms  CLS 0.000  TBT 25 ms  FCP 632 ms  Speed Index 632 ms\n  3 requests, 100.1 KB transferred\n/ [desktop] median of 1 run(s)\n  performance 100  accessibility 95  best practices 96  SEO 91\n  LCP 341 ms  CLS 0.000  TBT 0 ms  FCP 165 ms  Speed Index 165 ms\n  3 requests, 100.1 KB transferred\n/docs/ [mobile] median of 1 run(s)\n  performance 100  accessibility 100  best practices 96  SEO 100\n  LCP 603 ms  CLS 0.000  TBT 0 ms  FCP 603 ms  Speed Index 603 ms\n  1 requests, 459 B transferred\n/docs/ [desktop] median of 1 run(s)\n  performance 100  accessibility 100  best practices 96  SEO 100\n  LCP 162 ms  CLS 0.000  TBT 0 ms  FCP 162 ms  Speed Index 162 ms\n  1 requests, 459 B transferred\ndist/index.html:2 warn  landmark-one-main The page has no <main> element\ndist/index.html:3 warn  meta-description The page has no <meta name="description">\n1 problem can be fixed with --fix --unsafe\n✓ 4 target(s), 0 budget or regression failure(s), 0 static error(s), 2 static warning(s)',
   budgetcfg:
     '[audit.web]\ndir = "dist"\npages = ["/"]\nform-factors = ["mobile"]\n\n[audit.web.budgets]\nperformance = 0.9\nseo = 0.95\nlcp = 2500\ninp = 200\n\n[audit.web.budgets.resources]\nimage = { size = "50 KB" }\ntotal = { count = 10 }',
   budgetrun:
-    "rasp audit web --runs 1\nrasp audit: / [mobile] run 1/1\n/ [mobile] median of 1 run(s)\n  performance 100  accessibility 95  best practices 96  SEO 91\n  LCP 610 ms  CLS 0.000  TBT 0 ms  FCP 610 ms  Speed Index 610 ms\n  3 requests, 98.3 KB transferred\n  ✗ SEO score 91 is below the budget 95\n  ! INP was not measured in a lab navigation; use TBT as its lab proxy\n  ✗ image transfer size 97.7 KB is over the budget 50.0 KB\n✗ 1 target(s), 2 budget or regression failure(s), 0 static error(s), 0 static warning(s)",
+    'rasp audit web --runs 1\nrasp audit: / [mobile] run 1/1\n/ [mobile] median of 1 run(s)\n  performance 100  accessibility 95  best practices 92  SEO 91\n  LCP 625 ms  CLS 0.000  TBT 0 ms  FCP 625 ms  Speed Index 625 ms\n  3 requests, 100.1 KB transferred\n  ✗ SEO score 91 is below the budget 95\n  ! INP was not measured in a lab navigation; use TBT as its lab proxy\n  ✗ image transfer size 99.4 KB is over the budget 50.0 KB\ndist/index.html:2 warn  landmark-one-main The page has no <main> element\ndist/index.html:3 warn  meta-description The page has no <meta name="description">\n✗ 1 target(s), 2 budget or regression failure(s), 0 static error(s), 2 static warning(s)',
   baseline: "rasp audit web --update-baseline",
   baselinejson:
     '{\n  "version": 1,\n  "entries": {\n    "/ [mobile]": {\n      "scores": {\n        "accessibility": 0.95,\n        "best-practices": 0.96,\n        "performance": 1.0,\n        "seo": 0.91\n      },\n      "metrics": {\n        "cls": 0.0,\n        "fcp": 602.01575,\n        "lcp": 602.01575,\n        "si": 602.01575,\n        "tbt": 0.0\n      },\n      "resources": {\n        "image": {\n          "size": 69402.0,\n          "count": 1.0\n        }\n      }\n    }\n  }\n}',
   regress:
-    "rasp audit web --runs 1\nrasp audit: / [mobile] run 1/1\n/ [mobile] median of 1 run(s)\n  performance 96  accessibility 95  best practices 96  SEO 91\n  LCP 622 ms  CLS 0.000  TBT 245 ms  FCP 622 ms  Speed Index 622 ms\n  3 requests, 68.5 KB transferred\n  ✗ TBT regressed from 0 ms to 245 ms\n✗ 1 target(s), 1 budget or regression failure(s), 0 static error(s), 0 static warning(s)",
+    "rasp audit web --runs 1\nrasp audit: / [mobile] run 1/1\n/ [mobile] median of 1 run(s)\n  performance 96  accessibility 95  best practices 96  SEO 91\n  LCP 622 ms  CLS 0.000  TBT 245 ms  FCP 622 ms  Speed Index 622 ms\n  3 requests, 68.5 KB transferred\n  ✗ TBT regressed from 0 ms to 245 ms\ndist/index.html:2 warn  landmark-one-main The page has no <main> element\ndist/index.html:3 warn  meta-description The page has no <meta name="description">\n✗ 1 target(s), 1 budget or regression failure(s), 0 static error(s), 2 static warning(s)",
   reports:
     "rasp audit web dist --report-dir .rasp/audit\nls .rasp/audit\nreport.html\nreport.json\nreport.md",
   summary:
@@ -86,9 +91,15 @@ const S = {
 
   <h3>2. Fix the page</h3>
   <p>
-    Add <code>lang</code>, a viewport, a title, <code>defer</code> on the
-    script, and <code>alt</code>, <code>width</code> and <code>height</code> on
-    the image. Then shrink the image below 250 KB:
+    <code>--fix</code> does what has one right answer. The language comes from{" "}
+    <code>dist/docs/index.html</code>, which states it, and the size from the
+    image file:
+  </p>
+  <pre><code>{S.fix}</code></pre>
+  <p>
+    Write the title and the <code>alt</code> text yourself, add{" "}
+    <code>defer</code> and shrink the image below 250 KB. The two warnings that
+    remain are content and structure that only you can add:
   </p>
   <pre data-title="dist/index.html"><code>{S.fixed}</code></pre>
   <pre><code>{S.static2}</code></pre>
@@ -160,6 +171,309 @@ const S = {
     run. <code>--format</code> prints one of them to stdout instead of the
     pretty report.
   </p>
+
+  <h2 id="fixes">Fix what the audit finds</h2>
+  <p>
+    <code>--fix</code> changes the source of the site, not the build. rasp looks
+    for the tag that made each element in HTML, JSX, TSX, Astro, Vue, Svelte,
+    Markdown and template files, by its name, attributes and text. It edits a
+    file only when exactly one tag fits. With no match, or with more than one,
+    it says where the source probably is and changes nothing.
+  </p>
+  <pre><code>{S.fix}</code></pre>
+  <p>
+    <code>--diff</code> prints the changes and writes nothing. Safe fixes are
+    applied by <code>--fix</code>. Unsafe fixes can change how the page looks or
+    loads, and need <code>--fix --unsafe</code>. A safe fix becomes an unsafe
+    one when the site's own CSS or scripts select elements by the attribute it
+    changes.
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th>Fix</th>
+        <th>Kind</th>
+        <th>What it does</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>
+          <code>doctype</code>
+        </td>
+        <td>safe</td>
+        <td>
+          Adds <code>&lt;!doctype html&gt;</code> when the page starts with{" "}
+          <code>html</code> and has no doctype.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>charset</code>
+        </td>
+        <td>safe</td>
+        <td>
+          Adds <code>meta charset="utf-8"</code> when the file is valid UTF-8
+          and the page names no charset.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>meta-viewport</code>
+        </td>
+        <td>safe</td>
+        <td>Adds the viewport tag, or the width it lacks.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>html-lang</code>
+        </td>
+        <td>safe</td>
+        <td>
+          Sets <code>lang</code> on <code>html</code> when the project states
+          its language: in the page itself, in the config of the site generator,
+          or on every other page.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>image-dimensions</code>
+        </td>
+        <td>safe</td>
+        <td>
+          Sets <code>width</code> and <code>height</code> from the image file.
+          Skips an image when the CSS would then stretch it.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>decorative-alt</code>
+        </td>
+        <td>safe</td>
+        <td>
+          Adds <code>alt=""</code> to an image that already has{" "}
+          <code>role="presentation"</code> or <code>aria-hidden="true"</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>aria-attribute</code>
+        </td>
+        <td>safe</td>
+        <td>
+          Corrects a misspelled ARIA attribute, such as{" "}
+          <code>aria-labeledby</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>aria-role</code>
+        </td>
+        <td>safe</td>
+        <td>Corrects a misspelled ARIA role.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>redundant-role</code>
+        </td>
+        <td>safe</td>
+        <td>
+          Removes a role that the element has anyway, such as{" "}
+          <code>role="navigation"</code> on <code>nav</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>duplicate-id</code>
+        </td>
+        <td>safe</td>
+        <td>
+          Removes a repeated <code>id</code> when no link, label, script or
+          style refers to it. The first one stays.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>button-type</code>
+        </td>
+        <td>safe</td>
+        <td>
+          Adds <code>type="button"</code> to a button that is not in a form.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>noopener</code>
+        </td>
+        <td>safe</td>
+        <td>
+          Adds <code>rel="noopener"</code> to a link that opens another site in
+          a new tab.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>https-link</code>
+        </td>
+        <td>safe</td>
+        <td>
+          Changes <code>http</code> to <code>https</code> in links to the site's
+          own address, when its canonical URL uses https.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>viewport-zoom</code>
+        </td>
+        <td>unsafe</td>
+        <td>
+          Removes <code>user-scalable=no</code> and a low{" "}
+          <code>maximum-scale</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>defer-script</code>
+        </td>
+        <td>unsafe</td>
+        <td>
+          Adds <code>defer</code> to a script in <code>head</code> and to every
+          script after it, when no inline script needs them and none of them
+          writes into the page.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>font-display</code>
+        </td>
+        <td>unsafe</td>
+        <td>
+          Adds <code>font-display: swap</code> to an <code>@font-face</code>{" "}
+          without it. Icon fonts are skipped.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>lazy-image</code>
+        </td>
+        <td>unsafe</td>
+        <td>
+          Adds <code>loading="lazy"</code> to an image that Lighthouse saw below
+          the first screen on mobile and on desktop.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>fetchpriority</code>
+        </td>
+        <td>unsafe</td>
+        <td>
+          Adds <code>fetchpriority="high"</code> to the image that is the
+          largest paint, and removes <code>loading="lazy"</code> from it.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>preconnect</code>
+        </td>
+        <td>unsafe</td>
+        <td>
+          Adds a <code>preconnect</code> link for each origin that Lighthouse
+          names, up to four.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>preload-font</code>
+        </td>
+        <td>unsafe</td>
+        <td>Preloads the one web font that loads before the largest paint.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>image-size</code>
+        </td>
+        <td>unsafe</td>
+        <td>
+          Shrinks or recompresses a PNG or JPEG that Lighthouse calls too large,
+          when the result looks the same by a measured similarity.
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <div class="callout warn">
+    <p>
+      Two safe fixes can move things on an old page. A missing doctype puts the
+      browser in quirks mode and a missing viewport tag makes phones draw the
+      desktop layout, so adding them can change the layout. Look at the page
+      after rasp adds one.
+    </p>
+  </div>
+
+  <h3>Which files it edits</h3>
+  <ul>
+    <li>
+      Never a file that git ignores, and never a file with a header that says it
+      is generated.
+    </li>
+    <li>
+      Never the audited folder when a source for it exists. rasp then prints the
+      build command to run before the next audit.
+    </li>
+    <li>
+      The audited folder itself only when its files are tracked in git and it
+      has no source, such as a folder of plain HTML.
+    </li>
+  </ul>
+
+  <h3>Proof</h3>
+  <p>
+    When the audited folder is its own source, rasp runs Lighthouse again on the
+    changed pages and prints the scores before and after. If a category score
+    gets worse by more than the runs differ among themselves, rasp measures
+    again to be sure, finds the fix that did it, undoes that fix and says so.
+    With <code>--static-only</code> there is no measurement. Running{" "}
+    <code>--fix</code> twice changes nothing the second time.
+  </p>
+
+  <h3>What it cannot do</h3>
+  <ul>
+    <li>
+      It never writes content. Missing alt text, titles, descriptions, link text
+      and labels are reported with their place, for you to write.
+    </li>
+    <li>
+      It does not edit an attribute that the source computes, or a tag that
+      makes elements which need different values, such as the image in a loop.
+    </li>
+    <li>
+      Components such as <code>Image</code> or <code>Link</code> and images
+      written in Markdown are reported as probable places and not edited.
+    </li>
+    <li>
+      It does not size an image whose stylesheet limits the width without{" "}
+      <code>height: auto</code>, a flex or grid item, or an image that a script
+      swaps.
+    </li>
+    <li>
+      It cannot measure a page that needs a build. Build it, then audit again.
+    </li>
+  </ul>
+
+  <h3>For scripts and coding agents</h3>
+  <p>
+    <code>--output-format json</code> (the same as <code>--format json</code>)
+    has a <code>problems</code> list with everything that is left. Each problem
+    has the <code>rule</code>, the <code>page</code>, the CSS{" "}
+    <code>selector</code>, the source <code>file</code> and <code>line</code>{" "}
+    when rasp knows them, or <code>candidates</code> when it does not, a{" "}
+    <code>message</code> that says what is wrong and <code>expected</code>,
+    which says what would satisfy the check. <code>fix</code> is{" "}
+    <code>safe</code> or <code>unsafe</code> when rasp can fix it, and{" "}
+    <code>null</code> when it cannot. When a fix exists but does not fit here,{" "}
+    <code>reason</code> says why.
+  </p>
+  <pre><code>{S.problem}</code></pre>
 
   <h2>Run it in a pipeline</h2>
   <p>
@@ -331,6 +645,625 @@ const S = {
       </tr>
     </tbody>
   </table>
+
+  <h3 id="lighthouse-checks">Lighthouse checks that need no browser</h3>
+  <p>
+    These rules have the same names as the Lighthouse audits they predict. rasp
+    reports a problem only when the HTML and the CSS leave no doubt, so
+    Lighthouse can still find more. An element that the CSS or a script may hide
+    is left to Lighthouse.
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th>Rule</th>
+        <th>Default</th>
+        <th>What to do</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>
+          <code>accesskeys</code>
+        </td>
+        <td>warning</td>
+        <td>Give every accesskey on a page a different key.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>aria-allowed-attr</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Use only the <code>aria-*</code> attributes that the role of the
+          element supports.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>aria-allowed-role</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Put a role only on an element that may have it, or use the element
+          that already means it.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>aria-command-name</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Give elements with <code>role=button</code>, link or menuitem text or
+          an <code>aria-label</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>aria-conditional-attr</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Leave out <code>aria-checked</code> on native checkboxes, and tree
+          attributes on rows outside a treegrid.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>aria-deprecated-role</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Replace deprecated roles such as directory with the role that took
+          their place.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>aria-dialog-name</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Give elements with <code>role=dialog</code> or alertdialog an{" "}
+          <code>aria-label</code> or <code>aria-labelledby</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>aria-hidden-body</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Do not put <code>aria-hidden="true"</code> on{" "}
+          <code>&lt;body&gt;</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>aria-hidden-focus</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Keep elements that take keyboard focus out of{" "}
+          <code>aria-hidden="true"</code> parts.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>aria-input-field-name</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Give custom input fields an <code>aria-label</code> or{" "}
+          <code>aria-labelledby</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>aria-meter-name</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Give elements with <code>role=meter</code> an <code>aria-label</code>{" "}
+          or <code>aria-labelledby</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>aria-progressbar-name</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Give elements with <code>role=progressbar</code> an{" "}
+          <code>aria-label</code> or <code>aria-labelledby</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>aria-prohibited-attr</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Do not name an element with <code>aria-label</code> when its role
+          cannot have a name.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>aria-required-attr</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Set the <code>aria-*</code> attributes that the role requires.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>aria-required-children</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Fill composite roles such as list or tablist with the child roles they
+          require.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>aria-required-parent</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Put roles such as tab or listitem inside the parent role they require.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>aria-roles</code>
+        </td>
+        <td>warning</td>
+        <td>Use a role that exists in WAI-ARIA.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>aria-toggle-field-name</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Give custom checkboxes, radios, switches and options text or an{" "}
+          <code>aria-label</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>aria-tooltip-name</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Give elements with <code>role=tooltip</code> text or an{" "}
+          <code>aria-label</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>aria-treeitem-name</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Give elements with <code>role=treeitem</code> text or an{" "}
+          <code>aria-label</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>aria-valid-attr</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Use only <code>aria-*</code> attributes that exist.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>aria-valid-attr-value</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Give <code>aria-*</code> attributes a value they accept, and refer
+          only to ids on the page.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>autocomplete-valid</code>
+        </td>
+        <td>warning</td>
+        <td>Use the autocomplete tokens that the HTML standard defines.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>button-name</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Give every <code>&lt;button&gt;</code> text or an{" "}
+          <code>aria-label</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>bypass</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Give the page a <code>&lt;main&gt;</code>, a heading or a skip link so
+          keyboard users can pass the navigation.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>canonical</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Use one absolute URL in <code>&lt;link rel="canonical"&gt;</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>charset</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Declare <code>&lt;meta charset="utf-8"&gt;</code> in the first 1024
+          bytes of the page.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>crawlable-anchors</code>
+        </td>
+        <td>warning</td>
+        <td>Give links an href with a URL that crawlers can follow.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>definition-list</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Put only <code>&lt;dt&gt;</code> and <code>&lt;dd&gt;</code> groups,{" "}
+          <code>&lt;script&gt;</code>, <code>&lt;template&gt;</code> or{" "}
+          <code>&lt;div&gt;</code> inside <code>&lt;dl&gt;</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>dlitem</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Put <code>&lt;dt&gt;</code> and <code>&lt;dd&gt;</code> inside a{" "}
+          <code>&lt;dl&gt;</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>doctype</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Start the page with <code>&lt;!doctype html&gt;</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>duplicate-id-aria</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Use an id that a label or an <code>aria-*</code> attribute refers to
+          only once.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>empty-heading</code>
+        </td>
+        <td>warning</td>
+        <td>Give every heading text.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>form-field-multiple-labels</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Give a form field one <code>&lt;label&gt;</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>frame-title</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Give every <code>&lt;iframe&gt;</code> a title.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>heading-order</code>
+        </td>
+        <td>warning</td>
+        <td>Do not skip a heading level on the way down.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>hreflang</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Use a valid language code and an absolute URL in <code>hreflang</code>{" "}
+          links.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>html-lang-valid</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Use a valid language code in the lang attribute of{" "}
+          <code>&lt;html&gt;</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>html-xml-lang-mismatch</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Use the same language in lang and <code>xml:lang</code> on{" "}
+          <code>&lt;html&gt;</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>identical-links-same-purpose</code>
+        </td>
+        <td>warning</td>
+        <td>Use the same text only for links that go to the same place.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>image-redundant-alt</code>
+        </td>
+        <td>warning</td>
+        <td>Do not repeat the text next to an image in its alt attribute.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>input-button-name</code>
+        </td>
+        <td>warning</td>
+        <td>Give button inputs a value.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>input-image-alt</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Give <code>&lt;input type="image"&gt;</code> an alt attribute.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>is-crawlable</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Remove <code>noindex</code> from pages that search engines should
+          find.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>label</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Give every form field a <code>&lt;label&gt;</code>, an{" "}
+          <code>aria-label</code> or a title.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>landmark-one-main</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Put the main content of the page in one <code>&lt;main&gt;</code>{" "}
+          element.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>link-name</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Give every link text, an image with alt text or an{" "}
+          <code>aria-label</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>link-text</code>
+        </td>
+        <td>warning</td>
+        <td>Use link text that says where the link goes.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>list</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Put only <code>&lt;li&gt;</code>, <code>&lt;script&gt;</code> or{" "}
+          <code>&lt;template&gt;</code> directly inside <code>&lt;ul&gt;</code>{" "}
+          and <code>&lt;ol&gt;</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>listitem</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Put <code>&lt;li&gt;</code> inside <code>&lt;ul&gt;</code>,{" "}
+          <code>&lt;ol&gt;</code> or <code>&lt;menu&gt;</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>meta-description</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Pages need a <code>&lt;meta name="description"&gt;</code> with text.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>meta-refresh</code>
+        </td>
+        <td>warning</td>
+        <td>Do not refresh or redirect the page after a delay.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>object-alt</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Give every <code>&lt;object&gt;</code> a title or an{" "}
+          <code>aria-label</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>presentation-role-conflict</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Do not make an element with <code>role=none</code> focusable or give
+          it a global <code>aria-*</code> attribute.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>robots-txt</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Use only directives in <code>robots.txt</code> that crawlers
+          understand.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>select-name</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Give every <code>&lt;select&gt;</code> a <code>&lt;label&gt;</code> or
+          an <code>aria-label</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>svg-img-alt</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Give an <code>&lt;svg&gt;</code> with <code>role=img</code> a{" "}
+          <code>&lt;title&gt;</code> or an <code>aria-label</code>.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>tabindex</code>
+        </td>
+        <td>warning</td>
+        <td>Do not use a tabindex above 0.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>table-duplicate-name</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Do not repeat the <code>&lt;caption&gt;</code> of a table in its
+          summary.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>td-headers-attr</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Refer only to header cells of the same table in the headers attribute.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>th-has-data-cells</code>
+        </td>
+        <td>warning</td>
+        <td>Give every table header cells to describe.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>valid-lang</code>
+        </td>
+        <td>warning</td>
+        <td>Use valid language codes in lang attributes.</td>
+      </tr>
+      <tr>
+        <td>
+          <code>video-caption</code>
+        </td>
+        <td>warning</td>
+        <td>
+          Give every <code>&lt;video&gt;</code> a{" "}
+          <code>&lt;track kind="captions"&gt;</code>.
+        </td>
+      </tr>
+    </tbody>
+  </table>
+  <p>
+    Only a real browser or server can decide these, so rasp leaves them out:
+  </p>
+  <ul>
+    <li>
+      Layout and colours: <code>color-contrast</code>, <code>target-size</code>,{" "}
+      <code>link-in-text-block</code>, <code>skip-link</code>.
+    </li>
+    <li>
+      A running page: <code>errors-in-console</code>, <code>is-on-https</code>,{" "}
+      <code>paste-preventing-inputs</code>, <code>valid-source-maps</code>,{" "}
+      <code>image-aspect-ratio</code>, <code>image-size-responsive</code>.
+    </li>
+    <li>
+      Response headers: <code>csp-xss</code>, <code>has-hsts</code>,{" "}
+      <code>clickjacking-mitigation</code>, <code>origin-isolation</code>,{" "}
+      <code>trusted-types-xss</code>.
+    </li>
+  </ul>
+
   <p>
     HTML fragments without <code>html</code> or <code>head</code> skip the
     document rules.

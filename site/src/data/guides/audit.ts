@@ -79,6 +79,23 @@ const guide: CommandGuide = {
             },
           ],
         },
+        { h3: "Fixes" },
+        {
+          options: [
+            {
+              flag: "--fix",
+              text: "Fix what the audit finds in the source of the site. When the audited folder is its own source, rasp audits the changed pages again, prints the scores before and after, and undoes a fix that made a score worse. [Every fix](/docs/audit/#fixes) is listed in the Web audits guide.",
+            },
+            {
+              flag: "--unsafe",
+              text: "With `--fix` or `--diff`, also apply fixes that can change how the page looks or loads.",
+            },
+            {
+              flag: "--diff",
+              text: "Show the fixes as a diff and write nothing.",
+            },
+          ],
+        },
         { h3: "Baselines" },
         {
           options: [
@@ -98,7 +115,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--format <FORMAT>",
-              text: "`pretty`, `json`, `markdown`, `html` or `github`.",
+              text: "`pretty`, `json`, `markdown`, `html` or `github`. `--output-format` is the same flag.",
               default: "`pretty`, or `github` inside GitHub Actions",
             },
             {
@@ -145,7 +162,7 @@ const guide: CommandGuide = {
           code: "/ [mobile] median of 1 run(s)\n  performance 100  accessibility 95  best practices 96  SEO 91\n  LCP 610 ms  CLS 0.000  TBT 0 ms  FCP 610 ms  Speed Index 610 ms\n  3 requests, 98.3 KB transferred\n  ✗ SEO score 91 is below the budget 95\n  ! INP was not measured in a lab navigation; use TBT as its lab proxy\n  ✗ image transfer size 97.7 KB is over the budget 50.0 KB\n✗ 1 target(s), 2 budget or regression failure(s), 0 static error(s), 0 static warning(s)",
         },
         "The exit code is `0` when every budget passes, nothing regressed and the static audit found no errors. Static warnings do not fail the run. It is `1` when anything failed, and `2` when there is nothing to audit, a target is neither a folder nor an `http(s)` URL, or the config is invalid.",
-        "With `--format github`, every failure and static finding becomes a workflow annotation, followed by the plain report. `--format json` prints `passed`, the Lighthouse and Chrome versions, `runs`, every result with its medians, `findings`, `static` findings and the `baseline` path.",
+        "With `--format github`, every failure and static finding becomes a workflow annotation, followed by the plain report. `--format json` prints `passed`, the Lighthouse and Chrome versions, `runs`, every result with its medians, `findings`, `static` findings, the `baseline` path and `problems`: everything that is left to fix, with its rule, page, selector, source file and line when known, what is wrong and what would satisfy the check.",
       ],
     },
     {
@@ -169,6 +186,10 @@ const guide: CommandGuide = {
             {
               command: "rasp audit web https://preview.example.com --runs 5",
               text: "Audit a deployed URL with five runs per form factor.",
+            },
+            {
+              command: "rasp audit web dist --fix --diff",
+              text: "Show what the safe fixes would change in the source, and write nothing.",
             },
             {
               command: "rasp audit web dist --update-baseline",

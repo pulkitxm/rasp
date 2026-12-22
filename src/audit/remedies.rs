@@ -960,7 +960,31 @@ pub(crate) fn already(value: Option<&Value>, change: &Change) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{ImageSize, builds, candidates, filled, has_doctype, says};
+    use super::{FIXES, ImageSize, Kind, builds, candidates, filled, has_doctype, says};
+
+    #[test]
+    fn the_docs_list_every_fix() {
+        let docs = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("site/src/pages/docs/audit.astro"),
+        )
+        .unwrap();
+        let flat: String = docs.split_whitespace().collect::<Vec<_>>().join(" ");
+        for (id, kind, _) in FIXES {
+            let kind = if kind == Kind::Safe { "safe" } else { "unsafe" };
+            assert!(
+                flat.contains(&format!("<td><code>{id}</code></td> <td>{kind}</td>"))
+                    || flat.contains(&format!("<td> <code>{id}</code> </td> <td>{kind}</td>")),
+                "{id} is a {kind} fix and the docs do not say so"
+            );
+        }
+        for (rule, _, _) in crate::audit::checks::RULES {
+            assert!(
+                flat.contains(&format!("<td> <code>{rule}</code> </td>")),
+                "the docs do not list {rule}"
+            );
+        }
+    }
 
     #[test]
     fn a_missing_side_follows_the_shape_of_the_file() {
