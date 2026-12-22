@@ -62,8 +62,9 @@ define_nodes! {
             expression EXPRESSION 1 ExprSyntax required;
         }
         DeclReferenceExpr DeclReferenceExprSyntax {
-            base_name BASE_NAME 0 TokenSyntax required;
-            argument_names ARGUMENT_NAMES 1 DeclNameArgumentsSyntax optional;
+            module_selector MODULE_SELECTOR 0 ModuleSelectorSyntax optional;
+            base_name BASE_NAME 1 TokenSyntax required;
+            argument_names ARGUMENT_NAMES 2 DeclNameArgumentsSyntax optional;
         }
         DictionaryExpr DictionaryExprSyntax {
             left_square LEFT_SQUARE 0 TokenSyntax required;
@@ -131,13 +132,14 @@ define_nodes! {
         }
         MacroExpansionExpr MacroExpansionExprSyntax {
             pound POUND 0 TokenSyntax required;
-            macro_name MACRO_NAME 1 TokenSyntax required;
-            generic_argument_clause GENERIC_ARGUMENT_CLAUSE 2 GenericArgumentClauseSyntax optional;
-            left_paren LEFT_PAREN 3 TokenSyntax optional;
-            arguments ARGUMENTS 4 LabeledExprListSyntax required;
-            right_paren RIGHT_PAREN 5 TokenSyntax optional;
-            trailing_closure TRAILING_CLOSURE 6 ClosureExprSyntax optional;
-            additional_trailing_closures ADDITIONAL_TRAILING_CLOSURES 7 MultipleTrailingClosureElementListSyntax required;
+            module_selector MODULE_SELECTOR 1 ModuleSelectorSyntax optional;
+            macro_name MACRO_NAME 2 TokenSyntax required;
+            generic_argument_clause GENERIC_ARGUMENT_CLAUSE 3 GenericArgumentClauseSyntax optional;
+            left_paren LEFT_PAREN 4 TokenSyntax optional;
+            arguments ARGUMENTS 5 LabeledExprListSyntax required;
+            right_paren RIGHT_PAREN 6 TokenSyntax optional;
+            trailing_closure TRAILING_CLOSURE 7 ClosureExprSyntax optional;
+            additional_trailing_closures ADDITIONAL_TRAILING_CLOSURES 8 MultipleTrailingClosureElementListSyntax required;
         }
         MemberAccessExpr MemberAccessExprSyntax {
             base BASE 0 ExprSyntax optional;
@@ -249,11 +251,15 @@ define_nodes! {
             then_expression THEN_EXPRESSION 1 ExprSyntax required;
             colon COLON 2 TokenSyntax required;
         }
+        UnsafeExpr UnsafeExprSyntax {
+            unsafe_keyword UNSAFE_KEYWORD 0 TokenSyntax required;
+            expression EXPRESSION 1 ExprSyntax required;
+        }
     }
     decl DeclSyntax {
         AccessorDecl AccessorDeclSyntax {
             attributes ATTRIBUTES 0 AttributeListSyntax required;
-            modifier MODIFIER 1 DeclModifierSyntax optional;
+            modifiers MODIFIERS 1 DeclModifierListSyntax required;
             accessor_specifier ACCESSOR_SPECIFIER 2 TokenSyntax required;
             parameters PARAMETERS 3 AccessorParametersSyntax optional;
             effect_specifiers EFFECT_SPECIFIERS 4 AccessorEffectSpecifiersSyntax optional;
@@ -370,13 +376,14 @@ define_nodes! {
             attributes ATTRIBUTES 0 AttributeListSyntax required;
             modifiers MODIFIERS 1 DeclModifierListSyntax required;
             pound POUND 2 TokenSyntax required;
-            macro_name MACRO_NAME 3 TokenSyntax required;
-            generic_argument_clause GENERIC_ARGUMENT_CLAUSE 4 GenericArgumentClauseSyntax optional;
-            left_paren LEFT_PAREN 5 TokenSyntax optional;
-            arguments ARGUMENTS 6 LabeledExprListSyntax required;
-            right_paren RIGHT_PAREN 7 TokenSyntax optional;
-            trailing_closure TRAILING_CLOSURE 8 ClosureExprSyntax optional;
-            additional_trailing_closures ADDITIONAL_TRAILING_CLOSURES 9 MultipleTrailingClosureElementListSyntax required;
+            module_selector MODULE_SELECTOR 3 ModuleSelectorSyntax optional;
+            macro_name MACRO_NAME 4 TokenSyntax required;
+            generic_argument_clause GENERIC_ARGUMENT_CLAUSE 5 GenericArgumentClauseSyntax optional;
+            left_paren LEFT_PAREN 6 TokenSyntax optional;
+            arguments ARGUMENTS 7 LabeledExprListSyntax required;
+            right_paren RIGHT_PAREN 8 TokenSyntax optional;
+            trailing_closure TRAILING_CLOSURE 9 ClosureExprSyntax optional;
+            additional_trailing_closures ADDITIONAL_TRAILING_CLOSURES 10 MultipleTrailingClosureElementListSyntax required;
         }
         MissingDecl MissingDeclSyntax {
             attributes ATTRIBUTES 0 AttributeListSyntax required;
@@ -443,6 +450,13 @@ define_nodes! {
             initializer INITIALIZER 5 TypeInitializerClauseSyntax required;
             generic_where_clause GENERIC_WHERE_CLAUSE 6 GenericWhereClauseSyntax optional;
         }
+        UnexpectedCodeDecl UnexpectedCodeDeclSyntax {
+            unexpected_code UNEXPECTED_CODE 0 UnexpectedNodesSyntax required;
+        }
+        UsingDecl UsingDeclSyntax {
+            using_keyword USING_KEYWORD 0 TokenSyntax required;
+            specifier SPECIFIER 1 Syntax required;
+        }
         VariableDecl VariableDeclSyntax {
             attributes ATTRIBUTES 0 AttributeListSyntax required;
             modifiers MODIFIERS 1 DeclModifierListSyntax required;
@@ -483,13 +497,14 @@ define_nodes! {
             for_keyword FOR_KEYWORD 0 TokenSyntax required;
             try_keyword TRY_KEYWORD 1 TokenSyntax optional;
             await_keyword AWAIT_KEYWORD 2 TokenSyntax optional;
-            case_keyword CASE_KEYWORD 3 TokenSyntax optional;
-            pattern PATTERN 4 PatternSyntax required;
-            type_annotation TYPE_ANNOTATION 5 TypeAnnotationSyntax optional;
-            in_keyword IN_KEYWORD 6 TokenSyntax required;
-            sequence SEQUENCE 7 ExprSyntax required;
-            where_clause WHERE_CLAUSE 8 WhereClauseSyntax optional;
-            body BODY 9 CodeBlockSyntax required;
+            unsafe_keyword UNSAFE_KEYWORD 3 TokenSyntax optional;
+            case_keyword CASE_KEYWORD 4 TokenSyntax optional;
+            pattern PATTERN 5 PatternSyntax required;
+            type_annotation TYPE_ANNOTATION 6 TypeAnnotationSyntax optional;
+            in_keyword IN_KEYWORD 7 TokenSyntax required;
+            sequence SEQUENCE 8 ExprSyntax required;
+            where_clause WHERE_CLAUSE 9 WhereClauseSyntax optional;
+            body BODY 10 CodeBlockSyntax required;
         }
         GuardStmt GuardStmtSyntax {
             guard_keyword GUARD_KEYWORD 0 TokenSyntax required;
@@ -542,7 +557,8 @@ define_nodes! {
         AttributedType AttributedTypeSyntax {
             specifiers SPECIFIERS 0 TypeSpecifierListSyntax required;
             attributes ATTRIBUTES 1 AttributeListSyntax required;
-            base_type BASE_TYPE 2 TypeSyntax required;
+            late_specifiers LATE_SPECIFIERS 2 TypeSpecifierListSyntax required;
+            base_type BASE_TYPE 3 TypeSyntax required;
         }
         ClassRestrictionType ClassRestrictionTypeSyntax {
             class_keyword CLASS_KEYWORD 0 TokenSyntax required;
@@ -565,18 +581,27 @@ define_nodes! {
             return_clause RETURN_CLAUSE 4 ReturnClauseSyntax required;
         }
         IdentifierType IdentifierTypeSyntax {
-            name NAME 0 TokenSyntax required;
-            generic_argument_clause GENERIC_ARGUMENT_CLAUSE 1 GenericArgumentClauseSyntax optional;
+            module_selector MODULE_SELECTOR 0 ModuleSelectorSyntax optional;
+            name NAME 1 TokenSyntax required;
+            generic_argument_clause GENERIC_ARGUMENT_CLAUSE 2 GenericArgumentClauseSyntax optional;
         }
         ImplicitlyUnwrappedOptionalType ImplicitlyUnwrappedOptionalTypeSyntax {
             wrapped_type WRAPPED_TYPE 0 TypeSyntax required;
             exclamation_mark EXCLAMATION_MARK 1 TokenSyntax required;
         }
+        InlineArrayType InlineArrayTypeSyntax {
+            left_square LEFT_SQUARE 0 TokenSyntax required;
+            count COUNT 1 GenericArgumentSyntax required;
+            separator SEPARATOR 2 TokenSyntax required;
+            element ELEMENT 3 GenericArgumentSyntax required;
+            right_square RIGHT_SQUARE 4 TokenSyntax required;
+        }
         MemberType MemberTypeSyntax {
             base_type BASE_TYPE 0 TypeSyntax required;
             period PERIOD 1 TokenSyntax required;
-            name NAME 2 TokenSyntax required;
-            generic_argument_clause GENERIC_ARGUMENT_CLAUSE 3 GenericArgumentClauseSyntax optional;
+            module_selector MODULE_SELECTOR 2 ModuleSelectorSyntax optional;
+            name NAME 3 TokenSyntax required;
+            generic_argument_clause GENERIC_ARGUMENT_CLAUSE 4 GenericArgumentClauseSyntax optional;
         }
         MetatypeType MetatypeTypeSyntax {
             base_type BASE_TYPE 0 TypeSyntax required;
@@ -644,6 +669,9 @@ define_nodes! {
         }
     }
     other OtherSyntax {
+        AbiAttributeArguments AbiAttributeArgumentsSyntax {
+            provider PROVIDER 0 Syntax required;
+        }
         AccessorBlock AccessorBlockSyntax {
             left_brace LEFT_BRACE 0 TokenSyntax required;
             accessors ACCESSORS 1 Syntax required;
@@ -765,18 +793,6 @@ define_nodes! {
             colon COLON 1 TokenSyntax required;
             right_type RIGHT_TYPE 2 TypeSyntax required;
         }
-        ConventionAttributeArguments ConventionAttributeArgumentsSyntax {
-            convention_label CONVENTION_LABEL 0 TokenSyntax required;
-            comma COMMA 1 TokenSyntax optional;
-            c_type_label C_TYPE_LABEL 2 TokenSyntax optional;
-            colon COLON 3 TokenSyntax optional;
-            c_type_string C_TYPE_STRING 4 StringLiteralExprSyntax optional;
-        }
-        ConventionWitnessMethodAttributeArguments ConventionWitnessMethodAttributeArgumentsSyntax {
-            witness_method_label WITNESS_METHOD_LABEL 0 TokenSyntax required;
-            colon COLON 1 TokenSyntax required;
-            protocol_name PROTOCOL_NAME 2 TokenSyntax required;
-        }
         DeclModifier DeclModifierSyntax {
             name NAME 0 TokenSyntax required;
             detail DETAIL 1 DeclModifierDetailSyntax optional;
@@ -868,11 +884,6 @@ define_nodes! {
             left_paren LEFT_PAREN 0 TokenSyntax required;
             parameters PARAMETERS 1 EnumCaseParameterListSyntax required;
             right_paren RIGHT_PAREN 2 TokenSyntax required;
-        }
-        ExposeAttributeArguments ExposeAttributeArgumentsSyntax {
-            language LANGUAGE 0 TokenSyntax required;
-            comma COMMA 1 TokenSyntax optional;
-            cxx_name CXX_NAME 2 StringLiteralExprSyntax optional;
         }
         ExpressionSegment ExpressionSegmentSyntax {
             backslash BACKSLASH 0 TokenSyntax required;
@@ -967,6 +978,12 @@ define_nodes! {
             period PERIOD 0 TokenSyntax optional;
             component COMPONENT 1 Syntax required;
         }
+        KeyPathMethodComponent KeyPathMethodComponentSyntax {
+            decl_name DECL_NAME 0 DeclReferenceExprSyntax required;
+            left_paren LEFT_PAREN 1 TokenSyntax required;
+            arguments ARGUMENTS 2 LabeledExprListSyntax required;
+            right_paren RIGHT_PAREN 3 TokenSyntax required;
+        }
         KeyPathOptionalComponent KeyPathOptionalComponentSyntax {
             question_or_exclamation_mark QUESTION_OR_EXCLAMATION_MARK 0 TokenSyntax required;
         }
@@ -1030,19 +1047,27 @@ define_nodes! {
         Missing MissingSyntax {
             placeholder PLACEHOLDER 0 TokenSyntax required;
         }
+        ModuleSelector ModuleSelectorSyntax {
+            module_name MODULE_NAME 0 TokenSyntax required;
+            colon_colon COLON_COLON 1 TokenSyntax required;
+        }
         MultipleTrailingClosureElement MultipleTrailingClosureElementSyntax {
             label LABEL 0 TokenSyntax required;
             colon COLON 1 TokenSyntax required;
             closure CLOSURE 2 ClosureExprSyntax required;
         }
+        NonisolatedSpecifierArgument NonisolatedSpecifierArgumentSyntax {
+            left_paren LEFT_PAREN 0 TokenSyntax required;
+            nonsending_keyword NONSENDING_KEYWORD 1 TokenSyntax required;
+            right_paren RIGHT_PAREN 2 TokenSyntax required;
+        }
+        NonisolatedTypeSpecifier NonisolatedTypeSpecifierSyntax {
+            nonisolated_keyword NONISOLATED_KEYWORD 0 TokenSyntax required;
+            argument ARGUMENT 1 NonisolatedSpecifierArgumentSyntax optional;
+        }
         ObjCSelectorPiece ObjCSelectorPieceSyntax {
             name NAME 0 TokenSyntax optional;
             colon COLON 1 TokenSyntax optional;
-        }
-        OpaqueReturnTypeOfAttributeArguments OpaqueReturnTypeOfAttributeArgumentsSyntax {
-            mangled_name MANGLED_NAME 0 StringLiteralExprSyntax required;
-            comma COMMA 1 TokenSyntax required;
-            ordinal ORDINAL 2 TokenSyntax required;
         }
         OperatorPrecedenceAndTypes OperatorPrecedenceAndTypesSyntax {
             colon COLON 0 TokenSyntax required;
@@ -1137,6 +1162,9 @@ define_nodes! {
             availability_arguments AVAILABILITY_ARGUMENTS 2 AvailabilityArgumentListSyntax required;
             semicolon SEMICOLON 3 TokenSyntax required;
         }
+        SpecializedAttributeArgument SpecializedAttributeArgumentSyntax {
+            generic_where_clause GENERIC_WHERE_CLAUSE 0 GenericWhereClauseSyntax required;
+        }
         SpecializeTargetFunctionArgument SpecializeTargetFunctionArgumentSyntax {
             target_label TARGET_LABEL 0 TokenSyntax required;
             colon COLON 1 TokenSyntax required;
@@ -1197,16 +1225,6 @@ define_nodes! {
         TypeInitializerClause TypeInitializerClauseSyntax {
             equal EQUAL 0 TokenSyntax required;
             value VALUE 1 TypeSyntax required;
-        }
-        UnavailableFromAsyncAttributeArguments UnavailableFromAsyncAttributeArgumentsSyntax {
-            message_label MESSAGE_LABEL 0 TokenSyntax required;
-            colon COLON 1 TokenSyntax required;
-            message MESSAGE 2 StringLiteralExprSyntax required;
-        }
-        UnderscorePrivateAttributeArguments UnderscorePrivateAttributeArgumentsSyntax {
-            source_file_label SOURCE_FILE_LABEL 0 TokenSyntax required;
-            colon COLON 1 TokenSyntax required;
-            filename FILENAME 2 StringLiteralExprSyntax required;
         }
         VersionComponent VersionComponentSyntax {
             period PERIOD 0 TokenSyntax required;

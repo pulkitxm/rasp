@@ -29,6 +29,7 @@ token_kinds! {
     Backtick "backtick" Some("`");
     BinaryOperator "binaryOperator" None;
     Colon "colon" Some(":");
+    ColonColon "colonColon" Some("::");
     Comma "comma" Some(",");
     DollarIdentifier "dollarIdentifier" None;
     Ellipsis "ellipsis" Some("...");
