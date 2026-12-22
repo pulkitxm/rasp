@@ -5,6 +5,7 @@ mod options;
 mod pattern;
 mod source;
 mod sun;
+mod suppressions;
 mod xml;
 mod xpath;
 
@@ -18,6 +19,7 @@ pub use pattern::Pattern;
 use source::{Found, Source};
 use std::collections::HashSet;
 use std::path::Path;
+pub use suppressions::Suppressions;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Module {

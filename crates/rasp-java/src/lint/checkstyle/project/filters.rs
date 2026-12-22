@@ -404,7 +404,11 @@ impl Layout {
         let id = text.split_once("PUBLIC")?.1.trim_start();
         let id = id.strip_prefix('"')?.split_once('"')?.0;
         let id = id.strip_suffix("//EN")?;
-        let has_xpath = id == "-//Checkstyle//DTD SuppressionXpathFilter Configuration 1.2";
+        let has_xpath = matches!(
+            id,
+            "-//Checkstyle//DTD SuppressionXpathFilter Configuration 1.2"
+                | "-//Checkstyle//DTD SuppressionXpathFilter Experimental Configuration 1.2"
+        );
         let version = id
             .strip_prefix("-//Checkstyle//DTD SuppressionFilter Configuration ")
             .or_else(|| id.strip_prefix("-//Puppy Crawl//DTD Suppressions "));
@@ -426,6 +430,14 @@ impl Layout {
 impl Filter {
     pub(super) fn excludes(&self, path: &str) -> bool {
         matches!(self, Self::Excluded(pattern) if pattern.finds(path))
+    }
+
+    pub(super) fn reads_only_names(&self) -> bool {
+        let Self::Entries { entries, .. } = self else {
+            return true;
+        };
+        let mut entries = entries.iter();
+        entries.all(|entry| entry.id.is_none() && entry.quoted.is_none())
     }
 
     pub(super) fn is_clear_for(&self, subject: &Subject<'_>, format: Option<&str>) -> bool {

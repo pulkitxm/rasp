@@ -613,7 +613,10 @@ fn suppression_files_of_the_google_style_count() {
         write(&root, &[(name, text)]);
         let want = checkstyle(&official, &root, "/google_checks.xml", &files);
         assert!(want.len() < all.len(), "{name}");
-        assert_same(&rasp_findings(&root, &official.java, "checkstyle/"), &want);
+        assert_same(
+            &rasp_findings(&root, Path::new("no-java-here"), "checkstyle/"),
+            &want,
+        );
         std::fs::remove_file(root.join(name)).unwrap();
     }
 }

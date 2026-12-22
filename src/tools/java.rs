@@ -320,7 +320,7 @@ fn google_suppressions(root: &Path) -> Option<&'static str> {
 }
 
 enum Rules {
-    Google,
+    Google(Option<checkstyle::project::Suppressions>),
     Quickstart,
     Checkstyle(checkstyle::project::Config),
     Pmd(pmd::project::Config),
@@ -337,8 +337,14 @@ enum Choice {
 fn choose(root: &Path, options: &JavaLint) -> Result<Choice> {
     let prepared = prepared(root, options)?;
     let rules = match (options.engine, prepared.config.as_str()) {
-        (Engine::Checkstyle, GOOGLE) if google_suppressions(root).is_some() => Err(Vec::new()),
-        (Engine::Checkstyle, GOOGLE) => Ok(Rules::Google),
+        (Engine::Checkstyle, GOOGLE) => {
+            let read = |name: &str| std::fs::read_to_string(root.join(name)).ok();
+            let [plain, xpath] = GOOGLE_SUPPRESSIONS;
+            google_suppressions(root)
+                .map(|_| checkstyle::project::Suppressions::new(plain, xpath, &read))
+                .transpose()
+                .map(Rules::Google)
+        }
         (Engine::Pmd, QUICKSTART) => Ok(Rules::Quickstart),
         (Engine::Checkstyle, _) => checkstyle_rules(root, &prepared).map(Rules::Checkstyle),
         (Engine::Pmd, config) => std::fs::read_to_string(config)
@@ -515,7 +521,7 @@ fn built_in(root: &Path, files: &[PathBuf], rules: &Rules) -> Result<Linted> {
         };
         linted.failed.push(FileFailure {
             tool: match rules {
-                Rules::Google | Rules::Checkstyle(_) => CHECKSTYLE.name,
+                Rules::Google(_) | Rules::Checkstyle(_) => CHECKSTYLE.name,
                 Rules::Quickstart | Rules::Pmd(_) => PMD.name,
             },
             path: crate::engine::relative(root, file),
@@ -535,15 +541,21 @@ fn check(root: &Path, file: &Path, rules: &Rules, is_first: bool) -> Result<Vec<
     let path = crate::engine::relative(root, file);
     let full = slashed(file);
     let found = match rules {
-        Rules::Google => checkstyle::check(&full, &text).map(|findings| {
-            let findings = findings.into_iter();
-            findings
-                .map(|finding| {
-                    let place = (finding.line, finding.column);
-                    line_finding(&path, finding.rule, Severity::Warn, place, finding.message)
-                })
-                .collect()
-        }),
+        Rules::Google(hidden) => {
+            let findings = checkstyle::check(&full, &text).and_then(|findings| match hidden {
+                Some(hidden) => hidden.keep(&full, &text, findings),
+                None => Ok(findings),
+            });
+            findings.map(|findings| {
+                let findings = findings.into_iter();
+                findings
+                    .map(|finding| {
+                        let place = (finding.line, finding.column);
+                        line_finding(&path, finding.rule, Severity::Warn, place, finding.message)
+                    })
+                    .collect()
+            })
+        }
         Rules::Checkstyle(config) => if is_first {
             config.check_first(&full, &text)
         } else {
