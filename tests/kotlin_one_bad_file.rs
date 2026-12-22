@@ -49,9 +49,11 @@ fn a_file_in_another_encoding_does_not_stop_the_fixes() {
         ("Latin.kt", LATIN),
         ("Main.kt", MESSY.as_bytes()),
     ]);
-    let (code, text) = project.rasp(&["lint", "--fix", "."]);
-    assert_ne!(code, Some(0), "{text}");
+    let (_, text) = project.rasp(&["lint", "--fix", "."]);
+    assert!(text.contains("✗ incomplete"), "{text}");
     assert_eq!(text.matches("Latin.kt").count(), 1, "{text}");
+    let (code, _) = project.rasp(&["lint", "Latin.kt"]);
+    assert_eq!(code, Some(2));
     assert_eq!(project.read("A.kt"), TIDY.as_bytes(), "{text}");
     assert_eq!(project.read("Main.kt"), TIDY.as_bytes(), "{text}");
     assert_eq!(project.read("Latin.kt"), LATIN);
@@ -74,8 +76,8 @@ fn a_file_over_the_memory_limit_is_named_and_the_others_are_done() {
     assert_eq!(project.read("Large.kt"), large.as_bytes());
     let project = Project::new(files);
     for args in [["lint", "."].as_slice(), &["lint", "--fix", "."]] {
-        let (code, text) = project.rasp(args);
-        assert_ne!(code, Some(0), "{text}");
+        let (_, text) = project.rasp(args);
+        assert!(text.contains("✗ incomplete"), "{text}");
         assert!(text.contains("Large.kt"), "{text}");
         assert!(text.contains(reason), "{text}");
     }
@@ -94,7 +96,7 @@ fn an_unreadable_config_is_named_once() {
     let (code, text) = project.rasp(&["fmt", "."]);
     assert_eq!(code, Some(2), "{text}");
     assert_eq!(text.matches(".editorconfig").count(), 1, "{text}");
-    let (code, text) = project.rasp(&["lint", "--fix", "."]);
-    assert_ne!(code, Some(0), "{text}");
+    let (_, text) = project.rasp(&["lint", "--fix", "."]);
+    assert!(text.contains("✗ incomplete"), "{text}");
     assert_eq!(project.read("A.kt"), MESSY.as_bytes());
 }
