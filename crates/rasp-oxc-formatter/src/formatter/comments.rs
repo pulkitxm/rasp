@@ -515,16 +515,15 @@ impl<'a> Comments<'a> {
         &comments[..trailing_count]
     }
 
-    /// The comments between the last specifier of an import or export and the module source that trail the specifier:
+    /// The comments from `start` to the module source of an import or export that trail its last specifier:
     /// all up to the last one that ends its line or has a token behind it (Prettier's `handleImportSpecifierComments`).
     pub(crate) fn comments_behind_last_specifier(
         &self,
-        specifier_end: u32,
+        start: u32,
         source_start: u32,
     ) -> &'a [Comment] {
         let comments = self.comments_before(source_start);
-        let comments =
-            &comments[comments.partition_point(|comment| comment.span.start < specifier_end)..];
+        let comments = &comments[comments.partition_point(|comment| comment.span.start < start)..];
         let mut gap_end = source_start;
         for (index, comment) in comments.iter().enumerate().rev() {
             if comment.followed_by_newline()
@@ -540,8 +539,8 @@ impl<'a> Comments<'a> {
         &[]
     }
 
-    /// The pending comments that end their line inside the property at `span`, but outside its key and value.
-    /// They lead the property (Prettier's `handlePropertyComments`):
+    /// The first pending comments of the property at `span` that end their line, outside its key and value.
+    /// They lead the property (Prettier's `handlePropertyComments`, which also takes those behind another comment):
     /// ```js
     /// a = {
     ///   b: // c
@@ -563,6 +562,7 @@ impl<'a> Comments<'a> {
                     && !comment.preceded_by_newline()
                     && comment.followed_by_newline()
                     && !self.is_type_cast_comment(comment)
+                    && !self.is_suppression_comment(comment)
             })
             .count();
         &comments[..count]

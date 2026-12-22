@@ -263,9 +263,10 @@ impl SourceTextExt for SourceText<'_> {
         let mut position = end as usize;
         while bytes.get(position).is_some_and(|byte| *byte != b',') {
             position += 1;
-            position += block_comment_length(&bytes[position..]);
             if bytes[position..].starts_with(b"//") {
                 position += line_length(&bytes[position..]);
+            } else {
+                position += block_comment_length(&bytes[position..]);
             }
         }
         #[expect(clippy::cast_possible_truncation)]

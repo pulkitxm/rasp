@@ -313,7 +313,7 @@ interface Props {
 }
 ```
 
-Two `//` comments on both sides of a `;` end up on one line in the same way. rasp starts the second comment on a line of its own:
+Two `//` comments on both sides of a `;` or a `,` end up on one line in the same way. rasp starts the second comment on a line of its own:
 
 ```ts
 interface Props {
@@ -342,6 +342,32 @@ two */[];
 ```
 
 rasp leaves the comment where it is.
+
+## TypeScript: comments on both sides of the `]` of a mapped type stay there
+
+With the source:
+
+```ts
+type A = {
+  [
+    K in U // one
+  ]: // two
+  string;
+};
+```
+
+Prettier 3.10.3 moves the second comment into the brackets, on its next run out of them again, and so on with every run:
+
+```ts
+type A = {
+  [
+    K in U // one
+    // two
+  ]: string;
+};
+```
+
+rasp prints the source as it is.
 
 ## JavaScript: `lint --fix` keeps a regex test on a value that may not be a string
 
