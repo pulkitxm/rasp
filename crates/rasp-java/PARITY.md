@@ -168,7 +168,7 @@ Measured 2026-12-22 on 9,236 files of the corpus, every sixth one.
 
 | Tool       | Rules with their properties              |  The same | Missing | Extra |
 | ---------- | ---------------------------------------- | --------: | ------: | ----: |
-| Checkstyle | all 335 configured modules of real files | 4,770,650 |      10 |     0 |
+| Checkstyle | all 335 configured modules of real files | 4,813,798 |      10 |     0 |
 | PMD        | 217 rules, 13 of them deprecated         |   502,309 |       0 |     0 |
 
 The 335 modules are the distinct ones, with their properties, of 25 `checkstyle.xml` files that public
@@ -176,22 +176,21 @@ projects publish on Maven Central, plus every module with its defaults. The 10 p
 JavadocPackage, which reports at the first file of a folder: the official run was split in parts, so
 some folders had two first files.
 
-Not counted there: 24 files where FinalLocalVariable gives up in rasp ("assigned in too many ways").
-That is in progress.
-
 Files used whole, as a project has them:
 
-| Files                                  | The same | Missing | Extra |
-| -------------------------------------- | -------: | ------: | ----: |
-| 23 `checkstyle.xml`, each on 500 files |  444,179 |     436 |     0 |
-| 3 PMD rulesets, each on 1,000 files    |   14,529 |       0 |     0 |
+| Files                               | The same | Missing | Extra |
+| ----------------------------------- | -------: | ------: | ----: |
+| 23 `checkstyle.xml`, each 500 files |  444,615 |       0 |     0 |
+| 3 PMD rulesets, each 1,000 files    |   14,529 |       0 |     0 |
 
 Properties that 14.5.0 no longer knows were taken out of the Checkstyle files first, because the
-official tool stops at them. All 436 missing places are in files where FinalLocalVariable gives up.
-Four more published PMD rulesets are for PMD 5, and PMD 7.30.0 cannot load them.
+official tool stops at them. Four more published PMD rulesets are for PMD 5, and PMD 7.30.0 cannot load
+them.
 
 A file goes to the official tool, with a note, when it has something that is not in rasp:
 
+- a Checkstyle module or property that 14.5.0 does not have; rasp takes it out, runs the official tool
+  with the rest and names it in a finding
 - custom Checkstyle modules, PMD rule classes of the project, and XPath rules or XPath suppressions
 - a Checkstyle file without a published document type, which the official tool refuses too
 - JavadocMethod `validateThrows`, `violateExecutionOnNonTightHtml`, SummaryJavadoc with another `period`
@@ -211,6 +210,8 @@ None of these is in a real file of the comparison. They come from generated and 
   random places.
 - Checkstyle Javadoc modules: 43 of about 165,000 findings differ in broken Javadoc such as `**<p>`.
   UnusedImports differs for broken references such as `{@link X<>}`.
+- Checkstyle Indentation: an annotation whose qualified name is split over two or more lines, and a
+  statement that starts with `(` and goes on too far left on the next line.
 - PMD reports CallSuperFirst, CallSuperLast and ExceptionAsFlowControl twice at one place in rare
   cases. rasp reports them once.
 - PMD CloseResource with `closeNotInFinally` keeps names from the file it read before. rasp does not.
@@ -272,4 +273,5 @@ projects are not in this number.
 ## Next
 
 1. The remaining layouts under "rasp is not exact yet".
-2. FinalLocalVariable for the 24 files above.
+2. More Checkstyle modules for the rules files of projects: ModifiedControlVariable, RequireThis,
+   MissingCtor, ImportControl and others that older files use.
