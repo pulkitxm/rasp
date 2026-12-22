@@ -227,7 +227,7 @@ fn web_language(name: &str, ext: &str) -> Option<oxc::Language> {
         "css" | "wxss" | "pcss" | "postcss" => Language::Css(CssVariant::Css),
         "scss" => Language::Css(CssVariant::Scss),
         "less" => Language::Css(CssVariant::Less),
-        "yml" | "yaml" | "mir" | "reek" | "rviz" | "sublime-syntax" | "syntax" => Language::Yaml,
+        "yml" | "yaml" | "mir" | "reek" | "rviz" | "sublime-syntax" => Language::Yaml,
         _ if matches!(
             name,
             ".clang-format"
@@ -588,6 +588,9 @@ enum FileOutcome {
 
 impl FileOutcome {
     fn external_error(rel: &str, error: &anyhow::Error) -> Self {
+        if let Some(config) = error.downcast_ref::<ConfigError>() {
+            return Self::Config(config.clone());
+        }
         error.downcast_ref::<crate::child::Stopped>().map_or_else(
             || Self::Failed(Failed::external(rel, error)),
             |stopped| Self::Stopped(rel.to_owned(), stopped.to_string()),
