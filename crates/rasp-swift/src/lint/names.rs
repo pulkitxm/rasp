@@ -4,6 +4,7 @@ use regex::Regex;
 
 use super::options::{Levels, Options, Severity};
 use super::patterns::compiled;
+use super::report::Report;
 use crate::characters::{character_count, characters};
 use crate::syntax::{DeclModifierListSyntax, Keyword, SyntaxCollection};
 
@@ -87,6 +88,25 @@ impl NameOptions {
         }
     }
 
+    pub fn check_type_name(
+        &self,
+        kind: &str,
+        position: usize,
+        name: &str,
+        report: &mut Report<'_, '_>,
+    ) {
+        if !self.allows_symbols_of(name) {
+            report.at_with(position, self.unallowed_symbols, symbols_reason(kind, name));
+        } else if let Some(severity) = self.case_severity(name)
+            && !starts_uppercase(name)
+        {
+            let reason = format!("{kind} name '{name}' should start with an uppercase character");
+            report.at_with(position, severity, reason);
+        } else if let Some(severity) = self.length_severity(name) {
+            report.at_with(position, severity, self.length_reason(kind, name));
+        }
+    }
+
     pub fn length_reason(&self, kind: &str, name: &str) -> String {
         let (min, max) = (self.min, self.max);
         format!(
@@ -109,7 +129,7 @@ fn is_alphanumeric(c: char) -> bool {
     }
 }
 
-pub fn starts_uppercase(name: &str) -> bool {
+fn starts_uppercase(name: &str) -> bool {
     characters(name)
         .next()
         .is_some_and(|first| first == first.to_uppercase())

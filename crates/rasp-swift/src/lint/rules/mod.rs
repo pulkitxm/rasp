@@ -1,8 +1,10 @@
 mod comma;
+mod generic_type_name;
 mod identifier_name;
 mod ids;
 mod line_length;
 mod trailing_whitespace;
+mod type_name;
 
 use super::file::File;
 use super::options::{Options, Severity};
@@ -57,7 +59,9 @@ impl Rule {
 
 pub static RULES: &[Rule] = &[
     comma::RULE,
+    generic_type_name::RULE,
     identifier_name::RULE,
     line_length::RULE,
     trailing_whitespace::RULE,
+    type_name::RULE,
 ];

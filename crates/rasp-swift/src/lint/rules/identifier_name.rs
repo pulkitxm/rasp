@@ -240,7 +240,7 @@ mod tests {
 
     #[test]
     fn letters_outside_of_the_basic_plane_are_alphanumeric() {
-        let source = "let \u{1d44e}bc = 1, \u{1d6c1}bc = 1, \u{1f914}bc = 1";
+        let source = "let a\u{1d44e}b = 1, a\u{1d6c1}b = 1, a\u{1f914}b = 1";
         assert_eq!(findings("identifier_name", "", source), ["1:15", "1:25"]);
     }
 }
