@@ -86,6 +86,57 @@ fn a_file_over_the_memory_limit_is_named_and_the_others_are_done() {
 }
 
 #[test]
+fn a_file_that_is_nested_too_deeply_is_not_called_invalid() {
+    let deep = format!("val a = {}1{}\n", "(".repeat(5000), ")".repeat(5000));
+    let project = Project::new(&[("Deep.kt", deep.as_bytes()), ("Main.kt", MESSY.as_bytes())]);
+    for _ in 0..2 {
+        let (_, text) = project.rasp(&["lint", "."]);
+        assert!(text.contains("could not lint Deep.kt"), "{text}");
+        assert!(text.contains("nested too deeply"), "{text}");
+        assert!(!text.contains("Not a valid"), "{text}");
+    }
+}
+
+#[test]
+fn a_rule_that_crashes_is_named_and_the_other_rules_still_run() {
+    let source = "fun a() {\n    if (b)\n        //\n    else c( )\n    val  d = 1\n}\n";
+    let project = Project::new(&[("Crash.kt", source.as_bytes())]);
+    for _ in 0..2 {
+        let (code, text) = project.rasp(&["lint", "."]);
+        assert_eq!(code, Some(1), "{text}");
+        assert!(text.contains("standard/no-multi-spaces"), "{text}");
+        assert!(text.contains("could not lint Crash.kt"), "{text}");
+        assert!(text.contains("multiline-if-else"), "{text}");
+    }
+    let (code, text) = project.rasp(&["fmt", "."]);
+    assert_eq!(code, Some(0), "{text}");
+    let text = String::from_utf8(project.read("Crash.kt")).unwrap();
+    assert!(text.contains("val d = 1"), "{text}");
+}
+
+#[test]
+fn a_fix_over_the_limit_is_named_although_the_lint_is_not() {
+    let source = "val  a=1\n".repeat(6000);
+    let mut named = false;
+    for memory in (1..64).step_by(3) {
+        let config = format!("[limits]\nmemory = {memory}\n");
+        let project = Project::new(&[
+            ("rasp.toml", config.as_bytes()),
+            ("Main.kt", source.as_bytes()),
+        ]);
+        let (code, text) = project.rasp(&["lint", "--fix", "."]);
+        let is_fixed = project.read("Main.kt") != source.as_bytes();
+        let is_named = text.contains("Kotlin fixes left Main.kt as it was: ktlint used more than");
+        assert!(is_fixed != is_named, "{memory} {code:?}: {text}");
+        if is_fixed {
+            break;
+        }
+        named = true;
+    }
+    assert!(named);
+}
+
+#[test]
 fn an_unreadable_config_is_named_once() {
     let project = Project::new(&[
         (".editorconfig", b"[*.kt]\nindent_size\n"),

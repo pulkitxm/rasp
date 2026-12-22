@@ -46,7 +46,7 @@ def texts(package: dict) -> list[str]:
         named = (folder / package["license_file"]).resolve()
         if named.is_file():
             files.add(named)
-    return [clean(path.read_text(errors="replace")) for path in sorted(files)]
+    return [clean(path.read_text("utf-8", "replace")) for path in sorted(files)]
 
 
 def clean(text: str) -> str:
@@ -68,6 +68,9 @@ def render(data: dict) -> str:
         licenses[name] = package.get("license") or "see the text below"
         for text in texts(package):
             groups.setdefault(text, set()).add(name)
+    for path in sorted((ROOT / "data").glob("LICENSE-*")):
+        text = clean(path.read_text("utf-8", "replace"))
+        groups.setdefault(text, set()).add(path.name.removeprefix("LICENSE-"))
     parts = [
         "rasp contains code from the projects below. Each one keeps its own license.",
         "scripts/third-party-notices.py writes this file from Cargo.lock.",
@@ -84,14 +87,14 @@ def render(data: dict) -> str:
 def main() -> int:
     text = render(metadata())
     if "--check" in sys.argv[1:]:
-        if TARGET.is_file() and TARGET.read_text() == text:
+        if TARGET.is_file() and TARGET.read_text("utf-8") == text:
             return 0
         print(
             f"{TARGET.name} is out of date, run scripts/third-party-notices.py",
             file=sys.stderr,
         )
         return 1
-    TARGET.write_text(text)
+    TARGET.write_bytes(text.encode())
     return 0
 
 

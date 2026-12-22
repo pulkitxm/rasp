@@ -34,7 +34,7 @@ const LIST_ELEMENTS: &[Kind] = &[
 #[derive(Default)]
 pub struct KtlintSuppressionRule {
     only: Option<Vec<String>>,
-    keeps_notes: bool,
+    careful: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -501,7 +501,13 @@ impl KtlintSuppressionRule {
         changes
     }
 
-    fn visit_disable(&self, tree: &mut Tree, found: &Directive, emitter: &mut Emitter) -> Flow {
+    fn visit_disable(
+        &self,
+        tree: &mut Tree,
+        found: &Directive,
+        keeps_note: bool,
+        emitter: &mut Emitter,
+    ) -> Flow {
         let node = found.node;
         let block = tree.kind(node) == BLOCK_COMMENT;
         let to_file = is_file_annotation(tree, node);
@@ -526,7 +532,7 @@ impl KtlintSuppressionRule {
                 ),
             }
         }
-        if !fix {
+        if !fix || (keeps_note && valid.is_empty()) {
             return Ok(());
         }
         let anchor = if block && found.promoted(tree) {
@@ -536,6 +542,9 @@ impl KtlintSuppressionRule {
         };
         if let Some(anchor) = anchor {
             insert_suppression(tree, anchor, &valid, to_file)?;
+        }
+        if keeps_note {
+            return Ok(());
         }
         if block
             && let Some(next) = tree
@@ -554,7 +563,7 @@ impl KtlintSuppressionRule {
 impl Rule for KtlintSuppressionRule {
     fn before_first_node(&mut self, config: &Config) {
         self.only.clone_from(&config.only);
-        self.keeps_notes = config.keeps_notes;
+        self.careful = config.careful;
     }
 
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
@@ -564,9 +573,7 @@ impl Rule for KtlintSuppressionRule {
         let Some(found) = directive(tree, node) else {
             return Ok(());
         };
-        if self.keeps_notes && !names_only_rules(&found.rules) {
-            return Ok(());
-        }
+        let keeps_note = self.careful && !names_only_rules(&found.rules);
         let message = match found.action {
             Action::Enable => {
                 "Directive 'ktlint-enable' is obsolete after migrating to suppress annotations"
@@ -577,8 +584,11 @@ impl Rule for KtlintSuppressionRule {
             {
                 "Directive 'ktlint-disable' in EOL comment is ignored as it is not preceded by a code element"
             }
-            Action::Disable => return self.visit_disable(tree, &found, emitter),
+            Action::Disable => return self.visit_disable(tree, &found, keeps_note, emitter),
         };
+        if keeps_note {
+            return Ok(());
+        }
         if emitter.emit(found.offset, message) {
             remove_preceding_white_space(tree, node);
             tree.remove(node);

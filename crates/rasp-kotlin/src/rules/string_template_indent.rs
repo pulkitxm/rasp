@@ -57,6 +57,15 @@ pub(super) fn has_newline_entry(tree: &Tree, template: Node) -> bool {
         .any(|child| tree.kind(child) == LITERAL_STRING_TEMPLATE_ENTRY && tree.text(child) == "\n")
 }
 
+fn has_value(tree: &Tree, template: Node) -> bool {
+    tree.children(template).any(|child| {
+        matches!(
+            tree.kind(child),
+            SHORT_STRING_TEMPLATE_ENTRY | LONG_STRING_TEMPLATE_ENTRY
+        )
+    })
+}
+
 pub(super) fn is_followed_by(tree: &Tree, template: Node, call: &str) -> bool {
     tree.siblings(template)
         .find(|sibling| tree.kind(*sibling) != DOT)
@@ -86,6 +95,7 @@ pub struct StringTemplateIndentRule {
     config: Option<IndentConfig>,
     current: Option<Template>,
     other: Option<(Node, u64)>,
+    careful: bool,
 }
 
 struct Style<'a> {
@@ -97,6 +107,7 @@ struct Style<'a> {
 
 impl Rule for StringTemplateIndentRule {
     fn before_first_node(&mut self, config: &Config) {
+        self.careful = config.careful;
         self.config = Some(config.indent_config()).filter(|config| !config.disabled);
     }
 
@@ -178,7 +189,9 @@ impl StringTemplateIndentRule {
         if !known {
             self.current = None;
             self.other = Some((template, tree.version()));
-            if !has_newline_entry(tree, template) || !is_followed_by(tree, template, "trimIndent()")
+            if !has_newline_entry(tree, template)
+                || !is_followed_by(tree, template, "trimIndent()")
+                || (self.careful && has_value(tree, template))
             {
                 return Ok(None);
             }

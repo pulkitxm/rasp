@@ -84,11 +84,10 @@ fn tabs_inside_a_trimmed_string_are_kept() {
 
 #[test]
 fn a_constructor_inside_an_expected_class_is_kept() {
-    let source = "expect class A {\n    class B()\n}\n";
-    let once = format_once(source, "A.kt", &config()).unwrap();
-    if once != source {
-        assert!(format(source, "A.kt", &config()).is_err());
-    }
+    broken_by_ktlint(
+        "expect class A {\n    class B()\n\n    val  c: Int\n}\n",
+        "class B()",
+    );
 }
 
 #[test]
@@ -100,4 +99,47 @@ fn a_returned_value_stays_on_the_line_of_its_return() {
         text.as_ref().is_err() || !text.as_ref().unwrap().contains("return\n"),
         "{text:?}"
     );
+}
+
+#[test]
+fn a_blank_line_at_the_end_of_a_trimmed_string_is_kept() {
+    for lines in ["\n\n", "\n\n\n", "\n\n    \n"] {
+        let source = format!("val  a =\n    \"\"\"\n    x{lines}\"\"\".trimIndent()\n");
+        let blank = |text: &str| text.lines().filter(|line| line.trim().is_empty()).count();
+        assert_eq!(blank(&formatted(&source)), blank(&source));
+    }
+}
+
+#[test]
+fn a_function_that_returns_a_value_of_unit_keeps_its_type() {
+    let source = "open class A {\n    open fun a(): Unit {\n        return TODO(\"later\")\n    }\n\n    fun b(n: Int) {\n        return if (n == 0) Unit else b(n - 1)\n    }\n\n    val  c = 1\n}\n";
+    let text = broken_by_ktlint(source, "return TODO(\"later\")");
+    assert!(text.contains("return if (n == 0)"), "{text}");
+    let text = formatted("fun a(): Int {\n    return 1\n}\n");
+    assert_eq!(text, "fun a(): Int = 1\n");
+}
+
+#[test]
+fn a_trimmed_string_with_a_value_keeps_its_indent() {
+    let source = "fun a(b: String): String {\n    val  c = 1\n    return \"\"\"\n      class A {\n        $b\n      }\n    \"\"\".trimIndent()\n}\n";
+    broken_by_ktlint(source, "      class A {\n        $b\n      }\n");
+}
+
+#[test]
+fn the_rest_of_a_file_is_formatted_when_one_rule_breaks_it() {
+    let text = formatted("val a = - -b\nval  c = 1\n");
+    assert_eq!(text, "val a = - -b\nval c = 1\n");
+    let text = formatted("val a = - -b\n\nfun c() {\n    return d()\n}\nval  e = 1\n");
+    assert!(
+        text.contains("- -b") && text.contains("return d()"),
+        "{text}"
+    );
+    assert!(text.ends_with("val e = 1\n"), "{text}");
+}
+
+#[test]
+fn a_directive_with_a_reason_still_protects_its_code() {
+    let text =
+        formatted("fun a() {\n    b(1,  2) // ktlint-disable no-multi-spaces as a table\n}\n");
+    assert!(text.contains("b(1,  2) // ktlint-disable"), "{text}");
 }

@@ -25,12 +25,13 @@ fn load(path: &Path) -> Result<Config, ConfigFailure> {
     Ok(config)
 }
 
-fn stopped(failure: &Failure) -> Option<anyhow::Error> {
+fn reason(failure: Failure) -> anyhow::Error {
     let limits = Limits::per_file(1);
-    failure.limit.map(|limit| match limit {
-        Limit::Time => limits.timed_out(Path::new("ktlint")),
-        Limit::Memory => limits.out_of_memory("ktlint"),
-    })
+    match failure.limit {
+        Some(Limit::Time) => limits.timed_out(Path::new("ktlint")),
+        Some(Limit::Memory) => limits.out_of_memory("ktlint"),
+        None => anyhow!(failure.message),
+    }
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
@@ -39,13 +40,14 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     }
     let config = load(path).map_err(|error| ConfigError::new(error.path, error.message))?;
     rasp_kotlin::format(text, &path.to_string_lossy(), &config).map_err(|failure| {
-        stopped(&failure).unwrap_or_else(|| {
-            anyhow!(
-                "ktlint formatting left {} as it was: {}",
-                path.display(),
-                failure.message
-            )
-        })
+        if failure.limit.is_some() {
+            return reason(failure);
+        }
+        anyhow!(
+            "ktlint formatting left {} as it was: {}",
+            path.display(),
+            failure.message
+        )
     })
 }
 
@@ -74,8 +76,8 @@ fn fix_file(path: &Path) -> Result<bool, String> {
             Ok(()) => Ok(true),
             Err(error) => Err(error.to_string()),
         },
-        Err(failure) if failure.line > 0 || failure.limit.is_some() => Ok(false),
-        Err(failure) => Err(failure.message),
+        Err(failure) if failure.is_syntax_error() => Ok(false),
+        Err(failure) => Err(reason(failure).to_string()),
     }
 }
 
@@ -93,14 +95,15 @@ fn found(path: &str, line: usize, column: usize, rule: &str, message: String) ->
     }
 }
 
-fn lint_file(root: &Path, path: &Path) -> Result<Vec<Found>> {
+fn lint_file(root: &Path, path: &Path) -> Result<(Vec<Found>, Option<anyhow::Error>)> {
     let rel = crate::engine::relative(root, path);
     let text = std::fs::read_to_string(path)?;
     let config = load(path)?;
     let (findings, failure) = rasp_kotlin::lint(&text, &path.to_string_lossy(), &config);
-    if let Some(error) = failure.as_ref().and_then(stopped) {
-        return Err(error);
-    }
+    let (syntax, failure) = match failure {
+        Some(failure) if failure.is_syntax_error() => (Some(failure), None),
+        failure => (None, failure.map(reason)),
+    };
     let findings = findings.into_iter().map(|finding| {
         let fixable = if finding.fixable {
             "can be auto-corrected"
@@ -115,29 +118,25 @@ fn lint_file(root: &Path, path: &Path) -> Result<Vec<Found>> {
             format!("{} ({fixable})", finding.message),
         )
     });
-    let failure = failure
+    let syntax = syntax
         .into_iter()
         .map(|failure| found(&rel, failure.line, failure.column, "", failure.message));
-    Ok(findings.chain(failure).collect())
+    Ok((findings.chain(syntax).collect(), failure))
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
-    let results: Vec<Result<Vec<Found>, FileFailure>> = files
+    let results: Vec<(Vec<Found>, Option<anyhow::Error>)> = files
         .par_iter()
-        .map(|path| {
-            lint_file(root, path).map_err(|error| FileFailure {
-                tool: "ktlint",
-                path: crate::engine::relative(root, path),
-                reason: error.to_string(),
-            })
-        })
+        .map(|path| lint_file(root, path).unwrap_or_else(|error| (Vec::new(), Some(error))))
         .collect();
     let mut linted = Linted::default();
-    for result in results {
-        match result {
-            Ok(found) => linted.found.extend(found),
-            Err(failure) => linted.failed.push(failure),
-        }
+    for (path, (found, failure)) in files.iter().zip(results) {
+        linted.found.extend(found);
+        linted.failed.extend(failure.map(|error| FileFailure {
+            tool: "ktlint",
+            path: crate::engine::relative(root, path),
+            reason: error.to_string(),
+        }));
     }
     linted
 }

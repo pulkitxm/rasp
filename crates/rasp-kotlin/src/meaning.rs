@@ -103,10 +103,12 @@ fn margin(call: &str) -> Option<&str> {
 }
 
 fn trimmed(text: &str, call: &str) -> Option<String> {
-    let lines: Vec<&str> = text.lines().collect();
+    let lines: Vec<&str> = text.split('\n').collect();
     let last = lines.len().saturating_sub(1);
+    let has_value = text.contains('\0');
     let indent = lines
         .iter()
+        .filter(|_| !has_value)
         .filter(|line| !line.trim().is_empty())
         .map(|line| line.chars().take_while(|char| char.is_whitespace()).count())
         .min()
@@ -234,21 +236,17 @@ impl Meaning {
 
     fn function(&mut self, tree: &Tree, node: Node) {
         let mut skip = None;
+        let mut returns_unit = !tree.has_child(node, COLON) && !tree.has_child(node, EQ);
         let body = tree
             .find_child(node, EQ)
             .and_then(|equals| tree.next_code_sibling(equals));
-        let throws = body.is_some_and(|body| tree.kind(body) == THROW);
-        if throws && !tree.has_child(node, COLON) {
-            self.code.push(hash("no type"));
-        }
         for child in tree.children(node) {
             let kind = tree.kind(child);
             let unit = |node: Node| tree.kind(node) == TYPE_REFERENCE && tree.text(node) == "Unit";
             if kind == COLON {
-                skip = tree
-                    .next_code_sibling(child)
-                    .filter(|next| (body.is_none() || throws) && unit(*next));
+                skip = tree.next_code_sibling(child).filter(|next| unit(*next));
                 if skip.is_some() {
+                    returns_unit = true;
                     continue;
                 }
             }
@@ -260,6 +258,7 @@ impl Meaning {
                 self.visit(tree, child);
             }
         }
+        self.code.push(u64::from(returns_unit));
     }
 
     fn annotation(&mut self, tree: &Tree, node: Node) {

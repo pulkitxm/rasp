@@ -15,7 +15,7 @@ use crate::tree::{Node, Tree};
 
 const MAX_DEPTH: u32 = 2000;
 
-const TOO_COMPLEX: &str = "The code is nested too deeply to parse";
+pub const TOO_COMPLEX: &str = "The code is nested too deeply to parse";
 
 struct Parser<'a> {
     builder: Builder<'a>,

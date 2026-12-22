@@ -151,7 +151,7 @@ pub struct Config {
     pub only: Option<Vec<String>>,
     pub limits: Limits,
     pub(crate) budget: Budget,
-    pub(crate) keeps_notes: bool,
+    pub(crate) careful: bool,
     properties: HashMap<String, String>,
     max_line_length_rule_enabled: bool,
 }
@@ -191,7 +191,7 @@ impl Config {
             only: None,
             limits: Limits::default(),
             budget: Budget::default(),
-            keeps_notes: false,
+            careful: false,
             properties,
             max_line_length_rule_enabled: false,
         }

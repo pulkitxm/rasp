@@ -10,7 +10,7 @@ use crate::config::{CodeStyle, Config, EndOfLine};
 use crate::ext::Flow;
 use crate::kind::{COMMENTS, ERROR_ELEMENT, FILE, PROPERTY_ACCESSOR, SEMICOLON};
 use crate::meaning::difference;
-use crate::parser::parse;
+use crate::parser::{TOO_COMPLEX, parse};
 use crate::rules::{self, Definition};
 use crate::suppression::Suppressions;
 use crate::tree::{Node, Tree, utf16_len};
@@ -19,6 +19,7 @@ const MAX_FORMAT_RUNS: usize = 3;
 const MAX_SETTLE_RUNS: usize = 10;
 const MAX_TREE_DEPTH: usize = 20_000;
 const STACK_SIZE: usize = 256 << 20;
+const MOST_CRASHED_RULES: usize = 4;
 const RISKY: &[&str] = &[
     "ktlint_standard_string-template-indent",
     "ktlint_standard_function-expression-body",
@@ -28,6 +29,8 @@ const RISKY: &[&str] = &[
     "ktlint_standard_if-else-bracing",
     "ktlint_standard_no-unused-imports",
     "ktlint_standard_lambda-return",
+    "ktlint_standard_unary-op-spacing",
+    "ktlint_standard_class-signature",
     WHEN_ENTRY_BRACING,
 ];
 const WHEN_ENTRY_BRACING: &str = "ktlint_standard_when-entry-bracing";
@@ -329,6 +332,13 @@ struct Session<'a> {
     source: &'a str,
 }
 
+impl Failure {
+    #[must_use]
+    pub const fn is_syntax_error(&self) -> bool {
+        self.line > 0 && self.rule.is_none()
+    }
+}
+
 fn normalize(text: &str) -> Cow<'_, str> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     if text.contains('\r') {
@@ -354,6 +364,9 @@ impl<'a> Session<'a> {
                 .descendants(tree.root())
                 .find(|node| tree.kind(*node) == ERROR_ELEMENT)
         {
+            if tree.error_message(error) == Some(TOO_COMPLEX) {
+                return Err(broken(TOO_COMPLEX));
+            }
             let (line, column) = locator.locate(tree.start(error));
             return Err(Failure {
                 line,
@@ -635,8 +648,18 @@ fn format_stable(source: &str, path: &str, config: &Config) -> Result<String, Fa
     }
     let script = is_script(path);
     let before = parse(&normalize(source), script);
+    config.budget.check(&before, 0).map_err(limited)?;
     let after = parse(&normalize(&settled), script);
-    match difference(&before, &after) {
+    config
+        .budget
+        .check(&after, before.memory())
+        .map_err(limited)?;
+    let difference = difference(&before, &after);
+    config
+        .budget
+        .check(&after, before.memory())
+        .map_err(limited)?;
+    match difference {
         None => Ok(settled),
         Some(what) => Err(broken(&format!("The ktlint rules would {what}"))),
     }
@@ -656,13 +679,20 @@ fn format_with_bars(source: &str, path: &str, config: &Config) -> Result<String,
         return formatted;
     }
     let unbraced = format_stable(source, path, &config.without_rule(WHEN_ENTRY_BRACING));
-    let Some(unbraced) = unbraced.ok().filter(|text| keeps_bars(source, text)) else {
+    let Some(unbraced) = unless_limited(unbraced)?.filter(|text| keeps_bars(source, text)) else {
         return formatted.and(Err(broken(CHANGED)));
     };
-    Ok(format_stable(&unbraced, path, config)
-        .ok()
+    Ok(unless_limited(format_stable(&unbraced, path, config))?
         .filter(|braced| keeps_bars(source, braced))
         .unwrap_or(unbraced))
+}
+
+fn unless_limited(result: Result<String, Failure>) -> Result<Option<String>, Failure> {
+    match result {
+        Ok(text) => Ok(Some(text)),
+        Err(failure) if failure.limit.is_some() => Err(failure),
+        Err(_) => Ok(None),
+    }
 }
 
 fn with_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, Failure> {
@@ -676,18 +706,37 @@ fn with_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, Failure> {
     })
 }
 
+fn without_crashed(config: &Config, rule: &str) -> Config {
+    config.without_rule(&format!("ktlint_{}", rule.replace(':', "_")))
+}
+
 fn format_safely(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
-    let formatted = format_with_bars(source, path, config);
+    let mut config = Cow::Borrowed(config);
+    let mut formatted = format_with_bars(source, path, &config);
+    for _ in 0..MOST_CRASHED_RULES {
+        let Some(rule) = formatted.as_ref().err().and_then(|failure| failure.rule) else {
+            break;
+        };
+        config = Cow::Owned(without_crashed(&config, rule));
+        formatted = format_with_bars(source, path, &config);
+    }
+    let config = &*config;
     let Err(failure) = &formatted else {
         return formatted;
     };
     if failure.limit.is_some() || failure.line > 0 || failure.rule.is_some() {
         return formatted;
     }
-    RISKY
+    for rule in RISKY {
+        let next = format_with_bars(source, path, &config.without_rule(rule));
+        if let Some(text) = unless_limited(next)? {
+            return Ok(text);
+        }
+    }
+    let config = RISKY
         .iter()
-        .find_map(|rule| format_with_bars(source, path, &config.without_rule(rule)).ok())
-        .map_or(formatted, Ok)
+        .fold(config.clone(), |config, rule| config.without_rule(rule));
+    unless_limited(format_with_bars(source, path, &config))?.map_or(formatted, Ok)
 }
 
 pub fn format(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
@@ -697,18 +746,31 @@ pub fn format(source: &str, path: &str, config: &Config) -> Result<String, Failu
         config.clone()
     };
     config.budget = Budget::new(config.limits);
-    config.keeps_notes = true;
+    config.careful = true;
     with_stack(|| format_safely(source, path, &config))?
 }
 
+fn lint_safely(source: &str, path: &str, mut config: Config) -> (Vec<Finding>, Option<Failure>) {
+    let mut crash = None;
+    for _ in 0..=MOST_CRASHED_RULES {
+        let emitter = Emitter {
+            seen: Some(HashSet::new()),
+            ..Emitter::default()
+        };
+        let (findings, failure) = lint_into(emitter, source, path, &config);
+        let Some(rule) = failure.as_ref().and_then(|failure| failure.rule) else {
+            return (findings, failure.or(crash));
+        };
+        config = without_crashed(&config, rule);
+        crash = crash.or(failure);
+    }
+    (Vec::new(), crash)
+}
+
 pub fn lint(source: &str, path: &str, config: &Config) -> (Vec<Finding>, Option<Failure>) {
-    let emitter = Emitter {
-        seen: Some(HashSet::new()),
-        ..Emitter::default()
-    };
     let mut config = config.clone();
     config.budget = Budget::new(config.limits);
-    with_stack(|| lint_into(emitter, source, path, &config))
+    with_stack(|| lint_safely(source, path, config))
         .unwrap_or_else(|failure| (Vec::new(), Some(failure)))
 }
 
