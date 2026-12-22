@@ -2,6 +2,7 @@ mod comma;
 mod force_cast;
 mod force_try;
 mod ids;
+mod implicit_getter;
 mod line_length;
 mod non_optional_string_data_conversion;
 mod trailing_whitespace;
@@ -61,6 +62,7 @@ pub static RULES: &[Rule] = &[
     comma::RULE,
     force_cast::RULE,
     force_try::RULE,
+    implicit_getter::RULE,
     line_length::RULE,
     non_optional_string_data_conversion::RULE,
     trailing_whitespace::RULE,

@@ -1,21 +1,11 @@
 use std::path::Path;
 
 use super::config::Configuration;
-use super::fix;
 use super::lint;
 use super::report::Violation;
 
 pub fn violations(rule: &str, options: &str, source: &str) -> Vec<Violation> {
     lint(
-        Path::new("marked.swift"),
-        source,
-        &configuration(rule, options),
-    )
-    .expect("the source parses")
-}
-
-pub fn fixed(rule: &str, options: &str, source: &str) -> String {
-    fix(
         Path::new("marked.swift"),
         source,
         &configuration(rule, options),
