@@ -18,7 +18,7 @@ enum Item {
 
 pub fn inside_members(source: &Source<'_, '_>, listed: &[Kind]) -> BTreeSet<u32> {
     let mut places = BTreeSet::new();
-    let gaps = gaps(source);
+    let gaps = Gaps::new(source).seconds;
     if gaps.is_empty() {
         return places;
     }
@@ -35,20 +35,89 @@ pub fn inside_members(source: &Source<'_, '_>, listed: &[Kind]) -> BTreeSet<u32>
     places
 }
 
-fn gaps(source: &Source<'_, '_>) -> Vec<u32> {
-    let mut gaps = Vec::new();
-    let mut blank = 0;
-    for (line, text) in source.lines() {
-        blank = if text.chars().all(is_space) {
-            blank + 1
-        } else {
-            0
+struct Gaps {
+    seconds: Vec<u32>,
+    after: Vec<u32>,
+}
+
+impl Gaps {
+    fn new(source: &Source<'_, '_>) -> Self {
+        let mut gaps = Self {
+            seconds: Vec::new(),
+            after: Vec::new(),
         };
-        if blank == 2 {
-            gaps.push(line);
+        let mut blank = 0;
+        for (line, text) in source.lines() {
+            if text.chars().all(is_space) {
+                blank += 1;
+                if blank == 2 {
+                    gaps.seconds.push(line);
+                }
+            } else {
+                if blank > 1 {
+                    gaps.after.push(line);
+                }
+                blank = 0;
+            }
+        }
+        gaps
+    }
+
+    fn is_before(&self, line: u32) -> bool {
+        self.after.binary_search(&line).is_ok()
+    }
+
+    fn is_between(&self, first: u32, last: u32) -> bool {
+        let next = self.seconds.partition_point(|line| *line < first);
+        self.seconds.get(next).is_some_and(|line| *line < last)
+    }
+}
+
+pub fn around_constants(source: &Source<'_, '_>) -> BTreeSet<u32> {
+    let mut places = BTreeSet::new();
+    let gaps = Gaps::new(source);
+    if gaps.seconds.is_empty() {
+        return places;
+    }
+    for constant in source.all(Kind::EnumConstantDef) {
+        let start = source.start(constant);
+        let line = source.line(constant);
+        let is_far = gaps.is_before(line) && line > line_before(source, constant);
+        let brace = brace_after(source, constant);
+        if is_far || brace.is_some_and(|brace| gaps.is_between(line, source.line(brace))) {
+            places.insert(start);
+        }
+        for item in items(source, constant) {
+            let (at, marks): (u32, &[&str]) = match item {
+                Item::Node(at) => (source.start(at), &["/*"]),
+                Item::Comment(start, _) => (start, &["/*", "//"]),
+            };
+            let line = source.file.line(at);
+            let text = source
+                .file
+                .line_text(source.file.line_index(at))
+                .trim_start();
+            if gaps.is_before(line) && marks.iter().any(|mark| text.starts_with(mark)) {
+                places.insert(at);
+            }
         }
     }
-    gaps
+    places
+}
+
+fn line_before(source: &Source<'_, '_>, constant: Ref) -> u32 {
+    let comma = source.previous(constant);
+    let before = comma.and_then(|comma| source.previous(comma));
+    before.map_or(0, |before| source.line(before))
+}
+
+fn brace_after(source: &Source<'_, '_>, constant: Ref) -> Option<Ref> {
+    let next = source.next(constant)?;
+    let next = match source.kind(next) {
+        Kind::Comma => source.next(next)?,
+        _ => next,
+    };
+    (source.kind(next) == Kind::Rcurly).then_some(next)
 }
 
 fn find(source: &Source<'_, '_>, member: Ref, gaps: &[u32], places: &mut BTreeSet<u32>) {
@@ -152,5 +221,25 @@ fn in_comment(source: &Source<'_, '_>, start: u32, end: u32, gap: u32) -> u32 {
         end - 3
     } else {
         end - 2
+    }
+}
+
+pub fn goes_on(source: &Source<'_, '_>, brace: Ref) -> bool {
+    let line = source.line(brace);
+    let block = source
+        .parent(brace)
+        .map(|block| match source.parent(block) {
+            Some(above) if source.kind(above) == Kind::LiteralCatch => above,
+            _ => block,
+        });
+    let Some(next) = block.and_then(|block| source.next(block)) else {
+        return false;
+    };
+    let start = source.start(next);
+    let is_token = start < source.end(next);
+    let comment = comments_before(source, start).next().filter(|_| is_token);
+    match comment {
+        Some(Item::Comment(start, _)) => source.file.line(start) == line,
+        _ => source.line(next) == line,
     }
 }

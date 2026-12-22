@@ -8,6 +8,15 @@ pub(super) const RULES: &[Rule] = &[comments_indentation];
 
 const RULE: &str = "CommentsIndentation";
 
+pub(super) type Follows<'a> = &'a dyn Fn(u32) -> bool;
+
+#[derive(Clone, Copy)]
+pub(super) struct Scope<'a> {
+    pub lines: bool,
+    pub blocks: bool,
+    pub follows: Option<Follows<'a>>,
+}
+
 enum Wanted {
     Anything,
     AtLeast(usize),
@@ -50,10 +59,15 @@ impl Wanted {
 }
 
 fn comments_indentation(file: &File<'_>, found: &mut Vec<Finding>) {
-    check(file, true, true, found);
+    let scope = Scope {
+        lines: true,
+        blocks: true,
+        follows: None,
+    };
+    check(file, scope, found);
 }
 
-pub(super) fn check(file: &File<'_>, lines: bool, blocks: bool, found: &mut Vec<Finding>) {
+pub(super) fn check(file: &File<'_>, scope: Scope<'_>, found: &mut Vec<Finding>) {
     let comments = &file.lexed.comments;
     let mut places = None;
     for (index, comment) in comments.iter().enumerate() {
@@ -61,7 +75,14 @@ pub(super) fn check(file: &File<'_>, lines: bool, blocks: bool, found: &mut Vec<
             continue;
         }
         let is_line = file.text(comment.start, comment.end).starts_with("//");
-        if !(if is_line { lines } else { blocks }) {
+        if !(if is_line { scope.lines } else { scope.blocks }) {
+            continue;
+        }
+        let line = file.line_index(comment.start);
+        let after = comments.get(index + 1);
+        if scope.follows.is_some()
+            && after.is_some_and(|after| file.line_index(after.start) == line)
+        {
             continue;
         }
         let Some(next) = file.next(comment.end) else {
@@ -83,6 +104,7 @@ pub(super) fn check(file: &File<'_>, lines: bool, blocks: bool, found: &mut Vec<
             at: comment.start,
             next,
             owners: places.get_or_insert_with(|| Owners::new(file)),
+            follows: scope.follows,
         };
         let wanted = place.wanted();
         if !wanted.accepts(level) {
@@ -105,16 +127,18 @@ fn line_level(file: &File<'_>, at: u32) -> usize {
     text.chars().take_while(|c| c.is_whitespace()).count()
 }
 
-struct Owners {
+struct Owners<'f, 's> {
+    sheet: Sheet<'f, 's>,
     braces: Vec<(u32, Id)>,
     cases: Vec<(u32, Id)>,
     calls: Vec<(u32, Id)>,
     names: Vec<(u32, Id)>,
 }
 
-impl Owners {
-    fn new(file: &File<'_>) -> Self {
+impl<'f, 's> Owners<'f, 's> {
+    fn new(file: &'f File<'s>) -> Self {
         let mut owners = Self {
+            sheet: Sheet::new(file),
             braces: Vec::new(),
             cases: Vec::new(),
             calls: Vec::new(),
@@ -163,7 +187,8 @@ struct Place<'f, 's> {
     file: &'f File<'s>,
     at: u32,
     next: Token,
-    owners: &'f Owners,
+    owners: &'f Owners<'f, 's>,
+    follows: Option<Follows<'f>>,
 }
 
 impl Place<'_, '_> {
@@ -193,7 +218,7 @@ impl Place<'_, '_> {
         let Data::MethodInvocation { select, args, .. } = self.file.data(call) else {
             return None;
         };
-        let sheet = Sheet::new(self.file);
+        let sheet = &self.owners.sheet;
         if sheet.is_constructor(*select) {
             return None;
         }
@@ -240,6 +265,26 @@ impl Place<'_, '_> {
             return self.above();
         };
         let is_switch = self.cases(owner).is_some();
+        if is_switch
+            && self.follows.is_some()
+            && let Some(wanted) = self.after_switch_brace(owner, level)
+        {
+            return if self.goes_on(owner) {
+                wanted.or(level)
+            } else {
+                wanted
+            };
+        }
+        if self.follows.is_some()
+            && self.is_in_annotation(owner)
+            && let Some(wanted) = self.after_annotation_brace(owner)
+        {
+            return if self.goes_on(owner) {
+                wanted.or(level)
+            } else {
+                wanted
+            };
+        }
         if self.is_beside_the_brace(owner) {
             return Wanted::AtLeast(level);
         }
@@ -284,7 +329,7 @@ impl Place<'_, '_> {
         let open = match file.data(owner) {
             Data::Block { .. } | Data::NewArray { .. } => file.ast[owner].start,
             Data::Class(_) => {
-                let sheet = Sheet::new(file);
+                let sheet = &self.owners.sheet;
                 let open = sheet.partner(file.token_index(self.next.start));
                 sheet.token(open).map_or(0, |token| token.start)
             }
@@ -313,7 +358,91 @@ impl Place<'_, '_> {
         is_simple && file.line_index(open) == line
     }
 
+    fn is_in_annotation(&self, array: Id) -> bool {
+        let file = self.file;
+        let is_annotation = |id: Id| matches!(file.data(id), Data::Annotation { .. });
+        let mut above = Some(array);
+        while let Some(id) = above.filter(|id| {
+            matches!(
+                file.data(*id),
+                Data::NewArray { .. } | Data::Assignment { .. }
+            )
+        }) {
+            above = file.parent(id);
+        }
+        above.is_some_and(is_annotation)
+    }
+
+    fn after_annotation_brace(&self, array: Id) -> Option<Wanted> {
+        let file = self.file;
+        let last = self.previous()?;
+        let line = file.line_index(self.at);
+        let is_beside = file.line_index(last.start) + 1 == line;
+        if last.kind == TokenKind::LeftBrace && !is_beside {
+            return Some(Wanted::Anything);
+        }
+        let is_short_annotation = |id: &Id| {
+            let node = &file.ast[*id];
+            matches!(node.data, Data::Annotation { .. })
+                && file.line_index(node.start) == file.line_index(node.end.saturating_sub(1))
+        };
+        let ends_with_annotation = match file.data(array) {
+            Data::NewArray {
+                initializers: Some(all),
+                ..
+            } => all.last().is_some_and(is_short_annotation),
+            _ => false,
+        };
+        let is_open_beside = file.line_index(file.ast[array].start) + 1 == line;
+        (is_open_beside || ends_with_annotation).then(|| self.line_of(last.start))
+    }
+
+    fn after_switch_brace(&self, switch: Id, level: usize) -> Option<Wanted> {
+        let file = self.file;
+        let last = self.previous()?;
+        let sheet = &self.owners.sheet;
+        let close = file.token_index(self.next.start);
+        let first = sheet.partner(close);
+        let open = sheet.token(first)?;
+        let line = file.line_index(open.start);
+        let is_beside = line + 1 == file.line_index(self.at);
+        if !is_beside && last.start != open.start {
+            return None;
+        }
+        let start = file.token_index(u32::try_from(file.line_start(line)).unwrap_or(0));
+        let is_inner = (start..first)
+            .any(|index| sheet.kind(index) == TokenKind::LeftBrace && sheet.partner(index) > close);
+        let is_first = file.is_first_on_line(open.start);
+        if !is_beside || is_first || is_inner || self.is_in_case(switch) {
+            return Some(Wanted::AtLeast(level));
+        }
+        let has_rules = self
+            .cases(switch)?
+            .last()
+            .is_some_and(|case| self.is_rule(*case));
+        (!has_rules).then(|| self.line_of(open.start))
+    }
+
+    fn is_rule(&self, case: Id) -> bool {
+        matches!(self.file.data(case), Data::Case { rule: true, .. })
+    }
+
+    fn is_in_case(&self, id: Id) -> bool {
+        let mut above = self.file.parent(id);
+        while let Some(id) = above {
+            match self.file.data(id) {
+                Data::Case { rule, .. } => return !rule,
+                Data::Block { .. } | Data::Class(_) => return false,
+                _ => above = self.file.parent(id),
+            }
+        }
+        false
+    }
+
     fn goes_on(&self, owner: Id) -> bool {
+        if let Some(follows) = self.follows {
+            return follows(self.next.start);
+        }
         let Some(after) = self.file.next(self.next.end) else {
             return false;
         };
@@ -377,10 +506,25 @@ impl Place<'_, '_> {
             return self.above();
         };
         match self.file.data(last) {
+            Data::Case {
+                rule: true,
+                body: Some(body),
+                ..
+            } if self.is_block_below(last, *body) => Wanted::AtLeast(level),
             Data::Case { rule: true, .. } => self.whole(last),
             Data::Case { statements, .. } => self.group(statements, level),
             _ => self.above(),
         }
+    }
+
+    fn is_block_below(&self, case: Id, block: Id) -> bool {
+        let line = |at: u32| self.file.line_index(at);
+        let node = &self.file.ast[block];
+        self.follows.is_some()
+            && matches!(node.data, Data::Block { .. })
+            && line(node.start) == line(node.end.saturating_sub(1))
+            && line(node.start) + 1 == line(self.at)
+            && line(node.start) > line(self.file.ast[case].start)
     }
 
     fn after_members(&self, members: &[Id], level: usize) -> Wanted {
