@@ -126,13 +126,7 @@ fn format_with_prettier(root: &Path, cases: &[Case]) -> Vec<Vec<String>> {
     let mut texts: Vec<Vec<String>> = cases.iter().map(|_| Vec::new()).collect();
     let mut targets: Vec<usize> = (0..cases.len()).collect();
     for _ in 0..PRETTIER_RUNS {
-        let mut args = vec!["--write", "--log-level", "error"];
-        if targets.len() == cases.len() {
-            args.push(".");
-        } else {
-            args.extend(targets.iter().map(|&case| cases[case].file.as_str()));
-        }
-        let output = run(&prettier, &args, root);
+        let output = run(&prettier, &["--write", "--log-level", "error", "."], root);
         let errors = String::from_utf8(output.stderr).unwrap();
         let refused: HashSet<&str> = errors
             .lines()
@@ -144,6 +138,8 @@ fn format_with_prettier(root: &Path, cases: &[Case]) -> Vec<Vec<String>> {
                 !refused.contains(cases[case].file.as_str()) && texts[case].last() != Some(&text);
             if is_new {
                 texts[case].push(text);
+            } else {
+                std::fs::remove_file(root.join(&cases[case].file)).unwrap();
             }
             is_new
         });

@@ -138,14 +138,43 @@ fn mask_interpolated_percentages(source: &str) -> Option<String> {
         if !number.ends_with('}') || !ends_with_block(&source[at + 1..]) {
             continue;
         }
-        let line = &number[number.rfind('\n').unwrap_or(0)..];
-        if line.contains("#{") && !line.contains(':') {
+        let selector = &number[statement_start(number)..];
+        if selector.contains("#{") && !selector.contains(':') {
             masked
                 .get_or_insert_with(|| source.to_owned())
                 .replace_range(number.len()..=at, &"_".repeat(at + 1 - number.len()));
         }
     }
     masked
+}
+
+fn statement_start(source: &str) -> usize {
+    let mut end = source.len();
+    while let Some(at) = source[..end].rfind(['{', '}', ';']) {
+        let interpolation = source[at..]
+            .starts_with('}')
+            .then(|| matching_brace(&source[..at]))
+            .flatten()
+            .filter(|&open| source[..open].ends_with('#'));
+        let Some(open) = interpolation else {
+            return at + 1;
+        };
+        end = open;
+    }
+    0
+}
+
+fn matching_brace(source: &str) -> Option<usize> {
+    let mut depth = 0_usize;
+    source.rmatch_indices(['{', '}']).find_map(|(at, brace)| {
+        if brace == "}" {
+            depth += 1;
+            return None;
+        }
+        let is_match = depth == 0;
+        depth = depth.saturating_sub(1);
+        is_match.then_some(at)
+    })
 }
 
 fn ends_with_block(mut selectors: &str) -> bool {
