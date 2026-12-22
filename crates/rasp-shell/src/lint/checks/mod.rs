@@ -1,10 +1,13 @@
 mod commands;
 mod expr;
+mod files;
 mod known;
+mod loops;
 mod output;
 mod pipes;
 mod quoting;
 mod redirects;
+mod shared;
 mod status;
 mod trap;
 

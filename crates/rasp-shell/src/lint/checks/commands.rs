@@ -275,13 +275,18 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                 super::output::check(lint, &cmd);
                 super::known::check(lint, &cmd);
                 super::pipes::from_string(lint, &cmd);
+                super::files::check(lint, &cmd);
             }
             Node::Command(Command::Binary(_)) => {
                 super::pipes::check(lint, id, pipefail.then_some(exits));
                 super::status::fallback(lint, id);
             }
             Node::Redirect(_) => super::known::redirect(lint, id),
-            Node::Stmt(_) | Node::List(_) => super::redirects::check(lint, id),
+            Node::Command(Command::For(_)) => super::loops::check(lint, id),
+            Node::Stmt(_) | Node::List(_) => {
+                super::redirects::check(lint, id);
+                super::shared::check(lint, id);
+            }
             _ => {}
         }
         super::status::code_test(lint, id);
