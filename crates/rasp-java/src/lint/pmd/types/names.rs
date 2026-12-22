@@ -2,6 +2,7 @@ use std::rc::Rc;
 
 use super::call::Call;
 use super::model::{ClassId, Engine, Kind, MethodId, Origin, Shape, Sig, Ty, access};
+use super::table;
 use crate::ast::{Data, Id};
 
 const DEEPEST: usize = 6;
@@ -189,7 +190,12 @@ impl<'s> Engine<'_, 's> {
             return false;
         }
         let wanted = self.named(name);
-        self.is_kind_of(wanted, ty, 0)
+        let is_only_here = self.class_of(wanted).is_some_and(|class| {
+            let class = self.class(class);
+            matches!(class.origin, Origin::Source(_))
+                && table::find(&class.binary.replace('.', "/")).is_none()
+        });
+        !is_only_here && self.is_kind_of(wanted, ty, 0)
     }
 
     pub fn is_kind_of_class(&mut self, ty: Ty, name: &str) -> bool {

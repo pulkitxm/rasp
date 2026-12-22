@@ -127,6 +127,8 @@ public class Assert {
     new Assert().assertTrue(o == p);
     new Sub().assertTrue(o == p);
     Other.assertTrue(o == p);
+    new Hiding().assertTrue(o == p);
+    new Hiding().assertTrue(o instanceof String);
     assertTrue(unknown(o == p), 1, 2);
     assertEquals(0.0f, -0.0f);
     assertEquals((Object) 1, (Object) 2);
@@ -135,5 +137,6 @@ public class Assert {
   static class Hiding extends Assert { static void assertTrue(boolean b) { } static void assertInstanceOf(Object o) { } }
   static class Other { static void assertTrue(boolean b) { } }
   void inner(Object o) {
+    new Hiding() { void x() { assertTrue(o == null); } };
   }
 }

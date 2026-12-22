@@ -306,17 +306,20 @@ fn is_closed(file: &File<'_>, variable: Id, closing: &BTreeSet<Id>) -> bool {
         around_usages(file, variable, scope)
             .into_iter()
             .any(|(id, _)| closes_variable(file, id, variable, closing))
-    }) || is_returned(file, variable)
+            || is_returned(file, variable, scope)
+    })
 }
 
-fn is_returned(file: &File<'_>, variable: Id) -> bool {
+fn is_returned(file: &File<'_>, variable: Id, scope: Id) -> bool {
     let mut seen = BTreeSet::new();
     file.types().usages(variable).iter().any(|usage| {
         if variable_access(file, *usage).is_none() || is_receiver(file, *usage) {
             return false;
         }
         file.ancestors(*usage)
-            .take_while(|above| seen.insert(*above) && !tree::is_boundary(file, *above))
+            .take_while(|above| {
+                *above != scope && seen.insert(*above) && !tree::is_boundary(file, *above)
+            })
             .any(|above| matches!(file.data(above), Data::Return { .. }))
     })
 }
