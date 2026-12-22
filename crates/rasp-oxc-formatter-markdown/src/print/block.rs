@@ -375,6 +375,7 @@ fn write_footnote_definition<'a>(
     // `[^1]:` alone is a definition without content
     let [first_child, ..] = children.as_slice() else { return };
     let parent = Parent::Container { top_level: false };
+    let outermost = f.context().enter_container(4);
     let first = format_with(|f| write_block(first_child, children, 0, parent, f)).memoized();
     let on_label_line = matches!(children.as_slice(), [Block::Paragraph(_)])
         && f.options().prose_wrap != ProseWrap::Always
@@ -392,6 +393,7 @@ fn write_footnote_definition<'a>(
     });
     // Also on the label's line: the 4-space guard of a block-start-looking line counts from the content column
     write!(f, space_align(4, &mark_as_root(&body)));
+    f.context().leave_container(outermost);
 }
 
 /// `---`, except inside a list
