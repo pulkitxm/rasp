@@ -215,7 +215,16 @@ fn web_language(name: &str, ext: &str) -> Option<oxc::Language> {
         "yml" | "yaml" | "mir" | "reek" | "rviz" | "sublime-syntax" | "syntax" => Language::Yaml,
         _ if matches!(
             name,
-            ".clang-format" | ".clang-tidy" | ".gemrc" | "CITATION.cff" | "glide.lock"
+            ".clang-format"
+                | ".clang-tidy"
+                | ".clangd"
+                | ".gemrc"
+                | ".releaserc"
+                | "CITATION.cff"
+                | "glide.lock"
+                | ".prettierrc"
+                | ".stylelintrc"
+                | ".lintstagedrc"
         ) =>
         {
             Language::Yaml
@@ -346,6 +355,11 @@ pub(crate) fn format_text(
             if options.biome == Some(true) && biome::handles(group, &extension(&name)) {
                 return biome::format(&name, group, options, text);
             }
+            if matches!(language, oxc::Language::Yaml)
+                && let Some(json) = json_in_yaml_config(path, options, text)
+            {
+                return Ok(json);
+            }
             oxc::format(options, language, text)
         }
         Kind::External(_) => bail!("{} needs the project formatter settings", path.display()),
@@ -355,6 +369,20 @@ pub(crate) fn format_text(
             markup::format_svelte(text, options, &|ext, code| embedded(options, ext, code))
         }
     }
+}
+
+#[cfg(feature = "js")]
+fn json_in_yaml_config(path: &Path, options: &Options, text: &str) -> Option<String> {
+    let name = path.file_name()?.to_str()?;
+    if !matches!(name, ".prettierrc" | ".stylelintrc" | ".lintstagedrc") {
+        return None;
+    }
+    oxc::format(
+        options,
+        oxc::Language::Json(oxc_formatter_json::JsonVariant::Json),
+        text,
+    )
+    .ok()
 }
 
 #[cfg(feature = "markup")]
@@ -496,6 +524,16 @@ enum FileOutcome {
     Config(ConfigError),
     NotText(String),
     Unparsed(String, Parser),
+    Stopped(String, String),
+}
+
+impl FileOutcome {
+    fn external_error(rel: &str, error: &anyhow::Error) -> Self {
+        error.downcast_ref::<crate::child::Stopped>().map_or_else(
+            || Self::Failed(Failed::external(rel, error)),
+            |stopped| Self::Stopped(rel.to_owned(), stopped.to_string()),
+        )
+    }
 }
 
 pub(crate) fn line_changes(before: &str, after: &str) -> (usize, usize) {
@@ -527,8 +565,7 @@ pub(crate) fn format_file(
         bail!("no formatter handles {rel}");
     };
     if let Kind::External(formatter) = kind {
-        let home = resolver.home(path)?;
-        let formatted = crate::tools::format(formatter, path, text, &home.config.fmt)?;
+        let formatted = crate::tools::format(formatter, path, text, resolver.external())?;
         return Ok(Some(match range {
             Some(span) => splice_range(text, &formatted, span),
             None => formatted,
@@ -558,6 +595,9 @@ pub(crate) fn run(
     let files: Vec<_> = engine::select_files(request)?
         .into_iter()
         .filter(|path| !resolver.ignored(path))
+        .filter(|path| {
+            !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
+        })
         .filter_map(|path| {
             let rel = engine::relative(request.root, &path);
             Kind::detect(&rel)
@@ -567,7 +607,7 @@ pub(crate) fn run(
         .collect();
     let total = files.len();
     let caches = external_caches(request.root, &files, resolver, mode);
-    let (files, kotlin_outcomes) = format_kotlin(files, mode, &caches);
+    let (files, batched) = split_batched(files);
     let done = AtomicUsize::new(total - files.len());
     let results = (mode.range.is_none())
         .then(|| {
@@ -578,25 +618,43 @@ pub(crate) fn run(
             )
         })
         .filter(crate::cache::ResultCache::enabled);
-    let outcomes: Vec<(FileOutcome, Option<(String, String)>)> = on_large_stacks(|| {
-        files
-            .par_iter()
-            .filter_map(|(path, rel, kind)| {
-                let count = done.fetch_add(1, Ordering::Relaxed) + 1;
-                if count.is_multiple_of(64) {
-                    progress(count);
-                }
-                if let Kind::External(formatter) = kind {
-                    return external_with(&caches, *formatter, path, rel, resolver, mode)
-                        .map(|outcome| (outcome, None));
-                }
-                if let Some(results) = &results {
-                    return cached(results, resolver, mode, path, rel, *kind);
-                }
-                uncached(resolver, mode, path, rel, *kind)
+    let (outcomes, batched_outcomes) = std::thread::scope(|scope| {
+        let handles: Vec<_> = batched
+            .iter()
+            .map(|(tool, batch)| {
+                scope.spawn(|| format_batch(*tool, batch, mode, &caches, resolver.external()))
             })
-            .collect()
-    })?;
+            .collect();
+        let outcomes: Result<Outcomes> = on_large_stacks(|| {
+            files
+                .par_iter()
+                .filter_map(|(path, rel, kind)| {
+                    let count = done.fetch_add(1, Ordering::Relaxed) + 1;
+                    if count.is_multiple_of(64) {
+                        progress(count);
+                    }
+                    if let Kind::External(formatter) = kind {
+                        return external(&caches, *formatter, path, rel, resolver.external(), mode)
+                            .map(|outcome| (outcome, None));
+                    }
+                    if let Some(results) = &results {
+                        return cached(results, resolver, mode, path, rel, *kind);
+                    }
+                    uncached(resolver, mode, path, rel, *kind)
+                })
+                .collect()
+        });
+        let batched: Outcomes = handles
+            .into_iter()
+            .flat_map(|handle| {
+                handle
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+            .collect();
+        (outcomes, batched)
+    });
+    let outcomes = outcomes?;
     progress(total);
     let mut report = Report {
         notes: resolver.notes(),
@@ -604,14 +662,20 @@ pub(crate) fn run(
     };
     report.notes.extend(crate::tools::rust::take_notes());
     let mut broken = BTreeSet::new();
-    for (outcome, trace) in outcomes.into_iter().chain(kotlin_outcomes) {
+    for (outcome, trace) in outcomes.into_iter().chain(batched_outcomes) {
         report.sources.extend(trace);
         match outcome {
             FileOutcome::Skipped => continue,
             FileOutcome::NotText(path) => {
-                report.notes.push(format!(
-                    "{path} could not be read as UTF-8 text, so it was left unformatted"
-                ));
+                if std::fs::File::open(request.root.join(&path)).is_ok() {
+                    report.notes.push(format!(
+                        "{path} could not be read as UTF-8 text, so it was left unformatted"
+                    ));
+                }
+                continue;
+            }
+            FileOutcome::Stopped(path, reason) => {
+                report.notes.push(format!("skipped: {path} ({reason})"));
                 continue;
             }
             FileOutcome::Unparsed(path, parser) => {
@@ -813,29 +877,11 @@ fn external_caches(
     let external = files
         .iter()
         .filter_map(|(path, _, kind)| match kind {
-            Kind::External(tool) => Some((*tool, path.clone(), resolver.home(path).ok()?)),
+            Kind::External(tool) => Some((*tool, path.clone())),
             _ => None,
         })
         .collect();
-    external_cache::Caches::open(root, external)
-}
-
-fn external_with(
-    caches: &external_cache::Caches,
-    tool: crate::tools::Formatter,
-    path: &Path,
-    rel: &str,
-    resolver: &Resolver,
-    mode: &Mode,
-) -> Option<FileOutcome> {
-    match resolver.home(path) {
-        Ok(home) => external(caches, tool, path, rel, &home.config.fmt, mode),
-        Err(error) => Some(FileOutcome::Failed(Failed {
-            path: rel.to_owned(),
-            message: format!("{error:#}"),
-            missing: None,
-        })),
-    }
+    external_cache::Caches::open(root, external, resolver.external())
 }
 
 fn external(
@@ -861,25 +907,41 @@ fn external(
     };
     Some(match crate::tools::format(tool, path, &text, config) {
         Ok(output) => {
-            caches.store(tool, path, pending, &text, &output);
+            caches.store(tool, pending, &text, &output);
             finish(path, rel, &text, &output, mode)
         }
-        Err(error) => FileOutcome::Failed(Failed::external(rel, &error)),
+        Err(error) => FileOutcome::external_error(rel, &error),
     })
 }
 
-fn format_kotlin(
-    files: Vec<(PathBuf, String, Kind)>,
+type Files = Vec<(PathBuf, String, Kind)>;
+
+fn split_batched(files: Files) -> (Files, Vec<(crate::tools::Formatter, Files)>) {
+    let mut rest = files;
+    let mut groups = Vec::new();
+    for tool in crate::tools::BATCHED {
+        let batch: Files;
+        (batch, rest) = rest
+            .into_iter()
+            .partition(|(_, _, kind)| *kind == Kind::External(tool));
+        if !batch.is_empty() {
+            groups.push((tool, batch));
+        }
+    }
+    (rest, groups)
+}
+
+fn format_batch(
+    tool: crate::tools::Formatter,
+    files: &[(PathBuf, String, Kind)],
     mode: &Mode,
     caches: &external_cache::Caches,
-) -> (Vec<(PathBuf, String, Kind)>, Outcomes) {
-    let (kotlin, rest): (Vec<_>, Vec<_>) = files
-        .into_iter()
-        .partition(|(_, _, kind)| matches!(kind, Kind::External(crate::tools::Formatter::Ktlint)));
+    config: &crate::config::FmtConfig,
+) -> Outcomes {
     let mut outcomes = Vec::new();
-    let mut readable = Vec::with_capacity(kotlin.len());
-    for (path, rel, _) in &kotlin {
-        let pending = match caches.lookup(crate::tools::Formatter::Ktlint, path, rel) {
+    let mut readable = Vec::with_capacity(files.len());
+    for (path, rel, _) in files {
+        let pending = match caches.lookup(tool, path, rel) {
             external_cache::Cached::Clean => {
                 outcomes.push((FileOutcome::Clean, None));
                 continue;
@@ -902,37 +964,31 @@ fn format_kotlin(
         }
     }
     if readable.is_empty() {
-        return (rest, outcomes);
+        return outcomes;
     }
     let sources: Vec<(&Path, &str)> = readable
         .iter()
         .map(|(path, _, text, _)| (path.as_path(), text.as_str()))
         .collect();
-    let formatted = crate::tools::kotlin::format_all(&sources);
+    let formatted = crate::tools::format_all(tool, &sources, config);
     for (index, (path, rel, text, pending)) in readable.into_iter().enumerate() {
         let outcome = match &formatted {
             Ok(results) => match results.get(index) {
                 Some(Ok(formatted)) => {
-                    caches.store(
-                        crate::tools::Formatter::Ktlint,
-                        path,
-                        pending,
-                        &text,
-                        formatted,
-                    );
+                    caches.store(tool, pending, &text, formatted);
                     finish(path, rel, &text, formatted, mode)
                 }
-                Some(Err(error)) => FileOutcome::Failed(Failed::external(rel, error)),
+                Some(Err(error)) => FileOutcome::external_error(rel, error),
                 None => FileOutcome::Failed(Failed::external(
                     rel,
-                    &anyhow::anyhow!("ktlint returned no result"),
+                    &anyhow::anyhow!("the formatter returned no result"),
                 )),
             },
-            Err(error) => FileOutcome::Failed(Failed::external(rel, error)),
+            Err(error) => FileOutcome::external_error(rel, error),
         };
         outcomes.push((outcome, None));
     }
-    (rest, outcomes)
+    outcomes
 }
 
 fn finish(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> FileOutcome {
