@@ -308,7 +308,7 @@ fn headers_missing_without_a_compile_database_get_one_hint() {
             serde_json::json!({
                 "directory": root,
                 "file": name,
-                "arguments": ["clang", "-Iinclude", "-c", name],
+                "arguments": ["clang", "-I", "include", "-c", name],
             })
         })
         .collect();
