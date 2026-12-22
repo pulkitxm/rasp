@@ -175,7 +175,7 @@ const overview: string[][] = [
     "PHP",
     "mago 1.66.3",
     "mago 1.66.3",
-    "managed",
+    "formatter compiled in, linter managed",
     "`mago.toml`",
     "`mago/strict-types`",
   ],
@@ -198,7 +198,7 @@ const sections: Section[] = [
         defs: [
           [
             "Compiled in",
-            "The engine is part of the rasp binary: ruff, oxc, oxlint, Biome's formatter crates, markup_fmt, sqruff and typos. Nothing is installed and nothing runs as a separate process.",
+            "The engine is part of the rasp binary: ruff, oxc, oxlint, Biome's formatter crates, markup_fmt, sqruff, mago's formatter and typos. Nothing is installed and nothing runs as a separate process.",
           ],
           [
             "Managed",
@@ -391,7 +391,7 @@ const sections: Section[] = [
     title: "Protocol Buffers, PHP and Ruby",
     blocks: [
       "`.proto` files go through buf 1.76.0. `rasp fmt` matches `buf format`, and `rasp lint` runs `buf lint` in the module that holds each file, honoring `buf.yaml`, with findings named `buf/<rule>`.",
-      "`.php` files go through mago 1.66.3. `rasp fmt` matches `mago fmt`, `rasp lint` reports findings as `mago/<rule>`, and `rasp lint --fix` applies mago's fixes. `mago.toml` is read as usual.",
+      "`.php` files go through mago 1.66.3. `rasp fmt` matches `mago fmt` and is compiled into rasp, so it needs no download. `rasp lint` runs the managed mago binary and reports findings as `mago/<rule>`, and `rasp lint --fix` applies mago's fixes. `mago.toml` is read as usual; `rasp fmt` does not check its `[linter]` and `[analyzer]` settings.",
       "With RuboCop installed, on `PATH` or as `RASP_RUBOCOP`, `rasp fmt` applies RuboCop's layout corrections only, `rasp lint` reports offenses as `rubocop/<Department>/<Cop>`, and `rasp lint --fix` runs RuboCop's safe autocorrect. `.rubocop.yml` applies unchanged. Without RuboCop, Ruby files are not formatted.",
     ],
   },

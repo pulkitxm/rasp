@@ -64,30 +64,6 @@ fn workspace(root: &Path, file: &Path) -> PathBuf {
         .to_path_buf()
 }
 
-pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let root = dir
-        .ancestors()
-        .find(|d| d.join("mago.toml").is_file())
-        .unwrap_or(dir);
-    let args = [
-        "fmt".to_owned(),
-        "--stdin-input".to_owned(),
-        format!("--stdin-filepath={}", path.display()),
-    ];
-    let output = run_tool(
-        &MAGO,
-        &args,
-        Some(text),
-        Some(root),
-        crate::child::Limits::per_file(1),
-    )?;
-    if !output.status.success() {
-        bail!("{}", super::reason(&output));
-    }
-    Ok(String::from_utf8(output.stdout)?)
-}
-
 #[derive(Deserialize)]
 struct Report {
     issues: Vec<Issue>,

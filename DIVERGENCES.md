@@ -37,3 +37,21 @@ rasp prints the following, which renders `<p>Read the<em>\n    docs\n  </em>toda
 ```
 
 Checked with `astro build` on Astro 7.4.14.
+
+## PHP: a file mago would break is left as it is
+
+mago 1.66.3 can print PHP that no longer parses. With the source below, where `<?php` is indented with a tab, it moves the heredoc and mixes tabs with spaces in front of the closing `EOF`:
+
+```php
+<?php
+function a() {
+?>
+<p>
+	<?php
+	$b = <<<EOF
+one
+EOF;
+}
+```
+
+`mago fmt` writes a file that PHP rejects with "Invalid indentation - tabs and spaces cannot be mixed". rasp parses mago's output again, reports the file as failed and does not change it.
