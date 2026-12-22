@@ -7,7 +7,10 @@ locale = "en"
 [default.extend-words]
 abd = "abd"
 fpr = "fpr"
+nd = "nd"
+testng = "testng"
 writeable = "writeable"
 
 [default.extend-identifiers]
+02511caf3486 = "02511caf3486"
 CPY001 = "CPY001"

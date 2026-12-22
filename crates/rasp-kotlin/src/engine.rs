@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use crate::config::{CodeStyle, Config, EndOfLine};
@@ -41,7 +42,9 @@ pub struct Emitter {
     rule: &'static str,
     fixed: bool,
     stopped: bool,
+    idle: bool,
     raw: Vec<Raw>,
+    seen: Option<HashSet<(usize, &'static str, Cow<'static, str>)>>,
 }
 
 #[derive(Debug)]
@@ -65,7 +68,11 @@ impl Emitter {
     }
 
     fn push(&mut self, offset: usize, message: Cow<'static, str>, fixable: bool) {
-        if !self.autocorrect {
+        let repeated = self
+            .seen
+            .as_mut()
+            .is_some_and(|seen| !seen.insert((offset, self.rule, message.clone())));
+        if !self.autocorrect && !repeated {
             self.raw.push(Raw {
                 offset,
                 rule: self.rule,
@@ -86,12 +93,14 @@ pub trait Rule {
     }
 
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
-        let _ = (tree, node, emitter);
+        let _ = (tree, node);
+        emitter.idle = true;
         Ok(())
     }
 
     fn after_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
-        let _ = (tree, node, emitter);
+        let _ = (tree, node);
+        emitter.idle = true;
         Ok(())
     }
 
@@ -137,7 +146,6 @@ struct Active {
     id: &'static str,
     ignores_suppressions: bool,
     rule: Box<dyn Rule>,
-    stopped: bool,
 }
 
 struct Broken {
@@ -148,7 +156,7 @@ struct Broken {
 struct Run<'a> {
     tree: &'a mut Tree,
     rules: Vec<Active>,
-    live: Rc<[usize]>,
+    live: [Rc<[usize]>; 2],
     emitter: &'a mut Emitter,
     suppressions: &'a mut Suppressions,
 }
@@ -167,10 +175,20 @@ impl Run<'_> {
             && self.tree.parent(node).is_none()
     }
 
-    fn visit_node(&mut self, node: Node, live: &Rc<[usize]>, phase: Phase) -> Result<bool, Broken> {
+    fn retire(&mut self, phase: Phase, rule: usize) {
+        let live = &mut self.live[phase as usize];
+        *live = live
+            .iter()
+            .copied()
+            .filter(|index| *index != rule)
+            .collect();
+    }
+
+    fn visit_node(&mut self, node: Node, live: &[usize], phase: Phase) -> Result<bool, Broken> {
         for index in live.iter().copied() {
             let active = &mut self.rules[index];
-            if !active.ignores_suppressions
+            if self.suppressions.any(self.tree)
+                && !active.ignores_suppressions
                 && self.suppressions.suppress(self.tree, node, active.id)
             {
                 continue;
@@ -188,13 +206,12 @@ impl Run<'_> {
             }
             if self.emitter.stopped {
                 self.emitter.stopped = false;
-                active.stopped = true;
-                self.live = self
-                    .live
-                    .iter()
-                    .copied()
-                    .filter(|index| !self.rules[*index].stopped)
-                    .collect();
+                self.retire(Phase::Before, index);
+                self.retire(Phase::After, index);
+            }
+            if self.emitter.idle {
+                self.emitter.idle = false;
+                self.retire(phase, index);
             }
             if self.replaced(node) {
                 return Ok(false);
@@ -204,8 +221,8 @@ impl Run<'_> {
     }
 
     fn visit(&mut self, node: Node) -> Result<bool, Broken> {
-        let live = Rc::clone(&self.live);
-        if !self.visit_node(node, &live, Phase::Before)? {
+        let [before, after] = self.live.clone();
+        if !self.visit_node(node, &before, Phase::Before)? {
             return Ok(false);
         }
         let mut complete = true;
@@ -218,7 +235,7 @@ impl Run<'_> {
         if !complete {
             return Ok(false);
         }
-        self.visit_node(node, &live, Phase::After)
+        self.visit_node(node, &after, Phase::After)
     }
 
     fn execute(&mut self, config: &Config) -> Result<(), Broken> {
@@ -323,10 +340,11 @@ impl<'a> Session<'a> {
                 .collect()
         };
         if !selected.is_empty()
-            && let Some(value) = config.invalid_indent_size()
+            && let Some((name, value)) = config
+                .invalid_number(|rule| selected.iter().any(|definition| definition.id == rule))
         {
             return Err(broken(&format!(
-                "The indent_size in .editorconfig must be a whole number above 0, not `{value}`"
+                "The {name} in .editorconfig must be a whole number above 0, not `{value}`"
             )));
         }
         let max_line_length = "standard:max-line-length";
@@ -370,14 +388,13 @@ impl<'a> Session<'a> {
                     id: definition.id,
                     ignores_suppressions: definition.ignores_suppressions,
                     rule: (definition.make)(),
-                    stopped: false,
                 })
                 .collect();
-            let live = (0..rules.len()).collect();
+            let live: Rc<[usize]> = (0..rules.len()).collect();
             let mut run = Run {
                 tree: &mut self.tree,
                 rules,
-                live,
+                live: [Rc::clone(&live), live],
                 emitter,
                 suppressions: &mut self.suppressions,
             };
@@ -413,11 +430,19 @@ impl<'a> Session<'a> {
 }
 
 pub fn lint_once(source: &str, path: &str, config: &Config) -> (Vec<Finding>, Option<Failure>) {
+    lint_into(Emitter::default(), source, path, config)
+}
+
+fn lint_into(
+    mut emitter: Emitter,
+    source: &str,
+    path: &str,
+    config: &Config,
+) -> (Vec<Finding>, Option<Failure>) {
     let mut session = match Session::new(source, path, config) {
         Ok(session) => session,
         Err(failure) => return (Vec::new(), Some(failure)),
     };
-    let mut emitter = Emitter::default();
     let failure = session.run(&mut emitter).err();
     let findings = emitter
         .raw
@@ -526,6 +551,10 @@ pub fn format(source: &str, path: &str, config: &Config) -> Result<String, Failu
 }
 
 pub fn lint(source: &str, path: &str, config: &Config) -> (Vec<Finding>, Option<Failure>) {
-    with_stack(|| lint_once(source, path, config))
+    let emitter = Emitter {
+        seen: Some(HashSet::new()),
+        ..Emitter::default()
+    };
+    with_stack(|| lint_into(emitter, source, path, config))
         .unwrap_or_else(|failure| (Vec::new(), Some(failure)))
 }

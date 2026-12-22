@@ -1,4 +1,4 @@
-use rasp_kotlin::{Config, format, format_once};
+use rasp_kotlin::{Config, format, format_once, lint, lint_once};
 
 fn config(properties: &[(&str, &str)]) -> Config {
     Config::from_properties(
@@ -106,5 +106,41 @@ fn harmless_moves_are_accepted() {
         ),
     ] {
         assert_eq!(format(source, "A.kt", &config).unwrap(), wanted);
+    }
+}
+
+#[test]
+fn an_invalid_count_is_refused_when_its_rule_runs() {
+    let name =
+        "ktlint_function_signature_rule_force_multiline_when_parameter_count_greater_or_equal_than";
+    let error = format("val a=1\n", "A.kt", &config(&[(name, "many")])).unwrap_err();
+    assert!(error.message.contains(name) && error.message.contains("many"));
+    let disabled = [
+        (name, "many"),
+        ("ktlint_standard_function-signature", "disabled"),
+    ];
+    assert_eq!(
+        format("val a=1\n", "A.kt", &config(&disabled)).unwrap(),
+        "val a = 1\n"
+    );
+}
+
+#[test]
+fn a_repeated_finding_is_given_once() {
+    let source = "val a =\n    \"\"\"\n  b\n  c\n  d\n    \"\"\".trimIndent()\n";
+    let config = config(&[]);
+    let (repeated, _) = lint_once(source, "A.kt", &config);
+    let (found, failure) = lint(source, "A.kt", &config);
+    assert!(failure.is_none() && repeated.len() > found.len());
+    for finding in repeated {
+        assert_eq!(found.iter().filter(|other| **other == finding).count(), 1);
+    }
+}
+
+#[test]
+fn a_file_of_blank_lines_stays_blank() {
+    for path in ["A.kt", "a.kts"] {
+        let text = format(" \n\n\n", path, &config(&[])).unwrap();
+        assert!(text.trim().is_empty() && !text.contains(' '), "{text:?}");
     }
 }

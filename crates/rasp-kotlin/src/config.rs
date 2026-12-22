@@ -120,6 +120,25 @@ impl<T: Copy> Defaults<T> {
     }
 }
 
+const COUNTS: [(&str, &str); 4] = [
+    (
+        "standard:argument-list-wrapping",
+        "ktlint_argument_list_wrapping_ignore_when_parameter_count_greater_or_equal_than",
+    ),
+    (
+        "standard:chain-method-continuation",
+        "ktlint_chain_method_rule_force_multiline_when_chain_operator_count_greater_or_equal_than",
+    ),
+    (
+        "standard:class-signature",
+        "ktlint_class_signature_rule_force_multiline_when_parameter_count_greater_or_equal_than",
+    ),
+    (
+        "standard:function-signature",
+        "ktlint_function_signature_rule_force_multiline_when_parameter_count_greater_or_equal_than",
+    ),
+];
+
 pub const MAX_LINE_LENGTH_OFF: usize = i32::MAX as usize;
 
 #[derive(Debug, Clone, Default)]
@@ -259,9 +278,19 @@ impl Config {
         IndentConfig::new(self.indent_style(), size)
     }
 
-    pub(crate) fn invalid_indent_size(&self) -> Option<&str> {
-        self.property("indent_size")
-            .filter(|value| *value != "tab" && positive_int(value).is_none())
+    pub(crate) fn invalid_number(
+        &self,
+        enabled: impl Fn(&str) -> bool,
+    ) -> Option<(&'static str, &str)> {
+        COUNTS
+            .into_iter()
+            .filter(|(rule, _)| enabled(rule))
+            .map(|(_, name)| name)
+            .chain(["indent_size"])
+            .filter_map(|name| Some((name, self.property(name)?)))
+            .find(|(name, value)| {
+                positive_int(value).is_none() && (*name != "indent_size" || *value != "tab")
+            })
     }
 
     const fn default_max_line_length(&self) -> usize {

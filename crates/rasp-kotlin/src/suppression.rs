@@ -79,20 +79,26 @@ impl Suppressions {
         }
     }
 
-    pub fn suppress(&mut self, tree: &Tree, node: Node, rule: &str) -> bool {
+    #[inline]
+    pub fn any(&mut self, tree: &Tree) -> bool {
         if self.version != Some(tree.version()) {
-            self.version = Some(tree.version());
-            if !self.relevant {
-                self.relevant = tree.buffer_contains("Suppress", self.scanned);
-                self.scanned = tree.buffer_len();
-            }
-            if self.relevant {
-                self.hints = self.find(tree);
-            }
+            self.refresh(tree);
         }
-        if self.hints.is_empty() {
-            return false;
+        !self.hints.is_empty()
+    }
+
+    fn refresh(&mut self, tree: &Tree) {
+        self.version = Some(tree.version());
+        if !self.relevant {
+            self.relevant = tree.buffer_contains("Suppress", self.scanned);
+            self.scanned = tree.buffer_len();
         }
+        if self.relevant {
+            self.hints = self.find(tree);
+        }
+    }
+
+    pub fn suppress(&self, tree: &Tree, node: Node, rule: &str) -> bool {
         let offset = tree.start(node);
         self.hints.iter().any(|hint| {
             offset >= hint.first
