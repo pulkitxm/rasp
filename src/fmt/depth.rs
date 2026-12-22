@@ -40,7 +40,7 @@ fn for_language(info: &str) -> Option<Syntax> {
         "toml" => Syntax::Toml,
         "graphql" | "gql" => Syntax::Graphql,
         "md" | "markdown" => Syntax::Markdown,
-        "py" | "python" => Syntax::Python,
+        "py" | "python" | "py3" | "python3" | "pyi" | "pycon" => Syntax::Python,
         "html" | "vue" | "svelte" | "astro" => Syntax::Markup {
             expressions: name != "html",
         },

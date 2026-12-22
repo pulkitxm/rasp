@@ -26,6 +26,7 @@ use oxc_formatter_toml::TomlFormatOptions;
 use oxc_formatter_yaml::{YamlFormatContext, YamlFormatOptions};
 use oxc_span::Span;
 
+use super::depth::{MAX_NESTING, Syntax, nesting};
 use super::options::Options;
 use super::template;
 
@@ -64,6 +65,23 @@ impl Language {
             "astro" => Self::Html(HtmlishVariant::Astro),
             other => return SourceType::from_extension(other).ok().map(Self::Js),
         })
+    }
+
+    fn syntax(self) -> Syntax {
+        match self {
+            Self::Js(source_type) => Syntax::Script {
+                jsx: source_type.is_jsx(),
+            },
+            Self::Json(_) => Syntax::Script { jsx: false },
+            Self::Css(_) => Syntax::Css,
+            Self::Yaml => Syntax::Yaml,
+            Self::Markdown => Syntax::Markdown,
+            Self::Toml => Syntax::Toml,
+            Self::Graphql => Syntax::Graphql,
+            Self::Html(variant) => Syntax::Markup {
+                expressions: !matches!(variant, HtmlishVariant::Html | HtmlishVariant::Xhtml),
+            },
+        }
     }
 }
 
@@ -336,7 +354,9 @@ fn dispatch<'a>(
         return DispatchResponse::PreserveOriginal;
     };
     let text = request.text;
-    if breaks_template_tags(settings, request, language) {
+    if nesting(text, language.syntax()) > MAX_NESTING
+        || breaks_template_tags(settings, request, language)
+    {
         return DispatchResponse::PreserveOriginal;
     }
     let ir: Result<EmbeddedIr<'a>, EmbeddedError> = match language {
