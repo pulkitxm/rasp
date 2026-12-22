@@ -1234,14 +1234,14 @@ struct Reports {
 }
 
 impl Reports {
-    fn outcome(self, setup: &Setup) -> Result<engine::Outcome, Self> {
+    fn outcome(self, setup: &Setup) -> Result<engine::Outcome, Box<Self>> {
         let parsed = if self.json.trim().is_empty() {
             Some((Vec::new(), Vec::new()))
         } else {
             pipeline::parse_lint(&self.json, &setup.root, &setup.cwd)
         };
         let Some((found, failed)) = parsed else {
-            return Err(self);
+            return Err(Box::new(self));
         };
         let mut outcome = self.external.unwrap_or_default();
         pipeline::resolve_links(&mut outcome.diagnostics, &setup.root);
@@ -1310,8 +1310,8 @@ fn engine_reports(
         let mut prepared = prepare_parsed(python::Mode::Check, ruff_setup, first)?;
         if let Some(invocation) = prepared.invocation.take() {
             codes.push(python::run(invocation)?);
-            if let Ok(mut found) = std::fs::File::open(&file) {
-                _ = found.read_to_end(&mut json)?;
+            if let Ok(found) = std::fs::read(&file) {
+                json.extend(found);
             }
         }
     }
