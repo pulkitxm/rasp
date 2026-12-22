@@ -135,9 +135,18 @@ pub(crate) fn get(url: &Url, headers: &Headers, limit: u64) -> Result<Vec<u8>> {
         if !same_site(&current, &next) {
             bail!("{current} redirects to another site, which rasp does not follow");
         }
+        let same_server = current.host_str() == next.host_str()
+            && (current.port_or_known_default() == next.port_or_known_default()
+                || (current.port(), next.port()) == (None, None));
         if !headers.is_empty() && current.scheme() == "https" && next.scheme() != "https" {
             bail!(
                 "{current} redirects to plain http, where rasp does not send the --header-env values"
+            );
+        }
+        if !headers.is_empty() && !same_server {
+            bail!(
+                "{current} redirects to {}, where rasp does not send the --header-env values; audit that address",
+                origin(&next)
             );
         }
         current = next;

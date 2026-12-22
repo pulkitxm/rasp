@@ -91,6 +91,7 @@ fn measure(job: &Job, settings: &Settings<'_>) -> Result<(Record, Vec<String>)> 
     }
     let mut warnings: Vec<String> = Vec::new();
     let mut requested: BTreeSet<String> = BTreeSet::new();
+    let moved = runs.iter().find_map(|run| run.moved.clone());
     for run in &mut runs {
         for warning in run.warnings.drain(..) {
             if !warnings.contains(&warning) {
@@ -133,6 +134,7 @@ fn measure(job: &Job, settings: &Settings<'_>) -> Result<(Record, Vec<String>)> 
             form_factor: job.form_factor,
             runs: settings.runs,
             median,
+            moved,
             warnings,
             problems: typical.problems,
             ..TargetResult::default()
@@ -210,6 +212,35 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+fn failure(job: &Job, message: String) -> Failure {
+    Failure {
+        target: job.target.clone(),
+        url: job.url.clone(),
+        form_factor: job.form_factor,
+        message,
+    }
+}
+
+fn scored_another_page(job: &Job, to: &str, alone: bool) -> Option<String> {
+    let another_site = match (url::Url::parse(&job.url), url::Url::parse(to)) {
+        (Ok(asked), Ok(shown)) => !super::live::same_site(&asked, &shown),
+        _ => true,
+    };
+    if !another_site && job.folder.is_some() {
+        return None;
+    }
+    if !another_site && alone {
+        progress(&format!(
+            "rasp audit: {} redirects to {to}, and the scores are those of that page",
+            job.target
+        ));
+        return None;
+    }
+    Some(format!(
+        "it redirects to {to}, so the scores would be those of another page; audit that address, or exclude this one"
+    ))
+}
+
 pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
     let next = AtomicUsize::new(0);
     let stop = AtomicBool::new(false);
@@ -246,6 +277,9 @@ pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
         .unwrap_or_else(PoisonError::into_inner);
     finished.sort_by_key(|(index, _)| *index);
     let mut outcome = Outcome::default();
+    let alone = jobs
+        .windows(2)
+        .all(|two| matches!(two, [a, b] if a.target == b.target));
     for (index, done) in finished {
         let Some(job) = jobs.get(index) else {
             continue;
@@ -261,16 +295,19 @@ pub(crate) fn run(jobs: &[Job], settings: &Settings<'_>) -> Result<Outcome> {
                 record
             }
             Done::Failed(message) => {
-                outcome.failed.push(Failure {
-                    target: job.target.clone(),
-                    url: job.url.clone(),
-                    form_factor: job.form_factor,
-                    message,
-                });
+                outcome.failed.push(failure(job, message));
                 continue;
             }
         };
         let Record { result, audits, .. } = *record;
+        if let Some(message) = result
+            .moved
+            .as_deref()
+            .and_then(|to| scored_another_page(job, to, alone))
+        {
+            outcome.failed.push(failure(job, message));
+            continue;
+        }
         outcome.audits.extend(audits);
         outcome.results.push(TargetResult {
             target: job.target.clone(),

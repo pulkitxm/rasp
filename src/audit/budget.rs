@@ -57,6 +57,8 @@ pub(crate) struct TargetResult {
     pub(crate) form_factor: FormFactor,
     pub(crate) runs: usize,
     pub(crate) median: Measurement,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) moved: Option<String>,
     #[serde(default)]
     pub(crate) warnings: Vec<String>,
     #[serde(default)]
@@ -244,7 +246,7 @@ pub(crate) fn check_budgets(result: Subject<'_>, budgets: &Budgets) -> Vec<Findi
             ),
             Some(_) => {}
             None => push(
-                FindingKind::Unmeasured,
+                FindingKind::Budget,
                 category.to_owned(),
                 None,
                 limit,

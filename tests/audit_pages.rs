@@ -28,7 +28,10 @@ case "$path" in
   *gone*) echo '{"runtimeError":{"code":"ERRORED_DOCUMENT_REQUEST","message":"Unable to load the page (Status code: 404)"}}'; exit 1 ;;
 esac
 final="$url"
-case "$path" in *leaves*) final=https://elsewhere.test/ ;; esac
+case "$path" in
+  *leaves*) final=https://elsewhere.test/ ;;
+  *login*) final="${url%"$path"}/signin/" ;;
+esac
 score=0.95
 case "$path" in *slow*) score="${FAKE_SLOW:-0.6}" ;; esac
 alt=1
@@ -667,8 +670,19 @@ fn urls_from_adds_pages_with_names_and_budgets() {
 #[test]
 fn a_page_that_leaves_or_is_rebuilt_during_its_audit_is_not_unchanged() {
     let site = Site::new(ONE, &["/leaves/", "/rebuilt/"]);
-    let (_, report) = site.report(&[]);
+    let (code, report) = site.report(&[]);
     assert_eq!(report["reused"], 0, "{report}");
+    assert_eq!(code, Some(1), "{report}");
+    assert_eq!(targets(&report), ["/rebuilt/"]);
+    let failed = &report["failed"][0];
+    assert_eq!(failed["target"], "/leaves/");
+    assert!(
+        failed["message"]
+            .as_str()
+            .unwrap()
+            .contains("redirects to https://elsewhere.test/"),
+        "{failed}"
+    );
     let (_, report) = site.report(&[]);
     assert_eq!(report["reused"], 1, "the rebuilt page runs again: {report}");
     site.page("/leaves/", "<p>changed</p>");
@@ -722,6 +736,73 @@ fn a_sitemap_cannot_write_workflow_commands() {
             .lines()
             .any(|line| line.trim_start().starts_with("::")),
         "{shown}"
+    );
+}
+
+#[test]
+fn page_text_cannot_write_to_the_terminal_or_the_report() {
+    let site = Site::new("", &[]);
+    site.page(
+        "/a`![x](https:__evil.test_p.png)@user`/",
+        "<img src=\"&#13;::stop-commands::x\"><img src=\"&#27;]0;title&#7;\">",
+    );
+    let output = site.run_with(
+        &[
+            "audit",
+            "web",
+            "--static-only",
+            "--report-dir",
+            "out",
+            "dist",
+        ],
+        &[("GITHUB_ACTIONS", "true")],
+    );
+    let shown = text(&output.stdout) + &text(&output.stderr);
+    let saved = std::fs::read_to_string(site.root().join("out/report.md")).unwrap();
+    for text in [&shown, &saved] {
+        assert!(text.contains("stop-commands"), "{text}");
+        assert!(!text.contains(['\r', '\u{1b}', '\u{7}']), "{text:?}");
+    }
+    assert!(!saved.contains("a`!["), "{saved}");
+}
+
+#[test]
+fn an_audit_of_nothing_is_an_error() {
+    let site = Site::new("", &["/"]);
+    let (base, _) = live(None);
+    let only = ["audit", "web", "--static-only"];
+    let run = |more: &[&str]| {
+        let output = site.run_with(&[&only[..], more].concat(), &[]);
+        (output.status.code(), text(&output.stderr))
+    };
+    let (code, shown) = run(&["--sitemap", "--include", "/typo/**", &base]);
+    assert_eq!(code, Some(2), "{shown}");
+    assert!(shown.contains("no page is left"), "{shown}");
+    for (config, reason) in [
+        ("[audit.web.static]\nenabled = false\n", "nothing to do"),
+        ("[audit.web]\nform-factors = []\n", "form-factors"),
+    ] {
+        site.write("rasp.toml", config);
+        let (code, shown) = run(&["dist"]);
+        assert_eq!(code, Some(2), "{shown}");
+        assert!(shown.contains(reason), "{shown}");
+    }
+}
+
+#[test]
+fn a_page_that_redirects_to_a_login_is_not_scored_as_itself() {
+    let site = Site::new("[audit.web]\nruns = 1\nform-factors = [\"mobile\"]\n", &[]);
+    let (base, _) = live(None);
+    let (code, report) = site.report(&["--page", "/login/", "--page", "/a/", &base]);
+    assert_eq!(code, Some(1), "{report}");
+    assert_eq!(targets(&report), ["/a/"]);
+    assert_eq!(report["failed"][0]["target"], "/login/", "{report}");
+    let output = site.audit(&[&format!("{base}/login/")]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(
+        text(&output.stderr).contains("the scores are those of that page"),
+        "{}",
+        text(&output.stderr)
     );
 }
 

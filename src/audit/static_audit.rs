@@ -133,6 +133,15 @@ pub(crate) fn human_bytes(bytes: u64) -> String {
     }
 }
 
+pub(crate) fn printable(text: String) -> String {
+    let hidden = |c: char| c.is_control() && c != '\n' && c != '\t';
+    if text.contains(hidden) {
+        text.replace(hidden, "\u{fffd}")
+    } else {
+        text
+    }
+}
+
 pub(crate) fn finding(
     config: &StaticConfig,
     path: &str,
@@ -148,12 +157,12 @@ pub(crate) fn finding(
     (severity != Severity::Off).then(|| Diagnostic {
         rule: rule.to_owned(),
         severity,
-        path: path.to_owned(),
+        path: printable(path.to_owned()),
         line,
         column: 1,
         end_line: line,
         end_column: 1,
-        message,
+        message: printable(message),
         source: None,
         fixable: false,
     })

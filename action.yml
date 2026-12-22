@@ -313,6 +313,7 @@ runs:
         RASP_AUDIT_ARGS: ${{ inputs.audit-args }}
       run: |
         set -euo pipefail
+        RASP_AUDIT_ARGS="${RASP_AUDIT_ARGS//$'\n'/ }"
         read -r -a extra <<< "$RASP_AUDIT_ARGS"
         post=(--post github)
         case " $RASP_AUDIT_ARGS " in *" --shard"[\ =]*) post=() ;; esac

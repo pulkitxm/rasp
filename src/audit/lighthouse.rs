@@ -8,9 +8,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::config::{CATEGORIES, FormFactor};
-use super::live::Headers;
+use super::live::{Headers, same_site};
 use super::problem::{Audits, Problem, problems};
 use super::runtime::Runtime;
+use super::static_audit::printable;
 use crate::child::{Limits, PidFolder};
 
 pub(crate) const METRIC_AUDITS: [(&str, &str); 6] = [
@@ -39,6 +40,7 @@ pub(crate) struct Measurement {
 pub(crate) struct Run {
     pub(crate) measurement: Measurement,
     pub(crate) lighthouse_version: Option<String>,
+    pub(crate) moved: Option<String>,
     pub(crate) warnings: Vec<String>,
     pub(crate) problems: Vec<Problem>,
     pub(crate) audits: Audits,
@@ -128,6 +130,25 @@ fn requested(report: &Value, origin: &str) -> BTreeSet<String> {
         .collect()
 }
 
+fn moved(report: &Value) -> Option<String> {
+    let address = |name: &str| url::Url::parse(report.get(name)?.as_str()?).ok();
+    let asked = address("requestedUrl")?;
+    let shown = address("finalDisplayedUrl")?;
+    let page = |url: &url::Url| url.path().trim_end_matches('/').to_owned();
+    (!same_site(&asked, &shown) || page(&asked) != page(&shown)).then(|| shown.to_string())
+}
+
+fn clean(value: &mut Value) {
+    match value {
+        Value::String(text) if text.contains(char::is_control) => {
+            *text = printable(std::mem::take(text));
+        }
+        Value::Array(items) => items.iter_mut().for_each(clean),
+        Value::Object(entries) => entries.values_mut().for_each(clean),
+        _ => {}
+    }
+}
+
 pub(crate) fn parse_report(report: &Value) -> Result<Run> {
     if let Some(error) = report
         .pointer("/runtimeError/message")
@@ -193,6 +214,7 @@ pub(crate) fn parse_report(report: &Value) -> Result<Run> {
         problems,
         audits,
         requested: requested(report, &asked),
+        moved: moved(report),
         measurement,
         lighthouse_version: report
             .get("lighthouseVersion")
@@ -299,9 +321,10 @@ pub(crate) fn run_once(options: &Options<'_>, url: &str, form_factor: FormFactor
     })?;
     let hidden = |bytes: &[u8]| options.headers.redact(&String::from_utf8_lossy(bytes));
     let report = serde_json::from_str::<Value>(&hidden(&output.stdout));
-    if let Ok(report) = report
+    if let Ok(mut report) = report
         && (output.status.success() || report.get("runtimeError").is_some())
     {
+        clean(&mut report);
         return parse_report(&report);
     }
     bail!(
@@ -401,6 +424,28 @@ mod tests {
             },
             "script"
         );
+    }
+
+    #[test]
+    fn a_report_of_another_page_says_so() {
+        let moved = |asked: &str, shown: &str| {
+            let report = json!({
+                "requestedUrl": asked,
+                "finalDisplayedUrl": shown,
+                "categories": { "seo": { "score": 1 } }
+            });
+            parse_report(&report).unwrap().moved
+        };
+        for same in [
+            "https://a.test/b",
+            "https://www.a.test/b/",
+            "https://a.test/b/?x=1#y",
+        ] {
+            assert_eq!(moved("http://a.test/b/", same), None, "{same}");
+        }
+        for other in ["https://a.test/login", "https://b.test/b/"] {
+            assert_eq!(moved("https://a.test/b/", other).as_deref(), Some(other));
+        }
     }
 
     #[test]

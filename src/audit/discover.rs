@@ -17,6 +17,7 @@ use super::static_audit::excludes;
 
 pub(crate) const MISSING: &str = "sitemap-missing-page";
 pub(crate) const UNLISTED: &str = "sitemap-unlisted-page";
+const MOST_REASONS: usize = 10;
 const GUESSES: [&str; 6] = [
     "sitemap.xml",
     "sitemap-index.xml",
@@ -93,10 +94,7 @@ pub(crate) struct Request<'a> {
 }
 
 pub(crate) fn relative(path: &Path, root: &Path) -> String {
-    path.strip_prefix(root)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .replace('\\', "/")
+    crate::engine::relative(root, path)
 }
 
 pub(crate) fn html_files(dir: &Path) -> Vec<PathBuf> {
@@ -549,6 +547,17 @@ impl Builder<'_> {
                     .notes
                     .iter()
                     .fold(String::new(), |text, note| format!("{text}\n  {note}"))
+            );
+        }
+        if crawl.incomplete {
+            bail!(
+                "a part of {} would be left out of the audit; repair its sitemaps, pass one that works with --sitemap=URL, or list pages with urls-from{}",
+                live::origin(origin),
+                crawl
+                    .notes
+                    .iter()
+                    .take(MOST_REASONS)
+                    .fold(String::new(), |text, reason| format!("{text}\n  {reason}"))
             );
         }
         self.found.notes.extend(crawl.notes);

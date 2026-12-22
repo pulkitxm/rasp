@@ -7,7 +7,6 @@ schema = "schema/doctor-pack-v1.json"
 
 [audit.web]
 dir = "site/dist"
-sample = 5
 
 [audit.web.budgets]
 performance = 0.95

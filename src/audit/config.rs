@@ -443,6 +443,9 @@ impl WebConfig {
         {
             budgets.validate()?;
         }
+        if self.form_factors.is_empty() {
+            bail!("form-factors under [audit.web] is empty; list mobile, desktop or both");
+        }
         Ok(())
     }
 }

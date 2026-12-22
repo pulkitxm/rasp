@@ -79,7 +79,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "--header-env <NAME=VARIABLE>",
-              text: "Send a header with the value of an environment variable to the audited URLs, for protected previews. The value never appears in output. Repeatable.",
+              text: "Send a header with the value of an environment variable to the audited URLs, for protected previews. Chrome also sends it with every other request the pages make, to other hosts too. The value never appears in output. Repeatable.",
             },
             {
               flag: "--form-factor <FORM_FACTORS>",

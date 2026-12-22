@@ -661,11 +661,10 @@ fn markdown_findings(text: &mut String, report: &Report, caps: Caps) {
         for alike in found.iter().take(caps.lines) {
             _ = writeln!(
                 text,
-                "| {} | `{}` | `{}:{}` | {} |",
+                "| {} | `{}` | {} | {} |",
                 alike.first.severity.label(),
                 alike.first.rule,
-                alike.first.path,
-                alike.first.line,
+                code(&format!("{}:{}", alike.first.path, alike.first.line)),
                 escape_cell(&static_line(alike))
             );
         }
@@ -723,7 +722,7 @@ fn command_value(text: &str) -> String {
 }
 
 pub(crate) fn inert(text: &str) -> String {
-    text.split_inclusive('\n')
+    text.split_inclusive(['\n', '\r'])
         .map(|line| {
             let line = line.replace("##[", "# #[");
             if line.trim_start().starts_with("::") {

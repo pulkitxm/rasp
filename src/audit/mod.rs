@@ -192,7 +192,7 @@ pub(crate) struct WebArgs {
     #[arg(
         long = "header-env",
         value_name = "NAME=VARIABLE",
-        help = "Send the header NAME with the value of the environment variable VARIABLE to the audited URLs, repeatable"
+        help = "Send the header NAME with the value of the environment variable VARIABLE to the audited URLs and with every request their pages make, repeatable"
     )]
     pub(crate) header_env: Vec<String>,
     #[arg(
@@ -638,6 +638,9 @@ fn web(args: &WebArgs) -> Result<ExitCode> {
     } else {
         Some(baseline_place(&args.output, &web, &root)?)
     };
+    if args.static_only && !web.static_audit.enabled {
+        bail!("--static-only has nothing to do, because [audit.web.static] is not enabled");
+    }
     let mut found = discover(&Request {
         targets: &targets,
         only: &args.pages,
@@ -645,7 +648,12 @@ fn web(args: &WebArgs) -> Result<ExitCode> {
         headers: &headers,
         root: &root,
     })?;
-    if found.pages.is_empty() && !args.static_only {
+    let checks_folders = args.static_only
+        && found
+            .sites
+            .iter()
+            .any(|site| matches!(site.place, Kindred::Folder(_)));
+    if found.pages.is_empty() && !checks_folders {
         bail!("no page is left to audit; check include and exclude, or whether the site is built");
     }
     let mut report = Report {

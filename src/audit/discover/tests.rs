@@ -272,19 +272,36 @@ fn a_live_site_is_only_crawled_when_asked() {
 
 #[test]
 fn a_live_site_names_its_sitemaps_in_robots() {
+    let index = |second: &str| {
+        format!(
+            "<sitemapindex><sitemap><loc>https://prod.test/maps/one.xml</loc></sitemap><sitemap><loc>https://prod.test/maps/{second}.xml</loc></sitemap></sitemapindex>"
+        )
+    };
     let (url, _seen) = live(vec![
-        ("/robots.txt", "Sitemap: https://prod.test/maps/all.xml\n".to_owned()),
         (
-            "/maps/all.xml",
-            "<sitemapindex><sitemap><loc>https://prod.test/maps/one.xml</loc></sitemap><sitemap><loc>https://prod.test/maps/none.xml</loc></sitemap></sitemapindex>".to_owned(),
+            "/robots.txt",
+            "Sitemap: https://prod.test/maps/all.xml\n".to_owned(),
         ),
+        ("/maps/all.xml", index("two")),
+        ("/maps/part.xml", index("none")),
         ("/maps/one.xml", sitemap(&["https://prod.test/a/"])),
+        ("/maps/two.xml", sitemap(&["https://prod.test/b/"])),
+        (
+            "/maps/cut.xml",
+            "<urlset><url><loc>https://prod.test/a/</loc></url><url>".to_owned(),
+        ),
     ]);
     let (_dir, root) = folder(&[]);
-    let found = look(&root, &[Target::Url(url)], &[], "sitemap = true").unwrap();
-    assert_eq!(labels(&found), ["/", "/a/"]);
-    assert_eq!(found.notes.len(), 1, "{:?}", found.notes);
-    assert!(found.notes[0].contains("none.xml"), "{:?}", found.notes);
+    let find = |config: &str| look(&root, &[Target::Url(url.clone())], &[], config);
+    let found = find("sitemap = true").unwrap();
+    assert_eq!(labels(&found), ["/", "/a/", "/b/"]);
+    assert!(found.notes.is_empty(), "{:?}", found.notes);
+    for (name, reason) in [("part", "none.xml"), ("cut", "it ends inside <url>")] {
+        let error = find(&format!("sitemap = \"/maps/{name}.xml\"")).unwrap_err();
+        let shown = error.to_string();
+        assert!(shown.contains("would be left out"), "{name}: {shown}");
+        assert!(shown.contains(reason), "{name}: {shown}");
+    }
 }
 
 #[test]
@@ -322,8 +339,8 @@ fn a_sitemap_cannot_send_the_fetcher_to_another_host() {
         ("/pages.xml", sitemap(&["https://prod.test/a/"])),
     ]);
     let (_dir, root) = folder(&[]);
-    let found = look(&root, &[Target::Url(url)], &[], "sitemap = true").unwrap();
-    assert_eq!(labels(&found), ["/", "/a/"]);
+    let error = look(&root, &[Target::Url(url)], &[], "sitemap = true").unwrap_err();
+    assert!(error.to_string().contains("evil.xml"), "{error}");
     assert!(
         asked.lock().unwrap().is_empty(),
         "no request to the other host"

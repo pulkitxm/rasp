@@ -34,6 +34,7 @@ pub(crate) struct Crawl {
     pub(crate) entries: Vec<Entry>,
     pub(crate) read: Vec<String>,
     pub(crate) notes: Vec<String>,
+    pub(crate) incomplete: bool,
     more: usize,
 }
 
@@ -262,12 +263,14 @@ pub(crate) fn crawl(start: &[Url], limits: Limits, fetch: Fetch<'_>) -> Crawl {
         let document = match document {
             Ok(document) => document,
             Err(error) => {
+                found.incomplete = true;
                 found.note(format!("cannot use the sitemap {url}: {error:#}"));
                 continue;
             }
         };
         found.read.push(url.to_string());
         if let Some(broken) = &document.broken {
+            found.incomplete = true;
             found.note(format!(
                 "the sitemap {url} has {broken}; used the {} before that",
                 crate::style::plural(document.pages.len() + document.children.len(), "location")
