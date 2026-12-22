@@ -2,11 +2,8 @@ mod checks;
 mod context;
 mod directive;
 mod flow;
-<<<<<<< HEAD
 mod pages;
-=======
 mod reader;
->>>>>>> shell-syntax
 mod shell;
 mod tree;
 mod vars;
