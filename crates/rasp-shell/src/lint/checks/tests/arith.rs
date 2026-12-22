@@ -4,6 +4,7 @@ use super::cond::{constant, operator_start, source};
 use super::{Lint, Severity};
 use crate::ast::{ArithmExpr, Assign, Command, ParamExp, Word, WordPart};
 use crate::lexer::MASK;
+use crate::lint::reader::is_sum;
 use crate::lint::shell::Shell;
 use crate::lint::tree::{Id, Tree};
 use crate::lint::words::{assign_name, is_name, literal};
@@ -378,7 +379,7 @@ pub(in super::super) fn let_stop(src: &str, word: &Word) -> Option<usize> {
         [WordPart::Double(_) | WordPart::Single(_)]
     );
     let read = last_text(src, word)
-        .filter(|text| decimals(text).is_some())
+        .filter(|text| text.trim().is_empty() || is_sum(text))
         .map(|text| span(word).0 + text.len() + 1);
     read.or_else(|| quoted.then(|| span(word).1))
 }

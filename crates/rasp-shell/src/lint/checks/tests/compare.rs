@@ -396,7 +396,7 @@ fn order(lint: &mut Lint<'_, '_>, double: bool, op: &Op, x: Operand<'_>, y: Oper
     if !matches!(op.text.as_str(), "<" | ">" | "<=" | ">=") {
         return;
     }
-    let portable = lint.shell == Shell::Sh && !double;
+    let portable = lint.shell == Shell::Sh;
     let known = !portable || matches!(op.text.as_str(), "<" | ">");
     if known && (count(x.word) || count(y.word)) {
         lint.span(

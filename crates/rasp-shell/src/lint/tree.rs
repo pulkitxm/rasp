@@ -297,6 +297,11 @@ impl<'a> Tree<'a> {
             .map_or((0, 0), |entry| (entry.start, entry.stop))
     }
 
+    pub(super) fn joined(&self, stop: usize) -> usize {
+        let rest = self.src.get(stop..).unwrap_or_default();
+        stop + rest.len() - rest.trim_start_matches("\\\n").len()
+    }
+
     pub(super) fn text(&self, (start, stop): (usize, usize)) -> &'a str {
         self.src.get(start..stop).unwrap_or_default()
     }

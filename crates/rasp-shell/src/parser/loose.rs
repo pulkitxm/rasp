@@ -78,15 +78,23 @@ impl Parser<'_> {
 
     pub(super) fn loose_param(&mut self, pe: &mut ParamExp, old: u32) -> Res<()> {
         let rest = self.rest();
-        let pos = self.next_pos();
+        let mut named = self.next_pos();
+        let pos = named;
+        let inner = rest
+            .strip_prefix(['#', '!'])
+            .filter(|rest| name_end(rest) > 0);
+        if inner.is_some() {
+            named = named.add_col(1);
+        }
+        let rest = inner.unwrap_or(rest);
         let len = match name_end(rest) {
             0 => usize::from(rest.starts_with(|c| c != '$' && is_single_param(c))),
             len => len,
         };
         if let Some(name) = rest.get(..len).filter(|name| !name.is_empty()) {
             pe.param = Some(Lit {
-                pos,
-                end: pos.add_len(len),
+                pos: named,
+                end: named.add_len(len),
                 value: name.to_owned(),
             });
         }
@@ -104,7 +112,13 @@ impl Parser<'_> {
 
     fn loose_word(&mut self) -> Res<Word> {
         self.quote = quote::PARAM_EXP_EXP;
-        self.next()?;
+        if matches!(self.r, '@' | '*') {
+            self.pos = self.next_pos();
+            self.spaced = false;
+            self.advance_lit_other(self.r);
+        } else {
+            self.next()?;
+        }
         Ok(self.get_word()?.unwrap_or_default())
     }
 
@@ -130,7 +144,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn loose_negation(&mut self, stmt: &mut Stmt) -> Res<()> {
-        while self.loose && self.got_rsrv("!")?.is_some() {
+        while self.wide && self.got_rsrv("!")?.is_some() {
             stmt.negated = true;
         }
         Ok(())

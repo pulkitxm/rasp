@@ -252,8 +252,7 @@ pub(super) fn text<'a>(arg: Option<&Arg<'a>>) -> Option<&'a str> {
 }
 
 pub(super) fn joined(tree: &Tree<'_>, stop: usize) -> usize {
-    let rest = tree.src.get(stop..).unwrap_or_default();
-    stop + rest.len() - rest.trim_start_matches("\\\n").len()
+    tree.joined(stop)
 }
 
 pub(super) fn word_span(tree: &Tree<'_>, id: Id) -> (usize, usize) {

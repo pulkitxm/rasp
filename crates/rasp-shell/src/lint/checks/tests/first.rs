@@ -228,7 +228,7 @@ fn assignment(lint: &mut Lint<'_, '_>, call: Id, id: Id, word: &Word, alone: boo
     let tree = lint.tree;
     let raw = source(tree, id);
     let plain = unescape(raw, false);
-    let word_span = (start(raw, tree.span(id).0), tree.span(id).1);
+    let word_span = (start(raw, tree.span(id).0), tree.joined(tree.span(id).1));
     let bare = tree.span(call).0 == tree.span(id).0;
     if !bare && plain.starts_with('!') {
         invalid(lint, word_span);
@@ -348,7 +348,7 @@ fn literal_target(
     depth: usize,
 ) {
     let text = target.text.as_str();
-    let chunk = (word.0, target.stop);
+    let chunk = (word.0, lint.tree.joined(target.stop));
     if text.chars().all(|c| c.is_ascii_digit()) && !target.append {
         if text == "0" {
             zero(lint, chunk, Edit::head(chunk.0, 1, "BASH_ARGV0", depth));

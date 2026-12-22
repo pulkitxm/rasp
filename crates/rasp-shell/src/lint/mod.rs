@@ -76,8 +76,12 @@ struct Lint<'t, 'a> {
 
 impl Lint<'_, '_> {
     fn at(&mut self, code: u16, severity: Severity, id: Id, message: impl Into<String>) {
-        let span = self.tree.span(id);
-        self.span(code, severity, span, message);
+        let (start, stop) = self.tree.span(id);
+        let stop = match self.tree.node(id) {
+            crate::walk::Node::Word(_) => self.tree.joined(stop),
+            _ => stop,
+        };
+        self.span(code, severity, (start, stop), message);
     }
 
     fn span(

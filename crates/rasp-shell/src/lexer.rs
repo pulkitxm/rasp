@@ -248,7 +248,7 @@ impl Parser<'_> {
         self.is_plain(self.next_pos())
     }
 
-    fn is_plain(&self, pos: Pos) -> bool {
+    pub(crate) fn is_plain(&self, pos: Pos) -> bool {
         self.plain_len(pos) == Some(0)
     }
 
@@ -868,7 +868,7 @@ impl Parser<'_> {
         valid_name(inner)
     }
 
-    fn advance_lit_other(&mut self, first: char) {
+    pub(crate) fn advance_lit_other(&mut self, first: char) {
         let mut tok = Token::LitWord;
         let mut rbrace_end = None;
         let mut rbrace = Pos::NONE;

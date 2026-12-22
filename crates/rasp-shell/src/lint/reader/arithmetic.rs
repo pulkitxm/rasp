@@ -224,7 +224,7 @@ impl Reader {
         bare
     }
 
-    fn is_sum(&mut self, word: Word) -> bool {
+    pub(super) fn is_sum(&mut self, word: Word) -> bool {
         self.apart(word.start, word.stop, |reader| {
             let mut whole = false;
             _ = reader.attempt(|reader| {

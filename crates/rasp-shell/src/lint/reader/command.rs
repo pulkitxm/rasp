@@ -310,8 +310,8 @@ impl Reader {
 
     pub(super) fn pipeline(&mut self) -> Res<()> {
         let mut piped = self.peek() == Some('!');
-        self.negation()?;
         loop {
+            self.negation()?;
             self.command(piped)?;
             piped = true;
             _ = self.space();
