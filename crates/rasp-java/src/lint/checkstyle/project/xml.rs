@@ -58,12 +58,23 @@ impl Module {
                     let Some(parent) = open.last_mut() else {
                         return Some(module);
                     };
-                    parent.children.push(module);
+                    if !module.is_ignored() {
+                        parent.children.push(module);
+                    }
                 }
                 Event::Eof => return None,
                 _ => {}
             }
         }
+    }
+
+    fn is_ignored(&self) -> bool {
+        let mut severities = self
+            .properties
+            .iter()
+            .filter(|(name, _)| name == "severity");
+        let only = severities.next().filter(|_| severities.next().is_none());
+        only.is_some_and(|(_, value)| value.trim().eq_ignore_ascii_case("ignore"))
     }
 
     fn named(tag: &BytesStart<'_>) -> Option<Self> {
