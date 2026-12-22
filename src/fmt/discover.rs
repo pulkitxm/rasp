@@ -335,6 +335,12 @@ impl std::error::Error for ConfigError {}
 type Found = Result<Option<Arc<External>>, ConfigError>;
 
 fn in_helm_templates(path: &Path) -> bool {
+    if path
+        .to_str()
+        .is_some_and(|path| !path.contains("templates"))
+    {
+        return false;
+    }
     path.ancestors().skip(1).any(|dir| {
         dir.ends_with("templates")
             && dir

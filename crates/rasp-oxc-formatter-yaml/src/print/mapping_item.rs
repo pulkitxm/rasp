@@ -186,11 +186,7 @@ pub fn write_mapping_item<'a>(
             | Content::BlockFolded(_) => false,
             _ => true,
         }
-        && has_container_end_comment(
-            column_of(&f.context().source_text(), item.span.start),
-            value_node.span.end,
-            f,
-        );
+        && has_container_end_comment(item.span.start, value_node.span.end, f);
     if key_single_line
         && !key_trailing_same_line
         && !value_owns_end_comment

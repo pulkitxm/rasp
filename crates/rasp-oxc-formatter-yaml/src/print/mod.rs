@@ -159,13 +159,14 @@ pub fn write_node<'a>(node: &'a Node<'a>, f: &mut YamlFormatter<'_, 'a>) {
     let middles_bound = suppression_flush_bound(is_block_collection, content_start, f);
     if node.props.anchor.is_none() && node.props.tag.is_none() {
         flush_leading_comments(middles_bound, f);
+    } else {
+        let middles = f.context().comments().take_before(middles_bound);
+        if middles.len() > 1 {
+            write!(f, hard_line_break());
+        }
+        let pending = f.context().comments().peek().map_or(content_start, |c| c.span.start);
+        write_leading_comments(middles, pending.min(content_start), f);
     }
-    let middles = f.context().comments().take_before(middles_bound);
-    if middles.len() > 1 && (node.props.anchor.is_some() || node.props.tag.is_some()) {
-        write!(f, hard_line_break());
-    }
-    let pending = f.context().comments().peek().map_or(content_start, |c| c.span.start);
-    write_leading_comments(middles, pending.min(content_start), f);
 
     match content {
         Content::Plain(scalar) => scalar::write_plain(to_span(scalar.span), scalar.multiline, f),

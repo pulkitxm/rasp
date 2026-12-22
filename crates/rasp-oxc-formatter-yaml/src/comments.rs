@@ -10,7 +10,7 @@ use oxc_span::{GetSpan, Span};
 
 use crate::{
     context::YamlFormatContext,
-    print::{YamlFormatter, format_with},
+    print::{YamlFormatter, column_of, format_with},
 };
 
 /// A comment bridged from the parser: its span in the normalized source,
@@ -301,7 +301,7 @@ pub fn write_suppressed_node(span: Span, f: &mut YamlFormatter<'_, '_>) {
 }
 
 pub fn has_container_end_comment(
-    item_column: u32,
+    item_start: u32,
     prev_end: u32,
     f: &YamlFormatter<'_, '_>,
 ) -> bool {
@@ -313,8 +313,10 @@ pub fn has_container_end_comment(
         .peekable();
     comments.next_if(|comment| comment.own_line_column.is_none());
     comments.next().is_some_and(|comment| {
-        comment.own_line_column.is_some_and(|column| column > item_column)
-            && gap_is_trivia_only(&f.context().source_text(), prev_end, comment.span.start)
+        let source = f.context().source_text();
+        comment.own_line_column.is_some_and(|column| column > 0)
+            && gap_is_trivia_only(&source, prev_end, comment.span.start)
+            && comment.own_line_column > Some(column_of(&source, item_start))
     })
 }
 
