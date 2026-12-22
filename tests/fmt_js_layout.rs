@@ -390,3 +390,8 @@ fn line_comments_around_a_semicolon_stay_apart() {
 fn a_comment_in_a_computed_key_goes_above_the_property() {
     matches_prettier("comment-in-computed-key.js");
 }
+
+#[test]
+fn a_comment_behind_type_parameters_of_a_last_argument_stays() {
+    matches_prettier("comment-behind-type-parameters.ts");
+}

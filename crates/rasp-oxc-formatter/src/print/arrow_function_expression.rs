@@ -762,15 +762,20 @@ fn has_rest_object_or_array_parameter(params: &FormalParameters) -> bool {
         || params.items.iter().any(|param| param.pattern.is_destructuring_pattern())
 }
 
-/// Whether the type parameters of a grouped arrow may break: Prettier only prints them on one line together with parameters.
 pub fn keeps_type_parameter_lines(
     arrow: &ArrowFunctionExpression<'_>,
     comments: &Comments<'_>,
 ) -> bool {
-    arrow.type_parameters.is_some()
-        && !arrow.params.has_parameter()
+    let Some(type_parameters) = arrow.type_parameters.as_deref() else {
+        return false;
+    };
+    let signature_end = arrow
+        .return_type
+        .as_ref()
+        .map_or(arrow.params.span.end, |return_type| return_type.span.start);
+    !arrow.params.has_parameter()
         && !matches!(arrow.get_expression(), Some(Expression::ArrowFunctionExpression(_)))
-        && !comments.has_any_comment_in_range(arrow.params.span.start, arrow.params.span.end)
+        && !comments.has_any_comment_in_range(type_parameters.span.end, signature_end)
 }
 
 /// Writes the arrow function type parameters, parameters, and return type annotation.
