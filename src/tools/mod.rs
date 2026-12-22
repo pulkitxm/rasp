@@ -756,6 +756,31 @@ fn sources(files: &[PathBuf], wanted: Linter) -> Vec<PathBuf> {
         .collect()
 }
 
+fn run_fixers(root: &Path, files: &[PathBuf], online: bool) -> Result<(usize, Vec<String>)> {
+    let (mut fixed, refused) = kotlin::fix(root, &sources(files, Linter::Ktlint))?;
+    #[cfg(feature = "sql")]
+    {
+        fixed += sql::fix(root, &sources(files, Linter::Sqruff))?;
+    }
+    let crates = sources(files, Linter::Clippy);
+    if !crates.is_empty() {
+        fixed += rust::fix(root, &crates, online)?;
+    }
+    let fixers: [(Linter, Fixer); 4] = [
+        (Linter::Swiftlint, swift::fix),
+        (Linter::Dart, dart::fix),
+        (Linter::Mago, php::fix),
+        (Linter::Rubocop, ruby::fix),
+    ];
+    for (fixer, run) in fixers {
+        let matching = sources(files, fixer);
+        if !matching.is_empty() {
+            fixed += run(root, &matching)?;
+        }
+    }
+    Ok((fixed, refused))
+}
+
 pub(crate) fn lint(
     root: &Path,
     config: &Config,
@@ -766,31 +791,9 @@ pub(crate) fn lint(
     let started = Instant::now();
     let plan = Plan::new(config, &[])?;
     let mut outcome = Outcome::default();
-    #[cfg(feature = "sql")]
-    if fix {
-        outcome.files_fixed += sql::fix(root, &sources(files, Linter::Sqruff))?;
-    }
     let mut refused = Vec::new();
     if fix {
-        let (fixed, failed) = kotlin::fix(root, &sources(files, Linter::Ktlint))?;
-        outcome.files_fixed += fixed;
-        refused = failed;
-        let crates = sources(files, Linter::Clippy);
-        if !crates.is_empty() {
-            outcome.files_fixed += rust::fix(root, &crates, options.online)?;
-        }
-        let fixers: [(Linter, Fixer); 4] = [
-            (Linter::Swiftlint, swift::fix),
-            (Linter::Dart, dart::fix),
-            (Linter::Mago, php::fix),
-            (Linter::Rubocop, ruby::fix),
-        ];
-        for (fixer, run) in fixers {
-            let matching = sources(files, fixer);
-            if !matching.is_empty() {
-                outcome.files_fixed += run(root, &matching)?;
-            }
-        }
+        (outcome.files_fixed, refused) = run_fixers(root, files, options.online)?;
     }
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),
