@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<ruleset name="p" xmlns="http://pmd.sourceforge.net/ruleset/2.0.0">
+<description>x</description>
+<rule ref="category/java/bestpractices.xml/UnnecessaryWarningSuppression"></rule>
+<rule ref="category/java/bestpractices.xml/SystemPrintln"></rule>
+<rule ref="category/java/bestpractices.xml/UnusedLocalVariable"></rule>
+<rule ref="category/java/bestpractices.xml/UnusedPrivateField"></rule>
+<rule ref="category/java/bestpractices.xml/UnusedPrivateMethod"></rule>
+<rule ref="category/java/bestpractices.xml/UnusedAssignment"></rule>
+<rule ref="category/java/bestpractices.xml/UseVarargs"></rule>
+<rule ref="category/java/bestpractices.xml/TypeNameMismatch"></rule>
+<rule ref="category/java/errorprone.xml/ImplicitSwitchFallThrough"></rule>
+<rule ref="category/java/codestyle.xml/UnnecessaryImport"></rule>
+</ruleset>

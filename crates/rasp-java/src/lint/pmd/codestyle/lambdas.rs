@@ -1,13 +1,38 @@
 use super::super::printing::print;
+use super::super::project::Check;
 use super::super::report::{Kind, report};
 use super::super::tree;
-use super::super::types::{Sig, access};
+use super::super::types::{NameKind, Sig, access};
 use super::super::{File, Violation};
 use crate::ast::{Data, Id};
+use crate::lint::checkstyle::project::Options;
 
 const RULE: Kind = ("LambdaCanBeMethodReference", 3);
 
+#[derive(Clone, Copy)]
+struct Ignored {
+    may_npe: bool,
+    is_method: bool,
+}
+
+const DEFAULT: Ignored = Ignored {
+    may_npe: false,
+    is_method: true,
+};
+
 pub fn method_references(file: &File<'_>, found: &mut Vec<Violation>) {
+    replaceable(file, DEFAULT, found);
+}
+
+pub fn reference_candidates(options: &mut Options<'_>) -> Check {
+    let ignored = Ignored {
+        may_npe: options.flag("ignoreIfMayNPE", false),
+        is_method: options.flag("ignoreIfReceiverIsMethod", true),
+    };
+    Box::new(move |file, found| replaceable(file, ignored, found))
+}
+
+fn replaceable(file: &File<'_>, ignored: Ignored, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {
         let Data::Lambda { params, body } = &node.data else {
             continue;
@@ -21,7 +46,7 @@ pub fn method_references(file: &File<'_>, found: &mut Vec<Violation>) {
         if matches!(name, "this" | "super")
             || params.iter().any(|param| is_annotated(file, *param))
             || !passes_on(file, params, receiver, args)
-            || !is_movable(file, receiver)
+            || !is_movable(file, receiver, ignored, params.len() == args.len())
         {
             continue;
         }
@@ -82,7 +107,7 @@ fn passes_on(file: &File<'_>, params: &[Id], receiver: Option<Id>, args: &[Id]) 
             .all(|(arg, param)| is_reference(*arg, *param))
 }
 
-fn is_movable(file: &File<'_>, receiver: Option<Id>) -> bool {
+fn is_movable(file: &File<'_>, receiver: Option<Id>, ignored: Ignored, may_npe: bool) -> bool {
     let Some(receiver) = receiver else {
         return true;
     };
@@ -90,11 +115,32 @@ fn is_movable(file: &File<'_>, receiver: Option<Id>) -> bool {
     while let Data::TypeCast { expr, .. } = file.data(receiver) {
         receiver = tree::strip(file, *expr);
     }
-    !matches!(file.data(receiver), Data::MethodInvocation { .. })
-        && !tree::descendants(file, receiver, false)
-            .into_iter()
-            .chain([receiver])
-            .any(|id| matches!(file.data(id), Data::NewClass { .. }))
+    let creates = tree::descendants(file, receiver, false)
+        .into_iter()
+        .chain([receiver])
+        .any(|id| matches!(file.data(id), Data::NewClass { .. }));
+    if creates {
+        return false;
+    }
+    let is_method = matches!(file.data(receiver), Data::MethodInvocation { .. });
+    is_safe(file, receiver) || !(ignored.is_method && is_method) && !(ignored.may_npe && may_npe)
+}
+
+fn is_safe(file: &File<'_>, receiver: Id) -> bool {
+    match file.data(receiver) {
+        Data::Identifier {
+            name: "this" | "super",
+        }
+        | Data::MemberSelect {
+            name: "this" | "super" | "class",
+            ..
+        }
+        | Data::Literal { .. } => true,
+        Data::Identifier { .. } | Data::MemberSelect { .. } => {
+            file.types().name_kind(receiver) == NameKind::Type
+        }
+        _ => false,
+    }
 }
 
 fn left_side(

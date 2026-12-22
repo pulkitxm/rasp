@@ -32,7 +32,9 @@ pub fn report_unused(file: &File<'_>, used: &Used, priority: u8, found: &mut Vec
         }
         let parts = parts(file, id);
         let is_idle = |value: Id, warning: &str| {
-            !used.parts.contains(&value) && is_for_pmd(file, id, warning)
+            !used.parts.contains(&value)
+                && !file.hiding.borrow().contains(&value)
+                && is_for_pmd(file, id, warning)
         };
         let idle: Vec<_> = parts
             .iter()

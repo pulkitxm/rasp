@@ -1,8 +1,10 @@
 use super::report::{Span, end_place, place};
 use super::typing::is_exactly;
-use super::{File, Violation, literal, tree};
+use super::{File, Violation, comments, literal, tree};
 use crate::ast::{BinaryOp, Data, Id, LiteralKind};
+use std::cell::RefCell;
 use std::collections::BTreeSet;
+use std::rc::Rc;
 
 mod unnecessary;
 
@@ -17,6 +19,7 @@ const UNUSED: [&str; 6] = [
     "SingularField",
 ];
 
+const ANCHORED: [&str; 3] = ["CommentContent", "CommentSize", "ExcessiveImports"];
 const SERIAL: [&str; 3] = [
     "BeanMembersShouldSerialize",
     "NonSerializableClass",
@@ -78,7 +81,9 @@ fn hide(file: &File<'_>, found: &mut Vec<Violation>) -> Used {
         let at = violation.start;
         let is_outside = violation.rule == "DanglingJavadoc"
             && !tops.iter().any(|(start, end)| *start <= at && at < *end);
-        let part = if is_outside {
+        let part = if ANCHORED.contains(&violation.rule) {
+            None
+        } else if is_outside {
             suppressing(&unit, violation.rule)
         } else {
             let last = regions.partition_point(|region| region.start <= at);
@@ -125,6 +130,67 @@ fn specificity(warning: &str) -> u8 {
     }
 }
 
+#[derive(Default)]
+pub struct Anchors {
+    regions: Vec<(u32, u32, Vec<Parts>)>,
+    unit: Vec<Parts>,
+    tops: Vec<(u32, u32)>,
+    hiding: Rc<RefCell<BTreeSet<Id>>>,
+}
+
+impl Anchors {
+    pub fn new(file: &File<'_>) -> Self {
+        let mut anchors = Self {
+            hiding: Rc::clone(&file.hiding),
+            ..Self::default()
+        };
+        if !file.source.contains(ANNOTATION) {
+            return anchors;
+        }
+        let docs = comments::javadocs(file);
+        let start_of = |id: Id| {
+            let start = file.ast[id].start;
+            let doc = comments::owned_index(file, &docs, start).and_then(|index| docs.get(index));
+            doc.map_or(start, |doc| doc.start)
+        };
+        file.data(file.root)
+            .children(&mut |child| anchors.tops.push((start_of(child), file.ast[child].end)));
+        let mut before = 0;
+        for (id, is_top, listed) in declarations(file) {
+            let end = file.ast[id].end;
+            let start = if is_top { before } else { start_of(id) };
+            if is_top {
+                before = end;
+                anchors.unit.extend(suppressions(file, listed));
+            }
+            let annotations = suppressions(file, listed);
+            if !annotations.is_empty() {
+                anchors.regions.push((start, end, annotations));
+            }
+        }
+        anchors
+    }
+
+    pub fn hides_unit(&self, rule: &str) -> bool {
+        self.noted(suppressing(&self.unit, rule))
+    }
+
+    pub fn hides(&self, rule: &str, at: u32) -> bool {
+        let holds = |start: u32, end: u32| start <= at && at < end;
+        if !self.tops.iter().any(|(start, end)| holds(*start, *end)) {
+            return self.hides_unit(rule);
+        }
+        let around = self.regions.iter().rev();
+        let mut around = around.filter(|(start, end, _)| holds(*start, *end));
+        self.noted(around.find_map(|(_, _, annotations)| suppressing(annotations, rule)))
+    }
+
+    fn noted(&self, part: Option<Id>) -> bool {
+        self.hiding.borrow_mut().extend(part);
+        part.is_some()
+    }
+}
+
 fn marked(file: &File<'_>) -> BTreeSet<u32> {
     markers(file).map(|(start, _)| file.line(start)).collect()
 }
@@ -156,19 +222,23 @@ fn top_level(file: &File<'_>) -> Vec<(Place, Place)> {
     all
 }
 
+fn declarations<'f>(file: &'f File<'_>) -> impl Iterator<Item = (Id, bool, &'f [Id])> + 'f {
+    file.nodes().filter_map(|(id, node)| match &node.data {
+        Data::Package { annotations, .. } | Data::Module { annotations, .. } => {
+            Some((id, true, annotations.as_slice()))
+        }
+        Data::Class(_) => Some((id, tree::is_top_level(file, id), declared(file, id))),
+        Data::Method(_) | Data::Variable(_) => Some((id, false, declared(file, id))),
+        _ => None,
+    })
+}
+
 fn regions(file: &File<'_>) -> (Vec<Region>, Vec<Parts>) {
     let mut regions = Vec::new();
     let mut unit = Vec::new();
     let mut before = 0;
-    for (id, node) in file.nodes() {
-        let (listed, is_top): (&[Id], bool) = match &node.data {
-            Data::Package { annotations, .. } | Data::Module { annotations, .. } => {
-                (annotations, true)
-            }
-            Data::Class(_) => (declared(file, id), tree::is_top_level(file, id)),
-            Data::Method(_) | Data::Variable(_) => (declared(file, id), false),
-            _ => continue,
-        };
+    for (id, is_top, listed) in declarations(file) {
+        let node = &file.ast[id];
         let annotations = suppressions(file, listed);
         let mut start = node.start;
         if is_top {

@@ -1,9 +1,11 @@
+use super::super::project::Check;
 use super::super::report::{Kind, report};
 use super::super::tree;
 use super::super::types::{ClassId, FieldId, NameKind, Scope, Variable, access};
 use super::super::{File, Violation};
 use super::imports::{dotted, is_in_module};
 use crate::ast::{Data, Flags, Id};
+use crate::lint::checkstyle::project::Options;
 
 const RULE: Kind = ("UnnecessaryFullyQualifiedName", 4);
 
@@ -15,7 +17,30 @@ struct Segment<'s> {
     is_plain: bool,
 }
 
+#[derive(Clone, Copy)]
+struct Members {
+    methods: bool,
+    fields: bool,
+}
+
+const ALL: Members = Members {
+    methods: true,
+    fields: true,
+};
+
 pub fn unnecessary(file: &File<'_>, found: &mut Vec<Violation>) {
+    removable(file, ALL, found);
+}
+
+pub fn unnecessary_qualifiers(options: &mut Options<'_>) -> Check {
+    let members = Members {
+        methods: options.flag("reportStaticMethods", true),
+        fields: options.flag("reportStaticFields", true),
+    };
+    Box::new(move |file, found| removable(file, members, found))
+}
+
+fn removable(file: &File<'_>, members: Members, found: &mut Vec<Violation>) {
     let types = file.types();
     for (id, node) in file.nodes() {
         let is_package_qualified = match node.data {
@@ -48,7 +73,7 @@ pub fn unnecessary(file: &File<'_>, found: &mut Vec<Violation>) {
             reason = Some(wider);
             next = outer;
         }
-        let member = member_in_scope(file, &next);
+        let member = member_in_scope(file, &next, members);
         let (name, reason) = match (member, reason) {
             (Some((name, reason)), _) => {
                 if !qualifier.is_empty() {
@@ -173,7 +198,11 @@ fn is_declared_beside(file: &File<'_>, id: Id, name: &str) -> bool {
     false
 }
 
-fn member_in_scope(file: &File<'_>, segment: &Segment<'_>) -> Option<(String, Option<Scope>)> {
+fn member_in_scope(
+    file: &File<'_>,
+    segment: &Segment<'_>,
+    members: Members,
+) -> Option<(String, Option<Scope>)> {
     let access = file.parent(segment.whole)?;
     let Data::MemberSelect { name, .. } = *file.data(access) else {
         return None;
@@ -187,7 +216,7 @@ fn member_in_scope(file: &File<'_>, segment: &Segment<'_>) -> Option<(String, Op
             file.data(call),
             Data::MethodInvocation { type_args, .. } if !type_args.is_empty()
         );
-        if has_type_args {
+        if has_type_args || !members.methods {
             return None;
         }
         let near = types.methods_in_scope(call, name);
@@ -201,7 +230,10 @@ fn member_in_scope(file: &File<'_>, segment: &Segment<'_>) -> Option<(String, Op
             .all(|method| types.method(method.sym).owner == owner);
         return is_same.then(|| (shown(file, segment, owner, name), None));
     }
-    if matches!(name, "this" | "super" | "class") || types.name_kind(access) == NameKind::Type {
+    if !members.fields
+        || matches!(name, "this" | "super" | "class")
+        || types.name_kind(access) == NameKind::Type
+    {
         return None;
     }
     let Some(Variable::Field { field, .. }) = types.reference(access) else {

@@ -172,6 +172,14 @@ impl<'s> Engine<'_, 's> {
     }
 
     pub fn is_a(&mut self, ty: Ty, name: &str) -> bool {
+        self.is_a_known(ty, name, false)
+    }
+
+    pub fn is_declared_a(&mut self, ty: Ty, name: &str) -> bool {
+        self.is_a_known(ty, name, true)
+    }
+
+    fn is_a_known(&mut self, ty: Ty, name: &str, allows_own: bool) -> bool {
         if self.is_named(ty, name) {
             return true;
         }
@@ -200,7 +208,7 @@ impl<'s> Engine<'_, 's> {
             matches!(class.origin, Origin::Source(_))
                 && table::find(&class.binary.replace('.', "/")).is_none()
         });
-        !is_only_here && self.is_kind_of(wanted, ty, 0)
+        (allows_own || !is_only_here) && self.is_kind_of(wanted, ty, 0)
     }
 
     pub fn is_kind_of_class(&mut self, ty: Ty, name: &str) -> bool {
