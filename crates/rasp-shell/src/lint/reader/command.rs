@@ -269,6 +269,7 @@ impl Reader {
                 _ = self.space();
                 if self.peek() == Some(';') && self.look(1) != Some(';') {
                     self.note_at(1045, self.at);
+                    self.blank(self.at, self.at + 1);
                     self.at += 1;
                 } else {
                     self.at = after;
@@ -837,14 +838,14 @@ impl Reader {
         if self.sees("((") {
             self.note_at(1116, start);
         }
-        let before = self.slice(0, start).iter();
-        let signs = before.rev().take_while(|c| matches!(c, '=' | '+')).count();
-        let named = self.slice(0, start - signs).iter();
-        let length = named.rev().take_while(|c| is_name(**c)).count();
-        let name: String = self
-            .slice(start - signs - length, start - signs)
+        let before = self.slice(0, start);
+        let stop = before.iter().rposition(|c| !matches!(c, '=' | '+'));
+        let named = before.get(..=stop.unwrap_or(0)).unwrap_or_default();
+        let from = named
             .iter()
-            .collect();
+            .rposition(|c| !is_name(*c))
+            .map_or(0, |at| at + 1);
+        let name: String = named.iter().skip(from).collect();
         self.within(start, |reader| {
             reader.at += 1;
             loop {

@@ -93,6 +93,12 @@ impl Reader {
         self.repairs.plain.push(self.offset(start));
     }
 
+    pub(super) fn join_test(&mut self, start: usize, all: bool) {
+        self.repairs.force();
+        self.fill(start, start + 1, '-');
+        self.fill(start + 1, start + 2, if all { 'a' } else { 'o' });
+    }
+
     pub(super) fn fill(&mut self, start: usize, stop: usize, fill: char) {
         let edit = (self.offset(start), self.offset(stop), fill);
         self.repairs.edits.push(edit);

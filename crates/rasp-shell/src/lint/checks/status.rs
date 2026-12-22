@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use super::super::tree::{Id, Tree};
 use super::super::words::literal;
 use super::commands::{Arg, Cmd, only_param, options, simple_name, stmt_span};
@@ -186,7 +184,7 @@ pub(super) fn has_option(tree: &Tree<'_>, option: &str) -> bool {
     })
 }
 
-pub(super) fn fallback(lint: &mut Lint<'_, '_>, id: Id, split: &HashSet<usize>) {
+pub(super) fn fallback(lint: &mut Lint<'_, '_>, id: Id) {
     let tree = lint.tree;
     let Node::Command(Command::Binary(binary)) = tree.node(id) else {
         return;
@@ -198,9 +196,6 @@ pub(super) fn fallback(lint: &mut Lint<'_, '_>, id: Id, split: &HashSet<usize>) 
         return;
     }
     let start = inner.op_pos.offset() as usize;
-    if split.contains(&start) {
-        return;
-    }
     lint.span(
         2015,
         Severity::Info,

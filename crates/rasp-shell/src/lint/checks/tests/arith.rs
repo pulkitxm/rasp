@@ -348,24 +348,39 @@ fn logical(
 }
 
 fn fractions(lint: &mut Lint<'_, '_>, word: &Word) {
-    let (start, stop) = (word.pos().offset() as usize, word.end().offset() as usize);
-    let src = lint.tree.src;
-    let after = src
-        .get(stop..)
-        .and_then(|rest| rest.lines().next())
-        .unwrap_or_default();
-    let commented = after.trim_start_matches([' ', '\t']).starts_with('#');
-    let stop = if commented { stop + after.len() } else { stop };
-    let text = src.get(start..stop).unwrap_or_default();
-    let inner = ['"', '\'']
-        .iter()
-        .find_map(|quote| text.strip_prefix(*quote)?.strip_suffix(*quote));
-    let Some(inner) = inner else {
-        return;
-    };
-    for (from, to) in decimals(inner).unwrap_or_default() {
+    let (start, _) = span(word);
+    for (from, to) in last_text(lint.tree.src, word)
+        .and_then(decimals)
+        .unwrap_or_default()
+    {
         whole_only(lint, (start + 1 + from, start + 1 + to));
     }
+}
+
+fn span(word: &Word) -> (usize, usize) {
+    (word.pos().offset() as usize, word.end().offset() as usize)
+}
+
+fn last_text<'a>(src: &'a str, word: &Word) -> Option<&'a str> {
+    let (start, stop) = span(word);
+    let after = src.get(stop..)?.lines().next().unwrap_or_default();
+    let commented = after.trim_start_matches([' ', '\t']).starts_with('#');
+    let stop = if commented { stop + after.len() } else { stop };
+    let text = src.get(start..stop)?;
+    ['"', '\'']
+        .iter()
+        .find_map(|quote| text.strip_prefix(*quote)?.strip_suffix(*quote))
+}
+
+pub(in super::super) fn let_stop(src: &str, word: &Word) -> Option<usize> {
+    let quoted = matches!(
+        word.parts.as_slice(),
+        [WordPart::Double(_) | WordPart::Single(_)]
+    );
+    let read = last_text(src, word)
+        .filter(|text| decimals(text).is_some())
+        .map(|text| span(word).0 + text.len() + 1);
+    read.or_else(|| quoted.then(|| span(word).1))
 }
 
 fn decimals(text: &str) -> Option<Vec<(usize, usize)>> {
@@ -376,12 +391,15 @@ fn decimals(text: &str) -> Option<Vec<(usize, usize)>> {
     while let Some(rest) = text.get(at..)
         && let Some(c) = rest.chars().next()
     {
-        let len = token(rest);
+        let len = token(rest)?;
         let number = rest.get(..len)?;
         if len > 0 && operand && before.is_whitespace() {
             return None;
         }
-        if number.matches(['"', '\'']).count() % 2 == 1 {
+        let named = c.is_ascii_alphabetic() || c == '_';
+        if named && !matches!(before, '$' | '{' | '}') && number.contains(['"', '\'', '.'])
+            || number.matches('`').count() % 2 == 1
+        {
             return None;
         }
         if c.is_ascii_digit()
@@ -406,7 +424,7 @@ fn decimals(text: &str) -> Option<Vec<(usize, usize)>> {
     Some(found)
 }
 
-fn token(text: &str) -> usize {
+fn token(text: &str) -> Option<usize> {
     let mut quote = None;
     for (at, c) in text.char_indices() {
         match quote {
@@ -414,8 +432,8 @@ fn token(text: &str) -> usize {
             Some(_) => {}
             None if matches!(c, '"' | '\'') => quote = Some(c),
             None if c.is_ascii_alphanumeric() || matches!(c, '.' | '_') => {}
-            None => return at,
+            None => return Some(at),
         }
     }
-    text.len()
+    quote.is_none().then_some(text.len())
 }

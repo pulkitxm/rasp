@@ -180,12 +180,30 @@ impl Reader {
             }
             Err(_) if !matches!(self.slice(start, stop), ['*' | '@' | '-']) => {
                 self.repairs.force();
-                self.mask_bare(start, stop);
+                self.mask_with(start, stop, MASK);
                 Ok(())
             }
             _ => {
                 self.mask_index(start, stop);
                 Ok(())
+            }
+        }
+    }
+
+    pub(super) fn expanded_key(&mut self, start: usize, stop: usize) {
+        let whole = self.slice(start, stop);
+        if !matches!(whole, [] | ['*' | '@' | '-']) && !self.is_sum(Word { start, stop }) {
+            self.repairs.force();
+            let bare = self.bare(start, stop);
+            for at in &bare {
+                let named =
+                    !bare.contains(&(at - 1)) && is_name(self.char_at(at - 1).unwrap_or(' '));
+                let fill = match self.char_at(*at) {
+                    Some('\n') => continue,
+                    Some(c) if named && at + 1 < stop && !is_name(c) => '+',
+                    _ => '0',
+                };
+                self.fill(*at, at + 1, fill);
             }
         }
     }

@@ -459,3 +459,953 @@ x=$1 readonly x; x=$1 declare -r z; a $x
 ---
 2034 2:34-2:35 warning
 2086 2:39-2:41 info
+
+=== array keys 1|case.sh|all
+#!/bin/bash
+a[$c]; b $x
+---
+2211 2:1-2:6 warning
+2288 2:1-2:6 warning
+2154 2:3-2:5 warning
+2086 2:3-2:5 info
+2154 2:10-2:12 warning
+2086 2:10-2:12 info
+=== array keys 2|case.sh|all
+#!/bin/bash
+a[b $c]=1; b $x
+---
+2034 2:1-2:8 warning
+2154 2:3-2:4 warning
+2154 2:14-2:16 warning
+2086 2:14-2:16 info
+=== array keys 3|case.sh|all
+#!/bin/bash
+a[1][$c]=2; b $x
+---
+2034 2:1-2:9 warning
+2154 2:6-2:8 warning
+2180 2:6-2:8 warning
+2004 2:6-2:8 style
+2154 2:15-2:17 warning
+2086 2:15-2:17 info
+=== array keys 4|case.sh|all
+#!/bin/bash
+a[b][$c]d; b $x
+---
+2211 2:1-2:10 warning
+2154 2:6-2:8 warning
+2086 2:6-2:8 info
+2154 2:14-2:16 warning
+2086 2:14-2:16 info
+=== array keys 5|case.sh|all
+#!/bin/bash
+a[$c][b]; b $x
+---
+2211 2:1-2:9 warning
+2154 2:3-2:5 warning
+2086 2:3-2:5 info
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+=== array keys 6|case.sh|all
+#!/bin/bash
+a[$(c "]")]=1; b[${c[1]}]=2; d["$e"]+=1; f['g h']=2; h[i[1]]=3; j[$((1+(2)))]=1; b $x
+---
+2034 2:1-2:12 warning
+2034 2:16-2:26 warning
+2154 2:18-2:25 warning
+2004 2:18-2:25 style
+2324 2:30-2:37 warning
+2154 2:33-2:35 warning
+2034 2:42-2:50 warning
+2034 2:54-2:61 warning
+2154 2:56-2:60 warning
+2034 2:65-2:78 warning
+2321 2:67-2:77 style
+2154 2:84-2:86 warning
+2086 2:84-2:86 info
+=== array keys 7|case.sh|all
+#!/bin/bash
+a[$c]d=1; b $x
+---
+2276 2:1-2:9 error
+2211 2:1-2:9 warning
+2154 2:3-2:5 warning
+2086 2:3-2:5 info
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+=== array keys 8|case.sh|all
+#!/bin/bash
+a[b c] d; b $x
+---
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+=== array keys 9|case.sh|all
+#!/bin/bash
+a[$c d; b $x
+---
+2154 2:3-2:5 warning
+2086 2:3-2:5 info
+2154 2:11-2:13 warning
+2086 2:11-2:13 info
+=== array keys 10|case.sh|all
+#!/bin/bash
+a["b]=1; b $x"]; b $x
+---
+2211 2:1-2:16 warning
+2288 2:1-2:16 warning
+2154 2:12-2:14 warning
+2086 2:20-2:22 info
+=== array keys 11|case.sh|all
+#!/bin/bash
+a[$c]=(1 2); b $x
+---
+2034 2:1-2:6 warning
+2154 2:3-2:5 warning
+2004 2:3-2:5 style
+2154 2:16-2:18 warning
+2086 2:16-2:18 info
+=== array keys 12|case.sh|all
+#!/bin/bash
+[$c]; a[]=1; b $x
+---
+1035 2:1-2:2 error
+1073 2:1-2:1 error
+1020 2:5-2:5 error
+1072 2:5-2:5 error
+=== array keys 14|case.sh|all
+#!/bin/bash
+a[`b`]=2; a[`b`]; b $x
+---
+2034 2:1-2:7 warning
+2006 2:3-2:6 style
+2211 2:11-2:17 warning
+2288 2:11-2:17 warning
+2046 2:13-2:16 warning
+2006 2:13-2:16 style
+2154 2:21-2:23 warning
+2086 2:21-2:23 info
+=== array keys 15|case.sh|all
+#!/bin/bash
+a[$c d]=1; b $x
+---
+2034 2:1-2:8 warning
+2154 2:3-2:5 warning
+2004 2:3-2:5 style
+2154 2:14-2:16 warning
+2086 2:14-2:16 info
+=== array keys 16|case.sh|all
+#!/bin/bash
+a[1 $c]=1; b $x
+---
+2034 2:1-2:8 warning
+2154 2:14-2:16 warning
+2086 2:14-2:16 info
+=== array keys 17|case.sh|all
+#!/bin/bash
+a[foo bar]=1; b $x
+---
+2034 2:1-2:11 warning
+2154 2:3-2:6 warning
+2154 2:17-2:19 warning
+2086 2:17-2:19 info
+=== array keys 18|case.sh|all
+#!/bin/bash
+declare -A a; a[foo bar]=1; a[$c d]=2; b $x
+---
+2034 2:29-2:36 warning
+2154 2:31-2:33 warning
+2154 2:42-2:44 warning
+2086 2:42-2:44 info
+=== array keys 19|case.sh|all
+#!/bin/bash
+a[b+c d]=1; b $x
+---
+2034 2:1-2:9 warning
+2154 2:3-2:4 warning
+2154 2:5-2:6 warning
+2154 2:15-2:17 warning
+2086 2:15-2:17 info
+=== array keys 20|case.sh|all
+#!/bin/bash
+a["$c" d]=1; b $x
+---
+2034 2:1-2:10 warning
+2154 2:4-2:6 warning
+2154 2:16-2:18 warning
+2086 2:16-2:18 info
+=== array keys 21|case.sh|all
+#!/bin/bash
+a[b "$c"]=1; b $x
+---
+2034 2:1-2:10 warning
+2154 2:3-2:4 warning
+2154 2:16-2:18 warning
+2086 2:16-2:18 info
+=== array keys 22|case.sh|all
+#!/bin/bash
+a[$c $d]+=1; b $x
+---
+2324 2:1-2:9 warning
+2154 2:3-2:5 warning
+2004 2:3-2:5 style
+2154 2:16-2:18 warning
+2086 2:16-2:18 info
+=== array keys 23|case.sh|all
+#!/bin/bash
+a[b.c $d]=1; b $x
+---
+2034 2:1-2:10 warning
+2154 2:3-2:4 warning
+2154 2:16-2:18 warning
+2086 2:16-2:18 info
+=== array keys 24|case.sh|all
+#!/bin/bash
+a[/$d]=1; a[b/$d/]=1; a[b/$d/c]=1; b $x
+---
+1073 2:13-2:13 error
+1072 2:18-2:18 error
+=== array keys 25|case.sh|all
+#!/bin/bash
+a[b,c]=1; a[b,$c]=2; a[b:$c]=2; a[b;$c]=2; b $x
+---
+2154 2:3-2:4 warning
+2154 2:5-2:6 warning
+2004 2:15-2:17 style
+2034 2:33-2:40 warning
+2154 2:46-2:48 warning
+2086 2:46-2:48 info
+=== array keys 26|case.sh|all
+#!/bin/bash
+a[b$c]=1; a[$b$c]=1; a[${b}c]=1; a[$b.$c]=1; a[$b:$c]=1; a[$b-$c]=1; a[b.$c]=1; b $x
+---
+2154 2:3-2:4 warning
+2154 2:15-2:17 warning
+2004 2:48-2:50 style
+2004 2:60-2:62 style
+2004 2:63-2:65 style
+2034 2:70-2:77 warning
+2154 2:83-2:85 warning
+2086 2:83-2:85 info
+=== array keys 27|case.sh|all
+#!/bin/bash
+echo ${a[b$c]} ${a[$b$c]} ${a[${b}c]} ${a[$b.$c]} ${a[$b:$c]} ${a[$b-$c]} ${a[b.$c]} ${a[b $c]}
+---
+2154 2:6-2:15 warning
+2086 2:6-2:15 info
+2086 2:16-2:26 info
+2086 2:27-2:38 info
+2086 2:39-2:50 info
+2086 2:51-2:62 info
+2086 2:63-2:74 info
+2086 2:75-2:85 info
+2086 2:86-2:96 info
+=== array keys 28|case.sh|all
+#!/bin/bash
+declare -A a; a[b$c]=1; a[$b$c]=1; a[${b}c]=1; a[$b.$c]=1; a[$b:$c]=1; a[$b-$c]=1; a[b.$c]=1; b $x
+---
+2154 2:18-2:20 warning
+2154 2:27-2:29 warning
+2034 2:84-2:91 warning
+2154 2:97-2:99 warning
+2086 2:97-2:99 info
+=== array keys 29|case.sh|all
+#!/bin/bash
+a=([b c]=1 [$b.$c]=2 [$d e]=3); b $x
+---
+2034 2:1-2:2 warning
+2154 2:5-2:6 warning
+2154 2:16-2:18 warning
+2154 2:23-2:25 warning
+2004 2:23-2:25 style
+2154 2:35-2:37 warning
+2086 2:35-2:37 info
+=== array keys 30|case.sh|all
+#!/bin/bash
+a[b == c]=1; a[b = c]=1; a[b ? c : d]=1; a[b?c]=2; b $x
+---
+1073 2:44-2:44 error
+1072 2:47-2:47 error
+=== array keys 31|case.sh|all
+#!/bin/bash
+a[é]=1; a[b-]=1; a[-b]=1; a[-]=1; a[b--]=1; a[@]=1; a[*]=1; a[#]=1; b $x
+---
+1073 2:11-2:11 error
+1072 2:13-2:13 error
+=== array keys 32|case.sh|all
+#!/bin/bash
+a[b-]=1
+---
+1073 2:3-2:3 error
+1072 2:5-2:5 error
+=== array keys 33|case.sh|all
+#!/bin/bash
+a[-b]=1
+---
+2034 2:1-2:6 warning
+2154 2:4-2:5 warning
+=== array keys 34|case.sh|all
+#!/bin/bash
+a[-]=1
+---
+1073 2:3-2:3 error
+1072 2:4-2:4 error
+=== array keys 35|case.sh|all
+#!/bin/bash
+a[b--]=1
+---
+2034 2:1-2:7 warning
+=== array keys 36|case.sh|all
+#!/bin/bash
+a[@]=1
+---
+2034 2:1-2:5 warning
+=== array keys 37|case.sh|all
+#!/bin/bash
+a[#]=1
+---
+2034 2:1-2:5 warning
+=== array keys 38|case.sh|all
+#!/bin/bash
+a[b?c]=1
+---
+1073 2:3-2:3 error
+1072 2:6-2:6 error
+=== array keys 39|case.sh|all
+#!/bin/bash
+a[b ? c]=1
+---
+1073 2:3-2:3 error
+1072 2:8-2:8 error
+=== array keys 40|case.sh|all
+#!/bin/bash
+a[b+]=1
+---
+1073 2:3-2:3 error
+1072 2:5-2:5 error
+=== array keys 41|case.sh|all
+#!/bin/bash
+a[+]=1
+---
+1073 2:3-2:3 error
+1072 2:4-2:4 error
+=== array keys 42|case.sh|all
+#!/bin/bash
+a[b/$d/]=1
+---
+1073 2:3-2:3 error
+1072 2:8-2:8 error
+=== array keys 43|case.sh|all
+#!/bin/bash
+a[b*]=1
+---
+1073 2:3-2:3 error
+1072 2:5-2:5 error
+=== array keys 44|case.sh|all
+#!/bin/bash
+a[*]=1
+---
+2034 2:1-2:5 warning
+=== array keys 45|case.sh|all
+#!/bin/bash
+a[b,]=1
+---
+1073 2:3-2:3 error
+1072 2:5-2:5 error
+=== array keys 46|case.sh|all
+#!/bin/bash
+a[b=]=1
+---
+1073 2:3-2:3 error
+1072 2:5-2:5 error
+=== array keys 47|case.sh|all
+#!/bin/bash
+a[b(]=1
+---
+2034 2:1-2:6 warning
+2154 2:3-2:4 warning
+=== array keys 48|case.sh|all
+#!/bin/bash
+a[(b]=1
+---
+1073 2:3-2:3 error
+1072 2:5-2:5 error
+=== array keys 49|case.sh|all
+#!/bin/bash
+a[(b)]=1
+---
+2034 2:1-2:7 warning
+2323 2:3-2:6 style
+2154 2:4-2:5 warning
+=== array keys 50|case.sh|all
+#!/bin/bash
+a[!b]=1
+---
+2034 2:1-2:6 warning
+2154 2:4-2:5 warning
+=== array keys 51|case.sh|all
+#!/bin/bash
+a[!]=1
+---
+1073 2:3-2:3 error
+1072 2:4-2:4 error
+=== array keys 52|case.sh|all
+#!/bin/bash
+a[]=1
+---
+2034 2:1-2:4 warning
+=== array keys 53|case.sh|all
+#!/bin/bash
+a[ ]=1
+---
+2034 2:1-2:5 warning
+=== array keys 54|case.sh|all
+#!/bin/bash
+a[ b ]=1
+---
+2034 2:1-2:7 warning
+2154 2:4-2:5 warning
+=== array keys 55|case.sh|all
+#!/bin/bash
+a[b]]=1
+---
+2276 2:1-2:8 error
+2211 2:1-2:8 warning
+=== array keys 56|case.sh|all
+#!/bin/bash
+a[b;c]=1
+---
+2034 2:1-2:7 warning
+2154 2:3-2:4 warning
+=== array keys 58|case.sh|all
+#!/bin/bash
+a[b[c-]]=1
+---
+1073 2:3-2:3 error
+1072 2:7-2:7 error
+=== array keys 59|case.sh|all
+#!/bin/bash
+a[b<c]=1
+---
+2034 2:1-2:7 warning
+2154 2:3-2:4 warning
+2154 2:5-2:6 warning
+=== array keys 60|case.sh|all
+#!/bin/bash
+a[b<]=1
+---
+1073 2:3-2:3 error
+1072 2:5-2:5 error
+=== array keys 61|case.sh|all
+#!/bin/bash
+a[-ne]=1
+---
+2034 2:1-2:7 warning
+2154 2:4-2:6 warning
+=== array keys 62|case.sh|all
+#!/bin/bash
+a[b -eq c]=1
+---
+2034 2:1-2:11 warning
+2154 2:3-2:4 warning
+1106 2:5-2:5 error
+2154 2:6-2:8 warning
+=== array keys 63|case.sh|all
+#!/bin/bash
+a[b -eq]=1
+---
+2034 2:1-2:9 warning
+2154 2:3-2:4 warning
+2154 2:6-2:8 warning
+=== array keys 64|case.sh|all
+#!/bin/bash
+a[/b]=1
+---
+2034 2:1-2:6 warning
+=== array keys 65|case.sh|all
+#!/bin/bash
+a[~/b]=1
+---
+1073 2:3-2:3 error
+1072 2:4-2:4 error
+=== array keys 66|case.sh|all
+#!/bin/bash
+a[b/c/d]=1
+---
+2034 2:1-2:9 warning
+2154 2:3-2:4 warning
+2154 2:5-2:6 warning
+2154 2:7-2:8 warning
+=== array keys 67|case.sh|all
+#!/bin/bash
+a["b-"]=1
+---
+2034 2:1-2:8 warning
+=== array keys 68|case.sh|all
+#!/bin/bash
+a[1.2-]=1
+---
+1073 2:3-2:3 error
+1072 2:7-2:7 error
+=== array keys 69|case.sh|all
+#!/bin/bash
+a[é-]=1
+---
+1073 2:3-2:3 error
+1072 2:5-2:5 error
+=== array keys 70|case.sh|all
+#!/bin/bash
+a[b-é]=1
+---
+2034 2:1-2:7 warning
+2154 2:3-2:4 warning
+=== array keys 71|case.sh|all
+#!/bin/bash
+a[b - ]=1
+---
+1073 2:3-2:3 error
+1072 2:7-2:7 error
+=== array keys 72|case.sh|all
+#!/bin/bash
+declare -A a; a[b-]=1; b $x
+---
+2034 2:15-2:20 warning
+2154 2:26-2:28 warning
+2086 2:26-2:28 info
+=== array keys 73|case.sh|all
+#!/bin/bash
+declare -A a=([b-]=1); b $x
+---
+2034 2:12-2:13 warning
+2154 2:26-2:28 warning
+2086 2:26-2:28 info
+=== array keys 74|case.sh|all
+#!/bin/bash
+declare -A a=([b c]=1 [$d e]=2 [f?g]=2); b $x
+---
+2034 2:12-2:13 warning
+2154 2:24-2:26 warning
+2154 2:44-2:46 warning
+2086 2:44-2:46 info
+=== array keys 75|case.sh|all
+#!/bin/bash
+a=([b-]=1); b $x
+---
+1073 2:5-2:5 error
+1072 2:7-2:7 error
+=== array keys 76|case.sh|all
+#!/bin/bash
+a=([b?c]=1 [d]=2); b $x
+---
+1073 2:5-2:5 error
+1072 2:8-2:8 error
+=== array keys 77|case.sh|all
+#!/bin/bash
+a[b$c]=1; declare -A a; b $x
+---
+2154 2:4-2:6 warning
+2034 2:22-2:23 warning
+2154 2:27-2:29 warning
+2086 2:27-2:29 info
+=== array keys 78|case.sh|all
+#!/bin/bash
+a[foo bar]=1; declare -A a; b $x
+---
+2034 2:26-2:27 warning
+2154 2:31-2:33 warning
+2086 2:31-2:33 info
+=== array keys 79|case.sh|all
+#!/bin/bash
+f() { local -A a; }; a[foo bar]=1; b $x
+---
+2034 2:22-2:32 warning
+2154 2:38-2:40 warning
+2086 2:38-2:40 info
+=== array keys 80|case.sh|all
+#!/bin/bash
+declare a[b c]=1; b $x
+---
+2034 2:9-2:15 warning
+2154 2:11-2:12 warning
+2154 2:21-2:23 warning
+2086 2:21-2:23 info
+=== array keys 81|case.sh|all
+#!/bin/bash
+declare -A a; b=(["c d"]=1 [e]=2); a["c d"]=1; a[c.d]=1; a[c/d]=1; a[c:d]=1; b $x
+---
+2034 2:15-2:16 warning
+2154 2:29-2:30 warning
+2034 2:68-2:74 warning
+2154 2:80-2:82 warning
+2086 2:80-2:82 info
+=== array keys 82|case.sh|all
+#!/bin/bash
+declare -A a; declare a[b c]=1 a[$d e]=2; b $x
+---
+2034 2:32-2:39 warning
+2154 2:34-2:36 warning
+2154 2:45-2:47 warning
+2086 2:45-2:47 info
+=== array keys 83|case.sh|all
+#!/bin/bash
+{ a[b-]=1; }
+---
+1073 2:5-2:5 error
+1072 2:7-2:7 error
+=== array keys 84|case.sh|all
+#!/bin/bash
+if a[b-]=1; then b; fi
+---
+1073 2:6-2:6 error
+1072 2:8-2:8 error
+=== array keys 85|case.sh|all
+#!/bin/bash
+b=$(a[b-]=1)
+---
+1073 2:7-2:7 error
+1072 2:9-2:9 error
+=== array keys 86|case.sh|all
+#!/bin/bash
+{ if a; then a=([b-]=1); fi; }
+---
+1073 2:18-2:18 error
+1072 2:20-2:20 error
+=== array keys 87|case.sh|all
+#!/bin/bash
+{ a[$(b]=1; }
+---
+1009 2:3-2:3 info
+1073 2:5-2:5 error
+1072 2:14-2:14 error
+=== array keys 88|case.sh|all
+#!/bin/bash
+a[/b]=1; a[/b/$c]=$d; a[:]=2; a[%b]=2; a[ /b]=2; a[]=1; a[ ]=1; b $x
+---
+2154 2:19-2:21 warning
+2034 2:57-2:61 warning
+2154 2:67-2:69 warning
+2086 2:67-2:69 info
+=== array keys 89|case.sh|all
+#!/bin/bash
+a[b*c]=1; a[b**c]=1; a[*b]=2; a[@b]=2; b $x
+---
+2154 2:3-2:4 warning
+2154 2:5-2:6 warning
+2034 2:31-2:36 warning
+2154 2:42-2:44 warning
+2086 2:42-2:44 info
+=== array keys 90|case.sh|all
+#!/bin/bash
+echo ${a[b $c]}; d $x
+---
+2154 2:6-2:16 warning
+2086 2:6-2:16 info
+2154 2:20-2:22 warning
+2086 2:20-2:22 info
+=== array keys 91|case.sh|all
+#!/bin/bash
+echo ${a[b-]}; d $x
+---
+2154 2:6-2:14 warning
+2086 2:6-2:14 info
+2154 2:18-2:20 warning
+2086 2:18-2:20 info
+=== array keys 92|case.sh|all
+#!/bin/bash
+echo "${a[foo bar]}" ${a[b?c]} ${a[*]} ${a[-]} ${a[/b]} ${a[b:c]} ${a[b.c]}; d $x
+---
+2154 2:7-2:20 warning
+2086 2:22-2:31 info
+2048 2:32-2:39 warning
+2086 2:32-2:39 info
+2086 2:40-2:47 info
+2086 2:48-2:56 info
+2086 2:57-2:66 info
+2086 2:67-2:76 info
+2154 2:80-2:82 warning
+2086 2:80-2:82 info
+=== array keys 93|case.sh|all
+#!/bin/bash
+echo ${a[~/b]}; d $x
+---
+2154 2:6-2:15 warning
+2086 2:6-2:15 info
+2154 2:19-2:21 warning
+2086 2:19-2:21 info
+=== array keys 94|case.sh|all
+#!/bin/bash
+declare -A a; echo ${a[b $c]} ${a[foo bar]}; d $x
+---
+2086 2:20-2:30 info
+2086 2:31-2:44 info
+2154 2:48-2:50 warning
+2086 2:48-2:50 info
+=== array keys 95|case.sh|all
+#!/bin/bash
+echo ${a[$c d]:-1} ${a[$c d]#x} ${#a[$c d]} ${!a[$c d]}; d $x
+---
+2086 2:6-2:19 info
+2086 2:20-2:32 info
+2086 2:45-2:56 info
+2154 2:60-2:62 warning
+2086 2:60-2:62 info
+=== array keys 96|case.sh|all
+#!/bin/bash
+echo ${a[b" "$c]} ${a["b $c"]} ${a['b c']}; d $x
+---
+2154 2:6-2:18 warning
+2086 2:6-2:18 info
+2086 2:19-2:31 info
+2086 2:32-2:43 info
+2154 2:47-2:49 warning
+2086 2:47-2:49 info
+=== array keys 97|case.sh|all
+#!/bin/bash
+echo ${a[b[1] c]} ${a[b][1]} ${a[$c][d e]}; d $x
+---
+2154 2:6-2:18 warning
+2086 2:6-2:18 info
+2180 2:19-2:29 warning
+2086 2:19-2:29 info
+2180 2:30-2:43 warning
+2086 2:30-2:43 info
+2154 2:47-2:49 warning
+2086 2:47-2:49 info
+=== array keys 98|case.sh|all
+#!/bin/bash
+echo $((a[b $c])); d $x
+---
+1102 2:6-2:6 error
+2046 2:6-2:18 warning
+2005 2:6-2:18 style
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+2154 2:22-2:24 warning
+2086 2:22-2:24 info
+=== array keys 99|case.sh|all
+#!/bin/bash
+((a[b $c]=1)); d $x
+---
+1105 2:1-2:1 error
+2034 2:3-2:10 warning
+2154 2:5-2:6 warning
+2154 2:18-2:20 warning
+2086 2:18-2:20 info
+=== array keys 100|case.sh|all
+#!/bin/bash
+unset a[b $c]; read a[b]; d $x
+---
+2154 2:11-2:13 warning
+2086 2:11-2:13 info
+2162 2:16-2:20 info
+2313 2:21-2:25 warning
+2154 2:29-2:31 warning
+2086 2:29-2:31 info
+
+=== array keys and tests on several lines 1|case.sh|all
+#!/bin/bash
+for n in 1 2; do echo ${a[p$n]}; done
+---
+2154 2:23-2:32 warning
+2086 2:23-2:32 info
+=== array keys and tests on several lines 2|case.sh|all
+#!/bin/bash
+for n in 1 2; do echo ${a[p${n}]}; done
+---
+2154 2:23-2:34 warning
+2086 2:23-2:34 info
+=== array keys and tests on several lines 3|case.sh|all
+#!/bin/bash
+for n in 1 2; do echo ${a[p ${n}]}; done
+---
+2154 2:23-2:35 warning
+2086 2:23-2:35 info
+=== array keys and tests on several lines 4|case.sh|all
+#!/bin/bash
+for n in 1 2; do echo ${a[p.${n}]}; done
+---
+2154 2:23-2:35 warning
+2086 2:23-2:35 info
+=== array keys and tests on several lines 5|case.sh|all
+#!/bin/bash
+for n in 1 2; do echo ${a[${n}p q]}; done
+---
+2154 2:23-2:36 warning
+2086 2:23-2:36 info
+=== array keys and tests on several lines 6|case.sh|all
+#!/bin/bash
+for n in 1 2; do echo ${a[$n q]}; done
+---
+2154 2:23-2:33 warning
+2086 2:23-2:33 info
+=== array keys and tests on several lines 7|case.sh|all
+#!/bin/bash
+for n in 1 2; do echo ${a[p$(b $n)]} ${a[p $(b $c)]} ${a[p `b $d`]} ${a[p "$e"]} ${a[p '$f']} ${a[p$((g))]} ${a[p $((h))]}; done
+---
+2154 2:23-2:37 warning
+2086 2:23-2:37 info
+2086 2:38-2:53 info
+2086 2:48-2:50 info
+2086 2:54-2:68 info
+2006 2:60-2:66 style
+2086 2:63-2:65 info
+2086 2:69-2:81 info
+2086 2:82-2:94 info
+2016 2:88-2:92 info
+2086 2:95-2:108 info
+2086 2:109-2:123 info
+=== array keys and tests on several lines 8|case.sh|all
+#!/bin/bash
+echo ${a[$c]} ${a[p$d]} ${a[p $e]} ${a[$f p]}
+---
+2154 2:6-2:14 warning
+2086 2:6-2:14 info
+2086 2:15-2:24 info
+2086 2:25-2:35 info
+2086 2:36-2:46 info
+=== array keys and tests on several lines 9|case.sh|all
+#!/bin/bash
+declare -A a; for n in 1 2; do echo ${a[p${n}]} ${a[p $n]}; done
+---
+2086 2:37-2:48 info
+2086 2:49-2:59 info
+=== array keys and tests on several lines 10|case.sh|all
+#!/bin/bash
+for n in 1 2; do echo "${a[p${n}]}" "${a[p-${n}]}"; done
+---
+2154 2:24-2:35 warning
+=== array keys and tests on several lines 11|case.sh|all
+#!/bin/bash
+[ a = b &&
+ c = d ]; e
+---
+2050 2:5-2:6 warning
+2107 2:9-2:11 error
+1080 2:11-2:11 error
+2050 3:4-3:5 warning
+=== array keys and tests on several lines 12|case.sh|all
+#!/bin/bash
+if [ "$a" != "b" &&
+  "$a" != "c" ]; then d; fi
+---
+2154 2:7-2:9 warning
+2107 2:18-2:20 error
+1080 2:20-2:20 error
+=== array keys and tests on several lines 13|case.sh|all
+#!/bin/bash
+[ a != b && "$c" != d ]
+---
+2050 2:5-2:7 warning
+2107 2:10-2:12 error
+2154 2:14-2:16 warning
+=== array keys and tests on several lines 14|case.sh|all
+#!/bin/bash
+[ a != b && c d ]; e ]
+---
+1073 2:1-2:1 error
+1072 2:15-2:15 error
+=== array keys and tests on several lines 15|case.sh|all
+#!/bin/bash
+a ]; b != c ]; "$c" != d ]; "$c" ]
+---
+2171 2:3-2:4 warning
+2171 2:13-2:14 warning
+2154 2:17-2:19 warning
+2171 2:26-2:27 warning
+2171 2:34-2:35 warning
+=== array keys and tests on several lines 16|case.sh|all
+#!/bin/bash
+[ a &&
+ "$c" != d ]
+---
+2078 2:3-2:4 error
+2107 2:5-2:7 error
+1080 2:7-2:7 error
+2154 3:3-3:5 warning
+=== array keys and tests on several lines 17|case.sh|all
+#!/bin/bash
+[ a && b ]
+---
+2078 2:3-2:4 error
+2107 2:5-2:7 error
+2078 2:8-2:9 error
+=== array keys and tests on several lines 18|case.sh|all
+#!/bin/bash
+[ a || "b" = c ]
+---
+2078 2:3-2:4 error
+2109 2:5-2:7 error
+2050 2:12-2:13 warning
+=== array keys and tests on several lines 19|case.sh|all
+#!/bin/bash
+[[ a && b ]; c ]
+---
+2078 2:4-2:5 error
+2078 2:9-2:10 error
+1033 2:11-2:11 error
+2171 2:16-2:17 warning
+=== array keys and tests on several lines 20|case.sh|all
+#!/bin/bash
+[ a
+ = "$b" ]; c $d
+---
+1073 2:1-2:1 error
+1080 2:4-2:4 error
+1072 3:2-3:2 error
+=== array keys and tests on several lines 21|case.sh|all
+#!/bin/bash
+[ $a = b
+ ]; c $d
+---
+2154 2:3-2:5 warning
+2086 2:3-2:5 info
+1080 2:9-2:9 error
+2154 3:7-3:9 warning
+2086 3:7-3:9 info
+=== array keys and tests on several lines 22|case.sh|all
+#!/bin/bash
+[ a && # c "
+ b = $c ]; c $d
+---
+2078 2:3-2:4 error
+2107 2:5-2:7 error
+1080 2:7-2:7 error
+2154 3:6-3:8 warning
+2086 3:6-3:8 info
+2154 3:14-3:16 warning
+2086 3:14-3:16 info
+=== array keys and tests on several lines 23|case.sh|all
+#!/bin/bash
+[ a -a
+
+  b = "$c" ]
+c $d
+---
+2078 2:3-2:4 error
+2166 2:5-2:7 warning
+1080 2:7-2:7 error
+2154 4:8-4:10 warning
+2154 5:3-5:5 warning
+2086 5:3-5:5 info
+=== array keys and tests on several lines 24|case.sh|all
+#!/bin/bash
+[
+ a ]; c $d
+---
+1080 2:2-2:2 error
+2078 3:2-3:3 error
+2154 3:9-3:11 warning
+2086 3:9-3:11 info
+=== array keys and tests on several lines 25|case.sh|all
+#!/bin/bash
+if [ "$a" = b ||
+     "$a" = c ||
+     "$a" = d ]
+then e $f; fi
+---
+2154 2:7-2:9 warning
+2109 2:15-2:17 error
+1080 2:17-2:17 error
+2109 3:15-3:17 error
+1080 3:17-3:17 error
+2154 5:8-5:10 warning
+2086 5:8-5:10 info

@@ -59,11 +59,17 @@ fn case_files() -> Vec<PathBuf> {
     files
 }
 
+impl Case {
+    fn compares(&self, code: &str) -> bool {
+        self.codes.contains("all") || self.codes.contains(code)
+    }
+}
+
 fn ours(case: &Case) -> String {
     let mut out = String::new();
     for found in lint(Path::new(&case.file), &case.text, LintOptions::default()).expect(&case.name)
     {
-        if !case.codes.contains(&found.code.to_string()) {
+        if !case.compares(&found.code.to_string()) {
             continue;
         }
         let severity = match found.severity {
@@ -140,7 +146,7 @@ fn recorded_findings_match_the_official_linter() {
                 .unwrap()
             {
                 let field = |name: &str| found.get(name).unwrap().to_string().replace('"', "");
-                if case.codes.contains(&field("code")) {
+                if case.compares(&field("code")) {
                     write!(
                         got,
                         "{} {}:{}-{}:{} {}",

@@ -1,6 +1,7 @@
 use super::command::SWALLOWED;
 use super::word::{Word, ends_word};
 use super::{Fail, Reader, Res, is_name, is_name_start, is_space};
+use crate::lexer::MASK;
 
 const COMMANDS: [&str; 168] = [
     "admin",
@@ -238,7 +239,11 @@ impl Reader {
         let mut first = !double;
         loop {
             _ = self.space();
+            let before = self.at;
             if self.comment() {
+                if !double {
+                    self.fill(before, self.at, ' ');
+                }
                 continue;
             }
             if self.peek() != Some('\n') {
@@ -248,6 +253,10 @@ impl Reader {
                 self.note_at(1080, start.unwrap_or(self.at));
                 first = false;
             }
+            if !double {
+                self.repairs.force();
+                self.fill(self.at, self.at + 1, ' ');
+            }
             _ = self.newline()?;
         }
     }
@@ -256,9 +265,20 @@ impl Reader {
         loop {
             self.negated(double)?;
             self.space_after_operand(double)?;
+            let start = self.at;
             let named = self.eat("-a") || self.eat("-o");
-            let joined = named || self.eat("&&") || self.eat("||");
-            if !joined {
+            let split = if self.eat("&&") {
+                Some(2107)
+            } else if self.eat("||") {
+                Some(2109)
+            } else {
+                None
+            };
+            if let Some(code) = split.filter(|_| !double) {
+                self.note(code, start, self.at);
+                self.join_test(start, code == 2107);
+            }
+            if split.is_none() && !named {
                 self.sum_in_test();
                 return Ok(());
             }
@@ -394,10 +414,11 @@ impl Reader {
         }
         self.at += 1;
         _ = self.eat_while(|c| c.is_ascii_alphabetic());
-        let glued = self
-            .peek()
-            .is_some_and(|c| !ends_word(c) && c != '"' && c != ']');
-        if self.at > start + 2 && glued {
+        if self.at > start + 2
+            && self
+                .peek()
+                .is_some_and(|c| !ends_word(c) && !matches!(c, '"' | ']'))
+        {
             self.note_at(1035, self.at);
             self.at = start;
             return self.operand_word(double).map(|_| ());
@@ -425,12 +446,17 @@ impl Reader {
     }
 
     fn parentheses(&mut self, double: bool, escaped: bool) -> Res<()> {
+        let open = self.at;
+        let bare = !escaped && !double;
         self.bracket(double, escaped);
-        if !self.test_space(double)? && !double {
+        let mut apart = self.test_space(double)?;
+        if !apart && !double {
             self.note_at(1035, self.at);
         }
         self.alternatives(double)?;
         self.space_after_operand(double)?;
+        apart &= self.char_at(self.at - 1).is_some_and(is_space);
+        let close = self.at;
         let escaped = self.sees("\\)");
         if !escaped && self.peek() != Some(')') {
             return Err(self.fail());
@@ -440,6 +466,11 @@ impl Reader {
         self.space_after_operand(double)?;
         if self.at == after && !double {
             self.note_at(1035, self.at);
+        }
+        if bare && !escaped {
+            let fill = if apart { MASK } else { ' ' };
+            self.fill(open, open + 1, fill);
+            self.fill(close, close + 1, fill);
         }
         Ok(())
     }

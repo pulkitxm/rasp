@@ -1,7 +1,7 @@
 use super::super::expand::array::every_element;
 use super::super::expand::name::name_index;
 use super::alias::command_span;
-use super::cond::{constant, source, split_tests};
+use super::cond::{constant, source};
 use super::words::flag_text;
 use super::{Lint, Severity};
 use crate::ast::{Assign, Command, ParamExp, ParamPrefix, Word, WordPart};
@@ -17,10 +17,9 @@ const EQUALS: &str = "A command cannot start with `=`. A line break or a name ma
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
     let tree = lint.tree;
-    let split = split_tests(tree);
     for id in 0..tree.len() {
         match tree.node(id) {
-            Node::Command(Command::Call(call)) if !split.contains(&id) => {
+            Node::Command(Command::Call(call)) => {
                 for id in tree.children(id).take(call.assigns.len()) {
                     if let Node::Assign(assign) = tree.node(id)
                         && let Some(value) = &assign.value

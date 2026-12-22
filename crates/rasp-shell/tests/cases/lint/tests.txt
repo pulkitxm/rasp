@@ -376,3 +376,1025 @@ c ]
 ---
 2171 3:3-3:4 warning
 2171 4:12-4:13 warning
+=== expansions inside the name of a parameter|case.sh|2082,2296,2297,2298,2299,2300,2301
+#!/bin/bash
+echo "${${x%y}:-b}"
+echo "${${x[1]}:-b}"
+echo "${${#x}:-b}"
+echo "${${!x}:-b}"
+echo "${${1}:-b}"
+echo "${${@}:-b}"
+echo "${${x:-c}:-b}"
+echo "${${x:-c}}"
+echo "${${x y}:-b}"
+echo "${"x y":-b}"
+echo "${"x%y":-b}"
+echo "${"x\$y":-b}"
+echo "${"x"}"
+echo "${"é"}"
+echo "${"1"}"
+echo "${"x"$y}"
+echo "${@(f)x}"
+echo "${?(f)x}"
+echo "${*(f)x}"
+echo "${+(f)x}"
+echo "${x@(f)}"
+echo "${\`x}"
+echo "${\"x}"
+echo "${\\x}"
+echo "${\}x}"
+echo "${\ax}"
+echo "${{a,b}}"
+echo "${.a$ b}"
+echo "${.a@(b)c}"
+echo "${.a{b,c}d}"
+echo "${.a\"b}"
+echo "${.a\$b}"
+echo "${.a
+b}"
+echo "${$?}"
+echo "${$?x}"
+echo "${$#x}"
+echo "${$!x}"
+echo "${$@x}"
+echo "${$*x}"
+echo "${$-x}"
+echo "${$?%x}"
+echo "${$1$?}"
+echo "${$é}"
+echo "${xé$y}"
+echo "${${.x}:-b}"
+echo "${${.x}}"
+echo "${$'x'}"
+echo "${.sh.version}"
+echo ${.sh.version}
+y=${.x}
+echo $((${.x}))
+[[ ${.x} ]]
+echo "${`x`y:-b}"
+echo "${x`y`}"
+echo "${#x$y}"
+echo "${!x$y}"
+echo "${x${y}z}"
+echo "${x${y:-b}z}"
+echo "${${y:-b}}"
+echo "${$(a "b" 'c')}"
+echo "${$x:-$y}"
+echo "${.x${.y}}"
+echo "${x:-${.y}}"
+echo "${.x[$y]}"
+---
+2299 2:9-2:15 error
+2299 3:9-3:16 error
+2299 4:9-4:14 error
+2299 5:9-5:14 error
+2298 6:9-6:13 error
+2298 7:9-7:13 error
+2299 8:9-8:16 error
+2082 9:7-9:17 error
+2299 10:9-10:15 error
+2301 11:9-11:14 error
+2301 12:9-12:14 error
+2301 13:9-13:15 error
+2297 14:9-14:12 error
+2301 15:9-15:12 error
+2297 16:9-16:12 error
+2297 17:9-17:12 error
+2301 18:9-18:13 error
+2301 19:9-19:13 error
+2301 20:9-20:13 error
+2296 23:9-23:12 error
+2296 24:9-24:12 error
+2296 25:9-25:12 error
+2296 26:9-26:12 error
+2296 27:9-27:12 error
+2296 28:9-28:13 error
+2296 29:9-29:11 error
+2296 30:9-30:16 error
+2296 31:9-31:15 error
+2296 32:9-32:14 error
+2296 33:9-33:14 error
+2296 34:9-35:2 error
+2082 36:7-36:12 error
+2082 37:7-37:13 error
+2082 38:7-38:13 error
+2082 39:7-39:13 error
+2082 40:7-40:13 error
+2082 41:7-41:13 error
+2082 42:7-42:13 error
+2298 43:9-43:11 error
+2082 44:7-44:14 error
+2082 45:7-45:12 error
+2296 45:10-45:11 error
+2298 47:9-47:14 error
+2296 47:11-47:13 error
+2082 48:7-48:15 error
+2296 48:11-48:13 error
+2301 49:9-49:13 error
+2296 50:9-50:20 error
+2296 51:8-51:19 error
+2296 52:5-52:7 error
+2296 53:11-53:13 error
+2296 54:6-54:8 error
+2300 55:9-55:12 error
+2082 56:7-56:14 error
+2082 59:7-59:16 error
+2082 60:7-60:19 error
+2082 61:7-61:17 error
+2082 62:7-62:22 error
+2298 63:9-63:11 error
+2296 64:9-64:11 error
+2296 64:13-64:15 error
+2296 65:14-65:16 error
+2296 66:9-66:12 error
+=== two indexes in one array|case.sh|2180
+#!/bin/bash
+echo "${a[1][2]:-b}"
+echo "${a[1][2]%b}"
+echo "${a[1][2][3]}"
+echo "${#a[1][2]}"
+echo "${!a[1][@]}"
+echo "${a[$x][$y]}"
+echo "${a["b"]["c"]}"
+echo "${a[b[1]]}"
+echo "${a[b[1]][2]}"
+echo "${a[1]x[2]}"
+echo "${a[1] [2]}"
+echo "${a[1]%[2]}"
+echo "${a[]][2]}"
+echo "${a[1][2}"
+echo "${a[1][]}"
+echo "${1[1][2]}"
+echo "${a[1][2]@Q}"
+echo "${a[$(b)][`c`]}"
+(( a[1][2] ))
+(( a[1][2]=3 ))
+echo $((a[1][2]))
+echo $((a[1][2][3]++))
+let a[1][2]=3
+let "a[1][2]=3"
+a[1][2]=(1)
+a[1][2]=
+a[$x][$y]=3
+a["x"][2]=3
+a[1][2]+=3
+a[1][2]+=(3)
+declare a[1][2]=3
+declare a[1][2]
+declare -a a[1][2]=(3)
+export a[1][2]=3
+local a[1][2]=3
+read a[1][2]
+unset a[1][2]
+a=([1][2]=3)
+a=([1][2]=3 [4]=5 [6][7][8]=9)
+a=([1][2]+=3)
+a=([$x][$y]=3)
+[[ -v a[1][2] ]]
+printf -v a[1][2] b
+echo $((${a[1][2]}))
+echo "${a[1]x][2]}"
+echo "${a[1]%x][2]}"
+echo "${a[1]:-"[1][2]"}"
+echo "${a:-[1][2]}"
+echo "${a%[1][2]}"
+echo "${a[1]:-$b][$c]}"
+echo "${a[1]:-${b][}2]}"
+echo "${a[1]%[ab][cd]}"
+echo "${a[1]/[ab][cd]/x}"
+echo "${#1[1][2]}"
+echo "${@[1][2]}"
+echo "${a[1][2"]"}"
+echo "$a[1][2]"
+echo "${x.y[1][2]}"
+echo "${.x[1][2]}"
+echo "${a[1]"][2]"}"
+---
+2180 2:7-2:20 warning
+2180 3:7-3:19 warning
+2180 4:7-4:20 warning
+2180 5:7-5:18 warning
+2180 6:7-6:18 warning
+2180 7:7-7:19 warning
+2180 8:7-8:21 warning
+2180 10:7-10:20 warning
+2180 14:7-14:17 warning
+2180 16:7-16:16 warning
+2180 17:7-17:17 warning
+2180 18:7-18:19 warning
+2180 19:7-19:22 warning
+2180 26:6-26:7 warning
+2180 27:6-27:7 warning
+2180 28:7-28:9 warning
+2180 29:8-29:9 warning
+2180 30:6-30:7 warning
+2180 31:6-31:7 warning
+2180 32:14-32:15 warning
+2180 34:17-34:18 warning
+2180 35:13-35:14 warning
+2180 36:12-36:13 warning
+2180 39:8-39:9 warning
+2180 40:8-40:9 warning
+2180 40:23-40:24 warning
+2180 42:9-42:11 warning
+2180 45:9-45:19 warning
+2180 46:7-46:19 warning
+2180 47:7-47:20 warning
+2180 48:7-48:24 warning
+2180 51:7-51:23 warning
+2180 53:7-53:23 warning
+2180 54:7-54:25 warning
+2180 55:7-55:18 warning
+2180 56:7-56:17 warning
+2180 57:7-57:19 warning
+2180 61:7-61:20 warning
+=== two indexes in ksh|case.sh|2180
+#!/bin/ksh
+echo "${a[1][2]}"
+a[1][2]=3
+a[1][2]=(3)
+declare a[1][2]=3
+a=([1][2]=3)
+export a[1][2]=3
+---
+=== decimals in arithmetic|case.sh|2079,2219
+#!/bin/bash
+(( 1.5a ))
+(( a1.5 ))
+(( $x.5 ))
+(( 1.5$x ))
+(( x.y ))
+(( 1.x ))
+(( 1.. ))
+(( 0.5 + .5 + 3. ))
+(( -1.5 ))
+(( 1.5e3 ))
+(( ${x}1.5 ))
+(( "1.5" ))
+(( '1.5' ))
+(( 1"."5 ))
+echo ${x:1.5}
+echo ${x:1:2.5}
+a[1.5]=3
+echo ${a[1.5]}
+for ((i=1.5;i<2.5;i+=0.5)); do a; done
+let x=1.5 y=2.5
+let "x=1.5" y=2
+let x=1 y=2.5
+let "x = 1.5 + 2.5"
+let 'x = 1.5'
+let x=$y.5
+declare -A a; a[1.5]=3
+declare -A a; echo ${a[1.5]}
+a=([1.5]=3)
+(( x == "1.5" ))
+(( 16#1.5 ))
+(( é.5 ))
+(( 1.5é ))
+[ $((1.5)) -eq 1 ]
+x=$((a.b))
+(( .sh.x ))
+echo $é
+echo "$é"
+echo "$éa $xé"
+echo $xé
+é=1; echo $é
+let "m=m+1"     # ". "
+let "m=m+1.5"
+let "m=1.5"
+let "m=1.5 "
+let "m=1.5"; a
+let "m=1.5+2"
+let m=1.5+2
+let "m=n-1.5"
+let "1.5"
+let "x*1.5"
+let "x=1.5*2"
+let 'x=1.5'
+let "x=y+1.5" "z=2.5"
+let "$x+1.5"
+let "m=$n+1.5"
+let "x = 2.5e3"
+let "x=(1.5)"
+let "x=(1.5+2)"
+let "x=1.5+2.5+3.5"
+let "x=y>1.5"
+let "x[1.5]=2"
+let "x==1.5"
+let "x+=1.5"
+let x+=1.5
+let x=1 # 2.5
+let "x=1" # 2.5
+let "x=1" # "2.5"
+let "x=1" # ". "
+let "x=1" # "a
+let "x=1" # a.b
+let "x=1" # a"."b
+let "x=m+1" "."
+let "x=m+1" y "."
+let "x=m+1" '.'
+let "x=1"; echo "."
+let "x=1" && echo "."
+let "x=1" | echo "."
+let "x=1" > "a.b"
+let x=1 "."
+let "x=1" ". " "y=2.5"
+let "x=1" 'y=2.5'
+let "x=y+1"   "z.w"
+let "x=1 # 2.5"
+let "x=1" # b + "2.5"
+let "x=1" # b c "."
+let 'x=1' # b c '2.5'
+let "x=$y+1" # b c "."
+let "x=1" # b ; c "."
+let "x=1" # b ' "."
+let "x=1" # b $y "."
+let "x=1" # b \ "."
+let "x=1" # b. c ""
+let "x=1" # b. c "e"
+let "x=1" # b.c, "e"
+let "x=1" # b.c - "e"
+let "x=1 y" # b.c "e"
+let "x= 1" # b.c "e"
+let x="1" # b.c "e"
+let "x=1"	# b.c "e"
+let "x=1;" # b.c "e"
+let "1.5"
+let "1.5" "2.5"
+let 1.5
+let "x" "1.5"
+let "x=1" # 2.5"
+let "x=1.5" # a
+let "x=1.5" # a "b"
+let "x=1.5 # a"
+let "x=1 # a" "y=2.5"
+let "x=1 a.b"
+let "x=1 .5"
+let "x=1 2.5"
+let "x=1 , y=2.5"
+let "x=1, y=2.5"
+---
+2079 2:4-2:8 error
+2079 7:4-7:7 error
+2079 8:4-8:7 error
+2079 9:4-9:7 error
+2079 9:15-9:17 error
+2079 10:5-10:8 error
+2079 11:4-11:9 error
+2079 13:4-13:9 error
+2079 14:4-14:9 error
+2079 15:4-15:9 error
+2079 20:9-20:12 error
+2079 20:15-20:18 error
+2079 20:22-20:25 error
+2219 21:1-21:16 style
+2079 21:7-21:10 error
+2079 21:13-21:16 error
+2219 22:1-22:16 style
+2219 23:1-23:14 style
+2079 23:11-23:14 error
+2219 24:1-24:19 style
+2079 24:10-24:13 error
+2079 24:16-24:19 error
+2219 25:1-25:13 style
+2079 25:10-25:13 error
+2219 26:1-26:11 style
+2079 30:9-30:14 error
+2079 31:4-31:10 error
+2079 33:4-33:8 error
+2079 34:6-34:9 error
+2219 42:1-42:22 style
+2079 42:10-42:21 error
+2219 43:1-43:13 style
+2079 43:10-43:13 error
+2219 44:1-44:11 style
+2079 44:8-44:11 error
+2219 45:1-45:12 style
+2079 45:8-45:11 error
+2219 46:1-46:11 style
+2079 46:8-46:11 error
+2219 47:1-47:13 style
+2079 47:8-47:11 error
+2219 48:1-48:12 style
+2079 48:7-48:10 error
+2219 49:1-49:13 style
+2079 49:10-49:13 error
+2219 50:1-50:9 style
+2079 50:6-50:9 error
+2219 51:1-51:11 style
+2079 51:8-51:11 error
+2219 52:1-52:13 style
+2079 52:8-52:11 error
+2219 53:1-53:11 style
+2079 53:8-53:11 error
+2219 54:1-54:21 style
+2079 54:18-54:21 error
+2219 55:1-55:12 style
+2079 55:9-55:12 error
+2219 56:1-56:14 style
+2079 56:11-56:14 error
+2219 57:1-57:15 style
+2079 57:10-57:15 error
+2219 58:1-58:13 style
+2079 58:9-58:12 error
+2219 59:1-59:15 style
+2079 59:9-59:12 error
+2219 60:1-60:19 style
+2079 60:8-60:11 error
+2079 60:12-60:15 error
+2079 60:16-60:19 error
+2219 61:1-61:13 style
+2079 61:10-61:13 error
+2219 62:1-62:14 style
+2079 62:8-62:11 error
+2219 63:1-63:12 style
+2079 63:9-63:12 error
+2219 64:1-64:12 style
+2079 64:9-64:12 error
+2219 65:1-65:11 style
+2079 65:8-65:11 error
+2219 66:1-66:8 style
+2219 67:1-67:10 style
+2219 68:1-68:17 style
+2079 68:8-68:17 error
+2219 69:1-69:16 style
+2079 69:8-69:15 error
+2219 70:1-70:10 style
+2219 71:1-71:10 style
+2219 72:1-72:10 style
+2219 73:1-73:15 style
+2219 74:1-74:17 style
+2219 75:1-75:15 style
+2219 76:1-76:9 style
+2219 77:1-77:11 style
+2219 78:1-78:11 style
+2219 79:1-79:18 style
+2219 80:1-80:11 style
+2219 81:1-81:22 style
+2079 81:19-81:22 error
+2219 82:1-82:17 style
+2079 82:14-82:17 error
+2219 83:1-83:20 style
+2219 84:1-84:16 style
+2219 85:1-85:21 style
+2079 85:8-85:21 error
+2219 86:1-86:19 style
+2079 86:8-86:19 error
+2219 87:1-87:21 style
+2079 87:8-87:21 error
+2219 88:1-88:22 style
+2079 88:11-88:22 error
+2219 89:1-89:21 style
+2079 89:8-89:21 error
+2219 90:1-90:19 style
+2079 90:8-90:19 error
+2219 91:1-91:20 style
+2219 92:1-92:19 style
+2079 92:8-92:19 error
+2219 93:1-93:19 style
+2079 93:8-93:19 error
+2219 94:1-94:20 style
+2079 94:8-94:20 error
+2219 95:1-95:20 style
+2079 95:8-95:20 error
+2219 96:1-96:21 style
+2079 96:8-96:21 error
+2219 97:1-97:12 style
+2219 98:1-98:20 style
+2079 98:9-98:20 error
+2219 99:1-99:10 style
+2219 100:1-100:19 style
+2079 100:8-100:19 error
+2219 101:1-101:11 style
+2219 102:1-102:9 style
+2079 102:6-102:9 error
+2219 103:1-103:15 style
+2079 103:5-103:10 error
+2079 103:12-103:15 error
+2219 104:1-104:8 style
+2079 104:5-104:8 error
+2219 105:1-105:13 style
+2079 105:10-105:13 error
+2219 106:1-106:10 style
+2219 107:1-107:12 style
+2219 108:1-108:19 style
+2079 108:8-108:19 error
+2219 109:1-109:16 style
+2219 110:1-110:21 style
+2079 110:18-110:21 error
+2219 111:1-111:14 style
+2219 112:1-112:13 style
+2219 113:1-113:14 style
+2219 114:1-114:17 style
+2079 114:14-114:17 error
+2219 115:1-115:16 style
+2079 115:13-115:16 error
+=== decimals in ksh|case.sh|2079
+#!/bin/ksh
+(( 1.5a ))
+(( a1.5 ))
+(( $x.5 ))
+(( 1.5$x ))
+(( x.y ))
+(( 1.x ))
+(( 1.. ))
+(( 0.5 + .5 + 3. ))
+(( -1.5 ))
+(( 1.5e3 ))
+(( ${x}1.5 ))
+(( "1.5" ))
+---
+=== widths in printf formats|case.sh|2182,2183
+#!/bin/bash
+printf '%*..*s %s\n' 3 a b
+printf '%*..*s %s\n' 3 a␠
+printf '%..*s %s\n' 3 a b
+printf '%..*s %s\n' 3 a
+printf '%*.s %s\n' 3 a
+printf '%*.s %s\n' 3 a b
+printf '%.*.*s %s\n' 3 4
+printf '%.*.*s %s\n' 3 4 5
+printf '%.*.*s %s\n' 3 4 5 6
+printf '%**s %s\n' 3 4
+printf '%**s %s\n' 3 4 5
+printf '%**s %s\n' 3 4 5 6
+printf '%*5s %s\n' 3 4
+printf '%*5s %s\n' 3 4 5
+printf '%.-*s %s\n' 3 4
+printf '%.-*s %s\n' 3 4 5
+printf '%5*s %s\n' 3 4
+printf '%5*s %s\n' 3 4 5
+printf '%*-s %s\n' 3 4
+printf '%*-s %s\n' 3 4 5
+printf '%5-s %s\n' 3 4
+printf '%5-s %s\n' 3 4 5
+printf '%.*5s %s\n' 3 4
+printf '%.*5s %s\n' 3 4 5
+printf '%#*s %s\n' 3 4
+printf '%#*s %s\n' 3 4 5
+printf "%'*s %s\n" 3 4
+printf "%'*s %s\n" 3 4 5
+printf "%'d %s\n" 3 4 5
+printf '%5.*s %s\n' 3 4
+printf '%5.*s %s\n' 3 4 5
+printf '%*.5s %s\n' 3 4
+printf '%*.5s %s\n' 3 4 5
+printf '%-*.5s %s\n' 3 4 5
+printf '%-+ #0*.*s %s\n' 3 4 5␠
+printf '%-+ #0*.*s %s\n' 3 4 5 6
+printf '%*.*ld %s\n' 3 4 5␠
+printf '%*.*ld %s\n' 3 4 5 6
+printf '%*lld %s\n' 3 4 5
+printf '%***s %s\n' 3 4
+printf '%***s %s\n' 3 4 5
+printf '%***s %s\n' 3 4 5 6
+printf '%*(%s)T %s\n' 3 4
+printf '%*(%s)T %s\n' 3 4 5
+printf '%.*(%s)T %s\n' 3 4 5
+printf '%.(%s)T %s\n' 3 4 5
+printf '%5(%s)T %s\n' 3 4 5
+printf '%*y %s\n' 3 4
+printf '%*y %s\n' 3 4 5
+printf '%5.y %s\n' 3 4 5
+printf '%*05s %s\n' 3 4
+printf '%5**s %s\n' 3 4
+printf '%5**s %s\n' 3 4 5
+printf '%l.*s %s\n' 3 4
+printf '%l*s %s\n' 3 4
+printf '%*h.*s %s\n' 3 4
+printf '%*q %s\n' 3 4 5
+printf '%*a %s\n' 3 4 5
+printf '%*f %s\n' 3 4 5
+printf '%*k %s\n' 3 4 5
+printf '%*p %s\n' 3 4 5
+printf '%*u %s\n' 3 4 5
+printf '%*z %s\n' 3 4 5
+printf '%*E %s\n' 3 4 5
+printf '%*J %s\n' 3 4 5
+printf '%*O %s\n' 3 4 5
+printf '%*T %s\n' 3 4 5
+printf '%*Y %s\n' 3 4 5
+printf '%*, %s\n' 3 4 5
+printf '%-5(%s)T %s\n' 3 4
+printf '%0(%s)T %s\n' 3 4 5 6
+printf '%*(%s)T %s\n' 3 4 5
+printf '%(%s)T %s\n' 3 4
+printf '%(a)T %s\n' 3 4 5 6
+printf '%5.(a)T %s\n' 3 4 5
+printf '%*(a)T %s\n' 3 4
+printf '%(a) %s\n' 3 4 5 6
+printf '%(a%)T %s\n' 3 4 5
+printf '%l(%s)T %s\n' 3 4
+printf '%5(%d%s)T %s\n' 3 4 5 6
+printf '%*lld %s\n' 3 4 5
+printf '%*td %s\n' 3 4 5
+printf '%*Id %s\n' 3 4 5
+---
+2183 2:8-2:21 warning
+2183 4:8-4:20 warning
+2183 6:8-6:19 warning
+2183 9:8-9:21 warning
+2183 11:8-11:19 warning
+2183 12:8-12:19 warning
+2183 15:8-15:19 warning
+2183 17:8-17:20 warning
+2183 19:8-19:19 warning
+2183 21:8-21:19 warning
+2183 23:8-23:19 warning
+2183 25:8-25:20 warning
+2183 26:8-26:19 warning
+2183 29:8-29:19 warning
+2183 30:8-30:18 warning
+2183 32:8-32:20 warning
+2183 34:8-34:20 warning
+2183 35:8-35:21 warning
+2183 36:8-36:25 warning
+2183 38:8-38:21 warning
+2183 42:8-42:20 warning
+2183 44:8-44:22 warning
+2183 50:8-50:18 warning
+2183 51:8-51:19 warning
+2183 54:8-54:20 warning
+2183 61:8-61:18 warning
+2183 62:8-62:18 warning
+2183 64:8-64:18 warning
+2183 66:8-66:18 warning
+2183 67:8-67:18 warning
+2183 68:8-68:18 warning
+2183 69:8-69:18 warning
+2183 70:8-70:18 warning
+2183 71:8-71:23 warning
+2183 72:8-72:22 warning
+2183 76:8-76:22 warning
+2183 79:8-79:21 warning
+2183 80:8-80:22 warning
+2183 84:8-84:19 warning
+=== the status of echo in functions and loops 6|case.sh|2320
+#!/bin/bash
+f(){ echo $?; }; g(){ while a; do echo x; f; done; }; trap g EXIT
+---
+2320 2:11-2:13 warning
+=== the status of echo in functions and loops 7|case.sh|2320
+#!/bin/bash
+f(){ echo a $?; b="${1}"; }; g(){ echo x; f y; }; g
+---
+2320 2:13-2:15 warning
+=== the status of echo in functions and loops 8|case.sh|2320
+#!/bin/bash
+f(){ echo "a $?."; }; g(){ echo x; f "$c"; }; k(){ trap g EXIT; }; k
+---
+2320 2:14-2:16 warning
+=== the status of echo in functions and loops 9|case.sh|2320
+#!/bin/bash
+f(){ echo "a $?"; }; g(){ echo $?; echo $?; f; }
+---
+2320 2:14-2:16 warning
+2320 2:41-2:43 warning
+=== the status of echo in functions and loops 10|case.sh|2320
+#!/bin/bash
+f(){ echo $?; }; echo $?; f
+---
+2320 2:11-2:13 warning
+=== the status of echo in functions and loops 11|case.sh|2320
+#!/bin/bash
+f(){ echo $?; }; h(){ echo; f; }; g(){ echo $?; f; }
+---
+2320 2:11-2:13 warning
+=== the status of echo in functions and loops 12|case.sh|2320
+#!/bin/bash
+f(){ echo $?; }; echo b; f; echo b; f
+---
+2320 2:11-2:13 warning
+=== the status of echo in functions and loops 13|case.sh|2320
+#!/bin/bash
+f(){ echo $?; }; g(){ echo b; f; }; x; g
+---
+2320 2:11-2:13 warning
+=== the status of echo in functions and loops 14|case.sh|2320
+#!/bin/bash
+f(){ echo; return $?; }; f; echo $?
+---
+2320 2:19-2:21 warning
+=== the status of echo in functions and loops 15|case.sh|2320
+#!/bin/bash
+f(){ echo; exit; }; f; echo $?
+---
+=== the status of echo in functions and loops 16|case.sh|2320
+#!/bin/bash
+echo; for x in a; do b=$?; echo; done
+---
+=== the status of echo in functions and loops 17|case.sh|2320
+#!/bin/bash
+echo; while c $?; do echo; done
+---
+2320 2:15-2:17 warning
+=== the status of echo in functions and loops 18|case.sh|2320
+#!/bin/bash
+for ((;;)); do c $?; d; echo; done
+---
+=== the status of echo in functions and loops 19|case.sh|2320
+#!/bin/bash
+c; for x in a; do echo; done; echo $?
+---
+=== the status of echo in functions and loops 20|case.sh|2320
+#!/bin/bash
+echo; for x in a; do c $?; echo; continue; done
+---
+2320 2:24-2:26 warning
+=== the status of echo in functions and loops 21|case.sh|2320
+#!/bin/bash
+f(){ c $?; g; }; g(){ echo; f; }; f
+---
+=== the status of echo in functions and loops 22|case.sh|2320
+#!/bin/bash
+f(){ c $?; if a; then b; fi; }; echo; for x in a; do f; done
+---
+2320 2:8-2:10 warning
+=== the status of echo in functions and loops 23|case.sh|2320
+#!/bin/bash
+f(){ c $?; d; }; echo; f; echo; f
+---
+2320 2:8-2:10 warning
+=== the status of echo in functions and loops 24|case.sh|2320
+#!/bin/bash
+f(){ c $?; case a in b) c;; esac; }; echo; for x in a; do f; done
+---
+2320 2:8-2:10 warning
+=== the status of echo in functions and loops 25|case.sh|2320
+#!/bin/bash
+echo; while c $?; do if a; then b; fi; done
+---
+2320 2:15-2:17 warning
+=== the status of echo in functions and loops 26|case.sh|2320
+#!/bin/bash
+echo; for x in a; do c $?; if a; then b; elif c; then d; fi; done
+---
+2320 2:24-2:26 warning
+=== the status of echo in functions and loops 27|case.sh|2320
+#!/bin/bash
+echo; for x in a; do c $?; [[ a ]]; done
+---
+2320 2:24-2:26 warning
+=== the status of echo in functions and loops 28|case.sh|2320
+#!/bin/bash
+echo; for x in a; do c $?; if a; then echo; fi; done
+---
+2320 2:24-2:26 warning
+=== the status of echo in functions and loops 29|case.sh|2320
+#!/bin/bash
+echo; for x in a; do c $?; true; done
+---
+2320 2:24-2:26 warning
+=== the status of echo in functions and loops 30|case.sh|2320
+#!/bin/bash
+echo; for x in a; do c $?; if a; then b; else y=1; fi; done
+---
+=== the status of echo in functions and loops 31|case.sh|2320
+#!/bin/bash
+echo; for x in a; do c $?; y=1 d; done
+---
+2320 2:24-2:26 warning
+=== the status of echo in functions and loops 32|case.sh|2320
+#!/bin/bash
+echo; for x in a; do c $?; for y in a; do echo; done; done
+---
+=== the status of echo in functions and loops 33|case.sh|2320
+#!/bin/bash
+echo; while c $?; do y=1; done
+---
+=== the status of echo in functions and loops 34|case.sh|2320
+#!/bin/bash
+echo; for x in a; do c $?; ! y=1; done
+---
+=== the status of echo in functions and loops 35|case.sh|2320
+#!/bin/bash
+echo; for x in a; do c $?; "a"; done
+---
+2320 2:24-2:26 warning
+=== the status of echo in functions and loops 36|case.sh|2320
+#!/bin/bash
+f(){ c $?; if a; then y=1; b; fi; }; echo; for x in a; do f; done
+---
+=== the status of echo in functions and loops 37|case.sh|2320
+#!/bin/bash
+f(){ c $?; if ""; then true; fi; }; g(){ echo; for x in a; do f; done; }
+---
+2320 2:8-2:10 warning
+=== the status of echo in functions and loops 38|case.sh|2320
+#!/bin/bash
+echo; for x in a; do c $?; read; d; done
+---
+2320 2:24-2:26 warning
+=== the status of echo in functions and loops 39|case.sh|2320
+#!/bin/bash
+echo; for x in a; do c $?; d $((y++)); d; done
+---
+=== the status of echo in functions and loops 40|case.sh|2320
+#!/bin/bash
+echo; for x in a; do c $?; unset -f y; d; done
+---
+=== the status of echo in functions and loops 41|case.sh|2320
+#!/bin/bash
+echo; for x in a; do c $?; export y; d; done
+---
+2320 2:24-2:26 warning
+=== the status of echo in functions and loops 42|case.sh|2320
+#!/bin/bash
+echo; for x in a; do c $?; getopts a y; d; done
+---
+2320 2:24-2:26 warning
+=== the status of echo in functions and loops 43|case.sh|2320
+#!/bin/bash
+echo; for x in a; do c $?; [[ a =~ b ]]; d; done
+---
+2320 2:24-2:26 warning
+=== the status of echo in functions and loops 44|case.sh|2320
+#!/bin/bash
+echo; for x in a; do c $?; shift; d; done
+---
+2320 2:24-2:26 warning
+=== the status of echo in functions and loops 45|case.sh|2320
+#!/bin/bash
+echo; for x in a; do c $?; let y=1; d; done
+---
+=== the status of echo in functions and loops 46|case.sh|2320
+#!/bin/bash
+echo; for x in a; do c $?; wait -p y; d; done
+---
+=== the status of echo in functions and loops 47|case.sh|2320
+#!/bin/bash
+echo; for x in a; do c $?; trap b EXIT; d; done
+---
+2320 2:24-2:26 warning
+=== the status of echo in functions and loops 48|case.sh|2320
+#!/bin/bash
+echo; for x in a; do c $?; eval y=1; d; done
+---
+2320 2:24-2:26 warning
+=== the status of echo in functions and loops 49|case.sh|2320
+#!/bin/bash
+echo; for x in a; do c $?; y=1; continue; done
+---
+=== the status of echo in functions and loops 50|case.sh|2320
+#!/bin/bash
+y=1; echo; for x in a; do c $?; y=1; d; done
+---
+2320 2:29-2:31 warning
+=== the status of echo in functions and loops 51|case.sh|2320
+#!/bin/bash
+echo; for x in a; do c $?; readonly y; d; done
+---
+=== the status of echo in functions and loops 52|case.sh|2320
+#!/bin/bash
+echo; for x in a; do c $?; d < $y; done
+---
+2320 2:24-2:26 warning
+=== the status of echo in functions and loops 53|case.sh|2320
+#!/bin/bash
+echo; for x in a; do c $?; g(){ b; }; d; done
+---
+=== the status of echo in functions and loops 54|case.sh|2320
+#!/bin/bash
+g(){ local y=1; }; echo; for x in a; do c $?; g; d; done
+---
+2320 2:43-2:45 warning
+=== the status of echo in functions and loops 55|case.sh|2320
+#!/bin/bash
+g(){ y=1; }; echo; for x in a; do c $?; (g); d; done
+---
+2320 2:37-2:39 warning
+=== the status of echo in functions and loops 56|case.sh|2320
+#!/bin/bash
+f(){ echo; for x in a; do c $?; g; d; done; }; g(){ y=1; };
+---
+=== the status of echo in functions and loops 57|case.sh|2320
+#!/bin/bash
+echo; for ((;i;i++)); do c $?; d; done
+---
+=== the status of echo in functions and loops 58|case.sh|2320
+#!/bin/bash
+while read y && echo ; do c $?; d; done
+---
+=== the status of echo in functions and loops 59|case.sh|2320
+#!/bin/bash
+echo; select y in a; do c $?; d; done
+---
+2320 2:27-2:29 warning
+=== names with a plus sign|case.sh|2271,2276,2281,2324
+#!/bin/bash
+a+$x=1
+a+b=1
+$x+b=1
+$x+1=1
+$x+=1
+${x}y+=1
+${x}y+z=1
+$x$y+z=1
+a$x+b=1
+$x+b_c1=1
+$x+b$y=1
+$x+$y=1
+$x+$y+=1
+$x+b+=1
+$x++=1
+$x+é=1
+é$x=1
+é+=1
+é=1
+a+é=1
+é+a=1
+$xé=1
+$x+b+c=1
+---
+2276 2:1-2:7 error
+2271 3:1-3:6 error
+2271 4:1-4:7 error
+2271 5:1-5:7 error
+2281 6:1-6:3 error
+2271 7:1-7:9 error
+2271 8:1-8:10 error
+2271 9:1-9:9 error
+2271 10:1-10:8 error
+2271 11:1-11:10 error
+2276 12:1-12:9 error
+2276 13:1-13:8 error
+2276 14:1-14:9 error
+2276 15:1-15:8 error
+2276 16:1-16:7 error
+2276 17:1-17:7 error
+2276 18:1-18:6 error
+2324 19:1-19:2 warning
+2276 21:1-21:6 error
+2276 22:1-22:6 error
+2271 23:1-23:4 error
+2276 24:1-24:9 error
+=== joined tests and negations in bash|case.sh|2108,2110,2325,2326
+#!/bin/bash
+[[ a -a b ]]
+[[ a -o b ]]
+[[ $a = b -o $c = d ]]
+[[ ! a -a b ]]
+[[ ( a -a b ) && c ]]
+[[ -o a -o b ]]
+a | ! b
+a | ! b | ! c
+! ! a
+! a | ! ! b
+a && ! b
+---
+2108 2:6-2:8 error
+2110 3:6-3:8 error
+2110 4:11-4:13 error
+2108 5:8-5:10 error
+2108 6:8-6:10 error
+2110 7:9-7:11 error
+2326 8:5-8:6 error
+2326 9:5-9:6 error
+2326 9:11-9:12 error
+2326 11:7-11:8 error
+=== joined tests and negations in sh|case.sh|2108,2110,2325,2326
+#!/bin/sh
+[[ a -a b ]]
+[[ a -o b ]]
+[[ $a = b -o $c = d ]]
+[[ ! a -a b ]]
+[[ ( a -a b ) && c ]]
+[[ -o a -o b ]]
+a | ! b
+a | ! b | ! c
+! ! a
+! a | ! ! b
+a && ! b
+---
+2108 2:6-2:8 error
+2110 3:6-3:8 error
+2110 4:11-4:13 error
+2108 5:8-5:10 error
+2108 6:8-6:10 error
+2110 7:9-7:11 error
+2326 8:5-8:6 error
+2326 9:5-9:6 error
+2326 9:11-9:12 error
+2325 10:1-10:2 error
+2325 11:7-11:8 error
+2326 11:7-11:8 error
+=== joined tests and negations in ksh|case.sh|2108,2110,2325,2326
+#!/bin/ksh
+[[ a -a b ]]
+[[ a -o b ]]
+[[ $a = b -o $c = d ]]
+[[ ! a -a b ]]
+[[ ( a -a b ) && c ]]
+[[ -o a -o b ]]
+a | ! b
+a | ! b | ! c
+! ! a
+! a | ! ! b
+a && ! b
+---
+2108 2:6-2:8 error
+2110 3:6-3:8 error
+2110 4:11-4:13 error
+2108 5:8-5:10 error
+2108 6:8-6:10 error
+2110 7:9-7:11 error
