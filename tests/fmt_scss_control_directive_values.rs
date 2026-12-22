@@ -28,7 +28,7 @@ const SOURCE: &str = r#"@each $name, $value in $list {
 }
 "#;
 
-const OPERATIONS: &str = r#"@if $orientation == 'landscape' and (index($portraitOnlyDevices, $device) or ($extension == svg and not index($nativeLandscape, $device))) {
+const OPERATIONS: &str = "@if $orientation == 'landscape' and (index($portraitOnlyDevices, $device) or ($extension == svg and not index($nativeLandscape, $device))) {
   a {
     b: c;
   }
@@ -57,7 +57,7 @@ const OPERATIONS: &str = r#"@if $orientation == 'landscape' and (index($portrait
     b: c;
   }
 }
-"#;
+";
 
 fn prettier() -> PathBuf {
     if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
