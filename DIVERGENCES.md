@@ -1248,7 +1248,7 @@ hadolint 2.16.1 ends with an internal error on some valid files, for example `FR
 
 ## Dockerfile: the messages are written for rasp
 
-The rule names, places and levels are those of hadolint 2.16.1, the messages are not. A `RUN` whose commands are nested too deeply to be read, which starts at about 28 `$(` inside each other, is reported as `hadolint/DL1000`, because its commands were not checked.
+The rule names, places and levels are those of hadolint 2.16.1, the messages are not. A `RUN` whose commands are nested too deeply to be read, which starts at 30 `$(` inside each other, is reported as `hadolint/DL1000`, because its commands were not checked.
 
 ## `RASP_ACTIONLINT` and `RASP_HADOLINT` have no effect
 

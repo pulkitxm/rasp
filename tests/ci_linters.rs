@@ -358,7 +358,7 @@ echo "[${{found#,}}]"
 #[cfg(feature = "python")]
 #[test]
 fn python_steps_may_be_deep_or_long() {
-    let long = format!("x={}", ["1"; 9_000].join("+"));
+    let long = format!("x={}", vec!["1"; 9_000].join("+"));
     let deep = format!("{}{}", "[".repeat(3_000), "]".repeat(3_000));
     let (_dir, root) = project(&[(
         ".github/workflows/a.yml",

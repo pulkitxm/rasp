@@ -82,7 +82,7 @@ fn a_helper_past_the_memory_limit_stops_its_tool_and_keeps_the_other_files_findi
     assert_eq!(
         failed,
         [
-            "shellcheck could not lint .github/workflows/big.yml: shellcheck used more than 200 MiB of memory"
+            "shellcheck could not lint .github/workflows/big.yml: shellcheck used more than 200 MiB of memory on the script at line 6"
         ],
         "{report}"
     );
