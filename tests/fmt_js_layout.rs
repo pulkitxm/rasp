@@ -250,3 +250,8 @@ fn members_after_a_non_null_assertion_break_one_by_one() {
 fn comments_after_an_opening_parenthesis_stay_on_the_line() {
     matches_prettier("parameter-line-comment.ts");
 }
+
+#[test]
+fn calls_before_a_line_comment_in_a_sequence_stay_on_one_line() {
+    matches_prettier("sequence-line-comment.js");
+}
