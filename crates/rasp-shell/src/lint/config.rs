@@ -1,0 +1,67 @@
+use std::path::PathBuf;
+
+use super::directive::Directives;
+use super::reader::settings;
+use super::tree::Tree;
+use super::{Finding, places};
+use crate::ast::File;
+
+pub const CONFIG_NAMES: [&str; 2] = [".shellcheckrc", "shellcheckrc"];
+
+#[derive(Debug, Default, Clone)]
+pub struct Config {
+    pub(super) directives: Directives,
+    pub(super) source: Option<String>,
+    found: Vec<Finding>,
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct LintOptions<'a> {
+    pub config: Option<&'a Config>,
+}
+
+impl Config {
+    #[must_use]
+    pub fn read(text: &str) -> Self {
+        let settings = settings(text);
+        let empty = File::default();
+        let mut found = places(&Tree::new(text, &empty), settings.notes);
+        for finding in &mut found {
+            finding.in_config = true;
+        }
+        Self {
+            directives: settings.directives,
+            source: settings.source,
+            found,
+        }
+    }
+
+    #[must_use]
+    pub fn external_sources(&self) -> bool {
+        self.directives.external.unwrap_or_default()
+    }
+
+    #[must_use]
+    pub fn candidates(
+        script: &std::path::Path,
+        home: Option<&std::path::Path>,
+        settings: Option<&std::path::Path>,
+    ) -> Vec<PathBuf> {
+        let folders = script
+            .parent()
+            .into_iter()
+            .flat_map(|folder| folder.ancestors());
+        let near = folders.flat_map(|folder| CONFIG_NAMES.map(|name| folder.join(name)));
+        let home = home.map(|folder| folder.join(CONFIG_NAMES[0]));
+        let settings = settings.map(|folder| folder.join(CONFIG_NAMES[1]));
+        near.chain(home).chain(settings).collect()
+    }
+
+    pub(super) fn findings(&self, script: &Directives, broken: bool) -> Vec<Finding> {
+        let kept = |found: &&Finding| {
+            !script.disables_everywhere(found.code)
+                && (!broken || !super::reader::UNREAD.contains(&found.code))
+        };
+        self.found.iter().filter(kept).cloned().collect()
+    }
+}

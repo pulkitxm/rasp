@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use rasp_shell::{Insertion, Severity, lint};
+use rasp_shell::{Insertion, LintOptions, Severity, lint};
 
 const BLANK: char = '\u{2420}';
 const DASH: char = '\u{2425}';
@@ -61,7 +61,8 @@ fn case_files() -> Vec<PathBuf> {
 
 fn ours(case: &Case) -> String {
     let mut out = String::new();
-    for found in lint(Path::new(&case.file), &case.text).expect(&case.name) {
+    for found in lint(Path::new(&case.file), &case.text, LintOptions::default()).expect(&case.name)
+    {
         if !case.codes.contains(&found.code.to_string()) {
             continue;
         }

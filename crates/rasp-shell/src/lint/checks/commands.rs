@@ -299,7 +299,6 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     let lastpipe = super::status::has_option(tree, "lastpipe");
     let survives = super::status::has_option(tree, "execfail");
     let enabled = super::wording::file(lint);
-    let split = super::cond::chains(lint);
     for id in 0..tree.len() {
         match tree.node(id) {
             Node::Part(WordPart::Cmd(subst))
@@ -337,9 +336,9 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             Node::Command(Command::Case(_) | Command::While(_)) => super::cases::check(lint, id),
             Node::Command(Command::Binary(_)) => {
                 super::pipes::check(lint, id, pipefail.then_some(exits));
-                super::status::fallback(lint, id, &split);
+                super::status::fallback(lint, id);
                 super::streams::piped(lint, id);
-                super::wording::piped(lint, id, &enabled, &split);
+                super::wording::piped(lint, id, &enabled);
                 super::unread::piped(lint, id);
                 super::order::length(lint, id);
             }
@@ -361,7 +360,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         super::status::code_test(lint, id);
         super::shapes::check(lint, id, lastpipe);
         super::cond::check(lint, id);
-        super::nested::check(lint, id, exits, &split);
+        super::nested::check(lint, id, exits);
         super::streams::captured(lint, id);
         super::wording::endless(lint, id);
     }

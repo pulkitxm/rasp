@@ -109,7 +109,7 @@ impl Parser<'_> {
             return Ok(false);
         }
         if self.tok == Token::AssgnParen {
-            if !self.is_zsh() && !self.loose {
+            if !self.is_zsh() && !self.wide {
                 return Err(self.cur_err("arrays cannot be nested"));
             }
             self.tok = Token::LeftParen;

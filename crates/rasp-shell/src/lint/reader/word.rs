@@ -12,6 +12,10 @@ pub(super) const fn ends_word(c: char) -> bool {
         || matches!(c, '\n' | '\r' | '|' | '&' | ';' | '<' | '>' | '(' | ')')
 }
 
+const fn expands(c: char) -> bool {
+    is_name(c) || matches!(c, '@' | '*' | '#' | '?' | '-' | '$' | '!' | '(' | '{' | '[')
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct Word {
     pub(super) start: usize,
@@ -127,9 +131,9 @@ impl Reader {
                 '{' => self.brace_expansion()?,
                 '\'' => self.single_quotes()?,
                 '"' => self.double_quotes()?,
-                '$' => self.dollar(false)?,
+                '$' if self.look(1).is_some_and(expands) => self.dollar(false)?,
                 '\\' => self.at += 2,
-                '}' | '`' | ' ' | '\t' | '\n' | '\r' => return Err(self.fail()),
+                '$' | '}' | '`' | ' ' | '\t' | '\n' | '\r' => return Err(self.fail()),
                 _ => self.at += 1,
             }
         }
@@ -285,34 +289,33 @@ impl Reader {
         }
     }
 
-    fn parameter_name(&mut self, start: usize, open: &mut usize, c: char) -> bool {
+    fn parameter_name(&mut self, start: usize, open: &mut Vec<usize>, c: char) -> bool {
         let at = self.at;
         match c {
             '[' => {
-                *open += 1;
+                open.push(at + 1);
                 if self.look(1) == Some('-') && self.look(2) == Some(']') {
                     self.fill(at + 1, at + 2, '0');
                 }
             }
             ']' => {
-                *open = open.saturating_sub(1);
-                if *open == 0 && matches!(self.look(1), Some('[' | '.')) {
-                    self.fill_all(at.saturating_sub(1));
+                let key = open.pop();
+                if open.is_empty()
+                    && let Some(from) = key
+                {
+                    self.expanded_key(from, at);
                 }
-                if *open == 0 && self.look(1) == Some('.') {
+                if open.is_empty() && self.look(1) == Some('.') {
+                    self.fill_all(at.saturating_sub(1));
                     self.at += 1;
                     let stop = at + 1 + self.eat_while(|c| is_name(c) || c == '.');
                     self.at = at;
-                    if self.char_at(stop) == Some('[') {
-                        self.fill(at, stop + 1, '_');
-                        self.fill_all(stop + 1);
-                    } else {
-                        self.fill(at, stop - 1, '_');
-                        self.fill(stop - 1, stop, ']');
-                    }
+                    self.fill(at, stop - 1, '_');
+                    self.fill(stop - 1, stop, ']');
                 }
             }
-            _ if *open > 0 || is_name(c) => {}
+            _ if !open.is_empty() || is_name(c) => {}
+            '.' if at > start && self.char_at(at - 1) == Some(']') => {}
             '.' => self.fill(at, at + 1, MASK),
             '@' if self.look(1).is_some_and(is_name) && self.look(2).is_some_and(is_name) => {
                 self.fill(at, at + 1, MASK);
@@ -348,7 +351,7 @@ impl Reader {
         self.unnamed();
         let flagged = matches!(self.peek(), Some('(' | '=' | '^' | '~'));
         let mut head = !flagged;
-        let mut open = 0_usize;
+        let mut open = Vec::new();
         while let Some(c) = self.peek() {
             if head {
                 head = self.parameter_name(start, &mut open, c);

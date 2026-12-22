@@ -73,7 +73,7 @@ fn check(lint: &mut Lint<'_, '_>, names: &HashSet<String>, double: bool, cond: &
             binary_globs(lint, double, op, *x, *y);
         }
         Cond::And(op, x, y) | Cond::Or(op, x, y) => {
-            if !double {
+            if !double && matches!(op.text.as_str(), "-a" | "-o") {
                 lint.span(
                     2166,
                     Severity::Warning,

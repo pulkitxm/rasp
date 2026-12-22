@@ -4,6 +4,7 @@ use super::super::flow::func_names;
 use super::super::tree::{Id, Tree};
 use super::super::words::{literal, param_name};
 use super::commands::Cmd;
+use super::settled::changes;
 use super::{Lint, Severity};
 use crate::ast::{Command, WordPart};
 use crate::token::Token;
@@ -19,6 +20,8 @@ struct Status<'t, 'a> {
     pending: Vec<Id>,
     uses: HashMap<Id, u8>,
     quiet: usize,
+    repeats: HashMap<Id, bool>,
+    passes: HashMap<(Id, u8), u8>,
 }
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
@@ -36,6 +39,8 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         pending: Vec::new(),
         uses: HashMap::new(),
         quiet: 0,
+        repeats: HashMap::new(),
+        passes: HashMap::new(),
     };
     for id in 0..tree.len() {
         if let Node::Command(Command::Func(func)) = tree.node(id) {
@@ -166,8 +171,7 @@ impl Status<'_, '_> {
             }
             Command::If(_) => self.branch(id, state),
             Command::While(_) => {
-                let state = self.named(id, "cond", state);
-                _ = self.named(id, "do", state);
+                _ = self.passes(id, state);
                 OTHER
             }
             Command::For(_) => {
@@ -176,7 +180,7 @@ impl Status<'_, '_> {
                         _ = self.words(child, state);
                     }
                 }
-                state | self.named(id, "do", state)
+                state | self.passes(id, state)
             }
             Command::Case(_) => self.case(id, state),
             Command::Block(_) => self.named(id, "block", state),
@@ -212,6 +216,27 @@ impl Status<'_, '_> {
         }
     }
 
+    fn passes(&mut self, id: Id, state: u8) -> u8 {
+        if let Some(after) = self.passes.get(&(id, state)) {
+            return *after;
+        }
+        let mut after = self.pass(id, state);
+        if state | after != state {
+            let (tree, bodies) = (self.tree, &self.bodies);
+            let repeats = self.repeats.entry(id);
+            if *repeats.or_insert_with(|| changes(tree, bodies, id)) {
+                after |= self.pass(id, state | after);
+            }
+        }
+        _ = self.passes.insert((id, state), after);
+        after
+    }
+
+    fn pass(&mut self, id: Id, state: u8) -> u8 {
+        let state = self.named(id, "cond", state);
+        self.named(id, "do", state)
+    }
+
     fn arguments(&mut self, id: Id, state: u8) -> u8 {
         let tree = self.tree;
         let mut state = state;
@@ -236,7 +261,9 @@ impl Status<'_, '_> {
                 .ancestors(id)
                 .any(|id| matches!(self.tree.node(id), Node::Command(Command::Func(_))));
             let after = bodies.first().filter(|_| inside);
-            if let Some(body) = before.or(after) {
+            if let Some(body) = before.or(after)
+                && !self.tree.within(*body).contains(&id)
+            {
                 let entered = self.entered.entry(*body).or_default();
                 if *entered | state != *entered {
                     *entered |= state;

@@ -1,6 +1,6 @@
 use super::super::directive::Disable;
 use super::super::shell::Shell;
-use super::{Fail, Reader, Res, is_space};
+use super::{Fail, Reader, Res, is_space, is_wide_space};
 
 type Mark = (u16, u16);
 
@@ -29,7 +29,7 @@ fn range(text: &str) -> Option<Mark> {
 
 impl Reader {
     pub(super) fn directive_body(&self) -> Option<usize> {
-        if self.peek() != Some('#') {
+        if self.config || self.peek() != Some('#') {
             return None;
         }
         let spaces = self
@@ -68,15 +68,54 @@ impl Reader {
             self.all_space()?;
         }
         self.sources.extend(marks.source);
-        for (from, to) in marks.codes {
-            self.directives.disabled.push(Disable {
-                start: 0,
-                stop: usize::MAX,
-                from,
-                to,
-            });
-        }
+        self.disable_everywhere(marks.codes);
         Ok(())
+    }
+
+    pub(super) fn config(&mut self) -> Res<Option<String>> {
+        let mut marks = Marks::default();
+        self.config_space()?;
+        while !self.done() {
+            self.settings(&mut marks, true)?;
+            self.config_space()?;
+        }
+        self.disable_everywhere(marks.codes);
+        Ok(marks.source)
+    }
+
+    fn config_space(&mut self) -> Res<()> {
+        loop {
+            self.flat_space();
+            let continued = self.eat("\\\n");
+            if self.peek() == Some('#') {
+                let start = self.at;
+                self.rest_of_line();
+                if self.done() && self.at > start + 1 {
+                    return Err(self.fail());
+                }
+            }
+            if self.peek() == Some('\r') {
+                self.note_at(1017, self.at);
+                self.at += 1;
+                if self.peek() != Some('\n') {
+                    return Err(self.fail());
+                }
+            }
+            if !self.eat("\n") {
+                let odd = continued && !self.done();
+                return if odd { Err(self.fail()) } else { Ok(()) };
+            }
+        }
+    }
+
+    fn disable_everywhere(&mut self, codes: Vec<Mark>) {
+        let everywhere = codes.into_iter().map(|(from, to)| Disable {
+            start: 0,
+            stop: usize::MAX,
+            from,
+            to,
+        });
+        self.directives.disabled.extend(everywhere);
     }
 
     pub(super) fn directives(&mut self) -> Res<Marks> {
@@ -122,13 +161,17 @@ impl Reader {
         if self.eat_while(is_space) == 0 {
             return Err(self.fail());
         }
+        self.settings(marks, whole_file)
+    }
+
+    fn settings(&mut self, marks: &mut Marks, whole_file: bool) -> Res<()> {
         loop {
             self.directive_key(marks, whole_file)?;
-            _ = self.space();
+            self.flat_space();
             match self.peek() {
                 None | Some('\n' | '\r') => return Ok(()),
                 Some('#') => break,
-                Some(c) if c.is_ascii_alphabetic() || c == '-' => {}
+                Some(c) if c.is_alphabetic() || c == '-' => {}
                 Some(_) => {
                     self.note_at(1125, self.at);
                     break;
@@ -141,56 +184,37 @@ impl Reader {
 
     fn directive_key(&mut self, marks: &mut Marks, whole_file: bool) -> Res<()> {
         let start = self.at;
-        let length = self.eat_while(|c| c.is_ascii_alphabetic() || c == '-');
+        let length = self.eat_while(|c| c.is_alphabetic() || c == '-');
         if length == 0 || self.peek() != Some('=') {
             return Err(self.fail());
         }
         let key: String = self.slice(start, self.at).iter().collect();
         self.at += 1;
         match key.as_str() {
-            "disable" => self.disabled_codes(marks),
-            "enable" => {
-                let value = self.setting(false);
-                self.directives
-                    .enabled
-                    .extend(value.split(',').map(str::to_owned));
-                Ok(())
-            }
+            "disable" => self.quoted(|reader, stop| reader.disabled_codes(marks, stop)),
+            "enable" => self.quoted(|reader, _| reader.enabled_checks()),
             "shell" | "source" | "source-path" => self.named_setting(&key, marks, whole_file),
-            "external-sources" | "extended-analysis" => {
-                self.switch(&key);
-                Ok(())
-            }
+            "external-sources" | "extended-analysis" => self.switch(&key, whole_file),
             _ => {
                 self.note_at(1107, start);
-                drop(self.setting(false));
+                _ = self.eat_while(|c| !c.is_whitespace());
                 Ok(())
             }
         }
     }
 
-    fn setting(&mut self, returns: bool) -> String {
-        if let Some(quote @ ('"' | '\'')) = self.peek() {
-            let start = self.at + 1;
-            let length = self
-                .rest()
-                .iter()
-                .skip(1)
-                .take_while(|c| **c != quote && **c != '\n')
-                .count();
-            if self.char_at(start + length) == Some(quote) {
-                self.at = start + length + 1;
-                return self.slice(start, start + length).iter().collect();
-            }
-        }
+    fn setting(&mut self, stop: Option<usize>) -> String {
         let start = self.at;
-        _ = self.eat_while(|c| !matches!(c, ' ' | '\t' | '\n') && (returns || c != '\r'));
+        match stop {
+            Some(stop) => self.at = stop,
+            None => _ = self.eat_while(|c| !matches!(c, ' ' | '\t' | '\n')),
+        }
         self.slice(start, self.at).iter().collect()
     }
 
     fn named_setting(&mut self, key: &str, marks: &mut Marks, whole_file: bool) -> Res<()> {
         let start = self.at;
-        let value = self.setting(true);
+        let value = self.quoted(|reader, stop| Ok(reader.setting(stop)))?;
         if value.is_empty() {
             return Err(self.fail());
         }
@@ -210,45 +234,104 @@ impl Reader {
         Ok(())
     }
 
-    fn switch(&mut self, key: &str) {
+    fn switch(&mut self, key: &str, whole_file: bool) -> Res<()> {
         let start = self.at;
-        let value = self.setting(false);
+        let value = self.quoted(|reader, _| match reader.letters(false) {
+            value if value.is_empty() => Err(reader.fail()),
+            value => Ok(value),
+        })?;
         let external = key == "external-sources";
-        if !matches!(value.as_str(), "true" | "false") {
-            self.note_at(if external { 1145 } else { 1146 }, start);
-        } else if external && value == "true" {
+        let on = match value.as_str() {
+            "true" => true,
+            "false" => false,
+            _ => {
+                self.note_at(if external { 1145 } else { 1146 }, start);
+                return Ok(());
+            }
+        };
+        if !external && whole_file {
+            _ = self.directives.extended.get_or_insert(on);
+        } else if external && self.config {
+            _ = self.directives.external.get_or_insert(on);
+        } else if external && on {
             self.note_at(1144, start);
+        }
+        Ok(())
+    }
+
+    fn flat_space(&mut self) {
+        while let Some(c) = self.peek() {
+            if is_wide_space(c) {
+                self.note_at(1018, self.at);
+            } else if !is_space(c) {
+                return;
+            }
+            self.at += 1;
         }
     }
 
-    fn disabled_codes(&mut self, marks: &mut Marks) -> Res<()> {
-        let quote = self.peek().filter(|c| matches!(c, '"' | '\''));
-        if quote.is_some() {
-            self.at += 1;
+    fn quoted<T>(&mut self, read: impl FnOnce(&mut Self, Option<usize>) -> Res<T>) -> Res<T> {
+        let Some(quote @ ('"' | '\'')) = self.peek() else {
+            return read(self, None);
+        };
+        self.at += 1;
+        let start = self.at;
+        let length = self.eat_while(|c| c != quote && c != '\n');
+        let stop = self.at;
+        if length == 0 || self.peek() != Some(quote) {
+            return Err(self.fail());
         }
-        let mut first = true;
+        self.at = start;
+        let value = read(self, Some(stop))?;
+        self.at = stop + 1;
+        Ok(value)
+    }
+
+    fn letters(&mut self, dashes: bool) -> String {
+        let start = self.at;
+        _ = self.eat_while(|c| c.is_alphabetic() || (dashes && c == '-'));
+        self.slice(start, self.at).iter().collect()
+    }
+
+    fn enabled_checks(&mut self) -> Res<()> {
+        loop {
+            let name = self.letters(true);
+            if name.is_empty() {
+                return Ok(());
+            }
+            self.directives.enabled.push(name);
+            if !self.eat(",") {
+                return Ok(());
+            }
+            if !self.peek().is_some_and(|c| c.is_alphabetic() || c == '-') {
+                return Err(self.fail());
+            }
+        }
+    }
+
+    fn disabled_codes(&mut self, marks: &mut Marks, stop: Option<usize>) -> Res<()> {
+        let mut first = stop.is_none();
         loop {
             let start = self.at;
             _ = self.eat_while(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
             let text: String = self.slice(start, self.at).iter().collect();
             if text.is_empty() && first {
-                break;
+                return Ok(());
             }
-            let Some(mark) = range(&text) else {
-                _ = self.eat_while(|c| c.is_ascii_alphanumeric() || c == ',');
+            let ends = stop.is_none_or(|stop| self.at == stop || self.peek() == Some(','));
+            let Some(mark) = range(&text).filter(|_| ends) else {
+                if let Some(stop) = stop {
+                    self.at = stop + 1;
+                } else {
+                    _ = self.eat_while(|c| c.is_ascii_alphanumeric() || c == ',');
+                }
                 return Err(self.fail());
             };
             marks.codes.push(mark);
             first = false;
             if !self.eat(",") {
-                break;
+                return Ok(());
             }
         }
-        if let Some(quote) = quote
-            && !self.eat(quote.encode_utf8(&mut [0; 4]))
-        {
-            return Err(self.fail());
-        }
-        Ok(())
     }
 }

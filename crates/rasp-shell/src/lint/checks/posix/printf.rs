@@ -23,6 +23,9 @@ fn takes_many(word: &Word) -> bool {
     })
 }
 
+const LENGTHS: [&str; 8] = ["hh", "h", "ll", "l", "L", "j", "z", "t"];
+const TYPES: &str = "diouxXfFeEgGaAcsbqQSC";
+
 fn fields(format: &str) -> Vec<bool> {
     let mut found = Vec::new();
     let mut rest = format;
@@ -32,25 +35,34 @@ fn fields(format: &str) -> Vec<bool> {
             rest = after;
             continue;
         }
+        if let Some(after) = rest.strip_prefix('(') {
+            found.push(true);
+            rest = after.split_once(")T").map_or(after, |(_, after)| after);
+            continue;
+        }
         let head = rest.trim_start_matches(|c: char| {
             c.is_ascii_digit() || matches!(c, '-' | '+' | ' ' | '#' | '\'' | '.' | '*')
         });
         let flags = rest.strip_suffix(head).unwrap_or_default();
-        let stars = flags.bytes().filter(|byte| *byte == b'*').count();
-        let head = head.trim_start_matches(['h', 'l', 'L', 'j', 'z', 't']);
+        let head = LENGTHS
+            .iter()
+            .find_map(|size| head.strip_prefix(size))
+            .unwrap_or(head);
         let mut chars = head.chars();
         let Some(kind) = chars.next() else {
             break;
         };
-        found.extend(std::iter::repeat_n(false, stars));
-        rest = chars.as_str();
-        if kind == '(' {
-            let Some((_, after)) = rest.split_once(")T") else {
-                break;
+        if TYPES.contains(kind) {
+            let sized = flags.trim_start_matches(['-', '+', ' ', '#', '0']);
+            let stars = match sized {
+                "*" | "*." | ".*" => 1,
+                "**" | "*.*" => 2,
+                _ => 0,
             };
-            rest = after;
+            found.extend(std::iter::repeat_n(false, stars));
         }
-        found.push(kind == '(');
+        rest = chars.as_str();
+        found.push(false);
     }
     found
 }

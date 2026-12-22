@@ -1,5 +1,32 @@
+use super::tree::{Id, Tree};
 use crate::ast::{ArithmExpr, Assign, Command, ParamExp, Word, WordPart};
 use crate::lexer::MASK;
+
+fn parentheses(text: &str, depth: usize) -> usize {
+    text.chars().fold(depth, |depth, c| match c {
+        '(' => depth + 1,
+        ')' => depth.saturating_sub(1),
+        _ => depth,
+    })
+}
+
+pub(super) fn element_depths(tree: &Tree<'_>, array: Id) -> Vec<(Id, usize, usize)> {
+    let mut last = tree.span(array).0 + 1;
+    let mut depth = 0;
+    let mut found = Vec::new();
+    for element in tree.children(array) {
+        let (start, stop) = tree.span(element);
+        let outer = parentheses(tree.src.get(last..start).unwrap_or_default(), depth);
+        let value = tree
+            .words(element)
+            .next()
+            .map_or(start, |(word, _)| tree.span(word).0);
+        depth = parentheses(tree.src.get(start..value).unwrap_or_default(), outer);
+        last = stop;
+        found.push((element, outer, depth));
+    }
+    found
+}
 
 pub(super) fn unescape(text: &str, quoted: bool) -> String {
     let mut out = String::with_capacity(text.len());
