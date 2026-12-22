@@ -5,11 +5,12 @@ mod images;
 mod labels;
 mod languages;
 mod packages;
+mod pipefail;
 mod running;
 mod structure;
 mod values;
 
-use super::ast::{Arguments, Dockerfile, Kind, Run};
+use super::ast::{Arguments, Dockerfile, Instruction, Kind, Run};
 use super::config::Config;
 use super::script::{self, Command};
 use super::stage::Stage;
@@ -94,6 +95,29 @@ impl Sources<'_> {
             .is_none_or(|stage| stage.used)
     }
 
+    fn variables(&self, step: &RunStep<'_>) -> Vec<&str> {
+        let mut known = Vec::new();
+        if step.triggered {
+            return known;
+        }
+        let before = self.file.instructions.iter().take(step.index);
+        known.extend(before.filter_map(|instruction| match &instruction.kind {
+            Kind::Arg(name) => Some(name.as_str()),
+            _ => None,
+        }));
+        let mut end = step.index;
+        let mut next = step.stage;
+        while let Some(stage) = next.and_then(|stage| self.stages.get(stage)) {
+            collect_names(
+                self.file.instructions.get(stage.first..end.min(stage.end)),
+                &mut known,
+            );
+            end = stage.end.max(end);
+            next = stage.parent;
+        }
+        known
+    }
+
     fn report_commands(
         &self,
         reports: &mut Reports,
@@ -104,6 +128,14 @@ impl Sources<'_> {
             if step.commands.list.iter().any(&refuses) {
                 reports.push((rule, step.line));
             }
+        }
+    }
+}
+
+fn collect_names<'f>(instructions: Option<&'f [Instruction]>, known: &mut Vec<&'f str>) {
+    for instruction in instructions.unwrap_or_default() {
+        if let Kind::Env(pairs) = &instruction.kind {
+            known.extend(pairs.iter().map(|pair| pair.key.as_str()));
         }
     }
 }

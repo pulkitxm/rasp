@@ -60,7 +60,7 @@ fn escaped(cursor: &mut Cursor<'_>) -> Option<char> {
         'b' => Some('\u{8}'),
         'f' => Some('\u{c}'),
         'u' => unicode(cursor),
-        '\n' => None,
+        '\n' | '\\' => None,
         character => Some(character),
     }
 }

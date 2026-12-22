@@ -13,27 +13,28 @@ impl Command {
         std::iter::once(self.name.as_str()).chain(self.arguments.iter().map(String::as_str))
     }
 
-    fn from_words(words: Vec<String>, assignments: Vec<(String, String)>) -> Self {
+    fn from_words(words: Vec<Word>, assignments: Vec<(String, String)>) -> Option<Self> {
         let mut words = words.into_iter().peekable();
-        let mut name = words.next().unwrap_or_default();
-        while matches!(name.as_str(), "command" | "builtin" | "busybox" | "exec") {
-            if name == "exec" && words.peek().is_some_and(|word| word == "-a") {
+        let mut name = words.next()?;
+        while matches!(
+            name.text.as_str(),
+            "command" | "builtin" | "busybox" | "exec"
+        ) {
+            if name.text == "exec" && words.peek().is_some_and(|word| word.text == "-a") {
                 let _ = words.next();
                 let _ = words.next();
             }
-            match words.peek() {
-                Some(next) if !next.starts_with('-') => {
-                    name = words.next().unwrap_or_default();
-                }
-                _ => break,
+            match words.next_if(|next| !next.text.starts_with('-')) {
+                Some(next) => name = next,
+                None => break,
             }
         }
-        Self {
-            name,
-            arguments: words.collect(),
+        name.literal.then(|| Self {
+            name: name.text,
+            arguments: words.map(|word| word.text).collect(),
             assignments,
             piped: false,
-        }
+        })
     }
 }
 
@@ -76,36 +77,44 @@ impl Reader<'_> {
     fn simple(&mut self) -> Step<()> {
         let slot = self.commands.len();
         self.commands.push(Command::default());
-        let mut words: Vec<String> = Vec::new();
+        let mut words: Vec<Word> = Vec::new();
         let mut assignments = Vec::new();
-        let mut redirected = false;
-        let result = self.simple_words(&mut words, &mut assignments, &mut redirected);
-        if result.is_ok() && words.is_empty() && assignments.is_empty() && !redirected {
+        let mut settled = false;
+        let result = self.simple_words(&mut words, &mut assignments, &mut settled);
+        if result.is_ok() && words.is_empty() && assignments.is_empty() && !settled {
             return Err(Halt::Fatal);
         }
-        if words.is_empty() {
-            let _ = self.commands.remove(slot);
-        } else if let Some(command) = self.commands.get_mut(slot) {
-            *command = Command::from_words(words, assignments);
+        match (
+            Command::from_words(words, assignments),
+            self.commands.get_mut(slot),
+        ) {
+            (Some(named), Some(command)) => *command = named,
+            _ => {
+                let _ = self.commands.remove(slot);
+            }
         }
         result
     }
 
     fn simple_words(
         &mut self,
-        words: &mut Vec<String>,
+        words: &mut Vec<Word>,
         assignments: &mut Vec<(String, String)>,
-        redirected: &mut bool,
+        settled: &mut bool,
     ) -> Step<()> {
         loop {
             self.skip_blanks();
             if self.redirect()? {
-                *redirected = true;
+                *settled = true;
                 continue;
             }
             match self.peek() {
                 None | Some('\n' | ';' | '&' | '|' | ')') => return Ok(()),
-                Some('(') => return self.parenthesis_after(words),
+                Some('(') => {
+                    let names = std::mem::take(words);
+                    *settled = true;
+                    return self.parenthesis_after(names.len());
+                }
                 Some(_) => {}
             }
             if words.is_empty()
@@ -114,21 +123,24 @@ impl Reader<'_> {
                 assignments.push(assignment);
                 continue;
             }
-            let declares = words.first().is_some_and(|name| word::declares(name));
+            let declares = words.first().is_some_and(|name| word::declares(&name.text));
             if declares && let Some((name, value)) = self.assignment()? {
-                words.push(format!("{name}={value}"));
+                words.push(Word {
+                    text: format!("{name}={value}"),
+                    ..Word::default()
+                });
                 continue;
             }
-            let Word { text, digits, .. } = self.word()?;
-            if digits && matches!(self.peek(), Some('<' | '>')) {
+            let word = self.word()?;
+            if word.digits && matches!(self.peek(), Some('<' | '>')) {
                 continue;
             }
-            words.push(text);
+            words.push(word);
         }
     }
 
-    fn parenthesis_after(&mut self, words: &[String]) -> Step<()> {
-        if words.len() != 1 {
+    fn parenthesis_after(&mut self, names: usize) -> Step<()> {
+        if names != 1 {
             return Err(Halt::Fatal);
         }
         self.advance(1);

@@ -1,4 +1,4 @@
-use super::{Halt, Reader, Step};
+use super::{Halt, Reader, Step, Word};
 
 impl Reader<'_> {
     pub(super) fn compound(&mut self) -> Step<bool> {
@@ -8,13 +8,13 @@ impl Reader<'_> {
         if self.eat("(") {
             return self.group(")").map(|()| true);
         }
-        if self.eat_keyword("{") {
+        if self.eat("{") {
             return self.group("}").map(|()| true);
         }
-        if self.eat_keyword("[[") {
+        if self.eat("[[") {
             return self.condition("]]").map(|()| true);
         }
-        if self.eat_keyword("[") {
+        if self.eat("[") {
             return self.condition("]").map(|()| true);
         }
         self.keyword_compound()
@@ -213,7 +213,7 @@ impl Reader<'_> {
     }
 
     fn regular_expression(&mut self) -> Step<()> {
-        let mut skipped = String::new();
+        let mut skipped = Word::default();
         let mut depth = 0_usize;
         while let Some(character) = self.peek() {
             match character {

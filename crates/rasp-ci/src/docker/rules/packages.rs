@@ -4,12 +4,37 @@ use regex::Regex;
 use std::sync::LazyLock;
 
 static YUM_VERSION: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"^[^$]*-[0-9][A-Za-z0-9+.:^_~-]*$").ok());
+    LazyLock::new(|| Regex::new(r"^[^$]*-[0-9][A-Za-z0-9+.:^_~\x01-]*$").ok());
 static DNF_VERSION: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"^[^$]*-[0-9][A-Za-z0-9+.:^_~*-]*$").ok());
+    LazyLock::new(|| Regex::new(r"^[^$]*-[0-9][A-Za-z0-9+.:^_~\x01*-]*$").ok());
 
+const KNOWN: &str = "1\u{1}";
 const DNF: [&str; 2] = ["dnf", "microdnf"];
-const DNF_VALUES: [&str; 5] = ["installroot", "c", "config", "releasever", "forcearch"];
+const DNF_VALUES: [&str; 23] = [
+    "R",
+    "c",
+    "comment",
+    "config",
+    "d",
+    "debuglevel",
+    "destdir",
+    "disableplugin",
+    "disablerepo",
+    "downloaddir",
+    "e",
+    "enablerepo",
+    "errorlevel",
+    "exclude",
+    "forcearch",
+    "installroot",
+    "randomwait",
+    "releasever",
+    "repo",
+    "repofrompath",
+    "repoid",
+    "setopt",
+    "x",
+];
 
 pub(super) fn check(sources: &Sources<'_>, reports: &mut Reports) {
     sources.report_commands(reports, "DL3008", |command| {
@@ -30,9 +55,6 @@ pub(super) fn check(sources: &Sources<'_>, reports: &mut Reports) {
         command.is(&["yum"])
             && command.has_any(&["install", "groupinstall", "localinstall"])
             && !command.has_flag(&["y", "assumeyes"])
-    });
-    sources.report_commands(reports, "DL3033", |command| {
-        command.is(&["yum"]) && !versioned(command, &[], &YUM_VERSION)
     });
     sources.report_commands(reports, "DL3034", |command| {
         command.is(&["zypper"])
@@ -58,10 +80,21 @@ pub(super) fn check(sources: &Sources<'_>, reports: &mut Reports) {
             && command.has_any(&["install", "groupinstall", "localinstall"])
             && !command.has_flag(&["y", "assumeyes"])
     });
-    sources.report_commands(reports, "DL3041", |command| {
-        command.is(&DNF) && !dnf_pinned(command)
-    });
+    versions(sources, reports);
     caches(sources, reports);
+}
+
+fn versions(sources: &Sources<'_>, reports: &mut Reports) {
+    for step in sources.runs {
+        let known = sources.variables(step);
+        let any = |refuses: &dyn Fn(&Command) -> bool| step.commands.list.iter().any(refuses);
+        if any(&|command| command.is(&["yum"]) && !versioned(command, &[], &YUM_VERSION, &known)) {
+            reports.push(("DL3033", step.line));
+        }
+        if any(&|command| command.is(&DNF) && !dnf_pinned(command, &known)) {
+            reports.push(("DL3041", step.line));
+        }
+    }
 }
 
 fn caches(sources: &Sources<'_>, reports: &mut Reports) {
@@ -164,11 +197,10 @@ fn keeps_apt_lists(step: &RunStep<'_>) -> bool {
     updates
         && !lists
         && !both
-        && !step
-            .commands
-            .list
-            .iter()
-            .any(|command| removes(command, "/var/lib/apt/lists"))
+        && !step.commands.list.iter().any(|command| {
+            removes(command, "/var/lib/apt/lists")
+                || command.is(&["apt-get", "apt"]) && command.has_any(&["dist-clean", "distclean"])
+        })
 }
 
 fn is_apk_add(command: &Command) -> bool {
@@ -183,7 +215,12 @@ fn apk_pinned(command: &Command) -> bool {
         .all(|package| package.contains(['=', '~', '>', '<']) || has_extension(package, "apk"))
 }
 
-fn versioned(command: &Command, valued: &[&str], version: &LazyLock<Option<Regex>>) -> bool {
+fn versioned(
+    command: &Command,
+    valued: &[&str],
+    version: &LazyLock<Option<Regex>>,
+    known: &[&str],
+) -> bool {
     let words = command.plain_without(valued);
     if !words.contains(&"install") {
         return true;
@@ -192,14 +229,27 @@ fn versioned(command: &Command, valued: &[&str], version: &LazyLock<Option<Regex
         .into_iter()
         .filter(|word| *word != "install")
         .all(|package| {
-            has_extension(package, "rpm")
-                || version
-                    .as_ref()
-                    .is_some_and(|version| version.is_match(package))
+            let package = with_known(package, known);
+            version
+                .as_ref()
+                .is_some_and(|version| version.is_match(&package))
+                || package
+                    .split_once('-')
+                    .is_some_and(|(_, rest)| rest.contains(KNOWN))
         })
 }
 
-fn dnf_pinned(command: &Command) -> bool {
+fn with_known(package: &str, known: &[&str]) -> String {
+    known.iter().fold(String::from(package), |package, name| {
+        if package.contains('$') {
+            package.replace(&format!("${{{name}}}"), KNOWN)
+        } else {
+            package
+        }
+    })
+}
+
+fn dnf_pinned(command: &Command, known: &[&str]) -> bool {
     let words = command.plain_without(&DNF_VALUES);
     if words.contains(&"module") {
         return !words.contains(&"install")
@@ -208,7 +258,7 @@ fn dnf_pinned(command: &Command) -> bool {
                 .filter(|word| !matches!(**word, "module" | "install"))
                 .all(|word| word.contains(':'));
     }
-    versioned(command, &DNF_VALUES, &DNF_VERSION)
+    versioned(command, &DNF_VALUES, &DNF_VERSION, known)
 }
 
 fn is_zypper_install(command: &Command) -> bool {

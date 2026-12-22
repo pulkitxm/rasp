@@ -17,6 +17,7 @@ impl Reader<'_> {
     pub(super) fn word(&mut self) -> Step<Word> {
         let mut word = Word {
             plain: true,
+            literal: true,
             digits: true,
             ..Word::default()
         };
@@ -37,11 +38,12 @@ impl Reader<'_> {
                 '\\' => self.escaped(&mut word),
                 '$' | '`' => {
                     word.plain = false;
-                    self.expansion(&mut word.text)?;
+                    self.expansion(&mut word)?;
                 }
                 '{' if self.brace_expansion(&mut word)? => {}
                 _ => {
                     word.text.push(character);
+                    word.literal &= !matches!(character, '*' | '?');
                     word.digits &= character.is_ascii_digit();
                     self.advance(1);
                 }
@@ -102,7 +104,7 @@ impl Reader<'_> {
                     }
                     self.advance(1);
                 }
-                '$' | '`' => self.expansion(&mut word.text)?,
+                '$' | '`' => self.expansion(word)?,
                 _ => {
                     word.text.push(character);
                     self.advance(1);
@@ -122,6 +124,7 @@ impl Reader<'_> {
     fn extended_glob(&mut self, word: &mut Word) -> Step<()> {
         let _ = word.text.pop();
         word.plain = false;
+        word.literal = false;
         self.balanced('(', ')')
     }
 
@@ -133,7 +136,7 @@ impl Reader<'_> {
                 '\'' => self.single_quoted(&mut skipped)?,
                 '"' => self.double_quoted(&mut skipped)?,
                 '\\' => self.advance(2),
-                '$' | '`' => self.expansion(&mut skipped.text)?,
+                '$' | '`' => self.expansion(&mut skipped)?,
                 _ => {
                     self.advance(1);
                     if character == open {
@@ -177,7 +180,8 @@ impl Reader<'_> {
         }
         word.plain = false;
         let end = self.position + offset + 1;
-        let mut skipped = String::new();
+        word.literal = false;
+        let mut skipped = Word::default();
         while self.position < end {
             if matches!(self.peek(), Some('$' | '`')) {
                 self.expansion(&mut skipped)?;

@@ -94,6 +94,27 @@ pub(super) struct PortRange {
     pub(super) last: Option<u64>,
 }
 
+impl RunFlags {
+    pub(super) fn same_as(&self, other: &Self) -> bool {
+        self.network == other.network
+            && self.security == other.security
+            && same_items(&self.mounts, &other.mounts, Mount::same_as)
+    }
+}
+
+impl Mount {
+    fn same_as(&self, other: &Self) -> bool {
+        self.kind == other.kind
+            && self.target == other.target
+            && same_items(&self.options, &other.options, PartialEq::eq)
+    }
+}
+
+fn same_items<T>(left: &[T], right: &[T], same: fn(&T, &T) -> bool) -> bool {
+    let holds = |all: &[T], one: &T| all.iter().any(|item| same(item, one));
+    left.iter().all(|item| holds(right, item)) && right.iter().all(|item| holds(left, item))
+}
+
 impl Arguments {
     pub(super) fn joined(&self) -> String {
         match self {

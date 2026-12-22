@@ -1,4 +1,4 @@
-use super::super::ast::{Arguments, Instruction, Kind};
+use super::super::ast::{Instruction, Kind};
 use super::{Reports, Sources, is_text};
 
 pub(super) fn check(sources: &Sources<'_>, reports: &mut Reports) {
@@ -72,7 +72,7 @@ fn adjacent_runs(sources: &Sources<'_>, reports: &mut Reports) {
         let Some(previous) = before.filter(|before| !before.triggered) else {
             continue;
         };
-        if previous.run.flags == step.run.flags
+        if previous.run.flags.same_as(&step.run.flags)
             && previous.commands.list.len() <= 1
             && step.commands.list.len() <= 1
         {
@@ -132,34 +132,4 @@ pub(super) fn covered(sources: &Sources<'_>, own: &[bool]) -> Vec<bool> {
         }
     }
     covered
-}
-
-#[derive(Debug, Clone, Default)]
-pub(super) struct ShellOptions {
-    pub(super) pipefail: bool,
-    pub(super) foreign: bool,
-}
-
-pub(super) fn shell_options(arguments: &Arguments) -> ShellOptions {
-    let text = arguments.joined();
-    let words: Vec<&str> = text.split_whitespace().collect();
-    let first = words.first().copied().unwrap_or_default();
-    let known = first
-        .rsplit_once('/')
-        .map_or(Some(first), |(folder, name)| {
-            matches!(folder, "/bin" | "/usr/bin" | "/usr/local/bin").then_some(name)
-        })
-        .is_some_and(|name| matches!(name, "bash" | "ash" | "zsh"));
-    let pipefail = words
-        .iter()
-        .zip(words.iter().skip(1))
-        .any(|(flag, option)| {
-            flag.starts_with('-') && flag.ends_with('o') && *option == "pipefail"
-        });
-    ShellOptions {
-        pipefail: known && pipefail,
-        foreign: ["pwsh", "powershell", "cmd"]
-            .iter()
-            .any(|name| text.starts_with(name)),
-    }
 }

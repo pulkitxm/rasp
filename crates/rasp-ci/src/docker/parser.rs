@@ -62,7 +62,7 @@ fn read_file(cursor: &mut Cursor<'_>) -> Parsed<Dockerfile> {
         instructions: Vec::new(),
         comments: Vec::new(),
     };
-    escape_directive(cursor)?;
+    escape_directive(cursor);
     let mut line = 1;
     let mut counted = 0;
     loop {
@@ -78,7 +78,7 @@ fn read_file(cursor: &mut Cursor<'_>) -> Parsed<Dockerfile> {
                     line,
                     text: cursor.raw_text(start + 1, end),
                 });
-                cursor.position = end;
+                cursor.position = comment_end(cursor, start)?;
             }
             Some(_) => {
                 cursor.position = start;
@@ -95,38 +95,56 @@ fn newlines(cursor: &Cursor<'_>, from: usize, to: usize) -> usize {
         .count()
 }
 
-fn escape_directive(cursor: &mut Cursor<'_>) -> Parsed<()> {
-    let mut start = 0;
-    while cursor.raw(start) == Some('#') {
-        let end = cursor.line_end(start);
-        let name_start = cursor.skip_blanks_from(start + 1);
-        let mut name_end = name_start;
-        while cursor
-            .raw(name_end)
-            .is_some_and(|character| character.is_ascii_alphanumeric())
-        {
-            name_end += 1;
+fn directive(cursor: &Cursor<'_>, start: usize, wanted: &str) -> Option<usize> {
+    let name = cursor.skip_blanks_from(start + 1);
+    let end = name + wanted.len();
+    let equals = cursor.skip_blanks_from(end);
+    let found = cursor.raw(start) == Some('#')
+        && cursor.raw_text(name, end) == wanted
+        && cursor.raw(equals) == Some('=');
+    found.then(|| cursor.skip_blanks_from(equals + 1))
+}
+
+fn is_line_end(character: Option<char>) -> bool {
+    character.is_none_or(|character| character == '\n')
+}
+
+fn escape_directive(cursor: &mut Cursor<'_>) {
+    let mut start = cursor.skip_blanks_from(0);
+    while let Some(value) = directive(cursor, start, "syntax") {
+        if is_line_end(cursor.raw(value)) {
+            return;
         }
-        let equals = cursor.skip_blanks_from(name_end);
-        if name_end == name_start || cursor.raw(equals) != Some('=') {
-            return Ok(());
-        }
-        if cursor.raw_text(name_start, name_end) == "escape" {
-            let value = cursor.skip_blanks_from(equals + 1);
-            if let Some(escape) = cursor
-                .raw(value)
-                .filter(|character| matches!(character, '\\' | '`'))
-            {
-                if value + 1 != end {
-                    return Err(Stop(value + 1));
-                }
-                cursor.escape = escape;
-            }
-            return Ok(());
-        }
-        start = end + 1;
+        start = cursor.skip_blanks_from(cursor.line_end(value) + 1);
     }
-    Ok(())
+    let escape = directive(cursor, start, "escape")
+        .filter(|&value| is_line_end(cursor.raw(value + 1)))
+        .and_then(|value| cursor.raw(value));
+    if let Some(escape) = escape.filter(|&character| character != '\n') {
+        cursor.escape = escape;
+    }
+}
+
+fn comment_end(cursor: &Cursor<'_>, start: usize) -> Parsed<usize> {
+    let end = cursor.line_end(start);
+    if let Some(value) = directive(cursor, start, "syntax") {
+        let mut value = cursor.at(value);
+        let _ = value.take_while(|character| character != '\n');
+        return Ok(value.here().max(end));
+    }
+    let Some(value) = directive(cursor, start, "escape") else {
+        return Ok(end);
+    };
+    match cursor.raw(value) {
+        None | Some('\\') => Ok(end),
+        Some(character)
+            if cursor.raw(value + 1) == Some(character) && character == cursor.escape =>
+        {
+            Ok(end)
+        }
+        Some(_) if cursor.raw(value + 1).is_none_or(is_space) => Ok(value + 1),
+        Some(_) => Err(Stop(value + 1)),
+    }
 }
 
 fn instruction(cursor: &mut Cursor<'_>) -> Parsed<Kind> {
@@ -149,7 +167,7 @@ fn finish_line(cursor: &mut Cursor<'_>) -> Parsed<()> {
 }
 
 fn text_line(cursor: &mut Cursor<'_>) -> Parsed<String> {
-    let text = cursor.rest_of_line();
+    let text = cursor.rest_of_line()?;
     if text.is_empty() {
         cursor.stop()
     } else {
@@ -183,8 +201,9 @@ fn platform(cursor: &mut Cursor<'_>) -> Parsed<Option<String>> {
 
 fn image(cursor: &mut Cursor<'_>) -> Parsed<Image> {
     let registry = registry(cursor);
-    let name =
-        cursor.take_while(|character| !is_space(character) && !matches!(character, ':' | '@'));
+    let name = braced(cursor, |character| {
+        !is_space(character) && !matches!(character, ':' | '@')
+    });
     if name.is_empty() {
         return cursor.stop();
     }
@@ -220,14 +239,37 @@ fn registry(cursor: &mut Cursor<'_>) -> Option<String> {
     None
 }
 
+fn braced(cursor: &mut Cursor<'_>, wanted: fn(char) -> bool) -> String {
+    let mut text = cursor.take_while(wanted);
+    while text.ends_with('$') || text.contains("${") {
+        let open = text
+            .rsplit_once("${")
+            .is_some_and(|(_, rest)| !rest.contains('}'));
+        if !open {
+            break;
+        }
+        text.push_str(&cursor.take_while(|character| !is_space(character) && character != '}'));
+        let more = cursor.take_while(wanted);
+        if more.is_empty() {
+            break;
+        }
+        text.push_str(&more);
+    }
+    text
+}
+
 fn suffix(cursor: &mut Cursor<'_>, mark: char) -> Parsed<Option<String>> {
     let start = cursor.here();
     if !cursor.eat(mark) {
         return Ok(None);
     }
-    let value = cursor.take_while(|character| {
-        !is_space(character) && !matches!(character, ':' | '@') || mark == '@' && character == ':'
-    });
+    let value = if mark == '@' {
+        cursor.take_while(|character| !is_space(character) && character != '@')
+    } else {
+        braced(cursor, |character| {
+            !is_space(character) && !matches!(character, ':' | '@')
+        })
+    };
     if value.is_empty() {
         return Err(Stop(start));
     }
@@ -268,7 +310,11 @@ fn arguments(cursor: &mut Cursor<'_>) -> Parsed<Arguments> {
         finish_line(cursor)?;
         return Ok(Arguments::List(words));
     }
-    text_line(cursor).map(Arguments::Text)
+    let text = cursor.joined_line()?;
+    if text.is_empty() {
+        return cursor.stop();
+    }
+    Ok(Arguments::Text(text))
 }
 
 fn heredoc_script(cursor: &mut Cursor<'_>) -> Option<String> {
@@ -280,7 +326,7 @@ fn heredoc_script(cursor: &mut Cursor<'_>) -> Option<String> {
             let doubled = before.ends_with('<') || cursor.peek() == Some('<');
             let name = if doubled { None } else { delimiter(cursor) };
             if let Some(delimiter) = name {
-                let rest = cursor.rest_of_line();
+                let rest = cursor.rest_of_line().ok()?;
                 if let Some(body) = heredoc_body(cursor, &delimiter) {
                     return Some(if before.is_empty() {
                         format!("{rest}\n{body}")
@@ -302,15 +348,21 @@ fn heredoc_script(cursor: &mut Cursor<'_>) -> Option<String> {
 
 fn delimiter(cursor: &mut Cursor<'_>) -> Option<String> {
     let _ = cursor.eat('-');
-    if let Some(quote) = cursor
-        .peek()
-        .filter(|character| matches!(character, '"' | '\''))
-    {
-        let _ = cursor.next();
-        let name = cursor.take_while(|character| character != quote && character != '\n');
-        return cursor.eat(quote).then_some(name);
-    }
-    Some(cursor.take_while(|character| !is_space(character)))
+    let start = cursor.position;
+    let quote = cursor
+        .raw(start)
+        .filter(|character| matches!(character, '"' | '\''));
+    let name = quote.map_or_else(
+        || cursor.raw_while(start, |character| !is_space(character)),
+        |quote| {
+            cursor.raw_while(start + 1, |character| {
+                character != quote && character != '\n'
+            })
+        },
+    );
+    cursor.position = start + usize::from(quote.is_some()) + name.chars().count();
+    let closed = quote.is_none_or(|quote| cursor.eat(quote));
+    (closed && !name.is_empty()).then_some(name)
 }
 
 fn heredoc_body(cursor: &mut Cursor<'_>, delimiter: &str) -> Option<String> {
@@ -399,12 +451,13 @@ fn transfer_flag<'k>(
         if !cursor.eat_text(name) {
             continue;
         }
-        if kind == Value::Switch && !cursor.eat('=') {
+        if kind == Value::Switch {
+            let _ = cursor.eat_text("=true") || cursor.eat_text("=false");
             if cursor.peek().is_none_or(is_space) {
                 return Ok(Some((name, String::new())));
             }
             cursor.position = start;
-            continue;
+            return Ok(None);
         }
         let value = cursor.take_while(|character| !is_space(character));
         if value.is_empty() {
@@ -414,8 +467,11 @@ fn transfer_flag<'k>(
     }
     if cursor.eat_text("--") {
         let _ = cursor.take_while(|character| !is_space(character) && character != '=');
-        if cursor.eat('=') {
-            let _ = cursor.take_while(|character| !is_space(character));
+        if cursor.eat('=')
+            && !cursor
+                .take_while(|character| !is_space(character))
+                .is_empty()
+        {
             return Ok(Some(("", String::new())));
         }
     }
@@ -437,7 +493,7 @@ fn transfer(cursor: &mut Cursor<'_>, from: Option<String>, heredocs: bool) -> Pa
     }
     cursor.position = line;
     let words = transfer_words(cursor);
-    if words.len() < 2 {
+    if words.len() < 2 || !cursor.at_line_end() {
         return cursor.stop();
     }
     Ok(transfer_of(from, words))

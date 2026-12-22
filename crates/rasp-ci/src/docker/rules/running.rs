@@ -1,7 +1,7 @@
 use super::super::ast::Kind;
 use super::super::script::Command;
-use super::structure::{ShellOptions, shell_options};
-use super::{Reports, Sources};
+use super::pipefail::{ShellOptions, guards_itself, shell_options};
+use super::{Reports, RunStep, Sources};
 
 const POINTLESS: [&str; 9] = [
     "top", "ssh", "vim", "shutdown", "service", "ps", "free", "kill", "mount",
@@ -9,7 +9,9 @@ const POINTLESS: [&str; 9] = [
 
 pub(super) fn check(sources: &Sources<'_>, reports: &mut Reports) {
     sources.report_commands(reports, "DL3001", |command| command.is(&POINTLESS));
-    sources.report_commands(reports, "DL3003", |command| command.is(&["cd"]));
+    let enters = |step: &&RunStep<'_>| step.commands.list.iter().any(|command| command.is(&["cd"]));
+    let entering = sources.runs.iter().filter(|step| !step.triggered);
+    reports.extend(entering.filter(enters).map(|step| ("DL3003", step.line)));
     sources.report_commands(reports, "DL3004", |command| command.is(&["sudo"]));
     sources.report_commands(reports, "DL3027", |command| command.is(&["apt"]));
     sources.report_commands(reports, "DL3046", high_user_id);
@@ -78,22 +80,22 @@ fn pipes(sources: &Sources<'_>, reports: &mut Reports) {
                     .stage_of(index)
                     .and_then(|stage| sources.stages.get(stage))
                     .and_then(|stage| stage.parent)
-                    .and_then(|parent| finals.get(parent).cloned())
+                    .and_then(|parent| finals.get(parent).copied())
                     .unwrap_or_default();
-                finals.push(options.clone());
+                finals.push(options);
             }
             Kind::Shell(arguments) => {
                 options = shell_options(arguments);
                 if let Some(last) = finals.last_mut() {
-                    last.clone_from(&options);
+                    *last = options;
                 }
             }
             Kind::Run(_)
                 if !options.pipefail
                     && !options.foreign
-                    && sources
-                        .run_at(index)
-                        .is_some_and(|step| step.commands.piped) =>
+                    && sources.run_at(index).is_some_and(|step| {
+                        step.commands.piped && !guards_itself(&step.run.arguments.joined())
+                    }) =>
             {
                 reports.push(("DL4006", instruction.line));
             }

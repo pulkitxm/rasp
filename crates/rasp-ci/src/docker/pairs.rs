@@ -6,14 +6,14 @@ pub(super) fn pairs(cursor: &mut Cursor<'_>) -> Parsed<Vec<Pair>> {
     loop {
         let key = key(cursor)?;
         if cursor.eat('=') {
-            let value = segments(cursor, is_space)?;
+            let value = segments(cursor, is_space, true)?;
             pairs.push(Pair { key, value });
         } else {
             cursor.blanks()?;
             if cursor.at_line_end() {
                 return cursor.stop();
             }
-            let value = cursor.rest_of_line();
+            let value = cursor.rest_of_line()?;
             pairs.push(Pair { key, value });
             return Ok(pairs);
         }
@@ -25,20 +25,41 @@ pub(super) fn pairs(cursor: &mut Cursor<'_>) -> Parsed<Vec<Pair>> {
 }
 
 fn key(cursor: &mut Cursor<'_>) -> Parsed<String> {
-    let key = segments(cursor, |character| is_space(character) || character == '=')?;
+    let key = segments(
+        cursor,
+        |character| is_space(character) || character == '=',
+        false,
+    )?;
     if key.is_empty() && cursor.peek() != Some('=') {
         return cursor.stop();
     }
     Ok(key)
 }
 
-fn segments(cursor: &mut Cursor<'_>, ends: fn(char) -> bool) -> Parsed<String> {
+fn segments(cursor: &mut Cursor<'_>, ends: fn(char) -> bool, strict: bool) -> Parsed<String> {
     let mut text = String::new();
+    let mut fresh = strict;
+    let mut after_quote = false;
     loop {
+        let continued = cursor.here() != cursor.position;
+        if continued && !strict && !text.is_empty() {
+            if after_quote && cursor.peek() == Some('=') {
+                return cursor.stop();
+            }
+            while let Some(blank) = cursor.peek().filter(|&character| is_blank(character)) {
+                text.push(blank);
+                let _ = cursor.next();
+            }
+        }
+        let skipped = fresh && continued;
         match cursor.peek() {
+            Some('"' | '\'') | None if skipped => return cursor.stop(),
             Some(quote @ ('"' | '\'')) => {
                 let _ = cursor.next();
                 quoted(cursor, quote, &mut text)?;
+                fresh = strict;
+                after_quote = true;
+                continue;
             }
             Some(character) if character == cursor.escape => {
                 if !escapes(cursor, ends, &mut text)? {
@@ -51,6 +72,8 @@ fn segments(cursor: &mut Cursor<'_>, ends: fn(char) -> bool) -> Parsed<String> {
             }
             _ => return Ok(text),
         }
+        fresh = false;
+        after_quote = false;
     }
 }
 

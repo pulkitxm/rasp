@@ -27,6 +27,7 @@ pub(super) struct Commands {
 struct Word {
     text: String,
     plain: bool,
+    literal: bool,
     digits: bool,
 }
 

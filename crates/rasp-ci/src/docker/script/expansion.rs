@@ -7,52 +7,61 @@ const fn is_special(character: char) -> bool {
 }
 
 impl Reader<'_> {
-    pub(super) fn expansion(&mut self, text: &mut String) -> Step<()> {
+    pub(super) fn expansion(&mut self, word: &mut Word) -> Step<()> {
+        let literal = word.literal;
+        word.literal = false;
         if self.peek() == Some('`') {
-            text.push_str(BACKTICK_TEXT);
+            word.text.push_str(BACKTICK_TEXT);
             return self.nested(Self::backticks);
         }
         self.advance(1);
         match self.peek() {
-            Some('(') if self.at(1) == Some('(') => self.arithmetic_or_command(text),
+            Some('(') if self.at(1) == Some('(') => self.arithmetic_or_command(word),
             Some('(') => {
                 self.advance(1);
                 let words = self.command_substitution()?;
-                text.push_str("${");
-                text.push_str(&words);
-                text.push('}');
+                word.text.push_str("${");
+                word.text.push_str(&words);
+                word.text.push('}');
                 Ok(())
             }
-            Some('{') => self.parameter(text),
+            Some('{') => self.parameter(word),
             Some('[') => self.balanced('[', ']'),
-            Some('\'') => self.dollar_single(text),
-            Some('"') => Ok(()),
+            Some('\'') => {
+                word.literal = literal;
+                self.dollar_single(word)
+            }
+            Some('"') => {
+                word.literal = literal;
+                Ok(())
+            }
             Some(character) if character.is_ascii_digit() || is_special(character) => {
                 self.advance(1);
-                text.extend(['$', '{', character, '}']);
+                word.text.extend(['$', '{', character, '}']);
                 Ok(())
             }
             Some(character) if character.is_ascii_alphabetic() || character == '_' => {
-                text.push_str("${");
+                word.text.push_str("${");
                 while let Some(next) = self
                     .peek()
                     .filter(|next| next.is_ascii_alphanumeric() || *next == '_')
                 {
-                    text.push(next);
+                    word.text.push(next);
                     self.advance(1);
                 }
-                text.push('}');
+                word.text.push('}');
                 Ok(())
             }
             _ => {
-                text.push('$');
+                word.literal = literal;
+                word.text.push('$');
                 Ok(())
             }
         }
     }
 
     pub(super) fn expansions(&mut self) -> Step<()> {
-        let mut skipped = String::new();
+        let mut skipped = Word::default();
         while let Some(character) = self.peek() {
             match character {
                 '\\' => self.advance(2),
@@ -81,44 +90,45 @@ impl Reader<'_> {
             .collect())
     }
 
-    fn arithmetic_or_command(&mut self, text: &mut String) -> Step<()> {
+    fn arithmetic_or_command(&mut self, word: &mut Word) -> Step<()> {
         let start = self.position;
         let known = self.commands.len();
         self.advance(1);
         if self.nested(|reader| reader.balanced('(', ')')).is_ok() && self.eat(")") {
-            text.push_str(BACKTICK_TEXT);
+            word.text.push_str(BACKTICK_TEXT);
             return Ok(());
         }
         self.retry_from(start + 1, known)?;
         let words = self.command_substitution()?;
-        text.extend(["${", &words, "}"]);
+        word.text.extend(["${", &words, "}"]);
         Ok(())
     }
 
-    fn dollar_single(&mut self, text: &mut String) -> Step<()> {
+    fn dollar_single(&mut self, word: &mut Word) -> Step<()> {
         self.advance(1);
         while let Some(character) = self.peek() {
             self.advance(1);
             match character {
                 '\'' => return Ok(()),
                 '\\' => {
-                    text.push(character);
-                    text.extend(self.peek());
+                    word.text.push(character);
+                    word.text.extend(self.peek());
                     self.advance(1);
                 }
-                _ => text.push(character),
+                _ => word.text.push(character),
             }
         }
         Err(Halt::Fatal)
     }
 
-    fn parameter(&mut self, text: &mut String) -> Step<()> {
+    fn parameter(&mut self, word: &mut Word) -> Step<()> {
         let start = self.position;
         self.advance(1);
         let mut skipped = Word::default();
         self.nested(|reader| reader.parameter_body(&mut skipped))?;
-        text.push('$');
-        text.extend(self.chars.get(start..self.position).unwrap_or_default());
+        word.text.push('$');
+        word.text
+            .extend(self.chars.get(start..self.position).unwrap_or_default());
         Ok(())
     }
 
@@ -139,7 +149,7 @@ impl Reader<'_> {
                         return Err(Halt::Fatal);
                     }
                 }
-                '$' | '`' => self.expansion(&mut skipped.text)?,
+                '$' | '`' => self.expansion(skipped)?,
                 '"' => {
                     self.advance(1);
                     self.quoted_part(skipped)?;
@@ -158,7 +168,7 @@ impl Reader<'_> {
                     return Ok(());
                 }
                 '\\' => self.advance(2),
-                '$' | '`' => self.expansion(&mut skipped.text)?,
+                '$' | '`' => self.expansion(skipped)?,
                 _ => self.advance(1),
             }
         }

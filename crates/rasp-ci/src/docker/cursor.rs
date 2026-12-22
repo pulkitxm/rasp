@@ -27,6 +27,14 @@ impl<'a> Cursor<'a> {
         }
     }
 
+    pub(super) const fn at(&self, position: usize) -> Self {
+        Self {
+            chars: self.chars,
+            position,
+            escape: self.escape,
+        }
+    }
+
     pub(super) fn raw(&self, position: usize) -> Option<char> {
         self.chars.get(position).copied()
     }
@@ -52,6 +60,16 @@ impl<'a> Cursor<'a> {
         position
     }
 
+    pub(super) fn raw_while(&self, from: usize, wanted: impl Fn(char) -> bool) -> String {
+        self.chars
+            .get(from..)
+            .unwrap_or_default()
+            .iter()
+            .copied()
+            .take_while(|&character| wanted(character))
+            .collect()
+    }
+
     pub(super) fn raw_text(&self, from: usize, to: usize) -> String {
         self.chars
             .get(from..to)
@@ -60,8 +78,20 @@ impl<'a> Cursor<'a> {
             .collect()
     }
 
+    fn follows_escape(&self, position: usize) -> bool {
+        position
+            .checked_sub(1)
+            .is_some_and(|before| self.raw(before) == Some(self.escape))
+    }
+
+    pub(super) fn is_dangling(&self, position: usize) -> bool {
+        self.raw(position) == Some(self.escape)
+            && self.raw(position + 1) == Some('\n')
+            && self.follows_escape(position)
+    }
+
     fn after_continuation(&self, position: usize) -> Option<usize> {
-        if self.raw(position) != Some(self.escape) {
+        if self.raw(position) != Some(self.escape) || self.follows_escape(position) {
             return None;
         }
         let newline = self.skip_blanks_from(position + 1);
@@ -97,7 +127,8 @@ impl<'a> Cursor<'a> {
     }
 
     pub(super) fn stop<T>(&self) -> Parsed<T> {
-        Err(Stop(self.here()))
+        let here = self.here();
+        Err(Stop(here + usize::from(self.is_dangling(here + 1))))
     }
 
     pub(super) fn peek(&self) -> Option<char> {
@@ -162,13 +193,54 @@ impl<'a> Cursor<'a> {
     pub(super) fn take_while(&mut self, wanted: impl Fn(char) -> bool) -> String {
         let mut text = String::new();
         while let Some(character) = self.peek().filter(|&character| wanted(character)) {
+            if self.is_dangling(self.here()) {
+                break;
+            }
             text.push(character);
             let _ = self.next();
         }
         text
     }
 
-    pub(super) fn rest_of_line(&mut self) -> String {
-        self.take_while(|character| character != '\n')
+    pub(super) fn rest_of_line(&mut self) -> Parsed<String> {
+        let text = self.take_while(|character| character != '\n');
+        let end = self.here();
+        if self.is_dangling(end) {
+            return Err(Stop(end + 1));
+        }
+        Ok(text)
+    }
+
+    fn push_folded(&mut self, text: &mut String) {
+        while let Some(character) = self.peek().filter(|&character| character != '\n') {
+            let here = self.here();
+            if self.is_dangling(here) {
+                return;
+            }
+            if here != self.position && is_blank(character) {
+                text.push(' ');
+                self.position = self.skip_blanks_from(here);
+                continue;
+            }
+            text.push(character);
+            self.position = here + 1;
+        }
+    }
+
+    pub(super) fn joined_line(&mut self) -> Parsed<String> {
+        let mut joined = false;
+        let mut text = String::new();
+        loop {
+            self.push_folded(&mut text);
+            if !self.is_dangling(self.here()) {
+                break;
+            }
+            joined = true;
+            self.position = self.here() + 2;
+            while self.raw(self.position) == Some('\n') {
+                self.position += 1;
+            }
+        }
+        if joined { self.stop() } else { Ok(text) }
     }
 }
