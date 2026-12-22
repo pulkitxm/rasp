@@ -87,6 +87,10 @@ pub struct Options {
     pub preview: Option<bool>,
 }
 
+pub fn is_known_cop(name: &str) -> Result<bool, ConfigError> {
+    Ok(registry::is_department(name) || registry::is_cop(&registry::qualify(name, "")?.name))
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unsupported {
     Plugin(String),
@@ -536,6 +540,10 @@ impl Config {
 
     pub fn base_dir_for_path_parameters(&self) -> &str {
         &self.base_dir
+    }
+
+    pub fn smart_path(&self, path: &str) -> String {
+        target_ruby::smart_path(path, &self.cwd)
     }
 
     pub fn path_relative_to_config(&self, path: &Path) -> String {

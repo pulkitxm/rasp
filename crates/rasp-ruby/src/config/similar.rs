@@ -79,7 +79,7 @@ fn jaro_winkler(a: &[char], b: &[char]) -> f64 {
     }
 }
 
-fn levenshtein(a: &[char], b: &[char]) -> usize {
+pub(crate) fn levenshtein(a: &[char], b: &[char]) -> usize {
     let mut row: Vec<usize> = (0..=b.len()).collect();
     for (i, c) in a.iter().enumerate() {
         let mut diagonal = row[0];

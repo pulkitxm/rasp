@@ -84,6 +84,14 @@ pub struct Directive<'a> {
     found: bool,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct Occurrence<'a> {
+    pub mode: &'a str,
+    pub cops: &'a str,
+    pub begin: usize,
+    pub end: usize,
+}
+
 const LINT_EXCLUDED: [&str; 2] = ["Lint/RedundantCopDisableDirective", "Lint/Syntax"];
 
 impl<'a> Directive<'a> {
@@ -122,6 +130,45 @@ impl<'a> Directive<'a> {
     }
 
     #[must_use]
+    pub fn after_marker(&self) -> &'a str {
+        let text = self.comment.text();
+        MARKER
+            .find(text)
+            .map_or(text, |marker| &text[marker.end()..])
+    }
+
+    #[must_use]
+    pub fn reason(&self) -> Option<&'a str> {
+        self.mode?;
+        let reason = self.tail().strip_prefix("--")?.trim();
+        (!reason.is_empty()).then_some(reason)
+    }
+
+    #[must_use]
+    pub fn occurrences(&self) -> Vec<Occurrence<'a>> {
+        let text = self.comment.text();
+        let mut all: Vec<_> = DIRECTIVE
+            .captures_iter(text)
+            .filter_map(|captures| {
+                let whole = captures.get(0)?;
+                Some(Occurrence {
+                    mode: captures.get(1)?.as_str(),
+                    cops: captures.get(2).map_or("", |cops| cops.as_str()),
+                    begin: whole.start(),
+                    end: whole.end(),
+                })
+            })
+            .collect();
+        if self.reason().is_some() {
+            let first = all.first().map(|occurrence| occurrence.begin);
+            all.retain(|occurrence| {
+                Some(occurrence.begin) == first || text[occurrence.end..].trim().is_empty()
+            });
+        }
+        all
+    }
+
+    #[must_use]
     pub fn starts_with_marker(&self) -> bool {
         MARKER.is_match(self.comment.text())
     }
@@ -143,7 +190,8 @@ impl<'a> Directive<'a> {
         !(tail.is_empty() || tail.starts_with("--"))
     }
 
-    fn has_invalid_signed_args(&self) -> bool {
+    #[must_use]
+    pub fn has_invalid_signed_args(&self) -> bool {
         match (self.mode, self.cops) {
             (Some(Mode::Pop), Some(cops)) => !cops.is_empty(),
             (Some(Mode::Push | Mode::Next), Some(cops)) => cops
