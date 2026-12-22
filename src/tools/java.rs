@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use serde::Deserialize;
@@ -244,11 +244,8 @@ fn run_java(
 ) -> Result<Output> {
     let java = super::kotlin::java()
         .context("Java linting and the google-java-format jar need Java; install a JDK or set JAVA_HOME or RASP_JAVA")?;
-    let mut command = Command::new(java);
-    _ = command
-        .args(super::kotlin::JVM_LOGS_TO_STDERR)
-        .args(args)
-        .current_dir(dir);
+    let mut command = super::kotlin::jvm(java);
+    _ = command.args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
         .with_context(|| format!("cannot run {}", java.display()))
 }
