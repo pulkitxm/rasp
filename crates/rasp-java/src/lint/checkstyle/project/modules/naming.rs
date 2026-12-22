@@ -6,7 +6,7 @@ use super::super::options::Options;
 use super::super::source::{Found, Source};
 use super::super::{Build, Check};
 use crate::lint::checkstyle::tree::{Kind, Ref};
-use scope::{Access, Allowed, access, is_field, is_implicit_constant, is_overridden};
+use scope::{Access, Allowed, access, in_interface, is_field, is_overridden};
 
 pub(in super::super) const CHECKS: &[(&str, Build)] = &[
     ("AbbreviationAsWordInName", abbreviation::build),
@@ -155,7 +155,7 @@ fn member(options: &mut Options<'_>) -> Check {
     names(options, CAMEL, move |source, at| {
         is_field(source, at)
             && !is_static_final(source, at).0
-            && !is_implicit_constant(source, at)
+            && !in_interface(source, at)
             && allowed.has_any(source, at)
     })
 }
@@ -166,7 +166,7 @@ fn static_variable(options: &mut Options<'_>) -> Check {
     names(options, CAMEL, move |source, at| {
         is_field(source, at)
             && is_static_final(source, at) == (true, false)
-            && !is_implicit_constant(source, at)
+            && !in_interface(source, at)
             && allowed.has_any(source, at)
     })
 }
@@ -179,7 +179,7 @@ fn constant(options: &mut Options<'_>) -> Check {
         "^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$",
         move |source, at| {
             is_field(source, at)
-                && (is_static_final(source, at) == (true, true) || is_implicit_constant(source, at))
+                && (is_static_final(source, at) == (true, true) || in_interface(source, at))
                 && !matches!(
                     source.name(at),
                     "serialVersionUID" | "serialPersistentFields"

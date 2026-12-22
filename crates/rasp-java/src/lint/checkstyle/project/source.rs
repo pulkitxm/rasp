@@ -85,6 +85,16 @@ impl<'f, 's> Source<'f, 's> {
             .map_or("", |name| self.text(name))
     }
 
+    pub fn line_count(&self) -> usize {
+        let count = self.file.line_count();
+        let last = count - 1;
+        count - usize::from(self.file.line_start(last) == self.file.source.len())
+    }
+
+    pub fn lines(&self) -> impl Iterator<Item = (u32, &'s str)> {
+        (1..).zip((0..self.line_count()).map(|index| self.file.line_text(index)))
+    }
+
     pub fn full_name(&self, at: Ref) -> Vec<Ref> {
         let mut parts = Vec::new();
         let mut next = self.name_part(at);

@@ -69,7 +69,7 @@ pub(in super::super) fn access(source: &Source<'_, '_>, at: Ref) -> Access {
         Access::Protected
     } else if source.has_modifier(at, Kind::LiteralPrivate) {
         Access::Private
-    } else if is_implicit_constant(source, at) {
+    } else if in_interface(source, at) {
         Access::Public
     } else {
         Access::Package
@@ -92,7 +92,7 @@ pub(super) fn is_field(source: &Source<'_, '_>, at: Ref) -> bool {
         )
 }
 
-pub(super) fn is_implicit_constant(source: &Source<'_, '_>, at: Ref) -> bool {
+pub(in super::super) fn in_interface(source: &Source<'_, '_>, at: Ref) -> bool {
     matches!(
         owner(source, at),
         Some(Kind::InterfaceDef | Kind::AnnotationDef)
