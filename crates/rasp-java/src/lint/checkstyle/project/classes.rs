@@ -346,3 +346,69 @@ const FILE_MODULES: [&str; 15] = [
 pub fn is_in_place(module: &str, is_tree: bool) -> bool {
     FILE_MODULES.contains(&module) != is_tree
 }
+
+const COMMENT_READERS: [&str; 55] = [
+    "AtclauseOrder",
+    "AvoidEscapedUnicodeCharacters",
+    "BlockCommentEndPosition",
+    "CommentsIndentation",
+    "DesignForExtension",
+    "EmptyCatchBlock",
+    "EmptyLineSeparator",
+    "FallThrough",
+    "GoogleRightCurly",
+    "IllegalBlockTag",
+    "IllegalSymbol",
+    "IllegalToken",
+    "IllegalTokenText",
+    "InappropriateJavadocBlockTagsOnField",
+    "InappropriateJavadocBlockTagsOnPackage",
+    "InappropriateJavadocBlockTagsOnType",
+    "InvalidJavadocPosition",
+    "JavadocBlockTagLocation",
+    "JavadocContentLocation",
+    "JavadocEndCommentDelimiter",
+    "JavadocLeadingAsteriskAlign",
+    "JavadocLinkFirstOccurrence",
+    "JavadocLinkWellKnownApi",
+    "JavadocMethod",
+    "JavadocMissingLeadingAsterisk",
+    "JavadocMissingWhitespaceAfterAsterisk",
+    "JavadocNoErrorInThrowsTag",
+    "JavadocParagraph",
+    "JavadocParamOrder",
+    "JavadocRegexp",
+    "JavadocSeeTagOrder",
+    "JavadocTagContinuationIndentation",
+    "JavadocThrowsOrder",
+    "JavadocType",
+    "JavadocUtilizingTrailingSpace",
+    "JavadocVariable",
+    "MatchXpath",
+    "MissingDeprecated",
+    "MissingJavadocMethod",
+    "MissingJavadocPackage",
+    "MissingJavadocType",
+    "MissingOverride",
+    "MultilineCommentLeadingAsteriskPresence",
+    "NoWhitespaceBeforeCaseDefaultColon",
+    "NonEmptyAtclauseDescription",
+    "PreferCodeOrSnippetJavadocInlineTag",
+    "PreferLiteralJavadocInlineTag",
+    "RequireEmptyLineBeforeBlockTagGroup",
+    "SingleLineJavadoc",
+    "SummaryJavadoc",
+    "TodoComment",
+    "TrailingComment",
+    "UnusedImports",
+    "WhitespaceAfter",
+    "WriteTag",
+];
+
+pub(super) fn reads_comments(name: &str, properties: &[(String, String)]) -> bool {
+    let is_set = |(name, value): &(String, String)| {
+        name.trim() == "validateComments" && !value.trim().eq_ignore_ascii_case("false")
+    };
+    COMMENT_READERS.contains(&name)
+        || (name == "SingleSpaceSeparator" && properties.iter().any(is_set))
+}

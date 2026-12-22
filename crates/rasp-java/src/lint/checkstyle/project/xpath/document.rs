@@ -22,7 +22,7 @@ pub struct Item {
 }
 
 impl Document {
-    pub fn new(source: &Source<'_, '_>) -> Option<Self> {
+    pub fn new(source: &Source<'_, '_>, has_comments: bool) -> Option<Self> {
         let file = source.file;
         let mut document = Self {
             items: Vec::new(),
@@ -30,6 +30,11 @@ impl Document {
         };
         document.push(None, None, (0, 0));
         let comments = &file.lexed.comments;
+        let comments = if has_comments {
+            comments.as_slice()
+        } else {
+            &[]
+        };
         let mut open: Vec<(Option<Ref>, u32)> = vec![(None, DOCUMENT)];
         let mut is_written = vec![false; comments.len()];
         let mut parent = DOCUMENT;

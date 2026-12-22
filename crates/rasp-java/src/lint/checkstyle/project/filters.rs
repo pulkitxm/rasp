@@ -14,8 +14,8 @@ use super::xml::attribute;
 use super::xpath::Query;
 use crate::lint::{File, Finding};
 use crate::token::SyntaxError;
-use queries::Queried;
 pub(super) use queries::quotes_name;
+use queries::{Cached, Queried};
 
 pub type Files<'c> = &'c dyn Fn(&str) -> Option<String>;
 
@@ -432,6 +432,16 @@ impl Filter {
         matches!(self, Self::Excluded(pattern) if pattern.finds(path))
     }
 
+    pub(super) const fn is_for_tree(&self) -> bool {
+        matches!(
+            self,
+            Self::Entries {
+                only_tree: true,
+                ..
+            }
+        )
+    }
+
     pub(super) fn reads_only_names(&self) -> bool {
         let Self::Entries { entries, .. } = self else {
             return true;
@@ -506,6 +516,7 @@ pub(super) struct Active<'c> {
     ranges: Vec<Annotated>,
     aliases: Vec<&'c (String, String)>,
     marked: Vec<Marked>,
+    queried: Vec<Vec<Cached>>,
 }
 
 struct Annotated {
@@ -589,9 +600,16 @@ impl<'c> Active<'c> {
             ranges: Vec::new(),
             aliases: Vec::new(),
             marked: Vec::new(),
+            queried: Vec::new(),
         };
         let mut is_held = false;
         for filter in filters {
+            let entries = match filter {
+                Filter::Entries { entries, .. } => entries.as_slice(),
+                _ => &[],
+            };
+            let queried = entries.iter().map(|_| Cached::default());
+            active.queried.push(queried.collect());
             match filter {
                 Filter::Holder(aliases) => {
                     is_held = true;
@@ -611,25 +629,22 @@ impl<'c> Active<'c> {
         Ok(active)
     }
 
-    pub(super) fn hidden(
-        &self,
-        subject: &Subject<'_>,
-        source: &Source<'_, '_>,
-    ) -> Result<Hidden<'c>, SyntaxError> {
+    pub(super) fn hidden(&self, subject: &Subject<'_>) -> Hidden<'c> {
         let mut hidden = Hidden::default();
-        for filter in self.filters {
+        for (filter, queried) in self.filters.iter().zip(&self.queried) {
             match filter {
                 Filter::Severity { severity, accepts } => {
                     hidden.everything |= (Some(subject.severity) == *severity) != *accepts;
                 }
                 Filter::Entries { entries, only_tree } if subject.is_tree || !only_tree => {
-                    for entry in entries {
+                    for (entry, cached) in entries.iter().zip(queried) {
                         if !entry.covers(self.path, subject) {
                             continue;
                         }
                         if let Some(query) = &entry.query {
                             let quoted = entry.quoted.as_ref();
-                            hidden.queried.push(Queried::new(query, quoted, source)?);
+                            let queried = Queried::new(query, quoted, Cached::clone(cached));
+                            hidden.queried.push(queried);
                             continue;
                         }
                         hidden.everything |= entry.lines.is_none() && entry.columns.is_none();
@@ -640,7 +655,7 @@ impl<'c> Active<'c> {
             }
         }
         if hidden.everything {
-            return Ok(hidden);
+            return hidden;
         }
         for range in &self.ranges {
             if self.is_named(&range.names, subject) {
@@ -657,7 +672,7 @@ impl<'c> Active<'c> {
         }
         merge(&mut hidden.places);
         merge(&mut hidden.lines);
-        Ok(hidden)
+        hidden
     }
 
     fn is_named(&self, names: &[String], subject: &Subject<'_>) -> bool {

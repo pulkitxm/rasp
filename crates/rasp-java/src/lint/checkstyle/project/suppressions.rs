@@ -47,7 +47,7 @@ impl Suppressions {
         findings: Vec<Finding>,
     ) -> Result<Vec<Finding>, SyntaxError> {
         let file = File::new(path, text)?;
-        let source = Source::new(&file, &[]);
+        let source = Source::new(&file, &[], true);
         let filters = Active::new(&self.0.filters, &source)?;
         let mut hidden = BTreeMap::new();
         let mut kept = Vec::new();
@@ -61,7 +61,7 @@ impl Suppressions {
             };
             let hidden = match hidden.entry(finding.rule) {
                 Entry::Occupied(known) => known.into_mut(),
-                Entry::Vacant(place) => place.insert(filters.hidden(&subject, &source)?),
+                Entry::Vacant(place) => place.insert(filters.hidden(&subject)),
             };
             if !hidden.has(&finding, &subject, &source)? {
                 kept.push(finding);

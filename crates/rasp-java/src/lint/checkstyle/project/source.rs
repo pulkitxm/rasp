@@ -9,6 +9,7 @@ pub struct Source<'f, 's> {
     pub file: &'f File<'s>,
     pub tree: Tree,
     pub is_first: bool,
+    has_comments: bool,
     readers: &'f [Reader],
     comments: OnceCell<Comments<'s>>,
     document: OnceCell<Option<Document>>,
@@ -21,11 +22,12 @@ pub struct Found<'f> {
 }
 
 impl<'f, 's> Source<'f, 's> {
-    pub fn new(file: &'f File<'s>, readers: &'f [Reader]) -> Self {
+    pub fn new(file: &'f File<'s>, readers: &'f [Reader], has_comments: bool) -> Self {
         Self {
             file,
             tree: Tree::new(file),
             is_first: false,
+            has_comments,
             readers,
             comments: OnceCell::new(),
             document: OnceCell::new(),
@@ -33,7 +35,9 @@ impl<'f, 's> Source<'f, 's> {
     }
 
     pub fn document(&self) -> Option<&Document> {
-        let document = self.document.get_or_init(|| Document::new(self));
+        let document = self
+            .document
+            .get_or_init(|| Document::new(self, self.has_comments));
         document.as_ref()
     }
 

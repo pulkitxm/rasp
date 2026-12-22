@@ -76,6 +76,8 @@ pub struct Config {
     rules: Vec<Rule>,
     filters: Vec<Filter>,
     readers: Vec<Reader>,
+    trees: usize,
+    has_comments: bool,
 }
 
 struct Shared<'m> {
@@ -112,6 +114,8 @@ impl Config {
             rules: Vec::new(),
             filters: Vec::new(),
             readers: Vec::new(),
+            trees: 0,
+            has_comments: false,
         };
         let mut missing = Vec::new();
         let shared = Shared {
@@ -127,6 +131,9 @@ impl Config {
         config.group(root, &shared, &mut missing);
         if !config.has_clear_filters() {
             missing.push("SuppressionXpathSingleFilter.message".to_owned());
+        }
+        if config.trees > 1 && config.filters.iter().any(Filter::is_for_tree) {
+            missing.push("TreeWalker".to_owned());
         }
         if missing.is_empty() {
             Ok(config)
@@ -150,6 +157,7 @@ impl Config {
             is_tree: short_name(&group.name) == "TreeWalker",
             ..*outer
         };
+        self.trees += usize::from(shared.is_tree);
         for (name, value) in &group.properties {
             if value.contains("${") {
                 missing.push(format!("{}.{name}", short_name(&group.name)));
@@ -192,6 +200,7 @@ impl Config {
             missing.push(name.to_owned());
             return;
         };
+        self.has_comments |= classes::reads_comments(name, &module.properties);
         let mut options = Options::with_files(&module.properties, shared.files);
         let id = options.given("id").map(str::to_owned);
         let severity = options
@@ -292,14 +301,14 @@ impl Config {
         all: &mut Vec<Reported>,
     ) -> Result<(), SyntaxError> {
         let has_code = file.next(0).is_some();
-        let mut source = Source::new(file, &self.readers);
+        let mut source = Source::new(file, &self.readers, self.has_comments);
         source.is_first = is_first;
         let filters = Active::new(&self.filters, &source)?;
         let rules = self.rules.iter();
         let rules = rules.filter(|rule| rule.tab_width == file.tab_width);
         for rule in rules.filter(|rule| has_code || !rule.is_tree || rule.reads_text) {
             let subject = rule.subject();
-            let hidden = filters.hidden(&subject, &source)?;
+            let hidden = filters.hidden(&subject);
             if hidden.everything {
                 continue;
             }
