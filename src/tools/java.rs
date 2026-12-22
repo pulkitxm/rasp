@@ -545,27 +545,33 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
     if super::kotlin::java().is_none() {
         return Ok(Vec::new());
     }
+    let chunks: Vec<Vec<String>> = files
+        .chunks(256)
+        .map(|chunk| {
+            chunk
+                .iter()
+                .map(|path| crate::engine::relative(root, path))
+                .collect()
+        })
+        .collect();
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let runs = super::run_bounded(chunks, cores, |sources| match settings.engine {
+        Engine::Checkstyle => checkstyle(root, &sources, &settings.config),
+        Engine::Pmd => pmd(root, &sources, &settings.config),
+    });
     let mut found = Vec::new();
-    for chunk in files.chunks(256) {
-        let sources: Vec<String> = chunk
-            .iter()
-            .map(|path| crate::engine::relative(root, path))
-            .collect();
-        match settings.engine {
-            Engine::Checkstyle => checkstyle(root, &sources, &settings.config, &mut found)?,
-            Engine::Pmd => pmd(root, &sources, &settings.config, &mut found)?,
-        }
+    for run in runs {
+        found.extend(run.map_err(|_| anyhow!("the Java linter panicked"))??);
     }
     Ok(found)
 }
 
-fn checkstyle(root: &Path, sources: &[String], config: &str, found: &mut Vec<Found>) -> Result<()> {
-    let config_file = Path::new(config);
-    let mut args: Vec<String> = config_file
-        .is_file()
-        .then(|| config_file.parent())
-        .flatten()
-        .map(|dir| format!("-Dconfig_loc={}", dir.display()))
+fn checkstyle(root: &Path, sources: &[String], config: &str) -> Result<Vec<Found>> {
+    let config_folder = Path::new(config)
+        .parent()
+        .filter(|_| Path::new(config).is_file());
+    let mut args: Vec<String> = config_folder
+        .map(|folder| format!("-Dconfig_loc={}", folder.display()))
         .into_iter()
         .collect();
     args.extend([
@@ -582,6 +588,7 @@ fn checkstyle(root: &Path, sources: &[String], config: &str, found: &mut Vec<Fou
         crate::child::Limits::per_file(sources.len()),
     )?;
     let stdout = String::from_utf8_lossy(&output.stdout);
+    let mut found = Vec::new();
     let mut matched = false;
     for line in stdout.lines() {
         let Some(caps) = CHECKSTYLE_LINE.captures(line) else {
@@ -614,10 +621,10 @@ fn checkstyle(root: &Path, sources: &[String], config: &str, found: &mut Vec<Fou
     if !matched && !stdout.contains("Audit done.") {
         bail!("checkstyle failed: {}", super::reason(&output));
     }
-    Ok(())
+    Ok(found)
 }
 
-fn pmd(root: &Path, sources: &[String], ruleset: &str, found: &mut Vec<Found>) -> Result<()> {
+fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
     let lib = PMD
         .binary()?
         .parent()
@@ -648,6 +655,7 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str, found: &mut Vec<Found>) -
     let Ok(report) = serde_json::from_slice::<PmdReport>(&output.stdout) else {
         bail!("pmd failed: {}", super::reason(&output));
     };
+    let mut found = Vec::new();
     if let Some(error) = report.configuration_errors.first() {
         bail!("pmd configuration error: {}", error.message);
     }
@@ -685,7 +693,7 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str, found: &mut Vec<Found>) -
             fixes: Vec::new(),
         });
     }
-    Ok(())
+    Ok(found)
 }
 
 #[cfg(test)]
