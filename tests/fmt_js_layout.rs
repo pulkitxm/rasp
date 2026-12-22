@@ -125,3 +125,8 @@ fn a_comment_before_the_first_argument_of_new_stays_in_the_arguments() {
 fn a_line_comment_after_type_arguments_stays_before_the_arguments() {
     matches_prettier("generic-call-comment.ts");
 }
+
+#[test]
+fn comments_after_property_names_move_above_the_property() {
+    matches_prettier("property-value-comment.ts");
+}

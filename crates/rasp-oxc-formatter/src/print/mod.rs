@@ -224,8 +224,24 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArenaVec<'a, Object
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ObjectProperty<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
+        write_comments_of_property_value(self.key.span().end, self.value.span().start, f);
         write!(f, AssignmentLike::ObjectProperty(self));
     }
+}
+
+fn write_comments_of_property_value(key_end: u32, value_start: u32, f: &mut JsFormatter<'_, '_>) {
+    let comments = f.context().comments().comments_before(value_start);
+    let count = comments
+        .iter()
+        .take_while(|comment| {
+            comment.span.start >= key_end
+                && !comment.preceded_by_newline()
+                && comment.followed_by_newline()
+                && !f.comments().is_suppression_comment(comment)
+                && !f.comments().is_type_cast_comment_followed_by_paren(comment)
+        })
+        .count();
+    write!(f, FormatLeadingComments::Comments(&comments[..count]));
 }
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ObjectMethodProperty<'a>> {
@@ -1234,6 +1250,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ObjectPattern<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, BindingProperty<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
+        write_comments_of_property_value(self.key.span().end, self.value.span().start, f);
         AssignmentLike::BindingProperty(self).fmt(f);
     }
 }

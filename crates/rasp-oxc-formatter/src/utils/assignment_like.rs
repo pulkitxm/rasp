@@ -1005,6 +1005,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
             // A raw hide, not `format_content_without_comments_after`: its suppression assert would fire
             // for `= // prettier-ignore`, whose target is re-keyed, not lost.
             let operator_end = self.commented_operator_position(f);
+            let last_printed_comment =
+                f.context().comments().printed_comments().last().map(|comment| comment.span);
             let is_assignment_like_node = matches!(
                 self,
                 AssignmentLike::VariableDeclarator(_)
@@ -1039,8 +1041,11 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                 (&[][..], operator_end.map_or(&[][..], |end| Self::operator_line_run(end, f)))
             };
             let left_may_break = formatted_left.may_directly_break();
-            let printed_line_comment_before_operator =
-                f.context().comments().printed_line_comment_after(self.left_end()).is_some();
+            let printed_line_comment_before_operator = f
+                .context()
+                .comments()
+                .printed_line_comment_after(self.left_end())
+                .is_some_and(|comment| last_printed_comment != Some(comment.span));
             let mut flushes_past_right = is_assignment_like_node
                 && (!operator_line_run.is_empty() || printed_line_comment_before_operator)
                 && right_leading_run.is_empty()
