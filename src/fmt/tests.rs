@@ -594,6 +594,24 @@ fn svelte_attribute_expressions_break_when_the_attribute_passes_the_print_width(
 }
 
 #[test]
+#[cfg(all(feature = "markup", feature = "js"))]
+fn svelte_template_literals_keep_the_column_their_text_sets() {
+    let input = include_str!("../../tests/fixtures/svelte-attribute-width/template-input.svelte");
+    let expected =
+        include_str!("../../tests/fixtures/svelte-attribute-width/template-prettier.svelte");
+    let options = Options {
+        use_tabs: Some(true),
+        single_quote: Some(true),
+        ..Options::default()
+    };
+    for text in [input, expected] {
+        let formatted = format_text(Path::new("a.svelte"), Kind::Svelte, text, &options)
+            .unwrap_or_else(|e| panic!("{e:#}"));
+        assert_eq!(formatted, expected);
+    }
+}
+
+#[test]
 #[cfg(feature = "markup")]
 fn svelte_empty_elements_close_right_after_broken_attributes() {
     let text = "<div class=\"aaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbb\" id=\"cccccccccccccccccccccc\" title=\"ddd\"></div>\n<div class=\"a\"></div>\n";

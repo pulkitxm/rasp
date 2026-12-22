@@ -2266,6 +2266,8 @@ fn reflow_lines<'i, 'o: 'i>(
     };
     let mut pair_stack = vec![];
     let mut raw_comment = false;
+    let mut templates_indented = vec![];
+    let mut rooted_depth = None;
     let mut line_start = 0;
     text.split('\n').enumerate().flat_map(move |(i, line)| {
         let start = line_start;
@@ -2279,8 +2281,13 @@ fn reflow_lines<'i, 'o: 'i>(
         let should_keep_raw = match pair_stack.last() {
             Some('`') => true,
             Some('*') => raw_comment,
-            _ => false,
+            _ => rooted_depth.is_some(),
         };
+        if pair_stack.last() == Some(&'`')
+            && let Some(indented) = templates_indented.last_mut()
+        {
+            *indented = s.starts_with([' ', '\t']);
+        }
 
         let mut chars = s.char_indices().peekable();
         while let Some((at, c)) = chars.next() {
@@ -2289,20 +2296,35 @@ fn reflow_lines<'i, 'o: 'i>(
                     let last = pair_stack.last();
                     if last.is_some_and(|last| *last == c) {
                         pair_stack.pop();
+                        if c == '`' {
+                            templates_indented.pop();
+                        }
                     } else if matches!(last, Some('$' | '{') | None) {
                         pair_stack.push(c);
+                        if c == '`' {
+                            templates_indented.push(false);
+                        }
                     }
                 }
                 '$' if matches!(pair_stack.last(), Some('`'))
                     && chars.next_if(|(_, next)| *next == '{').is_some() =>
                 {
                     pair_stack.push('$');
+                    let starts_line = at == 0 && i > 0;
+                    if rooted_depth.is_none()
+                        && (starts_line || templates_indented.last() == Some(&true))
+                    {
+                        rooted_depth = Some(pair_stack.len());
+                    }
                 }
                 '{' if !matches!(pair_stack.last(), Some('`' | '\'' | '"' | '/')) => {
                     pair_stack.push('{');
                 }
                 '}' if matches!(pair_stack.last(), Some('$' | '{')) => {
                     pair_stack.pop();
+                    if rooted_depth.is_some_and(|depth| pair_stack.len() < depth) {
+                        rooted_depth = None;
+                    }
                 }
                 '/' if !matches!(pair_stack.last(), Some('\'' | '"' | '`')) => {
                     if chars.next_if(|(_, next)| *next == '*').is_some() {
