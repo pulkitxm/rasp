@@ -160,7 +160,7 @@ impl<'a, 'b> FormatJsArrowFunctionExpression<'a, 'b> {
 
                 write!(f, formatted_signature);
 
-                let body_has_soft_line_break = arrow_expression.is_none_or(|expression| {
+                let body_has_soft_line_break = if let Some(expression) = arrow_expression {
                     let body_kind_hugs = match expression {
                         Expression::ArrowFunctionExpression(_)
                         | Expression::ArrayExpression(_)
@@ -174,24 +174,12 @@ impl<'a, 'b> FormatJsArrowFunctionExpression<'a, 'b> {
                     };
                     // A cast-wrapped body has no kind (see `is_cast_target`)
                     body_kind_hugs && !is_cast_target(expression.span(), f)
-                });
+                } else {
+                    block_body_comments(arrow, f) != BlockBodyComments::OnOwnLine
+                };
 
                 if body_has_soft_line_break {
-                    // A block body pushed down by its head-side comments is indented under the arrow:
-                    // ```js
-                    // g = () =>
-                    //   // c
-                    //   {};
-                    // ```
-                    // Without comments no break exists and the indent would be inert,
-                    // but it must not wrap the block's own inner breaks.
-                    if arrow.get_expression().is_none()
-                        && f.comments().has_comment_before(body.span().start)
-                    {
-                        write!(f, [space(), indent(&format_body)]);
-                    } else {
-                        write!(f, [space(), format_body]);
-                    }
+                    write!(f, [space(), format_body]);
                 } else {
                     let is_last_call_arg = matches!(
                         self.options.call_argument_layout,
@@ -458,9 +446,11 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrowChain<'a, '_> {
         // matching Prettier's `shouldPutBodyOnSameLine`.
         // Sequence expressions are excluded:
         // their body formatting already places the leading comment (see `format_sequence_with_leading_comment`).
-        let tail_body_has_leading_own_line_comment =
-            !matches!(tail.get_expression(), Some(Expression::SequenceExpression(_)))
-                && has_own_line_comment_before_body(tail, f);
+        let tail_body_has_leading_own_line_comment = match tail.get_expression() {
+            Some(Expression::SequenceExpression(_)) => false,
+            Some(_) => has_own_line_comment_before_body(tail, f),
+            None => block_body_comments(tail, f) == BlockBodyComments::OnOwnLine,
+        };
         let body_on_separate_line = body_on_separate_line || tail_body_has_leading_own_line_comment;
         let hugs_conditional = !expand_signatures && hugs_conditional_body(tail, f);
 
@@ -698,6 +688,40 @@ fn has_own_line_comment_before_body<'a>(
     let signature_end =
         arrow.return_type().map_or_else(|| arrow.params().span().end, |rt| rt.span().end);
     f.comments().has_own_line_comment_in_range(signature_end, arrow.body().span().start)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BlockBodyComments {
+    BesideBrace,
+    OnOwnLine,
+    InsideBody,
+}
+
+pub fn block_body_comments<'a>(
+    arrow: &AstNode<'_, 'a, ArrowFunctionExpression<'a>>,
+    f: &JsFormatter<'_, 'a>,
+) -> BlockBodyComments {
+    let params = arrow.params();
+    let return_type = arrow.return_type();
+    let signature_end = return_type.as_ref().map_or(params.span().end, |it| it.span().end);
+    let body = arrow.body();
+    let body_start = body.span().start;
+    if !f.comments().has_own_line_comment_in_range(signature_end, body_start) {
+        return BlockBodyComments::BesideBrace;
+    }
+    let arrow_end = f.comments().position_after_character(signature_end, b'>');
+    let mut comments = f.comments().all_comments_in_range(arrow_end, body_start).peekable();
+    let has_signature_node =
+        params.has_parameter() || return_type.is_some() || arrow.type_parameters().is_some();
+    if has_signature_node && comments.peek().is_some_and(|comment| !comment.preceded_by_newline()) {
+        BlockBodyComments::InsideBody
+    } else if comments.all(|comment| comment.is_block() && !comment.preceded_by_newline())
+        && f.source_text().slice_range(body_start, body.span().end).split_whitespace().eq(["{}"])
+    {
+        BlockBodyComments::BesideBrace
+    } else {
+        BlockBodyComments::OnOwnLine
+    }
 }
 
 fn should_add_parens(expression: AstNode<'_, '_, Expression<'_>>) -> bool {

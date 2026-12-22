@@ -321,3 +321,8 @@ fn blank_lines_before_imported_and_exported_names_match_prettier() {
 fn members_inside_a_type_cast_match_prettier() {
     matches_prettier("cast-member.js");
 }
+
+#[test]
+fn comment_between_an_arrow_and_its_block_body() {
+    matches_prettier("arrow-body-comment.js");
+}
