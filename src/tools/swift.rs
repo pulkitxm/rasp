@@ -136,6 +136,11 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>>
     let Some(binary) = swift_format() else {
         bail!("swift-format is not installed; install a Swift toolchain or set RASP_SWIFT_FORMAT");
     };
+    let files: Vec<(&Path, &str)> = files
+        .iter()
+        .map(|(path, text)| (*path, text.strip_prefix('\u{feff}').unwrap_or(text)))
+        .collect();
+    let files = files.as_slice();
     let Some((mirror, _)) = batch::mirror(files, &[".swift-format"]) else {
         return Ok(batch::alone(files, format));
     };
@@ -312,6 +317,9 @@ mod tests {
             ("wide/deep/c d.swift", good),
             ("empty.swift", ""),
             ("crlf.swift", "let  a = 1\r\nlet b  = 2\r\n"),
+            ("bom.swift", "\u{feff}let  a = 1\n"),
+            ("formatted_crlf.swift", "let a = 1\r\n"),
+            ("formatted_bom.swift", "\u{feff}let a = 1\n"),
         ];
         let paths: Vec<_> = sources.iter().map(|(name, _)| root.join(name)).collect();
         let files: Vec<(&Path, &str)> = paths

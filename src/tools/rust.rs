@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -246,9 +247,25 @@ fn ignores_paths(config: &Path) -> bool {
     })
 }
 
+fn as_rustc_reads(text: &str) -> Cow<'_, str> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    if text.contains("\r\n") {
+        Cow::Owned(text.replace("\r\n", "\n"))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
 type Group = (PathBuf, Option<PathBuf>, Option<String>);
 
 pub(crate) fn format_all(files: &[(&Path, &str)]) -> Vec<Result<String>> {
+    let texts: Vec<_> = files.iter().map(|(_, text)| as_rustc_reads(text)).collect();
+    let files: Vec<(&Path, &str)> = files
+        .iter()
+        .zip(&texts)
+        .map(|((path, _), text)| (*path, &**text))
+        .collect();
+    let files = files.as_slice();
     let Some((mirror, configs)) = batch::mirror(files, &CONFIGS) else {
         return batch::alone(files, format);
     };
@@ -614,6 +631,8 @@ mod tests {
             ("crlf.rs", "fn  a( ){}\r\nfn b( ) {}\r\n"),
             ("kept.rs", "#![rustfmt::skip]\nfn  k( ){}\n"),
             ("bom.rs", "\u{feff}fn  m( ){}\n"),
+            ("formatted_crlf.rs", "fn a() {}\r\n"),
+            ("formatted_bom.rs", "\u{feff}fn m() {}\n"),
         ];
         let paths: Vec<_> = sources.iter().map(|(name, _)| root.join(name)).collect();
         let files: Vec<(&Path, &str)> = paths
