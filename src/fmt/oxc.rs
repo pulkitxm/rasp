@@ -137,7 +137,22 @@ pub(crate) fn html_block_lines(markdown: &str) -> Vec<Range<usize>> {
 }
 
 pub(crate) fn format(options: &Options, language: Language, text: &str) -> Result<String> {
-    let settings = &Arc::new(Settings::new(options, text));
+    format_with(Settings::new(options, text), language, text)
+}
+
+#[cfg(feature = "markup")]
+pub(crate) fn format_marking_verbatim_lines(
+    options: &Options,
+    language: Language,
+    text: &str,
+) -> Result<String> {
+    let mut settings = Settings::new(options, text);
+    settings.js.mark_verbatim_lines = !text.contains('\0');
+    format_with(settings, language, text)
+}
+
+fn format_with(settings: Settings, language: Language, text: &str) -> Result<String> {
+    let settings = &Arc::new(settings);
     if text.trim().is_empty() {
         return Ok(String::new());
     }
