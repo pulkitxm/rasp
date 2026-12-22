@@ -18,8 +18,16 @@ const fn is_class_declaration(class: &Class<'_>) -> bool {
     !tree::is_anonymous(class) && matches!(class.kind, ClassKind::Class | ClassKind::Interface)
 }
 
+fn limited(options: &mut Options<'_>, name: &'static str, default: usize) -> usize {
+    let limit = options.number(name, default);
+    if !(1..=1000).contains(&limit) {
+        options.refuse(name);
+    }
+    limit
+}
+
 pub fn fields(options: &mut Options<'_>) -> Check {
-    let limit = options.number("maxfields", 15);
+    let limit = limited(options, "maxfields", 15);
     Box::new(move |file, found| {
         for (id, class) in tree::classes(file) {
             if !is_class_declaration(class) {
@@ -42,7 +50,7 @@ pub fn fields(options: &mut Options<'_>) -> Check {
 }
 
 pub fn methods(options: &mut Options<'_>) -> Check {
-    let limit = options.number("maxmethods", 10);
+    let limit = limited(options, "maxmethods", 10);
     Box::new(move |file, found| {
         for (id, class) in tree::classes(file) {
             let members = || {

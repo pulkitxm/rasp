@@ -1,12 +1,12 @@
 use std::collections::BTreeMap;
 
-use crate::ast::{Class, ClassKind, Flags, Id, Method};
+use crate::ast::{Class, ClassKind, Data, Flags, Id, Method};
 use crate::lint::checkstyle::project::Options;
 use crate::lint::pmd::errorprone::list;
 use crate::lint::pmd::project::Check;
 use crate::lint::pmd::report::{Kind, report};
 use crate::lint::pmd::tree;
-use crate::lint::pmd::types::Ty;
+use crate::lint::pmd::types::{Ty, dotted};
 use crate::lint::pmd::typing::is_annotated;
 use crate::lint::pmd::{File, Violation};
 
@@ -79,11 +79,11 @@ impl Bean<'_, '_, '_> {
             let message = format!("The bean '{name}' is missing a no-arg constructor.");
             self.say(self.id, message);
         }
-        if is_annotated(file, self.id, &["lombok.Data"]) {
+        if has_lombok(file, self.id, "Data") {
             return;
         }
-        let has_getters = is_annotated(file, self.id, &["lombok.Getter"]);
-        let has_setters = is_annotated(file, self.id, &["lombok.Setter"]);
+        let has_getters = has_lombok(file, self.id, "Getter");
+        let has_setters = has_lombok(file, self.id, "Setter");
         for (key, property) in properties(file, class) {
             self.check_accessors(&key, &property, has_getters, has_setters);
             self.check_types(&key, &property);
@@ -97,11 +97,11 @@ impl Bean<'_, '_, '_> {
             return;
         };
         let lacks_getter =
-            !getters && property.getter.is_none() && !is_annotated(file, field, &["lombok.Getter"]);
+            !getters && property.getter.is_none() && !has_lombok(file, field, "Getter");
         let lacks_setter = !setters
             && !property.is_readonly
             && property.setter.is_none()
-            && !is_annotated(file, field, &["lombok.Setter"]);
+            && !has_lombok(file, field, "Setter");
         let missing = match (lacks_getter, lacks_setter) {
             (true, true) => "a getter and a setter",
             (true, false) => "a getter",
@@ -173,6 +173,21 @@ impl Bean<'_, '_, '_> {
         );
         self.say(at, message);
     }
+}
+
+fn has_lombok(file: &File<'_>, owner: Id, name: &str) -> bool {
+    is_annotated(file, owner, &[&format!("lombok.{name}")])
+        || is_annotated(file, owner, &[name]) && imports_lombok(file)
+}
+
+fn imports_lombok(file: &File<'_>) -> bool {
+    let Data::CompilationUnit { imports, .. } = file.data(file.root) else {
+        return false;
+    };
+    imports.iter().any(|import| {
+        matches!(file.data(*import), Data::Import { is_static: false, is_module: false, name }
+            if dotted(file, *name) == "lombok.*")
+    })
 }
 
 fn has_plain_constructor(file: &File<'_>, class: &Class<'_>) -> bool {
