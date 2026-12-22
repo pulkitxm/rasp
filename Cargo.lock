@@ -4529,7 +4529,6 @@ dependencies = [
  "quick-xml",
  "rasp-go",
  "rasp-grep",
- "rasp-svelte-fmt",
  "rasp-oxc-formatter",
  "rasp-oxc-formatter-core",
  "rasp-oxc-formatter-css",
@@ -4542,6 +4541,7 @@ dependencies = [
  "rasp-oxc-linter",
  "rasp-oxlint",
  "rasp-ruff",
+ "rasp-svelte-fmt",
  "rasp-write",
  "rayon",
  "regex",
@@ -4616,15 +4616,6 @@ dependencies = [
  "serde_json",
  "termcolor",
  "textwrap",
-]
-
-[[package]]
-name = "rasp-svelte-fmt"
-version = "0.1.6"
-dependencies = [
- "memchr",
- "oxc_allocator",
- "rasp-oxc-formatter-core",
 ]
 
 [[package]]
@@ -4939,6 +4930,15 @@ dependencies = [
  "toml 1.2.3+spec-1.1.0",
  "tracing",
  "walkdir",
+]
+
+[[package]]
+name = "rasp-svelte-fmt"
+version = "0.1.6"
+dependencies = [
+ "memchr",
+ "oxc_allocator",
+ "rasp-oxc-formatter-core",
 ]
 
 [[package]]
