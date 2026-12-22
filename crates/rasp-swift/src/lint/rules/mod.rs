@@ -4,7 +4,9 @@ mod empty_enum_arguments;
 mod empty_parentheses_with_trailing_closure;
 mod ids;
 mod implicit_optional_initialization;
+mod legacy_cggeometry_functions;
 mod legacy_constructor;
+mod legacy_nsgeometry_functions;
 mod line_length;
 mod private_over_fileprivate;
 mod redundant_discardable_let;
@@ -73,7 +75,9 @@ pub static RULES: &[Rule] = &[
     empty_enum_arguments::RULE,
     empty_parentheses_with_trailing_closure::RULE,
     implicit_optional_initialization::RULE,
+    legacy_cggeometry_functions::RULE,
     legacy_constructor::RULE,
+    legacy_nsgeometry_functions::RULE,
     line_length::RULE,
     private_over_fileprivate::RULE,
     redundant_discardable_let::RULE,

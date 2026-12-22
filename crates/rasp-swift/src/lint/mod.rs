@@ -2,6 +2,7 @@ pub mod attributes;
 pub mod commands;
 pub mod config;
 pub mod file;
+pub mod geometry;
 pub mod options;
 pub mod report;
 pub mod rules;
