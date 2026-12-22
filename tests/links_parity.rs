@@ -341,11 +341,11 @@ fn links_to_headings_of_mdx_are_not_reported() {
     let write = |rel: &str, text: &str| std::fs::write(root.join(rel), text).unwrap();
     write(
         "docs/ids.md",
-        "[a](#state) [b](page.mdx#set-up) [c](page.mdx#set-up-1) [d](page.mdx#rasp-fmt) [e](page.mdx#caf%C3%A9) [f](page.mdx#gone) [g](#code) [h](#gone)\n\n## The state of it {/*state*/}\n\n```md\n## Code {/*code*/}\n```\n",
+        "[a](#state) [b](page.mdx#set-up) [c](page.mdx#set-up-1) [d](page.mdx#rasp-fmt) [e](page.mdx#t%C3%A9) [f](page.mdx#gone) [g](#code) [h](#gone)\n\n## The state of it {/*state*/}\n\n```md\n## Code {/*code*/}\n```\n",
     );
     write(
         "docs/page.mdx",
-        "<Steps>\n## Set up\n</Steps>\n\n<Steps>\n## Set up\n</Steps>\n\n<Box>\n### `rasp fmt`\n### Caf\u{e9}\n</Box>\n",
+        "<Steps>\n## Set up\n</Steps>\n\n<Steps>\n## Set up\n</Steps>\n\n<Box>\n### `rasp fmt`\n### T\u{e9}\n</Box>\n",
     );
     let (_, messages) = rasp_findings(&root);
     let mut missing: Vec<&str> = messages
