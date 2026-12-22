@@ -113,6 +113,10 @@ impl<'a, 's> Types<'a, 's> {
         })
     }
 
+    pub fn is_rejected(self) -> bool {
+        self.resolved(|engine| engine.failed)
+    }
+
     pub fn is_expression(self, node: Id) -> bool {
         self.with(|engine| engine.source.is_expression(node))
     }
@@ -145,15 +149,8 @@ impl<'a, 's> Types<'a, 's> {
 
     pub fn type_of(self, node: Id) -> Ty {
         self.resolved(|engine| {
-            if matches!(engine.file.data(node), Data::Variable(_)) {
-                engine.variable_type(node)
-            } else if engine.source.role_of(node) == Role::Type {
-                engine.type_of_node(node)
-            } else if matches!(engine.file.data(node), Data::DeconstructionPattern { .. }) {
-                engine.record_pattern_type(node)
-            } else {
-                engine.typed(node, 0)
-            }
+            let found = engine.any_type(node);
+            found.unwrap_or_else(|| engine.typed(node, 0))
         })
     }
 
@@ -338,6 +335,16 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
+    fn any_type(&mut self, node: Id) -> Option<Ty> {
+        match self.file.data(node) {
+            Data::Variable(_) => Some(self.variable_type(node)),
+            _ if self.source.role_of(node) == Role::Type => Some(self.type_of_node(node)),
+            Data::DeconstructionPattern { .. } => Some(self.record_pattern_type(node)),
+            _ if self.source.is_expression(node) => Some(self.typed(node, 0)),
+            _ => None,
+        }
+    }
+
     fn resolve_names(&mut self) {
         if self.is_settled {
             return;
@@ -345,6 +352,9 @@ impl<'s> Engine<'_, 's> {
         self.is_settled = true;
         let mut found: Map<Id, Vec<Id>> = Map::default();
         let file = self.file;
+        for (node, _) in file.nodes() {
+            self.any_type(node);
+        }
         for (node, _) in file.nodes() {
             if self.name_kind(node) != NameKind::Variable {
                 continue;

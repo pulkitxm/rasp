@@ -4,7 +4,7 @@ use std::rc::Rc;
 use super::model::{
     ClassId, ClassTy, Engine, FieldId, FieldOrigin, MethodId, Origin, Shape, Sig, Ty, access,
 };
-use super::source::{FrameKind, NONE, Source, class_node, dotted, enclosing_class};
+use super::source::{FrameKind, NONE, Source, class_node, dotted, header_rank, rank};
 use crate::ast::{Data, Id};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,7 +44,9 @@ impl<'s> Engine<'_, 's> {
     }
 
     pub fn enclosing(&self, node: Id) -> Option<ClassId> {
-        enclosing_class(self.file, node).and_then(|class| self.class_of_node(class))
+        self.source
+            .enclosing(self.file, node)
+            .and_then(|class| self.class_of_node(class))
     }
 
     pub fn reaches(
@@ -347,7 +349,7 @@ impl<'s> Engine<'_, 's> {
                 engine.own_class(ty, name)
             }),
         };
-        if found.is_some() || !self.source.inner.keys().any(|(_, inner)| *inner == name) {
+        if found.is_some() || !self.source.inner.keys().any(|(_, inner, _)| *inner == name) {
             self.scope_types.insert((class, name), found);
         }
         found
@@ -499,18 +501,7 @@ impl<'s> Engine<'_, 's> {
     }
 
     pub fn is_name(&self, node: Id) -> bool {
-        let mut node = node;
-        loop {
-            match self.file.data(node) {
-                Data::Identifier { name } => return !matches!(*name, "this" | "super"),
-                Data::MemberSelect { expr, name }
-                    if !matches!(*name, "class" | "this" | "super") =>
-                {
-                    node = *expr;
-                }
-                _ => return false,
-            }
-        }
+        self.source.is_name(node)
     }
 
     pub fn expression_name(&mut self, node: Id) -> Option<Meaning> {
@@ -557,6 +548,7 @@ impl<'s> Engine<'_, 's> {
                 Meaning::Variable(_) | Meaning::Field => Meaning::Field,
                 Meaning::Class { sym, .. } => {
                     let ty = self.declaration(sym);
+                    self.failed |= self.reads_open_header(sym, name);
                     if self.member_field(ty, name, site).is_some() {
                         Meaning::Field
                     } else {
@@ -590,6 +582,27 @@ impl<'s> Engine<'_, 's> {
         Some(meaning)
     }
 
+    fn reads_open_header(&mut self, class: ClassId, name: &str) -> bool {
+        if !matches!(self.class(class).origin, Origin::Source(_))
+            || self.declared_field(class, name).is_some()
+        {
+            return false;
+        }
+        let here = rank(self.file, &self.source, self.here);
+        let own = self.erased_type(class);
+        let supertypes = self.supertypes(own);
+        supertypes.iter().any(|ty| {
+            let above = self
+                .class_of(*ty)
+                .map(|class| self.class(class).origin.clone());
+            let Some(Origin::Source(node)) = above else {
+                return false;
+            };
+            let header = header_rank(self.file, &self.source, node);
+            header.is_some_and(|header| header > here)
+        })
+    }
+
     fn first_name(&mut self, node: Id, name: &'s str) -> Meaning {
         if let Some(variable) = self.find_variable(node, name) {
             return Meaning::Variable(variable);
@@ -609,10 +622,7 @@ impl<'s> Engine<'_, 's> {
         if self.source.position(*select) > self.source.position(node) {
             return None;
         }
-        let boundary = self
-            .file
-            .ancestors(call)
-            .find(|id| matches!(self.file.data(*id), Data::Class(_) | Data::Lambda { .. }))?;
+        let boundary = self.source.boundary(call)?;
         let class = self.class_of_node(boundary)?;
         let owner = self.declaration(class);
         if let Some(field) = self.declared_field(class, name) {
@@ -669,7 +679,9 @@ impl<'s> Engine<'_, 's> {
                             }
                         }
                         Some(found) => found,
-                        None if is_qualifier || !pending.is_empty() => Meaning::Package,
+                        None if arity_here == 0 && (is_qualifier || !pending.is_empty()) => {
+                            Meaning::Package
+                        }
                         None => Meaning::Class {
                             sym: self.missing_class(name, arity_here),
                             outer: None,
@@ -741,6 +753,36 @@ impl<'s> Engine<'_, 's> {
         meaning
     }
 
+    fn creation_qualifier(&self, node: Id) -> Option<Id> {
+        let creation = self.file.parent(node)?;
+        match self.file.data(creation) {
+            Data::NewClass { enclosing, ty, .. } if *ty == node => *enclosing,
+            _ => None,
+        }
+    }
+
+    fn name_created(&mut self, name: Id, qualifier: Id) {
+        let Data::Identifier { name: simple } = self.file.data(name) else {
+            return;
+        };
+        if self.names.contains_key(&name) {
+            return;
+        }
+        let outer = self.typed(qualifier, 0);
+        let site = self.class_at(self.source.frame_of(name));
+        let inner = self.member_class(outer, simple, site);
+        let found = inner.and_then(|inner| self.class_of(inner));
+        let meaning = found.map_or(Meaning::Package, |sym| {
+            let owner = self.class(sym).outer;
+            Meaning::Class {
+                sym,
+                outer: owner.and_then(|owner| self.as_super(outer, owner)),
+                qualified: false,
+            }
+        });
+        self.names.insert(name, meaning);
+    }
+
     pub fn class_node_type(&mut self, node: Id) -> Ty {
         let mut name = node;
         let mut args: &[Id] = &[];
@@ -754,13 +796,17 @@ impl<'s> Engine<'_, 's> {
                 _ => break,
             }
         }
+        if let Some(outer) = self.creation_qualifier(node) {
+            self.name_created(name, outer);
+        }
         let (sym, implicit) = match self.type_name(name, args.len(), false) {
             Meaning::Class { sym, outer, .. } => (sym, outer),
             Meaning::TypeVar(ty) => return ty,
             _ => return Ty::UNKNOWN,
         };
-        if self.is_unresolved(sym) && !args.is_empty() && self.class_vars(sym).len() != args.len() {
+        if !args.is_empty() && (self.is_frozen(sym) || self.class_vars(sym).len() != args.len()) {
             self.failed = true;
+            return Ty::ERROR;
         }
         let args: Vec<Ty> = args.iter().map(|arg| self.type_of_node(*arg)).collect();
         let owner = self.class(sym).outer;

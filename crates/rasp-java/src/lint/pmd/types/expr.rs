@@ -29,7 +29,7 @@ pub enum Context {
 
 const DEEPEST: u32 = 120;
 const LONG_SPINE: usize = 40;
-const MOST_LINKS: usize = 2_000;
+const MOST_LINKS: usize = 400;
 
 #[derive(Debug, Clone, Copy)]
 struct Marks {
@@ -418,8 +418,18 @@ impl<'s> Engine<'_, 's> {
         }
     }
 
+    fn qualifier_meaning(&mut self, node: Id) -> Option<Meaning> {
+        let is_first = matches!(self.file.data(node), Data::Identifier { .. });
+        let parent = self.file.parent(node).filter(|_| is_first)?;
+        let is_select = matches!(self.file.data(parent), Data::MemberSelect { .. });
+        is_select.then(|| self.expression_name(node)).flatten()
+    }
+
     pub fn reference(&mut self, node: Id) -> Option<Variable> {
         if !self.inference.symbols.contains_key(&node) {
+            if let Some(Meaning::Variable(variable)) = self.qualifier_meaning(node) {
+                return Some(variable);
+            }
             self.typed(node, 0);
         }
         self.inference.symbols.get(&node).copied().flatten()

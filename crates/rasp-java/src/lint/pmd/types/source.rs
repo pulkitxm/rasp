@@ -1,5 +1,4 @@
 use std::cmp::Reverse;
-use std::collections::hash_map::Entry;
 
 use super::model::{Map, access};
 use super::role::{Role, role_of};
@@ -50,6 +49,15 @@ pub struct Import {
     pub on_demand: bool,
 }
 
+const MOST_SPELLINGS: usize = 32;
+
+#[derive(Debug, Clone, Copy)]
+pub struct Arity<'s> {
+    outer: &'s str,
+    pub node: Id,
+    pub count: usize,
+}
+
 #[derive(Debug, Default)]
 pub struct Source<'s> {
     pub package: String,
@@ -58,13 +66,15 @@ pub struct Source<'s> {
     pub last: Vec<u32>,
     pub frame: Vec<u32>,
     pub role: Vec<Role>,
+    boundary: Vec<u32>,
+    names: Vec<bool>,
     pub frames: Vec<Frame>,
     pub classes: Vec<Declared>,
     pub class_index: Map<Id, u32>,
     pub variables: Names<'s>,
     pub types: Names<'s>,
-    pub arities: Map<&'s str, usize>,
-    pub inner: Map<(&'s str, &'s str), Rank>,
+    pub arities: Map<&'s str, Vec<Arity<'s>>>,
+    pub inner: Map<(&'s str, &'s str, bool), (Rank, usize)>,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -89,6 +99,8 @@ pub fn collect<'s>(file: &File<'s>) -> Source<'s> {
         last: vec![0; count],
         frame: vec![NONE; count],
         role: vec![Role::Other; count],
+        boundary: vec![NONE; count],
+        names: vec![false; count],
         frames: vec![Frame {
             kind: FrameKind::Unit,
             class: NONE,
@@ -141,7 +153,7 @@ pub fn rank(file: &File<'_>, source: &Source<'_>, node: Id) -> Rank {
         match file.data(above) {
             Data::Class(class) => {
                 if is_header && !class.members.contains(&child) && class.modifiers != child {
-                    let outer = enclosing_class(file, above);
+                    let outer = source.enclosing(file, above);
                     at = outer.map_or(0, |outer| source.position(outer));
                 } else if is_member {
                     at = source.position(above);
@@ -149,9 +161,18 @@ pub fn rank(file: &File<'_>, source: &Source<'_>, node: Id) -> Rank {
                 is_header = false;
                 is_member = false;
             }
-            Data::NewClass { body, .. } if *body == Some(child) => round += 1,
+            Data::NewClass { body, .. } if *body == Some(child) => {
+                let owner = file
+                    .parent(above)
+                    .and_then(|owner| variable_node(file, owner));
+                round += u32::from(!owner.is_some_and(|owner| owner.enum_constant));
+            }
             Data::Variable(variable) => {
                 is_member = is_header && variable.ty == Some(child);
+                let parent = file.parent(above).map(|parent| file.data(parent));
+                if is_member && matches!(parent, Some(Data::Block { .. } | Data::Case { .. })) {
+                    at = source.last(above);
+                }
                 is_header = false;
             }
             Data::MemberSelect { .. }
@@ -170,7 +191,39 @@ pub fn rank(file: &File<'_>, source: &Source<'_>, node: Id) -> Rank {
     (round, at)
 }
 
+pub fn header_rank(file: &File<'_>, source: &Source<'_>, node: Id) -> Option<Rank> {
+    let class = class_node(file, node)?;
+    if class.extends.is_none() && class.implements.is_empty() {
+        return None;
+    }
+    let outer = source.enclosing(file, node)?;
+    Some((rank(file, source, node).0, source.position(outer)))
+}
+
 impl<'s> Source<'s> {
+    pub fn boundary(&self, node: Id) -> Option<Id> {
+        let found = self.boundary.get(node.0 as usize).copied();
+        found.filter(|id| *id != NONE).map(Id)
+    }
+
+    pub fn enclosing(&self, file: &File<'_>, node: Id) -> Option<Id> {
+        let mut found = self.boundary(node)?;
+        while !matches!(file.data(found), Data::Class(_)) {
+            found = self.boundary(found)?;
+        }
+        Some(found)
+    }
+
+    pub fn imports_class(&self, name: &str) -> bool {
+        self.imports
+            .iter()
+            .any(|import| !import.is_static && !import.on_demand && import.name == name)
+    }
+
+    pub fn is_name(&self, node: Id) -> bool {
+        self.names.get(node.0 as usize).copied().unwrap_or(false)
+    }
+
     pub fn position(&self, node: Id) -> u32 {
         self.position[node.0 as usize]
     }
@@ -211,6 +264,16 @@ impl<'s> Source<'s> {
 
     pub fn class_of(&self, node: Id) -> Option<u32> {
         self.class_index.get(&node).copied()
+    }
+}
+
+fn simple_name<'s>(file: &File<'s>, name: Id) -> &'s str {
+    match file.data(name) {
+        Data::MemberSelect { name, .. } | Data::Identifier { name } => name,
+        Data::AnnotatedType { ty, .. } | Data::ParameterizedType { ty, .. } => {
+            simple_name(file, *ty)
+        }
+        _ => "",
     }
 }
 
@@ -327,11 +390,6 @@ pub fn is_local(file: &File<'_>, class: Id) -> bool {
     })
 }
 
-pub fn enclosing_class(file: &File<'_>, node: Id) -> Option<Id> {
-    file.ancestors(node)
-        .find(|id| matches!(file.data(*id), Data::Class(_)))
-}
-
 fn is_in_static_member(file: &File<'_>, class: Id) -> bool {
     let mut below = class;
     for id in file.ancestors(class) {
@@ -356,7 +414,7 @@ fn is_in_static_member(file: &File<'_>, class: Id) -> bool {
     false
 }
 
-fn class_flags(file: &File<'_>, node: Id, class: &Class<'_>) -> u32 {
+fn class_flags(file: &File<'_>, source: &Source<'_>, node: Id, class: &Class<'_>) -> u32 {
     let mut flags = reflect(flags_of(file, class.modifiers));
     if is_anonymous(file, node) {
         if is_in_static_member(file, node) {
@@ -364,7 +422,9 @@ fn class_flags(file: &File<'_>, node: Id, class: &Class<'_>) -> u32 {
         }
         return flags;
     }
-    let owner = enclosing_class(file, node).and_then(|owner| class_node(file, owner));
+    let owner = source
+        .enclosing(file, node)
+        .and_then(|owner| class_node(file, owner));
     if owner.is_some_and(|owner| is_interface(owner.kind)) {
         flags |= access::PUBLIC | access::STATIC;
     }
@@ -424,6 +484,13 @@ impl<'s> Collector<'_, 's> {
                 let above = &mut self.source.last[parent.0 as usize];
                 *above = last.max(*above);
             }
+            self.source.names[node.0 as usize] = match file.data(*node) {
+                Data::Identifier { name } => !matches!(*name, "this" | "super"),
+                Data::MemberSelect { expr, name } => {
+                    !matches!(*name, "class" | "this" | "super") && self.source.is_name(*expr)
+                }
+                _ => false,
+            };
             self.bind(*node);
         }
         self.source.frame[file.root.0 as usize] = 0;
@@ -431,6 +498,14 @@ impl<'s> Collector<'_, 's> {
             if self.source.frame_of(node) == NONE {
                 let above = file.parent(node).map_or(0, |id| self.source.frame_of(id));
                 self.source.frame[node.0 as usize] = above;
+            }
+            if let Some(parent) = file.parent(node) {
+                let is_boundary = matches!(file.data(parent), Data::Class(_) | Data::Lambda { .. });
+                self.source.boundary[node.0 as usize] = if is_boundary {
+                    parent.0
+                } else {
+                    self.source.boundary[parent.0 as usize]
+                };
             }
             self.source.role[node.0 as usize] = role_of(file, &self.source, node);
             self.here = self.source.frame_of(node);
@@ -620,19 +695,34 @@ impl<'s> Collector<'_, 's> {
                 self.statements(resources, end);
             }
             Data::ParameterizedType { ty, args } if !args.is_empty() => {
-                if let Data::MemberSelect { name, .. } | Data::Identifier { name } = file.data(*ty)
-                    && let Entry::Vacant(slot) = self.source.arities.entry(name)
-                {
-                    slot.insert(args.len());
+                let (outer, name) = match file.data(*ty) {
+                    Data::MemberSelect { expr, name } => (simple_name(file, *expr), *name),
+                    Data::Identifier { name } => ("", *name),
+                    _ => return,
+                };
+                let known = self.source.arities.entry(name).or_default();
+                if known.len() < MOST_SPELLINGS && known.iter().all(|used| used.outer != outer) {
+                    known.push(Arity {
+                        outer,
+                        node: *ty,
+                        count: args.len(),
+                    });
                 }
             }
             Data::MemberSelect { expr, name } if self.source.role_of(node) == Role::Type => {
-                if let Data::MemberSelect { name: outer, .. } | Data::Identifier { name: outer } =
-                    file.data(*expr)
-                {
+                let outer = simple_name(file, *expr);
+                if !outer.is_empty() {
+                    let is_generic = matches!(file.data(*expr), Data::ParameterizedType { .. });
                     let rank = rank(file, &self.source, node);
-                    let first = self.source.inner.entry((outer, name)).or_insert(rank);
-                    *first = rank.min(*first);
+                    let key = (outer, *name, is_generic);
+                    let count = match file.parent(node).map(|parent| file.data(parent)) {
+                        Some(Data::ParameterizedType { args, .. }) => args.len(),
+                        _ => 0,
+                    };
+                    let first = self.source.inner.entry(key).or_insert((rank, count));
+                    if rank < first.0 {
+                        *first = (rank, count);
+                    }
                 }
             }
             _ => self.visit_statement(node),
@@ -696,7 +786,10 @@ impl<'s> Collector<'_, 's> {
         self.set_frame(&class.record_components, components);
         self.set_frame(&class.members, body);
 
-        let outer = enclosing_class(file, node).and_then(|outer| self.source.class_of(outer));
+        let outer = self
+            .source
+            .enclosing(file, node)
+            .and_then(|outer| self.source.class_of(outer));
         let anonymous = is_anonymous(file, node);
         let local = is_local(file, node);
         let simple = if anonymous {
@@ -735,7 +828,7 @@ impl<'s> Collector<'_, 's> {
             outer,
             binary,
             canonical,
-            flags: class_flags(file, node, class),
+            flags: class_flags(file, &self.source, node, class),
         });
         self.source.class_index.insert(node, index);
     }
