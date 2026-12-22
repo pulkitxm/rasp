@@ -24,6 +24,31 @@ rasp prints:
 replicas: {{ .Values.replicas }}
 ```
 
+## YAML: a text in front matter keeps its number of blank lines
+
+In YAML, the lines after `|+` or `>+` keep every blank line below them as part of the value. When such a text is the last entry of the front matter, or of a YAML block in a Vue file, Prettier 3.10.3 always prints exactly one blank line after it. A text without a blank line gains one, and a text with several loses all but one, so the value changes. rasp prints as many blank lines as the source has.
+
+With the source:
+
+```text
+---
+text: |+
+  a
+---
+```
+
+Prettier prints:
+
+```text
+---
+text: |+
+  a
+
+---
+```
+
+rasp prints the source as it is.
+
 ## Swift: the line after a shebang stays on its own line
 
 swift-format 6.4.4 moves a comment that follows a `#!` line onto the `#!` line, and another one on every further run. The script then no longer starts, because the comment becomes part of the interpreter's name or arguments. It also misses a `// swift-format-ignore-file` there. rasp formats the code below the shebang on its own and puts the shebang back as written, with one blank line after it where the source had any.
@@ -117,6 +142,29 @@ rasp prints the following, which renders `<p>Read the<em>\n    docs\n  </em>toda
 ```
 
 Checked with `astro build` on Astro 7.4.14.
+
+## PHP: the project's oldest PHP version decides the syntax
+
+mago 1.66.3 formats for the newest PHP version unless a mago config names another one. In a project that supports PHP 8.1, as this `composer.json` says, it writes code that PHP 8.1 refuses:
+
+```json
+{ "require": { "php": "^8.1" } }
+```
+
+```php
+// input
+$a = (new Foo())->bar();
+
+// mago fmt
+$a = new Foo()->bar();
+
+// rasp fmt
+$a = (new Foo())->bar();
+```
+
+The same goes for the comma after the last parameter of a function, which PHP 7.4 refuses.
+
+When the project has no mago config, rasp gives mago the oldest version that `require.php` in the nearest `composer.json` allows, and PHP 7.4 when nothing names a version. `rasp lint` passes the version of `composer.json` too, so it does not ask for functions that PHP version does not have. With a mago config or `MAGO_PHP_VERSION`, rasp prints what mago prints.
 
 ## HTML: Django and Jinja tags stay as written
 
@@ -215,6 +263,28 @@ which renders one item, Prettier prints the following on its second run, which r
 
 rasp prints the source as it is.
 
+## SCSS: a number in a string inside `#{}` keeps its digits
+
+When a string holds an interpolation that repeats the string's own quotes, Prettier 3.10.3 takes the inner string for bare code and rewrites a number in it. In Sass the inner text is a string, so its value changes.
+
+With the source:
+
+```scss
+a {
+  b: "size-#{f(".50")}";
+}
+```
+
+Prettier prints:
+
+```scss
+a {
+  b: "size-#{f("0.5")}";
+}
+```
+
+rasp prints the source.
+
 ## Markdown: a tag line directly below a list item or a quote continues its text
 
 Prettier 3.10.3 reads a line that holds only a tag as an HTML block when it follows the text of a list item or a quote. CommonMark does not let such a line end a paragraph, so on GitHub, with Hugo and with markdown-it it is part of the text. Lines after it can leave the item, and Markdown below it is printed as raw HTML. rasp reads the line as text.
@@ -244,6 +314,29 @@ rasp prints:
   b
 ```
 
+## Markdown: a code block with an include line stays as written
+
+MkDocs with the snippets extension replaces a line such as `--8<-- "docs/a.html"` in a code block with the text of that file. The line has to stay on its own, but Prettier 3.10.3 formats the block as HTML, and `--8<-- "docs/a.py"` is valid Python too. rasp leaves a block with such a line as it is.
+
+With the source:
+
+````text
+```html
+--8<-- "docs/a.html"
+--8<-- "docs/b.html"
+```
+````
+
+Prettier prints the following, which includes neither file:
+
+````text
+```html
+--8<-- "docs/a.html" --8<-- "docs/b.html"
+```
+````
+
+rasp prints the source as it is.
+
 ## `.inc`, `.scd`, `.yy` and `.ice` files are left alone
 
 Prettier 3.10.3 picks a parser from the file extension and reads `.inc` as HTML, `.scd` as Markdown, and `.yy` and `.ice` as JSON. In most projects these extensions belong to other languages: `.inc` is a C, assembly, BitBake or PHP include, `.scd` a scdoc manual page, `.yy` a Bison grammar and `.ice` a Slice interface.
@@ -265,6 +358,18 @@ into this, where the first comment has swallowed `#ifndef OP`:
 ```
 
 rasp formats none of these files.
+
+## Notebooks: integers keep every digit
+
+ruff 0.17.7 writes a notebook again from numbers of 64 bits, so an integer in a saved output or in the metadata that does not fit is rounded. rasp puts the digits back.
+
+With the source:
+
+```json
+{ "id": 123456789012345678901234567890 }
+```
+
+ruff prints `{ "id": 1.2345678901234568e29 }`, rasp prints the source as it is.
 
 ## Markdown: an HTML block below a list stays outside of it
 
