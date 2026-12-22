@@ -5,8 +5,8 @@ use super::flow::{is_assign_op, plain};
 use super::reader;
 use super::tree::{Id, Tree};
 use super::words::{
-    assign_name, brace_spans, element_depths, gap, is_field, is_name, leading_text, literal,
-    loose_sum, outside, param_name, split_name,
+    assign_name, brace_spans, compares, element_depths, gap, is_field, is_name, leading_text,
+    literal, loose_sum, outside, param_name, split_name,
 };
 use crate::ast::{
     ArithmExpr, Assign, Command, DeclClause, Loop, ParamExp, TestExpr, Word, WordPart,
@@ -539,6 +539,9 @@ impl<'a> Vars<'a> {
         let Some(name) = assign_name(assign) else {
             return;
         };
+        if compares(assign) {
+            return;
+        }
         let (start, stop) = name_span(tree, id, assign);
         if assign.append {
             self.read(name, (start, stop), false);
@@ -720,7 +723,7 @@ impl<'a> Vars<'a> {
             {
                 used.safe = true;
             }
-            if exports {
+            if exports && !compares(arg) {
                 self.read(name, span, false);
             }
         }

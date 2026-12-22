@@ -8,7 +8,7 @@ use crate::ast::{Assign, Command, ParamExp, ParamPrefix, Word, WordPart};
 use crate::lint::fix::Edit;
 use crate::lint::shell::Shell;
 use crate::lint::tree::{Id, Tree};
-use crate::lint::words::{is_name, param_name, part_literal, split_name, unescape};
+use crate::lint::words::{compares, is_name, param_name, part_literal, split_name, unescape};
 use crate::walk::Node;
 
 const SPECIAL: [char; 8] = ['!', '@', '{', '}', '[', '*', '?', '+'];
@@ -25,9 +25,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                         invalid(lint, tree.span(id));
                     }
                     if let Node::Assign(assign) = tree.node(id)
-                        && let Some(value) = &assign.value
-                        && value.pos().offset() as usize > tree.span(id).0
-                        && matches!(value.parts.as_slice(), [WordPart::Lit(lit), ..] if lit.value.starts_with("=="))
+                        && compares(assign)
                     {
                         compared(lint, tree.span(id));
                     }
@@ -403,7 +401,8 @@ fn literal_target(
             word,
             "The name of a variable cannot start with a digit.",
         );
-    } else if joined(text) && !target.append && !is_name(text) {
+    } else if (joined(text) && !target.append && !is_name(text)) || (target.append && is_name(text))
+    {
         indirect(lint, word);
     } else {
         invalid(lint, word);

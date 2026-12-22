@@ -761,12 +761,13 @@ impl Reader {
             subscripts.push((open + 1, self.at - 1));
         }
         self.at += self.after_continuations(0);
-        if !self.eat("+=") && !self.eat("=") {
+        let append = self.eat("+=");
+        if !append && !self.eat("=") {
             self.repairs.truncate(repairs);
             self.at = start;
             return Ok(false);
         }
-        if self.peek() == Some('=') && self.look(1) != Some('=') {
+        if self.peek() == Some('=') && (append || self.look(1) != Some('=')) {
             self.note_at(1097, self.at);
         }
         let owner: String = self.slice(start, name).iter().collect();

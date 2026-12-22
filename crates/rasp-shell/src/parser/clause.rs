@@ -162,7 +162,9 @@ impl Parser<'_> {
                 if !self.wide {
                     break;
                 }
+                let own = std::mem::replace(&mut self.quote, old.quote);
                 self.do_redirect(stmt)?;
+                self.quote = own;
                 continue;
             }
             let Some(expr) = self.arithm_expr(true)? else {
