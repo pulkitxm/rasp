@@ -215,3 +215,8 @@ fn a_comment_after_extends_does_not_move_the_heritage() {
 fn jsx_has_parentheses_where_prettier_writes_them() {
     matches_prettier("jsx-parentheses.tsx");
 }
+
+#[test]
+fn text_after_an_element_keeps_its_own_line() {
+    matches_prettier("jsx-text-break.tsx");
+}
