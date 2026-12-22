@@ -1,0 +1,167 @@
+use rasp_kotlin::{Config, format, format_once, lint, lint_once};
+
+fn config(properties: &[(&str, &str)]) -> Config {
+    Config::from_properties(
+        properties
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect(),
+    )
+}
+
+fn refused(source: &str, properties: &[(&str, &str)]) {
+    let config = config(properties);
+    assert_ne!(format_once(source, "A.kt", &config).unwrap(), source);
+    assert!(format(source, "A.kt", &config).is_err());
+}
+
+#[test]
+fn a_dropped_annotation_is_refused() {
+    refused(
+        "@[Z(\"x\")Y]\nclass A\n",
+        &[("ktlint_experimental", "enabled")],
+    );
+}
+
+#[test]
+fn a_joined_import_is_refused() {
+    refused(
+        "package a\n\nimport b.B\nimport b.C;class X : B()\n",
+        &[
+            ("ktlint_standard", "disabled"),
+            ("ktlint_standard_no-unused-imports", "enabled"),
+        ],
+    );
+}
+
+#[test]
+fn rules_that_undo_each_other_still_give_one_result() {
+    let config = config(&[("max_line_length", "55")]);
+    let source = "fun a() {\n    items.forEach { (name: String, second: List<Pair<Long, Long>>) ->\n        println()\n    }\n}\n";
+    let first = format_once(source, "A.kt", &config).unwrap();
+    let second = format_once(&first, "A.kt", &config).unwrap();
+    assert_ne!(first, second);
+    assert_eq!(format_once(&second, "A.kt", &config).unwrap(), first);
+    let settled = format(source, "A.kt", &config).unwrap();
+    assert_eq!(format(&settled, "A.kt", &config).unwrap(), settled);
+}
+
+#[test]
+fn an_invalid_file_is_refused_with_its_position() {
+    let error = format("fun main( {\n", "A.kt", &config(&[])).unwrap_err();
+    assert_eq!((error.line, error.column), (1, 10));
+}
+
+#[test]
+fn an_invalid_indent_size_is_refused() {
+    for value in ["0", "-1", "abc"] {
+        let error = format("val a=1\n", "A.kt", &config(&[("indent_size", value)])).unwrap_err();
+        assert!(error.message.contains(value), "{}", error.message);
+    }
+    for value in ["tab", "unset", "2"] {
+        assert_eq!(
+            format("val a=1\n", "A.kt", &config(&[("indent_size", value)])).unwrap(),
+            "val a = 1\n"
+        );
+    }
+}
+
+#[test]
+fn an_operator_and_a_margin_at_the_start_of_a_line_are_kept() {
+    let config = config(&[("ktlint_experimental", "enabled")]);
+    for source in [
+        "fun f(x: Int) =\n    when (x) {\n        1 -> a\n            || b\n        2 -> {\n            true\n        }\n        else -> false\n    }\n",
+        "fun f(x: Int) =\n    when (x) {\n        1 -> \"\"\"\n            |line\n            \"\"\".trimIndent()\n        2 -> {\n            \"a\"\n        }\n        else -> \"b\"\n    }\n",
+    ] {
+        let bars = |text: &str| text.matches('|').count();
+        let once = format_once(source, "A.kt", &config).unwrap();
+        assert!(bars(&once) < bars(source), "{once}");
+        let kept = format(source, "A.kt", &config).unwrap();
+        assert_eq!(bars(&kept), bars(source), "{kept}");
+        assert_eq!(format(&kept, "A.kt", &config).unwrap(), kept);
+    }
+}
+
+#[test]
+fn a_comment_that_swallows_a_catch_is_refused() {
+    refused(
+        "fun f() {\n    try {\n        g()\n    }\n    // Why\n    catch (e: Exception) {\n        h()\n    }\n}\n",
+        &[],
+    );
+}
+
+#[test]
+fn a_setter_after_a_semicolon_stays_with_its_property() {
+    let config = config(&[]);
+    for (source, wanted) in [
+        (
+            "class A {\n    var value: Int = 1; private set\n}\n",
+            "class A {\n    var value: Int = 1\n        private set\n}\n",
+        ),
+        (
+            "var a = 1 ; get() = field; set(value) { field = value }\n",
+            "var a = 1\n    get() = field\n    set(value) {\n        field = value\n    }\n",
+        ),
+        (
+            "var a = 1 // one\n    ; private set\n",
+            "var a = 1 // one\n    ; private set\n",
+        ),
+    ] {
+        let once = format(source, "A.kt", &config).unwrap();
+        assert_eq!(once, wanted);
+        assert_eq!(format(&once, "A.kt", &config).unwrap(), once);
+    }
+}
+
+#[test]
+fn harmless_moves_are_accepted() {
+    let config = config(&[]);
+    for (source, wanted) in [
+        (
+            "class A(\n    val a: Int,\n) : I, B(a)\n",
+            "class A(\n    val a: Int,\n) : B(a),\n    I\n",
+        ),
+        (
+            "fun f(a: Any) {\n    val b = @Suppress(\"A\") a as Int\n}\n",
+            "fun f(a: Any) {\n    val b =\n        @Suppress(\"A\")\n        a as Int\n}\n",
+        ),
+    ] {
+        assert_eq!(format(source, "A.kt", &config).unwrap(), wanted);
+    }
+}
+
+#[test]
+fn an_invalid_count_is_refused_when_its_rule_runs() {
+    let name =
+        "ktlint_function_signature_rule_force_multiline_when_parameter_count_greater_or_equal_than";
+    let error = format("val a=1\n", "A.kt", &config(&[(name, "many")])).unwrap_err();
+    assert!(error.message.contains(name) && error.message.contains("many"));
+    let disabled = [
+        (name, "many"),
+        ("ktlint_standard_function-signature", "disabled"),
+    ];
+    assert_eq!(
+        format("val a=1\n", "A.kt", &config(&disabled)).unwrap(),
+        "val a = 1\n"
+    );
+}
+
+#[test]
+fn a_repeated_finding_is_given_once() {
+    let source = "val a =\n    \"\"\"\n  b\n  c\n  d\n    \"\"\".trimIndent()\n";
+    let config = config(&[]);
+    let (repeated, _) = lint_once(source, "A.kt", &config);
+    let (found, failure) = lint(source, "A.kt", &config);
+    assert!(failure.is_none() && repeated.len() > found.len());
+    for finding in repeated {
+        assert_eq!(found.iter().filter(|other| **other == finding).count(), 1);
+    }
+}
+
+#[test]
+fn a_file_of_blank_lines_stays_blank() {
+    for path in ["A.kt", "a.kts"] {
+        let text = format(" \n\n\n", path, &config(&[])).unwrap();
+        assert!(text.trim().is_empty() && !text.contains(' '), "{text:?}");
+    }
+}

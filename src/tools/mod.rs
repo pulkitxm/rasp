@@ -6,6 +6,7 @@ pub(crate) mod dart;
 mod docker;
 pub(crate) mod golang;
 pub(crate) mod java;
+pub(crate) mod jvm;
 pub(crate) mod kotlin;
 mod links;
 mod lint_cache;
@@ -210,7 +211,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     if dart::is_dart(name) {
         return Some(Formatter::Dart);
     }
-    if kotlin::is_kotlin(name) && kotlin::available() {
+    if kotlin::is_kotlin(name) {
         return Some(Formatter::Ktlint);
     }
     if swift::is_swift(name) && swift::can_format() {
@@ -278,11 +279,7 @@ fn format_groups<K: Ord + Copy>(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 3] = [
-    Formatter::Ktlint,
-    Formatter::GoogleJavaFormat,
-    Formatter::Rubocop,
-];
+pub(crate) const BATCHED: [Formatter; 2] = [Formatter::GoogleJavaFormat, Formatter::Rubocop];
 
 pub(crate) fn format_all(
     formatter: Formatter,
@@ -290,7 +287,6 @@ pub(crate) fn format_all(
     config: &FmtConfig,
 ) -> Result<Vec<Result<String>>> {
     let output = match formatter {
-        Formatter::Ktlint => kotlin::format_all(files),
         Formatter::GoogleJavaFormat => java::format_all(files, &config.java),
         Formatter::Rubocop => Ok(ruby::format_all(files)),
         _ => Ok(files
@@ -634,7 +630,7 @@ fn run_linter(
         Linter::Actionlint => return actions::lint(root, files),
         Linter::Govet => golang::lint(root, files, options.online),
         Linter::Swiftlint => swift::lint(root, files),
-        Linter::Ktlint => kotlin::lint(root, files),
+        Linter::Ktlint => return Ok(kotlin::lint(root, files)),
         Linter::Dart => return dart::lint(root, files),
         Linter::Clippy => return Ok(rust::lint(root, files, options.online)),
         Linter::Buf => return proto::lint(root, files),
@@ -671,7 +667,7 @@ const JAVA: Requirement = Requirement {
     name: "Java",
     install: "install a JDK or set JAVA_HOME or RASP_JAVA",
     fallback: None,
-    available: kotlin::available,
+    available: jvm::available,
 };
 
 const DART: Requirement = Requirement {
@@ -704,7 +700,6 @@ const CARGO: Requirement = Requirement {
 
 const fn requirement(linter: Linter) -> Option<(&'static Requirement, &'static str)> {
     match linter {
-        Linter::Ktlint => Some((&JAVA, "Kotlin")),
         Linter::Java => Some((&JAVA, "Java")),
         Linter::Dart => Some((&DART, "Dart")),
         Linter::Rubocop => Some((&RUBOCOP, "Ruby")),
@@ -753,6 +748,14 @@ fn digests(files: &[PathBuf]) -> HashMap<PathBuf, u128> {
         .collect()
 }
 
+fn sources(files: &[PathBuf], wanted: Linter) -> Vec<PathBuf> {
+    files
+        .iter()
+        .filter(|file| linter(file) == Some(wanted))
+        .cloned()
+        .collect()
+}
+
 pub(crate) fn lint(
     root: &Path,
     config: &Config,
@@ -765,37 +768,27 @@ pub(crate) fn lint(
     let mut outcome = Outcome::default();
     #[cfg(feature = "sql")]
     if fix {
-        let queries: Vec<PathBuf> = files
-            .iter()
-            .filter(|file| linter(file) == Some(Linter::Sqruff))
-            .cloned()
-            .collect();
-        outcome.files_fixed += sql::fix(root, &queries)?;
+        outcome.files_fixed += sql::fix(root, &sources(files, Linter::Sqruff))?;
     }
+    let mut refused = Vec::new();
     if fix {
-        let crates: Vec<PathBuf> = files
-            .iter()
-            .filter(|file| linter(file) == Some(Linter::Clippy))
-            .cloned()
-            .collect();
+        let (fixed, failed) = kotlin::fix(root, &sources(files, Linter::Ktlint))?;
+        outcome.files_fixed += fixed;
+        refused = failed;
+        let crates = sources(files, Linter::Clippy);
         if !crates.is_empty() {
             outcome.files_fixed += rust::fix(root, &crates, options.online)?;
         }
-        let fixers: [(Linter, Fixer); 5] = [
+        let fixers: [(Linter, Fixer); 4] = [
             (Linter::Swiftlint, swift::fix),
-            (Linter::Ktlint, kotlin::fix),
             (Linter::Dart, dart::fix),
             (Linter::Mago, php::fix),
             (Linter::Rubocop, ruby::fix),
         ];
         for (fixer, run) in fixers {
-            let sources: Vec<PathBuf> = files
-                .iter()
-                .filter(|file| linter(file) == Some(fixer))
-                .cloned()
-                .collect();
-            if !sources.is_empty() {
-                outcome.files_fixed += run(root, &sources)?;
+            let matching = sources(files, fixer);
+            if !matching.is_empty() {
+                outcome.files_fixed += run(root, &matching)?;
             }
         }
     }
@@ -887,6 +880,7 @@ pub(crate) fn lint(
         &outcome.diagnostics,
     ));
     warnings.extend(jobs_warning);
+    warnings.extend(refused);
     Ok((outcome, failures, warnings))
 }
 
@@ -908,10 +902,6 @@ const ECOSYSTEMS: &[Ecosystem] = &[
     Ecosystem {
         name: "swift",
         tools: &[&swift::SWIFTLINT],
-    },
-    Ecosystem {
-        name: "kotlin",
-        tools: &[&kotlin::KTLINT],
     },
     Ecosystem {
         name: "c-family",
@@ -963,7 +953,7 @@ const TOOLCHAINS: &[(&str, &str)] = &[
         "gofmt built into rasp, go vet and go mod tidy from your Go toolchain",
     ),
     ("swift", "swift-format from your Swift toolchain"),
-    ("kotlin", "your Java to run ktlint"),
+    ("kotlin", "the ktlint rules, compiled into rasp"),
     ("dart", "dart analyze from your Dart SDK"),
     ("rust", "cargo clippy from your Rust toolchain"),
     ("ruby", "your RuboCop"),

@@ -257,9 +257,9 @@ fn run_java(
     dir: &Path,
     limits: crate::child::Limits,
 ) -> Result<Output> {
-    let java = super::kotlin::java()
+    let java = super::jvm::java()
         .context("Java linting and the google-java-format jar need Java; install a JDK or set JAVA_HOME or RASP_JAVA")?;
-    let mut command = super::kotlin::jvm(java);
+    let mut command = super::jvm::jvm(java);
     _ = command.args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
         .with_context(|| format!("cannot run {}", java.display()))
@@ -331,7 +331,7 @@ pub(crate) fn format_identity(
     })))?;
     if format_on_jvm_runtime(options) {
         key.tool(&GOOGLE_JAVA_FORMAT_JAR)?;
-        key.binary(super::kotlin::java()?)?;
+        key.binary(super::jvm::java()?)?;
         key.env(&["JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"]);
         Some(())
     } else {
@@ -591,7 +591,7 @@ fn rules(root: &Path, options: &JavaLint) -> Result<Prepared> {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result<Linted> {
-    if super::kotlin::java().is_none() {
+    if super::jvm::java().is_none() {
         return Ok(Linted::default());
     }
     let rules = rules(root, options)?;

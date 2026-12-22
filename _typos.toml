@@ -9,9 +9,12 @@ extend-ignore-re = ["`[0-9a-f]{12}`"]
 abd = "abd"
 fpr = "fpr"
 seh = "seh"
+nd = "nd"
+testng = "testng"
 writeable = "writeable"
 
 [default.extend-identifiers]
+02511caf3486 = "02511caf3486"
 CPY001 = "CPY001"
 nd = "nd"
 OT = "OT"

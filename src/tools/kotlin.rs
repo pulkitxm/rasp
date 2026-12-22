@@ -1,461 +1,126 @@
-use std::collections::BTreeSet;
-use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
-use std::sync::{LazyLock, OnceLock};
 
-use anyhow::{Context as _, Result, bail};
-use regex::Regex;
-use serde::Deserialize;
+use anyhow::{Result, anyhow};
+use rasp_kotlin::Loader;
+use rayon::prelude::*;
 
-use super::Found;
-use super::managed::{Archive, Asset, Tool};
-use super::mirror::Mirror;
+use super::lint_cache::Linted;
+use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
-
-const KTLINT_URL: &str = "https://github.com/pinterest/ktlint/releases/download/2.0.0/ktlint";
-const KTLINT_SHA256: &str = "863fb449dff3d682a28eef9d00efec86e7da80228a413a11d235eda7472478e5";
-
-pub(crate) static KTLINT: Tool = Tool {
-    name: "ktlint",
-    version: "2.0.0",
-    env: "RASP_KTLINT",
-    assets: &[
-        Asset {
-            target: "linux-x86_64",
-            url: KTLINT_URL,
-            sha256: KTLINT_SHA256,
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "linux-aarch64",
-            url: KTLINT_URL,
-            sha256: KTLINT_SHA256,
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "macos-x86_64",
-            url: KTLINT_URL,
-            sha256: KTLINT_SHA256,
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "macos-aarch64",
-            url: KTLINT_URL,
-            sha256: KTLINT_SHA256,
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "windows-x86_64",
-            url: KTLINT_URL,
-            sha256: KTLINT_SHA256,
-            archive: Archive::Raw,
-            member: "",
-        },
-    ],
-};
 
 pub(crate) fn is_kotlin(name: &str) -> bool {
     name.rsplit_once('.')
         .is_some_and(|(_, ext)| ext == "kt" || ext == "kts")
 }
 
-pub(crate) fn java() -> Option<&'static PathBuf> {
-    static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
-    FOUND
-        .get_or_init(|| {
-            let name = if cfg!(windows) { "java.exe" } else { "java" };
-            let explicit = std::env::var_os("RASP_JAVA").map(PathBuf::from);
-            let home = std::env::var_os("JAVA_HOME")
-                .map(|home| PathBuf::from(home).join("bin").join(name));
-            let on_path: Vec<PathBuf> = std::env::var_os("PATH").map_or_default(|path| {
-                std::env::split_paths(&path)
-                    .map(|dir| dir.join(name))
-                    .collect()
-            });
-            let installed = home
-                .into_iter()
-                .chain(on_path)
-                .filter(|path| path.is_file());
-            explicit
-                .into_iter()
-                .chain(installed)
-                .find(|path| runs(path))
-        })
-        .as_ref()
-}
-
-fn runs(java: &Path) -> bool {
-    Command::new(java)
-        .arg("-version")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
-}
-
-pub(crate) fn available() -> bool {
-    java().is_some()
-}
-
-const JVM_LOGS_TO_STDERR: [&str; 2] = ["-Xlog:disable", "-Xlog:all=warning:stderr"];
-
-pub(crate) fn jvm(java: &Path) -> Command {
-    let mut command = Command::new(java);
-    _ = command.args(JVM_LOGS_TO_STDERR);
-    if cfg!(target_os = "linux") && !utf8_locale() {
-        _ = command.env("LC_ALL", "C.UTF-8");
-    }
-    command
-}
-
-fn utf8_locale() -> bool {
-    ["LC_ALL", "LC_CTYPE", "LANG"]
-        .iter()
-        .filter_map(std::env::var_os)
-        .find(|value| !value.is_empty())
-        .is_some_and(|value| {
-            let name = value.to_string_lossy().to_ascii_lowercase();
-            name.contains("utf-8") || name.contains("utf8")
-        })
-}
-
-fn ktlint(
-    args: &[String],
-    stdin: Option<&str>,
-    dir: &Path,
-    limits: crate::child::Limits,
-) -> Result<Output> {
-    let java = java().context("ktlint needs Java; install a JDK or set JAVA_HOME or RASP_JAVA")?;
-    let jar = KTLINT.binary()?;
-    let mut command = jvm(java);
-    _ = command.arg("-jar").arg(&jar).args(args).current_dir(dir);
-    crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", java.display()))
-}
-
-fn failure(output: &Output) -> String {
-    let text = String::from_utf8_lossy(&output.stderr)
-        .lines()
-        .filter(|line| !line.contains(" INFO ") && !line.contains(" WARN "))
-        .collect::<Vec<_>>()
-        .join("\n");
-    if text.trim().is_empty() {
-        super::reason(output)
-    } else {
-        text
-    }
-}
-
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if !super::project_formatter::formats_kotlin(path) {
         return Ok(text.to_owned());
     }
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let args = [
-        "--stdin".to_owned(),
-        "--format".to_owned(),
-        format!("--stdin-path={}", path.display()),
-        "--log-level=error".to_owned(),
-    ];
-    let output = ktlint(&args, Some(text), dir, crate::child::Limits::per_file(1))?;
-    if output.stdout.is_empty() && !output.status.success() {
-        bail!("ktlint failed on {}: {}", path.display(), failure(&output));
-    }
-    let formatted = without_split_semicolons(path, text, &String::from_utf8(output.stdout)?)?;
-    if keeps_bars(text, &formatted) {
-        return Ok(formatted);
-    }
-    format_all(&[(path, text)])?
-        .pop()
-        .context("ktlint formatted no file")?
-}
-
-fn keeps_bars(before: &str, after: &str) -> bool {
-    before.matches('|').count() == after.matches('|').count()
-}
-
-static SPLIT_ACCESSOR: LazyLock<Regex> = LazyLock::new(|| {
-    #[expect(
-        clippy::expect_used,
-        reason = "the pattern is a constant exercised by the tests"
-    )]
-    Regex::new(
-        r"(?x)
-        [\t\ ]* ; [\t\ ]* \r?\n
-        (?: [\t\ ]* // [^\n]* \n )*
-        [\t\ ]*
-        (?: (?: @ [\w.:]+ (?: \( [^()\n]* \) )? | private | protected | internal | public
-              | inline | external | final | open | override | abstract ) \s+ )*
-        (?: get | set ) \b",
-    )
-    .expect("the accessor pattern compiles")
-});
-
-fn split_accessors(text: &str) -> impl Iterator<Item = (Range<usize>, String)> {
-    SPLIT_ACCESSOR.find_iter(text).map(|found| {
-        let line = text
-            .get(..found.start())
-            .and_then(|before| before.rfind('\n'))
-            .map_or(0, |at| at + 1);
-        let words = text.get(line..found.end()).unwrap_or_default();
-        let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
-        (found.range(), words)
+    let config = Loader::new().load(path).map_err(|error| anyhow!(error))?;
+    rasp_kotlin::format(text, &path.to_string_lossy(), &config).map_err(|failure| {
+        anyhow!(
+            "ktlint formatting left {} as it was: {}",
+            path.display(),
+            failure.message
+        )
     })
 }
 
-fn without_split_semicolons(path: &Path, before: &str, after: &str) -> Result<String> {
-    let quoted: Vec<_> = split_accessors(before).map(|(_, words)| words).collect();
-    let split: Vec<_> = split_accessors(after).collect();
-    let mut kept = String::with_capacity(after.len());
-    let mut copied = 0;
-    for (range, words) in &split {
-        let in_quotes = quoted.iter().filter(|quoted| *quoted == words).count();
-        if in_quotes > 0 {
-            if split.iter().filter(|(_, other)| other == words).count() > in_quotes {
-                bail!("ktlint would break `{words}` in {}", path.display());
-            }
-            continue;
+pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<(usize, Vec<String>)> {
+    let loader = Loader::new();
+    let results: Vec<(bool, Option<String>)> = files
+        .par_iter()
+        .map(|path| fix_file(&loader, root, path))
+        .collect::<Result<_>>()?;
+    let fixed = results.iter().filter(|(changed, _)| *changed).count();
+    let refused = results.into_iter().filter_map(|(_, refused)| refused);
+    Ok((fixed, refused.collect()))
+}
+
+fn fix_file(loader: &Loader, root: &Path, path: &Path) -> Result<(bool, Option<String>)> {
+    if !super::project_formatter::formats_kotlin(path) {
+        return Ok((false, None));
+    }
+    let text = std::fs::read_to_string(path)?;
+    let Ok(config) = loader.load(path) else {
+        return Ok((false, None));
+    };
+    match rasp_kotlin::format(&text, &path.to_string_lossy(), &config) {
+        Ok(updated) if updated == text => Ok((false, None)),
+        Ok(updated) => {
+            crate::write::replace(path, updated.as_bytes())?;
+            Ok((true, None))
         }
-        let accessor = after.get(range.clone()).unwrap_or_default();
-        kept.push_str(after.get(copied..range.start).unwrap_or_default());
-        kept.push_str(accessor.trim_start_matches([' ', '\t', ';']));
-        copied = range.end;
+        Err(failure) if failure.line > 0 => Ok((false, None)),
+        Err(failure) => Ok((
+            false,
+            Some(format!(
+                "Kotlin fixes left {} as it was: {}",
+                crate::engine::relative(root, path),
+                failure.message
+            )),
+        )),
     }
-    kept.push_str(after.get(copied..).unwrap_or_default());
-    Ok(kept)
 }
 
-pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>> {
-    super::format_groups(
-        files,
-        |path| super::project_formatter::formats_kotlin(path).then_some(()),
-        |files, ()| format_all_with_ktlint(files),
-    )
+fn found(path: &str, line: usize, column: usize, rule: &str, message: String) -> Found {
+    Found {
+        rule: format!("ktlint/{}", rule.replace(':', "/")),
+        severity: Severity::Error,
+        path: path.to_owned(),
+        line: line.max(1),
+        column: column.max(1),
+        end_line: line.max(1),
+        end_column: column.max(1),
+        message,
+        fixes: Vec::new(),
+    }
 }
 
-fn format_all_with_ktlint(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>> {
-    let mut results = format_mirrored(files, WhenBraces::Added)?;
-    let damaged: Vec<usize> = files
-        .iter()
-        .zip(&results)
-        .enumerate()
-        .filter(|(_, ((_, text), result))| {
-            result
-                .as_ref()
-                .is_ok_and(|formatted| !keeps_bars(text, formatted))
-        })
-        .map(|(index, _)| index)
-        .collect();
-    if damaged.is_empty() {
-        return Ok(results);
-    }
-    let sources: Vec<_> = damaged
-        .iter()
-        .filter_map(|index| files.get(*index).copied())
-        .collect();
-    let unbraced = format_mirrored(&sources, WhenBraces::Unchanged)?;
-    let retried: Vec<_> = sources
-        .iter()
-        .zip(&unbraced)
-        .map(|((path, text), result)| (*path, result.as_deref().unwrap_or(text)))
-        .collect();
-    let braced = format_mirrored(&retried, WhenBraces::Added)?;
-    for (((index, (path, text)), unbraced), braced) in
-        damaged.into_iter().zip(sources).zip(unbraced).zip(braced)
-    {
-        if let Some(slot) = results.get_mut(index) {
-            *slot = unbraced.and_then(|unbraced| {
-                if !keeps_bars(text, &unbraced) {
-                    bail!("ktlint would remove text from {}", path.display());
-                }
-                Ok(braced
-                    .ok()
-                    .filter(|braced| keeps_bars(text, braced))
-                    .unwrap_or(unbraced))
-            });
-        }
-    }
-    Ok(results)
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum WhenBraces {
-    Added,
-    Unchanged,
-}
-
-const KEEP_WHEN_BRACES: &str = "\n[*.{kt,kts}]\nktlint_standard_when-entry-bracing = disabled\n";
-
-fn format_mirrored(files: &[(&Path, &str)], braces: WhenBraces) -> Result<Vec<Result<String>>> {
-    let mirror = Mirror::new(files)?;
-    let mut configs = BTreeSet::new();
-    for (path, _) in files {
-        configs.extend(
-            std::path::absolute(path)?
-                .ancestors()
-                .skip(1)
-                .map(|dir| dir.join(".editorconfig")),
-        );
-    }
-    for config in configs.iter().filter(|config| config.is_file()) {
-        mirror.copy(config)?;
-    }
-    if braces == WhenBraces::Unchanged {
-        let folders: BTreeSet<_> = mirror.targets.iter().filter_map(|t| t.parent()).collect();
-        for folder in folders {
-            mirror.append(&folder.join(".editorconfig"), KEEP_WHEN_BRACES)?;
-        }
-    }
-    let cwd = mirror.cwd();
-    let reports = mirror
-        .batches()
+fn lint_file(loader: &Loader, root: &Path, path: &Path) -> Result<Vec<Found>> {
+    let rel = crate::engine::relative(root, path);
+    let text = std::fs::read_to_string(path)?;
+    let config = loader.load(path).map_err(|error| anyhow!(error))?;
+    let (findings, failure) = rasp_kotlin::lint(&text, &path.to_string_lossy(), &config);
+    let findings = findings.into_iter().map(|finding| {
+        let fixable = if finding.fixable {
+            "can be auto-corrected"
+        } else {
+            "cannot be auto-corrected"
+        };
+        found(
+            &rel,
+            finding.line,
+            finding.column,
+            finding.rule,
+            format!("{} ({fixable})", finding.message),
+        )
+    });
+    let failure = failure
         .into_iter()
-        .map(|range| format_chunk(&cwd, mirror.relative.get(range).unwrap_or_default()))
-        .collect::<Result<Vec<_>>>()?;
-    let roots = [mirror.root().to_path_buf(), mirror.root().canonicalize()?];
-    let mut invalid = std::collections::HashMap::new();
-    for report in reports.into_iter().flatten() {
-        let reported = Path::new(&report.file);
-        let target = roots
-            .iter()
-            .find_map(|root| reported.strip_prefix(root).ok())
-            .map_or_else(|| mirror.common.join(reported), Path::to_path_buf);
-        if let Some(error) = report
-            .errors
-            .into_iter()
-            .find(|error| error.rule.is_empty())
-        {
-            drop(invalid.insert(target, error));
-        }
-    }
-    Ok(files
-        .iter()
-        .zip(&mirror.targets)
-        .map(|((path, text), target)| {
-            if let Some(error) = invalid.get(target) {
-                bail!(
-                    "ktlint failed on {}: {}:{}: {}",
-                    path.display(),
-                    error.line,
-                    error.column,
-                    error.message
-                );
-            }
-            without_split_semicolons(path, text, &mirror.read(target)?)
+        .map(|failure| found(&rel, failure.line, failure.column, "", failure.message));
+    Ok(findings.chain(failure).collect())
+}
+
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
+    let loader = Loader::new();
+    let results: Vec<Result<Vec<Found>, FileFailure>> = files
+        .par_iter()
+        .map(|path| {
+            lint_file(&loader, root, path).map_err(|error| FileFailure {
+                tool: "ktlint",
+                path: crate::engine::relative(root, path),
+                reason: error.to_string(),
+            })
         })
-        .collect())
-}
-
-fn format_chunk(cwd: &Path, chunk: &[String]) -> Result<Vec<Report>> {
-    let mut args = vec!["--format".to_owned()];
-    args.extend(chunk.iter().cloned());
-    lint_reports(args, cwd, crate::child::Limits::per_file(chunk.len()))
-}
-
-fn lint_reports(
-    rest: Vec<String>,
-    cwd: &Path,
-    limits: crate::child::Limits,
-) -> Result<Vec<Report>> {
-    let dir = tempfile::tempdir()?;
-    let report = dir.path().join("ktlint.json");
-    let mut args = vec![
-        format!("--reporter=json,output={}", report.display()),
-        "--log-level=error".to_owned(),
-    ];
-    args.extend(rest);
-    let output = ktlint(&args, None, cwd, limits)?;
-    let text = std::fs::read_to_string(&report).unwrap_or_default();
-    if text.trim().is_empty() {
-        if output.status.success() {
-            return Ok(Vec::new());
-        }
-        bail!("ktlint failed: {}", failure(&output));
-    }
-    serde_json::from_str(&text).context("ktlint wrote an invalid JSON report")
-}
-
-#[derive(Debug, Deserialize)]
-struct Report {
-    file: String,
-    errors: Vec<Error>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Error {
-    line: usize,
-    column: usize,
-    message: String,
-    rule: String,
-}
-
-fn run(root: &Path, files: &[PathBuf]) -> Result<Vec<Report>> {
-    let mut reports = Vec::new();
-    for chunk in files.chunks(256) {
-        let args = chunk
-            .iter()
-            .map(|p| crate::engine::relative(root, p))
-            .collect();
-        reports.append(&mut lint_reports(
-            args,
-            root,
-            crate::child::Limits::per_file(chunk.len()),
-        )?);
-    }
-    Ok(reports)
-}
-
-pub(crate) fn fix(_root: &Path, files: &[PathBuf]) -> Result<usize> {
-    if !available() {
-        return Ok(0);
-    }
-    let texts: Vec<_> = files
-        .iter()
-        .filter_map(|file| Some((file.as_path(), std::fs::read_to_string(file).ok()?)))
         .collect();
-    let sources: Vec<_> = texts
-        .iter()
-        .map(|(file, text)| (*file, text.as_str()))
-        .collect();
-    let mut fixed = 0;
-    for ((file, text), result) in sources.iter().zip(format_all(&sources)?) {
-        if let Ok(formatted) = result
-            && formatted != *text
-        {
-            crate::write::replace(file, formatted)?;
-            fixed += 1;
+    let mut linted = Linted::default();
+    for result in results {
+        match result {
+            Ok(found) => linted.found.extend(found),
+            Err(failure) => linted.failed.push(failure),
         }
     }
-    Ok(fixed)
-}
-
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
-    if !available() {
-        return Ok(Vec::new());
-    }
-    let mut found = Vec::new();
-    for report in run(root, files)? {
-        let path = crate::engine::relative(root, &root.join(&report.file));
-        for error in report.errors {
-            let rule = error.rule.replace(':', "/");
-            found.push(Found {
-                rule: format!("ktlint/{rule}"),
-                severity: Severity::Error,
-                path: path.clone(),
-                line: error.line,
-                column: error.column,
-                end_line: error.line,
-                end_column: error.column,
-                message: error.message,
-                fixes: Vec::new(),
-            });
-        }
-    }
-    Ok(found)
+    linted
 }

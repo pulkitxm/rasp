@@ -1,0 +1,119 @@
+use crate::engine::{Emitter, Rule};
+use crate::ext::{Flow, OrCrash};
+use crate::kind::{ANNOTATION_ENTRY, MODIFIER_LIST};
+use crate::tree::{Node, Tree};
+
+#[derive(Default)]
+pub struct AnnotationSpacingRule;
+
+impl Rule for AnnotationSpacingRule {
+    fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
+        if tree.kind(node) != MODIFIER_LIST {
+            return Ok(());
+        }
+        let annotations: Vec<Node> = tree
+            .children(node)
+            .filter(|child| tree.kind(*child) == ANNOTATION_ENTRY)
+            .collect();
+        let Some(last) = annotations.last().copied() else {
+            return Ok(());
+        };
+        remove_blank_lines(tree, node, &annotations, last, emitter);
+        move_comments(tree, node, emitter)
+    }
+}
+
+fn has_multiple_newlines(tree: &Tree, space: Node) -> bool {
+    tree.leaf_text(space).matches('\n').count() > 1
+}
+
+fn remove_blank_lines(
+    tree: &mut Tree,
+    modifiers: Node,
+    annotations: &[Node],
+    last: Node,
+    emitter: &mut Emitter,
+) {
+    let spaces: Vec<Node> = annotations
+        .iter()
+        .chain([&modifiers])
+        .filter_map(|node| tree.next(*node))
+        .filter(|next| tree.is_white_space(*next))
+        .take(annotations.len())
+        .filter(|space| has_multiple_newlines(tree, *space))
+        .collect();
+    for space in spaces {
+        if emitter.emit(
+            tree.start(space) + 1,
+            "No blank line(s) expected between annotation and annotated construct",
+        ) {
+            remove_inner_blank_lines(tree, modifiers, last);
+            let following = tree
+                .siblings(modifiers)
+                .find(|sibling| tree.is_white_space_with_newline(*sibling));
+            if let Some(following) = following {
+                keep_first_newline(tree, following);
+            }
+        }
+    }
+}
+
+fn keep_first_newline(tree: &mut Tree, space: Node) {
+    let text = tree.leaf_text(space);
+    let Some((before, after)) = text.split_once('\n') else {
+        return;
+    };
+    let text = format!("{before}\n{}", after.replace('\n', ""));
+    tree.replace_text_with(space, &text);
+}
+
+fn remove_inner_blank_lines(tree: &mut Tree, modifiers: Node, last: Node) {
+    let mut leaf = tree.next_leaf(modifiers);
+    while let Some(current) = leaf {
+        if tree.text(last).ends_with(&*tree.text(current)) {
+            return;
+        }
+        leaf = tree.next_leaf(current);
+        if tree.is_white_space(current) && has_multiple_newlines(tree, current) {
+            keep_first_newline(tree, current);
+        }
+    }
+}
+
+fn is_comment_on_own_line(tree: &Tree, node: Node) -> bool {
+    tree.is_part_of_comment(node)
+        && tree
+            .leaves_before(node)
+            .take_while(|leaf| tree.is_white_space(*leaf))
+            .any(|leaf| tree.text_contains(leaf, '\n'))
+}
+
+fn move_comments(tree: &mut Tree, modifiers: Node, emitter: &mut Emitter) -> Flow {
+    let following = tree
+        .siblings(modifiers)
+        .take_while(|sibling| !tree.is_code(*sibling));
+    let comments: Vec<Node> = tree
+        .children(modifiers)
+        .chain(following)
+        .filter(|node| is_comment_on_own_line(tree, *node))
+        .collect();
+    for comment in comments {
+        if emitter.emit(
+            tree.start(comment),
+            "No comment(s) expected between annotation and the annotated construct",
+        ) {
+            let space = tree
+                .siblings_before(comment)
+                .find(|sibling| tree.is_white_space(*sibling));
+            if let Some(space) = space {
+                tree.remove(space);
+            }
+            tree.remove(comment);
+            let parent = tree.parent(modifiers).or_crash()?;
+            tree.add_child(parent, comment, Some(modifiers));
+            let newline = tree.new_white_space("\n");
+            tree.add_child(parent, newline, Some(modifiers));
+        }
+    }
+    Ok(())
+}

@@ -1,0 +1,584 @@
+use std::borrow::Cow;
+use std::collections::HashSet;
+use std::rc::Rc;
+
+use crate::config::{CodeStyle, Config, EndOfLine};
+use crate::ext::Flow;
+use crate::kind::{ERROR_ELEMENT, FILE};
+use crate::meaning::same;
+use crate::parser::parse;
+use crate::rules::{self, Definition};
+use crate::suppression::Suppressions;
+use crate::tree::{Node, Tree, utf16_len};
+
+const MAX_FORMAT_RUNS: usize = 3;
+const MAX_SETTLE_RUNS: usize = 10;
+const MAX_TREE_DEPTH: usize = 20_000;
+const STACK_SIZE: usize = 256 << 20;
+const WHEN_ENTRY_BRACING: &str = "ktlint_standard_when-entry-bracing";
+const INVALID: &str = "The ktlint rules would turn this file into code that is not valid Kotlin";
+const UNREADABLE: &str = "The ktlint rules would give code they cannot format again";
+const CHANGED: &str = "The ktlint rules would change what the code in this file does";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finding {
+    pub line: usize,
+    pub column: usize,
+    pub rule: &'static str,
+    pub message: Cow<'static, str>,
+    pub fixable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failure {
+    pub line: usize,
+    pub column: usize,
+    pub rule: Option<&'static str>,
+    pub message: String,
+}
+
+#[derive(Debug, Default)]
+pub struct Emitter {
+    autocorrect: bool,
+    rule: &'static str,
+    fixed: bool,
+    stopped: bool,
+    idle: bool,
+    raw: Vec<Raw>,
+    seen: Option<HashSet<(usize, &'static str, Cow<'static, str>)>>,
+}
+
+#[derive(Debug)]
+struct Raw {
+    offset: usize,
+    rule: &'static str,
+    message: Cow<'static, str>,
+    fixable: bool,
+}
+
+impl Emitter {
+    #[must_use]
+    pub fn emit(&mut self, offset: usize, message: impl Into<Cow<'static, str>>) -> bool {
+        self.push(offset, message.into(), true);
+        self.fixed |= self.autocorrect;
+        self.autocorrect
+    }
+
+    pub fn report(&mut self, offset: usize, message: impl Into<Cow<'static, str>>) {
+        self.push(offset, message.into(), false);
+    }
+
+    fn push(&mut self, offset: usize, message: Cow<'static, str>, fixable: bool) {
+        let repeated = self
+            .seen
+            .as_mut()
+            .is_some_and(|seen| !seen.insert((offset, self.rule, message.clone())));
+        if !self.autocorrect && !repeated {
+            self.raw.push(Raw {
+                offset,
+                rule: self.rule,
+                message,
+                fixable,
+            });
+        }
+    }
+
+    pub const fn stop(&mut self) {
+        self.stopped = true;
+    }
+}
+
+pub trait Rule {
+    fn before_first_node(&mut self, config: &Config) {
+        let _ = config;
+    }
+
+    fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
+        let _ = (tree, node);
+        emitter.idle = true;
+        Ok(())
+    }
+
+    fn after_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
+        let _ = (tree, node);
+        emitter.idle = true;
+        Ok(())
+    }
+
+    fn after_last_node(&mut self, tree: &mut Tree, emitter: &mut Emitter) -> Flow {
+        let _ = (tree, emitter);
+        Ok(())
+    }
+}
+
+struct Locator {
+    line_starts: Vec<usize>,
+    end: usize,
+}
+
+impl Locator {
+    fn new(text: &str) -> Self {
+        let mut line_starts = vec![0];
+        let mut offset = 0;
+        for line in text.split_inclusive('\n') {
+            offset += utf16_len(line);
+            if line.ends_with('\n') {
+                line_starts.push(offset);
+            }
+        }
+        let at_end = line_starts.last() == Some(&offset);
+        Self {
+            line_starts,
+            end: offset + usize::from(at_end),
+        }
+    }
+
+    fn locate(&self, offset: usize) -> (usize, usize) {
+        if offset >= self.end {
+            return (1, 1);
+        }
+        let line = self.line_starts.partition_point(|start| *start <= offset);
+        let start = self.line_starts.get(line - 1).copied().unwrap_or(0);
+        (line, offset - start + 1)
+    }
+}
+
+struct Active {
+    id: &'static str,
+    ignores_suppressions: bool,
+    rule: Box<dyn Rule>,
+}
+
+struct Broken {
+    rule: &'static str,
+    offset: Option<usize>,
+}
+
+struct Run<'a> {
+    tree: &'a mut Tree,
+    rules: Vec<Active>,
+    live: [Rc<[usize]>; 2],
+    emitter: &'a mut Emitter,
+    suppressions: &'a mut Suppressions,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Before,
+    After,
+}
+
+impl Run<'_> {
+    fn replaced(&self, node: Node) -> bool {
+        self.tree.kind(node) != FILE
+            && self.tree.next(node).is_none()
+            && self.tree.prev(node).is_none()
+            && self.tree.parent(node).is_none()
+    }
+
+    fn retire(&mut self, phase: Phase, rule: usize) {
+        let live = &mut self.live[phase as usize];
+        *live = live
+            .iter()
+            .copied()
+            .filter(|index| *index != rule)
+            .collect();
+    }
+
+    fn visit_node(&mut self, node: Node, live: &[usize], phase: Phase) -> Result<bool, Broken> {
+        for index in live.iter().copied() {
+            let active = &mut self.rules[index];
+            if self.suppressions.any(self.tree)
+                && !active.ignores_suppressions
+                && self.suppressions.suppress(self.tree, node, active.id)
+            {
+                continue;
+            }
+            self.emitter.rule = active.id;
+            let result = match phase {
+                Phase::Before => active.rule.before_visit(self.tree, node, self.emitter),
+                Phase::After => active.rule.after_visit(self.tree, node, self.emitter),
+            };
+            if result.is_err() || self.tree.has_crashed() {
+                return Err(Broken {
+                    rule: active.id,
+                    offset: Some(self.tree.start(node)),
+                });
+            }
+            if self.emitter.stopped {
+                self.emitter.stopped = false;
+                self.retire(Phase::Before, index);
+                self.retire(Phase::After, index);
+            }
+            if self.emitter.idle {
+                self.emitter.idle = false;
+                self.retire(phase, index);
+            }
+            if self.replaced(node) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    fn visit(&mut self, node: Node) -> Result<bool, Broken> {
+        let [before, after] = self.live.clone();
+        if !self.visit_node(node, &before, Phase::Before)? {
+            return Ok(false);
+        }
+        let mut complete = true;
+        if self.tree.first(node).is_some() {
+            let children: Vec<Node> = self.tree.children(node).collect();
+            for child in children {
+                complete &= !self.replaced(child) && self.visit(child)?;
+            }
+        }
+        if !complete {
+            return Ok(false);
+        }
+        self.visit_node(node, &after, Phase::After)
+    }
+
+    fn execute(&mut self, config: &Config) -> Result<(), Broken> {
+        for active in &mut self.rules {
+            active.rule.before_first_node(config);
+        }
+        self.tree.refresh_starts();
+        let root = self.tree.root();
+        if self.visit(root)? {
+            for active in &mut self.rules {
+                self.emitter.rule = active.id;
+                let result = active.rule.after_last_node(self.tree, self.emitter);
+                if result.is_err() || self.tree.has_crashed() {
+                    return Err(Broken {
+                        rule: active.id,
+                        offset: None,
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn enabled(definition: &Definition, config: &Config) -> bool {
+    if let Some(only) = &config.only
+        && !definition.id.starts_with("internal:")
+        && !only.iter().any(|rule| rule == definition.id)
+    {
+        return false;
+    }
+    let (set, name) = definition.id.split_once(':').unwrap_or(("", definition.id));
+    let set_enabled = config.rule_execution(&format!("ktlint_{set}")) != Some(false);
+    match config.rule_execution(&format!("ktlint_{set}_{name}")) {
+        Some(enabled) => enabled || set == "internal",
+        None if definition.explicit => false,
+        None => {
+            set_enabled
+                && (!definition.experimental
+                    || config.rule_execution("ktlint_experimental") == Some(true))
+                && (!definition.official || config.code_style == CodeStyle::KtlintOfficial)
+        }
+    }
+}
+
+struct Session<'a> {
+    config: Config,
+    groups: Vec<Vec<&'static Definition>>,
+    tree: Tree,
+    suppressions: Suppressions,
+    locator: Locator,
+    source: &'a str,
+}
+
+fn normalize(text: &str) -> Cow<'_, str> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    if text.contains('\r') {
+        Cow::Owned(text.replace("\r\n", "\n").replace('\r', "\n"))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
+fn is_script(path: &str) -> bool {
+    path.rsplit_once('.')
+        .is_some_and(|(_, extension)| !extension.is_empty() && extension != "kt")
+}
+
+impl<'a> Session<'a> {
+    fn new(source: &'a str, path: &str, config: &Config) -> Result<Self, Failure> {
+        let text = normalize(source);
+        let mut tree = parse(&text, is_script(path));
+        let locator = Locator::new(&text);
+        if tree.has_errors()
+            && let Some(error) = tree
+                .descendants(tree.root())
+                .find(|node| tree.kind(*node) == ERROR_ELEMENT)
+        {
+            let (line, column) = locator.locate(tree.start(error));
+            return Err(Failure {
+                line,
+                column,
+                rule: None,
+                message: format!(
+                    "Not a valid Kotlin file ({line}:{column} {})",
+                    tree.error_message(error).unwrap_or_default().to_lowercase()
+                ),
+            });
+        }
+        if tree.deeper_than(MAX_TREE_DEPTH) {
+            return Err(broken("The code is nested too deeply to format"));
+        }
+        tree.refresh_starts();
+        let mut config = config.clone();
+        config.file_path = path.to_owned();
+        let selected: Vec<&'static Definition> = if config.rule_execution("ktlint") == Some(false) {
+            Vec::new()
+        } else {
+            rules::all()
+                .iter()
+                .filter(|definition| enabled(definition, &config))
+                .collect()
+        };
+        if !selected.is_empty()
+            && let Some((name, value)) = config
+                .invalid_number(|rule| selected.iter().any(|definition| definition.id == rule))
+        {
+            return Err(broken(&format!(
+                "The {name} in .editorconfig must be a whole number above 0, not `{value}`"
+            )));
+        }
+        let max_line_length = "standard:max-line-length";
+        let explicit = "ktlint_standard_max-line-length";
+        config.set_max_line_length_rule_enabled(if config.has(explicit) {
+            config.rule_execution(explicit) == Some(true)
+        } else {
+            selected
+                .iter()
+                .any(|definition| definition.id == max_line_length)
+        });
+        let mut groups = vec![Vec::new(), Vec::new(), Vec::new()];
+        for definition in selected {
+            let group = match definition.id {
+                "standard:indent" | "standard:string-template-indent" => 2,
+                id if id.starts_with("internal:") => 0,
+                _ => 1,
+            };
+            groups[group].push(definition);
+        }
+        for group in &mut groups {
+            group.sort_by_key(|definition| definition.id);
+        }
+        groups.retain(|group| !group.is_empty());
+        let suppressions = Suppressions::new(&config);
+        Ok(Self {
+            config,
+            groups,
+            tree,
+            suppressions,
+            locator,
+            source,
+        })
+    }
+
+    fn run(&mut self, emitter: &mut Emitter) -> Result<(), Failure> {
+        for group in &self.groups {
+            let rules: Vec<Active> = group
+                .iter()
+                .map(|definition| Active {
+                    id: definition.id,
+                    ignores_suppressions: definition.ignores_suppressions,
+                    rule: (definition.make)(),
+                })
+                .collect();
+            let live: Rc<[usize]> = (0..rules.len()).collect();
+            let mut run = Run {
+                tree: &mut self.tree,
+                rules,
+                live: [Rc::clone(&live), live],
+                emitter,
+                suppressions: &mut self.suppressions,
+            };
+            if let Err(Broken { rule, offset }) = run.execute(&self.config) {
+                let (line, column) = match offset {
+                    Some(offset) if !emitter.autocorrect => self.locator.locate(offset),
+                    _ => (0, 0),
+                };
+                return Err(Failure {
+                    line,
+                    column,
+                    rule: Some(rule),
+                    message: format!(
+                        "Internal Error (rule '{rule}') at position '{line}:{column}'"
+                    ),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    fn text(&self) -> String {
+        self.tree.text(self.tree.root()).into_owned()
+    }
+
+    fn crlf(&self) -> bool {
+        match self.config.end_of_line() {
+            EndOfLine::Crlf => true,
+            EndOfLine::Lf => false,
+            EndOfLine::Cr => self.source.contains('\r'),
+        }
+    }
+}
+
+pub fn lint_once(source: &str, path: &str, config: &Config) -> (Vec<Finding>, Option<Failure>) {
+    lint_into(Emitter::default(), source, path, config)
+}
+
+fn lint_into(
+    mut emitter: Emitter,
+    source: &str,
+    path: &str,
+    config: &Config,
+) -> (Vec<Finding>, Option<Failure>) {
+    let mut session = match Session::new(source, path, config) {
+        Ok(session) => session,
+        Err(failure) => return (Vec::new(), Some(failure)),
+    };
+    let failure = session.run(&mut emitter).err();
+    let findings = emitter
+        .raw
+        .into_iter()
+        .map(|raw| {
+            let (line, column) = session.locator.locate(raw.offset);
+            Finding {
+                line,
+                column,
+                rule: raw.rule,
+                message: raw.message,
+                fixable: raw.fixable,
+            }
+        })
+        .collect();
+    (findings, failure)
+}
+
+pub fn format_once(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
+    let mut session = Session::new(source, path, config)?;
+    let mut text = session.text();
+    let mut mutated = false;
+    for _ in 0..MAX_FORMAT_RUNS {
+        let mut emitter = Emitter {
+            autocorrect: true,
+            ..Emitter::default()
+        };
+        session.run(&mut emitter)?;
+        if !emitter.fixed {
+            break;
+        }
+        let updated = session.text();
+        if updated == text {
+            break;
+        }
+        text = updated;
+        mutated = true;
+    }
+    if !mutated {
+        return Ok(source.to_owned());
+    }
+    if session.crlf() {
+        text = text.replace('\n', "\r\n");
+    }
+    if source.starts_with('\u{feff}') {
+        text.insert(0, '\u{feff}');
+    }
+    Ok(text)
+}
+
+fn broken(message: &str) -> Failure {
+    Failure {
+        line: 0,
+        column: 0,
+        rule: None,
+        message: message.to_owned(),
+    }
+}
+
+fn format_stable(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
+    let mut seen = vec![source.to_owned()];
+    let mut text = format_once(source, path, config)?;
+    let settled = loop {
+        if let Some(first) = seen.iter().position(|earlier| *earlier == text) {
+            break seen.swap_remove(first);
+        }
+        if seen.len() > MAX_SETTLE_RUNS {
+            return Err(broken("Formatting does not settle on one result"));
+        }
+        let next = format_once(&text, path, config).map_err(|failure| {
+            broken(if failure.line > 0 {
+                INVALID
+            } else {
+                UNREADABLE
+            })
+        })?;
+        seen.push(text);
+        text = next;
+    };
+    if settled == source {
+        return Ok(settled);
+    }
+    let script = is_script(path);
+    let before = parse(&normalize(source), script);
+    let after = parse(&normalize(&settled), script);
+    if same(&before, &after) {
+        Ok(settled)
+    } else {
+        Err(broken(CHANGED))
+    }
+}
+
+fn keeps_bars(before: &str, after: &str) -> bool {
+    before.matches('|').count() == after.matches('|').count()
+}
+
+fn format_with_bars(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
+    let formatted = format_stable(source, path, config);
+    let is_kept = match &formatted {
+        Ok(text) => keeps_bars(source, text),
+        Err(failure) => failure.line > 0 || !source.contains('|'),
+    };
+    if is_kept {
+        return formatted;
+    }
+    let unbraced = format_stable(source, path, &config.without_rule(WHEN_ENTRY_BRACING));
+    let Some(unbraced) = unbraced.ok().filter(|text| keeps_bars(source, text)) else {
+        return formatted.and(Err(broken(CHANGED)));
+    };
+    Ok(format_stable(&unbraced, path, config)
+        .ok()
+        .filter(|braced| keeps_bars(source, braced))
+        .unwrap_or(unbraced))
+}
+
+fn with_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, Failure> {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(STACK_SIZE)
+            .spawn_scoped(scope, work)
+            .map_err(|error| broken(&error.to_string()))?
+            .join()
+            .map_err(|_| broken("The formatter stopped unexpectedly"))
+    })
+}
+
+pub fn format(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
+    with_stack(|| format_with_bars(source, path, config))?
+}
+
+pub fn lint(source: &str, path: &str, config: &Config) -> (Vec<Finding>, Option<Failure>) {
+    let emitter = Emitter {
+        seen: Some(HashSet::new()),
+        ..Emitter::default()
+    };
+    with_stack(|| lint_into(emitter, source, path, config))
+        .unwrap_or_else(|failure| (Vec::new(), Some(failure)))
+}

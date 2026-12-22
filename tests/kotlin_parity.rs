@@ -49,23 +49,40 @@ fn project(extra: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
     (dir, root)
 }
 
-fn ktlint(java: &Path, jar: &Path, root: &Path, args: &[&str]) -> std::process::Output {
+fn ktlint(java: &Path, jar: &Path, root: &Path, args: &[&str]) {
+    let files = FILES.iter().map(|(rel, _)| *rel);
+    drop(ktlint_on(java, jar, root, args, files));
+}
+
+fn ktlint_on<'a>(
+    java: &Path,
+    jar: &Path,
+    root: &Path,
+    args: &[&str],
+    files: impl Iterator<Item = &'a str>,
+) -> std::process::Output {
     Command::new(java)
         .args(["-Xlog:disable", "-Xlog:all=warning:stderr"])
         .arg("-jar")
         .arg(jar)
         .args(args)
-        .args(FILES.iter().map(|(rel, _)| *rel))
+        .args(files)
         .current_dir(root)
         .output()
         .unwrap()
 }
 
 fn ktlint_findings(java: &Path, jar: &Path, root: &Path) -> BTreeSet<Key> {
+    let files: Vec<&str> = FILES.iter().map(|(rel, _)| *rel).collect();
+    ktlint_findings_on(java, jar, root, &files)
+}
+
+fn ktlint_findings_on(java: &Path, jar: &Path, root: &Path, files: &[&str]) -> BTreeSet<Key> {
     let reports = tempfile::tempdir().unwrap();
     let report = reports.path().join("ktlint.json");
     let reporter = format!("--reporter=json,output={}", report.display());
-    drop(ktlint(java, jar, root, &[&reporter, "--log-level=error"]));
+    let args = [&reporter, "--log-level=error"];
+    drop(ktlint_on(java, jar, root, &args, files.iter().copied()));
     let value: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&report).unwrap()).unwrap();
     let mut keys = BTreeSet::new();
@@ -91,29 +108,19 @@ fn ktlint_findings(java: &Path, jar: &Path, root: &Path) -> BTreeSet<Key> {
     keys
 }
 
-fn rasp(root: &Path, java: &Path, args: &[&str]) -> std::process::Output {
-    rasp_with(root, java, args, &[])
-}
-
-fn rasp_with(
-    root: &Path,
-    java: &Path,
-    args: &[&str],
-    envs: &[(&str, &str)],
-) -> std::process::Output {
+fn rasp(root: &Path, args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(args)
         .current_dir(root)
-        .env("RASP_JAVA", java)
-        .env_remove("RASP_KTLINT")
+        .env("RASP_JAVA", "no-java")
+        .env_remove("JAVA_HOME")
         .env_remove("GITHUB_ACTIONS")
-        .envs(envs.iter().copied())
         .output()
         .unwrap()
 }
 
-fn rasp_findings(root: &Path, java: &Path) -> BTreeSet<Key> {
-    findings(&rasp(root, java, &["lint", "--output-format", "json", "."]))
+fn rasp_findings(root: &Path) -> BTreeSet<Key> {
+    findings(&rasp(root, &["lint", "--output-format", "json", "."]))
 }
 
 fn findings(output: &std::process::Output) -> BTreeSet<Key> {
@@ -152,7 +159,7 @@ fn lint_matches_ktlint() {
     let (_dir, root) = project(&[]);
     let want = ktlint_findings(&java, &jar, &root);
     assert!(want.len() > 5, "the corpus triggers ktlint");
-    assert_eq!(rasp_findings(&root, &java), want);
+    assert_eq!(rasp_findings(&root), want);
 }
 
 #[test]
@@ -170,7 +177,7 @@ fn lint_respects_editorconfig_and_rasp_rules() {
             .all(|k| k.3 != "ktlint/standard/no-unused-imports"),
         "editorconfig applies"
     );
-    assert_eq!(rasp_findings(&root, &java), want);
+    assert_eq!(rasp_findings(&root), want);
     std::fs::write(
         root.join("rasp.toml"),
         "[rules]\n\"ktlint/standard/paren-spacing\" = \"off\"\n",
@@ -180,7 +187,7 @@ fn lint_respects_editorconfig_and_rasp_rules() {
         .into_iter()
         .filter(|k| k.3 != "ktlint/standard/paren-spacing")
         .collect();
-    assert_eq!(rasp_findings(&root, &java), filtered);
+    assert_eq!(rasp_findings(&root), filtered);
 }
 
 #[test]
@@ -189,15 +196,10 @@ fn fmt_and_fix_match_ktlint_format() {
         return;
     };
     let (_expected_dir, expected) = project(&[]);
-    drop(ktlint(
-        &java,
-        &jar,
-        &expected,
-        &["--format", "--log-level=error"],
-    ));
+    ktlint(&java, &jar, &expected, &["--format", "--log-level=error"]);
     for args in [&["fmt", "."][..], &["lint", "--fix", "."][..]] {
         let (_dir, root) = project(&[]);
-        drop(rasp(&root, &java, args));
+        drop(rasp(&root, args));
         for (rel, original) in FILES {
             let got = std::fs::read_to_string(root.join(rel)).unwrap();
             assert_ne!(got, *original, "{rel} was rewritten by rasp {args:?}");
@@ -212,9 +214,6 @@ fn fmt_and_fix_match_ktlint_format() {
 
 #[test]
 fn a_ktlint_setting_formats_a_project_whose_build_names_ktfmt() {
-    let Some((java, _)) = official() else {
-        return;
-    };
     let build = (
         "build.gradle.kts",
         "spotless {\n    kotlin {\n        ktfmt()\n    }\n}\n",
@@ -225,7 +224,7 @@ fn a_ktlint_setting_formats_a_project_whose_build_names_ktfmt() {
     );
     for (extra, formats) in [(&[build][..], false), (&[build, config][..], true)] {
         let (_dir, root) = project(extra);
-        let output = rasp(&root, &java, &["fmt", "."]);
+        let output = rasp(&root, &["fmt", "."]);
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(
             stderr.contains("left the Kotlin files"),
@@ -240,43 +239,7 @@ fn a_ktlint_setting_formats_a_project_whose_build_names_ktfmt() {
 }
 
 #[test]
-fn jvm_log_lines_on_stdout_leave_lint_and_fmt_intact() {
-    let Some((java, jar)) = official() else {
-        return;
-    };
-    let noisy = [
-        ("JAVA_TOOL_OPTIONS", "-Xlog:gc=info"),
-        ("RASP_NO_CACHE", "1"),
-    ];
-    let (_dir, root) = project(&[]);
-    let want = ktlint_findings(&java, &jar, &root);
-    let lint = rasp_with(
-        &root,
-        &java,
-        &["lint", "--output-format", "json", "."],
-        &noisy,
-    );
-    assert_eq!(findings(&lint), want);
-    let (_expected_dir, expected) = project(&[]);
-    drop(ktlint(
-        &java,
-        &jar,
-        &expected,
-        &["--format", "--log-level=error"],
-    ));
-    let (_formatted_dir, formatted) = project(&[]);
-    drop(rasp_with(&formatted, &java, &["fmt", "."], &noisy));
-    for (rel, _) in FILES {
-        assert_eq!(
-            std::fs::read_to_string(formatted.join(rel)).unwrap(),
-            std::fs::read_to_string(expected.join(rel)).unwrap(),
-            "{rel} differs from ktlint --format when the JVM logs to stdout"
-        );
-    }
-}
-
-#[test]
-fn fmt_check_formats_kotlin_in_one_batch_without_writing() {
+fn fmt_check_lists_kotlin_files_without_writing() {
     let Some((java, jar)) = official() else {
         return;
     };
@@ -311,7 +274,7 @@ fn fmt_check_formats_kotlin_in_one_batch_without_writing() {
     );
     let all: Vec<(&str, &str)> = nested.iter().copied().chain([broken]).collect();
     let (_dir, root) = project(&all);
-    let check = rasp(&root, &java, &["fmt", "--check", "."]);
+    let check = rasp(&root, &["fmt", "--check", "."]);
     let printed = format!(
         "{}{}",
         String::from_utf8_lossy(&check.stdout),
@@ -336,7 +299,7 @@ fn fmt_check_formats_kotlin_in_one_batch_without_writing() {
             "{rel} untouched by --check"
         );
     }
-    drop(rasp(&root, &java, &["fmt", "."]));
+    drop(rasp(&root, &["fmt", "."]));
     for rel in &targets {
         assert_eq!(
             std::fs::read_to_string(root.join(rel)).unwrap(),
@@ -346,14 +309,12 @@ fn fmt_check_formats_kotlin_in_one_batch_without_writing() {
     }
 }
 
-fn rasp_cached(root: &Path, java: &Path, cache: Option<&Path>, args: &[&str]) -> String {
+fn rasp_cached(root: &Path, cache: Option<&Path>, args: &[&str]) -> String {
     let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
     _ = command
         .args(args)
         .current_dir(root)
-        .env("RASP_JAVA", java)
         .env("NO_COLOR", "1")
-        .env_remove("RASP_KTLINT")
         .env_remove("GITHUB_ACTIONS");
     _ = match cache {
         Some(dir) => command
@@ -379,24 +340,21 @@ fn rasp_cached(root: &Path, java: &Path, cache: Option<&Path>, args: &[&str]) ->
 
 #[test]
 fn cached_kotlin_fmt_matches_an_uncached_run() {
-    let Some((java, _jar)) = official() else {
-        return;
-    };
     let (_dir, root) = project(&[(
         "src/main/kotlin/Clean.kt",
         "package demo\n\nfun clean(): Int = 1\n",
     )]);
     let cache = tempfile::tempdir().unwrap();
     let check = ["fmt", "--check", "."];
-    let uncached = rasp_cached(&root, &java, None, &check);
-    assert!(uncached.contains("App.kt"), "ktlint ran: {uncached}");
+    let uncached = rasp_cached(&root, None, &check);
+    assert!(uncached.contains("App.kt"), "Kotlin is checked: {uncached}");
     assert_eq!(
-        rasp_cached(&root, &java, Some(cache.path()), &check),
+        rasp_cached(&root, Some(cache.path()), &check),
         uncached,
         "cold"
     );
     assert_eq!(
-        rasp_cached(&root, &java, Some(cache.path()), &check),
+        rasp_cached(&root, Some(cache.path()), &check),
         uncached,
         "warm"
     );
@@ -405,31 +363,25 @@ fn cached_kotlin_fmt_matches_an_uncached_run() {
         "[*.{kt,kts}]\nindent_size = 2\n",
     )
     .unwrap();
-    let configured = rasp_cached(&root, &java, None, &check);
+    let configured = rasp_cached(&root, None, &check);
     assert_ne!(configured, uncached, "editorconfig changes the result");
     assert_eq!(
-        rasp_cached(&root, &java, Some(cache.path()), &check),
+        rasp_cached(&root, Some(cache.path()), &check),
         configured,
         "after an editorconfig change"
     );
 }
 
 #[test]
-fn paths_with_non_ascii_names_are_linted_and_formatted_without_a_utf8_locale() {
+fn paths_with_non_ascii_names_are_linted_and_formatted() {
     let Some((java, jar)) = official() else {
         return;
     };
     let source = FILES[1].1;
     let named = "src/main/kotlin/Caf\u{e9}.kt";
     let bracketed = "src/main/kotlin/[id].kt";
-    let plain = [("LC_ALL", "C"), ("RASP_NO_CACHE", "1")];
     let (_dir, root) = project(&[(named, source), (bracketed, source)]);
-    let found = findings(&rasp_with(
-        &root,
-        &java,
-        &["lint", "--output-format", "json", "."],
-        &plain,
-    ));
+    let found = rasp_findings(&root);
     let rules = |path: &str| -> BTreeSet<(u64, u64, String)> {
         found
             .iter()
@@ -449,7 +401,7 @@ fn paths_with_non_ascii_names_are_linted_and_formatted_without_a_utf8_locale() {
         &expected,
         &["--format", "--log-level=error"],
     ));
-    drop(rasp_with(&root, &java, &["fmt", "."], &plain));
+    drop(rasp(&root, &["fmt", "."]));
     for path in ["src/main/kotlin/Model.kt", named, bracketed] {
         assert_eq!(
             std::fs::read_to_string(root.join(path)).unwrap(),
@@ -457,6 +409,139 @@ fn paths_with_non_ascii_names_are_linted_and_formatted_without_a_utf8_locale() {
             "{path}"
         );
     }
+}
+
+const STYLES: [(&str, &str); 4] = [
+    ("default", ""),
+    (
+        "official",
+        "ktlint_experimental = enabled\nktlint_standard_no-unused-imports = enabled\nktlint_standard_max-line-length = enabled\n",
+    ),
+    (
+        "intellij",
+        "ktlint_code_style = intellij_idea\nktlint_experimental = enabled\nindent_style = tab\n",
+    ),
+    (
+        "android",
+        "ktlint_code_style = android_studio\nmax_line_length = 60\nindent_size = 2\n",
+    ),
+];
+
+const SAMPLES: [&str; 6] = [
+    include_str!("fixtures/kotlin/expressions.txt"),
+    include_str!("fixtures/kotlin/imports_and_commas.txt"),
+    include_str!("fixtures/kotlin/indentation.txt"),
+    include_str!("fixtures/kotlin/naming_and_blank_lines.txt"),
+    include_str!("fixtures/kotlin/signatures.txt"),
+    include_str!("fixtures/kotlin/spacing.txt"),
+];
+
+fn samples() -> Vec<(&'static str, &'static str)> {
+    let mut found = Vec::new();
+    for mut rest in SAMPLES {
+        while let Some((header, text)) = rest
+            .strip_prefix("== ")
+            .and_then(|rest| rest.split_once('\n'))
+        {
+            let (length, name) = header.split_once(' ').unwrap();
+            let (source, after) = text.split_at(length.parse().unwrap());
+            found.push((name, source));
+            rest = after.strip_prefix('\n').unwrap();
+        }
+        assert!(rest.is_empty(), "{rest}");
+    }
+    found
+}
+
+fn styled_samples() -> (tempfile::TempDir, PathBuf, Vec<String>) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let mut files = Vec::new();
+    for (style, properties) in STYLES {
+        std::fs::create_dir_all(root.join(style)).unwrap();
+        std::fs::write(
+            root.join(style).join(".editorconfig"),
+            format!("root = true\n\n[*]\n{properties}"),
+        )
+        .unwrap();
+        for (index, (name, source)) in samples().iter().enumerate() {
+            let rel = format!("{style}/{index}/{name}");
+            let path = root.join(&rel);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, source).unwrap();
+            files.push(rel);
+        }
+    }
+    (dir, root, files)
+}
+
+#[test]
+fn every_sample_has_the_findings_of_ktlint() {
+    let Some((java, jar)) = official() else {
+        return;
+    };
+    let (_dir, root, files) = styled_samples();
+    let files: Vec<&str> = files.iter().map(String::as_str).collect();
+    let want = ktlint_findings_on(&java, &jar, &root, &files);
+    let got = rasp_findings(&root);
+    let missing: Vec<&Key> = want.difference(&got).take(10).collect();
+    let extra: Vec<&Key> = got.difference(&want).take(10).collect();
+    assert!(want.len() > 10_000, "{}", want.len());
+    assert!(
+        missing.is_empty() && extra.is_empty(),
+        "missing {missing:#?}\nextra {extra:#?}"
+    );
+}
+
+#[test]
+fn every_sample_has_the_format_of_ktlint_and_stays_the_same() {
+    let Some((java, jar)) = official() else {
+        return;
+    };
+    let (_dir, root, files) = styled_samples();
+    let (_expected_dir, expected, _) = styled_samples();
+    let args = ["--format", "--log-level=error"];
+    let format = || {
+        drop(ktlint_on(
+            &java,
+            &jar,
+            &expected,
+            &args,
+            files.iter().map(String::as_str),
+        ));
+    };
+    let read = |root: &Path, rel: &String| std::fs::read(root.join(rel)).unwrap();
+    let before: Vec<_> = files.iter().map(|rel| read(&root, rel)).collect();
+    format();
+    let first: Vec<_> = files.iter().map(|rel| read(&expected, rel)).collect();
+    let run = rasp(&root, &["fmt", "."]);
+    let printed = String::from_utf8_lossy(&run.stderr) + String::from_utf8_lossy(&run.stdout);
+    let got: Vec<_> = files.iter().map(|rel| read(&root, rel)).collect();
+    drop(rasp(&root, &["fmt", "."]));
+    format();
+    let mut refused = 0;
+    let mut settled = 0;
+    let mut kept_bars = 0;
+    let bars = |text: &[u8]| String::from_utf8_lossy(text).matches('|').count();
+    let mut wrong = Vec::new();
+    for (index, rel) in files.iter().enumerate() {
+        assert_eq!(read(&root, rel), got[index], "a second run changed {rel}");
+        if got[index] == first[index] {
+            continue;
+        }
+        if got[index] == before[index] && printed.contains(rel.as_str()) {
+            refused += 1;
+        } else if bars(&first[index]) < bars(&before[index]) {
+            assert_eq!(bars(&got[index]), bars(&before[index]), "{rel} lost a bar");
+            kept_bars += 1;
+        } else if read(&expected, rel) != first[index] {
+            settled += 1;
+        } else {
+            wrong.push(rel);
+        }
+    }
+    assert!(wrong.is_empty(), "{} files differ: {wrong:#?}", wrong.len());
+    assert_eq!((refused, settled, kept_bars), (176, 81, 12), "{printed}");
 }
 
 const TABLE_IN_WHEN: &str = r#"fun table(kind: Int) =
@@ -508,9 +593,6 @@ const TABLE_ROWS: [&str; 5] = [
 
 #[test]
 fn lines_that_start_with_a_bar_in_a_when_branch_keep_their_text() {
-    let Some((java, _)) = official() else {
-        return;
-    };
     let sources = [
         ("src/main/kotlin/Table.kt", TABLE_IN_WHEN),
         ("src/main/kotlin/Operator.kt", OPERATOR_IN_WHEN),
@@ -518,7 +600,7 @@ fn lines_that_start_with_a_bar_in_a_when_branch_keep_their_text() {
     for args in [&["fmt", "."][..], &["lint", "--fix", "."][..]] {
         let (_dir, root) = project(&sources);
         for run in 1..=2 {
-            drop(rasp(&root, &java, args));
+            drop(rasp(&root, args));
             let table = std::fs::read_to_string(root.join(sources[0].0)).unwrap();
             for row in TABLE_ROWS {
                 assert!(
@@ -537,13 +619,9 @@ fn lines_that_start_with_a_bar_in_a_when_branch_keep_their_text() {
 
 #[test]
 fn stdin_keeps_a_leading_bar_in_a_when_branch() {
-    let Some((java, _)) = official() else {
-        return;
-    };
     let (_dir, root) = project(&[]);
     let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["fmt", "--stdin-filepath", "src/main/kotlin/Operator.kt"])
-        .env("RASP_JAVA", &java)
         .env("RASP_NO_CACHE", "1")
         .current_dir(&root)
         .stdin(std::process::Stdio::piped())
@@ -621,14 +699,11 @@ var top = 1
 
 #[test]
 fn an_accessor_after_a_semicolon_stays_valid_kotlin() {
-    let Some((java, _)) = official() else {
-        return;
-    };
     let name = "src/main/kotlin/Counter.kt";
     for args in [&["fmt", "."][..], &["lint", "--fix", "."][..]] {
         let (_dir, root) = project(&[(name, ACCESSORS_AFTER_SEMICOLONS)]);
         for run in 1..=2 {
-            drop(rasp(&root, &java, args));
+            drop(rasp(&root, args));
             assert_eq!(
                 std::fs::read_to_string(root.join(name)).unwrap(),
                 ACCESSORS_FORMATTED,
@@ -639,16 +714,14 @@ fn an_accessor_after_a_semicolon_stays_valid_kotlin() {
 }
 
 #[test]
-fn a_file_with_broken_accessor_code_in_a_string_too_stays_as_written() {
-    let Some((java, _)) = official() else {
-        return;
-    };
+fn an_accessor_in_a_string_stays_as_written() {
     let name = "src/main/kotlin/Twice.kt";
     let source = "class Twice {\n    var a = 1; private set\n\n    val b = \"\"\"\n        var a = 1;\n            private set\n    \"\"\"\n}\n";
+    let formatted = source.replacen("1; private set", "1\n        private set", 1);
     for args in [&["fmt", "."][..], &["lint", "--fix", "."][..]] {
         let (_dir, root) = project(&[(name, source)]);
-        drop(rasp(&root, &java, args));
+        drop(rasp(&root, args));
         let found = std::fs::read_to_string(root.join(name)).unwrap();
-        assert_eq!(found, source, "rasp {args:?}");
+        assert_eq!(found, formatted, "rasp {args:?}");
     }
 }

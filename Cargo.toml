@@ -21,6 +21,7 @@ members = [
   "crates/rasp-go",
   "crates/rasp-grep",
   "crates/rasp-infra",
+  "crates/rasp-kotlin",
   "crates/rasp-markup-fmt",
   "crates/rasp-oxc-config",
   "crates/rasp-oxc-formatter",
@@ -70,6 +71,7 @@ rasp-dart = { version = "=0.1.5", path = "crates/rasp-dart" }
 rasp-go = { version = "=0.1.5", path = "crates/rasp-go" }
 rasp-grep = { version = "=0.1.5", path = "crates/rasp-grep" }
 rasp-infra = { version = "=0.1.5", path = "crates/rasp-infra" }
+rasp-kotlin = { version = "=0.1.5", path = "crates/rasp-kotlin" }
 rasp-write = { version = "=0.1.5", path = "crates/rasp-write" }
 ignore = "0.4"
 rasp-rustfmt = { version = "=0.1.5", path = "crates/rasp-rustfmt" }

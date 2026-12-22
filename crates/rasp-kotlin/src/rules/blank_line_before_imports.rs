@@ -1,0 +1,41 @@
+use super::blank_line_between_when_conditions::newlines;
+use crate::config::{CodeStyle, Config};
+use crate::engine::{Emitter, Rule};
+use crate::ext::Flow;
+use crate::kind::{IMPORT_LIST, PACKAGE_DIRECTIVE};
+use crate::tree::{Node, Tree};
+
+#[derive(Default)]
+pub struct BlankLineBeforeImports {
+    disabled: bool,
+}
+
+impl Rule for BlankLineBeforeImports {
+    fn before_first_node(&mut self, config: &Config) {
+        self.disabled = config.code_style == CodeStyle::IntellijIdea;
+    }
+
+    fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
+        if self.disabled {
+            emitter.stop();
+            return Ok(());
+        }
+        if tree.kind(node) != PACKAGE_DIRECTIVE {
+            return Ok(());
+        }
+        let space = tree
+            .siblings(node)
+            .take_while(|sibling| tree.kind(*sibling) != IMPORT_LIST)
+            .find(|sibling| tree.is_white_space_with_newline(*sibling));
+        if let Some(space) = space
+            && newlines(tree, space) == 1
+            && emitter.emit(
+                tree.start(space) + 1,
+                "Expected a blank line before the import(s)",
+            )
+        {
+            tree.replace_text_with(space, "\n\n");
+        }
+        Ok(())
+    }
+}
