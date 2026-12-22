@@ -908,8 +908,37 @@ pub(super) fn comma_group_is_multi(
 ) -> bool {
     let source = f.context().source_text();
     (group.len() > 1 && !is_one_word(group, source))
-        || matches!(group.first(), Some(ComponentValue::LessEscapedStr(_)))
+        || group.first().is_some_and(is_multi_part)
         || (position > 0 && group.first().is_some_and(|value| starts_with_sign(value, source)))
+}
+
+fn is_multi_part(value: &ComponentValue<'_>) -> bool {
+    let is_glued =
+        |left: &ComponentValue<'_>, op: &oxc_css_parser::Span| left.span().end == op.start;
+    match value {
+        ComponentValue::LessEscapedStr(_)
+        | ComponentValue::LessNegativeValue(_)
+        | ComponentValue::LessVariableVariable(_)
+        | ComponentValue::InterpolableIdent(InterpolableIdent::SassInterpolated(_))
+        | ComponentValue::Function(Function {
+            name: FunctionName::Ident(InterpolableIdent::SassInterpolated(_)),
+            ..
+        }) => true,
+        ComponentValue::SassBinaryExpression(binary) => {
+            !(matches!(binary.op.kind, SassBinaryOperatorKind::Division)
+                && matches!(*binary.left, ComponentValue::SassVariable(_))
+                && is_glued(&binary.left, &binary.op.span))
+        }
+        ComponentValue::LessBinaryOperation(binary) => {
+            !(matches!(binary.op.kind, LessOperationOperatorKind::Multiply)
+                && matches!(*binary.left, ComponentValue::LessVariable(_))
+                && is_glued(&binary.left, &binary.op.span))
+        }
+        ComponentValue::SassUnaryExpression(unary) => {
+            matches!(unary.op.kind, SassUnaryOperatorKind::Not) || is_multi_part(&unary.expr)
+        }
+        _ => false,
+    }
 }
 
 fn is_one_word(group: &[ComponentValue<'_>], source: SourceText<'_>) -> bool {
@@ -1452,6 +1481,10 @@ impl<'fmt, 'buf, 'a> ValueFill<'fmt, 'buf, 'a> {
 
 /// Prettier's parser reads the `-` of `-webkit-gradient(` after a comma or a parenthesis as a word of its own:
 /// the function is then the second part of its group, one level deeper.
+pub(super) fn is_signed_function(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
+    matches!(value, ComponentValue::Function(_)) && starts_with_sign(value, source)
+}
+
 fn write_signed_comma_group<'a>(
     values: &[ComponentValue<'a>],
     after_separator: bool,
@@ -1460,8 +1493,8 @@ fn write_signed_comma_group<'a>(
 ) {
     let source = f.context().source_text();
     if after_separator
-        && let [value @ ComponentValue::Function(_)] = values
-        && starts_with_sign(value, source)
+        && let [value] = values
+        && is_signed_function(value, source)
     {
         write!(
             f,
@@ -3154,8 +3187,10 @@ pub(super) fn write_function<'a>(
         g.len() == 1 && matches!(g[0], ComponentValue::SassKeywordArgument(_))
     };
     let first_arg_is_kw = groups.first().is_some_and(|(g, _)| is_kw_arg(g));
-    let is_map_item = first_arg_is_kw && ctx.decl_prop == Some("$") && name_text != "if";
-    let adds_trailing_comma = is_map_item && f.options().allow_trailing_comma();
+    let is_map_item =
+        first_arg_is_kw && ctx.decl_prop == Some("$") && !name_text.eq_ignore_ascii_case("if");
+    let adds_trailing_comma =
+        is_map_item && !has_trailing_comma && f.options().allow_trailing_comma();
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
         let source = f.context().source_text();
         write!(f, soft_line_break());
@@ -3171,7 +3206,7 @@ pub(super) fn write_function<'a>(
                     .peek()
                     .map_or(next_start, |c| c.span.start.min(next_start));
                 if prev_end != 0
-                    && groups_ref[i - 1].0.len() > 1
+                    && (groups_ref[i - 1].0.len() > 1 || is_kw_arg(groups_ref[i - 1].0))
                     && comments::classify_gap(source.bytes_range(prev_end, next_start))
                         == comments::Gap::Blank
                 {
@@ -3191,16 +3226,19 @@ pub(super) fn write_function<'a>(
             // `has_trailing_comma`: the kept `var(--x /* c */,)` comma counts too
             if i + 1 < groups_ref.len() || has_trailing_comma {
                 write_group_comma(comma, f);
-            } else if adds_trailing_comma {
-                write!(f, ",");
             }
         }
         // Block comments between the last argument and `)` wrap as fill items;
         // with a `//` among them they take the paren-tail layout instead.
         let tail: &'a [comments::CssComment] = f.context().comments().take_before(r_paren);
         if tail.iter().any(|c| c.inline) {
+            if adds_trailing_comma {
+                write!(f, ",");
+            }
             write_paren_tail_comments(tail, /* after_content */ true, f);
-        } else if !tail.is_empty() {
+            return;
+        }
+        if !tail.is_empty() {
             let inner = format_with(move |f: &mut CssFormatter<'_, 'a>| {
                 let mut filler = f.fill();
                 // Anchor entry: lets the first comment's separator attach it
@@ -3215,6 +3253,9 @@ pub(super) fn write_function<'a>(
                 filler.finish();
             });
             write!(f, [space(), indent(&inner)]);
+        }
+        if adds_trailing_comma {
+            write!(f, ",");
         }
     });
     write!(

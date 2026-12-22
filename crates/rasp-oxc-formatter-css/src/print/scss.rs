@@ -326,10 +326,21 @@ pub(super) fn write_sass_map<'a>(
             }
             // Outside map-item positions (e.g. `@each ... in (k: v)`),
             // `isSCSSMapItemNode` is false → no trailing comma.
-            if ctx.map_key && f.options().allow_trailing_comma() {
+            let adds_trailing_comma = ctx.map_key && f.options().allow_trailing_comma();
+            if adds_trailing_comma {
                 write!(f, if_group_breaks(&text(",")));
             }
-            value::flush_paren_tail_comments(map.span().end.saturating_sub(1), true, f);
+            let r_paren = map.span().end.saturating_sub(1);
+            let last_comma = map.comma_spans.get(map.items.len() - 1).map_or(r_paren, |c| c.start);
+            let has_comment_after_comma = !adds_trailing_comma
+                && f.context()
+                    .comments()
+                    .peek()
+                    .is_some_and(|c| c.span.start > last_comma && c.span.end <= r_paren);
+            if has_comment_after_comma {
+                write!(f, [",", soft_line_break_or_space()]);
+            }
+            value::flush_paren_tail_comments(r_paren, !has_comment_after_comma, f);
         });
         write!(
             f,
@@ -773,7 +784,14 @@ fn write_include_call<'a>(include: &SassInclude<'a>, f: &mut CssFormatter<'_, 'a
                     paren_break: first_arg_is_kw && is_kw,
                     ..ValueContext::default()
                 };
-                write_top_level_list_element(arg, arg_ctx, f);
+                let content = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                    write_top_level_list_element(arg, arg_ctx, f);
+                });
+                if value::is_signed_function(arg, source) {
+                    write!(f, indent(&content));
+                } else {
+                    write!(f, content);
+                }
             }
             let after_content = !args.is_empty();
             value::flush_paren_tail_comments(r_paren, after_content, f);
