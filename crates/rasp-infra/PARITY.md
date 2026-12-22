@@ -2,12 +2,12 @@
 
 Last update: 2026-12-22
 
-| Part                 | Official tool        | Files compared | Identical | Different                                  | Both reject |
-| -------------------- | -------------------- | -------------- | --------- | ------------------------------------------ | ----------- |
-| Terraform formatting | terraform fmt 1.17.3 | 16355          | 14585     | 1262, all proven bugs of the official tool | 508         |
-| Protobuf formatting  | buf format 1.76.0    | 13139          | 13129     | 8, all proven bugs of the official tool    | 2           |
-| Protobuf lint        | buf lint 1.76.0      | not started    |           |                                            |             |
-| Terraform lint       | tflint 0.66.0        | not started    |           |                                            |             |
+| Part                 | Official tool        | Files compared | Identical                           | Different                                  | Both reject |
+| -------------------- | -------------------- | -------------- | ----------------------------------- | ------------------------------------------ | ----------- |
+| Terraform formatting | terraform fmt 1.17.3 | 16355          | 14585                               | 1262, all proven bugs of the official tool | 508         |
+| Protobuf formatting  | buf format 1.76.0    | 13139          | 13129                               | 8, all proven bugs of the official tool    | 2           |
+| Protobuf lint        | buf lint 1.76.0      | 20016          | see [Protobuf lint](#protobuf-lint) | 171, most of them CEL, with a notice       | 0           |
+| Terraform lint       | tflint 0.66.0        | not started    |                                     |                                            |             |
 
 Both formatters are wired into `rasp fmt`, and rasp no longer downloads Terraform. It downloads buf only for `buf lint`. `tests/terraform_parity.rs` and `tests/proto_parity.rs` compare the formatters with the official binaries.
 
@@ -94,15 +94,72 @@ Note on the second run: rasp formats its own output again until nothing changes,
 - The lexer, the parser, the syntax tree, the error positions and the layout are a port of the code of protocompile and buf, which is under the Apache License 2.0. LICENSE-APACHE and NOTICE have the terms.
 - The syntax tree keeps every token, comment and position, so that lint rules can use it.
 
+## Protobuf lint
+
+The module `buf` gives the findings of `buf lint --error-format=json`: path, first and last line and column, rule and message text. A finding counts as identical only when all of them are equal, and a module only when all its findings are.
+
+| Input                                                                                            | Modules | Files | Identical modules | Identical findings | Different |
+| ------------------------------------------------------------------------------------------------ | ------- | ----- | ----------------- | ------------------ | --------- |
+| googleapis/googleapis, every package with the default rules                                      | 231     | 9336  | 231               | 88337              | 0         |
+| 56 other public repositories                                                                     | 694     | 4514  | 688               | 50211              | 111       |
+| Repositories with their own configuration, the lint test data of buf, and changed configurations | 979     | 6166  | 970               | 20901              | 60        |
+| 252 small own cases for the compile checks                                                       | 252     | 252   | 252               | 1114               | 0         |
+| Real files with random changes of tokens                                                         | 2200    | 2200  | 2164              | 19892              | 39        |
+| Random protovalidate rules                                                                       | 700     | 1400  | 700               | 26630              | 0         |
+
+- The repositories are the ones listed below under "Protocol Buffers", with cncf/xds at `4d933fe32d2f` and cel.dev/expr `v0.27.0`. A changed configuration is a real module with a random `buf.yaml` of version v1beta1, v1 or v2: rules, categories, `except`, `ignore`, `ignore_only`, suffixes, `rpc_allow_*` and comment ignores.
+- The expected findings have 46 rules and `COMPILE`. Every rule of buf 1.76.0 that can report something occurs in them.
+- For 136 modules of the third row buf stops with an error. rasp stops with an error too, except in the 4 cases below.
+- Speed on the 231 modules of googleapis, one after the other on a busy machine: 9.9 s of processor time for rasp-infra, which includes reading the expected findings, and 135 s for `buf lint`, which includes 231 starts of the program.
+
+### Differences
+
+| Cause                                                                                                                                                                             | Findings or modules | Kind                        |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | --------------------------- |
+| `PROTOVALIDATE` with a CEL expression that does not compile, or an example value that breaks its rule: rasp has no CEL, and says so in a notice                                   | 164 findings        | not covered                 |
+| An unknown rule in `breaking`: buf stops, rasp does not read this section                                                                                                         | 4 modules           | not covered                 |
+| More than one unknown rule in `ignore_only`: buf names one of them at random                                                                                                      | 3 modules           | buf changes from run to run |
+| Files with a syntax error from random changes: an error has another text (`definition` for `message field`, a name with a stray token inside), or is found by only one of the two | 36 files            | different text              |
+
+### What is covered
+
+- `buf.yaml` of version v1beta1, v1 and v2, `buf.work.yaml`, the default without a file, `modules` with `includes` and `excludes`, lint settings for each module, and imports between the modules of a workspace.
+- Every rule and category of each version, and comment ignores.
+- `COMPILE`: syntax errors, missing imports, import cycles, names, numbers and ranges, options and their values, features and editions, extensions, JSON names, visibility. When a module does not compile, only these findings are given, as in buf.
+- The files of Protocol Buffers that buf embeds. No process is started and nothing is downloaded.
+
+### Not covered
+
+Each of these gives a notice, not a finding:
+
+- Modules of the Buf registry in `deps` are not downloaded. What comes from them is unknown, and nothing is reported from an unknown: no missing import, no unknown name, no unused import.
+- `plugins` and `policies` in `buf.yaml` are not run.
+- CEL expressions and example values of protovalidate rules. The notice is given only for a file that has them.
+
+These have no notice:
+
+- `breaking` is not read.
+- `json_name` of enum values with `pb.enumvalue.json`, exports of files with `STRICT` visibility, the values in `feature_support`, and string values that are not UTF-8.
+- Inputs that make protocompile report an internal error.
+
+### Choices
+
+- The text of an error in the YAML syntax of a configuration is our own.
+- With an import cycle buf reports the cycle from a file that changes from run to run. rasp always starts at the first path.
+- The code is a port of buf and protocompile, which are under the Apache License 2.0. Where a rule of `PROTOVALIDATE` checks a pattern, the texts are those of the Go package `regexp/syntax`.
+- Limits: 64 MB for a file, 40 nested directories, 200000 directories, 64 nested levels in option values.
+
 ## How to compare
 
 `cargo run --release -p rasp-infra --example compare -- hcl|proto INPUT_DIR EXPECTED_DIR`, where `EXPECTED_DIR` holds the output of the official tool. A file the official tool rejects is missing from `EXPECTED_DIR`.
+
+`cargo run --release -p rasp-infra --example compare_buf_lint -- DIRECTORY...` compares the lint findings. Each directory, or each directory in it, holds a module and a file `want.json` with the output of `buf lint --error-format=json` as one list.
 
 The repositories come from the public Go module mirror, which gives the content of a repository at a commit without its nested Go modules and `vendor` directories.
 
 ## Next
 
-1. The default rules of `buf lint`, then remove the download of buf.
+1. Use the module `buf` for `buf lint`, then remove the download of buf.
 2. The default rules of tflint, then remove the download of tflint.
 
 ## Repositories

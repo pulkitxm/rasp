@@ -2,7 +2,7 @@
 name = "rasp-infra"
 version.workspace = true
 edition = "2024"
-description = "Terraform and Protocol Buffers formatting for rasp, in pure Rust"
+description = "Terraform and Protocol Buffers formatting and linting for rasp, in pure Rust"
 repository = "https://github.com/pulkitxm/rasp"
 license = "MIT AND Apache-2.0 AND BSD-3-Clause"
 rust-version = "1.98"
