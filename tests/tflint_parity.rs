@@ -183,3 +183,114 @@ fn a_module_that_does_not_parse_is_a_finding_and_the_rest_is_still_linted() {
     assert!(!want.is_empty());
     assert!(want.is_subset(&found), "{want:?} {found:?}");
 }
+
+fn module_findings(tflint: &Path, root: &Path, module: &str) -> BTreeSet<Key> {
+    let output = Command::new(tflint)
+        .args(["--format=json", "--force"])
+        .current_dir(root.join(module))
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    report["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|issue| {
+            (
+                format!("{module}/{}", issue["range"]["filename"].as_str().unwrap()),
+                issue["range"]["start"]["line"].as_u64().unwrap().max(1),
+                issue["range"]["start"]["column"].as_u64().unwrap().max(1),
+                format!("tflint/{}", issue["rule"]["name"].as_str().unwrap()),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_module_with_its_own_config_is_linted_with_it() {
+    let Some(tflint) = official() else {
+        return;
+    };
+    let nested = "rule \"terraform_typed_variables\" {\n  enabled = false\n}\n";
+    for config in [
+        None,
+        Some("rule \"terraform_required_version\" {\n  enabled = false\n}\n"),
+    ] {
+        let (_dir, root) = project(config);
+        std::fs::write(root.join("modules/net/.tflint.hcl"), nested).unwrap();
+        let mut want = tflint_findings(&tflint, &root);
+        want.retain(|(path, ..)| path == "main.tf");
+        let module = module_findings(&tflint, &root, "modules/net");
+        assert!(
+            module
+                .iter()
+                .any(|(_, _, _, rule)| rule == "tflint/terraform_required_version"),
+            "{module:?}"
+        );
+        assert!(
+            module
+                .iter()
+                .all(|(_, _, _, rule)| rule != "tflint/terraform_typed_variables"),
+            "{module:?}"
+        );
+        want.extend(module);
+        assert_eq!(rasp_findings(&root), want, "root config {config:?}");
+    }
+}
+
+#[test]
+fn a_module_that_tflint_cannot_check_keeps_the_findings_of_the_others() {
+    let Some(tflint) = official() else {
+        return;
+    };
+    let (_dir, root) = project(None);
+    let want = tflint_findings(&tflint, &root);
+    std::fs::create_dir_all(root.join("broken")).unwrap();
+    std::fs::write(
+        root.join("broken/main.tf"),
+        "module \"a\" {\n  source = \"file:///%%BASE%%/child\"\n}\n",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "."])
+        .current_dir(&root)
+        .env_remove("RASP_TFLINT")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let shown = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(shown.contains("tflint could not lint broken"), "{shown}");
+    let found = rasp_findings(&root);
+    assert!(want.is_subset(&found), "{want:?} {found:?}");
+}
+
+#[test]
+fn a_tflint_config_that_cannot_be_used_is_reported() {
+    if official().is_none() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("main.tf"), "variable \"a\" {}\n").unwrap();
+    std::fs::write(
+        dir.path().join(".tflint.hcl"),
+        "config {\n  varfile = [\"missing.tfvars\"]\n}\n",
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "json"])
+        .current_dir(dir.path())
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(
+        value["failed"][0]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("missing.tfvars")),
+        "{value}"
+    );
+}

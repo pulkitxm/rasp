@@ -719,6 +719,7 @@ fn run_linter(
         Linter::Hadolint => return docker::lint(root, files),
         Linter::Actionlint => return actions::lint(root, files),
         Linter::Govet => return golang::lint(root, files, options.online),
+        Linter::Tflint => return terraform::lint(root, files, &config.lint.terraform),
         Linter::Swiftlint => return swift::lint(root, files),
         Linter::Ktlint => kotlin::lint(root, files),
         Linter::Dart => dart::lint(root, files),
@@ -731,7 +732,6 @@ fn run_linter(
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
         }
         Linter::Java => return java::lint(root, files, &config.lint.java),
-        Linter::Tflint => terraform::lint(root, files, &config.lint.terraform),
         #[cfg(feature = "sql")]
         Linter::Sqruff => return sql::lint(root, files),
     }?;

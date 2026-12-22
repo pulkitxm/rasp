@@ -1,11 +1,13 @@
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Result, bail};
+use anyhow::{Result, anyhow, bail};
 use rayon::prelude::*;
 use serde::Deserialize;
 
+use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
-use super::{Found, run_tool};
+use super::{FileFailure, Found, run_tool};
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TerraformLint {
@@ -211,6 +213,12 @@ struct Problem {
 }
 
 impl Problem {
+    fn place(&self) -> Option<&Range> {
+        self.range
+            .as_ref()
+            .filter(|range| !range.filename.is_empty())
+    }
+
     fn text(&self) -> String {
         match &self.summary {
             Some(summary) if !summary.is_empty() => format!("{summary}: {}", self.message),
@@ -226,23 +234,23 @@ fn failed_dir(message: &str) -> Option<&str> {
         .map(|(dir, _)| dir)
 }
 
-fn module_errors(root: &Path, options: &TerraformLint, dir: &str) -> Result<Vec<Problem>> {
-    let mut args: Vec<String> = tflint_args(root, options)?
-        .into_iter()
-        .filter(|arg| arg != "--recursive")
-        .collect();
-    args.push(format!("--chdir={dir}"));
+fn report(root: &Path, config: Option<&Path>, dir: Option<&str>, files: usize) -> Result<Report> {
+    let mut args = vec!["--format=json".to_owned(), "--force".to_owned()];
+    args.push(dir.map_or_else(|| "--recursive".to_owned(), |dir| format!("--chdir={dir}")));
+    if let Some(config) = config {
+        args.push(format!("--config={}", config.display()));
+    }
     let output = run_tool(
         &TFLINT,
         &args,
         None,
         Some(root),
-        crate::child::Limits::per_file(1),
+        crate::child::Limits::per_file(files),
     )?;
-    let Ok(report) = serde_json::from_slice::<Report>(&output.stdout) else {
-        bail!("tflint failed in {dir}: {}", super::reason(&output));
-    };
-    Ok(report.errors)
+    serde_json::from_slice(&output.stdout).map_err(|_| {
+        let place = dir.map_or_else(String::new, |dir| format!(" in {dir}"));
+        anyhow!("tflint failed{place}: {}", super::reason(&output))
+    })
 }
 
 #[derive(Deserialize)]
@@ -258,6 +266,8 @@ struct Position {
     column: usize,
 }
 
+const CONFIG: &str = ".tflint.hcl";
+
 fn config_file(root: &Path, options: &TerraformLint) -> Result<Option<PathBuf>> {
     if let Some(value) = &options.config {
         let path = root.join(value);
@@ -266,27 +276,12 @@ fn config_file(root: &Path, options: &TerraformLint) -> Result<Option<PathBuf>> 
         }
         return Ok(Some(path));
     }
-    let default = root.join(".tflint.hcl");
+    let default = root.join(CONFIG);
     Ok(default.is_file().then_some(default))
 }
 
-pub(crate) fn tflint_args(root: &Path, options: &TerraformLint) -> Result<Vec<String>> {
-    let mut args = vec![
-        "--recursive".to_owned(),
-        "--format=json".to_owned(),
-        "--force".to_owned(),
-    ];
-    if let Some(config) = config_file(root, options)? {
-        args.push(format!("--config={}", config.display()));
-    }
-    Ok(args)
-}
-
-fn init_plugins(root: &Path, options: &TerraformLint) -> Result<()> {
-    let Some(config) = config_file(root, options)? else {
-        return Ok(());
-    };
-    let text = std::fs::read_to_string(&config)?;
+fn init_plugins(root: &Path, config: &Path) -> Result<()> {
+    let text = std::fs::read_to_string(config)?;
     if !text.contains("plugin ") {
         return Ok(());
     }
@@ -321,39 +316,73 @@ fn position(root: &Path, range: &Range) -> (String, usize, usize, usize, usize) 
     )
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> Result<Vec<Found>> {
-    init_plugins(root, options)?;
-    let args = tflint_args(root, options)?;
-    let output = run_tool(
-        &TFLINT,
-        &args,
-        None,
-        Some(root),
-        crate::child::Limits::per_file(files.len()),
-    )?;
-    let Ok(report) = serde_json::from_slice::<Report>(&output.stdout) else {
-        bail!("tflint failed: {}", super::reason(&output));
-    };
-    let selected: std::collections::HashSet<String> = files
+fn dir_of(path: &str) -> &str {
+    path.rsplit_once('/').map_or("", |(dir, _)| dir)
+}
+
+pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> Result<Linted> {
+    let selected: HashSet<String> = files
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
-    let modules: std::collections::HashSet<String> = selected
-        .iter()
-        .map(|file| file.rsplit_once('/').map_or("", |(dir, _)| dir).to_owned())
-        .collect();
-    let wanted = |path: &str| {
-        selected.contains(path)
-            || (!root.join(path).exists()
-                && modules.contains(path.rsplit_once('/').map_or("", |(dir, _)| dir)))
+    let modules: BTreeSet<&str> = selected.iter().map(|file| dir_of(file)).collect();
+    let own_config = |dir: &str| {
+        (options.config.is_none() && !dir.is_empty())
+            .then(|| root.join(dir).join(CONFIG))
+            .filter(|config| config.is_file())
     };
-    let mut found = Vec::new();
+    let (own, shared): (Vec<&str>, Vec<&str>) = modules
+        .into_iter()
+        .partition(|dir| own_config(dir).is_some());
+    let mut linted = if shared.is_empty() {
+        Linted::default()
+    } else {
+        let config = config_file(root, options)?;
+        lint_modules(root, config.as_deref(), None, &selected, &shared)?
+    };
+    for dir in own {
+        match lint_modules(
+            root,
+            own_config(dir).as_deref(),
+            Some(dir),
+            &selected,
+            &[dir],
+        ) {
+            Ok(module) => {
+                linted.found.extend(module.found);
+                linted.failed.extend(module.failed);
+            }
+            Err(error) => linted.failed.push(FileFailure {
+                tool: TFLINT.name,
+                path: format!("{dir}/{CONFIG}"),
+                reason: format!("{error:#}"),
+            }),
+        }
+    }
+    Ok(linted)
+}
+
+fn lint_modules(
+    root: &Path,
+    config: Option<&Path>,
+    dir: Option<&str>,
+    selected: &HashSet<String>,
+    modules: &[&str],
+) -> Result<Linted> {
+    if let Some(config) = config {
+        init_plugins(root, config)?;
+    }
+    let report = report(root, config, dir, selected.len())?;
+    let wanted = |path: &str| {
+        modules.contains(&dir_of(path)) && (selected.contains(path) || !root.join(path).exists())
+    };
+    let mut linted = Linted::default();
     for issue in report.issues {
         let (path, line, column, end_line, end_column) = position(root, &issue.range);
         if !wanted(&path) {
             continue;
         }
-        found.push(Found {
+        linted.found.push(Found {
             rule: format!("tflint/{}", issue.rule.name),
             severity: match issue.rule.severity.as_str() {
                 "error" => Severity::Error,
@@ -370,26 +399,34 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
     }
     let mut problems = Vec::new();
     for problem in report.errors {
-        match (&problem.range, failed_dir(&problem.message)) {
-            (None, Some(dir)) => {
-                let errors = module_errors(root, options, dir)?;
-                if errors.is_empty() {
-                    bail!("tflint failed: {}", problem.message);
-                }
-                problems.extend(errors);
-            }
-            _ => problems.push(problem),
+        let Some(failed) = failed_dir(&problem.message).filter(|_| problem.place().is_none())
+        else {
+            problems.push(problem);
+            continue;
+        };
+        let module = failed.replace('\\', "/");
+        if !modules.contains(&module.trim_start_matches('.')) {
+            continue;
+        }
+        let errors = self::report(root, config, Some(failed), 1)?.errors;
+        match errors.iter().find(|error| error.place().is_none()) {
+            None if !errors.is_empty() => problems.extend(errors),
+            error => linted.failed.push(FileFailure {
+                tool: TFLINT.name,
+                path: module,
+                reason: error.unwrap_or(&problem).message.trim().to_owned(),
+            }),
         }
     }
     for problem in problems {
-        let Some(range) = problem.range.as_ref() else {
-            bail!("tflint failed: {}", problem.message);
+        let Some(range) = problem.place() else {
+            bail!("tflint failed: {}", problem.text());
         };
         let (path, line, column, end_line, end_column) = position(root, range);
         if !wanted(&path) {
             continue;
         }
-        found.push(Found {
+        linted.found.push(Found {
             rule: "tflint/error".to_owned(),
             severity: Severity::Error,
             path,
@@ -401,5 +438,5 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
             fixes: Vec::new(),
         });
     }
-    Ok(found)
+    Ok(linted)
 }
