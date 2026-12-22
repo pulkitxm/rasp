@@ -2,7 +2,7 @@ use super::Finding;
 use crate::ast::{Ast, Data, Id, Node};
 use crate::lexer::lex;
 use crate::parser::parse;
-use crate::token::{Lexed, SyntaxError, Token};
+use crate::token::{Lexed, SyntaxError, Token, TokenKind};
 
 const TAB_WIDTH: usize = 8;
 
@@ -120,6 +120,38 @@ impl<'s> File<'s> {
         let first = self.token_index(start);
         let last = self.token_index(end);
         &self.lexed.tokens[first..last]
+    }
+
+    pub fn token_text(&self, token: Token) -> &'s str {
+        self.text(token.start, token.end)
+    }
+
+    pub fn previous(&self, at: u32) -> Option<Token> {
+        let index = self.token_index(at).checked_sub(1)?;
+        self.lexed.tokens.get(index).copied()
+    }
+
+    pub fn next(&self, at: u32) -> Option<Token> {
+        let token = self.lexed.tokens.get(self.token_index(at)).copied()?;
+        (token.kind != TokenKind::Eof).then_some(token)
+    }
+
+    pub fn body_start(&self, id: Id) -> Option<u32> {
+        let node = &self.ast[id];
+        let start = match &node.data {
+            Data::Class(class) => self.ast[class.modifiers].end.max(node.start),
+            _ => node.start,
+        };
+        let mut depth = 0_u32;
+        for token in self.tokens(start, node.end) {
+            match token.kind {
+                TokenKind::LeftParen => depth += 1,
+                TokenKind::RightParen => depth = depth.saturating_sub(1),
+                TokenKind::LeftBrace if depth == 0 => return Some(token.start),
+                _ => {}
+            }
+        }
+        None
     }
 
     pub fn finding(&self, rule: &'static str, at: u32, message: String) -> Finding {

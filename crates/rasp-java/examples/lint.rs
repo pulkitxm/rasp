@@ -1,5 +1,5 @@
 use rasp_java::lint::checkstyle;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -86,8 +86,10 @@ fn compare(
             Vec::new()
         }
     };
+    let want: BTreeSet<&Key> = want.iter().collect();
+    let actual: BTreeSet<&Key> = actual.iter().collect();
     let mut left: BTreeMap<&Key, i32> = BTreeMap::new();
-    for key in want {
+    for key in &want {
         *left.entry(key).or_default() += 1;
     }
     for key in &actual {
