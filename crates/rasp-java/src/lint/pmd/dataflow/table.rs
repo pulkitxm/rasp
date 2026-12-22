@@ -1,6 +1,8 @@
+use std::collections::HashSet;
 use std::rc::Rc;
 
 const CHUNK: usize = 16;
+const MOST_PAIRS: usize = 256;
 
 type Chunk = Rc<[Option<Definition>; CHUNK]>;
 
@@ -22,14 +24,21 @@ impl Definition {
             self.values = Rc::clone(&other.values);
             return;
         }
-        let is_new = |value: &&u32| self.values.binary_search(value).is_err();
-        let mut merged: Vec<u32> = other.values.iter().filter(is_new).copied().collect();
-        if !merged.is_empty() {
-            merged.extend_from_slice(&self.values);
-            merged.sort_unstable();
-            self.values = merged.into();
+        let added = missing(&self.values, &other.values);
+        if !added.is_empty() {
+            self.values = self.values.iter().copied().chain(added).collect();
         }
     }
+}
+
+fn missing(known: &[u32], other: &[u32]) -> Vec<u32> {
+    if known.len().saturating_mul(other.len()) <= MOST_PAIRS {
+        let is_new = |value: &&u32| !known.contains(value);
+        return other.iter().filter(is_new).copied().collect();
+    }
+    let known: HashSet<u32> = known.iter().copied().collect();
+    let is_new = |value: &&u32| !known.contains(value);
+    other.iter().filter(is_new).copied().collect()
 }
 
 #[derive(Debug, Clone, Default)]
