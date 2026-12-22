@@ -162,8 +162,13 @@ impl<'m, 'a> Module<'m, 'a> {
         };
         for unit in self.all("variable") {
             let name = unit.label(0);
-            let value = self.variable(unit, given.get(name));
+            let given = given.get(name);
+            let value = self.variable(unit, given);
             _ = scope.variables.insert(name.to_owned(), value);
+            if given.is_some_and(|given| convert(given, &self.type_of(unit)).is_err()) {
+                let place = (unit.file, self.span(unit.file, unit.block));
+                _ = scope.wrong.insert(name.to_owned(), place);
+            }
         }
         for unit in self.all("locals") {
             for (file, attribute) in &unit.attributes {
@@ -186,10 +191,7 @@ impl<'m, 'a> Module<'m, 'a> {
                 .and_then(|(_, attribute)| constant(&attribute.value).ok()?.bool())
                 .unwrap_or(false)
         });
-        let kind = unit
-            .get("type")
-            .and_then(|(file, attribute)| self.kind(file, &attribute.value).ok())
-            .unwrap_or(Type::Any);
+        let kind = self.type_of(unit);
         let given = given.filter(|value| {
             **value != Value::Null
                 || Self::evaluate(unit, "nullable", &Scope::default())
@@ -207,6 +209,33 @@ impl<'m, 'a> Module<'m, 'a> {
         } else {
             value
         }
+    }
+
+    fn type_of(&self, unit: &Unit<'m, 'a>) -> Type {
+        unit.get("type")
+            .and_then(|(file, attribute)| self.kind(file, &attribute.value).ok())
+            .unwrap_or(Type::Any)
+    }
+
+    fn input(&self, text: &str) -> Result<(String, Value), String> {
+        let (name, value) = text
+            .split_once('=')
+            .ok_or_else(|| format!("`{text}` in `variables` needs a name, `=` and a value"))?;
+        let unit = self
+            .all("variable")
+            .find(|unit| unit.label(0) == name)
+            .ok_or_else(|| format!("the variable `{name}` is not declared"))?;
+        let value = match self.type_of(unit) {
+            Type::Any | Type::Bool | Type::Number | Type::Text => Value::Text(value.to_owned()),
+            _ => lexer::lex(value)
+                .and_then(|tokens| {
+                    parser::parse_expression(value, &tokens).map(|expr| constant(&expr))
+                })
+                .ok()
+                .and_then(Result::ok)
+                .ok_or_else(|| format!("wrong value for the variable `{name}`"))?,
+        };
+        Ok((name.to_owned(), value))
     }
 
     fn kind(&self, file: usize, value: &Expr<'a>) -> Result<Type, types::Problems> {
@@ -597,6 +626,7 @@ pub(super) fn given(
     root: &Path,
     dir: &Path,
     config: &Config,
+    module: &Module<'_, '_>,
 ) -> Result<HashMap<String, Value>, Vec<Finding>> {
     let mut automatic: Vec<String> = std::fs::read_dir(root.join(dir))
         .into_iter()
@@ -624,16 +654,10 @@ pub(super) fn given(
             Err(found) => errors.extend(found),
         }
     }
-    for variable in &config.variables {
-        if let Some((name, text)) = variable.split_once('=') {
-            let value = lexer::lex(text)
-                .and_then(|tokens| {
-                    parser::parse_expression(text, &tokens).map(|expr| constant(&expr))
-                })
-                .ok()
-                .and_then(Result::ok)
-                .unwrap_or_else(|| Value::Text(text.to_owned()));
-            _ = values.insert(name.to_owned(), value);
+    for text in &config.variables {
+        match module.input(text) {
+            Ok((name, value)) => _ = values.insert(name, value),
+            Err(message) => errors.push(super::nowhere(message)),
         }
     }
     if errors.is_empty() {
@@ -821,12 +845,19 @@ pub(super) fn repeat<'a>(
     attribute: &Attribute<'a>,
     evaluator: &mut Evaluator<'_, 'a>,
 ) -> Vec<Instance> {
+    let before = evaluator.problems.len();
+    _ = evaluator.resolve(file, &attribute.value);
+    let value = evaluator.eval(&attribute.value);
+    let failed = evaluator.problems.len() > before;
     if attribute.name.text == "count" {
-        let count = match evaluator.eval_in(file, &attribute.value) {
-            None | Some(Value::Unknown(_)) => return Vec::new(),
-            Some(value) => value.number(),
-        };
-        let Some(count) = count.filter(|count| *count >= 0.0 && count.fract() == 0.0) else {
+        if matches!(value, Value::Unknown(_)) || (failed && convert(&value, &Type::Number).is_ok())
+        {
+            return Vec::new();
+        }
+        let count = value
+            .number()
+            .filter(|count| *count >= 0.0 && count.fract() == 0.0);
+        let Some(count) = count else {
             evaluator.reject(attribute.value.span, "`count` must be a whole number");
             return Vec::new();
         };
@@ -837,22 +868,22 @@ pub(super) fn repeat<'a>(
             .collect();
     }
     let limit = usize::try_from(MAX_INSTANCES).unwrap_or(usize::MAX);
-    match evaluator.eval_in(file, &attribute.value) {
-        Some(Value::Object(items)) => items
+    match value {
+        Value::Unknown(kind) if !matches!(kind, Type::Bool | Type::Number | Type::Text) => {
+            Vec::new()
+        }
+        Value::Object(_) | Value::List(_) if failed => Vec::new(),
+        Value::Object(items) => items
             .into_iter()
             .take(limit)
             .map(|(key, value)| (Some((Value::Text(key), value)), None))
             .collect(),
-        Some(Value::List(items)) => items
+        Value::List(items) => items
             .into_iter()
             .take(limit)
             .map(|item| (Some((item.clone(), item)), None))
             .collect(),
-        None => Vec::new(),
-        Some(Value::Unknown(kind)) if !matches!(kind, Type::Bool | Type::Number | Type::Text) => {
-            Vec::new()
-        }
-        Some(_) => {
+        _ => {
             evaluator.reject(attribute.value.span, "`for_each` needs a set or a map");
             Vec::new()
         }

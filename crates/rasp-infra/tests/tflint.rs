@@ -167,6 +167,32 @@ const MODULES: &[(&str, Files, &[&str])] = &[
         ],
     ),
     (
+        "text for a bool",
+        &[(
+            "main.tf",
+            "terraform {\n  required_version = \">= 1\"\n}\nvariable \"a\" {\n  type    = bool\n  default = \"1\"\n}\nvariable \"b\" {\n  type    = bool\n  default = 1\n}\n",
+        )],
+        &["main.tf:10:13 error"],
+    ),
+    (
+        "a wrong type for an argument of a module",
+        &[
+            (
+                "main.tf",
+                "terraform {\n  required_version = \">= 1\"\n}\nvariable \"x\" {\n  type = number\n}\nmodule \"m\" {\n  source = \"./m\"\n  y      = var.x\n}\n",
+            ),
+            (
+                "m/main.tf",
+                "terraform {\n  required_version = \">= 1\"\n}\nvariable \"y\" {\n  type = list(string)\n}\nmodule \"z\" {\n  source = \"./z\"\n  q      = var.y\n}\n",
+            ),
+            (
+                "m/z/main.tf",
+                "terraform {\n  required_version = \">= 1\"\n}\nvariable \"q\" {\n  type = any\n}\noutput \"q\" {\n  value = var.q\n}\n",
+            ),
+        ],
+        &["m/main.tf:4:1 error"],
+    ),
+    (
         "missing and extra names",
         &[
             (
@@ -596,6 +622,63 @@ fn rejects_wrong_configurations() -> Outcome {
         .err()
         .map(|error| error.line);
         assert_eq!(line_of_error, Some(line), "{config}");
+    }
+    Ok(())
+}
+
+const REASONS: &[(&str, &str)] = &[
+    (
+        "file(\"${path.module}/user-data.sh\")",
+        "the file `./user-data.sh` does not exist",
+    ),
+    ("file(\"m\")", "`m` is a directory, not a file"),
+    ("filemd5(\"none\")", "the file `none` does not exist"),
+    (
+        "templatefile(\"none\", {})",
+        "the file `none` does not exist",
+    ),
+    (
+        "templatefile(\"t.tpl\", { a = 1 })",
+        "the template `t.tpl` uses `b`, which is not in the given variables",
+    ),
+    (
+        "templatefile(\"t.tpl\", 1)",
+        "the second argument of `templatefile` must be a map of variables",
+    ),
+    (
+        "lookup({ a = 1 }, \"b\")",
+        "the map has no key `b`, and `lookup` has no default value",
+    ),
+    (
+        "concat([1], \"a\")",
+        "every argument of `concat` must be a list",
+    ),
+    ("jsondecode(\"{\")", "the text is not valid JSON"),
+    ("upper([])", "`upper` needs a string here"),
+    ("upper(null)", "`upper` cannot use `null` here"),
+    ("nope(1)", "the function `nope` does not exist"),
+];
+
+#[test]
+fn says_why_a_function_fails() -> Outcome {
+    for (index, (call, reason)) in REASONS.iter().enumerate() {
+        let main =
+            format!("module \"m\" {{\n  source = \"./m\"\n  count  = length([{call}])\n}}\n");
+        let root = directory(
+            &format!("reasons-{index}"),
+            &[
+                ("main.tf", &main),
+                ("m/main.tf", ""),
+                ("t.tpl", "${a} ${b}\n"),
+            ],
+        )?;
+        let report = lint(&root, &[PathBuf::new()], None)?;
+        let messages: Vec<&str> = report
+            .findings
+            .iter()
+            .map(|finding| finding.message.as_str())
+            .collect();
+        assert_eq!(messages, [*reason], "{call}");
     }
     Ok(())
 }

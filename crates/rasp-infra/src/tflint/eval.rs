@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use super::expression::{Traversal, free, start};
 use super::functions::{self, Failure};
 use super::module::repeat;
-use super::types::Problems;
+use super::types::{self, Problems};
 use super::value::{Type, Value, convert, type_of, unify};
 use crate::hcl::ast::{Attribute, Call, Expr, ExprKind, For, Operator, Part, Step, Template};
 use crate::hcl::label::decode;
@@ -22,6 +22,7 @@ pub(super) struct Scope<'m, 'a> {
     pub(super) base: PathBuf,
     pub(super) module: String,
     pub(super) variables: HashMap<String, Value>,
+    pub(super) wrong: HashMap<String, (usize, Span)>,
     pub(super) locals: HashMap<&'a str, (usize, &'m Expr<'a>)>,
     pub(super) calls: Vec<(usize, &'m Attribute<'a>)>,
 }
@@ -210,6 +211,17 @@ impl<'m, 'a> Evaluator<'m, 'a> {
             ("var", Some(name)) if !scope.variables.contains_key(name) => {
                 format!("the variable `{name}` is not declared")
             }
+            ("var", Some(name)) => {
+                let Some((file, span)) = scope.wrong.get(name) else {
+                    return true;
+                };
+                self.problems.push(Problem {
+                    file: *file,
+                    span: *span,
+                    message: format!("the value given for `{name}` does not have its type"),
+                });
+                return false;
+            }
             ("local", Some(name)) => match scope.locals.get(name) {
                 None => format!("the local value `{name}` is not declared"),
                 Some(_) if self.active.contains(&name) => {
@@ -281,7 +293,7 @@ impl<'m, 'a> Evaluator<'m, 'a> {
         value
     }
 
-    fn eval(&mut self, expr: &Expr<'a>) -> Value {
+    pub(super) fn eval(&mut self, expr: &Expr<'a>) -> Value {
         match &expr.kind {
             ExprKind::Number(text) => text.parse().map_or(UNKNOWN, Value::Number),
             ExprKind::Bool(value) => Value::Bool(*value),
@@ -584,7 +596,7 @@ impl<'m, 'a> Evaluator<'m, 'a> {
                     _ => Value::Unknown(Type::Bool),
                 };
             }
-            "convert" => return UNKNOWN,
+            "convert" => return self.converted(call),
             "templatestring" => return Value::Unknown(Type::Text),
             _ => {}
         }
@@ -619,9 +631,6 @@ impl<'m, 'a> Evaluator<'m, 'a> {
                 _ => self.reject(start(argument), "`...` needs a list, a set or a tuple"),
             }
         }
-        if self.problems.len() > before {
-            return UNKNOWN;
-        }
         let mut arguments = Vec::new();
         for (at, (place, value)) in values.iter().enumerate() {
             let Some(parameter) = signature.parameter(at) else {
@@ -629,7 +638,7 @@ impl<'m, 'a> Evaluator<'m, 'a> {
             };
             match functions::accept(parameter, value) {
                 Some(value) => arguments.push(value),
-                None => self.reject(*place, &format!("`{name}` cannot use this argument")),
+                None => self.reject(*place, &functions::wrong(name, parameter, value)),
             }
         }
         if self.problems.len() > before {
@@ -648,10 +657,21 @@ impl<'m, 'a> Evaluator<'m, 'a> {
                 };
                 self.fail(
                     place.unwrap_or(call.name.span),
-                    format!("`{name}` fails with these arguments"),
+                    functions::reason(scope, name, &arguments),
                 )
             }
         }
+    }
+
+    fn converted(&mut self, call: &Call<'a>) -> Value {
+        for (at, argument) in call.arguments.iter().enumerate() {
+            if at != 1 {
+                _ = self.eval(argument);
+            } else if types::decode(argument).is_err() {
+                self.reject(start(argument), "`convert` needs a type");
+            }
+        }
+        UNKNOWN
     }
 
     fn attempt(&mut self, call: &Call<'a>) -> Value {
@@ -734,7 +754,10 @@ impl<'m, 'a> Evaluator<'m, 'a> {
     fn conditional(&mut self, [condition, then, otherwise]: &[Expr<'a>; 3]) -> Value {
         let (left, left_problems) = self.apart(then);
         let (right, right_problems) = self.apart(otherwise);
-        let kind = unify(&type_of(&left), &type_of(&right));
+        let kind = match (&left, &right) {
+            (Value::Null, other) | (other, Value::Null) => Some(type_of(other)),
+            _ => unify(&type_of(&left), &type_of(&right)),
+        };
         let Some(kind) = kind else {
             return self.fail(
                 then.span.to(otherwise.span),
