@@ -1,6 +1,6 @@
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
-use crate::cops::shared::if_then_corrector::correct_if_then;
+use crate::cops::shared::if_then_corrector::correct_to_if_then;
 use crate::cops::shared::range_with_comments::range_with_comments;
 use crate::kind::Kind;
 use crate::rewriter::Corrector;
@@ -62,7 +62,7 @@ fn has_comment_before_if<'a>(cx: &Cx<'a>, node: Node<'a>, nested: Node<'a>) -> b
 
 fn correct<'a>(cx: &Cx<'a>, fix: &mut Corrector<'a>, node: Node<'a>, nested: Node<'a>) {
     if nested.is_then() {
-        correct_if_then(fix, nested, 0);
+        correct_to_if_then(fix, nested, 0);
         return;
     }
     let (Some(otherwise), Some(condition)) = (node.loc_else(), nested.condition()) else {
