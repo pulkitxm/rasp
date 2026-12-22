@@ -641,7 +641,7 @@ fn a_file_name_that_is_not_utf_8_does_not_stop_the_recovery() {
         .scratch
         .path()
         .join(std::ffi::OsStr::from_bytes(b"t\xe9mp"));
-    std::fs::create_dir(&scratch).unwrap();
+    std::fs::create_dir_all(&scratch).unwrap();
     let output = project
         .command(&["fmt", "."])
         .env("RASP_CRASH_ON", "the CSS formatter=z.css")

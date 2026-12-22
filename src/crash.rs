@@ -71,8 +71,11 @@ fn crashed(info: &PanicHookInfo<'_>) {
     let reason = reason(info);
     if std::env::var_os(DETAILS).is_some_and(|value| !value.is_empty()) {
         let thread = std::thread::current();
+        let place = work.as_ref().map_or_else(String::new, |work| {
+            format!("{} crashed on {}, ", work.engine, shown(&work.path))
+        });
         say(&format!(
-            "rasp: thread {} {info}",
+            "rasp: {place}thread {} {info}",
             thread.name().unwrap_or("without a name")
         ));
     }
