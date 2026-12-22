@@ -10,6 +10,7 @@ mod lint_cache;
 pub(crate) mod managed;
 mod mirror;
 pub(crate) mod php;
+pub(crate) mod project_formatter;
 pub(crate) mod proto;
 pub(crate) mod ruby;
 pub(crate) mod rust;
@@ -33,7 +34,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
 use std::time::Instant;
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 
 use crate::config::{Config, FmtConfig};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
@@ -205,13 +206,20 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     shell::is_shell(name).then_some(Formatter::Shfmt)
 }
 
+fn not_emptied(text: &str, formatted: String) -> Result<String> {
+    if formatted.trim().is_empty() && !text.trim().is_empty() {
+        bail!("the formatter printed nothing, so the file was left as it is");
+    }
+    Ok(formatted)
+}
+
 pub(crate) fn format(
     formatter: Formatter,
     path: &Path,
     text: &str,
     config: &FmtConfig,
 ) -> Result<String> {
-    match formatter {
+    let output = match formatter {
         Formatter::Shfmt => shell::format(path, text, &config.shell),
         Formatter::Gofmt => golang::format(path, text, &config.go),
         Formatter::SwiftFormat => swift::format(path, text),
@@ -226,7 +234,35 @@ pub(crate) fn format(
         Formatter::Rubocop => ruby::format(path, text),
         #[cfg(feature = "sql")]
         Formatter::Sqruff => sql::format(path, text),
+    }?;
+    not_emptied(text, output)
+}
+
+fn format_groups<K: Ord + Copy>(
+    files: &[(&Path, &str)],
+    group: impl Fn(&Path) -> Option<K>,
+    format: impl Fn(&[(&Path, &str)], K) -> Result<Vec<Result<String>>>,
+) -> Result<Vec<Result<String>>> {
+    let mut groups: BTreeMap<K, Vec<usize>> = BTreeMap::new();
+    let mut results: Vec<Result<String>> = Vec::with_capacity(files.len());
+    for (at, (path, text)) in files.iter().enumerate() {
+        if let Some(group) = group(path) {
+            groups.entry(group).or_default().push(at);
+        }
+        results.push(Ok((*text).to_owned()));
     }
+    for (group, members) in groups {
+        let chosen: Vec<(&Path, &str)> = members
+            .iter()
+            .filter_map(|at| files.get(*at).copied())
+            .collect();
+        for (at, result) in members.into_iter().zip(format(&chosen, group)?) {
+            if let Some(slot) = results.get_mut(at) {
+                *slot = result;
+            }
+        }
+    }
+    Ok(results)
 }
 
 pub(crate) const BATCHED: [Formatter; 2] = [Formatter::Ktlint, Formatter::GoogleJavaFormat];
@@ -236,14 +272,19 @@ pub(crate) fn format_all(
     files: &[(&Path, &str)],
     config: &FmtConfig,
 ) -> Result<Vec<Result<String>>> {
-    match formatter {
+    let output = match formatter {
         Formatter::Ktlint => kotlin::format_all(files),
         Formatter::GoogleJavaFormat => java::format_all(files, &config.java),
         _ => Ok(files
             .iter()
             .map(|(path, text)| format(formatter, path, text, config))
             .collect()),
-    }
+    }?;
+    Ok(files
+        .iter()
+        .zip(output)
+        .map(|((_, text), result)| not_emptied(text, result?))
+        .collect())
 }
 
 pub(crate) fn linter(path: &Path) -> Option<Linter> {
@@ -377,7 +418,10 @@ fn collect(
 }
 
 pub(crate) fn take_notes() -> impl Iterator<Item = String> {
-    rust::take_notes().into_iter().chain(swift::take_notes())
+    rust::take_notes()
+        .into_iter()
+        .chain(swift::take_notes())
+        .chain(project_formatter::take_notes())
 }
 
 fn reason(output: &Output) -> String {
@@ -543,7 +587,7 @@ fn run_linter(
         Linter::Java => java::lint(root, files, &config.lint.java),
         Linter::Tflint => terraform::lint(root, files, &config.lint.terraform),
         #[cfg(feature = "sql")]
-        Linter::Sqruff => sql::lint(root, files),
+        Linter::Sqruff => return sql::lint(root, files),
     }?;
     Ok(found.into())
 }
@@ -553,36 +597,48 @@ type Fixer = fn(&Path, &[PathBuf]) -> Result<usize>;
 struct Requirement {
     name: &'static str,
     install: &'static str,
+    fallback: Option<&'static str>,
     available: fn() -> bool,
+}
+
+impl Requirement {
+    fn is_met(&self) -> bool {
+        self.fallback.is_some() || (self.available)()
+    }
 }
 
 const JAVA: Requirement = Requirement {
     name: "Java",
     install: "install a JDK or set JAVA_HOME or RASP_JAVA",
+    fallback: None,
     available: kotlin::available,
 };
 
 const DART: Requirement = Requirement {
     name: "the Dart SDK",
     install: "install it or set RASP_DART",
+    fallback: None,
     available: dart::available,
 };
 
 const RUBOCOP: Requirement = Requirement {
     name: "RuboCop",
     install: "run `gem install rubocop`",
+    fallback: None,
     available: ruby::available,
 };
 
 const GO: Requirement = Requirement {
     name: "Go",
     install: "install Go or set RASP_GO",
+    fallback: Some("were only checked for what vet finds without types"),
     available: golang::available,
 };
 
 const CARGO: Requirement = Requirement {
     name: "cargo",
     install: "install Rust with rustup or set RASP_CARGO",
+    fallback: None,
     available: rust::available,
 };
 
@@ -599,7 +655,7 @@ const fn requirement(linter: Linter) -> Option<(&'static Requirement, &'static s
 }
 
 fn missing_runtimes(files: &[PathBuf]) -> Vec<String> {
-    let mut skipped: BTreeMap<&'static str, (&'static str, BTreeSet<&'static str>)> =
+    let mut skipped: BTreeMap<&'static str, (&'static Requirement, BTreeSet<&'static str>)> =
         BTreeMap::new();
     for engine in files.iter().filter_map(|file| linter(file)) {
         if let Some((needed, language)) = requirement(engine)
@@ -607,18 +663,20 @@ fn missing_runtimes(files: &[PathBuf]) -> Vec<String> {
         {
             skipped
                 .entry(needed.name)
-                .or_insert_with(|| (needed.install, BTreeSet::new()))
+                .or_insert_with(|| (needed, BTreeSet::new()))
                 .1
                 .extend([language]);
         }
     }
     skipped
         .into_iter()
-        .map(|(name, (install, languages))| {
+        .map(|(name, (needed, languages))| {
             let languages: Vec<&str> = languages.into_iter().collect();
             format!(
-                "{name} is not installed, so {} files were not linted; {install}",
-                languages.join(" and ")
+                "{name} is not installed, so {} files {}; {}",
+                languages.join(" and "),
+                needed.fallback.unwrap_or("were not linted"),
+                needed.install
             )
         })
         .collect()
@@ -691,7 +749,7 @@ pub(crate) fn lint(
             if let Some(updated) = engine::apply_fixes(&text, fixes)
                 && updated != text
             {
-                std::fs::write(&absolute, updated)?;
+                crate::write::replace(&absolute, updated)?;
                 outcome.files_fixed += 1;
                 outcome.fixes_applied += count;
             }
@@ -733,7 +791,7 @@ pub(crate) fn lint(
     outcome.files_checked = files
         .iter()
         .filter_map(|file| linter(file))
-        .filter(|engine| requirement(*engine).is_none_or(|(needed, _)| (needed.available)()))
+        .filter(|engine| requirement(*engine).is_none_or(|(needed, _)| needed.is_met()))
         .count();
     outcome.duration = started.elapsed();
     outcome.failed = failures
@@ -760,10 +818,6 @@ const ECOSYSTEMS: &[Ecosystem] = &[
     Ecosystem {
         name: "dockerfile",
         tools: &[&docker::HADOLINT],
-    },
-    Ecosystem {
-        name: "go",
-        tools: &[&golang::GOFMT],
     },
     Ecosystem {
         name: "kotlin",
@@ -822,7 +876,10 @@ fn ecosystem(path: &Path) -> Option<&'static str> {
 }
 
 const TOOLCHAINS: &[(&str, &str)] = &[
-    ("go", "go vet and go mod tidy from your Go toolchain"),
+    (
+        "go",
+        "gofmt built into rasp, go vet and go mod tidy from your Go toolchain",
+    ),
     ("swift", "swift-format and SwiftLint, rewritten in rasp"),
     ("kotlin", "your Java to run ktlint"),
     ("dart", "dart format and dart analyze from your Dart SDK"),

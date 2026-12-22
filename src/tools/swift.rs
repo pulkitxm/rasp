@@ -148,7 +148,8 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
         if fixed == text {
             return Ok(false);
         }
-        std::fs::write(file, fixed).with_context(|| format!("cannot write {}", file.display()))?;
+        crate::write::replace(file, fixed)
+            .with_context(|| format!("cannot write {}", file.display()))?;
         Ok(true)
     })?;
     Ok(changed.into_iter().filter(|changed| *changed).count())
