@@ -53,19 +53,6 @@ pub(super) fn import_key(path: &str) -> String {
     clean(&path.replace('\\', "/"))
 }
 
-fn quoted_syntax(mut message: String) -> String {
-    for (plain, quoted) in [
-        (" in proto2", " in \"proto2\""),
-        (" in proto3", " in \"proto3\""),
-    ] {
-        if message.ends_with(plain) {
-            message.truncate(message.len() - plain.len());
-            message.push_str(quoted);
-        }
-    }
-    message
-}
-
 impl Compiled<'_> {
     pub(super) fn targets(&self, unit: &Unit<'_>) -> Vec<Target> {
         unit.imports
@@ -109,7 +96,7 @@ impl Compiler<'_, '_> {
         }
         issues.extend(check(unit.file).into_iter().map(|diagnostic| Issue {
             span: diagnostic.span,
-            message: quoted_syntax(diagnostic.message),
+            message: diagnostic.message,
             unit: None,
         }));
         issues

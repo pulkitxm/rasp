@@ -1,7 +1,7 @@
 use super::super::keyword::Keyword;
 use super::super::noun::{Noun, Place};
 use super::super::number::Number;
-use super::super::token::{TokenId, TokenKind};
+use super::super::token::{Span, TokenId, TokenKind};
 use super::super::tree::{CompactOptions, Dict, Expr, FieldExpr, Path};
 use super::Checker;
 use super::path::Limits;
@@ -146,7 +146,12 @@ impl Checker<'_> {
         let text = self.tokens.text(token);
         let span = self.tokens.span(token);
         if self.tokens.kind(token) == TokenKind::String {
-            if !text.starts_with(['"', '\'']) {
+            let prefix = text.find(['"', '\'']).unwrap_or_default();
+            if prefix > 0 {
+                let span = Span {
+                    start: span.start,
+                    end: span.start + prefix,
+                };
                 let message = format!("unrecognized prefix for {}", Noun::String);
                 self.error(span, message);
             }

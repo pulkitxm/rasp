@@ -1,0 +1,34 @@
+-- a.proto --
+syntax = "proto2";
+import option "b.proto";
+option (a.=.b) = 1;
+message M {
+  optional int32 (a);
+  optional string 5 (A) returns (B) = 2;
+  . = 4;
+  optional string s = 6 [default = x"text"];
+}
+enum E {
+  UNKNOWN = 0option;
+}
+-- b.proto --
+syntax = "proto3";
+-- want --
+a.proto:2:8-2:14: COMPILE: `import option` is not supported in "proto2"
+a.proto:3:8-3:15: COMPILE: unexpected `(...)` after extension name
+a.proto:3:9-3:14: COMPILE: cannot find `a.=.b` in this scope
+a.proto:3:11-3:12: COMPILE: unexpected `=` after qualified name
+a.proto:5:3-5:22: COMPILE: missing message field tag in declaration
+a.proto:5:18-5:21: COMPILE: unexpected extension name in message field
+a.proto:6:3-6:11: COMPILE: cannot find `optional` in this scope
+a.proto:6:3-6:11: COMPILE: unexpected type name
+a.proto:6:19-6:20: COMPILE: unexpected integer literal in definition
+a.proto:6:21-6:36: COMPILE: message field appears to have method signature
+a.proto:6:21-6:24: COMPILE: unexpected method parameter list after message field tag
+a.proto:6:25-6:36: COMPILE: unexpected method return type after message field tag
+a.proto:6:37-6:40: COMPILE: encountered more than one message field tag
+a.proto:7:3-7:9: COMPILE: missing name in message field
+a.proto:7:3-7:4: COMPILE: unexpected type name
+a.proto:7:5-7:6: COMPILE: unexpected `=` after qualified name
+a.proto:8:36-8:37: COMPILE: unrecognized prefix for string literal
+a.proto:11:13-11:15: COMPILE: missing digits in octal integer literal
