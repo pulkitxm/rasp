@@ -29,6 +29,37 @@ rasp prints:
 print("hi")
 ```
 
+## Markdown: MkDocs pages keep what their renderer reads
+
+MkDocs renders pages with Python-Markdown, where an indent of four spaces decides what belongs to an admonition, a collapsible block, a content tab or a list item. Prettier 3.10.3 reads the same text as CommonMark and removes or shortens that indent, so the page renders differently.
+
+With the source `docs/page.md`, next to a `mkdocs.yml`:
+
+```text
+!!! warning "Careful"
+    - one
+    - two
+
+- a
+    - b
+```
+
+Prettier prints the following, which renders one paragraph without a box and one flat list:
+
+```text
+!!! warning "Careful" - one - two
+
+- a
+  - b
+```
+
+rasp prints the source.
+
+- A `!!!`, `???`, `???+`, `=== "Tab"` or `///` line with an indented block under it stays as written, with its block, in every Markdown file. Inside a list item the whole block moves with the item.
+- In the pages of a MkDocs site, the files under `docs_dir` of the nearest `mkdocs.yml`, content inside a list item is indented by at least four spaces, and a list that follows a line of text directly gets no blank line before it. Everywhere else lists look as Prettier prints them.
+
+Checked with Python-Markdown 3.11.4 and pymdown-extensions 14.0.1.
+
 ## Astro: text inside a component keeps its edge whitespace
 
 prettier-plugin-astro 1.1.2 lays out a component's direct text like element text: it drops whitespace at the edges and joins lines. Astro passes that text to the component's slot as written, so the plugin's layout changes the rendered page. rasp keeps a line break wherever the source has whitespace at an edge, and keeps text glued to a tag glued.
@@ -65,6 +96,57 @@ rasp prints the following, which renders `<p>Read the<em>\n    docs\n  </em>toda
 
 Checked with `astro build` on Astro 7.4.14.
 
+## HTML: Django and Jinja tags stay as written
+
+Prettier 3.10.3 reads `{% if %}`, `{{ value }}` and `{# note #}` in an HTML file as text, attributes or script code. It breaks tags over several lines, which Django does not accept, joins the spaces inside them, splits one tag into several attributes and changes the quotes around them. rasp writes every tag back exactly as it was and lays out the page around it.
+
+With the source:
+
+```html
+<option value="{{ choice.value }}" {% if choice.value == field.data %}selected{% endif %}>{{ choice.label|default('a  b') }}</option>
+<script>
+const data = JSON.parse('{{ data|tojson }}');
+</script>
+```
+
+Prettier prints the following, where the `if` tag is gone, the default has one space less and the script ends its string at the first quote of the JSON text:
+
+```html
+<option
+  value="{{ choice.value }}"
+  {%
+  if
+  choice.value=""
+  ="field.data"
+  %}selected{%
+  endif
+  %}
+>
+  {{ choice.label|default('a b') }}
+</option>
+<script>
+  const data = JSON.parse("{{ data|tojson }}");
+</script>
+```
+
+rasp prints:
+
+```html
+<option
+  value="{{ choice.value }}"
+  {% if choice.value == field.data %}selected{% endif %}
+>
+  {{ choice.label|default('a  b') }}
+</option>
+<script>
+  const data = JSON.parse('{{ data|tojson }}');
+</script>
+```
+
+A `style` attribute that contains a tag stays as written, and so does a page whose tags cannot be kept, such as one with an unquoted attribute value that contains a tag.
+
+An HTML code block in a Markdown file stays as written when formatting it would change a tag.
+
 ## Java: the output is settled in one run
 
 google-java-format 2.0.0 changes its own output when run again on some files. It re-indents the continuation of a long string it split, and it re-wraps some comments and doc comments. rasp repeats the formatting in memory until nothing changes and writes that result, so `rasp fmt` then `rasp fmt --check` passes.
@@ -88,6 +170,14 @@ and the second run of google-java-format, like the first run of rasp, gives:
 ```
 
 When the result never settles, rasp leaves the doc comments, then the long strings, of that file as they are, and formats the rest.
+
+## Java: findings where Checkstyle or PMD stop
+
+The built-in Java rules report the same rule, line and column as Checkstyle 14.5.0 with its Google style and PMD 7.30.0 with its quickstart rules. The text of the Checkstyle findings is rasp's own. rasp differs in these places:
+
+- PMD stops with an error on some files that compile, such as one that writes `Record<K, V>` for a class `Record` of its own package, which PMD takes for `java.lang.Record`, and reports nothing for them. rasp checks them like any other file.
+- Checkstyle stops with an exception on a doc comment that holds `{@snippet}` or `<!---->`. rasp goes on.
+- Checkstyle also reads `@SuppressWarnings` on the use of a type, as in `new @SuppressWarnings("all") A()`, where Java does not allow it, and then drops every finding up to the end of the file. rasp ignores it.
 
 ## Markdown: a code span line that would open a block stays indented
 

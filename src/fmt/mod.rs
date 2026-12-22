@@ -13,6 +13,8 @@ mod oxc;
 mod python;
 #[cfg(feature = "js")]
 mod static_config;
+#[cfg(feature = "js")]
+mod template;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -21,13 +23,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
+#[cfg(feature = "js")]
+use oxc_formatter_htmlish::HtmlishVariant;
 use rayon::prelude::*;
 
 use self::discover::ConfigError;
 pub(crate) use self::discover::{Discovery, Group, Resolver, is_formatter_config};
 pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
 #[cfg(feature = "js")]
-use self::oxc::html_block_lines;
+use self::oxc::verbatim_lines;
 use crate::engine::{self, Request};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -359,7 +363,13 @@ pub(crate) fn format_text(
             {
                 return Ok(json);
             }
-            oxc::format(options, language, text)
+            let format = |text: &str| oxc::format(options, language, text);
+            match language {
+                oxc::Language::Html(HtmlishVariant::Html | HtmlishVariant::Xhtml) => {
+                    template::format_html(text, format)
+                }
+                _ => format(text),
+            }
         }
         Kind::External(_) => bail!("{} needs the project formatter settings", path.display()),
         #[cfg(feature = "markup")]
@@ -659,7 +669,7 @@ pub(crate) fn run(
         notes: resolver.notes(),
         ..Report::default()
     };
-    report.notes.extend(crate::tools::rust::take_notes());
+    report.notes.extend(crate::tools::take_notes());
     let mut broken = BTreeSet::new();
     for (outcome, trace) in outcomes.into_iter().chain(batched_outcomes) {
         report.sources.extend(trace);
@@ -863,12 +873,12 @@ fn format_with_blocks(
     }
     Ok(mode
         .python_blocks
-        .format(path, &formatted, html_block_lines)
+        .format(path, &formatted, verbatim_lines)
         .unwrap_or(formatted))
 }
 
 #[cfg(not(feature = "js"))]
-const fn html_block_lines(_: &str) -> Vec<std::ops::Range<usize>> {
+const fn verbatim_lines(_: &str, _: fn(&str) -> bool) -> Vec<std::ops::Range<usize>> {
     Vec::new()
 }
 
