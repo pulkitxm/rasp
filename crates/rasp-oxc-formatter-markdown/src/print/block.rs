@@ -504,7 +504,7 @@ pub fn write_block<'a>(
                 .filter(|_| !before_closing)
                 .and_then(|closing| Some((last_list_paragraph_end(&d.children)?, closing)));
             let enclosing = f.context().lazy_closing_fence().replace(lazy);
-            write_verbatim(d.opening, f);
+            write_directive_line(d.opening, d.children.first(), f);
             if !d.children.is_empty() {
                 super::write_gap(after_opening, f);
                 let inner = Parent::Container { top_level: parent.is_top_level() };
@@ -514,7 +514,7 @@ pub fn write_block<'a>(
             let printed_in_list = lazy.is_some() && unprinted.is_none();
             if let Some(closing) = d.closing.filter(|_| !printed_in_list) {
                 super::write_gap(before_closing, f);
-                write_verbatim(closing, f);
+                write_directive_line(closing, siblings.get(index + 1), f);
             }
         }
         Block::Table(t) => table::write_table(t, f),
@@ -552,6 +552,18 @@ fn ends_before_directive_line(last: &Block<'_>) -> bool {
             d.closing.is_none() && d.children.last().is_some_and(ends_before_directive_line)
         }
         _ => false,
+    }
+}
+
+fn write_directive_line(line: Span, next: Option<&Block<'_>>, f: &mut MarkdownFormatter<'_, '_>) {
+    let raw = f.context().slice(line).trim_end_matches('\n');
+    let printed = raw.trim_end_matches([' ', '\t']);
+    write!(f, text(printed));
+    let breaks = raw[printed.len()..].len() > 1
+        && raw[printed.len()..].bytes().all(|b| b == b' ')
+        && matches!(next, Some(Block::Paragraph(p)) if !f.context().has_blank_between(line.end, p.span.start));
+    if breaks {
+        write!(f, token("  "));
     }
 }
 
