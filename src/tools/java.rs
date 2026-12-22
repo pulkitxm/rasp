@@ -1,14 +1,11 @@
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use serde::Deserialize;
 
+use super::Found;
 use super::managed::{Archive, Asset, Tool};
-use super::mirror::Mirror;
-use super::tool_key::Key;
-use super::{Found, run_tool};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Style {
@@ -183,14 +180,15 @@ impl JavaFormat {
 }
 
 pub(crate) fn format(path: &Path, text: &str, options: &JavaFormat) -> Result<String> {
-    rasp_java::format(text, &options.options()).map_err(|error| {
+    let formatted = crate::fmt::on_large_stacks(|| rasp_java::format(text, &options.options()))?;
+    formatted.map_err(|error| {
         let before = text.get(..error.offset as usize).unwrap_or(text);
-        let line = before.rfind('\n').map_or(0, |at| at + 1);
+        let line = before.rsplit('\n').next().unwrap_or_default();
         anyhow!(
             "{}:{}:{}: {}",
             path.display(),
             before.matches('\n').count() + 1,
-            before[line..].chars().count() + 1,
+            line.chars().count() + 1,
             error.message
         )
     })
@@ -425,53 +423,29 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{JavaFormat, Path, attribute, format_flags};
+    use super::{JavaFormat, Path, format};
 
     #[test]
-    fn defaults_keep_every_google_java_format_pass_on() {
-        assert_eq!(format_flags(&JavaFormat::default()), Vec::<String>::new());
+    fn defaults_keep_every_pass_on() {
+        let all = rasp_java::Options::default();
         let empty: JavaFormat = toml::from_str("").unwrap();
-        assert_eq!(format_flags(&empty), Vec::<String>::new());
         let config = crate::config::Config::parse("", Path::new("rasp.toml")).unwrap();
-        assert_eq!(format_flags(&config.fmt.java), Vec::<String>::new());
+        for options in [&JavaFormat::default(), &empty, &config.fmt.java] {
+            assert_eq!(options.options(), all);
+        }
         let set: JavaFormat = toml::from_str("style = \"aosp\"\nsort_imports = false\n").unwrap();
-        assert_eq!(format_flags(&set), ["--aosp", "--skip-sorting-imports"]);
+        let expected = rasp_java::Options {
+            style: rasp_java::Style::Aosp,
+            sort_imports: false,
+            ..all
+        };
+        assert_eq!(set.options(), expected);
     }
 
     #[test]
-    fn batch_errors_are_attributed_to_their_files() {
-        let relative = [
-            "a/Two.java".to_owned(),
-            "a/b/Bad.java".to_owned(),
-            "a/Good.java".to_owned(),
-        ];
-        let two = Path::new("/repo/a/Two.java");
-        let bad = Path::new("/repo/a/b/Bad.java");
-        let good = Path::new("/repo/a/Good.java");
-        let stderr = "a/Two.java:1:33: error: ';' expected\nclass Two { int y = 2 }\n                     ^\na/b/Bad.java:2:11: error: illegal start of expression\n  int x = ;\n          ^\na/b/Bad.java:4:2: error: reached end of file while parsing\n}\n ^\n";
-        let errors = attribute(stderr, &relative, &[two, bad, good]).unwrap();
-        assert_eq!(errors.len(), 2);
-        assert_eq!(
-            errors.get(&0).map(String::as_str),
-            Some(
-                "/repo/a/Two.java:1:33: error: ';' expected\nclass Two { int y = 2 }\n                     ^"
-            )
-        );
-        assert_eq!(
-            errors.get(&1).map(String::as_str),
-            Some(
-                "/repo/a/b/Bad.java:2:11: error: illegal start of expression\n  int x = ;\n          ^\n/repo/a/b/Bad.java:4:2: error: reached end of file while parsing\n}\n ^"
-            )
-        );
-        let windows = stderr.replace('\n', "\r\n");
-        let errors = attribute(&windows, &relative, &[two, bad, good]).unwrap();
-        assert_eq!(
-            errors.get(&0).map(String::as_str),
-            Some(
-                "/repo/a/Two.java:1:33: error: ';' expected\r\nclass Two { int y = 2 }\r\n                     ^"
-            )
-        );
-        assert!(attribute("Exception in thread main\n", &relative, &[two, bad, good]).is_none());
-        assert!(attribute("", &relative, &[two, bad, good]).is_none());
+    fn an_error_names_the_place() {
+        let text = "class A {\n  String s = \"\u{e9}\" + ;\n}\n";
+        let error = format(Path::new("a/A.java"), text, &JavaFormat::default()).unwrap_err();
+        assert!(error.to_string().starts_with("a/A.java:2:20: "), "{error}");
     }
 }

@@ -22,7 +22,10 @@ pub fn find(parsed: &Parsed) -> Vec<Replacement> {
         deletions: RangeSet::default(),
     };
     scanner.tokens.pop();
-    scanner.scan(parsed.root, None);
+    parsed.ast.walk(parsed.root, &mut |id, parent| {
+        scanner.scan(id, parent);
+        true
+    });
     scanner
         .deletions
         .as_slice()
@@ -68,10 +71,6 @@ impl<'p, 's> Scanner<'p, 's> {
                     self.delete_semicolon(node.start);
                 }
             }
-            _ => {}
-        }
-        node.data.children(&mut |child| self.scan(child, Some(id)));
-        match &node.data {
             Data::Annotation { ty, args, .. } if args.is_empty() => {
                 let type_end = parsed.ast[*ty].end;
                 if !self.has_comment(type_end, node.end) {

@@ -43,26 +43,26 @@ fn find(parsed: &Parsed) -> Vec<Replacement> {
         separator: line_separator(parsed.source),
         replacements: BTreeMap::new(),
     };
-    reflower.scan(parsed.root, &mut Vec::new());
+    reflower.scan();
     reflower.replacements.into_values().collect()
 }
 
 impl Reflower<'_, '_> {
-    fn scan(&mut self, id: Id, path: &mut Vec<Id>) {
+    fn scan(&mut self) {
         let parsed = self.parsed;
-        let data = &parsed.ast[id].data;
-        if self.is_string(id) {
-            let receiver = path.last().is_some_and(|parent| {
-                matches!(parsed.ast[*parent].data, Data::MemberSelect { .. })
-            });
-            if !receiver && self.line_width(id) > LIMIT {
-                self.reflow(id, path);
+        let mut parents = vec![None; parsed.ast.len()];
+        parsed.ast.walk(parsed.root, &mut |id, parent| {
+            parents[id.0 as usize] = parent;
+            if !self.is_string(id) {
+                return true;
             }
-            return;
-        }
-        path.push(id);
-        data.children(&mut |child| self.scan(child, path));
-        path.pop();
+            let receiver = parent
+                .is_some_and(|parent| matches!(parsed.ast[parent].data, Data::MemberSelect { .. }));
+            if !receiver && self.line_width(id) > LIMIT {
+                self.reflow(id, &parents);
+            }
+            false
+        });
     }
 
     fn is_string(&self, id: Id) -> bool {
@@ -132,14 +132,11 @@ impl Reflower<'_, '_> {
                 .all(|c| is_guava_whitespace(c) || c == '+')
     }
 
-    fn reflow(&mut self, literal: Id, path: &[Id]) {
-        let root = path
-            .iter()
-            .rev()
-            .take_while(|id| self.is_concatenation(**id))
-            .last()
-            .copied()
-            .unwrap_or(literal);
+    fn reflow(&mut self, literal: Id, parents: &[Option<Id>]) {
+        let mut root = literal;
+        while let Some(parent) = parents[root.0 as usize].filter(|id| self.is_concatenation(*id)) {
+            root = parent;
+        }
         let operands = self.operands(root);
         let Some(at) = operands.iter().position(|id| *id == literal) else {
             return;

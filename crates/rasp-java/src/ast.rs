@@ -711,3 +711,18 @@ impl Data<'_> {
         }
     }
 }
+
+impl Ast<'_> {
+    pub fn walk(&self, root: Id, visit: &mut dyn FnMut(Id, Option<Id>) -> bool) {
+        let mut pending = vec![(root, None)];
+        while let Some((id, parent)) = pending.pop() {
+            if visit(id, parent) {
+                let first = pending.len();
+                self[id]
+                    .data
+                    .children(&mut |child| pending.push((child, Some(id))));
+                pending[first..].reverse();
+            }
+        }
+    }
+}

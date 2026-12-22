@@ -105,9 +105,7 @@ fn a_batched_kotlin_format_past_the_time_limit_skips_its_files() {
     assert!(started.elapsed() < Duration::from_secs(20), "{text}");
     for name in ["A", "B", "C"] {
         assert!(
-            text.contains(&format!(
-                "skipped: {name}.kt (slowjava timed out after 3s)"
-            )),
+            text.contains(&format!("skipped: {name}.kt (slowjava timed out after 3s)")),
             "{text}"
         );
     }

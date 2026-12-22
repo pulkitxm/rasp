@@ -1,4 +1,4 @@
-use rasp_java::{Options, Style, format};
+use rasp_java::{Options, Style, format, format_once};
 use std::path::{Path, PathBuf};
 
 fn fixtures() -> PathBuf {
@@ -85,13 +85,37 @@ fn every_prefix_of_a_file_formats_or_fails_cleanly() {
 }
 
 #[test]
-fn deeply_nested_code_does_not_overflow_the_stack() {
-    for (open, close) in [("(", ")"), ("f(", ")"), ("a ? b : ", ""), ("() -> ", "")] {
-        let source = format!(
-            "class A {{ Object x = {}1{}; }}",
-            open.repeat(5000),
-            close.repeat(5000)
-        );
-        drop(format(&source, &Options::default()));
+fn deep_and_long_code_does_not_overflow_the_stack() {
+    let nested = |(open, close): (&str, &str), depth: usize| {
+        let (open, close) = (open.repeat(depth), close.repeat(depth));
+        format!("class A {{ Object x = {open}1{close}; }}")
+    };
+    let long = |start: &str, link: &str| {
+        let links = link.repeat(4_000);
+        format!("class A {{ void f() {{ {start}{links}; }} }}")
+    };
+    let mut sources = vec![
+        long("x = 1", " + 1"),
+        long("x = \"a\"", " + \"a\""),
+        long("x = a", " && b || c"),
+        long("a()", ".b()"),
+        long("a", ".b"),
+        long("a", "[0]"),
+        long("if (a) b()", "; else if (a) b()"),
+    ];
+    for shape in [("(", ")"), ("f(", ")"), ("a ? b : ", ""), ("() -> ", "")] {
+        sources.extend([nested(shape, 60), nested(shape, 5_000)]);
     }
+    let worker = std::thread::Builder::new().stack_size(64 << 20);
+    let run = move || {
+        for source in sources {
+            let head: String = source.chars().take(60).collect();
+            if let Ok(once) = format_once(&source, &Options::default()) {
+                assert!(once.len() > source.len() / 2, "{head}");
+            } else {
+                assert!(source.len() < 100_000, "{head}");
+            }
+        }
+    };
+    worker.spawn(run).unwrap().join().unwrap();
 }

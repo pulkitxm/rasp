@@ -31,7 +31,7 @@ pub enum Style {
     Aosp,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Options {
     pub style: Style,
     pub sort_imports: bool,

@@ -37,3 +37,27 @@ rasp prints the following, which renders `<p>Read the<em>\n    docs\n  </em>toda
 ```
 
 Checked with `astro build` on Astro 7.4.14.
+
+## Java: the output is settled in one run
+
+google-java-format 2.0.0 changes its own output when run again on some files. It re-indents the continuation of a long string it split, and it re-wraps some comments and doc comments. rasp repeats the formatting in memory until nothing changes and writes that result, so `rasp fmt` then `rasp fmt --check` passes.
+
+With `style = "aosp"`, a long string argument is first split like this:
+
+```java
+        call(
+                "the first part of a string that is too long for one line and the rest of it, which"
+                    + " goes on",
+                1);
+```
+
+and the second run of google-java-format, like the first run of rasp, gives:
+
+```java
+        call(
+                "the first part of a string that is too long for one line and the rest of it, which"
+                        + " goes on",
+                1);
+```
+
+When the result never settles, rasp leaves the doc comments, then the long strings, of that file as they are, and formats the rest.
