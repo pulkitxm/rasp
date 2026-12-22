@@ -466,6 +466,7 @@ impl<'a, 's> Ends<'a, 's> {
         let file = self.file;
         match file.data(id) {
             Data::Labeled { .. }
+            | Data::Case { .. }
             | Data::Assert { .. }
             | Data::Block { .. }
             | Data::Synchronized { .. }
