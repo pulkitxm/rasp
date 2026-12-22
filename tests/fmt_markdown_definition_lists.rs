@@ -68,6 +68,39 @@ fn a_definition_moves_with_its_list_item_or_quote() {
 }
 
 #[test]
+fn a_definition_keeps_its_shape_wherever_it_stands() {
+    for (source, expected) in [
+        ("  term\n: def\n\n  second\n", "term\n: def\n\n  second\n"),
+        (
+            ">  term\n> : def\n>\n>   second\n",
+            "> term\n> : def\n>\n>   second\n",
+        ),
+        (
+            "-   term\n  : def\n\n    second\n",
+            "- term\n  : def\n\n    second\n",
+        ),
+        (
+            "- [ ] term\n  : def\n\n    second\n",
+            "- [ ] term\n  : def\n\n    second\n",
+        ),
+        (
+            "-\tterm\n\t: def\n\n\t\tcode\n",
+            "- term\n  : def\n\n      code\n",
+        ),
+        (
+            "term\n:\tdef\n\n\tsecond\n\n\t\tcode\n",
+            "term\n:\tdef\n\n\tsecond\n\n\t\tcode\n",
+        ),
+        (
+            "[^1]: a\n    : def\n\n      second\n\n    *b*\n\n    c\n    : def\n\n      third\n",
+            "[^1]:\n    a\n    : def\n\n      second\n\n    _b_\n\n    c\n    : def\n\n      third\n",
+        ),
+    ] {
+        assert_eq!(formatted(source), expected, "{source:?}");
+    }
+}
+
+#[test]
 fn a_list_directly_below_a_definition_stays() {
     for source in [
         "term\n: def\n  * a\n  * b\n",
