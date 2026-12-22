@@ -188,7 +188,15 @@ pub(super) fn background(lint: &mut Lint<'_, '_>, id: Id) {
         let after = rest.trim_start_matches([' ', '\t']);
         let ended = after.starts_with(';') && !after.starts_with(";;");
         let stop = tree.src.len() - if ended { after.len() - 1 } else { rest.len() };
-        let fix = vec![Edit::tail(stop, 0, "&", lint.mark(id))];
+        let next = tree.after(id);
+        let follows = matches!(tree.node(next), Node::Stmt(_))
+            && tree.parent(next) == tree.parent(id)
+            && !tree.text((start, tree.span(next).0)).contains('\n');
+        let fix = if follows {
+            vec![Edit::tail(stop, 0, "&", lint.mark(id))]
+        } else {
+            Vec::new()
+        };
         lint.fixable(
             2265,
             Severity::Error,

@@ -53,6 +53,10 @@ pub(crate) enum Dialect {
     Zsh,
 }
 
+pub(crate) fn parses(path: &Path, text: &str) -> bool {
+    Formatter::default().format(path, text, None).is_ok()
+}
+
 pub(crate) fn is_shell(name: &str) -> bool {
     let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);
     matches!(ext, "sh" | "bash" | "ksh" | "mksh" | "bats")
@@ -144,29 +148,6 @@ impl Configs {
     }
 }
 
-struct Offsets<'a> {
-    text: &'a str,
-    lines: Vec<usize>,
-}
-
-impl<'a> Offsets<'a> {
-    fn new(text: &'a str) -> Self {
-        let breaks = text.match_indices('\n').map(|(at, _)| at + 1);
-        Self {
-            text,
-            lines: std::iter::once(0).chain(breaks).collect(),
-        }
-    }
-
-    fn at(&self, line: usize, column: usize) -> usize {
-        let start = self.lines.get(line.saturating_sub(1));
-        let start = start.copied().unwrap_or(self.text.len());
-        let rest = self.text.get(start..).unwrap_or_default();
-        let inside = rest.char_indices().nth(column.saturating_sub(1));
-        start + inside.map_or(rest.len(), |(at, _)| at)
-    }
-}
-
 fn read(path: &Path) -> Option<String> {
     let bytes = path.is_file().then(|| std::fs::read(path).ok()).flatten()?;
     Some(rasp_shell::decode(&bytes).into_owned())
@@ -192,7 +173,6 @@ fn check(
     };
     let findings = rasp_shell::lint(Path::new(&script.rel), &text, options)?;
     let fixable = std::str::from_utf8(&script.bytes).is_ok();
-    let offsets = Offsets::new(&text);
     Ok(findings
         .into_iter()
         .map(|finding| {
@@ -200,19 +180,17 @@ fn check(
                 Some((path, _)) if finding.in_config => crate::engine::relative(root, path),
                 _ => script.rel.clone(),
             };
-            found(path, finding, fixable.then_some(&offsets))
+            found(path, finding, fixable)
         })
         .collect())
 }
 
-fn found(path: String, finding: Finding, offsets: Option<&Offsets<'_>>) -> Found {
-    let fixes = offsets.map_or_else(Vec::new, |offsets| {
-        let edits = finding.fix.iter().map(|edit| Fix {
-            start: offsets.at(edit.line, edit.column),
-            end: offsets.at(edit.end_line, edit.end_column),
-            replacement: edit.text.to_owned(),
-        });
-        edits.collect()
+fn found(path: String, finding: Finding, fixable: bool) -> Found {
+    let edits = finding.fix.iter().filter(|_| fixable);
+    let fixes = edits.map(|edit| Fix {
+        start: edit.start,
+        end: edit.end,
+        replacement: edit.text.to_owned(),
     });
     Found {
         rule: format!("{LINTER}/SC{}", finding.code),
@@ -226,7 +204,7 @@ fn found(path: String, finding: Finding, offsets: Option<&Offsets<'_>>) -> Found
         end_line: finding.end_line,
         end_column: finding.end_column,
         message: finding.message,
-        fixes,
+        fixes: fixes.collect(),
     }
 }
 

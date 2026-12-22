@@ -304,6 +304,32 @@ pub(super) fn stmt_span(tree: &Tree<'_>, id: Id) -> (usize, usize) {
     (start, start + shown.trim_end_matches('\r').len())
 }
 
+fn dollar_form(tree: &Tree<'_>, id: Id) -> Option<&'static str> {
+    let (start, stop) = tree.span(id);
+    let inside = tree.text((start + 1, stop - 1));
+    let quoted = tree.parent(id).is_some_and(|id| {
+        matches!(tree.node(id), Node::Part(WordPart::Double(_)))
+            || tree
+                .parent(id)
+                .is_some_and(|id| matches!(tree.node(id), Node::Heredoc(_)))
+    });
+    let mut escaped = false;
+    let changes = inside.chars().any(|c| {
+        let special = matches!(c, '$' | '`' | '\\') || (quoted && c == '"');
+        let found = escaped && special;
+        escaped = !escaped && c == '\\';
+        found
+    });
+    let ends_in_comment = tree
+        .within(id)
+        .any(|id| matches!(tree.node(id), Node::Comment(_)) && tree.span(id).1 + 1 >= stop);
+    let nested = tree.in_backquotes(start) && tree.escapes_before(start) > 0;
+    if nested || changes || ends_in_comment {
+        return None;
+    }
+    Some(if inside.starts_with('(') { "$( " } else { "$(" })
+}
+
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
     let tree = lint.tree;
     super::feed::check(lint);
@@ -322,10 +348,12 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             {
                 let (start, stop) = tree.span(id);
                 let depth = lint.depth(id);
-                let fix = vec![
-                    Edit::head(start, 1, "$(", depth),
-                    Edit::tail(stop, 1, ")", depth),
-                ];
+                let fix = dollar_form(tree, id).map_or_else(Vec::new, |opening| {
+                    vec![
+                        Edit::head(start, 1, opening, depth),
+                        Edit::tail(stop, 1, ")", depth),
+                    ]
+                });
                 lint.fixable(
                     2006,
                     Severity::Style,

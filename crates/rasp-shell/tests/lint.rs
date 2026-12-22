@@ -221,3 +221,52 @@ fn long_lists_and_deep_nesting_take_linear_time() {
         assert!(started.elapsed().as_secs() < 30, "{start}");
     }
 }
+
+#[test]
+fn fixes_that_would_break_the_script_are_left_out() {
+    let fixes = |script: &str, code: u16| -> Vec<usize> {
+        lint(Path::new("a.bash"), script, LintOptions::default())
+            .unwrap()
+            .iter()
+            .filter(|found| found.code == code)
+            .map(|found| found.fix.len())
+            .collect()
+    };
+    assert_eq!(fixes("echo `ls # all`\n", 2006), [0]);
+    assert_eq!(fixes("echo `ls\n# all`\n", 2006), [0]);
+    assert_eq!(fixes("echo `ls # all\n`\n", 2006), [2]);
+    assert_eq!(fixes("echo `ls '#'`\n", 2006), [2]);
+    assert_eq!(fixes("while a; do [ b ] & done\n", 2265), [0]);
+    assert_eq!(fixes("( [ b ] & )\n", 2265), [0]);
+    assert_eq!(fixes("[ b ] &\nc\n", 2265), [0]);
+    assert_eq!(fixes("[ b ] &\n", 2265), [0]);
+    assert_eq!(fixes("[ b ] & c\n", 2265), [1]);
+}
+
+fn fixed(script: &str) -> String {
+    let found = lint(Path::new("a.bash"), script, LintOptions::default()).unwrap();
+    let mut fixes: Vec<_> = found.iter().flat_map(|found| &found.fix).collect();
+    fixes.sort_by_key(|fix| std::cmp::Reverse((fix.start, fix.end)));
+    let mut text = script.to_owned();
+    for fix in fixes {
+        text.replace_range(fix.start..fix.end, fix.text);
+    }
+    text
+}
+
+#[test]
+fn fixes_in_backquotes_keep_the_meaning() {
+    for (script, want) in [
+        ("a `b`\n", "a $(b)\n"),
+        ("x=`(a; b); c`\n", "x=$( (a; b); c)\n"),
+        ("x=`echo \\$y`\n", "x=`echo \"\\$y\"`\n"),
+        ("x=`echo \\\\\\\\a $y`\n", "x=`echo \\\\\\\\a \"$y\"`\n"),
+        ("x=`a \\`b $y\\``\n", "x=`a \\`b \"$y\"\\``\n"),
+        ("x=`a \\\n  $y`\n", "x=$(a \\\n  \"$y\")\n"),
+        ("x=`a \"\\n\"`\n", "x=$(a \"\\n\")\n"),
+        ("x=\"`a \\\"b\\\"`\"\n", "x=\"`a \\\"b\\\"`\"\n"),
+        ("x=`a \\\"b\\\"`\n", "x=$(a \\\"b\\\")\n"),
+    ] {
+        assert_eq!(fixed(script), want, "{script}");
+    }
+}
