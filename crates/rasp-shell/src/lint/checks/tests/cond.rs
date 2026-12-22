@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use crate::ast::{BinaryTest, CallExpr, Command, Redirect, TestExpr, Word, WordPart};
 use crate::lexer::is_number;
 use crate::lint::tree::{Id, Tree};
@@ -560,45 +558,4 @@ pub(super) const fn only_part(word: &Word) -> Option<&WordPart> {
         [part] => Some(part),
         _ => None,
     }
-}
-
-pub(super) fn split_tests(tree: &Tree<'_>) -> HashSet<Id> {
-    let mut found = HashSet::new();
-    let mut open: Vec<Id> = Vec::new();
-    let mut last = 0;
-    for id in 0..tree.len() {
-        if !matches!(tree.node(id), Node::Command(Command::Call(_))) {
-            continue;
-        }
-        let mut words = tree.words(id).map(|(id, _)| source(tree, id));
-        let first = words.next();
-        let closed = matches!(words.last().or(first), Some("]" | "]]"));
-        let (start, stop) = tree.span(id);
-        if !open.is_empty() && start < last {
-            continue;
-        }
-        if first.is_some_and(|text| text.starts_with('[')) {
-            open.clear();
-            if !closed {
-                open.push(id);
-            }
-        } else if !open.is_empty() {
-            let between = tree.src.get(last..start).unwrap_or_default();
-            let joined = matches!(
-                between.trim_matches(|c: char| c.is_whitespace() || c == '('),
-                "&&" | "||"
-            );
-            open.push(id);
-            if first == Some("]") && between.trim().is_empty() {
-                _ = found.insert(id);
-                open.clear();
-            } else if !joined {
-                open.clear();
-            } else if closed {
-                found.extend(std::mem::take(&mut open).into_iter().skip(1));
-            }
-        }
-        last = stop;
-    }
-    found
 }

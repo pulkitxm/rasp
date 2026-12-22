@@ -1,6 +1,7 @@
 use super::command::SWALLOWED;
 use super::word::{Word, ends_word};
 use super::{Reader, Res, is_name, is_name_start, is_space};
+use crate::lexer::MASK;
 
 const COMMANDS: [&str; 168] = [
     "admin",
@@ -423,12 +424,17 @@ impl Reader {
     }
 
     fn parentheses(&mut self, double: bool, escaped: bool) -> Res<()> {
+        let open = self.at;
+        let bare = !escaped && !double;
         self.bracket(double, escaped);
-        if !self.test_space(double)? && !double {
+        let mut apart = self.test_space(double)?;
+        if !apart && !double {
             self.note_at(1035, self.at);
         }
         self.alternatives(double)?;
         self.space_after_operand(double)?;
+        apart &= self.char_at(self.at - 1).is_some_and(is_space);
+        let close = self.at;
         let escaped = self.sees("\\)");
         if !escaped && self.peek() != Some(')') {
             return Err(self.fail());
@@ -439,16 +445,18 @@ impl Reader {
         if self.at == after && !double {
             self.note_at(1035, self.at);
         }
+        if bare && !escaped {
+            let fill = if apart { MASK } else { ' ' };
+            self.fill(open, open + 1, fill);
+            self.fill(close, close + 1, fill);
+        }
         Ok(())
     }
 
     fn bracket(&mut self, double: bool, escaped: bool) {
         match (double, escaped) {
             (true, true) => self.note_at(1029, self.at),
-            (false, false) => {
-                self.note_at(1028, self.at);
-                self.plain_parentheses(self.at);
-            }
+            (false, false) => self.note_at(1028, self.at),
             _ => {}
         }
         self.at += if escaped { 2 } else { 1 };

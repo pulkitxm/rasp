@@ -1046,3 +1046,33 @@ echo a; while b "$?"; do echo; x=1; echo; done
 2320 5:18-5:20 warning
 2320 6:18-6:20 warning
 2320 7:18-7:20 warning
+=== values that keep a repeated status|case.sh|2320
+#!/bin/bash
+f1() {
+  x=1
+  echo a
+  for c in a; do d "$?"; x=1; done
+}
+f2() {
+  y=$b
+  echo a
+  for c in a; do d "$?"; y=$c; done
+}
+f3() {
+  z=a
+  echo a
+  for c in a; do d "$?"; z=b; done
+}
+f4() {
+  echo a
+  for c in a; do d "$?"; read -r w; done
+}
+f5() {
+  let v=1
+  echo a
+  for c in a; do d "$?"; let v=2; done
+}
+---
+2320 5:21-5:23 warning
+2320 10:21-10:23 warning
+2320 24:21-24:23 warning
