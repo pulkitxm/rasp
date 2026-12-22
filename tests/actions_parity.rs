@@ -209,14 +209,16 @@ fn problems_of_a_local_action_are_reported_where_a_workflow_first_uses_it() {
         "name: Plan\ninputs:\n  to:\n    description: Where\n    required: true\nruns:\n  using: composite\n  steps:\n    - run: ls\n      shell: bash\n",
     );
     write(".github/workflows/called.yml", "on: [workflow_call\n");
-    let mut text = String::from("on: push\njobs:\n");
-    for job in ["a", "b", "c", "d", "e", "f"] {
-        text.push_str(&format!(
-            "  {job}:\n    runs-on: ubuntu-latest\n    steps:\n      # - uses: ./.github/actions/plan\n      - name: Plan\n        uses: ./.github/actions/plan\n        with:\n          to: x\n  call-{job}:\n    uses: ./.github/workflows/called.yml\n"
-        ));
-    }
-    text.push_str(
-        "  last:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./.github/actions/plan\n",
+    let jobs: Vec<String> = ["a", "b", "c", "d", "e", "f"]
+        .map(|job| {
+            format!(
+                "  {job}:\n    runs-on: ubuntu-latest\n    steps:\n      # - uses: ./.github/actions/plan\n      - name: Plan\n        uses: ./.github/actions/plan\n        with:\n          to: x\n  call-{job}:\n    uses: ./.github/workflows/called.yml\n"
+            )
+        })
+        .to_vec();
+    let text = format!(
+        "on: push\njobs:\n{}  last:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./.github/actions/plan\n",
+        jobs.concat()
     );
     write(".github/workflows/local.yml", &text);
     for _ in 0..6 {
