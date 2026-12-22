@@ -262,6 +262,14 @@ People run SwiftLint in the folder that holds their `.swiftlint.yml`, and rasp r
 
 Two patterns differ as well. `included: ["Sources/.*"]` lints the whole project in SwiftLint, because `.*` also matches `..`; in rasp it names the hidden entries of `Sources`. A remote `parent_config` or `child_config` is an error in rasp, because `rasp lint` does not download configurations.
 
+## Swift: a `.swiftlint.yml` that cannot be read
+
+When a configuration contradicts itself (`only_rules` next to `disabled_rules` or `opt_in_rules`, one rule under two names, a cycle of files), rasp does what SwiftLint does: it says so and lints with the default configuration. When a file cannot be read at all, SwiftLint uses the default configuration too, or crashes: invalid YAML, a remote file that cannot be loaded, `strict` together with `lenient`. rasp then lints no Swift file, says why and reports the run as incomplete, because the default configuration would also report the folders and rules that the file turns off.
+
+## Swift: projects with `.swiftformat`
+
+`.swiftformat` belongs to SwiftFormat, another formatter with other rules, which nobody has ported. rasp leaves the Swift files of such a project alone and says so once, unless it also has a `.swift-format`. rasp does not translate the options, because most of them have no counterpart in swift-format and the result would be a third style.
+
 ## Swift: where swift-format changes code or loses comments
 
 swift-format 6.4.4 also deletes some comments, breaks some code and needs a second run in some files. rasp keeps the comments and the code, and writes the text that further runs of swift-format settle on. When it cannot, it leaves the file as it is and says so. [PARITY.md](crates/rasp-swift/PARITY.md) lists every known case with an example, and does the same for the findings and fixes of SwiftLint 0.65.1.

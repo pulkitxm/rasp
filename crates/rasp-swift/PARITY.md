@@ -487,8 +487,10 @@ None of these occur in the files compared above.
 - `sorted_enum_cases` and `sorted_imports` may order names with characters outside ASCII in another way.
 - A quoted `"yes"` or `"no"` counts as a boolean option; SwiftLint rejects it and uses the default options of the rule.
 - In `included`, `?` and `[!x]` match a letter outside ASCII; SwiftLint reads bytes on Linux and does not.
+- In a chain of calls on a key path, `multiline_function_chains` may see one call more or less.
+- `match_kinds` sees names and numbers inside a bare `/regex/` where SourceKit sees nothing or keywords, and the code of an inactive `#if` like any other code.
 - A negative limit, such as `warning: -1`, gives a warning and the default options; SwiftLint accepts it.
 
 ## Next
 
-Nothing is open in this lane. `tests/swift_parity.rs` compares `rasp fmt` and `rasp lint` with both official binaries on every documented example of every rule.
+`tests/configurations.rs` holds 92 small projects with their configuration files and what SwiftLint reports for them. `tests/swift_parity.rs` compares `rasp fmt` and `rasp lint` with both official binaries on every documented example of every rule.
