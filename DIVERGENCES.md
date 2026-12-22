@@ -604,14 +604,7 @@ rasp formats none of these files.
 
 ## Spelling: encrypted files are left alone
 
-typos 1.53.0 checks every text file, also `config/credentials.yml.enc` of a Rails app. The encrypted text can hold letters that look like a typo, and a corrected letter makes the file unreadable for good:
-
-```text
-9bXRGH1i62vV5--nd2SQOwByQwEIML
-
-# typos --write-changes
-9bXRGH1i62vV5--and2SQOwByQwEIML
-```
+typos 1.53.0 checks every text file, also `config/credentials.yml.enc` of a Rails app. The encrypted text can hold letters that look like a typo, and a corrected letter makes the file unreadable for good. For example, `typos --write-changes` puts an `a` in front of the letters `n` and `d` when they stand alone between two signs, because it reads them as the word `and`.
 
 `rasp spell` and `rasp check` do not read files that end in `.enc`, `.encrypted`, `.gpg`, `.pgp` or `.age`.
 
@@ -778,3 +771,27 @@ rm -f "$files"
 ```
 
 `lint --fix` applies two fixes. `` `date` `` becomes `$(date)` (SC2006) when the command between the backticks holds no backslash, no `#` and no `case` and does not start with a parenthesis: ``"`basename \"$name\"`"`` and `"$(basename \"$name\")"` are different commands. `$name` becomes `${name}` (SC2250) when the project turns that rule on.
+
+## Markdown: the label of a link stays as written
+
+A reference such as `[a\_b]` finds its definition by the label as it is written, with its backslashes. Prettier 3.10.3 removes the backslash from the definition but not from the text, and doubles a backslash that escapes nothing, so the link is gone from the page.
+
+With the source:
+
+```md
+See [a\_b] and [c\d].
+
+[a\_b]: /b
+[c\d]: /d
+```
+
+Prettier prints:
+
+```text
+See [a\_b] and [c\d].
+
+[a_b]: /b
+[c\\d]: /d
+```
+
+rasp prints the source.
