@@ -2,7 +2,7 @@ use std::io::{stdin, stdout};
 use std::path::Path;
 
 use rasp_swift::lint::config::Configuration;
-use rasp_swift::lint::config_file::{PathFilter, load, nested_config_path, root_configuration};
+use rasp_swift::lint::project::Project;
 use rasp_swift::lint::{fix, lint};
 
 const STACK_SIZE: usize = 64 << 20;
@@ -43,21 +43,14 @@ fn run() -> Result<(), String> {
 }
 
 fn lint_directory(root: &Path) -> Result<(), String> {
-    let base = root_configuration(root)?;
-    let filter = PathFilter::new(&base)?;
+    let project = Project::open(root)?;
     let mut out = std::io::BufWriter::new(stdout().lock());
     for path in stdin().lines() {
         let path = path.map_err(|error| error.to_string())?;
-        if !filter.accepts(Path::new(&path)) {
-            continue;
+        if let Some(config) = project.configuration(Path::new(&path))? {
+            report(&mut out, &root.join(path).to_string_lossy(), &config, false)
+                .map_err(|error| error.to_string())?;
         }
-        let path = root.join(path);
-        let config = match nested_config_path(root, path.parent().unwrap_or(root)) {
-            Some(nested) => base.merged_with(load(&nested)?),
-            None => base.clone(),
-        };
-        report(&mut out, &path.to_string_lossy(), &config, false)
-            .map_err(|error| error.to_string())?;
     }
     Ok(())
 }

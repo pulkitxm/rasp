@@ -18,14 +18,14 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
             match newlines(*piece) {
                 Some(count) => gap.push(position..end, count, limit),
                 None if !piece.is_space_or_tab() => {
-                    gap.close(limit, report);
+                    gap.close(file, limit, report);
                     gap = Gap::new(false);
                 }
                 None => {}
             }
             position = end;
         }
-        gap.close(limit, report);
+        gap.close(file, limit, report);
     }
 }
 
@@ -73,7 +73,7 @@ impl Gap {
         self.end = range.end;
     }
 
-    fn close(&self, limit: usize, report: &mut Report<'_, '_>) {
+    fn close(&self, file: &File<'_>, limit: usize, report: &mut Report<'_, '_>) {
         let empty_lines = if self.is_at_start {
             self.newlines
         } else {
@@ -87,6 +87,10 @@ impl Gap {
         let Some(position) = position else {
             return;
         };
+        if position == file.source.len() {
+            report.line(1, reason(limit, empty_lines));
+            return;
+        }
         report.at(position, reason(limit, empty_lines));
         if let (Some(allowed_end), Some(_)) = (self.allowed_end, self.first_excess) {
             report.edit(position, allowed_end..self.end, "");
@@ -115,6 +119,18 @@ mod tests {
             "Limit vertical whitespace to a single empty line; currently 3"
         );
         assert_eq!(fixed("vertical_whitespace", "", source), "\n  \nlet a\n");
+    }
+
+    #[test]
+    fn a_file_of_two_empty_lines_is_reported_as_a_whole() {
+        for source in ["\n\n", "   \n\n"] {
+            assert_eq!(
+                positions("vertical_whitespace", "", source),
+                [(1, None)],
+                "{source:?}"
+            );
+            assert_eq!(fixed("vertical_whitespace", "", source), source);
+        }
     }
 
     #[test]

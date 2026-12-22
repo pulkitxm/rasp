@@ -17,7 +17,7 @@ pub fn check_same_code(expected: Raw<'_>, actual: Raw<'_>) -> Result<(), String>
     Ok(())
 }
 
-fn first_difference<T: PartialEq + std::fmt::Debug>(
+fn first_difference<T: PartialEq + std::fmt::Display>(
     expected: &[T],
     actual: &[T],
 ) -> Option<(String, String)> {
@@ -26,7 +26,7 @@ fn first_difference<T: PartialEq + std::fmt::Debug>(
     let describe = |items: &[T]| {
         items
             .get(index)
-            .map_or_else(|| "nothing".to_owned(), |item| format!("{item:?}"))
+            .map_or_else(|| "nothing".to_owned(), |item| format!("`{item}`"))
     };
     Some((describe(expected), describe(actual)))
 }
@@ -36,6 +36,12 @@ struct CodeToken<'a> {
     text: &'a str,
     operator_kind: Option<TokenKind>,
     starts_item: bool,
+}
+
+impl std::fmt::Display for CodeToken<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.text)
+    }
 }
 
 #[derive(Default)]

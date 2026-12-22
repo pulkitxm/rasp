@@ -16,6 +16,7 @@ mod marked;
 pub mod names;
 pub mod options;
 pub mod patterns;
+pub mod project;
 pub mod report;
 pub mod rules;
 pub mod scopes;
