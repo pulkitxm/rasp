@@ -27,6 +27,9 @@ impl Checker<'_, '_> {
         }
         if let Some(close) = close {
             self.exact_first(close, levels);
+            if !self.is_first(close) {
+                return levels.plus(STEP);
+            }
         }
         levels.body()
     }
@@ -36,6 +39,19 @@ impl Checker<'_, '_> {
         let close = self.right_brace(id);
         let inner = self.braces(open, close, levels);
         self.block_children(id, open, close, &inner, false);
+    }
+
+    fn try_block(&mut self, id: Id, levels: &Levels) {
+        let Data::Block { statements, .. } = self.file.data(id) else {
+            return;
+        };
+        let open = self.start(id);
+        let close = self.right_brace(id);
+        let inner = self.braces(open, close, levels);
+        self.children_start(statements, &inner, Some(self.line(open)), false);
+        for id in statements {
+            self.tasks.push(Task::Statement(*id, inner.clone()));
+        }
     }
 
     pub fn braced_block(&mut self, id: Id, levels: &Levels) {
@@ -56,30 +72,64 @@ impl Checker<'_, '_> {
         let Data::Block { statements, .. } = self.file.data(id) else {
             return;
         };
-        let checked = close.is_none_or(|close| self.line(close) != self.line(open));
-        let mut line = None;
+        if close.is_none_or(|close| self.line(close) != self.line(open)) {
+            self.children_start(statements, levels, None, braced);
+        }
         for id in statements {
             if braced && let Data::Block { .. } = self.file.data(*id) {
-                line = Some(self.line(self.start(*id)));
                 self.block(*id, levels);
-                continue;
+            } else {
+                self.tasks.push(Task::Statement(*id, levels.clone()));
             }
+        }
+    }
+
+    fn children_start(
+        &mut self,
+        statements: &[Id],
+        levels: &Levels,
+        mut line: Option<usize>,
+        braced: bool,
+    ) {
+        let mut simple = line;
+        for id in statements {
             let start = self.start(*id);
-            let here = self.line(start);
-            if checked && line != Some(here) {
+            let here = Some(self.line(start));
+            if self.is_plain(*id) {
+                if simple != here {
+                    self.exact(start, levels);
+                }
+                simple = here;
+            }
+        }
+        for id in statements {
+            let here = Some(self.line(self.start(*id)));
+            let block = braced && matches!(self.file.data(*id), Data::Block { .. });
+            if line != here && !block && !self.is_plain(*id) {
                 self.statement_start(*id, levels);
             }
-            line = Some(here);
-            self.tasks.push(Task::Statement(*id, levels.clone()));
+            line = here;
+        }
+    }
+
+    fn is_plain(&self, id: Id) -> bool {
+        match self.file.data(id) {
+            Data::Assert { .. } | Data::EmptyStatement => false,
+            Data::Variable(_) | Data::Yield { .. } => true,
+            _ => self.is_simple(id),
         }
     }
 
     fn statement_start(&mut self, id: Id, levels: &Levels) {
         match self.file.data(id) {
             Data::Assert { .. } | Data::EmptyStatement => {}
-            Data::Labeled { .. } => {
+            Data::Labeled { body, .. } => {
                 let label = levels.clone().with(levels.min() - STEP);
                 self.exact(self.start(id), &label);
+                if !self.is_first(self.start(*body)) {
+                    let inner = levels.clone().union(&levels.plus(STEP));
+                    self.exact(self.start(*body), &inner);
+                }
             }
             Data::Class(class) => {
                 let start = self.start(id);
@@ -111,7 +161,7 @@ impl Checker<'_, '_> {
             let wrap = if self.is_first(start) { WRAP } else { 0 };
             self.simple(id, &inner, inner.min() + wrap);
         } else {
-            let inner = levels.body();
+            let inner = levels.plus(STEP);
             self.exact_first(self.start(id), &inner);
             self.tasks.push(Task::Statement(id, inner));
         }
@@ -240,10 +290,10 @@ impl Checker<'_, '_> {
                 if let Some(close) = close {
                     self.exact_first(close, levels);
                 }
-                let inner = if levels.is_open() {
+                let inner = if levels.is_open() && self.is_first(start) {
                     Levels::one(self.column(start) + STEP).with(levels.min() + STEP)
                 } else {
-                    levels.plus(STEP)
+                    levels.body()
                 };
                 self.block_children(id, start, close, &inner, false);
             }
@@ -297,13 +347,16 @@ impl Checker<'_, '_> {
             }
             Data::Labeled { body, .. } => {
                 let inner = levels.clone().union(&levels.plus(STEP));
+                let at = self.start(*body);
+                if !self.is_first(at) {
+                    self.exact(at, &inner);
+                }
                 if let Data::Block { .. } = self.file.data(*body) {
-                    if !self.is_first(self.start(*body)) {
-                        self.exact(self.start(*body), &inner);
-                    }
                     self.block(*body, &inner);
                 } else {
-                    self.statement_start(*body, &inner);
+                    if self.is_first(at) {
+                        self.statement_start(*body, &inner);
+                    }
                     self.tasks.push(Task::Statement(*body, inner));
                 }
             }
@@ -321,18 +374,18 @@ impl Checker<'_, '_> {
                 for id in resources {
                     self.resource(*id, levels);
                 }
-                self.block(*block, levels);
+                self.try_block(*block, levels);
                 for id in catches {
                     self.exact_first(self.start(*id), levels);
                     if let Data::Catch { param, block } = self.file.data(*id) {
                         self.catch_header(self.start(*id), *param, *block, levels);
-                        self.block(*block, levels);
+                        self.try_block(*block, levels);
                     }
                 }
                 if let Some(finally) = finally {
                     let from = catches.last().map_or(self.end(*block), |id| self.end(*id));
                     self.keyword(from, self.start(*finally), Keyword::Finally, levels);
-                    self.block(*finally, levels);
+                    self.try_block(*finally, levels);
                 }
             }
             Data::Return { expr: Some(expr) } | Data::Throw { expr } | Data::Yield { expr } => {
@@ -383,6 +436,7 @@ impl Checker<'_, '_> {
             let at = self.start(*first);
             if let Data::Variable(_) = self.file.data(*first) {
                 self.exact_first(at, &inner);
+                self.loop_type(*first);
                 continue;
             }
             let own = self.line(at) != self.line(start);
@@ -401,12 +455,28 @@ impl Checker<'_, '_> {
         let inner = levels.plus(STEP);
         self.header(start, &[variable, expr], body, levels);
         self.exact_first(self.start(variable), &inner);
+        self.loop_type(variable);
         let own = self.is_first(self.start(variable));
         let level = inner.min() + if own { WRAP } else { 0 };
         if let Some(colon) = self.file.previous(self.start(expr)) {
             self.at_least(colon.start, level);
         }
         self.nominal(expr, level);
+    }
+
+    fn loop_type(&mut self, id: Id) {
+        let start = self.start(id);
+        let Data::Variable(variable) = self.file.data(id) else {
+            return;
+        };
+        let Some(ty) = variable.ty.filter(|ty| self.start(*ty) == start) else {
+            return;
+        };
+        let level = self.column(start);
+        let tokens = self.first_tokens(start, self.end(ty));
+        if let Some(token) = tokens.iter().min_by_key(|token| self.column(token.start)) {
+            self.at_least(token.start, level);
+        }
     }
 
     fn resource(&mut self, id: Id, levels: &Levels) {
@@ -419,14 +489,17 @@ impl Checker<'_, '_> {
             _ => self.first_tokens(start, end),
         };
         self.wrapped_tokens(self.line_column(start), &tokens, &skip, WRAP);
-        let parent = self.parent(start, levels);
+        let parent = Rc::new(Parent {
+            same: levels.plus(STEP),
+            ..self.parent(start, levels).as_ref().clone()
+        });
         self.nested(id, &parent, Place::Plain);
     }
 
     pub fn switch(&mut self, id: Id, selector: Id, cases: &[Id], levels: &Levels) {
         let start = self.start(id);
         self.condition(start, selector, levels, Condition::Flat);
-        let close = self.right_brace(id);
+        let close = self.right_brace(id).filter(|_| !self.is_called(id));
         let mut inner = levels.plus(STEP);
         if let Some(open) = self.file.next(self.end(selector))
             && open.kind == TokenKind::LeftBrace
@@ -542,24 +615,24 @@ impl Checker<'_, '_> {
         let loose = statements
             .first()
             .is_some_and(|first| self.line(self.start(*first)) == group);
-        let mut line = Some(group);
+        if loose {
+            let rest: Vec<Id> = statements
+                .iter()
+                .copied()
+                .filter(|id| !self.is_simple(*id))
+                .collect();
+            self.children_start(&rest, &inner, Some(group), true);
+        } else {
+            self.children_start(statements, &inner, Some(group), true);
+        }
         for id in statements {
-            let start = self.start(*id);
-            let here = self.line(start);
-            let checked = line != Some(here);
-            line = Some(here);
             if let Data::Block { .. } = self.file.data(*id) {
                 self.block(*id, levels);
-                continue;
-            }
-            if loose && self.is_simple(*id) {
+            } else if loose && self.is_simple(*id) {
                 self.loose(*id, &inner);
-                continue;
+            } else {
+                self.tasks.push(Task::Statement(*id, inner.clone()));
             }
-            if checked {
-                self.statement_start(*id, &inner);
-            }
-            self.tasks.push(Task::Statement(*id, inner.clone()));
         }
     }
 

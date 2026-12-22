@@ -6,6 +6,8 @@ use super::source::variable_node;
 use crate::ast::{BinaryOp, Data, Id, LiteralKind, UnaryOp};
 use crate::literal::{string_value, text_block_value};
 
+const MOST_TEXT: usize = 32 << 20;
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Constant {
     Bool(bool),
@@ -46,13 +48,11 @@ fn java_number(value: f64, digits: &str) -> String {
         let rest = if rest.is_empty() { "0" } else { rest };
         return format!("{sign}{first}.{rest}E{exponent}");
     }
-    let Ok(whole) = usize::try_from(exponent + 1) else {
-        return sign.to_owned();
-    };
     if exponent < 0 {
         let zeros = "0".repeat(usize::try_from(-exponent - 1).unwrap_or(0));
         return format!("{sign}0.{zeros}{mantissa}");
     }
+    let whole = usize::try_from(exponent + 1).unwrap_or(1);
     let padded = format!("{mantissa:0<whole$}");
     let (left, right) = padded.split_at(whole);
     let right = if right.is_empty() { "0" } else { right };
@@ -375,6 +375,15 @@ impl<'s> Engine<'_, 's> {
         self.fold_one(node)
     }
 
+    fn spend_text(&mut self, left: &Constant, right: &Constant) -> Option<()> {
+        let length = |value: &Constant| match value {
+            Constant::Text(text) => text.len(),
+            _ => 0,
+        };
+        self.joined_text += length(left) + length(right);
+        (self.joined_text <= MOST_TEXT).then_some(())
+    }
+
     fn fold_one(&mut self, node: Id) -> Option<Folded> {
         if let Some(known) = self.constants.get(&node) {
             return known.clone();
@@ -429,6 +438,7 @@ impl<'s> Engine<'_, 's> {
             Data::Binary { op, left, right } => {
                 let left = self.fold(*left)?;
                 let right = self.fold(*right)?;
+                self.spend_text(&left.value, &right.value)?;
                 Some(Folded {
                     value: left.value.binary(*op, &right.value)?,
                     is_constant: left.is_constant && right.is_constant,
