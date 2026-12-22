@@ -514,8 +514,6 @@ pub(crate) struct Settings {
     pub(crate) config: String,
 }
 
-const JVM_BYTES: u64 = 2300 * 1024 * 1024;
-
 pub(crate) fn settings(root: &Path, options: &JavaLint) -> Settings {
     let engine = options.engine;
     let config = options.config.clone();
@@ -557,8 +555,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
         })
         .collect();
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    let jobs = super::memory_jobs(cores, super::memory(), JVM_BYTES);
-    let runs = super::run_bounded(chunks, jobs, |sources| match settings.engine {
+    let runs = super::run_bounded(chunks, cores, |sources| match settings.engine {
         Engine::Checkstyle => checkstyle(root, &sources, &settings.config),
         Engine::Pmd => pmd(root, &sources, &settings.config),
     });
