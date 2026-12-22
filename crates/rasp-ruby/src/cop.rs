@@ -280,10 +280,7 @@ impl<'a> Cx<'a> {
             return false;
         }
         let (line, last_line) = (range.line(), range.last_line());
-        let enabled = self.options.ignore_disable_comments
-            || self
-                .comment_config
-                .is_enabled_at(self.def.name, line, last_line);
+        let enabled = self.is_enabled_at(range);
         let mut status = if enabled {
             Status::Unsupported
         } else {
@@ -330,6 +327,14 @@ impl<'a> Cx<'a> {
             status,
         });
         true
+    }
+
+    #[must_use]
+    pub fn is_enabled_at(&self, range: Range<'a>) -> bool {
+        self.options.ignore_disable_comments
+            || self
+                .comment_config
+                .is_enabled_at(self.def.name, range.line(), range.last_line())
     }
 
     fn is_correction_offered(&self) -> bool {
