@@ -79,7 +79,9 @@ impl<'a> Printer<'a> {
             }
         };
         let buffer = CodeBuffer::with_capacity_and_indent(capacity, indent_char, indent_width);
-        Self { options, state: PrinterState::new(buffer, sorted_tailwind_classes) }
+        let mut state = PrinterState::new(buffer, sorted_tailwind_classes);
+        state.line_width = options.start_column as usize;
+        Self { options, state }
     }
 
     /// Prints the passed in element as well as all its content
@@ -122,7 +124,7 @@ impl<'a> Printer<'a> {
         let args = stack.top();
         match element {
             FormatElement::Space => {
-                if self.state.line_width > 0 {
+                if !self.line_is_empty() {
                     self.state.pending_space = true;
                 }
             }
@@ -151,7 +153,7 @@ impl<'a> Printer<'a> {
                     let count = count.get();
                     // A blank line is left behind from the start of a line always,
                     // mid-line only when a break remains after the line-ending one.
-                    let leaves_blank = count > 1 || self.state.line_width == 0;
+                    let leaves_blank = count > 1 || self.line_is_empty();
                     let indention = indent_stack.indention();
                     for _ in 0..count {
                         self.print_line_break(indention);
@@ -172,7 +174,7 @@ impl<'a> Printer<'a> {
                 // the pending space/indent mechanisms never materialize at a line end,
                 // and Text/Token content is the emitter's responsibility to keep trimmed.
                 let indention = indent_stack.indention();
-                if self.state.line_width > 0 {
+                if !self.line_is_empty() {
                     self.print_line_break(indention);
                     self.state.has_empty_line = false;
                 }
@@ -326,7 +328,7 @@ impl<'a> Printer<'a> {
                 indent_stack.end_host_part();
                 // A line the part broke and left empty continues in the child (a part that printed nothing broke none)
                 let start = self.state.host_part_starts.pop();
-                if self.state.line_width == 0 && start != Some(self.state.buffer.len()) {
+                if self.line_is_empty() && start != Some(self.state.buffer.len()) {
                     self.state.pending_indent = indent_stack.indention();
                 }
             }
@@ -811,6 +813,13 @@ impl<'a> Printer<'a> {
         }
     }
 
+    /// Whether nothing is printed on the current line yet.
+    /// Text can be zero columns wide (a zero width space, a combining mark), so the width alone does not tell.
+    fn line_is_empty(&self) -> bool {
+        self.state.line_width == 0
+            && self.state.buffer.last_byte().is_none_or(|byte| matches!(byte, b'\n' | b'\r'))
+    }
+
     /// Ends the current line; `next` becomes the pending indention of the new one.
     ///
     /// Ending an EMPTY line inside `prefix_align` still prints its prefixes, up to the last visible one trimmed:
@@ -820,7 +829,7 @@ impl<'a> Printer<'a> {
     /// A literal line ending an empty line goes through here too.
     #[inline]
     fn print_line_break(&mut self, next: Indention) {
-        if self.state.line_width == 0 && self.state.pending_indent.prefix.is_some() {
+        if self.line_is_empty() && self.state.pending_indent.prefix.is_some() {
             self.emit_prefix_chain(self.state.pending_indent, true);
         }
         self.print_line_ending();
@@ -857,7 +866,7 @@ impl<'a> Printer<'a> {
     /// it is not written (a blockquote's `>` trimmed, as [Self::print_line_break] prints it).
     /// Prettier writes both and trims neither (see the [crate::builders::literal_line_break] divergence notes).
     fn print_literal_line(&mut self, root: Indention) {
-        if self.state.line_width > 0 {
+        if !self.line_is_empty() {
             self.flush_pending_indention_and_space();
         }
         self.print_line_break(root);
@@ -880,7 +889,7 @@ impl<'a> Printer<'a> {
                 self.print_text(Text::Text { text, width: *width });
             }
             FormatElement::Line(LineMode::SoftOrSpace) if mode.is_flat() => {
-                if self.state.line_width > 0 {
+                if !self.line_is_empty() {
                     self.state.pending_space = true;
                 }
             }
@@ -1973,6 +1982,7 @@ mod tests {
             indent_style: IndentStyle::Space,
             indent_width: 2.try_into().unwrap(),
             line_ending: LineEnding::Lf,
+            start_column: 0,
         };
         // 14 columns fit alone, not behind a 4-column prefix
         let plain = format_simple_with_options(&allocator, &content, options.clone());
