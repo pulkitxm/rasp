@@ -27,11 +27,12 @@ const TICK: Duration = Duration::from_secs(15);
 const IDLE: Duration = Duration::from_mins(30);
 const FORGET: Duration = Duration::from_mins(15);
 const OTHER_CONFIG: &str = "the settings are not the ones of the project folder";
-const OUTSIDE: &str = "an ignore file brings back files that git ignores";
+const OUTSIDE: &str = "a folder it checks is ignored";
 const FAILED: &str = "the run in the background failed or printed a warning";
 const REQUEST: Duration = Duration::from_secs(5);
 const SHADOW: Duration = Duration::from_mins(5);
 const REFUSED: Duration = Duration::from_mins(5);
+const REFUSED_REST: u32 = 20;
 const MAX_ANSWER: u64 = 32 << 20;
 const MOVING: &str = "the project keeps changing";
 
@@ -183,9 +184,8 @@ impl Server {
 
     fn answer(&self, stream: &UnixStream) -> Result<()> {
         let arrived = Instant::now();
-        stream.set_read_timeout(Some(REQUEST))?;
         stream.set_write_timeout(Some(REQUEST))?;
-        match wire::receive(stream)? {
+        match wire::receive(stream, REQUEST)? {
             Ask::Status => wire::send(stream, &Reply::<()>::Status(self.status())),
             Ask::Stop => {
                 self.stopping.store(true, Ordering::SeqCst);
@@ -414,6 +414,7 @@ impl Server {
             }
             let version = state.version + 1;
             drop(state);
+            let begun = Instant::now();
             let built = World::build(&self.top, Path::new(""), version);
             state = self.state();
             match built {
@@ -434,7 +435,9 @@ impl Server {
                         return true;
                     };
                     state.refused = Some(reason);
-                    state.refused_until = Some(Instant::now() + REFUSED);
+                    state.refused_until = Some(
+                        Instant::now() + (begun.elapsed() * REFUSED_REST).clamp(TICK / 15, REFUSED),
+                    );
                     return false;
                 }
             }
@@ -608,12 +611,13 @@ pub(super) fn serve() -> Result<ExitCode> {
         bail!("no private folder for the daemon socket");
     };
     if remote(&top) {
-        bail!("the project is on a network file system");
+        bail!("the project is on a file system without dependable times");
     }
     let lock = File::create(&place.lock)?;
     if lock.try_lock().is_err() {
         return Ok(ExitCode::SUCCESS);
     }
+    place.sweep();
     drop(std::fs::remove_file(&place.socket));
     let listener = UnixListener::bind(&place.socket)?;
     let Some(socket) = world::identity(&place.socket) else {
@@ -691,9 +695,10 @@ fn remote(top: &Path) -> bool {
     const CIFS: &str = "ff534d42";
     const FUSE: &str = "65735546";
     const PLAN9: &str = "1021997";
+    const TMPFS: &str = "1021994";
     nix::sys::statfs::statfs(top).map_or(true, |stats| {
         let kind = format!("{:x}", stats.filesystem_type().0);
-        [NFS, SMB, SMB2, CIFS, FUSE, PLAN9].contains(&kind.as_str())
+        [NFS, SMB, SMB2, CIFS, FUSE, PLAN9, TMPFS].contains(&kind.as_str())
     })
 }
 

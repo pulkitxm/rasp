@@ -53,10 +53,22 @@ pub(super) struct Place {
 }
 
 fn project(top: &Path) -> String {
-    format!(
-        "{:016x}",
-        XxHash3_64::oneshot(top.as_os_str().as_encoded_bytes())
+    let text = format!("{:?}", (top, view()));
+    format!("{:016x}", XxHash3_64::oneshot(text.as_bytes()))
+}
+
+#[cfg(target_os = "linux")]
+fn view() -> impl std::fmt::Debug {
+    (
+        std::fs::read_link("/proc/self/ns/mnt").ok(),
+        nix::unistd::getegid(),
+        nix::unistd::getgroups().ok(),
     )
+}
+
+#[cfg(not(target_os = "linux"))]
+fn view() -> impl std::fmt::Debug {
+    nix::unistd::getegid()
 }
 
 impl Place {
@@ -67,6 +79,24 @@ impl Place {
             socket: dir.join(format!("{name}.sock")),
             lock: dir.join(format!("{name}.lock")),
         })
+    }
+
+    pub(super) fn sweep(&self) {
+        let others = self
+            .lock
+            .parent()
+            .and_then(|dir| std::fs::read_dir(dir).ok())
+            .into_iter()
+            .flatten()
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .filter(|path| path.extension() == Some(OsStr::new("lock")) && *path != self.lock);
+        for lock in others {
+            if std::fs::File::open(&lock).is_ok_and(|file| file.try_lock().is_ok()) {
+                drop(std::fs::remove_file(lock.with_extension("sock")));
+                drop(std::fs::remove_file(lock));
+            }
+        }
     }
 
     pub(super) fn every(top: &Path) -> Vec<PathBuf> {

@@ -1,9 +1,14 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use super::{World, now};
+use super::{Clock, World};
 
 type Step = fn(&Scene);
+
+fn since_epoch() -> Duration {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap()
+}
 
 struct Scene {
     dir: tempfile::TempDir,
@@ -83,11 +88,11 @@ fn a_file_stays_touched_until_its_last_change_is_old() {
         assert!(world.sweep());
         assert_eq!(scene.touched(&world, version), ["a.ts", "src/b.ts"]);
     }
-    let later = now() + super::COARSE_SETTLE_NANOS;
+    let later = Clock::at(since_epoch() + super::COARSE + super::YOUNG);
     for file in &mut world.files {
-        assert!(file.sweep(later, 90));
+        assert!(file.sweep(&later, 90));
         assert!(!file.loose);
-        assert!(file.sweep(later, 91));
+        assert!(file.sweep(&later, 91));
         assert_eq!(file.touched, 90);
     }
 }
@@ -216,4 +221,47 @@ fn a_new_project_is_read_until_it_is_quiet() {
     let scene = Scene::new();
     let world = scene.world();
     assert!(world.dirs.iter().all(|dir| !dir.loose));
+}
+
+#[test]
+fn a_write_that_leaves_no_trace_in_the_times_is_seen_for_a_minute() {
+    let scene = Scene::new();
+    let mut world = scene.settled();
+    let version = world.version();
+    scene.write("a.ts", "b");
+    let silent = super::Stamp::at(&scene.top.join("a.ts")).unwrap();
+    for file in &mut world.files {
+        if super::plain(&file.path).ends_with("a.ts") {
+            file.stamp = silent;
+        }
+    }
+    assert!(world.sweep());
+    assert_eq!(scene.touched(&world, version), ["a.ts"]);
+}
+
+#[test]
+fn a_date_far_in_the_future_is_fine() {
+    let scene = Scene::new();
+    let far = UNIX_EPOCH + Duration::from_hours(24 * 365 * 400);
+    fs::File::options()
+        .write(true)
+        .open(scene.top.join("a.ts"))
+        .unwrap()
+        .set_modified(far)
+        .unwrap();
+    assert!(scene.world().sweep());
+}
+
+#[test]
+fn folders_that_only_rasp_looks_into_are_part_of_the_world() {
+    let scene = Scene::new();
+    scene.write(".gitignore", "target/\nenv/\n");
+    scene.write(".ignore", "!target/\n");
+    scene.write(".raspignore", "!env/\na.ts\n");
+    scene.write("target/x.ts", "");
+    scene.write("env/pyvenv.cfg", "");
+    let world = scene.world();
+    for file in ["a.ts", "target/x.ts", "env/pyvenv.cfg"] {
+        assert!(world.file(&scene.top.join(file)).is_some(), "{file}");
+    }
 }

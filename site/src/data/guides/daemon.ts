@@ -16,7 +16,7 @@ const guide: CommandGuide = {
             "Files were added, removed or renamed, an ignore file changed, or `rasp.toml` changed: it says so, your command runs in full, and the daemon prepares a new answer.",
           ],
         },
-        "The daemon also watches the project, but only to prepare new answers early. A missed event can make a run slower, never wrong, because each run compares every file again. Right after a file was written its times cannot be trusted yet, so it is checked again until they can: 0.2 seconds, or 2 seconds on a file system that only stores whole seconds. When files come and go while the daemon works out an answer, it throws that answer away and starts over.",
+        "The daemon also watches the project, but only to prepare new answers early. A missed event can make a run slower, never wrong, because each run compares every file again. Right after a file was written its times cannot be trusted yet, so it is checked again until they can: 0.2 seconds, or 2 seconds on a file system that only stores whole seconds. For a minute after its last change the daemon also reads the file and compares its content. That catches programs that keep a file mapped in memory, whose later writes do not always change the times. When files come and go while the daemon works out an answer, it throws that answer away and starts over.",
         "With `--staged`, `--changed` or `--affected`, the daemon tells rasp which of the selected files belong to the check, so rasp does not walk the project for them.",
         { h3: "What uses it" },
         {
@@ -31,8 +31,8 @@ const guide: CommandGuide = {
         {
           list: [
             "The project is not in a git repository, or the repository holds more than 500,000 files and folders that git does not ignore.",
-            "The repository is on a network file system, where file times can lag behind, or another file system is mounted inside it.",
-            "An `.ignore` or `.raspignore` file brings back files that `.gitignore` leaves out.",
+            "The repository is on a network file system, where file times can lag behind, or on `tmpfs`, or another file system is mounted inside it.",
+            "It checks a folder that is ignored, such as `rasp check node_modules/shop`.",
             "The repository is your home folder, or it has a folder that rasp cannot read.",
             "The full run prints a warning, for example about a file it cannot read, or has more than 32 MB of findings.",
             "`--config` names a file with other settings than the project has on its own.",
@@ -50,7 +50,8 @@ const guide: CommandGuide = {
             "With `rasp daemon stop` or `rasp cache clean`.",
           ],
         },
-        "Each project, user and rasp binary has its own daemon. It listens on a socket in `~/.cache/rasp/daemon`, in `$XDG_CACHE_HOME/rasp/daemon` when that is set, or in a folder of its own in the temporary directory when that path is too long. rasp uses that folder only while it belongs to you and nobody else can open it.",
+        "The one change it cannot see is a write through such a mapping that the system did not record in the file times and that comes more than a minute after the last recorded one.",
+        "Each project, user and rasp binary has its own daemon, and on Linux also each set of groups and mounts, as in a container. It listens on a socket in `~/.cache/rasp/daemon`, in `$XDG_CACHE_HOME/rasp/daemon` when that is set, or in a folder of its own in the temporary directory when that path is too long. rasp uses that folder only while it belongs to you and nobody else can open it. A disk with a running daemon cannot be unmounted until `rasp daemon stop`.",
       ],
     },
     {

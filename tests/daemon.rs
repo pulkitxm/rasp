@@ -47,7 +47,7 @@ fn plain(text: &[u8]) -> String {
 
 impl Project {
     fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
         let home = tempfile::tempdir_in("/tmp").unwrap();
         let cwd = dir.path().canonicalize().unwrap();
         let project = Self { dir, home, cwd };
@@ -282,13 +282,43 @@ fn added_removed_and_ignored_files_change_the_answer() {
     for (what, step) in steps {
         step();
         drop(project.assert_right(&["check"], what));
-        if project.path(".ignore").exists() {
-            project.wait_for("no reason", |status| status["refused"].is_string());
-        } else {
-            project.warm_up(&["check"]);
-        }
-        drop(project.assert_right(&["check"], what));
+        project.warm_up(&["check"]);
+        drop(project.assert_served(&["check"], what));
     }
+}
+
+#[test]
+fn folders_that_an_ignore_file_brings_back_are_watched_too() {
+    let project = Project::new();
+    project.write(".gitignore", "target/\nenv/\n");
+    project.write(".ignore", "!target/\n!env/\n");
+    project.write("target/x.ts", &format!("{DASH}\n"));
+    project.write("env/y.ts", &format!("{DASH}\n"));
+    project.write("env/pyvenv.cfg", "");
+    project.warm_up(&["check"]);
+    let quiet = project.assert_served(&["check"], "pruned");
+    assert!(!quiet.stdout.contains("no-em-dash"), "{quiet:?}");
+    assert!(project.git(&["add", "-f", "target/x.ts"]));
+    let run = project.assert_right(&["check"], "tracked");
+    assert!(run.stdout.contains("target/x.ts"), "{run:?}");
+    project.warm_up(&["check"]);
+    std::fs::remove_file(project.path("env/pyvenv.cfg")).unwrap();
+    let run = project.assert_right(&["check"], "no virtualenv");
+    assert!(run.stdout.contains("env/y.ts"), "{run:?}");
+}
+
+#[test]
+fn what_dead_daemons_left_is_cleaned_up() {
+    let project = Project::warmed(&["check"]);
+    let dir = project.home.path().join("rasp/daemon");
+    for name in ["old.sock", "old.lock"] {
+        std::fs::write(dir.join(name), "").unwrap();
+    }
+    drop(project.warm(&["daemon", "stop"]));
+    project.warm_up(&["check"]);
+    let left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().collect();
+    assert_eq!(left.len(), 2, "{left:?}");
+    assert!(!dir.join("old.lock").exists());
 }
 
 #[test]

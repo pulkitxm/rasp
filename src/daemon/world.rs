@@ -8,14 +8,15 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use nix::libc::{dev_t, ino_t, off_t};
 use nix::sys::stat::{FileStat, SFlag, lstat, stat};
-use nix::sys::time::{TimeSpec, TimeValLike as _};
+use nix::sys::time::TimeSpec;
 use twox_hash::XxHash3_128;
 
 use crate::engine;
 
-const SECOND: i64 = 1_000_000_000;
-const SETTLE_NANOS: i64 = 200_000_000;
-const COARSE_SETTLE_NANOS: i64 = 2 * SECOND;
+const FINE: Duration = Duration::from_millis(200);
+const COARSE: Duration = Duration::from_secs(2);
+const YOUNG: Duration = Duration::from_mins(1);
+const MOST_READ: u64 = 8 << 20;
 const SETTLE: Duration = Duration::from_millis(220);
 const MAX_ENTRIES: usize = 500_000;
 const MAX_THREADS: usize = 8;
@@ -23,13 +24,13 @@ const PER_THREAD: usize = 2_000;
 const PER_TURN: usize = 256;
 const BUILD_ATTEMPTS: usize = 4;
 const IGNORE_FILES: [&str; 3] = [".gitignore", ".ignore", ".raspignore"];
-const PROBED_FILES: [&str; 2] = ["package.json", "pyvenv.cfg"];
+const PROBED_FILES: [&str; 3] = [".git", "package.json", "pyvenv.cfg"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Stamp {
     size: off_t,
-    modified: i64,
-    changed: i64,
+    modified: TimeSpec,
+    changed: TimeSpec,
     inode: ino_t,
     device: dev_t,
 }
@@ -38,8 +39,8 @@ impl Stamp {
     fn of(meta: &FileStat) -> Self {
         Self {
             size: meta.st_size,
-            modified: TimeSpec::new(meta.st_mtime, meta.st_mtime_nsec).num_nanoseconds(),
-            changed: TimeSpec::new(meta.st_ctime, meta.st_ctime_nsec).num_nanoseconds(),
+            modified: TimeSpec::new(meta.st_mtime, meta.st_mtime_nsec),
+            changed: TimeSpec::new(meta.st_ctime, meta.st_ctime_nsec),
             inode: meta.st_ino,
             device: meta.st_dev,
         }
@@ -49,22 +50,43 @@ impl Stamp {
         Some(Self::of(&stat(path).ok()?))
     }
 
-    const fn loose(&self, now: i64) -> bool {
-        let settle = if self.changed % SECOND == 0 {
-            COARSE_SETTLE_NANOS
+    fn loose(&self, clock: &Clock) -> bool {
+        let settled = if self.changed.tv_nsec() == 0 {
+            clock.coarse
         } else {
-            SETTLE_NANOS
+            clock.fine
         };
-        now.saturating_sub(self.changed) < settle
+        self.changed > settled
+    }
+
+    fn young(&self, clock: &Clock) -> bool {
+        self.changed > clock.young
     }
 }
 
-fn now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .ok()
-        .and_then(|since| i64::try_from(since.as_nanos()).ok())
-        .unwrap_or(i64::MIN)
+#[derive(Debug, Clone, Copy)]
+struct Clock {
+    fine: TimeSpec,
+    coarse: TimeSpec,
+    young: TimeSpec,
+}
+
+impl Clock {
+    fn now() -> Self {
+        Self::at(
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default(),
+        )
+    }
+
+    const fn at(time: Duration) -> Self {
+        Self {
+            fine: TimeSpec::from_duration(time.saturating_sub(FINE)),
+            coarse: TimeSpec::from_duration(time.saturating_sub(COARSE)),
+            young: TimeSpec::from_duration(time.saturating_sub(YOUNG)),
+        }
+    }
 }
 
 pub(super) fn identity(path: &Path) -> Option<(u64, u64)> {
@@ -89,36 +111,58 @@ struct File {
     path: Box<CStr>,
     stamp: Stamp,
     loose: bool,
+    young: Option<u128>,
     touched: u64,
 }
 
 impl File {
-    fn read(path: &Path, now: i64) -> Option<Self> {
+    fn read(path: &Path, clock: &Clock) -> Option<Self> {
         let meta = lstat(path).ok()?;
         let stamp = Stamp::of(&meta);
         regular(&meta).then_some(Self {
             path: raw(path)?,
             stamp,
-            loose: stamp.loose(now),
+            loose: stamp.loose(clock),
+            young: Self::young(path, &meta, &stamp, clock),
             touched: 0,
         })
     }
 
-    fn sweep(&mut self, now: i64, version: u64) -> bool {
+    fn young(path: &Path, meta: &FileStat, stamp: &Stamp, clock: &Clock) -> Option<u128> {
+        if !stamp.young(clock) {
+            return None;
+        }
+        let small = u64::try_from(meta.st_size).is_ok_and(|size| size <= MOST_READ);
+        Some(small.then(|| content(path)).flatten().unwrap_or_default())
+    }
+
+    fn sweep(&mut self, clock: &Clock, version: u64) -> bool {
         let Ok(meta) = lstat(&*self.path) else {
             return false;
         };
         let stamp = Stamp::of(&meta);
-        if self.loose || stamp != self.stamp {
-            if !regular(&meta) {
-                return false;
+        let moved = self.loose || stamp != self.stamp;
+        if moved && !regular(&meta) {
+            return false;
+        }
+        if moved || self.young.is_some() {
+            let young = Self::young(plain(&self.path), &meta, &stamp, clock);
+            let read = young.or_else(|| self.young.and_then(|_| content(plain(&self.path))));
+            if moved || read != self.young || read == Some(0) {
+                self.touched = version;
             }
             self.stamp = stamp;
-            self.loose = stamp.loose(now);
-            self.touched = version;
+            self.loose = stamp.loose(clock);
+            self.young = young;
         }
         true
     }
+}
+
+fn content(path: &Path) -> Option<u128> {
+    std::fs::read(path)
+        .ok()
+        .map(|bytes| XxHash3_128::oneshot(&bytes))
 }
 
 #[derive(Debug)]
@@ -131,13 +175,13 @@ struct Dir {
 }
 
 impl Dir {
-    fn read(path: &Path, now: i64, visit: &mut dyn FnMut(&OsStr)) -> Option<Self> {
+    fn read(path: &Path, clock: &Clock, visit: &mut dyn FnMut(&OsStr)) -> Option<Self> {
         let at = here(path);
         let stamp = Stamp::at(at)?;
         Some(Self {
             path: raw(at)?,
             stamp,
-            loose: stamp.loose(now),
+            loose: stamp.loose(clock),
             moved: 0,
             listing: listing(at, visit)?,
         })
@@ -148,14 +192,14 @@ impl Dir {
         path.strip_prefix(".").unwrap_or(path)
     }
 
-    fn sweep(&mut self, now: i64, version: u64) -> bool {
+    fn sweep(&mut self, clock: &Clock, version: u64) -> bool {
         let Ok(meta) = stat(&*self.path) else {
             return false;
         };
         let stamp = Stamp::of(&meta);
         if self.loose || stamp != self.stamp {
             self.stamp = stamp;
-            self.loose = stamp.loose(now);
+            self.loose = stamp.loose(clock);
             self.moved = version;
             return listing(plain(&self.path), &mut |_| {}) == Some(self.listing);
         }
@@ -229,30 +273,24 @@ struct Rules {
 }
 
 impl Rules {
-    fn read(path: PathBuf, now: i64) -> Self {
+    fn read(path: PathBuf, clock: &Clock) -> Self {
         let stamp = Stamp::at(&path);
         Self {
             stamp,
-            loose: stamp.is_some_and(|stamp| stamp.loose(now)),
+            loose: stamp.is_some_and(|stamp| stamp.loose(clock)),
             moved: 0,
-            content: Self::content(&path),
+            content: content(&path),
             path: path.into(),
         }
     }
 
-    fn content(path: &Path) -> Option<u128> {
-        std::fs::read(path)
-            .ok()
-            .map(|bytes| XxHash3_128::oneshot(&bytes))
-    }
-
-    fn sweep(&mut self, now: i64, version: u64) -> bool {
+    fn sweep(&mut self, clock: &Clock, version: u64) -> bool {
         let stamp = Stamp::at(&self.path);
         if self.loose || stamp != self.stamp {
             self.stamp = stamp;
-            self.loose = stamp.is_some_and(|stamp| stamp.loose(now));
+            self.loose = stamp.is_some_and(|stamp| stamp.loose(clock));
             self.moved = version;
-            return Self::content(&self.path) == self.content;
+            return content(&self.path) == self.content;
         }
         true
     }
@@ -266,7 +304,7 @@ struct Tracked {
 }
 
 impl Tracked {
-    fn read(dir: PathBuf, now: i64) -> Self {
+    fn read(dir: PathBuf, clock: &Clock) -> Self {
         let index = dir
             .ancestors()
             .skip(1)
@@ -274,17 +312,17 @@ impl Tracked {
             .and_then(engine::index_file)
             .unwrap_or_default();
         Self {
-            index: Rules::read(index, now),
+            index: Rules::read(index, clock),
             sources: engine::holds_tracked_sources(&dir),
             dir,
         }
     }
 
-    fn sweep(&mut self, now: i64, version: u64) -> bool {
-        if self.index.sweep(now, version) {
+    fn sweep(&mut self, clock: &Clock, version: u64) -> bool {
+        if self.index.sweep(clock, version) {
             return true;
         }
-        self.index.content = Rules::content(&self.index.path);
+        self.index.content = content(&self.index.path);
         engine::holds_tracked_sources(&self.dir) == self.sources
     }
 }
@@ -303,6 +341,17 @@ struct Tree {
 
 impl Tree {
     fn walk(top: &Path, base: &Path) -> Result<Self, Refusal> {
+        let mut tree = Self::walk_by(top, base, false)?;
+        let own = Self::walk_by(top, base, true)?;
+        for (all, own) in [(&mut tree.files, own.files), (&mut tree.dirs, own.dirs)] {
+            all.extend(own);
+            all.sort_unstable();
+            all.dedup();
+        }
+        Ok(tree)
+    }
+
+    fn walk_by(top: &Path, base: &Path, own_rules: bool) -> Result<Self, Refusal> {
         let tree = Mutex::new(Self::default());
         let failure = Mutex::new(None);
         let fail = |reason: String| {
@@ -310,9 +359,13 @@ impl Tree {
                 _ = failure.get_or_insert(reason);
             }
         };
-        ignore::WalkBuilder::new(top)
+        let mut builder = ignore::WalkBuilder::new(top);
+        if own_rules {
+            _ = builder.add_custom_ignore_filename(".raspignore");
+        }
+        builder
             .hidden(false)
-            .ignore(false)
+            .ignore(own_rules)
             .git_ignore(true)
             .git_exclude(true)
             .git_global(false)
@@ -362,10 +415,7 @@ impl Tree {
         if let Some(reason) = failure.into_inner().unwrap_or_default() {
             return Err(Refusal::Never(reason));
         }
-        let mut tree = tree.into_inner().map_err(|_| Refusal::Moving)?;
-        tree.files.sort_unstable();
-        tree.dirs.sort_unstable();
-        Ok(tree)
+        tree.into_inner().map_err(|_| Refusal::Moving)
     }
 }
 
@@ -399,7 +449,7 @@ impl World {
     }
 
     fn stamp(top: &Path, base: &Path, version: u64, tree: &Tree) -> Result<Option<Self>, Refusal> {
-        let now = now();
+        let clock = &Clock::now();
         let Some(identity) = identity(top) else {
             return Ok(None);
         };
@@ -414,7 +464,7 @@ impl World {
             let mut named = Vec::new();
             let mut git = false;
             let mut probed = Vec::new();
-            let dir = Dir::read(path, now, &mut |name| {
+            let dir = Dir::read(path, clock, &mut |name| {
                 git |= name == ".git";
                 if PROBED_FILES.iter().any(|known| name == *known) {
                     probed.push(path.join(name));
@@ -441,12 +491,12 @@ impl World {
             if git {
                 named.extend(exclude_files(path)?);
             }
-            rules.extend(named.into_iter().map(|path| Rules::read(path, now)));
+            rules.extend(named.into_iter().map(|path| Rules::read(path, clock)));
             if path
                 .file_name()
                 .is_some_and(|name| name == "out" || name == "target")
             {
-                tracked.push(Tracked::read(absolute(top, base, path), now));
+                tracked.push(Tracked::read(absolute(top, base, path), clock));
             }
             dirs.push(dir);
         }
@@ -455,13 +505,13 @@ impl World {
             rules.extend(
                 named
                     .chain(exclude_files(ancestor)?)
-                    .map(|path| Rules::read(path, now)),
+                    .map(|path| Rules::read(path, clock)),
             );
         }
         let files: Option<Vec<File>> = tree
             .files
             .iter()
-            .map(|path| File::read(path, now))
+            .map(|path| File::read(path, clock))
             .collect();
         let Some(files) = files else {
             return Ok(None);
@@ -494,7 +544,7 @@ impl World {
     }
 
     pub(super) fn sweep(&mut self) -> bool {
-        let now = now();
+        let clock = &Clock::now();
         self.version += 1;
         let version = self.version;
         if identity(&self.top) != Some(self.identity)
@@ -502,12 +552,15 @@ impl World {
         {
             return false;
         }
-        let still = self.rules.iter_mut().all(|rules| rules.sweep(now, version))
+        let still = self
+            .rules
+            .iter_mut()
+            .all(|rules| rules.sweep(clock, version))
             && self.links.iter().all(Link::sweep)
             && self
                 .tracked
                 .iter_mut()
-                .all(|tracked| tracked.sweep(now, version));
+                .all(|tracked| tracked.sweep(clock, version));
         if !still {
             return false;
         }
@@ -522,9 +575,9 @@ impl World {
         let run = || {
             while !moved.load(Ordering::Relaxed) {
                 let same = if let Some(dirs) = turn(&dirs) {
-                    dirs.iter_mut().all(|dir| dir.sweep(now, version))
+                    dirs.iter_mut().all(|dir| dir.sweep(clock, version))
                 } else if let Some(files) = turn(&files) {
-                    files.iter_mut().all(|file| file.sweep(now, version))
+                    files.iter_mut().all(|file| file.sweep(clock, version))
                 } else {
                     return;
                 };

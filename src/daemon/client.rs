@@ -8,7 +8,7 @@ use anyhow::{Result, bail};
 
 use super::Stopped;
 use super::place::{self, Place};
-use super::wire::{self, Ask, Job, Reply, Status};
+use super::wire::{self, Ask, Job, Line, Reply, Status};
 use super::world;
 use crate::cache::ResultCache;
 use crate::engine::{self, LOCKFILE_CONFLICT, Outcome, Plan, Request};
@@ -22,17 +22,18 @@ pub(crate) fn check(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) ->
     let Some((top, place)) = daemon_for(request) else {
         return engine::run(request, progress);
     };
-    let mut waiting = None;
-    let running = match ask(request, top, &place) {
-        Ok((reply, stream)) => {
-            if let Some(mut outcome) = finish(request, reply)? {
-                outcome.duration = started.elapsed();
-                return Ok(outcome);
-            }
-            waiting = Some(stream);
-            true
+    let line = wire::connect(&place.socket);
+    let running = !matches!(line, Line::Dead);
+    let waiting = if let Line::Open(stream) = line {
+        if let Ok(reply) = ask(request, top, &stream)
+            && let Some(mut outcome) = finish(request, reply)?
+        {
+            outcome.duration = started.elapsed();
+            return Ok(outcome);
         }
-        Err(_) => UnixStream::connect(&place.socket).is_ok(),
+        Some(stream)
+    } else {
+        None
     };
     let outcome = engine::run(request, progress)?;
     drop(waiting);
@@ -66,12 +67,10 @@ fn daemon_for<'a>(request: &Request<'a>) -> Option<(&'a Path, Place)> {
     Some((top, Place::of(top)?))
 }
 
-fn ask(request: &Request<'_>, top: &Path, place: &Place) -> Result<(Reply<Outcome>, UnixStream)> {
-    let stream = UnixStream::connect(&place.socket)?;
+fn ask(request: &Request<'_>, top: &Path, stream: &UnixStream) -> Result<Reply<Outcome>> {
     let patience = super::setting("RASP_DAEMON_WAIT_MS")
         .filter(|wait| *wait > 0)
         .map_or(PATIENCE, Duration::from_millis);
-    stream.set_read_timeout(Some(patience))?;
     stream.set_write_timeout(Some(patience))?;
     let Some(identity) = world::identity(top) else {
         bail!("the project folder is gone");
@@ -85,9 +84,8 @@ fn ask(request: &Request<'_>, top: &Path, place: &Place) -> Result<(Reply<Outcom
             .map(|only| only.iter().cloned().collect()),
         patience,
     };
-    wire::send(&stream, &ask)?;
-    let reply = wire::receive(&stream)?;
-    Ok((reply, stream))
+    wire::send(stream, &ask)?;
+    wire::receive(stream, patience)
 }
 
 fn finish(request: &Request<'_>, reply: Reply<Outcome>) -> Result<Option<Outcome>> {
@@ -158,10 +156,12 @@ fn query<T>(
     message: &Ask,
     read: impl FnOnce(Reply<Outcome>) -> Option<T>,
 ) -> Option<T> {
-    let stream = UnixStream::connect(socket).ok()?;
-    stream.set_read_timeout(Some(STOPPING)).ok()?;
+    let Line::Open(stream) = wire::connect(socket) else {
+        return None;
+    };
+    stream.set_write_timeout(Some(STOPPING)).ok()?;
     wire::send(&stream, message).ok()?;
-    read(wire::receive(&stream).ok()?)
+    read(wire::receive(&stream, STOPPING).ok()?)
 }
 
 pub(crate) fn stop(root: &Path) -> Stopped {

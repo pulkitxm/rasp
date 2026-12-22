@@ -1,13 +1,19 @@
-use std::io::{BufRead as _, BufReader, Write as _};
+use std::io::{Read as _, Write as _};
+use std::os::fd::AsRawFd as _;
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
-use std::time::Duration;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
+use nix::errno::Errno;
+use nix::fcntl::{FcntlArg, FdFlag, fcntl};
+use nix::sys::socket::{AddressFamily, SockFlag, SockType, UnixAddr};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::Request;
+
+const MOST_BYTES: usize = 256 << 20;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Job {
@@ -90,11 +96,54 @@ pub(super) fn send(mut stream: &UnixStream, message: &impl Serialize) -> Result<
     Ok(())
 }
 
-pub(super) fn receive<T: DeserializeOwned>(stream: &UnixStream) -> Result<T> {
+pub(super) fn receive<T: DeserializeOwned>(mut stream: &UnixStream, within: Duration) -> Result<T> {
+    let begun = Instant::now();
     let mut line = Vec::new();
-    _ = BufReader::with_capacity(1 << 16, stream).read_until(b'\n', &mut line)?;
-    if line.pop() != Some(b'\n') {
-        bail!("the message was cut short");
+    let mut part = vec![0; 1 << 16];
+    while line.last() != Some(&b'\n') {
+        let left = within.saturating_sub(begun.elapsed());
+        if left.is_zero() || line.len() > MOST_BYTES {
+            bail!("the message took too long");
+        }
+        stream.set_read_timeout(Some(left))?;
+        let read = stream.read(&mut part)?;
+        if read == 0 {
+            bail!("the message was cut short");
+        }
+        line.extend_from_slice(part.get(..read).unwrap_or_default());
     }
     Ok(serde_json::from_slice(&line)?)
 }
+
+pub(super) enum Line {
+    Open(UnixStream),
+    Busy,
+    Dead,
+}
+
+pub(super) fn connect(socket: &Path) -> Line {
+    let line = || {
+        let address = UnixAddr::new(socket).map_err(|_| Line::Dead)?;
+        let fd = nix::sys::socket::socket(
+            AddressFamily::Unix,
+            SockType::Stream,
+            SockFlag::empty(),
+            None,
+        )
+        .map_err(|_| Line::Dead)?;
+        _ = fcntl(&fd, FcntlArg::F_SETFD(FdFlag::FD_CLOEXEC));
+        let stream = UnixStream::from(fd);
+        stream.set_nonblocking(true).map_err(|_| Line::Dead)?;
+        match nix::sys::socket::connect(stream.as_raw_fd(), &address) {
+            Ok(()) => {}
+            Err(Errno::EAGAIN | Errno::EINPROGRESS) => return Err(Line::Busy),
+            Err(_) => return Err(Line::Dead),
+        }
+        stream.set_nonblocking(false).map_err(|_| Line::Dead)?;
+        Ok(stream)
+    };
+    line().map_or_else(|other| other, Line::Open)
+}
+
+#[cfg(test)]
+mod tests;
