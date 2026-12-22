@@ -88,11 +88,12 @@ fn skipped(config: &Config, source: Option<&Path>, path: &Path) -> Result<bool> 
     let Some(source) = source.filter(|_| !config.ignored().is_empty()) else {
         return Ok(false);
     };
-    let mut rules = GitignoreBuilder::new(source.parent().unwrap_or(source));
+    let resolve = |path: &Path| dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut rules = GitignoreBuilder::new(resolve(source.parent().unwrap_or(source)));
     for rule in config.ignored() {
         _ = rules.add_line(None, &rule.to_string_lossy())?;
     }
-    let path = dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let path = resolve(path);
     let rules = rules.build()?;
     Ok(path.starts_with(rules.path())
         && rules.matched_path_or_any_parents(&path, false).is_ignore())

@@ -169,3 +169,20 @@ fn a_config_that_cannot_be_used_is_named() {
     assert!(printed.contains("asks for rustfmt 1.4.0"), "{printed}");
     assert_eq!(read(&root, "a.rs"), "fn  main( ) { }\n");
 }
+
+#[cfg(unix)]
+#[test]
+fn files_left_out_stay_out_when_reached_through_a_link() {
+    let text = "fn  main( ) { }\n";
+    let (_dir, root) = project(&[
+        ("real/rust-toolchain", "nightly\n"),
+        ("real/rustfmt.toml", "ignore = [\"vendor\"]\n"),
+        ("real/vendor/lib.rs", text),
+    ]);
+    let link = root.join("link");
+    std::os::unix::fs::symlink(root.join("real"), &link).unwrap();
+    let file = link.join("vendor/lib.rs");
+    let (code, printed) = fmt(&root, &[file.to_str().unwrap()]);
+    assert_eq!(code, Some(0), "{printed}");
+    assert_eq!(read(&root, "real/vendor/lib.rs"), text);
+}
