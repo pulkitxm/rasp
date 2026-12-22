@@ -187,7 +187,28 @@ mod tests {
             Lang::Dockerfile,
             "dockerfile"
         );
+        assert_eq!(
+            Lang::detect("dockerfile.prod"),
+            Lang::Dockerfile,
+            "lowercase"
+        );
+        assert_eq!(Lang::detect("Dockerfile.go"), Lang::Dockerfile, "variant");
         assert_eq!(Lang::detect("a/b/x.tsx"), Lang::TypeScript, "tsx");
         assert_eq!(Lang::detect("package.json"), Lang::Json, "json");
+    }
+
+    #[test]
+    fn a_module_named_dockerfile_is_source_code() {
+        assert_eq!(
+            Lang::detect("templates/dockerfile.py"),
+            Lang::Python,
+            "python"
+        );
+        assert_eq!(Lang::detect("pkg/dockerfile.go"), Lang::Go, "go");
+        assert_eq!(
+            Lang::detect("src/dockerfile.ts"),
+            Lang::TypeScript,
+            "typescript"
+        );
     }
 }
