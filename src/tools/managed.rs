@@ -94,6 +94,11 @@ impl Tool {
         self.assets
             .iter()
             .find(|asset| asset.target == target)
+            .or_else(|| {
+                let emulated = target == "windows-aarch64";
+                let mut assets = self.assets.iter();
+                assets.find(|asset| emulated && asset.target == "windows-x86_64")
+            })
             .with_context(|| {
                 format!(
                     "{} {} has no official build for {target}; set {} to a local binary",
