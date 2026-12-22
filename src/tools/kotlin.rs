@@ -7,6 +7,7 @@ use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
 
 use super::Found;
+use super::kotlin_tokens::{accessor_semicolons, empty_else_branches};
 use super::managed::{Archive, Asset, Tool};
 use super::mirror::Mirror;
 use crate::diagnostic::Severity;
@@ -101,7 +102,27 @@ pub(crate) fn available() -> bool {
     java().is_some()
 }
 
-pub(crate) const JVM_LOGS_TO_STDERR: [&str; 2] = ["-Xlog:disable", "-Xlog:all=warning:stderr"];
+const JVM_LOGS_TO_STDERR: [&str; 2] = ["-Xlog:disable", "-Xlog:all=warning:stderr"];
+
+pub(crate) fn jvm(java: &Path) -> Command {
+    let mut command = Command::new(java);
+    _ = command.args(JVM_LOGS_TO_STDERR);
+    if cfg!(target_os = "linux") && !utf8_locale() {
+        _ = command.env("LC_ALL", "C.UTF-8");
+    }
+    command
+}
+
+fn utf8_locale() -> bool {
+    ["LC_ALL", "LC_CTYPE", "LANG"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .find(|value| !value.is_empty())
+        .is_some_and(|value| {
+            let name = value.to_string_lossy().to_ascii_lowercase();
+            name.contains("utf-8") || name.contains("utf8")
+        })
+}
 
 fn ktlint(
     args: &[String],
@@ -111,13 +132,8 @@ fn ktlint(
 ) -> Result<Output> {
     let java = java().context("ktlint needs Java; install a JDK or set JAVA_HOME or RASP_JAVA")?;
     let jar = KTLINT.binary()?;
-    let mut command = Command::new(java);
-    _ = command
-        .args(JVM_LOGS_TO_STDERR)
-        .arg("-jar")
-        .arg(&jar)
-        .args(args)
-        .current_dir(dir);
+    let mut command = jvm(java);
+    _ = command.arg("-jar").arg(&jar).args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
         .with_context(|| format!("cannot run {}", java.display()))
 }
@@ -131,7 +147,7 @@ fn failure(output: &Output) -> String {
     if text.trim().is_empty() {
         super::reason(output)
     } else {
-        text
+        super::message::message(&text)
     }
 }
 
@@ -150,7 +166,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if output.stdout.is_empty() && !output.status.success() {
         bail!("ktlint failed on {}: {}", path.display(), failure(&output));
     }
-    let formatted = String::from_utf8(output.stdout)?;
+    let formatted = without_split_semicolons(path, text, &String::from_utf8(output.stdout)?)?;
     if keeps_bars(text, &formatted) {
         return Ok(formatted);
     }
@@ -161,6 +177,36 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 
 fn keeps_bars(before: &str, after: &str) -> bool {
     before.matches('|').count() == after.matches('|').count()
+}
+
+fn without_split_semicolons(path: &Path, before: &str, after: &str) -> Result<String> {
+    if !before.contains(';') {
+        return Ok(after.to_owned());
+    }
+    if empty_else_branches(before) != empty_else_branches(after) {
+        bail!(
+            "ktlint would remove the `;` that ends an empty `else` in {}",
+            path.display()
+        );
+    }
+    let written = accessor_semicolons(before);
+    if written.iter().all(|semicolon| semicolon.split) {
+        return Ok(after.to_owned());
+    }
+    if written.iter().any(|semicolon| semicolon.split) {
+        bail!("ktlint would break an accessor in {}", path.display());
+    }
+    let mut kept = String::with_capacity(after.len());
+    let mut copied = 0;
+    for semicolon in accessor_semicolons(after) {
+        if semicolon.split {
+            let code = after.get(copied..semicolon.start).unwrap_or_default();
+            kept.push_str(code.trim_end_matches([' ', '\t']));
+            copied = semicolon.start + 1;
+        }
+    }
+    kept.push_str(after.get(copied..).unwrap_or_default());
+    Ok(kept)
 }
 
 pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>> {
@@ -269,7 +315,7 @@ fn format_mirrored(files: &[(&Path, &str)], braces: WhenBraces) -> Result<Vec<Re
     Ok(files
         .iter()
         .zip(&mirror.targets)
-        .map(|((path, _), target)| {
+        .map(|((path, text), target)| {
             if let Some(error) = invalid.get(target) {
                 bail!(
                     "ktlint failed on {}: {}:{}: {}",
@@ -279,7 +325,7 @@ fn format_mirrored(files: &[(&Path, &str)], braces: WhenBraces) -> Result<Vec<Re
                     error.message
                 );
             }
-            mirror.read(target)
+            without_split_semicolons(path, text, &mirror.read(target)?)
         })
         .collect())
 }
@@ -360,7 +406,7 @@ pub(crate) fn fix(_root: &Path, files: &[PathBuf]) -> Result<usize> {
         if let Ok(formatted) = result
             && formatted != *text
         {
-            std::fs::write(file, formatted)?;
+            crate::write::replace(file, formatted)?;
             fixed += 1;
         }
     }
