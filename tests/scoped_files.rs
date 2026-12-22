@@ -125,6 +125,35 @@ fn a_new_folder_that_cannot_be_read_is_named_unless_it_is_ignored() {
 }
 
 #[test]
+fn a_new_folder_with_a_control_character_is_named_and_one_outside_the_project_is_not() {
+    let dir = repository(&[("app/rasp.toml", ""), ("app/a.py", "x = 1\n")]);
+    let app = dir.path().join("app");
+    write(&app, &[("bell\u{7}/inside", "")]);
+    let changed = ["check", "--changed", "HEAD"];
+    let Some(said) = said_with_mode(&app, "bell\u{7}", 0o000, &changed) else {
+        return;
+    };
+    assert_eq!(skipped(&said).len(), 1, "{said}");
+    write(
+        dir.path(),
+        &[("other/b.py", "x = 1\n"), ("other/inside", "")],
+    );
+    git(dir.path(), &["add", "."]);
+    for command in [
+        ["check", "--staged"].as_slice(),
+        &["spell", "--staged"],
+        &["fmt", "--check", "--staged"],
+        &["lint", "--staged"],
+    ] {
+        let other = dir.path().join("other");
+        std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let (_, said) = rasp(&app, command);
+        std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(skipped(&said).len(), 0, "{command:?}: {said}");
+    }
+}
+
+#[test]
 fn every_file_of_an_affected_package_is_checked() {
     let dir = repository(&[
         WORKSPACE,
