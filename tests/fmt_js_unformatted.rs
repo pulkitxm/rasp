@@ -264,6 +264,55 @@ new (foo( // j
  2);
 ";
 
+const COMMENTS_BEFORE_THE_LAST_ARGUMENT: &str = "g(a,
+ // @ts-expect-error é
+ async (_, res) => { return false; });
+a(b,
+// c
+() => { c });
+f('x',
+/** j */
+() => {});
+a(b,
+// c
+{ c });
+f(a,
+// j
+[b, c]);
+f(a, // j
+{ b, c });
+f(a, /* j */ { b, c });
+";
+
+const COMMENTS_IN_UNIONS: &str = "let x: (
+ | 'a' // one
+ | 'b' // two é
+)[] = [];
+type C = (A | B // c
+)[];
+type D = (() => a // c
+)[];
+";
+
+const COMMENTS_BEHIND_A_MOVED_SEMICOLON: &str = "foo() // a
+; /* b */ /* c */
+bar();
+";
+
+const COMMENTS_ON_BOTH_SIDES_OF_A_BRACKET: &str = "type M = {
+  [
+    K in U // c
+  ]: // d
+  [];
+};
+type N = {
+  [
+    K in U // c
+    // d
+  ]: [];
+};
+";
+
 const COMMENTS_THAT_PRETTIER_MERGES: &str = "interface A { a? // one
 : B; /**
  * two
@@ -428,6 +477,30 @@ fn a_property_follows_a_line_comment_on_the_next_line() {
 #[test]
 fn a_comment_in_the_arguments_stays_with_its_argument() {
     assert_matches_prettier("arguments.js", COMMENTS_IN_ARGUMENTS);
+}
+
+#[test]
+fn a_comment_on_its_own_line_stays_in_front_of_the_last_argument() {
+    assert_matches_prettier("last_argument.js", COMMENTS_BEFORE_THE_LAST_ARGUMENT);
+}
+
+#[test]
+fn a_comment_behind_the_last_type_of_a_union_stays_in_the_parentheses() {
+    assert_matches_prettier("unions.ts", COMMENTS_IN_UNIONS);
+}
+
+#[test]
+fn comments_behind_a_moved_semicolon_keep_their_order() {
+    assert_matches_prettier("order.js", COMMENTS_BEHIND_A_MOVED_SEMICOLON);
+}
+
+#[test]
+fn comments_on_both_sides_of_a_bracket_stay_on_their_side() {
+    assert_formats_to(
+        "mapped.ts",
+        COMMENTS_ON_BOTH_SIDES_OF_A_BRACKET,
+        COMMENTS_ON_BOTH_SIDES_OF_A_BRACKET,
+    );
 }
 
 fn assert_formats_to(name: &str, text: &str, expected: &str) {

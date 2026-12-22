@@ -479,6 +479,15 @@ impl<'a> Comments<'a> {
             } else if comment.preceded_by_newline() {
                 // Own-line comments should be treated as leading comments to the following node
                 break;
+            } else if trailing_count > 0
+                && source_text.bytes_contain(
+                    comments[comment_index - 1].span.end,
+                    comment.span.start,
+                    b']',
+                )
+            {
+                // `[K in U // c⏎]: // d⏎[]`: inside the brackets, `// d` moves out again in the next run
+                break;
             } else if comment.followed_by_newline() {
                 // End-of-line comments are always trailing comments to the preceding node.
                 trailing_count = comment_index + 1;
