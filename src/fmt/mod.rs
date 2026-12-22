@@ -24,7 +24,7 @@ mod template;
 #[cfg(feature = "js")]
 mod yaml_quotes;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -597,6 +597,54 @@ impl Report {
     pub(crate) const fn has_summary(&self) -> bool {
         self.files > 0 || !self.skipped.is_empty() || !self.failed.is_empty()
     }
+
+    fn gather(
+        &mut self,
+        root: &Path,
+        outcomes: impl Iterator<Item = (FileOutcome, Option<(String, String)>)>,
+    ) {
+        let mut broken = BTreeSet::new();
+        for (outcome, trace) in outcomes {
+            self.sources.extend(trace);
+            match outcome {
+                FileOutcome::Ignored => continue,
+                FileOutcome::Skipped(skipped) => {
+                    self.skipped.push(skipped);
+                    continue;
+                }
+                FileOutcome::Clean => {}
+                FileOutcome::Changed(changed) => self.changed.push(changed),
+                FileOutcome::Failed(failed) => self.failed.push(failed),
+                FileOutcome::Config(config) => {
+                    if broken.insert(config.path.clone()) {
+                        self.failed.push(Failed {
+                            path: engine::relative(root, &config.path),
+                            message: config.reason,
+                            missing: None,
+                        });
+                    }
+                }
+            }
+            self.files += 1;
+        }
+        self.skipped.extend(crate::skipped::reported(root));
+        self.failed.extend(
+            crate::skipped::take_unread()
+                .into_iter()
+                .map(|(path, reason)| Failed {
+                    path: engine::relative(root, &path),
+                    message: format!(
+                        "cannot read it: {reason}; {}",
+                        crate::skipped::advice(&path)
+                    ),
+                    missing: None,
+                }),
+        );
+        self.changed.sort_by(|a, b| a.path.cmp(&b.path));
+        self.failed.sort_by(|a, b| a.path.cmp(&b.path));
+        self.skipped.sort();
+        self.sources.sort();
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -758,6 +806,7 @@ pub(crate) fn run(
         })
         .collect();
     let scoped = crate::tools::in_scope(request.root, selected)?;
+    let named: HashSet<&PathBuf> = request.paths.iter().collect();
     let mut skipped = Vec::new();
     let mut files = Vec::with_capacity(scoped.len());
     for path in scoped {
@@ -768,7 +817,7 @@ pub(crate) fn run(
                     files.push((path, rel, kind));
                 }
             }
-            _ => skipped.extend(unformattable(request, &path, &rel)),
+            _ => skipped.extend(unformattable(named.contains(&path), &rel)),
         }
     }
     let total = files.len();
@@ -827,50 +876,8 @@ pub(crate) fn run(
         ..Report::default()
     };
     report.notes.extend(crate::tools::take_notes());
-    let mut broken = BTreeSet::new();
-    for (outcome, trace) in outcomes.into_iter().chain(batched_outcomes) {
-        report.sources.extend(trace);
-        match outcome {
-            FileOutcome::Ignored => continue,
-            FileOutcome::Skipped(skipped) => {
-                report.skipped.push(skipped);
-                continue;
-            }
-            FileOutcome::Clean => {}
-            FileOutcome::Changed(changed) => report.changed.push(changed),
-            FileOutcome::Failed(failed) => report.failed.push(failed),
-            FileOutcome::Config(config) => {
-                if broken.insert(config.path.clone()) {
-                    report.failed.push(Failed {
-                        path: engine::relative(request.root, &config.path),
-                        message: config.reason,
-                        missing: None,
-                    });
-                }
-            }
-        }
-        report.files += 1;
-    }
-    report.skipped.append(&mut skipped);
-    report
-        .skipped
-        .extend(crate::skipped::reported(request.root));
-    report.failed.extend(
-        crate::skipped::take_unread()
-            .into_iter()
-            .map(|(path, reason)| Failed {
-                path: engine::relative(request.root, &path),
-                message: format!(
-                    "cannot read it: {reason}; {}",
-                    crate::skipped::advice(&path)
-                ),
-                missing: None,
-            }),
-    );
-    report.changed.sort_by(|a, b| a.path.cmp(&b.path));
-    report.failed.sort_by(|a, b| a.path.cmp(&b.path));
-    report.skipped.sort();
-    report.sources.sort();
+    report.skipped = skipped;
+    report.gather(request.root, outcomes.into_iter().chain(batched_outcomes));
     report.duration = started.elapsed();
     Ok(report)
 }
@@ -879,8 +886,7 @@ pub(crate) fn left_unformatted(path: &str, reason: &str) -> String {
     format!("{path} {reason}, so it was left unformatted")
 }
 
-fn unformattable(request: &Request<'_>, path: &Path, rel: &str) -> Option<Skipped> {
-    let asked = request.paths.iter().any(|asked| asked == path);
+fn unformattable(asked: bool, rel: &str) -> Option<Skipped> {
     if let Some(reason) = engine::name_skip(rel) {
         let known = asked || Kind::detect(rel).is_some_and(Kind::native);
         return known.then(|| Skipped {

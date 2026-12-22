@@ -398,10 +398,7 @@ mod checker {
         let too_big = std::sync::Mutex::new(Vec::new());
         let left_out = std::sync::Mutex::new(Vec::new());
         let leave_out = |rel: &str, reason: &str| {
-            left_out
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push(Skipped::new(rel, reason));
+            push(&left_out, Skipped::new(rel, reason));
         };
         let unsaved = std::sync::Mutex::new(Vec::new());
         let mut diagnostics: Vec<Diagnostic> = files
@@ -423,10 +420,7 @@ mod checker {
                 if let Ok(meta) = std::fs::metadata(path)
                     && meta.len() > super::MAX_BYTES
                 {
-                    too_big
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .push(format!(
+                    push(&too_big, format!(
                             "{rel} is {} MiB, over the {} MiB that rasp spell reads, so it was not checked",
                             meta.len() >> 20,
                             super::MAX_BYTES >> 20
@@ -436,18 +430,8 @@ mod checker {
                 }
                 let (left, cached): (Option<String>, Vec<Diagnostic>) = results
                     .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {
-                        let mut left = None;
-                        let mut source = None;
-                        if let Some(bytes) = bytes {
-                            if !policy.check_files {
-                                left = Some("turned off in the config");
-                            } else if engine::is_encrypted(&rel) {
-                                left = Some("encrypted");
-                            } else {
-                                source = decode(bytes, *explicit, policy);
-                                left = source.is_none().then_some("binary");
-                            }
-                        }
+                        let (left, source) = bytes
+                            .map_or((None, None), |bytes| readable(bytes, &rel, &resolved));
                         Some(Computed::keep((
                             left.map(str::to_owned),
                             diagnose(path, &rel, level, &resolved, source),
@@ -475,10 +459,7 @@ mod checker {
                             .map_err(|error| engine::Unsaved::new(path, error));
                         saved
                             .map_err(|error| {
-                                unsaved
-                                    .lock()
-                                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                                    .push(engine::ToolFailure::new("spell", &error.into()));
+                                push(&unsaved, engine::ToolFailure::new("spell", &error.into()));
                             })
                             .is_ok()
                     })
@@ -502,19 +483,12 @@ mod checker {
             .collect();
         progress(files.len());
         diagnostics.sort();
-        let mut notes = too_big
-            .into_inner()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut notes = unlocked(too_big);
         notes.sort();
-        let mut skipped = left_out
-            .into_inner()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut failed = unsaved
-            .into_inner()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let unread = crate::skipped::failures("spell");
-        let files_checked = files.len().saturating_sub(skipped.len() + unread.len());
-        failed.extend(unread);
+        let mut skipped = unlocked(left_out);
+        let mut failed = crate::skipped::failures("spell");
+        let files_checked = files.len().saturating_sub(skipped.len() + failed.len());
+        failed.extend(unlocked(unsaved));
         skipped.extend(crate::skipped::reported(request.root));
         skipped.sort();
         Ok(Outcome {
@@ -527,6 +501,32 @@ mod checker {
             fixes_applied: fixes_applied.into_inner(),
             duration: started.elapsed(),
         })
+    }
+
+    fn push<T>(list: &std::sync::Mutex<Vec<T>>, item: T) {
+        list.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(item);
+    }
+
+    fn unlocked<T>(list: std::sync::Mutex<Vec<T>>) -> Vec<T> {
+        list.into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn readable(
+        bytes: Vec<u8>,
+        rel: &str,
+        resolved: &Resolved<'_>,
+    ) -> (Option<&'static str>, Option<Source>) {
+        if !resolved.policy.check_files {
+            return (Some("turned off in the config"), None);
+        }
+        if engine::is_encrypted(rel) {
+            return (Some("encrypted"), None);
+        }
+        let source = decode(bytes, resolved.explicit, &resolved.policy);
+        (source.is_none().then_some("binary"), source)
     }
 
     fn diagnose(

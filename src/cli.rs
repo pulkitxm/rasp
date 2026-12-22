@@ -2546,7 +2546,9 @@ fn fmt_json(
     }
     for file in &report.skipped {
         let mut item = unformatted(root, &file.path, "skipped", &file.reason);
-        item["severity"] = "warning".into();
+        if let Some(item) = item.as_object_mut() {
+            drop(item.insert("severity".to_owned(), "warning".into()));
+        }
         items.push(item);
     }
     let mut err = std::io::stderr().lock();

@@ -927,10 +927,11 @@ fn cached_check(
         let read = results.get_or_compute_known(path, rel, &state, |bytes| {
             let bytes = bytes?;
             let binary = is_binary(&bytes);
-            Some(Computed::keep(match decode(bytes) {
-                Some(text) => Ok(file.check(rel, &text)),
-                None => Err(binary),
-            }))
+            Some(Computed::keep(
+                decode(bytes)
+                    .map(|text| file.check(rel, &text))
+                    .ok_or(binary),
+            ))
         });
         match read {
             Some(Ok(found)) => found,
