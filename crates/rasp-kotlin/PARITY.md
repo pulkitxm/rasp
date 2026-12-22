@@ -1,20 +1,18 @@
 # Kotlin parity with ktlint 2.0.0
 
-Date: 2026-12-22 05:06 UTC
+Date: 2026-12-22 05:48 UTC
 
 ## State
 
-Not wired into rasp. Nothing is compared yet: the parser and the rules are being written.
+Not wired into rasp. The parser is finished, first versions of all 107 rules exist and are being compared one by one.
 
 | Part | State |
 | --- | --- |
-| Element kinds (294, generated from the official parser) | done |
-| Syntax tree with the official edit semantics | done |
-| `.editorconfig` reader, same matching rules as ktlint | written, not compared |
-| Rule engine, `@Suppress` handling, `ktlint-suppression` rule | written, not compared |
-| Lexer | written, not compared |
-| Parser and KDoc parser | in progress |
-| 107 standard rules | in progress |
+| Lexer, parser and KDoc parser | same tree as the official parser for all 33,590 files, and for 31,000 truncated or mutated files |
+| `.editorconfig` reader | same properties as the official reader for all 23,650 corpus files; 7,190 of 7,200 lookups in random files, see Differences |
+| Rule engine, `@Suppress` handling, `ktlint-suppression` rule | same on 7 synthetic files with two configs |
+| 107 standard rules | first versions, comparison running |
+| Check that the meaning of the code is unchanged | written, not measured |
 
 | Measure | Value |
 | --- | --- |
@@ -114,16 +112,19 @@ The corpus is the Kotlin projects on GitLab with the most stars, because the wor
 | souch/SMP | e28a6ac7052c | 2 |
 | flauncher/flauncher | 4930cd738a5a | 1 |
 
+## Second set of files
+
+9,940 more files come from the published source jars of 97 well known libraries at fixed versions (OkHttp, Okio, Ktor, kotlinx.coroutines, kotlinx.serialization, Koin, Coil, Arrow, Exposed, SQLDelight, detekt, Compose Multiplatform, Kotest, MockK, Apollo and others). These have no `.editorconfig`, so they are compared with the default settings.
+
 ## Differences
 
-None recorded yet.
+1. A bug of the official tool: after a syntax error in one `.editorconfig` its reader keeps a stale flag, and the next `.editorconfig` it reads loses its first `root = true` line. The built-in reader has no such state.
 
 ## Next
 
-1. Parser: same tree as the official parser for every file.
-2. Rules: same findings and same text for each rule alone, then for all rules together.
-3. Files the official tool does not format the same way twice.
-4. Wiring, tests, documentation.
+1. Rules: same findings and same text for each rule alone, then for all rules together.
+2. Files the official tool does not format the same way twice.
+3. Wiring, tests, documentation.
 
 ## To check by a maintainer
 

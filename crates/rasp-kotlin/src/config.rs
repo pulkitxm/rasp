@@ -520,15 +520,18 @@ fn is_blank(character: char) -> bool {
     character == ' ' || character == '\t'
 }
 
-fn until_comment(text: &str) -> &str {
-    let mut last = '\0';
+fn read_string(text: &str, before: char) -> Result<&str, String> {
+    let mut last = before;
     for (at, character) in text.char_indices() {
         if (character == ';' || character == '#') && is_blank(last) {
-            return &text[..at];
+            return Ok(&text[..at]);
+        }
+        if character < ' ' {
+            return Err("expected a valid string character".to_owned());
         }
         last = character;
     }
-    text
+    Ok(text)
 }
 
 fn apply_defaults(properties: &mut Vec<(String, String)>) {
@@ -585,40 +588,52 @@ impl File {
         let mut glob = None;
         let mut properties = Vec::new();
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-        for (index, line) in text.split(['\n', '\r']).enumerate() {
+        for (index, line) in text.split('\n').enumerate() {
+            let line = line.split('\r').next().unwrap_or(line);
             let line = line.trim_start_matches(is_blank);
-            let fail = |message: &str| Err(format!("line {}: {message}", index + 1));
-            if line.is_empty() || line.starts_with(['#', ';']) {
+            let fail = |message: &str| format!("line {}: {message}", index + 1);
+            if line.is_empty() || line.starts_with(['#', ';', '\u{feff}']) {
                 continue;
-            }
-            if line.contains(|character: char| character < ' ' && character != '\t') {
-                return fail("expected a valid string character");
             }
             if let Some(rest) = line.strip_prefix('[') {
                 file.close(glob.take(), std::mem::take(&mut properties));
-                let header = until_comment(rest);
-                let Some(end) = header.rfind(']') else {
-                    return fail("glob pattern not closed");
-                };
-                if !header[end + 1..].chars().all(is_blank) {
-                    return fail("glob pattern not closed");
+                if !rest.starts_with(']') {
+                    glob = Some(Glob::new(section_glob(rest).map_err(|error| fail(&error))?));
                 }
-                glob = Some(Glob::new(&header[..end]));
                 continue;
             }
-            let Some((name, value)) = line.split_once(['=', ':']) else {
-                return fail("equals sign missing after property name");
+            let (name, value) = line.split_once(['=', ':']).unwrap_or((line, ""));
+            if name.contains(|character: char| character < ' ') {
+                return Err(fail("expected a valid string character"));
+            }
+            if name.len() == line.len() {
+                return Err(fail("equals sign missing after property name"));
+            }
+            let trimmed = value.trim_start_matches(is_blank);
+            let before = if trimmed.len() == value.len() {
+                '='
+            } else {
+                ' '
             };
-            let value = until_comment(value.trim_start_matches(is_blank));
+            let value = read_string(trimmed, before).map_err(|error| fail(&error))?;
+            let value = value.trim_end_matches(is_blank);
             set(
                 &mut properties,
                 &name.trim_end_matches(is_blank).to_lowercase(),
-                value.trim_end_matches(is_blank),
+                if is_unset(value) { "unset" } else { value },
             );
         }
         file.close(glob, properties);
         Ok(file)
     }
+}
+
+fn section_glob(rest: &str) -> Result<&str, String> {
+    let header = read_string(rest, '[')?;
+    header
+        .trim_end_matches(is_blank)
+        .strip_suffix(']')
+        .ok_or_else(|| "glob pattern not closed".to_owned())
 }
 
 type Parsed = Result<Option<Arc<File>>, String>;

@@ -128,6 +128,33 @@ impl Tree {
         self.push(kind, true, start, end)
     }
 
+    #[must_use]
+    pub fn deeper_than(&self, limit: usize) -> bool {
+        let mut depth = 0;
+        let mut node = self.root;
+        loop {
+            if let Some(first) = self.first(node) {
+                depth += 1;
+                if depth > limit {
+                    return true;
+                }
+                node = first;
+                continue;
+            }
+            loop {
+                if let Some(next) = self.next(node) {
+                    node = next;
+                    break;
+                }
+                let Some(parent) = self.parent(node) else {
+                    return false;
+                };
+                depth -= 1;
+                node = parent;
+            }
+        }
+    }
+
     pub fn new_error(&mut self, kind: Kind, message: &'static str) -> Node {
         let node = self.new_composite(kind);
         self.errors.push((node, message));
