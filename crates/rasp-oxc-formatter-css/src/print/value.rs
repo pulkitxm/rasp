@@ -455,14 +455,121 @@ pub(super) fn is_slash_spaced(
     !is_glued(left, slash) || !is_glued(slash, right)
 }
 
+pub(super) fn splits_glued_slash(
+    left: &ComponentValue<'_>,
+    right: &ComponentValue<'_>,
+    ctx: ValueContext<'_>,
+    source: SourceText<'_>,
+) -> bool {
+    let right = first_operand(right);
+    if is_interpolated(left) || is_interpolated(right) || swallows_slash(left) {
+        return false;
+    }
+    if ctx.decl_prop.is_some_and(|prop| prop == "font" || prop.starts_with("--"))
+        && is_font_size(left, source)
+    {
+        return false;
+    }
+    is_func_like(left)
+        || is_less_atword_run(left)
+        || is_func_like(right)
+        || is_less_atword_run(right)
+        || is_slash_swallowing_word(right)
+        || matches!(right, ComponentValue::BracketBlock(_))
+}
+
+fn first_operand<'b, 'a>(value: &'b ComponentValue<'a>) -> &'b ComponentValue<'a> {
+    match value {
+        ComponentValue::SassBinaryExpression(binary) => first_operand(&binary.left),
+        ComponentValue::LessBinaryOperation(op) => first_operand(&op.left),
+        _ => value,
+    }
+}
+
+fn is_interpolated(value: &ComponentValue<'_>) -> bool {
+    matches!(
+        value,
+        ComponentValue::InterpolableIdent(
+            InterpolableIdent::SassInterpolated(_)
+                | InterpolableIdent::LessInterpolated(_)
+                | InterpolableIdent::Placeholder(_)
+        ) | ComponentValue::Placeholder(_)
+    )
+}
+
+fn is_slash_swallowing_word(value: &ComponentValue<'_>) -> bool {
+    matches!(
+        value,
+        ComponentValue::InterpolableIdent(_)
+            | ComponentValue::HexColor(_)
+            | ComponentValue::SassVariable(_)
+            | ComponentValue::SassQualifiedName(_)
+            | ComponentValue::PostcssSimpleVar(_)
+            | ComponentValue::LessPropertyVariable(_)
+    )
+}
+
+fn swallows_slash(value: &ComponentValue<'_>) -> bool {
+    match value {
+        ComponentValue::SassUnaryExpression(unary) => swallows_slash(&unary.expr),
+        ComponentValue::SassBinaryExpression(binary) => {
+            is_glued_division(binary) && swallows_slash(&binary.left)
+        }
+        _ => is_slash_swallowing_word(value),
+    }
+}
+
+fn is_glued_division(binary: &SassBinaryExpression<'_>) -> bool {
+    matches!(binary.op.kind, SassBinaryOperatorKind::Division)
+        && !is_slash_spaced(binary.left.span(), binary.op.span, binary.right.span())
+}
+
+fn is_less_atword_run(value: &ComponentValue<'_>) -> bool {
+    match value {
+        ComponentValue::LessNegativeValue(negative) => is_less_atword_run(&negative.value),
+        ComponentValue::LessBinaryOperation(op) => {
+            !matches!(op.op.kind, LessOperationOperatorKind::Division)
+                && is_glued(op.left.span(), op.op.span)
+                && is_glued(op.op.span, op.right.span())
+                && is_less_atword_run(&op.left)
+        }
+        ComponentValue::LessVariable(_)
+        | ComponentValue::LessVariableVariable(_)
+        | ComponentValue::LessNamespaceValue(_) => true,
+        _ => false,
+    }
+}
+
+fn is_font_size(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
+    match value {
+        ComponentValue::Function(func) => {
+            let name = function_name_text(func, source);
+            name.starts_with("--")
+                || ["var", "calc", "min", "max", "clamp"]
+                    .iter()
+                    .any(|size| name.eq_ignore_ascii_case(size))
+        }
+        _ => is_number_ish(value),
+    }
+}
+
 /// [`is_slash_spaced`] for a component list:
 /// the separator BEFORE `values[i]` when it or `values[i - 1]` is a slash, `None` otherwise.
 fn slash_separator(
     values: &[ComponentValue<'_>],
     i: usize,
+    ctx: ValueContext<'_>,
+    source: SourceText<'_>,
     is_slash: impl Fn(&ComponentValue<'_>) -> bool,
 ) -> Option<Separator> {
     let gap = |k: usize| values.get(k).is_some_and(|v| !is_glued(values[k - 1].span(), v.span()));
+    let glued_run_start = |slash: usize| {
+        let mut start = slash - 1;
+        while start >= 2 && is_slash(&values[start - 1]) && !gap(start) && !gap(start - 1) {
+            start -= 2;
+        }
+        start
+    };
     let curr_is_slash = is_slash(&values[i]);
     if !curr_is_slash && !is_slash(&values[i - 1]) {
         return None;
@@ -474,7 +581,12 @@ fn slash_separator(
     // The slash's own two gaps: `values[i]` is the slash, or the one before it
     let slash = if curr_is_slash { i } else { i - 1 };
     // A trailing `/` has no right gap
-    let spaced = gap(slash) || gap(slash + 1);
+    let spaced = gap(slash)
+        || gap(slash + 1)
+        || (slash > 0
+            && slash + 1 < values.len()
+            && !swallows_slash(&values[glued_run_start(slash)])
+            && splits_glued_slash(&values[slash - 1], &values[slash + 1], ctx, source));
     Some(match (spaced, curr_is_slash) {
         (false, _) => Separator::Tight,
         // A spaced `/` glues to its left operand and breaks after
@@ -1731,7 +1843,7 @@ fn base_separator(
     let curr = &values[i];
     // `hasEmptyRawBefore(iNextNode)`
     let gap_empty = is_glued(prev.span(), curr.span());
-    if let Some(sep) = slash_separator(values, i, is_solidus) {
+    if let Some(sep) = slash_separator(values, i, ctx, source, is_solidus) {
         return sep;
     }
     if matches!(prev, ComponentValue::LessBinaryOperation(op) if is_comma(&op.right)) {
@@ -1814,9 +1926,9 @@ fn base_separator(
             return Separator::Line;
         }
         // Token-level division: the same rule as the typed `/`
-        if let Some(sep) =
-            slash_separator(values, i, |v| matches!(raw_token(v), Some(Token::Solidus(_))))
-        {
+        if let Some(sep) = slash_separator(values, i, ctx, source, |v| {
+            matches!(raw_token(v), Some(Token::Solidus(_)))
+        }) {
             return sep;
         }
     }
@@ -2275,6 +2387,21 @@ fn flatten_sass_binary<'b, 'a>(
     }
 }
 
+fn glued_division_start(
+    parts: &[(&ComponentValue<'_>, Option<&SassBinaryOperator>)],
+    end: usize,
+) -> usize {
+    let mut start = end;
+    while start > 0
+        && let (left, Some(op)) = parts[start - 1]
+        && matches!(op.kind, SassBinaryOperatorKind::Division)
+        && !is_slash_spaced(left.span(), op.span, parts[start].0.span())
+    {
+        start -= 1;
+    }
+    start
+}
+
 /// SCSS binary expression: a flat fill of `operand op` entries;
 /// spaces follow the source around each operator, breaking after operators.
 fn write_sass_binary<'a>(
@@ -2325,7 +2452,10 @@ fn fill_sass_binary<'a>(
             let operand = &parts[run_end].0;
             // A glued `/` stays in this run, a spaced one ends it (spaced both sides below)
             if matches!(op.kind, SassBinaryOperatorKind::Division) {
-                if is_slash_spaced(operand.span(), op.span, next.span()) {
+                if is_slash_spaced(operand.span(), op.span, next.span())
+                    || (!swallows_slash(parts[glued_division_start(&parts, run_end)].0)
+                        && splits_glued_slash(operand, next, ctx, source))
+                {
                     break;
                 }
                 run_end += 1;
@@ -2685,10 +2815,11 @@ fn write_less_binary_operation<'a>(
 ) {
     fn flatten<'b, 'a>(
         op: &'b LessBinaryOperation<'a>,
+        ctx: ValueContext<'a>,
         source: SourceText<'_>,
         out: &mut OpChunks<'b, 'a>,
     ) {
-        push_operand(&op.left, source, out);
+        push_operand(&op.left, ctx, source, out);
         let left_operand = out.last_operand();
         let source_before = !is_glued(op.left.span(), op.op.span);
         let source_after = !is_glued(op.op.span, op.right.span());
@@ -2707,6 +2838,8 @@ fn write_less_binary_operation<'a>(
             }
             LessOperationOperatorKind::Division => {
                 is_slash_spaced(op.left.span(), op.op.span, op.right.span())
+                    || is_less_atword_run(&op.left)
+                    || splits_glued_slash(left_operand.unwrap_or(&op.left), &op.right, ctx, source)
             }
             LessOperationOperatorKind::DotDivision | LessOperationOperatorKind::Minus => false,
             LessOperationOperatorKind::Plus => left_operand.is_some_and(is_func_like),
@@ -2716,7 +2849,7 @@ fn write_less_binary_operation<'a>(
             || source_after
             || is_sign_glued_after_comment(op.left.span().end, to_span(op.op.span), source);
         out.push_op(op.op.span, forced || source_before, false, after);
-        push_operand(&op.right, source, out);
+        push_operand(&op.right, ctx, source, out);
     }
 
     /// postcss-values-parser's `atword`: `@var`, `@@var`, `$prop` and lookups (`@config[key]`)
@@ -2732,18 +2865,19 @@ fn write_less_binary_operation<'a>(
 
     fn push_operand<'b, 'a>(
         operand: &'b ComponentValue<'a>,
+        ctx: ValueContext<'a>,
         source: SourceText<'_>,
         out: &mut OpChunks<'b, 'a>,
     ) {
         match operand {
-            ComponentValue::LessBinaryOperation(inner) => flatten(inner, source, out),
+            ComponentValue::LessBinaryOperation(inner) => flatten(inner, ctx, source, out),
             ComponentValue::LessParenthesizedOperation(paren) => out.push_paren(paren),
             _ => out.push_operand(operand),
         }
     }
 
     let mut out = OpChunks::default();
-    flatten(op, f.context().source_text(), &mut out);
+    flatten(op, ctx, f.context().source_text(), &mut out);
     out.write(ctx, f);
 }
 
