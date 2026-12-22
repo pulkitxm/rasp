@@ -1,3 +1,4 @@
+use cow_utils::CowUtils;
 use oxc_css_parser::{
     ParserBuilder, ParserOptions, TemplatePlaceholder,
     ast::{AtRulePrelude, Statement, Stylesheet, UnknownAtRulePrelude},
@@ -281,7 +282,7 @@ fn mask_urls<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
         let end = source.len() - rest.len();
         if rest.trim_start().starts_with(')') {
             masked.push_str(&source[copied..start]);
-            masked.push_str(&source[start..end].replace("//", "__"));
+            masked.push_str(&source[start..end].cow_replace("//", "__"));
             copied = end;
         }
     }
