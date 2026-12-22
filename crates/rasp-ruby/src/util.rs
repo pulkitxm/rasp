@@ -1,4 +1,7 @@
 use std::borrow::Cow;
+use std::sync::LazyLock;
+
+use regex::Regex;
 
 use crate::ast::Node;
 use crate::cop::Cx;
@@ -341,6 +344,16 @@ pub fn is_double_quotes_required(text: &str) -> bool {
     backslashes % 2 == 1
 }
 
+fn is_unprintable(c: char) -> bool {
+    static UNPRINTABLE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"[\p{Cc}\p{Zl}\p{Zp}\p{Cn}]").unwrap());
+    if c.is_ascii() {
+        c.is_ascii_control()
+    } else {
+        UNPRINTABLE.is_match(c.encode_utf8(&mut [0; 4]))
+    }
+}
+
 #[must_use]
 pub fn inspect(text: &str) -> String {
     use std::fmt::Write as _;
@@ -359,12 +372,10 @@ pub fn inspect(text: &str) -> String {
             '\x07' => out.push_str("\\a"),
             '\x1b' => out.push_str("\\e"),
             '#' if matches!(chars.peek(), Some('{' | '$' | '@')) => out.push_str("\\#"),
-            c if c.is_ascii_control() => {
-                _ = write!(out, "\\x{:02X}", u32::from(c));
+            c if is_unprintable(c) && c > '\u{ffff}' => {
+                _ = write!(out, "\\u{{{:X}}}", u32::from(c));
             }
-            c if c.is_control()
-                || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{feff}') =>
-            {
+            c if is_unprintable(c) => {
                 _ = write!(out, "\\u{:04X}", u32::from(c));
             }
             c => out.push(c),
@@ -490,5 +501,25 @@ pub fn str_literal(node: Node<'_>) -> String {
         inspect_str(node)
     } else {
         single_quoted(&str_text(node))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::inspect;
+
+    #[test]
+    fn inspects_text_like_ruby() {
+        let text = "a\u{1}\u{1f}\u{7f}\u{85}é\u{200b}\u{202a}\u{feff}\u{378}\u{2028}\u{2065}\u{fffe}\u{e000}\u{10ffff}\u{1f600}#{x}\n";
+        let expected = concat!(
+            r#""a\u0001\u001F\u007F\u0085é"#,
+            "\u{200b}\u{202a}\u{feff}",
+            r"\u0378\u2028\u2065\uFFFE",
+            "\u{e000}",
+            r"\u{10FFFF}",
+            "\u{1f600}",
+            r#"\#{x}\n""#
+        );
+        assert_eq!(inspect(text), expected);
     }
 }
