@@ -14,8 +14,7 @@ use std::collections::{HashMap, HashSet};
 
 pub(super) use comments::is_javadoc;
 pub(super) use content::is_empty;
-pub(super) use scan::Shape;
-pub(super) use tree::{Doc, Kind, Node, is_blank, is_space};
+pub(super) use tree::{Doc, Kind, Node};
 
 pub(super) const RULES: &[Rule] = &[check];
 

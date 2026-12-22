@@ -168,26 +168,6 @@ impl<'f, 's> Source<'f, 's> {
         start
     }
 
-    pub fn annotations(&self, declaration: Ref) -> impl Iterator<Item = String> {
-        let modifiers = self.child(declaration, Kind::Modifiers).into_iter();
-        let all = modifiers.flat_map(|modifiers| self.tree.children(modifiers));
-        let all = all.filter(|at| self.kind(*at) == Kind::Annotation);
-        all.filter_map(|at| {
-            let name = |at: &Ref| matches!(self.kind(*at), Kind::Ident | Kind::Dot);
-            self.tree
-                .children(at)
-                .find(name)
-                .map(|name| self.dotted(name))
-        })
-    }
-
-    pub fn has_annotation(&self, declaration: Ref, names: &[String]) -> bool {
-        !names.is_empty()
-            && self
-                .annotations(declaration)
-                .any(|name| names.contains(&name))
-    }
-
     pub fn children(&self, at: Ref) -> impl Iterator<Item = Ref> {
         self.tree.children(at)
     }
@@ -263,16 +243,6 @@ impl<'f, 's> Source<'f, 's> {
             .is_some_and(|modifiers| self.has(modifiers, modifier))
     }
 
-    pub fn dotted(&self, name: Ref) -> String {
-        let names = std::iter::successors(Some(name), |at| self.first(*at));
-        let names = names.filter_map(|at| match self.kind(at) {
-            Kind::Dot => self.last(at).map(|last| self.text(last)),
-            _ => Some(self.text(at)),
-        });
-        let names: Vec<&str> = names.collect();
-        names.into_iter().rev().collect::<Vec<_>>().join(".")
-    }
-
     pub fn name(&self, declaration: Ref) -> &'s str {
         self.child(declaration, Kind::Ident)
             .map_or("", |name| self.text(name))
@@ -317,12 +287,6 @@ impl<'f, 's> Source<'f, 's> {
     pub fn join(&self, name: &[Ref]) -> String {
         let parts: Vec<&str> = name.iter().map(|part| self.text(*part)).collect();
         parts.join(".")
-    }
-
-    pub fn annotations(&self, declaration: Ref) -> impl Iterator<Item = Ref> {
-        let modifiers = self.child(declaration, Kind::Modifiers);
-        let all = modifiers.into_iter().flat_map(|at| self.tree.children(at));
-        all.filter(|at| self.kind(*at) == Kind::Annotation)
     }
 }
 

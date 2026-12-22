@@ -134,17 +134,6 @@ pub fn is_in_junit3_class(file: &File<'_>, member: Id) -> bool {
     })
 }
 
-pub fn is_test_method(file: &File<'_>, id: Id, method: &Method<'_>) -> bool {
-    let is_junit = || {
-        !tree::explicit(file, id, Flags::STATIC)
-            && method.body.is_some()
-            && (is_jupiter_method(file, id)
-                || is_junit4_method(file, id)
-                || is_junit3_method(file, id, method))
-    };
-    is_annotated(file, id, TESTNG) || is_junit()
-}
-
 pub fn is_void(file: &File<'_>, method: &Method<'_>) -> bool {
     method
         .return_type

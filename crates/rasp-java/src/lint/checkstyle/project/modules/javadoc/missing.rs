@@ -15,7 +15,7 @@ pub fn type_comment(options: &mut Options<'_>) -> Check {
         for at in source.tree.walk() {
             if kinds.has(source.kind(at))
                 && scopes.has(source, at)
-                && !source.has_annotation(at, &annotations)
+                && !source.is_annotated(at, &annotations)
                 && !source.comments().has(source, at)
                 && !source.comments().docs.has_declaration(source.line(at))
             {
@@ -121,7 +121,7 @@ pub fn method(options: &mut Options<'_>) -> Check {
             if !is_ignored
                 && !(allows_property && is_property(source, at))
                 && (source.kind(at) == Kind::AnnotationFieldDef
-                    || height(source, at) > least && !source.has_annotation(at, &annotations))
+                    || height(source, at) > least && !source.is_annotated(at, &annotations))
                 && !source.comments().has(source, at)
             {
                 found.node(

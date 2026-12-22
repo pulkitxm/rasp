@@ -187,7 +187,7 @@ impl Settings {
             }
         }
         let is_element = source.kind(at) == Kind::AnnotationFieldDef;
-        if is_inherited || !is_element && source.has_annotation(at, &self.annotations) {
+        if is_inherited || !is_element && source.is_annotated(at, &self.annotations) {
             return;
         }
         if returns && !returned && !self.allows_missing_return {

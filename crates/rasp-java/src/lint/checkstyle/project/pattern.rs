@@ -162,9 +162,4 @@ impl Pattern {
             .get(group)
             .map(|found| (found.start(), found.end()))
     }
-
-    pub fn groups(&self) -> usize {
-        let compiled = self.0.as_ref();
-        compiled.map_or(0, |compiled| compiled.any.captures_len() - 1)
-    }
 }

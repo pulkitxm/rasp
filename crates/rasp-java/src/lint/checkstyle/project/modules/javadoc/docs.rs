@@ -17,7 +17,7 @@ pub struct Comment<'s> {
 }
 
 pub struct Comments<'s> {
-    pub docs: Docs,
+    pub(in crate::lint::checkstyle) docs: Docs,
     pub all: Vec<Comment<'s>>,
     by_index: HashMap<usize, usize>,
 }
