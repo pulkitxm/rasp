@@ -75,7 +75,7 @@ impl Reader<'_> {
             return self.simple();
         }
         let after = self.after_compound();
-        if condition && after == Err(Halt::Fatal) {
+        if condition && !self.limited && after == Err(Halt::Fatal) {
             return Err(Halt::Early);
         }
         after

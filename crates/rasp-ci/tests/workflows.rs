@@ -186,5 +186,15 @@ fn an_incomplete_check_is_always_reported() {
             .iter()
             .any(|message| message.contains("too large to check completely"))
     );
+    let source = job(&format!(
+        "${{{{ format('{}'{}) }}}}\n",
+        "a".repeat(200_000),
+        ", 1".repeat(20_000)
+    ));
+    assert!(
+        messages("", &source)
+            .iter()
+            .any(|message| message.contains("too large to check completely"))
+    );
     assert!(started.elapsed().as_secs() < 60);
 }

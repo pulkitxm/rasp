@@ -258,6 +258,12 @@ fn a_script_with_a_changed_sourced_file_is_checked_again() {
         ". \\\n  './a&b.sh'",
         "A=1 . ./lib/a=b.sh",
         "\\. lib/a.sh",
+        "2>/dev/null . ./lib.sh",
+        "2>&1 . ./lib.sh",
+        "time -p . ./lib.sh",
+        ". -- ./lib.sh",
+        ". -p lib a.sh",
+        ". \"$X\"",
         "( . lib/a.sh )",
     ] {
         let (_dir, root) = project(&[
@@ -289,7 +295,10 @@ fi
 
 #[test]
 fn a_script_that_sources_nothing_is_checked_once() {
-    let scripts = ["docker build .\nfind . -name x\necho a. b", "cp a . && ls"];
+    let scripts = [
+        "docker build .\nfind . -name x\ndocker build . -t x\necho a. b",
+        "cp a . && ls",
+    ];
     let (_dir, root) = project(&[(".github/workflows/a.yml", &run_steps("bash", &scripts))]);
     let checker = own_shellcheck(&root, "echo run >> runs\necho '[]'\n");
     let cache = root.join(".git/cache");
@@ -358,18 +367,60 @@ echo "[${{found#,}}]"
 #[cfg(feature = "python")]
 #[test]
 fn python_steps_may_be_deep_or_long() {
-    let long = format!("x={}", vec!["1"; 9_000].join("+"));
+    let long = format!("x={}\nprint(missing)", vec!["1"; 9_000].join("+"));
     let deep = format!("{}{}", "[".repeat(3_000), "]".repeat(3_000));
     let (_dir, root) = project(&[(
         ".github/workflows/a.yml",
         &run_steps("python", &[&long, &deep, "import os"]),
     )]);
     let (stdout, stderr) = lint(&root, &[]);
-    assert!(stdout.contains("F401"), "{stdout}{stderr}");
+    for found in ["F401", "F821:2:7"] {
+        assert!(stdout.contains(found), "{found}: {stdout}{stderr}");
+    }
     assert!(
-        stderr.contains("the Python script at line 10 was not checked: it is nested too deeply"),
+        stderr.contains("the Python script at line 11 was not checked: it is nested too deeply"),
         "{stdout}{stderr}"
     );
+}
+
+#[cfg(feature = "python")]
+#[test]
+fn names_next_to_expressions_in_texts_are_judged() {
+    let scripts = [
+        "import os\nprint(missing, \"v${{ github.ref }}\")",
+        "import os\nprint(missing) # x${{ github.ref }}",
+        "import os\nmissing.loads('''\n${{ toJSON(github) }}\n''')",
+        "import os\nx = [\n  ${{ matrix.a }}\n]\nprint(missing)",
+        "import os\nif ${{ matrix.a }}: print(missing)",
+    ];
+    let (_dir, root) = project(&[(".github/workflows/a.yml", &run_steps("python", &scripts))]);
+    let (stdout, stderr) = lint(&root, &[]);
+    for code in ["F401:1:8", "F821:"] {
+        assert_eq!(
+            stdout.matches(code).count(),
+            scripts.len(),
+            "{code}: {stdout}{stderr}"
+        );
+    }
+}
+
+#[test]
+fn an_environment_that_is_not_utf8_is_accepted() {
+    use std::os::unix::ffi::OsStringExt as _;
+    let (_dir, root) = project(&[(".github/workflows/a.yml", UNKNOWN_LABEL)]);
+    let quiet = shellcheck(&root, "echo '[]'\n");
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "."])
+        .current_dir(&root)
+        .env("RASP_SHELLCHECK", quiet)
+        .env("RASP_CACHE_DIR", root.join(".git/cache"))
+        .env("BROKEN", std::ffi::OsString::from_vec(vec![0xff]))
+        .env("SHELLCHECK_OPTS", std::ffi::OsString::from_vec(vec![0xff]))
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("no-such-label"), "{stdout}{output:?}");
 }
 
 #[cfg(feature = "python")]

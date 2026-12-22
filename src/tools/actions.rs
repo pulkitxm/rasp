@@ -38,7 +38,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
             let source = std::fs::read(file).map_err(|error| error.to_string())?;
             let analysis = analyze(&source, file, &path, project);
             Ok(Workflow {
-                deps: observe(&mut seen, &inputs(file, project, &analysis)),
+                deps: dependencies(&mut seen, file, project, &analysis),
                 analysis,
                 path: path.clone(),
                 source,
@@ -96,7 +96,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Linted {
 )]
 static SOURCING: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"\bsource\b|(?:^|[\n;&|(){}`!"']|\b(?:then|do|else|if|while|until|elif|time|command|builtin)\b|=\S*[ \t])[ \t]*\\?["']?\.["']?(?:\\|[ \t]+[^\s;&|)#]|[ \t]+\\)"#,
+        r#"\bsource\b|(?:^|[\s;&|(){}`!"'\\])["']?\.["']?(?:[ \t]*\\|[ \t]+(?:[^\s;&|)#-]|-[^a-oq-zA-Z]))"#,
     )
     .expect("the pattern compiles")
 });
@@ -137,7 +137,12 @@ fn check_python(
         .collect()
 }
 
-fn inputs(file: &Path, project: Option<&Project>, analysis: &Analysis) -> Vec<(PathBuf, bool)> {
+fn dependencies(
+    seen: &mut HashMap<PathBuf, Dependency>,
+    file: &Path,
+    project: Option<&Project>,
+    analysis: &Analysis,
+) -> Vec<Dependency> {
     let top = project.map(Project::root);
     let above = top
         .and_then(Path::parent)
@@ -145,28 +150,18 @@ fn inputs(file: &Path, project: Option<&Project>, analysis: &Analysis) -> Vec<(P
     let dirs = file.ancestors().skip(1);
     let looked_at = dirs
         .take(file.ancestors().count().saturating_sub(above + 1))
-        .flat_map(|dir| {
-            [
-                (dir.join(".github/workflows"), false),
-                (dir.join(".git"), false),
-            ]
-        });
-    let read = analysis.inputs().iter().map(|input| match input {
-        Input::Content(path) => (path.clone(), true),
-        Input::Existence(path) => (path.clone(), false),
-    });
-    looked_at.chain(read).collect()
-}
-
-fn observe(
-    seen: &mut HashMap<(PathBuf, bool), Dependency>,
-    inputs: &[(PathBuf, bool)],
-) -> Vec<Dependency> {
-    let look = |(path, content): &(PathBuf, bool)| Dependency::observe(path.clone(), *content);
-    inputs
-        .iter()
-        .map(|input| seen.entry(input.clone()).or_insert_with_key(look).clone())
-        .collect()
+        .flat_map(|dir| [dir.join(".github/workflows"), dir.join(".git")]);
+    let mut exists = |path: PathBuf| {
+        let look = |path: &PathBuf| Dependency::observe(path.clone(), false);
+        seen.entry(path).or_insert_with_key(look).clone()
+    };
+    let mut deps: Vec<Dependency> = looked_at.map(&mut exists).collect();
+    deps.extend(analysis.inputs().iter().map(|input| match input {
+        Input::Content(path, Some(bytes)) => Dependency::read(path.clone(), bytes),
+        Input::Content(path, None) => Dependency::observe(path.clone(), true),
+        Input::Existence(path) => exists(path.clone()),
+    }));
+    deps
 }
 
 fn project_of<'a, 'f>(

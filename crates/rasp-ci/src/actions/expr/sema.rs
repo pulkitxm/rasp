@@ -1,3 +1,4 @@
+use crate::actions::budget::Budget;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, LazyLock};
 
@@ -219,6 +220,7 @@ static VARIABLES: LazyLock<Variables> = LazyLock::new(|| {
 
 #[derive(Debug)]
 pub(crate) struct Sema<'a> {
+    budget: &'a Budget,
     variables: Variables,
     untrusted: Option<Checker>,
     availability: Availability,
@@ -343,8 +345,10 @@ impl<'a> Sema<'a> {
         check_untrusted: bool,
         availability: Availability,
         config_variables: Option<&'a [String]>,
+        budget: &'a Budget,
     ) -> Self {
         Self {
+            budget,
             variables: VARIABLES.clone(),
             untrusted: check_untrusted.then(Checker::default),
             availability,
@@ -397,7 +401,9 @@ impl<'a> Sema<'a> {
     }
 
     fn error(&mut self, expr: &Expr<'_>, message: String) -> Ty {
-        self.errors.push(error_at(expr, message));
+        if self.budget.spend(message.len()) {
+            self.errors.push(error_at(expr, message));
+        }
         Ty::Any
     }
 
@@ -768,23 +774,28 @@ impl<'a> Sema<'a> {
 
     fn format_call(&mut self, expr: &Expr<'_>, text: &str, given: usize) {
         let mut placeholders = format_placeholders(text);
+        let shown = quote(text);
         for index in 0..i64::try_from(given).unwrap_or(i64::MAX) {
+            if self.budget.is_spent() {
+                return;
+            }
             if !placeholders.remove(&index) {
                 _ = self.error(
                     expr,
                     format!(
-                        "format string {} does not contain placeholder {{{index}}}. remove argument which is unused in the format string",
-                        quote(text)
+                        "format string {shown} does not contain placeholder {{{index}}}. remove argument which is unused in the format string"
                     ),
                 );
             }
         }
         for index in placeholders {
+            if self.budget.is_spent() {
+                return;
+            }
             _ = self.error(
                 expr,
                 format!(
-                    "format string {} contains placeholder {{{index}}} but only {given} arguments are given to format",
-                    quote(text)
+                    "format string {shown} contains placeholder {{{index}}} but only {given} arguments are given to format"
                 ),
             );
         }
@@ -820,7 +831,8 @@ mod tests {
     fn check(source: &str) -> (String, Vec<String>) {
         let source = format!("{source}}}}}");
         let expr = parse(&mut Lexer::new(&source)).unwrap();
-        let (ty, errors) = Sema::new(true, Key::Step.availability(), None).check(&expr);
+        let (ty, errors) =
+            Sema::new(true, Key::Step.availability(), None, &Budget::new(0)).check(&expr);
         (
             ty.to_string(),
             errors.into_iter().map(|e| e.message).collect(),

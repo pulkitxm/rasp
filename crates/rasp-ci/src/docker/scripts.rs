@@ -3,6 +3,7 @@ use super::pragma::{self, Pragma};
 use super::rules::Sources;
 use crate::shell::Script;
 
+const MAX_SCRIPT_BYTES: usize = 64 << 20;
 const DEFAULT_SHELL: &str = "/bin/sh -c";
 const PROXIES: [&str; 8] = [
     "HTTP_PROXY",
@@ -25,44 +26,65 @@ const KNOWN_SHEBANGS: [&str; 6] = [
     "/usr/bin/env ksh",
 ];
 
-#[derive(Debug, Clone)]
-struct State {
+#[derive(Debug, Default)]
+struct State<'f> {
     shell: String,
-    variables: Vec<String>,
+    parent: Option<usize>,
+    variables: Vec<&'f str>,
 }
 
-impl State {
+struct Room(usize);
+
+enum Read {
+    Nothing,
+    Known(Script),
+    Skipped,
+}
+
+impl<'f> State<'f> {
     fn new(shell: &str) -> Self {
         Self {
             shell: String::from(shell),
-            variables: PROXIES.into_iter().map(String::from).collect(),
+            ..Self::default()
         }
     }
 
-    fn learn(&mut self, kind: &Kind) {
+    fn learn(&mut self, kind: &'f Kind) {
         match kind {
             Kind::Env(pairs) => self
                 .variables
-                .extend(pairs.iter().map(|pair| pair.key.clone())),
-            Kind::Arg(name) => self.variables.push(name.clone()),
+                .extend(pairs.iter().map(|pair| pair.key.as_str())),
+            Kind::Arg(name) => self.variables.push(name),
             Kind::Shell(arguments) => self.shell = arguments.joined(),
             _ => {}
         }
     }
 
-    fn script(&self, run: &Run) -> Option<Script> {
+    fn script(&self, run: &Run, finals: &[State<'_>], room: &mut Room) -> Read {
         let Arguments::Text(text) = &run.arguments else {
-            return None;
+            return Read::Nothing;
         };
         let shell = if run.heredoc && text.starts_with('\n') {
-            heredoc_shell(text.trim_start_matches('\n'), &self.shell)?
+            heredoc_shell(text.trim_start_matches('\n'), &self.shell)
         } else {
-            self.shell.clone()
+            Some(self.shell.clone())
         };
-        if FOREIGN.iter().any(|name| shell.contains(name)) {
-            return None;
+        let Some(shell) = shell.filter(|shell| !FOREIGN.iter().any(|name| shell.contains(name)))
+        else {
+            return Read::Nothing;
+        };
+        let ancestors = std::iter::successors(Some(self), |state| finals.get(state.parent?));
+        let mut names = PROXIES.to_vec();
+        let mut size = text.len();
+        for state in ancestors {
+            names.extend(&state.variables);
+            size += state.variables.iter().map(|name| name.len()).sum::<usize>();
+            size += state.variables.len() + 1;
+            if size > room.0 {
+                return Read::Skipped;
+            }
         }
-        let mut names = self.variables.clone();
+        room.0 -= size;
         names.sort_unstable();
         names.dedup();
         let mut full = format!(
@@ -73,10 +95,10 @@ impl State {
                 .unwrap_or_default()
         );
         for name in names {
-            full.extend(["export ", &name, "=1\n"]);
+            full.extend(["export ", name, "=1\n"]);
         }
         full.push_str(text);
-        Some(Script {
+        Read::Known(Script {
             text: full.into(),
             dialect: None,
             excluded: EXCLUDED,
@@ -126,18 +148,20 @@ fn events(file: &Dockerfile) -> Vec<Event<'_>> {
     events.into_iter().map(|(_, event)| event).collect()
 }
 
-pub(super) fn scripts(sources: &Sources<'_>) -> Vec<(usize, Script)> {
+pub(super) fn scripts(sources: &Sources<'_>) -> (Vec<(usize, Script)>, Vec<usize>) {
     let mut found = Vec::new();
-    let mut base = State::new(DEFAULT_SHELL);
-    let mut current = base.clone();
-    let mut finals: Vec<State> = Vec::new();
+    let mut skipped = Vec::new();
+    let mut room = Room(MAX_SCRIPT_BYTES);
+    let mut base = String::from(DEFAULT_SHELL);
+    let mut current = State::new(DEFAULT_SHELL);
+    let mut finals: Vec<State<'_>> = Vec::new();
     let mut started = false;
     for event in events(sources.file) {
         match event {
             Event::Shell(shell) => {
                 current.shell.clone_from(&shell);
                 if !started {
-                    base.shell = shell;
+                    base = shell;
                 }
             }
             Event::Instruction(index, instruction) => {
@@ -146,28 +170,37 @@ pub(super) fn scripts(sources: &Sources<'_>) -> Vec<(usize, Script)> {
                     if sources.stage_index(index).is_some_and(|stage| stage > 0) {
                         finals.push(current);
                     }
-                    current = sources
+                    let parent = sources
                         .parent_of(index)
-                        .and_then(|parent| finals.get(parent).cloned())
-                        .unwrap_or_else(|| base.clone());
+                        .filter(|parent| *parent < finals.len());
+                    let shell = parent.and_then(|parent| finals.get(parent));
+                    current = State {
+                        shell: shell.map_or_else(|| base.clone(), |state| state.shell.clone()),
+                        parent,
+                        variables: Vec::new(),
+                    };
                     continue;
                 }
-                let script = match &instruction.kind {
-                    Kind::Run(run) => current.script(run),
+                let read = match &instruction.kind {
+                    Kind::Run(run) => current.script(run, &finals, &mut room),
                     Kind::Onbuild(inner) => match inner.as_ref() {
-                        Kind::Run(run) => State::new(DEFAULT_SHELL).script(run),
-                        _ => None,
+                        Kind::Run(run) => State::new(DEFAULT_SHELL).script(run, &[], &mut room),
+                        _ => Read::Nothing,
                     },
                     kind => {
                         current.learn(kind);
-                        None
+                        Read::Nothing
                     }
                 };
-                found.extend(script.map(|script| (instruction.line, script)));
+                match read {
+                    Read::Nothing => {}
+                    Read::Known(script) => found.push((instruction.line, script)),
+                    Read::Skipped => skipped.push(instruction.line),
+                }
             }
         }
     }
-    found
+    (found, skipped)
 }
 
 impl Sources<'_> {

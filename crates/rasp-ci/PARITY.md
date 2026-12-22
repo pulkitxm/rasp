@@ -65,7 +65,7 @@ The comparison reruns actionlint on such a file up to 40 times. It accepts the f
 - `libyaml-safer` was tried first as the YAML parser and dropped. It panics when a block scalar ends the file without a line break, which 73 of the workflows do. The scanner and parser that actionlint itself uses are ported instead.
 - actionlint is no longer an external tool, so `RASP_ACTIONLINT` has no effect, and rasp says so when it is set. shellcheck stays a managed download until the shell linter is ready, and rasp gives it all scripts of a run in batches.
 - YAML nested more than 200 levels deep is refused with an error.
-- The `ignore` patterns of `actionlint.yaml` use the syntax of Go, and patterns that Go refuses are refused. `parity/patterns.go` writes random patterns with the answers of Go, and the ignored test `random_go_patterns_match_the_same_texts` in `src/actions/project.rs` compares them.
+- The `ignore` patterns of `actionlint.yaml` use the syntax of Go, and patterns that Go refuses are refused. The patterns of one file may take 256 MiB together, and rasp refuses the file when they need more. `parity/patterns.go` writes random patterns with the answers of Go, and the ignored test `random_go_patterns_match_the_same_texts` in `src/actions/project.rs` compares them.
 
 ### Run it
 

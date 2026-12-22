@@ -86,7 +86,7 @@ impl Checker<'_> {
 
     fn semantics(&mut self, expr: &Expr<'_>, base: Pos, untrusted: bool, key: Key) -> Option<Ty> {
         let variables = self.config.and_then(|config| config.variables.as_deref());
-        let mut sema = Sema::new(untrusted, key.availability(), variables);
+        let mut sema = Sema::new(untrusted, key.availability(), variables, self.budget);
         let types = &self.types;
         for (name, ty) in [
             ("matrix", &types.matrix),

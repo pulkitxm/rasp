@@ -1647,3 +1647,48 @@ fn many_instructions_are_read_quickly() {
         quickly(&format!("FROM a:1\n{}", unit.repeat(COUNT)));
     }
 }
+
+#[test]
+fn many_stages_and_variables_do_not_multiply() {
+    use std::fmt::Write as _;
+    let mut stages = String::from("FROM a:1 AS s0\n");
+    let mut runs = String::from("FROM a:1\n");
+    for index in 0..8_000 {
+        writeln!(
+            stages,
+            "ENV abcdef{index}=1\nFROM s{index} AS s{}",
+            index + 1
+        )
+        .unwrap();
+        writeln!(runs, "ENV abcdef{index}=1\nRUN echo $abcdef{index}").unwrap();
+    }
+    stages.push_str("RUN sudo a\n");
+    let started = Instant::now();
+    let found = analyse(&stages, &Config::default());
+    let script = &found.scripts()[0].text;
+    assert!(script.contains("export abcdef0=1\n") && script.contains("export abcdef7999=1\n"));
+    let found = analyse(&runs, &Config::default());
+    let bytes: usize = found.scripts().iter().map(|script| script.text.len()).sum();
+    assert!(bytes < 200 << 20, "{bytes}");
+    let checked = found.scripts().len();
+    let skipped = found
+        .finish(&vec![Vec::new(); checked])
+        .iter()
+        .filter(|finding| finding.message.contains("was not checked"))
+        .count();
+    assert_eq!(checked + skipped, 8_000);
+    assert!(started.elapsed() < Duration::from_secs(20));
+}
+
+#[test]
+fn a_test_before_commands_too_deep_to_read_is_no_excuse() {
+    let deep = nested(70, "$(", ")");
+    let source = format!("FROM a:1\nRUN [ a ] > {deep} && sudo ls\n");
+    let found = findings("", &source);
+    assert!(
+        found
+            .iter()
+            .any(|finding| finding.starts_with("DL1000 2:1")),
+        "{found:?}"
+    );
+}

@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/rhysd/actionlint"
 )
@@ -20,6 +22,7 @@ func main() {
 	write(folder, "branding_icons.txt", sortedKeys(actionlint.BrandingIcons))
 	write(folder, "timezones.txt", timezones())
 	write(folder, "printable.txt", printable())
+	write(folder, "regexp_properties.txt", regexpProperties())
 }
 
 func check(err error) {
@@ -112,4 +115,18 @@ func printable() []string {
 		}
 	}
 	return lines
+}
+
+func regexpProperties() []string {
+	names := []string{"Any", "Assigned", "ASCII", "LC"}
+	names = append(names, sortedKeys(unicode.Categories)...)
+	names = append(names, sortedKeys(unicode.Scripts)...)
+	names = append(names, sortedKeys(unicode.CategoryAliases)...)
+	found := map[string]bool{}
+	for _, name := range names {
+		if _, err := regexp.Compile(`\p{` + name + `}`); err == nil {
+			found[strings.ToLower(strings.ReplaceAll(name, "_", ""))] = true
+		}
+	}
+	return sortedKeys(found)
 }

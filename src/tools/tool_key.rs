@@ -136,9 +136,10 @@ impl Key {
     }
 
     pub(crate) fn env(&mut self, prefixes: &[&str]) {
-        let mut env: Vec<String> = std::env::vars()
+        let mut env: Vec<String> = std::env::vars_os()
+            .filter_map(|(key, value)| Some((key.into_string().ok()?, value)))
             .filter(|(key, _)| prefixes.iter().any(|prefix| key.starts_with(prefix)))
-            .map(|(key, value)| format!("{key}={value}"))
+            .map(|(key, value)| format!("{key}={}", value.as_encoded_bytes().escape_ascii()))
             .collect();
         env.sort();
         self.parts.extend(env);

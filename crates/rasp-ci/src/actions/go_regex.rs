@@ -2,8 +2,14 @@ use regex::{Regex, RegexBuilder};
 
 use std::fmt::Write as _;
 
-const SIZE_LIMIT: usize = 256 << 20;
-const NEST_LIMIT: u32 = 1000;
+pub(crate) const ROOM: usize = 256 << 20;
+const FIRST_SIZE: usize = 256 << 10;
+const NEST_LIMIT: u32 = 2500;
+const DEEP: usize = 100;
+const STACK: usize = 64 << 20;
+const EMPTY_CLASS: &str = "[^\\x{0}-\\x{10ffff}]";
+const ANY_CLASS: &str = "[\\x{0}-\\x{10ffff}]";
+const PROPERTIES: &str = include_str!("data/regexp_properties.txt");
 const MAX_REPEAT: u32 = 1000;
 const POSIX_CLASSES: [&str; 14] = [
     "alnum", "alpha", "ascii", "blank", "cntrl", "digit", "graph", "lower", "print", "punct",
@@ -22,6 +28,9 @@ struct Translator<'a> {
     fault: Option<String>,
     operand: Operand,
     names: Vec<&'a str>,
+    weight: u32,
+    heaviest: u32,
+    outer: Vec<u32>,
     out: String,
     flags: std::ops::Range<usize>,
     item: usize,
@@ -54,6 +63,7 @@ const fn control(c: char) -> Option<char> {
 
 struct Repeat {
     length: usize,
+    weight: u32,
     valid: bool,
 }
 
@@ -68,7 +78,8 @@ fn counted_repeat(rest: &str) -> Option<Repeat> {
     let (body, _) = rest.strip_prefix('{')?.split_once('}')?;
     let (least, most) = body.split_once(',').unwrap_or((body, body));
     let least = repeat_count(least)?;
-    let most = if most.is_empty() {
+    let most_is_open = most.is_empty();
+    let most = if most_is_open {
         least
     } else {
         repeat_count(most)?
@@ -76,6 +87,7 @@ fn counted_repeat(rest: &str) -> Option<Repeat> {
     let valid = least <= most && most <= MAX_REPEAT;
     Some(Repeat {
         length: body.len() + 2,
+        weight: if most_is_open && least == 0 { 1 } else { most },
         valid,
     })
 }
@@ -114,6 +126,13 @@ impl<'a> Translator<'a> {
         }
     }
 
+    fn code(&mut self, code: u32, surrogate: &str) {
+        match char::from_u32(code) {
+            Some(c) => self.literal(c),
+            None => self.out.push_str(surrogate),
+        }
+    }
+
     fn take(&mut self, length: usize) -> &'a str {
         let (taken, rest) = self
             .rest
@@ -130,6 +149,7 @@ impl<'a> Translator<'a> {
     }
 
     fn unicode_class(&mut self, kind: char) {
+        let whole = self.rest;
         let name = if self.rest.starts_with('{') {
             let length = self.rest.find('}').map_or(self.rest.len(), |end| end + 1);
             self.take(length).trim_matches(['{', '}'])
@@ -137,20 +157,31 @@ impl<'a> Translator<'a> {
             let length = self.rest.chars().next().map_or(0, char::len_utf8);
             self.take(length)
         };
-        if name.contains(['=', ':', '!']) {
-            self.refuse("invalid character class range", name);
-        }
         let (name, negated) = name
             .strip_prefix('^')
             .map_or((name, kind == 'P'), |name| (name, kind == 'p'));
+        let known: String = name
+            .chars()
+            .filter(|c| !matches!(c, '_' | '-' | ' '))
+            .map(|c| c.to_ascii_lowercase())
+            .collect();
+        let is_open = whole.starts_with('{') && !whole.contains('}');
+        if is_open || !PROPERTIES.lines().any(|property| property == known) {
+            self.refuse("invalid character class range", whole);
+        }
+        if matches!(known.as_str(), "cs" | "surrogate") {
+            self.out
+                .push_str(if negated { ANY_CLASS } else { EMPTY_CLASS });
+            return;
+        }
         self.out.push_str(if negated { "\\P{" } else { "\\p{" });
-        self.out.push_str(name);
+        self.out.push_str(&known);
         self.out.push('}');
     }
 
-    fn escaped_char(&mut self, c: char) -> Option<char> {
+    fn escaped_char(&mut self, c: char) -> Option<u32> {
         if let Some(control) = control(c) {
-            return Some(control);
+            return Some(control.into());
         }
         let (radix, digits) = match c {
             'x' if self.rest.starts_with('{') => {
@@ -170,13 +201,13 @@ impl<'a> Translator<'a> {
                 }
                 (8, format!("{c}{}", self.take(more)))
             }
-            c => return (c.is_ascii() && !c.is_ascii_alphanumeric()).then_some(c),
+            c => return (c.is_ascii() && !c.is_ascii_alphanumeric()).then_some(c.into()),
         };
         digits
             .bytes()
             .all(|b| b.is_ascii_hexdigit())
             .then(|| u32::from_str_radix(&digits, radix).ok())?
-            .and_then(char::from_u32)
+            .filter(|code| *code <= u32::from(char::MAX))
     }
 
     fn unknown_escape(&mut self, c: Option<char>) {
@@ -194,7 +225,7 @@ impl<'a> Translator<'a> {
                 self.rest = rest;
                 for c in text.chars() {
                     self.item = self.out.len();
-                    self.operand = Operand::Ready;
+                    self.next_item();
                     self.literal(c);
                 }
             }
@@ -204,10 +235,30 @@ impl<'a> Translator<'a> {
             'B' => self.out.push_str("(?-u:\\B)"),
             _ => match (perl_class(c), self.escaped_char(c)) {
                 (Some(class), _) => self.out.push_str(class),
-                (None, Some(plain)) => self.literal(plain),
+                (None, Some(code)) => self.code(code, EMPTY_CLASS),
                 (None, None) => self.unknown_escape(Some(c)),
             },
         }
+    }
+
+    fn open_group(&mut self, start: usize) {
+        self.open.push(start);
+        self.next_item();
+        self.outer.push(std::mem::take(&mut self.heaviest));
+        self.operand = Operand::Missing;
+    }
+
+    fn next_item(&mut self) {
+        self.heaviest = self.heaviest.max(self.weight);
+        self.weight = 1;
+        self.operand = Operand::Ready;
+    }
+
+    fn close_group(&mut self) {
+        self.item = self.open.pop().unwrap_or_default();
+        self.weight = self.weight.max(self.heaviest);
+        self.heaviest = self.outer.pop().unwrap_or_default();
+        self.operand = Operand::Ready;
     }
 
     fn group(&mut self) {
@@ -217,7 +268,7 @@ impl<'a> Translator<'a> {
         self.out.push('(');
         let whole = self.rest;
         let Some(special) = self.rest.strip_prefix('?') else {
-            self.open.push(opened);
+            self.open_group(opened);
             return;
         };
         let name = special
@@ -225,7 +276,7 @@ impl<'a> Translator<'a> {
             .or_else(|| special.strip_prefix('<'));
         if let Some((name, rest)) = name.and_then(|name| name.split_once('>')) {
             self.rest = rest;
-            self.open.push(opened);
+            self.open_group(opened);
             let valid =
                 !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
             if !valid || self.names.contains(&name) {
@@ -243,7 +294,7 @@ impl<'a> Translator<'a> {
         };
         self.rest = rest;
         if self.next() == Some(':') {
-            self.open.push(opened);
+            self.open_group(opened);
             self.out.push('?');
             self.out.push_str(&flags);
             self.out.push(':');
@@ -291,8 +342,10 @@ impl<'a> Translator<'a> {
             .get(length..)
             .is_some_and(|rest| rest.starts_with('?'));
         let text = self.take(length + usize::from(lazy));
+        let weight = counted.as_ref().map_or(1, |repeat| repeat.weight);
+        self.weight = self.weight.saturating_mul(weight);
         match self.operand {
-            _ if counted.is_some_and(|repeat| !repeat.valid) => {
+            _ if counted.is_some_and(|repeat| !repeat.valid) || self.weight > MAX_REPEAT => {
                 self.refuse("invalid repeat count", text);
             }
             Operand::Missing => {
@@ -305,16 +358,15 @@ impl<'a> Translator<'a> {
         text
     }
 
-    fn class_end(&mut self) {
-        let c = self.next();
-        let end = match c {
+    fn class_end(&mut self) -> Option<u32> {
+        let end = match self.next() {
             Some('\\') => self.next().and_then(|c| self.escaped_char(c)),
-            other => other,
+            other => other.map(u32::from),
         };
-        match end {
-            Some(end) => self.literal(end),
-            None => self.refuse("invalid character class range", self.rest),
+        if end.is_none() {
+            self.refuse("invalid character class range", self.rest);
         }
+        end
     }
 
     fn class_item(&mut self, c: char) {
@@ -329,19 +381,32 @@ impl<'a> Translator<'a> {
                 return self.out.push_str(class);
             }
             match self.escaped_char(next) {
-                Some(plain) => plain,
+                Some(code) => code,
                 None => return self.unknown_escape(Some(next)),
             }
         } else {
-            c
+            u32::from(c)
         };
-        self.literal(start);
         let range = self.rest.strip_prefix('-');
-        if range.is_some_and(|after| !after.is_empty() && !after.starts_with(']')) {
-            _ = self.next();
-            self.out.push('-');
-            self.class_end();
+        if !range.is_some_and(|after| !after.is_empty() && !after.starts_with(']')) {
+            return self.code(start, EMPTY_CLASS);
         }
+        _ = self.next();
+        let Some(end) = self.class_end() else {
+            return;
+        };
+        if start > end {
+            self.refuse("invalid character class range", self.rest);
+        }
+        let first = char::from_u32(start).unwrap_or('\u{e000}');
+        let last = char::from_u32(end).unwrap_or('\u{d7ff}');
+        if first > last {
+            self.out.push_str(EMPTY_CLASS);
+            return;
+        }
+        self.literal(first);
+        self.out.push('-');
+        self.literal(last);
     }
 
     fn class(&mut self) {
@@ -379,8 +444,7 @@ impl<'a> Translator<'a> {
             '(' => return self.group(),
             ')' => {
                 self.out.push(c);
-                self.item = self.open.pop().unwrap_or_default();
-                self.operand = Operand::Ready;
+                self.close_group();
                 return;
             }
             '|' => {
@@ -395,16 +459,19 @@ impl<'a> Translator<'a> {
             _ => self.literal(c),
         }
         self.item = start;
-        self.operand = Operand::Ready;
+        self.next_item();
     }
 }
 
-pub(super) fn translate(pattern: &str) -> Result<String, String> {
+fn translate(pattern: &str) -> Result<String, String> {
     let mut translator = Translator {
         rest: pattern,
         fault: None,
         operand: Operand::Missing,
         names: Vec::new(),
+        weight: 1,
+        heaviest: 0,
+        outer: Vec::new(),
         out: String::with_capacity(pattern.len()),
         flags: 0..0,
         item: 0,
@@ -421,9 +488,42 @@ pub(super) fn translate(pattern: &str) -> Result<String, String> {
     translator.fault.map_or(Ok(translator.out), Err)
 }
 
-pub(crate) fn compile(translated: &str) -> Result<Regex, regex::Error> {
-    RegexBuilder::new(translated)
-        .size_limit(SIZE_LIMIT)
-        .nest_limit(NEST_LIMIT)
-        .build()
+fn build(translated: &str, room: &mut usize) -> Result<Regex, String> {
+    let mut size = FIRST_SIZE;
+    while size <= *room {
+        let built = RegexBuilder::new(translated)
+            .size_limit(size)
+            .nest_limit(NEST_LIMIT)
+            .build();
+        match built {
+            Err(regex::Error::CompiledTooBig(_)) => size *= 2,
+            Err(error) => {
+                let reason = error.to_string();
+                return Err(reason.lines().last().unwrap_or_default().to_owned());
+            }
+            Ok(regex) => {
+                *room -= size;
+                return Ok(regex);
+            }
+        }
+    }
+    Err(format!(
+        "the patterns of this file need more than {} MiB",
+        ROOM >> 20
+    ))
+}
+
+pub(crate) fn compile(pattern: &str, room: &mut usize) -> Result<Regex, String> {
+    let translated = translate(pattern)?;
+    if translated.matches('(').count() < DEEP {
+        return build(&translated, room);
+    }
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(STACK)
+            .spawn_scoped(scope, || build(&translated, room))
+            .map_err(|error| error.to_string())?
+            .join()
+            .map_err(|_| "the pattern cannot be read".to_owned())?
+    })
 }

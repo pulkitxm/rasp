@@ -296,9 +296,9 @@ fn parse_action(source: &[u8]) -> Result<LocalAction, DecodeError> {
     decoder.finish(action)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Input {
-    Content(PathBuf),
+    Content(PathBuf, Option<Rc<[u8]>>),
     Existence(PathBuf),
 }
 
@@ -329,8 +329,8 @@ impl<'a> Actions<'a> {
         let dir = clean(&root.join(spec));
         let found = ["action.yaml", "action.yml"].iter().find_map(|name| {
             let file = dir.join(name);
-            let source = super::read(&file).ok();
-            self.inputs.push(Input::Content(file));
+            let source = super::read(&file).ok().map(Rc::<[u8]>::from);
+            self.inputs.push(Input::Content(file, source.clone()));
             source.map(|source| (name, source))
         });
         let Some((name, source)) = found else {
@@ -520,8 +520,10 @@ impl<'a> Workflows<'a> {
         }
         self.forget(spec);
         let path = clean(&root.join(spec));
-        self.inputs.push(Input::Content(path.clone()));
-        let source = super::read(&path).map_err(|error| {
+        let read = super::read(&path).map(Rc::<[u8]>::from);
+        self.inputs
+            .push(Input::Content(path.clone(), read.as_ref().ok().cloned()));
+        let source = read.map_err(|error| {
             format!(
                 "could not read reusable workflow file for {}: {}",
                 quote(spec),

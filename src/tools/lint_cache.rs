@@ -79,15 +79,28 @@ pub(crate) struct Dependency {
     state: State,
 }
 
+impl State {
+    fn of(bytes: &[u8]) -> Self {
+        Self::Content(format!("{:x}", XxHash3_128::oneshot(bytes)))
+    }
+}
+
 impl Dependency {
+    pub(crate) fn read(path: PathBuf, bytes: &[u8]) -> Self {
+        Self {
+            path,
+            content: true,
+            state: State::of(bytes),
+        }
+    }
+
     pub(crate) fn observe(path: PathBuf, content: bool) -> Self {
         let state = match std::fs::metadata(&path) {
             Err(_) => State::Missing,
             Ok(meta) if meta.is_dir() => State::Dir,
-            Ok(meta) if content && meta.is_file() => std::fs::read(&path)
-                .map_or(State::Missing, |bytes| {
-                    State::Content(format!("{:x}", XxHash3_128::oneshot(&bytes)))
-                }),
+            Ok(meta) if content && meta.is_file() => {
+                std::fs::read(&path).map_or(State::Missing, |bytes| State::of(&bytes))
+            }
             Ok(_) => State::File,
         };
         Self {

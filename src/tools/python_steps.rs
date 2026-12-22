@@ -9,6 +9,9 @@ use ruff_linter::settings::LinterSettings;
 use ruff_linter::settings::flags::Noqa;
 use ruff_linter::source_kind::SourceKind;
 use ruff_python_ast::PySourceType;
+use ruff_python_ast::token::TokenKind;
+use ruff_python_parser::{ParseOptions, parse_unchecked};
+use ruff_text_size::Ranged as _;
 
 use crate::diagnostic::LineIndex;
 use crate::fmt::depth;
@@ -24,20 +27,60 @@ const MAX_LENGTH: usize = 64 << 10;
 const NAMES: [&str; 6] = ["F401", "F811", "F821", "F822", "F823", "F841"];
 
 fn hides_names(script: &PythonScript) -> bool {
-    let is_name = |c: char| c.is_alphanumeric() || c == '_';
-    script.masks.iter().any(|mask| {
-        script.text.match_indices(mask.as_str()).any(|(start, _)| {
-            let (before, rest) = script.text.split_at(start);
-            let after = rest.get(mask.len()..).unwrap_or_default();
-            let starts_line = before
-                .rsplit('\n')
-                .next()
-                .is_none_or(|l| l.trim().is_empty());
-            let ends_line = after.split('\n').next().is_none_or(|l| l.trim().is_empty());
-            let glued = before.ends_with(is_name) || after.starts_with(is_name);
-            glued || (starts_line && ends_line)
+    if script.masks.is_empty() {
+        return false;
+    }
+    let parsed = parse_unchecked(&script.text, ParseOptions::from(PySourceType::Python));
+    let mut starts = true;
+    let mut brackets = 0_usize;
+    let mut tokens = parsed
+        .tokens()
+        .iter()
+        .filter(|token| {
+            !matches!(
+                token.kind(),
+                TokenKind::Comment | TokenKind::NonLogicalNewline
+            )
         })
-    })
+        .peekable();
+    while let Some(token) = tokens.next() {
+        match token.kind() {
+            TokenKind::Lpar | TokenKind::Lsqb | TokenKind::Lbrace => brackets += 1,
+            TokenKind::Rpar | TokenKind::Rsqb | TokenKind::Rbrace => {
+                brackets = brackets.saturating_sub(1);
+            }
+            TokenKind::Identifier => {
+                let range = token.range();
+                let name = script
+                    .text
+                    .get(range.start().to_usize()..range.end().to_usize())
+                    .unwrap_or_default();
+                let mask = script
+                    .masks
+                    .iter()
+                    .find(|mask| name.contains(mask.as_str()));
+                let ends = tokens.peek().is_none_or(|next| {
+                    matches!(
+                        next.kind(),
+                        TokenKind::Newline | TokenKind::Semi | TokenKind::EndOfFile
+                    )
+                });
+                if mask.is_some_and(|mask| mask != name || (starts && ends && brackets == 0)) {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+        starts = matches!(
+            token.kind(),
+            TokenKind::Newline
+                | TokenKind::Indent
+                | TokenKind::Dedent
+                | TokenKind::Semi
+                | TokenKind::Colon
+        );
+    }
+    false
 }
 
 fn issues(script: &PythonScript) -> Vec<PythonIssue> {

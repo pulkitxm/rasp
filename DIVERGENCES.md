@@ -1232,7 +1232,7 @@ actionlint 1.7.12 gives these steps to pyflakes when it is installed and skips t
 .github/workflows/ci.yml:7:9: error [actionlint/pyflakes] this Python script has a problem: F401:1:8: `os` imported but unused
 ```
 
-pyflakes has no rule names and other messages, and a few of its messages have no counterpart in ruff. Where the script holds `${{ }}` expressions, which are only known when the workflow runs, rasp reports no syntax errors, and nothing about a name, a text or a value that an expression is part of. A script longer than 64 KiB or nested more than 1,000 levels deep is named as not checked. A rasp that is built without its `python` feature does not check these steps.
+pyflakes has no rule names and other messages, and a few of its messages have no counterpart in ruff. Where the script holds `${{ }}` expressions, which are only known when the workflow runs, rasp reports no syntax errors, and nothing about a name, a text or a value that an expression is part of. When an expression is part of a name in the code, or a whole statement, rasp cannot know which names the script defines and uses, so it reports no unused, undefined or repeated names for that script. `# noqa` comments work as in `.py` files. A script longer than 64 KiB or nested more than 1,000 levels deep is named as not checked. A rasp that is built without its `python` feature does not check these steps.
 
 ## GitHub Actions: the jobs are checked in the order of the file
 
@@ -1248,7 +1248,7 @@ hadolint 2.16.1 ends with an internal error on some valid files, for example `FR
 
 ## Dockerfile: the messages are written for rasp
 
-The rule names, places and levels are those of hadolint 2.16.1, the messages are not. A `RUN` whose commands are nested too deeply to be read, which starts at 30 `$(` inside each other, is reported as `hadolint/DL1000`, because its commands were not checked.
+The rule names, places and levels are those of hadolint 2.16.1, the messages are not. A `RUN` whose commands take too much work to read, for example 30 `$(` inside each other, is reported as `hadolint/DL1000`, because its commands were not checked. So is a `RUN` in a file whose scripts, each with all variables of its stage, come to more than 64 MiB.
 
 ## `RASP_ACTIONLINT` and `RASP_HADOLINT` have no effect
 

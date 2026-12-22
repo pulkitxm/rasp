@@ -19,7 +19,7 @@ Data tables
 The programs named here are in the repository, https://github.com/pulkitxm/rasp,
 in crates/rasp-ci/parity. The published crate leaves them out.
 
-The five tables in src/actions/data are written by parity/tables.go. It was run
+The six tables in src/actions/data are written by parity/tables.go. It was run
 with Go 1.26.1, the version that the released actionlint 1.7.12 is built with.
 
 - popular_actions.tsv: the variables PopularActions and
@@ -34,6 +34,8 @@ with Go 1.26.1, the version that the released actionlint 1.7.12 is built with.
 - printable.txt: the code points at which the answer of strconv.IsPrint of Go
   1.26.1 changes. The answers follow from the Unicode Character Database,
   https://www.unicode.org/license.txt.
+- regexp_properties.txt: the names that \p{} of the package regexp of Go 1.26.1
+  accepts, in lower case and without underscores.
 
 src/docker/licenses.rs holds identifiers of the SPDX license list,
 https://spdx.org/licenses, CC0-1.0. They are the identifiers of the npm package

@@ -60,6 +60,7 @@ pub(crate) fn describe_io_error(error: &std::io::Error, action: &str, path: &Pat
 
 struct Reader<'a> {
     decoder: Decoder<'a>,
+    room: usize,
 }
 
 impl Reader<'_> {
@@ -79,13 +80,7 @@ impl Reader<'_> {
         let mut patterns = Vec::new();
         for child in &node.content {
             let pattern = &self.decoder.node(*child).value;
-            let compiled = go_regex::translate(pattern).and_then(|pattern| {
-                go_regex::compile(&pattern).map_err(|error| {
-                    let reason = error.to_string();
-                    reason.lines().last().unwrap_or_default().to_owned()
-                })
-            });
-            match compiled {
+            match go_regex::compile(pattern, &mut self.room) {
                 Ok(regex) => patterns.push(regex),
                 Err(reason) => {
                     self.decoder.fault(
@@ -157,6 +152,7 @@ impl Config {
         };
         let reader = Reader {
             decoder: Decoder::new(&document),
+            room: go_regex::ROOM,
         };
         for (pattern, ignore) in reader
             .config(body, &mut config)
@@ -232,6 +228,26 @@ impl Project {
 mod tests {
     use super::*;
 
+    const fn room() -> usize {
+        go_regex::ROOM
+    }
+
+    #[test]
+    fn patterns_share_their_room() {
+        let mut left = room();
+        let refused = (0..300).any(|_| go_regex::compile(r"\pL{1000}x", &mut left).is_err());
+        assert!(refused);
+        for (open, close) in [("(", ")"), ("(?:a|", ")"), ("(", ")*")] {
+            let deep = format!("{}a{}", open.repeat(490), close.repeat(490));
+            assert!(
+                go_regex::compile(&deep, &mut room()).is_ok(),
+                "{open}{close}"
+            );
+        }
+        let deep = format!("{}a{}", "(".repeat(3_000), ")".repeat(3_000));
+        assert!(go_regex::compile(&deep, &mut room()).is_err());
+    }
+
     #[test]
     fn go_patterns_keep_their_meaning() {
         for (pattern, text, matches) in [
@@ -253,9 +269,14 @@ mod tests {
             (r"\141\012", "a\n", true),
             ("(?)a(?ii-s:B)", "ab", true),
             (r"^\p{L}{0,1000}!", "a!", true),
+            (r"^\x{D800}?a[\x{D7FF}-\x{DFFF}\p{Cs}]?\P{Cs}$", "ab", true),
+            (r"^[\x{D800}-\x{E000}]$", "\u{e000}", true),
+            (r"\p{Lowercase-Letter}\pL\p{^Greek}", "abc", true),
+            ("((a{10}){10}|b{100}){1,10}", "aaa", false),
+            ("(((a{1000}){0}){5})b", "b", true),
             ("a{01}", "a{01}", true),
         ] {
-            let regex = go_regex::compile(&go_regex::translate(pattern).unwrap()).unwrap();
+            let regex = go_regex::compile(pattern, &mut room()).unwrap();
             assert_eq!(regex.is_match(text), matches, "{pattern}");
         }
     }
@@ -285,16 +306,19 @@ mod tests {
             "(+)",
             r"\y",
             r"\p{sc=Greek}",
+            r"\p{L",
+            r"\p{Emoji}",
+            r"\p{White_Space}",
+            "(a{100}){100}",
+            "((a{10}){10}){11}",
+            "(label|x{2,}){501}",
             r"[a-\d]",
             "[a",
             "(a",
             "a)",
         ] {
-            let translated = go_regex::translate(pattern);
-            assert!(
-                translated.is_err() || Regex::new(&translated.unwrap()).is_err(),
-                "{pattern}"
-            );
+            let compiled = go_regex::compile(pattern, &mut room());
+            assert!(compiled.is_err(), "{pattern}");
         }
     }
 
@@ -307,9 +331,7 @@ mod tests {
         for line in std::fs::read_to_string(file).unwrap().lines() {
             let (pattern, matches): (String, Option<std::collections::BTreeMap<String, bool>>) =
                 serde_json::from_str(line).unwrap();
-            let compiled = go_regex::translate(&pattern).and_then(|text| {
-                go_regex::compile(&text).map_err(|error| format!("{text}: {error}"))
-            });
+            let compiled = go_regex::compile(&pattern, &mut room());
             compared += 1;
             match (compiled, matches) {
                 (Err(_), None) => {}

@@ -21,7 +21,9 @@ use pragma::Pragma;
 use rules::catalog;
 use std::collections::BTreeMap;
 
-const UNREAD_COMMANDS: &str = "the commands of this RUN are nested too deeply to be checked";
+const UNREAD_COMMANDS: &str =
+    "the commands of this RUN take too much work to read, so they were not checked";
+const UNREAD_SCRIPT: &str = "the script of this RUN was not checked, because the RUN instructions and variables of this file are too many";
 
 #[derive(Debug, Clone)]
 pub struct Analysis {
@@ -97,8 +99,12 @@ fn analyse_file(file: &Dockerfile, config: &Config) -> Analysis {
                 )
             }),
     );
+    let (known, skipped) = scripts::scripts(&sources);
+    findings.extend(skipped.into_iter().filter_map(|line| {
+        filter.finding(catalog::SYNTAX, Severity::Warning, line, UNREAD_SCRIPT)
+    }));
     findings.sort_by(|left, right| (left.line, &left.rule).cmp(&(right.line, &right.rule)));
-    let (lines, scripts) = scripts::scripts(&sources).into_iter().unzip();
+    let (lines, scripts) = known.into_iter().unzip();
     Analysis {
         findings,
         scripts,
