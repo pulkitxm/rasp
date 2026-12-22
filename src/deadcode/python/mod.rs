@@ -3,6 +3,7 @@ mod deps;
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
+use anyhow::{Context as _, Result, ensure};
 use rayon::prelude::*;
 use regex::Regex;
 use ruff_python_ast::visitor::{self, Visitor};
@@ -868,8 +869,8 @@ fn scan(
     ignore_names: &[Regex],
     ignore_decorators: &[Regex],
     is_test: bool,
-) -> Option<FileResult> {
-    let parsed = ruff_python_parser::parse_module(source).ok()?;
+) -> Result<FileResult> {
+    let parsed = ruff_python_parser::parse_module(source)?;
     let module = parsed.syntax();
     let mut scanner = Scanner {
         file,
@@ -888,7 +889,34 @@ fn scan(
     }
     _ = scanner.statements(&module.body);
     let _ = scanner.path;
-    Some(scanner.result)
+    Ok(scanner.result)
+}
+
+fn read_source(path: &Path) -> Option<String> {
+    decode(&crate::engine::read_bytes(path)?)
+        .map_err(|error| crate::skipped::report(path, &error))
+        .ok()
+}
+
+fn decode(bytes: &[u8]) -> Result<String> {
+    let declared = Regex::new(r"^(?:[ \t\f]*(?:#.*)?\r?\n)?[ \t\f]*#.*?coding[:=][ \t]*([-\w.]+)")?;
+    let start = String::from_utf8_lossy(bytes.get(..bytes.len().min(1024)).unwrap_or(bytes));
+    let name = declared
+        .captures(&start)
+        .and_then(|captures| captures.get(1))
+        .map_or("utf-8", |name| name.as_str());
+    let label = name.to_lowercase().replace('_', "-");
+    let encoding = match label.strip_suffix("-unix").unwrap_or(&label) {
+        "latin-1" | "iso-latin-1" => Some(encoding_rs::WINDOWS_1252),
+        "cp932" | "ms932" => Some(encoding_rs::SHIFT_JIS),
+        "cp949" => Some(encoding_rs::EUC_KR),
+        "cp936" => Some(encoding_rs::GBK),
+        label => encoding_rs::Encoding::for_label(label.as_bytes()),
+    }
+    .with_context(|| format!("unknown encoding {name}"))?;
+    let (text, _, invalid) = encoding.decode(bytes);
+    ensure!(!invalid, "it is not valid {name}");
+    Ok(text.into_owned())
 }
 
 fn is_test_file(path: &Path) -> bool {
@@ -985,10 +1013,6 @@ fn vulture_config(root: &Path) -> VultureConfig {
     }
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "vulture's report pipeline in one place"
-)]
 pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<Finding> {
     let config = vulture_config(root);
     let pick = |cli: &[String], file: Vec<String>| if cli.is_empty() { file } else { cli.to_vec() };
@@ -1022,34 +1046,32 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
         targets = config.paths.iter().map(|p| root.join(p)).collect();
     }
     let files = collect(&targets, &exclude);
-    let results: Vec<(usize, Option<FileResult>)> = files
+    let results: Vec<FileResult> = files
         .par_iter()
         .enumerate()
-        .map(|(index, path)| {
-            let source = std::fs::read_to_string(path).unwrap_or_default();
-            (
+        .filter_map(|(index, path)| {
+            let result = scan(
                 index,
-                scan(
-                    index,
-                    path,
-                    &source,
-                    &ignore_names,
-                    &ignore_decorators,
-                    is_test_file(path),
-                ),
-            )
+                path,
+                &read_source(path)?,
+                &ignore_names,
+                &ignore_decorators,
+                is_test_file(path),
+            );
+            if let Err(error) = &result {
+                crate::skipped::report(path, error);
+            }
+            result.ok()
         })
         .collect();
     let mut names: Vec<String> = files.iter().map(|p| display(p, cwd)).collect();
     let mut items: Vec<Item> = Vec::new();
     let mut used: BTreeSet<String> = BTreeSet::new();
     let mut imports: BTreeSet<String> = BTreeSet::new();
-    for (_, result) in results {
-        if let Some(result) = result {
-            items.extend(result.items);
-            used.extend(result.used);
-            imports.extend(result.imports);
-        }
+    for result in results {
+        items.extend(result.items);
+        used.extend(result.used);
+        imports.extend(result.imports);
     }
     for (module, source) in WHITELISTS {
         if !imports.contains(*module) {
@@ -1061,7 +1083,7 @@ pub(crate) fn analyze(root: &Path, cwd: &Path, options: &PythonOptions) -> Vec<F
         }
         let index = names.len();
         names.push(virtual_path.to_string_lossy().into_owned());
-        if let Some(result) = scan(
+        if let Ok(result) = scan(
             index,
             &virtual_path,
             source,
@@ -1165,6 +1187,24 @@ mod tests {
         assert!(
             fnmatch("visit_*", true).is_some_and(|r| r.is_match("visit_Name")),
             "prefix"
+        );
+    }
+
+    #[test]
+    fn sources_are_read_in_their_declared_encoding() {
+        let latin = b"#!/usr/bin/env python\n# -*- coding: latin-1 -*-\nx = '\xe9'\n";
+        assert!(decode(latin).unwrap().ends_with("x = 'é'\n"));
+        let japanese = b"# coding: shift_jis\nx = '\x95\x5c'\n";
+        assert!(decode(japanese).unwrap().ends_with("x = '表'\n"));
+        assert_eq!(decode(b"\xef\xbb\xbfx = 1\n").unwrap(), "x = 1\n");
+        let late = b"x = 1\ny = 2\n# coding: latin-1\nz = '\xe9'\n";
+        assert_eq!(
+            decode(late).unwrap_err().to_string(),
+            "it is not valid utf-8"
+        );
+        assert_eq!(
+            decode(b"# coding: nothing\n").unwrap_err().to_string(),
+            "unknown encoding nothing"
         );
     }
 }
