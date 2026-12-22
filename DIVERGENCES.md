@@ -502,16 +502,24 @@ SELECT 'abc' ^@ 'a';
 SELECT ~ ~5;
 SELECT x'00ff' FROM t;
 SELECT a MULTISET EXCEPT b FROM t;
+DELIMITER ;
 ```
 
 sqruff writes `s3a: / / bucket / path - to / data`, `'a' @ 'localhost'`,
-`^ @'a'`, `~~5`, `x '00ff'` and `MULTISETEXCEPT`, which is another setting, an
-account name some servers refuse, a syntax error, another operator, a column
-with an alias and an unknown word. rasp neither reports nor fixes a space where
+`^ @'a'`, `~~5`, `x '00ff'`, `MULTISETEXCEPT` and `DELIMITER;`, which is another
+setting, an account name some servers refuse, a syntax error, another operator,
+a column with an alias, an unknown word and a command without its argument. rasp neither reports nor fixes a space where
 the fix would join two words, take a word apart from the number or the quote it
 belongs to, or change such an `@` or two operator characters. The same goes for
 everything inside the `SET` statements of Spark and Databricks and the script
 bodies of Exasol.
+
+## ClickHouse engines and types keep their case
+
+ClickHouse reads the names of engines and types letter by letter, but CP01 of
+sqruff 0.44.0 treats some of them as keywords. It turns `ENGINE = MySQL(...)`
+into `ENGINE = MYSQL(...)` and `Tuple(Int8, Int8)` into `TUPLE(Int8, Int8)`,
+which ClickHouse does not know. rasp leaves these names alone.
 
 ## LT07 reports every closing bracket
 

@@ -416,11 +416,12 @@ fn fmt_and_fix_keep_text_that_a_space_would_change() {
             "mariadb",
             &["CREATE USER 'a'@'localhost' IDENTIFIED BY 'b';\n"],
         ),
-        ("mysql", &["DELIMITER ~\n"]),
+        ("mysql", &["DELIMITER ~\n", "DELIMITER ;\n"]),
         (
             "oracle",
             &[
                 "SELECT a FROM t WHERE b MULTISET EXCEPT ALL c = d;\n",
+                "SELECT a FROM t WHERE b MULTISET\nEXCEPT c = d;\n",
                 "CREATE INDEX i ON t (a) STORAGE (INITIAL 64K NEXT 1M);\n",
             ],
         ),
@@ -513,5 +514,25 @@ fn the_same_closing_brackets_are_reported_on_every_run() {
         source
             .replace("x),", "x\n),")
             .replace("4 AS x)", "4 AS x\n)")
+    );
+}
+
+#[test]
+fn clickhouse_engines_and_types_keep_their_case() {
+    let (_dir, root) = project(Some("[sqruff]\ndialect = clickhouse\n"));
+    let path = root.join("queries/q.sql");
+    let source = "create DATABASE m ENGINE = MySQL('h', 'd', 'u', 'p');\nSELECT CAST(a AS Tuple(Int8, Int8)) FROM t;\n";
+    std::fs::write(&path, source).unwrap();
+    let output = rasp(&root, &["fmt", "--no-cache", "queries/q.sql"]);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        source
+            .replace("DATABASE", "database")
+            .replace("ENGINE", "engine")
+            .replace("SELECT", "select")
+            .replace("CAST", "cast")
+            .replace("AS", "as")
+            .replace("FROM", "from")
     );
 }

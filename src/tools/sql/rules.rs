@@ -82,6 +82,7 @@ impl Rule for Guarded {
 
     fn eval(&self, context: &RuleContext<'_>) -> Vec<LintResult> {
         let mut results = match self.code() {
+            "CP01" if is_clickhouse_name(context) => Vec::new(),
             "LT06" if !is_plain_call(&context.segment) => Vec::new(),
             "LT07" => misplaced_brackets(context),
             "LT08" => self.0.eval(&RuleContext::new(
@@ -114,24 +115,8 @@ impl Rule for Guarded {
                 .any(|anchor| verbatim.contains(&anchor.id()))
         });
         if self.code() == "LT01" {
-            let tokens: Vec<_> = context
-                .segment
-                .get_raw_segments()
-                .into_iter()
-                .filter(|token| !token.is_meta())
-                .collect();
-            let places: HashMap<_, _> = tokens
-                .iter()
-                .enumerate()
-                .map(|(place, token)| (token.id(), place))
-                .collect();
-            results.retain(|result| {
-                !result.fixes.iter().any(|fix| {
-                    places
-                        .get(&fix.anchor().id())
-                        .is_some_and(|place| changes_a_token(&tokens, *place, fix))
-                })
-            });
+            let spacing = Spacing::new(&context.segment, &results);
+            results.retain(|result| !result.fixes.iter().any(|fix| spacing.changes_a_token(fix)));
         }
         results
     }
@@ -175,26 +160,87 @@ fn verbatim_parts(context: &RuleContext<'_>) -> HashSet<u32> {
         .collect()
 }
 
-fn changes_a_token(tokens: &[ErasedSegment], place: usize, fix: &LintFix) -> bool {
-    let (before, after, joins) = match fix {
-        LintFix::CreateBefore { .. } => (1, 0, false),
-        LintFix::CreateAfter { .. } => (0, 1, false),
-        LintFix::Delete { .. } => (1, 1, true),
-        LintFix::Replace { .. } => return false,
-    };
-    let near = |index: Option<usize>| index.and_then(|index| tokens.get(index));
-    let (Some(left), Some(right)) = (
-        near(place.checked_sub(before)),
-        near(place.checked_add(after)),
-    ) else {
-        return false;
-    };
-    let (Some(last), Some(first)) = (left.raw().chars().last(), right.raw().chars().next()) else {
-        return false;
-    };
-    changes_a_word(left, last, first, joins)
-        || changes_an_account(left.raw(), right.raw(), last)
-        || (OPERATOR.contains(last) && if joins { OPERATOR } else { "=<>/|&^#" }.contains(first))
+struct Spacing {
+    tokens: Vec<ErasedSegment>,
+    places: HashMap<u32, usize>,
+    deleted: HashSet<u32>,
+    spaced_after: HashSet<u32>,
+    spaced_before: HashSet<u32>,
+}
+
+impl Spacing {
+    fn new(root: &ErasedSegment, results: &[LintResult]) -> Self {
+        let tokens: Vec<_> = root
+            .get_raw_segments()
+            .into_iter()
+            .filter(|token| !token.is_meta())
+            .collect();
+        let places = tokens
+            .iter()
+            .enumerate()
+            .map(|(place, token)| (token.id(), place))
+            .collect();
+        let mut spacing = Self {
+            tokens,
+            places,
+            deleted: HashSet::new(),
+            spaced_after: HashSet::new(),
+            spaced_before: HashSet::new(),
+        };
+        for fix in results.iter().flat_map(|result| &result.fixes) {
+            let anchors = match fix {
+                LintFix::Delete { .. } => &mut spacing.deleted,
+                LintFix::CreateAfter { .. } => &mut spacing.spaced_after,
+                LintFix::CreateBefore { .. } => &mut spacing.spaced_before,
+                LintFix::Replace { .. } => continue,
+            };
+            _ = anchors.insert(fix.anchor().id());
+        }
+        spacing
+    }
+
+    fn changes_a_token(&self, fix: &LintFix) -> bool {
+        let Some(place) = self.places.get(&fix.anchor().id()).copied() else {
+            return false;
+        };
+        let gap = |token: &&ErasedSegment| {
+            token.is_type(SyntaxKind::Whitespace) || token.is_type(SyntaxKind::Newline)
+        };
+        let (left, right) = match fix {
+            LintFix::CreateBefore { .. } => (place.checked_sub(1), Some(place)),
+            LintFix::CreateAfter { .. } => (Some(place), place.checked_add(1)),
+            LintFix::Delete { .. } => {
+                let (head, tail) = self.tokens.split_at(place);
+                let before = head.iter().rev().take_while(gap).count();
+                let after = tail.iter().take_while(gap).count();
+                let start = place - before;
+                let mut spaces = self.tokens.iter().skip(start).take(before + after);
+                if spaces.any(|space| !self.deleted.contains(&space.id())) {
+                    return false;
+                }
+                (start.checked_sub(1), Some(place + after))
+            }
+            LintFix::Replace { .. } => return false,
+        };
+        let near = |index: Option<usize>| index.and_then(|index| self.tokens.get(index));
+        let (Some(left), Some(right)) = (near(left), near(right)) else {
+            return false;
+        };
+        let joins = matches!(fix, LintFix::Delete { .. });
+        if joins
+            && (self.spaced_after.contains(&left.id()) || self.spaced_before.contains(&right.id()))
+        {
+            return false;
+        }
+        let (Some(last), Some(first)) = (left.raw().chars().last(), right.raw().chars().next())
+        else {
+            return false;
+        };
+        changes_a_word(left, last, first, joins)
+            || changes_an_account(left.raw(), right.raw(), last)
+            || (OPERATOR.contains(last)
+                && if joins { OPERATOR } else { "=<>/|&^#" }.contains(first))
+    }
 }
 
 fn changes_a_word(left: &ErasedSegment, last: char, first: char, joins: bool) -> bool {
@@ -204,7 +250,8 @@ fn changes_a_word(left: &ErasedSegment, last: char, first: char, joins: bool) ->
     in_word(last)
         && (in_word(first)
             || ("'\"".contains(first) && (joins || prefix))
-            || (joins && keyword && (first == '.' || OPERATOR.contains(first))))
+            || (joins && keyword && first == '.')
+            || (joins && left.raw().eq_ignore_ascii_case("delimiter")))
 }
 
 fn changes_an_account(left: &str, right: &str, last: char) -> bool {
@@ -216,6 +263,13 @@ fn changes_an_account(left: &str, right: &str, last: char) -> bool {
 }
 
 const OPERATOR: &str = "~!@#%^&|?+-*/<>=:";
+
+fn is_clickhouse_name(context: &RuleContext<'_>) -> bool {
+    context.dialect.name() == DialectKind::Clickhouse
+        && context.parent_stack.last().is_some_and(|parent| {
+            parent.is_type(SyntaxKind::EngineFunction) || parent.is_type(SyntaxKind::StructType)
+        })
+}
 
 fn is_plain_call(call: &ErasedSegment) -> bool {
     [SyntaxKind::FunctionName, SyntaxKind::FunctionContents]
