@@ -98,7 +98,7 @@ fn has_flag(args: &[Word], flag: char) -> bool {
         })
 }
 
-fn leading_text(word: &Word) -> String {
+pub(super) fn leading_text(word: &Word) -> String {
     let mut out = String::new();
     for part in &word.parts {
         if let Some(text) = part_literal(part, false) {

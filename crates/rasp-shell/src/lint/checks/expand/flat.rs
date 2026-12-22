@@ -1,0 +1,133 @@
+use super::super::super::words::unescape;
+use crate::ast::{Word, WordPart};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Unit {
+    Char(char),
+    Escaped(char),
+    Part(usize),
+    Brace,
+}
+
+pub(super) fn flat(word: &Word) -> Vec<Unit> {
+    let mut units = Vec::new();
+    let mut open: Vec<(usize, usize)> = Vec::new();
+    let mut separators = 0;
+    let mut dots = 0;
+    for (at, part) in word.parts.iter().enumerate() {
+        let WordPart::Lit(lit) = part else {
+            units.push(Unit::Part(at));
+            dots = 0;
+            continue;
+        };
+        let mut chars = lit.value.chars();
+        while let Some(c) = chars.next() {
+            if c == '\\' {
+                units.extend(chars.next().map(Unit::Escaped));
+                dots = 0;
+                continue;
+            }
+            dots = if c == '.' { dots + 1 } else { 0 };
+            match c {
+                '{' => open.push((units.len(), separators)),
+                ',' => separators += 1,
+                '.' if dots == 2 => separators += 1,
+                '}' => {
+                    if let Some((from, before)) = open.pop()
+                        && separators > before
+                    {
+                        units.truncate(from);
+                        units.push(Unit::Brace);
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+            units.push(Unit::Char(c));
+        }
+    }
+    units
+}
+
+pub(super) fn has_glob(word: &Word) -> bool {
+    let mut open = false;
+    flat(word).into_iter().any(|unit| match unit {
+        Unit::Char('*' | '?') => true,
+        Unit::Char('[') => {
+            open = true;
+            false
+        }
+        Unit::Char(']') => open,
+        Unit::Part(at) => matches!(word.parts.get(at), Some(WordPart::Glob(_))),
+        _ => false,
+    })
+}
+
+enum Class {
+    Closed,
+    Broken(usize),
+}
+
+fn class(units: &[Unit], start: usize) -> Class {
+    let mut units = units.iter().enumerate().skip(start).peekable();
+    _ = units.next_if(|(_, unit)| matches!(unit, Unit::Char('!' | '^')));
+    if let Some((_, Unit::Char(_) | Unit::Escaped(_) | Unit::Brace)) = units.peek() {
+        _ = units.next_if(|(_, unit)| !matches!(unit, Unit::Char('$')));
+    }
+    let mut inner = false;
+    while let Some((at, unit)) = units.next() {
+        let next = units.peek().map(|(_, unit)| **unit);
+        match unit {
+            Unit::Char('[') if next == Some(Unit::Char(':')) => inner = true,
+            Unit::Char(':') if inner && next == Some(Unit::Char(']')) => {
+                inner = false;
+                _ = units.next();
+            }
+            Unit::Char(']') => return Class::Closed,
+            Unit::Part(_) | Unit::Char('$') => return Class::Broken(at),
+            _ => {}
+        }
+    }
+    Class::Broken(usize::MAX)
+}
+
+pub(super) fn expands_to_files(word: &Word) -> bool {
+    let units = flat(word);
+    let mut skip = 0;
+    units.iter().enumerate().any(|(at, unit)| match unit {
+        Unit::Char('*' | '?') | Unit::Brace => true,
+        Unit::Char('[') if at >= skip => match class(&units, at + 1) {
+            Class::Closed => true,
+            Class::Broken(stop) => {
+                skip = stop;
+                false
+            }
+        },
+        Unit::Part(at) => matches!(word.parts.get(*at), Some(WordPart::Glob(_))),
+        _ => false,
+    })
+}
+
+pub(super) fn searched_text(word: &Word) -> String {
+    let mut text = String::new();
+    for unit in flat(word) {
+        match unit {
+            Unit::Char(c) | Unit::Escaped(c) => text.push(c),
+            Unit::Brace => {}
+            Unit::Part(at) => match word.parts.get(at) {
+                Some(WordPart::Single(single)) => text.push_str(&single.value),
+                Some(WordPart::Double(double)) if !double.dollar => {
+                    for part in &double.parts {
+                        match part {
+                            WordPart::Lit(lit) => text.push_str(&unescape(&lit.value, true)),
+                            _ => text.push('\0'),
+                        }
+                    }
+                }
+                Some(WordPart::Proc(_) | WordPart::Glob(_)) => {}
+                _ => text.push('\0'),
+            },
+        }
+    }
+    text
+}

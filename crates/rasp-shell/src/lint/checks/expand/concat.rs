@@ -242,7 +242,8 @@ fn bracket(lint: &mut Lint<'_, '_>, id: Id, args: &[Word]) {
     let ids: Vec<Id> = lint.tree.words(id).map(|(id, _)| id).collect();
     for operand in operands(args) {
         let (first, second) = match operand {
-            Operand::Unary(at) => (at, None),
+            Operand::Unary(_, at) => (at, None),
+            Operand::Single(_) => continue,
             Operand::Binary(left, right) => (left, Some(right)),
         };
         for at in std::iter::once(first).chain(second) {

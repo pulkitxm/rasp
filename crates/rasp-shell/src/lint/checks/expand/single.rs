@@ -11,6 +11,9 @@ const PROMPTS: &[&str] = &["PS1", "PS2", "PS3", "PS4", "PROMPT_COMMAND"];
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
     let tree = lint.tree;
     for id in 0..tree.len() {
+        if let Node::Word(word) = tree.node(id) {
+            interrupted(lint, id, word);
+        }
         if let Node::Part(WordPart::Single(single)) = tree.node(id)
             && !single.dollar
             && has_expansion(&single.value)
@@ -23,6 +26,56 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                 "Single quotes keep this expansion as text. Use double quotes if it should expand.",
             );
         }
+    }
+}
+
+fn bare_length(text: &str) -> Option<usize> {
+    let mut chars = text.char_indices();
+    while let Some((at, c)) = chars.next() {
+        let shown = match c {
+            '[' | '{' | '}' | '*' | '?' | '@' | '+' | '!' | '$' => return Some(at),
+            '\\' => chars.next().map_or(c, |(_, next)| next),
+            _ => c,
+        };
+        if shown == '\n' && c == '\\' {
+            return Some(at);
+        }
+        if !shown.is_alphanumeric() {
+            return None;
+        }
+    }
+    Some(text.len())
+}
+
+fn interrupted(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
+    let tree = lint.tree;
+    if word.parts.len() < 2 || !quotes_removed(tree, id) {
+        return;
+    }
+    let mut last = None;
+    for (id, part) in tree.children(id).zip(&word.parts) {
+        let (start, stop) = tree.span(id);
+        if let WordPart::Lit(_) = part
+            && last == Some(start)
+            && let Some(length) = bare_length(tree.text((start, stop)))
+            && length > 0
+        {
+            lint.span(
+                2026,
+                Severity::Info,
+                (start, start + length),
+                "The quotes end before this word, so it is not quoted. Check the quotes around it.",
+            );
+        }
+        last = matches!(part, WordPart::Single(single) if !single.dollar).then_some(stop);
+    }
+}
+
+fn quotes_removed(tree: &Tree<'_>, id: Id) -> bool {
+    match tree.parent(id).map(|id| tree.node(id)) {
+        Some(Node::Redirect(redir)) => !redir.is_hdoc(),
+        Some(Node::Arithm(_) | Node::List("orig")) => false,
+        _ => true,
     }
 }
 
