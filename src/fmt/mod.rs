@@ -2,6 +2,7 @@
 mod biome;
 pub(crate) mod depth;
 pub(crate) mod discover;
+mod editorconfig;
 mod external_cache;
 #[cfg(feature = "markup")]
 mod markup;
@@ -11,6 +12,8 @@ pub(crate) mod options;
 mod oxc;
 #[cfg(feature = "python")]
 mod python;
+#[cfg(feature = "js")]
+mod server_tags;
 mod stable;
 #[cfg(feature = "js")]
 mod static_config;
@@ -282,7 +285,7 @@ pub(crate) fn on_large_stacks<T: Send>(work: impl FnOnce() -> T + Send) -> Resul
     }
 }
 
-fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T> {
+pub(crate) fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T> {
     std::thread::scope(|scope| {
         let thread = std::thread::Builder::new()
             .stack_size(STACK_SIZE)
@@ -362,6 +365,9 @@ pub(crate) fn format_text(
         Kind::Oxc(language) => {
             let name = path.to_string_lossy();
             let group = kind.group();
+            if matches!(group, Group::Html) && server_tags::has(text) {
+                return Ok(text.to_owned());
+            }
             if options.biome == Some(true) && biome::handles(group, &extension(&name)) {
                 return biome::format(&name, group, options, text);
             }
@@ -382,7 +388,9 @@ pub(crate) fn format_text(
         #[cfg(feature = "markup")]
         Kind::Svelte => {
             let _ = path;
-            markup::format_svelte(text, options, &|ext, code| embedded(options, ext, code))
+            markup::format_svelte(text, options, &|ext, code, at| {
+                embedded(options, ext, code, at)
+            })
         }
     }
 }
@@ -409,15 +417,25 @@ fn json_in_yaml_config(path: &Path, options: &Options, text: &str) -> Option<Str
 }
 
 #[cfg(feature = "markup")]
-fn embedded(options: &Options, ext: &str, code: &str) -> Option<String> {
+fn embedded(options: &Options, ext: &str, code: &str, at: Option<markup::At>) -> Option<String> {
     #[cfg(feature = "js")]
     {
         let language = oxc::Language::embedded(ext)?;
-        oxc::format_marking_verbatim_lines(options, language, code).ok()
+        let (options, column) = at.map_or((*options, 0), |at| {
+            let prints_no_semicolon = options.semi == Some(false)
+                && !code.starts_with(['[', '(', '`', '+', '-', '/', '<']);
+            let narrowed = Options {
+                print_width: Some(u16::try_from(at.width.max(1)).unwrap_or(u16::MAX)),
+                ..*options
+            };
+            let column = at.column + usize::from(prints_no_semicolon);
+            (narrowed, u32::try_from(column).unwrap_or(0))
+        });
+        oxc::format_marking_verbatim_lines(&options, language, code, column).ok()
     }
     #[cfg(not(feature = "js"))]
     {
-        let _ = (options, ext, code);
+        let _ = (options, ext, code, at);
         None
     }
 }
@@ -671,12 +689,15 @@ pub(crate) fn run(
     progress: &(dyn Fn(usize) + Sync),
 ) -> Result<Report> {
     let started = Instant::now();
-    let files: Vec<_> = engine::select_files(request)?
+    let selected = engine::select_files(request)?
         .into_iter()
         .filter(|path| !resolver.ignored(path))
         .filter(|path| {
             !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
         })
+        .collect();
+    let files: Vec<_> = crate::tools::in_scope(request.root, selected)?
+        .into_iter()
         .filter_map(|path| {
             let rel = engine::relative(request.root, &path);
             Kind::detect(&rel)
@@ -1110,7 +1131,7 @@ fn finish(path: &Path, rel: &str, text: &str, settled: &Settled, mode: &Mode) ->
 fn changed(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> FileOutcome {
     let (added, removed) = line_changes(text, formatted);
     if mode.write
-        && let Err(error) = crate::write::replace(path, formatted)
+        && let Err(error) = engine::overwrite(path, text, formatted)
     {
         return FileOutcome::Failed(Failed {
             path: rel.to_owned(),
