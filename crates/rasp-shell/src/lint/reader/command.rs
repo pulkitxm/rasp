@@ -266,6 +266,11 @@ impl Reader {
                 self.at += 1;
                 Ok(true)
             }
+            Some('|') if self.starts_coprocess() => {
+                self.skip_word(self.at, self.at + 1);
+                self.at += 2;
+                Ok(true)
+            }
             Some('&') if ["&amp;", "&gt;", "&lt;"].iter().any(|name| self.sees(name)) => {
                 self.note_at(1109, self.at);
                 _ = self.eat("&amp") || self.eat("&gt") || self.eat("&lt");
@@ -331,7 +336,7 @@ impl Reader {
             piped = true;
             _ = self.space();
             _ = self.comment();
-            if self.peek() != Some('|') || self.look(1) == Some('|') {
+            if self.peek() != Some('|') || self.look(1) == Some('|') || self.starts_coprocess() {
                 return Ok(());
             }
             self.at += 1;
@@ -339,6 +344,14 @@ impl Reader {
             self.separated = false;
             self.strict_space()?;
         }
+    }
+
+    fn starts_coprocess(&self) -> bool {
+        self.sees("|&")
+            && self.named.is_ksh(
+                self.directives.shell,
+                self.shebang.as_ref().map(|shebang| shebang.line.as_str()),
+            )
     }
 
     fn negation(&mut self) -> Res<()> {
@@ -574,7 +587,8 @@ impl Reader {
             self.note(1127, name.start, name.stop);
         }
         let mut last = None;
-        let declares = DECLARING.contains(&text.as_str());
+        let mut declares = DECLARING.contains(&text.as_str());
+        let mut wrapped = None;
         let mut traps = text == "trap";
         let mut sourcing = if matches!(text.as_str(), "." | "source") {
             Sourcing::Start
@@ -588,7 +602,17 @@ impl Reader {
             if text == "let" && self.at > comment {
                 self.fill(comment, self.at, ' ');
             }
-            if self.redirect()? || (declares && self.assignment()?) {
+            if self.redirect()? {
+                last = None;
+                continue;
+            }
+            let assigned = self.at;
+            if declares && self.assignment()? {
+                if let Some(inner) =
+                    wrapped.filter(|_| self.slice(assigned, self.at).ends_with(&[')']))
+                {
+                    self.unwrap_declaring(name, inner);
+                }
                 last = None;
                 continue;
             }
@@ -607,6 +631,11 @@ impl Reader {
             if declares {
                 self.mask_assigned(word);
             }
+            if text == "builtin" && wrapped.is_none() {
+                let inner = self.text_of(word);
+                declares = DECLARING.contains(&inner.strip_prefix('\\').unwrap_or(&inner));
+                wrapped = Some(word);
+            }
             if text == "let" {
                 self.sum_word(word);
             }
@@ -614,6 +643,15 @@ impl Reader {
                 self.trap(word);
                 traps = false;
             }
+        }
+    }
+
+    fn unwrap_declaring(&mut self, name: Word, inner: Word) {
+        let escaped = |word: Word| self.char_at(word.start.wrapping_sub(1)) == Some('\\');
+        let start = name.start - usize::from(escaped(name));
+        self.fill(start, name.stop, ' ');
+        if self.char_at(inner.start) == Some('\\') {
+            self.fill(inner.start, inner.start + 1, ' ');
         }
     }
 

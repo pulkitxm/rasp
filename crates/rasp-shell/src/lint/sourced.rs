@@ -3,7 +3,7 @@ use std::path::{Component, Path, PathBuf};
 
 use super::directive::Disable;
 use super::reader::{self, End, Reading, Wanted};
-use super::shell::{Program, program};
+use super::shell::{Named, Program, Shell, program};
 use super::{LintOptions, read_file};
 use crate::ast::File;
 use crate::parser::Lang;
@@ -163,7 +163,11 @@ impl<'o> Shelf<'o> {
 
     fn add(&mut self, path: PathBuf, text: &str, wanted: &Wanted) -> Known {
         let source = self.options.config.and_then(|config| config.source.clone());
-        let mut reading = reader::read(text, source, wanted.folders.clone());
+        let named = Named {
+            by_path: self.ksh.then_some(Shell::Ksh),
+            ..Named::default()
+        };
+        let mut reading = reader::read(text, source, wanted.folders.clone(), named);
         let line = reading.shebang.as_ref().map(|shebang| &shebang.line);
         let foreign = reading.directives.shell.is_none()
             && line.is_some_and(|line| matches!(program(line), Program::Unsupported));

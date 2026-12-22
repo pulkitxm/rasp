@@ -171,8 +171,7 @@ fn ends_function(tree: &Tree<'_>, id: Id) -> bool {
                     .next()
                     .and_then(|list| result_of(tree, list))
                     .is_some_and(|last| path.contains(&last)),
-                Node::Command(Command::Subshell(_) | Command::Arithm(_)) => false,
-                _ => true,
+                _ => false,
             };
         }
         path.push(id);

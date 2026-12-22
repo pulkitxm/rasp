@@ -14,6 +14,7 @@ use repair::Repairs;
 use std::collections::{HashMap, HashSet};
 
 use super::directive::Directives;
+use super::shell::Named;
 use super::{Raw, Severity};
 use heredoc::Heredoc;
 
@@ -91,6 +92,7 @@ struct Reader {
     wanted: HashMap<usize, Wanted>,
     repairs: Repairs,
     config: bool,
+    named: Named,
 }
 
 pub(super) struct Settings {
@@ -123,8 +125,14 @@ pub(super) fn settings(text: &str) -> Settings {
     }
 }
 
-pub(super) fn read(text: &str, source: Option<String>, folders: Vec<String>) -> Reading {
+pub(super) fn read(
+    text: &str,
+    source: Option<String>,
+    folders: Vec<String>,
+    named: Named,
+) -> Reading {
     let mut reader = Reader::new(text);
+    reader.named = named;
     reader.sources.extend(source);
     reader.folders = folders;
     reader.visible_nulls(text);
@@ -220,6 +228,7 @@ impl Reader {
             wanted: HashMap::new(),
             repairs: Repairs::default(),
             config: false,
+            named: Named::default(),
         }
     }
 

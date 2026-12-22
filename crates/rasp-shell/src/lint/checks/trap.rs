@@ -56,6 +56,7 @@ fn expanded(lint: &mut Lint<'_, '_>, id: Id, action: &Word) {
         if let Node::Part(WordPart::Param(_) | WordPart::Cmd(_) | WordPart::Arithm(_)) =
             tree.node(part)
             && !matches!(tree.node(part), Node::Part(WordPart::Arithm(sum)) if sum.bracket)
+            && !fixed(lint, part)
         {
             lint.at(
                 2064,
@@ -65,4 +66,9 @@ fn expanded(lint: &mut Lint<'_, '_>, id: Id, action: &Word) {
             );
         }
     }
+}
+
+fn fixed(lint: &Lint<'_, '_>, part: Id) -> bool {
+    matches!(lint.tree.node(part), Node::Part(WordPart::Param(param)) if param.simple())
+        && lint.flow.is_readonly(part)
 }

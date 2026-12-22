@@ -796,7 +796,12 @@ impl<'a> Vars<'a> {
 
     fn declare(&mut self, tree: &Tree<'a>, id: Id, decl: &'a DeclClause) {
         let variant = decl.variant.value.as_str();
-        let export = variant == "export";
+        let start = decl.variant.pos.offset() as usize;
+        let before = tree.src.get(..start).unwrap_or_default();
+        let wrapped = before
+            .trim_end_matches([' ', '\t', '\\', '\n'])
+            .ends_with("builtin");
+        let export = variant == "export" && !wrapped;
         if has_flag(decl, 'f') || has_flag(decl, 'F') {
             return;
         }
@@ -804,7 +809,7 @@ impl<'a> Vars<'a> {
         if print && variant == "readonly" {
             return;
         }
-        let shown = export || (variant != "readonly" && has_flag(decl, 'x'));
+        let shown = export || (variant != "readonly" && !wrapped && has_flag(decl, 'x'));
         for child in tree.children(id).skip(decl.assigns.len()) {
             let Node::Assign(arg) = tree.node(child) else {
                 continue;

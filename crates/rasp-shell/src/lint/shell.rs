@@ -9,6 +9,29 @@ pub(super) enum Shell {
     Busybox,
 }
 
+#[derive(Debug, Default, Clone, Copy)]
+pub(super) struct Named {
+    pub(super) wanted: Option<Shell>,
+    pub(super) configured: Option<Shell>,
+    pub(super) by_path: Option<Shell>,
+}
+
+impl Named {
+    pub(super) fn is_ksh(self, directive: Option<Shell>, shebang: Option<&str>) -> bool {
+        let first_line = shebang.and_then(|line| match program(line) {
+            Program::Known(shell) => Some(shell),
+            _ => None,
+        });
+        let chosen = self
+            .wanted
+            .or(directive)
+            .or(self.configured)
+            .or(first_line)
+            .or(self.by_path);
+        chosen == Some(Shell::Ksh)
+    }
+}
+
 pub(super) enum Program {
     Missing,
     Unsupported,

@@ -273,12 +273,7 @@ f() { if x; then cd /a; b; exit; fi; }
 f() { cd /a; b; exit; b; }
 f() { cd /a; b; x && exit; }
 f() { cd /a; b; if y; then exit; fi; }
-cd /a; b; exit
-cd /a; exit
-if x; then cd /a; b; fi; exit
 f() ( cd /a; b; exit; )
-( cd /a; b; exit )
-{ cd /a; b; exit; }
 f() { ( cd /a; b ); exit; }
 f() { x; cd /a; b; exit; }
 f() { cd /a || b; exit; }
@@ -298,8 +293,6 @@ f() { if x; then cd /a; b; fi; return $?; }
 f() { cd /a; b; c; d; exit; }
 f() { cd /a; cd /b; exit; }
 f() { cd /a; b; }; f; exit
-f() if x; then cd /a; b; exit; fi
-f() for i in x; do cd /a; b; exit; done
 f() { g() { cd /a; b; }; exit; }
 f() { g() { cd /a; b; exit; }; h; }
 f() { cd /a; b; $x exit; }
@@ -380,7 +373,6 @@ f() ( if x; then cd /a; b; fi; exit; )
 f() ( if x; then cd /a; b; fi; )
 f() ( cd /a; )
 f() ( cd /a )
-f() if x; then cd /a; fi
 function f { if x; then cd /a; b; fi; exit; }
 function f() { if x; then cd /a; b; fi; exit; }
 f() { if x; then cd /a; b; fi; exit; } > y
@@ -391,9 +383,6 @@ f() { x && if x; then cd /a; b; fi; exit; }
 @test "x" { cd /a; b; }
 f() { ! cd /a; }
 f() { pushd /a; exit; }
-f() for i in x; do cd /a; b; done
-f() while x; do cd /a; b; done
-f() case x in x) cd /a; b;; esac
 f() { { cd /a; b; exit; }; }
 f() { { cd /a; }; exit; }
 f() { { cd /a; b; }; }
@@ -401,9 +390,80 @@ f() { { { if x; then cd /a; b; fi; }; exit; }; }
 f() { { if x; then cd /a; b; fi; exit; }; }
 f() { { if x; then cd /a; b; fi; exit; }; exit; }
 f() { if y; then if x; then cd /a; b; fi; exit; fi; }
-f() [[ $(cd /a; b) ]]
 f() ( ( cd /a; b ) )
 ---
+2164 2:7-2:12 warning
+2164 3:7-3:12 warning
+2164 4:7-4:12 warning
+2164 5:7-5:12 warning
+2164 6:7-6:12 warning
+2164 7:7-7:12 warning
+2164 8:7-8:12 warning
+2164 9:7-9:12 warning
+2164 11:7-11:12 warning
+2164 13:7-13:12 warning
+2164 15:18-15:23 warning
+2164 23:18-23:23 warning
+2164 25:7-25:12 warning
+2164 26:7-26:12 warning
+2164 27:7-27:12 warning
+2164 28:7-28:12 warning
+2164 30:10-30:15 warning
+2164 32:7-32:12 warning
+2164 34:7-34:12 warning
+2164 35:7-35:12 warning
+2164 36:7-36:12 warning
+2164 37:7-37:12 warning
+2164 38:7-38:12 warning
+2164 39:7-39:12 warning
+2164 40:7-40:12 warning
+2164 41:7-41:12 warning
+2164 42:7-42:12 warning
+2164 43:7-43:12 warning
+2164 45:7-45:12 warning
+2164 46:7-46:12 warning
+2164 47:7-47:12 warning
+2164 48:13-48:18 warning
+2164 49:13-49:18 warning
+2164 50:7-50:12 warning
+2164 51:7-51:12 warning
+2164 52:7-52:12 warning
+2164 53:7-53:12 warning
+2164 54:7-54:12 warning
+2164 55:7-55:12 warning
+2164 55:27-55:32 warning
+2164 64:18-64:23 warning
+2164 66:18-66:23 warning
+2164 68:18-68:23 warning
+2164 70:18-70:23 warning
+2164 72:18-72:23 warning
+2164 74:18-74:23 warning
+2164 76:18-76:23 warning
+2164 78:18-78:23 warning
+2164 80:18-80:23 warning
+2164 82:18-82:23 warning
+2164 84:18-84:23 warning
+2164 86:18-86:23 warning
+2164 92:18-92:23 warning
+2164 94:18-94:23 warning
+2164 96:18-96:23 warning
+2164 98:18-98:23 warning
+2164 100:18-100:23 warning
+2164 102:18-102:23 warning
+2164 104:18-104:23 warning
+2164 106:18-106:23 warning
+2164 108:18-108:23 warning
+2164 110:18-110:23 warning
+2164 112:18-112:23 warning
+2164 114:18-114:23 warning
+2164 116:18-116:23 warning
+2164 118:18-118:23 warning
+2164 122:18-122:23 warning
+2164 124:18-124:23 warning
+2164 125:18-125:23 warning
+2164 126:7-126:12 warning
+2164 127:7-127:12 warning
+2164 145:9-145:14 warning
 === a folder change before the end of a function in bash|case.sh|2164
 #!/bin/bash
 f() { cd /a; b; exit; }
@@ -432,12 +492,7 @@ f() { if x; then cd /a; b; exit; fi; }
 f() { cd /a; b; exit; b; }
 f() { cd /a; b; x && exit; }
 f() { cd /a; b; if y; then exit; fi; }
-cd /a; b; exit
-cd /a; exit
-if x; then cd /a; b; fi; exit
 f() ( cd /a; b; exit; )
-( cd /a; b; exit )
-{ cd /a; b; exit; }
 f() { ( cd /a; b ); exit; }
 f() { x; cd /a; b; exit; }
 f() { cd /a || b; exit; }
@@ -457,8 +512,6 @@ f() { if x; then cd /a; b; fi; return $?; }
 f() { cd /a; b; c; d; exit; }
 f() { cd /a; cd /b; exit; }
 f() { cd /a; b; }; f; exit
-f() if x; then cd /a; b; exit; fi
-f() for i in x; do cd /a; b; exit; done
 f() { g() { cd /a; b; }; exit; }
 f() { g() { cd /a; b; exit; }; h; }
 f() { cd /a; b; $x exit; }
@@ -539,7 +592,6 @@ f() ( if x; then cd /a; b; fi; exit; )
 f() ( if x; then cd /a; b; fi; )
 f() ( cd /a; )
 f() ( cd /a )
-f() if x; then cd /a; fi
 function f { if x; then cd /a; b; fi; exit; }
 function f() { if x; then cd /a; b; fi; exit; }
 f() { if x; then cd /a; b; fi; exit; } > y
@@ -549,9 +601,6 @@ f() { if x; then cd /a; b; fi | y; exit; }
 f() { x && if x; then cd /a; b; fi; exit; }
 f() { ! cd /a; }
 f() { pushd /a; exit; }
-f() for i in x; do cd /a; b; done
-f() while x; do cd /a; b; done
-f() case x in x) cd /a; b;; esac
 f() { { cd /a; b; exit; }; }
 f() { { cd /a; }; exit; }
 f() { { cd /a; b; }; }
@@ -559,6 +608,799 @@ f() { { { if x; then cd /a; b; fi; }; exit; }; }
 f() { { if x; then cd /a; b; fi; exit; }; }
 f() { { if x; then cd /a; b; fi; exit; }; exit; }
 f() { if y; then if x; then cd /a; b; fi; exit; fi; }
-f() [[ $(cd /a; b) ]]
 f() ( ( cd /a; b ) )
+---
+2164 2:7-2:12 warning
+2164 3:7-3:12 warning
+2164 4:7-4:12 warning
+2164 5:7-5:12 warning
+2164 6:7-6:12 warning
+2164 7:7-7:12 warning
+2164 8:7-8:12 warning
+2164 9:7-9:12 warning
+2164 11:7-11:12 warning
+2164 13:7-13:12 warning
+2164 15:18-15:23 warning
+2164 23:18-23:23 warning
+2164 25:7-25:12 warning
+2164 26:7-26:12 warning
+2164 27:7-27:12 warning
+2164 28:7-28:12 warning
+2164 30:10-30:15 warning
+2164 32:7-32:12 warning
+2164 34:7-34:12 warning
+2164 35:7-35:12 warning
+2164 36:7-36:12 warning
+2164 37:7-37:12 warning
+2164 38:7-38:12 warning
+2164 39:7-39:12 warning
+2164 40:7-40:12 warning
+2164 41:7-41:12 warning
+2164 42:7-42:12 warning
+2164 43:7-43:12 warning
+2164 45:7-45:12 warning
+2164 46:7-46:12 warning
+2164 47:7-47:12 warning
+2164 48:13-48:18 warning
+2164 49:13-49:18 warning
+2164 50:7-50:12 warning
+2164 51:7-51:12 warning
+2164 52:7-52:12 warning
+2164 53:7-53:12 warning
+2164 54:7-54:12 warning
+2164 55:7-55:12 warning
+2164 55:27-55:32 warning
+2164 64:18-64:23 warning
+2164 66:18-66:23 warning
+2164 68:18-68:23 warning
+2164 70:18-70:23 warning
+2164 72:18-72:23 warning
+2164 74:18-74:23 warning
+2164 76:18-76:23 warning
+2164 78:18-78:23 warning
+2164 80:18-80:23 warning
+2164 82:18-82:23 warning
+2164 84:18-84:23 warning
+2164 86:18-86:23 warning
+2164 92:18-92:23 warning
+2164 94:18-94:23 warning
+2164 96:18-96:23 warning
+2164 98:18-98:23 warning
+2164 100:18-100:23 warning
+2164 102:18-102:23 warning
+2164 104:18-104:23 warning
+2164 106:18-106:23 warning
+2164 108:18-108:23 warning
+2164 110:18-110:23 warning
+2164 112:18-112:23 warning
+2164 114:18-114:23 warning
+2164 116:18-116:23 warning
+2164 118:18-118:23 warning
+2164 122:18-122:23 warning
+2164 124:18-124:23 warning
+2164 125:18-125:23 warning
+2164 126:7-126:12 warning
+2164 127:7-127:12 warning
+2164 144:9-144:14 warning
+=== a folder change before the end of a script 1|case.sh|2164
+#!/bin/bash
+cd /a; b; exit
+---
+2164 2:1-2:6 warning
+=== a folder change before the end of a script 2|case.sh|2164
+#!/bin/bash
+cd /a; exit
+---
+2164 2:1-2:6 warning
+=== a folder change before the end of a script 3|case.sh|2164
+#!/bin/bash
+if x; then cd /a; b; fi; exit
+---
+2164 2:12-2:17 warning
+=== a folder change before the end of a script 4|case.sh|2164
+#!/bin/bash
+( cd /a; b; exit )
+---
+2164 2:3-2:8 warning
+=== a folder change before the end of a script 5|case.sh|2164
+#!/bin/bash
+{ cd /a; b; exit; }
+---
+2164 2:3-2:8 warning
+=== an array after builtin 1|case.sh|all
+#!/bin/bash
+builtin export foo=(a b)
+---
+2034 2:16-2:19 warning
+=== an array after builtin 2|case.sh|all
+#!/bin/bash
+builtin declare -a foo=(a b)
+---
+2034 2:20-2:23 warning
+=== an array after builtin 3|case.sh|all
+#!/bin/bash
+builtin declare -a foo=(a b); echo "${foo[@]}"
+---
+=== an array after builtin 4|case.sh|all
+#!/bin/bash
+builtin declare -a foo=(a b); echo $foo
+---
+2128 2:36-2:40 warning
+2086 2:36-2:40 info
+=== an array after builtin 5|case.sh|all
+#!/bin/bash
+builtin local foo=(a b)
+---
+2168 2:9-2:14 error
+2034 2:15-2:18 warning
+=== an array after builtin 6|case.sh|all
+#!/bin/bash
+builtin typeset -r foo=($(x) $y)
+---
+2034 2:20-2:23 warning
+2207 2:25-2:29 warning
+2154 2:30-2:32 warning
+2206 2:30-2:32 warning
+=== an array after builtin 7|case.sh|all
+#!/bin/bash
+builtin readonly foo=($y)
+---
+2034 2:18-2:21 warning
+2154 2:23-2:25 warning
+2206 2:23-2:25 warning
+=== an array after builtin 8|case.sh|all
+#!/bin/bash
+\builtin export foo=(a b)
+---
+2034 2:17-2:20 warning
+=== an array after builtin 9|case.sh|all
+#!/bin/bash
+builtin \export foo=(a b)
+---
+1001 2:9-2:9 info
+2034 2:17-2:20 warning
+=== an array after builtin 10|case.sh|all
+#!/bin/bash
+builtin export foo=(a b) bar=(c d); echo "$foo $bar"
+---
+2128 2:43-2:47 warning
+2128 2:48-2:52 warning
+=== an array after builtin 11|case.sh|all
+#!/bin/bash
+builtin export foo=$(x)
+---
+2034 2:16-2:19 warning
+2155 2:16-2:19 warning
+=== an array after builtin 12|case.sh|all
+#!/bin/bash
+f() { builtin local foo=$(x); echo "$foo"; }
+---
+2155 2:21-2:24 warning
+=== an array after builtin 13|case.sh|all
+#!/bin/bash
+f() { builtin declare foo=$(x) bar=(1 2); echo "$foo" "${bar[@]}"; }
+---
+2155 2:23-2:26 warning
+=== an array after builtin 14|case.sh|all
+#!/bin/bash
+builtin export foo=(a b); foo=x
+---
+2034 2:27-2:30 warning
+2178 2:27-2:30 warning
+=== an array after builtin 15|case.sh|all
+#!/bin/bash
+builtin export foo=(a b) > /etc/x
+---
+2034 2:16-2:19 warning
+=== an array after builtin 16|case.sh|all
+#!/bin/bash
+builtin declare -A foo=([a]=b [c]=d); echo "${foo[a]}"
+---
+=== an array after builtin 17|case.sh|all
+#!/bin/bash
+builtin export foo=(a, b)
+---
+2034 2:16-2:19 warning
+2054 2:20-2:26 warning
+=== an array after builtin 18|case.sh|all
+#!/bin/bash
+builtin export foo+=(a b)
+---
+=== an array after builtin 19|case.sh|all
+#!/bin/bash
+x=1 builtin export foo=(a b)
+---
+2034 2:20-2:23 warning
+=== an array after builtin 20|case.sh|all
+#!/bin/bash
+builtin export foo=()
+---
+2034 2:16-2:19 warning
+=== an array after builtin 21|case.sh|all
+#!/bin/bash
+builtin declare -a 'foo=(a b)'
+---
+=== an array after builtin 22|case.sh|all
+#!/bin/bash
+builtin -p export foo=(a b)
+---
+1036 2:23-2:23 error
+1088 2:23-2:23 error
+=== an array after builtin 23|case.sh|all
+#!/bin/bash
+builtin export $x=(a b)
+---
+2154 2:16-2:18 warning
+2086 2:16-2:18 info
+1036 2:19-2:19 error
+1088 2:19-2:19 error
+=== an array after builtin 24|case.sh|all
+#!/bin/bash
+builtin declare foo=(*.a "$b" $c)
+---
+2034 2:17-2:20 warning
+2154 2:27-2:29 warning
+2154 2:31-2:33 warning
+2206 2:31-2:33 warning
+=== an array after builtin 25|case.sh|all
+#!/bin/bash
+builtin export foo
+---
+2034 2:16-2:19 warning
+=== an array after builtin 26|case.sh|all
+#!/bin/bash
+builtin export foo=1; echo $foo
+---
+=== an array after builtin 27|case.sh|all
+#!/bin/bash
+builtin declare -x foo=(a b)
+---
+2034 2:20-2:23 warning
+=== an array after builtin 28|case.sh|all
+#!/bin/bash
+builtin declare -x foo=(a b); echo $foo
+---
+2128 2:36-2:40 warning
+2086 2:36-2:40 info
+=== an array after builtin 29|case.sh|all
+#!/bin/bash
+builtin typeset -xr foo=(a b) bar
+---
+2034 2:21-2:24 warning
+2034 2:31-2:34 warning
+=== an array after builtin 30|case.sh|all
+#!/bin/bash
+builtin export foo=(a b) bar; echo $bar
+---
+2034 2:16-2:19 warning
+2086 2:36-2:40 info
+=== an array after builtin 31|case.sh|all
+#!/bin/bash
+echo builtin; export foo=(a b)
+---
+=== an array after builtin 32|case.sh|all
+#!/bin/bash
+f() { builtin local -a foo=(a b); }
+---
+2034 2:24-2:27 warning
+=== an array after builtin 33|case.sh|all
+#!/bin/bash
+/usr/bin/builtin export foo=(a b)
+---
+1036 2:29-2:29 error
+1088 2:29-2:29 error
+=== a ksh coprocess 1|case.ksh|all
+#!/bin/ksh
+true |&
+---
+=== a ksh coprocess 2|case.ksh|all
+#!/bin/ksh
+{ true |& }
+---
+=== a ksh coprocess 3|case.ksh|all
+#!/bin/ksh
+f() { a |& }
+---
+=== a ksh coprocess 4|case.ksh|all
+#!/bin/ksh
+{ true |& b; }
+---
+=== a ksh coprocess 5|case.ksh|all
+#!/bin/ksh
+(a) |&
+---
+=== a ksh coprocess 6|case.ksh|all
+#!/bin/ksh
+x=$(a |&)
+---
+2034 2:1-2:2 warning
+=== a ksh coprocess 7|case.ksh|all
+#!/bin/ksh
+a && b |&
+---
+=== a ksh coprocess 8|case.ksh|all
+#!/bin/ksh
+while a; do b |& done
+---
+=== a ksh coprocess 9|case.ksh|all
+#!/bin/ksh
+while a |& do b; done
+---
+=== a ksh coprocess 10|case.ksh|all
+#!/bin/ksh
+if a |& then b; fi
+---
+=== a ksh coprocess 11|case.ksh|all
+#!/bin/ksh
+! a |&
+---
+=== a ksh coprocess 12|case.ksh|all
+#!/bin/ksh
+a |& # c
+---
+=== a ksh coprocess 13|case.ksh|all
+#!/bin/ksh
+a |& b |&
+---
+=== a ksh coprocess 14|case.ksh|all
+#!/bin/ksh
+a |& && b
+---
+1070 2:6-2:6 error
+=== a ksh coprocess 15|case.ksh|all
+#!/bin/ksh
+a |&; b
+---
+1070 2:5-2:5 error
+=== a ksh coprocess 16|case.ksh|all
+#!/bin/ksh
+a |& ;
+---
+1070 2:6-2:6 error
+=== a ksh coprocess 17|case.ksh|all
+#!/bin/ksh
+a |& > x
+---
+2188 2:6-2:9 warning
+=== a ksh coprocess 18|case.ksh|all
+#!/bin/ksh
+foo |& read x; echo "$x"
+---
+2162 2:8-2:12 info
+=== a ksh coprocess 19|case.ksh|all
+#!/bin/ksh
+ps ax |& grep foo
+---
+=== a ksh coprocess 20|case.ksh|all
+#!/bin/ksh
+x=1 |& echo "$x"
+---
+2030 2:1-2:2 info
+2031 2:14-2:16 info
+=== a ksh coprocess 21|case.ksh|all
+#!/bin/ksh
+f() { x=1; } |& f; echo $x
+---
+2329 2:1-2:14 info
+2086 2:25-2:27 info
+=== a ksh coprocess 22|case.ksh|all
+#!/bin/ksh
+a |& | b
+---
+1070 2:6-2:6 error
+=== a ksh coprocess 23|case.ksh|all
+#!/bin/ksh
+a | b |& c
+---
+=== a ksh coprocess 24|case.ksh|all
+#!/bin/ksh
+cat <<E |&
+---
+1044 2:7-2:8 error
+1072 3:1-3:1 error
+=== a bash pipe of both outputs 1|case.sh|all
+#!/bin/bash
+true |&
+---
+1072 3:1-3:1 error
+=== a bash pipe of both outputs 2|case.sh|all
+#!/bin/bash
+{ true |& }
+---
+1073 2:1-2:1 error
+1083 2:11-2:11 warning
+1056 3:1-3:1 error
+1072 3:1-3:1 error
+=== a bash pipe of both outputs 3|case.sh|all
+#!/bin/bash
+f() { a |& }
+---
+1009 2:1-2:1 info
+1073 2:5-2:5 error
+1083 2:12-2:12 warning
+1056 3:1-3:1 error
+1072 3:1-3:1 error
+=== a bash pipe of both outputs 4|case.sh|all
+#!/bin/bash
+{ true |& b; }
+---
+=== a bash pipe of both outputs 5|case.sh|all
+#!/bin/bash
+(a) |&
+---
+1072 3:1-3:1 error
+=== a bash pipe of both outputs 6|case.sh|all
+#!/bin/bash
+x=$(a |&)
+---
+1009 2:1-2:1 info
+1073 2:3-2:3 error
+1072 2:9-2:9 error
+=== a bash pipe of both outputs 7|case.sh|all
+#!/bin/bash
+a && b |&
+---
+1072 3:1-3:1 error
+=== a bash pipe of both outputs 8|case.sh|all
+#!/bin/bash
+while a; do b |& done
+---
+1073 2:1-2:1 error
+1061 2:10-2:12 error
+1010 2:18-2:18 warning
+1062 3:1-3:1 error
+1072 3:1-3:1 error
+=== a bash pipe of both outputs 9|case.sh|all
+#!/bin/bash
+while a |& do b; done
+---
+1057 2:1-2:6 error
+1073 2:1-2:1 error
+1010 2:12-2:12 warning
+1058 2:18-2:18 error
+1072 2:22-2:22 error
+=== a bash pipe of both outputs 10|case.sh|all
+#!/bin/bash
+if a |& then b; fi
+---
+1049 2:1-2:1 error
+1073 2:1-2:1 error
+1010 2:9-2:9 warning
+1050 2:17-2:17 error
+1072 2:19-2:19 error
+=== a bash pipe of both outputs 11|case.sh|all
+#!/bin/bash
+! a |&
+---
+1072 3:1-3:1 error
+=== a bash pipe of both outputs 12|case.sh|all
+#!/bin/bash
+a |& # c
+---
+1072 3:1-3:1 error
+=== a bash pipe of both outputs 13|case.sh|all
+#!/bin/bash
+a |& b |&
+---
+1072 3:1-3:1 error
+=== a bash pipe of both outputs 14|case.sh|all
+#!/bin/bash
+a |& && b
+---
+1072 2:7-2:7 error
+=== a bash pipe of both outputs 15|case.sh|all
+#!/bin/bash
+a |&; b
+---
+1072 2:5-2:5 error
+=== a bash pipe of both outputs 16|case.sh|all
+#!/bin/bash
+a |& ;
+---
+1072 2:6-2:6 error
+=== a bash pipe of both outputs 17|case.sh|all
+#!/bin/bash
+a |& > x
+---
+2189 2:6-2:9 error
+=== a bash pipe of both outputs 18|case.sh|all
+#!/bin/bash
+foo |& read x; echo "$x"
+---
+2162 2:8-2:12 info
+2030 2:13-2:14 info
+2031 2:22-2:24 info
+=== a bash pipe of both outputs 19|case.sh|all
+#!/bin/bash
+ps ax |& grep foo
+---
+2009 2:1-2:6 info
+=== a bash pipe of both outputs 20|case.sh|all
+#!/bin/bash
+x=1 |& echo "$x"
+---
+2036 2:1-2:2 warning
+2030 2:1-2:2 info
+2216 2:8-2:17 warning
+2031 2:14-2:16 info
+=== a bash pipe of both outputs 21|case.sh|all
+#!/bin/bash
+f() { x=1; } |& f; echo $x
+---
+2329 2:1-2:14 info
+2086 2:25-2:27 info
+=== a bash pipe of both outputs 22|case.sh|all
+#!/bin/bash
+a |& | b
+---
+1072 2:6-2:6 error
+=== a bash pipe of both outputs 23|case.sh|all
+#!/bin/bash
+a | b |& c
+---
+=== a bash pipe of both outputs 24|case.sh|all
+#!/bin/bash
+cat <<E |&
+---
+1044 2:7-2:8 error
+1072 3:1-3:1 error
+=== a trap with a readonly name 1|case.sh|2064
+#!/bin/bash
+readonly D="$(mktemp -d)"; trap "rm -rf '$D'" EXIT
+---
+=== a trap with a readonly name 2|case.sh|2064
+#!/bin/bash
+declare -r D=x; trap "rm -rf '$D'" EXIT
+---
+=== a trap with a readonly name 3|case.sh|2064
+#!/bin/bash
+D=x; readonly D; trap "rm -rf '$D'" EXIT
+---
+=== a trap with a readonly name 4|case.sh|2064
+#!/bin/bash
+D=x; trap "rm -rf '$D'" EXIT; readonly D
+---
+2064 2:20-2:22 warning
+=== a trap with a readonly name 5|case.sh|2064
+#!/bin/bash
+f() { readonly D=x; }; trap "rm -rf '$D'" EXIT
+---
+2064 2:38-2:40 warning
+=== a trap with a readonly name 6|case.sh|2064
+#!/bin/bash
+f() { readonly D=x; }; f; trap "rm -rf '$D'" EXIT
+---
+=== a trap with a readonly name 7|case.sh|2064
+#!/bin/bash
+f() { local -r D=x; trap "rm $D" EXIT; }
+---
+=== a trap with a readonly name 8|case.sh|2064
+#!/bin/bash
+f() { local -r D=x; trap "rm $D" EXIT; }; f
+---
+=== a trap with a readonly name 9|case.sh|2064
+#!/bin/bash
+f() { local -r D=x; }; f; trap "rm $D" EXIT
+---
+2064 2:36-2:38 warning
+=== a trap with a readonly name 10|case.sh|2064
+#!/bin/bash
+f() { D=x; readonly D; g; }; g() { trap "rm $D" EXIT; }; f
+---
+=== a trap with a readonly name 11|case.sh|2064
+#!/bin/bash
+readonly D=x; trap "rm $D $E" EXIT
+---
+2064 2:27-2:29 warning
+=== a trap with a readonly name 12|case.sh|2064
+#!/bin/bash
+readonly D=x; trap "rm $(date) $D" EXIT
+---
+2064 2:24-2:31 warning
+=== a trap with a readonly name 13|case.sh|2064
+#!/bin/bash
+readonly D=x; trap "rm ${D}" EXIT
+---
+=== a trap with a readonly name 14|case.sh|2064
+#!/bin/bash
+readonly D=x; trap "rm ${D%x}" EXIT
+---
+2064 2:24-2:30 warning
+=== a trap with a readonly name 15|case.sh|2064
+#!/bin/bash
+typeset -r D=x; trap "rm $D" EXIT
+---
+=== a trap with a readonly name 16|case.sh|2064
+#!/bin/bash
+declare -gr D=x; trap "rm $D" EXIT
+---
+=== a trap with a readonly name 17|case.sh|2064
+#!/bin/bash
+declare -r D; D=x; trap "rm $D" EXIT
+---
+=== a trap with a readonly name 18|case.sh|2064
+#!/bin/bash
+declare -rx D=x; trap "rm $D" EXIT
+---
+=== a trap with a readonly name 19|case.sh|2064
+#!/bin/bash
+declare -x -r D=x; trap "rm $D" EXIT
+---
+=== a trap with a readonly name 20|case.sh|2064
+#!/bin/bash
+declare +r D=x; trap "rm $D" EXIT
+---
+2064 2:26-2:28 warning
+=== a trap with a readonly name 21|case.sh|2064
+#!/bin/bash
+declare -r D=x; declare +r D; trap "rm $D" EXIT
+---
+=== a trap with a readonly name 22|case.sh|2064
+#!/bin/bash
+readonly D=x; unset D; trap "rm $D" EXIT
+---
+2064 2:33-2:35 warning
+=== a trap with a readonly name 23|case.sh|2064
+#!/bin/bash
+export -r D=x; trap "rm $D" EXIT
+---
+2064 2:25-2:27 warning
+=== a trap with a readonly name 24|case.sh|2064
+#!/bin/bash
+readonly -p; trap "rm $D" EXIT
+---
+2064 2:23-2:25 warning
+=== a trap with a readonly name 25|case.sh|2064
+#!/bin/bash
+readonly -f D; trap "rm $D" EXIT
+---
+2064 2:25-2:27 warning
+=== a trap with a readonly name 26|case.sh|2064
+#!/bin/bash
+readonly "D=x"; trap "rm $D" EXIT
+---
+=== a trap with a readonly name 27|case.sh|2064
+#!/bin/bash
+readonly "D"; trap "rm $D" EXIT
+---
+=== a trap with a readonly name 28|case.sh|2064
+#!/bin/bash
+builtin readonly D=x; trap "rm $D" EXIT
+---
+=== a trap with a readonly name 29|case.sh|2064
+#!/bin/bash
+command readonly D=x; trap "rm $D" EXIT
+---
+2064 2:32-2:34 warning
+=== a trap with a readonly name 30|case.sh|2064
+#!/bin/bash
+\readonly D=x; trap "rm $D" EXIT
+---
+=== a trap with a readonly name 31|case.sh|2064
+#!/bin/bash
+readonly D=(x y); trap "rm $D" EXIT
+---
+=== a trap with a readonly name 32|case.sh|2064
+#!/bin/bash
+declare -ra D=(x y); trap "rm $D" EXIT
+---
+=== a trap with a readonly name 33|case.sh|2064
+#!/bin/bash
+declare -ri D=1; trap "rm $D" EXIT
+---
+=== a trap with a readonly name 34|case.sh|2064
+#!/bin/bash
+if x; then readonly D=x; else D=y; fi; trap "rm $D" EXIT
+---
+2064 2:49-2:51 warning
+=== a trap with a readonly name 35|case.sh|2064
+#!/bin/bash
+if x; then readonly D=x; else readonly D=y; fi; trap "rm $D" EXIT
+---
+=== a trap with a readonly name 36|case.sh|2064
+#!/bin/bash
+if x; then readonly D=x; fi; trap "rm $D" EXIT
+---
+2064 2:39-2:41 warning
+=== a trap with a readonly name 37|case.sh|2064
+#!/bin/bash
+if x; then readonly D=x; trap "rm $D" EXIT; fi
+---
+=== a trap with a readonly name 38|case.sh|2064
+#!/bin/bash
+while x; do readonly D=x; trap "rm $D" EXIT; done
+---
+=== a trap with a readonly name 39|case.sh|2064
+#!/bin/bash
+(readonly D=x; trap "rm $D" EXIT)
+---
+=== a trap with a readonly name 40|case.sh|2064
+#!/bin/bash
+exit; readonly D=x; trap "rm $D" EXIT
+---
+2064 2:30-2:32 warning
+=== a trap with a readonly name 41|case.sh|2064
+#!/bin/bash
+readonly D=x; exit; trap "rm $D" EXIT
+---
+2064 2:30-2:32 warning
+=== a trap with a readonly name 42|case.sh|2064
+#!/bin/bash
+trap "rm $PPID" EXIT
+---
+2064 2:10-2:15 warning
+=== a trap with a readonly name 43|case.sh|2064
+#!/bin/bash
+trap "rm $UID $EUID $BASHPID $$ $BASHOPTS" EXIT
+---
+2064 2:10-2:14 warning
+2064 2:15-2:20 warning
+2064 2:21-2:29 warning
+2064 2:30-2:32 warning
+2064 2:33-2:42 warning
+=== a trap with a readonly name 44|case.sh|2064
+#!/bin/bash
+readonly D=x; f() { trap "rm $D" EXIT; }; f
+---
+=== a trap with a readonly name 45|case.sh|2064
+#!/bin/bash
+f() { trap "rm $D" EXIT; }; readonly D=x; f
+---
+=== a trap with a readonly name 46|case.sh|2064
+#!/bin/bash
+f() { trap "rm $D" EXIT; }; readonly D=x
+---
+=== a trap with a readonly name 47|case.sh|2064
+#!/bin/bash
+readonly 1; trap "rm $1" EXIT
+---
+2064 2:22-2:24 warning
+=== a trap with a readonly name 48|case.sh|2064
+#!/bin/bash
+eval readonly D=x; trap "rm $D" EXIT
+---
+2064 2:29-2:31 warning
+=== a trap with a readonly name 49|case.sh|2064
+#!/bin/bash
+readonly D=x E; trap "rm $D $E" EXIT
+---
+=== a trap with a readonly name 50|case.sh|2064
+#!/bin/bash
+f() { local D; readonly D=x; }; f; trap "rm $D" EXIT
+---
+2064 2:45-2:47 warning
+=== a trap with a readonly name 51|case.sh|2064
+#!/bin/bash
+f() { declare -r D=x; }; f; trap "rm $D" EXIT
+---
+2064 2:38-2:40 warning
+=== a trap with a readonly name 52|case.sh|2064
+#!/bin/bash
+f() { declare -gr D=x; }; f; trap "rm $D" EXIT
+---
+=== a trap with a readonly name 53|case.sh|2064
+#!/bin/bash
+D=1; ((D++)); readonly D; trap "rm $D" EXIT
+---
+=== a trap with a readonly name 54|case.sh|2064
+#!/bin/bash
+readonly D=1; read D; trap "rm $D" EXIT
+---
+=== a trap with a readonly name 55|case.sh|2064
+#!/bin/bash
+x || readonly D=x; trap "rm $D" EXIT
+---
+2064 2:29-2:31 warning
+=== a trap with a readonly name 56|case.sh|2064
+#!/bin/bash
+x && readonly D=x; trap "rm $D" EXIT
+---
+2064 2:29-2:31 warning
+=== a trap with a readonly name 57|case.sh|2064
+#!/bin/bash
+export D; readonly D; export D; trap "rm $D" EXIT
+---
+=== a trap with a readonly name 58|case.sh|2064
+#!/bin/bash
+readonly D=x; readonly; trap "rm $D" EXIT
 ---

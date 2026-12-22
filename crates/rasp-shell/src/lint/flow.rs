@@ -21,6 +21,7 @@ const GLOBAL: u16 = 32;
 const PREFIX: u16 = 64;
 const NUMBER: u16 = 128;
 const MAYBE_INTEGER: u16 = 256;
+const READONLY: u16 = 512;
 const PLACES: u16 = LOCAL | GLOBAL | PREFIX;
 const VALUE: u16 = EMPTY | CLEAN | DIRTY;
 const MAX_STEPS: usize = 3_000_000;
@@ -135,7 +136,7 @@ const fn join(a: u16, b: u16) -> u16 {
     } else {
         value
     };
-    value | (a & b & INTEGER) | ((a | b) & (NUMBER | MAYBE_INTEGER))
+    value | (a & b & (INTEGER | READONLY)) | ((a | b) & (NUMBER | MAYBE_INTEGER))
 }
 
 const fn concat(a: u16, b: u16) -> u16 {
@@ -274,6 +275,13 @@ impl Flow<'_> {
         self.values
             .get(&id)
             .is_some_and(|value| value & NUMBER != 0)
+    }
+
+    pub(super) fn is_readonly(&self, id: Id) -> bool {
+        self.values
+            .get(&id)
+            .or_else(|| self.dead_values.get(&id))
+            .is_some_and(|value| value & READONLY != 0)
     }
 
     pub(super) fn may_be_integer(&self, id: Id) -> bool {
@@ -489,7 +497,9 @@ impl<'a> Engine<'_, 'a> {
         } else {
             CLEAN | INTEGER | (value & NUMBER)
         };
-        state.slot(at).insert(at, value | (old & MAYBE_INTEGER));
+        state
+            .slot(at)
+            .insert(at, value | (old & (MAYBE_INTEGER | READONLY)));
     }
 
     fn children(&mut self, id: Id, state: &mut State) {
@@ -560,7 +570,7 @@ impl<'a> Engine<'_, 'a> {
             WordPart::Param(param) => {
                 let name = param_name(param).filter(|_| param.names.is_none());
                 let value = name.map_or(DIRTY | GLOBAL, |name| self.get(state, name));
-                let value = value & (VALUE | PLACES | NUMBER);
+                let value = value & (VALUE | PLACES | NUMBER | READONLY);
                 let values = if state.live {
                     &mut self.flow.values
                 } else {
@@ -880,16 +890,24 @@ impl<'a> Engine<'_, 'a> {
     fn set_flag(&self, state: &mut State, name: &str, flag: u16) {
         if let Some(at) = self.names.get(name).filter(|_| state.live) {
             let number = self.scoped(state, *at) & NUMBER;
-            state.slot(*at).insert(*at, CLEAN | flag | number);
+            let readonly = self.scoped(state, *at) & READONLY;
+            state
+                .slot(*at)
+                .insert(*at, CLEAN | flag | number | readonly);
         }
     }
 
-    fn drop_flags(&self, state: &mut State, name: &str) {
+    fn make_readonly(&self, state: &mut State, name: &str) {
         if let Some(at) = self.names.get(name).filter(|_| state.live) {
             let old = self.scoped(state, *at);
-            state
-                .slot(*at)
-                .insert(*at, old & !(INTEGER | MAYBE_INTEGER | PLACES));
+            state.slot(*at).insert(*at, (old & !PLACES) | READONLY);
+        }
+    }
+
+    fn drop_flags(&self, state: &mut State, name: &str, flags: u16) {
+        if let Some(at) = self.names.get(name).filter(|_| state.live) {
+            let old = self.scoped(state, *at);
+            state.slot(*at).insert(*at, old & !(flags | PLACES));
         }
     }
 
@@ -937,6 +955,8 @@ impl<'a> Engine<'_, 'a> {
             }
         }
         let integer = flags.contains('i') && variant != "export";
+        let readonly = variant == "readonly" || (flags.contains('r') && variant != "export");
+        let readonly = readonly && !flags.contains('f');
         let text = decl.args.iter().any(|arg| {
             arg.naked
                 && arg
@@ -953,7 +973,10 @@ impl<'a> Engine<'_, 'a> {
             if integer {
                 self.set_flag(state, name, INTEGER | MAYBE_INTEGER);
             } else if text {
-                self.drop_flags(state, name);
+                self.drop_flags(state, name, INTEGER | MAYBE_INTEGER);
+            }
+            if readonly {
+                self.make_readonly(state, name);
             }
         }
     }
@@ -1059,18 +1082,27 @@ impl<'a> Engine<'_, 'a> {
                 .iter()
                 .filter_map(plain)
                 .any(|flag| name != "local" && flag.starts_with('-') && flag.contains('g'));
-        let integer = name != "export"
-            && words
-                .iter()
-                .filter_map(plain)
-                .any(|flag| flag.starts_with('-') && flag.contains('i'));
+        let has = |letter| {
+            name != "export"
+                && words
+                    .iter()
+                    .filter_map(plain)
+                    .any(|flag| flag.starts_with('-') && flag.contains(letter))
+        };
+        let integer = has('i');
+        let readonly = (name == "readonly" || has('r')) && !has('f');
         for word in words.iter().skip(1) {
             let Some((WordPart::Lit(first), rest)) = word.parts.split_first() else {
                 continue;
             };
             let Some((target, text)) = first.value.split_once('=') else {
-                if integer && rest.is_empty() && is_name(&first.value) {
-                    self.set_flag(state, &first.value, INTEGER | MAYBE_INTEGER);
+                if rest.is_empty() && is_name(&first.value) {
+                    if integer {
+                        self.set_flag(state, &first.value, INTEGER | MAYBE_INTEGER);
+                    }
+                    if readonly {
+                        self.make_readonly(state, &first.value);
+                    }
                 }
                 continue;
             };
@@ -1102,6 +1134,9 @@ impl<'a> Engine<'_, 'a> {
             if integer {
                 self.set_flag(state, target, INTEGER | MAYBE_INTEGER);
             }
+            if readonly {
+                self.make_readonly(state, target);
+            }
         }
     }
 
@@ -1119,7 +1154,7 @@ impl<'a> Engine<'_, 'a> {
         let value = if name == "unset" { EMPTY } else { DIRTY };
         for target in targets {
             if name == "unset" && words.first() != Some(&Some("-f")) {
-                self.drop_flags(state, target);
+                self.drop_flags(state, target, INTEGER | MAYBE_INTEGER | READONLY);
             }
             self.put(state, target, value);
         }

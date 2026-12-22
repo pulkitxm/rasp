@@ -29,7 +29,7 @@ use directive::Directives;
 use fix::Edit;
 use flow::Flow;
 use reader::{End, Reading};
-use shell::{Program, Shell};
+use shell::{Named, Program, Shell};
 use sourced::{Library, Shelf};
 use tree::{Id, Tree};
 
@@ -209,18 +209,24 @@ fn header(path: &Path, text: &str, reading: &Reading) -> Header {
 }
 
 fn run(path: &Path, text: &str, options: LintOptions<'_>) -> Vec<Finding> {
+    let wanted = options.shell.and_then(Shell::from_name);
     let mut reading = reader::read(
         text,
         options.config.and_then(|config| config.source.clone()),
         options
             .config
             .map_or_else(Vec::new, |config| config.folders.clone()),
+        Named {
+            wanted,
+            configured: options.config.and_then(|config| config.directives.shell),
+            by_path: Shell::from_path(path),
+        },
     );
     let mut notes = options.config.map_or_else(Vec::new, |config| {
         reading.directives.add(&config.directives);
         config.findings(&reading.directives, reading.end == End::Broken)
     });
-    if let Some(shell) = options.shell.and_then(Shell::from_name) {
+    if let Some(shell) = wanted {
         reading.directives.shell = Some(shell);
     }
     let mut found = script(path, text, reading, options);
