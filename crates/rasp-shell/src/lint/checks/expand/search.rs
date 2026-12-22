@@ -1,7 +1,7 @@
 use super::super::super::tree::Id;
 use super::super::super::words::literal;
 use super::flat::{has_glob, searched_text};
-use super::tool::base;
+use super::tool::{base, utility};
 use super::{Lint, Severity};
 use crate::ast::{Command, Word};
 use crate::walk::Node;
@@ -36,6 +36,9 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         let Some(name) = call.args.first().and_then(literal) else {
             continue;
         };
+        if utility(&call.args).as_deref() == Some("find") {
+            unfinished(lint, id);
+        }
         match base(&name) {
             "tr" => translated(lint, id),
             "find" => found(lint, id),
@@ -71,6 +74,27 @@ fn found(lint: &mut Lint<'_, '_>, id: Id) {
             );
         }
         pattern = literal(word).is_some_and(|text| FIND_PATTERNS.contains(&text.as_str()));
+    }
+}
+
+fn unfinished(lint: &mut Lint<'_, '_>, id: Id) {
+    let mut running = false;
+    let mut last = id;
+    for (word_id, word) in lint.tree.words(id) {
+        match literal(word).as_deref() {
+            Some("-exec" | "-execdir" | "-ok" | "-okdir") => running = true,
+            Some(";" | "+") => running = false,
+            _ => {}
+        }
+        last = word_id;
+    }
+    if running {
+        lint.at(
+            2067,
+            Severity::Error,
+            last,
+            "This `find` action has no end. Add `\\;` or `+` after the command.",
+        );
     }
 }
 

@@ -129,3 +129,23 @@ a | while b; do
   exit
 done
 ---
+=== what a function reads is forgotten when it was seen before|case.sh|2086
+#!/bin/bash
+f() { echo $x; }
+g() { f; }
+x=1
+f
+g
+x=$a
+g
+---
+=== a call with another value is looked at again|case.sh|2086
+#!/bin/bash
+f() { echo $x; }
+g() { f; }
+x=1
+g
+x=$a
+g
+---
+2086 2:12-2:14 info

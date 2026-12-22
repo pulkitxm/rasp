@@ -1,0 +1,237 @@
+use super::super::super::flow::plain;
+use super::super::super::tree::{Id, Tree};
+use super::super::super::words::is_name;
+use super::flat::{Unit, ends_in_class, flat, has_glob};
+use super::{Lint, Severity};
+use crate::ast::{CallExpr, Command, Word, WordPart};
+use crate::token::Token;
+use crate::walk::Node;
+
+pub(super) fn run(lint: &mut Lint<'_, '_>) {
+    let tree = lint.tree;
+    for id in 0..tree.len() {
+        if let Node::Command(Command::Call(call)) = tree.node(id) {
+            called(lint, id, call);
+        }
+    }
+}
+
+fn name_index(tree: &Tree<'_>, id: Id, call: &CallExpr) -> usize {
+    let first = |word: &Word| match word.parts.first() {
+        Some(WordPart::Lit(lit)) => Some(lit.value.clone()),
+        _ => None,
+    };
+    let mut timed = call.assigns.is_empty()
+        && tree
+            .parent(id)
+            .and_then(|stmt| tree.parent(stmt))
+            .is_some_and(|id| matches!(tree.node(id), Node::Command(Command::Time(_))));
+    let mut options = true;
+    for (at, word) in call.args.iter().enumerate() {
+        let text = first(word).unwrap_or_default();
+        if text == "time" && word.parts.len() == 1 {
+            timed = true;
+            options = true;
+            continue;
+        }
+        let flag = options && text.starts_with('-');
+        options = flag;
+        let assigns = text.split_once('=').is_some_and(|(name, _)| is_name(name));
+        if !timed || !(flag || assigns) {
+            return at;
+        }
+    }
+    0
+}
+
+fn in_test(tree: &Tree<'_>, id: Id, call: &CallExpr) -> bool {
+    let closes = |call: &CallExpr| call.args.last().and_then(plain) == Some("]");
+    let binary = |id: Id| match tree.node(id) {
+        Node::Command(Command::Binary(cmd)) => matches!(cmd.op, Token::AndAnd | Token::OrOr),
+        _ => false,
+    };
+    if !closes(call) {
+        return false;
+    }
+    let mut inside = false;
+    let mut around = tree
+        .ancestors(id)
+        .filter(|id| !matches!(tree.node(*id), Node::Stmt(_)));
+    let mut top = id;
+    while let Some(next) = around.next().filter(|id| binary(*id)) {
+        top = next;
+        inside = true;
+    }
+    if !inside {
+        return false;
+    }
+    let Some(first) = tree.within(top).find(
+        |id| matches!(tree.node(*id), Node::Command(cmd) if !matches!(cmd, Command::Binary(_))),
+    ) else {
+        return false;
+    };
+    matches!(
+        tree.node(first),
+        Node::Command(Command::Call(call))
+            if first != id && call.args.first().and_then(plain) == Some("[") && !closes(call)
+    )
+}
+
+fn called(lint: &mut Lint<'_, '_>, id: Id, call: &CallExpr) {
+    if in_test(lint.tree, id, call) {
+        return;
+    }
+    let mut words = lint.tree.words(id).skip(name_index(lint.tree, id, call));
+    let Some((name_id, name)) = words.next() else {
+        return;
+    };
+    let units = flat(name);
+    if units.first() == Some(&Unit::Char('!')) || whole_text(name) == "//" {
+        return;
+    }
+    if matches!(units.first(), Some(Unit::Char('-') | Unit::Escaped('-')))
+        && call.assigns.is_empty()
+    {
+        lint.at(
+            2215,
+            Severity::Warning,
+            name_id,
+            "This option is run as a command. Check for a line break or a missing command before it.",
+        );
+    }
+    let element = nested_element(&units);
+    let negated = matches!(name.parts.first(), Some(WordPart::Glob(_)));
+    if has_glob(name) && !element && !negated {
+        lint.at(
+            2211,
+            Severity::Warning,
+            name_id,
+            "The shell expands this pattern and runs the first file that matches.",
+        );
+    }
+    if !ends_in_class(&units) {
+        last_letter(lint, name_id, name);
+    }
+}
+
+pub(super) fn command_span(tree: &Tree<'_>, id: Id) -> (usize, usize) {
+    let (start, stop) = tree.span(id);
+    let skipped = match tree.node(id) {
+        Node::Command(Command::Call(call)) => name_index(tree, id, call),
+        _ => 0,
+    };
+    let start = tree
+        .words(id)
+        .nth(skipped)
+        .filter(|_| skipped > 0)
+        .map_or(start, |(word, _)| tree.span(word).0);
+    tree.parent(id)
+        .into_iter()
+        .flat_map(|stmt| tree.children(stmt))
+        .filter(|id| matches!(tree.node(*id), Node::Redirect(_)))
+        .map(|id| tree.span(id))
+        .fold((start, stop), |all, next| {
+            (all.0.min(next.0), all.1.max(next.1))
+        })
+}
+
+fn nested_element(units: &[Unit]) -> bool {
+    let Some(at) = units.iter().position(|unit| *unit == Unit::Char('=')) else {
+        return false;
+    };
+    let left = units.get(..at).unwrap_or_default();
+    let left = left.strip_suffix(&[Unit::Char('+')]).unwrap_or(left);
+    let mut index = left
+        .iter()
+        .skip_while(|unit| matches!(unit, Unit::Char(c) if c.is_alphanumeric() || *c == '_'));
+    left.first() != Some(&Unit::Char('['))
+        && index.next() == Some(&Unit::Char('['))
+        && left.last() == Some(&Unit::Char(']'))
+        && {
+            let mut last = &Unit::Char('[');
+            index.all(|unit| {
+                let joined = *last != Unit::Char(']') || *unit == Unit::Char('[');
+                last = unit;
+                joined
+            })
+        }
+}
+
+fn last_char(word: &Word) -> Option<char> {
+    match word.parts.last()? {
+        WordPart::Lit(_) => match flat(word).last()? {
+            Unit::Char(c) | Unit::Escaped(c) => Some(*c),
+            _ => None,
+        },
+        WordPart::Single(single) => single.value.chars().last(),
+        WordPart::Double(double) => match double.parts.last()? {
+            WordPart::Lit(lit) => lit.value.chars().last(),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn whole_text(word: &Word) -> String {
+    let mut text = String::new();
+    for part in &word.parts {
+        match part {
+            WordPart::Lit(lit) => text.push_str(&lit.value),
+            WordPart::Single(single) => text.push_str(&single.value),
+            WordPart::Double(double) => {
+                for part in &double.parts {
+                    match part {
+                        WordPart::Lit(lit) => text.push_str(&lit.value),
+                        _ => text.push('$'),
+                    }
+                }
+            }
+            _ => text.push('$'),
+        }
+    }
+    text
+}
+
+fn last_letter(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
+    let Some(last) = last_char(word) else {
+        return;
+    };
+    if last == '/' {
+        lint.at(
+            2287,
+            Severity::Error,
+            id,
+            "This command name ends with `/`, so it is a directory.",
+        );
+        return;
+    }
+    let odd = matches!(
+        last,
+        '.' | ','
+            | '#'
+            | '%'
+            | '('
+            | ')'
+            | '['
+            | ']'
+            | '{'
+            | '}'
+            | '<'
+            | '>'
+            | '\''
+            | '"'
+            | '\\'
+            | ' '
+    );
+    let text = whole_text(word);
+    let plain = matches!(word.parts.as_slice(), [WordPart::Lit(_)]) && text == "[";
+    if odd && !plain && !matches!(text.as_str(), "." | "\\." | " ") && !text.contains(['\t', '\n'])
+    {
+        lint.at(
+            2288,
+            Severity::Warning,
+            id,
+            "This command name ends with a punctuation mark. Check that it is a name.",
+        );
+    }
+}

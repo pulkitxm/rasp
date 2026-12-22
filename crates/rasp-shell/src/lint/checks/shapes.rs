@@ -5,7 +5,7 @@ use super::super::tree::{Id, Tree};
 use super::super::words::{assign_name, is_name, literal, param_name};
 use super::commands::{Cmd, flagged, leading};
 use super::{Lint, Severity};
-use crate::ast::{ArithmExpr, Command, Loop, Redirect, Word, WordPart};
+use crate::ast::{ArithmExpr, Command, Loop, Redirect, TestExpr, Word, WordPart};
 use crate::lint::shell::Shell;
 use crate::token::Token;
 use crate::walk::Node;
@@ -291,8 +291,8 @@ fn expanded(tree: &Tree<'_>, id: Id) -> bool {
             let cmd = Cmd::new(tree, parent);
             cmd.words.first().is_some_and(|(first, _)| *first != id) && !cmd.is("tr")
         }
-        Node::Test(crate::ast::TestExpr::Word(_)) => !tree.parent(parent).is_some_and(|id| {
-            matches!(tree.node(id), Node::Test(crate::ast::TestExpr::Binary(test))
+        Node::Test(TestExpr::Word(_)) => !tree.parent(parent).is_some_and(|id| {
+            matches!(tree.node(id), Node::Test(TestExpr::Binary(test))
                     if test.op == Token::TsReMatch)
         }),
         Node::Arithm(_) | Node::Part(_) => false,
@@ -457,11 +457,24 @@ pub(super) fn sums(lint: &mut Lint<'_, '_>) {
     }
 }
 
-fn assigned<'a>(tree: &Tree<'a>) -> HashSet<&'a str> {
+pub(super) fn assigned<'a>(tree: &Tree<'a>) -> HashSet<&'a str> {
     let mut names = HashSet::new();
     for id in 0..tree.len() {
         match tree.node(id) {
-            Node::Assign(assign) => names.extend(assign_name(assign)),
+            Node::Assign(assign) if !in_front(tree, id) => names.extend(assign_name(assign)),
+            Node::Redirect(redir) => names.extend(redir.fd.as_ref().and_then(|fd| {
+                fd.value
+                    .strip_prefix('{')
+                    .and_then(|name| name.strip_suffix('}'))
+            })),
+            Node::Command(Command::Coproc(cmd)) => {
+                names.extend(cmd.name.as_ref().and_then(super::super::flow::plain));
+            }
+            Node::Test(TestExpr::Unary(test)) if test.op == Token::TsVarSet => {
+                if let TestExpr::Word(word) = &test.x {
+                    names.extend(super::super::flow::plain(word));
+                }
+            }
             Node::Command(Command::For(cmd)) => {
                 if let Loop::Words(iter) = &cmd.header {
                     names.extend(iter.names.iter().map(|name| name.value.as_str()));
@@ -490,7 +503,7 @@ fn assigned<'a>(tree: &Tree<'a>) -> HashSet<&'a str> {
                 let cmd = Cmd::new(tree, id);
                 if matches!(
                     cmd.name.as_deref(),
-                    Some("read" | "printf" | "getopts" | "mapfile" | "readarray")
+                    Some("read" | "printf" | "getopts" | "mapfile" | "readarray" | "wait")
                 ) {
                     names.extend(
                         cmd.args()
@@ -503,4 +516,10 @@ fn assigned<'a>(tree: &Tree<'a>) -> HashSet<&'a str> {
         }
     }
     names
+}
+
+fn in_front(tree: &Tree<'_>, id: Id) -> bool {
+    tree.parent(id).is_some_and(
+        |id| matches!(tree.node(id), Node::Command(Command::Call(call)) if !call.args.is_empty()),
+    )
 }

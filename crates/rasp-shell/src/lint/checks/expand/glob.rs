@@ -1,4 +1,7 @@
+use super::super::super::flow::plain;
+use super::super::super::tree::Id;
 use super::super::super::words::literal;
+use super::flat::has_glob;
 use super::tool::utility;
 use super::{Lint, Severity};
 use crate::ast::{Command, Word, WordPart};
@@ -9,6 +12,27 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     for id in 0..tree.len() {
         if let Node::Command(cmd) = tree.node(id) {
             leading(lint, cmd);
+            if let Command::Call(call) = cmd {
+                unset(lint, id, &call.args);
+            }
+        }
+    }
+}
+
+fn unset(lint: &mut Lint<'_, '_>, id: Id, args: &[Word]) {
+    let builtin = args.first().and_then(plain) == Some("builtin");
+    let skip = usize::from(builtin);
+    if args.get(skip).and_then(literal).as_deref() != Some("unset") {
+        return;
+    }
+    for (word_id, word) in lint.tree.words(id).skip(skip + 1) {
+        if has_glob(word) {
+            lint.at(
+                2184,
+                Severity::Warning,
+                word_id,
+                "Quote this argument of `unset`, or the shell can replace it with file names.",
+            );
         }
     }
 }

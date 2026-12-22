@@ -1,7 +1,8 @@
 use super::super::super::shell::Shell;
-use super::super::super::tree::Id;
+use super::super::super::tree::{Id, advance};
 use super::super::super::words::{is_name, literal, part_literal, unescape};
 use super::array::{brace_parts, in_braces};
+use super::name::command_span;
 use super::tool::base;
 use super::{Lint, Severity};
 use crate::ast::{Command, Word, WordPart};
@@ -26,6 +27,9 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         if !builtin && base(&name) == "echo" && !matches!(lint.shell, Shell::Dash | Shell::Busybox)
         {
             echo(lint, id, args.get(1..).unwrap_or_default());
+        }
+        if !builtin && base(&name) == "echo" {
+            spaced(lint, id);
         }
         if name == "set" {
             set(lint, id, skip + 1, args.get(1..).unwrap_or_default());
@@ -84,6 +88,45 @@ fn echo(lint: &mut Lint<'_, '_>, id: Id, args: &[Word]) {
     }
 }
 
+fn spaced(lint: &mut Lint<'_, '_>, id: Id) {
+    let tree = lint.tree;
+    let spans: Vec<(usize, usize)> = tree
+        .words(id)
+        .skip(1)
+        .map(|(word, _)| tree.span(word))
+        .collect();
+    let mut place = spans.first().map_or(0, |first| tree.line_start(first.0));
+    let mut column = 0;
+    let mut measure = |until: usize| {
+        for c in tree.text((place, until)).chars() {
+            column = if c == '\n' { 0 } else { advance(column, c) };
+        }
+        place = until;
+        column
+    };
+    let wide = spans.windows(2).any(|pair| {
+        let [(_, left), (right, _)] = pair else {
+            return false;
+        };
+        let gap = tree.text((*left, *right));
+        let blank = gap.chars().all(|c| c == ' ' || c == '\t');
+        if gap.contains('\t') {
+            let before = measure(*left);
+            blank && measure(*right) >= before + 4
+        } else {
+            blank && gap.len() >= 4
+        }
+    });
+    if wide {
+        lint.span(
+            2291,
+            Severity::Info,
+            command_span(tree, id),
+            "`echo` prints one space for these. Quote the text to keep all of them.",
+        );
+    }
+}
+
 fn has_flag(args: &[Word], flag: char) -> bool {
     args.iter()
         .map(leading_text)
@@ -118,7 +161,7 @@ pub(super) fn leading_text(word: &Word) -> String {
     out
 }
 
-fn ansi(text: &str) -> String {
+pub(super) fn ansi(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars();
     while let Some(c) = chars.next() {

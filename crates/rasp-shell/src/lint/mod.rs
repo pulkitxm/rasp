@@ -2,6 +2,7 @@ mod checks;
 mod context;
 mod directive;
 mod flow;
+mod pages;
 mod reader;
 mod shell;
 mod tree;

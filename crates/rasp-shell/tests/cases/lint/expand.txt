@@ -5781,7 +5781,7 @@ x=$'a'b$'c'
 x="'a'b'c'"
 x='a'b"d"'c'
 x='a'b'c'd'e'
-echo 'a'b'c'd'e' 
+echo 'a'b'c'd'e'␠
 sed 's/a'b'c/'
 sed -e 's/'a'/b/'
 awk '{print 'a'}'
@@ -6047,7 +6047,7 @@ echo 'a'a}
 echo 'a'a]
 echo 'a'\ab'd'
 echo 'a'a\b'd'
-echo 'a'a\ 
+echo 'a'a\␠
 echo 'a'a\'b
 echo 'a'a
 b
@@ -6355,3 +6355,3893 @@ find . "$x" -name *a
 ---
 2061 2:17-2:19 warning
 2061 4:19-4:21 warning
+=== command names and arguments 1|case.sh|2294,2211,2210,2275,2281,2280,2283,2284,2276,2287,2288,2291,2215,2026
+#!/bin/bash
+eval "$@"
+eval $@
+eval "$*"
+eval "${x[@]}"
+eval ${x[@]}
+eval "a" "$@"
+eval "a $@"
+eval a "$@" b
+eval "${x[*]}"
+eval "${@}"
+eval "${@:1}"
+eval "${x[@]:1}"
+eval "${@@Q}"
+eval "${x[@]@Q}"
+eval "$(foo "$@")"
+eval "$(foo "$@")" "$@"
+eval foo "\"$@\""
+eval '"$@"'
+eval "${x:-$@}"
+eval "${!x[@]}"
+eval "${#x[@]}"
+eval "${#@}"
+eval "$@""$@"
+eval "$@" "$@"
+eval "$@ $@"
+eval -- "$@"
+eval x="$@"
+eval "x=$@"
+eval "${x[@]+"${x[@]}"}"
+eval ${x[@]+"${x[@]}"}
+eval "${x+$@}"
+command eval "$@"
+builtin eval "$@"
+exec eval "$@"
+sudo eval "$@"
+bash -c "$@"
+sh -c "$@"
+foo eval "$@"
+"eval" "$@"
+e\val "$@"
+eval "$1" "$2"
+eval "$x"
+eval `foo "$@"`
+eval "`foo $@`"
+eval "$@" | foo
+eval "$@" > x
+eval > "$@"
+eval "${x[@]%a}"
+eval "${x[@]//a/b}"
+eval "${@//a/b}"
+eval "${@^}"
+eval "${x[@]:-a}"
+eval "${@:-a}"
+eval "${@:1:1}"
+eval "$(printf '%q ' "$@")"
+eval "${x[@]@A}"
+eval "${@@A}"
+eval "$x ${y[@]}"
+eval foo="${y[@]}"
+eval foo$@
+eval "${x[@]@K}"
+eval set -- "$@"
+eval "set -- $@"
+eval eval "$@"
+trap "$@" 0
+eval $"$@"
+eval "$((${x[@]}))"
+eval {"$@",a}
+eval "$@"
+eval "$@"
+/usr/bin/eval "$@"
+---
+2294 2:7-2:9 warning
+2294 3:6-3:8 warning
+2294 5:7-5:14 warning
+2294 6:6-6:13 warning
+2294 7:11-7:13 warning
+2294 8:9-8:11 warning
+2294 9:9-9:11 warning
+2294 11:7-11:11 warning
+2294 12:7-12:13 warning
+2294 13:7-13:16 warning
+2294 17:21-17:23 warning
+2294 18:13-18:15 warning
+2294 21:7-21:15 warning
+2294 24:7-24:9 warning
+2294 24:11-24:13 warning
+2294 25:7-25:9 warning
+2294 25:12-25:14 warning
+2294 26:7-26:9 warning
+2294 26:10-26:12 warning
+2294 27:10-27:12 warning
+2294 28:9-28:11 warning
+2294 29:9-29:11 warning
+2294 30:7-30:24 warning
+2294 31:6-31:23 warning
+2294 34:15-34:17 warning
+2294 40:9-40:11 warning
+2294 41:8-41:10 warning
+2294 46:7-46:9 warning
+2294 47:7-47:9 warning
+2294 49:7-49:16 warning
+2294 50:7-50:19 warning
+2294 51:7-51:16 warning
+2294 52:7-52:12 warning
+2294 53:7-53:17 warning
+2294 54:7-54:14 warning
+2294 55:7-55:15 warning
+2294 57:7-57:16 warning
+2294 58:7-58:13 warning
+2294 59:10-59:17 warning
+2294 60:11-60:18 warning
+2294 61:9-61:11 warning
+2294 62:7-62:16 warning
+2294 63:14-63:16 warning
+2294 64:14-64:16 warning
+2294 65:12-65:14 warning
+2294 70:7-70:9 warning
+2294 71:7-71:9 warning
+=== command names and arguments 2|case.sh|2294,2211,2210,2275,2281,2280,2283,2284,2276,2287,2288,2291,2215,2026
+#!/bin/bash
+env eval "$@"
+run eval "$@"
+busybox eval "$@"
+exec -a x eval "$@"
+eval "${x['@']}"
+eval "${!x}"
+eval "${!x@}"
+eval "$@"x
+eval x"$@"
+*
+*.sh
+./*.sh
+a*
+a*b c
+a? b
+a[1]
+a[1]b
+$x*
+$x/*
+"$x"*
+"$x"/*/a
+$(x)*
+sudo a*
+exec a*
+command a*
+env a*
+a[1]=b
+a[1][2]=b
+a.b[1]
+-*
+*foo x > y
+if *a; then x; fi
+x=1 *a
+a* | b
+{ a*; }
+$(a*)
+`a*`
+a* && b
+a\*
+"a*"
+'a'*
+*"a"
+~/a*
+?
+?a
+a*;
+[[a ]]
+$x[1]
+${x}[a]
+a+*
+* a b
+!(a)
+time a*
+! a*
+foo > 1
+foo > 2
+foo > 5
+foo > 10
+foo > 0
+foo > 123
+foo 1> 2
+foo 2> 1
+foo 2>1
+foo >1
+foo >>1
+foo >> 1
+foo < 1
+foo <1
+foo <> 1
+foo >| 1
+---
+2294 6:7-6:16 warning
+2294 9:7-9:9 warning
+2294 10:8-10:10 warning
+2211 11:1-11:2 warning
+2211 12:1-12:5 warning
+2211 13:1-13:7 warning
+2211 14:1-14:3 warning
+2211 15:1-15:4 warning
+2211 16:1-16:3 warning
+2211 17:1-17:5 warning
+2211 18:1-18:6 warning
+2211 19:1-19:4 warning
+2211 20:1-20:5 warning
+2211 21:1-21:6 warning
+2211 22:1-22:9 warning
+2211 23:1-23:6 warning
+2211 30:1-30:7 warning
+2211 31:1-31:3 warning
+2215 31:1-31:3 warning
+2211 32:1-32:5 warning
+2211 33:4-33:6 warning
+2211 34:5-34:7 warning
+2211 35:1-35:3 warning
+2211 36:3-36:5 warning
+2211 37:3-37:5 warning
+2211 38:2-38:4 warning
+2211 39:1-39:3 warning
+2211 42:1-42:5 warning
+2211 43:1-43:5 warning
+2211 44:1-44:5 warning
+2211 45:1-45:2 warning
+2211 46:1-46:3 warning
+2211 47:1-47:3 warning
+2211 49:1-49:6 warning
+2211 50:1-50:8 warning
+2211 51:1-51:4 warning
+2211 52:1-52:2 warning
+2211 54:6-54:8 warning
+2211 55:3-55:5 warning
+2210 56:5-56:8 warning
+2210 57:5-57:8 warning
+2210 58:5-58:8 warning
+2210 59:5-59:9 warning
+2210 60:5-60:8 warning
+2210 61:5-61:10 warning
+2210 62:6-62:9 warning
+2210 63:6-63:9 warning
+2210 64:6-64:8 warning
+2210 65:5-65:7 warning
+2210 66:5-66:8 warning
+2210 67:5-67:9 warning
+2210 68:5-68:8 warning
+2210 69:5-69:7 warning
+2210 70:5-70:9 warning
+2210 71:5-71:9 warning
+=== command names and arguments 3|case.sh|2294,2211,2210,2275,2281,2280,2283,2284,2276,2287,2288,2291,2215,2026
+#!/bin/bash
+foo &> 1
+foo &>> 1
+foo >&1
+foo >& 1
+foo 2>&1
+foo 2>&1 >1
+foo > "1"
+foo > '1'
+foo > \1
+foo > 1a
+foo > 1.txt
+foo > ./1
+foo > $1
+foo > 1$x
+foo > a1
+foo > -1
+foo > 01
+foo {x}>1
+foo {x}> 1
+> 1
+{ foo; } > 1
+( foo ) > 1
+foo > 1 > 2
+foo > 1 2> 3
+if foo > 5; then x; fi
+[ x > 5 ]
+[[ x > 5 ]]
+test x > 5
+(( x > 5 ))
+foo > ${x}1
+while x; do y; done > 1
+foo <<< 1
+foo > 1
+2
+foo >(1)
+foo > { 1, 2 }
+foo > ''1
+foo > 1''
+foo > "1"2
+foo 1
+foo > 1 a
+foo > ٣
+foo >&1a
+foo > 1{a,b}
+foo 3> 1
+foo 3>>1
+foo 0<1
+foo 0>1
+coproc foo > 1
+f() { x; } > 1
+foo > 999999999999999999999
+foo \> 1
+$x=1
+$x =1
+$x = 1
+$x= 1
+$x==1
+$x+=1
+${x}=1
+${x}+=1
+$1=2
+$1=
+$x=
+$x=$y
+$x=$y foo
+"$x"=1
+"$x=1"
+$x"=1"
+$x\=1
+$x'='1
+a$x=1
+---
+2210 2:6-2:9 warning
+2210 3:6-3:10 warning
+2210 7:10-7:12 warning
+2210 10:5-10:9 warning
+2210 18:5-18:9 warning
+2210 19:8-19:10 warning
+2210 20:8-20:11 warning
+2210 21:1-21:4 warning
+2210 22:10-22:13 warning
+2210 23:9-23:12 warning
+2210 24:5-24:8 warning
+2210 24:9-24:12 warning
+2210 25:5-25:8 warning
+2210 25:10-25:13 warning
+2210 26:8-26:11 warning
+2210 29:8-29:11 warning
+2210 32:21-32:24 warning
+2210 34:5-34:8 warning
+2026 38:9-38:10 info
+2210 42:5-42:8 warning
+2210 46:6-46:9 warning
+2210 47:6-47:9 warning
+2210 48:6-48:8 warning
+2210 49:6-49:8 warning
+2210 50:12-50:15 warning
+2210 51:12-51:15 warning
+2210 52:5-52:28 warning
+2281 54:1-54:3 error
+2283 55:4-55:6 error
+2283 56:4-56:5 error
+2281 57:1-57:3 error
+2281 59:1-59:3 error
+2281 60:1-60:5 error
+2281 61:1-61:5 error
+2281 64:1-64:3 error
+2281 65:1-65:3 error
+2281 66:1-66:3 error
+2276 67:1-67:7 error
+2281 70:1-70:3 error
+2026 71:6-71:7 info
+=== command names and arguments 4|case.sh|2294,2211,2210,2275,2281,2280,2283,2284,2276,2287,2288,2291,2215,2026
+#!/bin/bash
+$xa=1
+${x}a=1
+$x$y=1
+${x[1]}=1
+${x:-a}=1
+${x%a}=1
+$@=1
+$*=1
+$?=1
+$$=1
+$#=1
+$!=1
+$-=1
+$0=1
+$10=1
+$(x)=1
+`x`=1
+$((x))=1
+$x-1=2
+$x.y=1
+$x,y=1
+$x:y=1
+$x/y=1
+$x-y
+$x=1; $y=2
+export $x=1
+local $x=1
+sudo $x=1
+env $x=1
+foo $x=1
+if $x=1; then y; fi
+while $x=1; do y; done
+$x=1 && $y=2
+x=1 $y=2
+$x++
+$x--
+$x=~a
+$x!=1
+a=b=c
+a =1
+a = 1
+a = b c
+a =
+a =b c
+a == 1
+a == b
+a != b
+a += 1
+a +=1
+a -= 1
+a=1
+a +1
+a - 1
+a -eq 1
+"a" = b
+a.b = c
+a-b = c
+a/b = c
+a: = c
+1 = 1
+foo.bar=1
+foo-bar=1
+foo+bar=1
+foo/bar=1
+foo:bar=1
+foo,bar=1
+foo@bar=1
+foo%bar=1
+foo~bar=1
+foo^bar=1
+---
+2281 2:1-2:4 error
+2281 5:1-5:8 error
+2276 12:1-12:5 error
+2276 20:1-20:7 error
+2276 21:1-21:7 error
+2276 22:1-22:7 error
+2276 23:1-23:7 error
+2276 24:1-24:7 error
+2281 26:1-26:3 error
+2281 26:7-26:9 error
+2281 32:4-32:6 error
+2281 33:7-33:9 error
+2281 34:1-34:3 error
+2281 34:9-34:11 error
+2281 35:5-35:7 error
+2281 38:1-38:3 error
+2276 39:1-39:6 error
+2283 41:3-41:5 error
+2283 42:3-42:4 error
+2283 43:3-43:4 error
+2283 44:3-44:4 error
+2283 45:3-45:5 error
+2284 46:1-46:7 error
+2284 47:1-47:7 error
+2283 56:5-56:6 error
+2283 57:5-57:6 error
+2283 58:5-58:6 error
+2283 59:5-59:6 error
+2283 60:4-60:5 error
+2283 61:3-61:4 error
+2276 62:1-62:10 error
+2276 63:1-63:10 error
+2276 65:1-65:10 error
+2276 66:1-66:10 error
+2276 67:1-67:10 error
+2276 68:1-68:10 error
+2276 69:1-69:10 error
+2276 70:1-70:10 error
+2276 71:1-71:10 error
+=== command names and arguments 5|case.sh|2294,2211,2210,2275,2281,2280,2283,2284,2276,2287,2288,2291,2215,2026
+#!/bin/bash
+foo#bar=1
+1=2
+1a=2
+a.b=
+a.b=$x
+a.b="x y"
+a-b=x c
+./a=b
+/a=b
+a/b.c=d
+-a=b
+--a=b
+--a
+--a b
+-a
+-a b
+-A
+- a
++a
++a b
++x=1
+,a
+,a=1
+.a=1
+.a
+.a.b=1
+_a=1
+é=1
+aé=1
+a é=1
+foo
+=1
+a.b+=1
+a b=c
+a-b
+a.b
+'a'=1
+"a"=1
+"a=1"
+'a=1'
+a"=1"
+a"b"=1
+a\=1
+a\ b=1
+a'b'=1
+a.b='x'
+exec a.b=1
+command a.b=1
+env a.b=1
+a.b=1 c.d=2
+x=1 a.b=1
+a+b=1
+a+1=1
+1+a=1
+a++=1
++a+b=1
+a.b+c=1
+a+$x=1
+a$x.b=1
+a$x-b=1
+$x$y.z=1
+$1a=1
+$1.a=1
+$1+=1
+$2=
+$1==2
+$@a=1
+${1}=2
+${@}=2
+${1}a=2
+${x}y+=1
+---
+2276 2:1-2:10 error
+2276 5:1-5:5 error
+2276 6:1-6:7 error
+2276 7:1-7:10 error
+2276 8:1-8:6 error
+2276 9:1-9:6 error
+2276 10:1-10:5 error
+2276 11:1-11:8 error
+2215 12:1-12:5 warning
+2215 13:1-13:6 warning
+2215 14:1-14:4 warning
+2215 15:1-15:4 warning
+2215 16:1-16:3 warning
+2215 17:1-17:3 warning
+2215 18:1-18:3 warning
+2215 19:1-19:2 warning
+2276 22:1-22:5 error
+2276 24:1-24:5 error
+2276 25:1-25:5 error
+2276 27:1-27:7 error
+2275 33:1-33:3 error
+2276 34:1-34:7 error
+2276 38:1-38:6 error
+2276 39:1-39:6 error
+2276 43:1-43:7 error
+2276 44:1-44:5 error
+2276 45:1-45:7 error
+2276 46:1-46:7 error
+2276 47:1-47:8 error
+2276 51:1-51:6 error
+2276 52:5-52:10 error
+2276 55:1-55:6 error
+2276 56:1-56:6 error
+2276 57:1-57:7 error
+2276 58:1-58:8 error
+2276 59:1-59:7 error
+2276 60:1-60:8 error
+2276 61:1-61:8 error
+2276 62:1-62:9 error
+2276 64:1-64:7 error
+2276 68:1-68:6 error
+=== command names and arguments 6|case.sh|2294,2211,2210,2275,2281,2280,2283,2284,2276,2287,2288,2291,2215,2026
+#!/bin/bash
+$x+1=1
+$x+y=1
+$x"a"=1
+$x''=1
+"$x"a=1
+a"$x"=1
+a"$x".b=1
+"a b"=1
+'a.b'=1
+a=
+a.b==1
+a==1
+a.b!=1
+x]=1
+a!=1
+a!=
+a!b=1
+a{b,c}=1
+a{b}=1
+a{$x}=1
+~a=1
+~/a=1
+a~=1
+a:=1
+a:b
+a%=1
+a/=1
+a-=1
+a#=1
+a^=1
+a@=1
+a,=1
+a.=1
+=1
+=
+==
+= a
+== a
+===
+=a=b
+=$x
+="a"
+=a b
+"=a"
+'='
+\=a
+>x =a
+x=1 =a
+1a
+1=
+1a+=2
+1.a=2
+1-a=2
+1$x=2
+0=1
+12=1
+12a=1
+1a"b"=1
+$x=1 a
+$x=a.b
+$x-=1
+$x/=1
+$x:=1
+$x[a]
+$x{a}=1
+${!x}=1
+${#x}=1
+${x[$y]}=1
+${x[@]}=1
+${x[1]}a=1
+---
+2276 4:1-4:8 error
+2276 5:1-5:7 error
+2276 6:1-6:8 error
+2276 7:1-7:8 error
+2276 8:1-8:10 error
+2276 9:1-9:8 error
+2276 10:1-10:8 error
+2276 14:1-14:7 error
+2276 15:1-15:5 error
+2276 16:1-16:5 error
+2276 17:1-17:4 error
+2276 18:1-18:6 error
+2276 19:1-19:9 error
+2276 20:1-20:7 error
+2276 21:1-21:8 error
+2276 22:1-22:5 error
+2276 23:1-23:6 error
+2276 24:1-24:5 error
+2276 25:1-25:5 error
+2276 27:1-27:5 error
+2276 28:1-28:5 error
+2276 29:1-29:5 error
+2276 30:1-30:5 error
+2276 31:1-31:5 error
+2276 32:1-32:5 error
+2276 33:1-33:5 error
+2276 34:1-34:5 error
+2275 35:1-35:3 error
+2275 36:1-36:2 error
+2275 37:1-37:3 error
+2275 38:1-38:2 error
+2275 39:1-39:3 error
+2275 41:1-41:5 error
+2275 42:1-42:4 error
+2275 43:1-43:5 error
+2275 44:1-44:3 error
+2275 47:1-47:4 error
+2275 48:4-48:6 error
+2275 49:5-49:7 error
+2276 52:1-52:6 error
+2276 53:1-53:6 error
+2276 54:1-54:6 error
+2276 55:1-55:6 error
+2276 59:1-59:8 error
+2281 60:1-60:3 error
+2281 61:1-61:3 error
+2276 62:1-62:6 error
+2276 63:1-63:6 error
+2276 64:1-64:6 error
+2211 65:1-65:6 warning
+2276 66:1-66:8 error
+2276 68:1-68:8 error
+2281 69:1-69:9 error
+2281 70:1-70:8 error
+=== command names and arguments 7|case.sh|2294,2211,2210,2275,2281,2280,2283,2284,2276,2287,2288,2291,2215,2026
+#!/bin/bash
+${x:=1}=2
+${x/a/b}=1
+$_=1
+$_a=1
+${_}=1
+$x\
+=1
+$(x).a=1
+$(x)a=1
+a$(x)=1
+a`x`=1
+a$((1))=1
+a_$((1))=1
+a.$((1))=1
+<(a)=1
+a<(b)=1
+$'a'=1
+$"a"=1
+a$'b'=1
+${x}=
+${x}==1
+${x}+==1
+$x==
+$x===1
+$x="a b"
+$x='a'
+$x=$(foo)
+$x=a b=c
+x=1 $y=1 z=2
+"$x"+=1
+"a$x"=1
+"a$x"b=1
+a='b'c
+$x=1 | foo
+! a.b=1
+a.b=1; b
+time a.b=1
+time $x=1
+a "=" b
+a '=' b
+a \= b
+a "=b"
+a '=b'
+a =$x
+a ="b"
+a =b=c
+a =~ b
+a =; b
+a =
+b
+a = | b
+a = > x
+a =b > x
+a == b > x
+a == b | c
+a ==
+a ==b
+a =-b
+a "==" b
+a '===' b
+a \=\= b
+a ==$x
+a ="=" b
+a "="= b
+a ==* b
+a =* b
+a =*
+echo = b
+echo =b
+echo == b ==
+printf = b
+---
+2281 4:1-4:3 error
+2281 5:1-5:4 error
+2281 6:1-6:5 error
+2281 7:1-7:3 error
+2276 9:1-9:9 error
+2276 15:1-15:11 error
+2281 21:1-21:5 error
+2281 26:1-26:3 error
+2281 27:1-27:3 error
+2281 28:1-28:3 error
+2281 29:1-29:3 error
+2281 30:5-30:7 error
+2276 31:1-31:8 error
+2276 32:1-32:8 error
+2276 33:1-33:9 error
+2026 34:6-34:7 info
+2281 35:1-35:3 error
+2276 36:3-36:8 error
+2276 37:1-37:6 error
+2276 38:6-38:11 error
+2281 39:6-39:8 error
+2283 42:3-42:5 error
+2283 45:3-45:4 error
+2283 46:3-46:4 error
+2283 47:3-47:7 error
+2283 48:3-48:5 error
+2283 49:3-49:4 error
+2283 50:3-50:4 error
+2283 52:3-52:4 error
+2283 53:3-53:4 error
+2283 54:3-54:5 error
+2284 55:1-55:11 error
+2284 56:1-56:7 error
+2284 57:1-57:5 error
+2284 58:1-58:6 error
+2283 59:3-59:6 error
+2284 62:1-62:9 error
+2284 63:1-63:7 error
+2283 64:3-64:4 error
+2284 66:1-66:8 error
+2283 67:3-67:4 error
+2283 68:3-68:4 error
+2283 69:6-69:7 error
+2283 70:6-70:8 error
+2284 71:1-71:13 error
+2283 72:8-72:9 error
+=== command names and arguments 8|case.sh|2294,2211,2210,2275,2281,2280,2283,2284,2276,2287,2288,2291,2215,2026
+#!/bin/bash
+test = b
+[ = ]
+[ a = b ]
+[[ = == b ]]
+test == b
+expr = b
+export = b
+export a = b
+declare a = b
+local a = b
+readonly a = b
+export =b
+eval = b
+exec = b
+exec a = b
+command = b
+command a = b
+sudo a = b
+$x = b
+$x == b
+"$x" = b
+"$x" == b
+$(x) = b
+a/b == c
+./a = c
+./a == c
+a* = c
+a[1] = b
+a$x = b
+1 == 2
+x=1 a = b
+x=1 a == b
+>x a = b
+if a = b; then x; fi
+if a == b; then x; fi
+while a = b; do x; done
+if [ x ] && a == b; then x; fi
+a = b && c
+a = b = c
+a = $(foo)
+a == $(foo) b
+a == 
+ b
+{ a = b; }
+$(a = b)
+$(a == b)
+`a == b`
+a == b # x
+a == b;
+( a == b )
+a == b &
+a += b
+a +=b
+a +=
+a "+=" b
+a +== b
+a +=$x
+echo += b
+$x += b
+a[1] += b
+a -= b
+a =+ b
+a =! b
+a != b
+a :=b
+a ?= b
+: = b
+. = b
+-a = b
+- = b
+a =[b]
+---
+2283 2:6-2:7 error
+2284 6:1-6:10 error
+2283 7:6-7:7 error
+2283 8:8-8:9 error
+2283 13:8-13:10 error
+2283 14:6-14:7 error
+2283 15:6-15:7 error
+2283 17:9-17:10 error
+2283 20:4-20:5 error
+2284 21:1-21:8 error
+2283 22:6-22:7 error
+2284 23:1-23:10 error
+2283 24:6-24:7 error
+2284 25:1-25:9 error
+2283 26:5-26:6 error
+2284 27:1-27:9 error
+2211 28:1-28:3 warning
+2283 28:4-28:5 error
+2211 29:1-29:5 warning
+2283 29:6-29:7 error
+2283 30:5-30:6 error
+2284 31:1-31:7 error
+2283 32:7-32:8 error
+2284 33:1-33:11 error
+2283 34:6-34:7 error
+2283 35:6-35:7 error
+2284 36:4-36:10 error
+2283 37:9-37:10 error
+2284 38:13-38:19 error
+2283 39:3-39:4 error
+2283 40:3-40:4 error
+2283 41:3-41:4 error
+2284 42:1-42:14 error
+2284 43:1-43:5 error
+2283 45:5-45:6 error
+2283 46:5-46:6 error
+2284 47:3-47:9 error
+2284 48:2-48:8 error
+2284 49:1-49:7 error
+2284 50:1-50:7 error
+2284 51:3-51:9 error
+2284 52:1-52:7 error
+2211 61:1-61:5 warning
+2283 63:3-63:4 error
+2283 64:3-64:4 error
+2283 68:3-68:4 error
+2283 69:3-69:4 error
+2215 70:1-70:3 warning
+2283 70:4-70:5 error
+2215 71:1-71:2 warning
+2283 71:3-71:4 error
+2283 72:3-72:4 error
+=== command names and arguments 9|case.sh|2294,2211,2210,2275,2281,2280,2283,2284,2276,2287,2288,2291,2215,2026
+#!/bin/bash
+a =<(b)
+a =@(b)
+a =\"b
+a =\'b
+a ={b,c}
+a ={
+a =}
+a =#
+a =>b
+a =b c d
+a = b c d
+a == b c d
+time a = b
+! a == b
+a -x = b
+foo == bar == baz
+a.b == c
+/a == b
+chmod = x
+a/
+"a/"
+/
+"a/b"
+a,
+"a,"
+,
+"a,b"
+a.
+"a."
+.
+"a.b"
+a:
+"a:"
+:
+"a:b"
+"a;"
+a\;
+';'
+"a;b"
+a!
+"a!"
+"a!b"
+a#
+"a#"
+"a#b"
+a%
+"a%"
+%
+"a%b"
+a^
+"a^"
+^
+"a^b"
+"a&"
+a\&
+'&'
+"a&b"
+a*
+"a*"
+*
+"a*b"
+"a("
+a\(
+'('
+"a(b"
+"a)"
+a\)
+')'
+"a)b"
+"a["
+---
+2283 2:3-2:4 error
+2283 3:3-3:4 error
+2283 4:3-4:7 error
+2283 5:3-5:7 error
+2283 6:3-6:4 error
+2283 7:3-7:4 error
+2283 8:3-8:4 error
+2283 9:3-9:5 error
+2283 10:3-10:4 error
+2283 11:3-11:5 error
+2283 12:3-12:4 error
+2284 13:1-13:11 error
+2283 14:8-14:9 error
+2284 15:3-15:9 error
+2284 17:1-17:18 error
+2284 18:1-18:9 error
+2284 19:1-19:8 error
+2283 20:7-20:8 error
+2287 21:1-21:3 error
+2287 22:1-22:5 error
+2287 23:1-23:2 error
+2288 25:1-25:3 warning
+2288 26:1-26:5 warning
+2288 27:1-27:2 warning
+2288 29:1-29:3 warning
+2288 30:1-30:5 warning
+2288 44:1-44:3 warning
+2288 45:1-45:5 warning
+2288 47:1-47:3 warning
+2288 48:1-48:5 warning
+2288 49:1-49:2 warning
+2211 59:1-59:3 warning
+2211 61:1-61:2 warning
+2288 63:1-63:5 warning
+2288 64:1-64:4 warning
+2288 65:1-65:4 warning
+2288 67:1-67:5 warning
+2288 68:1-68:4 warning
+2288 69:1-69:4 warning
+2288 71:1-71:5 warning
+=== command names and arguments 10|case.sh|2294,2211,2210,2275,2281,2280,2283,2284,2276,2287,2288,2291,2215,2026
+#!/bin/bash
+"a[b"
+a]
+"a]"
+]
+"a]b"
+a{
+"a{"
+"a{b"
+a}
+"a}"
+"a}b"
+"a<"
+a\<
+'<'
+"a<b"
+"a>"
+a\>
+'>'
+"a>b"
+a?
+"a?"
+?
+"a?b"
+"a|"
+a\|
+'|'
+"a|b"
+"a\\"
+a\\
+'\'
+"a\\b"
+"a\""
+a\"
+'"'
+"a\"b"
+"a'"
+a\'
+"a'b"
+"a\`"
+a\`
+'`'
+"a\`b"
+a~
+"a~"
+~
+"a~b"
+a@
+"a@"
+@
+"a@b"
+a-
+"a-"
+-
+"a-b"
+a_
+"a_"
+_
+"a_b"
+a=
+"a="
+=
+"a=b"
+a+
+"a+"
++
+"a+b"
+"a\$"
+a\$
+'$'
+"a\$b"
+---
+2288 3:1-3:3 warning
+2288 4:1-4:5 warning
+2288 5:1-5:2 warning
+2288 7:1-7:3 warning
+2288 8:1-8:5 warning
+2288 10:1-10:3 warning
+2288 11:1-11:5 warning
+2288 13:1-13:5 warning
+2288 14:1-14:4 warning
+2288 15:1-15:4 warning
+2288 17:1-17:5 warning
+2288 18:1-18:4 warning
+2288 19:1-19:4 warning
+2211 21:1-21:3 warning
+2211 23:1-23:2 warning
+2288 29:1-29:6 warning
+2288 30:1-30:4 warning
+2288 31:1-31:4 warning
+2288 33:1-33:6 warning
+2288 34:1-34:4 warning
+2288 35:1-35:4 warning
+2288 37:1-37:5 warning
+2288 38:1-38:4 warning
+2215 54:1-54:2 warning
+2275 62:1-62:2 error
+=== command names and arguments 11|case.sh|2294,2211,2210,2275,2281,2280,2283,2284,2276,2287,2288,2291,2215,2026
+#!/bin/bash
+"a "
+a\ 
+' '
+"a b"
+$x/
+$x.
+$x,
+${x}/
+"$x"/
+"$x/"
+"$x."
+"a "
+"a b"
+"a
+b"
+"a
+"
+"
+a"
+"a\tb"
+'a	b'
+'	a'
+'a	'
+""
+''
+"" a
+"$x" a
+/usr/bin
+./a/
+../
+~/
+./
+/
+a/b/
+a/$x
+$x/$y
+$(a)/
+$(a).
+$x$y.
+a. b
+a.sh.
+a, b
+a: b
+foo, bar
+foo. bar
+"(a)"
+"[a]"
+"{a}"
+"a" b
+exec a/
+command a/
+sudo a/
+x=1 a/
+a/ b
+a/ > x
+if a/; then x; fi
+a//
+/a/
+é
+aé
+"é."
+“a”
+a”
+’a’
+a…
+a。
+1
+1.
+a1
+$x-
+$x:
+"$x:"
+"$x: a"
+---
+2288 2:1-2:5 warning
+2288 3:1-3:4 warning
+2287 6:1-6:4 error
+2288 7:1-7:4 warning
+2288 8:1-8:4 warning
+2287 9:1-9:6 error
+2287 10:1-10:6 error
+2287 11:1-11:6 error
+2288 12:1-12:6 warning
+2288 13:1-13:5 warning
+2287 30:1-30:5 error
+2287 31:1-31:4 error
+2287 32:1-32:3 error
+2287 33:1-33:3 error
+2287 34:1-34:2 error
+2287 35:1-35:5 error
+2287 38:1-38:6 error
+2288 39:1-39:6 warning
+2288 40:1-40:6 warning
+2288 41:1-41:3 warning
+2288 42:1-42:6 warning
+2288 43:1-43:3 warning
+2288 45:1-45:5 warning
+2288 46:1-46:5 warning
+2288 47:1-47:6 warning
+2288 48:1-48:6 warning
+2288 49:1-49:6 warning
+2287 54:5-54:7 error
+2287 55:1-55:3 error
+2287 56:1-56:3 error
+2287 57:4-57:6 error
+2287 58:1-58:4 error
+2287 59:1-59:4 error
+2288 62:1-62:5 warning
+2288 69:1-69:3 warning
+=== command names and arguments 12|case.sh|2294,2211,2210,2275,2281,2280,2283,2284,2276,2287,2288,2291,2215,2026
+#!/bin/bash
+"$FOO: usage: $FOO a"
+"$x:" a
+"${x}a."
+'a$'
+a$
+$
+a
+b.
+a.\
+b
+"a: $x"
+"a $(b)"
+"$(b)"
+"$(b)."
+`b`.
+a+
+a++
+a/+
+.
+..
+...
+:
+]
+] a
+@
+%
+%1
+---
+2288 4:1-4:9 warning
+2288 9:1-9:3 warning
+2288 15:1-15:8 warning
+2288 16:1-16:5 warning
+2288 21:1-21:3 warning
+2288 22:1-22:4 warning
+2288 24:1-24:2 warning
+2288 25:1-25:2 warning
+2288 27:1-27:2 warning
+=== ,|case.sh|2294,2211,2210,2275,2281,2280,2283,2284,2276,2287,2288,2291,2215,2026
++
+-
+_
+^
+=
+~
+~a
+a~
+a=.
+a|b.
+./a.
+x/y.
+"a|b"
+"a;b"
+"a&b"
+"a$x"
+$"a."
+$'a.'
+$'a\n'
+'a.'
+'a\'
+'\a.'
+a\.
+alias a.
+a.|b
+a. && b
+"a!"
+"a" "b."
+<a.
+"-a"
+'-a'
+\-a
+-$x
+-a.
+--
+--- a
+-"a"
+"-"a
+-*
+-{a,b}
+sudo -a
+x=1 -a
+if -a; then x; fi
+---
+2215 2:1-2:2 warning
+2275 5:1-5:2 error
+2288 10:3-10:5 warning
+2288 11:1-11:5 warning
+2288 12:1-12:5 warning
+2288 17:1-17:6 warning
+2288 18:1-18:6 warning
+2288 20:1-20:5 warning
+2288 21:1-21:5 warning
+2288 22:1-22:6 warning
+2288 23:1-23:4 warning
+2288 25:1-25:3 warning
+2288 26:1-26:3 warning
+2215 32:1-32:4 warning
+2215 33:1-33:4 warning
+2215 34:1-34:4 warning
+2288 34:1-34:4 warning
+2215 35:1-35:3 warning
+2215 36:1-36:4 warning
+2215 37:1-37:5 warning
+2211 39:1-39:3 warning
+2215 39:1-39:3 warning
+2215 40:1-40:7 warning
+2215 43:4-43:6 warning
+=== command names and arguments 13|case.sh|2294,2211,2210,2275,2281,2280,2283,2284,2276,2287,2288,2291,2215,2026
+#!/bin/bash
+! -a
+foo | -a
+foo && -a
+foo
+-a
+foo \
+ -a
+foo \
+
+-a
+-a \
+-b
+{ -a; }
+$x -a
+$(-a)
+-a() { x; }
+-a -b -c
+-1
+-1 a
+-ab-c
+- a
+-- a
+-a > x
+-a:
+-a=b.
+command -a
+exec -a
+-=1
+a.b=1.
+a. = b
+a, == b
+a, += b
+a/ = b
+a.b=
+a.=
+]=
+a/=/
+a.b=/
+"#"
+"# a"
+\#
+"[" a ]
+\[ a ]
+'['
+"[[" a
+"{"
+"}"
+\{
+\}
+"("
+"!"
+"."
+'.' a
+\. a
+"]]"
+a{b,c}
+a{b,c}.
+a.{b,c}
+a<(b)
+a$(b).c.
+$'a.'b
+"a.""b"
+"a""."
+a"."
+"a."$x
+echo a  b
+echo a   b
+echo a    b
+echo a     b
+echo a      $b
+echo  a
+echo    a
+echo      a
+echo "a"    b
+echo a    "b"
+---
+2215 2:3-2:5 warning
+2215 3:7-3:9 warning
+2215 4:8-4:10 warning
+2215 6:1-6:3 warning
+2215 11:1-11:3 warning
+2215 12:1-12:3 warning
+2215 14:3-14:5 warning
+2215 16:3-16:5 warning
+2215 18:1-18:3 warning
+2215 19:1-19:3 warning
+2215 20:1-20:3 warning
+2215 21:1-21:6 warning
+2215 22:1-22:2 warning
+2215 23:1-23:3 warning
+2215 24:1-24:3 warning
+2215 25:1-25:4 warning
+2215 26:1-26:6 warning
+2288 26:1-26:6 warning
+2215 29:1-29:4 warning
+2276 30:1-30:7 error
+2288 30:1-30:7 warning
+2288 31:1-31:3 warning
+2283 31:4-31:5 error
+2284 32:1-32:8 error
+2288 32:1-32:3 warning
+2288 33:1-33:3 warning
+2287 34:1-34:3 error
+2283 34:4-34:5 error
+2276 35:1-35:5 error
+2276 36:1-36:4 error
+2276 37:1-37:3 error
+2276 38:1-38:5 error
+2287 38:1-38:5 error
+2276 39:1-39:6 error
+2287 39:1-39:6 error
+2288 40:1-40:4 warning
+2288 42:1-42:3 warning
+2288 43:1-43:4 warning
+2288 44:1-44:3 warning
+2288 45:1-45:4 warning
+2288 46:1-46:5 warning
+2288 47:1-47:4 warning
+2288 48:1-48:4 warning
+2288 49:1-49:3 warning
+2288 50:1-50:3 warning
+2288 51:1-51:4 warning
+2288 56:1-56:5 warning
+2288 58:1-58:8 warning
+2288 61:1-61:9 warning
+2288 64:1-64:7 warning
+2288 65:1-65:5 warning
+2291 69:1-69:12 info
+2291 70:1-70:13 info
+2291 71:1-71:15 info
+2291 75:1-75:14 info
+2291 76:1-76:14 info
+=== command names and arguments 14|case.sh|2294,2211,2210,2275,2281,2280,2283,2284,2276,2287,2288,2291,2215,2026
+#!/bin/bash
+echo a    'b'    c
+echo a  b  c  d
+echo a   b   c
+echo a    b    c
+echo a    b   c
+echo a	b
+echo a		b
+echo a			b
+echo a				b
+echo a    b # c
+echo a     # c
+echo a    > c
+echo a >    c
+echo a    | c
+echo a    ; c
+echo a \
+    b
+echo a    \
+b
+echo a    \
+    b
+echo -e a    b
+echo -e     a b
+echo -n    "a    b"
+echo a    b > c
+echo a > c    b
+printf a    b
+/bin/echo a    b
+command echo a    b
+exec echo a    b
+builtin echo a    b
+echo $x    $y
+echo "$x"    "$y"
+echo $(x)    $(y)
+echo $(x    y)
+"echo" a    b
+echo a    b     c   d  e
+echo "a"    "b"
+echo a    ""
+echo -    b
+echo -a    -b
+echo "a    b"
+echo 'a'    'b'    'c'
+echo {a,b}    c
+echo *    c
+echo a    b
+echo c    d
+foo echo a    b
+sudo echo a    b
+echo a    b    
+echo a        b
+echo a    -n
+echo -n a    b
+echo -ne    a    b
+x=1 echo a    b
+echo    -n    a
+echo a    2>&1 b
+echo a  \
+  b
+echo $((1    +2))    b
+echo a b	c
+echo ab	c
+echo abc	d
+echo $x	c
+echo a  	c
+echo a	 c
+echo a 	 c
+	echo a	b
+	echo ab	c
+	echo abcdefgh	c
+echo abcdefgh	c
+echo abcdefghi	c
+echo aa	c
+echo aaa	c
+echo	aaa	b
+---
+2291 2:1-2:19 info
+2291 5:1-5:17 info
+2291 6:1-6:16 info
+2291 8:1-8:10 info
+2291 9:1-9:11 info
+2291 10:1-10:12 info
+2291 11:1-11:12 info
+2291 23:1-23:15 info
+2291 24:1-24:16 info
+2291 25:1-25:20 info
+2291 26:1-26:16 info
+2291 29:1-29:17 info
+2291 33:1-33:14 info
+2291 34:1-34:18 info
+2291 35:1-35:18 info
+2291 37:1-37:14 info
+2291 38:1-38:25 info
+2291 39:1-39:16 info
+2291 40:1-40:13 info
+2291 41:1-41:12 info
+2291 42:1-42:14 info
+2291 44:1-44:23 info
+2291 45:1-45:16 info
+2291 46:1-46:12 info
+2291 47:1-47:12 info
+2291 48:1-48:12 info
+2291 51:1-51:12 info
+2291 52:1-52:16 info
+2291 53:1-53:13 info
+2291 54:1-54:15 info
+2291 55:1-55:19 info
+2291 56:1-56:16 info
+2291 57:1-57:16 info
+2291 61:1-61:23 info
+2291 62:1-62:11 info
+2291 64:1-64:11 info
+2291 66:1-66:11 info
+2291 75:1-75:11 info
+2291 76:1-76:11 info
+=== command names and arguments 15|case.sh|2294,2211,2210,2275,2281,2280,2283,2284,2276,2287,2288,2291,2215,2026
+#!/bin/bash
+	echo abc	c
+é	echo abc	c
+echo é    c
+$x+a+b=1
+a+b+c=1
+a_+b=1
+a+_b=1
+a+bc=1
+a1+b=1
+a+b+=1
+$x$y+b=1
+$x+b$y=1
+$x+$y=1
+a+b$x=1
+a+$(x)=1
+${@}a=1
+${?}a=1
+$?a=1
+$$a=1
+$#a=1
+$!a=1
+$-a=1
+$_-a=1
+a$@=1
+a$1=1
+a$?=1
+a$*=1
+a$#=1
+a$$=1
+a$_=1
+a$0=1
+a${#x}=1
+a${#}=1
+a${!x}=1
+a${!x@}=1
+a${x[1]}=1
+a${x[@]}=1
+$0$x=1
+$x$0=1
+$1$x=1
+$x$1=1
+$1$2=1
+$*a=1
+$x$@=1
+$@$x=1
+$((x))a=1
+$(x)$(y)=1
+`x`a=1
+<(x)a=1
+$'x'a=1
+$"x"a=1
+a$'x'b=1
+$x1=1
+$x_=1
+$x$'a'=1
+====
+===a
+==a
+=~
+=~ a
+=\a
+={a,b}
+='a'
+=$(x)
+=
+
+a=$x=b
+a ====b
+a ===b
+a ==\=
+a ==\=\=b
+---
+2291 2:2-2:12 info
+2291 4:1-4:12 info
+2276 5:1-5:9 error
+2276 6:1-6:8 error
+2276 11:1-11:7 error
+2276 13:1-13:9 error
+2276 14:1-14:8 error
+2276 15:1-15:8 error
+2276 16:1-16:9 error
+2276 17:1-17:8 error
+2276 24:1-24:7 error
+2276 25:1-25:6 error
+2276 38:1-38:11 error
+2276 45:1-45:7 error
+2276 46:1-46:7 error
+2281 54:1-54:4 error
+2281 55:1-55:4 error
+2275 59:1-59:4 error
+2275 60:1-60:3 error
+2275 61:1-61:3 error
+2275 62:1-62:4 error
+2275 63:1-63:7 error
+2275 64:1-64:5 error
+2275 65:1-65:6 error
+2275 66:1-66:2 error
+2284 70:1-70:7 error
+2284 71:1-71:7 error
+=== command names and arguments 16|case.sh|2294,2211,2210,2275,2281,2280,2283,2284,2276,2287,2288,2291,2215,2026
+#!/bin/bash
+a "="==b
+a =\==b
+a \==b
+a =\=b
+a ===$x
+a ====$x
+a ===*
+a ==!b
+export == b
+export ==b
+declare =b
+declare = b
+declare == b
+local a == b
+readonly == b
+typeset = b
+>x a == b
+>x <y a == b >z
+a == b <<<x
+( a == b ) > x
+[ x == b ]
+[ x ==b ]
+'[' = b ]
+'  '
+' .'
+' a'
+a
+= b
+a \
+= b
+echo =
+echo ==
+echo ===
+echo ====
+echo =====
+echo ===x===
+echo ==\>
+echo == >x
+echo -e == a
+echo =a=b
+echo =: x
+echo =, x
+echo =^x
+echo =~x
+echo =%x
+echo =#x
+echo =x*
+echo =x{a}
+echo =x{a,b}
+echo =x`b`
+echo =x"b"
+echo =x
+
+echo =x\
+y z
+echo 'a'a\
+b
+echo 'a'\
+b
+echo 'a'\
+\
+b'c'
+echo 'a'ab\
+
+//
+// a
+//a/
+///
+/// a
+//a
+/*
+/* a
+"//" a
+[ x ] > 5
+[ x -a y > 5 ]
+[ x > 5 ] > 6
+time -f "a." b
+time -f a. b
+time -f -g a. b
+---
+2284 3:1-3:8 error
+2284 4:1-4:7 error
+2284 5:1-5:7 error
+2284 6:1-6:8 error
+2284 8:1-8:7 error
+2284 9:1-9:7 error
+2284 10:1-10:12 error
+2284 11:1-11:11 error
+2283 12:9-12:11 error
+2283 13:9-13:10 error
+2284 14:1-14:13 error
+2284 16:1-16:14 error
+2283 17:9-17:10 error
+2284 18:1-18:10 error
+2284 19:1-19:16 error
+2284 20:1-20:12 error
+2284 21:3-21:9 error
+2288 24:1-24:4 warning
+2283 24:5-24:6 error
+2288 25:1-25:5 warning
+2288 26:1-26:5 warning
+2275 29:1-29:2 error
+2283 31:1-31:2 error
+2283 32:6-32:7 error
+2284 33:1-33:8 error
+2284 34:1-34:9 error
+2284 37:1-37:13 error
+2284 38:1-38:10 error
+2284 39:1-39:11 error
+2283 41:6-41:10 error
+2283 42:6-42:8 error
+2283 43:6-43:8 error
+2283 44:6-44:9 error
+2283 45:6-45:9 error
+2283 46:6-46:9 error
+2283 47:6-47:9 error
+2283 48:6-48:8 error
+2283 49:6-49:8 error
+2283 50:6-50:8 error
+2283 51:6-51:8 error
+2283 52:6-52:8 error
+2283 53:6-53:8 error
+2283 55:6-56:2 error
+2026 57:9-58:2 info
+2026 59:9-60:2 info
+2026 61:9-63:2 info
+2026 64:9-65:1 info
+2287 68:1-68:5 error
+2287 69:1-69:4 error
+2287 70:1-70:4 error
+2211 72:1-72:3 warning
+2211 73:1-73:3 warning
+2210 75:7-75:10 warning
+2210 77:11-77:14 warning
+2288 78:9-78:13 warning
+2288 79:9-79:11 warning
+2288 80:12-80:14 warning
+=== command names and arguments 17|case.sh|2294,2211,2210,2275,2281,2280,2283,2284,2276,2287,2288,2291,2215,2026
+#!/bin/bash
+time -p a.
+time -p -p a.
+time -f a = b
+time -f a == b
+time -- a.
+time -f a/
+time "-f" a.
+time x -f a.
+time -$x a.
+time -f x=1 a.
+time -p [ x > 5 ]
+time -f "$x" -a
+time -f %e a.
+! time -f a.
+time -f <(a) b
+a[1][2]=b
+a[1][2]+=b
+a[1][b.c]=1
+a[1][2]
+a[1] [2]=b
+a[b]c]
+a[b][c]
+a[b]]
+a*]
+$x[1]]
+a[b][$c]
+[ a == b || c == d ]
+[ a = b || c = d ]
+[ a == b && c == d ]
+a == b ]
+a == b ]]
+a == ] b
+a = b ]
+a =b ]
+a == b "]"
+a ==b ]
+a == ]
+[ a || c == d ] > x
+"$x" == b ]
+[ a || -n d ]
+-n d ]
+-n ]
+$x=1 ]
+a. ]
+a.b=1 ]
+a/ ]
+time -f a[1] b
+x=1 time -f "a." b
+x=1 time a.
+x=1 time a. = b
+x=1 time -f a == b
+x=1 time $y=1
+x=1 time x=1 a.
+time time a.
+time x=1 time a.
+exec time a.
+x=1 time
+time a. >x
+---
+2288 2:9-2:11 warning
+2288 3:12-3:14 warning
+2283 4:11-4:12 error
+2284 5:9-5:15 error
+2288 6:9-6:11 warning
+2287 7:9-7:11 error
+2288 10:10-10:12 warning
+2288 11:13-11:15 warning
+2288 15:11-15:13 warning
+2211 20:1-20:8 warning
+2211 21:1-21:5 warning
+2211 22:1-22:7 warning
+2288 22:1-22:7 warning
+2211 23:1-23:8 warning
+2211 24:1-24:6 warning
+2288 24:1-24:6 warning
+2211 25:1-25:4 warning
+2288 25:1-25:4 warning
+2211 26:1-26:7 warning
+2288 26:1-26:7 warning
+2211 27:1-27:9 warning
+2288 27:1-27:9 warning
+2284 31:1-31:9 error
+2284 32:1-32:10 error
+2284 33:1-33:9 error
+2283 34:3-34:4 error
+2283 35:3-35:5 error
+2284 36:1-36:11 error
+2284 37:1-37:8 error
+2284 38:1-38:7 error
+2284 40:1-40:12 error
+2215 42:1-42:3 warning
+2215 43:1-43:3 warning
+2281 44:1-44:3 error
+2288 45:1-45:3 warning
+2276 46:1-46:6 error
+2287 47:1-47:3 error
+2211 48:9-48:13 warning
+2288 49:13-49:17 warning
+2288 50:10-50:12 warning
+2288 51:10-51:12 warning
+2283 51:13-51:14 error
+2284 52:13-52:19 error
+2281 53:10-53:12 error
+2288 54:14-54:16 warning
+2288 55:11-55:13 warning
+2288 56:15-56:17 warning
+2288 59:6-59:8 warning
+=== file classes and unset 1|case.sh|2102,2184
+#!/bin/bash
+unset x[1]
+unset x[$i]
+unset x["a"]
+unset "x[1]"
+unset 'x[1]'
+unset x\[1\]
+unset x[1] y[2]
+unset x[@]
+unset x[*]
+unset x
+unset x*
+unset *
+unset x?
+unset -v x[1]
+unset -f x[1]
+unset x[a]
+unset x["$i"]
+unset ${x[1]}
+unset $x[1]
+unset "$x"[1]
+unset "x"[1]
+unset x["a b"]
+unset x[$((i+1))]
+unset x[i+1]
+unset x[`a`]
+unset [a]
+unset x[1
+unset x]
+unset {x[1],y}
+unset x{1,2}
+unset x[1]a
+command unset x[1]
+builtin unset x[1]
+exec unset x[1]
+sudo unset x[1]
+"unset" x[1]
+unset x[1] > y
+unset @(a)
+unset x['a']
+unset -- x[1]
+unset x["1"] y
+unset x[]
+unset x[$i][$j]
+unset x[$i$j]
+unset x["${a}"]
+unset "x["$i"]"
+unset x"[1]"
+unset "x[$i"]
+unset ~/*
+local x[1]
+export x*
+echo [abc]
+echo [aba]
+echo [aa]
+echo [a-z]
+echo [a-za-z]
+echo [foo]
+echo [aab]
+echo [a-zz]
+echo [::]
+echo [:a:]
+echo [:alpha:]
+echo [:digit:]
+echo [[:alpha:]]
+echo [:foo:]
+echo [:alpha:]x
+echo [!aa]
+echo [^aa]
+echo [a!a]
+echo [0-90-9]
+---
+2184 2:7-2:11 warning
+2184 3:7-3:12 warning
+2184 4:7-4:13 warning
+2184 8:7-8:11 warning
+2184 8:12-8:16 warning
+2184 9:7-9:11 warning
+2184 10:7-10:11 warning
+2184 12:7-12:9 warning
+2184 13:7-13:8 warning
+2184 14:7-14:9 warning
+2184 15:10-15:14 warning
+2184 16:10-16:14 warning
+2184 17:7-17:11 warning
+2184 18:7-18:14 warning
+2184 20:7-20:12 warning
+2184 21:7-21:14 warning
+2184 22:7-22:13 warning
+2184 23:7-23:15 warning
+2184 24:7-24:18 warning
+2184 25:7-25:13 warning
+2184 26:7-26:13 warning
+2184 27:7-27:10 warning
+2184 32:7-32:12 warning
+2184 34:15-34:19 warning
+2184 37:9-37:13 warning
+2184 38:7-38:11 warning
+2184 39:7-39:11 warning
+2184 40:7-40:13 warning
+2184 41:10-41:14 warning
+2184 42:7-42:13 warning
+2184 43:7-43:10 warning
+2184 44:7-44:16 warning
+2184 45:7-45:14 warning
+2184 46:7-46:16 warning
+2184 50:7-50:10 warning
+2102 54:6-54:11 info
+2102 55:6-55:10 info
+2102 57:6-57:14 info
+2102 58:6-58:11 info
+2102 59:6-59:11 info
+2102 60:6-60:12 info
+2102 68:6-68:11 info
+2102 69:6-69:11 info
+2102 70:6-70:11 info
+2102 71:6-71:14 info
+=== file classes and unset 2|case.sh|2102,2184
+#!/bin/bash
+echo [0-9][0-9]
+echo [100-200]
+echo [1-10]
+echo [\aa]
+echo [a\a]
+echo ["a"a]
+echo [aa"b"]
+echo [aa$x]
+echo [$xx]
+echo [a,b,c]
+echo [a|b|c]
+echo [a.b.c]
+echo [a b b]
+echo x[aa]
+echo [aa]x
+echo x[aa]y[bb]
+echo "[aa]"
+echo '[aa]'
+echo \[aa]
+echo \[aa\]
+echo [aa\]
+foo [aa]
+[[ x == [aa] ]]
+[[ x == *[aa]* ]]
+[[ x =~ [aa] ]]
+[ x = [aa] ]
+[[ [aa] ]]
+[[ -f [aa] ]]
+case x in [aa]) ;; esac
+case x in *[aa]*) ;; esac
+case [aa] in x) ;; esac
+for i in [aa]; do :; done
+x=[aa]
+x[aa]=1
+x=([aa]=1)
+echo ${x[aa]}
+echo ${x#[aa]}
+echo ${x%%[aa]*}
+echo ${x/[aa]/b}
+echo ${x//[aa]}
+echo ${x:-[aa]}
+echo ${x^[aa]}
+echo > [aa]
+cat < [aa]
+cat <<< [aa]
+tr [aa] b
+tr [:lower:] [:upper:]
+tr -d [:space:]
+echo {[aa],b}
+unset x[11]
+unset x[aa]
+local x[11]
+export x[11]
+declare x[11]
+read x[11]
+eval x[11]
+echo [[aa]]
+echo [[aa]
+echo [aa]]
+echo [a[a]
+echo []]]
+echo []aa]
+echo [!]aa]
+echo [a--]
+echo [--]
+echo [-a-]
+echo [a-a]
+echo [...]
+echo [..]
+echo [éé]
+---
+2102 3:6-3:15 info
+2102 4:6-4:12 info
+2102 5:6-5:11 info
+2102 6:6-6:11 info
+2102 11:6-11:13 info
+2102 13:6-13:13 info
+2102 15:7-15:11 info
+2102 16:6-16:10 info
+2102 17:7-17:11 info
+2102 17:12-17:16 info
+2102 23:5-23:9 info
+2102 24:9-24:13 info
+2102 25:10-25:14 info
+2102 27:7-27:11 info
+2102 28:4-28:8 info
+2102 29:7-29:11 info
+2102 30:11-30:15 info
+2102 31:12-31:16 info
+2102 32:6-32:10 info
+2102 33:10-33:14 info
+2102 34:3-34:7 info
+2102 44:8-44:12 info
+2102 45:7-45:11 info
+2102 46:9-46:13 info
+2184 51:7-51:12 warning
+2102 51:8-51:12 info
+2184 52:7-52:12 warning
+2102 52:8-52:12 info
+2102 53:8-53:12 info
+2102 54:9-54:13 info
+2102 55:10-55:14 info
+2102 57:7-57:11 info
+2102 60:6-60:10 info
+2102 63:6-63:11 info
+2102 64:6-64:12 info
+2102 68:6-68:11 info
+2102 69:6-69:11 info
+2102 70:6-70:10 info
+2102 71:6-71:10 info
+=== file classes and unset 3|case.sh|2102,2184
+#!/bin/bash
+echo [a:a]
+echo [:a]
+echo [a:]
+echo [[:alpha:][:alpha:]]
+echo [[:alpha:]aa]
+echo [[.a.]]
+echo [[=a=]]
+echo [[:foo:]]
+echo [:alpha:0-9]
+echo [\\\\]
+echo [//]
+echo [==]
+echo [a=a]
+echo [aA]
+echo [~~]
+echo [##]
+echo [a#a]
+echo [%%]
+echo [++]
+echo [@@]
+echo [**]
+echo [??]
+echo [a*a]
+echo [a?a]
+echo [^^]
+echo [!!]
+echo [a^^]
+echo [a!!]
+echo [,,]
+echo ~/[aa]
+echo $x[aa]
+echo $x[11]
+echo "$x"[aa]
+echo $x/[aa]
+echo a?[aa]
+echo @([aa])
+printf [aa]
+alias a=[aa]
+trap [aa] 0
+sed s/[aa]/b/
+git log [options]
+[ -f [aa] ]
+test [aa]
+echo [a
+a]
+echo [a\
+a]
+echo [optional]
+echo [OPTIONS]
+echo [-a]
+echo [--foo]
+echo [<foo>]
+(( x[11] ))
+echo $((x[11]))
+echo [aa]:[bb]
+echo [aa
+echo [a[aa]
+echo [a]a]
+---
+2102 2:6-2:11 info
+2102 10:6-10:18 info
+2102 11:6-11:12 info
+2102 12:6-12:10 info
+2102 13:6-13:10 info
+2102 14:6-14:11 info
+2102 16:6-16:10 info
+2102 17:6-17:10 info
+2102 18:6-18:11 info
+2102 19:6-19:10 info
+2102 20:6-20:10 info
+2102 21:6-21:10 info
+2102 22:6-22:10 info
+2102 23:6-23:10 info
+2102 24:6-24:11 info
+2102 25:6-25:11 info
+2102 28:6-28:11 info
+2102 29:6-29:11 info
+2102 30:6-30:10 info
+2102 31:8-31:12 info
+2102 32:8-32:12 info
+2102 33:8-33:12 info
+2102 34:10-34:14 info
+2102 35:9-35:13 info
+2102 36:8-36:12 info
+2102 37:8-37:12 info
+2102 38:8-38:12 info
+2102 39:9-39:13 info
+2102 40:6-40:10 info
+2102 41:7-41:11 info
+2102 42:9-42:18 info
+2102 43:6-43:10 info
+2102 44:6-44:10 info
+2102 47:6-48:3 info
+2102 49:6-49:16 info
+2102 50:6-50:15 info
+2102 52:6-52:13 info
+2102 56:6-56:10 info
+2102 56:11-56:15 info
+=== prompt and separator values 1|case.sh|2025,2141
+#!/bin/bash
+IFS='\t'
+IFS="\t"
+IFS='\n'
+IFS="\n"
+IFS=\n
+IFS=\\n
+IFS='\\n'
+IFS="\\n"
+IFS=$'\n'
+IFS=$'\\n'
+IFS=$"\n"
+IFS=' \t\n'
+IFS='\\'
+IFS='\'
+IFS='\x'
+IFS='\r'
+IFS='\0'
+IFS='n'
+IFS='t'
+IFS='nt'
+IFS=n
+IFS=tn
+IFS='a\nb'
+IFS='\n'a
+IFS="$x\n"
+IFS="\n$x"
+IFS=$x'\n'
+IFS=\t
+IFS=\t foo
+IFS='\n' read x
+export IFS='\n'
+local IFS='\n'
+declare IFS='\t'
+readonly IFS='\t'
+env IFS='\n' foo
+IFS+='\n'
+x='\n'
+IFS[0]='\n'
+for IFS in '\n'; do :; done
+IFS='\ '
+IFS='\,'
+IFS='\|'
+IFS="\,"
+IFS=\,
+IFS=\|
+IFS='|\n'
+IFS=",\\"
+IFS='"\n"'
+IFS="\\t"
+IFS=`echo '\n'`
+IFS=$(printf '\n')
+IFS="$(printf '\n')"
+IFS=$'\t'n
+IFS='\\t\\n'
+IFS='\v'
+IFS='\a'
+IFS='abt'
+IFS='a b n'
+IFS=' n'
+PS1='\e[31m'
+PS1='\033[31m'
+PS1='\x1b[31m'
+PS1='\x1B[31m'
+PS1='\E[31m'
+PS1='\[\e[31m\]'
+PS1='\[\e[31m\]\e[0m'
+PS1='\e[31m\]'
+PS1='\[\e[31m'
+PS1='\[\e[31m\]a\[\e[0m\]'
+PS1="\e[31m"
+---
+2141 2:5-2:9 warning
+2141 3:5-3:9 warning
+2141 4:5-4:9 warning
+2141 5:5-5:9 warning
+2141 6:5-6:7 warning
+2141 7:5-7:8 warning
+2141 8:5-8:10 warning
+2141 9:5-9:10 warning
+2141 11:5-11:11 warning
+2141 12:5-12:10 warning
+2141 13:5-13:12 warning
+2141 14:5-14:9 warning
+2141 15:5-15:8 warning
+2141 16:5-16:9 warning
+2141 17:5-17:9 warning
+2141 18:5-18:9 warning
+2141 19:5-19:8 warning
+2141 20:5-20:8 warning
+2141 21:5-21:9 warning
+2141 22:5-22:6 warning
+2141 23:5-23:7 warning
+2141 24:5-24:11 warning
+2141 25:5-25:10 warning
+2141 29:5-29:7 warning
+2141 30:5-30:7 warning
+2141 31:5-31:9 warning
+2141 32:12-32:16 warning
+2141 33:11-33:15 warning
+2141 34:13-34:17 warning
+2141 35:14-35:18 warning
+2141 37:6-37:10 warning
+2141 41:5-41:9 warning
+2141 42:5-42:9 warning
+2141 43:5-43:9 warning
+2141 44:5-44:9 warning
+2141 47:5-47:10 warning
+2141 48:5-48:10 warning
+2141 49:5-49:11 warning
+2141 50:5-50:10 warning
+2141 54:5-54:11 warning
+2141 55:5-55:13 warning
+2141 56:5-56:9 warning
+2141 57:5-57:9 warning
+2141 58:5-58:10 warning
+2141 59:5-59:12 warning
+2141 60:5-60:9 warning
+2025 61:5-61:13 info
+2025 62:5-62:15 info
+2025 63:5-63:15 info
+2025 64:5-64:15 info
+2025 67:5-67:22 info
+2025 68:5-68:15 info
+2025 69:5-69:15 info
+2025 71:5-71:13 info
+=== prompt and separator values 2|case.sh|2025,2141
+#!/bin/bash
+PS1="\[\e[31m\]"
+PS1="\\e[31m"
+PS1="\\[\\e[31m\\]"
+PS1=$'\e[31m'
+PS1=$'\[\e[31m\]'
+PS1="$x\e[31m"
+PS1="\e[31m$x"
+PS1="\[\e[31m$x\]"
+PS1="\[$x\e[31m\]"
+PS1="$(foo '\e[31m')"
+PS1='$(foo "\e[31m")'
+PS1='\e'
+PS1='\e]0;a\a'
+PS1='\033]0;a\007'
+PS1='\[\e]0;a\a\]'
+PS1='\e]0;'
+PS1='\033k'
+PS1='\e[0m'
+PS1='\e[1;31m'
+PS1='\e[A'
+PS1='a\e[31mb'
+PS1='a'
+PS1='\u@\h'
+PS1='\007'
+PS1='\a'
+PS2='\e[31m'
+PS3='\e[31m'
+PS4='\e[31m'
+PROMPT_COMMAND='\e[31m'
+PROMPT='\e[31m'
+x='\e[31m'
+export PS1='\e[31m'
+local PS1='\e[31m'
+declare PS1='\e[31m'
+readonly PS1='\e[31m'
+export PS2='\e[31m'
+env PS1='\e[31m' foo
+PS1='\e[31m' foo
+PS1+='\e[31m'
+PS1[0]='\e[31m'
+PS1=\e[31m
+PS1=\\e[31m
+PS1='\e'"[31m"
+PS1='\[\e[31m'"\]"
+PS1='\[\e[31m\]'$x'\e[0m'
+PS1='\001\e[31m\002'
+PS1='\[\033[01;32m\]\u@\h\[\033[00m\]:\w\$ '
+PS1='\[\033[01;32m\]\u@\h\033[00m:\w\$ '
+PS1='\[a\]\e[31m'
+PS1='\[\e[31m\][\e[0m\]'
+PS1='\[\[\e[31m\]\]'
+PS1='\]\e[31m\['
+PS1=''
+PS1="\033[1m\]"
+PS1="\001\033[1m\002"
+PS1='\e[31'
+PS1='\e['
+PS1='\ea'
+PS1='\e31m'
+PS1='\033'
+PS1='\0333'
+PS1='\33[31m'
+PS1='\u001b[31m'
+PS1='\x1b'
+PS1='\X1b[31m'
+PS1='\x01b[31m'
+PS1='\e]'
+PS1='\e(0'
+PS1='\e]0;a\a\[b\]'
+PS1='\e]0;\[b\]\a'
+---
+2025 3:5-3:14 info
+2025 5:5-5:14 info
+2025 7:5-7:15 info
+2025 8:5-8:15 info
+2025 12:5-12:22 info
+2025 13:5-13:9 info
+2025 14:5-14:15 info
+2025 15:5-15:19 info
+2025 17:5-17:12 info
+2025 18:5-18:12 info
+2025 19:5-19:12 info
+2025 20:5-20:15 info
+2025 21:5-21:11 info
+2025 22:5-22:15 info
+2025 33:12-33:20 info
+2025 34:11-34:19 info
+2025 35:13-35:21 info
+2025 36:14-36:22 info
+2025 39:5-39:13 info
+2025 40:6-40:14 info
+2025 41:8-41:16 info
+2025 43:5-43:12 info
+2025 44:5-44:15 info
+2025 46:5-46:26 info
+2025 47:5-47:21 info
+2025 49:5-49:41 info
+2025 50:5-50:18 info
+2025 53:5-53:17 info
+2025 55:5-55:16 info
+2025 56:5-56:22 info
+2025 57:5-57:12 info
+2025 58:5-58:10 info
+2025 59:5-59:10 info
+2025 60:5-60:12 info
+2025 61:5-61:11 info
+2025 62:5-62:12 info
+2025 65:5-65:11 info
+2025 68:5-68:10 info
+2025 69:5-69:11 info
+2025 70:5-70:20 info
+2025 71:5-71:19 info
+=== prompt and separator values 3|case.sh|2025,2141
+#!/bin/bash
+PS1="`foo`\e[31m"
+PS1=("\e[31m")
+PS1=${x:-'\e[31m'}
+PS1="${x:-\e[31m}"
+PS1="${x:-\[\e[31m\]}"
+read PS1 <<< '\e[31m'
+printf -v PS1 '\e[31m'
+PS1='a
+b\e[31m'
+PS1='\[\e[31m
+\]'
+PS1='\[a\]\e[31m\[b\]'
+PS1='\[a\]\e[31m\[b\]\e'
+PS1='\[a\]x[\e[0m\]'
+PS1='\[a\]x\e[0m\]'
+PS1='\[a
+\]\e[31m\[b\]'
+PS1='\[a\]
+\e[31m\[b\]'
+PS1='\e\[a\]'
+PS1='\[\e[31m\e[0m\]'
+PS1='\[a\]\\[\e\]'
+---
+2025 2:5-2:18 info
+2025 9:5-10:9 info
+2025 11:5-12:4 info
+2025 14:5-14:25 info
+2025 17:5-18:15 info
+2025 19:5-20:13 info
+2025 21:5-21:14 info
+=== missing arguments 1|case.sh|2185,2224,2226,2197
+#!/bin/bash
+IFS=$'n'
+IFS=$'\e'
+IFS=$'\x20'
+IFS=$'a\\'
+IFS=(n)
+IFS=n*
+IFS=$x"\n"
+IFS=$((1))n
+IFS="n${x}"
+find
+find .
+find -name a
+find -type f
+find $x
+find "$x"
+find $x -name a
+find "$x" -name a
+find -L
+find -L .
+find -L -name a
+find -H . a
+find -P
+find -O3
+find -O3 .
+find -O3 -name a
+find -D x . -name a
+find -D tree
+find -Dtree .
+find -D exec -name a
+find * -name a
+find a b -name c
+find a/ -name c
+find ./a
+find ~ -name a
+find \( -name a \)
+find ! -name a
+find -- -name a
+find -- . -name a
+find '(' -name a ')'
+find '!' -name a
+find "-name" a
+find -$x a
+find -name a .
+find -f . -name a
+find --help
+find --version
+find -version
+find -help
+find $x$y -name a
+find -E . -name a
+find -E -name a
+find -L -H . a
+find -x . a
+find -s . -name a
+find -X . -name a
+find -d . -name a
+find -maxdepth 1 -name a
+find "${x[@]}"
+find "$@"
+find $@ -name a
+find {a,b} -name a
+find $(a) -name a
+find `a` -name a
+find $1
+find ""
+find "" -name a
+find > x
+find | x
+find < x -name a
+/usr/bin/find -name a
+---
+2185 11:1-11:5 info
+2185 13:1-13:5 info
+2185 14:1-14:5 info
+2185 19:1-19:5 info
+2185 21:1-21:5 info
+2185 23:1-23:5 info
+2185 24:1-24:5 info
+2185 26:1-26:5 info
+2185 29:1-29:5 info
+2185 38:1-38:5 info
+2185 42:1-42:5 info
+2185 43:1-43:5 info
+2185 44:1-44:5 info
+2185 47:1-47:5 info
+2185 48:1-48:5 info
+2185 49:1-49:5 info
+2185 52:1-52:5 info
+2185 58:1-58:5 info
+2185 68:1-68:5 info
+2185 69:1-69:5 info
+2185 70:1-70:5 info
+2185 71:1-71:14 info
+=== missing arguments 2|case.sh|2185,2224,2226,2197
+#!/bin/bash
+sudo find -name a
+command find -name a
+exec find -name a
+xargs find -name a
+busybox find -name a
+builtin find -name a
+time find -name a
+"find" -name a
+find -L "$x" -name a
+find -L $x
+find -L -type f
+find -Lx .
+find -LH .
+find -LH -name a
+find -name $x
+find -$x
+find $x$x
+find $x -$y
+find -files0-from x
+find ,
+find ')'
+find -LP
+find -HL -x
+find -Olevel
+ln a
+ln -s a
+ln -s "$x"
+ln -s $x
+ln -s "${x[@]}"
+ln -s $@
+ln -s "$@"
+ln -s a b
+ln -s "a b"
+ln "a b"
+ln -s a -t b
+ln -t b a
+ln -s -t a
+ln -st a
+ln --target-directory=a b
+ln --target-directory a b
+ln -s --target=a b
+ln -s /a/b/c
+ln -s /a/$x
+ln -s ../a
+ln -s a*
+ln -s *
+ln -s {a,b}
+ln -s a{b,c}
+ln -s a{b}
+ln -s $(a)
+ln -s "$(a)"
+ln -s `a`
+ln -sf a
+ln -sfn a
+ln -s -f a
+ln
+ln -s
+ln --help
+ln --version
+ln -s a > b
+ln -s a || b
+ln -s a; b
+/bin/ln -s a
+sudo ln -s a
+command ln -s a
+exec ln -s a
+xargs ln -s a
+xargs ln -s
+busybox ln -s a
+find . -exec ln -s {} \;
+---
+2185 8:6-8:10 info
+2185 9:1-9:7 info
+2185 12:1-12:5 info
+2185 15:1-15:5 info
+2185 16:1-16:5 info
+2185 17:1-17:5 info
+2185 23:1-23:5 info
+2185 24:1-24:5 info
+2185 25:1-25:5 info
+2226 26:1-26:5 warning
+2226 27:1-27:8 warning
+2226 28:1-28:11 warning
+2226 34:1-34:12 warning
+2226 35:1-35:9 warning
+2226 43:1-43:13 warning
+2226 45:1-45:11 warning
+2226 50:1-50:11 warning
+2226 51:1-51:11 warning
+2226 52:1-52:13 warning
+2226 53:1-53:10 warning
+2226 54:1-54:9 warning
+2226 55:1-55:10 warning
+2226 56:1-56:11 warning
+2226 61:1-61:12 warning
+2226 62:1-62:8 warning
+2226 63:1-63:8 warning
+2226 64:1-64:13 warning
+=== missing arguments 3|case.sh|2185,2224,2226,2197
+#!/bin/bash
+find . -exec ln -s a \;
+ln -- a
+ln -s -- a
+ln -s -S x a
+ln -s ~/a
+ln -s "a"b
+ln -$x a
+ln $x a
+ln $x
+ln $x $y
+ln "$x$y"
+ln a <<< b
+ln -sr a
+ln -s @(a)
+ln -s a?
+ln -s "$*"
+ln -s ${x[*]}
+ln -s ${x}
+"ln" -s a
+time ln -s a
+ln -s ''
+ln -sv a
+ln -T a
+ln -s --suffix=x a
+ln -s ${x[@]:1}
+ln a -s
+mv a
+mv "$x"
+mv $x
+mv $@
+mv "$@"
+mv "${x[@]}"
+mv a b
+mv -t a b
+mv -t a
+mv a -t b
+mv -ta b
+mv --target-directory=a b
+mv --target-directory a
+mv -f a
+mv -v -f a
+mv a*
+mv {a,b}
+mv a{,b}
+mv *
+mv $(a)
+mv "$(a)"
+mv `a`
+mv
+mv -f
+mv --help
+mv a > b
+mv a >> b 2>&1
+sudo mv a
+command mv a
+exec mv a
+/bin/mv a
+busybox mv a
+xargs mv a
+xargs -i mv {}
+find . -exec mv {} \;
+find . -exec mv a \;
+mv -- a
+mv -S x a
+mv "a b"
+mv a?
+mv ~/a
+mv a || b
+mv "$x$y"
+mv "$x/a"
+---
+2226 6:1-6:10 warning
+2226 7:1-7:11 warning
+2226 8:1-8:9 warning
+2226 12:1-12:10 warning
+2226 13:1-13:11 warning
+2226 14:1-14:9 warning
+2226 17:1-17:11 warning
+2226 20:1-20:10 warning
+2226 21:6-21:13 warning
+2226 22:1-22:9 warning
+2226 23:1-23:9 warning
+2226 24:1-24:8 warning
+2226 25:1-25:19 warning
+2226 27:1-27:8 warning
+2224 28:1-28:5 error
+2224 29:1-29:8 error
+2224 41:1-41:8 error
+2224 42:1-42:11 error
+2224 47:1-47:8 error
+2224 48:1-48:10 error
+2224 49:1-49:7 error
+2224 53:1-53:9 error
+2224 54:1-54:15 error
+2224 58:1-58:10 error
+2224 66:1-66:9 error
+2224 68:1-68:7 error
+2224 69:1-69:5 error
+2224 70:1-70:10 error
+2224 71:1-71:10 error
+=== missing arguments 4|case.sh|2185,2224,2226,2197
+#!/bin/bash
+mv $x/a
+mv $x$y
+mv ${x}
+mv -$x a
+mv ''
+mv $((x))
+mv <(a)
+cp a
+cp "$x"
+cp $x
+cp a*
+cp -r a
+cp -t a
+cp -t a b
+cp $@
+cp "$@"
+cp {a,b}
+cp a{,b}
+cp
+cp -a "a b"
+sudo cp a
+cp $(a)
+cp "$(a)"
+install a
+rsync a
+chmod a
+chmod 755
+chown a
+ln -s ${x[@]}
+ln -s "$x"/a
+ln -s "$x"/*
+ln -s "${x}/a"
+ln -s $x/a
+ln -s @
+ln -s -
+ln -
+mv -
+cp -
+ln - a
+read -d '' $x
+read -r -d '' $x
+read -d x -r $x
+read $x -r
+read $x -d ''
+read -a $x $y
+read -ra $x
+read -d '' -a $x
+read $x -a y
+read $x -z
+find -name a --help
+find -name a -files0-from x
+find -n .
+find -a .
+find -b .
+find -c .
+find -g .
+find -h .
+find -i .
+find -o .
+find -O .
+find -t .
+find -u .
+find -y .
+find -0 .
+find -D .
+find -F .
+find -E3 .
+find -LE .
+find -HLPDfsxEXdO012 .
+find -Ln .
+---
+2224 5:1-5:9 error
+2224 6:1-6:6 error
+2224 7:1-7:10 error
+2224 8:1-8:8 error
+2226 31:1-31:13 warning
+2226 33:1-33:15 warning
+2226 35:1-35:8 warning
+2226 40:1-40:7 warning
+2185 52:1-52:5 info
+2185 70:1-70:5 info
+2185 71:1-71:5 info
+=== missing arguments 5|case.sh|2185,2224,2226,2197
+#!/bin/bash
+find -- .
+find - .
+find --
+find -L -- .
+find -L -- -name a
+find -O3 -L .
+find -O3 -Dx -L .
+find -D a -L .
+find -D
+find -f
+find -f a
+find -Lf .
+find -e .
+find -l .
+find -p .
+find -r .
+find -v .
+find -q .
+find -A .
+find -S .
+find -"L" .
+find "-L" .
+find -L$x .
+mv --target a
+mv --target=x a
+mv --targ=x a
+mv --t=x a
+mv --no-target-directory a
+mv -T a
+mv -ft a
+mv -tf a
+mv --target-directory a
+mv --strip a
+mv --t a
+mv --ta a
+mv "-t" a
+mv -"t" a
+mv -$x -t a
+mv --backup=t a
+mv --backup-t a
+mv --x-target a
+mv -vt a
+mv -- a -t
+mv -- -a
+mv -f -- a
+mv a --
+mv "--" a
+mv a -$x
+ln --symbolic a
+ln --target-directory
+cp --parents a
+mv -St a
+mv x=a
+mv "$1"
+mv $1
+mv \$x
+mv a "$@"
+mv a $x
+mv a b c
+mv \*
+mv '*'
+mv a"$x"
+mv a$x
+mv a`x`
+mv "a"$(x)
+mv ${#x}
+mv $#
+mv ${x:-a}
+mv $?
+mv $$
+---
+2185 4:1-4:5 info
+2185 6:1-6:5 info
+2185 8:1-8:5 info
+2185 10:1-10:5 info
+2185 11:1-11:5 info
+2185 24:1-24:5 info
+2224 29:1-29:27 error
+2224 30:1-30:8 error
+2224 34:1-34:13 error
+2224 40:1-40:16 error
+2224 41:1-41:16 error
+2224 42:1-42:16 error
+2224 49:1-49:9 error
+2226 50:1-50:16 warning
+2224 54:1-54:7 error
+2224 55:1-55:8 error
+2224 57:1-57:7 error
+2224 61:1-61:6 error
+2224 62:1-62:7 error
+2224 63:1-63:9 error
+2224 65:1-65:8 error
+2224 66:1-66:11 error
+=== missing arguments 6|case.sh|2185,2224,2226,2197
+#!/bin/bash
+mv $@a
+mv a[
+mv a[1]
+mv a{1..2}
+mv {}
+mv "${!x}"
+mv ${!x}
+mv "${!x[@]}"
+mv "a${x[@]}"
+mv "a $@"
+. a b
+. a
+. a "$x"
+. a $x
+. a "$@"
+. a $@
+. "$x" b
+. $x b
+. $x $y
+source a b
+source a
+source a b c
+. a b > c
+. a > c
+. a -b
+. a ''
+. -a b
+. -- a b
+. a &
+command . a b
+builtin . a b
+exec . a b
+fgrep a
+fgrep
+egrep a
+fgrep -q a b
+/bin/fgrep a
+/bin/egrep a
+sudo fgrep a
+command fgrep a
+exec fgrep a
+xargs fgrep a
+find . -exec fgrep a {} \;
+busybox fgrep a
+fgrep a > b
+x=1 fgrep a
+"fgrep" a
+time fgrep a
+alias x='fgrep'
+fgrep() { x; }
+$(fgrep a)
+fgrep "$@"
+zfgrep a
+rgrep a
+./fgrep a
+fgrep
+
+if fgrep a; then x; fi
+builtin fgrep a
+f\grep a
+fgrep=a
+fgrep() { x; }; fgrep a
+---
+2224 3:1-3:6 error
+2224 6:1-6:6 error
+2197 34:1-34:6 info
+2197 35:1-35:6 info
+2197 37:1-37:6 info
+2197 38:1-38:11 info
+2197 46:1-46:6 info
+2197 47:5-47:10 info
+2197 48:1-48:8 info
+2197 49:6-49:11 info
+2197 52:3-52:8 info
+2197 53:1-53:6 info
+2197 56:1-56:8 info
+2197 57:1-57:6 info
+2197 59:4-59:9 info
+2197 61:1-61:7 info
+2197 63:17-63:22 info
+=== names given to read as values 1|case.sh|2229
+#!/bin/bash
+read $x
+read "$x"
+read $x $y
+read $x y
+read x $y
+read -r $x
+read -r x $y
+read -p "a" $x
+read -p $x
+read -p $x y
+read -p $x $y
+read -p "$x" y
+read -t $x y
+read -a $x
+read -a x $y
+read -n $x y
+read -n1 $x
+read -d $x y
+read -u $x y
+read -u$x y
+read -i $x y
+read -N $x y
+read -rp $x y
+read -rp x $y
+read -er $x
+read ${x}
+read ${x%a}
+read ${x[1]}
+read ${!x}
+read x$y
+read $x$y
+read $x_a
+read x[$i]
+read "x[$i]"
+read $x[1]
+read $(a)
+read `a`
+read $((x))
+read $1
+read $@
+read "$@"
+read "${x[@]}"
+read ${x[@]}
+read $*
+read $x <<< y
+read -r $x <<< y
+read < $x
+read $x | a
+IFS= read $x
+while read $x; do :; done
+command read $x
+builtin read $x
+exec read $x
+"read" $x
+read -- $x
+read -z $x
+read -z x $x
+read \$x
+read '$x'
+read -$x
+read -$x $y
+read -r"$x"
+read -rs -p "a$x" $y
+read ${x:-a}
+read ${x-a}
+read "a$x"
+read "${x}"
+read "$x" "$y"
+unset $x
+unset "$x"
+---
+2229 2:6-2:8 warning
+2229 3:6-3:10 warning
+2229 4:6-4:8 warning
+2229 4:9-4:11 warning
+2229 5:6-5:8 warning
+2229 6:8-6:10 warning
+2229 7:9-7:11 warning
+2229 8:11-8:13 warning
+2229 9:13-9:15 warning
+2229 12:12-12:14 warning
+2229 15:9-15:11 warning
+2229 16:11-16:13 warning
+2229 18:10-18:12 warning
+2229 25:12-25:14 warning
+2229 26:10-26:12 warning
+2229 27:6-27:10 warning
+2229 33:6-33:10 warning
+2229 46:6-46:8 warning
+2229 47:9-47:11 warning
+2229 49:6-49:8 warning
+2229 50:11-50:13 warning
+2229 51:12-51:14 warning
+2229 53:14-53:16 warning
+2229 55:8-55:10 warning
+2229 56:9-56:11 warning
+2229 64:19-64:21 warning
+2229 68:6-68:12 warning
+2229 69:6-69:10 warning
+2229 69:11-69:15 warning
+=== names given to read as values 2|case.sh|2229
+#!/bin/bash
+unset x $y
+unset ${x}
+unset ${x[1]}
+unset ${x%a}
+unset x$y
+unset -v $x
+unset -f $x
+unset $1
+unset $@
+unset "$1"
+unset $(a)
+unset $x$y
+unset $x[1]
+builtin unset $x
+export $x
+export "$x"
+readonly $x
+local $x
+declare $x
+typeset $x
+mapfile $x
+mapfile -t $x
+readarray $x
+getopts a $x
+printf -v $x a
+wait $x
+read ${x:=a}
+read ${#x}
+read $?
+read $#
+read $0
+read $_
+read $!
+read $$
+read ${x/a/b}
+read ${x:1}
+read ${x@Q}
+read $x{a,b}
+read {$x,$y}
+---
+2229 33:6-33:8 warning
+=== keyed arrays 1|case.sh|2190
+#!/bin/bash
+declare -A x0; x0=(a)
+declare -A x1; x1=(a b)
+declare -A x2=(a b)
+declare -A x3=([a]=b)
+declare -A x4=([a]=b c)
+declare -A x5=(c [a]=b)
+declare -A x6; x6=([a]=b c)
+declare -A x7; x7+=(a)
+declare -A x8; x8+=([a]=b c)
+declare -A x9=(a=b)
+declare -A x10=(a=b c=d)
+declare -A x12=("a=b")
+declare -A x15=($x15)
+declare -A x16=("$x16")
+declare -A x17=("${x17[@]}")
+declare -A x18=(${x18[@]})
+declare -A x19=($(a))
+declare -A x20=("$(a)")
+declare -A x21=(`a`)
+declare -A x22=(*)
+declare -A x23=()
+declare -A x24=("${x24[@]}" [a]=b)
+declare -A x25=([$x25]=b)
+declare -A x26=(["a"]=b)
+typeset -A x27=(a b)
+local -A x28=(a b)
+f() { local -A x29=(a b); }
+f() { local -A x30; x30=(a b); }
+readonly -A x31=(a b)
+export -A x32=(a b)
+declare -gA x33=(a b)
+declare -Ag x34; x34=(a)
+declare -a x35=(a)
+declare -a x36=(a=b)
+declare x37=(a=b)
+x38=(a=b)
+x39=(a=b c)
+x41=([a]=b c)
+x42=(c=)
+x43=(--a=b)
+x44=(-a=b)
+x45=("a=b")
+x46=(a="b")
+x48=(a=$b)
+x49=(/a=b)
+x50=(a.b=c)
+x51=(A=b)
+x52=(a b=c)
+x54=(a==b)
+x55=(a+=b)
+declare -A x57; x57=(a=b)
+declare -A x58; x58["a"]=b
+declare -A x59; f() { x59=(a); }
+f() { declare -A x60; }; x60=(a)
+f() { declare -A x61; }; g() { x61=(a); }
+x62=(a); declare -A x62
+declare -A x63; declare -a x63; x63=(a)
+declare -A x64; unset x64; x64=(a)
+declare -A x65 y65; y65=(a)
+declare -A x66=([a]=b) y66=(a)
+declare -A "x67"; x67=(a)
+declare -A $x68; x68=(a)
+declare -A x72=(a{b,c})
+declare -A x73=(a
+b)
+declare -A x74=(a "b" $c)
+declare -A x75=($c a)
+declare -A x76=($c "$d")
+declare -A x77=('a' 1)
+declare -Ar x78=(a)
+declare -r -A x79=(a)
+---
+2190 2:20-2:21 warning
+2190 3:20-3:21 warning
+2190 3:22-3:23 warning
+2190 4:16-4:17 warning
+2190 4:18-4:19 warning
+2190 6:22-6:23 warning
+2190 7:16-7:17 warning
+2190 8:26-8:27 warning
+2190 9:21-9:22 warning
+2190 10:27-10:28 warning
+2190 11:16-11:19 warning
+2190 12:17-12:20 warning
+2190 12:21-12:24 warning
+2190 13:17-13:22 warning
+2190 14:17-14:21 warning
+2190 15:17-15:23 warning
+2190 16:17-16:28 warning
+2190 17:17-17:26 warning
+2190 18:17-18:21 warning
+2190 19:17-19:23 warning
+2190 20:17-20:20 warning
+2190 21:17-21:18 warning
+2190 23:17-23:28 warning
+2190 26:17-26:18 warning
+2190 26:19-26:20 warning
+2190 27:15-27:16 warning
+2190 27:17-27:18 warning
+2190 28:21-28:22 warning
+2190 28:23-28:24 warning
+2190 29:26-29:27 warning
+2190 29:28-29:29 warning
+2190 32:18-32:19 warning
+2190 32:20-32:21 warning
+2190 33:23-33:24 warning
+2190 52:22-52:25 warning
+2190 54:28-54:29 warning
+2190 55:31-55:32 warning
+2190 56:37-56:38 warning
+2190 57:6-57:7 warning
+2190 58:38-58:39 warning
+2190 59:33-59:34 warning
+2190 60:26-60:27 warning
+2190 61:29-61:30 warning
+2190 62:24-62:25 warning
+2190 64:17-64:23 warning
+2190 65:17-65:18 warning
+2190 66:1-66:2 warning
+2190 67:17-67:18 warning
+2190 67:19-67:22 warning
+2190 67:23-67:25 warning
+2190 68:17-68:19 warning
+2190 68:20-68:21 warning
+2190 69:17-69:19 warning
+2190 69:20-69:24 warning
+2190 70:17-70:20 warning
+2190 70:21-70:22 warning
+2190 71:18-71:19 warning
+2190 72:20-72:21 warning
+=== keyed arrays 2|case.sh|2190
+#!/bin/bash
+declare +A x80=(a)
+declare -A x81=(<(a))
+declare -A x82=($((1)))
+declare -A x83=(a$b)
+declare -A x84=("a$b")
+declare -A x85=(~)
+---
+2190 3:17-3:21 warning
+2190 4:17-4:23 warning
+2190 5:17-5:20 warning
+2190 6:17-6:22 warning
+2190 7:17-7:18 warning
+=== functions given to other programs 1|case.sh|2032,2033
+#!/bin/bash
+f0() { x; }; xargs f0
+f1() { x; }; sudo f1
+f2() { x; }; xargs -0 f2
+f3() { x; }; xargs -n 1 f3
+f4() { x; }; xargs -n1 f4 a
+f5() { x; }; xargs -I {} f5 {}
+f6() { x; }; xargs -I{} f6 {}
+f7() { x; }; sudo -u a f7
+f8() { x; }; sudo -E f8
+f9() { x; }; sudo a f9
+f10() { x; }; sudo x=1 f10
+f11() { x; }; xargs echo f11
+f12() { x; }; find . -exec f12 {} \;
+f13() { x; }; find . -execdir f13 {} \;
+f14() { x; }; find . -ok f14 {} \;
+f15() { x; }; find . -name f15
+f16() { x; }; find f16
+f17() { x; }; time f17
+f18() { x; }; nohup f18
+f19() { x; }; timeout 1 f19
+f20() { x; }; timeout -k 1 1 f20
+f21() { x; }; timeout --kill=1 1 f21
+f22() { x; }; timeout --foreground 1 f22
+f23() { x; }; timeout $x f23
+f24() { x; }; timeout f24
+f25() { x; }; nice f25
+f26() { x; }; nice -n 1 f26
+f27() { x; }; env f27
+f28() { x; }; env a=b f28
+f29() { x; }; exec f29
+f30() { x; }; command f30
+f31() { x; }; builtin f31
+f32() { x; }; chroot a f32
+f33() { x; }; chroot f33 a
+f34() { x; }; chroot a sh -c f34
+f35() { x; }; watch f35
+f36() { x; }; strace f36
+f37() { x; }; strace -f f37
+f38() { x; }; ssh a f38
+f39() { x; }; ssh a b f39
+f40() { x; }; su -c f40
+f41() { x; }; su a -c f41
+f42() { x; }; doas f42
+f43() { x; }; parallel f43
+f44() { x; }; parallel f44 ::: a
+f45() { x; }; ionice f45
+f46() { x; }; setsid f46
+f47() { x; }; screen f47
+f48() { x; }; tmux f48
+f49() { x; }; run f49
+f50() { x; }; stdbuf -o0 f50
+f51() { x; }; flock a f51
+f52() { x; }; gdb f52
+f53() { x; }; valgrind f53
+f54() { x; }; ltrace f54
+f55() { x; }; bash -c f55
+f56() { x; }; bash f56
+f57() { x; }; sh -c "f57"
+f58() { x; }; dash -c 'f58 a'
+f59() { x; }; ksh -c f59
+f60() { x; }; zsh -c f60
+f61() { x; }; eval f61
+f62() { x; }; trap f62 0
+f63() { x; }; foo f63
+f64() { x; }; busybox f64
+f65() { x; }; cmake f65
+f66() { x; }; xargs "f66"
+f67() { x; }; xargs 'f67'
+f68() { x; }; xargs f68; xargs f68
+f69() { x; }; f69() { y; }; xargs f69
+---
+2032 2:1-2:12 info
+2033 2:20-2:22 warning
+2032 3:1-3:12 info
+2033 3:19-3:21 warning
+2032 4:1-4:12 info
+2033 4:23-4:25 warning
+2032 6:1-6:12 info
+2033 6:24-6:26 warning
+2032 8:1-8:12 info
+2033 8:25-8:27 warning
+2032 10:1-10:12 info
+2033 10:22-10:24 warning
+2032 14:1-14:13 info
+2033 14:28-14:31 warning
+2032 15:1-15:13 info
+2033 15:31-15:34 warning
+2032 16:1-16:13 info
+2033 16:26-16:29 warning
+2032 21:1-21:13 info
+2033 21:25-21:28 warning
+2032 23:1-23:13 info
+2033 23:34-23:37 warning
+2032 24:1-24:13 info
+2033 24:38-24:41 warning
+2032 25:1-25:13 info
+2033 25:26-25:29 warning
+2032 35:1-35:13 info
+2033 35:22-35:25 warning
+2032 40:1-40:13 info
+2033 40:21-40:24 warning
+2032 44:1-44:13 info
+2033 44:20-44:23 warning
+2032 49:1-49:13 info
+2033 49:22-49:25 warning
+2032 50:1-50:13 info
+2033 50:20-50:23 warning
+2032 70:1-70:13 info
+2033 70:21-70:24 warning
+2033 70:32-70:35 warning
+2032 71:1-71:13 info
+2033 71:35-71:38 warning
+=== functions given to other programs 2|case.sh|2032,2033
+#!/bin/bash
+xargs f70; f70() { x; }
+function f71 { x; }; xargs f71
+function f72() { x; }; xargs f72
+alias f73=x; xargs f73
+alias f74=x; sudo f74
+alias f75=x; find . -exec f75 \;
+alias f76='a b'; ssh a f76
+alias f77=x g=y; xargs f77
+f78=1; xargs f78
+f79() { x; }; g() { xargs f79; }
+g() { xargs f80; }; f80() { x; }
+f81() { sudo f81; }
+f82() { x; sudo f82; }
+f83() ( sudo f83 )
+f84() { x; }; a | xargs f84
+f85() { x; }; a | xargs f85 | b
+f86() { x; }; export -f f86; xargs f86
+f87() { x; }; export -f f87; sudo f87
+f88() { x; }; export -f f88; find . -exec f88 \;
+f89() { x; }; export -f f89; xargs bash -c f89
+f90() { x; }; declare -fx f90; xargs f90
+f91() { x; }; declare -f f91; xargs f91
+f92() { x; }; typeset -xf f92; xargs f92
+f93() { x; }; unset -f f93; xargs f93
+f94() { x; }; sudo ./f
+f95() { x; }; sudo /bin/f
+f96() { x; }; /usr/bin/sudo f96
+f97() { x; }; /usr/bin/xargs f97
+f98() { x; }; sudo $f98
+f99() { x; }; sudo "f99 a"
+f100() { x; }; sudo -- f100
+f101() { x; }; xargs -- f101
+f102() { x; }; sudo -i f102
+f103() { x; }; sudo -s f103
+f104() { x; }; sudo -v f104
+f106() { x; }; if a; then xargs f106; fi
+echo() { x; }; xargs echo
+xargs() { x; }; xargs xargs
+sudo() { x; }; sudo sudo
+f110() { x; }; $(sudo f110)
+f111() { x; }; echo "`sudo f111`"
+f112() { x; }; x=1 sudo f112
+f113() { x; }; xargs f113 > y
+f114() { x; }; xargs -P 1 f114
+f115() { x; }; xargs -a b f115
+f116() { x; }; xargs --max-args=1 f116
+f117() { x; }; xargs --max-args 1 f117
+f118() { x; }; xargs -r f118
+f119() { x; }; xargs -i f119
+f120() { x; }; xargs -L 1 f120
+f121() { x; }; xargs -d x f121
+f122() { x; }; xargs -s 1 f122
+f123() { x; }; xargs -t f123
+f124() { x; }; xargs -E x f124
+f0() { x; }; alias f0=x; xargs f0
+alias f1=x; f1() { x; }; xargs f1
+f2() { x; } > y; xargs f2
+alias f4; xargs f4
+alias "f5=x"; xargs f5
+alias f6="x"; xargs f6
+alias -p f7=x; xargs f7
+alias f8='x' g='y'; xargs g
+unalias f9; xargs f9
+f10() { x; }; sudo \f10
+f11() { x; }; xargs a -f f11
+f12() { x; }; ssh -p 1 a f12
+f13() { x; }; ssh -4 a f13
+f14() { x; }; ssh a -f f14
+f15() { x; }; ssh $a f15
+f16() { x; }; ssh "a b" f16
+---
+2033 2:7-2:10 warning
+2032 2:12-2:24 info
+2032 3:1-3:20 info
+2033 3:28-3:31 warning
+2032 4:1-4:22 info
+2033 4:30-4:33 warning
+2032 5:7-5:12 info
+2033 5:20-5:23 warning
+2032 6:7-6:12 info
+2033 6:19-6:22 warning
+2032 7:7-7:12 info
+2033 7:27-7:30 warning
+2032 8:7-8:16 info
+2033 8:24-8:27 warning
+2032 9:7-9:12 info
+2033 9:24-9:27 warning
+2032 11:1-11:13 info
+2032 11:15-11:33 info
+2033 11:27-11:30 warning
+2033 12:13-12:16 warning
+2032 12:21-12:33 info
+2032 13:1-13:20 info
+2033 13:14-13:17 warning
+2032 14:1-14:23 info
+2033 14:17-14:20 warning
+2032 15:1-15:19 info
+2033 15:14-15:17 warning
+2032 16:1-16:13 info
+2033 16:25-16:28 warning
+2032 17:1-17:13 info
+2033 17:25-17:28 warning
+2032 18:1-18:13 info
+2033 18:36-18:39 warning
+2032 19:1-19:13 info
+2033 19:35-19:38 warning
+2032 20:1-20:13 info
+2033 20:43-20:46 warning
+2032 22:1-22:13 info
+2033 22:38-22:41 warning
+2032 23:1-23:13 info
+2033 23:37-23:40 warning
+2032 24:1-24:13 info
+2033 24:38-24:41 warning
+2032 25:1-25:13 info
+2033 25:35-25:38 warning
+2032 28:1-28:13 info
+2033 28:29-28:32 warning
+2032 29:1-29:13 info
+2033 29:30-29:33 warning
+2032 32:1-32:14 info
+2033 32:24-32:28 warning
+2032 33:1-33:14 info
+2033 33:25-33:29 warning
+2032 34:1-34:14 info
+2033 34:24-34:28 warning
+2032 35:1-35:14 info
+2033 35:24-35:28 warning
+2032 36:1-36:14 info
+2033 36:24-36:28 warning
+2032 37:1-37:14 info
+2033 37:33-37:37 warning
+2032 38:1-38:14 info
+2033 38:22-38:26 warning
+2032 39:1-39:15 info
+2033 39:23-39:28 warning
+2032 40:1-40:14 info
+2033 40:21-40:25 warning
+2032 41:1-41:14 info
+2033 41:23-41:27 warning
+2032 42:1-42:14 info
+2033 42:28-42:32 warning
+2032 43:1-43:14 info
+2033 43:25-43:29 warning
+2032 44:1-44:14 info
+2033 44:22-44:26 warning
+2032 47:1-47:14 info
+2033 47:35-47:39 warning
+2032 49:1-49:14 info
+2033 49:25-49:29 warning
+2032 50:1-50:14 info
+2033 50:25-50:29 warning
+2032 54:1-54:14 info
+2033 54:25-54:29 warning
+2032 56:1-56:12 info
+2033 56:32-56:34 warning
+2032 57:13-57:24 info
+2033 57:32-57:34 warning
+2032 58:1-58:13 info
+2033 58:24-58:26 warning
+2032 60:7-60:13 info
+2033 60:21-60:23 warning
+2032 61:7-61:13 info
+2033 61:21-61:23 warning
+2032 62:10-62:14 info
+2033 62:22-62:24 warning
+2033 63:27-63:28 warning
+2032 65:1-65:13 info
+2033 65:20-65:24 warning
+2032 68:1-68:13 info
+2033 68:24-68:27 warning
+2032 70:1-70:13 info
+2033 70:22-70:25 warning
+2032 71:1-71:13 info
+2033 71:25-71:28 warning
+=== functions given to other programs 3|case.sh|2032,2033
+#!/bin/bash
+f17() { x; }; ssh a@b f17
+f18() { x; }; ssh a "f18"
+f19() { x; }; ssh a f19 b
+f20() { x; }; ssh f20
+f21() { x; }; xargs -$x f21
+f22() { x; }; xargs "-0" f22
+f23() { x; }; xargs $x f23
+f24() { x; }; sudo $x f24
+f25() { x; }; sudo "$x" f25
+f26() { x; }; sudo -"$x" f26
+f27() { x; }; command sudo f27
+f28() { x; }; exec sudo f28
+f29() { x; }; builtin sudo f29
+f30() { x; }; busybox xargs f30
+f31() { x; }; find . -exec xargs f31 \;
+f32() { x; }; find . -exec a \; -exec f32 \;
+f33() { x; }; find . -exec f33 \; -exec f33 \;
+f34() { x; }; find . -okdir f34 \;
+f35() { x; }; find . -exec sudo f35 \;
+f36() { x; }; command find . -exec f36 \;
+f37() { x; }; sudo find . -exec f37 \;
+f38() { x; }; sudo xargs f38
+f39() { x; }; sudo f39 f39
+f40() { x; }; time sudo f40
+f41() { x; }; sudo f41
+
+f42:g() { x; }; sudo f42:g
+f43-g() { x; }; sudo f43-g
+f46() (( x )); sudo f46
+f47 () { x; }; sudo f47
+f48()
+{ x; }; sudo f48
+function f49
+{ x; }; sudo f49
+f50() { x; }; doas -u a f50
+f51() { x; }; chroot --userspec=a f51
+f52() { x; }; chroot -$x f52
+f53() { x; }; g() { f53() { y; }; }; sudo f53
+g() { f54() { y; }; }; f54() { x; }; sudo f54
+$(f55() { x; }); sudo f55
+f56() { x; }; sudo f56=1
+f58() { x; }; sudo {f58,g}
+f59() { x; }; sudo f59*
+f60() { x; }; timeout "1" f60
+f61() { x; }; timeout 1 -k f61
+f62() { x; }; timeout 1 a f62
+f63() { x; }; sudo -f
+f64() { x; }; xargs "$x" f64
+f66() { x; }; xargs < f66
+f67() { x; }; xargs > y f67
+alias f68=x f68=y; xargs f68
+alias $f69=x; xargs f69
+alias f70=$x; xargs f70
+alias f71=; xargs f71
+---
+2032 2:1-2:13 info
+2033 2:23-2:26 warning
+2032 4:1-4:13 info
+2033 4:21-4:24 warning
+2032 6:1-6:13 info
+2033 6:25-6:28 warning
+2032 7:1-7:13 info
+2033 7:26-7:29 warning
+2032 11:1-11:13 info
+2033 11:26-11:29 warning
+2032 12:1-12:13 info
+2033 12:28-12:31 warning
+2032 13:1-13:13 info
+2033 13:25-13:28 warning
+2032 14:1-14:13 info
+2033 14:28-14:31 warning
+2032 15:1-15:13 info
+2033 15:29-15:32 warning
+2032 18:1-18:13 info
+2033 18:28-18:31 warning
+2032 19:1-19:13 info
+2033 19:29-19:32 warning
+2032 21:1-21:13 info
+2033 21:36-21:39 warning
+2032 24:1-24:13 info
+2033 24:20-24:23 warning
+2032 25:1-25:13 info
+2033 25:25-25:28 warning
+2032 26:1-26:13 info
+2033 26:20-26:23 warning
+2032 28:1-28:15 info
+2033 28:22-28:27 warning
+2032 29:1-29:15 info
+2033 29:22-29:27 warning
+2032 30:1-30:14 info
+2033 30:21-30:24 warning
+2032 31:1-31:14 info
+2033 31:21-31:24 warning
+2032 32:1-33:7 info
+2033 33:14-33:17 warning
+2032 34:1-35:7 info
+2033 35:14-35:17 warning
+2032 37:1-37:13 info
+2033 37:35-37:38 warning
+2032 38:1-38:13 info
+2033 38:26-38:29 warning
+2032 39:1-39:13 info
+2033 39:43-39:46 warning
+2032 40:7-40:19 info
+2033 40:43-40:46 warning
+2032 41:3-41:15 info
+2033 41:23-41:26 warning
+2032 45:1-45:13 info
+2033 45:27-45:30 warning
+2032 51:1-51:13 info
+2033 51:25-51:28 warning
+2032 52:7-52:12 info
+2033 52:26-52:29 warning
+2032 54:7-54:13 info
+2033 54:21-54:24 warning
+2032 55:7-55:11 info
+2033 55:19-55:22 warning
+=== arguments of sourced files|case.sh|2240
+#!/bin/sh
+. a b
+. a
+. a "$@"
+. "$x" b c
+. $x b
+. $x
+source a b
+. a "$x"
+. -a b
+. a ''
+. a b > c
+. ./a b
+command . a b
+if . a b; then x; fi
+"." a b
+x=1 . a b
+. a $*
+fgrep a
+source a b
+---
+2240 2:5-2:6 warning
+2240 4:5-4:9 warning
+2240 5:8-5:9 warning
+2240 6:6-6:7 warning
+2240 9:5-9:9 warning
+2240 10:6-10:7 warning
+2240 11:5-11:7 warning
+2240 12:5-12:6 warning
+2240 13:7-13:8 warning
+2240 15:8-15:9 warning
+2240 16:7-16:8 warning
+2240 17:9-17:10 warning
+2240 18:5-18:7 warning

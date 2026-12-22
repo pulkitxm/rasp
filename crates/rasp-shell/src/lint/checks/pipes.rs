@@ -23,7 +23,7 @@ const LISTED: &[&str] = &[
     "before-context",
 ];
 
-const fn is_pipe(cmd: &Command) -> bool {
+pub(super) const fn is_pipe(cmd: &Command) -> bool {
     matches!(cmd, Command::Binary(binary) if matches!(binary.op, Token::Or | Token::OrAnd))
 }
 
