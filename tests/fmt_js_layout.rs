@@ -255,3 +255,8 @@ fn comments_after_an_opening_parenthesis_stay_on_the_line() {
 fn calls_before_a_line_comment_in_a_sequence_stay_on_one_line() {
     matches_prettier("sequence-line-comment.js");
 }
+
+#[test]
+fn members_of_this_can_break_after_the_object() {
+    matches_prettier("this-member-break.ts");
+}
