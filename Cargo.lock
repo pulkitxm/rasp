@@ -4808,6 +4808,7 @@ dependencies = [
  "indexmap",
  "rasp-ruby-parser",
  "regex",
+ "rustix",
  "saphyr-parser",
 ]
 
