@@ -103,7 +103,7 @@ fn a_java_or_kotlin_package_with_a_vendored_name_is_source() {
         ),
         (
             "app/java/org/acme/build/Task.java",
-            "package org.acme.build;\n",
+            "\u{feff}package org.acme.build;\n",
         ),
         ("libs/vendor/org/zip/Zip.java", "package org.zip;\n"),
         ("libs/build/gen/org/zip/R.java", "package org.zip;\n"),
@@ -118,6 +118,12 @@ fn a_java_or_kotlin_package_with_a_vendored_name_is_source() {
         std::fs::write(folder.join("app.py"), UNFORMATTED_PY)
             .unwrap_or_else(|error| panic!("{error}"));
     }
+    std::fs::write(
+        dir.path()
+            .join("lib/java/org/acme/orm/vendor/dialect/Oracle.java"),
+        b"// \xe9\npackage org.acme.orm.vendor.dialect;\n",
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
     let text = check(dir.path(), &["."]);
     for rel in [
         "plugins/sql/src/org/acme/format/external/data.json",

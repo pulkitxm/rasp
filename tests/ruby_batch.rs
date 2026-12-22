@@ -211,3 +211,24 @@ fn a_file_that_ends_rubocop_keeps_the_others_formatted() {
         assert_eq!(read(&root, name), NEAT, "{name}\n{text}");
     }
 }
+
+#[test]
+fn each_gem_of_a_repository_keeps_its_own_ruby_version() {
+    let Some(rubocop) = official() else {
+        return;
+    };
+    let gemspec = |ruby: &str| {
+        format!("Gem::Specification.new do |s|\n  s.required_ruby_version = '>= {ruby}'\nend\n")
+    };
+    let short_hash = "def area(w, h)  =  { w:, h: }\n";
+    let (_dir, root) = project(&[
+        ("gems/a/a.gemspec", &gemspec("2.7")),
+        ("gems/a/lib/a.rb", UGLY),
+        ("gems/b/b.gemspec", &gemspec("3.2")),
+        ("gems/b/lib/b.rb", short_hash),
+        ("gems/b/lib/c.rb", UGLY),
+    ]);
+    let names = ["gems/a/lib/a.rb", "gems/b/lib/b.rb", "gems/b/lib/c.rb"];
+    assert_like_alone(&root, &rubocop, &names);
+    assert_ne!(read(&root, "gems/b/lib/b.rb"), short_hash);
+}

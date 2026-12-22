@@ -8,9 +8,9 @@ pub(crate) fn is_jvm_package(dir: &Path) -> bool {
     let Some(source) = first_source(dir) else {
         return false;
     };
-    let Some(package) = std::fs::read_to_string(&source)
+    let Some(package) = std::fs::read(&source)
         .ok()
-        .and_then(|text| declared(&text))
+        .and_then(|bytes| declared(&String::from_utf8_lossy(&bytes)))
     else {
         return false;
     };
@@ -58,13 +58,15 @@ fn first_source(dir: &Path) -> Option<PathBuf> {
 }
 
 fn declared(text: &str) -> Option<String> {
-    text.lines().find_map(|line| {
-        let name = line.trim().strip_prefix("package ")?;
-        let name = name.split([';', '/']).next().unwrap_or(name).trim();
-        (!name.is_empty()
-            && name
-                .chars()
-                .all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '$' | '`')))
-        .then(|| name.replace('`', ""))
-    })
+    text.trim_start_matches('\u{feff}')
+        .lines()
+        .find_map(|line| {
+            let name = line.trim().strip_prefix("package ")?;
+            let name = name.split([';', '/']).next().unwrap_or(name).trim();
+            (!name.is_empty()
+                && name
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '$' | '`')))
+            .then(|| name.replace('`', ""))
+        })
 }

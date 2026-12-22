@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
@@ -92,7 +92,7 @@ const BATCH: usize = 32;
 
 const DRIVER: &str = include_str!("rubocop_batch.rb");
 
-const PROJECT: [&str; 9] = [
+const PROJECT: [&str; 11] = [
     ".rubocop.yml",
     ".config/.rubocop.yml",
     ".config/rubocop/config.yml",
@@ -101,21 +101,55 @@ const PROJECT: [&str; 9] = [
     "mise.toml",
     ".mise.toml",
     "Gemfile",
+    "Gemfile.lock",
     "gems.rb",
+    "gems.locked",
 ];
 
 type Source<'a> = (&'a Path, &'a str);
 
-fn project_dir(path: &Path) -> Option<&Path> {
+fn is_project(dir: &Path) -> bool {
+    PROJECT.iter().any(|name| dir.join(name).is_file()) || !gemspecs(dir).is_empty()
+}
+
+fn gemspecs(dir: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(dir).map_or_default(|entries| {
+        entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "gemspec"))
+            .collect()
+    })
+}
+
+pub(crate) fn gemspecs_above(files: &[PathBuf]) -> BTreeSet<PathBuf> {
+    let folders: BTreeSet<PathBuf> = files
+        .iter()
+        .filter_map(|file| std::path::absolute(file).ok())
+        .flat_map(|file| {
+            file.ancestors()
+                .skip(1)
+                .map(Path::to_path_buf)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    folders.iter().flat_map(|dir| gemspecs(dir)).collect()
+}
+
+fn project_dir<'a>(path: &'a Path, known: &mut HashMap<&'a Path, bool>) -> Option<&'a Path> {
     path.ancestors()
         .skip(1)
-        .find(|dir| PROJECT.iter().any(|name| dir.join(name).is_file()))
+        .find(|dir| *known.entry(*dir).or_insert_with(|| is_project(dir)))
 }
 
 pub(crate) fn format_all(files: &[Source<'_>]) -> Vec<Result<String>> {
+    let mut known = HashMap::new();
     let mut groups: BTreeMap<Option<&Path>, Vec<usize>> = BTreeMap::new();
     for (index, (path, _)) in files.iter().enumerate() {
-        groups.entry(project_dir(path)).or_default().push(index);
+        groups
+            .entry(project_dir(path, &mut known))
+            .or_default()
+            .push(index);
     }
     let chunks: Vec<&[usize]> = groups
         .values()
