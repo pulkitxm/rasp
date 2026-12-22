@@ -128,7 +128,9 @@ fn between(t: &Tree<'_>, prev: NodeId, next: NodeId) -> Between {
         // >.
         || (n.borrows.prev_closing_end
             && p.last_child.is_some_and(|last| {
-                t[last].borrows.parent_closing_start && closing_start_borrowed(t, last)
+                t[last].borrows.parent_closing_start
+                    && (closing_start_borrowed(t, last)
+                        || matches!(t.kind(last), NodeKind::Interpolation(_)))
             }))
     {
         return Between::Hard;
