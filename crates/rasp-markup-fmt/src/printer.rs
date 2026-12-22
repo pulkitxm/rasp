@@ -2328,8 +2328,12 @@ fn reflow_lines<'i, 'o: 'i>(
                                 .is_some_and(helpers::is_indentable_block_comment);
                     } else if chars.next_if(|(_, next)| *next == '/').is_some() {
                         break;
-                    } else if text.get(..start + at).is_some_and(helpers::allows_regex)
-                        && let Some(end) = s.get(at..).and_then(helpers::regex_len)
+                    } else if text.get(..start + at).is_some_and(|before| {
+                        helpers::allows_regex(
+                            before,
+                            text.get(start + at + 1..).unwrap_or_default(),
+                        )
+                    }) && let Some(end) = s.get(at..).and_then(helpers::regex_len)
                     {
                         while chars.next_if(|(next, _)| *next < at + end).is_some() {}
                     }

@@ -247,7 +247,10 @@ pub(crate) fn is_indentable_block_comment(comment: &str) -> bool {
             .all(|line| line.trim_start().starts_with('*'))
 }
 
-pub(crate) fn allows_regex(before: &str) -> bool {
+pub(crate) fn allows_regex(before: &str, after: &str) -> bool {
+    if before.ends_with(' ') && !after.starts_with([' ', '=', '>']) {
+        return true;
+    }
     let before = before.trim_end();
     let is_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
     let rest = before.trim_end_matches(is_name);
