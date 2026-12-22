@@ -115,6 +115,8 @@ fn a_java_or_kotlin_package_with_a_vendored_name_is_source() {
         std::fs::write(&path, text).unwrap_or_else(|error| panic!("{error}"));
         std::fs::write(folder.join("data.json"), UNFORMATTED_JSON)
             .unwrap_or_else(|error| panic!("{error}"));
+        std::fs::write(folder.join("app.py"), UNFORMATTED_PY)
+            .unwrap_or_else(|error| panic!("{error}"));
     }
     let text = check(dir.path(), &["."]);
     for rel in [
@@ -122,12 +124,16 @@ fn a_java_or_kotlin_package_with_a_vendored_name_is_source() {
         "lib/java/org/acme/orm/vendor/dialect/data.json",
         "app/kotlin/orm/external/data.json",
         "app/java/org/acme/build/data.json",
+        "plugins/sql/src/org/acme/format/external/app.py",
+        "lib/java/org/acme/orm/vendor/dialect/app.py",
     ] {
         assert!(text.contains(rel), "{rel}:\n{text}");
     }
     for rel in [
         "libs/vendor/org/zip/data.json",
         "libs/build/gen/org/zip/data.json",
+        "libs/vendor/org/zip/app.py",
+        "third_party/tool/gen.py",
     ] {
         assert!(!text.contains(rel), "{rel}:\n{text}");
     }
