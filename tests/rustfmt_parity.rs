@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -169,7 +169,23 @@ fn lay_out(root: &Path, configs: &[&str], toolchain: &str) -> Vec<Case> {
     cases
 }
 
-fn rasp_fmt(root: &Path) -> (BTreeSet<String>, String) {
+fn rewrites_a_string(before: &str, after: &str, reason: &str) -> bool {
+    let Some(start) = reason
+        .split_once("would change the meaning of the code at `")
+        .and_then(|(_, token)| token.strip_suffix('`'))
+        .filter(|token| token.starts_with('"'))
+    else {
+        return false;
+    };
+    before.match_indices(start).any(|(index, _)| {
+        let mut parts = before[index..].splitn(3, '"').skip(1);
+        parts
+            .next()
+            .is_some_and(|content| !after.contains(&format!("\"{content}\"")))
+    })
+}
+
+fn rasp_fmt(root: &Path) -> (BTreeMap<String, String>, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["fmt", ".", "--no-cache"])
         .current_dir(root)
@@ -186,8 +202,8 @@ fn rasp_fmt(root: &Path) -> (BTreeSet<String>, String) {
     let refused = printed
         .lines()
         .filter_map(|line| line.trim().strip_prefix("failed "))
-        .filter_map(|line| line.split_whitespace().next())
-        .map(|path| path.replace('\\', "/"))
+        .filter_map(|line| line.split_once("  "))
+        .map(|(path, reason)| (path.replace('\\', "/"), reason.to_owned()))
         .collect();
     (refused, printed)
 }
@@ -211,10 +227,15 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str) {
                         let expected = settled(rustfmt, dir, &case.edition, &case.text);
                         let got = std::fs::read_to_string(&case.path).unwrap();
                         let name = case.path.strip_prefix(&root).unwrap().to_string_lossy();
-                        let is_refused = refused.contains(&*name.replace('\\', "/"));
+                        let refusal = refused.get(&*name.replace('\\', "/"));
                         changed += usize::from(got != case.text);
-                        let agrees = is_refused == expected.is_none()
-                            && got == expected.unwrap_or_else(|| case.text.clone());
+                        let agrees = match (refusal, &expected) {
+                            (Some(reason), Some(expected)) => {
+                                got == case.text && rewrites_a_string(&got, expected, reason)
+                            }
+                            (None, Some(expected)) => got == *expected,
+                            (refusal, None) => refusal.is_some() && got == case.text,
+                        };
                         if !agrees {
                             wrong.push(format!("{name} from {}", case.source.display()));
                         }

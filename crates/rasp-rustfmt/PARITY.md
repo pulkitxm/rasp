@@ -129,6 +129,8 @@ rasp compares the tokens and the comments of the file before and after. When som
 
 The unstable options add these: an escape in a long string is split by `format_strings`, comments in macro patterns are deleted by `format_macro_matchers`, `use b::f as f2` loses its new name with `imports_granularity = "One"`, two `use` lines with different `cfg` attributes become one, and `space_before_colon` writes `x :::path`.
 
+With `hard_tabs = true`, rustfmt also turns the spaces that indent the later lines of a string into tabs when the string is inside a macro, which changes its value.
+
 Other differences:
 
 - For 47 files a second run of stable rustfmt changes its own output, for example `dom/canvas/imagedata.rs` in servo. rasp writes the text of the last run at once.
