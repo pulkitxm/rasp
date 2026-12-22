@@ -1,4 +1,5 @@
 mod complexity;
+mod coupling;
 mod exceptions;
 mod extension;
 mod finals;
@@ -16,6 +17,8 @@ pub(in super::super) const CHECKS: &[(&str, Build)] = &[
         initializers::plain_super_call,
     ),
     ("BooleanExpressionComplexity", complexity::operator_count),
+    ("ClassDataAbstractionCoupling", coupling::created_classes),
+    ("ClassFanOutComplexity", coupling::used_classes),
     ("CyclomaticComplexity", complexity::decision_count),
     ("JavaNCSS", complexity::statement_count),
     ("NPathComplexity", complexity::path_count),
