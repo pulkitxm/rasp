@@ -234,14 +234,14 @@ pub(crate) fn lint_path(
                         return Ok(Diagnostics::from_source_error(&err, Some(path), settings));
                     }
                 };
-                let fix_mode = kept_mode(path, &contents, fix_mode);
-                if matches!(fix_mode, flags::FixMode::Apply | flags::FixMode::Diff) {
-                    let TomlFixerResult {
-                        diagnostics,
-                        transformed,
-                        fixed,
-                    } = lint_fix_toml(path, &contents, settings, source_type, unsafe_fixes);
-
+                if let Some(TomlFixerResult {
+                    diagnostics,
+                    transformed,
+                    fixed,
+                }) = fixes(fix_mode)
+                    .then(|| lint_fix_toml(path, &contents, settings, source_type, unsafe_fixes))
+                    .filter(|result| result.fixed.is_empty() || !is_kept(path, &contents))
+                {
                     if !fixed.is_empty() {
                         match fix_mode {
                             flags::FixMode::Apply => {
@@ -318,16 +318,14 @@ pub(crate) fn lint_path(
         &script.settings(&project.settings).linter
     });
 
-    let fix_mode = kept_mode(path, source_kind.source_code(), fix_mode);
-
     // Lint the file.
-    let (result, transformed, fixed) =
-        if matches!(fix_mode, flags::FixMode::Apply | flags::FixMode::Diff) {
-            if let Ok(FixerResult {
-                result,
-                transformed,
-                fixed,
-            }) = lint_fix(
+    let (result, transformed, fixed) = if let Some(FixerResult {
+        result,
+        transformed,
+        fixed,
+    }) = fixes(fix_mode)
+        .then(|| {
+            lint_fix(
                 path,
                 package,
                 noqa,
@@ -335,59 +333,48 @@ pub(crate) fn lint_path(
                 settings,
                 &source_kind,
                 source_type,
-            ) {
-                if !fixed.is_empty() {
-                    match fix_mode {
-                        flags::FixMode::Apply => {
-                            let mut fixed = Vec::new();
-                            transformed.write(&mut fixed)?;
-                            rasp_write::replace(path, fixed)?;
-                        }
-                        flags::FixMode::Diff => {
-                            write!(
-                                &mut io::stdout().lock(),
-                                "{}",
-                                source_kind.diff(&transformed, Some(path)).unwrap()
-                            )?;
-                        }
-                        flags::FixMode::Generate => {}
-                    }
+            )
+            .ok()
+        })
+        .flatten()
+        .filter(|result| result.fixed.is_empty() || !is_kept(path, source_kind.source_code()))
+    {
+        if !fixed.is_empty() {
+            match fix_mode {
+                flags::FixMode::Apply => {
+                    let mut fixed = Vec::new();
+                    transformed.write(&mut fixed)?;
+                    rasp_write::replace(path, fixed)?;
                 }
-                let transformed = if let Cow::Owned(transformed) = transformed {
-                    transformed
-                } else {
-                    source_kind
-                };
-                (result, transformed, fixed)
-            } else {
-                // If we fail to fix, lint the original source code.
-                let result = lint_only(
-                    path,
-                    package,
-                    settings,
-                    noqa,
-                    &source_kind,
-                    source_type,
-                    ParseSource::None,
-                );
-                let transformed = source_kind;
-                let fixed = FixTable::default();
-                (result, transformed, fixed)
+                flags::FixMode::Diff => {
+                    write!(
+                        &mut io::stdout().lock(),
+                        "{}",
+                        source_kind.diff(&transformed, Some(path)).unwrap()
+                    )?;
+                }
+                flags::FixMode::Generate => {}
             }
+        }
+        let transformed = if let Cow::Owned(transformed) = transformed {
+            transformed
         } else {
-            let result = lint_only(
-                path,
-                package,
-                settings,
-                noqa,
-                &source_kind,
-                source_type,
-                ParseSource::None,
-            );
-            let transformed = source_kind;
-            let fixed = FixTable::default();
-            (result, transformed, fixed)
+            source_kind
         };
+        (result, transformed, fixed)
+    } else {
+        // Without a fix, and when a fix fails, lint the original source code.
+        let result = lint_only(
+            path,
+            package,
+            settings,
+            noqa,
+            &source_kind,
+            source_type,
+            ParseSource::None,
+        );
+        (result, source_kind, FixTable::default())
+    };
 
     let diagnostics = result.diagnostics;
 
@@ -419,10 +406,12 @@ pub(crate) fn lint_path(
     })
 }
 
-fn kept_mode(path: &Path, text: &str, mode: flags::FixMode) -> flags::FixMode {
-    let kept = !matches!(mode, flags::FixMode::Generate)
-        && rasp_write::is_kept(path, text, rasp_write::Change::Content);
-    if kept { flags::FixMode::Generate } else { mode }
+fn fixes(mode: flags::FixMode) -> bool {
+    matches!(mode, flags::FixMode::Apply | flags::FixMode::Diff)
+}
+
+fn is_kept(path: &Path, text: &str) -> bool {
+    rasp_write::is_kept(path, text, rasp_write::Change::Content)
 }
 
 /// Generate `Diagnostic`s from source code content derived from stdin.

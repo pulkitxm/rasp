@@ -89,32 +89,16 @@ fn main() -> ExitCode {
     }
     match cli::run() {
         Ok(code) => {
-            say_what_was_left();
+            keep::say_what_was_left(&mut std::io::stderr().lock());
             footer::finish();
             code
         }
         Err(error) if closed_stdout(&error) => ExitCode::SUCCESS,
         Err(error) => {
             let mut err = std::io::stderr().lock();
+            keep::say_what_was_left(&mut err);
             drop(writeln!(err, "rasp: {error:#}"));
             ExitCode::from(2)
-        }
-    }
-}
-
-fn say_what_was_left() {
-    let notes = keep::take_notes();
-    let quiet = || {
-        std::env::args_os().any(|arg| {
-            ["-q", "--quiet", "-s", "--silent"]
-                .iter()
-                .any(|q| arg == *q)
-        })
-    };
-    if !notes.is_empty() && !quiet() {
-        let mut err = std::io::stderr().lock();
-        for note in notes {
-            drop(writeln!(err, "note: {note}"));
         }
     }
 }

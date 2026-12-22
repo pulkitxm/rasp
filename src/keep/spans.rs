@@ -5,6 +5,7 @@ use regex::Regex;
 
 #[derive(Debug, Default)]
 pub(crate) struct Spans {
+    signed: Vec<Range<usize>>,
     sealed: Vec<Range<usize>>,
     random: Vec<Range<usize>>,
 }
@@ -12,6 +13,7 @@ pub(crate) struct Spans {
 const SHORTEST: usize = 24;
 const SHORTEST_ONE_CASE: usize = 32;
 const FULL_LINE: usize = 40;
+const LONGEST_NAME: usize = 64;
 
 static SEALED: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
@@ -58,25 +60,54 @@ fn find_from(text: &str, from: usize, needle: &str) -> Option<usize> {
     memchr::memmem::find(rest, needle.as_bytes()).map(|at| from + at)
 }
 
-fn armour(text: &str, found: &mut Vec<Range<usize>>) {
+fn is_armoured(body: &str) -> bool {
+    let mut encoded = 0;
+    for line in body.split('\n').flat_map(|line| line.split("\\n")) {
+        let line = line.trim_matches(|c: char| {
+            c.is_whitespace() || matches!(c, '"' | '\'' | '`' | '+' | ',' | '\\' | '#' | '*' | ';')
+        });
+        let line = line.strip_prefix("//").unwrap_or(line).trim_start();
+        let line = line.trim_start_matches('"');
+        let packed = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'=');
+        if line.bytes().all(packed) {
+            encoded += line.len();
+        } else if !line
+            .split_once(": ")
+            .is_some_and(|(name, _)| name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+        {
+            return false;
+        }
+    }
+    encoded >= SHORTEST
+}
+
+fn armour(text: &str, sealed: &mut Vec<Range<usize>>, signed: &mut Vec<Range<usize>>) {
     for (open, close, dashes) in ARMOUR {
         let mut from = 0;
         while let Some(start) = find_from(text, from, open) {
             from = start + open.len();
-            let signed = text
-                .get(start..)
-                .is_some_and(|rest| rest.starts_with(SIGNED));
-            let end = if signed {
-                find_from(text, from, SIGNED_END).map(|at| at + SIGNED_END.len())
-            } else {
-                find_from(text, from, close).and_then(|at| {
-                    let label = at + close.len();
-                    find_from(text, label, dashes).map(|tail| tail + dashes.len())
-                })
+            let rest = text.get(start..).unwrap_or("");
+            if let Some(after) = rest.strip_prefix(SIGNED) {
+                if after.starts_with(['\n', '\r'])
+                    && let Some(at) = find_from(text, from, SIGNED_END)
+                {
+                    signed.push(start..at + SIGNED_END.len());
+                }
+                continue;
+            }
+            let Some(name) = find_from(text, from, dashes) else {
+                break;
             };
-            if let Some(end) = end {
-                found.push(start..end);
-                from = end;
+            let end = format!("{close}{}{dashes}", text.get(from..name).unwrap_or(""));
+            let body = name + dashes.len();
+            if name - from > LONGEST_NAME {
+                continue;
+            }
+            if let Some(at) = find_from(text, body, &end)
+                && text.get(body..at).is_some_and(is_armoured)
+            {
+                from = at + end.len();
+                sealed.push(start..from);
             }
         }
     }
@@ -104,9 +135,10 @@ fn uuencoded(text: &str, found: &mut Vec<Range<usize>>) {
     }
 }
 
-fn sealed(text: &str) -> Vec<Range<usize>> {
+fn sealed(text: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
     let mut found = Vec::new();
-    armour(text, &mut found);
+    let mut signed = Vec::new();
+    armour(text, &mut found, &mut signed);
     uuencoded(text, &mut found);
     if TRIGGER.as_ref().is_some_and(|re| re.is_match(text)) {
         found.extend(
@@ -123,7 +155,7 @@ fn sealed(text: &str) -> Vec<Range<usize>> {
             _ => merged.push(span),
         }
     }
-    merged
+    (merged, signed)
 }
 
 const fn is_symbol(byte: u8) -> bool {
@@ -170,8 +202,10 @@ fn looks_random(token: &[u8]) -> bool {
 
 impl Spans {
     pub(crate) fn find(text: &str) -> Self {
+        let (sealed, signed) = sealed(text);
         Self {
-            sealed: sealed(text),
+            signed,
+            sealed,
             random: random(text.as_bytes()),
         }
     }
@@ -181,7 +215,9 @@ impl Spans {
     }
 
     pub(crate) fn opaque(&self, start: usize, end: usize) -> bool {
-        self.sealed(start, end) || touches(&self.random, start, end)
+        self.sealed(start, end)
+            || touches(&self.signed, start, end)
+            || touches(&self.random, start, end)
     }
 }
 
@@ -242,15 +278,17 @@ fn next_line_start(bytes: &[u8], at: usize) -> Option<usize> {
 }
 
 fn packed(text: &str) -> Vec<String> {
-    let mut found: Vec<String> = sealed(text)
-        .into_iter()
-        .filter_map(|span| text.get(span))
+    let (sealed, signed) = sealed(text);
+    let sealed = sealed.into_iter().filter_map(|span| text.get(span));
+    let mut found: Vec<String> = sealed
         .map(|span| {
             span.chars()
                 .filter(|c| c.is_alphanumeric() || matches!(c, '+' | '/' | '=' | '.'))
                 .collect()
         })
         .collect();
+    let signed = signed.into_iter().filter_map(|span| text.get(span));
+    found.extend(signed.map(str::to_owned));
     found.sort_unstable();
     found
 }

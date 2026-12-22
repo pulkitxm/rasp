@@ -67,6 +67,14 @@ fn ordinary_files_are_not_kept() {
         ("a.nix", &format!("{{\n  sha256 = \"{HEX}\";\n}}\n")),
         ("notes.txt", "Subject: lunch\nNo mail.\n"),
         ("src/manifest.rs", "fn a() {}\n"),
+        ("src/payment.received.ts", "let a;\n"),
+        ("/fixtures/elsewhere/a.py", "a = 1\n"),
+        ("a.py", &format!("a = {{\n    'md5': '{HEX}',\n}}\n")),
+        (
+            "requirements.in",
+            &format!("a==1 \\\n    --hash=sha256:{HEX}\n"),
+        ),
+        ("a.py", &format!("# commit hash: {HEX}\na = 1\n")),
     ] {
         assert_eq!(by_itself(rel, text), None, "{rel}");
     }
@@ -144,10 +152,17 @@ fn a_file_named_beside_it_is_kept() {
     let listed = write("sub/a.txt", "a");
     let signed = write("b.txt", "b");
     let free = write("c.txt", "c");
-    drop(write("SHA256SUMS", &format!("{HEX}  ./sub/a.txt\n")));
+    let spaced = write("sub/a (1) b.txt", "a");
+    let tagged = write("d e.txt", "a");
+    drop(write(
+        "SHA256SUMS",
+        &format!("{HEX}  ./sub/a.txt\r\n{HEX} *sub\\a (1) b.txt\nSHA256 (d e.txt) = {HEX}\n"),
+    ));
     drop(write("b.txt.asc", "x"));
     let kept = |path: &Path| whole(path, "a.txt", "a");
     assert_eq!(kept(&listed), Some(Keep::Listed));
+    assert_eq!(kept(&spaced), Some(Keep::Listed));
+    assert_eq!(kept(&tagged), Some(Keep::Listed));
     assert_eq!(kept(&signed), Some(Keep::Signed));
     assert_eq!(kept(&free), None);
 }
@@ -184,9 +199,27 @@ fn encoded_text_is_found_and_words_are_not() {
     }
     assert!(sealed("a: ENC[AES256_GCM,data:teh,type:str]", "teh"));
     assert!(sealed(
-        "k: |\n  -----BEGIN X KEY-----\n  teh\n  -----END X KEY-----\n",
+        &format!("k: |\n  -----BEGIN X KEY-----\n  {BASE64}\n  teh\n  -----END X KEY-----\n"),
         "teh"
     ));
+    assert!(sealed(
+        &format!(
+            "\"-----BEGIN X-----\\n\" +\n  \"{BASE64}\\n\" +\n  \"teh=\\n\" +\n  \"-----END X-----\""
+        ),
+        "teh="
+    ));
+    for text in [
+        "a = \"-----BEGIN X KEY-----\"\nteh = 1\nb = \"-----END X KEY-----\"\n",
+        "-----BEGIN X KEY-----\nteh\n-----END X KEY-----\n",
+        "`-----BEGIN X-----` comes before teh word that ends in `-----END X-----`.\n",
+    ] {
+        assert!(!sealed(text, "teh"), "{text}");
+    }
+    let message = format!(
+        "-----BEGIN PGP SIGNED MESSAGE-----\nHash: X\n\nteh\n-----BEGIN PGP SIGNATURE-----\n\n{BASE64}\n-----END PGP SIGNATURE-----\n"
+    );
+    assert!(!sealed(&message, "teh"));
+    assert!(opaque(&message, "teh"));
     assert!(sealed(
         "a: !vault |\n  $ANSIBLE_VAULT;1.1;AES256\n  61626364\n  6162\nb: 1\n",
         "61626364"
@@ -206,10 +239,10 @@ fn encoded_text_is_found_and_words_are_not() {
 fn a_fix_that_changes_sealed_text_is_noticed() {
     let key = "-----BEGIN X KEY-----";
     let end = "-----END X KEY-----";
-    let before = format!("k: |\n    {key}\n    abc\n    {end}\n");
+    let before = format!("k: |\n    {key}\n    {BASE64}abc\n    {end}\n");
     assert!(!damaged(
         &before,
-        &format!("k: |\n  {key}\n  abc\n  {end}\n")
+        &format!("k: |\n  {key}\n  {BASE64}abc\n  {end}\n")
     ));
     assert!(damaged(
         &before,
@@ -264,6 +297,9 @@ fn blanks_that_are_part_of_a_value_are_kept() {
         ("a.lua", "x = [[a~\n]]\n"),
         ("a.clj", "(def a \"b~\nc\")\n"),
         ("a.html", "<pre>\na~\n</pre>\n"),
+        ("a.vue", "<template>\n<pre>\na~\n</pre>\n</template>\n"),
+        ("a.svelte", "<pre>\na~\n</pre>\n"),
+        ("a.astro", "<pre>\na~\n</pre>\n"),
         ("a.xml", "<?xml version=\"1.0\"?>\n<a>b~\n</a>\n"),
         ("nginx.conf.j2", "a {{ b }}~\n"),
         ("a.unknown", "a~\n"),

@@ -1006,9 +1006,15 @@ fn cleanup(top: &Path, sources: &[Source], out: &mut impl std::io::Write) -> Res
         return Ok(());
     }
     let path = top.join("package.json");
-    let Some(mut package) = package_json(top)? else {
+    if !path.exists() {
         return Ok(());
-    };
+    }
+    let bytes = std::fs::read(&path)?;
+    let text = crate::engine::text_of(&bytes)?;
+    if crate::keep::leaves_alone(&path, text, crate::keep::Change::Content) {
+        return Ok(());
+    }
+    let mut package: Json = serde_json::from_str(text).context("invalid package.json")?;
     if let Some(map) = package.as_object_mut() {
         for key in package_keys {
             if map.shift_remove(key).is_some() {
@@ -1022,7 +1028,6 @@ fn cleanup(top: &Path, sources: &[Source], out: &mut impl std::io::Write) -> Res
             writeln!(out, "removed the husky `prepare` script from package.json")?;
         }
     }
-    let bytes = std::fs::read(&path)?;
     crate::engine::rewrite(&path, &bytes, &serde_json::to_string_pretty(&package)?)?;
     Ok(())
 }

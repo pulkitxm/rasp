@@ -440,19 +440,20 @@ pub(crate) fn fix(_root: &Path, files: &[PathBuf]) -> Result<usize> {
         .iter()
         .zip(format_all(&sources)?)
         .filter_map(|((file, text), result)| {
-            Some((*file, result.ok().filter(|formatted| formatted != text)?))
+            Some((
+                *file,
+                *text,
+                result.ok().filter(|formatted| formatted != text)?,
+            ))
         })
         .collect();
     let written: Vec<_> = changed
         .iter()
-        .map(|(file, text)| (*file, text.as_str()))
+        .map(|(file, _, text)| (*file, text.as_str()))
         .collect();
     let mut fixed = 0;
-    for ((file, text), again) in written.iter().zip(format_all(&written)?) {
-        let read = sources.iter().find(|(source, _)| source == file);
-        if again.is_ok()
-            && let Some((_, read)) = read
-        {
+    for ((file, read, text), again) in changed.iter().zip(format_all(&written)?) {
+        if again.is_ok() {
             crate::engine::overwrite(file, read, text)
                 .map_err(|error| crate::engine::Unsaved::new(file, error))?;
             fixed += 1;

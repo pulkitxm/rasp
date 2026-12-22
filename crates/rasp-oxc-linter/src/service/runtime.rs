@@ -428,7 +428,7 @@ pub trait RuntimeFileSystem {
 
 pub struct OsFileSystem;
 
-pub(crate) fn may_fix(path: &Path, source_text: &str, messages: &[Message]) -> bool {
+pub fn may_fix(path: &Path, source_text: &str, messages: &[Message]) -> bool {
     messages.iter().any(|message| !message.fixes.is_empty())
         && !rasp_write::is_kept(path, source_text, rasp_write::Change::Content)
 }

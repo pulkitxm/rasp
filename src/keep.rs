@@ -4,9 +4,12 @@ mod spans;
 
 use std::cell::LazyCell;
 use std::collections::BTreeSet;
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex, OnceLock, PoisonError};
 
+use anyhow::{Result, bail};
 use regex::Regex;
 
 use crate::diagnostic::Finding;
@@ -38,50 +41,46 @@ pub(crate) enum Keep {
 }
 
 impl Keep {
-    pub(crate) const fn why(self) -> &'static str {
+    const fn names(self) -> (&'static str, &'static str) {
         match self {
-            Self::Encrypted => "encrypted",
-            Self::Signed => "signed",
-            Self::Listed => "listed in a checksum file",
-            Self::Hashed => "holding a hash of their own content",
-            Self::Checksums => "checksum files",
-            Self::Pointer => "Git LFS pointers",
-            Self::Key => "keys or certificates",
-            Self::Credentials => "credentials",
-            Self::Lock => "lockfiles",
-            Self::Migration => "database migrations, which are compared by checksum",
-            Self::Patch => "patches",
-            Self::Recorded => "recorded output",
-            Self::Mail => "mail messages",
-            Self::Generated => "generated",
-            Self::Licence => "licence texts",
-            Self::TestData => "test data",
+            Self::Encrypted => ("encrypted", "an encrypted file"),
+            Self::Signed => ("signed", "a signed file"),
+            Self::Listed => (
+                "listed in a checksum file",
+                "a file listed in a checksum file",
+            ),
+            Self::Hashed => (
+                "holding a hash of their own content",
+                "a file that holds a hash of its own content",
+            ),
+            Self::Checksums => ("checksum files", "a checksum file"),
+            Self::Pointer => ("Git LFS pointers", "a Git LFS pointer"),
+            Self::Key => ("keys or certificates", "a key or certificate"),
+            Self::Credentials => ("credentials", "a file with credentials"),
+            Self::Lock => ("lockfiles", "a lockfile"),
+            Self::Migration => (
+                "database migrations, which are compared by checksum",
+                "a database migration, which is compared by checksum",
+            ),
+            Self::Patch => ("patches", "a patch"),
+            Self::Recorded => ("recorded output", "recorded output"),
+            Self::Mail => ("mail messages", "a mail message"),
+            Self::Generated => ("generated", "a generated file"),
+            Self::Licence => ("licence texts", "a licence text"),
+            Self::TestData => ("test data", "test data"),
         }
+    }
+
+    pub(crate) const fn why(self) -> &'static str {
+        self.names().0
     }
 
     pub(crate) const fn allows_layout(self) -> bool {
         matches!(self, Self::Generated | Self::Licence | Self::TestData)
     }
 
-    const fn one(self) -> &'static str {
-        match self {
-            Self::Encrypted => "an encrypted file",
-            Self::Signed => "a signed file",
-            Self::Listed => "a file listed in a checksum file",
-            Self::Hashed => "a file that holds a hash of its own content",
-            Self::Checksums => "a checksum file",
-            Self::Pointer => "a Git LFS pointer",
-            Self::Key => "a key or certificate",
-            Self::Credentials => "a file with credentials",
-            Self::Lock => "a lockfile",
-            Self::Migration => "a database migration, which is compared by checksum",
-            Self::Patch => "a patch",
-            Self::Recorded => "recorded output",
-            Self::Mail => "a mail message",
-            Self::Generated => "a generated file",
-            Self::Licence => "a licence text",
-            Self::TestData => "test data",
-        }
+    pub(crate) const fn one(self) -> &'static str {
+        self.names().1
     }
 
     pub(crate) fn note(self) -> String {
@@ -90,6 +89,7 @@ impl Keep {
 }
 
 pub(crate) const VALUE: &str = "not fixed: part of a value";
+pub(crate) const UNKNOWN: &str = "not fixed: rasp does not know this format";
 pub(crate) const OPAQUE: &str = "not fixed: encoded text";
 
 pub(crate) fn by_itself(rel: &str, text: &str) -> Option<Keep> {
@@ -99,10 +99,10 @@ pub(crate) fn by_itself(rel: &str, text: &str) -> Option<Keep> {
 }
 
 pub(crate) fn whole(path: &Path, rel: &str, text: &str) -> Option<Keep> {
-    by_itself(rel, text)
-        .filter(|keep| !keep.allows_layout())
-        .or_else(|| beside(path))
-        .or_else(|| by_itself(rel, text))
+    match by_itself(rel, text) {
+        Some(keep) if !keep.allows_layout() => Some(keep),
+        other => beside(path).or(other),
+    }
 }
 
 pub(crate) fn guard(rel: &str, text: &str, found: &mut [&mut Finding]) {
@@ -123,6 +123,7 @@ pub(crate) fn guard(rel: &str, text: &str, found: &mut [&mut Finding]) {
 }
 
 static ROOT: OnceLock<PathBuf> = OnceLock::new();
+static HUSHED: AtomicBool = AtomicBool::new(false);
 static LEFT: Mutex<BTreeSet<(Keep, String)>> = Mutex::new(BTreeSet::new());
 
 pub(crate) fn start(root: &Path) {
@@ -130,23 +131,59 @@ pub(crate) fn start(root: &Path) {
     rasp_write::keep_with(leaves_alone);
 }
 
-pub(crate) fn leaves_alone(path: &Path, text: &str, change: Change) -> bool {
-    let Ok(path) = std::path::absolute(path) else {
-        return false;
-    };
+pub(crate) fn hush() {
+    HUSHED.store(true, Ordering::Relaxed);
+}
+
+pub(crate) fn forget() {
+    listed::forget();
+    drop(take_notes());
+}
+
+fn found(path: &Path, text: &str, change: Change) -> Option<(Keep, String)> {
+    let path = std::path::absolute(path).ok()?;
     let rel = ROOT.get().map_or_else(
         || crate::skipped::shown(&path),
         |root| relative(root, &path),
     );
-    let keep =
-        whole(&path, &rel, text).filter(|keep| change == Change::Content || !keep.allows_layout());
-    if let Some(keep) = keep {
-        _ = LEFT
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert((keep, rel));
+    whole(&path, &rel, text)
+        .filter(|keep| change == Change::Content || !keep.allows_layout())
+        .map(|keep| (keep, rel))
+}
+
+pub(crate) fn of(path: &Path, text: &str, change: Change) -> Option<Keep> {
+    found(path, text, change).map(|(keep, _)| keep)
+}
+
+pub(crate) fn leaves_alone(path: &Path, text: &str, change: Change) -> bool {
+    let Some(kept) = found(path, text, change) else {
+        return false;
+    };
+    _ = LEFT
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(kept);
+    true
+}
+
+pub(crate) fn refuse(path: &Path, bytes: &[u8]) -> Result<()> {
+    match of(path, &String::from_utf8_lossy(bytes), Change::Layout) {
+        Some(keep) => bail!(
+            "{} is {}, so nothing was changed",
+            path.display(),
+            keep.one()
+        ),
+        None => Ok(()),
     }
-    keep.is_some()
+}
+
+pub(crate) fn say_what_was_left(out: &mut dyn Write) {
+    let notes = take_notes();
+    if !HUSHED.load(Ordering::Relaxed) {
+        for note in notes {
+            drop(writeln!(out, "note: {note}"));
+        }
+    }
 }
 
 pub(crate) fn take_notes() -> Vec<String> {
@@ -259,7 +296,8 @@ fn named(rel: &str) -> Option<Keep> {
         return Some(Keep::Mail);
     }
     if RECORDED_EXTENSIONS.contains(&ext)
-        || matches!(inner, "golden" | "approved" | "received" | "verified")
+        || inner == "golden"
+        || matches!(inner, "approved" | "received" | "verified") && !Lang::detect(rel).is_code()
     {
         return Some(Keep::Recorded);
     }
@@ -299,11 +337,27 @@ fn is_licence(name: &str, ext: &str) -> bool {
                 .strip_suffix(known)
                 .is_some_and(|rest| rest.ends_with(['.', '-', '_']))
     });
-    known && Lang::detect(name) == Lang::Text
-        || known && matches!(ext, "md" | "markdown" | "html" | "htm")
+    known && (Lang::detect(name) == Lang::Text || matches!(ext, "md" | "markdown" | "html" | "htm"))
+}
+
+fn inside_project(rel: &str) -> &str {
+    let path = Path::new(rel);
+    if !path.is_absolute() {
+        return rel;
+    }
+    path.ancestors()
+        .skip(1)
+        .find(|dir| dir.join(".git").exists())
+        .and_then(Path::to_str)
+        .and_then(|dir| rel.strip_prefix(dir))
+        .map_or_else(
+            || rel.rsplit('/').next().unwrap_or(rel),
+            |rel| rel.trim_start_matches('/'),
+        )
 }
 
 fn placed(rel: &str) -> Option<Keep> {
+    let rel = inside_project(rel);
     let (folders, name) = rel.rsplit_once('/')?;
     let folders: Vec<&str> = folders.split('/').collect();
     let within = |names: &[&str]| {
@@ -364,7 +418,7 @@ static SOPS_MAC: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 static OWN_HASH: LazyLock<Option<Regex>> = LazyLock::new(|| {
     Regex::new(
-        r"(?im)^\s*(?://|/?\*|#|--|;|<!--|%|').*(?:SignedSource<<|\b(?:sha-?(?:1|256|512)|md5|checksum|hash|signature|digest)\b\W{1,6}(?:sha\d+[:-])?[0-9a-f]{32,128}\b)",
+        r"(?im)^\s*(?://|/?\*|#|--|;|<!--|%).*(?:SignedSource<<|\b(?:sha-?(?:1|256|512)|md5|checksum|hash|signature|digest)\b\W{1,6}(?:sha\d+[:-])?[0-9a-f]{32,128}\b)",
     )
     .ok()
 });
@@ -419,7 +473,7 @@ fn marked(rel: &str, text: &str) -> Option<Keep> {
         return Some(Keep::Signed);
     }
     let head = head(text);
-    if matches(&OWN_HASH, head) {
+    if holds_own_hash(head, lang, rel) {
         return Some(Keep::Hashed);
     }
     if lang == Lang::Text && !prose && listed::is_checksum_list(text) {
@@ -450,6 +504,23 @@ pub(crate) fn has_prose_extension(rel: &str) -> bool {
             .iter()
             .any(|known| ext.eq_ignore_ascii_case(known))
     })
+}
+
+fn holds_own_hash(head: &str, lang: Lang, rel: &str) -> bool {
+    let dashes = lang == Lang::Sql
+        || Path::new(rel)
+            .extension()
+            .is_some_and(|ext| ext == "lua" || ext == "hs");
+    OWN_HASH
+        .iter()
+        .flat_map(|re| re.find_iter(head))
+        .any(|found| {
+            let line = found.as_str().trim_start().to_ascii_lowercase();
+            let about_git = ["commit", "revision", "upstream", "git"]
+                .iter()
+                .any(|word| line.contains(word));
+            !about_git && (dashes || !line.starts_with("--"))
+        })
 }
 
 fn head(text: &str) -> &str {

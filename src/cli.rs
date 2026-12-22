@@ -774,6 +774,7 @@ fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<Ex
     drop(err);
     let mut out = std::io::BufWriter::new(std::io::stdout().lock());
     if args.quiet {
+        crate::keep::hush();
         output::render_quiet(&mut out, format, &outcome, &scope.root.to_string_lossy())?;
     } else {
         output::render(&mut out, format, &outcome, &scope.root.to_string_lossy())?;
@@ -1888,6 +1889,15 @@ fn lint_with(
         .rest
         .iter()
         .any(|arg| arg == "-q" || arg == "--quiet" || arg == "--silent");
+    if quiet
+        || setup
+            .extras
+            .rest
+            .iter()
+            .any(|arg| arg == "-qq" || arg == "-s")
+    {
+        crate::keep::hush();
+    }
     let linted = (!quiet
         && std::io::stderr().is_terminal()
         && matches!(
@@ -2101,6 +2111,9 @@ fn web_flags(raw: Vec<OsString>) -> Result<(WebFlags, Vec<OsString>)> {
                 rest.push(arg);
             }
         }
+    }
+    if flags.level() < LogLevel::Warn {
+        crate::keep::hush();
     }
     Ok((flags, rest))
 }

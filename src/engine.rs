@@ -766,7 +766,10 @@ pub(crate) fn like(read: &str, updated: &str) -> String {
         "\n"
     };
     let unix = updated.replace("\r\n", "\n");
-    let body = unix.trim_end_matches('\n').replace('\n', newline);
+    let body = unix
+        .strip_suffix('\n')
+        .unwrap_or(&unix)
+        .replace('\n', newline);
     let end = if read.ends_with('\n') { newline } else { "" };
     format!("{mark}{body}{end}")
 }
@@ -1053,6 +1056,20 @@ pub(crate) fn to_diagnostics(
     diagnostics
 }
 
+fn end_like_the_rest(found: &mut [(String, Severity, Finding)]) {
+    let fixes_carriage_returns = found
+        .iter()
+        .any(|(rule, _, finding)| rule == "no-crlf" && finding.fix.is_some());
+    if fixes_carriage_returns {
+        let ends = found
+            .iter_mut()
+            .filter(|(rule, _, _)| rule == "final-newline");
+        for fix in ends.filter_map(|(_, _, finding)| finding.fix.as_mut()) {
+            "\n".clone_into(&mut fix.replacement);
+        }
+    }
+}
+
 impl FilePlan<'_> {
     fn analyze(&self, rel: &str, text: &str, lang: Lang) -> Vec<(String, Severity, Finding)> {
         let ctx = FileCtx {
@@ -1127,6 +1144,7 @@ impl FilePlan<'_> {
                 out.push((format!("custom/{}", custom.id), level, finding));
             }
         }
+        end_like_the_rest(&mut out);
         let mut findings: Vec<&mut Finding> = out.iter_mut().map(|(_, _, f)| f).collect();
         crate::keep::guard(rel, text, &mut findings);
         out
@@ -1139,10 +1157,10 @@ pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String
     }
     let text = std::fs::read_to_string(path).ok()?;
     let found = plan.for_file(rel).analyze(rel, &text, Lang::detect(rel));
-    let edits = fixes(&text, &found);
-    if edits.is_empty() || crate::keep::beside(path).is_some() {
+    if found.is_empty() || crate::keep::leaves_alone(path, &text, crate::keep::Change::Content) {
         return None;
     }
+    let edits = fixes(&text, &found);
     let updated = apply_fixes(&text, edits)?;
     Some((text, updated))
 }

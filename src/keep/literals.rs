@@ -31,6 +31,10 @@ const fn raw(open: &'static str, close: &'static str) -> Quote {
 }
 
 #[derive(Debug, Clone, Copy, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent per-language syntax switches"
+)]
 struct Grammar {
     line_comments: &'static [&'static str],
     block_comments: &'static [(&'static str, &'static str)],
@@ -215,9 +219,9 @@ fn other(ext: &str) -> Option<Grammar> {
             ..PYTHON
         },
         "clj" | "cljs" | "cljc" | "edn" | "el" | "lisp" | "cl" | "scm" | "ss" | "rkt" => LISP,
-        "r" | "pl" | "pm" | "t" | "tcl" | "cgi" => RUBY,
+        "r" | "pl" | "pm" | "t" | "tcl" | "cgi" | "gemspec" | "podspec" | "ru" | "thor"
+        | "jbuilder" | "rbw" => RUBY,
         "awk" | "jq" | "bats" | "ksh" | "csh" | "tcsh" => SHELL,
-        "gemspec" | "podspec" | "ru" | "thor" | "jbuilder" | "rbw" => RUBY,
         "ml" | "mli" | "hs" => Grammar {
             line_comments: &[],
             block_comments: &[("(*", "*)"), ("{-", "-}")],
@@ -533,7 +537,11 @@ impl Literals {
         } else if let Some(grammar) = grammar(lang, ext) {
             (ranges, lost) = scan(text, grammar);
         }
-        if matches!(rule, Rule::Markup | Rule::Xml) {
+        let has_markup = matches!(
+            lang,
+            Lang::Vue | Lang::Svelte | Lang::Astro | Lang::Markdown
+        );
+        if has_markup || matches!(rule, Rule::Markup | Rule::Xml) {
             ranges.extend(kept_elements(text));
         }
         if matches!(lang, Lang::Ruby) || matches!(ext, "pl" | "pm" | "t") {
@@ -543,6 +551,14 @@ impl Literals {
             ranges: merged(ranges),
             lost,
             rule,
+        }
+    }
+
+    pub(crate) fn reason(&self) -> &'static str {
+        if self.rule == Rule::Never {
+            super::UNKNOWN
+        } else {
+            super::VALUE
         }
     }
 
@@ -565,11 +581,10 @@ impl Literals {
         }
         let blank = line.trim().is_empty();
         match self.rule {
-            Rule::Known => false,
+            Rule::Known | Rule::Markup => false,
             Rule::Never => true,
             Rule::AfterAssignment => !blank && !line.trim_start().starts_with(['#', '!', ';']),
             Rule::ZigLines => line.trim_start().starts_with("\\\\"),
-            Rule::Markup => false,
             Rule::Xml => {
                 let before = text.get(..line_start).unwrap_or("").trim_end();
                 let after = text.get(at..).unwrap_or("").trim_start();

@@ -5,7 +5,7 @@ const HEX: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00
 
 fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
     for (name, text) in files {
         let path = dir.path().join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -160,7 +160,7 @@ fn encoded_values_inside_a_file_are_kept_and_the_rest_is_fixed() {
     let teh = ["t", "eh"].concat();
     let random = format!("Zk3qX/{teh}/9aB+x1Yc7QvR2mN8wKp4");
     let before = format!(
-        "# {word}\nkey: |\n  -----BEGIN X KEY-----\n  {teh}  \n  -----END X KEY-----\nvault: !vault |\n  $ANSIBLE_VAULT;1.1;AES256\n  6162\ntoken: {random}\nother: 1  \n"
+        "# {word}\nkey: |\n  -----BEGIN X KEY-----\n  MIIBOgIBAAJBAKj34GkxFhD90vcNLYLInFEX6Ppy1tPf9Cnzj4p4WGeKLs1Pt8Qu\n  {teh}  \n  -----END X KEY-----\nvault: !vault |\n  $ANSIBLE_VAULT;1.1;AES256\n  6162\ntoken: {random}\nother: 1  \n"
     );
     let dir = project(&[("a.yml", &before)]);
     drop(rasp(dir.path(), &["spell", "--fix"]));
@@ -267,4 +267,130 @@ fn deadcode_keeps_the_line_endings_and_the_mark_of_package_json() {
     );
     assert_eq!(after.matches('\n').count(), after.matches("\r\n").count());
     assert!(!after.contains("left-pad"));
+}
+
+#[test]
+fn code_between_the_marks_of_a_key_is_ordinary_code() {
+    let word = misspelled();
+    let script = format!(
+        "const begin = \"-----BEGIN PUBLIC KEY-----\";\n// {word}\nconst n = 1E5\nconst end = \"-----END PUBLIC KEY-----\";\n"
+    );
+    let dir = project(&[("a.js", &script)]);
+    let output = rasp(dir.path(), &["fmt"]);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    assert!(read(dir.path(), "a.js").contains("1e5;"));
+    let output = rasp(dir.path(), &["spell"]);
+    assert!(text(&output).contains(&word), "{}", text(&output));
+}
+
+#[test]
+fn deadcode_leaves_listed_files_alone() {
+    let package = "{\n  \"name\": \"a\",\n  \"main\": \"index.js\",\n  \"dependencies\": {\n    \"left-pad\": \"1.0.0\"\n  }\n}\n";
+    let sums = format!("{HEX}  package.json\n{HEX}  my unused.js\n");
+    let dir = project(&[
+        ("package.json", package),
+        ("index.js", "console.log(1);\n"),
+        ("my unused.js", "export const a = 1;\n"),
+        ("other.js", "export const a = 1;\n"),
+        ("SHA256SUMS", &sums),
+    ]);
+    let output = rasp(dir.path(), &["deadcode", "--fix", "--allow-remove-files"]);
+    let said = text(&output);
+    assert_eq!(read(dir.path(), "package.json"), package, "{said}");
+    assert!(dir.path().join("my unused.js").exists(), "{said}");
+    assert!(!dir.path().join("other.js").exists(), "{said}");
+    assert!(said.contains("listed in a checksum file"), "{said}");
+}
+
+#[test]
+fn i18n_refuses_a_listed_catalog_before_it_writes() {
+    let component = "export function A() {\n  return <h1>Welcome back</h1>;\n}\n";
+    let sums = format!("{HEX}  messages/en.json\n");
+    let dir = project(&[
+        ("messages/en.json", "{}\n"),
+        ("src/A.tsx", component),
+        ("SHA256SUMS", &sums),
+    ]);
+    let arguments = [
+        "i18n",
+        "extract",
+        "--write",
+        "--catalog",
+        "messages/en.json",
+    ];
+    let output = rasp(dir.path(), &arguments);
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output));
+    assert_eq!(read(dir.path(), "src/A.tsx"), component);
+    assert_eq!(read(dir.path(), "messages/en.json"), "{}\n");
+}
+
+#[test]
+fn a_clean_project_gets_no_note() {
+    let dir = project(&[
+        ("tests/fixtures/a.py", "a = 1\n"),
+        ("tests/fixtures/a.js", "export const a = 1;\n"),
+        ("tests/golden/a.json", "{ \"a\": 1 }\n"),
+    ]);
+    for arguments in [&["lint", "--fix"][..], &["fmt"], &["check", "--fix"]] {
+        let output = rasp(dir.path(), arguments);
+        assert!(!text(&output).contains("not changed"), "{}", text(&output));
+    }
+}
+
+#[test]
+fn the_note_follows_the_log_level() {
+    let sums = format!("{HEX}  a.json\n");
+    let dir = project(&[("a.json", "{\"a\":   1}"), ("SHA256SUMS", &sums)]);
+    for (arguments, says) in [
+        (&["fmt"][..], true),
+        (&["fmt", "--check"], true),
+        (&["fmt", "-q"], false),
+        (&["fmt", "--log-level", "silent"], false),
+        (&["fmt", "--log-level", "error"], false),
+    ] {
+        let output = rasp(dir.path(), arguments);
+        let said = text(&output);
+        assert_eq!(said.contains("not changed"), says, "{arguments:?} {said}");
+    }
+}
+
+#[test]
+fn the_server_sees_a_checksum_file_that_appears() {
+    use std::io::{BufRead, BufReader, Write};
+
+    let dir = project(&[("first.txt", "a  \n"), ("a.txt", "a  \n")]);
+    let mut server = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("mcp")
+        .current_dir(dir.path())
+        .env("RASP_NO_CACHE", "1")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = server.stdin.take().unwrap();
+    let mut lines = BufReader::new(server.stdout.take().unwrap()).lines();
+    let mut ask = |request: &str| {
+        writeln!(input, "{request}").unwrap();
+        lines.next().unwrap().unwrap()
+    };
+    drop(ask(
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}"#,
+    ));
+    let mut fix = |name: &str| {
+        ask(&format!(
+            r#"{{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{{"name":"fix","arguments":{{"paths":["{name}"]}}}}}}"#
+        ))
+    };
+    drop(fix("first.txt"));
+    std::fs::write(dir.path().join("SHA256SUMS"), format!("{HEX}  a.txt\n")).unwrap();
+    let answer = fix("a.txt");
+    server.kill().unwrap();
+    drop(server.wait());
+    assert_eq!(read(dir.path(), "first.txt"), "a\n");
+    assert_eq!(read(dir.path(), "a.txt"), "a  \n");
+    assert!(answer.contains("left_alone"), "{answer}");
+    assert!(
+        answer.contains("listed in a checksum file: a.txt"),
+        "{answer}"
+    );
 }

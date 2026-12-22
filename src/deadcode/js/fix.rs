@@ -119,6 +119,9 @@ impl Plan {
                     .with_context(|| format!("cannot read {}", path.display()))?;
                 let source = crate::engine::text_of(&bytes)
                     .with_context(|| format!("{} is not UTF-8", path.display()))?;
+                if crate::keep::leaves_alone(path, source, crate::keep::Change::Content) {
+                    continue;
+                }
                 let mut value: serde_json::Value = serde_json::from_str(source)?;
                 for (section, name) in removals {
                     if let Some(map) = value
@@ -151,7 +154,11 @@ impl Plan {
         }
         if remove_files && wants("files") {
             for file in &self.files {
-                if std::fs::remove_file(file).is_ok() {
+                let bytes = std::fs::read(file).unwrap_or_default();
+                let text = String::from_utf8_lossy(&bytes);
+                if !crate::keep::leaves_alone(file, &text, crate::keep::Change::Content)
+                    && std::fs::remove_file(file).is_ok()
+                {
                     applied.files += 1;
                 }
             }

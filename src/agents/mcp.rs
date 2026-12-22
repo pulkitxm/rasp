@@ -148,9 +148,10 @@ fn tools() -> Value {
                             "required": ["path", "diff"]
                         }
                     },
-                    "omitted": { "type": "integer", "description": "Files left out of `files`" }
+                    "omitted": { "type": "integer", "description": "Files left out of `files`" },
+                    "left_alone": { "type": "array", "items": { "type": "string" }, "description": "Files a fix may not touch, such as signed or generated files, with the reason" }
                 },
-                "required": ["dry_run", "files", "omitted"]
+                "required": ["dry_run", "files", "omitted", "left_alone"]
             },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
         },
@@ -441,6 +442,8 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let (root, config) = project()?;
     let paths = path_args(args, &root)?;
     let dry_run = bool_arg(args, "dry_run")?;
+    crate::keep::start(&root);
+    crate::keep::forget();
     let plan = Plan::new(&config, &[]).map_err(|e| fail(&e))?;
     let files = engine::collect_files(&root, &paths, &config).map_err(|e| fail(&e))?;
     let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
@@ -467,7 +470,9 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
         changed.push(json!({ "path": rel, "diff": diff }));
     }
     let (changed, omitted) = limited(changed);
-    Ok(json!({ "dry_run": dry_run, "files": changed, "omitted": omitted }))
+    Ok(
+        json!({ "dry_run": dry_run, "files": changed, "omitted": omitted, "left_alone": crate::keep::take_notes() }),
+    )
 }
 
 fn tool_explain(args: &Value) -> ToolResult {

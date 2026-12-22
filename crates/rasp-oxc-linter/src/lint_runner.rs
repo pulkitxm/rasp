@@ -85,7 +85,7 @@ impl DirectivesStore {
             let source_text = std::fs::read_to_string(path.as_path()).unwrap_or_default();
             if fix_kind.is_some()
                 && directives.matches_source(&source_text)
-                && !rasp_write::is_kept(&path, &source_text, rasp_write::Change::Content)
+                && !rasp_write::is_kept(path, &source_text, rasp_write::Change::Content)
             {
                 messages = create_unused_directives_messages(
                     directives,

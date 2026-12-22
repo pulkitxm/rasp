@@ -50,7 +50,7 @@ static LIST_NAME: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 
 static DIGEST: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"(?:^|[^0-9A-Za-z])(?:[0-9a-f]{128}|[0-9a-f]{96}|[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32}|[0-9A-F]{128}|[0-9A-F]{64}|[0-9A-F]{40}|[0-9A-F]{32}|h1:[0-9A-Za-z+/]{43}=)(?:$|[^0-9A-Za-z])").ok()
+    Regex::new("(?:^|[^0-9A-Za-z])(?:[0-9a-f]{128}|[0-9a-f]{96}|[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32}|[0-9A-F]{128}|[0-9A-F]{64}|[0-9A-F]{40}|[0-9A-F]{32}|h1:[0-9A-Za-z+/]{43}=)(?:$|[^0-9A-Za-z])").ok()
 });
 
 pub(super) fn is_list(name: &str) -> bool {
@@ -104,6 +104,11 @@ fn list(path: &Path) -> Option<HashSet<String>> {
     let mut names = HashSet::new();
     let breaks =
         |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '(' | ')' | ',' | '=' | '*' | ':');
+    names.extend(
+        text.lines()
+            .filter_map(named_on)
+            .map(|name| name.replace('\\', "/")),
+    );
     for word in text.split(breaks) {
         let word = word.trim_start_matches("./");
         if !word.is_empty() {
@@ -111,6 +116,27 @@ fn list(path: &Path) -> Option<HashSet<String>> {
         }
     }
     Some(names)
+}
+
+fn named_on(line: &str) -> Option<&str> {
+    let bsd = line
+        .split_once(" (")
+        .and_then(|(_, rest)| rest.rsplit_once(") = "))
+        .map(|(name, _)| name);
+    let name = bsd.or_else(|| {
+        let (digest, name) = line.split_once([' ', '\t'])?;
+        let digest = digest.trim_start_matches('\\');
+        let hex = digest.len() >= 32 && digest.bytes().all(|byte| byte.is_ascii_hexdigit());
+        hex.then(|| name.trim_start().trim_start_matches('*'))
+    })?;
+    Some(name.trim_end().trim_start_matches("./"))
+}
+
+pub(super) fn forget() {
+    FOLDERS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear();
 }
 
 fn folder(dir: &Path) -> Listed {
@@ -147,10 +173,10 @@ pub(crate) fn beside(path: &Path) -> Option<Keep> {
     let name = path.file_name()?.to_str()?;
     let own = folder(path.parent()?);
     let has = |ext: &&str| own.names.contains(&format!("{name}.{ext}"));
-    if SIGNATURES.iter().any(|ext| has(ext)) {
+    if SIGNATURES.iter().any(&has) {
         return Some(Keep::Signed);
     }
-    if DIGESTS.iter().any(|ext| has(ext)) {
+    if DIGESTS.iter().any(has) {
         return Some(Keep::Listed);
     }
     let inside = path

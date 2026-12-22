@@ -299,6 +299,9 @@ pub(crate) fn fix(findings: &[Finding], cwd: &Path) -> Result<usize> {
         let path = cwd.join(file);
         let bytes = std::fs::read(&path)?;
         let text = crate::engine::text_of(&bytes)?;
+        if crate::keep::leaves_alone(&path, text, crate::keep::Change::Content) {
+            continue;
+        }
         let mut doc: toml_edit::DocumentMut = text.parse()?;
         for finding in list {
             let section = finding

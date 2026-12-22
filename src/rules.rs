@@ -860,7 +860,7 @@ pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
                     "trailing whitespace",
                 );
                 out.push(if literals.keeps_blank(ctx.text, start + kept.len()) {
-                    finding.without_fix(keep::VALUE)
+                    finding.without_fix(literals.reason())
                 } else {
                     finding.with_fix("")
                 });
@@ -928,10 +928,11 @@ pub(crate) fn final_newline(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
             chomping().is_some_and(|chomping| chomping != "-"),
         )
     };
-    let is_value =
-        is_value || (ctx.lang != Lang::Yaml && Literals::find(ctx.path, text).keeps_end(text));
+    let literals = Literals::find(ctx.path, text);
     out.push(if is_value {
         finding.without_fix(keep::VALUE)
+    } else if ctx.lang != Lang::Yaml && literals.keeps_end(text) {
+        finding.without_fix(literals.reason())
     } else {
         finding.with_fix(replacement)
     });
@@ -942,14 +943,16 @@ pub(crate) fn no_crlf(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         return;
     }
     let kept = LazyCell::new(|| {
-        Literals::find(ctx.path, ctx.text).keeps_carriage_returns(ctx.path, ctx.text)
+        let literals = Literals::find(ctx.path, ctx.text);
+        literals
+            .keeps_carriage_returns(ctx.path, ctx.text)
+            .then(|| literals.reason())
     });
     for at in memchr::memmem::find_iter(ctx.text.as_bytes(), b"\r\n") {
         let finding = Finding::new(at, at + 2, "CRLF line ending");
-        out.push(if *kept {
-            finding.without_fix(keep::VALUE)
-        } else {
-            finding.with_fix("\n")
+        out.push(match *kept {
+            Some(reason) => finding.without_fix(reason),
+            None => finding.with_fix("\n"),
         });
     }
 }

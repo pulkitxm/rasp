@@ -230,31 +230,33 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
     let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
     let packages: BTreeSet<PathBuf> = files.iter().filter_map(|file| package(file)).collect();
     let others = others(&packages, &files);
-    for package in packages {
-        let output = run(
-            &["fix", "--apply"],
-            None,
-            &package,
-            crate::child::Limits::per_file(files.len()),
-        )?;
-        if !output.status.success() {
-            bail!(
-                "dart fix failed in {}: {}",
-                package.display(),
-                super::reason(&output)
-            );
-        }
-    }
+    let done = packages
+        .iter()
+        .try_for_each(|package| apply(package, files.len()));
     for (file, old) in others {
         if std::fs::read(&file).is_ok_and(|now| now != old) {
             crate::write::replace(&file, old)?;
         }
     }
+    done?;
     Ok(files
         .iter()
         .zip(before)
         .filter(|(file, old)| std::fs::read(file).ok() != *old)
         .count())
+}
+
+fn apply(package: &Path, files: usize) -> Result<()> {
+    let limits = crate::child::Limits::per_file(files);
+    let output = run(&["fix", "--apply"], None, package, limits)?;
+    if !output.status.success() {
+        bail!(
+            "dart fix failed in {}: {}",
+            package.display(),
+            super::reason(&output)
+        );
+    }
+    Ok(())
 }
 
 fn others(packages: &BTreeSet<PathBuf>, files: &[PathBuf]) -> Vec<(PathBuf, Vec<u8>)> {

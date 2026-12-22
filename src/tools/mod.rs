@@ -834,11 +834,37 @@ fn fixable(files: &[PathBuf]) -> Vec<PathBuf> {
             engine::read_bytes(file)
                 .and_then(engine::decode)
                 .is_none_or(|text| {
-                    !crate::keep::leaves_alone(file, &text, crate::keep::Change::Content)
+                    crate::keep::of(file, &text, crate::keep::Change::Content).is_none()
                 })
         })
         .cloned()
         .collect()
+}
+
+fn keep_found(root: &Path, found: &mut [Found], fix: bool) {
+    use crate::keep::{Change, leaves_alone, of};
+
+    let mut known: HashMap<String, Option<crate::keep::Keep>> = HashMap::new();
+    for item in found {
+        if item.fixes.is_empty() && !fix {
+            continue;
+        }
+        let keep = *known.entry(item.path.clone()).or_insert_with(|| {
+            let path = root.join(&item.path);
+            let text = engine::read_bytes(&path).and_then(engine::decode)?;
+            let keep = of(&path, &text, Change::Content);
+            if fix && keep.is_some() {
+                _ = leaves_alone(&path, &text, Change::Content);
+            }
+            keep
+        });
+        if let Some(keep) = keep
+            && !item.fixes.is_empty()
+        {
+            item.fixes.clear();
+            item.message = format!("{} ({})", item.message, keep.note());
+        }
+    }
 }
 
 fn digests(files: &[PathBuf]) -> HashMap<PathBuf, u128> {
@@ -946,11 +972,13 @@ pub(crate) fn lint(
     let mut failures = Vec::new();
     let before = digests(&fixable);
     let mut found = collect(root, config, files, options, jobs, &mut failures);
+    keep_found(root, &mut found, fix);
     if fix {
         write_fixes(root, &mut found, &before, &mut outcome)?;
         if outcome.files_fixed > 0 {
             failures.clear();
             found = collect(root, config, files, options, jobs, &mut failures);
+            keep_found(root, &mut found, fix);
         }
     }
     for (linter, error) in unfixed {

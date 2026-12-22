@@ -18,8 +18,15 @@ const guide: CommandGuide = {
         "Some files are never read: lockfiles (`package-lock.json`, `Cargo.lock`, `go.sum` and the like), minified files (`*.min.*`), source maps, snapshots, encrypted files (`.enc`, `.encrypted`, `.gpg`, `.pgp`, `.age`), binary formats by extension, files with a NUL byte in the first 8 KiB and files that are not valid UTF-8.",
         { h3: "Running the rules" },
         "Each file is read once, matched to a language by its name, and every enabled rule runs on it. Some rules only apply to some files: `json-syntax` to JSON, `toml-syntax` to TOML, `debug-leftovers` to JavaScript, TypeScript, Vue, Svelte, Astro, Python, Rust and Ruby, and `no-smart-quotes` to code. A file larger than the `max-file-size` budget is reported once and skipped by the other rules. `lockfile-conflict` looks at the whole file list once.",
-        "With `--fix`, rasp applies every safe fix to the file, writes it, runs the rules again and reports only what is left. Fixes never overlap: when two fixes touch the same text, the first one wins and the other is reported.",
-        { h3: "What a fix leaves alone" },
+        "With `--fix`, rasp applies every safe fix to the file, writes it, runs the rules again and reports only what is left. Fixes never overlap: when two fixes touch the same text, the first one wins and the other is reported. [Some files and values](#what-a-fix-leaves-alone) are never changed.",
+        "Results are kept per file in the [result cache](/docs/performance/#the-result-cache), so files that did not change since the last run with the same config are not checked again. On a large project, also scope runs with `--changed` or `--staged`.",
+        { h3: "What it does not do" },
+        "`rasp check` runs only rasp's own rules. Formatting, language linters and spelling are separate commands: [`rasp fmt`](/docs/commands/fmt/), [`rasp lint`](/docs/commands/lint/) and [`rasp spell`](/docs/commands/spell/). The [`ci` pipeline](/docs/pipelines/) runs check, fmt and lint together.",
+      ],
+    },
+    {
+      title: "What a fix leaves alone",
+      blocks: [
         "In some files a changed blank is a broken file. No `--fix` changes the files in this list. A problem in them is still reported, and the message says why it was not fixed, such as `trailing whitespace (not fixed: a file listed in a checksum file)`. `rasp fmt`, `rasp lint --fix` and `rasp deadcode --fix` name the files they left alone at the end.",
         {
           list: [
@@ -34,9 +41,6 @@ const guide: CommandGuide = {
           ],
         },
         "In every other file, a fix leaves values alone. rasp does not remove blanks inside a string of more than one line, a here-document, a YAML block, a `.properties` or Makefile value, or a `<pre>` element. In a text format rasp does not know, it reports trailing blanks and does not remove them. `rasp spell` never changes a word inside armour, a token, a hash or base64 text.",
-        "Results are kept per file in the [result cache](/docs/performance/#the-result-cache), so files that did not change since the last run with the same config are not checked again. On a large project, also scope runs with `--changed` or `--staged`.",
-        { h3: "What it does not do" },
-        "`rasp check` runs only rasp's own rules. Formatting, language linters and spelling are separate commands: [`rasp fmt`](/docs/commands/fmt/), [`rasp lint`](/docs/commands/lint/) and [`rasp spell`](/docs/commands/spell/). The [`ci` pipeline](/docs/pipelines/) runs check, fmt and lint together.",
       ],
     },
     {
