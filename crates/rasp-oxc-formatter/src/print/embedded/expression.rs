@@ -233,6 +233,10 @@ impl<'a> Visit<'a> for AngularEffect {
     fn visit_assignment_expression(&mut self, _: &AssignmentExpression<'a>) {
         self.found = true;
     }
+
+    fn visit_update_expression(&mut self, _: &UpdateExpression<'a>) {
+        self.found = true;
+    }
 }
 
 /// Writes `expression` and the host's `suffix` after it ([`crate::ExpressionRoot::host_suffix`]) in `layout`.

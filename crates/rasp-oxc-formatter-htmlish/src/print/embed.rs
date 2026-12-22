@@ -16,8 +16,11 @@ use oxc_formatter_core::{
 use oxc_htmlish_parser::ast::NodeId;
 
 use super::{
-    HtmlishFormatter, attribute::quoted_piece, format_ir, format_once, tag::closing_end_borrowed,
-    text::dedent_string,
+    HtmlishFormatter,
+    attribute::quoted_piece,
+    format_ir, format_once,
+    tag::closing_end_borrowed,
+    text::{dedent_one_kind, dedent_string},
 };
 use crate::{context::HtmlishFormatContext, rules::TemplateExpressions, tree::Tree};
 
@@ -210,7 +213,7 @@ pub fn embedded_content<'a>(
             .find('\n')
             .filter(|&lf| value[..lf].trim_ascii().is_empty())
             .map_or(value, |lf| &value[lf + 1..]);
-        dedent_string(value, f)
+        if is_astro_style { dedent_one_kind(value, f) } else { dedent_string(value, f) }
     } else {
         value
     };

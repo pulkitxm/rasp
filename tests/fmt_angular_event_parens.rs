@@ -30,6 +30,8 @@ fn an_event_statement_without_a_call_or_an_assignment_is_in_parens() {
         ("{a: 1}", "({ a: 1 })"),
         ("$event.stop();false", "$event.stop(); (false)"),
         ("a = false", "a = false"),
+        ("a++", "a++"),
+        ("--a", "--a"),
         ("a && b()", "a && b()"),
         ("a ? b?.() : c", "a ? b?.() : c"),
     ] {

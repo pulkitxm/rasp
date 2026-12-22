@@ -70,3 +70,12 @@ fn the_lines_of_a_style_comment_move_with_the_style() {
     assert_eq!(first, EXPECTED);
     assert_eq!(rasp(&first), first, "second run");
 }
+
+#[test]
+fn a_comment_line_indented_with_other_characters_keeps_them() {
+    let source = "<style>\n  /* a\n\t\t\tb\n      c */\n  d {\n    color: red;\n  }\n</style>\n";
+    let expected =
+        "<style>\n  /* a\n  \t\t\tb\n      c */\n  d {\n    color: red;\n  }\n</style>\n";
+    assert_eq!(rasp(source), expected);
+    assert_eq!(rasp(expected), expected, "second run");
+}

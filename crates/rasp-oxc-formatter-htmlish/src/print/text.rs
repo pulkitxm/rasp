@@ -111,6 +111,27 @@ pub fn dedent_string<'a>(value: &'a str, f: &HtmlishFormatter<'_, 'a>) -> &'a st
     out.into_str()
 }
 
+/// As [`dedent_string`], only on the lines that start with the first indented line's character (space or tab):
+/// a tab-indented comment line stays as written in a space-indented style, as in prettier-plugin-astro.
+pub fn dedent_one_kind<'a>(value: &'a str, f: &HtmlishFormatter<'_, 'a>) -> &'a str {
+    let min = common_indentation(value);
+    let kind = value
+        .split('\n')
+        .filter(|line| !line.trim_ascii_start().is_empty())
+        .find_map(|line| line.bytes().next())
+        .filter(|_| min > 0);
+    let Some(kind) = kind else { return value };
+    let mut out = StringBuilder::new_in(f.allocator());
+    for (i, line) in value.split('\n').enumerate() {
+        if i > 0 {
+            out.push('\n');
+        }
+        let indented = line.len() >= min && line.as_bytes()[..min].iter().all(|&b| b == kind);
+        out.push_str(if indented { &line[min..] } else { line });
+    }
+    out.into_str()
+}
+
 /// The lines of `value` with `min` bytes of indentation removed.
 fn dedent_by(value: &str, min: usize) -> impl Iterator<Item = &str> {
     value.split('\n').map(move |line| line.get(min..).unwrap_or(""))
