@@ -383,6 +383,19 @@ into this, where the first comment has swallowed `#ifndef OP`:
 
 rasp formats none of these files.
 
+## Spelling: encrypted files are left alone
+
+typos 1.53.0 checks every text file, also `config/credentials.yml.enc` of a Rails app. The encrypted text can hold letters that look like a typo, and a corrected letter makes the file unreadable for good:
+
+```text
+9bXRGH1i62vV5--nd2SQOwByQwEIML
+
+# typos --write-changes
+9bXRGH1i62vV5--and2SQOwByQwEIML
+```
+
+`rasp spell` and `rasp check` do not read files that end in `.enc`, `.encrypted`, `.gpg`, `.pgp` or `.age`.
+
 ## Notebooks: integers keep every digit
 
 ruff 0.17.7 writes a notebook again from numbers of 64 bits, so an integer in a saved output or in the metadata that does not fit is rounded. rasp puts the digits back.
