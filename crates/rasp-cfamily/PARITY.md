@@ -4,24 +4,36 @@ Reference tool: clang-format 23.1.8. Formatting has to be byte-identical, with t
 
 ## Status on 2026-12-22
 
-| Measure                                                                                                      | Value                         |
-| ------------------------------------------------------------------------------------------------------------ | ----------------------------- |
-| Real files compared                                                                                          | 7,278 from 62 repositories    |
-| Identical                                                                                                    | 7,278                         |
-| Different                                                                                                    | 0                             |
-| Snippets from the unit tests of clang-format, in 7 predefined styles and 100 random option sets              | 48,182 identical, 0 different |
-| Files below 200 KB where the result of `rasp fmt` equals clang-format run until its output no longer changes | 7,202                         |
-| Speed against clang-format                                                                                   | see below                     |
-| Size added to the binary                                                                                     | not measured yet              |
+| Measure                                                                                                      | Value                                                                        |
+| ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| Real files compared                                                                                          | 7,278 from 62 repositories                                                   |
+| Identical                                                                                                    | 7,278                                                                        |
+| Different                                                                                                    | 0                                                                            |
+| Snippets from the unit tests of clang-format, in 7 predefined styles and 100 random option sets              | 48,182 identical, 0 different                                                |
+| Files below 200 KB where the result of `rasp fmt` equals clang-format run until its output no longer changes | 7,202                                                                        |
+| Speed                                                                                                        | `rasp fmt --check` takes about 1.14 times as long as clang-format, see below |
+| Size added to the binary                                                                                     | 0.87 MB on 108.4 MB (0.8%), Linux x86-64, thin LTO                           |
 
 4,195 of the 7,202 files below 200 KB needed changes and 2,895 were already formatted. On the other 112 both tools stop with the same message, because the style file does not cover Objective-C or has a key twice. Another 76 files are between 200 KB and 5.6 MB.
 
 `rasp fmt` uses the crate. clang-format is no longer downloaded or started, and `tests/cfamily_parity.rs` compares 9 files in 20 styles with the official binary.
 
+## Speed
+
+The same 6,827 real files on 4 cores, three runs each, with an empty rasp cache:
+
+| Command                                           | Wall time      | CPU time   |
+| ------------------------------------------------- | -------------- | ---------- |
+| `rasp fmt --check`                                | 24.8 to 26.4 s | 94 to 96 s |
+| `clang-format`, 4 processes, 32 files per process | 22.3 to 22.9 s | 86 to 89 s |
+
+rasp does more work in that time: it formats a changed file again until nothing changes and compares the code before and after. When the files have not changed since the last run, `rasp fmt --check` takes about 1 s.
+
 ## Files left out
 
+- `rasp fmt` does not format `.m` files. The extension is shared with MATLAB, and rasp never sent them to clang-format. The comparison above includes 317 of them, through the crate.
 - One file is not UTF-8 (`deps/tre/tests/retest.c` in redis). rasp reads only UTF-8 text.
-- On four files both tools run out of memory at 11 GB: the two copies of the single header `json.hpp`, `simdjson.h` and one generated CUDA kernel in flashinfer. rasp stops at the limits of `[limits]` in `rasp.toml` and leaves the file as it is.
+- Four files are not in the count, because both tools run out of memory on them at 11 GB: the two copies of the single header `json.hpp`, `simdjson.h` and one generated CUDA kernel in flashinfer. rasp stops at the limits of `[limits]` in `rasp.toml` and leaves the file as it is.
 - On one snippet clang-format crashes.
 
 ## Where rasp does more than one run of clang-format
@@ -53,6 +65,10 @@ A comment on the same line after the `}` of a namespace is replaced by `// names
 None known.
 
 The checks of clang-tidy are a separate study: [CLANG_TIDY.md](CLANG_TIDY.md).
+
+## Next
+
+- Check the clang warnings and `bugprone` checks of [CLANG_TIDY.md](CLANG_TIDY.md) against the official tool before any of them is ported. None is started.
 
 ## Repositories
 
