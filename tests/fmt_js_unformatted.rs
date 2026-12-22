@@ -87,6 +87,9 @@ l = [a
 , c
 
 , d];
+[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
+
+...bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb] = d;
 n = [1000
 
 , 2000,

@@ -33,8 +33,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatArrayPattern<'a, '_> {
             write!(
                 f,
                 group(&soft_block_indent(&format_with(|f| {
-                    let has_element = !self.elements.is_empty();
-                    if has_element {
+                    if !self.elements.is_empty() {
                         write_array_node(
                             self.span(),
                             self.rest.as_ref().map(|rest| rest.span.start),
@@ -44,7 +43,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatArrayPattern<'a, '_> {
                         );
                     }
                     if let Some(rest) = self.rest() {
-                        write!(f, [has_element.then_some(soft_line_break_or_space()), rest]);
+                        write!(f, rest);
                     }
                 })))
             );

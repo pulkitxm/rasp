@@ -33,7 +33,7 @@ pub fn write_array_node<'b, 'a, T>(
     // Specifically do not use `format_separated` as arrays need separators inserted after holes
     // regardless of the formatting since this makes a semantic difference.
 
-    let mut join = f.join_nodes_with_soft_line().fits_with_blank_lines();
+    let mut join = f.join_nodes_with_soft_line().array_elements();
     let mut array_iter = array.into_iter().peekable();
 
     while let Some(element) = array_iter.next() {
@@ -52,11 +52,8 @@ pub fn write_array_node<'b, 'a, T>(
             }));
         } else {
             let is_last = next_start.is_none() && !has_rest;
-            let separator =
-                if is_last { span.end } else { join.fmt().source_text().next_comma(span.end) };
-            join.entry_with_content_end(
-                separator,
-                separator,
+            join.entry(
+                span,
                 &format_once(|f| {
                     write!(f, group(&element));
                     if is_last {
@@ -69,7 +66,9 @@ pub fn write_array_node<'b, 'a, T>(
         }
     }
 
-    if !has_rest {
+    if has_rest {
+        join.write_separator();
+    } else {
         write_unclaimed_comments(range.end, join.fmt_mut());
     }
 }
