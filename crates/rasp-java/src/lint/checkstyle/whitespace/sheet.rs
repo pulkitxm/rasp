@@ -448,6 +448,14 @@ impl<'f, 's> Sheet<'f, 's> {
                 for mark in self.block_marks(id, *is_static) {
                     self.mark_pair(last(), mark);
                 }
+                if matches!(parent, Some(Data::Method(method)) if method.constructor || method.compact)
+                {
+                    let open = self.partner(last());
+                    if self.is_empty_body(open) {
+                        self.mark(open, Marks::EXACT_BLOCK);
+                        self.mark(open, Marks::FREE_AFTER);
+                    }
+                }
                 if let Some(Data::Case { statements, .. }) = parent {
                     self.mark_only_case_block(id, statements);
                 }
@@ -587,7 +595,9 @@ impl<'f, 's> Sheet<'f, 's> {
             None => false,
             Some(byte) if is_line_end(*byte) => false,
             _ => {
-                (width > 1 || width == 1 && before.last() != Some(&b' ')) && !self.ends_comment(gap)
+                let line = self.file.line_start(self.file.line_index(at));
+                let is_wide = width > 1 || before.last() != Some(&b' ') && at as usize > line + 2;
+                width > 0 && is_wide && !self.ends_comment(gap)
             }
         }
     }
