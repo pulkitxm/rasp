@@ -4446,6 +4446,7 @@ dependencies = [
  "percent-encoding",
  "portable-pty",
  "quick-xml",
+ "rasp-go",
  "rasp-grep",
  "rasp-java",
  "rasp-markup-fmt",
@@ -4504,6 +4505,14 @@ dependencies = [
  "url",
  "winapi-util",
  "zip",
+]
+
+[[package]]
+name = "rasp-go"
+version = "0.1.5"
+dependencies = [
+ "memchr",
+ "unicode-general-category",
 ]
 
 [[package]]
