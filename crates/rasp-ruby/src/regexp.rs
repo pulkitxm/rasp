@@ -492,7 +492,7 @@ impl Pattern {
 
     fn delimited(&mut self, closing: char) -> Check<String> {
         let start = self.at;
-        while let Some(c) = self.peek().filter(|c| *c != ')') {
+        while let Some(c) = self.peek().filter(|c| *c != ')' || self.at == start) {
             self.at += 1;
             if c == closing {
                 let name: String = self.chars[start..self.at - 1].iter().collect();

@@ -3759,20 +3759,6 @@ TOKENS
 tUMINUS 0-1
 tINTEGER 2-3
 COMMENTS
-@@ -\\\n1
-== 20 22 24 25 26 27 30 31 32
-int 0-4 operator:0-1 [i-1]
-TOKENS
-tUNARY_NUM 0-1
-tINTEGER 3-4
-COMMENTS
-== 33 34 40
-send 0-4 selector:0-1 [@ :-@]
- int 3-4  [i1]
-TOKENS
-tUMINUS 0-1
-tINTEGER 3-4
-COMMENTS
 @@ +1
 == 20 22 24 25 26 27 30 31 32 33 34 40
 int 0-2 operator:0-1 [i1]
@@ -9800,3 +9786,48 @@ kALIAS 0-5
 tFID 6-8
 tFID 9-11
 COMMENTS
+@@ -\\\n1
+== 20 22 24 25 26 27 30 31 32
+int 0-4 operator:0-1 [i-1]
+TOKENS
+tUNARY_NUM 0-1
+tINTEGER 3-4
+COMMENTS
+== 33 34 40
+send 0-4 selector:0-1 [@ :-@]
+ int 3-4  [i1]
+TOKENS
+tUMINUS 0-1
+tINTEGER 3-4
+COMMENTS
+@@ /(?<)>c)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-9 begin:0-1,end:8-9 [@ @]
+ str 1-8  ["(?<)>c)]
+ regopt 9-9  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-8
+tSTRING_END 8-9
+tREGEXP_OPT 9-9
+COMMENTS
+@@ /\\k<)>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?<)>c)\\k<)>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-14 begin:0-1,end:13-14 [@ @]
+ str 1-13  ["(?<)>c)\x5ck<)>]
+ regopt 14-14  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-13
+tSTRING_END 13-14
+tREGEXP_OPT 14-14
+COMMENTS
+@@ /(?<)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?())/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid

@@ -7592,7 +7592,7 @@ impl Parser {
                         if let Some(stmt) = &stmt {
                             self.builder.check_paren_arg(stmt)?;
                         }
-                        if let Some(separator) = self.separator(&yystack.location_at (3), &stmt, &yystack.location_at (0)) {
+                        if let Some(separator) = self.separator(yystack.location_at (3), &stmt, yystack.location_at (0)) {
                             self.builder.since(33, &separator)?;
                         }
                         yyval = Value::Node(
@@ -14988,14 +14988,11 @@ impl Parser {
         if let Some(first) = first.filter(is_semicolon) {
             return Some(first.loc);
         }
-        if let Some(Node::Begin(crate::nodes::Begin {
-            begin_l: None,
-            statements,
-            ..
-        })) = statements.as_deref()
-        {
-            let end = statements.first()?.expression().end;
-            return Some(Loc { begin: end, end });
+        if let Some(Node::Begin(list)) = statements.as_deref() {
+            if list.begin_l.is_none() {
+                let end = list.statements.first()?.expression().end;
+                return Some(Loc { begin: end, end });
+            }
         }
         self.tokens
             .iter()

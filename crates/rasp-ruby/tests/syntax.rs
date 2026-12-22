@@ -1,6 +1,9 @@
 #[path = "../examples/dump/print.rs"]
 mod print;
 
+use rasp_ruby::parse::parse;
+use rasp_ruby::source::Source;
+
 fn unescape(text: &str) -> Vec<u8> {
     let mut bytes = Vec::new();
     let mut rest = text.bytes();
@@ -45,4 +48,52 @@ fn trees_and_tokens_match_rubocop_for_each_version() {
     }
     assert!(count > 8000);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+const ERRORS: &[(&str, u32, u32, &str)] = &[
+    ("def f a, ...\nend", 9, 12, "unexpected token tBDOT3"),
+    ("f(a:, b)", 4, 5, "unexpected token tCOMMA"),
+    ("puts(1 2)", 7, 8, "unexpected token tINTEGER"),
+    ("def f(&) = 1", 7, 8, "unexpected token tRPAREN"),
+    ("a.b(", 3, 4, "unexpected token $end"),
+    ("\"abc", 0, 1, "unterminated string meets end of file"),
+    ("x = \"a#{b", 8, 9, "unexpected token $end"),
+    ("<<A\nb", 0, 1, "unterminated string meets end of file"),
+    ("08", 1, 2, "invalid octal digit"),
+    ("$%1", 0, 1, "unexpected `$'"),
+    (
+        "/(?<a>b/",
+        0,
+        8,
+        "end pattern with unmatched parenthesis: /(?<a>b/",
+    ),
+    ("/[z-a]/x", 0, 7, "empty range in char class: /[z-a]/x"),
+    ("x = b:foo", 4, 6, "unexpected token tLABEL"),
+    (
+        "class a; end",
+        6,
+        7,
+        "class or module name must be a constant literal",
+    ),
+    ("def f(a, a); end", 9, 10, "duplicate argument name"),
+    ("self = 1", 0, 4, "cannot assign to a keyword"),
+    (
+        "alias $a $1",
+        9,
+        11,
+        "cannot define an alias for a back-reference variable",
+    ),
+];
+
+#[test]
+fn errors_match_rubocop() {
+    for &(text, begin, end, message) in ERRORS {
+        let source = Source::new("a.rb", text.to_owned());
+        let error = parse(&source, 27).error.unwrap();
+        assert_eq!(
+            (error.begin, error.end, error.message.as_str()),
+            (begin, end, message),
+            "{text}"
+        );
+    }
 }

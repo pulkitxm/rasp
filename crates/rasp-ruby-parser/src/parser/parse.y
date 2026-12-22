@@ -3089,7 +3089,7 @@ endless_command_def: defn_head f_opt_paren_args tEQL command
                         if let Some(stmt) = &stmt {
                             self.builder.check_paren_arg(stmt)?;
                         }
-                        if let Some(separator) = self.separator(&@1, &stmt, &@4) {
+                        if let Some(separator) = self.separator(@1, &stmt, @4) {
                             self.builder.since(33, &separator)?;
                         }
                         $$ = Value::Node(
@@ -7255,9 +7255,11 @@ impl Parser {
         if let Some(first) = first.filter(is_semicolon) {
             return Some(first.loc);
         }
-        if let Some(Node::Begin(crate::nodes::Begin { begin_l: None, statements, .. })) = statements.as_deref() {
-            let end = statements.first()?.expression().end;
-            return Some(Loc { begin: end, end });
+        if let Some(Node::Begin(list)) = statements.as_deref() {
+            if list.begin_l.is_none() {
+                let end = list.statements.first()?.expression().end;
+                return Some(Loc { begin: end, end });
+            }
         }
         self.tokens
             .iter()
