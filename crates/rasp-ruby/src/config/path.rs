@@ -9,10 +9,18 @@ use crate::ruby_regex::Regexp as Regex;
 pub(crate) fn slashes(path: &Path) -> String {
     let text = path.to_string_lossy();
     if cfg!(windows) {
-        text.replace('\\', "/")
+        without_prefix(&text.replace('\\', "/"))
     } else {
         text.into_owned()
     }
+}
+
+fn without_prefix(path: &str) -> String {
+    let Some(rest) = path.strip_prefix("//?/") else {
+        return path.to_owned();
+    };
+    rest.strip_prefix("UNC/")
+        .map_or_else(|| rest.to_owned(), |share| format!("//{share}"))
 }
 
 pub(super) fn is_absolute(path: &str) -> bool {
@@ -38,7 +46,12 @@ pub(super) fn expand(path: &str, base: &str) -> String {
     } else {
         format!("{base}/{path}")
     };
-    let (drive, rest) = full.split_at(full.find('/').unwrap_or(0));
+    let is_share = cfg!(windows) && full.starts_with("//");
+    let (drive, rest) = if is_share {
+        ("/", &full[1..])
+    } else {
+        full.split_at(full.find('/').unwrap_or(0))
+    };
     let mut parts: Vec<&str> = Vec::new();
     for part in rest.split('/') {
         match part {

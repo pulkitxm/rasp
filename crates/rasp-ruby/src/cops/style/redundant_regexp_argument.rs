@@ -28,6 +28,7 @@ pub static COP: CopDef = CopDef {
 crate::regexes! {
     DETERMINISTIC = r#"\A(?:[\w\s\-,"'!#%&<>=;:`~/]|\\[^AbBdDgGhHkpPRwWXsSzZ0-9])+\Z"#;
     UNESCAPED_QUOTE = r"(?<!\\)((?:\\\\)*)'";
+    ESCAPED_SPACE = r"\A\\(?: |x20|u0020|u\{0*20\})\z";
     INTERPOLATION_LIKE = r"#(?=[{$@])";
 }
 
@@ -124,7 +125,9 @@ impl<'a> Cop<'a> for RedundantRegexpArgument {
             regexp.source()
         );
         cx.add(regexp, message, |fix| {
-            if is_exact(cx, &elements, &prefer) {
+            let splits_at_any_space =
+                cx.keeps_code() && node.is_method("split") && ESCAPED_SPACE.is_match(&content);
+            if !splits_at_any_space && is_exact(cx, &elements, &prefer) {
                 fix.replace(regexp, &prefer);
             }
         });

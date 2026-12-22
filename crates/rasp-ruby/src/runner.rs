@@ -52,6 +52,14 @@ fn names_cop(names: &[&str], cop: &CopDef) -> bool {
         .any(|name| *name == cop.name || *name == cop.department())
 }
 
+fn follows_style_guide(cop: &CopDef, config: &Config, request: Request<'_>) -> bool {
+    let is_asked_for = config
+        .all_cops()
+        .get("StyleGuideCopsOnly")
+        .is_some_and(crate::config::Value::truthy);
+    !is_asked_for || !request.only.is_empty() || config.for_cop(cop.name).truthy("StyleGuide")
+}
+
 fn enabled_cops(
     defs: impl Iterator<Item = &'static CopDef>,
     config: &Config,
@@ -60,6 +68,7 @@ fn enabled_cops(
     defs.filter(move |cop| {
         !names_cop(request.except, cop)
             && (request.only.is_empty() || names_cop(request.only, cop))
+            && follows_style_guide(cop, config, request)
             && (request.only.contains(&cop.name) || config.status(cop.name).is_true())
     })
 }
@@ -76,6 +85,7 @@ pub fn relevant_cops(
     defs.filter(|cop| {
         !names_cop(request.except, cop)
             && (request.only.is_empty() || names_cop(request.only, cop))
+            && follows_style_guide(cop, config, request)
             && config.cop_relevant_file(cop.name, Path::new(path))
             && (comments.opt_in.iter().any(|name| name == cop.name)
                 || ((request.only.contains(&cop.name) || config.status(cop.name).is_true())

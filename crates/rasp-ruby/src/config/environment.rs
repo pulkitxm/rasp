@@ -23,7 +23,13 @@ impl Environment {
     }
 
     pub(super) fn get(&self, name: &str) -> Option<&str> {
-        self.vars.get(name).map(String::as_str)
+        let same = || {
+            self.vars
+                .iter()
+                .find(|(key, _)| cfg!(windows) && key.eq_ignore_ascii_case(name))
+                .map(|(_, value)| value)
+        };
+        self.vars.get(name).or_else(same).map(String::as_str)
     }
 
     pub(super) fn home(&self) -> Option<String> {

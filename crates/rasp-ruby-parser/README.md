@@ -12,3 +12,5 @@ patch rust-bison-skeleton-0.41.0/bison/lalr1-rust.m4 src/parser/skeleton.patch
 bison -S rust-bison-skeleton-0.41.0/bison/main.m4 -o src/parser/parse.rs src/parser/parse.y
 cargo fmt -p rasp-ruby-parser
 ```
+
+The generated parser holds the parser skeleton of GNU Bison, and `skeleton.patch` holds lines of it. Both are distributed under the MIT license of this crate, as the special exception at the top of `parse.rs` allows for a work that is not itself a parser generator.

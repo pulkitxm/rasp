@@ -62,7 +62,16 @@ impl Caches {
         })
     }
 
-    pub(super) fn store(&self, tool: Formatter, pending: Option<Pending>, settled: &Settled) {
+    pub(super) fn store(
+        &self,
+        tool: Formatter,
+        path: &Path,
+        pending: Option<Pending>,
+        settled: &Settled,
+    ) {
+        if tool == Formatter::Rubocop && !tools::ruby::is_from_rubocop(path) {
+            return;
+        }
         if let (Some(results), Some(pending)) = (self.get(tool), pending) {
             results.store(pending, settled);
         }
@@ -206,6 +215,9 @@ fn namespace(
             key.files(tools::rubocop::gemspecs_above(files));
             key.home(&[".rubocop.yml", ".config/rubocop/config.yml"]);
             key.follow_yaml(&["inherit_from", "require", "plugins"])?;
+            if key.mentions(&["<%", "inherit_gem"]) {
+                return None;
+            }
             key.env(&["RUBOCOP_", "BUNDLE_", "GEM_", "RUBY", "RBENV_", "ASDF_"]);
         }
         #[cfg(feature = "sql")]

@@ -416,6 +416,32 @@ fn run_correction(
 #[derive(Deserialize)]
 struct Report {
     files: Vec<FileReport>,
+    summary: Summary,
+}
+
+#[derive(Deserialize)]
+struct Summary {
+    target_file_count: usize,
+    inspected_file_count: usize,
+}
+
+impl Report {
+    const fn is_whole(&self) -> bool {
+        self.summary.inspected_file_count > 0
+            && self.summary.inspected_file_count >= self.summary.target_file_count
+    }
+}
+
+fn note_broken_cops(output: &Output) {
+    let errors = String::from_utf8_lossy(&output.stderr);
+    for line in errors.lines() {
+        if let Some(rest) = line.strip_prefix("An error occurred while ") {
+            super::ruby::note(format!(
+                "RuboCop reports an error, so findings may be missing: {}",
+                rest.trim_end_matches('.')
+            ));
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -505,6 +531,12 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
         let Ok(report) = serde_json::from_slice::<Report>(&std::fs::read(&report)?) else {
             bail!("rubocop {}", failure(root, &output));
         };
+        if output.status.code().is_none_or(|code| code > 1) {
+            if !report.is_whole() {
+                bail!("rubocop {}", failure(root, &output));
+            }
+            note_broken_cops(&output);
+        }
         for file in report.files {
             let path = crate::engine::relative(root, &root.join(&file.path));
             for offense in file.offenses {

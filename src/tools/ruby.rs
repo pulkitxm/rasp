@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 
@@ -8,6 +8,8 @@ use rasp_ruby::config::{
     Unsupported, Value,
 };
 use rasp_ruby::cop::{Offense, Options, Severity as CopSeverity};
+use rasp_ruby::encoding;
+use rasp_ruby::meaning::fingerprint;
 use rasp_ruby::parse::parse;
 use rasp_ruby::runner::{self, Error, Linted as Inspected, Outcome, Request, run};
 use rasp_ruby::source::Source;
@@ -81,7 +83,25 @@ pub(crate) fn take_notes() -> BTreeSet<String> {
     std::mem::take(&mut *NOTES.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
-fn note(text: String) {
+static FROM_RUBOCOP: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(Mutex::default);
+
+pub(crate) fn is_from_rubocop(path: &Path) -> bool {
+    FROM_RUBOCOP
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .contains(&absolute(path))
+}
+
+fn record(path: &Path, is_from_rubocop: bool) {
+    let mut known = FROM_RUBOCOP.lock().unwrap_or_else(PoisonError::into_inner);
+    if is_from_rubocop {
+        _ = known.insert(absolute(path));
+    } else {
+        _ = known.remove(&absolute(path));
+    }
+}
+
+pub(super) fn note(text: String) {
     _ = NOTES
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -403,14 +423,80 @@ fn format_built_in(path: &Path, text: &str, config: &Config) -> Result<String> {
         Err(error) => return Err(explain(path, text, error)),
     };
     check_corrections(&outcome)?;
-    if !outcome.same_meaning {
+    let changes_encoding = outcome
+        .output
+        .as_ref()
+        .is_some_and(|output| encoding::changes(text, output));
+    if !outcome.same_meaning || changes_encoding {
         bail!("left unchanged, because the layout corrections would change what the code does");
     }
-    Ok(outcome.output.unwrap_or_else(|| text.to_owned()))
+    let output = outcome
+        .output
+        .filter(|output| !output.trim().is_empty())
+        .map(|output| with_data(text, output));
+    Ok(output.unwrap_or_else(|| text.to_owned()))
+}
+
+fn data_at(text: &str) -> Option<usize> {
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        at += line.len();
+        if line.trim_end_matches(['\r', '\n']) == "__END__" {
+            return Some(at);
+        }
+    }
+    None
+}
+
+fn with_data(before: &str, mut after: String) -> String {
+    let data = data_at(before).and_then(|at| before.get(at..));
+    if let (Some(data), Some(at)) = (data, data_at(&after)) {
+        if data.contains("\r\n") {
+            after.truncate(at);
+            after.push_str(data);
+        }
+    }
+    after
 }
 
 fn absolute(path: &Path) -> PathBuf {
     std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+fn is_same_program(before: &str, after: &str) -> bool {
+    let meaning = |text: &str| {
+        let source = Source::new("", text.to_owned());
+        let parsed = parse(&source, NEWEST_RUBY);
+        parsed.is_valid().then(|| fingerprint(parsed.tree.root()))
+    };
+    before == after || meaning(before).is_none_or(|before| meaning(after) == Some(before))
+}
+
+fn without_rubocop(
+    path: &Path,
+    text: &str,
+    result: Result<String>,
+    fallback: Chosen<Arc<Config>>,
+) -> std::result::Result<Arc<Config>, Result<String>> {
+    let error = match result {
+        Ok(after) if is_same_program(text, &after) => {
+            record(path, true);
+            return Err(Ok(after));
+        }
+        Ok(_) => anyhow!("rubocop printed code that does something else"),
+        Err(error) if error.is::<crate::child::Stopped>() => return Err(Err(error)),
+        Err(error) => error,
+    };
+    record(path, false);
+    match fallback {
+        Ok(_) if rubocop::is_chosen() => Err(Err(error)),
+        Ok(config) => {
+            note_fallback(&error);
+            Ok(config)
+        }
+        Err(_) if error.is::<ConfigError>() => Err(Err(error)),
+        Err(refused) => Err(Err(refused.into())),
+    }
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
@@ -421,13 +507,12 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
             note_left_alone(&error);
             return Ok(text.to_owned());
         }
-        Engine::Installed(fallback) => match (rubocop::format(path, text), fallback) {
-            (Err(error), Ok(config)) if !error.is::<crate::child::Stopped>() => {
-                note_fallback(&error);
-                config
+        Engine::Installed(fallback) => {
+            match without_rubocop(&at, text, rubocop::format(path, text), fallback) {
+                Ok(config) => config,
+                Err(result) => return result,
             }
-            (result, _) => return result,
-        },
+        }
     };
     crate::fmt::on_large_stack(|| format_built_in(&at, text, &config))?
 }
@@ -467,15 +552,13 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Vec<Result<String>> {
                         note_left_alone(&error);
                         return Ok((*text).to_owned());
                     }
-                    (Engine::Installed(Ok(config)), Some(Err(error)))
-                        if !error.is::<crate::child::Stopped>() =>
-                    {
-                        note_fallback(&error);
-                        config
-                    }
-                    (_, answer) => {
-                        return answer
-                            .unwrap_or_else(|| Err(anyhow!("RuboCop returned no result")));
+                    (Engine::Installed(fallback), answer) => {
+                        let answer =
+                            answer.unwrap_or_else(|| Err(anyhow!("RuboCop returned no result")));
+                        match without_rubocop(path, text, answer, fallback) {
+                            Ok(config) => config,
+                            Err(result) => return result,
+                        }
                     }
                 };
                 format_built_in(&absolute(path), text, &config)
@@ -505,9 +588,6 @@ fn make_executable(_: &Path) -> Result<()> {
 fn fix_file(root: &Path, file: &Path, config: &Config) -> Result<bool> {
     let rel = crate::engine::relative(root, file);
     let path = Path::new(&rel);
-    if is_skipped(config, path) {
-        return Ok(false);
-    }
     let Ok(text) = String::from_utf8(std::fs::read(file)?) else {
         bail!("left unchanged, because it is not UTF-8 text");
     };
@@ -535,7 +615,14 @@ fn fix_file(root: &Path, file: &Path, config: &Config) -> Result<bool> {
     if output.trim().is_empty() {
         bail!("left unchanged, because the corrections would empty it");
     }
-    crate::write::replace(file, output)?;
+    if encoding::changes(&text, output) {
+        bail!("left unchanged, because the corrections would change the encoding of its text");
+    }
+    let output = with_data(&text, output.clone());
+    if output == text {
+        return Ok(false);
+    }
+    crate::write::replace(file, &output)?;
     Ok(true)
 }
 
@@ -546,16 +633,31 @@ struct Split {
     left: BTreeMap<PathBuf, String>,
 }
 
+impl Configs {
+    fn at_root(&self) -> Option<Arc<Config>> {
+        self.store(&self.root).for_dir(&self.root).ok()
+    }
+}
+
 fn split(root: &Path, files: &[PathBuf]) -> Split {
     let configs = Configs::new(root, false);
-    let engines: Vec<Chosen> = files.par_iter().map(|file| configs.choose(file)).collect();
+    let at_root = configs.at_root();
+    let engines: Vec<(&PathBuf, Chosen)> = files
+        .par_iter()
+        .filter(|file| {
+            at_root
+                .as_deref()
+                .is_none_or(|config| !is_skipped(config, file))
+        })
+        .map(|file| (file, configs.choose(file)))
+        .collect();
     let mut split = Split {
         built_in: Vec::new(),
         installed: Vec::new(),
         refused: Vec::new(),
         left: BTreeMap::new(),
     };
-    for (file, engine) in files.iter().zip(engines) {
+    for (file, engine) in engines {
         match engine {
             Ok(Engine::BuiltIn(config)) => split.built_in.push((file.clone(), config)),
             Ok(Engine::Installed(fallback)) => split.installed.push((file.clone(), fallback)),
@@ -587,16 +689,22 @@ impl Split {
             .collect();
         let error = match run(&files) {
             Ok(done) => return Ok(Some(done)),
+            Err(error)
+                if rubocop::is_chosen()
+                    && self.installed.iter().all(|(_, config)| config.is_ok()) =>
+            {
+                return Err(error);
+            }
             Err(error) => error,
         };
-        if self.installed.iter().all(|(_, fallback)| fallback.is_err()) {
-            return Err(error);
+        let entries = std::mem::take(&mut self.installed);
+        if entries.iter().any(|(_, fallback)| fallback.is_ok()) {
+            note_fallback(&error);
         }
-        note_fallback(&error);
-        for (file, fallback) in std::mem::take(&mut self.installed) {
+        for (file, fallback) in entries {
             match fallback {
                 Ok(config) => self.built_in.push((file, config)),
-                Err(error) => self.refuse(error),
+                Err(refused) => self.refuse(refused),
             }
         }
         Ok(None)
@@ -650,9 +758,6 @@ fn found(path: &str, offense: Offense) -> Found {
 
 fn lint_file(rel: &str, file: &Path, config: &Config) -> Result<Inspected> {
     let path = Path::new(rel);
-    if is_skipped(config, path) {
-        return Ok(Inspected::default());
-    }
     runner::lint(rel, std::fs::read(file)?, config).map_err(|error| match error {
         Error::Config(reason) => {
             let file = PathBuf::from(config.loaded_path().unwrap_or(".rubocop.yml"));

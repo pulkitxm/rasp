@@ -24,7 +24,7 @@ pub fn is_correction_valid<'a>(
     fix: impl FnOnce(&mut Corrector<'a>) -> Option<()>,
 ) -> bool {
     let mut corrector = Corrector::new(cx.src);
-    fix(&mut corrector).is_some() && check_corrected(cx, &corrector, |_| true)
+    fix(&mut corrector).is_some() && is_parsable(cx, &corrector)
 }
 
 pub fn is_correction<'a>(
@@ -206,7 +206,35 @@ impl<'a> Reparse<'a> {
 pub fn is_correction_parsable<'a>(cx: &Cx<'a>, fix: impl FnOnce(&mut Corrector<'a>)) -> bool {
     let mut corrector = Corrector::new(cx.src);
     fix(&mut corrector);
-    check_corrected(cx, &corrector, |_| true)
+    is_parsable(cx, &corrector)
+}
+
+fn is_parsable<'a>(cx: &Cx<'a>, corrector: &Corrector<'a>) -> bool {
+    if corrector.error().is_some() {
+        return false;
+    }
+    let edits = corrector.edits();
+    let span = edits
+        .iter()
+        .map(|(begin, end, _)| (*begin, *end))
+        .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
+    let Some((begin, end)) = span else {
+        return cx.root.is_some();
+    };
+    let scope = cx
+        .root
+        .and_then(|root| innermost_scope(root, cx.src.range(begin, end)))
+        .map(|scope| scope.range())
+        .filter(|range| {
+            let is_inside = range.begin_pos() < begin && end < range.end_pos();
+            let last = range.source().rsplit('\n').next().unwrap_or_default();
+            is_inside && last.trim() == "end" && range.source().contains('\n')
+        });
+    let corrected = match scope {
+        Some(range) => corrector.process_within(range),
+        None => corrector.process(),
+    };
+    parse(&Source::new(cx.path(), corrected), cx.ruby).is_valid()
 }
 
 fn corrected_fragment(src: &Source, scope: Range<'_>, corrected: &str) -> String {

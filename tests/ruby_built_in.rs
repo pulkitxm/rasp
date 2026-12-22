@@ -1,5 +1,5 @@
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Output};
 
 const UGLY: &str = "x  =  1\nputs  x\n";
@@ -241,9 +241,11 @@ fn files_that_the_configuration_leaves_out_stay_as_written() {
                 shown(&output)
             );
         }
-        for rel in ["db/schema.rb", "gen/deep/a.rb", "other/a.rb"] {
+        for rel in ["db/schema.rb", "gen/deep/a.rb"] {
             assert_eq!(project.read(rel), UGLY, "{rel} {args:?}");
         }
+        let is_alone = args == ["fmt", "."];
+        assert_eq!(project.read("other/a.rb") == UGLY, is_alone, "{args:?}");
     }
 }
 
@@ -431,14 +433,14 @@ fn settings_that_have_no_effect_are_named() {
     let project = Project::new(&[
         (
             ".rubocop.yml",
-            "Style/StringLiterals:\n  EnforcedStyl: double_quotes\n",
+            "Style/StringLiterals:\n  EnforcedStyling: double_quotes\n",
         ),
         ("a.rb", NEAT),
     ]);
     let output = project.rasp(&["lint", "."]);
     let errors = String::from_utf8_lossy(&output.stderr);
     assert!(
-        errors.contains("Style/StringLiterals does not support EnforcedStyl parameter"),
+        errors.contains("Style/StringLiterals does not support EnforcedStyling parameter"),
         "{errors}"
     );
 }
@@ -545,6 +547,7 @@ fn unusual_bytes_give_the_same_text_as_rubocop() {
     assert!(output.status.success(), "{}", shown(&output));
 }
 
+#[cfg(unix)]
 const FAKE: &str = "#!/bin/sh\ncase \"$*\" in\n*--version*) echo 1.50.0 ;;\n*) echo \"$@\" >> \"$HOME/calls\"; echo 'cannot load such file -- rubocop-unknown' >&2; exit 2 ;;\nesac\n";
 
 #[cfg(unix)]
@@ -556,7 +559,7 @@ fn with_fake_rubocop(files: &[(&str, &str)]) -> Project {
     let mode = std::fs::Permissions::from_mode(0o755);
     std::fs::set_permissions(bin.join("rubocop"), mode).unwrap();
     project.path =
-        std::env::join_paths([bin.as_path(), Path::new("/bin"), Path::new("/usr/bin")]).unwrap();
+        std::env::join_paths([bin, PathBuf::from("/bin"), PathBuf::from("/usr/bin")]).unwrap();
     project
 }
 
@@ -651,6 +654,110 @@ fn files_whose_settings_are_in_a_missing_gem_are_left_alone() {
 }
 
 #[cfg(unix)]
+const EMPTY_REPORT: &str = "#!/bin/sh
+case \"$*\" in
+*--version*) echo 1.93.0; exit ;;
+esac
+for arg; do
+  case \"$arg\" in
+  --out=*) echo '{\"files\":[],\"summary\":{\"offense_count\":0,\"target_file_count\":2,\"inspected_file_count\":0}}' > \"${arg#--out=}\" ;;
+  esac
+done
+echo 'Error: The `Style/TrailingComma` cop has been removed.' >&2
+exit 2
+";
+
+#[cfg(unix)]
+#[test]
+fn an_installed_rubocop_that_stops_early_hides_nothing() {
+    let refused = "Style/TrailingComma:\n  Enabled: false\n";
+    let nested = with_fake_rubocop(&[
+        (".rubocop.yml", PLAIN),
+        ("a.rb", UGLY),
+        ("bad/.rubocop.yml", refused),
+        ("bad/b.rb", UGLY),
+        ("odd/.rubocop.yml", "plugins: rubocop-unknown\n"),
+        ("odd/c.rb", UGLY),
+        ("Gemfile", ""),
+    ]);
+    nested.write("bin/rubocop", EMPTY_REPORT);
+    let output = nested.rasp(&JSON);
+    let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(output.status.code(), Some(2), "{errors}");
+    assert!(
+        errors.contains("bad/.rubocop.yml: The `Style/TrailingComma` cop has been removed"),
+        "{errors}"
+    );
+    assert_eq!(count(&output, "rubocop/Layout/ExtraSpacing"), 6, "{errors}");
+    assert_eq!(nested.rasp(&["lint", "bad"]).status.code(), Some(2));
+
+    let output = nested.rasp(&["lint", "--fix", "."]);
+    assert_eq!(output.status.code(), Some(2), "{}", shown(&output));
+    assert!(nested.read("a.rb").contains("x = 1"));
+    assert!(nested.read("odd/c.rb").contains("x = 1"));
+    assert_eq!(nested.read("bad/b.rb"), UGLY);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_result_of_the_built_in_cops_is_not_kept_for_an_installed_rubocop() {
+    let project = with_fake_rubocop(&[
+        (".rubocop.yml", "plugins: rubocop-unknown\n"),
+        ("a.rb", NEAT),
+        ("Gemfile", ""),
+    ]);
+    let run = || {
+        project
+            .command(&["fmt", "--check", "."])
+            .env_remove("RASP_NO_CACHE")
+            .env("RASP_CACHE_DIR", project.root.join("cache"))
+            .output()
+            .unwrap()
+    };
+    for _ in 0..2 {
+        assert!(shown(&run()).contains("could not run"));
+    }
+
+    let strict = "Layout/ExtraSpacing:\n  Enabled: <%= ENV['STRICT'] == '1' %>\n";
+    let project = with_fake_rubocop(&[
+        (".rubocop.yml", strict),
+        ("a.rb", "x  = 1\nputs x\n"),
+        ("odd/.rubocop.yml", "plugins: rubocop-unknown\n"),
+        ("odd/a.rb", NEAT),
+        ("Gemfile", ""),
+    ]);
+    for (value, code) in [("0", 0), ("1", 1)] {
+        let output = project
+            .command(&["fmt", "--check", "."])
+            .env_remove("RASP_NO_CACHE")
+            .env("RASP_CACHE_DIR", project.root.join("cache"))
+            .env("STRICT", value)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(code), "{}", shown(&output));
+    }
+}
+
+#[test]
+fn a_plugin_in_one_folder_changes_no_other_folder() {
+    let project = Project::new(&[(".rubocop.yml", PLAIN)]);
+    let body = "describe('a') do\n".to_owned() + &"  it('b')\n".repeat(30) + "end\n";
+    for at in 0..20 {
+        let config = if at == 7 {
+            "plugins: rubocop-rspec\n"
+        } else {
+            PLAIN
+        };
+        project.write(&format!("d{at}/.rubocop.yml"), config);
+        project.write(&format!("d{at}/spec/a_spec.rb"), &body);
+    }
+    for _ in 0..5 {
+        let output = project.rasp(&JSON);
+        assert_eq!(count(&output, "rubocop/Metrics/BlockLength"), 19);
+    }
+}
+
+#[cfg(unix)]
 #[test]
 fn a_chosen_rubocop_is_always_used() {
     let project = with_fake_rubocop(&[(".rubocop.yml", PLAIN), ("a.rb", UGLY)]);
@@ -678,4 +785,95 @@ fn a_read_only_file_and_a_link_are_handled_like_any_other() {
     );
     drop(project.rasp(&["fmt", "."]));
     assert!(project.root.join("link.rb").is_symlink());
+}
+
+#[test]
+fn the_root_config_decides_which_files_are_left_out() {
+    let project = Project::new(&[
+        (".rubocop.yml", "AllCops:\n  Exclude:\n    - gen/**/*\n"),
+        ("gen/.rubocop.yml", "Metrics:\n  Enabled: false\n"),
+        ("gen/a.rb", UGLY),
+        ("sub/.rubocop.yml", "AllCops:\n  Exclude: [bad.rb]\n"),
+        ("sub/bad.rb", "def f(\n"),
+    ]);
+    let output = project.rasp(&["lint", "--fix", "."]);
+    let shown = shown(&output);
+    assert_eq!(project.read("gen/a.rb"), UGLY, "{shown}");
+    assert!(shown.contains("sub/bad.rb"), "{shown}");
+    assert_eq!(output.status.code(), Some(1), "{shown}");
+}
+
+#[test]
+fn only_the_cops_of_the_style_guide_run_when_the_config_asks_for_them() {
+    let project = Project::new(&[
+        (".rubocop.yml", "AllCops:\n  StyleGuideCopsOnly: true\n"),
+        ("a.rb", "x  = \"a\"\nputs x\n"),
+    ]);
+    let output = project.rasp(&JSON);
+    assert_eq!(count(&output, "rubocop/Style/StringLiterals"), 1);
+    assert_eq!(count(&output, "rubocop/Layout/ExtraSpacing"), 0);
+    assert_eq!(
+        count(&output, "rubocop/Style/FrozenStringLiteralComment"),
+        0
+    );
+}
+
+#[test]
+fn a_fix_keeps_what_the_program_does() {
+    let kept = [
+        "return exit(3) if ENV['X'].nil?",
+        "return abort('missing X')",
+        "puts Hash.new.size",
+        "puts Hash.new.to_a, 1",
+        "p ' a  b'.split(/\\ /)",
+        "p(/[&\\&]/, /[a-z&\\&]/, /[z\\&&]/, /a{1\\,2}/)",
+        "p(/(a)\\1[1]/, /a{[1]}/, /\\x4[1]/)",
+        "p gets == 'a' || gets == 'b'",
+    ];
+    for line in kept {
+        let source = format!("# frozen_string_literal: true\n\n{line}\n");
+        let project = Project::new(&[
+            (".rubocop.yml", "AllCops:\n  NewCops: enable\n"),
+            ("a.rb", &source),
+        ]);
+        let output = project.rasp(&["lint", "--fix", "a.rb"]);
+        assert_eq!(project.read("a.rb"), source, "{}", shown(&output));
+    }
+    let guard = "# frozen_string_literal: true\n\ndef f(cache)\n  if value = cache[:a]\n    return value\n  else\n    puts 'miss'\n  end\n  puts 'end'\nend\n";
+    let project = Project::new(&[(".rubocop.yml", PLAIN), ("a.rb", guard)]);
+    drop(project.rasp(&["lint", "--fix", "a.rb"]));
+    assert!(!project.read("a.rb").contains("return value if"));
+}
+
+#[test]
+fn fmt_keeps_the_encoding_the_data_and_the_only_comment() {
+    let encoded = "\n# encoding: iso-8859-1\nputs 'é'.length\n";
+    let project = Project::new(&[
+        (".rubocop.yml", PLAIN),
+        ("encoded.rb", encoded),
+        ("data.rb", "x  = 1\r\n__END__\r\n  a  \r\n\r\n"),
+        ("comment.rb", "#\n"),
+    ]);
+    drop(project.rasp(&["fmt", "."]));
+    assert_eq!(project.read("encoded.rb"), encoded);
+    let data = project.read("data.rb");
+    assert!(data.starts_with("x = 1"), "{data:?}");
+    assert!(data.ends_with("  a  \r\n\r\n"), "{data:?}");
+    assert_eq!(project.read("comment.rb"), "#\n");
+    let again = project.rasp(&["fmt", "--check", "data.rb", "comment.rb"]);
+    assert_eq!(again.status.code(), Some(0), "{}", shown(&again));
+}
+
+#[cfg(unix)]
+#[test]
+fn text_that_is_not_the_program_is_not_taken_from_an_installed_rubocop() {
+    let project = with_fake_rubocop(&[
+        (".rubocop.yml", "plugins: rubocop-unknown\n"),
+        ("a.rb", UGLY),
+        ("Gemfile", ""),
+    ]);
+    project.write("bin/rubocop", "#!/bin/sh\necho garbage\n");
+    let output = project.rasp(&["fmt", "."]);
+    assert!(project.read("a.rb").contains("x = 1"), "{}", shown(&output));
+    assert!(!project.read("a.rb").contains("garbage"));
 }

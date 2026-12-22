@@ -13,6 +13,14 @@ pub static COP: CopDef = CopDef {
 
 struct RedundantRegexpCharacterClass;
 
+crate::regexes! {
+    UNFINISHED = r"\\(?:\d+|x\h?|u\h{0,3}|[ck]|[CM]-?)\z|\{[\d,]*\z";
+}
+
+fn joins_text_before(before: &str, element: &str) -> bool {
+    element.starts_with(|c: char| c == ',' || c.is_ascii_hexdigit()) && UNFINISHED.is_match(before)
+}
+
 fn redundant_class_length(node: Node<'_>, class: Expression<'_>) -> Option<usize> {
     let element = class
         .only_child()
@@ -64,7 +72,11 @@ impl<'a> Cop<'a> for RedundantRegexpCharacterClass {
                 "Redundant single-element character class, `{}` can be replaced with `{element}`.",
                 range.source()
             );
-            let is_exact = !class.is_misplaced() && class.decorations_before_quantifier() == 0;
+            let changes_meaning = cx.keeps_code()
+                && joins_text_before(cx.src.slice(begin.end_pos(), start), &element);
+            let is_exact = !class.is_misplaced()
+                && class.decorations_before_quantifier() == 0
+                && !changes_meaning;
             cx.add(range, message, |fix| {
                 if is_exact {
                     fix.replace(range, element.as_str());

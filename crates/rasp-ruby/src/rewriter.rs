@@ -456,14 +456,27 @@ impl<'a> Corrector<'a> {
     #[must_use]
     pub fn process(&self) -> String {
         let mut out = String::with_capacity(self.src.text.len());
-        let mut last = 0;
+        let last = self.write_edits(0, &mut out);
+        out.push_str(self.src.from(last));
+        out
+    }
+
+    #[must_use]
+    pub fn process_within(&self, range: Range<'_>) -> String {
+        let mut out = String::with_capacity(range.source().len());
+        let last = self.write_edits(range.begin_pos(), &mut out);
+        out.push_str(self.src.slice(last, range.end_pos().max(last)));
+        out
+    }
+
+    fn write_edits(&self, start: usize, out: &mut String) -> usize {
+        let mut last = start;
         for (begin, end, text) in self.edits() {
             out.push_str(self.src.slice(last, begin.max(last)));
             out.push_str(&text);
             last = end;
         }
-        out.push_str(self.src.from(last));
-        out
+        last
     }
 }
 

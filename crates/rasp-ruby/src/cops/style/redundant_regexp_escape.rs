@@ -34,6 +34,17 @@ fn is_allowed(content: &[char], index: usize, escaped: char, is_in_set: bool) ->
         || ALPHANUMERIC.is_match(escaped.encode_utf8(&mut [0; 4]))
 }
 
+fn makes_operator(content: &[char], index: usize, escaped: char, is_in_set: bool) -> bool {
+    let before = index.checked_sub(1).and_then(|at| content.get(at));
+    let after = content.get(index + 2..).unwrap_or_default();
+    match (escaped, is_in_set) {
+        ('&', true) => before == Some(&'&') || matches!(after, ['&', ..] | ['\\', '&', ..]),
+        (':', true) => before == Some(&'['),
+        (',', false) => before.is_some_and(|c| *c == '{' || c.is_ascii_digit()),
+        _ => false,
+    }
+}
+
 impl<'a> Cop<'a> for RedundantRegexpEscape {
     fn on_node(&mut self, node: Node<'a>, cx: &Cx<'a>) {
         let (Some(begin), Some(end), Some(tree)) =
@@ -68,8 +79,11 @@ impl<'a> Cop<'a> for RedundantRegexpEscape {
             }
             let range = cx.range(start, start + 2);
             cx.add(range, "Redundant escape inside regexp literal", |fix| {
-                let opens_interpolation = cx.src.slice(0, start).ends_with('#');
-                if !expression.is_misplaced() && !(cx.keeps_code() && opens_interpolation) {
+                let changes_meaning = || {
+                    cx.src.slice(0, start).ends_with('#')
+                        || makes_operator(&content, index, escaped, expression.set_depth > 0)
+                };
+                if !expression.is_misplaced() && !(cx.keeps_code() && changes_meaning()) {
                     fix.remove_leading(range, 1);
                 }
             });

@@ -25,6 +25,16 @@ struct MultipleComparison {
     threshold: usize,
 }
 
+const CHANGING_READERS: &[&str] = &[
+    "getbyte", "getc", "gets", "next", "pop", "rand", "read", "readbyte", "readchar", "readline",
+    "shift",
+];
+
+fn changes_on_every_call(variable: Node<'_>) -> bool {
+    variable.is_call()
+        && (variable.is_method_in(CHANGING_READERS) || variable.method_name().ends_with('!'))
+}
+
 #[derive(Default)]
 struct Comparisons<'a> {
     variable: Option<Node<'a>>,
@@ -110,8 +120,10 @@ impl<'a> Cop<'a> for MultipleComparison {
         let message = "Avoid comparing a variable with multiple items in a conditional, use `Array#include?` instead.";
         let values: Vec<_> = found.values.iter().map(|value| value.source()).collect();
         cx.add(range, message, |fix| {
-            let list = values.join(", ");
-            fix.replace(range, format!("[{list}].include?({})", variable.source()));
+            if !cx.keeps_code() || !changes_on_every_call(variable) {
+                let list = values.join(", ");
+                fix.replace(range, format!("[{list}].include?({})", variable.source()));
+            }
         });
     }
 }

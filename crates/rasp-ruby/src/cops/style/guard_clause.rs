@@ -87,6 +87,22 @@ fn is_assigned_variable_used(condition: Node<'_>, branch: Node<'_>) -> bool {
             .any(|n| assigned.contains(&n.source()))
 }
 
+fn uses_variable_before_condition(node: Node<'_>, guard: Option<Guard>) -> bool {
+    let (Some(condition), Some(branch)) = (node.condition(), guard_branch(node, guard)) else {
+        return false;
+    };
+    let assigned = condition
+        .is(Kind::Lvasgn)
+        .then(|| condition.sym(0))
+        .flatten();
+    is_assigned_variable_used(condition, branch)
+        || assigned.is_some_and(|name| {
+            branch
+                .descendants_of(&[Kind::Lvar])
+                .any(|variable| variable.source() == name)
+        })
+}
+
 fn is_accepted_form<'a>(cx: &Cx<'a>, node: Node<'a>, is_ending: bool) -> bool {
     let Some(condition) = node.condition() else {
         return true;
@@ -243,7 +259,8 @@ fn register<'a>(cx: &Cx<'a>, node: Node<'a>, exit: &str, keyword: &str, guard: O
     );
     cx.add(place, message, |fix| {
         let is_blocked = (node.has_else() && guard.is_none())
-            || (heredoc_argument(guard_branch(node, guard)).is_some() && has_code_after_end(node));
+            || (heredoc_argument(guard_branch(node, guard)).is_some() && has_code_after_end(node))
+            || (cx.keeps_code() && !is_multiline && uses_variable_before_condition(node, guard));
         if !is_blocked && correct(fix, node, &replacement, is_multiline, guard).is_none() {
             cx.abort();
         }

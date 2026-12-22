@@ -275,3 +275,24 @@ fn single_byte(encoding: &'static Encoding, bytes: &[u8]) -> Option<String> {
     }
     Some(text)
 }
+fn active_name(text: &str) -> String {
+    let mut lines = text.trim_start_matches('\u{feff}').lines();
+    let first = lines.next().unwrap_or_default();
+    let is_comment = |line: &&str| line.trim_start().starts_with('#');
+    let second = lines.next().filter(|_| is_comment(&first));
+    let name = [Some(first), second]
+        .into_iter()
+        .flatten()
+        .filter(is_comment)
+        .find_map(|line| {
+            let found = MAGIC_COMMENT.as_ref()?.captures(line.as_bytes())?;
+            let name = found.iter().skip(1).flatten().next()?;
+            Some(String::from_utf8_lossy(name.as_bytes()).to_ascii_lowercase())
+        });
+    name.unwrap_or_else(|| "utf-8".to_owned())
+}
+
+#[must_use]
+pub fn changes(before: &str, after: &str) -> bool {
+    !before.is_ascii() && active_name(before) != active_name(after)
+}

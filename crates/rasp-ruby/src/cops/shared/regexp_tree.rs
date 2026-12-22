@@ -5,7 +5,7 @@ use crate::ast::Node;
 use crate::kind::Kind;
 use crate::source::Range;
 
-static PROPERTIES: &str = include_str!("regexp_properties.txt");
+static PROPERTIES: &str = include_str!("../../regexp_properties.txt");
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Class {

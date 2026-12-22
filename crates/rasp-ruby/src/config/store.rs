@@ -15,7 +15,12 @@ type Loaded = Result<Arc<Config>, ConfigError>;
 
 struct State {
     paths: HashMap<String, Option<String>>,
-    configs: HashMap<Option<String>, Arc<Config>>,
+    configs: HashMap<Option<String>, Loaded>,
+    known: Option<Known>,
+}
+
+#[derive(Clone)]
+struct Known {
     extensions: Vec<String>,
     defaults: Map,
 }
@@ -32,8 +37,7 @@ impl ConfigStore {
         let state = State {
             paths: HashMap::new(),
             configs: HashMap::new(),
-            extensions: Vec::new(),
-            defaults: defaults(&context),
+            known: None,
         };
         Self {
             context,
@@ -71,19 +75,47 @@ impl ConfigStore {
     }
 
     pub fn for_dir(&self, dir: &Path) -> Loaded {
-        let context = &self.context;
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let state = &mut *state;
+        let known = match state.known.take() {
+            Some(known) => known,
+            None => self.start(state),
+        };
         let path = self.path_for(dir, state);
-        if let Some(loaded) = state.configs.get(&path) {
-            return Ok(Arc::clone(loaded));
+        let loaded = match state.configs.get(&path) {
+            Some(loaded) => loaded.clone(),
+            None => {
+                let loaded = self.load(path.as_deref(), &mut known.clone());
+                state.configs.insert(path, loaded.clone());
+                loaded
+            }
+        };
+        state.known = Some(known);
+        loaded
+    }
+
+    fn start(&self, state: &mut State) -> Known {
+        let fresh = Known {
+            extensions: Vec::new(),
+            defaults: defaults(&self.context),
+        };
+        if self.context.options.beside_files {
+            return fresh;
         }
-        let loader = Loader::new(context, &mut state.extensions, &mut state.defaults);
-        let loaded = Arc::new(match &path {
+        let mut known = fresh.clone();
+        let path = self.path_for(Path::new(&self.context.cwd), state);
+        let loaded = self.load(path.as_deref(), &mut known);
+        let known = if loaded.is_ok() { known } else { fresh };
+        state.configs.insert(path, loaded);
+        known
+    }
+
+    fn load(&self, path: Option<&str>, known: &mut Known) -> Loaded {
+        let loader = Loader::new(&self.context, &mut known.extensions, &mut known.defaults);
+        let config = match path {
             Some(path) => loader.config(path)?,
             None => loader.default_config()?,
-        });
-        state.configs.insert(path, Arc::clone(&loaded));
-        Ok(loaded)
+        };
+        Ok(Arc::new(config))
     }
 }

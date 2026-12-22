@@ -19,6 +19,7 @@ fn rasp(root: &Path, args: &[&str]) -> Output {
         .current_dir(root)
         .env("PATH", root)
         .env("RASP_OFFLINE", "1")
+        .env_remove("RASP_RUBOCOP")
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap()

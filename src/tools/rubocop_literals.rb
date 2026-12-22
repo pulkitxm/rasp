@@ -93,6 +93,7 @@ end
 
 module KeepCode
   WRONG = %w[
+    Lint/TopLevelReturnWithArgument
     Lint/RedundantSplatExpansion
     Lint/UselessAccessModifier
     Lint/UselessAssignment

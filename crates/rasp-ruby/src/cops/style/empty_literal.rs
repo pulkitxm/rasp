@@ -68,9 +68,17 @@ fn unparenthesized_call(node: Node<'_>) -> Option<Node<'_>> {
     })
 }
 
+fn starts_unparenthesized_argument(node: Node<'_>) -> bool {
+    node.ancestors()
+        .take_while(|around| around.begin_pos() == node.begin_pos())
+        .any(|around| unparenthesized_call(around).is_some())
+}
+
 fn correct_hash<'a>(cx: &Cx<'a>, fix: &mut Corrector<'a>, node: Node<'a>) {
     let Some(call) = unparenthesized_call(node) else {
-        fix.replace(node, "{}");
+        if !cx.keeps_code() || !starts_unparenthesized_argument(node) {
+            fix.replace(node, "{}");
+        }
         return;
     };
     let arguments = call.arguments();
