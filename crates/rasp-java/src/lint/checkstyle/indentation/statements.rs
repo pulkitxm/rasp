@@ -1,4 +1,4 @@
-use super::checker::{Checker, Parent, Task};
+use super::checker::{Checker, Task};
 use super::levels::{Levels, STEP, WRAP};
 use crate::ast::{Data, Id};
 use crate::token::{Keyword, TokenKind};
@@ -27,20 +27,35 @@ impl Checker<'_, '_> {
         let open = self.start(id);
         let close = self.right_brace(id);
         let inner = self.braces(open, close, levels);
-        self.block_children(id, open, close, &inner);
+        self.block_children(id, open, close, &inner, false);
     }
 
-    pub fn block_children(&mut self, id: Id, open: u32, close: Option<u32>, levels: &Levels) {
+    pub fn braced_block(&mut self, id: Id, levels: &Levels) {
+        let open = self.start(id);
+        let close = self.right_brace(id);
+        let inner = self.braces(open, close, levels);
+        self.block_children(id, open, close, &inner, true);
+    }
+
+    pub fn block_children(
+        &mut self,
+        id: Id,
+        open: u32,
+        close: Option<u32>,
+        levels: &Levels,
+        braced: bool,
+    ) {
         let Data::Block { statements, .. } = self.file.data(id) else {
             return;
         };
         let checked = close.is_none_or(|close| self.line(close) != self.line(open));
-        self.statements(statements, levels, checked);
-    }
-
-    pub fn statements(&mut self, statements: &[Id], levels: &Levels, checked: bool) {
         let mut line = None;
         for id in statements {
+            if braced && let Data::Block { .. } = self.file.data(*id) {
+                line = Some(self.line(self.start(*id)));
+                self.block(*id, levels);
+                continue;
+            }
             let start = self.start(*id);
             let here = self.line(start);
             if checked && line != Some(here) {
@@ -53,7 +68,11 @@ impl Checker<'_, '_> {
 
     fn statement_start(&mut self, id: Id, levels: &Levels) {
         match self.file.data(id) {
-            Data::Assert { .. } => {}
+            Data::Assert { .. } | Data::EmptyStatement => {}
+            Data::Labeled { .. } => {
+                let label = levels.clone().with(levels.min() - STEP);
+                self.exact(self.start(id), &label);
+            }
             _ => self.exact(self.start(id), levels),
         }
     }
@@ -100,21 +119,30 @@ impl Checker<'_, '_> {
             _ => return,
         };
         self.nominal_after(Some(start), expr, wrap);
-        let mut levels = levels.clone();
-        if let Data::Return { .. } | Data::Throw { .. } = self.file.data(id) {
+        if let Data::Return { .. } = self.file.data(id) {
             self.return_call(expr);
-            levels = levels.plus(WRAP);
         }
-        let parent = self.own_line(start, &levels);
-        self.operands(expr, &parent);
+        let step = match self.file.data(id) {
+            Data::ExpressionStatement { expr }
+                if !matches!(self.file.data(*expr), Data::Assignment { .. }) =>
+            {
+                0
+            }
+            _ => WRAP,
+        };
+        let parent = self.parent(start, levels, step);
+        self.nested(expr, &parent);
     }
 
-    fn own_line(&self, at: u32, levels: &Levels) -> Parent {
-        Parent {
-            line: self.line(at),
-            levels: levels.clone(),
-            lambda: Levels::one(self.line_column(at) + WRAP),
-        }
+    fn result(&mut self, start: u32, expr: Id, levels: &Levels) {
+        let step = if let Data::SwitchExpression { .. } = self.file.data(expr) {
+            self.at_least(self.start(expr), levels.min() + WRAP);
+            0
+        } else {
+            WRAP
+        };
+        let parent = self.parent(start, levels, step);
+        self.nested(expr, &parent);
     }
 
     fn keyword(&mut self, from: u32, to: u32, keyword: Keyword, levels: &Levels) {
@@ -138,7 +166,7 @@ impl Checker<'_, '_> {
             }
             self.nominal(inner, levels.min() + if strong { STEP } else { 0 });
         }
-        let parent = self.own_line(start, &levels.plus(STEP));
+        let parent = self.parent(start, &levels.plus(STEP), 0);
         self.nested(inner, &parent);
     }
 
@@ -159,7 +187,7 @@ impl Checker<'_, '_> {
                 } else {
                     levels.plus(STEP)
                 };
-                self.block_children(id, start, close, &inner);
+                self.block_children(id, start, close, &inner, false);
             }
             Data::If {
                 condition,
@@ -216,8 +244,12 @@ impl Checker<'_, '_> {
             }
             Data::Labeled { body, .. } => {
                 let inner = levels.clone().union(&levels.plus(STEP));
-                self.exact_first(self.start(*body), &inner);
-                self.tasks.push(Task::Statement(*body, inner));
+                if let Data::Block { .. } = self.file.data(*body) {
+                    self.block(*body, &inner);
+                } else {
+                    self.statement_start(*body, &inner);
+                    self.tasks.push(Task::Statement(*body, inner));
+                }
             }
             Data::Switch { selector, cases } => self.switch(id, *selector, cases, levels),
             Data::Synchronized { expr, block } => {
@@ -247,24 +279,15 @@ impl Checker<'_, '_> {
                     self.block(*finally, levels);
                 }
             }
-            Data::Return { expr: Some(expr) } => {
+            Data::Return { expr: Some(expr) } | Data::Throw { expr } | Data::Yield { expr } => {
                 self.nominal(*expr, levels.min() + WRAP);
-                self.return_call(*expr);
-                let parent = self.own_line(start, &levels.plus(WRAP));
-                self.nested(*expr, &parent);
-            }
-            Data::Throw { expr } => {
-                self.nominal(*expr, levels.min() + WRAP);
-                let parent = self.own_line(start, &levels.plus(WRAP));
-                self.nested(*expr, &parent);
-            }
-            Data::Yield { expr } => {
-                self.nominal(*expr, levels.min() + WRAP);
-                let parent = self.own_line(start, &levels.plus(WRAP));
-                self.nested(*expr, &parent);
+                if let Data::Return { .. } = self.file.data(id) {
+                    self.return_call(*expr);
+                }
+                self.result(start, *expr, levels);
             }
             Data::Assert { condition, detail } => {
-                let parent = self.own_line(start, levels);
+                let parent = self.parent(start, levels, 0);
                 for id in std::iter::once(condition).chain(detail) {
                     self.nested(*id, &parent);
                 }
@@ -285,7 +308,7 @@ impl Checker<'_, '_> {
             self.close_paren(open, close, levels);
             self.wrapped(start, close, &skip, WRAP);
         }
-        let parent = self.own_line(start, &levels.plus(WRAP));
+        let parent = self.parent(start, levels, WRAP);
         for id in parts {
             self.nested(*id, &parent);
         }
@@ -296,7 +319,7 @@ impl Checker<'_, '_> {
         self.at_least(start, levels.min() + WRAP);
         let skip = self.exclusions(id);
         self.wrapped(start, self.end(id), &skip, WRAP);
-        let parent = self.own_line(start, &levels.plus(WRAP));
+        let parent = self.parent(start, levels, WRAP);
         self.nested(id, &parent);
     }
 
@@ -350,7 +373,7 @@ impl Checker<'_, '_> {
         for token in self.first_tokens(start, head_end) {
             self.at_least(token.start, levels.min() + WRAP);
         }
-        let own = self.own_line(start, &levels.plus(WRAP));
+        let own = self.parent(start, levels, WRAP);
         for id in labels.iter().chain(guard) {
             self.nested(*id, &own);
         }
@@ -372,7 +395,7 @@ impl Checker<'_, '_> {
                 self.at_least(arrow, levels.min() + WRAP);
             }
             if let Data::Block { .. } = self.file.data(*first) {
-                self.block(*first, levels);
+                self.braced_block(*first, levels);
             } else {
                 let inner = levels.plus(WRAP);
                 self.exact_first(self.start(*first), &inner);
@@ -385,6 +408,10 @@ impl Checker<'_, '_> {
         } else {
             let inner = levels.plus(STEP);
             for id in statements {
+                if let Data::Block { .. } = self.file.data(*id) {
+                    self.block(*id, levels);
+                    continue;
+                }
                 let start = self.start(*id);
                 if self.is_first(start) {
                     self.statement_start(*id, &inner);
