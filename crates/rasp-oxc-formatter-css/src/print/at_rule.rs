@@ -140,7 +140,18 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
                 name_raw,
                 matches!(f.options().variant, crate::options::CssVariant::Scss),
             );
-        if unknown_string_params || matches!(name_raw, "warn" | "error") {
+        let is_plain_text = f.context().template_placeholder().is_none()
+            && match prelude {
+                AtRulePrelude::Layer(_) | AtRulePrelude::Keyframes(_) => true,
+                AtRulePrelude::Media(_) | AtRulePrelude::CustomMedia(_) => {
+                    source.text_for(&to_span(prelude.span())).contains("#{")
+                }
+                AtRulePrelude::CustomSelector(_) => {
+                    f.options().variant == crate::options::CssVariant::Scss
+                }
+                _ => false,
+            };
+        if unknown_string_params || is_plain_text || matches!(name_raw, "warn" | "error") {
             let prelude_start = prelude.span().start;
             write_verbatim_at_rule_tail(
                 name_span.end,

@@ -371,3 +371,23 @@ fn a_comment_at_the_end_of_a_list_does_not_keep_the_list_on_one_line() {
 ",
     );
 }
+
+#[test]
+fn the_parameters_that_prettier_reads_as_text_are_kept_as_written() {
+    check(
+        "a.scss",
+        "@layer   base,components  ,  utilities;
+@layer   a.b{ a { b: c } }
+@keyframes   \"a\" { to { b: c } }
+@custom-selector   :--a   b>c,d   e;
+@media print, screen and   #{$query}, (min-width:1px) and (max-width : 10PX) { a { b: c } }
+@media #{$a-query-with-a-name-that-is-long}, #{$another-query-with-a-name-that-is-long}, print { a { b: c } }
+",
+    );
+    check(
+        "a.less",
+        "@keyframes ~\"@{prefix}-a\" { to { b: c } }
+@layer a,b;
+",
+    );
+}
