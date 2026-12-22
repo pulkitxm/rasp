@@ -651,7 +651,8 @@ impl Reader {
         if !read {
             _ = self.simple_coprocs.insert(offset);
             if unclosed && self.open_coprocs.last() == Some(&end) {
-                return Err(self.fail_at(self.end_at()));
+                self.at = self.end_at();
+                return Ok(true);
             }
             self.opener_as_word();
             _ = self.eat_while(|c| !ends_word(c));
@@ -702,10 +703,14 @@ impl Reader {
             return Err(self.fail());
         }
         let body = self.at;
-        if self.peek() == Some('[') || !self.compound()? {
+        let word = self.peek() == Some('[') || self.sees_keyword("coproc");
+        if word || !self.compound()? {
             return Err(self.fail());
         }
         self.after_compound(body)?;
+        if self.char_at(start) == Some('{') {
+            self.plain_sign(start, start + 1);
+        }
         Ok(true)
     }
 }
