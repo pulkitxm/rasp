@@ -434,8 +434,9 @@ impl<'a> Program<'a> {
         visible
     }
 
-    pub(super) fn sees(&self, at: usize, unit: usize) -> bool {
-        at == unit || self.visible(at).seen.contains_key(&unit)
+    pub(super) fn seen_by(&self, at: usize) -> impl Fn(usize) -> bool {
+        let visible = self.visible(at);
+        move |unit| at == unit || visible.seen.contains_key(&unit)
     }
 
     fn public_closure(&self, unit: usize) -> (HashSet<usize>, bool) {

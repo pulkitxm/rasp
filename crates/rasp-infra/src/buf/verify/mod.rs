@@ -169,13 +169,17 @@ impl<'v, 'a> Verifier<'v, 'a> {
 
     fn duplicates(&mut self) {
         let program = self.program;
+        if program.repeated.is_empty() {
+            return;
+        }
+        let sees = program.seen_by(self.at);
         for name in &program.repeated {
             if limit::step() {
                 return;
             }
             let mut symbols: Vec<Symbol> = program
                 .symbol(name)
-                .filter(|symbol| program.sees(self.at, symbol.unit))
+                .filter(|symbol| sees(symbol.unit))
                 .collect();
             if symbols.len() < 2 {
                 continue;
