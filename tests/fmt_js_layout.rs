@@ -331,3 +331,8 @@ fn comment_between_an_arrow_and_its_block_body() {
 fn comment_between_a_superclass_and_the_class_body() {
     matches_prettier("class-body-comment.js");
 }
+
+#[test]
+fn call_behind_a_line_comment_before_the_operator() {
+    matches_prettier("operator-line-comment-call.ts");
+}

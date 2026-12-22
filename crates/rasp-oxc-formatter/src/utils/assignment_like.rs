@@ -2,7 +2,8 @@ use std::ptr;
 
 use oxc_formatter_core::string_width;
 
-use oxc_ast::ast::*;
+use oxc_ast::{AstKind, ast::*};
+use oxc_ast_visit::Visit;
 use oxc_formatter_core::{Format, ScratchBuffer};
 use oxc_span::GetSpan;
 
@@ -1167,6 +1168,12 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                                     right
                                 ))]
                             );
+                        } else if flushes_past_right
+                            && self
+                                .get_right_expression()
+                                .is_some_and(|right| has_call_or_member(right.as_ref()))
+                        {
+                            write!(f, [indent(&format_args!(hard_line_break(), right))]);
                         } else if keeps_comment_order {
                             write!(f, [soft_line_indent_or_space(&right)]);
                         } else {
@@ -1474,6 +1481,30 @@ fn is_short_argument(
         | Expression::NumericLiteral(_) => true,
         _ => false,
     }
+}
+
+/// Prettier breaks the line before a call or member access when a line comment is still to be printed.
+fn has_call_or_member(expression: &Expression<'_>) -> bool {
+    #[derive(Default)]
+    struct Finder {
+        is_found: bool,
+    }
+    impl<'a> Visit<'a> for Finder {
+        fn enter_node(&mut self, kind: AstKind<'a>) {
+            self.is_found |= matches!(
+                kind,
+                AstKind::CallExpression(_)
+                    | AstKind::NewExpression(_)
+                    | AstKind::StaticMemberExpression(_)
+                    | AstKind::ComputedMemberExpression(_)
+                    | AstKind::PrivateFieldExpression(_)
+                    | AstKind::TemplateLiteral(_)
+            );
+        }
+    }
+    let mut finder = Finder::default();
+    finder.visit_expression(expression);
+    finder.is_found
 }
 
 fn utf16_length(text: &str) -> usize {
