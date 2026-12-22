@@ -805,7 +805,10 @@ fn run_fixers(root: &Path, files: &[PathBuf], online: bool) -> Result<usize> {
 
 fn missing_runtimes(files: &[PathBuf]) -> Vec<String> {
     missing(
-        files.iter().filter_map(|file| requirement(linter(file)?)),
+        files
+            .iter()
+            .filter_map(|file| requirement(linter(file)?))
+            .filter(|(needed, _)| !(needed.available)()),
         "were not linted",
     )
 }

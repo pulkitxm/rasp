@@ -224,6 +224,19 @@ fn analyze_findings(dart: &Path, root: &Path) -> BTreeSet<Key> {
 
 #[cfg(unix)]
 #[test]
+fn nothing_calls_an_installed_dart_sdk_missing() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let (_dir, root) = project();
+    for args in [["lint", "."], ["fmt", "."]] {
+        let output = rasp(&root, &dart, &args);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!stderr.contains("is not installed"), "{stderr}");
+    }
+}
+
+#[test]
 fn lint_says_when_dart_analyze_fails() {
     use std::os::unix::fs::PermissionsExt as _;
 
@@ -546,10 +559,30 @@ fn an_outer_exclude_applies_to_nested_packages() {
 }
 
 #[cfg(unix)]
-#[test]
-fn packages_that_share_analyzer_plugins_are_analyzed_together() {
+fn asked(root: &Path) -> Vec<String> {
     use std::os::unix::fs::PermissionsExt as _;
 
+    let tools = tempfile::tempdir().unwrap();
+    let dart = tools.path().join("dart");
+    let log = tools.path().join("log");
+    std::fs::write(
+        &dart,
+        format!("#!/bin/sh\necho \"$@\" >> '{}'\n", log.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&dart, std::fs::Permissions::from_mode(0o755)).unwrap();
+    drop(rasp(root, &dart, &["lint", "--no-cache", "."]));
+    std::fs::read_to_string(&log)
+        .unwrap()
+        .lines()
+        .filter_map(|line| line.strip_prefix("analyze --format=machine "))
+        .map(str::to_owned)
+        .collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn packages_that_share_analyzer_plugins_are_analyzed_together() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let shared = root.join("shared");
@@ -569,25 +602,69 @@ fn packages_that_share_analyzer_plugins_are_analyzed_together() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
-    let tools = tempfile::tempdir().unwrap();
-    let dart = tools.path().join("dart");
-    let log = tools.path().join("log");
-    std::fs::write(
-        &dart,
-        format!("#!/bin/sh\necho \"$@\" >> '{}'\n", log.display()),
-    )
-    .unwrap();
-    std::fs::set_permissions(&dart, std::fs::Permissions::from_mode(0o755)).unwrap();
-    drop(rasp(&root, &dart, &["lint", "--no-cache", "."]));
-    let runs = std::fs::read_to_string(&log).unwrap();
     assert_eq!(
-        runs.lines()
-            .filter(|line| line.starts_with("analyze"))
-            .collect::<Vec<_>>(),
+        asked(&root),
         [format!(
-            "analyze --format=machine {} {}",
+            "{} {}",
             root.join("alone").display(),
             shared.display()
         )]
     );
+}
+
+const NESTED_IN_ROOT: &[(&str, &str)] = &[
+    (
+        "pubspec.yaml",
+        "name: demo\nenvironment:\n  sdk: ^3.10.0\ndependencies:\n  gone:\n    path: ../gone\n",
+    ),
+    ("bin/run.dart", "void main() {\n  int unused = 1;\n}\n"),
+    (
+        "packages/one/pubspec.yaml",
+        "name: one\ndependencies:\n  gone:\n    path: ../gone\n",
+    ),
+    (
+        "packages/one/lib/one.dart",
+        "void one() {\n  int unused = 1;\n}\n",
+    ),
+    (
+        "packages/tool.dart",
+        "void tool() {\n  int unused = 1;\n}\n",
+    ),
+];
+
+fn nested_in_root() -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (rel, text) in NESTED_IN_ROOT {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    (dir, root)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_root_package_is_analyzed_without_the_packages_inside_it() {
+    let (_dir, root) = nested_in_root();
+    assert_eq!(
+        asked(&root),
+        [
+            ["bin", "packages/one", "packages/tool.dart", "pubspec.yaml"]
+                .map(|rel| root.join(rel).display().to_string())
+                .join(" ")
+        ]
+    );
+}
+
+#[test]
+fn lint_matches_dart_analyze_when_the_root_is_a_package_with_packages_inside() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let (_dir, root) = nested_in_root();
+    let want = analyze_findings(&dart, &root);
+    let places: BTreeSet<&str> = want.iter().map(|key| key.0.as_str()).collect();
+    assert_eq!(places.len(), NESTED_IN_ROOT.len(), "{want:?}");
+    assert_eq!(rasp_findings(&root, &dart), want);
 }

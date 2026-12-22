@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Bound;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
@@ -163,6 +164,20 @@ fn runs(targets: BTreeMap<PathBuf, usize>) -> Vec<Vec<PathBuf>> {
         }
     }
     runs
+}
+
+fn own_part(packages: &BTreeSet<&Path>, package: &Path, file: &Path) -> PathBuf {
+    let holds_another = |dir: &Path| {
+        packages
+            .range::<Path, _>((Bound::Excluded(dir), Bound::Unbounded))
+            .next()
+            .is_some_and(|next| next.starts_with(dir))
+    };
+    file.ancestors()
+        .take_while(|part| part.starts_with(package) && !holds_another(part))
+        .last()
+        .unwrap_or(file)
+        .to_path_buf()
 }
 
 fn plugin_scope(root: &Path, file: &Path) -> Option<PathBuf> {
@@ -355,17 +370,23 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
-    let mut targets: BTreeMap<PathBuf, usize> = BTreeMap::new();
     let mut scopes: BTreeMap<&Path, Option<PathBuf>> = BTreeMap::new();
+    let mut packages = Vec::with_capacity(files.len());
     for file in &files {
         let scope = scopes
             .entry(file.parent().unwrap_or(root))
             .or_insert_with(|| plugin_scope(root, file));
-        let target = scope
-            .clone()
-            .or_else(|| package(file))
-            .unwrap_or_else(|| file.clone());
-        *targets.entry(target).or_default() += 1;
+        packages.push(
+            scope
+                .clone()
+                .or_else(|| package(file))
+                .unwrap_or_else(|| file.clone()),
+        );
+    }
+    let all: BTreeSet<&Path> = packages.iter().map(PathBuf::as_path).collect();
+    let mut targets: BTreeMap<PathBuf, usize> = BTreeMap::new();
+    for (file, package) in files.iter().zip(&packages) {
+        *targets.entry(own_part(&all, package, file)).or_default() += 1;
     }
     let mut found = Vec::new();
     let mut seen = BTreeSet::new();
