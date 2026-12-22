@@ -643,6 +643,17 @@ impl Reader {
         self.argument(true)
     }
 
+    fn after_pipe(&self) -> bool {
+        let before = self.slice(0, self.at).iter().rev();
+        let mut before = before.skip_while(|c| is_space(**c) || **c == '\n');
+        match before.next() {
+            Some('!') => true,
+            Some('|') => before.next() != Some(&'|'),
+            Some('&') => before.next() == Some(&'|'),
+            _ => false,
+        }
+    }
+
     pub(super) fn keyword_case(&mut self, first: bool) {
         let length = self
             .rest()
@@ -664,7 +675,8 @@ impl Reader {
             self.note(1131, self.at, self.at + length);
         }
         let lower = word.to_ascii_lowercase();
-        if first && lower != word && KEYWORDS.contains(&lower.as_str()) {
+        let kept = CLOSING.contains(&lower.as_str()) && self.after_pipe();
+        if first && lower != word && KEYWORDS.contains(&lower.as_str()) && !kept {
             self.note_at(1081, self.at);
         }
     }

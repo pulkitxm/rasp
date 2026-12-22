@@ -10456,3 +10456,78 @@ echo "$zz"
 2081 2:8-2:15 error
 2166 2:16-2:18 warning
 2078 2:19-2:20 error
+=== capitals 1542|case.sh|all
+#!/bin/bash
+!ELSE
+---
+1035 2:2-2:2 error
+=== capitals 1543|case.sh|all
+#!/bin/bash
+!ELSE a
+---
+1035 2:2-2:2 error
+=== capitals 1544|case.sh|all
+#!/bin/bash
+! Fi
+---
+=== capitals 1545|case.sh|all
+#!/bin/bash
+!Done | a
+---
+1035 2:2-2:2 error
+=== capitals 1546|case.sh|all
+#!/bin/bash
+a | ELSE
+---
+=== capitals 1547|case.sh|all
+#!/bin/bash
+a |& ELSE
+---
+=== capitals 1548|case.sh|all
+#!/bin/bash
+a | b | ELSE
+---
+=== capitals 1549|case.sh|all
+#!/bin/bash
+a |
+ELSE
+---
+=== capitals 1550|case.sh|all
+#!/bin/bash
+a || DONE
+---
+1081 2:6-2:6 error
+=== capitals 1551|case.sh|all
+#!/bin/bash
+a && ELSE
+---
+1081 2:6-2:6 error
+=== capitals 1552|case.sh|all
+#!/bin/bash
+a & ELSE
+---
+1081 2:5-2:5 error
+=== capitals 1553|case.sh|all
+#!/bin/bash
+a | IF b
+---
+1081 2:5-2:5 error
+=== capitals 1554|case.sh|all
+#!/bin/bash
+time ! ELSE
+---
+=== capitals 1555|case.sh|all
+#!/bin/bash
+! time ELSE
+---
+1081 2:8-2:8 error
+=== capitals 1556|case.sh|all
+#!/bin/bash
+(ELSE)
+---
+1081 2:2-2:2 error
+=== capitals 1557|case.sh|all
+#!/bin/bash
+! IF a
+---
+1081 2:3-2:3 error
