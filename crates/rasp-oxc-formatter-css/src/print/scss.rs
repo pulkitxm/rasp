@@ -1150,7 +1150,16 @@ pub(super) fn write_sass_use<'a>(sass_use: &SassUse<'a>, f: &mut CssFormatter<'_
 /// glued so a break lands after the comma, and same-line comments before a `,`
 /// stay glued to their member.
 pub(super) fn write_sass_forward<'a>(forward: &SassForward<'a>, f: &mut CssFormatter<'_, 'a>) {
-    let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+    let members: &[_] = forward.visibility.as_ref().map_or(&[], |visibility| visibility.members);
+    let write_member = move |i: usize, f: &mut CssFormatter<'_, 'a>| {
+        value::write_text_with_leading_comments(to_span(members[i].span()), f);
+        if i + 1 < members.len()
+            && let Some(visibility) = &forward.visibility
+        {
+            value::write_group_comma(Some(visibility.comma_spans[i].start), f);
+        }
+    };
+    let head = format_with(move |f: &mut CssFormatter<'_, 'a>| {
         let mut filler = f.fill();
         let path = format_with(move |f: &mut CssFormatter<'_, 'a>| {
             write_module_path(&forward.path, f);
@@ -1177,20 +1186,27 @@ pub(super) fn write_sass_forward<'a>(forward: &SassForward<'a>, f: &mut CssForma
                 }
             });
             filler.entry(&soft_line_break_or_space(), &keyword);
-            let members = visibility.members;
-            for (i, member) in members.iter().enumerate() {
-                let entry = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                    value::write_text_with_leading_comments(to_span(member.span()), f);
-                    if i + 1 < members.len() {
-                        value::write_group_comma(Some(visibility.comma_spans[i].start), f);
-                    }
-                });
-                filler.entry(&soft_line_break_or_space(), &entry);
+            if !members.is_empty() {
+                let first = format_with(move |f: &mut CssFormatter<'_, 'a>| write_member(0, f));
+                filler.entry(&soft_line_break_or_space(), &first);
             }
         }
         filler.finish();
     });
-    write!(f, group(&indent(&body)));
+    if members.len() > 1 {
+        let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+            let mut filler = f.fill();
+            filler.entry(&soft_line_break_or_space(), &group(&indent(&head)));
+            for i in 1..members.len() {
+                let member = format_with(move |f: &mut CssFormatter<'_, 'a>| write_member(i, f));
+                filler.entry(&soft_line_break_or_space(), &member);
+            }
+            filler.finish();
+        });
+        write!(f, group(&indent(&body)));
+    } else {
+        write!(f, group(&indent(&head)));
+    }
     if let Some(config) = &forward.config {
         write_sass_module_config(config, f);
     }
