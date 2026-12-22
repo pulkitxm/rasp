@@ -155,8 +155,7 @@ impl PartialEq for Child<'_> {
     }
 }
 
-#[must_use]
-pub fn parse_int(text: &str) -> Option<i128> {
+fn int_parts(text: &str) -> (bool, u32, String) {
     let text = text.replace('_', "");
     let (negative, digits) = match text.strip_prefix('-') {
         Some(rest) => (true, rest),
@@ -176,8 +175,42 @@ pub fn parse_int(text: &str) -> Option<i128> {
     } else {
         (10, lower.as_str())
     };
-    let value = i128::from_str_radix(body, radix).ok()?;
+    (negative, radix, body.to_owned())
+}
+
+#[must_use]
+pub fn parse_int(text: &str) -> Option<i128> {
+    let (negative, radix, body) = int_parts(text);
+    let value = i128::from_str_radix(&body, radix).ok()?;
     Some(if negative { -value } else { value })
+}
+
+#[must_use]
+pub fn int_text(text: &str) -> String {
+    if let Some(value) = parse_int(text) {
+        return value.to_string();
+    }
+    let (negative, radix, body) = int_parts(text);
+    let mut digits: Vec<u32> = vec![0];
+    for digit in body.chars().filter_map(|c| c.to_digit(radix)) {
+        let mut carry = digit;
+        for place in &mut digits {
+            let value = *place * radix + carry;
+            *place = value % 10;
+            carry = value / 10;
+        }
+        while carry > 0 {
+            digits.push(carry % 10);
+            carry /= 10;
+        }
+    }
+    let sign = if negative { "-" } else { "" };
+    let digits: String = digits
+        .iter()
+        .rev()
+        .filter_map(|&digit| char::from_digit(digit, 10))
+        .collect();
+    format!("{sign}{digits}")
 }
 
 impl<'s> Tree<'s> {
