@@ -16,6 +16,7 @@ fn rasp_with_files_capped_at(blocks: usize, dir: &Path, args: &str) -> Output {
         .env("RASP", env!("CARGO_BIN_EXE_rasp"))
         .env("RASP_NO_CACHE", "1")
         .env("NO_COLOR", "1")
+        .env("LLVM_PROFILE_FILE", "/dev/null")
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap_or_else(|error| panic!("{error}"))
