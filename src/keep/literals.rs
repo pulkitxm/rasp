@@ -65,6 +65,7 @@ pub(super) enum Dialect {
     Brackets,
     Racket,
     Terraform,
+    Groovy,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -251,6 +252,7 @@ fn grammar(lang: Lang, ext: &str) -> Option<Grammar> {
 fn other(ext: &str) -> Option<Grammar> {
     Some(match ext {
         "groovy" | "gradle" => Grammar {
+            dialect: Dialect::Groovy,
             long: const { &[quote("\"\"\""), quote("'''"), raw("$/", "/$")] },
             ..GROOVY
         },
@@ -260,6 +262,8 @@ fn other(ext: &str) -> Option<Grammar> {
                 &[
                     raw("r\"(", ")\""),
                     raw("r'(", ")'"),
+                    raw("R\"(", ")\""),
+                    raw("R'(", ")'"),
                     quote("\""),
                     quote("'"),
                     quote("`"),
@@ -281,10 +285,24 @@ fn other(ext: &str) -> Option<Grammar> {
             dialect: Dialect::Elixir,
             ..SCRIPTED
         },
-        "jl" | "coffee" | "gd" => SCRIPTED,
-        "nim" | "bzl" | "bazel" | "star" | "pyx" | "pxd" | "pyw" | "graphql" | "gql" | "just" => {
-            PYTHON
-        }
+        "jl" => Grammar {
+            block_comments: &[("#=", "=#")],
+            ..SCRIPTED
+        },
+        "just" => Grammar {
+            long: const {
+                &[
+                    quote("\"\"\""),
+                    raw("'''", "'''"),
+                    quote("\""),
+                    raw("'", "'"),
+                ]
+            },
+            short: b"",
+            ..PYTHON
+        },
+        "coffee" | "gd" => SCRIPTED,
+        "nim" | "bzl" | "bazel" | "star" | "pyx" | "pxd" | "pyw" | "graphql" | "gql" => PYTHON,
         "mm" | "m" | "cu" | "cuh" | "inl" | "ino" | "ixx" | "hxx" => Grammar {
             long: &[],
             dialect: Dialect::Cpp,
@@ -326,6 +344,12 @@ fn other(ext: &str) -> Option<Grammar> {
             ..PYTHON
         },
         "bats" | "ksh" | "csh" | "tcsh" => SHELL,
+        _ => return rare(ext),
+    })
+}
+
+fn rare(ext: &str) -> Option<Grammar> {
+    Some(match ext {
         "vb" | "vbs" | "bas" => Grammar {
             line_comments: &["'"],
             block_comments: &[],

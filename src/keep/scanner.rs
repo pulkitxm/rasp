@@ -124,7 +124,8 @@ impl Scanner<'_> {
             return end;
         }
         for quote in grammar.long {
-            if self.starts(at, quote.open) {
+            let inside_pattern = quote.open == "$/" && self.before(at).is_some_and(is_word);
+            if self.starts(at, quote.open) && !inside_pattern {
                 return self.long(at, *quote);
             }
         }
@@ -141,7 +142,10 @@ impl Scanner<'_> {
         match self.grammar.dialect {
             Dialect::Ruby if byte == b'%' => self.percent(at),
             Dialect::Ruby | Dialect::Elixir if byte == b'?' => self.character_mark(at),
-            Dialect::Ruby | Dialect::Perl | Dialect::Awk if byte == b'/' => self.pattern(at),
+            Dialect::Ruby | Dialect::Perl | Dialect::Awk | Dialect::Groovy if byte == b'/' => {
+                self.pattern(at)
+            }
+            Dialect::Ruby if self.starts(at, "$'") || self.starts(at, "$\"") => Some(at + 2),
             Dialect::Perl if byte.is_ascii_lowercase() => self.perl_quote(at),
             Dialect::Perl if byte == b'$' => Some(at + 2),
             Dialect::Sql if byte == b'$' => self.dollar_quote(at),
@@ -258,7 +262,7 @@ impl Scanner<'_> {
     fn perl_quote(&mut self, at: usize) -> Option<usize> {
         if self
             .before(at)
-            .is_some_and(|byte| is_word(byte) || b"$@%&{>-".contains(&byte))
+            .is_some_and(|byte| is_word(byte) || b"$@%&>-".contains(&byte))
         {
             return None;
         }
@@ -278,7 +282,7 @@ impl Scanner<'_> {
         let open = at + length + gap;
         let mark = *self.bytes.get(open)?;
         if !mark.is_ascii_punctuation()
-            || matches!(mark, b'=' | b';' | b')')
+            || matches!(mark, b'=' | b';' | b')' | b'}')
             || mark == b',' && !self.has_commas(open, parts)
             || gap > 0 && mark == b'#'
         {
@@ -297,10 +301,11 @@ impl Scanner<'_> {
     }
 
     fn has_commas(&self, open: usize, count: usize) -> bool {
-        let line = self.bytes.get(open + 1..self.line_end(open));
-        let line = line.unwrap_or(&[]);
-        memchr::memchr_iter(b',', line).count() >= count
-            && line.first().is_some_and(|byte| *byte != b' ')
+        let end = self.bytes.len().min(open + LONGEST_LOOK_BACK);
+        let line = self.bytes.get(open + 1..end).unwrap_or(&[]);
+        let line = line.split(|byte| *byte == b'\n').next().unwrap_or(&[]);
+        line.first().is_some_and(|byte| *byte != b' ')
+            && memchr::memchr_iter(b',', line).count() >= count
     }
 
     fn delimited(&mut self, from: usize, open: usize) -> usize {
@@ -336,7 +341,9 @@ impl Scanner<'_> {
             .next()
             .unwrap_or("");
         let expects_value = before.is_empty()
-            || before.ends_with(['(', ',', '=', '~', '!', '|', '&', '{', ';', '[', '?', ':'])
+            || before.ends_with([
+                '(', ',', '=', '~', '!', '|', '&', '{', ';', '[', '?', ':', '>',
+            ])
             || matches!(
                 word,
                 "if" | "unless" | "and" | "or" | "not" | "when" | "split" | "return" | "while"
@@ -357,7 +364,10 @@ impl Scanner<'_> {
         if end > at + 1 && self.before(end) == Some(b'/') {
             return Some(end);
         }
-        if !expects_value || !self.is(Dialect::Ruby) || starts_line {
+        if !expects_value
+            || !matches!(self.grammar.dialect, Dialect::Ruby | Dialect::Groovy)
+            || starts_line
+        {
             return None;
         }
         let (lost, count) = (self.lost, self.found.len());
@@ -589,7 +599,6 @@ impl Scanner<'_> {
                 &b"do"[..],
                 b"then",
                 b"else",
-                b"in",
                 b"if",
                 b"while",
                 b"until",
@@ -669,7 +678,8 @@ impl Scanner<'_> {
             },
         );
         let names = |c: char| c.is_alphabetic() || matches!(c, '_' | '!' | '%' | '+');
-        if word.is_empty() || quoted.is_none() && !word.starts_with(names) {
+        let blank_ends = quoted.is_some() && self.is(Dialect::Perl);
+        if word.is_empty() && !blank_ends || quoted.is_none() && !word.starts_with(names) {
             return at + 2;
         }
         let shifts = matches!(self.grammar.dialect, Dialect::Ruby | Dialect::Perl);

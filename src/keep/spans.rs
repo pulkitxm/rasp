@@ -110,6 +110,11 @@ fn is_armoured(body: &str) -> bool {
     encoded >= SHORTEST
 }
 
+fn ends_a_line(after: &str) -> bool {
+    let after = after.trim_start_matches([' ', '\t']);
+    after.starts_with(['\n', '\r']) || after.starts_with("\\n") || after.starts_with("\\r")
+}
+
 fn armour(text: &str, sealed: &mut Vec<Range<usize>>, signed: &mut Vec<Range<usize>>) {
     let mut signature = Next::new(SIGNED_END);
     for (open, close, dashes) in ARMOUR {
@@ -119,7 +124,7 @@ fn armour(text: &str, sealed: &mut Vec<Range<usize>>, signed: &mut Vec<Range<usi
             let rest = text.get(start..).unwrap_or("");
             if let Some(after) = rest.strip_prefix(SIGNED) {
                 let end = signature.after(text, from);
-                if let Some(at) = end.filter(|_| after.starts_with(['\n', '\r'])) {
+                if let Some(at) = end.filter(|_| ends_a_line(after)) {
                     signed.push(start..at + SIGNED_END.len());
                 }
                 continue;

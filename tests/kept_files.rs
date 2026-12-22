@@ -480,10 +480,16 @@ fn a_signed_text_inside_another_file_survives_every_fix() {
         format!("import os\n\n\ndef f():\n    \"\"\"\n{SIGNED}\n    \"\"\"\n    return   1\n");
     let script = format!("/*\n{SIGNED}\n*/\nif (/^a/.test(b)) {{ debugger }}\n");
     let page = format!("# a\n\n*  b\n\n{SIGNED}\n");
+    let word = misspelled();
+    let escaped = SIGNED
+        .replace("  a   ", &format!("{word}  "))
+        .replace('\n', "\\n");
+    let data = format!("{{\"b\":   \"{escaped}\"}}\n");
     let dir = project(&[
         ("a.py", python.as_str()),
         ("a.js", script.as_str()),
         ("a.md", page.as_str()),
+        ("a.json", data.as_str()),
     ]);
     for arguments in [
         &["fmt"][..],
@@ -497,6 +503,8 @@ fn a_signed_text_inside_another_file_survives_every_fix() {
             let now = read(dir.path(), name);
             assert!(now.contains(SIGNED), "{arguments:?} {name}: {now}");
         }
+        let now = read(dir.path(), "a.json");
+        assert!(now.contains(&escaped), "{arguments:?}: {now}");
     }
     let written = rasp(dir.path(), &["fmt"]);
     let checked = rasp(dir.path(), &["fmt", "--check"]);
