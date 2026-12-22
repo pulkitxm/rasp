@@ -74,6 +74,23 @@ fn a_syntax_error_leaves_the_file_alone() {
 }
 
 #[test]
+fn a_file_for_a_newer_ruby_waits_for_the_version_of_the_project() {
+    let source = b"def a(&)\n  b( & )\nend\n";
+    let (_dir, root) = project(&[(".rubocop.yml", CONFIG.as_bytes()), ("a.rb", source)]);
+    for args in [["fmt", "--check", "."].as_slice(), &["fmt", "."]] {
+        let output = rasp(&root, args);
+        let shown = text(&output);
+        assert!(output.status.success(), "{shown}");
+        assert!(shown.contains("newer than Ruby 2.7 (default)"), "{shown}");
+        assert_eq!(read(&root, "a.rb"), source, "{shown}");
+    }
+    std::fs::write(root.join(".ruby-version"), "3.4.1\n").unwrap();
+    let output = rasp(&root, &["fmt", "."]);
+    assert!(output.status.success(), "{}", text(&output));
+    assert_eq!(read(&root, "a.rb"), b"def a(&)\n  b(&)\nend\n");
+}
+
+#[test]
 fn a_layout_correction_that_changes_the_code_is_not_applied() {
     let config = format!("{CONFIG}Layout/ClassStructure:\n  Enabled: true\n");
     let source = b"class A\n  def b; end\n\n  C = 1\nend\n";

@@ -143,7 +143,9 @@ A file that is not UTF-8 is checked but never written. RuboCop encodes the chara
 file twice.
 
 12 more files have a syntax error for the Ruby version of their project. RuboCop leaves them alone
-too, 6 of them are templates.
+too, 6 of them are templates. When a file only needs a newer Ruby than the version of its project,
+which is 2.7 when nothing names one, `rasp fmt` leaves it as it is, says so and succeeds. It names
+any other syntax error and fails.
 
 ## Known gaps
 

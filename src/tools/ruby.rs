@@ -7,6 +7,7 @@ use rasp_ruby::config::{
     Config, ConfigError, ConfigStore, Environment, Options as ConfigOptions, Unsupported, Value,
 };
 use rasp_ruby::cop::{Offense, Options, Severity as CopSeverity};
+use rasp_ruby::parse::parse;
 use rasp_ruby::runner::{self, Error, Outcome, Request, run};
 use rasp_ruby::source::Source;
 use rayon::prelude::*;
@@ -23,6 +24,8 @@ pub(crate) fn is_ruby(name: &str) -> bool {
         .is_some_and(|(_, ext)| matches!(ext, "rb" | "rake" | "gemspec" | "ru"))
         || matches!(name, "Gemfile" | "Rakefile")
 }
+
+const NEWEST_RUBY: u16 = 41;
 
 const DISPLAY_OPTIONS: &[&str] = &[
     "--cache",
@@ -167,6 +170,16 @@ fn check_corrections(outcome: &Outcome) -> Result<()> {
     Ok(())
 }
 
+fn is_newer_ruby(path: &Path, text: &str) -> bool {
+    let source = Source::new(&path.to_string_lossy(), text.to_owned());
+    parse(&source, NEWEST_RUBY).is_valid()
+}
+
+fn ruby_version(config: &Config) -> String {
+    let version = config.target_ruby_version();
+    format!("{}.{}", version / 10, version % 10)
+}
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     let config = config(&STORE, path)?;
     if is_skipped(&config, path) {
@@ -181,8 +194,17 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         },
         ..Request::default()
     };
-    let outcome = run(&path.to_string_lossy(), text, &config, request)
-        .map_err(|error| explain(path, text, error))?;
+    let outcome = match run(&path.to_string_lossy(), text, &config, request) {
+        Err(Error::Syntax(_)) if is_newer_ruby(path, text) => {
+            note(format!(
+                "some Ruby files stay as they are, because they use syntax that is newer than Ruby {} ({}); set TargetRubyVersion in .rubocop.yml or add a .ruby-version file",
+                ruby_version(&config),
+                config.target_ruby_source()
+            ));
+            return Ok(text.to_owned());
+        }
+        outcome => outcome.map_err(|error| explain(path, text, error))?,
+    };
     check_corrections(&outcome)?;
     if !outcome.same_meaning {
         bail!("left unchanged, because the layout corrections would change what the code does");
