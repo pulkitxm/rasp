@@ -101,6 +101,12 @@ impl<'a> File<'a> {
             .max(1)
     }
 
+    pub fn line_start(&self, position: usize) -> usize {
+        self.lines
+            .get(self.line_number(position) - 1)
+            .map_or(0, |line| line.start)
+    }
+
     pub fn location(&self, position: usize) -> Location {
         let line = self.line_number(position);
         let start = self.lines.get(line - 1).map_or(0, |line| line.start);

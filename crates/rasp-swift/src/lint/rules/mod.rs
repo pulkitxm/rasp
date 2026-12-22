@@ -1,4 +1,7 @@
+mod attributes;
 mod blanket_disable_command;
+mod closure_end_indentation;
+mod closure_spacing;
 mod comma;
 mod contains_over_filter_count;
 mod contains_over_filter_is_empty;
@@ -30,6 +33,7 @@ mod legacy_swiftui_aspect_ratio;
 mod line_length;
 mod no_fallthrough_only;
 mod non_optional_string_data_conversion;
+mod operator_usage_whitespace;
 mod prefer_type_checking;
 mod private_swiftui_state;
 mod reduce_boolean;
@@ -37,6 +41,7 @@ mod redundant_nil_coalescing;
 mod redundant_objc_attribute;
 mod shorthand_optional_binding;
 mod sorted_first_last;
+mod sorted_imports;
 mod static_operator;
 mod static_over_final_class;
 mod strict_fileprivate;
@@ -109,7 +114,10 @@ impl Rule {
 }
 
 pub static RULES: &[Rule] = &[
+    attributes::RULE,
     blanket_disable_command::RULE,
+    closure_end_indentation::RULE,
+    closure_spacing::RULE,
     comma::RULE,
     contains_over_filter_count::RULE,
     contains_over_filter_is_empty::RULE,
@@ -140,6 +148,7 @@ pub static RULES: &[Rule] = &[
     line_length::RULE,
     no_fallthrough_only::RULE,
     non_optional_string_data_conversion::RULE,
+    operator_usage_whitespace::RULE,
     prefer_type_checking::RULE,
     private_swiftui_state::RULE,
     reduce_boolean::RULE,
@@ -147,6 +156,7 @@ pub static RULES: &[Rule] = &[
     redundant_objc_attribute::RULE,
     shorthand_optional_binding::RULE,
     sorted_first_last::RULE,
+    sorted_imports::RULE,
     static_operator::RULE,
     static_over_final_class::RULE,
     strict_fileprivate::RULE,
