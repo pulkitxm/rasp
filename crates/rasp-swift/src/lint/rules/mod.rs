@@ -1,13 +1,18 @@
 mod comma;
 mod cyclomatic_complexity;
+mod file_length;
+mod function_body_length;
 mod function_name_whitespace;
+mod function_parameter_count;
 mod generic_type_name;
 mod identifier_name;
 mod ids;
+mod large_tuple;
 mod line_length;
 mod nesting;
 mod todo;
 mod trailing_whitespace;
+mod type_body_length;
 mod type_name;
 
 use super::file::File;
@@ -64,12 +69,17 @@ impl Rule {
 pub static RULES: &[Rule] = &[
     comma::RULE,
     cyclomatic_complexity::RULE,
+    file_length::RULE,
+    function_body_length::RULE,
     function_name_whitespace::RULE,
+    function_parameter_count::RULE,
     generic_type_name::RULE,
     identifier_name::RULE,
+    large_tuple::RULE,
     line_length::RULE,
     nesting::RULE,
     todo::RULE,
     trailing_whitespace::RULE,
+    type_body_length::RULE,
     type_name::RULE,
 ];

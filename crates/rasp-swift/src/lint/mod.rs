@@ -1,3 +1,4 @@
+pub mod code_lines;
 pub mod commands;
 pub mod config;
 pub mod file;
