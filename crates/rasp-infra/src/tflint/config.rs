@@ -369,7 +369,7 @@ impl Config {
     pub(super) fn read(path: &Path, text: &str) -> Result<Self, Error> {
         let source = Source::new(path.display().to_string(), text.to_owned());
         let tree = if source.is_json() {
-            source.parse_json(schema)
+            source.parse_json(schema, |_, _| {})
         } else {
             source.parse()
         }

@@ -75,6 +75,7 @@ pub struct Report {
     pub findings: Vec<Finding>,
     pub notices: Vec<Notice>,
     pub files: usize,
+    pub checked: BTreeSet<String>,
     pub unchecked: Vec<Unchecked>,
     pub plugins: Vec<String>,
 }
@@ -119,6 +120,11 @@ fn config_notices(
         }
     }
     unknown
+}
+
+#[must_use]
+pub fn input_of(files: &impl Files, dir: &str) -> Option<String> {
+    workspace::input_of(files, dir)
 }
 
 #[must_use]
@@ -241,6 +247,8 @@ impl Run<'_, '_> {
                 empty.push(*target);
             }
             self.report.files += local.len();
+            let checked: Vec<String> = local.iter().map(|at| self.external(*at)).collect();
+            self.report.checked.extend(checked);
             errors.append(&mut compiler.errors(&local));
             self.locals.push(local);
         }

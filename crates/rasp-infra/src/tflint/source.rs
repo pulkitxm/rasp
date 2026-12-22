@@ -157,7 +157,7 @@ impl Source {
     pub(super) fn parse(&self) -> Result<Tree<'_>, Vec<Finding>> {
         limit::at(&self.path);
         if self.is_json() {
-            return self.parse_json(json::terraform);
+            return self.parse_json(json::terraform, json::repeated);
         }
         let (tokens, mut faults) = lexer::scan(&self.text);
         let (body, more) = parser::parse_all(&self.text, &tokens);
@@ -179,7 +179,11 @@ impl Source {
         })
     }
 
-    pub(super) fn parse_json(&self, schema: json::Schema) -> Result<Tree<'_>, Vec<Finding>> {
+    pub(super) fn parse_json(
+        &self,
+        schema: json::Schema,
+        more: fn(&Json<'_>, &mut Vec<json::Problem>),
+    ) -> Result<Tree<'_>, Vec<Finding>> {
         limit::at(&self.path);
         let report = |errors: Vec<(Span, String)>| {
             errors
@@ -191,6 +195,7 @@ impl Source {
         let array = matches!(root, Json::Array(..)).then(|| root.span());
         let mut converter = json::Converter::new(&self.shadow);
         let body = converter.body(&root, &[], schema);
+        more(&root, &mut converter.errors);
         let whole = converter.members(&root);
         let note = converter.note(&root);
         if converter.errors.is_empty() {

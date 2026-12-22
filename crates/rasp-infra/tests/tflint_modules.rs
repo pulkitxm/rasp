@@ -261,3 +261,69 @@ fn columns_count_whole_characters() -> Outcome {
     assert_eq!(columns, [21, 3025, 3025]);
     Ok(())
 }
+
+#[test]
+fn the_time_limit_ends_calls_that_multiply() -> Outcome {
+    let calls = |next: usize| -> String {
+        (0..8)
+            .map(|at| {
+                format!(
+                    "module \"m{at}\" {{\n  source = \"./m{next}\"\n  x = \"${{var.x}}{at}\"\n}}\n"
+                )
+            })
+            .collect()
+    };
+    let mut files = vec![(
+        "main.tf".to_owned(),
+        format!("variable \"x\" {{\n  default = \"\"\n}}\n{}", calls(0)),
+    )];
+    for at in 0..8 {
+        let folder: String = (0..=at).map(|at| format!("m{at}/")).collect();
+        files.push((
+            format!("{folder}main.tf"),
+            format!("variable \"x\" {{}}\n{}", calls(at + 1)),
+        ));
+    }
+    let files: Vec<(&str, &[u8])> = files
+        .iter()
+        .map(|(path, text)| (path.as_str(), text.as_bytes()))
+        .collect();
+    let root = directory("multiply", &files)?;
+    let start = Instant::now();
+    let time = Some(std::time::Duration::from_millis(500));
+    let report = rasp_infra::limit::within(time, || lint(&root, &[PathBuf::from(".")], None));
+    let path = report.err().map(|over| over.path);
+    assert_eq!(path.as_deref(), Some("main.tf"));
+    assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+    Ok(())
+}
+
+#[test]
+fn a_name_that_json_repeats_is_an_error() -> Outcome {
+    let cases: [(&str, &[usize]); 9] = [
+        (r#"{"output":{"o":{"value":1},"o":{"value":2}}}"#, &[28]),
+        (r#"{"resource":{"a_b":{"x":{},"x":{}}}}"#, &[28]),
+        (r#"{"variable":{"a":{}},"variable":{"b":{}}}"#, &[22]),
+        (r#"{"output":{"o":{"value":{"a":1,"a":2}}}}"#, &[32]),
+        (
+            r#"{"resource":{"a_b":{"x":{"f":1,"f":2,"f":3}}}}"#,
+            &[32, 38],
+        ),
+        (
+            r#"{"variable":{"a":{"type":"string","//":1,"//":2}}}"#,
+            &[42],
+        ),
+        (r#"{"module":{"m":{"source":"x","source":"y"}}}"#, &[30]),
+        (r#"{"//":"a","//":"b"}"#, &[]),
+        (r#"{"resource":[{"a_b":{"x":{}}},{"a_b":{"x":{}}}]}"#, &[]),
+    ];
+    for (text, columns) in cases {
+        let root = directory("repeated", &[("main.tf.json", text.as_bytes())])?;
+        let report = lint(&root, &[PathBuf::from(".")], None)?;
+        let errors = report.findings.iter().filter(|found| found.rule == "error");
+        let mut found: Vec<usize> = errors.map(|found| found.column).collect();
+        found.sort_unstable();
+        assert_eq!(found, columns, "{text}");
+    }
+    Ok(())
+}

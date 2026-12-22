@@ -27,7 +27,9 @@ pub(crate) struct Official {
 
 impl Official {
     pub(crate) fn find(&self) -> Option<PathBuf> {
-        self.named().or_else(|| crate::child::on_path(self.name))
+        self.named()
+            .or_else(|| crate::child::on_path(self.name))
+            .map(|path| std::path::absolute(&path).unwrap_or(path))
     }
 
     fn named(&self) -> Option<PathBuf> {

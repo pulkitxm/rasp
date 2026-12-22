@@ -79,6 +79,33 @@ pub(super) fn terraform(path: &[&str]) -> Option<usize> {
     }
 }
 
+pub(super) fn repeated(root: &Json<'_>, known: &mut Vec<Problem>) {
+    let known_places: HashSet<usize> = known.iter().map(|(span, _)| span.start).collect();
+    let mut waiting = vec![(root, true)];
+    while let Some((value, is_top)) = waiting.pop() {
+        if limit::step() {
+            return;
+        }
+        match value {
+            Json::Array(items, _) => waiting.extend(items.iter().map(|item| (item, is_top))),
+            Json::Object(members, _) => {
+                let mut names = HashSet::new();
+                for member in members {
+                    let Name { text, span } = member.name;
+                    if !(is_top && text == "//")
+                        && !names.insert(text)
+                        && !known_places.contains(&span.start)
+                    {
+                        known.push((span, format!("the name `{text}` is used more than once")));
+                    }
+                    waiting.push((&member.value, false));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 pub(super) type Schema = fn(&[&str]) -> Option<usize>;
 
 #[derive(Default)]

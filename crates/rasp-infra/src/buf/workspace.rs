@@ -363,10 +363,53 @@ fn inside(input: &str, module: &str) -> String {
 
 fn covers(dir: &str, config: &Config, input: &str) -> bool {
     dir == input
-        || config.modules.iter().any(|module| {
-            let module = join(dir, &module.dir);
-            contains(&module, input) || contains(input, &module)
+        || config
+            .modules
+            .iter()
+            .any(|module| contains(input, &join(dir, &module.dir)) || holds(dir, module, input))
+}
+
+fn holds(dir: &str, module: &Module, input: &str) -> bool {
+    module.roots.iter().any(|root| {
+        relative(&join(&join(dir, &module.dir), &root.path), input).is_some_and(|path| {
+            root.holds(path) || root.includes.iter().any(|include| contains(path, include))
         })
+    })
+}
+
+pub(super) fn input_of(files: &impl Files, dir: &str) -> Option<String> {
+    let has_config = |dir: &&str| {
+        let mut names = CONFIGS.into_iter().chain(WORK_CONFIGS);
+        names.any(|name| matches!(files.read(&join(dir, name)), Ok(Some(_))))
+    };
+    let own = ancestors(dir).find(has_config)?;
+    if let Ok(Some((_, config))) = config_at(files, own)
+        && config.version != Version::V2
+    {
+        for outer in ancestors(own).skip(1) {
+            let member = |inner: &String| join(outer, inner) == own;
+            if let Ok(Some((_, config))) = config_at(files, outer)
+                && config.version == Version::V2
+            {
+                let modules = &config.modules;
+                if modules.iter().any(|module| member(&module.dir)) {
+                    break;
+                }
+                if modules.iter().any(|module| holds(outer, module, own)) {
+                    return Some(outer.to_owned());
+                }
+            }
+            if let Ok(Some(dirs)) = work_at(files, outer) {
+                if dirs.iter().any(member) {
+                    break;
+                }
+                if dirs.iter().any(|inner| contains(&join(outer, inner), own)) {
+                    return Some(outer.to_owned());
+                }
+            }
+        }
+    }
+    Some(own.to_owned())
 }
 
 fn place(modules: &mut Vec<Placed>, dir: &str, config: &Config) {

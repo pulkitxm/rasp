@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Result, anyhow, bail};
 use rasp_infra::tflint;
 use serde::Deserialize;
 
@@ -30,7 +30,7 @@ const TERRAFORM: Official = Official {
 };
 const NOT_INSTALLED: &str = "Did you run \"tflint --init\"?";
 
-const LINTED: &[&str] = &[".tf", ".tf.json", ".tfvars", ".tftest.hcl"];
+const LINTED: &[&str] = &[".tf", ".tf.json", ".auto.tfvars"];
 const FORMATTED: &[&str] = &[
     ".tf",
     ".tfvars",
@@ -44,7 +44,7 @@ pub(crate) fn is_terraform(name: &str) -> bool {
 }
 
 pub(crate) fn is_linted(name: &str) -> bool {
-    LINTED.iter().any(|end| name.ends_with(end))
+    name == "terraform.tfvars" || LINTED.iter().any(|end| name.ends_with(end))
 }
 
 pub(crate) fn format(text: &str) -> Result<String> {
@@ -55,16 +55,18 @@ pub(crate) fn format(text: &str) -> Result<String> {
         .map_err(Into::into)
 }
 
-fn config_file(root: &Path, options: &TerraformLint) -> Result<Option<PathBuf>> {
-    if let Some(value) = &options.config {
-        let path = root.join(value);
-        if !path.is_file() {
-            bail!("tflint config {} does not exist", path.display());
-        }
-        return Ok(Some(path));
-    }
-    let default = root.join(".tflint.hcl");
-    Ok(default.is_file().then_some(default))
+fn config_file(root: &Path, options: &TerraformLint) -> Option<PathBuf> {
+    options
+        .config
+        .as_ref()
+        .map_or_else(|| own_config(root), |value| Some(root.join(value)))
+}
+
+fn own_config(dir: &Path) -> Option<PathBuf> {
+    [".tflint.hcl", ".tflint.json"]
+        .map(|name| dir.join(name))
+        .into_iter()
+        .find(|path| path.is_file())
 }
 
 fn in_hidden_dir(file: &str) -> bool {
@@ -96,23 +98,39 @@ struct Project<'a> {
     root: &'a Path,
     config: Option<(PathBuf, String)>,
     config_name: String,
+    for_all: bool,
     selected: BTreeSet<String>,
     skip_plugins: bool,
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> Result<Linted> {
-    let config = config_file(root, options)?
-        .map(|path| {
-            std::fs::read_to_string(&path)
-                .with_context(|| format!("cannot read {}", path.display()))
-                .map(|text| (path, text))
+    let config = config_file(root, options)
+        .map(|path| match std::fs::read_to_string(&path) {
+            Ok(text) => Ok((path, text)),
+            Err(error) => Err(lost(
+                crate::engine::relative(root, &path),
+                format!("the tflint config cannot be read: {error}"),
+            )),
         })
-        .transpose()?;
-    let selected: BTreeSet<String> = files
+        .transpose();
+    let config = match config {
+        Ok(config) => config,
+        Err(failure) => {
+            return Ok(Linted {
+                lost: vec![failure],
+                ..Linted::default()
+            });
+        }
+    };
+    let (hidden, selected): (BTreeSet<String>, BTreeSet<String>) = files
         .iter()
         .map(|file| crate::engine::relative(root, file))
-        .filter(|file| !in_hidden_dir(file))
-        .collect();
+        .partition(|file| in_hidden_dir(file));
+    for file in hidden {
+        note(format!(
+            "{file} is not linted: tflint skips folders whose name starts with a dot"
+        ));
+    }
     let folders: BTreeSet<String> = selected
         .iter()
         .map(|file| folder_of(file).to_owned())
@@ -123,6 +141,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
             .as_ref()
             .map_or_default(|(path, _)| crate::engine::relative(root, path)),
         config,
+        for_all: options.config.is_some(),
         selected,
         skip_plugins: options.skip_plugins,
     };
@@ -149,6 +168,10 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
     for (config, enabled) in plugins {
         project.run_plugins(&config, &enabled, &mut linted)?;
     }
+    let mut named = HashSet::new();
+    linted
+        .lost
+        .retain(|failure| named.insert((failure.path.clone(), failure.reason.clone())));
     let mut seen = HashSet::new();
     linted.found.retain(|finding| {
         seen.insert((
@@ -177,7 +200,9 @@ struct Run {
 
 impl Project<'_> {
     fn folder(&self, folder: &str) -> Result<Run> {
-        let config = self.config.as_ref();
+        let shared =
+            self.for_all || folder.is_empty() || own_config(&self.root.join(folder)).is_none();
+        let config = self.config.as_ref().filter(|_| shared);
         let config = config.map(|(path, text)| (path.as_path(), text.as_str()));
         let mut run = Run {
             folder: folder.to_owned(),
@@ -189,7 +214,13 @@ impl Project<'_> {
             tflint::lint(self.root, &[PathBuf::from(folder)], config)
         });
         let report = match report {
-            Ok(report) => report.with_context(|| self.config_name.clone())?,
+            Ok(Ok(report)) => report,
+            Ok(Err(error)) => {
+                run.broken = true;
+                let name = self.config_name.clone();
+                run.linted.lost.push(lost(name, error.to_string()));
+                return Ok(run);
+            }
             Err(over) => {
                 let path = if over.path.is_empty() {
                     shown(folder).to_owned()
@@ -213,6 +244,11 @@ impl Project<'_> {
         for unchecked in report.unchecked {
             let cause = self.found(unchecked.cause);
             if self.wants(&cause.path) {
+                note(format!(
+                    "{} was not linted completely: the other rules run when the error in {} is fixed",
+                    self.name_of(&unchecked.dir),
+                    cause.path
+                ));
                 continue;
             }
             run.linted.lost.push(lost(
@@ -293,10 +329,10 @@ impl Project<'_> {
         let folders: Vec<&String> = enabled.folders.iter().collect();
         let (first, rest) = folders.split_at(folders.len().min(1));
         let mut runs = super::run_bounded(first.to_vec(), 1, |folder| {
-            self.official(&binary, folder, true)
+            self.official(&binary, (folder, config), true)
         });
         runs.extend(super::run_bounded(rest.to_vec(), cores, |folder| {
-            self.official(&binary, folder, false)
+            self.official(&binary, (folder, config), false)
         }));
         for (folder, run) in folders.into_iter().zip(runs) {
             match run.map_err(|_| anyhow!("the run of tflint panicked"))? {
@@ -313,10 +349,17 @@ impl Project<'_> {
         Ok(())
     }
 
-    fn official(&self, binary: &Path, folder: &str, may_install: bool) -> Result<Vec<Found>> {
+    fn official(
+        &self,
+        binary: &Path,
+        (folder, config): (&str, &str),
+        may_install: bool,
+    ) -> Result<Vec<Found>> {
         let dir = self.root.join(folder);
         let mut args = vec!["--format=json".to_owned(), "--force".to_owned()];
-        if let Some((path, _)) = &self.config {
+        if let Some((path, _)) = &self.config
+            && config == self.config_name
+        {
             let path = std::path::absolute(path)?;
             args.push(format!("--config={}", path.display()));
         }

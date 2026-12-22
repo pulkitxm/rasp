@@ -357,3 +357,133 @@ fn a_rule_that_fails_at_run_time_is_named() {
     );
     assert_eq!(run.code, Some(2));
 }
+
+#[test]
+fn a_broken_tflint_config_fails_the_run_once() {
+    let broken = "config {\n  varfile = 3 \n";
+    let files = [
+        (".tflint.hcl", broken),
+        ("main.tf", VERSIONS),
+        ("net/main.tf", VERSIONS),
+    ];
+    let run = lint(project(&files).path(), &["."], &[]);
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    let [failed] = &run.failed[..] else {
+        panic!("{:?}", run.failed)
+    };
+    assert!(failed.contains(".tflint.hcl"), "{failed}");
+    let files = [
+        ("rasp.toml", "[lint.terraform]\nconfig = \"none.hcl\"\n"),
+        ("main.tf", VERSIONS),
+    ];
+    let run = lint(project(&files).path(), &["."], &[]);
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    assert!(run.failed[0].contains("none.hcl"), "{:?}", run.failed);
+}
+
+#[test]
+fn an_old_config_inside_a_workspace_is_a_part_of_it() {
+    let bad = "syntax = \"proto3\";\npackage lib.v1;\nmessage bad_name {}\n";
+    let inner = "version: v1\nlint:\n  use: [PACKAGE_DEFINED]\n";
+    let with = |outer: &str| {
+        project(&[
+            ("buf.yaml", outer),
+            ("libs/lib/buf.yaml", inner),
+            ("libs/lib/lib/v1/a.proto", bad),
+        ])
+    };
+    let root = "version: v2\nmodules:\n  - path: libs\nlint:\n  use: [MESSAGE_PASCAL_CASE]\n";
+    let run = lint(with(root).path(), &["."], &[]);
+    assert_eq!(
+        run.found,
+        ["libs/lib/lib/v1/a.proto:3 buf/MESSAGE_PASCAL_CASE"]
+    );
+    assert_eq!((run.code, run.failed.len()), (Some(1), 0));
+    let apart = "version: v2\nmodules:\n  - path: .\n    excludes: [libs]\n";
+    let run = lint(with(apart).path(), &["."], &[]);
+    assert_eq!(
+        (run.code, run.found.len(), run.failed.len()),
+        (Some(0), 0, 0),
+        "{}",
+        run.stderr
+    );
+}
+
+#[test]
+fn chosen_files_that_no_rule_reads_are_named() {
+    let project = project(&[
+        ("buf.yaml", "version: v2\nmodules:\n  - path: proto\n"),
+        (
+            "proto/a/v1/a.proto",
+            "syntax = \"proto3\";\npackage a.v1;\n",
+        ),
+        ("other/b.proto", "syntax = \"proto3\";\n"),
+        (".hid/main.tf", VERSIONS),
+    ]);
+    let run = lint(project.path(), &["other/b.proto", ".hid/main.tf"], &[]);
+    assert!(
+        run.stderr.contains("buf does not lint other/b.proto"),
+        "{}",
+        run.stderr
+    );
+    assert!(
+        run.stderr.contains(".hid/main.tf is not linted"),
+        "{}",
+        run.stderr
+    );
+}
+
+#[test]
+fn a_folder_with_an_error_says_that_rules_are_missing() {
+    let project = project(&[
+        ("rasp.toml", "[rules]\n\"tflint/error\" = \"off\"\n"),
+        ("net/a.tf", VERSIONS),
+        ("net/b.tf", "locals {\n"),
+    ]);
+    let run = lint(project.path(), &["."], &[]);
+    assert!(
+        run.stderr.contains("net was not linted completely"),
+        "{}",
+        run.stderr
+    );
+}
+
+#[test]
+fn a_folder_may_have_its_own_tflint_config() {
+    let off = "{\"config\": {\"disabled_by_default\": true}}";
+    let untyped = "variable \"a\" {}\n";
+    let all = [
+        (".tflint.json", off),
+        ("main.tf", untyped),
+        ("sub/main.tf", untyped),
+        ("own/main.tf", untyped),
+        (
+            "own/.tflint.hcl",
+            "rule \"terraform_unused_declarations\" {\n  enabled = false\n}\n",
+        ),
+    ];
+    let run = lint(project(&all).path(), &["."], &[]);
+    let paths: std::collections::BTreeSet<&str> = run
+        .found
+        .iter()
+        .filter_map(|found| found.split(':').next())
+        .collect();
+    assert_eq!(paths.into_iter().collect::<Vec<_>>(), ["own/main.tf"]);
+    assert!(
+        run.found.iter().all(|found| !found.contains("unused")),
+        "{:?}",
+        run.found
+    );
+    let with_plugin = [
+        ("own/.tflint.hcl", AWS),
+        (".tflint.hcl", ""),
+        ("own/main.tf", VERSIONS),
+    ];
+    let run = lint(project(&with_plugin).path(), &["."], &[]);
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    assert!(
+        run.failed[0].contains("own/.tflint.hcl"),
+        "{:?}",
+        run.failed
+    );
+}

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
@@ -47,14 +47,22 @@ struct Module {
 
 const BUILD_FILES: [&str; 4] = ["pom.xml", "build.gradle", "build.gradle.kts", "build.sbt"];
 
-fn module(root: &Path, file: &Path) -> Module {
-    let configured = file
-        .ancestors()
-        .skip(1)
-        .take_while(|dir| dir.starts_with(root))
-        .find(|dir| dir.join("buf.yaml").is_file() || dir.join("buf.work.yaml").is_file());
+fn configured(disk: &buf::Disk, root: &Path, dir: &Path) -> Option<PathBuf> {
+    if !dir.starts_with(root) {
+        return None;
+    }
+    let name = crate::engine::relative(root, dir);
+    let input = buf::input_of(disk, if name.is_empty() { "." } else { &name })?;
+    Some(if input == "." {
+        root.to_path_buf()
+    } else {
+        root.join(input)
+    })
+}
+
+fn module(root: &Path, file: &Path, configured: Option<&PathBuf>) -> Module {
     Module {
-        dir: configured.map_or_else(|| source_folder(root, file), Path::to_path_buf),
+        dir: configured.map_or_else(|| source_folder(root, file), PathBuf::clone),
         build_adds_imports: configured.is_none() && has_build_file(root, file),
     }
 }
@@ -108,8 +116,16 @@ fn compile(pattern: &str) -> Regex {
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Result<Linted> {
     let mut modules: BTreeMap<Module, BTreeSet<String>> = BTreeMap::new();
+    let disk = buf::Disk::new(root);
+    let mut folders: HashMap<&Path, Option<PathBuf>> = HashMap::new();
     for file in files {
-        let wanted = modules.entry(module(root, file)).or_default();
+        let dir = file.parent().unwrap_or(root);
+        let folder = folders
+            .entry(dir)
+            .or_insert_with(|| configured(&disk, root, dir));
+        let wanted = modules
+            .entry(module(root, file, folder.as_ref()))
+            .or_default();
         _ = wanted.insert(crate::engine::relative(root, file));
     }
     let shown = Arc::new(shown(root, &modules));
@@ -195,6 +211,16 @@ fn lint_module(
     };
     for notice in &report.notices {
         note(format!("{}: {}", notice.path, notice.message));
+    }
+    let outside: Vec<&String> = wanted.difference(&report.checked).collect();
+    if let [first, others @ ..] = &outside[..] {
+        let more = match others.len() {
+            0 => String::new(),
+            count => format!(" and {count} more"),
+        };
+        note(format!(
+            "buf does not lint {first}{more}: no module of {folder} holds them"
+        ));
     }
     let mut unresolved: BTreeMap<String, usize> = BTreeMap::new();
     for finding in &report.findings {

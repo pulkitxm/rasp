@@ -674,7 +674,7 @@ pub(super) fn given(
 
 fn assignments(source: &Source) -> Result<Vec<(String, Value)>, Vec<Finding>> {
     let tree = if source.is_json() {
-        source.parse_json(|_| None)
+        source.parse_json(|_| None, |_, _| {})
     } else {
         source.parse()
     }?;
@@ -767,6 +767,7 @@ pub(super) struct Calls<'c, 'l, 'm, 'a> {
     loaded: HashMap<PathBuf, Option<&'l Module<'m, 'a>>>,
     visited: HashMap<(PathBuf, u64), Vec<Visit>>,
     circle: bool,
+    caller: String,
     reported: HashSet<Finding>,
     findings: Vec<Finding>,
 }
@@ -793,6 +794,7 @@ impl<'c, 'l, 'm, 'a> Calls<'c, 'l, 'm, 'a> {
             loaded: HashMap::new(),
             visited: HashMap::new(),
             circle: false,
+            caller: String::new(),
             reported: HashSet::new(),
             findings: Vec::new(),
         };
@@ -845,9 +847,12 @@ impl<'c, 'l, 'm, 'a> Calls<'c, 'l, 'm, 'a> {
             if limit::look() {
                 break;
             }
-            if let Some(file) = module.files.get(unit.file) {
-                limit::at(&file.source.path);
+            if self.active.len() == 1
+                && let Some(file) = module.files.get(unit.file)
+            {
+                file.source.path.clone_into(&mut self.caller);
             }
+            limit::at(&self.caller);
             if let Some(target) = last.get(unit.label(0))
                 && !self.call(module, unit, target, scope, &mut below)
             {
@@ -1024,9 +1029,7 @@ impl<'c, 'l, 'm, 'a> Calls<'c, 'l, 'm, 'a> {
         scope: &Scope<'m, 'a>,
         child: &Module<'_, '_>,
     ) -> Vec<HashMap<String, Value>> {
-        if let Some(file) = parent.files.get(unit.file) {
-            limit::at(&file.source.path);
-        }
+        limit::at(&self.caller);
         let mut evaluator = Evaluator::new(Some(scope));
         evaluator.inputs = child
             .all("variable")
