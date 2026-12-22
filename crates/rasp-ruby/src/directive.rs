@@ -298,3 +298,10 @@ pub fn directives<'a>(file: &SourceFile<'a>) -> Vec<Directive<'a>> {
         .map(|&comment| Directive::new(comment))
         .collect()
 }
+
+#[must_use]
+pub fn before_directive(line: &str) -> &str {
+    DIRECTIVE
+        .find(line)
+        .map_or(line, |found| &line[..found.start()])
+}
