@@ -347,19 +347,19 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
                     return;
                 }
 
-                format_trailing_comments_impl(*comments, f);
+                format_trailing_comments_impl(comments, f);
             }
         }
     }
 }
 
-/// The printed line comment that only a `;` separates from `position`: its line has not ended yet.
 fn line_comment_before_semicolon<'a>(
     position: u32,
     f: &JsFormatter<'_, 'a>,
 ) -> Option<&'a Comment> {
     let comment = f.context().comments().printed_comments().last()?;
     (comment.is_line()
+        && !comment.preceded_by_newline()
         && comment.span.end < position
         && f.source_text().slice_range(comment.span.end, position).trim() == ";")
         .then_some(comment)
@@ -565,16 +565,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatCommentText<'_> {
             None
         };
 
-        // A comment still waiting for the end of the line would be printed inside this one
-        if formatted_jsdoc.is_some()
-            || (comment.is_multiline_block()
-                && is_alignable_comment(f.source_text().text_for(&comment.span)))
-        {
-            write!(f, line_suffix_boundary());
-        }
-
         if let Some(formatted) = formatted_jsdoc {
-            write!(f, [formatted]);
+            write!(f, [line_suffix_boundary(), formatted]);
         } else {
             let content = f.source_text().text_for(&comment.span);
             // `-->` is a comment only at the start of a line, but it may be printed after code (`const --> c`).
@@ -588,7 +580,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatCommentText<'_> {
                     let mut lines = LineTerminatorSplitter::new(content);
                     // `unwrap` is safe because `content` contains at least one line.
                     let first_line = lines.next().unwrap();
-                    write!(f, [text(first_line.trim_end())]);
+                    write!(f, [line_suffix_boundary(), text(first_line.trim_end())]);
 
                     let is_jsdoc = is_jsdoc_comment(comment);
 
