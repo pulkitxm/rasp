@@ -299,12 +299,13 @@ pub fn collect_inlines<'a>(
         {
             parts.push_str("    ");
         }
-        let breaks_outside = matches!(child, Inline::SoftBreak(_) | Inline::HardBreak(_))
-            && children
-                .get(i + 1)
-                .is_some_and(|next| f.context().is_outside_tag(next.span().start));
-        if breaks_outside {
-            parts.use_raw_breaks();
+        let outside = children
+            .get(i + 1)
+            .filter(|_| matches!(child, Inline::SoftBreak(_) | Inline::HardBreak(_)))
+            .and_then(|next| f.context().outside_prefix(next.span().start));
+        let breaks_outside = outside.is_some();
+        if let Some(prefix) = outside {
+            parts.break_with(f.allocator().alloc_concat_strs_array(["\n", &prefix]));
         }
         match child {
             Inline::Text(t) => {
