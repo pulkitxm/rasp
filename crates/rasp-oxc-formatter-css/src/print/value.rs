@@ -722,6 +722,7 @@ pub(super) struct ValueContext<'a> {
     /// A multi-line `raws.between` was printed before the value:
     /// Prettier's printer counts its full width, so the first trailing comment always wraps.
     pub tail_break: bool,
+    pub after_line_comment: bool,
     /// Less variable declaration value (`@var: ...`):
     /// Prettier's `shouldPrecededBySoftline` matches `css-decl` ONLY,
     /// so the value fill starts on the colon line and never breaks right after the colon.
@@ -1449,18 +1450,26 @@ fn write_led_comma_group<'a>(
     let upper_bound = values[values.len() - 1].span().end;
     // Grid values that break across source lines start on their own line
     // (Prettier's `didBreak` + `parts.unshift(hardline)`),
-    // but breaks caused by inline comments in the gap don't count.
+    // but a break after an inline comment doesn't count
     // (the comment-hardline branch runs before the grid check in Prettier)
     let grid_did_break = ctx.is_grid()
         && (1..values.len()).any(|i| {
-            separator_between(values, i, ctx, source) == Separator::Hard && {
-                let prev_end = values[i - 1].span().end;
-                let start = values[i].span().start;
-                !f.context()
-                    .comments()
-                    .iter_before(upper_bound)
-                    .any(|c| c.inline && c.span.start >= prev_end && c.span.end <= start)
-            }
+            let start = values[i].span().start;
+            let mut node = (values[i - 1].span().end, false);
+            f.context()
+                .comments()
+                .iter_before(start)
+                .filter(|c| c.span.start >= values[i - 1].span().end)
+                .map(|c| (c.span.start, c.span.end, c.inline))
+                .chain([(start, start, false)])
+                .any(|(next_start, next_end, inline)| {
+                    let (prev_end, after_inline) = std::mem::replace(&mut node, (next_end, inline));
+                    !after_inline && source.bytes_contain(prev_end, next_start, b'\n')
+                })
+                && !matches!(
+                    base_separator(values, i, ctx, source),
+                    Separator::Tight | Separator::Word
+                )
         })
         || ctx.is_grid()
             && ctx.tail_bound.is_some_and(|bound| {
@@ -1468,9 +1477,14 @@ fn write_led_comma_group<'a>(
                     !c.inline && c.span.start >= upper_bound && comment_is_own_line(c, source)
                 })
             });
+    let starts_after_blank = ctx.after_line_comment;
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
         if grid_did_break {
-            write!(f, hard_line_break());
+            if starts_after_blank {
+                write!(f, empty_line());
+            } else {
+                write!(f, hard_line_break());
+            }
         }
         // Snapshot of pending comments inside the value
         // (for separator decisions; consumption happens inside the entries).
@@ -1536,6 +1550,12 @@ fn write_led_comma_group<'a>(
                 {
                     sep = Separator::Hard;
                     after_line_comment = ctx.in_args || ctx.in_list;
+                } else if ctx.is_grid()
+                    && let Some(comment) = pending
+                        .iter()
+                        .rfind(|c| c.span.start >= prev_end && c.span.end <= start && !c.inline)
+                {
+                    sep = grid_separator(comment.span.end, start, source);
                 }
             }
             let run_end = run_end(values, i, ctx, source);
@@ -1612,6 +1632,7 @@ fn write_led_comma_group<'a>(
                         if !comment.inline
                             || comment.span.start < run_end_pos
                             || comment.span.end > next_start
+                            || ctx.is_grid() && comment_is_own_line(comment, source)
                         {
                             break;
                         }
@@ -1648,6 +1669,7 @@ fn write_led_comma_group<'a>(
             // keeping those own-line would freeze a previously wrapped layout (= not idempotent).
             if !is_last_run {
                 let next_start = values[run_end].span().start;
+                let mut prev_end = run_end_pos;
                 for &comment in pending.iter().filter(|c| {
                     !c.inline && c.span.start >= run_end_pos && c.span.end <= next_start
                 }) {
@@ -1660,13 +1682,19 @@ fn write_led_comma_group<'a>(
                             );
                         }
                     });
-                    if ctx.is_grid() && comment_is_own_line(comment, source) {
-                        filler.entry(&hard_line_break(), &entry);
+                    let sep = if ctx.is_grid() {
+                        grid_separator(prev_end, comment.span.start, source)
                     } else if ctx.no_break {
-                        filler.entry(&space(), &entry);
+                        Separator::Space
                     } else {
-                        filler.entry(&soft_line_break_or_space(), &entry);
-                    }
+                        Separator::Line
+                    };
+                    prev_end = comment.span.end;
+                    match sep {
+                        Separator::Hard => filler.entry(&hard_line_break(), &entry),
+                        Separator::Space => filler.entry(&space(), &entry),
+                        _ => filler.entry(&soft_line_break_or_space(), &entry),
+                    };
                 }
             }
             i = run_end;
@@ -1821,15 +1849,13 @@ fn separator_between(
     // a glued pair (`Tight`/`Word`) is part of ONE postcss word (`sandstone.10`, `1fr/2fr`)
     // and survives verbatim in grid values too, grid never splits what other properties keep glued.
     if ctx.is_grid() && matches!(sep, Separator::Line | Separator::Space) {
-        let prev_end = values[i - 1].span().end;
-        let curr_start = values[i].span().start;
-        return if source.bytes_contain(prev_end, curr_start, b'\n') {
-            Separator::Hard
-        } else {
-            Separator::Space
-        };
+        return grid_separator(values[i - 1].span().end, values[i].span().start, source);
     }
     sep
+}
+
+fn grid_separator(prev_end: u32, start: u32, source: SourceText<'_>) -> Separator {
+    if source.bytes_contain(prev_end, start, b'\n') { Separator::Hard } else { Separator::Space }
 }
 
 /// The separator rules WITHOUT the grid line-structure override (`separator_between` applies that on top).

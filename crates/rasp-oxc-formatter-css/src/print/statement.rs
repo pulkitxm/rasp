@@ -383,6 +383,8 @@ pub(super) fn write_declaration_until<'a>(
     let between_upper = value_start.unwrap_or(colon_end);
     let trimmed_between = source.slice_range(name_span.end, between_upper).trim_ascii();
     let mut between_breaks = false;
+    let after_line_comment = matches!(f.options().variant, crate::options::CssVariant::Scss)
+        && f.context().comments().iter_before(between_upper).last().is_some_and(|c| c.inline);
     // A Less merge marker (`prop+: val` / `prop+_: val`)
     // glues to the property name and its spaces drop, leaving only `:`
     // (as Prettier since #19517; the SPACED `+_` is ours alone, postcss-less cannot parse it).
@@ -513,6 +515,7 @@ pub(super) fn write_declaration_until<'a>(
                 // Prettier's printer counts a multi-line between's FULL width,
                 // so the first trailing comment always wraps.
                 tail_break: between_breaks,
+                after_line_comment,
                 ..ValueContext::default()
             };
 
