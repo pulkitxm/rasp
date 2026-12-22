@@ -663,17 +663,14 @@ impl Lexer {
                     }
                     self.buffer.pushback(c);
                     let result: i32 = if self.lex_state.is_spacearg(c, space_seen) {
-                        if c != b':'
-                            || {
-                                c = self.buffer.peekc_n(1);
-                                !c.is_eof()
-                            }
-                            || !(c == b'\''
-                                || c == b'"'
+                        let next = self.buffer.peekc_n(1);
+                        let is_symbol = c == b':'
+                            && (next == b'\''
+                                || next == b'"'
                                 || self
                                     .buffer
-                                    .is_identchar(self.buffer.pcur + 1, self.buffer.pend))
-                        {
+                                    .is_identchar(self.buffer.pcur + 1, self.buffer.pend));
+                        if self.version < 33 || !is_symbol {
                             self.warn(
                                 DiagnosticMessage::AmpersandInterpretedAsArgPrefix {},
                                 self.current_loc(),
