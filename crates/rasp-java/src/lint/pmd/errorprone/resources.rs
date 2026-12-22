@@ -78,9 +78,8 @@ fn is_signature(pattern: &str) -> bool {
     let params = params.strip_suffix(')');
     is_name(owner)
         && is_name(name)
-        && params.is_some_and(|params| {
-            matches!(params, "" | "_*") || params.split(',').all(|param| is_name(param))
-        })
+        && params
+            .is_some_and(|params| matches!(params, "" | "_*") || params.split(',').all(is_name))
 }
 
 pub fn unclosed(file: &File<'_>, found: &mut Vec<Violation>) {
@@ -248,7 +247,7 @@ fn is_closeable(file: &File<'_>, node: Id, wanted: &Wanted) -> bool {
     wanted
         .types
         .iter()
-        .any(|name| file.types().is_subtype_of(ty, name))
+        .any(|name| file.types().is_declared_a(ty, name))
 }
 
 fn has_resource_type(file: &File<'_>, node: Id, wanted: &Wanted) -> bool {

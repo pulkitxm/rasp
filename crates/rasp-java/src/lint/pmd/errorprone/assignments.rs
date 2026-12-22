@@ -164,7 +164,10 @@ fn improper_loggers(file: &File<'_>, logger: Logger<'_>, found: &mut Vec<Violati
                 file.data(ty),
                 Data::ArrayType { .. } | Data::PrimitiveType { .. }
             );
-            if is_named_type && types.is_a(ty, logger.class) && is_improper(file, run, logger) {
+            if is_named_type
+                && types.is_declared_a(types.type_of(ty), logger.class)
+                && is_improper(file, run, logger)
+            {
                 let message =
                     "Logger should be defined private static final and have the correct class";
                 report(file, found, LOGGER, tree::name_span(file, first), message);

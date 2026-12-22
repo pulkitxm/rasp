@@ -27,6 +27,7 @@ pub use expr::ContextKind;
 pub use model::{ClassId, FieldId, MethodId, Sig, Ty, access};
 pub use queries::Symbol;
 pub use scope::{Scope, Variable};
+pub use source::dotted;
 
 use super::super::File;
 use crate::ast::{Data, Id};

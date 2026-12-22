@@ -3,6 +3,7 @@ use crate::lint::checkstyle::project::Check;
 use crate::lint::checkstyle::project::options::Options;
 use crate::lint::checkstyle::project::source::{Found, Source, is_space};
 use crate::lint::checkstyle::tree::{Kind, Ref};
+use std::collections::HashMap;
 
 const PARENS: &[Kind] = &[
     Kind::Annotation,
@@ -30,13 +31,27 @@ const PARENS: &[Kind] = &[
     Kind::RecordPatternDef,
 ];
 
+const GROUPS: [Kind; 3] = [Kind::Expr, Kind::Dot, Kind::Question];
+
 pub fn paren_pad(options: &mut Options<'_>) -> Check {
     let kinds = options.tokens(PARENS, &[]);
     let wants = wants_space(options);
+    let is_mixed =
+        GROUPS.iter().any(|kind| kinds.has(*kind)) && !GROUPS.iter().all(|kind| kinds.has(*kind));
     Box::new(move |source, found| {
+        let mut groups = HashMap::new();
         for at in source.tree.walk() {
             let kind = source.kind(at);
             let parent = source.parent(at);
+            if is_mixed && source.first(at).is_some() {
+                let above = parent.and_then(|parent| groups.get(&parent).copied());
+                let group = if GROUPS.contains(&kind) {
+                    Some(kind)
+                } else {
+                    above
+                };
+                groups.insert(at, group.unwrap_or(Kind::Expr));
+            }
             let holder = match kind {
                 Kind::MethodCall => Some(at),
                 Kind::Lparen | Kind::Rparen => parent,
@@ -45,7 +60,11 @@ pub fn paren_pad(options: &mut Options<'_>) -> Check {
             let Some(holder) = holder else {
                 continue;
             };
-            if !kinds.has(owner(source, holder)) || is_exempt(source, at, holder) {
+            let owner = match source.kind(holder) {
+                kind if PARENS.contains(&kind) => kind,
+                _ => groups.get(&holder).copied().unwrap_or(Kind::Expr),
+            };
+            if !kinds.has(owner) || is_exempt(source, at, holder) {
                 continue;
             }
             if kind == Kind::Rparen {
@@ -55,13 +74,6 @@ pub fn paren_pad(options: &mut Options<'_>) -> Check {
             }
         }
     })
-}
-
-fn owner(source: &Source<'_, '_>, holder: Ref) -> Kind {
-    match source.kind(holder) {
-        kind if PARENS.contains(&kind) => kind,
-        _ => Kind::Expr,
-    }
 }
 
 fn is_exempt(source: &Source<'_, '_>, paren: Ref, holder: Ref) -> bool {
@@ -122,11 +134,11 @@ pub fn empty_for_iterator_pad(options: &mut Options<'_>) -> Check {
             if source.kind(at) != Kind::ForIterator || source.first(at).is_some() {
                 continue;
             }
-            let Some(close) = source.next(at) else {
+            let (Some(semi), Some(close)) = (source.previous(at), source.next(at)) else {
                 continue;
             };
-            let start = source.start(close);
-            if !source.starts_line(start) && source.is_spaced_before(start) != wants {
+            let after = source.char_after(source.end(semi));
+            if after.is_some_and(|after| is_space(after) != wants) {
                 found.node(source, close, "Fix the space in this empty part of `for`");
             }
         }
@@ -147,7 +159,7 @@ pub fn empty_for_initializer_pad(options: &mut Options<'_>) -> Check {
             let Some(before) = source.char_before(start) else {
                 continue;
             };
-            if is_space(before) != wants && !source.starts_line(start) {
+            if is_space(before) != wants && !source.starts_line(start.saturating_sub(1)) {
                 found.node(
                     source,
                     semi,

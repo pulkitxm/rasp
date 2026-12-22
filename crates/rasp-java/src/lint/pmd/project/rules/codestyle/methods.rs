@@ -56,7 +56,7 @@ pub fn boolean_getters(options: &mut Options<'_>) -> Check {
             };
             if is_boolean && file.types().overridden(id).is_none() {
                 let message =
-                    "A 'getX()' method which returns a boolean or Boolean should be named 'isX()'";
+                    "A getX() method which returns a boolean or Boolean should be named isX()";
                 report(file, found, BOOLEAN, tree::name_span(file, id), message);
             }
         }

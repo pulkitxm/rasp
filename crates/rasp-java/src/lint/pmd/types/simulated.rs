@@ -45,6 +45,35 @@ impl Engine<'_, '_> {
         found
     }
 
+    pub fn accepts_diamond(&mut self, creation: Id) -> bool {
+        if matches!(self.context_of(creation, false, false), Context::Missing) {
+            return false;
+        }
+        let outer = match self.topmost_context(creation) {
+            Context::Argument { call, .. } => call,
+            _ => creation,
+        };
+        let (expected, target) = self.outer_target(outer);
+        let branching = self.branching(creation).filter(|_| outer != creation);
+        let marks = self.marks();
+        self.inference.simulated = Some(Simulation {
+            node: branching.unwrap_or(creation),
+            name: String::new(),
+            searched: Ty::UNKNOWN,
+            left: None,
+        });
+        let found = self.succeeds_in_call(outer, creation, expected, target);
+        self.inference.simulated = None;
+        self.release(marks);
+        found
+    }
+
+    fn branching(&mut self, node: Id) -> Option<Id> {
+        let (parent, child) = self.outer(node)?;
+        let is_yielded = matches!(self.file.data(parent), Data::Yield { .. });
+        (is_yielded || self.cascade(parent, child, false).is_some()).then_some(parent)
+    }
+
     fn simulation(&mut self, lambda: Id, call: Id) -> Option<Simulation> {
         let method = self.call_of(call).sig;
         let (Data::MethodInvocation { select, args, .. }, Data::Lambda { params, .. }) =
@@ -65,7 +94,7 @@ impl Engine<'_, '_> {
             },
         };
         Some(Simulation {
-            lambda,
+            node: lambda,
             name: (*name).to_owned(),
             searched,
             left: (has_receiver || is_type).then_some(searched),

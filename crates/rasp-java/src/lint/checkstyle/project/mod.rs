@@ -14,6 +14,8 @@ use modules::{GROUPS, Reader};
 pub use options::Options;
 pub use pattern::Pattern;
 use source::{Found, Source};
+use std::collections::HashSet;
+use std::path::Path;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Module {
@@ -158,7 +160,8 @@ impl Config {
             }
             return;
         }
-        let Some(build) = builder(&module.name).filter(|_| module.children.is_empty()) else {
+        let is_placed = module.children.is_empty() && classes::is_in_place(name, shared.is_tree);
+        let Some(build) = builder(&module.name).filter(|_| is_placed) else {
             missing.push(name.to_owned());
             return;
         };
@@ -203,13 +206,35 @@ impl Config {
                 message,
                 is_tree: shared.is_tree,
                 tab_width: shared.tab_width,
-                reads_text: matches!(name, "Regexp" | "RegexpSinglelineJava"),
+                reads_text: matches!(name, "NoCodeInFile" | "Regexp" | "RegexpSinglelineJava"),
                 check,
             });
         }
     }
 
+    pub fn firsts<'p>(&self, paths: impl IntoIterator<Item = &'p str>) -> Vec<bool> {
+        let mut folders = HashSet::new();
+        let mut is_first = |path: &'p str| {
+            let is_read = !self.filters.iter().any(|filter| filter.excludes(path));
+            is_read && folders.insert(Path::new(path).parent())
+        };
+        paths.into_iter().map(&mut is_first).collect()
+    }
+
     pub fn check(&self, path: &str, text: &str) -> Result<Vec<Reported>, SyntaxError> {
+        self.check_file(path, text, false)
+    }
+
+    pub fn check_first(&self, path: &str, text: &str) -> Result<Vec<Reported>, SyntaxError> {
+        self.check_file(path, text, true)
+    }
+
+    fn check_file(
+        &self,
+        path: &str,
+        text: &str,
+        is_first: bool,
+    ) -> Result<Vec<Reported>, SyntaxError> {
         if self.filters.iter().any(|filter| filter.excludes(path)) {
             return Ok(Vec::new());
         }
@@ -220,16 +245,22 @@ impl Config {
         for width in widths {
             let mut file = File::new(path, text)?;
             file.tab_width = width;
-            self.run(&file, &mut all)?;
+            self.run(&file, is_first, &mut all)?;
         }
         all.sort_by(|a, b| (a.line, a.column, &a.rule).cmp(&(b.line, b.column, &b.rule)));
         all.dedup();
         Ok(all)
     }
 
-    fn run<'f>(&'f self, file: &'f File<'f>, all: &mut Vec<Reported>) -> Result<(), SyntaxError> {
+    fn run<'f>(
+        &'f self,
+        file: &'f File<'f>,
+        is_first: bool,
+        all: &mut Vec<Reported>,
+    ) -> Result<(), SyntaxError> {
         let has_code = file.next(0).is_some();
-        let source = Source::new(file, &self.readers);
+        let mut source = Source::new(file, &self.readers);
+        source.is_first = is_first;
         let filters = Active::new(&self.filters, &source)?;
         let rules = self.rules.iter();
         let rules = rules.filter(|rule| rule.tab_width == file.tab_width);

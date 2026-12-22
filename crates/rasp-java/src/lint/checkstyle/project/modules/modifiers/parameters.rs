@@ -29,6 +29,7 @@ pub(super) fn final_parameters(options: &mut Options<'_>) -> Check {
         for at in source.tree.walk().filter(|at| kinds.has(source.kind(*at))) {
             for parameter in declared(source, at) {
                 let is_ignored = source.has_modifier(parameter, Kind::Final)
+                    || source.has(parameter, Kind::LiteralThis)
                     || (ignores_primitives && is_primitive(source, parameter))
                     || (ignores_unnamed && source.name(parameter) == "_");
                 if !is_ignored {
