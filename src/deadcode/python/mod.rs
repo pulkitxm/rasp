@@ -1206,8 +1206,14 @@ mod tests {
             "it is not valid utf-8"
         );
         assert_eq!(
-            decode(b"# coding: nothing\n").unwrap_err().to_string(),
-            "unknown encoding nothing"
+            decode(b"# coding: nothing\nx = '\xe9'\n")
+                .unwrap_err()
+                .to_string(),
+            "it is not valid nothing"
         );
+        for name in ["utf-8-", "utf-8-unix", "nothing"] {
+            let source = format!("# -*- coding: {name}*-\nx = 'é'\n");
+            assert_eq!(decode(source.as_bytes()).unwrap(), source);
+        }
     }
 }
