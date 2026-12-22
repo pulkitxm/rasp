@@ -1,11 +1,13 @@
 use super::super::tree::Id;
 use super::super::words::{literal, unescape};
-use super::commands::{Cmd, flagged, leading, word_span};
+use super::commands::{Cmd, flagged, flags, leading, word_span};
 use super::{Lint, Severity};
 use crate::ast::{Word, WordPart};
 use crate::token::Token;
 
 const HELD: char = '\u{1}';
+const HOLE: char = '\u{2}';
+const INNER_STAR: char = '\u{3}';
 const MAX_FORMS: usize = 256;
 const SYSTEM: &[&str] = &[
     "",
@@ -78,33 +80,41 @@ fn remove(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {
 
 fn destroys(word: &Word, recursive: bool) -> bool {
     let mut text = Vec::new();
-    let expands = outline(&word.parts, false, &mut text);
-    expands
-        && forms(&text).iter().any(|form| {
-            let Some(rest) = form.strip_prefix('/') else {
-                return false;
-            };
-            let mut path: Vec<&str> = Vec::new();
-            for step in rest.split('/') {
-                match step {
-                    "" | "." => {}
-                    ".." => _ = path.pop(),
-                    step => path.push(step),
-                }
-            }
-            let whole = path.len();
-            while path
-                .last()
-                .is_some_and(|step| step.bytes().all(|b| b == b'*'))
-            {
-                _ = path.pop();
-            }
-            (recursive || path.len() < whole) && SYSTEM.contains(&path.join("/").as_str())
-        })
+    outline(&word.parts, false, &mut text);
+    let extended = word
+        .parts
+        .iter()
+        .any(|part| matches!(part, WordPart::Glob(_)));
+    text.contains(&(HOLE, true))
+        && forms(&text)
+            .iter()
+            .any(|form| empties(form, recursive, extended))
 }
 
-fn outline(parts: &[WordPart], quoted: bool, text: &mut Vec<(char, bool)>) -> bool {
-    let mut expands = false;
+fn empties(form: &str, recursive: bool, extended: bool) -> bool {
+    let filled = form.replace(HOLE, "");
+    if filled.len() == form.len() {
+        return false;
+    }
+    let Some(rest) = filled.strip_prefix('/') else {
+        return false;
+    };
+    let mut path: Vec<&str> = Vec::new();
+    for step in rest.split('/') {
+        match step {
+            "" | "." => {}
+            ".." => _ = path.pop(),
+            step => path.push(step),
+        }
+    }
+    let mut starred = extended;
+    while let Some(step) = path.pop_if(|step| step.chars().all(|c| c == '*' || c == INNER_STAR)) {
+        starred |= step.contains('*');
+    }
+    (recursive || starred) && SYSTEM.contains(&path.join("/").as_str())
+}
+
+fn outline(parts: &[WordPart], quoted: bool, text: &mut Vec<(char, bool)>) {
     for part in parts {
         match part {
             WordPart::Lit(lit) if quoted => {
@@ -120,7 +130,7 @@ fn outline(parts: &[WordPart], quoted: bool, text: &mut Vec<(char, bool)>) -> bo
                 }
             }
             WordPart::Single(single) => text.extend(single.value.chars().map(|c| (c, true))),
-            WordPart::Double(double) => expands |= outline(&double.parts, true, text),
+            WordPart::Double(double) => outline(&double.parts, true, text),
             WordPart::Param(param)
                 if param.exp.as_ref().is_some_and(|exp| {
                     matches!(exp.op, Token::ColQuest | Token::ColMinus | Token::ColAssgn)
@@ -128,10 +138,9 @@ fn outline(parts: &[WordPart], quoted: bool, text: &mut Vec<(char, bool)>) -> bo
             {
                 text.push((HELD, true));
             }
-            _ => expands = true,
+            _ => text.push((HOLE, true)),
         }
     }
-    expands
 }
 
 fn forms(text: &[(char, bool)]) -> Vec<String> {
@@ -170,7 +179,16 @@ fn brace(text: &[(char, bool)]) -> Option<Vec<Vec<(char, bool)>>> {
                                 [from, to] => text.get(from + 1..*to),
                                 _ => None,
                             })
-                            .map(|inner| [head, inner, tail].concat())
+                            .map(|inner| {
+                                let inner: Vec<(char, bool)> = inner
+                                    .iter()
+                                    .map(|(c, quoted)| match c {
+                                        '*' => (INNER_STAR, true),
+                                        c => (*c, *quoted),
+                                    })
+                                    .collect();
+                                [head, &inner, tail].concat()
+                            })
                             .collect()
                     });
                 }
@@ -187,14 +205,14 @@ fn create(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {
     if !flagged(args, &["p", "parents"]) || !args.iter().skip(1).any(|(_, word)| nested(word)) {
         return;
     }
-    let mode = args
-        .iter()
-        .find(|arg| flagged(std::slice::from_ref(*arg), &["m", "mode"]));
+    let mode = flags(args)
+        .into_iter()
+        .find(|(_, flag)| flag == "m" || flag.split('=').next() == Some("mode"));
     if let Some((id, _)) = mode {
         lint.at(
             2174,
             Severity::Warning,
-            *id,
+            id,
             "With `-p`, the mode applies to the last folder only.",
         );
     }

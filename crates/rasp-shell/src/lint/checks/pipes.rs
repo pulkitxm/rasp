@@ -2,6 +2,7 @@ use super::super::shell::Shell;
 use super::super::tree::{Id, Tree};
 use super::super::words::literal;
 use super::commands::{Arg, Cmd, flagged, stmt_span};
+use super::feed::blank_end;
 use super::{Lint, Severity};
 use crate::ast::{Command, Word, WordPart};
 use crate::token::Token;
@@ -174,18 +175,7 @@ fn replaced(lint: &mut Lint<'_, '_>, left: &Cmd<'_>, right: &Cmd<'_>) {
         && substitutes(lint.shell, right)
     {
         let stop = stmt_span(lint.tree, right.id).1;
-        let rest = lint.tree.src.get(stop..).unwrap_or_default();
-        let mut after = rest;
-        while let Some(next) = after
-            .strip_prefix([' ', '\t'])
-            .or_else(|| after.strip_prefix("\\\n"))
-        {
-            after = next;
-        }
-        let span = (
-            stmt_span(lint.tree, left.id).0,
-            stop + rest.len() - after.len(),
-        );
+        let span = (stmt_span(lint.tree, left.id).0, blank_end(lint.tree, stop));
         report_sed(lint, span);
     }
 }

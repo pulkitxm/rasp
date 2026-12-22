@@ -253,8 +253,12 @@ pub(super) fn stmt_span(tree: &Tree<'_>, id: Id) -> (usize, usize) {
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
     let tree = lint.tree;
+    super::feed::check(lint);
+    super::shapes::sums(lint);
     let exits = super::status::stops_on_error(tree);
     let pipefail = super::status::has_option(tree, "pipefail");
+    let lastpipe = super::status::has_option(tree, "lastpipe");
+    let survives = super::status::has_option(tree, "execfail");
     for id in 0..tree.len() {
         match tree.node(id) {
             Node::Part(WordPart::Cmd(subst))
@@ -277,19 +281,27 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                 super::pipes::from_string(lint, &cmd);
                 super::files::check(lint, &cmd);
                 super::calls::check(lint, &cmd);
+                super::order::prefix(lint, id);
             }
+            Node::Command(Command::Decl(_)) => super::order::prefix(lint, id),
+            Node::Command(Command::Case(_) | Command::While(_)) => super::cases::check(lint, id),
             Node::Command(Command::Binary(_)) => {
                 super::pipes::check(lint, id, pipefail.then_some(exits));
                 super::status::fallback(lint, id);
+                super::unread::piped(lint, id);
+                super::order::length(lint, id);
             }
             Node::Redirect(_) => super::known::redirect(lint, id),
             Node::Command(Command::For(_)) => super::loops::check(lint, id),
             Node::Stmt(_) | Node::List(_) => {
                 super::redirects::check(lint, id);
                 super::shared::check(lint, id);
+                super::unread::redirected(lint, id);
+                super::order::replaced(lint, id, survives);
             }
             _ => {}
         }
         super::status::code_test(lint, id);
+        super::shapes::check(lint, id, lastpipe);
     }
 }
