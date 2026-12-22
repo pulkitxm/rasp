@@ -99,7 +99,7 @@ impl Kind {
         match (self, parser) {
             (kind, None) => Ok(kind),
             #[cfg(feature = "js")]
-            (Self::Oxc(_), Some(parser)) => parsed_language(self, parser).map(Self::Oxc),
+            (Self::Oxc(language), Some(parser)) => parsed_language(language, parser).map(Self::Oxc),
             (kind, Some(_)) => Ok(kind),
         }
     }
@@ -135,41 +135,28 @@ impl Kind {
 }
 
 #[cfg(feature = "js")]
-const fn parsed_language(kind: Kind, parser: Parser) -> Result<oxc::Language, Parser> {
-    use oxc_formatter::SourceType;
+const fn parsed_language(language: oxc::Language, parser: Parser) -> Result<oxc::Language, Parser> {
     use oxc_formatter_css::CssVariant;
     use oxc_formatter_htmlish::HtmlishVariant;
     use oxc_formatter_json::JsonVariant;
 
     use self::oxc::Language;
 
-    let current = match kind {
-        Kind::Oxc(language) => Some(language),
-        _ => None,
-    };
-    Ok(match (parser, current) {
-        (Parser::Babel | Parser::Typescript, Some(language @ Language::Js(_)))
-        | (
-            Parser::Html,
-            Some(language @ Language::Html(HtmlishVariant::Html | HtmlishVariant::Xhtml)),
-        ) => language,
-        (Parser::Babel, _) => Language::Js(SourceType::jsx()),
-        (Parser::Typescript, _) => Language::Js(SourceType::ts()),
-        (Parser::Json, _) => Language::Json(JsonVariant::Json),
-        (Parser::Json5, _) => Language::Json(JsonVariant::Json5),
-        (Parser::Jsonc, _) => Language::Json(JsonVariant::Jsonc),
-        (Parser::JsonStringify, _) => Language::Json(JsonVariant::JsonStringify),
-        (Parser::Css, _) => Language::Css(CssVariant::Css),
-        (Parser::Scss, _) => Language::Css(CssVariant::Scss),
-        (Parser::Less, _) => Language::Css(CssVariant::Less),
-        (Parser::Markdown | Parser::Mdx, _) => Language::Markdown,
-        (Parser::Yaml, _) => Language::Yaml,
-        (Parser::Graphql, _) => Language::Graphql,
-        (Parser::Html, _) => Language::Html(HtmlishVariant::Html),
-        (Parser::Vue, _) => Language::Html(HtmlishVariant::Vue),
-        (Parser::Angular, _) => Language::Html(HtmlishVariant::Angular),
-        (Parser::Astro, _) => Language::Html(HtmlishVariant::Astro),
-        (Parser::Lwc | Parser::Glimmer | Parser::Svelte, _) => return Err(parser),
+    Ok(match (language, parser) {
+        (_, Parser::Lwc | Parser::Glimmer | Parser::Svelte) => return Err(parser),
+        (Language::Json(_), Parser::Json) => Language::Json(JsonVariant::Json),
+        (Language::Json(_), Parser::Json5) => Language::Json(JsonVariant::Json5),
+        (Language::Json(_), Parser::Jsonc) => Language::Json(JsonVariant::Jsonc),
+        (Language::Json(_), Parser::JsonStringify) => Language::Json(JsonVariant::JsonStringify),
+        (Language::Css(_), Parser::Css) => Language::Css(CssVariant::Css),
+        (Language::Css(_), Parser::Scss) => Language::Css(CssVariant::Scss),
+        (Language::Css(_), Parser::Less) => Language::Css(CssVariant::Less),
+        (Language::Html(HtmlishVariant::Xhtml), Parser::Html) => language,
+        (Language::Html(_), Parser::Html) => Language::Html(HtmlishVariant::Html),
+        (Language::Html(_), Parser::Vue) => Language::Html(HtmlishVariant::Vue),
+        (Language::Html(_), Parser::Angular) => Language::Html(HtmlishVariant::Angular),
+        (Language::Html(_), Parser::Astro) => Language::Html(HtmlishVariant::Astro),
+        _ => language,
     })
 }
 

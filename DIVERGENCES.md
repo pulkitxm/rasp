@@ -273,3 +273,25 @@ rasp prints:
  b
 </p>
 ```
+
+## A `parser` for another language is ignored
+
+Prettier 3.10.3 uses the `parser` of its config for every file it is given. With `"parser": "typescript"` for a whole project it cannot read the YAML, Markdown and most JSON files, and with `"parser": "babel"` it writes a JSON file as JavaScript. Projects with such a config pass only their scripts to Prettier. rasp formats every file, so it uses a `parser` only to choose between dialects of the language the file name stands for, such as `json` and `json5`, `css` and `scss`, or `html` and `vue`.
+
+With `"parser": "babel"` and the source `list.json`:
+
+```text
+[{"a":1}]
+```
+
+Prettier prints:
+
+```text
+[{ a: 1 }];
+```
+
+rasp prints:
+
+```text
+[{ "a": 1 }]
+```
