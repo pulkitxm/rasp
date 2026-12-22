@@ -45,6 +45,7 @@ pub mod preferred_delimiters;
 pub mod punctuation;
 pub mod range_with_comments;
 pub mod regexp_captures;
+pub mod regexp_tree;
 pub mod reparse;
 pub mod rescue_node;
 pub mod safe_assignment;
