@@ -44,14 +44,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CallExpression<'a>> {
             MemberChain::from_call_expression(self, f).fmt(f);
         } else {
             let format_inner = format_with(|f| {
-                write!(
-                    f,
-                    [
-                        FormatCallee(self),
-                        self.optional.then_some("?."),
-                        type_arguments
-                    ]
-                );
+                write!(f, [FormatCallee(self), self.optional.then_some("?."), type_arguments]);
                 write!(f, arguments);
             });
             if matches!(callee.as_ref(), Expression::CallExpression(_)) {
