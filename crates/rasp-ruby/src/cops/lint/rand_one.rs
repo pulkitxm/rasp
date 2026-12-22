@@ -1,4 +1,4 @@
-use crate::ast::{Child, Node};
+use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::kind::Kind;
 
@@ -12,9 +12,9 @@ pub static COP: CopDef = CopDef {
 struct RandOne;
 
 fn is_one(node: Node<'_>) -> bool {
-    match node.child(0) {
-        child @ Child::Int(_) => child.int().is_some_and(|number| number.abs() == 1),
-        child @ Child::Float(_) => child
+    match (node.kind(), node.child(0)) {
+        (Kind::Int, child) => child.int().is_some_and(|number| number.abs() == 1),
+        (Kind::Float, child) => child
             .float()
             .is_some_and(|number| (number.abs() - 1.0).abs() == 0.0),
         _ => false,
