@@ -291,9 +291,8 @@ fn problem(names: &[String], sources: &[String]) -> Result<Option<(usize, String
     let first = fmt(directory.path(), names)?;
     let second = fmt(directory.path(), names)?;
     for (index, source) in sources.iter().enumerate() {
-        let (once, twice) = match (first.texts.get(index), second.texts.get(index)) {
-            (Some(once), Some(twice)) => (once, twice),
-            _ => return Err("a file is missing".to_owned()),
+        let (Some(once), Some(twice)) = (first.texts.get(index), second.texts.get(index)) else {
+            return Err("a file is missing".to_owned());
         };
         let refused = first.refused.contains(&index);
         let found = if refused && once != source {
@@ -349,7 +348,7 @@ fn fuzz(language: &Language) {
         cases: cases.div_ceil(if language.extension == "sql" { 10 } else { 1 }),
         rng_seed: match defaults.rng_seed {
             RngSeed::Random => RngSeed::Fixed(1),
-            fixed => fixed,
+            fixed @ RngSeed::Fixed(_) => fixed,
         },
         failure_persistence: None,
         max_shrink_iters: 2000,
@@ -463,7 +462,7 @@ fn saved_cases_stay_fixed() {
         &mut saved,
     );
     saved.sort();
-    assert!(!saved.is_empty());
+    assert_ne!(saved, []);
     let (names, sources): (Vec<String>, Vec<String>) = saved
         .into_iter()
         .enumerate()
