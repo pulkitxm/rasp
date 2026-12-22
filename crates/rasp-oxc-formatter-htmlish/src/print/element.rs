@@ -124,15 +124,20 @@ pub fn write_element<'a>(t: &'a Tree<'a>, id: NodeId, f: &mut HtmlishFormatter<'
                     soft_line_break()
                 },
             );
+        let hugs = item.only_child().is_some_and(|only| {
+            (t.is_icu(only) || t.is_interpolation(only))
+                && t[only].glued_before()
+                && t[only].glued_after()
+        });
+        let breaks_tag = content.contains('\n') && !hugs;
         print_tag(
             f,
             &format_args!(
                 indent(&format_args!(opening, text(content).without_expand_parent())),
-                closing
+                closing,
+                breaks_tag.then_some(expand_parent())
             ),
         );
-        // Its line breaks are content: they break the ancestors, as a `<pre>`'s do,
-        // but not its own tag, which breaks by its first line only
         if content.contains('\n') {
             write!(f, expand_parent());
         }
