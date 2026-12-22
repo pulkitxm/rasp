@@ -39,6 +39,7 @@ struct Ends<'a, 's> {
     braces: HashMap<u32, u32>,
     names: HashSet<u32>,
     opens: HashMap<u32, u32>,
+    module: Option<u32>,
 }
 
 impl<'a, 's> Ends<'a, 's> {
@@ -46,6 +47,7 @@ impl<'a, 's> Ends<'a, 's> {
         let mut before = HashMap::new();
         let mut names = HashSet::new();
         let mut opens = HashMap::new();
+        let mut module = None;
         for (_, node) in file.nodes() {
             let children = match &node.data {
                 Data::Block { statements, .. } => statements,
@@ -65,6 +67,10 @@ impl<'a, 's> Ends<'a, 's> {
                     {
                         opens.insert(close.start, file.ast[*first].start);
                     }
+                    continue;
+                }
+                Data::Module { .. } => {
+                    module = file.previous(node.end).map(|token| token.start);
                     continue;
                 }
                 Data::Method(_) => {
@@ -99,12 +105,16 @@ impl<'a, 's> Ends<'a, 's> {
             braces,
             names,
             opens,
+            module,
         }
     }
 
     fn fits(&self, comment: u32, next: Token, column: usize) -> bool {
         let file = self.file;
         if file.line_index(comment) == file.line_index(next.start) {
+            return true;
+        }
+        if self.module == Some(next.start) {
             return true;
         }
         let line = line_column(file, next.start);

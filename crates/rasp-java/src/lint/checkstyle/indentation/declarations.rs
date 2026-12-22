@@ -214,6 +214,13 @@ impl Checker<'_, '_> {
         let Data::Annotation { args, .. } = self.file.data(id) else {
             return;
         };
+        let last = self.file.previous(end).map(|token| token.kind);
+        if last != Some(TokenKind::RightParen) {
+            if !self.is_joined(end) {
+                self.wrapped(start, end, &[], 0);
+            }
+            return;
+        }
         let mut skip = Vec::new();
         for id in args {
             skip.extend(self.array_ranges(*id));
