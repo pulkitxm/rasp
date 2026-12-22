@@ -417,11 +417,16 @@ impl Reader {
         if self.at > start + 2
             && self
                 .peek()
-                .is_some_and(|c| !ends_word(c) && !matches!(c, '"' | ']'))
+                .is_some_and(|c| !ends_word(c) && !matches!(c, '"' | ']' | '#'))
         {
-            self.note_at(1035, self.at);
+            let operand = self.at;
+            self.note_at(1035, operand);
             self.at = start;
-            return self.operand_word(double).map(|_| ());
+            let read = self.operand_word(double);
+            if read.is_err() {
+                self.note_at(1019, operand);
+            }
+            return read.map(|_| ());
         }
         if self.peek() == Some(']') {
             self.note_at(1035, self.at);
@@ -634,10 +639,11 @@ impl Reader {
         let start = self.at;
         self.keyword_as_word(&SWALLOWED);
         let mut closes = false;
+        let mut opened = false;
         while let Some(c) = self.peek() {
             if c == '[' {
                 closes = false;
-                self.class();
+                opened |= !self.class();
                 continue;
             }
             if c == '\\' && !double && self.look(1) == Some(')') && self.at > start {
@@ -646,10 +652,12 @@ impl Reader {
                 return Err(self.fail());
             }
             let bracket = c == ']' || self.sees("\\]");
+            let from = self.at;
             if !self.part(c)? {
                 break;
             }
             closes = bracket;
+            opened |= c != '$' && c != '`' && self.slice(from, self.at).contains(&'[');
         }
         if self.at == start {
             if self.peek() == Some('(') {
@@ -660,7 +668,7 @@ impl Reader {
         if self.peek() == Some('(') {
             self.note_at(1036, self.at);
         }
-        if closes {
+        if closes && !opened {
             if self.char_at(start) != Some(']') {
                 self.note_at(1020, self.at);
             }
@@ -672,17 +680,15 @@ impl Reader {
         })
     }
 
-    fn class(&mut self) {
+    fn class(&mut self) -> bool {
         let length = self
             .rest()
             .iter()
             .skip(1)
-            .take_while(|c| !ends_word(**c) && **c != ']')
+            .take_while(|c| !ends_word(**c) && !matches!(c, ']' | '"' | '\'' | '$' | '`' | '\\'))
             .count();
-        if length > 0 && self.look(length + 1) == Some(']') {
-            self.at += length + 2;
-        } else {
-            self.at += 1;
-        }
+        let closed = self.look(length + 1) == Some(']');
+        self.at += if closed { length + 2 } else { 1 };
+        closed
     }
 }

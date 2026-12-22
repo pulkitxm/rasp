@@ -36,13 +36,22 @@ impl Reader {
         if tested && (self.sees_keyword("else") || self.sees_keyword("elif")) {
             return self.fail_at(start + 1);
         }
+        if tested && self.closing_word().is_some() {
+            let begun = words.contains(&"done") && self.sees("done");
+            return self.fail_at(start + if begun { 2 } else { 0 });
+        }
         if self.closing_word().is_some() || self.sees_directive() {
             return self.stuck();
         }
+        if tested && self.peek() == Some('}') {
+            return self.fail_at(start);
+        }
         if self.eat("{") {
-            if !self.space() && self.peek().is_some_and(is_name_start) {
+            if self.peek().is_some_and(is_name_start) {
                 _ = self.eat_while(is_name);
                 _ = self.eat("}");
+            } else if !tested {
+                _ = self.space();
             }
             _ = self.comment();
             return self.fail_at(self.at);

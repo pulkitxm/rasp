@@ -75,6 +75,7 @@ struct Reader {
     literal_braces: HashSet<usize>,
     broken_brace: Option<(usize, Fail)>,
     broken_word: Option<(usize, Fail)>,
+    broken_key: Option<Fail>,
     expansions: HashMap<usize, usize>,
     sources: Vec<String>,
     repairs: Repairs,
@@ -192,6 +193,7 @@ impl Reader {
             literal_braces: HashSet::new(),
             broken_brace: None,
             broken_word: None,
+            broken_key: None,
             expansions: HashMap::new(),
             sources: Vec::new(),
             repairs: Repairs::default(),
@@ -357,6 +359,14 @@ impl Reader {
 
     fn file(&mut self) -> End {
         self.first_line();
+        let end = self.whole_script();
+        match self.broken_key.filter(|_| end != End::Broken) {
+            Some(fail) => self.broken(fail),
+            None => end,
+        }
+    }
+
+    fn whole_script(&mut self) -> End {
         match self.script(true) {
             Ok(()) if self.done() => End::Whole,
             Ok(()) => {

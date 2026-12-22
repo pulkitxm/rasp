@@ -529,7 +529,7 @@ impl Reader {
                 last = None;
                 continue;
             }
-            let Some(word) = self.argument()? else {
+            let Some(word) = self.argument(text != "let")? else {
                 if text == "eval" && self.peek() == Some('(') {
                     self.note_at(1098, self.at);
                 }
@@ -563,7 +563,7 @@ impl Reader {
             self.at += 1;
         }
         self.keyword_case();
-        self.argument()
+        self.argument(true)
     }
 
     pub(super) fn keyword_case(&mut self) {
@@ -590,8 +590,12 @@ impl Reader {
         }
     }
 
-    fn argument(&mut self) -> Res<Option<Word>> {
-        let word = self.checked_word()?;
+    fn argument(&mut self, checked: bool) -> Res<Option<Word>> {
+        let word = if checked {
+            self.checked_word()?
+        } else {
+            self.word()?
+        };
         if word.is_empty() {
             if self.peek() == Some('(') {
                 self.note_at(1036, self.at);
@@ -748,6 +752,7 @@ impl Reader {
             }
             subscripts.push((open + 1, self.at - 1));
         }
+        self.at += self.after_continuations(0);
         if !self.eat("+=") && !self.eat("=") {
             self.at = start;
             return Ok(false);

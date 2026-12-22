@@ -100,8 +100,8 @@ fn called(lint: &mut Lint<'_, '_>, id: Id, call: &CallExpr) {
             "This option is run as a command. Check for a line break or a missing command before it.",
         );
     }
-    let negated = matches!(name.parts.first(), Some(WordPart::Glob(_)));
-    if has_glob(name) && !negated {
+
+    if has_glob(name) {
         mark(
             lint,
             2211,

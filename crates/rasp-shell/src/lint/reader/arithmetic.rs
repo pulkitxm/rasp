@@ -174,10 +174,14 @@ impl Reader {
         });
         self.at = after;
         match read {
-            Err(fail) if fail.at > self.offset(start + gap) => Err(Fail {
-                outer: None,
-                ..fail
-            }),
+            Err(fail) if fail.at > self.offset(start + gap) => {
+                let fail = Fail {
+                    outer: None,
+                    ..fail
+                };
+                self.broken_key = self.broken_key.or(Some(fail));
+                Ok(())
+            }
             Ok(read) if read < stop => {
                 self.repairs.force();
                 self.blank(read, stop);
@@ -352,6 +356,9 @@ impl Reader {
     fn operand(&mut self) -> Res<()> {
         if self.eat("(") {
             self.arithmetic_space()?;
+            if self.eat(")") {
+                return Ok(());
+            }
             self.expression()?;
             while self.eat(",") {
                 self.arithmetic_space()?;

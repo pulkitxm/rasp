@@ -160,6 +160,7 @@ impl Reader {
             self.missing_token(doc, start);
         }
         let keyword = self.keyword_before(start);
+        let keyword = keyword.filter(|at| self.offset(*at) > doc.stop);
         if let Some(at) = keyword {
             self.note_at(1010, at);
         }
