@@ -19,7 +19,7 @@ use rayon::prelude::*;
 use serde_json::Value as Json;
 
 use self::config::{KnipConfig, Scope, matches_name};
-use self::parse::{ExportKind, Module, ReExportKind};
+use self::parse::{ExportKind, Import, ImportGlob, Module, ReExportKind};
 use self::plugins::Plugin;
 use super::glob::{Patterns, base_dir};
 use super::report::{Issue, Kind, Position};
@@ -485,6 +485,64 @@ impl Graph<'_> {
         }
     }
 
+    fn globbed(&self, from: &Path, glob: &ImportGlob) -> Vec<PathBuf> {
+        let Some(folder) = from.parent() else {
+            return Vec::new();
+        };
+        let project = self
+            .owner(from)
+            .and_then(|ws| self.workspace_paths.get(ws))
+            .unwrap_or(&self.root);
+        let filter = glob
+            .filter
+            .as_deref()
+            .and_then(|filter| regex::Regex::new(filter).ok());
+        let base = |mut pattern: &str| {
+            let mut dir = if pattern.starts_with('/') {
+                pattern = pattern.trim_start_matches('/');
+                project.clone()
+            } else {
+                folder.to_path_buf()
+            };
+            loop {
+                if let Some(rest) = pattern.strip_prefix("./") {
+                    pattern = rest;
+                } else if let Some(rest) = pattern.strip_prefix("../") {
+                    pattern = rest;
+                    _ = dir.pop();
+                } else {
+                    return (dir, pattern.to_owned());
+                }
+            }
+        };
+        let matched = |pattern: &str| {
+            let (dir, pattern) = glob.folder.as_ref().map_or_else(
+                || base(pattern),
+                |folder| {
+                    let (dir, rest) = base(&format!("{folder}/"));
+                    (dir.join(rest), pattern.to_owned())
+                },
+            );
+            let mut files = config_matches(&dir, &[pattern]);
+            files.retain(|path| {
+                let name = format!("./{}", rel_path(&dir, path));
+                is_script(path) && filter.as_ref().is_none_or(|filter| filter.is_match(&name))
+            });
+            files
+        };
+        let (excluded, wanted): (Vec<&String>, Vec<&String>) =
+            glob.patterns.iter().partition(|p| p.starts_with('!'));
+        let excluded: HashSet<PathBuf> = excluded
+            .into_iter()
+            .flat_map(|pattern| matched(pattern.trim_start_matches('!')))
+            .collect();
+        wanted
+            .into_iter()
+            .flat_map(|pattern| matched(pattern))
+            .filter(|path| !excluded.contains(path) && path != from)
+            .collect()
+    }
+
     fn build(&mut self, entries: &BTreeSet<PathBuf>) {
         let mut frontier: Vec<PathBuf> = entries
             .iter()
@@ -510,16 +568,32 @@ impl Graph<'_> {
                     let source = crate::engine::read_bytes(path)
                         .and_then(|bytes| String::from_utf8(bytes).ok())
                         .unwrap_or_default();
-                    let module = if is_script(path) {
+                    let mut module = if is_script(path) {
                         parse::parse(path, &source, self.string_files.contains(path))
                     } else {
                         Module::default()
                     };
-                    let imports = module
+                    let mut imports: Vec<(Target, Option<PathBuf>)> = module
                         .imports
                         .iter()
                         .map(|i| self.target(path, &i.specifier))
                         .collect();
+                    let found: Vec<PathBuf> = module
+                        .globs
+                        .iter()
+                        .flat_map(|g| self.globbed(path, g))
+                        .collect();
+                    for file in found {
+                        module.imports.push(Import {
+                            specifier: String::new(),
+                            pos: 0,
+                            names: Vec::new(),
+                            all: true,
+                            type_only: false,
+                            namespace: None,
+                        });
+                        imports.push((Target::Skip, Some(file)));
+                    }
                     let reexports = module
                         .reexports
                         .iter()
@@ -810,7 +884,23 @@ fn expand(patterns: &[String], production: bool) -> Vec<String> {
         .collect()
 }
 
-fn project_files(root: &Path, skip_dirs: &[PathBuf]) -> Vec<PathBuf> {
+fn is_own_project(manifest: &Path) -> bool {
+    crate::engine::read_text(manifest)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Json>(&text).ok())
+        .is_some_and(|manifest| {
+            [
+                "dependencies",
+                "devDependencies",
+                "peerDependencies",
+                "scripts",
+            ]
+            .iter()
+            .any(|key| manifest.get(key).is_some())
+        })
+}
+
+fn project_files(root: &Path, owned: &HashSet<PathBuf>) -> (Vec<PathBuf>, HashSet<PathBuf>) {
     let walker = ignore::WalkBuilder::new(root)
         .hidden(false)
         .git_ignore(true)
@@ -834,19 +924,34 @@ fn project_files(root: &Path, skip_dirs: &[PathBuf]) -> Vec<PathBuf> {
                     return ignore::WalkState::Continue;
                 }
             };
-            if entry.file_type().is_some_and(|t| !t.is_dir()) && is_script(entry.path()) {
+            if entry.file_type().is_some_and(|t| !t.is_dir())
+                && (is_script(entry.path()) || entry.file_name() == "package.json")
+            {
                 drop(tx.send(entry.into_path()));
             }
             ignore::WalkState::Continue
         })
     });
     drop(tx);
-    let mut files: Vec<PathBuf> = rx
-        .into_iter()
-        .filter(|p| !skip_dirs.iter().any(|d| p.starts_with(d)))
+    let (mut files, manifests): (Vec<PathBuf>, Vec<PathBuf>) =
+        rx.into_iter().partition(|path| is_script(path));
+    let separate: HashSet<PathBuf> = manifests
+        .iter()
+        .filter(|manifest| is_own_project(manifest))
+        .filter_map(|manifest| manifest.parent())
+        .filter(|dir| !owned.contains(*dir))
+        .map(Path::to_path_buf)
         .collect();
+    files.retain(|file| !is_separate(file, &separate, owned));
     files.sort();
-    files
+    (files, separate)
+}
+
+fn is_separate(file: &Path, separate: &HashSet<PathBuf>, owned: &HashSet<PathBuf>) -> bool {
+    file.ancestors()
+        .skip(1)
+        .take_while(|dir| !owned.contains(*dir))
+        .any(|dir| separate.contains(dir))
 }
 
 fn implied_dependencies(plugin: &str, text: &str) -> Vec<String> {
@@ -1392,7 +1497,8 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         .collect();
     workspace_dirs.sort_by_key(|(d, _)| std::cmp::Reverse(d.as_os_str().len()));
 
-    let all_files = project_files(root, &[]);
+    let owned_dirs: HashSet<PathBuf> = workspaces.iter().map(|w| w.dir.clone()).collect();
+    let (all_files, separate) = project_files(root, &owned_dirs);
     let mut owned: Vec<Vec<(PathBuf, String)>> = vec![Vec::new(); workspaces.len()];
     for file in all_files {
         if let Some((dir, ws)) = workspace_dirs.iter().find(|(d, _)| file.starts_with(d))
@@ -1621,6 +1727,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     let ws_of = |node: &Node| node.ws.and_then(|w| workspaces.get(w));
     let ignored = |node: &Node| {
         root_ignore.matches(&node.rel)
+            || is_separate(&node.path, &separate, &owned_dirs)
             || ws_of(node).is_some_and(|w| w.ignore.matches(&rel_path(&w.dir, &node.path)))
     };
 
