@@ -5,7 +5,7 @@ use super::pipes::{is_pipe, pipeline};
 use super::status::has_option;
 use super::wording::Enabled;
 use super::{Lint, Severity};
-use crate::ast::{Command, WordPart};
+use crate::ast::{Command, Word, WordPart};
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -157,6 +157,23 @@ fn named(tree: &Tree<'_>, id: Id, names: &[&str]) -> bool {
         .unwrap_or_default()
 }
 
+fn accepted(tree: &Tree<'_>, id: Id) -> bool {
+    match tree.node(id) {
+        Node::Command(Command::Let(_)) => true,
+        Node::Command(Command::Decl(_)) => !fixed(tree, id),
+        Node::Command(Command::Call(_)) => named(tree, id, SETTINGS),
+        _ => false,
+    }
+}
+
+fn runs(word: &Word) -> bool {
+    let run = |part: &WordPart| matches!(part, WordPart::Cmd(_) | WordPart::Proc(_));
+    word.parts.iter().any(|part| match part {
+        WordPart::Double(double) => double.parts.iter().any(run),
+        part => run(part),
+    })
+}
+
 impl Walk<'_, '_> {
     fn enter(&mut self, id: Id) {
         let tree = self.tree;
@@ -182,6 +199,7 @@ impl Walk<'_, '_> {
             (Node::Command(Command::Time(_)), _) => state.lost |= has_flags(tree, parent),
             (Node::Stmt(_), Node::Redirect(redir)) => {
                 state.lost |= redir.op == Token::WordHdoc || redir.hdoc.is_some();
+                state.accepted |= runs(&redir.word) && self.sets(parent);
             }
             _ => {}
         }
@@ -191,15 +209,16 @@ impl Walk<'_, '_> {
             Node::Command(Command::Binary(binary)) if binary.op == Token::OrOr => {
                 state.accepted |= accepts(tree, tree.after(id + 1));
             }
-            Node::Command(Command::Let(_)) => state.accepted = true,
-            Node::Command(Command::Decl(_)) => state.accepted |= !fixed(tree, id),
+            Node::Command(Command::Let(_) | Command::Decl(_)) => {
+                state.accepted |= accepted(tree, id);
+            }
             Node::Command(Command::Call(call)) => {
                 if call.args.is_empty() {
                     self.replaced(id);
                 } else if let Some((word, _)) = tree.words(id).next() {
                     self.replaced(word);
                 }
-                state.accepted |= named(tree, id, SETTINGS);
+                state.accepted |= accepted(tree, id);
             }
             Node::Redirect(_) => self.replaced(id),
             Node::Word(_)
@@ -215,6 +234,13 @@ impl Walk<'_, '_> {
         if let Some(found) = self.states.get_mut(id) {
             *found = state;
         }
+    }
+
+    fn sets(&self, stmt: Id) -> bool {
+        let tree = self.tree;
+        tree.children(stmt)
+            .find(|id| matches!(tree.node(*id), Node::Command(_)))
+            .is_some_and(|id| accepted(tree, id))
     }
 
     fn stages(&mut self, id: Id) {

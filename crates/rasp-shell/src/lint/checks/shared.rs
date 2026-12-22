@@ -146,6 +146,15 @@ fn both_ways(lint: &mut Lint<'_, '_>, root: Id) {
     }
     let mut found = Vec::new();
     for id in tree.within(root) {
+        if matches!(tree.node(id), Node::Word(_)) {
+            for span in items(tree, id) {
+                for (target, op, name) in &targets {
+                    if *target != id && *name == tree.text(span) && opposed(tree, id, *op) {
+                        found.extend([span, tree.span(*target)]);
+                    }
+                }
+            }
+        }
         let text = match tree.node(id) {
             Node::Word(word) if targets.iter().any(|(target, _, _)| *target != id) => {
                 key(tree, word)
@@ -160,20 +169,52 @@ fn both_ways(lint: &mut Lint<'_, '_>, root: Id) {
         };
         for (target, op, name) in &targets {
             if *target != id && *name == text && opposed(tree, id, *op) {
-                found.extend([id, *target]);
+                found.extend([tree.span(id), tree.span(*target)]);
             }
         }
     }
     found.sort_unstable();
     found.dedup();
-    for id in found {
-        lint.at(
+    for span in found {
+        lint.span(
             2094,
             Severity::Info,
-            id,
+            span,
             "This pipeline reads and writes the same file.",
         );
     }
+}
+
+fn items(tree: &Tree<'_>, id: Id) -> Vec<(usize, usize)> {
+    let (start, stop) = tree.span(id);
+    let text = tree.text((start, stop));
+    let mut found = Vec::new();
+    if !text.contains('{') || !text.contains(',') {
+        return found;
+    }
+    let mut open: Vec<Vec<(usize, usize)>> = Vec::new();
+    let mut from = 0;
+    for (at, c) in text.char_indices() {
+        let ends = matches!(c, ',' | '}');
+        if ends && let Some(group) = open.last_mut() {
+            group.push((start + from, start + at));
+        }
+        match c {
+            '{' => open.push(Vec::new()),
+            '}' => {
+                let group = open.pop().unwrap_or_default();
+                if group.len() > 1 {
+                    found.extend(group);
+                }
+            }
+            _ => {}
+        }
+        if ends || c == '{' {
+            from = at + 1;
+        }
+    }
+    found.retain(|(from, to)| from < to);
+    found
 }
 
 fn opposed(tree: &Tree<'_>, id: Id, op: Token) -> bool {

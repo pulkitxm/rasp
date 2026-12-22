@@ -89,11 +89,10 @@ fn runs_inside(tree: &Tree<'_>, stmt: Id, input: bool) -> bool {
     tree.children(stmt).any(|id| {
         let skipped = !input && matches!(tree.node(id), Node::Redirect(_));
         !skipped
-            && tree.within(id).any(|id| {
-                matches!(
-                    tree.node(id),
-                    Node::Part(WordPart::Cmd(_) | WordPart::Proc(_))
-                )
+            && tree.within(id).any(|id| match tree.node(id) {
+                Node::Part(WordPart::Cmd(_)) => true,
+                Node::Part(WordPart::Proc(proc)) => proc.op == Token::CmdIn,
+                _ => false,
             })
     })
 }
