@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
@@ -61,10 +61,20 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
     let report = tflint::lint(root, &modules, config.as_deref().zip(text.as_deref()))
         .with_context(|| config.map_or_default(|path| path.display().to_string()))?;
     super::notes(&report.notices);
+    let mut seen = HashSet::new();
     Ok(report
         .findings
         .into_iter()
         .filter(|finding| selected.contains(&finding.path) || !root.join(&finding.path).exists())
+        .filter(|finding| {
+            seen.insert((
+                finding.path.clone(),
+                finding.line,
+                finding.column,
+                finding.rule,
+                finding.message.clone(),
+            ))
+        })
         .map(|finding| Found {
             rule: format!("tflint/{}", finding.rule),
             severity: match finding.severity {

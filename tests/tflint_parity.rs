@@ -186,3 +186,50 @@ fn a_module_that_does_not_parse_is_a_finding_and_the_rest_is_still_linted() {
     assert!(!want.is_empty());
     assert!(want.is_subset(&found), "{want:?} {found:?}");
 }
+
+#[test]
+fn a_problem_in_a_module_with_two_callers_is_reported_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (path, text) in [
+        ("group/main.tf", "variable \"text\" {\n  type = string\n}\n"),
+        (
+            "app/main.tf",
+            "module \"group\" {\n  source = \"../group\"\n  text   = templatefile(\"${path.module}/missing.sh\", {})\n}\n",
+        ),
+        (
+            "live/main.tf",
+            "module \"app\" {\n  source = \"../app\"\n}\n",
+        ),
+        (
+            "stage/main.tf",
+            "module \"app\" {\n  source = \"../app\"\n}\n",
+        ),
+    ] {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "concise", "."])
+        .current_dir(&root)
+        .env("RASP_OFFLINE", "1")
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .unwrap();
+    let shown = String::from_utf8(output.stdout).unwrap();
+    let errors: Vec<&str> = shown
+        .lines()
+        .filter(|line| line.contains("[tflint/error]"))
+        .collect();
+    let mut once = errors.clone();
+    once.sort_unstable();
+    once.dedup();
+    assert!(
+        errors
+            .iter()
+            .any(|line| line.starts_with("app/main.tf:3:12:")),
+        "{shown}"
+    );
+    assert_eq!(errors.len(), once.len(), "{shown}");
+}
