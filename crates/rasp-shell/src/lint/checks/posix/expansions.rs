@@ -107,7 +107,11 @@ impl Posix<'_, '_, '_> {
     pub(super) fn part(&mut self, id: Id, part: &WordPart) {
         let span = self.tree.span(id);
         match part {
-            WordPart::Param(param) => self.expansion(span, param),
+            WordPart::Param(param) => {
+                if !(param.naked_index() && self.inside_expansion(id)) {
+                    self.expansion(span, param);
+                }
+            }
             WordPart::Double(double) if double.dollar => {
                 self.all(3004, span, "POSIX sh has no translated strings.");
             }

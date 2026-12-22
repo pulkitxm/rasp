@@ -1,6 +1,6 @@
 use super::super::super::tree::Id;
 use super::Posix;
-use crate::ast::{SubstForm, TestExpr, Word, WordPart};
+use crate::ast::{Command, SubstForm, TestExpr, Word, WordPart};
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -159,10 +159,16 @@ impl Posix<'_, '_, '_> {
                 _ => {}
             }
         }
-        for part in &word.parts {
+        let first = matches!(
+            self.tree.parent(id).map(|id| self.tree.node(id)),
+            Some(Node::Command(Command::Call(call)))
+                if call.assigns.is_empty() && call.args.first().is_some_and(|first| std::ptr::eq(first, word))
+        );
+        for (at, part) in word.parts.iter().enumerate() {
             let start = part.pos().offset() as usize;
             let stop = part.end().offset() as usize;
             let found = match part {
+                WordPart::Glob(glob) if first && at == 0 && glob.op == Token::GlobExcl => continue,
                 WordPart::Lit(_) => self.negated_classes(start, stop),
                 WordPart::Glob(_) => self.extended_globs(start, stop),
                 _ => continue,

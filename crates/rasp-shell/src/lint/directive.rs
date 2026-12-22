@@ -30,7 +30,7 @@ fn range(text: &str) -> Option<(u16, u16)> {
         return Some((0, u16::MAX));
     }
     match text.split_once('-') {
-        Some((from, to)) => Some((code(from)?, code(to)?)),
+        Some((from, to)) => Some((code(from)?, code(to)?.checked_sub(1)?)),
         None => code(text).map(|code| (code, code)),
     }
 }
@@ -39,6 +39,14 @@ pub(super) fn keys(body: &str) -> impl Iterator<Item = (&str, &str)> {
     body.split([' ', '\t'])
         .take_while(|word| !word.starts_with('#'))
         .filter_map(|word| word.split_once('='))
+        .map(|(key, value)| (key, value.trim_matches(['"', '\''])))
+}
+
+pub(super) fn disables(body: &str, code: u16) -> bool {
+    keys(body)
+        .filter(|(key, _)| *key == "disable")
+        .flat_map(|(_, value)| value.split(',').filter_map(range))
+        .any(|(from, to)| (from..=to).contains(&code))
 }
 
 fn scope(tree: &Tree<'_>, id: Id, hash: usize, first: usize) -> Option<(usize, usize)> {
@@ -52,7 +60,7 @@ fn scope(tree: &Tree<'_>, id: Id, hash: usize, first: usize) -> Option<(usize, u
     })
 }
 
-pub(super) fn read(tree: &Tree<'_>) -> Directives {
+pub(super) fn read(tree: &Tree<'_>, header: usize) -> Directives {
     let mut directives = Directives::default();
     let first = tree
         .children(0)
@@ -63,6 +71,9 @@ pub(super) fn read(tree: &Tree<'_>) -> Directives {
             continue;
         };
         let hash = tree.span(id).0;
+        if hash < header {
+            continue;
+        }
         let Some((start, stop)) = scope(tree, id, hash, first) else {
             continue;
         };
@@ -84,7 +95,9 @@ pub(super) fn read(tree: &Tree<'_>) -> Directives {
                 "enable" => directives
                     .enabled
                     .extend(value.split(',').map(str::to_owned)),
-                "shell" if hash < first => directives.shell = Shell::from_name(value),
+                "shell" if hash < first && directives.shell.is_none() => {
+                    directives.shell = Some(Shell::from_name(value).unwrap_or(Shell::Bash));
+                }
                 _ => {}
             }
         }

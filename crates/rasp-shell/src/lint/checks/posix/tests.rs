@@ -184,7 +184,9 @@ impl Posix<'_, '_, '_> {
             TestExpr::Binary(test) => {
                 let from = test.x.end().offset() as usize;
                 let between = self.text(from, test.y.pos().offset() as usize);
-                let raw = between.trim_matches([' ', '\t', '\n']);
+                let Some(raw) = between.split_whitespace().find(|text| *text != "\\") else {
+                    return;
+                };
                 let start = from + between.find(raw).unwrap_or_default();
                 let operator = raw.replace(['\\', '"', '\''], "");
                 self.binary_operator(&operator, (start, start + raw.len()));

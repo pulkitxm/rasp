@@ -8,10 +8,10 @@ mod tests;
 use std::collections::HashSet;
 
 use super::super::flow::has_braces;
-use super::super::shell::Shell;
+use super::super::shell::{Shell, is_ash, too_many_words};
 use super::super::tree::{Id, Tree};
 use super::super::words::{part_literal, unescape};
-use super::{Lint, Severity};
+use super::{Header, Lint, Severity};
 use crate::ast::{Assign, Command, Stmt, Word, WordPart};
 use crate::walk::Node;
 
@@ -20,6 +20,37 @@ struct Posix<'l, 't, 'a> {
     tree: &'t Tree<'a>,
     shell: Shell,
     assigned: HashSet<String>,
+}
+
+pub(super) fn shebang(header: &mut Header, line: &str, span: (usize, usize), named: bool) {
+    let line = line.trim_start_matches([' ', '\t']);
+    let program = line.split_ascii_whitespace().next().unwrap_or_default();
+    if too_many_words(line) {
+        header.report(
+            2096,
+            span,
+            "Most systems pass the rest of this line as one argument. Use one argument only.",
+        );
+    }
+    if !program.starts_with('/') {
+        header.report(
+            2239,
+            span,
+            "Name the program by its full path, such as `/bin/sh`.",
+        );
+    } else if program.ends_with('/') {
+        header.report(2246, span, "The first line names a folder, not a program.");
+    }
+    if !named && is_ash(line) {
+        header.found.push(super::super::Raw {
+            code: 2187,
+            severity: Severity::Warning,
+            start: span.0,
+            stop: span.1,
+            message: "Scripts for ash are checked as dash. Add a `shell` directive to confirm."
+                .to_owned(),
+        });
+    }
 }
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
