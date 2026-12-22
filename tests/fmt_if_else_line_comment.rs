@@ -87,6 +87,10 @@ fn a_line_comment_after_else_leaves_the_consequent_alone() {
     for (index, source) in SOURCES.iter().enumerate() {
         let name = format!("case{index}.js");
         let once = assert_matches_prettier(&name, source);
-        assert_eq!(assert_matches_prettier(&name, &once), once, "{name} changed on a second pass");
+        assert_eq!(
+            assert_matches_prettier(&name, &once),
+            once,
+            "{name} changed on a second pass"
+        );
     }
 }
