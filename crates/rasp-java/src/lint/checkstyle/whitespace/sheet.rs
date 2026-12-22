@@ -567,6 +567,32 @@ impl<'f, 's> Sheet<'f, 's> {
         (!is_line_end(byte)).then_some(byte)
     }
 
+    pub fn has_wide_gap_before(&self, at: u32) -> bool {
+        let source = self.file.source.as_bytes();
+        let before = source.get(..at as usize).unwrap_or_default();
+        let width = before
+            .iter()
+            .rev()
+            .take_while(|byte| is_space(**byte))
+            .count();
+        let gap = before.len() - width;
+        match before.get(..gap).and_then(<[u8]>::last) {
+            None => false,
+            Some(byte) if is_line_end(*byte) => false,
+            _ => {
+                (width > 1 || width == 1 && before.last() != Some(&b' ')) && !self.ends_comment(gap)
+            }
+        }
+    }
+
+    fn ends_comment(&self, at: usize) -> bool {
+        self.file
+            .lexed
+            .comments
+            .binary_search_by(|comment| (comment.end as usize).cmp(&at))
+            .is_ok()
+    }
+
     pub fn space_before(&self, at: u32) -> bool {
         self.byte_before(at).is_some_and(is_space)
     }

@@ -6,6 +6,7 @@ mod empty_lines;
 mod generics;
 mod pads;
 mod sheet;
+mod single;
 mod text_blocks;
 mod wrap;
 
@@ -25,6 +26,7 @@ fn whitespace(file: &File<'_>, found: &mut Vec<Finding>) {
         generics::check,
         pads::check,
         wrap::check,
+        single::check,
     ] {
         check(&sheet, found);
     }

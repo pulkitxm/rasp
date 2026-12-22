@@ -4,6 +4,7 @@ use crate::token::{Keyword, TokenKind};
 
 pub(super) fn check(sheet: &Sheet<'_, '_>, found: &mut Vec<Finding>) {
     for (index, token, marks) in sheet.tokens() {
+        let alone = index > 0 && sheet.breaks_between(index - 1, index);
         let text = sheet.file.token_text(token);
         let starts = || sheet.file.is_first_on_line(token.start);
         let ends = || sheet.is_last_on_line(token.end);
@@ -13,23 +14,24 @@ pub(super) fn check(sheet: &Sheet<'_, '_>, found: &mut Vec<Finding>) {
                     || marks.has(Marks::TERNARY)
                     || matches!(text, "&" | "|") =>
             {
-                ("OperatorWrapNL", breaks_before_operand(sheet, index))
+                (
+                    "OperatorWrapNL",
+                    !alone && breaks_before_operand(sheet, index),
+                )
             }
-            TokenKind::Keyword(Keyword::InstanceOf) => {
-                ("OperatorWrapNL", sheet.breaks_between(index, index + 1))
-            }
+            TokenKind::Keyword(Keyword::InstanceOf) => (
+                "OperatorWrapNL",
+                !alone && sheet.breaks_between(index, index + 1),
+            ),
             TokenKind::DoubleColon => {
-                if breaks_before_name(sheet, index) {
+                if !alone && breaks_before_name(sheet, index) {
                     let message = "Move `::` to the next line";
                     sheet.report(found, "OperatorWrapNL", token.start, message);
                 }
                 ("SeparatorWrapMethodRef", ends())
             }
             TokenKind::Dot => ("SeparatorWrapDot", ends()),
-            TokenKind::Arrow => {
-                let breaks = index > 0 && sheet.breaks_between(index - 1, index);
-                ("OperatorWrapEOL", breaks)
-            }
+            TokenKind::Arrow => ("OperatorWrapEOL", alone),
             TokenKind::Comma => ("SeparatorWrapComma", starts()),
             TokenKind::Ellipsis => ("SeparatorWrapEllipsis", starts()),
             TokenKind::LeftBracket if !marks.has(Marks::INDEX) => {
