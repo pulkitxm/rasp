@@ -2,6 +2,7 @@ mod after;
 mod around;
 mod before;
 mod no_after;
+mod operators;
 mod pads;
 mod separators;
 mod wrap;
@@ -21,7 +22,7 @@ pub(in super::super) const CHECKS: &[(&str, Build)] = &[
         "NoWhitespaceBeforeCaseDefaultColon",
         before::no_whitespace_before_colon,
     ),
-    ("OperatorWrap", wrap::operator_wrap),
+    ("OperatorWrap", operators::operator_wrap),
     ("ParenPad", pads::paren_pad),
     ("SeparatorWrap", wrap::separator_wrap),
     ("SingleSpaceSeparator", separators::single_space_separator),

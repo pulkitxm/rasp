@@ -99,14 +99,15 @@ pub fn whitespace_around(options: &mut Options<'_>) -> Check {
             }
             let before = source.char_before(source.start(at));
             let after = source.char_after(source.end(at));
-            let place = if before.is_some_and(|before| !is_space(before))
-                && !is_free_before(source, at)
-            {
-                "before"
-            } else if after.is_some_and(|after| !is_space(after) && !may_touch(source, at, after)) {
-                "after"
-            } else {
-                continue;
+            let touches_before =
+                before.is_some_and(|before| !is_space(before)) && !is_free_before(source, at);
+            let touches_after = after
+                .is_some_and(|after| !is_space(after) && !may_touch(source, at, after))
+                && !is_empty_constructor(source, at, &allowed);
+            let place = match (touches_before, touches_after) {
+                (true, _) => "before",
+                (_, true) => "after",
+                _ => continue,
             };
             let text = source.text(at);
             found.node(source, at, format!("Put a space {place} `{text}`"));
@@ -116,18 +117,34 @@ pub fn whitespace_around(options: &mut Options<'_>) -> Check {
 
 fn may_touch(source: &Source<'_, '_>, at: Ref, after: char) -> bool {
     match source.kind(at) {
-        Kind::LiteralReturn => after == ';',
-        Kind::Rcurly => {
-            matches!(after, ')' | ';' | ',' | '.')
-                || is_initializer_brace(source, source.parent(at)) && after == '}'
-        }
+        Kind::LiteralReturn => source.is(source.first(at), Kind::Semi),
+        Kind::Rcurly => matches!(after, ')' | ';' | ',' | '.') || closes_initializer(source, at),
         Kind::Lcurly => source.is(source.next(at), Kind::InstanceInit),
+        Kind::ArrayInit => true,
         _ => false,
     }
 }
 
 fn is_initializer_brace(source: &Source<'_, '_>, block: Option<Ref>) -> bool {
     block.is_some_and(|block| source.parent_kind(block) == Some(Kind::InstanceInit))
+}
+
+fn closes_initializer(source: &Source<'_, '_>, at: Ref) -> bool {
+    let holder = source.parent(at).and_then(|block| source.parent(block));
+    holder.is_some_and(|holder| {
+        source.kind(holder) == Kind::InstanceInit && source.is(source.next(holder), Kind::Rcurly)
+    })
+}
+
+fn is_empty_constructor(source: &Source<'_, '_>, at: Ref, allowed: &Allowed) -> bool {
+    allowed.constructors
+        && source.kind(at) == Kind::Slist
+        && is_constructor(source.parent_kind(at))
+        && is_empty_body(source, at)
+}
+
+fn is_constructor(kind: Option<Kind>) -> bool {
+    matches!(kind, Some(Kind::CtorDef | Kind::CompactCtorDef))
 }
 
 fn is_free_before(source: &Source<'_, '_>, at: Ref) -> bool {
@@ -163,7 +180,11 @@ fn is_exempt(source: &Source<'_, '_>, at: Ref, allowed: &Allowed) -> bool {
             } else {
                 parent
             };
-            body.is_some_and(|body| is_empty_body(source, body) && allows(source, body, allowed))
+            let is_constructor = is_constructor(source.parent_kind(at));
+            !(source.kind(at) == Kind::Slist && is_constructor)
+                && body.is_some_and(|body| {
+                    is_empty_body(source, body) && allows(source, body, allowed)
+                })
         }
         _ => false,
     }
@@ -178,11 +199,8 @@ fn is_empty_body(source: &Source<'_, '_>, body: Ref) -> bool {
 }
 
 fn allows(source: &Source<'_, '_>, body: Ref, allowed: &Allowed) -> bool {
-    if source.kind(body) == Kind::Objblock {
+    if matches!(source.kind(body), Kind::Objblock | Kind::LiteralSwitch) {
         return allowed.types;
-    }
-    if source.kind(body) == Kind::LiteralSwitch {
-        return allowed.switches;
     }
     match source.parent_kind(body) {
         Some(Kind::LiteralCatch) => allowed.catches,
@@ -190,7 +208,13 @@ fn allows(source: &Source<'_, '_>, body: Ref, allowed: &Allowed) -> bool {
         Some(Kind::Lambda) => allowed.lambdas,
         Some(Kind::LiteralFor | Kind::LiteralWhile | Kind::LiteralDo) => allowed.loops,
         Some(Kind::MethodDef) => allowed.methods,
-        Some(Kind::SwitchRule | Kind::CaseGroup) => allowed.switches,
+        Some(Kind::SwitchRule) => allowed.switches,
+        Some(Kind::Slist) => {
+            let group = source
+                .parent(body)
+                .and_then(|list| source.parent_kind(list));
+            allowed.switches && group == Some(Kind::CaseGroup)
+        }
         _ => false,
     }
 }
