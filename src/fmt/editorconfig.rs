@@ -250,7 +250,7 @@ impl Braces {
                         }
                     }
                     Some(marks) => {
-                        found.extend(marks.iter().chain([&at]).map(|mark| (*mark, Brace::Choice)))
+                        found.extend(marks.iter().chain([&at]).map(|mark| (*mark, Brace::Choice)));
                     }
                     None => {}
                 },
@@ -285,7 +285,7 @@ mod tests {
                 &["Bar/foo.txt", "Bar/.editorconfig"],
                 &["bat/Bar/foo.txt"],
             ),
-            ("som?.c", &["some.c"], &["som.c", "something.c", "som/.c"]),
+            ("tes?.c", &["test.c"], &["tes.c", "testing.c", "tes/.c"]),
             ("[ab].a", &["a.a"], &["c.a"]),
             ("[!ab].b", &["c.b"], &["a.b"]),
             ("[d-g].c", &["f.c"], &["h.c"]),

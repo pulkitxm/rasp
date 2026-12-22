@@ -735,6 +735,28 @@ fn digests(files: &[PathBuf]) -> HashMap<PathBuf, u128> {
         .collect()
 }
 
+fn fix_with_tools(root: &Path, files: &[PathBuf]) -> Result<usize> {
+    let mut fixed = 0;
+    let fixers: [(Linter, Fixer); 5] = [
+        (Linter::Swiftlint, swift::fix),
+        (Linter::Ktlint, kotlin::fix),
+        (Linter::Dart, dart::fix),
+        (Linter::Mago, php::fix),
+        (Linter::Rubocop, ruby::fix),
+    ];
+    for (fixer, run) in fixers {
+        let sources: Vec<PathBuf> = files
+            .iter()
+            .filter(|file| linter(file) == Some(fixer))
+            .cloned()
+            .collect();
+        if !sources.is_empty() {
+            fixed += run(root, &sources)?;
+        }
+    }
+    Ok(fixed)
+}
+
 pub(crate) fn lint(
     root: &Path,
     config: &Config,
@@ -763,23 +785,7 @@ pub(crate) fn lint(
         if !crates.is_empty() {
             outcome.files_fixed += rust::fix(root, &crates, options.online)?;
         }
-        let fixers: [(Linter, Fixer); 5] = [
-            (Linter::Swiftlint, swift::fix),
-            (Linter::Ktlint, kotlin::fix),
-            (Linter::Dart, dart::fix),
-            (Linter::Mago, php::fix),
-            (Linter::Rubocop, ruby::fix),
-        ];
-        for (fixer, run) in fixers {
-            let sources: Vec<PathBuf> = files
-                .iter()
-                .filter(|file| linter(file) == Some(fixer))
-                .cloned()
-                .collect();
-            if !sources.is_empty() {
-                outcome.files_fixed += run(root, &sources)?;
-            }
-        }
+        outcome.files_fixed += fix_with_tools(root, files)?;
     }
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),

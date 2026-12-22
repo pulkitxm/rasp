@@ -211,18 +211,15 @@ fn starts_accessor(tokens: &[Token<'_>], mut at: usize) -> Option<bool> {
     }
     let end = group_end(tokens, at + 1)?;
     let parameters = tokens.get(at + 2..end)?;
-    let declared = match parameters.first() {
-        None => name == "get",
-        Some(first) => {
-            name == "set"
-                && first
-                    .text
-                    .starts_with(|char: char| char.is_alphabetic() || matches!(char, '_' | '`'))
-                && parameters
-                    .get(1)
-                    .is_none_or(|second| matches!(second.text, ":" | ","))
-        }
-    };
+    let declared = parameters.first().map_or(name == "get", |first| {
+        name == "set"
+            && first
+                .text
+                .starts_with(|char: char| char.is_alphabetic() || matches!(char, '_' | '`'))
+            && parameters
+                .get(1)
+                .is_none_or(|second| matches!(second.text, ":" | ","))
+    });
     let has_body = tokens
         .get(end + 1)
         .is_some_and(|body| matches!(body.text, "=" | "{" | ":"));
