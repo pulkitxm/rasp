@@ -1,4 +1,6 @@
-use oxc_css_parser::{ParserBuilder, ParserOptions, TemplatePlaceholder, ast::Stylesheet};
+use oxc_css_parser::{
+    ParserBuilder, ParserOptions, TemplatePlaceholder, ast::Stylesheet, error::ErrorKind,
+};
 
 use oxc_allocator::{Allocator, ArenaVec};
 use oxc_diagnostics::OxcDiagnostic;
@@ -258,9 +260,12 @@ fn parse_stylesheet<'a>(
         .build();
 
     let stylesheet = parser.parse::<Stylesheet>().map_err(|error| to_diagnostic(&error))?;
-    // Any recoverable error rejects the file, a root declaration included;
-    // a fragment never emits one (AGENTS.md "Error semantics").
-    if let Some(error) = parser.recoverable_errors().first() {
+    // Any recoverable error but a root declaration rejects the file.
+    if let Some(error) = parser
+        .recoverable_errors()
+        .iter()
+        .find(|error| !matches!(error.kind, ErrorKind::TopLevelDeclaration))
+    {
         return Err(to_diagnostic(error));
     }
 
