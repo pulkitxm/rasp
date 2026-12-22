@@ -1,4 +1,5 @@
 use fancy_regex::Regex;
+use unicode_normalization::UnicodeNormalization as _;
 
 use super::Rule;
 use crate::lint::declarations::{qualified_name, type_declarations};
@@ -29,7 +30,8 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
         }
     }
     let type_name = type_name(file_name, options);
-    if !names.is_empty() && !names.contains(&type_name) {
+    let is_type_name = |name: &String| name.nfc().eq(type_name.nfc());
+    if !names.is_empty() && !names.iter().any(is_type_name) {
         report.line(1, REASON);
     }
 }
@@ -123,6 +125,14 @@ mod tests {
         ));
         let options = "{require_fully_qualified_names: true}";
         assert!(is_reported("a/B.swift", options, source));
+    }
+
+    #[test]
+    fn accents_match_in_every_encoding() {
+        let source = "struct Caf\u{e9} {}\n";
+        assert!(!is_reported("Caf\u{e9}.swift", "{}", source));
+        assert!(!is_reported("Cafe\u{301}.swift", "{}", source));
+        assert!(is_reported("Cafe.swift", "{}", source));
     }
 
     #[test]

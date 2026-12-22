@@ -16,6 +16,7 @@ globset = "0.4"
 regex = "1.13"
 rustc-hash = "2.1"
 serde_yaml_ng = "0.10"
+unicode-normalization = "0.1"
 unicode-segmentation = "1.13"
 
 [dev-dependencies]
