@@ -1,7 +1,12 @@
 mod comma;
 mod ids;
+mod is_disjoint;
+mod legacy_hashing;
 mod line_length;
+mod reduce_boolean;
+mod redundant_objc_attribute;
 mod trailing_whitespace;
+mod unused_enumerated;
 
 use super::file::File;
 use super::options::{Options, Severity};
@@ -54,4 +59,13 @@ impl Rule {
     }
 }
 
-pub static RULES: &[Rule] = &[comma::RULE, line_length::RULE, trailing_whitespace::RULE];
+pub static RULES: &[Rule] = &[
+    comma::RULE,
+    is_disjoint::RULE,
+    legacy_hashing::RULE,
+    line_length::RULE,
+    reduce_boolean::RULE,
+    redundant_objc_attribute::RULE,
+    trailing_whitespace::RULE,
+    unused_enumerated::RULE,
+];
