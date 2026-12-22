@@ -8,6 +8,10 @@ use std::collections::{HashMap, HashSet};
 pub(super) const RULES: &[Rule] = &[comments];
 
 fn comments(file: &File<'_>, found: &mut Vec<Finding>) {
+    check(file, true, true, found);
+}
+
+pub(super) fn check(file: &File<'_>, lines: bool, blocks: bool, found: &mut Vec<Finding>) {
     let comments = &file.lexed.comments;
     if comments.is_empty() {
         return;
@@ -17,6 +21,10 @@ fn comments(file: &File<'_>, found: &mut Vec<Finding>) {
     let mut group = None;
     let mut columns = HashSet::new();
     for comment in comments.iter().rev() {
+        let is_line = file.text(comment.start, comment.end).starts_with("//");
+        if !(if is_line { lines } else { blocks }) {
+            continue;
+        }
         let Some(next) = file.next(comment.end) else {
             continue;
         };

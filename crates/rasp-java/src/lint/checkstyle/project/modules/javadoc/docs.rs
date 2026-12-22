@@ -1,6 +1,7 @@
 use super::super::super::super::javadoc::{Doc, Docs, is_javadoc};
 use super::super::super::super::tree::{Kind, Ref};
 use super::super::super::source::Source;
+use crate::token::Comment as Raw;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -44,7 +45,7 @@ fn is_declaration(kind: Kind) -> bool {
 fn targets(source: &Source<'_, '_>, docs: &Docs) -> Vec<(usize, Ref)> {
     let declarations = source.tree.walk();
     let declarations = declarations.filter(|at| is_declaration(source.kind(*at)));
-    let documented = declarations.filter_map(|at| Some((docs.before(source.leading(at))?, at)));
+    let documented = declarations.filter_map(|at| Some((docs.before(source.leftmost(at))?, at)));
     let mut all: Vec<(usize, Ref)> = documented
         .filter(|(index, _)| docs.is_valid(*index))
         .collect();
@@ -94,12 +95,18 @@ impl<'s> Comments<'s> {
         wrong.map(|(_, comment)| comment.start).collect()
     }
 
+    pub fn documented(&self, source: &Source<'_, '_>) -> Vec<Raw> {
+        let comments = source.file.lexed.comments.iter().enumerate();
+        let valid = comments.filter(|(index, _)| self.docs.is_valid(*index));
+        valid.map(|(_, comment)| *comment).collect()
+    }
+
     pub fn of(&self, source: &Source<'_, 's>, declaration: Ref) -> Option<&Comment<'s>> {
-        let index = self.docs.before(source.leading(declaration))?;
+        let index = self.docs.before(source.leftmost(declaration))?;
         self.all.get(*self.by_index.get(&index)?)
     }
 
     pub fn has(&self, source: &Source<'_, '_>, declaration: Ref) -> bool {
-        self.docs.before(source.leading(declaration)).is_some()
+        self.docs.before(source.leftmost(declaration)).is_some()
     }
 }

@@ -3,16 +3,28 @@ use super::super::tree::{self, Visibility};
 use super::super::types::{MethodId, access};
 use super::super::{File, Violation};
 use crate::ast::{Data, Flags, Id, Method};
+use crate::lint::checkstyle::project::Options;
+use crate::lint::pmd::project::Check;
 
 const RULE: Kind = ("UselessOverridingMethod", 3);
 
 pub fn useless(file: &File<'_>, found: &mut Vec<Violation>) {
+    useless_methods(file, found, false);
+}
+
+pub fn useless_overriding(options: &mut Options<'_>) -> Check {
+    let ignores_annotations = options.flag("ignoreAnnotations", false);
+    Box::new(move |file, found| useless_methods(file, found, ignores_annotations))
+}
+
+fn useless_methods(file: &File<'_>, found: &mut Vec<Violation>, ignores_annotations: bool) {
     for (id, method) in tree::methods(file) {
         if method.constructor || is_exempt(file, id, method) {
             continue;
         }
         if let Some(call) = only_call(file, method)
             && is_on_super(file, call, method)
+            && (ignores_annotations || !has_other_annotation(file, id))
             && is_same_method(file, id, call)
         {
             let message = "Overriding method merely calls super";
@@ -57,7 +69,7 @@ fn is_same_method(file: &File<'_>, id: Id, call: Id) -> bool {
     let Some(above) = types.overridden(id) else {
         return false;
     };
-    if above.sym == MethodId::UNRESOLVED || has_other_annotation(file, id) {
+    if above.sym == MethodId::UNRESOLVED {
         return false;
     }
     let call = types.call(call);

@@ -23,7 +23,7 @@ pub(super) use literals::all_octal_values;
 pub(super) use loops::chosen_branching_as_last;
 pub(super) use operators::assignments_in_operands;
 pub(super) use resources::chosen_unclosed;
-pub(super) use results::is_pure;
+pub(super) use results::{PURE, is_pure};
 pub(super) use settings::list;
 
 pub(super) const RULES: &[Rule] = &[

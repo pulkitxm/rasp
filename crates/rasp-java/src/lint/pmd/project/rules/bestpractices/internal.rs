@@ -325,6 +325,7 @@ impl Search<'_, '_> {
 fn is_empty_array(file: &File<'_>, field: Id) -> bool {
     let init = tree::variable(file, field).and_then(|field| field.init);
     let Some(Data::NewArray {
+        ty,
         dimensions,
         initializers,
         ..
@@ -334,6 +335,7 @@ fn is_empty_array(file: &File<'_>, field: Id) -> bool {
     };
     match initializers {
         Some(elements) => elements.is_empty(),
+        None if ty.is_some_and(|ty| matches!(file.data(ty), Data::ArrayType { .. })) => false,
         None => dimensions.last().is_some_and(|last| {
             let last = tree::strip(file, *last);
             matches!(

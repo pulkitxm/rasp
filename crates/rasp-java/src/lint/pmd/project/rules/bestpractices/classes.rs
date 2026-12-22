@@ -9,6 +9,7 @@ use super::nodes::dotted;
 
 const ABSTRACT: Kind = ("AbstractClassWithoutAbstractMethod", 3);
 const FUNCTIONAL: Kind = ("ImplicitFunctionalInterface", 2);
+const SUPPRESSION: Kind = ("UnnecessaryWarningSuppression", 3);
 const MISMATCH: Kind = ("TypeNameMismatch", 3);
 
 pub fn without_abstract_method(file: &File<'_>, found: &mut Vec<Violation>) {
@@ -73,4 +74,8 @@ pub fn misplaced(file: &File<'_>, found: &mut Vec<Violation>) {
         let message = format!("File path does not match package {written}");
         report(file, found, MISMATCH, tree::span(file, *name), message);
     }
+}
+
+pub fn unnecessary_suppressions(file: &File<'_>, found: &mut Vec<Violation>) {
+    report(file, found, SUPPRESSION, (0, 0), "");
 }

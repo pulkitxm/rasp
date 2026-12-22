@@ -31,13 +31,21 @@ pub(super) fn location(file: &File<'_>, docs: &Docs, found: &mut Vec<Finding>) {
         if !text.contains(['\n', '\r']) {
             continue;
         }
-        let mut lines = text.split('\n');
-        let first = lines.next().unwrap_or_default();
-        let second = lines.next().unwrap_or_default();
-        if !is_empty(first) || is_empty(second) && !is_empty(text) {
+        if !has_empty_lines(text, false) {
             let message = "Start the text of the comment on the second line".to_owned();
             found.push(file.finding("JavadocContentLocation", comment.start, message));
         }
+    }
+}
+
+pub fn has_empty_lines(text: &str, wants_first: bool) -> bool {
+    let mut lines = text.split('\n');
+    let first = lines.next().unwrap_or_default();
+    let second = lines.next().unwrap_or_default();
+    if wants_first {
+        !is_empty(first) || is_empty(text)
+    } else {
+        is_empty(first) && (!is_empty(second) || is_empty(text))
     }
 }
 
