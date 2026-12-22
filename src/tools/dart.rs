@@ -75,6 +75,11 @@ struct Pubspec {
 }
 
 fn lower_bound(constraint: &str) -> Option<String> {
+    let constraint = ['<', '>', '=', '^']
+        .iter()
+        .fold(constraint.to_owned(), |text, sign| {
+            text.replace(&format!("{sign} "), &sign.to_string())
+        });
     let version = constraint.split_whitespace().find_map(|part| {
         part.strip_prefix(">=")
             .or_else(|| part.strip_prefix(['^', '>']))
@@ -255,6 +260,8 @@ mod tests {
             ("<4.0.0 >=2.17.6", Some("2.17")),
             (">=3.0.0-0 <4.0.0", Some("3.0")),
             (">3.1.0", Some("3.1")),
+            (">= 3.0.0", Some("3.0")),
+            ("< 4.0.0 >= 2.17.6", Some("2.17")),
             ("3.2.1", Some("3.2")),
             ("<4.0.0", None),
             ("any", None),
