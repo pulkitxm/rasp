@@ -1,5 +1,25 @@
-pub(super) const STEP: i32 = 2;
-pub(super) const WRAP: i32 = 4;
+#[derive(Debug, Clone, Copy)]
+pub struct Steps {
+    pub basic: i32,
+    pub brace: i32,
+    pub case: i32,
+    pub throws: i32,
+    pub wrap: i32,
+    pub array: i32,
+    pub strict: bool,
+}
+
+impl Steps {
+    pub const GOOGLE: Self = Self {
+        basic: 2,
+        brace: 2,
+        case: 2,
+        throws: 4,
+        wrap: 4,
+        array: 2,
+        strict: false,
+    };
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Levels(Vec<i32>);
@@ -40,10 +60,10 @@ impl Levels {
         self.0.len() > 1
     }
 
-    pub fn body(&self) -> Self {
-        let body = self.plus(STEP);
+    pub fn body(&self, by: Steps) -> Self {
+        let body = self.plus(by.basic);
         if self.is_open() {
-            let wrapped = body.min() + WRAP;
+            let wrapped = body.min() + by.wrap;
             body.with(wrapped)
         } else {
             body
