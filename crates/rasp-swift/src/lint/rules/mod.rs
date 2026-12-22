@@ -6,6 +6,7 @@ mod comma;
 mod comment_spacing;
 mod control_statement;
 mod ids;
+mod invisible_character;
 mod leading_whitespace;
 mod line_length;
 mod no_space_in_method_call;
@@ -78,6 +79,7 @@ pub static RULES: &[Rule] = &[
     comma::RULE,
     comment_spacing::RULE,
     control_statement::RULE,
+    invisible_character::RULE,
     leading_whitespace::RULE,
     line_length::RULE,
     no_space_in_method_call::RULE,
