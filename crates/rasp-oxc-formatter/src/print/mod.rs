@@ -1178,6 +1178,14 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, LabeledStatement<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         let label = self.label();
         let body = self.body();
+        let comments = f.context().comments().comments_before(body.span().start);
+        if !comments.is_empty()
+            && comments
+                .iter()
+                .all(|comment| comment.preceded_by_newline() || comment.followed_by_newline())
+        {
+            write!(f, FormatLeadingComments::Comments(comments));
+        }
         write_node_with_terminator(&label, ":", f);
         if matches!(body.as_ref(), Statement::EmptyStatement(_)) {
             write!(f, FormatStatementBody::new(&body));

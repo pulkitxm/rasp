@@ -130,3 +130,8 @@ fn a_line_comment_after_type_arguments_stays_before_the_arguments() {
 fn comments_after_property_names_move_above_the_property() {
     matches_prettier("property-value-comment.ts");
 }
+
+#[test]
+fn comments_after_a_label_go_before_it() {
+    matches_prettier("label-comment.js");
+}
