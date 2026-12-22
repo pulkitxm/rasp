@@ -5,7 +5,7 @@ use super::super::super::flow::plain;
 use super::super::super::tree::{Id, Tree};
 use super::super::super::words::{assign_name, is_name, param_name, unescape};
 use super::array::{brace_parts, in_braces};
-use super::tool::{command_of, utility};
+use super::tool::{Step, command_of, steps, utility};
 use super::{Lint, Severity};
 use crate::ast::{Command, DeclClause, ParamExp, ParamPrefix, Word, WordPart};
 use crate::token::Token;
@@ -14,7 +14,7 @@ use crate::walk::Node;
 type Span = (usize, usize);
 
 struct Pending<'a> {
-    after: Id,
+    target: Id,
     name: &'a str,
     words: Vec<Id>,
 }
@@ -36,8 +36,14 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         sources: BTreeSet::new(),
         used: Vec::new(),
     };
-    for id in 0..tree.len() {
-        quotes.settle(id);
+    for step in steps(tree) {
+        let id = match step {
+            Step::Enter(id) => id,
+            Step::Leave(id) => {
+                quotes.settle(id);
+                continue;
+            }
+        };
         match tree.node(id) {
             Node::Part(WordPart::Param(param)) => quotes.param(lint, id, param),
             Node::Assign(assign) if assign.array.is_none() && !assign.naked => {
@@ -73,7 +79,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     }
 }
 
-fn prefixes_command(tree: &Tree<'_>, id: Id) -> bool {
+pub(super) fn prefixes_command(tree: &Tree<'_>, id: Id) -> bool {
     tree.parent(id).is_some_and(
         |id| matches!(tree.node(id), Node::Command(Command::Call(call)) if !call.args.is_empty()),
     )
@@ -103,7 +109,7 @@ fn holds_quotes(text: &str) -> bool {
 
 impl<'a> Quotes<'_, 'a> {
     fn settle(&mut self, id: Id) {
-        while self.pending.last().is_some_and(|next| next.after <= id) {
+        while self.pending.last().is_some_and(|next| next.target == id) {
             if let Some(done) = self.pending.pop() {
                 let source = done.words.into_iter().find_map(|word| self.source(word));
                 match source {
@@ -116,7 +122,7 @@ impl<'a> Quotes<'_, 'a> {
 
     fn later(&mut self, id: Id, name: &'a str, words: Vec<Id>) {
         self.pending.push(Pending {
-            after: self.tree.after(id),
+            target: id,
             name,
             words,
         });

@@ -4090,3 +4090,937 @@ x="a
 2090 267:14-267:16 warning
 2089 268:15-268:18 warning
 2090 268:25-268:27 warning
+=== arrays without an index 1|case.sh|2128,2178,2179
+#!/bin/bash
+x=(a); foo $x
+x=(a); foo "$x"
+x=(a); foo ${x}
+x=(a); foo ${x%a}
+x=(a); foo ${x:-a}
+x=(a); foo ${x:1}
+x=(a); foo ${#x}
+x=(a); foo ${!x}
+x=(a); foo ${x[0]}
+x=(a); foo ${x[@]}
+x=(a); foo ${x+a}
+x=(a); foo ${x/a/b}
+x=(a); foo ${x@Q}
+x=(a); foo ${x^}
+x=(a); foo ${x:=b}
+x=(a); foo $((x))
+x=(a); foo $(($x))
+x=(a); foo $((x[0]))
+x=(a); [[ $x ]]
+x=(a); [[ -v x ]]
+x=(a); [[ -n $x ]]
+x=(a); for i in $x; do :; done
+x=(a); for i in "${x[@]}"; do foo $i; done
+x=(a); y=$x
+x=(a); y="$x"
+x=(a); y=($x)
+x=(a); y=$x; foo $y
+x=(a); $x
+x=(a); foo ${y:-$x}
+x=(a); foo ${y[$x]}
+x=(a); foo ${y[x]}
+x=(a); case $x in a) ;; esac
+x=(a); foo > $x
+x=(a); foo $x $x
+x=(a); export x
+x=(a); echo x
+x=(); foo $x
+x[0]=a; foo $x
+x[0]=a; foo $x; x=b
+x+=(a); foo $x
+declare -a x; foo $x
+declare -A x; foo $x
+local -a x; foo $x
+typeset -a x; foo $x
+readonly -a x; foo $x
+export -a x; foo $x
+declare -ax x; foo $x
+declare -a x=(a); foo $x
+declare x=(a); foo $x
+declare -a x=a; foo $x
+declare x; foo $x
+read -a x; foo $x
+read -ra x; foo $x
+read -r -a x; foo $x
+read -a x y; foo $x $y
+read x; foo $x
+mapfile x; foo $x
+mapfile -t x; foo $x
+mapfile -t x < y; foo $x
+mapfile -d '' x; foo $x
+mapfile; foo $MAPFILE
+readarray x; foo $x
+readarray -t x; foo $x
+set -A x a; foo $x
+x=(a); x=b
+x=(a); x=b; foo $x
+x=(a); x=; foo $x
+x=(a); x="$y"
+x=(a); x=$(foo)
+x=(a); x=(b)
+x=(a); x+=b
+x=(a); x+=" b"; foo $x
+x=(a); x+=(b)
+x=(a); x[1]=b
+x=(a); x[1]+=b
+x=(a); local x=b
+x=(a); local x; x=b
+x=(a); declare x=b
+x=(a); export x=b
+x=(a); readonly x=b
+x=(a); typeset x=b
+x=(a); declare -a x=b
+x=(a); unset x; x=b
+x=(a); unset x; foo $x
+x=(a); unset x[0]; foo $x
+x=(a); unset 'x[0]'; x=b
+x=(a); unset -v x; x=b
+x=(a); unset "x"; x=b
+x=(a); unset -f x; x=b
+x=(a); unset y x; x=b
+x=(a); x=b foo
+x=(a); x=b y=c
+x=(a); for x in a; do foo $x; done
+x=(a); read x; foo $x
+x=(a); read x <<< a; foo $x
+x=(a); printf -v x a; foo $x
+x=(a); printf -v x[1] a; foo $x
+x=(a); (( x=1 )); foo $x
+x=(a); (( x++ ))
+x=(a); let x=1; foo $x
+x=(a); foo ${x:=1}
+x=(a); getopts a x; foo $x
+x=b; x=(a); foo $x
+foo $x; x=(a)
+x=b; foo $x; x=(a)
+f() { x=(a); }; foo $x
+f() { x=(a); }; f; foo $x
+f() { local x=(a); }; foo $x
+f() { local -a x; x=(a); }; x=b
+f() { local x=(a); }; g() { local x=b; }
+f() { x=(a); }; g() { local x=b; }
+f() { x=(a); }; g() { local x; x=b; }
+f() { x=(a); }; g() { x=b; }
+f() { x=(a); }; g() { foo $x; }
+f() { local x=(a); }; g() { foo $x; }
+f() { local x=(a); foo $x; }
+f() { local x=(a); x=b; }
+f() { foo $x; }; x=(a)
+f() { foo $x; }; x=(a); f
+f() { x=b; }; x=(a)
+(x=(a)); foo $x
+(x=(a)); x=b
+x=(a); (foo $x)
+x=(a); (x=b)
+x=(a); (x=b); foo $x
+foo "$(x=(a))"; foo $x
+x=(a) | foo; foo $x
+if a; then x=(a); else x=b; fi
+if a; then x=(a); else foo $x; fi
+if a; then x=b; else x=(a); fi; foo $x
+---
+2128 2:12-2:14 warning
+2128 3:13-3:15 warning
+2128 4:12-4:16 warning
+2128 18:15-18:17 warning
+2128 20:11-20:13 warning
+2128 22:14-22:16 warning
+2128 23:17-23:19 warning
+2128 25:10-25:12 warning
+2128 26:11-26:13 warning
+2128 27:11-27:13 warning
+2178 28:8-28:9 warning
+2128 28:10-28:12 warning
+2128 28:18-28:20 warning
+2128 29:8-29:10 warning
+2128 30:17-30:19 warning
+2128 31:16-31:18 warning
+2128 33:13-33:15 warning
+2128 34:14-34:16 warning
+2128 35:12-35:14 warning
+2128 35:15-35:17 warning
+2128 38:11-38:13 warning
+2128 39:13-39:15 warning
+2128 40:13-40:15 warning
+2178 40:17-40:18 warning
+2128 41:13-41:15 warning
+2128 42:19-42:21 warning
+2128 43:19-43:21 warning
+2128 45:19-45:21 warning
+2128 48:20-48:22 warning
+2128 49:23-49:25 warning
+2128 50:20-50:22 warning
+2128 51:21-51:23 warning
+2128 53:16-53:18 warning
+2128 54:17-54:19 warning
+2128 55:19-55:21 warning
+2128 56:18-56:20 warning
+2128 56:21-56:23 warning
+2128 58:16-58:18 warning
+2128 59:19-59:21 warning
+2128 60:23-60:25 warning
+2128 61:22-61:24 warning
+2128 62:14-62:22 warning
+2128 63:18-63:20 warning
+2128 64:21-64:23 warning
+2128 65:17-65:19 warning
+2178 66:8-66:9 warning
+2178 67:8-67:9 warning
+2128 67:17-67:19 warning
+2178 68:8-68:9 warning
+2128 68:16-68:18 warning
+2178 69:8-69:9 warning
+2128 69:11-69:13 warning
+2178 70:8-70:9 warning
+2179 72:8-72:9 warning
+2179 73:8-73:9 warning
+2128 73:21-73:23 warning
+2178 77:14-77:15 warning
+2178 79:16-79:17 warning
+2178 80:15-80:16 warning
+2178 81:17-81:18 warning
+2178 82:16-82:17 warning
+2178 84:17-84:18 warning
+2128 85:21-85:23 warning
+2128 86:24-86:26 warning
+2178 87:22-87:23 warning
+2178 88:20-88:21 warning
+2178 89:19-89:20 warning
+2178 90:20-90:21 warning
+2178 91:19-91:20 warning
+2178 93:8-93:9 warning
+2178 93:12-93:13 warning
+2128 98:30-98:32 warning
+2128 104:17-104:19 warning
+2128 105:5-105:7 warning
+2178 106:1-106:2 warning
+2128 106:10-106:12 warning
+2128 107:21-107:23 warning
+2128 108:24-108:26 warning
+2128 109:27-109:29 warning
+2178 110:29-110:30 warning
+2178 111:35-111:36 warning
+2178 112:29-112:30 warning
+2178 114:23-114:24 warning
+2128 115:27-115:29 warning
+2128 116:33-116:35 warning
+2128 117:24-117:26 warning
+2178 118:20-118:21 warning
+2128 119:11-119:13 warning
+2128 120:11-120:13 warning
+2178 121:7-121:8 warning
+2128 122:14-122:16 warning
+2178 123:10-123:11 warning
+2128 124:13-124:15 warning
+2178 125:9-125:10 warning
+2178 126:9-126:10 warning
+2128 126:19-126:21 warning
+2128 127:21-127:23 warning
+2128 128:18-128:20 warning
+2178 129:24-129:25 warning
+2128 130:28-130:30 warning
+2178 131:12-131:13 warning
+2128 131:37-131:39 warning
+=== arrays without an index 3|case.sh|2128,2178,2179
+#!/bin/bash
+foo $BASH
+BASH=b
+foo $BASHCOMPLETIONDIR
+BASHCOMPLETIONDIR=b
+foo $BASHISM
+BASHISM=b
+foo $BASHOPTS
+BASHOPTS=b
+foo $BASHPID
+BASHPID=b
+foo $BASHTESTERS
+BASHTESTERS=b
+foo $BASHVERS
+BASHVERS=b
+foo $BASH_ALIASES
+BASH_ALIASES=b
+foo $BASH_ARGC
+BASH_ARGC=b
+foo $BASH_ARGV
+BASH_ARGV=b
+foo $BASH_ARGV0
+BASH_ARGV0=b
+foo $BASH_CMDS
+BASH_CMDS=b
+foo $BASH_COMMAND
+BASH_COMMAND=b
+foo $BASH_DECLARED_VARIABLES
+BASH_DECLARED_VARIABLES=b
+foo $BASH_ENV
+BASH_ENV=b
+foo $BASH_EXECUTION_STRING
+BASH_EXECUTION_STRING=b
+foo $BASH_LINENO
+BASH_LINENO=b
+foo $BASH_LOADABLES_PATH
+BASH_LOADABLES_PATH=b
+foo $BASH_REMATCH
+BASH_REMATCH=b
+foo $BASH_SOURCE
+BASH_SOURCE=b
+foo $BASH_SUBSHELL
+BASH_SUBSHELL=b
+foo $BASH_TARGETS
+BASH_TARGETS=b
+foo $BASH_TSTOUT
+BASH_TSTOUT=b
+foo $BASH_VERSINFO
+BASH_VERSINFO=b
+foo $BASH_VERSION
+BASH_VERSION=b
+foo $BASH_XTRACEFD
+BASH_XTRACEFD=b
+foo $BATS_LAST_BASH_COMMAND
+BATS_LAST_BASH_COMMAND=b
+foo $BATS_LAST_BASH_LINENO
+BATS_LAST_BASH_LINENO=b
+foo $BATS_LAST_BASH_SOURCE
+BATS_LAST_BASH_SOURCE=b
+foo $BUGBASH
+BUGBASH=b
+foo $COMPREPLY
+COMPREPLY=b
+foo $COMP_WORDBREAKS
+COMP_WORDBREAKS=b
+foo $COMP_WORDS
+COMP_WORDS=b
+foo $COPROC
+COPROC=b
+foo $DEBUGBASH
+DEBUGBASH=b
+foo $DIRENV_BASH
+DIRENV_BASH=b
+foo $DIRSTACK
+DIRSTACK=b
+foo $ERR_BASH
+ERR_BASH=b
+foo $FUNCNAME
+FUNCNAME=b
+foo $GROUPS
+GROUPS=b
+foo $MAKE_BASH
+MAKE_BASH=b
+foo $MAPFILE
+MAPFILE=b
+foo $NETDATA_BASH_LOADABLES
+NETDATA_BASH_LOADABLES=b
+foo $PATH
+PATH=b
+foo $PIPESTATUS
+PIPESTATUS=b
+foo $PREV_BASH_OPTS
+PREV_BASH_OPTS=b
+foo $READARRAY
+READARRAY=b
+foo $REPLY
+REPLY=b
+---
+2128 16:5-16:18 warning
+2178 17:1-17:13 warning
+2128 18:5-18:15 warning
+2178 19:1-19:10 warning
+2128 20:5-20:15 warning
+2178 21:1-21:10 warning
+2128 24:5-24:15 warning
+2178 25:1-25:10 warning
+2128 34:5-34:17 warning
+2178 35:1-35:12 warning
+2128 38:5-38:18 warning
+2178 39:1-39:13 warning
+2128 40:5-40:17 warning
+2178 41:1-41:12 warning
+2128 48:5-48:19 warning
+2178 49:1-49:14 warning
+2128 62:5-62:15 warning
+2178 63:1-63:10 warning
+2128 66:5-66:16 warning
+2178 67:1-67:11 warning
+2128 68:5-68:12 warning
+2178 69:1-69:7 warning
+2128 74:5-74:14 warning
+2178 75:1-75:9 warning
+2128 78:5-78:14 warning
+2178 79:1-79:9 warning
+2128 80:5-80:12 warning
+2178 81:1-81:7 warning
+2128 84:5-84:13 warning
+2178 85:1-85:8 warning
+2128 90:5-90:16 warning
+2178 91:1-91:11 warning
+=== arrays without an index 4|case.sh|2128,2178,2179
+#!/bin/bash
+read -d x -a y; foo $y
+read -d "" -a y; foo $y
+read -r -d '' -a y; foo $y
+read -d '' -ra y; foo $y
+read -d $'\0' -a y; foo $y
+read -d "$x" -a y; foo $y
+read -p "a b" -a y; foo $y
+read -p "a $b" -a y; foo $y
+read -p $b -a y; foo $y
+read -p '' -a y; foo $y
+read -a y -d ''; foo $y
+read -a y -r; foo $y
+read -a y -- ; foo $y
+read -a y < x; foo $y
+read -n 1 -a y; foo $y
+read -n1 -a y; foo $y
+read -N 1 -a y; foo $y
+read -i x -a y; foo $y
+read -e -a y; foo $y
+read -s -a y; foo $y
+read -u 3 -a y; foo $y
+read -u3 -a y; foo $y
+read -z -a y; foo $y
+read -ar y; foo $y
+read -a -r y; foo $y
+read -ay; foo $y
+read -ray; foo $y
+read $x -a y; foo $y
+read "$x" -a y; foo $y
+read x -a y; foo $y
+read -a "$x"; foo $y
+read -d= -a y; foo $y
+read -d - -a y; foo $y
+read -d , -a y; foo $y
+read -d ' ' -a y; foo $y
+read -d "\n" -a y; foo $y
+read -a $x y; foo $y
+y=(a); read -d '' y; foo $y
+y=(a); read -d '' -r y; foo $y
+y=(a); read -r y z; foo $z $y
+y=(a); read -n1 y; foo $y
+y=(a); read -n 1 -s y; foo $y
+y=(a); read -t y; foo $y
+y=(a); read -t 1 y; foo $y
+y=(a); read -z y; foo $y
+y=(a); read -- y; foo $y
+y=(a); read y\?abc; foo $y
+y=(a); read y "$z"; foo $y
+y=(a); read -d ''; foo $y
+y=(a); read '' y; foo $y
+y=(a); getopts "a:" y; foo $y
+y=(a); getopts $x y; foo $y
+y=(a); let "z=1" "y=2"; foo $y
+y=(a); let "y = 2"; foo $y
+y=(a); let 'y+=2'; foo $y
+y=(a); let 'y++'; foo $y
+y=(a); let '++y'; foo $y
+y=(a); let 'z=y=1'; foo $y
+y=(a); let 'z+y'; foo $y
+y=(a); let "z$y=1"; foo $y
+y=(a); let z=y=1; foo $y
+y=(a); (( y[1]=2 )); foo $y
+y=(a); (( y[1]++ )); foo $y
+(( y[1]=2 )); foo $y
+(( y[1]++ )); foo $y
+echo $(( y[1]=2 )); foo $y
+y=(a); (( z = y = 1 )); foo $y
+y=(a); (( z + (y=1) )); foo $y
+y=(a); (( ++y )); foo $y
+printf -v y[1] a; foo $y
+printf -v "y[1]" a; foo $y
+printf -v "y[$i]" a; foo $y
+printf -v y a; foo $y; y=b
+for i in 1; do y[$i]=b; done; foo $y
+: ${y[1]:=a}; foo $y
+: ${y[1]=a}; foo $y
+y=(a); : ${y[1]=a}; foo $y
+exec {y[1]}>a; foo $y
+y=(a); exec {y}>&-; foo $y
+y=(a); exec {y}<&-; foo $y
+y=(a); exec {y}<&3; foo $y
+mapfile -t y z; foo $z $y
+y=(a); mapfile -t z; foo $y
+y=(a); y=b mapfile; foo $y
+mapfile -t < y; foo $MAPFILE
+mapfile -O 1 y; foo $y
+mapfile -s 1 y; foo $y
+mapfile -c 1 y; foo $y
+mapfile -d x y; foo $y
+mapfile -d x -t y; foo $y
+mapfile -td '' y; foo $y
+mapfile -td x y; foo $y
+mapfile $o y; foo $y
+mapfile -- y; foo $y
+command mapfile y; foo $y
+builtin mapfile y; foo $y
+command read -a y; foo $y
+command declare -a y; foo $y
+command export y; foo $y
+y=(a); command export y=b
+y=(a); command declare y=b; foo $y
+y=(a $y)
+z=(a); y=($z)
+y[$y]=a
+y=(a); y[0]=$y
+y=(a); declare y=$y
+declare -a y=($y)
+y=(a); foo "${y}x"
+y=(a); time foo $y
+y=([1]=$y)
+---
+2128 8:25-8:27 warning
+2128 9:26-9:28 warning
+2128 10:22-10:24 warning
+2128 11:22-11:24 warning
+2128 12:22-12:24 warning
+2128 13:19-13:21 warning
+2128 14:20-14:22 warning
+2128 15:20-15:22 warning
+2128 16:21-16:23 warning
+2128 17:20-17:22 warning
+2128 18:21-18:23 warning
+2128 19:21-19:23 warning
+2128 20:19-20:21 warning
+2128 21:19-21:21 warning
+2128 22:21-22:23 warning
+2128 23:20-23:22 warning
+2128 29:19-29:21 warning
+2128 30:21-30:23 warning
+2128 31:18-31:20 warning
+2128 32:19-32:21 warning
+2128 44:23-44:25 warning
+2128 48:25-48:27 warning
+2128 50:24-50:26 warning
+2128 60:23-60:25 warning
+2128 61:14-61:16 warning
+2128 61:25-61:27 warning
+2128 72:25-72:27 warning
+2128 73:26-73:28 warning
+2128 75:35-75:37 warning
+2128 76:19-76:21 warning
+2128 77:18-77:20 warning
+2128 78:25-78:27 warning
+2128 79:20-79:22 warning
+2128 80:25-80:27 warning
+2128 81:25-81:27 warning
+2128 83:24-83:26 warning
+2128 84:26-84:28 warning
+2128 85:25-85:27 warning
+2128 86:21-86:29 warning
+2128 87:21-87:23 warning
+2128 88:21-88:23 warning
+2128 89:21-89:23 warning
+2128 90:21-90:23 warning
+2128 91:24-91:26 warning
+2128 92:23-92:25 warning
+2128 93:22-93:24 warning
+2128 94:19-94:21 warning
+2128 95:19-95:21 warning
+2128 96:24-96:26 warning
+2128 97:24-97:26 warning
+2128 98:24-98:26 warning
+2128 99:27-99:29 warning
+2128 100:23-100:25 warning
+2128 102:33-102:35 warning
+2128 103:6-103:8 warning
+2128 104:11-104:13 warning
+2128 105:3-105:5 warning
+2128 106:13-106:15 warning
+2178 107:16-107:17 warning
+2128 107:18-107:20 warning
+2128 108:15-108:17 warning
+2128 109:13-109:17 warning
+2128 110:17-110:19 warning
+2128 111:8-111:10 warning
+=== arrays without an index 5|case.sh|2128,2178,2179
+#!/bin/bash
+run foo; echo $lines
+run foo; echo $output $status
+run foo; lines=b
+run -0 foo; echo $lines
+run; echo $lines
+lines=(a); run foo; echo $lines
+f() { run foo; }; echo $lines
+x=($x); foo $x
+x=("$x" a); foo $x
+declare x=(a) y=$x
+x=(a) x=b
+x=(a) x+=b y=$x
+x+=(a $x)
+f() { local x=(a) y=$x; }
+read -a x <<< "$(foo $x)"; foo $x
+x=(a); read x <<< "$x"; foo $x
+x=(a); foo $((x=1)) $x
+x=(a); foo $x $((x=1)) $x
+x=(a); foo $(x=b; foo $x) $x
+x=(a); (( x=$x )); foo $x
+x=(a); for x in $x; do foo $x; done
+x=(a); for ((x=$x;x<$x;x++)); do foo $x; done
+x=(a); [[ $x && $((x=1)) && $x ]]
+x=(a); { foo $x; } > $x
+{ x=(a); } > $x
+x=(a); x=b > $x
+{ read x; foo $x; } <<< $x
+x=(a); { read x; foo $x; } <<< $x
+x=(a); while read x; do foo $x; done <<< $x
+while read -a x; do foo $x; done <<< $x
+if x=(a); then foo; fi <<< $x
+x=(a) > $x
+---
+2128 2:15-2:21 warning
+2178 4:10-4:15 warning
+2128 5:18-5:24 warning
+2128 6:11-6:17 warning
+2128 7:26-7:32 warning
+2128 8:24-8:30 warning
+2128 9:13-9:15 warning
+2128 10:5-10:7 warning
+2128 10:17-10:19 warning
+2128 11:17-11:19 warning
+2178 12:7-12:8 warning
+2179 13:7-13:8 warning
+2128 13:14-13:16 warning
+2128 14:7-14:9 warning
+2128 15:21-15:23 warning
+2128 16:22-16:24 warning
+2128 16:32-16:34 warning
+2128 17:20-17:22 warning
+2128 19:12-19:14 warning
+2178 20:14-20:15 warning
+2128 20:23-20:25 warning
+2128 20:27-20:29 warning
+2128 21:13-21:15 warning
+2128 23:16-23:18 warning
+2128 24:11-24:13 warning
+2128 25:14-25:16 warning
+2128 25:22-25:24 warning
+2128 26:14-26:16 warning
+2178 27:8-27:9 warning
+2128 27:14-27:16 warning
+2128 28:25-28:27 warning
+2128 29:32-29:34 warning
+2128 30:42-30:44 warning
+2128 31:25-31:27 warning
+2128 32:28-32:30 warning
+2128 33:9-33:11 warning
+=== arrays without an index 6|case.sh|2128,2178,2179
+#!/bin/bash
+x=(a); [ -n "$x" ]; foo $x
+x=(a); [ -z "$x" ]; foo $x
+x=(a); [ -z $x ]; foo $x
+x=(a); [[ -z $x ]]; foo $x
+x=(a); [[ -n $x ]]; foo $x
+x=(a); [[ -v x ]]; foo $x
+x=(a); [ -v x ]; foo $x
+x=(a); test -v x; foo $x
+x=(a); test -n "$x"; foo $x
+x=(a); [ "$x" ]; foo $x
+x=(a); [[ "$x" ]]; foo $x
+x=(a); [ "$x" = a ]; foo $x
+x=(a); [ -f "$x" ]; foo $x
+x=(a); [ -n "a$x" ]; foo $x
+x=(a); [ -n "${x}" ]; foo $x
+x=(a); [ -n "${x[@]}" ]; foo $x
+x=(a); [ -n "${x[0]}" ]; foo $x
+x=(a); [ -n "${x:-}" ]; foo $x
+x=(a); [ -n "${x+a}" ]; foo $x
+x=(a); [ -z "${x-a}" ]; foo $x
+x=(a); [ ! -z "$x" ]; foo $x
+x=(a); [ a -a -n "$x" ]; foo $x
+x=(a); [ -n "$x" -a -n "$x" ]; foo $x
+x=(a); [ -n "$x" ]; x=b
+x=(a); [ -n "$x$y" ]; foo $x
+x=(a); [ -n "$y$x" ]; foo $x
+x=(a); [ -n "$x " ]; foo $x
+x=(a); [ -n "$(foo $x)" ]; foo $x
+x=(a); [[ -v x[0] ]]; foo $x
+x=(a); [[ -v "x" ]]; foo $x
+x=(a); [[ -o x ]]; foo $x
+x=(a); [[ -R x ]]; foo $x
+x=(a); [ -n $x ] && foo $x
+x=(a); [ -n "${#x}" ]; foo $x
+x=(a); [ -n "${#x[@]}" ]; foo $x
+x=(a); [ "${#x[@]}" -gt 0 ]; foo $x
+x=(a); [ -n "${x%a}" ]; foo $x
+x=(a); [ -n "${x[*]}" ]; foo $x
+x=(a); [ -n "${!x}" ]; foo $x
+x=(a); : ${x-a}; foo $x
+x=(a); : ${x+a}; foo $x
+x=(a); : ${x?a}; foo $x
+x=(a); [ -n "$x" ]; foo "${x[@]}"
+x="'a'"; [ -n "$x" ]; foo $x
+x="'a'"; [[ -v x ]]; foo $x
+x="'a'"; [ -z $x ]; foo $x
+[ -n "$x" ]; x=(a); foo $x
+[ -n "$BASH_SOURCE" ]; foo $BASH_SOURCE
+x="'a'"; { x=b; } > $x
+x="'a'"; { x=b; foo $x; } > $x
+x="'a'"; while read y; do x=b; done < $x
+x="'a'"; foo > $(x=b) $x
+---
+2128 2:14-2:16 warning
+2128 3:14-3:16 warning
+2128 4:13-4:15 warning
+2128 5:14-5:16 warning
+2128 6:14-6:16 warning
+2128 9:23-9:25 warning
+2128 10:17-10:19 warning
+2128 10:26-10:28 warning
+2128 11:11-11:13 warning
+2128 12:12-12:14 warning
+2128 13:11-13:13 warning
+2128 13:26-13:28 warning
+2128 14:14-14:16 warning
+2128 14:25-14:27 warning
+2128 15:15-15:17 warning
+2128 16:14-16:18 warning
+2128 22:16-22:18 warning
+2128 23:19-23:21 warning
+2128 24:14-24:16 warning
+2128 25:14-25:16 warning
+2128 26:14-26:16 warning
+2128 27:16-27:18 warning
+2128 28:14-28:16 warning
+2128 29:20-29:22 warning
+2128 29:32-29:34 warning
+2128 32:24-32:26 warning
+2128 33:24-33:26 warning
+2128 34:13-34:15 warning
+2128 37:34-37:36 warning
+2128 41:22-41:24 warning
+2128 42:22-42:24 warning
+2128 43:22-43:24 warning
+2128 44:14-44:16 warning
+2128 48:25-48:27 warning
+2128 49:7-49:19 warning
+2178 50:1-50:2 warning
+2178 50:12-50:13 warning
+2128 50:21-50:23 warning
+2178 51:1-51:2 warning
+2178 51:12-51:13 warning
+2128 51:21-51:23 warning
+2128 51:29-51:31 warning
+2178 52:1-52:2 warning
+2178 52:27-52:28 warning
+2128 52:39-52:41 warning
+2178 53:1-53:2 warning
+2178 53:18-53:19 warning
+2128 53:23-53:25 warning
+=== arrays without an index 2|case.sh|2128,2178,2179
+#!/bin/bash
+f() { local -a x; foo $x; }
+f() { local -A x; foo $x; }
+f() { local -a x=(); foo $x; }
+f() { local -r -a x; foo $x; }
+f() { local -ra x; foo $x; }
+f() { local -a x; x=b; }
+f() { local x=(); foo $x; }
+f() { readonly -a x; foo $x; }
+f() { declare -a x; foo $x; }
+f() { declare -g -a x; foo $x; }
+f() { typeset -ga x; foo $x; }
+declare -a x y; foo $y
+declare -a x=(a) y; foo $y
+declare y -a x; foo $y
+declare -a "x"; foo $x
+declare -a x=$y; foo $x
+declare -a x=$y; x=b
+declare +a x; foo $x
+declare -ia x; foo $x
+declare --a x; foo $x
+x=(a); declare x; foo $x
+x=(a); declare x=c; foo $x
+x=(a); declare -i x; foo $x
+x=(a); export x; foo $x
+x=(a); export x=c; foo $x
+x=(a); readonly x; foo $x
+x=(a); readonly -a x; foo $x
+x=(a); typeset x; foo $x
+x=(a); local -a x; foo $x
+f() { x=(a); local -a x; foo $x; }
+f() { x=(a); local x; foo $x; }
+x=(a); x=$x
+x=(a); x=${x[@]}; foo $x
+x=(a); x="$x b"
+x=(a); y=$x x=c
+x=(a); for x; do foo $x; done
+x=(a); for x in; do foo $x; done
+x=(a); select x in a; do foo $x; done
+x=(a); for ((x=1;x<1;x++)); do foo $x; done
+x=(a); foo $((x++)); foo $x
+x=(a); foo $((x+1)); foo $x
+x=(a); foo $((x=1)) $x
+x=(a); : ${x=1}; foo $x
+x=(a); : ${x:-1}; foo $x
+x=(a); read -r y x; foo $x
+x=(a); read -p x; foo $x
+x=(a); read -p x y; foo $x
+x=(a); read -a y x; foo $x
+x=(a); read -rp x y; foo $x
+x=(a); read -u 3 x; foo $x
+x=(a); read "x"; foo $x
+x=(a); read $x; foo $x
+x=(a); getopts x y; foo $x
+x=(a); let "x=1"; foo $x
+x=(a); let x++; foo $x
+x=(a); printf "-v" x a; foo $x
+x=(a); printf %s x; foo $x
+x=(a); command printf -v x a; foo $x
+x=(a); command read x; foo $x
+x=(a); exec {x}>a; foo $x
+x=(a); foo {x}>a; foo $x
+x=(a); coproc x { foo; }; foo $x
+coproc x { foo; }; foo $x
+coproc foo; foo $COPROC
+wait -p x; foo $x
+x=(a); wait -p x; foo $x
+x=(a); [[ a =~ b ]] && foo $BASH_REMATCH
+x=(a); eval x=b; foo $x
+x=(a); x=b eval foo; foo $x
+x=(a); alias x=b
+x=(a); env x=b foo; foo $x
+x=(a); DEFINE_string x a b; foo $x
+x=(a); set -A x b; foo $x
+x=(a); unset -n x; foo $x
+x=(a); trap 'x=b' 0; foo $x
+x=(a); . foo; foo $x
+x=(a); [ "$x" ]
+x=(a); foo "a$x"
+x=(a); foo $x[0]
+x=(a); foo $x[@]
+x=(a); foo "$x[1]"
+x=(a); echo "\$x"
+x=(a); : "${x}"
+x=(a); foo "`foo $x`"
+x=(a); foo <(foo $x)
+x=(a)
+x="a
+b"
+x=(a); xy=b
+x=(a); x=$(y); foo ${x[0]}
+x=(a); if x=b; then foo; fi
+while read -a x; do foo $x; done
+while read x; do x=(a); done; foo $x
+x=(a); while read x; do foo $x; done; foo $x
+x=(a); read -r x y; foo $y $x
+x=(a); IFS= read -r x; foo $x
+x=(a); mapfile y; foo $x
+mapfile y x; foo $x
+mapfile -u 3 x; foo $x
+mapfile -C foo x; foo $x
+mapfile -n 1 -t x; foo $x $1 $n
+mapfile -n1 x; foo $x
+mapfile "x"; foo $x
+mapfile -t "$x" y; foo $y
+read -a "x"; foo $x
+read -d '' -a x; foo $x
+read -ax; foo $x
+read -a; foo $REPLY
+read -r x -a y; foo $x $y
+read -t 1 -a x; foo $x
+---
+2128 4:26-4:28 warning
+2128 8:23-8:25 warning
+2128 10:25-10:27 warning
+2128 11:28-11:30 warning
+2128 12:26-12:28 warning
+2128 13:21-13:23 warning
+2128 14:25-14:27 warning
+2128 15:21-15:23 warning
+2128 16:21-16:23 warning
+2128 17:14-17:16 warning
+2128 17:22-17:24 warning
+2128 18:14-18:16 warning
+2178 18:18-18:19 warning
+2128 20:20-20:22 warning
+2128 21:20-21:22 warning
+2178 23:16-23:17 warning
+2128 23:25-23:27 warning
+2178 26:15-26:16 warning
+2128 26:24-26:26 warning
+2178 33:8-33:9 warning
+2128 33:10-33:12 warning
+2178 34:8-34:9 warning
+2128 34:23-34:25 warning
+2178 35:8-35:9 warning
+2128 35:11-35:13 warning
+2178 36:8-36:9 warning
+2128 36:10-36:12 warning
+2178 36:13-36:14 warning
+2128 42:26-42:28 warning
+2128 45:23-45:25 warning
+2128 47:23-47:25 warning
+2128 48:25-48:27 warning
+2128 49:25-49:27 warning
+2128 50:26-50:28 warning
+2128 53:13-53:15 warning
+2128 53:21-53:23 warning
+2128 54:25-54:27 warning
+2128 58:25-58:27 warning
+2128 59:35-59:37 warning
+2128 60:28-60:30 warning
+2128 63:31-63:33 warning
+2128 64:24-64:26 warning
+2128 65:17-65:24 warning
+2128 68:28-68:41 warning
+2128 69:22-69:24 warning
+2128 70:26-70:28 warning
+2128 72:25-72:27 warning
+2128 73:33-73:35 warning
+2128 74:24-74:26 warning
+2128 75:24-75:26 warning
+2128 76:26-76:28 warning
+2128 77:19-77:21 warning
+2128 78:11-78:13 warning
+2128 79:14-79:16 warning
+2128 80:12-80:14 warning
+2128 81:12-81:14 warning
+2128 82:13-82:15 warning
+2128 84:11-84:15 warning
+2128 85:18-85:20 warning
+2128 86:18-86:20 warning
+2178 88:1-88:2 warning
+2178 91:8-91:9 warning
+2178 92:11-92:12 warning
+2128 93:25-93:27 warning
+2128 94:35-94:37 warning
+2128 98:23-98:25 warning
+2128 99:18-99:20 warning
+2128 100:21-100:23 warning
+2128 101:23-101:25 warning
+2128 102:24-102:26 warning
+2128 103:20-103:22 warning
+2128 104:18-104:20 warning
+2128 105:13-105:15 warning
+2128 105:24-105:26 warning
+2128 106:18-106:20 warning
+2128 110:24-110:26 warning
+2128 111:21-111:23 warning
+=== names given to read|case.sh|2128
+#!/bin/bash
+y=(a); read -a y -d ''; foo $y
+y=(a); read -d '' -a y; foo $y
+y=(a); read -d '' -ra y; foo $y
+y=(a); read -d x -a y; foo $y
+y=(a); read -z -a y; foo $y
+y=(a); read -ar y; foo $y
+y=(a); read -ay; foo $y
+y=(a); read -a "$x" y; foo $y
+y=(a); read y -d '' -a z; foo $y
+y=(a); read y -z z; foo $y
+y=(a); read y -d '' z; foo $y
+y=(a); read -d '' -a z y; foo $y
+y=(a); read -a z -d '' y; foo $y
+y=(a); read -d '' y -a z; foo $y
+y=(a); read -t 1 -- y; foo $y
+y=(a); read -t 1 y z; foo $y
+y=(a); read y -t 1 z; foo $y
+y=(a); read y -r z; foo $y
+---
+2128 2:29-2:31 warning
+2128 8:22-8:24 warning
+2128 10:31-10:33 warning
+2128 11:25-11:27 warning
+2128 12:28-12:30 warning
+2128 15:31-15:33 warning

@@ -16,6 +16,28 @@ pub(super) fn command_of(tree: &Tree<'_>, id: Id) -> Option<Id> {
         .find(|id| matches!(tree.node(*id), Node::Command(_)))
 }
 
+pub(super) enum Step {
+    Enter(Id),
+    Leave(Id),
+}
+
+pub(super) fn steps(tree: &Tree<'_>) -> Vec<Step> {
+    let mut open = vec![Step::Enter(0)];
+    let mut steps = Vec::with_capacity(tree.len() * 2);
+    while let Some(step) = open.pop() {
+        if let Step::Enter(id) = step {
+            let (first, second): (Vec<Id>, Vec<Id>) = tree
+                .children(id)
+                .partition(|child| matches!(tree.node(*child), Node::Redirect(_)));
+            open.push(Step::Leave(id));
+            open.extend(second.into_iter().rev().map(Step::Enter));
+            open.extend(first.into_iter().rev().map(Step::Enter));
+        }
+        steps.push(step);
+    }
+    steps
+}
+
 fn exec_target(args: &[Word]) -> Option<usize> {
     let mut at = 1;
     while let Some(flag) = args

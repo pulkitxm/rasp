@@ -2,8 +2,9 @@ use super::super::super::words::literal;
 use crate::ast::Word;
 
 pub(super) enum Operand {
-    Unary(usize),
+    Unary(char, usize),
     Binary(usize, usize),
+    Single(usize),
 }
 
 struct Reader {
@@ -12,9 +13,10 @@ struct Reader {
     found: Vec<Operand>,
 }
 
-fn unary(word: &str) -> bool {
-    word.strip_prefix('-')
-        .is_some_and(|op| op.len() == 1 && op.chars().all(|c| c.is_ascii_alphabetic()))
+fn unary(word: &str) -> Option<char> {
+    let mut op = word.strip_prefix('-')?.chars();
+    let letter = op.next().filter(char::is_ascii_alphabetic)?;
+    op.next().is_none().then_some(letter)
 }
 
 fn binary(word: &str) -> bool {
@@ -59,10 +61,13 @@ impl Reader {
             } else if compared && at + 2 < self.words.len() {
                 self.found.push(Operand::Binary(at, at + 2));
                 self.at += 3;
-            } else if self.text(at).is_some_and(unary) && !self.ends(at + 1) {
-                self.found.push(Operand::Unary(at + 1));
+            } else if let Some(op) = self.text(at).and_then(unary)
+                && !self.ends(at + 1)
+            {
+                self.found.push(Operand::Unary(op, at + 1));
                 self.at += 2;
             } else {
+                self.found.push(Operand::Single(at));
                 self.at += 1;
             }
         }
