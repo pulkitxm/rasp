@@ -160,6 +160,12 @@ struct Issue {
     annotations: Vec<Annotation>,
 }
 
+impl Issue {
+    fn needs_newer_php(&self) -> bool {
+        self.code == "semantics" && self.message.contains("available in PHP")
+    }
+}
+
 #[derive(Deserialize)]
 struct Annotation {
     kind: String,
@@ -244,6 +250,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
                 bail!("mago lint failed: {}", super::reason(&output));
             };
             for issue in report.issues {
+                if !version.is_empty() && issue.needs_newer_php() {
+                    continue;
+                }
                 let Some(annotation) = issue
                     .annotations
                     .iter()
