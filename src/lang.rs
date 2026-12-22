@@ -52,11 +52,12 @@ impl Lang {
     pub(crate) fn detect(path: &str) -> Self {
         let name = path.rsplit('/').next().unwrap_or(path);
         let lower = name.to_ascii_lowercase();
-        if let Some(lang) = Self::from_name(&lower) {
-            return lang;
-        }
         let ext = lower.rsplit_once('.').map_or("", |(_, ext)| ext);
-        Self::from_extension(ext)
+        let by_extension = Self::from_extension(ext);
+        if name.starts_with("dockerfile.") && by_extension != Self::Text {
+            return by_extension;
+        }
+        Self::from_name(&lower).unwrap_or(by_extension)
     }
 
     fn from_name(lower: &str) -> Option<Self> {
