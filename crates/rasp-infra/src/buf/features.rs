@@ -10,13 +10,17 @@ use super::option::{OptionUse, Place};
 use super::unit::{Edition, MemberKind, Unit, canonical};
 use crate::proto::tree::Expr;
 
-const ENCODING: &str = "message_encoding";
-const PRESENCE: &str = "field_presence";
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Feature {
+    Encoding,
+    Presence,
+    EnumType,
+    Json,
+}
 
 #[derive(Debug, Default)]
 pub(super) struct Features<'a> {
-    encoding: HashMap<Place, &'a str>,
-    presence: HashMap<Place, &'a str>,
+    values: HashMap<(Place, Feature), &'a str>,
 }
 
 impl<'a> Features<'a> {
@@ -46,10 +50,65 @@ impl<'a> Features<'a> {
     }
 
     fn set(&mut self, place: Place, name: &str, value: &'a str) {
-        match name {
-            ENCODING => _ = self.encoding.insert(place, value),
-            PRESENCE => _ = self.presence.insert(place, value),
-            _ => {}
+        let feature = match name {
+            "message_encoding" => Feature::Encoding,
+            "field_presence" => Feature::Presence,
+            "enum_type" => Feature::EnumType,
+            "json_format" => Feature::Json,
+            _ => return,
+        };
+        self.values.insert((place, feature), value);
+    }
+
+    pub(super) fn own(&self, place: Place, feature: Feature) -> Option<&'a str> {
+        self.values.get(&(place, feature)).copied()
+    }
+
+    pub(super) fn inherited(
+        &self,
+        unit: &Unit<'_>,
+        ty: Option<usize>,
+        feature: Feature,
+    ) -> Option<&'a str> {
+        if self.values.is_empty() {
+            return None;
+        }
+        let mut parent = ty;
+        while let Some(at) = parent {
+            if let Some(value) = self.own(Place::Type(at), feature) {
+                return Some(value);
+            }
+            parent = unit.types.get(at).and_then(|ty| ty.parent);
+        }
+        self.own(Place::File, feature)
+    }
+
+    fn of_member(&self, unit: &Unit<'_>, at: usize, feature: Feature) -> Option<&'a str> {
+        let member = unit.members.get(at)?;
+        self.own(Place::Member(at), feature)
+            .or_else(|| self.own(Place::Oneof(member.oneof?), feature))
+            .or_else(|| self.inherited(unit, member.parent, feature))
+    }
+
+    pub(super) fn is_implicit(&self, unit: &Unit<'_>, at: usize) -> bool {
+        self.of_member(unit, at, Feature::Presence) == Some("IMPLICIT")
+    }
+
+    pub(super) fn is_closed(&self, unit: &Unit<'_>, at: usize) -> bool {
+        match unit.edition {
+            Edition::Proto2 => true,
+            Edition::Proto3 => false,
+            _ => self.inherited(unit, Some(at), Feature::EnumType) == Some("CLOSED"),
+        }
+    }
+
+    pub(super) fn is_json_strict(&self, unit: &Unit<'_>, at: usize) -> bool {
+        match unit.edition {
+            Edition::Proto2 => false,
+            Edition::Proto3 => true,
+            _ => {
+                self.inherited(unit, Some(at), Feature::Json) != Some("LEGACY_BEST_EFFORT")
+            }
         }
     }
 
@@ -63,27 +122,16 @@ impl<'a> Features<'a> {
             && (label.is_some_and(|ty| {
                 ty.prefixes()
                     .any(|prefix| tokens.is(prefix, crate::proto::Keyword::Required))
-            }) || self.presence.get(&Place::Member(at)) == Some(&"LEGACY_REQUIRED"))
+            }) || self.own(Place::Member(at), Feature::Presence) == Some("LEGACY_REQUIRED"))
     }
 
     pub(super) fn is_delimited(&self, unit: &Unit<'_>, at: usize) -> bool {
         let Some(member) = unit.members.get(at) else {
             return false;
         };
-        if member.group {
-            return true;
-        }
-        if self.encoding.is_empty() || member.def.is_none() || member.entry.is_some() {
-            return false;
-        }
-        let mut places = vec![Place::Member(at)];
-        places.extend(member.oneof.map(Place::Oneof));
-        let mut parent = member.parent;
-        while let Some(at) = parent {
-            places.push(Place::Type(at));
-            parent = unit.types.get(at).and_then(|ty| ty.parent);
-        }
-        places.push(Place::File);
-        places.iter().find_map(|place| self.encoding.get(place)) == Some(&"DELIMITED")
+        member.group
+            || (member.def.is_some()
+                && member.entry.is_none()
+                && self.of_member(unit, at, Feature::Encoding) == Some("DELIMITED"))
     }
 }

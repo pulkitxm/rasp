@@ -19,6 +19,7 @@ mod path;
 mod rules;
 mod suppress;
 mod unit;
+mod verify;
 mod version;
 mod wkt;
 mod workspace;
@@ -27,7 +28,7 @@ mod yaml;
 use std::collections::{BTreeSet, HashMap};
 
 use check::Checker;
-use compile::Compiled;
+use compile::{Compiled, Compiler};
 pub use files::{Disk, Entry, Files, Memory};
 pub use lines::Range;
 use link::{Linked, Program, Target};
@@ -37,6 +38,8 @@ use workspace::Workspace;
 use crate::proto::tree::File;
 
 pub const COMPILE: &str = "COMPILE";
+
+const DESCRIPTOR: &str = "google/protobuf/descriptor.proto";
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Finding {
@@ -125,11 +128,12 @@ impl<F: Files> Loader<'_, F> {
                 self.load(path);
             }
         }
+        self.load(DESCRIPTOR);
         let mut next = 0;
         while let Some(source) = self.sources.get(next) {
             next += 1;
             for import in compile::quick_imports(&source.text) {
-                self.load(&path::clean(&import));
+                self.load(&compile::import_key(&import));
             }
         }
     }
@@ -235,6 +239,12 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
         (0..program.units.len()).map(|at| program.link(at)).collect();
     let mut findings = BTreeSet::new();
     let mut checked = 0;
+    let mut compiler = Compiler {
+        program: &program,
+        links: &links,
+        broken: &broken,
+        issues: HashMap::new(),
+    };
     let external = |at: usize| {
         sources
             .get(at)
@@ -248,8 +258,11 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
             .filter(|(_, found)| found.module == *target)
             .filter_map(|(path, _)| known.get(path).copied())
             .collect();
+        if local.is_empty() {
+            return Err(workspace.empty(*target));
+        }
         checked += local.len();
-        let errors = compile::errors(&program, &links, &local);
+        let errors = compiler.errors(&local);
         if !errors.is_empty() {
             findings = errors
                 .into_iter()

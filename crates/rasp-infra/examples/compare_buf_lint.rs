@@ -7,6 +7,13 @@ use std::time::{Duration, Instant};
 use rasp_infra::buf::{Disk, Finding, Range, lint};
 use serde_yaml_ng::Value;
 
+fn limit() -> usize {
+    std::env::var("SAMPLES")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(6)
+}
+
 type Row = (String, Range, String, String);
 
 #[derive(Default)]
@@ -80,12 +87,29 @@ impl Totals {
     fn differ(&mut self, key: String, text: String) {
         let (count, samples) = self.differences.entry(key).or_default();
         *count += 1;
-        if samples.len() < 4 {
+        if samples.len() < limit() {
             samples.push(text);
         }
     }
 
+    fn failure(&mut self, case: &Path, want: &str) {
+        self.cases += 1;
+        let want = want.trim().trim_start_matches("Failure: ");
+        match lint(&Disk::new(case), ".") {
+            Ok(_) => self.differ("accepted".to_owned(), format!("{}: {want}", case.display())),
+            Err(error) if error == want => self.same += 1,
+            Err(error) => self.differ(
+                "failure text".to_owned(),
+                format!("{}\n      {want}\n      {error}", case.display()),
+            ),
+        }
+    }
+
     fn case(&mut self, case: &Path) -> Result<(), Box<dyn Error>> {
+        if let Ok(want) = fs::read_to_string(case.join("failure.txt")) {
+            self.failure(case, &want);
+            return Ok(());
+        }
         let want = expected(case)?;
         self.cases += 1;
         let start = Instant::now();
@@ -124,7 +148,7 @@ impl Totals {
 }
 
 fn cases(root: &Path, output: &mut Vec<PathBuf>) -> Result<(), Box<dyn Error>> {
-    if root.join("want.json").is_file() {
+    if root.join("want.json").is_file() || root.join("failure.txt").is_file() {
         output.push(root.to_owned());
         return Ok(());
     }

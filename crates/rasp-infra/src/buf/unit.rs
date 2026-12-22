@@ -127,7 +127,16 @@ enum Parent {
 }
 
 pub(super) fn text_of(tokens: &Tokens<'_>, token: TokenId) -> String {
-    String::from_utf8_lossy(&string_value(tokens.slice(tokens.span(token)))).into_owned()
+    let (first, last) = tokens.ends(token);
+    let mut bytes = string_value(tokens.text(first));
+    if first != last {
+        let mut inner = tokens.children(token);
+        while let Some(part) = inner.next(tokens) {
+            bytes.extend(string_value(tokens.text(part)));
+        }
+        bytes.extend(string_value(tokens.text(last)));
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 pub(super) fn string_of(tokens: &Tokens<'_>, expr: &Expr) -> Option<String> {

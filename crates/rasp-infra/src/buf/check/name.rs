@@ -7,7 +7,7 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 use super::super::locate::{SERVICE, extend, index};
 use super::super::names::{lower_snake_case, pascal_case, quote, upper_snake_case};
 use super::super::unit::{MemberKind, integer_of};
-use super::super::option::{Place, is_true};
+use super::super::option::allows_alias;
 use super::{Analysis, Checker};
 use crate::proto::tree::Def;
 
@@ -116,7 +116,7 @@ impl<'p, 'a> Checker<'p, 'a> {
             return;
         };
         self.pascal(file, "ENUM_PASCAL_CASE", "Enum", &ty.name, route);
-        if self.on("ENUM_NO_ALLOW_ALIAS") && allows_alias(file, at) {
+        if self.on("ENUM_NO_ALLOW_ALIAS") && allows_alias(unit.tokens(), &file.linked.options, at) {
             let name = quote(&ty.name);
             let text = format!("Enum option \"allow_alias\" on enum {name} must be false.");
             let at = extend(route, &[3, 2]);
@@ -161,16 +161,4 @@ impl<'p, 'a> Checker<'p, 'a> {
             }
         }
     }
-}
-
-fn allows_alias(file: &Analysis<'_, '_>, at: usize) -> bool {
-    let tokens = file.unit.tokens();
-    file.linked.options.iter().any(|option| {
-        option.place == Place::Type(at)
-            && option
-                .path
-                .ident(tokens)
-                .is_some_and(|name| tokens.text(name) == "allow_alias")
-            && is_true(tokens, option.value)
-    })
 }

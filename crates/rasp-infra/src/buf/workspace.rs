@@ -9,6 +9,7 @@ use std::io;
 
 use super::config::{Config, Module, default, read, read_work};
 use super::files::Files;
+use super::names::quote;
 use super::path::{ROOT, contains, extension, join, parent, relative};
 use super::rules::Version;
 
@@ -71,7 +72,7 @@ fn config_at(files: &impl Files, dir: &str) -> Result<Option<(String, Config)>, 
     let Some((path, text)) = first_text(files, dir, CONFIGS)? else {
         return Ok(None);
     };
-    let config = read(&text).map_err(|error| format!("{path}: {error}"))?;
+    let config = read(&text).map_err(|error| format!("decode {path}: {error}"))?;
     Ok(Some((path, config)))
 }
 
@@ -81,7 +82,7 @@ fn work_at(files: &impl Files, dir: &str) -> Result<Option<Vec<String>>, String>
     };
     read_work(&text)
         .map(Some)
-        .map_err(|error| format!("{path}: {error}"))
+        .map_err(|error| format!("decode {path}: {error}"))
 }
 
 fn ancestors(dir: &str) -> impl Iterator<Item = &str> {
@@ -122,7 +123,7 @@ impl Workspace {
                             .map_or_else(|| Ok((dir.clone(), default()?)), Ok::<_, String>)?;
                         if config.version == Version::V2 {
                             return Err(format!(
-                                "{path}: a v2 buf.yaml cannot be within a buf.work.yaml workspace"
+                                "buf.yaml at {inner} did not have version v1beta1 or v1"
                             ));
                         }
                         place(&mut modules, &dir, &config);
@@ -146,6 +147,11 @@ impl Workspace {
             }
         }
         Self::new(files, input, modules, configs)
+    }
+
+    pub(super) fn empty(&self, target: usize) -> String {
+        let name = self.modules.get(target).map(describe).unwrap_or_default();
+        format!("Module \"{name}\" had no .proto files")
     }
 
     fn new(
@@ -194,9 +200,6 @@ impl Workspace {
                     walk.dir(&base, &start, &root.excludes, 0, &mut own)?;
                 }
             }
-            if own.is_empty() && targets.contains(&at) {
-                return Err(format!("Module \"{}\" had no .proto files", describe(placed)));
-            }
             for (path, external) in own {
                 let new = Found {
                     external,
@@ -225,9 +228,22 @@ impl Workspace {
     }
 }
 
+fn listed(label: &str, dir: &str, paths: &[String]) -> String {
+    let paths: Vec<String> = paths.iter().map(|path| quote(&join(dir, path))).collect();
+    match paths.as_slice() {
+        [] => String::new(),
+        [path] => format!(", {label}: {path}"),
+        paths => format!(", {label}: [{}]", paths.join(", ")),
+    }
+}
+
 fn describe(placed: &Placed) -> String {
-    let dir = &placed.dir;
-    format!("path: \"{dir}\"")
+    let mut output = format!("path: {}", quote(&placed.dir));
+    if let Some(root) = placed.module.roots.iter().find(|root| root.path == ROOT) {
+        output.push_str(&listed("includes", &placed.dir, &root.includes));
+        output.push_str(&listed("excludes", &placed.dir, &root.excludes));
+    }
+    output
 }
 
 fn inside(input: &str, module: &str) -> String {

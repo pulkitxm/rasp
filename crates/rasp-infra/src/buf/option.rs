@@ -4,6 +4,7 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
+use super::link::Found;
 use super::names::scope_of;
 use super::unit::Unit;
 use crate::proto::tree::{Decl, Def, DefKind, Expr, Path};
@@ -26,6 +27,7 @@ pub(super) struct OptionUse<'a> {
     pub(super) scope: String,
     pub(super) path: Path,
     pub(super) value: Option<&'a Expr>,
+    pub(super) extensions: Vec<Found>,
 }
 
 struct Collector<'u, 'a> {
@@ -40,6 +42,7 @@ impl<'a> Collector<'_, 'a> {
             scope: scope.to_owned(),
             path,
             value,
+            extensions: Vec::new(),
         });
     }
 
@@ -116,6 +119,17 @@ pub(super) fn collect<'a>(unit: &Unit<'a>) -> Vec<OptionUse<'a>> {
     };
     collector.unit();
     collector.found
+}
+
+pub(super) fn allows_alias(tokens: &Tokens<'_>, options: &[OptionUse<'_>], at: usize) -> bool {
+    options.iter().any(|option| {
+        option.place == Place::Type(at)
+            && option
+                .path
+                .ident(tokens)
+                .is_some_and(|name| tokens.text(name) == "allow_alias")
+            && is_true(tokens, option.value)
+    })
 }
 
 pub(super) fn is_true(tokens: &Tokens<'_>, value: Option<&Expr>) -> bool {

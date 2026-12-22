@@ -9,7 +9,7 @@ use std::collections::{BTreeSet, HashMap};
 use super::locate::{is_scalar, scalar_of};
 use super::names::{append, scope_of};
 use super::option::{OptionUse, collect};
-use super::unit::{Edition, MemberKind, Unit, canonical, generic_map};
+use super::unit::{Edition, Member, MemberKind, Unit, canonical, generic_map};
 use crate::proto::tree::{Expr, FieldExpr, Path, Type as TypeExpr, TypeList};
 use crate::proto::{Keyword, Span, Tokens};
 
@@ -47,6 +47,7 @@ pub(super) enum Found {
 pub(super) struct Issue {
     pub(super) span: Span,
     pub(super) message: String,
+    pub(super) unit: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,12 +68,15 @@ pub(super) struct Linked<'a> {
     pub(super) options: Vec<OptionUse<'a>>,
     pub(super) issues: Vec<Issue>,
     pub(super) unknown: bool,
+    visible: BTreeSet<usize>,
 }
 
 #[derive(Debug)]
 pub(super) struct Program<'a> {
     pub(super) units: Vec<Unit<'a>>,
     symbols: HashMap<String, Vec<Symbol>>,
+    packages: HashMap<String, Vec<usize>>,
+    pub(super) repeated: Vec<String>,
     pub(super) targets: Vec<Vec<Target>>,
 }
 
@@ -165,11 +169,18 @@ impl<'a> Program<'a> {
         let mut program = Self {
             units,
             symbols: HashMap::new(),
+            packages: HashMap::new(),
+            repeated: Vec::new(),
             targets,
         };
         for at in 0..program.units.len() {
             program.add_symbols(at);
         }
+        let repeated = program.symbols.iter().filter(|(name, symbols)| {
+            symbols.len() > 1 || program.packages.contains_key(name.as_str())
+        });
+        program.repeated = repeated.map(|(name, _)| name.clone()).collect();
+        program.repeated.sort();
         program
     }
 
@@ -177,6 +188,15 @@ impl<'a> Program<'a> {
         let Some(unit) = self.units.get(unit_at) else {
             return;
         };
+        let mut package = unit.package.as_str();
+        while !package.is_empty() {
+            if let Some(units) = self.packages.get_mut(package) {
+                units.push(unit_at);
+            } else {
+                self.packages.insert(package.to_owned(), vec![unit_at]);
+            }
+            package = scope_of(package);
+        }
         let symbols = &mut self.symbols;
         let mut add = |name: &str, kind, at| {
             let symbol = Symbol {
@@ -190,11 +210,6 @@ impl<'a> Program<'a> {
                 symbols.insert(name.to_owned(), vec![symbol]);
             }
         };
-        let mut package = unit.package.as_str();
-        while !package.is_empty() {
-            add(package, SymbolKind::Package, 0);
-            package = scope_of(package);
-        }
         for (at, ty) in unit.types.iter().enumerate() {
             let kind = if ty.is_enum {
                 SymbolKind::Enum
@@ -231,7 +246,7 @@ impl<'a> Program<'a> {
         };
         let at = symbol.at;
         match symbol.kind {
-            SymbolKind::Package => Some(&unit.package),
+            SymbolKind::Package => return unit.package.get(..at).unwrap_or_default(),
             SymbolKind::Message | SymbolKind::Enum => unit.types.get(at).map(|ty| &ty.full_name),
             SymbolKind::Field | SymbolKind::EnumValue | SymbolKind::Extension => {
                 unit.members.get(at).map(|member| &member.full_name)
@@ -243,12 +258,48 @@ impl<'a> Program<'a> {
         .map_or("", String::as_str)
     }
 
-    pub(super) fn symbols(&self) -> impl Iterator<Item = (&String, &Vec<Symbol>)> {
-        self.symbols.iter()
+    pub(super) fn symbol(&self, name: &str) -> impl Iterator<Item = Symbol> {
+        let at = name.len();
+        let packages = self.packages.get(name).into_iter().flatten();
+        packages
+            .map(move |unit| Symbol {
+                kind: SymbolKind::Package,
+                unit: *unit,
+                at,
+            })
+            .chain(self.symbols.get(name).into_iter().flatten().copied())
     }
 
-    pub(super) fn symbol(&self, name: &str) -> &[Symbol] {
-        self.symbols.get(name).map_or(&[], Vec::as_slice)
+    pub(super) fn member(&self, symbol: Symbol) -> Option<&Member<'a>> {
+        matches!(
+            symbol.kind,
+            SymbolKind::Field | SymbolKind::EnumValue | SymbolKind::Extension
+        )
+        .then(|| self.units.get(symbol.unit)?.members.get(symbol.at))
+        .flatten()
+    }
+
+    pub(super) fn definition(&self, symbol: Symbol) -> Option<Span> {
+        let unit = self.units.get(symbol.unit)?;
+        let tokens = unit.tokens();
+        let at = symbol.at;
+        let def = match symbol.kind {
+            SymbolKind::Package => return Some(unit.package_decl?.span(tokens)),
+            SymbolKind::Message | SymbolKind::Enum => {
+                let ty = unit.types.get(at)?;
+                if ty.map_field.is_some() {
+                    return Some(ty.def.ty.as_ref()?.without_prefixes().span(tokens));
+                }
+                ty.def
+            }
+            SymbolKind::Field | SymbolKind::EnumValue | SymbolKind::Extension => {
+                unit.members.get(at)?.def?
+            }
+            SymbolKind::Oneof => unit.oneofs.get(at)?.def,
+            SymbolKind::Service => unit.services.get(at)?.def,
+            SymbolKind::Method => unit.methods.get(at)?.def,
+        };
+        Some(def.name?.span(tokens))
     }
 
     fn public_closure(&self, unit: usize) -> (BTreeSet<usize>, bool) {
@@ -311,8 +362,8 @@ impl<'a> Program<'a> {
             requests.push(linker.first_type(scope, inputs));
             responses.push(linker.first_type(scope, outputs));
         }
-        let options = collect(unit);
-        for option in &options {
+        let mut options = collect(unit);
+        for option in &mut options {
             linker.option(option);
         }
         for (import, used) in unit.imports.iter().zip(&mut linker.used) {
@@ -328,7 +379,20 @@ impl<'a> Program<'a> {
             options,
             issues: linker.issues,
             unknown: linker.unknown,
+            visible: linker.visible.into_keys().collect(),
         })
+    }
+}
+
+fn relative(outer: &str, package: &str) -> bool {
+    package
+        .strip_prefix(outer)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+}
+
+impl Linked<'_> {
+    pub(super) fn sees(&self, unit: usize) -> bool {
+        self.visible.contains(&unit)
     }
 }
 
@@ -392,16 +456,34 @@ impl<'a> Linker<'_, 'a> {
         }
     }
 
+    fn sees(&self, unit: usize) -> bool {
+        unit == self.at || self.visible.contains_key(&unit)
+    }
+
+    fn package(&self, name: &str) -> Option<Symbol> {
+        let units = self.program.packages.get(name)?;
+        let own = relative(name, &self.unit.package).then_some(self.at);
+        let unit = own.or_else(|| units.iter().copied().find(|unit| self.sees(*unit)))?;
+        Some(Symbol {
+            kind: SymbolKind::Package,
+            unit,
+            at: name.len(),
+        })
+    }
+
     fn lookup(&self, name: &str) -> Option<Symbol> {
-        self.program
-            .symbol(name)
-            .iter()
-            .filter(|symbol| symbol.unit == self.at || self.visible.contains_key(&symbol.unit))
-            .min_by_key(|symbol| {
-                let path = self.program.units.get(symbol.unit).map(|unit| unit.path);
-                (symbol.kind, path, symbol.at)
-            })
-            .copied()
+        self.package(name).or_else(|| {
+            self.program
+                .symbols
+                .get(name)?
+                .iter()
+                .filter(|symbol| self.sees(symbol.unit))
+                .min_by_key(|symbol| {
+                    let path = self.program.units.get(symbol.unit).map(|unit| unit.path);
+                    (symbol.kind, path, symbol.at)
+                })
+                .copied()
+        })
     }
 
     fn search(&self, scope: &str, name: &str, want: Want) -> (Option<Symbol>, bool) {
@@ -494,7 +576,11 @@ impl<'a> Linker<'_, 'a> {
 
     fn issue(&mut self, span: Span, want: Want, message: String) {
         if !want.quiet {
-            self.issues.push(Issue { span, message });
+            self.issues.push(Issue {
+                span,
+                message,
+                unit: None,
+            });
         }
     }
 
@@ -576,11 +662,12 @@ impl<'a> Linker<'_, 'a> {
         self.type_path(scope, ty, TYPE)
     }
 
-    fn option(&mut self, option: &OptionUse<'_>) {
+    fn option(&mut self, option: &mut OptionUse<'_>) {
         let tokens = self.tokens();
         for component in option.path.components(tokens) {
             if let Some(extension) = component.extension(tokens) {
-                self.path(&option.scope, extension, EXTENSION);
+                let found = self.path(&option.scope, extension, EXTENSION);
+                option.extensions.push(found);
             }
         }
         if let Some(value) = option.value {
