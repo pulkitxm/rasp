@@ -7,10 +7,11 @@ use globset::{GlobBuilder, GlobMatcher};
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use serde_json::{Map, Value};
 
+use super::editorconfig::{self, EditorConfig};
 use super::node_config::NodeError;
 use super::options::{
     ArrowParens, EmbeddedFormatting, EndOfLine, Expand, ObjectWrap, OperatorPosition, Options,
-    QuoteProps, TrailingComma, WhitespaceSensitivity,
+    Parser, QuoteProps, TrailingComma, WhitespaceSensitivity,
 };
 use crate::config::FmtConfig;
 
@@ -255,8 +256,8 @@ pub(crate) struct Resolver {
     rasp: Option<RaspLayers>,
     cache: Mutex<HashMap<PathBuf, Found>>,
     prettier_cache: Mutex<HashMap<PathBuf, Found>>,
-    editorconfig_dirs: Mutex<HashMap<PathBuf, bool>>,
     python_sites: Mutex<HashMap<PathBuf, Option<PathBuf>>>,
+    editorconfigs: Mutex<HashMap<PathBuf, Arc<[Arc<EditorConfig>]>>>,
     ignores: Vec<Gitignore>,
     notes: Mutex<BTreeSet<String>>,
     external: FmtConfig,
@@ -291,6 +292,7 @@ impl Resolver {
             if path.is_file() {
                 let dir = path.parent().unwrap_or(root);
                 let mut builder = GitignoreBuilder::new(dir);
+                _ = builder.case_insensitive(true)?;
                 if let Some(error) = builder.add(&path) {
                     bail!("invalid ignore file {}: {error}", path.display());
                 }
@@ -302,8 +304,8 @@ impl Resolver {
             rasp,
             cache: Mutex::new(HashMap::new()),
             prettier_cache: Mutex::new(HashMap::new()),
-            editorconfig_dirs: Mutex::new(HashMap::new()),
             python_sites: Mutex::new(HashMap::new()),
+            editorconfigs: Mutex::new(HashMap::new()),
             ignores,
             notes: Mutex::new(notes.into_iter().collect()),
             external: fmt.clone(),
@@ -348,8 +350,18 @@ impl Resolver {
 
     pub(crate) fn ignored(&self, path: &Path) -> bool {
         self.ignores.iter().any(|ignore| {
-            path.strip_prefix(ignore.path())
-                .is_ok_and(|_| ignore.matched_path_or_any_parents(path, false).is_ignore())
+            let Ok(rel) = path.strip_prefix(ignore.path()) else {
+                return false;
+            };
+            let mut current = ignore.path().to_path_buf();
+            let mut parts = rel.components().peekable();
+            while let Some(part) = parts.next() {
+                current.push(part);
+                if ignore.matched(&current, parts.peek().is_some()).is_ignore() {
+                    return true;
+                }
+            }
+            false
         })
     }
 
@@ -419,24 +431,30 @@ impl Resolver {
         found
     }
 
-    fn has_editorconfig(&self, dir: &Path) -> bool {
-        if let Some(&found) = self
-            .editorconfig_dirs
+    fn editorconfigs(&self, dir: &Path) -> Arc<[Arc<EditorConfig>]> {
+        if let Some(found) = self
+            .editorconfigs
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(dir)
         {
-            return found;
+            return Arc::clone(found);
         }
-        let found = dir.join(".editorconfig").is_file()
-            || dir
-                .parent()
-                .is_some_and(|parent| self.has_editorconfig(parent));
-        _ = self
-            .editorconfig_dirs
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(dir.to_path_buf(), found);
+        let own = EditorConfig::read(&dir.join(".editorconfig"));
+        let above = dir
+            .parent()
+            .filter(|_| !own.as_ref().is_some_and(|own| own.root))
+            .map_or_default(|parent| self.editorconfigs(parent));
+        let found = match own {
+            Some(own) => above.iter().cloned().chain([Arc::new(own)]).collect(),
+            None => above,
+        };
+        drop(
+            self.editorconfigs
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(dir.to_path_buf(), Arc::clone(&found)),
+        );
         found
     }
 
@@ -503,18 +521,17 @@ impl Resolver {
             .filter(|e| e.origin == Origin::Biome)
             .map(|e| e.path.with_file_name(".editorconfig"));
         if editorconfig {
-            match pinned {
-                Some(file) => {
-                    if file.is_file() {
-                        options.layer(&editorconfig_options(path, Some(&file), group));
-                    }
-                }
-                None => {
-                    if self.has_editorconfig(dir) {
-                        options.layer(&editorconfig_options(path, None, group));
-                    }
-                }
-            }
+            let unlimited = pinned.is_none() && group != Group::Python;
+            let configs = pinned.map_or_else(
+                || self.editorconfigs(dir),
+                |file| {
+                    EditorConfig::read(&file)
+                        .map(Arc::new)
+                        .into_iter()
+                        .collect()
+                },
+            );
+            options.layer(&editorconfig_options(path, &configs, unlimited));
         }
         if let Some(external) = external.as_ref().filter(|_| group != Group::Python) {
             if external.origin == Origin::Biome && !biome_formats(group) {
@@ -607,48 +624,48 @@ fn rasp_layers(root: &Path, fmt: &FmtConfig, notes: &mut Vec<String>) -> Result<
     })
 }
 
-fn editorconfig_options(path: &Path, file: Option<&Path>, group: Group) -> Options {
-    let mut options = Options::default();
-    let Ok(mut props) = ec4rs::properties_from_config_of(path, file) else {
-        return options;
-    };
-    props.use_fallbacks();
-    let raw = |key: &str| {
-        props
-            .get_raw_for_key(key)
-            .into_option()
-            .map(str::to_ascii_lowercase)
-    };
-    let style = raw("indent_style");
-    match style.as_deref() {
-        Some("tab") => options.use_tabs = Some(true),
-        Some("space") => options.use_tabs = Some(false),
-        _ => {}
+fn editorconfig_options(path: &Path, configs: &[Arc<EditorConfig>], unlimited: bool) -> Options {
+    let found = editorconfig::properties(path, configs.iter().map(AsRef::as_ref));
+    let value = |key: &str| found.get(key).map(|value| value.to_ascii_lowercase());
+    let style = value("indent_style");
+    let mut indent_size = value("indent_size");
+    let mut tab_width = value("tab_width");
+    if style.as_deref() == Some("tab") && indent_size.is_none() {
+        indent_size = Some("tab".to_owned());
     }
-    let tab_width = raw("tab_width").and_then(|v| v.parse().ok());
-    let indent_size = raw("indent_size").and_then(|v| v.parse().ok());
-    options.tab_width = if style.as_deref() == Some("tab") {
-        tab_width.or(indent_size)
-    } else {
-        indent_size.or(tab_width)
+    if indent_size.as_deref() == Some("tab") {
+        indent_size = tab_width.clone().or(indent_size);
+    } else if tab_width.is_none() {
+        tab_width.clone_from(&indent_size);
+    }
+    let use_tabs = match style.as_deref() {
+        Some("space") => Some(false),
+        Some("tab") => Some(true),
+        _ => (indent_size.as_deref() == Some("tab")).then_some(true),
     };
-    options.print_width = match raw("max_line_length").as_deref() {
-        Some("off") if file.is_none() && group != Group::Python => Some(u16::MAX),
-        Some(width) => width.parse().ok().filter(|width| *width > 0),
-        None => None,
-    };
-    options.end_of_line = match raw("end_of_line").as_deref() {
-        Some("lf") => Some(EndOfLine::Lf),
-        Some("crlf") => Some(EndOfLine::Crlf),
-        Some("cr") => Some(EndOfLine::Cr),
-        _ => None,
-    };
-    options.single_quote = match raw("quote_type").as_deref() {
-        Some("single") => Some(true),
-        Some("double") => Some(false),
-        _ => None,
-    };
-    options
+    let columns = |text: Option<String>| text?.parse().ok().filter(|width| *width > 0);
+    let spaces = indent_size.filter(|_| use_tabs == Some(false));
+    Options {
+        use_tabs,
+        tab_width: columns(spaces).or_else(|| columns(tab_width)),
+        print_width: match value("max_line_length").as_deref() {
+            Some("off") => unlimited.then_some(u16::MAX),
+            Some(width) => width.parse().ok().filter(|width| *width > 0),
+            None => None,
+        },
+        end_of_line: match value("end_of_line").as_deref() {
+            Some("lf") => Some(EndOfLine::Lf),
+            Some("crlf") => Some(EndOfLine::Crlf),
+            Some("cr") => Some(EndOfLine::Cr),
+            _ => None,
+        },
+        single_quote: match value("quote_type").as_deref() {
+            Some("single") => Some(true),
+            Some("double") => Some(false),
+            _ => None,
+        },
+        ..Options::default()
+    }
 }
 
 fn load(path: &Path, notes: &mut Vec<String>) -> Result<Option<External>> {
@@ -801,6 +818,24 @@ fn strings(value: Option<&Value>) -> Vec<String> {
     }
 }
 
+const fn parser_group(parser: Parser) -> Group {
+    match parser {
+        Parser::Babel | Parser::Typescript => Group::Script,
+        Parser::Json | Parser::Json5 | Parser::Jsonc | Parser::JsonStringify => Group::Json,
+        Parser::Css | Parser::Scss | Parser::Less => Group::Css,
+        Parser::Markdown | Parser::Mdx => Group::Markdown,
+        Parser::Yaml => Group::Yaml,
+        Parser::Graphql => Group::Graphql,
+        Parser::Html
+        | Parser::Vue
+        | Parser::Angular
+        | Parser::Lwc
+        | Parser::Glimmer
+        | Parser::Astro => Group::Html,
+        Parser::Svelte => Group::Svelte,
+    }
+}
+
 fn prettier(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> Result<External> {
     let empty = Map::new();
     let map = value.as_object().unwrap_or(&empty);
@@ -828,15 +863,23 @@ fn prettier(path: &Path, dir: &Path, value: &Value, notes: &mut Vec<String>) -> 
             });
         }
     }
-    layers.insert(
-        0,
-        Layer {
-            groups: None,
-            matcher: None,
-            options: Options::from_json(map, notes),
-            enabled: None,
+    let mut options = Options::from_json(map, notes);
+    let whole_project = options.parser.take().map(|parser| Layer {
+        groups: Some(vec![parser_group(parser)]),
+        matcher: None,
+        options: Options {
+            parser: Some(parser),
+            ..Options::default()
         },
-    );
+        enabled: None,
+    });
+    let base = Layer {
+        groups: None,
+        matcher: None,
+        options,
+        enabled: None,
+    };
+    drop(layers.splice(..0, std::iter::once(base).chain(whole_project)));
     Ok(External {
         origin: Origin::Prettier,
         path: path.to_path_buf(),
