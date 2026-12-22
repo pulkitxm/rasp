@@ -62,6 +62,10 @@ pub(super) fn position(file: &File<'_>, docs: &Docs, found: &mut Vec<Finding>) {
     }
 }
 
+pub(in super::super) fn starless(file: &File<'_>, found: &mut Vec<Finding>) {
+    without_stars(file, &Docs::new(file), &[], found);
+}
+
 pub(super) fn plain(file: &File<'_>, docs: &Docs, found: &mut Vec<Finding>) {
     let mut exempt: Vec<(u32, u32)> = Vec::new();
     for (id, node) in file.nodes() {
@@ -72,6 +76,10 @@ pub(super) fn plain(file: &File<'_>, docs: &Docs, found: &mut Vec<Finding>) {
         );
     }
     exempt.sort_unstable();
+    without_stars(file, docs, &exempt, found);
+}
+
+fn without_stars(file: &File<'_>, docs: &Docs, exempt: &[(u32, u32)], found: &mut Vec<Finding>) {
     for (index, comment) in file.lexed.comments.iter().enumerate() {
         let text = file.text(comment.start, comment.end);
         if !text.starts_with("/*") || docs.is_valid(index) {

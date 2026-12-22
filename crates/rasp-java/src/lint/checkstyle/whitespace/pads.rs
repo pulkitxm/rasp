@@ -31,11 +31,7 @@ pub(super) fn check(sheet: &Sheet<'_, '_>, found: &mut Vec<Finding>) {
                 sheet.report(found, "ParenPad", token.start, message);
             }
             TokenKind::LeftBrace
-                if sheet.is_empty_body(index)
-                    && sheet.touches_before(token.start)
-                    && !sheet.follows_comment(token.start)
-                    && marks.has(Marks::BODY)
-                    && sheet.previous_kind(index) != TokenKind::RightBracket
+                if is_tight_body(sheet, index)
                     && !(marks.has(Marks::BLOCK) && sheet.has_comment_after(index)) =>
             {
                 let message = "Put a space before the empty body";
@@ -44,6 +40,22 @@ pub(super) fn check(sheet: &Sheet<'_, '_>, found: &mut Vec<Finding>) {
             _ => {}
         }
     }
+}
+
+fn is_tight_body(sheet: &Sheet<'_, '_>, index: usize) -> bool {
+    let start = sheet.token(index).map_or(0, |token| token.start);
+    sheet.is_empty_body(index)
+        && sheet.touches_before(start)
+        && !sheet.follows_comment(start)
+        && sheet.has(index, Marks::BODY)
+        && sheet.previous_kind(index) != TokenKind::RightBracket
+}
+
+pub(super) fn tight_bodies(sheet: &Sheet<'_, '_>) -> Vec<u32> {
+    let bodies = sheet
+        .tokens()
+        .filter(|(index, ..)| is_tight_body(sheet, *index));
+    bodies.map(|(_, token, _)| token.start).collect()
 }
 
 fn follows_name(sheet: &Sheet<'_, '_>, index: usize) -> bool {

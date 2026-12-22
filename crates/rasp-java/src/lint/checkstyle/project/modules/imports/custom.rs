@@ -2,7 +2,7 @@ use super::super::super::Check;
 use super::super::super::options::Options;
 use super::super::super::pattern::Pattern;
 use super::super::super::source::Source;
-use super::{Import, imports, no_tokens, utf16_order};
+use super::{Import, imports, utf16_order};
 use crate::lint::checkstyle::tree::Kind;
 use std::cmp::Ordering;
 use std::collections::HashSet;
@@ -15,7 +15,11 @@ enum Rule {
 }
 
 pub(super) fn build(options: &mut Options<'_>) -> Check {
-    no_tokens(options);
+    let kinds = [Kind::Import, Kind::StaticImport, Kind::PackageDef];
+    let given = options.tokens(&kinds, &[]);
+    if !kinds.iter().all(|kind| given.has(*kind)) {
+        options.refuse("tokens");
+    }
     let rules = rules(options);
     let is_separated = options.flag("separateLineBetweenGroups", true);
     let is_sorted = options.flag("sortImportsInGroupAlphabetically", false);

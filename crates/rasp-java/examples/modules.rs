@@ -36,6 +36,9 @@ fn main() {
         } else {
             config.check(path, &text)
         };
+        if let Err(error) = &found {
+            eprintln!("{path}\t{}\t{}", error.offset, error.message);
+        }
         for one in found.unwrap_or_default() {
             let column = one.column.unwrap_or(0);
             _ = writeln!(out, "{path}\t{}\t{column}\t{}", one.line, one.rule);

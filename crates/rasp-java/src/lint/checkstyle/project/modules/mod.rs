@@ -3,6 +3,7 @@ mod blocks;
 mod coding;
 mod comments;
 mod design;
+mod google;
 mod headers;
 mod imports;
 mod javadoc;
@@ -21,6 +22,7 @@ pub(super) const GROUPS: &[&[(&str, Build)]] = &[
     coding::CHECKS,
     comments::CHECKS,
     design::CHECKS,
+    google::CHECKS,
     headers::CHECKS,
     imports::CHECKS,
     javadoc::CHECKS,

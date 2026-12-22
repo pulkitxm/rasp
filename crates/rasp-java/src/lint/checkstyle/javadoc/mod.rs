@@ -12,7 +12,7 @@ use crate::lint::{File, Finding};
 use crate::token::{Keyword, TokenKind};
 use std::collections::{HashMap, HashSet};
 
-pub(super) use comments::{has_empty_lines, is_javadoc};
+pub(super) use comments::{has_empty_lines, is_javadoc, starless};
 pub(super) use content::is_empty;
 pub(super) use tree::{Doc, Kind, Node, is_blank, is_space};
 

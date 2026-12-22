@@ -1,5 +1,6 @@
 use super::super::tree::{Kind, Ref, Tree};
 use super::modules::{Comments, Reader};
+use super::xpath::Document;
 use crate::lint::{File, Finding};
 use crate::token::SyntaxError;
 use std::cell::OnceCell;
@@ -10,6 +11,7 @@ pub struct Source<'f, 's> {
     pub is_first: bool,
     readers: &'f [Reader],
     comments: OnceCell<Comments<'s>>,
+    document: OnceCell<Option<Document>>,
 }
 
 pub struct Found<'f> {
@@ -26,7 +28,13 @@ impl<'f, 's> Source<'f, 's> {
             is_first: false,
             readers,
             comments: OnceCell::new(),
+            document: OnceCell::new(),
         }
+    }
+
+    pub fn document(&self) -> Option<&Document> {
+        let document = self.document.get_or_init(|| Document::new(self));
+        document.as_ref()
     }
 
     pub fn comments(&self) -> &Comments<'s> {

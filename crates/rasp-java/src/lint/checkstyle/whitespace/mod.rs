@@ -52,6 +52,18 @@ pub(super) fn case_colon(file: &File<'_>, found: &mut Vec<Finding>) {
     found.append(&mut all);
 }
 
+pub(super) fn array_brackets(file: &File<'_>, found: &mut Vec<Finding>) {
+    brackets::check(&Sheet::new(file), found);
+}
+
+pub(super) fn text_blocks(file: &File<'_>, found: &mut Vec<Finding>) {
+    text_blocks::check(&Sheet::new(file), found);
+}
+
+pub(super) fn tight_bodies(file: &File<'_>) -> Vec<u32> {
+    pads::tight_bodies(&Sheet::new(file))
+}
+
 pub(super) fn empty_lines(file: &File<'_>, settings: &Settings, found: &mut Vec<Finding>) {
     empty_lines::check_with(&Sheet::new(file), settings, found);
 }
