@@ -293,9 +293,12 @@
   white-space: nowrap;
   min-width: 0;
 }
+.bench .loose-head {
+  scroll-padding-inline-start: calc(var(--head) + 8px);
+}
 .bench .loose-head :is(th:first-child, td.row-head) {
-  position: static;
-  box-shadow: none;
+  width: var(--head);
+  min-width: var(--head);
 }
 .bench .loose-head td {
   min-width: 0;
