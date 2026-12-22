@@ -22,13 +22,17 @@ fn octals(file: &File<'_>, is_strict: bool, found: &mut Vec<Violation>) {
         if let Data::Literal {
             kind: LiteralKind::Int | LiteralKind::Long,
         } = node.data
-            && literal::octal(file.text(node.start, node.end))
-                .is_some_and(|value| is_strict || value > 7)
+            && is_octal(file.text(node.start, node.end), is_strict)
         {
             let message = "Avoid integer literals that start with zero (interpreted as octal), remove the leading 0 to get a decimal literal (or use explicit 0x, 0b prefixes)";
             report(file, found, VALUE, tree::location(file, id), message);
         }
     }
+}
+
+fn is_octal(text: &str, is_strict: bool) -> bool {
+    let is_zero = || matches!(text, "0l" | "0L");
+    literal::octal(text).map_or_else(|| is_strict && is_zero(), |value| is_strict || value > 7)
 }
 
 pub fn octal_escapes(file: &File<'_>, found: &mut Vec<Violation>) {

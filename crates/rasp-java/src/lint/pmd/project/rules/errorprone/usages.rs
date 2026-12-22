@@ -168,7 +168,7 @@ pub fn bean_fields(file: &File<'_>, found: &mut Vec<Violation>) {
         for field in fields(file, class).filter(|id| tree::is_first_declarator(file, *id)) {
             let flags = tree::effective(file, field);
             if flags.contains(Flags::STATIC) && !flags.contains(Flags::FINAL) {
-                let message = "EJB's shouldn't have non-final static fields";
+                let message = "EJBs shouldnt have non-final static fields";
                 report(file, found, BEAN, tree::name_span(file, field), message);
             }
         }

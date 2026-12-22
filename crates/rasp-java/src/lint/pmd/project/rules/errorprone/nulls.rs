@@ -33,6 +33,7 @@ fn is_assigned(file: &File<'_>, id: Id, flow: &OnceCell<Dataflow>) -> bool {
         Data::Assignment { target, value } | Data::CompoundAssignment { target, value, .. } => {
             let target = tree::strip(file, *target);
             tree::strip(file, *value) == id
+                && !is_annotation_value(file, above)
                 && !is_final(file, target, false)
                 && !is_first(file, target, flow)
         }
@@ -63,6 +64,11 @@ fn is_chosen(file: &File<'_>, mut id: Id) -> bool {
     false
 }
 
+fn is_annotation_value(file: &File<'_>, assignment: Id) -> bool {
+    file.parent(assignment)
+        .is_some_and(|above| matches!(file.data(above), Data::Annotation { .. }))
+}
+
 fn is_final(file: &File<'_>, target: Id, only_fields: bool) -> bool {
     let types = file.types();
     if accessed(file, target).is_none() {
@@ -70,7 +76,9 @@ fn is_final(file: &File<'_>, target: Id, only_fields: bool) -> bool {
     }
     match types.reference(target) {
         Some(Variable::Local(node)) => {
-            !only_fields && tree::effective(file, node).contains(Flags::FINAL)
+            !only_fields
+                && tree::role(file, node) != Role::RecordComponent
+                && tree::effective(file, node).contains(Flags::FINAL)
         }
         Some(Variable::Field { field, .. }) => types.field(field).flags & access::FINAL != 0,
         None => false,
