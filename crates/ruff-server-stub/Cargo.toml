@@ -1,0 +1,14 @@
+[package]
+name = "ruff_server"
+version = "0.0.24"
+edition = "2024"
+description = "Stands in for ruff's language server, which no rasp command starts"
+license = "MIT"
+publish = false
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+anyhow = "1.0"

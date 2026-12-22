@@ -286,6 +286,9 @@ unwrap_used = "deny"
 expect_used = "deny"
 verbose_file_reads = "deny"
 
+[patch.crates-io]
+ruff_server = { path = "crates/ruff-server-stub" }
+
 [profile.release]
 codegen-units = 1
 lto = "fat"
