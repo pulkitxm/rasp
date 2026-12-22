@@ -2201,7 +2201,7 @@ pub(super) fn write_component_value<'a>(
             //   )};
             // ```
             // `args` +2 and `)}` +1, both relative to the property.
-            let indented = ctx.sole_interpolation && !interpolates_an_operator_chain(interp);
+            let indented = ctx.sole_interpolation && !interpolates_several_values(interp);
             let ctx = ValueContext { sole_interpolation: false, ..ctx };
             let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
                 write_sass_interpolated_ident(interp, ctx, f);
@@ -3154,14 +3154,16 @@ pub(super) fn write_function<'a>(
 /// so Prettier reprints the expression.
 /// (no inner padding, one space around operators;
 /// idents/variables keep their case, dimensions/strings get the normal value normalization)
-fn interpolates_an_operator_chain(interp: &SassInterpolatedIdent<'_>) -> bool {
+fn interpolates_several_values(interp: &SassInterpolatedIdent<'_>) -> bool {
     interp.elements.iter().any(|element| {
         matches!(
             element,
             SassInterpolatedIdentElement::Expression(interpolation)
                 if matches!(
                     interpolation.expr,
-                    ComponentValue::Calc(_) | ComponentValue::SassBinaryExpression(_)
+                    ComponentValue::Calc(_)
+                        | ComponentValue::SassBinaryExpression(_)
+                        | ComponentValue::SassList(_)
                 )
         )
     })
