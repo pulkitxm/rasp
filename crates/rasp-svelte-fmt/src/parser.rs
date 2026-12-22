@@ -57,6 +57,8 @@ fn is_js_space(c: char) -> bool {
     c.is_whitespace() || c == '\u{feff}'
 }
 
+const MAX_NESTING: usize = 1000;
+
 fn after_word<'a>(code: &'a str, word: &str) -> Option<&'a str> {
     code.strip_prefix(word)
         .filter(|rest| !rest.starts_with(is_name))
@@ -274,6 +276,16 @@ impl<'a> Parser<'a> {
         );
         if implied {
             self.close_element(start)?;
+            if let Some(Open {
+                kind: OpenKind::Element(parent),
+                ..
+            }) = self.stack.last()
+                && parent.element_type == ElementType::Regular
+                && implied_end(parent.name, name)
+            {
+                let message = format!("`<{}>` is not closed before `<{name}>`", parent.name);
+                return self.error(start, message);
+            }
         }
         let at_root = matches!(
             self.stack.last(),
@@ -290,7 +302,7 @@ impl<'a> Parser<'a> {
             comments: Vec::new(),
             children: Vec::new(),
         };
-        self.attributes(&mut element)?;
+        self.attributes(&mut element, at_root && matches!(name, "script" | "style"))?;
         if matches!(
             kind,
             ElementType::SvelteComponent | ElementType::SvelteElement
@@ -363,14 +375,7 @@ impl<'a> Parser<'a> {
                 self.at += close;
                 self.push_element(start, element)
             }
-            _ => {
-                self.stack.push(Open {
-                    start,
-                    fragment: Vec::new(),
-                    kind: OpenKind::Element(element),
-                });
-                Ok(())
-            }
+            _ => self.open(start, OpenKind::Element(element)),
         }
     }
 
@@ -388,7 +393,10 @@ impl<'a> Parser<'a> {
             &mut self.root.instance
         };
         if slot.is_some() {
-            return self.error(start, format!("a second `<{}>` of this kind", part.name));
+            return self.error(
+                start,
+                format!("the page already has such a `<{}>`", part.name),
+            );
         }
         *slot = Some(part);
         Ok(())
@@ -437,6 +445,19 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
+    fn open(&mut self, start: usize, kind: OpenKind<'a>) -> Parsed<()> {
+        if self.stack.len() > MAX_NESTING {
+            let message = format!("nested more than {MAX_NESTING} levels deep, too deep to format");
+            return self.error(start, message);
+        }
+        self.stack.push(Open {
+            start,
+            fragment: Vec::new(),
+            kind,
+        });
+        Ok(())
+    }
+
     fn closing_tag(&mut self, start: usize) -> Parsed<()> {
         let name = self.name(false);
         self.skip_space();
@@ -481,7 +502,7 @@ impl<'a> Parser<'a> {
         Ok(trim(self.slice(start, scan.end)))
     }
 
-    fn attributes(&mut self, element: &mut Element<'a>) -> Parsed<()> {
+    fn attributes(&mut self, element: &mut Element<'a>, is_static: bool) -> Parsed<()> {
         loop {
             self.skip_space();
             let start = self.at;
@@ -513,7 +534,7 @@ impl<'a> Parser<'a> {
             if rest.is_empty() || rest.starts_with(['/', '>']) {
                 return Ok(());
             }
-            let kind = self.attribute(start)?;
+            let kind = self.attribute(start, is_static)?;
             element.attributes.push(Attribute {
                 start,
                 end: self.at,
@@ -522,12 +543,14 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn attribute(&mut self, start: usize) -> Parsed<AttributeKind<'a>> {
+    fn attribute(&mut self, start: usize, is_static: bool) -> Parsed<AttributeKind<'a>> {
         if self.eat("{") {
-            let code = self.braced()?;
-            if let Some(code) = after_word(code, "@attach") {
-                return Ok(AttributeKind::Attach(trim(code)));
+            self.skip_space();
+            if after_word(self.rest(), "@attach").is_some() {
+                self.at += "@attach".len();
+                return Ok(AttributeKind::Attach(self.braced()?));
             }
+            let code = self.braced()?;
             if let Some(code) = code.strip_prefix("...") {
                 return Ok(AttributeKind::Spread(trim(code)));
             }
@@ -556,11 +579,11 @@ impl<'a> Parser<'a> {
             });
         }
         self.skip_space();
-        let value = self.attribute_value()?;
+        let value = self.attribute_value(is_static)?;
         Ok(AttributeKind::Named { name, value })
     }
 
-    fn attribute_value(&mut self) -> Parsed<Value<'a>> {
+    fn attribute_value(&mut self, is_static: bool) -> Parsed<Value<'a>> {
         let start = self.at;
         let quote = match self.rest().chars().next() {
             Some(quote @ ('"' | '\'')) => {
@@ -587,7 +610,7 @@ impl<'a> Parser<'a> {
                         || self.rest().starts_with("/>")
                 }
             };
-            if done || next == '{' {
+            if done || (next == '{' && !is_static) {
                 if self.at > text_start {
                     chunks.push(Chunk::Text(self.slice(text_start, self.at)));
                 }
@@ -719,12 +742,7 @@ impl<'a> Parser<'a> {
             "snippet" => OpenKind::Snippet(code),
             _ => return self.error(start, format!("`{{#{name}` is not a block")),
         };
-        self.stack.push(Open {
-            start,
-            fragment: Vec::new(),
-            kind,
-        });
-        Ok(())
+        self.open(start, kind)
     }
 
     fn continue_block(&mut self, start: usize, code: &'a str) -> Parsed<()> {

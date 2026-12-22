@@ -204,3 +204,27 @@ fn a_comparison_with_a_string_is_spaced_from_it() {
 fn signs_next_to_parentheses_match_prettier() {
     assert_matches_prettier("input.scss", PARENTHESES);
 }
+
+#[test]
+fn a_plus_before_an_interpolation_is_spaced_on_both_sides() {
+    let source = "a{b:$a+#{$k};c:\"(\"+#{$k}+\")\";d:f(1px+#{$k});e:#{$a}+#{$k};f:$a-#{$k};}\n";
+    let expected = "a {\n  b: $a + #{$k};\n  c: \"(\" + #{$k}+ \")\";\n  d: f(1px + #{$k});\n  e: #{$a}+#{$k};\n  f: $a-#{$k};\n}\n";
+    let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
+    for text in [source, expected] {
+        let output = format_stdin(&rasp, &["fmt"], "input.scss", text);
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
+    }
+}
+
+#[test]
+fn a_negated_supports_condition_keeps_its_closing_parentheses_together() {
+    let source = "@supports (not ((grid-template-columns: subgrid) and (grid-template-rows: subgrid) and (gap: 1px))) {\n  a {\n    b: c;\n  }\n}\n";
+    let expected = "@supports (not (\n  (grid-template-columns: subgrid) and (grid-template-rows: subgrid) and\n    (gap: 1px)\n)) {\n  a {\n    b: c;\n  }\n}\n";
+    let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
+    for text in [source, expected] {
+        let output = format_stdin(&rasp, &["fmt"], "input.scss", text);
+        assert_eq!(output.status.code(), Some(0));
+        assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
+    }
+}

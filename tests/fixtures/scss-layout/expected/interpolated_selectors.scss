@@ -200,3 +200,18 @@ A#{ $a }-b .y > .z,
     b: c;
   }
 }
+.a {
+  &:nth-child(n + #{$num + 1}) {
+    b: c;
+  }
+  &:nth-child(#{$a + 1}n + 1),
+  &:nth-last-child(2n + #{$b}) {
+    b: c;
+  }
+  &:nth-child(+#{$a}):nth-of-type(-n + #{$b} of .b) {
+    b: c;
+  }
+  &:nth-child(n-#{$a}) {
+    b: c;
+  }
+}

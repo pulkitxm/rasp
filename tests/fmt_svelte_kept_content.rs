@@ -205,3 +205,70 @@ fn a_word_glued_to_a_keyword_is_an_error() {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), source);
     }
 }
+
+#[test]
+fn a_page_nested_too_deep_for_its_parser_is_an_error_and_the_rest_still_formats() {
+    const DEEP: usize = 20_000;
+    let around = |before: &str, open: &str, close: &str, after: &str| {
+        format!("{before}{}{}{after}", open.repeat(DEEP), close.repeat(DEEP))
+    };
+    let pages = [
+        around("<title>", "<a>", "</a>", "</title>"),
+        around("", "{ #if a}", "{/if}", ""),
+        around("", "<a // <\n>", "</a>", ""),
+        around("", "<a /*<*/>", "</a>", ""),
+        around("", "<_a>", "</_a>", ""),
+        around("", "<é>", "</é>", ""),
+        around("", "<a$>", "</a$>", ""),
+        around("<table>", "<tr><td>x", "", "</table>"),
+    ];
+    let project = tempfile::tempdir().unwrap();
+    for (index, page) in pages.iter().enumerate() {
+        std::fs::write(project.path().join(format!("{index}.svelte")), page).unwrap();
+    }
+    std::fs::write(project.path().join("z.svelte"), "<p  >x</p>\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "--no-cache"])
+        .current_dir(project.path())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    for (index, page) in pages.iter().enumerate() {
+        let file = project.path().join(format!("{index}.svelte"));
+        assert!(std::fs::read_to_string(file).unwrap() == *page, "{index}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(project.path().join("z.svelte")).unwrap(),
+        "<p>x</p>\n"
+    );
+}
+
+#[test]
+fn a_type_parameter_with_a_bracket_or_a_quote_keeps_the_page_typescript() {
+    for (source, expected) in [
+        (
+            "<script generics=\"T extends Array<string>\" lang=\"ts\">let a: any;</script>{f<string>(a)}",
+            "<script generics=\"T extends Array<string>\" lang=\"ts\">\n  let a: any;\n</script>\n\n{f<string>(a)}\n",
+        ),
+        (
+            "<script lang=\"ts\" generics=\"T extends { a: string }\">\n  let a: T;\n</script>\n",
+            "<script lang=\"ts\" generics=\"T extends { a: string }\">\n  let a: T;\n</script>\n",
+        ),
+    ] {
+        check_with_prettier("{}", source, expected);
+    }
+    check(
+        "{}",
+        "<script lang=\"ts\" generics='T extends { a: \"b\" }'>\n  let a: T;\n</script>\n",
+        "<script lang=\"ts\" generics='T extends { a: \"b\" }'>\n  let a: T;\n</script>\n",
+    );
+}
+
+#[test]
+fn a_regular_expression_can_follow_attach() {
+    check(
+        "{}",
+        "<i {@attach /r}/.test(a)}>x</i>\n",
+        "<i {@attach /r}/.test(a)}>x</i>\n",
+    );
+}

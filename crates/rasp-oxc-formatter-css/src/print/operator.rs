@@ -70,7 +70,7 @@ pub(super) fn operator_gaps<'a>(
             (_, Negated) => (before, after),
             (Fraction, Word | Call) | (Word, Interpolation) if operator == "/" => (before, after),
             (Interpolation, _) => (before, after || right != Interpolation),
-            (_, Interpolation) => (true, after),
+            (_, Interpolation) => (true, after || operator == "+"),
             _ if left.is_literal() && right.is_literal() => (before, after || right == Parens),
             (Word, _) if operator == "/" => (before, before || after || right == Quoted),
             _ => (true, true),

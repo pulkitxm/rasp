@@ -72,7 +72,7 @@ impl fmt::Display for SvelteError {
 
 impl std::error::Error for SvelteError {}
 
-fn is_typescript(text: &str) -> bool {
+fn mentions_typescript(text: &str) -> bool {
     text.split("<script").skip(1).any(|tag| {
         let tag = tag.split_once('>').map_or(tag, |(tag, _)| tag);
         tag.match_indices("lang=").any(|(at, _)| {
@@ -85,6 +85,20 @@ fn is_typescript(text: &str) -> bool {
                 })
         })
     })
+}
+
+fn is_typescript(root: &tree::Root<'_>, text: &str) -> bool {
+    let is_ts = |part: &tree::Part<'_>| {
+        tree::attribute_text(&part.attributes, "lang").is_some_and(|lang| {
+            lang.strip_prefix("ts")
+                .is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+        })
+    };
+    [&root.module, &root.instance]
+        .into_iter()
+        .flatten()
+        .any(is_ts)
+        || mentions_typescript(text)
 }
 
 pub fn format_svelte<'a>(
@@ -104,9 +118,7 @@ pub fn format_svelte<'a>(
     };
     let root = parser::parse(text).map_err(|error| {
         let before = text.get(..error.at).unwrap_or_default();
-        let line = lead.matches('\n').count()
-            + before.matches('\n').count()
-            + 1;
+        let line = lead.matches('\n').count() + before.matches('\n').count() + 1;
         SvelteError {
             message: error.message,
             line,
@@ -135,7 +147,7 @@ pub fn format_svelte<'a>(
         text,
         options,
         embed,
-        typescript: is_typescript(text),
+        typescript: is_typescript(&root, text),
         preserve_whitespace,
         ignore_next: false,
         embed_ignored: false,
@@ -175,9 +187,7 @@ pub fn format_svelte<'a>(
             let kept = match (preserve_whitespace, options.crlf) {
                 (false, _) => String::new(),
                 (true, false) => lead.replace(['\u{feff}', '\r'], ""),
-                (true, true) => lead
-                    .replace(['\u{feff}', '\r'], "")
-                    .replace('\n', "\r\n"),
+                (true, true) => lead.replace(['\u{feff}', '\r'], "").replace('\n', "\r\n"),
             };
             format!("{mark}{kept}{}", printed.into_code())
         })

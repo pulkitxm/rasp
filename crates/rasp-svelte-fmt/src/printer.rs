@@ -198,7 +198,7 @@ impl<'a> Printer<'a, '_> {
             single_quote: false,
         };
         let pattern = self
-            .formatted(function, self.text(&format!("({text}) => 0")))
+            .formatted(function, self.text(&format!("({text}\n) => 0")))
             .and_then(|elements| {
                 let mut elements = code::single_line(&elements);
                 let has_suffix = elements.iter().any(code::is_line_comment);
@@ -850,7 +850,7 @@ impl<'a> Printer<'a, '_> {
         }
         if let Some(index) = each.index {
             self.report_unless_named(index);
-            docs.extend([Doc::Text(", "), Doc::Text(index)]);
+            docs.extend([Doc::Text(", "), as_written(index)]);
         }
         if let Some(key) = each.key {
             docs.extend([Doc::Text(" ("), self.js(key, js), Doc::Text(")")]);
@@ -984,7 +984,7 @@ impl<'a> Printer<'a, '_> {
             };
             text.is_empty() || (opens_pre && text == "\n") || (!pre && is_blank(text))
         });
-        let doctype = name.eq_ignore_ascii_case("!doctype");
+        let doctype = name.starts_with('!');
         let source = self.text.as_bytes();
         let self_closed = end >= 2 && source.get(end - 2) == Some(&b'/');
         let self_closing = is_empty

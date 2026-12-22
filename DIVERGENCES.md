@@ -1137,6 +1137,10 @@ Prettier prints the following, and rasp prints the source:
 {/if}
 ```
 
+## Svelte: a type parameter with a double quote keeps its single quotes
+
+Prettier 3.10.3 puts double quotes around `generics='T extends { a: "b" }'`, and Svelte cannot read the tag any more. rasp keeps the single quotes.
+
 ## Svelte: content that is not code stays as written
 
 prettier-plugin-svelte 4.2.0 formats a nested `<script type="text/template">` as JavaScript, so `<div>hi</div>` becomes `<div>hi</div>;` and the page shows the semicolon. It empties a `<pre>` or `<textarea>` that holds only blank lines or spaces, and it drops an empty place at the end of an array: `{#each a as [b = [1,,]]}` gives a list of one item instead of two. rasp keeps the script, the text and the length of the array.
@@ -1440,3 +1444,11 @@ const save = () => {};
 ```
 
 Prettier prints `@click="save as any"`, and rasp prints the source.
+
+## SCSS: a plus before an interpolation has a space on both sides
+
+Sass 2 rejects `$a +#{$b}`, because it could be a sum or a list of two values. Prettier 3.10.3 prints `$a+#{$b}` that way, and a file that compiled before no longer does. rasp prints `$a + #{$b}`.
+
+## SCSS: the parentheses after a negated `@supports` condition stay together
+
+Sass accepts no line break between the two closing parentheses of `(not (...))`. Prettier 3.10.3 breaks a long condition there, and the file no longer compiles. rasp breaks only inside the inner parentheses.

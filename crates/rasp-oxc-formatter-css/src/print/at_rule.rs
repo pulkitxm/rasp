@@ -25,6 +25,7 @@ use oxc_formatter_core::{
     format_args, write,
 };
 
+use crate::CssVariant;
 use crate::{
     comments::{self, BlockCommentAfter, FormatCommentBeforeContent, FormatLineCommentSuffix},
     context::CssFormatContext,
@@ -2105,7 +2106,12 @@ fn write_supports_in_parens<'a>(in_parens: &SupportsInParens<'a>, f: &mut CssFor
                 write_supports_condition(condition, f);
                 value::flush_trailing_value_comments(close, f);
             });
-            write!(f, group(&format_args!("(", soft_block_indent(&content), ")")));
+            let is_negated = matches!(condition.conditions, [.., SupportsConditionKind::Not(_)]);
+            if is_negated && matches!(f.options().variant, CssVariant::Scss) {
+                write!(f, ["(", content, ")"]);
+            } else {
+                write!(f, group(&format_args!("(", soft_block_indent(&content), ")")));
+            }
         }
         SupportsInParensKind::Feature(feature) => {
             let content = format_with(|f| write_supports_declaration(&feature.decl, close, f));

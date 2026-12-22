@@ -461,8 +461,9 @@ fn write_pseudo_class<'a>(pseudo: &PseudoClassSelector<'a>, f: &mut CssFormatter
     let name_span = to_span(pseudo.name.span());
     write_maybe_lowercase(source.text_for(&name_span), f);
     if let Some(arg) = &pseudo.arg {
+        let is_nth = source.text_for(&name_span).to_ascii_lowercase().starts_with("nth-");
         write_pseudo_args_group(
-            |f| write_pseudo_class_arg(&arg.kind, to_span(arg.r_paren).start, f),
+            |f| write_pseudo_class_arg(&arg.kind, is_nth, to_span(arg.r_paren).start, f),
             f,
         );
     }
@@ -493,6 +494,7 @@ pub(super) fn write_pseudo_args_group<'a>(
 
 fn write_pseudo_class_arg<'a>(
     kind: &PseudoClassSelectorArgKind<'a>,
+    is_nth: bool,
     r_paren: u32,
     f: &mut CssFormatter<'_, 'a>,
 ) {
@@ -534,10 +536,37 @@ fn write_pseudo_class_arg<'a>(
             let span = to_span(kind.span());
             let raw = source.text_for(&span);
             if !raw.trim().is_empty() {
-                write!(f, text(raw));
+                let spaced = if is_nth { space_plus_signs(raw) } else { Cow::Borrowed(raw) };
+                write!(f, text(arena_cow_str(&spaced, f)));
             }
         }
     }
+}
+
+fn space_plus_signs(raw: &str) -> Cow<'_, str> {
+    let mut out = String::with_capacity(raw.len() + 4);
+    let mut depth = 0usize;
+    let mut rest = raw;
+    while let Some(at) = rest.find(['{', '}', '+']) {
+        let (before, sign) = rest.split_at(at);
+        let after = &sign[1..];
+        out.push_str(before);
+        rest = after;
+        match sign.as_bytes()[0] {
+            b'{' => depth += 1,
+            b'}' => depth = depth.saturating_sub(1),
+            _ if depth == 0 && !out.trim_ascii().is_empty() => {
+                out.truncate(out.trim_ascii_end().len());
+                out.push_str(" + ");
+                rest = after.trim_ascii_start();
+                continue;
+            }
+            _ => {}
+        }
+        out.push_str(&sign[..1]);
+    }
+    out.push_str(rest);
+    if out == raw { Cow::Borrowed(raw) } else { Cow::Owned(out) }
 }
 
 /// `:nth-child()` argument.
