@@ -278,3 +278,18 @@ fn a_file_named_as_a_fluid_template_keeps_its_expressions() {
         [page, "<p>{a b}</p>\n"]
     );
 }
+
+#[test]
+fn a_comment_ends_at_its_own_end() {
+    for comment in [
+        "{{/* <li {{ if .A }}class=\"x\"{{ end }}><b>a</li> */}}",
+        "{{- /* {{ .A }}</li> */ -}}",
+        "{{!-- {{ a }}</li> --}}",
+        "{{/* a  \"b */}}",
+    ] {
+        assert_eq!(
+            html(&format!("<ul>\n    <li>c</li>\n    {comment}\n</ul>\n")),
+            format!("<ul>\n  <li>c</li>\n  {comment}\n</ul>\n")
+        );
+    }
+}
