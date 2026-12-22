@@ -1,11 +1,15 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{ErrorKind, Read, Write as _};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+
+use crate::process_tree::ProcessTree;
+#[cfg(unix)]
+use crate::process_tree::kill_group;
 
 const SPAWNED: &str = "RASP_SPAWNED_BY_RASP";
 
@@ -115,6 +119,8 @@ struct Running {
 
 static RUNNING: Mutex<BTreeMap<u64, Running>> = Mutex::new(BTreeMap::new());
 
+static DETACHED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
 static PEAKS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 
 static SLOTS: AtomicU64 = AtomicU64::new(0);
@@ -136,13 +142,14 @@ pub(crate) fn run_unless(
     command: &mut Command,
     cancelled: &AtomicBool,
 ) -> std::io::Result<Option<Finished>> {
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    let stdout = drain(child.stdout.take());
-    let stderr = drain(child.stderr.take());
+    let mut child = ProcessTree::foreground(
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    )?;
+    let stdout = drain(child.take_stdout());
+    let stderr = drain(child.take_stderr());
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break Some(status);
@@ -162,7 +169,7 @@ pub(crate) fn run_unless(
     }))
 }
 
-fn end(child: &mut Child) -> std::io::Result<()> {
+fn end(child: &mut ProcessTree) -> std::io::Result<()> {
     #[cfg(unix)]
     if let Ok(pid) = i32::try_from(child.id()) {
         _ = nix::sys::signal::kill(
@@ -177,8 +184,7 @@ fn end(child: &mut Child) -> std::io::Result<()> {
             thread::sleep(Duration::from_millis(5));
         }
     }
-    kill_tree(child);
-    _ = child.wait()?;
+    child.kill();
     Ok(())
 }
 
@@ -190,6 +196,13 @@ pub(crate) fn configure(limits: crate::config::Limits) {
 }
 
 impl Limits {
+    pub(crate) const fn time(limit: Duration) -> Self {
+        Self {
+            time: Some(limit),
+            memory: None,
+        }
+    }
+
     pub(crate) fn per_file(files: usize) -> Self {
         let configured = LIMITS.get().copied().unwrap_or_default();
         let files = u32::try_from(files.max(1)).unwrap_or(u32::MAX);
@@ -199,6 +212,36 @@ impl Limits {
             memory: (configured.memory > 0).then_some(configured.memory),
         }
     }
+
+    pub(crate) fn per_batch(files: usize) -> Self {
+        let (alone, all) = (Self::per_file(1), Self::per_file(files));
+        let shared = alone
+            .time
+            .zip(all.time)
+            .map(|(alone, all)| all.min(alone + all / 64));
+        Self {
+            time: shared,
+            memory: all.memory,
+        }
+    }
+
+    pub(crate) fn seconds(self) -> Option<u64> {
+        self.time.map(|time| time.as_secs())
+    }
+
+    pub(crate) fn timed_out(self, program: &Path) -> anyhow::Error {
+        Stopped {
+            tool: tool_name(program),
+            reason: Reason::Time(self.time.unwrap_or_default()),
+        }
+        .into()
+    }
+}
+
+fn tool_name(program: &Path) -> String {
+    program
+        .file_stem()
+        .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
 }
 
 #[derive(Debug, Clone)]
@@ -240,14 +283,8 @@ pub(crate) fn output(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt as _;
-        _ = command.process_group(0);
-        watch_signals();
-    }
-    let tool = std::path::Path::new(command.get_program())
-        .file_stem()
-        .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
+    watch_signals();
+    let tool = tool_name(Path::new(command.get_program()));
     let mut needed = 0;
     loop {
         let slot = admit(&tool, stdin.is_some(), needed);
@@ -280,16 +317,15 @@ fn attempt(
     {
         running.pid = Some(child.id());
     }
-    let writer = stdin.zip(child.stdin.take()).map(|(text, mut pipe)| {
+    let writer = stdin.zip(child.take_stdin()).map(|(text, mut pipe)| {
         let text = text.to_owned();
         thread::spawn(move || pipe.write_all(text.as_bytes()))
     });
-    let stdout = drain(child.stdout.take());
-    let stderr = drain(child.stderr.take());
+    let stdout = drain(child.take_stdout());
+    let stderr = drain(child.take_stderr());
     let waited = supervise(&mut child, limits, slot, tool);
     if !matches!(waited, Ok(Ok(_))) {
-        kill_tree(&mut child);
-        drop(child.wait());
+        child.kill();
     }
     release(slot);
     if let Some(writer) = writer {
@@ -309,8 +345,14 @@ enum End {
     Crowded(u64),
 }
 
+fn pause(running: Duration) -> Duration {
+    running
+        .div_f32(10.0)
+        .clamp(Duration::from_micros(500), Duration::from_millis(10))
+}
+
 fn supervise(
-    child: &mut Child,
+    child: &mut ProcessTree,
     limits: Limits,
     slot: u64,
     tool: &str,
@@ -339,7 +381,7 @@ fn supervise(
                 return Ok(Err(End::Crowded(rss)));
             }
         }
-        thread::sleep(Duration::from_millis(10));
+        thread::sleep(pause(started.elapsed()));
     }
 }
 
@@ -438,7 +480,7 @@ fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
 
 #[cfg(windows)]
 fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
-    let mut family = std::collections::BTreeSet::from([sysinfo::Pid::from_u32(leader)]);
+    let mut family = BTreeSet::from([sysinfo::Pid::from_u32(leader)]);
     loop {
         let known = family.len();
         let children: Vec<sysinfo::Pid> = system
@@ -468,10 +510,18 @@ fn budget() -> Option<u64> {
             None => {
                 let mut system = sysinfo::System::new();
                 system.refresh_memory();
-                Some(system.total_memory().div_euclid(2)).filter(|half| *half > 0)
+                let machine = Some(system.total_memory()).filter(|total| *total > 0)?;
+                let container = system.cgroup_limits().map(|limits| limits.total_memory);
+                Some(half_available(machine, container))
             }
         },
     )
+}
+
+fn half_available(machine: u64, container: Option<u64>) -> u64 {
+    container
+        .map_or(machine, |limit| limit.min(machine))
+        .div_euclid(2)
 }
 
 fn gives_way(slot: u64) -> bool {
@@ -571,28 +621,49 @@ fn release(slot: u64) {
     );
 }
 
-fn kill_tree(child: &mut Child) {
-    #[cfg(unix)]
-    kill_group(child.id());
-    #[cfg(windows)]
+#[derive(Debug)]
+pub(crate) struct PidFolder(PathBuf);
+
+impl PidFolder {
+    pub(crate) fn watch(dir: &Path) -> Self {
+        _ = DETACHED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(dir.to_path_buf());
+        Self(dir.to_path_buf())
+    }
+}
+
+impl Drop for PidFolder {
+    fn drop(&mut self) {
+        end_detached(&self.0);
+        _ = DETACHED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.0);
+    }
+}
+
+fn end_detached(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    entries
+        .filter_map(|entry| std::fs::read_to_string(entry.ok()?.path().join("chrome.pid")).ok())
+        .filter_map(|pid| pid.trim().parse().ok())
+        .filter(|pid| *pid > 1)
+        .for_each(kill_group);
+}
+
+#[cfg(windows)]
+fn kill_group(id: u32) {
     drop(
         Command::new("taskkill")
-            .args(["/T", "/F", "/PID", &child.id().to_string()])
+            .args(["/T", "/F", "/PID", &id.to_string()])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status(),
     );
-    drop(child.kill());
-}
-
-#[cfg(unix)]
-fn kill_group(id: u32) {
-    if let Ok(pid) = i32::try_from(id) {
-        _ = nix::sys::signal::killpg(
-            nix::unistd::Pid::from_raw(pid),
-            nix::sys::signal::Signal::SIGKILL,
-        );
-    }
 }
 
 #[cfg(not(unix))]
@@ -617,6 +688,12 @@ pub(crate) fn watch_signals() {
                                 .filter_map(|running| running.pid)
                                 .for_each(kill_group);
                         }
+                        if let Ok(folders) = DETACHED.lock() {
+                            for folder in folders.iter() {
+                                end_detached(folder);
+                                drop(std::fs::remove_dir_all(folder));
+                            }
+                        }
                         let _written = rasp_write::wait_and_block();
                         drop(signal_hook::low_level::emulate_default_handler(signal));
                     }
@@ -628,8 +705,23 @@ pub(crate) fn watch_signals() {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::time::Duration;
 
-    use super::{LEAST_JAVA, MIB, fits};
+    use super::{LEAST_JAVA, MIB, fits, half_available, pause};
+
+    #[test]
+    fn a_quick_child_is_noticed_as_soon_as_it_ends() {
+        let ends_after = |run: Duration| {
+            let mut at = Duration::ZERO;
+            while at < run {
+                at += pause(at);
+            }
+            at.saturating_sub(run)
+        };
+        assert!(ends_after(Duration::from_millis(4)) < Duration::from_millis(1));
+        assert!(ends_after(Duration::from_millis(12)) < Duration::from_millis(2));
+        assert_eq!(pause(Duration::from_secs(5)), Duration::from_millis(10));
+    }
 
     #[test]
     fn a_child_starts_only_while_the_running_ones_and_it_fit_the_budget() {
@@ -684,6 +776,13 @@ mod tests {
             0,
             None
         ));
+    }
+
+    #[test]
+    fn a_container_limit_below_the_machine_sets_the_budget() {
+        assert_eq!(half_available(32768 * MIB, None), 16384 * MIB);
+        assert_eq!(half_available(32768 * MIB, Some(2048 * MIB)), 1024 * MIB);
+        assert_eq!(half_available(32768 * MIB, Some(u64::MAX)), 16384 * MIB);
     }
 
     #[test]

@@ -145,8 +145,10 @@ fn lost_word<'text>(before: &'text str, after: &'text str) -> Option<&'text str>
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Module {
     dir: PathBuf,
-    configured: bool,
+    build_adds_imports: bool,
 }
+
+const BUILD_FILES: [&str; 4] = ["pom.xml", "build.gradle", "build.gradle.kts", "build.sbt"];
 
 fn module(root: &Path, file: &Path) -> Module {
     let configured = file
@@ -156,8 +158,15 @@ fn module(root: &Path, file: &Path) -> Module {
         .find(|dir| dir.join("buf.yaml").is_file() || dir.join("buf.work.yaml").is_file());
     Module {
         dir: configured.map_or_else(|| source_folder(root, file), Path::to_path_buf),
-        configured: configured.is_some(),
+        build_adds_imports: configured.is_none() && has_build_file(root, file),
     }
+}
+
+fn has_build_file(root: &Path, file: &Path) -> bool {
+    file.ancestors()
+        .skip(1)
+        .take_while(|dir| dir.starts_with(root))
+        .any(|dir| BUILD_FILES.iter().any(|name| dir.join(name).is_file()))
 }
 
 fn source_folder(root: &Path, file: &Path) -> PathBuf {
@@ -235,17 +244,33 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
 }
 
 fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted> {
-    let Module { dir, configured } = module;
+    let Module {
+        dir,
+        build_adds_imports,
+    } = module;
     let mut linted = Linted::default();
+    let folder = Some(crate::engine::relative(root, dir))
+        .filter(|folder| !folder.is_empty())
+        .unwrap_or_else(|| "the project".to_owned());
+    let failed = |reason: String| {
+        let failure = FileFailure {
+            tool: "buf",
+            path: folder.clone(),
+            reason,
+        };
+        Ok(Linted {
+            failed: vec![failure],
+            ..Linted::default()
+        })
+    };
     let args = ["lint".to_owned(), "--error-format=json".to_owned()];
-    let output = run(&args, None, Some(dir), wanted.len())?;
+    let output = match run(&args, None, Some(dir), wanted.len()) {
+        Ok(output) => output,
+        Err(error) => return failed(error.downcast::<crate::child::Stopped>()?.to_string()),
+    };
     let stdout = String::from_utf8_lossy(&output.stdout);
     if !output.status.success() && stdout.trim().is_empty() {
-        bail!(
-            "buf lint failed in {}: {}",
-            dir.display(),
-            super::reason(&output)
-        );
+        return failed(super::reason(&output));
     }
     let annotations = stdout
         .lines()
@@ -257,7 +282,7 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
         .iter()
         .filter(|found| found.message == NO_IMPORT)
     {
-        if !*configured {
+        if *build_adds_imports {
             _ = unresolved
                 .entry(&annotation.path)
                 .or_insert(annotation.start_line);
@@ -280,9 +305,6 @@ fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted
             fixes: Vec::new(),
         });
     }
-    let folder = Some(crate::engine::relative(root, dir))
-        .filter(|folder| !folder.is_empty())
-        .unwrap_or_else(|| "the project".to_owned());
     for (path, line) in unresolved {
         let path = crate::engine::relative(root, &dir.join(path));
         if wanted.contains(&path) {

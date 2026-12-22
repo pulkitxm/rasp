@@ -6,6 +6,7 @@
 use std::borrow::Cow;
 
 use cow_utils::CowUtils;
+use unicode_general_category::{GeneralCategory, get_general_category};
 
 use oxc_formatter_core::arena_cow_str;
 use oxc_markdown_parser::{
@@ -299,6 +300,14 @@ pub fn collect_inlines<'a>(
         {
             parts.push_str("    ");
         }
+        let outside = children
+            .get(i + 1)
+            .filter(|_| matches!(child, Inline::SoftBreak(_) | Inline::HardBreak(_)))
+            .and_then(|next| f.context().outside_prefix(next.span().start));
+        let breaks_outside = outside.is_some();
+        if let Some(prefix) = outside {
+            parts.break_with(f.allocator().alloc_concat_strs_array(["\n", &prefix]));
+        }
         match child {
             Inline::Text(t) => {
                 let mut raw = f.context().slice(t.span);
@@ -393,7 +402,9 @@ pub fn collect_inlines<'a>(
             Inline::SoftBreak(_) if parent.paragraph && (i == 0 || i == last) => {}
             Inline::SoftBreak(_) => {
                 let next_raw = raw_line(i + 1, f);
-                let keep = f.context().raw_text().get() != Raw::No || next_raw != Raw::No;
+                let keep = breaks_outside
+                    || f.context().raw_text().get() != Raw::No
+                    || next_raw != Raw::No;
                 f.context().raw_text().set(next_raw);
                 last_break_kept = keep;
                 if keep {
@@ -755,7 +766,20 @@ fn has_word_neighbor<'a>(
     i: usize,
     f: &MarkdownFormatter<'_, 'a>,
 ) -> bool {
-    let is_word_char = |c: char| !unicode::is_whitespace(c) && !unicode::is_punctuation(c);
+    let is_word_char = |c: char| {
+        !unicode::is_whitespace(c)
+            && !c.is_ascii_punctuation()
+            && !matches!(
+                get_general_category(c),
+                GeneralCategory::ConnectorPunctuation
+                    | GeneralCategory::DashPunctuation
+                    | GeneralCategory::OpenPunctuation
+                    | GeneralCategory::ClosePunctuation
+                    | GeneralCategory::InitialPunctuation
+                    | GeneralCategory::FinalPunctuation
+                    | GeneralCategory::OtherPunctuation
+            )
+    };
     let before = i > 0
         && matches!(&children[i - 1], Inline::Text(t)
             if f.context().slice(t.span).chars().next_back().is_some_and(is_word_char));
