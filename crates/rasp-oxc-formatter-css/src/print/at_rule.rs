@@ -126,27 +126,28 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
         }
     }
 
-    // String params with a comment: as written (Prettier's raw `node.params`),
-    // kept for Prettier alignment only: unlike `@keyframes`, they hold no string to re-quote.
-    // A `//` leaves them to the structured printers below, which place it.
+    // String params with a comment: as written (Prettier's raw `node.params`).
+    // A `//` right before the `;` would swallow it, the structured printers below place it.
     if has_params_comments
-        && matches!(
-            &*name_raw.cow_to_ascii_lowercase(),
-            "page" | "font-feature-values" | "counter-style" | "property"
-        )
-        && !f
-            .context()
-            .comments()
-            .iter_before(region_end)
-            .any(|c| c.inline && c.span.start >= name_span.end)
+        && (name_raw == "extend"
+            || !is_value_parsed_at_rule(
+                name_raw,
+                matches!(f.options().variant, crate::options::CssVariant::Scss),
+            ))
+        && (at_rule.block.is_some()
+            || !comments::last_line_has_inline_comment(
+                source.slice_range(name_span.end, region_end).trim_end(),
+            ))
     {
-        let raw = source.slice_range(name_span.end, region_end).trim();
-        let _ = f.context().comments().take_before(region_end);
-        if !raw.is_empty() {
-            write!(f, space());
-            write!(f, text(raw));
-        }
-        write_block_or_semicolon(at_rule, f);
+        let prelude_start =
+            at_rule.prelude.as_ref().map_or(region_end, |prelude| prelude.span().start);
+        write_verbatim_at_rule_tail(
+            name_span.end,
+            prelude_start,
+            at_rule.block.as_ref(),
+            region_end,
+            f,
+        );
         return;
     }
 
@@ -171,12 +172,13 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
                 // `@while cond` / `@else cond`: `@if`'s condition layout
                 // (operator chain break, `{` placement, comments leading their operand).
                 write!(f, space());
-                scss::write_control_condition(value, f);
+                scss::write_control_condition(value, region_end, f);
             } else {
                 // `@each` / `@for`: the prelude and the gap before `{` share one group.
                 let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
                     write!(f, space());
                     write_at_rule_prelude(prelude, f);
+                    value::write_comments_before_block(prelude_span.end, region_end, f);
                     write!(f, soft_line_break_or_space());
                 });
                 write!(f, group(&body));
@@ -348,21 +350,11 @@ pub(super) fn write_verbatim_at_rule_tail<'a>(
     if let Some(block) = block {
         // Prettier's `lastLineHasInlineComment`:
         // a trailing `//` line pushes `{` to the next line (it would be swallowed by the comment).
-        if raw.split('\n').next_back().is_some_and(|line| line.contains("//")) {
+        if comments::last_line_has_inline_comment(raw) {
             write!(f, hard_line_break());
         } else {
             write!(f, space());
         }
-        statement::write_block(block, f);
-    } else {
-        write!(f, ";");
-    }
-}
-
-/// ` {...}` when the at-rule has a block, `;` otherwise.
-fn write_block_or_semicolon<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>) {
-    if let Some(block) = &at_rule.block {
-        write!(f, space());
         statement::write_block(block, f);
     } else {
         write!(f, ";");
@@ -554,16 +546,15 @@ fn write_import_path_list<'a>(paths: &[ImportPath], last_end: u32, f: &mut CssFo
         let n = paths.len();
         let mut leads: Vec<Vec<comments::CssComment>> = Vec::with_capacity(n);
         for (i, path) in paths.iter().enumerate() {
-            let path_start = path.span.start;
-            let prev = (i > 0).then(|| &paths[i - 1]);
-            let prev_end = prev.map(|prev| prev.comma_start.unwrap_or(prev.span.end));
-            let lead: Vec<comments::CssComment> = all
-                .iter()
-                .filter(|c| c.span.end <= path_start)
-                .filter(|c| prev_end.is_none_or(|prev_end| c.span.start >= prev_end))
-                .copied()
-                .collect();
-            leads.push(lead);
+            let prev_end = i.checked_sub(1).map_or(0, |prev| paths[prev].span.end);
+            let prev_comma = i.checked_sub(1).and_then(|prev| paths[prev].comma_start).unwrap_or(0);
+            leads.push(
+                all.iter()
+                    .filter(|c| c.span.start >= prev_end && c.span.end <= path.span.start)
+                    .skip_while(|c| !c.inline && c.span.end <= prev_comma)
+                    .copied()
+                    .collect(),
+            );
         }
         // Prettier fill: separator stays flat only when
         // [chunk, ", ", next chunk] fits and neither chunk has a comment (hardline).
@@ -1609,16 +1600,11 @@ fn write_media_query_list<'a>(list: &MediaQueryList<'a>, f: &mut CssFormatter<'_
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
         write_media_query_list_inner(list, f);
     });
-    // The indent governs the inter-query `,`-breaks and a comment's break inside a query
-    // (a `//`, or a block comment ending its line, see `BlockCommentAfter::Space`);
+    // The indent governs the inter-query `,`-breaks and a `//`'s break inside a query;
     // without either a single query never breaks, and dropping the indent avoids
     // leaking a level into an embedded `${}` placeholder break (a media value is flat text, like Prettier).
-    let source = f.context().source_text();
-    let breaks_inside = f
-        .context()
-        .comments()
-        .iter_before(list.span().end)
-        .any(|&c| comments::breaks_after(c, source));
+    let breaks_inside =
+        f.context().comments().iter_before(list.span().end).any(|comment| comment.inline);
     if list.queries.len() > 1 || breaks_inside {
         write!(f, group(&indent(&body)));
     } else {
