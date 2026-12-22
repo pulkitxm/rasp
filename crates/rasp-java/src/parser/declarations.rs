@@ -216,7 +216,10 @@ impl<'s> Parser<'s, '_> {
     pub fn class_declaration(&mut self, modifiers: Id, first: Option<usize>) -> Parse<Id> {
         let start = self.declaration_start(modifiers);
         let first = first.unwrap_or_else(|| self.toks.partition_point(|tok| tok.start < start));
-        let doc = self.doc_before(first);
+        let doc = self
+            .first_doc
+            .take()
+            .unwrap_or_else(|| self.doc_before(first));
         let kind = match self.tag() {
             Tag::Key(Keyword::Class) => ClassKind::Class,
             Tag::Key(Keyword::Interface) => ClassKind::Interface,
@@ -526,6 +529,17 @@ impl<'s> Parser<'s, '_> {
             kind: ClassKind::Implicit,
             name: "",
         };
+        let declared = match self.skip_type(self.at) {
+            Some(name) if self.tag_at(name) == Tag::Underscore => false,
+            Some(name) if self.tag_at(name) == Tag::Identifier => matches!(
+                self.tag_at(name + 1),
+                Tag::LeftParen | Tag::Assign | Tag::Semicolon
+            ),
+            _ => true,
+        };
+        if !declared {
+            return self.fail("expected a class, interface, enum or record");
+        }
         self.member_after_modifiers(owner, modifiers, at, members)
     }
 
@@ -570,15 +584,19 @@ impl<'s> Parser<'s, '_> {
         members: &mut Vec<Id>,
     ) -> Parse<()> {
         let start = self.tok(at).start;
-        let doc = self.doc_before(at);
+        let doc = self
+            .first_doc
+            .take()
+            .flatten()
+            .or_else(|| self.doc_before(at));
         let type_params = self.type_parameters()?;
+        let unnamed = self.tag() == Tag::Identifier;
         if !type_params.is_empty() {
             let mut late = self.annotations(false)?;
             if let Data::Modifiers { annotations, .. } = &mut self.ast[modifiers].data {
                 annotations.append(&mut late);
             }
         }
-        let unnamed = self.tag() == Tag::Identifier;
         let header = |name, type_params| Header {
             start,
             modifiers,
@@ -604,7 +622,11 @@ impl<'s> Parser<'s, '_> {
             return Ok(());
         }
         let is_void = self.tag() == Tag::Key(Keyword::Void);
-        let ty = self.parse_type()?;
+        let mut ty = self.parse_type()?;
+        if self.tag() == Tag::Dot && !is_void {
+            ty = self.type_rest(ty)?;
+            ty = self.dimensions(ty)?;
+        }
         if self.tag() == Tag::Identifier && self.peek(1) == Tag::LeftParen {
             let name = self.identifier()?;
             members.push(self.method(header(name, type_params), Some(ty))?);

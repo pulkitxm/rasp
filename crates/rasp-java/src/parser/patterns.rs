@@ -83,6 +83,32 @@ impl Parser<'_, '_> {
             .is_some_and(|end| !self.has_generic_array(self.at..end))
     }
 
+    fn contains_empty_call(&self) -> bool {
+        let mut at = self.at;
+        let mut depth = 0_usize;
+        let mut angles = 0_usize;
+        loop {
+            at = self.skip_annotations(at).unwrap_or(at);
+            match self.tag_at(at) {
+                Tag::LeftParen if self.tag_at(at + 1) == Tag::RightParen => {
+                    return depth == 0 || self.tag_at(at + 2) != Tag::Arrow;
+                }
+                Tag::LeftParen => depth += 1,
+                Tag::RightParen if depth > 0 => depth -= 1,
+                Tag::Comma if depth > 0 => {}
+                Tag::LeftBracket if self.tag_at(at + 1) == Tag::RightBracket => at += 1,
+                Tag::Identifier | Tag::Underscore | Tag::Dot | Tag::Question => {}
+                Tag::LESS => angles += 1,
+                tag if tag.is_primitive() => {}
+                tag if tag.closing_angles() > 0 && angles > 0 => {
+                    angles = angles.saturating_sub(tag.closing_angles());
+                }
+                _ => return false,
+            }
+            at += 1;
+        }
+    }
+
     fn has_generic_array(&self, range: std::ops::Range<usize>) -> bool {
         range.clone().any(|at| {
             self.tag_at(at).closing_angles() > 0 && self.tag_at(at + 1) == Tag::LeftBracket
@@ -110,6 +136,9 @@ impl Parser<'_, '_> {
         if self.starts_case_pattern() {
             let pattern = self.outer_pattern()?;
             return Ok(self.node(start, Data::PatternCaseLabel { pattern }));
+        }
+        if self.contains_empty_call() {
+            return self.fail("expected a pattern or a constant");
         }
         let expr = self.with_lambdas_refused(true, Self::expression)?;
         Ok(self.node(start, Data::ConstantCaseLabel { expr }))

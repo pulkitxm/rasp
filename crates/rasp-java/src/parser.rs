@@ -34,8 +34,22 @@ struct Parser<'s, 'l> {
     previous_end: u32,
     depth: u32,
     lambdas_refused: bool,
+    first_doc: Option<Option<u32>>,
     ast: Ast<'s>,
     failure: Option<SyntaxError>,
+}
+
+fn is_doc(comment: &str) -> bool {
+    let (marker, escaped) = match comment.as_bytes() {
+        [b'/', b'*', ..] => ("*", ["002a", "002A"]),
+        _ => ("/", ["002f", "002F"]),
+    };
+    let rest = comment.get(2..).unwrap_or("");
+    rest.starts_with(marker)
+        || rest.strip_prefix("\\u").is_some_and(|escape| {
+            let digits = escape.trim_start_matches('u');
+            escaped.iter().any(|&code| digits.starts_with(code))
+        })
 }
 
 pub fn parse<'s>(source: &'s str, lexed: &Lexed) -> Result<(Ast<'s>, Id), SyntaxError> {
@@ -47,6 +61,7 @@ pub fn parse<'s>(source: &'s str, lexed: &Lexed) -> Result<(Ast<'s>, Id), Syntax
         previous_end: 0,
         depth: 0,
         lambdas_refused: false,
+        first_doc: None,
         ast: Ast::with_capacity(lexed.tokens.len()),
         failure: None,
     };
@@ -219,10 +234,7 @@ impl<'s> Parser<'s, '_> {
             .enumerate()
             .rev()
             .take_while(|(_, comment)| comment.start >= from)
-            .find(|(_, comment)| {
-                let rest = self.source.get(comment.start as usize..).unwrap_or("");
-                rest.starts_with("/**") || rest.starts_with("///")
-            })?
+            .find(|(_, comment)| is_doc(self.source.get(comment.start as usize..).unwrap_or("")))?
             .0;
         u32::try_from(index).ok()
     }

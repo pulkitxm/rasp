@@ -53,12 +53,45 @@ const fn is_ignorable(c: char) -> bool {
         | '\u{e0001}' | '\u{e0020}'..='\u{e007f}')
 }
 
+const fn is_compatibility_letter(c: char) -> bool {
+    matches!(
+        c,
+        '\u{37a}' | '\u{e33}' | '\u{eb3}' | '\u{2e2f}' | '\u{fc5e}'
+            ..='\u{fc63}'
+                | '\u{fdfa}'
+                | '\u{fdfb}'
+                | '\u{fe70}'
+                | '\u{fe72}'
+                | '\u{fe74}'
+                | '\u{fe76}'
+                | '\u{fe78}'
+                | '\u{fe7a}'
+                | '\u{fe7c}'
+                | '\u{fe7e}'
+                | '\u{ff9e}'
+                | '\u{ff9f}'
+    )
+}
+
+const fn is_symbol_or_digit(c: char) -> bool {
+    matches!(
+        c,
+        '\u{b7}' | '\u{387}' | '\u{1369}'
+            ..='\u{1371}' | '\u{19da}' | '\u{2118}' | '\u{212e}' | '\u{30fb}' | '\u{ff65}'
+    )
+}
+
 fn is_identifier_start(c: char) -> bool {
-    unicode_ident::is_xid_start(c) || is_currency(c) || is_connector(c)
+    unicode_ident::is_xid_start(c) && !is_symbol_or_digit(c)
+        || is_compatibility_letter(c)
+        || is_currency(c)
+        || is_connector(c)
 }
 
 fn is_identifier_part(c: char) -> bool {
-    unicode_ident::is_xid_continue(c) || is_currency(c)
+    unicode_ident::is_xid_continue(c) && !is_symbol_or_digit(c)
+        || is_compatibility_letter(c)
+        || is_currency(c)
 }
 
 struct Decoded {
@@ -286,25 +319,28 @@ impl Lexer<'_> {
         let markdown = self.byte(start + 2) == b'/';
         let mut end = self.line_end(start);
         self.check_line_escapes(start, end)?;
-        while markdown {
-            let mut next = end;
-            if self.byte(next) == b'\r' {
-                next += 1;
-            }
-            if self.byte(next) == b'\n' {
-                next += 1;
-            }
-            while matches!(self.byte(next), b' ' | b'\t' | 0x0c) {
-                next += 1;
-            }
-            if self.bytes.get(next..next + 3) != Some(b"///") {
-                break;
-            }
+        while let Some(next) = self.next_markdown_line(end)
+            && markdown
+        {
             end = self.line_end(next);
             self.check_line_escapes(next, end)?;
         }
         self.comment(start, end);
         Ok(())
+    }
+
+    fn next_markdown_line(&self, end: usize) -> Option<usize> {
+        let mut next = end;
+        if self.byte(next) == b'\r' {
+            next += 1;
+        }
+        if self.byte(next) == b'\n' {
+            next += 1;
+        }
+        while matches!(self.byte(next), b' ' | b'\t' | 0x0c) {
+            next += 1;
+        }
+        (self.bytes.get(next..next + 3) == Some(b"///")).then_some(next)
     }
 
     fn comment(&mut self, start: usize, end: usize) {
@@ -324,9 +360,7 @@ impl Lexer<'_> {
         {
             at += length;
             let decoded = self.decode(at)?;
-            if decoded.end > at + 1
-                && (decoded.code == 0x0a || decoded.code == 0x0d || at == start + 2)
-            {
+            if decoded.end > at + 1 && (decoded.code == 0x0a || decoded.code == 0x0d) {
                 return error(at, ESCAPE_OUTSIDE_LITERAL);
             }
             at = decoded.end;
@@ -357,9 +391,12 @@ impl Lexer<'_> {
                 b'\\' => {
                     let decoded = self.decode(at)?;
                     at = decoded.end;
-                    if decoded.code == u32::from(b'*') && self.byte(at) == b'/' {
-                        self.comment(start, at + 1);
-                        return Ok(());
+                    if decoded.code == u32::from(b'*') {
+                        let next = self.decode(at)?;
+                        if next.code == u32::from(b'/') {
+                            self.comment(start, next.end);
+                            return Ok(());
+                        }
                     }
                 }
                 _ => at += 1,
@@ -489,10 +526,12 @@ impl Lexer<'_> {
     fn text_block(&mut self) -> Lex<()> {
         let start = self.at;
         let mut at = start + 3;
-        while matches!(self.byte(at), b' ' | b'\t' | 0x0c) {
-            at += 1;
+        let mut opening = self.decode(at)?;
+        while matches!(opening.code, 0x20 | 0x09 | 0x0c) {
+            at = opening.end;
+            opening = self.decode(at)?;
         }
-        if !matches!(self.byte(at), b'\n' | b'\r') {
+        if !matches!(opening.code, 0x0a | 0x0d) {
             return error(
                 at,
                 "illegal text block open delimiter, missing line terminator",

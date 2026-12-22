@@ -116,6 +116,7 @@ impl<'s> Parser<'s, '_> {
             Tag::Decrement => self.prefix(UnaryOp::PreDecrement),
             Tag::LeftParen => self.parenthesized(),
             Tag::Key(Keyword::Switch) => self.switch_expression(),
+            Tag::At => self.annotated_reference(),
             _ => {
                 let primary = self.primary()?;
                 self.postfix(primary)
@@ -166,7 +167,8 @@ impl<'s> Parser<'s, '_> {
     fn parenthesized(&mut self) -> Parse<Id> {
         let after = self.after_parens(self.at);
         if !self.lambdas_refused && after.is_some_and(|at| self.tag_at(at) == Tag::Arrow) {
-            return self.explicit_lambda();
+            let lambda = self.explicit_lambda()?;
+            return self.postfix(lambda);
         }
         if let Some(after) = after
             && self.starts_cast(after)
@@ -200,7 +202,7 @@ impl<'s> Parser<'s, '_> {
         if at + 1 != after {
             return false;
         }
-        if self.tag_at(open).is_primitive_or_void() && at == open + 1 {
+        if self.is_only_a_type(open..at) {
             return true;
         }
         match self.tag_at(after) {
@@ -220,6 +222,25 @@ impl<'s> Parser<'s, '_> {
             ) => true,
             tag => tag.is_literal() || tag.is_primitive(),
         }
+    }
+
+    fn is_only_a_type(&self, range: std::ops::Range<usize>) -> bool {
+        let mut at = range.start;
+        while at < range.end {
+            at = self.skip_annotations(at).unwrap_or(at);
+            let tag = self.tag_at(at);
+            let closes = tag.closing_angles() > 0
+                && matches!(
+                    self.tag_at(at + 1),
+                    Tag::RightParen | Tag::LeftBracket | Tag::AND
+                );
+            let lone = tag.is_primitive_or_void() && self.tag_at(at + 1) == Tag::RightParen;
+            if closes || lone || tag == Tag::LeftBracket {
+                return true;
+            }
+            at += 1;
+        }
+        false
     }
 
     fn cast_type(&mut self, start: u32) -> Parse<Id> {
@@ -259,16 +280,6 @@ impl<'s> Parser<'s, '_> {
                 let ty = self.primitive();
                 self.class_literal(ty)
             }
-            Tag::At => {
-                let start = self.start();
-                let annotations = self.annotations(true)?;
-                let inner = self.start();
-                let ty = self.type_after_annotations(annotations)?;
-                if self.tag() != Tag::DoubleColon {
-                    return self.fail_at(start, "annotations are not allowed here");
-                }
-                self.member_reference(ty, inner)
-            }
             Tag::LESS => self.generic_constructor_call(),
             _ if tag.is_literal() => self.literal(self.start()),
             _ if tag.is_primitive() => {
@@ -281,6 +292,28 @@ impl<'s> Parser<'s, '_> {
                 self.fail(&message)
             }
         }
+    }
+
+    fn annotated_reference(&mut self) -> Parse<Id> {
+        let start = self.start();
+        let annotations = self.annotations(true)?;
+        let primary = self.primary()?;
+        let reference = self.selectors(primary)?;
+        let end = self.ast[reference].end;
+        let Data::MemberReference { expr: ty, .. } = self.ast[reference].data else {
+            return self.fail_at(start, "annotations are not allowed here");
+        };
+        let start = match self.ast[ty].data {
+            Data::ArrayType { .. } | Data::MemberSelect { .. } => self.start_of(ty),
+            _ => start,
+        };
+        let annotated = self
+            .ast
+            .push(start, end, Data::AnnotatedType { annotations, ty });
+        if let Data::MemberReference { expr, .. } = &mut self.ast[reference].data {
+            *expr = annotated;
+        }
+        Ok(reference)
     }
 
     fn keyword_name(&mut self) -> Id {
@@ -334,7 +367,7 @@ impl<'s> Parser<'s, '_> {
 
     fn generic_constructor_call(&mut self) -> Parse<Id> {
         let start = self.start();
-        let type_args = self.type_arguments()?;
+        let type_args = self.explicit_type_arguments()?;
         if !matches!(self.tag(), Tag::Key(Keyword::This | Keyword::Super))
             || self.peek(1) != Tag::LeftParen
         {
@@ -378,12 +411,14 @@ impl<'s> Parser<'s, '_> {
         Ok(args)
     }
 
-    fn is_name_path(&self, expr: Id) -> bool {
+    pub fn is_name_path(&self, expr: Id) -> bool {
         let mut current = expr;
         loop {
             match &self.ast[current].data {
                 Data::Identifier { name } => return *name != "this" && *name != "super",
-                Data::MemberSelect { expr, name } if *name != "class" && *name != "this" => {
+                Data::MemberSelect { expr, name }
+                    if !matches!(*name, "class" | "this" | "super") =>
+                {
                     current = *expr;
                 }
                 _ => return false,
@@ -395,7 +430,6 @@ impl<'s> Parser<'s, '_> {
         let mut expr = primary;
         loop {
             expr = match self.tag() {
-                Tag::Dot if self.peek(1) == Tag::At => self.expression_type(expr)?,
                 Tag::Dot => self.selector(expr)?,
                 Tag::LeftParen if self.is_callable(expr) => self.call(Vec::new(), expr)?,
                 Tag::LeftBracket if self.peek(1) == Tag::RightBracket => {
@@ -436,14 +470,20 @@ impl<'s> Parser<'s, '_> {
             let message = format!("expected an expression, found {}", self.found());
             return self.fail(&message);
         }
+        let from = self.at;
         let ty = self.type_rest(base)?;
+        let annotated = (from..self.at)
+            .find(|&at| self.tag_at(at) == Tag::Dot && self.tag_at(at + 1) == Tag::At);
+        if let Some(dot) = annotated {
+            return self.fail_at(self.tok(dot + 1).start, "annotations are not allowed here");
+        }
         let ty = self.dimensions(ty)?;
         self.after_expression_type(ty)
     }
 
     fn member_reference(&mut self, expr: Id, start: u32) -> Parse<Id> {
         self.expect(Tag::DoubleColon)?;
-        let type_args = self.type_arguments_if_present()?;
+        let type_args = self.explicit_type_arguments()?;
         let is_new = self.eat(Tag::Key(Keyword::New));
         let name = if is_new { "new" } else { self.identifier()? };
         Ok(self.node(
@@ -463,7 +503,7 @@ impl<'s> Parser<'s, '_> {
         match self.tag() {
             Tag::Identifier => self.select_name(expr),
             Tag::Key(Keyword::New) => self.creation(Some(expr)),
-            Tag::Key(Keyword::This | Keyword::Class) => {
+            Tag::Key(Keyword::This | Keyword::Class) if self.is_name_path(expr) => {
                 let name = self.text();
                 self.advance();
                 Ok(self.node(start, Data::MemberSelect { expr, name }))
@@ -475,7 +515,7 @@ impl<'s> Parser<'s, '_> {
                 Ok(self.node(start, Data::MemberSelect { expr, name }))
             }
             Tag::LESS => {
-                let type_args = self.type_arguments()?;
+                let type_args = self.explicit_type_arguments()?;
                 let name = if self.tag() == Tag::Key(Keyword::Super) {
                     let name = self.text();
                     self.advance();
@@ -496,7 +536,7 @@ impl<'s> Parser<'s, '_> {
     fn creation(&mut self, enclosing: Option<Id>) -> Parse<Id> {
         let start = enclosing.map_or_else(|| self.start(), |id| self.start_of(id));
         self.advance();
-        let type_args = self.type_arguments_if_present()?;
+        let type_args = self.explicit_type_arguments()?;
         let annotations = self.annotations(true)?;
         let primitive = self.tag().is_primitive();
         let ty = if primitive {

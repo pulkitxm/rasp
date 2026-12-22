@@ -76,14 +76,34 @@ fn speed(path: &str) -> String {
     )
 }
 
+fn identifiers() -> String {
+    ["", "a"]
+        .iter()
+        .enumerate()
+        .flat_map(|(place, prefix)| {
+            ('\0'..=char::MAX)
+                .filter(move |c| {
+                    let source = format!("{prefix}{c}");
+                    rasp_java::lexer::lex(&source).is_ok_and(|lexed| {
+                        let first = &lexed.tokens[0];
+                        first.kind == rasp_java::token::TokenKind::Identifier
+                            && first.end as usize == source.len()
+                    })
+                })
+                .map(move |c| format!("{place} {}\n", u32::from(c)))
+        })
+        .collect()
+}
+
 fn run() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let output = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["snip", path] => snippets(path),
         ["hash", path] => hashes(path),
         ["speed", path] => speed(path),
+        ["identifiers"] => identifiers(),
         ["file", path] => section(path, &std::fs::read_to_string(path).unwrap_or_default()),
-        _ => "usage: dump (snip|hash|speed|file) PATH\n".to_owned(),
+        _ => "usage: dump (snip|hash|speed|file) PATH | identifiers\n".to_owned(),
     };
     print!("{output}");
 }

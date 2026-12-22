@@ -190,11 +190,21 @@ impl<'s> Parser<'s, '_> {
         Ok(args)
     }
 
-    pub fn type_arguments_if_present(&mut self) -> Parse<Vec<Id>> {
-        if self.tag() == Tag::LESS {
-            self.type_arguments()
-        } else {
-            Ok(Vec::new())
+    pub fn explicit_type_arguments(&mut self) -> Parse<Vec<Id>> {
+        if self.tag() != Tag::LESS {
+            return Ok(Vec::new());
+        }
+        let args = self.type_arguments()?;
+        let wildcard = args.iter().find(|&&id| match &self.ast[id].data {
+            Data::Wildcard { .. } => true,
+            Data::AnnotatedType { ty, .. } => {
+                matches!(self.ast[*ty].data, Data::Wildcard { .. })
+            }
+            _ => false,
+        });
+        match wildcard {
+            Some(&id) => self.fail_at(self.start_of(id), "wildcards are not allowed here"),
+            None => Ok(args),
         }
     }
 

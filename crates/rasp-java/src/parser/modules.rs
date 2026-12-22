@@ -5,9 +5,13 @@ use crate::token::Keyword;
 
 impl Parser<'_, '_> {
     pub fn module(&mut self, annotations: Vec<Id>, at: usize) -> Parse<Id> {
-        let start = self.tok(at).start;
         let doc = self.doc_before(at);
         let open = self.eat_word("open");
+        let start = if annotations.is_empty() {
+            self.start()
+        } else {
+            self.tok(at).start
+        };
         if !self.eat_word("module") {
             let message = format!("expected 'module', found {}", self.found());
             return self.fail(&message);
