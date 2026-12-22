@@ -432,3 +432,52 @@ fn an_extended_selector_with_an_interpolation_breaks_like_the_selector_of_a_rule
 ",
     );
 }
+
+fn check_kept(name: &str, text: &str) {
+    let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
+    let actual = format_stdin(&rasp, &["fmt"], name, text);
+    assert_eq!(String::from_utf8_lossy(&actual.stdout), text);
+}
+
+#[test]
+fn a_list_in_parentheses_gets_no_comma_that_makes_it_another_list() {
+    check_kept(
+        "a.scss",
+        "$shape: (
+  corner: (
+    28px 28px 0 0
+  ),
+  other: (
+    28px 28px 0 0,
+  ),
+);
+",
+    );
+}
+
+#[test]
+fn a_color_in_a_mixin_call_keeps_its_digits() {
+    check_kept(
+        "a.less",
+        "a {
+  .gradient(#5a8e00, 1);
+}
+",
+    );
+}
+
+#[test]
+fn a_comment_behind_the_last_entry_of_a_map_is_settled_at_once() {
+    check_kept(
+        "a.scss",
+        "$sizes: map.merge(
+  (
+    small: 1px,
+    large: 2px,
+    // in px
+  ),
+  $more
+);
+",
+    );
+}

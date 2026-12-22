@@ -896,6 +896,69 @@ rasp prints:
 </p>
 ```
 
+## SCSS: a list in parentheses gets no comma of its own
+
+Prettier 3.10.3 writes a trailing comma after the only entry of every pair of parentheses inside a map. In Sass `(28px 28px 0 0)` is a list of four sizes, and `(28px 28px 0 0,)` is a list with one entry that holds the four sizes, so `list.nth` and a `border-radius` get another value. rasp adds no comma there and keeps one that the source has.
+
+With the source:
+
+```text
+$shape: (
+  corner: (28px 28px 0 0),
+);
+```
+
+Prettier prints:
+
+```text
+$shape: (
+  corner: (
+    28px 28px 0 0,
+  ),
+);
+```
+
+rasp prints:
+
+```text
+$shape: (
+  corner: (
+    28px 28px 0 0
+  ),
+);
+```
+
+## Less: a color in a mixin call keeps its digits
+
+In the arguments of a mixin call, Prettier 3.10.3 reads the digits, the `e` and the zeros of a color such as `#5a8e00` as a number with an exponent and removes the exponent, which gives another color.
+
+With the source:
+
+```text
+a {
+  .gradient(#5a8e00, 1);
+}
+```
+
+Prettier prints `.gradient(#5a8, 1);`, rasp prints the source.
+
+## CSS, SCSS and Less: no space between `!important` and the semicolon
+
+Prettier 3.10.3 copies the spaces and line breaks that the source has between `!important` and the `;`. rasp prints none.
+
+With the source:
+
+```text
+a {
+  color: red !important
+  ;
+}
+```
+
+Prettier prints the source, rasp prints `color: red !important;`.
+
+In the same way, Prettier keeps the line breaks in a custom property without a value (`--a:` and a `;` on the next line). rasp prints `--a: ;`.
+
 ## CSS, SCSS and Less: a comment inside a statement stays where it was written
 
 Prettier 3.10.3 deletes a comment between some tokens, moves a `;` or an `!important` into a `//` comment, or needs two or three runs until the result stops changing. rasp keeps every comment between the tokens it was written between, and a second run changes nothing. Where Prettier settles after more runs, rasp prints that result at once.
@@ -932,6 +995,19 @@ rasp also puts one space around a comment where Prettier copies the spaces of th
 $sizes: (
   small: 1px,
 ) /* in px */;
+```
+
+A `//` comment behind the last entry of a map inside a call moves to the next line only in the second run of Prettier. rasp puts it there at once:
+
+```scss
+$sizes: map.merge(
+  (
+    small: 1px,
+    large: 2px,
+    // in px
+  ),
+  $more
+);
 ```
 
 The files in `tests/fixtures/css-comment-positions` list the positions: a comment at `|` prints as in Prettier, one at `¦` prints as described here.
