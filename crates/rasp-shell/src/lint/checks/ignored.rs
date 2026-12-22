@@ -6,10 +6,10 @@ use super::status::has_option;
 use super::wording::Enabled;
 use super::{Lint, Severity};
 use crate::ast::{Command, Word, WordPart};
+use crate::lint::names;
 use crate::token::Token;
 use crate::walk::Node;
 
-const SETTINGS: &[&str] = &["declare", "export", "let", "local", "readonly", "typeset"];
 const HARMLESS: &[&str] = &["basename", "dirname", "echo", "printf", "set", "shopt"];
 const ACCEPTED: &[&str] = &[":", "echo", "true"];
 
@@ -181,7 +181,7 @@ fn accepted(tree: &Tree<'_>, id: Id) -> bool {
     match tree.node(id) {
         Node::Command(Command::Let(_)) => true,
         Node::Command(Command::Decl(_)) => !fixed(tree, id),
-        Node::Command(Command::Call(_)) => named(tree, id, SETTINGS),
+        Node::Command(Command::Call(_)) => named(tree, id, names::DECLARES),
         _ => false,
     }
 }

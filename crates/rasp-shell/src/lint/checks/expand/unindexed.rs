@@ -1,3 +1,4 @@
+use crate::lint::names;
 use std::collections::{HashMap, HashSet};
 
 use super::super::super::flow::{arithm_name, is_assign_op, plain};
@@ -18,25 +19,6 @@ use crate::ast::{
 use crate::lint::words::leading_text;
 use crate::token::Token;
 use crate::walk::Node;
-
-const BUILTIN_ARRAYS: &[&str] = &[
-    "BASH_ALIASES",
-    "BASH_ARGC",
-    "BASH_ARGV",
-    "BASH_CMDS",
-    "BASH_LINENO",
-    "BASH_REMATCH",
-    "BASH_SOURCE",
-    "BASH_VERSINFO",
-    "COMPREPLY",
-    "COMP_WORDS",
-    "COPROC",
-    "DIRSTACK",
-    "FUNCNAME",
-    "GROUPS",
-    "MAPFILE",
-    "PIPESTATUS",
-];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Change {
@@ -64,7 +46,7 @@ struct Arrays<'l, 't, 'a> {
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
     let tree = lint.tree;
     let held = if lint.shell == Shell::Bash {
-        BUILTIN_ARRAYS.iter().map(|&name| name.to_owned()).collect()
+        names::ARRAYS.iter().map(|&name| name.to_owned()).collect()
     } else {
         HashSet::new()
     };

@@ -4,21 +4,8 @@ use super::commands::{Arg, Cmd, has_glob, operands, word_span};
 use super::streams::whole;
 use super::{Lint, Severity};
 use crate::ast::{Word, WordPart};
+use crate::lint::names;
 use crate::walk::Node;
-
-const RUN: &[&str] = &["-exec", "-execdir", "-ok", "-okdir"];
-const NAMES: &[&str] = &[
-    "-name",
-    "-iname",
-    "-regex",
-    "-iregex",
-    "-wholename",
-    "-iwholename",
-];
-const ACTIONS: &[&str] = &[
-    "-exec", "-execdir", "-delete", "-print", "-print0", "-fls", "-fprint", "-fprint0", "-fprintf",
-    "-ls", "-ok", "-okdir", "-printf",
-];
 
 fn is_one(arg: Option<&Arg<'_>>, names: &[&str]) -> bool {
     arg.and_then(|(_, word)| literal(word))
@@ -52,10 +39,12 @@ pub(super) fn check(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {
 
 fn ungrouped(lint: &mut Lint<'_, '_>, args: &[Arg<'_>]) {
     for six in args.windows(6) {
-        if is_one(six.first(), NAMES)
+        if is_one(six.first(), names::FIND_NAMES)
             && is_one(six.get(2), &["-o", "-or"])
-            && is_one(six.get(3), NAMES)
-            && let Some((id, _)) = six.get(5).filter(|arg| is_one(Some(arg), ACTIONS))
+            && is_one(six.get(3), names::FIND_NAMES)
+            && let Some((id, _)) = six
+                .get(5)
+                .filter(|arg| is_one(Some(arg), names::FIND_ACTIONS))
         {
             lint.at(
                 2146,
@@ -85,7 +74,7 @@ fn one_word(lint: &mut Lint<'_, '_>, args: &[Arg<'_>]) {
         };
         let several = dynamic(word)
             || literal(word).is_some_and(|text| text.contains([' ', '|', ';']) && text != ";");
-        if is_one(Some(flag), RUN) && several && is_one(Some(stop), &[";", "+"]) {
+        if is_one(Some(flag), names::FIND_RUNS) && several && is_one(Some(stop), &[";", "+"]) {
             lint.at(
                 2150,
                 Severity::Warning,
@@ -108,7 +97,7 @@ fn holds_name(parts: &[WordPart]) -> bool {
 fn script(lint: &mut Lint<'_, '_>, args: &[Arg<'_>]) {
     let start = args
         .iter()
-        .position(|arg| is_one(Some(arg), RUN))
+        .position(|arg| is_one(Some(arg), names::FIND_RUNS))
         .unwrap_or(args.len());
     let mut shell = false;
     let mut code = false;

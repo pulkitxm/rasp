@@ -3,64 +3,9 @@ use super::super::super::tree::Id;
 use super::super::super::words::param_name;
 use super::Posix;
 use crate::ast::{ArithmExpr, CmdSubst, Command, ParamExp, SubstForm, Word, WordPart};
+use crate::lint::names;
 use crate::token::Token;
 use crate::walk::Node;
-
-const SPECIAL: &[&str] = &[
-    "BASH",
-    "BASHOPTS",
-    "BASHPID",
-    "BASH_ALIASES",
-    "BASH_ARGC",
-    "BASH_ARGV",
-    "BASH_ARGV0",
-    "BASH_CMDS",
-    "BASH_COMMAND",
-    "BASH_EXECUTION_STRING",
-    "BASH_LINENO",
-    "BASH_LOADABLES_PATH",
-    "BASH_MONOSECONDS",
-    "BASH_REMATCH",
-    "BASH_SOURCE",
-    "BASH_SUBSHELL",
-    "BASH_VERSINFO",
-    "COMP_CWORD",
-    "COMP_KEY",
-    "COMP_LINE",
-    "COMP_POINT",
-    "COMP_TYPE",
-    "COMP_WORDBREAKS",
-    "COMP_WORDS",
-    "COPROC",
-    "DIRSTACK",
-    "EPOCHREALTIME",
-    "EPOCHSECONDS",
-    "EUID",
-    "FUNCNAME",
-    "GROUPS",
-    "HISTCMD",
-    "HOSTNAME",
-    "HOSTTYPE",
-    "MACHTYPE",
-    "MAPFILE",
-    "OSTYPE",
-    "PIPESTATUS",
-    "RANDOM",
-    "SECONDS",
-    "SHELLOPTS",
-    "SHLVL",
-    "SRANDOM",
-    "UID",
-];
-
-const ALWAYS_SPECIAL: &[&str] = &[
-    "BASH_MONOSECONDS",
-    "EPOCHREALTIME",
-    "EPOCHSECONDS",
-    "RANDOM",
-    "SECONDS",
-    "SRANDOM",
-];
 
 struct Braced<'s> {
     all: bool,
@@ -149,8 +94,8 @@ impl Posix<'_, '_, '_> {
     }
 
     fn special_name(&mut self, span: (usize, usize), name: &str) {
-        let known = SPECIAL.binary_search(&name).is_ok()
-            && (ALWAYS_SPECIAL.contains(&name) || !self.assigned.contains(name));
+        let known = names::BASH_VARIABLES.binary_search(&name).is_ok()
+            && (names::CLOCKS.contains(&name) || !self.assigned.contains(name));
         if known || (name == "_" && self.shell == Shell::Sh && !self.assigned.contains(name)) {
             self.all(3028, span, format!("POSIX sh does not set `{name}`."));
         }

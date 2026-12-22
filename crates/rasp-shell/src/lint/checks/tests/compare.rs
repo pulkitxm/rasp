@@ -1,3 +1,4 @@
+use crate::lint::names;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
@@ -311,10 +312,7 @@ pub(super) fn wrapper(name: &str) -> bool {
 
 fn is_search(name: &str) -> bool {
     let name = name.rsplit('/').next().unwrap_or_default();
-    matches!(
-        name,
-        "grep" | "egrep" | "fgrep" | "zgrep" | "bzgrep" | "xzgrep"
-    )
+    names::GREPS.contains(&name)
 }
 
 pub(super) fn blank_end(src: &str, from: usize) -> usize {

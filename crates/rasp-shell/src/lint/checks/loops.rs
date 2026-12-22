@@ -3,9 +3,8 @@ use super::commands::{Cmd, leading};
 use super::pipes::{call_of, pipeline};
 use super::{Lint, Severity};
 use crate::ast::{Command, Loop, WordPart};
+use crate::lint::names;
 use crate::walk::Node;
-
-const READERS: &[&str] = &["awk", "cat", "cut", "egrep", "fgrep", "grep", "sed", "sort"];
 
 pub(super) fn check(lint: &mut Lint<'_, '_>, id: Id) {
     let tree = lint.tree;
@@ -64,9 +63,9 @@ pub(super) fn check(lint: &mut Lint<'_, '_>, id: Id) {
             "Use a pattern such as `for f in *` in place of `ls`.",
         ),
         _ if names.iter().all(|cmd| {
-            cmd.name
-                .as_deref()
-                .is_some_and(|name| READERS.contains(&name.rsplit('/').next().unwrap_or_default()))
+            cmd.name.as_deref().is_some_and(|name| {
+                names::READS_LINES.contains(&name.rsplit('/').next().unwrap_or_default())
+            })
         }) =>
         {
             (

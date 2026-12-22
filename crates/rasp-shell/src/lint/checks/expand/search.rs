@@ -4,28 +4,8 @@ use super::flat::{has_glob, searched_text};
 use super::tool::{base, utility};
 use super::{Lint, Severity, mark};
 use crate::ast::{Command, Word};
+use crate::lint::names;
 use crate::walk::Node;
-
-const FIND_PATTERNS: &[&str] = &[
-    "-name",
-    "-iname",
-    "-path",
-    "-ipath",
-    "-wholename",
-    "-iwholename",
-    "-regex",
-    "-iregex",
-    "-lname",
-    "-ilname",
-];
-
-const PLAIN_SEARCH: &[&str] = &[
-    "only-matching",
-    "fixed-strings",
-    "include",
-    "exclude",
-    "exclude-dir",
-];
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
     let tree = lint.tree;
@@ -75,7 +55,7 @@ fn found(lint: &mut Lint<'_, '_>, id: Id) {
                 "Quote this pattern so that `find` gets it and not the shell.",
             );
         }
-        pattern = literal(word).is_some_and(|text| FIND_PATTERNS.contains(&text.as_str()));
+        pattern = literal(word).is_some_and(|text| names::FIND_PATTERNS.contains(&text.as_str()));
     }
 }
 
@@ -84,7 +64,7 @@ fn unfinished(lint: &mut Lint<'_, '_>, id: Id) {
     let mut last = id;
     for (word_id, word) in lint.tree.words(id) {
         match literal(word).as_deref() {
-            Some("-exec" | "-execdir" | "-ok" | "-okdir") => running = true,
+            Some(text) if names::FIND_RUNS.contains(&text) => running = true,
             Some(";" | "+") => running = false,
             _ => {}
         }
@@ -151,7 +131,7 @@ fn looks_like_glob(text: &str) -> bool {
 
 fn plain_search(arg: &str) -> bool {
     if let Some(name) = arg.strip_prefix("--") {
-        return PLAIN_SEARCH.contains(&name.split('=').next().unwrap_or_default());
+        return names::GREP_PLAIN.contains(&name.split('=').next().unwrap_or_default());
     }
     arg.strip_prefix('-')
         .is_some_and(|flags| flags.contains(['o', 'F']))

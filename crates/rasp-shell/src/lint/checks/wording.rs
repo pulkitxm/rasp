@@ -9,14 +9,9 @@ use super::status::function_body;
 use super::{Lint, Severity};
 use crate::ast::{Command, Word, WordPart};
 use crate::lint::fix::Edit;
+use crate::lint::names;
 use crate::token::Token;
 use crate::walk::Node;
-
-const SHELL_ONLY: &[&str] = &[
-    "cd", "command", "declare", "eval", "exec", "exit", "export", "hash", "history", "local",
-    "popd", "pushd", "read", "readonly", "return", "set", "source", "trap", "type", "typeset",
-    "ulimit", "umask", "unset", "wait",
-];
 
 pub(super) struct Enabled(Vec<String>);
 
@@ -114,7 +109,7 @@ fn raised(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {
         return;
     };
     let name = cmd.rest().get(at).and_then(|(_, word)| literal(word));
-    if name.is_some_and(|name| SHELL_ONLY.contains(&name.as_str())) {
+    if name.is_some_and(|name| names::SHELL_BUILTINS.contains(&name.as_str())) {
         let span = stmt_span(lint.tree, cmd.id);
         lint.span(
             2232,

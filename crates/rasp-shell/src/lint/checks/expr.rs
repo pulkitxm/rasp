@@ -2,21 +2,16 @@ use super::super::words::literal;
 use super::commands::{Arg, Cmd, globs, has_glob, stmt_span};
 use super::{Lint, Severity};
 use crate::ast::{Word, WordPart};
-
-const KEPT: &[&str] = &[
-    ":", "<", ">", "<=", ">=", "match", "length", "substr", "index",
-];
-const NAMED: &[&str] = &["match", "length", "substr", "index"];
+use crate::lint::names;
 
 pub(super) fn check(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {
     if cmd.base().as_deref() != Some("expr") {
         return;
     }
     let args = cmd.rest();
-    if !args
-        .iter()
-        .any(|(_, word)| literal(word).is_some_and(|text| KEPT.contains(&text.as_str())))
-    {
+    if !args.iter().any(|(_, word)| {
+        literal(word).is_some_and(|text| names::EXPR_STRINGS.contains(&text.as_str()))
+    }) {
         let span = cmd.word(lint.tree);
         lint.span(
             2003,
@@ -51,7 +46,7 @@ fn operands(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>, args: &[Arg<'_>]) {
         _ => {}
     }
     if let [(id, first), _, ..] = args
-        && literal(first).is_some_and(|text| NAMED.contains(&text.as_str()))
+        && literal(first).is_some_and(|text| names::EXPR_NAMES.contains(&text.as_str()))
     {
         lint.at(
             2308,

@@ -1,3 +1,4 @@
+use crate::lint::names;
 use std::collections::BTreeSet;
 
 use super::super::super::reader::is_sum;
@@ -6,42 +7,7 @@ use super::super::super::words::gap;
 use super::{Arg, Posix, Simple, UNKNOWN};
 use crate::ast::{ArithmExpr, Command, LetClause, Stmt, Word, WordPart};
 
-const ABSENT: &[&str] = &[
-    "builtin",
-    "caller",
-    "compgen",
-    "complete",
-    "declare",
-    "dirs",
-    "disown",
-    "enable",
-    "mapfile",
-    "popd",
-    "pushd",
-    "readarray",
-    "shopt",
-    "suspend",
-    "typeset",
-];
-
 const SET_FLAGS: &str = "abCefhmnouvx";
-
-const SET_NAMES: &[&str] = &[
-    "allexport",
-    "errexit",
-    "ignoreeof",
-    "monitor",
-    "noclobber",
-    "noexec",
-    "noglob",
-    "nolog",
-    "notify",
-    "nounset",
-    "pipefail",
-    "verbose",
-    "vi",
-    "xtrace",
-];
 
 fn builtin_flags(name: &str, shell: Shell) -> Option<&'static str> {
     let sh = shell == Shell::Sh;
@@ -212,7 +178,7 @@ impl Posix<'_, '_, '_> {
                 self.all(3039, span, "POSIX sh has no `let`. Use `$((..))`.");
             }
             Some("trap") => self.signals(simple.args()),
-            Some(name) if ABSENT.contains(&name) => {
+            Some(name) if names::BASH_ONLY.contains(&name) => {
                 self.all(3044, span, format!("POSIX sh has no `{name}`."));
             }
             _ => {}
@@ -327,7 +293,7 @@ impl Posix<'_, '_, '_> {
                 let Some(name) = &option.text else {
                     return;
                 };
-                if !SET_NAMES.contains(&name.as_str()) {
+                if !names::SET_OPTIONS.contains(&name.as_str()) {
                     self.all(
                         3040,
                         option.span(),

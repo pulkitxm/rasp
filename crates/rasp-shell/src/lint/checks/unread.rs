@@ -3,15 +3,9 @@ use super::commands::{Cmd, flagged, stmt_span};
 use super::pipes::pipeline;
 use super::{Lint, Severity};
 use crate::ast::{Command, WordPart};
+use crate::lint::names;
 use crate::token::Token;
 use crate::walk::Node;
-
-const DEAF: &[&str] = &[
-    "alias", "basename", "bg", "cal", "cd", "chgrp", "chmod", "chown", "cp", "du", "echo",
-    "export", "fg", "fuser", "getconf", "getopts", "ipcrm", "ipcs", "jobs", "kill", "ln", "locale",
-    "ls", "mv", "printf", "ps", "pwd", "readlink", "realpath", "renice", "rm", "rmdir", "set",
-    "sleep", "touch", "trap", "ulimit", "unalias", "uname",
-];
 
 pub(super) fn piped(lint: &mut Lint<'_, '_>, id: Id) {
     let tree = lint.tree;
@@ -82,7 +76,7 @@ fn deaf(tree: &Tree<'_>, stmt: Id, input: bool) -> Option<Id> {
         "du" => input && flagged(cmd.args(), &["files0-from"]),
         _ => false,
     };
-    (DEAF.contains(&name) && !asks).then_some(id)
+    (names::IGNORES_INPUT.contains(&name) && !asks).then_some(id)
 }
 
 fn runs_inside(tree: &Tree<'_>, stmt: Id, input: bool) -> bool {

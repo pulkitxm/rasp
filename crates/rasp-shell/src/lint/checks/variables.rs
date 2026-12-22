@@ -1,3 +1,4 @@
+use crate::lint::names;
 use std::collections::HashSet;
 
 use super::super::vars::{Use, Vars, collect};
@@ -6,140 +7,6 @@ use super::wording::Enabled;
 use super::{Lint, Severity};
 
 const REST: &[&str] = &["REST", "rest"];
-
-const KNOWN: &[&str] = &[
-    "BASH",
-    "BASHOPTS",
-    "BASHPID",
-    "BASH_ALIASES",
-    "BASH_ARGC",
-    "BASH_ARGV",
-    "BASH_ARGV0",
-    "BASH_CMDS",
-    "BASH_COMMAND",
-    "BASH_COMPAT",
-    "BASH_ENV",
-    "BASH_EXECUTION_STRING",
-    "BASH_LINENO",
-    "BASH_LOADABLES_PATH",
-    "BASH_MONOSECONDS",
-    "BASH_REMATCH",
-    "BASH_SOURCE",
-    "BASH_SUBSHELL",
-    "BASH_TRAPSIG",
-    "BASH_VERSINFO",
-    "BASH_VERSION",
-    "BASH_XTRACEFD",
-    "CDPATH",
-    "CHILD_MAX",
-    "COLUMNS",
-    "COMPREPLY",
-    "COMP_CWORD",
-    "COMP_KEY",
-    "COMP_LINE",
-    "COMP_POINT",
-    "COMP_TYPE",
-    "COMP_WORDBREAKS",
-    "COMP_WORDS",
-    "COPROC",
-    "DIRSTACK",
-    "DISPLAY",
-    "EMACS",
-    "ENV",
-    "EPOCHREALTIME",
-    "EPOCHSECONDS",
-    "EUID",
-    "EXECIGNORE",
-    "FCEDIT",
-    "FIGNORE",
-    "FLAGS_ARGC",
-    "FLAGS_ARGV",
-    "FLAGS_ERROR",
-    "FLAGS_FALSE",
-    "FLAGS_HELP",
-    "FLAGS_PARENT",
-    "FLAGS_TRUE",
-    "FLAGS_VERSION",
-    "FUNCNAME",
-    "FUNCNEST",
-    "GLOBIGNORE",
-    "GLOBSORT",
-    "GROUPS",
-    "HISTCMD",
-    "HISTCONTROL",
-    "HISTFILE",
-    "HISTFILESIZE",
-    "HISTIGNORE",
-    "HISTSIZE",
-    "HISTTIMEFORMAT",
-    "HOME",
-    "HOSTFILE",
-    "HOSTNAME",
-    "HOSTTYPE",
-    "IFS",
-    "IGNOREEOF",
-    "INPUTRC",
-    "INSIDE_EMACS",
-    "KRB5CCNAME",
-    "LANG",
-    "LANGUAGE",
-    "LC_ALL",
-    "LC_COLLATE",
-    "LC_CTYPE",
-    "LC_MESSAGES",
-    "LC_MONETARY",
-    "LC_NUMERIC",
-    "LC_TIME",
-    "LD_LIBRARY_PATH",
-    "LINENO",
-    "LINES",
-    "LOGNAME",
-    "MACHTYPE",
-    "MAIL",
-    "MAILCHECK",
-    "MAILPATH",
-    "MAPFILE",
-    "OLDPWD",
-    "OPTARG",
-    "OPTERR",
-    "OPTIND",
-    "OSTYPE",
-    "PATH",
-    "PIPESTATUS",
-    "POSIXLY_CORRECT",
-    "PPID",
-    "PROMPT_COMMAND",
-    "PROMPT_DIRTRIM",
-    "PS0",
-    "PS1",
-    "PS2",
-    "PS3",
-    "PS4",
-    "PWD",
-    "RANDOM",
-    "READLINE_ARGUMENT",
-    "READLINE_LINE",
-    "READLINE_MARK",
-    "READLINE_POINT",
-    "REPLY",
-    "SECONDS",
-    "SHELL",
-    "SHELLOPTS",
-    "SHLVL",
-    "SRANDOM",
-    "TERM",
-    "TIMEFORMAT",
-    "TMOUT",
-    "TMPDIR",
-    "TZ",
-    "UID",
-    "USER",
-    "XAUTHORITY",
-    "auto_resume",
-    "flags_error",
-    "flags_return",
-    "histchars",
-];
 
 const UPPERCASE: &str = "check-unassigned-uppercase";
 
@@ -160,7 +27,7 @@ fn unused(lint: &mut Lint<'_, '_>, vars: &Vars<'_>) {
     let mut seen = HashSet::new();
     for Use { name, span, .. } in vars.assigned.iter().rev() {
         if name.starts_with('_')
-            || KNOWN.contains(&name.as_ref())
+            || names::VARIABLES.contains(&name.as_ref())
             || REST.contains(&name.as_ref())
             || read.contains(name.as_ref())
             || vars.named.contains(name.as_ref())
@@ -192,7 +59,7 @@ fn unassigned(lint: &mut Lint<'_, '_>, vars: &Vars<'_>) {
         let name = name.as_ref();
         if assigned.contains(name)
             || vars.guarded.contains(name)
-            || KNOWN.contains(&name)
+            || names::VARIABLES.contains(&name)
             || REST.contains(&name)
             || !(upper && is_name(name) && name != "_"
                 || name.contains(|c: char| c.is_ascii_lowercase()))
@@ -248,7 +115,7 @@ fn misspelled(lint: &mut Lint<'_, '_>, vars: &Vars<'_>) {
         let name = name.as_ref();
         if assigned.contains(name)
             || vars.guarded.contains(name)
-            || KNOWN.contains(&name)
+            || names::VARIABLES.contains(&name)
             || name.contains(|c: char| c.is_ascii_lowercase())
             || !seen.insert(name)
             || *safe

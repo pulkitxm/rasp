@@ -2,6 +2,7 @@ use super::super::super::flow::plain;
 use super::super::super::tree::{Id, Tree};
 use super::super::super::words::literal;
 use crate::ast::{Command, Word};
+use crate::lint::names;
 use crate::walk::Node;
 
 pub(super) fn base(name: &str) -> &str {
@@ -67,7 +68,7 @@ fn target(args: &[Word]) -> Option<usize> {
     }
     let run = args
         .iter()
-        .position(|word| matches!(plain(word), Some("-exec" | "-execdir" | "-ok" | "-okdir")));
+        .position(|word| plain(word).is_some_and(|text| names::FIND_RUNS.contains(&text)));
     Some(run.map_or(at, |run| run + 1))
 }
 

@@ -3,41 +3,13 @@ use super::super::words::{literal, unescape};
 use super::commands::{Cmd, flagged, flags, leading, word_span};
 use super::{Lint, Severity};
 use crate::ast::{Word, WordPart};
+use crate::lint::names;
 use crate::token::Token;
 
 const HELD: char = '\u{1}';
 const HOLE: char = '\u{2}';
-const INNER_STAR: char = '\u{3}';
+const QUOTED_STAR: char = '\u{3}';
 const MAX_FORMS: usize = 256;
-const SYSTEM: &[&str] = &[
-    "",
-    "bin",
-    "boot",
-    "dev",
-    "etc",
-    "home",
-    "lib",
-    "lib64",
-    "media",
-    "mnt",
-    "opt",
-    "proc",
-    "root",
-    "run",
-    "sbin",
-    "srv",
-    "sys",
-    "usr",
-    "var",
-    "usr/bin",
-    "usr/include",
-    "usr/lib",
-    "usr/lib64",
-    "usr/libexec",
-    "usr/local",
-    "usr/sbin",
-    "usr/share",
-];
 
 pub(super) fn check(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {
     match cmd.base().as_deref() {
@@ -92,11 +64,19 @@ fn destroys(word: &Word, recursive: bool) -> bool {
 }
 
 fn empties(form: &str, recursive: bool, extended: bool) -> bool {
-    let filled = form.replace(HOLE, "");
-    if filled.len() == form.len() {
-        return false;
-    }
-    let Some(rest) = filled.strip_prefix('/') else {
+    form.contains(HOLE) && is_system(&form.replace(HOLE, ""), recursive, extended)
+}
+
+pub(super) fn is_system_folder(word: &Word, recursive: bool) -> bool {
+    let mut text = Vec::new();
+    outline(&word.parts, false, &mut text);
+    forms(&text)
+        .iter()
+        .any(|form| !form.contains([HOLE, HELD]) && is_system(form, recursive, false))
+}
+
+fn is_system(form: &str, recursive: bool, extended: bool) -> bool {
+    let Some(rest) = form.strip_prefix('/') else {
         return false;
     };
     let mut path: Vec<&str> = Vec::new();
@@ -107,29 +87,31 @@ fn empties(form: &str, recursive: bool, extended: bool) -> bool {
             step => path.push(step),
         }
     }
-    let mut starred = extended;
-    while let Some(step) = path.pop_if(|step| step.chars().all(|c| c == '*' || c == INNER_STAR)) {
-        starred |= step.contains('*');
-    }
-    (recursive || starred) && SYSTEM.contains(&path.join("/").as_str())
+    let is_star = |c| c == '*' || c == QUOTED_STAR;
+    while path.pop_if(|step| step.chars().all(is_star)).is_some() {}
+    (recursive || extended || form.contains('*')) && names::is_system_folder(&path)
+}
+
+const fn plain(c: char) -> (char, bool) {
+    (if c == '*' { QUOTED_STAR } else { c }, true)
 }
 
 fn outline(parts: &[WordPart], quoted: bool, text: &mut Vec<(char, bool)>) {
     for part in parts {
         match part {
             WordPart::Lit(lit) if quoted => {
-                text.extend(unescape(&lit.value, true).chars().map(|c| (c, true)));
+                text.extend(unescape(&lit.value, true).chars().map(plain));
             }
             WordPart::Lit(lit) => {
                 let mut chars = lit.value.chars();
                 while let Some(c) = chars.next() {
                     match c {
-                        '\\' => text.extend(chars.next().map(|c| (c, true))),
+                        '\\' => text.extend(chars.next().map(plain)),
                         c => text.push((c, false)),
                     }
                 }
             }
-            WordPart::Single(single) => text.extend(single.value.chars().map(|c| (c, true))),
+            WordPart::Single(single) => text.extend(single.value.chars().map(plain)),
             WordPart::Double(double) => outline(&double.parts, true, text),
             WordPart::Param(param)
                 if param.exp.as_ref().is_some_and(|exp| {
@@ -182,10 +164,11 @@ fn brace(text: &[(char, bool)]) -> Option<Vec<Vec<(char, bool)>>> {
                             .map(|inner| {
                                 let inner: Vec<(char, bool)> = inner
                                     .iter()
-                                    .map(|(c, quoted)| match c {
-                                        '*' => (INNER_STAR, true),
-                                        c => (*c, *quoted),
-                                    })
+                                    .map(
+                                        |(c, quoted)| {
+                                            if *c == '*' { plain(*c) } else { (*c, *quoted) }
+                                        },
+                                    )
                                     .collect();
                                 [head, &inner, tail].concat()
                             })

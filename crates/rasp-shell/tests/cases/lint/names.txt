@@ -1,0 +1,8980 @@
+=== a command name as a value|case.sh|2209
+#!/bin/bash
+x=admin
+x=alias
+x=ar
+x=asa
+x=ash
+x=at
+x=awk
+x=basename
+x=bash
+x=batch
+x=bc
+x=bg
+x=bind
+x=bioawk
+x=break
+x=builtin
+x=busybox
+x=bz3grep
+x=bzgrep
+x=c17
+x=c99
+x=cal
+x=caller
+x=cat
+x=cd
+x=cflow
+x=chgrp
+x=chmod
+x=chown
+x=chroot
+x=cksum
+x=cmp
+x=colon
+x=comm
+x=command
+x=compgen
+x=complete
+x=compopt
+x=compress
+x=continue
+x=cp
+x=crontab
+x=csh
+x=csplit
+x=ctags
+x=cut
+x=cxref
+x=dash
+x=date
+x=dd
+x=declare
+x=delta
+x=df
+x=diff
+x=dirname
+x=dirs
+x=disown
+x=doas
+x=docker
+x=dot
+x=dpkg-query
+x=du
+x=echo
+x=ed
+x=egrep
+x=enable
+x=env
+x=eval
+x=ex
+x=exec
+x=exit
+x=expand
+x=expect
+x=export
+x=expr
+x=false
+x=fc
+x=fg
+x=fgrep
+x=file
+x=find
+x=fish
+x=fold
+x=fort77
+x=fuser
+x=gawk
+x=gencat
+x=get
+x=getconf
+x=getopt
+x=getopts
+x=gettext
+x=git
+x=grep
+x=hash
+x=head
+x=help
+x=history
+x=hush
+x=iconv
+x=id
+x=ipcrm
+x=ipcs
+x=jobs
+x=join
+x=jq
+x=kill
+x=ksh
+x=ksh86
+x=ksh88
+x=ksh93
+x=kubectl
+x=let
+x=lex
+x=link
+x=ln
+x=local
+x=locale
+x=localedef
+x=logger
+x=logname
+x=logout
+x=lp
+x=ls
+x=lzgrep
+x=m4
+x=mailx
+x=make
+x=man
+x=mapfile
+x=mawk
+x=mesg
+x=mkdir
+x=mkfifo
+x=mksh
+x=more
+x=msgfmt
+x=mv
+x=mysql
+x=nawk
+x=newgrp
+x=ngettext
+x=nice
+x=nl
+x=nm
+x=node
+x=nohup
+x=oc
+x=od
+x=oksh
+x=parallel
+x=paste
+x=patch
+x=pathchk
+x=pax
+x=pdksh
+x=perl
+x=perl5
+x=pgrep
+x=php
+x=podman
+x=popd
+x=posh
+x=pr
+x=printf
+x=prs
+x=ps
+x=pushd
+x=pwd
+x=python
+x=qalter
+x=qdel
+x=qhold
+x=qmove
+x=qmsg
+x=qrerun
+x=qrls
+x=qselect
+x=qsig
+x=qstat
+x=qsub
+x=read
+x=readarray
+x=readlink
+x=readonly
+x=realpath
+x=rename
+x=renice
+x=return
+x=rg
+x=rm
+x=rmdel
+x=rmdir
+x=ruby
+x=run
+x=run0
+x=sact
+x=sccs
+x=screen
+x=sed
+x=set
+x=sh
+x=shift
+x=shopt
+x=sleep
+x=sort
+x=source
+x=split
+x=sponge
+x=ssh
+x=strings
+x=strip
+x=stty
+x=su
+x=sudo
+x=suspend
+x=tabs
+x=tail
+x=talk
+x=tcsh
+x=tee
+x=test
+x=time
+x=timeout
+x=times
+x=tmux
+x=touch
+x=tput
+x=tr
+x=trap
+x=true
+x=tsort
+x=tty
+x=type
+x=typeset
+x=ulimit
+x=umask
+x=unalias
+x=uname
+x=uncompress
+x=unexpand
+x=unget
+x=uniq
+x=unlink
+x=unset
+x=uucp
+x=uudecode
+x=uuencode
+x=uustat
+x=uux
+x=val
+x=vi
+x=wait
+x=watch
+x=wc
+x=what
+x=who
+x=write
+x=xargs
+x=xgettext
+x=xprop
+x=xzgrep
+x=yacc
+x=yash
+x=yq
+x=zcat
+x=zfgrep
+x=zgrep
+x=zipgrep
+x=zsh
+x=zstdgrep
+---
+2209 2:1-2:2 warning
+2209 3:1-3:2 warning
+2209 4:1-4:2 warning
+2209 5:1-5:2 warning
+2209 7:1-7:2 warning
+2209 8:1-8:2 warning
+2209 9:1-9:2 warning
+2209 11:1-11:2 warning
+2209 12:1-12:2 warning
+2209 13:1-13:2 warning
+2209 16:1-16:2 warning
+2209 22:1-22:2 warning
+2209 23:1-23:2 warning
+2209 25:1-25:2 warning
+2209 26:1-26:2 warning
+2209 27:1-27:2 warning
+2209 28:1-28:2 warning
+2209 29:1-29:2 warning
+2209 30:1-30:2 warning
+2209 32:1-32:2 warning
+2209 33:1-33:2 warning
+2209 34:1-34:2 warning
+2209 35:1-35:2 warning
+2209 36:1-36:2 warning
+2209 40:1-40:2 warning
+2209 41:1-41:2 warning
+2209 42:1-42:2 warning
+2209 43:1-43:2 warning
+2209 45:1-45:2 warning
+2209 46:1-46:2 warning
+2209 47:1-47:2 warning
+2209 48:1-48:2 warning
+2209 50:1-50:2 warning
+2209 51:1-51:2 warning
+2209 53:1-53:2 warning
+2209 54:1-54:2 warning
+2209 55:1-55:2 warning
+2209 56:1-56:2 warning
+2209 61:1-61:2 warning
+2209 63:1-63:2 warning
+2209 64:1-64:2 warning
+2209 65:1-65:2 warning
+2209 68:1-68:2 warning
+2209 69:1-69:2 warning
+2209 70:1-70:2 warning
+2209 71:1-71:2 warning
+2209 72:1-72:2 warning
+2209 73:1-73:2 warning
+2209 75:1-75:2 warning
+2209 76:1-76:2 warning
+2209 78:1-78:2 warning
+2209 79:1-79:2 warning
+2209 81:1-81:2 warning
+2209 82:1-82:2 warning
+2209 84:1-84:2 warning
+2209 86:1-86:2 warning
+2209 88:1-88:2 warning
+2209 89:1-89:2 warning
+2209 90:1-90:2 warning
+2209 92:1-92:2 warning
+2209 93:1-93:2 warning
+2209 95:1-95:2 warning
+2209 96:1-96:2 warning
+2209 97:1-97:2 warning
+2209 101:1-101:2 warning
+2209 103:1-103:2 warning
+2209 104:1-104:2 warning
+2209 105:1-105:2 warning
+2209 106:1-106:2 warning
+2209 108:1-108:2 warning
+2209 115:1-115:2 warning
+2209 116:1-116:2 warning
+2209 117:1-117:2 warning
+2209 119:1-119:2 warning
+2209 120:1-120:2 warning
+2209 121:1-121:2 warning
+2209 122:1-122:2 warning
+2209 124:1-124:2 warning
+2209 125:1-125:2 warning
+2209 127:1-127:2 warning
+2209 128:1-128:2 warning
+2209 129:1-129:2 warning
+2209 130:1-130:2 warning
+2209 133:1-133:2 warning
+2209 134:1-134:2 warning
+2209 135:1-135:2 warning
+2209 137:1-137:2 warning
+2209 138:1-138:2 warning
+2209 139:1-139:2 warning
+2209 142:1-142:2 warning
+2209 143:1-143:2 warning
+2209 144:1-144:2 warning
+2209 145:1-145:2 warning
+2209 146:1-146:2 warning
+2209 148:1-148:2 warning
+2209 150:1-150:2 warning
+2209 153:1-153:2 warning
+2209 154:1-154:2 warning
+2209 155:1-155:2 warning
+2209 156:1-156:2 warning
+2209 165:1-165:2 warning
+2209 166:1-166:2 warning
+2209 167:1-167:2 warning
+2209 168:1-168:2 warning
+2209 170:1-170:2 warning
+2209 183:1-183:2 warning
+2209 185:1-185:2 warning
+2209 186:1-186:2 warning
+2209 187:1-187:2 warning
+2209 189:1-189:2 warning
+2209 190:1-190:2 warning
+2209 192:1-192:2 warning
+2209 193:1-193:2 warning
+2209 194:1-194:2 warning
+2209 198:1-198:2 warning
+2209 199:1-199:2 warning
+2209 201:1-201:2 warning
+2209 202:1-202:2 warning
+2209 203:1-203:2 warning
+2209 204:1-204:2 warning
+2209 206:1-206:2 warning
+2209 207:1-207:2 warning
+2209 209:1-209:2 warning
+2209 212:1-212:2 warning
+2209 213:1-213:2 warning
+2209 214:1-214:2 warning
+2209 218:1-218:2 warning
+2209 219:1-219:2 warning
+2209 220:1-220:2 warning
+2209 222:1-222:2 warning
+2209 223:1-223:2 warning
+2209 224:1-224:2 warning
+2209 225:1-225:2 warning
+2209 226:1-226:2 warning
+2209 228:1-228:2 warning
+2209 229:1-229:2 warning
+2209 230:1-230:2 warning
+2209 231:1-231:2 warning
+2209 233:1-233:2 warning
+2209 234:1-234:2 warning
+2209 235:1-235:2 warning
+2209 237:1-237:2 warning
+2209 238:1-238:2 warning
+2209 239:1-239:2 warning
+2209 240:1-240:2 warning
+2209 241:1-241:2 warning
+2209 242:1-242:2 warning
+2209 243:1-243:2 warning
+2209 244:1-244:2 warning
+2209 245:1-245:2 warning
+2209 246:1-246:2 warning
+2209 247:1-247:2 warning
+2209 248:1-248:2 warning
+2209 249:1-249:2 warning
+2209 250:1-250:2 warning
+2209 251:1-251:2 warning
+2209 252:1-252:2 warning
+2209 253:1-253:2 warning
+2209 254:1-254:2 warning
+2209 256:1-256:2 warning
+2209 257:1-257:2 warning
+2209 258:1-258:2 warning
+2209 259:1-259:2 warning
+2209 260:1-260:2 warning
+2209 261:1-261:2 warning
+2209 264:1-264:2 warning
+2209 267:1-267:2 warning
+=== a command name as a file|case.sh|2238
+#!/bin/bash
+a > admin
+a > alias
+a > ar
+a > asa
+a > ash
+a > at
+a > awk
+a > basename
+a > bash
+a > batch
+a > bc
+a > bg
+a > bind
+a > bioawk
+a > break
+a > builtin
+a > busybox
+a > bz3grep
+a > bzgrep
+a > c17
+a > c99
+a > cal
+a > caller
+a > cat
+a > cd
+a > cflow
+a > chgrp
+a > chmod
+a > chown
+a > chroot
+a > cksum
+a > cmp
+a > colon
+a > comm
+a > command
+a > compgen
+a > complete
+a > compopt
+a > compress
+a > continue
+a > cp
+a > crontab
+a > csh
+a > csplit
+a > ctags
+a > cut
+a > cxref
+a > dash
+a > date
+a > dd
+a > declare
+a > delta
+a > df
+a > diff
+a > dirname
+a > dirs
+a > disown
+a > doas
+a > docker
+a > dot
+a > dpkg-query
+a > du
+a > echo
+a > ed
+a > egrep
+a > enable
+a > env
+a > eval
+a > ex
+a > exec
+a > exit
+a > expand
+a > expect
+a > export
+a > expr
+a > false
+a > fc
+a > fg
+a > fgrep
+a > file
+a > find
+a > fish
+a > fold
+a > fort77
+a > fuser
+a > gawk
+a > gencat
+a > get
+a > getconf
+a > getopt
+a > getopts
+a > gettext
+a > git
+a > grep
+a > hash
+a > head
+a > help
+a > history
+a > hush
+a > iconv
+a > id
+a > ipcrm
+a > ipcs
+a > jobs
+a > join
+a > jq
+a > kill
+a > ksh
+a > ksh86
+a > ksh88
+a > ksh93
+a > kubectl
+a > let
+a > lex
+a > link
+a > ln
+a > local
+a > locale
+a > localedef
+a > logger
+a > logname
+a > logout
+a > lp
+a > ls
+a > lzgrep
+a > m4
+a > mailx
+a > make
+a > man
+a > mapfile
+a > mawk
+a > mesg
+a > mkdir
+a > mkfifo
+a > mksh
+a > more
+a > msgfmt
+a > mv
+a > mysql
+a > nawk
+a > newgrp
+a > ngettext
+a > nice
+a > nl
+a > nm
+a > node
+a > nohup
+a > oc
+a > od
+a > oksh
+a > parallel
+a > paste
+a > patch
+a > pathchk
+a > pax
+a > pdksh
+a > perl
+a > perl5
+a > pgrep
+a > php
+a > podman
+a > popd
+a > posh
+a > pr
+a > printf
+a > prs
+a > ps
+a > pushd
+a > pwd
+a > python
+a > qalter
+a > qdel
+a > qhold
+a > qmove
+a > qmsg
+a > qrerun
+a > qrls
+a > qselect
+a > qsig
+a > qstat
+a > qsub
+a > read
+a > readarray
+a > readlink
+a > readonly
+a > realpath
+a > rename
+a > renice
+a > return
+a > rg
+a > rm
+a > rmdel
+a > rmdir
+a > ruby
+a > run
+a > run0
+a > sact
+a > sccs
+a > screen
+a > sed
+a > set
+a > sh
+a > shift
+a > shopt
+a > sleep
+a > sort
+a > source
+a > split
+a > sponge
+a > ssh
+a > strings
+a > strip
+a > stty
+a > su
+a > sudo
+a > suspend
+a > tabs
+a > tail
+a > talk
+a > tcsh
+a > tee
+a > test
+a > time
+a > timeout
+a > times
+a > tmux
+a > touch
+a > tput
+a > tr
+a > trap
+a > true
+a > tsort
+a > tty
+a > type
+a > typeset
+a > ulimit
+a > umask
+a > unalias
+a > uname
+a > uncompress
+a > unexpand
+a > unget
+a > uniq
+a > unlink
+a > unset
+a > uucp
+a > uudecode
+a > uuencode
+a > uustat
+a > uux
+a > val
+a > vi
+a > wait
+a > watch
+a > wc
+a > what
+a > who
+a > write
+a > xargs
+a > xgettext
+a > xprop
+a > xzgrep
+a > yacc
+a > yash
+a > yq
+a > zcat
+a > zfgrep
+a > zgrep
+a > zipgrep
+a > zsh
+a > zstdgrep
+---
+2238 2:5-2:10 warning
+2238 3:5-3:10 warning
+2238 4:5-4:7 warning
+2238 5:5-5:8 warning
+2238 7:5-7:7 warning
+2238 8:5-8:8 warning
+2238 9:5-9:13 warning
+2238 11:5-11:10 warning
+2238 12:5-12:7 warning
+2238 13:5-13:7 warning
+2238 16:5-16:10 warning
+2238 22:5-22:8 warning
+2238 23:5-23:8 warning
+2238 25:5-25:8 warning
+2238 26:5-26:7 warning
+2238 27:5-27:10 warning
+2238 28:5-28:10 warning
+2238 29:5-29:10 warning
+2238 30:5-30:10 warning
+2238 32:5-32:10 warning
+2238 33:5-33:8 warning
+2238 34:5-34:10 warning
+2238 35:5-35:9 warning
+2238 36:5-36:12 warning
+2238 40:5-40:13 warning
+2238 41:5-41:13 warning
+2238 42:5-42:7 warning
+2238 43:5-43:12 warning
+2238 45:5-45:11 warning
+2238 46:5-46:10 warning
+2238 47:5-47:8 warning
+2238 48:5-48:10 warning
+2238 50:5-50:9 warning
+2238 51:5-51:7 warning
+2238 53:5-53:10 warning
+2238 54:5-54:7 warning
+2238 55:5-55:9 warning
+2238 56:5-56:12 warning
+2238 61:5-61:8 warning
+2238 63:5-63:7 warning
+2238 64:5-64:9 warning
+2238 65:5-65:7 warning
+2238 68:5-68:8 warning
+2238 69:5-69:9 warning
+2238 70:5-70:7 warning
+2238 71:5-71:9 warning
+2238 72:5-72:9 warning
+2238 73:5-73:11 warning
+2238 75:5-75:11 warning
+2238 76:5-76:9 warning
+2238 78:5-78:7 warning
+2238 79:5-79:7 warning
+2238 82:5-82:9 warning
+2238 84:5-84:9 warning
+2238 86:5-86:10 warning
+2238 88:5-88:11 warning
+2238 89:5-89:8 warning
+2238 90:5-90:12 warning
+2238 92:5-92:12 warning
+2238 93:5-93:12 warning
+2238 95:5-95:9 warning
+2238 96:5-96:9 warning
+2238 97:5-97:9 warning
+2238 101:5-101:10 warning
+2238 103:5-103:10 warning
+2238 104:5-104:9 warning
+2238 105:5-105:9 warning
+2238 106:5-106:9 warning
+2238 108:5-108:9 warning
+2238 115:5-115:8 warning
+2238 116:5-116:9 warning
+2238 117:5-117:7 warning
+2238 119:5-119:11 warning
+2238 120:5-120:14 warning
+2238 121:5-121:11 warning
+2238 122:5-122:12 warning
+2238 124:5-124:7 warning
+2238 125:5-125:7 warning
+2238 127:5-127:7 warning
+2238 128:5-128:10 warning
+2238 129:5-129:9 warning
+2238 130:5-130:8 warning
+2238 133:5-133:9 warning
+2238 134:5-134:10 warning
+2238 135:5-135:11 warning
+2238 137:5-137:9 warning
+2238 138:5-138:11 warning
+2238 139:5-139:7 warning
+2238 142:5-142:11 warning
+2238 143:5-143:13 warning
+2238 144:5-144:9 warning
+2238 145:5-145:7 warning
+2238 146:5-146:7 warning
+2238 148:5-148:10 warning
+2238 150:5-150:7 warning
+2238 153:5-153:10 warning
+2238 154:5-154:10 warning
+2238 155:5-155:12 warning
+2238 156:5-156:8 warning
+2238 165:5-165:7 warning
+2238 166:5-166:11 warning
+2238 167:5-167:8 warning
+2238 168:5-168:7 warning
+2238 170:5-170:8 warning
+2238 183:5-183:9 warning
+2238 185:5-185:13 warning
+2238 186:5-186:13 warning
+2238 187:5-187:13 warning
+2238 189:5-189:11 warning
+2238 190:5-190:11 warning
+2238 192:5-192:7 warning
+2238 193:5-193:10 warning
+2238 194:5-194:10 warning
+2238 198:5-198:9 warning
+2238 199:5-199:9 warning
+2238 201:5-201:8 warning
+2238 202:5-202:8 warning
+2238 203:5-203:7 warning
+2238 204:5-204:10 warning
+2238 206:5-206:10 warning
+2238 207:5-207:9 warning
+2238 209:5-209:10 warning
+2238 212:5-212:12 warning
+2238 213:5-213:10 warning
+2238 214:5-214:9 warning
+2238 218:5-218:9 warning
+2238 219:5-219:9 warning
+2238 220:5-220:9 warning
+2238 222:5-222:8 warning
+2238 223:5-223:9 warning
+2238 224:5-224:9 warning
+2238 225:5-225:12 warning
+2238 226:5-226:10 warning
+2238 228:5-228:10 warning
+2238 229:5-229:9 warning
+2238 230:5-230:7 warning
+2238 231:5-231:9 warning
+2238 233:5-233:10 warning
+2238 234:5-234:8 warning
+2238 235:5-235:9 warning
+2238 237:5-237:11 warning
+2238 238:5-238:10 warning
+2238 239:5-239:12 warning
+2238 240:5-240:10 warning
+2238 241:5-241:15 warning
+2238 242:5-242:13 warning
+2238 243:5-243:10 warning
+2238 244:5-244:9 warning
+2238 245:5-245:11 warning
+2238 246:5-246:10 warning
+2238 247:5-247:9 warning
+2238 248:5-248:13 warning
+2238 249:5-249:13 warning
+2238 250:5-250:11 warning
+2238 251:5-251:8 warning
+2238 252:5-252:8 warning
+2238 253:5-253:7 warning
+2238 254:5-254:9 warning
+2238 256:5-256:7 warning
+2238 257:5-257:9 warning
+2238 258:5-258:8 warning
+2238 259:5-259:10 warning
+2238 260:5-260:10 warning
+2238 261:5-261:13 warning
+2238 264:5-264:9 warning
+2238 267:5-267:9 warning
+=== a pipe into each command|case.sh|2216
+#!/bin/bash
+a | admin b
+a | alias b
+a | ar b
+a | asa b
+a | ash b
+a | at b
+a | awk b
+a | basename b
+a | bash b
+a | batch b
+a | bc b
+a | bg b
+a | bind b
+a | bioawk b
+a | break b
+a | builtin b
+a | busybox b
+a | bz3grep b
+a | bzgrep b
+a | c17 b
+a | c99 b
+a | cal b
+a | caller b
+a | cat b
+a | cd b
+a | cflow b
+a | chgrp b
+a | chmod b
+a | chown b
+a | chroot b
+a | cksum b
+a | cmp b
+a | colon b
+a | comm b
+a | command b
+a | compgen b
+a | complete b
+a | compopt b
+a | compress b
+a | continue b
+a | cp b
+a | crontab b
+a | csh b
+a | csplit b
+a | ctags b
+a | cut b
+a | cxref b
+a | dash b
+a | date b
+a | dd b
+a | declare b
+a | delta b
+a | df b
+a | diff b
+a | dirname b
+a | dirs b
+a | disown b
+a | doas b
+a | docker b
+a | dot b
+a | dpkg-query b
+a | du b
+a | echo b
+a | ed b
+a | egrep b
+a | enable b
+a | env b
+a | eval b
+a | ex b
+a | exec b
+a | exit b
+a | expand b
+a | expect b
+a | export b
+a | expr b
+a | false b
+a | fc b
+a | fg b
+a | fgrep b
+a | file b
+a | find b
+a | fish b
+a | fold b
+a | fort77 b
+a | fuser b
+a | gawk b
+a | gencat b
+a | get b
+a | getconf b
+a | getopt b
+a | getopts b
+a | gettext b
+a | git b
+a | grep b
+a | hash b
+a | head b
+a | help b
+a | history b
+a | hush b
+a | iconv b
+a | id b
+a | ipcrm b
+a | ipcs b
+a | jobs b
+a | join b
+a | jq b
+a | kill b
+a | ksh b
+a | ksh86 b
+a | ksh88 b
+a | ksh93 b
+a | kubectl b
+a | let b
+a | lex b
+a | link b
+a | ln b
+a | local b
+a | locale b
+a | localedef b
+a | logger b
+a | logname b
+a | logout b
+a | lp b
+a | ls b
+a | lzgrep b
+a | m4 b
+a | mailx b
+a | make b
+a | man b
+a | mapfile b
+a | mawk b
+a | mesg b
+a | mkdir b
+a | mkfifo b
+a | mksh b
+a | more b
+a | msgfmt b
+a | mv b
+a | mysql b
+a | nawk b
+a | newgrp b
+a | ngettext b
+a | nice b
+a | nl b
+a | nm b
+a | node b
+a | nohup b
+a | oc b
+a | od b
+a | oksh b
+a | parallel b
+a | paste b
+a | patch b
+a | pathchk b
+a | pax b
+a | pdksh b
+a | perl b
+a | perl5 b
+a | pgrep b
+a | php b
+a | podman b
+a | popd b
+a | posh b
+a | pr b
+a | printf b
+a | prs b
+a | ps b
+a | pushd b
+a | pwd b
+a | python b
+a | qalter b
+a | qdel b
+a | qhold b
+a | qmove b
+a | qmsg b
+a | qrerun b
+a | qrls b
+a | qselect b
+a | qsig b
+a | qstat b
+a | qsub b
+a | read b
+a | readarray b
+a | readlink b
+a | readonly b
+a | realpath b
+a | rename b
+a | renice b
+a | return b
+a | rg b
+a | rm b
+a | rmdel b
+a | rmdir b
+a | ruby b
+a | run b
+a | run0 b
+a | sact b
+a | sccs b
+a | screen b
+a | sed b
+a | set b
+a | sh b
+a | shift b
+a | shopt b
+a | sleep b
+a | sort b
+a | source b
+a | split b
+a | sponge b
+a | ssh b
+a | strings b
+a | strip b
+a | stty b
+a | su b
+a | sudo b
+a | suspend b
+a | tabs b
+a | tail b
+a | talk b
+a | tcsh b
+a | tee b
+a | test b
+a | time b
+a | timeout b
+a | times b
+a | tmux b
+a | touch b
+a | tput b
+a | tr b
+a | trap b
+a | true b
+a | tsort b
+a | tty b
+a | type b
+a | typeset b
+a | ulimit b
+a | umask b
+a | unalias b
+a | uname b
+a | uncompress b
+a | unexpand b
+a | unget b
+a | uniq b
+a | unlink b
+a | unset b
+a | uucp b
+a | uudecode b
+a | uuencode b
+a | uustat b
+a | uux b
+a | val b
+a | vi b
+a | wait b
+a | watch b
+a | wc b
+a | what b
+a | who b
+a | write b
+a | xargs b
+a | xgettext b
+a | xprop b
+a | xzgrep b
+a | yacc b
+a | yash b
+a | yq b
+a | zcat b
+a | zfgrep b
+a | zgrep b
+a | zipgrep b
+a | zsh b
+a | zstdgrep b
+---
+2216 3:5-3:12 warning
+2216 9:5-9:15 warning
+2216 13:5-13:9 warning
+2216 23:5-23:10 warning
+2216 26:5-26:9 warning
+2216 28:5-28:12 warning
+2216 29:5-29:12 warning
+2216 30:5-30:12 warning
+2216 42:5-42:9 warning
+2216 63:5-63:9 warning
+2216 64:5-64:11 warning
+2216 75:5-75:13 warning
+2216 79:5-79:9 warning
+2216 86:5-86:12 warning
+2216 90:5-90:14 warning
+2216 91:5-91:13 warning
+2216 92:5-92:14 warning
+2216 103:5-103:12 warning
+2216 104:5-104:11 warning
+2216 105:5-105:11 warning
+2216 108:5-108:11 warning
+2216 117:5-117:9 warning
+2216 119:5-119:13 warning
+2216 125:5-125:9 warning
+2216 139:5-139:9 warning
+2216 166:5-166:13 warning
+2216 168:5-168:9 warning
+2216 170:5-170:10 warning
+2216 185:5-185:15 warning
+2216 187:5-187:15 warning
+2216 189:5-189:13 warning
+2216 192:5-192:9 warning
+2216 194:5-194:12 warning
+2216 202:5-202:10 warning
+2216 206:5-206:12 warning
+2216 228:5-228:12 warning
+2216 231:5-231:11 warning
+2216 237:5-237:13 warning
+2216 239:5-239:14 warning
+2216 240:5-240:12 warning
+=== a file for each command|case.sh|2217
+#!/bin/bash
+admin b < c
+alias b < c
+ar b < c
+asa b < c
+ash b < c
+at b < c
+awk b < c
+basename b < c
+bash b < c
+batch b < c
+bc b < c
+bg b < c
+bind b < c
+bioawk b < c
+break b < c
+builtin b < c
+busybox b < c
+bz3grep b < c
+bzgrep b < c
+c17 b < c
+c99 b < c
+cal b < c
+caller b < c
+cat b < c
+cd b < c
+cflow b < c
+chgrp b < c
+chmod b < c
+chown b < c
+chroot b < c
+cksum b < c
+cmp b < c
+colon b < c
+comm b < c
+command b < c
+compgen b < c
+complete b < c
+compopt b < c
+compress b < c
+continue b < c
+cp b < c
+crontab b < c
+csh b < c
+csplit b < c
+ctags b < c
+cut b < c
+cxref b < c
+dash b < c
+date b < c
+dd b < c
+declare b < c
+delta b < c
+df b < c
+diff b < c
+dirname b < c
+dirs b < c
+disown b < c
+doas b < c
+docker b < c
+dot b < c
+dpkg-query b < c
+du b < c
+echo b < c
+ed b < c
+egrep b < c
+enable b < c
+env b < c
+eval b < c
+ex b < c
+exec b < c
+exit b < c
+expand b < c
+expect b < c
+export b < c
+expr b < c
+false b < c
+fc b < c
+fg b < c
+fgrep b < c
+file b < c
+find b < c
+fish b < c
+fold b < c
+fort77 b < c
+fuser b < c
+gawk b < c
+gencat b < c
+get b < c
+getconf b < c
+getopt b < c
+getopts b < c
+gettext b < c
+git b < c
+grep b < c
+hash b < c
+head b < c
+help b < c
+history b < c
+hush b < c
+iconv b < c
+id b < c
+ipcrm b < c
+ipcs b < c
+jobs b < c
+join b < c
+jq b < c
+kill b < c
+ksh b < c
+ksh86 b < c
+ksh88 b < c
+ksh93 b < c
+kubectl b < c
+let b < c
+lex b < c
+link b < c
+ln b < c
+local b < c
+locale b < c
+localedef b < c
+logger b < c
+logname b < c
+logout b < c
+lp b < c
+ls b < c
+lzgrep b < c
+m4 b < c
+mailx b < c
+make b < c
+man b < c
+mapfile b < c
+mawk b < c
+mesg b < c
+mkdir b < c
+mkfifo b < c
+mksh b < c
+more b < c
+msgfmt b < c
+mv b < c
+mysql b < c
+nawk b < c
+newgrp b < c
+ngettext b < c
+nice b < c
+nl b < c
+nm b < c
+node b < c
+nohup b < c
+oc b < c
+od b < c
+oksh b < c
+parallel b < c
+paste b < c
+patch b < c
+pathchk b < c
+pax b < c
+pdksh b < c
+perl b < c
+perl5 b < c
+pgrep b < c
+php b < c
+podman b < c
+popd b < c
+posh b < c
+pr b < c
+printf b < c
+prs b < c
+ps b < c
+pushd b < c
+pwd b < c
+python b < c
+qalter b < c
+qdel b < c
+qhold b < c
+qmove b < c
+qmsg b < c
+qrerun b < c
+qrls b < c
+qselect b < c
+qsig b < c
+qstat b < c
+qsub b < c
+read b < c
+readarray b < c
+readlink b < c
+readonly b < c
+realpath b < c
+rename b < c
+renice b < c
+return b < c
+rg b < c
+rm b < c
+rmdel b < c
+rmdir b < c
+ruby b < c
+run b < c
+run0 b < c
+sact b < c
+sccs b < c
+screen b < c
+sed b < c
+set b < c
+sh b < c
+shift b < c
+shopt b < c
+sleep b < c
+sort b < c
+source b < c
+split b < c
+sponge b < c
+ssh b < c
+strings b < c
+strip b < c
+stty b < c
+su b < c
+sudo b < c
+suspend b < c
+tabs b < c
+tail b < c
+talk b < c
+tcsh b < c
+tee b < c
+test b < c
+time b < c
+timeout b < c
+times b < c
+tmux b < c
+touch b < c
+tput b < c
+tr b < c
+trap b < c
+true b < c
+tsort b < c
+tty b < c
+type b < c
+typeset b < c
+ulimit b < c
+umask b < c
+unalias b < c
+uname b < c
+uncompress b < c
+unexpand b < c
+unget b < c
+uniq b < c
+unlink b < c
+unset b < c
+uucp b < c
+uudecode b < c
+uuencode b < c
+uustat b < c
+uux b < c
+val b < c
+vi b < c
+wait b < c
+watch b < c
+wc b < c
+what b < c
+who b < c
+write b < c
+xargs b < c
+xgettext b < c
+xprop b < c
+xzgrep b < c
+yacc b < c
+yash b < c
+yq b < c
+zcat b < c
+zfgrep b < c
+zgrep b < c
+zipgrep b < c
+zsh b < c
+zstdgrep b < c
+---
+2217 3:1-3:12 warning
+2217 9:1-9:15 warning
+2217 13:1-13:9 warning
+2217 23:1-23:10 warning
+2217 26:1-26:9 warning
+2217 28:1-28:12 warning
+2217 29:1-29:12 warning
+2217 30:1-30:12 warning
+2217 42:1-42:9 warning
+2217 63:1-63:9 warning
+2217 64:1-64:11 warning
+2217 75:1-75:13 warning
+2217 79:1-79:9 warning
+2217 86:1-86:12 warning
+2217 90:1-90:14 warning
+2217 91:1-91:13 warning
+2217 92:1-92:14 warning
+2217 103:1-103:12 warning
+2217 104:1-104:11 warning
+2217 105:1-105:11 warning
+2217 108:1-108:11 warning
+2217 117:1-117:9 warning
+2217 119:1-119:13 warning
+2217 125:1-125:9 warning
+2217 139:1-139:9 warning
+2217 166:1-166:13 warning
+2217 168:1-168:9 warning
+2217 170:1-170:10 warning
+2217 185:1-185:15 warning
+2217 187:1-187:15 warning
+2217 189:1-189:13 warning
+2217 192:1-192:9 warning
+2217 194:1-194:12 warning
+2217 202:1-202:10 warning
+2217 206:1-206:12 warning
+2217 228:1-228:12 warning
+2217 231:1-231:11 warning
+2217 237:1-237:13 warning
+2217 239:1-239:14 warning
+2217 240:1-240:12 warning
+=== sudo with each command|case.sh|2232
+#!/bin/bash
+sudo admin x
+sudo alias x
+sudo ar x
+sudo asa x
+sudo ash x
+sudo at x
+sudo awk x
+sudo basename x
+sudo bash x
+sudo batch x
+sudo bc x
+sudo bg x
+sudo bind x
+sudo bioawk x
+sudo break x
+sudo builtin x
+sudo busybox x
+sudo bz3grep x
+sudo bzgrep x
+sudo c17 x
+sudo c99 x
+sudo cal x
+sudo caller x
+sudo cat x
+sudo cd x
+sudo cflow x
+sudo chgrp x
+sudo chmod x
+sudo chown x
+sudo chroot x
+sudo cksum x
+sudo cmp x
+sudo colon x
+sudo comm x
+sudo command x
+sudo compgen x
+sudo complete x
+sudo compopt x
+sudo compress x
+sudo continue x
+sudo cp x
+sudo crontab x
+sudo csh x
+sudo csplit x
+sudo ctags x
+sudo cut x
+sudo cxref x
+sudo dash x
+sudo date x
+sudo dd x
+sudo declare x
+sudo delta x
+sudo df x
+sudo diff x
+sudo dirname x
+sudo dirs x
+sudo disown x
+sudo doas x
+sudo docker x
+sudo dot x
+sudo dpkg-query x
+sudo du x
+sudo echo x
+sudo ed x
+sudo egrep x
+sudo enable x
+sudo env x
+sudo eval x
+sudo ex x
+sudo exec x
+sudo exit x
+sudo expand x
+sudo expect x
+sudo export x
+sudo expr x
+sudo false x
+sudo fc x
+sudo fg x
+sudo fgrep x
+sudo file x
+sudo find x
+sudo fish x
+sudo fold x
+sudo fort77 x
+sudo fuser x
+sudo gawk x
+sudo gencat x
+sudo get x
+sudo getconf x
+sudo getopt x
+sudo getopts x
+sudo gettext x
+sudo git x
+sudo grep x
+sudo hash x
+sudo head x
+sudo help x
+sudo history x
+sudo hush x
+sudo iconv x
+sudo id x
+sudo ipcrm x
+sudo ipcs x
+sudo jobs x
+sudo join x
+sudo jq x
+sudo kill x
+sudo ksh x
+sudo ksh86 x
+sudo ksh88 x
+sudo ksh93 x
+sudo kubectl x
+sudo let x
+sudo lex x
+sudo link x
+sudo ln x
+sudo local x
+sudo locale x
+sudo localedef x
+sudo logger x
+sudo logname x
+sudo logout x
+sudo lp x
+sudo ls x
+sudo lzgrep x
+sudo m4 x
+sudo mailx x
+sudo make x
+sudo man x
+sudo mapfile x
+sudo mawk x
+sudo mesg x
+sudo mkdir x
+sudo mkfifo x
+sudo mksh x
+sudo more x
+sudo msgfmt x
+sudo mv x
+sudo mysql x
+sudo nawk x
+sudo newgrp x
+sudo ngettext x
+sudo nice x
+sudo nl x
+sudo nm x
+sudo node x
+sudo nohup x
+sudo oc x
+sudo od x
+sudo oksh x
+sudo parallel x
+sudo paste x
+sudo patch x
+sudo pathchk x
+sudo pax x
+sudo pdksh x
+sudo perl x
+sudo perl5 x
+sudo pgrep x
+sudo php x
+sudo podman x
+sudo popd x
+sudo posh x
+sudo pr x
+sudo printf x
+sudo prs x
+sudo ps x
+sudo pushd x
+sudo pwd x
+sudo python x
+sudo qalter x
+sudo qdel x
+sudo qhold x
+sudo qmove x
+sudo qmsg x
+sudo qrerun x
+sudo qrls x
+sudo qselect x
+sudo qsig x
+sudo qstat x
+sudo qsub x
+sudo read x
+sudo readarray x
+sudo readlink x
+sudo readonly x
+sudo realpath x
+sudo rename x
+sudo renice x
+sudo return x
+sudo rg x
+sudo rm x
+sudo rmdel x
+sudo rmdir x
+sudo ruby x
+sudo run x
+sudo run0 x
+sudo sact x
+sudo sccs x
+sudo screen x
+sudo sed x
+sudo set x
+sudo sh x
+sudo shift x
+sudo shopt x
+sudo sleep x
+sudo sort x
+sudo source x
+sudo split x
+sudo sponge x
+sudo ssh x
+sudo strings x
+sudo strip x
+sudo stty x
+sudo su x
+sudo sudo x
+sudo suspend x
+sudo tabs x
+sudo tail x
+sudo talk x
+sudo tcsh x
+sudo tee x
+sudo test x
+sudo time x
+sudo timeout x
+sudo times x
+sudo tmux x
+sudo touch x
+sudo tput x
+sudo tr x
+sudo trap x
+sudo true x
+sudo tsort x
+sudo tty x
+sudo type x
+sudo typeset x
+sudo ulimit x
+sudo umask x
+sudo unalias x
+sudo uname x
+sudo uncompress x
+sudo unexpand x
+sudo unget x
+sudo uniq x
+sudo unlink x
+sudo unset x
+sudo uucp x
+sudo uudecode x
+sudo uuencode x
+sudo uustat x
+sudo uux x
+sudo val x
+sudo vi x
+sudo wait x
+sudo watch x
+sudo wc x
+sudo what x
+sudo who x
+sudo write x
+sudo xargs x
+sudo xgettext x
+sudo xprop x
+sudo xzgrep x
+sudo yacc x
+sudo yash x
+sudo yq x
+sudo zcat x
+sudo zfgrep x
+sudo zgrep x
+sudo zipgrep x
+sudo zsh x
+sudo zstdgrep x
+---
+2232 26:1-26:10 warning
+2232 36:1-36:15 warning
+2232 52:1-52:15 warning
+2232 69:1-69:12 warning
+2232 71:1-71:12 warning
+2232 72:1-72:12 warning
+2232 75:1-75:14 warning
+2232 96:1-96:12 warning
+2232 99:1-99:15 warning
+2232 118:1-118:13 warning
+2232 163:1-163:12 warning
+2232 169:1-169:13 warning
+2232 183:1-183:12 warning
+2232 186:1-186:16 warning
+2232 190:1-190:14 warning
+2232 202:1-202:11 warning
+2232 208:1-208:14 warning
+2232 231:1-231:12 warning
+2232 235:1-235:12 warning
+2232 236:1-236:15 warning
+2232 237:1-237:14 warning
+2232 238:1-238:13 warning
+2232 246:1-246:13 warning
+2232 254:1-254:12 warning
+=== code for each command|case.sh|2016
+#!/bin/bash
+admin '$x'
+alias '$x'
+ar '$x'
+asa '$x'
+ash '$x'
+at '$x'
+awk '$x'
+basename '$x'
+bash '$x'
+batch '$x'
+bc '$x'
+bg '$x'
+bind '$x'
+bioawk '$x'
+break '$x'
+builtin '$x'
+busybox '$x'
+bz3grep '$x'
+bzgrep '$x'
+c17 '$x'
+c99 '$x'
+cal '$x'
+caller '$x'
+cat '$x'
+cd '$x'
+cflow '$x'
+chgrp '$x'
+chmod '$x'
+chown '$x'
+chroot '$x'
+cksum '$x'
+cmp '$x'
+colon '$x'
+comm '$x'
+command '$x'
+compgen '$x'
+complete '$x'
+compopt '$x'
+compress '$x'
+continue '$x'
+cp '$x'
+crontab '$x'
+csh '$x'
+csplit '$x'
+ctags '$x'
+cut '$x'
+cxref '$x'
+dash '$x'
+date '$x'
+dd '$x'
+declare '$x'
+delta '$x'
+df '$x'
+diff '$x'
+dirname '$x'
+dirs '$x'
+disown '$x'
+doas '$x'
+docker '$x'
+dot '$x'
+dpkg-query '$x'
+du '$x'
+echo '$x'
+ed '$x'
+egrep '$x'
+enable '$x'
+env '$x'
+eval '$x'
+ex '$x'
+exec '$x'
+exit '$x'
+expand '$x'
+expect '$x'
+export '$x'
+expr '$x'
+false '$x'
+fc '$x'
+fg '$x'
+fgrep '$x'
+file '$x'
+find '$x'
+fish '$x'
+fold '$x'
+fort77 '$x'
+fuser '$x'
+gawk '$x'
+gencat '$x'
+get '$x'
+getconf '$x'
+getopt '$x'
+getopts '$x'
+gettext '$x'
+git '$x'
+grep '$x'
+hash '$x'
+head '$x'
+help '$x'
+history '$x'
+hush '$x'
+iconv '$x'
+id '$x'
+ipcrm '$x'
+ipcs '$x'
+jobs '$x'
+join '$x'
+jq '$x'
+kill '$x'
+ksh '$x'
+ksh86 '$x'
+ksh88 '$x'
+ksh93 '$x'
+kubectl '$x'
+let '$x'
+lex '$x'
+link '$x'
+ln '$x'
+local '$x'
+locale '$x'
+localedef '$x'
+logger '$x'
+logname '$x'
+logout '$x'
+lp '$x'
+ls '$x'
+lzgrep '$x'
+m4 '$x'
+mailx '$x'
+make '$x'
+man '$x'
+mapfile '$x'
+mawk '$x'
+mesg '$x'
+mkdir '$x'
+mkfifo '$x'
+mksh '$x'
+more '$x'
+msgfmt '$x'
+mv '$x'
+mysql '$x'
+nawk '$x'
+newgrp '$x'
+ngettext '$x'
+nice '$x'
+nl '$x'
+nm '$x'
+node '$x'
+nohup '$x'
+oc '$x'
+od '$x'
+oksh '$x'
+parallel '$x'
+paste '$x'
+patch '$x'
+pathchk '$x'
+pax '$x'
+pdksh '$x'
+perl '$x'
+perl5 '$x'
+pgrep '$x'
+php '$x'
+podman '$x'
+popd '$x'
+posh '$x'
+pr '$x'
+printf '$x'
+prs '$x'
+ps '$x'
+pushd '$x'
+pwd '$x'
+python '$x'
+qalter '$x'
+qdel '$x'
+qhold '$x'
+qmove '$x'
+qmsg '$x'
+qrerun '$x'
+qrls '$x'
+qselect '$x'
+qsig '$x'
+qstat '$x'
+qsub '$x'
+read '$x'
+readarray '$x'
+readlink '$x'
+readonly '$x'
+realpath '$x'
+rename '$x'
+renice '$x'
+return '$x'
+rg '$x'
+rm '$x'
+rmdel '$x'
+rmdir '$x'
+ruby '$x'
+run '$x'
+run0 '$x'
+sact '$x'
+sccs '$x'
+screen '$x'
+sed '$x'
+set '$x'
+sh '$x'
+shift '$x'
+shopt '$x'
+sleep '$x'
+sort '$x'
+source '$x'
+split '$x'
+sponge '$x'
+ssh '$x'
+strings '$x'
+strip '$x'
+stty '$x'
+su '$x'
+sudo '$x'
+suspend '$x'
+tabs '$x'
+tail '$x'
+talk '$x'
+tcsh '$x'
+tee '$x'
+test '$x'
+time '$x'
+timeout '$x'
+times '$x'
+tmux '$x'
+touch '$x'
+tput '$x'
+tr '$x'
+trap '$x'
+true '$x'
+tsort '$x'
+tty '$x'
+type '$x'
+typeset '$x'
+ulimit '$x'
+umask '$x'
+unalias '$x'
+uname '$x'
+uncompress '$x'
+unexpand '$x'
+unget '$x'
+uniq '$x'
+unlink '$x'
+unset '$x'
+uucp '$x'
+uudecode '$x'
+uuencode '$x'
+uustat '$x'
+uux '$x'
+val '$x'
+vi '$x'
+wait '$x'
+watch '$x'
+wc '$x'
+what '$x'
+who '$x'
+write '$x'
+xargs '$x'
+xgettext '$x'
+xprop '$x'
+xzgrep '$x'
+yacc '$x'
+yash '$x'
+yq '$x'
+zcat '$x'
+zfgrep '$x'
+zgrep '$x'
+zipgrep '$x'
+zsh '$x'
+zstdgrep '$x'
+---
+2016 2:7-2:11 info
+2016 4:4-4:8 info
+2016 5:5-5:9 info
+2016 6:5-6:9 info
+2016 7:4-7:8 info
+2016 9:10-9:14 info
+2016 11:7-11:11 info
+2016 12:4-12:8 info
+2016 13:4-13:8 info
+2016 14:6-14:10 info
+2016 16:7-16:11 info
+2016 17:9-17:13 info
+2016 18:9-18:13 info
+2016 19:9-19:13 info
+2016 20:8-20:12 info
+2016 21:5-21:9 info
+2016 22:5-22:9 info
+2016 23:5-23:9 info
+2016 24:8-24:12 info
+2016 25:5-25:9 info
+2016 26:4-26:8 info
+2016 27:7-27:11 info
+2016 28:7-28:11 info
+2016 29:7-29:11 info
+2016 30:7-30:11 info
+2016 31:8-31:12 info
+2016 32:7-32:11 info
+2016 33:5-33:9 info
+2016 34:7-34:11 info
+2016 35:6-35:10 info
+2016 36:9-36:13 info
+2016 37:9-37:13 info
+2016 38:10-38:14 info
+2016 39:9-39:13 info
+2016 40:10-40:14 info
+2016 41:10-41:14 info
+2016 42:4-42:8 info
+2016 43:9-43:13 info
+2016 44:5-44:9 info
+2016 45:8-45:12 info
+2016 46:7-46:11 info
+2016 47:5-47:9 info
+2016 48:7-48:11 info
+2016 49:6-49:10 info
+2016 50:6-50:10 info
+2016 51:4-51:8 info
+2016 52:9-52:13 info
+2016 53:7-53:11 info
+2016 54:4-54:8 info
+2016 55:6-55:10 info
+2016 56:9-56:13 info
+2016 57:6-57:10 info
+2016 58:8-58:12 info
+2016 61:5-61:9 info
+2016 63:4-63:8 info
+2016 64:6-64:10 info
+2016 65:4-65:8 info
+2016 66:7-66:11 info
+2016 67:8-67:12 info
+2016 68:5-68:9 info
+2016 70:4-70:8 info
+2016 71:6-71:10 info
+2016 72:6-72:10 info
+2016 73:8-73:12 info
+2016 74:8-74:12 info
+2016 75:8-75:12 info
+2016 76:6-76:10 info
+2016 77:7-77:11 info
+2016 78:4-78:8 info
+2016 79:4-79:8 info
+2016 80:7-80:11 info
+2016 81:6-81:10 info
+2016 82:6-82:10 info
+2016 83:6-83:10 info
+2016 84:6-84:10 info
+2016 85:8-85:12 info
+2016 86:7-86:11 info
+2016 88:8-88:12 info
+2016 89:5-89:9 info
+2016 90:9-90:13 info
+2016 91:8-91:12 info
+2016 92:9-92:13 info
+2016 93:9-93:13 info
+2016 94:5-94:9 info
+2016 95:6-95:10 info
+2016 96:6-96:10 info
+2016 97:6-97:10 info
+2016 98:6-98:10 info
+2016 99:9-99:13 info
+2016 100:6-100:10 info
+2016 101:7-101:11 info
+2016 102:4-102:8 info
+2016 103:7-103:11 info
+2016 104:6-104:10 info
+2016 105:6-105:10 info
+2016 106:6-106:10 info
+2016 108:6-108:10 info
+2016 110:7-110:11 info
+2016 111:7-111:11 info
+2016 112:7-112:11 info
+2016 113:9-113:13 info
+2016 115:5-115:9 info
+2016 116:6-116:10 info
+2016 117:4-117:8 info
+2016 118:7-118:11 info
+2016 119:8-119:12 info
+2016 120:11-120:15 info
+2016 121:8-121:12 info
+2016 122:9-122:13 info
+2016 123:8-123:12 info
+2016 124:4-124:8 info
+2016 125:4-125:8 info
+2016 126:8-126:12 info
+2016 127:4-127:8 info
+2016 128:7-128:11 info
+2016 129:6-129:10 info
+2016 130:5-130:9 info
+2016 131:9-131:13 info
+2016 133:6-133:10 info
+2016 134:7-134:11 info
+2016 135:8-135:12 info
+2016 136:6-136:10 info
+2016 137:6-137:10 info
+2016 138:8-138:12 info
+2016 139:4-139:8 info
+2016 140:7-140:11 info
+2016 142:8-142:12 info
+2016 143:10-143:14 info
+2016 144:6-144:10 info
+2016 145:4-145:8 info
+2016 146:4-146:8 info
+2016 147:6-147:10 info
+2016 148:7-148:11 info
+2016 150:4-150:8 info
+2016 151:6-151:10 info
+2016 152:10-152:14 info
+2016 153:7-153:11 info
+2016 154:7-154:11 info
+2016 155:9-155:13 info
+2016 156:5-156:9 info
+2016 157:7-157:11 info
+2016 160:7-160:11 info
+2016 161:5-161:9 info
+2016 163:6-163:10 info
+2016 164:6-164:10 info
+2016 165:4-165:8 info
+2016 166:8-166:12 info
+2016 167:5-167:9 info
+2016 168:4-168:8 info
+2016 169:7-169:11 info
+2016 170:5-170:9 info
+2016 171:8-171:12 info
+2016 172:8-172:12 info
+2016 173:6-173:10 info
+2016 174:7-174:11 info
+2016 175:7-175:11 info
+2016 176:6-176:10 info
+2016 177:8-177:12 info
+2016 178:6-178:10 info
+2016 179:9-179:13 info
+2016 180:6-180:10 info
+2016 181:7-181:11 info
+2016 182:6-182:10 info
+2016 183:6-183:10 info
+2016 184:11-184:15 info
+2016 185:10-185:14 info
+2016 186:10-186:14 info
+2016 187:10-187:14 info
+2016 189:8-189:12 info
+2016 190:8-190:12 info
+2016 192:4-192:8 info
+2016 193:7-193:11 info
+2016 194:7-194:11 info
+2016 195:6-195:10 info
+2016 196:5-196:9 info
+2016 198:6-198:10 info
+2016 199:6-199:10 info
+2016 200:8-200:12 info
+2016 202:5-202:9 info
+2016 204:7-204:11 info
+2016 205:7-205:11 info
+2016 206:7-206:11 info
+2016 207:6-207:10 info
+2016 208:8-208:12 info
+2016 209:7-209:11 info
+2016 210:8-210:12 info
+2016 212:9-212:13 info
+2016 213:7-213:11 info
+2016 214:6-214:10 info
+2016 215:4-215:8 info
+2016 217:9-217:13 info
+2016 218:6-218:10 info
+2016 219:6-219:10 info
+2016 220:6-220:10 info
+2016 221:6-221:10 info
+2016 222:5-222:9 info
+2016 223:6-223:10 info
+2016 224:6-224:10 info
+2016 225:9-225:13 info
+2016 226:7-226:11 info
+2016 227:6-227:10 info
+2016 228:7-228:11 info
+2016 229:6-229:10 info
+2016 230:4-230:8 info
+2016 232:6-232:10 info
+2016 233:7-233:11 info
+2016 234:5-234:9 info
+2016 235:6-235:10 info
+2016 236:9-236:13 info
+2016 237:8-237:12 info
+2016 238:7-238:11 info
+2016 239:9-239:13 info
+2016 240:7-240:11 info
+2016 241:12-241:16 info
+2016 242:10-242:14 info
+2016 243:7-243:11 info
+2016 244:6-244:10 info
+2016 245:8-245:12 info
+2016 247:6-247:10 info
+2016 248:10-248:14 info
+2016 249:10-249:14 info
+2016 250:8-250:12 info
+2016 251:5-251:9 info
+2016 252:5-252:9 info
+2016 253:4-253:8 info
+2016 254:6-254:10 info
+2016 255:7-255:11 info
+2016 256:4-256:8 info
+2016 257:6-257:10 info
+2016 258:5-258:9 info
+2016 259:7-259:11 info
+2016 260:7-260:11 info
+2016 261:10-261:14 info
+2016 263:8-263:12 info
+2016 264:6-264:10 info
+2016 265:6-265:10 info
+2016 267:6-267:10 info
+2016 268:8-268:12 info
+2016 269:7-269:11 info
+2016 270:9-270:13 info
+2016 272:10-272:14 info
+=== code for each shell|case.sh|2016
+#!/bin/bash
+foo admin -c '$x'
+foo alias -c '$x'
+foo ar -c '$x'
+foo asa -c '$x'
+foo ash -c '$x'
+foo at -c '$x'
+foo awk -c '$x'
+foo basename -c '$x'
+foo bash -c '$x'
+foo batch -c '$x'
+foo bc -c '$x'
+foo bg -c '$x'
+foo bind -c '$x'
+foo bioawk -c '$x'
+foo break -c '$x'
+foo builtin -c '$x'
+foo busybox -c '$x'
+foo bz3grep -c '$x'
+foo bzgrep -c '$x'
+foo c17 -c '$x'
+foo c99 -c '$x'
+foo cal -c '$x'
+foo caller -c '$x'
+foo cat -c '$x'
+foo cd -c '$x'
+foo cflow -c '$x'
+foo chgrp -c '$x'
+foo chmod -c '$x'
+foo chown -c '$x'
+foo chroot -c '$x'
+foo cksum -c '$x'
+foo cmp -c '$x'
+foo colon -c '$x'
+foo comm -c '$x'
+foo command -c '$x'
+foo compgen -c '$x'
+foo complete -c '$x'
+foo compopt -c '$x'
+foo compress -c '$x'
+foo continue -c '$x'
+foo cp -c '$x'
+foo crontab -c '$x'
+foo csh -c '$x'
+foo csplit -c '$x'
+foo ctags -c '$x'
+foo cut -c '$x'
+foo cxref -c '$x'
+foo dash -c '$x'
+foo date -c '$x'
+foo dd -c '$x'
+foo declare -c '$x'
+foo delta -c '$x'
+foo df -c '$x'
+foo diff -c '$x'
+foo dirname -c '$x'
+foo dirs -c '$x'
+foo disown -c '$x'
+foo doas -c '$x'
+foo docker -c '$x'
+foo dot -c '$x'
+foo dpkg-query -c '$x'
+foo du -c '$x'
+foo echo -c '$x'
+foo ed -c '$x'
+foo egrep -c '$x'
+foo enable -c '$x'
+foo env -c '$x'
+foo eval -c '$x'
+foo ex -c '$x'
+foo exec -c '$x'
+foo exit -c '$x'
+foo expand -c '$x'
+foo expect -c '$x'
+foo export -c '$x'
+foo expr -c '$x'
+foo false -c '$x'
+foo fc -c '$x'
+foo fg -c '$x'
+foo fgrep -c '$x'
+foo file -c '$x'
+foo find -c '$x'
+foo fish -c '$x'
+foo fold -c '$x'
+foo fort77 -c '$x'
+foo fuser -c '$x'
+foo gawk -c '$x'
+foo gencat -c '$x'
+foo get -c '$x'
+foo getconf -c '$x'
+foo getopt -c '$x'
+foo getopts -c '$x'
+foo gettext -c '$x'
+foo git -c '$x'
+foo grep -c '$x'
+foo hash -c '$x'
+foo head -c '$x'
+foo help -c '$x'
+foo history -c '$x'
+foo hush -c '$x'
+foo iconv -c '$x'
+foo id -c '$x'
+foo ipcrm -c '$x'
+foo ipcs -c '$x'
+foo jobs -c '$x'
+foo join -c '$x'
+foo jq -c '$x'
+foo kill -c '$x'
+foo ksh -c '$x'
+foo ksh86 -c '$x'
+foo ksh88 -c '$x'
+foo ksh93 -c '$x'
+foo kubectl -c '$x'
+foo let -c '$x'
+foo lex -c '$x'
+foo link -c '$x'
+foo ln -c '$x'
+foo local -c '$x'
+foo locale -c '$x'
+foo localedef -c '$x'
+foo logger -c '$x'
+foo logname -c '$x'
+foo logout -c '$x'
+foo lp -c '$x'
+foo ls -c '$x'
+foo lzgrep -c '$x'
+foo m4 -c '$x'
+foo mailx -c '$x'
+foo make -c '$x'
+foo man -c '$x'
+foo mapfile -c '$x'
+foo mawk -c '$x'
+foo mesg -c '$x'
+foo mkdir -c '$x'
+foo mkfifo -c '$x'
+foo mksh -c '$x'
+foo more -c '$x'
+foo msgfmt -c '$x'
+foo mv -c '$x'
+foo mysql -c '$x'
+foo nawk -c '$x'
+foo newgrp -c '$x'
+foo ngettext -c '$x'
+foo nice -c '$x'
+foo nl -c '$x'
+foo nm -c '$x'
+foo node -c '$x'
+foo nohup -c '$x'
+foo oc -c '$x'
+foo od -c '$x'
+foo oksh -c '$x'
+foo parallel -c '$x'
+foo paste -c '$x'
+foo patch -c '$x'
+foo pathchk -c '$x'
+foo pax -c '$x'
+foo pdksh -c '$x'
+foo perl -c '$x'
+foo perl5 -c '$x'
+foo pgrep -c '$x'
+foo php -c '$x'
+foo podman -c '$x'
+foo popd -c '$x'
+foo posh -c '$x'
+foo pr -c '$x'
+foo printf -c '$x'
+foo prs -c '$x'
+foo ps -c '$x'
+foo pushd -c '$x'
+foo pwd -c '$x'
+foo python -c '$x'
+foo qalter -c '$x'
+foo qdel -c '$x'
+foo qhold -c '$x'
+foo qmove -c '$x'
+foo qmsg -c '$x'
+foo qrerun -c '$x'
+foo qrls -c '$x'
+foo qselect -c '$x'
+foo qsig -c '$x'
+foo qstat -c '$x'
+foo qsub -c '$x'
+foo read -c '$x'
+foo readarray -c '$x'
+foo readlink -c '$x'
+foo readonly -c '$x'
+foo realpath -c '$x'
+foo rename -c '$x'
+foo renice -c '$x'
+foo return -c '$x'
+foo rg -c '$x'
+foo rm -c '$x'
+foo rmdel -c '$x'
+foo rmdir -c '$x'
+foo ruby -c '$x'
+foo run -c '$x'
+foo run0 -c '$x'
+foo sact -c '$x'
+foo sccs -c '$x'
+foo screen -c '$x'
+foo sed -c '$x'
+foo set -c '$x'
+foo sh -c '$x'
+foo shift -c '$x'
+foo shopt -c '$x'
+foo sleep -c '$x'
+foo sort -c '$x'
+foo source -c '$x'
+foo split -c '$x'
+foo sponge -c '$x'
+foo ssh -c '$x'
+foo strings -c '$x'
+foo strip -c '$x'
+foo stty -c '$x'
+foo su -c '$x'
+foo sudo -c '$x'
+foo suspend -c '$x'
+foo tabs -c '$x'
+foo tail -c '$x'
+foo talk -c '$x'
+foo tcsh -c '$x'
+foo tee -c '$x'
+foo test -c '$x'
+foo time -c '$x'
+foo timeout -c '$x'
+foo times -c '$x'
+foo tmux -c '$x'
+foo touch -c '$x'
+foo tput -c '$x'
+foo tr -c '$x'
+foo trap -c '$x'
+foo true -c '$x'
+foo tsort -c '$x'
+foo tty -c '$x'
+foo type -c '$x'
+foo typeset -c '$x'
+foo ulimit -c '$x'
+foo umask -c '$x'
+foo unalias -c '$x'
+foo uname -c '$x'
+foo uncompress -c '$x'
+foo unexpand -c '$x'
+foo unget -c '$x'
+foo uniq -c '$x'
+foo unlink -c '$x'
+foo unset -c '$x'
+foo uucp -c '$x'
+foo uudecode -c '$x'
+foo uuencode -c '$x'
+foo uustat -c '$x'
+foo uux -c '$x'
+foo val -c '$x'
+foo vi -c '$x'
+foo wait -c '$x'
+foo watch -c '$x'
+foo wc -c '$x'
+foo what -c '$x'
+foo who -c '$x'
+foo write -c '$x'
+foo xargs -c '$x'
+foo xgettext -c '$x'
+foo xprop -c '$x'
+foo xzgrep -c '$x'
+foo yacc -c '$x'
+foo yash -c '$x'
+foo yq -c '$x'
+foo zcat -c '$x'
+foo zfgrep -c '$x'
+foo zgrep -c '$x'
+foo zipgrep -c '$x'
+foo zsh -c '$x'
+foo zstdgrep -c '$x'
+---
+2016 2:14-2:18 info
+2016 3:14-3:18 info
+2016 4:11-4:15 info
+2016 5:12-5:16 info
+2016 7:11-7:15 info
+2016 8:12-8:16 info
+2016 9:17-9:21 info
+2016 11:14-11:18 info
+2016 12:11-12:15 info
+2016 13:11-13:15 info
+2016 14:13-14:17 info
+2016 15:15-15:19 info
+2016 16:14-16:18 info
+2016 17:16-17:20 info
+2016 18:16-18:20 info
+2016 19:16-19:20 info
+2016 20:15-20:19 info
+2016 21:12-21:16 info
+2016 22:12-22:16 info
+2016 23:12-23:16 info
+2016 24:15-24:19 info
+2016 25:12-25:16 info
+2016 26:11-26:15 info
+2016 27:14-27:18 info
+2016 28:14-28:18 info
+2016 29:14-29:18 info
+2016 30:14-30:18 info
+2016 31:15-31:19 info
+2016 32:14-32:18 info
+2016 33:12-33:16 info
+2016 34:14-34:18 info
+2016 35:13-35:17 info
+2016 36:16-36:20 info
+2016 37:16-37:20 info
+2016 38:17-38:21 info
+2016 39:16-39:20 info
+2016 40:17-40:21 info
+2016 41:17-41:21 info
+2016 42:11-42:15 info
+2016 43:16-43:20 info
+2016 44:12-44:16 info
+2016 45:15-45:19 info
+2016 46:14-46:18 info
+2016 47:12-47:16 info
+2016 48:14-48:18 info
+2016 50:13-50:17 info
+2016 51:11-51:15 info
+2016 52:16-52:20 info
+2016 53:14-53:18 info
+2016 54:11-54:15 info
+2016 55:13-55:17 info
+2016 56:16-56:20 info
+2016 57:13-57:17 info
+2016 58:15-58:19 info
+2016 59:13-59:17 info
+2016 60:15-60:19 info
+2016 61:12-61:16 info
+2016 62:19-62:23 info
+2016 63:11-63:15 info
+2016 64:13-64:17 info
+2016 65:11-65:15 info
+2016 66:14-66:18 info
+2016 67:15-67:19 info
+2016 68:12-68:16 info
+2016 69:13-69:17 info
+2016 70:11-70:15 info
+2016 71:13-71:17 info
+2016 72:13-72:17 info
+2016 73:15-73:19 info
+2016 74:15-74:19 info
+2016 75:15-75:19 info
+2016 76:13-76:17 info
+2016 77:14-77:18 info
+2016 78:11-78:15 info
+2016 79:11-79:15 info
+2016 80:14-80:18 info
+2016 81:13-81:17 info
+2016 82:13-82:17 info
+2016 83:13-83:17 info
+2016 84:13-84:17 info
+2016 85:15-85:19 info
+2016 86:14-86:18 info
+2016 87:13-87:17 info
+2016 88:15-88:19 info
+2016 89:12-89:16 info
+2016 90:16-90:20 info
+2016 91:15-91:19 info
+2016 92:16-92:20 info
+2016 93:16-93:20 info
+2016 94:12-94:16 info
+2016 95:13-95:17 info
+2016 96:13-96:17 info
+2016 97:13-97:17 info
+2016 98:13-98:17 info
+2016 99:16-99:20 info
+2016 100:13-100:17 info
+2016 101:14-101:18 info
+2016 102:11-102:15 info
+2016 103:14-103:18 info
+2016 104:13-104:17 info
+2016 105:13-105:17 info
+2016 106:13-106:17 info
+2016 107:11-107:15 info
+2016 108:13-108:17 info
+2016 110:14-110:18 info
+2016 113:16-113:20 info
+2016 114:12-114:16 info
+2016 115:12-115:16 info
+2016 116:13-116:17 info
+2016 117:11-117:15 info
+2016 118:14-118:18 info
+2016 119:15-119:19 info
+2016 120:18-120:22 info
+2016 121:15-121:19 info
+2016 122:16-122:20 info
+2016 123:15-123:19 info
+2016 124:11-124:15 info
+2016 125:11-125:15 info
+2016 126:15-126:19 info
+2016 127:11-127:15 info
+2016 128:14-128:18 info
+2016 129:13-129:17 info
+2016 130:12-130:16 info
+2016 131:16-131:20 info
+2016 132:13-132:17 info
+2016 133:13-133:17 info
+2016 134:14-134:18 info
+2016 135:15-135:19 info
+2016 137:13-137:17 info
+2016 138:15-138:19 info
+2016 139:11-139:15 info
+2016 140:14-140:18 info
+2016 141:13-141:17 info
+2016 142:15-142:19 info
+2016 143:17-143:21 info
+2016 144:13-144:17 info
+2016 145:11-145:15 info
+2016 146:11-146:15 info
+2016 147:13-147:17 info
+2016 148:14-148:18 info
+2016 149:11-149:15 info
+2016 150:11-150:15 info
+2016 152:17-152:21 info
+2016 153:14-153:18 info
+2016 154:14-154:18 info
+2016 155:16-155:20 info
+2016 156:12-156:16 info
+2016 157:14-157:18 info
+2016 158:13-158:17 info
+2016 159:14-159:18 info
+2016 160:14-160:18 info
+2016 161:12-161:16 info
+2016 162:15-162:19 info
+2016 163:13-163:17 info
+2016 164:13-164:17 info
+2016 165:11-165:15 info
+2016 166:15-166:19 info
+2016 167:12-167:16 info
+2016 168:11-168:15 info
+2016 169:14-169:18 info
+2016 170:12-170:16 info
+2016 171:15-171:19 info
+2016 172:15-172:19 info
+2016 173:13-173:17 info
+2016 174:14-174:18 info
+2016 175:14-175:18 info
+2016 176:13-176:17 info
+2016 177:15-177:19 info
+2016 178:13-178:17 info
+2016 179:16-179:20 info
+2016 180:13-180:17 info
+2016 181:14-181:18 info
+2016 182:13-182:17 info
+2016 183:13-183:17 info
+2016 184:18-184:22 info
+2016 185:17-185:21 info
+2016 186:17-186:21 info
+2016 187:17-187:21 info
+2016 188:15-188:19 info
+2016 189:15-189:19 info
+2016 190:15-190:19 info
+2016 191:11-191:15 info
+2016 192:11-192:15 info
+2016 193:14-193:18 info
+2016 194:14-194:18 info
+2016 195:13-195:17 info
+2016 196:12-196:16 info
+2016 197:13-197:17 info
+2016 198:13-198:17 info
+2016 199:13-199:17 info
+2016 200:15-200:19 info
+2016 201:12-201:16 info
+2016 202:12-202:16 info
+2016 204:14-204:18 info
+2016 205:14-205:18 info
+2016 206:14-206:18 info
+2016 207:13-207:17 info
+2016 208:15-208:19 info
+2016 209:14-209:18 info
+2016 210:15-210:19 info
+2016 211:12-211:16 info
+2016 212:16-212:20 info
+2016 213:14-213:18 info
+2016 214:13-214:17 info
+2016 215:11-215:15 info
+2016 216:13-216:17 info
+2016 217:16-217:20 info
+2016 218:13-218:17 info
+2016 219:13-219:17 info
+2016 220:13-220:17 info
+2016 221:13-221:17 info
+2016 222:12-222:16 info
+2016 223:13-223:17 info
+2016 224:13-224:17 info
+2016 225:16-225:20 info
+2016 226:14-226:18 info
+2016 227:13-227:17 info
+2016 228:14-228:18 info
+2016 229:13-229:17 info
+2016 230:11-230:15 info
+2016 231:13-231:17 info
+2016 232:13-232:17 info
+2016 233:14-233:18 info
+2016 234:12-234:16 info
+2016 235:13-235:17 info
+2016 236:16-236:20 info
+2016 237:15-237:19 info
+2016 238:14-238:18 info
+2016 239:16-239:20 info
+2016 240:14-240:18 info
+2016 241:19-241:23 info
+2016 242:17-242:21 info
+2016 243:14-243:18 info
+2016 244:13-244:17 info
+2016 245:15-245:19 info
+2016 246:14-246:18 info
+2016 247:13-247:17 info
+2016 248:17-248:21 info
+2016 249:17-249:21 info
+2016 250:15-250:19 info
+2016 251:12-251:16 info
+2016 252:12-252:16 info
+2016 253:11-253:15 info
+2016 254:13-254:17 info
+2016 255:14-255:18 info
+2016 256:11-256:15 info
+2016 257:13-257:17 info
+2016 258:12-258:16 info
+2016 259:14-259:18 info
+2016 260:14-260:18 info
+2016 261:17-261:21 info
+2016 262:14-262:18 info
+2016 263:15-263:19 info
+2016 264:13-264:17 info
+2016 265:13-265:17 info
+2016 266:11-266:15 info
+2016 267:13-267:17 info
+2016 268:15-268:19 info
+2016 269:14-269:18 info
+2016 270:16-270:20 info
+2016 272:17-272:21 info
+=== a loop over the output of each command|case.sh|2010,2011,2012,2013,2044,2045
+#!/bin/bash
+for i in $(admin x); do a; done
+for i in $(alias x); do a; done
+for i in $(ar x); do a; done
+for i in $(asa x); do a; done
+for i in $(ash x); do a; done
+for i in $(at x); do a; done
+for i in $(awk x); do a; done
+for i in $(basename x); do a; done
+for i in $(bash x); do a; done
+for i in $(batch x); do a; done
+for i in $(bc x); do a; done
+for i in $(bg x); do a; done
+for i in $(bind x); do a; done
+for i in $(bioawk x); do a; done
+for i in $(break x); do a; done
+for i in $(builtin x); do a; done
+for i in $(busybox x); do a; done
+for i in $(bz3grep x); do a; done
+for i in $(bzgrep x); do a; done
+for i in $(c17 x); do a; done
+for i in $(c99 x); do a; done
+for i in $(cal x); do a; done
+for i in $(caller x); do a; done
+for i in $(cat x); do a; done
+for i in $(cd x); do a; done
+for i in $(cflow x); do a; done
+for i in $(chgrp x); do a; done
+for i in $(chmod x); do a; done
+for i in $(chown x); do a; done
+for i in $(chroot x); do a; done
+for i in $(cksum x); do a; done
+for i in $(cmp x); do a; done
+for i in $(colon x); do a; done
+for i in $(comm x); do a; done
+for i in $(command x); do a; done
+for i in $(compgen x); do a; done
+for i in $(complete x); do a; done
+for i in $(compopt x); do a; done
+for i in $(compress x); do a; done
+for i in $(continue x); do a; done
+for i in $(cp x); do a; done
+for i in $(crontab x); do a; done
+for i in $(csh x); do a; done
+for i in $(csplit x); do a; done
+for i in $(ctags x); do a; done
+for i in $(cut x); do a; done
+for i in $(cxref x); do a; done
+for i in $(dash x); do a; done
+for i in $(date x); do a; done
+for i in $(dd x); do a; done
+for i in $(declare x); do a; done
+for i in $(delta x); do a; done
+for i in $(df x); do a; done
+for i in $(diff x); do a; done
+for i in $(dirname x); do a; done
+for i in $(dirs x); do a; done
+for i in $(disown x); do a; done
+for i in $(doas x); do a; done
+for i in $(docker x); do a; done
+for i in $(dot x); do a; done
+for i in $(dpkg-query x); do a; done
+for i in $(du x); do a; done
+for i in $(echo x); do a; done
+for i in $(ed x); do a; done
+for i in $(egrep x); do a; done
+for i in $(enable x); do a; done
+for i in $(env x); do a; done
+for i in $(eval x); do a; done
+for i in $(ex x); do a; done
+for i in $(exec x); do a; done
+for i in $(exit x); do a; done
+for i in $(expand x); do a; done
+for i in $(expect x); do a; done
+for i in $(export x); do a; done
+for i in $(expr x); do a; done
+for i in $(false x); do a; done
+for i in $(fc x); do a; done
+for i in $(fg x); do a; done
+for i in $(fgrep x); do a; done
+for i in $(file x); do a; done
+for i in $(find x); do a; done
+for i in $(fish x); do a; done
+for i in $(fold x); do a; done
+for i in $(fort77 x); do a; done
+for i in $(fuser x); do a; done
+for i in $(gawk x); do a; done
+for i in $(gencat x); do a; done
+for i in $(get x); do a; done
+for i in $(getconf x); do a; done
+for i in $(getopt x); do a; done
+for i in $(getopts x); do a; done
+for i in $(gettext x); do a; done
+for i in $(git x); do a; done
+for i in $(grep x); do a; done
+for i in $(hash x); do a; done
+for i in $(head x); do a; done
+for i in $(help x); do a; done
+for i in $(history x); do a; done
+for i in $(hush x); do a; done
+for i in $(iconv x); do a; done
+for i in $(id x); do a; done
+for i in $(ipcrm x); do a; done
+for i in $(ipcs x); do a; done
+for i in $(jobs x); do a; done
+for i in $(join x); do a; done
+for i in $(jq x); do a; done
+for i in $(kill x); do a; done
+for i in $(ksh x); do a; done
+for i in $(ksh86 x); do a; done
+for i in $(ksh88 x); do a; done
+for i in $(ksh93 x); do a; done
+for i in $(kubectl x); do a; done
+for i in $(let x); do a; done
+for i in $(lex x); do a; done
+for i in $(link x); do a; done
+for i in $(ln x); do a; done
+for i in $(local x); do a; done
+for i in $(locale x); do a; done
+for i in $(localedef x); do a; done
+for i in $(logger x); do a; done
+for i in $(logname x); do a; done
+for i in $(logout x); do a; done
+for i in $(lp x); do a; done
+for i in $(ls x); do a; done
+for i in $(lzgrep x); do a; done
+for i in $(m4 x); do a; done
+for i in $(mailx x); do a; done
+for i in $(make x); do a; done
+for i in $(man x); do a; done
+for i in $(mapfile x); do a; done
+for i in $(mawk x); do a; done
+for i in $(mesg x); do a; done
+for i in $(mkdir x); do a; done
+for i in $(mkfifo x); do a; done
+for i in $(mksh x); do a; done
+for i in $(more x); do a; done
+for i in $(msgfmt x); do a; done
+for i in $(mv x); do a; done
+for i in $(mysql x); do a; done
+for i in $(nawk x); do a; done
+for i in $(newgrp x); do a; done
+for i in $(ngettext x); do a; done
+for i in $(nice x); do a; done
+for i in $(nl x); do a; done
+for i in $(nm x); do a; done
+for i in $(node x); do a; done
+for i in $(nohup x); do a; done
+for i in $(oc x); do a; done
+for i in $(od x); do a; done
+for i in $(oksh x); do a; done
+for i in $(parallel x); do a; done
+for i in $(paste x); do a; done
+for i in $(patch x); do a; done
+for i in $(pathchk x); do a; done
+for i in $(pax x); do a; done
+for i in $(pdksh x); do a; done
+for i in $(perl x); do a; done
+for i in $(perl5 x); do a; done
+for i in $(pgrep x); do a; done
+for i in $(php x); do a; done
+for i in $(podman x); do a; done
+for i in $(popd x); do a; done
+for i in $(posh x); do a; done
+for i in $(pr x); do a; done
+for i in $(printf x); do a; done
+for i in $(prs x); do a; done
+for i in $(ps x); do a; done
+for i in $(pushd x); do a; done
+for i in $(pwd x); do a; done
+for i in $(python x); do a; done
+for i in $(qalter x); do a; done
+for i in $(qdel x); do a; done
+for i in $(qhold x); do a; done
+for i in $(qmove x); do a; done
+for i in $(qmsg x); do a; done
+for i in $(qrerun x); do a; done
+for i in $(qrls x); do a; done
+for i in $(qselect x); do a; done
+for i in $(qsig x); do a; done
+for i in $(qstat x); do a; done
+for i in $(qsub x); do a; done
+for i in $(read x); do a; done
+for i in $(readarray x); do a; done
+for i in $(readlink x); do a; done
+for i in $(readonly x); do a; done
+for i in $(realpath x); do a; done
+for i in $(rename x); do a; done
+for i in $(renice x); do a; done
+for i in $(return x); do a; done
+for i in $(rg x); do a; done
+for i in $(rm x); do a; done
+for i in $(rmdel x); do a; done
+for i in $(rmdir x); do a; done
+for i in $(ruby x); do a; done
+for i in $(run x); do a; done
+for i in $(run0 x); do a; done
+for i in $(sact x); do a; done
+for i in $(sccs x); do a; done
+for i in $(screen x); do a; done
+for i in $(sed x); do a; done
+for i in $(set x); do a; done
+for i in $(sh x); do a; done
+for i in $(shift x); do a; done
+for i in $(shopt x); do a; done
+for i in $(sleep x); do a; done
+for i in $(sort x); do a; done
+for i in $(source x); do a; done
+for i in $(split x); do a; done
+for i in $(sponge x); do a; done
+for i in $(ssh x); do a; done
+for i in $(strings x); do a; done
+for i in $(strip x); do a; done
+for i in $(stty x); do a; done
+for i in $(su x); do a; done
+for i in $(sudo x); do a; done
+for i in $(suspend x); do a; done
+for i in $(tabs x); do a; done
+for i in $(tail x); do a; done
+for i in $(talk x); do a; done
+for i in $(tcsh x); do a; done
+for i in $(tee x); do a; done
+for i in $(test x); do a; done
+for i in $(time x); do a; done
+for i in $(timeout x); do a; done
+for i in $(times x); do a; done
+for i in $(tmux x); do a; done
+for i in $(touch x); do a; done
+for i in $(tput x); do a; done
+for i in $(tr x); do a; done
+for i in $(trap x); do a; done
+for i in $(true x); do a; done
+for i in $(tsort x); do a; done
+for i in $(tty x); do a; done
+for i in $(type x); do a; done
+for i in $(typeset x); do a; done
+for i in $(ulimit x); do a; done
+for i in $(umask x); do a; done
+for i in $(unalias x); do a; done
+for i in $(uname x); do a; done
+for i in $(uncompress x); do a; done
+for i in $(unexpand x); do a; done
+for i in $(unget x); do a; done
+for i in $(uniq x); do a; done
+for i in $(unlink x); do a; done
+for i in $(unset x); do a; done
+for i in $(uucp x); do a; done
+for i in $(uudecode x); do a; done
+for i in $(uuencode x); do a; done
+for i in $(uustat x); do a; done
+for i in $(uux x); do a; done
+for i in $(val x); do a; done
+for i in $(vi x); do a; done
+for i in $(wait x); do a; done
+for i in $(watch x); do a; done
+for i in $(wc x); do a; done
+for i in $(what x); do a; done
+for i in $(who x); do a; done
+for i in $(write x); do a; done
+for i in $(xargs x); do a; done
+for i in $(xgettext x); do a; done
+for i in $(xprop x); do a; done
+for i in $(xzgrep x); do a; done
+for i in $(yacc x); do a; done
+for i in $(yash x); do a; done
+for i in $(yq x); do a; done
+for i in $(zcat x); do a; done
+for i in $(zfgrep x); do a; done
+for i in $(zgrep x); do a; done
+for i in $(zipgrep x); do a; done
+for i in $(zsh x); do a; done
+for i in $(zstdgrep x); do a; done
+---
+2013 8:10-8:18 info
+2013 25:10-25:18 info
+2013 47:10-47:18 info
+2013 66:10-66:20 info
+2013 80:10-80:20 info
+2044 82:10-82:19 warning
+2013 95:10-95:19 info
+2045 125:10-125:17 error
+2013 201:10-201:18 info
+2013 207:10-207:19 info
+=== a test of the output of each command|case.sh|2143
+#!/bin/bash
+[ "$(admin a b)" ]
+[ "$(alias a b)" ]
+[ "$(ar a b)" ]
+[ "$(asa a b)" ]
+[ "$(ash a b)" ]
+[ "$(at a b)" ]
+[ "$(awk a b)" ]
+[ "$(basename a b)" ]
+[ "$(bash a b)" ]
+[ "$(batch a b)" ]
+[ "$(bc a b)" ]
+[ "$(bg a b)" ]
+[ "$(bind a b)" ]
+[ "$(bioawk a b)" ]
+[ "$(break a b)" ]
+[ "$(builtin a b)" ]
+[ "$(busybox a b)" ]
+[ "$(bz3grep a b)" ]
+[ "$(bzgrep a b)" ]
+[ "$(c17 a b)" ]
+[ "$(c99 a b)" ]
+[ "$(cal a b)" ]
+[ "$(caller a b)" ]
+[ "$(cat a b)" ]
+[ "$(cd a b)" ]
+[ "$(cflow a b)" ]
+[ "$(chgrp a b)" ]
+[ "$(chmod a b)" ]
+[ "$(chown a b)" ]
+[ "$(chroot a b)" ]
+[ "$(cksum a b)" ]
+[ "$(cmp a b)" ]
+[ "$(colon a b)" ]
+[ "$(comm a b)" ]
+[ "$(command a b)" ]
+[ "$(compgen a b)" ]
+[ "$(complete a b)" ]
+[ "$(compopt a b)" ]
+[ "$(compress a b)" ]
+[ "$(continue a b)" ]
+[ "$(cp a b)" ]
+[ "$(crontab a b)" ]
+[ "$(csh a b)" ]
+[ "$(csplit a b)" ]
+[ "$(ctags a b)" ]
+[ "$(cut a b)" ]
+[ "$(cxref a b)" ]
+[ "$(dash a b)" ]
+[ "$(date a b)" ]
+[ "$(dd a b)" ]
+[ "$(declare a b)" ]
+[ "$(delta a b)" ]
+[ "$(df a b)" ]
+[ "$(diff a b)" ]
+[ "$(dirname a b)" ]
+[ "$(dirs a b)" ]
+[ "$(disown a b)" ]
+[ "$(doas a b)" ]
+[ "$(docker a b)" ]
+[ "$(dot a b)" ]
+[ "$(dpkg-query a b)" ]
+[ "$(du a b)" ]
+[ "$(echo a b)" ]
+[ "$(ed a b)" ]
+[ "$(egrep a b)" ]
+[ "$(enable a b)" ]
+[ "$(env a b)" ]
+[ "$(eval a b)" ]
+[ "$(ex a b)" ]
+[ "$(exec a b)" ]
+[ "$(exit a b)" ]
+[ "$(expand a b)" ]
+[ "$(expect a b)" ]
+[ "$(export a b)" ]
+[ "$(expr a b)" ]
+[ "$(false a b)" ]
+[ "$(fc a b)" ]
+[ "$(fg a b)" ]
+[ "$(fgrep a b)" ]
+[ "$(file a b)" ]
+[ "$(find a b)" ]
+[ "$(fish a b)" ]
+[ "$(fold a b)" ]
+[ "$(fort77 a b)" ]
+[ "$(fuser a b)" ]
+[ "$(gawk a b)" ]
+[ "$(gencat a b)" ]
+[ "$(get a b)" ]
+[ "$(getconf a b)" ]
+[ "$(getopt a b)" ]
+[ "$(getopts a b)" ]
+[ "$(gettext a b)" ]
+[ "$(git a b)" ]
+[ "$(grep a b)" ]
+[ "$(hash a b)" ]
+[ "$(head a b)" ]
+[ "$(help a b)" ]
+[ "$(history a b)" ]
+[ "$(hush a b)" ]
+[ "$(iconv a b)" ]
+[ "$(id a b)" ]
+[ "$(ipcrm a b)" ]
+[ "$(ipcs a b)" ]
+[ "$(jobs a b)" ]
+[ "$(join a b)" ]
+[ "$(jq a b)" ]
+[ "$(kill a b)" ]
+[ "$(ksh a b)" ]
+[ "$(ksh86 a b)" ]
+[ "$(ksh88 a b)" ]
+[ "$(ksh93 a b)" ]
+[ "$(kubectl a b)" ]
+[ "$(let a b)" ]
+[ "$(lex a b)" ]
+[ "$(link a b)" ]
+[ "$(ln a b)" ]
+[ "$(local a b)" ]
+[ "$(locale a b)" ]
+[ "$(localedef a b)" ]
+[ "$(logger a b)" ]
+[ "$(logname a b)" ]
+[ "$(logout a b)" ]
+[ "$(lp a b)" ]
+[ "$(ls a b)" ]
+[ "$(lzgrep a b)" ]
+[ "$(m4 a b)" ]
+[ "$(mailx a b)" ]
+[ "$(make a b)" ]
+[ "$(man a b)" ]
+[ "$(mapfile a b)" ]
+[ "$(mawk a b)" ]
+[ "$(mesg a b)" ]
+[ "$(mkdir a b)" ]
+[ "$(mkfifo a b)" ]
+[ "$(mksh a b)" ]
+[ "$(more a b)" ]
+[ "$(msgfmt a b)" ]
+[ "$(mv a b)" ]
+[ "$(mysql a b)" ]
+[ "$(nawk a b)" ]
+[ "$(newgrp a b)" ]
+[ "$(ngettext a b)" ]
+[ "$(nice a b)" ]
+[ "$(nl a b)" ]
+[ "$(nm a b)" ]
+[ "$(node a b)" ]
+[ "$(nohup a b)" ]
+[ "$(oc a b)" ]
+[ "$(od a b)" ]
+[ "$(oksh a b)" ]
+[ "$(parallel a b)" ]
+[ "$(paste a b)" ]
+[ "$(patch a b)" ]
+[ "$(pathchk a b)" ]
+[ "$(pax a b)" ]
+[ "$(pdksh a b)" ]
+[ "$(perl a b)" ]
+[ "$(perl5 a b)" ]
+[ "$(pgrep a b)" ]
+[ "$(php a b)" ]
+[ "$(podman a b)" ]
+[ "$(popd a b)" ]
+[ "$(posh a b)" ]
+[ "$(pr a b)" ]
+[ "$(printf a b)" ]
+[ "$(prs a b)" ]
+[ "$(ps a b)" ]
+[ "$(pushd a b)" ]
+[ "$(pwd a b)" ]
+[ "$(python a b)" ]
+[ "$(qalter a b)" ]
+[ "$(qdel a b)" ]
+[ "$(qhold a b)" ]
+[ "$(qmove a b)" ]
+[ "$(qmsg a b)" ]
+[ "$(qrerun a b)" ]
+[ "$(qrls a b)" ]
+[ "$(qselect a b)" ]
+[ "$(qsig a b)" ]
+[ "$(qstat a b)" ]
+[ "$(qsub a b)" ]
+[ "$(read a b)" ]
+[ "$(readarray a b)" ]
+[ "$(readlink a b)" ]
+[ "$(readonly a b)" ]
+[ "$(realpath a b)" ]
+[ "$(rename a b)" ]
+[ "$(renice a b)" ]
+[ "$(return a b)" ]
+[ "$(rg a b)" ]
+[ "$(rm a b)" ]
+[ "$(rmdel a b)" ]
+[ "$(rmdir a b)" ]
+[ "$(ruby a b)" ]
+[ "$(run a b)" ]
+[ "$(run0 a b)" ]
+[ "$(sact a b)" ]
+[ "$(sccs a b)" ]
+[ "$(screen a b)" ]
+[ "$(sed a b)" ]
+[ "$(set a b)" ]
+[ "$(sh a b)" ]
+[ "$(shift a b)" ]
+[ "$(shopt a b)" ]
+[ "$(sleep a b)" ]
+[ "$(sort a b)" ]
+[ "$(source a b)" ]
+[ "$(split a b)" ]
+[ "$(sponge a b)" ]
+[ "$(ssh a b)" ]
+[ "$(strings a b)" ]
+[ "$(strip a b)" ]
+[ "$(stty a b)" ]
+[ "$(su a b)" ]
+[ "$(sudo a b)" ]
+[ "$(suspend a b)" ]
+[ "$(tabs a b)" ]
+[ "$(tail a b)" ]
+[ "$(talk a b)" ]
+[ "$(tcsh a b)" ]
+[ "$(tee a b)" ]
+[ "$(test a b)" ]
+[ "$(time a b)" ]
+[ "$(timeout a b)" ]
+[ "$(times a b)" ]
+[ "$(tmux a b)" ]
+[ "$(touch a b)" ]
+[ "$(tput a b)" ]
+[ "$(tr a b)" ]
+[ "$(trap a b)" ]
+[ "$(true a b)" ]
+[ "$(tsort a b)" ]
+[ "$(tty a b)" ]
+[ "$(type a b)" ]
+[ "$(typeset a b)" ]
+[ "$(ulimit a b)" ]
+[ "$(umask a b)" ]
+[ "$(unalias a b)" ]
+[ "$(uname a b)" ]
+[ "$(uncompress a b)" ]
+[ "$(unexpand a b)" ]
+[ "$(unget a b)" ]
+[ "$(uniq a b)" ]
+[ "$(unlink a b)" ]
+[ "$(unset a b)" ]
+[ "$(uucp a b)" ]
+[ "$(uudecode a b)" ]
+[ "$(uuencode a b)" ]
+[ "$(uustat a b)" ]
+[ "$(uux a b)" ]
+[ "$(val a b)" ]
+[ "$(vi a b)" ]
+[ "$(wait a b)" ]
+[ "$(watch a b)" ]
+[ "$(wc a b)" ]
+[ "$(what a b)" ]
+[ "$(who a b)" ]
+[ "$(write a b)" ]
+[ "$(xargs a b)" ]
+[ "$(xgettext a b)" ]
+[ "$(xprop a b)" ]
+[ "$(xzgrep a b)" ]
+[ "$(yacc a b)" ]
+[ "$(yash a b)" ]
+[ "$(yq a b)" ]
+[ "$(zcat a b)" ]
+[ "$(zfgrep a b)" ]
+[ "$(zgrep a b)" ]
+[ "$(zipgrep a b)" ]
+[ "$(zsh a b)" ]
+[ "$(zstdgrep a b)" ]
+---
+2143 19:3-19:20 style
+2143 20:3-20:19 style
+2143 66:3-66:18 style
+2143 80:3-80:18 style
+2143 95:3-95:17 style
+2143 263:3-263:19 style
+2143 269:3-269:18 style
+2143 270:3-270:20 style
+2143 272:3-272:21 style
+=== each command after an or|case.sh|2015
+#!/bin/bash
+a && b || admin x
+a && b || alias x
+a && b || ar x
+a && b || asa x
+a && b || ash x
+a && b || at x
+a && b || awk x
+a && b || basename x
+a && b || bash x
+a && b || batch x
+a && b || bc x
+a && b || bg x
+a && b || bind x
+a && b || bioawk x
+a && b || break x
+a && b || builtin x
+a && b || busybox x
+a && b || bz3grep x
+a && b || bzgrep x
+a && b || c17 x
+a && b || c99 x
+a && b || cal x
+a && b || caller x
+a && b || cat x
+a && b || cd x
+a && b || cflow x
+a && b || chgrp x
+a && b || chmod x
+a && b || chown x
+a && b || chroot x
+a && b || cksum x
+a && b || cmp x
+a && b || colon x
+a && b || comm x
+a && b || command x
+a && b || compgen x
+a && b || complete x
+a && b || compopt x
+a && b || compress x
+a && b || continue x
+a && b || cp x
+a && b || crontab x
+a && b || csh x
+a && b || csplit x
+a && b || ctags x
+a && b || cut x
+a && b || cxref x
+a && b || dash x
+a && b || date x
+a && b || dd x
+a && b || declare x
+a && b || delta x
+a && b || df x
+a && b || diff x
+a && b || dirname x
+a && b || dirs x
+a && b || disown x
+a && b || doas x
+a && b || docker x
+a && b || dot x
+a && b || dpkg-query x
+a && b || du x
+a && b || echo x
+a && b || ed x
+a && b || egrep x
+a && b || enable x
+a && b || env x
+a && b || eval x
+a && b || ex x
+a && b || exec x
+a && b || exit x
+a && b || expand x
+a && b || expect x
+a && b || export x
+a && b || expr x
+a && b || false x
+a && b || fc x
+a && b || fg x
+a && b || fgrep x
+a && b || file x
+a && b || find x
+a && b || fish x
+a && b || fold x
+a && b || fort77 x
+a && b || fuser x
+a && b || gawk x
+a && b || gencat x
+a && b || get x
+a && b || getconf x
+a && b || getopt x
+a && b || getopts x
+a && b || gettext x
+a && b || git x
+a && b || grep x
+a && b || hash x
+a && b || head x
+a && b || help x
+a && b || history x
+a && b || hush x
+a && b || iconv x
+a && b || id x
+a && b || ipcrm x
+a && b || ipcs x
+a && b || jobs x
+a && b || join x
+a && b || jq x
+a && b || kill x
+a && b || ksh x
+a && b || ksh86 x
+a && b || ksh88 x
+a && b || ksh93 x
+a && b || kubectl x
+a && b || let x
+a && b || lex x
+a && b || link x
+a && b || ln x
+a && b || local x
+a && b || locale x
+a && b || localedef x
+a && b || logger x
+a && b || logname x
+a && b || logout x
+a && b || lp x
+a && b || ls x
+a && b || lzgrep x
+a && b || m4 x
+a && b || mailx x
+a && b || make x
+a && b || man x
+a && b || mapfile x
+a && b || mawk x
+a && b || mesg x
+a && b || mkdir x
+a && b || mkfifo x
+a && b || mksh x
+a && b || more x
+a && b || msgfmt x
+a && b || mv x
+a && b || mysql x
+a && b || nawk x
+a && b || newgrp x
+a && b || ngettext x
+a && b || nice x
+a && b || nl x
+a && b || nm x
+a && b || node x
+a && b || nohup x
+a && b || oc x
+a && b || od x
+a && b || oksh x
+a && b || parallel x
+a && b || paste x
+a && b || patch x
+a && b || pathchk x
+a && b || pax x
+a && b || pdksh x
+a && b || perl x
+a && b || perl5 x
+a && b || pgrep x
+a && b || php x
+a && b || podman x
+a && b || popd x
+a && b || posh x
+a && b || pr x
+a && b || printf x
+a && b || prs x
+a && b || ps x
+a && b || pushd x
+a && b || pwd x
+a && b || python x
+a && b || qalter x
+a && b || qdel x
+a && b || qhold x
+a && b || qmove x
+a && b || qmsg x
+a && b || qrerun x
+a && b || qrls x
+a && b || qselect x
+a && b || qsig x
+a && b || qstat x
+a && b || qsub x
+a && b || read x
+a && b || readarray x
+a && b || readlink x
+a && b || readonly x
+a && b || realpath x
+a && b || rename x
+a && b || renice x
+a && b || return x
+a && b || rg x
+a && b || rm x
+a && b || rmdel x
+a && b || rmdir x
+a && b || ruby x
+a && b || run x
+a && b || run0 x
+a && b || sact x
+a && b || sccs x
+a && b || screen x
+a && b || sed x
+a && b || set x
+a && b || sh x
+a && b || shift x
+a && b || shopt x
+a && b || sleep x
+a && b || sort x
+a && b || source x
+a && b || split x
+a && b || sponge x
+a && b || ssh x
+a && b || strings x
+a && b || strip x
+a && b || stty x
+a && b || su x
+a && b || sudo x
+a && b || suspend x
+a && b || tabs x
+a && b || tail x
+a && b || talk x
+a && b || tcsh x
+a && b || tee x
+a && b || test x
+a && b || time x
+a && b || timeout x
+a && b || times x
+a && b || tmux x
+a && b || touch x
+a && b || tput x
+a && b || tr x
+a && b || trap x
+a && b || true x
+a && b || tsort x
+a && b || tty x
+a && b || type x
+a && b || typeset x
+a && b || ulimit x
+a && b || umask x
+a && b || unalias x
+a && b || uname x
+a && b || uncompress x
+a && b || unexpand x
+a && b || unget x
+a && b || uniq x
+a && b || unlink x
+a && b || unset x
+a && b || uucp x
+a && b || uudecode x
+a && b || uuencode x
+a && b || uustat x
+a && b || uux x
+a && b || val x
+a && b || vi x
+a && b || wait x
+a && b || watch x
+a && b || wc x
+a && b || what x
+a && b || who x
+a && b || write x
+a && b || xargs x
+a && b || xgettext x
+a && b || xprop x
+a && b || xzgrep x
+a && b || yacc x
+a && b || yash x
+a && b || yq x
+a && b || zcat x
+a && b || zfgrep x
+a && b || zgrep x
+a && b || zipgrep x
+a && b || zsh x
+a && b || zstdgrep x
+---
+2015 2:3-2:5 info
+2015 3:3-3:5 info
+2015 4:3-4:5 info
+2015 5:3-5:5 info
+2015 6:3-6:5 info
+2015 7:3-7:5 info
+2015 8:3-8:5 info
+2015 9:3-9:5 info
+2015 10:3-10:5 info
+2015 11:3-11:5 info
+2015 12:3-12:5 info
+2015 13:3-13:5 info
+2015 14:3-14:5 info
+2015 15:3-15:5 info
+2015 16:3-16:5 info
+2015 17:3-17:5 info
+2015 18:3-18:5 info
+2015 19:3-19:5 info
+2015 20:3-20:5 info
+2015 21:3-21:5 info
+2015 22:3-22:5 info
+2015 23:3-23:5 info
+2015 24:3-24:5 info
+2015 25:3-25:5 info
+2015 26:3-26:5 info
+2015 27:3-27:5 info
+2015 28:3-28:5 info
+2015 29:3-29:5 info
+2015 30:3-30:5 info
+2015 31:3-31:5 info
+2015 32:3-32:5 info
+2015 33:3-33:5 info
+2015 34:3-34:5 info
+2015 35:3-35:5 info
+2015 36:3-36:5 info
+2015 37:3-37:5 info
+2015 38:3-38:5 info
+2015 39:3-39:5 info
+2015 40:3-40:5 info
+2015 41:3-41:5 info
+2015 42:3-42:5 info
+2015 43:3-43:5 info
+2015 44:3-44:5 info
+2015 45:3-45:5 info
+2015 46:3-46:5 info
+2015 47:3-47:5 info
+2015 48:3-48:5 info
+2015 49:3-49:5 info
+2015 50:3-50:5 info
+2015 51:3-51:5 info
+2015 52:3-52:5 info
+2015 53:3-53:5 info
+2015 54:3-54:5 info
+2015 55:3-55:5 info
+2015 56:3-56:5 info
+2015 57:3-57:5 info
+2015 58:3-58:5 info
+2015 59:3-59:5 info
+2015 60:3-60:5 info
+2015 61:3-61:5 info
+2015 62:3-62:5 info
+2015 63:3-63:5 info
+2015 65:3-65:5 info
+2015 66:3-66:5 info
+2015 67:3-67:5 info
+2015 68:3-68:5 info
+2015 69:3-69:5 info
+2015 70:3-70:5 info
+2015 71:3-71:5 info
+2015 73:3-73:5 info
+2015 74:3-74:5 info
+2015 75:3-75:5 info
+2015 76:3-76:5 info
+2015 77:3-77:5 info
+2015 78:3-78:5 info
+2015 79:3-79:5 info
+2015 80:3-80:5 info
+2015 81:3-81:5 info
+2015 82:3-82:5 info
+2015 83:3-83:5 info
+2015 84:3-84:5 info
+2015 85:3-85:5 info
+2015 86:3-86:5 info
+2015 87:3-87:5 info
+2015 88:3-88:5 info
+2015 89:3-89:5 info
+2015 90:3-90:5 info
+2015 91:3-91:5 info
+2015 92:3-92:5 info
+2015 93:3-93:5 info
+2015 94:3-94:5 info
+2015 95:3-95:5 info
+2015 96:3-96:5 info
+2015 97:3-97:5 info
+2015 98:3-98:5 info
+2015 99:3-99:5 info
+2015 100:3-100:5 info
+2015 101:3-101:5 info
+2015 102:3-102:5 info
+2015 103:3-103:5 info
+2015 104:3-104:5 info
+2015 105:3-105:5 info
+2015 106:3-106:5 info
+2015 107:3-107:5 info
+2015 108:3-108:5 info
+2015 109:3-109:5 info
+2015 110:3-110:5 info
+2015 111:3-111:5 info
+2015 112:3-112:5 info
+2015 113:3-113:5 info
+2015 114:3-114:5 info
+2015 115:3-115:5 info
+2015 116:3-116:5 info
+2015 117:3-117:5 info
+2015 118:3-118:5 info
+2015 119:3-119:5 info
+2015 120:3-120:5 info
+2015 121:3-121:5 info
+2015 122:3-122:5 info
+2015 123:3-123:5 info
+2015 124:3-124:5 info
+2015 125:3-125:5 info
+2015 126:3-126:5 info
+2015 127:3-127:5 info
+2015 128:3-128:5 info
+2015 129:3-129:5 info
+2015 130:3-130:5 info
+2015 131:3-131:5 info
+2015 132:3-132:5 info
+2015 133:3-133:5 info
+2015 134:3-134:5 info
+2015 135:3-135:5 info
+2015 136:3-136:5 info
+2015 137:3-137:5 info
+2015 138:3-138:5 info
+2015 139:3-139:5 info
+2015 140:3-140:5 info
+2015 141:3-141:5 info
+2015 142:3-142:5 info
+2015 143:3-143:5 info
+2015 144:3-144:5 info
+2015 145:3-145:5 info
+2015 146:3-146:5 info
+2015 147:3-147:5 info
+2015 148:3-148:5 info
+2015 149:3-149:5 info
+2015 150:3-150:5 info
+2015 151:3-151:5 info
+2015 152:3-152:5 info
+2015 153:3-153:5 info
+2015 154:3-154:5 info
+2015 155:3-155:5 info
+2015 156:3-156:5 info
+2015 157:3-157:5 info
+2015 158:3-158:5 info
+2015 159:3-159:5 info
+2015 160:3-160:5 info
+2015 161:3-161:5 info
+2015 162:3-162:5 info
+2015 163:3-163:5 info
+2015 164:3-164:5 info
+2015 165:3-165:5 info
+2015 167:3-167:5 info
+2015 168:3-168:5 info
+2015 169:3-169:5 info
+2015 170:3-170:5 info
+2015 171:3-171:5 info
+2015 172:3-172:5 info
+2015 173:3-173:5 info
+2015 174:3-174:5 info
+2015 175:3-175:5 info
+2015 176:3-176:5 info
+2015 177:3-177:5 info
+2015 178:3-178:5 info
+2015 179:3-179:5 info
+2015 180:3-180:5 info
+2015 181:3-181:5 info
+2015 182:3-182:5 info
+2015 183:3-183:5 info
+2015 184:3-184:5 info
+2015 185:3-185:5 info
+2015 186:3-186:5 info
+2015 187:3-187:5 info
+2015 188:3-188:5 info
+2015 189:3-189:5 info
+2015 191:3-191:5 info
+2015 192:3-192:5 info
+2015 193:3-193:5 info
+2015 194:3-194:5 info
+2015 195:3-195:5 info
+2015 196:3-196:5 info
+2015 197:3-197:5 info
+2015 198:3-198:5 info
+2015 199:3-199:5 info
+2015 200:3-200:5 info
+2015 201:3-201:5 info
+2015 202:3-202:5 info
+2015 203:3-203:5 info
+2015 204:3-204:5 info
+2015 205:3-205:5 info
+2015 206:3-206:5 info
+2015 207:3-207:5 info
+2015 208:3-208:5 info
+2015 209:3-209:5 info
+2015 210:3-210:5 info
+2015 211:3-211:5 info
+2015 212:3-212:5 info
+2015 213:3-213:5 info
+2015 214:3-214:5 info
+2015 215:3-215:5 info
+2015 216:3-216:5 info
+2015 217:3-217:5 info
+2015 218:3-218:5 info
+2015 219:3-219:5 info
+2015 220:3-220:5 info
+2015 221:3-221:5 info
+2015 222:3-222:5 info
+2015 223:3-223:5 info
+2015 224:3-224:5 info
+2015 225:3-225:5 info
+2015 226:3-226:5 info
+2015 227:3-227:5 info
+2015 228:3-228:5 info
+2015 229:3-229:5 info
+2015 230:3-230:5 info
+2015 231:3-231:5 info
+2015 233:3-233:5 info
+2015 234:3-234:5 info
+2015 235:3-235:5 info
+2015 236:3-236:5 info
+2015 237:3-237:5 info
+2015 238:3-238:5 info
+2015 239:3-239:5 info
+2015 240:3-240:5 info
+2015 241:3-241:5 info
+2015 242:3-242:5 info
+2015 243:3-243:5 info
+2015 244:3-244:5 info
+2015 245:3-245:5 info
+2015 246:3-246:5 info
+2015 247:3-247:5 info
+2015 248:3-248:5 info
+2015 249:3-249:5 info
+2015 250:3-250:5 info
+2015 251:3-251:5 info
+2015 252:3-252:5 info
+2015 253:3-253:5 info
+2015 254:3-254:5 info
+2015 255:3-255:5 info
+2015 256:3-256:5 info
+2015 257:3-257:5 info
+2015 258:3-258:5 info
+2015 259:3-259:5 info
+2015 260:3-260:5 info
+2015 261:3-261:5 info
+2015 262:3-262:5 info
+2015 263:3-263:5 info
+2015 264:3-264:5 info
+2015 265:3-265:5 info
+2015 266:3-266:5 info
+2015 267:3-267:5 info
+2015 268:3-268:5 info
+2015 269:3-269:5 info
+2015 270:3-270:5 info
+2015 271:3-271:5 info
+2015 272:3-272:5 info
+=== a function for each command|case.sh|2032,2033
+#!/bin/bash
+f0() { a; }
+admin f0 x
+alias f0 x
+ar f0 x
+asa f0 x
+ash f0 x
+at f0 x
+awk f0 x
+basename f0 x
+bash f0 x
+batch f0 x
+bc f0 x
+bg f0 x
+bind f0 x
+bioawk f0 x
+break f0 x
+builtin f0 x
+busybox f0 x
+bz3grep f0 x
+bzgrep f0 x
+c17 f0 x
+c99 f0 x
+cal f0 x
+caller f0 x
+cat f0 x
+cd f0 x
+cflow f0 x
+chgrp f0 x
+chmod f0 x
+chown f0 x
+chroot f0 x
+cksum f0 x
+cmp f0 x
+colon f0 x
+comm f0 x
+command f0 x
+compgen f0 x
+complete f0 x
+compopt f0 x
+compress f0 x
+continue f0 x
+cp f0 x
+crontab f0 x
+csh f0 x
+csplit f0 x
+ctags f0 x
+cut f0 x
+cxref f0 x
+dash f0 x
+date f0 x
+dd f0 x
+declare f0 x
+delta f0 x
+df f0 x
+diff f0 x
+dirname f0 x
+dirs f0 x
+disown f0 x
+doas f0 x
+docker f0 x
+dot f0 x
+dpkg-query f0 x
+du f0 x
+echo f0 x
+ed f0 x
+egrep f0 x
+enable f0 x
+env f0 x
+eval f0 x
+ex f0 x
+exec f0 x
+exit f0 x
+expand f0 x
+expect f0 x
+export f0 x
+expr f0 x
+false f0 x
+fc f0 x
+fg f0 x
+fgrep f0 x
+file f0 x
+find f0 x
+fish f0 x
+fold f0 x
+fort77 f0 x
+fuser f0 x
+gawk f0 x
+gencat f0 x
+get f0 x
+getconf f0 x
+getopt f0 x
+getopts f0 x
+gettext f0 x
+git f0 x
+grep f0 x
+hash f0 x
+head f0 x
+help f0 x
+history f0 x
+hush f0 x
+iconv f0 x
+id f0 x
+ipcrm f0 x
+ipcs f0 x
+jobs f0 x
+join f0 x
+jq f0 x
+kill f0 x
+ksh f0 x
+ksh86 f0 x
+ksh88 f0 x
+ksh93 f0 x
+kubectl f0 x
+let f0 x
+lex f0 x
+link f0 x
+ln f0 x
+local f0 x
+locale f0 x
+localedef f0 x
+logger f0 x
+logname f0 x
+logout f0 x
+lp f0 x
+ls f0 x
+lzgrep f0 x
+m4 f0 x
+mailx f0 x
+make f0 x
+man f0 x
+mapfile f0 x
+mawk f0 x
+mesg f0 x
+mkdir f0 x
+mkfifo f0 x
+mksh f0 x
+more f0 x
+msgfmt f0 x
+mv f0 x
+mysql f0 x
+nawk f0 x
+newgrp f0 x
+ngettext f0 x
+nice f0 x
+nl f0 x
+nm f0 x
+node f0 x
+nohup f0 x
+oc f0 x
+od f0 x
+oksh f0 x
+parallel f0 x
+paste f0 x
+patch f0 x
+pathchk f0 x
+pax f0 x
+pdksh f0 x
+perl f0 x
+perl5 f0 x
+pgrep f0 x
+php f0 x
+podman f0 x
+popd f0 x
+posh f0 x
+pr f0 x
+printf f0 x
+prs f0 x
+ps f0 x
+pushd f0 x
+pwd f0 x
+python f0 x
+qalter f0 x
+qdel f0 x
+qhold f0 x
+qmove f0 x
+qmsg f0 x
+qrerun f0 x
+qrls f0 x
+qselect f0 x
+qsig f0 x
+qstat f0 x
+qsub f0 x
+read f0 x
+readarray f0 x
+readlink f0 x
+readonly f0 x
+realpath f0 x
+rename f0 x
+renice f0 x
+return f0 x
+rg f0 x
+rm f0 x
+rmdel f0 x
+rmdir f0 x
+ruby f0 x
+run f0 x
+run0 f0 x
+sact f0 x
+sccs f0 x
+screen f0 x
+sed f0 x
+set f0 x
+sh f0 x
+shift f0 x
+shopt f0 x
+sleep f0 x
+sort f0 x
+source f0 x
+split f0 x
+sponge f0 x
+ssh f0 x
+strings f0 x
+strip f0 x
+stty f0 x
+su f0 x
+sudo f0 x
+suspend f0 x
+tabs f0 x
+tail f0 x
+talk f0 x
+tcsh f0 x
+tee f0 x
+test f0 x
+time f0 x
+timeout f0 x
+times f0 x
+tmux f0 x
+touch f0 x
+tput f0 x
+tr f0 x
+trap f0 x
+true f0 x
+tsort f0 x
+tty f0 x
+type f0 x
+typeset f0 x
+ulimit f0 x
+umask f0 x
+unalias f0 x
+uname f0 x
+uncompress f0 x
+unexpand f0 x
+unget f0 x
+uniq f0 x
+unlink f0 x
+unset f0 x
+uucp f0 x
+uudecode f0 x
+uuencode f0 x
+uustat f0 x
+uux f0 x
+val f0 x
+vi f0 x
+wait f0 x
+watch f0 x
+wc f0 x
+what f0 x
+who f0 x
+write f0 x
+xargs f0 x
+xgettext f0 x
+xprop f0 x
+xzgrep f0 x
+yacc f0 x
+yash f0 x
+yq f0 x
+zcat f0 x
+zfgrep f0 x
+zgrep f0 x
+zipgrep f0 x
+zsh f0 x
+zstdgrep f0 x
+---
+2032 2:1-2:12 info
+2032 2:1-2:12 info
+2032 2:1-2:12 info
+2032 2:1-2:12 info
+2032 2:1-2:12 info
+2032 2:1-2:12 info
+2032 2:1-2:12 info
+2033 32:8-32:10 warning
+2033 60:6-60:8 warning
+2033 198:6-198:8 warning
+2033 201:8-201:10 warning
+2033 217:6-217:8 warning
+2033 228:6-228:8 warning
+2033 261:7-261:9 warning
+=== a function as a second argument|case.sh|2032,2033
+#!/bin/bash
+f0() { a; }
+admin h f0 x
+alias h f0 x
+ar h f0 x
+asa h f0 x
+ash h f0 x
+at h f0 x
+awk h f0 x
+basename h f0 x
+bash h f0 x
+batch h f0 x
+bc h f0 x
+bg h f0 x
+bind h f0 x
+bioawk h f0 x
+break h f0 x
+builtin h f0 x
+busybox h f0 x
+bz3grep h f0 x
+bzgrep h f0 x
+c17 h f0 x
+c99 h f0 x
+cal h f0 x
+caller h f0 x
+cat h f0 x
+cd h f0 x
+cflow h f0 x
+chgrp h f0 x
+chmod h f0 x
+chown h f0 x
+chroot h f0 x
+cksum h f0 x
+cmp h f0 x
+colon h f0 x
+comm h f0 x
+command h f0 x
+compgen h f0 x
+complete h f0 x
+compopt h f0 x
+compress h f0 x
+continue h f0 x
+cp h f0 x
+crontab h f0 x
+csh h f0 x
+csplit h f0 x
+ctags h f0 x
+cut h f0 x
+cxref h f0 x
+dash h f0 x
+date h f0 x
+dd h f0 x
+declare h f0 x
+delta h f0 x
+df h f0 x
+diff h f0 x
+dirname h f0 x
+dirs h f0 x
+disown h f0 x
+doas h f0 x
+docker h f0 x
+dot h f0 x
+dpkg-query h f0 x
+du h f0 x
+echo h f0 x
+ed h f0 x
+egrep h f0 x
+enable h f0 x
+env h f0 x
+eval h f0 x
+ex h f0 x
+exec h f0 x
+exit h f0 x
+expand h f0 x
+expect h f0 x
+export h f0 x
+expr h f0 x
+false h f0 x
+fc h f0 x
+fg h f0 x
+fgrep h f0 x
+file h f0 x
+find h f0 x
+fish h f0 x
+fold h f0 x
+fort77 h f0 x
+fuser h f0 x
+gawk h f0 x
+gencat h f0 x
+get h f0 x
+getconf h f0 x
+getopt h f0 x
+getopts h f0 x
+gettext h f0 x
+git h f0 x
+grep h f0 x
+hash h f0 x
+head h f0 x
+help h f0 x
+history h f0 x
+hush h f0 x
+iconv h f0 x
+id h f0 x
+ipcrm h f0 x
+ipcs h f0 x
+jobs h f0 x
+join h f0 x
+jq h f0 x
+kill h f0 x
+ksh h f0 x
+ksh86 h f0 x
+ksh88 h f0 x
+ksh93 h f0 x
+kubectl h f0 x
+let h f0 x
+lex h f0 x
+link h f0 x
+ln h f0 x
+local h f0 x
+locale h f0 x
+localedef h f0 x
+logger h f0 x
+logname h f0 x
+logout h f0 x
+lp h f0 x
+ls h f0 x
+lzgrep h f0 x
+m4 h f0 x
+mailx h f0 x
+make h f0 x
+man h f0 x
+mapfile h f0 x
+mawk h f0 x
+mesg h f0 x
+mkdir h f0 x
+mkfifo h f0 x
+mksh h f0 x
+more h f0 x
+msgfmt h f0 x
+mv h f0 x
+mysql h f0 x
+nawk h f0 x
+newgrp h f0 x
+ngettext h f0 x
+nice h f0 x
+nl h f0 x
+nm h f0 x
+node h f0 x
+nohup h f0 x
+oc h f0 x
+od h f0 x
+oksh h f0 x
+parallel h f0 x
+paste h f0 x
+patch h f0 x
+pathchk h f0 x
+pax h f0 x
+pdksh h f0 x
+perl h f0 x
+perl5 h f0 x
+pgrep h f0 x
+php h f0 x
+podman h f0 x
+popd h f0 x
+posh h f0 x
+pr h f0 x
+printf h f0 x
+prs h f0 x
+ps h f0 x
+pushd h f0 x
+pwd h f0 x
+python h f0 x
+qalter h f0 x
+qdel h f0 x
+qhold h f0 x
+qmove h f0 x
+qmsg h f0 x
+qrerun h f0 x
+qrls h f0 x
+qselect h f0 x
+qsig h f0 x
+qstat h f0 x
+qsub h f0 x
+read h f0 x
+readarray h f0 x
+readlink h f0 x
+readonly h f0 x
+realpath h f0 x
+rename h f0 x
+renice h f0 x
+return h f0 x
+rg h f0 x
+rm h f0 x
+rmdel h f0 x
+rmdir h f0 x
+ruby h f0 x
+run h f0 x
+run0 h f0 x
+sact h f0 x
+sccs h f0 x
+screen h f0 x
+sed h f0 x
+set h f0 x
+sh h f0 x
+shift h f0 x
+shopt h f0 x
+sleep h f0 x
+sort h f0 x
+source h f0 x
+split h f0 x
+sponge h f0 x
+ssh h f0 x
+strings h f0 x
+strip h f0 x
+stty h f0 x
+su h f0 x
+sudo h f0 x
+suspend h f0 x
+tabs h f0 x
+tail h f0 x
+talk h f0 x
+tcsh h f0 x
+tee h f0 x
+test h f0 x
+time h f0 x
+timeout h f0 x
+times h f0 x
+tmux h f0 x
+touch h f0 x
+tput h f0 x
+tr h f0 x
+trap h f0 x
+true h f0 x
+tsort h f0 x
+tty h f0 x
+type h f0 x
+typeset h f0 x
+ulimit h f0 x
+umask h f0 x
+unalias h f0 x
+uname h f0 x
+uncompress h f0 x
+unexpand h f0 x
+unget h f0 x
+uniq h f0 x
+unlink h f0 x
+unset h f0 x
+uucp h f0 x
+uudecode h f0 x
+uuencode h f0 x
+uustat h f0 x
+uux h f0 x
+val h f0 x
+vi h f0 x
+wait h f0 x
+watch h f0 x
+wc h f0 x
+what h f0 x
+who h f0 x
+write h f0 x
+xargs h f0 x
+xgettext h f0 x
+xprop h f0 x
+xzgrep h f0 x
+yacc h f0 x
+yash h f0 x
+yq h f0 x
+zcat h f0 x
+zfgrep h f0 x
+zgrep h f0 x
+zipgrep h f0 x
+zsh h f0 x
+zstdgrep h f0 x
+---
+2032 2:1-2:12 info
+2032 2:1-2:12 info
+2033 212:7-212:9 warning
+2033 226:11-226:13 warning
+=== each command reads and writes one file|case.sh|2094
+#!/bin/bash
+a < f | admin > f
+a < f | alias > f
+a < f | ar > f
+a < f | asa > f
+a < f | ash > f
+a < f | at > f
+a < f | awk > f
+a < f | basename > f
+a < f | bash > f
+a < f | batch > f
+a < f | bc > f
+a < f | bg > f
+a < f | bind > f
+a < f | bioawk > f
+a < f | break > f
+a < f | builtin > f
+a < f | busybox > f
+a < f | bz3grep > f
+a < f | bzgrep > f
+a < f | c17 > f
+a < f | c99 > f
+a < f | cal > f
+a < f | caller > f
+a < f | cat > f
+a < f | cd > f
+a < f | cflow > f
+a < f | chgrp > f
+a < f | chmod > f
+a < f | chown > f
+a < f | chroot > f
+a < f | cksum > f
+a < f | cmp > f
+a < f | colon > f
+a < f | comm > f
+a < f | command > f
+a < f | compgen > f
+a < f | complete > f
+a < f | compopt > f
+a < f | compress > f
+a < f | continue > f
+a < f | cp > f
+a < f | crontab > f
+a < f | csh > f
+a < f | csplit > f
+a < f | ctags > f
+a < f | cut > f
+a < f | cxref > f
+a < f | dash > f
+a < f | date > f
+a < f | dd > f
+a < f | declare > f
+a < f | delta > f
+a < f | df > f
+a < f | diff > f
+a < f | dirname > f
+a < f | dirs > f
+a < f | disown > f
+a < f | doas > f
+a < f | docker > f
+a < f | dot > f
+a < f | dpkg-query > f
+a < f | du > f
+a < f | echo > f
+a < f | ed > f
+a < f | egrep > f
+a < f | enable > f
+a < f | env > f
+a < f | eval > f
+a < f | ex > f
+a < f | exec > f
+a < f | exit > f
+a < f | expand > f
+a < f | expect > f
+a < f | export > f
+a < f | expr > f
+a < f | false > f
+a < f | fc > f
+a < f | fg > f
+a < f | fgrep > f
+a < f | file > f
+a < f | find > f
+a < f | fish > f
+a < f | fold > f
+a < f | fort77 > f
+a < f | fuser > f
+a < f | gawk > f
+a < f | gencat > f
+a < f | get > f
+a < f | getconf > f
+a < f | getopt > f
+a < f | getopts > f
+a < f | gettext > f
+a < f | git > f
+a < f | grep > f
+a < f | hash > f
+a < f | head > f
+a < f | help > f
+a < f | history > f
+a < f | hush > f
+a < f | iconv > f
+a < f | id > f
+a < f | ipcrm > f
+a < f | ipcs > f
+a < f | jobs > f
+a < f | join > f
+a < f | jq > f
+a < f | kill > f
+a < f | ksh > f
+a < f | ksh86 > f
+a < f | ksh88 > f
+a < f | ksh93 > f
+a < f | kubectl > f
+a < f | let > f
+a < f | lex > f
+a < f | link > f
+a < f | ln > f
+a < f | local > f
+a < f | locale > f
+a < f | localedef > f
+a < f | logger > f
+a < f | logname > f
+a < f | logout > f
+a < f | lp > f
+a < f | ls > f
+a < f | lzgrep > f
+a < f | m4 > f
+a < f | mailx > f
+a < f | make > f
+a < f | man > f
+a < f | mapfile > f
+a < f | mawk > f
+a < f | mesg > f
+a < f | mkdir > f
+a < f | mkfifo > f
+a < f | mksh > f
+a < f | more > f
+a < f | msgfmt > f
+a < f | mv > f
+a < f | mysql > f
+a < f | nawk > f
+a < f | newgrp > f
+a < f | ngettext > f
+a < f | nice > f
+a < f | nl > f
+a < f | nm > f
+a < f | node > f
+a < f | nohup > f
+a < f | oc > f
+a < f | od > f
+a < f | oksh > f
+a < f | parallel > f
+a < f | paste > f
+a < f | patch > f
+a < f | pathchk > f
+a < f | pax > f
+a < f | pdksh > f
+a < f | perl > f
+a < f | perl5 > f
+a < f | pgrep > f
+a < f | php > f
+a < f | podman > f
+a < f | popd > f
+a < f | posh > f
+a < f | pr > f
+a < f | printf > f
+a < f | prs > f
+a < f | ps > f
+a < f | pushd > f
+a < f | pwd > f
+a < f | python > f
+a < f | qalter > f
+a < f | qdel > f
+a < f | qhold > f
+a < f | qmove > f
+a < f | qmsg > f
+a < f | qrerun > f
+a < f | qrls > f
+a < f | qselect > f
+a < f | qsig > f
+a < f | qstat > f
+a < f | qsub > f
+a < f | read > f
+a < f | readarray > f
+a < f | readlink > f
+a < f | readonly > f
+a < f | realpath > f
+a < f | rename > f
+a < f | renice > f
+a < f | return > f
+a < f | rg > f
+a < f | rm > f
+a < f | rmdel > f
+a < f | rmdir > f
+a < f | ruby > f
+a < f | run > f
+a < f | run0 > f
+a < f | sact > f
+a < f | sccs > f
+a < f | screen > f
+a < f | sed > f
+a < f | set > f
+a < f | sh > f
+a < f | shift > f
+a < f | shopt > f
+a < f | sleep > f
+a < f | sort > f
+a < f | source > f
+a < f | split > f
+a < f | sponge > f
+a < f | ssh > f
+a < f | strings > f
+a < f | strip > f
+a < f | stty > f
+a < f | su > f
+a < f | sudo > f
+a < f | suspend > f
+a < f | tabs > f
+a < f | tail > f
+a < f | talk > f
+a < f | tcsh > f
+a < f | tee > f
+a < f | test > f
+a < f | time > f
+a < f | timeout > f
+a < f | times > f
+a < f | tmux > f
+a < f | touch > f
+a < f | tput > f
+a < f | tr > f
+a < f | trap > f
+a < f | true > f
+a < f | tsort > f
+a < f | tty > f
+a < f | type > f
+a < f | typeset > f
+a < f | ulimit > f
+a < f | umask > f
+a < f | unalias > f
+a < f | uname > f
+a < f | uncompress > f
+a < f | unexpand > f
+a < f | unget > f
+a < f | uniq > f
+a < f | unlink > f
+a < f | unset > f
+a < f | uucp > f
+a < f | uudecode > f
+a < f | uuencode > f
+a < f | uustat > f
+a < f | uux > f
+a < f | val > f
+a < f | vi > f
+a < f | wait > f
+a < f | watch > f
+a < f | wc > f
+a < f | what > f
+a < f | who > f
+a < f | write > f
+a < f | xargs > f
+a < f | xgettext > f
+a < f | xprop > f
+a < f | xzgrep > f
+a < f | yacc > f
+a < f | yash > f
+a < f | yq > f
+a < f | zcat > f
+a < f | zfgrep > f
+a < f | zgrep > f
+a < f | zipgrep > f
+a < f | zsh > f
+a < f | zstdgrep > f
+---
+2094 2:5-2:6 info
+2094 2:17-2:18 info
+2094 3:5-3:6 info
+2094 3:17-3:18 info
+2094 4:5-4:6 info
+2094 4:14-4:15 info
+2094 5:5-5:6 info
+2094 5:15-5:16 info
+2094 6:5-6:6 info
+2094 6:15-6:16 info
+2094 7:5-7:6 info
+2094 7:14-7:15 info
+2094 8:5-8:6 info
+2094 8:15-8:16 info
+2094 9:5-9:6 info
+2094 9:20-9:21 info
+2094 10:5-10:6 info
+2094 10:16-10:17 info
+2094 11:5-11:6 info
+2094 11:17-11:18 info
+2094 12:5-12:6 info
+2094 12:14-12:15 info
+2094 13:5-13:6 info
+2094 13:14-13:15 info
+2094 14:5-14:6 info
+2094 14:16-14:17 info
+2094 15:5-15:6 info
+2094 15:18-15:19 info
+2094 16:5-16:6 info
+2094 16:17-16:18 info
+2094 17:5-17:6 info
+2094 17:19-17:20 info
+2094 18:5-18:6 info
+2094 18:19-18:20 info
+2094 19:5-19:6 info
+2094 19:19-19:20 info
+2094 20:5-20:6 info
+2094 20:18-20:19 info
+2094 21:5-21:6 info
+2094 21:15-21:16 info
+2094 22:5-22:6 info
+2094 22:15-22:16 info
+2094 23:5-23:6 info
+2094 23:15-23:16 info
+2094 24:5-24:6 info
+2094 24:18-24:19 info
+2094 25:5-25:6 info
+2094 25:15-25:16 info
+2094 26:5-26:6 info
+2094 26:14-26:15 info
+2094 27:5-27:6 info
+2094 27:17-27:18 info
+2094 28:5-28:6 info
+2094 28:17-28:18 info
+2094 29:5-29:6 info
+2094 29:17-29:18 info
+2094 30:5-30:6 info
+2094 30:17-30:18 info
+2094 31:5-31:6 info
+2094 31:18-31:19 info
+2094 32:5-32:6 info
+2094 32:17-32:18 info
+2094 33:5-33:6 info
+2094 33:15-33:16 info
+2094 34:5-34:6 info
+2094 34:17-34:18 info
+2094 35:5-35:6 info
+2094 35:16-35:17 info
+2094 36:5-36:6 info
+2094 36:19-36:20 info
+2094 37:5-37:6 info
+2094 37:19-37:20 info
+2094 38:5-38:6 info
+2094 38:20-38:21 info
+2094 39:5-39:6 info
+2094 39:19-39:20 info
+2094 40:5-40:6 info
+2094 40:20-40:21 info
+2094 41:5-41:6 info
+2094 41:20-41:21 info
+2094 42:5-42:6 info
+2094 42:14-42:15 info
+2094 43:5-43:6 info
+2094 43:19-43:20 info
+2094 44:5-44:6 info
+2094 44:15-44:16 info
+2094 45:5-45:6 info
+2094 45:18-45:19 info
+2094 46:5-46:6 info
+2094 46:17-46:18 info
+2094 47:5-47:6 info
+2094 47:15-47:16 info
+2094 48:5-48:6 info
+2094 48:17-48:18 info
+2094 49:5-49:6 info
+2094 49:16-49:17 info
+2094 50:5-50:6 info
+2094 50:16-50:17 info
+2094 51:5-51:6 info
+2094 51:14-51:15 info
+2094 52:5-52:6 info
+2094 52:19-52:20 info
+2094 53:5-53:6 info
+2094 53:17-53:18 info
+2094 54:5-54:6 info
+2094 54:14-54:15 info
+2094 55:5-55:6 info
+2094 55:16-55:17 info
+2094 56:5-56:6 info
+2094 56:19-56:20 info
+2094 57:5-57:6 info
+2094 57:16-57:17 info
+2094 58:5-58:6 info
+2094 58:18-58:19 info
+2094 59:5-59:6 info
+2094 59:16-59:17 info
+2094 60:5-60:6 info
+2094 60:18-60:19 info
+2094 61:5-61:6 info
+2094 61:15-61:16 info
+2094 62:5-62:6 info
+2094 62:22-62:23 info
+2094 63:5-63:6 info
+2094 63:14-63:15 info
+2094 65:5-65:6 info
+2094 65:14-65:15 info
+2094 66:5-66:6 info
+2094 66:17-66:18 info
+2094 67:5-67:6 info
+2094 67:18-67:19 info
+2094 68:5-68:6 info
+2094 68:15-68:16 info
+2094 69:5-69:6 info
+2094 69:16-69:17 info
+2094 70:5-70:6 info
+2094 70:14-70:15 info
+2094 71:5-71:6 info
+2094 71:16-71:17 info
+2094 72:5-72:6 info
+2094 72:16-72:17 info
+2094 73:5-73:6 info
+2094 73:18-73:19 info
+2094 74:5-74:6 info
+2094 74:18-74:19 info
+2094 75:5-75:6 info
+2094 75:18-75:19 info
+2094 76:5-76:6 info
+2094 76:16-76:17 info
+2094 77:5-77:6 info
+2094 77:17-77:18 info
+2094 78:5-78:6 info
+2094 78:14-78:15 info
+2094 79:5-79:6 info
+2094 79:14-79:15 info
+2094 80:5-80:6 info
+2094 80:17-80:18 info
+2094 81:5-81:6 info
+2094 81:16-81:17 info
+2094 82:5-82:6 info
+2094 82:16-82:17 info
+2094 83:5-83:6 info
+2094 83:16-83:17 info
+2094 84:5-84:6 info
+2094 84:16-84:17 info
+2094 85:5-85:6 info
+2094 85:18-85:19 info
+2094 86:5-86:6 info
+2094 86:17-86:18 info
+2094 87:5-87:6 info
+2094 87:16-87:17 info
+2094 88:5-88:6 info
+2094 88:18-88:19 info
+2094 89:5-89:6 info
+2094 89:15-89:16 info
+2094 90:5-90:6 info
+2094 90:19-90:20 info
+2094 91:5-91:6 info
+2094 91:18-91:19 info
+2094 92:5-92:6 info
+2094 92:19-92:20 info
+2094 93:5-93:6 info
+2094 93:19-93:20 info
+2094 94:5-94:6 info
+2094 94:15-94:16 info
+2094 95:5-95:6 info
+2094 95:16-95:17 info
+2094 96:5-96:6 info
+2094 96:16-96:17 info
+2094 97:5-97:6 info
+2094 97:16-97:17 info
+2094 98:5-98:6 info
+2094 98:16-98:17 info
+2094 99:5-99:6 info
+2094 99:19-99:20 info
+2094 100:5-100:6 info
+2094 100:16-100:17 info
+2094 101:5-101:6 info
+2094 101:17-101:18 info
+2094 102:5-102:6 info
+2094 102:14-102:15 info
+2094 103:5-103:6 info
+2094 103:17-103:18 info
+2094 104:5-104:6 info
+2094 104:16-104:17 info
+2094 105:5-105:6 info
+2094 105:16-105:17 info
+2094 106:5-106:6 info
+2094 106:16-106:17 info
+2094 107:5-107:6 info
+2094 107:14-107:15 info
+2094 108:5-108:6 info
+2094 108:16-108:17 info
+2094 109:5-109:6 info
+2094 109:15-109:16 info
+2094 110:5-110:6 info
+2094 110:17-110:18 info
+2094 111:5-111:6 info
+2094 111:17-111:18 info
+2094 112:5-112:6 info
+2094 112:17-112:18 info
+2094 113:5-113:6 info
+2094 113:19-113:20 info
+2094 114:5-114:6 info
+2094 114:15-114:16 info
+2094 115:5-115:6 info
+2094 115:15-115:16 info
+2094 116:5-116:6 info
+2094 116:16-116:17 info
+2094 117:5-117:6 info
+2094 117:14-117:15 info
+2094 118:5-118:6 info
+2094 118:17-118:18 info
+2094 119:5-119:6 info
+2094 119:18-119:19 info
+2094 120:5-120:6 info
+2094 120:21-120:22 info
+2094 121:5-121:6 info
+2094 121:18-121:19 info
+2094 122:5-122:6 info
+2094 122:19-122:20 info
+2094 123:5-123:6 info
+2094 123:18-123:19 info
+2094 124:5-124:6 info
+2094 124:14-124:15 info
+2094 125:5-125:6 info
+2094 125:14-125:15 info
+2094 126:5-126:6 info
+2094 126:18-126:19 info
+2094 127:5-127:6 info
+2094 127:14-127:15 info
+2094 128:5-128:6 info
+2094 128:17-128:18 info
+2094 129:5-129:6 info
+2094 129:16-129:17 info
+2094 130:5-130:6 info
+2094 130:15-130:16 info
+2094 132:5-132:6 info
+2094 132:16-132:17 info
+2094 133:5-133:6 info
+2094 133:16-133:17 info
+2094 134:5-134:6 info
+2094 134:17-134:18 info
+2094 135:5-135:6 info
+2094 135:18-135:19 info
+2094 136:5-136:6 info
+2094 136:16-136:17 info
+2094 137:5-137:6 info
+2094 137:16-137:17 info
+2094 138:5-138:6 info
+2094 138:18-138:19 info
+2094 139:5-139:6 info
+2094 139:14-139:15 info
+2094 140:5-140:6 info
+2094 140:17-140:18 info
+2094 141:5-141:6 info
+2094 141:16-141:17 info
+2094 142:5-142:6 info
+2094 142:18-142:19 info
+2094 143:5-143:6 info
+2094 143:20-143:21 info
+2094 144:5-144:6 info
+2094 144:16-144:17 info
+2094 145:5-145:6 info
+2094 145:14-145:15 info
+2094 146:5-146:6 info
+2094 146:14-146:15 info
+2094 147:5-147:6 info
+2094 147:16-147:17 info
+2094 148:5-148:6 info
+2094 148:17-148:18 info
+2094 149:5-149:6 info
+2094 149:14-149:15 info
+2094 150:5-150:6 info
+2094 150:14-150:15 info
+2094 151:5-151:6 info
+2094 151:16-151:17 info
+2094 152:5-152:6 info
+2094 152:20-152:21 info
+2094 153:5-153:6 info
+2094 153:17-153:18 info
+2094 154:5-154:6 info
+2094 154:17-154:18 info
+2094 155:5-155:6 info
+2094 155:19-155:20 info
+2094 156:5-156:6 info
+2094 156:15-156:16 info
+2094 157:5-157:6 info
+2094 157:17-157:18 info
+2094 158:5-158:6 info
+2094 158:16-158:17 info
+2094 159:5-159:6 info
+2094 159:17-159:18 info
+2094 160:5-160:6 info
+2094 160:17-160:18 info
+2094 161:5-161:6 info
+2094 161:15-161:16 info
+2094 162:5-162:6 info
+2094 162:18-162:19 info
+2094 163:5-163:6 info
+2094 163:16-163:17 info
+2094 164:5-164:6 info
+2094 164:16-164:17 info
+2094 165:5-165:6 info
+2094 165:14-165:15 info
+2094 167:5-167:6 info
+2094 167:15-167:16 info
+2094 168:5-168:6 info
+2094 168:14-168:15 info
+2094 169:5-169:6 info
+2094 169:17-169:18 info
+2094 170:5-170:6 info
+2094 170:15-170:16 info
+2094 171:5-171:6 info
+2094 171:18-171:19 info
+2094 172:5-172:6 info
+2094 172:18-172:19 info
+2094 173:5-173:6 info
+2094 173:16-173:17 info
+2094 174:5-174:6 info
+2094 174:17-174:18 info
+2094 175:5-175:6 info
+2094 175:17-175:18 info
+2094 176:5-176:6 info
+2094 176:16-176:17 info
+2094 177:5-177:6 info
+2094 177:18-177:19 info
+2094 178:5-178:6 info
+2094 178:16-178:17 info
+2094 179:5-179:6 info
+2094 179:19-179:20 info
+2094 180:5-180:6 info
+2094 180:16-180:17 info
+2094 181:5-181:6 info
+2094 181:17-181:18 info
+2094 182:5-182:6 info
+2094 182:16-182:17 info
+2094 183:5-183:6 info
+2094 183:16-183:17 info
+2094 184:5-184:6 info
+2094 184:21-184:22 info
+2094 185:5-185:6 info
+2094 185:20-185:21 info
+2094 186:5-186:6 info
+2094 186:20-186:21 info
+2094 187:5-187:6 info
+2094 187:20-187:21 info
+2094 188:5-188:6 info
+2094 188:18-188:19 info
+2094 189:5-189:6 info
+2094 189:18-189:19 info
+2094 190:5-190:6 info
+2094 190:18-190:19 info
+2094 191:5-191:6 info
+2094 191:14-191:15 info
+2094 192:5-192:6 info
+2094 192:14-192:15 info
+2094 193:5-193:6 info
+2094 193:17-193:18 info
+2094 194:5-194:6 info
+2094 194:17-194:18 info
+2094 195:5-195:6 info
+2094 195:16-195:17 info
+2094 196:5-196:6 info
+2094 196:15-196:16 info
+2094 197:5-197:6 info
+2094 197:16-197:17 info
+2094 198:5-198:6 info
+2094 198:16-198:17 info
+2094 199:5-199:6 info
+2094 199:16-199:17 info
+2094 200:5-200:6 info
+2094 200:18-200:19 info
+2094 201:5-201:6 info
+2094 201:15-201:16 info
+2094 202:5-202:6 info
+2094 202:15-202:16 info
+2094 203:5-203:6 info
+2094 203:14-203:15 info
+2094 204:5-204:6 info
+2094 204:17-204:18 info
+2094 205:5-205:6 info
+2094 205:17-205:18 info
+2094 206:5-206:6 info
+2094 206:17-206:18 info
+2094 207:5-207:6 info
+2094 207:16-207:17 info
+2094 208:5-208:6 info
+2094 208:18-208:19 info
+2094 209:5-209:6 info
+2094 209:17-209:18 info
+2094 211:5-211:6 info
+2094 211:15-211:16 info
+2094 212:5-212:6 info
+2094 212:19-212:20 info
+2094 213:5-213:6 info
+2094 213:17-213:18 info
+2094 214:5-214:6 info
+2094 214:16-214:17 info
+2094 215:5-215:6 info
+2094 215:14-215:15 info
+2094 216:5-216:6 info
+2094 216:16-216:17 info
+2094 217:5-217:6 info
+2094 217:19-217:20 info
+2094 218:5-218:6 info
+2094 218:16-218:17 info
+2094 219:5-219:6 info
+2094 219:16-219:17 info
+2094 220:5-220:6 info
+2094 220:16-220:17 info
+2094 221:5-221:6 info
+2094 221:16-221:17 info
+2094 222:5-222:6 info
+2094 222:15-222:16 info
+2094 223:5-223:6 info
+2094 223:16-223:17 info
+2094 224:5-224:6 info
+2094 224:16-224:17 info
+2094 225:5-225:6 info
+2094 225:19-225:20 info
+2094 226:5-226:6 info
+2094 226:17-226:18 info
+2094 227:5-227:6 info
+2094 227:16-227:17 info
+2094 228:5-228:6 info
+2094 228:17-228:18 info
+2094 229:5-229:6 info
+2094 229:16-229:17 info
+2094 230:5-230:6 info
+2094 230:14-230:15 info
+2094 231:5-231:6 info
+2094 231:16-231:17 info
+2094 232:5-232:6 info
+2094 232:16-232:17 info
+2094 233:5-233:6 info
+2094 233:17-233:18 info
+2094 234:5-234:6 info
+2094 234:15-234:16 info
+2094 235:5-235:6 info
+2094 235:16-235:17 info
+2094 236:5-236:6 info
+2094 236:19-236:20 info
+2094 237:5-237:6 info
+2094 237:18-237:19 info
+2094 238:5-238:6 info
+2094 238:17-238:18 info
+2094 239:5-239:6 info
+2094 239:19-239:20 info
+2094 240:5-240:6 info
+2094 240:17-240:18 info
+2094 241:5-241:6 info
+2094 241:22-241:23 info
+2094 242:5-242:6 info
+2094 242:20-242:21 info
+2094 243:5-243:6 info
+2094 243:17-243:18 info
+2094 244:5-244:6 info
+2094 244:16-244:17 info
+2094 245:5-245:6 info
+2094 245:18-245:19 info
+2094 246:5-246:6 info
+2094 246:17-246:18 info
+2094 247:5-247:6 info
+2094 247:16-247:17 info
+2094 248:5-248:6 info
+2094 248:20-248:21 info
+2094 249:5-249:6 info
+2094 249:20-249:21 info
+2094 250:5-250:6 info
+2094 250:18-250:19 info
+2094 251:5-251:6 info
+2094 251:15-251:16 info
+2094 252:5-252:6 info
+2094 252:15-252:16 info
+2094 253:5-253:6 info
+2094 253:14-253:15 info
+2094 254:5-254:6 info
+2094 254:16-254:17 info
+2094 255:5-255:6 info
+2094 255:17-255:18 info
+2094 256:5-256:6 info
+2094 256:14-256:15 info
+2094 257:5-257:6 info
+2094 257:16-257:17 info
+2094 258:5-258:6 info
+2094 258:15-258:16 info
+2094 259:5-259:6 info
+2094 259:17-259:18 info
+2094 260:5-260:6 info
+2094 260:17-260:18 info
+2094 261:5-261:6 info
+2094 261:20-261:21 info
+2094 262:5-262:6 info
+2094 262:17-262:18 info
+2094 263:5-263:6 info
+2094 263:18-263:19 info
+2094 264:5-264:6 info
+2094 264:16-264:17 info
+2094 265:5-265:6 info
+2094 265:16-265:17 info
+2094 266:5-266:6 info
+2094 266:14-266:15 info
+2094 267:5-267:6 info
+2094 267:16-267:17 info
+2094 268:5-268:6 info
+2094 268:18-268:19 info
+2094 269:5-269:6 info
+2094 269:17-269:18 info
+2094 270:5-270:6 info
+2094 270:19-270:20 info
+2094 271:5-271:6 info
+2094 271:15-271:16 info
+2094 272:5-272:6 info
+2094 272:20-272:21 info
+=== each command in sh|case.sh|3039,3043,3044,3045,3046
+#!/bin/sh
+admin a
+alias a
+ar a
+asa a
+ash a
+at a
+awk a
+basename a
+bash a
+batch a
+bc a
+bg a
+bind a
+bioawk a
+break a
+builtin a
+busybox a
+bz3grep a
+bzgrep a
+c17 a
+c99 a
+cal a
+caller a
+cat a
+cd a
+cflow a
+chgrp a
+chmod a
+chown a
+chroot a
+cksum a
+cmp a
+colon a
+comm a
+command a
+compgen a
+complete a
+compopt a
+compress a
+continue a
+cp a
+crontab a
+csh a
+csplit a
+ctags a
+cut a
+cxref a
+dash a
+date a
+dd a
+declare a
+delta a
+df a
+diff a
+dirname a
+dirs a
+disown a
+doas a
+docker a
+dot a
+dpkg-query a
+du a
+echo a
+ed a
+egrep a
+enable a
+env a
+eval a
+ex a
+exec a
+exit a
+expand a
+expect a
+export a
+expr a
+false a
+fc a
+fg a
+fgrep a
+file a
+find a
+fish a
+fold a
+fort77 a
+fuser a
+gawk a
+gencat a
+get a
+getconf a
+getopt a
+getopts a
+gettext a
+git a
+grep a
+hash a
+head a
+help a
+history a
+hush a
+iconv a
+id a
+ipcrm a
+ipcs a
+jobs a
+join a
+jq a
+kill a
+ksh a
+ksh86 a
+ksh88 a
+ksh93 a
+kubectl a
+let a
+lex a
+link a
+ln a
+local a
+locale a
+localedef a
+logger a
+logname a
+logout a
+lp a
+ls a
+lzgrep a
+m4 a
+mailx a
+make a
+man a
+mapfile a
+mawk a
+mesg a
+mkdir a
+mkfifo a
+mksh a
+more a
+msgfmt a
+mv a
+mysql a
+nawk a
+newgrp a
+ngettext a
+nice a
+nl a
+nm a
+node a
+nohup a
+oc a
+od a
+oksh a
+parallel a
+paste a
+patch a
+pathchk a
+pax a
+pdksh a
+perl a
+perl5 a
+pgrep a
+php a
+podman a
+popd a
+posh a
+pr a
+printf a
+prs a
+ps a
+pushd a
+pwd a
+python a
+qalter a
+qdel a
+qhold a
+qmove a
+qmsg a
+qrerun a
+qrls a
+qselect a
+qsig a
+qstat a
+qsub a
+read a
+readarray a
+readlink a
+readonly a
+realpath a
+rename a
+renice a
+return a
+rg a
+rm a
+rmdel a
+rmdir a
+ruby a
+run a
+run0 a
+sact a
+sccs a
+screen a
+sed a
+set a
+sh a
+shift a
+shopt a
+sleep a
+sort a
+source a
+split a
+sponge a
+ssh a
+strings a
+strip a
+stty a
+su a
+sudo a
+suspend a
+tabs a
+tail a
+talk a
+tcsh a
+tee a
+test a
+time a
+timeout a
+times a
+tmux a
+touch a
+tput a
+tr a
+trap a
+true a
+tsort a
+tty a
+type a
+typeset a
+ulimit a
+umask a
+unalias a
+uname a
+uncompress a
+unexpand a
+unget a
+uniq a
+unlink a
+unset a
+uucp a
+uudecode a
+uuencode a
+uustat a
+uux a
+val a
+vi a
+wait a
+watch a
+wc a
+what a
+who a
+write a
+xargs a
+xgettext a
+xprop a
+xzgrep a
+yacc a
+yash a
+yq a
+zcat a
+zfgrep a
+zgrep a
+zipgrep a
+zsh a
+zstdgrep a
+---
+3044 24:1-24:9 warning
+3044 37:1-37:10 warning
+3044 38:1-38:11 warning
+3044 52:1-52:10 warning
+3044 57:1-57:7 warning
+3044 58:1-58:9 warning
+3044 67:1-67:9 warning
+3039 114:1-114:6 warning
+3043 118:1-118:8 warning
+3044 131:1-131:10 warning
+3044 163:1-163:7 warning
+3044 169:1-169:8 warning
+3044 184:1-184:12 warning
+3044 205:1-205:8 warning
+3046 208:1-208:9 warning
+3044 217:1-217:10 warning
+3044 236:1-236:10 warning
+=== each variable in sh|case.sh|3028
+#!/bin/sh
+a "$BASH"
+a "$BASHOPTS"
+a "$BASHPID"
+a "$BASH_ALIASES"
+a "$BASH_ARGC"
+a "$BASH_ARGV"
+a "$BASH_ARGV0"
+a "$BASH_CMDS"
+a "$BASH_COMMAND"
+a "$BASH_COMPAT"
+a "$BASH_ENV"
+a "$BASH_EXECUTION_STRING"
+a "$BASH_LINENO"
+a "$BASH_LOADABLES_PATH"
+a "$BASH_MONOSECONDS"
+a "$BASH_REMATCH"
+a "$BASH_SOURCE"
+a "$BASH_SUBSHELL"
+a "$BASH_TRAPSIG"
+a "$BASH_VERSINFO"
+a "$BASH_VERSION"
+a "$BASH_XTRACEFD"
+a "$BUILTIN"
+a "$CDPATH"
+a "$CHILD_MAX"
+a "$COLUMNS"
+a "$COMMANDS"
+a "$COMPREPLY"
+a "$COMP_CWORD"
+a "$COMP_KEY"
+a "$COMP_LINE"
+a "$COMP_POINT"
+a "$COMP_TYPE"
+a "$COMP_WORDBREAKS"
+a "$COMP_WORDS"
+a "$COPROC"
+a "$DIRSTACK"
+a "$DISPLAY"
+a "$EDITOR"
+a "$EMACS"
+a "$ENV"
+a "$EPOCHREALTIME"
+a "$EPOCHSECONDS"
+a "$ERRNO"
+a "$EUID"
+a "$EXECIGNORE"
+a "$FCEDIT"
+a "$FIGNORE"
+a "$FLAGS"
+a "$FLAGS_ARGC"
+a "$FLAGS_ARGV"
+a "$FLAGS_ERROR"
+a "$FLAGS_FALSE"
+a "$FLAGS_HELP"
+a "$FLAGS_PARENT"
+a "$FLAGS_TRUE"
+a "$FLAGS_VERSION"
+a "$FUNCNAME"
+a "$FUNCNEST"
+a "$GLOBIGNORE"
+a "$GLOBSORT"
+a "$GROUPS"
+a "$HISTCMD"
+a "$HISTCONTROL"
+a "$HISTFILE"
+a "$HISTFILESIZE"
+a "$HISTIGNORE"
+a "$HISTSIZE"
+a "$HISTTIMEFORMAT"
+a "$HOME"
+a "$HOSTFILE"
+a "$HOSTNAME"
+a "$HOSTTYPE"
+a "$ID"
+a "$IFS"
+a "$IGNOREEOF"
+a "$INPUTRC"
+a "$INSIDE_EMACS"
+a "$KRB5CCNAME"
+a "$KSH_VERSION"
+a "$LANG"
+a "$LANGUAGE"
+a "$LC_ADDRESS"
+a "$LC_ALL"
+a "$LC_COLLATE"
+a "$LC_CTYPE"
+a "$LC_MESSAGES"
+a "$LC_MONETARY"
+a "$LC_NUMERIC"
+a "$LC_PAPER"
+a "$LC_TIME"
+a "$LD_LIBRARY_PATH"
+a "$LD_PRELOAD"
+a "$LINENO"
+a "$LINES"
+a "$LOGNAME"
+a "$MACHTYPE"
+a "$MAIL"
+a "$MAILCHECK"
+a "$MAILPATH"
+a "$MAPFILE"
+a "$NLSPATH"
+a "$OLDPWD"
+a "$OPTARG"
+a "$OPTERR"
+a "$OPTIND"
+a "$OSTYPE"
+a "$PAGER"
+a "$PATH"
+a "$PD"
+a "$PIPESTATUS"
+a "$POSIXLY_CORRECT"
+a "$PP"
+a "$PPID"
+a "$PROMPT_COMMAND"
+a "$PROMPT_DIRTRIM"
+a "$PS0"
+a "$PS1"
+a "$PS2"
+a "$PS3"
+a "$PS4"
+a "$PWD"
+a "$RANDOM"
+a "$RE"
+a "$READLINE_ARGUMENT"
+a "$READLINE_LINE"
+a "$READLINE_MARK"
+a "$READLINE_POINT"
+a "$REPLY"
+a "$RS"
+a "$SECONDS"
+a "$SHELL"
+a "$SHELLOPTS"
+a "$SHLVL"
+a "$SRANDOM"
+a "$TAB"
+a "$TERM"
+a "$TIMEFORMAT"
+a "$TMOUT"
+a "$TMPDIR"
+a "$TZ"
+a "$UID"
+a "$USER"
+a "$VISUAL"
+a "$XAUTHORITY"
+a "$XDG_RUNTIME_DIR"
+a "$argv"
+a "$auto_resume"
+a "$flags_error"
+a "$flags_return"
+a "$histchars"
+---
+3028 2:4-2:9 warning
+3028 3:4-3:13 warning
+3028 4:4-4:12 warning
+3028 5:4-5:17 warning
+3028 6:4-6:14 warning
+3028 7:4-7:14 warning
+3028 8:4-8:15 warning
+3028 9:4-9:14 warning
+3028 10:4-10:17 warning
+3028 13:4-13:26 warning
+3028 14:4-14:16 warning
+3028 15:4-15:24 warning
+3028 16:4-16:21 warning
+3028 17:4-17:17 warning
+3028 18:4-18:16 warning
+3028 19:4-19:18 warning
+3028 21:4-21:18 warning
+3028 30:4-30:15 warning
+3028 31:4-31:13 warning
+3028 32:4-32:14 warning
+3028 33:4-33:15 warning
+3028 34:4-34:14 warning
+3028 35:4-35:20 warning
+3028 36:4-36:15 warning
+3028 37:4-37:11 warning
+3028 38:4-38:13 warning
+3028 43:4-43:18 warning
+3028 44:4-44:17 warning
+3028 46:4-46:9 warning
+3028 59:4-59:13 warning
+3028 63:4-63:11 warning
+3028 64:4-64:12 warning
+3028 73:4-73:13 warning
+3028 74:4-74:13 warning
+3028 98:4-98:13 warning
+3028 102:4-102:12 warning
+3028 108:4-108:11 warning
+3028 112:4-112:15 warning
+3028 124:4-124:11 warning
+3028 132:4-132:12 warning
+3028 134:4-134:14 warning
+3028 135:4-135:10 warning
+3028 136:4-136:12 warning
+3028 143:4-143:8 warning
+=== each command in dash|case.sh|3039,3043,3044,3045,3046
+#!/bin/dash
+admin a
+alias a
+ar a
+asa a
+ash a
+at a
+awk a
+basename a
+bash a
+batch a
+bc a
+bg a
+bind a
+bioawk a
+break a
+builtin a
+busybox a
+bz3grep a
+bzgrep a
+c17 a
+c99 a
+cal a
+caller a
+cat a
+cd a
+cflow a
+chgrp a
+chmod a
+chown a
+chroot a
+cksum a
+cmp a
+colon a
+comm a
+command a
+compgen a
+complete a
+compopt a
+compress a
+continue a
+cp a
+crontab a
+csh a
+csplit a
+ctags a
+cut a
+cxref a
+dash a
+date a
+dd a
+declare a
+delta a
+df a
+diff a
+dirname a
+dirs a
+disown a
+doas a
+docker a
+dot a
+dpkg-query a
+du a
+echo a
+ed a
+egrep a
+enable a
+env a
+eval a
+ex a
+exec a
+exit a
+expand a
+expect a
+export a
+expr a
+false a
+fc a
+fg a
+fgrep a
+file a
+find a
+fish a
+fold a
+fort77 a
+fuser a
+gawk a
+gencat a
+get a
+getconf a
+getopt a
+getopts a
+gettext a
+git a
+grep a
+hash a
+head a
+help a
+history a
+hush a
+iconv a
+id a
+ipcrm a
+ipcs a
+jobs a
+join a
+jq a
+kill a
+ksh a
+ksh86 a
+ksh88 a
+ksh93 a
+kubectl a
+let a
+lex a
+link a
+ln a
+local a
+locale a
+localedef a
+logger a
+logname a
+logout a
+lp a
+ls a
+lzgrep a
+m4 a
+mailx a
+make a
+man a
+mapfile a
+mawk a
+mesg a
+mkdir a
+mkfifo a
+mksh a
+more a
+msgfmt a
+mv a
+mysql a
+nawk a
+newgrp a
+ngettext a
+nice a
+nl a
+nm a
+node a
+nohup a
+oc a
+od a
+oksh a
+parallel a
+paste a
+patch a
+pathchk a
+pax a
+pdksh a
+perl a
+perl5 a
+pgrep a
+php a
+podman a
+popd a
+posh a
+pr a
+printf a
+prs a
+ps a
+pushd a
+pwd a
+python a
+qalter a
+qdel a
+qhold a
+qmove a
+qmsg a
+qrerun a
+qrls a
+qselect a
+qsig a
+qstat a
+qsub a
+read a
+readarray a
+readlink a
+readonly a
+realpath a
+rename a
+renice a
+return a
+rg a
+rm a
+rmdel a
+rmdir a
+ruby a
+run a
+run0 a
+sact a
+sccs a
+screen a
+sed a
+set a
+sh a
+shift a
+shopt a
+sleep a
+sort a
+source a
+split a
+sponge a
+ssh a
+strings a
+strip a
+stty a
+su a
+sudo a
+suspend a
+tabs a
+tail a
+talk a
+tcsh a
+tee a
+test a
+time a
+timeout a
+times a
+tmux a
+touch a
+tput a
+tr a
+trap a
+true a
+tsort a
+tty a
+type a
+typeset a
+ulimit a
+umask a
+unalias a
+uname a
+uncompress a
+unexpand a
+unget a
+uniq a
+unlink a
+unset a
+uucp a
+uudecode a
+uuencode a
+uustat a
+uux a
+val a
+vi a
+wait a
+watch a
+wc a
+what a
+who a
+write a
+xargs a
+xgettext a
+xprop a
+xzgrep a
+yacc a
+yash a
+yq a
+zcat a
+zfgrep a
+zgrep a
+zipgrep a
+zsh a
+zstdgrep a
+---
+3044 24:1-24:9 error
+3044 37:1-37:10 error
+3044 38:1-38:11 error
+3044 52:1-52:10 error
+3044 57:1-57:7 error
+3044 58:1-58:9 error
+3044 67:1-67:9 error
+3039 114:1-114:6 error
+3044 131:1-131:10 error
+3044 163:1-163:7 error
+3044 169:1-169:8 error
+3044 184:1-184:12 error
+3044 205:1-205:8 error
+3046 208:1-208:9 error
+3044 217:1-217:10 error
+3044 236:1-236:10 error
+=== each variable in dash|case.sh|3028
+#!/bin/dash
+a "$BASH"
+a "$BASHOPTS"
+a "$BASHPID"
+a "$BASH_ALIASES"
+a "$BASH_ARGC"
+a "$BASH_ARGV"
+a "$BASH_ARGV0"
+a "$BASH_CMDS"
+a "$BASH_COMMAND"
+a "$BASH_COMPAT"
+a "$BASH_ENV"
+a "$BASH_EXECUTION_STRING"
+a "$BASH_LINENO"
+a "$BASH_LOADABLES_PATH"
+a "$BASH_MONOSECONDS"
+a "$BASH_REMATCH"
+a "$BASH_SOURCE"
+a "$BASH_SUBSHELL"
+a "$BASH_TRAPSIG"
+a "$BASH_VERSINFO"
+a "$BASH_VERSION"
+a "$BASH_XTRACEFD"
+a "$BUILTIN"
+a "$CDPATH"
+a "$CHILD_MAX"
+a "$COLUMNS"
+a "$COMMANDS"
+a "$COMPREPLY"
+a "$COMP_CWORD"
+a "$COMP_KEY"
+a "$COMP_LINE"
+a "$COMP_POINT"
+a "$COMP_TYPE"
+a "$COMP_WORDBREAKS"
+a "$COMP_WORDS"
+a "$COPROC"
+a "$DIRSTACK"
+a "$DISPLAY"
+a "$EDITOR"
+a "$EMACS"
+a "$ENV"
+a "$EPOCHREALTIME"
+a "$EPOCHSECONDS"
+a "$ERRNO"
+a "$EUID"
+a "$EXECIGNORE"
+a "$FCEDIT"
+a "$FIGNORE"
+a "$FLAGS"
+a "$FLAGS_ARGC"
+a "$FLAGS_ARGV"
+a "$FLAGS_ERROR"
+a "$FLAGS_FALSE"
+a "$FLAGS_HELP"
+a "$FLAGS_PARENT"
+a "$FLAGS_TRUE"
+a "$FLAGS_VERSION"
+a "$FUNCNAME"
+a "$FUNCNEST"
+a "$GLOBIGNORE"
+a "$GLOBSORT"
+a "$GROUPS"
+a "$HISTCMD"
+a "$HISTCONTROL"
+a "$HISTFILE"
+a "$HISTFILESIZE"
+a "$HISTIGNORE"
+a "$HISTSIZE"
+a "$HISTTIMEFORMAT"
+a "$HOME"
+a "$HOSTFILE"
+a "$HOSTNAME"
+a "$HOSTTYPE"
+a "$ID"
+a "$IFS"
+a "$IGNOREEOF"
+a "$INPUTRC"
+a "$INSIDE_EMACS"
+a "$KRB5CCNAME"
+a "$KSH_VERSION"
+a "$LANG"
+a "$LANGUAGE"
+a "$LC_ADDRESS"
+a "$LC_ALL"
+a "$LC_COLLATE"
+a "$LC_CTYPE"
+a "$LC_MESSAGES"
+a "$LC_MONETARY"
+a "$LC_NUMERIC"
+a "$LC_PAPER"
+a "$LC_TIME"
+a "$LD_LIBRARY_PATH"
+a "$LD_PRELOAD"
+a "$LINENO"
+a "$LINES"
+a "$LOGNAME"
+a "$MACHTYPE"
+a "$MAIL"
+a "$MAILCHECK"
+a "$MAILPATH"
+a "$MAPFILE"
+a "$NLSPATH"
+a "$OLDPWD"
+a "$OPTARG"
+a "$OPTERR"
+a "$OPTIND"
+a "$OSTYPE"
+a "$PAGER"
+a "$PATH"
+a "$PD"
+a "$PIPESTATUS"
+a "$POSIXLY_CORRECT"
+a "$PP"
+a "$PPID"
+a "$PROMPT_COMMAND"
+a "$PROMPT_DIRTRIM"
+a "$PS0"
+a "$PS1"
+a "$PS2"
+a "$PS3"
+a "$PS4"
+a "$PWD"
+a "$RANDOM"
+a "$RE"
+a "$READLINE_ARGUMENT"
+a "$READLINE_LINE"
+a "$READLINE_MARK"
+a "$READLINE_POINT"
+a "$REPLY"
+a "$RS"
+a "$SECONDS"
+a "$SHELL"
+a "$SHELLOPTS"
+a "$SHLVL"
+a "$SRANDOM"
+a "$TAB"
+a "$TERM"
+a "$TIMEFORMAT"
+a "$TMOUT"
+a "$TMPDIR"
+a "$TZ"
+a "$UID"
+a "$USER"
+a "$VISUAL"
+a "$XAUTHORITY"
+a "$XDG_RUNTIME_DIR"
+a "$argv"
+a "$auto_resume"
+a "$flags_error"
+a "$flags_return"
+a "$histchars"
+---
+3028 2:4-2:9 error
+3028 3:4-3:13 error
+3028 4:4-4:12 error
+3028 5:4-5:17 error
+3028 6:4-6:14 error
+3028 7:4-7:14 error
+3028 8:4-8:15 error
+3028 9:4-9:14 error
+3028 10:4-10:17 error
+3028 13:4-13:26 error
+3028 14:4-14:16 error
+3028 15:4-15:24 error
+3028 16:4-16:21 error
+3028 17:4-17:17 error
+3028 18:4-18:16 error
+3028 19:4-19:18 error
+3028 21:4-21:18 error
+3028 30:4-30:15 error
+3028 31:4-31:13 error
+3028 32:4-32:14 error
+3028 33:4-33:15 error
+3028 34:4-34:14 error
+3028 35:4-35:20 error
+3028 36:4-36:15 error
+3028 37:4-37:11 error
+3028 38:4-38:13 error
+3028 43:4-43:18 error
+3028 44:4-44:17 error
+3028 46:4-46:9 error
+3028 59:4-59:13 error
+3028 63:4-63:11 error
+3028 64:4-64:12 error
+3028 73:4-73:13 error
+3028 74:4-74:13 error
+3028 98:4-98:13 error
+3028 102:4-102:12 error
+3028 108:4-108:11 error
+3028 112:4-112:15 error
+3028 124:4-124:11 error
+3028 132:4-132:12 error
+3028 134:4-134:14 error
+3028 135:4-135:10 error
+3028 136:4-136:12 error
+3028 143:4-143:8 error
+=== each command in busybox sh|case.sh|3039,3043,3044,3045,3046
+#!/bin/busybox sh
+admin a
+alias a
+ar a
+asa a
+ash a
+at a
+awk a
+basename a
+bash a
+batch a
+bc a
+bg a
+bind a
+bioawk a
+break a
+builtin a
+busybox a
+bz3grep a
+bzgrep a
+c17 a
+c99 a
+cal a
+caller a
+cat a
+cd a
+cflow a
+chgrp a
+chmod a
+chown a
+chroot a
+cksum a
+cmp a
+colon a
+comm a
+command a
+compgen a
+complete a
+compopt a
+compress a
+continue a
+cp a
+crontab a
+csh a
+csplit a
+ctags a
+cut a
+cxref a
+dash a
+date a
+dd a
+declare a
+delta a
+df a
+diff a
+dirname a
+dirs a
+disown a
+doas a
+docker a
+dot a
+dpkg-query a
+du a
+echo a
+ed a
+egrep a
+enable a
+env a
+eval a
+ex a
+exec a
+exit a
+expand a
+expect a
+export a
+expr a
+false a
+fc a
+fg a
+fgrep a
+file a
+find a
+fish a
+fold a
+fort77 a
+fuser a
+gawk a
+gencat a
+get a
+getconf a
+getopt a
+getopts a
+gettext a
+git a
+grep a
+hash a
+head a
+help a
+history a
+hush a
+iconv a
+id a
+ipcrm a
+ipcs a
+jobs a
+join a
+jq a
+kill a
+ksh a
+ksh86 a
+ksh88 a
+ksh93 a
+kubectl a
+let a
+lex a
+link a
+ln a
+local a
+locale a
+localedef a
+logger a
+logname a
+logout a
+lp a
+ls a
+lzgrep a
+m4 a
+mailx a
+make a
+man a
+mapfile a
+mawk a
+mesg a
+mkdir a
+mkfifo a
+mksh a
+more a
+msgfmt a
+mv a
+mysql a
+nawk a
+newgrp a
+ngettext a
+nice a
+nl a
+nm a
+node a
+nohup a
+oc a
+od a
+oksh a
+parallel a
+paste a
+patch a
+pathchk a
+pax a
+pdksh a
+perl a
+perl5 a
+pgrep a
+php a
+podman a
+popd a
+posh a
+pr a
+printf a
+prs a
+ps a
+pushd a
+pwd a
+python a
+qalter a
+qdel a
+qhold a
+qmove a
+qmsg a
+qrerun a
+qrls a
+qselect a
+qsig a
+qstat a
+qsub a
+read a
+readarray a
+readlink a
+readonly a
+realpath a
+rename a
+renice a
+return a
+rg a
+rm a
+rmdel a
+rmdir a
+ruby a
+run a
+run0 a
+sact a
+sccs a
+screen a
+sed a
+set a
+sh a
+shift a
+shopt a
+sleep a
+sort a
+source a
+split a
+sponge a
+ssh a
+strings a
+strip a
+stty a
+su a
+sudo a
+suspend a
+tabs a
+tail a
+talk a
+tcsh a
+tee a
+test a
+time a
+timeout a
+times a
+tmux a
+touch a
+tput a
+tr a
+trap a
+true a
+tsort a
+tty a
+type a
+typeset a
+ulimit a
+umask a
+unalias a
+uname a
+uncompress a
+unexpand a
+unget a
+uniq a
+unlink a
+unset a
+uucp a
+uudecode a
+uuencode a
+uustat a
+uux a
+val a
+vi a
+wait a
+watch a
+wc a
+what a
+who a
+write a
+xargs a
+xgettext a
+xprop a
+xzgrep a
+yacc a
+yash a
+yq a
+zcat a
+zfgrep a
+zgrep a
+zipgrep a
+zsh a
+zstdgrep a
+---
+3044 24:1-24:9 error
+3044 37:1-37:10 error
+3044 38:1-38:11 error
+3044 52:1-52:10 error
+3044 57:1-57:7 error
+3044 58:1-58:9 error
+3044 67:1-67:9 error
+3039 114:1-114:6 error
+3044 131:1-131:10 error
+3044 163:1-163:7 error
+3044 169:1-169:8 error
+3044 184:1-184:12 error
+3044 205:1-205:8 error
+3044 217:1-217:10 error
+3044 236:1-236:10 error
+=== each variable in busybox sh|case.sh|3028
+#!/bin/busybox sh
+a "$BASH"
+a "$BASHOPTS"
+a "$BASHPID"
+a "$BASH_ALIASES"
+a "$BASH_ARGC"
+a "$BASH_ARGV"
+a "$BASH_ARGV0"
+a "$BASH_CMDS"
+a "$BASH_COMMAND"
+a "$BASH_COMPAT"
+a "$BASH_ENV"
+a "$BASH_EXECUTION_STRING"
+a "$BASH_LINENO"
+a "$BASH_LOADABLES_PATH"
+a "$BASH_MONOSECONDS"
+a "$BASH_REMATCH"
+a "$BASH_SOURCE"
+a "$BASH_SUBSHELL"
+a "$BASH_TRAPSIG"
+a "$BASH_VERSINFO"
+a "$BASH_VERSION"
+a "$BASH_XTRACEFD"
+a "$BUILTIN"
+a "$CDPATH"
+a "$CHILD_MAX"
+a "$COLUMNS"
+a "$COMMANDS"
+a "$COMPREPLY"
+a "$COMP_CWORD"
+a "$COMP_KEY"
+a "$COMP_LINE"
+a "$COMP_POINT"
+a "$COMP_TYPE"
+a "$COMP_WORDBREAKS"
+a "$COMP_WORDS"
+a "$COPROC"
+a "$DIRSTACK"
+a "$DISPLAY"
+a "$EDITOR"
+a "$EMACS"
+a "$ENV"
+a "$EPOCHREALTIME"
+a "$EPOCHSECONDS"
+a "$ERRNO"
+a "$EUID"
+a "$EXECIGNORE"
+a "$FCEDIT"
+a "$FIGNORE"
+a "$FLAGS"
+a "$FLAGS_ARGC"
+a "$FLAGS_ARGV"
+a "$FLAGS_ERROR"
+a "$FLAGS_FALSE"
+a "$FLAGS_HELP"
+a "$FLAGS_PARENT"
+a "$FLAGS_TRUE"
+a "$FLAGS_VERSION"
+a "$FUNCNAME"
+a "$FUNCNEST"
+a "$GLOBIGNORE"
+a "$GLOBSORT"
+a "$GROUPS"
+a "$HISTCMD"
+a "$HISTCONTROL"
+a "$HISTFILE"
+a "$HISTFILESIZE"
+a "$HISTIGNORE"
+a "$HISTSIZE"
+a "$HISTTIMEFORMAT"
+a "$HOME"
+a "$HOSTFILE"
+a "$HOSTNAME"
+a "$HOSTTYPE"
+a "$ID"
+a "$IFS"
+a "$IGNOREEOF"
+a "$INPUTRC"
+a "$INSIDE_EMACS"
+a "$KRB5CCNAME"
+a "$KSH_VERSION"
+a "$LANG"
+a "$LANGUAGE"
+a "$LC_ADDRESS"
+a "$LC_ALL"
+a "$LC_COLLATE"
+a "$LC_CTYPE"
+a "$LC_MESSAGES"
+a "$LC_MONETARY"
+a "$LC_NUMERIC"
+a "$LC_PAPER"
+a "$LC_TIME"
+a "$LD_LIBRARY_PATH"
+a "$LD_PRELOAD"
+a "$LINENO"
+a "$LINES"
+a "$LOGNAME"
+a "$MACHTYPE"
+a "$MAIL"
+a "$MAILCHECK"
+a "$MAILPATH"
+a "$MAPFILE"
+a "$NLSPATH"
+a "$OLDPWD"
+a "$OPTARG"
+a "$OPTERR"
+a "$OPTIND"
+a "$OSTYPE"
+a "$PAGER"
+a "$PATH"
+a "$PD"
+a "$PIPESTATUS"
+a "$POSIXLY_CORRECT"
+a "$PP"
+a "$PPID"
+a "$PROMPT_COMMAND"
+a "$PROMPT_DIRTRIM"
+a "$PS0"
+a "$PS1"
+a "$PS2"
+a "$PS3"
+a "$PS4"
+a "$PWD"
+a "$RANDOM"
+a "$RE"
+a "$READLINE_ARGUMENT"
+a "$READLINE_LINE"
+a "$READLINE_MARK"
+a "$READLINE_POINT"
+a "$REPLY"
+a "$RS"
+a "$SECONDS"
+a "$SHELL"
+a "$SHELLOPTS"
+a "$SHLVL"
+a "$SRANDOM"
+a "$TAB"
+a "$TERM"
+a "$TIMEFORMAT"
+a "$TMOUT"
+a "$TMPDIR"
+a "$TZ"
+a "$UID"
+a "$USER"
+a "$VISUAL"
+a "$XAUTHORITY"
+a "$XDG_RUNTIME_DIR"
+a "$argv"
+a "$auto_resume"
+a "$flags_error"
+a "$flags_return"
+a "$histchars"
+---
+3028 2:4-2:9 error
+3028 3:4-3:13 error
+3028 4:4-4:12 error
+3028 5:4-5:17 error
+3028 6:4-6:14 error
+3028 7:4-7:14 error
+3028 8:4-8:15 error
+3028 9:4-9:14 error
+3028 10:4-10:17 error
+3028 13:4-13:26 error
+3028 14:4-14:16 error
+3028 15:4-15:24 error
+3028 16:4-16:21 error
+3028 17:4-17:17 error
+3028 18:4-18:16 error
+3028 19:4-19:18 error
+3028 21:4-21:18 error
+3028 30:4-30:15 error
+3028 31:4-31:13 error
+3028 32:4-32:14 error
+3028 33:4-33:15 error
+3028 34:4-34:14 error
+3028 35:4-35:20 error
+3028 36:4-36:15 error
+3028 37:4-37:11 error
+3028 38:4-38:13 error
+3028 43:4-43:18 error
+3028 44:4-44:17 error
+3028 46:4-46:9 error
+3028 59:4-59:13 error
+3028 63:4-63:11 error
+3028 64:4-64:12 error
+3028 73:4-73:13 error
+3028 74:4-74:13 error
+3028 98:4-98:13 error
+3028 102:4-102:12 error
+3028 108:4-108:11 error
+3028 112:4-112:15 error
+3028 124:4-124:11 error
+3028 132:4-132:12 error
+3028 134:4-134:14 error
+3028 135:4-135:10 error
+3028 136:4-136:12 error
+3028 143:4-143:8 error
+=== each variable as a name|case.sh|2034
+#!/bin/bash
+BASH=1
+BASHOPTS=1
+BASHPID=1
+BASH_ALIASES=1
+BASH_ARGC=1
+BASH_ARGV=1
+BASH_ARGV0=1
+BASH_CMDS=1
+BASH_COMMAND=1
+BASH_COMPAT=1
+BASH_ENV=1
+BASH_EXECUTION_STRING=1
+BASH_LINENO=1
+BASH_LOADABLES_PATH=1
+BASH_MONOSECONDS=1
+BASH_REMATCH=1
+BASH_SOURCE=1
+BASH_SUBSHELL=1
+BASH_TRAPSIG=1
+BASH_VERSINFO=1
+BASH_VERSION=1
+BASH_XTRACEFD=1
+BUILTIN=1
+CDPATH=1
+CHILD_MAX=1
+COLUMNS=1
+COMMANDS=1
+COMPREPLY=1
+COMP_CWORD=1
+COMP_KEY=1
+COMP_LINE=1
+COMP_POINT=1
+COMP_TYPE=1
+COMP_WORDBREAKS=1
+COMP_WORDS=1
+COPROC=1
+DIRSTACK=1
+DISPLAY=1
+EDITOR=1
+EMACS=1
+ENV=1
+EPOCHREALTIME=1
+EPOCHSECONDS=1
+ERRNO=1
+EUID=1
+EXECIGNORE=1
+FCEDIT=1
+FIGNORE=1
+FLAGS=1
+FLAGS_ARGC=1
+FLAGS_ARGV=1
+FLAGS_ERROR=1
+FLAGS_FALSE=1
+FLAGS_HELP=1
+FLAGS_PARENT=1
+FLAGS_TRUE=1
+FLAGS_VERSION=1
+FUNCNAME=1
+FUNCNEST=1
+GLOBIGNORE=1
+GLOBSORT=1
+GROUPS=1
+HISTCMD=1
+HISTCONTROL=1
+HISTFILE=1
+HISTFILESIZE=1
+HISTIGNORE=1
+HISTSIZE=1
+HISTTIMEFORMAT=1
+HOME=1
+HOSTFILE=1
+HOSTNAME=1
+HOSTTYPE=1
+ID=1
+IFS=1
+IGNOREEOF=1
+INPUTRC=1
+INSIDE_EMACS=1
+KRB5CCNAME=1
+KSH_VERSION=1
+LANG=1
+LANGUAGE=1
+LC_ADDRESS=1
+LC_ALL=1
+LC_COLLATE=1
+LC_CTYPE=1
+LC_MESSAGES=1
+LC_MONETARY=1
+LC_NUMERIC=1
+LC_PAPER=1
+LC_TIME=1
+LD_LIBRARY_PATH=1
+LD_PRELOAD=1
+LINENO=1
+LINES=1
+LOGNAME=1
+MACHTYPE=1
+MAIL=1
+MAILCHECK=1
+MAILPATH=1
+MAPFILE=1
+NLSPATH=1
+OLDPWD=1
+OPTARG=1
+OPTERR=1
+OPTIND=1
+OSTYPE=1
+PAGER=1
+PATH=1
+PD=1
+PIPESTATUS=1
+POSIXLY_CORRECT=1
+PP=1
+PPID=1
+PROMPT_COMMAND=1
+PROMPT_DIRTRIM=1
+PS0=1
+PS1=1
+PS2=1
+PS3=1
+PS4=1
+PWD=1
+RANDOM=1
+RE=1
+READLINE_ARGUMENT=1
+READLINE_LINE=1
+READLINE_MARK=1
+READLINE_POINT=1
+REPLY=1
+RS=1
+SECONDS=1
+SHELL=1
+SHELLOPTS=1
+SHLVL=1
+SRANDOM=1
+TAB=1
+TERM=1
+TIMEFORMAT=1
+TMOUT=1
+TMPDIR=1
+TZ=1
+UID=1
+USER=1
+VISUAL=1
+XAUTHORITY=1
+XDG_RUNTIME_DIR=1
+argv=1
+auto_resume=1
+flags_error=1
+flags_return=1
+histchars=1
+---
+2034 24:1-24:8 warning
+2034 28:1-28:9 warning
+2034 40:1-40:7 warning
+2034 45:1-45:6 warning
+2034 50:1-50:6 warning
+2034 75:1-75:3 warning
+2034 81:1-81:12 warning
+2034 84:1-84:11 warning
+2034 91:1-91:9 warning
+2034 94:1-94:11 warning
+2034 103:1-103:8 warning
+2034 109:1-109:6 warning
+2034 111:1-111:3 warning
+2034 114:1-114:3 warning
+2034 125:1-125:3 warning
+2034 131:1-131:3 warning
+2034 137:1-137:4 warning
+2034 145:1-145:7 warning
+2034 147:1-147:16 warning
+2034 148:1-148:5 warning
+=== each variable without quotes|case.sh|2086,2128,2154
+#!/bin/bash
+a $BASH
+a $BASHOPTS
+a $BASHPID
+a $BASH_ALIASES
+a $BASH_ARGC
+a $BASH_ARGV
+a $BASH_ARGV0
+a $BASH_CMDS
+a $BASH_COMMAND
+a $BASH_COMPAT
+a $BASH_ENV
+a $BASH_EXECUTION_STRING
+a $BASH_LINENO
+a $BASH_LOADABLES_PATH
+a $BASH_MONOSECONDS
+a $BASH_REMATCH
+a $BASH_SOURCE
+a $BASH_SUBSHELL
+a $BASH_TRAPSIG
+a $BASH_VERSINFO
+a $BASH_VERSION
+a $BASH_XTRACEFD
+a $BUILTIN
+a $CDPATH
+a $CHILD_MAX
+a $COLUMNS
+a $COMMANDS
+a $COMPREPLY
+a $COMP_CWORD
+a $COMP_KEY
+a $COMP_LINE
+a $COMP_POINT
+a $COMP_TYPE
+a $COMP_WORDBREAKS
+a $COMP_WORDS
+a $COPROC
+a $DIRSTACK
+a $DISPLAY
+a $EDITOR
+a $EMACS
+a $ENV
+a $EPOCHREALTIME
+a $EPOCHSECONDS
+a $ERRNO
+a $EUID
+a $EXECIGNORE
+a $FCEDIT
+a $FIGNORE
+a $FLAGS
+a $FLAGS_ARGC
+a $FLAGS_ARGV
+a $FLAGS_ERROR
+a $FLAGS_FALSE
+a $FLAGS_HELP
+a $FLAGS_PARENT
+a $FLAGS_TRUE
+a $FLAGS_VERSION
+a $FUNCNAME
+a $FUNCNEST
+a $GLOBIGNORE
+a $GLOBSORT
+a $GROUPS
+a $HISTCMD
+a $HISTCONTROL
+a $HISTFILE
+a $HISTFILESIZE
+a $HISTIGNORE
+a $HISTSIZE
+a $HISTTIMEFORMAT
+a $HOME
+a $HOSTFILE
+a $HOSTNAME
+a $HOSTTYPE
+a $ID
+a $IFS
+a $IGNOREEOF
+a $INPUTRC
+a $INSIDE_EMACS
+a $KRB5CCNAME
+a $KSH_VERSION
+a $LANG
+a $LANGUAGE
+a $LC_ADDRESS
+a $LC_ALL
+a $LC_COLLATE
+a $LC_CTYPE
+a $LC_MESSAGES
+a $LC_MONETARY
+a $LC_NUMERIC
+a $LC_PAPER
+a $LC_TIME
+a $LD_LIBRARY_PATH
+a $LD_PRELOAD
+a $LINENO
+a $LINES
+a $LOGNAME
+a $MACHTYPE
+a $MAIL
+a $MAILCHECK
+a $MAILPATH
+a $MAPFILE
+a $NLSPATH
+a $OLDPWD
+a $OPTARG
+a $OPTERR
+a $OPTIND
+a $OSTYPE
+a $PAGER
+a $PATH
+a $PD
+a $PIPESTATUS
+a $POSIXLY_CORRECT
+a $PP
+a $PPID
+a $PROMPT_COMMAND
+a $PROMPT_DIRTRIM
+a $PS0
+a $PS1
+a $PS2
+a $PS3
+a $PS4
+a $PWD
+a $RANDOM
+a $RE
+a $READLINE_ARGUMENT
+a $READLINE_LINE
+a $READLINE_MARK
+a $READLINE_POINT
+a $REPLY
+a $RS
+a $SECONDS
+a $SHELL
+a $SHELLOPTS
+a $SHLVL
+a $SRANDOM
+a $TAB
+a $TERM
+a $TIMEFORMAT
+a $TMOUT
+a $TMPDIR
+a $TZ
+a $UID
+a $USER
+a $VISUAL
+a $XAUTHORITY
+a $XDG_RUNTIME_DIR
+a $argv
+a $auto_resume
+a $flags_error
+a $flags_return
+a $histchars
+---
+2086 2:3-2:8 info
+2086 3:3-3:12 info
+2128 5:3-5:16 warning
+2086 5:3-5:16 info
+2128 6:3-6:13 warning
+2128 7:3-7:13 warning
+2086 7:3-7:13 info
+2086 8:3-8:14 info
+2128 9:3-9:13 warning
+2086 9:3-9:13 info
+2086 10:3-10:16 info
+2086 11:3-11:15 info
+2086 12:3-12:12 info
+2086 13:3-13:25 info
+2128 14:3-14:15 warning
+2086 15:3-15:23 info
+2128 17:3-17:16 warning
+2086 17:3-17:16 info
+2128 18:3-18:15 warning
+2086 18:3-18:15 info
+2128 21:3-21:17 warning
+2086 21:3-21:17 info
+2086 22:3-22:16 info
+2086 23:3-23:17 info
+2086 24:3-24:11 info
+2086 25:3-25:10 info
+2086 26:3-26:13 info
+2086 28:3-28:12 info
+2128 29:3-29:13 warning
+2086 29:3-29:13 info
+2086 30:3-30:14 info
+2086 31:3-31:12 info
+2086 32:3-32:13 info
+2086 33:3-33:14 info
+2086 34:3-34:13 info
+2086 35:3-35:19 info
+2128 36:3-36:14 warning
+2086 36:3-36:14 info
+2128 37:3-37:10 warning
+2086 37:3-37:10 info
+2128 38:3-38:12 warning
+2086 38:3-38:12 info
+2086 39:3-39:11 info
+2086 40:3-40:10 info
+2086 41:3-41:9 info
+2086 42:3-42:7 info
+2086 45:3-45:9 info
+2086 47:3-47:14 info
+2086 48:3-48:10 info
+2086 49:3-49:11 info
+2086 50:3-50:9 info
+2086 51:3-51:14 info
+2086 52:3-52:14 info
+2086 55:3-55:14 info
+2086 56:3-56:16 info
+2086 58:3-58:17 info
+2128 59:3-59:12 warning
+2086 59:3-59:12 info
+2086 60:3-60:12 info
+2086 61:3-61:14 info
+2086 62:3-62:12 info
+2128 63:3-63:10 warning
+2086 63:3-63:10 info
+2086 64:3-64:11 info
+2086 65:3-65:15 info
+2086 66:3-66:12 info
+2086 68:3-68:14 info
+2086 70:3-70:18 info
+2086 71:3-71:8 info
+2086 72:3-72:12 info
+2086 73:3-73:12 info
+2086 74:3-74:12 info
+2086 75:3-75:6 info
+2086 76:3-76:7 info
+2086 77:3-77:13 info
+2086 78:3-78:11 info
+2086 79:3-79:16 info
+2086 80:3-80:14 info
+2086 81:3-81:15 info
+2086 82:3-82:8 info
+2086 83:3-83:12 info
+2086 84:3-84:14 info
+2086 85:3-85:10 info
+2086 86:3-86:14 info
+2086 87:3-87:12 info
+2086 88:3-88:15 info
+2086 89:3-89:15 info
+2086 90:3-90:14 info
+2086 91:3-91:12 info
+2086 92:3-92:11 info
+2086 93:3-93:19 info
+2086 94:3-94:14 info
+2086 97:3-97:11 info
+2086 98:3-98:12 info
+2086 99:3-99:8 info
+2086 100:3-100:13 info
+2086 101:3-101:12 info
+2128 102:3-102:11 warning
+2086 102:3-102:11 info
+2086 103:3-103:11 info
+2086 104:3-104:10 info
+2086 105:3-105:10 info
+2086 106:3-106:10 info
+2086 108:3-108:10 info
+2086 109:3-109:9 info
+2086 110:3-110:8 info
+2086 111:3-111:6 info
+2128 112:3-112:14 warning
+2086 112:3-112:14 info
+2086 113:3-113:19 info
+2086 114:3-114:6 info
+2086 116:3-116:18 info
+2086 117:3-117:18 info
+2086 118:3-118:7 info
+2086 119:3-119:7 info
+2086 120:3-120:7 info
+2086 121:3-121:7 info
+2086 122:3-122:7 info
+2086 123:3-123:7 info
+2086 125:3-125:6 info
+2086 127:3-127:17 info
+2086 130:3-130:9 info
+2086 131:3-131:6 info
+2086 133:3-133:9 info
+2086 137:3-137:7 info
+2086 138:3-138:8 info
+2086 139:3-139:14 info
+2086 140:3-140:9 info
+2086 141:3-141:10 info
+2086 142:3-142:6 info
+2086 144:3-144:8 info
+2086 145:3-145:10 info
+2086 146:3-146:14 info
+2086 147:3-147:19 info
+2154 148:3-148:8 warning
+2086 148:3-148:8 info
+2086 149:3-149:15 info
+2086 150:3-150:15 info
+2086 151:3-151:16 info
+2086 152:3-152:13 info
+=== each variable in quotes|case.sh|2128
+#!/bin/bash
+a "$BASH"
+a "$BASHOPTS"
+a "$BASHPID"
+a "$BASH_ALIASES"
+a "$BASH_ARGC"
+a "$BASH_ARGV"
+a "$BASH_ARGV0"
+a "$BASH_CMDS"
+a "$BASH_COMMAND"
+a "$BASH_COMPAT"
+a "$BASH_ENV"
+a "$BASH_EXECUTION_STRING"
+a "$BASH_LINENO"
+a "$BASH_LOADABLES_PATH"
+a "$BASH_MONOSECONDS"
+a "$BASH_REMATCH"
+a "$BASH_SOURCE"
+a "$BASH_SUBSHELL"
+a "$BASH_TRAPSIG"
+a "$BASH_VERSINFO"
+a "$BASH_VERSION"
+a "$BASH_XTRACEFD"
+a "$BUILTIN"
+a "$CDPATH"
+a "$CHILD_MAX"
+a "$COLUMNS"
+a "$COMMANDS"
+a "$COMPREPLY"
+a "$COMP_CWORD"
+a "$COMP_KEY"
+a "$COMP_LINE"
+a "$COMP_POINT"
+a "$COMP_TYPE"
+a "$COMP_WORDBREAKS"
+a "$COMP_WORDS"
+a "$COPROC"
+a "$DIRSTACK"
+a "$DISPLAY"
+a "$EDITOR"
+a "$EMACS"
+a "$ENV"
+a "$EPOCHREALTIME"
+a "$EPOCHSECONDS"
+a "$ERRNO"
+a "$EUID"
+a "$EXECIGNORE"
+a "$FCEDIT"
+a "$FIGNORE"
+a "$FLAGS"
+a "$FLAGS_ARGC"
+a "$FLAGS_ARGV"
+a "$FLAGS_ERROR"
+a "$FLAGS_FALSE"
+a "$FLAGS_HELP"
+a "$FLAGS_PARENT"
+a "$FLAGS_TRUE"
+a "$FLAGS_VERSION"
+a "$FUNCNAME"
+a "$FUNCNEST"
+a "$GLOBIGNORE"
+a "$GLOBSORT"
+a "$GROUPS"
+a "$HISTCMD"
+a "$HISTCONTROL"
+a "$HISTFILE"
+a "$HISTFILESIZE"
+a "$HISTIGNORE"
+a "$HISTSIZE"
+a "$HISTTIMEFORMAT"
+a "$HOME"
+a "$HOSTFILE"
+a "$HOSTNAME"
+a "$HOSTTYPE"
+a "$ID"
+a "$IFS"
+a "$IGNOREEOF"
+a "$INPUTRC"
+a "$INSIDE_EMACS"
+a "$KRB5CCNAME"
+a "$KSH_VERSION"
+a "$LANG"
+a "$LANGUAGE"
+a "$LC_ADDRESS"
+a "$LC_ALL"
+a "$LC_COLLATE"
+a "$LC_CTYPE"
+a "$LC_MESSAGES"
+a "$LC_MONETARY"
+a "$LC_NUMERIC"
+a "$LC_PAPER"
+a "$LC_TIME"
+a "$LD_LIBRARY_PATH"
+a "$LD_PRELOAD"
+a "$LINENO"
+a "$LINES"
+a "$LOGNAME"
+a "$MACHTYPE"
+a "$MAIL"
+a "$MAILCHECK"
+a "$MAILPATH"
+a "$MAPFILE"
+a "$NLSPATH"
+a "$OLDPWD"
+a "$OPTARG"
+a "$OPTERR"
+a "$OPTIND"
+a "$OSTYPE"
+a "$PAGER"
+a "$PATH"
+a "$PD"
+a "$PIPESTATUS"
+a "$POSIXLY_CORRECT"
+a "$PP"
+a "$PPID"
+a "$PROMPT_COMMAND"
+a "$PROMPT_DIRTRIM"
+a "$PS0"
+a "$PS1"
+a "$PS2"
+a "$PS3"
+a "$PS4"
+a "$PWD"
+a "$RANDOM"
+a "$RE"
+a "$READLINE_ARGUMENT"
+a "$READLINE_LINE"
+a "$READLINE_MARK"
+a "$READLINE_POINT"
+a "$REPLY"
+a "$RS"
+a "$SECONDS"
+a "$SHELL"
+a "$SHELLOPTS"
+a "$SHLVL"
+a "$SRANDOM"
+a "$TAB"
+a "$TERM"
+a "$TIMEFORMAT"
+a "$TMOUT"
+a "$TMPDIR"
+a "$TZ"
+a "$UID"
+a "$USER"
+a "$VISUAL"
+a "$XAUTHORITY"
+a "$XDG_RUNTIME_DIR"
+a "$argv"
+a "$auto_resume"
+a "$flags_error"
+a "$flags_return"
+a "$histchars"
+---
+2128 5:4-5:17 warning
+2128 6:4-6:14 warning
+2128 7:4-7:14 warning
+2128 9:4-9:14 warning
+2128 14:4-14:16 warning
+2128 17:4-17:17 warning
+2128 18:4-18:16 warning
+2128 21:4-21:18 warning
+2128 29:4-29:14 warning
+2128 36:4-36:15 warning
+2128 37:4-37:11 warning
+2128 38:4-38:13 warning
+2128 59:4-59:13 warning
+2128 63:4-63:11 warning
+2128 102:4-102:12 warning
+2128 112:4-112:15 warning
+=== each variable with code|case.sh|2016
+#!/bin/bash
+BASH='$x'
+BASHOPTS='$x'
+BASHPID='$x'
+BASH_ALIASES='$x'
+BASH_ARGC='$x'
+BASH_ARGV='$x'
+BASH_ARGV0='$x'
+BASH_CMDS='$x'
+BASH_COMMAND='$x'
+BASH_COMPAT='$x'
+BASH_ENV='$x'
+BASH_EXECUTION_STRING='$x'
+BASH_LINENO='$x'
+BASH_LOADABLES_PATH='$x'
+BASH_MONOSECONDS='$x'
+BASH_REMATCH='$x'
+BASH_SOURCE='$x'
+BASH_SUBSHELL='$x'
+BASH_TRAPSIG='$x'
+BASH_VERSINFO='$x'
+BASH_VERSION='$x'
+BASH_XTRACEFD='$x'
+BUILTIN='$x'
+CDPATH='$x'
+CHILD_MAX='$x'
+COLUMNS='$x'
+COMMANDS='$x'
+COMPREPLY='$x'
+COMP_CWORD='$x'
+COMP_KEY='$x'
+COMP_LINE='$x'
+COMP_POINT='$x'
+COMP_TYPE='$x'
+COMP_WORDBREAKS='$x'
+COMP_WORDS='$x'
+COPROC='$x'
+DIRSTACK='$x'
+DISPLAY='$x'
+EDITOR='$x'
+EMACS='$x'
+ENV='$x'
+EPOCHREALTIME='$x'
+EPOCHSECONDS='$x'
+ERRNO='$x'
+EUID='$x'
+EXECIGNORE='$x'
+FCEDIT='$x'
+FIGNORE='$x'
+FLAGS='$x'
+FLAGS_ARGC='$x'
+FLAGS_ARGV='$x'
+FLAGS_ERROR='$x'
+FLAGS_FALSE='$x'
+FLAGS_HELP='$x'
+FLAGS_PARENT='$x'
+FLAGS_TRUE='$x'
+FLAGS_VERSION='$x'
+FUNCNAME='$x'
+FUNCNEST='$x'
+GLOBIGNORE='$x'
+GLOBSORT='$x'
+GROUPS='$x'
+HISTCMD='$x'
+HISTCONTROL='$x'
+HISTFILE='$x'
+HISTFILESIZE='$x'
+HISTIGNORE='$x'
+HISTSIZE='$x'
+HISTTIMEFORMAT='$x'
+HOME='$x'
+HOSTFILE='$x'
+HOSTNAME='$x'
+HOSTTYPE='$x'
+ID='$x'
+IFS='$x'
+IGNOREEOF='$x'
+INPUTRC='$x'
+INSIDE_EMACS='$x'
+KRB5CCNAME='$x'
+KSH_VERSION='$x'
+LANG='$x'
+LANGUAGE='$x'
+LC_ADDRESS='$x'
+LC_ALL='$x'
+LC_COLLATE='$x'
+LC_CTYPE='$x'
+LC_MESSAGES='$x'
+LC_MONETARY='$x'
+LC_NUMERIC='$x'
+LC_PAPER='$x'
+LC_TIME='$x'
+LD_LIBRARY_PATH='$x'
+LD_PRELOAD='$x'
+LINENO='$x'
+LINES='$x'
+LOGNAME='$x'
+MACHTYPE='$x'
+MAIL='$x'
+MAILCHECK='$x'
+MAILPATH='$x'
+MAPFILE='$x'
+NLSPATH='$x'
+OLDPWD='$x'
+OPTARG='$x'
+OPTERR='$x'
+OPTIND='$x'
+OSTYPE='$x'
+PAGER='$x'
+PATH='$x'
+PD='$x'
+PIPESTATUS='$x'
+POSIXLY_CORRECT='$x'
+PP='$x'
+PPID='$x'
+PROMPT_COMMAND='$x'
+PROMPT_DIRTRIM='$x'
+PS0='$x'
+PS1='$x'
+PS2='$x'
+PS3='$x'
+PS4='$x'
+PWD='$x'
+RANDOM='$x'
+RE='$x'
+READLINE_ARGUMENT='$x'
+READLINE_LINE='$x'
+READLINE_MARK='$x'
+READLINE_POINT='$x'
+REPLY='$x'
+RS='$x'
+SECONDS='$x'
+SHELL='$x'
+SHELLOPTS='$x'
+SHLVL='$x'
+SRANDOM='$x'
+TAB='$x'
+TERM='$x'
+TIMEFORMAT='$x'
+TMOUT='$x'
+TMPDIR='$x'
+TZ='$x'
+UID='$x'
+USER='$x'
+VISUAL='$x'
+XAUTHORITY='$x'
+XDG_RUNTIME_DIR='$x'
+argv='$x'
+auto_resume='$x'
+flags_error='$x'
+flags_return='$x'
+histchars='$x'
+---
+2016 2:6-2:10 info
+2016 3:10-3:14 info
+2016 4:9-4:13 info
+2016 5:14-5:18 info
+2016 6:11-6:15 info
+2016 7:11-7:15 info
+2016 8:12-8:16 info
+2016 9:11-9:15 info
+2016 10:14-10:18 info
+2016 11:13-11:17 info
+2016 12:10-12:14 info
+2016 13:23-13:27 info
+2016 14:13-14:17 info
+2016 15:21-15:25 info
+2016 16:18-16:22 info
+2016 17:14-17:18 info
+2016 18:13-18:17 info
+2016 19:15-19:19 info
+2016 20:14-20:18 info
+2016 21:15-21:19 info
+2016 22:14-22:18 info
+2016 23:15-23:19 info
+2016 24:9-24:13 info
+2016 25:8-25:12 info
+2016 26:11-26:15 info
+2016 27:9-27:13 info
+2016 28:10-28:14 info
+2016 29:11-29:15 info
+2016 30:12-30:16 info
+2016 31:10-31:14 info
+2016 32:11-32:15 info
+2016 33:12-33:16 info
+2016 34:11-34:15 info
+2016 35:17-35:21 info
+2016 36:12-36:16 info
+2016 37:8-37:12 info
+2016 38:10-38:14 info
+2016 39:9-39:13 info
+2016 40:8-40:12 info
+2016 41:7-41:11 info
+2016 42:5-42:9 info
+2016 43:15-43:19 info
+2016 44:14-44:18 info
+2016 45:7-45:11 info
+2016 46:6-46:10 info
+2016 47:12-47:16 info
+2016 48:8-48:12 info
+2016 49:9-49:13 info
+2016 50:7-50:11 info
+2016 51:12-51:16 info
+2016 52:12-52:16 info
+2016 53:13-53:17 info
+2016 54:13-54:17 info
+2016 55:12-55:16 info
+2016 56:14-56:18 info
+2016 57:12-57:16 info
+2016 58:15-58:19 info
+2016 59:10-59:14 info
+2016 60:10-60:14 info
+2016 61:12-61:16 info
+2016 62:10-62:14 info
+2016 63:8-63:12 info
+2016 64:9-64:13 info
+2016 65:13-65:17 info
+2016 66:10-66:14 info
+2016 67:14-67:18 info
+2016 68:12-68:16 info
+2016 69:10-69:14 info
+2016 70:16-70:20 info
+2016 71:6-71:10 info
+2016 72:10-72:14 info
+2016 73:10-73:14 info
+2016 74:10-74:14 info
+2016 75:4-75:8 info
+2016 76:5-76:9 info
+2016 77:11-77:15 info
+2016 78:9-78:13 info
+2016 79:14-79:18 info
+2016 80:12-80:16 info
+2016 81:13-81:17 info
+2016 82:6-82:10 info
+2016 83:10-83:14 info
+2016 84:12-84:16 info
+2016 85:8-85:12 info
+2016 86:12-86:16 info
+2016 87:10-87:14 info
+2016 88:13-88:17 info
+2016 89:13-89:17 info
+2016 90:12-90:16 info
+2016 91:10-91:14 info
+2016 92:9-92:13 info
+2016 93:17-93:21 info
+2016 94:12-94:16 info
+2016 95:8-95:12 info
+2016 96:7-96:11 info
+2016 97:9-97:13 info
+2016 98:10-98:14 info
+2016 99:6-99:10 info
+2016 100:11-100:15 info
+2016 101:10-101:14 info
+2016 102:9-102:13 info
+2016 103:9-103:13 info
+2016 104:8-104:12 info
+2016 105:8-105:12 info
+2016 106:8-106:12 info
+2016 107:8-107:12 info
+2016 108:8-108:12 info
+2016 109:7-109:11 info
+2016 110:6-110:10 info
+2016 111:4-111:8 info
+2016 112:12-112:16 info
+2016 113:17-113:21 info
+2016 114:4-114:8 info
+2016 115:6-115:10 info
+2016 117:16-117:20 info
+2016 118:5-118:9 info
+2016 123:5-123:9 info
+2016 124:8-124:12 info
+2016 125:4-125:8 info
+2016 126:19-126:23 info
+2016 127:15-127:19 info
+2016 128:15-128:19 info
+2016 129:16-129:20 info
+2016 130:7-130:11 info
+2016 131:4-131:8 info
+2016 132:9-132:13 info
+2016 133:7-133:11 info
+2016 134:11-134:15 info
+2016 135:7-135:11 info
+2016 136:9-136:13 info
+2016 137:5-137:9 info
+2016 138:6-138:10 info
+2016 139:12-139:16 info
+2016 140:7-140:11 info
+2016 141:8-141:12 info
+2016 142:4-142:8 info
+2016 143:5-143:9 info
+2016 144:6-144:10 info
+2016 145:8-145:12 info
+2016 146:12-146:16 info
+2016 147:17-147:21 info
+2016 148:6-148:10 info
+2016 149:13-149:17 info
+2016 150:13-150:17 info
+2016 151:14-151:18 info
+2016 152:11-152:15 info
+=== each find action after an or|case.sh|2146
+#!/bin/bash
+find . -name a -o -name b -D
+find . -name a -o -name b -H
+find . -name a -o -name b -L
+find . -name a -o -name b -O
+find . -name a -o -name b -Olevel
+find . -name a -o -name b -P
+find . -name a -o -name b -a
+find . -name a -o -name b -amin
+find . -name a -o -name b -and
+find . -name a -o -name b -anewer
+find . -name a -o -name b -atime
+find . -name a -o -name b -cmin
+find . -name a -o -name b -cnewer
+find . -name a -o -name b -context
+find . -name a -o -name b -ctime
+find . -name a -o -name b -d
+find . -name a -o -name b -daystart
+find . -name a -o -name b -delete
+find . -name a -o -name b -depth
+find . -name a -o -name b -dils
+find . -name a -o -name b -empty
+find . -name a -o -name b -exec
+find . -name a -o -name b -execdir
+find . -name a -o -name b -executable
+find . -name a -o -name b -f
+find . -name a -o -name b -false
+find . -name a -o -name b -files0
+find . -name a -o -name b -fls
+find . -name a -o -name b -follow
+find . -name a -o -name b -fprint
+find . -name a -o -name b -fprint0
+find . -name a -o -name b -fprintf
+find . -name a -o -name b -fstype
+find . -name a -o -name b -g
+find . -name a -o -name b -gid
+find . -name a -o -name b -group
+find . -name a -o -name b -help
+find . -name a -o -name b -ignore
+find . -name a -o -name b -ilname
+find . -name a -o -name b -iname
+find . -name a -o -name b -inum
+find . -name a -o -name b -ipath
+find . -name a -o -name b -iregex
+find . -name a -o -name b -iwholename
+find . -name a -o -name b -l
+find . -name a -o -name b -links
+find . -name a -o -name b -lname
+find . -name a -o -name b -ls
+find . -name a -o -name b -maxdepth
+find . -name a -o -name b -mindepth
+find . -name a -o -name b -mmin
+find . -name a -o -name b -mode
+find . -name a -o -name b -mount
+find . -name a -o -name b -mtime
+find . -name a -o -name b -n
+find . -name a -o -name b -name
+find . -name a -o -name b -newer
+find . -name a -o -name b -newerXY
+find . -name a -o -name b -nogroup
+find . -name a -o -name b -noignore
+find . -name a -o -name b -noleaf
+find . -name a -o -name b -not
+find . -name a -o -name b -nouser
+find . -name a -o -name b -nowarn
+find . -name a -o -name b -o
+find . -name a -o -name b -ok
+find . -name a -o -name b -okdir
+find . -name a -o -name b -or
+find . -name a -o -name b -path
+find . -name a -o -name b -perm
+find . -name a -o -name b -pmd0
+find . -name a -o -name b -print
+find . -name a -o -name b -print0
+find . -name a -o -name b -printf
+find . -name a -o -name b -prune
+find . -name a -o -name b -quit
+find . -name a -o -name b -readable
+find . -name a -o -name b -regex
+find . -name a -o -name b -regextype
+find . -name a -o -name b -samefile
+find . -name a -o -name b -size
+find . -name a -o -name b -true
+find . -name a -o -name b -type
+find . -name a -o -name b -uid
+find . -name a -o -name b -used
+find . -name a -o -name b -user
+find . -name a -o -name b -version
+find . -name a -o -name b -warn
+find . -name a -o -name b -wholename
+find . -name a -o -name b -writable
+find . -name a -o -name b -xdev
+find . -name a -o -name b -xtype
+---
+2146 19:27-19:34 warning
+2146 23:27-23:32 warning
+2146 24:27-24:35 warning
+2146 29:27-29:31 warning
+2146 31:27-31:34 warning
+2146 32:27-32:35 warning
+2146 33:27-33:35 warning
+2146 49:27-49:30 warning
+2146 67:27-67:30 warning
+2146 68:27-68:33 warning
+2146 73:27-73:33 warning
+2146 74:27-74:34 warning
+2146 75:27-75:34 warning
+=== each find test before an or|case.sh|2146
+#!/bin/bash
+find . -D a -o -name b -print
+find . -H a -o -name b -print
+find . -L a -o -name b -print
+find . -O a -o -name b -print
+find . -Olevel a -o -name b -print
+find . -P a -o -name b -print
+find . -a a -o -name b -print
+find . -amin a -o -name b -print
+find . -and a -o -name b -print
+find . -anewer a -o -name b -print
+find . -atime a -o -name b -print
+find . -cmin a -o -name b -print
+find . -cnewer a -o -name b -print
+find . -context a -o -name b -print
+find . -ctime a -o -name b -print
+find . -d a -o -name b -print
+find . -daystart a -o -name b -print
+find . -delete a -o -name b -print
+find . -depth a -o -name b -print
+find . -dils a -o -name b -print
+find . -empty a -o -name b -print
+find . -exec a -o -name b -print
+find . -execdir a -o -name b -print
+find . -executable a -o -name b -print
+find . -f a -o -name b -print
+find . -false a -o -name b -print
+find . -files0 a -o -name b -print
+find . -fls a -o -name b -print
+find . -follow a -o -name b -print
+find . -fprint a -o -name b -print
+find . -fprint0 a -o -name b -print
+find . -fprintf a -o -name b -print
+find . -fstype a -o -name b -print
+find . -g a -o -name b -print
+find . -gid a -o -name b -print
+find . -group a -o -name b -print
+find . -help a -o -name b -print
+find . -ignore a -o -name b -print
+find . -ilname a -o -name b -print
+find . -iname a -o -name b -print
+find . -inum a -o -name b -print
+find . -ipath a -o -name b -print
+find . -iregex a -o -name b -print
+find . -iwholename a -o -name b -print
+find . -l a -o -name b -print
+find . -links a -o -name b -print
+find . -lname a -o -name b -print
+find . -ls a -o -name b -print
+find . -maxdepth a -o -name b -print
+find . -mindepth a -o -name b -print
+find . -mmin a -o -name b -print
+find . -mode a -o -name b -print
+find . -mount a -o -name b -print
+find . -mtime a -o -name b -print
+find . -n a -o -name b -print
+find . -name a -o -name b -print
+find . -newer a -o -name b -print
+find . -newerXY a -o -name b -print
+find . -nogroup a -o -name b -print
+find . -noignore a -o -name b -print
+find . -noleaf a -o -name b -print
+find . -not a -o -name b -print
+find . -nouser a -o -name b -print
+find . -nowarn a -o -name b -print
+find . -o a -o -name b -print
+find . -ok a -o -name b -print
+find . -okdir a -o -name b -print
+find . -or a -o -name b -print
+find . -path a -o -name b -print
+find . -perm a -o -name b -print
+find . -pmd0 a -o -name b -print
+find . -print a -o -name b -print
+find . -print0 a -o -name b -print
+find . -printf a -o -name b -print
+find . -prune a -o -name b -print
+find . -quit a -o -name b -print
+find . -readable a -o -name b -print
+find . -regex a -o -name b -print
+find . -regextype a -o -name b -print
+find . -samefile a -o -name b -print
+find . -size a -o -name b -print
+find . -true a -o -name b -print
+find . -type a -o -name b -print
+find . -uid a -o -name b -print
+find . -used a -o -name b -print
+find . -user a -o -name b -print
+find . -version a -o -name b -print
+find . -warn a -o -name b -print
+find . -wholename a -o -name b -print
+find . -writable a -o -name b -print
+find . -xdev a -o -name b -print
+find . -xtype a -o -name b -print
+---
+2146 41:28-41:34 warning
+2146 44:29-44:35 warning
+2146 45:33-45:39 warning
+2146 57:27-57:33 warning
+2146 79:28-79:34 warning
+2146 90:32-90:38 warning
+=== each find test with a pattern|case.sh|2061,2067,2150,2156
+#!/bin/bash
+find . -D a*
+find . -H a*
+find . -L a*
+find . -O a*
+find . -Olevel a*
+find . -P a*
+find . -a a*
+find . -amin a*
+find . -and a*
+find . -anewer a*
+find . -atime a*
+find . -cmin a*
+find . -cnewer a*
+find . -context a*
+find . -ctime a*
+find . -d a*
+find . -daystart a*
+find . -delete a*
+find . -depth a*
+find . -dils a*
+find . -empty a*
+find . -exec a*
+find . -execdir a*
+find . -executable a*
+find . -f a*
+find . -false a*
+find . -files0 a*
+find . -fls a*
+find . -follow a*
+find . -fprint a*
+find . -fprint0 a*
+find . -fprintf a*
+find . -fstype a*
+find . -g a*
+find . -gid a*
+find . -group a*
+find . -help a*
+find . -ignore a*
+find . -ilname a*
+find . -iname a*
+find . -inum a*
+find . -ipath a*
+find . -iregex a*
+find . -iwholename a*
+find . -l a*
+find . -links a*
+find . -lname a*
+find . -ls a*
+find . -maxdepth a*
+find . -mindepth a*
+find . -mmin a*
+find . -mode a*
+find . -mount a*
+find . -mtime a*
+find . -n a*
+find . -name a*
+find . -newer a*
+find . -newerXY a*
+find . -nogroup a*
+find . -noignore a*
+find . -noleaf a*
+find . -not a*
+find . -nouser a*
+find . -nowarn a*
+find . -o a*
+find . -ok a*
+find . -okdir a*
+find . -or a*
+find . -path a*
+find . -perm a*
+find . -pmd0 a*
+find . -print a*
+find . -print0 a*
+find . -printf a*
+find . -prune a*
+find . -quit a*
+find . -readable a*
+find . -regex a*
+find . -regextype a*
+find . -samefile a*
+find . -size a*
+find . -true a*
+find . -type a*
+find . -uid a*
+find . -used a*
+find . -user a*
+find . -version a*
+find . -warn a*
+find . -wholename a*
+find . -writable a*
+find . -xdev a*
+find . -xtype a*
+find . -D "a b" \;
+find . -H "a b" \;
+find . -L "a b" \;
+find . -O "a b" \;
+find . -Olevel "a b" \;
+find . -P "a b" \;
+find . -a "a b" \;
+find . -amin "a b" \;
+find . -and "a b" \;
+find . -anewer "a b" \;
+find . -atime "a b" \;
+find . -cmin "a b" \;
+find . -cnewer "a b" \;
+find . -context "a b" \;
+find . -ctime "a b" \;
+find . -d "a b" \;
+find . -daystart "a b" \;
+find . -delete "a b" \;
+find . -depth "a b" \;
+find . -dils "a b" \;
+find . -empty "a b" \;
+find . -exec "a b" \;
+find . -execdir "a b" \;
+find . -executable "a b" \;
+find . -f "a b" \;
+find . -false "a b" \;
+find . -files0 "a b" \;
+find . -fls "a b" \;
+find . -follow "a b" \;
+find . -fprint "a b" \;
+find . -fprint0 "a b" \;
+find . -fprintf "a b" \;
+find . -fstype "a b" \;
+find . -g "a b" \;
+find . -gid "a b" \;
+find . -group "a b" \;
+find . -help "a b" \;
+find . -ignore "a b" \;
+find . -ilname "a b" \;
+find . -iname "a b" \;
+find . -inum "a b" \;
+find . -ipath "a b" \;
+find . -iregex "a b" \;
+find . -iwholename "a b" \;
+find . -l "a b" \;
+find . -links "a b" \;
+find . -lname "a b" \;
+find . -ls "a b" \;
+find . -maxdepth "a b" \;
+find . -mindepth "a b" \;
+find . -mmin "a b" \;
+find . -mode "a b" \;
+find . -mount "a b" \;
+find . -mtime "a b" \;
+find . -n "a b" \;
+find . -name "a b" \;
+find . -newer "a b" \;
+find . -newerXY "a b" \;
+find . -nogroup "a b" \;
+find . -noignore "a b" \;
+find . -noleaf "a b" \;
+find . -not "a b" \;
+find . -nouser "a b" \;
+find . -nowarn "a b" \;
+find . -o "a b" \;
+find . -ok "a b" \;
+find . -okdir "a b" \;
+find . -or "a b" \;
+find . -path "a b" \;
+find . -perm "a b" \;
+find . -pmd0 "a b" \;
+find . -print "a b" \;
+find . -print0 "a b" \;
+find . -printf "a b" \;
+find . -prune "a b" \;
+find . -quit "a b" \;
+find . -readable "a b" \;
+find . -regex "a b" \;
+find . -regextype "a b" \;
+find . -samefile "a b" \;
+find . -size "a b" \;
+find . -true "a b" \;
+find . -type "a b" \;
+find . -uid "a b" \;
+find . -used "a b" \;
+find . -user "a b" \;
+find . -version "a b" \;
+find . -warn "a b" \;
+find . -wholename "a b" \;
+find . -writable "a b" \;
+find . -xdev "a b" \;
+find . -xtype "a b" \;
+find . -D sh -c "{}" \;
+find . -H sh -c "{}" \;
+find . -L sh -c "{}" \;
+find . -O sh -c "{}" \;
+find . -Olevel sh -c "{}" \;
+find . -P sh -c "{}" \;
+find . -a sh -c "{}" \;
+find . -amin sh -c "{}" \;
+find . -and sh -c "{}" \;
+find . -anewer sh -c "{}" \;
+find . -atime sh -c "{}" \;
+find . -cmin sh -c "{}" \;
+find . -cnewer sh -c "{}" \;
+find . -context sh -c "{}" \;
+find . -ctime sh -c "{}" \;
+find . -d sh -c "{}" \;
+find . -daystart sh -c "{}" \;
+find . -delete sh -c "{}" \;
+find . -depth sh -c "{}" \;
+find . -dils sh -c "{}" \;
+find . -empty sh -c "{}" \;
+find . -exec sh -c "{}" \;
+find . -execdir sh -c "{}" \;
+find . -executable sh -c "{}" \;
+find . -f sh -c "{}" \;
+find . -false sh -c "{}" \;
+find . -files0 sh -c "{}" \;
+find . -fls sh -c "{}" \;
+find . -follow sh -c "{}" \;
+find . -fprint sh -c "{}" \;
+find . -fprint0 sh -c "{}" \;
+find . -fprintf sh -c "{}" \;
+find . -fstype sh -c "{}" \;
+find . -g sh -c "{}" \;
+find . -gid sh -c "{}" \;
+find . -group sh -c "{}" \;
+find . -help sh -c "{}" \;
+find . -ignore sh -c "{}" \;
+find . -ilname sh -c "{}" \;
+find . -iname sh -c "{}" \;
+find . -inum sh -c "{}" \;
+find . -ipath sh -c "{}" \;
+find . -iregex sh -c "{}" \;
+find . -iwholename sh -c "{}" \;
+find . -l sh -c "{}" \;
+find . -links sh -c "{}" \;
+find . -lname sh -c "{}" \;
+find . -ls sh -c "{}" \;
+find . -maxdepth sh -c "{}" \;
+find . -mindepth sh -c "{}" \;
+find . -mmin sh -c "{}" \;
+find . -mode sh -c "{}" \;
+find . -mount sh -c "{}" \;
+find . -mtime sh -c "{}" \;
+find . -n sh -c "{}" \;
+find . -name sh -c "{}" \;
+find . -newer sh -c "{}" \;
+find . -newerXY sh -c "{}" \;
+find . -nogroup sh -c "{}" \;
+find . -noignore sh -c "{}" \;
+find . -noleaf sh -c "{}" \;
+find . -not sh -c "{}" \;
+find . -nouser sh -c "{}" \;
+find . -nowarn sh -c "{}" \;
+find . -o sh -c "{}" \;
+find . -ok sh -c "{}" \;
+find . -okdir sh -c "{}" \;
+find . -or sh -c "{}" \;
+find . -path sh -c "{}" \;
+find . -perm sh -c "{}" \;
+find . -pmd0 sh -c "{}" \;
+find . -print sh -c "{}" \;
+find . -print0 sh -c "{}" \;
+find . -printf sh -c "{}" \;
+find . -prune sh -c "{}" \;
+find . -quit sh -c "{}" \;
+find . -readable sh -c "{}" \;
+find . -regex sh -c "{}" \;
+find . -regextype sh -c "{}" \;
+find . -samefile sh -c "{}" \;
+find . -size sh -c "{}" \;
+find . -true sh -c "{}" \;
+find . -type sh -c "{}" \;
+find . -uid sh -c "{}" \;
+find . -used sh -c "{}" \;
+find . -user sh -c "{}" \;
+find . -version sh -c "{}" \;
+find . -warn sh -c "{}" \;
+find . -wholename sh -c "{}" \;
+find . -writable sh -c "{}" \;
+find . -xdev sh -c "{}" \;
+find . -xtype sh -c "{}" \;
+---
+2067 23:14-23:16 error
+2067 24:17-24:19 error
+2061 40:16-40:18 warning
+2061 41:15-41:17 warning
+2061 43:15-43:17 warning
+2061 44:16-44:18 warning
+2061 45:20-45:22 warning
+2061 48:15-48:17 warning
+2061 57:14-57:16 warning
+2067 67:12-67:14 error
+2067 68:15-68:17 error
+2061 70:14-70:16 warning
+2061 79:15-79:17 warning
+2061 90:19-90:21 warning
+2150 115:8-115:13 warning
+2150 116:8-116:16 warning
+2150 159:8-159:11 warning
+2150 160:8-160:14 warning
+2156 207:20-207:24 warning
+2156 208:23-208:27 warning
+2156 251:18-251:22 warning
+2156 252:21-252:25 warning
+=== each grep flag before a count|case.sh|2126
+#!/bin/bash
+grep -A a b | wc -l
+grep -B a b | wc -l
+grep -C a b | wc -l
+grep -D a b | wc -l
+grep -E a b | wc -l
+grep -F a b | wc -l
+grep -G a b | wc -l
+grep -H a b | wc -l
+grep -I a b | wc -l
+grep -L a b | wc -l
+grep -P a b | wc -l
+grep -R a b | wc -l
+grep -T a b | wc -l
+grep -U a b | wc -l
+grep -V a b | wc -l
+grep -Z a b | wc -l
+grep -a a b | wc -l
+grep -b a b | wc -l
+grep -c a b | wc -l
+grep -d a b | wc -l
+grep -e a b | wc -l
+grep -f a b | wc -l
+grep -h a b | wc -l
+grep -i a b | wc -l
+grep -l a b | wc -l
+grep -m a b | wc -l
+grep -n a b | wc -l
+grep -o a b | wc -l
+grep -q a b | wc -l
+grep -r a b | wc -l
+grep -s a b | wc -l
+grep -v a b | wc -l
+grep -w a b | wc -l
+grep -x a b | wc -l
+grep -y a b | wc -l
+grep -z a b | wc -l
+grep --after-context a b | wc -l
+grep --basic-regexp a b | wc -l
+grep --before-context a b | wc -l
+grep --binary a b | wc -l
+grep --binary-files a b | wc -l
+grep --byte-offset a b | wc -l
+grep --color a b | wc -l
+grep --colour a b | wc -l
+grep --context a b | wc -l
+grep --count a b | wc -l
+grep --dereference-recursive a b | wc -l
+grep --devices a b | wc -l
+grep --directories a b | wc -l
+grep --exclude a b | wc -l
+grep --exclude-dir a b | wc -l
+grep --exclude-from a b | wc -l
+grep --extended-regexp a b | wc -l
+grep --file a b | wc -l
+grep --files-with-matches a b | wc -l
+grep --files-without-match a b | wc -l
+grep --fixed-strings a b | wc -l
+grep --group-separator a b | wc -l
+grep --help a b | wc -l
+grep --ignore-case a b | wc -l
+grep --include a b | wc -l
+grep --initial-tab a b | wc -l
+grep --invert-match a b | wc -l
+grep --label a b | wc -l
+grep --line-buffered a b | wc -l
+grep --line-number a b | wc -l
+grep --line-regexp a b | wc -l
+grep --max-count a b | wc -l
+grep --no-filename a b | wc -l
+grep --no-group-separator a b | wc -l
+grep --no-ignore-case a b | wc -l
+grep --no-messages a b | wc -l
+grep --null a b | wc -l
+grep --null-data a b | wc -l
+grep --only-matching a b | wc -l
+grep --perl-regexp a b | wc -l
+grep --quiet a b | wc -l
+grep --recursive a b | wc -l
+grep --regexp a b | wc -l
+grep --silent a b | wc -l
+grep --text a b | wc -l
+grep --version a b | wc -l
+grep --with-filename a b | wc -l
+grep --word-regexp a b | wc -l
+---
+2126 4:1-4:12 style
+2126 5:1-5:12 style
+2126 6:1-6:12 style
+2126 7:1-7:12 style
+2126 8:1-8:12 style
+2126 9:1-9:12 style
+2126 10:1-10:12 style
+2126 12:1-12:12 style
+2126 14:1-14:12 style
+2126 15:1-15:12 style
+2126 16:1-16:12 style
+2126 17:1-17:12 style
+2126 18:1-18:12 style
+2126 19:1-19:12 style
+2126 20:1-20:12 style
+2126 21:1-21:12 style
+2126 22:1-22:12 style
+2126 23:1-23:12 style
+2126 24:1-24:12 style
+2126 25:1-25:12 style
+2126 27:1-27:12 style
+2126 28:1-28:12 style
+2126 30:1-30:12 style
+2126 32:1-32:12 style
+2126 33:1-33:12 style
+2126 34:1-34:12 style
+2126 35:1-35:12 style
+2126 36:1-36:12 style
+2126 37:1-37:12 style
+2126 39:1-39:24 style
+2126 41:1-41:18 style
+2126 42:1-42:24 style
+2126 43:1-43:23 style
+2126 44:1-44:17 style
+2126 45:1-45:18 style
+2126 46:1-46:19 style
+2126 47:1-47:17 style
+2126 48:1-48:33 style
+2126 49:1-49:19 style
+2126 50:1-50:23 style
+2126 51:1-51:19 style
+2126 52:1-52:23 style
+2126 53:1-53:24 style
+2126 54:1-54:27 style
+2126 55:1-55:16 style
+2126 57:1-57:31 style
+2126 58:1-58:25 style
+2126 59:1-59:27 style
+2126 60:1-60:16 style
+2126 61:1-61:23 style
+2126 62:1-62:19 style
+2126 63:1-63:23 style
+2126 64:1-64:24 style
+2126 65:1-65:17 style
+2126 66:1-66:25 style
+2126 67:1-67:23 style
+2126 68:1-68:23 style
+2126 69:1-69:21 style
+2126 70:1-70:23 style
+2126 71:1-71:30 style
+2126 72:1-72:26 style
+2126 73:1-73:23 style
+2126 74:1-74:16 style
+2126 75:1-75:21 style
+2126 77:1-77:23 style
+2126 78:1-78:17 style
+2126 80:1-80:18 style
+2126 81:1-81:18 style
+2126 82:1-82:16 style
+2126 83:1-83:19 style
+2126 84:1-84:25 style
+2126 85:1-85:23 style
+=== each grep flag before a pattern|case.sh|2022
+#!/bin/bash
+grep -A abc* f
+grep -B abc* f
+grep -C abc* f
+grep -D abc* f
+grep -E abc* f
+grep -F abc* f
+grep -G abc* f
+grep -H abc* f
+grep -I abc* f
+grep -L abc* f
+grep -P abc* f
+grep -R abc* f
+grep -T abc* f
+grep -U abc* f
+grep -V abc* f
+grep -Z abc* f
+grep -a abc* f
+grep -b abc* f
+grep -c abc* f
+grep -d abc* f
+grep -e abc* f
+grep -f abc* f
+grep -h abc* f
+grep -i abc* f
+grep -l abc* f
+grep -m abc* f
+grep -n abc* f
+grep -o abc* f
+grep -q abc* f
+grep -r abc* f
+grep -s abc* f
+grep -v abc* f
+grep -w abc* f
+grep -x abc* f
+grep -y abc* f
+grep -z abc* f
+grep --after-context abc* f
+grep --basic-regexp abc* f
+grep --before-context abc* f
+grep --binary abc* f
+grep --binary-files abc* f
+grep --byte-offset abc* f
+grep --color abc* f
+grep --colour abc* f
+grep --context abc* f
+grep --count abc* f
+grep --dereference-recursive abc* f
+grep --devices abc* f
+grep --directories abc* f
+grep --exclude abc* f
+grep --exclude-dir abc* f
+grep --exclude-from abc* f
+grep --extended-regexp abc* f
+grep --file abc* f
+grep --files-with-matches abc* f
+grep --files-without-match abc* f
+grep --fixed-strings abc* f
+grep --group-separator abc* f
+grep --help abc* f
+grep --ignore-case abc* f
+grep --include abc* f
+grep --initial-tab abc* f
+grep --invert-match abc* f
+grep --label abc* f
+grep --line-buffered abc* f
+grep --line-number abc* f
+grep --line-regexp abc* f
+grep --max-count abc* f
+grep --no-filename abc* f
+grep --no-group-separator abc* f
+grep --no-ignore-case abc* f
+grep --no-messages abc* f
+grep --null abc* f
+grep --null-data abc* f
+grep --only-matching abc* f
+grep --perl-regexp abc* f
+grep --quiet abc* f
+grep --recursive abc* f
+grep --regexp abc* f
+grep --silent abc* f
+grep --text abc* f
+grep --version abc* f
+grep --with-filename abc* f
+grep --word-regexp abc* f
+---
+2022 2:9-2:13 info
+2022 3:9-3:13 info
+2022 4:9-4:13 info
+2022 5:9-5:13 info
+2022 6:9-6:13 info
+2022 8:9-8:13 info
+2022 9:9-9:13 info
+2022 10:9-10:13 info
+2022 11:9-11:13 info
+2022 12:9-12:13 info
+2022 13:9-13:13 info
+2022 14:9-14:13 info
+2022 15:9-15:13 info
+2022 16:9-16:13 info
+2022 17:9-17:13 info
+2022 18:9-18:13 info
+2022 19:9-19:13 info
+2022 20:9-20:13 info
+2022 21:9-21:13 info
+2022 22:9-22:13 info
+2022 23:9-23:13 info
+2022 24:9-24:13 info
+2022 25:9-25:13 info
+2022 26:9-26:13 info
+2022 27:9-27:13 info
+2022 28:9-28:13 info
+2022 30:9-30:13 info
+2022 31:9-31:13 info
+2022 32:9-32:13 info
+2022 33:9-33:13 info
+2022 34:9-34:13 info
+2022 35:9-35:13 info
+2022 36:9-36:13 info
+2022 37:9-37:13 info
+2022 38:22-38:26 info
+2022 39:21-39:25 info
+2022 40:23-40:27 info
+2022 41:15-41:19 info
+2022 42:21-42:25 info
+2022 43:20-43:24 info
+2022 44:14-44:18 info
+2022 45:15-45:19 info
+2022 46:16-46:20 info
+2022 47:14-47:18 info
+2022 48:30-48:34 info
+2022 49:16-49:20 info
+2022 50:20-50:24 info
+2022 53:21-53:25 info
+2022 54:24-54:28 info
+2022 55:13-55:17 info
+2022 56:27-56:31 info
+2022 57:28-57:32 info
+2022 59:24-59:28 info
+2022 60:13-60:17 info
+2022 61:20-61:24 info
+2022 63:20-63:24 info
+2022 64:21-64:25 info
+2022 65:14-65:18 info
+2022 66:22-66:26 info
+2022 67:20-67:24 info
+2022 68:20-68:24 info
+2022 69:18-69:22 info
+2022 70:20-70:24 info
+2022 71:27-71:31 info
+2022 72:23-72:27 info
+2022 73:20-73:24 info
+2022 74:13-74:17 info
+2022 75:18-75:22 info
+2022 77:20-77:24 info
+2022 78:14-78:18 info
+2022 79:18-79:22 info
+2022 80:15-80:19 info
+2022 81:15-81:19 info
+2022 82:13-82:17 info
+2022 83:16-83:20 info
+2022 84:22-84:26 info
+2022 85:20-85:24 info
+=== each expr operator|case.sh|2003,2308
+#!/bin/bash
+expr a '|' b
+expr a '&' b
+expr a '<' b
+expr a '<=' b
+expr a '=' b
+expr a '==' b
+expr a '!=' b
+expr a '>=' b
+expr a '>' b
+expr a '+' b
+expr a '-' b
+expr a '*' b
+expr a '/' b
+expr a '%' b
+expr a ':' b
+expr a 'match' b
+expr a 'substr' b
+expr a 'index' b
+expr a 'length' b
+expr a '(' b
+expr a ')' b
+expr match b c
+expr substr b c
+expr index b c
+expr length b c
+expr ab b c
+---
+2003 2:1-2:5 style
+2003 3:1-3:5 style
+2003 6:1-6:5 style
+2003 7:1-7:5 style
+2003 8:1-8:5 style
+2003 11:1-11:5 style
+2003 12:1-12:5 style
+2003 13:1-13:5 style
+2003 14:1-14:5 style
+2003 15:1-15:5 style
+2003 21:1-21:5 style
+2003 22:1-22:5 style
+2308 23:6-23:11 info
+2308 24:6-24:12 info
+2308 25:6-25:11 info
+2308 26:6-26:12 info
+2003 27:1-27:5 style
+=== each folder of the system|case.sh|2114,2115
+#!/bin/bash
+rm -r /
+rm -r /afs
+rm -r /bin
+rm -r /boot
+rm -r /dev
+rm -r /etc
+rm -r /export
+rm -r /home
+rm -r /init
+rm -r /lib
+rm -r /lib32
+rm -r /lib64
+rm -r /media
+rm -r /mnt
+rm -r /nix
+rm -r /opt
+rm -r /proc
+rm -r /root
+rm -r /run
+rm -r /sbin
+rm -r /selinux
+rm -r /snap
+rm -r /srv
+rm -r /sys
+rm -r /tmp
+rm -r /usr
+rm -r /var
+rm -r /Applications
+rm -r /Library
+rm -r /usr/X11R6
+rm -r /usr/bin
+rm -r /usr/etc
+rm -r /usr/games
+rm -r /usr/include
+rm -r /usr/info
+rm -r /usr/lib
+rm -r /usr/lib32
+rm -r /usr/lib64
+rm -r /usr/libexec
+rm -r /usr/local
+rm -r /usr/man
+rm -r /usr/sbin
+rm -r /usr/share
+rm -r /usr/src
+rm -r /usr/tmp
+rm -r /usr/local/bin
+rm -r /usr/share/man
+rm -r /var/log
+rm -r /var/lib
+rm -r /etc/ssh
+rm -r "$x"/afs
+rm -r "$x"/bin
+rm -r "$x"/boot
+rm -r "$x"/dev
+rm -r "$x"/etc
+rm -r "$x"/export
+rm -r "$x"/home
+rm -r "$x"/init
+rm -r "$x"/lib
+rm -r "$x"/lib32
+rm -r "$x"/lib64
+rm -r "$x"/media
+rm -r "$x"/mnt
+rm -r "$x"/nix
+rm -r "$x"/opt
+rm -r "$x"/proc
+rm -r "$x"/root
+rm -r "$x"/run
+rm -r "$x"/sbin
+rm -r "$x"/selinux
+rm -r "$x"/snap
+rm -r "$x"/srv
+rm -r "$x"/sys
+rm -r "$x"/tmp
+rm -r "$x"/usr
+rm -r "$x"/var
+rm -r "$x"/Applications
+rm -r "$x"/Library
+rm -r "$x"/usr/X11R6
+rm -r "$x"/usr/bin
+rm -r "$x"/usr/etc
+rm -r "$x"/usr/games
+rm -r "$x"/usr/include
+rm -r "$x"/usr/info
+rm -r "$x"/usr/lib
+rm -r "$x"/usr/lib32
+rm -r "$x"/usr/lib64
+rm -r "$x"/usr/libexec
+rm -r "$x"/usr/local
+rm -r "$x"/usr/man
+rm -r "$x"/usr/sbin
+rm -r "$x"/usr/share
+rm -r "$x"/usr/src
+rm -r "$x"/usr/tmp
+rm -r "$x"/usr/local/bin
+rm -r "$x"/usr/share/man
+rm -r "$x"/var/log
+rm -r "$x"/var/lib
+rm -r "$x"/etc/ssh
+---
+2114 2:7-2:8 warning
+2114 4:7-4:11 warning
+2114 5:7-5:12 warning
+2114 6:7-6:11 warning
+2114 7:7-7:11 warning
+2114 9:7-9:12 warning
+2114 11:7-11:11 warning
+2114 13:7-13:13 warning
+2114 14:7-14:13 warning
+2114 15:7-15:11 warning
+2114 17:7-17:11 warning
+2114 18:7-18:12 warning
+2114 19:7-19:12 warning
+2114 20:7-20:11 warning
+2114 21:7-21:12 warning
+2114 24:7-24:11 warning
+2114 25:7-25:11 warning
+2114 27:7-27:11 warning
+2114 28:7-28:11 warning
+2114 32:7-32:15 warning
+2114 35:7-35:19 warning
+2114 37:7-37:15 warning
+2114 39:7-39:17 warning
+2114 40:7-40:19 warning
+2114 41:7-41:17 warning
+2114 43:7-43:16 warning
+2114 44:7-44:17 warning
+2115 53:7-53:15 warning
+2115 54:7-54:16 warning
+2115 55:7-55:15 warning
+2115 56:7-56:15 warning
+2115 58:7-58:16 warning
+2115 60:7-60:15 warning
+2115 62:7-62:17 warning
+2115 63:7-63:17 warning
+2115 64:7-64:15 warning
+2115 66:7-66:15 warning
+2115 67:7-67:16 warning
+2115 68:7-68:16 warning
+2115 69:7-69:15 warning
+2115 70:7-70:16 warning
+2115 73:7-73:15 warning
+2115 74:7-74:15 warning
+2115 76:7-76:15 warning
+2115 77:7-77:15 warning
+2115 81:7-81:19 warning
+2115 84:7-84:23 warning
+2115 86:7-86:19 warning
+2115 88:7-88:21 warning
+2115 89:7-89:23 warning
+2115 90:7-90:21 warning
+2115 92:7-92:20 warning
+2115 93:7-93:21 warning
+=== a path to a folder of the system|case.sh|2114,2115
+#!/bin/bash
+rm -rf /etc/../etc
+rm -rf /etc/..
+rm -rf /foo/../etc
+rm -rf /usr/lib/../bin
+rm -rf /etc/../foo
+rm '/bin/*'
+rm "/bin/"*
+rm -r '/bin/*'
+rm /bin/\*
+rm -r /bin/\*
+rm /bin/*/*
+rm /etc/../*
+rm -r /etc*
+rm /x*/../bin/
+rm "/bin/*"/{a,*}
+rm -r /bin/@(*)
+rm -r etc/../../etc
+rm -r /*/bin
+rm "$x/*"
+rm "$x"/*/../bin
+rm "$x"/bin/\*
+rm "$x"/{a,*}
+rm "$x"/bin/@(*)
+rm -r {/bin,$x/lib}
+---
+2114 2:8-2:19 warning
+2114 3:8-3:15 warning
+2114 4:8-4:19 warning
+2114 5:8-5:23 warning
+2114 8:4-8:12 warning
+2114 9:7-9:15 warning
+2114 11:7-11:14 warning
+2114 12:4-12:12 warning
+2114 13:4-13:13 warning
+2114 15:4-15:15 warning
+2115 17:7-17:16 warning
+2115 21:4-21:17 warning
+2115 24:4-24:17 warning
+2114 25:7-25:20 warning
+2115 25:7-25:20 warning
+=== each word in a test|case.sh|2050,2158,2160
+#!/bin/bash
+[ admin = x ]
+[ alias = x ]
+[ ar = x ]
+[ asa = x ]
+[ ash = x ]
+[ at = x ]
+[ awk = x ]
+[ basename = x ]
+[ bash = x ]
+[ batch = x ]
+[ bc = x ]
+[ bg = x ]
+[ bind = x ]
+[ bioawk = x ]
+[ break = x ]
+[ builtin = x ]
+[ busybox = x ]
+[ bz3grep = x ]
+[ bzgrep = x ]
+[ c17 = x ]
+[ c99 = x ]
+[ cal = x ]
+[ caller = x ]
+[ cat = x ]
+[ cd = x ]
+[ cflow = x ]
+[ chgrp = x ]
+[ chmod = x ]
+[ chown = x ]
+[ chroot = x ]
+[ cksum = x ]
+[ cmp = x ]
+[ colon = x ]
+[ comm = x ]
+[ command = x ]
+[ compgen = x ]
+[ complete = x ]
+[ compopt = x ]
+[ compress = x ]
+[ continue = x ]
+[ cp = x ]
+[ crontab = x ]
+[ csh = x ]
+[ csplit = x ]
+[ ctags = x ]
+[ cut = x ]
+[ cxref = x ]
+[ dash = x ]
+[ date = x ]
+[ dd = x ]
+[ declare = x ]
+[ delta = x ]
+[ df = x ]
+[ diff = x ]
+[ dirname = x ]
+[ dirs = x ]
+[ disown = x ]
+[ doas = x ]
+[ docker = x ]
+[ dot = x ]
+---
+2050 2:9-2:10 warning
+2050 3:9-3:10 warning
+2050 4:6-4:7 warning
+2050 5:7-5:8 warning
+2050 6:7-6:8 warning
+2050 7:6-7:7 warning
+2050 8:7-8:8 warning
+2050 9:12-9:13 warning
+2050 10:8-10:9 warning
+2050 11:9-11:10 warning
+2050 12:6-12:7 warning
+2050 13:6-13:7 warning
+2050 14:8-14:9 warning
+2050 15:10-15:11 warning
+2050 16:9-16:10 warning
+2050 17:11-17:12 warning
+2050 18:11-18:12 warning
+2050 19:11-19:12 warning
+2050 20:10-20:11 warning
+2050 21:7-21:8 warning
+2050 22:7-22:8 warning
+2050 23:7-23:8 warning
+2050 24:10-24:11 warning
+2050 25:7-25:8 warning
+2050 26:6-26:7 warning
+2050 27:9-27:10 warning
+2050 28:9-28:10 warning
+2050 29:9-29:10 warning
+2050 30:9-30:10 warning
+2050 31:10-31:11 warning
+2050 32:9-32:10 warning
+2050 33:7-33:8 warning
+2050 34:9-34:10 warning
+2050 35:8-35:9 warning
+2050 36:11-36:12 warning
+2050 37:11-37:12 warning
+2050 38:12-38:13 warning
+2050 39:11-39:12 warning
+2050 40:12-40:13 warning
+2050 41:12-41:13 warning
+2050 42:6-42:7 warning
+2050 43:11-43:12 warning
+2050 44:7-44:8 warning
+2050 45:10-45:11 warning
+2050 46:9-46:10 warning
+2050 47:7-47:8 warning
+2050 48:9-48:10 warning
+2050 49:8-49:9 warning
+2050 50:8-50:9 warning
+2050 51:6-51:7 warning
+2050 52:11-52:12 warning
+2050 53:9-53:10 warning
+2050 54:6-54:7 warning
+2050 55:8-55:9 warning
+2050 56:11-56:12 warning
+2050 57:8-57:9 warning
+2050 58:10-58:11 warning
+2050 59:8-59:9 warning
+2050 60:10-60:11 warning
+2050 61:7-61:8 warning
+=== colon in a test|case.sh|1014,1072,1073
+#!/bin/bash
+[ colon x ]
+---
+1073 2:1-2:1 error
+1014 2:3-2:3 warning
+1072 2:9-2:9 error
+=== egrep in a test|case.sh|1014,1072,1073
+#!/bin/bash
+[ egrep x ]
+---
+1073 2:1-2:1 error
+1072 2:9-2:9 error
+=== cat in a test|case.sh|1014,1072,1073
+#!/bin/bash
+[ cat x ]
+---
+1073 2:1-2:1 error
+1014 2:3-2:3 warning
+1072 2:7-2:7 error
+=== timeout in a test|case.sh|1014,1072,1073
+#!/bin/bash
+[ timeout x ]
+---
+1073 2:1-2:1 error
+1014 2:3-2:3 warning
+1072 2:11-2:11 error
+=== id in a test|case.sh|1014,1072,1073
+#!/bin/bash
+[ id x ]
+---
+1073 2:1-2:1 error
+1072 2:6-2:6 error
+=== c17 in a test|case.sh|1014,1072,1073
+#!/bin/bash
+[ c17 x ]
+---
+1073 2:1-2:1 error
+1072 2:7-2:7 error

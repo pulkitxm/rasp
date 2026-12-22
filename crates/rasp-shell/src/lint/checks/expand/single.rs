@@ -4,6 +4,7 @@ use super::flat::piece;
 use super::tool::{base, command_of, tool};
 use super::{Lint, Severity, mark};
 use crate::ast::{Command, TestExpr, Word, WordPart};
+use crate::lint::names;
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -128,30 +129,8 @@ fn tests_name(args: &[Word], before: &[Word]) -> bool {
 }
 
 fn takes_code(name: &str, text: &str) -> bool {
-    matches!(
-        name,
-        "alias"
-            | "bash"
-            | "doas"
-            | "docker"
-            | "dpkg-query"
-            | "eval"
-            | "jq"
-            | "ksh"
-            | "let"
-            | "oc"
-            | "podman"
-            | "rename"
-            | "rg"
-            | "sh"
-            | "ssh"
-            | "sudo"
-            | "trap"
-            | "unset"
-            | "xprop"
-            | "yq"
-            | "zsh"
-    ) || name.ends_with("awk")
+    names::TAKES_CODE.contains(&name)
+        || name.ends_with("awk")
         || name.starts_with("perl")
         || (name == "sed" && sed_script(text))
 }
@@ -186,15 +165,8 @@ fn shell_code(before: &[Word]) -> bool {
         {
             drop(words.next());
         } else if !word.starts_with(['-', '+']) {
-            return is_shell(base(&word));
+            return names::SHELLS.contains(&base(&word));
         }
     }
     false
-}
-
-fn is_shell(name: &str) -> bool {
-    matches!(
-        name,
-        "sh" | "bash" | "dash" | "ash" | "ksh" | "ksh88" | "ksh93" | "mksh" | "oksh" | "zsh"
-    )
 }

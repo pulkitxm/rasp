@@ -5,9 +5,8 @@ use super::commands::{Cmd, has_glob, stmt_span};
 use super::pipes::pipeline;
 use super::{Lint, Severity};
 use crate::ast::{CallExpr, Command, WordPart};
+use crate::lint::names;
 use crate::walk::Node;
-
-const RUN: &[&str] = &["-exec", "-execdir", "-ok", "-okdir"];
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
     let tree = lint.tree;
@@ -155,7 +154,7 @@ fn early_names(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {
     for (id, word) in cmd.args() {
         let text = literal(word);
         match text.as_deref() {
-            Some(word) if RUN.contains(&word) => running = true,
+            Some(word) if names::FIND_RUNS.contains(&word) => running = true,
             Some(";" | "+") => running = false,
             _ if running => replaced(lint, *id),
             _ => {}

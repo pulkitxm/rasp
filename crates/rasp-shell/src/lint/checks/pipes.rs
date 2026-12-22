@@ -5,47 +5,12 @@ use super::commands::{Arg, Cmd, flagged, leading, stmt_span};
 use super::feed::blank_end;
 use super::{Lint, Severity};
 use crate::ast::{Command, Word, WordPart};
+use crate::lint::names;
 use crate::token::Token;
 use crate::walk::Node;
 
-const LISTED: &[&str] = &[
-    "o",
-    "l",
-    "L",
-    "r",
-    "R",
-    "A",
-    "B",
-    "only-matching",
-    "files-with-matches",
-    "recursive",
-    "after-context",
-    "before-context",
-];
-
 const GREP_FLAGS: &str = "abchilnoqrsvwxEFGHLPR";
 const GREP_VALUES: &str = "defmABCD";
-const GREP_LONG: &[&str] = &[
-    "regexp",
-    "file",
-    "max-count",
-    "after-context",
-    "before-context",
-    "context",
-    "devices",
-    "directories",
-];
-const OTHER_COUNTS: &[&str] = &[
-    "c",
-    "m",
-    "L",
-    "w",
-    "bytes",
-    "chars",
-    "max-line-length",
-    "words",
-];
-
 pub(super) const fn is_pipe(cmd: &Command) -> bool {
     matches!(cmd, Command::Binary(binary) if matches!(binary.op, Token::Or | Token::OrAnd))
 }
@@ -129,7 +94,7 @@ fn grep_flags(args: &[Arg<'_>]) -> Option<Vec<String>> {
             break;
         }
         if let Some(name) = text.strip_prefix("--") {
-            if GREP_LONG.contains(&name) {
+            if names::GREP_VALUES.contains(&name) {
                 _ = args.next()?;
             }
             let name = name.split_once('=').map_or(name, |(name, _)| name);
@@ -206,7 +171,7 @@ fn pair_of(lint: &mut Lint<'_, '_>, left: &Cmd<'_>, right: Option<&Cmd<'_>>) {
             )
         }
         (Some("grep"), Some("wc"))
-            if !flagged(args, LISTED)
+            if !flagged(args, names::GREP_LISTS)
                 && !args.iter().any(|(_, word)| part_flag(word))
                 && counts_lines(after) =>
         {
@@ -238,7 +203,7 @@ fn splits_on_null(word: &Word) -> bool {
 
 fn counts_lines(args: &[Arg<'_>]) -> bool {
     let input = matches!(args, [(_, word)] if literal(word).as_deref() == Some("-"));
-    !args.is_empty() && !input && !flagged(args, OTHER_COUNTS)
+    !args.is_empty() && !input && !flagged(args, names::WC_COUNTS)
 }
 
 fn expansion(word: &Word) -> bool {

@@ -4,16 +4,17 @@ use super::flat::searched_text;
 use super::tool::{base, invoked};
 use super::{Lint, Severity, mark, word_span};
 use crate::ast::{Command, Word, WordPart};
+use crate::lint::names;
 use crate::lint::words::leading_text;
 use crate::walk::Node;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
     let tree = lint.tree;
     let mut used = Vec::new();
     for id in 0..tree.len() {
         if let Node::Command(Command::Call(call)) = tree.node(id)
-            && let Some(at) = passed(&call.args)
+            && let Some((program, at)) = passed(&call.args)
             && let Some((word_id, word)) = tree.words(id).nth(at)
             && word
                 .parts
@@ -21,15 +22,14 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                 .all(|part| matches!(part, WordPart::Lit(_)))
             && let Some(name) = literal(word)
         {
-            used.push((word_id, name));
+            used.push((word_id, name, program));
         }
     }
     if used.is_empty() {
         return;
     }
     let defined = definitions(tree);
-    let mut reported = BTreeSet::new();
-    for (word, name) in used {
+    for (word, name, program) in used {
         let Some(place) = defined.get(&name) else {
             continue;
         };
@@ -40,14 +40,13 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             word,
             format!("Another program cannot run the shell function or alias `{name}`."),
         );
-        if reported.insert(*place) {
-            lint.span(
-                2032,
-                Severity::Info,
-                definition_span(tree, *place),
-                format!("`{name}` is given to another program, which cannot run it."),
-            );
-        }
+        let (line, _) = tree.position(tree.span(word).0);
+        lint.span(
+            2032,
+            Severity::Info,
+            definition_span(tree, *place),
+            format!("Line {line} gives `{name}` to `{program}`, which cannot run it."),
+        );
     }
 }
 
@@ -59,22 +58,20 @@ fn definition_span(tree: &Tree<'_>, id: Id) -> (usize, usize) {
     }
 }
 
-fn passed(args: &[Word]) -> Option<usize> {
+fn passed(args: &[Word]) -> Option<(String, usize)> {
     let start = invoked(args)?;
     let name = args.get(start).and_then(literal)?;
-    let nth = match base(&name) {
-        "chroot" | "doas" | "screen" | "sudo" | "tmux" | "xargs" => 0,
+    let name = base(&name).to_owned();
+    let nth = match name.as_str() {
+        name if names::RUNS_ARGUMENTS.contains(&name) => 0,
         "ssh" | "timeout" => 1,
         "find" => {
             return args
                 .iter()
                 .position(|word| {
-                    matches!(
-                        literal(word).as_deref(),
-                        Some("-exec" | "-execdir" | "-ok" | "-okdir")
-                    )
+                    literal(word).is_some_and(|text| names::FIND_RUNS.contains(&text.as_str()))
                 })
-                .map(|at| at + 1);
+                .map(|at| (name, at + 1));
         }
         _ => return None,
     };
@@ -87,7 +84,7 @@ fn passed(args: &[Word]) -> Option<usize> {
                 .starts_with('-')
         })
         .nth(nth)
-        .map(|(at, _)| at)
+        .map(|(at, _)| (name, at))
 }
 
 fn definitions(tree: &Tree<'_>) -> HashMap<String, Id> {

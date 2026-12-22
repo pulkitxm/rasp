@@ -9,6 +9,7 @@ use super::commands::{base_name, let_span};
 use super::{Arg, Simple, UNKNOWN, loops, printf};
 use crate::ast::{ArithmExpr, Command, Loop, Stmt, Word, WordPart};
 use crate::lint::fix::Edit;
+use crate::lint::names;
 use crate::walk::Node;
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
@@ -63,8 +64,6 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         }
     }
 }
-
-const DECLARES: &[&str] = &["declare", "export", "let", "local", "readonly", "typeset"];
 
 fn arithmetic(lint: &mut Lint<'_, '_>, span: (usize, usize)) {
     if matches!(lint.shell, Shell::Bash | Shell::Ksh) {
@@ -124,7 +123,7 @@ fn command(lint: &mut Lint<'_, '_>, id: Id, stmt: &Stmt, simple: &Simple) {
     if name == "export" {
         exported(lint, stmt, words);
     }
-    if name != "let" && DECLARES.contains(&name) {
+    if name != "let" && names::DECLARES.contains(&name) {
         keywords(lint, args);
     }
 }
@@ -177,7 +176,9 @@ fn keywords(lint: &mut Lint<'_, '_>, args: &[Arg]) {
     for arg in args {
         let raw = src.get(arg.start..arg.stop).unwrap_or_default();
         let rest = src.get(arg.stop..).unwrap_or_default();
-        if DECLARES.contains(&raw.trim_start_matches('\\')) && !rest.starts_with(['=', '+', '[']) {
+        if names::DECLARES.contains(&raw.trim_start_matches('\\'))
+            && !rest.starts_with(['=', '+', '['])
+        {
             lint.span(
                 2316,
                 Severity::Error,
