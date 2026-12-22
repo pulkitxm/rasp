@@ -4,6 +4,7 @@ mod before;
 mod brackets;
 mod empty_lines;
 mod generics;
+mod line_wrap;
 mod pads;
 mod sheet;
 mod single;
@@ -14,7 +15,7 @@ use super::Rule;
 use crate::lint::{File, Finding};
 use sheet::Sheet;
 
-pub(super) const RULES: &[Rule] = &[whitespace, empty_lines::check, text_blocks::check];
+pub(super) const RULES: &[Rule] = &[whitespace, empty_lines::check];
 
 fn whitespace(file: &File<'_>, found: &mut Vec<Finding>) {
     let sheet = Sheet::new(file);
@@ -27,6 +28,8 @@ fn whitespace(file: &File<'_>, found: &mut Vec<Finding>) {
         pads::check,
         wrap::check,
         single::check,
+        line_wrap::check,
+        text_blocks::check,
     ] {
         check(&sheet, found);
     }

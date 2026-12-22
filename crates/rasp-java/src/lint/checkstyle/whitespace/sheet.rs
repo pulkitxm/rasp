@@ -655,6 +655,6 @@ impl<'f, 's> Sheet<'f, 's> {
     }
 
     pub fn report(&self, found: &mut Vec<Finding>, rule: &'static str, at: u32, message: &str) {
-        found.push(self.file.finding(rule, at, message.to_owned()));
+        found.push(self.file.token_finding(rule, at, message.to_owned()));
     }
 }
