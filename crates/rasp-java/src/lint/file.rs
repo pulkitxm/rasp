@@ -2,7 +2,7 @@ use super::Finding;
 use super::pmd::types::{Cell, Types};
 use crate::ast::{Ast, Data, Id, Node};
 use crate::lexer::lex;
-use crate::parser::parse;
+use crate::parser::parse_with;
 use crate::token::{Lexed, SyntaxError, Token, TokenKind};
 
 const TAB_WIDTH: usize = 8;
@@ -29,7 +29,7 @@ pub struct File<'s> {
 impl<'s> File<'s> {
     pub fn new(path: &'s str, source: &'s str) -> Result<Self, SyntaxError> {
         let lexed = lex(source)?;
-        let (ast, root) = parse(source, &lexed)?;
+        let (ast, root) = parse_with(source, &lexed, true)?;
         let mut parents = vec![None; ast.len()];
         let mut order = Vec::with_capacity(ast.len());
         ast.walk(root, &mut |id, parent| {

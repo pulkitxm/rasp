@@ -22,8 +22,7 @@ impl Parser<'_, '_> {
         while !self.eat(Tag::RightBrace) {
             directives.push(self.directive()?);
         }
-        self.expect(Tag::Eof)?;
-        Ok(self.node(
+        let module = self.node(
             start,
             Data::Module {
                 annotations,
@@ -32,7 +31,9 @@ impl Parser<'_, '_> {
                 directives,
                 doc,
             },
-        ))
+        );
+        self.expect(Tag::Eof)?;
+        Ok(module)
     }
 
     fn directive(&mut self) -> Parse<Id> {

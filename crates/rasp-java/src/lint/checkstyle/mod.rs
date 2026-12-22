@@ -1,4 +1,5 @@
 mod blocks;
+mod comments;
 mod indentation;
 mod javadoc;
 mod lines;
@@ -17,6 +18,7 @@ const GROUPS: &[&[Rule]] = &[
     lines::RULES,
     text::RULES,
     blocks::RULES,
+    comments::RULES,
     whitespace::RULES,
     indentation::RULES,
     naming::RULES,

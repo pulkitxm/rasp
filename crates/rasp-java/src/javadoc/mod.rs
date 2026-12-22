@@ -9,6 +9,7 @@ mod writer;
 
 use self::lexer::Lexer;
 use self::markdown::Positions;
+pub use self::markdown::{Indents, closes_fence, fence_marker, references as markdown_references};
 use self::text::{is_line_terminator, is_space_or_tab, lines, utf16_len};
 use self::token::Stop;
 use self::writer::Writer;

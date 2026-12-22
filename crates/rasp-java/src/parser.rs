@@ -34,6 +34,7 @@ struct Parser<'s, 'l> {
     previous_end: u32,
     depth: u32,
     lambdas_refused: bool,
+    yield_calls: bool,
     unclosed: std::cell::RefCell<Vec<usize>>,
     first_doc: Option<Option<u32>>,
     ast: Ast<'s>,
@@ -54,6 +55,14 @@ fn is_doc(comment: &str) -> bool {
 }
 
 pub fn parse<'s>(source: &'s str, lexed: &Lexed) -> Result<(Ast<'s>, Id), SyntaxError> {
+    parse_with(source, lexed, false)
+}
+
+pub fn parse_with<'s>(
+    source: &'s str,
+    lexed: &Lexed,
+    yield_calls: bool,
+) -> Result<(Ast<'s>, Id), SyntaxError> {
     let mut parser = Parser {
         source,
         toks: tag::classify(source, &lexed.tokens),
@@ -62,6 +71,7 @@ pub fn parse<'s>(source: &'s str, lexed: &Lexed) -> Result<(Ast<'s>, Id), Syntax
         previous_end: 0,
         depth: 0,
         lambdas_refused: false,
+        yield_calls,
         unclosed: std::cell::RefCell::default(),
         first_doc: None,
         ast: Ast::with_capacity(lexed.tokens.len()),

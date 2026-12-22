@@ -75,6 +75,20 @@ fn is_name_start(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')
 }
 
+fn takes_argument(tag: &str) -> bool {
+    matches!(
+        tag,
+        "param" | "throws" | "exception" | "uses" | "provides" | "serialField" | "see"
+    )
+}
+
+fn is_strict(inline: &str) -> bool {
+    matches!(
+        inline,
+        "link" | "linkplain" | "value" | "systemProperty" | "inheritDoc" | "snippet"
+    )
+}
+
 fn is_reserved(name: &str) -> bool {
     matches!(name, "super" | "extends")
 }
@@ -472,8 +486,11 @@ impl<'s> Scanner<'s> {
         if self.peek() == Some('}') {
             return Err(self.end);
         }
-        let name = self.take(|c| !is_blank(c) && !matches!(c, '{' | '}' | '<'));
-        let name = &self.source[name..self.at];
+        let from = self.take(is_name);
+        if !is_strict(&self.source[from..self.at]) {
+            self.take(|c| !is_blank(c) && !matches!(c, '{' | '}' | '<'));
+        }
+        let name = &self.source[from..self.at];
         self.push(Event::Inline, start);
         match name {
             "code" => self.raw(false),
@@ -505,7 +522,14 @@ impl<'s> Scanner<'s> {
                 self.gap()?;
                 self.finish()
             }
-            "inheritDoc" | "docRoot" => self.plain(Some(&['{', '<'])),
+            "inheritDoc" => {
+                self.gap()?;
+                if self.peek() != Some('}') {
+                    self.reference(true)?;
+                    self.gap()?;
+                }
+                self.finish()
+            }
             "snippet" => self.snippet(),
             _ => {
                 self.containers.push(Container::new(true, false));
@@ -577,12 +601,18 @@ impl<'s> Scanner<'s> {
                 Some('}') => return self.finish(),
                 Some('#') => {
                     self.at += 1;
-                    self.take(is_word);
+                    self.gap()?;
+                    if self.take(|c| is_word(c) || c == '-') == self.at {
+                        return Err(self.at);
+                    }
                     self.gap()?;
                     return self.finish();
                 }
                 Some('"') => {
                     let length = self.rest()[1..].find('"').ok_or(self.end)?;
+                    if !self.rest()[1..].starts_with('%') {
+                        self.dropped = Some(self.at);
+                    }
                     self.at += length + 2;
                 }
                 Some(c) if is_word(c) || matches!(c, '%' | '-') => self.step(),
@@ -701,7 +731,11 @@ impl<'s> Scanner<'s> {
                     self.gap()?;
                     return Err(self.at);
                 }
-                '"' if !rest.contains('"') => return Err(self.end),
+                '"' => {
+                    let length = rest.find('"').ok_or(self.end)?;
+                    self.at += length + 1;
+                    self.drop();
+                }
                 c if is_word(c) => self.step(),
                 '#' | '(' | '<' | '}' | '>' | ',' | '?' | '/' => break,
                 c if is_blank(c) => break,
@@ -777,12 +811,17 @@ impl<'s> Scanner<'s> {
         if self.at == self.end {
             return Err(self.end);
         }
-        let name = self.take(|c| !is_blank(c) && !matches!(c, '{' | '}' | '<'));
-        let name = &self.source[name..self.at];
+        let from = self.take(is_name);
+        if !takes_argument(&self.source[from..self.at]) {
+            self.take(|c| !is_blank(c) && !matches!(c, '{' | '}' | '<'));
+        }
+        let name = &self.source[from..self.at];
         self.push(Event::Block, start);
         match name {
             "param" => {
-                self.name_start(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '<'))?;
+                self.name_start(|c| {
+                    c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '<' | '>')
+                })?;
                 if self.peek() == Some('<') {
                     let start = self.take(|c| !is_blank(c));
                     self.push(Event::Argument, start);

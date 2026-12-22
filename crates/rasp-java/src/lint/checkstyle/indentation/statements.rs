@@ -229,15 +229,32 @@ impl Checker<'_, '_> {
         self.nested(inner, &parent, Place::Plain);
     }
 
+    fn starts_with_call(&self, expr: Id) -> bool {
+        let first = match self.file.data(expr) {
+            Data::Binary { left, .. } => *left,
+            Data::InstanceOf { expr, .. } => *expr,
+            Data::Conditional { condition, .. } => *condition,
+            _ => expr,
+        };
+        matches!(
+            self.file.data(first),
+            Data::MethodInvocation { .. } | Data::ArrayAccess { .. } | Data::NewClass { .. }
+        )
+    }
+
     fn operand_lines(&mut self, expr: Id, level: i32) {
         let start = self.start(expr);
-        if self.is_first(start) {
+        if !self.is_first(start) {
+            self.nominal(expr, level);
+        } else if self.starts_with_call(expr) {
+            let operator = mark(self.file, expr);
+            self.at_least(operator, level);
+            self.nominal_after(Some(operator), expr, level + WRAP);
+        } else {
             if !self.is_handled(expr) {
                 self.at_least(start, level);
             }
             self.nominal_after(Some(start), expr, level + WRAP);
-        } else {
-            self.nominal(expr, level);
         }
     }
 

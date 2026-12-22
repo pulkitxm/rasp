@@ -117,7 +117,7 @@ impl Checker<'_, '_> {
             }
         }
         for token in self.first_tokens(start, end) {
-            if !is_skipped(&skip, token.start) {
+            if owner != Some(token.start) && !is_skipped(&skip, token.start) {
                 self.at_least(token.start, level);
             }
         }

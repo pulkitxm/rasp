@@ -4,6 +4,9 @@ mod entities;
 mod html;
 mod inline;
 mod link;
+mod references;
+
+pub use self::references::{Indents, closes_fence, fence_marker, references};
 
 use self::blocks::{BlockKind, BlockParser, Node};
 use super::text::{find_byte, is_space, run_end};

@@ -265,7 +265,9 @@ impl<'s> Parser<'s, '_> {
                 let param = self.inferred_parameter();
                 self.lambda(start, vec![param])
             }
-            Tag::Identifier if self.peek(1) == Tag::LeftParen && self.word("yield") => {
+            Tag::Identifier
+                if !self.yield_calls && self.peek(1) == Tag::LeftParen && self.word("yield") =>
+            {
                 self.fail("a call of a method named 'yield' must be qualified")
             }
             Tag::Identifier => self.ident(),
