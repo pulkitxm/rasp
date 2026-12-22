@@ -288,15 +288,39 @@ impl Reader {
             Ok(()) if self.done() => End::Whole,
             Ok(()) => {
                 let at = self.offset(self.at);
+                if !self.heredocs.is_empty() {
+                    if let Err(fail) = self.leftover_line() {
+                        return self.broken(fail);
+                    }
+                    if self.done() {
+                        return End::Stopped(at);
+                    }
+                }
                 self.leftover();
                 End::Stopped(at)
             }
-            Err(fail) => {
-                self.report(fail);
-                self.forget(0, &UNREAD);
-                End::Broken
-            }
+            Err(fail) => self.broken(fail),
         }
+    }
+
+    fn broken(&mut self, fail: Fail) -> End {
+        self.report(fail);
+        self.forget(0, &UNREAD);
+        End::Broken
+    }
+
+    fn leftover_line(&mut self) -> Res<()> {
+        self.rest_of_line();
+        _ = self.eat("\r");
+        self.at = (self.at + 1).min(self.end_at());
+        let first = self.heredocs.first().map(Heredoc::context);
+        self.heredoc_bodies().map_err(|mut fail| {
+            if let (None, Some((op, outer))) = (fail.inner, first) {
+                fail.inner = Some(op);
+                fail.outer = outer;
+            }
+            fail
+        })
     }
 
     fn forget(&mut self, from: usize, codes: &[u16]) {

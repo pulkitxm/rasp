@@ -217,7 +217,7 @@ impl Reader {
         }
     }
 
-    fn leading_operator(&mut self) {
+    pub(super) fn leading_operator(&mut self) {
         let operator = !self.starts_statement() && matches!(self.peek(), Some('|' | '&'));
         let line = self.slice(0, self.at);
         if operator && line.iter().rev().find(|c| !is_space(**c)) == Some(&'\n') {
@@ -590,8 +590,17 @@ impl Reader {
             if length == 0 {
                 return reader.heredoc(op);
             }
+            let copies = reader.sees(">&") || reader.sees("<&");
             reader.at += length;
             _ = reader.space();
+            let digits = if copies {
+                reader.eat_while(|c| c.is_ascii_digit())
+            } else {
+                0
+            };
+            if copies && (reader.eat("-") || digits > 0) {
+                return Ok(());
+            }
             if reader.comment() {
                 return Err(reader.fail());
             }
@@ -660,6 +669,7 @@ impl Reader {
             return false;
         }
         _ = self.eat_while(is_space);
+        _ = self.comment();
         if self.eat(")") {
             return true;
         }

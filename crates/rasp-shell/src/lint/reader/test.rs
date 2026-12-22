@@ -218,9 +218,6 @@ impl Reader {
         if spaced && COMMANDS.contains(&word.as_str()) {
             self.note_at(1014, self.at);
         }
-        if self.peek() == Some('[') {
-            self.note_at(1026, self.at);
-        }
     }
 
     fn test_space(&mut self, double: bool) -> Res<bool> {
@@ -287,6 +284,9 @@ impl Reader {
     }
 
     fn primary(&mut self, double: bool) -> Res<()> {
+        if self.peek() == Some('[') {
+            self.note_at(1026, self.at);
+        }
         let escaped = self.sees("\\(");
         if escaped || self.peek() == Some('(') {
             return self.parentheses(double, escaped);
@@ -326,7 +326,7 @@ impl Reader {
         let plain = chars
             .iter()
             .rev()
-            .take_while(|c| !"$\"'`}{*!?@+".contains(**c))
+            .take_while(|c| !"$\"'`)}{*!?@+".contains(**c))
             .count();
         let tail = word.stop - plain;
         let expansion = plain < chars.len() && self.char_at(tail - 1) == Some('$');
@@ -454,7 +454,13 @@ impl Reader {
             self.note_at(1035, after);
         }
         if regex {
-            return self.regex();
+            if self
+                .peek()
+                .is_none_or(|c| ends_word(c) && !matches!(c, '(' | '|'))
+            {
+                return Err(self.fail_at(self.at));
+            }
+            return self.within(self.at, Self::regex);
         }
         if self.peek() == Some('(') && double {
             self.note_at(1027, op);
@@ -534,7 +540,7 @@ impl Reader {
                     self.at += 1;
                     return Ok(());
                 }
-                '(' => self.regex_group()?,
+                '(' => self.deeper(Self::regex_group)?,
                 '\'' | '"' | '$' | '`' => {
                     _ = self.part(c)?;
                 }
@@ -568,6 +574,9 @@ impl Reader {
             closes = bracket;
         }
         if self.at == start {
+            if self.peek() == Some('(') {
+                self.note_at(1036, self.at);
+            }
             return Err(self.fail());
         }
         if self.peek() == Some('(') {

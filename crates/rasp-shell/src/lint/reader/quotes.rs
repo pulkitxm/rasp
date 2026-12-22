@@ -83,32 +83,34 @@ impl Reader {
 
     pub(super) fn double_quotes(&mut self) -> Res<()> {
         let start = self.at;
-        self.within(start, |reader| {
-            reader.at += 1;
-            let mut broken = false;
-            while let Some(c) = reader.peek() {
-                match c {
-                    '"' => {
-                        reader.dollar_at_end(start);
-                        reader.reopened(start, reader.at, broken, &['"', '$']);
-                        reader.at += 1;
-                        return Ok(());
+        self.within(start, |reader| reader.quoted_text(start))
+    }
+
+    pub(super) fn quoted_text(&mut self, start: usize) -> Res<()> {
+        self.at += 1;
+        let mut broken = false;
+        while let Some(c) = self.peek() {
+            match c {
+                '"' => {
+                    self.dollar_at_end(start);
+                    self.reopened(start, self.at, broken, &['"', '$']);
+                    self.at += 1;
+                    return Ok(());
+                }
+                '\\' => self.at += 2,
+                '$' => self.dollar(true)?,
+                '`' => self.backquotes(true)?,
+                _ => {
+                    broken |= c == '\n';
+                    if QUOTES_DOUBLE.contains(&c) {
+                        self.note_at(1111, self.at);
                     }
-                    '\\' => reader.at += 2,
-                    '$' => reader.dollar(true)?,
-                    '`' => reader.backquotes(true)?,
-                    _ => {
-                        broken |= c == '\n';
-                        if QUOTES_DOUBLE.contains(&c) {
-                            reader.note_at(1111, reader.at);
-                        }
-                        reader.at += 1;
-                    }
+                    self.at += 1;
                 }
             }
-            reader.at = reader.end_at();
-            Err(reader.fail())
-        })
+        }
+        self.at = self.end_at();
+        Err(self.fail())
     }
 
     pub(super) fn backquotes(&mut self, quoted: bool) -> Res<()> {

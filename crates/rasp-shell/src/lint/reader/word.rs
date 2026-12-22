@@ -80,7 +80,7 @@ impl Reader {
         if c == '\n' {
             return;
         }
-        if c == ' ' && self.peek().is_none_or(|next| next == '\n') {
+        if c == ' ' && self.peek().is_none_or(|next| matches!(next, '\n' | '\r')) {
             self.note_at(1101, start);
         } else if LETTERS.contains(c) {
             self.note_at(1012, start);
@@ -214,7 +214,7 @@ impl Reader {
             '"' if !quoted => {
                 self.at += 1;
                 let notes = self.notes.len();
-                self.double_quotes()?;
+                self.quoted_text(self.at)?;
                 self.forget(notes, &[1078, 1079]);
                 Ok(())
             }

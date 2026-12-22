@@ -230,7 +230,10 @@ fn places(tree: &Tree<'_>, found: Vec<Raw>) -> Vec<Finding> {
             place(raw, start, stop)
         })
         .collect();
-    found.sort_by_key(|found| (found.line, found.column, found.code));
+    found.sort_by_key(|found| {
+        let start = (found.line, found.column, found.severity, found.code);
+        (start, found.end_line, found.end_column)
+    });
     found.dedup();
     found
 }

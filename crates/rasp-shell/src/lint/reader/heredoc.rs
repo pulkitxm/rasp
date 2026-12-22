@@ -65,6 +65,12 @@ fn contains_any_case(text: &[char], token: &[char]) -> bool {
         })
 }
 
+impl Heredoc {
+    pub(super) const fn context(&self) -> (usize, Option<usize>) {
+        (self.op, self.outer)
+    }
+}
+
 impl Reader {
     pub(super) fn heredoc(&mut self, op: usize) -> Res<()> {
         self.at += 2;

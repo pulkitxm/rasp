@@ -123,7 +123,7 @@ impl Reader {
             return Ok(());
         }
         self.note_at(1056, self.at);
-        Err(self.stuck())
+        Err(self.stuck_near(&["esac"]))
     }
 
     pub(super) fn subshell(&mut self) -> Res<()> {
@@ -134,7 +134,7 @@ impl Reader {
         if self.eat(")") {
             Ok(())
         } else {
-            Err(self.stuck())
+            Err(self.stuck_near(&["esac"]))
         }
     }
 
@@ -172,7 +172,7 @@ impl Reader {
         }
         self.note_at(1046, start);
         self.note_at(1047, self.at);
-        Err(self.stuck())
+        Err(self.stuck_near(&["elif", "else", "fi", "esac"]))
     }
 
     fn branch(&mut self, start: usize, first: bool) -> Res<()> {
@@ -238,7 +238,6 @@ impl Reader {
             return Err(match (width, done) {
                 (5, _) => self.stuck_near(&["do", "done", "esac"]),
                 (_, true) => self.fail_at(start + 2),
-                _ if matches!(self.peek(), Some('<' | '>')) => self.fail(),
                 _ => self.fail_at(start + self.tried(&["do", "done"])),
             });
         }
@@ -259,7 +258,7 @@ impl Reader {
         }
         self.note(1061, start, start + 2);
         self.note_at(1062, self.at);
-        Err(self.stuck())
+        Err(self.stuck_near(&["do", "done", "esac"]))
     }
 
     fn for_clause(&mut self, head: usize) -> Res<()> {
@@ -281,6 +280,7 @@ impl Reader {
         if !self.eat("((") {
             self.at += 1;
             self.note_at(1137, self.at);
+            _ = self.space();
             return Err(self.fail());
         }
         for last in [false, false, true] {
@@ -314,7 +314,7 @@ impl Reader {
     fn select_clause(&mut self, head: usize) -> Res<()> {
         _ = self.space();
         if self.comment() || !self.peek().is_some_and(is_name_start) {
-            return Err(self.fail());
+            return Err(self.fail_at(self.at));
         }
         _ = self.eat_while(is_name);
         let named = self.at;
@@ -344,7 +344,7 @@ impl Reader {
             self.at += 1;
         }
         if !self.peek().is_some_and(is_name_start) {
-            return Err(self.fail());
+            return Err(self.fail_at(self.at));
         }
         _ = self.eat_while(is_name);
         self.all_space()?;
@@ -390,6 +390,9 @@ impl Reader {
             if self.checked_word()?.is_empty() {
                 if self.peek() == Some('(') {
                     self.note_at(1036, start);
+                } else if matches!(self.peek(), Some('<' | '>')) {
+                    self.note_at(1058, start);
+                    return Err(self.fail());
                 }
                 return Ok(());
             }
@@ -426,6 +429,7 @@ impl Reader {
         }
         loop {
             self.all_space()?;
+            self.leading_operator();
             if self.keyword("esac") {
                 return Ok(());
             }
@@ -472,6 +476,7 @@ impl Reader {
             return Err(self.fail());
         }
         self.all_space()?;
+        self.leading_operator();
         let filled = self.sees_directive() || self.starts_statement();
         if filled {
             self.list()?;
@@ -485,9 +490,9 @@ impl Reader {
         }
         if self.peek() == Some(')') && filled {
             self.note_at(1074, self.at);
-            return Err(self.fail());
+            return Err(self.stuck());
         }
-        Err(self.stuck())
+        Err(self.stuck_near(&["esac"]))
     }
 
     fn function_clause(&mut self) -> Res<bool> {
