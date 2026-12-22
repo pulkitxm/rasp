@@ -1,13 +1,18 @@
 use std::path::Path;
+use std::str::FromStr as _;
+use std::sync::{Arc, Mutex, PoisonError};
 
-use anyhow::{Result, anyhow};
-use sqruff_lib::core::config::{FluffConfig, Value};
+use anyhow::{Result, anyhow, bail};
+use hashbrown::HashMap;
+use sqruff_lib::core::config::{ConfigLoader, FluffConfig, Value};
 use sqruff_lib::core::linter::core::Linter;
+use sqruff_lib::core::linter::linted_file::LintedFile;
+use sqruff_lib_core::dialects::init::DialectKind;
 
 use super::guard::{self, Allowed, Difference};
 use super::rules;
 
-pub(super) const BYTE_ORDER_MARK: char = '\u{feff}';
+const BYTE_ORDER_MARK: char = '\u{feff}';
 
 pub(super) enum Fixed {
     Text(String),
@@ -26,7 +31,7 @@ fn only_moves_text(code: &str) -> bool {
     code.starts_with("LT") || matches!(code, "CP01" | "CP04" | "JJ01")
 }
 
-pub(super) fn with_rules(config: &FluffConfig, parse_errors: bool) -> Result<Linter> {
+fn with_rules(config: &FluffConfig, parse_errors: bool) -> Result<Linter> {
     let linter = Linter::new(config.clone(), None, None, parse_errors).map_err(|e| anyhow!(e))?;
     linter
         .set_ruleset(&rules::RULES)
@@ -43,14 +48,79 @@ fn codes(linter: &Linter) -> Result<Vec<&'static str>> {
         .collect())
 }
 
+pub(super) type Settings = HashMap<String, Value>;
+
+pub(super) fn settings(path: &Path) -> Result<Settings> {
+    let settings = ConfigLoader
+        .try_load_config_up_to_path(path, None, false)
+        .map_err(|error| anyhow!("{}", error.value))?;
+    if let Some(Value::String(dialect)) = core(&settings, "dialect")
+        && DialectKind::from_str(dialect).is_err()
+    {
+        bail!("the config of sqruff names the unknown dialect {dialect:?}");
+    }
+    Ok(settings)
+}
+
+pub(super) fn core<'a>(settings: &'a Settings, key: &str) -> Option<&'a Value> {
+    settings.get("core")?.as_map()?.get(key)
+}
+
+fn has_inline_config(text: &str) -> bool {
+    ["-- sqlfluff:", "-- sqruff:"]
+        .iter()
+        .any(|start| memchr::memmem::find(text.as_bytes(), start.as_bytes()).is_some())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Use {
+    Format,
+    Fix,
+    Lint,
+}
+
+struct Known {
+    settings: Settings,
+    used_for: Use,
+    setup: Arc<Setup>,
+}
+
+static KNOWN: Mutex<Vec<Known>> = Mutex::new(Vec::new());
+const MOST_KNOWN: usize = 64;
+
 impl Setup {
-    pub(super) fn new(mut config: FluffConfig, text: &str, only_layout: bool) -> Result<Self> {
-        config
-            .process_raw_file_for_config(text)
-            .map_err(|error| anyhow!("{}", error.value))?;
-        let mut linter = with_rules(&config, true)?;
+    pub(super) fn of(settings: Settings, text: &str, used_for: Use) -> Result<Arc<Self>> {
+        if has_inline_config(text) {
+            let mut config = FluffConfig::new(settings, None, None);
+            config
+                .process_raw_file_for_config(text)
+                .map_err(|error| anyhow!("{}", error.value))?;
+            return Self::new(config, used_for).map(Arc::new);
+        }
+        let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(found) = known
+            .iter()
+            .find(|known| known.used_for == used_for && known.settings == settings)
+        {
+            return Ok(Arc::clone(&found.setup));
+        }
+        let config = FluffConfig::new(settings.clone(), None, None);
+        let setup = Arc::new(Self::new(config, used_for)?);
+        if known.len() >= MOST_KNOWN {
+            known.clear();
+        }
+        known.push(Known {
+            settings,
+            used_for,
+            setup: Arc::clone(&setup),
+        });
+        Ok(setup)
+    }
+
+    fn new(mut config: FluffConfig, used_for: Use) -> Result<Self> {
+        let mut linter = with_rules(&config, used_for != Use::Lint)?;
         let mut codes = codes(&linter)?;
-        if only_layout {
+        if used_for == Use::Format {
             codes.retain(|code| only_moves_text(code));
             let allowed = codes
                 .iter()
@@ -66,6 +136,13 @@ impl Setup {
             linter,
             config,
         })
+    }
+
+    pub(super) fn lint(&self, path: &Path, source: &str) -> Result<LintedFile> {
+        let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
+        self.linter
+            .lint_string(text, Some(path.to_string_lossy().into_owned()), false)
+            .map_err(|error| anyhow!("{}", error.value))
     }
 
     pub(super) fn fix(&self, path: &Path, source: &str) -> Result<Fixed> {

@@ -46,6 +46,12 @@ fn record(code: &str, dialect: DialectKind, results: &[LintResult]) {
         else {
             return;
         };
+        if code == "CV01" {
+            for operator in results.iter().flat_map(|_| ["<>", "!="]) {
+                recording.changes.remove(dialect, operator);
+                recording.changes.add(dialect, operator);
+            }
+        }
         for fix in results.iter().flat_map(|result| &result.fixes) {
             let (removed, edit) = match fix {
                 LintFix::Delete { anchor } => (Some(anchor), None),

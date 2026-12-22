@@ -2,12 +2,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, anyhow};
-use sqruff_lib::core::config::FluffConfig;
-use sqruff_lib::core::linter::core::Linter;
 use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_with_options};
 use sqruff_lib::ignore::IgnoreFile;
 
-use self::fixed::{Fixed, Setup};
+use self::fixed::{Fixed, Setup, Use, settings};
 use self::limits::Limits;
 use super::lint_cache::Linted;
 use super::{FileFailure, Found};
@@ -31,20 +29,11 @@ fn quiet() {
     }
 }
 
-fn config(root: &Path) -> Result<FluffConfig> {
-    FluffConfig::from_path(root, None, false, None).map_err(|error| anyhow!("{}", error.value))
-}
-
-fn config_of(base: &FluffConfig, file: &Path) -> Result<FluffConfig> {
-    base.make_child_from_path(file)
-        .map_err(|error| anyhow!("{}", error.value))
-}
-
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     quiet();
-    let config = config_of(&config(&std::env::current_dir()?)?, path)?;
-    Limits::new(&config)?.require(text)?;
-    match Setup::new(config, text, true)?.fix(path, text)? {
+    let settings = settings(path)?;
+    Limits::new(&settings)?.require(text)?;
+    match Setup::of(settings, text, Use::Format)?.fix(path, text)? {
         Fixed::Text(fixed) => Ok(fixed),
         Fixed::Unparsed(reason) => Err(Left(reason).into()),
         Fixed::Refused(difference) => Err(refused(&difference)),
@@ -66,9 +55,6 @@ pub(crate) fn in_scope(
 fn within_limits(root: &Path, files: Vec<PathBuf>, stdin: Option<&str>) -> Result<Vec<PathBuf>> {
     let ignore = IgnoreFile::new_from_root(root)
         .map_err(|error| anyhow!("cannot read .sqruffignore: {error}"))?;
-    let Ok(config) = config(root) else {
-        return Ok(files);
-    };
     let mut limits: HashMap<Option<PathBuf>, Option<Limits>> = HashMap::new();
     let mut readable = HashSet::new();
     let mut kept = Vec::with_capacity(files.len());
@@ -85,8 +71,8 @@ fn within_limits(root: &Path, files: Vec<PathBuf>, stdin: Option<&str>) -> Resul
         let limits = match limits.get(&parent) {
             Some(limits) => *limits,
             None => {
-                let found = match config_of(&config, &file) {
-                    Ok(config) => Some(Limits::new(&config)?),
+                let found = match settings(&file) {
+                    Ok(settings) => Some(Limits::new(&settings)?),
                     Err(_) => None,
                 };
                 _ = limits.insert(parent, found);
@@ -140,23 +126,22 @@ fn ignored(root: &Path, ignore: &IgnoreFile, file: &Path) -> bool {
     paths_from_path_with_options(file.to_path_buf(), options).is_empty()
 }
 
-pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
-    crate::fmt::on_large_stack(|| fix_files(root, files))?
+pub(crate) fn fix(_: &Path, files: &[PathBuf]) -> Result<usize> {
+    crate::fmt::on_large_stack(|| fix_files(files))?
 }
 
-fn fix_files(root: &Path, files: &[PathBuf]) -> Result<usize> {
+fn fix_files(files: &[PathBuf]) -> Result<usize> {
     quiet();
-    let base = config(root)?;
     let mut fixed = 0;
     for file in files {
         let Ok(text) = std::fs::read_to_string(file) else {
             continue;
         };
-        let config = config_of(&base, file)?;
-        if Limits::new(&config)?.require(&text).is_err() {
+        let settings = settings(file)?;
+        if Limits::new(&settings)?.require(&text).is_err() {
             continue;
         }
-        let updated = match Setup::new(config, &text, false)?.fix(file, &text)? {
+        let updated = match Setup::of(settings, &text, Use::Fix)?.fix(file, &text)? {
             Fixed::Text(updated) => updated,
             Fixed::Unparsed(reason) => {
                 crate::skipped::report(file, &format!("it {reason}"));
@@ -181,12 +166,10 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
 
 fn lint_files(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     quiet();
-    let config = config(root)?;
-    let linter = fixed::with_rules(&config, false)?;
     let mut linted = Linted::default();
     for file in files {
         let path = crate::engine::relative(root, file);
-        match lint_file(&linter, &config, file, &path) {
+        match lint_file(file, &path) {
             Ok(found) => linted.found.extend(found),
             Err(error) => linted.failed.push(FileFailure {
                 tool: "sqruff",
@@ -198,15 +181,11 @@ fn lint_files(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     Ok(linted)
 }
 
-fn lint_file(linter: &Linter, config: &FluffConfig, file: &Path, rel: &str) -> Result<Vec<Found>> {
-    let source = std::fs::read_to_string(file)?;
-    Limits::new(&config_of(config, file)?)?.require(&source)?;
-    let text = source
-        .strip_prefix(fixed::BYTE_ORDER_MARK)
-        .unwrap_or(&source);
-    let linted = linter
-        .lint_string(text, Some(file.to_string_lossy().into_owned()), false)
-        .map_err(|error| anyhow!("{}", error.value))?;
+fn lint_file(file: &Path, rel: &str) -> Result<Vec<Found>> {
+    let text = std::fs::read_to_string(file)?;
+    let settings = settings(file)?;
+    Limits::new(&settings)?.require(&text)?;
+    let linted = Setup::of(settings, &text, Use::Lint)?.lint(file, &text)?;
     Ok(linted
         .violations()
         .iter()

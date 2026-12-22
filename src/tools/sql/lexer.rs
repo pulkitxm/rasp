@@ -131,6 +131,16 @@ const PREFIXES: &[&str] = &[
     "e", "n", "b", "x", "r", "br", "rb", "u&", "q", "nq", "_utf8",
 ];
 
+const NESTED_TYPES: &[&str] = &[
+    "array",
+    "map",
+    "row",
+    "struct",
+    "table",
+    "uniontype",
+    "nullable",
+];
+
 const LINE_COMMANDS: &[&str] = &[
     "accept", "break", "btitle", "clear", "col", "column", "connect", "conn", "def", "define",
     "host", "pause", "prompt", "rem", "remark", "set", "show", "spool", "start", "ttitle",
@@ -147,6 +157,8 @@ pub(super) struct Lexer<'a> {
     head: Head,
     previous: Previous,
     spaced: bool,
+    angles: usize,
+    typed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -207,6 +219,8 @@ impl<'a> Lexer<'a> {
             head: Head::None,
             previous: Previous::Start,
             spaced: false,
+            angles: 0,
+            typed: false,
         }
     }
 
@@ -839,11 +853,23 @@ impl<'a> Iterator for Lexer<'a> {
                 let end = self.word_end(end);
                 self.token(Kind::Word, end)
             }
+            b'<' if self.typed && !self.syntax.postgres() => {
+                self.angles += 1;
+                self.token(Kind::Symbol, at + 1)
+            }
+            b'>' if self.angles > 0 => {
+                self.angles -= 1;
+                self.token(Kind::Symbol, at + 1)
+            }
             _ => {
                 let end = self.operator_end();
                 self.token(Kind::Symbol, end)
             }
         };
+        self.typed = token.kind == Kind::Word
+            && NESTED_TYPES
+                .iter()
+                .any(|name| token.text.eq_ignore_ascii_case(name));
         self.previous = match (token.kind, token.text) {
             (Kind::Symbol, ")" | "]" | "}") => {
                 self.depth = self.depth.saturating_sub(1);
@@ -857,6 +883,7 @@ impl<'a> Iterator for Lexer<'a> {
             (Kind::Symbol, ";") => {
                 self.opening = true;
                 self.depth = 0;
+                self.angles = 0;
                 Previous::Start
             }
             (Kind::Symbol, _) => Previous::Other,

@@ -125,11 +125,15 @@ fn operator_names_of_postgres_are_kept() {
 #[test]
 fn a_file_that_cannot_be_parsed_is_named() {
     let broken = "SELECT  a   FROM {{ ref('x') }};\n";
-    let dir = project(&[("broken.sql", broken), ("good.sql", "SELECT  a   FROM t;\n")]);
+    let dir = project(&[
+        ("broken.sql", broken),
+        ("good.sql", "SELECT  a   FROM t;\n"),
+    ]);
     for _ in 0..2 {
         let output = rasp(dir.path(), &["fmt", "."]);
         assert!(output.status.success(), "{}", stderr(&output));
-        let message = "broken.sql could not be parsed as ansi SQL at line 1, so it was left unformatted";
+        let message =
+            "broken.sql could not be parsed as ansi SQL at line 1, so it was left unformatted";
         assert!(stderr(&output).contains(message), "{}", stderr(&output));
         assert!(!stderr(&output).contains("good.sql"));
     }
@@ -154,7 +158,11 @@ fn a_byte_order_mark_is_kept_and_the_file_is_formatted() {
 
 #[test]
 fn a_fix_in_a_file_with_windows_line_endings_changes_nothing_else() {
-    for result in formatted("ansi", "", "SELECT  'a\r\nb'   FROM t;\r\nSELECT b\r\nFROM t;\r\n") {
+    for result in formatted(
+        "ansi",
+        "",
+        "SELECT  'a\r\nb'   FROM t;\r\nSELECT b\r\nFROM t;\r\n",
+    ) {
         assert_eq!(result, "SELECT 'a\r\nb' FROM t;\r\nSELECT b\r\nFROM t;\r\n");
     }
     for result in formatted("ansi", "", "SELECT a,b FROM t\r\n") {
@@ -173,7 +181,11 @@ fn a_sqlfluffignore_that_cannot_be_read_stops_the_run() {
     for args in [&["fmt", "."][..], &["lint", "--fix", "."]] {
         let output = rasp(dir.path(), args);
         assert_eq!(output.status.code(), Some(2), "{output:?}");
-        assert!(stderr(&output).contains("db/.sqlfluffignore"), "{}", stderr(&output));
+        assert!(
+            stderr(&output).contains("db/.sqlfluffignore"),
+            "{}",
+            stderr(&output)
+        );
         assert_eq!(read(dir.path(), "db/old/a.sql"), messy);
     }
 }
@@ -188,11 +200,18 @@ fn the_size_limit_on_stdin_is_that_of_the_text() {
         ("small.sql", small),
     ]);
     let output = with_stdin(dir.path(), &["fmt", "--stdin-filepath", "large.sql"], small);
-    assert_eq!(String::from_utf8_lossy(&output.stdout), "SELECT a FROM t;\n");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "SELECT a FROM t;\n"
+    );
     for name in ["small.sql", "new.sql"] {
         let output = with_stdin(dir.path(), &["fmt", "--stdin-filepath", name], &large);
         assert_eq!(String::from_utf8_lossy(&output.stdout), large);
-        assert!(stderr(&output).contains("21020 bytes is over"), "{}", stderr(&output));
+        assert!(
+            stderr(&output).contains("21020 bytes is over"),
+            "{}",
+            stderr(&output)
+        );
     }
 }
 
@@ -222,7 +241,14 @@ fn large_file_skip_fail_fails_the_run() {
     for args in [&["fmt", "."][..], &["fmt", "--check", "."], &["lint", "."]] {
         let output = rasp(dir.path(), args);
         assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
-        let shown = format!("{}{}", String::from_utf8_lossy(&output.stdout), stderr(&output));
-        assert!(shown.contains("17 bytes is over the large_file_skip_byte_limit of 5"), "{shown}");
+        let shown = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            stderr(&output)
+        );
+        assert!(
+            shown.contains("17 bytes is over the large_file_skip_byte_limit of 5"),
+            "{shown}"
+        );
     }
 }

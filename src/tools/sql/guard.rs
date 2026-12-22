@@ -100,35 +100,65 @@ pub(super) fn compare(before: &str, after: &str, allowed: &Allowed<'_>) -> Resul
     if !before.contains('\\') {
         readings.truncate(1);
     }
-    if readings.len() > 1 {
-        let whole = |syntax: &Syntax| Lexer::new(before, *syntax).all(|token| token.complete);
-        let complete: Vec<_> = readings.iter().copied().filter(whole).collect();
-        if complete.is_empty() {
-            readings.truncate(1);
-        } else {
-            readings = complete;
-        }
-    }
-    readings
-        .into_iter()
-        .try_for_each(|syntax| compare_reading(before, after, syntax, allowed, &keywords))
+    let whole = |syntax: &Syntax| Lexer::new(before, *syntax).all(|token| token.complete);
+    let syntax = match readings.as_slice() {
+        [first, second] if !whole(first) && whole(second) => second,
+        [first, ..] => first,
+        [] => return Ok(()),
+    };
+    compare_reading(before, after, *syntax, allowed, &keywords)
 }
+
+const KEYWORD_SETS: &[&str] = &[
+    "reserved_keywords",
+    "unreserved_keywords",
+    "future_reserved_keywords",
+    "datetime_units",
+    "extended_datetime_units",
+    "date_part_function_name",
+    "bare_functions",
+];
+
+const KEYWORDS: &[&str] = &[
+    "TRUE",
+    "FALSE",
+    "NULL",
+    "UNKNOWN",
+    "MERGE",
+    "USING",
+    "OUTPUT",
+    "RETURN",
+    "RETURNS",
+    "MODIFY",
+    "VALUE",
+    "WINDOW",
+    "WITHIN",
+    "PARTITION",
+    "MONTH",
+    "YEAR",
+    "DAY",
+    "WEEK",
+    "HOUR",
+    "MINUTE",
+    "MINUTES",
+    "SECOND",
+    "MILLENNIUM",
+    "WK",
+    "RUN",
+];
+
+const SEQUENCE_KEYWORDS: &[&str] = &["nextval", "currval"];
 
 struct Keywords(Vec<HashSet<&'static str>>);
 
 impl Keywords {
     fn new(dialect: &Dialect) -> Self {
-        Self(
-            ["reserved_keywords", "unreserved_keywords"]
-                .into_iter()
-                .map(|name| dialect.sets(name))
-                .collect(),
-        )
+        Self(KEYWORD_SETS.iter().map(|name| dialect.sets(name)).collect())
     }
 
     fn contain(&self, word: &str) -> bool {
         let word = word.to_uppercase();
-        self.0.iter().any(|set| set.contains(word.as_str()))
+        self.0.iter().any(|set| set.contains(word.as_str())) || KEYWORDS.contains(&word.as_str())
     }
 }
 
@@ -287,7 +317,24 @@ fn same_token(
     match left.kind {
         Kind::Word => {
             left.text.to_lowercase() == right.text.to_lowercase()
-                && (allowed.any_case || (!left.member && keywords.contain(left.text)))
+                && (allowed.any_case
+                    || if left.member {
+                        SEQUENCE_KEYWORDS
+                            .iter()
+                            .any(|name| left.text.eq_ignore_ascii_case(name))
+                    } else {
+                        keywords.contain(left.text)
+                    })
+        }
+        Kind::Raw => {
+            let word = left.text.split_whitespace().next().unwrap_or("");
+            word.eq_ignore_ascii_case("go") && left.text.eq_ignore_ascii_case(right.text)
+        }
+        Kind::Quoted if left.text.starts_with(':') => {
+            [":new", ":old"]
+                .iter()
+                .any(|name| left.text.eq_ignore_ascii_case(name))
+                && left.text.eq_ignore_ascii_case(right.text)
         }
         Kind::Quoted => ["{{", "{%", "{#"].iter().any(|open| {
             left.text.contains(open)
@@ -358,3 +405,6 @@ fn same_comments(
     after.clear();
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

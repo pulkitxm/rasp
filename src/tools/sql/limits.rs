@@ -1,7 +1,9 @@
 use std::path::Path;
 
 use anyhow::{Result, anyhow, bail};
-use sqruff_lib::core::config::{FluffConfig, Value};
+use sqruff_lib::core::config::Value;
+
+use super::fixed::{Settings, core};
 
 const BYTE_LIMIT: &str = "large_file_skip_byte_limit";
 const CHAR_LIMIT: &str = "large_file_skip_char_limit";
@@ -14,11 +16,11 @@ pub(super) struct Limits {
 }
 
 impl Limits {
-    pub(super) fn new(config: &FluffConfig) -> Result<Self> {
+    pub(super) fn new(settings: &Settings) -> Result<Self> {
         Ok(Self {
-            bytes: limit(config, BYTE_LIMIT)?,
-            chars: limit(config, CHAR_LIMIT)?,
-            fail: config.get("large_file_skip_fail", "core").to_bool(),
+            bytes: limit(settings, BYTE_LIMIT)?,
+            chars: limit(settings, CHAR_LIMIT)?,
+            fail: core(settings, "large_file_skip_fail").is_some_and(Value::to_bool),
         })
     }
 
@@ -56,11 +58,10 @@ fn over(size: usize, unit: &str, key: &str, limit: Option<i128>) -> Option<Strin
         .map(|limit| format!("{size} {unit} is over the {key} of {limit}"))
 }
 
-fn limit(config: &FluffConfig, key: &str) -> Result<Option<i128>> {
-    let value = config.get(key, "core");
-    if !value.to_bool() {
+fn limit(settings: &Settings, key: &str) -> Result<Option<i128>> {
+    let Some(value) = core(settings, key).filter(|value| value.to_bool()) else {
         return Ok(None);
-    }
+    };
     let shown = match value {
         Value::Int(limit) => return Ok(Some(i128::from(*limit))),
         Value::Bool(limit) => return Ok(Some(i128::from(*limit))),

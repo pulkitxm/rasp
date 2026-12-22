@@ -387,7 +387,33 @@ a column with an alias, an unknown word and a command without its argument.
 rasp neither reports nor fixes a space where the fix would join two words, take
 a word apart from the number or the quote it belongs to, or change such an `@`
 or two operator characters. The same goes for everything inside the `SET`
-statements of Spark and Databricks and the script bodies of Exasol.
+statements of Spark, Databricks, Hive and Impala, the script bodies of Exasol
+and the operator names of Postgres, as in `OPERATOR(public.<%)`.
+
+## SQL: a fix that would change the code is not written
+
+sqruff 0.44.0 writes the result of its fixes without comparing it with the
+source, and some fixes lose code. With `rules = all` it turns
+
+```sql
+SELECT -- first
+    a
+FROM t;
+```
+
+into a query without its column:
+
+```sql
+SELECT -- first a
+FROM t;
+```
+
+rasp keeps such a column on its own line. It also reads every SQL file before
+and after a fix with a reader of its own. When a word, a string, an operator or
+a comment is lost, added or changed without a rule that is meant to do so, the
+file stays as it was and rasp names it with the line. sqruff also turns
+all line breaks of a file with Windows line endings into `\n`, those inside
+strings too; rasp changes only the parts that a rule fixed.
 
 ## ClickHouse engines and types keep their case
 
