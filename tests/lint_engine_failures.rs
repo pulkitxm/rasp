@@ -123,6 +123,59 @@ fn go_vet_findings_survive_download_lines_on_stderr() {
 }
 
 #[test]
+fn go_compile_errors_are_findings_next_to_those_of_other_packages() {
+    let (_dir, root, _) = go_project();
+    let compile = r#"if [ "$1" = vet ]; then
+  echo '# example.com/app/api [example.com/app/api.test]' >&2
+  echo 'vet: api/a.go:3:23: undefined: missing' >&2
+  echo '# example.com/app/db' >&2
+  echo 'db/b.go:4:1: missing return' >&2
+  echo 'db/b.go:4:1: missing return' >&2
+fi
+"#;
+    let alone = script(&root, "alone-go", &format!("{compile}[ \"$1\" = mod ]\n"));
+    let both = script(&root, "both-go", &format!("{compile}{VET}"));
+    let clean = script(
+        &root,
+        "clean-go",
+        &format!("[ \"$1\" = vet ] && echo '{{}}'\n{compile}[ \"$1\" = mod ]\n"),
+    );
+    for (go, printf) in [(alone, false), (both, true), (clean, false)] {
+        let (code, stdout, stderr) = lint(
+            &root,
+            &["--output-format", "json", "."],
+            &[("RASP_GO", &go)],
+        );
+        assert_eq!(code, Some(1), "{stdout}{stderr}");
+        let report: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(report["summary"]["complete"], true, "{stdout}{stderr}");
+        let found: Vec<String> = report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|d| d["rule"] == "govet/compile")
+            .map(|d| {
+                format!(
+                    "{}:{}:{} {}",
+                    d["path"].as_str().unwrap(),
+                    d["line"],
+                    d["column"],
+                    d["message"].as_str().unwrap()
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                "api/a.go:3:23 undefined: missing",
+                "db/b.go:4:1 missing return"
+            ]
+        );
+        assert_eq!(stdout.contains("govet/printf"), printf, "{stdout}");
+    }
+}
+
+#[test]
 fn go_runs_offline_unless_online_is_passed() {
     let (_dir, root, go) = go_project();
     let seen = root.join("go-env.txt");

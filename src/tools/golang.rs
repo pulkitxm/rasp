@@ -81,28 +81,74 @@ fn go_command(go: &Path, module: &Path, online: bool) -> Command {
     command
 }
 
-fn vet_json(stdout: &str, stderr: &str) -> (String, Vec<String>) {
-    let mut json = String::new();
-    let mut other = Vec::new();
+#[derive(Default)]
+struct VetOutput {
+    json: String,
+    compile: Vec<String>,
+    other: Vec<String>,
+}
+
+fn vet_output(stdout: &str, stderr: &str) -> VetOutput {
+    let mut output = VetOutput::default();
     let mut inside = false;
-    for line in stdout.lines().chain(stderr.lines()) {
+    let mut package = false;
+    for line in stdout
+        .lines()
+        .chain(stderr.lines())
+        .filter(|line| *line != "{}")
+    {
         if !inside && line.starts_with('{') {
             inside = true;
+            package = false;
         }
         if inside {
-            json.push_str(line);
-            json.push('\n');
+            output.json.push_str(line);
+            output.json.push('\n');
             if line.starts_with('}') {
                 inside = false;
             }
-        } else if !line.starts_with('#')
-            && !line.starts_with("go: downloading ")
-            && !line.trim().is_empty()
-        {
-            other.push(line.to_owned());
+        } else if line.starts_with('#') {
+            package = true;
+        } else if !line.starts_with("go: downloading ") && !line.trim().is_empty() {
+            if package {
+                output.compile.push(line.to_owned());
+            }
+            output.other.push(line.to_owned());
         }
     }
-    (json, other)
+    output
+}
+
+fn compile_errors(root: &Path, module: &Path, lines: &[String]) -> Vec<Found> {
+    let mut found: Vec<Found> = Vec::new();
+    for line in lines {
+        let error = line.strip_prefix("vet: ").unwrap_or(line);
+        let Some((path, line, column, message)) =
+            error.split_once(": ").and_then(|(posn, message)| {
+                let (path, line, column) = position(root, module, posn)?;
+                Some((path, line, column, message))
+            })
+        else {
+            continue;
+        };
+        let known = found.iter().any(|f| {
+            f.path == path && (f.line, f.column) == (line, column) && f.message == message
+        });
+        if !known {
+            found.push(Found {
+                rule: "govet/compile".to_owned(),
+                severity: Severity::Error,
+                path,
+                line,
+                column,
+                end_line: line,
+                end_column: column,
+                message: message.to_owned(),
+                fixes: Vec::new(),
+            });
+        }
+    }
+    found
 }
 
 fn vet(go: &Path, root: &Path, module: &Path, online: bool) -> Result<Vec<Found>> {
@@ -112,8 +158,13 @@ fn vet(go: &Path, root: &Path, module: &Path, online: bool) -> Result<Vec<Found>
         .with_context(|| format!("cannot run {}", go.display()))?;
     let stderr = String::from_utf8_lossy(&output.stderr);
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let (json, other) = vet_json(&stdout, &stderr);
-    if !output.status.success() && json.is_empty() {
+    let VetOutput {
+        json,
+        compile,
+        other,
+    } = vet_output(&stdout, &stderr);
+    let mut found = compile_errors(root, module, &compile);
+    if !output.status.success() && json.is_empty() && found.is_empty() {
         let message = other
             .first()
             .map_or_else(|| super::reason(&output), Clone::clone);
@@ -123,7 +174,6 @@ fn vet(go: &Path, root: &Path, module: &Path, online: bool) -> Result<Vec<Found>
             offline_hint(online, &stderr)
         );
     }
-    let mut found = Vec::new();
     let stream = serde_json::Deserializer::from_str(&json).into_iter::<serde_json::Value>();
     for value in stream {
         let Ok(value) = value else {
