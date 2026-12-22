@@ -501,6 +501,10 @@ rasp prints the source as it is.
 
 Hugo, Jekyll, PHP Markdown Extra and Pandoc read `: text` below a term as its definition, and indented blocks below it as a part of it. Prettier 3.10.3 does not know definitions. It moves those blocks to the first column, which takes them out of the definition. rasp prints a definition with indented blocks below it as written.
 
+## Markdown: content of a list item below a template tag stays there
+
+Jekyll, Hugo and Go templates replace a line such as `{% if a %}` before anything reads the Markdown, so an indented block below the tag still belongs to the list item above it. Prettier 3.10.3 ends the list at the tag and moves the block to the first column, which takes it out of the item. rasp prints such a list as written, with its tags. When a tag is the last line of a list item and text follows directly below it, Prettier puts a blank line between them, which takes the text out of the item. rasp adds none.
+
 With the source:
 
 ```text
@@ -508,6 +512,11 @@ term
 : def
 
   second paragraph
+
+- a
+{% if b %}
+  - c
+{% endif %}
 ```
 
 Prettier prints the following, rasp keeps the source:
@@ -517,6 +526,11 @@ term
 : def
 
 second paragraph
+
+- a
+{% if b %}
+- c
+{% endif %}
 ```
 
 ## `.inc`, `.scd`, `.yy` and `.ice` files are left alone
