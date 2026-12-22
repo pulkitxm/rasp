@@ -508,11 +508,11 @@ DELIMITER ;
 sqruff writes `s3a: / / bucket / path - to / data`, `'a' @ 'localhost'`,
 `^ @'a'`, `~~5`, `x '00ff'`, `MULTISETEXCEPT` and `DELIMITER;`, which is another
 setting, an account name some servers refuse, a syntax error, another operator,
-a column with an alias, an unknown word and a command without its argument. rasp neither reports nor fixes a space where
-the fix would join two words, take a word apart from the number or the quote it
-belongs to, or change such an `@` or two operator characters. The same goes for
-everything inside the `SET` statements of Spark and Databricks and the script
-bodies of Exasol.
+a column with an alias, an unknown word and a command without its argument.
+rasp neither reports nor fixes a space where the fix would join two words, take
+a word apart from the number or the quote it belongs to, or change such an `@`
+or two operator characters. The same goes for everything inside the `SET`
+statements of Spark and Databricks and the script bodies of Exasol.
 
 ## ClickHouse engines and types keep their case
 
