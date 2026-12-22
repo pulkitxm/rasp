@@ -174,10 +174,8 @@ impl<'m, 'a> Evaluator<'m, 'a> {
     }
 
     pub(super) fn eval_in(&mut self, file: usize, expr: &Expr<'a>) -> Option<Value> {
-        if !self.resolve(file, expr) {
-            return None;
-        }
         let before = self.problems.len();
+        _ = self.resolve(file, expr);
         let value = self.eval(expr);
         (self.problems.len() == before).then_some(value)
     }
@@ -266,6 +264,9 @@ impl<'m, 'a> Evaluator<'m, 'a> {
             return value.clone();
         }
         let (file, expr) = scope.locals.get(name)?;
+        if self.active.contains(&name) {
+            return None;
+        }
         if self.active.len() >= MAX_CHAIN {
             return Some(UNKNOWN);
         }
@@ -399,10 +400,19 @@ impl<'m, 'a> Evaluator<'m, 'a> {
         found
     }
 
-    fn collection(&mut self, expr: &Expr<'a>) -> Option<Vec<(Value, Value)>> {
+    fn filter(&mut self, expr: &Expr<'a>) -> Option<bool> {
         let before = self.problems.len();
         let value = self.eval(expr);
-        if is_open(&value) || self.problems.len() > before {
+        let wrong = value == Value::Null || convert(&value, &Type::Bool).is_err();
+        if wrong && self.problems.len() == before {
+            self.reject(expr.span, "a condition must be `true` or `false`");
+        }
+        value.bool()
+    }
+
+    fn collection(&mut self, expr: &Expr<'a>) -> Option<Vec<(Value, Value)>> {
+        let value = self.eval(expr);
+        if is_open(&value) {
             return None;
         }
         let items = elements(value);
@@ -460,14 +470,10 @@ impl<'m, 'a> Evaluator<'m, 'a> {
             head = base;
         }
         steps.reverse();
-        let before = self.problems.len();
         let value = match named {
             Some((root, name)) => self.reference(root, name),
             None => self.eval(head),
         };
-        if self.problems.len() > before {
-            return UNKNOWN;
-        }
         self.apply(value, &steps)
     }
 
@@ -485,7 +491,8 @@ impl<'m, 'a> Evaluator<'m, 'a> {
                     let before = self.problems.len();
                     let wanted = self.eval(wanted);
                     if self.problems.len() > before {
-                        return UNKNOWN;
+                        value = UNKNOWN;
+                        continue;
                     }
                     index(&value, &wanted)
                 }
@@ -502,10 +509,8 @@ impl<'m, 'a> Evaluator<'m, 'a> {
                     return self.apply(value, outer);
                 }
             };
-            let Some(found) = found else {
-                return self.fail(*span, "this value has no such attribute or index");
-            };
-            value = found;
+            value = found
+                .unwrap_or_else(|| self.fail(*span, "this value has no such attribute or index"));
         }
         value
     }
@@ -539,12 +544,12 @@ impl<'m, 'a> Evaluator<'m, 'a> {
             ("local", _) => self.local(scope, name).unwrap_or(UNKNOWN),
             ("path", "module") => Value::Text(scope.module.clone()),
             ("path", "root") => Value::Text(".".to_owned()),
-            ("path", _) => Value::Unknown(Type::Text),
+            ("path", _) => Value::Text(scope.base.display().to_string()),
             ("terraform", "workspace") => Value::Text("default".to_owned()),
             ("terraform", _) => Value::Unknown(Type::Bool),
             ("each", "key") => self.each.clone().map_or(UNKNOWN, |(key, _)| key),
             ("each", "value") => self.each.clone().map_or(UNKNOWN, |(_, value)| value),
-            ("count", "index") => self.count.clone().unwrap_or(UNKNOWN),
+            ("count", "index") => self.count.clone().unwrap_or(Value::Unknown(Type::Number)),
             _ => UNKNOWN,
         }
     }
@@ -583,6 +588,20 @@ impl<'m, 'a> Evaluator<'m, 'a> {
             "templatestring" => return Value::Unknown(Type::Text),
             _ => {}
         }
+        let end = Span::new(span.end.saturating_sub(1), span.end);
+        if !call.expanded {
+            let wrong = call
+                .arguments
+                .iter()
+                .enumerate()
+                .find(|(at, _)| signature.parameter(*at).is_none());
+            if let Some((_, argument)) = wrong {
+                return self.fail(start(argument), format!("`{name}` has too many arguments"));
+            }
+            if call.arguments.len() < signature.required() {
+                return self.fail(end, format!("`{name}` needs more arguments"));
+            }
+        }
         let before = self.problems.len();
         let mut values = Vec::new();
         let last = call.arguments.len().saturating_sub(1);
@@ -601,9 +620,8 @@ impl<'m, 'a> Evaluator<'m, 'a> {
             }
         }
         if self.problems.len() > before {
-            return Value::Unknown(signature.output());
+            return UNKNOWN;
         }
-        let end = Span::new(span.end.saturating_sub(1), span.end);
         let mut arguments = Vec::new();
         for (at, (place, value)) in values.iter().enumerate() {
             let Some(parameter) = signature.parameter(at) else {
@@ -615,7 +633,7 @@ impl<'m, 'a> Evaluator<'m, 'a> {
             }
         }
         if self.problems.len() > before {
-            return Value::Unknown(signature.output());
+            return UNKNOWN;
         }
         if arguments.len() < signature.required() {
             return self.fail(end, format!("`{name}` needs more arguments"));
@@ -628,11 +646,10 @@ impl<'m, 'a> Evaluator<'m, 'a> {
                     Failure::Argument(at) => values.get(at).map(|(place, _)| *place),
                     Failure::Whole => None,
                 };
-                _ = self.fail(
+                self.fail(
                     place.unwrap_or(call.name.span),
                     format!("`{name}` fails with these arguments"),
-                );
-                Value::Unknown(signature.output())
+                )
             }
         }
     }
@@ -659,7 +676,7 @@ impl<'m, 'a> Evaluator<'m, 'a> {
         );
         let results = self.each_item(names, items, |evaluator| {
             let keep = match &for_expr.condition {
-                Some(condition) => evaluator.condition(condition),
+                Some(condition) => evaluator.filter(condition),
                 None => Some(true),
             };
             if keep == Some(false) {
@@ -717,9 +734,8 @@ impl<'m, 'a> Evaluator<'m, 'a> {
     fn conditional(&mut self, [condition, then, otherwise]: &[Expr<'a>; 3]) -> Value {
         let (left, left_problems) = self.apart(then);
         let (right, right_problems) = self.apart(otherwise);
-        let failed = !left_problems.is_empty() || !right_problems.is_empty();
         let kind = unify(&type_of(&left), &type_of(&right));
-        let Some(kind) = kind.or_else(|| failed.then_some(Type::Any)) else {
+        let Some(kind) = kind else {
             return self.fail(
                 then.span.to(otherwise.span),
                 "the two results of a condition must have the same type",

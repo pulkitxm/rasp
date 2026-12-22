@@ -33,8 +33,8 @@ impl Value {
         match self {
             Self::Bool(value) => Some(*value),
             Self::Text(text) => match text.as_str() {
-                "true" => Some(true),
-                "false" => Some(false),
+                "true" | "1" => Some(true),
+                "false" | "0" => Some(false),
                 _ => None,
             },
             _ => None,
@@ -52,8 +52,9 @@ impl Value {
 }
 
 pub(super) fn parse_number(text: &str) -> Option<f64> {
-    let first = text.trim_start_matches(['-', '+']).bytes().next()?;
-    if first.is_ascii_digit() || first == b'.' {
+    let digits = text.trim_start_matches(['-', '+']);
+    let first = digits.bytes().next()?;
+    if first.is_ascii_digit() || first == b'.' || matches!(digits, "inf" | "Inf") {
         text.parse().ok()
     } else {
         None
@@ -135,8 +136,10 @@ pub(super) fn type_of(value: &Value) -> Type {
     }
 }
 
-fn unify_all<'t>(mut kinds: impl Iterator<Item = &'t Type>) -> Option<Type> {
-    kinds.try_fold(Type::Any, |known, kind| {
+fn unify_all<'t>(kinds: impl Iterator<Item = &'t Type>) -> Option<Type> {
+    let mut kinds: Vec<&Type> = kinds.collect();
+    kinds.sort_by_key(|kind| **kind != Type::Text);
+    kinds.into_iter().try_fold(Type::Any, |known, kind| {
         if known == Type::Any {
             Some(kind.clone())
         } else {
@@ -153,7 +156,7 @@ pub(super) fn unify(left: &Type, right: &Type) -> Option<Type> {
         return Some(Type::Any);
     }
     if left.is_primitive() && right.is_primitive() {
-        return Some(Type::Text);
+        return matches!((left, right), (Type::Text, _) | (_, Type::Text)).then_some(Type::Text);
     }
     if let (Type::Object(left), Type::Object(right)) = (left, right)
         && left.keys().eq(right.keys())
@@ -192,13 +195,22 @@ pub(super) fn unify(left: &Type, right: &Type) -> Option<Type> {
 #[derive(Debug)]
 pub(super) struct Mismatch;
 
+fn reaches(from: &Type, kind: &Type) -> bool {
+    match (from, kind) {
+        (Type::Bool, Type::Number) | (Type::Number, Type::Bool) => false,
+        (Type::List(from) | Type::Set(from), Type::List(kind) | Type::Set(kind))
+        | (Type::Map(from), Type::Map(kind)) => reaches(from, kind),
+        _ => unify(from, kind).is_some(),
+    }
+}
+
 type Converted = Result<Value, Mismatch>;
 
 pub(super) fn convert(value: &Value, kind: &Type) -> Converted {
     match (value, kind) {
         (Value::Null, _) | (Value::Unknown(_), Type::Any) => return Ok(value.clone()),
         (Value::Unknown(from), _) => {
-            return if unify(from, kind).is_some() {
+            return if reaches(from, kind) {
                 Ok(Value::Unknown(kind.clone()))
             } else {
                 Err(Mismatch)
