@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::hash::{Hash, Hasher};
 use std::io::Write;
 use std::ops::Range;
@@ -12,6 +12,7 @@ use clap::{CommandFactory, FromArgMatches};
 use ruff::args::Args;
 use serde::{Deserialize, Serialize};
 
+pub(crate) use crate::ruff_excludes::Unreadable;
 use rayon::prelude::*;
 use ruff_markdown::{MarkdownResult, format_code_blocks};
 use ruff_python_ast::{Expr, Stmt};
@@ -82,6 +83,14 @@ pub(crate) fn is_python(path: &Path) -> bool {
         })
 }
 
+pub(crate) fn is_named(path: &Path, mode: Mode) -> bool {
+    path.extension().is_some_and(|ext| ext == "pyw")
+        || (matches!(mode, Mode::Check)
+            && path.file_name().is_some_and(|name| {
+                name == "pyproject.toml" || name == "ruff.toml" || name == ".ruff.toml"
+            }))
+}
+
 fn mapped_extensions(sub: &clap::ArgMatches) -> Vec<String> {
     sub.get_raw("extension")
         .into_iter()
@@ -97,7 +106,12 @@ fn mapped_extensions(sub: &clap::ArgMatches) -> Vec<String> {
         .collect()
 }
 
-pub(crate) fn overrides(config: &Config, root: &Path, targets: &[PathBuf]) -> Result<Vec<String>> {
+pub(crate) fn overrides(
+    config: &Config,
+    root: &Path,
+    targets: &[PathBuf],
+    user_args: &[OsString],
+) -> Result<(Vec<String>, Vec<Unreadable>)> {
     let mut notes = Vec::new();
     let mut python = crate::fmt::Options::from_rasp(&config.fmt.options, &mut notes);
     python.layer(&crate::fmt::Options::from_rasp(
@@ -147,9 +161,15 @@ pub(crate) fn overrides(config: &Config, root: &Path, targets: &[PathBuf]) -> Re
     if !config.lint.python.is_empty() {
         values.push(ruff_sections(&config.lint.python).to_string());
     }
-    let excluded = crate::ruff_excludes::globs(root, config, targets)?;
-    if !excluded.is_empty() {
-        let globs = toml::Value::Array(excluded.into_iter().map(toml::Value::String).collect());
+    let excluded = crate::ruff_excludes::excluded(root, config, targets, !fixed_config(user_args))?;
+    if !excluded.globs.is_empty() {
+        let globs = toml::Value::Array(
+            excluded
+                .globs
+                .into_iter()
+                .map(toml::Value::String)
+                .collect(),
+        );
         values.push(toml::Table::from_iter([("extend-exclude".to_owned(), globs)]).to_string());
     }
     if std::env::var_os("RUFF_CACHE_DIR").is_none()
@@ -162,7 +182,19 @@ pub(crate) fn overrides(config: &Config, root: &Path, targets: &[PathBuf]) -> Re
                 .to_string(),
         );
     }
-    Ok(values)
+    Ok((values, excluded.unreadable))
+}
+
+fn fixed_config(user_args: &[OsString]) -> bool {
+    let after = user_args.iter().skip(1).map(Some).chain([None]);
+    user_args.iter().zip(after).any(|(arg, next)| {
+        let arg = arg.to_string_lossy();
+        arg == "--isolated"
+            || arg
+                .strip_prefix("--config=")
+                .is_some_and(|config| Path::new(config).is_file())
+            || (arg == "--config" && next.is_some_and(|config| Path::new(config).is_file()))
+    })
 }
 
 const RUFF_TOP_LEVEL: &[&str] = &[
@@ -500,15 +532,45 @@ impl Blocks {
     }
 }
 
-pub(crate) fn markdown_blocks(user_args: &[OsString], overrides: &[String]) -> Result<Blocks> {
+#[derive(Debug, Default)]
+pub(crate) struct Discovered {
+    pub(crate) blocks: Blocks,
+    pub(crate) others: Option<Others>,
+}
+
+#[derive(Debug)]
+pub(crate) struct Others {
+    user_args: Vec<OsString>,
+    paths: Vec<PathBuf>,
+}
+
+pub(crate) fn discovered(user_args: &[OsString], overrides: &[String]) -> Result<Discovered> {
     let found = candidates(user_args, overrides, |path, settings| {
         let markdown = path.extension().is_some_and(|ext| ext == "md");
-        markdown
-            .then(|| path.canonicalize().ok())
-            .flatten()
-            .map(|path| (path, settings.formatter.clone()))
+        Some((
+            path.to_path_buf(),
+            markdown.then(|| settings.formatter.clone()),
+        ))
     })?;
-    Ok(Blocks(found.into_iter().collect()))
+    let (markdown, others): (Vec<_>, Vec<_>) = found
+        .into_iter()
+        .partition(|(_, settings)| settings.is_some());
+    let below_markdown_dir = others.iter().any(|(path, _)| {
+        path.components()
+            .any(|part| Path::new(part.as_os_str()).extension() == Some(OsStr::new("md")))
+    });
+    Ok(Discovered {
+        blocks: Blocks(
+            markdown
+                .into_iter()
+                .filter_map(|(path, settings)| Some((path.canonicalize().ok()?, settings?)))
+                .collect(),
+        ),
+        others: (!below_markdown_dir).then(|| Others {
+            user_args: user_args.to_vec(),
+            paths: others.into_iter().map(|(path, _)| path).collect(),
+        }),
+    })
 }
 
 pub(crate) fn without_markdown(
@@ -518,10 +580,17 @@ pub(crate) fn without_markdown(
     if invocation.stdin {
         return Ok(invocation);
     }
-    let mut args = invocation.user_args;
-    args.push("--extend-exclude".into());
-    args.push("*.md".into());
-    parse(invocation.mode, &args, overrides)
+    parse(
+        invocation.mode,
+        &excluding_markdown(&invocation.user_args),
+        overrides,
+    )
+}
+
+fn excluding_markdown(user_args: &[OsString]) -> Vec<OsString> {
+    let mut args = user_args.to_vec();
+    args.extend(["--extend-exclude".into(), "*.md".into()]);
+    args
 }
 
 fn discover<T>(
@@ -583,12 +652,15 @@ pub(crate) fn formattable(
     root: &Path,
     user_args: &[OsString],
     overrides: &[String],
+    others: Option<Others>,
 ) -> Result<Formattable> {
-    let candidates = candidates(user_args, overrides, |path, _| {
-        path.extension()
-            .is_none_or(|ext| ext != "toml")
-            .then(|| path.to_path_buf())
-    })?;
+    let mut candidates = match others {
+        Some(others) if others.user_args == user_args => others.paths,
+        _ => candidates(&excluding_markdown(user_args), overrides, |path, _| {
+            Some(path.to_path_buf())
+        })?,
+    };
+    candidates.retain(|path| path.extension().is_none_or(|ext| ext != "toml"));
     let results = ResultCache::open(
         root,
         "python-depth",
@@ -757,7 +829,7 @@ pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
             && let Some(sorted) = sort_notebook(&bytes)
             && sorted != bytes
         {
-            std::fs::write(&path, sorted)?;
+            crate::write::replace(&path, sorted)?;
         }
     }
     Ok(status)

@@ -339,6 +339,13 @@ impl Resolver {
             );
     }
 
+    pub(crate) fn warn(&self, note: String) {
+        self.notes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend([note]);
+    }
+
     pub(crate) fn ignored(&self, path: &Path) -> bool {
         self.ignores.iter().any(|ignore| {
             path.strip_prefix(ignore.path())
@@ -499,12 +506,12 @@ impl Resolver {
             match pinned {
                 Some(file) => {
                     if file.is_file() {
-                        options.layer(&editorconfig_options(path, Some(&file)));
+                        options.layer(&editorconfig_options(path, Some(&file), group));
                     }
                 }
                 None => {
                     if self.has_editorconfig(dir) {
-                        options.layer(&editorconfig_options(path, None));
+                        options.layer(&editorconfig_options(path, None, group));
                     }
                 }
             }
@@ -600,7 +607,7 @@ fn rasp_layers(root: &Path, fmt: &FmtConfig, notes: &mut Vec<String>) -> Result<
     })
 }
 
-fn editorconfig_options(path: &Path, file: Option<&Path>) -> Options {
+fn editorconfig_options(path: &Path, file: Option<&Path>, group: Group) -> Options {
     let mut options = Options::default();
     let Ok(mut props) = ec4rs::properties_from_config_of(path, file) else {
         return options;
@@ -625,7 +632,11 @@ fn editorconfig_options(path: &Path, file: Option<&Path>) -> Options {
     } else {
         indent_size.or(tab_width)
     };
-    options.print_width = raw("max_line_length").and_then(|v| v.parse().ok());
+    options.print_width = match raw("max_line_length").as_deref() {
+        Some("off") if file.is_none() && group != Group::Python => Some(u16::MAX),
+        Some(width) => width.parse().ok().filter(|width| *width > 0),
+        None => None,
+    };
     options.end_of_line = match raw("end_of_line").as_deref() {
         Some("lf") => Some(EndOfLine::Lf),
         Some("crlf") => Some(EndOfLine::Crlf),
@@ -1025,11 +1036,21 @@ fn biome_layers(
     for (section, groups) in BIOME_SECTIONS {
         let formatter = entry.get(*section).and_then(|s| s.get("formatter"));
         let (mut options, mut enabled) = biome_options(formatter, *section == "json", notes);
-        if *section == "css" {
-            let parser = entry.get("css").and_then(|s| s.get("parser"));
-            let flag = |key: &str| parser.and_then(|p| p.get(key)).and_then(Value::as_bool);
-            options.css_modules = flag("cssModules");
-            options.css_tailwind = flag("tailwindDirectives");
+        let parser = entry.get(*section).and_then(|s| s.get("parser"));
+        let flag = |key: &str| parser.and_then(|p| p.get(key)).and_then(Value::as_bool);
+        match *section {
+            "javascript" => {
+                options.parameter_decorators = flag("unsafeParameterDecoratorsEnabled");
+            }
+            "json" => {
+                options.json_comments = flag("allowComments");
+                options.json_trailing_commas = flag("allowTrailingCommas");
+            }
+            "css" => {
+                options.css_modules = flag("cssModules");
+                options.css_tailwind = flag("tailwindDirectives");
+            }
+            _ => {}
         }
         if *section == "html" && matcher.is_none() && enabled.is_none() {
             enabled = Some(false);
