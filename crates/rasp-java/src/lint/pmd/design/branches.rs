@@ -1,6 +1,7 @@
 use super::super::codestyle::{depth, precedence};
 use super::super::report::{Kind, report};
 use super::super::tree;
+use super::super::types::Ty;
 use super::super::{File, Violation};
 use crate::ast::{BinaryOp, Data, Id, LiteralKind, UnaryOp};
 
@@ -26,7 +27,7 @@ pub fn boolean_returns(file: &File<'_>, found: &mut Vec<Violation>) {
         else {
             continue;
         };
-        if !is_boolean(file, then) {
+        if file.types().type_of(then) != Ty::BOOLEAN {
             continue;
         }
         let fix = match (literal(file, then), literal(file, otherwise)) {
@@ -100,33 +101,6 @@ fn literal(file: &File<'_>, id: Id) -> Option<bool> {
     }
     let (start, end) = tree::span(file, id);
     Some(file.text(start, end) == "true")
-}
-
-fn is_boolean(file: &File<'_>, id: Id) -> bool {
-    match file.data(id) {
-        Data::Literal {
-            kind: LiteralKind::Boolean,
-        }
-        | Data::InstanceOf { .. }
-        | Data::Unary {
-            op: UnaryOp::Not, ..
-        } => true,
-        Data::Binary { op, .. } => matches!(
-            op,
-            BinaryOp::Or
-                | BinaryOp::And
-                | BinaryOp::Equal
-                | BinaryOp::NotEqual
-                | BinaryOp::Less
-                | BinaryOp::LessEqual
-                | BinaryOp::Greater
-                | BinaryOp::GreaterEqual
-        ),
-        Data::TypeCast { ty, .. } => {
-            matches!(file.data(*ty), Data::PrimitiveType { name: "boolean" })
-        }
-        _ => false,
-    }
 }
 
 const fn is_tight(data: &Data<'_>) -> bool {

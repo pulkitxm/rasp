@@ -36,17 +36,23 @@ pub(super) fn paragraphs(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding
     let mut report = |at: u32, message: &str| {
         found.push(file.finding("JavadocParagraph", at, message.to_owned()));
     };
+    let description = doc.description();
+    let hidden = hidden(doc);
+    let mut content = 0;
     let mut newline = None;
     let mut started = false;
     for (index, node) in doc.nodes.iter().enumerate() {
-        let described = index < doc.description();
+        let described = index < description;
         let parent = doc.nodes[node.parent].kind;
         let visible = !node.in_closed && !node.in_inline;
         match node.kind {
             Kind::Newline => {
                 let loose =
                     parent == Kind::Element(Shape::Unclosed) || (node.parent == 0 && described);
-                if loose && doc.is_blank_line(index) && starts_with_text(doc, index) {
+                if content <= index {
+                    content = next_content(doc, index);
+                }
+                if loose && doc.is_blank_line(index) && is_word(doc, content) {
                     report(
                         node.start,
                         "Put `<p>` before the first word of this paragraph",
@@ -57,7 +63,10 @@ pub(super) fn paragraphs(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding
                 }
             }
             Kind::Element(Shape::Closed | Shape::Unclosed)
-                if described && !node.in_closed && doc.element(node).eq_ignore_ascii_case("p") =>
+                if described
+                    && !node.in_closed
+                    && !hidden[index]
+                    && doc.element(node).eq_ignore_ascii_case("p") =>
             {
                 let separated = !node.in_inline
                     && newline.is_some_and(|newline| {
@@ -100,10 +109,29 @@ pub(super) fn paragraphs(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding
     }
 }
 
-fn starts_with_text(doc: &Doc<'_>, newline: usize) -> bool {
-    doc.nodes[newline + 1..]
+fn hidden(doc: &Doc<'_>) -> Vec<bool> {
+    let mut unclosed = vec![false; doc.nodes.len()];
+    let mut hidden = vec![false; doc.nodes.len()];
+    for (index, node) in doc.nodes.iter().enumerate().skip(1) {
+        let outer = doc.nodes[node.parent].kind;
+        unclosed[index] = unclosed[node.parent] || outer == Kind::Element(Shape::Unclosed);
+        hidden[index] = hidden[node.parent] || outer == Kind::Inline && unclosed[node.parent];
+    }
+    hidden
+}
+
+fn next_content(doc: &Doc<'_>, newline: usize) -> usize {
+    let after = doc.nodes.get(newline + 1..).unwrap_or_default();
+    let skipped = after
         .iter()
-        .find(|node| !matches!(node.kind, Kind::Newline | Kind::Asterisk))
+        .take_while(|node| matches!(node.kind, Kind::Newline | Kind::Asterisk))
+        .count();
+    newline + 1 + skipped
+}
+
+fn is_word(doc: &Doc<'_>, index: usize) -> bool {
+    doc.nodes
+        .get(index)
         .is_some_and(|node| node.kind == Kind::Text && !is_blank(doc.text(node)))
 }
 
@@ -229,6 +257,20 @@ fn leads_to_code_block(doc: &Doc<'_>, first: usize, filled: bool) -> bool {
         || is_block(first + 1) && text.is_some_and(|text| filled || is_blank(doc.text(text)))
 }
 
+fn last_line(doc: &Doc<'_>, end: usize) -> usize {
+    let mut index = end;
+    while let Some(node) = index.checked_sub(1).and_then(|at| doc.nodes.get(at)) {
+        index -= 1;
+        match node.kind {
+            Kind::Newline => return index,
+            Kind::Asterisk | Kind::Stars => {}
+            Kind::Text if is_blank(doc.text(node)) => {}
+            _ => break,
+        }
+    }
+    end
+}
+
 fn continuation(file: &File<'_>, doc: &Doc<'_>, block: usize, found: &mut Vec<Finding>) {
     let mut index = block + 1;
     let last = doc.nodes[block].last;
@@ -252,17 +294,17 @@ fn continuation(file: &File<'_>, doc: &Doc<'_>, block: usize, found: &mut Vec<Fi
         if matches!(node.kind, Kind::Inline | Kind::Element(Shape::Void))
             || is_code_block(doc, node)
         {
-            index = node.last;
+            index = if node.kind == Kind::Element(Shape::Unclosed) {
+                last_line(doc, node.last)
+            } else {
+                node.last
+            };
             continue;
         }
         index += 1;
         if node.kind == Kind::Newline
             && let Some(asterisk) = doc.nodes.get(index)
             && asterisk.is_asterisk()
-            && doc
-                .nodes
-                .get(index + 1)
-                .is_some_and(|next| next.kind == Kind::Text)
         {
             let end = file
                 .source
@@ -270,12 +312,11 @@ fn continuation(file: &File<'_>, doc: &Doc<'_>, block: usize, found: &mut Vec<Fi
                 .unwrap_or_default();
             let line = end.split(['\n', '\r']).next().unwrap_or_default();
             let indent = line.chars().take_while(|c| is_space(*c)).count();
+            let kind = |at: usize| doc.nodes.get(at).map(|node| node.kind);
             if indent < 5
+                && (indent > 0 || kind(index + 1) == Some(Kind::Text))
                 && !is_blank(line)
-                && doc
-                    .nodes
-                    .get(index + 2)
-                    .is_none_or(|next| next.kind != Kind::Block)
+                && kind(index + 2) != Some(Kind::Block)
                 && !leads_to_code_block(doc, index + 1, filled.contains(&node.parent))
             {
                 let message = "Indent the continuation of a block tag by at least 4 spaces";

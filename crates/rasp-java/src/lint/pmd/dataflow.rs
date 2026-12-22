@@ -1,6 +1,6 @@
 use super::File;
-use super::resolved::Bindings;
 use super::tree::{self, Role};
+use super::typing::{Enums, is_exhaustive_enum, is_on_this, truth};
 use crate::ast::{BinaryOp, Data, Flags, Id};
 use std::collections::{BTreeMap, HashMap};
 use table::{Definition, Table};
@@ -8,7 +8,7 @@ use table::{Definition, Table};
 mod rules;
 mod table;
 
-pub use rules::check;
+pub(super) use rules::RULES;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Certainty {
@@ -75,7 +75,7 @@ const VISITS_PER_NODE: usize = 64;
 
 struct Pass<'f, 's> {
     file: &'f File<'s>,
-    names: &'f dyn Bindings,
+    enums: Enums,
     spans: Vec<Span>,
     guarded: usize,
     breaks: Targets<'s>,
@@ -87,10 +87,10 @@ struct Pass<'f, 's> {
 }
 
 impl Dataflow {
-    pub fn new(file: &File<'_>, names: &dyn Bindings) -> Self {
+    pub fn new(file: &File<'_>) -> Self {
         let mut pass = Pass {
             file,
-            names,
+            enums: Enums::new(file),
             spans: Vec::new(),
             guarded: 0,
             breaks: Targets::default(),
@@ -627,7 +627,7 @@ impl<'f, 's> Pass<'f, 's> {
         });
         let is_total = has_default
             || matches!(file.data(id), Data::SwitchExpression { .. })
-            || self.names.is_exhaustive(id);
+            || is_exhaustive_enum(file, &self.enums, id);
         let mut successors = Vec::new();
         let mut all_end = true;
         let mut current = before;
@@ -766,7 +766,7 @@ impl<'f, 's> Pass<'f, 's> {
         }
         while let Some((op, left, right, decided, undecided)) = pending.pop() {
             self.absorb(decided, current);
-            let value = self.names.condition(left);
+            let value = truth(self.file, left);
             if value == Some(op == BinaryOp::Or) {
                 self.record_dead(current, right);
                 continue;
@@ -787,7 +787,7 @@ impl<'f, 's> Pass<'f, 's> {
     fn record_dead(&mut self, at: At, expression: Id) {
         let inside = tree::descendants(self.file, expression, true);
         for id in std::iter::once(expression).chain(inside) {
-            let Some(declaration) = self.names.declaration(id) else {
+            let Some(declaration) = self.file.types().declaration(id) else {
                 continue;
             };
             let key = (declaration, false);
@@ -933,7 +933,7 @@ impl<'f, 's> Pass<'f, 's> {
     }
 
     fn key(&self, reference: Id, context: Context<'_>) -> Option<Key> {
-        let declaration = self.names.declaration(reference)?;
+        let declaration = self.file.types().declaration(reference)?;
         let is_formal = context.is_compact
             && matches!(self.file.data(reference), Data::Identifier { .. })
             && tree::role(self.file, declaration) == Role::RecordComponent;
@@ -1026,7 +1026,7 @@ impl<'f, 's> Pass<'f, 's> {
                 }
                 Data::MethodInvocation { select, args, .. } => {
                     if let Some((target, ..)) = tree::called(file, id) {
-                        if !context.is_method && !context.is_static && self.names.is_on_this(id) {
+                        if !context.is_method && !context.is_static && is_on_this(file, id) {
                             self.leak_this(at, context);
                         }
                         tasks.push(Task::Leave(id));

@@ -1,28 +1,19 @@
 use super::super::printing::{length, print};
 use super::super::report::{Kind, report};
 use super::super::tree;
+use super::super::types::Ty;
 use super::super::{File, Violation};
-use crate::ast::{BinaryOp, Data, Id, LiteralKind};
+use crate::ast::{BinaryOp, Data, Id};
 
 const USELESS: Kind = ("UselessParentheses", 4);
 const LONGEST: usize = 50;
 const DOTS: &str = "...";
-const DEEPEST: u32 = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Necessity {
     Always,
     Never,
     Clarifying,
-    Undecided,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Sum {
-    Text,
-    Integral,
-    Floating,
-    Number,
 }
 
 const fn necessary(is_necessary: bool) -> Necessity {
@@ -66,13 +57,16 @@ pub fn useless(file: &File<'_>, found: &mut Vec<Violation>) {
 
 fn shortened(text: &str) -> String {
     let mut left = LONGEST - DOTS.len();
-    text.chars()
-        .take_while(|c| {
-            let fits = c.len_utf16() <= left;
-            left = if fits { left - c.len_utf16() } else { 0 };
-            fits
-        })
-        .collect()
+    let mut short = String::new();
+    for c in text.chars() {
+        if c.len_utf16() > left {
+            short.extend((left > 0).then_some('?'));
+            break;
+        }
+        left -= c.len_utf16();
+        short.push(c);
+    }
+    short
 }
 
 pub fn depth(file: &File<'_>, inner: Id) -> usize {
@@ -197,7 +191,7 @@ pub fn needed(file: &File<'_>, inner: Id) -> Necessity {
         return match outer_rank.cmp(&inner_rank) {
             std::cmp::Ordering::Greater => Necessity::Always,
             std::cmp::Ordering::Less => Necessity::Clarifying,
-            std::cmp::Ordering::Equal => tied(file, (inner, data), (at, outer)),
+            std::cmp::Ordering::Equal => tied(file, (inner, data), at, (above, outer)),
         };
     }
     if is_assignment(outer) {
@@ -209,15 +203,17 @@ pub fn needed(file: &File<'_>, inner: Id) -> Necessity {
 fn tied(
     file: &File<'_>,
     (inner, data): (Id, &Data<'_>),
-    (at, outer): (Id, &Data<'_>),
+    at: Id,
+    (above, outer): (Id, &Data<'_>),
 ) -> Necessity {
-    let Data::Binary { op, left, right } = outer else {
+    let Data::Binary { op, right, .. } = outer else {
         return Necessity::Never;
     };
     let inner_op = match data {
         Data::Binary { op, .. } => Some(*op),
         _ => None,
     };
+    let type_of = |id: Id| file.types().type_of(id);
     let is_sum = |op: BinaryOp| matches!(op, BinaryOp::Plus | BinaryOp::Minus);
     if *right == at {
         return match inner_op {
@@ -230,13 +226,9 @@ fn tied(
             ) => Necessity::Never,
             Some(BinaryOp::Multiply) => definitely(*op != BinaryOp::Multiply),
             Some(inner_op) if is_sum(inner_op) && *op == BinaryOp::Plus => {
-                match (sum(file, inner, 0), sum(file, *left, 0)) {
-                    (Some(Sum::Text), _) | (Some(Sum::Integral), Some(Sum::Integral)) => {
-                        Necessity::Never
-                    }
-                    (Some(Sum::Floating), _) | (Some(_), Some(Sum::Text)) => Necessity::Always,
-                    _ => Necessity::Undecided,
-                }
+                let (outer, inner) = (type_of(above), type_of(inner));
+                let is_floating = matches!(inner, Ty::FLOAT | Ty::DOUBLE);
+                definitely(outer.is_primitive() != inner.is_primitive() || is_floating)
             }
             _ => Necessity::Always,
         };
@@ -247,63 +239,11 @@ fn tied(
         return Necessity::Clarifying;
     }
     if *op == BinaryOp::Plus && inner_op.is_some_and(is_sum) {
-        return match (sum(file, inner, 0), sum(file, *right, 0)) {
-            (Some(Sum::Text), _) => Necessity::Never,
-            (_, Some(Sum::Integral | Sum::Floating | Sum::Number)) => Necessity::Never,
-            (Some(_), Some(Sum::Text)) => Necessity::Clarifying,
-            _ => Necessity::Undecided,
+        return if type_of(inner).is_numeric() && !type_of(above).is_numeric() {
+            Necessity::Clarifying
+        } else {
+            Necessity::Never
         };
     }
     Necessity::Never
-}
-
-fn sum(file: &File<'_>, id: Id, depth: u32) -> Option<Sum> {
-    if depth > DEEPEST {
-        return None;
-    }
-    let of = |id: Id| sum(file, id, depth + 1);
-    match file.data(id) {
-        Data::Parenthesized { expr } => of(*expr),
-        Data::Literal { kind } => match kind {
-            LiteralKind::Int | LiteralKind::Long | LiteralKind::Char => Some(Sum::Integral),
-            LiteralKind::Float | LiteralKind::Double => Some(Sum::Floating),
-            LiteralKind::String | LiteralKind::TextBlock => Some(Sum::Text),
-            LiteralKind::Boolean | LiteralKind::Null => None,
-        },
-        Data::Unary { expr, op } if !matches!(op, crate::ast::UnaryOp::Not) => {
-            of(*expr).or(Some(Sum::Number))
-        }
-        Data::TypeCast { ty, .. } => match file.data(*ty) {
-            Data::PrimitiveType { name: "boolean" } => None,
-            Data::PrimitiveType {
-                name: "float" | "double",
-            } => Some(Sum::Floating),
-            Data::PrimitiveType { .. } => Some(Sum::Integral),
-            _ => None,
-        },
-        Data::Binary { op, left, right } => match op {
-            BinaryOp::ShiftLeft | BinaryOp::ShiftRight | BinaryOp::UnsignedShiftRight => {
-                Some(Sum::Integral)
-            }
-            BinaryOp::Plus => match (of(*left), of(*right)) {
-                (Some(Sum::Text), _) | (_, Some(Sum::Text)) => Some(Sum::Text),
-                (Some(left), Some(right)) => Some(widest(left, right)),
-                _ => None,
-            },
-            BinaryOp::Minus | BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Remainder => {
-                let left = of(*left).unwrap_or(Sum::Number);
-                Some(widest(left, of(*right).unwrap_or(Sum::Number)))
-            }
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
-const fn widest(left: Sum, right: Sum) -> Sum {
-    match (left, right) {
-        (Sum::Floating, _) | (_, Sum::Floating) => Sum::Floating,
-        (Sum::Integral, Sum::Integral) => Sum::Integral,
-        _ => Sum::Number,
-    }
 }

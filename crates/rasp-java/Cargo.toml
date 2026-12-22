@@ -10,6 +10,7 @@ keywords = ["java", "formatter", "google-java-format"]
 categories = ["development-tools"]
 
 [dependencies]
+flate2 = "1.1"
 unicode-ident = "1.0.27"
 
 [lints.rust]

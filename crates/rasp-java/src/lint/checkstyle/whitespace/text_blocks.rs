@@ -170,8 +170,7 @@ pub(super) fn check(sheet: &Sheet<'_, '_>, found: &mut Vec<Finding>) {
         let content = token.start.saturating_add(3).min(quotes);
         let shallow = file
             .text(content, quotes)
-            .split(['\n', '\r'])
-            .skip(1)
+            .split('\n')
             .filter(|line| !line.trim().is_empty())
             .any(|line| width(line) - width(line.trim_start()) < open);
         if shallow {

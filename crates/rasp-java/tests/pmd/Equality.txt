@@ -1,0 +1,156 @@
+13 10 13 11 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+13 16 13 18 AvoidDollarSigns 3 Avoid using dollar signs in variable/method/class/interface names
+14 10 14 11 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+27 17 27 23 CompareObjectsWithEquals 3 Use equals() to compare object references.
+27 27 27 33 CompareObjectsWithEquals 3 Use equals() to compare object references.
+28 10 28 20 CompareObjectsWithEquals 3 Use equals() to compare object references.
+28 10 28 13 UselessParentheses 4 Useless parentheses around `o`.
+28 17 28 20 UselessParentheses 4 Useless parentheses around `p`.
+29 10 29 20 UselessParentheses 4 Duplicate parentheses around `o == p`.
+29 10 29 20 CompareObjectsWithEquals 3 Use equals() to compare object references.
+30 10 30 19 CompareObjectsWithEquals 3 Use equals() to compare object references.
+31 10 31 19 CompareObjectsWithEquals 3 Use equals() to compare object references.
+34 10 34 20 CompareObjectsWithEquals 3 Use equals() to compare object references.
+35 15 35 23 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Equality': 'NONE' is already in scope because it is declared in an enclosing type
+36 10 36 29 CompareObjectsWithEquals 3 Use equals() to compare object references.
+36 15 36 23 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Equality': 'LOW_a' is already in scope because it is declared in an enclosing type
+37 10 37 21 CompareObjectsWithEquals 3 Use equals() to compare object references.
+40 10 40 17 CompareObjectsWithEquals 3 Use equals() to compare object references.
+48 10 48 16 CompareObjectsWithEquals 3 Use equals() to compare object references.
+49 10 49 16 CompareObjectsWithEquals 3 Use equals() to compare object references.
+53 10 53 16 CompareObjectsWithEquals 3 Use equals() to compare object references.
+55 10 55 24 CompareObjectsWithEquals 3 Use equals() to compare object references.
+56 10 56 20 CompareObjectsWithEquals 3 Use equals() to compare object references.
+57 10 57 26 CompareObjectsWithEquals 3 Use equals() to compare object references.
+58 10 58 27 CompareObjectsWithEquals 3 Use equals() to compare object references.
+59 10 59 25 CompareObjectsWithEquals 3 Use equals() to compare object references.
+60 10 60 35 CompareObjectsWithEquals 3 Use equals() to compare object references.
+63 10 63 26 CompareObjectsWithEquals 3 Use equals() to compare object references.
+66 10 66 31 CompareObjectsWithEquals 3 Use equals() to compare object references.
+69 10 69 16 CompareObjectsWithEquals 3 Use equals() to compare object references.
+71 10 71 28 CompareObjectsWithEquals 3 Use equals() to compare object references.
+71 15 71 23 UselessQualifiedThis 3 Useless qualified this usage in the same class.
+79 18 79 24 OverrideBothEqualsAndHashcode 3 Ensure you override both equals() and hashCode()
+79 18 79 24 MissingOverride 3 The method 'equals(Object)' is missing an @Override annotation.
+80 23 80 24 UnusedLocalVariable 3 Avoid unused local variables such as 'f'.
+82 40 82 46 CompareObjectsWithEquals 3 Use equals() to compare object references.
+87 18 87 24 SuspiciousEqualsMethodName 2 The method name and parameter number are suspiciously close to equals(Object)
+88 11 88 17 MethodNamingConventions 1 The instance method name 'Equals' doesn't match '[a-z][a-zA-Z0-9]*'
+88 37 88 46 CompareObjectsWithEquals 3 Use equals() to compare object references.
+89 32 89 33 UnusedLocalVariable 3 Avoid unused local variables such as 'v'.
+89 36 89 42 CompareObjectsWithEquals 3 Use equals() to compare object references.
+90 3 90 26 NonStaticInitializer 3 Non-static initializers are confusing
+90 13 90 14 UnusedLocalVariable 3 Avoid unused local variables such as 'v'.
+90 17 90 23 CompareObjectsWithEquals 3 Use equals() to compare object references.
+91 19 91 25 CompareObjectsWithEquals 3 Use equals() to compare object references.
+94 13 94 14 UnusedLocalVariable 3 Avoid unused local variables such as 'v'.
+94 17 94 23 CompareObjectsWithEquals 3 Use equals() to compare object references.
+94 17 94 23 UseEqualsToCompareStrings 3 Use equals() to compare strings instead of '==' or '!='
+94 27 94 33 CompareObjectsWithEquals 3 Use equals() to compare object references.
+94 27 94 33 UseEqualsToCompareStrings 3 Use equals() to compare strings instead of '==' or '!='
+95 10 95 18 CompareObjectsWithEquals 3 Use equals() to compare object references.
+95 10 95 18 UseEqualsToCompareStrings 3 Use equals() to compare strings instead of '==' or '!='
+96 10 96 20 UseEqualsToCompareStrings 3 Use equals() to compare strings instead of '==' or '!='
+97 10 97 20 CompareObjectsWithEquals 3 Use equals() to compare object references.
+97 10 97 20 UseEqualsToCompareStrings 3 Use equals() to compare strings instead of '==' or '!='
+99 10 99 16 CompareObjectsWithEquals 3 Use equals() to compare object references.
+100 10 100 16 CompareObjectsWithEquals 3 Use equals() to compare object references.
+101 10 101 19 CompareObjectsWithEquals 3 Use equals() to compare object references.
+102 10 102 22 CompareObjectsWithEquals 3 Use equals() to compare object references.
+103 10 103 26 CompareObjectsWithEquals 3 Use equals() to compare object references.
+103 10 103 26 UseEqualsToCompareStrings 3 Use equals() to compare strings instead of '==' or '!='
+103 10 103 13 UselessParentheses 4 Useless parentheses around `s`.
+104 10 104 30 CompareObjectsWithEquals 3 Use equals() to compare object references.
+104 10 104 30 UseEqualsToCompareStrings 3 Use equals() to compare strings instead of '==' or '!='
+105 10 105 32 CompareObjectsWithEquals 3 Use equals() to compare object references.
+105 10 105 32 UseEqualsToCompareStrings 3 Use equals() to compare strings instead of '==' or '!='
+106 10 106 37 CompareObjectsWithEquals 3 Use equals() to compare object references.
+106 10 106 37 UseEqualsToCompareStrings 3 Use equals() to compare strings instead of '==' or '!='
+108 10 108 25 CompareObjectsWithEquals 3 Use equals() to compare object references.
+108 10 108 25 UseEqualsToCompareStrings 3 Use equals() to compare strings instead of '==' or '!='
+109 10 110 17 CompareObjectsWithEquals 3 Use equals() to compare object references.
+109 10 110 17 UseEqualsToCompareStrings 3 Use equals() to compare strings instead of '==' or '!='
+111 10 111 36 CompareObjectsWithEquals 3 Use equals() to compare object references.
+111 10 111 36 UseEqualsToCompareStrings 3 Use equals() to compare strings instead of '==' or '!='
+112 5 112 36 ControlStatementBraces 3 This statement should have braces
+112 29 112 35 CompareObjectsWithEquals 3 Use equals() to compare object references.
+112 29 112 35 UseEqualsToCompareStrings 3 Use equals() to compare strings instead of '==' or '!='
+116 22 116 32 ComparisonWithNaN 3 Comparisons with NaN always return false
+116 36 116 46 ComparisonWithNaN 3 Comparisons with NaN always return false
+117 14 117 24 ComparisonWithNaN 3 Comparisons with NaN always return false
+118 15 118 25 ComparisonWithNaN 3 Comparisons with NaN always return false
+119 14 119 24 ComparisonWithNaN 3 Comparisons with NaN always return false
+120 15 120 27 ComparisonWithNaN 3 Comparisons with NaN always return false
+120 15 120 27 UselessParentheses 4 Useless parentheses around `Double.NaN`.
+121 15 121 24 ComparisonWithNaN 3 Comparisons with NaN always return false
+124 15 124 23 ComparisonWithNaN 3 Comparisons with NaN always return false
+125 15 125 28 ComparisonWithNaN 3 Comparisons with NaN always return false
+129 10 129 20 ComparisonWithNaN 3 Comparisons with NaN always return false
+129 24 129 34 ComparisonWithNaN 3 Comparisons with NaN always return false
+132 12 132 13 UnusedLocalVariable 3 Avoid unused local variables such as 'x'.
+136 16 136 22 InstantiableUtilityClass 3 All members are static. Consider adding a private no-args constructor to prevent instantiation.
+137 16 137 21 InstantiableUtilityClass 3 All members are static. Consider adding a private no-args constructor to prevent instantiation.
+140 30 140 41 UnusedNullCheckInEquals 3 Invoke equals() on the object you've already ensured is not null
+142 22 142 33 UnusedNullCheckInEquals 3 Invoke equals() on the object you've already ensured is not null
+145 22 145 46 UnusedNullCheckInEquals 3 Invoke equals() on the object you've already ensured is not null
+145 22 145 30 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Equality': 'FIXED' is already in scope because it is declared in an enclosing type
+146 22 146 35 UnusedNullCheckInEquals 3 Invoke equals() on the object you've already ensured is not null
+146 31 146 34 UselessParentheses 4 Useless parentheses around `p`.
+148 22 148 33 UnusedNullCheckInEquals 3 Invoke equals() on the object you've already ensured is not null
+149 27 149 38 UnusedNullCheckInEquals 3 Invoke equals() on the object you've already ensured is not null
+150 34 150 45 UnusedNullCheckInEquals 3 Invoke equals() on the object you've already ensured is not null
+151 9 151 20 UnusedNullCheckInEquals 3 Invoke equals() on the object you've already ensured is not null
+155 22 155 35 UnusedNullCheckInEquals 3 Invoke equals() on the object you've already ensured is not null
+155 22 155 35 UselessParentheses 4 Useless parentheses around `q.equals(p)`.
+158 22 158 31 UnusedNullCheckInEquals 3 Invoke equals() on the object you've already ensured is not null
+159 22 159 37 UnusedNullCheckInEquals 3 Invoke equals() on the object you've already ensured is not null
+160 22 160 36 UnusedNullCheckInEquals 3 Invoke equals() on the object you've already ensured is not null
+161 22 161 30 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Equality': 'equals' is already in scope
+162 22 162 33 UnusedNullCheckInEquals 3 Invoke equals() on the object you've already ensured is not null
+166 35 166 46 UnusedNullCheckInEquals 3 Invoke equals() on the object you've already ensured is not null
+168 22 168 33 UnusedNullCheckInEquals 3 Invoke equals() on the object you've already ensured is not null
+169 22 169 36 UnusedNullCheckInEquals 3 Invoke equals() on the object you've already ensured is not null
+171 22 171 41 UnusedNullCheckInEquals 3 Invoke equals() on the object you've already ensured is not null
+181 30 181 40 BrokenNullCheck 2 Dereferencing the qualifier of this expression will throw a NullPointerException
+182 22 182 32 BrokenNullCheck 2 Dereferencing the qualifier of this expression will throw a NullPointerException
+185 22 185 33 BrokenNullCheck 2 Dereferencing the qualifier of this expression will throw a NullPointerException
+186 23 186 34 BrokenNullCheck 2 Dereferencing the qualifier of this expression will throw a NullPointerException
+186 38 186 46 BrokenNullCheck 2 Dereferencing the qualifier of this expression will throw a NullPointerException
+188 21 188 32 BrokenNullCheck 2 Dereferencing the qualifier of this expression will throw a NullPointerException
+189 21 189 32 BrokenNullCheck 2 Dereferencing the qualifier of this expression will throw a NullPointerException
+190 21 190 32 BrokenNullCheck 2 Dereferencing the qualifier of this expression will throw a NullPointerException
+191 24 191 35 BrokenNullCheck 2 Dereferencing the qualifier of this expression will throw a NullPointerException
+192 22 192 33 BrokenNullCheck 2 Dereferencing the qualifier of this expression will throw a NullPointerException
+193 22 193 33 BrokenNullCheck 2 Dereferencing the qualifier of this expression will throw a NullPointerException
+194 27 194 35 BrokenNullCheck 2 Dereferencing the qualifier of this expression will throw a NullPointerException
+195 27 195 38 BrokenNullCheck 2 Dereferencing the qualifier of this expression will throw a NullPointerException
+198 22 198 38 BrokenNullCheck 2 Dereferencing the qualifier of this expression will throw a NullPointerException
+200 27 200 48 BrokenNullCheck 2 Dereferencing the qualifier of this expression will throw a NullPointerException
+202 32 202 53 BrokenNullCheck 2 Dereferencing the qualifier of this expression will throw a NullPointerException
+203 32 203 45 BrokenNullCheck 2 Dereferencing the qualifier of this expression will throw a NullPointerException
+204 37 204 55 BrokenNullCheck 2 Dereferencing the qualifier of this expression will throw a NullPointerException
+206 29 206 47 BrokenNullCheck 2 Dereferencing the qualifier of this expression will throw a NullPointerException
+207 22 207 23 BrokenNullCheck 2 Unboxing this operand will throw a NullPointerException
+208 22 208 23 BrokenNullCheck 2 Unboxing this operand will throw a NullPointerException
+209 27 209 28 BrokenNullCheck 2 Unboxing this operand will throw a NullPointerException
+210 22 210 28 CompareObjectsWithEquals 3 Use equals() to compare object references.
+211 22 211 28 CompareObjectsWithEquals 3 Use equals() to compare object references.
+212 22 212 23 BrokenNullCheck 2 Unboxing this operand will throw a NullPointerException
+214 22 214 23 BrokenNullCheck 2 Unboxing this operand will throw a NullPointerException
+215 22 215 25 BrokenNullCheck 2 Unboxing this operand will throw a NullPointerException
+215 22 215 25 UselessParentheses 4 Useless parentheses around `k`.
+216 22 216 23 BrokenNullCheck 2 Unboxing this operand will throw a NullPointerException
+217 22 217 26 BrokenNullCheck 2 Dereferencing the qualifier of this expression will throw a NullPointerException
+218 22 218 30 BrokenNullCheck 2 Dereferencing the qualifier of this expression will throw a NullPointerException
+219 22 219 33 BrokenNullCheck 2 Dereferencing the qualifier of this expression will throw a NullPointerException
+220 28 220 36 BrokenNullCheck 2 Dereferencing the qualifier of this expression will throw a NullPointerException
+223 22 223 35 BrokenNullCheck 2 Dereferencing the qualifier of this expression will throw a NullPointerException
+226 9 226 17 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Equality': 'NONE' is already in scope because it is declared in an enclosing type
+226 34 226 42 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Equality': 'NONE' is already in scope because it is declared in an enclosing type
+227 25 227 33 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Equality': 'NONE' is already in scope because it is declared in an enclosing type
+231 35 231 46 BrokenNullCheck 2 Dereferencing the qualifier of this expression will throw a NullPointerException
+232 22 232 39 AssignmentInOperand 3 Avoid assignment to v in operand
+232 27 232 38 BrokenNullCheck 2 Dereferencing the qualifier of this expression will throw a NullPointerException
+236 32 236 48 BrokenNullCheck 2 Dereferencing the qualifier of this expression will throw a NullPointerException
+237 9 237 17 UselessQualifiedThis 3 Useless qualified this usage in the same class.
+237 36 237 44 UselessQualifiedThis 3 Useless qualified this usage in the same class.

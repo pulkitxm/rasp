@@ -1,6 +1,6 @@
-use super::names::Names;
 use super::report::{Kind, report};
 use super::tree::{self, Visibility};
+use super::typing::is_annotated;
 use super::{File, Rule, Violation, comments};
 
 const CONSTRUCTOR: Kind = ("UncommentedEmptyConstructor", 3);
@@ -17,13 +17,10 @@ fn dangling_javadoc(file: &File<'_>, found: &mut Vec<Violation>) {
 }
 
 fn uncommented_bodies(file: &File<'_>, found: &mut Vec<Violation>) {
-    let injected = Names::new(
-        file,
-        &[
-            "javax.inject.Inject",
-            "org.springframework.beans.factory.annotation.Autowired",
-        ],
-    );
+    let injected = [
+        "javax.inject.Inject",
+        "org.springframework.beans.factory.annotation.Autowired",
+    ];
     for (id, method) in tree::methods(file) {
         let Some(body) = method.body else {
             continue;
@@ -35,7 +32,8 @@ fn uncommented_bodies(file: &File<'_>, found: &mut Vec<Violation>) {
         }
         if !method.constructor {
             report(file, found, METHOD, span, "Document empty method body");
-        } else if tree::visibility(file, id) != Visibility::Private && !injected.annotates(file, id)
+        } else if tree::visibility(file, id) != Visibility::Private
+            && !is_annotated(file, id, &injected)
         {
             let span = tree::name_span(file, id);
             report(file, found, CONSTRUCTOR, span, "Document empty constructor");

@@ -1,5 +1,7 @@
 mod catches;
 mod declarations;
+mod imports;
+mod inlining;
 mod naming;
 mod parentheses;
 mod statements;
@@ -17,6 +19,8 @@ pub(super) const RULES: &[Rule] = &[
     declarations::unnecessary_constructor,
     declarations::unnecessary_modifier,
     declarations::useless_qualified_this,
+    imports::unnecessary,
+    inlining::variables,
     naming::classes,
     naming::dollar_signs,
     naming::methods,

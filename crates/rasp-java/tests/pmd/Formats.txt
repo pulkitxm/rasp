@@ -1,0 +1,25 @@
+12 37 12 42 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+21 18 21 21 UnusedLocalVariable 3 Avoid unused local variables such as 'run'.
+24 5 26 6 NonStaticInitializer 3 Non-static initializers are confusing
+25 9 25 13 UnsynchronizedStaticFormatter 3 Static Formatter objects should be accessed in a synchronized manner
+29 9 29 13 UnsynchronizedStaticFormatter 3 Static Formatter objects should be accessed in a synchronized manner
+30 9 30 15 UnsynchronizedStaticFormatter 3 Static Formatter objects should be accessed in a synchronized manner
+30 9 30 15 UselessParentheses 4 Useless parentheses around `DATE`.
+31 9 31 21 UnsynchronizedStaticFormatter 3 Static Formatter objects should be accessed in a synchronized manner
+31 9 31 16 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Formats': 'DATE' is already in scope because it is declared in an enclosing type
+32 9 32 18 UnsynchronizedStaticFormatter 3 Static Formatter objects should be accessed in a synchronized manner
+33 9 33 14 UnsynchronizedStaticFormatter 3 Static Formatter objects should be accessed in a synchronized manner
+38 18 38 21 UnusedLocalVariable 3 Avoid unused local variables such as 'run'.
+38 30 38 36 UnsynchronizedStaticFormatter 3 Static Formatter objects should be accessed in a synchronized manner
+40 9 40 32 UnusedReturnValue 3 Result of 'java.lang.Object.toString()' is ignored.
+40 9 40 13 UnsynchronizedStaticFormatter 3 Static Formatter objects should be accessed in a synchronized manner
+44 13 44 25 UnsynchronizedStaticFormatter 3 Static Formatter objects should be accessed in a synchronized manner
+44 13 44 20 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Formats': 'DATE' is already in scope because it is declared in an enclosing type
+45 13 45 18 UnsynchronizedStaticFormatter 3 Static Formatter objects should be accessed in a synchronized manner
+47 23 47 30 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Formats': 'DATE' is already in scope because it is declared in an enclosing type
+48 13 48 17 UnsynchronizedStaticFormatter 3 Static Formatter objects should be accessed in a synchronized manner
+51 13 51 17 UnsynchronizedStaticFormatter 3 Static Formatter objects should be accessed in a synchronized manner
+55 17 55 21 UnsynchronizedStaticFormatter 3 Static Formatter objects should be accessed in a synchronized manner
+58 20 58 24 LocalVariableNamingConventions 1 The local variable name 'DATE' doesn't match '[a-z][a-zA-Z0-9]*'
+63 9 63 13 UnsynchronizedStaticFormatter 3 Static Formatter objects should be accessed in a synchronized manner
+74 20 74 24 UnsynchronizedStaticFormatter 3 Static Formatter objects should be accessed in a synchronized manner

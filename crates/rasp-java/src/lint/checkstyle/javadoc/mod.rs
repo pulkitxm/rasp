@@ -9,7 +9,7 @@ mod tree;
 use super::Rule;
 use crate::ast::{Class, ClassKind, Data, Id, Method};
 use crate::lint::{File, Finding};
-use crate::token::TokenKind;
+use crate::token::{Keyword, TokenKind};
 use std::collections::{HashMap, HashSet};
 use tree::Doc;
 
@@ -37,6 +37,7 @@ impl Docs {
         for (id, node) in file.nodes() {
             if let Some(index) = by_start.get(&node.start)
                 && is_documented(file, id)
+                && !is_detached(file, id, *index)
             {
                 valid[*index] = true;
                 lines.insert(file.line(node.start));
@@ -83,6 +84,19 @@ fn is_documented(file: &File<'_>, id: Id) -> bool {
     }
 }
 
+fn is_detached(file: &File<'_>, id: Id, comment: usize) -> bool {
+    let start = file.ast[id].start;
+    let between = file.lexed.comments.get(comment + 1..).unwrap_or_default();
+    matches!(file.data(id), Data::Package { .. })
+        && file
+            .next(start)
+            .is_some_and(|token| token.kind == TokenKind::Keyword(Keyword::Package))
+        && between
+            .iter()
+            .take_while(|other| other.start < start)
+            .any(|other| file.text(other.start, other.end).starts_with("/*"))
+}
+
 fn is_field(class: &Class<'_>, id: Id) -> bool {
     !class.record_components.contains(&id)
 }
@@ -104,7 +118,7 @@ fn check(file: &File<'_>, found: &mut Vec<Finding>) {
     let mut targets: Vec<(usize, Id)> = file
         .nodes()
         .filter_map(|(id, node)| Some((*docs.by_start.get(&node.start)?, id)))
-        .filter(|(_, id)| is_documented(file, *id))
+        .filter(|(index, id)| docs.is_valid(*index) && is_documented(file, *id))
         .collect();
     targets.sort_unstable();
     targets.dedup_by_key(|(index, _)| *index);

@@ -1,12 +1,11 @@
-use super::names::Names;
 use super::report::{end_place, place};
+use super::typing::is_exactly;
 use super::{File, Violation, literal, tree};
 use crate::ast::{BinaryOp, Data, Id, LiteralKind};
 use std::collections::BTreeSet;
 
 const MARKER: &str = "NOPMD";
 const ANNOTATION: &str = "SuppressWarnings";
-const CANONICAL: [&str; 1] = ["java.lang.SuppressWarnings"];
 const UNUSED: [&str; 6] = [
     "UnusedPrivateField",
     "UnusedLocalVariable",
@@ -90,7 +89,6 @@ fn regions(file: &File<'_>) -> (Vec<Region>, Vec<String>) {
     let mut regions = Vec::new();
     let mut unit = Vec::new();
     let mut before = 0;
-    let names = Names::new(file, &CANONICAL);
     for (id, node) in file.nodes() {
         let (annotations, is_top): (&[Id], bool) = match &node.data {
             Data::Package { annotations, .. } | Data::Module { annotations, .. } => {
@@ -100,7 +98,7 @@ fn regions(file: &File<'_>) -> (Vec<Region>, Vec<String>) {
             Data::Method(_) | Data::Variable(_) => (declared(file, id), false),
             _ => continue,
         };
-        let warnings = warnings(file, &names, annotations);
+        let warnings = warnings(file, annotations);
         let mut start = node.start;
         if is_top {
             start = before;
@@ -126,13 +124,13 @@ fn declared<'f>(file: &'f File<'_>, id: Id) -> &'f [Id] {
     tree::modifiers(file, id).map_or(&[], |modifiers| tree::annotations(file, modifiers))
 }
 
-fn warnings(file: &File<'_>, names: &Names, annotations: &[Id]) -> Vec<String> {
+fn warnings(file: &File<'_>, annotations: &[Id]) -> Vec<String> {
     let mut found = Vec::new();
     for annotation in annotations {
         let Data::Annotation { ty, args, .. } = file.data(*annotation) else {
             continue;
         };
-        if !names.refers(file, *ty) {
+        if !is_exactly(file, *ty, "java.lang.SuppressWarnings") {
             continue;
         }
         for arg in args {

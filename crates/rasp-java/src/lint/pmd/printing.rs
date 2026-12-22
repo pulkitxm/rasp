@@ -2,6 +2,7 @@ use super::File;
 use super::codestyle::{Necessity, depth, needed};
 use super::literal::unicode;
 use super::tree;
+use super::types::NameKind;
 use crate::ast::{Data, Id};
 
 const LONGEST_ARGUMENTS: usize = 20;
@@ -96,42 +97,46 @@ const fn arguments(args: &[Id]) -> Piece<'_> {
     }
 }
 
-fn has_type_case(name: &str) -> bool {
-    name.starts_with(char::is_uppercase) && name.contains(char::is_lowercase)
-}
-
-fn qualified_type<'s>(file: &File<'s>, id: Id) -> Option<Vec<&'s str>> {
+fn dotted<'f>(file: &'f File<'_>, id: Id, parts: &mut Vec<Piece<'f>>) {
     let mut names = Vec::new();
     let mut at = id;
     while let Data::MemberSelect { expr, name } = file.data(at) {
-        names.push(*name);
+        names.extend([Piece::Text(name), Piece::Text(".")]);
         at = *expr;
     }
-    let Data::Identifier { name: first } = file.data(at) else {
-        return None;
-    };
-    let is_type = names.first().is_some_and(|last| has_type_case(last))
-        && first.starts_with(char::is_lowercase)
-        && !matches!(*first, "this" | "super");
-    if !is_type {
-        return None;
+    if let Data::Identifier { name } = file.data(at) {
+        parts.push(Piece::Text(name));
     }
-    while names.last().is_some_and(|name| !has_type_case(name)) {
-        names.pop();
-    }
-    Some(names)
+    parts.extend(names.into_iter().rev());
 }
 
-fn qualifier<'f>(file: &'f File<'_>, id: Id, parts: &mut Vec<Piece<'f>>) {
-    let Some(names) = qualified_type(file, id) else {
-        parts.push(Piece::Operand(id));
-        return;
+fn chain<'f>(file: &'f File<'_>, id: Id, parts: &mut Vec<Piece<'f>>) {
+    let mut names = Vec::new();
+    let mut root = id;
+    while let Data::MemberSelect { expr, name } = file.data(root)
+        && !matches!(*name, "class" | "this" | "super")
+    {
+        names.push((root, *name));
+        root = *expr;
+    }
+    names.reverse();
+    let types = file.types();
+    let is_name =
+        matches!(file.data(root), Data::Identifier { name } if !matches!(*name, "this" | "super"));
+    let is_free = |id: Id| matches!(types.name_kind(id), NameKind::Type | NameKind::Unresolved);
+    let count = if is_name {
+        names.partition_point(|(id, _)| is_free(*id))
+    } else {
+        0
     };
-    for (index, name) in names.into_iter().rev().enumerate() {
-        if index > 0 {
-            parts.push(Piece::Text("."));
-        }
-        parts.push(Piece::Text(name));
+    let (free, fields) = names.split_at(count);
+    match free.last() {
+        Some((id, name)) if types.name_kind(*id) == NameKind::Type => parts.push(Piece::Text(name)),
+        Some((id, _)) => dotted(file, *id, parts),
+        None => parts.push(Piece::Operand(root)),
+    }
+    for (_, name) in fields {
+        parts.extend([Piece::Text("."), Piece::Text(name)]);
     }
 }
 
@@ -151,10 +156,10 @@ fn expand<'f>(file: &'f File<'_>, id: Id, pieces: &mut Vec<Piece<'f>>) {
         Data::MemberSelect { expr, name } => {
             if matches!(*name, "class" | "this" | "super") {
                 parts.push(Piece::Type(*expr));
+                parts.extend([Piece::Text("."), Piece::Text(name)]);
             } else {
-                qualifier(file, *expr, &mut parts);
+                chain(file, id, &mut parts);
             }
-            parts.extend([Piece::Text("."), Piece::Text(name)]);
         }
         Data::TypeCast { ty, expr } => parts.extend([
             Piece::Text("("),
@@ -232,8 +237,7 @@ fn expand<'f>(file: &'f File<'_>, id: Id, pieces: &mut Vec<Piece<'f>>) {
         } => {
             let name = match file.data(*select) {
                 Data::MemberSelect { expr, name } => {
-                    qualifier(file, *expr, &mut parts);
-                    parts.push(Piece::Text("."));
+                    parts.extend([Piece::Operand(*expr), Piece::Text(".")]);
                     *name
                 }
                 Data::Identifier { name } => *name,
@@ -263,7 +267,7 @@ fn expand<'f>(file: &'f File<'_>, id: Id, pieces: &mut Vec<Piece<'f>>) {
             ..
         } => {
             if file.data(*expr).is_expression() {
-                qualifier(file, *expr, &mut parts);
+                parts.push(Piece::Operand(*expr));
             } else {
                 parts.push(Piece::Type(*expr));
             }

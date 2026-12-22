@@ -91,6 +91,16 @@ pub fn location(file: &File<'_>, id: Id) -> Span {
     }
 }
 
+pub fn is_whole(file: &File<'_>, statement: Id) -> bool {
+    match file.parent(statement).map(|owner| file.data(owner)) {
+        Some(Data::For { init, update, .. }) => {
+            !init.contains(&statement) && !update.contains(&statement)
+        }
+        Some(Data::Case { body, .. }) => *body != Some(statement),
+        _ => true,
+    }
+}
+
 pub fn class<'f, 's>(file: &'f File<'s>, id: Id) -> Option<&'f Class<'s>> {
     match file.data(id) {
         Data::Class(class) => Some(class),
@@ -413,6 +423,34 @@ fn variable_name(file: &File<'_>, id: Id, variable: &Variable<'_>) -> Option<Tok
     None
 }
 
+pub fn declared_span(file: &File<'_>, id: Id) -> Span {
+    let (start, mut end) = name_span(file, id);
+    for token in file.tokens(end, file.ast[id].end) {
+        match token.kind {
+            TokenKind::LeftBracket => {}
+            TokenKind::RightBracket => end = token.end,
+            _ => break,
+        }
+    }
+    (start, end)
+}
+
+pub fn is_super(file: &File<'_>, id: Id) -> bool {
+    matches!(
+        file.data(id),
+        Data::Identifier { name: "super" } | Data::MemberSelect { name: "super", .. }
+    )
+}
+
+pub fn is_statement(file: &File<'_>, id: Id) -> bool {
+    matches!(file.data(id), Data::ExpressionStatement { .. })
+        && !file.parent(id).is_some_and(|above| match file.data(above) {
+            Data::For { init, update, .. } => init.contains(&id) || update.contains(&id),
+            Data::Case { body, .. } => *body == Some(id),
+            _ => false,
+        })
+}
+
 pub fn descendants(file: &File<'_>, root: Id, cross: bool) -> Vec<Id> {
     let mut all = Vec::new();
     file.ast.walk(root, &mut |id, above| {
@@ -426,7 +464,7 @@ pub fn descendants(file: &File<'_>, root: Id, cross: bool) -> Vec<Id> {
 
 pub fn is_boundary(file: &File<'_>, id: Id) -> bool {
     match file.data(id) {
-        Data::Class(class) => is_anonymous(class) || is_nested(file, id),
+        Data::Class(_) => !is_top_level(file, id),
         Data::Lambda { .. } => true,
         _ => false,
     }
