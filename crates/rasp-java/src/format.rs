@@ -124,25 +124,36 @@ const PASSES: [Pass; 4] = [
     },
 ];
 
+fn run(source: &str, options: &Options) -> Result<String, SyntaxError> {
+    let mut contents = source.to_owned();
+    let mut passes = PASSES.iter();
+    let formatted = loop {
+        let parsed = Parsed::new(&contents)?;
+        let mut changed = None;
+        for pass in passes.by_ref() {
+            let replacements = pass(&parsed, options)?;
+            if !replacements.is_empty() {
+                changed = Some(apply(&contents, &replacements));
+                break;
+            }
+        }
+        match changed {
+            Some(text) => contents = text,
+            None => break apply(&contents, &parsed.layout(options, &[0..contents.len()])?),
+        }
+    };
+    if options.reflow_long_strings {
+        wrap::wrap(&formatted, options)
+    } else {
+        Ok(formatted)
+    }
+}
+
 /// # Errors
 ///
 /// Returns the first syntax error, or the reason why the file cannot be formatted safely.
 pub fn format_once(source: &str, options: &Options) -> Result<String, SyntaxError> {
-    let mut contents = source.to_owned();
-    for pass in PASSES {
-        let replacements = pass(&Parsed::new(&contents)?, options)?;
-        if !replacements.is_empty() {
-            contents = apply(&contents, &replacements);
-        }
-    }
-    let parsed = Parsed::new(&contents)?;
-    let whole = 0..contents.len();
-    let formatted = apply(&contents, &parsed.layout(options, &[whole])?);
-    let formatted = if options.reflow_long_strings {
-        wrap::wrap(&formatted, options)?
-    } else {
-        formatted
-    };
+    let formatted = run(source, options)?;
     check::same_meaning(source, &formatted)?;
     Ok(formatted)
 }
@@ -150,16 +161,18 @@ pub fn format_once(source: &str, options: &Options) -> Result<String, SyntaxErro
 fn settle(source: &str, options: &Options) -> Result<Option<String>, SyntaxError> {
     let mut formatted = format_once(source, options)?;
     for _ in 0..MAX_RUNS {
-        let again = format_once(&formatted, options).map_err(|error| SyntaxError {
+        let unstable = |error: SyntaxError| SyntaxError {
             offset: 0,
             message: format!(
                 "the formatted file cannot be formatted again: {}",
                 error.message
             ),
-        })?;
+        };
+        let again = run(&formatted, options).map_err(unstable)?;
         if again == formatted {
             return Ok(Some(formatted));
         }
+        check::same_meaning(&formatted, &again).map_err(unstable)?;
         formatted = again;
     }
     Ok(None)
