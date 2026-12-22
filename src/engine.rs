@@ -15,6 +15,7 @@ use regex::Regex;
 use crate::cache::{self, Computed, FileState, ResultCache};
 use crate::config::{self, Config, RuleSetting};
 use crate::diagnostic::{Diagnostic, Finding, Fix, LineIndex, Severity};
+use crate::jvm_package::is_jvm_package;
 use crate::lang::Lang;
 use crate::rules::{self, CATALOG, FileCtx, Options};
 
@@ -109,7 +110,31 @@ pub(crate) enum Problem {
     NotInstalled,
     Failed,
     FileFailed,
+    Unsaved,
 }
+
+#[derive(Debug)]
+pub(crate) struct Unsaved {
+    path: PathBuf,
+    reason: std::io::Error,
+}
+
+impl Unsaved {
+    pub(crate) fn new(path: &Path, reason: std::io::Error) -> Self {
+        Self {
+            path: path.to_path_buf(),
+            reason,
+        }
+    }
+}
+
+impl std::fmt::Display for Unsaved {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "cannot write {}: {}", self.path.display(), self.reason)
+    }
+}
+
+impl std::error::Error for Unsaved {}
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ToolFailure {
@@ -127,6 +152,8 @@ impl ToolFailure {
                 Problem::NotInstalled
             } else if error.downcast_ref::<crate::tools::FileFailure>().is_some() {
                 Problem::FileFailed
+            } else if error.downcast_ref::<Unsaved>().is_some() {
+                Problem::Unsaved
             } else {
                 Problem::Failed
             },
@@ -141,6 +168,7 @@ pub(crate) fn describe(failures: &[ToolFailure]) -> String {
         (Problem::NotInstalled, "could not be installed"),
         (Problem::Failed, "could not run"),
         (Problem::FileFailed, "could not lint every file"),
+        (Problem::Unsaved, "could not save every fix"),
     ] {
         let mut tools: Vec<&str> = failures
             .iter()
@@ -446,10 +474,17 @@ fn is_pruned_dir(start: &Path, dir: &Path, vendored: bool) -> bool {
     dir.file_name().is_some_and(|name| {
         let name = name.to_string_lossy();
         (DEFAULT_EXCLUDES.contains(&name.as_ref())
-            && !(OUTPUT_DIRS.contains(&name.as_ref()) && in_source_tree(start, dir))
+            && !(OUTPUT_DIRS.contains(&name.as_ref())
+                && (in_source_tree(start, dir) || is_jvm_package(dir)))
             && !(matches!(name.as_ref(), "out" | "target") && holds_tracked_sources(dir)))
-            || (!vendored && VENDORED.contains(&name.as_ref()))
+            || (!vendored && is_vendored(dir))
     }) || dir.join("pyvenv.cfg").is_file()
+}
+
+pub(crate) fn is_vendored(dir: &Path) -> bool {
+    dir.file_name()
+        .is_some_and(|name| VENDORED.contains(&name.to_string_lossy().as_ref()))
+        && !is_jvm_package(dir)
 }
 
 fn in_source_tree(start: &Path, dir: &Path) -> bool {
@@ -681,8 +716,12 @@ pub(crate) fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
     Ok(text)
 }
 
-pub(crate) fn overwrite(path: &Path, read: &str, updated: &str) -> std::io::Result<()> {
-    if std::fs::read(path)? != read.as_bytes() {
+pub(crate) fn overwrite(
+    path: &Path,
+    read: impl AsRef<[u8]>,
+    updated: impl AsRef<[u8]>,
+) -> std::io::Result<()> {
+    if std::fs::read(path)? != read.as_ref() {
         return Err(std::io::Error::other(
             "the file changed while rasp was running, so it was left alone; run rasp again",
         ));
@@ -741,6 +780,7 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
     let checked = AtomicUsize::new(0);
     let fixed_files = AtomicUsize::new(0);
     let fixes_applied = AtomicUsize::new(0);
+    let unsaved = Mutex::new(Vec::new());
     let mut diagnostics: Vec<Diagnostic> = files
         .par_chunk_by(|a, b| a.parent() == b.parent())
         .flat_map(|files| files.par_chunks(STATES_AT_ONCE))
@@ -758,6 +798,12 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
                         _ = fixed_files.fetch_add(1, Ordering::Relaxed);
                         _ = fixes_applied.fetch_add(file.fixes, Ordering::Relaxed);
                     }
+                    if let Some(error) = file.unsaved {
+                        unsaved
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .push(ToolFailure::new("check", &error.into()));
+                    }
                     file.diagnostics
                 }
                 None => Vec::new(),
@@ -769,7 +815,7 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
     progress(files.len());
     Ok(Outcome {
         notes: Vec::new(),
-        failed: Vec::new(),
+        failed: unsaved.into_inner().unwrap_or_else(PoisonError::into_inner),
         diagnostics,
         files_checked: files.len(),
         files_fixed: fixed_files.into_inner(),
@@ -782,6 +828,7 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
 struct FileResult {
     diagnostics: Vec<Diagnostic>,
     fixes: usize,
+    unsaved: Option<Unsaved>,
 }
 
 fn cached_check(
@@ -818,6 +865,7 @@ fn cached_check(
     Some(FileResult {
         diagnostics: found,
         fixes: 0,
+        unsaved: None,
     })
 }
 
@@ -850,18 +898,25 @@ impl FilePlan<'_> {
         let found = self.analyze(rel, &text, Lang::detect(rel));
         let edits: Vec<Fix> = found.iter().filter_map(|(_, _, f)| f.fix.clone()).collect();
         let fixes = edits.len();
+        let mut unsaved = None;
         if fixes > 0
             && let Some(updated) = apply_fixes(&text, edits)
-            && overwrite(path, &text, &updated).is_ok()
         {
-            return Some(FileResult {
-                diagnostics: self.check(rel, &updated),
-                fixes,
-            });
+            match overwrite(path, &text, &updated) {
+                Ok(()) => {
+                    return Some(FileResult {
+                        diagnostics: self.check(rel, &updated),
+                        fixes,
+                        unsaved,
+                    });
+                }
+                Err(error) => unsaved = Some(Unsaved::new(path, error)),
+            }
         }
         Some(FileResult {
             diagnostics: to_diagnostics(rel, &text, found),
             fixes: 0,
+            unsaved,
         })
     }
 }
