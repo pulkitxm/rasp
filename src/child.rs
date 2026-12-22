@@ -126,6 +126,9 @@ const ADMIT_EVERY: Duration = Duration::from_millis(20);
 
 const MEMORY_EVERY: Duration = Duration::from_millis(100);
 
+#[cfg(not(target_os = "linux"))]
+const SCAN_SHARE: u32 = 20;
+
 pub(crate) fn configure(limits: crate::config::Limits) {
     _ = LIMITS.set(limits);
 }
@@ -262,43 +265,95 @@ fn supervise(
     }
 }
 
+fn memory_only() -> sysinfo::ProcessRefreshKind {
+    sysinfo::ProcessRefreshKind::nothing()
+        .without_tasks()
+        .with_memory()
+}
+
+#[cfg(target_os = "linux")]
+fn process_ids() -> Vec<u32> {
+    std::fs::read_dir("/proc").map_or_else(
+        |_| Vec::new(),
+        |entries| {
+            entries
+                .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())
+                .collect()
+        },
+    )
+}
+
+#[cfg(target_os = "linux")]
 fn group_memory(leader: u32) -> u64 {
-    static SAMPLE: Mutex<Option<(Instant, sysinfo::System)>> = Mutex::new(None);
-    let mut sample = SAMPLE.lock().unwrap_or_else(PoisonError::into_inner);
-    let mut system = match sample.take() {
-        Some((taken, system)) if taken.elapsed() < MEMORY_EVERY => {
-            let total = group_total(&system, leader);
-            *sample = Some((taken, system));
-            return total;
-        }
-        Some((_, system)) => system,
-        None => sysinfo::System::new(),
-    };
+    static LISTED: Mutex<Option<(Instant, Vec<u32>)>> = Mutex::new(None);
+    let mut listed = LISTED.lock().unwrap_or_else(PoisonError::into_inner);
+    let fresh = listed
+        .take()
+        .filter(|(listed_at, _)| listed_at.elapsed() < MEMORY_EVERY)
+        .unwrap_or_else(|| (Instant::now(), process_ids()));
+    let members: Vec<sysinfo::Pid> = fresh
+        .1
+        .iter()
+        .filter(|pid| in_group(**pid, leader))
+        .map(|pid| sysinfo::Pid::from_u32(*pid))
+        .collect();
+    *listed = Some(fresh);
+    drop(listed);
+    let mut system = sysinfo::System::new();
     _ = system.refresh_processes_specifics(
-        sysinfo::ProcessesToUpdate::All,
+        sysinfo::ProcessesToUpdate::Some(&members),
         true,
-        sysinfo::ProcessRefreshKind::nothing()
-            .without_tasks()
-            .with_memory(),
+        memory_only(),
     );
-    let total = group_total(&system, leader);
-    *sample = Some((Instant::now(), system));
+    members
+        .iter()
+        .filter_map(|pid| system.process(*pid))
+        .map(sysinfo::Process::memory)
+        .fold(0, u64::saturating_add)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn group_memory(leader: u32) -> u64 {
+    struct Sample {
+        system: sysinfo::System,
+        stale_at: Instant,
+    }
+    static SAMPLE: Mutex<Option<Sample>> = Mutex::new(None);
+    let mut slot = SAMPLE.lock().unwrap_or_else(PoisonError::into_inner);
+    let sample = slot.get_or_insert_with(|| Sample {
+        system: sysinfo::System::new(),
+        stale_at: Instant::now(),
+    });
+    let started = Instant::now();
+    if started >= sample.stale_at {
+        _ = sample.system.refresh_processes_specifics(
+            sysinfo::ProcessesToUpdate::All,
+            true,
+            memory_only(),
+        );
+        let spent = started.elapsed();
+        sample.stale_at = started + MEMORY_EVERY.max(spent.saturating_mul(SCAN_SHARE));
+    }
+    let total = group_total(&sample.system, leader);
+    drop(slot);
     total
 }
 
 #[cfg(unix)]
-fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
-    let Ok(leader) = i32::try_from(leader).map(nix::unistd::Pid::from_raw) else {
-        return 0;
+fn in_group(pid: u32, leader: u32) -> bool {
+    let (Ok(pid), Ok(leader)) = (i32::try_from(pid), i32::try_from(leader)) else {
+        return false;
     };
+    nix::unistd::getpgid(Some(nix::unistd::Pid::from_raw(pid)))
+        == Ok(nix::unistd::Pid::from_raw(leader))
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
     system
         .processes()
         .iter()
-        .filter(|(pid, _)| {
-            i32::try_from(pid.as_u32()).is_ok_and(|pid| {
-                nix::unistd::getpgid(Some(nix::unistd::Pid::from_raw(pid))) == Ok(leader)
-            })
-        })
+        .filter(|(pid, _)| in_group(pid.as_u32(), leader))
         .map(|(_, process)| process.memory())
         .fold(0, u64::saturating_add)
 }
