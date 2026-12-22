@@ -5,7 +5,8 @@ pub(super) const BREAKS: &str = "\\x{85}\\x{2028}\\x{2029}";
 pub(super) const LINE_ENDS: &str = "\\n\\r\\x{85}\\x{2028}\\x{2029}";
 
 const SPACE: &str = "\\x{20}\\t\\n\\x{b}\\x{c}\\r";
-const WIDE: &str = "\\x{20}\\t\\x{a0}\\x{1680}\\x{180e}\\x{2000}-\\x{200a}\\x{202f}\\x{205f}\\x{3000}";
+const WIDE: &str =
+    "\\x{20}\\t\\x{a0}\\x{1680}\\x{180e}\\x{2000}-\\x{200a}\\x{202f}\\x{205f}\\x{3000}";
 const TALL: &str = "\\n\\x{b}\\x{c}\\r\\x{85}\\x{2028}\\x{2029}";
 
 const SCRIPTS: [&str; 12] = [
@@ -85,9 +86,36 @@ fn property(name: &str) -> Option<String> {
     let short = name.strip_prefix("Is").unwrap_or(name);
     let is_category = matches!(
         short,
-        "L" | "Lu" | "Ll" | "Lt" | "Lm" | "Lo" | "M" | "Mn" | "Mc" | "Me" | "N" | "Nd" | "Nl"
-            | "No" | "P" | "Pc" | "Pd" | "Ps" | "Pe" | "Pi" | "Pf" | "Po" | "S" | "Sm" | "Sc"
-            | "Sk" | "So" | "Z" | "Zs" | "Zl" | "Zp"
+        "L" | "Lu"
+            | "Ll"
+            | "Lt"
+            | "Lm"
+            | "Lo"
+            | "M"
+            | "Mn"
+            | "Mc"
+            | "Me"
+            | "N"
+            | "Nd"
+            | "Nl"
+            | "No"
+            | "P"
+            | "Pc"
+            | "Pd"
+            | "Ps"
+            | "Pe"
+            | "Pi"
+            | "Pf"
+            | "Po"
+            | "S"
+            | "Sm"
+            | "Sc"
+            | "Sk"
+            | "So"
+            | "Z"
+            | "Zs"
+            | "Zl"
+            | "Zp"
     );
     if is_category {
         return Some(format!("\\p{{{short}}}"));
@@ -159,16 +187,13 @@ impl Translator {
             Item::Set(set) => return Some(set),
             Item::Char(c) => c,
         };
-        let is_range =
-            self.peek() == Some('-') && !matches!(self.peek_at(1), Some('[' | ']'));
+        let is_range = self.peek() == Some('-') && !matches!(self.peek_at(1), Some('[' | ']'));
         if !is_range {
             return Some(literal(first, self.flags.ignores_case));
         }
         self.at_next();
         match self.member()? {
-            Item::Char(last) if first <= last => {
-                Some(range(first, last, self.flags.ignores_case))
-            }
+            Item::Char(last) if first <= last => Some(range(first, last, self.flags.ignores_case)),
             _ => None,
         }
     }
@@ -216,8 +241,7 @@ impl Translator {
                     self.at_next();
                 }
                 let is_closed = self.eat('}');
-                return char::from_u32(u32::from_str_radix(&code, 16).ok()?)
-                    .filter(|_| is_closed);
+                return char::from_u32(u32::from_str_radix(&code, 16).ok()?).filter(|_| is_closed);
             }
             'x' => return char::from_u32(self.hex(2)?),
             'u' => return self.unit(),
@@ -244,7 +268,10 @@ impl Translator {
         if !self.eat('\\') || !self.eat('u') {
             return None;
         }
-        let low = self.hex(4)?.checked_sub(0xdc00).filter(|low| *low < 0x400)?;
+        let low = self
+            .hex(4)?
+            .checked_sub(0xdc00)
+            .filter(|low| *low < 0x400)?;
         char::from_u32(0x10000 + ((high - 0xd800) << 10) + low)
     }
 
