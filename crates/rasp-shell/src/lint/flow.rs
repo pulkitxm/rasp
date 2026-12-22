@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::tree::{Id, Tree};
 use super::words::{assign_name, is_name, literal, param_name};
@@ -261,20 +261,15 @@ impl<'a> Engine<'_, 'a> {
             self.merge(&mut state, left);
         }
         if state.live {
-            let last: Vec<u32> = state
+            let last: BTreeSet<Id> = state
                 .funcs
                 .iter()
-                .copied()
-                .filter(|set| *set != 0)
+                .flat_map(|set| self.members(*set))
+                .filter(|id| !self.flow.called.contains(id))
                 .collect();
-            for set in last {
-                if self
-                    .members(set)
-                    .iter()
-                    .any(|id| !self.flow.called.contains(id))
-                {
-                    self.call(set, Vec::new(), &mut state.clone());
-                }
+            for id in last {
+                let set = self.set(vec![id]);
+                self.call(set, Vec::new(), &mut state.clone());
             }
         }
         state = self.unknown();
