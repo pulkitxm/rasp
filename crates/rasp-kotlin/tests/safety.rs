@@ -83,11 +83,14 @@ fn an_operator_and_a_margin_at_the_start_of_a_line_are_kept() {
 }
 
 #[test]
-fn a_comment_that_swallows_a_catch_is_refused() {
-    refused(
-        "fun f() {\n    try {\n        g()\n    }\n    // Why\n    catch (e: Exception) {\n        h()\n    }\n}\n",
-        &[],
-    );
+fn a_comment_before_a_catch_keeps_its_line() {
+    let source = "fun f() {\n    try {\n        g()\n    }\n    // Why\n    catch (e: Exception) {\n        h()\n    }\n}\n";
+    assert_eq!(format(source, "A.kt", &config(&[])).unwrap(), source);
+}
+
+#[test]
+fn a_comment_that_swallows_an_expression_body_is_refused() {
+    refused("fun f() // Why\n    = 1\n", &[]);
 }
 
 #[test]

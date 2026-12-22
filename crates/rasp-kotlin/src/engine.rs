@@ -1,6 +1,9 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::rc::Rc;
+use std::sync::LazyLock;
+
+use regex::Regex;
 
 use crate::config::{CodeStyle, Config, EndOfLine};
 use crate::ext::Flow;
@@ -16,9 +19,15 @@ const MAX_SETTLE_RUNS: usize = 10;
 const MAX_TREE_DEPTH: usize = 20_000;
 const STACK_SIZE: usize = 256 << 20;
 const WHEN_ENTRY_BRACING: &str = "ktlint_standard_when-entry-bracing";
+const TRY_SPACING: &str = "ktlint_standard_try-catch-finally-spacing";
 const INVALID: &str = "The ktlint rules would turn this file into code that is not valid Kotlin";
 const UNREADABLE: &str = "The ktlint rules would give code they cannot format again";
 const CHANGED: &str = "The ktlint rules would change what the code in this file does";
+
+static COMMENT_BEFORE_HANDLER: LazyLock<Regex> = LazyLock::new(|| {
+    #[expect(clippy::expect_used, reason = "the pattern is a constant")]
+    Regex::new(r"(?://[^\n]*\n|\*/)\s*(?:catch|finally)\b").expect("the pattern compiles")
+});
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finding {
@@ -618,7 +627,12 @@ fn with_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, Failure> {
 }
 
 pub fn format(source: &str, path: &str, config: &Config) -> Result<String, Failure> {
-    with_stack(|| format_with_bars(source, path, config))?
+    let config = if COMMENT_BEFORE_HANDLER.is_match(source) {
+        Cow::Owned(config.without_rule(TRY_SPACING))
+    } else {
+        Cow::Borrowed(config)
+    };
+    with_stack(|| format_with_bars(source, path, &config))?
 }
 
 pub fn lint(source: &str, path: &str, config: &Config) -> (Vec<Finding>, Option<Failure>) {

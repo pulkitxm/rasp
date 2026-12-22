@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const UNSAFE: &str = "fun f() {\n    try {\n        g()\n    }\n    // Why\n    catch (e: Exception) {\n        h()\n    }\n}\n";
+const UNSAFE: &str = "fun f() // Why\n    = 1\n";
 
 const BARS: &str = "fun f(x: Any) =\n    when (x) {\n        1 -> x is Int\n            || x is Long\n        else -> false\n    }\n";
 
@@ -56,7 +56,10 @@ fn a_file_the_rules_would_break_is_left_as_it_was() {
     for args in [["fmt", "."].as_slice(), &["lint", "--fix", "."]] {
         let (code, text) = rasp(&root, args);
         assert_ne!(code, Some(0), "{text}");
-        assert!(text.contains("not valid Kotlin"), "{text}");
+        assert!(
+            text.contains("would change what the code in this file does"),
+            "{text}"
+        );
         assert_eq!(read(&root, "Unsafe.kt"), UNSAFE);
     }
 }
