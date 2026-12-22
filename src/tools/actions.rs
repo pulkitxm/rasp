@@ -76,10 +76,19 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
-    let runs = run_bounded(rels.iter().collect(), cores, |rel| {
-        lint_one(root, rel, &shellcheck)
+    let long: Vec<bool> = files.iter().map(|file| has_long_script(file)).collect();
+    let runs = run_bounded(rels.iter().zip(&long).collect(), cores, |(rel, long)| {
+        lint_one(root, rel, (!long).then_some(shellcheck.as_path()))
     });
     let mut linted = Linted::from(Vec::new());
+    for (rel, _) in rels.iter().zip(&long).filter(|(_, long)| **long) {
+        linted.failed.push(FileFailure {
+            tool: ACTIONLINT.name,
+            path: rel.clone(),
+            reason: "a script of 64 KiB or more is too long for ShellCheck, so the file was linted without it"
+                .to_owned(),
+        });
+    }
     for (rel, run) in rels.iter().zip(runs) {
         match run.map_err(|_| anyhow::anyhow!("actionlint panicked"))? {
             Ok(found) => linted.found.extend(found),
@@ -96,11 +105,32 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     Ok(linted)
 }
 
-fn lint_one(root: &Path, rel: &str, shellcheck: &Path) -> Result<Vec<Found>> {
+const LONGEST_SCRIPT: usize = 65_000;
+
+fn has_long_script(file: &Path) -> bool {
+    std::fs::read_to_string(file)
+        .ok()
+        .filter(|text| text.len() > LONGEST_SCRIPT)
+        .and_then(|text| serde_yaml_ng::from_str::<serde_yaml_ng::Value>(&text).ok())
+        .is_some_and(|workflow| {
+            let jobs = workflow.get("jobs").and_then(|jobs| jobs.as_mapping());
+            jobs.into_iter()
+                .flat_map(|jobs| jobs.values())
+                .filter_map(|job| job.get("steps")?.as_sequence())
+                .flatten()
+                .filter_map(|step| step.get("run")?.as_str())
+                .any(|script| script.len() > LONGEST_SCRIPT)
+        })
+}
+
+fn lint_one(root: &Path, rel: &str, shellcheck: Option<&Path>) -> Result<Vec<Found>> {
     let args = vec![
         "-format={{json .}}".to_owned(),
         "-no-color".to_owned(),
-        format!("-shellcheck={}", shellcheck.display()),
+        shellcheck.map_or_else(
+            || "-shellcheck=".to_owned(),
+            |shellcheck| format!("-shellcheck={}", shellcheck.display()),
+        ),
         rel.to_owned(),
     ];
     let output = run_tool(
