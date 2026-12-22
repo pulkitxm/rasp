@@ -98,7 +98,7 @@ fn describe(store: &ConfigStore, config: &Config, out: &mut String) -> Result<()
     let local = config.path_sourced_gems_in_target().unwrap_or_default();
     _ = writeln!(out, "local {}", local.join(" "));
     for cop in cop_names() {
-        let state = config.cop_enabled(cop);
+        let state = config.status(cop);
         _ = write!(
             out,
             "{cop} {} {} ",

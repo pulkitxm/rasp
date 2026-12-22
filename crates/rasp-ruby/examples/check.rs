@@ -1,9 +1,10 @@
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
+use std::path::{Path, PathBuf};
 use std::{env, panic};
 
 use rasp_ruby::comment_config::CommentConfig;
-use rasp_ruby::config::Config;
+use rasp_ruby::config::{Config, ConfigStore, Environment, Options as ConfigOptions};
 use rasp_ruby::cop::{CopDef, Options, Status};
 use rasp_ruby::cops::{self, AllCops};
 use rasp_ruby::file::SourceFile;
@@ -77,7 +78,13 @@ fn run(path: &str, config: &Config, defs: &[&'static CopDef]) -> Option<Vec<Stri
 
 fn main() {
     let args: Vec<String> = env::args().collect();
-    let config = Config::with(&fs::read_to_string(&args[1]).expect("config"));
+    let options = ConfigOptions {
+        config: Some(PathBuf::from(&args[1])),
+        ..ConfigOptions::default()
+    };
+    let config = ConfigStore::new(Path::new("."), options, Environment::from_process())
+        .for_pwd()
+        .expect("config");
     let list = fs::read_to_string(&args[2]).expect("list");
     let defs: Vec<_> = cops::ported()
         .filter(|def| {

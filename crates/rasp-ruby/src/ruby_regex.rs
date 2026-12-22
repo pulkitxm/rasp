@@ -156,7 +156,7 @@ impl Regexp {
     }
 
     #[must_use]
-    pub fn captures<'t>(&self, text: &'t str) -> Option<fancy_regex::Captures<'t>> {
+    pub fn captures<'t>(&self, text: &'t str) -> Option<fancy_regex::Captures<'t, str>> {
         self.0.captures(text).ok().flatten()
     }
 
@@ -167,7 +167,7 @@ impl Regexp {
     pub fn captures_iter<'t>(
         &self,
         text: &'t str,
-    ) -> impl Iterator<Item = fancy_regex::Captures<'t>> {
+    ) -> impl Iterator<Item = fancy_regex::Captures<'t, str>> {
         self.0.captures_iter(text).filter_map(Result::ok)
     }
 
@@ -175,10 +175,12 @@ impl Regexp {
     pub fn replace_all(
         &self,
         text: &str,
-        with: impl Fn(&fancy_regex::Captures<'_>) -> String,
+        with: impl Fn(&fancy_regex::Captures<'_, str>) -> String,
     ) -> String {
         self.0
-            .replace_all(text, |captures: &fancy_regex::Captures<'_>| with(captures))
+            .replace_all(text, |captures: &fancy_regex::Captures<'_, str>| {
+                with(captures)
+            })
             .into_owned()
     }
 }

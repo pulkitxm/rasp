@@ -13,7 +13,6 @@ categories = ["development-tools"]
 fancy-regex = "0.21.0"
 indexmap = "2.15.0"
 lib-ruby-parser = "=4.0.6"
-indexmap = "2.15.0"
 regex = "1.13"
 saphyr-parser = "0.4.1"
 

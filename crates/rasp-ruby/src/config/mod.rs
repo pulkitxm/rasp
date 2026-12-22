@@ -326,9 +326,8 @@ impl Config {
 
     pub fn for_enabled_cop(&self, name: &str) -> &CopConfig {
         static EMPTY: OnceLock<CopConfig> = OnceLock::new();
-        let config = self.for_cop(name);
-        if config.truthy("Enabled") {
-            config
+        if self.cop_enabled(name) {
+            self.for_cop(name)
         } else {
             EMPTY.get_or_init(CopConfig::default)
         }
@@ -401,7 +400,11 @@ impl Config {
         &self.all_cops
     }
 
-    pub fn cop_enabled(&self, name: &str) -> Enabled {
+    pub fn cop_enabled(&self, name: &str) -> bool {
+        self.for_cop(name).truthy("Enabled")
+    }
+
+    pub fn status(&self, name: &str) -> Enabled {
         let config = self.for_cop(name);
         let safe = !self.options.safe || config.get("Safe").is_none_or(Value::truthy);
         let state = |on: bool| {

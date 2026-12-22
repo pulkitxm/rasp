@@ -184,7 +184,7 @@ impl<'a> Cx<'a> {
         comment_config: &'a CommentConfig<'a>,
         options: Options,
     ) -> Self {
-        let config = all.for_cop(def.name);
+        let config = all.for_badge(def.name);
         Self {
             file,
             def,

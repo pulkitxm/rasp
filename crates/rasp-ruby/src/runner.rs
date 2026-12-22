@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::path::Path;
 
 use crate::comment_config::CommentConfig;
 use crate::config::Config;
@@ -51,9 +52,9 @@ pub fn relevant_cops(
     defs.filter(|cop| {
         !names_cop(request.except, cop)
             && (request.only.is_empty() || names_cop(request.only, cop))
-            && config.cop_relevant_file(cop.name, path)
+            && config.cop_relevant_file(cop.name, Path::new(path))
             && (comments.opt_in.iter().any(|name| name == cop.name)
-                || ((request.only.contains(&cop.name) || config.cop_enabled(cop.name))
+                || ((request.only.contains(&cop.name) || config.status(cop.name).is_true())
                     && (cop.min_ruby..=cop.max_ruby).contains(&ruby)))
     })
     .collect()
@@ -75,7 +76,7 @@ fn inspect_once(
         cops::names()
             .iter()
             .copied()
-            .filter(|name| !config.cop_enabled(name))
+            .filter(|name| !config.status(name).is_true())
             .collect()
     };
     let forced = request.only.contains(&"Lint/RedundantCopDisableDirective");

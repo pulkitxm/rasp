@@ -208,8 +208,8 @@ fn defaults_apply_without_a_configuration() {
     let config = project.config();
     assert_eq!(config.for_cop("Layout/LineLength").int("Max"), Some(120));
     assert_eq!(config.target_ruby_version(), 27);
-    assert!(config.cop_enabled("Lint/Syntax").is_true());
-    assert_eq!(config.cop_enabled("Style/Send"), Enabled::False);
+    assert!(config.status("Lint/Syntax").is_true());
+    assert_eq!(config.status("Style/Send"), Enabled::False);
     assert!(!config.active_support_extensions_enabled());
     assert_eq!(config.string_literals_frozen_by_default(), None);
     assert!(config.gem_versions_in_target().is_none());
@@ -257,8 +257,8 @@ fn departments_disable_and_exclude() {
         "Style:\n  Enabled: false\n  Exclude: [lib/*]\nStyle/For:\n  Enabled: true\n  Exclude: [bin/*]\n",
     );
     let config = project.config();
-    assert!(config.cop_enabled("Style/For").is_true());
-    assert_eq!(config.cop_enabled("Style/Not"), Enabled::False);
+    assert!(config.status("Style/For").is_true());
+    assert_eq!(config.status("Style/Not"), Enabled::False);
     let relevant =
         |path: &str| config.cop_relevant_file("Style/For", Path::new(&project.path(path)));
     assert!(relevant("app/a.rb"));
@@ -279,14 +279,14 @@ fn a_child_overrides_a_department_its_parent_disabled() {
         ],
     );
     let config = project.config();
-    assert!(config.cop_enabled("Style/For").is_true());
-    assert_eq!(config.cop_enabled("Style/Not"), Enabled::False);
+    assert!(config.status("Style/For").is_true());
+    assert_eq!(config.status("Style/Not"), Enabled::False);
 }
 
 #[test]
 fn new_and_default_switches() {
     let pending = "Style/ComparableClamp";
-    let state = |name: &str, text: &str, cop: &str| single(name, text).config().cop_enabled(cop);
+    let state = |name: &str, text: &str, cop: &str| single(name, text).config().status(cop);
     assert_eq!(state("new-1", "", pending), Enabled::Pending);
     assert_eq!(
         state("new-2", "AllCops: {NewCops: enable}", pending),
@@ -374,8 +374,8 @@ fn inheritance_reads_globs_and_gems() {
     );
     let home = project.path("home");
     let config = project.set("GEM_HOME", &home).config();
-    assert_eq!(config.cop_enabled("Style/For"), Enabled::False);
-    assert_eq!(config.cop_enabled("Style/Not"), Enabled::False);
+    assert_eq!(config.status("Style/For"), Enabled::False);
+    assert_eq!(config.status("Style/Not"), Enabled::False);
     assert_eq!(config.for_cop("Layout/LineLength").int("Max"), Some(99));
 }
 

@@ -147,7 +147,7 @@ pub fn pass<'a>(
 ) -> Pass {
     let (correcting, others): (Vec<_>, Vec<_>) = defs
         .iter()
-        .partition(|def| is_correcting(def, config.for_cop(def.name), options));
+        .partition(|def| is_correcting(def, config.for_badge(def.name), options));
     let results = investigate(file, &correcting, config, comments, options);
     let mut merged = Corrector::new(file.src);
     let mut applied: Vec<&CopDef> = Vec::new();
