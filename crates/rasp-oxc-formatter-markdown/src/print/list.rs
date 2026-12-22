@@ -112,7 +112,11 @@ fn write_list_item<'a>(
     let alignment = indent_width.saturating_sub(list_prefix_len).min(3);
     let parent = block::Parent::ListItem { loose, after_checkbox: false };
 
+    let mut next = 0;
     for (i, child) in item.children.iter().enumerate() {
+        if i < next {
+            continue;
+        }
         if i > 0 {
             let blank = block::double_gap(&item.children, i, parent, f);
             // A type 7 HTML block right after a paragraph starts on a lazy line
@@ -127,6 +131,10 @@ fn write_list_item<'a>(
             } else if !python_block::write_inner_gap(&item.children, i, f) {
                 write_gap(blank, f);
             }
+        }
+        if let Some(end) = block::write_definition_list(&item.children, i, f) {
+            next = end + 1;
+            continue;
         }
         // The first block follows the checkbox on its line: its first line is not a line start
         let child_parent = if i == 0 && !checkbox.is_empty() {
