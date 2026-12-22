@@ -242,6 +242,11 @@ enum Assembly {
     Block(usize),
 }
 
+fn starts_a_trigraph(text: &str) -> bool {
+    text.strip_prefix("??")
+        .is_some_and(|rest| rest.starts_with(['=', '/', '\'', '(', ')', '!', '<', '>', '-']))
+}
+
 fn path_in_angles(text: &str) -> Option<usize> {
     let end = text
         .find(|c: char| !matches!(c, '<' | '/' | '.' | '-' | '+' | '_') && !c.is_alphanumeric())?;
@@ -615,6 +620,13 @@ impl Rules<'_> {
                 lexer.seek(end);
                 continue;
             }
+            if text.get(start..).is_some_and(starts_a_trigraph) {
+                end = start + 3;
+                scan.items
+                    .push(Item::new(text.get(start..end).unwrap_or_default()));
+                lexer.seek(end);
+                continue;
+            }
             scan.read_assembly(raw, breaks);
             self.push_token(&mut scan, token, raw, touches);
         }
@@ -653,7 +665,7 @@ impl Rules<'_> {
             Kind::Semi if scan.closing.closes => {}
             _ => scan.closing = Closing::default(),
         }
-        self.push(scan, token.kind, code, touches);
+        self.push(scan, token.kind, code);
     }
 
     fn import_line(&self, text: &str, at: usize) -> Option<(String, usize)> {
@@ -753,15 +765,7 @@ impl Rules<'_> {
         scan.push_text(Cow::Owned(prefix.to_owned()), content, suffix);
     }
 
-    fn push<'a>(&self, scan: &mut Scan<'a>, kind: Kind, code: Cow<'a, str>, touches: bool) {
-        if code == "?"
-            && touches
-            && let Some(Item::Code(last)) = scan.items.last_mut()
-            && last == "?"
-        {
-            *last = Cow::Borrowed("??");
-            return;
-        }
+    fn push<'a>(&self, scan: &mut Scan<'a>, kind: Kind, code: Cow<'a, str>) {
         if kind.is_string_literal() {
             self.push_string(scan, code);
             return;

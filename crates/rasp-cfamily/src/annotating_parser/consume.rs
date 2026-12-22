@@ -445,6 +445,22 @@ impl<'a> AnnotatingParser<'a, '_> {
         }
     }
 
+    fn keep_paths_in_angles(&self) {
+        let mut is_inside = false;
+        let mut at = self.current;
+        while let Some(tok) = at {
+            if is_inside {
+                tok.set_finalized_type(TT::ImplicitStringLiteral);
+            }
+            if tok.is(Kind::Less) {
+                is_inside = true;
+            } else if tok.is(Kind::Greater) {
+                is_inside = false;
+            }
+            at = tok.nxt();
+        }
+    }
+
     fn parse_warning_or_error(&mut self) {
         self.next();
         self.next();
@@ -495,6 +511,7 @@ impl<'a> AnnotatingParser<'a, '_> {
             Pp::Include | Pp::IncludeNext | Pp::Import => {
                 self.next();
                 self.parse_include_directive();
+                self.keep_paths_in_angles();
                 line_type = LineType::ImportStatement;
             }
             Pp::Error | Pp::Warning => self.parse_warning_or_error(),
@@ -506,6 +523,10 @@ impl<'a> AnnotatingParser<'a, '_> {
                     current.spaces_required_before.set(1);
                 }
                 self.parse_line();
+            }
+            Pp::Embed => {
+                self.next();
+                self.keep_paths_in_angles();
             }
             _ => {}
         }

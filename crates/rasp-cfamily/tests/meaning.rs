@@ -36,9 +36,10 @@ fn a_file_path_in_a_macro_keeps_its_bytes() {
         "#define LESS(a, b) a<b/c>d\n",
         "#define LESS(a, b) a<b / c> d\n",
     );
-    refused("", "#embed <my-data/logo.png>\n");
+    stays("", "#embed <my-data/logo.png>\n");
+    stays("", "#include FIND(<my-x/b.h>)\n");
     refused("", "#define H(x) <x>\n#include H(sys/types.h)\n");
-    refused("", "#include /* x */ <a/b-c.h>\n");
+    stays("", "#include /* x */ <a/b-c.h>\n");
     refused("", "#pragma include_alias(<a-b/c.h>, <d.h>)\n");
 }
 
@@ -124,6 +125,14 @@ fn numbers_stay_valid_when_they_are_formatted_again() {
 }
 
 #[test]
+fn a_number_in_a_file_name_is_not_formatted() {
+    stays(
+        "NumericLiteralCase: {HexDigit: Upper, Suffix: Upper}\n",
+        "#include <2geom/x.h>\n#include <3ds.h>\n",
+    );
+}
+
+#[test]
 fn a_struct_keeps_its_semicolon() {
     let options = "RemoveSemicolon: true\n";
     refused(options, "struct D : decltype(foo()) { int x; }; int y;\n");
@@ -132,6 +141,12 @@ fn a_struct_keeps_its_semicolon() {
         "x.cpp",
         "class C { C() : x{1} {}; int y{3}; };\n",
         "class C {\n  C() : x{1} {}\n  int y{3};\n};\n",
+    );
+    becomes(
+        options,
+        "x.cpp",
+        "class C : D {\npublic:\n  void f() OVERRIDE { g(); };\n  int y;\n};\n",
+        "class C : D {\npublic:\n  void f() OVERRIDE { g(); }\n  int y;\n};\n",
     );
 }
 

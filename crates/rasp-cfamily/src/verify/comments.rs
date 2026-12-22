@@ -17,7 +17,7 @@ fn label_words(comment: &str) -> Option<Vec<&str>> {
         let text = comment.strip_prefix("/*").unwrap_or(comment);
         text.strip_suffix("*/").unwrap_or(text)
     });
-    let text = text.trim();
+    let text = text.trim().trim_start_matches(['!', ' ']);
     text.strip_suffix(['.', ';'])
         .unwrap_or(text)
         .split_whitespace()
@@ -206,6 +206,8 @@ mod tests {
             "// namespace (anonymous)",
             "// namespace <unnamed>",
             "// end namespace a;",
+            "// !a",
+            "//! namespace a",
             "// SUITE(old)",
             "// SUITE(\"an old name\").",
         ] {

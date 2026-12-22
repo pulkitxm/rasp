@@ -165,7 +165,7 @@ fn may_lose_its_semicolon(items: &[Item<'_>], partners: &[usize], open: usize) -
                 has_colon |= code == ":";
                 is_after_parameters = true;
             }
-            _ if !has_parameters => is_after_parameters = false,
+            _ if !has_parameters && !names_a_macro(code) => is_after_parameters = false,
             _ => {}
         }
         is_empty = false;
@@ -298,7 +298,7 @@ fn without_double_parentheses<'a>(style: &FormatStyle, items: Vec<Item<'a>>) -> 
             && items
                 .get(close + 1)
                 .and_then(Item::code)
-                .is_some_and(|next| matches!(next, ")" | ","));
+                .is_some_and(|next| matches!(next, ")" | "," | "}"));
         if is_doubled || is_returned || is_argument {
             is_dropped[open] = true;
             is_dropped[close] = true;
@@ -717,7 +717,9 @@ impl Braces<'_> {
             return self.group("}");
         }
         if self.sees(";") {
+            self.out.push(Item::new("{"));
             self.copy();
+            self.out.push(Item::new("}"));
             return Some(());
         }
         self.out.push(Item::new("{"));

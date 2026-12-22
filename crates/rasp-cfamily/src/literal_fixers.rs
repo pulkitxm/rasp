@@ -30,22 +30,41 @@ const fn base_of(literal: &[u8]) -> Base {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Path {
+    None,
+    Directive,
+    Include,
+    Inside,
+}
+
 fn for_each_literal(code: &str, lang: LangOpts, mut visit: impl FnMut(usize, &str)) {
     let mut lexer = RawLexer::new(code, lang);
     lexer.set_comment_retention(true);
     let mut skip = false;
+    let mut path = Path::None;
     loop {
         let token = lexer.lex();
         if lexer.position() >= code.len() {
             return;
         }
-        if token.len < 2 {
-            continue;
-        }
         let start = token.start as usize;
         let text = code
             .get(start..start + token.len as usize)
             .unwrap_or_default();
+        path = match (path, token.kind) {
+            (_, Kind::Hash) => Path::Directive,
+            (Path::Directive, _) if matches!(text, "include" | "include_next" | "import") => {
+                Path::Include
+            }
+            (Path::Include, Kind::Less) => Path::Inside,
+            (Path::Inside, Kind::Greater) => Path::None,
+            (Path::Inside, _) => continue,
+            _ => Path::None,
+        };
+        if token.len < 2 {
+            continue;
+        }
         if token.kind == Kind::Comment {
             if is_clang_format_off(text) {
                 skip = true;
