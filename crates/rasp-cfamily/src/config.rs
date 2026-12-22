@@ -421,6 +421,26 @@ fn expand_tilde(path: &str) -> String {
     }
 }
 
+fn inherited_folder(directory: &Path, inherit: &str) -> PathBuf {
+    directory.join(remove_dots(&PathBuf::from(expand_tilde(inherit))))
+}
+
+#[must_use]
+pub fn folders_inherited_by(config: &Path) -> Vec<PathBuf> {
+    let Some(directory) = config.parent() else {
+        return Vec::new();
+    };
+    let Ok(text) = std::fs::read(config) else {
+        return Vec::new();
+    };
+    read_styles(&text, "", &llvm_style(LanguageKind::Cpp), true)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|style| !matches!(style.inherit_config.as_str(), "" | ".."))
+        .map(|style| inherited_folder(directory, &style.inherit_config))
+        .collect()
+}
+
 fn apply_child_configurations(style: &mut FormatStyle, children: &[Vec<u8>]) {
     for child in children.iter().rev() {
         let _ = parse_configuration(child, "", style, false, false);
@@ -482,8 +502,7 @@ impl Search {
                 let inherit = std::mem::take(&mut self.style.inherit_config);
                 is_redirected = inherit != "..";
                 if is_redirected {
-                    next =
-                        Some(directory.join(remove_dots(&PathBuf::from(expand_tilde(&inherit)))));
+                    next = Some(inherited_folder(&directory, &inherit));
                 }
                 self.children.push(text);
                 found = true;

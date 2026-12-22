@@ -185,8 +185,8 @@ fn without_double_parentheses<'a>(style: &FormatStyle, items: Vec<Item<'a>>) -> 
     let deduces_references = items
         .windows(3)
         .any(|w| w[0].is("decltype") && w[1].is("(") && w[2].is("auto"));
-    let returns = style.remove_parentheses == RemoveParenthesesStyle::ReturnStatement
-        && !deduces_references;
+    let returns =
+        style.remove_parentheses == RemoveParenthesesStyle::ReturnStatement && !deduces_references;
     for (open, &close) in partners.iter().enumerate() {
         if close == usize::MAX || close < open || !items[open].is("(") {
             continue;
@@ -203,8 +203,13 @@ fn without_double_parentheses<'a>(style: &FormatStyle, items: Vec<Item<'a>>) -> 
                 items[name].code().is_some_and(|name| {
                     matches!(
                         name,
-                        "decltype" | "typeof" | "__typeof__" | "__typeof" | "typeof_unqual"
-                            | "__attribute__" | "__attribute"
+                        "decltype"
+                            | "typeof"
+                            | "__typeof__"
+                            | "__typeof"
+                            | "typeof_unqual"
+                            | "__attribute__"
+                            | "__attribute"
                     )
                 })
             });
@@ -383,9 +388,10 @@ fn using_declaration(items: &[Item<'_>]) -> Option<usize> {
     let is_plain = !line.is_empty()
         && !line[0].is("namespace")
         && !line[0].is("enum")
-        && line
-            .iter()
-            .all(|item| item.code().is_some_and(|code| !matches!(code, "=" | "#" | "{")));
+        && line.iter().all(|item| {
+            item.code()
+                .is_some_and(|code| !matches!(code, "=" | "#" | "{"))
+        });
     is_plain.then_some(end)
 }
 
@@ -534,8 +540,7 @@ impl Braces<'_> {
     fn control(&mut self) -> Option<()> {
         let is_if = self.sees("if");
         self.copy();
-        while self.at < self.items.len()
-            && !["(", "{", "}", ";"].iter().any(|code| self.sees(code))
+        while self.at < self.items.len() && !["(", "{", "}", ";"].iter().any(|code| self.sees(code))
         {
             self.copy();
         }

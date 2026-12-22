@@ -3,8 +3,8 @@
 Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
-use crate::budget::is_too_deep_to_parse;
 use crate::annotator::TokenAnnotator;
+use crate::budget::is_too_deep_to_parse;
 use crate::kinds::{Kind, Pp, TT};
 use crate::line::{AnnotatedLine, UnwrappedLine};
 use crate::style::{BraceBreakingStyle, FormatStyle, LanguageKind, ShortRecordStyle};

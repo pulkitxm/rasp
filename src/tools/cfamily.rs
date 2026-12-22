@@ -621,7 +621,11 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     match formatted {
         Ok(Outcome::Formatted(output)) => Ok(output),
         Ok(Outcome::Ignored) => Ok(text.to_owned()),
-        Err(Failure::Spent(spent)) => Err(Stopped::new("the C formatter", spent).into()),
+        Err(Failure::Spent(spent)) => {
+            const NAME: &str = "the C formatter";
+            Err(Stopped::new(NAME, spent)
+                .map_or_else(|| anyhow::anyhow!("{NAME} {spent}"), Into::into))
+        }
         Err(Failure::Refused(reason)) => bail!("{reason}"),
     }
 }

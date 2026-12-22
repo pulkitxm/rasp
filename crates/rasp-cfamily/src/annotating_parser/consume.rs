@@ -3,12 +3,12 @@ from `clang/lib/Format/TokenAnnotator.cpp` of LLVM 23.1.8.
 Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
-use crate::budget::is_too_deep_to_lay_out;
 use super::brackets::get_scope_type;
 use super::{
     AnnotatingParser, ContextType, can_be_objc_selector_component, must_break_after_attributes,
     starts_with_init_statement,
 };
+use crate::budget::is_too_deep_to_lay_out;
 use crate::kinds::{Kind, Kw, Pp, TT};
 use crate::line::{LineType, ScopeType};
 use crate::style::LanguageKind;

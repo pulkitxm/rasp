@@ -258,14 +258,16 @@ enum Reason {
 }
 
 impl Stopped {
-    pub(crate) fn new(tool: &str, spent: Spent) -> Self {
-        Self {
+    pub(crate) fn new(tool: &str, spent: Spent) -> Option<Self> {
+        let reason = match spent {
+            Spent::Time(limit) => Reason::Time(limit),
+            Spent::Memory(limit) => Reason::Memory(limit),
+            Spent::Nesting => return None,
+        };
+        Some(Self {
             tool: tool.to_owned(),
-            reason: match spent {
-                Spent::Time(limit) => Reason::Time(limit),
-                Spent::Memory(limit) => Reason::Memory(limit),
-            },
-        }
+            reason,
+        })
     }
 }
 

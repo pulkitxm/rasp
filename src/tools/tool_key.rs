@@ -93,6 +93,32 @@ impl Key {
         self.candidates.extend(paths);
     }
 
+    pub(crate) fn follow_folders(
+        &mut self,
+        names: &[&str],
+        folders: impl Fn(&Path) -> Vec<PathBuf>,
+    ) {
+        let mut queue: Vec<PathBuf> = self.candidates.iter().cloned().collect();
+        while let Some(path) = queue.pop() {
+            if !path
+                .file_name()
+                .is_some_and(|file| names.iter().any(|name| file == *name))
+            {
+                continue;
+            }
+            for folder in folders(&path) {
+                for candidate in folder
+                    .ancestors()
+                    .flat_map(|dir| names.iter().map(|name| dir.join(name)))
+                {
+                    if self.candidates.insert(candidate.clone()) {
+                        queue.push(candidate);
+                    }
+                }
+            }
+        }
+    }
+
     pub(crate) fn follow_yaml(&mut self, keys: &[&str]) -> Option<()> {
         let mut queue: Vec<PathBuf> = self.candidates.iter().cloned().collect();
         while let Some(path) = queue.pop() {
