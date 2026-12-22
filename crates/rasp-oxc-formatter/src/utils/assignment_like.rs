@@ -461,15 +461,15 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
             return AssignmentLikeLayout::BreakAfterOperator;
         }
 
-        if self.is_complex_type_alias() {
-            return AssignmentLikeLayout::BreakLeftHandSide;
-        }
-
         // The union's leading soft line break per member and one indent level;
         // the fluid group would stack a second indent on top when a long left-hand side makes it break before the union does.
         // (The end-of-line-comment case takes `BreakAfterOperator` above.)
         if alias_union_owns_break {
             return AssignmentLikeLayout::NeverBreakAfterOperator;
+        }
+
+        if self.is_complex_type_alias() {
+            return AssignmentLikeLayout::BreakLeftHandSide;
         }
 
         if !left_may_break
