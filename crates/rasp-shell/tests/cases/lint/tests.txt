@@ -165,3 +165,34 @@ a | > b
 2314 3:3-3:4 error
 2315 4:3-4:4 error
 2314 6:3-6:4 style
+=== the status of a test|case.sh|2319
+#!/bin/bash
+if [ "$1" ]; then echo $?; fi
+[ "$1" ] || echo $?
+[ "$1" ]; echo $?
+{ [ "$1" ] || rc=$?; }
+{ [ $? = 0 ] || rc=$?; }
+{ [ "$1" ]; echo $?; } | cat
+[ "$1" ] && b; echo $?
+---
+2319 2:24-2:26 warning
+2319 3:18-3:20 warning
+2319 6:20-6:22 warning
+2319 7:18-7:20 warning
+=== the status of a test when a subshell follows|case.sh|2319
+#!/bin/bash
+f() { [ "$1" ]; echo $?; (b); }
+g() { if [ "$1" ]; then return $?; fi; (b); }
+h() { echo $?; }
+[ "$1" ] || h
+---
+2319 2:22-2:24 warning
+2319 4:12-4:14 warning
+=== a status in code that never runs|case.sh|2319
+#!/bin/bash
+f() { if [ "$1" ]; then echo $?; fi; }
+g() { if [ "$1" ]; then echo $?; fi; }
+g
+exit
+---
+2319 3:30-3:32 warning
