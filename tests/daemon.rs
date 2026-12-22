@@ -42,7 +42,7 @@ impl std::fmt::Debug for Run {
 fn plain(text: &[u8]) -> String {
     let text = String::from_utf8_lossy(text);
     let times = Regex::new(r#"("durationMs": )[0-9.e-]+|(\bin |, )[0-9.]+(µs|ms|s)\b"#).unwrap();
-    times.replace_all(&text, "$1$2TIME").into_owned()
+    times.replace_all(&text, "${1}${2}TIME").into_owned()
 }
 
 impl Project {
@@ -462,12 +462,18 @@ fn stop_ends_it_and_the_next_run_starts_another() {
     let project = Project::warmed(&["check"]);
     let first = project.status()["pid"].clone();
     let stopped = project.warm(&["daemon", "stop"]);
-    assert_eq!(stopped.stdout, "stopped the daemon of this project\n");
-    assert_eq!(project.warm(&["daemon", "status"]).stdout, "not running\n");
+    assert_eq!(
+        stopped.stdout,
+        "stopped the daemon of this project\nAsked the daemon in TIME\n"
+    );
+    assert_eq!(
+        project.warm(&["daemon", "status"]).stdout,
+        "not running\nAsked the daemon in TIME\n"
+    );
     assert_eq!(project.warm(&["daemon", "status"]).code, Some(1));
     assert_eq!(
         project.warm(&["daemon", "stop"]).stdout,
-        "no daemon was running for this project\n"
+        "no daemon was running for this project\nAsked the daemon in TIME\n"
     );
     project.warm_up(&["check"]);
     assert_ne!(project.status()["pid"], first);
@@ -487,7 +493,10 @@ fn stop_does_not_wait_for_a_run_in_the_background() {
     project.wait_for("it did not start", |status| !status.is_null());
     let begun = Instant::now();
     let stopped = project.warm(&["daemon", "stop"]);
-    assert_eq!(stopped.stdout, "stopped the daemon of this project\n");
+    assert_eq!(
+        stopped.stdout,
+        "stopped the daemon of this project\nAsked the daemon in TIME\n"
+    );
     assert!(begun.elapsed() < Duration::from_secs(4));
     assert!(project.status().is_null());
 }

@@ -221,6 +221,10 @@ pub(super) fn status(json: bool) -> Result<ExitCode> {
     } else {
         writeln!(out, "not running")?;
     }
+    drop(out);
+    if !json {
+        crate::footer::say("Asked the daemon");
+    }
     Ok(if status.is_some() {
         ExitCode::SUCCESS
     } else {

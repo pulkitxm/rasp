@@ -70,7 +70,7 @@ const guide: CommandGuide = {
           ],
         },
         {
-          code: "$ rasp daemon status\nrunning for /work/shop, pid 47063\n50,000 files watched, 1 answer kept, 12 served from memory, 1 run in full",
+          code: "$ rasp daemon status\nrunning for /work/shop, pid 47063\n50,000 files watched, 1 answer kept, 12 served from memory, 1 run in full\nAsked the daemon in 1ms",
         },
       ],
     },

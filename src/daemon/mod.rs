@@ -74,6 +74,7 @@ pub(crate) fn command(command: &DaemonCommand) -> Result<ExitCode> {
                     Stopped::StillRuns => "the daemon of this project is busy and stops soon",
                 }
             )?;
+            crate::footer::say("Asked the daemon");
             Ok(ExitCode::from(u8::from(stopped == Stopped::StillRuns)))
         }
         DaemonCommand::Serve => server::serve(),
@@ -93,6 +94,9 @@ pub(crate) fn command(command: &DaemonCommand) -> Result<ExitCode> {
         DaemonCommand::Serve | DaemonCommand::Shadow => {
             anyhow::bail!("the daemon needs macOS or Linux");
         }
+    }
+    if !matches!(command, DaemonCommand::Status { json: true }) {
+        crate::footer::say("Asked the daemon");
     }
     Ok(match command {
         DaemonCommand::Status { .. } => ExitCode::from(1),
