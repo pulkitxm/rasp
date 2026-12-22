@@ -263,25 +263,53 @@ pub(crate) fn format(
 fn format_chosen(
     files: &[(&Path, &str)],
     chosen: impl Fn(&Path) -> bool,
-    format: impl Fn(&[(&Path, &str)]) -> Result<Vec<Result<String>>>,
+    format: impl Fn(&[(&Path, &str)]) -> Result<Vec<Result<String>>> + Sync,
 ) -> Result<Vec<Result<String>>> {
-    let (places, sources): (Vec<usize>, Vec<(&Path, &str)>) = files
-        .iter()
-        .copied()
-        .enumerate()
-        .filter(|(_, (path, _))| chosen(path))
-        .unzip();
     let mut results: Vec<Result<String>> = files
         .iter()
         .map(|(_, text)| Ok((*text).to_owned()))
         .collect();
-    if sources.is_empty() {
-        return Ok(results);
-    }
-    for (place, result) in places.into_iter().zip(format(&sources)?) {
-        if let Some(slot) = results.get_mut(place) {
-            *slot = result;
+    let members = files.iter().copied().enumerate();
+    let members = members.filter(|(_, (path, _))| chosen(path));
+    let (large, small): (Vec<_>, Vec<_>) =
+        members.partition(|(_, (_, text))| text.len() > LARGE_FILE);
+    let parts: Vec<Vec<(usize, (&Path, &str))>> = large
+        .into_iter()
+        .map(|file| vec![file])
+        .chain((!small.is_empty()).then_some(small))
+        .collect();
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let runs = run_bounded(parts, cores, |members| {
+        let (places, sources): (Vec<usize>, Vec<(&Path, &str)>) = members.into_iter().unzip();
+        Ok(places.into_iter().zip(format_halves(&sources, &format)?))
+    });
+    for run in runs {
+        let run: Result<_> = run.map_err(|_| anyhow::anyhow!("the formatter panicked"))?;
+        for (place, result) in run? {
+            if let Some(slot) = results.get_mut(place) {
+                *slot = result;
+            }
         }
+    }
+    Ok(results)
+}
+
+const LARGE_FILE: usize = 128 * 1024;
+
+fn format_halves(
+    files: &[(&Path, &str)],
+    format: &impl Fn(&[(&Path, &str)]) -> Result<Vec<Result<String>>>,
+) -> Result<Vec<Result<String>>> {
+    let stopped = match format(files) {
+        Ok(results) => return Ok(results),
+        Err(error) => error.downcast::<crate::child::Stopped>()?,
+    };
+    if files.len() == 1 {
+        return Ok(vec![Err(stopped.into())]);
+    }
+    let mut results = Vec::with_capacity(files.len());
+    for half in files.chunks(files.len().div_ceil(2)) {
+        results.extend(format_halves(half, format)?);
     }
     Ok(results)
 }
