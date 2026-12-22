@@ -275,3 +275,8 @@ fn two_type_assertions_as_last_arguments_break_all() {
 fn asserted_arrows_break_their_parameters() {
     matches_prettier("type-assertion-arrow.ts");
 }
+
+#[test]
+fn type_parameters_of_a_last_argument_arrow_break() {
+    matches_prettier("type-parameter-arrow.ts");
+}

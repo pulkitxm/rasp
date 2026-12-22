@@ -20,7 +20,7 @@ use crate::{
         array_element_list::can_concisely_print_array_list,
         arrow_function_expression::{
             FunctionCacheMode, GroupedCallArgumentLayout,
-            is_multiline_template_starting_on_same_line,
+            is_multiline_template_starting_on_same_line, keeps_type_parameter_lines,
         },
         embed_hug,
         function::FormatFunction,
@@ -744,8 +744,16 @@ fn write_grouped_arguments<'a>(
             }
         };
 
+        let return_type_breaks = matches!(
+            argument.as_ref(),
+            Argument::ArrowFunctionExpression(arrow) if has_breaking_return_type(arrow, f)
+        );
         let function_params = match argument.as_ref() {
-            Argument::ArrowFunctionExpression(arrow) => Some(&arrow.params),
+            Argument::ArrowFunctionExpression(arrow)
+                if return_type_breaks || !keeps_type_parameter_lines(arrow, f.comments()) =>
+            {
+                Some(&arrow.params)
+            }
             Argument::FunctionExpression(function) => Some(&function.params),
             _ => None,
         };
@@ -769,15 +777,6 @@ fn write_grouped_arguments<'a>(
             // the arrow function should be kept hugged even if its signature breaks.
             // <https://github.com/prettier/prettier/blob/0273e33fc691e28e4ab3f3c8ee86918b65cf823d/src/language-js/print/function-parameters.js#L241-L292>
             let is_decorated = is_decorated_function(&argument);
-            let return_type_breaks = matches!(
-                argument.as_ref(),
-                Argument::ArrowFunctionExpression(arrow)
-                    if arrow.return_type.as_ref().is_some_and(|return_type| {
-                        f.context()
-                            .get_cached_element(return_type.as_ref())
-                            .is_some_and(|element| element.will_break())
-                    })
-            );
 
             // Remove soft lines from the cached parameters and check if they would break.
             // If they break even without soft lines, we need to use the expanded layout.
@@ -787,7 +786,7 @@ fn write_grouped_arguments<'a>(
             }));
 
             if let Some(interned) = interned {
-                if interned.will_break() && (!is_decorated || return_type_breaks) {
+                if return_type_breaks || (interned.will_break() && !is_decorated) {
                     return format_all_elements_broken_out(node, grouped.into_iter(), true, f);
                 }
 
@@ -1135,6 +1134,22 @@ fn is_react_hook_with_deps_array(
         }
         _ => false,
     }
+}
+
+fn has_breaking_return_type<'a>(
+    arrow: &ArrowFunctionExpression<'a>,
+    f: &JsFormatter<'_, 'a>,
+) -> bool {
+    std::iter::successors(Some(arrow), |arrow| match arrow.get_expression()? {
+        Expression::ArrowFunctionExpression(next) => Some(next),
+        _ => None,
+    })
+    .filter_map(|arrow| arrow.return_type.as_ref())
+    .any(|return_type| {
+        f.context()
+            .get_cached_element(return_type.as_ref())
+            .is_some_and(|element| element.will_break())
+    })
 }
 
 /// The "decorated function" pattern.

@@ -5,7 +5,10 @@ use oxc_span::{GetSpan, Span};
 use crate::{
     ast_nodes::{AstNode, AstNodeKind, AstNodes},
     format_args,
-    formatter::{JsFormatContext, JsFormatter, prelude::*, trivia::FormatTrailingComments},
+    formatter::{
+        JsFormatContext, JsFormatter, comments::Comments, prelude::*,
+        trivia::FormatTrailingComments,
+    },
     options::FormatTrailingCommas,
     print::{embed_hug, function::FormatContentWithCacheMode},
     utils::{
@@ -736,6 +739,17 @@ fn has_rest_object_or_array_parameter(params: &FormalParameters) -> bool {
         || params.items.iter().any(|param| param.pattern.is_destructuring_pattern())
 }
 
+/// Whether the type parameters of a grouped arrow may break: Prettier only prints them on one line together with parameters.
+pub fn keeps_type_parameter_lines(
+    arrow: &ArrowFunctionExpression<'_>,
+    comments: &Comments<'_>,
+) -> bool {
+    arrow.type_parameters.is_some()
+        && !arrow.params.has_parameter()
+        && !matches!(arrow.get_expression(), Some(Expression::ArrowFunctionExpression(_)))
+        && !comments.has_any_comment_in_range(arrow.params.span.start, arrow.params.span.end)
+}
+
 /// Writes the arrow function type parameters, parameters, and return type annotation.
 ///
 /// Formats the parameters and return type annotation without any soft line breaks if `is_grouped_call_argument` is `true`
@@ -747,15 +761,21 @@ fn format_signature<'a, 'b>(
     cache_mode: FunctionCacheMode,
 ) -> impl Format<'a, JsFormatContext<'a>> + 'b {
     format_with(move |f| {
+        let format_type_parameters = arrow.type_parameters().map(|type_parameters| {
+            FormatContentWithCacheMode::new(type_parameters.span(), type_parameters, cache_mode)
+        });
+        let format_return_type = format_with(|f| {
+            if let Some(return_type) = arrow.return_type() {
+                let content = FormatNodeWithoutTrailingComments(&return_type);
+                FormatContentWithCacheMode::new(return_type.span, content, cache_mode).fmt(f);
+            }
+        });
         let content = format_with(|f| {
             group(&format_args!(
                 arrow.r#async().then_some("async "),
-                arrow.type_parameters(),
+                &format_type_parameters,
                 arrow.params(),
-                arrow.return_type().as_ref().map(|return_type| {
-                    let content = FormatNodeWithoutTrailingComments(return_type);
-                    FormatContentWithCacheMode::new(return_type.span, content, cache_mode)
-                }),
+                &format_return_type,
             ))
             .fmt(f);
         });
@@ -763,7 +783,17 @@ fn format_signature<'a, 'b>(
 
         if is_grouped_call_argument {
             // The first arrow's soft lines have already been removed in the CallArguments.
-            if is_first_in_chain {
+            if is_first_in_chain && keeps_type_parameter_lines(arrow, f.comments()) {
+                write!(
+                    f,
+                    group(&format_args!(
+                        arrow.r#async().then_some("async "),
+                        &format_type_parameters,
+                        "()",
+                        format_with(|f| f.remove_soft_lines(|f| format_return_type.fmt(f)))
+                    ))
+                );
+            } else if is_first_in_chain {
                 write!(f, format_head);
             } else {
                 write!(f, [space()]);
