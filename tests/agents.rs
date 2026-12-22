@@ -592,6 +592,11 @@ fn init_agents_all_writes_every_agent_config() {
         "#!/bin/sh\nexec rasp hook cline post-tool\n",
         "cline"
     );
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join(".clinerules/hooks/PostToolUse.ps1")).unwrap(),
+        "rasp hook cline post-tool\nexit $LASTEXITCODE\n",
+        "cline on windows"
+    );
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
@@ -1003,6 +1008,52 @@ fn copilot_and_claude_share_one_server_entry() {
         "{printed}"
     );
     assert_eq!(tree(dir.path()), claude, "claude keeps its settings");
+}
+
+#[cfg(windows)]
+#[test]
+fn cline_script_for_windows_passes_the_edit_to_rasp() {
+    let dir = git_repo();
+    drop(init(dir.path(), &["cline"]));
+    let file = "na\u{ef}ve.json";
+    std::fs::write(dir.path().join(file), "{\"a\": ").unwrap();
+    let payload = json!({
+        "hookName": "PostToolUse",
+        "workspaceRoots": [dir.path()],
+        "postToolUse": { "toolName": "write_to_file", "parameters": { "path": file } }
+    });
+    let bin = Path::new(env!("CARGO_BIN_EXE_rasp")).parent().unwrap();
+    let path = std::env::join_paths(
+        std::iter::once(bin.to_path_buf())
+            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let mut child = Command::new("powershell")
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(".clinerules/hooks/PostToolUse.ps1")
+        .current_dir(dir.path())
+        .env("PATH", path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(payload.to_string().as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(
+        reply["contextModification"]
+            .as_str()
+            .unwrap()
+            .starts_with(&format!("{file}:")),
+        "{reply}"
+    );
 }
 
 #[test]
