@@ -161,7 +161,9 @@ impl ToolFailure {
             tool: missing.map_or(tool, |missing| missing.tool).to_owned(),
             problem: if missing.is_some() {
                 Problem::NotInstalled
-            } else if error.downcast_ref::<crate::tools::FileFailure>().is_some() {
+            } else if error.is::<crate::tools::FileFailure>()
+                || error.is::<crate::tools::LostCheck>()
+            {
                 Problem::FileFailed
             } else if error.downcast_ref::<Unsaved>().is_some() {
                 Problem::Unsaved

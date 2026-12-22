@@ -14,6 +14,7 @@ mod value;
 use std::path::{Path, PathBuf};
 
 use config::Config;
+pub use module::normal;
 use module::{Calls, Module};
 
 use crate::Error;

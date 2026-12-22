@@ -1,21 +1,42 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
-use anyhow::{Result, anyhow};
+use anyhow::{Result, anyhow, bail};
 use rasp_infra::buf;
 use regex::Regex;
+use serde::Deserialize;
 
+use super::infra::{Official, note, within};
 use super::lint_cache::Linted;
 use super::{FileFailure, Found};
+use crate::child::Limits;
 use crate::diagnostic::Severity;
+
+#[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ProtobufLint {
+    #[serde(default)]
+    skip_plugins: bool,
+}
+
+const NAME: &str = "buf";
+const BUF: Official = Official {
+    name: NAME,
+    env: "RASP_BUF",
+};
 
 pub(crate) fn is_proto(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "proto")
 }
 
 pub(crate) fn format(text: &str) -> Result<String> {
-    Ok(rasp_infra::proto::format(text)?)
+    BUF.unused("rasp formats Protocol Buffers files itself");
+    within(NAME, Limits::per_file(1), || {
+        rasp_infra::proto::format(text)
+    })
+    .map_err(|over| anyhow!(over.reason))?
+    .map_err(Into::into)
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -85,47 +106,96 @@ fn compile(pattern: &str) -> Regex {
     Regex::new(pattern).expect("the pattern is valid")
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &ProtobufLint) -> Result<Linted> {
     let mut modules: BTreeMap<Module, BTreeSet<String>> = BTreeMap::new();
     for file in files {
         let wanted = modules.entry(module(root, file)).or_default();
         _ = wanted.insert(crate::engine::relative(root, file));
     }
+    let shown = Arc::new(shown(root, &modules));
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let mut linted = Linted::default();
+    let mut plugins = false;
     for run in super::run_bounded(modules.into_iter().collect(), cores, |(module, wanted)| {
-        Ok::<_, anyhow::Error>(lint_module(root, &module, &wanted))
+        lint_module(root, &module, &wanted, &shown, options)
     }) {
-        let (run, notices) = run.map_err(|_| anyhow!("the Protocol Buffers linter panicked"))??;
-        super::notes(&notices);
-        linted.found.extend(run.found);
-        linted.failed.extend(run.failed);
+        let run = run.map_err(|_| anyhow!("the Protocol Buffers linter panicked"))?;
+        linted.found.extend(run.linted.found);
+        linted.failed.extend(run.linted.failed);
+        linted.lost.extend(run.linted.lost);
+        plugins |= run.plugins;
+    }
+    if !plugins {
+        BUF.unused("rasp runs the rules of buf itself, and no buf.yaml has plugins or policies");
     }
     Ok(linted)
 }
 
-fn lint_module(root: &Path, module: &Module, wanted: &BTreeSet<String>) -> (Linted, Vec<String>) {
+fn shown(root: &Path, modules: &BTreeMap<Module, BTreeSet<String>>) -> HashSet<String> {
+    let mut roots: Vec<PathBuf> = Vec::new();
+    for module in modules.keys() {
+        if !roots.iter().any(|known| module.dir.starts_with(known)) {
+            roots.push(module.dir.clone());
+        }
+    }
+    super::walk(&roots)
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(is_proto)
+        })
+        .map(|path| crate::engine::relative(root, &path))
+        .chain(modules.values().flatten().cloned())
+        .collect()
+}
+
+fn lost(path: String, reason: String) -> FileFailure {
+    FileFailure {
+        tool: NAME,
+        path,
+        reason,
+    }
+}
+
+#[derive(Default)]
+struct Run {
+    linted: Linted,
+    plugins: bool,
+}
+
+fn lint_module(
+    root: &Path,
+    module: &Module,
+    wanted: &BTreeSet<String>,
+    shown: &Arc<HashSet<String>>,
+    options: &ProtobufLint,
+) -> Run {
     let folder = crate::engine::relative(root, &module.dir);
     let (input, folder) = if folder.is_empty() {
         (".", "the project")
     } else {
         (folder.as_str(), folder.as_str())
     };
-    let report = match buf::lint(&buf::Disk::new(root), input) {
-        Ok(report) => report,
-        Err(reason) => {
-            let failure = FileFailure {
-                tool: "buf",
-                path: folder.to_owned(),
-                reason,
-            };
-            let linted = Linted {
-                failed: vec![failure],
-                ..Linted::default()
-            };
-            return (linted, Vec::new());
+    let mut run = Run::default();
+    let shown = Arc::clone(shown);
+    let disk = buf::Disk::new(root).showing(move |path, is_dir| is_dir || shown.contains(path));
+    let limits = Limits::per_file(wanted.len());
+    let report = match within(NAME, limits, || buf::lint(&disk, input)) {
+        Ok(Ok(report)) => report,
+        Ok(Err(reason)) => {
+            run.linted.lost.push(lost(folder.to_owned(), reason));
+            return run;
+        }
+        Err(over) => {
+            let path = Some(over.path).filter(|path| !path.is_empty());
+            let path = path.unwrap_or_else(|| folder.to_owned());
+            run.linted.lost.push(lost(path, over.reason));
+            return run;
         }
     };
+    for notice in &report.notices {
+        note(format!("{}: {}", notice.path, notice.message));
+    }
     let mut unresolved: BTreeMap<String, usize> = BTreeMap::new();
     for finding in &report.findings {
         if module.build_adds_imports && finding.message == buf::MISSING_IMPORT {
@@ -134,29 +204,14 @@ fn lint_module(root: &Path, module: &Module, wanted: &BTreeSet<String>) -> (Lint
                 .or_insert(finding.range.start_line);
         }
     }
-    let mut linted = Linted::default();
-    let mut notices: Vec<String> = report
-        .notices
-        .iter()
-        .map(|notice| format!("{}: {}", notice.path, notice.message))
-        .collect();
     for finding in report.findings {
-        let line = finding.range.start_line.max(1);
-        let column = finding.range.start_column.max(1);
-        if !wanted.contains(&finding.path) {
-            if finding.rule == buf::COMPILE {
-                notices.push(format!(
-                    "{}:{line}:{column}: {}. The buf rules were not checked in the files that need it.",
-                    finding.path, finding.message
-                ));
-            }
-        } else if !unresolved.contains_key(&finding.path) {
-            linted.found.push(Found {
+        if wanted.contains(&finding.path) && !unresolved.contains_key(&finding.path) {
+            run.linted.found.push(Found {
                 rule: format!("buf/{}", finding.rule),
                 severity: Severity::Error,
                 path: finding.path,
-                line,
-                column,
+                line: finding.range.start_line.max(1),
+                column: finding.range.start_column.max(1),
                 end_line: finding.range.end_line.max(1),
                 end_column: finding.range.end_column.max(1),
                 message: finding.message,
@@ -164,15 +219,125 @@ fn lint_module(root: &Path, module: &Module, wanted: &BTreeSet<String>) -> (Lint
             });
         }
     }
-    linted.failed.extend(
+    for unchecked in report.unchecked {
+        if !wanted.contains(&unchecked.path)
+            || (wanted.contains(&unchecked.cause) && !unresolved.contains_key(&unchecked.cause))
+        {
+            continue;
+        }
+        let failure = lost(
+            unchecked.path,
+            format!(
+                "it needs {}, which has an error in line {}: {}",
+                unchecked.cause, unchecked.line, unchecked.message
+            ),
+        );
+        if unresolved.contains_key(&unchecked.cause) {
+            run.linted.failed.push(failure);
+        } else {
+            run.linted.lost.push(failure);
+        }
+    }
+    run.linted.failed.extend(
         unresolved
             .into_iter()
             .filter(|(path, _)| wanted.contains(path))
-            .map(|(path, line)| FileFailure {
-                tool: "buf",
-                path,
-                reason: format!("line {line} imports a file that is not in {folder}"),
+            .map(|(path, line)| {
+                lost(
+                    path,
+                    format!("line {line} imports a file that is not in {folder}"),
+                )
             }),
     );
-    (linted, notices)
+    for config in &report.plugins {
+        run.plugins = true;
+        if options.skip_plugins {
+            note(format!(
+                "the plugins and policies in {config} did not run, because `skip_plugins` is set"
+            ));
+            continue;
+        }
+        let outcome = BUF.find().map_or_else(
+            || {
+                Err(anyhow!(
+                    "its plugins and policies did not run, because rasp does not have them and buf is not installed. Install buf or set RASP_BUF, or accept this with `skip_plugins = true` under `[lint.protobuf]` in rasp.toml"
+                ))
+            },
+            |binary| official(root, &module.dir, &binary, limits),
+        );
+        match outcome {
+            Ok(found) => run.linted.found.extend(
+                found
+                    .into_iter()
+                    .filter(|found| wanted.contains(&found.path)),
+            ),
+            Err(error) => run
+                .linted
+                .lost
+                .push(lost(config.clone(), format!("{error:#}"))),
+        }
+        break;
+    }
+    run
+}
+
+#[derive(Deserialize)]
+struct Annotation {
+    #[serde(default)]
+    path: String,
+    #[serde(default)]
+    start_line: usize,
+    #[serde(default)]
+    start_column: usize,
+    #[serde(default)]
+    end_line: usize,
+    #[serde(default)]
+    end_column: usize,
+    #[serde(rename = "type")]
+    kind: String,
+    message: String,
+}
+
+fn official(root: &Path, dir: &Path, binary: &Path, limits: Limits) -> Result<Vec<Found>> {
+    let args = ["lint".to_owned(), "--error-format=json".to_owned()];
+    let output = BUF.run(binary, &args, dir, limits)?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let lines: Vec<&str> = stdout
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    if !output.status.success() && lines.is_empty() {
+        bail!(
+            "its plugins and policies did not run: {}",
+            super::reason(&output)
+        );
+    }
+    let mut found = Vec::new();
+    for line in lines {
+        let annotation: Annotation = serde_json::from_str(line)
+            .map_err(|error| anyhow!("buf printed something that is not JSON: {error}"))?;
+        if annotation.kind == buf::COMPILE {
+            bail!(
+                "its plugins and policies did not run, because {} has an error in line {}: {}",
+                annotation.path,
+                annotation.start_line,
+                annotation.message
+            );
+        }
+        if buf::has_rule(&annotation.kind) {
+            continue;
+        }
+        found.push(Found {
+            rule: format!("buf/{}", annotation.kind),
+            severity: Severity::Error,
+            path: crate::engine::relative(root, &dir.join(&annotation.path)),
+            line: annotation.start_line.max(1),
+            column: annotation.start_column.max(1),
+            end_line: annotation.end_line.max(1),
+            end_column: annotation.end_column.max(1),
+            message: annotation.message,
+            fixes: Vec::new(),
+        });
+    }
+    Ok(found)
 }

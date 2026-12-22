@@ -5,6 +5,7 @@ mod checkstyle_config;
 pub(crate) mod dart;
 mod docker;
 pub(crate) mod golang;
+mod infra;
 pub(crate) mod java;
 pub(crate) mod kotlin;
 mod kotlin_tokens;
@@ -30,6 +31,7 @@ pub(crate) use self::cfamily::CppLint;
 pub(crate) use self::golang::GoFormat;
 pub(crate) use self::java::{JavaFormat, JavaLint};
 pub(crate) use self::links::LinksLint;
+pub(crate) use self::proto::ProtobufLint;
 pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::terraform::TerraformLint;
 
@@ -130,6 +132,17 @@ impl std::fmt::Display for FileFailure {
 }
 
 impl std::error::Error for FileFailure {}
+
+#[derive(Debug)]
+pub(crate) struct LostCheck(pub(crate) FileFailure);
+
+impl std::fmt::Display for LostCheck {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for LostCheck {}
 
 #[derive(Debug)]
 pub(crate) struct FixFailure {
@@ -533,6 +546,12 @@ fn collect(
                         .into_iter()
                         .map(|failure| (linter, anyhow::Error::new(failure))),
                 );
+                failures.extend(
+                    linted
+                        .lost
+                        .into_iter()
+                        .map(|failure| (linter, anyhow::Error::new(LostCheck(failure)))),
+                );
             }
             Ok(Err(error)) => failures.push((linter, error)),
             Err(panic) => failures.push((
@@ -548,19 +567,12 @@ fn collect(
     found
 }
 
-fn notes(notes: &[String]) {
-    use std::io::Write as _;
-    let mut err = std::io::stderr().lock();
-    for note in notes {
-        drop(writeln!(err, "warning: {note}"));
-    }
-}
-
 pub(crate) fn take_notes() -> impl Iterator<Item = String> {
     rust::take_notes()
         .into_iter()
         .chain(swift::take_notes())
         .chain(project_formatter::take_notes())
+        .chain(infra::take_notes())
 }
 
 fn reason(output: &Output) -> String {
@@ -729,7 +741,7 @@ fn run_linter(
         Linter::Ktlint => kotlin::lint(root, files),
         Linter::Dart => dart::lint(root, files),
         Linter::Clippy => rust::lint(root, files, options.online),
-        Linter::Buf => return proto::lint(root, files),
+        Linter::Buf => return proto::lint(root, files, &config.lint.protobuf),
         Linter::Mago => php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files),
         Linter::Lychee => Ok(Vec::new()),
@@ -737,7 +749,7 @@ fn run_linter(
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
         }
         Linter::Java => return java::lint(root, files, &config.lint.java),
-        Linter::Tflint => terraform::lint(root, files, &config.lint.terraform),
+        Linter::Tflint => return terraform::lint(root, files, &config.lint.terraform),
         #[cfg(feature = "sql")]
         Linter::Sqruff => return sql::lint(root, files),
     }?;
@@ -1002,6 +1014,7 @@ pub(crate) fn lint(
     let mut warnings = missing_runtimes(files);
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
     warnings.extend(jobs_warning);
+    warnings.extend(infra::take_notes());
     Ok((outcome, failures, warnings))
 }
 

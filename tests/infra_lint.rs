@@ -1,0 +1,284 @@
+use std::path::Path;
+use std::process::Command;
+
+struct Run {
+    code: Option<i32>,
+    found: Vec<String>,
+    failed: Vec<String>,
+    stderr: String,
+}
+
+const VERSIONS: &str = "terraform {\n  required_version = \">= 1.2\"\n}\n";
+const AWS: &str = "plugin \"aws\" {\n  enabled = true\n}\n";
+
+fn project(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let project = tempfile::tempdir().unwrap();
+    for (name, text) in files {
+        let path = project.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    project
+}
+
+fn lint(root: &Path, args: &[&str], settings: &[(&str, &Path)]) -> Run {
+    let tools = tempfile::tempdir().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "json"])
+        .args(args)
+        .env("RASP_CACHE_DIR", tools.path().join("cache"))
+        .env("RASP_OFFLINE", "1")
+        .env("PATH", tools.path())
+        .env_remove("RASP_TFLINT")
+        .env_remove("RASP_BUF")
+        .env_remove("RASP_TERRAFORM")
+        .envs(settings.iter().copied())
+        .current_dir(root)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    let report: serde_json::Value =
+        serde_json::from_slice(&output.stdout).unwrap_or_else(|_| panic!("{stderr}"));
+    let list = |key: &str, show: &dyn Fn(&serde_json::Value) -> String| -> Vec<String> {
+        let mut shown: Vec<String> = report[key].as_array().unwrap().iter().map(show).collect();
+        shown.sort();
+        shown
+    };
+    Run {
+        code: output.status.code(),
+        found: list("diagnostics", &|found| {
+            format!(
+                "{}:{} {}",
+                found["path"].as_str().unwrap(),
+                found["line"],
+                found["rule"].as_str().unwrap()
+            )
+        }),
+        failed: list("failed", &|failed| {
+            failed["message"].as_str().unwrap().to_owned()
+        }),
+        stderr,
+    }
+}
+
+#[test]
+fn rules_of_a_plugin_that_cannot_run_fail_the_run() {
+    let project = project(&[(".tflint.hcl", AWS), ("main.tf", VERSIONS)]);
+    let run = lint(project.path(), &["."], &[]);
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    let [failed] = &run.failed[..] else {
+        panic!("{:?}", run.failed)
+    };
+    for part in [".tflint.hcl", "aws", "RASP_TFLINT", "skip_plugins = true"] {
+        assert!(failed.contains(part), "{failed}");
+    }
+}
+
+#[test]
+fn rules_of_a_plugin_can_be_given_up_in_the_config() {
+    let project = project(&[
+        ("rasp.toml", "[lint.terraform]\nskip_plugins = true\n"),
+        (".tflint.hcl", AWS),
+        ("main.tf", VERSIONS),
+    ]);
+    let run = lint(project.path(), &["."], &[]);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+    assert!(run.failed.is_empty(), "{:?}", run.failed);
+    assert!(
+        run.stderr.contains("aws in .tflint.hcl did not run"),
+        "{}",
+        run.stderr
+    );
+}
+
+#[cfg(unix)]
+fn script(folder: &Path, text: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt as _;
+    let path = folder.join("tool");
+    std::fs::write(&path, format!("#!/bin/sh\n{text}")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+#[cfg(unix)]
+#[test]
+fn an_installed_tflint_runs_the_rules_of_the_plugins() {
+    let project = project(&[
+        (".tflint.hcl", AWS),
+        ("net/main.tf", "variable \"unused\" {}\n"),
+    ]);
+    let tools = tempfile::tempdir().unwrap();
+    let issue = |rule: &str| {
+        format!(
+            r#"{{"rule":{{"name":"{rule}","severity":"error"}},"message":"wrong","range":{{"filename":"main.tf","start":{{"line":1,"column":1}},"end":{{"line":1,"column":9}}}}}}"#
+        )
+    };
+    let tflint = script(
+        tools.path(),
+        &format!(
+            "echo '{{\"issues\":[{},{}],\"errors\":[]}}'\n",
+            issue("aws_instance_invalid_type"),
+            issue("terraform_unused_declarations")
+        ),
+    );
+    let run = lint(project.path(), &["."], &[("RASP_TFLINT", &tflint)]);
+    assert_eq!(run.code, Some(1), "{}", run.stderr);
+    assert!(run.failed.is_empty(), "{:?}", run.failed);
+    let count = |rule: &str| {
+        let line = format!("net/main.tf:1 tflint/{rule}");
+        run.found.iter().filter(|found| **found == line).count()
+    };
+    assert_eq!(count("aws_instance_invalid_type"), 1, "{:?}", run.found);
+    assert_eq!(count("terraform_unused_declarations"), 1, "{:?}", run.found);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_tflint_without_the_plugin_fails_the_run() {
+    let project = project(&[(".tflint.hcl", AWS), ("main.tf", VERSIONS)]);
+    let tools = tempfile::tempdir().unwrap();
+    let error = r#"{"message":"Failed to initialize plugins; Plugin \"aws\" not found. Did you run \"tflint --init\"?","severity":"error"}"#;
+    let tflint = script(
+        tools.path(),
+        &format!("cat <<'END'\n{{\"issues\":[],\"errors\":[{error}]}}\nEND\nexit 1\n"),
+    );
+    let run = lint(project.path(), &["."], &[("RASP_TFLINT", &tflint)]);
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    assert!(run.failed[0].contains("not found"), "{:?}", run.failed);
+}
+
+#[test]
+fn a_broken_file_beside_the_chosen_one_is_named() {
+    let project = project(&[
+        ("a.tf", "variable \"unused\" {}\n"),
+        ("b.tf", "locals {\n  x = = 1\n}\n"),
+    ]);
+    let run = lint(project.path(), &["a.tf"], &[]);
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    let [failed] = &run.failed[..] else {
+        panic!("{:?}", run.failed)
+    };
+    assert!(
+        failed.starts_with(
+            "tflint could not lint a.tf: it needs b.tf, which has an error in line 2: "
+        ),
+        "{failed}"
+    );
+    let run = lint(project.path(), &["."], &[]);
+    assert_eq!(run.found, ["b.tf:2 tflint/error"]);
+    assert!(run.failed.is_empty(), "{:?}", run.failed);
+}
+
+#[test]
+fn a_variable_for_a_tool_that_is_not_used_is_named() {
+    let project = project(&[("main.tf", VERSIONS), ("a.proto", "syntax = \"proto3\";\n")]);
+    let tool = Path::new("/nowhere/tool");
+    let settings = [("RASP_TFLINT", tool), ("RASP_BUF", tool)];
+    let run = lint(project.path(), &["."], &settings);
+    for name in ["RASP_TFLINT", "RASP_BUF"] {
+        assert!(
+            run.stderr.contains(&format!("{name} is set but not used")),
+            "{}",
+            run.stderr
+        );
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "--no-cache", "main.tf"])
+        .env("RASP_TERRAFORM", tool)
+        .current_dir(project.path())
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("RASP_TERRAFORM is set but not used"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn plugins_of_buf_that_cannot_run_fail_the_run() {
+    let config = "version: v2\nplugins:\n  - plugin: buf-plugin-mine\n";
+    let files = [
+        ("buf.yaml", config),
+        ("a/v1/a.proto", "syntax = \"proto3\";\npackage a.v1;\n"),
+    ];
+    let first = project(&files);
+    let run = lint(first.path(), &["."], &[]);
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    assert!(run.failed[0].contains("RASP_BUF"), "{:?}", run.failed);
+    let settings = ("rasp.toml", "[lint.protobuf]\nskip_plugins = true\n");
+    let second = project(&[files[0], files[1], settings]);
+    let run = lint(second.path(), &["."], &[]);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
+}
+
+#[cfg(unix)]
+#[test]
+fn linked_folders_are_read_once() {
+    let project = project(&[
+        (
+            "proto/a.proto",
+            "syntax = \"proto3\";\npackage a;\nmessage A { string B = 1; }\n",
+        ),
+        (".gitignore", "node_modules\n"),
+    ]);
+    let root = project.path();
+    std::fs::create_dir_all(root.join("node_modules/@acme")).unwrap();
+    std::os::unix::fs::symlink("../../proto", root.join("node_modules/@acme/proto")).unwrap();
+    std::os::unix::fs::symlink("..", root.join("proto/up")).unwrap();
+    std::fs::write(root.join("buf.yaml"), "version: v2\n").unwrap();
+    let run = lint(root, &["."], &[]);
+    assert!(run.failed.is_empty(), "{:?}", run.failed);
+    assert_eq!(
+        run.found,
+        [
+            "proto/a.proto:2 buf/PACKAGE_DIRECTORY_MATCH",
+            "proto/a.proto:2 buf/PACKAGE_VERSION_SUFFIX",
+            "proto/a.proto:3 buf/FIELD_LOWER_SNAKE_CASE"
+        ]
+    );
+}
+
+#[test]
+fn a_file_with_a_syntax_error_is_reported_and_left_alone() {
+    let source = "syntax = \"proto3\";\nmessage  A {\n  int32   a = = 1;\n}\n";
+    let project = project(&[("a.proto", source)]);
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "--no-cache", "a.proto"])
+        .current_dir(project.path())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    let after = std::fs::read_to_string(project.path().join("a.proto")).unwrap();
+    assert_eq!(after, source);
+    let shown = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+    assert!(shown.contains("3:"), "{shown}");
+}
+
+#[test]
+fn a_file_that_is_not_utf_8_is_a_finding() {
+    let project = project(&[(
+        "good.proto",
+        "syntax = \"proto3\";\npackage a;\nmessage A { string B = 1; }\n",
+    )]);
+    std::fs::write(
+        project.path().join("bad.proto"),
+        b"syntax = \"proto3\";\n// \xff\n",
+    )
+    .unwrap();
+    let run = lint(project.path(), &["."], &[]);
+    assert_eq!(run.code, Some(1), "{}", run.stderr);
+    assert!(
+        run.found
+            .iter()
+            .any(|found| found.starts_with("bad.proto:") && found.ends_with("buf/COMPILE")),
+        "{:?}",
+        run.found
+    );
+    assert!(
+        run.found
+            .contains(&"good.proto:3 buf/FIELD_LOWER_SNAKE_CASE".to_owned()),
+        "{:?}",
+        run.found
+    );
+}

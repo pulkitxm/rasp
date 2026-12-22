@@ -698,7 +698,8 @@ fn assignments(source: &Source) -> Result<Vec<(String, Value)>, Vec<Finding>> {
     }
 }
 
-pub(super) fn normal(path: &Path) -> PathBuf {
+#[must_use]
+pub fn normal(path: &Path) -> PathBuf {
     let mut output = PathBuf::new();
     for part in path.components() {
         match part {
