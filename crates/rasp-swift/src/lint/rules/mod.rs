@@ -10,6 +10,7 @@ mod ids;
 mod large_tuple;
 mod line_length;
 mod nesting;
+mod orphaned_doc_comment;
 mod todo;
 mod trailing_whitespace;
 mod type_body_length;
@@ -78,6 +79,7 @@ pub static RULES: &[Rule] = &[
     large_tuple::RULE,
     line_length::RULE,
     nesting::RULE,
+    orphaned_doc_comment::RULE,
     todo::RULE,
     trailing_whitespace::RULE,
     type_body_length::RULE,
