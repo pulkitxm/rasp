@@ -184,9 +184,7 @@ impl Layout {
                 AstNodes::ExpressionStatement(statement)
                     if ternary_needs_semicolon_guard(statement, f)
             ),
-            leaves_comments_at_end: !is_type
-                && !is_cast
-                && !(is_in_jsx && hugs_alternate)
+            leaves_comments_at_end: !(is_type || is_cast || (is_in_jsx && hugs_alternate))
                 && leaves_comments_at_end(span, parent),
         }
     }
@@ -242,7 +240,7 @@ fn follows_block_comment(conditional: &ConditionalExpression<'_>, f: &JsFormatte
                 .bytes_range(comment.span.end, span.start)
                 .iter()
                 .all(|byte| byte.is_ascii_whitespace() || *byte == b'(')
-    }) && !comments_between(span.start, span.end, f).iter().any(|it| it.is_multiline_block())
+    }) && !comments_between(span.start, span.end, f).iter().any(Comment::is_multiline_block)
 }
 
 pub fn write_comment_after_operator(
@@ -252,7 +250,7 @@ pub fn write_comment_after_operator(
     let comments = f.context().comments().comments_before(conditional.span.start);
     if has_nested_conditional(conditional, f)
         || !follows_block_comment(conditional, f)
-        || comments.iter().any(|comment| comment.followed_by_newline())
+        || comments.iter().any(Comment::followed_by_newline)
     {
         return;
     }
@@ -311,7 +309,7 @@ fn has_own_line_comment_at_end(
     }
     comments_between(last.span().end, conditional.span.end, f)
         .iter()
-        .any(|comment| comment.preceded_by_newline())
+        .any(Comment::preceded_by_newline)
 }
 
 fn starts_with_cast_operand(
@@ -754,8 +752,7 @@ impl AttachedComments {
         let on_test = trailing_comment_count(around_test, test_end, b'?', f);
         let trailing = trailing_comment_count(after_consequent, consequent_end, b':', f);
 
-        let is_multiline =
-            |comments: &[Comment]| comments.iter().any(|comment| comment.is_multiline_block());
+        let is_multiline = |comments: &[Comment]| comments.iter().any(Comment::is_multiline_block);
         let mut has_multiline_block = is_multiline(comments_between(span.start, test_start, f))
             || is_multiline(around_test)
             || is_multiline(&after_consequent[..trailing])
@@ -982,8 +979,9 @@ impl NodeCount {
                 self.take(1 + usize::from(class.id.is_some()))
                     && class.heritage_expression().is_none_or(|heritage| self.child(heritage))
             }
-            Expression::ImportMeta(_) | Expression::NewTarget(_) => self.take(2),
-            Expression::JSXFragment(_) => self.take(2),
+            Expression::ImportMeta(_) | Expression::NewTarget(_) | Expression::JSXFragment(_) => {
+                self.take(2)
+            }
             Expression::JSXElement(element) => {
                 self.take(if element.closing_element.is_some() { 4 } else { 2 })
             }
