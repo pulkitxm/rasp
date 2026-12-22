@@ -307,14 +307,20 @@ fn prepared(root: &Path, options: &JavaLint) -> Result<Prepared> {
 
 const GOOGLE: &str = "/google_checks.xml";
 const SUN: &str = "/sun_checks.xml";
-const SUPPRESSIONS: [&str; 2] = [
+const GOOGLE_SUPPRESSIONS: [&str; 2] = [
     "checkstyle-suppressions.xml",
     "checkstyle-xpath-suppressions.xml",
 ];
 const QUICKSTART: &str = "rulesets/java/quickstart.xml";
 
+fn google_suppressions(root: &Path) -> Option<&'static str> {
+    GOOGLE_SUPPRESSIONS
+        .into_iter()
+        .find(|name| root.join(name).is_file())
+}
+
 enum Rules {
-    Google,
+    Google(Option<checkstyle::project::Suppressions>),
     Quickstart,
     Checkstyle(checkstyle::project::Config),
     Pmd(pmd::project::Config),
@@ -331,12 +337,14 @@ enum Choice {
 fn choose(root: &Path, options: &JavaLint) -> Result<Choice> {
     let prepared = prepared(root, options)?;
     let rules = match (options.engine, prepared.config.as_str()) {
-        (Engine::Checkstyle, GOOGLE)
-            if SUPPRESSIONS.iter().any(|name| root.join(name).is_file()) =>
-        {
-            Err(vec!["SuppressionFilter with the Google style".to_owned()])
+        (Engine::Checkstyle, GOOGLE) => {
+            let read = |name: &str| std::fs::read_to_string(root.join(name)).ok();
+            let [plain, xpath] = GOOGLE_SUPPRESSIONS;
+            google_suppressions(root)
+                .map(|_| checkstyle::project::Suppressions::new(plain, xpath, &read))
+                .transpose()
+                .map(Rules::Google)
         }
-        (Engine::Checkstyle, GOOGLE) => Ok(Rules::Google),
         (Engine::Pmd, QUICKSTART) => Ok(Rules::Quickstart),
         (Engine::Checkstyle, _) => checkstyle_rules(root, &prepared).map(Rules::Checkstyle),
         (Engine::Pmd, config) => std::fs::read_to_string(config)
@@ -394,7 +402,11 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
     if super::kotlin::java().is_none() {
         return Ok(Linted::default());
     }
-    let name = crate::engine::relative(root, &rules.source);
+    let name = if rules.config == GOOGLE {
+        google_suppressions(root).unwrap_or(GOOGLE).to_owned()
+    } else {
+        crate::engine::relative(root, &rules.source)
+    };
     super::java_rules::note(options.engine, &name, &missing);
     let chunks: Vec<Vec<String>> = files
         .chunks(256)
@@ -509,7 +521,7 @@ fn built_in(root: &Path, files: &[PathBuf], rules: &Rules) -> Result<Linted> {
         };
         linted.failed.push(FileFailure {
             tool: match rules {
-                Rules::Google | Rules::Checkstyle(_) => CHECKSTYLE.name,
+                Rules::Google(_) | Rules::Checkstyle(_) => CHECKSTYLE.name,
                 Rules::Quickstart | Rules::Pmd(_) => PMD.name,
             },
             path: crate::engine::relative(root, file),
@@ -529,15 +541,21 @@ fn check(root: &Path, file: &Path, rules: &Rules, is_first: bool) -> Result<Vec<
     let path = crate::engine::relative(root, file);
     let full = slashed(file);
     let found = match rules {
-        Rules::Google => checkstyle::check(&full, &text).map(|findings| {
-            let findings = findings.into_iter();
-            findings
-                .map(|finding| {
-                    let place = (finding.line, finding.column);
-                    line_finding(&path, finding.rule, Severity::Warn, place, finding.message)
-                })
-                .collect()
-        }),
+        Rules::Google(hidden) => {
+            let findings = checkstyle::check(&full, &text).and_then(|findings| match hidden {
+                Some(hidden) => hidden.keep(&full, &text, findings),
+                None => Ok(findings),
+            });
+            findings.map(|findings| {
+                let findings = findings.into_iter();
+                findings
+                    .map(|finding| {
+                        let place = (finding.line, finding.column);
+                        line_finding(&path, finding.rule, Severity::Warn, place, finding.message)
+                    })
+                    .collect()
+            })
+        }
         Rules::Checkstyle(config) => if is_first {
             config.check_first(&full, &text)
         } else {

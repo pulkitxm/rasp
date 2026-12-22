@@ -13,6 +13,7 @@ pub(in super::super) const CHECKS: &[(&str, Build)] = &[
     ("FileTabCharacter", lines::tab_character),
     ("IllegalToken", tokens::illegal_token),
     ("IllegalTokenText", tokens::illegal_text),
+    ("LineEnding", files::line_ending),
     ("NewlineAtEndOfFile", files::last_newline),
     ("OrderedProperties", files::other_files),
     ("Regexp", whole::build),

@@ -76,7 +76,11 @@ fn a_missing_java_runtime_skips_jvm_engines_with_one_warning() {
     std::fs::write(root.join("app.py"), "import os\n").unwrap();
     std::fs::write(root.join("App.java"), "class App {}\n").unwrap();
     std::fs::write(root.join("app.kt"), "fun main() {}\n").unwrap();
-    std::fs::write(root.join("checkstyle.xml"), "<module name=\"Checker\"/>\n").unwrap();
+    std::fs::write(
+        root.join("checkstyle.xml"),
+        "<module name=\"Checker\"><module name=\"com.example.OwnCheck\"/></module>\n",
+    )
+    .unwrap();
     let tools = tempfile::tempdir().unwrap();
     let bin = tools.path().join("bin");
     let home = tools.path().join("jdk");

@@ -81,6 +81,18 @@ impl<'r, 's> Run<'r, 's> {
         Some(found)
     }
 
+    fn kept(&self, filter: &Expr, nodes: Vec<u32>) -> Option<Vec<u32>> {
+        let size = nodes.len();
+        let mut kept = Vec::new();
+        for (index, at) in nodes.into_iter().enumerate() {
+            let position = index + 1;
+            if self.truth(filter, Focus { at, position, size })? {
+                kept.push(at);
+            }
+        }
+        Some(kept)
+    }
+
     fn step(&self, step: &Step, from: &[u32]) -> Option<Vec<u32>> {
         self.spend(from.len() + 1)?;
         let mut found = Vec::new();
@@ -92,15 +104,7 @@ impl<'r, 's> Run<'r, 's> {
                 }
                 own.retain(|at| self.passes(&step.test, *at));
                 for filter in &step.filters {
-                    let size = own.len();
-                    let mut kept = Vec::new();
-                    for (index, at) in own.into_iter().enumerate() {
-                        let position = index + 1;
-                        if self.truth(filter, Focus { at, position, size })? {
-                            kept.push(at);
-                        }
-                    }
-                    own = kept;
+                    own = self.kept(filter, own)?;
                 }
                 found.extend(own);
             }

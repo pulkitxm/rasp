@@ -1,3 +1,4 @@
+mod implied;
 mod parameters;
 mod redundant;
 
@@ -7,6 +8,11 @@ use super::super::source::Source;
 use super::super::{Build, Check};
 
 pub(in super::super) const CHECKS: &[(&str, Build)] = &[
+    ("ClassMemberImpliedModifier", implied::implied_in_classes),
+    (
+        "InterfaceMemberImpliedModifier",
+        implied::implied_in_interfaces,
+    ),
     ("FinalParameters", parameters::final_parameters),
     ("ModifierOrder", modifier_order),
     ("RedundantModifier", redundant::redundant_modifier),

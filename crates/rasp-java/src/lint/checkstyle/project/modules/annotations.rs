@@ -4,11 +4,13 @@ use super::super::{Build, Check};
 
 mod location;
 mod overriding;
+mod same_line;
 mod style;
 mod warnings;
 
 pub(in super::super) const CHECKS: &[(&str, Build)] = &[
     ("AnnotationLocation", location::annotation_location),
+    ("AnnotationOnSameLine", same_line::annotation_on_same_line),
     ("AnnotationUseStyle", style::annotation_use_style),
     ("MissingOverride", overriding::missing_override),
     ("PackageAnnotation", package_annotation),

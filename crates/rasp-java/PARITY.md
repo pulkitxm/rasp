@@ -13,8 +13,9 @@ The formatter is a port of google-java-format 2.0.0. The judge is the official
 
 ## What is compared
 
-55,411 `.java` files from the release source jars of 59 open source projects on Maven Central.
-`tests/corpus.txt` pins each jar by version and SHA-256. Every file is compared byte by byte in
+`.java` files from 112 release source jars of open source projects on Maven Central.
+`tests/corpus.txt` pins each jar by version and SHA-256. That is 79,720 different files. "Settled
+output" below was compared on the first 59 jars, 55,411 files. Every file is compared byte by byte in
 both styles. Release source jars are used in place of git checkouts, because the machine that runs
 the comparison can reach only this repository on GitHub. The jars do not hold the lint
 configuration files of the projects.
@@ -23,12 +24,12 @@ configuration files of the projects.
 
 | Style  |  Files | Identical | Both reject | The official tool crashes | Different |
 | ------ | -----: | --------: | ----------: | ------------------------: | --------: |
-| Google | 55,411 |    55,392 |          17 |                         2 |         0 |
-| AOSP   | 55,411 |    55,392 |          17 |                         2 |         0 |
+| Google | 79,720 |    79,657 |          61 |                         2 |         0 |
+| AOSP   | 79,720 |    79,657 |          61 |                         2 |         0 |
 
 This compares one run of each tool.
 
-- "Both reject" are 12 files with a comment or a line break inside an import, 2 files with a
+- "Both reject" are 12 files with a comment or a line break inside an import, 46 files with a
   comment between two groups of imports, and 3 files that call a method named `yield` without a
   qualifier. Both tools leave them as they are.
 - The official tool dies with a `StackOverflowError` in `RemoveUnusedImports` on two files of
@@ -39,7 +40,7 @@ This compares one run of each tool.
 ### Where the official tool is not stable
 
 rasp repeats the formatting until nothing changes, so a second run never changes a file.
-The official tool is not stable on 593 files in Google style and on 4,295 files in AOSP style.
+The official tool is not stable on 819 files in Google style and on 6,446 files in AOSP style.
 On those files the output of rasp differs from one run of the official tool. Causes:
 
 - A long string that is split gets a continuation indent that the next run corrects. In AOSP style
@@ -81,15 +82,14 @@ a second run rejects.
 
 ### Speed
 
-2,000 files (23 MB on disk), 4 cores, no cache, copied fresh before each run:
+1,994 files (23 MB on disk), 4 cores, no cache, copied fresh before each run:
 
-| Tool                                |   Wall |    CPU |
-| ----------------------------------- | -----: | -----: |
-| `rasp fmt`, thin LTO, median of 3   |  2.9 s |  9.2 s |
-| google-java-format 2.0.0 jar, 1 run | 22.7 s | 87.0 s |
+| Tool                                 |   Wall |    CPU |
+| ------------------------------------ | -----: | -----: |
+| `rasp fmt`, thin LTO, median of 6    |  2.9 s |  9.2 s |
+| google-java-format 2.0.0 jar, 2 runs | 20.3 s | 77.8 s |
 
-rasp formats every file twice in that time, to prove that a second run changes nothing. A later
-change cut the instructions for one large file by 40%; the table is from before that change.
+rasp formats every file twice in that time, to prove that a second run changes nothing.
 
 ### Parser
 
@@ -104,10 +104,12 @@ are removed. `tests/java_format_parity.rs` compares rasp with the official tool 
 default options and with each of the five switches.
 
 `rasp lint` uses the two rule sets of this crate when the project has no rules file of its own. With a
-`checkstyle.xml`, a PMD ruleset or `[lint.java] config`, rasp reads that file. When it has every rule
+Checkstyle file, also one that `pom.xml` or a Gradle file names, a PMD ruleset or `[lint.java] config`,
+rasp reads that file. When it has every rule
 and every property of the file, it reports the findings itself. Otherwise the official tool runs with
-the file for all files, and a note names what rasp does not have. Only such a project needs Java and
-the download. `tests/java_lint_parity.rs` compares both paths in CI.
+the file for all files, and a note names what rasp does not have. It also runs for the Google style when
+the project has a `checkstyle-suppressions.xml` or `checkstyle-xpath-suppressions.xml`. Only such a
+project needs Java and the download. `tests/java_lint_parity.rs` compares both paths in CI.
 
 ## Lint: checkstyle
 
@@ -119,15 +121,23 @@ rasp mostly prints one line for such a place.
 
 |  Files | Rules that occur | Places, the same | Missing | Extra |
 | -----: | ---------------: | ---------------: | ------: | ----: |
-| 55,411 |               83 |        6,241,703 |       0 |     0 |
+| 79,720 |               83 |        9,004,467 |       0 |     0 |
 
 `@SuppressWarnings` and `CHECKSTYLE.OFF` comments are included. The largest rules: Indentation
-3,324,712, FileTabCharacter 1,004,211, LineLength 372,574, ParenPad 187,027, LeftCurlyEol 170,510.
+4,978,458, FileTabCharacter 1,499,897, LineLength 584,673, MissingJavadocMethod 198,309, ParenPad
+188,381.
 
 `tests/checkstyle` holds 36 synthetic files with the findings of the official binary, and the other
 `tests/checkstyle_*.rs` files hold small cases for each group of rules. `tests/token_columns.txt`,
-`tests/comment_columns.txt`, `tests/operator_columns.txt` and `tests/generic_columns.txt` hold 2,180
+`tests/comment_columns.txt`, `tests/operator_columns.txt` and `tests/generic_columns.txt` hold 2,250
 layouts with every column the official binary accepts for a wrapped token or a comment.
+
+Corpus files were also changed at random places and compared:
+
+| Change                        | Files | Places, the same | Missing | Extra |
+| ----------------------------- | ----: | ---------------: | ------: | ----: |
+| Line breaks, all 83 rules     | 3,418 |          315,810 |       0 |     0 |
+| Comments, CommentsIndentation | 5,600 |           60,691 |       0 |     1 |
 
 ### Known differences
 
@@ -143,7 +153,11 @@ The official tool is wrong:
 rasp is not exact yet:
 
 - Indentation, on a few layouts that no formatter writes, such as an annotation with its qualified name
-  on three lines, or the parentheses of a record pattern on their own line in a switch expression.
+  on three lines, the parentheses of a record pattern on their own line in a switch expression, or an
+  annotation argument on the line where the declaration goes on, such as `1) int f()`.
+- CommentsIndentation, on a comment between two `->` rules that starts in the column of the whole
+  `switch`, when misplaced comments also follow that `switch`. The official tool then sometimes
+  accepts the first comment.
 - EmptyLineSeparator after a block comment between two members on one line, GenericWhitespace at
   `a.<A>super()`, and the line that is named for some broken doc comments.
 
@@ -211,19 +225,22 @@ file, begin and end position and rule; priority and message text were compared a
 
 |  Files | Rules that occur | Findings, the same | Missing | Extra |
 | -----: | ---------------: | -----------------: | ------: | ----: |
-| 55,182 |              114 |            262,053 |       0 |     0 |
+| 79,663 |              114 |            435,559 |       0 |     0 |
 
-The largest rules: UnnecessaryFullyQualifiedName 40,371, ControlStatementBraces 38,519,
-TypeParameterNamingConventions 25,919, UnnecessaryModifier 19,692. The 8 rules that never occur have
-cases in `tests/pmd`, 75 files with the findings of the official tool. PMD prints 124 findings twice;
+The largest rules: UnnecessaryFullyQualifiedName 77,363, ControlStatementBraces 60,130,
+TypeParameterNamingConventions 28,800, UnnecessaryModifier 24,176. The 8 rules that never occur have
+cases in `tests/pmd`, 75 files with the findings of the official tool. PMD prints 326 findings twice;
 rasp prints each of them once.
 
 ### Files where PMD itself fails
 
-PMD stops with an error on 29 files of the corpus and reports nothing for them. They compile, so rasp
-checks them like any other file, and they are not in the table above. 200 more files are not
-compared, because one of them ends PMD with a `StackOverflowError`. Examples:
+PMD stops with an error on 57 files of the corpus. They compile, so rasp checks them like any other
+file. They are not in the table above. Examples:
 
+- `AsyncLoggerConfig.java` of log4j-core ends PMD with a `StackOverflowError`, also with a Java stack of
+  900 MB, and the files after it get no findings. The two generated files of lucene-analysis-common
+  that stop google-java-format do the same with the default stack. With 900 MB PMD finishes them, and
+  its findings are those of rasp.
 - 6 files, such as `BoundedBuffer.java` of caffeine, with the exception
   `IllegalStateException: Disambiguation pass should resolve everything except qualified ctor calls`.
 - `org/apache/kafka/streams/processor/api/Processor.java`: PMD takes the class `Record` of the same
@@ -246,10 +263,21 @@ file used was about 51,000). Past the budget a call counts as unresolved.
 125,600 checks of real files with random edits, with overflow checks on: no panic. A file that does not
 parse is named in a warning and the others are still checked.
 
+## Speed of the lint rules
+
+The default rules on 1,991 files, same machine, thin LTO, no cache. rasp is the median of 3 runs, the
+official tools ran once:
+
+| Rules                             | rasp, wall | rasp, CPU | Official, wall | Official, CPU |
+| --------------------------------- | ---------: | --------: | -------------: | ------------: |
+| Google style of Checkstyle 14.5.0 |      1.3 s |     2.2 s |        538.2 s |       577.1 s |
+| Quickstart rules of PMD 7.30.0    |      0.9 s |     2.8 s |        111.2 s |       180.2 s |
+
 ## Size
 
-A thin LTO build of rasp with the formatter is 109,086,544 bytes, the build of the main branch it
-starts from 108,519,696 bytes: 566,848 bytes more.
+A thin LTO build of rasp with the formatter and the two default rule sets is 111,668,184 bytes, the
+build of the main branch it starts from 108,763,800 bytes: 2,904,384 bytes more. The rules files of
+projects are not in this number.
 
 ## Next
 

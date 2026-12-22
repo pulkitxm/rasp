@@ -856,11 +856,18 @@ pub(crate) fn lint(
         });
     }
     outcome.diagnostics.sort();
+    let mut are_ready: BTreeMap<Linter, bool> = BTreeMap::new();
+    let is_ready = |engine| {
+        requirement(engine, root, config)
+            .is_none_or(|(needed, _): (&Requirement, _)| needed.is_met())
+    };
     outcome.files_checked = files
         .iter()
         .filter_map(|file| linter(file))
         .filter(|engine| {
-            requirement(*engine, root, config).is_none_or(|(needed, _)| needed.is_met())
+            *are_ready
+                .entry(*engine)
+                .or_insert_with(|| is_ready(*engine))
         })
         .count();
     outcome.duration = started.elapsed();
