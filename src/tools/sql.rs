@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, anyhow};
 use sqruff_lib::core::config::{FluffConfig, Value};
 use sqruff_lib::core::linter::core::Linter;
+use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_with_options};
+use sqruff_lib::ignore::IgnoreFile;
 
 use super::lint_cache::Linted;
 use super::{FileFailure, Found};
@@ -72,6 +74,58 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         .collect();
     config.set_core_override("rule_allowlist", Value::Array(allowed));
     fix_text(&with_rules(&config, true)?, &config, path, text)
+}
+
+pub(crate) struct Scope {
+    root: String,
+    ignore: IgnoreFile,
+    config: FluffConfig,
+}
+
+impl Scope {
+    pub(crate) fn new(root: &Path) -> Result<Self> {
+        Ok(Self {
+            root: root.to_string_lossy().into_owned(),
+            ignore: IgnoreFile::new_from_root(root).map_err(|error| anyhow!(error))?,
+            config: config(root)?,
+        })
+    }
+
+    pub(crate) fn contains(&self, path: &Path) -> bool {
+        !self.ignored(path) && !self.too_large(path)
+    }
+
+    fn ignored(&self, path: &Path) -> bool {
+        let options = PathDiscoveryOptions {
+            working_path: Some(self.root.clone()),
+            target_file_exts: &[".sql".to_owned()],
+            ignorer: Some(&|path| self.ignore.is_ignored(path)),
+            check_non_existent_file: true,
+            ..PathDiscoveryOptions::default()
+        };
+        paths_from_path_with_options(path.to_path_buf(), options).is_empty()
+    }
+
+    fn too_large(&self, path: &Path) -> bool {
+        const LIMIT: &str = "large_file_skip_byte_limit";
+        let Some((size, config)) = std::fs::metadata(path)
+            .ok()
+            .zip(self.config.make_child_from_path(path).ok())
+        else {
+            return false;
+        };
+        let Value::Int(limit) = *config.get(LIMIT, "core") else {
+            return false;
+        };
+        let large = limit > 0 && size.len() > u64::from(limit.unsigned_abs());
+        if large {
+            crate::skipped::report(
+                path,
+                &format!("{} bytes is over the {LIMIT} of {limit}", size.len()),
+            );
+        }
+        large
+    }
 }
 
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
