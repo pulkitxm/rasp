@@ -3,7 +3,7 @@
 The reference is RuboCop 1.93.0 with rubocop-ast 1.54.0 and parser 3.3.14.0, as pinned in
 `.github/actions/parity-tools/action.yml`.
 
-Last update: 2026-12-22, 11:05 UTC.
+Last update: 2026-12-22, 11:45 UTC.
 
 ## State
 
@@ -29,8 +29,9 @@ causes below.
 
 Other checks:
 
-- `rasp lint` itself on the 39 projects gives the same offenses as RuboCop in every file that rasp takes
-  for Ruby. 20 files that RuboCop finds and rasp does not are scripts without an extension, `Guardfile`,
+- The finished `rasp lint`, `rasp fmt` and `rasp lint --fix`, run on copies of the 39 projects, give the
+  same result as RuboCop in every file that rasp takes for Ruby, apart from the files named above.
+  20 files that RuboCop finds and rasp does not are scripts without an extension, `Guardfile`,
   `.simplecov` and `*.gemfile`.
 - 885 snippets with the recorded offenses and corrections of 584 cops are part of the tests of this crate.
   `tests/ruby_parity.rs` runs the same snippets through RuboCop and rasp, with all cops at once: 4891
