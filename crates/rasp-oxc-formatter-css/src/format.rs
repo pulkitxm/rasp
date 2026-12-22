@@ -1,4 +1,5 @@
 use cow_utils::CowUtils;
+use memchr::{memchr_iter, memmem};
 use oxc_css_parser::{
     ParserBuilder, ParserOptions, TemplatePlaceholder,
     ast::{AtRulePrelude, Statement, Stylesheet, UnknownAtRulePrelude},
@@ -292,14 +293,38 @@ fn prepare_source<'a>(allocator: &'a Allocator, source_text: &'a str) -> Prepare
     PreparedSource { source, parse_source, front_matter }
 }
 
+const URL_BYTES: [bool; 256] = byte_set(b"\"'/(");
+const SELECTOR_BYTES: [bool; 256] = byte_set(b"\"'/>(");
+
+const fn byte_set(bytes: &[u8]) -> [bool; 256] {
+    let mut set = [false; 256];
+    let mut i = 0;
+    while i < bytes.len() {
+        set[bytes[i] as usize] = true;
+        i += 1;
+    }
+    set
+}
+
+fn find_byte(text: &str, set: &[bool; 256]) -> Option<usize> {
+    text.bytes().position(|byte| set[usize::from(byte)])
+}
+
+fn contains(source: &str, text: &str) -> bool {
+    memmem::find(source.as_bytes(), text.as_bytes()).is_some()
+}
+
 fn mask_urls<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
-    if !source.contains("//") {
+    let has_address = memchr_iter(b'(', source.as_bytes()).any(|open| {
+        ends_with_url(&source[..open]) && contains(url_address(&source[open..]).1, "//")
+    });
+    if !has_address {
         return source;
     }
     let mut masked = String::with_capacity(source.len());
     let mut copied = 0;
     let mut at = 0;
-    while let Some(offset) = source[at..].find(['"', '\'', '/', '(']) {
+    while let Some(offset) = find_byte(&source[at..], &URL_BYTES) {
         at += offset;
         let rest = &source[at..];
         at += match rest.as_bytes()[0] {
@@ -309,15 +334,11 @@ fn mask_urls<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
                 rest.find('\n').unwrap_or(rest.len())
             }
             b'(' if ends_with_url(&source[..at]) => {
-                let address = rest[1..].trim_start();
-                let start = rest.len() - address.len();
-                let after = address.trim_start_matches(|c: char| {
-                    !c.is_whitespace() && !matches!(c, '"' | '\'' | '(' | ')')
-                });
-                let end = rest.len() - after.len();
-                if after.trim_start().starts_with(')') {
+                let (start, address) = url_address(rest);
+                let end = start + address.len();
+                if rest[end..].trim_start().starts_with(')') {
                     masked.push_str(&source[copied..at + start]);
-                    masked.push_str(&rest[start..end].cow_replace("//", "__"));
+                    masked.push_str(&address.cow_replace("//", "__"));
                     copied = at + end;
                     end
                 } else {
@@ -334,6 +355,14 @@ fn mask_urls<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
     allocator.alloc_str(&masked)
 }
 
+fn url_address(rest: &str) -> (usize, &str) {
+    let address = rest[1..].trim_start();
+    let end = address
+        .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '(' | ')'))
+        .unwrap_or(address.len());
+    (rest.len() - address.len(), &address[..end])
+}
+
 fn ends_with_url(before: &str) -> bool {
     let Some((name, function)) = before.as_bytes().split_last_chunk::<3>() else { return false };
     function.eq_ignore_ascii_case(b"url")
@@ -343,12 +372,16 @@ fn ends_with_url(before: &str) -> bool {
 }
 
 fn mask_selectors(source: &str) -> Option<String> {
-    if ![">>>", "/deep/", "()", "( "].iter().any(|text| source.contains(text)) {
+    let has_empty_list = || {
+        memchr_iter(b'(', source.as_bytes())
+            .any(|open| is_empty_selector_list(&source[..open], &source[open..]))
+    };
+    if !contains(source, ">>>") && !contains(source, "/deep/") && !has_empty_list() {
         return None;
     }
     let mut masked = source.to_owned();
     let mut at = 0;
-    while let Some(offset) = source[at..].find(['"', '\'', '/', '>', '(']) {
+    while let Some(offset) = find_byte(&source[at..], &SELECTOR_BYTES) {
         at += offset;
         let rest = &source[at..];
         let length = match rest.as_bytes()[0] {
@@ -411,7 +444,7 @@ fn end_calls_with_mixins<'a>(
     source: &'a str,
     variant: CssVariant,
 ) -> &'a str {
-    if !matches!(variant, CssVariant::Less) || !source.contains(".(") {
+    if !matches!(variant, CssVariant::Less) || !contains(source, ".(") {
         return source;
     }
     let mut ended = None;
@@ -457,7 +490,7 @@ fn end_calls_with_mixins<'a>(
 
 fn mask_moz_pref<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
     let mut masked = None;
-    for (call, _) in source.match_indices("-moz-pref(") {
+    for call in memmem::find_iter(source.as_bytes(), "-moz-pref(") {
         let before = &source[..call];
         let prelude = &before[before.rfind(['{', '}', ';']).map_or(0, |end| end + 1)..];
         let len = source[call..].find(')').map(|end| end + 1);
@@ -639,7 +672,7 @@ pub fn to_span(span: oxc_css_parser::Span) -> Span {
 
 fn mask_container_queries<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
     let mut masked = None;
-    for (rule, _) in source.match_indices("@container") {
+    for rule in memmem::find_iter(source.as_bytes(), "@container") {
         let end = source[rule..].find('{').map_or(source.len(), |block| rule + block);
         let prelude = &source[rule..end];
         for (at, _) in prelude.match_indices('(') {
