@@ -365,11 +365,8 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
         <code>fmt --check</code> and <code>lint</code> twice to compare their
         output, formats a copy twice to check that the second pass changes
         nothing, compares the result with prettier where the repository
-        configures it, and looks for processes left behind.{" "}
-        {sweep.groups.length === 1
-          ? "One group"
-          : `${sweep.groups.length} groups`}{" "}
-        of {sweep.repos} repositories ran. The checks that failed:
+        configures it, and looks for processes left behind. It covered{" "}
+        {sweep.repos} repositories. The checks that failed:
       </p>
       <div
         class="table data-table wrap-cells loose-head"
