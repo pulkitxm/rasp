@@ -68,7 +68,9 @@ impl<'a> Cop<'a> for RedundantRegexpEscape {
             }
             let range = cx.range(start, start + 2);
             cx.add(range, "Redundant escape inside regexp literal", |fix| {
-                fix.remove_leading(range, 1);
+                if !expression.is_misplaced() {
+                    fix.remove_leading(range, 1);
+                }
             });
         }
     }

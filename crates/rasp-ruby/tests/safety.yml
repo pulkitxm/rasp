@@ -1,0 +1,9 @@
+AllCops:
+  DisabledByDefault: true
+  SuggestExtensions: false
+
+Style/RedundantRegexpCharacterClass:
+  Enabled: true
+
+Style/RedundantRegexpEscape:
+  Enabled: true

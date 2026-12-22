@@ -3,7 +3,7 @@
 The reference is RuboCop 1.93.0 with rubocop-ast 1.54.0 and parser 3.3.14.0, as pinned in
 `.github/actions/parity-tools/action.yml`.
 
-Last update: 2026-12-22, 07:50 UTC.
+Last update: 2026-12-22, 08:35 UTC.
 
 ## State
 
@@ -13,16 +13,16 @@ Last update: 2026-12-22, 07:50 UTC.
 | Layout offenses, whole projects       | 11526          | 11526     | 0         |
 | A second run on the result            | 11526          | 11526     | 0         |
 | Redundant directives, see below       | 885            | 868       | 17        |
-| Lint offenses of the ported cops      | 8290           | 8290      | 0         |
+| Offenses of the ported cops           | 11526          | 11526     | 0         |
 
-All 100 Layout cops, the 98 other Lint cops that are on by default and the two cops for redundant
-directives are ported. Of Style 28 cops are ported. The rest of Lint, Style and the other departments are in work. Nothing is wired
-into rasp's commands.
+All 100 Layout cops, all Lint cops except `Lint/Syntax`, and 139 Style cops are ported. The rest of
+Style, and Naming, Metrics, Security, Gemspec, Bundler and Migration are in work. Nothing is wired into
+rasp's commands.
 
-The Lint row covers 38 projects with the cops, options and versions they really use: 95006 offenses with
-the same cop, line and column. RuboCop reports 101880 more offenses there from cops that were
-not ported then, and they are not counted. Rails follows when RuboCop has finished on it. The
-corrections of the Lint cops are compared on the snippets below, not on whole projects yet.
+The row for the ported cops was measured with 370 cops, before the last 26 Style cops were added, with
+the configuration, options and versions that the projects really use: 144926 offenses with the same
+cop, line and column. RuboCop reports 51978 more offenses there from cops that were not ported then, and
+they are not counted. The corrections of these cops are not compared on whole projects yet.
 
 RuboCop changes 1227 of the 11526 files and corrects 129352 of 133597 offenses. The offenses are
 compared by cop, line, column and whether they were corrected.
@@ -31,9 +31,6 @@ Other checks:
 
 - Each Layout cop alone, with 8 sets of options, on the snippets of RuboCop's own test suite and on
   real files: 121993 results, all identical.
-- Each of the 98 Lint cops alone, in the same way: 97 are identical in 4735 results. For
-  `Lint/ScriptPermission` only the 48 results of the first set of options can be used, all identical,
-  because its correction had already changed the files for the others.
 - The resolved configuration of all 306 projects in the test data that have a `.rubocop.yml`: all
   identical, 103597 cop configurations. This covers `inherit_from`, `inherit_gem`, `inherit_mode`
   and nested directories.
@@ -96,13 +93,22 @@ break after it, so `a # rubocop:pop` followed by the line `b` becomes `a b`. ras
 break. This is the cause of all 17 differences in the redundant directives, which are random test
 files. No file of the 39 projects has this.
 
+Two cops of RuboCop can write a broken regular expression. rasp-ruby reports the same offense there but
+does not apply the correction. Examples with RuboCop's result:
+
+| Cop                                   | Before                  | RuboCop writes      |
+| ------------------------------------- | ----------------------- | ------------------- |
+| `Style/RedundantRegexpCharacterClass` | `/[a] +/x`              | `/a]+/x`            |
+| `Style/RedundantRegexpCharacterClass` | `/\u{61 62}+[a]abcdef/` | `/\u{61 62}+[a]f`   |
+| `Style/RedundantRegexpEscape`         | `/\u{61 62}+\:abcdef/`  | `/\u{61 62}+\:aef/` |
+
 12 more files have a syntax error for the Ruby version of their project. RuboCop leaves them alone
 too, 6 of them are templates.
 
 ## Known gaps
 
 - Cops of plugins such as rubocop-rails.
-- The project index of `Lint/InheritException` and `Lint/MissingSuper` (`UseProjectIndex`, off by default).
+- The project index (`AllCops/UseProjectIndex`, off by default).
 - ERB in a `.rubocop.yml`, and a remote configuration that is not in the cache.
 - The options file `.rubocop`.
 
@@ -120,8 +126,7 @@ that the meaning of the code is the same. The size it adds to the binary is not 
 
 ## Next
 
-1. The Style cops that are on by default, and Naming, Metrics, Security, Gemspec, Bundler and
-   Migration.
-2. The Lint and Style cops that are off by default.
-3. The corrections of all cops on whole projects.
+1. The other Style cops, and Naming, Metrics, Security, Gemspec, Bundler and Migration.
+2. The corrections of all cops on whole projects.
+3. The last differences of the parser on random input, and `Lint/Syntax`.
 4. Wiring it into rasp.

@@ -64,7 +64,12 @@ impl<'a> Cop<'a> for RedundantRegexpCharacterClass {
                 "Redundant single-element character class, `{}` can be replaced with `{element}`.",
                 range.source()
             );
-            cx.add(range, message, |fix| fix.replace(range, element.as_str()));
+            let is_exact = !class.is_misplaced() && class.decorations_before_quantifier() == 0;
+            cx.add(range, message, |fix| {
+                if is_exact {
+                    fix.replace(range, element.as_str());
+                }
+            });
         }
     }
 }
