@@ -3,7 +3,7 @@ use super::super::token::{TokenId, Tokens};
 use super::super::tree::{Decl, DefKind, Expr, Import, Path};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum Rank {
+pub(in super::super) enum Rank {
     Syntax,
     Package,
     Import,
@@ -19,12 +19,12 @@ struct Key<'a> {
     name: String,
 }
 
-pub(in super::super) struct Placed<'f> {
-    pub(in super::super) source: usize,
-    pub(in super::super) decl: &'f Decl,
+pub(super) struct Placed<'f> {
+    pub(super) source: usize,
+    pub(super) decl: &'f Decl,
 }
 
-pub(super) fn rank(decl: &Decl) -> Rank {
+pub(in super::super) fn rank(decl: &Decl) -> Rank {
     match decl {
         Decl::Syntax(_) => Rank::Syntax,
         Decl::Package(_) => Rank::Package,
@@ -53,7 +53,7 @@ fn is_extension(tokens: &Tokens<'_>, path: Path) -> bool {
 }
 
 fn sort_name(tokens: &Tokens<'_>, path: Path) -> String {
-    let inner = path.start.0..=path.end.0;
+    let inner = path.start.0..=tokens.ends(path.end).1.0;
     if !inner.map(TokenId).any(|id| tokens.kind(id).is_trivia()) {
         return tokens.slice(path.span(tokens)).to_owned();
     }
@@ -88,7 +88,7 @@ fn key<'a>(tokens: &Tokens<'a>, decl: &Decl) -> Key<'a> {
     key
 }
 
-pub(in super::super) fn sorted<'f>(tokens: &Tokens<'_>, decls: &'f [Decl]) -> Vec<Placed<'f>> {
+pub(super) fn sorted<'f>(tokens: &Tokens<'_>, decls: &'f [Decl]) -> Vec<Placed<'f>> {
     let mut placed = in_source_order(decls);
     placed.sort_by_cached_key(|placed| key(tokens, placed.decl));
     placed

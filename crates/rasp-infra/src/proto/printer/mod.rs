@@ -6,7 +6,7 @@ mod options;
 mod order;
 mod path;
 
-pub(super) use order::sorted;
+pub(super) use order::{Rank, rank};
 
 use super::doc::{Doc, Gap, When};
 use super::keyword::Keyword;

@@ -27,37 +27,47 @@ pub use text::string_value;
 pub use token::{Cursor, Span, TokenId, TokenKind, Tokens};
 
 use crate::Error;
-use guard::{Meaning, reject_unknown};
-use tree::{Decl, DefKind, File};
+use guard::{compare, find_unknown};
+use tree::{Decl, DefKind, Diagnostic, File};
 
 const MAX_PASSES: usize = 4;
 
-fn reject_corrupt(file: &File<'_>) -> Result<(), Error> {
-    let corrupt = |decl: &Decl| matches!(decl, Decl::Def(def) if def.kind == DefKind::Invalid);
-    if !file.decls.iter().any(corrupt) {
-        return Ok(());
-    }
-    let errors = check(file);
-    let first = errors.first();
-    Err(file.error_at(
-        first.map_or(0, |error| error.span.start),
-        first.map_or("parse failed", |error| &error.message),
-    ))
+fn is_corrupt(file: &File<'_>) -> bool {
+    file.decls
+        .iter()
+        .any(|decl| matches!(decl, Decl::Def(def) if def.kind == DefKind::Invalid))
 }
 
-pub fn format(text: &str) -> Result<String, Error> {
-    let file = parse(text)?;
-    reject_corrupt(&file)?;
-    reject_unknown(&file)?;
-    let mut current = printer::print(&file);
+fn settle(file: &File<'_>) -> Result<String, Diagnostic> {
+    let unsettled = || Diagnostic {
+        span: Span::at(0),
+        message: "formatting does not settle on one result".to_owned(),
+    };
+    let mut current = printer::print(file);
     for _ in 0..MAX_PASSES {
-        let printed = parse(&current)?;
+        let printed = parse(&current).map_err(|_| unsettled())?;
+        compare(file, &printed)?;
         let next = printer::print(&printed);
-        if next == current {
-            Meaning::of(&file).compare(&file, &Meaning::of(&printed))?;
+        if next == current && !is_corrupt(&printed) {
             return Ok(current);
         }
         current = next;
     }
-    Err(file.error_at(0, "formatting does not settle on one result"))
+    Err(unsettled())
+}
+
+pub fn format(text: &str) -> Result<String, Error> {
+    let file = parse(text)?;
+    let result = if is_corrupt(&file) {
+        Err(Diagnostic {
+            span: Span::at(0),
+            message: "parse failed".to_owned(),
+        })
+    } else {
+        find_unknown(&file).map_or_else(|| settle(&file), Err)
+    };
+    result.map_err(|refusal| {
+        let error = check(&file).into_iter().next().unwrap_or(refusal);
+        file.error_at(error.span.start, error.message)
+    })
 }

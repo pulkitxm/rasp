@@ -1,8 +1,9 @@
+use std::cmp::Ordering;
+
 use super::keyword::Keyword;
-use super::printer::sorted;
-use super::token::{TokenId, TokenKind, Tokens};
-use super::tree::{CompactOptions, Decl, Dict, Expr, FieldExpr, File, Item};
-use crate::Error;
+use super::printer::{Rank, rank};
+use super::token::{Span, TokenId, TokenKind, Tokens};
+use super::tree::{CompactOptions, Decl, Diagnostic, Dict, Expr, FieldExpr, File, Item};
 
 const BYTE_ORDER_MARK: &str = "\u{feff}";
 const BLANKS: [char; 3] = [' ', '\t', '\r'];
@@ -14,7 +15,7 @@ enum Role {
     Field,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Piece<'a> {
     text: &'a str,
     starts_field: bool,
@@ -30,8 +31,13 @@ struct Remark {
     lines: Vec<String>,
 }
 
-pub(super) struct Meaning<'a> {
+struct Part<'a> {
+    rank: Rank,
     words: Vec<Word<'a>>,
+}
+
+struct Meaning<'a> {
+    parts: Vec<Part<'a>>,
     remarks: Vec<(Remark, TokenId)>,
 }
 
@@ -40,16 +46,18 @@ struct Roles<'t, 'a> {
     roles: Vec<Role>,
 }
 
-pub(super) fn reject_unknown(file: &File<'_>) -> Result<(), Error> {
+pub(super) fn find_unknown(file: &File<'_>) -> Option<Diagnostic> {
     let tokens = &file.tokens;
-    let unknown = tokens.ids().find(|id| {
-        tokens.kind(*id) == TokenKind::Unrecognized
-            && (id.0 > 0 || tokens.text(*id) != BYTE_ORDER_MARK)
-    });
-    match unknown {
-        Some(id) => Err(file.error_at(tokens.leaf_span(id).start, "unrecognized character")),
-        None => Ok(()),
-    }
+    tokens
+        .ids()
+        .find(|id| {
+            tokens.kind(*id) == TokenKind::Unrecognized
+                && (id.0 > 0 || tokens.text(*id) != BYTE_ORDER_MARK)
+        })
+        .map(|id| Diagnostic {
+            span: tokens.leaf_span(id),
+            message: "unrecognized character".to_owned(),
+        })
 }
 
 impl Roles<'_, '_> {
@@ -169,8 +177,22 @@ fn word<'a>(tokens: &Tokens<'a>, token: TokenId, role: Role) -> Option<Word<'a>>
     })
 }
 
+impl<'a> Part<'a> {
+    fn name(&self) -> impl Iterator<Item = &Piece<'a>> {
+        let pieces = self.words.iter().map(|word| &word.piece);
+        pieces.take_while(|piece| piece.text != "=")
+    }
+
+    fn order(&self, other: &Self) -> Ordering {
+        self.rank.cmp(&other.rank).then_with(|| match self.rank {
+            Rank::Import | Rank::Option => self.name().cmp(other.name()),
+            Rank::Syntax | Rank::Package | Rank::Body => Ordering::Equal,
+        })
+    }
+}
+
 impl<'a> Meaning<'a> {
-    pub(super) fn of(file: &File<'a>) -> Self {
+    fn of(file: &File<'a>) -> Self {
         let tokens = &file.tokens;
         let mut roles = Roles {
             tokens,
@@ -188,48 +210,60 @@ impl<'a> Meaning<'a> {
             *first = 0;
         }
         bounds.push(tokens.len());
-        let words = sorted(tokens, &file.decls)
+        let mut parts: Vec<_> = file
+            .decls
             .iter()
-            .filter_map(|placed| {
-                let start = *bounds.get(placed.source)?;
-                Some(start..*bounds.get(placed.source + 1)?)
+            .zip(bounds.iter().zip(bounds.iter().skip(1)))
+            .map(|(decl, (start, end))| Part {
+                rank: rank(decl),
+                words: (*start..*end)
+                    .filter_map(|index| word(tokens, TokenId(index), *roles.get(index)?))
+                    .collect(),
             })
-            .flatten()
-            .filter_map(|index| word(tokens, TokenId(index), *roles.get(index)?))
             .collect();
+        parts.sort_by(Part::order);
         let mut remarks: Vec<_> = tokens
             .ids()
             .filter(|id| tokens.kind(*id) == TokenKind::Comment)
             .map(|id| (Remark::new(tokens.text(id)), id))
             .collect();
         remarks.sort();
-        Self { words, remarks }
+        Self { parts, remarks }
     }
 
-    pub(super) fn compare(&self, file: &File<'_>, printed: &Self) -> Result<(), Error> {
-        let ours = self.words.iter().map(|word| &word.piece);
-        if !ours.eq(printed.words.iter().map(|word| &word.piece)) {
-            let mut theirs = printed.words.iter();
-            let changed = self
-                .words
-                .iter()
-                .find(|word| theirs.next().is_none_or(|other| other.piece != word.piece));
-            return Err(changed_at(file, changed.map(|word| word.token), "code"));
+    fn words(&self) -> impl Iterator<Item = (&Piece<'a>, TokenId)> {
+        self.parts
+            .iter()
+            .flat_map(|part| part.words.iter().map(|word| (&word.piece, word.token)))
+    }
+
+    fn remarks(&self) -> impl Iterator<Item = (&Remark, TokenId)> {
+        self.remarks.iter().map(|(remark, token)| (remark, *token))
+    }
+}
+
+fn first_change<'a, T: PartialEq + 'a>(
+    before: impl Iterator<Item = (&'a T, TokenId)>,
+    mut after: impl Iterator<Item = (&'a T, TokenId)>,
+) -> Result<(), Option<TokenId>> {
+    for (item, token) in before {
+        if after.next().is_none_or(|(other, _)| other != item) {
+            return Err(Some(token));
         }
-        let ours = self.remarks.iter().map(|(remark, _)| remark);
-        if !ours.eq(printed.remarks.iter().map(|(remark, _)| remark)) {
-            let mut theirs = printed.remarks.iter();
-            let changed = self
-                .remarks
-                .iter()
-                .find(|(remark, _)| theirs.next().is_none_or(|(other, _)| other != remark));
-            return Err(changed_at(file, changed.map(|(_, id)| *id), "a comment"));
-        }
+    }
+    if after.next().is_some() {
+        Err(None)
+    } else {
         Ok(())
     }
 }
 
-fn changed_at(file: &File<'_>, token: Option<TokenId>, what: &str) -> Error {
-    let offset = token.map_or(0, |token| file.tokens.leaf_span(token).start);
-    file.error_at(offset, format!("formatting would change {what} here"))
+pub(super) fn compare(file: &File<'_>, printed: &File<'_>) -> Result<(), Diagnostic> {
+    let (before, after) = (Meaning::of(file), Meaning::of(printed));
+    let refusal = |token: Option<TokenId>, what: &str| Diagnostic {
+        span: token.map_or(Span::at(0), |token| file.tokens.leaf_span(token)),
+        message: format!("formatting would change {what} here"),
+    };
+    first_change(before.words(), after.words()).map_err(|token| refusal(token, "code"))?;
+    first_change(before.remarks(), after.remarks()).map_err(|token| refusal(token, "a comment"))
 }
