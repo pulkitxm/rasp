@@ -18,6 +18,7 @@ use crate::{
 };
 
 use super::FormatWrite;
+use crate::utils::typecast::is_cast_target;
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ReturnStatement<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
@@ -147,6 +148,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatAdjacentArgument<'a, '_> {
 
         if !argument.is_jsx() && has_argument_leading_comments(argument, f) {
             write!(f, [token("("), &block_indent(&argument), token(")")]);
+        } else if is_cast_target(argument.span(), f) {
+            write!(f, argument);
         } else if argument.is_binaryish() {
             write!(
                 f,

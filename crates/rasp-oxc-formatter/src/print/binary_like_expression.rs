@@ -252,6 +252,11 @@ impl<'a, 'b> TryFrom<&'b AstNodeKind<'b, 'a>> for BinaryLikeExpression<'a, 'b> {
 
 impl<'a> Format<'a, JsFormatContext<'a>> for BinaryLikeExpression<'a, '_> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
+        // The kept parentheses of a type cast stand between the expression and its parent
+        if is_cast_target(self.span(), f) {
+            return self.fmt_indented(false, f);
+        }
+
         let parent = self.parent();
         let is_inside_condition = self.is_inside_condition(parent);
 
@@ -298,8 +303,13 @@ impl<'a> Format<'a, JsFormatContext<'a>> for BinaryLikeExpression<'a, '_> {
             );
         }
 
+        self.fmt_indented(should_indent_if_parent_inlines(self.parent()), f);
+    }
+}
+
+impl<'a> BinaryLikeExpression<'a, '_> {
+    fn fmt_indented(&self, should_indent_if_inlines: bool, f: &mut JsFormatter<'_, 'a>) {
         let inline_logical_expression = self.should_inline_logical_expression();
-        let should_indent_if_inlines = should_indent_if_parent_inlines(self.parent());
 
         // is_inside_condition is always false here (we returned early if true)
         let parts = split_into_left_and_right_sides(*self, false, f);
@@ -548,10 +558,14 @@ impl<'a> Format<'a, JsFormatContext<'a>> for BinaryLeftOrRightSide<'a, '_> {
                 // Doesn't match prettier that only distinguishes between logical and binary
                 let same_kind =
                     |other| is_same_binary_expression_kind(binary_like_expression, other, f);
+                // A type cast's parentheses hide the kind of what they hold
+                let is_cast = |span| is_cast_target(span, f);
                 let should_group =
                     !(same_kind(host_pipe::parent_as_read(binary_like_expression.parent(), f))
+                        && !is_cast(binary_like_expression.span())
                         || same_kind(left_ast_nodes)
-                        || same_kind(right_ast_nodes)
+                            && !is_cast(binary_like_expression.left().span())
+                        || same_kind(right_ast_nodes) && !is_cast(right.span())
                         || (*inside_parenthesis && logical_operator.is_some()));
 
                 match left_kind {

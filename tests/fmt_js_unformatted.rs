@@ -391,6 +391,38 @@ declare function f() // c
  : string;
 ";
 
+const BROKEN_TYPE_CASTS: &str = "const expression = /** @type {Expression} */ (
+  visit_assignment_expression(node, context, build_assignment) ?? context.next()
+);
+f(/** @type {A} */ (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa && bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb));
+return_(/** @type {A} */ (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa + bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb).c);
+x = /** @type {A} */ (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa + bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb);
+function g() { return /** @type {A} */ (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa || bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb); }
+y = { a: /** @type {A} */ (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa || bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) };
+if (/** @type {A} */ (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa || bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb)) {}
+z = () => /** @type {A} */ (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa || bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb);
+z = c && /** @type {A} */ (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa || bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb);
+z = !/** @type {A} */ (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa || bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb);
+/** @type {A} */ (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa || bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb);
+function g() { return /** @type {A} */ (a, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb); }
+function g() { return /** @type {A} */ (<div>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa <b>bbbbbbbbbbbbbbb</b></div>); }
+x = /** @type {A} */ (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa && { bbbbbbbbbbbbbbbbbbbbbbbbbbbb: 1, bbbbbbbbbbbbbbb: 2 });
+x = /** @type {A} */ (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ? bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb : cccccccccccccccccccccccc);
+function g() { return /** @type {A} */ (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ? bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb : cccccccccccccccccccccccc); }
+x = /** @type {A} */ (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ? bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb : cccccccccccccccccccccccc).foo;
+x = /** @type {A} */ (await aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa(bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, cccccccccccccccccccccccc)).foo;
+x = /** @type {A} */ (aaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbb().cccccccccccccccccc().dddddddddddddddd().eeeeeeeeeeeeeeeeeeee());
+f(/** @type {A} */ (function () { a }));
+f(a, /** @type {A} */ ({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2, c }));
+f(/** @type {A} */ ({ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2, c }));
+const { aaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbb } = /** @type {import('x').Foo} */ (await ccccccccccccccc(d));
+x = [/** @type {A} */ (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa || bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb)];
+x = /** @type {A} */ (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa || bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) || ccccccccccccccc;
+x = ccccccccccccccc || /** @type {A} */ (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa || bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb);
+for (const a of /** @type {A} */ (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa || bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb)) {}
+x = (/** @type {A} */ (aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa || bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb))(c);
+";
+
 const COMMENTS_THAT_PRETTIER_MERGES: &str = "interface A { a? // one
 : B; /**
  * two
@@ -589,6 +621,11 @@ fn a_comment_beside_a_type_annotation_stays_there() {
 #[test]
 fn a_comment_beside_parameters_goes_where_prettier_puts_it() {
     assert_matches_prettier("parameters.ts", COMMENTS_AROUND_PARAMETERS);
+}
+
+#[test]
+fn an_expression_in_a_type_cast_breaks_as_if_it_had_no_parent() {
+    assert_matches_prettier("casts.jsx", BROKEN_TYPE_CASTS);
 }
 
 fn assert_formats_to(name: &str, text: &str, expected: &str) {

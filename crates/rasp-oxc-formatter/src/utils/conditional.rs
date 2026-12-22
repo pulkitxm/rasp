@@ -12,7 +12,10 @@ use crate::{
         trivia::{FormatLeadingComments, FormatTrailingComments},
     },
     print::host_pipe,
-    utils::format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
+    utils::{
+        format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
+        typecast::is_cast_target,
+    },
     write,
 };
 
@@ -241,7 +244,7 @@ impl<'a> FormatConditionalLike<'a, '_> {
     ///         : c
     /// ).member
     /// ```
-    fn should_extra_indent(&self, layout: ConditionalLayout) -> bool {
+    fn should_extra_indent(&self, layout: ConditionalLayout, f: &JsFormatter<'_, '_>) -> bool {
         if !layout.is_root() {
             return false;
         }
@@ -250,6 +253,10 @@ impl<'a> FormatConditionalLike<'a, '_> {
         let ConditionalLike::ConditionalExpression(expr) = self.conditional else {
             return false;
         };
+
+        if is_cast_target(expr.span, f) {
+            return false;
+        }
 
         let mut expression_span = expr.span;
         let mut parent = expr.parent();
@@ -484,7 +491,7 @@ impl<'a, 'b> Deref for FormatConditionalLike<'a, 'b> {
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatConditionalLike<'a, '_> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         let layout = self.layout(f);
-        let should_extra_indent = self.should_extra_indent(layout);
+        let should_extra_indent = self.should_extra_indent(layout, f);
         let is_jsx_chain = self.options.jsx_chain || layout.is_jsx_chain();
 
         let format_inner = format_with(|f| {
@@ -548,6 +555,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatConditionalLike<'a, '_> {
             // A pipe's left side, too (`(a⏎  ? b⏎  : c⏎) | p`, prettier#5389)
             if !should_extra_indent
                 && !is_jsx_chain
+                && !is_cast_target(self.span(), f)
                 && (self.parent().is_non_computed_member_object_span(self.span())
                     || host_pipe::is_left_of_pipe(self.span(), self.parent(), f))
             {
