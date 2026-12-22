@@ -284,6 +284,73 @@ fn lint_matches_dart_analyze() {
 }
 
 #[test]
+fn lint_fix_leaves_the_pubspec_alone() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let pubspec = "name: demo\nenvironment:\n  sdk: ^3.10.0\n";
+    for (rel, text) in [
+        ("pubspec.yaml", pubspec),
+        (
+            "analysis_options.yaml",
+            "linter:\n  rules:\n    - depend_on_referenced_packages\n    - unnecessary_new\n",
+        ),
+        (
+            ".dart_tool/package_config.json",
+            r#"{"configVersion":2,"packages":[{"name":"other","rootUri":"../other","packageUri":"lib/","languageVersion":"3.10"},{"name":"demo","rootUri":"../","packageUri":"lib/","languageVersion":"3.10"}]}"#,
+        ),
+        (
+            "other/pubspec.yaml",
+            "name: other\nenvironment:\n  sdk: ^3.10.0\n",
+        ),
+        ("other/lib/other.dart", "int other = 1;\n"),
+        (
+            "lib/main.dart",
+            "import 'package:other/other.dart';\n\nObject made() => new Object();\nvoid main() => print(other);\n",
+        ),
+    ] {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    drop(rasp(&root, &dart, &["lint", "--fix", "."]));
+    assert_eq!(
+        std::fs::read_to_string(root.join("pubspec.yaml")).unwrap(),
+        pubspec
+    );
+    assert!(
+        !std::fs::read_to_string(root.join("lib/main.dart"))
+            .unwrap()
+            .contains("new ")
+    );
+}
+
+#[test]
+fn lint_fix_writes_only_the_files_it_was_given() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let (_dir, root) = project();
+    let untidy = "Object made() => new Object();\n";
+    let names = ["asked", "other", "generated"];
+    for name in names {
+        std::fs::write(root.join(format!("lib/{name}.dart")), untidy).unwrap();
+    }
+    std::fs::write(root.join(".gitignore"), "/lib/generated.dart\n").unwrap();
+    let untouched = || {
+        names.map(|name| {
+            std::fs::read_to_string(root.join(format!("lib/{name}.dart"))).unwrap() == untidy
+        })
+    };
+    drop(rasp(&root, &dart, &["lint", "--fix", "lib/asked.dart"]));
+    assert_eq!(untouched(), [false, true, true]);
+    drop(rasp(&root, &dart, &["lint", "--fix", "."]));
+    assert_eq!(untouched(), [false, false, true]);
+}
+
+#[test]
 fn lint_fix_matches_dart_fix() {
     let Some(dart) = official() else {
         return;
