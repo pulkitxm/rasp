@@ -2,6 +2,7 @@
 mod biome;
 pub(crate) mod depth;
 pub(crate) mod discover;
+mod editorconfig;
 mod external_cache;
 #[cfg(feature = "markup")]
 mod markup;

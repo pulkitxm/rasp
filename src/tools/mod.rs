@@ -7,6 +7,7 @@ mod docker;
 pub(crate) mod golang;
 pub(crate) mod java;
 pub(crate) mod kotlin;
+mod kotlin_tokens;
 mod links;
 mod lint_cache;
 pub(crate) mod managed;
@@ -270,7 +271,11 @@ fn format_groups<K: Ord + Copy>(
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 2] = [Formatter::Ktlint, Formatter::GoogleJavaFormat];
+pub(crate) const BATCHED: [Formatter; 3] = [
+    Formatter::Ktlint,
+    Formatter::GoogleJavaFormat,
+    Formatter::Rubocop,
+];
 
 pub(crate) fn format_all(
     formatter: Formatter,
@@ -280,6 +285,7 @@ pub(crate) fn format_all(
     let output = match formatter {
         Formatter::Ktlint => kotlin::format_all(files),
         Formatter::GoogleJavaFormat => java::format_all(files, &config.java),
+        Formatter::Rubocop => Ok(ruby::format_all(files)),
         _ => Ok(files
             .iter()
             .map(|(path, text)| format(formatter, path, text, config))
@@ -761,6 +767,28 @@ fn write_fixes(
     Ok(())
 }
 
+fn fix_with_tools(root: &Path, files: &[PathBuf]) -> Result<usize> {
+    let mut fixed = 0;
+    let fixers: [(Linter, Fixer); 5] = [
+        (Linter::Swiftlint, swift::fix),
+        (Linter::Ktlint, kotlin::fix),
+        (Linter::Dart, dart::fix),
+        (Linter::Mago, php::fix),
+        (Linter::Rubocop, ruby::fix),
+    ];
+    for (fixer, run) in fixers {
+        let sources: Vec<PathBuf> = files
+            .iter()
+            .filter(|file| linter(file) == Some(fixer))
+            .cloned()
+            .collect();
+        if !sources.is_empty() {
+            fixed += run(root, &sources)?;
+        }
+    }
+    Ok(fixed)
+}
+
 pub(crate) fn lint(
     root: &Path,
     config: &Config,
@@ -789,23 +817,7 @@ pub(crate) fn lint(
         if !crates.is_empty() {
             outcome.files_fixed += rust::fix(root, &crates, options.online)?;
         }
-        let fixers: [(Linter, Fixer); 5] = [
-            (Linter::Swiftlint, swift::fix),
-            (Linter::Ktlint, kotlin::fix),
-            (Linter::Dart, dart::fix),
-            (Linter::Mago, php::fix),
-            (Linter::Rubocop, ruby::fix),
-        ];
-        for (fixer, run) in fixers {
-            let sources: Vec<PathBuf> = files
-                .iter()
-                .filter(|file| linter(file) == Some(fixer))
-                .cloned()
-                .collect();
-            if !sources.is_empty() {
-                outcome.files_fixed += run(root, &sources)?;
-            }
-        }
+        outcome.files_fixed += fix_with_tools(root, files)?;
     }
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),
@@ -971,7 +983,7 @@ pub(crate) fn walk_lintable(roots: &[PathBuf], vendored: bool) -> impl Iterator<
                 && (vendored
                     || entry.depth() == 0
                     || !entry.file_type().is_some_and(|kind| kind.is_dir())
-                    || !engine::VENDORED.contains(&entry.file_name().to_string_lossy().as_ref()))
+                    || !engine::is_vendored(entry.path()))
         });
     })
 }

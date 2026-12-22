@@ -23,6 +23,8 @@ const SOURCE: &str = "@keyframes a {
     left: 1px;
   }
 }
+
+@keyframes c { #{$i}% { left: 0; } #{$i + 1}%, 50% { left: 1px; } a#{$i}#{$j}% { left: #{$i}%; } }
 ";
 
 fn prettier() -> PathBuf {
