@@ -2,9 +2,9 @@ use super::super::context::{Context, context};
 use super::super::flow::CLEAN;
 use super::super::flow::plain;
 use super::super::tree::{Id, Tree};
-use super::super::words::command_name;
+use super::super::words::{literal, plain_command};
 use super::{Lint, Severity};
-use crate::ast::{ArithmExpr, ParamExp, ParamPrefix, WordPart};
+use crate::ast::{ArithmExpr, Command, ParamExp, ParamPrefix, WordPart};
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -15,15 +15,20 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             let context = context(tree, lint.shell, id);
             if matches!(context, Context::Argument | Context::Redirect)
                 && splits(param)
-                && !default_assignment(tree, id, param)
                 && lint.flow.value(id) != CLEAN
             {
-                lint.at(
-                    2086,
-                    Severity::Info,
-                    id,
-                    "Quote this expansion, or its value is split into words and expanded as a pattern.",
-                );
+                let (code, message) = if default_assignment(tree, id, param) {
+                    (
+                        2223,
+                        "Quote this assignment of a default, or its value is expanded as a pattern.",
+                    )
+                } else {
+                    (
+                        2086,
+                        "Quote this expansion, or its value is split into words and expanded as a pattern.",
+                    )
+                };
+                lint.at(code, Severity::Info, id, message);
             }
         }
     }
@@ -47,17 +52,23 @@ fn splits(param: &ParamExp) -> bool {
 }
 
 fn default_assignment(tree: &Tree<'_>, id: Id, param: &ParamExp) -> bool {
-    param
-        .exp
-        .as_ref()
-        .is_some_and(|exp| matches!(exp.op, Token::Assgn | Token::ColAssgn))
-        && tree
-            .ancestors(id)
-            .find_map(|id| match tree.node(id) {
-                Node::Command(cmd) => Some(cmd),
-                _ => None,
-            })
-            .and_then(command_name)
+    let assigns = param.index.is_none()
+        && param
+            .exp
+            .as_ref()
+            .is_some_and(|exp| matches!(exp.op, Token::Assgn | Token::ColAssgn));
+    let holder = tree
+        .ancestors(id)
+        .find(|id| !matches!(tree.node(*id), Node::Word(_) | Node::Part(_)));
+    let Some(Node::Command(Command::Call(call))) = holder.map(|id| tree.node(id)) else {
+        return false;
+    };
+    assigns
+        && call
+            .args
+            .iter()
+            .filter_map(literal)
+            .find(|name| !plain_command(name))
             .is_some_and(|name| name == ":")
 }
 

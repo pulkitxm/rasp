@@ -1,0 +1,23 @@
+mod array;
+mod bracket;
+mod command;
+mod concat;
+mod glob;
+mod pattern;
+mod quoted;
+mod single;
+mod subst;
+mod tool;
+
+use super::{Lint, Severity};
+
+pub(super) fn run(lint: &mut Lint<'_, '_>) {
+    array::run(lint);
+    command::run(lint);
+    concat::run(lint);
+    glob::run(lint);
+    pattern::run(lint);
+    quoted::run(lint);
+    single::run(lint);
+    subst::run(lint);
+}

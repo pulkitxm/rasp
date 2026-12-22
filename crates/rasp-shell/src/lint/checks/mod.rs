@@ -2,6 +2,7 @@ mod arguments;
 mod calls;
 mod commands;
 mod embedded;
+mod expand;
 mod expr;
 mod files;
 mod known;
@@ -45,6 +46,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     embedded::run(lint);
     printed::run(lint);
     posix::run(lint);
+    expand::run(lint);
 }
 
 pub(super) fn shebang(header: &mut Header, line: &str, span: (usize, usize), named: bool) {

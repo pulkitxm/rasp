@@ -1,0 +1,154 @@
+use super::super::super::context::{Context, context};
+use super::super::super::flow::{NUMERIC, plain};
+use super::super::super::tree::{Id, Tree};
+use super::super::super::words::param_name;
+use super::{Lint, Severity};
+use crate::ast::{ArithmExpr, ParamExp, ParamPrefix, Word, WordPart};
+use crate::token::Token;
+use crate::walk::Node;
+
+pub(super) fn run(lint: &mut Lint<'_, '_>) {
+    let tree = lint.tree;
+    for id in 0..tree.len() {
+        match tree.node(id) {
+            Node::Part(WordPart::Param(param)) => match context(tree, lint.shell, id) {
+                Context::Quoted => {}
+                Context::Element => element(lint, id, param),
+                _ => argument(lint, id, param),
+            },
+            Node::Part(WordPart::Cmd(_))
+                if context(tree, lint.shell, id) == Context::Element && splits(tree, id) =>
+            {
+                lint.at(
+                    2207,
+                    Severity::Warning,
+                    id,
+                    "This output is split into words and expanded as patterns. Use `mapfile` or `read -a`.",
+                );
+            }
+            _ => {}
+        }
+    }
+}
+
+pub(super) fn alternative(param: &ParamExp) -> bool {
+    param
+        .exp
+        .as_ref()
+        .is_some_and(|exp| matches!(exp.op, Token::Plus | Token::ColPlus))
+}
+
+const fn subscript(param: &ParamExp) -> Option<&str> {
+    match &param.index {
+        Some(ArithmExpr::Word(word)) => plain(word),
+        _ => None,
+    }
+}
+
+pub(super) fn every_element(param: &ParamExp) -> bool {
+    match param.prefix {
+        ParamPrefix::None => param_name(param) == Some("@") || subscript(param) == Some("@"),
+        ParamPrefix::Excl => subscript(param) == Some("@"),
+        _ => false,
+    }
+}
+
+pub(super) fn joined_elements(param: &ParamExp) -> bool {
+    param.prefix == ParamPrefix::None
+        && (param_name(param) == Some("*") || subscript(param) == Some("*"))
+}
+
+fn argument(lint: &mut Lint<'_, '_>, id: Id, param: &ParamExp) {
+    if every_element(param) && !alternative(param) {
+        lint.at(
+            2068,
+            Severity::Error,
+            id,
+            "Quote this expansion, or the elements are split into words again.",
+        );
+    }
+    if joined_elements(param) && alone(lint.tree, id) {
+        lint.at(
+            2048,
+            Severity::Warning,
+            id,
+            "Use `\"$@\"` or `\"${name[@]}\"` to keep the elements apart.",
+        );
+    }
+}
+
+fn alone(tree: &Tree<'_>, id: Id) -> bool {
+    tree.parent(id)
+        .is_some_and(|id| matches!(tree.node(id), Node::Word(word) if word.parts.len() == 1))
+}
+
+fn element(lint: &mut Lint<'_, '_>, id: Id, param: &ParamExp) {
+    let numeric = param_name(param).is_some_and(|name| NUMERIC.contains(&name));
+    if param.prefix != ParamPrefix::Length
+        && !numeric
+        && !alternative(param)
+        && splits(lint.tree, id)
+    {
+        lint.at(
+            2206,
+            Severity::Warning,
+            id,
+            "Quote this expansion, or its value is split into several elements.",
+        );
+    }
+}
+
+fn splits(tree: &Tree<'_>, id: Id) -> bool {
+    let mut word = None;
+    for around in tree.ancestors(id) {
+        match tree.node(around) {
+            Node::Word(found) => word = Some((around, found)),
+            Node::Elem(elem) => {
+                return elem.index.is_none() && !word.is_some_and(|word| braced(tree, id, word));
+            }
+            _ => {}
+        }
+    }
+    true
+}
+
+fn braced(tree: &Tree<'_>, id: Id, (word_id, word): (Id, &Word)) -> bool {
+    let at = tree
+        .children(word_id)
+        .position(|part| (part..tree.after(part)).contains(&id));
+    at.is_some_and(|at| in_braces(&brace_parts(word), at))
+}
+
+pub(super) fn in_braces(braces: &[(usize, usize)], at: usize) -> bool {
+    braces.iter().any(|(from, to)| (*from..=*to).contains(&at))
+}
+
+pub(super) fn brace_parts(word: &Word) -> Vec<(usize, usize)> {
+    let mut open: Vec<(usize, bool)> = Vec::new();
+    let mut found = Vec::new();
+    for (at, part) in word.parts.iter().enumerate() {
+        let WordPart::Lit(lit) = part else {
+            continue;
+        };
+        let mut last = ' ';
+        for c in lit.value.chars() {
+            if last == '\\' {
+                last = ' ';
+                continue;
+            }
+            match c {
+                '{' => open.push((at, false)),
+                ',' => open.iter_mut().for_each(|brace| brace.1 = true),
+                '.' if last == '.' => open.iter_mut().for_each(|brace| brace.1 = true),
+                '}' => {
+                    if let Some((from, true)) = open.pop() {
+                        found.push((from, at));
+                    }
+                }
+                _ => {}
+            }
+            last = c;
+        }
+    }
+    found
+}
