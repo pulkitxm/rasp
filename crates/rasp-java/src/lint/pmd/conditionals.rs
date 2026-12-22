@@ -1,7 +1,6 @@
-use super::super::report::{Kind, report};
-use super::super::tree;
-use super::super::{File, Violation};
-use super::Bindings;
+use super::report::{Kind, report};
+use super::tree;
+use super::{File, Violation};
 use crate::ast::{BinaryOp, Data, Id, UnaryOp};
 use std::collections::BTreeMap;
 
@@ -12,17 +11,12 @@ const MOVE: &str =
 
 pub type Path<'s> = (Id, Vec<(&'s str, bool)>);
 
-pub fn path<'s>(
-    file: &File<'s>,
-    names: &dyn Bindings,
-    id: Id,
-    is_subject: bool,
-) -> Option<Path<'s>> {
+pub fn path<'s>(file: &File<'s>, id: Id, is_subject: bool) -> Option<Path<'s>> {
     let mut segments = Vec::new();
     let mut at = tree::strip(file, id);
     loop {
         match file.data(at) {
-            Data::Identifier { .. } => return Some((names.declaration(at)?, segments)),
+            Data::Identifier { .. } => return Some((file.types().declaration(at)?, segments)),
             Data::MemberSelect { expr, name } => {
                 let is_own = matches!(
                     tree::stripped(file, *expr),
@@ -30,7 +24,7 @@ pub fn path<'s>(
                 );
                 if is_own {
                     return (!is_subject)
-                        .then(|| names.declaration(at))
+                        .then(|| file.types().declaration(at))
                         .flatten()
                         .map(|field| (field, segments));
                 }
@@ -87,11 +81,7 @@ pub fn null_checked(file: &File<'_>, id: Id) -> Option<Id> {
     }
 }
 
-pub fn null_checks_with_instanceof(
-    file: &File<'_>,
-    names: &dyn Bindings,
-    found: &mut Vec<Violation>,
-) {
+pub fn null_checks_with_instanceof(file: &File<'_>, found: &mut Vec<Violation>) {
     let has_op = |id: Id, wanted: BinaryOp| matches!(file.data(id), Data::Binary { op, .. } if *op == wanted);
     for (id, node) in file.nodes() {
         let Data::Binary {
@@ -102,7 +92,7 @@ pub fn null_checks_with_instanceof(
             continue;
         };
         if !tree::parent(file, id).is_some_and(|above| has_op(above, op)) {
-            chain(file, names, &leaves(file, id, op), op, found);
+            chain(file, &leaves(file, id, op), op, found);
         }
     }
 }
@@ -120,13 +110,7 @@ fn leaves(file: &File<'_>, root: Id, wanted: BinaryOp) -> Vec<Id> {
     leaves
 }
 
-fn chain(
-    file: &File<'_>,
-    names: &dyn Bindings,
-    leaves: &[Id],
-    op: BinaryOp,
-    found: &mut Vec<Violation>,
-) {
+fn chain(file: &File<'_>, leaves: &[Id], op: BinaryOp, found: &mut Vec<Violation>) {
     let is_negated = op == BinaryOp::Or;
     let mut subjects: BTreeMap<Path<'_>, usize> = BTreeMap::new();
     for (index, leaf) in leaves.iter().enumerate() {
@@ -137,7 +121,7 @@ fn chain(
         };
         if let Some(tested) = tested
             && let Data::InstanceOf { expr, .. } = tree::stripped(file, tested)
-            && let Some(path) = path(file, names, *expr, true)
+            && let Some(path) = path(file, *expr, true)
         {
             subjects.entry(path).or_insert(index);
         }
@@ -148,7 +132,7 @@ fn chain(
     let mut checks: BTreeMap<Path<'_>, Vec<usize>> = BTreeMap::new();
     for (index, leaf) in leaves.iter().enumerate() {
         if let Some(checked) = null_checked(file, *leaf)
-            && let Some(path) = path(file, names, checked, false)
+            && let Some(path) = path(file, checked, false)
             && subjects.contains_key(&path)
         {
             checks.entry(path).or_default().push(index);
@@ -164,7 +148,7 @@ fn chain(
             if !checks.contains(&index)
                 && leaves
                     .get(index)
-                    .is_some_and(|leaf| mentions(file, names, *leaf, &path))
+                    .is_some_and(|leaf| mentions(file, *leaf, &path))
             {
                 last_use = Some(index);
             }
@@ -190,11 +174,11 @@ fn chain(
     }
 }
 
-fn mentions(file: &File<'_>, names: &dyn Bindings, leaf: Id, wanted: &Path<'_>) -> bool {
+fn mentions(file: &File<'_>, leaf: Id, wanted: &Path<'_>) -> bool {
     let is_wanted = |id: Id| {
         file.data(id).is_expression()
             && !matches!(file.data(id), Data::Parenthesized { .. })
-            && path(file, names, id, false).as_ref() == Some(wanted)
+            && path(file, id, false).as_ref() == Some(wanted)
     };
     let tested = tree::negated(file, leaf).unwrap_or(leaf);
     if let Data::InstanceOf { expr, .. } = tree::stripped(file, tested)

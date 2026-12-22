@@ -1,7 +1,7 @@
 use crate::ast::{Class, ClassKind, Data, Flags, Id, LiteralKind, Method};
-use crate::lint::pmd::names::Names;
 use crate::lint::pmd::report::{Kind, report};
 use crate::lint::pmd::tree;
+use crate::lint::pmd::typing::{is_annotated, is_exactly};
 use crate::lint::pmd::{File, Violation};
 
 const CLONE_PUBLIC: Kind = ("CloneMethodMustBePublic", 3);
@@ -171,14 +171,12 @@ pub fn clone_by_constructor(file: &File<'_>, found: &mut Vec<Violation>) {
 }
 
 pub fn equals_names(file: &File<'_>, found: &mut Vec<Violation>) {
-    let object = Names::new(file, &["java.lang.Object"]);
-    let overriding = Names::new(file, &["java.lang.Override"]);
     for (id, method) in tree::methods(file) {
         let takes_object = || {
             let types = method.params.iter();
             types
                 .filter_map(|param| tree::variable(file, *param)?.ty)
-                .any(|ty| object.refers(file, ty))
+                .any(|ty| is_exactly(file, ty, "java.lang.Object"))
         };
         let is_boolean = || {
             method
@@ -191,7 +189,9 @@ pub fn equals_names(file: &File<'_>, found: &mut Vec<Violation>) {
             "equals" => {
                 (arity == 1 && !takes_object())
                     || !is_boolean()
-                    || (arity == 2 && takes_object() && !overriding.annotates(file, id))
+                    || (arity == 2
+                        && takes_object()
+                        && !is_annotated(file, id, &["java.lang.Override"]))
             }
             "equal" => arity == 1 && takes_object(),
             _ => false,

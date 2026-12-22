@@ -1,12 +1,17 @@
 use super::report::{Kind, report};
 use super::tree::{self, Role};
-use super::{File, Rule, Violation};
+use super::{File, Rule, Violation, singletons};
 use crate::ast::Flags;
 
 const NOTIFY: Kind = ("UseNotifyAllInsteadOfNotify", 3);
 const VOLATILE: Kind = ("AvoidUsingVolatile", 2);
 
-pub(super) const RULES: &[Rule] = &[avoid_volatile, notify_all];
+pub(super) const RULES: &[Rule] = &[
+    avoid_volatile,
+    notify_all,
+    singletons::double_checked_locking,
+    singletons::unsafe_lazy_fields,
+];
 
 fn avoid_volatile(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, _) in tree::first_declarators(file, Role::Field) {

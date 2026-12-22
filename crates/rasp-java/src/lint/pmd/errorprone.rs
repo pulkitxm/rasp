@@ -5,7 +5,7 @@ mod loops;
 mod methods;
 mod operators;
 
-use super::Rule;
+use super::{Rule, singletons};
 
 pub(super) const RULES: &[Rule] = &[
     conditions::labeled_in_switch,
@@ -27,4 +27,5 @@ pub(super) const RULES: &[Rule] = &[
     methods::single_method_singleton,
     operators::assignment_in_operand,
     operators::multiple_unary,
+    singletons::new_instances,
 ];

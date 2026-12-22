@@ -1,8 +1,7 @@
-use super::super::names::Names;
 use super::super::report::{Kind, report};
-use super::super::resolved::Bindings;
 use super::super::tree::{self, Role, Visibility};
-use super::super::{Violation, comments};
+use super::super::typing::{is_annotated, is_collection};
+use super::super::{Rule, Violation, comments};
 use super::{Certainty, Dataflow, File, is_field};
 use crate::ast::{Data, Flags, Id, LiteralKind};
 use std::collections::BTreeMap;
@@ -27,11 +26,13 @@ const IGNORED: &[&str] = &[
     "javafx.fxml.FXML",
 ];
 
-pub fn check(file: &File<'_>, names: &dyn Bindings, found: &mut Vec<Violation>) {
-    let flow = Dataflow::new(file, names);
+pub(crate) const RULES: &[Rule] = &[reports];
+
+fn reports(file: &File<'_>, found: &mut Vec<Violation>) {
+    let flow = Dataflow::new(file);
     fall_through(file, &flow, found);
-    null_collection(file, names, &flow, found);
-    singular_field(file, names, &flow, found);
+    null_collection(file, &flow, found);
+    singular_field(file, &flow, found);
 }
 
 fn fall_through(file: &File<'_>, flow: &Dataflow, found: &mut Vec<Violation>) {
@@ -98,12 +99,7 @@ fn is_announced(comment: &str) -> bool {
     })
 }
 
-fn null_collection(
-    file: &File<'_>,
-    names: &dyn Bindings,
-    flow: &Dataflow,
-    found: &mut Vec<Violation>,
-) {
+fn null_collection(file: &File<'_>, flow: &Dataflow, found: &mut Vec<Violation>) {
     let targets = tree::nearest(file, |_, data| {
         matches!(data, Data::Method(_) | Data::Lambda { .. } | Data::Class(_))
     });
@@ -115,11 +111,11 @@ fn null_collection(
         let Some(ty) = target.and_then(|method| method.return_type) else {
             continue;
         };
-        let is_wanted = || is_array(file, ty) || names.is_collection(ty);
+        let is_wanted = || is_array(file, ty) || is_collection(file, ty);
         let is_null = || {
             may_be_null(file, *expr) || {
                 let access = tree::strip(file, *expr);
-                let is_local = names.declaration(access).is_some_and(|variable| {
+                let is_local = file.types().declaration(access).is_some_and(|variable| {
                     let role = tree::role(file, variable);
                     role != Role::Parameter && !is_field(role)
                 });
@@ -192,23 +188,16 @@ fn yielded(file: &File<'_>, switch: Id, cases: &[Id], values: &mut Vec<Id>) {
     }
 }
 
-fn singular_field(
-    file: &File<'_>,
-    names: &dyn Bindings,
-    flow: &Dataflow,
-    found: &mut Vec<Violation>,
-) {
-    let generating = Names::new(file, GENERATING);
-    let ignored = Names::new(file, IGNORED);
+fn singular_field(file: &File<'_>, flow: &Dataflow, found: &mut Vec<Violation>) {
     let mut usages: BTreeMap<Id, Vec<Id>> = BTreeMap::new();
     for (id, variable) in tree::variables(file) {
         let is_candidate = tree::role(file, id) == Role::Field
             && !variable.enum_constant
             && !tree::effective(file, id).contains(Flags::FINAL)
             && is_private(file, id)
-            && !ignored.annotates(file, id)
+            && !is_annotated(file, id, IGNORED)
             && !tree::enclosing_class(file, id)
-                .is_some_and(|owner| generating.annotates(file, owner));
+                .is_some_and(|owner| is_annotated(file, owner, GENERATING));
         if is_candidate {
             usages.insert(id, Vec::new());
         }
@@ -217,7 +206,7 @@ fn singular_field(
         return;
     }
     for (id, _) in file.nodes() {
-        if let Some(field) = names.declaration(id)
+        if let Some(field) = file.types().declaration(id)
             && let Some(usages) = usages.get_mut(&field)
         {
             usages.push(id);

@@ -1,8 +1,7 @@
-use super::super::report::{Kind, report};
-use super::super::tree::{self, Role};
-use super::super::{File, Violation};
-use super::Bindings;
 use super::conditionals::{null_checked, path};
+use super::report::{Kind, report};
+use super::tree::{self, Role};
+use super::{File, Violation};
 use crate::ast::{Data, Flags, Id, LiteralKind, Method};
 
 const DOUBLE_CHECKED: Kind = ("DoubleCheckedLocking", 1);
@@ -44,9 +43,9 @@ fn returned(file: &File<'_>, inside: &[Id]) -> Vec<Option<Id>> {
     returns.collect()
 }
 
-pub fn double_checked_locking(file: &File<'_>, names: &dyn Bindings, found: &mut Vec<Violation>) {
+pub fn double_checked_locking(file: &File<'_>, found: &mut Vec<Violation>) {
     let is_volatile = |id: Id| {
-        names.declaration(id).is_some_and(|variable| {
+        file.types().declaration(id).is_some_and(|variable| {
             is_field(file, variable) && tree::explicit(file, variable, Flags::VOLATILE)
         })
     };
@@ -66,7 +65,11 @@ pub fn double_checked_locking(file: &File<'_>, names: &dyn Bindings, found: &mut
         let [Some(result)] = returns.as_slice() else {
             continue;
         };
-        let Some(variable) = names.declaration(*result).filter(|_| !is_volatile(*result)) else {
+        let Some(variable) = file
+            .types()
+            .declaration(*result)
+            .filter(|_| !is_volatile(*result))
+        else {
             continue;
         };
         let init = tree::variable(file, variable).and_then(|variable| variable.init);
@@ -75,14 +78,14 @@ pub fn double_checked_locking(file: &File<'_>, names: &dyn Bindings, found: &mut
             && inside
                 .iter()
                 .filter_map(|id| assigned(file, *id))
-                .filter(|(target, _)| names.declaration(*target) == Some(variable))
+                .filter(|(target, _)| file.types().declaration(*target) == Some(variable))
                 .all(|(_, value)| is_volatile(value));
         if is_copy {
             continue;
         }
         let checks_null = |condition: Id| {
             null_checked(file, condition)
-                .and_then(|checked| path(file, names, checked, false))
+                .and_then(|checked| path(file, checked, false))
                 .is_some_and(|(owner, rest)| owner == variable && rest.is_empty())
         };
         let is_if = |id: Id| matches!(file.data(id), Data::If { .. });
@@ -106,7 +109,7 @@ pub fn double_checked_locking(file: &File<'_>, names: &dyn Bindings, found: &mut
                 .filter_map(|id| assigned(file, id))
                 .peekable();
             assignments.peek().is_some()
-                && assignments.all(|(target, _)| names.declaration(target) == Some(variable))
+                && assignments.all(|(target, _)| file.types().declaration(target) == Some(variable))
         };
         if inside.iter().any(|id| is_broken(*id)) {
             let message = "Double checked locking is not thread safe in Java.";
@@ -121,11 +124,12 @@ pub fn double_checked_locking(file: &File<'_>, names: &dyn Bindings, found: &mut
     }
 }
 
-pub fn unsafe_lazy_fields(file: &File<'_>, names: &dyn Bindings, found: &mut Vec<Violation>) {
+pub fn unsafe_lazy_fields(file: &File<'_>, found: &mut Vec<Violation>) {
     let message = "Singleton is not thread safe";
     let written = |id: Id| {
         let (target, _) = assigned(file, id)?;
-        let field = names
+        let field = file
+            .types()
             .declaration(target)
             .filter(|field| is_static_field(file, *field))?;
         let is_locked = file
@@ -139,8 +143,7 @@ pub fn unsafe_lazy_fields(file: &File<'_>, names: &dyn Bindings, found: &mut Vec
         }
         for id in tree::descendants(file, id, false) {
             if let Data::If { condition, .. } = file.data(id)
-                && checked_field(file, names, *condition)
-                    .is_some_and(|field| is_static_field(file, field))
+                && checked_field(file, *condition).is_some_and(|field| is_static_field(file, field))
                 && tree::descendants(file, id, false)
                     .into_iter()
                     .any(|id| written(id).is_some())
@@ -150,7 +153,7 @@ pub fn unsafe_lazy_fields(file: &File<'_>, names: &dyn Bindings, found: &mut Vec
             if let Some((_, value)) = assigned(file, id)
                 && let Data::Conditional { condition, .. } = file.data(value)
                 && let Some(field) = written(id)
-                && checked_field(file, names, *condition) == Some(field)
+                && checked_field(file, *condition) == Some(field)
             {
                 report(file, found, NOT_SAFE, tree::location(file, id), message);
             }
@@ -158,21 +161,19 @@ pub fn unsafe_lazy_fields(file: &File<'_>, names: &dyn Bindings, found: &mut Vec
     }
 }
 
-fn checked_field(file: &File<'_>, names: &dyn Bindings, condition: Id) -> Option<Id> {
+fn checked_field(file: &File<'_>, condition: Id) -> Option<Id> {
     let inside = tree::descendants(file, tree::strip(file, condition), false);
     let is_null = |id: &Id| tree::is_literal(file, *id, LiteralKind::Null);
     if !inside.iter().any(is_null) {
         return None;
     }
-    let first = inside
-        .into_iter()
-        .find(|id| is_reference(file, names, *id))?;
-    names
+    let first = inside.into_iter().find(|id| is_reference(file, *id))?;
+    file.types()
         .declaration(first)
         .filter(|variable| is_field(file, *variable))
 }
 
-fn is_reference(file: &File<'_>, names: &dyn Bindings, id: Id) -> bool {
+fn is_reference(file: &File<'_>, id: Id) -> bool {
     match file.data(id) {
         Data::Identifier { name } => {
             let is_qualifier = matches!(
@@ -180,7 +181,8 @@ fn is_reference(file: &File<'_>, names: &dyn Bindings, id: Id) -> bool {
                 Some(Data::MemberSelect { .. } | Data::MemberReference { .. })
             );
             let is_type = is_qualifier && name.starts_with(char::is_uppercase);
-            tree::accessed(file, id).is_some() && (names.declaration(id).is_some() || !is_type)
+            tree::accessed(file, id).is_some()
+                && (file.types().declaration(id).is_some() || !is_type)
         }
         Data::MemberSelect { name, .. } => {
             let is_called = file.parent(id).is_some_and(|above| {
@@ -192,7 +194,7 @@ fn is_reference(file: &File<'_>, names: &dyn Bindings, id: Id) -> bool {
     }
 }
 
-pub fn new_instances(file: &File<'_>, names: &dyn Bindings, found: &mut Vec<Violation>) {
+pub fn new_instances(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, method) in tree::methods(file) {
         if method.name != "getInstance" || method.constructor || is_void(file, method) {
             continue;
@@ -205,7 +207,7 @@ pub fn new_instances(file: &File<'_>, names: &dyn Bindings, found: &mut Vec<Viol
                     && tree::descendants(file, result, false)
                         .into_iter()
                         .any(is_creation))
-                || returns_new_local(file, names, id, result)
+                || returns_new_local(file, id, result)
         });
         if is_suspicious {
             let message = "getInstance method always creates a new object and hence does not comply to Singleton Design Pattern behaviour. Please review";
@@ -220,11 +222,11 @@ pub fn new_instances(file: &File<'_>, names: &dyn Bindings, found: &mut Vec<Viol
     }
 }
 
-fn returns_new_local(file: &File<'_>, names: &dyn Bindings, method: Id, result: Id) -> bool {
+fn returns_new_local(file: &File<'_>, method: Id, result: Id) -> bool {
     if tree::accessed(file, result).is_none() {
         return false;
     }
-    let Some(variable) = names.declaration(result) else {
+    let Some(variable) = file.types().declaration(result) else {
         return false;
     };
     if is_field(file, variable) || tree::role(file, variable) == Role::Parameter {
@@ -236,12 +238,12 @@ fn returns_new_local(file: &File<'_>, names: &dyn Bindings, method: Id, result: 
         let Some((target, value)) = assigned(file, id) else {
             continue;
         };
-        if names.declaration(target) != Some(variable) {
+        if file.types().declaration(target) != Some(variable) {
             continue;
         }
         holds_new |= is_new(file, value);
         let stores_too = |other: Id| {
-            names
+            file.types()
                 .declaration(other)
                 .is_some_and(|other| is_field(file, other))
         };
