@@ -236,6 +236,23 @@ fn package_location(text: &str, section: &str, name: &str) -> Option<Position> {
     Some(Position { line, col, pos })
 }
 
+fn value_strings(value: &Json, out: &mut Vec<String>) {
+    match value {
+        Json::String(text) => out.push(text.clone()),
+        Json::Array(items) => {
+            for item in items {
+                value_strings(item, out);
+            }
+        }
+        Json::Object(map) => {
+            for item in map.values() {
+                value_strings(item, out);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn collect_strings(value: &Json, out: &mut Vec<String>) {
     match value {
         Json::String(s) => out.push(s.clone()),
@@ -1267,7 +1284,7 @@ fn joined(dir: &Path, relative: &str) -> PathBuf {
 
 fn css_dependencies(dir: &Path) -> Vec<String> {
     let Ok(regex) = regex::Regex::new(
-        r#"@(?:import|plugin|config|reference)\s+(?:url\()?["']([^"'.~/][^"']*)["']"#,
+        r#"@(?:import|plugin|config|reference)\s+(?:url\()?["']?~?([^"'()\s.~/:;{}][^"'()\s:;{}]*)["')]"#,
     ) else {
         return Vec::new();
     };
@@ -1634,6 +1651,9 @@ fn candidates(value: &str) -> Vec<String> {
     }
     let name = value.strip_prefix("plugin:").unwrap_or(value);
     let name = name.split(['/', ':']).next().unwrap_or(name);
+    if value.starts_with("eslint:") {
+        out.push("eslint".to_owned());
+    }
     if value.starts_with('@') {
         if let Some((scope, rest)) = value.split_once('/') {
             let rest = rest.split('/').next().unwrap_or(rest);
@@ -2107,6 +2127,29 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                         ws_scripts.push((index, script.to_owned(), true));
                     }
                 }
+            }
+        }
+        if let Some(Json::Object(hooks)) = ws.manifest.pointer("/husky/hooks") {
+            config_texts.push((index, "husky".to_owned()));
+            ws_scripts.extend(
+                hooks
+                    .values()
+                    .filter_map(Json::as_str)
+                    .map(|script| (index, script.to_owned(), true)),
+            );
+        }
+        for pointer in ["/config/commitizen", "/imports"] {
+            if let Some(value) = ws.manifest.pointer(pointer) {
+                let mut strings = Vec::new();
+                value_strings(value, &mut strings);
+                if pointer == "/config/commitizen" {
+                    strings.push("commitizen".to_owned());
+                }
+                config_texts.extend(strings.into_iter().map(|text| {
+                    let name = text.trim_start_matches("./");
+                    let name = name.strip_prefix("node_modules/").unwrap_or(&text);
+                    (index, name.to_owned())
+                }));
             }
         }
         for key in ["lint-staged", "nano-staged", "simple-git-hooks"] {

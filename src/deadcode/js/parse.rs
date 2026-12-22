@@ -431,7 +431,168 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
     module
 }
 
+const TYPE_TAGS: &[&str] = &[
+    "arg",
+    "argument",
+    "augments",
+    "callback",
+    "const",
+    "constant",
+    "enum",
+    "exception",
+    "extends",
+    "implements",
+    "member",
+    "module",
+    "namespace",
+    "param",
+    "prop",
+    "property",
+    "return",
+    "returns",
+    "satisfies",
+    "template",
+    "this",
+    "throw",
+    "throws",
+    "type",
+    "typedef",
+    "var",
+    "yield",
+    "yields",
+];
+
+fn comment_imports(content: &str, pos: u32, leading: bool, out: &mut Vec<Import>) {
+    let mut push = |specifier: &str, names: Vec<Binding>, all: bool| {
+        out.push(Import {
+            specifier: specifier.to_owned(),
+            pos,
+            names,
+            all,
+            type_only: true,
+            namespace: None,
+        });
+    };
+    for (at, _) in content.match_indices('@') {
+        let part = content.get(at + 1..).unwrap_or("");
+        let end = part
+            .find(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+            .unwrap_or(part.len());
+        let (tag, rest) = part.split_at(end);
+        let rest = rest.trim_start();
+        match tag {
+            "vitest-environment" | "jest-environment" if leading => {
+                let name = rest
+                    .split(|c: char| {
+                        !c.is_ascii_alphanumeric() && !matches!(c, '@' | '_' | '.' | '/' | '-')
+                    })
+                    .next()
+                    .unwrap_or("");
+                let package = match (tag, name) {
+                    ("jest-environment", "jsdom") => "jest-environment-jsdom",
+                    (_, "edge-runtime") => "@edge-runtime/vm",
+                    (_, "node" | "") => continue,
+                    _ => name,
+                };
+                push(package, Vec::new(), false);
+            }
+            "import" if starts_line(content.get(..at).unwrap_or("")) => {
+                let names = rest
+                    .split_once('{')
+                    .and_then(|(_, tail)| tail.split_once('}'))
+                    .map_or("", |(names, _)| names)
+                    .split(',')
+                    .filter_map(|name| {
+                        name.trim_start_matches(['*', ' ', '\n'])
+                            .split_whitespace()
+                            .next()
+                    })
+                    .map(|name| Binding {
+                        name: name.to_owned(),
+                        members: None,
+                    })
+                    .collect::<Vec<_>>();
+                let source = rest
+                    .split_once("from")
+                    .and_then(|(_, tail)| first_string(tail));
+                if let Some(source) = source {
+                    push(source, names.clone(), names.is_empty());
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut from = 0;
+    while let Some(at) = content.get(from..).and_then(|rest| rest.find("import(")) {
+        let start = from + at;
+        from = start + "import(".len();
+        if !in_type_expression(content.get(..start).unwrap_or("")) {
+            continue;
+        }
+        let Some((inside, after)) = content.get(from..).and_then(|rest| rest.split_once(')'))
+        else {
+            break;
+        };
+        let Some(source) = first_string(inside) else {
+            continue;
+        };
+        let name: String = after
+            .strip_prefix('.')
+            .unwrap_or("")
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '$'))
+            .collect();
+        let names = if name.is_empty() {
+            Vec::new()
+        } else {
+            vec![Binding {
+                name,
+                members: None,
+            }]
+        };
+        push(source, names.clone(), names.is_empty());
+    }
+}
+
+fn starts_line(before: &str) -> bool {
+    before
+        .rsplit('\n')
+        .next()
+        .is_some_and(|line| line.chars().all(|c| c.is_whitespace() || c == '*'))
+}
+
+fn first_string(text: &str) -> Option<&str> {
+    let text = text.trim_start();
+    let quote = text.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+    text.get(1..)?.split(quote).next().filter(|s| !s.is_empty())
+}
+
+fn in_type_expression(before: &str) -> bool {
+    let mut depth = 0_u32;
+    for (at, c) in before.char_indices().rev() {
+        match c {
+            '}' => depth += 1,
+            '{' if depth > 0 => depth -= 1,
+            '{' => {
+                let line = before
+                    .get(..at)
+                    .and_then(|text| text.rsplit('\n').next())
+                    .unwrap_or("");
+                if line.split('@').skip(1).any(|part| {
+                    let tag = part.split(|c: char| !c.is_ascii_alphanumeric()).next();
+                    tag.is_some_and(|tag| TYPE_TAGS.contains(&tag))
+                }) {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 fn references(program: &Program<'_>, source: &str, module: &mut Module) {
+    let first = program.body.first().map_or(u32::MAX, |s| s.span().start);
     for comment in &program.comments {
         let span = comment.content_span();
         let Some(content) = source.get(span.start as usize..span.end as usize) else {
@@ -457,6 +618,7 @@ fn references(program: &Program<'_>, source: &str, module: &mut Module) {
                 }
             }
         }
+        comment_imports(content, span.start, span.end <= first, &mut module.imports);
         if let Some(at) = content.find("@jsxImportSource") {
             let value = content
                 .get(at + "@jsxImportSource".len()..)

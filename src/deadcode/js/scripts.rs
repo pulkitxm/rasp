@@ -279,6 +279,9 @@ fn command_into(tokens: &[String], parsed: &mut Parsed, depth: u8) {
             }
             if let Some(target) = args.get(index) {
                 let name = strip_version(target);
+                if name.starts_with('@') {
+                    parsed.packages.push(name.to_owned());
+                }
                 parsed
                     .optional_binaries
                     .push(name.rsplit('/').next().unwrap_or(name).to_owned());
