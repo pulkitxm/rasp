@@ -180,9 +180,8 @@ fn sources(dir: &Path) -> impl Iterator<Item = PathBuf> {
         .hidden(true)
         .build()
         .flatten()
-        .filter(|entry| entry.file_type().is_some_and(|kind| kind.is_file()))
         .map(ignore::DirEntry::into_path)
-        .filter(|path| is_dart(&path.to_string_lossy()))
+        .filter(|path| is_dart(&path.to_string_lossy()) && path.is_file())
 }
 
 fn read(file: PathBuf) -> Result<(PathBuf, Vec<u8>)> {
@@ -256,7 +255,8 @@ fn fix_package(
             .with_context(|| format!("cannot put back {}", file.display()));
         kept = kept.and(written);
     }
-    kept.and(applied.map(drop))
+    kept?;
+    applied.map(drop)
 }
 
 pub(crate) fn fix(_: &Path, files: &[PathBuf]) -> Result<usize> {

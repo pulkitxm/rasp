@@ -873,7 +873,7 @@ fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Run) -
                 .push(suggestion.clone());
         }
     }
-    let mut updates = Vec::new();
+    let mut pending = Vec::new();
     for (path, (package, suggestions)) in by_file {
         let text = std::fs::read_to_string(root.join(&path))?;
         let mut code = rustfix::CodeFix::new(&text);
@@ -882,11 +882,11 @@ fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Run) -
         }
         let updated = code.finish()?;
         if updated != text {
-            updates.push((path, package, text, updated));
+            pending.push((path, package, text, updated));
         }
     }
     let mut edits = Edits::new();
-    for (path, package, text, updated) in updates {
+    for (path, package, text, updated) in pending {
         let written = crate::write::replace(&root.join(&path), updated)
             .with_context(|| format!("cannot write {path}"));
         drop(edits.insert(path, (package, text)));
@@ -907,31 +907,32 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
+    let failure = |manifest: &Path, reason: String| FileFailure {
+        tool: "clippy",
+        path: crate::engine::relative(root, manifest),
+        reason,
+    };
     let (workspaces, broken) = workspaces(&cargo, files);
-    let mut failures: Vec<(PathBuf, String)> = broken
-        .into_iter()
-        .map(|(manifest, error)| (manifest, error.to_string()))
-        .collect();
+    for (manifest, error) in broken {
+        linted.failed.push(failure(&manifest, error.to_string()));
+    }
     for workspace in workspaces {
         match clippy(&cargo, root, &workspace, online) {
             Ok(run) => {
-                failures.extend(unchecked(&workspace, &run, files, &wanted));
+                for (manifest, reason) in unchecked(&workspace, &run, files, &wanted) {
+                    linted.failed.push(failure(&manifest, reason));
+                }
                 linted.found.extend(run.found);
             }
-            Err(error) => failures.push((workspace.root.join("Cargo.toml"), error.to_string())),
+            Err(error) => {
+                let manifest = workspace.root.join("Cargo.toml");
+                linted.failed.push(failure(&manifest, error.to_string()));
+            }
         }
     }
     linted
         .found
         .retain(|item| item.rule == "cargo/lockfile" || wanted.contains(&item.path));
-    linted.failed = failures
-        .into_iter()
-        .map(|(manifest, reason)| FileFailure {
-            tool: "clippy",
-            path: crate::engine::relative(root, &manifest),
-            reason,
-        })
-        .collect();
     linted
 }
 

@@ -461,8 +461,8 @@ fn lint_fix_runs_dart_fix_once_and_puts_the_other_files_back() {
         let kept = std::fs::metadata(root.join("lib/b.dart")).unwrap();
         assert_eq!(kept.permissions().mode() & 0o777, 0o640);
         let log = std::fs::read_to_string(outside.path().join("log")).unwrap();
-        let fixes: Vec<&str> = log.lines().filter(|line| line.starts_with("fix")).collect();
-        assert_eq!(fixes, ["fix --dry-run", "fix --apply"], "{output:?}");
+        let runs: Vec<&str> = log.lines().filter(|line| line.starts_with("fix")).collect();
+        assert_eq!(runs, ["fix --dry-run", "fix --apply"], "{output:?}");
         assert_eq!(
             output.status.code() == Some(2),
             ends_with != 0,
