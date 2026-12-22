@@ -532,7 +532,7 @@ const ACCESSORS_AFTER_SEMICOLONS: &str = r#"class Counter {
 
     val sample = """
         var count = 1; private set
-        var count = 1;
+        var quoted = 1;
             private set
     """
 }
@@ -565,7 +565,7 @@ const ACCESSORS_FORMATTED: &str = r#"class Counter {
 
     val sample = """
         var count = 1; private set
-        var count = 1;
+        var quoted = 1;
             private set
     """
 }
@@ -590,5 +590,20 @@ fn an_accessor_after_a_semicolon_stays_valid_kotlin() {
                 "run {run} of rasp {args:?}"
             );
         }
+    }
+}
+
+#[test]
+fn a_file_with_broken_accessor_code_in_a_string_too_stays_as_written() {
+    let Some((java, _)) = official() else {
+        return;
+    };
+    let name = "src/main/kotlin/Twice.kt";
+    let source = "class Twice {\n    var a = 1; private set\n\n    val b = \"\"\"\n        var a = 1;\n            private set\n    \"\"\"\n}\n";
+    for args in [&["fmt", "."][..], &["lint", "--fix", "."][..]] {
+        let (_dir, root) = project(&[(name, source)]);
+        drop(rasp(&root, &java, args));
+        let found = std::fs::read_to_string(root.join(name)).unwrap();
+        assert_eq!(found, source, "rasp {args:?}");
     }
 }
