@@ -1,12 +1,12 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Result, bail};
+use anyhow::{Context as _, Result, bail};
 use regex::Regex;
 use serde::Deserialize;
 
 use super::managed::{Archive, Asset, Tool};
-use super::{Found, run_tool};
+use super::{Corrected, Fixed, Found, run_tool};
 use crate::diagnostic::Severity;
 
 pub(crate) static MAGO: Tool = Tool {
@@ -262,40 +262,80 @@ fn fixed_rules(dir: &Path, version: &[String]) -> Result<Vec<String>> {
         .collect())
 }
 
-pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
-    let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
-    for (dir, paths) in grouped(root, files) {
-        let version = version_args(&std::path::absolute(&dir)?, Some(OLDEST_PHP));
-        let rules = fixed_rules(&dir, &version)?;
-        if rules.is_empty() {
-            continue;
+const HEADING: &[u8] = b"diff of '";
+
+fn split(printed: &[u8]) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut diffs: Vec<(PathBuf, Vec<u8>)> = Vec::new();
+    for line in printed.split_inclusive(|byte| *byte == b'\n') {
+        let file = line
+            .strip_prefix(HEADING)
+            .and_then(|rest| rest.trim_ascii_end().strip_suffix(b"':"))
+            .and_then(|path| std::str::from_utf8(path).ok());
+        if let Some(file) = file {
+            diffs.push((PathBuf::from(file), Vec::new()));
+        } else if let Some((_, diff)) = diffs.last_mut() {
+            diff.extend_from_slice(line);
         }
-        for chunk in paths.chunks(256) {
-            let mut args = version.clone();
-            args.extend([
-                "lint".to_owned(),
-                "--fix".to_owned(),
-                "--only".to_owned(),
-                rules.join(","),
-            ]);
-            args.extend(chunk.iter().cloned());
-            let output = run_tool(
-                &MAGO,
-                &args,
-                None,
-                Some(&dir),
-                crate::child::Limits::per_file(chunk.len()),
-            )?;
-            if output.status.code().is_none_or(|code| code > 1) {
-                bail!("mago lint --fix failed: {}", super::reason(&output));
+    }
+    diffs
+}
+
+pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Fixed {
+    let mut fixed = Fixed::default();
+    for (dir, paths) in grouped(root, files) {
+        if let Err(error) = fix_group(&dir, &paths, &mut fixed) {
+            fixed.fail(error);
+        }
+    }
+    fixed
+}
+
+fn fix_group(dir: &Path, paths: &[String], fixed: &mut Fixed) -> Result<()> {
+    let version = version_args(&std::path::absolute(dir)?, Some(OLDEST_PHP));
+    let rules = fixed_rules(dir, &version)?;
+    if rules.is_empty() {
+        return Ok(());
+    }
+    for chunk in paths.chunks(256) {
+        let mut args = version.clone();
+        args.extend([
+            "lint".to_owned(),
+            "--fix".to_owned(),
+            "--dry-run".to_owned(),
+            "--only".to_owned(),
+            rules.join(","),
+        ]);
+        args.extend(chunk.iter().cloned());
+        let output = run_tool(
+            &MAGO,
+            &args,
+            None,
+            Some(dir),
+            crate::child::Limits::per_file(chunk.len()),
+        )?;
+        if output.status.code().is_none_or(|code| code > 1) {
+            bail!("mago lint --fix failed: {}", super::reason(&output));
+        }
+        for (file, diff) in split(&output.stdout) {
+            match patched(dir.join(file), &diff) {
+                Ok(corrected) => fixed.save([corrected]),
+                Err(error) => fixed.fail(error),
             }
         }
     }
-    Ok(files
-        .iter()
-        .zip(before)
-        .filter(|(file, old)| std::fs::read(file).ok() != *old)
-        .count())
+    Ok(())
+}
+
+fn patched(path: PathBuf, diff: &[u8]) -> Result<Corrected> {
+    let failed = || format!("cannot apply the fixes of mago to {}", path.display());
+    let before = std::fs::read(&path).with_context(failed)?;
+    let after = diffy::Patch::from_bytes(diff).with_context(failed)?;
+    let after = diffy::apply_bytes(&before, &after).with_context(failed)?;
+    Ok(Corrected {
+        path,
+        before,
+        after,
+    })
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
