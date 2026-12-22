@@ -10,17 +10,10 @@ pub(crate) struct KeptSpaces {
     spans: Vec<(usize, usize)>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Chomp {
-    Strip,
-    Clip,
-    Keep,
-}
-
 impl KeptSpaces {
     pub(crate) fn new(text: &str, lang: Lang) -> Self {
         let mut spans = match lang {
-            Lang::Yaml => block_scalars(text).0,
+            Lang::Yaml => block_scalars(text),
             Lang::Html => {
                 let mut spans = elements(text);
                 spans.extend(comments::lex(text, Lang::Vue).strings);
@@ -306,18 +299,13 @@ static BLOCK_SCALAR: LazyLock<Option<Regex>> = LazyLock::new(|| {
 struct Block {
     parent: Option<usize>,
     body: Option<usize>,
-    chomp: Chomp,
     start: usize,
 }
 
-pub(crate) fn last_block_scalar(text: &str) -> Option<Chomp> {
-    block_scalars(text).1
-}
-
-fn block_scalars(text: &str) -> (Vec<(usize, usize)>, Option<Chomp>) {
+fn block_scalars(text: &str) -> Vec<(usize, usize)> {
     let mut spans = Vec::new();
     let Some(header) = BLOCK_SCALAR.as_ref() else {
-        return (spans, None);
+        return spans;
     };
     let mut offset = 0;
     let mut open: Option<Block> = None;
@@ -355,23 +343,15 @@ fn block_scalars(text: &str) -> (Vec<(usize, usize)>, Option<Chomp>) {
                 body: indicator
                     .contains(|c: char| c.is_ascii_digit())
                     .then_some(0),
-                chomp: if indicator.contains('+') {
-                    Chomp::Keep
-                } else if indicator.contains('-') {
-                    Chomp::Strip
-                } else {
-                    Chomp::Clip
-                },
                 start: next,
             });
         }
         offset = next;
     }
-    let chomp = open.map(|block| {
+    if let Some(block) = open {
         spans.push((block.start, text.len() + 1));
-        block.chomp
-    });
-    (spans, chomp)
+    }
+    spans
 }
 
 fn parent_indent(content: &str, indent: usize) -> Option<usize> {
