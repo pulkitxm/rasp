@@ -412,23 +412,30 @@ impl Server {
             .collect();
         drop(state);
         for job in jobs {
-            let shadow = shadow(&job);
-            let mut state = self.state();
-            if !state.sweep(Instant::now()) {
+            if !self.keep(&job, shadow(&job), version) {
                 return true;
-            }
-            let State { world, known, .. } = &mut *state;
-            let kept = match (shadow, world) {
-                (Ok(shadow), Some(world)) if shadow.key == job.key => {
-                    base(shadow, world, version).map_or(Kept::Outside, Kept::Answer)
-                }
-                _ => Kept::Failed(version),
-            };
-            if let Some(known) = known.iter_mut().find(|known| known.job == job) {
-                known.kept = kept;
             }
         }
         false
+    }
+
+    fn keep(&self, job: &Job, shadow: Result<Shadow<Box<RawValue>>>, version: u64) -> bool {
+        let mut state = self.state();
+        if !state.sweep(Instant::now()) {
+            return false;
+        }
+        let State { world, known, .. } = &mut *state;
+        let kept = match (shadow, world) {
+            (Ok(shadow), Some(world)) if shadow.key == job.key => {
+                base(shadow, world, version).map_or(Kept::Outside, Kept::Answer)
+            }
+            _ => Kept::Failed(version),
+        };
+        if let Some(known) = known.iter_mut().find(|known| known.job == *job) {
+            known.kept = kept;
+        }
+        drop(state);
+        true
     }
 
     fn watch(self: &Arc<Self>, world: &World) -> Option<notify::RecommendedWatcher> {
@@ -597,19 +604,15 @@ fn close_inherited() {
 
 #[cfg(target_os = "linux")]
 fn remote(top: &Path) -> bool {
-    use nix::sys::statfs;
-    const PLAN9: i64 = 0x0102_1997;
-    const CIFS: i64 = 0xff53_4d42;
-    const SMB2: i64 = 0xfe53_4d42;
-    statfs::statfs(top).map_or(true, |stats| {
-        let kind = stats.filesystem_type();
-        [
-            statfs::NFS_SUPER_MAGIC,
-            statfs::SMB_SUPER_MAGIC,
-            statfs::FUSE_SUPER_MAGIC,
-        ]
-        .contains(&kind)
-            || [PLAN9, CIFS, SMB2].contains(&i64::from(kind.0))
+    const NFS: &str = "6969";
+    const SMB: &str = "517b";
+    const SMB2: &str = "fe534d42";
+    const CIFS: &str = "ff534d42";
+    const FUSE: &str = "65735546";
+    const PLAN9: &str = "1021997";
+    nix::sys::statfs::statfs(top).map_or(true, |stats| {
+        let kind = format!("{:x}", stats.filesystem_type().0);
+        [NFS, SMB, SMB2, CIFS, FUSE, PLAN9].contains(&kind.as_str())
     })
 }
 

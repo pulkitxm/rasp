@@ -101,7 +101,7 @@ impl Project {
     }
 
     fn warm(&self, args: &[&str]) -> Run {
-        finish(self.command(args).output().unwrap())
+        finish(&self.command(args).output().unwrap())
     }
 
     fn cold(&self, args: &[&str]) -> Run {
@@ -110,7 +110,7 @@ impl Project {
             .env("RASP_NO_DAEMON", "1")
             .env("RASP_NO_CACHE", "1")
             .output();
-        finish(output.unwrap())
+        finish(&output.unwrap())
     }
 
     fn status(&self) -> Value {
@@ -170,7 +170,7 @@ impl Drop for Project {
     }
 }
 
-fn finish(output: Output) -> Run {
+fn finish(output: &Output) -> Run {
     Run {
         code: output.status.code(),
         stdout: plain(&output.stdout),
@@ -215,7 +215,7 @@ fn a_saved_file_is_checked_again_at_once() {
         "export const one = 2;  \n".to_owned(),
     ] {
         project.write("src/one.ts", &text);
-        drop(project.assert_served(&["check"], &format!("{:.40}", text)));
+        drop(project.assert_served(&["check"], &format!("{text:.40}")));
     }
 }
 
@@ -263,13 +263,13 @@ fn added_removed_and_ignored_files_change_the_answer() {
             std::fs::remove_file(project.path(".ignore")).unwrap();
         }),
         ("nested ignore", &|| {
-            project.write("src/.gitignore", "*.ts\n")
+            project.write("src/.gitignore", "*.ts\n");
         }),
         ("exclude", &|| {
-            project.write(".git/info/exclude", "rasp.toml\n")
+            project.write(".git/info/exclude", "rasp.toml\n");
         }),
         ("virtualenv", &|| {
-            project.write("src/pyvenv.cfg", "home = x\n")
+            project.write("src/pyvenv.cfg", "home = x\n");
         }),
         ("remove", &|| {
             std::fs::remove_file(project.path("src/two.py")).unwrap();
@@ -379,7 +379,7 @@ fn an_unreadable_file_is_reported_as_in_a_cold_run() {
 fn a_project_moved_away_and_replaced_is_not_answered_for_the_old_one() {
     let project = Project::warmed(&["check"]);
     let moved = project.home.path().join("moved");
-    std::fs::create_dir(&moved).unwrap();
+    std::fs::create_dir_all(&moved).unwrap();
     for name in ["src", "rasp.toml", ".git"] {
         std::fs::rename(project.path(name), moved.join(name)).unwrap();
     }
@@ -467,7 +467,7 @@ fn a_dead_or_silent_daemon_only_costs_the_wait() {
     };
     signal("-STOP");
     let run = finish(
-        project
+        &project
             .command(&["check"])
             .env("RASP_DAEMON_WAIT_MS", "100")
             .output()
@@ -493,7 +493,7 @@ fn a_replaced_binary_gets_its_own_daemon_and_the_old_one_ends() {
             };
         }
         finish(
-            command
+            &command
                 .args(args)
                 .current_dir(&project.cwd)
                 .output()
@@ -787,9 +787,9 @@ fn every_answer_after_random_changes_is_the_answer_of_a_cold_run() {
         .collect();
     let (mut served, mut missed) = (0, 0);
     for walk in walks {
-        let (hits, misses) = walk.join().unwrap();
+        let (hits, others) = walk.join().unwrap();
         served += hits;
-        missed += misses;
+        missed += others;
     }
     assert!(
         served * 5 > missed,

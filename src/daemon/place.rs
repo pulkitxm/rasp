@@ -36,7 +36,7 @@ fn fingerprint(image: &Path) -> String {
             meta.mtime_nsec(),
         )
     });
-    let text = format!("{}\n{exe:?}\n{image:?}", env!("CARGO_PKG_VERSION"));
+    let text = format!("{:?}", (env!("CARGO_PKG_VERSION"), exe, image));
     format!("{:016x}", XxHash3_64::oneshot(text.as_bytes()))
 }
 

@@ -28,11 +28,14 @@ impl Job {
 }
 
 fn key(request: &Request<'_>) -> String {
-    let inside = crate::cache::dir_inside(request.root);
-    let text = format!(
-        "{:?}\n{:?}\n{:?}\n{:?}\n{inside:?}",
-        request.root, request.paths, request.rule_filter, request.config
+    let parts = (
+        request.root,
+        &request.paths,
+        &request.rule_filter,
+        request.config,
+        crate::cache::dir_inside(request.root),
     );
+    let text = format!("{parts:?}");
     format!("{:032x}", crate::cache::content(text.as_bytes()))
 }
 

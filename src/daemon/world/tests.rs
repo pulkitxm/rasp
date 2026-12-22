@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 
 use super::{World, now};
 
+type Step = fn(&Scene);
+
 struct Scene {
     dir: tempfile::TempDir,
     top: PathBuf,
@@ -88,23 +90,23 @@ fn a_file_stays_touched_until_its_last_change_is_old() {
 
 #[test]
 fn every_change_of_structure_is_seen() {
-    let steps: [(&str, fn(&Scene)); 12] = [
+    let steps: [(&str, Step); 12] = [
         ("new file", |s| s.write("src/c.ts", "")),
         ("deleted file", |s| {
-            fs::remove_file(s.top.join("a.ts")).unwrap()
+            fs::remove_file(s.top.join("a.ts")).unwrap();
         }),
         ("renamed file", |s| {
             fs::rename(s.top.join("a.ts"), s.top.join("c.ts")).unwrap();
         }),
         ("new folder", |s| {
-            fs::create_dir(s.top.join("src/deep")).unwrap()
+            fs::create_dir_all(s.top.join("src/deep")).unwrap();
         }),
         ("new ignore file", |s| s.write("src/.gitignore", "")),
         ("exclude", |s| s.write(".git/info/exclude", "a.ts")),
         ("parent ignore", |s| s.write("../.raspignore", "a.ts")),
         ("file to folder", |s| {
             fs::remove_file(s.top.join("a.ts")).unwrap();
-            fs::create_dir(s.top.join("a.ts")).unwrap();
+            fs::create_dir_all(s.top.join("a.ts")).unwrap();
         }),
         ("file to link", |s| {
             fs::remove_file(s.top.join("a.ts")).unwrap();
@@ -177,5 +179,6 @@ fn a_git_worktree_follows_the_exclude_file_of_its_main_checkout() {
     scene.write("../main/.git/info/exclude", "a.ts\n");
     assert!(!world.sweep());
     scene.write(".git", "gitdir: ../main/.git/worktrees/top\n");
-    assert!(World::build(&scene.top, &scene.top, 1).is_err());
+    let refused = World::build(&scene.top, &scene.top, 1).unwrap_err();
+    assert!(refused.contains("relative path"), "{refused}");
 }

@@ -704,7 +704,7 @@ pub(crate) fn check_files(
     let checked = AtomicUsize::new(0);
     let fixed_files = AtomicUsize::new(0);
     let fixes_applied = AtomicUsize::new(0);
-    let check = |path: &PathBuf| {
+    let check: &(dyn Fn(&PathBuf) -> Vec<Diagnostic> + Sync) = &|path| {
         let rel = relative(request.root, path);
         let result = cached_check(results, path, &rel, plan, request.fix);
         let done = checked.fetch_add(1, Ordering::Relaxed) + 1;
