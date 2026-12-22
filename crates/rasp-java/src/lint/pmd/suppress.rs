@@ -1,8 +1,10 @@
-use super::report::{end_place, place};
+use super::report::{Span, end_place, place};
 use super::typing::is_exactly;
 use super::{File, Violation, literal, tree};
 use crate::ast::{BinaryOp, Data, Id, LiteralKind};
 use std::collections::BTreeSet;
+
+mod unnecessary;
 
 const MARKER: &str = "NOPMD";
 const ANNOTATION: &str = "SuppressWarnings";
@@ -15,63 +17,132 @@ const UNUSED: [&str; 6] = [
     "SingularField",
 ];
 
+const SERIAL: [&str; 3] = [
+    "BeanMembersShouldSerialize",
+    "NonSerializableClass",
+    "MissingSerialVersionUID",
+];
+
 type Place = (u32, u32);
+
+struct Part {
+    value: Id,
+    warning: String,
+}
+
+type Parts = Vec<Part>;
 
 struct Region {
     start: Place,
     end: Place,
-    warnings: Vec<String>,
+    annotations: Vec<Parts>,
+}
+
+#[derive(Default)]
+struct Used {
+    lines: BTreeSet<u32>,
+    parts: BTreeSet<Id>,
 }
 
 pub(super) fn filter(file: &File<'_>, found: &mut Vec<Violation>) {
+    let wanted = found
+        .iter()
+        .position(|violation| violation.rule == unnecessary::RULE)
+        .map(|at| found.remove(at));
+    let used = hide(file, found);
+    if let Some(wanted) = wanted {
+        unnecessary::report_unused(file, &used, wanted.priority, found);
+    }
+}
+
+fn hide(file: &File<'_>, found: &mut Vec<Violation>) -> Used {
+    let mut used = Used::default();
     if found.is_empty() {
-        return;
+        return used;
     }
-    if file.source.contains(MARKER) {
-        let lines = marked(file);
-        found.retain(|violation| !lines.contains(&violation.start.0));
-    }
-    if !file.source.contains(ANNOTATION) {
-        return;
-    }
-    let (regions, unit) = regions(file);
-    if regions.is_empty() {
-        return;
+    let lines = if file.source.contains(MARKER) {
+        marked(file)
+    } else {
+        BTreeSet::new()
+    };
+    let (regions, unit) = if file.source.contains(ANNOTATION) {
+        regions(file)
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    if lines.is_empty() && regions.is_empty() {
+        return used;
     }
     let tops = top_level(file);
     found.retain(|violation| {
         let at = violation.start;
-        if violation.rule == "DanglingJavadoc"
-            && !tops.iter().any(|(start, end)| *start <= at && at < *end)
-        {
-            return !unit.iter().any(|warning| covers(warning, violation.rule));
+        let is_outside = violation.rule == "DanglingJavadoc"
+            && !tops.iter().any(|(start, end)| *start <= at && at < *end);
+        let part = if is_outside {
+            suppressing(&unit, violation.rule)
+        } else {
+            let last = regions.partition_point(|region| region.start <= at);
+            let before = regions.get(..last).unwrap_or_default().iter().rev();
+            before
+                .filter(|region| at < region.end)
+                .find_map(|region| suppressing(&region.annotations, violation.rule))
+        };
+        if let Some(part) = part {
+            used.parts.insert(part);
+        } else if lines.contains(&at.0) {
+            used.lines.insert(at.0);
+        } else {
+            return true;
         }
-        let last = regions.partition_point(|region| region.start <= at);
-        !regions.iter().take(last).any(|region| {
-            at < region.end
-                && region
-                    .warnings
-                    .iter()
-                    .any(|warning| covers(warning, violation.rule))
-        })
+        false
     });
+    used
+}
+
+fn suppressing(annotations: &[Parts], rule: &str) -> Option<Id> {
+    annotations.iter().find_map(|parts| {
+        let covering = parts.iter().filter(|part| covers(&part.warning, rule));
+        let mut covering: Vec<&Part> = covering.collect();
+        covering.sort_by_key(|part| specificity(&part.warning));
+        if covering.iter().all(|part| is_own(&part.warning)) {
+            covering.last().map(|part| part.value)
+        } else {
+            covering.first().map(|part| part.value)
+        }
+    })
+}
+
+fn is_own(warning: &str) -> bool {
+    warning == "PMD" || warning.starts_with("PMD.")
+}
+
+fn specificity(warning: &str) -> u8 {
+    match warning {
+        "all" => 0,
+        "PMD" => 2,
+        _ if is_own(warning) => 3,
+        _ => 1,
+    }
 }
 
 fn marked(file: &File<'_>) -> BTreeSet<u32> {
+    markers(file).map(|(start, _)| file.line(start)).collect()
+}
+
+fn markers<'f>(file: &'f File<'_>) -> impl Iterator<Item = Span> + 'f {
     let comments = file.lexed.comments.iter();
-    comments
-        .filter(|comment| {
-            let text = file.text(comment.start, comment.end);
-            text.starts_with("//") && text.contains(MARKER)
-        })
-        .map(|comment| file.line(comment.start))
-        .collect()
+    let spans = comments.map(|comment| (comment.start, comment.end));
+    spans.filter(|(start, end)| {
+        let text = file.text(*start, *end);
+        text.starts_with("//") && text.contains(MARKER)
+    })
 }
 
 fn covers(warning: &str, rule: &str) -> bool {
     match warning {
         "PMD" | "all" => true,
         "unused" => UNUSED.contains(&rule),
+        "serial" => SERIAL.contains(&rule),
         _ => warning.strip_prefix("PMD.") == Some(rule),
     }
 }
@@ -85,12 +156,12 @@ fn top_level(file: &File<'_>) -> Vec<(Place, Place)> {
     all
 }
 
-fn regions(file: &File<'_>) -> (Vec<Region>, Vec<String>) {
+fn regions(file: &File<'_>) -> (Vec<Region>, Vec<Parts>) {
     let mut regions = Vec::new();
     let mut unit = Vec::new();
     let mut before = 0;
     for (id, node) in file.nodes() {
-        let (annotations, is_top): (&[Id], bool) = match &node.data {
+        let (listed, is_top): (&[Id], bool) = match &node.data {
             Data::Package { annotations, .. } | Data::Module { annotations, .. } => {
                 (annotations, true)
             }
@@ -98,22 +169,22 @@ fn regions(file: &File<'_>) -> (Vec<Region>, Vec<String>) {
             Data::Method(_) | Data::Variable(_) => (declared(file, id), false),
             _ => continue,
         };
-        let warnings = warnings(file, annotations);
+        let annotations = suppressions(file, listed);
         let mut start = node.start;
         if is_top {
             start = before;
             before = node.end;
         }
-        if warnings.is_empty() {
+        if annotations.is_empty() {
             continue;
         }
         if is_top {
-            unit.extend(warnings.iter().cloned());
+            unit.extend(suppressions(file, listed));
         }
         regions.push(Region {
             start: place(file, start),
             end: end_place(file, node.end),
-            warnings,
+            annotations,
         });
     }
     regions.sort_by_key(|region| region.start);
@@ -124,34 +195,40 @@ fn declared<'f>(file: &'f File<'_>, id: Id) -> &'f [Id] {
     tree::modifiers(file, id).map_or(&[], |modifiers| tree::annotations(file, modifiers))
 }
 
-fn warnings(file: &File<'_>, annotations: &[Id]) -> Vec<String> {
+fn suppressions(file: &File<'_>, annotations: &[Id]) -> Vec<Parts> {
+    let parts = annotations.iter().map(|id| parts(file, *id));
+    parts.filter(|parts| !parts.is_empty()).collect()
+}
+
+fn parts(file: &File<'_>, annotation: Id) -> Parts {
     let mut found = Vec::new();
-    for annotation in annotations {
-        let Data::Annotation { ty, args, .. } = file.data(*annotation) else {
-            continue;
-        };
-        if !is_exactly(file, *ty, "java.lang.SuppressWarnings") {
-            continue;
-        }
-        for arg in args {
-            let value = match file.data(*arg) {
-                Data::Assignment { target, value } => {
-                    let is_value =
-                        matches!(file.data(*target), Data::Identifier { name } if *name == "value");
-                    if !is_value {
-                        continue;
-                    }
-                    *value
+    let Data::Annotation { ty, args, .. } = file.data(annotation) else {
+        return found;
+    };
+    if !is_exactly(file, *ty, "java.lang.SuppressWarnings") {
+        return found;
+    }
+    let mut add = |value: Id| {
+        found.extend(constant(file, value).map(|warning| Part { value, warning }));
+    };
+    for arg in args {
+        let value = match file.data(*arg) {
+            Data::Assignment { target, value } => {
+                let is_value =
+                    matches!(file.data(*target), Data::Identifier { name } if *name == "value");
+                if !is_value {
+                    continue;
                 }
-                _ => *arg,
-            };
-            match tree::stripped(file, value) {
-                Data::NewArray {
-                    initializers: Some(values),
-                    ..
-                } => found.extend(values.iter().filter_map(|value| constant(file, *value))),
-                _ => found.extend(constant(file, value)),
+                *value
             }
+            _ => *arg,
+        };
+        match tree::stripped(file, value) {
+            Data::NewArray {
+                initializers: Some(values),
+                ..
+            } => values.iter().copied().for_each(&mut add),
+            _ => add(value),
         }
     }
     found
