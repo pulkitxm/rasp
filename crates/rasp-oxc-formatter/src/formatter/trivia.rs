@@ -504,9 +504,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatDanglingComments<'a> {
     }
 }
 
-struct FormatCommentText<'a>(&'a Comment);
+pub(crate) struct FormatCommentText<'a>(&'a Comment);
 
-const fn format_comment_text(comment: &Comment) -> FormatCommentText<'_> {
+pub(crate) const fn format_comment_text(comment: &Comment) -> FormatCommentText<'_> {
     FormatCommentText(comment)
 }
 

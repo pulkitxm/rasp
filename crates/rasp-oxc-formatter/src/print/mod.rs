@@ -526,14 +526,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EmptyStatement> {
     }
 }
 
-/// Returns `true` if the expression needs a leading semicolon to prevent ASI issues.
-///
-/// `verbatim` is set for a suppressed statement, whose printed form is the source text:
-/// that keeps source parens the reprint would drop, so a leading `(` is a hazard the AST checks below cannot see.
-fn expression_statement_needs_semicolon<'a>(
+fn takes_semicolon_guard<'a>(
     stmt: &AstNode<'_, 'a, ExpressionStatement<'a>>,
     f: &JsFormatter<'_, 'a>,
-    verbatim: bool,
 ) -> bool {
     // The embedded program omits its semicolon (`TopLevelSemicolons::Omitted`): no ASI guard either
     if f.context().top_level_semicolons() == TopLevelSemicolons::Omitted(stmt.span) {
@@ -565,6 +560,31 @@ fn expression_statement_needs_semicolon<'a>(
         // `label: (() => {})`
         | AstNodes::LabeledStatement(_)
     ) {
+        return false;
+    }
+
+    true
+}
+
+pub fn ternary_needs_semicolon_guard<'a>(
+    stmt: &AstNode<'_, 'a, ExpressionStatement<'a>>,
+    f: &JsFormatter<'_, 'a>,
+) -> bool {
+    f.options().semicolons == Semicolons::AsNeeded
+        && takes_semicolon_guard(stmt, f)
+        && !expression_statement_needs_semicolon(stmt, f, false)
+}
+
+/// Returns `true` if the expression needs a leading semicolon to prevent ASI issues.
+///
+/// `verbatim` is set for a suppressed statement, whose printed form is the source text:
+/// that keeps source parens the reprint would drop, so a leading `(` is a hazard the AST checks below cannot see.
+fn expression_statement_needs_semicolon<'a>(
+    stmt: &AstNode<'_, 'a, ExpressionStatement<'a>>,
+    f: &JsFormatter<'_, 'a>,
+    verbatim: bool,
+) -> bool {
+    if !takes_semicolon_guard(stmt, f) {
         return false;
     }
 

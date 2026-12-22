@@ -88,6 +88,11 @@ pub fn exact_line_breaks(count: usize) -> Line {
     Line::new(LineMode::ExactLineBreaks(count))
 }
 
+#[inline]
+pub const fn exact_soft_line_break() -> Line {
+    Line::new(LineMode::ExactSoft)
+}
+
 /// A forced line break that starts the next line at the marked root indention (Prettier's `literalline`).
 ///
 /// Unlike [hard_line_break]:
@@ -291,6 +296,10 @@ pub fn text_without_whitespace(text: &str) -> Text<'_> {
         "The content '{text}' contains whitespace characters but text must not contain any whitespace characters."
     );
     Text { text, width: Some(TextWidth::from_non_whitespace_str(text)), expand_parent: true }
+}
+
+pub fn zero_width_text(text: &str) -> Text<'_> {
+    Text { text, width: Some(TextWidth::single(0)), expand_parent: true }
 }
 
 #[derive(Eq, PartialEq)]

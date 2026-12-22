@@ -579,7 +579,7 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, ConditionalExpression<'_>> {
             return true;
         }
         if let AstNodes::ConditionalExpression(e) = parent {
-            e.test.span() == self.span()
+            e.test.span() == self.span() && !f.options().experimental_ternaries
         } else {
             update_or_lower_expression_needs_parens(self.span(), parent)
         }

@@ -19,6 +19,7 @@ use crate::{
         is_line_ending_trailing_jsdoc_comment, type_alias_left_end,
     },
     utils::{
+        experimental_conditional::{has_nested_conditional, write_assigned_conditional},
         format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
         member_chain::is_member_call_chain,
         object::{format_property_key, write_member_name},
@@ -596,6 +597,25 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         }
     }
 
+    fn ternary_breaks_below_comment(
+        &self,
+        natural_layout: Option<AssignmentLikeLayout>,
+        operator_line_run: &[Comment],
+        f: &JsFormatter<'_, 'a>,
+    ) -> bool {
+        let Some(Expression::ConditionalExpression(conditional)) = self.right_expression_shape(f)
+        else {
+            return false;
+        };
+        match (self, operator_line_run) {
+            (Self::PropertyDefinition(_), [.., last]) => {
+                !has_nested_conditional(conditional, f)
+                    && !f.comments().has_any_comment_in_range(last.span.end, conditional.span.start)
+            }
+            _ => natural_layout == Some(AssignmentLikeLayout::Fluid),
+        }
+    }
+
     fn left_is_object_pattern(&self) -> bool {
         match self {
             Self::VariableDeclarator(declarator) => {
@@ -766,6 +786,7 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
             let annotation_start = decl.type_annotation.span().start;
             // For TSTypeAliasDeclaration, check if the type annotation is a union type with comments
             match &decl.type_annotation {
+                TSType::TSConditionalType(_) if f.options().experimental_ternaries => true,
                 TSType::TSConditionalType(conditional_type) => {
                     let is_generic = |ts_type: &TSType<'a>| -> bool {
                         match ts_type {
@@ -931,6 +952,9 @@ fn should_break_after_operator<'a>(
         Expression::LogicalExpression(logical) => {
             !BinaryLikeExpression::can_inline_logical_expr(logical)
         }
+        Expression::ConditionalExpression(conditional) if f.options().experimental_ternaries => {
+            has_nested_conditional(conditional, f)
+        }
         Expression::ConditionalExpression(conditional) => match &conditional.test {
             // A cast-parenthesized test is opaque, same as the whole-RHS case above
             test if is_cast_target(test.span(), f) => false,
@@ -1088,7 +1112,14 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AssignmentLike<'a, '_> {
                 }
             });
 
-            let right = format_with(|f| self.write_right(f, layout));
+            let right_layout = if f.options().experimental_ternaries
+                && self.ternary_breaks_below_comment(natural_layout, operator_line_run, f)
+            {
+                AssignmentLikeLayout::Fluid
+            } else {
+                layout
+            };
+            let right = format_with(|f| self.write_right(f, right_layout));
 
             // Whether `BreakAfterOperator` must keep the comment order around the operator (no group):
             // when a line comment ends the operator's line, and for non-conditional type aliases,
@@ -1224,6 +1255,12 @@ impl<'a> Format<'a, JsFormatContext<'a>> for WithAssignmentLayout<'a, '_> {
             f.context_mut().set_arrow_assignment_layout(arrow.span(), layout);
             arrow.fmt(f);
             f.context_mut().clear_arrow_assignment_layout();
+        } else if f.options().experimental_ternaries
+            && let (Some(layout), AstNodeKind::ConditionalExpression(conditional)) =
+                (self.layout, &self.expression.as_kind())
+            && !is_cast_target(conditional.span(), f)
+        {
+            write_assigned_conditional(conditional, layout, f);
         } else {
             self.expression.fmt(f);
         }

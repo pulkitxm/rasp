@@ -160,6 +160,13 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
             _ => false,
         };
 
+        let opens_paren_on_break = f.options().experimental_ternaries
+            && matches!(
+                union_type_at_top.parent(),
+                AstNodes::TSConditionalType(conditional)
+                    if conditional.extends_type.span() == union_type_at_top.span()
+            );
+
         let should_indent = {
             let parent = union_type_at_top.parent();
 
@@ -260,7 +267,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
                     breaks_before_comments.then(soft_line_break),
                     FormatLeadingComments::Comments(before_pipe_comments),
                     (leads_with_line && follows_bracket).then(soft_line_break),
-                    (leads_with_line && !follows_bracket).then(soft_line_break_or_space),
+                    (leads_with_line && opens_paren_on_break).then(exact_soft_line_break),
+                    (leads_with_line && !follows_bracket && !opens_paren_on_break)
+                        .then(soft_line_break_or_space),
                     group(&content)
                 ]
             );

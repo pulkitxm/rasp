@@ -12,7 +12,10 @@ use crate::{
         trivia::{FormatLeadingComments, FormatTrailingComments},
     },
     print::host_pipe,
-    utils::format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
+    utils::{
+        experimental_conditional::write_experimental_conditional,
+        format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
+    },
     write,
 };
 
@@ -23,7 +26,7 @@ pub enum ConditionalLike<'a, 'b> {
 
 impl<'a> ConditionalLike<'a, '_> {
     #[inline]
-    fn span(&self) -> Span {
+    pub fn span(&self) -> Span {
         match self {
             ConditionalLike::ConditionalExpression(expr) => expr.span,
             ConditionalLike::TSConditionalType(ty) => ty.span,
@@ -31,7 +34,7 @@ impl<'a> ConditionalLike<'a, '_> {
     }
 
     #[inline]
-    fn parent(&self) -> &AstNodes<'_, 'a> {
+    pub fn parent(&self) -> &AstNodes<'_, 'a> {
         match self {
             ConditionalLike::ConditionalExpression(expr) => expr.parent(),
             ConditionalLike::TSConditionalType(ty) => ty.parent(),
@@ -451,11 +454,16 @@ impl<'a> FormatConditionalLike<'a, '_> {
 
 impl<'a> Format<'a, JsFormatContext<'a>> for ConditionalLike<'a, '_> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
-        FormatConditionalLike {
+        let conditional = FormatConditionalLike {
             conditional: self,
             options: FormatConditionalLikeOptions { jsx_chain: false },
+        };
+        if f.options().experimental_ternaries {
+            let layout = ConditionalLayout::Root { jsx_chain: false };
+            write_experimental_conditional(self, conditional.should_extra_indent(layout), f);
+        } else {
+            conditional.fmt(f);
         }
-        .fmt(f);
     }
 }
 
