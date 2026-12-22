@@ -506,7 +506,7 @@ mod checker {
                 .into_inner()
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
             diagnostics,
-            files_checked: files.len(),
+            files_checked: rasp_crash::looked_at(ENGINE, &files),
             files_fixed: fixed_files.into_inner(),
             fixes_applied: fixes_applied.into_inner(),
             duration: started.elapsed(),

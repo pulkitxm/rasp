@@ -3,8 +3,6 @@ use std::io::{ErrorKind, Read, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-#[cfg(unix)]
-use std::sync::{Arc, LazyLock};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -687,38 +685,19 @@ pub(crate) fn end_all() {
 pub(crate) const fn watch_signals() {}
 
 #[cfg(not(unix))]
-pub(crate) const fn interrupted() -> bool {
-    false
-}
-
-#[cfg(not(unix))]
-pub(crate) const fn hold_signals() {}
-
-#[cfg(not(unix))]
-pub(crate) const fn release_signals() {}
-
-#[cfg(unix)]
-static INTERRUPTED: LazyLock<Arc<AtomicBool>> = LazyLock::new(Arc::default);
-
-#[cfg(unix)]
-pub(crate) fn interrupted() -> bool {
-    INTERRUPTED.load(Ordering::Acquire)
+pub(crate) const fn signals_end_rasp_at_once() -> bool {
+    true
 }
 
 #[cfg(unix)]
-fn ending_signals() -> nix::sys::signal::SigSet {
-    use nix::sys::signal::Signal::{SIGHUP, SIGINT, SIGTERM};
-    [SIGHUP, SIGINT, SIGTERM].into_iter().collect()
-}
+static INTERRUPTED: AtomicBool = AtomicBool::new(false);
+#[cfg(unix)]
+static AT_ONCE: AtomicBool = AtomicBool::new(false);
 
 #[cfg(unix)]
-pub(crate) fn hold_signals() {
-    drop(ending_signals().thread_block());
-}
-
-#[cfg(unix)]
-pub(crate) fn release_signals() {
-    drop(ending_signals().thread_unblock());
+pub(crate) fn signals_end_rasp_at_once() -> bool {
+    AT_ONCE.store(true, Ordering::SeqCst);
+    !INTERRUPTED.load(Ordering::SeqCst)
 }
 
 #[cfg(unix)]
@@ -726,26 +705,27 @@ pub(crate) fn watch_signals() {
     static WATCHING: std::sync::Once = std::sync::Once::new();
     WATCHING.call_once(|| {
         use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
-        for signal in [SIGINT, SIGTERM, SIGHUP] {
-            drop(signal_hook::flag::register(
-                signal,
-                Arc::clone(&INTERRUPTED),
-            ));
-        }
-        let Ok(mut signals) = signal_hook::iterator::Signals::new([SIGINT, SIGTERM, SIGHUP]) else {
+        use signal_hook::flag;
+        let ending = [SIGINT, SIGTERM, SIGHUP];
+        let Ok(mut signals) = signal_hook::iterator::Signals::new(ending) else {
             return;
         };
-        drop(
-            thread::Builder::new()
-                .name("rasp-signals".to_owned())
-                .spawn(move || {
-                    if let Some(signal) = signals.forever().next() {
-                        end_all();
-                        let _written = rasp_write::wait_and_block();
-                        drop(signal_hook::low_level::emulate_default_handler(signal));
-                    }
-                }),
-        );
+        for signal in ending {
+            drop(flag::register(signal, &INTERRUPTED));
+            drop(flag::register_conditional_default(signal, &AT_ONCE));
+        }
+        let watching = thread::Builder::new()
+            .name("rasp-signals".to_owned())
+            .spawn(move || {
+                if let Some(signal) = signals.forever().next() {
+                    end_all();
+                    let _written = rasp_write::wait_and_block();
+                    drop(signal_hook::low_level::emulate_default_handler(signal));
+                }
+            });
+        if watching.is_err() {
+            AT_ONCE.store(true, Ordering::SeqCst);
+        }
     });
 }
 

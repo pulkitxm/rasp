@@ -194,13 +194,12 @@ fn show_diff(path: &Path, diff: &SourceKindDiff<'_>) -> io::Result<()> {
     if rasp_crash::kept(SHOWN, path).is_some() {
         return Ok(());
     }
-    rasp_write::undivided(|| {
-        let mut out = io::stdout().lock();
-        write!(out, "{diff}")?;
-        out.flush()?;
-        rasp_crash::keep(SHOWN, path, String::new());
-        Ok(())
-    })
+    let diff = diff.to_string();
+    let mut out = io::stdout().lock();
+    out.write_all(diff.as_bytes())?;
+    out.flush()?;
+    rasp_crash::keep(SHOWN, path, String::new());
+    Ok(())
 }
 
 impl Diagnostics {

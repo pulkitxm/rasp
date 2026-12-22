@@ -85,12 +85,18 @@ impl Rule for Guarded {
             "CP01" if is_clickhouse_name(context) => Vec::new(),
             "LT06" if !is_plain_call(&context.segment) => Vec::new(),
             "LT07" => misplaced_brackets(context),
-            "LT08" => self.0.eval(&RuleContext::new(
-                context.tables,
-                context.dialect,
-                context.config,
-                without_main_query(&context.segment),
-            )),
+            "LT08" => {
+                let with = without_main_query(&context.segment);
+                if !code_follows_every_query(&with) {
+                    return Vec::new();
+                }
+                self.0.eval(&RuleContext::new(
+                    context.tables,
+                    context.dialect,
+                    context.config,
+                    with,
+                ))
+            }
             _ => self.0.eval(context),
         };
         if self.code() == "LT05" {
@@ -278,15 +284,25 @@ fn is_plain_call(call: &ErasedSegment) -> bool {
 }
 
 fn without_main_query(with: &ErasedSegment) -> ErasedSegment {
-    let parts = with
-        .segments()
-        .iter()
-        .map(|part| match part.segments() {
-            [bracket, ..] if part.is_type(SyntaxKind::Bracketed) => bracket.clone(),
-            _ => part.clone(),
-        })
-        .collect();
+    let mut parts = Vec::new();
+    for part in with.segments() {
+        let opening = part.segments().iter().position(ErasedSegment::is_code);
+        match opening {
+            Some(opening) if part.is_type(SyntaxKind::Bracketed) => {
+                parts.extend_from_slice(&part.segments()[..=opening]);
+            }
+            _ => parts.push(part.clone()),
+        }
+    }
     with.new(parts)
+}
+
+fn code_follows_every_query(with: &ErasedSegment) -> bool {
+    const QUERIES: &SyntaxSet = &SyntaxSet::new(&[SyntaxKind::CommonTableExpression]);
+    with.iter_segments(QUERIES, false)
+        .iter()
+        .rfind(|segment| segment.is_code() && !segment.is_type(SyntaxKind::Comma))
+        .is_some_and(|last| !last.is_type(SyntaxKind::Bracketed))
 }
 
 fn misplaced_brackets(context: &RuleContext<'_>) -> Vec<LintResult> {
