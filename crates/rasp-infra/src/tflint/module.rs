@@ -1,11 +1,15 @@
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use super::Finding;
 use super::annotation::Annotations;
 use super::config::Config;
 use super::eval::{Evaluator, Scope, UNKNOWN, constant};
 use super::expression::{references, start};
+use super::pool::Pool;
 use super::rules::is_constraint;
 use super::source::{File, Source, read};
 use super::types;
@@ -156,11 +160,7 @@ impl<'m, 'a> Module<'m, 'a> {
         base: PathBuf,
         path: String,
     ) -> Scope<'m, 'a> {
-        let mut scope = Scope {
-            base,
-            module: path,
-            ..Scope::default()
-        };
+        let mut scope = Scope::new(base, path);
         for unit in self.all("variable") {
             let name = unit.label(0);
             let given = given.get(name);
@@ -394,7 +394,7 @@ impl<'m, 'a> Module<'m, 'a> {
         let mut findings = Vec::new();
         for unit in self.all("terraform") {
             if let Some((file, attribute)) = unit.get("required_version") {
-                let value = constant(&attribute.value).unwrap_or(Value::List(Vec::new()));
+                let value = constant(&attribute.value).unwrap_or_else(|_| Value::list(Vec::new()));
                 self.check_version(file, attribute, &value, &mut findings);
             }
         }
@@ -550,16 +550,27 @@ fn overridden<'u, 'm, 'a>(
     units.get_mut(index)
 }
 
-pub(super) fn sources(root: &Path, dir: &Path) -> Result<Vec<Source>, Vec<Finding>> {
-    let mut names: Vec<String> = std::fs::read_dir(root.join(dir))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|entry| !entry.path().is_dir())
-        .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter(|name| is_terraform(name))
-        .collect();
+fn listed(root: &Path, dir: &Path) -> Result<Vec<OsString>, Vec<Finding>> {
+    let failed = |error: std::io::Error| {
+        vec![Finding {
+            path: super::slashed(dir),
+            ..super::nowhere(format!("the directory cannot be read: {error}"))
+        }]
+    };
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir(root.join(dir)).map_err(failed)? {
+        let entry = entry.map_err(failed)?;
+        names.push(entry.file_name());
+    }
     names.sort();
+    Ok(names)
+}
+
+fn sources(root: &Path, dir: &Path) -> Result<Vec<Source>, Vec<Finding>> {
+    let mut names = listed(root, dir)?;
+    names.retain(|name| {
+        is_terraform(&name.to_string_lossy()) && !root.join(dir).join(name).is_dir()
+    });
     load(root, dir, &names)
 }
 
@@ -570,15 +581,11 @@ fn is_terraform(name: &str) -> bool {
     !hidden && !backup && plain.strip_suffix(".tf").is_some()
 }
 
-fn shown(dir: &Path, name: &str) -> String {
-    dir.join(name).display().to_string().replace('\\', "/")
-}
-
-fn load(root: &Path, dir: &Path, names: &[String]) -> Result<Vec<Source>, Vec<Finding>> {
+fn load(root: &Path, dir: &Path, names: &[OsString]) -> Result<Vec<Source>, Vec<Finding>> {
     let mut found = Vec::new();
     let mut errors = Vec::new();
     for name in names {
-        match read(&root.join(dir).join(name), shown(dir, name)) {
+        match read(&root.join(dir).join(name), super::slashed(&dir.join(name))) {
             Ok(source) => found.push(source),
             Err(error) => errors.push(error),
         }
@@ -591,7 +598,7 @@ fn load(root: &Path, dir: &Path, names: &[String]) -> Result<Vec<Source>, Vec<Fi
     }
 }
 
-pub(super) fn parse(sources: &[Source]) -> Result<Vec<File<'_>>, Vec<Finding>> {
+fn parse(sources: &[Source]) -> Result<Vec<File<'_>>, Vec<Finding>> {
     let mut files = Vec::new();
     let mut errors = Vec::new();
     for source in sources {
@@ -629,23 +636,18 @@ pub(super) fn given(
     config: &Config,
     module: &Module<'_, '_>,
 ) -> Result<HashMap<String, Value>, Vec<Finding>> {
-    let mut automatic: Vec<String> = std::fs::read_dir(root.join(dir))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter(|name| {
-            let plain = name.strip_suffix(".json").unwrap_or(name);
-            plain.strip_suffix(".auto.tfvars").is_some()
-        })
-        .collect();
-    automatic.sort();
+    let mut automatic = listed(root, dir)?;
+    automatic.retain(|name| {
+        let name = name.to_string_lossy();
+        let plain = name.strip_suffix(".json").unwrap_or(&name);
+        plain.strip_suffix(".auto.tfvars").is_some()
+    });
     let mut names = Vec::new();
     if root.join(dir).join("terraform.tfvars").is_file() {
-        names.push("terraform.tfvars".to_owned());
+        names.push("terraform.tfvars".into());
     }
     names.extend(automatic);
-    names.extend(config.varfiles.iter().cloned());
+    names.extend(config.varfiles.iter().map(OsString::from));
     let sources = load(root, dir, &names)?;
     let mut values = HashMap::new();
     let mut errors = Vec::new();
@@ -713,19 +715,124 @@ pub fn normal(path: &Path) -> PathBuf {
     output
 }
 
-pub(super) struct Calls<'c> {
-    pub(super) root: &'c Path,
-    pub(super) follow: bool,
-    pub(super) active: Vec<PathBuf>,
+type Loaded<'l, 'm, 'a> = Result<&'l Module<'m, 'a>, Vec<Finding>>;
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Store<'l, 'm, 'a> {
+    pub(super) sources: &'a Pool<Vec<Source>>,
+    pub(super) files: &'m Pool<Vec<File<'a>>>,
+    pub(super) modules: &'l Pool<Module<'m, 'a>>,
 }
 
-impl Calls<'_> {
-    pub(super) fn check<'m, 'a>(
-        &mut self,
-        module: &Module<'m, 'a>,
-        scope: &Scope<'m, 'a>,
-    ) -> Vec<Finding> {
-        let mut findings = Vec::new();
+impl<'l, 'm, 'a> Store<'l, 'm, 'a> {
+    pub(super) fn load(self, root: &Path, dir: &Path) -> Loaded<'l, 'm, 'a> {
+        let full = || vec![super::nowhere("too many modules".to_owned())];
+        let sources = self.sources.add(sources(root, dir)?).ok_or_else(full)?;
+        let files = self.files.add(parse(sources)?).ok_or_else(full)?;
+        let module = self.modules.add(Module::new(files)).ok_or_else(full)?;
+        let errors = module.check();
+        if errors.is_empty() {
+            Ok(module)
+        } else {
+            Err(errors)
+        }
+    }
+}
+
+struct Active {
+    dir: PathBuf,
+    real: Option<PathBuf>,
+    call: Option<Finding>,
+}
+
+type Height = Option<usize>;
+
+struct Visit {
+    depth: usize,
+    height: Height,
+}
+
+fn above(known: Height, inner: Height) -> Height {
+    known.zip(inner).map(|(known, inner)| known.max(inner + 1))
+}
+
+pub(super) struct Calls<'c, 'l, 'm, 'a> {
+    root: &'c Path,
+    follow: bool,
+    store: Store<'l, 'm, 'a>,
+    active: Vec<Active>,
+    real: HashMap<PathBuf, Option<PathBuf>>,
+    loaded: HashMap<PathBuf, Option<&'l Module<'m, 'a>>>,
+    visited: HashMap<(PathBuf, u64), Vec<Visit>>,
+    circle: bool,
+    reported: HashSet<Finding>,
+    findings: Vec<Finding>,
+}
+
+fn fingerprint(values: &HashMap<String, Value>) -> u64 {
+    let mut names: Vec<_> = values.iter().collect();
+    names.sort_by_key(|(name, _)| *name);
+    let mut state = DefaultHasher::new();
+    for (name, value) in names {
+        name.hash(&mut state);
+        value.mark(&mut state);
+    }
+    state.finish()
+}
+
+impl<'c, 'l, 'm, 'a> Calls<'c, 'l, 'm, 'a> {
+    pub(super) fn new(root: &'c Path, follow: bool, store: Store<'l, 'm, 'a>, dir: &Path) -> Self {
+        let mut calls = Self {
+            root,
+            follow,
+            store,
+            active: Vec::new(),
+            real: HashMap::new(),
+            loaded: HashMap::new(),
+            visited: HashMap::new(),
+            circle: false,
+            reported: HashSet::new(),
+            findings: Vec::new(),
+        };
+        let real = calls.real(dir);
+        calls.active.push(Active {
+            dir: dir.to_path_buf(),
+            real,
+            call: None,
+        });
+        calls
+    }
+
+    pub(super) fn run(mut self, module: &Module<'m, 'a>, scope: &Scope<'m, 'a>) -> Vec<Finding> {
+        _ = self.check(module, scope);
+        self.findings
+    }
+
+    fn add(&mut self, finding: Finding) {
+        if !self.reported.contains(&finding) {
+            _ = self.reported.insert(finding.clone());
+            self.findings.push(finding);
+        }
+    }
+
+    fn report(&mut self, module: &Module<'_, '_>, evaluator: Evaluator<'_, '_>) {
+        for problem in evaluator.problems {
+            self.add(module.error(problem.file, problem.span, problem.message));
+        }
+    }
+
+    fn real(&mut self, dir: &Path) -> Option<PathBuf> {
+        if let Some(real) = self.real.get(dir) {
+            return real.clone();
+        }
+        let path = self.root.join(dir);
+        let real = path.is_dir().then(|| path.canonicalize().unwrap_or(path));
+        _ = self.real.insert(dir.to_path_buf(), real.clone());
+        real
+    }
+
+    fn check(&mut self, module: &Module<'m, 'a>, scope: &Scope<'m, 'a>) -> Height {
+        let mut below = Some(0);
         let last: HashMap<&str, &Unit<'m, 'a>> = module
             .all("module")
             .map(|unit| (unit.label(0), unit))
@@ -733,40 +840,43 @@ impl Calls<'_> {
         let mut units: Vec<_> = module.all("module").collect();
         units.sort_by_key(|unit| unit.label(0));
         for unit in units {
+            if limit::look() {
+                break;
+            }
             if let Some(target) = last.get(unit.label(0))
-                && !self.call(module, unit, target, scope, &mut findings)
+                && !self.call(module, unit, target, scope, &mut below)
             {
                 break;
             }
         }
-        findings
+
+        below
     }
 
-    fn call<'m, 'a>(
+    fn call(
         &mut self,
         module: &Module<'m, 'a>,
         unit: &Unit<'m, 'a>,
         target: &Unit<'m, 'a>,
         scope: &Scope<'m, 'a>,
-        findings: &mut Vec<Finding>,
+        below: &mut Height,
     ) -> bool {
+        let place = |message| {
+            let span = module.span(target.file, target.block);
+            module.error(target.file, span, message)
+        };
         let Some((file, attribute)) = target.get("source") else {
-            findings.push(module.error(
-                target.file,
-                module.span(target.file, target.block),
-                "this module has no `source`",
-            ));
+            self.add(place("this module has no `source`".to_owned()));
             return true;
         };
         let mut evaluator = Evaluator::new(Some(scope));
-        let source = evaluator.eval_in(file, &attribute.value);
-        let Some(source) = source else {
-            report(module, evaluator, findings);
+        let Some(source) = evaluator.eval_in(file, &attribute.value) else {
+            self.report(module, evaluator);
             return true;
         };
         let Some(source) = source.text() else {
             if !matches!(source, Value::Unknown(_)) {
-                findings.push(module.error(
+                self.add(module.error(
                     file,
                     attribute.value.span,
                     "the `source` of a module must be a string",
@@ -778,61 +888,180 @@ impl Calls<'_> {
         if !local || !self.follow {
             return true;
         }
-        let Some(dir) = self.active.last().map(|dir| normal(&dir.join(&source))) else {
+        let Some(dir) = self
+            .active
+            .last()
+            .map(|active| normal(&active.dir.join(&source)))
+        else {
             return true;
         };
         let deep = self.active.len() > MAX_CALLS;
-        if deep || !self.root.join(&dir).is_dir() {
-            findings.push(module.error(
-                target.file,
-                module.span(target.file, target.block),
-                format!("the module directory `{source}` cannot be used"),
-            ));
+        let real = self.real(&dir);
+        if deep || real.is_none() {
+            let reason = if deep {
+                format!("the modules call each other through more than {MAX_CALLS} levels")
+            } else {
+                format!("the module directory `{source}` cannot be used")
+            };
+            self.add(place(reason));
+            *below = above(*below, (!deep).then_some(0));
             return !deep;
         }
+        *below = above(*below, Some(0));
+        let next = Active {
+            dir,
+            real,
+            call: Some(place(String::new())),
+        };
         let path = format!("{}/{source}", scope.module);
-        if let Err(found) = self.child((dir, path), module, unit, scope, findings) {
-            findings.extend(found);
+        self.child(next, &path, (module, unit, scope), below)
+    }
+
+    fn load(&mut self, dir: &Path) -> Option<&'l Module<'m, 'a>> {
+        if let Some(module) = self.loaded.get(dir) {
+            return *module;
         }
+        let module = self.store.load(self.root, dir);
+        let module = module
+            .map_err(|errors| errors.into_iter().for_each(|error| self.add(error)))
+            .ok();
+        _ = self.loaded.insert(dir.to_path_buf(), module);
+        module
+    }
+
+    fn child(
+        &mut self,
+        next: Active,
+        path: &str,
+        (parent, unit, scope): (&Module<'m, 'a>, &Unit<'m, 'a>, &Scope<'m, 'a>),
+        below: &mut Height,
+    ) -> bool {
+        let Some(module) = self.load(&next.dir) else {
+            return true;
+        };
+        let given = self.arguments(parent, unit, scope, module);
+        let circle = self
+            .active
+            .iter()
+            .position(|active| active.dir == next.dir || active.real == next.real);
+        if let Some(start) = circle {
+            if given.is_empty() {
+                return true;
+            }
+            self.report_circle(start, &next);
+            return false;
+        }
+        let depth = self.active.len();
+        let keys: Vec<_> = given
+            .iter()
+            .map(|given| (next.dir.clone(), fingerprint(given)))
+            .collect();
+        self.active.push(next);
+        for (given, key) in given.into_iter().zip(keys) {
+            let known = self.visited.get(&key).into_iter().flatten().find(|visit| {
+                visit.depth == depth
+                    || visit
+                        .height
+                        .is_some_and(|height| depth + height <= MAX_CALLS)
+            });
+            if let Some(known) = known {
+                *below = above(*below, known.height);
+                continue;
+            }
+            let inner = module.scope(&given, scope.base.clone(), path.to_owned());
+            let height = self.check(module, &inner);
+            let visit = Visit { depth, height };
+            self.visited.entry(key).or_default().push(visit);
+            *below = above(*below, height);
+        }
+        _ = self.active.pop();
         true
     }
 
-    fn child<'m, 'a>(
+    fn report_circle(&mut self, start: usize, next: &Active) {
+        if std::mem::replace(&mut self.circle, true) {
+            return;
+        }
+        let shown = |active: &Active| {
+            let dir = super::slashed(&active.dir);
+            format!("`{}`", if dir.is_empty() { "." } else { &dir })
+        };
+        let mut names: Vec<String> = self.active.iter().skip(start).map(shown).collect();
+        names.extend(names.first().cloned());
+        let message = if names.len() > 2 {
+            format!(
+                "these modules call each other in a circle: {}",
+                names.join(" -> ")
+            )
+        } else {
+            "this module calls itself, which Terraform cannot install".to_owned()
+        };
+        let calls: Vec<Finding> = self
+            .active
+            .iter()
+            .skip(1)
+            .chain([next])
+            .filter_map(|active| active.call.clone())
+            .collect();
+        let place = calls
+            .iter()
+            .chain(calls.get(start..).unwrap_or_default().iter().cycle())
+            .nth(MAX_CALLS);
+        if let Some(place) = place.cloned() {
+            self.add(Finding { message, ..place });
+        }
+    }
+
+    fn arguments(
         &mut self,
-        (dir, path): (PathBuf, String),
         parent: &Module<'m, 'a>,
         unit: &Unit<'m, 'a>,
         scope: &Scope<'m, 'a>,
-        findings: &mut Vec<Finding>,
-    ) -> Result<(), Vec<Finding>> {
-        if limit::look() {
-            return Ok(());
+        child: &Module<'_, '_>,
+    ) -> Vec<HashMap<String, Value>> {
+        let mut evaluator = Evaluator::new(Some(scope));
+        evaluator.inputs = child
+            .all("variable")
+            .map(|unit| unit.label(0).to_owned())
+            .collect();
+        _ = evaluator.calls(scope);
+        let instances = instances(unit, &mut evaluator);
+        let mut arguments = HashMap::new();
+        for (file, attribute) in &unit.attributes {
+            _ = arguments
+                .entry(attribute.name.text)
+                .or_insert((*file, *attribute));
         }
-        let sources = sources(self.root, &dir)?;
-        let files = parse(&sources)?;
-        let module = Module::new(&files);
-        let errors = module.check();
-        if !errors.is_empty() {
-            return Err(errors);
+        let mut known = HashMap::new();
+        let mut inputs = Vec::new();
+        for variable in child.all("variable") {
+            let name = variable.label(0);
+            if let Some((file, attribute)) = arguments.get(name) {
+                _ = known.insert(name.to_owned(), UNKNOWN);
+                if evaluator.resolve(*file, &attribute.value) {
+                    inputs.push((name, *file, *attribute));
+                }
+            } else if variable.get("default").is_none() {
+                _ = known.insert(name.to_owned(), UNKNOWN);
+            }
         }
-        let given = arguments(parent, unit, scope, &module, findings);
-        self.active.push(dir);
-        for given in given {
-            let inner = module.scope(&given, scope.base.clone(), path.clone());
-            findings.extend(self.check(&module, &inner));
+        let mut given = Vec::new();
+        for (each, count) in instances {
+            evaluator.each = each;
+            evaluator.count = count;
+            let mut values = known.clone();
+            for (name, file, attribute) in &inputs {
+                if let Some(value) = evaluator.eval_in(*file, &attribute.value) {
+                    _ = values.insert((*name).to_owned(), value);
+                }
+            }
+            if given.len() < MAX_CHILDREN && !given.contains(&values) {
+                given.push(values);
+            }
         }
-        _ = self.active.pop();
-        Ok(())
+        self.report(parent, evaluator);
+        given
     }
-}
-
-fn report(module: &Module<'_, '_>, evaluator: Evaluator<'_, '_>, findings: &mut Vec<Finding>) {
-    findings.extend(
-        evaluator
-            .problems
-            .into_iter()
-            .map(|problem| module.error(problem.file, problem.span, problem.message)),
-    );
 }
 
 type Instance = (Option<(Value, Value)>, Option<Value>);
@@ -878,12 +1107,12 @@ pub(super) fn repeat<'a>(
             Vec::new()
         }
         Value::Object(_) | Value::List(_) if failed => Vec::new(),
-        Value::Object(items) => items
+        Value::Object(items) => Rc::unwrap_or_clone(items)
             .into_iter()
             .take(limit)
             .map(|(key, value)| (Some((Value::Text(key), value)), None))
             .collect(),
-        Value::List(items) => items
+        Value::List(items) => Rc::unwrap_or_clone(items)
             .into_iter()
             .take(limit)
             .map(|item| (Some((item.clone(), item)), None))
@@ -893,49 +1122,4 @@ pub(super) fn repeat<'a>(
             Vec::new()
         }
     }
-}
-
-fn arguments<'m, 'a>(
-    parent: &Module<'m, 'a>,
-    unit: &Unit<'m, 'a>,
-    scope: &Scope<'m, 'a>,
-    child: &Module<'_, '_>,
-    findings: &mut Vec<Finding>,
-) -> Vec<HashMap<String, Value>> {
-    let mut evaluator = Evaluator::new(Some(scope));
-    evaluator.inputs = child
-        .all("variable")
-        .map(|unit| unit.label(0).to_owned())
-        .collect();
-    evaluator.calls(scope);
-    let instances = instances(unit, &mut evaluator);
-    let mut known = HashMap::new();
-    let mut inputs = Vec::new();
-    for variable in child.all("variable") {
-        let name = variable.label(0);
-        if let Some((file, attribute)) = unit.get(name) {
-            _ = known.insert(name.to_owned(), UNKNOWN);
-            if evaluator.resolve(file, &attribute.value) {
-                inputs.push((name, file, attribute));
-            }
-        } else if variable.get("default").is_none() {
-            _ = known.insert(name.to_owned(), UNKNOWN);
-        }
-    }
-    let mut given = Vec::new();
-    for (each, count) in instances {
-        evaluator.each = each;
-        evaluator.count = count;
-        let mut values = known.clone();
-        for (name, file, attribute) in &inputs {
-            if let Some(value) = evaluator.eval_in(*file, &attribute.value) {
-                _ = values.insert((*name).to_owned(), value);
-            }
-        }
-        if given.len() < MAX_CHILDREN && !given.contains(&values) {
-            given.push(values);
-        }
-    }
-    report(parent, evaluator, findings);
-    given
 }

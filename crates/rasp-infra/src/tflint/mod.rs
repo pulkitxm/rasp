@@ -6,6 +6,7 @@ mod functions;
 mod json;
 mod json_reader;
 mod module;
+mod pool;
 mod rules;
 mod source;
 mod types;
@@ -16,7 +17,8 @@ use std::path::{Path, PathBuf};
 
 use config::Config;
 pub use module::normal;
-use module::{Calls, Module};
+use module::{Calls, Store};
+use pool::Pool;
 
 use crate::Error;
 
@@ -222,12 +224,17 @@ fn inspect(root: &Path, dir: &Path, (shown, config): (&str, &Config), report: &m
 }
 
 fn check(root: &Path, dir: &Path, config: &Config) -> Result<Vec<Finding>, Vec<Finding>> {
-    let sources = module::sources(root, dir)?;
-    if sources.is_empty() {
+    let (sources, files, modules) = (Pool::default(), Pool::default(), Pool::default());
+    let store = Store {
+        sources: &sources,
+        files: &files,
+        modules: &modules,
+    };
+    let module = store.load(root, dir)?;
+    let files = module.files;
+    if files.is_empty() {
         return Ok(Vec::new());
     }
-    let files = module::parse(&sources)?;
-    let module = Module::new(&files);
     let fail = |errors: Vec<Finding>| {
         if errors.is_empty() {
             Ok(())
@@ -235,19 +242,14 @@ fn check(root: &Path, dir: &Path, config: &Config) -> Result<Vec<Finding>, Vec<F
             Err(errors)
         }
     };
-    fail(module.check())?;
-    let annotations = module::annotations(&files)?;
-    let given = module::given(root, dir, config, &module)?;
+    let annotations = module::annotations(files)?;
+    let given = module::given(root, dir, config, module)?;
     let scope = module.scope(&given, root.join(dir), ".".to_owned());
-    let mut calls = Calls {
-        root,
-        follow: config.calls,
-        active: vec![dir.to_path_buf()],
-    };
-    fail(calls.check(&module, &scope))?;
+    let calls = Calls::new(root, config.calls, store, dir);
+    fail(calls.run(module, &scope))?;
     fail(module.check_versions(&scope))?;
     let directory = slashed(dir);
-    let mut findings = rules::run(&module, config, &scope, &directory);
+    let mut findings = rules::run(module, config, &scope, &directory);
     findings.retain(|finding| {
         !config.is_ignorable(finding.rule)
             || !files.iter().zip(&annotations).any(|(file, annotations)| {

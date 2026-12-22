@@ -53,15 +53,33 @@ pub enum ExprKind<'a> {
     Null,
     Template(Template<'a>),
     Variable(&'a str),
-    Access(Box<Expr<'a>>, Step<'a>),
+    Access(Box<Access<'a>>),
     Call(Call<'a>),
     Tuple(Vec<Expr<'a>>),
     Object(Vec<(Expr<'a>, Expr<'a>)>),
     For(Box<For<'a>>),
     Conditional(Box<[Expr<'a>; 3]>),
-    Binary(Operator, Box<[Expr<'a>; 2]>),
+    Binary(Box<Binary<'a>>),
     Unary(Operator, Box<Expr<'a>>),
     Paren(Box<Expr<'a>>),
+}
+
+#[derive(Debug, Clone)]
+pub struct Access<'a> {
+    pub base: Expr<'a>,
+    pub steps: Vec<Link<'a>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Link<'a> {
+    pub step: Step<'a>,
+    pub end: usize,
+}
+
+#[derive(Debug, Clone)]
+pub struct Binary<'a> {
+    pub first: Expr<'a>,
+    pub rest: Vec<(Operator, Expr<'a>)>,
 }
 
 #[derive(Debug, Clone)]

@@ -1,19 +1,27 @@
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use super::expression::{Traversal, free, start};
 use super::functions::{self, Failure};
 use super::module::repeat;
 use super::types::{self, Problems};
-use super::value::{Type, Value, convert, type_of, unify};
-use crate::hcl::ast::{Attribute, Call, Expr, ExprKind, For, Operator, Part, Step, Template};
+use super::value::{MAX_WEIGHT, Type, Value, convert, type_of, unify};
+use crate::hcl::ast::{
+    Access, Attribute, Binary, Call, Expr, ExprKind, For, Link, Operator, Part, Step, Template,
+};
 use crate::hcl::label::decode;
+use crate::limit;
 use crate::text::Span;
 
-const MAX_NODES: usize = 10_000;
 const MAX_TEXT: usize = 65_536;
 const MAX_STEPS: usize = 1_000;
 const MAX_CHAIN: usize = 64;
+const MAX_DEPTH: usize = 256;
+const MAX_FUEL: usize = 1_000_000;
+const MAX_PROBLEMS: usize = 10_000;
+const MAX_HELD: usize = 64 * MAX_WEIGHT;
 
 pub(super) const UNKNOWN: Value = Value::Unknown(Type::Any);
 
@@ -25,6 +33,28 @@ pub(super) struct Scope<'m, 'a> {
     pub(super) wrong: HashMap<String, (usize, Span)>,
     pub(super) locals: HashMap<&'a str, (usize, &'m Expr<'a>)>,
     pub(super) calls: Vec<(usize, &'m Attribute<'a>)>,
+    known: RefCell<HashMap<&'a str, Value>>,
+    clean: RefCell<HashSet<usize>>,
+    held: Cell<usize>,
+}
+
+impl Scope<'_, '_> {
+    pub(super) fn new(base: PathBuf, module: String) -> Self {
+        Self {
+            base,
+            module,
+            ..Self::default()
+        }
+    }
+
+    fn hold(&self, value: Value) -> Value {
+        let held = self.held.get() + value.weight().unwrap_or(MAX_WEIGHT);
+        if held > MAX_HELD {
+            return UNKNOWN;
+        }
+        self.held.set(held);
+        value
+    }
 }
 
 #[derive(Debug)]
@@ -34,7 +64,11 @@ pub(super) struct Problem {
     pub(super) message: String,
 }
 
-type Steps<'e, 'a> = [(&'e Step<'a>, Span)];
+struct Operand {
+    before: usize,
+    span: Span,
+    value: Value,
+}
 
 pub(super) struct Evaluator<'m, 'a> {
     scope: Option<&'m Scope<'m, 'a>>,
@@ -42,6 +76,9 @@ pub(super) struct Evaluator<'m, 'a> {
     cache: HashMap<&'a str, Option<Value>>,
     active: Vec<&'a str>,
     called: bool,
+    depth: usize,
+    fuel: usize,
+    cut: bool,
     pub(super) inputs: HashSet<String>,
     bound: Vec<(&'a str, Value)>,
     pub(super) each: Option<(Value, Value)>,
@@ -63,20 +100,21 @@ pub(super) fn constant(expr: &Expr<'_>) -> Result<Value, Problems> {
     }
 }
 
-fn size(value: &Value) -> usize {
-    match value {
-        Value::Text(text) if text.len() > MAX_TEXT => MAX_NODES,
-        Value::List(items) => 1 + items.iter().map(size).sum::<usize>(),
-        Value::Object(items) => 1 + items.values().map(size).sum::<usize>(),
-        _ => 1,
+fn bounded(value: Value) -> Value {
+    if value.weight().is_some() {
+        value
+    } else {
+        UNKNOWN
     }
 }
 
-fn bounded(value: Value) -> Value {
-    if size(&value) >= MAX_NODES {
-        UNKNOWN
-    } else {
-        value
+#[derive(Debug, Default)]
+struct Load(usize);
+
+impl Load {
+    fn add(&mut self, value: &Value) -> bool {
+        self.0 += value.weight().unwrap_or(MAX_WEIGHT);
+        self.0 < MAX_WEIGHT
     }
 }
 
@@ -94,10 +132,10 @@ fn member(value: &Value, name: &str) -> Option<Value> {
 
 fn at<'v, T>(items: &'v [T], index: &Value) -> Option<&'v T> {
     let wanted = index.number()?;
-    (0_u32..)
-        .zip(items)
-        .find(|(at, _)| (f64::from(*at) - wanted).abs() < f64::EPSILON)
-        .map(|(_, item)| item)
+    let at = wanted.round();
+    let near = (at - wanted).abs() < f64::EPSILON;
+    let at = format!("{:.0}", at.abs()).parse::<usize>().ok()?;
+    items.get(at).filter(|_| near && (at == 0 || wanted > 0.0))
 }
 
 fn index(value: &Value, index: &Value) -> Option<Value> {
@@ -130,11 +168,11 @@ fn elements(value: Value) -> Option<Vec<(Value, Value)>> {
         Value::List(items) => Some(
             (0_u32..)
                 .map(|index| Value::Number(f64::from(index)))
-                .zip(items)
+                .zip(Rc::unwrap_or_clone(items))
                 .collect(),
         ),
         Value::Object(items) => Some(
-            items
+            Rc::unwrap_or_clone(items)
                 .into_iter()
                 .map(|(key, value)| (Value::Text(key), value))
                 .collect(),
@@ -155,6 +193,9 @@ impl<'m, 'a> Evaluator<'m, 'a> {
             cache: HashMap::new(),
             active: Vec::new(),
             called: false,
+            depth: 0,
+            fuel: MAX_FUEL,
+            cut: false,
             inputs: HashSet::new(),
             bound: Vec::new(),
             each: None,
@@ -188,7 +229,22 @@ impl<'m, 'a> Evaluator<'m, 'a> {
         value
     }
 
+    fn stop(&mut self) -> Value {
+        self.cut = true;
+        self.fuel = 0;
+        UNKNOWN
+    }
+
+    fn burn(&mut self, value: &Value) -> bool {
+        let cost = value.weight().unwrap_or(MAX_WEIGHT) >> 9;
+        self.fuel = self.fuel.saturating_sub(cost);
+        self.fuel > 0
+    }
+
     fn fail(&mut self, span: Span, message: impl Into<String>) -> Value {
+        if self.problems.len() >= MAX_PROBLEMS {
+            _ = self.stop();
+        }
         self.problems.push(Problem {
             file: self.file,
             span,
@@ -259,12 +315,26 @@ impl<'m, 'a> Evaluator<'m, 'a> {
         let outer = self.file;
         let active = std::mem::take(&mut self.active);
         let before = self.problems.len();
-        for (file, attribute) in &scope.calls {
+        for (index, (file, attribute)) in scope.calls.iter().enumerate() {
+            if scope.clean.borrow().contains(&index) {
+                continue;
+            }
+            if limit::step() {
+                break;
+            }
+            let outer = std::mem::take(&mut self.cut);
+            let before = self.problems.len();
             if matches!(attribute.name.text, "count" | "for_each") {
                 _ = repeat(*file, attribute, self);
             } else if self.inputs.contains(attribute.name.text) {
                 _ = self.resolve(*file, &attribute.value);
+            } else {
+                continue;
             }
+            if self.problems.len() == before && !self.cut {
+                _ = scope.clean.borrow_mut().insert(index);
+            }
+            self.cut |= outer;
         }
         self.file = outer;
         self.active = active;
@@ -275,25 +345,52 @@ impl<'m, 'a> Evaluator<'m, 'a> {
         if let Some(value) = self.cache.get(name) {
             return value.clone();
         }
+        if let Some(value) = scope.known.borrow().get(name) {
+            return Some(value.clone());
+        }
         let (file, expr) = scope.locals.get(name)?;
         if self.active.contains(&name) {
             return None;
         }
-        if self.active.len() >= MAX_CHAIN {
+        if self.active.len() >= MAX_CHAIN || self.depth >= MAX_DEPTH {
+            self.cut = true;
             return Some(UNKNOWN);
         }
         let outer = self.file;
         let bound = std::mem::take(&mut self.bound);
+        let cut = std::mem::take(&mut self.cut);
+        let before = self.problems.len();
         self.active.push(name);
-        let value = self.eval_in(*file, expr).map(bounded);
+        let value = self.eval_in(*file, expr);
+        let value = value.map(|value| scope.hold(bounded(value)));
         _ = self.active.pop();
         self.bound = bound;
         self.file = outer;
-        _ = self.cache.insert(name, value.clone());
+        match &value {
+            Some(value) if self.problems.len() == before && !self.cut => {
+                _ = scope.known.borrow_mut().insert(name, value.clone());
+            }
+            _ => _ = self.cache.insert(name, value.clone()),
+        }
+        self.cut |= cut;
         value
     }
 
     pub(super) fn eval(&mut self, expr: &Expr<'a>) -> Value {
+        if self.depth == 0 {
+            self.fuel = MAX_FUEL;
+        }
+        if self.fuel == 0 || self.depth >= MAX_DEPTH || limit::step() {
+            return self.stop();
+        }
+        self.fuel -= 1;
+        self.depth += 1;
+        let value = self.kind(expr);
+        self.depth -= 1;
+        value
+    }
+
+    fn kind(&mut self, expr: &Expr<'a>) -> Value {
         match &expr.kind {
             ExprKind::Number(text) => text.parse().map_or(UNKNOWN, Value::Number),
             ExprKind::Bool(value) => Value::Bool(*value),
@@ -301,15 +398,13 @@ impl<'m, 'a> Evaluator<'m, 'a> {
             ExprKind::Paren(inner) => self.eval(inner),
             ExprKind::Template(template) => self.template(template),
             ExprKind::Variable(name) => self.variable(name, expr.span),
-            ExprKind::Access(..) => self.access(expr),
+            ExprKind::Access(access) => self.access(access),
             ExprKind::Call(call) => self.call(expr.span, call),
-            ExprKind::Tuple(items) => bounded(Value::List(
-                items.iter().map(|item| self.eval(item)).collect(),
-            )),
+            ExprKind::Tuple(items) => self.tuple(items),
             ExprKind::Object(items) => self.object(items),
             ExprKind::For(for_expr) => self.for_expression(for_expr),
             ExprKind::Conditional(parts) => self.conditional(parts),
-            ExprKind::Binary(operator, parts) => self.binary(expr.span, *operator, parts),
+            ExprKind::Binary(chain) => self.chain(chain),
             ExprKind::Unary(operator, inner) => self.unary(expr.span, *operator, inner),
         }
     }
@@ -323,14 +418,34 @@ impl<'m, 'a> Evaluator<'m, 'a> {
         }
     }
 
+    fn tuple(&mut self, items: &[Expr<'a>]) -> Value {
+        let mut load = Load::default();
+        let mut output = Vec::new();
+        for item in items {
+            let value = self.eval(item);
+            if load.add(&value) {
+                output.push(value);
+            }
+        }
+        if output.len() == items.len() {
+            bounded(Value::list(output))
+        } else {
+            UNKNOWN
+        }
+    }
+
     fn object(&mut self, items: &[(Expr<'a>, Expr<'a>)]) -> Value {
+        let mut load = Load::default();
         let mut known = true;
         let mut output = BTreeMap::new();
         for (key, value) in items {
             let name = self.key(key);
             let content = self.eval(value);
             if let Some(name) = name.text() {
-                _ = output.insert(name, content);
+                known &= load.add(&content);
+                if known {
+                    _ = output.insert(name, content);
+                }
                 continue;
             }
             known = false;
@@ -341,7 +456,7 @@ impl<'m, 'a> Evaluator<'m, 'a> {
             }
         }
         if known {
-            bounded(Value::Object(output))
+            bounded(Value::object(output))
         } else {
             UNKNOWN
         }
@@ -358,6 +473,9 @@ impl<'m, 'a> Evaluator<'m, 'a> {
     fn parts(&mut self, parts: &[Part<'a>], raw: bool) -> Option<String> {
         let mut output = Some(String::new());
         for part in parts {
+            if let Part::Literal(name) = part {
+                self.fuel = self.fuel.saturating_sub(name.text.len() >> 9);
+            }
             let text = match part {
                 Part::Literal(name) if raw => Some(literal(name.text)),
                 Part::Literal(name) => Some(decode(name.text)),
@@ -379,16 +497,16 @@ impl<'m, 'a> Evaluator<'m, 'a> {
                 } => {
                     let names = (key.map(|name| name.text), value.text);
                     self.collection(collection).and_then(|items| {
-                        self.each_item(names, items, |evaluator| evaluator.parts(body, raw))
-                            .into_iter()
-                            .collect()
+                        let mut output = Some(String::new());
+                        self.each_item(names, items, |evaluator| {
+                            let text = evaluator.parts(body, raw);
+                            join(&mut output, text);
+                        });
+                        output
                     })
                 }
             };
-            output = output
-                .zip(text)
-                .map(|(output, text)| output + &text)
-                .filter(|text| text.len() <= MAX_TEXT);
+            join(&mut output, text);
         }
         output
     }
@@ -427,6 +545,7 @@ impl<'m, 'a> Evaluator<'m, 'a> {
         if is_open(&value) {
             return None;
         }
+        _ = self.burn(&value);
         let items = elements(value);
         if items.is_none() {
             self.reject(expr.span, "`for` needs a list, a set, a map or an object");
@@ -434,23 +553,19 @@ impl<'m, 'a> Evaluator<'m, 'a> {
         items.filter(|items| items.len() <= MAX_STEPS)
     }
 
-    fn each_item<T>(
+    fn each_item(
         &mut self,
         (key_name, value_name): (Option<&'a str>, &'a str),
         items: Vec<(Value, Value)>,
-        mut run: impl FnMut(&mut Self) -> T,
-    ) -> Vec<T> {
+        mut run: impl FnMut(&mut Self),
+    ) {
         let outer = self.bound.len();
-        items
-            .into_iter()
-            .map(|(key, value)| {
-                self.bound.extend(key_name.map(|name| (name, key)));
-                self.bound.push((value_name, value));
-                let output = run(self);
-                self.bound.truncate(outer);
-                output
-            })
-            .collect()
+        for (key, value) in items {
+            self.bound.extend(key_name.map(|name| (name, key)));
+            self.bound.push((value_name, value));
+            run(self);
+            self.bound.truncate(outer);
+        }
     }
 
     fn variable(&mut self, name: &'a str, span: Span) -> Value {
@@ -466,34 +581,33 @@ impl<'m, 'a> Evaluator<'m, 'a> {
         )
     }
 
-    fn access(&mut self, expr: &Expr<'a>) -> Value {
-        let mut steps = Vec::new();
-        let mut head = expr;
-        let mut named = None;
-        while let ExprKind::Access(base, step) = &head.kind {
-            if let (ExprKind::Variable(root), Step::Attribute(name)) = (&base.kind, step)
-                && self.scope.is_some()
-                && !self.bound.iter().any(|(bound, _)| bound == root)
-            {
-                named = Some((*root, name.text));
-                break;
-            }
-            steps.push((step, Span::new(base.span.end, head.span.end)));
-            head = base;
+    fn access(&mut self, access: &Access<'a>) -> Value {
+        let mut end = access.base.span.end;
+        let mut steps = &access.steps[..];
+        if let (ExprKind::Variable(root), Some((link, rest))) =
+            (&access.base.kind, steps.split_first())
+            && let Step::Attribute(name) = &link.step
+            && self.scope.is_some()
+            && !self.bound.iter().any(|(bound, _)| bound == root)
+        {
+            end = link.end;
+            steps = rest;
+            let value = self.reference(root, name.text);
+            return self.apply(value, end, steps);
         }
-        steps.reverse();
-        let value = match named {
-            Some((root, name)) => self.reference(root, name),
-            None => self.eval(head),
-        };
-        self.apply(value, &steps)
+        let value = self.eval(&access.base);
+        self.apply(value, end, steps)
     }
 
-    fn apply(&mut self, mut value: Value, steps: &Steps<'_, 'a>) -> Value {
+    fn apply(&mut self, mut value: Value, mut end: usize, steps: &[Link<'a>]) -> Value {
         let mut rest = steps;
-        while let Some(((step, span), next)) = rest.split_first() {
+        while let Some((link, next)) = rest.split_first() {
+            if limit::step() {
+                return self.stop();
+            }
             rest = next;
-            let found = match step {
+            let span = Span::new(std::mem::replace(&mut end, link.end), link.end);
+            let found = match &link.step {
                 Step::Attribute(name) => member(&value, name.text),
                 Step::LegacyIndex(name) => {
                     let wanted = name.text.parse().map_or(UNKNOWN, Value::Number);
@@ -508,42 +622,66 @@ impl<'m, 'a> Evaluator<'m, 'a> {
                     }
                     index(&value, &wanted)
                 }
-                Step::FullSplat => return self.splat(value, rest),
+                Step::FullSplat => return self.splat(value, end, rest),
                 Step::AttributeSplat => {
                     let inner = rest
                         .iter()
-                        .take_while(|(step, _)| {
-                            matches!(step, Step::Attribute(_) | Step::LegacyIndex(_))
+                        .take_while(|link| {
+                            matches!(link.step, Step::Attribute(_) | Step::LegacyIndex(_))
                         })
                         .count();
                     let (inner, outer) = rest.split_at_checked(inner).unwrap_or((rest, &[]));
-                    let value = self.splat(value, inner);
-                    return self.apply(value, outer);
+                    value = self.splat(value, end, inner);
+                    end = inner.last().map_or(end, |link| link.end);
+                    rest = outer;
+                    continue;
                 }
             };
             value = found
-                .unwrap_or_else(|| self.fail(*span, "this value has no such attribute or index"));
+                .unwrap_or_else(|| self.fail(span, "this value has no such attribute or index"));
         }
         value
     }
 
-    fn splat(&mut self, value: Value, steps: &Steps<'_, 'a>) -> Value {
+    fn splat(&mut self, value: Value, end: usize, steps: &[Link<'a>]) -> Value {
+        if !self.burn(&value) || self.depth >= MAX_DEPTH {
+            return self.stop();
+        }
+        self.depth += 1;
+        let value = self.each_step(value, end, steps);
+        self.depth -= 1;
+        value
+    }
+
+    fn each_step(&mut self, value: Value, end: usize, steps: &[Link<'a>]) -> Value {
         match value {
-            Value::Null => Value::List(Vec::new()),
+            Value::Null => Value::list(Vec::new()),
             Value::List(items) => {
-                let items = items.into_iter().map(|item| self.apply(item, steps));
-                bounded(Value::List(items.collect()))
+                let mut load = Load::default();
+                let count = items.len();
+                let mut output = Vec::new();
+                for item in Rc::unwrap_or_clone(items) {
+                    let item = self.apply(item, end, steps);
+                    if load.add(&item) {
+                        output.push(item);
+                    }
+                }
+                if output.len() == count {
+                    bounded(Value::list(output))
+                } else {
+                    UNKNOWN
+                }
             }
             Value::Unknown(Type::List(inner) | Type::Set(inner)) => {
-                _ = self.apply(Value::Unknown(*inner), steps);
+                _ = self.apply(Value::Unknown(*inner), end, steps);
                 Value::Unknown(Type::List(Box::new(Type::Any)))
             }
             Value::Unknown(Type::Any) => UNKNOWN,
             value @ Value::Unknown(_) => {
-                _ = self.apply(value, steps);
+                _ = self.apply(value, end, steps);
                 UNKNOWN
             }
-            value => Value::List(vec![self.apply(value, steps)]),
+            value => bounded(Value::list(vec![self.apply(value, end, steps)])),
         }
     }
 
@@ -615,16 +753,20 @@ impl<'m, 'a> Evaluator<'m, 'a> {
             }
         }
         let before = self.problems.len();
+        let mut load = Load::default();
         let mut values = Vec::new();
         let last = call.arguments.len().saturating_sub(1);
         for (at, argument) in call.arguments.iter().enumerate() {
             let value = self.eval(argument);
+            _ = self.burn(&value);
+            let value = if load.add(&value) { value } else { UNKNOWN };
             if !call.expanded || at < last {
                 values.push((start(argument), value));
                 continue;
             }
             match value {
                 Value::List(items) => {
+                    let items = Rc::unwrap_or_clone(items);
                     values.extend(items.into_iter().map(|item| (start(argument), item)));
                 }
                 value if is_open(&value) => return Value::Unknown(signature.output()),
@@ -694,54 +836,56 @@ impl<'m, 'a> Evaluator<'m, 'a> {
             for_expr.key_name.map(|name| name.text),
             for_expr.value_name.text,
         );
-        let results = self.each_item(names, items, |evaluator| {
+        let mut known = !for_expr.grouped;
+        let mut load = Load::default();
+        let mut list = Vec::new();
+        let mut object = BTreeMap::new();
+        let mut late = Vec::new();
+        self.each_item(names, items, |evaluator| {
             let keep = match &for_expr.condition {
                 Some(condition) => evaluator.filter(condition),
                 None => Some(true),
             };
             if keep == Some(false) {
-                return Some(None);
+                return;
             }
             let name = for_expr.key.as_ref().map(|key| evaluator.eval(key));
             let value = evaluator.eval(&for_expr.value);
-            keep.map(|_| Some((name, value)))
-        });
-        let mut known = !for_expr.grouped;
-        let mut list = Vec::new();
-        let mut object = BTreeMap::new();
-        for result in results {
-            let Some(result) = result else {
+            if keep.is_none() {
                 known = false;
-                continue;
-            };
-            let Some((name, value)) = result else {
-                continue;
-            };
+                return;
+            }
+            let fits = load.add(&value);
+            known &= fits;
+            let value = if fits { value } else { Value::Null };
             let (Some(name), Some(key)) = (name, &for_expr.key) else {
-                list.push(value);
-                continue;
+                list.extend(fits.then_some(value));
+                return;
             };
             let text = name.text();
             if text.is_none() && !matches!(name, Value::Unknown(_)) {
-                self.reject(key.span, "this value cannot be a key");
+                late.push((key.span, "this value cannot be a key"));
             }
             known &= text.is_some();
             if let Some(text) = text
                 && object.insert(text, value).is_some()
                 && !for_expr.grouped
             {
-                self.reject(
+                late.push((
                     key.span,
                     "two items have the same key: group them with `...`",
-                );
+                ));
             }
+        });
+        for (span, message) in late {
+            self.reject(span, message);
         }
         if !known {
             UNKNOWN
         } else if for_expr.object {
-            bounded(Value::Object(object))
+            bounded(Value::object(object))
         } else {
-            bounded(Value::List(list))
+            bounded(Value::list(list))
         }
     }
 
@@ -754,6 +898,9 @@ impl<'m, 'a> Evaluator<'m, 'a> {
     fn conditional(&mut self, [condition, then, otherwise]: &[Expr<'a>; 3]) -> Value {
         let (left, left_problems) = self.apart(then);
         let (right, right_problems) = self.apart(otherwise);
+        if !self.burn(&left) || !self.burn(&right) {
+            return self.stop();
+        }
         let kind = match (&left, &right) {
             (Value::Null, other) | (other, Value::Null) => Some(type_of(other)),
             _ => unify(&type_of(&left), &type_of(&right)),
@@ -779,23 +926,45 @@ impl<'m, 'a> Evaluator<'m, 'a> {
 
     fn operand<T>(
         &mut self,
-        expr: &Expr<'a>,
+        span: Span,
         value: &Value,
         read: impl Fn(&Value) -> Option<T>,
         wanted: &Type,
     ) -> Option<T> {
         if convert(value, wanted).is_err() {
-            self.reject(expr.span, "this operator cannot use this value");
+            self.reject(span, "this operator cannot use this value");
         }
         read(value)
     }
 
-    fn logic(&mut self, span: Span, and: bool, [left, right]: &[Expr<'a>; 2]) -> Value {
-        let (left_value, left_problems) = self.apart(left);
+    fn chain(&mut self, chain: &Binary<'a>) -> Value {
+        let before = self.problems.len();
+        let mut span = chain.first.span;
+        let mut value = self.eval(&chain.first);
+        for (operator, right) in &chain.rest {
+            let left = Operand {
+                before,
+                span,
+                value,
+            };
+            span = span.to(right.span);
+            value = match operator {
+                Operator::And | Operator::Or => {
+                    self.logic(span, *operator == Operator::And, left, right)
+                }
+                operator => self.binary(span, *operator, left, right),
+            };
+        }
+        value
+    }
+
+    fn logic(&mut self, span: Span, and: bool, left: Operand, right: &Expr<'a>) -> Value {
+        let left_problems = self.problems.split_off(left.before);
+        let left_value = left.value;
         let (right_value, right_problems) = self.apart(right);
         let before = self.problems.len();
-        let first = self.operand(left, &left_value, Value::bool, &Type::Bool);
-        let second = self.operand(right, &right_value, Value::bool, &Type::Bool);
+        let first = self.operand(left.span, &left_value, Value::bool, &Type::Bool);
+        let second = self.operand(right.span, &right_value, Value::bool, &Type::Bool);
         let wrong = self.problems.len() > before;
         if !wrong && (first == Some(!and) || second == Some(!and)) {
             return Value::Bool(!and);
@@ -814,13 +983,10 @@ impl<'m, 'a> Evaluator<'m, 'a> {
         }
     }
 
-    fn binary(&mut self, span: Span, operator: Operator, parts: &[Expr<'a>; 2]) -> Value {
-        if matches!(operator, Operator::And | Operator::Or) {
-            return self.logic(span, operator == Operator::And, parts);
-        }
-        let [left, right] = parts;
-        let before = self.problems.len();
-        let (first, second) = (self.eval(left), self.eval(right));
+    fn binary(&mut self, span: Span, operator: Operator, left: Operand, right: &Expr<'a>) -> Value {
+        let before = left.before;
+        let first = left.value;
+        let second = self.eval(right);
         let kind = match operator {
             Operator::Add
             | Operator::Subtract
@@ -830,14 +996,15 @@ impl<'m, 'a> Evaluator<'m, 'a> {
             _ => Type::Bool,
         };
         if matches!(operator, Operator::Equal | Operator::NotEqual) {
+            _ = self.burn(&first);
             if self.problems.len() > before || !first.is_known() || !second.is_known() {
                 return Value::Unknown(kind);
             }
             return Value::Bool((first == second) == (operator == Operator::Equal));
         }
         let numbers = self
-            .operand(left, &first, Value::number, &Type::Number)
-            .zip(self.operand(right, &second, Value::number, &Type::Number));
+            .operand(left.span, &first, Value::number, &Type::Number)
+            .zip(self.operand(right.span, &second, Value::number, &Type::Number));
         if self.problems.len() == before && (first == Value::Null || second == Value::Null) {
             return self.fail(span, "this operator cannot use `null`");
         }
@@ -864,11 +1031,24 @@ impl<'m, 'a> Evaluator<'m, 'a> {
             return self.fail(span, "this operator cannot use `null`");
         }
         if operator == Operator::Not {
-            self.operand(inner, &value, Value::bool, &Type::Bool)
+            self.operand(inner.span, &value, Value::bool, &Type::Bool)
                 .map_or(Value::Unknown(Type::Bool), |value| Value::Bool(!value))
         } else {
-            self.operand(inner, &value, Value::number, &Type::Number)
+            self.operand(inner.span, &value, Value::number, &Type::Number)
                 .map_or(Value::Unknown(Type::Number), |value| Value::Number(-value))
+        }
+    }
+}
+
+fn join(output: &mut Option<String>, text: Option<String>) {
+    let Some(text) = text else {
+        *output = None;
+        return;
+    };
+    if let Some(known) = output {
+        known.push_str(&text);
+        if known.len() > MAX_TEXT {
+            *output = None;
         }
     }
 }

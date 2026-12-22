@@ -1,13 +1,20 @@
 use std::collections::{BTreeMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
-use regex::Regex;
+use regex::{Regex, RegexBuilder};
 
 use super::eval::Scope;
 use super::expression::free_parts;
-use super::value::{Type, Value, convert};
+use super::value::{Set, Type, Value, convert, unique};
 use crate::hcl::{lexer, parser};
+use crate::limit;
 use crate::text::Span;
+
+const MAX_PATTERN: usize = 1 << 21;
+const MAX_SEARCH: usize = 1 << 26;
+const MAX_FILE: u64 = 1 << 24;
+const MAX_OUTPUT: usize = 1 << 22;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Failure {
@@ -205,7 +212,7 @@ macro_rules! text {
 
 macro_rules! list {
     ($items:expr $(,)?) => {
-        Ok(Some(Value::List($items.collect())))
+        Ok(Some(Value::list($items.collect())))
     };
 }
 
@@ -234,13 +241,13 @@ fn unopened(scope: &Scope<'_, '_>, name: &str) -> Option<String> {
     if path.is_dir() {
         return Some(format!("`{name}` is a directory, not a file"));
     }
-    std::fs::read(path)
+    content(&path)
         .is_err()
         .then(|| format!("the file `{name}` cannot be read"))
 }
 
 fn untemplated(scope: &Scope<'_, '_>, name: &str, variables: Option<&Value>) -> Option<String> {
-    let content = std::fs::read_to_string(path(scope, name)?).ok()?;
+    let content = content(&path(scope, name)?).ok()??;
     let parts = lexer::lex_template(&content, Span::new(0, content.len()))
         .and_then(|tokens| parser::parse_template(&content, &tokens));
     let parts = match parts {
@@ -353,13 +360,44 @@ pub(super) fn call(scope: &Scope<'_, '_>, name: &str, arguments: &[Value]) -> Ou
 fn none(name: &str) -> Outcome {
     match name {
         "plantimestamp" | "timestamp" | "uuid" => Ok(None),
-        "merge" => Ok(Some(Value::Object(BTreeMap::new()))),
+        "merge" => Ok(Some(Value::object(BTreeMap::new()))),
         _ => Err(Failure::Whole),
     }
 }
 
 fn path(scope: &Scope<'_, '_>, name: &str) -> Option<PathBuf> {
     (!name.starts_with('~')).then(|| scope.base.join(name))
+}
+
+fn content(path: &Path) -> std::io::Result<Option<String>> {
+    let data = std::fs::metadata(path)?;
+    if (!data.is_file() && !data.is_dir()) || data.len() > MAX_FILE {
+        return Ok(None);
+    }
+    std::fs::read(path).map(|bytes| String::from_utf8(bytes).ok())
+}
+
+fn regex(pattern: &str) -> Option<Regex> {
+    RegexBuilder::new(pattern)
+        .size_limit(MAX_PATTERN)
+        .dfa_size_limit(MAX_PATTERN)
+        .build()
+        .ok()
+}
+
+fn regexall(pattern: &str, text: &str) -> Option<Value> {
+    let regex = regex(pattern)?;
+    let mut searched = 0;
+    let mut output = Vec::new();
+    for found in regex.captures_iter(text) {
+        let start = found.get(0).map_or(0, |whole| whole.start());
+        searched += text.len() - start;
+        if searched > MAX_SEARCH || limit::look() {
+            return None;
+        }
+        output.push(captured(&regex, &found));
+    }
+    Some(Value::list(output))
 }
 
 fn string(scope: &Scope<'_, '_>, name: &str, value: &str) -> Outcome {
@@ -369,12 +407,14 @@ fn string(scope: &Scope<'_, '_>, name: &str, value: &str) -> Outcome {
         "trimspace" => text!(value.trim()),
         "chomp" => text!(value.trim_end_matches(['\r', '\n'])),
         "strrev" => text!(value.chars().rev().collect::<String>()),
-        "jsondecode" => serde_json::from_str(value)
-            .map(|value| Some(decoded(value)))
-            .map_err(|_| Failure::Whole),
-        "file" => match path(scope, value).map(std::fs::read) {
+        "jsondecode" => match serde_json::from_str(value) {
+            Ok(value) => Ok(Some(decoded(value))),
+            Err(error) if error.to_string().starts_with("recursion limit") => Ok(None),
+            Err(_) => Err(Failure::Whole),
+        },
+        "file" => match path(scope, value).map(|path| content(&path)) {
             None => Ok(None),
-            Some(Ok(bytes)) => Ok(String::from_utf8(bytes).ok().map(Value::Text)),
+            Some(Ok(text)) => Ok(text.map(Value::Text)),
             Some(Err(_)) => Err(Failure::Argument(0)),
         },
         "filebase64" if path(scope, value).is_some_and(|path| !path.exists()) => {
@@ -401,8 +441,8 @@ fn decoded(value: serde_json::Value) -> Value {
             .as_f64()
             .map_or(Value::Unknown(Type::Number), Value::Number),
         serde_json::Value::String(value) => Value::Text(value),
-        serde_json::Value::Array(items) => Value::List(items.into_iter().map(decoded).collect()),
-        serde_json::Value::Object(items) => Value::Object(
+        serde_json::Value::Array(items) => Value::list(items.into_iter().map(decoded).collect()),
+        serde_json::Value::Object(items) => Value::object(
             items
                 .into_iter()
                 .map(|(key, value)| (key, decoded(value)))
@@ -432,16 +472,6 @@ fn flatten(items: &[Value], output: &mut Vec<Value>) {
     }
 }
 
-fn unique(items: &[Value]) -> Vec<Value> {
-    let mut output: Vec<Value> = Vec::new();
-    for item in items {
-        if !output.contains(item) {
-            output.push(item.clone());
-        }
-    }
-    output
-}
-
 fn single(name: &str, value: &Value) -> Outcome {
     let any = || Box::new(Type::Any);
     let number = value.number();
@@ -458,7 +488,7 @@ fn single(name: &str, value: &Value) -> Outcome {
         ("flatten", Value::List(items)) => {
             let mut output = Vec::new();
             flatten(items, &mut output);
-            Ok(Some(Value::List(output)))
+            Ok(Some(Value::list(output)))
         }
         ("length", Value::List(items)) => Ok(count(items.len())),
         ("length", Value::Object(items)) => Ok(count(items.len())),
@@ -467,7 +497,7 @@ fn single(name: &str, value: &Value) -> Outcome {
         ("abs", _) => Ok(number.map(|value| Value::Number(value.abs()))),
         ("ceil", _) => Ok(number.map(|value| Value::Number(value.ceil()))),
         ("floor", _) => Ok(number.map(|value| Value::Number(value.floor()))),
-        ("distinct", Value::List(items)) => Ok(Some(Value::List(unique(items)))),
+        ("distinct", Value::List(items)) => Ok(Some(Value::list(unique(items.iter().cloned())))),
         ("reverse", Value::List(items)) => list!(items.iter().rev().cloned()),
         ("compact", Value::List(items)) => list!(
             items
@@ -512,7 +542,7 @@ fn strings(name: &str, first: &str, second: &str) -> Outcome {
         "endswith" => Ok(Some(Value::Bool(first.ends_with(second)))),
         "strcontains" => Ok(Some(Value::Bool(first.contains(second)))),
         "regex" => {
-            let Ok(regex) = Regex::new(first) else {
+            let Some(regex) = regex(first) else {
                 return Ok(None);
             };
             regex
@@ -520,13 +550,7 @@ fn strings(name: &str, first: &str, second: &str) -> Outcome {
                 .map(|found| Some(captured(&regex, &found)))
                 .ok_or(Failure::Whole)
         }
-        "regexall" => Regex::new(first).map_or(Ok(None), |regex| {
-            list!(
-                regex
-                    .captures_iter(second)
-                    .map(|found| captured(&regex, &found)),
-            )
-        }),
+        "regexall" => Ok(regexall(first, second)),
         "contains" | "merge" | "concat" => Err(Failure::Whole),
         _ => many(
             name,
@@ -549,14 +573,14 @@ fn captured(regex: &Regex, found: &regex::Captures<'_>) -> Value {
     }
     let names: Vec<Option<&str>> = regex.capture_names().skip(1).collect();
     if names.iter().any(Option::is_some) {
-        return Value::Object(
+        return Value::object(
             (1..)
                 .zip(names)
                 .filter_map(|(at, name)| Some((name?.to_owned(), part(at))))
                 .collect(),
         );
     }
-    Value::List((1..regex.captures_len()).map(part).collect())
+    Value::list((1..regex.captures_len()).map(part).collect())
 }
 
 fn template(scope: &Scope<'_, '_>, name: &str, variables: &Value) -> Outcome {
@@ -575,13 +599,10 @@ fn template(scope: &Scope<'_, '_>, name: &str, variables: &Value) -> Outcome {
     if !names.iter().flatten().all(is_name) {
         return Err(Failure::Argument(1));
     }
-    let content = match path(scope, name).map(std::fs::read) {
-        None => return Ok(None),
+    let content = match path(scope, name).map(|path| content(&path)) {
+        None | Some(Ok(None)) => return Ok(None),
         Some(Err(_)) => return Err(Failure::Argument(0)),
-        Some(Ok(bytes)) => String::from_utf8(bytes),
-    };
-    let Ok(content) = content else {
-        return Ok(None);
+        Some(Ok(Some(content))) => content,
     };
     let parts = lexer::lex_template(&content, Span::new(0, content.len()))
         .and_then(|tokens| parser::parse_template(&content, &tokens))
@@ -617,7 +638,7 @@ fn pair(name: &str, first: &Value, second: &Value) -> Outcome {
             Ok(items.get(at % length).cloned())
         }
         ("zipmap", Value::List(names), Value::List(values)) if names.len() == values.len() => {
-            Ok(Some(Value::Object(
+            Ok(Some(Value::object(
                 names
                     .iter()
                     .filter_map(Value::text)
@@ -627,6 +648,7 @@ fn pair(name: &str, first: &Value, second: &Value) -> Outcome {
         }
         ("zipmap" | "contains" | "element", _, _) => Err(Failure::Whole),
         ("setsubtract", Value::List(items), Value::List(removed)) => {
+            let removed: Set = removed.iter().cloned().collect();
             list!(items.iter().filter(|item| !removed.contains(item)).cloned())
         }
         _ => many(name, &[first.clone(), second.clone()]),
@@ -643,7 +665,7 @@ fn many(name: &str, arguments: &[Value]) -> Outcome {
                 };
                 output.extend(items.iter().cloned());
             }
-            Ok(Some(Value::List(output)))
+            Ok(Some(Value::list(output)))
         }
         "setunion" => {
             let mut output = Vec::new();
@@ -653,18 +675,18 @@ fn many(name: &str, arguments: &[Value]) -> Outcome {
                 };
                 output.extend(items.iter().cloned());
             }
-            Ok(Some(Value::List(unique(&output))))
+            Ok(Some(Value::list(unique(output))))
         }
         "merge" => {
             let mut output = BTreeMap::new();
             for argument in arguments {
                 match argument {
-                    Value::Object(items) => output.extend(items.clone()),
+                    Value::Object(items) => output.extend(Rc::unwrap_or_clone(Rc::clone(items))),
                     Value::Null => {}
                     _ => return Err(Failure::Whole),
                 }
             }
-            Ok(Some(Value::Object(output)))
+            Ok(Some(Value::object(output)))
         }
         "coalesce" => arguments
             .iter()
@@ -686,11 +708,16 @@ fn many(name: &str, arguments: &[Value]) -> Outcome {
                 let Value::List(items) = items else {
                     return Ok(None);
                 };
-                for item in items {
+                for item in &**items {
                     parts.push(item.text().ok_or(Failure::Argument(at))?);
                 }
             }
-            text!(parts.join(&separator.text().unwrap_or_default()))
+            let separator = separator.text().unwrap_or_default();
+            let length: usize = parts.iter().map(|part| part.len() + separator.len()).sum();
+            if length > MAX_OUTPUT {
+                return Ok(None);
+            }
+            text!(parts.join(&separator))
         }
         "replace" => {
             let texts: Vec<String> = arguments.iter().filter_map(Value::text).collect();
@@ -698,6 +725,10 @@ fn many(name: &str, arguments: &[Value]) -> Outcome {
                 return Ok(None);
             };
             if from.len() > 1 && from.starts_with('/') && from.ends_with('/') {
+                return Ok(None);
+            }
+            let count = value.matches(from.as_str()).count();
+            if value.len() + count * to.len() > MAX_OUTPUT {
                 return Ok(None);
             }
             text!(value.replace(from.as_str(), to))
@@ -743,7 +774,7 @@ fn slice(arguments: &[Value]) -> Outcome {
     if to > items.len() {
         return Err(Failure::Argument(2));
     }
-    Ok(items.get(from..to).map(|items| Value::List(items.to_vec())))
+    Ok(items.get(from..to).map(|items| Value::list(items.to_vec())))
 }
 
 fn format(arguments: &[Value]) -> Option<Value> {

@@ -10,7 +10,7 @@ use crate::tflint::source::Source;
 fn each<'a>(
     report: &mut Report<'_, '_, 'a>,
     json: bool,
-    mut check: impl FnMut(&Expr<'a>, &Source) -> Option<Span>,
+    mut check: impl FnMut(&Expr<'a>, &Source, &mut dyn FnMut(Span)),
     message: &str,
 ) {
     let mut found = Vec::new();
@@ -22,7 +22,7 @@ fn each<'a>(
             continue;
         }
         walk(value, &mut |expr| {
-            found.extend(check(expr, file.source).map(|span| (index, span)));
+            check(expr, file.source, &mut |span| found.push((index, span)));
         });
     }
     for (index, span) in found {
@@ -30,33 +30,32 @@ fn each<'a>(
     }
 }
 
-fn splat(expr: &Expr<'_>) -> bool {
-    match &expr.kind {
-        ExprKind::Access(_, Step::AttributeSplat) => true,
-        ExprKind::Access(base, _) => splat(base),
-        _ => false,
-    }
-}
-
 pub(super) fn index(report: &mut Report<'_, '_, '_>) {
-    let check = |expr: &Expr<'_>, source: &Source| {
-        let base = match &expr.kind {
-            ExprKind::Access(base, Step::LegacyIndex(_)) if !source.is_json() || !splat(base) => {
-                base
+    let check = |expr: &Expr<'_>, source: &Source, add: &mut dyn FnMut(Span)| {
+        let ExprKind::Access(access) = &expr.kind else {
+            return;
+        };
+        let json = source.is_json();
+        let text = if json { &source.shadow } else { &source.text };
+        let mut splat = false;
+        let mut end = access.base.span.end;
+        for link in &access.steps {
+            let from = std::mem::replace(&mut end, link.end);
+            let wanted = match link.step {
+                Step::LegacyIndex(_) => !json || !splat,
+                Step::AttributeSplat => {
+                    splat = true;
+                    !json
+                }
+                _ => false,
+            };
+            let dot = text.get(from..link.end).and_then(|text| text.rfind('.'));
+            if let (true, Some(dot)) = (wanted, dot)
+                && source.text.as_bytes().get(from + dot) == Some(&b'.')
+            {
+                add(Span::new(from + dot, link.end));
             }
-            ExprKind::Access(base, Step::AttributeSplat) if !source.is_json() => base,
-            _ => return None,
-        };
-        let text = if source.is_json() {
-            &source.shadow
-        } else {
-            &source.text
-        };
-        let between = text.get(base.span.end..expr.span.end)?;
-        let dot = between.rfind('.')?;
-        let start = base.span.end + dot;
-        let raw = source.text.as_bytes().get(start) == Some(&b'.');
-        raw.then(|| Span::new(start, expr.span.end))
+        }
     };
     each(
         report,
@@ -67,13 +66,13 @@ pub(super) fn index(report: &mut Report<'_, '_, '_>) {
 }
 
 pub(super) fn interpolation(report: &mut Report<'_, '_, '_>) {
-    let check = |expr: &Expr<'_>, _: &Source| match &expr.kind {
-        ExprKind::Template(template)
-            if !template.heredoc && matches!(template.parts[..], [Part::Interpolation(_)]) =>
+    let check = |expr: &Expr<'_>, _: &Source, add: &mut dyn FnMut(Span)| {
+        if let ExprKind::Template(template) = &expr.kind
+            && !template.heredoc
+            && matches!(template.parts[..], [Part::Interpolation(_)])
         {
-            Some(expr.span)
+            add(expr.span);
         }
-        _ => None,
     };
     each(
         report,
@@ -84,11 +83,13 @@ pub(super) fn interpolation(report: &mut Report<'_, '_, '_>) {
 }
 
 pub(super) fn lookup(report: &mut Report<'_, '_, '_>) {
-    let check = |expr: &Expr<'_>, _: &Source| match &expr.kind {
-        ExprKind::Call(call) if call.name.text == "lookup" && call.arguments.len() == 2 => {
-            Some(expr.span)
+    let check = |expr: &Expr<'_>, _: &Source, add: &mut dyn FnMut(Span)| {
+        if let ExprKind::Call(call) = &expr.kind
+            && call.name.text == "lookup"
+            && call.arguments.len() == 2
+        {
+            add(expr.span);
         }
-        _ => None,
     };
     each(
         report,
@@ -103,13 +104,19 @@ fn is_empty_list(expr: &Expr<'_>) -> bool {
 }
 
 pub(super) fn empty_list(report: &mut Report<'_, '_, '_>) {
-    let check = |expr: &Expr<'_>, _: &Source| match &expr.kind {
-        ExprKind::Binary(Operator::Equal | Operator::NotEqual, parts)
-            if parts.iter().any(is_empty_list) =>
-        {
-            Some(expr.span)
+    let check = |expr: &Expr<'_>, _: &Source, add: &mut dyn FnMut(Span)| {
+        let ExprKind::Binary(chain) = &expr.kind else {
+            return;
+        };
+        let mut empty = is_empty_list(&chain.first);
+        for (operator, right) in &chain.rest {
+            if matches!(operator, Operator::Equal | Operator::NotEqual)
+                && (std::mem::take(&mut empty) || is_empty_list(right))
+            {
+                add(chain.first.span.to(right.span));
+            }
+            empty = false;
         }
-        _ => None,
     };
     each(
         report,
