@@ -30,16 +30,15 @@ const TERRAFORM: Official = Official {
 };
 const NOT_INSTALLED: &str = "Did you run \"tflint --init\"?";
 
+const LINTED: &[&str] = &[".tf", ".tf.json", ".tfvars", ".tftest.hcl"];
+const FORMATTED: &[&str] = &[".tf", ".tfvars", ".tftest.hcl", ".tfmock.hcl", ".tfquery.hcl"];
+
 pub(crate) fn is_terraform(name: &str) -> bool {
-    name.rsplit_once('.')
-        .is_some_and(|(_, ext)| matches!(ext, "tf" | "tfvars"))
-        || [".tftest.hcl", ".tfmock.hcl", ".tfquery.hcl"]
-            .iter()
-            .any(|end| name.ends_with(end))
+    FORMATTED.iter().any(|end| name.ends_with(end))
 }
 
 pub(crate) fn is_linted(name: &str) -> bool {
-    is_terraform(name) || name.ends_with(".tf.json")
+    LINTED.iter().any(|end| name.ends_with(end))
 }
 
 pub(crate) fn format(text: &str) -> Result<String> {

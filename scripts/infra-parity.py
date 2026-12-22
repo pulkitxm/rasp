@@ -137,17 +137,22 @@ def lint_roots(kind, folder):
             text = config.read_text(errors="replace")
             config.write_text(without_plugins(text))
         return [source]
-    configured = [
-        path for path in source.rglob("*") if path.name in BUF_CONFIGS and path.is_file()
-    ]
-    roots = sorted({path.parent for path in configured})
-    outer = [
-        root for root in roots if not any(other in root.parents for other in roots)
-    ]
-    if not outer:
+    for config in files_of(source, re.compile(r"^buf\.(yaml|mod)$")).values():
+        text = config.read_text(errors="replace")
+        config.write_text(re.sub(r"(?m)^deps:[ \t]*\n([ \t]*(-.*|#.*)?\n|[ \t]+.*\n)*", "", text))
+    for lock in files_of(source, re.compile(r"^buf\.lock$")).values():
+        lock.unlink()
+    configs = files_of(source, re.compile(r"^buf\.(yaml|work\.yaml|mod)$"))
+    roots = sorted({path.parent for path in configs.values()})
+    if any(not nearest(path, roots) for path in files_of(source, re.compile(r"\.proto$")).values()):
         (source / "buf.yaml").write_text("version: v2\n")
-        outer = [source]
-    return outer
+        roots = [source, *roots]
+    return roots
+
+
+def nearest(path, roots):
+    known = set(roots)
+    return next((parent for parent in path.parents if parent in known), None)
 
 
 def official_lint(kind, root, name, folder, tools):
@@ -259,6 +264,9 @@ def rasp_format(kind, folder, tools):
         unstable.append("the exit code")
     shown = (first.stdout + first.stderr).decode(errors="replace")
     known = set(paths)
+    listed = run([tools["rasp"], "fmt", "--no-cache", "--check", "."], folder / "source", 300, **env)
+    shown_before = (listed.stdout + listed.stderr).decode(errors="replace") if listed else ""
+    touched = set(re.findall(r"(?m)^(?:would reformat|failed) (.+?)  ", shown_before))
     places = {
         path: [int(line or 0), int(column or 0)]
         for path, line, column in re.findall(r"(?m)^failed (.+?)  (?:(\d+):(\d+): )?", shown)
@@ -304,40 +312,49 @@ def compare_format(kind, folder, tools, report):
 
 
 def compare_lint(kind, folder, tools, report):
-    total, differences, seconds = collections.Counter(), [], [0.0, 0.0]
-    for number, root in enumerate(lint_roots(kind, folder)):
+    total, differences = collections.Counter(), []
+    source = folder / "source"
+    roots = lint_roots(kind, folder)
+    rasp = rasp_lint(kind, source, tools)
+    seconds = [0.0, rasp["seconds"]]
+    owned = collections.defaultdict(list)
+    for row in rasp["rows"]:
+        owned[nearest(source / row[0], roots)].append(row)
+    for number, root in enumerate(roots):
         official = official_lint(kind, root, number, folder, tools)
-        rasp = rasp_lint(kind, root, tools)
-        place = root.relative_to(folder / "source").as_posix()
-        seconds = [seconds[0] + official["seconds"], seconds[1] + rasp["seconds"]]
+        place = root.relative_to(source).as_posix()
+        seconds[0] += official["seconds"]
         if official["reason"]:
             total["official tool stops"] += 1
             differences.append(["official tool stops", place, official["reason"]])
             continue
-        exact = kind == "protobuf"
         silent = {row[0][1:].removeprefix(".") for row in official["rows"] if row[0].startswith("?")}
         uncompiled = any(row[3] == "COMPILE" for row in official["rows"])
         total["folders the official tool stops in"] += len(silent)
+        wanted = [
+            [(root / row[0]).relative_to(source).as_posix(), *row[1:]]
+            for row in official["rows"]
+            if not row[0].startswith("?") and nearest(root / row[0], roots) == root
+        ]
 
         def keys(rows):
-            shown = {}
-            for row in rows:
-                if row[0].startswith("?") or os.path.dirname(row[0]) in silent:
-                    continue
-                key = (row[0], row[1], row[2], row[3]) + ((row[4],) if exact else ())
-                shown[key] = row[4]
-            return shown
+            return {
+                (*row[:4], row[4] if kind == "protobuf" else ""): row[4]
+                for row in rows
+                if os.path.dirname(row[0]) not in silent
+            }
 
-        want, got = keys(official["rows"]), keys(rasp["rows"])
+        want, got = keys(wanted), keys(owned[root])
+        more = "only rasp, where buf stops at a compile error" if uncompiled else "only rasp"
         total["identical"] += len(want.keys() & got.keys())
         total["only official"] += len(want.keys() - got.keys())
-        more = "only rasp, where buf stops at a compile error" if uncompiled else "only rasp"
         total[more] += len(got.keys() - want.keys())
         differences += [["only official", place, *key[:4], want[key]] for key in sorted(want.keys() - got.keys())]
         differences += [[more, place, *key[:4], got[key]] for key in sorted(got.keys() - want.keys())]
-        if rasp["failed"]:
-            total["rasp could not check"] += len(rasp["failed"])
-            differences += [["rasp could not check", place, message] for message in rasp["failed"]]
+    mine = "tflint" if kind == "terraform" else "buf"
+    lost = [message for message in rasp["failed"] if mine in message]
+    total["files rasp names as not checked"] += len(lost)
+    differences += [["files rasp names as not checked", ".", message] for message in lost]
     report["lint"] = {"counts": total, "differences": differences, "seconds": seconds}
 
 
