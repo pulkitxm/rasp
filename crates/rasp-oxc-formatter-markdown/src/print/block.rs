@@ -86,6 +86,10 @@ pub fn write_blocks<'a>(
             index = end + 1;
             continue;
         }
+        if let Some(end) = write_shortcode(blocks, index, f) {
+            index = end + 1;
+            continue;
+        }
 
         write_block(block, blocks, index, parent, f);
         index += 1;
@@ -284,6 +288,78 @@ fn ignore_range_end(
         return None;
     }
     (index + 1..blocks.len()).find(|&i| ignore_kind(&blocks[i], f) == Some(IgnoreKind::End))
+}
+
+pub fn write_shortcode(
+    blocks: &[Block<'_>],
+    index: usize,
+    f: &mut MarkdownFormatter<'_, '_>,
+) -> Option<usize> {
+    let end = shortcode_end(blocks, index, f)?;
+    let column = column_of(f.context().source_text().as_str(), blocks[index].span().start);
+    write_kept_blocks(&blocks[index..=end], column, f);
+    Some(end)
+}
+
+pub fn shortcode_end(
+    blocks: &[Block<'_>],
+    index: usize,
+    f: &MarkdownFormatter<'_, '_>,
+) -> Option<usize> {
+    if !matches!(blocks[index], Block::Paragraph(_) | Block::Liquid(_)) {
+        return None;
+    }
+    let source = f.context().source_text().as_str();
+    let span = blocks[index].span();
+    let mut start = span.start as usize;
+    let close = span.slice(source).split_inclusive('\n').find_map(|line| {
+        start += line.len();
+        let (rest, name, hugo) = shortcode_tag(line, "")?;
+        closing_tag(source, start - rest.len(), name, hugo)
+    })?;
+    (index..blocks.len()).find(|&i| blocks[i].span().end as usize > close)
+}
+
+fn closing_tag(source: &str, after: usize, name: &str, hugo: bool) -> Option<usize> {
+    let mut position = after;
+    if !is_code_tag(name) {
+        let line = source[after..].split('\n').next()?;
+        let tag = line.trim_end();
+        if (tag.ends_with("/>}}") && !tag.ends_with("*/>}}")) || line.contains(&format!("/{name}"))
+        {
+            return None;
+        }
+        position += line.len();
+    }
+    source[position..].split_inclusive('\n').find_map(|line| {
+        position += line.len();
+        let tag = line.find(if hugo { "{{" } else { "{%" }).map(|at| &line[at..])?;
+        let (_, closed, _) = shortcode_tag(tag, if hugo { "/" } else { "end" })?;
+        (closed == name).then_some(position - line.len())
+    })
+}
+
+fn is_code_tag(name: &str) -> bool {
+    matches!(name, "highlight" | "codeblock")
+}
+
+fn shortcode_tag<'a>(line: &'a str, closing: &str) -> Option<(&'a str, &'a str, bool)> {
+    let line = line.trim_start_matches([' ', '\t', '>']);
+    let raw = line.strip_prefix("{{<");
+    let hugo = raw.or_else(|| line.strip_prefix("{{%"));
+    let inner = hugo.or_else(|| line.strip_prefix("{%")).map(|rest| {
+        let rest = if hugo.is_some() { rest } else { rest.strip_prefix('-').unwrap_or(rest) };
+        rest.trim_start()
+    })?;
+    let inner = inner.strip_prefix("/*").unwrap_or(inner).trim_start();
+    let inner = inner.strip_prefix(closing)?.trim_start();
+    let end = inner
+        .find(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '/')))
+        .unwrap_or(inner.len());
+    let name = inner[..end].trim_end_matches(['-', '/']);
+    let kept =
+        !name.is_empty() && !name.starts_with(['/', '-']) && (raw.is_some() || is_code_tag(name));
+    kept.then(|| (&inner[name.len()..], name, hugo.is_some()))
 }
 
 /// `<!-- prettier-ignore -->` right before `siblings[index]`: the block is printed as source text.

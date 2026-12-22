@@ -679,6 +679,10 @@ rasp prints:
 
 Prettier 3.10.3 deletes a comment between some tokens, moves a `;` or an `!important` into a `//` comment, or needs two or three runs until the result stops changing. rasp keeps every comment between the tokens it was written between, and a second run changes nothing. Where Prettier settles after more runs, rasp prints that result at once.
 
+## Markdown: the text between Hugo's `{{< >}}` tags stays as written
+
+Hugo hands the text between `{{< name >}}` and `{{< /name >}}` to the shortcode without reading it as Markdown. It can be code, TOML or a diagram. Prettier 3.10.3 formats it as Markdown: it drops the indentation, turns `*` into `_` and `* one` into `- one`, and adds escapes. rasp prints such a block as written when the closing tag is on a later line. It does the same with the code between `{% highlight %}` and `{% endhighlight %}` of Jekyll, `{{% highlight %}}` and `codeblock`.
+
 With the source:
 
 ```text
@@ -857,4 +861,20 @@ text
 ---
 
 more
+
+{{< highlight go >}}
+func main() {
+    x := *a* * b
+}
+{{< /highlight >}}
+```
+
+Prettier prints the following, rasp keeps the source:
+
+```text
+{{< highlight go >}}
+func main() {
+x := _a_ * b
+}
+{{< /highlight >}}
 ```
