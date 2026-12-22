@@ -98,7 +98,6 @@ fn write_dimension<'a>(dimension: &Dimension<'a>, f: &mut CssFormatter<'_, 'a>) 
     print_unit(f.context().source_text().text_for(&to_span(dimension.unit.span)), f);
 }
 
-/// A color in lowercase, any other `#name` as written.
 fn write_hash<'a>(raw: &'a str, f: &mut CssFormatter<'_, 'a>) {
     write!(f, "#");
     if matches!(raw.len(), 3 | 4 | 6 | 8) && raw.bytes().all(|byte| byte.is_ascii_hexdigit()) {
@@ -109,7 +108,6 @@ fn write_hash<'a>(raw: &'a str, f: &mut CssFormatter<'_, 'a>) {
     }
 }
 
-/// A token of a value `oxc-css-parser` gives no structure (`(0.50 1PX)`), as the parsed value of its kind prints.
 fn write_token<'a>(tok: &TokenWithSpan<'a>, f: &mut CssFormatter<'_, 'a>) {
     let source = f.context().source_text();
     let span = to_span(tok.span);
@@ -118,7 +116,6 @@ fn write_token<'a>(tok: &TokenWithSpan<'a>, f: &mut CssFormatter<'_, 'a>) {
         bytes.get(at as usize).is_some_and(|b| b.is_ascii_alphanumeric() || b"._%".contains(b))
     };
     match &tok.token {
-        // Part of one word (`a.50`, `1.50.2`)
         Token::Number(_) | Token::Dimension(_) | Token::Percentage(_)
             if is_word_byte(tok.span.start.wrapping_sub(1)) || is_word_byte(tok.span.end) =>
         {
@@ -1479,8 +1476,6 @@ impl<'fmt, 'buf, 'a> ValueFill<'fmt, 'buf, 'a> {
     }
 }
 
-/// Prettier's parser reads the `-` of `-webkit-gradient(` after a comma or a parenthesis as a word of its own:
-/// the function is then the second part of its group, one level deeper.
 pub(super) fn is_signed_function(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
     matches!(value, ComponentValue::Function(_)) && starts_with_sign(value, source)
 }
@@ -2178,7 +2173,6 @@ fn base_separator(
     // Math operators with surrounding spaces:
     // `a + b` keeps the space before the operator non-breaking and breaks after it
     // (Prettier's `isNextMathOperator` merge).
-    // The `-` of a negative number and of `-webkit-gradient(` is such an operator to Prettier's parser.
     if math_op_token(curr)
         || is_negative_number(curr, source)
         || ((is_word_like(curr) || is_func_like(curr)) && starts_with_sign(curr, source))
