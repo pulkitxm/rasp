@@ -534,6 +534,9 @@ impl<'a> Parser<'a> {
             if code.is_empty() {
                 return self.error(start, "this attribute has no name");
             }
+            if code.starts_with(['@', '#', ':']) {
+                return self.error(start, format!("`{{{code}}}` is not an attribute"));
+            }
             return Ok(AttributeKind::Named {
                 name: code,
                 value: Value::Expression(code),

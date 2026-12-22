@@ -95,15 +95,16 @@ pub fn format_svelte<'a>(
 ) -> Result<String, SvelteError> {
     let around = |c: char| c.is_whitespace() || c == '\u{feff}';
     let trimmed = source.trim_matches(around);
+    let lead = source.len() - source.trim_start_matches(around).len();
+    let lead = source.get(..lead).unwrap_or_default();
     let text: &'a str = if trimmed.contains('\r') {
         allocator.alloc_str(&trimmed.replace("\r\n", "\n").replace('\r', "\n"))
     } else {
         allocator.alloc_str(trimmed)
     };
     let root = parser::parse(text).map_err(|error| {
-        let lead = source.len() - source.trim_start_matches(around).len();
         let before = text.get(..error.at).unwrap_or_default();
-        let line = source.get(..lead).unwrap_or_default().matches('\n').count()
+        let line = lead.matches('\n').count()
             + before.matches('\n').count()
             + 1;
         SvelteError {
@@ -171,7 +172,14 @@ pub fn format_svelte<'a>(
             } else {
                 ""
             };
-            format!("{mark}{}", printed.into_code())
+            let kept = match (preserve_whitespace, options.crlf) {
+                (false, _) => String::new(),
+                (true, false) => lead.replace(['\u{feff}', '\r'], ""),
+                (true, true) => lead
+                    .replace(['\u{feff}', '\r'], "")
+                    .replace('\n', "\r\n"),
+            };
+            format!("{mark}{kept}{}", printed.into_code())
         })
         .map_err(|error| SvelteError {
             message: format!("failed to print: {error}"),
