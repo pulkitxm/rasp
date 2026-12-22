@@ -9,7 +9,7 @@ use clap::{Args, Parser, Subcommand};
 
 use crate::agents::{self, hook};
 use crate::config;
-use crate::diagnostic::Severity;
+use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::{self, Request};
 use crate::files::{self, FilesArgs};
 use crate::fmt;
@@ -1459,6 +1459,9 @@ impl Reports {
         let mut outcome = self.external.unwrap_or_default();
         pipeline::resolve_links(&mut outcome.diagnostics, &setup.root);
         outcome.diagnostics.extend(found);
+        outcome
+            .diagnostics
+            .retain(|found| !is_unread(&setup.root, found));
         outcome.diagnostics.sort();
         outcome.failed.extend(failed);
         Ok(outcome)
@@ -1471,6 +1474,20 @@ impl Reports {
         out.write_all(self.json.as_bytes())?;
         Ok(())
     }
+}
+
+fn is_unread(root: &Path, found: &Diagnostic) -> bool {
+    if !matches!(found.rule.as_str(), "ruff/E902" | "oxlint/oxlint") {
+        return false;
+    }
+    let path = root.join(&found.path);
+    let denied = std::fs::File::open(&path)
+        .err()
+        .filter(|error| error.kind() == std::io::ErrorKind::PermissionDenied);
+    if let Some(error) = &denied {
+        crate::skipped::unread(&path, error);
+    }
+    denied.is_some()
 }
 
 fn engine_reports(
