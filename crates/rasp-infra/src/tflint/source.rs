@@ -71,7 +71,8 @@ impl Source {
             .checked_sub(1)
             .and_then(|index| self.lines.get(index))
             .copied()
-            .unwrap_or(0);
+            .unwrap_or(0)
+            .max(lexer::mark(&self.text).min(offset));
         let marks = self.marks.get_or_init(|| self.mark());
         let mut tabs = if self.is_json() {
             self.count(marks, start, offset).1
@@ -112,12 +113,13 @@ impl Source {
                 strings(line, start, &mut marks.strings);
             }
             if line.len() > MARK {
+                let hidden = usize::from(start == 0 && lexer::mark(line) > 0);
                 let mut last = 0;
                 let mut tabs = 0;
                 for (count, (at, text)) in line.grapheme_indices(true).enumerate() {
                     if at >= last + MARK {
                         last = at;
-                        marks.points.push((start + at, count, tabs));
+                        marks.points.push((start + at, count - hidden, tabs));
                     }
                     tabs += usize::from(text == "\t");
                 }

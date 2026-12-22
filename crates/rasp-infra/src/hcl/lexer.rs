@@ -134,16 +134,24 @@ pub(crate) fn first(source: &str, faults: &[Fault]) -> Option<Error> {
     faults
         .iter()
         .min_by_key(|fault| fault.span.start)
-        .map(|fault| error(source, fault.span.start, fault.message.clone()))
+        .map(|fault| {
+            let skipped = mark(source).min(fault.span.start);
+            let code = source.get(skipped..).unwrap_or(source);
+            error(code, fault.span.start - skipped, fault.message.clone())
+        })
 }
 
 pub(crate) fn scan(source: &str) -> (Vec<Token>, Vec<Fault>) {
-    let offset = if source.starts_with('\u{feff}') {
-        '\u{feff}'.len_utf8()
+    run(source, mark(source), Mode::Code { braces: 0 })
+}
+
+pub(crate) fn mark(source: &str) -> usize {
+    let mark = '\u{feff}';
+    if source.starts_with(mark) {
+        mark.len_utf8()
     } else {
         0
-    };
-    run(source, offset, Mode::Code { braces: 0 })
+    }
 }
 
 pub fn lex_template(source: &str, span: Span) -> Result<Vec<Token>, Error> {

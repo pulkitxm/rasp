@@ -144,3 +144,10 @@ fn deep_nesting_is_an_error_and_not_a_crash() {
     let blocks = format!("{}{}", "a {\n".repeat(50_000), "}\n".repeat(50_000));
     assert!(format(&blocks).is_err(), "blocks");
 }
+
+#[test]
+fn a_byte_order_mark_is_not_part_of_the_code() {
+    check("\u{feff}", "");
+    check("\u{feff}\n", "\n");
+    check("\u{feff}a=1\r\n", "a = 1\r\n");
+}

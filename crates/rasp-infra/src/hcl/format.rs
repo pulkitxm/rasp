@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use super::ast::{Attribute, Block, Body, Expr, ExprKind, Item, Part};
 use super::label::canonical_label;
 use super::layout::{Piece, layout};
-use super::lexer::{Kind, Token, lex};
+use super::lexer::{Kind, Token, lex, mark};
 use super::parser::parse;
 use super::same::same_body;
 use crate::Error;
@@ -45,7 +45,7 @@ fn pass(source: &str) -> Result<(String, bool), Error> {
         .iter()
         .rev()
         .find(|token| token.kind != Kind::End)
-        .map_or(0, |token| token.span.end);
+        .map_or_else(|| mark(source), |token| token.span.end);
     formatted.extend(std::iter::repeat_n(' ', source.len() - written));
     verify(source, &tokens, &body, &normalizer.pieces, &formatted)?;
     Ok((formatted, normalizer.nested))

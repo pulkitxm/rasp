@@ -219,3 +219,21 @@ fn modules_that_share_modules_are_visited_once() -> Outcome {
     assert!(start.elapsed().as_secs() < 20);
     Ok(())
 }
+
+#[test]
+fn a_byte_order_mark_has_no_column() -> Outcome {
+    let text = "\u{feff}variable \"a\" {}\n";
+    let note = "\u{feff}# tflint-ignore-file: all\nvariable \"a\" {}\n";
+    let root = directory(
+        "mark",
+        &[("main.tf", text.as_bytes()), ("b/main.tf", note.as_bytes())],
+    )?;
+    let report = lint(&root, &[PathBuf::new(), PathBuf::from("b")], None)?;
+    let places: Vec<_> = report
+        .findings
+        .iter()
+        .map(|finding| (finding.path.as_str(), finding.line, finding.column))
+        .collect();
+    assert_eq!(places, [("main.tf", 1, 1); 3]);
+    Ok(())
+}
