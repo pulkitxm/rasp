@@ -1,6 +1,7 @@
 mod code;
 mod comments;
 mod ignore;
+mod libraries;
 mod names;
 mod privacy;
 mod references;
@@ -11,13 +12,16 @@ pub(crate) mod settings;
 mod strings;
 mod structure;
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::ast::{Ast, NodeId};
+use crate::config::Settings;
 use crate::options::{Options, Version};
 use crate::token::TokenId;
 use crate::{Result, parse};
 
+pub use libraries::Libraries;
 pub use rules::RULES;
 pub use settings::{Rules, Severity};
 
@@ -31,18 +35,31 @@ pub struct Finding {
     pub message: String,
 }
 
+#[derive(Debug)]
+pub struct Linted {
+    pub findings: Vec<Finding>,
+    pub uncertain: BTreeSet<&'static str>,
+}
+
 struct Linter<'a> {
     ast: &'a Ast,
     path: &'a Path,
     options: &'a Options,
+    settings: &'a Settings,
+    libraries: &'a Libraries,
     language_version: Version,
-    enabled: &'a Rules,
     findings: Vec<Finding>,
+    uncertain: BTreeSet<&'static str>,
+    imported_print: Option<libraries::Answer>,
 }
 
 impl<'a> Linter<'a> {
+    fn is_enabled(&self, rule: &str) -> bool {
+        self.settings.rules.is_enabled(rule)
+    }
+
     fn report(&mut self, rule: &'static str, start: u32, end: u32, message: impl Into<String>) {
-        if !self.enabled.is_enabled(rule) {
+        if !self.is_enabled(rule) {
             return;
         }
         self.findings.push(Finding {
@@ -70,20 +87,29 @@ impl<'a> Linter<'a> {
     }
 }
 
-pub fn lint(source: &str, path: &Path, options: &Options, enabled: &Rules) -> Result<Vec<Finding>> {
+pub fn lint(
+    source: &str,
+    path: &Path,
+    options: &Options,
+    settings: &Settings,
+    libraries: &Libraries,
+) -> Result<Linted> {
     crate::on_large_stack(|| {
         let ast = parse(source, options)?;
         let mut linter = Linter {
             ast: &ast,
             path,
             options,
+            settings,
+            libraries,
             language_version: ast
                 .language_version
                 .map_or(options.language_version, |found| {
                     Version::new(found.major, found.minor)
                 }),
-            enabled,
             findings: Vec::new(),
+            uncertain: BTreeSet::new(),
+            imported_print: None,
         };
         linter.run()?;
         let ignored = ignore::Ignored::new(&ast);
@@ -91,6 +117,9 @@ pub fn lint(source: &str, path: &Path, options: &Options, enabled: &Rules) -> Re
         findings.retain(|finding| !ignored.contains(finding.rule, finding.line));
         findings.sort();
         findings.dedup();
-        Ok(findings)
+        Ok(Linted {
+            findings,
+            uncertain: linter.uncertain,
+        })
     })
 }

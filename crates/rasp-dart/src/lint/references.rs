@@ -1,7 +1,9 @@
 use super::Linter;
+use super::libraries::Answer;
 use super::names::is_just_underscores;
 use super::rules::directives;
 use super::scope::{self, Declaration};
+use crate::Result;
 use crate::ast::{Node, NodeId, NodeList, VariableDeclarationList};
 use crate::options::Version;
 use crate::token::{TokenId, TokenKind};
@@ -10,6 +12,8 @@ pub(super) const WILDCARDS: Version = Version::new(3, 7);
 const NULL_AWARE_ELEMENTS: Version = Version::new(3, 8);
 const PRIVATE_NAMED_PARAMETERS: Version = Version::new(3, 12);
 const OBJECT_MEMBERS: [&str; 4] = ["hashCode", "noSuchMethod", "runtimeType", "toString"];
+
+const AVOID_PRINT: &str = "avoid_print";
 
 pub(super) fn is_private(name: &str) -> bool {
     name.starts_with('_')
@@ -30,12 +34,12 @@ pub(super) struct Parameter {
 }
 
 impl Linter<'_> {
-    pub(super) fn references(&mut self, node: NodeId) {
+    pub(super) fn references(&mut self, node: NodeId) -> Result<()> {
         let ast = self.ast;
         match ast.node(node) {
             Node::SimpleIdentifier(_) => self.wildcard_use(node),
             Node::MethodInvocation(_) => {
-                self.print_call(node);
+                self.print_call(node)?;
                 self.cascaded_add(node);
                 self.map_from_iterable(node);
             }
@@ -87,6 +91,7 @@ impl Linter<'_> {
         {
             self.this_qualifier(target, call.method_name);
         }
+        Ok(())
     }
 
     pub(super) fn resolve(&self, node: NodeId, name: &str) -> Option<Declaration> {
@@ -271,39 +276,25 @@ impl Linter<'_> {
         self.ast.text(node) == name && self.resolve_reference(node).is_none()
     }
 
-    fn is_core_print(&self, node: NodeId) -> bool {
-        self.is_core_name(node, "print") && !self.is_print_imported()
-    }
-
-    fn is_print_imported(&self) -> bool {
-        let ast = self.ast;
-        directives(ast).any(|directive| {
-            let Node::ImportDirective(import) = ast.node(directive) else {
-                return false;
-            };
-            let is_named = |names: NodeList| {
-                ast.list(names)
-                    .iter()
-                    .any(|&name| ast.text(name) == "print")
-            };
-            let is_visible = import.prefix.is_none()
-                && ast.list(import.combinators).iter().all(|&combinator| {
-                    match ast.node(combinator) {
-                        Node::ShowCombinator(show) => is_named(show.names),
-                        Node::HideCombinator(hide) => !is_named(hide.names),
-                        _ => true,
-                    }
-                });
-            is_visible
-                && ast
-                    .string_value(import.uri)
-                    .filter(|uri| !uri.contains(':'))
-                    .and_then(|uri| {
-                        std::fs::read_to_string(self.path.with_file_name("").join(uri)).ok()
-                    })
-                    .and_then(|source| crate::parse(&source, self.options).ok())
-                    .is_some_and(|library| scope::top_level(&library, "print").is_some())
-        })
+    fn is_core_print(&mut self, node: NodeId) -> Result<bool> {
+        if !self.is_core_name(node, "print") {
+            return Ok(false);
+        }
+        let imported = match self.imported_print {
+            Some(answer) => answer,
+            None => {
+                let deadline = self.options.deadline;
+                let answer = self
+                    .libraries
+                    .imports_print(self.path, self.settings, deadline)?;
+                self.imported_print = Some(answer);
+                answer
+            }
+        };
+        if imported == Answer::Unknown {
+            _ = self.uncertain.insert(AVOID_PRINT);
+        }
+        Ok(imported == Answer::No)
     }
 
     fn core_prefix(&self, node: NodeId) -> bool {
@@ -343,33 +334,37 @@ impl Linter<'_> {
         false
     }
 
-    fn print_call(&mut self, node: NodeId) {
-        const RULE: &str = "avoid_print";
+    fn print_call(&mut self, node: NodeId) -> Result<()> {
         const MESSAGE: &str = "Don't invoke 'print' in production code.";
         let ast = self.ast;
         let Node::MethodInvocation(call) = ast.node(node) else {
-            return;
+            return Ok(());
         };
+        if !self.is_enabled(AVOID_PRINT) {
+            return Ok(());
+        }
         let is_core = match call.target {
-            None => call.operator.is_none() && self.is_core_print(call.method_name),
+            _ if self.is_debug_only(node) => false,
+            None => call.operator.is_none() && self.is_core_print(call.method_name)?,
             Some(target) => ast.text(call.method_name) == "print" && self.core_prefix(target),
         };
-        if is_core && !self.is_debug_only(node) {
-            self.report_node(RULE, call.method_name, MESSAGE);
+        if is_core {
+            self.report_node(AVOID_PRINT, call.method_name, MESSAGE);
         }
         let name = ast.text(call.method_name).trim_start_matches('_');
         if name.starts_with(|c: char| c.is_ascii_uppercase()) {
-            return;
+            return Ok(());
         }
         if let Node::ArgumentList(arguments) = ast.node(call.argument_list) {
             for &argument in ast.list(arguments.arguments) {
                 if matches!(ast.node(argument), Node::SimpleIdentifier(_))
-                    && self.is_core_print(argument)
+                    && self.is_core_print(argument)?
                 {
-                    self.report_node(RULE, argument, MESSAGE);
+                    self.report_node(AVOID_PRINT, argument, MESSAGE);
                 }
             }
         }
+        Ok(())
     }
 
     fn cascaded_add(&mut self, node: NodeId) {

@@ -67,6 +67,7 @@ fn main() {
         }
     }
     let cache = rasp_dart::config::ConfigCache::default();
+    let libraries = rasp_dart::lint::Libraries::default();
     let mut actual: BTreeSet<Key> = BTreeSet::new();
     let start = std::time::Instant::now();
     let mut skipped = BTreeSet::new();
@@ -79,8 +80,8 @@ fn main() {
             _ = skipped.insert(file.clone());
             continue;
         };
-        match rasp_dart::lint::lint(&source, file, &settings.options, &settings.rules) {
-            Ok(findings) => actual.extend(findings.into_iter().map(|finding| {
+        match rasp_dart::lint::lint(&source, file, &settings.options, &settings, &libraries) {
+            Ok(linted) => actual.extend(linted.findings.into_iter().map(|finding| {
                 (
                     finding.rule.to_owned(),
                     file.clone(),

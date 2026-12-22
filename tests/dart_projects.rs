@@ -173,3 +173,124 @@ fn columns_are_counted_like_dart_analyze_counts_them() {
     assert!(text.contains("line 1, column 9: "), "{text}");
     assert!(text.contains("line 2, column 23: "), "{text}");
 }
+
+fn findings(root: &Path) -> (Vec<String>, String) {
+    let output = rasp(root, &["lint", "--format", "json"]);
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let mut found: Vec<_> = report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|found| {
+            let text = |key: &str| found[key].as_str().unwrap().to_owned();
+            format!("{} {}", text("path"), text("rule"))
+        })
+        .collect();
+    found.sort();
+    (found, String::from_utf8_lossy(&output.stderr).into_owned())
+}
+
+#[test]
+fn print_is_reported_only_when_it_is_the_one_of_dart() {
+    let call = "void main() {\n  print(1);\n}\n";
+    let with = |directives: &str| format!("{directives}\n\n{call}");
+    let files = [
+        ("exported", with("import 'all.dart';")),
+        ("by_package", with("import 'package:app/all.dart';")),
+        ("by_path", with("import 'package:sister/log.dart';")),
+        ("hidden", with("import 'all.dart' hide print;")),
+        ("shown", with("import 'all.dart' show log;")),
+        ("prefixed", with("import 'all.dart' as all;")),
+        ("some", with("import 'some.dart';")),
+        ("a_part", with("part of 'library.dart';")),
+        ("a_named_part", with("part of named;")),
+        ("known", with("import 'package:http/http.dart';")),
+        ("flutter", with("import 'package:flutter/material.dart';")),
+        ("unknown", with("import 'package:not_installed/a.dart';")),
+        (
+            "other",
+            with("import 'package:not_installed/a.dart' show b;"),
+        ),
+    ];
+    let files: Vec<(String, String)> = files
+        .into_iter()
+        .map(|(name, text)| (format!("lib/{name}.dart"), text))
+        .collect();
+    let mut all = vec![
+        (
+            "pubspec.yaml",
+            "name: app\nenvironment:\n  sdk: ^3.8.0\ndependencies:\n  sister:\n    path: ../sister\n",
+        ),
+        (
+            "analysis_options.yaml",
+            "linter:\n  rules:\n    - avoid_print\n",
+        ),
+        ("lib/all.dart", "export 'src/print.dart';\n"),
+        ("lib/some.dart", "export 'src/print.dart' show log;\n"),
+        (
+            "lib/src/print.dart",
+            "part 'print_part.dart';\n\nvoid log() {}\n",
+        ),
+        (
+            "lib/src/print_part.dart",
+            "part of 'print.dart';\n\nvoid print(Object? value) {}\n",
+        ),
+        (
+            "lib/library.dart",
+            "import 'all.dart';\n\npart 'a_part.dart';\n",
+        ),
+        (
+            "lib/named.dart",
+            "library named;\n\nimport 'all.dart';\n\npart 'a_named_part.dart';\n",
+        ),
+        ("../sister/lib/log.dart", "void print(Object? value) {}\n"),
+    ];
+    all.extend(
+        files
+            .iter()
+            .map(|(name, text)| (name.as_str(), text.as_str())),
+    );
+    let dir = project(&all);
+    let (found, said) = findings(&dir.path().join("my app"));
+    let expected = [
+        "flutter", "hidden", "known", "other", "prefixed", "shown", "some",
+    ]
+    .map(|name| format!("lib/{name}.dart dart/avoid_print"));
+    assert_eq!(found, expected, "{said}");
+    assert_eq!(said.matches("`avoid_print`").count(), 1, "{said}");
+}
+
+#[test]
+fn the_rules_of_a_lint_set_follow_the_version_of_the_project() {
+    let project = |constraint: &str, lock: &str| {
+        let pubspec = format!(
+            "name: app\nenvironment:\n  sdk: ^3.8.0\ndev_dependencies:\n  lints: {constraint}\n"
+        );
+        let dir = project(&[
+            ("pubspec.yaml", &pubspec),
+            ("pubspec.lock", lock),
+            (
+                "analysis_options.yaml",
+                "include: package:lints/recommended.yaml\n",
+            ),
+            ("lib/app.dart", "library app;\n"),
+        ]);
+        findings(&dir.path().join("my app"))
+    };
+    let rule = "unnecessary_library_name";
+    let lock = "packages:\n  lints:\n    source: hosted\n    version: \"4.0.0\"\n";
+    let (old, said) = project("^4.0.0", "");
+    assert!(old.is_empty() && !said.contains(rule), "{old:?} {said}");
+    let (new, said) = project("^5.0.0", "");
+    assert_eq!(new, [format!("lib/app.dart dart/{rule}")], "{said}");
+    let (either, said) = project(">=4.0.0 <6.0.0", "");
+    assert!(
+        either.is_empty() && said.contains(rule),
+        "{either:?} {said}"
+    );
+    let (locked, said) = project(">=4.0.0 <6.0.0", lock);
+    assert!(
+        locked.is_empty() && !said.contains(rule),
+        "{locked:?} {said}"
+    );
+}

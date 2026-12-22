@@ -14,6 +14,15 @@ use crate::options::{Options, TrailingCommas, Version};
 
 const MAX_INCLUDE_DEPTH: usize = 64;
 const PACKAGE_CONFIG: &str = ".dart_tool/package_config.json";
+const FLUTTER: [&str; 6] = [
+    "flutter",
+    "flutter_driver",
+    "flutter_localizations",
+    "flutter_test",
+    "flutter_web_plugins",
+    "integration_test",
+];
+const WITHOUT_PRINT: &str = include_str!("lint/without_print.txt");
 const OPTIONS: &str = "analysis_options.yaml";
 const OWN_FILES: [&str; 3] = [OPTIONS, "pubspec.yaml", ".dart_tool"];
 
@@ -79,9 +88,51 @@ pub struct Settings {
     pub notes: BTreeSet<Note>,
     pub uncertain_rules: BTreeSet<&'static str>,
     excluded: Vec<Excluded>,
+    packages: Arc<Resolved>,
+    local: HashMap<String, PathBuf>,
+    scope: PathBuf,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Place {
+    File(PathBuf),
+    Nowhere,
+    Unknown,
 }
 
 impl Settings {
+    pub(crate) fn scope(&self) -> &Path {
+        &self.scope
+    }
+
+    pub(crate) fn place(&self, uri: &str, from: &Path) -> Place {
+        let file = |path: PathBuf| {
+            if path.is_file() {
+                Place::File(path)
+            } else {
+                Place::Nowhere
+            }
+        };
+        let Some((scheme, path)) = uri.split_once(':') else {
+            return file(from.with_file_name("").join(uri));
+        };
+        let Some((name, rest)) = path.split_once('/').filter(|_| scheme == "package") else {
+            return Place::Nowhere;
+        };
+        if FLUTTER.contains(&name) {
+            return Place::Nowhere;
+        }
+        let known = Url::parse(uri)
+            .ok()
+            .and_then(|uri| self.packages.packages()?.resolve(&uri))
+            .or_else(|| Some(self.local.get(name)?.join(rest)));
+        match known {
+            Some(path) => file(path),
+            None if WITHOUT_PRINT.lines().any(|known| known == name) => Place::Nowhere,
+            None => Place::Unknown,
+        }
+    }
+
     pub fn is_excluded(&self, file: &Path) -> bool {
         std::path::absolute(file).is_ok_and(|file| {
             self.excluded
@@ -91,7 +142,7 @@ impl Settings {
     }
 }
 
-type Cached<T> = Mutex<HashMap<PathBuf, T>>;
+pub(crate) type Cached<T> = Mutex<HashMap<PathBuf, T>>;
 
 #[derive(Debug, Default)]
 pub struct ConfigCache {
@@ -99,7 +150,7 @@ pub struct ConfigCache {
     settings: Cached<Result<Arc<Settings>, String>>,
 }
 
-fn cached<T: Clone>(cache: &Cached<T>, key: &Path, compute: impl FnOnce() -> T) -> T {
+pub(crate) fn cached<T: Clone>(cache: &Cached<T>, key: &Path, compute: impl FnOnce() -> T) -> T {
     let known = cache
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -132,7 +183,7 @@ impl ConfigCache {
                     .is_some_and(|packages| packages.has_root(directory));
             match directory.parent() {
                 Some(parent) if !own => self.settings_of(parent),
-                _ => load(directory, &resolved).map(Arc::new),
+                _ => load(directory, resolved).map(Arc::new),
             }
         })
     }
@@ -154,21 +205,22 @@ impl ConfigCache {
     }
 }
 
-fn load(directory: &Path, resolved: &Resolved) -> Result<Settings, String> {
+fn load(directory: &Path, resolved: Arc<Resolved>) -> Result<Settings, String> {
     let mut notes = BTreeSet::new();
     let language_version = match resolved.packages().map(|found| found.containing(directory)) {
         Some(Some(package)) => package.version,
         _ => pubspec_version(directory)?,
     };
-    if let Resolved::Damaged(file) = resolved {
+    if let Resolved::Damaged(file) = &*resolved {
         if language_version.is_none() {
             return Err(format!("{} is damaged", file.display()));
         }
         _ = notes.insert(Note::DamagedPackages { file: file.clone() });
     }
+    let pins = Pins::of(directory)?;
     let mut search = Search {
-        packages: resolved.packages(),
-        pins: Pins::of(directory)?,
+        resolved: &resolved,
+        pins,
         notes,
         choice: 0,
         choices: 1,
@@ -194,11 +246,18 @@ fn load(directory: &Path, resolved: &Resolved) -> Result<Settings, String> {
         }
     }
     settings.notes = search.notes;
+    settings.local = search.pins.local;
+    settings.scope = search.pins.scope;
+    settings.packages = resolved;
     Ok(settings)
 }
 
 #[derive(Debug, Default)]
-struct Pins(HashMap<String, Option<Constraint>>);
+struct Pins {
+    constraints: HashMap<String, Option<Constraint>>,
+    local: HashMap<String, PathBuf>,
+    scope: PathBuf,
+}
 
 impl Pins {
     fn of(directory: &Path) -> Result<Self, String> {
@@ -211,16 +270,23 @@ impl Pins {
             let Some(pubspec) = read_yaml(&directory.join("pubspec.yaml"))? else {
                 continue;
             };
+            pins.scope = directory.to_path_buf();
+            pins.add_local(directory, &pubspec)?;
             for section in ["dependency_overrides", "dependencies", "dev_dependencies"] {
                 let Some(Value::Mapping(packages)) = pubspec.get(section) else {
                     continue;
                 };
                 for (name, source) in packages {
+                    if let (Some(name), Some(path)) =
+                        (name.as_str(), source.get("path").and_then(Value::as_str))
+                    {
+                        pins.add_library(name, &directory.join(path));
+                    }
                     let Some(name) = name.as_str().filter(|name| sets::is_known(name)) else {
                         continue;
                     };
                     _ = pins
-                        .0
+                        .constraints
                         .entry(name.to_owned())
                         .or_insert_with(|| constraint(source));
                 }
@@ -240,11 +306,38 @@ impl Pins {
                     .filter(|_| is_hosted)
                     .and_then(PackageVersion::parse);
                 _ = pins
-                    .0
+                    .constraints
                     .insert(name.to_owned(), version.map(Constraint::exactly));
             }
         }
         Ok(pins)
+    }
+}
+
+impl Pins {
+    fn add_library(&mut self, name: &str, root: &Path) {
+        _ = self
+            .local
+            .entry(name.to_owned())
+            .or_insert_with(|| root.join("lib"));
+    }
+
+    fn add_local(&mut self, directory: &Path, pubspec: &Value) -> Result<(), String> {
+        if let Some(name) = pubspec.get("name").and_then(Value::as_str) {
+            self.add_library(name, directory);
+        }
+        let members = pubspec.get("workspace").and_then(Value::as_sequence);
+        for member in members.into_iter().flatten().filter_map(Value::as_str) {
+            let root = directory.join(member);
+            let pubspec = read_yaml(&root.join("pubspec.yaml"))?;
+            if let Some(name) = pubspec
+                .as_ref()
+                .and_then(|pubspec| pubspec.get("name")?.as_str())
+            {
+                self.add_library(name, &root);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -391,7 +484,7 @@ fn lower_bound(constraint: &str) -> Option<Version> {
 }
 
 struct Search<'a> {
-    packages: Option<&'a Packages>,
+    resolved: &'a Resolved,
     pins: Pins,
     notes: BTreeSet<Note>,
     choice: usize,
@@ -424,6 +517,9 @@ impl Search<'_> {
             rules: nearest.map_or_else(Rules::default, Rules::new),
             notes: BTreeSet::new(),
             uncertain_rules: BTreeSet::new(),
+            packages: Arc::new(Resolved::Missing),
+            local: HashMap::new(),
+            scope: PathBuf::new(),
             excluded: found
                 .iter()
                 .map(|(directory, options)| Excluded::new(directory, options))
@@ -495,7 +591,10 @@ impl Search<'_> {
             .ok()
             .filter(|uri| uri.scheme() == "package");
         let path = match (&uri, origin) {
-            (Some(uri), _) => self.packages.and_then(|packages| packages.resolve(uri)),
+            (Some(uri), _) => self
+                .resolved
+                .packages()
+                .and_then(|packages| packages.resolve(uri)),
             (None, Origin::File(file)) => Some(file.parent().unwrap_or(file).join(include)),
             (None, Origin::Set(_)) => None,
         };
@@ -514,7 +613,7 @@ impl Search<'_> {
                     Origin::Set(set) => set.needs(package),
                     Origin::File(_) => None,
                 };
-                match self.pins.0.get(package) {
+                match self.pins.constraints.get(package) {
                     Some(None) => Vec::new(),
                     Some(Some(constraint)) => sets::find(package, file, constraint),
                     None => sets::find(package, file, &needed.unwrap_or_default()),

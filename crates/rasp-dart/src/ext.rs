@@ -26,7 +26,7 @@ fn starts_multiline(lexeme: &str) -> bool {
     text.starts_with("'''") || text.starts_with("\"\"\"")
 }
 
-fn string_contents(lexeme: &str) -> &str {
+pub(crate) fn string_contents(lexeme: &str) -> &str {
     let text = lexeme.strip_prefix('r').unwrap_or(lexeme);
     ["'''", "\"\"\"", "'", "\""]
         .iter()

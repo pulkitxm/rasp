@@ -69,6 +69,7 @@ fn position(text: &str, offset: usize) -> (usize, usize) {
 
 static CONFIG: LazyLock<ConfigCache> = LazyLock::new(ConfigCache::default);
 static NOTES: LazyLock<Mutex<BTreeSet<Note>>> = LazyLock::new(Mutex::default);
+static LIBRARIES: LazyLock<Libraries> = LazyLock::new(Libraries::default);
 static UNCHECKED: LazyLock<Mutex<BTreeSet<&str>>> = LazyLock::new(Mutex::default);
 
 fn settings(path: &Path) -> Result<Arc<Settings>, String> {
@@ -361,12 +362,8 @@ fn syntax_findings(file: &Path, rel: &str) -> Result<Vec<Found>, String> {
     }
     let text = std::fs::read_to_string(file).map_err(|error| error.to_string())?;
     let (options, limit) = limited(&settings.options);
-    UNCHECKED
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .extend(&settings.uncertain_rules);
-    let findings = match rasp_dart::lint::lint(&text, file, &options, &settings.rules) {
-        Ok(findings) => findings,
+    let linted = match rasp_dart::lint::lint(&text, file, &options, &settings, &LIBRARIES) {
+        Ok(linted) => linted,
         Err(Error::Syntax { offset, message }) => {
             let (line, column) = position(&text, offset);
             return Ok(vec![Found {
@@ -390,7 +387,12 @@ fn syntax_findings(file: &Path, rel: &str) -> Result<Vec<Found>, String> {
             });
         }
     };
-    Ok(findings
+    UNCHECKED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .extend(linted.uncertain.iter().chain(&settings.uncertain_rules));
+    Ok(linted
+        .findings
         .into_iter()
         .map(|finding| Found {
             severity: match settings.rules.severity(finding.rule) {

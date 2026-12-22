@@ -1,6 +1,7 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Instant;
 
+use super::libraries::Owner;
 use super::names::{
     is_file_name, is_just_underscores, is_library_prefix, is_lower_camel_case, is_upper_camel_case,
 };
@@ -8,7 +9,7 @@ use super::references::WILDCARDS;
 use super::{Linter, comments};
 use crate::ast::{Ast, Node, NodeId, NodeList, VariableDeclarationList};
 use crate::token::{TokenId, TokenKind};
-use crate::{Error, Result, parse};
+use crate::{Error, Result};
 
 const NODES_PER_CHECK: u32 = 256;
 
@@ -102,7 +103,7 @@ impl Linter<'_> {
             self.declarations(node);
             self.statements(node);
             self.expressions(node);
-            self.references(node);
+            self.references(node)?;
         }
         Ok(())
     }
@@ -116,19 +117,24 @@ impl Linter<'_> {
     }
 
     fn unit(&mut self, root: NodeId) {
-        let library = self.library_of_part();
-        let name = library
-            .as_deref()
-            .unwrap_or(self.path)
-            .file_name()
-            .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-        if !is_file_name(&name) {
-            self.report(
-                "file_names",
-                0,
-                0,
-                format!("The file name '{name}' isn't a lower_case_with_underscores identifier."),
-            );
+        const RULE: &str = "file_names";
+        if self.is_enabled(RULE) {
+            let library = self.library_of_part();
+            let name = library
+                .as_deref()
+                .unwrap_or(self.path)
+                .file_name()
+                .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+            if !is_file_name(&name) {
+                self.report(
+                    RULE,
+                    0,
+                    0,
+                    format!(
+                        "The file name '{name}' isn't a lower_case_with_underscores identifier."
+                    ),
+                );
+            }
         }
         self.dangling_documentation(root);
     }
@@ -139,46 +145,11 @@ impl Linter<'_> {
             Node::PartOfDirective(part) => Some(part),
             _ => None,
         })?;
-        let path = self.path.canonicalize().ok()?;
-        if let Some(uri) = part.uri {
-            let library = path.parent()?.join(ast.string_value(uri)?);
-            return library.is_file().then_some(library);
-        }
-        let name = path.file_name()?.to_str()?;
-        for folder in path.ancestors().skip(1) {
-            let library = std::fs::read_dir(folder)
-                .ok()?
-                .flatten()
-                .map(|entry| entry.path())
-                .filter(|file| {
-                    file.extension()
-                        .is_some_and(|extension| extension == "dart")
-                })
-                .find(|file| self.is_library_with_part(file, name, &path));
-            if library.is_some() || folder.join("pubspec.yaml").is_file() {
-                return library;
-            }
-        }
-        None
-    }
-
-    fn is_library_with_part(&self, file: &Path, name: &str, part: &Path) -> bool {
-        let Ok(source) = std::fs::read_to_string(file) else {
-            return false;
+        let owner = match part.uri {
+            Some(uri) => Owner::Uri(ast.string_value(uri)?),
+            None => Owner::Name,
         };
-        if !source.contains(name) {
-            return false;
-        }
-        let Ok(ast) = parse(&source, self.options) else {
-            return false;
-        };
-        directives(&ast).any(|directive| match ast.node(directive) {
-            Node::PartDirective(directive) => ast
-                .string_value(directive.uri)
-                .and_then(|uri| file.with_file_name(uri).canonicalize().ok())
-                .is_some_and(|found| found == part),
-            _ => false,
-        })
+        self.libraries.library_of(self.path, &owner)
     }
 
     fn dangling_documentation(&mut self, root: NodeId) {
