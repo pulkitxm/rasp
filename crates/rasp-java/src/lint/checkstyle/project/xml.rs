@@ -4,12 +4,26 @@ use quick_xml::reader::Reader;
 
 use super::Module;
 
+const NAMES: [&str; 8] = [
+    "-//Puppy Crawl//DTD Check Configuration 1.0//EN",
+    "-//Puppy Crawl//DTD Check Configuration 1.1//EN",
+    "-//Puppy Crawl//DTD Check Configuration 1.2//EN",
+    "-//Puppy Crawl//DTD Check Configuration 1.3//EN",
+    "-//Checkstyle//DTD Checkstyle Configuration 1.0//EN",
+    "-//Checkstyle//DTD Checkstyle Configuration 1.1//EN",
+    "-//Checkstyle//DTD Checkstyle Configuration 1.2//EN",
+    "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN",
+];
+
 impl Module {
     pub fn parse(xml: &str) -> Option<Self> {
         let mut reader = Reader::from_str(xml);
         let mut open: Vec<Self> = Vec::new();
+        let mut is_typed = false;
         loop {
             match reader.read_event().ok()? {
+                Event::DocType(text) => is_typed = is_known(&text),
+                Event::Start(_) | Event::Empty(_) if !is_typed => return None,
                 Event::Start(tag) if tag.local_name().as_ref() == "module" => {
                     open.push(Self::named(&tag)?);
                 }
@@ -58,6 +72,14 @@ impl Module {
             ..Self::default()
         })
     }
+}
+
+fn is_known(doctype: &str) -> bool {
+    let mut words = doctype.split_whitespace();
+    let is_public = words.next() == Some("module") && words.next() == Some("PUBLIC");
+    let name = doctype.split(['"', '\'']).nth(1).unwrap_or_default();
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    is_public && NAMES.contains(&name.as_str())
 }
 
 pub(super) fn attribute(tag: &BytesStart<'_>, name: &str) -> Option<String> {
