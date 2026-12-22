@@ -421,6 +421,9 @@ fn is_pruned_dir(start: &Path, dir: &Path, vendored: bool) -> bool {
 }
 
 fn in_source_tree(start: &Path, dir: &Path) -> bool {
+    if dir.join("__init__.py").is_file() {
+        return true;
+    }
     let (Ok(start), Ok(dir)) = (std::path::absolute(start), std::path::absolute(dir)) else {
         return false;
     };
