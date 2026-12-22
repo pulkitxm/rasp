@@ -157,6 +157,10 @@ impl Limits {
 }
 
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
+    crate::fmt::on_large_stack(|| fix_files(root, files))?
+}
+
+fn fix_files(root: &Path, files: &[PathBuf]) -> Result<usize> {
     let (linter, config) = linter(root, true)?;
     let mut fixed = 0;
     for file in files {
@@ -173,6 +177,10 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+    crate::fmt::on_large_stack(|| lint_files(root, files))?
+}
+
+fn lint_files(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let (linter, _) = linter(root, false)?;
     let mut linted = Linted::default();
     for file in files {
