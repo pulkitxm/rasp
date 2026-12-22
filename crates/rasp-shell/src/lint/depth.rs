@@ -1,5 +1,7 @@
+use std::collections::HashSet;
+
 use super::Lint;
-use super::checks::operand_depths;
+use super::checks::{keyed_arrays, operand_depths};
 use super::directive::Directives;
 use super::tree::{Id, Tree};
 use super::words::literal;
@@ -9,6 +11,7 @@ use crate::walk::Node;
 
 const OPTIONS: usize = 16;
 const TOP: usize = 2;
+const SOURCE: usize = 5;
 
 #[derive(Clone, Copy, Default)]
 struct Level {
@@ -21,6 +24,7 @@ pub(super) struct Depths(Vec<Level>);
 struct Builder<'t, 'a> {
     tree: &'t Tree<'a>,
     directives: &'t Directives,
+    keyed: HashSet<String>,
     levels: Vec<Level>,
     extra: Vec<usize>,
 }
@@ -30,6 +34,7 @@ impl Depths {
         let mut builder = Builder {
             tree,
             directives,
+            keyed: keyed_arrays(tree),
             levels: Vec::with_capacity(tree.len()),
             extra: vec![0; tree.len()],
         };
@@ -85,7 +90,7 @@ impl Builder<'_, '_> {
                     && cmd.exprs.last().is_some_and(is_sum))
             }
             _ => false,
-        };
+        } || self.is_key(id, parent);
         let step = match self.tree.node(id) {
             Node::Stmt(stmt) => return self.statement(id, stmt, parent, above.depth),
             Node::Arithm(_) => arithmetic(around, self.tree.node(id), flat),
@@ -110,19 +115,41 @@ impl Builder<'_, '_> {
         };
         let extra = self.extra.get(id).copied().unwrap_or_default();
         Level {
-            depth: above.depth + step + extra - if self.times_option(id) { 3 } else { 0 },
+            depth: above.depth + step + extra - if self.times_option(id, parent) { 3 } else { 0 },
             flat,
         }
     }
 
-    fn times_option(&self, id: Id) -> bool {
+    fn is_key(&self, id: Id, parent: Id) -> bool {
+        if self.keyed.is_empty() || !matches!(self.tree.node(id), Node::Arithm(_)) {
+            return false;
+        }
+        let name = match self.tree.node(parent) {
+            Node::Assign(assign) => assign.name.as_ref(),
+            Node::Part(WordPart::Param(param)) if param.naked_index() => param.param.as_ref(),
+            Node::Elem(_) => {
+                let assign = self.tree.parent(parent).and_then(|id| self.tree.parent(id));
+                match assign.map(|id| self.tree.node(id)) {
+                    Some(Node::Assign(assign)) => assign.name.as_ref(),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        name.is_some_and(|name| self.keyed.contains(&name.value))
+    }
+
+    fn times_option(&self, id: Id, call: Id) -> bool {
         let tree = self.tree;
+        if matches!(tree.node(id), Node::Assign(_)) {
+            return matches!(tree.node(call), Node::Command(Command::Call(call)) if times(call));
+        }
         let dashed = |id: Id| {
             matches!(tree.node(id), Node::Word(_)) && tree.text(tree.span(id)).starts_with('-')
         };
-        let Some(call) = tree.parent(id).filter(|_| dashed(id)) else {
+        if !dashed(id) {
             return false;
-        };
+        }
         let timed = tree
             .parent(call)
             .and_then(|stmt| tree.parent(stmt))
@@ -151,6 +178,15 @@ impl Builder<'_, '_> {
         let mut depth = above + usize::from(stmt.negated) + usize::from(stmt.background);
         let nested = matches!(around, Node::Command(Command::Binary(_))) && first;
         if !nested && self.directives.annotates(self.tree.span(id).0) {
+            depth += 1;
+        }
+        if let Some(Command::Call(call)) = &stmt.cmd
+            && call
+                .args
+                .iter()
+                .take(SOURCE)
+                .any(|word| self.directives.resolves(word.pos().offset() as usize))
+        {
             depth += 1;
         }
         let own = operator(stmt.cmd.as_ref());
@@ -259,7 +295,15 @@ const fn word(around: Node<'_>) -> usize {
 
 fn arithmetic(around: Node<'_>, own: Node<'_>, flat: bool) -> usize {
     match around {
-        Node::Part(WordPart::Param(_)) | Node::List(_) | Node::Command(_) if flat => 1,
+        Node::Part(WordPart::Param(_))
+        | Node::List(_)
+        | Node::Command(_)
+        | Node::Assign(_)
+        | Node::Elem(_)
+            if flat =>
+        {
+            1
+        }
         _ if flat => 0,
         Node::Arithm(ArithmExpr::Binary(binary)) => usize::from(
             binary.op != Token::Comma

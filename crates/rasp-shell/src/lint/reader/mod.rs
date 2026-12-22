@@ -112,6 +112,7 @@ pub(super) fn read(text: &str, source: Option<&str>) -> Reading {
     reader.visible_nulls(text);
     let end = reader.file();
     reader.directives.annotated.sort_unstable();
+    reader.directives.resolved.sort_unstable();
     Reading {
         notes: reader.notes,
         directives: reader.directives,

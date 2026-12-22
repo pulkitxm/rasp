@@ -211,22 +211,12 @@ pub(super) fn fallback(lint: &mut Lint<'_, '_>, id: Id) {
 }
 
 fn and_or(binary: &BinaryCmd) -> Option<(&BinaryCmd, &Stmt)> {
-    if binary.op == Token::OrOr {
-        return match &binary.x.cmd {
-            Some(Command::Binary(inner)) if inner.op == Token::AndAnd => Some((inner, &binary.y)),
-            _ => None,
-        };
+    match &binary.x.cmd {
+        Some(Command::Binary(inner)) if inner.op == Token::AndAnd && binary.op == Token::OrOr => {
+            Some((inner, &binary.y))
+        }
+        _ => None,
     }
-    let Some(Command::Func(func)) = &binary.y.cmd else {
-        return None;
-    };
-    let mut body = &func.body;
-    let mut last = None;
-    while let Some(Command::Binary(chain)) = &body.cmd {
-        last = (chain.op == Token::OrOr).then_some(&chain.y);
-        body = &chain.x;
-    }
-    (binary.op == Token::AndAnd).then_some(binary).zip(last)
 }
 
 fn first_word(stmt: &Stmt) -> Option<String> {

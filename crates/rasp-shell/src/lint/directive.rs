@@ -14,6 +14,7 @@ pub(super) struct Directives {
     pub(super) disabled: Vec<Disable>,
     pub(super) enabled: Vec<String>,
     pub(super) annotated: Vec<usize>,
+    pub(super) resolved: Vec<usize>,
     pub(super) extended: Option<bool>,
     pub(super) external: Option<bool>,
 }
@@ -28,6 +29,10 @@ impl Directives {
 
     pub(super) fn annotates(&self, at: usize) -> bool {
         self.annotated.binary_search(&at).is_ok()
+    }
+
+    pub(super) fn resolves(&self, at: usize) -> bool {
+        self.resolved.binary_search(&at).is_ok()
     }
 
     pub(super) fn disables_everywhere(&self, code: u16) -> bool {

@@ -1,3 +1,4 @@
+use super::super::tree::{Id, Tree};
 use super::super::words::{is_name, param_name};
 use super::quoting::assigned_name;
 use super::wording::Enabled;
@@ -21,7 +22,8 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                     && param.short
                     && !param.naked_index()
                     && param_name(param).is_some_and(is_name)
-                    && !assigned_name(tree, id, param) =>
+                    && !assigned_name(tree, id, param)
+                    && !is_title(tree, id) =>
             {
                 let (start, stop) = tree.span(id);
                 let depth = lint.depth(id);
@@ -52,6 +54,13 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             _ => {}
         }
     }
+}
+
+fn is_title(tree: &Tree<'_>, id: Id) -> bool {
+    tree.ancestors(id)
+        .find(|id| matches!(tree.node(*id), Node::Word(_)))
+        .and_then(|word| tree.parent(word))
+        .is_some_and(|id| matches!(tree.node(id), Node::Command(Command::TestDecl(_))))
 }
 
 fn matches_all(parts: &[WordPart]) -> bool {

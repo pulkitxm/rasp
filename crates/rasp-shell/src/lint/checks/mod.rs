@@ -37,6 +37,7 @@ mod variables;
 mod wording;
 
 use super::{Header, Lint, Severity};
+pub(super) use expand::keyed_arrays;
 pub(super) use tests::operand_depths;
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {

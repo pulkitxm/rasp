@@ -280,7 +280,11 @@ impl Reader {
                 self.sum_in_test();
                 return Ok(());
             }
-            _ = self.test_space(double)?;
+            let after = self.at;
+            if !self.test_space(double)? && split.is_none() {
+                self.note_at(1035, after);
+                self.split_word(after);
+            }
         }
     }
 
@@ -413,6 +417,9 @@ impl Reader {
                 .is_some_and(|c| !ends_word(c) && !matches!(c, '"' | ']'))
         {
             self.note_at(1035, self.at);
+            if matches!(self.peek(), Some('$' | '`')) {
+                self.split_word(self.at);
+            }
             self.at = start;
             return self.operand_word(double).map(|_| ());
         }
@@ -423,6 +430,7 @@ impl Reader {
         }
         if !self.test_space(double)? {
             self.note_at(1035, self.at);
+            self.split_word(self.at);
         }
         let operand = self.at;
         if self.peek() == Some(']') {
@@ -492,6 +500,7 @@ impl Reader {
         let after = self.at;
         if !self.test_space(double)? {
             self.note_at(1035, after);
+            self.split_word(after);
         }
         if regex {
             if self

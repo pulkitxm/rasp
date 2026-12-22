@@ -63,7 +63,11 @@ impl Reader {
             .last()
             .map_or(target, |source| Target::Named(source.clone()));
         let known = match target {
-            Target::Named(text) if text == "/dev/null" => return,
+            Target::Named(text) if text == "/dev/null" => {
+                let start = self.offset(word.start);
+                self.directives.resolved.push(start);
+                return;
+            }
             Target::Named(text) => !text.starts_with("~/"),
             Target::Joined => true,
             Target::Unknown => false,
