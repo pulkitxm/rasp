@@ -1,11 +1,11 @@
 use super::Rule;
+use crate::lint::accessors::accessors;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
 use crate::syntax::{
-    AccessorBlockSyntax, AccessorDeclListSyntax, AccessorDeclSyntax, DeclModifierListSyntax,
-    DeclReferenceExprSyntax, Keyword, ProtocolDeclSyntax, SubscriptDeclSyntax, Syntax,
-    SyntaxCollection, VariableDeclSyntax,
+    AccessorBlockSyntax, AccessorDeclSyntax, DeclModifierListSyntax, DeclReferenceExprSyntax,
+    Keyword, ProtocolDeclSyntax, SubscriptDeclSyntax, Syntax, SyntaxCollection, VariableDeclSyntax,
 };
 
 pub const RULE: Rule = Rule::warning("unused_setter_value", check);
@@ -31,10 +31,8 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
 }
 
 fn setter(block: AccessorBlockSyntax<'_>) -> Option<AccessorDeclSyntax<'_>> {
-    block
-        .accessors()
-        .as_::<AccessorDeclListSyntax<'_>>()?
-        .iter()
+    accessors(block)
+        .into_iter()
         .find(|accessor| accessor.accessor_specifier().is_keyword(Keyword::Set))
 }
 

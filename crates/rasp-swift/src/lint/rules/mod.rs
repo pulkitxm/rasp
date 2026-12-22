@@ -1,6 +1,7 @@
 mod class_delegate_protocol;
 mod comma;
 mod compiler_protocol_init;
+mod computed_accessors_order;
 mod deployment_target;
 mod duplicated_key_in_dictionary_literal;
 mod for_where;
@@ -76,6 +77,7 @@ pub static RULES: &[Rule] = &[
     class_delegate_protocol::RULE,
     comma::RULE,
     compiler_protocol_init::RULE,
+    computed_accessors_order::RULE,
     deployment_target::RULE,
     duplicated_key_in_dictionary_literal::RULE,
     for_where::RULE,

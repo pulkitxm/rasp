@@ -1,3 +1,4 @@
+mod accessors;
 pub mod commands;
 pub mod config;
 pub mod file;
