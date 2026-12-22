@@ -11,6 +11,7 @@ use serde_json::json;
 use crate::diagnostic::{Diagnostic, Severity};
 use crate::engine::{Outcome, ToolFailure};
 use crate::rules;
+use crate::skipped::Skipped;
 use crate::style::{Style, duration, plural, timing};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -40,7 +41,7 @@ pub(crate) fn render(
             pretty(out, outcome, Style { color: false })
         }
         Format::Junit => junit(out, outcome),
-        Format::Gitlab => gitlab(out, &outcome.diagnostics),
+        Format::Gitlab => gitlab(out, outcome),
     }
 }
 
@@ -139,7 +140,18 @@ pub(crate) fn summary(out: &mut dyn Write, outcome: &Outcome, style: Style) -> R
             outcome.duration
         )
     )?;
+    if !outcome.skipped.is_empty() {
+        writeln!(out, "{}", style.dim(&skipped_line(outcome)))?;
+    }
     Ok(())
+}
+
+fn skipped_line(outcome: &Outcome) -> String {
+    format!(
+        "Skipped {}: {}",
+        plural(outcome.skipped.len(), "file"),
+        crate::skipped::by_reason(&outcome.skipped)
+    )
 }
 
 pub(crate) fn counts(out: &mut dyn Write, outcome: &Outcome, style: Style) -> Result<()> {
@@ -207,6 +219,9 @@ fn compact(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
         plural(outcome.files_checked, "file"),
         duration(outcome.duration)
     );
+    if !outcome.skipped.is_empty() {
+        _ = write!(line, ", {} skipped", plural(outcome.skipped.len(), "file"));
+    }
     if !outcome.failed.is_empty() {
         _ = write!(
             line,
@@ -227,6 +242,7 @@ struct JsonReport<'a> {
     duration_ms: f64,
     summary: serde_json::Value,
     failed: &'a [ToolFailure],
+    skipped: &'a [Skipped],
     diagnostics: &'a [Diagnostic],
 }
 
@@ -244,6 +260,7 @@ fn json_report(out: &mut dyn Write, outcome: &Outcome, root: &str) -> Result<()>
             "complete": outcome.failed.is_empty(),
         }),
         failed: &outcome.failed,
+        skipped: &outcome.skipped,
         diagnostics: &outcome.diagnostics,
     };
     serde_json::to_writer_pretty(&mut *out, &report)?;
@@ -322,7 +339,13 @@ fn sarif(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
                     "level": "error",
                     "message": { "text": failure.message },
                     "properties": { "tool": failure.tool, "problem": failure.problem },
-                })).collect::<Vec<_>>(),
+                })).chain(outcome.skipped.iter().map(|file| json!({
+                    "level": "note",
+                    "message": { "text": format!("skipped {}: {}", file.path, file.reason) },
+                    "locations": [{ "physicalLocation": {
+                        "artifactLocation": { "uri": uri(&file.path) },
+                    }}],
+                }))).collect::<Vec<_>>(),
             }],
             "results": results
         }]
@@ -432,6 +455,9 @@ fn github_summary(outcome: &Outcome) -> Result<String> {
             crate::engine::describe(&outcome.failed)
         )?;
     }
+    if !outcome.skipped.is_empty() {
+        writeln!(table, "{}\n", skipped_line(outcome))?;
+    }
     let mut per_rule: BTreeMap<&str, usize> = BTreeMap::new();
     for d in &outcome.diagnostics {
         *per_rule.entry(d.rule.as_str()).or_default() += 1;
@@ -485,7 +511,9 @@ fn junit(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
         .filter(|ds| ds.iter().any(|d| d.severity == Severity::Error))
         .count();
     let errors = outcome.failed.len();
-    let tests = (by_file.len() + errors).max(1);
+    let skipped = outcome.skipped.len();
+    let checked = by_file.len() + errors;
+    let tests = checked.max(1) + skipped;
     writeln!(out, r#"<?xml version="1.0" encoding="UTF-8"?>"#)?;
     writeln!(
         out,
@@ -493,7 +521,7 @@ fn junit(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
     )?;
     writeln!(
         out,
-        r#"  <testsuite name="rasp" tests="{tests}" failures="{failures}" errors="{errors}" skipped="0" time="{seconds:.3}">"#
+        r#"  <testsuite name="rasp" tests="{tests}" failures="{failures}" errors="{errors}" skipped="{skipped}" time="{seconds:.3}">"#
     )?;
     for failure in &outcome.failed {
         let tool = xml_escape(&failure.tool);
@@ -505,6 +533,14 @@ fn junit(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
             xml_escape(&failure.message)
         )?;
         writeln!(out, "    </testcase>")?;
+    }
+    for file in &outcome.skipped {
+        let path = xml_escape(&file.path);
+        writeln!(
+            out,
+            r#"    <testcase classname="rasp" name="{path}" file="{path}"><skipped message="{}"/></testcase>"#,
+            xml_escape(&file.reason)
+        )?;
     }
     if by_file.is_empty() && errors == 0 {
         writeln!(
@@ -589,8 +625,24 @@ pub(crate) fn gitlab_value(diagnostics: &[Diagnostic]) -> serde_json::Value {
     )
 }
 
-fn gitlab(out: &mut dyn Write, diagnostics: &[Diagnostic]) -> Result<()> {
-    serde_json::to_writer_pretty(&mut *out, &gitlab_value(diagnostics))?;
+fn gitlab(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
+    let mut found = gitlab_value(&outcome.diagnostics);
+    if let serde_json::Value::Array(found) = &mut found {
+        found.extend(outcome.failed.iter().map(|failure| {
+            let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
+            sha2::Digest::update(&mut hasher, failure.tool.as_bytes());
+            sha2::Digest::update(&mut hasher, [0]);
+            sha2::Digest::update(&mut hasher, failure.message.as_bytes());
+            json!({
+                "description": failure.message,
+                "check_name": format!("{} incomplete", failure.tool),
+                "fingerprint": hex(&sha2::Digest::finalize(hasher)),
+                "severity": "blocker",
+                "location": { "path": ".", "lines": { "begin": 1 } },
+            })
+        }));
+    }
+    serde_json::to_writer_pretty(&mut *out, &found)?;
     writeln!(out)?;
     Ok(())
 }
@@ -657,6 +709,9 @@ pub(crate) fn fmt_report(
     };
     if failed > 0 {
         _ = write!(line, ", {} could not be formatted", plural(failed, "file"));
+    }
+    if !report.skipped.is_empty() {
+        _ = write!(line, ", {} skipped", plural(report.skipped.len(), "file"));
     }
     let mut missing: Vec<&str> = report.failed.iter().filter_map(|f| f.missing).collect();
     missing.sort_unstable();

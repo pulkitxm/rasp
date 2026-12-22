@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::OsString;
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
@@ -2365,11 +2365,34 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     Ok(combine(&codes))
 }
 
+const MANY_SKIPPED: usize = 10;
+
 fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
     if level >= LogLevel::Warn {
         let mut err = std::io::stderr().lock();
         for note in &report.notes {
             writeln!(err, "warning: {note}")?;
+        }
+        let mut by_reason: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for file in report.skipped.iter().filter(|file| !file.said) {
+            by_reason.entry(&file.reason).or_default().push(&file.path);
+        }
+        for (reason, files) in by_reason {
+            let named = if files.len() > MANY_SKIPPED {
+                1
+            } else {
+                files.len()
+            };
+            for path in files.iter().take(named) {
+                writeln!(err, "warning: {}", fmt::left_unformatted(path, reason))?;
+            }
+            if files.len() > named {
+                writeln!(
+                    err,
+                    "warning: the same holds for {}; `rasp fmt --check --output-format json` names each",
+                    plural(files.len() - named, "more file")
+                )?;
+            }
         }
     }
     Ok(())
@@ -2399,7 +2422,7 @@ fn format_web(
         };
     }
     let others = match &native {
-        Ok(Native::Report(report)) if report.files > 0 => ruff.and_then(|ruff| ruff.others),
+        Ok(Native::Report(report)) if report.has_summary() => ruff.and_then(|ruff| ruff.others),
         _ => None,
     };
     let level = flags.level();
@@ -2434,7 +2457,7 @@ fn format_web(
                 writeln!(err, "error: {}: {}", failed.path, failed.message)?;
             }
         }
-    } else if report.files > 0 {
+    } else if report.has_summary() {
         if flags.diff {
             for changed in &report.changed {
                 if let Some(diff) = &changed.diff {
@@ -2520,6 +2543,11 @@ fn fmt_json(
             "unformatted",
             "File would be reformatted",
         ));
+    }
+    for file in &report.skipped {
+        let mut item = unformatted(root, &file.path, "skipped", &file.reason);
+        item["severity"] = "warning".into();
+        items.push(item);
     }
     let mut err = std::io::stderr().lock();
     for failed in &report.failed {
@@ -2650,12 +2678,20 @@ fn format_stdin(
     } else {
         match fmt::format_file(root, resolver, &absolute, &rel, &text, range) {
             Ok(formatted) => formatted,
+            Err(error) if error.is::<fmt::LeftAlone>() => {
+                resolver.warn(fmt::left_unformatted(
+                    &path.display().to_string(),
+                    &error.to_string(),
+                ));
+                None
+            }
             Err(error) => {
                 if level >= LogLevel::Error {
                     writeln!(
                         std::io::stderr().lock(),
-                        "error: {}: {error:#}",
-                        path.display()
+                        "error: {}: {}",
+                        path.display(),
+                        fmt::problem(&error)
                     )?;
                 }
                 return Ok(2);

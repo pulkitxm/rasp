@@ -905,6 +905,7 @@ pub(crate) fn run(
             duration: started.elapsed(),
             notes: Vec::new(),
             failed: Vec::new(),
+            skipped: Vec::new(),
         },
         stats,
         bundles,

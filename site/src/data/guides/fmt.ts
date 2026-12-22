@@ -303,19 +303,23 @@ const guide: CommandGuide = {
           table: {
             head: ["Exit code", "Meaning"],
             rows: [
-              ["`0`", "Every file is formatted, or was formatted."],
+              [
+                "`0`",
+                "Every file rasp could format is formatted, or was formatted. Files left out on purpose are counted as `skipped`.",
+              ],
               [
                 "`1`",
                 "With `--check`, `--diff` or `-l`, at least one file would change.",
               ],
               [
                 "`2`",
-                "A file could not be formatted, for example because it does not parse, a Prettier config could not be loaded, or a usage error such as `--range` with more than one file. Prettier exits `2` in the same cases.",
+                "A file could not be formatted, for example because it does not parse, cannot be read or its formatter ran past the limits, a Prettier config could not be loaded, or a usage error such as `--range` with more than one file. Prettier exits `2` in the same cases.",
               ],
             ],
           },
         },
         "A file that is not UTF-8 text, such as a README saved as UTF-16, is left untouched with one line like `warning: README.md could not be read as UTF-8 text, so it was left unformatted`, and does not change the exit code.",
+        "Every file ends as formatted, failed or skipped, and rasp counts each. The skipped ones are files that are not UTF-8 text or hold a NUL byte, files over 10 MiB, lockfiles and minified files, SQL that is not in the configured dialect when `.sqruff` names none, a file whose formatter never settles, a language whose runtime is not installed, and a file you name that has no formatter. The total ends in `1 file skipped`, a warning says why, and `--output-format json` lists each with the code `skipped` and the severity `warning`. A file that does not parse is never skipped: rasp names it, prints where the parser stopped and exits 2.",
       ],
     },
     {
@@ -407,7 +411,7 @@ const guide: CommandGuide = {
           list: [
             "A second `rasp fmt` changes nothing. When a file changes, rasp formats the result again until the text settles and writes the settled text, so `rasp fmt --check` passes right after `rasp fmt`. A file that is already formatted takes one pass. Python files and notebooks always take one pass, written by Ruff's own formatter. This matters where the reference formatter changes its own output when run again: rasp then gives what repeated runs of that formatter end at, not what its first run gives. Known cases: Prettier 3.10.3 puts some member chains and parameter lists it broke one item per line back together on its second pass, google-java-format 2.0.0 re-indents the continuation of a long string it split, and clang-format 23.1.8 moves comments inside multi-line macros.",
             "When a formatter alternates between several texts, rasp always writes the same one, the shortest. A file that still changes after 16 passes, or whose formatted text its own formatter rejects, is left as it was and reported.",
-            "A formatter that runs past [`[limits]`](/docs/configuration/#limits), 120 seconds or 4096 MiB per file by default, is stopped and its file is reported as `skipped` without failing the run. Vendored folders (`vendor`, `Vendor`, `third_party`, `third-party`, `external`) are not formatted unless `[files] vendored = true` or they are a Java or Kotlin package.",
+            "A formatter that runs past [`[limits]`](/docs/configuration/#limits), 120 seconds or 4096 MiB per file by default, is stopped, its file is reported as `failed` and the run exits 2, while the other files are still formatted. Vendored folders (`vendor`, `Vendor`, `third_party`, `third-party`, `external`) are not formatted unless `[files] vendored = true` or they are a Java or Kotlin package.",
             "Django and Jinja tags and the expressions of TYPO3 Fluid templates in HTML files are written back exactly as they were, where Prettier splits or joins them. A page whose tags cannot be kept stays as written.",
             "`experimentalTernaries`, `insertPragma` and `plugins` from a Prettier config are not supported. rasp prints a warning and ignores them. A `parser` that rasp has no formatter for (`lwc`, `glimmer`, or `svelte` on a file that is not `.svelte`) leaves the file as written, with a warning.",
             "An HTML page with server code, such as `<% %>` in ERB and EJS or the `% if` lines of Mako, stays as written. So does a page of October CMS or Winter CMS, whose settings above the `==` line are no HTML.",

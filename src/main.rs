@@ -89,7 +89,7 @@ fn main() -> ExitCode {
     match cli::run() {
         Ok(code) => {
             footer::finish();
-            code
+            with_unread(code)
         }
         Err(error) if closed_stdout(&error) => ExitCode::SUCCESS,
         Err(error) => {
@@ -97,6 +97,26 @@ fn main() -> ExitCode {
             drop(writeln!(err, "rasp: {error:#}"));
             ExitCode::from(2)
         }
+    }
+}
+
+fn with_unread(code: ExitCode) -> ExitCode {
+    let unread = skipped::take_unread();
+    if unread.is_empty() {
+        return code;
+    }
+    let mut err = std::io::stderr().lock();
+    for (path, reason) in &unread {
+        drop(writeln!(
+            err,
+            "rasp: {}",
+            skipped::unread_message(path, reason)
+        ));
+    }
+    if code == ExitCode::SUCCESS || code == ExitCode::from(1) {
+        ExitCode::from(2)
+    } else {
+        code
     }
 }
 

@@ -238,6 +238,25 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     shell::is_shell(name).then_some(Formatter::Shfmt)
 }
 
+pub(crate) fn missing_formatter(name: &str) -> Option<String> {
+    let (needed, install) = if ruby::is_ruby(name) {
+        (RUBOCOP.name, RUBOCOP.install)
+    } else if rust::is_rust(name) {
+        ("rustfmt", "install Rust with rustup or set RASP_RUSTFMT")
+    } else if dart::is_dart(name) {
+        (DART.name, DART.install)
+    } else if kotlin::is_kotlin(name) {
+        (JAVA.name, JAVA.install)
+    } else if swift::is_swift(name) {
+        ("swift-format", "install Swift or set RASP_SWIFT_FORMAT")
+    } else {
+        return None;
+    };
+    formatter(name)
+        .is_none()
+        .then(|| format!("needs {needed}, which is not installed ({install})"))
+}
+
 fn not_emptied(text: &str, formatted: String) -> Result<String> {
     if formatted.trim().is_empty() && !text.trim().is_empty() {
         bail!("the formatter printed nothing, so the file was left as it is");

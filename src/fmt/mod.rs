@@ -42,6 +42,7 @@ pub(crate) use self::options::{EndOfLine, FmtOptions, Options, Parser};
 use self::oxc::verbatim_lines;
 use self::stable::{Passes, Settled};
 use crate::engine::{self, Request};
+use crate::skipped::Skipped;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -549,7 +550,7 @@ impl Failed {
     fn external(path: &str, error: &anyhow::Error) -> Self {
         Self {
             path: path.to_owned(),
-            message: format!("{error:#}"),
+            message: problem(error),
             missing: error
                 .downcast_ref::<crate::tools::managed::NotInstalled>()
                 .map(|missing| missing.tool),
@@ -557,25 +558,11 @@ impl Failed {
     }
 }
 
-#[derive(Debug)]
-pub(crate) struct Skipped {
-    pub(crate) path: String,
-    pub(crate) reason: String,
-}
-
-impl Skipped {
-    fn new(path: &str, reason: impl Into<String>) -> Self {
-        Self {
-            path: path.to_owned(),
-            reason: reason.into(),
-        }
-    }
-}
-
-impl std::fmt::Display for Skipped {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} {}, so it was left unformatted", self.path, self.reason)
-    }
+pub(crate) fn problem(error: &anyhow::Error) -> String {
+    error.downcast_ref::<crate::child::Stopped>().map_or_else(
+        || format!("{error:#}"),
+        |stopped| format!("{stopped}; raise `[limits]` in rasp.toml if it needs more"),
+    )
 }
 
 #[derive(Debug)]
@@ -589,7 +576,7 @@ impl LeftAlone {
 
 impl std::fmt::Display for LeftAlone {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}, so it was left unformatted", self.0)
+        f.write_str(&self.0)
     }
 }
 
@@ -604,6 +591,12 @@ pub(crate) struct Report {
     pub(crate) duration: Duration,
     pub(crate) notes: Vec<String>,
     pub(crate) sources: Vec<(String, String)>,
+}
+
+impl Report {
+    pub(crate) const fn has_summary(&self) -> bool {
+        self.files > 0 || !self.skipped.is_empty() || !self.failed.is_empty()
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -645,14 +638,13 @@ impl FileOutcome {
                     "could not be read as UTF-8 text"
                 },
             )),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Self::Skipped(
-                Skipped::new(rel, "was removed while rasp was running"),
-            ),
-            Err(error) => Self::Failed(Failed {
-                path: rel.to_owned(),
-                message: format!("cannot read it: {error}"),
-                missing: None,
-            }),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                Self::Skipped(Skipped::new(rel, "was removed while rasp was running"))
+            }
+            Err(error) => {
+                crate::skipped::unread(path, &error);
+                Self::Ignored
+            }
         }
     }
 }
@@ -721,7 +713,7 @@ fn settled_text(
             None => formatted,
         },
         Settled::Never => {
-            resolver.warn(Skipped::new(rel, stable::never()).to_string());
+            resolver.warn(left_unformatted(rel, &stable::never()));
             text.to_owned()
         }
     }
@@ -758,22 +750,27 @@ pub(crate) fn run(
     progress: &(dyn Fn(usize) + Sync),
 ) -> Result<Report> {
     let started = Instant::now();
-    let selected = engine::select_files(request)?
+    let selected: Vec<PathBuf> = engine::select_files(request)?
         .into_iter()
         .filter(|path| !resolver.ignored(path))
         .filter(|path| {
             !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
         })
         .collect();
-    let files: Vec<_> = crate::tools::in_scope(request.root, selected)?
-        .into_iter()
-        .filter_map(|path| {
-            let rel = engine::relative(request.root, &path);
-            Kind::detect(&rel)
-                .filter(|kind| kind.native())
-                .map(|kind| (path, rel, kind))
-        })
-        .collect();
+    let scoped = crate::tools::in_scope(request.root, selected)?;
+    let mut skipped = Vec::new();
+    let mut files = Vec::with_capacity(scoped.len());
+    for path in scoped {
+        let rel = engine::relative(request.root, &path);
+        match Kind::detect(&rel) {
+            Some(kind) if !engine::skip_by_name(&rel) => {
+                if kind.native() {
+                    files.push((path, rel, kind));
+                }
+            }
+            _ => skipped.extend(unformattable(request, &path, &rel)),
+        }
+    }
     let total = files.len();
     let caches = external_caches(request.root, &files, resolver, mode);
     let (files, batched) = split_batched(files);
@@ -854,12 +851,46 @@ pub(crate) fn run(
         }
         report.files += 1;
     }
+    report.skipped.append(&mut skipped);
+    report
+        .skipped
+        .extend(crate::skipped::reported(request.root));
+    report.failed.extend(
+        crate::skipped::take_unread()
+            .into_iter()
+            .map(|(path, reason)| Failed {
+                path: engine::relative(request.root, &path),
+                message: format!(
+                    "cannot read it: {reason}; {}",
+                    crate::skipped::advice(&path)
+                ),
+                missing: None,
+            }),
+    );
     report.changed.sort_by(|a, b| a.path.cmp(&b.path));
     report.failed.sort_by(|a, b| a.path.cmp(&b.path));
-    report.skipped.sort_by(|a, b| a.path.cmp(&b.path));
+    report.skipped.sort();
     report.sources.sort();
     report.duration = started.elapsed();
     Ok(report)
+}
+
+pub(crate) fn left_unformatted(path: &str, reason: &str) -> String {
+    format!("{path} {reason}, so it was left unformatted")
+}
+
+fn unformattable(request: &Request<'_>, path: &Path, rel: &str) -> Option<Skipped> {
+    let asked = request.paths.iter().any(|asked| asked == path);
+    if let Some(reason) = engine::name_skip(rel) {
+        let known = asked || Kind::detect(rel).is_some_and(Kind::native);
+        return known.then(|| Skipped {
+            said: !asked,
+            ..Skipped::new(rel, format!("is left out by its name ({reason})"))
+        });
+    }
+    crate::tools::missing_formatter(rel)
+        .or_else(|| asked.then(|| "has no formatter in rasp".to_owned()))
+        .map(|reason| Skipped::new(rel, reason))
 }
 
 fn unsupported(rel: &str, parser: Parser) -> FileOutcome {

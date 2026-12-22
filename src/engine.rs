@@ -19,6 +19,7 @@ use crate::diagnostic::{Diagnostic, Finding, Fix, LineIndex, Severity};
 use crate::jvm_package::is_jvm_package;
 use crate::lang::Lang;
 use crate::rules::{self, CATALOG, FileCtx, Options};
+use crate::skipped::Skipped;
 use walk::Walk;
 
 pub(crate) const DEFAULT_EXCLUDES: &[&str] = &[
@@ -113,6 +114,8 @@ pub(crate) struct Outcome {
     pub(crate) notes: Vec<String>,
     #[serde(default)]
     pub(crate) failed: Vec<ToolFailure>,
+    #[serde(default)]
+    pub(crate) skipped: Vec<Skipped>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -121,6 +124,7 @@ pub(crate) enum Problem {
     NotInstalled,
     Failed,
     FileFailed,
+    Unread,
     Unsaved,
 }
 
@@ -179,6 +183,7 @@ pub(crate) fn describe(failures: &[ToolFailure]) -> String {
         (Problem::NotInstalled, "could not be installed"),
         (Problem::Failed, "could not run"),
         (Problem::FileFailed, "could not lint every file"),
+        (Problem::Unread, "could not read every file"),
         (Problem::Unsaved, "could not save every fix"),
     ] {
         let mut tools: Vec<&str> = failures
@@ -645,7 +650,7 @@ pub(crate) fn walk_by(
                 continue;
             }
             Err(error) => {
-                crate::skipped::report(start, &error);
+                crate::skipped::read_error(start, &error);
                 continue;
             }
         }
@@ -706,22 +711,26 @@ pub(crate) fn relative(root: &Path, path: &Path) -> String {
 }
 
 pub(crate) fn skip_by_name(rel: &str) -> bool {
+    name_skip(rel).is_some()
+}
+
+pub(crate) fn name_skip(rel: &str) -> Option<&'static str> {
     let name = rel.rsplit('/').next().unwrap_or(rel);
     if SKIPPED_NAMES.contains(&name) {
-        return true;
+        return Some("lock file");
     }
     let lower = name.to_ascii_lowercase();
-    if lower.contains(".min.")
-        || Path::new(&lower)
-            .extension()
-            .is_some_and(|ext| ext == "map" || ext == "snap")
-    {
-        return true;
+    let ext = lower.rsplit_once('.').map(|(_, ext)| ext);
+    if lower.contains(".min.") {
+        Some("minified")
+    } else if ext.is_some_and(|ext| ext == "map" || ext == "snap") {
+        Some("generated")
+    } else if is_encrypted(&lower) {
+        Some("encrypted")
+    } else {
+        ext.is_some_and(|ext| BINARY_EXTENSIONS.contains(&ext))
+            .then_some("binary")
     }
-    is_encrypted(&lower)
-        || lower
-            .rsplit_once('.')
-            .is_some_and(|(_, ext)| BINARY_EXTENSIONS.contains(&ext))
 }
 
 pub(crate) fn is_encrypted(rel: &str) -> bool {
@@ -777,9 +786,13 @@ pub(crate) fn read_bytes(path: &Path) -> Option<Vec<u8>> {
         .ok()
 }
 
+fn is_binary(bytes: &[u8]) -> bool {
+    let probe = bytes.get(..bytes.len().min(8192)).unwrap_or(bytes);
+    memchr::memchr(0, probe).is_some()
+}
+
 pub(crate) fn decode(bytes: Vec<u8>) -> Option<String> {
-    let probe = bytes.get(..bytes.len().min(8192)).unwrap_or(&[]);
-    if memchr::memchr(0, probe).is_some() {
+    if is_binary(&bytes) {
         return None;
     }
     String::from_utf8(bytes).ok()
@@ -815,7 +828,9 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
     let checked = AtomicUsize::new(0);
     let fixed_files = AtomicUsize::new(0);
     let fixes_applied = AtomicUsize::new(0);
+    let unread = AtomicUsize::new(0);
     let unsaved = Mutex::new(Vec::new());
+    let skipped = Mutex::new(Vec::new());
     let mut diagnostics: Vec<Diagnostic> = files
         .par_chunk_by(|a, b| a.parent() == b.parent())
         .flat_map(|files| files.par_chunks(STATES_AT_ONCE))
@@ -828,7 +843,14 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
                 progress(done);
             }
             match result {
-                Some(file) => {
+                Checked::Skipped(reason) => {
+                    skipped
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push(Skipped::new(&rel, reason));
+                    Vec::new()
+                }
+                Checked::File(file) => {
                     if file.fixes > 0 {
                         _ = fixed_files.fetch_add(1, Ordering::Relaxed);
                         _ = fixes_applied.fetch_add(file.fixes, Ordering::Relaxed);
@@ -841,18 +863,30 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
                     }
                     file.diagnostics
                 }
-                None => Vec::new(),
+                Checked::Unread => {
+                    _ = unread.fetch_add(1, Ordering::Relaxed);
+                    Vec::new()
+                }
             }
         })
         .collect();
     diagnostics.extend(lockfile_conflicts(request.root, &files, &plan));
     diagnostics.sort();
     progress(files.len());
+    let mut skipped = skipped.into_inner().unwrap_or_else(PoisonError::into_inner);
+    let files_checked = files
+        .len()
+        .saturating_sub(skipped.len() + unread.into_inner());
+    skipped.extend(crate::skipped::reported(request.root));
+    skipped.sort();
+    let mut failed = unsaved.into_inner().unwrap_or_else(PoisonError::into_inner);
+    failed.extend(crate::skipped::failures("check"));
     Ok(Outcome {
         notes: Vec::new(),
-        failed: unsaved.into_inner().unwrap_or_else(PoisonError::into_inner),
+        failed,
+        skipped,
         diagnostics,
-        files_checked: files.len(),
+        files_checked,
         files_fixed: fixed_files.into_inner(),
         fixes_applied: fixes_applied.into_inner(),
         duration: started.elapsed(),
@@ -866,42 +900,69 @@ struct FileResult {
     unsaved: Option<Unsaved>,
 }
 
+enum Checked {
+    File(FileResult),
+    Skipped(&'static str),
+    Unread,
+}
+
 fn cached_check(
     results: &ResultCache,
     (path, state): (&Path, std::io::Result<FileState>),
     rel: &str,
     plan: &Plan,
     fix: bool,
-) -> Option<FileResult> {
-    if skip_by_name(rel) {
-        return None;
+) -> Checked {
+    if let Some(reason) = name_skip(rel) {
+        return Checked::Skipped(reason);
     }
-    let state = state
-        .map_err(|error| crate::skipped::read_error(path, &error))
-        .ok()?;
+    let state = match state {
+        Ok(state) => state,
+        Err(error) => return unreadable(path, &error),
+    };
     let file = plan.for_file(rel);
     let found = if state.len > file.options.max_bytes {
         file.oversized(rel, state.len)
     } else {
-        results.get_or_compute_known(path, rel, &state, |bytes| {
-            Some(Computed::keep(
-                bytes
-                    .and_then(decode)
-                    .map_or_else(Vec::new, |text| file.check(rel, &text)),
-            ))
-        })?
+        let read = results.get_or_compute_known(path, rel, &state, |bytes| {
+            let bytes = bytes?;
+            let binary = is_binary(&bytes);
+            Some(Computed::keep(match decode(bytes) {
+                Some(text) => Ok(file.check(rel, &text)),
+                None => Err(binary),
+            }))
+        });
+        match read {
+            Some(Ok(found)) => found,
+            Some(Err(true)) => return Checked::Skipped("binary"),
+            Some(Err(false)) => return Checked::Skipped("not UTF-8 text"),
+            None => {
+                return match std::fs::metadata(path) {
+                    Err(error) => unreadable(path, &error),
+                    Ok(_) => Checked::Unread,
+                };
+            }
+        }
     };
     if fix
         && found.iter().any(|d| d.fixable)
         && let Some(fixed) = file.fix(path, rel)
     {
-        return Some(fixed);
+        return Checked::File(fixed);
     }
-    Some(FileResult {
+    Checked::File(FileResult {
         diagnostics: found,
         fixes: 0,
         unsaved: None,
     })
+}
+
+fn unreadable(path: &Path, error: &std::io::Error) -> Checked {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        return Checked::Skipped("removed while rasp was running");
+    }
+    crate::skipped::read_error(path, error);
+    Checked::Unread
 }
 
 impl FilePlan<'_> {

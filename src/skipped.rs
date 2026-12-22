@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -7,14 +7,108 @@ const MIB: u64 = 1024 * 1024;
 const MAX_MIB: u64 = 10;
 pub(crate) const MAX_BYTES: u64 = MAX_MIB * MIB;
 
-static REPORTED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+type Ledger = Mutex<BTreeMap<PathBuf, String>>;
 
-pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
-    let first = REPORTED
+static REPORTED: Ledger = Mutex::new(BTreeMap::new());
+static UNREAD: Ledger = Mutex::new(BTreeMap::new());
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Skipped {
+    pub(crate) path: String,
+    pub(crate) reason: String,
+    #[serde(skip)]
+    pub(crate) said: bool,
+}
+
+impl Skipped {
+    pub(crate) fn new(path: &str, reason: impl Into<String>) -> Self {
+        Self {
+            path: path.to_owned(),
+            reason: reason.into(),
+            said: false,
+        }
+    }
+}
+
+fn enter(ledger: &Ledger, path: &Path, reason: &dyn std::fmt::Display) -> bool {
+    let mut entries = ledger.lock().unwrap_or_else(PoisonError::into_inner);
+    if entries.contains_key(path) {
+        return false;
+    }
+    entries
+        .insert(path.to_path_buf(), reason.to_string())
+        .is_none()
+}
+
+pub(crate) fn reported(root: &Path) -> Vec<Skipped> {
+    REPORTED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .insert(path.to_path_buf());
-    if first {
+        .iter()
+        .map(|(path, reason)| Skipped {
+            path: crate::engine::relative(root, path),
+            reason: reason.clone(),
+            said: true,
+        })
+        .collect()
+}
+
+pub(crate) fn unread(path: &Path, error: &std::io::Error) {
+    if error.kind() == std::io::ErrorKind::PermissionDenied {
+        _ = enter(&UNREAD, path, &"permission denied");
+    } else {
+        _ = enter(&UNREAD, path, error);
+    }
+}
+
+pub(crate) fn take_unread() -> Vec<(PathBuf, String)> {
+    std::mem::take(&mut *UNREAD.lock().unwrap_or_else(PoisonError::into_inner))
+        .into_iter()
+        .collect()
+}
+
+pub(crate) fn unread_message(path: &Path, reason: &str) -> String {
+    format!("cannot read {}: {reason}; {}", shown(path), advice(path))
+}
+
+pub(crate) fn advice(path: &Path) -> &'static str {
+    if path.is_dir() {
+        "make the folder readable, or add it to .gitignore"
+    } else {
+        "make it readable, or exclude it"
+    }
+}
+
+pub(crate) fn by_reason(skipped: &[Skipped]) -> String {
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for file in skipped {
+        let reason = if file.said {
+            "named in a warning"
+        } else {
+            file.reason.as_str()
+        };
+        *counts.entry(reason).or_default() += 1;
+    }
+    counts
+        .into_iter()
+        .map(|(reason, count)| format!("{count} {reason}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+pub(crate) fn failures(tool: &str) -> Vec<crate::engine::ToolFailure> {
+    take_unread()
+        .into_iter()
+        .map(|(path, reason)| crate::engine::ToolFailure {
+            tool: tool.to_owned(),
+            problem: crate::engine::Problem::Unread,
+            message: unread_message(&path, &reason),
+        })
+        .collect()
+}
+
+pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
+    if enter(&REPORTED, path, reason) {
         drop(writeln!(
             std::io::stderr().lock(),
             "warning: skipped {}: {reason}",
@@ -25,7 +119,10 @@ pub(crate) fn report(path: &Path, reason: &dyn std::fmt::Display) {
 
 pub(crate) fn walk_error(error: &ignore::Error) {
     match error {
-        ignore::Error::WithPath { path, err } => report(path, &reason(err)),
+        ignore::Error::WithPath { path, err } => match err.io_error() {
+            Some(error) => read_error(path, error),
+            None => report(path, &reason(err)),
+        },
         ignore::Error::WithDepth { err, .. } | ignore::Error::WithLineNumber { err, .. } => {
             walk_error(err);
         }
@@ -37,7 +134,7 @@ pub(crate) fn walk_error(error: &ignore::Error) {
 
 pub(crate) fn read_error(path: &Path, error: &std::io::Error) {
     if error.kind() != std::io::ErrorKind::NotFound {
-        report(path, error);
+        unread(path, error);
     }
 }
 

@@ -188,7 +188,19 @@ fn check_json_warns_about_a_skipped_file_on_stderr() {
         assert_eq!(output.status.code(), Some(1), "{stderr}");
         assert_eq!(stderr.matches(warning).count(), shown, "{format}: {stderr}");
         let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(!stdout.contains("latin.ts"), "{stdout}");
         assert!(stdout.contains("app.ts"), "{stdout}");
+        assert!(stdout.contains("latin.ts"), "{stdout}");
+        for (code, severity) in [("unformatted", "error"), ("skipped", "warning")] {
+            assert_eq!(
+                stdout.matches(&format!("\"{code}\"")).count(),
+                2,
+                "{stdout}"
+            );
+            assert_eq!(
+                stdout.matches(&format!("\"{severity}\"")).count(),
+                1,
+                "{stdout}"
+            );
+        }
     }
 }

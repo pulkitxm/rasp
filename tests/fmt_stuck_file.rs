@@ -15,7 +15,9 @@ done
 "#;
 
 struct Run {
+    code: Option<i32>,
     texts: Vec<String>,
+    stdout: String,
     stderr: String,
     log: String,
     took: Duration,
@@ -51,13 +53,15 @@ fn fmt(files: &[(&str, &str)]) -> Run {
             .iter()
             .map(|(rel, _)| std::fs::read_to_string(dir.path().join(rel)).unwrap())
             .collect(),
+        code: output.status.code(),
+        stdout: String::from_utf8(output.stdout).unwrap(),
         stderr: String::from_utf8(output.stderr).unwrap(),
         log: std::fs::read_to_string(log).unwrap(),
     }
 }
 
 #[test]
-fn a_file_that_the_formatter_never_finishes_is_skipped_alone() {
+fn a_file_that_the_formatter_never_finishes_fails_alone() {
     for ext in ["kt", "java"] {
         let names: Vec<String> = ["A", "B", "Slow", "Y", "Z"]
             .iter()
@@ -78,9 +82,10 @@ fn a_file_that_the_formatter_never_finishes_is_skipped_alone() {
             run.stderr
         );
         assert!(
-            run.stderr.contains(&format!("skipped: Slow.{ext} (")),
-            "{ext}: {}",
-            run.stderr
+            run.code == Some(2) && run.stdout.contains(&format!("failed Slow.{ext}  ")),
+            "{ext}: {:?} {}",
+            run.code,
+            run.stdout
         );
         assert!(run.took < Duration::from_secs(20), "{ext}: {:?}", run.took);
     }

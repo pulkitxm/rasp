@@ -32,6 +32,7 @@ mod checker {
     use crate::cache::Computed;
     use crate::diagnostic::{Diagnostic, Finding, Severity};
     use crate::engine::{self, IgnoreRules, Outcome, Plan, Request};
+    use crate::skipped::Skipped;
 
     use super::RULE;
     use super::dictionary::Spelling;
@@ -395,6 +396,13 @@ mod checker {
         let fixed_files = AtomicUsize::new(0);
         let fixes_applied = AtomicUsize::new(0);
         let too_big = std::sync::Mutex::new(Vec::new());
+        let left_out = std::sync::Mutex::new(Vec::new());
+        let leave_out = |rel: &str, reason: &str| {
+            left_out
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(Skipped::new(rel, reason));
+        };
         let unsaved = std::sync::Mutex::new(Vec::new());
         let mut diagnostics: Vec<Diagnostic> = files
             .par_iter()
@@ -406,6 +414,7 @@ mod checker {
                 let rel = engine::relative(request.root, path);
                 let level = plan.engine_level(RULE, &rel);
                 let Some(resolved) = speller.policy(path).filter(|_| level != Severity::Off) else {
+                    leave_out(&rel, "turned off in the config");
                     return Vec::new();
                 };
                 let Resolved {
@@ -422,16 +431,32 @@ mod checker {
                             meta.len() >> 20,
                             super::MAX_BYTES >> 20
                         ));
+                    leave_out(&rel, "over the size limit");
                     return Vec::new();
                 }
-                let cached: Vec<Diagnostic> = results
+                let (left, cached): (Option<String>, Vec<Diagnostic>) = results
                     .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {
-                        let source = bytes
-                            .filter(|_| policy.check_files && !engine::is_encrypted(&rel))
-                            .and_then(|bytes| decode(bytes, *explicit, policy));
-                        Some(Computed::keep(diagnose(path, &rel, level, &resolved, source)))
+                        let mut left = None;
+                        let mut source = None;
+                        if let Some(bytes) = bytes {
+                            if !policy.check_files {
+                                left = Some("turned off in the config");
+                            } else if engine::is_encrypted(&rel) {
+                                left = Some("encrypted");
+                            } else {
+                                source = decode(bytes, *explicit, policy);
+                                left = source.is_none().then_some("binary");
+                            }
+                        }
+                        Some(Computed::keep((
+                            left.map(str::to_owned),
+                            diagnose(path, &rel, level, &resolved, source),
+                        )))
                     })
                     .unwrap_or_default();
+                if let Some(reason) = left {
+                    leave_out(&rel, &reason);
+                }
                 if !request.fix || !cached.iter().any(|d| d.fixable) {
                     return cached;
                 }
@@ -481,13 +506,23 @@ mod checker {
             .into_inner()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         notes.sort();
+        let mut skipped = left_out
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut failed = unsaved
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let unread = crate::skipped::failures("spell");
+        let files_checked = files.len().saturating_sub(skipped.len() + unread.len());
+        failed.extend(unread);
+        skipped.extend(crate::skipped::reported(request.root));
+        skipped.sort();
         Ok(Outcome {
             notes,
-            failed: unsaved
-                .into_inner()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            failed,
+            skipped,
             diagnostics,
-            files_checked: files.len(),
+            files_checked,
             files_fixed: fixed_files.into_inner(),
             fixes_applied: fixes_applied.into_inner(),
             duration: started.elapsed(),

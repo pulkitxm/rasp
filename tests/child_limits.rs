@@ -66,7 +66,7 @@ fn text(output: &Output) -> String {
 }
 
 #[test]
-fn a_formatter_past_the_time_limit_is_skipped_and_the_run_finishes() {
+fn a_formatter_past_the_time_limit_fails_its_file_and_the_run_finishes() {
     let dir = project("[limits]\ntimeout = 1\n");
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let slow = fake(tools.path(), "slow", slow_body());
@@ -77,14 +77,14 @@ fn a_formatter_past_the_time_limit_is_skipped_and_the_run_finishes() {
     let text = text(&output);
     assert!(started.elapsed() < Duration::from_secs(20), "{text}");
     assert!(
-        text.contains("skipped: deploy.sh (slow timed out after 1s)"),
+        text.contains("failed deploy.sh  slow timed out after 1s"),
         "{text}"
     );
-    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert_eq!(output.status.code(), Some(2), "{text}");
 }
 
 #[test]
-fn a_batched_java_format_past_the_time_limit_skips_its_files() {
+fn a_batched_java_format_past_the_time_limit_fails_its_files() {
     let dir = project("[limits]\ntimeout = 1\n");
     for name in ["A", "B", "C"] {
         std::fs::write(
@@ -104,18 +104,16 @@ fn a_batched_java_format_past_the_time_limit_skips_its_files() {
     assert!(started.elapsed() < Duration::from_secs(20), "{text}");
     for name in ["A", "B", "C"] {
         assert!(
-            text.contains(&format!(
-                "skipped: {name}.java (slowjava timed out after 1s)"
-            )),
+            text.contains(&format!("failed {name}.java  slowjava timed out after 1s")),
             "{text}"
         );
     }
-    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert_eq!(output.status.code(), Some(2), "{text}");
 }
 
 #[cfg(unix)]
 #[test]
-fn a_formatter_past_the_memory_limit_is_skipped() {
+fn a_formatter_past_the_memory_limit_fails_its_file() {
     if Command::new("python3").arg("--version").output().is_err() {
         return;
     }
@@ -133,10 +131,10 @@ fn a_formatter_past_the_memory_limit_is_skipped() {
     let text = text(&output);
     assert!(started.elapsed() < Duration::from_secs(20), "{text}");
     assert!(
-        text.contains("skipped: deploy.sh (hungry used more than 100 MiB of memory)"),
+        text.contains("failed deploy.sh  hungry used more than 100 MiB of memory"),
         "{text}"
     );
-    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert_eq!(output.status.code(), Some(2), "{text}");
 }
 
 #[cfg(unix)]
