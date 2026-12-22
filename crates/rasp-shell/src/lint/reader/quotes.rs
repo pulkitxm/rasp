@@ -147,9 +147,20 @@ impl Reader {
         inner.offsets.push(self.offset(at));
         self.backquotes
             .push((self.offset(start + 1), self.offset(at), quoted));
+        let notes = self.notes.len();
         self.within(start, |reader| {
-            if reader.inner_script(inner) == End::Broken {
-                reader.blank(start + 1, at);
+            match reader.inner_script(inner) {
+                End::Broken => {
+                    reader.repairs.force();
+                    reader.blank(start + 1, at);
+                    reader.forget(notes, &[2296]);
+                }
+                End::Stopped(end) => {
+                    let rest = (start + 1..at).find(|at| reader.offset(*at) >= end);
+                    reader.repairs.force();
+                    reader.blank(rest.unwrap_or(at), at);
+                }
+                End::Whole => {}
             }
             Ok(())
         })?;

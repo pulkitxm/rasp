@@ -59,15 +59,10 @@ impl Parser<'_> {
     }
 
     fn test_op(&self) -> Option<Token> {
-        let val = if self.loose {
-            self.val.trim_start_matches('\\')
-        } else {
-            &self.val
-        };
-        match val {
-            "-a" if self.loose => Some(Token::AndAnd),
-            "-o" if self.loose => Some(Token::OrOr),
-            val => binary_op(val),
+        match self.val.as_str() {
+            "-a" if self.loose || self.plain_sign() => Some(Token::AndAnd),
+            "-o" if self.loose || self.plain_sign() => Some(Token::OrOr),
+            val => binary_op(val).or_else(|| self.plain_sign().then_some(Token::RdrIn)),
         }
     }
 
@@ -149,9 +144,9 @@ impl Parser<'_> {
         let op_pos = self.pos;
         let op = match self.tok {
             Token::Eof | Token::RightParen => return Ok(None),
-            Token::LitWord => unary_op(&self.val).filter(|op| {
-                self.lang.is_bash() || !matches!(op, Token::TsRefVar | Token::TsModif)
-            }),
+            Token::LitWord => unary_op(&self.val)
+                .filter(|op| self.lang.is_bash() || !matches!(op, Token::TsRefVar | Token::TsModif))
+                .or_else(|| self.plain_sign().then_some(Token::TsExists)),
             Token::ExclMark => Some(Token::ExclMark),
             _ => None,
         };

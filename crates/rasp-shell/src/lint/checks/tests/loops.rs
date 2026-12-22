@@ -157,7 +157,7 @@ fn redirect(lint: &mut Lint<'_, '_>, id: Id) {
     };
     let runs = match &stmt.cmd {
         Some(Command::Call(call)) => !call.args.is_empty(),
-        Some(Command::Decl(_) | Command::Let(_)) => true,
+        Some(Command::Decl(_) | Command::Let(_) | Command::Coproc(_)) => true,
         _ => false,
     };
     let Node::Redirect(redirect) = tree.node(id) else {

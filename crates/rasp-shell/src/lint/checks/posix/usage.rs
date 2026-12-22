@@ -22,11 +22,14 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                 }
                 if let Some(Command::Let(cmd)) = &stmt.cmd {
                     let mut span = let_span(stmt, cmd, tree.src).0;
-                    if let Some(ArithmExpr::Word(word)) = cmd.exprs.last()
-                        && span.1 <= word.end().offset() as usize
-                        && let Some(stop) = let_stop(tree.src, word)
+                    let end = cmd
+                        .exprs
+                        .last()
+                        .map_or(0, |expr| expr.end().offset() as usize);
+                    if span.1 <= end
+                        && let Some(ArithmExpr::Word(word)) = cmd.exprs.last()
                     {
-                        span.1 = stop;
+                        span.1 = let_stop(tree.src, word).unwrap_or(span.1);
                     }
                     arithmetic(lint, span);
                 }
@@ -150,11 +153,13 @@ fn exported(lint: &mut Lint<'_, '_>, stmt: &Stmt, words: &[Word]) {
             [part] => Some(part),
             _ => None,
         };
-        if matches!(part, Some(WordPart::Param(param)) if param.simple()) {
+        let (start, stop) = (word.pos().offset() as usize, word.end().offset() as usize);
+        let continued = lint.tree.joined(stop) > stop;
+        if !continued && matches!(part, Some(WordPart::Param(param)) if param.simple()) {
             lint.span(
                 2163,
                 Severity::Warning,
-                (word.pos().offset() as usize, word.end().offset() as usize),
+                (start, stop),
                 "This exports the variable that the value names. Leave the `$` out.",
             );
         }

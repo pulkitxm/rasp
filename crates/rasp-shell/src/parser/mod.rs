@@ -112,7 +112,7 @@ pub(crate) struct PendingHdoc {
 )]
 pub(crate) struct Parser<'s> {
     pub(crate) src: &'s str,
-    pub(crate) plain: &'s [usize],
+    pub(crate) plain: &'s [(usize, usize)],
     pub(crate) wide: bool,
     pub(crate) loose: bool,
     pub(crate) bsp: usize,
@@ -129,6 +129,7 @@ pub(crate) struct Parser<'s> {
     pub(crate) quote: u32,
     pub(crate) eql_offs: Option<usize>,
     pub(crate) naked_index: bool,
+    pub(crate) sign_end: Option<u32>,
     pub(crate) zsh_sub_depth: u32,
     pub(crate) zsh_brace_depth: u32,
     pub(crate) zsh_rbrace: Pos,
@@ -172,7 +173,7 @@ pub(crate) fn parse_plain(
     src: &str,
     lang: Lang,
     max_nodes: u32,
-    plain: &[usize],
+    plain: &[(usize, usize)],
     (wide, loose): (bool, bool),
 ) -> Res<File> {
     if u32::try_from(src.len()).is_err() || src.contains([EOF, ESC_NEWL]) {
@@ -192,7 +193,7 @@ pub(crate) fn parse_plain(
 }
 
 impl<'s> Parser<'s> {
-    const fn new(src: &'s str, lang: Lang, max_nodes: u32, plain: &'s [usize]) -> Self {
+    const fn new(src: &'s str, lang: Lang, max_nodes: u32, plain: &'s [(usize, usize)]) -> Self {
         Self {
             src,
             plain,
@@ -212,6 +213,7 @@ impl<'s> Parser<'s> {
             quote: quote::NO_STATE,
             eql_offs: Some(0),
             naked_index: false,
+            sign_end: None,
             zsh_sub_depth: 0,
             zsh_brace_depth: 0,
             zsh_rbrace: Pos::NONE,

@@ -6,13 +6,13 @@ use crate::lexer::MASK;
 
 #[derive(Default)]
 pub(in super::super) struct Repairs {
-    negations: Vec<usize>,
-    plain: Vec<usize>,
+    plain: Vec<Mark>,
     needed: Vec<Edit>,
     edits: Vec<Edit>,
     forced: bool,
 }
 
+type Mark = (usize, usize);
 type Edit = (usize, usize, char);
 
 fn edited<'a>(text: &'a str, edits: impl Iterator<Item = &'a Edit>) -> Cow<'a, str> {
@@ -47,14 +47,8 @@ impl Repairs {
         self.edits.truncate(edits);
     }
 
-    pub(in super::super) fn negations(&self) -> Vec<usize> {
-        let mut plain = self.negations.clone();
-        plain.sort_unstable();
-        plain
-    }
-
-    pub(in super::super) fn plain(&self) -> Vec<usize> {
-        let mut plain = [self.negations.as_slice(), self.plain.as_slice()].concat();
+    pub(in super::super) fn plain(&self) -> Vec<Mark> {
+        let mut plain = self.plain.clone();
         plain.sort_unstable();
         plain
     }
@@ -82,19 +76,12 @@ impl Reader {
     }
 
     pub(super) fn plain_mark(&mut self, start: usize) {
-        self.repairs.negations.push(self.offset(start));
+        self.repairs.plain.push((self.offset(start), 0));
     }
 
-    pub(super) fn plain_bracket(&mut self, start: usize) {
-        self.repairs.negations.push(self.offset(start));
-    }
-
-    pub(super) fn split_word(&mut self, at: usize) {
-        self.repairs.negations.push(self.offset(at));
-    }
-
-    pub(super) fn plain_parentheses(&mut self, start: usize) {
-        self.repairs.plain.push(self.offset(start));
+    pub(super) fn plain_sign(&mut self, start: usize, stop: usize) {
+        let (start, stop) = (self.offset(start), self.offset(stop));
+        self.repairs.plain.push((start, stop - start));
     }
 
     pub(super) fn join_test(&mut self, start: usize, all: bool) {

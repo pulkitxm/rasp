@@ -87,7 +87,7 @@ impl Reader {
             self.within(start, |reader| reader.select_clause(start))?;
         } else if self.keyword("case") {
             self.within(start, Self::case_clause)?;
-        } else if self.sees_keyword("function") {
+        } else if self.sees_keyword("function") && self.look(8) != Some('[') {
             return self.function_clause();
         } else if self.sees_keyword("coproc") {
             return self.coproc();
@@ -123,6 +123,7 @@ impl Reader {
         self.at += 1;
         if !self.space() && !matches!(self.peek(), None | Some('\n' | '(' | '#')) {
             self.note_at(1054, self.at);
+            self.plain_mark(self.at - 1);
         }
         self.all_space()?;
         if self.peek() == Some('}') {
@@ -554,6 +555,7 @@ impl Reader {
         }
         if self.at == name {
             self.at = start;
+            self.plain_sign(start, start + 8);
             return Ok(false);
         }
         if self.peek() == Some('{') {
@@ -563,6 +565,7 @@ impl Reader {
         _ = self.space();
         if self.peek() == Some('(') && !self.parameters() {
             self.at = start;
+            self.plain_sign(start, start + 8);
             return Ok(false);
         }
         self.at = after;

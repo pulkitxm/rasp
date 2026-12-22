@@ -168,7 +168,7 @@ pub(super) fn is_test(tree: &Tree<'_>, stmt: Id) -> bool {
         Node::Command(Command::Test(_)) => true,
         Node::Command(Command::Call(call)) if call.assigns.is_empty() => {
             let cmd = Cmd::new(tree, id);
-            call.args.first().and_then(bare) == Some("[")
+            (tree.leads(id) && call.args.first().and_then(bare) == Some("["))
                 || cmd.name.as_deref().and_then(|name| name.rsplit('/').next()) == Some("test")
         }
         _ => false,
@@ -182,7 +182,9 @@ pub(super) fn of<'a>(tree: &Tree<'a>, id: Id) -> Option<Cond<'a>> {
             let words: Vec<&Word> = call.args.iter().collect();
             match words.as_slice() {
                 [first, inner @ .., last]
-                    if bare(first) == Some("[") && bare(last).is_some_and(closes_test) =>
+                    if bare(first) == Some("[")
+                        && bare(last).is_some_and(closes_test)
+                        && tree.leads(id) =>
                 {
                     parse(inner)
                 }

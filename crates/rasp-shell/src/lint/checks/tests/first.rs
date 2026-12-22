@@ -1,14 +1,14 @@
 use super::super::expand::array::every_element;
 use super::super::expand::name::name_index;
 use super::alias::command_span;
-use super::cond::{constant, source};
+use super::cond::{bracket_end, constant, source};
 use super::words::flag_text;
 use super::{Lint, Severity};
 use crate::ast::{Assign, Command, ParamExp, ParamPrefix, Word, WordPart};
 use crate::lint::fix::Edit;
 use crate::lint::shell::Shell;
 use crate::lint::tree::Id;
-use crate::lint::words::{is_name, param_name, part_literal, unescape};
+use crate::lint::words::{is_name, param_name, part_literal, split_name, unescape};
 use crate::walk::Node;
 
 const SPECIAL: [char; 8] = ['!', '@', '{', '}', '[', '*', '?', '+'];
@@ -21,6 +21,9 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         match tree.node(id) {
             Node::Command(Command::Call(call)) => {
                 for id in tree.children(id).take(call.assigns.len()) {
+                    if matches!(tree.node(id), Node::Assign(assign) if split_name(assign)) {
+                        invalid(lint, tree.span(id));
+                    }
                     if let Node::Assign(assign) = tree.node(id)
                         && let Some(value) = &assign.value
                         && value.pos().offset() as usize > tree.span(id).0
@@ -34,13 +37,27 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                     continue;
                 };
                 let second = words.next();
-                if source(tree, first).starts_with('[') {
+                let test = source(tree, first).starts_with('[');
+                if test && tree.leads(id) {
                     continue;
                 }
                 text(lint, first, word);
-                assignment(lint, id, first, word, second.is_none());
+                assignment(
+                    lint,
+                    id,
+                    first,
+                    word,
+                    second.is_none() && call.assigns.is_empty(),
+                );
                 if let Some((second, _)) = second {
                     operator(lint, id, second);
+                }
+            }
+            Node::Command(Command::Let(_)) => {
+                if let Some(first) = tree.children(id).next()
+                    && source(tree, first).starts_with('=')
+                {
+                    operator(lint, id, first);
                 }
             }
             Node::Command(Command::Decl(decl)) => {
@@ -188,7 +205,21 @@ struct Target<'w> {
     before: &'w [WordPart],
     text: String,
     append: bool,
+    compares: bool,
     stop: usize,
+}
+
+fn outer_equals(text: &str) -> Option<usize> {
+    let mut at = 0;
+    loop {
+        let rest = text.get(at..)?;
+        let next = rest.find(['=', '['])?;
+        let found = rest.get(next..)?;
+        if found.starts_with('=') {
+            return Some(at + next);
+        }
+        at += next + bracket_end(found).unwrap_or(1);
+    }
 }
 
 fn target(word: &Word) -> Option<Target<'_>> {
@@ -197,15 +228,24 @@ fn target(word: &Word) -> Option<Target<'_>> {
         .iter()
         .enumerate()
         .find_map(|(index, part)| match part {
-            WordPart::Lit(lit) => lit.value.find('=').map(|at| (index, lit, at)),
+            WordPart::Lit(lit) => outer_equals(&lit.value).map(|at| (index, lit, at)),
             _ => None,
         })?;
     let text = unescape(lit.value.get(..at)?.trim_end_matches('\\'), false);
-    let append = text.ends_with('+');
+    let escaped = lit.value.get(..at)?.ends_with('\\');
+    let append = text.ends_with('+') && !escaped;
     Some(Target {
         before: word.parts.get(..index)?,
-        text: text.strip_suffix('+').unwrap_or(&text).to_owned(),
+        text: text
+            .strip_suffix('+')
+            .filter(|_| append)
+            .unwrap_or(&text)
+            .to_owned(),
         append,
+        compares: lit.value.get(at..).is_some_and(|text| {
+            let piece = text.get(..chunk_end(text, 0)).unwrap_or_default();
+            piece.replace('\\', "").contains("==")
+        }),
         stop: lit.end.offset() as usize,
     })
 }
@@ -217,7 +257,12 @@ fn assignment(lint: &mut Lint<'_, '_>, call: Id, id: Id, word: &Word, alone: boo
     let tree = lint.tree;
     let raw = source(tree, id);
     let plain = unescape(raw, false);
-    let word_span = (start(raw, tree.span(id).0), tree.span(id).1);
+    let word_span = (start(raw, tree.span(id).0), tree.joined(tree.span(id).1));
+    let bare = tree.span(call).0 == tree.span(id).0;
+    if !bare && plain.starts_with('!') {
+        invalid(lint, word_span);
+        return;
+    }
     if let Some(rest) = plain.strip_prefix('!') {
         if rest.starts_with('=') {
             let span = (word_span.0 + 1, word_span.1);
@@ -225,7 +270,17 @@ fn assignment(lint: &mut Lint<'_, '_>, call: Id, id: Id, word: &Word, alone: boo
         }
         return;
     }
-    if target.before.is_empty() && target.text.is_empty() {
+    let signed = raw.starts_with("\\+") && !target.text.is_empty() && !target.append;
+    let added = raw.starts_with("\\+=") && !raw.starts_with("\\+==");
+    if (raw.starts_with("\\\\") || signed || added) && target.before.is_empty() {
+        invalid(lint, word_span);
+        return;
+    }
+    if raw.starts_with("\\+==") {
+        compared(lint, word_span);
+        return;
+    }
+    if target.before.is_empty() && (target.text.is_empty() || raw.starts_with("+\\=")) {
         border(lint, call, id, &plain, alone);
         return;
     }
@@ -236,11 +291,7 @@ fn assignment(lint: &mut Lint<'_, '_>, call: Id, id: Id, word: &Word, alone: boo
     {
         return;
     }
-    let equal = word.parts.iter().any(|part| match part {
-        WordPart::Lit(lit) => lit.value.replace('\\', "").contains("=="),
-        _ => false,
-    });
-    if equal {
+    if target.compares {
         compared(lint, word_span);
         return;
     }
@@ -328,8 +379,8 @@ fn literal_target(
     depth: usize,
 ) {
     let text = target.text.as_str();
-    let chunk = (word.0, target.stop);
-    if text.chars().all(|c| c.is_ascii_digit()) && !target.append {
+    let chunk = (word.0, lint.tree.joined(target.stop));
+    if text.len() < 3 && text.chars().all(|c| c.is_ascii_digit()) && !target.append {
         if text == "0" {
             zero(lint, chunk, Edit::head(chunk.0, 1, "BASH_ARGV0", depth));
         } else {

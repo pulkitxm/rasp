@@ -67,6 +67,14 @@ fn check(lint: &mut Lint<'_, '_>, names: &HashSet<String>, double: bool, cond: &
         Cond::Word(x) => nullary(lint, double, *x),
         Cond::Unary(op, x) => unary(lint, double, op, *x),
         Cond::Binary(op, x, y) => {
+            if double && matches!(op.text.as_str(), "<" | ">") && op.raw != op.text {
+                lint.span(
+                    2075,
+                    Severity::Error,
+                    op.span,
+                    "`[[ ]]` needs no backslash or quotes before `<` and `>`.",
+                );
+            }
             order(lint, double, op, *x, *y);
             numbers(lint, names, double, op, *x, *y);
             equality(lint, double, op, *x, *y);
@@ -194,6 +202,14 @@ fn unary(lint: &mut Lint<'_, '_>, double: bool, op: &Op, x: Operand<'_>) {
             op.span,
             "Use `-e`, the standard form, to test that a file exists.",
             fix,
+        );
+    }
+    if op.text == "-v" && !double && is_glob(x.word) {
+        lint.at(
+            2208,
+            Severity::Error,
+            x.id,
+            "The shell may replace this pattern with file names. Quote it or use `[[ ]]`.",
         );
     }
     if op.text == "-n" && !double && unquoted(lint.tree, x) {
@@ -391,9 +407,9 @@ fn order(lint: &mut Lint<'_, '_>, double: bool, op: &Op, x: Operand<'_>, y: Oper
     if !matches!(op.text.as_str(), "<" | ">" | "<=" | ">=") {
         return;
     }
-    let portable = lint.shell == Shell::Sh && !double;
+    let portable = lint.shell == Shell::Sh;
     let known = !portable || matches!(op.text.as_str(), "<" | ">");
-    if known && (op.number || count(x.word) || count(y.word)) {
+    if known && (count(x.word) || count(y.word)) {
         lint.span(
             2071,
             Severity::Error,
@@ -401,6 +417,14 @@ fn order(lint: &mut Lint<'_, '_>, double: bool, op: &Op, x: Operand<'_>, y: Oper
             "This compares text. Use `-lt`, `-gt`, `-le` or `-ge` to compare numbers.",
         );
         return;
+    }
+    if matches!(op.text.as_str(), "<=" | ">=") && !portable {
+        lint.span(
+            2122,
+            Severity::Error,
+            op.span,
+            "No test has this operator. Use `!` and the opposite one.",
+        );
     }
     report_decimals(lint, x, y);
     if matches!(op.raw.as_str(), "<" | ">") && !double && !portable {

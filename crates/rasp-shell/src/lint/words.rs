@@ -10,6 +10,20 @@ fn parentheses(text: &str, depth: usize) -> usize {
     })
 }
 
+pub(super) fn gap(src: &str, start: usize) -> usize {
+    let mut at = start;
+    while let Some(rest) = src.get(at..) {
+        if rest.starts_with([' ', '\t']) {
+            at += 1;
+        } else if rest.starts_with("\\\n") {
+            at += 2;
+        } else {
+            break;
+        }
+    }
+    at - start
+}
+
 pub(super) fn element_depths(tree: &Tree<'_>, array: Id) -> Vec<(Id, usize, usize)> {
     let mut last = tree.span(array).0 + 1;
     let mut depth = 0;
@@ -118,8 +132,15 @@ pub(super) fn is_name(text: &str) -> bool {
 }
 
 pub(super) fn assign_name(assign: &Assign) -> Option<&str> {
-    let name = assign.name.as_ref()?.value.as_str();
-    is_name(name).then_some(name)
+    let name = assign.name.as_ref().filter(|_| !split_name(assign))?;
+    is_name(&name.value).then_some(name.value.as_str())
+}
+
+pub(super) fn split_name(assign: &Assign) -> bool {
+    assign.name.as_ref().is_some_and(|name| {
+        let len = (name.end.offset() - name.pos.offset()) as usize;
+        is_name(&name.value) && len > name.value.len()
+    })
 }
 
 pub(super) fn command_name(cmd: &Command) -> Option<String> {
