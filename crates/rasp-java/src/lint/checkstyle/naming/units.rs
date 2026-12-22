@@ -27,10 +27,8 @@ pub(super) fn types_and_file(file: &File<'_>, found: &mut Vec<Finding>) {
             Data::Modifiers { flags, .. } if flags.contains(Flags::PUBLIC))
     };
     let other_public = others.iter().any(|(_, class)| is_public(class));
-    let stem = file
-        .name
-        .rsplit_once('.')
-        .map_or(file.name, |(stem, _)| stem);
+    let name = file.name.rsplit('/').next().unwrap_or(file.name);
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
     if first.name != stem && !other_public {
         let message = format!("Name the file after the type `{}`", first.name);
         found.push(file.token_finding("OuterTypeFilename", first_start, message));
@@ -85,6 +83,13 @@ pub(super) fn package(file: &File<'_>, found: &mut Vec<Finding>) {
     let node = &file.ast[*name];
     let tokens = file.tokens(node.start, node.end).iter();
     let name: String = tokens.map(|token| file.token_text(*token)).collect();
+    if let Some((folder, _)) = file.name.rsplit_once('/')
+        && !folder.ends_with(&name.replace('.', "/"))
+        && let Some(word) = file.previous(node.start)
+    {
+        let message = format!("Move the file to the folder of its package `{name}`");
+        found.push(file.token_finding("PackageDeclaration", word.start, message));
+    }
     if !is_package_name(&name) {
         let message = format!("Write the package name in lower case, without `_`: `{name}`");
         found.push(file.token_finding("PackageName", node.start, message));

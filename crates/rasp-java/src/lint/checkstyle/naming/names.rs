@@ -156,7 +156,9 @@ impl Names<'_, '_> {
     }
 
     fn method(&mut self, method: &Method<'_>, owner: ClassKind) {
-        self.type_parameters("MethodTypeParameterName", &method.type_params);
+        if !method.constructor {
+            self.type_parameters("MethodTypeParameterName", &method.type_params);
+        }
         for id in &method.params {
             self.variable(*id, Role::Parameter);
         }
