@@ -240,9 +240,9 @@ fn script(path: &Path, text: &str, reading: Reading) -> Vec<Finding> {
         End::Stopped(at) => text.get(..at).unwrap_or(text),
         End::Broken => "",
     };
+    let plain = reading.repairs.plain();
     let repaired = || {
         let repaired = reading.repairs.all(readable);
-        let plain = reading.repairs.plain();
         parse(&repaired, lang, header.ksh, &plain).or_else(|_| {
             parser::parse_plain(
                 &repaired,
@@ -256,13 +256,7 @@ fn script(path: &Path, text: &str, reading: Reading) -> Vec<Finding> {
     let file = if reading.repairs.forced() {
         repaired()
     } else {
-        parse(
-            &reading.repairs.needed(readable),
-            lang,
-            header.ksh,
-            &reading.repairs.negations(),
-        )
-        .or_else(|_| repaired())
+        parse(&reading.repairs.needed(readable), lang, header.ksh, &plain).or_else(|_| repaired())
     };
     let checked = reading.end != End::Broken && file.is_ok();
     let file = file.unwrap_or_default();

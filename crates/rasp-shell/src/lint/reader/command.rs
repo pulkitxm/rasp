@@ -2,6 +2,7 @@ use super::compound::CLOSING_WORDS;
 use super::sourced::Sourcing;
 use super::word::{Word, ends_word};
 use super::{Fail, Reader, Res, UNREAD, is_name, is_name_start, is_space, is_wide_space};
+use crate::lexer::MASK;
 
 const CLOSING: [&str; 7] = ["then", "do", "done", "fi", "esac", "elif", "else"];
 pub(super) const SWALLOWED: [&str; 5] = ["then", "do", "done", "fi", "esac"];
@@ -585,7 +586,13 @@ impl Reader {
     }
 
     fn argument(&mut self) -> Res<Option<Word>> {
-        let word = self.checked_word()?;
+        let notes = self.notes.len();
+        self.keyword_as_word(&SWALLOWED);
+        let keyword = self.notes.len() > notes;
+        let word = self.word()?;
+        if keyword && self.slice(word.start, word.stop).iter().all(|c| *c != '\\') {
+            self.plain_sign(word.start, word.stop);
+        }
         if word.is_empty() {
             if self.peek() == Some('(') {
                 self.note_at(1036, self.at);
@@ -879,8 +886,16 @@ impl Reader {
             }
             self.at = start;
         }
-        if self.checked_word()?.is_empty() {
+        let word = self.checked_word()?;
+        if word.is_empty() {
             return Err(self.fail());
+        }
+        if self.nested > 0 {
+            for at in self.bare(word.start, word.stop) {
+                if self.char_at(at) == Some('=') {
+                    self.fill(at, at + 1, MASK);
+                }
+            }
         }
         if self.peek() == Some('(') {
             self.note_at(1036, self.at);

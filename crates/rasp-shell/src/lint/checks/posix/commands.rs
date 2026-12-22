@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 
 use super::super::super::shell::Shell;
+use super::super::super::words::gap;
 use super::{Arg, Posix, Simple, UNKNOWN};
 use crate::ast::{ArithmExpr, Command, LetClause, Stmt, Word, WordPart};
 
@@ -107,13 +108,17 @@ pub(super) fn let_span<'c>(
         .exprs
         .last()
         .map_or(start + 3, |expr| expr.end().offset() as usize);
-    let rest = src.get(stop..).unwrap_or_default();
-    let after = rest.trim_start_matches([' ', '\t']);
-    let spaces = rest.len() - after.len();
+    let spaces = if cmd.exprs.is_empty() {
+        0
+    } else {
+        gap(src, stop)
+    };
+    let after = src.get(stop + spaces..).unwrap_or_default();
+    let open = src.get(..stop).is_some_and(|text| text.ends_with('='));
     let last = quoted.filter(|_| spaces == 0);
     if last.is_some() {
         stop -= 1;
-    } else if !after.starts_with('#') {
+    } else if !open && !after.starts_with('#') {
         stop += spaces;
     }
     for redir in &stmt.redirs {

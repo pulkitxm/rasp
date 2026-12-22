@@ -156,7 +156,7 @@ impl Parser<'_> {
             };
             exprs.push(expr);
         }
-        if exprs.is_empty() {
+        if exprs.is_empty() && !self.wide {
             return Err(follow_err_exp(let_pos, "let"));
         }
         self.post_nested(old);

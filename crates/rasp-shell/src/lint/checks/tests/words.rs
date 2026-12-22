@@ -21,9 +21,11 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         match tree.node(id) {
             Node::Command(Command::Call(_)) => call(lint, id),
             Node::Command(Command::Let(_)) => {
-                for arg in tree.children(id) {
-                    sum_equals(lint, arg);
+                let args: Vec<_> = tree.children(id).collect();
+                for arg in &args {
+                    sum_equals(lint, *arg);
                 }
+                trailing_bracket(lint, &args);
             }
             Node::Command(Command::Decl(decl)) => declaration(lint, id, decl),
             Node::Array(array) => elements(lint, id, array),
@@ -59,7 +61,8 @@ fn call(lint: &mut Lint<'_, '_>, id: Id) {
         .words(id)
         .map(|(id, word)| Operand { id, word })
         .collect();
-    trailing_bracket(lint, &all);
+    let ids: Vec<_> = all.iter().map(|word| word.id).collect();
+    trailing_bracket(lint, &ids);
     let (name, args) = arguments(tree, id);
     match name.as_deref() {
         Some("cp") => copy(lint, &args),
@@ -82,26 +85,29 @@ fn call(lint: &mut Lint<'_, '_>, id: Id) {
     }
 }
 
-fn trailing_bracket(lint: &mut Lint<'_, '_>, args: &[Operand<'_>]) {
+fn trailing_bracket(lint: &mut Lint<'_, '_>, args: &[Id]) {
     let Some(last) = args.last() else {
         return;
     };
-    let open = match source(lint.tree, last.id) {
+    let open = match source(lint.tree, *last) {
         "]" | "\\]" => "[",
         "]]" => "[[",
         _ => return,
     };
-    let balanced = args
-        .iter()
-        .any(|word| constant(word.word).is_some_and(|text| text == open));
+    let balanced = args.iter().any(|id| match lint.tree.node(*id) {
+        Node::Word(word) => {
+            constant(word).is_some_and(|text| text == open) || source(lint.tree, *id) == open
+        }
+        _ => false,
+    });
     let test = args
         .first()
-        .is_some_and(|first| source(lint.tree, first.id).starts_with('['));
+        .is_some_and(|first| source(lint.tree, *first).starts_with('['));
     if !balanced && !test {
         lint.at(
             2171,
             Severity::Warning,
-            last.id,
+            *last,
             "This bracket closes nothing. The opening one is missing.",
         );
     }
@@ -296,7 +302,8 @@ fn declaration(lint: &mut Lint<'_, '_>, id: Id, decl: &DeclClause) {
     if let Some(last) = children.last()
         && matches!(tree.node(*last), Node::Assign(assign) if assign.name.is_none())
     {
-        trailing_bracket(lint, &words);
+        let ids: Vec<_> = words.iter().map(|word| word.id).collect();
+        trailing_bracket(lint, &ids);
     }
     let mut last = HashMap::new();
     for (at, id) in children.iter().enumerate() {
@@ -402,6 +409,9 @@ fn literal_equals(lint: &mut Lint<'_, '_>, word: &Word, depth: usize) {
         let WordPart::Lit(lit) = part else {
             continue;
         };
+        if !lit.value.contains('=') {
+            continue;
+        }
         let start = lit.pos.offset() as usize;
         let stop = lit.end.offset() as usize;
         let text = lint.tree.src.get(start..stop).unwrap_or_default();

@@ -398,6 +398,9 @@ impl Parser<'_> {
 
     fn reserved(&mut self, stmt: &mut Stmt) -> Res<Option<&'static str>> {
         let posix = self.lang == Lang::Posix;
+        if self.plain_sign() {
+            return Ok(None);
+        }
         match self.val.as_str() {
             "if" => self.if_clause(stmt)?,
             "while" | "until" => self.while_clause(stmt)?,

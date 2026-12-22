@@ -1,14 +1,14 @@
 use super::super::expand::array::every_element;
 use super::super::expand::name::name_index;
 use super::alias::command_span;
-use super::cond::{constant, source};
+use super::cond::{bracket_end, constant, source};
 use super::words::flag_text;
 use super::{Lint, Severity};
 use crate::ast::{Assign, Command, ParamExp, ParamPrefix, Word, WordPart};
 use crate::lint::fix::Edit;
 use crate::lint::shell::Shell;
 use crate::lint::tree::Id;
-use crate::lint::words::{is_name, param_name, part_literal, unescape};
+use crate::lint::words::{is_name, param_name, part_literal, split_name, unescape};
 use crate::walk::Node;
 
 const SPECIAL: [char; 8] = ['!', '@', '{', '}', '[', '*', '?', '+'];
@@ -21,6 +21,9 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         match tree.node(id) {
             Node::Command(Command::Call(call)) => {
                 for id in tree.children(id).take(call.assigns.len()) {
+                    if matches!(tree.node(id), Node::Assign(assign) if split_name(assign)) {
+                        invalid(lint, tree.span(id));
+                    }
                     if let Node::Assign(assign) = tree.node(id)
                         && let Some(value) = &assign.value
                         && value.pos().offset() as usize > tree.span(id).0
@@ -34,7 +37,8 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                     continue;
                 };
                 let second = words.next();
-                if source(tree, first).starts_with('[') {
+                let test = source(tree, first).starts_with('[');
+                if test && call.assigns.is_empty() {
                     continue;
                 }
                 text(lint, first, word);
@@ -197,13 +201,26 @@ struct Target<'w> {
     stop: usize,
 }
 
+fn outer_equals(text: &str) -> Option<usize> {
+    let mut at = 0;
+    loop {
+        let rest = text.get(at..)?;
+        let next = rest.find(['=', '['])?;
+        let found = rest.get(next..)?;
+        if found.starts_with('=') {
+            return Some(at + next);
+        }
+        at += next + bracket_end(found).unwrap_or(1);
+    }
+}
+
 fn target(word: &Word) -> Option<Target<'_>> {
     let (index, lit, at) = word
         .parts
         .iter()
         .enumerate()
         .find_map(|(index, part)| match part {
-            WordPart::Lit(lit) => lit.value.find('=').map(|at| (index, lit, at)),
+            WordPart::Lit(lit) => outer_equals(&lit.value).map(|at| (index, lit, at)),
             _ => None,
         })?;
     let text = unescape(lit.value.get(..at)?.trim_end_matches('\\'), false);
@@ -241,11 +258,17 @@ fn assignment(lint: &mut Lint<'_, '_>, call: Id, id: Id, word: &Word, alone: boo
         }
         return;
     }
-    if raw.starts_with("\\\\") && target.before.is_empty() {
+    let signed = raw.starts_with("\\+") && !target.text.is_empty() && !target.append;
+    let added = raw.starts_with("\\+=") && !raw.starts_with("\\+==");
+    if (raw.starts_with("\\\\") || signed || added) && target.before.is_empty() {
         invalid(lint, word_span);
         return;
     }
-    if target.before.is_empty() && target.text.is_empty() {
+    if raw.starts_with("\\+==") {
+        compared(lint, word_span);
+        return;
+    }
+    if target.before.is_empty() && (target.text.is_empty() || raw.starts_with("+\\=")) {
         border(lint, call, id, &plain, alone);
         return;
     }

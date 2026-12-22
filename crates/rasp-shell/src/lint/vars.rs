@@ -5,7 +5,7 @@ use super::flow::{is_assign_op, plain};
 use super::reader;
 use super::tree::{Id, Tree};
 use super::words::{
-    assign_name, element_depths, is_field, is_name, literal, loose_sum, param_name,
+    assign_name, element_depths, gap, is_field, is_name, literal, loose_sum, param_name, split_name,
 };
 use crate::ast::{
     ArithmExpr, Assign, Command, DeclClause, Loop, ParamExp, TestExpr, Word, WordPart,
@@ -152,7 +152,7 @@ pub(super) fn name_span(tree: &Tree<'_>, id: Id, assign: &Assign) -> (usize, usi
     let stop = assign
         .name
         .as_ref()
-        .map_or(start, |name| name.end.offset() as usize);
+        .map_or(start, |name| tree.joined(name.end.offset() as usize));
     let stop = assign.index.as_ref().map_or(stop, |index| {
         let after = index.end().offset() as usize;
         tree.src
@@ -435,9 +435,7 @@ impl<'a> Vars<'a> {
     fn quoted_sum(&mut self, tree: &Tree<'a>, word: &'a Word) {
         let start = word.pos().offset() as usize;
         let end = word.end().offset() as usize;
-        let gap = tree.src.get(end..).map_or(0, |rest| {
-            rest.len() - rest.trim_start_matches([' ', '\t']).len()
-        });
+        let gap = gap(tree.src, end);
         let inner = tree.src.get(start + 1..end - 1).unwrap_or_default();
         if gap > 0 || !reader::is_sum(inner) {
             if let Some(name) = leading_name(inner) {
@@ -602,6 +600,7 @@ impl<'a> Vars<'a> {
                 if let Some((_, first)) = words.first()
                     && let Some(name) = literal(first)
                     && !call.args.is_empty()
+                    && !call.assigns.iter().any(split_name)
                 {
                     self.call(tree, &name, words.get(1..).unwrap_or_default());
                 }

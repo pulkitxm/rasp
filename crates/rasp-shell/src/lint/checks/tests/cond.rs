@@ -375,9 +375,7 @@ pub(super) fn chunk(text: &str, found: impl Fn(&str) -> bool) -> Option<(usize, 
     let last = text.rfind(']').unwrap_or_default();
     let mut at = 0;
     while let Some(rest) = text.get(at..).filter(|rest| !rest.is_empty()) {
-        let len = rest
-            .find(['!', '@', '{', '}', '[', '*', '?', '+'])
-            .unwrap_or(rest.len());
+        let len = plain_length(rest);
         if found(rest.get(..len)?) {
             return Some((at, at + len));
         }
@@ -389,6 +387,20 @@ pub(super) fn chunk(text: &str, found: impl Fn(&str) -> bool) -> Option<(usize, 
             .unwrap_or(1);
     }
     None
+}
+
+fn plain_length(text: &str) -> usize {
+    let mut escaped = false;
+    for (at, c) in text.char_indices() {
+        if escaped {
+            escaped = false;
+        } else if "!@{}[*?+".contains(c) {
+            return at;
+        } else {
+            escaped = c == '\\';
+        }
+    }
+    text.len()
 }
 
 pub(super) fn bracket_end(text: &str) -> Option<usize> {

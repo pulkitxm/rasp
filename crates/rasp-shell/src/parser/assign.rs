@@ -1,6 +1,7 @@
 use super::{NOT_POSIX, Parser, follow_err, quote};
 use crate::ast::{ArrayElem, ArrayExpr, Assign, Lit, Word, WordPart};
 use crate::error::Res;
+use crate::pos::Pos;
 use crate::token::Token;
 
 impl Parser<'_> {
@@ -69,6 +70,25 @@ impl Parser<'_> {
         Ok(assign)
     }
 
+    fn joined_pos(&self, len: usize) -> Pos {
+        let start = self.pos.offset() as usize;
+        let raw = self.src.get(start..start + len).unwrap_or_default();
+        if !raw.contains('\\') {
+            return self.pos.add_len(len);
+        }
+        let mut pos = self.pos;
+        let mut rest = self.src.get(start..).unwrap_or_default();
+        for _ in 0..len {
+            while let Some(after) = rest.strip_prefix("\\\n") {
+                pos = Pos::new(pos.offset() + 2, pos.line() + 1, 1);
+                rest = after;
+            }
+            pos = pos.add_col(1);
+            rest = rest.get(1..).unwrap_or_default();
+        }
+        pos
+    }
+
     fn named_assign(&mut self, assign: &mut Assign, eql: usize) -> Res<()> {
         let name = self.val.get(..eql).unwrap_or_default();
         let name = match name.strip_suffix('+') {
@@ -81,12 +101,12 @@ impl Parser<'_> {
         let value = self.val.get(eql + 1..).unwrap_or_default().to_owned();
         assign.name = Some(Lit {
             pos: self.pos,
-            end: self.pos.add_len(name.len()),
+            end: self.joined_pos(name.len()),
             value: name.to_owned(),
         });
         if !value.is_empty() {
             let mut lit = self.new_literal(self.pos.add_col(1), value);
-            lit.pos = lit.pos.add_len(eql);
+            lit.pos = self.joined_pos(eql).add_col(1);
             assign.value = Some(Word {
                 parts: vec![WordPart::Lit(lit)],
             });

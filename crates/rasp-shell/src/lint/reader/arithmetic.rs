@@ -85,7 +85,7 @@ impl Reader {
             return Err(fail);
         }
         self.open.push(offset);
-        self.plain_parentheses(start + skip - 2);
+        self.plain_mark(start + skip - 2);
         self.note_at(code, start);
         Ok(())
     }
@@ -118,6 +118,10 @@ impl Reader {
         }
         let whole = self.slice(word.start, word.stop).to_vec();
         for at in plain {
+            if self.char_at(at) == Some('#') && !self.char_at(at - 1).is_some_and(is_name) {
+                self.repairs.force();
+                self.fill(at, at + 1, '0');
+            }
             let near = |back: usize| {
                 (at - word.start)
                     .checked_sub(back)
@@ -204,7 +208,7 @@ impl Reader {
         }
     }
 
-    fn bare(&mut self, start: usize, stop: usize) -> Vec<usize> {
+    pub(super) fn bare(&mut self, start: usize, stop: usize) -> Vec<usize> {
         let mut bare = Vec::new();
         let outer = std::mem::replace(&mut self.at, start);
         _ = self.attempt(|reader| {
