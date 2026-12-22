@@ -487,6 +487,17 @@ impl HiddenFences {
     }
 }
 
+fn format_blocks(text: &str, path: &Path, settings: &FormatterSettings) -> Option<String> {
+    let format = |text: &str| match format_code_blocks(text, Some(path), settings) {
+        MarkdownResult::Formatted(formatted) => Some(formatted),
+        MarkdownResult::Unchanged => None,
+    };
+    let Some((mark, hidden)) = crate::fmt::snippets::hidden(text) else {
+        return format(text);
+    };
+    format(&hidden).map(|formatted| formatted.replace(mark, "8"))
+}
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Blocks(HashMap<PathBuf, FormatterSettings>);
 
@@ -505,10 +516,7 @@ impl Blocks {
         verbatim_lines: impl FnOnce(&str, fn(&str) -> bool) -> Vec<Range<usize>>,
     ) -> Option<String> {
         let settings = self.settings(path)?;
-        let format = |text: &str| match format_code_blocks(text, Some(path), settings) {
-            MarkdownResult::Formatted(formatted) => Some(formatted),
-            MarkdownResult::Unchanged => None,
-        };
+        let format = |text: &str| format_blocks(text, path, settings);
         let formatted = format(text)?;
         let verbatim = verbatim_lines(text, is_fragment);
         if verbatim.is_empty() {

@@ -169,6 +169,28 @@ A `style` attribute that contains a tag stays as written, and so does a page who
 
 An HTML code block in a Markdown file stays as written when formatting it would change a tag.
 
+## Markdown: a Python block that includes a file stays as written
+
+MkDocs replaces the line `--8<-- "app.py"` with the text of `app.py`. ruff 0.17.7 reads the line as Python and prints `--8 < --"app.py"`, which MkDocs shows as it is, so the page loses its code. rasp leaves every code block with such a line as written.
+
+With the source:
+
+````markdown
+```python
+--8<-- "docs/src/app.py"
+```
+````
+
+ruff prints:
+
+````markdown
+```python
+--8 < --"docs/src/app.py"
+```
+````
+
+rasp prints the source as it is.
+
 ## Markdown: a code span line that would open a block stays indented
 
 Prettier 3.10.3 prints the later lines of a code span without the indentation of the list or quote around it, so each run moves such a line further to the left. Once it is far enough left, a line that starts like a list item, a heading or another block is no longer part of the code span. rasp keeps the indentation of those lines and moves the others where repeated runs of Prettier put them.

@@ -309,7 +309,13 @@ fn print<C: FormatContext>(formatted: Formatted<'_, C>) -> Result<String, OxcDia
 }
 
 fn dispatcher(settings: Arc<Settings>) -> FormatDispatcher {
-    Arc::new(move |session, request| Ok(dispatch(&settings, session, &request)))
+    Arc::new(move |session, request| {
+        Ok(if super::snippets::has(request.text) {
+            DispatchResponse::PreserveOriginal
+        } else {
+            dispatch(&settings, session, &request)
+        })
+    })
 }
 
 fn dispatch<'a>(

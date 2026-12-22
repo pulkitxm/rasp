@@ -11,6 +11,8 @@ pub(crate) mod options;
 mod oxc;
 #[cfg(feature = "python")]
 mod python;
+#[cfg(any(feature = "js", feature = "python"))]
+pub(crate) mod snippets;
 mod stable;
 #[cfg(feature = "js")]
 mod static_config;
