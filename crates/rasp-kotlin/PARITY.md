@@ -140,6 +140,15 @@ These are bugs of the official tool. The numbers above compare one run of both t
 12. `string-template-indent` reports the same finding many times. `rasp lint` gives each finding once.
 13. The internal rule that turns `ktlint-disable` comments into annotations can write `@Suppress("ktlint:...")` twice on one expression, or before the first operand of a longer expression. The first does not compile. Found in 4 files.
 
+14. `string-template-indent` turns the tabs inside a string before `.trimIndent()` into spaces, so the string has another value. Found in 3 of 6,333 files.
+15. `annotation` moves a value to the line below its `return`: `return (@Suppress("A") (a as B))`. The function then returns nothing. Found in 1 file.
+16. An `else` with an annotated block, `else @Suppress("A") { f() }`, gets braces around the annotation and the block, and the block is now a lambda that is never called. Found in 1 file.
+17. `no-unused-imports` removes the imports of `next`, `hasNext` and `remAssign` that a `for` loop or `%=` needs, and the import of an extension that has the name of a static call.
+18. `lambda-return` removes a `return@run` in a lambda inside of the lambda it leaves.
+19. The words after a `ktlint-disable` comment that are not rules, such as the reason, are deleted together with the comment. rasp keeps the comment and still reports it.
+
+When the result of all rules would change what a file means, rasp formats it once more without one rule at a time: `string-template-indent`, `function-expression-body`, `multiline-expression-wrapping`, `annotation`, `multiline-if-else`, `if-else-bracing`, `no-unused-imports`, `lambda-return` and `when-entry-bracing`. The first result that keeps the meaning is written. When there is none, the file is left as it was with a message.
+
 ## Checks of the whole project
 
 Formatting, both clippy runs, `rasp fmt --check` and `rasp --deny-warnings` pass. In the full test suite 7 tests of 4 files fail in the work environment, and none of them reach the Kotlin code:

@@ -77,17 +77,18 @@ jobs:
         run: |
           mkdir -p dist
           stage="$(mktemp -d)"
+          cp LICENSE THIRD-PARTY-NOTICES.txt "$stage/"
           if [[ "$TARGET" == *windows* ]]; then
             binary="$stage/rasp.exe"
             archive="dist/rasp-$TARGET.zip"
             cp "target/$TARGET/release/rasp.exe" "$binary"
-            (cd "$stage" && 7z a -tzip -mx=9 "$GITHUB_WORKSPACE/$archive" rasp.exe > /dev/null)
+            (cd "$stage" && 7z a -tzip -mx=9 "$GITHUB_WORKSPACE/$archive" rasp.exe LICENSE THIRD-PARTY-NOTICES.txt > /dev/null)
           else
             binary="$stage/rasp"
             archive="dist/rasp-$TARGET.tar.xz"
             install -m 755 "target/$TARGET/release/rasp" "$binary"
             "$binary" --version
-            tar -C "$stage" -cf - rasp | xz -9e -T0 > "$archive"
+            tar -C "$stage" -cf - rasp LICENSE THIRD-PARTY-NOTICES.txt | xz -9e -T0 > "$archive"
           fi
           echo "$TARGET: binary $(wc -c < "$binary") bytes, archive $(wc -c < "$archive") bytes" >> "$GITHUB_STEP_SUMMARY"
       - name: Smoke test the packaged binary
