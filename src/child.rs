@@ -205,6 +205,24 @@ impl Limits {
     pub(crate) const fn time(self) -> Option<Duration> {
         self.time
     }
+
+    pub(crate) fn seconds(self) -> Option<u64> {
+        self.time.map(|time| time.as_secs())
+    }
+
+    pub(crate) fn timed_out(self, program: &std::path::Path) -> anyhow::Error {
+        Stopped {
+            tool: tool_name(program),
+            reason: Reason::Time(self.time.unwrap_or_default()),
+        }
+        .into()
+    }
+}
+
+fn tool_name(program: &std::path::Path) -> String {
+    program
+        .file_stem()
+        .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
 }
 
 #[derive(Debug, Clone)]
@@ -256,9 +274,7 @@ pub(crate) fn output(
         .stderr(Stdio::piped());
     #[cfg(unix)]
     watch_signals();
-    let tool = std::path::Path::new(command.get_program())
-        .file_stem()
-        .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
+    let tool = tool_name(std::path::Path::new(command.get_program()));
     let mut needed = 0;
     loop {
         let slot = admit(&tool, stdin.is_some(), needed);
