@@ -781,6 +781,15 @@ fn run_commands(
         plans.push((label, plan));
     }
     let any_runs = plans.iter().any(|(_, plan)| matches!(plan, Plan::Run(_)));
+    drop(ctrlc::set_handler(|| {
+        INTERRUPTED.store(true, Ordering::SeqCst);
+    }));
+    writeln!(
+        std::io::stderr(),
+        "{} {}",
+        style.dim("rasp hooks"),
+        style.bold(ctx.hook)
+    )?;
     let (aside, dirty) = if pre_commit && any_runs && hook.stash_unstaged.unwrap_or(true) {
         let staged = ctx.staged(&mut lists)?;
         set_aside_unstaged(ctx.top, &staged)?
@@ -792,12 +801,6 @@ fn run_commands(
     } else {
         (None, BTreeSet::new())
     };
-    drop(ctrlc::set_handler(|| {
-        INTERRUPTED.store(true, Ordering::SeqCst);
-    }));
-    let mut err = std::io::stderr().lock();
-    writeln!(err, "{} {}", style.dim("rasp hooks"), style.bold(ctx.hook))?;
-    drop(err);
     let started = Instant::now();
     let mut restage = Vec::new();
     let outcomes = if hook.parallel {
@@ -811,9 +814,9 @@ fn run_commands(
             .any(|o| matches!(o.status, Status::Failed(..)))
     });
     let restaged = if failed {
-        0
+        Ok(0)
     } else {
-        restage_files(ctx.top, &restage, &dirty)?
+        restage_files(ctx.top, &restage, &dirty)
     };
     let apart = aside.map_or_else(|| Ok(Vec::new()), Unstaged::put_back)?;
     if !failed && !apart.is_empty() {
@@ -824,7 +827,7 @@ fn run_commands(
             apart.join(", ")
         )?;
     }
-    let outcomes = outcomes?;
+    let (outcomes, restaged) = (outcomes?, restaged?);
     report(&outcomes, restaged, started.elapsed(), style)?;
     Ok(if failed || !apart.is_empty() || problems > 0 {
         ExitCode::from(1)

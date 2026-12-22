@@ -238,3 +238,33 @@ fn a_file_deleted_after_staging_stays_deleted() {
     assert!(!dir.join("a.txt").exists());
     assert_eq!(git(dir, &["show", ":a.txt"]), "new\n");
 }
+
+#[test]
+fn unstaged_work_comes_back_when_the_fixes_cannot_be_staged() {
+    let dir = project(
+        "\"$RASP_BIN\" check --fix --rule trailing-whitespace {staged_files} && : > .git/index.lock",
+        &[],
+        "",
+    );
+    let dir = dir.path();
+    put(dir, "a.txt", &lines());
+    put(dir, "b.txt", &lines());
+    commit_all(dir);
+    let staged = lines().replace("line 2\n", "line two  \n");
+    put(dir, "a.txt", &staged);
+    put(dir, "b.txt", &staged);
+    stage(dir, "a.txt");
+    stage(dir, "b.txt");
+    put(dir, "a.txt", &staged.replace("line 9\n", "line nine\n"));
+    let out = hook(dir);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert!(stderr.contains("index.lock"), "{stderr}");
+    let fixed = lines().replace("line 2\n", "line two\n");
+    assert_eq!(
+        get(dir, "a.txt"),
+        fixed.replace("line 9\n", "line nine\n"),
+        "{stderr}"
+    );
+    nothing_left(dir);
+}
