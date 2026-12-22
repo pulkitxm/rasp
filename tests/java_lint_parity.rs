@@ -15,6 +15,18 @@ fn parity(var: &str) -> Option<PathBuf> {
     None
 }
 
+struct Official {
+    java: PathBuf,
+    tool: PathBuf,
+}
+
+fn official(tool: &str) -> Option<Official> {
+    Some(Official {
+        java: parity("RASP_PARITY_JAVA")?,
+        tool: parity(tool)?,
+    })
+}
+
 const FILES: &[(&str, &str)] = &[
     (
         "src/main/java/demo/App.java",
@@ -116,14 +128,10 @@ fn relative(root: &Path, path: &str) -> String {
         .replace('\\', "/")
 }
 
-fn checkstyle(root: &Path, config: &str, names: &[String]) -> Option<BTreeSet<Key>> {
-    let (Some(java), Some(jar)) = (parity("RASP_PARITY_JAVA"), parity("RASP_PARITY_CHECKSTYLE"))
-    else {
-        return None;
-    };
-    let output = Command::new(java)
+fn checkstyle(official: &Official, root: &Path, config: &str, names: &[String]) -> BTreeSet<Key> {
+    let output = Command::new(&official.java)
         .arg("-jar")
-        .arg(jar)
+        .arg(&official.tool)
         .args(["-c", config])
         .args(names)
         .current_dir(root)
@@ -132,7 +140,7 @@ fn checkstyle(root: &Path, config: &str, names: &[String]) -> Option<BTreeSet<Ke
     let pattern =
         regex::Regex::new(r"^\[(?:WARN|ERROR|INFO)\] (.+?):(\d+):(?:(\d+):)? .* \[(\w+)\]$")
             .unwrap();
-    let found = String::from_utf8_lossy(&output.stdout)
+    String::from_utf8_lossy(&output.stdout)
         .lines()
         .filter_map(|line| pattern.captures(line))
         .map(|caps| {
@@ -143,19 +151,15 @@ fn checkstyle(root: &Path, config: &str, names: &[String]) -> Option<BTreeSet<Ke
                 format!("checkstyle/{}", &caps[4]),
             )
         })
-        .collect();
-    Some(found)
+        .collect()
 }
 
-fn pmd(root: &Path, rules: &str, names: &[String]) -> Option<BTreeSet<Key>> {
-    let (Some(java), Some(pmd)) = (parity("RASP_PARITY_JAVA"), parity("RASP_PARITY_PMD")) else {
-        return None;
-    };
-    let output = Command::new(pmd)
+fn pmd(official: &Official, root: &Path, rules: &str, names: &[String]) -> BTreeSet<Key> {
+    let output = Command::new(&official.tool)
         .args(["check", "--no-cache", "--no-progress", "-f", "json", "-R"])
         .args([rules, "-d", &names.join(",")])
         .current_dir(root)
-        .env("JAVA_HOME", java.parent().unwrap().parent().unwrap())
+        .env("JAVA_HOME", official.java.ancestors().nth(2).unwrap())
         .output()
         .unwrap();
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|e| {
@@ -175,7 +179,7 @@ fn pmd(root: &Path, rules: &str, names: &[String]) -> Option<BTreeSet<Key>> {
             ));
         }
     }
-    Some(found)
+    found
 }
 
 fn names(files: &[(String, Vec<u8>)]) -> Vec<String> {
@@ -193,11 +197,12 @@ fn assert_same(found: &BTreeSet<Key>, want: &BTreeSet<Key>) {
 
 #[test]
 fn built_in_rules_match_checkstyle() {
-    let files = cases("checkstyle");
-    let (_dir, root) = project(&files, None);
-    let Some(want) = checkstyle(&root, "/google_checks.xml", &names(&files)) else {
+    let Some(official) = official("RASP_PARITY_CHECKSTYLE") else {
         return;
     };
+    let files = cases("checkstyle");
+    let (_dir, root) = project(&files, None);
+    let want = checkstyle(&official, &root, "/google_checks.xml", &names(&files));
     assert!(want.len() >= 1000, "{}", want.len());
     let found = rasp_findings(&root, Path::new("no-java-here"), "checkstyle/");
     assert_same(&found, &want);
@@ -205,11 +210,17 @@ fn built_in_rules_match_checkstyle() {
 
 #[test]
 fn built_in_rules_match_pmd() {
-    let files = cases("pmd");
-    let (_dir, root) = project(&files, Some("[lint.java]\nengine = \"pmd\"\n"));
-    let Some(want) = pmd(&root, "rulesets/java/quickstart.xml", &names(&files)) else {
+    let Some(official) = official("RASP_PARITY_PMD") else {
         return;
     };
+    let files = cases("pmd");
+    let (_dir, root) = project(&files, Some("[lint.java]\nengine = \"pmd\"\n"));
+    let want = pmd(
+        &official,
+        &root,
+        "rulesets/java/quickstart.xml",
+        &names(&files),
+    );
     assert!(want.len() >= 300, "{}", want.len());
     let found = rasp_findings(&root, Path::new("no-java-here"), "pmd/");
     assert_same(&found, &want);
@@ -217,6 +228,9 @@ fn built_in_rules_match_pmd() {
 
 #[test]
 fn a_checkstyle_file_of_the_project_runs_checkstyle_in_chunks() {
+    let Some(official) = official("RASP_PARITY_CHECKSTYLE") else {
+        return;
+    };
     let mut files = cases("checkstyle");
     files.extend((0..600).map(|n| {
         let text = format!("package demo.many;\n\nclass Item{n} {{\n\tint value;\n}}\n");
@@ -240,12 +254,9 @@ fn a_checkstyle_file_of_the_project_runs_checkstyle_in_chunks() {
         .into_iter()
         .filter(|name| name.ends_with(".java"))
         .collect();
-    let Some(want) = checkstyle(&root, "checkstyle.xml", &sources) else {
-        return;
-    };
+    let want = checkstyle(&official, &root, "checkstyle.xml", &sources);
     assert!(want.len() >= 600, "{}", want.len());
-    let java = parity("RASP_PARITY_JAVA").unwrap();
-    assert_same(&rasp_findings(&root, &java, "checkstyle/"), &want);
+    assert_same(&rasp_findings(&root, &official.java, "checkstyle/"), &want);
 }
 
 fn own_pmd_rules() -> (String, Vec<u8>) {
@@ -265,6 +276,9 @@ fn own_pmd_rules() -> (String, Vec<u8>) {
 
 #[test]
 fn a_pmd_file_of_the_project_runs_pmd() {
+    let Some(official) = official("RASP_PARITY_PMD") else {
+        return;
+    };
     let mut files = cases("pmd");
     files.push(own_pmd_rules());
     let (_dir, root) = project(&files, Some("[lint.java]\nengine = \"pmd\"\n"));
@@ -272,12 +286,9 @@ fn a_pmd_file_of_the_project_runs_pmd() {
         .into_iter()
         .filter(|name| name.ends_with(".java"))
         .collect();
-    let Some(want) = pmd(&root, "pmd.xml", &sources) else {
-        return;
-    };
+    let want = pmd(&official, &root, "pmd.xml", &sources);
     assert!(want.len() >= 10, "{}", want.len());
-    let java = parity("RASP_PARITY_JAVA").unwrap();
-    assert_same(&rasp_findings(&root, &java, "pmd/"), &want);
+    assert_same(&rasp_findings(&root, &official.java, "pmd/"), &want);
 }
 
 #[test]
