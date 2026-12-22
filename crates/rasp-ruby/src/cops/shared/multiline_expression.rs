@@ -1,4 +1,5 @@
 use crate::ast::Node;
+use crate::config::CopConfig;
 use crate::cop::Cx;
 use crate::kind::Kind;
 use crate::source::{Range, RubyStr};
@@ -128,4 +129,14 @@ pub fn operation_description<'a>(node: Node<'a>, candidate: Range<'a>) -> String
     } else {
         "an expression".to_owned()
     }
+}
+
+pub fn validate_indentation_width(cop: &str, config: &CopConfig) -> Result<(), String> {
+    if config.str("EnforcedStyle") == Some("aligned") && config.truthy("IndentationWidth") {
+        return Err(format!(
+            "The `{cop}` cop only accepts an `IndentationWidth` configuration parameter when \
+             `EnforcedStyle` is `indented`."
+        ));
+    }
+    Ok(())
 }

@@ -2,11 +2,15 @@ use std::path::Path;
 
 use rasp_ruby::config::{ConfigStore, Environment, Options as ConfigOptions};
 use rasp_ruby::cop::Options;
-use rasp_ruby::runner::{Outcome, Request, run};
+use rasp_ruby::runner::{Error, Outcome, Request, run};
 
-fn correct(text: &str) -> Outcome {
+fn try_correct(config: &str, text: &str) -> Result<Outcome, Error> {
     let options = ConfigOptions {
-        config: Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/safety.yml")),
+        config: Some(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests")
+                .join(config),
+        ),
         ..ConfigOptions::default()
     };
     let config = ConfigStore::new(Path::new("."), options, Environment::from_process())
@@ -19,7 +23,11 @@ fn correct(text: &str) -> Outcome {
         },
         ..Request::default()
     };
-    run("a.rb", text, &config, request).unwrap()
+    run("a.rb", text, &config, request)
+}
+
+fn correct(text: &str) -> Outcome {
+    try_correct("safety.yml", text).unwrap()
 }
 
 fn assert_reported_only(text: &str, cop: &str) {
@@ -40,4 +48,17 @@ fn corrections_that_break_a_regular_expression_are_not_applied() {
     );
     let output = correct("x = /\\u{61 62}[a]\\:/\n").output;
     assert_eq!(output.as_deref(), Some("x = /\\u{61 62}a:/\n"));
+}
+
+#[test]
+fn a_contradictory_configuration_is_an_error() {
+    let error = try_correct("misconfigured.yml", "x = 1\n").unwrap_err();
+    assert_eq!(
+        error,
+        Error::Config(
+            "The `Naming/PredicatePrefix` cop is misconfigured. Prefix has_ must be included in \
+             NamePrefix because it is included in ForbiddenPrefixes."
+                .to_owned()
+        )
+    );
 }

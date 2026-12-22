@@ -1,4 +1,5 @@
 use crate::ast::Node;
+use crate::config::Value;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::cops::shared::empty_lines::first_char;
 use crate::cops::shared::magic_comment::is_magic_comment;
@@ -6,6 +7,21 @@ use crate::source::RubyStr;
 
 pub static COP: CopDef = CopDef {
     autocorrect: true,
+    validate: |config| {
+        if config
+            .int("NumberOfEmptyLines")
+            .is_some_and(|count| count > 0)
+        {
+            return Ok(());
+        }
+        let count = config
+            .get("NumberOfEmptyLines")
+            .map_or_else(|| "nil".to_owned(), Value::inspect);
+        Err(format!(
+            "The `Layout/EmptyLineAfterMagicComment` cop only accepts a positive integer for its \
+             `NumberOfEmptyLines` configuration parameter, but `{count}` was given."
+        ))
+    },
     make: |_| Box::new(EmptyLineAfterMagicComment),
     ..CopDef::new("Layout/EmptyLineAfterMagicComment")
 };

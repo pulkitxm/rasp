@@ -25,6 +25,7 @@ pub struct Request<'r> {
 pub enum Error {
     Syntax(SyntaxError),
     BrokenByCorrection(SyntaxError),
+    Config(String),
 }
 
 #[derive(Debug, Default)]
@@ -40,6 +41,18 @@ fn names_cop(names: &[&str], cop: &CopDef) -> bool {
     names
         .iter()
         .any(|name| *name == cop.name || *name == cop.department())
+}
+
+fn enabled_cops(
+    defs: impl Iterator<Item = &'static CopDef>,
+    config: &Config,
+    request: Request<'_>,
+) -> impl Iterator<Item = &'static CopDef> {
+    defs.filter(move |cop| {
+        !names_cop(request.except, cop)
+            && (request.only.is_empty() || names_cop(request.only, cop))
+            && (request.only.contains(&cop.name) || config.status(cop.name).is_true())
+    })
 }
 
 #[must_use]
@@ -197,6 +210,9 @@ pub fn run(
     config: &Config,
     request: Request<'_>,
 ) -> Result<Outcome, Error> {
+    for cop in enabled_cops(cops::ported(), config, request) {
+        (cop.validate)(config.for_badge(cop.name)).map_err(Error::Config)?;
+    }
     let mut session = Session {
         path,
         config,

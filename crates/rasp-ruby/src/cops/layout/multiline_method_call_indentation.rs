@@ -4,7 +4,7 @@ use crate::cop::{Cop, CopDef, Cx};
 use crate::cops::shared::multiline_expression::{
     argument_in_method_call, assignment_ancestor, assignment_rhs, correct_indentation, is_grouped,
     is_grouping, keyword_ancestor, keyword_expression, left_hand_side, line_indentation,
-    operation_description,
+    operation_description, validate_indentation_width,
 };
 use crate::kind::Kind;
 use crate::rewriter::Corrector;
@@ -14,6 +14,7 @@ use crate::util::{is_within, signed};
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Send, Kind::Csend],
     autocorrect: true,
+    validate: |config| validate_indentation_width("Layout/MultilineMethodCallIndentation", config),
     make: |_| Box::new(MultilineMethodCallIndentation::default()),
     ..CopDef::new("Layout/MultilineMethodCallIndentation")
 };

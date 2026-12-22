@@ -7,6 +7,17 @@ use crate::ruby_regex::Regexp;
 
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Defs, Kind::Send, Kind::Def],
+    validate: |config| {
+        let prefixes = config.strings("NamePrefix");
+        let forbidden = config.strings("ForbiddenPrefixes");
+        match forbidden.iter().find(|prefix| !prefixes.contains(prefix)) {
+            None => Ok(()),
+            Some(prefix) => Err(format!(
+                "The `Naming/PredicatePrefix` cop is misconfigured. Prefix {prefix} must be \
+                 included in NamePrefix because it is included in ForbiddenPrefixes."
+            )),
+        }
+    },
     make: |cx| {
         Box::new(PredicatePrefix {
             prefixes: cx.config.strings("NamePrefix"),

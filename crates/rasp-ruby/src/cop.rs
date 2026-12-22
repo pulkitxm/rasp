@@ -104,6 +104,7 @@ pub struct CopDef {
     pub max_ruby: u16,
     pub autocorrect: bool,
     pub incompatible: &'static [&'static str],
+    pub validate: fn(&CopConfig) -> Result<(), String>,
     pub make: for<'a> fn(&Cx<'a>) -> BoxCop<'a>,
 }
 
@@ -127,6 +128,7 @@ impl CopDef {
             max_ruby: u16::MAX,
             autocorrect: false,
             incompatible: &[],
+            validate: |_| Ok(()),
             make: make_nothing,
         }
     }
