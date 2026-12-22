@@ -7,6 +7,19 @@ pub(crate) struct Comment {
     pub(crate) body: String,
 }
 
+const DEEPEST: usize = 200;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Literals {
+    Quoted,
+    Rust,
+    Triple,
+    RawTriple,
+    Cpp,
+    CSharp,
+    Go,
+}
+
 #[derive(Debug, Clone, Copy)]
 #[expect(
     clippy::struct_excessive_bools,
@@ -19,7 +32,7 @@ struct Syntax {
     nested: bool,
     quotes: &'static [u8],
     hash_needs_space: bool,
-    triple_quotes: bool,
+    literals: Literals,
     escapes_outside_strings: bool,
     javascript: bool,
 }
@@ -74,7 +87,7 @@ const CLIKE: Syntax = Syntax {
     nested: false,
     quotes: b"\"'`",
     hash_needs_space: false,
-    triple_quotes: false,
+    literals: Literals::Quoted,
     escapes_outside_strings: true,
     javascript: false,
 };
@@ -98,15 +111,19 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
             text,
             Syntax {
                 nested: rust,
+                literals: match lang {
+                    Lang::Rust => Literals::Rust,
+                    Lang::C | Lang::Cpp => Literals::Cpp,
+                    Lang::CSharp => Literals::CSharp,
+                    Lang::Kotlin => Literals::RawTriple,
+                    Lang::Java | Lang::Swift => Literals::Triple,
+                    Lang::Go => Literals::Go,
+                    _ => Literals::Quoted,
+                },
                 quotes: if rust { b"\"" } else { CLIKE.quotes },
-                triple_quotes: matches!(
-                    lang,
-                    Lang::Java | Lang::Kotlin | Lang::Swift | Lang::CSharp
-                ),
                 javascript: lang.is_js_family(),
                 ..CLIKE
             },
-            rust,
         ),
         CommentStyle::Hash => scan(
             text,
@@ -117,11 +134,10 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
                 nested: false,
                 quotes: b"\"'",
                 hash_needs_space: true,
-                triple_quotes: false,
+                literals: Literals::Quoted,
                 escapes_outside_strings: false,
                 javascript: false,
             },
-            false,
         ),
         CommentStyle::HashPython => scan(
             text,
@@ -132,11 +148,10 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
                 nested: false,
                 quotes: b"\"'",
                 hash_needs_space: false,
-                triple_quotes: true,
+                literals: Literals::Triple,
                 escapes_outside_strings: false,
                 javascript: false,
             },
-            false,
         ),
         CommentStyle::Sql => scan(
             text,
@@ -147,11 +162,10 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
                 nested: false,
                 quotes: b"'\"",
                 hash_needs_space: false,
-                triple_quotes: false,
+                literals: Literals::Quoted,
                 escapes_outside_strings: false,
                 javascript: false,
             },
-            false,
         ),
         CommentStyle::Markup => Lexed {
             comments: markup(text),
@@ -166,7 +180,7 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
             blocks.sort_unstable();
             for (start, end) in blocks {
                 if let Some(inner) = text.get(start..end) {
-                    let lexed = scan(inner, SCRIPT, false).shifted(start);
+                    let lexed = scan(inner, SCRIPT).shifted(start);
                     found.comments.extend(lexed.comments);
                     found.strings.extend(lexed.strings);
                 }
@@ -221,12 +235,12 @@ fn script_blocks(text: &str) -> Vec<(usize, usize)> {
     blocks
 }
 
-fn scan(text: &str, syntax: Syntax, rust: bool) -> Lexed {
+fn scan(text: &str, syntax: Syntax) -> Lexed {
     let mut lexer = Lexer {
         text,
         bytes: text.as_bytes(),
         syntax,
-        rust,
+        depth: 0,
         found: Lexed::default(),
         end: 0,
         last: None,
@@ -239,7 +253,7 @@ struct Lexer<'a> {
     text: &'a str,
     bytes: &'a [u8],
     syntax: Syntax,
-    rust: bool,
+    depth: usize,
     found: Lexed,
     end: usize,
     last: Option<usize>,
@@ -247,7 +261,8 @@ struct Lexer<'a> {
 
 impl Lexer<'_> {
     fn code(&mut self, from: usize, until_brace: bool) {
-        let (bytes, syntax, rust) = (self.bytes, self.syntax, self.rust);
+        let (bytes, syntax) = (self.bytes, self.syntax);
+        let rust = syntax.literals == Literals::Rust;
         let mut depth = 0_usize;
         let mut i = from;
         while let Some(&byte) = bytes.get(i) {
@@ -313,13 +328,19 @@ impl Lexer<'_> {
     }
 
     fn literal(&self, i: usize) -> Option<usize> {
-        if self.rust {
-            return rust_literal(self.bytes, i);
+        let bytes = self.bytes;
+        match self.syntax.literals {
+            Literals::Quoted => None,
+            Literals::Rust => rust_literal(bytes, i),
+            Literals::Triple => triple_string(bytes, i, true),
+            Literals::RawTriple => triple_string(bytes, i, false),
+            Literals::Cpp => cpp_raw_string(bytes, i),
+            Literals::CSharp => {
+                verbatim_string(bytes, i).or_else(|| triple_string(bytes, i, false))
+            }
+            Literals::Go => (bytes.get(i) == Some(&b'`'))
+                .then(|| position(bytes, i + 1, b"`").map_or(bytes.len(), |close| close + 1)),
         }
-        if self.syntax.triple_quotes {
-            return triple_string(self.bytes, i);
-        }
-        None
     }
 
     fn template(&mut self, open: usize) -> usize {
@@ -333,10 +354,12 @@ impl Lexer<'_> {
                     self.found.strings.push((segment, i + 1));
                     return i + 1;
                 }
-                b'$' if bytes.get(i + 1) == Some(&b'{') => {
+                b'$' if bytes.get(i + 1) == Some(&b'{') && self.depth < DEEPEST => {
                     self.found.strings.push((segment, i + 2));
                     self.last = Some(i + 1);
+                    self.depth += 1;
                     self.code(i + 2, true);
+                    self.depth -= 1;
                     i = self.end;
                     segment = i.saturating_sub(1);
                 }
@@ -360,7 +383,7 @@ impl Lexer<'_> {
         let preceded_ok = !syntax.hash_needs_space
             || i == 0
             || bytes.get(i - 1).is_some_and(u8::is_ascii_whitespace);
-        if !preceded_ok || (marker == &"#" && self.rust) {
+        if !preceded_ok || (marker == &"#" && self.syntax.literals == Literals::Rust) {
             return None;
         }
         Some(memchr::memchr(b'\n', rest).map_or(bytes.len(), |nl| i + nl))
@@ -467,18 +490,71 @@ fn skip_regex(bytes: &[u8], start: usize) -> usize {
     bytes.len()
 }
 
-fn triple_string(bytes: &[u8], i: usize) -> Option<usize> {
-    let rest = bytes.get(i..)?;
-    let fence: &[u8] = if rest.starts_with(b"\"\"\"") {
-        b"\"\"\""
-    } else if rest.starts_with(b"'''") {
-        b"'''"
-    } else {
-        return None;
+fn position(bytes: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
+    memchr::memmem::find(bytes.get(from..)?, needle).map(|at| from + at)
+}
+
+fn triple_string(bytes: &[u8], start: usize, escapes: bool) -> Option<usize> {
+    let rest = bytes.get(start..)?;
+    let quote = *rest.first().filter(|byte| matches!(byte, b'"' | b'\''))?;
+    let run = |from: usize| {
+        bytes
+            .get(from..)
+            .unwrap_or(&[])
+            .iter()
+            .take_while(|byte| **byte == quote)
+            .count()
     };
-    let body = rest.get(3..)?;
-    let close = memchr::memmem::find(body, fence).map_or(bytes.len(), |at| i + 3 + at + 3);
-    Some(close)
+    let opening = run(start);
+    if opening < 3 {
+        return None;
+    }
+    let fence = if escapes { 3 } else { opening };
+    if fence == 3 && opening == 6 {
+        return Some(start + 6);
+    }
+    let mut i = start + fence;
+    while let Some(&byte) = bytes.get(i) {
+        if escapes && byte == b'\\' {
+            i += 2;
+        } else if byte == quote {
+            let closing = run(i);
+            if closing >= fence {
+                return Some(i + if escapes { fence } else { closing });
+            }
+            i += closing;
+        } else {
+            i += 1;
+        }
+    }
+    Some(bytes.len())
+}
+
+fn cpp_raw_string(bytes: &[u8], start: usize) -> Option<usize> {
+    if !bytes.get(start..)?.starts_with(b"R\"") {
+        return None;
+    }
+    let body = start + 2;
+    let open = position(bytes, body, b"(").filter(|open| open - body <= 16)?;
+    let delimiter = bytes.get(body..open)?;
+    let close = [b")", delimiter, b"\""].concat();
+    Some(position(bytes, open, &close).map_or(bytes.len(), |at| at + close.len()))
+}
+
+fn verbatim_string(bytes: &[u8], start: usize) -> Option<usize> {
+    let rest = bytes.get(start..)?;
+    let open = [&b"@\""[..], b"$@\"", b"@$\""]
+        .into_iter()
+        .find(|open| rest.starts_with(open))
+        .map(<[u8]>::len)?;
+    let mut i = start + open;
+    while let Some(at) = position(bytes, i, b"\"") {
+        if bytes.get(at + 1) != Some(&b'"') {
+            return Some(at + 1);
+        }
+        i = at + 2;
+    }
+    Some(bytes.len())
 }
 
 fn rust_literal(bytes: &[u8], i: usize) -> Option<usize> {

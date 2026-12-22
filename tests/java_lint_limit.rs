@@ -9,6 +9,14 @@ const JAVA: &str = r#"#!/bin/sh
 case "$*" in *-version*) exit 0 ;; esac
 echo "$*" >> "$LOG"
 case "$*" in *Slow.java*) sleep 30 ;; esac
+case "$*" in *Crash.java*)
+  for file in "$@"; do
+    case "$file" in
+      Crash.java) echo 'Exception in thread "main" java.lang.OutOfMemoryError: Java heap space' >&2; exit 1 ;;
+      *.java) echo "[WARN] $file:1:1: Found. [Rule]" ;;
+    esac
+  done ;;
+esac
 for file in "$@"; do
   case "$file" in *.java) echo "[WARN] $file:1:1: Found. [Rule]" ;; esac
 done
@@ -72,6 +80,29 @@ fn a_file_that_checkstyle_never_finishes_is_reported_and_the_others_are_linted()
     assert_eq!(
         value["failed"][0]["message"],
         "checkstyle could not lint Slow.java: java timed out after 1s",
+        "{value}"
+    );
+}
+
+#[test]
+fn a_file_that_crashes_java_costs_no_finding_of_another_file() {
+    let (value, _) = lint(&[
+        ("A.java", "class A {}\n"),
+        ("B.java", "class B {}\n"),
+        ("Crash.java", "class Crash {}\n"),
+        ("Y.java", "class Y {}\n"),
+        ("Z.java", "class Z {}\n"),
+    ]);
+    assert_eq!(
+        linted(&value),
+        ["A.java", "B.java", "Y.java", "Z.java"],
+        "{value}"
+    );
+    assert_eq!(value["summary"]["complete"], false, "{value}");
+    let failed = value["failed"][0]["message"].as_str().unwrap();
+    assert!(
+        failed.starts_with("checkstyle could not lint Crash.java: java crashed:")
+            && failed.contains("OutOfMemoryError"),
         "{value}"
     );
 }

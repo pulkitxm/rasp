@@ -39,3 +39,48 @@ fn a_custom_replacement_is_applied_once() {
     let out = check_fix(dir.path());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "cats\n", "{out}");
 }
+
+#[test]
+fn a_custom_match_beside_another_fix_is_fixed_in_the_same_run() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("rasp.toml"),
+        r#"
+[[custom]]
+id = "end"
+pattern = "(?m)old$"
+message = "old"
+replace = "new"
+
+[[custom]]
+id = "next"
+pattern = "new"
+message = "new"
+replace = "last "
+"#,
+    )
+    .unwrap();
+    let path = dir.path().join("a.txt");
+    std::fs::write(&path, "an old\u{200b}  \nold\n").unwrap();
+    let out = check_fix(dir.path());
+    let after = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(after, "an last\nlast\n", "{out}");
+    assert!(!check_fix(dir.path()).contains("fixed"));
+}
+
+#[test]
+fn every_rule_that_uncovers_another_settles_in_one_run() {
+    for (text, fixed) in [
+        ("a\u{200b} \u{2014} b \u{200b}\n\n \n", "a, b\n"),
+        ("a\r\n\t\r\n \u{200b}\r\n", "a\n"),
+        ("a \u{feff}", "a\n"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("rasp.toml"), "preset = \"strict\"\n").unwrap();
+        let path = dir.path().join("a.txt");
+        std::fs::write(&path, text).unwrap();
+        let out = check_fix(dir.path());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), fixed, "{out}");
+        assert!(!check_fix(dir.path()).contains("fixed"));
+    }
+}

@@ -201,25 +201,30 @@ fn opened<'a>(content: &'a str, code: &'a str, start: usize) -> Option<OpenBlock
     })
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum LastLine {
-    Free,
-    Breaks,
-    BlankLines,
+fn last_yaml_chomping(text: &str) -> Option<&str> {
+    yaml_blocks(text)
+        .last()
+        .filter(|block| block.end == text.len() && block.start < block.end)
+        .map(|block| block.chomping)
 }
 
-pub(crate) fn last_line(ctx: &FileCtx<'_>) -> LastLine {
-    if ctx.lang != Lang::Yaml {
-        return LastLine::Free;
+pub(crate) fn keeps_missing_newline(ctx: &FileCtx<'_>) -> bool {
+    if ctx.lang == Lang::Yaml {
+        return last_yaml_chomping(ctx.text).is_some_and(|chomping| chomping != "-");
     }
-    match yaml_blocks(ctx.text).last() {
-        Some(block) if block.end == ctx.text.len() && block.start < block.end => {
-            match block.chomping {
-                "-" => LastLine::Free,
-                "+" => LastLine::BlankLines,
-                _ => LastLine::Breaks,
-            }
-        }
-        _ => LastLine::Free,
+    let text = format!("{}\n", ctx.text);
+    let ended = FileCtx {
+        text: &text,
+        ..*ctx
+    };
+    Places::new(&ended).lexed.in_string(ctx.text.len())
+}
+
+pub(crate) fn keeps_blank_lines(ctx: &FileCtx<'_>) -> bool {
+    if ctx.lang == Lang::Yaml {
+        return last_yaml_chomping(ctx.text) == Some("+");
     }
+    Places::new(ctx)
+        .lexed
+        .in_string(ctx.text.len().saturating_sub(1))
 }

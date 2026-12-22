@@ -7,7 +7,7 @@ use regex::Regex;
 use crate::comments;
 use crate::config::{Config, Preset, RuleSetting};
 use crate::diagnostic::{Finding, Severity};
-use crate::kept_spaces::{LastLine, Place, Places, has_extension, last_line};
+use crate::kept_spaces::{Place, Places, has_extension, keeps_blank_lines, keeps_missing_newline};
 use crate::lang::Lang;
 
 #[derive(Debug)]
@@ -761,10 +761,10 @@ pub(crate) fn final_newline(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     }
     if !text.ends_with('\n') {
         let finding = Finding::new(text.len(), text.len(), "missing final newline");
-        out.push(if last_line(ctx) == LastLine::Free {
-            finding.with_fix("\n")
-        } else {
+        out.push(if keeps_missing_newline(ctx) {
             finding
+        } else {
+            finding.with_fix("\n")
         });
         return;
     }
@@ -779,7 +779,7 @@ pub(crate) fn final_newline(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
             text.len(),
             "extra blank lines at end of file",
         );
-        out.push(if last_line(ctx) == LastLine::BlankLines {
+        out.push(if keeps_blank_lines(ctx) {
             finding
         } else {
             finding.with_fix(newline)

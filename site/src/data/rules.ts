@@ -171,7 +171,10 @@ export const ruleDocs: Record<string, RuleDoc> = {
       output:
         "src/cart.py:3:22: warning [trailing-whitespace] trailing whitespace",
     },
-    fix: ["`rasp --fix` removes the trailing spaces and tabs."],
+    fix: [
+      "`rasp --fix` removes the trailing spaces and tabs.",
+      "Spaces that belong to a value are reported and left for you, because removing them changes what the program reads: inside a string, a template literal or a heredoc over several lines, a YAML block (`|` or `>`), `<pre>` and `<textarea>`, and after a backslash.",
+    ],
   },
   "final-newline": {
     flags: [

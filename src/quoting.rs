@@ -57,7 +57,7 @@ struct Interpolation {
 
 struct Grammar {
     line_comments: &'static [&'static str],
-    hash_needs_space: bool,
+    hash_after: Option<&'static [u8]>,
     block_comment: Option<(&'static str, &'static str)>,
     quotes: &'static [Quote],
     escape: Option<u8>,
@@ -67,7 +67,7 @@ struct Grammar {
 
 const PLAIN: Grammar = Grammar {
     line_comments: &["#"],
-    hash_needs_space: false,
+    hash_after: None,
     block_comment: None,
     quotes: &[],
     escape: None,
@@ -82,7 +82,7 @@ const COMMAND: &[Interpolation] = &[Interpolation {
 }];
 
 const SHELL: Grammar = Grammar {
-    hash_needs_space: true,
+    hash_after: Some(b";()&|`"),
     quotes: &[
         quote("$'", "'").escaped_by(b'\\'),
         quote("'", "'"),
@@ -95,7 +95,7 @@ const SHELL: Grammar = Grammar {
 };
 
 const DOCKERFILE: Grammar = Grammar {
-    hash_needs_space: true,
+    hash_after: Some(b""),
     quotes: &[
         quote("'", "'").escaped_by(b'\\').on_one_line(),
         quote("\"", "\"").escaped_by(b'\\').on_one_line(),
@@ -154,7 +154,7 @@ const PHP: Grammar = Grammar {
 };
 
 const POWERSHELL: Grammar = Grammar {
-    hash_needs_space: true,
+    hash_after: Some(b";(){}|&,"),
     block_comment: Some(("<#", "#>")),
     quotes: &[
         quote("@\"", "\n\"@"),
@@ -413,12 +413,10 @@ impl<'a> Scanner<'a> {
             .iter()
             .find(|marker| self.starts(at, marker))?;
         if *marker == "#"
-            && self.grammar.hash_needs_space
-            && at > 0
-            && !self
-                .bytes
-                .get(at - 1)
-                .is_some_and(|byte| byte.is_ascii_whitespace() || b";()&|{}".contains(byte))
+            && let Some(after) = self.grammar.hash_after
+            && let Some(before) = at.checked_sub(1).and_then(|at| self.bytes.get(at))
+            && !before.is_ascii_whitespace()
+            && !after.contains(before)
         {
             return None;
         }

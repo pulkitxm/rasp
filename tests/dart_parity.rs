@@ -358,7 +358,9 @@ fn a_fix_of_a_pubspec_alone_leaves_the_dart_files_of_the_package_alone() {
     .unwrap();
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
     let asked = |paths: &[&str]| {
-        _ = std::fs::remove_file(&log);
+        if log.exists() {
+            std::fs::remove_file(&log).unwrap();
+        }
         let args: Vec<&str> = ["lint", "--fix"]
             .into_iter()
             .chain(paths.iter().copied())
