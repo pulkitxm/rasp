@@ -18,11 +18,12 @@ USAGE = """Measure how much work rasp does, and compare its speed with other too
   bench.py count --head target/release/rasp [--base old/rasp] [--limit 3]
       Counts instructions under valgrind on a generated project. The count does
       not depend on the machine's load, so with --base it fails when a command
-      needs more than --limit percent more instructions than before.
+      needs more than --limit percent more instructions than before. A command
+      that the old rasp cannot run is reported and not compared.
 
   bench.py race FOLDER --rasp target/release/rasp [--runs 10]
       Times rasp against ripgrep, fd and tokei on FOLDER with hyperfine, and
-      times rasp check cold, repeated and after one changed file.
+      times rasp check cold and repeated.
 """
 
 COMMANDS = {
@@ -37,6 +38,8 @@ COMMANDS = {
     "files": ["files"],
     "loc": ["loc"],
 }
+
+FAILED = range(2, 256)
 
 SOURCES = {
     "py": 'import os\n\n\ndef load_{n}(path: str) -> dict[str, int]:\n    """Read the numbers stored in a file."""\n    found = {{}}\n    with open(os.path.join(path, "part_{n}")) as lines:\n        for line in lines:\n            key, value = line.split("=")\n            found[key] = int(value) + {n}\n    return found\n',
@@ -80,52 +83,44 @@ def environment(cache: Path) -> dict[str, str]:
     }
 
 
-def instructions(
-    binary: Path, args: list[str], root: Path, cache: Path, cpu: int
-) -> int:
-    done = subprocess.run(
-        [
-            "taskset",
-            "-c",
-            str(cpu),
-            "valgrind",
-            "--tool=cachegrind",
-            "--cache-sim=no",
-            "--cachegrind-out-file=/dev/null",
-            binary,
-            *args,
-        ],
+def run(command: list, root: Path, cache: Path) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        command,
         cwd=root,
         env=environment(cache),
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         check=False,
+        timeout=600,
     )
+
+
+def instructions(command: list, root: Path, cache: Path, cpu: int) -> int | None:
+    counter = "valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file=/dev/null"
+    done = run(["taskset", "-c", str(cpu), *counter.split(), *command], root, cache)
+    if done.returncode in FAILED:
+        return None
     report = done.stderr.decode(errors="replace")
     found = re.search(r"I\s+refs:\s+([\d,]+)", report)
-    if found is None or done.returncode not in (0, 1, 2):
-        sys.exit(
-            f"{binary} {' '.join(args)} exited with {done.returncode}:\n{report[-2000:]}"
-        )
+    if found is None:
+        sys.exit(f"valgrind exited with {done.returncode}:\n{report[-2000:]}")
     return int(found.group(1).replace(",", ""))
 
 
-def measure(binary: Path, name: str, root: Path, repeat: int, cpus: Queue[int]) -> int:
+def measure(
+    binary: Path, name: str, root: Path, repeat: int, cpus: Queue[int]
+) -> int | None:
+    command = [binary, *COMMANDS[name]]
     counts = []
     cpu = cpus.get()
     for _ in range(repeat):
         with tempfile.TemporaryDirectory() as cache:
             if name.endswith("warm"):
                 for _ in range(2):
-                    subprocess.run(
-                        [binary, *COMMANDS[name]],
-                        cwd=root,
-                        env=environment(Path(cache)),
-                        capture_output=True,
-                        check=False,
-                    )
-            counts.append(instructions(binary, COMMANDS[name], root, Path(cache), cpu))
+                    run(command, root, Path(cache))
+            counts.append(instructions(command, root, Path(cache), cpu))
     cpus.put(cpu)
-    return min(counts)
+    return None if None in counts else min(counts)
 
 
 def settle(root: Path) -> None:
@@ -164,35 +159,24 @@ def count(options: argparse.Namespace) -> int:
                     strict=True,
                 )
             )
-    slower = []
+    slower, broken = [], []
     print(f"{'command':<12} {'base':>15} {'head':>15} {'change':>8}")
     for name in names:
         head, base = found["head", name], found.get(("base", name))
+        if head is None:
+            broken.append(f"{name} fails, so nothing was measured")
+            continue
         change = 100 * (head - base) / base if base else None
         print(
-            f"{name:<12} {base or '':>15} {head:>15} {'' if change is None else f'{change:+.1f}%':>8}"
+            f"{name:<12} {base or 'not measured':>15} {head:>15} {'' if change is None else f'{change:+.1f}%':>8}"
         )
         if change is not None and change > options.limit:
             slower.append(
                 f"{name} needs {change:.1f}% more instructions, the limit is {options.limit:g}%"
             )
-    if options.json:
-        options.json.write_text(
-            json.dumps(
-                {f"{name} {which}": value for (which, name), value in found.items()},
-                indent=2,
-            )
-            + "\n"
-        )
-    for line in slower:
+    for line in slower + broken:
         print(line, file=sys.stderr)
-    return 1 if slower else 0
-
-
-def wall_times(result: dict) -> list[float]:
-    if "times" in result:
-        return result["times"]
-    return [run["time_wall_clock"]["value"] for run in result["measurements"]]
+    return 1 if slower or broken else 0
 
 
 def hyperfine(
@@ -222,7 +206,12 @@ def hyperfine(
             capture_output=True,
         )
         results = json.loads(report.read_text())["results"]
-    times = {result["command"]: wall_times(result) for result in results}
+    times = {
+        result["command"]: [
+            run["time_wall_clock"]["value"] for run in result["measurements"]
+        ]
+        for result in results
+    }
     fastest = min(statistics.median(found) for found in times.values())
     for command, found in times.items():
         name = next(
@@ -281,7 +270,6 @@ def main() -> int:
     counting.add_argument("--repeat", type=int, default=2)
     counting.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     counting.add_argument("--only", action="append", choices=list(COMMANDS))
-    counting.add_argument("--json", type=Path)
     racing = commands.add_parser("race", help="time rasp against ripgrep, fd and tokei")
     racing.add_argument("folder", type=Path)
     racing.add_argument("--rasp", type=Path, required=True)

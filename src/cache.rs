@@ -200,7 +200,7 @@ fn project_dir(base: &Path, root: &Path) -> Option<PathBuf> {
     }
     let marker = repo.join(ROOT_FILE);
     if !marker.exists() {
-        write_atomic(&repo, &marker, root.to_str()?.as_bytes()).ok()?;
+        _ = write_atomic(&repo, &marker, root.to_str()?.as_bytes()).ok()?;
     }
     Some(repo)
 }
@@ -255,7 +255,7 @@ pub(crate) fn fingerprint(path: &Path) -> Option<u64> {
     if !stamp.known() {
         return None;
     }
-    let mut bytes = Vec::with_capacity(56);
+    let mut bytes = Vec::with_capacity(40);
     bytes.extend_from_slice(&stamp.size.to_le_bytes());
     bytes.extend_from_slice(&stamp.modified.to_le_bytes());
     bytes.extend_from_slice(&stamp.changed.to_le_bytes());
@@ -299,12 +299,16 @@ struct Stored {
     whole: OnceLock<Table>,
     peeks: AtomicUsize,
     recent: Table,
-    recent_seen: Option<(u64, SystemTime)>,
+    seen: [Seen; 2],
 }
 
-fn seen(file: &Path) -> Option<(u64, SystemTime)> {
-    let meta = std::fs::metadata(file).ok()?;
-    Some((meta.len(), meta.modified().ok()?))
+type Seen = Option<(u64, SystemTime)>;
+
+fn seen(dir: &Path) -> [Seen; 2] {
+    [STORE_FILE, RECENT_FILE].map(|name| {
+        let meta = std::fs::metadata(dir.join(name)).ok()?;
+        Some((meta.len(), meta.modified().ok()?))
+    })
 }
 
 fn table(file: &Path) -> Table {
@@ -316,10 +320,9 @@ fn table(file: &Path) -> Table {
 
 impl Stored {
     fn open(dir: &Path) -> Self {
-        let recent = dir.join(RECENT_FILE);
         Self {
-            recent_seen: seen(&recent),
-            recent: table(&recent),
+            seen: seen(dir),
+            recent: table(&dir.join(RECENT_FILE)),
             disk: OnDisk::open(&dir.join(STORE_FILE)),
             file: dir.join(STORE_FILE),
             whole: OnceLock::new(),
@@ -740,27 +743,29 @@ impl ResultCache {
             .iter()
             .map(|shard| shard.lock().unwrap_or_else(PoisonError::into_inner))
             .collect();
+        let opened = self.stored();
+        let reopened = (seen(dir) != opened.seen).then(|| Stored::open(dir));
+        let stored = reopened.as_ref().unwrap_or(opened);
+        let recent = &stored.recent;
         let mut fresh: Vec<(u64, &str, Entry<'_>)> = shards
             .iter()
             .flat_map(|shard| shard.iter())
             .map(|(rel, entry)| (table::hash(rel), rel.as_str(), entry.entry()))
             .collect();
-        let stored = self.stored();
-        let recent_file = dir.join(RECENT_FILE);
-        let reread = (seen(&recent_file) != stored.recent_seen).then(|| table(&recent_file));
-        let recent = reread.as_ref().unwrap_or(&stored.recent);
         let oldest = now_secs().saturating_sub(MAX_UNUSED_SECS);
         if (recent.len() + fresh.len()).saturating_mul(RECENT_SHARE) < stored.stored_len() {
-            return write_atomic(dir, &recent_file, &recent.merged(&mut fresh, oldest));
+            let merged = recent.merged(&mut fresh, oldest);
+            return write_atomic(dir, &dir.join(RECENT_FILE), &merged).map(drop);
         }
-        let whole_file = dir.join(STORE_FILE);
         fresh.extend(recent.iter().filter(|(hash, rel, _)| {
             shards
                 .get(shard_of(*hash))
                 .is_none_or(|shard| !shard.contains_key(*rel))
         }));
-        write_atomic(dir, &whole_file, &stored.whole().merged(&mut fresh, oldest))?;
-        remove_other_stores(dir);
+        let merged = stored.whole().merged(&mut fresh, oldest);
+        if write_atomic(dir, &dir.join(STORE_FILE), &merged)? {
+            remove_other_stores(dir);
+        }
         Ok(())
     }
 
@@ -783,7 +788,7 @@ impl ResultCache {
         if let Some(root) = self.root.to_str()
             && !marker.exists()
         {
-            write_atomic(repo, &marker, root.as_bytes())?;
+            _ = write_atomic(repo, &marker, root.as_bytes())?;
         }
         Ok(())
     }
@@ -825,7 +830,7 @@ fn remove_other_stores(dir: &Path) {
     }
 }
 
-fn write_atomic(dir: &Path, file: &Path, bytes: &[u8]) -> Result<()> {
+fn write_atomic(dir: &Path, file: &Path, bytes: &[u8]) -> Result<bool> {
     let mut temp = tempfile::NamedTempFile::new_in(dir)
         .with_context(|| format!("cannot create a temporary file in {}", dir.display()))?;
     temp.write_all(bytes)?;
@@ -833,7 +838,7 @@ fn write_atomic(dir: &Path, file: &Path, bytes: &[u8]) -> Result<()> {
         match temp.persist(file) {
             Ok(persisted) => {
                 drop(persisted);
-                return Ok(());
+                return Ok(true);
             }
             Err(error) if lost_race(&error.error, file) => {
                 temp = error.file;
@@ -843,11 +848,13 @@ fn write_atomic(dir: &Path, file: &Path, bytes: &[u8]) -> Result<()> {
         }
     }
     match temp.persist(file) {
-        Ok(persisted) => drop(persisted),
-        Err(error) if lost_race(&error.error, file) => {}
-        Err(error) => return Err(error.into()),
+        Ok(persisted) => {
+            drop(persisted);
+            Ok(true)
+        }
+        Err(error) if lost_race(&error.error, file) => Ok(false),
+        Err(error) => Err(error.into()),
     }
-    Ok(())
 }
 
 fn lost_race(error: &std::io::Error, file: &Path) -> bool {

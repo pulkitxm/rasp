@@ -33,7 +33,7 @@ const guide: CommandGuide = {
               [
                 "Pruned",
                 "Never; clean it yourself",
-                "Results unused for 30 days are dropped when the tool next saves, and once an hour the projects used least recently are removed while all of them together take more than 1 GiB",
+                "Results unused for 30 days are dropped when `results.bin` is next rewritten, and once an hour the projects used least recently are removed while all of them together take more than 1 GiB",
               ],
               ["Turned off by", "`rasp run --no-cache`", "`RASP_NO_CACHE=1`"],
             ],

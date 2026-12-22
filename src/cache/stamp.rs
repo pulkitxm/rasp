@@ -1,4 +1,4 @@
-use std::fs::Metadata;
+use std::fs::{File, Metadata};
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -90,68 +90,62 @@ fn stamp(_path: &Path, _meta: &Metadata) -> Option<Stamp> {
     None
 }
 
+const WORTH_OPENING: usize = 3;
+
 #[derive(Debug)]
 pub(crate) struct Folder {
-    #[cfg(unix)]
-    open: Option<std::fs::File>,
+    open: Option<File>,
 }
 
 impl Folder {
     pub(crate) fn holding(files: &[impl AsRef<Path>]) -> Self {
-        #[cfg(unix)]
-        {
-            const WORTH_OPENING: usize = 3;
-            Self {
-                open: files
-                    .first()
-                    .filter(|_| files.len() >= WORTH_OPENING)
-                    .and_then(|file| std::fs::File::open(file.as_ref().parent()?).ok()),
-            }
-        }
-        #[cfg(not(unix))]
-        {
-            _ = files;
-            Self {}
+        Self {
+            open: files
+                .first()
+                .filter(|_| cfg!(unix) && files.len() >= WORTH_OPENING)
+                .and_then(|file| File::open(file.as_ref().parent()?).ok()),
         }
     }
 
     pub(crate) fn state(&self, path: &Path) -> std::io::Result<FileState> {
-        #[cfg(unix)]
-        if let Some(state) = self.seen_from_inside(path) {
-            return Ok(state);
-        }
-        std::fs::metadata(path).map(|meta| FileState::of(path, &meta))
+        self.open
+            .as_ref()
+            .and_then(|folder| seen_from_inside(folder, path))
+            .map_or_else(
+                || std::fs::metadata(path).map(|meta| FileState::of(path, &meta)),
+                Ok,
+            )
     }
+}
 
-    #[cfg(unix)]
-    fn seen_from_inside(&self, path: &Path) -> Option<FileState> {
-        use nix::sys::stat::fstatat;
-        let stat = fstatat(
-            self.open.as_ref()?,
-            path.file_name()?,
-            nix::fcntl::AtFlags::empty(),
-        )
-        .ok()?;
-        let long = |value: i128| i64::try_from(value).ok();
-        let dev = u128::from_ne_bytes(i128::from(stat.st_dev).to_ne_bytes()) & u128::from(u64::MAX);
-        let len = u64::try_from(stat.st_size).ok()?;
-        let whole = |seconds: i128, nanos: i128| joined(long(seconds)?, long(nanos)?);
-        let stamp = whole(i128::from(stat.st_mtime), i128::from(stat.st_mtime_nsec))
-            .zip(whole(
-                i128::from(stat.st_ctime),
-                i128::from(stat.st_ctime_nsec),
-            ))
-            .map_or(Stamp::UNKNOWN, |(modified, changed)| {
-                Stamp {
-                    size: len,
-                    modified,
-                    changed,
-                    file: (dev << 64) | u128::from(stat.st_ino),
-                }
-                .settled()
-            });
-        Some(FileState { len, stamp })
-    }
+#[cfg(unix)]
+fn seen_from_inside(folder: &File, path: &Path) -> Option<FileState> {
+    use nix::sys::stat::fstatat;
+    let stat = fstatat(folder, path.file_name()?, nix::fcntl::AtFlags::empty()).ok()?;
+    let long = |value: i128| i64::try_from(value).ok();
+    let dev = u128::from_ne_bytes(i128::from(stat.st_dev).to_ne_bytes()) & u128::from(u64::MAX);
+    let len = u64::try_from(stat.st_size).ok()?;
+    let whole = |seconds: i128, nanos: i128| joined(long(seconds)?, long(nanos)?);
+    let stamp = whole(i128::from(stat.st_mtime), i128::from(stat.st_mtime_nsec))
+        .zip(whole(
+            i128::from(stat.st_ctime),
+            i128::from(stat.st_ctime_nsec),
+        ))
+        .map_or(Stamp::UNKNOWN, |(modified, changed)| {
+            Stamp {
+                size: len,
+                modified,
+                changed,
+                file: (dev << 64) | u128::from(stat.st_ino),
+            }
+            .settled()
+        });
+    Some(FileState { len, stamp })
+}
+
+#[cfg(not(unix))]
+const fn seen_from_inside(_folder: &File, _path: &Path) -> Option<FileState> {
+    None
 }
 
 #[cfg(test)]
@@ -168,7 +162,9 @@ mod tests {
             .collect();
         for (number, file) in files.iter().enumerate() {
             std::fs::write(file, "x".repeat(number)).unwrap();
-            std::fs::File::open(file)
+            File::options()
+                .write(true)
+                .open(file)
                 .unwrap()
                 .set_modified(old)
                 .unwrap();

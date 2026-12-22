@@ -292,13 +292,11 @@ impl Plan {
         })
     }
 
-    pub(crate) fn options_for(&self, path: &str) -> Cow<'_, Arc<Options>> {
-        let matched: Vec<usize> = self
-            .overrides
+    fn options_for(&self, overrides: &[(usize, &OverrideCompiled)]) -> Cow<'_, Arc<Options>> {
+        let matched: Vec<usize> = overrides
             .iter()
-            .enumerate()
-            .filter(|(_, o)| !o.options.is_empty() && o.files.is_match(path))
-            .map(|(index, _)| index)
+            .filter(|(_, o)| !o.options.is_empty())
+            .map(|(index, _)| *index)
             .collect();
         if matched.is_empty() {
             return Cow::Borrowed(&self.options);
@@ -331,14 +329,16 @@ impl Plan {
     }
 
     fn for_file(&self, path: &str) -> FilePlan<'_> {
+        let overrides: Vec<_> = self
+            .overrides
+            .iter()
+            .enumerate()
+            .filter(|(_, o)| o.files.is_match(path))
+            .collect();
         FilePlan {
             plan: self,
-            overrides: self
-                .overrides
-                .iter()
-                .filter(|o| o.files.is_match(path))
-                .collect(),
-            options: self.options_for(path),
+            options: self.options_for(&overrides),
+            overrides,
         }
     }
 
@@ -367,7 +367,7 @@ impl Plan {
 
 struct FilePlan<'a> {
     plan: &'a Plan,
-    overrides: Vec<&'a OverrideCompiled>,
+    overrides: Vec<(usize, &'a OverrideCompiled)>,
     options: Cow<'a, Arc<Options>>,
 }
 
@@ -376,7 +376,7 @@ impl FilePlan<'_> {
         self.overrides
             .iter()
             .rev()
-            .find_map(|o| o.rules.get(rule).copied())
+            .find_map(|(_, o)| o.rules.get(rule).copied())
             .unwrap_or(base)
     }
 

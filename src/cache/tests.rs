@@ -336,6 +336,19 @@ fn a_save_keeps_what_another_run_saved_meanwhile() {
 }
 
 #[test]
+fn a_slow_run_on_one_file_keeps_the_results_of_a_whole_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = dir.path().join("store");
+    let files = store_files(dir.path(), 200);
+    let slow = ResultCache::at(store.clone(), 1);
+    let (rel, path) = &files[0];
+    let _: Option<usize> = slow.get_or_compute(path, rel, |_| Some(Computed::keep(7)));
+    fill(&store, &files[1..], 1);
+    slow.save().unwrap();
+    assert_eq!(ResultCache::at(store, 1).keys().len(), 200);
+}
+
+#[test]
 fn concurrent_writers_leave_a_readable_store() {
     let dir = tempfile::tempdir().unwrap();
     let store = dir.path().join("store");
@@ -358,6 +371,11 @@ fn concurrent_writers_leave_a_readable_store() {
     });
     for entry in std::fs::read_dir(&store).unwrap() {
         let path = entry.unwrap().path();
+        assert!(
+            path.ends_with(super::STORE_FILE) || path.ends_with(super::RECENT_FILE),
+            "no temporary file left: {}",
+            path.display()
+        );
         assert!(
             super::Table::parse(std::fs::read(&path).unwrap()).is_some(),
             "{} is whole",

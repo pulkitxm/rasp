@@ -214,9 +214,12 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: sudo apt-get update && sudo apt-get install -y valgrind
       - name: Build rasp before and after this change
+        env:
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
         run: |
           after=$(git rev-parse HEAD)
-          git checkout "$after^1"
+          if [ "$BEFORE" != "HEAD^1" ]; then git fetch --depth=1 origin "$BEFORE"; fi
+          git checkout "$BEFORE"
           cargo build --release --locked --bin rasp
           cp target/release/rasp "$RUNNER_TEMP/rasp-base"
           git checkout "$after"
