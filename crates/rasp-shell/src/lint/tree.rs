@@ -1,3 +1,4 @@
+use super::sourced::Library;
 use crate::ast::{Command, File, Stmt, SubstForm, Word, WordPart};
 use crate::pos::Pos;
 use crate::walk::{Node, Visitor, walk_stmts};
@@ -18,6 +19,7 @@ pub(super) struct Tree<'a> {
     blocks: Vec<usize>,
     entries: Vec<Entry<'a>>,
     backquotes: Vec<Backquote>,
+    main: usize,
 }
 
 struct Backquote {
@@ -27,6 +29,8 @@ struct Backquote {
 }
 
 struct Builder<'a> {
+    library: &'a Library,
+    reading: Vec<usize>,
     entries: Vec<Entry<'a>>,
     open: Vec<Id>,
 }
@@ -36,6 +40,7 @@ const fn at(pos: Pos) -> usize {
 }
 
 const BLOCK: usize = 10;
+const MAX_ENTRIES: usize = 4 << 20;
 
 fn count_chars(bytes: &[u8]) -> usize {
     bytes.iter().filter(|byte| **byte & 0xC0 != 0x80).count()
@@ -124,6 +129,29 @@ fn span(node: Node<'_>) -> (usize, usize) {
     }
 }
 
+impl<'a> Builder<'a> {
+    fn follow(&mut self, node: Node<'a>) {
+        let library = self.library;
+        if library.links.is_empty() || self.entries.len() > MAX_ENTRIES {
+            return;
+        }
+        let Node::Command(Command::Call(call)) = node else {
+            return;
+        };
+        let mut words = call.args.iter().skip(1);
+        let Some(link) = words.find_map(|word| library.links.get(&at(word.pos()))) else {
+            return;
+        };
+        if let Some(file) = library.files.get(*link)
+            && !self.reading.contains(link)
+        {
+            self.reading.push(*link);
+            walk_stmts(&file.stmts, &file.last, self);
+            _ = self.reading.pop();
+        }
+    }
+}
+
 impl<'a> Visitor<'a> for Builder<'a> {
     fn enter(&mut self, node: Node<'a>) -> bool {
         let id = self.entries.len();
@@ -141,15 +169,20 @@ impl<'a> Visitor<'a> for Builder<'a> {
 
     fn leave(&mut self) {
         let next = self.entries.len();
-        if let Some(entry) = self.open.pop().and_then(|id| self.entries.get_mut(id)) {
-            entry.next = next;
-        }
+        let Some(entry) = self.open.pop().and_then(|id| self.entries.get_mut(id)) else {
+            return;
+        };
+        entry.next = next;
+        let node = entry.node;
+        self.follow(node);
     }
 }
 
 impl<'a> Tree<'a> {
-    pub(super) fn new(src: &'a str, file: &'a File) -> Self {
+    pub(super) fn new(src: &'a str, file: &'a File, library: &'a Library) -> Self {
         let mut builder = Builder {
+            library,
+            reading: Vec::new(),
             entries: Vec::new(),
             open: Vec::new(),
         };
@@ -163,6 +196,7 @@ impl<'a> Tree<'a> {
             blocks: blocks(src),
             entries: builder.entries,
             backquotes: Vec::new(),
+            main: library.main.unwrap_or(src.len()),
         };
         tree.backquotes = (0..tree.len())
             .filter_map(|id| tree.backquote(id))
@@ -287,6 +321,11 @@ impl<'a> Tree<'a> {
         })
     }
 
+    pub(super) fn follows(&self, stmt: Id) -> bool {
+        self.children(stmt)
+            .any(|id| matches!(self.node(id), Node::List(_)))
+    }
+
     pub(super) fn within(&self, id: Id) -> std::ops::Range<Id> {
         id + 1..self.after(id)
     }
@@ -312,6 +351,7 @@ impl<'a> Tree<'a> {
     pub(super) fn stop(&self, id: Id) -> usize {
         self.within(id)
             .map(|id| self.span(id).1)
+            .filter(|stop| *stop <= self.main || self.span(id).0 > self.main)
             .fold(self.span(id).1, usize::max)
     }
 
