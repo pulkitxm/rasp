@@ -89,3 +89,25 @@ fn a_pattern_in_a_lint_config_uses_no_file() {
     ]);
     assert_eq!(unused, ["src/old.js"]);
 }
+
+#[test]
+fn a_second_vite_config_in_a_script_is_used() {
+    let unused = unused_files(&[
+        (
+            "package.json",
+            r#"{"private":true,"scripts":{"build":"vite build && vite build --config vite.config.worker.js"},"devDependencies":{"vite":"^7.0.0"}}"#,
+        ),
+        (
+            "vite.config.js",
+            "export default { build: { rollupOptions: { input: 'src/app.js' } } };\n",
+        ),
+        (
+            "vite.config.worker.js",
+            "export default { build: { rollupOptions: { input: 'src/worker.js' } } };\n",
+        ),
+        ("src/app.js", "console.log('app');\n"),
+        ("src/worker.js", "console.log('worker');\n"),
+        ("src/old.js", "console.log('old');\n"),
+    ]);
+    assert_eq!(unused, ["src/old.js"]);
+}

@@ -37,6 +37,8 @@ const BUNDLERS: &[&str] = &[
     "terser",
     "tsup",
     "uglifyjs",
+    "vite",
+    "vp",
     "webpack",
     "wp-scripts",
 ];
