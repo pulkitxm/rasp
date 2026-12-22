@@ -36,12 +36,12 @@ pub(super) fn avoided_imports(file: &File<'_>, found: &mut Vec<Finding>) {
             && let Some(dot) = file.next(file.ast[*expr].end)
         {
             let message = "Import each name, not `*`".to_owned();
-            found.push(file.finding("AvoidStarImport", dot.start, message));
+            found.push(file.token_finding("AvoidStarImport", dot.start, message));
         }
     }
     for import in all(file, true) {
         let message = "Import each name, not a module".to_owned();
-        found.push(file.finding("AvoidModuleImport", import.start, message));
+        found.push(file.token_finding("AvoidModuleImport", import.start, message));
     }
 }
 
@@ -93,7 +93,7 @@ pub(super) fn import_order(file: &File<'_>, found: &mut Vec<Finding>) {
             (!sorted).then_some("Sort the imports of a group in ASCII order")
         };
         if let Some(message) = message {
-            found.push(file.finding("CustomImportOrder", import.start, message.to_owned()));
+            found.push(file.token_finding("CustomImportOrder", import.start, message.to_owned()));
         }
         if same_group || in_static {
             if sorted {

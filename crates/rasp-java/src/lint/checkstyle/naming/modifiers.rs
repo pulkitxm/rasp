@@ -1,4 +1,4 @@
-use super::{annotations, type_anchor};
+use super::{annotations, raw_column, type_anchor};
 use crate::ast::{ClassKind, Data, Id};
 use crate::lint::{File, Finding};
 use crate::token::{Token, TokenKind};
@@ -96,14 +96,14 @@ pub(super) fn modifier_order(file: &File<'_>, found: &mut Vec<Finding>) {
                 (Part::Annotation(at), Some(_)) => {
                     if !takes_type_annotations(file, id) {
                         let message = "Put the annotations before the modifiers".to_owned();
-                        found.push(file.finding("ModifierOrder", at, message));
+                        found.push(file.token_finding("ModifierOrder", at, message));
                     }
                     break;
                 }
                 (Part::Word(at, rank), Some(before)) if rank < before => {
                     let (word, other) = (ORDER[rank], ORDER[before]);
                     let message = format!("Put the modifier `{word}` before `{other}`");
-                    found.push(file.finding("ModifierOrder", at, message));
+                    found.push(file.token_finding("ModifierOrder", at, message));
                     break;
                 }
                 (Part::Word(_, rank), _) => highest = Some(rank),
@@ -140,10 +140,6 @@ fn has_value(file: &File<'_>, id: Id) -> bool {
     })
 }
 
-fn raw_column(file: &File<'_>, at: u32) -> usize {
-    at as usize - file.line_start(file.line_index(at))
-}
-
 fn check_locations(
     file: &File<'_>,
     place: Place,
@@ -178,7 +174,7 @@ fn check_locations(
         } else {
             continue;
         };
-        found.push(file.finding(place.rule(), start, message.to_owned()));
+        found.push(file.token_finding(place.rule(), start, message.to_owned()));
     }
 }
 

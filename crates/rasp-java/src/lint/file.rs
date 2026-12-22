@@ -107,6 +107,29 @@ impl<'s> File<'s> {
         u32::try_from(column + 1).unwrap_or(u32::MAX)
     }
 
+    pub fn token_column(&self, at: u32) -> u32 {
+        let start = self.lines[self.line_index(at)];
+        let before = &self.source[start..at as usize];
+        if before.is_ascii() {
+            return self.column(at);
+        }
+        let mut left = before.chars().count();
+        let mut column = 0;
+        for c in before.chars() {
+            if left == 0 {
+                break;
+            }
+            let width = c.len_utf16().min(left);
+            left -= width;
+            column = if c == '\t' {
+                (column / TAB_WIDTH + 1) * TAB_WIDTH
+            } else {
+                column + width
+            };
+        }
+        u32::try_from(column + 1).unwrap_or(u32::MAX)
+    }
+
     pub fn is_first_on_line(&self, at: u32) -> bool {
         let start = self.lines[self.line_index(at)];
         self.source[start..at as usize].trim().is_empty()
@@ -175,6 +198,13 @@ impl<'s> File<'s> {
             column: Some(self.column(at)),
             rule,
             message,
+        }
+    }
+
+    pub fn token_finding(&self, rule: &'static str, at: u32, message: String) -> Finding {
+        Finding {
+            column: Some(self.token_column(at)),
+            ..self.finding(rule, at, message)
         }
     }
 }

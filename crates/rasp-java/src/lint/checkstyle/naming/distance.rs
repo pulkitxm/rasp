@@ -76,7 +76,7 @@ pub(super) fn usage_distance(file: &File<'_>, found: &mut Vec<Finding>) {
             if !redeclared {
                 let message = format!("Declare `{}` closer to its first use", variable.name);
                 let at = anchor(file, *id, variable);
-                found.push(file.finding("VariableDeclarationUsageDistance", at, message));
+                found.push(file.token_finding("VariableDeclarationUsageDistance", at, message));
             }
         }
     }

@@ -1,4 +1,4 @@
-use super::{is_override, method_anchor};
+use super::{is_override, method_anchor, raw_column};
 use crate::ast::{Class, ClassKind, Data, Id, Method};
 use crate::lint::{File, Finding};
 use crate::token::TokenKind;
@@ -33,7 +33,8 @@ fn follows(file: &File<'_>, before: Id, id: Id) -> bool {
 
 pub(super) fn overloads(file: &File<'_>, found: &mut Vec<Finding>) {
     for class in classes(file) {
-        if class.kind == ClassKind::Annotation {
+        let is_constant = class.kind == ClassKind::Enum && class.name.is_empty();
+        if class.kind == ClassKind::Annotation || is_constant {
             continue;
         }
         let mut last: HashMap<&str, usize> = HashMap::new();
@@ -47,7 +48,7 @@ pub(super) fn overloads(file: &File<'_>, found: &mut Vec<Finding>) {
             if before + 1 != index || !follows(file, class.members[before], id) {
                 let message = format!("Put the overloads of `{}` side by side", method.name);
                 let at = method_anchor(file, id);
-                found.push(file.finding("OverloadMethodsDeclarationOrder", at, message));
+                found.push(file.token_finding("OverloadMethodsDeclarationOrder", at, message));
             }
         }
     }
@@ -67,7 +68,7 @@ pub(super) fn constructors(file: &File<'_>, found: &mut Vec<Finding>) {
             if split {
                 let message = "Put the constructors side by side".to_owned();
                 let at = method_anchor(file, id);
-                found.push(file.finding("ConstructorsDeclarationGrouping", at, message));
+                found.push(file.token_finding("ConstructorsDeclarationGrouping", at, message));
             }
             last = Some(index);
         }
@@ -95,7 +96,7 @@ pub(super) fn accessors(file: &File<'_>, found: &mut Vec<Finding>) {
             {
                 let message = format!("Add `@Override` to the accessor `{}`", method.name);
                 let at = method_anchor(file, id);
-                found.push(file.finding("MissingOverrideOnRecordAccessor", at, message));
+                found.push(file.token_finding("MissingOverrideOnRecordAccessor", at, message));
             }
         }
     }
@@ -113,7 +114,7 @@ pub(super) fn finalizers(file: &File<'_>, found: &mut Vec<Finding>) {
                 && method.receiver.is_none()
             {
                 let message = "Do not write a finalizer".to_owned();
-                found.push(file.finding("NoFinalizer", method_anchor(file, id), message));
+                found.push(file.token_finding("NoFinalizer", method_anchor(file, id), message));
             }
         }
     }
@@ -176,7 +177,11 @@ pub(super) fn multiple_variables(file: &File<'_>, found: &mut Vec<Finding>) {
                 }
                 "Declare each variable on its own line"
             };
-            found.push(file.finding("MultipleVariableDeclarations", start, message.to_owned()));
+            found.push(file.token_finding(
+                "MultipleVariableDeclarations",
+                start,
+                message.to_owned(),
+            ));
         }
     }
 }
@@ -227,8 +232,10 @@ pub(super) fn array_style(file: &File<'_>, found: &mut Vec<Finding>) {
             match token.kind {
                 TokenKind::At => at = after_annotation(file, token.start),
                 TokenKind::LeftBracket => {
-                    let message = "Put the array brackets after the type".to_owned();
-                    found.push(file.finding("ArrayTypeStyle", token.start, message));
+                    if raw_column(file, token.start) > raw_column(file, start) {
+                        let message = "Put the array brackets after the type".to_owned();
+                        found.push(file.token_finding("ArrayTypeStyle", token.start, message));
+                    }
                     at = file.next(token.end).map_or(token.end, |close| close.end);
                 }
                 _ => break,

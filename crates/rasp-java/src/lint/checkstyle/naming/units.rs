@@ -18,7 +18,7 @@ pub(super) fn types_and_file(file: &File<'_>, found: &mut Vec<Finding>) {
     if first.kind == ClassKind::Implicit {
         if let Some(token) = file.next(0) {
             let message = "Declare a class, code outside of a class is not allowed".to_owned();
-            found.push(file.finding("CompactSourceFileNotAllowed", token.start, message));
+            found.push(file.token_finding("CompactSourceFileNotAllowed", token.start, message));
         }
         return;
     }
@@ -33,13 +33,13 @@ pub(super) fn types_and_file(file: &File<'_>, found: &mut Vec<Finding>) {
         .map_or(file.name, |(stem, _)| stem);
     if first.name != stem && !other_public {
         let message = format!("Name the file after the type `{}`", first.name);
-        found.push(file.finding("OuterTypeFilename", first_start, message));
+        found.push(file.token_finding("OuterTypeFilename", first_start, message));
     }
     let skipped = usize::from(!other_public);
     for (start, class) in types.iter().skip(skipped) {
         if !is_public(class) {
             let message = format!("Move the type `{}` to its own file", class.name);
-            found.push(file.finding("OneTopLevelClass", *start, message));
+            found.push(file.token_finding("OneTopLevelClass", *start, message));
         }
     }
 }
@@ -75,7 +75,7 @@ pub(super) fn package(file: &File<'_>, found: &mut Vec<Finding>) {
             && let Some(token) = file.next(0)
         {
             let message = "Add a package declaration".to_owned();
-            found.push(file.finding("PackageDeclaration", token.start, message));
+            found.push(file.token_finding("PackageDeclaration", token.start, message));
         }
         return;
     };
@@ -87,7 +87,7 @@ pub(super) fn package(file: &File<'_>, found: &mut Vec<Finding>) {
     let name: String = tokens.map(|token| file.token_text(*token)).collect();
     if !is_package_name(&name) {
         let message = format!("Write the package name in lower case, without `_`: `{name}`");
-        found.push(file.finding("PackageName", node.start, message));
+        found.push(file.token_finding("PackageName", node.start, message));
     }
 }
 
@@ -134,6 +134,6 @@ pub(super) fn directive_order(file: &File<'_>, found: &mut Vec<Finding>) {
         } else {
             continue;
         };
-        found.push(file.finding("ModuleDirectiveOrder", start, message.to_owned()));
+        found.push(file.token_finding("ModuleDirectiveOrder", start, message.to_owned()));
     }
 }

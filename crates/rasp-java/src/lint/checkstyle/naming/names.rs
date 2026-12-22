@@ -105,7 +105,7 @@ impl Names<'_, '_> {
     fn report(&mut self, rule: &'static str, name: &str, message: &str) {
         if let Some(at) = self.file.offset_of(name) {
             let message = format!("{message}: `{name}`");
-            self.found.push(self.file.finding(rule, at, message));
+            self.found.push(self.file.token_finding(rule, at, message));
         }
     }
 
