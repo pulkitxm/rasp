@@ -469,6 +469,12 @@ let [ a ] // c
  : string = 1;
 ";
 
+const CLASSES_IN_ASSIGNMENTS: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaa.b = class Éaaaaaaaaaaaaaaaaaaaaaaaaaaa extends bbbbbbbbbbbbbbbb.c { a() {} };
+aaaaaaaaaaaaaaaaaaaaaaaaaaa.b = class Aaaaaaaaaaaaaaaaaaaaaaaaaaaa extends bbbbbbbbbbbbbbbb.c {};
+let aaaaaaaaaaaaaaaaaaaaa = (Aaaaaaaaaaaaaaa = class Aaaaaaaaaaaaaa extends Bbbbbbbbbbbbbbbbb { a() {} });
+a = class A extends b.c { d() {} };
+";
+
 const COMMENTS_AROUND_PARAMETERS: &str = "function f() /* c */ {}
 function f() // c
 {}
@@ -732,6 +738,11 @@ fn comments_on_both_sides_of_a_bracket_stay_on_their_side() {
 #[test]
 fn a_comment_beside_a_type_annotation_stays_there() {
     assert_matches_prettier("annotations.ts", COMMENTS_AROUND_TYPE_ANNOTATIONS);
+}
+
+#[test]
+fn the_superclass_of_a_class_in_an_assignment_breaks_in_parentheses() {
+    assert_matches_prettier("classes.js", CLASSES_IN_ASSIGNMENTS);
 }
 
 #[test]

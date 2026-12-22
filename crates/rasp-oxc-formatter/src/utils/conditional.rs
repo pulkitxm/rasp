@@ -471,7 +471,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ConditionalLike<'a, '_> {
         };
         if f.options().experimental_ternaries {
             let layout = ConditionalLayout::Root { jsx_chain: false };
-            write_experimental_conditional(self, conditional.should_extra_indent(layout), f);
+            write_experimental_conditional(self, conditional.should_extra_indent(layout, f), f);
         } else {
             conditional.fmt(f);
         }
