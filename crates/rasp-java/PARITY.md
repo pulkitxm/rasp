@@ -35,8 +35,8 @@ On those files the output of rasp differs from one run of the official tool. Cau
   the next run moves it to the indent of the code.
 - In two files the official tool adds one more `<p>` to a doc comment on every run and never
   settles. rasp formats these files and leaves their doc comments as they are.
-- In one more file, in AOSP style only, the result keeps changing. rasp leaves the file as it is and says
-  why.
+- In one more file, in AOSP style only, the official tool alternates between two ways to split a
+  string. rasp formats the file and leaves its strings as they are.
 - In one file the official tool wraps the comment behind an import, and then rejects its own
   output. rasp leaves the file as it is and says why.
 

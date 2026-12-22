@@ -9,13 +9,6 @@ use super::managed::{Archive, Asset, Tool};
 use super::mirror::Mirror;
 use super::tool_key::Key;
 use super::{Found, run_tool};
-#[derive(Debug, Clone, Copy, serde::Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum Runtime {
-    Native,
-    Jvm,
-}
-
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Style {
@@ -28,10 +21,9 @@ pub(crate) enum Style {
 #[serde(default, deny_unknown_fields)]
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "each bool is one google-java-format switch read from rasp.toml"
+    reason = "each bool is one formatter switch read from rasp.toml"
 )]
 pub(crate) struct JavaFormat {
-    runtime: Option<Runtime>,
     style: Style,
     sort_imports: bool,
     remove_unused_imports: bool,
@@ -42,7 +34,6 @@ pub(crate) struct JavaFormat {
 impl Default for JavaFormat {
     fn default() -> Self {
         Self {
-            runtime: None,
             style: Style::Google,
             sort_imports: true,
             remove_unused_imports: true,
@@ -60,85 +51,6 @@ pub(crate) struct JavaLint {
     config: Option<String>,
 }
 use crate::diagnostic::Severity;
-
-pub(crate) static GOOGLE_JAVA_FORMAT: Tool = Tool {
-    name: "google-java-format",
-    version: "2.0.0",
-    env: "RASP_GOOGLE_JAVA_FORMAT",
-    assets: &[
-        Asset {
-            target: "linux-x86_64",
-            url: "https://github.com/google/google-java-format/releases/download/v2.0.0/google-java-format_linux-x86-64",
-            sha256: "c351f587e6dd1f11836be7296894ea2ab3bd91847dbd14101f4f04d390380fe9",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "linux-aarch64",
-            url: "https://github.com/google/google-java-format/releases/download/v2.0.0/google-java-format_linux-arm64",
-            sha256: "3193ae2e3a32634a45effc9f575005e7adf202699ab4d9d6488ff1a715588d10",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "macos-aarch64",
-            url: "https://github.com/google/google-java-format/releases/download/v2.0.0/google-java-format_darwin-arm64",
-            sha256: "04b13ad486bcc29ef64f7168c2d3eb330e73ae458610ba5bcf44f6018b655dc4",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "windows-x86_64",
-            url: "https://github.com/google/google-java-format/releases/download/v2.0.0/google-java-format_windows-x86-64.exe",
-            sha256: "6e757021d3b5a8133ca3b5b1915c4cf38dc46ad0886bc9059fcc2ccb7b6036e5",
-            archive: Archive::Raw,
-            member: "",
-        },
-    ],
-};
-
-pub(crate) static GOOGLE_JAVA_FORMAT_JAR: Tool = Tool {
-    name: "google-java-format-jar",
-    version: "2.0.0",
-    env: "RASP_GOOGLE_JAVA_FORMAT_JAR",
-    assets: &[
-        Asset {
-            target: "linux-x86_64",
-            url: "https://github.com/google/google-java-format/releases/download/v2.0.0/google-java-format-2.0.0-all-deps.jar",
-            sha256: "c78feb48c549fa7114b7ea11db3b456808f7b371ffe84e6643a44dd2f9588639",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "linux-aarch64",
-            url: "https://github.com/google/google-java-format/releases/download/v2.0.0/google-java-format-2.0.0-all-deps.jar",
-            sha256: "c78feb48c549fa7114b7ea11db3b456808f7b371ffe84e6643a44dd2f9588639",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "macos-x86_64",
-            url: "https://github.com/google/google-java-format/releases/download/v2.0.0/google-java-format-2.0.0-all-deps.jar",
-            sha256: "c78feb48c549fa7114b7ea11db3b456808f7b371ffe84e6643a44dd2f9588639",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "macos-aarch64",
-            url: "https://github.com/google/google-java-format/releases/download/v2.0.0/google-java-format-2.0.0-all-deps.jar",
-            sha256: "c78feb48c549fa7114b7ea11db3b456808f7b371ffe84e6643a44dd2f9588639",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "windows-x86_64",
-            url: "https://github.com/google/google-java-format/releases/download/v2.0.0/google-java-format-2.0.0-all-deps.jar",
-            sha256: "c78feb48c549fa7114b7ea11db3b456808f7b371ffe84e6643a44dd2f9588639",
-            archive: Archive::Raw,
-            member: "",
-        },
-    ],
-};
 
 pub(crate) static CHECKSTYLE: Tool = Tool {
     name: "checkstyle",
@@ -226,8 +138,6 @@ pub(crate) static PMD: Tool = Tool {
     ],
 };
 
-const JAVAC_EXPORTS: &[&str] = &["api", "code", "file", "parser", "tree", "util"];
-
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Engine {
@@ -243,7 +153,7 @@ fn run_java(
     limits: crate::child::Limits,
 ) -> Result<Output> {
     let java = super::kotlin::java()
-        .context("Java linting and the google-java-format jar need Java; install a JDK or set JAVA_HOME or RASP_JAVA")?;
+        .context("Java linting needs Java; install a JDK or set JAVA_HOME or RASP_JAVA")?;
     let mut command = Command::new(java);
     _ = command
         .args(super::kotlin::JVM_LOGS_TO_STDERR)
@@ -253,212 +163,36 @@ fn run_java(
         .with_context(|| format!("cannot run {}", java.display()))
 }
 
-fn format_on_jvm(
-    args: &[String],
-    stdin: Option<&str>,
-    dir: &Path,
-    limits: crate::child::Limits,
-) -> Result<Output> {
-    let mut command: Vec<String> = JAVAC_EXPORTS
-        .iter()
-        .map(|package| {
-            format!("--add-exports=jdk.compiler/com.sun.tools.javac.{package}=ALL-UNNAMED")
-        })
-        .collect();
-    command.push("-jar".to_owned());
-    command.push(
-        GOOGLE_JAVA_FORMAT_JAR
-            .binary()?
-            .to_string_lossy()
-            .into_owned(),
-    );
-    command.extend(args.iter().cloned());
-    run_java(&command, stdin, dir, limits)
-}
-
 pub(crate) fn is_java(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "java")
 }
 
-fn format_flags(options: &JavaFormat) -> Vec<String> {
-    let flags = [
-        (options.style == Style::Aosp, "--aosp"),
-        (!options.sort_imports, "--skip-sorting-imports"),
-        (
-            !options.remove_unused_imports,
-            "--skip-removing-unused-imports",
-        ),
-        (
-            !options.reflow_long_strings,
-            "--skip-reflowing-long-strings",
-        ),
-        (!options.format_javadoc, "--skip-javadoc-formatting"),
-    ];
-    flags
-        .into_iter()
-        .filter(|(on, _)| *on)
-        .map(|(_, flag)| flag.to_owned())
-        .collect()
-}
-
-fn format_on_jvm_runtime(options: &JavaFormat) -> bool {
-    options.runtime.map_or_else(
-        || !GOOGLE_JAVA_FORMAT.native(),
-        |runtime| matches!(runtime, Runtime::Jvm),
-    )
-}
-
-pub(crate) fn format_identity(key: &mut Key, options: &JavaFormat) -> Option<()> {
-    if format_on_jvm_runtime(options) {
-        key.tool(&GOOGLE_JAVA_FORMAT_JAR)?;
-        key.binary(super::kotlin::java()?)?;
-        key.env(&["JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"]);
-        Some(())
-    } else {
-        key.tool(&GOOGLE_JAVA_FORMAT)
-    }
-}
-
-fn run_format(
-    options: &JavaFormat,
-    args: &[String],
-    stdin: Option<&str>,
-    dir: &Path,
-    limits: crate::child::Limits,
-) -> Result<Output> {
-    if format_on_jvm_runtime(options) {
-        format_on_jvm(args, stdin, dir, limits)
-    } else {
-        run_tool(&GOOGLE_JAVA_FORMAT, args, stdin, Some(dir), limits)
+impl JavaFormat {
+    const fn options(&self) -> rasp_java::Options {
+        rasp_java::Options {
+            style: match self.style {
+                Style::Google => rasp_java::Style::Google,
+                Style::Aosp => rasp_java::Style::Aosp,
+            },
+            sort_imports: self.sort_imports,
+            remove_unused_imports: self.remove_unused_imports,
+            reflow_long_strings: self.reflow_long_strings,
+            format_javadoc: self.format_javadoc,
+        }
     }
 }
 
 pub(crate) fn format(path: &Path, text: &str, options: &JavaFormat) -> Result<String> {
-    let dir = path
-        .parent()
-        .filter(|dir| !dir.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let mut args = format_flags(options);
-    args.push("-".to_owned());
-    let output = run_format(
-        options,
-        &args,
-        Some(text),
-        dir,
-        crate::child::Limits::per_file(1),
-    )?;
-    if !output.status.success() {
-        bail!(
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-                .trim()
-                .replace("<stdin>", &path.display().to_string())
-        );
-    }
-    Ok(String::from_utf8(output.stdout)?)
-}
-
-pub(crate) fn format_all(
-    files: &[(&Path, &str)],
-    options: &JavaFormat,
-) -> Result<Vec<Result<String>>> {
-    let mirror = Mirror::new(files)?;
-    let chunks = mirror
-        .batches()
-        .into_iter()
-        .map(|range| format_range(options, &mirror, files, range))
-        .collect::<Result<Vec<_>>>()?;
-    Ok(chunks.into_iter().flatten().collect())
-}
-
-fn format_range(
-    options: &JavaFormat,
-    mirror: &Mirror,
-    files: &[(&Path, &str)],
-    range: std::ops::Range<usize>,
-) -> Result<Vec<Result<String>>> {
-    let files = files.get(range.clone()).unwrap_or_default();
-    let paths: Vec<&Path> = files.iter().map(|(path, _)| *path).collect();
-    let relative = mirror.relative.get(range.clone()).unwrap_or_default();
-    let targets = mirror.targets.get(range).unwrap_or_default();
-    let chunk = match format_chunk(options, &mirror.cwd(), relative, &paths) {
-        Ok(chunk) => chunk,
-        Err(error) => {
-            let Some(stopped) = error.downcast_ref::<crate::child::Stopped>() else {
-                return Err(error);
-            };
-            return Ok(files.iter().map(|_| Err(stopped.clone().into())).collect());
-        }
-    };
-    let Some(mut errors) = chunk else {
-        return Ok(files
-            .iter()
-            .map(|(path, text)| format(path, text, options))
-            .collect());
-    };
-    Ok(targets
-        .iter()
-        .enumerate()
-        .map(|(at, target)| {
-            errors
-                .remove(&at)
-                .map_or_else(|| mirror.read(target), |message| Err(anyhow!("{message}")))
-        })
-        .collect())
-}
-
-fn format_chunk(
-    options: &JavaFormat,
-    cwd: &Path,
-    relative: &[String],
-    paths: &[&Path],
-) -> Result<Option<HashMap<usize, String>>> {
-    let mut args = format_flags(options);
-    args.push("--replace".to_owned());
-    args.extend(relative.iter().cloned());
-    let output = run_format(
-        options,
-        &args,
-        None,
-        cwd,
-        crate::child::Limits::per_file(relative.len()),
-    )?;
-    if output.status.success() {
-        return Ok(Some(HashMap::new()));
-    }
-    Ok(attribute(
-        &String::from_utf8_lossy(&output.stderr),
-        relative,
-        paths,
-    ))
-}
-
-fn attribute(stderr: &str, relative: &[String], paths: &[&Path]) -> Option<HashMap<usize, String>> {
-    let index: HashMap<&str, usize> = relative
-        .iter()
-        .enumerate()
-        .map(|(at, rel)| (rel.as_str(), at))
-        .collect();
-    let mut errors: HashMap<usize, String> = HashMap::new();
-    let mut current = None;
-    for line in stderr.split_inclusive('\n') {
-        let owner = line
-            .split_once(':')
-            .and_then(|(file, rest)| Some((*index.get(file)?, rest)));
-        let (at, text) = match (owner, current) {
-            (Some((at, rest)), _) => (at, format!("{}:{rest}", paths.get(at)?.display())),
-            (None, Some(at)) => (at, line.to_owned()),
-            (None, None) if line.trim().is_empty() => continue,
-            (None, None) => return None,
-        };
-        current = Some(at);
-        errors.entry(at).or_default().push_str(&text);
-    }
-    (!errors.is_empty()).then(|| {
-        errors
-            .into_iter()
-            .map(|(at, block)| (at, block.trim().to_owned()))
-            .collect()
+    rasp_java::format(text, &options.options()).map_err(|error| {
+        let before = text.get(..error.offset as usize).unwrap_or(text);
+        let line = before.rfind('\n').map_or(0, |at| at + 1);
+        anyhow!(
+            "{}:{}:{}: {}",
+            path.display(),
+            before.matches('\n').count() + 1,
+            before[line..].chars().count() + 1,
+            error.message
+        )
     })
 }
 

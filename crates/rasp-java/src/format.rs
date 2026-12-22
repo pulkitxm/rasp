@@ -169,14 +169,22 @@ fn settle(source: &str, options: &Options) -> Result<Option<String>, SyntaxError
 ///
 /// Returns the first syntax error, or the reason why the file cannot be formatted safely.
 pub fn format(source: &str, options: &Options) -> Result<String, SyntaxError> {
-    if let Some(formatted) = settle(source, options)? {
-        return Ok(formatted);
+    if source.is_empty() {
+        return Ok(String::new());
     }
-    let without_javadoc = Options {
-        format_javadoc: false,
-        ..*options
-    };
-    settle(source, &without_javadoc)?.ok_or_else(|| SyntaxError {
+    for (format_javadoc, reflow_long_strings) in
+        [(true, true), (false, true), (true, false), (false, false)]
+    {
+        let options = Options {
+            format_javadoc: format_javadoc && options.format_javadoc,
+            reflow_long_strings: reflow_long_strings && options.reflow_long_strings,
+            ..*options
+        };
+        if let Some(formatted) = settle(source, &options)? {
+            return Ok(formatted);
+        }
+    }
+    Err(SyntaxError {
         offset: 0,
         message: "formatting this file again keeps changing it, so it is left as it is".to_owned(),
     })

@@ -124,7 +124,6 @@ fn namespace(
                 "_JAVA_OPTIONS",
             ]);
         }
-        Formatter::GoogleJavaFormat => tools::java::format_identity(&mut key, &config.java)?,
         Formatter::Dart => {
             tools::dart::format_identity(&mut key)?;
             key.ancestors(
@@ -195,6 +194,7 @@ fn namespace(
         }
         #[cfg(feature = "sql")]
         Formatter::Sqruff => return None,
+        Formatter::Java => return None,
     }
     key.finish(&name(formatter), |_, _| false)
 }

@@ -84,12 +84,12 @@ fn a_formatter_past_the_time_limit_is_skipped_and_the_run_finishes() {
 }
 
 #[test]
-fn a_batched_java_format_past_the_time_limit_skips_its_files() {
+fn a_batched_kotlin_format_past_the_time_limit_skips_its_files() {
     let dir = project("[limits]\ntimeout = 1\n");
     for name in ["A", "B", "C"] {
         std::fs::write(
-            dir.path().join(format!("{name}.java")),
-            format!("class {name} {{ }}\n"),
+            dir.path().join(format!("{name}.kt")),
+            format!("class {name}\n"),
         )
         .unwrap_or_else(|error| panic!("{error}"));
     }
@@ -97,7 +97,8 @@ fn a_batched_java_format_past_the_time_limit_skips_its_files() {
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let slow = fake(tools.path(), "slowjava", slow_body());
     let started = Instant::now();
-    let output = rasp_with(dir.path(), "RASP_GOOGLE_JAVA_FORMAT", &slow)
+    let output = rasp_with(dir.path(), "RASP_JAVA", &slow)
+        .env("RASP_KTLINT", &slow)
         .output()
         .unwrap_or_else(|error| panic!("{error}"));
     let text = text(&output);
@@ -105,7 +106,7 @@ fn a_batched_java_format_past_the_time_limit_skips_its_files() {
     for name in ["A", "B", "C"] {
         assert!(
             text.contains(&format!(
-                "skipped: {name}.java (slowjava timed out after 3s)"
+                "skipped: {name}.kt (slowjava timed out after 3s)"
             )),
             "{text}"
         );

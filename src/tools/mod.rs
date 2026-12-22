@@ -50,7 +50,7 @@ pub(crate) enum Formatter {
     Terraform,
     Rustfmt,
     ClangFormat,
-    GoogleJavaFormat,
+    Java,
     Buf,
     Mago,
     Rubocop,
@@ -180,7 +180,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
         return Some(Formatter::ClangFormat);
     }
     if java::is_java(name) {
-        return Some(Formatter::GoogleJavaFormat);
+        return Some(Formatter::Java);
     }
     if proto::is_proto(name) {
         return Some(Formatter::Buf);
@@ -221,7 +221,7 @@ pub(crate) fn format(
         Formatter::Terraform => terraform::format(path, text),
         Formatter::Rustfmt => rust::format(path, text),
         Formatter::ClangFormat => cfamily::format(path, text),
-        Formatter::GoogleJavaFormat => java::format(path, text, &config.java),
+        Formatter::Java => java::format(path, text, &config.java),
         Formatter::Buf => proto::format(path, text),
         Formatter::Mago => php::format(path, text),
         Formatter::Rubocop => ruby::format(path, text),
@@ -230,7 +230,7 @@ pub(crate) fn format(
     }
 }
 
-pub(crate) const BATCHED: [Formatter; 2] = [Formatter::Ktlint, Formatter::GoogleJavaFormat];
+pub(crate) const BATCHED: [Formatter; 1] = [Formatter::Ktlint];
 
 pub(crate) fn format_all(
     formatter: Formatter,
@@ -239,7 +239,6 @@ pub(crate) fn format_all(
 ) -> Result<Vec<Result<String>>> {
     match formatter {
         Formatter::Ktlint => kotlin::format_all(files),
-        Formatter::GoogleJavaFormat => java::format_all(files, &config.java),
         _ => Ok(files
             .iter()
             .map(|(path, text)| format(formatter, path, text, config))
@@ -779,7 +778,7 @@ const ECOSYSTEMS: &[Ecosystem] = &[
     },
     Ecosystem {
         name: "java",
-        tools: &[&java::GOOGLE_JAVA_FORMAT, &java::CHECKSTYLE],
+        tools: &[&java::CHECKSTYLE],
     },
     Ecosystem {
         name: "protobuf",
