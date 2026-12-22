@@ -146,7 +146,7 @@ fn compile_commands(root: &Path, options: &CppLint) -> Result<Option<PathBuf>> {
 
 pub(crate) fn missing_headers(
     root: &Path,
-    options: &CppLint,
+    config: &crate::config::Config,
     found: &[Diagnostic],
 ) -> Option<String> {
     let files: BTreeSet<&str> = found
@@ -157,7 +157,7 @@ pub(crate) fn missing_headers(
         })
         .map(|item| item.path.as_str())
         .collect();
-    if files.is_empty() || !matches!(compile_commands(root, options), Ok(None)) {
+    if files.is_empty() || !matches!(compile_commands(root, &config.lint.cpp), Ok(None)) {
         return None;
     }
     let files = crate::style::plural(files.len(), "file");
