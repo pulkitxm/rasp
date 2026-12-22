@@ -19,7 +19,7 @@ use super::{
     HtmlishFormatter, attribute::quoted_piece, format_ir, format_once, tag::closing_end_borrowed,
     text::dedent_string,
 };
-use crate::{context::HtmlishFormatContext, tree::Tree};
+use crate::{context::HtmlishFormatContext, rules::TemplateExpressions, tree::Tree};
 
 /// Parent→child context for CSS dispatched from a `style` attribute's value (css-in-html),
 /// in every dialect (HTML, and the plain attributes of Vue and Angular).
@@ -202,7 +202,9 @@ pub fn embedded_content<'a>(
     // A Markdown body starts at the line after the tag, dedented: Markdown reads indentation as structure
     // (an indented line is a code block), so its text goes from its column 0, as Prettier passes it.
     // That column is where the body prints, which `embedded_root` below tells the printer
-    let dedented = language == "markdown";
+    let is_astro_style =
+        t.tag(id) == "style" && t.rules().template_expressions == TemplateExpressions::Astro;
+    let dedented = language == "markdown" || is_astro_style;
     let value = if dedented {
         let value = value
             .find('\n')
