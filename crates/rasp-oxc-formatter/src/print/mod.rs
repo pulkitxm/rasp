@@ -224,23 +224,37 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArenaVec<'a, Object
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ObjectProperty<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write_comments_of_property_value(self.key.span().end, self.value.span().start, f);
+        write_comments_of_property_value(&self.key, self.value.span().start, f);
         write!(f, AssignmentLike::ObjectProperty(self));
     }
 }
 
-fn write_comments_of_property_value(key_end: u32, value_start: u32, f: &mut JsFormatter<'_, '_>) {
+fn write_comments_of_property_value(
+    key: &PropertyKey<'_>,
+    value_start: u32,
+    f: &mut JsFormatter<'_, '_>,
+) {
     let comments = f.context().comments().comments_before(value_start);
+    if comments.is_empty() {
+        return;
+    }
+    let key_end = if key.is_computed() {
+        f.comments().position_after_character(key.span().end, b']')
+    } else {
+        key.span().end
+    };
     let count = comments
         .iter()
         .take_while(|comment| {
             comment.span.start >= key_end
                 && !comment.preceded_by_newline()
-                && comment.followed_by_newline()
                 && !f.comments().is_suppression_comment(comment)
-                && !f.comments().is_type_cast_comment_followed_by_paren(comment)
+                && !f.comments().is_type_cast_comment(comment)
         })
-        .count();
+        .collect::<Vec<_>>()
+        .iter()
+        .rposition(|comment| comment.followed_by_newline())
+        .map_or(0, |last| last + 1);
     write!(f, FormatLeadingComments::Comments(&comments[..count]));
 }
 
@@ -454,6 +468,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AssignmentTargetPropertyIdentifier<
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AssignmentTargetPropertyProperty<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
+        write_comments_of_property_value(&self.name, self.binding.span().start, f);
         AssignmentLike::AssignmentTargetPropertyProperty(self).fmt(f);
     }
 }
@@ -1180,9 +1195,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, LabeledStatement<'a>> {
         let body = self.body();
         let comments = f.context().comments().comments_before(body.span().start);
         if !comments.is_empty()
-            && comments
-                .iter()
-                .all(|comment| comment.preceded_by_newline() || comment.followed_by_newline())
+            && comments.iter().all(|comment| {
+                is_own_line_or_end_of_line_comment(comment)
+                    && !f.comments().is_suppression_comment(comment)
+            })
         {
             write!(f, FormatLeadingComments::Comments(comments));
         }
@@ -1192,7 +1208,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, LabeledStatement<'a>> {
         } else {
             // Not `FormatStatementBody`:
             // a labeled non-block body stays on the label's line instead of soft-indenting.
-            write_head_body_separator(body.span().start, f);
+            write_head_body_separator_moving_into_body(body.span().start, |_| false, f);
             write!(f, body);
         }
     }
@@ -1258,7 +1274,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ObjectPattern<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, BindingProperty<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
-        write_comments_of_property_value(self.key.span().end, self.value.span().start, f);
+        write_comments_of_property_value(&self.key, self.value.span().start, f);
         AssignmentLike::BindingProperty(self).fmt(f);
     }
 }
@@ -1760,9 +1776,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSInterfaceDeclaration<'a>> {
                     let (before_keyword, after_keyword) =
                         f.context().comments().split_at_token_before(first.span().start);
                     before_keyword.iter().any(|comment| comment.span.end > prev_span.end)
-                        || after_keyword
-                            .iter()
-                            .any(|comment| comment.is_line() || comment.preceded_by_newline())
+                        || after_keyword.iter().any(|comment| {
+                            comment.preceded_by_newline() || comment.followed_by_newline()
+                        })
                 }
             });
 
@@ -2257,7 +2273,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypeAssertion<'a>> {
             let format_cast = format_cast.memoized();
             let format_expression = format_with(|f| {
                 let expression = self.expression();
-                if matches!(expression.as_ref(), Expression::ArrowFunctionExpression(_)) {
+                if matches!(expression.as_ref(), Expression::ArrowFunctionExpression(_))
+                    && !f.comments().has_comment_in_range(expression.span().end, self.span.end)
+                {
                     write!(f, group(&expression));
                 } else {
                     write!(f, expression);
