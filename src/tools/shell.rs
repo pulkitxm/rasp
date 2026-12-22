@@ -285,7 +285,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
 }
 
 fn check(root: &Path, rels: &[String]) -> Result<Vec<Found>> {
-    let mut args = vec!["--format=json1".to_owned()];
+    let mut args = vec!["--format=json1".to_owned(), "--".to_owned()];
     args.extend_from_slice(rels);
     let output = run_tool(
         &SHELLCHECK,

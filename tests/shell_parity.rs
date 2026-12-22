@@ -292,3 +292,17 @@ echo five
     assert_eq!(run(script), "a\nb\nMy File.nib\none two\nthree\nfive\n");
     assert_eq!(run(&fixed), run(script), "{fixed}");
 }
+
+#[test]
+fn a_script_named_like_a_flag_is_linted_with_the_rest() {
+    if official("RASP_PARITY_SHELLCHECK", "shellcheck").is_none() {
+        return;
+    }
+    let dir = project();
+    let root = dir.path().canonicalize().unwrap();
+    for rel in ["-x.sh", "run.sh"] {
+        std::fs::write(root.join(rel), "#!/bin/sh\necho $1\n").unwrap();
+    }
+    let paths: BTreeSet<String> = rasp_findings(&root).into_iter().map(|key| key.0).collect();
+    assert_eq!(paths, ["-x.sh", "run.sh"].map(str::to_owned).into());
+}
