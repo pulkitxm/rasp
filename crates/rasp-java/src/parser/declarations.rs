@@ -66,8 +66,17 @@ impl<'s> Parser<'s, '_> {
         let next = self.at + length;
         let modifies = match self.tag_at(next) {
             Tag::Key(Keyword::Class | Keyword::Interface | Keyword::Enum) => true,
-            Tag::At => self.tag_at(next + 1) != Tag::Key(Keyword::Interface),
-            Tag::Key(keyword) => modifier_flag(keyword).is_some(),
+            Tag::At => length == 3 || self.tag_at(next + 1) != Tag::Key(Keyword::Interface),
+            Tag::Key(keyword) => matches!(
+                keyword,
+                Keyword::Public
+                    | Keyword::Protected
+                    | Keyword::Private
+                    | Keyword::Static
+                    | Keyword::Abstract
+                    | Keyword::Final
+                    | Keyword::Strictfp
+            ),
             Tag::Identifier => self.word_at(next, "sealed") || self.starts_non_sealed(next),
             _ => false,
         };
@@ -608,6 +617,12 @@ impl<'s> Parser<'s, '_> {
             if matches!(owner.kind, ClassKind::Interface | ClassKind::Annotation) {
                 return self.fail("a method needs a return type");
             }
+            if owner.kind != ClassKind::Implicit {
+                self.refuse_restricted(self.at)?;
+            }
+            if owner.kind == ClassKind::Enum && self.at == at && self.text() != owner.name {
+                return self.fail("enum constants must come before the other members");
+            }
             let name = self.identifier()?;
             members.push(self.method(header(name, type_params), None)?);
             return Ok(());
@@ -617,7 +632,7 @@ impl<'s> Parser<'s, '_> {
             && type_params.is_empty()
             && self.peek(1) == Tag::LeftBrace
         {
-            let name = self.identifier()?;
+            let name = self.type_name()?;
             members.push(self.compact_constructor(header(name, type_params))?);
             return Ok(());
         }
@@ -639,15 +654,26 @@ impl<'s> Parser<'s, '_> {
         if owner.kind == ClassKind::Record && !self.flags_of(modifiers).contains(Flags::STATIC) {
             return self.fail("records cannot declare instance fields");
         }
-        self.fields(ty, header("", type_params), members)
+        self.fields(owner, ty, header("", type_params), members)
     }
 
-    fn fields(&mut self, ty: Id, header: Header<'s>, members: &mut Vec<Id>) -> Parse<()> {
+    fn fields(
+        &mut self,
+        owner: Owner<'s>,
+        ty: Id,
+        header: Header<'s>,
+        members: &mut Vec<Id>,
+    ) -> Parse<()> {
+        let constant = matches!(owner.kind, ClassKind::Interface | ClassKind::Annotation);
         loop {
             let name = self.identifier()?;
             let field = self.declarator(header.start, header.modifiers, name, Some(ty))?;
             if let Data::Variable(variable) = &mut self.ast[field].data {
                 variable.doc = header.doc;
+                if constant && variable.init.is_none() {
+                    let message = format!("expected '=', found {}", self.found());
+                    return self.fail(&message);
+                }
             }
             members.push(field);
             let more = self.eat(Tag::Comma);
@@ -887,7 +913,15 @@ impl<'s> Parser<'s, '_> {
         if varargs && self.tag() == Tag::Comma {
             return self.fail_at(start, "the variable arity parameter must be last");
         }
+        self.refuse_unnamed_array(name)?;
         self.parameter(start, modifiers, name, (ty, varargs))
+    }
+
+    fn refuse_unnamed_array(&mut self, name: &str) -> Parse<()> {
+        if name == "_" && self.starts_dimension() {
+            return self.fail("'_' cannot be declared as an array");
+        }
+        Ok(())
     }
 
     pub fn variable_name(&mut self) -> Parse<&'s str> {
@@ -981,6 +1015,7 @@ impl<'s> Parser<'s, '_> {
             first
         };
         let name = self.variable_name()?;
+        self.refuse_unnamed_array(name)?;
         let ty = self.dimensions(ty)?;
         Ok(self.plain_variable(start, modifiers, name, ty))
     }

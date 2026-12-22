@@ -112,6 +112,20 @@ impl Parser<'_, '_> {
         }
     }
 
+    pub fn starts_lone_generic_array(&self, from: usize) -> bool {
+        let Some(name) = self.skip_type(from) else {
+            return false;
+        };
+        let Some(end) = self.skip_dimensions(name + 1) else {
+            return false;
+        };
+        name > from
+            && self.tag_at(name - 1).closing_angles() > 0
+            && self.tag_at(name) == Tag::Identifier
+            && end > name + 1
+            && self.tag_at(end) == Tag::RightParen
+    }
+
     pub fn starts_variable(&self, from: usize) -> bool {
         self.skip_type(from)
             .is_some_and(|after| self.tag_at(after).is_name())

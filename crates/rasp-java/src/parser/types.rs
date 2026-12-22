@@ -95,7 +95,7 @@ impl<'s> Parser<'s, '_> {
             let message = format!("expected a type, found {}", self.found());
             return self.fail(&message);
         }
-        if self.peek(1) != Tag::Dot && self.peek(1) != Tag::LESS {
+        if !matches!(self.peek(1), Tag::Dot | Tag::LESS) {
             self.refuse_restricted(self.at)?;
         }
         let name = self.ident()?;

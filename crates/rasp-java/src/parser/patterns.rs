@@ -83,7 +83,7 @@ impl Parser<'_, '_> {
             .is_some_and(|end| !self.has_generic_array(self.at..end))
     }
 
-    fn contains_empty_call(&self) -> bool {
+    fn looks_like_pattern(&self) -> bool {
         let mut at = self.at;
         let mut depth = 0_usize;
         let mut angles = 0_usize;
@@ -98,10 +98,16 @@ impl Parser<'_, '_> {
                 Tag::Comma if depth > 0 => {}
                 Tag::LeftBracket if self.tag_at(at + 1) == Tag::RightBracket => at += 1,
                 Tag::Identifier | Tag::Underscore | Tag::Dot | Tag::Question => {}
+                Tag::Key(Keyword::Super | Keyword::Extends) => {}
                 Tag::LESS => angles += 1,
                 tag if tag.is_primitive() => {}
-                tag if tag.closing_angles() > 0 && angles > 0 => {
-                    angles = angles.saturating_sub(tag.closing_angles());
+                tag if (1..=angles).contains(&tag.closing_angles()) => {
+                    angles -= tag.closing_angles();
+                    if angles == 0
+                        && matches!(self.tag_at(at + 1), Tag::LeftParen | Tag::Identifier)
+                    {
+                        return true;
+                    }
                 }
                 _ => return false,
             }
@@ -137,7 +143,7 @@ impl Parser<'_, '_> {
             let pattern = self.outer_pattern()?;
             return Ok(self.node(start, Data::PatternCaseLabel { pattern }));
         }
-        if self.contains_empty_call() {
+        if self.looks_like_pattern() {
             return self.fail("expected a pattern or a constant");
         }
         let expr = self.with_lambdas_refused(true, Self::expression)?;
