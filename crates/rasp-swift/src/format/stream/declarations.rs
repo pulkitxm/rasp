@@ -427,10 +427,21 @@ impl<'a> TokenStreamCreator<'a> {
         let token_to_open_with = condition
             .and_then(|condition| condition.last_token())
             .unwrap_or(pound_keyword);
-        self.after(token_to_open_with, &[Token::brk(open_kind, 1), Token::OPEN]);
+        let has_attributes = node
+            .elements()
+            .is_some_and(|elements| elements.is::<AttributeListSyntax<'a>>());
+        let (open_break, close_newlines) = if has_attributes {
+            (
+                Token::break_newlines(open_kind, NewlineBehavior::HARD),
+                NewlineBehavior::HARD,
+            )
+        } else {
+            (Token::brk(open_kind, 1), NewlineBehavior::SOFT)
+        };
+        self.after(token_to_open_with, &[open_break, Token::OPEN]);
 
         let close_tokens = [
-            Token::break_newlines(close_kind, NewlineBehavior::SOFT),
+            Token::break_newlines(close_kind, close_newlines),
             Token::Close,
         ];
         match node.elements().and_then(Syntax::last_token) {

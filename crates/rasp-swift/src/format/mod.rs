@@ -48,31 +48,30 @@ impl fmt::Display for FormatError {
 impl std::error::Error for FormatError {}
 
 pub fn format(source: &str, config: &Configuration) -> Result<String, FormatError> {
-    let result = format_until_stable(source, config, None);
+    let result = format_until_stable(source, config, &[]);
     if !matches!(result, Err(FormatError::Unsafe(_))) {
         return result;
     }
-    Repair::ALL
-        .iter()
-        .find_map(|repair| format_until_stable(source, config, Some(*repair)).ok())
+    Repair::attempts()
+        .find_map(|repairs| format_until_stable(source, config, repairs).ok())
         .map_or(result, Ok)
 }
 
 pub fn format_once(source: &str, config: &Configuration) -> Result<String, FormatError> {
-    format_with(source, config, None)
+    format_with(source, config, &[])
 }
 
 fn format_until_stable(
     source: &str,
     config: &Configuration,
-    repair: Option<Repair>,
+    repairs: &'static [Repair],
 ) -> Result<String, FormatError> {
-    let mut text = format_with(source, config, repair)?;
+    let mut text = format_with(source, config, repairs)?;
     if text == without_byte_order_mark(source) {
         return Ok(source.to_owned());
     }
     for _ in 0..MAXIMUM_PASSES {
-        let next = format_with(&text, config, repair)?;
+        let next = format_with(&text, config, repairs)?;
         if next == text {
             return Ok(text);
         }
@@ -86,9 +85,9 @@ fn format_until_stable(
 fn format_with(
     source: &str,
     config: &Configuration,
-    repair: Option<Repair>,
+    repairs: &'static [Repair],
 ) -> Result<String, FormatError> {
-    with_transformed(source, config, repair, |context, transformed| {
+    with_transformed(source, config, repairs, |context, transformed| {
         let tokens = stream::token_stream(context, context.arena.root(transformed));
         if !printer::are_tokens_balanced(&tokens) {
             return Err(FormatError::Unsafe("the layout is not balanced".to_owned()));
@@ -102,13 +101,13 @@ fn format_with(
 }
 
 pub fn format_with_rules_only(source: &str, config: &Configuration) -> Result<String, FormatError> {
-    with_transformed(source, config, None, |context, transformed| {
+    with_transformed(source, config, &[], |context, transformed| {
         Ok(context.arena.root(transformed).description())
     })
 }
 
 pub fn dump_token_stream(source: &str, config: &Configuration) -> Result<String, FormatError> {
-    with_transformed(source, config, None, |context, transformed| {
+    with_transformed(source, config, &[], |context, transformed| {
         let tokens = stream::token_stream(context, context.arena.root(transformed));
         Ok(dump::dump_tokens(config, &tokens))
     })
@@ -117,7 +116,7 @@ pub fn dump_token_stream(source: &str, config: &Configuration) -> Result<String,
 fn with_transformed(
     source: &str,
     config: &Configuration,
-    repair: Option<Repair>,
+    repairs: &'static [Repair],
     write: impl FnOnce(&Context<'_>, Raw<'_>) -> Result<String, FormatError>,
 ) -> Result<String, FormatError> {
     let original = source;
@@ -129,7 +128,7 @@ fn with_transformed(
     let source_file = parse_source_file(&arena, source, LanguageMode::Swift6)
         .map_err(|error| FormatError::InvalidSyntax(error.at(source)))?;
     let folded = fold_all(source_file.syntax());
-    let context = Context::new(&arena, config, source, folded, repair);
+    let context = Context::new(&arena, config, source, folded, repairs);
     let transformed = rules::rewrite(&context, folded);
     write(&context, transformed.raw())
 }
@@ -172,6 +171,43 @@ mod tests {
             formatted("switch a {\ncase let .m(b, c: c): break\ncase .n(d: let d): break\n}\n"),
             "switch a {\ncase .m(let b, c: let c): break\ncase .n(d: let d): break\n}\n"
         );
+    }
+
+    #[test]
+    fn attributes_in_conditions_keep_their_lines() {
+        for source in [
+            "#if A\n  @inline(always)\n#else\n  @inline(__always)\n#endif\n@inlinable\nfunc f() {}\n",
+            "#if A\n  @preconcurrency\n#endif\nimport B\nimport C\n",
+            "#if A\n  @preconcurrency\n#elseif B\n  @testable @_spi(C)\n#endif\n@_exported import B\n",
+            "struct A {\n  #if A\n    @objc\n  #endif\n  @B\n  var a: Int\n}\n",
+        ] {
+            assert_eq!(formatted(source), source);
+        }
+    }
+
+    #[test]
+    fn a_comment_does_not_join_the_first_line_of_a_script() {
+        for comment in ["// one", "/* one */", "/*\n one\n */"] {
+            let source = format!("#!/usr/bin/swift\n{comment}\nimport A\n");
+            assert_eq!(formatted(&source), source);
+        }
+    }
+
+    #[test]
+    fn a_long_range_does_not_become_two_statements() {
+        let (short, long) = (
+            "a.lowerBound + aLongName",
+            "anotherValue.lowerBound + another",
+        );
+        for operator in ["...", "..<"] {
+            assert_eq!(
+                formatted(&format!(
+                    "let range = ({short} + {long}){operator}({short} - 1)\n"
+                )),
+                format!("let range =\n  ({short} + {long})...({short} - 1)\n")
+                    .replace("...", operator)
+            );
+        }
     }
 
     #[test]

@@ -3,72 +3,178 @@ use std::sync::{Arc, PoisonError, RwLock};
 
 use rustc_hash::FxHashMap;
 
+use super::baseline::Baseline;
 use super::config::Configuration;
-use super::config_file::{PathFilter, load, nested_config_path, root_configuration};
+use super::config_file::{CONFIG_FILE_NAME, load, load_nested, standardized};
+use super::report::Violation;
+use super::scope::Scope;
 
 #[derive(Debug)]
 pub struct Project {
     root: PathBuf,
-    base: Arc<Configuration>,
-    filter: PathFilter,
-    reads_nested: bool,
-    nested: RwLock<FxHashMap<PathBuf, Arc<Configuration>>>,
+    main: Folder,
+    reads_files: bool,
+    folders: RwLock<FxHashMap<PathBuf, Folder>>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Folder {
+    pub configuration: Arc<Configuration>,
+    base: Arc<Base>,
+}
+
+#[derive(Debug)]
+struct Base {
+    folder: PathBuf,
+    configuration: Arc<Configuration>,
+    scope: Scope,
+    baseline: Option<Baseline>,
+    files: Vec<PathBuf>,
 }
 
 impl Project {
     pub fn open(root: &Path) -> Result<Self, String> {
-        let mut configuration = root_configuration(root)?;
-        configuration.read_baseline(root);
-        Self::new(root, configuration, true)
+        let root = std::path::absolute(root).map_err(|error| error.to_string())?;
+        let main = if root.join(CONFIG_FILE_NAME).is_file() {
+            Folder::open(&root, Path::new(""))?
+        } else {
+            Folder::base(&root, Path::new(""), Configuration::default(), Vec::new())?
+        };
+        Ok(Self::new(root, main, true))
     }
 
     pub fn with_configuration(root: &Path, configuration: Configuration) -> Result<Self, String> {
-        Self::new(root, configuration, false)
+        let root = std::path::absolute(root).map_err(|error| error.to_string())?;
+        let configuration = configuration.placed_in(&root).checked()?;
+        let main = Folder::base(&root, Path::new(""), configuration, Vec::new())?;
+        Ok(Self::new(root, main, false))
     }
 
-    fn new(root: &Path, base: Configuration, reads_nested: bool) -> Result<Self, String> {
-        Ok(Self {
-            root: root.to_owned(),
-            filter: PathFilter::new(&base)?,
-            base: Arc::new(base),
-            reads_nested,
-            nested: RwLock::default(),
-        })
+    fn new(root: PathBuf, main: Folder, reads_files: bool) -> Self {
+        Self {
+            root,
+            main,
+            reads_files,
+            folders: RwLock::default(),
+        }
     }
 
     pub fn root_configuration(&self) -> &Configuration {
-        &self.base
+        &self.main.configuration
     }
 
-    pub fn configuration(&self, path: &Path) -> Result<Option<Arc<Configuration>>, String> {
-        if !self.filter.accepts(path) {
-            return Ok(None);
+    pub fn folder(&self, path: &Path) -> Result<Option<Folder>, String> {
+        let folder = match path.parent() {
+            Some(parent) if self.reads_files => self.folder_at(parent)?,
+            _ => self.main.clone(),
+        };
+        let relative = folder.base.relative(path);
+        Ok(folder.base.scope.accepts(relative).then_some(folder))
+    }
+
+    pub fn thresholds(&self) -> Vec<(PathBuf, usize)> {
+        let folders = self.folders.read().unwrap_or_else(PoisonError::into_inner);
+        let mut thresholds: Vec<(PathBuf, usize)> = folders
+            .values()
+            .chain([&self.main])
+            .filter_map(|folder| {
+                let threshold = folder.base.configuration.warning_threshold?;
+                Some((folder.base.folder.clone(), threshold))
+            })
+            .collect();
+        thresholds.sort_unstable();
+        thresholds.dedup();
+        thresholds
+    }
+
+    fn folder_at(&self, directory: &Path) -> Result<Folder, String> {
+        if directory.as_os_str().is_empty() {
+            return Ok(self.main.clone());
         }
-        let nested = self
-            .reads_nested
-            .then(|| self.root.join(path))
-            .and_then(|path| nested_config_path(&self.root, path.parent()?));
-        nested
-            .map_or_else(|| Ok(Arc::clone(&self.base)), |path| self.nested(path))
-            .map(Some)
-    }
-
-    fn nested(&self, path: PathBuf) -> Result<Arc<Configuration>, String> {
         let known = self
-            .nested
+            .folders
             .read()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(&path)
+            .get(directory)
             .cloned();
-        if let Some(configuration) = known {
-            return Ok(configuration);
+        if let Some(folder) = known {
+            return Ok(folder);
         }
-        let configuration = Arc::new(self.base.merged_with(load(&path)?));
+        let parent = self.folder_at(directory.parent().unwrap_or(Path::new("")))?;
+        let folder = self.below(parent, directory)?;
         _ = self
-            .nested
+            .folders
             .write()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(path, Arc::clone(&configuration));
-        Ok(configuration)
+            .insert(directory.to_owned(), folder.clone());
+        Ok(folder)
+    }
+
+    fn below(&self, parent: Folder, directory: &Path) -> Result<Folder, String> {
+        let path = self.root.join(directory).join(CONFIG_FILE_NAME);
+        if !path.is_file() || parent.base.files.contains(&standardized(&path)) {
+            return Ok(parent);
+        }
+        if parent.base.files.is_empty() {
+            return Folder::open(&self.root, directory);
+        }
+        let nested = load_nested(&path)?;
+        Ok(Folder {
+            configuration: Arc::new(parent.base.configuration.with_nested(nested)),
+            base: parent.base,
+        })
+    }
+}
+
+impl Folder {
+    fn open(root: &Path, folder: &Path) -> Result<Self, String> {
+        let (configuration, files) = load(&root.join(folder).join(CONFIG_FILE_NAME))?;
+        Self::base(root, folder, configuration, files)
+    }
+
+    fn base(
+        root: &Path,
+        folder: &Path,
+        mut configuration: Configuration,
+        files: Vec<PathBuf>,
+    ) -> Result<Self, String> {
+        let baseline = configuration.read_baseline();
+        let scope = Scope::new(
+            &root.join(folder),
+            &configuration.included,
+            &configuration.excluded,
+        )?;
+        let configuration = Arc::new(configuration);
+        Ok(Self {
+            configuration: Arc::clone(&configuration),
+            base: Arc::new(Base {
+                folder: folder.to_owned(),
+                configuration,
+                scope,
+                baseline,
+                files,
+            }),
+        })
+    }
+
+    pub fn without_known(
+        &self,
+        path: &Path,
+        source: &str,
+        violations: Vec<Violation>,
+    ) -> Vec<Violation> {
+        match &self.base.baseline {
+            Some(baseline) => {
+                let path = self.base.relative(path).to_string_lossy();
+                baseline.without_known(&path, source, violations)
+            }
+            None => violations,
+        }
+    }
+}
+
+impl Base {
+    fn relative<'a>(&self, path: &'a Path) -> &'a Path {
+        path.strip_prefix(&self.folder).unwrap_or(path)
     }
 }

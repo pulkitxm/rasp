@@ -569,7 +569,7 @@ impl<'a> TokenStreamCreator<'a> {
         node: ExpressionSegmentSyntax<'a>,
     ) -> VisitorContinueKind {
         let text = node.arena().str(&node.description());
-        if self.repair == Some(Repair::IndentInterpolations)
+        if self.repairs.contains(&Repair::IndentInterpolations)
             && let Some(literal) = enclosing_multiline_string(*node)
         {
             self.append_indented_lines(literal, text);

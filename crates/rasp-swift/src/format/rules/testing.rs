@@ -37,7 +37,7 @@ pub fn assert_exact_formatting_with(
     let source_file = parse_source_file(&arena, arena.str(source), LanguageMode::Swift6)
         .expect("the input parses");
     let folded = fold_all(*source_file);
-    let context = Context::new(&arena, &configuration, source, folded, None);
+    let context = Context::new(&arena, &configuration, source, folded, &[]);
     let actual = rewrite(&context, folded).description();
     assert_eq!(actual, expected, "{rule} on:\n{source}");
 }

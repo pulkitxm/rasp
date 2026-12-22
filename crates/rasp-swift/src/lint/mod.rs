@@ -31,6 +31,7 @@ pub mod project;
 pub mod quick;
 pub mod report;
 pub mod rules;
+pub mod scope;
 pub mod scopes;
 pub mod super_calls;
 pub mod test_classes;
@@ -61,6 +62,17 @@ pub enum LintError {
     InvalidSyntax(SyntaxError),
     Unfinished(String),
 }
+
+impl std::fmt::Display for LintError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidSyntax(error) => error.fmt(f),
+            Self::Unfinished(reason) => f.write_str(reason),
+        }
+    }
+}
+
+impl std::error::Error for LintError {}
 
 impl From<SyntaxError> for LintError {
     fn from(error: SyntaxError) -> Self {

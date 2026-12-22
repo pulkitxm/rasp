@@ -439,7 +439,7 @@ mod tests {
         assert!(are_tokens_balanced(tokens));
         let arena = Arena::new();
         let root = arena.root(arena.raw_layout(SyntaxKind::SourceFile, &[]));
-        let context = Context::new(&arena, configuration, "", root, None);
+        let context = Context::new(&arena, configuration, "", root, &[]);
         print(&context, "", tokens)
     }
 

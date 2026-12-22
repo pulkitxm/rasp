@@ -4959,7 +4959,6 @@ version = "0.1.6"
 dependencies = [
  "bumpalo",
  "fancy-regex 0.21.0",
- "globset",
  "regex",
  "rustc-hash",
  "serde",

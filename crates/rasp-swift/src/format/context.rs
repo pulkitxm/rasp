@@ -10,20 +10,29 @@ pub enum Repair {
     KeepSemicolons,
     KeepParentheses,
     IndentInterpolations,
+    KeepRanges,
 }
 
 impl Repair {
-    pub const ALL: [Self; 3] = [
+    pub const ALL: [Self; 4] = [
         Self::KeepSemicolons,
         Self::KeepParentheses,
         Self::IndentInterpolations,
+        Self::KeepRanges,
     ];
+
+    pub fn attempts() -> impl Iterator<Item = &'static [Self]> {
+        Self::ALL
+            .iter()
+            .map(std::slice::from_ref)
+            .chain([Self::ALL.as_slice()])
+    }
 
     fn disables(self, rule: &str) -> bool {
         match self {
             Self::KeepSemicolons => rule == DoNotUseSemicolons::NAME,
             Self::KeepParentheses => rule == NoParensAroundConditions::NAME,
-            Self::IndentInterpolations => false,
+            Self::IndentInterpolations | Self::KeepRanges => false,
         }
     }
 }
@@ -34,7 +43,7 @@ pub struct Context<'a> {
     pub config: &'a Configuration,
     pub locations: SourceLocations,
     pub mask: RuleMask,
-    pub repair: Option<Repair>,
+    pub repairs: &'static [Repair],
 }
 
 impl<'a> Context<'a> {
@@ -43,7 +52,7 @@ impl<'a> Context<'a> {
         config: &'a Configuration,
         source: &str,
         source_file: Syntax<'a>,
-        repair: Option<Repair>,
+        repairs: &'static [Repair],
     ) -> Self {
         let locations = SourceLocations::new(source);
         let mask = RuleMask::new(source_file, source);
@@ -52,13 +61,13 @@ impl<'a> Context<'a> {
             config,
             locations,
             mask,
-            repair,
+            repairs,
         }
     }
 
     pub fn should_format(&self, rule: &str, node: Syntax<'a>) -> bool {
         self.config.rules.get(rule) == Some(&true)
-            && !self.repair.is_some_and(|repair| repair.disables(rule))
+            && !self.repairs.iter().any(|repair| repair.disables(rule))
             && !self.mask.is_disabled(rule, node.start_position())
     }
 }

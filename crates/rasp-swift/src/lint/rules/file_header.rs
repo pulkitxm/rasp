@@ -90,7 +90,7 @@ mod tests {
 
     #[test]
     fn a_header_ends_with_a_line_break() {
-        let options = "required_string: |\n  // a\n  // b\n";
+        let options = "\n    required_string: |\n      // a\n      // b\n";
         assert_marked(RULE, options, "// a\n// b\nc()");
         assert_marked(RULE, options, "// a\n// b");
         assert_marked(RULE, options, "↓// a\n\n// b\nc()");

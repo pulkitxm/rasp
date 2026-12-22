@@ -33,7 +33,7 @@ pub fn token_stream<'a>(context: &Context<'a>, node: Syntax<'a>) -> Vec<Token<'a
 
 struct TokenStreamCreator<'a> {
     config: &'a Configuration,
-    repair: Option<Repair>,
+    repairs: &'static [Repair],
     tokens: Vec<Token<'a>>,
     before: Vec<Vec<Token<'a>>>,
     after_reversed: Vec<Vec<Token<'a>>>,
@@ -104,7 +104,7 @@ impl<'a> TokenStreamCreator<'a> {
         let node_count = root.raw().node_count as usize;
         Self {
             config: context.config,
-            repair: context.repair,
+            repairs: context.repairs,
             tokens: Vec::new(),
             before: vec![Vec::new(); node_count],
             after_reversed: vec![Vec::new(); node_count],

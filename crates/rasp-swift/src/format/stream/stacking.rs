@@ -2,6 +2,7 @@ use rustc_hash::FxHashSet;
 
 use super::{LOOSE_CLOSE, TokenStreamCreator};
 use crate::format::config::Configuration;
+use crate::format::context::Repair;
 use crate::format::token::{BreakKind, OpenBreakKind, Token};
 use crate::syntax::*;
 
@@ -105,6 +106,16 @@ impl<'a> TokenStreamCreator<'a> {
         })
     }
 
+    fn precedes_tight_range_operator(&self, parenthesized: TupleExprSyntax<'a>) -> bool {
+        parenthesized
+            .parent()
+            .and_then(|parent| parent.as_::<InfixOperatorExprSyntax<'a>>())
+            .is_some_and(|infix| {
+                infix.left_operand().id() == parenthesized.id()
+                    && !should_require_whitespace(infix.operator(), self.config)
+            })
+    }
+
     fn parenthesized_indentation(
         &mut self,
         rhs: ExprSyntax<'a>,
@@ -119,6 +130,12 @@ impl<'a> TokenStreamCreator<'a> {
         {
             self.pending_multiline_string_break_kinds
                 .insert(string_literal.id(), BreakKind::Continue);
+            return None;
+        }
+        if enclosing.is_none()
+            && self.repairs.contains(&Repair::KeepRanges)
+            && self.precedes_tight_range_operator(parenthesized)
+        {
             return None;
         }
         Some(StackedIndentation {

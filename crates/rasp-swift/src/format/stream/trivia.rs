@@ -77,6 +77,12 @@ impl<'a> TokenStreamCreator<'a> {
     }
 
     fn after_tokens_for_trailing_comment(&self, token: TokenSyntax<'a>) -> TrailingComment<'a> {
+        if token.token_kind() == TokenKind::Shebang {
+            return TrailingComment {
+                is_line_comment: false,
+                tokens: Vec::new(),
+            };
+        }
         let (_, trailing_comments) = partition_trailing_trivia(token.trailing_trivia());
         let first_piece = trailing_comments
             .first()
@@ -136,7 +142,15 @@ impl<'a> TokenStreamCreator<'a> {
             leading_indent: None,
         };
         for (index, piece) in trivia.iter().enumerate() {
-            let is_trailing_comment = index == 0 && !state.is_start_of_file;
+            let is_trailing_comment = index == 0
+                && !state.is_start_of_file
+                && matches!(
+                    piece,
+                    TriviaPiece::LineComment(_) | TriviaPiece::BlockComment(_)
+                )
+                && token
+                    .previous_token()
+                    .is_none_or(|previous| previous.token_kind() != TokenKind::Shebang);
             match *piece {
                 TriviaPiece::LineComment(text) => {
                     if !is_trailing_comment {

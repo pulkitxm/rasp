@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::options::Severity;
 use super::report::Violation;
@@ -71,7 +71,9 @@ impl Baseline {
             .iter()
             .map(|violation| Known::new(violation, &lines))
             .collect();
-        let counted = |items: &[Known], others: &[Known]| {
+        let (known_set, found_set): (FxHashSet<&Known>, FxHashSet<&Known>) =
+            (known.iter().collect(), found.iter().collect());
+        let counted = |items: &[Known], others: &FxHashSet<&Known>| {
             let mut counts: FxHashMap<(String, (String, String)), usize> = FxHashMap::default();
             for item in items.iter().filter(|item| !others.contains(item)) {
                 *counts
@@ -80,13 +82,13 @@ impl Baseline {
             }
             counts
         };
-        let (new, old) = (counted(&found, known), counted(known, &found));
+        let (new, old) = (counted(&found, &known_set), counted(known, &found_set));
         violations
             .into_iter()
-            .zip(found)
+            .zip(&found)
             .filter(|(_, item)| {
                 let key = (item.rule.clone(), item.key.clone());
-                !known.contains(item) && new.get(&key) > old.get(&key)
+                !known_set.contains(item) && new.get(&key) > old.get(&key)
             })
             .map(|(violation, _)| violation)
             .collect()

@@ -4,6 +4,9 @@ use crate::format::convenience::has_any_preceding_comment;
 use crate::format::token::{BreakKind, GroupBreakStyle, NewlineBehavior, Token};
 use crate::syntax::*;
 
+const HARD_LINE_BREAK: Token<'static> =
+    Token::break_newlines(BreakKind::Same, NewlineBehavior::HARD);
+
 pub struct Braced<'a> {
     left_brace: TokenSyntax<'a>,
     has_contents: bool,
@@ -142,6 +145,7 @@ impl<'a> TokenStreamCreator<'a> {
                 match element.as_::<IfConfigDeclSyntax<'a>>() {
                     Some(if_config) => {
                         self.arrange_nested_attributes(if_config, line_break, should_group);
+                        self.after(element.last_token(), &[HARD_LINE_BREAK]);
                     }
                     None => self.after(element.last_token(), std::slice::from_ref(line_break)),
                 }
@@ -153,7 +157,15 @@ impl<'a> TokenStreamCreator<'a> {
             after_attribute_tokens.push(Token::Close);
         }
         if !suppress_final_break {
-            after_attribute_tokens.push(line_break.clone());
+            let ends_with_condition = attributes
+                .iter()
+                .last()
+                .is_some_and(|attribute| attribute.is::<IfConfigDeclSyntax<'a>>());
+            after_attribute_tokens.push(if ends_with_condition {
+                HARD_LINE_BREAK
+            } else {
+                line_break.clone()
+            });
         }
         self.after(attributes.last_token(), &after_attribute_tokens);
     }

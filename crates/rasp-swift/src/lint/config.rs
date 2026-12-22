@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::Arc;
 
 use serde_yaml_ng::Value;
 
@@ -10,6 +9,7 @@ use super::custom_rules::{CUSTOM_RULES, CustomRule};
 use super::options::{Options, Severity, strings};
 use super::reads_of;
 use super::rules::{RULE_IDS, RULES, Rule, is_known};
+use super::scope::absolute;
 
 pub const SWIFTLINT_VERSION: &str = "0.65.1";
 
@@ -18,6 +18,23 @@ fn version_text(value: &Value) -> Option<String> {
         Value::String(text) => Some(text.clone()),
         Value::Number(number) => Some(number.to_string()),
         _ => None,
+    }
+}
+
+fn with_environment(value: &mut Value) {
+    match value {
+        Value::String(text) if text.contains("${") => {
+            for (name, content) in std::env::vars_os() {
+                if let (Some(name), Some(content)) = (name.to_str(), content.to_str()) {
+                    *text = text.replace(&format!("${{{name}}}"), content);
+                }
+            }
+        }
+        Value::Sequence(items) => items.iter_mut().for_each(with_environment),
+        Value::Mapping(mapping) => mapping
+            .iter_mut()
+            .for_each(|(_, value)| with_environment(value)),
+        _ => {}
     }
 }
 
@@ -44,7 +61,6 @@ pub struct Configuration {
     pub child_config: Option<String>,
     pub warning_threshold: Option<usize>,
     baseline_path: Option<String>,
-    baseline: Option<Arc<Baseline>>,
 }
 
 impl Default for Configuration {
@@ -65,7 +81,6 @@ impl Default for Configuration {
             child_config: None,
             warning_threshold: None,
             baseline_path: None,
-            baseline: None,
         }
     }
 }
@@ -97,7 +112,10 @@ fn checked_options(name: &str, value: &Value, warnings: &mut Vec<String>) -> Opt
 
 impl Configuration {
     pub fn from_yaml(text: &str) -> Result<Self, String> {
-        let value: Value = serde_yaml_ng::from_str(text).map_err(|error| error.to_string())?;
+        let mut value: Value = serde_yaml_ng::from_str(text).map_err(|error| error.to_string())?;
+        if text.contains("${") {
+            with_environment(&mut value);
+        }
         let mapping = match &value {
             Value::Mapping(mapping) => mapping,
             Value::Null => return Ok(Self::default()),
@@ -116,7 +134,11 @@ impl Configuration {
             Some(only) => Selection::Only(strings(only).unwrap_or_default()),
             None => Selection::Default {
                 disabled: list("disabled_rules"),
-                opt_in: list("opt_in_rules"),
+                opt_in: list(if mapping.contains_key("opt_in_rules") {
+                    "opt_in_rules"
+                } else {
+                    "enabled_rules"
+                }),
             },
         };
         let mut warnings = Vec::new();
@@ -141,47 +163,92 @@ impl Configuration {
             child_config: root.string("child_config").map(str::to_owned),
             warning_threshold: root.usize("warning_threshold"),
             baseline_path: root.string("baseline").map(str::to_owned),
-            baseline: None,
         })
     }
 
-    pub fn merged_with(&self, child: Self) -> Self {
-        let mut options = self.options.clone();
-        options.extend(child.options);
-        let mut custom_rules = self.custom_rules.clone();
-        custom_rules.retain(|rule| child.custom_rules.iter().all(|new| new.id != rule.id));
-        custom_rules.extend(child.custom_rules);
+    pub fn placed_in(mut self, directory: &Path) -> Self {
+        for entry in self.included.iter_mut().chain(&mut self.excluded) {
+            *entry = absolute(directory, entry);
+        }
+        self.baseline_path = self
+            .baseline_path
+            .map(|baseline| absolute(directory, &baseline));
+        self
+    }
+
+    pub fn checked(self) -> Result<Self, String> {
+        if self.strict && self.lenient {
+            return Err("strict and lenient cannot both be true".to_owned());
+        }
+        Ok(self)
+    }
+
+    pub fn add_warnings(&mut self, warnings: Vec<String>) {
+        self.warnings.extend(warnings);
+    }
+
+    pub fn with_child_file(self, child: Self) -> Self {
+        let without = |entries: &[String], removed: &[String]| -> Vec<String> {
+            entries
+                .iter()
+                .filter(|entry| !removed.contains(entry))
+                .cloned()
+                .collect()
+        };
         Self {
-            selection: self.selection.merged_with(child.selection),
+            included: [
+                without(&self.included, &child.excluded),
+                child.included.clone(),
+            ]
+            .concat(),
+            excluded: [
+                without(&self.excluded, &child.included),
+                child.excluded.clone(),
+            ]
+            .concat(),
+            strict: child.strict,
+            lenient: child.lenient,
+            warning_threshold: self
+                .warning_threshold
+                .into_iter()
+                .chain(child.warning_threshold)
+                .min(),
+            baseline_path: child.baseline_path.clone(),
+            ..self.with_nested(child)
+        }
+    }
+
+    pub fn with_nested(&self, nested: Self) -> Self {
+        let mut options = self.options.clone();
+        options.extend(nested.options);
+        let mut custom_rules = self.custom_rules.clone();
+        custom_rules.retain(|rule| nested.custom_rules.iter().all(|new| new.id != rule.id));
+        custom_rules.extend(nested.custom_rules);
+        Self {
+            selection: self.selection.merged_with(nested.selection),
             options,
             custom_rules,
-            warnings: [self.warnings.clone(), child.warnings].concat(),
-            strict: self.strict || child.strict,
-            lenient: self.lenient || child.lenient,
-            included: self.included.clone(),
-            excluded: self.excluded.clone(),
+            warnings: [self.warnings.clone(), nested.warnings].concat(),
+            strict: self.strict,
+            lenient: self.lenient,
+            included: Vec::new(),
+            excluded: Vec::new(),
             parent_config: None,
             child_config: None,
-            warning_threshold: child.warning_threshold.or(self.warning_threshold),
-            baseline_path: child.baseline_path.or_else(|| self.baseline_path.clone()),
-            baseline: self.baseline.clone(),
+            warning_threshold: None,
+            baseline_path: None,
         }
     }
 
-    pub fn read_baseline(&mut self, root: &Path) {
-        let Some(path) = &self.baseline_path else {
-            return;
-        };
-        match Baseline::read(&root.join(path)) {
-            Ok(baseline) => self.baseline = Some(Arc::new(baseline)),
-            Err(error) => self.warnings.push(format!(
-                "cannot read the SwiftLint baseline {path}, so every finding is reported: {error}"
-            )),
-        }
-    }
-
-    pub fn baseline(&self) -> Option<&Baseline> {
-        self.baseline.as_deref()
+    pub fn read_baseline(&mut self) -> Option<Baseline> {
+        let path = self.baseline_path.as_ref()?;
+        Baseline::read(Path::new(path))
+            .map_err(|error| {
+                self.warnings.push(format!(
+                    "cannot read the SwiftLint baseline {path}, so every finding is reported: {error}"
+                ));
+            })
+            .ok()
     }
 
     pub fn enabled_rules(&self) -> impl Iterator<Item = &'static Rule> {

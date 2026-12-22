@@ -50,9 +50,15 @@ fn lint_directory(root: &Path) -> Result<(), String> {
     let mut out = std::io::BufWriter::new(stdout().lock());
     for path in stdin().lines() {
         let path = path.map_err(|error| error.to_string())?;
-        if let Some(config) = project.configuration(Path::new(&path))? {
-            report(&mut out, &root.join(path).to_string_lossy(), &config, false)
-                .map_err(|error| error.to_string())?;
+        if let Some(folder) = project.folder(Path::new(&path))? {
+            let path = root.join(path);
+            report(
+                &mut out,
+                &path.to_string_lossy(),
+                &folder.configuration,
+                false,
+            )
+            .map_err(|error| error.to_string())?;
         }
     }
     Ok(())
