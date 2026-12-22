@@ -52,7 +52,6 @@ fn rasp(root: &Path, java: &Path, args: &[&str]) -> std::process::Output {
         .env("RASP_JAVA", java)
         .env_remove("RASP_CHECKSTYLE")
         .env_remove("RASP_PMD")
-        .env_remove("RASP_GOOGLE_JAVA_FORMAT_JAR")
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap()
@@ -231,37 +230,4 @@ fn lint_matches_pmd() {
     }
     assert!(want.len() >= 3, "{want:?}");
     assert_eq!(rasp_findings(&root, &java, "pmd/"), want);
-}
-
-#[test]
-fn jvm_format_matches_the_native_build() {
-    let (Some(java), Some(native)) = (
-        parity("RASP_PARITY_JAVA"),
-        parity("RASP_PARITY_GOOGLE_JAVA_FORMAT"),
-    ) else {
-        return;
-    };
-    let (_dir, root) = project(Some("[fmt.java]\nruntime = \"jvm\"\n"));
-    let output = rasp(&root, &java, &["fmt", "."]);
-    assert!(
-        output.status.success(),
-        "rasp fmt failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    for (rel, original) in FILES {
-        let expected = Command::new(&native)
-            .arg("-")
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-            .and_then(|mut child| {
-                use std::io::Write as _;
-                child.stdin.take().unwrap().write_all(original.as_bytes())?;
-                child.wait_with_output()
-            })
-            .unwrap();
-        let got = std::fs::read_to_string(root.join(rel)).unwrap();
-        assert_ne!(got, *original, "{rel} was reformatted");
-        assert_eq!(got, String::from_utf8(expected.stdout).unwrap(), "{rel}");
-    }
 }

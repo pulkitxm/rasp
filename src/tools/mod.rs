@@ -51,7 +51,7 @@ pub(crate) enum Formatter {
     Terraform,
     Rustfmt,
     ClangFormat,
-    GoogleJavaFormat,
+    Java,
     Buf,
     Mago,
     Rubocop,
@@ -181,7 +181,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
         return Some(Formatter::ClangFormat);
     }
     if java::is_java(name) {
-        return Some(Formatter::GoogleJavaFormat);
+        return Some(Formatter::Java);
     }
     if proto::is_proto(name) {
         return Some(Formatter::Buf);
@@ -222,7 +222,7 @@ pub(crate) fn format(
         Formatter::Terraform => terraform::format(path, text),
         Formatter::Rustfmt => rust::format(path, text),
         Formatter::ClangFormat => cfamily::format(path, text),
-        Formatter::GoogleJavaFormat => java::format(path, text, &config.java),
+        Formatter::Java => java::format(path, text, &config.java),
         Formatter::Buf => proto::format(path, text),
         Formatter::Mago => php::format(path, text),
         Formatter::Rubocop => ruby::format(path, text),
@@ -231,34 +231,33 @@ pub(crate) fn format(
     }
 }
 
-fn format_groups<K: Ord + Copy>(
+fn format_chosen(
     files: &[(&Path, &str)],
-    group: impl Fn(&Path) -> Option<K>,
-    format: impl Fn(&[(&Path, &str)], K) -> Result<Vec<Result<String>>>,
+    chosen: impl Fn(&Path) -> bool,
+    format: impl Fn(&[(&Path, &str)]) -> Result<Vec<Result<String>>>,
 ) -> Result<Vec<Result<String>>> {
-    let mut groups: BTreeMap<K, Vec<usize>> = BTreeMap::new();
-    let mut results: Vec<Result<String>> = Vec::with_capacity(files.len());
-    for (at, (path, text)) in files.iter().enumerate() {
-        if let Some(group) = group(path) {
-            groups.entry(group).or_default().push(at);
-        }
-        results.push(Ok((*text).to_owned()));
+    let (places, sources): (Vec<usize>, Vec<(&Path, &str)>) = files
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|(_, (path, _))| chosen(path))
+        .unzip();
+    let mut results: Vec<Result<String>> = files
+        .iter()
+        .map(|(_, text)| Ok((*text).to_owned()))
+        .collect();
+    if sources.is_empty() {
+        return Ok(results);
     }
-    for (group, members) in groups {
-        let chosen: Vec<(&Path, &str)> = members
-            .iter()
-            .filter_map(|at| files.get(*at).copied())
-            .collect();
-        for (at, result) in members.into_iter().zip(format(&chosen, group)?) {
-            if let Some(slot) = results.get_mut(at) {
-                *slot = result;
-            }
+    for (place, result) in places.into_iter().zip(format(&sources)?) {
+        if let Some(slot) = results.get_mut(place) {
+            *slot = result;
         }
     }
     Ok(results)
 }
 
-pub(crate) const BATCHED: [Formatter; 2] = [Formatter::Ktlint, Formatter::GoogleJavaFormat];
+pub(crate) const BATCHED: [Formatter; 1] = [Formatter::Ktlint];
 
 pub(crate) fn format_all(
     formatter: Formatter,
@@ -267,7 +266,6 @@ pub(crate) fn format_all(
 ) -> Result<Vec<Result<String>>> {
     match formatter {
         Formatter::Ktlint => kotlin::format_all(files),
-        Formatter::GoogleJavaFormat => java::format_all(files, &config.java),
         _ => Ok(files
             .iter()
             .map(|(path, text)| format(formatter, path, text, config))
@@ -814,7 +812,7 @@ const ECOSYSTEMS: &[Ecosystem] = &[
     },
     Ecosystem {
         name: "java",
-        tools: &[&java::GOOGLE_JAVA_FORMAT, &java::CHECKSTYLE],
+        tools: &[&java::CHECKSTYLE],
     },
     Ecosystem {
         name: "protobuf",

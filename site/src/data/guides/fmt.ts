@@ -76,8 +76,8 @@ const guide: CommandGuide = {
               [
                 "Java",
                 "`.java`",
-                "google-java-format 2.0.0",
-                "managed native build, or the jar on your JDK",
+                "google-java-format 2.0.0, reimplemented",
+                "compiled in",
               ],
               ["Protocol Buffers", "`.proto`", "buf format 1.76.0", "managed"],
               ["PHP", "`.php`", "mago 1.66.3", "managed"],
@@ -252,7 +252,7 @@ const guide: CommandGuide = {
             ["`[fmt.go]`", "`simplify = true` runs `gofmt -s`."],
             [
               "`[fmt.java]`",
-              '`style` is `google` or `aosp`; without it, rasp follows the google-java-format setup in your Maven or Gradle build. `sort_imports`, `remove_unused_imports`, `reflow_long_strings` and `format_javadoc` default to `true`; set one to `false` to skip that step. `runtime = "jvm"` runs the jar on your JDK instead of the native build.',
+              '`style` is `google` or `aosp`; without it, rasp follows the google-java-format setup in your Maven or Gradle build. `sort_imports`, `remove_unused_imports`, `reflow_long_strings` and `format_javadoc` default to `true`; set one to `false` to skip that step.',
             ],
           ],
         },
@@ -376,7 +376,7 @@ const guide: CommandGuide = {
       title: "What it replaces",
       blocks: [
         "`rasp fmt` replaces Prettier, Biome's formatter, ruff format and Black, shfmt, gofmt, terraform fmt, clang-format, google-java-format, buf format, mago, ktlint's formatter, rustfmt, swift-format, dart format and sqruff fix, all behind one command.",
-        "Python and the official tools match their originals exactly, because they are the originals: ruff 0.17.7 runs in process, and the managed tools are the official release binaries. CI checks each of them against the real tool on Linux, macOS and Windows.",
+        "Python and the official tools match their originals exactly, because they are the originals: ruff 0.17.7 runs in process, and the managed tools are the official release binaries. CI checks each of them against the real tool on Linux, macOS and Windows. Java is formatted by a port of google-java-format 2.0.0 that is compiled in and checked against the official tool in the same way.",
         `The web engines are compiled reimplementations, so parity is measured. ${"`scripts/fmt-parity.mjs`"} formats ${parity.corpus} and counts a file as matching when rasp's output is byte for byte what Prettier ${parity.prettier} prints with default options.`,
         {
           table: {
@@ -402,7 +402,7 @@ const guide: CommandGuide = {
       blocks: [
         {
           list: [
-            "One `rasp fmt` gives each file what one run of its reference formatter gives, byte for byte, so where that formatter changes its own output when run again, rasp does too: `rasp fmt` then `rasp fmt --check` reports the file as `would reformat`. Running `rasp fmt` again settles it. Known cases: Prettier 3.10.3 puts some member chains and parameter lists it broke one item per line back together on its second pass (331 TypeScript files in microsoft/vscode), google-java-format 2.0.0 re-indents the continuation of a long string it split (3 files in spring-projects/spring-boot, such as `NoSuchMethodFailureAnalyzer.java`), and clang-format 23.1.8 moves comments inside multi-line macros (`atomic-counter.c` and `hooked-functions-unix.c` in apple/swift-nio). Each is stable from the second pass on.",
+            "One `rasp fmt` gives each file what one run of its reference formatter gives, byte for byte, so where that formatter changes its own output when run again, rasp does too: `rasp fmt` then `rasp fmt --check` reports the file as `would reformat`. Running `rasp fmt` again settles it. Known cases: Prettier 3.10.3 puts some member chains and parameter lists it broke one item per line back together on its second pass (331 TypeScript files in microsoft/vscode), and clang-format 23.1.8 moves comments inside multi-line macros (`atomic-counter.c` and `hooked-functions-unix.c` in apple/swift-nio). Each is stable from the second pass on. Java is the exception: where google-java-format 2.0.0 changes its own output when run again, rasp gives the settled result in one run.",
             "A formatter that runs past [`[limits]`](/docs/configuration/#limits), 120 seconds or 4096 MiB per file by default, is stopped and its file is reported as `skipped` without failing the run. Vendored folders (`vendor`, `Vendor`, `third_party`, `third-party`, `external`) are not formatted unless `[files] vendored = true`.",
             "Django and Jinja tags in HTML files are written back exactly as they were, where Prettier splits or joins them. A page whose tags cannot be kept stays as written.",
             "`experimentalTernaries`, `insertPragma` and `plugins` from a Prettier config are not supported. rasp prints a warning and ignores them. A `parser` that rasp has no formatter for (`lwc`, `glimmer`, or `svelte` on a file that is not `.svelte`) leaves the file as written, with a warning.",
