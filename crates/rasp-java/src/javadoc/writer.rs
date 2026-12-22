@@ -41,8 +41,8 @@ impl Writer {
         Self {
             block_indent,
             classic,
-            line_width: max_line_length
-                .cast_signed()
+            line_width: isize::try_from(max_line_length)
+                .unwrap_or(isize::MAX)
                 .saturating_sub_unsigned(prefix),
             output: String::with_capacity(size + size / 4 + 16),
             continuing_list_item: false,

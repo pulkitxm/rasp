@@ -67,13 +67,15 @@ fn push_entity(output: &mut String, entity: &str) {
         });
         return;
     }
-    let value = ENTITIES
-        .lines()
-        .filter_map(|line| line.split_once('='))
-        .find_map(|(known, value)| (known == name).then_some(value));
-    output.push_str(if name == "NewLine" {
-        "\n"
-    } else {
-        value.unwrap_or(entity)
+    let known = || {
+        ENTITIES
+            .lines()
+            .filter_map(|line| line.split_once('='))
+            .find_map(|(known, value)| (known == name).then_some(value))
+    };
+    output.push_str(match name {
+        "NewLine" => "\n",
+        "mdash" => "\u{2014}",
+        _ => known().unwrap_or(entity),
     });
 }
