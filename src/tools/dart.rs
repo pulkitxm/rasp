@@ -96,6 +96,7 @@ pub(crate) fn take_notes() -> Vec<String> {
     let notes = std::mem::take(&mut *NOTES.lock().unwrap_or_else(PoisonError::into_inner));
     let mut includes: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
     let mut damaged = Vec::new();
+    let mut locks = Vec::new();
     let mut uncertain = Vec::new();
     for note in notes {
         match note {
@@ -103,6 +104,7 @@ pub(crate) fn take_notes() -> Vec<String> {
                 includes.entry(include).or_default().push(file);
             }
             Note::DamagedPackages { file } => damaged.push(file),
+            Note::DamagedLock { file } => locks.push(file),
             Note::UncertainStyle { file } => uncertain.push(file),
         }
     }
@@ -131,6 +133,12 @@ pub(crate) fn take_notes() -> Vec<String> {
             all(&damaged)
         ));
     }
+    if !locks.is_empty() {
+        notes.push(format!(
+            "{} cannot be read, so the versions of the lint packages for Dart files come from pubspec.yaml",
+            all(&locks)
+        ));
+    }
     if !uncertain.is_empty() {
         notes.push(format!(
             "{} includes a package whose versions format Dart files in different ways, and rasp uses its newest version; run `dart pub get` to use the right one",
@@ -141,7 +149,7 @@ pub(crate) fn take_notes() -> Vec<String> {
     if !unchecked.is_empty() {
         let rules: Vec<String> = unchecked.iter().map(|rule| format!("`{rule}`")).collect();
         notes.push(format!(
-            "some Dart files were not checked with {}, because that depends on packages that are not installed; run `dart pub get` to check them",
+            "some Dart files were not checked with {}, because rasp could not find or read a package or library that decides it; `dart pub get` installs missing packages",
             rules.join(", ")
         ));
     }

@@ -36,10 +36,6 @@ pub(crate) struct LintSet {
     content: usize,
 }
 
-pub(crate) fn is_known(package: &str) -> bool {
-    DATA.packages.contains_key(package)
-}
-
 fn package_file(uri: &str) -> Option<(&str, &str)> {
     uri.strip_prefix("package:")?.split_once('/')
 }

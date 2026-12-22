@@ -6,13 +6,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde_yaml_ng::{Mapping, Value};
 use url::Url;
 
-use crate::constraint::{Constraint, PackageVersion};
 use crate::lint::RULES;
 use crate::lint::sets::{self, LintSet};
 use crate::lint::settings::{Excluded, Rules};
 use crate::options::{Options, TrailingCommas, Version};
+use crate::project::{Folders, Pinned, Projects, below, normal};
 
 const MAX_INCLUDE_DEPTH: usize = 64;
+const MOST_CHOICES: usize = 10_000;
 const PACKAGE_CONFIG: &str = ".dart_tool/package_config.json";
 const FLUTTER: [&str; 6] = [
     "flutter",
@@ -35,26 +36,33 @@ struct Package {
 }
 
 #[derive(Debug, Default)]
-struct Packages(Vec<Package>);
+struct Packages {
+    file: PathBuf,
+    all: Vec<Package>,
+}
 
 impl Packages {
     fn has_root(&self, directory: &Path) -> bool {
         Url::from_directory_path(directory)
-            .is_ok_and(|directory| self.0.iter().any(|package| package.root == directory))
+            .is_ok_and(|directory| self.all.iter().any(|package| package.root == directory))
     }
 
     fn containing(&self, directory: &Path) -> Option<&Package> {
         let file = Url::from_directory_path(directory).ok()?;
-        self.0
+        self.all
             .iter()
             .filter(|package| file.as_str().starts_with(package.root.as_str()))
             .max_by_key(|package| package.root.as_str().len())
     }
 
+    fn library(&self, name: &str) -> Option<PathBuf> {
+        let package = self.all.iter().find(|package| package.name == name)?;
+        package.library.to_file_path().ok()
+    }
+
     fn resolve(&self, uri: &Url) -> Option<PathBuf> {
         let (name, rest) = uri.path().split_once('/')?;
-        let package = self.0.iter().find(|package| package.name == name)?;
-        package.library.join(rest).ok()?.to_file_path().ok()
+        below(&self.library(name)?, rest)
     }
 }
 
@@ -62,6 +70,7 @@ impl Packages {
 pub enum Note {
     MissingInclude { include: String, file: PathBuf },
     DamagedPackages { file: PathBuf },
+    DamagedLock { file: PathBuf },
     UncertainStyle { file: PathBuf },
 }
 
@@ -89,9 +98,11 @@ pub struct Settings {
     pub uncertain_rules: BTreeSet<&'static str>,
     excluded: Vec<Excluded>,
     packages: Arc<Resolved>,
-    local: HashMap<String, PathBuf>,
-    scope: PathBuf,
+    local: Vec<Arc<Folders>>,
+    scope: Scope,
 }
+
+pub(crate) type Scope = (Option<PathBuf>, Option<PathBuf>);
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Place {
@@ -101,35 +112,54 @@ pub(crate) enum Place {
 }
 
 impl Settings {
-    pub(crate) fn scope(&self) -> &Path {
+    pub(crate) fn scope(&self) -> &Scope {
         &self.scope
     }
 
     pub(crate) fn place(&self, uri: &str, from: &Path) -> Place {
-        let file = |path: PathBuf| {
-            if path.is_file() {
-                Place::File(path)
-            } else {
-                Place::Nowhere
-            }
-        };
         let Some((scheme, path)) = uri.split_once(':') else {
-            return file(from.with_file_name("").join(uri));
+            let path = from.parent().and_then(|folder| below(folder, uri));
+            return path
+                .filter(|path| path.is_file())
+                .map_or(Place::Nowhere, Place::File);
         };
+        if scheme == "file" {
+            let path = Url::parse(uri).ok().and_then(|uri| uri.to_file_path().ok());
+            return path
+                .filter(|path| path.is_file())
+                .map_or(Place::Nowhere, Place::File);
+        }
         let Some((name, rest)) = path.split_once('/').filter(|_| scheme == "package") else {
             return Place::Nowhere;
         };
         if FLUTTER.contains(&name) {
             return Place::Nowhere;
         }
-        let known = Url::parse(uri)
-            .ok()
-            .and_then(|uri| self.packages.packages()?.resolve(&uri))
-            .or_else(|| Some(self.local.get(name)?.join(rest)));
-        match known {
-            Some(path) => file(path),
-            None if WITHOUT_PRINT.lines().any(|known| known == name) => Place::Nowhere,
-            None => Place::Unknown,
+        let resolved = self
+            .packages
+            .packages()
+            .and_then(|packages| packages.library(name));
+        let local = || self.local.iter().find_map(|folders| folders.get(name));
+        let library = match resolved {
+            Some(library) => Some(library),
+            None => match local() {
+                Some(None) => return Place::Unknown,
+                Some(Some(folder)) => Some(folder.join("lib")),
+                None => None,
+            },
+        };
+        if let Some(library) = &library {
+            if let Some(path) = below(library, rest).filter(|path| path.is_file()) {
+                return Place::File(path);
+            }
+            if library.is_dir() {
+                return Place::Nowhere;
+            }
+        }
+        if WITHOUT_PRINT.lines().any(|known| known == name) {
+            Place::Nowhere
+        } else {
+            Place::Unknown
         }
     }
 
@@ -148,6 +178,8 @@ pub(crate) type Cached<T> = Mutex<HashMap<PathBuf, T>>;
 pub struct ConfigCache {
     packages: Cached<Result<Arc<Resolved>, String>>,
     settings: Cached<Result<Arc<Settings>, String>>,
+    projects: Projects,
+    options: Cached<Result<Option<Arc<Mapping>>, String>>,
 }
 
 pub(crate) fn cached<T: Clone>(cache: &Cached<T>, key: &Path, compute: impl FnOnce() -> T) -> T {
@@ -183,7 +215,7 @@ impl ConfigCache {
                     .is_some_and(|packages| packages.has_root(directory));
             match directory.parent() {
                 Some(parent) if !own => self.settings_of(parent),
-                _ => load(directory, resolved).map(Arc::new),
+                _ => self.load(directory, resolved).map(Arc::new),
             }
         })
     }
@@ -205,154 +237,83 @@ impl ConfigCache {
     }
 }
 
-fn load(directory: &Path, resolved: Arc<Resolved>) -> Result<Settings, String> {
-    let mut notes = BTreeSet::new();
-    let language_version = match resolved.packages().map(|found| found.containing(directory)) {
-        Some(Some(package)) => package.version,
-        _ => pubspec_version(directory)?,
-    };
-    if let Resolved::Damaged(file) = &*resolved {
-        if language_version.is_none() {
-            return Err(format!("{} is damaged", file.display()));
-        }
-        _ = notes.insert(Note::DamagedPackages { file: file.clone() });
-    }
-    let pins = Pins::of(directory)?;
-    let mut search = Search {
-        resolved: &resolved,
-        pins,
-        notes,
-        choice: 0,
-        choices: 1,
-    };
-    let language_version = language_version.unwrap_or(Version::LATEST);
-    let mut settings = search.settings(directory, language_version)?;
-    let certain = settings.rules.clone();
-    for choice in 1..search.choices {
-        search.choice = choice;
-        let other = search.settings(directory, language_version)?;
-        if other.options.style() != settings.options.style()
-            && let Some((folder, _)) = search.options(directory)?.first()
-        {
-            _ = search.notes.insert(Note::UncertainStyle {
-                file: folder.join(OPTIONS),
-            });
-        }
-        for &rule in RULES {
-            if other.rules.is_enabled(rule) != certain.is_enabled(rule) {
-                settings.rules.disable(rule);
-                _ = settings.uncertain_rules.insert(rule);
+impl ConfigCache {
+    fn load(&self, directory: &Path, resolved: Arc<Resolved>) -> Result<Settings, String> {
+        let mut notes = BTreeSet::new();
+        let language_version = match resolved.packages().map(|found| found.containing(directory)) {
+            Some(Some(package)) => package.version,
+            _ => self.pubspec_version(directory)?,
+        };
+        if let Resolved::Damaged(file) = &*resolved {
+            if language_version.is_none() {
+                return Err(format!("{} is damaged", file.display()));
             }
+            _ = notes.insert(Note::DamagedPackages { file: file.clone() });
         }
-    }
-    settings.notes = search.notes;
-    settings.local = search.pins.local;
-    settings.scope = search.pins.scope;
-    settings.packages = resolved;
-    Ok(settings)
-}
-
-#[derive(Debug, Default)]
-struct Pins {
-    constraints: HashMap<String, Option<Constraint>>,
-    local: HashMap<String, PathBuf>,
-    scope: PathBuf,
-}
-
-impl Pins {
-    fn of(directory: &Path) -> Result<Self, String> {
-        let mut pins = Self::default();
-        let mut locked = None;
-        for directory in directory.ancestors() {
-            if locked.is_none() {
-                locked = read_yaml(&directory.join("pubspec.lock"))?;
+        let mut search = Search {
+            cache: self,
+            directory,
+            resolved: &resolved,
+            notes,
+            file: directory.join(OPTIONS),
+            decisions: Vec::new(),
+            made: 0,
+            merged: HashMap::new(),
+        };
+        let language_version = language_version.unwrap_or(Version::LATEST);
+        let mut settings = search.settings(directory, language_version)?;
+        let certain = settings.rules.clone();
+        for _ in 0..MOST_CHOICES {
+            if !search.next_choice() {
+                break;
             }
-            let Some(pubspec) = read_yaml(&directory.join("pubspec.yaml"))? else {
-                continue;
-            };
-            pins.scope = directory.to_path_buf();
-            pins.add_local(directory, &pubspec)?;
-            for section in ["dependency_overrides", "dependencies", "dev_dependencies"] {
-                let Some(Value::Mapping(packages)) = pubspec.get(section) else {
-                    continue;
-                };
-                for (name, source) in packages {
-                    if let (Some(name), Some(path)) =
-                        (name.as_str(), source.get("path").and_then(Value::as_str))
-                    {
-                        pins.add_library(name, &directory.join(path));
-                    }
-                    let Some(name) = name.as_str().filter(|name| sets::is_known(name)) else {
-                        continue;
-                    };
-                    _ = pins
-                        .constraints
-                        .entry(name.to_owned())
-                        .or_insert_with(|| constraint(source));
+            let other = search.settings(directory, language_version)?;
+            if other.options.style() != settings.options.style() {
+                let file = search.file.clone();
+                _ = search.notes.insert(Note::UncertainStyle { file });
+            }
+            for &rule in RULES {
+                if other.rules.is_enabled(rule) != certain.is_enabled(rule) {
+                    settings.rules.disable(rule);
+                    _ = settings.uncertain_rules.insert(rule);
                 }
             }
         }
-        if let Some(Value::Mapping(packages)) =
-            locked.as_ref().and_then(|lock| lock.get("packages"))
-        {
-            for (name, package) in packages {
-                let Some(name) = name.as_str().filter(|name| sets::is_known(name)) else {
-                    continue;
-                };
-                let is_hosted = package.get("source").and_then(Value::as_str) == Some("hosted");
-                let version = package
-                    .get("version")
-                    .and_then(Value::as_str)
-                    .filter(|_| is_hosted)
-                    .and_then(PackageVersion::parse);
-                _ = pins
-                    .constraints
-                    .insert(name.to_owned(), version.map(Constraint::exactly));
+        settings.notes = search.notes;
+        if certain.is_enabled("avoid_print") {
+            settings.local = self.projects.folders(directory)?;
+        }
+        settings.scope = (
+            resolved.packages().map(|packages| packages.file.clone()),
+            self.projects.nearest(directory)?,
+        );
+        settings.packages = resolved;
+        Ok(settings)
+    }
+
+    fn pubspec_version(&self, directory: &Path) -> Result<Option<Version>, String> {
+        for directory in directory.ancestors() {
+            let version = self.projects.pubspec(directory)?.version;
+            if version.is_some() {
+                return Ok(version);
             }
         }
-        Ok(pins)
-    }
-}
-
-impl Pins {
-    fn add_library(&mut self, name: &str, root: &Path) {
-        _ = self
-            .local
-            .entry(name.to_owned())
-            .or_insert_with(|| root.join("lib"));
+        Ok(None)
     }
 
-    fn add_local(&mut self, directory: &Path, pubspec: &Value) -> Result<(), String> {
-        if let Some(name) = pubspec.get("name").and_then(Value::as_str) {
-            self.add_library(name, directory);
-        }
-        let members = pubspec.get("workspace").and_then(Value::as_sequence);
-        for member in members.into_iter().flatten().filter_map(Value::as_str) {
-            let root = directory.join(member);
-            let pubspec = read_yaml(&root.join("pubspec.yaml"))?;
-            if let Some(name) = pubspec
-                .as_ref()
-                .and_then(|pubspec| pubspec.get("name")?.as_str())
-            {
-                self.add_library(name, &root);
-            }
-        }
-        Ok(())
+    fn options(&self, file: &Path) -> Result<Option<Arc<Mapping>>, String> {
+        cached(&self.options, file, || {
+            let Some(content) = read(file)? else {
+                return Ok(None);
+            };
+            let value: Value = serde_yaml_ng::from_slice(&content)
+                .map_err(|error| format!("{}: {error}", file.display()))?;
+            Ok(Some(Arc::new(match value {
+                Value::Mapping(options) => options,
+                _ => Mapping::new(),
+            })))
+        })
     }
-}
-
-fn constraint(source: &Value) -> Option<Constraint> {
-    match source {
-        Value::Null => Constraint::parse("any"),
-        Value::Mapping(source) if source.contains_key("hosted") || source.len() == 1 => {
-            Constraint::parse(source.get("version")?.as_str()?)
-        }
-        _ => Constraint::parse(source.as_str()?),
-    }
-}
-
-fn read_yaml(file: &Path) -> Result<Option<Value>, String> {
-    Ok(read(file)?.and_then(|content| serde_yaml_ng::from_slice(&content).ok()))
 }
 
 fn apply(analysis: &Mapping, options: &mut Options) {
@@ -376,13 +337,16 @@ fn apply(analysis: &Mapping, options: &mut Options) {
     }
 }
 
-fn read(file: &Path) -> Result<Option<Vec<u8>>, String> {
+pub(crate) fn read(file: &Path) -> Result<Option<Vec<u8>>, String> {
     match std::fs::read(file) {
         Ok(content) => Ok(Some(content)),
         Err(error)
             if matches!(
                 error.kind(),
-                ErrorKind::NotFound | ErrorKind::NotADirectory | ErrorKind::IsADirectory
+                ErrorKind::NotFound
+                    | ErrorKind::NotADirectory
+                    | ErrorKind::IsADirectory
+                    | ErrorKind::InvalidFilename
             ) =>
         {
             Ok(None)
@@ -424,7 +388,10 @@ fn read_packages(file: &Path, content: &[u8]) -> Option<Packages> {
             version,
         });
     }
-    Some(Packages(packages))
+    Some(Packages {
+        file: file.to_path_buf(),
+        all: packages,
+    })
 }
 
 fn directory_url(url: &Url) -> Option<Url> {
@@ -447,23 +414,7 @@ fn parse_version(text: &str) -> Option<Version> {
     Some(Version::new(number(major)?, number(minor)?))
 }
 
-fn pubspec_version(directory: &Path) -> Result<Option<Version>, String> {
-    for directory in directory.ancestors() {
-        let content = read(&directory.join("pubspec.yaml"))?;
-        let version = content.as_deref().and_then(sdk_version);
-        if version.is_some() {
-            return Ok(version);
-        }
-    }
-    Ok(None)
-}
-
-fn sdk_version(pubspec: &[u8]) -> Option<Version> {
-    let pubspec: Value = serde_yaml_ng::from_slice(pubspec).ok()?;
-    lower_bound(pubspec.get("environment")?.get("sdk")?.as_str()?)
-}
-
-fn lower_bound(constraint: &str) -> Option<Version> {
+pub(crate) fn lower_bound(constraint: &str) -> Option<Version> {
     let constraint = ['<', '>', '=', '^']
         .iter()
         .fold(constraint.to_owned(), |text, sign| {
@@ -483,12 +434,22 @@ fn lower_bound(constraint: &str) -> Option<Version> {
     Some(Version::new(major, minor))
 }
 
+struct Decision {
+    package: String,
+    file: String,
+    chosen: usize,
+    count: usize,
+}
+
 struct Search<'a> {
+    cache: &'a ConfigCache,
+    directory: &'a Path,
     resolved: &'a Resolved,
-    pins: Pins,
     notes: BTreeSet<Note>,
-    choice: usize,
-    choices: usize,
+    file: PathBuf,
+    decisions: Vec<Decision>,
+    made: usize,
+    merged: HashMap<PathBuf, Mapping>,
 }
 
 #[derive(Clone, Copy)]
@@ -498,12 +459,51 @@ enum Origin<'a> {
 }
 
 impl Search<'_> {
+    fn next_choice(&mut self) -> bool {
+        self.decisions.truncate(self.made);
+        self.made = 0;
+        self.merged.clear();
+        while let Some(last) = self.decisions.last_mut() {
+            last.chosen += 1;
+            if last.chosen < last.count {
+                return true;
+            }
+            _ = self.decisions.pop();
+        }
+        false
+    }
+
+    fn choose(&mut self, package: &str, file: &str, sets: &[LintSet]) -> Option<LintSet> {
+        let known = self
+            .decisions
+            .iter()
+            .take(self.made)
+            .find(|decision| decision.package == package && decision.file == file);
+        if let Some(known) = known {
+            return sets.get(known.chosen).copied();
+        }
+        if self.made == self.decisions.len() {
+            self.decisions.push(Decision {
+                package: package.to_owned(),
+                file: file.to_owned(),
+                chosen: 0,
+                count: sets.len(),
+            });
+        }
+        let chosen = self.decisions.get(self.made)?.chosen;
+        self.made += 1;
+        sets.get(chosen).copied()
+    }
+
     fn settings(
         &mut self,
         directory: &Path,
         language_version: Version,
     ) -> Result<Settings, String> {
         let found = self.options(directory)?;
+        if let Some((folder, _)) = found.first() {
+            self.file = folder.join(OPTIONS);
+        }
         let nearest = found.first().map(|(_, options)| options);
         let mut options = Options {
             language_version,
@@ -518,8 +518,8 @@ impl Search<'_> {
             notes: BTreeSet::new(),
             uncertain_rules: BTreeSet::new(),
             packages: Arc::new(Resolved::Missing),
-            local: HashMap::new(),
-            scope: PathBuf::new(),
+            local: Vec::new(),
+            scope: Scope::default(),
             excluded: found
                 .iter()
                 .map(|(directory, options)| Excluded::new(directory, options))
@@ -544,15 +544,18 @@ impl Search<'_> {
         if depth > MAX_INCLUDE_DEPTH {
             return Err(format!("{} includes itself", file.display()));
         }
-        let Some(content) = read(file)? else {
+        if let Some(known) = self.merged.get(file) {
+            return Ok(Some(known.clone()));
+        }
+        let Some(options) = self.cache.options(file)? else {
             return Ok(None);
         };
-        let value: Value = serde_yaml_ng::from_slice(&content)
-            .map_err(|error| format!("{}: {error}", file.display()))?;
-        let Value::Mapping(options) = value else {
-            return Ok(Some(Mapping::new()));
-        };
-        self.merged(options, Origin::File(file), depth).map(Some)
+        let outer = std::mem::replace(&mut self.file, file.to_path_buf());
+        let merged = self.merged((*options).clone(), Origin::File(file), depth);
+        self.file = outer;
+        let merged = merged?;
+        _ = self.merged.insert(file.to_path_buf(), merged.clone());
+        Ok(Some(merged))
     }
 
     fn merged(
@@ -570,10 +573,10 @@ impl Search<'_> {
         for include in includes.iter().filter_map(Value::as_str) {
             if let Some(options) = self.included(include, origin, depth + 1)? {
                 merge_mapping(&mut merged, options);
-            } else if let Origin::File(file) = origin {
+            } else {
                 _ = self.notes.insert(Note::MissingInclude {
                     include: include.to_owned(),
-                    file: file.to_path_buf(),
+                    file: self.file.clone(),
                 });
             }
         }
@@ -595,7 +598,9 @@ impl Search<'_> {
                 .resolved
                 .packages()
                 .and_then(|packages| packages.resolve(uri)),
-            (None, Origin::File(file)) => Some(file.parent().unwrap_or(file).join(include)),
+            (None, Origin::File(file)) => {
+                Some(normal(&file.parent().unwrap_or(file).join(include)))
+            }
             (None, Origin::Set(_)) => None,
         };
         if let Some(path) = path
@@ -609,28 +614,38 @@ impl Search<'_> {
         let found = match origin {
             Origin::Set(set) if set.is_from(package) => set.beside(file).into_iter().collect(),
             _ => {
+                let damaged = &mut |file| {
+                    _ = self.notes.insert(Note::DamagedLock { file });
+                };
+                let pinned = self
+                    .cache
+                    .projects
+                    .pinned(self.directory, package, damaged)?;
                 let needed = match origin {
                     Origin::Set(set) => set.needs(package),
                     Origin::File(_) => None,
                 };
-                match self.pins.constraints.get(package) {
-                    Some(None) => Vec::new(),
-                    Some(Some(constraint)) => sets::find(package, file, constraint),
-                    None => sets::find(package, file, &needed.unwrap_or_default()),
+                match pinned {
+                    Pinned::Elsewhere => Vec::new(),
+                    Pinned::To(constraint) => sets::find(package, file, &constraint),
+                    Pinned::Unknown => sets::find(package, file, &needed.unwrap_or_default()),
                 }
             }
         };
-        self.choices = self.choices.max(found.len());
-        match found.get(self.choice).or(found.last()) {
-            Some(&set) => {
-                if depth > MAX_INCLUDE_DEPTH {
-                    return Ok(None);
-                }
-                self.merged(set.options(), Origin::Set(set), depth)
-                    .map(Some)
-            }
-            None => Ok(None),
+        if found.is_empty() || depth > MAX_INCLUDE_DEPTH {
+            return Ok(None);
         }
+        let is_beside = matches!(origin, Origin::Set(set) if set.is_from(package));
+        let chosen = if is_beside {
+            found.first().copied()
+        } else {
+            self.choose(package, file, &found)
+        };
+        let Some(set) = chosen else {
+            return Ok(None);
+        };
+        self.merged(set.options(), Origin::Set(set), depth)
+            .map(Some)
     }
 }
 
@@ -893,6 +908,160 @@ mod tests {
         assert_eq!(check("^5.0.0", &lock("git", "5.0.0")), (false, false, 1));
         assert_eq!(check("{path: ../rules}", ""), (false, false, 1));
         assert_eq!(check("^5.0.0", &hosted("99.0.0")), (false, false, 1));
+    }
+
+    fn rules_of(files: &[(&str, &str)], file: &str) -> Arc<Settings> {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), files);
+        ConfigCache::default()
+            .settings(&dir.path().join(file))
+            .unwrap()
+    }
+
+    #[test]
+    fn a_nested_set_that_is_unknown_is_named() {
+        for lock in [
+            "packages:\n  flutter_lints: {source: hosted, version: 6.0.0}\n  lints: {source: hosted, version: 99.0.0}\n",
+            "packages:\n  flutter_lints: {source: hosted, version: 6.0.0}\n  lints: {source: git, version: 6.0.0}\n",
+        ] {
+            let settings = rules_of(
+                &[
+                    (
+                        "pubspec.yaml",
+                        "dev_dependencies: {flutter_lints: ^6.0.0}\n",
+                    ),
+                    ("pubspec.lock", lock),
+                    (OPTIONS, "include: package:flutter_lints/flutter.yaml\n"),
+                ],
+                "a.dart",
+            );
+            assert_eq!(settings.notes.len(), 1, "{lock}");
+        }
+    }
+
+    #[test]
+    fn a_lock_counts_only_for_its_own_package_and_workspace() {
+        let rule = "unnecessary_library_name";
+        let check = |resolution: &str, lock: &str| {
+            let member =
+                format!("name: a\n{resolution}dev_dependencies: {{lints: \">=4.0.0 <6.0.0\"}}\n");
+            let settings = rules_of(
+                &[
+                    ("pubspec.yaml", "name: root\nworkspace: ['packages/*']\n"),
+                    ("pubspec.lock", lock),
+                    ("packages/a/pubspec.yaml", &member),
+                    (
+                        "packages/a/analysis_options.yaml",
+                        "include: package:lints/recommended.yaml\n",
+                    ),
+                ],
+                "packages/a/lib/a.dart",
+            );
+            (
+                settings.rules.is_enabled(rule),
+                settings.uncertain_rules.contains(rule),
+                settings.notes.len(),
+            )
+        };
+        let locked = "packages:\n  lints: {source: hosted, version: 5.0.0}\n";
+        assert_eq!(check("resolution: workspace\n", locked), (true, false, 0));
+        assert_eq!(check("", locked), (false, true, 0));
+        let stale = "packages:\n  lints: {source: hosted, version: 3.0.0}\n";
+        assert_eq!(check("resolution: workspace\n", stale), (false, true, 0));
+        let damaged = "<<<<<<< HEAD\npackages:\n=======\n";
+        assert_eq!(check("resolution: workspace\n", damaged), (false, true, 1));
+    }
+
+    #[test]
+    fn an_override_decides_the_version_of_a_set() {
+        let rule = "unnecessary_library_name";
+        let settings = |overrides: &str| {
+            rules_of(
+                &[
+                    (
+                        "pubspec.yaml",
+                        "name: a\ndev_dependencies: {lints: ^4.0.0}\n",
+                    ),
+                    ("pubspec_overrides.yaml", overrides),
+                    (OPTIONS, "include: package:lints/recommended.yaml\n"),
+                ],
+                "a.dart",
+            )
+        };
+        assert!(!settings("").rules.is_enabled(rule));
+        let newer = settings("dependency_overrides: {lints: ^5.0.0}\n");
+        assert!(newer.rules.is_enabled(rule) && newer.notes.is_empty());
+        let local = settings("dependency_overrides: {lints: {path: ../lints}}\n");
+        assert_eq!(local.notes.len(), 1);
+    }
+
+    #[test]
+    fn every_combination_of_allowed_versions_counts() {
+        let settings = rules_of(
+            &[
+                (
+                    "pubspec.yaml",
+                    "dev_dependencies: {dart_flutter_team_lints: \">=3.2.0 <3.3.0\"}\n",
+                ),
+                (
+                    OPTIONS,
+                    "include: package:dart_flutter_team_lints/analysis_options.yaml\n",
+                ),
+            ],
+            "a.dart",
+        );
+        let rule = "unintended_html_in_doc_comment";
+        assert!(settings.uncertain_rules.contains(rule));
+        assert!(!settings.rules.is_enabled(rule));
+    }
+
+    #[test]
+    fn a_package_that_is_not_on_the_disk_is_unknown() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = r#"{"configVersion":2,"packages":[
+            {"name":"app","rootUri":"../","packageUri":"lib/"},
+            {"name":"gone","rootUri":"../../gone","packageUri":"lib/"}]}"#;
+        write(
+            dir.path(),
+            &[
+                (
+                    "app/pubspec.yaml",
+                    "name: app\ndependencies: {away: {path: ../away}}\n",
+                ),
+                ("app/.dart_tool/package_config.json", config),
+                (
+                    "app/analysis_options.yaml",
+                    "linter: {rules: [avoid_print]}\n",
+                ),
+                ("app/lib/src/a b.dart", ""),
+            ],
+        );
+        let file = dir.path().join("app/lib/src/main.dart");
+        let settings = ConfigCache::default().settings(&file).unwrap();
+        let place = |uri| settings.place(uri, &file);
+        for uri in [
+            "package:gone/a.dart",
+            "package:away/a.dart",
+            "package:never/a.dart",
+        ] {
+            assert_eq!(place(uri), Place::Unknown, "{uri}");
+        }
+        for uri in [
+            "package:app/none.dart",
+            "none.dart",
+            "dart:io",
+            "package:flutter/a.dart",
+        ] {
+            assert_eq!(place(uri), Place::Nowhere, "{uri}");
+        }
+        let found = Place::File(dir.path().join("app/lib/src/a b.dart"));
+        for uri in [
+            "a%20b.dart",
+            "../src/a b.dart",
+            "package:app/src/x/../a%20b.dart",
+        ] {
+            assert_eq!(place(uri), found, "{uri}");
+        }
     }
 
     #[test]

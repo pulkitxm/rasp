@@ -133,7 +133,7 @@ fn class(chars: &mut std::iter::Peekable<std::str::Chars>) -> Option<String> {
     Some(class)
 }
 
-fn pattern(glob: &str) -> Option<Regex> {
+pub(crate) fn pattern(glob: &str) -> Option<Regex> {
     let mut regex = String::from("^");
     let mut chars = glob.chars().peekable();
     let mut at_boundary = true;

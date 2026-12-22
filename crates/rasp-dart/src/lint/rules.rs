@@ -149,7 +149,7 @@ impl Linter<'_> {
             Some(uri) => Owner::Uri(ast.string_value(uri)?),
             None => Owner::Name,
         };
-        self.libraries.library_of(self.path, &owner)
+        self.libraries.library_of(self.path, &owner, self.settings)
     }
 
     fn dangling_documentation(&mut self, root: NodeId) {

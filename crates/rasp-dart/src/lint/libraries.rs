@@ -1,23 +1,24 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use crate::ast::Scanned;
-use crate::config::{Cached, Place, Settings, cached};
-use crate::ext::string_contents;
+use crate::config::{Cached, Place, Scope, Settings, cached};
+use crate::ext::string_value;
 use crate::options::{Features, Version};
+use crate::project::normal;
 use crate::scanner;
 use crate::token::{TokenId, TokenKind};
 use crate::{Error, Result};
 
 const PRINT: &str = "print";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Answer {
     No,
-    Yes,
     Unknown,
+    Yes,
 }
 
 #[derive(Debug)]
@@ -48,7 +49,7 @@ type Owners = HashMap<PathBuf, PathBuf>;
 pub struct Libraries {
     units: Cached<Option<Arc<Unit>>>,
     owners: Cached<Arc<Owners>>,
-    exporting: Mutex<HashMap<(PathBuf, PathBuf), Answer>>,
+    exporting: Mutex<HashMap<Scope, HashMap<PathBuf, Answer>>>,
     #[cfg(test)]
     reads: std::sync::atomic::AtomicUsize,
 }
@@ -90,7 +91,7 @@ impl Reader<'_> {
     fn string(&mut self) -> String {
         let mut value = String::new();
         while self.kind(self.at) == TokenKind::String {
-            value.push_str(string_contents(self.text(self.at)));
+            value.push_str(&string_value(self.text(self.at)));
             self.at += 1;
         }
         value
@@ -141,29 +142,48 @@ impl Reader<'_> {
                 | Kind::Semicolon
                 | Kind::Comma
                 | Kind::Arrow
+                | Kind::KwExtends
+                | Kind::KwImplements
+                | Kind::KwWith
+                | Kind::KwOn
         );
         let previous = match self.at.checked_sub(1) {
             Some(previous) => self.kind(previous),
             None => Kind::Semicolon,
         };
-        let starts_name = previous.is_keyword()
-            || matches!(
-                previous,
-                Kind::Identifier
-                    | Kind::Gt
-                    | Kind::GtGt
-                    | Kind::GtGtGt
-                    | Kind::Question
-                    | Kind::CloseParen
-                    | Kind::CloseBrace
-                    | Kind::Semicolon
-                    | Kind::Comma
-            );
+        let starts_name = matches!(
+            previous,
+            Kind::ScriptTag
+                | Kind::Identifier
+                | Kind::Gt
+                | Kind::GtGt
+                | Kind::GtGtGt
+                | Kind::Question
+                | Kind::CloseParen
+                | Kind::CloseBrace
+                | Kind::Semicolon
+                | Kind::Comma
+                | Kind::KwVoid
+                | Kind::KwDynamic
+                | Kind::KwVar
+                | Kind::KwFinal
+                | Kind::KwConst
+                | Kind::KwLate
+                | Kind::KwGet
+                | Kind::KwClass
+                | Kind::KwEnum
+                | Kind::KwMixin
+                | Kind::KwExtension
+                | Kind::KwTypedef
+                | Kind::KwExternal
+                | Kind::KwFunction
+        );
         ends_name && starts_name
     }
 
     fn unit(mut self) -> Unit {
         let mut unit = Unit::default();
+        let mut in_value = false;
         loop {
             let next = self.kind(self.at + 1);
             match self.kind(self.at) {
@@ -182,8 +202,13 @@ impl Reader<'_> {
                         Owner::Name
                     });
                 }
-                _ => {
-                    unit.declares_print |= self.declares_print();
+                kind => {
+                    unit.declares_print |= !in_value && self.declares_print();
+                    in_value = match kind {
+                        TokenKind::Eq | TokenKind::Arrow => true,
+                        TokenKind::Semicolon | TokenKind::Comma => false,
+                        _ => in_value,
+                    };
                     self.next();
                 }
             }
@@ -212,14 +237,23 @@ impl Libraries {
         })
     }
 
-    pub(super) fn library_of(&self, path: &Path, owner: &Owner) -> Option<PathBuf> {
-        let path = path.canonicalize().ok()?;
+    pub(super) fn library_of(
+        &self,
+        path: &Path,
+        owner: &Owner,
+        settings: &Settings,
+    ) -> Option<PathBuf> {
         if let Owner::Uri(uri) = owner {
-            let library = path.parent()?.join(uri);
-            return library.is_file().then_some(library);
+            return match settings.place(uri, path) {
+                Place::File(library) => Some(library),
+                Place::Nowhere | Place::Unknown => None,
+            };
         }
+        let path = path.canonicalize().ok()?;
         for folder in path.ancestors().skip(1) {
-            let owners = cached(&self.owners, folder, || Arc::new(self.owners_in(folder)));
+            let owners = cached(&self.owners, folder, || {
+                Arc::new(self.owners_in(folder, settings))
+            });
             if let Some(library) = owners.get(&path) {
                 return Some(library.clone());
             }
@@ -230,7 +264,7 @@ impl Libraries {
         None
     }
 
-    fn owners_in(&self, folder: &Path) -> Owners {
+    fn owners_in(&self, folder: &Path, settings: &Settings) -> Owners {
         let mut owners = Owners::new();
         let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
         let mut files: Vec<PathBuf> = entries
@@ -246,7 +280,9 @@ impl Libraries {
                 continue;
             };
             for part in &unit.parts {
-                if let Ok(part) = folder.join(part).canonicalize() {
+                if let Place::File(part) = settings.place(part, &file)
+                    && let Ok(part) = part.canonicalize()
+                {
                     _ = owners.entry(part).or_insert_with(|| file.clone());
                 }
             }
@@ -254,11 +290,13 @@ impl Libraries {
         owners
     }
 
-    fn declares_print(&self, path: &Path, unit: &Unit) -> bool {
+    fn declares_print(&self, path: &Path, unit: &Unit, settings: &Settings) -> bool {
         unit.declares_print
             || unit.parts.iter().any(|part| {
-                self.unit(&path.with_file_name("").join(part))
-                    .is_some_and(|part| part.declares_print)
+                let Place::File(part) = settings.place(part, path) else {
+                    return false;
+                };
+                self.unit(&part).is_some_and(|part| part.declares_print)
             })
     }
 
@@ -268,22 +306,24 @@ impl Libraries {
         settings: &Settings,
         deadline: Option<Instant>,
     ) -> Result<Answer> {
+        let path =
+            &std::path::absolute(path).map_or_else(|_| path.to_path_buf(), |path| normal(&path));
         let Some(unit) = self.unit(path) else {
             return Ok(Answer::Unknown);
         };
-        let mut units = vec![(path.to_path_buf(), unit.clone())];
+        let mut units = vec![(path.clone(), unit.clone())];
         if let Some(owner) = &unit.owner {
-            let library = self.library_of(path, owner);
+            let library = self.library_of(path, owner, settings);
             let Some((library, unit)) =
                 library.and_then(|path| self.unit(&path).map(|unit| (path, unit)))
             else {
                 return Ok(Answer::Unknown);
             };
-            if self.declares_print(&library, &unit) {
+            if self.declares_print(&library, &unit, settings) {
                 return Ok(Answer::Yes);
             }
             units.push((library, unit));
-        } else if self.declares_print(path, &unit) {
+        } else if self.declares_print(path, &unit, settings) {
             return Ok(Answer::Yes);
         }
         let mut answer = Answer::No;
@@ -322,51 +362,62 @@ impl Libraries {
         settings: &Settings,
         deadline: Option<Instant>,
     ) -> Result<Answer> {
-        let mut visited = HashSet::new();
+        if let Some(known) = self.known(settings, &path) {
+            return Ok(known);
+        }
+        let mut importers: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
+        let mut answers: HashMap<PathBuf, Answer> = HashMap::new();
         let mut open = vec![path.clone()];
-        let mut answer = Answer::No;
         while let Some(path) = open.pop() {
             if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
                 return Err(Error::TimedOut);
             }
-            if !visited.insert(path.clone()) {
+            if answers.contains_key(&path) {
                 continue;
             }
-            match self.known(settings, &path) {
-                Some(Answer::No) => continue,
-                Some(Answer::Yes) => {
-                    answer = Answer::Yes;
-                    break;
-                }
-                Some(Answer::Unknown) => {
-                    answer = Answer::Unknown;
-                    continue;
-                }
-                None => {}
+            let mut answer = self.known(settings, &path);
+            if answer.is_none() {
+                answer = match self.unit(&path) {
+                    None => Some(Answer::Unknown),
+                    Some(unit) if self.declares_print(&path, &unit, settings) => Some(Answer::Yes),
+                    Some(unit) => {
+                        let mut answer = Answer::No;
+                        for export in unit.exports.iter().filter(|export| export.shows_print) {
+                            match settings.place(&export.uri, &path) {
+                                Place::Nowhere => {}
+                                Place::Unknown => answer = Answer::Unknown,
+                                Place::File(exported) => {
+                                    let known = importers.entry(exported.clone()).or_default();
+                                    known.push(path.clone());
+                                    open.push(exported);
+                                }
+                            }
+                        }
+                        Some(answer)
+                    }
+                };
             }
-            let Some(unit) = self.unit(&path) else {
-                answer = Answer::Unknown;
-                continue;
-            };
-            if self.declares_print(&path, &unit) {
-                answer = Answer::Yes;
-                break;
-            }
-            for export in unit.exports.iter().filter(|export| export.shows_print) {
-                match settings.place(&export.uri, &path) {
-                    Place::Nowhere => {}
-                    Place::Unknown => answer = Answer::Unknown,
-                    Place::File(path) => open.push(path),
+            _ = answers.insert(path, answer.unwrap_or(Answer::Unknown));
+        }
+        for answer in [Answer::Yes, Answer::Unknown] {
+            let mut open: Vec<PathBuf> = answers
+                .iter()
+                .filter(|(_, found)| **found == answer)
+                .map(|(path, _)| path.clone())
+                .collect();
+            while let Some(path) = open.pop() {
+                for importer in importers.get(&path).into_iter().flatten() {
+                    if let Some(known) = answers.get_mut(importer)
+                        && *known < answer
+                    {
+                        *known = answer;
+                        open.push(importer.clone());
+                    }
                 }
             }
         }
-        if answer == Answer::No {
-            for path in visited {
-                self.remember(settings, path, Answer::No);
-            }
-        } else {
-            self.remember(settings, path, answer);
-        }
+        let answer = answers.get(&path).copied().unwrap_or(Answer::Unknown);
+        self.remember(settings, answers);
         Ok(answer)
     }
 
@@ -374,16 +425,18 @@ impl Libraries {
         self.exporting
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(&(settings.scope().to_path_buf(), path.to_path_buf()))
+            .get(settings.scope())?
+            .get(path)
             .copied()
     }
 
-    fn remember(&self, settings: &Settings, path: PathBuf, answer: Answer) {
-        _ = self
-            .exporting
+    fn remember(&self, settings: &Settings, answers: HashMap<PathBuf, Answer>) {
+        self.exporting
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert((settings.scope().to_path_buf(), path), answer);
+            .entry(settings.scope().clone())
+            .or_default()
+            .extend(answers);
     }
 
     pub fn may_export_print(&self, path: &Path, settings: &Settings) -> bool {
@@ -440,6 +493,117 @@ mod tests {
             assert_eq!(!linted.findings.is_empty(), print, "{}", path.display());
         }
         libraries.reads.into_inner()
+    }
+
+    fn write(root: &std::path::Path, files: &[(&str, &str)]) {
+        for (name, text) in files {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+    }
+
+    const RULE: &str = "linter: {rules: [avoid_print]}\n";
+    const CALL: &str = "import '../all.dart';\n\nf() {\n  print(1);\n}\n";
+
+    #[test]
+    fn libraries_in_folders_that_export_each_other_are_read_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let others = |own: &str| {
+            ["a", "b", "c", "d"]
+                .iter()
+                .filter(|other| **other != own)
+                .map(|other| format!("export '../{other}/{other}.dart';\n"))
+                .collect::<String>()
+        };
+        write(
+            root,
+            &[
+                ("pubspec.yaml", "name: app\n"),
+                ("analysis_options.yaml", RULE),
+                ("all.dart", "export 'a/a.dart';\n"),
+                ("a/a.dart", &others("a")),
+                ("b/b.dart", &others("b")),
+                ("c/c.dart", &others("c")),
+                ("d/d.dart", &others("d")),
+            ],
+        );
+        let cache = ConfigCache::default();
+        let libraries = Libraries::default();
+        for folder in 0..20 {
+            let path = root.join(format!("in_{folder}/main.dart"));
+            write(root, &[(&format!("in_{folder}/main.dart"), CALL)]);
+            let settings = cache.settings(&path).unwrap();
+            let linted =
+                crate::lint::lint(CALL, &path, &settings.options, &settings, &libraries).unwrap();
+            assert_eq!(linted.findings.len(), 1);
+        }
+        assert_eq!(libraries.reads.into_inner(), 25);
+    }
+
+    #[test]
+    fn packages_with_different_versions_of_a_dependency_do_not_share_answers() {
+        for order in [["a", "b"], ["b", "a"]] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let config = |log: &str| {
+                format!(
+                    r#"{{"configVersion":2,"packages":[{{"name":"foo","rootUri":"../../foo","packageUri":"lib/"}},{{"name":"log","rootUri":"../../{log}","packageUri":"lib/"}}]}}"#
+                )
+            };
+            let call = "import 'package:foo/foo.dart';\n\nf() {\n  print(1);\n}\n";
+            write(
+                root,
+                &[
+                    ("pubspec.yaml", "name: root\n"),
+                    ("analysis_options.yaml", RULE),
+                    ("a/pubspec.yaml", "name: a\n"),
+                    ("a/.dart_tool/package_config.json", &config("log_1")),
+                    ("a/a.dart", call),
+                    ("b/pubspec.yaml", "name: b\n"),
+                    ("b/.dart_tool/package_config.json", &config("log_2")),
+                    ("b/b.dart", call),
+                    ("foo/lib/foo.dart", "export 'package:log/log.dart';\n"),
+                    ("log_1/lib/log.dart", "void log() {}\n"),
+                    ("log_2/lib/log.dart", "void print(Object? o) {}\n"),
+                ],
+            );
+            let cache = ConfigCache::default();
+            let libraries = Libraries::default();
+            for name in order {
+                let path = root.join(format!("{name}/{name}.dart"));
+                let settings = cache.settings(&path).unwrap();
+                let linted =
+                    crate::lint::lint(call, &path, &settings.options, &settings, &libraries)
+                        .unwrap();
+                assert_eq!(linted.findings.len(), usize::from(name == "a"), "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_declaration_named_print_hides_the_one_of_dart() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.dart");
+        for (text, declares) in [
+            ("void go() async => await print(2);\n", false),
+            ("var a = b > print(1), c = 2;\n", false),
+            ("library print;\n", false),
+            ("import 'b.dart' as print;\n", false),
+            ("class A {\n  void print() {}\n}\n", false),
+            ("print(Object? a) {}\n", true),
+            ("var a = 1, print = 2;\n", true),
+            ("List<List<int>> print() => [];\n", true),
+            ("int get print => 1;\n", true),
+            ("class print extends B {}\n", true),
+            ("external void print();\n", true),
+            ("typedef print = int;\n", true),
+        ] {
+            std::fs::write(&path, text).unwrap();
+            let unit = super::read(&path).unwrap();
+            assert_eq!(unit.declares_print, declares, "{text}");
+        }
     }
 
     #[test]

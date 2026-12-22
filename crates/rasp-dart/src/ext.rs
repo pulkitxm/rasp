@@ -34,6 +34,52 @@ pub(crate) fn string_contents(lexeme: &str) -> &str {
         .unwrap_or("")
 }
 
+pub(crate) fn string_value(lexeme: &str) -> String {
+    let mut text = string_contents(lexeme);
+    let is_raw = lexeme.starts_with('r');
+    let quotes = lexeme.trim_start_matches('r');
+    if quotes.starts_with("'''") || quotes.starts_with("\"\"\"") {
+        let first = text.find('\n').map_or(text.len(), |end| end + 1);
+        if text[..first].ends_with('\n') && text[..first].trim().is_empty() {
+            text = &text[first..];
+        }
+    }
+    if is_raw || !text.contains('\\') {
+        return text.to_owned();
+    }
+    let mut value = String::new();
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            value.push(c);
+            continue;
+        }
+        let digits = match chars.next() {
+            Some('x') => chars.by_ref().take(2).collect(),
+            Some('u') if chars.as_str().starts_with('{') => {
+                chars.by_ref().skip(1).take_while(|c| *c != '}').collect()
+            }
+            Some('u') => chars.by_ref().take(4).collect(),
+            Some('n') => "a".to_owned(),
+            Some('r') => "d".to_owned(),
+            Some('f') => "c".to_owned(),
+            Some('b') => "8".to_owned(),
+            Some('t') => "9".to_owned(),
+            Some('v') => "b".to_owned(),
+            other => {
+                value.extend(other);
+                continue;
+            }
+        };
+        value.extend(
+            u32::from_str_radix(&digits, 16)
+                .ok()
+                .and_then(char::from_u32),
+        );
+    }
+    value
+}
+
 impl Ast {
     pub(crate) fn has_comments_before(&self, token: TokenId) -> bool {
         self.token(token).comment_count > 0

@@ -6,6 +6,7 @@ mod ext;
 pub mod lint;
 pub mod options;
 mod parser;
+mod project;
 mod scanner;
 mod short;
 mod tall;
