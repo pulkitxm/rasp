@@ -22,8 +22,7 @@ pub enum Direction {
 
 #[derive(Debug)]
 struct Assignments {
-    tokens: Vec<Token>,
-    lines: HashSet<usize>,
+    by_line: HashMap<usize, Token>,
     interrupting_lines: HashSet<usize>,
 }
 
@@ -69,33 +68,40 @@ fn lines_from(cx: &Cx<'_>, line: usize, direction: Direction) -> Box<dyn Iterato
     }
 }
 
-fn relevant_lines(
-    cx: &Cx<'_>,
+fn relevant_lines<'b>(
+    cx: &'b Cx<'_>,
     original: usize,
     direction: Direction,
-    boundaries: &HashSet<usize>,
-    accept: impl Fn(usize) -> bool,
-) -> Vec<usize> {
+    boundaries: &'b HashSet<usize>,
+    accept: impl Fn(usize) -> bool + 'b,
+) -> impl Iterator<Item = usize> + 'b {
     let indent = cx.line_indentation(original);
     let mut was_at_level = true;
-    let mut found = Vec::new();
-    for number in lines_from(cx, original, direction) {
-        let current = cx.line_indentation(number);
-        let is_blank = cx.line(number).lstrip().is_empty();
-        if (number != original && boundaries.contains(&number))
-            || (current < indent && !is_blank)
-            || (was_at_level && is_blank)
-        {
-            break;
-        }
-        if current == indent && accept(number) {
-            found.push(number);
-        }
-        if !is_blank {
-            was_at_level = current == indent;
-        }
-    }
-    found
+    lines_from(cx, original, direction)
+        .map_while(move |number| {
+            let current = cx.line_indentation(number);
+            let is_blank = cx.line(number).lstrip().is_empty();
+            if (number != original && boundaries.contains(&number))
+                || (current < indent && !is_blank)
+                || (was_at_level && is_blank)
+            {
+                return None;
+            }
+            if !is_blank {
+                was_at_level = current == indent;
+            }
+            Some((current == indent && accept(number)).then_some(number))
+        })
+        .flatten()
+}
+
+fn both_directions<I: Iterator<Item = usize>>(lines: impl Fn(Direction) -> I) -> Vec<usize> {
+    let mut lines: Vec<_> = lines(Direction::Preceding)
+        .chain(lines(Direction::Subsequent))
+        .collect();
+    lines.sort_unstable();
+    lines.dedup();
+    lines
 }
 
 fn defined_equals(node: Node<'_>) -> Option<usize> {
@@ -124,23 +130,19 @@ fn assignments(cx: &Cx<'_>) -> Assignments {
         .flat_map(Node::each_node)
         .filter_map(defined_equals)
         .collect();
-    let mut seen = HashSet::new();
-    let tokens: Vec<_> = cx
-        .lexed_tokens()
-        .iter()
-        .filter(|t| t.is_equal_sign() && !ignored.contains(&(t.begin as usize)))
-        .filter(|t| seen.insert(cx.token_line(t)))
-        .filter(|t| first_operators.get(&cx.token_line(t)) == Some(*t))
-        .copied()
-        .collect();
-    let lines: HashSet<_> = tokens.iter().map(|t| cx.token_line(t)).collect();
+    let mut by_line = HashMap::new();
+    for token in cx.lexed_tokens() {
+        if token.is_equal_sign() && !ignored.contains(&(token.begin as usize)) {
+            by_line.entry(cx.token_line(token)).or_insert(*token);
+        }
+    }
+    by_line.retain(|line, token| first_operators.get(line) == Some(token));
     let operator_lines = first_operators.into_keys();
     Assignments {
-        tokens,
         interrupting_lines: operator_lines
-            .filter(|line| !lines.contains(line))
+            .filter(|line| !by_line.contains_key(line))
             .collect(),
-        lines,
+        by_line,
     }
 }
 
@@ -167,7 +169,7 @@ impl AdjacentAlignment {
     }
 
     pub fn is_assignment(&self, cx: &Cx<'_>, token: &Token) -> bool {
-        token.is_equal_sign() && self.assignments(cx).tokens.contains(token)
+        self.assignments(cx).by_line.get(&cx.token_line(token)) == Some(token)
     }
 
     fn is_line_aligned(
@@ -227,15 +229,17 @@ impl AdjacentAlignment {
         })
     }
 
-    fn assignment_lines(&self, cx: &Cx<'_>, line: usize, direction: Direction) -> Vec<usize> {
+    fn assignment_lines<'b>(
+        &'b self,
+        cx: &'b Cx<'_>,
+        line: usize,
+        direction: Direction,
+    ) -> impl Iterator<Item = usize> + 'b {
         let assignments = self.assignments(cx);
-        relevant_lines(
-            cx,
-            line,
-            direction,
-            &assignments.interrupting_lines,
-            |line| assignments.lines.contains(&line),
-        )
+        let interrupting = &assignments.interrupting_lines;
+        relevant_lines(cx, line, direction, interrupting, |line| {
+            assignments.by_line.contains_key(&line)
+        })
     }
 
     pub fn equals_alignment(
@@ -244,34 +248,30 @@ impl AdjacentAlignment {
         operator: Range<'_>,
         direction: Direction,
     ) -> EqualsAlignment {
-        match self.assignment_lines(cx, operator.line(), direction).get(1) {
+        let mut lines = self.assignment_lines(cx, operator.line(), direction);
+        match lines.nth(1) {
             None => EqualsAlignment::Alone,
-            Some(&line) if is_equals_aligned(cx, operator, line) => EqualsAlignment::Aligned,
+            Some(line) if is_equals_aligned(cx, operator, line) => EqualsAlignment::Aligned,
             Some(_) => EqualsAlignment::Unaligned,
         }
     }
 
     pub fn assignment_group(&self, cx: &Cx<'_>, line: usize) -> Vec<Token> {
-        let mut lines = self.assignment_lines(cx, line, Direction::Preceding);
-        lines.extend(self.assignment_lines(cx, line, Direction::Subsequent));
-        let tokens = self.assignments(cx).tokens.iter();
-        tokens
-            .filter(|t| lines.contains(&cx.token_line(t)))
+        let by_line = &self.assignments(cx).by_line;
+        let lines = both_directions(|direction| self.assignment_lines(cx, line, direction));
+        lines
+            .iter()
+            .filter_map(|line| by_line.get(line))
             .copied()
             .collect()
     }
 
     pub fn code_group(&self, cx: &Cx<'_>, line: usize) -> Vec<usize> {
-        let mut lines: Vec<_> = [Direction::Preceding, Direction::Subsequent]
-            .into_iter()
-            .flat_map(|direction| {
-                relevant_lines(cx, line, direction, self.boundary_lines(cx), |line| {
-                    !self.comment_lines(cx).contains(&line)
-                })
+        let comments = self.comment_lines(cx);
+        both_directions(|direction| {
+            relevant_lines(cx, line, direction, self.boundary_lines(cx), |line| {
+                !comments.contains(&line)
             })
-            .collect();
-        lines.sort_unstable();
-        lines.dedup();
-        lines
+        })
     }
 }
