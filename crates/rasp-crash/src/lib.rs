@@ -1,7 +1,10 @@
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{
+    Arc, Mutex, MutexGuard, Once, OnceLock, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard,
+    Weak,
+};
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
@@ -20,6 +23,14 @@ pub struct Work {
     pub engine: &'static str,
     pub path: PathBuf,
     pub optional: bool,
+    pub since: Instant,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Suspect {
+    pub engine: String,
+    #[serde(with = "exact")]
+    pub path: PathBuf,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,6 +44,8 @@ pub struct Kept {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Earlier {
     pub crashes: Vec<Crash>,
+    pub suspects: Vec<Suspect>,
+    pub rounds: usize,
     pub kept: Vec<Kept>,
 }
 
@@ -106,6 +119,8 @@ mod exact {
 struct Known {
     crashes: Vec<Crash>,
     stopped: Vec<String>,
+    suspects: Vec<Suspect>,
+    rounds: usize,
     kept: BTreeMap<(String, PathBuf), String>,
 }
 
@@ -113,37 +128,84 @@ static KNOWN: OnceLock<Known> = OnceLock::new();
 static TOLD: Mutex<Vec<(String, PathBuf)>> = Mutex::new(Vec::new());
 static KEPT: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
 
+type Slot = Arc<Mutex<Vec<Work>>>;
+
+static SLOTS: Mutex<Vec<Weak<Mutex<Vec<Work>>>>> = Mutex::new(Vec::new());
+static FIRST: Once = Once::new();
+static BEFORE_FIRST: OnceLock<fn()> = OnceLock::new();
+static SOLO: RwLock<()> = RwLock::new(());
+
 thread_local! {
-    static WORK: RefCell<Vec<Work>> = const { RefCell::new(Vec::new()) };
+    static WORK: Slot = {
+        let slot = Slot::default();
+        let mut slots = lock(&SLOTS);
+        slots.retain(|slot| slot.strong_count() > 0);
+        slots.push(Arc::downgrade(&slot));
+        slot
+    };
+}
+
+#[derive(Debug)]
+#[expect(dead_code, reason = "the locks are only held")]
+enum Turn {
+    Free,
+    Shared(RwLockReadGuard<'static, ()>),
+    Alone(RwLockWriteGuard<'static, ()>),
 }
 
 #[derive(Debug)]
 #[must_use = "the file is only named while this is alive"]
-pub struct Working(());
+pub struct Working(#[expect(dead_code, reason = "the turn ends with the work")] Turn);
 
 impl Drop for Working {
     fn drop(&mut self) {
-        _ = WORK.try_with(|work| {
-            if let Ok(mut work) = work.try_borrow_mut() {
-                drop(work.pop());
-            }
-        });
+        _ = WORK.try_with(|work| drop(lock(work).pop()));
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub fn before_first(run: fn()) {
+    _ = BEFORE_FIRST.set(run);
+}
+
+fn turn(engine: &str, path: &Path) -> Turn {
+    let Some(known) = KNOWN.get().filter(|known| !known.suspects.is_empty()) else {
+        return Turn::Free;
+    };
+    if current().is_some() {
+        Turn::Free
+    } else if known
+        .suspects
+        .iter()
+        .any(|suspect| suspect.engine == engine && suspect.path == path)
+    {
+        Turn::Alone(SOLO.write().unwrap_or_else(PoisonError::into_inner))
+    } else {
+        Turn::Shared(SOLO.read().unwrap_or_else(PoisonError::into_inner))
     }
 }
 
 fn start(engine: &'static str, path: &Path, optional: bool) -> Working {
-    _ = WORK.try_with(|work| {
-        if let Ok(mut work) = work.try_borrow_mut() {
-            work.push(Work {
-                engine,
-                path: path.to_path_buf(),
-                optional,
-            });
+    FIRST.call_once(|| {
+        if let Some(run) = BEFORE_FIRST.get() {
+            run();
         }
+    });
+    let turn = turn(engine, path);
+    _ = WORK.try_with(|work| {
+        lock(work).push(Work {
+            engine,
+            path: path.to_path_buf(),
+            optional,
+            since: Instant::now(),
+        });
     });
     #[cfg(debug_assertions)]
     planned::crash(engine, path);
-    Working(())
+    Working(turn)
 }
 
 pub fn working(engine: &'static str, path: &Path) -> Option<Working> {
@@ -158,9 +220,28 @@ pub fn reading(engine: &'static str, path: &Path) -> Working {
 
 #[must_use]
 pub fn current() -> Option<Work> {
-    WORK.try_with(|work| work.try_borrow().ok()?.last().cloned())
+    WORK.try_with(|work| lock(work).last().cloned())
         .ok()
         .flatten()
+}
+
+#[must_use]
+pub fn open() -> Vec<Work> {
+    let slots: Vec<Slot> = lock(&SLOTS).iter().filter_map(Weak::upgrade).collect();
+    slots
+        .iter()
+        .filter_map(|slot| lock(slot).last().cloned())
+        .collect()
+}
+
+#[must_use]
+pub fn rounds() -> usize {
+    KNOWN.get().map_or(0, |known| known.rounds)
+}
+
+#[must_use]
+pub fn suspects() -> &'static [Suspect] {
+    KNOWN.get().map_or(&[], |known| &known.suspects)
 }
 
 pub fn recall(earlier: Earlier) {
@@ -177,6 +258,8 @@ pub fn recall(earlier: Earlier) {
         KNOWN.set(Known {
             crashes: earlier.crashes,
             stopped,
+            suspects: earlier.suspects,
+            rounds: earlier.rounds,
             kept: earlier
                 .kept
                 .into_iter()
@@ -214,14 +297,12 @@ pub fn left_out(engine: &str, path: &Path) -> Option<String> {
 }
 
 pub fn tell(engine: &str, path: &Path) {
-    TOLD.lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .push((engine.to_owned(), path.to_path_buf()));
+    lock(&TOLD).push((engine.to_owned(), path.to_path_buf()));
 }
 
 #[must_use]
 pub fn untold() -> Vec<&'static Crash> {
-    let told = TOLD.lock().unwrap_or_else(PoisonError::into_inner);
+    let told = lock(&TOLD);
     crashes()
         .iter()
         .filter(|crash| {
@@ -238,24 +319,20 @@ fn told_by(engine: &str) -> String {
 }
 
 pub fn keep_told() {
-    let told = TOLD.lock().unwrap_or_else(PoisonError::into_inner);
-    KEPT.lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .extend(told.iter().map(|(engine, path)| Kept {
-            what: told_by(engine),
-            path: path.clone(),
-            value: String::new(),
-        }));
+    let told = lock(&TOLD);
+    lock(&KEPT).extend(told.iter().map(|(engine, path)| Kept {
+        what: told_by(engine),
+        path: path.clone(),
+        value: String::new(),
+    }));
 }
 
 pub fn keep(what: &'static str, path: &Path, value: String) {
-    KEPT.lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .push(Kept {
-            what: what.to_owned(),
-            path: path.to_path_buf(),
-            value,
-        });
+    lock(&KEPT).push(Kept {
+        what: what.to_owned(),
+        path: path.to_path_buf(),
+        value,
+    });
 }
 
 #[must_use]
@@ -273,7 +350,7 @@ pub fn all_kept() -> Vec<Kept> {
         .get()
         .map(|known| known.kept.clone())
         .unwrap_or_default();
-    for kept in KEPT.lock().unwrap_or_else(PoisonError::into_inner).iter() {
+    for kept in lock(&KEPT).iter() {
         drop(all.insert((kept.what.clone(), kept.path.clone()), kept.value.clone()));
     }
     all.into_iter()
@@ -295,11 +372,36 @@ mod planned {
             .collect()
     });
 
+    fn deeper(level: u64) -> u64 {
+        let frame = std::hint::black_box([level; 32]);
+        if level == 0 {
+            0
+        } else {
+            deeper(level + 1) + frame[7]
+        }
+    }
+
     pub(crate) fn crash(engine: &str, path: &Path) {
         let planned = PLAN.iter().any(|(wanted, end)| {
             wanted == engine && path.to_string_lossy().ends_with(end.as_str())
         });
-        assert!(!planned, "a planned crash\nwith a second line");
+        if !planned {
+            return;
+        }
+        match std::env::var("RASP_CRASH_HOW").as_deref() {
+            Ok("overflow") => _ = std::hint::black_box(deeper(1)),
+            Ok("abort") => std::process::abort(),
+            Ok("loop") => loop {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            },
+            Ok("memory") => {
+                let mut kept: Vec<Vec<u8>> = Vec::new();
+                loop {
+                    kept.push(vec![1; 16 << 20]);
+                }
+            }
+            _ => panic!("a planned crash\nwith a second line"),
+        }
     }
 }
 
@@ -354,6 +456,7 @@ mod tests {
                 path: "old".into(),
                 value: "2".to_owned(),
             }],
+            ..Earlier::default()
         });
         assert_eq!(
             left_out("sqruff", Path::new("a.sql")).unwrap(),
