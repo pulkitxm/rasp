@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use super::config::StaticConfig;
 use super::detail::Detail;
-use super::edit::Edit;
+use super::edit::{Edit, newline};
 use super::image_size::{ImageSize, image_size};
 use super::measured::names_icons;
 use super::origin::Folder;
@@ -12,6 +12,7 @@ use super::plan::{Fix, Plan, Planned, State, Work};
 use super::recompress::recompress;
 use super::remedies::Kind;
 use super::site::Site;
+use super::sources::generated;
 use super::static_audit::{human_bytes, is_html, site_files};
 use crate::diagnostic::LineIndex;
 use crate::hooks::git;
@@ -42,7 +43,49 @@ fn stem(url: &str) -> String {
     stem.to_ascii_lowercase()
 }
 
+fn without_comments(css: &str) -> String {
+    let mut out = String::with_capacity(css.len());
+    let mut rest = css;
+    while let Some(open) = rest.find("/*") {
+        let (before, comment) = rest.split_at(open);
+        let length = comment.find("*/").map_or(comment.len(), |end| end + 2);
+        let (comment, after) = comment.split_at(length);
+        out.push_str(before);
+        out.extend(std::iter::repeat_n(' ', comment.len()));
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+fn draws_icons(css: &str) -> bool {
+    css.split("content:").skip(1).any(|rest| {
+        rest.trim_start()
+            .strip_prefix(['"', '\''])
+            .and_then(|rest| rest.strip_prefix('\\'))
+            .and_then(|rest| rest.get(..4))
+            .is_some_and(|code| {
+                code.starts_with(['e', 'E', 'f', 'F'])
+                    && code.chars().all(|c| c.is_ascii_hexdigit())
+            })
+    })
+}
+
+fn slow_faces(css: &str) -> Vec<Face> {
+    let found = faces(css);
+    let named = found.iter().any(|face| names_icons(&face.family));
+    if generated(css) || (draws_icons(css) && !named) {
+        return Vec::new();
+    }
+    found
+        .into_iter()
+        .filter(|face| !face.shown && !names_icons(&face.family))
+        .collect()
+}
+
 fn faces(css: &str) -> Vec<Face> {
+    let css = without_comments(css);
+    let css = css.as_str();
     let lower = css.to_ascii_lowercase();
     let mut found = Vec::new();
     for (at, _) in lower.match_indices("@font-face") {
@@ -109,9 +152,9 @@ fn faces(css: &str) -> Vec<Face> {
 }
 
 impl Face {
-    fn swap(&self) -> Edit {
+    fn swap(&self, css: &str) -> Edit {
         let text = match &self.indent {
-            Some(indent) => format!("\n{indent}font-display: swap;"),
+            Some(indent) => format!("{}{indent}font-display: swap;", newline(css, self.open)),
             None if self.spaced => " font-display: swap;".to_owned(),
             None => "font-display:swap;".to_owned(),
         };
@@ -194,7 +237,7 @@ impl Assets<'_> {
                 line,
                 format!("add font-display: swap to {}", face.family),
             ),
-            work: Work::Text(path.to_path_buf(), vec![face.swap()]),
+            work: Work::Text(path.to_path_buf(), vec![face.swap(text)]),
             covers: BTreeSet::new(),
             group: false,
         }
@@ -210,7 +253,6 @@ impl Assets<'_> {
                 Some((path.clone(), text))
             })
             .collect();
-        let wants = |face: &Face| !face.shown && !names_icons(&face.family);
         match self.folder {
             Folder::Untracked => {}
             Folder::Itself(_) => {
@@ -218,17 +260,13 @@ impl Assets<'_> {
                     if !self.editable(path) {
                         continue;
                     }
-                    for face in faces(text).iter().filter(|face| wants(face)) {
+                    for face in &slow_faces(text) {
                         plan.fixes.push(self.swap(path, text, face));
                     }
                 }
             }
             Folder::Built => {
-                let built: Vec<Face> = used
-                    .iter()
-                    .flat_map(|(_, text)| faces(text))
-                    .filter(|face| wants(face))
-                    .collect();
+                let built: Vec<Face> = used.iter().flat_map(|(_, text)| slow_faces(text)).collect();
                 if built.is_empty() {
                     return;
                 }
@@ -237,7 +275,7 @@ impl Assets<'_> {
                     .into_iter()
                     .filter_map(|path| {
                         let text = std::fs::read_to_string(&path).ok()?;
-                        text.contains("@font-face").then_some((path, text))
+                        (text.contains("@font-face") && !generated(&text)).then_some((path, text))
                     })
                     .flat_map(|(path, text)| {
                         faces(&text)
@@ -457,7 +495,25 @@ const fn whole(value: f64) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Edit, faces};
+    use super::{Edit, faces, slow_faces};
+
+    #[test]
+    fn icon_fonts_comments_and_generated_files_are_left_out() {
+        let face = "@font-face{font-family:Acme;src:url(acme.woff2)}";
+        let count = |css: &str| slow_faces(css).len();
+        assert_eq!(count(face), 1, "text");
+        assert_eq!(count(&format!("/* {face} */")), 0, "comment");
+        assert_eq!(count(&format!("/* @generated */{face}")), 0, "generated");
+        assert_eq!(
+            count(&format!("{face} .star:before{{content:'\\e900'}}")),
+            0,
+            "icons"
+        );
+        let both = format!(
+            "{face}@font-face{{font-family:Icons;src:url(i.woff)}}.star:before{{content:\"\\f101\"}}"
+        );
+        assert_eq!(count(&both), 1, "the other font draws the icons");
+    }
 
     #[test]
     fn font_faces_and_where_the_line_goes() {
@@ -467,7 +523,7 @@ mod tests {
         assert_eq!(found[0].family, "Inter", "family");
         assert!(!found[0].shown && found[1].shown, "display");
         assert_eq!(
-            found[0].swap(),
+            found[0].swap(css),
             Edit {
                 span: 12..12,
                 text: "\n  font-display: swap;".to_owned()
@@ -479,7 +535,7 @@ mod tests {
             "a font inside the stylesheet"
         );
         let minified = faces("@font-face{font-family:X;src:url(x-a1b2c3.woff)}");
-        assert_eq!(minified[0].swap().text, "font-display:swap;", "minified");
+        assert_eq!(minified[0].swap("").text, "font-display:swap;", "minified");
         assert!(
             minified[0].same(&faces("@font-face { font-family: 'X'; src: url(./x.woff) }")[0]),
             "hashed"

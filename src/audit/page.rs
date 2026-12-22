@@ -65,6 +65,37 @@ impl Page {
                 .is_some_and(|start| start.eq_ignore_ascii_case("<!doctype"))
     }
 
+    pub(crate) fn leads_to(&self, tag: usize) -> bool {
+        let mut from = 0;
+        for (index, found) in self.tags.iter().enumerate().take(tag + 1) {
+            let gap = self.source.get(from..found.span.start).unwrap_or_default();
+            if !only_prologue(gap) || (index < tag && found.name != "html") {
+                return false;
+            }
+            from = found.span.end;
+        }
+        true
+    }
+
+    pub(crate) fn local(&self, site: &Path, path: &Path, reference: &str) -> Option<PathBuf> {
+        let base = self
+            .named("base")
+            .find_map(|base| base.attr("href"))
+            .map(str::trim);
+        let Some(base) = base.filter(|_| !reference.trim().starts_with("//")) else {
+            return local_target(site, path, reference);
+        };
+        if has_scheme(base) || base.starts_with("//") {
+            return None;
+        }
+        if has_scheme(reference) || reference.trim().starts_with('/') {
+            return local_target(site, path, reference);
+        }
+        let folder = base.rfind('/').and_then(|end| base.get(..=end));
+        let joined = format!("{}{}", folder.unwrap_or_default(), reference.trim());
+        local_target(site, path, &joined)
+    }
+
     pub(crate) fn elements(&self) -> impl Iterator<Item = ElementRef<'_>> {
         self.document
             .root_element()
@@ -109,6 +140,21 @@ impl Page {
     pub(crate) fn styled(mut self, styles: Styles) -> Self {
         self.styles = styles;
         self
+    }
+}
+
+fn only_prologue(gap: &str) -> bool {
+    let mut rest = gap;
+    loop {
+        rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+        let close = if rest.starts_with("<!--") {
+            "-->"
+        } else if rest.starts_with("<!") || rest.starts_with("<?") {
+            ">"
+        } else {
+            return rest.is_empty();
+        };
+        rest = rest.split_once(close).map_or("", |(_, rest)| rest);
     }
 }
 
@@ -171,12 +217,16 @@ pub(crate) fn at_path<'a>(document: &'a Html, path: &str) -> Option<ElementRef<'
     ElementRef::wrap(node)
 }
 
-pub(crate) fn local_target(site: &Path, page: &Path, reference: &str) -> Option<PathBuf> {
-    let reference = reference.trim();
-    let scheme = reference
+fn has_scheme(reference: &str) -> bool {
+    reference
+        .trim()
         .split_once(':')
-        .is_some_and(|(scheme, _)| !scheme.is_empty() && !scheme.contains(['/', '?', '#', '.']));
-    if scheme || reference.starts_with("//") {
+        .is_some_and(|(scheme, _)| !scheme.is_empty() && !scheme.contains(['/', '?', '#', '.']))
+}
+
+fn local_target(site: &Path, page: &Path, reference: &str) -> Option<PathBuf> {
+    let reference = reference.trim();
+    if has_scheme(reference) || reference.starts_with("//") {
         return None;
     }
     let clean = reference.split(['?', '#']).next().unwrap_or_default();
@@ -264,15 +314,17 @@ impl Sheets {
         for element in page.elements() {
             let value = element.value();
             match value.name() {
-                "style" => {
+                "style" if value.attr("media") != Some("print") => {
+                    complete &= for_every_screen(value.attr("media"));
                     let css: String = element.text().collect();
                     let sheet = Arc::new(Sheet::parse(&css));
                     complete &= self.follow(site, path, sheet, 0, &mut found);
                 }
-                "link" if is_stylesheet(&element) && value.attr("media") != Some("print") => {
+                "link" if loads_styles(&element) => {
+                    complete &= for_every_screen(value.attr("media"));
                     let sheet = value
                         .attr("href")
-                        .and_then(|href| local_target(site, path, href))
+                        .and_then(|href| page.local(site, path, href))
                         .and_then(|file| self.load(&file).map(|sheet| (file, sheet)));
                     complete &= match sheet {
                         Some((file, sheet)) => self.follow(site, &file, sheet, 0, &mut found),
@@ -284,6 +336,21 @@ impl Sheets {
         }
         Styles::new(found, complete)
     }
+}
+
+fn for_every_screen(media: Option<&str>) -> bool {
+    media.is_none_or(|media| {
+        matches!(
+            media.trim().to_ascii_lowercase().as_str(),
+            "" | "all" | "screen" | "print"
+        )
+    })
+}
+
+fn loads_styles(link: &ElementRef<'_>) -> bool {
+    let swapped = link.attr("onload").is_some();
+    let preloaded = link.attr("as") == Some("style") && swapped;
+    preloaded || (is_stylesheet(link) && (link.attr("media") != Some("print") || swapped))
 }
 
 pub(crate) fn is_stylesheet(link: &ElementRef<'_>) -> bool {

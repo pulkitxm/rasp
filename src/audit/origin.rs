@@ -6,6 +6,7 @@ use regex::Regex;
 use scraper::ElementRef;
 
 use super::page::Page;
+use super::remedies::Kind;
 use super::sources::squeeze;
 use crate::hooks::git;
 
@@ -330,7 +331,7 @@ fn configured(root: &Path, folder: Option<&Path>, known: &[(&str, &str)]) -> BTr
 
 #[derive(Debug, Default)]
 pub(crate) struct Facts {
-    language: Option<String>,
+    language: Option<(String, Kind)>,
     pub(crate) origin: Option<String>,
 }
 
@@ -345,12 +346,41 @@ fn meta<'a>(page: &'a Page, name: &str) -> Option<&'a str> {
         .and_then(|meta: ElementRef<'a>| meta.attr("content"))
 }
 
-fn own_language(page: &Page) -> Option<String> {
+fn base_of(language: &str) -> String {
+    language
+        .split('-')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+}
+
+fn agreed(languages: &[String]) -> Option<String> {
+    let first = languages.first()?;
+    languages
+        .iter()
+        .all(|other| base_of(other) == base_of(first))
+        .then(|| first.clone())
+}
+
+fn lang_of(page: &Page, name: &str) -> Option<String> {
+    page.named(name)
+        .find_map(|element| element.attr("lang"))
+        .map(|lang| lang.trim().to_owned())
+        .filter(|lang| is_language(lang))
+}
+
+fn own_languages(page: &Page) -> Vec<String> {
     ["content-language", "language", "og:locale"]
         .into_iter()
         .filter_map(|name| meta(page, name))
         .map(|value| value.trim().replace('_', "-"))
-        .find(|value| is_language(value))
+        .filter(|value| is_language(value))
+        .chain(
+            ["body", "main"]
+                .into_iter()
+                .filter_map(|name| lang_of(page, name)),
+        )
+        .collect()
 }
 
 fn https_origin(url: &str) -> Option<String> {
@@ -376,27 +406,26 @@ fn only(found: &BTreeSet<String>) -> Option<String> {
 
 impl Facts {
     pub(crate) fn gather(root: &Path, folder: Option<&Path>, pages: &[&Page]) -> Self {
-        let mut stated: BTreeMap<String, usize> = BTreeMap::new();
-        for language in pages.iter().filter_map(|page| {
-            page.named("html")
-                .next()
-                .and_then(|html| html.attr("lang"))
-                .map(str::trim)
-                .filter(|lang| is_language(lang))
-        }) {
-            *stated.entry(language.to_owned()).or_default() += 1;
-        }
-        let config = configured(root, folder, &LANGUAGE_CONFIGS)
+        let config: Vec<String> = configured(root, folder, &LANGUAGE_CONFIGS)
             .into_iter()
             .filter(|language| is_language(language))
-            .collect::<BTreeSet<_>>();
-        let used: BTreeSet<String> = stated.keys().cloned().collect();
-        let language = match (only(&config), only(&used)) {
-            (Some(config), None) if used.is_empty() => Some(config),
-            (Some(config), Some(used)) if config == used => Some(config),
-            (None, Some(used)) if config.is_empty() => Some(used),
-            _ => None,
-        };
+            .collect();
+        let used: Vec<String> = pages
+            .iter()
+            .filter_map(|page| lang_of(page, "html").or_else(|| agreed(&own_languages(page))))
+            .collect();
+        let every: Vec<String> = config.iter().chain(&used).cloned().collect();
+        let language = agreed(&every).and_then(|_| {
+            if let Some(config) = config.first() {
+                return Some((config.clone(), Kind::Safe));
+            }
+            let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+            for language in &used {
+                *counts.entry(language).or_default() += 1;
+            }
+            let (most, _) = counts.into_iter().max_by_key(|(_, count)| *count)?;
+            (used.len() * 2 > pages.len()).then(|| (most.to_owned(), Kind::Unsafe))
+        });
         let mut origins = configured(root, folder, &ORIGIN_CONFIGS)
             .iter()
             .filter_map(|url| https_origin(url))
@@ -408,15 +437,23 @@ impl Facts {
         }
     }
 
-    pub(crate) fn language_of(&self, page: &Page) -> Option<String> {
-        own_language(page).or_else(|| {
-            let language = self.language.clone()?;
-            let base = language.split('-').next()?.to_ascii_lowercase();
-            let elsewhere = page.display.split('/').any(|part| {
-                is_language_folder(part) && !part.to_ascii_lowercase().starts_with(&base)
-            });
-            (!elsewhere).then_some(language)
-        })
+    pub(crate) fn language_of(&self, page: &Page) -> Option<(String, Kind)> {
+        let own = own_languages(page);
+        if !own.is_empty() {
+            return agreed(&own).map(|language| (language, Kind::Safe));
+        }
+        let (language, kind) = self.language.clone()?;
+        let base = base_of(&language);
+        let elsewhere = page
+            .display
+            .split(['/', '.'])
+            .flat_map(|part| [Some(part), part.rsplit_once(['-', '_']).map(|(_, end)| end)])
+            .flatten()
+            .any(|part| is_language_folder(part) && base_of(&part.replace('_', "-")) != base);
+        let translated = page
+            .named("link")
+            .any(|link| link.attr("hreflang").is_some());
+        (!elsewhere && !translated).then_some((language, kind))
     }
 }
 
@@ -433,7 +470,7 @@ fn is_language_folder(part: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Facts, Page, build_command, generator, names_folder, written_elsewhere};
+    use super::{Facts, Kind, Page, build_command, generator, names_folder, written_elsewhere};
 
     fn page(display: &str, html: &str) -> Page {
         Page::parse(display, html.to_owned())
@@ -448,8 +485,8 @@ mod tests {
         assert_eq!(language(&[], &bare), None, "nobody says it");
         let english = page("b.html", "<html lang=en-GB></html>");
         assert_eq!(
-            language(&[&english], &bare).as_deref(),
-            Some("en-GB"),
+            language(&[&english], &bare),
+            Some(("en-GB".to_owned(), Kind::Unsafe)),
             "the other pages say it"
         );
         let german = page("de/index.html", "<html></html>");
@@ -465,12 +502,16 @@ mod tests {
             "<html><meta property=og:locale content=pt_BR></html>",
         );
         assert_eq!(
-            language(&mixed.each_ref(), &own).as_deref(),
-            Some("pt-BR"),
+            language(&mixed.each_ref(), &own),
+            Some(("pt-BR".to_owned(), Kind::Safe)),
             "itself"
         );
         std::fs::write(dir.path().join("mkdocs.yml"), "theme:\n  language: nl\n").unwrap();
-        assert_eq!(language(&[], &bare).as_deref(), Some("nl"), "config");
+        assert_eq!(
+            language(&[], &bare),
+            Some(("nl".to_owned(), Kind::Safe)),
+            "config"
+        );
         let english = page("b.html", "<html lang=en></html>");
         assert_eq!(language(&[&english], &bare), None, "config disagrees");
     }

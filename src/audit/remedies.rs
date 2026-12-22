@@ -18,6 +18,39 @@ pub(crate) enum Kind {
     Unsafe,
 }
 
+const WIDTHS: [&str; 6] = [
+    "width",
+    "max-width",
+    "min-width",
+    "inline-size",
+    "max-inline-size",
+    "min-inline-size",
+];
+
+const HEIGHTS: [&str; 6] = [
+    "height",
+    "max-height",
+    "min-height",
+    "block-size",
+    "max-block-size",
+    "min-block-size",
+];
+
+const PLAIN_ROLES: [&str; 12] = [
+    "article",
+    "banner",
+    "button",
+    "checkbox",
+    "complementary",
+    "contentinfo",
+    "heading",
+    "link",
+    "main",
+    "navigation",
+    "radio",
+    "textbox",
+];
+
 const VIEWPORT: &str = "width=device-width, initial-scale=1";
 
 pub(crate) const FIXES: [(&str, Kind, &str); 21] = [
@@ -250,8 +283,7 @@ impl<'a> Doctor<'a> {
         let page = &self.entry.page;
         let html = page.document.root_element();
         if !has_doctype(&page.source) && page.named("frameset").next().is_none() {
-            let first = page.tags.first().is_some_and(|tag| tag.name == "html");
-            if first {
+            if Page::tag_index(&html).is_some_and(|tag| tag == 0 && page.leads_to(tag)) {
                 _ = self.step(
                     "doctype",
                     &html,
@@ -260,7 +292,7 @@ impl<'a> Doctor<'a> {
                     "add <!doctype html>".to_owned(),
                 );
             } else {
-                self.leave("doctype", &html, "the page does not start with <html>");
+                self.leave("doctype", &html, "something comes before <html>");
             }
         }
         if blank(attr(&html, "lang")) {
@@ -272,9 +304,9 @@ impl<'a> Doctor<'a> {
         let page = &self.entry.page;
         let stated = attr(html, "xml:lang")
             .filter(|lang| !lang.trim().is_empty())
-            .map(str::to_owned)
+            .map(|lang| (lang.to_owned(), Kind::Safe))
             .or_else(|| self.site.facts.language_of(page));
-        let Some(language) = stated else {
+        let Some((language, kind)) = stated else {
             self.leave(
                 "html-lang",
                 html,
@@ -282,8 +314,20 @@ impl<'a> Doctor<'a> {
             );
             return;
         };
-        let shows = page.named("q").next().is_some()
+        let inline = |text: &str| {
+            page.elements()
+                .filter_map(|element| attr(&element, "style"))
+                .any(|style| style.contains(text))
+        };
+        let shows = kind == Kind::Unsafe
+            || page.named("q").next().is_some()
             || page.styles.mentions("hyphens")
+            || inline("hyphens")
+            || page.styles.mentions("open-quote")
+            || (["az", "el", "lt", "nl", "tr"]
+                .iter()
+                .any(|cased| language.starts_with(cased))
+                && (page.styles.mentions("text-transform") || inline("text-transform")))
             || page.styles.mentions(":lang(")
             || self.entry.selected_by("lang")
             || ["zh", "ja", "ko"]
@@ -311,8 +355,17 @@ impl<'a> Doctor<'a> {
                 || attr(meta, "http-equiv")
                     .is_some_and(|name| name.eq_ignore_ascii_case("content-type"))
         });
+        let opens = Page::tag_index(&place).is_none_or(|tag| page.leads_to(tag));
         if charset.is_none() && !page.source.starts_with('\u{feff}') {
-            if page.source.contains('\u{fffd}') {
+            if !opens {
+                self.leave("charset", &place, "something comes before <head>");
+            } else if self.entry.has_other_encoding() {
+                self.leave(
+                    "charset",
+                    &place,
+                    "a script or stylesheet of the page is not valid UTF-8",
+                );
+            } else if page.source.contains('\u{fffd}') {
                 self.leave("charset", &place, "the file is not valid UTF-8");
             } else {
                 _ = self.step(
@@ -330,6 +383,10 @@ impl<'a> Doctor<'a> {
         let Some(meta) = viewport else {
             let tag = format!("<meta name=\"viewport\" content=\"{VIEWPORT}\">");
             let after = charset.filter(|meta| Page::tag_index(meta).is_some());
+            if after.is_none() && !opens {
+                self.leave("meta-viewport", &place, "something comes before <head>");
+                return;
+            }
             let change = if after.is_some() {
                 Change::After(tag)
             } else {
@@ -455,8 +512,9 @@ impl<'a> Doctor<'a> {
             return Err("the CSS resets or zooms this image".to_owned());
         }
         let (width_attr, height_attr) = (attr(image, "width"), attr(image, "height"));
-        let widths = set(&["width", "max-width", "min-width", "inline-size"]);
-        let heights = set(&["height", "max-height", "min-height", "block-size"]);
+        self.odd_box(image)?;
+        let widths = set(&WIDTHS);
+        let heights = set(&HEIGHTS);
         let width_fixed = styles.always_sets(image, "width");
         let height_fixed = styles.always_sets(image, "height");
         if !width_fixed && blank(width_attr) && heights {
@@ -468,7 +526,7 @@ impl<'a> Doctor<'a> {
         if !height_fixed && blank(height_attr) && widths {
             return Err("the CSS limits its width without height: auto, so a height attribute would stretch it; add height: auto".to_owned());
         }
-        if in_flexible_box(self.entry, image) && !(width_fixed && height_fixed) {
+        if may_stretch(self.entry, image) && !(width_fixed && height_fixed) {
             return Err(
                 "it is a flex or grid item, where the attributes can change how it stretches"
                     .to_owned(),
@@ -478,17 +536,45 @@ impl<'a> Doctor<'a> {
         let (width, height) = filled(natural, width_attr, height_attr)?;
         let risky = self.entry.scripts_select("width")
             || self.entry.scripts_select("height")
-            || styles.unclear(&[
-                "width",
-                "height",
-                "max-width",
-                "max-height",
-                "min-width",
-                "min-height",
-                "display",
-                "all",
-            ]);
+            || self
+                .entry
+                .scripts
+                .iter()
+                .any(|script| script.contains("stylesheet") || swaps_source(script, image))
+            || styles.unclear(&WIDTHS)
+            || styles.unclear(&HEIGHTS)
+            || styles.unclear(&["display", "all", "aspect-ratio", "box-sizing"]);
         Ok((width, height, risky))
+    }
+
+    fn odd_box(&self, image: &ElementRef<'_>) -> Result<(), String> {
+        let styles = &self.entry.page.styles;
+        let any = |property: &str, plain: &[&str]| {
+            styles
+                .values(image, property)
+                .iter()
+                .any(|value| !plain.contains(&value.as_str()))
+        };
+        if any("aspect-ratio", &["auto", "initial", "unset"]) {
+            return Err("the CSS gives it another shape".to_owned());
+        }
+        if any("image-orientation", &["from-image", "initial", "unset"]) {
+            return Err("the CSS ignores how the photo was turned".to_owned());
+        }
+        let empty = |value: &String| {
+            value
+                .split_whitespace()
+                .next()
+                .is_some_and(|first| matches!(first, "0" | "0px" | "none"))
+        };
+        let framed = ["padding", "border"]
+            .iter()
+            .flat_map(|property| styles.values(image, property))
+            .any(|value| !empty(&value));
+        if framed && any("box-sizing", &["content-box", "initial", "unset"]) {
+            return Err("its padding or border counts into its size".to_owned());
+        }
+        Ok(())
     }
 
     fn same_shape(&self, image: &ElementRef<'_>, natural: ImageSize) -> Result<(), String> {
@@ -578,9 +664,7 @@ impl<'a> Doctor<'a> {
                         format!("{role} does not exist and no ARIA role is close to it"),
                     ),
                 }
-            } else if !matches!(role, "none" | "presentation")
-                && aria::implied_role(&element) == Some(role)
-            {
+            } else if PLAIN_ROLES.contains(&role) && aria::implied_role(&element) == Some(role) {
                 let step = self.step(
                     "redundant-role",
                     &element,
@@ -600,7 +684,11 @@ impl<'a> Doctor<'a> {
         let mut seen: BTreeMap<&str, Vec<ElementRef<'a>>> = BTreeMap::new();
         for element in self.entry.page.elements() {
             if let Some(id) = attr(&element, "id").filter(|id| !id.trim().is_empty()) {
-                seen.entry(id).or_default().push(element);
+                let same = seen.entry(id).or_default();
+                let tag = Page::tag_index(&element);
+                if tag.is_none() || same.iter().all(|other| Page::tag_index(other) != tag) {
+                    same.push(element);
+                }
             }
         }
         seen.retain(|_, elements| elements.len() > 1);
@@ -624,17 +712,30 @@ impl<'a> Doctor<'a> {
                 .flat_map(|other| other.page.named("a"))
                 .filter_map(|link| attr(&link, "href")?.split_once('#').map(|(_, id)| id)),
         );
+        let read =
+            page.styles.react_to("id") || self.entry.scripts.iter().any(|text| says(text, "id"));
         for (id, elements) in seen {
+            let odd = id.starts_with(|c: char| c.is_ascii_digit())
+                || id.contains(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '-')));
+            let parts: Vec<&str> = id
+                .match_indices(['-', '_'])
+                .filter_map(|(at, _)| id.get(..=at))
+                .collect();
             let stem = id.trim_end_matches(|c: char| c.is_ascii_digit());
-            let used =
-                words.contains(id)
-                    || page.styles.mentions(&format!("#{id}"))
-                    || page.styles.mentions(&format!("\"{id}\""))
-                    || self.entry.scripts.iter().any(|text| {
-                        says(text, id) || (stem.len() < id.len() && builds(text, stem))
-                    });
+            let used = words.contains(id)
+                || page.styles.mentions(&format!("#{id}"))
+                || page.styles.mentions(&format!("\"{id}\""))
+                || self.entry.scripts.iter().any(|text| {
+                    says(text, id)
+                        || (stem.len() < id.len() && builds(text, stem))
+                        || parts.iter().any(|part| builds(text, part))
+                });
             let reason = if used {
                 Some(format!("a link, script, style or label refers to #{id}"))
+            } else if read || (odd && page.styles.mentions("\\")) {
+                Some(format!(
+                    "the scripts or styles work with ids, perhaps with #{id}"
+                ))
             } else if self.entry.unread_scripts || !page.styles.complete {
                 Some(format!(
                     "a script or stylesheet from another site may refer to #{id}"
@@ -661,10 +762,14 @@ impl<'a> Doctor<'a> {
     fn buttons(&mut self) {
         let watched = self.entry.selected_by("type");
         for button in self.entry.page.named("button") {
-            let in_form = button
-                .ancestors()
-                .filter_map(ElementRef::wrap)
-                .any(|parent| parent.value().name() == "form");
+            let in_form =
+                button
+                    .ancestors()
+                    .filter_map(ElementRef::wrap)
+                    .any(|parent| parent.value().name() == "form")
+                    || self.entry.page.tag(&button).is_some_and(|tag| {
+                        after_open_form(&self.entry.page.source, tag.span.start)
+                    });
             let special = [
                 "form",
                 "popovertarget",
@@ -712,6 +817,14 @@ impl<'a> Doctor<'a> {
                 if let Some(rest) =
                     rest.filter(|rest| rest.is_empty() || rest.starts_with(['/', '?', '#']))
                 {
+                    let watched = ["=\"http:", "='http:", "=http:"]
+                        .iter()
+                        .any(|value| self.entry.page.styles.mentions(value))
+                        || self.entry.scripts.iter().any(|text| {
+                            super::styles::selects_attribute(text, attribute)
+                                && text.contains("http:")
+                                || text.contains(&format!("http://{host}"))
+                        });
                     let step = self.step(
                         "https-link",
                         &element,
@@ -719,7 +832,10 @@ impl<'a> Doctor<'a> {
                         Change::Set(attribute, format!("https://{host}{rest}")),
                         format!("use https in {attribute}"),
                     );
-                    Self::unsafe_when(step, matches!(name, "script" | "iframe" | "form" | "base"));
+                    Self::unsafe_when(
+                        step,
+                        watched || matches!(name, "script" | "iframe" | "form" | "base"),
+                    );
                 }
             }
         }
@@ -867,18 +983,51 @@ fn loaded_by_script(image: &ElementRef<'_>) -> bool {
     }) || image.value().classes().any(|class| class.contains("lazy"))
 }
 
-fn in_flexible_box(entry: &SitePage, image: &ElementRef<'_>) -> bool {
-    image
-        .parent()
-        .and_then(ElementRef::wrap)
-        .is_some_and(|parent| {
-            entry
-                .page
-                .styles
-                .values(&parent, "display")
+fn may_stretch(entry: &SitePage, image: &ElementRef<'_>) -> bool {
+    for parent in image.ancestors().filter_map(ElementRef::wrap) {
+        let displays = entry.page.styles.values(&parent, "display");
+        if displays.iter().any(|value| {
+            ["flex", "grid", "var("]
                 .iter()
-                .any(|value| value.contains("flex") || value.contains("grid"))
-        })
+                .any(|part| value.contains(part))
+        }) {
+            return true;
+        }
+        if !displays.iter().any(|value| value == "contents") {
+            return false;
+        }
+    }
+    false
+}
+
+fn swaps_source(script: &str, image: &ElementRef<'_>) -> bool {
+    let assigns = script.contains("(\"src\"")
+        || script.contains("('src'")
+        || script.split(".src").skip(1).any(|rest| {
+            let rest = rest.trim_start();
+            rest.starts_with('=') && !rest.starts_with("==")
+        });
+    assigns
+        && (says(script, "img")
+            || script.contains(".images")
+            || std::iter::once(*image)
+                .chain(image.ancestors().filter_map(ElementRef::wrap))
+                .any(|element| {
+                    let value = element.value();
+                    value
+                        .id()
+                        .into_iter()
+                        .chain(value.classes())
+                        .any(|name| says(script, name))
+                }))
+}
+
+fn after_open_form(source: &str, at: usize) -> bool {
+    let before = source.get(..at).unwrap_or_default().to_ascii_lowercase();
+    match (before.rfind("<form"), before.rfind("</form")) {
+        (Some(open), Some(close)) => open > close,
+        (open, _) => open.is_some(),
+    }
 }
 
 pub(crate) fn candidates(srcset: &str) -> Vec<&str> {

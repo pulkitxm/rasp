@@ -295,7 +295,11 @@ pub(crate) fn deprecated_role(role: &str) -> bool {
 }
 
 fn closest(name: &str, known: impl Iterator<Item = &'static str>) -> Option<&'static str> {
-    let reach = if name.chars().count() > 8 { 2 } else { 1 };
+    let reach = match name.chars().count() {
+        0..5 => return None,
+        5..9 => 1,
+        _ => 2,
+    };
     let mut best = None;
     let mut nearest = reach + 1;
     for candidate in known {
@@ -307,7 +311,7 @@ fn closest(name: &str, known: impl Iterator<Item = &'static str>) -> Option<&'st
             best = None;
         }
     }
-    best
+    best.filter(|right| !right.starts_with(name) && !name.starts_with(right))
 }
 
 pub(crate) fn closest_attribute(name: &str) -> Option<&'static str> {
@@ -755,12 +759,18 @@ mod tests {
         assert!(!known_role("widget"), "abstract role");
         for (given, expected) in [
             ("aria-labeledby", Some("aria-labelledby")),
-            ("aria-labell", Some("aria-label")),
+            ("aria-labxl", Some("aria-label")),
             ("aria-xyz", None),
         ] {
             assert_eq!(closest_attribute(given), expected, "{given}");
         }
-        for (given, expected) in [("buttonx", Some("button")), ("mainly", None), ("x", None)] {
+        for (given, expected) in [
+            ("butxon", Some("button")),
+            ("tabs", None),
+            ("slide", None),
+            ("mainly", None),
+            ("x", None),
+        ] {
             assert_eq!(closest_role(given), expected, "{given}");
         }
     }

@@ -130,7 +130,7 @@ impl Trial<'_> {
         if verdict.is_err() {
             write(self.originals)?;
         }
-        verdict.context("rasp put the files back because it could not measure the fixes")
+        verdict.context("rasp put the files back, because it could not write or measure the fixes")
     }
 
     fn judge(&self) -> Result<Verdict> {

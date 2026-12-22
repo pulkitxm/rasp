@@ -114,7 +114,11 @@ impl Finder<'_> {
                         None => text.dynamic = true,
                     }
                 }
-                JSXChild::Element(element) => self.text(element, text),
+                JSXChild::Element(element) => {
+                    text.dynamic |=
+                        !matches!(element.opening_element.name, JSXElementName::Identifier(_));
+                    self.text(element, text);
+                }
                 JSXChild::Fragment(fragment) => self.children(&fragment.children, text),
                 JSXChild::ExpressionContainer(container) => match &container.expression {
                     JSXExpression::EmptyExpression(_) => {}
@@ -158,6 +162,7 @@ impl<'a> Visit<'a> for Finder<'_> {
             name_end: name_end as usize,
             attrs: Vec::new(),
             open_ended: false,
+            conditional: false,
             text: Text::default(),
             parent: self.parents.last().copied(),
         };

@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -30,9 +30,17 @@ pub(crate) struct SourceFile {
     lines: LineIndex,
 }
 
+#[derive(Debug)]
+struct Unread {
+    display: String,
+    script: bool,
+    text: String,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Sources {
     pub(crate) files: Vec<SourceFile>,
+    unread: Vec<Unread>,
     by_name: HashMap<String, Vec<(usize, usize)>>,
 }
 
@@ -50,7 +58,7 @@ pub(crate) struct Wanted {
     pub(crate) text: String,
 }
 
-fn generated(text: &str) -> bool {
+pub(crate) fn generated(text: &str) -> bool {
     let head = text
         .chars()
         .take(600)
@@ -67,6 +75,23 @@ fn generated(text: &str) -> bool {
     ]
     .iter()
     .any(|mark| head.contains(mark))
+}
+
+fn about_the_project(rel: &str) -> bool {
+    let lower = rel.to_ascii_lowercase();
+    let name = lower.rsplit('/').next().unwrap_or_default();
+    let stem = name.split('.').next().unwrap_or_default();
+    matches!(
+        stem,
+        "readme"
+            | "changelog"
+            | "changes"
+            | "history"
+            | "contributing"
+            | "security"
+            | "license"
+            | "code_of_conduct"
+    )
 }
 
 fn only_for_tests(rel: &str) -> bool {
@@ -140,6 +165,7 @@ fn markdown_tags(text: &str, tags: &mut Vec<Tag>) -> BTreeSet<usize> {
             name_end: whole.start(),
             attrs,
             open_ended: true,
+            conditional: false,
             text: words,
             parent: None,
         });
@@ -197,7 +223,10 @@ impl SourceFile {
     fn read(root: &Path, path: &Path) -> Option<Self> {
         let display = super::display(path, root);
         let dialect = Dialect::detect(&display)?;
-        if only_for_tests(&display) || std::fs::metadata(path).ok()?.len() > SIZE_LIMIT {
+        if only_for_tests(&display)
+            || about_the_project(&display)
+            || std::fs::metadata(path).ok()?.len() > SIZE_LIMIT
+        {
             return None;
         }
         let text = String::from_utf8(std::fs::read(path).ok()?).ok()?;
@@ -223,8 +252,161 @@ fn stand_in(component: &str) -> Option<&'static str> {
     })
 }
 
+struct Projects {
+    root: PathBuf,
+    foreign: BTreeSet<PathBuf>,
+}
+
+impl Projects {
+    fn of(root: &Path, folder: Option<&Path>, paths: &[PathBuf]) -> Self {
+        let mut packages: BTreeMap<&Path, (String, BTreeSet<String>)> = BTreeMap::new();
+        let mut foreign: BTreeSet<PathBuf> = paths
+            .iter()
+            .flat_map(|path| {
+                path.ancestors()
+                    .skip(1)
+                    .take_while(|dir| dir.starts_with(root))
+            })
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .filter(|dir| *dir != root && dir.join(".git").exists())
+            .map(Path::to_path_buf)
+            .collect();
+        for path in paths {
+            if path.file_name().is_some_and(|name| name == "package.json")
+                && let Some(dir) = path.parent()
+            {
+                drop(packages.insert(dir, package(path)));
+            }
+        }
+        let own = |dir: &Path| folder.is_none_or(|folder| folder.starts_with(dir));
+        if !packages.keys().any(|dir| own(dir)) {
+            return Self {
+                root: root.to_path_buf(),
+                foreign,
+            };
+        }
+        let mut used: BTreeSet<&Path> = packages.keys().copied().filter(|dir| own(dir)).collect();
+        loop {
+            let wanted: BTreeSet<&String> = used
+                .iter()
+                .filter_map(|dir| packages.get(dir))
+                .flat_map(|(_, needs)| needs)
+                .collect();
+            let more: Vec<&Path> = packages
+                .iter()
+                .filter(|(dir, (name, _))| !used.contains(*dir) && wanted.contains(name))
+                .map(|(dir, _)| *dir)
+                .collect();
+            if more.is_empty() {
+                break;
+            }
+            used.extend(more);
+        }
+        foreign.extend(
+            packages
+                .keys()
+                .filter(|dir| !used.contains(*dir))
+                .map(|dir| dir.to_path_buf()),
+        );
+        Self {
+            root: root.to_path_buf(),
+            foreign,
+        }
+    }
+
+    fn has(&self, path: &Path) -> bool {
+        !path
+            .ancestors()
+            .skip(1)
+            .take_while(|dir| dir.starts_with(&self.root))
+            .any(|dir| self.foreign.contains(dir))
+    }
+}
+
+fn package(path: &Path) -> (String, BTreeSet<String>) {
+    let json: serde_json::Value = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default();
+    let name = json
+        .get("name")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let needs = ["dependencies", "devDependencies", "peerDependencies"]
+        .iter()
+        .filter_map(|key| json.get(key)?.as_object())
+        .flat_map(|needs| needs.keys().cloned())
+        .collect();
+    (name, needs)
+}
+
+fn is_other_template(path: &Path) -> bool {
+    path.extension().is_some_and(|extension| {
+        [
+            "adoc", "cshtml", "eex", "haml", "heex", "jade", "jsp", "leex", "marko", "org", "php",
+            "phtml", "pug", "razor", "rst", "slim", "tmpl", "tpl",
+        ]
+        .iter()
+        .any(|known| extension.eq_ignore_ascii_case(known))
+    })
+}
+
+impl Unread {
+    fn read(root: &Path, path: &Path) -> Option<Self> {
+        let display = super::display(path, root);
+        let script = Dialect::detect(&display) == Some(Dialect::Jsx);
+        if !(script || is_other_template(path))
+            || only_for_tests(&display)
+            || std::fs::metadata(path).ok()?.len() > SIZE_LIMIT
+        {
+            return None;
+        }
+        let text = String::from_utf8_lossy(&std::fs::read(path).ok()?).into_owned();
+        (!script || text.contains("</")).then_some(Self {
+            display,
+            script,
+            text,
+        })
+    }
+}
+
+fn speaks_of(text: &str, wanted: &Wanted) -> bool {
+    if !wanted.text.is_empty() {
+        return wanted
+            .text
+            .split_whitespace()
+            .take(12)
+            .all(|word| text.contains(word));
+    }
+    let file = |url: &str| {
+        url.split(['?', '#'])
+            .next()
+            .unwrap_or_default()
+            .trim_end_matches('/')
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let mut own = ["id", "src", "href"]
+        .iter()
+        .filter_map(|name| wanted.attr(name))
+        .map(file)
+        .filter(|value| !value.is_empty())
+        .peekable();
+    if own.peek().is_some() {
+        return own.any(|value| text.contains(&value));
+    }
+    wanted.attr("class").map_or_else(
+        || text.contains(&wanted.name),
+        |classes| classes.split_whitespace().all(|class| text.contains(class)),
+    )
+}
+
 impl Sources {
-    pub(crate) fn load(root: &Path, outside: &[PathBuf]) -> Self {
+    pub(crate) fn load(root: &Path, folder: Option<&Path>, outside: &[PathBuf]) -> Self {
         let mut paths: Vec<PathBuf> = crate::engine::walk(&[root.to_path_buf()], false)
             .into_iter()
             .filter(|entry| !entry.is_dir)
@@ -232,12 +414,25 @@ impl Sources {
             .filter(|path| !outside.iter().any(|dir| path.starts_with(dir)))
             .collect();
         paths.sort();
-        Self::of(
+        let projects = Projects::of(root, folder, &paths);
+        paths.retain(|path| projects.has(path));
+        let mut sources = Self::of(
             paths
                 .par_iter()
                 .filter_map(|path| SourceFile::read(root, path))
                 .collect(),
-        )
+        );
+        let known: BTreeSet<&Path> = sources
+            .files
+            .iter()
+            .map(|file| file.path.as_path())
+            .collect();
+        sources.unread = paths
+            .par_iter()
+            .filter(|path| !known.contains(path.as_path()))
+            .filter_map(|path| Unread::read(root, path))
+            .collect();
+        sources
     }
 
     pub(crate) fn of(files: Vec<SourceFile>) -> Self {
@@ -256,7 +451,11 @@ impl Sources {
                 }
             }
         }
-        Self { files, by_name }
+        Self {
+            files,
+            unread: Vec::new(),
+            by_name,
+        }
     }
 
     pub(crate) fn get(&self, file: usize, tag: usize) -> Option<(&SourceFile, &Tag)> {
@@ -291,20 +490,40 @@ impl Sources {
         if !matches!(written.name.as_str(), "html" | "head") {
             return true;
         }
-        let Some(head) = source.tags.iter().position(|tag| tag.name == "head") else {
-            return true;
+        let head = source.tags.iter().position(|tag| tag.name == "head");
+        let certain = |tag: &Tag| {
+            matches!(tag.name.as_str(), "meta" | "link")
+                && !tag.attrs.is_empty()
+                && tag.attrs.iter().all(|attr| attr.value != Value::Dynamic)
         };
-        source
-            .tags
-            .iter()
-            .filter(|tag| tag.parent == Some(head) && matches!(tag.name.as_str(), "meta" | "link"))
-            .filter(|tag| {
-                !tag.attrs.is_empty() && tag.attrs.iter().all(|attr| attr.value != Value::Dynamic)
-            })
-            .all(|tag| {
-                page.named(&tag.name)
-                    .any(|element| fits(tag, &Wanted::of(&element), &["content"]))
-            })
+        let mut must: BTreeSet<usize> = BTreeSet::new();
+        let mut by_name: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (index, tag) in source.tags.iter().enumerate() {
+            if head.is_some() && tag.parent == head && certain(tag) {
+                _ = must.insert(index);
+            }
+            by_name.entry(&tag.name).or_default().push(index);
+        }
+        let mut proven = false;
+        for element in page.elements() {
+            let Some(tags) = by_name.get(element.value().name()) else {
+                continue;
+            };
+            if must.is_empty() && proven {
+                return true;
+            }
+            let wanted = Wanted::of(&element);
+            for index in tags {
+                let Some(tag) = source.tags.get(*index) else {
+                    continue;
+                };
+                if must.contains(index) && fits(tag, &wanted, &["content"]) {
+                    _ = must.remove(index);
+                }
+                proven |= !proven && tells_apart(tag, &wanted);
+            }
+        }
+        proven && must.is_empty()
     }
 
     pub(crate) fn locate(
@@ -313,19 +532,87 @@ impl Sources {
         ignoring: &[&str],
         belongs: &dyn Fn(usize, usize) -> bool,
     ) -> Located {
-        let mut fits: Vec<(usize, usize)> = self
-            .all(&wanted.name)
-            .filter(|(_, _, tag)| fits(tag, wanted, ignoring))
-            .map(|(file, tag, _)| (file, tag))
-            .collect();
-        if fits.len() > 1 {
-            fits.retain(|(file, tag)| belongs(*file, *tag));
+        let mut certain: Vec<(usize, usize)> = Vec::new();
+        let mut possible: Vec<(usize, usize)> = Vec::new();
+        for (file, tag, found) in self.all(&wanted.name) {
+            match evidence(found, wanted, ignoring) {
+                Some(0) => possible.push((file, tag)),
+                Some(_) => certain.push((file, tag)),
+                None => {}
+            }
         }
-        match fits.as_slice() {
-            [(file, tag)] => Located::One(*file, *tag),
+        if matches!(wanted.name.as_str(), "html" | "head") {
+            let all = certain.clone();
+            certain.retain(|(file, tag)| belongs(*file, *tag));
+            if certain.is_empty() {
+                return Located::Nowhere(self.places(&all));
+            }
+        } else if !certain.is_empty() {
+            possible.extend(
+                self.all(&format!("~{}", wanted.name))
+                    .filter(|(_, _, found)| {
+                        evidence(found, wanted, ignoring).is_some_and(|evidence| evidence > 0)
+                    })
+                    .map(|(file, tag, _)| (file, tag)),
+            );
+        }
+        match certain.as_slice() {
+            [(file, tag)] => {
+                let mut others = self.places(&possible);
+                if !SINGLE.contains(&wanted.name.as_str()) {
+                    others.extend(self.speakers(wanted));
+                }
+                if others.is_empty() {
+                    return Located::One(*file, *tag);
+                }
+                others.extend(self.places(&certain));
+                others.sort();
+                others.dedup();
+                Located::Many(others)
+            }
             [] => Located::Nowhere(self.probably(wanted)),
-            _ => Located::Many(self.places(&fits)),
+            _ => Located::Many(self.places(&certain)),
         }
+    }
+
+    fn speakers(&self, wanted: &Wanted) -> Vec<Place> {
+        const SHOWN: usize = 4;
+        let open = format!("<{}", wanted.name);
+        let hidden_in_script = |file: &SourceFile| {
+            file.dialect == Dialect::Jsx
+                && file
+                    .text
+                    .split(&open)
+                    .skip(1)
+                    .filter(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '-'))
+                    .count()
+                    > file
+                        .tags
+                        .iter()
+                        .filter(|tag| tag.name == wanted.name)
+                        .count()
+        };
+        let scripts = self
+            .files
+            .iter()
+            .filter(|file| speaks_of(&file.text, wanted) && hidden_in_script(file))
+            .map(|file| (&file.display, &file.text));
+        self.unread
+            .iter()
+            .filter(|file| !file.script || file.text.contains(&open))
+            .filter(|file| speaks_of(&file.text, wanted))
+            .map(|file| (&file.display, &file.text))
+            .chain(scripts)
+            .take(SHOWN)
+            .map(|(display, text)| {
+                let word = wanted.text.split_whitespace().next();
+                let at = word.and_then(|word| text.find(word)).unwrap_or_default();
+                Place {
+                    file: display.clone(),
+                    line: LineIndex::new(text).line_of(at) + 1,
+                }
+            })
+            .collect()
     }
 
     fn probably(&self, wanted: &Wanted) -> Vec<Place> {
@@ -456,7 +743,7 @@ fn hashed(rest: &str) -> bool {
     })
 }
 
-fn same_value(name: &str, written: &str, built: &str) -> bool {
+pub(crate) fn same_value(name: &str, written: &str, built: &str) -> bool {
     match name {
         "class" => {
             let have: Vec<&str> = built.split_whitespace().collect();
@@ -485,7 +772,34 @@ fn same_value(name: &str, written: &str, built: &str) -> bool {
     }
 }
 
+fn tells_apart(tag: &Tag, wanted: &Wanted) -> bool {
+    let named = |name: &str| {
+        tag.attr("name")
+            .and_then(|attr| attr.value.text())
+            .is_some_and(|value| value.eq_ignore_ascii_case(name))
+    };
+    match tag.name.as_str() {
+        "html" | "head" | "body" => tag.attrs.iter().any(|attr| {
+            attr.name != "lang"
+                && !from_framework(&attr.name)
+                && attr.value.text().is_some_and(|written| {
+                    !written.is_empty()
+                        && wanted
+                            .attr(&attr.name)
+                            .is_some_and(|built| same_value(&attr.name, written, built))
+                })
+        }),
+        "meta" if tag.attr("charset").is_some() || named("viewport") => false,
+        "title" => !tag.text.fixed.is_empty() && fits(tag, wanted, &[]),
+        _ => fits(tag, wanted, &[]),
+    }
+}
+
 pub(crate) fn fits(tag: &Tag, wanted: &Wanted, ignoring: &[&str]) -> bool {
+    evidence(tag, wanted, ignoring).is_some_and(|evidence| evidence > 0)
+}
+
+fn evidence(tag: &Tag, wanted: &Wanted, ignoring: &[&str]) -> Option<usize> {
     let mut evidence = usize::from(SINGLE.contains(&tag.name.as_str()));
     for attr in &tag.attrs {
         if ignoring.contains(&attr.name.as_str()) || from_framework(&attr.name) {
@@ -493,10 +807,10 @@ pub(crate) fn fits(tag: &Tag, wanted: &Wanted, ignoring: &[&str]) -> bool {
         }
         match (&attr.value, wanted.attr(&attr.name)) {
             (Value::Dynamic, _) => {}
-            (Value::Empty | Value::Static(_), None) => return false,
+            (Value::Empty | Value::Static(_), None) => return None,
             (value, Some(built)) => {
                 if !same_value(&attr.name, value.text().unwrap_or_default(), built) {
-                    return false;
+                    return None;
                 }
                 evidence += 1;
             }
@@ -508,15 +822,15 @@ pub(crate) fn fits(tag: &Tag, wanted: &Wanted, ignoring: &[&str]) -> bool {
             && !(name == "class" && value.split_whitespace().all(scoped_class))
     });
     if unexplained && !tag.open_ended {
-        return false;
+        return None;
     }
     if !SINGLE.contains(&tag.name.as_str()) || tag.name == "title" {
         if !same_text(&tag.text, &wanted.text) {
-            return false;
+            return None;
         }
         evidence += usize::from(!tag.text.fixed.is_empty());
     }
-    evidence > 0
+    Some(evidence)
 }
 
 fn same_text(written: &Text, built: &str) -> bool {

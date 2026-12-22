@@ -211,7 +211,8 @@ const S = {
         <td>safe</td>
         <td>
           Adds <code>meta charset="utf-8"</code> when the file is valid UTF-8
-          and the page names no charset.
+          and the page names no charset. Skips a page that loads a script or
+          stylesheet in another encoding.
         </td>
       </tr>
       <tr>
@@ -228,8 +229,8 @@ const S = {
         <td>safe</td>
         <td>
           Sets <code>lang</code> on <code>html</code> when the project states
-          its language: in the page itself, in the config of the site generator,
-          or on every other page.
+          its language, in the page itself or in the config of the site
+          generator. It is unsafe when only the other pages say it.
         </td>
       </tr>
       <tr>
@@ -267,7 +268,10 @@ const S = {
           <code>aria-role</code>
         </td>
         <td>safe</td>
-        <td>Corrects a misspelled ARIA role.</td>
+        <td>
+          Corrects a misspelled ARIA role. A real word such as <code>tabs</code>{" "}
+          is only reported.
+        </td>
       </tr>
       <tr>
         <td>
@@ -276,7 +280,8 @@ const S = {
         <td>safe</td>
         <td>
           Removes a role that the element has anyway, such as{" "}
-          <code>role="navigation"</code> on <code>nav</code>.
+          <code>role="navigation"</code> on <code>nav</code>. Keeps the roles of
+          lists and tables, because CSS can take those away.
         </td>
       </tr>
       <tr>
@@ -286,7 +291,7 @@ const S = {
         <td>safe</td>
         <td>
           Removes a repeated <code>id</code> when no link, label, script or
-          style refers to it. The first one stays.
+          style can refer to it. The first one stays.
         </td>
       </tr>
       <tr>
@@ -414,6 +419,18 @@ const S = {
       is generated.
     </li>
     <li>
+      Never a tag that was changed after the build. rasp then asks you to build
+      again.
+    </li>
+    <li>
+      Never a README or changelog, a code sample, a git submodule, or a package
+      that the site does not depend on.
+    </li>
+    <li>
+      Never the <code>html</code> or <code>head</code> of a file that has
+      nothing else in common with the page.
+    </li>
+    <li>
       Never the audited folder when a source for it exists. rasp then prints the
       build command to run before the next audit.
     </li>
@@ -442,6 +459,11 @@ const S = {
     <li>
       It does not edit an attribute that the source computes, or a tag that
       makes elements which need different values, such as the image in a loop.
+    </li>
+    <li>
+      When a tag filled in by variables, or a file rasp cannot read as tags such
+      as Pug or PHP, may also make the element, it lists both places and changes
+      neither.
     </li>
     <li>
       Components such as <code>Image</code> or <code>Link</code> and images

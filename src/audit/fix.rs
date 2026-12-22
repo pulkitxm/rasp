@@ -169,7 +169,7 @@ fn diagnose(
     undone: &BTreeSet<&'static str>,
 ) -> Diagnosis {
     let sources = if known.folder == Folder::Built {
-        Sources::load(case.root, &known.outside)
+        Sources::load(case.root, case.folder, &known.outside)
     } else {
         Sources::default()
     };
@@ -202,6 +202,7 @@ fn diagnose(
         }
     }
     plan.check();
+    plan.leave_ignored(case.root);
     let problems = problems(&mut planner, &plan, found, &seen);
     Diagnosis {
         site,

@@ -7,7 +7,7 @@ use scraper::ElementRef;
 
 use super::checks;
 use super::config::{Bytes, StaticConfig};
-use super::page::{Page, Sheets, is_stylesheet, local_target, selector};
+use super::page::{Page, Sheets, is_stylesheet, selector};
 use crate::diagnostic::{Diagnostic, Severity};
 
 pub(crate) const RULES: [(&str, Severity, &str); 9] = [
@@ -548,7 +548,7 @@ fn audit_file(
     if is_html(path) {
         let page = load_page(site, path, display, sheets)?;
         let resolve = |reference: &str| {
-            local_target(site, path, reference)
+            page.local(site, path, reference)
                 .and_then(|target| std::fs::metadata(target).ok())
                 .map(|meta| meta.len())
         };

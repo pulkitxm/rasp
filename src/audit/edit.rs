@@ -58,10 +58,15 @@ fn gap(source: &str, tag: &Tag) -> String {
 }
 
 fn insert(source: &str, tag: &Tag, text: &str) -> Edit {
-    let at = tag.insert_at();
+    let at = tag.insert_at(source);
     let unquoted = tag
         .attrs
         .last()
+        .filter(|attr| {
+            source
+                .get(attr.span.clone())
+                .is_some_and(|text| !text.ends_with(['"', '\'', '}']))
+        })
         .is_some_and(|attr| source.get(attr.span.end..attr.span.end + 1) == Some("/"));
     let tail = if unquoted { " " } else { "" };
     Edit {
@@ -70,11 +75,21 @@ fn insert(source: &str, tag: &Tag, text: &str) -> Edit {
     }
 }
 
+fn written_again(source: &str, tag: &Tag, attr: &Attr) -> bool {
+    source
+        .get(attr.span.end..tag.span.end)
+        .is_some_and(|rest| rest.to_ascii_lowercase().contains(&attr.name))
+}
+
 fn removal(source: &str, attr: &Attr) -> Edit {
     let before = source.get(..attr.span.start).unwrap_or_default();
+    let glued = source
+        .get(attr.span.end..)
+        .and_then(|rest| rest.chars().next())
+        .is_some_and(|next| !next.is_whitespace() && !matches!(next, '/' | '>'));
     Edit {
         span: before.trim_end().len()..attr.span.end,
-        text: String::new(),
+        text: if glued { " " } else { "" }.to_owned(),
     }
 }
 
@@ -98,8 +113,13 @@ fn own_line(source: &str, at: usize) -> bool {
         && start > 0
 }
 
-fn newline(source: &str) -> &'static str {
-    if source.contains("\r\n") {
+pub(crate) fn newline(source: &str, at: usize) -> &'static str {
+    let (before, after) = source.split_at_checked(at).unwrap_or((source, ""));
+    let nearest = before.rfind('\n').map_or_else(
+        || after.split_once('\n').map(|(line, _)| line),
+        |end| before.get(..end),
+    );
+    if nearest.is_some_and(|line| line.ends_with('\r')) {
         "\r\n"
     } else {
         "\n"
@@ -123,7 +143,7 @@ fn first_child(source: &str, parent: &Tag, text: &str) -> Edit {
         span: at..at,
         text: child_indent(source, parent).map_or_else(
             || text.to_owned(),
-            |indent| format!("{}{indent}{text}", newline(source)),
+            |indent| format!("{}{indent}{text}", newline(source, at)),
         ),
     }
 }
@@ -143,7 +163,7 @@ fn last_child(source: &str, parent: &Tag, text: &str) -> Option<Edit> {
         .filter(|_| own_line(source, end))
         .map_or_else(
             || text.to_owned(),
-            |indent| format!("{}{indent}{text}", newline(source)),
+            |indent| format!("{}{indent}{text}", newline(source, at)),
         );
     Some(Edit { span: at..at, text })
 }
@@ -176,14 +196,17 @@ pub(crate) fn edit(source: &str, dialect: Dialect, tag: &Tag, change: &Change) -
             span: attr.name_span.clone(),
             text: written_name(to, dialect).to_owned(),
         }),
-        Change::Remove(name) => tag.attr(name).map(|attr| removal(source, attr)),
+        Change::Remove(name) => tag
+            .attr(name)
+            .filter(|attr| !written_again(source, tag, attr))
+            .map(|attr| removal(source, attr)),
         Change::First(text) => Some(first_child(source, tag, text)),
         Change::Last(text) => last_child(source, tag, text),
         Change::Before(text) => {
             let at = tag.span.start;
             let indent = line_indent(source, at);
             let text = if own_line(source, at) || at == 0 {
-                format!("{text}{}{indent}", newline(source))
+                format!("{text}{}{indent}", newline(source, at))
             } else {
                 text.clone()
             };
@@ -193,7 +216,11 @@ pub(crate) fn edit(source: &str, dialect: Dialect, tag: &Tag, change: &Change) -
             let at = tag.span.end;
             let start = tag.span.start;
             let text = if own_line(source, start) {
-                format!("{}{}{text}", newline(source), line_indent(source, start))
+                format!(
+                    "{}{}{text}",
+                    newline(source, at),
+                    line_indent(source, start)
+                )
             } else {
                 text.clone()
             };
@@ -227,7 +254,7 @@ pub(crate) fn overlaps(one: &Edit, other: &Edit) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Change, apply, edit};
+    use super::{Change, apply, edit, newline};
     use crate::audit::markup::{Dialect, scan};
 
     fn change(source: &str, tag: &str, change: &Change) -> String {
@@ -243,7 +270,8 @@ mod tests {
         for (before, after) in [
             ("<img>", "<img width=\"10\">"),
             ("<img src=a.png>", "<img src=a.png width=\"10\">"),
-            ("<img src=\"a.png\"/>", "<img src=\"a.png\" width=\"10\" />"),
+            ("<img src=\"a.png\"/>", "<img src=\"a.png\" width=\"10\"/>"),
+            ("<img src=a.png />", "<img src=a.png width=\"10\" />"),
             (
                 "<img src=\"a.png\" />",
                 "<img src=\"a.png\" width=\"10\" />",
@@ -261,6 +289,20 @@ mod tests {
             change("<p id=a  role='x'>", "p", &Change::Remove("role")),
             "<p id=a>"
         );
+        assert_eq!(
+            change("<p hidden id='a'class='x'>", "p", &Change::Remove("id")),
+            "<p hidden class='x'>",
+            "glued"
+        );
+        let twice = "<p role=a role=b>";
+        let tags = scan(twice, Dialect::Html);
+        assert_eq!(
+            edit(twice, Dialect::Html, &tags[0], &Change::Remove("role")),
+            None,
+            "the second one would take over"
+        );
+        assert_eq!(newline("a\r\nb\nc\n", 4), "\r\n", "nearest line");
+        assert_eq!(newline("a\r\nb\nc\n", 6), "\n", "nearest line");
         assert_eq!(
             change(
                 "<p aria-labeledby=\"x\">",

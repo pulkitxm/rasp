@@ -98,6 +98,7 @@ pub(crate) struct Tag {
     pub(crate) name_end: usize,
     pub(crate) attrs: Vec<Attr>,
     pub(crate) open_ended: bool,
+    pub(crate) conditional: bool,
     pub(crate) text: Text,
     pub(crate) parent: Option<usize>,
 }
@@ -107,7 +108,22 @@ impl Tag {
         self.attrs.iter().find(|attr| attr.name == name)
     }
 
-    pub(crate) fn insert_at(&self) -> usize {
+    fn vary_between(&mut self, first: usize, last: usize) {
+        self.conditional = true;
+        for attr in &mut self.attrs {
+            if attr.span.end > first && attr.span.start < last {
+                attr.value = Value::Dynamic;
+            }
+        }
+    }
+
+    pub(crate) fn insert_at(&self, source: &str) -> usize {
+        if self.conditional {
+            let tag = source.get(self.span.clone()).unwrap_or_default();
+            let open = tag.strip_suffix('>').unwrap_or(tag);
+            let open = open.strip_suffix('/').unwrap_or(open);
+            return self.span.start + open.trim_end().len();
+        }
         self.attrs
             .last()
             .map_or(self.name_end, |attr| attr.span.end)
@@ -199,7 +215,12 @@ impl Scanner<'_> {
         if !self.dialect.placeholders() {
             return None;
         }
+        if let Some(end) = self.liquid_comment_end(at) {
+            return Some(end);
+        }
         [
+            ("{{!--", "--}}"),
+            ("{{/*", "*/}}"),
             ("{{", "}}"),
             ("{%", "%}"),
             ("{#", "#}"),
@@ -209,6 +230,19 @@ impl Scanner<'_> {
         .into_iter()
         .find(|(open, _)| self.at(at, open))
         .map(|(open, close)| self.after(at + open.len(), close))
+    }
+
+    fn liquid_comment_end(&self, at: usize) -> Option<usize> {
+        if !self.at(at, "{%") {
+            return None;
+        }
+        let inner = at + 2 + usize::from(self.byte(at + 2) == Some(b'-'));
+        self.source
+            .get(inner..)?
+            .trim_start()
+            .strip_prefix("comment")?
+            .starts_with([' ', '-', '%'])
+            .then(|| self.after(self.after(inner, "endcomment"), "%}"))
     }
 
     fn all(&mut self) {
@@ -266,6 +300,9 @@ impl Scanner<'_> {
             self.vary();
             return end;
         }
+        if let Some(end) = self.code_block_end(at) {
+            return end;
+        }
         match self.byte(at) {
             Some(b'<') => self.angle(at),
             Some(b'{') if self.dialect == Dialect::Astro => {
@@ -283,8 +320,9 @@ impl Scanner<'_> {
                     .bytes
                     .get(at + 1..)
                     .and_then(|rest| {
-                        rest.iter()
-                            .position(|b| matches!(b, b'<' | b'{') || (*b == b'`' && self.ticks()))
+                        rest.iter().position(|b| {
+                            matches!(b, b'<' | b'{') || (matches!(b, b'`' | b'\n') && self.ticks())
+                        })
                     })
                     .map_or(self.bytes.len(), |next| at + 1 + next);
                 self.say(at..end);
@@ -295,6 +333,42 @@ impl Scanner<'_> {
 
     fn ticks(&self) -> bool {
         self.dialect == Dialect::Markdown
+    }
+
+    fn code_block_end(&self, at: usize) -> Option<usize> {
+        if self.dialect != Dialect::Markdown {
+            return None;
+        }
+        let start = match at {
+            0 => 0,
+            _ if self.byte(at) == Some(b'\n') => at + 1,
+            _ => return None,
+        };
+        let rest = self.source.get(start..)?;
+        let line = rest.lines().next()?;
+        let indented = |line: &str| line.starts_with("    ") || line.starts_with('\t');
+        if line.trim_start().starts_with("~~~") && !indented(line) {
+            return Some(self.after(start + line.len(), "\n~~~"));
+        }
+        let before = self.source.get(..at)?;
+        let blank_before = before
+            .rsplit('\n')
+            .next()
+            .is_none_or(|line| line.trim().is_empty());
+        if !blank_before || !indented(line) || line.trim().is_empty() {
+            return None;
+        }
+        let length: usize = rest
+            .split_inclusive('\n')
+            .take_while(|line| indented(line) || line.trim().is_empty())
+            .map(str::len)
+            .sum();
+        let end = start + length;
+        Some(if self.source.get(..end)?.ends_with('\n') {
+            end - 1
+        } else {
+            end
+        })
     }
 
     fn code_end(&self, at: usize) -> usize {
@@ -382,6 +456,7 @@ impl Scanner<'_> {
             name_end,
             attrs: Vec::new(),
             open_ended: false,
+            conditional: false,
             text: Text::default(),
             parent: self.open_elements().last(),
         };
@@ -394,6 +469,9 @@ impl Scanner<'_> {
         let leaf = VOID.contains(&tag.name.as_str())
             || (closed && (self.dialect != Dialect::Html || foreign));
         let index = self.tags.len();
+        if tag.name == "slot" || tag.name.starts_with(|c: char| c.is_ascii_uppercase()) {
+            self.vary();
+        }
         let name = tag.name.clone();
         self.tags.push(tag);
         if leaf {
@@ -453,15 +531,28 @@ impl Scanner<'_> {
 
     fn attributes(&self, from: usize, tag: &mut Tag) -> Option<(usize, bool)> {
         let mut at = from;
+        let mut first = None;
+        let mut last = from;
         loop {
             if let Some(end) = self.placeholder_end(at) {
                 tag.open_ended = true;
+                first = first.or(Some(at));
+                last = at;
                 at = end;
                 continue;
             }
+            let closed = match self.byte(at)? {
+                b'>' => Some((at + 1, false)),
+                b'/' if self.byte(at + 1) == Some(b'>') => Some((at + 2, true)),
+                _ => None,
+            };
+            if closed.is_some() {
+                if let Some(first) = first {
+                    tag.vary_between(first, last);
+                }
+                return closed;
+            }
             match self.byte(at)? {
-                b'>' => return Some((at + 1, false)),
-                b'/' if self.byte(at + 1) == Some(b'>') => return Some((at + 2, true)),
                 b'/' => at += 1,
                 b if b.is_ascii_whitespace() => at += 1,
                 b'{' if self.dialect.braces() => at = self.braced_attribute(at, tag),

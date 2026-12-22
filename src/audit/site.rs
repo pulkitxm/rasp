@@ -1,16 +1,18 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::OnceLock;
 
 use anyhow::Result;
+use regex::Regex;
 use scraper::ElementRef;
 
 use super::config::StaticConfig;
 use super::image_size::{ImageSize, image_size};
 use super::origin::Facts;
-use super::page::{Page, Sheets, local_target};
+use super::page::{Page, Sheets, attributes};
 use super::static_audit::{is_html, runs_as_script, site_files};
-use super::styles::Styles;
+use super::styles::{Styles, reads_attribute, selects_attribute};
 
 #[derive(Debug)]
 pub(crate) struct SitePage {
@@ -55,20 +57,49 @@ impl Scripts {
         let mut found = Vec::new();
         for script in page.named("script") {
             let Some(src) = script.attr("src") else {
-                found.push(script.text().collect::<String>().into());
+                let text: Rc<str> = script.text().collect::<String>().into();
+                unread |= loads_more(&text);
+                found.push(text);
                 continue;
             };
             let text = folder
                 .zip(path)
-                .and_then(|(folder, path)| local_target(folder, path, src))
+                .and_then(|(folder, path)| page.local(folder, path, src))
                 .and_then(|file| self.read(file));
             match text {
-                Some(text) => found.push(text),
+                Some(text) => {
+                    unread |= loads_more(&text);
+                    found.push(text);
+                }
                 None => unread = true,
             }
         }
+        let handlers: String = page
+            .elements()
+            .flat_map(|element| {
+                attributes(&element)
+                    .filter(|(name, _)| name.starts_with("on"))
+                    .map(|(_, code)| format!("{code}\n"))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        if !handlers.is_empty() {
+            found.push(handlers.into());
+        }
         (found, unread)
     }
+}
+
+fn loads_more(script: &str) -> bool {
+    static CALL: OnceLock<Option<Regex>> = OnceLock::new();
+    CALL.get_or_init(|| {
+        Regex::new(
+            r#"\bimport\s*[("'{*]|\bimport\s+\w+\s+from\b|createElement\(\s*["']script|getScript\("#,
+        )
+        .ok()
+    })
+    .as_ref()
+    .is_none_or(|call| call.is_match(script))
 }
 
 impl Site {
@@ -122,7 +153,8 @@ impl Site {
     }
 
     pub(crate) fn local(&self, page: &SitePage, reference: &str) -> Option<PathBuf> {
-        local_target(self.folder.as_deref()?, page.path.as_deref()?, reference)
+        page.page
+            .local(self.folder.as_deref()?, page.path.as_deref()?, reference)
     }
 
     pub(crate) fn picture(&self, page: &SitePage, reference: &str) -> Option<ImageSize> {
@@ -139,11 +171,45 @@ impl Site {
     }
 }
 
+fn uses(script: &str, attribute: &str) -> bool {
+    let any = |texts: &[&str]| texts.iter().any(|text| script.contains(text));
+    match attribute {
+        "lang" => any(&[
+            "documentElement.lang",
+            "documentElement.getAttribute(\"lang",
+            "documentElement.getAttribute('lang",
+            "html\").attr(\"lang",
+            "html').attr('lang",
+        ]),
+        "type" => {
+            let flat: String = script.chars().filter(|c| !c.is_whitespace()).collect();
+            [".type==", ".type!="].iter().any(|test| {
+                flat.split(test).skip(1).any(|rest| {
+                    let value = rest.trim_start_matches(['=', '"', '\'']);
+                    value.starts_with("submit") || value.starts_with("button")
+                })
+            })
+        }
+        "rel" | "role" | "alt" => {
+            reads_attribute(script, attribute)
+                || script.split(&format!(".{attribute}")).skip(1).any(|rest| {
+                    !rest.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '$'))
+                })
+        }
+        _ => reads_attribute(script, attribute),
+    }
+}
+
 impl SitePage {
     pub(crate) fn scripts_select(&self, attribute: &str) -> bool {
         self.scripts
             .iter()
-            .any(|text| super::styles::selects_attribute(text, attribute))
+            .any(|text| selects_attribute(text, attribute) || uses(text, attribute))
+    }
+
+    pub(crate) fn has_other_encoding(&self) -> bool {
+        self.scripts.iter().any(|text| text.contains('\u{fffd}'))
+            || self.page.styles.mentions("\u{fffd}")
     }
 
     pub(crate) fn selected_by(&self, attribute: &str) -> bool {

@@ -3,23 +3,31 @@ use std::sync::Arc;
 
 use scraper::{ElementRef, Selector};
 
-const TRACKED: [&str; 20] = [
+const TRACKED: [&str; 28] = [
     "align-self",
     "all",
     "aspect-ratio",
     "block-size",
+    "border",
+    "box-sizing",
     "content-visibility",
     "display",
     "flex",
     "flex-basis",
     "flex-grow",
     "height",
+    "image-orientation",
     "inline-size",
+    "max-block-size",
     "max-height",
+    "max-inline-size",
     "max-width",
+    "min-block-size",
     "min-height",
+    "min-inline-size",
     "min-width",
     "object-fit",
+    "padding",
     "position",
     "visibility",
     "width",
@@ -69,10 +77,6 @@ impl Screens {
             desktop: self.desktop || other.desktop,
             every: self.every || other.every,
         }
-    }
-
-    const fn none(self) -> bool {
-        !self.mobile && !self.desktop
     }
 
     const fn both(self) -> bool {
@@ -178,12 +182,20 @@ fn feature_matches(feature: &str, width: f64) -> Option<bool> {
     }
 }
 
+fn only_print(query: &str) -> bool {
+    query.split(',').all(|part| {
+        let part = part.trim().to_ascii_lowercase();
+        part.starts_with("print") || part.starts_with("only print")
+    })
+}
+
 fn query_matches(query: &str, width: f64) -> bool {
-    let query = query.trim().to_ascii_lowercase();
-    if query.starts_with("print") || query.starts_with("only print") {
+    if only_print(query) {
         return false;
     }
     query
+        .trim()
+        .to_ascii_lowercase()
         .split(" and ")
         .map(|part| part.trim().trim_matches(['(', ')']))
         .filter_map(|feature| feature_matches(feature, width))
@@ -203,12 +215,29 @@ fn screens_of(query: &str) -> Screens {
     })
 }
 
+fn shorthand(name: &str) -> &str {
+    let part = name.rsplit('-').next().unwrap_or_default();
+    if name.starts_with("padding-") {
+        "padding"
+    } else if name.starts_with("border-")
+        && matches!(
+            part,
+            "width" | "top" | "right" | "bottom" | "left" | "inline" | "block"
+        )
+    {
+        "border"
+    } else {
+        name
+    }
+}
+
 fn declarations(body: &str) -> Vec<Declaration> {
     split_top(body, b';')
         .into_iter()
         .filter_map(|line| {
             let (name, value) = line.split_once(':')?;
             let name = name.trim().to_ascii_lowercase();
+            let name = shorthand(&name);
             let property = TRACKED.into_iter().find(|tracked| *tracked == name)?;
             let value = value.trim().to_ascii_lowercase();
             let value = value
@@ -346,9 +375,8 @@ impl Sheet {
 
     fn rule(&mut self, prelude: &str, body: &str, screens: Screens, parent: Option<&str>) {
         if let Some(query) = prelude.strip_prefix("@media") {
-            let screens = screens.and(screens_of(query));
-            if !screens.none() {
-                self.block(body, screens, parent);
+            if !only_print(query) {
+                self.block(body, screens.and(screens_of(query)), parent);
             }
             return;
         }
@@ -537,9 +565,9 @@ impl Styles {
     }
 
     pub(crate) fn react_to(&self, attribute: &str) -> bool {
-        self.sheets
-            .iter()
-            .any(|sheet| mentions_attribute(&sheet.text, attribute))
+        self.sheets.iter().any(|sheet| {
+            mentions_attribute(&sheet.text, attribute) || prints_attribute(&sheet.text, attribute)
+        })
     }
 
     pub(crate) fn mentions(&self, text: &str) -> bool {
@@ -590,6 +618,27 @@ fn hides(declaration: &Declaration) -> bool {
         "content-visibility" => declaration.value == "hidden",
         _ => false,
     }
+}
+
+fn prints_attribute(css: &str, attribute: &str) -> bool {
+    css.split("attr(").skip(1).any(|rest| {
+        rest.trim_start()
+            .strip_prefix(attribute)
+            .is_some_and(|after| after.starts_with([')', ' ', ',']))
+    })
+}
+
+pub(crate) fn reads_attribute(script: &str, attribute: &str) -> bool {
+    ["getAttribute(", "hasAttribute(", "attr("]
+        .iter()
+        .any(|call| {
+            script.split(call).skip(1).any(|rest| {
+                rest.trim_start()
+                    .strip_prefix(['"', '\'', '`'])
+                    .and_then(|rest| rest.strip_prefix(attribute))
+                    .is_some_and(|after| after.starts_with(['"', '\'', '`']))
+            })
+        })
 }
 
 pub(crate) fn selects_attribute(script: &str, attribute: &str) -> bool {

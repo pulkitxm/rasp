@@ -312,6 +312,333 @@ fn unsafe_fixes_wait_for_unsafe() {
     assert_eq!(alone.status.code(), Some(2), "{}", said(&alone));
 }
 
+fn whole(head: &str, body: &str) -> String {
+    format!(
+        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width\">\n<title>x</title>\n{head}</head>\n<body>\n{body}\n</body>\n</html>\n"
+    )
+}
+
+#[test]
+fn what_the_page_depends_on_stays() {
+    let ids = "<p id=\"note\">One</p><p id=\"note\">Two</p>";
+    let image = "<img id=\"big\" src=\"a.png\" alt=\"x\">";
+    let list = "<ul role=\"list\"><li>One</li></ul>";
+    let table = "<table role=\"table\"><tr role=\"row\"><td role=\"cell\">1</td></tr></table>";
+    for (head, body) in [
+        ("<style>[id^='no']{color: red}</style>\n", ids),
+        (
+            "<style>#n\\6f te{color: red}</style>\n",
+            "<p id=\"no.te\">1</p><p id=\"no.te\">2</p>",
+        ),
+        ("<script>for (const h of all) go(h.id)</script>\n", ids),
+        (
+            "<script type=\"module\">import \"./more.js\"</script>\n",
+            ids,
+        ),
+        ("", "<p><a id=\"intro\">Intro\n<p>First\n<p>Second</a>"),
+        (
+            "",
+            "<table><form action=\"/go\"><tr><td><button>Go</button></td></tr></form></table>",
+        ),
+        (
+            "<style>button[type]{color: red}</style>\n",
+            "<button>Go</button>",
+        ),
+        ("", list),
+        ("", table),
+        ("", "<div role=\"tabs\">x</div><div role=\"slide\">x</div>"),
+        ("", "<nav role=\"navigation\" role=\"banner\">x</nav>"),
+        (
+            "<style>@media (max-width:300px){img{width:100%}}</style>\n",
+            image,
+        ),
+        ("<style>img{max-inline-size:100%}</style>\n", image),
+        ("<style>img{aspect-ratio:1}</style>\n", image),
+        (
+            "<style>*{box-sizing:border-box}img{padding:4px}</style>\n",
+            image,
+        ),
+        ("<style>body{display:var(--d)}</style>\n", image),
+        ("<style>img{image-orientation:none}</style>\n", image),
+        (
+            "<link rel=\"stylesheet\" href=\"wide.css\" media=\"print\" onload=\"this.media='all'\">\n",
+            image,
+        ),
+        (
+            "<link rel=\"preload\" as=\"style\" href=\"wide.css\" onload=\"this.rel='stylesheet'\">\n",
+            image,
+        ),
+        (
+            "<link rel=\"stylesheet\" href=\"wide.css\" media=\"(max-width:900px)\">\n",
+            image,
+        ),
+        ("<script>big.src = next()</script>\n", image),
+        (
+            "",
+            "<img src=\"a.png\" alt=\"x\" onclick=\"this.closest('img').src='b.png'\">",
+        ),
+        (
+            "<link rel=\"canonical\" href=\"https://own.example/\">\n<style>a[href^=\"http://\"]{color: red}</style>\n",
+            "<a href=\"http://own.example/x\">x</a>",
+        ),
+    ] {
+        let page = whole(head, body);
+        let dir = project(&[
+            ("site/index.html", &page),
+            ("site/wide.css", "img{max-width:100%}"),
+        ]);
+        write(dir.path(), "site/a.png", png(300, 200));
+        track(dir.path());
+        let output = rasp(dir.path(), &["site", "--static-only", "--fix"], &[]);
+        assert_eq!(
+            read(dir.path(), "site/index.html"),
+            page,
+            "{}",
+            said(&output)
+        );
+    }
+}
+
+#[test]
+fn a_page_that_starts_with_something_else_gets_nothing_in_its_head() {
+    let page = "<!DOCTYPE html>\n<html lang=\"en\">\n<head><title>x</title></head>\n<body></body>\n</html>\n";
+    for start in ["---\nlayout: null\n---\n", "{% load static %}\n", "Hello\n"] {
+        let page = format!("{start}{page}");
+        let dir = project(&[("site/index.html", &page)]);
+        track(dir.path());
+        drop(rasp(dir.path(), &["site", "--static-only", "--fix"], &[]));
+        assert_eq!(read(dir.path(), "site/index.html"), page, "{start}");
+    }
+}
+
+#[test]
+fn a_charset_is_not_added_when_a_script_has_another_one() {
+    let page =
+        whole("<script src=\"a.js\"></script>\n", "x").replace("<meta charset=\"utf-8\">\n", "");
+    let dir = project(&[("site/index.html", &page)]);
+    write(dir.path(), "site/a.js", b"document.title = 'x\xe9'");
+    track(dir.path());
+    drop(rasp(dir.path(), &["site", "--static-only", "--fix"], &[]));
+    assert_eq!(read(dir.path(), "site/index.html"), page);
+}
+
+#[test]
+fn the_language_of_one_page_is_not_the_language_of_another() {
+    let bare = |head: &str, body: &str| whole(head, body).replace(" lang=\"en\"", "");
+    let german = bare("", "<main lang=\"de\">Hallo</main>");
+    let dir = project(&[
+        ("site/index.html", &whole("", "Hello")),
+        ("site/index.de.html", &bare("", "Hallo")),
+        ("site/french.html", &bare("", "Bonjour")),
+        ("site/main.html", &german),
+        (
+            "site/mixed.html",
+            &bare(
+                "<meta http-equiv=\"content-language\" content=\"en\">\n<meta property=\"og:locale\" content=\"nl_NL\">\n",
+                "x",
+            ),
+        ),
+    ]);
+    track(dir.path());
+    for _ in 0..2 {
+        drop(rasp(dir.path(), &["site", "--static-only", "--fix"], &[]));
+    }
+    for name in ["index.de", "french", "mixed"] {
+        let text = read(dir.path(), &format!("site/{name}.html"));
+        assert!(text.contains("<html>"), "{name}: {text}");
+    }
+    assert_eq!(
+        read(dir.path(), "site/main.html"),
+        german.replace("<html>", "<html lang=\"de\">"),
+        "it says so itself"
+    );
+}
+
+fn built(files: &[(&str, &str)], page: &str) -> tempfile::TempDir {
+    let dir = project(&[
+        ("package.json", r#"{"scripts":{"build":"make-site"}}"#),
+        (".gitignore", "dist/\n"),
+        ("dist/index.html", page),
+    ]);
+    for (path, text) in files {
+        write(dir.path(), path, text);
+    }
+    write(dir.path(), "dist/a.png", png(300, 200));
+    track(dir.path());
+    dir
+}
+
+#[test]
+fn newer_edits_in_the_source_are_kept() {
+    for (page, source) in [
+        (
+            "<img class=\"hero\" src=\"/a.png\" role=\"presentation\" width=\"3\" height=\"2\">",
+            "<img class=\"hero\" src=\"/a.png\" role=\"presentation\" width=\"3\" height=\"2\" alt=\"A rose\">",
+        ),
+        (
+            "<a class=\"h\" href=\"https://o.example/\" target=\"_blank\">Get</a>",
+            "<a class=\"h\" href=\"https://o.example/\" target=\"_blank\" rel=\"nofollow\">Get</a>",
+        ),
+        (
+            "<button class=\"h\">Get</button>",
+            "<button class=\"h\" type=\"submit\">Get</button>",
+        ),
+        (
+            "<nav class=\"h\" role=\"navigation\">Get</nav>",
+            "<nav class=\"h\" role=\"menubar\">Get</nav>",
+        ),
+        (
+            "<img class=\"hero\" src=\"/a.png\" alt=\"x\">",
+            "<img class=\"hero\" src=\"/a.png\" alt=\"x\" width=\"150\" height=\"100\">",
+        ),
+    ] {
+        let dir = built(&[("src/a.astro", source)], &whole("", page));
+        let output = rasp(
+            dir.path(),
+            &["dist", "--static-only", "--fix", "--unsafe"],
+            &[],
+        );
+        assert_eq!(read(dir.path(), "src/a.astro"), source, "{}", said(&output));
+    }
+}
+
+#[test]
+fn a_look_alike_is_not_the_source() {
+    let button = "<button class=\"btn\">Save</button>\n";
+    let page = whole("", button);
+    for (alike, text, real) in [
+        (
+            "README.md",
+            button,
+            ("src/B.astro", "<button class={c}><slot/></button>\n"),
+        ),
+        (
+            "old/index.html",
+            button,
+            ("src/index.pug", "button.btn Save\n"),
+        ),
+        (
+            "old/index.html",
+            button,
+            (
+                "src/index.php",
+                "<button class=\"<?= $c ?>\">Save</button>\n",
+            ),
+        ),
+        (
+            "old/index.html",
+            button,
+            (
+                "src/a.js",
+                "root.innerHTML = `<button class=\"btn\">Save</button>`;\n",
+            ),
+        ),
+        (
+            "docs/a.md",
+            "~~~html\n<button class=\"btn\">Save</button>\n~~~\n",
+            ("src/a.txt", ""),
+        ),
+        (
+            "docs/a.md",
+            "Text\n\n    <button class=\"btn\">Save</button>\n",
+            ("src/a.txt", ""),
+        ),
+        (
+            "v/a.liquid",
+            "{% comment %}<button class=\"btn\">Save</button>{% endcomment %}\n",
+            ("src/a.txt", ""),
+        ),
+        (
+            "v/a.hbs",
+            "{{!-- {{x}} <button class=\"btn\">Save</button> --}}\n",
+            ("src/a.txt", ""),
+        ),
+        (
+            "packages/b/a.html",
+            button,
+            ("packages/b/package.json", "{\"name\":\"b\"}"),
+        ),
+        (
+            "themes/b/a.html",
+            button,
+            ("themes/b/.git", "gitdir: ../../modules/b\n"),
+        ),
+    ] {
+        let dir = built(&[(alike, text)], &page);
+        write(dir.path(), real.0, real.1);
+        let output = rasp(dir.path(), &["dist", "--static-only", "--fix"], &[]);
+        assert_eq!(
+            read(dir.path(), alike),
+            text,
+            "{} {}",
+            real.0,
+            said(&output)
+        );
+    }
+    let used = built(
+        &[
+            (
+                "package.json",
+                r#"{"scripts":{"build":"make-site"},"dependencies":{"b":"*"}}"#,
+            ),
+            ("packages/b/package.json", r#"{"name":"b"}"#),
+            ("packages/b/a.html", button),
+        ],
+        &page,
+    );
+    let output = rasp(used.path(), &["dist", "--static-only", "--fix"], &[]);
+    assert!(
+        read(used.path(), "packages/b/a.html").contains("type=\"button\""),
+        "a package of the site: {}",
+        said(&output)
+    );
+}
+
+#[test]
+fn a_file_with_a_head_is_the_layout_only_when_it_shares_more() {
+    let page = "<!doctype html><html><head><meta property=\"og:locale\" content=\"de_DE\"><title>x</title></head><body><nav class=\"top\">Start</nav></body></html>";
+    let letter = "<html>\n<head>\n</head>\n<body>\n<p>Welcome aboard</p>\n</body>\n</html>\n";
+    let layout = "<html>\n<head>\n<title>{{ title }}</title>\n</head>\n<body>\n<nav class=\"top\">Start</nav>\n{{ content }}\n</body>\n</html>\n";
+    let dir = built(&[("mail/welcome.html", letter)], page);
+    let output = rasp(dir.path(), &["dist", "--static-only", "--fix"], &[]);
+    assert_eq!(
+        read(dir.path(), "mail/welcome.html"),
+        letter,
+        "{}",
+        said(&output)
+    );
+    let dir = built(
+        &[("mail/welcome.html", letter), ("src/layout.njk", layout)],
+        page,
+    );
+    let output = rasp(dir.path(), &["dist", "--static-only", "--fix"], &[]);
+    assert_eq!(
+        read(dir.path(), "mail/welcome.html"),
+        letter,
+        "{}",
+        said(&output)
+    );
+    assert!(
+        read(dir.path(), "src/layout.njk").contains("<html lang=\"de-DE\">"),
+        "{}",
+        said(&output)
+    );
+}
+
+#[test]
+fn an_attribute_does_not_land_in_a_condition() {
+    let source = "<button class=\"b\" {% if off %}disabled{% endif %}>Go</button>\n";
+    let dir = built(
+        &[("src/a.njk", source)],
+        &whole("", "<button class=\"b\" disabled>Go</button>"),
+    );
+    drop(rasp(dir.path(), &["dist", "--static-only", "--fix"], &[]));
+    assert_eq!(
+        read(dir.path(), "src/a.njk"),
+        source.replace("%}>", "%} type=\"button\">")
+    );
+}
+
 const BUILT: &str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Shop</title></head><body><a class=\"help astro-x1\" href=\"https://help.example/\" target=\"_blank\">Get help</a></body></html>";
 
 #[test]

@@ -9,7 +9,8 @@ use super::origin::Folder;
 use super::page::Page;
 use super::remedies::{Advice, FIXES, Kind, Step, already};
 use super::site::Site;
-use super::sources::{Located, Place, SourceFile, Sources, Wanted, fits};
+use super::sources::{Located, Place, SourceFile, Sources, Wanted, fits, generated, same_value};
+use crate::hooks::git;
 
 type Order = (usize, PathBuf, usize, usize);
 
@@ -153,11 +154,7 @@ fn inserted(change: &Change) -> Option<&str> {
 
 fn has_equivalent(file: &SourceFile, text: &str) -> bool {
     if text.starts_with("<!") {
-        return super::remedies::has_doctype(
-            file.text
-                .get(markup::front_matter_end(&file.text)..)
-                .unwrap_or_default(),
-        );
+        return file.text.to_ascii_lowercase().contains("<!doctype");
     }
     let tags = markup::scan(text, Dialect::Html);
     let Some(tag) = tags.first() else {
@@ -327,8 +324,23 @@ impl<'a> Planner<'a> {
         if !tracked.contains(&path) {
             return Err(Blocked::new("the file is not in git", vec![place]));
         }
-        if entry.page.source.contains('\u{fffd}') {
+        let source = &entry.page.source;
+        if source.contains('\u{fffd}') {
             return Err(Blocked::new("the file is not valid UTF-8", vec![place]));
+        }
+        if generated(source) {
+            return Err(Blocked::new("the file says it is generated", vec![place]));
+        }
+        let written = source.get(tag.span.clone()).unwrap_or_default();
+        if markup::front_matter_end(source) > 0
+            || ["{%", "{{", "<%", "<?"]
+                .iter()
+                .any(|mark| written.contains(mark))
+        {
+            return Err(Blocked::new(
+                "the file is a template, not a page",
+                vec![place],
+            ));
         }
         let edits: Option<Vec<Edit>> = step
             .changes
@@ -378,7 +390,8 @@ impl<'a> Planner<'a> {
         let Some((source, written)) = sources.get(file, tag) else {
             return Err(Blocked::new("the source is unknown", vec![place]));
         };
-        let edits = source_edits(step, &changes, source, tag, written)
+        let built = self.wanted_of(&name, step.page, step.on);
+        let edits = source_edits(step, &changes, source, tag, written, built)
             .map_err(|reason| Blocked::new(reason, vec![place.clone()]))?;
         Ok(Spot {
             path: source.path.clone(),
@@ -650,8 +663,10 @@ fn source_edits(
     source: &SourceFile,
     tag: usize,
     written: &Tag,
+    built: Option<&Wanted>,
 ) -> Result<Vec<Edit>, String> {
     const REBUILD: &str = "the source already has it; build the site again";
+    const CHANGED: &str = "the source has changed since the build; build the site again";
     if step.fix == "image-dimensions" && source.takes_attributes(tag) && !imported(source, written)
     {
         return Err("the source fills in the image, so its size belongs there too".to_owned());
@@ -683,6 +698,25 @@ fn source_edits(
                 });
             }
         }
+        if inserted(change).is_none() {
+            for name in touched(std::slice::from_ref(change)) {
+                let now = written.attr(name).map(|attr| &attr.value);
+                let before = built.and_then(|built| built.attr(name));
+                if now == Some(&Value::Dynamic) && !matches!(change, Change::Rename(..)) {
+                    return Err("the source computes this attribute".to_owned());
+                }
+                let same = match (now, before) {
+                    (Some(Value::Dynamic), _) | (None, None) => true,
+                    (Some(value), Some(before)) => {
+                        same_value(name, value.text().unwrap_or_default(), before)
+                    }
+                    _ => false,
+                };
+                if !same {
+                    return Err(CHANGED.to_owned());
+                }
+            }
+        }
         let change = for_dialect(change, source.dialect);
         let edit = edit(&source.text, source.dialect, written, &change)
             .ok_or_else(|| "the source computes this attribute".to_owned())?;
@@ -690,6 +724,8 @@ fn source_edits(
     }
     Ok(edits)
 }
+
+const UNSURE: &str = "the edited file would not read back the same";
 
 fn reads_back(path: &str, before: &str, after: &str, dialect: Dialect, added: usize) -> bool {
     let names = |text: &str| -> Option<Vec<String>> {
@@ -765,12 +801,12 @@ impl Plan {
             .collect();
         for path in paths {
             let Ok(bytes) = std::fs::read(&path) else {
-                self.forget(&path);
+                self.forget(&path, UNSURE);
                 continue;
             };
             let Ok(before) = String::from_utf8(bytes) else {
                 if Dialect::detect(&path.to_string_lossy()).is_some() {
-                    self.forget(&path);
+                    self.forget(&path, UNSURE);
                 }
                 continue;
             };
@@ -795,23 +831,37 @@ impl Plan {
             let good = apply(&before, &edits)
                 .is_some_and(|after| reads_back(&name, &before, &after, dialect, added.len()));
             if !good {
-                self.forget(&path);
+                self.forget(&path, UNSURE);
             }
         }
     }
 
-    fn forget(&mut self, path: &Path) {
+    pub(crate) fn leave_ignored(&mut self, root: &Path) {
+        const AT_ONCE: usize = 200;
+        let paths: Vec<String> = self
+            .fixes
+            .iter()
+            .map(|planned| planned.work.path().to_string_lossy().into_owned())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        for some in paths.chunks(AT_ONCE) {
+            let mut args = vec!["-c", "core.quotePath=false", "check-ignore", "--"];
+            args.extend(some.iter().map(String::as_str));
+            for path in git::text(root, &args).unwrap_or_default().lines() {
+                self.forget(Path::new(path), "git ignores this file");
+            }
+        }
+    }
+
+    fn forget(&mut self, path: &Path, reason: &str) {
         let (dropped, keep): (Vec<Planned>, Vec<Planned>) = std::mem::take(&mut self.fixes)
             .into_iter()
             .partition(|planned| planned.work.path() == path);
         self.fixes = keep;
         for planned in dropped {
             for &(page, about) in &planned.covers {
-                self.kept.push(planned.fix.keep(
-                    page,
-                    about,
-                    "the edited file would not read back the same",
-                ));
+                self.kept.push(planned.fix.keep(page, about, reason));
             }
         }
     }
