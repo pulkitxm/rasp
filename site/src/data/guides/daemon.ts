@@ -16,7 +16,7 @@ const guide: CommandGuide = {
             "Files were added, removed or renamed, an ignore file changed, or `rasp.toml` changed: it says so, your command runs in full, and the daemon prepares a new answer.",
           ],
         },
-        "The daemon also watches the project, but only to prepare new answers early. A missed event can make a run slower, never wrong, because each run compares every file again. For the first two seconds after a file was written its times cannot be trusted, so such a file is always checked again.",
+        "The daemon also watches the project, but only to prepare new answers early. A missed event can make a run slower, never wrong, because each run compares every file again. Right after a file was written its times cannot be trusted yet, so it is checked again until they can: 0.2 seconds, or 2 seconds on a file system that only stores whole seconds. When files come and go while the daemon works out an answer, it throws that answer away and starts over.",
         "With `--staged`, `--changed` or `--affected`, the daemon tells rasp which of the selected files belong to the check, so rasp does not walk the project for them.",
         { h3: "What uses it" },
         {
@@ -30,18 +30,21 @@ const guide: CommandGuide = {
         { h3: "When rasp runs in full" },
         {
           list: [
-            "The project is not in a git repository, or it holds more than 500,000 files.",
-            "It is on a network file system, where file times can lag behind.",
+            "The project is not in a git repository, or the repository holds more than 500,000 files and folders that git does not ignore.",
+            "The repository is on a network file system, where file times can lag behind, or another file system is mounted inside it.",
             "An `.ignore` or `.raspignore` file brings back files that `.gitignore` leaves out.",
+            "The repository is your home folder, or it has a folder that rasp cannot read.",
+            "The full run prints a warning, for example about a file it cannot read, or has more than 32 MB of findings.",
+            "`--config` names a file with other settings than the project has on its own.",
             "The daemon does not answer within a quarter of a second.",
-            "`CI` or `GITHUB_ACTIONS` is set. rasp then never starts a daemon.",
+            "`CI` or `GITHUB_ACTIONS` is set. rasp then starts no daemon, unless `RASP_DAEMON_AFTER_MS` is set.",
           ],
         },
         "The daemon runs on macOS and Linux. On Windows every command runs in full.",
         { h3: "When it stops" },
         {
           list: [
-            "After 30 minutes without a request.",
+            "After 30 minutes without a request. It forgets a single answer after 15 minutes in which nobody asked for it.",
             "When the rasp binary is replaced by an update. The new binary never talks to the old daemon and starts its own.",
             "When the project folder is moved or deleted.",
             "With `rasp daemon stop` or `rasp cache clean`.",
@@ -65,7 +68,7 @@ const guide: CommandGuide = {
             },
             {
               flag: "rasp daemon stop",
-              text: "Stop the daemon of this project. Exits `0`, also when none was running. The next slow run starts a new one.",
+              text: "Stop the daemon of this project and wait until it has ended. Exits `0`, also when none was running, and `1` when it is still busy after 5 seconds; it then ends soon. The next slow run starts a new one.",
             },
           ],
         },

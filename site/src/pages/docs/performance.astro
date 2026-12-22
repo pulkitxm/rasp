@@ -356,12 +356,12 @@ rasp check src/payments`}</code></pre>
 
   <h2 id="the-daemon">The daemon</h2>
   <p>
-    On a project where <code>rasp check</code> takes 60 ms or longer, rasp starts
-    a background process that keeps the last answer in memory. A later{" "}
-    <code>rasp check</code> compares the times and sizes of all files with it and
-    checks only the files that changed. It prints exactly what a run without the
-    daemon prints. The daemon starts by itself on macOS and Linux, never in CI,
-    and stops after 30 minutes without a run. See{" "}
+    On a project where <code>rasp check</code> takes 60 ms or longer, rasp
+    starts a background process that keeps the last answer in memory. A later{" "}
+    <code>rasp check</code> compares the times and sizes of all files with it
+    and checks only the files that changed. It prints exactly what a run without
+    the daemon prints. The daemon starts by itself on macOS and Linux, but not
+    in CI, and stops after 30 minutes without a run. See{" "}
     <a href="/docs/commands/daemon/">rasp daemon</a> for how it works and how to
     turn it off.
   </p>
