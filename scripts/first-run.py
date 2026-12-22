@@ -51,7 +51,7 @@ FILES = {
     "src/app.js": "debugger;\nconst answer=42\nconsole.log(answer)\n",
     "src/app.py": "import os\nx=1\n",
     "src/app.ts": "export const answer:number=42\n",
-    "src/main.c": "int main( ) { int *p=0; return *p; }\n",
+    "src/main.c": "int main( ) { int a=2; return sizeof(sizeof(a)); }\n",
     "src/main.go": "package main\nfunc main( ) { }\n",
     "src/run.sh": "#!/bin/sh\necho   $1\n",
 }
