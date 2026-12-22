@@ -1119,7 +1119,23 @@ rasp prints the source.
 
 ## C and C++: one run gives the settled layout
 
-clang-format 23.1.8 can change its own output when it runs again, for about 1 file in 140 of large open source projects. rasp repeats the formatting until nothing changes and writes that text, which is also what clang-format prints once it settles. Where clang-format switches between two layouts for ever, rasp always takes the same one of the two.
+clang-format 23.1.8 can change its own output when it runs again, for about 1 file in 140 of large open source projects. rasp repeats the formatting until nothing changes and writes that text, which is also what clang-format prints once it settles. Where clang-format switches between two layouts for ever, rasp always takes the same one of the two. In a few files it moves the text of a comment by some spaces on every run and never stops. rasp then writes the text at which only that movement is left.
+
+## C and C++: a comment after a namespace is kept
+
+With `FixNamespaceComments`, clang-format 23.1.8 replaces any comment after the closing brace of a namespace:
+
+```text
+} // TODO: remove this once the old API is gone
+```
+
+becomes
+
+```text
+} // namespace a
+```
+
+rasp changes only a comment that says nothing but which namespace ends, such as `// namespace old`. Every other comment stays as written.
 
 ## C and C++: code that clang-format would change is left alone
 

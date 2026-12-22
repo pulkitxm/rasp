@@ -58,7 +58,30 @@ Two more, found by hand:
 - With `SpacesInAngles: true`, the CUDA call `kernel<<<n, m>>>(x)` becomes `kernel< < < n, m > > >(x)`.
 - With a `Macros` entry, a comment between a macro and its `;` swallows the `;`.
 
-A comment on the same line after the `}` of a namespace is replaced by `// namespace name`, also when it said something else. This is how the official tool works, so rasp does the same.
+## Where rasp differs on purpose
+
+- clang-format replaces every comment on the same line after the `}` of a namespace by `// namespace name`, also a `TODO` or a link. rasp changes only a comment that says nothing but which namespace ends. Any other comment stays as written.
+- In a few files clang-format moves the text inside comments by some spaces on every run, for ever. rasp writes the text at which only that movement is left.
+- Code that is nested so deep that it needs more than 64 MB of stack is reported and left as it is. clang-format crashes on it.
+- An Objective-C interface with a `MacroBlockEnd` macro and no `MacroBlockBegin` macro makes clang-format run for ever. rasp formats it.
+
+## Projects with their own style files
+
+A second set of 19,983 files comes from the source packages of 145 projects in Ubuntu 26.04 that ship a `.clang-format`, up to 150 files per project, each formatted with the style files of its project.
+
+| Result                                                                     | Files  |
+| -------------------------------------------------------------------------- | ------ |
+| Identical to clang-format run until its output no longer changes           | 19,480 |
+| Both tools stop with the same message about the style file                 | 425    |
+| A comment after a namespace is kept, see above                             | 61     |
+| clang-format needs more than 16 runs, and its next run keeps the rasp text | 9      |
+| clang-format never settles, and only spaces in comments differ             | 3      |
+| Refused, because clang-format changes the code                             | 1      |
+| MATLAB files named `.m`, which `rasp fmt` does not format                  | 4      |
+
+The refused file is `src/init.c` of mimalloc. It has a comment inside a broken `#if` line, and clang-format pulls words of the comment into the condition.
+
+100,000 broken files, made from the files of this set with random edits, gave no crash and no file that changes on a second run. `tests/broken_code.rs` repeats this with a new seed every night.
 
 ## Causes of differences
 
@@ -138,3 +161,153 @@ The files of each repository are picked by the hash of their path, up to 120 per
 | flashinfer-ai/flashinfer | 7155   | `521ab0f3b76a` | yes           | 119   | 119       |
 | KhronosGroup/MoltenVK    | 5964   | `5189f8de86ec` | none, so LLVM | 120   | 120       |
 | meta/componentkit        | 5735   | `7344753038fb` | none, so LLVM | 120   | 120       |
+
+## Ubuntu source packages
+
+| Package                 | Version                                      | Files |
+| ----------------------- | -------------------------------------------- | ----- |
+| abseil                  | `20260107.0-4`                               | 150   |
+| aom                     | `3.13.1-2`                                   | 150   |
+| apache-arrow            | `23.0.1-9`                                   | 150   |
+| assimp                  | `6.0.4+ds-1build1`                           | 150   |
+| audacity                | `3.7.7+dfsg-1`                               | 97    |
+| bear                    | `3.1.6-2build1`                              | 132   |
+| benchmark               | `1.9.1-1build1`                              | 96    |
+| binaryen                | `120-4build1`                                | 150   |
+| blender                 | `5.0.1+dfsg-1ubuntu1`                        | 150   |
+| boost1.88               | `1.88.0-1.4ubuntu4`                          | 150   |
+| bpfcc                   | `0.35.0+ds-1ubuntu2`                         | 150   |
+| bpftrace                | `0.25.0-1ubuntu1`                            | 150   |
+| bullet                  | `3.24+dfsg-5`                                | 150   |
+| catch2                  | `3.7.1-0.6`                                  | 150   |
+| ccache                  | `4.12.3-1`                                   | 150   |
+| ceph                    | `20.2.0-0ubuntu2`                            | 150   |
+| clazy                   | `1.17-2`                                     | 150   |
+| cli11                   | `2.6.1+ds-1`                                 | 103   |
+| conmon                  | `2.1.13+ds1-2`                               | 33    |
+| cpp-httplib             | `0.26.0+ds-2ubuntu3`                         | 17    |
+| cpprest                 | `2.10.19-6`                                  | 150   |
+| criu                    | `4.2-1ubuntu2`                               | 150   |
+| cura-engine             | `1:5.0.0-5ubuntu2`                           | 150   |
+| cxxopts                 | `3.3.1-1`                                    | 7     |
+| dnf5                    | `5.4.0.0-1`                                  | 150   |
+| doctest                 | `2.4.12-1`                                   | 66    |
+| dolphin-emu             | `2512+dfsg-3`                                | 150   |
+| doxygen                 | `1.15.0+ds1-1ubuntu3`                        | 150   |
+| drogon                  | `1.9.11+ds-1`                                | 150   |
+| emacs                   | `1:30.2+1-2ubuntu1`                          | 150   |
+| flatbuffers             | `23.5.26+dfsg-4build1`                       | 150   |
+| fmtlib                  | `10.1.1+ds1-4build1`                         | 64    |
+| freerdp3                | `3.24.2+dfsg-1ubuntu1`                       | 150   |
+| frr                     | `10.5.1-1ubuntu4`                            | 150   |
+| fwupd                   | `2.1.1-1ubuntu3`                             | 150   |
+| gdal                    | `3.12.2+dfsg-1build2`                        | 150   |
+| gimp                    | `3.2.2-1`                                    | 150   |
+| git                     | `1:2.53.0-1ubuntu1`                          | 150   |
+| glib2.0                 | `2.88.0-1`                                   | 150   |
+| glslang                 | `16.2.0-2`                                   | 150   |
+| glusterfs               | `11.2-2`                                     | 150   |
+| gmsh                    | `4.14.0+ds1-1build4`                         | 150   |
+| gnustep-base            | `1.31.1-4ubuntu2`                            | 150   |
+| google-glog             | `0.6.0-3`                                    | 44    |
+| googletest              | `1.17.0-1build1`                             | 150   |
+| gromacs                 | `2025.4-1`                                   | 150   |
+| grpc                    | `1.51.1-8ubuntu1`                            | 150   |
+| gtk4                    | `4.22.2+ds-1ubuntu1`                         | 150   |
+| hdf5                    | `1.14.6+repack-2`                            | 150   |
+| highway                 | `1.3.0-2`                                    | 150   |
+| icu                     | `78.2-2ubuntu1`                              | 150   |
+| inkscape                | `1.4.3-0ubuntu2`                             | 150   |
+| intel-graphics-compiler | `1.0.17791.18+1-3`                           | 17    |
+| ispc                    | `1.28.2-1`                                   | 150   |
+| iwyu                    | `8.23-1build1`                               | 150   |
+| jemalloc                | `5.3.0-4`                                    | 150   |
+| jpeg-xl                 | `0.11.1-6ubuntu4`                            | 150   |
+| keepassxc               | `2.7.10+dfsg1-2ubuntu1`                      | 150   |
+| kicad                   | `9.0.8+dfsg-1`                               | 150   |
+| kodi                    | `2:21.3+dfsg-1ubuntu1`                       | 150   |
+| krita                   | `1:6.0.1~ufsg-0ubuntu2`                      | 150   |
+| kwin                    | `4:6.6.4-0ubuntu1`                           | 150   |
+| lammps                  | `20251210+dfsg-1build1`                      | 150   |
+| leveldb                 | `1.23-6`                                     | 132   |
+| libavif                 | `1.3.0-1ubuntu4`                             | 147   |
+| libdnf                  | `0.75.0-1build1`                             | 150   |
+| libfabric               | `2.1.0-1.1build1`                            | 150   |
+| libgit2                 | `1.9.1+ds-1ubuntu1`                          | 150   |
+| libinput                | `1.31.1-1`                                   | 150   |
+| libpqxx                 | `7.10.0-2build1`                             | 150   |
+| librdkafka              | `2.13.0-1`                                   | 150   |
+| libsdl2                 | `2.32.10+dfsg-6`                             | 150   |
+| libsdl3                 | `3.4.2+ds-1ubuntu1`                          | 150   |
+| libvpx                  | `1.16.0-3`                                   | 150   |
+| libzip                  | `1.11.4-2`                                   | 150   |
+| linux                   | `7.0.0-14.14`                                | 150   |
+| lldpd                   | `1.0.19-1`                                   | 24    |
+| llvm-toolchain-20       | `1:20.1.8-2ubuntu8`                          | 150   |
+| llvm-toolchain-21       | `1:21.1.8-6ubuntu1`                          | 150   |
+| lz4                     | `1.10.0-8`                                   | 69    |
+| mariadb                 | `1:11.8.6-5`                                 | 150   |
+| mesa                    | `26.0.3-1ubuntu1`                            | 150   |
+| meshlab                 | `2025.07~dfsg-2`                             | 150   |
+| mixxx                   | `2.5.4+dfsg-1build1`                         | 150   |
+| mold                    | `2.40.4+dfsg-2.1ubuntu1`                     | 150   |
+| mongo-c-driver          | `2.2.2-1`                                    | 150   |
+| mpich                   | `4.3.2-2`                                    | 150   |
+| neovim                  | `0.11.6-1`                                   | 150   |
+| nfs-ganesha             | `6.5-8`                                      | 150   |
+| nheko                   | `0.12.1+~0.10.1+~1.0.0+~0.3.1-4ubuntu3`      | 150   |
+| ninja-build             | `1.13.2-1`                                   | 121   |
+| nlohmann-json3          | `3.12.0.really.3.12.0.really.3.11.3-3build1` | 150   |
+| nodejs                  | `22.22.1+dfsg+~cs22.19.15-1ubuntu1`          | 150   |
+| ns3                     | `3.46-2`                                     | 150   |
+| numpy                   | `1:2.3.5+ds-3ubuntu1`                        | 150   |
+| obs-studio              | `32.1.0-0ubuntu3`                            | 150   |
+| onetbb                  | `2022.3.0-2`                                 | 150   |
+| onnx                    | `1.20.0-1`                                   | 150   |
+| openexr                 | `3.1.13-2build1`                             | 150   |
+| openimageio             | `2.5.19.1+dfsg-2`                            | 150   |
+| openmw                  | `0.49.0-1build3`                             | 150   |
+| opensc                  | `0.27.0~rc1-1`                               | 150   |
+| openscad                | `2021.01-11`                                 | 150   |
+| paraview                | `6.0.1+dfsg1-7`                              | 150   |
+| pcsx2                   | `2.6.3+dfsg-1build1`                         | 150   |
+| pmix                    | `6.0.0+really5.0.9-3build1`                  | 150   |
+| poppler                 | `26.01.0-2build2`                            | 150   |
+| postgis                 | `3.6.2+dfsg-1`                               | 50    |
+| protobuf                | `3.21.12-15ubuntu1`                          | 127   |
+| pybind11                | `3.0.1-3`                                    | 150   |
+| pytorch                 | `2.9.1+dfsg-1~exp1ubuntu2`                   | 150   |
+| qpdf                    | `12.3.2-1`                                   | 150   |
+| qt6-base                | `6.10.2+dfsg-7`                              | 150   |
+| qtbase-opensource-src   | `5.15.18+dfsg-1ubuntu1`                      | 150   |
+| quassel                 | `1:0.14.0-4ubuntu2`                          | 150   |
+| range-v3                | `0.12.0-2`                                   | 150   |
+| rdma-core               | `61.0-2ubuntu3`                              | 150   |
+| redis                   | `5:8.0.5-1`                                  | 150   |
+| rocksdb                 | `9.11.2-1`                                   | 150   |
+| runc                    | `1.3.3+ds1-2ubuntu1`                         | 11    |
+| scummvm                 | `2026.1.0+dfsg-1build1`                      | 150   |
+| shaderc                 | `2026.1-1`                                   | 64    |
+| simdjson                | `4.2.4-1`                                    | 150   |
+| solvespace              | `3.1+ds1-4`                                  | 150   |
+| spdlog                  | `1:1.15.3+ds-1build1`                        | 131   |
+| spirv-tools             | `2026.1-1`                                   | 150   |
+| svt-av1                 | `2.3.0+dfsg-1build1`                         | 150   |
+| systemd                 | `259.5-0ubuntu3`                             | 150   |
+| tesseract               | `5.5.0-1build1`                              | 150   |
+| thrift                  | `0.22.0-3ubuntu1`                            | 150   |
+| timescaledb             | `2.25.1+dfsg-1`                              | 150   |
+| transmission            | `4.1.1+dfsg-1ubuntu1`                        | 150   |
+| ucx                     | `1.20.0+ds-4ubuntu2`                         | 150   |
+| upx-ucl                 | `4.2.4-1.1build1`                            | 150   |
+| valkey                  | `9.0.3-0ubuntu2`                             | 150   |
+| vim                     | `2:9.1.2141-1ubuntu4`                        | 150   |
+| vtk9                    | `9.5.2+dfsg4-3ubuntu1`                       | 150   |
+| vulkan-loader           | `1.4.341.0-1`                                | 141   |
+| vulkan-tools            | `1.4.341.0+dfsg1-1`                          | 30    |
+| vulkan-validationlayers | `1.4.341.0-1`                                | 150   |
+| wabt                    | `1.0.36+dfsg+~cs1.0.36-2ubuntu1`             | 150   |
+| webkit2gtk              | `2.52.0-1`                                   | 150   |
+| xnnpack                 | `0.0~git20241108.4ea82e5-2build1`            | 150   |
+| yaml-cpp                | `0.8.0+dfsg-9`                               | 110   |
+| zeromq3                 | `4.3.5-1build3`                              | 150   |
