@@ -391,10 +391,10 @@ impl<'a> Node<'a> {
 
     #[must_use]
     pub fn is_lambda(self) -> bool {
-        self.is_any_block()
-            && self
-                .send_node()
-                .is_some_and(|s| s.is(Kind::Send) && s.is_command("lambda"))
+        match self.send_node() {
+            Some(send) => send.is_method("lambda"),
+            None => self.is_dispatch() && self.is_block_literal() && self.is_command("lambda"),
+        }
     }
 
     #[must_use]
