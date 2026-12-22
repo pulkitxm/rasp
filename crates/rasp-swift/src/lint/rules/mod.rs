@@ -15,6 +15,7 @@ mod optional_data_string_conversion;
 mod shorthand_operator;
 mod static_over_final_class;
 mod trailing_whitespace;
+mod unused_optional_binding;
 mod xctfail_message;
 
 use super::file::File;
@@ -85,5 +86,6 @@ pub static RULES: &[Rule] = &[
     shorthand_operator::RULE,
     static_over_final_class::RULE,
     trailing_whitespace::RULE,
+    unused_optional_binding::RULE,
     xctfail_message::RULE,
 ];
