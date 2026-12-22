@@ -762,6 +762,56 @@ fn lint_says_when_a_file_it_was_not_given_stops_the_crate() {
     }
 }
 
+#[test]
+fn lint_tells_the_targets_of_a_package_apart() {
+    let Some(_) = cargo() else {
+        return;
+    };
+    let (_dir, root) = project_with(
+        "targets",
+        &[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[features]\ndefault = [\"cli\"]\ncli = []\noff = []\n\n[[bin]]\nname = \"tool\"\npath = \"tool/main.rs\"\nrequired-features = [\"cli\"]\n\n[[bin]]\nname = \"unused\"\npath = \"unused/main.rs\"\nrequired-features = [\"off\"]\n",
+            ),
+            (
+                "src/lib.rs",
+                "#[path = \"../shared.rs\"]\npub mod shared;\n",
+            ),
+            (
+                "tool/main.rs",
+                "mod mistyped;\n#[path = \"../shared.rs\"]\nmod shared;\nfn main() {\n    println!(\"{}{}\", mistyped::two(), shared::one());\n}\n",
+            ),
+            ("tool/mistyped.rs", MISTYPED),
+            ("unused/main.rs", "fn main() {}\n"),
+            ("shared.rs", "pub fn one() -> i32 {\n    1\n}\n"),
+        ],
+    );
+    let (code, stdout, stderr) = linted(&root, &["tool/main.rs"]);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("clippy could not lint Cargo.toml: tool/mistyped.rs:2: mismatched types"),
+        "{stdout}{stderr}"
+    );
+    std::fs::write(
+        root.join("tool/mistyped.rs"),
+        "pub fn two() -> i32 {\n    2\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("shared.rs"),
+        "#![deny(clippy::needless_return)]\npub fn one() -> i32 {\n    return 1;\n}\n",
+    )
+    .unwrap();
+    for target in ["tool/main.rs", "unused/main.rs"] {
+        let (code, stdout, stderr) = linted(&root, &[target]);
+        assert!(
+            code == Some(0) && !stderr.contains("could not lint"),
+            "clippy checked every target it can: {stdout}{stderr}"
+        );
+    }
+}
+
 const DEPENDENT_FILES: &[(&str, &str)] = &[
     (
         "Cargo.toml",

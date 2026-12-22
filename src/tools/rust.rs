@@ -472,7 +472,9 @@ impl Run {
             .targets
             .iter()
             .filter(|target| !self.finished(target))
-            .partition(|target| !target.required_features.is_empty());
+            .partition(|target| {
+                !target.required_features.is_empty() && self.errors_in(&[target]).next().is_none()
+            });
         if always.is_empty() {
             return Vec::new();
         }
@@ -488,38 +490,27 @@ impl Run {
             .collect()
     }
 
-    fn record(
-        &mut self,
-        line: &str,
-        root: &Path,
-        workspace: &Path,
-        (package, target): (String, Option<Built>),
-        message: Message,
-    ) {
-        let span = message.spans.iter().find(|span| span.is_primary);
-        let path = span.map_or_else(String::new, |span| {
-            crate::engine::relative(root, &workspace.join(&span.file_name))
-        });
-        let stops = message.stops_the_crate();
-        if message.level == "error"
-            && !message.text.starts_with("aborting due to")
-            && let Some(target) = target
-        {
-            let text = span.map_or_else(
-                || message.text.clone(),
-                |span| format!("{path}:{}: {}", span.line_start, message.text),
-            );
-            self.errors.push(CrateError {
-                target: canonical(&target.src_path),
-                path: path.clone(),
-                text,
-                stops,
-            });
+    fn record_error(&mut self, target: &Path, path: &str, message: &Message) {
+        if message.level != "error" || message.text.starts_with("aborting due to") {
+            return;
         }
-        let Some(span) = span else {
+        let text = message.primary().map_or_else(
+            || message.text.clone(),
+            |span| format!("{path}:{}: {}", span.line_start, message.text),
+        );
+        self.errors.push(CrateError {
+            target: canonical(target),
+            path: path.to_owned(),
+            text,
+            stops: message.stops_the_crate(),
+        });
+    }
+
+    fn record(&mut self, line: &str, package: String, path: String, message: &Message) {
+        let Some(span) = message.primary() else {
             return;
         };
-        if stops {
+        if message.stops_the_crate() {
             _ = self.broken.insert((package.clone(), path.clone()));
         }
         if let Ok(Suggested { message }) = serde_json::from_str(line)
@@ -599,6 +590,10 @@ struct Message {
 impl Message {
     fn code(&self) -> &str {
         self.code.as_ref().map_or("rustc", |code| &code.code)
+    }
+
+    fn primary(&self) -> Option<&Span> {
+        self.spans.iter().find(|span| span.is_primary)
     }
 
     fn stops_the_crate(&self) -> bool {
@@ -741,10 +736,16 @@ fn clippy(cargo: &Path, root: &Path, workspace: &Workspace, online: bool) -> Res
         } else if event.reason == "compiler-message"
             && let Some(message) = event.message
             && matches!(message.level.as_str(), "error" | "warning")
-            && seen.insert(message.rendered.clone().unwrap_or_else(|| line.to_owned()))
         {
-            let unit = (event.package_id, event.target);
-            run.record(line, root, &workspace.root, unit, message);
+            let path = message.primary().map_or_else(String::new, |span| {
+                crate::engine::relative(root, &workspace.root.join(&span.file_name))
+            });
+            if let Some(target) = event.target {
+                run.record_error(&target.src_path, &path, &message);
+            }
+            if seen.insert(message.rendered.clone().unwrap_or_else(|| line.to_owned())) {
+                run.record(line, event.package_id, path, &message);
+            }
         }
     }
     if !output.status.success() {
@@ -872,23 +873,26 @@ fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Run) -
                 .push(suggestion.clone());
         }
     }
-    let mut edits = Edits::new();
+    let mut updates = Vec::new();
     for (path, (package, suggestions)) in by_file {
-        let file = root.join(&path);
-        let text = std::fs::read_to_string(&file)?;
+        let text = std::fs::read_to_string(root.join(&path))?;
         let mut code = rustfix::CodeFix::new(&text);
         for suggestion in suggestions.iter().rev() {
             drop(code.apply(suggestion));
         }
         let updated = code.finish()?;
-        if updated != text
-            && let Err(error) = {
-                drop(edits.insert(path, (package, text)));
-                crate::write::replace(&file, updated)
-            }
-        {
+        if updated != text {
+            updates.push((path, package, text, updated));
+        }
+    }
+    let mut edits = Edits::new();
+    for (path, package, text, updated) in updates {
+        let written = crate::write::replace(&root.join(&path), updated)
+            .with_context(|| format!("cannot write {path}"));
+        drop(edits.insert(path, (package, text)));
+        if written.is_err() {
             restore(root, edits)?;
-            return Err(error).with_context(|| format!("cannot write {}", file.display()));
+            return written.map(|()| Edits::new());
         }
     }
     Ok(edits)
