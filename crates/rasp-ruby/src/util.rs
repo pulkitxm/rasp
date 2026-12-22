@@ -411,7 +411,8 @@ fn single_quoted(text: &str) -> String {
     format!("'{text}'")
 }
 
-fn inspect_binary(bytes: &[u8]) -> String {
+#[must_use]
+pub fn inspect_binary(bytes: &[u8]) -> String {
     let is_shown_as_text =
         |byte: u8| byte.is_ascii_graphic() || matches!(byte, b' ' | b'\x07'..=b'\x0d' | b'\x1b');
     let mut out = String::from("\"");

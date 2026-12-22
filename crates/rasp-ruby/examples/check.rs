@@ -11,7 +11,7 @@ use rasp_ruby::file::SourceFile;
 use rasp_ruby::parse::parse;
 use rasp_ruby::source::Source;
 use rasp_ruby::team::investigate;
-use rasp_ruby::util::inspect;
+use rasp_ruby::util::{inspect, inspect_binary};
 
 fn crc32(data: &[u8]) -> u32 {
     let mut crc = u32::MAX;
@@ -51,13 +51,14 @@ fn run(path: &str, config: &Config, defs: &[&'static CopDef]) -> Option<Vec<Stri
                 Status::Uncorrected => "unc",
                 Status::Unsupported => "uns",
             };
+            let message = if src.binary().is_some() && !o.message.is_ascii() {
+                inspect_binary(o.message.as_bytes())
+            } else {
+                inspect(&o.message)
+            };
             text.push(format!(
                 "{}:{} {}-{} {status} {}\n",
-                o.line,
-                o.column,
-                o.begin,
-                o.end,
-                inspect(&o.message)
+                o.line, o.column, o.begin, o.end, message
             ));
         }
         if !corrector.is_empty() {

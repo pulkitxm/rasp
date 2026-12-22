@@ -34,6 +34,18 @@ impl Source {
     }
 
     #[must_use]
+    pub fn restored(&self, text: String) -> String {
+        if self.binary.is_none() || text.is_ascii() {
+            return text;
+        }
+        let bytes: Result<Vec<u8>, _> = text.chars().map(u8::try_from).collect();
+        bytes
+            .ok()
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .unwrap_or(text)
+    }
+
+    #[must_use]
     pub fn new(path: &str, raw: String) -> Self {
         let text = if raw.contains("\r\n") {
             raw.replace("\r\n", "\n")

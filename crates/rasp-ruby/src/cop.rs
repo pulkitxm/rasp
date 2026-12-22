@@ -332,7 +332,7 @@ impl<'a> Cx<'a> {
             column: range.column(),
             last_line,
             last_column: range.last_column(),
-            message,
+            message: self.src.restored(message),
             severity,
             status,
         });
