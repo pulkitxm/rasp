@@ -325,7 +325,7 @@ fn a_member_that_is_named_in_full_may_be_hidden_or_ignored() {
     write(
         root,
         "pyproject.toml",
-        "[tool.uv.workspace]\nmembers = [\".tools/skills\", \"generated/client/\", \"libs/*\", \"libs/api\", \"old\", \"gone\"]\nexclude = [\"old\"]\n",
+        "[tool.uv.workspace]\nmembers = [\".tools/skills\", \"generated/client/\", \"libs/*\", \"libs/api\", \"old\", \"gone\", \"../\"]\nexclude = [\"old\"]\n",
     );
     for (path, name) in [
         (".tools/skills", "skills"),
