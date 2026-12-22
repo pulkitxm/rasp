@@ -174,7 +174,8 @@ pub(super) fn in_braces(braces: &[(usize, usize)], at: usize) -> bool {
 }
 
 pub(super) fn brace_parts(word: &Word) -> Vec<(usize, usize)> {
-    let mut open: Vec<(usize, bool)> = Vec::new();
+    let mut open: Vec<(usize, usize)> = Vec::new();
+    let mut separators = 0;
     let mut found = Vec::new();
     for (at, part) in word.parts.iter().enumerate() {
         let WordPart::Lit(lit) = part else {
@@ -187,11 +188,13 @@ pub(super) fn brace_parts(word: &Word) -> Vec<(usize, usize)> {
                 continue;
             }
             match c {
-                '{' => open.push((at, false)),
-                ',' => open.iter_mut().for_each(|brace| brace.1 = true),
-                '.' if last == '.' => open.iter_mut().for_each(|brace| brace.1 = true),
+                '{' => open.push((at, separators)),
+                ',' => separators += 1,
+                '.' if last == '.' => separators += 1,
                 '}' => {
-                    if let Some((from, true)) = open.pop() {
+                    if let Some((from, before)) = open.pop()
+                        && separators > before
+                    {
                         found.push((from, at));
                     }
                 }
