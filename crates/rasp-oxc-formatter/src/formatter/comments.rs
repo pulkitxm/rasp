@@ -455,7 +455,8 @@ impl<'a> Comments<'a> {
         }
 
         let mut comment_index = 0;
-        let mut type_cast_comment = None;
+        // The comments up to the last one that ends its line trail the preceding node.
+        let mut trailing_count = 0;
         // The following node starts at or after the enclosing end (spans are half-open),
         // so every comment inside the enclosing node is trailing.
         let following_is_outside = following_span_start >= enclosing_span.end;
@@ -474,23 +475,24 @@ impl<'a> Comments<'a> {
                 // `A || /* @type {Number} */ (B)`:
                 //      ^^^^^^^^^^^^^^^^^^^^^^^^
                 // Type cast comments should always be treated as leading comment to the following node
-                type_cast_comment = Some(comment);
                 break;
             } else if comment.preceded_by_newline() {
                 // Own-line comments should be treated as leading comments to the following node
                 break;
             } else if comment.followed_by_newline() {
                 // End-of-line comments are always trailing comments to the preceding node.
-                return &comments[..=comment_index];
+                trailing_count = comment_index + 1;
             }
 
             comment_index += 1;
         }
 
         // Find the first comment (from the end) that has non-whitespace/non-paren content after it
-        let mut gap_end = type_cast_comment.map_or(following_span_start, |c| c.span.start);
+        let mut gap_end = following_span_start;
 
-        for (idx, comment) in comments[..comment_index].iter().enumerate().rev() {
+        for (idx, comment) in
+            comments[..comment_index].iter().enumerate().skip(trailing_count).rev()
+        {
             if source_text.all_bytes_match(comment.span.end, gap_end, |b| {
                 b.is_ascii_whitespace() || b == b'('
             }) {
@@ -501,7 +503,18 @@ impl<'a> Comments<'a> {
             }
         }
 
-        &[]
+        &comments[..trailing_count]
+    }
+
+    /// Is the comment printed last a line comment, with only closing punctuation between it and `position`?
+    pub(crate) fn is_behind_printed_line_comment(&self, position: u32) -> bool {
+        self.printed_comments().last().is_some_and(|comment| {
+            comment.is_line()
+                && comment.span.end <= position
+                && self.source_text.all_bytes_match(comment.span.end, position, |b| {
+                    b.is_ascii_whitespace() || matches!(b, b';' | b',')
+                })
+        })
     }
 
     /// End of the content including its source parentheses:
