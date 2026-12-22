@@ -14,6 +14,13 @@ use crate::text::Span;
 type Values = BTreeMap<String, Value>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Level {
+    Recommended,
+    All,
+    Explicit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Preset {
     All,
     Recommended,
@@ -274,6 +281,19 @@ impl Reader<'_> {
         {
             config.preset = None;
         }
+        let disabled = body.items.iter().find_map(|item| match item {
+            Item::Block(block) if !config.enabled && block.name.text == "rule" => block
+                .labels
+                .first()
+                .filter(|label| label.text.starts_with("terraform_")),
+            _ => None,
+        });
+        if let Some(label) = disabled {
+            return Err(self.error(
+                label.span,
+                format!("the rule `{}` needs the plugin `terraform`", label.text),
+            ));
+        }
         Ok(config)
     }
 }
@@ -309,7 +329,7 @@ impl Config {
         Ok(config)
     }
 
-    pub(super) fn is_enabled(&self, name: &str, recommended: bool) -> bool {
+    pub(super) fn is_enabled(&self, name: &str, level: Level) -> bool {
         if !self.enabled {
             return false;
         }
@@ -317,8 +337,8 @@ impl Config {
             return rule.enabled;
         }
         match self.preset {
-            Some(Preset::All) => true,
-            Some(Preset::Recommended) => recommended,
+            Some(Preset::All) => level != Level::Explicit,
+            Some(Preset::Recommended) => level == Level::Recommended,
             None => false,
         }
     }

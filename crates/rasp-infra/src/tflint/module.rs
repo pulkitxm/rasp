@@ -107,7 +107,7 @@ impl<'m, 'a> Module<'m, 'a> {
                 let unit = Unit::new(index, block);
                 if !file.source.is_override() || block.name.text == "locals" {
                     units.push(unit);
-                } else if let Some(known) = units.iter_mut().find(|known| overrides(&unit, known)) {
+                } else if let Some(known) = overridden(&unit, &mut units) {
                     known.override_with(&unit);
                 }
             }
@@ -126,11 +126,7 @@ impl<'m, 'a> Module<'m, 'a> {
     }
 
     pub(super) fn span(&self, file: usize, block: &Block<'_>) -> Span {
-        if self
-            .files
-            .get(file)
-            .is_some_and(|file| file.source.is_json())
-        {
+        if self.is_json(file) {
             return block.open;
         }
         block
@@ -214,11 +210,7 @@ impl<'m, 'a> Module<'m, 'a> {
     }
 
     fn kind(&self, file: usize, value: &Expr<'a>) -> Result<Type, types::Problems> {
-        let json = self
-            .files
-            .get(file)
-            .is_some_and(|file| file.source.is_json());
-        if !json {
+        if !self.is_json(file) {
             return types::decode(value);
         }
         let ExprKind::Template(template) = &value.kind else {
@@ -227,16 +219,18 @@ impl<'m, 'a> Module<'m, 'a> {
         let [Part::Literal(name)] = &template.parts[..] else {
             return types::decode(value);
         };
-        lexer::lex(name.text)
+        let parsed = lexer::lex(name.text)
             .and_then(|tokens| parser::parse_expression(name.text, &tokens))
-            .map_err(|error| vec![(name.span, error.message)])
-            .and_then(|parsed| types::decode(&parsed))
-            .map_err(|problems| {
-                problems
-                    .into_iter()
-                    .map(|(_, message)| (name.span, message))
-                    .collect()
-            })
+            .map_err(|error| vec![(value.span, error.message)])?;
+        types::decode(&parsed).map_err(|problems| {
+            problems
+                .into_iter()
+                .map(|(span, message)| {
+                    let base = value.span.start;
+                    (Span::new(base + span.start, base + span.end), message)
+                })
+                .collect()
+        })
     }
 
     pub(super) fn check(&self) -> Vec<Finding> {
@@ -325,16 +319,35 @@ impl<'m, 'a> Module<'m, 'a> {
                 Ok(value) if value.bool().is_some() => {}
                 Ok(_) => findings.push(self.error(
                     unit.file,
-                    start(&attribute.value),
+                    self.place(unit.file, &attribute.value),
                     format!("`{name}` must be `true` or `false`"),
                 )),
                 Err(problems) => {
                     for (span, message) in problems {
+                        let span = if self.is_json(unit.file) {
+                            attribute.value.span
+                        } else {
+                            span
+                        };
                         findings.push(self.error(unit.file, span, message));
                     }
                 }
             }
         }
+    }
+
+    fn place(&self, file: usize, value: &Expr<'a>) -> Span {
+        if self.is_json(file) {
+            value.span
+        } else {
+            start(value)
+        }
+    }
+
+    fn is_json(&self, file: usize) -> bool {
+        self.files
+            .get(file)
+            .is_some_and(|file| file.source.is_json())
     }
 
     pub(super) fn evaluate(unit: &Unit<'m, 'a>, name: &str, scope: &Scope<'m, 'a>) -> Value {
@@ -481,17 +494,28 @@ fn module_providers<'a>(unit: &Unit<'_, 'a>, span: Span) -> Vec<Provider<'a>> {
         .collect()
 }
 
-fn overrides(unit: &Unit<'_, '_>, known: &Unit<'_, '_>) -> bool {
-    let labels = |unit: &Unit<'_, '_>| -> Vec<String> {
-        unit.block
-            .labels
-            .iter()
-            .map(|label| label.text.to_owned())
-            .collect()
+fn overridden<'u, 'm, 'a>(
+    unit: &Unit<'m, 'a>,
+    units: &'u mut Vec<Unit<'m, 'a>>,
+) -> Option<&'u mut Unit<'m, 'a>> {
+    let labels = |unit: &Unit<'_, 'a>| -> Vec<&'a str> {
+        unit.block.labels.iter().map(|label| label.text).collect()
     };
-    unit.block.name.text == known.block.name.text
-        && labels(unit) == labels(known)
-        && (unit.block.name.text != "provider" || alias(unit) == alias(known))
+    let same = |known: &Unit<'m, 'a>| {
+        unit.block.name.text == known.block.name.text && labels(unit) == labels(known)
+    };
+    let mut index = units.iter().position(same)?;
+    if unit.block.name.text == "provider"
+        && let Some(wanted) = alias(unit)
+        && let Some(exact) = units
+            .iter()
+            .position(|known| same(known) && alias(known).as_ref() == Some(&wanted))
+        && exact != index
+    {
+        _ = units.remove(index);
+        index = exact - 1;
+    }
+    units.get_mut(index)
 }
 
 pub(super) fn sources(root: &Path, dir: &Path) -> Result<Vec<Source>, Vec<Finding>> {
@@ -783,7 +807,19 @@ fn report(module: &Module<'_, '_>, evaluator: Evaluator<'_, '_>, findings: &mut 
 type Instance = (Option<(Value, Value)>, Option<Value>);
 
 fn instances<'m, 'a>(unit: &Unit<'m, 'a>, evaluator: &mut Evaluator<'m, 'a>) -> Vec<Instance> {
-    if let Some((file, attribute)) = unit.get("count") {
+    let meta = unit.get("count").or_else(|| unit.get("for_each"));
+    meta.map_or_else(
+        || vec![(None, None)],
+        |(file, attribute)| repeat(file, attribute, evaluator),
+    )
+}
+
+pub(super) fn repeat<'a>(
+    file: usize,
+    attribute: &Attribute<'a>,
+    evaluator: &mut Evaluator<'_, 'a>,
+) -> Vec<Instance> {
+    if attribute.name.text == "count" {
         let count = match evaluator.eval_in(file, &attribute.value) {
             None | Some(Value::Unknown(_)) => return Vec::new(),
             Some(value) => value.number(),
@@ -798,9 +834,6 @@ fn instances<'m, 'a>(unit: &Unit<'m, 'a>, evaluator: &mut Evaluator<'m, 'a>) -> 
             .map(|index| (None, Some(Value::Number(index))))
             .collect();
     }
-    let Some((file, attribute)) = unit.get("for_each") else {
-        return vec![(None, None)];
-    };
     let limit = usize::try_from(MAX_INSTANCES).unwrap_or(usize::MAX);
     match evaluator.eval_in(file, &attribute.value) {
         Some(Value::Object(items)) => items
@@ -836,6 +869,7 @@ fn arguments<'m, 'a>(
         .all("variable")
         .map(|unit| unit.label(0).to_owned())
         .collect();
+    evaluator.calls(scope);
     let instances = instances(unit, &mut evaluator);
     let mut known = HashMap::new();
     let mut inputs = Vec::new();
@@ -863,9 +897,6 @@ fn arguments<'m, 'a>(
         if given.len() < MAX_CHILDREN && !given.contains(&values) {
             given.push(values);
         }
-    }
-    if given.is_empty() {
-        given.push(known);
     }
     report(parent, evaluator, findings);
     given

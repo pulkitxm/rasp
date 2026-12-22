@@ -6,7 +6,7 @@ mod providers;
 mod structure;
 mod versions;
 
-use super::config::Config;
+use super::config::{Config, Level};
 use super::eval::Scope;
 use super::module::Module;
 use super::{Finding, Severity};
@@ -18,15 +18,15 @@ type Check = fn(&mut Report<'_, '_, '_>);
 
 pub(super) struct Rule {
     pub(super) name: &'static str,
-    recommended: bool,
+    level: Level,
     severity: Severity,
     check: Check,
 }
 
-const fn rule(name: &'static str, recommended: bool, check: Check) -> Rule {
+const fn rule(name: &'static str, level: Level, check: Check) -> Rule {
     Rule {
         name,
-        recommended,
+        level,
         severity: Severity::Warning,
         check,
     }
@@ -35,21 +35,29 @@ const fn rule(name: &'static str, recommended: bool, check: Check) -> Rule {
 const fn notice(name: &'static str, check: Check) -> Rule {
     Rule {
         name,
-        recommended: false,
+        level: Level::All,
         severity: Severity::Notice,
         check,
     }
 }
 
 pub(super) const RULES: &[Rule] = &[
-    rule("terraform_comment_syntax", false, structure::comments),
-    rule("terraform_deprecated_index", true, expressions::index),
+    rule("terraform_comment_syntax", Level::All, structure::comments),
+    rule(
+        "terraform_deprecated_index",
+        Level::Recommended,
+        expressions::index,
+    ),
     rule(
         "terraform_deprecated_interpolation",
-        true,
+        Level::Recommended,
         expressions::interpolation,
     ),
-    rule("terraform_deprecated_lookup", true, expressions::lookup),
+    rule(
+        "terraform_deprecated_lookup",
+        Level::Recommended,
+        expressions::lookup,
+    ),
     notice(
         "terraform_documented_outputs",
         declarations::documented_outputs,
@@ -60,42 +68,66 @@ pub(super) const RULES: &[Rule] = &[
     ),
     rule(
         "terraform_empty_list_equality",
-        true,
+        Level::Recommended,
         expressions::empty_list,
     ),
-    rule("terraform_json_syntax", true, structure::json),
+    rule("terraform_json_syntax", Level::Recommended, structure::json),
     rule(
         "terraform_map_duplicate_keys",
-        true,
+        Level::Recommended,
         expressions::duplicate_keys,
     ),
     rule(
         "terraform_module_pinned_source",
-        true,
+        Level::Recommended,
         modules::pinned_source,
     ),
     rule(
         "terraform_module_shallow_clone",
-        false,
+        Level::Explicit,
         modules::shallow_clone,
     ),
-    rule("terraform_module_version", true, modules::version),
+    rule(
+        "terraform_module_version",
+        Level::Recommended,
+        modules::version,
+    ),
     notice("terraform_naming_convention", naming::check),
-    rule("terraform_required_providers", true, providers::required),
-    rule("terraform_required_version", true, versions::required),
+    rule(
+        "terraform_required_providers",
+        Level::Recommended,
+        providers::required,
+    ),
+    rule(
+        "terraform_required_version",
+        Level::Recommended,
+        versions::required,
+    ),
     rule(
         "terraform_standard_module_structure",
-        false,
+        Level::All,
         structure::standard,
     ),
-    rule("terraform_typed_variables", true, declarations::typed),
-    rule("terraform_unused_declarations", true, declarations::unused),
+    rule(
+        "terraform_typed_variables",
+        Level::Recommended,
+        declarations::typed,
+    ),
+    rule(
+        "terraform_unused_declarations",
+        Level::Recommended,
+        declarations::unused,
+    ),
     rule(
         "terraform_unused_required_providers",
-        false,
+        Level::All,
         providers::unused,
     ),
-    rule("terraform_workspace_remote", true, versions::workspace),
+    rule(
+        "terraform_workspace_remote",
+        Level::Recommended,
+        versions::workspace,
+    ),
 ];
 
 pub(super) struct Report<'r, 'm, 'a> {
@@ -149,7 +181,7 @@ pub(super) fn run<'m, 'a>(
 ) -> Vec<Finding> {
     let mut findings = Vec::new();
     for rule in RULES {
-        if !config.is_enabled(rule.name, rule.recommended) {
+        if !config.is_enabled(rule.name, rule.level) {
             continue;
         }
         let mut report = Report {

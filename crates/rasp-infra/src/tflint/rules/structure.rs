@@ -31,12 +31,10 @@ pub(super) fn json(report: &mut Report<'_, '_, '_>) {
 
 pub(super) fn standard(report: &mut Report<'_, '_, '_>) {
     let module = report.module;
-    let exists = |name: &str| {
-        module.files.iter().any(|file| {
-            let own = &file.source.name;
-            own.strip_suffix(".json").unwrap_or(own) == name
-        })
-    };
+    if module.files.iter().all(|file| file.source.is_json()) {
+        return;
+    }
+    let exists = |name: &str| module.files.iter().any(|file| file.source.name == name);
     if !exists("main.tf") {
         report.missing("main.tf", "a module needs a `main.tf` file");
     }

@@ -4,6 +4,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use super::annotation;
 use super::json::{self, Json};
+use super::json_reader;
 use super::{Finding, Severity};
 use crate::hcl::ast::{Body, Expr, Item};
 use crate::hcl::lexer::Kind;
@@ -59,13 +60,50 @@ impl Source {
             .and_then(|index| self.lines.get(index))
             .copied()
             .unwrap_or(0);
-        let before = self.text.get(start..offset).unwrap_or_default();
+        let mut before = self.text.get(start..offset).unwrap_or_default();
+        let mut line = line;
+        let mut tabs = if self.is_json() {
+            before.matches('\t').count()
+        } else {
+            0
+        };
+        let decoded = self.decoded(before, start, offset);
+        if let Some(decoded) = &decoded {
+            line += decoded.matches('\n').count();
+            if let Some((_, last)) = decoded.rsplit_once('\n') {
+                before = last;
+                tabs = 0;
+            } else {
+                before = decoded;
+            }
+        }
         let column = if before.is_ascii() {
             before.len()
         } else {
             before.graphemes(true).count()
         };
-        (line, column + 1)
+        (line, column + tabs + 1)
+    }
+
+    fn decoded(&self, before: &str, start: usize, offset: usize) -> Option<String> {
+        if self.shadow.is_empty() || !before.contains('\\') {
+            return None;
+        }
+        let mut open = None;
+        let mut escaped = false;
+        for (index, byte) in before.bytes().enumerate() {
+            if byte == b'"' && !escaped {
+                open = if open.is_some() {
+                    None
+                } else {
+                    Some(start + index + 1)
+                };
+            }
+            escaped = !escaped && byte == b'\\';
+        }
+        let open = open?;
+        let raw = self.text.get(start..open)?;
+        Some(format!("{raw}{}", self.shadow.get(open..offset)?))
     }
 
     pub(super) fn finding(
@@ -124,7 +162,7 @@ impl Source {
                 .map(|(span, message)| self.error(span, message))
                 .collect::<Vec<_>>()
         };
-        let root = json::parse(&self.text, &self.shadow).map_err(report)?;
+        let root = json_reader::parse(&self.text, &self.shadow).map_err(report)?;
         let array = matches!(root, Json::Array(..)).then(|| root.span());
         let mut converter = json::Converter::new(&self.shadow);
         let body = converter.body(&root, &[], schema);

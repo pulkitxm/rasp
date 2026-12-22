@@ -439,7 +439,7 @@ impl<'a> Lexer<'a> {
         let mut length = 0;
         loop {
             match bytes.get(length..).unwrap_or_default() {
-                [] | [b'"', ..] | [b'$' | b'%', b'{', ..] => break,
+                [] | [b'$' | b'%' | b'\\'] | [b'"', ..] | [b'$' | b'%', b'{', ..] => break,
                 [b'$', b'$', b'{', ..] | [b'%', b'%', b'{', ..] => length += 3,
                 [b'\\', b'"' | b'\\', ..] => length += 2,
                 [b'\n' | b'\r', ..] => {
@@ -454,7 +454,11 @@ impl<'a> Lexer<'a> {
                 _ => length += 1,
             }
         }
-        self.push(Kind::Literal, length);
+        if length == 0 {
+            self.push(Kind::Invalid, 1);
+        } else {
+            self.push(Kind::Literal, length);
+        }
     }
 
     fn line_end(&mut self, at: usize, length: usize) {
