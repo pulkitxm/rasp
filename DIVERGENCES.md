@@ -169,6 +169,20 @@ A `style` attribute that contains a tag stays as written, and so does a page who
 
 An HTML code block in a Markdown file stays as written when formatting it would change a tag.
 
+## Markdown: a link label keeps its escapes
+
+A reference and its definition belong together when their labels are written the same way, escapes included. Prettier 3.10.3 removes the escapes it does not need from the label of a definition and of `[text][label]`, but not from `[label]`, so the link is lost.
+
+With the source:
+
+```text
+[a\_b]
+
+[a\_b]: https://example.com
+```
+
+Prettier prints `[a_b]: https://example.com`, and the page shows `[a_b]` instead of a link. rasp prints the label as written.
+
 ## Markdown: a code span line that would open a block stays indented
 
 Prettier 3.10.3 prints the later lines of a code span without the indentation of the list or quote around it, so each run moves such a line further to the left. Once it is far enough left, a line that starts like a list item, a heading or another block is no longer part of the code span. rasp keeps the indentation of those lines and moves the others where repeated runs of Prettier put them.
