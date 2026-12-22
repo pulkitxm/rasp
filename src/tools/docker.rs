@@ -56,6 +56,24 @@ pub(crate) fn is_dockerfile(name: &str) -> bool {
     Lang::detect(name) == Lang::Dockerfile
 }
 
+pub(crate) fn may_be_image(name: &str) -> bool {
+    name.starts_with("Dockerfile.") || name.starts_with("Containerfile.")
+}
+
+pub(crate) fn is_image(path: &Path, text: &str) -> bool {
+    let name = path.file_name().and_then(|name| name.to_str());
+    name.is_some_and(may_be_image)
+        && text
+            .lines()
+            .find(|line| !line.trim().is_empty() && !line.starts_with('#'))
+            .and_then(|line| line.split_whitespace().next())
+            .is_some_and(|word| {
+                ["FROM", "ARG"]
+                    .iter()
+                    .any(|start| word.eq_ignore_ascii_case(start))
+            })
+}
+
 #[derive(Debug, Deserialize)]
 struct Finding {
     code: String,

@@ -240,6 +240,9 @@ pub(crate) fn format(
     if formatter == Formatter::Mago && text.is_empty() {
         return Ok(String::new());
     }
+    if docker::is_image(path, text) {
+        return Ok(text.to_owned());
+    }
     let output = match formatter {
         Formatter::Shfmt => shell::format(path, text, &config.shell),
         Formatter::Gofmt => golang::format(path, text, &config.go),
@@ -348,7 +351,12 @@ pub(crate) fn format_all(
     Ok(files
         .iter()
         .zip(output)
-        .map(|((_, text), result)| not_emptied(text, result?))
+        .map(|((path, text), result)| {
+            if docker::is_image(path, text) {
+                return Ok((*text).to_owned());
+            }
+            not_emptied(text, result?)
+        })
         .collect())
 }
 
@@ -357,6 +365,11 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
         return Some(Linter::Actionlint);
     }
     let name = path.file_name()?.to_str()?;
+    if docker::may_be_image(name)
+        && std::fs::read_to_string(path).is_ok_and(|text| docker::is_image(path, &text))
+    {
+        return Some(Linter::Hadolint);
+    }
     if shell::is_shell(name) {
         return Some(Linter::Shellcheck);
     }
