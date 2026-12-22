@@ -157,6 +157,23 @@ pub(super) fn class_names<'a>(allocator: &'a Allocator, value: &'a str) -> Optio
     (!value.trim_ascii().is_empty()).then(|| collapse_whitespace(allocator, value))
 }
 
+pub(super) fn class_names_by_line<'a>(allocator: &'a Allocator, value: &'a str) -> Option<&'a str> {
+    let names = value.trim_ascii();
+    if !names.contains(['\n', '\r']) {
+        return class_names(allocator, value);
+    }
+    let mut printed = String::with_capacity(names.len());
+    for line in names.split(['\n', '\r']).filter(|line| !line.is_empty()) {
+        if !printed.is_empty() {
+            printed.push('\n');
+        }
+        let words = line.trim_ascii_start();
+        printed.push_str(&line[..line.len() - words.len()]);
+        printed.push_str(collapse_whitespace(allocator, words));
+    }
+    Some(allocator.alloc_str(&printed))
+}
+
 pub(super) fn write_attribute<'a>(
     t: &'a Tree<'a>,
     element: NodeId,
@@ -271,6 +288,8 @@ pub(super) fn write_attribute<'a>(
     let tag = t.tag(element);
     // A class list that collapses to nothing prints as written;
     // the names are split at ASCII whitespace only (DIVERGENCES.md#class-ascii-whitespace).
+    let keeps_lines = t.rules().template_expressions == TemplateExpressions::Astro;
+    let class_names = if keeps_lines { class_names_by_line } else { class_names };
     if class
         && reformat
         && let Some(names) = class_names(f.allocator(), raw)

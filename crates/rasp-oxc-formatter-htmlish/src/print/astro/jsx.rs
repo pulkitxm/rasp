@@ -175,7 +175,8 @@ fn node<'a>(t: &'a Tree<'a>, id: NodeId, s: &mut JsText<'a>, f: &mut HtmlishForm
                         let value = if attribute_name == "class"
                             && t.astro_element(id) != AstroElement::Component
                             && !js_sorts
-                            && let Some(names) = attribute::class_names(f.allocator(), value)
+                            && let Some(names) =
+                                attribute::class_names_by_line(f.allocator(), value)
                         {
                             names
                         } else {
