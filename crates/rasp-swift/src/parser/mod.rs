@@ -37,6 +37,7 @@ use crate::location::SourceLocations;
 use crate::syntax::{Raw, RawToken, SyntaxKind, TokenKind};
 
 const MAXIMUM_NESTING_LEVEL: usize = 256;
+const NESTED_TOO_DEEPLY: &str = "structure nesting level exceeded maximum";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParseError {
@@ -58,6 +59,12 @@ impl std::fmt::Display for SyntaxError {
 }
 
 impl std::error::Error for SyntaxError {}
+
+impl SyntaxError {
+    pub fn is_nested_too_deeply(&self) -> bool {
+        self.message == NESTED_TOO_DEEPLY
+    }
+}
 
 impl ParseError {
     pub fn at(self, source: &str) -> SyntaxError {
@@ -152,7 +159,7 @@ impl<'a> Parser<'a> {
 
     pub fn check_nesting(&self) -> PResult<()> {
         if self.nesting_level > MAXIMUM_NESTING_LEVEL {
-            return self.error("structure nesting level exceeded maximum");
+            return self.error(NESTED_TOO_DEEPLY);
         }
         Ok(())
     }

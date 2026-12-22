@@ -39,7 +39,13 @@ pub enum FormatError {
 impl fmt::Display for FormatError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidSyntax(error) => error.fmt(f),
+            Self::InvalidSyntax(error) => {
+                write!(
+                    f,
+                    "{}:{}: error: {}",
+                    error.line, error.column, error.message
+                )
+            }
             Self::Unsafe(message) => write!(f, "formatting is not safe: {message}"),
         }
     }

@@ -142,7 +142,7 @@ fn for_each<T: Send>(
     Ok((done, failures))
 }
 
-fn failed_file<T>(path: String, reason: String) -> Read<T> {
+const fn failed_file<T>(path: String, reason: String) -> Read<T> {
     Read::Failed(FileFailure {
         tool: "swiftlint",
         path,
@@ -190,6 +190,9 @@ fn lint_project(root: &Path, project: &Project, files: &[PathBuf]) -> Result<Lin
     let (found, failed) = for_each(root, project, files, |file, relative, text, folder| {
         let violations = match lint::lint(file, text, &folder.configuration) {
             Ok(violations) => violations,
+            Err(LintError::InvalidSyntax(error)) if error.is_nested_too_deeply() => {
+                return Ok(failed_file(relative.to_owned(), error.to_string()));
+            }
             Err(LintError::InvalidSyntax(error)) => {
                 return Ok(Read::Done(vec![finding(
                     relative,

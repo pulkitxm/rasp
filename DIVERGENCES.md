@@ -216,6 +216,52 @@ swift-format prints `case .box(let x)` and `case .box(let y)`, and `name(.box(y:
 
 rasp keeps every label, so one run is enough and the program stays the same.
 
+## Swift: a long range stays one expression
+
+When a range such as `(a)...(b)` does not fit on its line, swift-format 6.4.4 can break the line before the operator. An operator with a space before it and none after it is a prefix operator, so the second line becomes a statement of its own. The Swift compiler accepts that with a warning, and the variable holds only the first value.
+
+With the source, at a line length of 40:
+
+```swift
+let range = (first.lowerBound + offset)...(first.upperBound + offset)
+```
+
+swift-format prints the following, where `range` is an `Int` and not a `ClosedRange<Int>`:
+
+```swift
+let range =
+  (first.lowerBound + offset)
+  ...(first.upperBound + offset)
+```
+
+rasp breaks the line inside the parentheses, or lets it be too long.
+
+## Swift: attributes inside `#if` keep their lines
+
+swift-format 6.4.4 joins the line after `#endif` to it when the condition holds attributes, and joins the whole condition to one line before an `import`. The compiler rejects both.
+
+With the source:
+
+```swift
+#if compiler(>=6.3)
+  @inline(always)
+#endif
+@inlinable
+func run() {}
+```
+
+swift-format prints `#endif@inlinable` when `respectsExistingLineBreaks` is off. rasp keeps the line break, as later versions of swift-format do.
+
+## Swift: files that do not parse
+
+SwiftLint 0.65.1 lints a file that is not valid Swift: it guesses the tree and reports what it finds in the guess. rasp reports one error, `swiftlint/syntax_error`, with the place where the code stops being Swift, and no other finding for that file. The compiler rejects such a file too, so the findings of a guess do not help.
+
+## Swift: a `.swiftlint.yml` below the root
+
+People run SwiftLint in the folder that holds their `.swiftlint.yml`, and rasp runs at the root of the repository. When the root has no `.swiftlint.yml`, rasp treats the topmost folder that has one as SwiftLint does when it runs there: `included`, `excluded`, `parent_config`, `child_config`, `baseline`, `warning_threshold`, `strict` and `lenient` apply to that folder. SwiftLint started at the root ignores these settings of the file, and so lints folders such as `ios/Pods` that the file leaves out.
+
+Two patterns differ as well. `included: ["Sources/.*"]` lints the whole project in SwiftLint, because `.*` also matches `..`; in rasp it names the hidden entries of `Sources`. A remote `parent_config` or `child_config` is an error in rasp, because `rasp lint` does not download configurations.
+
 ## Swift: where swift-format changes code or loses comments
 
 swift-format 6.4.4 also deletes some comments, breaks some code and needs a second run in some files. rasp keeps the comments and the code, and writes the text that further runs of swift-format settle on. When it cannot, it leaves the file as it is and says so. [PARITY.md](crates/rasp-swift/PARITY.md) lists every known case with an example, and does the same for the findings and fixes of SwiftLint 0.65.1.

@@ -1,29 +1,33 @@
 use super::Rule;
 use crate::lint::calls::called_node;
 use crate::lint::file::File;
-use crate::lint::layout::starts_line;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
 use crate::syntax::{
-    FunctionCallExprSyntax, MemberAccessExprSyntax, Syntax, SyntaxKind, TokenSyntax,
+    FunctionCallExprSyntax, GenericSpecializationExprSyntax, LabeledExprSyntax,
+    SubscriptCallExprSyntax, Syntax, SyntaxKind,
 };
 
 pub const RULE: Rule = Rule::warning("multiline_function_chains", check).opt_in();
 
 const REASON: &str = "Chained function calls should be either on the same line, or one per line";
 
-struct Link<'a> {
-    period: TokenSyntax<'a>,
+struct Link {
+    period: usize,
     starts_line: bool,
 }
 
 fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
-    for call in file.nodes::<FunctionCallExprSyntax<'_>>() {
-        if is_called_again(*call) {
+    let calls = file.nodes::<FunctionCallExprSyntax<'_>>().map(|call| *call);
+    let subscripts = file
+        .nodes::<SubscriptCallExprSyntax<'_>>()
+        .map(|call| *call);
+    for node in calls.chain(subscripts) {
+        if is_called_again(node) {
             continue;
         }
-        let links = links(call);
-        let line = |link: &Link<'_>| file.line_number(link.period.start_position());
+        let links = links(file, node);
+        let line = |link: &Link| file.line_number(link.period);
         let is_multiline = links
             .windows(2)
             .any(|pair| line(&pair[0]) != line(&pair[1]));
@@ -31,18 +35,30 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
             continue;
         };
         for link in followers.iter().filter(|link| !link.starts_line) {
-            report.at(link.period.start_position(), REASON);
+            report.at(link.period, REASON);
         }
     }
+}
+
+fn callee(node: Syntax<'_>) -> Option<Syntax<'_>> {
+    node.as_::<GenericSpecializationExprSyntax<'_>>()
+        .map_or_else(|| called_node(node), |generic| Some(*generic.expression()))
+}
+
+fn is_call(node: Syntax<'_>) -> bool {
+    matches!(
+        node.kind(),
+        SyntaxKind::FunctionCallExpr | SyntaxKind::SubscriptCallExpr
+    )
 }
 
 fn is_called_again(call: Syntax<'_>) -> bool {
     let mut node = call;
     while let Some(parent) = node.parent() {
-        if called_node(parent) != Some(node) {
+        if callee(parent) != Some(node) {
             return false;
         }
-        if parent.kind() == SyntaxKind::FunctionCallExpr {
+        if is_call(parent) {
             return true;
         }
         node = parent;
@@ -50,25 +66,55 @@ fn is_called_again(call: Syntax<'_>) -> bool {
     false
 }
 
-fn links(call: FunctionCallExprSyntax<'_>) -> Vec<Link<'_>> {
+fn links(file: &File<'_>, call: Syntax<'_>) -> Vec<Link> {
     let mut links = Vec::new();
-    let mut link = None;
-    let mut node = Some(*call);
-    while let Some(current) = node {
-        if current.kind() == SyntaxKind::FunctionCallExpr {
-            links.extend(link.take());
-        } else if let Some(access) = current.as_::<MemberAccessExprSyntax<'_>>() {
-            let period = access.period();
-            let link = link.get_or_insert(Link {
-                period,
-                starts_line: false,
-            });
-            link.starts_line |= starts_line(period);
+    let mut call = call;
+    while let Some(called) = callee(call) {
+        let mut inner = called;
+        while !is_call(inner)
+            && let Some(next) = callee(inner)
+        {
+            inner = next;
         }
-        node = called_node(current);
+        let start = if is_call(inner) {
+            inner
+                .last_token()
+                .map_or(call.start_position(), |token| token.start_position())
+        } else if holds_a_call(inner) {
+            break;
+        } else {
+            called.start_position()
+        };
+        let range = start..called.end_position_before_trailing_trivia();
+        links.extend(Link::last_in(&file.source[range], start));
+        if !is_call(inner) {
+            break;
+        }
+        call = inner;
     }
-    links.extend(link);
     links
+}
+
+fn holds_a_call(node: Syntax<'_>) -> bool {
+    match node.kind() {
+        SyntaxKind::ArrayExpr | SyntaxKind::DictionaryExpr | SyntaxKind::ClosureExpr => false,
+        SyntaxKind::LabeledExprList if node.children().count() > 1 => false,
+        SyntaxKind::LabeledExpr if node.child(LabeledExprSyntax::LABEL).is_some() => false,
+        _ => is_call(node) || node.children().any(holds_a_call),
+    }
+}
+
+impl Link {
+    fn last_in(name: &str, start: usize) -> Option<Self> {
+        let starts_line = name.match_indices('.').any(|(index, _)| {
+            let before = &name[..index];
+            before[before.trim_end().len()..].contains('\n')
+        });
+        Some(Self {
+            period: start + name.rfind('.')?,
+            starts_line,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -84,8 +130,21 @@ mod tests {
 
     #[test]
     fn properties_belong_to_the_next_call() {
-        assert_marked(RULE, "", "a.b()\n  .c.d()\n  .e?[0]!.f()");
+        assert_marked(RULE, "", "a.b()\n  .c.d()\n  .e?[0]!↓.f()");
         assert_marked(RULE, "", "a.b()\n  .c()?.d↓.e()");
+    }
+
+    #[test]
+    fn subscripts_and_generic_calls_are_links() {
+        assert_marked(RULE, "", "a.b[\n  c\n]↓.d()");
+        assert_marked(RULE, "", "a.b(1)\n  .c<D.E>(1)↓.f()");
+        assert_marked(RULE, "", "a(\n  1\n).b()");
+    }
+
+    #[test]
+    fn a_call_in_parentheses_ends_the_chain() {
+        assert_marked(RULE, "", "(a.b()).c().d()\n  .e()↓.f()");
+        assert_marked(RULE, "", "(d: a.b()).c()\n  .e()↓.f()");
     }
 
     #[test]

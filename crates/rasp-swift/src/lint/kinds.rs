@@ -1,13 +1,16 @@
 use super::file::File;
 use crate::syntax::{
-    AttributeSyntax, DeclModifierSyntax, FunctionParameterSyntax, IdentifierTypeSyntax,
-    IfConfigClauseSyntax, IfConfigDeclSyntax, LabeledExprSyntax, OperatorDeclSyntax,
-    PlatformVersionItemSyntax, PlatformVersionSyntax, PrecedenceGroupAssociativitySyntax,
-    PrecedenceGroupRelationSyntax, Syntax, SyntaxKind, TokenKind, TokenSyntax, TriviaPiece,
+    AttributeSyntax, DeclModifierSyntax, ExpressionSegmentSyntax, FunctionParameterSyntax,
+    IdentifierTypeSyntax, IfConfigClauseSyntax, IfConfigDeclSyntax, LabeledExprSyntax,
+    OperatorDeclSyntax, PlatformVersionItemSyntax, PlatformVersionSyntax,
+    PrecedenceGroupAssociativitySyntax, PrecedenceGroupRelationSyntax,
+    SimpleStringLiteralExprSyntax, StringLiteralExprSyntax, Syntax, SyntaxCollection, SyntaxKind,
+    TokenKind, TokenSyntax, TriviaPiece,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
+    Anchor,
     Argument,
     Attribute,
     Comment,
@@ -27,12 +30,7 @@ impl Kind {
         Self::from_name(name).is_some()
             || matches!(
                 name.to_lowercase().as_str(),
-                "comment.mark"
-                    | "comment.url"
-                    | "doccomment.field"
-                    | "objectliteral"
-                    | "parameter"
-                    | "string_interpolation_anchor"
+                "comment.mark" | "comment.url" | "doccomment.field" | "objectliteral" | "parameter"
             )
     }
 
@@ -51,6 +49,7 @@ impl Kind {
                 Self::PoundDirective
             }
             "string" => Self::String,
+            "string_interpolation_anchor" => Self::Anchor,
             "typeidentifier" => Self::Type,
             _ => return None,
         })
@@ -80,8 +79,42 @@ pub fn kind_ranges(file: &File<'_>) -> Vec<KindRange> {
             _ => Kind::Comment,
         },
     });
-    let mut ranges: Vec<_> = tokens.chain(comments).collect();
+    let plain = file
+        .nodes::<SimpleStringLiteralExprSyntax<'_>>()
+        .map(|string| KindRange {
+            start: string.start_position(),
+            end: string.end_position_before_trailing_trivia(),
+            kind: Kind::String,
+        });
+    let strings = file
+        .nodes::<StringLiteralExprSyntax<'_>>()
+        .flat_map(ranges_of_string);
+    let mut ranges: Vec<_> = tokens.chain(comments).chain(plain).chain(strings).collect();
     ranges.sort_by_key(|range| range.start);
+    ranges
+}
+
+fn ranges_of_string(string: StringLiteralExprSyntax<'_>) -> Vec<KindRange> {
+    let mut ranges = Vec::new();
+    let mut start = string.start_position();
+    let mut push = |start, end, kind| {
+        if start < end {
+            ranges.push(KindRange { start, end, kind });
+        }
+    };
+    for segment in string.segments().iter() {
+        let Some(expression) = segment.as_::<ExpressionSegmentSyntax<'_>>() else {
+            continue;
+        };
+        push(start, expression.start_position(), Kind::String);
+        for parenthesis in [expression.left_paren(), expression.right_paren()] {
+            let position = parenthesis.start_position();
+            start = parenthesis.end_position_before_trailing_trivia();
+            push(position, start, Kind::Anchor);
+        }
+    }
+    let end = string.end_position_before_trailing_trivia();
+    push(start, end, Kind::String);
     ranges
 }
 
@@ -107,15 +140,17 @@ fn kind_of_token(token: TokenSyntax<'_>) -> Option<Kind> {
         | TokenKind::PoundElseif
         | TokenKind::PoundElse
         | TokenKind::PoundEndif => Kind::PoundDirective,
-        TokenKind::MultilineStringQuote
-        | TokenKind::RegexLiteralPattern
-        | TokenKind::RegexPoundDelimiter
-        | TokenKind::RegexSlash
-        | TokenKind::SingleQuote
-        | TokenKind::StringQuote
-        | TokenKind::StringSegment => Kind::String,
+        TokenKind::RegexLiteralPattern if !is_in_extended_regex(token) => Kind::Identifier,
+        TokenKind::RegexSlash if !is_in_extended_regex(token) => Kind::Operator,
         _ => return None,
     })
+}
+
+fn is_in_extended_regex(token: TokenSyntax<'_>) -> bool {
+    token
+        .parent()
+        .and_then(Syntax::first_token)
+        .is_some_and(|first| first.token_kind() == TokenKind::RegexPoundDelimiter)
 }
 
 fn kind_from_position(node: Syntax<'_>) -> Option<(Kind, bool)> {

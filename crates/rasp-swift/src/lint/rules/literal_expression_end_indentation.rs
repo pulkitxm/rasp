@@ -55,7 +55,14 @@ fn check_literal(file: &File<'_>, literal: &Literal, report: &mut Report<'_, '_>
     if expected.len() == literal.close - start {
         return;
     }
-    report.at(literal.close, REASON);
+    let actual = file.source[start..literal.close].chars().count();
+    report.at(
+        literal.close,
+        format!(
+            "{REASON}; expected indentation of {}, got {actual}",
+            expected.len()
+        ),
+    );
     if start + file.indentation(literal.close).len() == literal.close {
         report.edit(literal.close, start..literal.close, expected);
     } else {
@@ -66,7 +73,7 @@ fn check_literal(file: &File<'_>, literal: &Literal, report: &mut Report<'_, '_>
 
 #[cfg(test)]
 mod tests {
-    use crate::lint::testing::{fixed, positions};
+    use crate::lint::testing::{fixed, positions, violations};
 
     const RULE: &str = "literal_expression_end_indentation";
 
@@ -77,6 +84,16 @@ mod tests {
         assert_eq!(
             fixed(RULE, source),
             "\ta([\n\t\tb\n\t])\n\tc = [\n\t\td: e(\n\t\t\tf)\n\t]\n"
+        );
+    }
+
+    #[test]
+    fn the_reason_names_both_indentations() {
+        let found = violations(RULE, "", "  a = [\n    b,\n    \u{e9}(\n    c)]\n");
+        assert_eq!(
+            found[0].reason,
+            "Array and dictionary literal end should have the same indentation as the line that \
+             started it; expected indentation of 2, got 6"
         );
     }
 
