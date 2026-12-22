@@ -1332,3 +1332,41 @@ Berlin
 ```
 
 Prettier prints the lines without the spaces. rasp prints them as they are.
+
+## JSX: a line comment in a closing tag does not become text
+
+With the source:
+
+```text
+const a = <b>c</b // note
+>;
+```
+
+Prettier 3.10.3 prints the comment behind the tag:
+
+```text
+const a = (
+  <b>c</b> // note
+);
+```
+
+Inside another element, the comment is then text on the page:
+
+```text
+const a = (
+  <p>
+    <b>c</b> // note
+  </p>
+);
+```
+
+rasp keeps it in the tag:
+
+```text
+const a = (
+  <b>
+    c
+  </b // note
+  >
+);
+```

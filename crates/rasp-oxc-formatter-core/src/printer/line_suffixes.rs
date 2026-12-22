@@ -7,7 +7,7 @@ use super::call_stack::PrintElementArgs;
 pub(super) struct LineSuffixes<'a> {
     suffixes: Vec<LineSuffixEntry<'a>>,
     /// Does the last pending suffix hold a `//` comment, which would swallow the next one on its line?
-    ends_in_line_comment: bool,
+    holds_line_comment: bool,
 }
 
 impl<'a> LineSuffixes<'a> {
@@ -19,11 +19,11 @@ impl<'a> LineSuffixes<'a> {
         const HARD_BREAK: &FormatElement = &FormatElement::Line(LineMode::Hard);
 
         let start = self.suffixes.len();
-        if self.ends_in_line_comment {
+        if self.holds_line_comment {
             self.suffixes.push(LineSuffixEntry::Suffix(HARD_BREAK));
         }
         self.suffixes.extend(elements.into_iter().map(LineSuffixEntry::Suffix));
-        self.ends_in_line_comment = self.suffixes[start..].iter().any(|entry| match entry {
+        self.holds_line_comment = self.suffixes[start..].iter().any(|entry| match entry {
             LineSuffixEntry::Suffix(FormatElement::Text { text, .. }) => text.starts_with("//"),
             _ => false,
         });
@@ -34,7 +34,7 @@ impl<'a> LineSuffixes<'a> {
     pub(super) fn take_pending<'l>(
         &'l mut self,
     ) -> impl DoubleEndedIterator<Item = LineSuffixEntry<'a>> + 'l + ExactSizeIterator {
-        self.ends_in_line_comment = false;
+        self.holds_line_comment = false;
         self.suffixes.drain(..)
     }
 
