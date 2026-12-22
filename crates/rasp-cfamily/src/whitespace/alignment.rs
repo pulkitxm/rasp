@@ -3,7 +3,7 @@ Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
 use super::{Change, Layout, increment_change_spaces};
-use crate::budget::is_spent;
+use crate::budget::{is_spent, is_too_deep_to_lay_out};
 use crate::kinds::{Kind, Pp, Prec, TT};
 use crate::style::{
     AlignConsecutiveStyle, EscapedNewlineAlignmentStyle, FormatStyle, PointerAlignmentStyle,
@@ -282,6 +282,9 @@ where
 {
     let acs = rules.acs;
     let end = changes.len();
+    if is_too_deep_to_lay_out() {
+        return end;
+    }
     let mut sequence = Sequence::default();
     let level = changes
         .get(start_at)
@@ -421,9 +424,14 @@ where
         index += 1;
     }
 
+    if is_spent() {
+        return end;
+    }
     sequence.end = index;
-    while sequence.end < end && changes[sequence.end].newlines_before == 0 {
-        sequence.end += 1;
+    if sequence.start > 0 {
+        while sequence.end < end && changes[sequence.end].newlines_before == 0 {
+            sequence.end += 1;
+        }
     }
     sequence.align(rules, changes);
     index

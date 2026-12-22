@@ -196,23 +196,24 @@ fn without_double_parentheses<'a>(style: &FormatStyle, items: Vec<Item<'a>>) -> 
         if holds_comma_or_fold(content) {
             continue;
         }
-        let is_doubled = open > 0
+        let is_inside_a_type = open > 1
             && items[open - 1].is("(")
-            && partners[open - 1] == close + 1
-            && !open.checked_sub(2).is_some_and(|name| {
-                items[name].code().is_some_and(|name| {
-                    matches!(
-                        name,
-                        "decltype"
-                            | "typeof"
-                            | "__typeof__"
-                            | "__typeof"
-                            | "typeof_unqual"
-                            | "__attribute__"
-                            | "__attribute"
-                    )
-                })
+            && items[open - 2].code().is_some_and(|name| {
+                matches!(
+                    name,
+                    "decltype"
+                        | "typeof"
+                        | "__typeof__"
+                        | "__typeof"
+                        | "typeof_unqual"
+                        | "__attribute__"
+                        | "__attribute"
+                )
             });
+        if is_inside_a_type {
+            continue;
+        }
+        let is_doubled = open > 0 && items[open - 1].is("(") && partners[open - 1] == close + 1;
         let is_returned = returns
             && matches!(before, Some("return" | "co_return"))
             && items.get(close + 1).is_some_and(|next| next.is(";"))

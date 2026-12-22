@@ -74,7 +74,7 @@ fn official_mistakes_that_change_the_code_are_refused() {
     let macros = "BasedOnStyle: LLVM\nMacros: [\"M=x\"]\n";
     let comment = "int a = M\n// c\n;\n";
     assert_eq!(once(macros, comment), "int a =\n    M\n    // c ;\n");
-    refused(macros, comment, "the comment c became the comment c;");
+    refused(macros, comment, "the comment c became the comment c ;");
 }
 
 #[test]
