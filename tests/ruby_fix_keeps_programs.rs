@@ -135,3 +135,11 @@ puts list, text, first, last
         &source.replace("(first, _), last", "(first,), last"),
     );
 }
+
+#[test]
+fn a_call_after_a_top_level_return_stays() {
+    assert_fixed(
+        "# frozen_string_literal: true\n\nreturn abort('no input') if ARGV.empty?\n\nreturn 1 if ARGV.one?\n",
+        "# frozen_string_literal: true\n\nreturn abort('no input') if ARGV.empty?\n\nreturn if ARGV.one?\n",
+    );
+}

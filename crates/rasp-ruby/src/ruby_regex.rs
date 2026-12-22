@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use fancy_regex::{Regex, RegexBuilder};
@@ -280,28 +281,28 @@ impl Regexp {
 
     #[must_use]
     pub fn is_match(&self, text: &str) -> bool {
-        self.0.is_match(text).unwrap_or(false)
+        answer(self.0.is_match(text)).unwrap_or(false)
     }
 
     #[must_use]
     pub fn find<'t>(&self, text: &'t str) -> Option<fancy_regex::Match<'t>> {
-        self.0.find(text).ok().flatten()
+        answer(self.0.find(text)).flatten()
     }
 
     #[must_use]
     pub fn captures<'t>(&self, text: &'t str) -> Option<fancy_regex::Captures<'t, str>> {
-        self.0.captures(text).ok().flatten()
+        answer(self.0.captures(text)).flatten()
     }
 
     pub fn find_iter<'t>(&self, text: &'t str) -> impl Iterator<Item = fancy_regex::Match<'t>> {
-        self.0.find_iter(text).filter_map(Result::ok)
+        self.0.find_iter(text).filter_map(answer)
     }
 
     pub fn captures_iter<'t>(
         &self,
         text: &'t str,
     ) -> impl Iterator<Item = fancy_regex::Captures<'t, str>> {
-        self.0.captures_iter(text).filter_map(Result::ok)
+        self.0.captures_iter(text).filter_map(answer)
     }
 
     #[must_use]
@@ -310,12 +311,24 @@ impl Regexp {
         text: &str,
         with: impl Fn(&fancy_regex::Captures<'_, str>) -> String,
     ) -> String {
-        self.0
-            .replace_all(text, |captures: &fancy_regex::Captures<'_, str>| {
-                with(captures)
-            })
-            .into_owned()
+        let replace = |captures: &fancy_regex::Captures<'_, str>| with(captures);
+        answer(self.0.try_replacen(text, 0, replace))
+            .map_or_else(|| text.to_owned(), std::borrow::Cow::into_owned)
     }
+}
+
+static GAVE_UP: AtomicBool = AtomicBool::new(false);
+
+fn answer<T>(result: Result<T, fancy_regex::Error>) -> Option<T> {
+    if result.is_err() {
+        GAVE_UP.store(true, Ordering::Relaxed);
+    }
+    result.ok()
+}
+
+#[must_use]
+pub fn has_given_up() -> bool {
+    GAVE_UP.load(Ordering::Relaxed)
 }
 
 #[macro_export]

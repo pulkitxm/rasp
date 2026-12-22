@@ -345,7 +345,7 @@ pub(super) fn version_in(lock: &str) -> Option<String> {
     })
 }
 
-fn bundle_hint(dir: &Path) -> Option<String> {
+pub(super) fn bundle_hint(dir: &Path) -> Option<String> {
     if std::env::var_os("BUNDLE_GEMFILE").is_some() {
         return None;
     }
@@ -416,7 +416,7 @@ fn run_correction(
 #[derive(Deserialize)]
 struct Report {
     files: Vec<FileReport>,
-    summary: Summary,
+    summary: Option<Summary>,
 }
 
 #[derive(Deserialize)]
@@ -426,9 +426,11 @@ struct Summary {
 }
 
 impl Report {
-    const fn is_whole(&self) -> bool {
-        self.summary.inspected_file_count > 0
-            && self.summary.inspected_file_count >= self.summary.target_file_count
+    fn is_whole(&self) -> bool {
+        self.summary.as_ref().is_none_or(|summary| {
+            summary.inspected_file_count > 0
+                && summary.inspected_file_count >= summary.target_file_count
+        })
     }
 }
 

@@ -247,7 +247,9 @@ impl Configs {
             let file = store.config_path(path).unwrap_or_default();
             let reason = error.to_string();
             let reason = reason.strip_prefix(&format!("{file}: ")).unwrap_or(&reason);
-            ConfigError::new(PathBuf::from(&file), reason.to_owned())
+            let hint = path.parent().and_then(rubocop::bundle_hint);
+            let hint = hint.map_or_default(|hint| format!(" ({hint})"));
+            ConfigError::new(PathBuf::from(&file), format!("{reason}{hint}"))
         });
         if rubocop::is_chosen() || (config.is_err() && rubocop::available()) {
             return Ok(Engine::Installed(config));
@@ -767,6 +769,15 @@ fn lint_file(rel: &str, file: &Path, config: &Config) -> Result<Inspected> {
     })
 }
 
+fn note_slow_patterns() {
+    if rasp_ruby::ruby_regex::has_given_up() {
+        note(
+            "a pattern, such as one in AllowedPatterns of a RuboCop configuration, took too long on some text and counted as no match there"
+                .to_owned(),
+        );
+    }
+}
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let mut split = split(root, files);
     let mut linted = Linted::default();
@@ -784,6 +795,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             })
             .collect()
     })?;
+    note_slow_patterns();
     linted.refused = split.refused;
     for (config, reason) in split.left {
         linted.failed.push(FileFailure {

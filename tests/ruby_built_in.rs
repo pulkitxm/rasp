@@ -877,3 +877,20 @@ fn text_that_is_not_the_program_is_not_taken_from_an_installed_rubocop() {
     assert!(project.read("a.rb").contains("x = 1"), "{}", shown(&output));
     assert!(!project.read("a.rb").contains("garbage"));
 }
+
+#[test]
+fn a_pattern_that_takes_too_long_is_named() {
+    let project = Project::new(&[
+        (
+            ".rubocop.yml",
+            "Layout/LineLength:\n  AllowedPatterns:\n    - '(?=a)(a|aa|b(?!c))+\\1$'\n",
+        ),
+        ("a.rb", &format!("# {}!\n", "a".repeat(200))),
+    ]);
+    let output = project.rasp(&["lint", "."]);
+    assert!(
+        shown(&output).contains("took too long"),
+        "{}",
+        shown(&output)
+    );
+}

@@ -114,6 +114,10 @@ fn code_that_is_nested_too_deep_gets_no_advice_about_the_ruby_version() {
     let text = format!("x = a{}\n", " + a".repeat(30_000));
     let config = config();
     let found = on_a_worker_stack(|| lint("a.rb", text.into_bytes(), &config).unwrap());
-    let messages: Vec<_> = found.iter().map(|offense| &offense.message).collect();
+    let messages: Vec<_> = found
+        .offenses
+        .iter()
+        .map(|offense| &offense.message)
+        .collect();
     assert_eq!(messages, ["nested more than 12000 levels deep"]);
 }

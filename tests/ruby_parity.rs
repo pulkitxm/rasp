@@ -131,7 +131,9 @@ fn layout_corrections_match_rubocop_unless_they_change_the_code() {
     let mut refused = 0;
     for file in &files {
         let (got, want) = (read(&ours, file), read(&theirs, file));
-        if shown.contains(&format!("failed {file}")) {
+        if want.trim().is_empty() && !read(&source, file).trim().is_empty() {
+            assert_eq!(got, read(&source, file), "{file}");
+        } else if shown.contains(&format!("failed {file}")) {
             refused += 1;
             assert_eq!(got, read(&source, file), "{file}");
             assert_ne!(got, want, "{file}");
