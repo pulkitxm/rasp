@@ -296,7 +296,16 @@ pub fn write_mapping_item<'a>(
     // A value with no forced break keeps the group flat and is measured in full.
     let value_content_fmt = format_with(move |f: &mut YamlFormatter<'_, 'a>| {
         flush_leading_comments(value_start, f);
-        write!(f, group(&format_with(|f| write_node(value_node, f))));
+        let opens_beside_key = in_flow == FlowParent::No
+            && matches!(value_node.content, Content::FlowMapping(_) | Content::FlowSequence(_))
+            && pending_same_line_comment(value_node.span.end, f).is_some();
+        write!(
+            f,
+            group(&format_with(|f| {
+                write!(f, opens_beside_key.then_some(expand_parent()));
+                write_node(value_node, f);
+            }))
+        );
     })
     .memoized();
 
