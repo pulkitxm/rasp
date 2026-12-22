@@ -159,12 +159,12 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
             && matches!(name_raw, "if" | "else" | "while"));
 
     if let Some(prelude) = &at_rule.prelude {
-        // postcss folds a no-gap, non-paren prelude into the at-rule NAME
+        // postcss folds a no-gap prelude that is no paren and no string into the at-rule NAME
         // (`@page:first` stays tight); reproduce by checking the source gap.
         let name_end = at_rule.name.span().end;
         let prelude_span = to_span(prelude.span());
         let fused =
-            name_end == prelude_span.start && !source.text_for(&prelude_span).starts_with('(');
+            name_end == prelude_span.start && !ends_at_rule_name(source.text_for(&prelude_span));
         if fused {
             value::write_verbatim(prelude_span, f);
         } else if is_control_directive {
@@ -349,8 +349,8 @@ pub(super) fn write_verbatim_at_rule_tail<'a>(
         write!(f, [":", space(), text(value.trim_start())]);
     } else if !raw.is_empty() {
         // postcss keeps a no-gap prelude fused to the NAME (`@a:b` stays tight),
-        // but a leading `(` still gets the printer's space.
-        if name_end != prelude_start || raw.starts_with('(') && !raw.starts_with("()") {
+        // but a leading `(` or quote still gets the printer's space.
+        if name_end != prelude_start || ends_at_rule_name(raw) && !raw.starts_with("()") {
             write!(f, space());
         }
         write!(f, text(raw));
@@ -367,6 +367,10 @@ pub(super) fn write_verbatim_at_rule_tail<'a>(
     } else {
         write!(f, ";");
     }
+}
+
+fn ends_at_rule_name(prelude: &str) -> bool {
+    prelude.starts_with(['(', '"', '\''])
 }
 
 /// The comments before `start` lead what follows; after a `//`, it continues one level in.
