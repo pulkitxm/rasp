@@ -14,6 +14,7 @@ pub(super) enum Event {
     Newline,
     NameNewline,
     Asterisk,
+    Stars,
     Comment,
     Element(Shape),
     TagEnd,
@@ -158,10 +159,12 @@ impl<'s> Scanner<'s> {
         let rest = self.rest();
         let indent = rest.len() - rest.trim_start_matches([' ', '\t', '\u{c}']).len();
         if rest[indent..].starts_with('*') {
-            self.at += indent;
-            let start = self.take(|c| c == '*');
-            self.push(Event::Asterisk, start);
-        } else if report && indent < rest.len() {
+            let start = self.at + indent;
+            self.at = start;
+            self.take(|c| c == '*');
+            let single = self.at == start + 1;
+            self.push(if single { Event::Asterisk } else { Event::Stars }, start);
+        } else if report && indent < rest.len() && !matches!(rest, "\n" | "\r\n" | "\r") {
             self.missing.push(line);
         }
     }

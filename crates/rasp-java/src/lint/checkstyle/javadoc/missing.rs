@@ -13,15 +13,18 @@ fn is_open_type(kind: ClassKind) -> bool {
     matches!(kind, ClassKind::Interface | ClassKind::Annotation)
 }
 
+fn enclosing(file: &File<'_>, id: Id) -> Option<Id> {
+    file.ancestors(id).find(|outer| class(file, *outer).is_some())
+}
+
 pub(super) fn is_visible(file: &File<'_>, id: Id, modifiers: Id) -> bool {
     let Data::Modifiers { flags, .. } = file.data(modifiers) else {
         return false;
     };
     let implied = !flags.contains(Flags::PRIVATE)
-        && file
-            .parent(id)
-            .and_then(|parent| class(file, parent))
-            .is_some_and(|parent| is_open_type(parent.kind));
+        && enclosing(file, id)
+            .and_then(|outer| class(file, outer))
+            .is_some_and(|outer| is_open_type(outer.kind));
     flags.contains(Flags::PUBLIC) || flags.contains(Flags::PROTECTED) || implied
 }
 
@@ -33,6 +36,14 @@ fn has_annotation(file: &File<'_>, modifiers: Id, names: &[&str]) -> bool {
         matches!(file.data(*annotation), Data::Annotation { ty, .. }
             if names.contains(&file.text(file.ast[*ty].start, file.ast[*ty].end)))
     })
+}
+
+pub(super) fn constant_owner(file: &File<'_>, body: Id) -> Option<Id> {
+    let creation = file.parent(body)?;
+    let constant = file.parent(creation)?;
+    let is_body = matches!(file.data(constant), Data::Variable(variable) if variable.enum_constant);
+    file.parent(constant)
+        .filter(|owner| is_body && class(file, *owner).is_some())
 }
 
 struct Reach {
@@ -47,25 +58,25 @@ fn reach(file: &File<'_>) -> Reach {
     };
     for (id, node) in file.nodes() {
         let index = id.0 as usize;
-        let parent = file.parent(id).map(|parent| parent.0 as usize);
-        let outer = |all: &[bool]| parent.and_then(|parent| all.get(parent)).copied();
-        let (types, methods) = match &node.data {
-            Data::CompilationUnit { .. } => (true, true),
-            Data::Class(class) if class.kind == ClassKind::Implicit => (true, true),
-            Data::Class(class) if !class.name.is_empty() => {
-                let visible = is_visible(file, id, class.modifiers);
-                let public = matches!(file.data(class.modifiers),
-                    Data::Modifiers { flags, .. } if flags.contains(Flags::PUBLIC));
-                let listed = public || class.kind == ClassKind::Annotation;
-                (
-                    visible && outer(&reach.types) == Some(true),
-                    visible && listed && outer(&reach.methods) == Some(true),
-                )
-            }
-            _ => continue,
+        let Data::Class(class) = &node.data else {
+            continue;
         };
-        reach.types[index] = types;
-        reach.methods[index] = methods;
+        let owner = if class.name.is_empty() {
+            constant_owner(file, id)
+        } else {
+            enclosing(file, id)
+        };
+        let outer = |all: &[bool]| owner.is_none_or(|owner| all[owner.0 as usize]);
+        if class.kind == ClassKind::Implicit || class.name.is_empty() && owner.is_none() {
+            continue;
+        }
+        let public = matches!(file.data(class.modifiers),
+            Data::Modifiers { flags, .. } if flags.contains(Flags::PUBLIC));
+        let body = class.name.is_empty();
+        let visible = body || is_visible(file, id, class.modifiers);
+        let listed = body || public || class.kind == ClassKind::Annotation;
+        reach.types[index] = visible && outer(&reach.types);
+        reach.methods[index] = visible && listed && outer(&reach.methods);
     }
     reach
 }
@@ -85,7 +96,8 @@ pub(super) fn check(file: &File<'_>, docs: &Docs, found: &mut Vec<Finding>) {
         match &node.data {
             Data::Class(class)
                 if reach.types[id.0 as usize]
-                    && class.kind != ClassKind::Implicit
+                    && !class.name.is_empty()
+                    && !docs.has_declaration(file.line(node.start))
                     && !has_annotation(file, class.modifiers, &["Generated"]) =>
             {
                 let message = format!("Document `{}` with a Javadoc comment", class.name);

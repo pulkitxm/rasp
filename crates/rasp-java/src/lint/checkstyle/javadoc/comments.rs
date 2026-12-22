@@ -1,5 +1,4 @@
 use super::Docs;
-use super::tree::is_blank;
 use crate::ast::{Data, Id};
 use crate::lint::{File, Finding};
 use crate::token::TokenKind;
@@ -19,16 +18,15 @@ pub(super) fn location(file: &File<'_>, docs: &Docs, found: &mut Vec<Finding>) {
         if !first.ends_with('\n') {
             continue;
         }
-        let is_empty = |line: &str| is_blank(line.trim_start().trim_start_matches('*'));
-        let second = lines.next().unwrap_or_default();
-        if !is_blank(first.trim_start_matches('*')) || is_empty(second) && !is_empty_doc(text) {
+                let second = lines.next().unwrap_or_default();
+        if !is_empty(first) || is_empty(second) && !is_empty(text) {
             let message = "Start the text of the comment on the second line".to_owned();
             found.push(file.finding("JavadocContentLocation", comment.start, message));
         }
     }
 }
 
-fn is_empty_doc(text: &str) -> bool {
+fn is_empty(text: &str) -> bool {
     text.chars().all(|c| c.is_whitespace() || c == '*')
 }
 

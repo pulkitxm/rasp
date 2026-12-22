@@ -8,6 +8,7 @@ pub(super) fn check(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding>) {
     let mut report = |at: u32, message: &str| {
         found.push(file.finding(RULE, at, message.to_owned()));
     };
+    let start = doc.nodes.get(1).map_or(doc.start, |first| first.start);
     if let Some(index) = leading_summary(doc) {
         if !is_good_summary(doc, index) {
             let message = "Write a full sentence that ends with a period in `{@summary}`";
@@ -27,10 +28,9 @@ pub(super) fn check(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding>) {
     }
     if !has_sentence(doc) {
         let message = "Start the comment with a summary sentence that ends with a period";
-        report(doc.start, message);
+        report(start, message);
     } else if is_forbidden(&plain(doc, 1, doc.description())) {
-        report(
-            doc.start,
+        report(start,
             "Start the summary with a capitalized fragment, not with a filler phrase",
         );
     }
@@ -129,30 +129,49 @@ fn ends_sentence(text: &str) -> bool {
 fn has_sentence(doc: &Doc<'_>) -> bool {
     let mut started = false;
     for (index, node) in doc.children(0) {
-        match node.kind {
+        let visible = match node.kind {
             Kind::Block => return false,
-            Kind::Text => {
-                let text = doc.text(node);
+            Kind::Text => index..index + 1,
+            Kind::Element(Shape::Closed | Shape::Unclosed) if !started => index..node.last,
+            _ => continue,
+        };
+        for index in visible {
+            let inner = &doc.nodes[index];
+            if inner.kind == Kind::Text && !inner.in_inline {
+                let text = doc.text(inner);
                 if ends_sentence(text) {
                     return true;
                 }
+                if text.contains('.') {
+                    return has_later_sentence(doc, index + 1);
+                }
                 started |= !is_blank(text);
             }
-            Kind::Element(Shape::Closed | Shape::Unclosed) if !started => {
-                for inner in doc.nodes.get(index..node.last).unwrap_or_default() {
-                    if inner.kind == Kind::Text && !inner.in_inline {
-                        let text = doc.text(inner);
-                        if ends_sentence(text) {
-                            return true;
-                        }
-                        started |= !is_blank(text);
-                    }
-                }
-            }
-            _ => {}
         }
     }
     false
+}
+
+fn has_later_sentence(doc: &Doc<'_>, first: usize) -> bool {
+    let mut at = doc.nodes[first - 1].end;
+    for node in doc.nodes.get(first..).unwrap_or_default() {
+        if node.kind == Kind::Text {
+            if ends_token(doc.between(at, node.start)) || ends_sentence(doc.text(node)) {
+                return true;
+            }
+            at = node.end;
+        }
+    }
+    ends_token(doc.between(at, doc.end))
+}
+
+fn ends_token(text: &str) -> bool {
+    text.match_indices('.').any(|(at, _)| {
+        text[at + 1..]
+            .chars()
+            .next()
+            .is_none_or(|c| c.is_whitespace() || c == '}')
+    })
 }
 
 fn plain(doc: &Doc<'_>, first: usize, last: usize) -> String {
