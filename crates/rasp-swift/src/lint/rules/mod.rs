@@ -1,4 +1,5 @@
 mod comma;
+mod compiler_protocol_init;
 mod deployment_target;
 mod duplicated_key_in_dictionary_literal;
 mod for_where;
@@ -69,6 +70,7 @@ impl Rule {
 
 pub static RULES: &[Rule] = &[
     comma::RULE,
+    compiler_protocol_init::RULE,
     deployment_target::RULE,
     duplicated_key_in_dictionary_literal::RULE,
     for_where::RULE,
