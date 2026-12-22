@@ -8,7 +8,6 @@ use serde::Deserialize;
 
 use super::batch::{self, Batch};
 use super::managed::{Archive, Asset, Tool};
-use super::mirror::Mirror;
 use super::relative::Relative;
 use super::tool_key::Key;
 use super::{Found, run_tool};
@@ -137,10 +136,9 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>>
     let Some(binary) = swift_format() else {
         bail!("swift-format is not installed; install a Swift toolchain or set RASP_SWIFT_FORMAT");
     };
-    let mirror = Mirror::new(files)?;
-    for config in batch::configs(files, &[".swift-format"])? {
-        mirror.copy(&config)?;
-    }
+    let Some((mirror, _)) = batch::mirror(files, &[".swift-format"]) else {
+        return Ok(batch::alone(files, format));
+    };
     let mut groups: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
     for (index, (path, _)) in files.iter().enumerate() {
         let path = std::path::absolute(path)?;

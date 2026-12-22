@@ -247,7 +247,7 @@ pub(crate) fn format_all(
         Formatter::Ktlint => kotlin::format_all(files),
         Formatter::GoogleJavaFormat => java::format_all(files, &config.java),
         Formatter::SwiftFormat => swift::format_all(files),
-        Formatter::Rustfmt => rust::format_all(files),
+        Formatter::Rustfmt => Ok(rust::format_all(files)),
         _ => Ok(files
             .iter()
             .map(|(path, text)| format(formatter, path, text, config))

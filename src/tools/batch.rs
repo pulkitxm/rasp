@@ -45,7 +45,7 @@ impl Batch<'_> {
                 .map(|(index, target)| (index, self.mirror.read(target)))
                 .collect();
         }
-        let (left, right) = chunk.split_at(chunk.len() / 2);
+        let (left, right) = chunk.split_at(chunk.len().div_euclid(2));
         let (mut results, rest) = rayon::join(|| self.format(left), || self.format(right));
         results.extend(rest);
         results
@@ -69,15 +69,11 @@ pub(crate) fn in_order(
 
 pub(crate) fn alone(
     files: &[Source<'_>],
-    indices: &[usize],
-    format: &(dyn Fn(&Path, &str) -> Result<String> + Sync),
-) -> Vec<(usize, Result<String>)> {
-    indices
+    format: impl Fn(&Path, &str) -> Result<String> + Sync,
+) -> Vec<Result<String>> {
+    files
         .par_iter()
-        .filter_map(|index| {
-            let (path, text) = files.get(*index)?;
-            Some((*index, format(path, text)))
-        })
+        .map(|(path, text)| format(path, text))
         .collect()
 }
 
@@ -88,7 +84,19 @@ pub(crate) fn nearest(path: &Path, names: &[&str]) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-pub(crate) fn configs(files: &[Source<'_>], names: &[&str]) -> Result<Vec<PathBuf>> {
+pub(crate) fn mirror(files: &[Source<'_>], names: &[&str]) -> Option<(Mirror, Vec<PathBuf>)> {
+    let configs = configs(files, names).ok()?;
+    let mirror = Mirror::new(files).ok()?;
+    if nearest(mirror.root(), names).is_some() {
+        return None;
+    }
+    for config in &configs {
+        mirror.copy(config).ok()?;
+    }
+    Some((mirror, configs))
+}
+
+fn configs(files: &[Source<'_>], names: &[&str]) -> Result<Vec<PathBuf>> {
     let mut dirs = std::collections::BTreeSet::new();
     for (path, _) in files {
         for dir in std::path::absolute(path)?.ancestors().skip(1) {

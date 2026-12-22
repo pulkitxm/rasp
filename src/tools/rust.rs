@@ -9,7 +9,6 @@ use serde::Deserialize;
 
 use super::Found;
 use super::batch::{self, Batch};
-use super::mirror::Mirror;
 use super::tool_key::Key;
 use crate::diagnostic::Severity;
 
@@ -249,15 +248,15 @@ fn ignores_paths(config: &Path) -> bool {
 
 type Group = (PathBuf, Option<PathBuf>, Option<String>);
 
-pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>> {
-    let mirror = Mirror::new(files)?;
-    let mut ignoring = BTreeSet::new();
-    for config in batch::configs(files, &CONFIGS)? {
-        mirror.copy(&config)?;
-        if ignores_paths(&config) {
-            ignoring.extend(config.parent().map(Path::to_path_buf));
-        }
-    }
+pub(crate) fn format_all(files: &[(&Path, &str)]) -> Vec<Result<String>> {
+    let Some((mirror, configs)) = batch::mirror(files, &CONFIGS) else {
+        return batch::alone(files, format);
+    };
+    let ignoring: BTreeSet<&Path> = configs
+        .iter()
+        .filter(|config| ignores_paths(config))
+        .filter_map(|config| config.parent())
+        .collect();
     let mut groups: BTreeMap<Group, Vec<usize>> = BTreeMap::new();
     let mut single = Vec::new();
     for (index, (path, _)) in files.iter().enumerate() {
@@ -270,7 +269,13 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>>
             _ => single.push(index),
         }
     }
-    let mut results = batch::alone(files, &single, &format);
+    let mut results: Vec<_> = single
+        .par_iter()
+        .filter_map(|index| {
+            let (path, text) = files.get(*index)?;
+            Some((*index, format(path, text)))
+        })
+        .collect();
     for ((rustfmt, scope, edition), indices) in &groups {
         let cwd = scope.clone().or_else(|| {
             let (path, _) = files.get(*indices.first()?)?;
@@ -303,7 +308,7 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>>
             .collect();
         results.extend(chunks.into_iter().flatten());
     }
-    Ok(batch::in_order(files.len(), results))
+    batch::in_order(files.len(), results)
 }
 
 fn workspaces(files: &[PathBuf]) -> BTreeSet<PathBuf> {
@@ -608,6 +613,7 @@ mod tests {
             ("empty.rs", ""),
             ("crlf.rs", "fn  a( ){}\r\nfn b( ) {}\r\n"),
             ("kept.rs", "#![rustfmt::skip]\nfn  k( ){}\n"),
+            ("bom.rs", "\u{feff}fn  m( ){}\n"),
         ];
         let paths: Vec<_> = sources.iter().map(|(name, _)| root.join(name)).collect();
         let files: Vec<(&Path, &str)> = paths
@@ -615,10 +621,14 @@ mod tests {
             .zip(sources)
             .map(|(path, (_, text))| (path.as_path(), text))
             .collect();
-        let batched = format_all(&files).unwrap();
-        assert!(batched[1].is_err());
-        assert!(batched[3].is_ok());
-        assert!(batched[4].is_err());
+        let batched = format_all(&files);
+        let failed: Vec<&str> = sources
+            .iter()
+            .zip(&batched)
+            .filter(|(_, result)| result.is_err())
+            .map(|((name, _), _)| *name)
+            .collect();
+        assert_eq!(failed, ["broken.rs", "new_async.rs"]);
         for ((path, text), batched) in files.iter().zip(batched) {
             let alone = format(path, text).map_err(|error| error.to_string());
             assert_eq!(
