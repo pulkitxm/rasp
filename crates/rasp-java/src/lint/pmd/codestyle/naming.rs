@@ -74,7 +74,7 @@ pub fn classes(file: &File<'_>, found: &mut Vec<Violation>) {
             if is_utility(file, id, class) {
                 kind = "utility class";
             }
-            if testing::is_test_class(file, id, class) {
+            if !tree::is_nested(file, id) && testing::is_test_class(file, id, class) {
                 pattern = TEST_CLASS;
             }
         }

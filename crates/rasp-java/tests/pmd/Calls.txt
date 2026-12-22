@@ -1,0 +1,92 @@
+30 9 30 15 NonExhaustiveSwitch 3 Switch statements or expressions should be exhaustive, add a default case (or missing enum branches)
+38 9 38 15 NonExhaustiveSwitch 3 Switch statements or expressions should be exhaustive, add a default case (or missing enum branches)
+45 9 45 15 EmptyControlStatement 3 Empty switch statement
+47 9 47 15 NonExhaustiveSwitch 3 Switch statements or expressions should be exhaustive, add a default case (or missing enum branches)
+60 9 60 15 NonExhaustiveSwitch 3 Switch statements or expressions should be exhaustive, add a default case (or missing enum branches)
+64 9 64 15 NonExhaustiveSwitch 3 Switch statements or expressions should be exhaustive, add a default case (or missing enum branches)
+67 9 67 15 NonExhaustiveSwitch 3 Switch statements or expressions should be exhaustive, add a default case (or missing enum branches)
+71 25 71 31 UnusedLocalVariable 3 Avoid unused local variables such as 'circle'.
+72 29 72 33 UnusedLocalVariable 3 Avoid unused local variables such as 'side'.
+74 17 74 24 UselessParentheses 4 Useless parentheses around `color`.
+78 17 78 23 NonExhaustiveSwitch 3 Switch statements or expressions should be exhaustive, add a default case (or missing enum branches)
+82 61 82 78 LooseCoupling 3 Avoid using implementation types like 'ArrayList'; use the interface instead
+84 9 84 48 OptimizableToArrayCall 3 This call to Collection.toArray() may be optimizable
+85 9 85 40 OptimizableToArrayCall 3 This call to Collection.toArray() may be optimizable
+86 9 86 39 OptimizableToArrayCall 3 This call to Collection.toArray() may be optimizable
+86 23 86 38 UselessParentheses 4 Useless parentheses around `new String[1]`.
+90 9 90 41 OptimizableToArrayCall 3 This call to Collection.toArray() may be optimizable
+91 9 91 44 OptimizableToArrayCall 3 This call to Collection.toArray() may be optimizable
+94 18 94 22 UnusedLocalVariable 3 Avoid unused local variables such as 'kept'.
+94 25 94 62 OptimizableToArrayCall 3 This call to Collection.toArray() may be optimizable
+94 25 94 32 UselessParentheses 4 Useless parentheses around `names`.
+103 13 103 32 BigIntegerInstantiation 3 Don't create instances of already existing BigInteger and BigDecimal (ZERO, ONE, TEN)
+103 34 103 53 BigIntegerInstantiation 3 Don't create instances of already existing BigInteger and BigDecimal (ZERO, ONE, TEN)
+103 55 103 74 BigIntegerInstantiation 3 Don't create instances of already existing BigInteger and BigDecimal (ZERO, ONE, TEN)
+103 76 103 96 BigIntegerInstantiation 3 Don't create instances of already existing BigInteger and BigDecimal (ZERO, ONE, TEN)
+104 34 104 53 BigIntegerInstantiation 3 Don't create instances of already existing BigInteger and BigDecimal (ZERO, ONE, TEN)
+105 13 105 30 BigIntegerInstantiation 3 Don't create instances of already existing BigInteger and BigDecimal (ZERO, ONE, TEN)
+105 32 105 50 BigIntegerInstantiation 3 Don't create instances of already existing BigInteger and BigDecimal (ZERO, ONE, TEN)
+105 52 105 71 AvoidDecimalLiteralsInBigDecimalConstructor 3 Avoid creating BigDecimal with a decimal (float/double) literal. Use a String literal
+105 73 105 93 BigIntegerInstantiation 3 Don't create instances of already existing BigInteger and BigDecimal (ZERO, ONE, TEN)
+106 13 106 32 BigIntegerInstantiation 3 Don't create instances of already existing BigInteger and BigDecimal (ZERO, ONE, TEN)
+106 34 106 53 BigIntegerInstantiation 3 Don't create instances of already existing BigInteger and BigDecimal (ZERO, ONE, TEN)
+106 55 106 76 BigIntegerInstantiation 3 Don't create instances of already existing BigInteger and BigDecimal (ZERO, ONE, TEN)
+107 13 107 43 BigIntegerInstantiation 3 Don't create instances of already existing BigInteger and BigDecimal (ZERO, ONE, TEN)
+107 17 107 37 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.math': 'BigDecimal' is already in scope because it is imported in this file
+107 45 107 64 BigIntegerInstantiation 3 Don't create instances of already existing BigInteger and BigDecimal (ZERO, ONE, TEN)
+107 66 107 91 BigIntegerInstantiation 3 Don't create instances of already existing BigInteger and BigDecimal (ZERO, ONE, TEN)
+108 45 108 70 BigIntegerInstantiation 3 Don't create instances of already existing BigInteger and BigDecimal (ZERO, ONE, TEN)
+108 60 108 65 UselessParentheses 4 Useless parentheses around `"1"`.
+114 9 114 21 UnusedReturnValue 3 Result of 'java.util.List.size()' is ignored.
+115 9 115 21 UnusedReturnValue 3 Result of 'java.util.List.get()' is ignored.
+116 9 116 28 UnusedReturnValue 3 Result of 'java.util.List.contains()' is ignored.
+118 9 118 25 UnusedReturnValue 3 Result of 'java.util.List.iterator()' is ignored.
+119 9 119 41 UnusedReturnValue 3 Result of 'java.util.stream.Stream.map()' is ignored.
+121 9 121 21 UnusedReturnValue 3 Result of 'java.util.Map.get()' is ignored.
+122 9 122 23 UnusedReturnValue 3 Result of 'java.lang.Object.getClass()' is ignored.
+123 9 123 19 UnusedReturnValue 3 Result of 'java.lang.String.trim()' is ignored.
+124 9 124 21 UnusedReturnValue 3 Result of 'java.lang.String.length()' is ignored.
+125 9 125 26 UnusedReturnValue 3 Result of 'java.lang.String.valueOf()' is ignored.
+126 9 126 33 UnusedReturnValue 3 Result of 'java.lang.String.format()' is ignored.
+127 9 127 19 UnusedReturnValue 3 Result of 'java.io.InputStream.skip()' is ignored.
+129 9 129 29 UnusedReturnValue 3 Result of 'java.io.InputStream.read()' is ignored.
+130 9 130 35 UnusedReturnValue 3 Result of 'java.io.InputStream.read()' is ignored.
+135 9 135 43 UnusedReturnValue 3 Result of 'java.math.BigInteger.add()' is ignored.
+136 9 136 30 UnusedReturnValue 3 Result of 'java.math.BigDecimal.valueOf()' is ignored.
+137 9 137 21 UnusedReturnValue 3 Result of 'java.util.stream.Stream.of()' is ignored.
+138 9 138 19 UnusedReturnValue 3 Result of 'java.lang.Thread.toString()' is ignored.
+139 9 139 24 UnusedReturnValue 3 Result of 'java.lang.Object.hashCode()' is ignored.
+140 9 140 28 UnusedReturnValue 3 Result of 'java.lang.Object.equals()' is ignored.
+141 9 141 27 UnusedReturnValue 3 Result of 'java.lang.Object.toString()' is ignored.
+143 9 143 27 UnusedReturnValue 3 Result of 'java.lang.Object.hashCode()' is ignored.
+144 9 144 37 UnusedReturnValue 3 Result of 'java.lang.Object.equals()' is ignored.
+145 9 145 18 UnusedReturnValue 3 Result of 'java.lang.Thread.getName()' is ignored.
+146 9 146 18 UnusedReturnValue 3 Result of 'java.lang.Thread.isAlive()' is ignored.
+147 9 147 37 UnusedReturnValue 3 Result of 'java.time.Duration.ofDays()' is ignored.
+148 9 148 46 UnusedReturnValue 3 Result of 'java.time.LocalDate.plusDays()' is ignored.
+150 9 150 28 UnusedReturnValue 3 Result of 'com.google.common.collect.ImmutableList.of()' is ignored.
+151 9 151 29 UnusedReturnValue 3 Result of 'com.google.common.collect.Lists.newArrayList()' is ignored.
+152 9 152 29 UnusedReturnValue 3 Result of 'com.google.common.collect.Lists.reverse()' is ignored.
+154 9 154 40 UnusedReturnValue 3 Result of 'com.google.common.collect.ImmutableList.Builder.build()' is ignored.
+155 9 155 18 UnusedReturnValue 3 Result of 'calls.Calls.checked()' is ignored.
+158 9 158 30 UnusedReturnValue 3 Result of 'calls.Calls.Checked.first()' is ignored.
+162 9 162 40 UnusedReturnValue 3 Result of 'java.lang.Enum.compareTo()' is ignored.
+165 18 165 21 UnusedLocalVariable 3 Avoid unused local variables such as 'run'.
+165 24 165 42 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `names::size`
+166 18 166 23 UnusedLocalVariable 3 Avoid unused local variables such as 'block'.
+166 34 166 46 UnusedReturnValue 3 Result of 'java.util.List.size()' is ignored.
+188 9 188 18 UnusedReturnValue 3 Result of 'calls.Calls.checked()' is ignored.
+204 9 204 21 DontCallThreadRun 4 Dont call Thread.run() explicitly, use Thread.start()
+205 9 205 18 DontCallThreadRun 4 Dont call Thread.run() explicitly, use Thread.start()
+208 9 208 14 DontCallThreadRun 4 Dont call Thread.run() explicitly, use Thread.start()
+209 9 209 19 DontCallThreadRun 4 Dont call Thread.run() explicitly, use Thread.start()
+210 9 210 20 DontCallThreadRun 4 Dont call Thread.run() explicitly, use Thread.start()
+211 9 211 27 DontCallThreadRun 4 Dont call Thread.run() explicitly, use Thread.start()
+213 9 213 37 DontCallThreadRun 4 Dont call Thread.run() explicitly, use Thread.start()
+213 9 213 15 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'Thread': 'currentThread' is already in scope
+214 33 214 44 AvoidThreadGroup 3 Avoid using java.lang.ThreadGroup; it is not thread safe
+215 17 215 40 AvoidThreadGroup 3 Avoid using java.lang.ThreadGroup; it is not thread safe
+216 17 216 33 AvoidThreadGroup 3 Avoid using java.lang.ThreadGroup; it is not thread safe
+217 9 217 37 AvoidThreadGroup 3 Avoid using java.lang.ThreadGroup; it is not thread safe
+218 13 218 16 AvoidThreadGroup 3 Avoid using java.lang.ThreadGroup; it is not thread safe
+219 13 219 24 AvoidThreadGroup 3 Avoid using java.lang.ThreadGroup; it is not thread safe

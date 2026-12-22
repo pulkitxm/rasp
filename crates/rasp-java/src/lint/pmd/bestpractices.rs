@@ -1,5 +1,6 @@
 mod addresses;
 mod declarations;
+mod switches;
 
 use super::Rule;
 
@@ -10,4 +11,5 @@ pub(super) const RULES: &[Rule] = &[
     declarations::double_brace,
     declarations::one_declaration_per_line,
     declarations::unused_label,
+    switches::not_exhaustive,
 ];

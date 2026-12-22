@@ -7,7 +7,20 @@ use crate::lint::pmd::{File, Violation};
 const EMPTY: Kind = ("EmptyCatchBlock", 3);
 const GENERIC: Kind = ("AvoidCatchingGenericException", 3);
 const FINALLY: Kind = ("ReturnFromFinallyBlock", 3);
+const THROWABLE: Kind = ("DoNotExtendJavaLangThrowable", 3);
 const INSTANCEOF: Kind = ("AvoidInstanceofChecksInCatchClause", 3);
+
+pub fn extends_throwable(file: &File<'_>, found: &mut Vec<Violation>) {
+    for (_, class) in tree::classes(file) {
+        if let Some(ty) = class
+            .extends
+            .filter(|ty| is_exactly(file, *ty, "java.lang.Throwable"))
+        {
+            let message = "Exceptions should not extend java.lang.Throwable";
+            report(file, found, THROWABLE, tree::span(file, ty), message);
+        }
+    }
+}
 
 pub fn empty_catch(file: &File<'_>, found: &mut Vec<Violation>) {
     for (id, node) in file.nodes() {

@@ -1,9 +1,11 @@
 mod conditions;
 mod exceptions;
+mod instances;
 mod literals;
 mod loops;
 mod methods;
 mod operators;
+mod results;
 
 use super::{Rule, singletons};
 
@@ -15,6 +17,8 @@ pub(super) const RULES: &[Rule] = &[
     exceptions::empty_catch,
     exceptions::instanceof_in_catch,
     exceptions::return_from_finally,
+    exceptions::extends_throwable,
+    instances::unreachable_class,
     literals::octal_escapes,
     literals::octal_values,
     loops::branching_as_last,
@@ -27,5 +31,6 @@ pub(super) const RULES: &[Rule] = &[
     methods::single_method_singleton,
     operators::assignment_in_operand,
     operators::multiple_unary,
+    results::unused,
     singletons::new_instances,
 ];

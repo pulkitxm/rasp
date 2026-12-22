@@ -4,7 +4,6 @@ use super::super::typing::{is_annotated, is_collection};
 use super::super::{Rule, Violation, comments};
 use super::{Certainty, Dataflow, File, is_field};
 use crate::ast::{Data, Flags, Id, LiteralKind};
-use std::collections::BTreeMap;
 
 const FALL_THROUGH: Kind = ("ImplicitSwitchFallThrough", 3);
 const NULL_COLLECTION: Kind = ("ReturnEmptyCollectionRatherThanNull", 1);
@@ -189,7 +188,7 @@ fn yielded(file: &File<'_>, switch: Id, cases: &[Id], values: &mut Vec<Id>) {
 }
 
 fn singular_field(file: &File<'_>, flow: &Dataflow, found: &mut Vec<Violation>) {
-    let mut usages: BTreeMap<Id, Vec<Id>> = BTreeMap::new();
+    let mut fields = Vec::new();
     for (id, variable) in tree::variables(file) {
         let is_candidate = tree::role(file, id) == Role::Field
             && !variable.enum_constant
@@ -199,20 +198,11 @@ fn singular_field(file: &File<'_>, flow: &Dataflow, found: &mut Vec<Violation>) 
             && !tree::enclosing_class(file, id)
                 .is_some_and(|owner| is_annotated(file, owner, GENERATING));
         if is_candidate {
-            usages.insert(id, Vec::new());
+            fields.push(id);
         }
     }
-    if usages.is_empty() {
-        return;
-    }
-    for (id, _) in file.nodes() {
-        if let Some(field) = file.types().declaration(id)
-            && let Some(usages) = usages.get_mut(&field)
-        {
-            usages.push(id);
-        }
-    }
-    for (field, usages) in usages {
+    for field in fields {
+        let usages = file.types().usages(field);
         let is_read = usages.iter().any(|usage| is_read(file, *usage));
         if is_read
             && usages
@@ -250,14 +240,7 @@ fn is_read(file: &File<'_>, usage: Id) -> bool {
     if !matches!(file.data(statement), Data::ExpressionStatement { .. }) {
         return true;
     }
-    file.parent(statement)
-        .is_some_and(|owner| match file.data(owner) {
-            Data::For { init, update, .. } => {
-                init.contains(&statement) || update.contains(&statement)
-            }
-            Data::Case { body, .. } => *body == Some(statement),
-            _ => false,
-        })
+    !tree::is_whole(file, statement)
 }
 
 fn is_local(file: &File<'_>, flow: &Dataflow, field: Id, usage: Id) -> bool {
