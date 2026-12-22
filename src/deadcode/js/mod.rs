@@ -10,6 +10,7 @@ mod pages;
 mod parse;
 pub(crate) mod plugins;
 mod scripts;
+mod tsconfig;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -405,6 +406,31 @@ impl std::fmt::Debug for Graph<'_> {
     }
 }
 
+fn is_declaration(path: &Path) -> bool {
+    path.to_str().is_some_and(|p| {
+        [".d.ts", ".d.mts", ".d.cts"]
+            .iter()
+            .any(|ext| p.ends_with(ext))
+    })
+}
+
+fn declared_script(path: &Path) -> Option<PathBuf> {
+    let text = path.to_str()?;
+    [
+        (".d.ts", ["js", "jsx"]),
+        (".d.mts", ["mjs", "js"]),
+        (".d.cts", ["cjs", "js"]),
+    ]
+    .iter()
+    .find_map(|(ext, scripts)| Some((text.strip_suffix(ext)?, scripts)))
+    .and_then(|(stem, scripts)| {
+        scripts
+            .iter()
+            .map(|ext| PathBuf::from(format!("{stem}.{ext}")))
+            .find(|script| script.is_file())
+    })
+}
+
 fn is_script(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
@@ -644,6 +670,15 @@ impl Graph<'_> {
                         .iter()
                         .map(|r| self.target(path, &r.specifier))
                         .collect();
+                    for at in 0..imports.len() {
+                        if let Some((_, Some(file))) = imports.get(at)
+                            && let Some(script) = declared_script(file)
+                            && let Some(import) = module.imports.get(at).cloned()
+                        {
+                            module.imports.push(import);
+                            imports.push((Target::Skip, Some(script)));
+                        }
+                    }
                     (path.clone(), module, imports, reexports)
                 })
                 .collect();
@@ -1490,7 +1525,15 @@ fn is_referenced(ws: &Ws, dependency: &str, visited: &mut BTreeSet<String>) -> b
 }
 
 fn is_ambient(module: &Module, source: &str) -> bool {
-    (module.imports.is_empty() && module.exports.is_empty() && module.reexports.is_empty())
+    let referenced = |specifier: &str| {
+        source.lines().any(|line| {
+            line.trim_start().starts_with("///")
+                && line.contains(specifier.trim_start_matches("./"))
+        })
+    };
+    (module.imports.iter().all(|i| referenced(&i.specifier))
+        && module.exports.is_empty()
+        && module.reexports.is_empty())
         || source.contains("declare global")
         || source.contains("declare module")
 }
@@ -1661,6 +1704,15 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     _ = entries.insert(path);
                 }
             }
+        }
+        if let Some(included) = tsconfig::included(root, &ws.dir) {
+            entries.extend(
+                files
+                    .iter()
+                    .filter(|(path, _)| is_declaration(path))
+                    .filter(|(path, _)| included.matches(&rel_path(root, path)))
+                    .map(|(path, _)| path.clone()),
+            );
         }
         if let Some(Json::Object(scripts)) = ws.manifest.get("scripts") {
             for (name, script) in scripts {
