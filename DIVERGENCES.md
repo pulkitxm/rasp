@@ -167,6 +167,28 @@ which renders one item, Prettier prints the following on its second run, which r
 
 rasp prints the source as it is.
 
+## SCSS: a number in a string inside `#{}` keeps its digits
+
+When a string holds an interpolation that repeats the string's own quotes, Prettier 3.10.3 takes the inner string for bare code and rewrites a number in it. In Sass the inner text is a string, so its value changes.
+
+With the source:
+
+```scss
+a {
+  b: "size-#{f(".50")}";
+}
+```
+
+Prettier prints:
+
+```scss
+a {
+  b: "size-#{f("0.5")}";
+}
+```
+
+rasp prints the source.
+
 ## `.inc`, `.scd`, `.yy` and `.ice` files are left alone
 
 Prettier 3.10.3 picks a parser from the file extension and reads `.inc` as HTML, `.scd` as Markdown, and `.yy` and `.ice` as JSON. In most projects these extensions belong to other languages: `.inc` is a C, assembly, BitBake or PHP include, `.scd` a scdoc manual page, `.yy` a Bison grammar and `.ice` a Slice interface.
