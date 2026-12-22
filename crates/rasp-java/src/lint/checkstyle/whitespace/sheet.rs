@@ -13,7 +13,6 @@ impl Marks {
     pub const CASE_END: Self = Self(1 << 4);
     pub const LABEL_COLON: Self = Self(1 << 5);
     pub const CAST: Self = Self(1 << 6);
-    pub const ANNOTATION_START: Self = Self(1 << 7);
     pub const ANNOTATION_END: Self = Self(1 << 8);
     pub const ANNOTATION_ARGUMENTS: Self = Self(1 << 9);
     pub const YIELD: Self = Self(1 << 10);
@@ -282,6 +281,15 @@ impl<'f, 's> Sheet<'f, 's> {
         Some(self.operator_of(ty))
     }
 
+    pub fn is_constructor(&self, select: Id) -> bool {
+        match self.file.data(select) {
+            Data::Identifier { name } | Data::MemberSelect { name, .. } => {
+                matches!(*name, "this" | "super")
+            }
+            _ => false,
+        }
+    }
+
     pub fn operator_of(&self, id: Id) -> usize {
         let file = self.file;
         let node = &file.ast[id];
@@ -310,7 +318,7 @@ impl<'f, 's> Sheet<'f, 's> {
         }
     }
 
-    fn partner(&self, index: usize) -> usize {
+    pub fn partner(&self, index: usize) -> usize {
         self.partners.get(index).copied().unwrap_or(index)
     }
 
@@ -399,7 +407,6 @@ impl<'f, 's> Sheet<'f, 's> {
             Data::Labeled { .. } => self.mark(first() + 1, Marks::LABEL_COLON),
             Data::TypeCast { .. } => self.mark_pair(first(), Marks::CAST),
             Data::Annotation { ty, .. } => {
-                self.mark(first(), Marks::ANNOTATION_START);
                 self.mark(last(), Marks::ANNOTATION_END);
                 self.mark(file.token_index(end_of(*ty)), Marks::ANNOTATION_ARGUMENTS);
             }

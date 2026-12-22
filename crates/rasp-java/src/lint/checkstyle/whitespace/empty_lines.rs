@@ -182,15 +182,6 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
         }
     }
 
-    fn is_constructor(&self, select: Id) -> bool {
-        match self.file.data(select) {
-            Data::Identifier { name } | Data::MemberSelect { name, .. } => {
-                matches!(*name, "this" | "super")
-            }
-            _ => false,
-        }
-    }
-
     fn type_anchor(&self, id: Id) -> u32 {
         let mut id = id;
         loop {
@@ -228,7 +219,7 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
                         .file
                         .token_index(self.file.ast[*expr].end)
                         .saturating_sub(1),
-                    Data::MethodInvocation { select, .. } if self.is_constructor(*select) => {
+                    Data::MethodInvocation { select, .. } if self.sheet.is_constructor(*select) => {
                         let end = self.file.ast[*select].end;
                         self.file.token_index(end).saturating_sub(1)
                     }
@@ -267,7 +258,8 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
         };
         let first_type = types.first().or(module.as_ref()).copied();
         if let Some(package) = package {
-            self.package(*package, first_type, found);
+            let types: Vec<Id> = types.iter().chain(module).copied().collect();
+            self.package(*package, imports, &types, found);
         }
         for id in imports {
             if !self.is_import(*id) {
@@ -301,13 +293,25 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
         }
     }
 
+    fn has_plain_modifier(&self, id: Id) -> bool {
+        let modifiers = match self.file.data(id) {
+            Data::Class(class) => class.modifiers,
+            Data::Method(method) => method.modifiers,
+            Data::Variable(variable) => variable.modifiers,
+            _ => return false,
+        };
+        let modifiers = &self.file.ast[modifiers];
+        let first = self.sheet.kind(self.file.token_index(modifiers.start));
+        modifiers.start < modifiers.end && first != TokenKind::At
+    }
+
     fn follows_doc(&self, at: u32) -> bool {
         let last = self.comments_before(at).last();
         let text = last.map(|start| self.file.text(start, at).trim_end());
         text.is_some_and(|text| text.starts_with("/**") && text != "/**/")
     }
 
-    fn package(&self, id: Id, first_type: Option<Id>, found: &mut Vec<Finding>) {
+    fn package(&self, id: Id, imports: &[Id], types: &[Id], found: &mut Vec<Finding>) {
         let Data::Package {
             annotations, name, ..
         } = self.file.data(id)
@@ -332,20 +336,43 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
         let Some(next) = self.file.next(end) else {
             return;
         };
-        let declared = first_type.filter(|id| self.file.ast[*id].start == next.start);
-        if next.kind != TokenKind::Semicolon && declared.is_some() {
-            self.separate(
-                end,
-                self.next_anchor(next.kind, next.start, declared),
-                found,
-            );
+        let from = self.file.line_index(end.saturating_sub(1));
+        let line = |at: u32| self.file.line_index(at);
+        let nodes: Vec<Id> = imports.iter().chain(types).copied().collect();
+        let node_at = |at: u32| {
+            let index = nodes.binary_search_by_key(&at, |id| self.file.ast[*id].start);
+            index.ok().and_then(|index| nodes.get(index)).copied()
+        };
+        let mut token = next;
+        while line(token.start) == from {
+            let end = node_at(token.start).map_or(token.end, |id| self.file.ast[id].end);
+            match self.file.next(end) {
+                Some(after) => token = after,
+                None => break,
+            }
+        }
+        let node = node_at(token.start);
+        let is_import = |id: Id| {
+            matches!(
+                self.file.data(id),
+                Data::Import { .. } | Data::EmptyStatement
+            )
+        };
+        let comment = self
+            .comments_before(token.start)
+            .filter(|_| node.is_none_or(|id| is_import(id) || self.has_plain_modifier(id)))
+            .find(|comment| line(*comment) > from);
+        let at = comment.unwrap_or(node.map_or(token.start, |id| self.anchor(id)));
+        let first = node_at(next.start);
+        let first_at = first.map_or(next.start, |id| self.anchor(id));
+        if line(next.start) == from {
+            let close = line(at) == from + 1;
+            self.report(if close { at } else { first_at }, found);
         } else {
-            let line = self.file.line_index(end.saturating_sub(1));
-            let at = self
-                .comments_before(next.start)
-                .find(|comment| self.file.line_index(*comment) > line)
-                .unwrap_or(next.start);
             self.separate(end, at, found);
+            if first.is_some_and(|id| !is_import(id)) {
+                self.separate(end, first_at, found);
+            }
         }
     }
 
