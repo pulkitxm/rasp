@@ -349,17 +349,15 @@ mod tests {
             glibc.starts_on(system.path()).unwrap_err().to_string(),
             "it has no build that runs without glibc, which this system does not have; set RASP_MAGO to a local binary"
         );
-        assert!(
-            tool("https://example.com/buf-Linux")
-                .starts_on(system.path())
-                .is_ok()
-        );
+        tool("https://example.com/buf-Linux")
+            .starts_on(system.path())
+            .unwrap();
         for loader in ["lib64/ld-linux-x86-64.so.2", "lib/ld-linux-aarch64.so.1"] {
             let loader = system.path().join(loader);
             std::fs::create_dir_all(loader.parent().unwrap()).unwrap();
             std::fs::write(loader, "").unwrap();
         }
-        assert!(glibc.starts_on(system.path()).is_ok());
+        glibc.starts_on(system.path()).unwrap();
     }
 
     #[test]
