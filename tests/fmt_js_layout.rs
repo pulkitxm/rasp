@@ -385,3 +385,8 @@ fn a_comment_before_the_semicolon_in_front_of_else() {
 fn line_comments_around_a_semicolon_stay_apart() {
     matches_prettier("line-comments-around-semicolon.js");
 }
+
+#[test]
+fn a_comment_in_a_computed_key_goes_above_the_property() {
+    matches_prettier("comment-in-computed-key.js");
+}

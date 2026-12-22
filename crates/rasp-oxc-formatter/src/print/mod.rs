@@ -238,11 +238,7 @@ fn write_comments_of_property_value(
     if comments.is_empty() {
         return;
     }
-    let key_end = if key.is_computed() {
-        f.comments().position_after_character(key.span().end, b']')
-    } else {
-        key.span().end
-    };
+    let key_end = key.span().end;
     let count = comments
         .iter()
         .take_while(|comment| {
