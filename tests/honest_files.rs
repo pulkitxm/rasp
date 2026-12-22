@@ -384,6 +384,7 @@ fn check_counts_what_it_did_not_read_in_every_format_and_on_every_run() {
 
 #[cfg(unix)]
 mod closed {
+    use std::io::Write as _;
     use std::os::unix::fs::PermissionsExt as _;
 
     use super::*;
@@ -392,7 +393,11 @@ mod closed {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o000)).unwrap();
         let closed = std::fs::File::open(path).is_err() && std::fs::read_dir(path).is_err();
         if !closed {
-            eprintln!("skipped: this user can read {}", path.display());
+            drop(writeln!(
+                std::io::stderr(),
+                "skipped: this user can read {}",
+                path.display()
+            ));
         }
         closed
     }
@@ -550,7 +555,11 @@ mod closed {
     #[cfg(feature = "python")]
     #[test]
     fn a_closed_python_file_is_one_failure() {
-        let project = Project::new(&[("a.py", b"x = 1\n"), ("ok.py", b"x = 1\n")]);
+        let project = Project::new(&[
+            ("a.py", b"x = 1\n"),
+            ("ok.py", b"x = 1\n"),
+            ("ok.js", b"const a = 1;\n"),
+        ]);
         let file = project.root().join("a.py");
         if !close(&file) {
             return;
