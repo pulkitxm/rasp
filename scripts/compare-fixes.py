@@ -23,38 +23,100 @@ GEMS = "https://rubygems.org/downloads/{}-{}.gem"
 UBUNTU = "http://archive.ubuntu.com/ubuntu/pool/universe/"
 
 DART = {
-    "args": ("2.7.0", "d0481093c50b1da8910eb0bb301626d4d8eb7284aa739614d2b394ee09e3ea04"),
-    "path": ("1.9.1", "75cca69d1490965be98c73ceaea117e8a04dd21217b37b292c9ddbec0d955bc5"),
-    "collection": ("1.19.1", "2f5709ae4d3d59dd8f7cd309b4e023046b57d8a6c82130785d2b0e5868084e76"),
-    "http": ("1.7.0", "79f17b885a65319586e991fd2a5adaf1cb5d42e2a5c284ed9eb214fb7fa0346c"),
-    "shelf": ("1.4.3", "e75e9cf311d7fd712048038cc17c25199c38536c20330d53e7db058b543d5a48"),
-    "yaml": ("3.1.4", "f67cdd8e07d3c6329146aaef1ba043542b3134c12489f553ca9a7435d1068aea"),
-    "petitparser": ("7.3.0", "e26319313eacfffd9bd6050936e8f737348774320a1413df686c5568abfa14f8"),
-    "xml": ("7.2.0", "e50aca797a31e0cc84de6fad87088c28adc6ea9f0cc41528c4218024e2253f59"),
-    "archive": ("4.7.1", "2fda90592c0afd219c5e285618a98da835cd10df38372666093d25dfe457a2d0"),
+    "args": (
+        "2.7.0",
+        "d0481093c50b1da8910eb0bb301626d4d8eb7284aa739614d2b394ee09e3ea04",
+    ),
+    "path": (
+        "1.9.1",
+        "75cca69d1490965be98c73ceaea117e8a04dd21217b37b292c9ddbec0d955bc5",
+    ),
+    "collection": (
+        "1.19.1",
+        "2f5709ae4d3d59dd8f7cd309b4e023046b57d8a6c82130785d2b0e5868084e76",
+    ),
+    "http": (
+        "1.7.0",
+        "79f17b885a65319586e991fd2a5adaf1cb5d42e2a5c284ed9eb214fb7fa0346c",
+    ),
+    "shelf": (
+        "1.4.3",
+        "e75e9cf311d7fd712048038cc17c25199c38536c20330d53e7db058b543d5a48",
+    ),
+    "yaml": (
+        "3.1.4",
+        "f67cdd8e07d3c6329146aaef1ba043542b3134c12489f553ca9a7435d1068aea",
+    ),
+    "petitparser": (
+        "7.3.0",
+        "e26319313eacfffd9bd6050936e8f737348774320a1413df686c5568abfa14f8",
+    ),
+    "xml": (
+        "7.2.0",
+        "e50aca797a31e0cc84de6fad87088c28adc6ea9f0cc41528c4218024e2253f59",
+    ),
+    "archive": (
+        "4.7.1",
+        "2fda90592c0afd219c5e285618a98da835cd10df38372666093d25dfe457a2d0",
+    ),
 }
 
 RUBY = {
-    "rack": ("3.2.9", "8235c1d08f0c461bedcff4413bbeba888173e5b09e1332ae951c98f0ee460dcc"),
-    "sinatra": ("4.2.2", "3a0e63c600eb65d7ad6fa0d597a9533f2870d1862cc63ab7b0f7f0ad449ad42f"),
-    "jekyll": ("4.4.1", "4c1144d857a5b2b80d45b8cf5138289579a9f8136aadfa6dd684b31fe2bc18c1"),
-    "rake": ("13.4.2", "cb825b2bd5f1f8e91ca37bddb4b9aaf345551b4731da62949be002fa89283701"),
-    "sidekiq": ("8.1.8", "27cde03db00d3b683b75225733a37f9b6537ef8067e7b377e216e553d21f9104"),
-    "thor": ("1.5.0", "e3a9e55fe857e44859ce104a84675ab6e8cd59c650a49106a05f55f136425e73"),
-    "puma": ("8.2.0", "236da0618bbdfeca3e386cbe62ec186f712ec6f1227a8569a531392dcd9f8fde"),
-    "faraday": ("2.17.0", "03133b59bf91442cc161eca7300b5c923024d2f67100b651baf584ce3d6c081d"),
-    "devise": ("5.0.4", "d605f2b85854e74e56ee789e2d398702bc2d06e6bcd894717a670a3199c74cc1"),
+    "rack": (
+        "3.2.9",
+        "8235c1d08f0c461bedcff4413bbeba888173e5b09e1332ae951c98f0ee460dcc",
+    ),
+    "sinatra": (
+        "4.2.2",
+        "3a0e63c600eb65d7ad6fa0d597a9533f2870d1862cc63ab7b0f7f0ad449ad42f",
+    ),
+    "jekyll": (
+        "4.4.1",
+        "4c1144d857a5b2b80d45b8cf5138289579a9f8136aadfa6dd684b31fe2bc18c1",
+    ),
+    "rake": (
+        "13.4.2",
+        "cb825b2bd5f1f8e91ca37bddb4b9aaf345551b4731da62949be002fa89283701",
+    ),
+    "sidekiq": (
+        "8.1.8",
+        "27cde03db00d3b683b75225733a37f9b6537ef8067e7b377e216e553d21f9104",
+    ),
+    "thor": (
+        "1.5.0",
+        "e3a9e55fe857e44859ce104a84675ab6e8cd59c650a49106a05f55f136425e73",
+    ),
+    "puma": (
+        "8.2.0",
+        "236da0618bbdfeca3e386cbe62ec186f712ec6f1227a8569a531392dcd9f8fde",
+    ),
+    "faraday": (
+        "2.17.0",
+        "03133b59bf91442cc161eca7300b5c923024d2f67100b651baf584ce3d6c081d",
+    ),
+    "devise": (
+        "5.0.4",
+        "d605f2b85854e74e56ee789e2d398702bc2d06e6bcd894717a670a3199c74cc1",
+    ),
 }
 
 PHP = {
-    "composer": ("c/composer/composer_2.11.4.orig.tar.xz",
-        "56a6cd6148c87baa93f06832c590f90c5679127e65ddc403daf8e9db5929ced2"),
-    "phpunit": ("p/phpunit/phpunit_13.4.8+ds.orig.tar.xz",
-        "ee35f571f362b54d7b1629ad25b57fb2fd88edf88a189b7a9937519c950b789f"),
-    "monolog": ("p/php-monolog/php-monolog_3.14.0.orig.tar.xz",
-        "cf091822081e88a0f49afde9cf37b2209d9d751d58f5d2a581ca875ac5820cbc"),
-    "commonmark": ("p/php-league-commonmark/php-league-commonmark_2.11.1.orig.tar.xz",
-        "020022bd61921434c543cacb1121a24840ea916dad9df008f561cf8534067bbd"),
+    "composer": (
+        "c/composer/composer_2.11.4.orig.tar.xz",
+        "56a6cd6148c87baa93f06832c590f90c5679127e65ddc403daf8e9db5929ced2",
+    ),
+    "phpunit": (
+        "p/phpunit/phpunit_13.4.8+ds.orig.tar.xz",
+        "ee35f571f362b54d7b1629ad25b57fb2fd88edf88a189b7a9937519c950b789f",
+    ),
+    "monolog": (
+        "p/php-monolog/php-monolog_3.14.0.orig.tar.xz",
+        "cf091822081e88a0f49afde9cf37b2209d9d751d58f5d2a581ca875ac5820cbc",
+    ),
+    "commonmark": (
+        "p/php-league-commonmark/php-league-commonmark_2.11.1.orig.tar.xz",
+        "020022bd61921434c543cacb1121a24840ea916dad9df008f561cf8534067bbd",
+    ),
     "phpmyadmin": (
         "p/phpmyadmin/phpmyadmin_5.2.4~dev~git20261119.f3f112049a+dfsg.orig.tar.xz",
         "3dc9e461e44569eec829f34449eb86cdf09dd2f434f6335fc35b45b26c63dbc1",
@@ -76,7 +138,9 @@ DART_OPTIONS = """linter:
 """
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SAFE_RULES = (ROOT / "src/tools/php.rs").read_text().split("SAFE_FIXES", 1)[1].split("];", 1)[0]
+SAFE_RULES = (
+    (ROOT / "src/tools/php.rs").read_text().split("SAFE_FIXES", 1)[1].split("];", 1)[0]
+)
 
 
 def fetch(url, digest):
@@ -118,14 +182,19 @@ def official_ruby(folder):
     guard = ROOT / "src/tools/rubocop_literals.rb"
     files = [str(path.relative_to(folder)) for path in sorted(folder.rglob("*.rb"))]
     options = ["--autocorrect", "--force-exclusion", "--format=quiet"]
-    return run([os.environ["RASP_PARITY_RUBOCOP"], "--require", guard, *options, *files], folder)
+    return run(
+        [os.environ["RASP_PARITY_RUBOCOP"], "--require", guard, *options, *files],
+        folder,
+    )
 
 
 def official_php(folder):
     version = ["--php-version=7.4", "--allow-unsupported-php-version"]
     mago = [os.environ["RASP_PARITY_MAGO"], *version, "lint"]
     known = json.loads(run([*mago, "--list-rules", "--json"], folder).stdout)
-    rules = ",".join(rule["code"] for rule in known if f'"{rule["code"]}"' in SAFE_RULES)
+    rules = ",".join(
+        rule["code"] for rule in known if f'"{rule["code"]}"' in SAFE_RULES
+    )
     return run([*mago, "--fix", "--only", rules, "."], folder)
 
 
@@ -135,13 +204,17 @@ def dart(name, folder):
     (folder / "analysis_options.yaml").write_text(DART_OPTIONS)
     for pubspec in folder.rglob("pubspec.yaml"):
         kept = pubspec.read_text().splitlines(keepends=True)
-        start = next(i for i, line in enumerate(kept) if line.startswith("environment:"))
+        start = next(
+            i for i, line in enumerate(kept) if line.startswith("environment:")
+        )
         pubspec.write_text(f"name: {name}\n{kept[start]}{kept[start + 1]}")
 
 
 def ruby(name, folder):
     version, digest = RUBY[name]
-    with tarfile.open(fileobj=io.BytesIO(fetch(GEMS.format(name, version), digest))) as gem:
+    with tarfile.open(
+        fileobj=io.BytesIO(fetch(GEMS.format(name, version), digest))
+    ) as gem:
         unpack(gem.extractfile("data.tar.gz").read(), folder)
     (folder / ".rubocop.yml").write_text(
         "AllCops:\n  SuggestExtensions: false\n  NewCops: enable\n  TargetRubyVersion: 3.4\n"
@@ -182,7 +255,9 @@ def compare(rasp, language, name):
         said = run([rasp, "lint", "--fix", "."], ours, **{variable: os.environ[tool]})
         tool_said = official(theirs)
         if tool_said.returncode not in (0, 1):
-            raise SystemExit(f"{language} {name}: the tool failed: {tool_said.stderr[-500:]}")
+            raise SystemExit(
+                f"{language} {name}: the tool failed: {tool_said.stderr[-500:]}"
+            )
         got, wanted = texts(ours, suffix), texts(theirs, suffix)
         fixed = sum(wanted[path] != text for path, text in before.items())
         other = [path for path in before if got[path] != wanted[path]]
@@ -192,7 +267,9 @@ def compare(rasp, language, name):
         keep = os.environ.get("KEEP")
         if keep and other:
             for side in (ours, theirs):
-                shutil.copytree(side, pathlib.Path(keep) / name / side.name, dirs_exist_ok=True)
+                shutil.copytree(
+                    side, pathlib.Path(keep) / name / side.name, dirs_exist_ok=True
+                )
         warnings = [line for line in said.stderr.splitlines() if "could not" in line]
         return language, name, len(before), fixed, other, again, warnings
 
