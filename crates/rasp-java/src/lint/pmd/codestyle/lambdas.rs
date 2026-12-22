@@ -1,7 +1,7 @@
 use super::super::printing::print;
 use super::super::report::{Kind, report};
 use super::super::tree;
-use super::super::types::{MethodId, access};
+use super::super::types::{Sig, access};
 use super::super::{File, Violation};
 use crate::ast::{Data, Id};
 
@@ -31,7 +31,7 @@ pub fn method_references(file: &File<'_>, found: &mut Vec<Violation>) {
             continue;
         }
         let has_receiver = args.len() != params.len();
-        let shown = left_side(file, call, receiver, invocation.sig.sym, has_receiver);
+        let shown = left_side(file, call, receiver, &invocation.sig, has_receiver);
         let message =
             format!("Lambda expression could be written as a method reference: `{shown}::{name}`");
         report(file, found, RULE, tree::span(file, id), message);
@@ -101,11 +101,11 @@ fn left_side(
     file: &File<'_>,
     call: Id,
     receiver: Option<Id>,
-    method: MethodId,
+    sig: &Sig,
     has_receiver: bool,
 ) -> String {
     let types = file.types();
-    let method = types.method(method);
+    let method = types.method(sig.sym);
     let is_static = method.flags & access::STATIC != 0;
     match receiver {
         Some(receiver) if !has_receiver => {
@@ -128,7 +128,18 @@ fn left_side(
                 |holder| format!("{}.this", types.class(holder).simple),
             )
         }
-        _ => types.class(method.owner).simple,
+        _ => {
+            let mut dimensions = 0;
+            let mut owner = sig.owner;
+            while let Some(component) = types.component(owner) {
+                owner = component;
+                dimensions += 1;
+            }
+            let shown = types
+                .class_of(owner)
+                .map_or_else(|| types.describe(owner), |class| types.class(class).simple);
+            shown + &"[]".repeat(dimensions)
+        }
     }
 }
 

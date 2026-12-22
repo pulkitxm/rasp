@@ -159,9 +159,10 @@ fn findings_are_those_of_the_official_tool() {
             .iter()
             .map(|found| {
                 let ((line, column), (end_line, end_column)) = (found.start, found.end);
+                let message = found.message.replace('\n', "\\n").replace('\t', "\\t");
                 format!(
-                    "{line} {column} {end_line} {end_column} {} {} {}",
-                    found.rule, found.priority, found.message
+                    "{line} {column} {end_line} {end_column} {} {} {message}",
+                    found.rule, found.priority
                 )
             })
             .filter(is_done)

@@ -1,6 +1,7 @@
 use super::File;
 use super::codestyle::{Necessity, depth, needed};
 use super::literal::unicode;
+use super::report::place;
 use super::tree;
 use super::types::NameKind;
 use crate::ast::{Data, Id};
@@ -12,6 +13,7 @@ enum Piece<'f> {
     Text(&'f str),
     Literal(&'f str),
     Type(Id),
+    Void(Id),
     Expression(Id),
     Operand(Id),
     Arguments {
@@ -35,6 +37,11 @@ pub fn print(file: &File<'_>, id: Id, longest: usize) -> String {
             Piece::Text(text) => out.push_str(text),
             Piece::Literal(text) => out.push_str(&unicode(text)),
             Piece::Type(ty) => tree::print_type(file, ty, &mut out),
+            Piece::Void(ty) => {
+                let (line, column) = place(file, tree::span(file, ty).0);
+                let at = format!("[VoidType:{line}:{column}]");
+                out.extend(["<<NOT_IMPLEMENTED: !debug only! ", &at, ">>"]);
+            }
             Piece::Expression(id) => expand(file, tree::strip(file, id), &mut pieces),
             Piece::Operand(id) => {
                 let inner = tree::strip(file, id);
@@ -155,7 +162,12 @@ fn expand<'f>(file: &'f File<'_>, id: Id, pieces: &mut Vec<Piece<'f>>) {
         }
         Data::MemberSelect { expr, name } => {
             if matches!(*name, "class" | "this" | "super") {
-                parts.push(Piece::Type(*expr));
+                let is_void = matches!(file.data(*expr), Data::PrimitiveType { name: "void" });
+                parts.push(if is_void {
+                    Piece::Void(*expr)
+                } else {
+                    Piece::Type(*expr)
+                });
                 parts.extend([Piece::Text("."), Piece::Text(name)]);
             } else {
                 chain(file, id, &mut parts);

@@ -1,0 +1,7 @@
+15 16 15 111 UselessParentheses 4 Useless parentheses around `Collections.unmodifiableSortedMap(Maps.transfor...`.
+19 16 19 119 UselessParentheses 4 Useless parentheses around `Collections.unmodifiableSortedMap(Maps.transfor...`.
+22 5 22 37 LooseCoupling 3 Avoid using implementation types like 'ImmutableMap'; use the interface instead
+22 21 22 37 LooseCoupling 3 Avoid using implementation types like 'ImmutableSet'; use the interface instead
+26 55 26 71 LooseCoupling 3 Avoid using implementation types like 'ImmutableSet'; use the interface instead
+27 33 27 80 LambdaCanBeMethodReference 3 Lambda expression could be written as a method reference: `consumer::accept`
+27 66 27 71 UselessParentheses 4 Useless parentheses around `row`.

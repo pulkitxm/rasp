@@ -47,7 +47,12 @@ fn pmd_lines(name: &str, source: &str, is_full: bool) -> Result<Vec<String>, Syn
             let ((line, column), (end_line, end_column)) = (found.start, found.end);
             let place = format!("{line} {column} {end_line} {end_column} {}", found.rule);
             if is_full {
-                format!("{place} {} {}", found.priority, found.message)
+                let message = found.message.replace('\n', "\\n").replace('\r', "\\r");
+                format!(
+                    "{place} {} {}",
+                    found.priority,
+                    message.replace('\t', "\\t")
+                )
             } else {
                 place
             }

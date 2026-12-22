@@ -126,7 +126,11 @@ impl<'f, 's> Engine<'f, 's> {
     pub fn mirror_of(&mut self, node: Id, parent: Option<u32>, standalone: bool) -> u32 {
         let node = self.strip(node);
         let shape = match self.file.data(node) {
-            Data::Lambda { .. } if self.simulation_of(node).is_some() => Shape::Reference,
+            Data::Lambda { .. } if self.simulation_of(node).is_some() => {
+                let mirror = self.add_mirror(Shape::Reference, node, parent, standalone);
+                self.mirror_mut(mirror).exact = Some(None);
+                return mirror;
+            }
             Data::Lambda { .. } => return self.lambda_mirror(node, parent),
             Data::MemberReference { .. } => Shape::Reference,
             Data::Conditional { .. } => return self.conditional_mirror(node, parent, standalone),

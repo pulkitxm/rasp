@@ -269,6 +269,8 @@ class Resources<T extends Reader, X extends InputStream & Runnable> {
     InputStream s = open(); if (flag) return wrap(s == null);
     InputStream t = open(); if (flag) return switch (1) { default -> { wrap(t); yield null; } };
     InputStream u = open(); if (flag) return switch (1) { default -> { u.read(); yield null; } };
+    InputStream v = open(); if (flag) return switch (1) { default -> { InputStream w = open(); wrap(w); yield null; } };
+    if (flag) return switch (1) { default -> { InputStream w = null; Object z = wrap(w); if (flag) { return w; } yield null; } };
     return null;
   }
 

@@ -336,44 +336,50 @@
 270 39 270 97 ControlStatementBraces 3 This statement should have braces
 271 17 271 18 CloseResource 3 Ensure that resources like this InputStream object are closed after use
 271 39 271 98 ControlStatementBraces 3 This statement should have braces
-276 35 276 46 CloseResource 3 'a' is reassigned, but the original instance is not closed
-277 45 277 56 CloseResource 3 'b' is reassigned, but the original instance is not closed
-279 46 279 57 CloseResource 3 'd' is reassigned, but the original instance is not closed
-284 52 284 63 CloseResource 3 'i' is reassigned, but the original instance is not closed
-287 50 287 61 CloseResource 3 'l' is reassigned, but the original instance is not closed
-287 50 287 61 ControlStatementBraces 3 This statement should have braces
-288 40 288 51 LogicInversion 3 Use opposite operator instead of the logic complement operator.
-289 65 289 76 CloseResource 3 'n' is reassigned, but the original instance is not closed
-290 45 290 74 EmptyControlStatement 3 Empty if statement
-290 49 290 61 AssignmentInOperand 3 Avoid assignment to o in operand
-291 44 291 45 UnusedLocalVariable 3 Avoid unused local variables such as 'z'.
-293 17 293 18 UnusedLocalVariable 3 Avoid unused local variables such as 's'.
-293 24 293 35 CloseResource 3 's' is reassigned, but the original instance is not closed
-294 17 294 18 UnusedLocalVariable 3 Avoid unused local variables such as 't'.
-294 24 294 30 CloseResource 3 't' is reassigned, but the original instance is not closed
-296 42 296 59 CompareObjectsWithEquals 3 Use equals() to compare object references.
-296 47 296 59 AssignmentInOperand 3 Avoid assignment to v in operand
-297 35 297 50 CloseResource 3 'w' is reassigned, but the original instance is not closed
-297 35 297 38 UselessParentheses 4 Useless parentheses around `w`.
-297 41 297 49 UselessParentheses 4 Useless parentheses around `open()`.
-298 35 298 69 EmptyControlStatement 3 Empty for statement
-300 17 300 18 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
-300 58 300 70 CloseResource 3 'aa' is reassigned, but the original instance is not closed
-301 36 301 49 CloseResource 3 'ab' is reassigned, but the original instance is not closed
-302 46 302 58 CloseResource 3 'ac' is reassigned, but the original instance is not closed
-302 46 302 58 ControlStatementBraces 3 This statement should have braces
-302 64 302 74 ControlStatementBraces 3 This statement should have braces
-304 36 304 56 CloseResource 3 'ae' is reassigned, but the original instance is not closed
-305 17 305 19 UnusedLocalVariable 3 Avoid unused local variables such as 'af'.
-305 17 305 19 CloseResource 3 Ensure that resources like this InputStream object are closed after use
-306 26 306 28 UnusedLocalVariable 3 Avoid unused local variables such as 'ag'.
-307 17 307 19 UnusedLocalVariable 3 Avoid unused local variables such as 'ah'.
-308 49 308 51 UnusedLocalVariable 3 Avoid unused local variables such as 'aj'.
-308 49 308 51 CloseResource 3 it is recommended to wrap resource 'aj' in try-with-resource declaration directly
-310 28 310 40 CloseResource 3 'al' is reassigned, but the original instance is not closed
-313 57 313 58 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
-313 57 313 58 CloseResource 3 Ensure that resources like this FileInputStream object are closed after use
-313 117 313 118 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
-313 117 313 118 CloseResource 3 Ensure that resources like this AutoCloseable object are closed after use
-314 54 314 55 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
-314 54 314 55 CloseResource 3 Ensure that resources like this AutoCloseable object are closed after use
+272 17 272 18 UnusedLocalVariable 3 Avoid unused local variables such as 'v'.
+272 17 272 18 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+272 39 272 121 ControlStatementBraces 3 This statement should have braces
+272 84 272 85 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+273 15 273 130 ControlStatementBraces 3 This statement should have braces
+273 77 273 78 UnusedLocalVariable 3 Avoid unused local variables such as 'z'.
+278 35 278 46 CloseResource 3 'a' is reassigned, but the original instance is not closed
+279 45 279 56 CloseResource 3 'b' is reassigned, but the original instance is not closed
+281 46 281 57 CloseResource 3 'd' is reassigned, but the original instance is not closed
+286 52 286 63 CloseResource 3 'i' is reassigned, but the original instance is not closed
+289 50 289 61 CloseResource 3 'l' is reassigned, but the original instance is not closed
+289 50 289 61 ControlStatementBraces 3 This statement should have braces
+290 40 290 51 LogicInversion 3 Use opposite operator instead of the logic complement operator.
+291 65 291 76 CloseResource 3 'n' is reassigned, but the original instance is not closed
+292 45 292 74 EmptyControlStatement 3 Empty if statement
+292 49 292 61 AssignmentInOperand 3 Avoid assignment to o in operand
+293 44 293 45 UnusedLocalVariable 3 Avoid unused local variables such as 'z'.
+295 17 295 18 UnusedLocalVariable 3 Avoid unused local variables such as 's'.
+295 24 295 35 CloseResource 3 's' is reassigned, but the original instance is not closed
+296 17 296 18 UnusedLocalVariable 3 Avoid unused local variables such as 't'.
+296 24 296 30 CloseResource 3 't' is reassigned, but the original instance is not closed
+298 42 298 59 CompareObjectsWithEquals 3 Use equals() to compare object references.
+298 47 298 59 AssignmentInOperand 3 Avoid assignment to v in operand
+299 35 299 50 CloseResource 3 'w' is reassigned, but the original instance is not closed
+299 35 299 38 UselessParentheses 4 Useless parentheses around `w`.
+299 41 299 49 UselessParentheses 4 Useless parentheses around `open()`.
+300 35 300 69 EmptyControlStatement 3 Empty for statement
+302 17 302 18 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+302 58 302 70 CloseResource 3 'aa' is reassigned, but the original instance is not closed
+303 36 303 49 CloseResource 3 'ab' is reassigned, but the original instance is not closed
+304 46 304 58 CloseResource 3 'ac' is reassigned, but the original instance is not closed
+304 46 304 58 ControlStatementBraces 3 This statement should have braces
+304 64 304 74 ControlStatementBraces 3 This statement should have braces
+306 36 306 56 CloseResource 3 'ae' is reassigned, but the original instance is not closed
+307 17 307 19 UnusedLocalVariable 3 Avoid unused local variables such as 'af'.
+307 17 307 19 CloseResource 3 Ensure that resources like this InputStream object are closed after use
+308 26 308 28 UnusedLocalVariable 3 Avoid unused local variables such as 'ag'.
+309 17 309 19 UnusedLocalVariable 3 Avoid unused local variables such as 'ah'.
+310 49 310 51 UnusedLocalVariable 3 Avoid unused local variables such as 'aj'.
+310 49 310 51 CloseResource 3 it is recommended to wrap resource 'aj' in try-with-resource declaration directly
+312 28 312 40 CloseResource 3 'al' is reassigned, but the original instance is not closed
+315 57 315 58 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+315 57 315 58 CloseResource 3 Ensure that resources like this FileInputStream object are closed after use
+315 117 315 118 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+315 117 315 118 CloseResource 3 Ensure that resources like this AutoCloseable object are closed after use
+316 54 316 55 UnusedLocalVariable 3 Avoid unused local variables such as 'a'.
+316 54 316 55 CloseResource 3 Ensure that resources like this AutoCloseable object are closed after use
