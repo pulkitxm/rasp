@@ -91,9 +91,14 @@ The codes that differ, and the largest ones:
 Flaws of the official tool found on the way:
 
 - After `{ a; } # shellcheck disable=SC2086` (any compound command with such a comment on its last line) it stops reading and says nothing about the rest of the file.
-- `$a > a` runs the command named in `a` and writes the file `a`. The official tool reports SC2094 (the same file is read and written) because the names are equal. rasp does not. No file of the projects has this.
+- `$a > a` runs the command named in `a` and writes the file `a`. The official tool reports SC2094 (the same file is read and written) because the names are equal. rasp does not. One file has this: `Configure` of perl writes a file `tr` with a here-document that holds `$tr`.
 
-The counts leave out 35 files, mostly large `configure` scripts, where the official binary needs more than 5 GB of memory or 40 seconds. Files with a syntax error are compared too, with the errors both tools report.
+The table leaves out 35 large files, mostly `configure` scripts, where the official binary needs more than 5 GB of memory or 40 seconds. They are checked apart, with 14 GB and up to 10 minutes:
+
+- 14 of them get an answer. All 14 have the same findings.
+- 21 of them end without an answer. They are compared with the data-flow analysis turned off (`extended-analysis=false`). 20 have the same findings. `Configure` of perl has 4 findings fewer in rasp: the SC2094 flaw above.
+
+Files with a syntax error are compared too, with the errors both tools report.
 
 Files given together: when a script sources another file of the same call, the official tool reads that file too. 2,378 files that source something were checked together with the files they may source (5.7 files in each call on average): 0 differ. In 11 more the official binary ran out of memory or time.
 
@@ -113,6 +118,10 @@ Fixes: 7,031 files have findings with a fix. All fixes applied, rasp writes the 
 - `[ a ] &` at the end of a line or before `done` becomes `[ a ] &&`, which joins the next line or breaks the script. rasp reports SC2265 without a fix there.
 
 As a last check, `rasp lint --fix` parses a script again after its fixes. If it does not parse any more, the file stays as it was, with a message.
+
+`.shellcheckrc`: 7 projects have one, with 689 files. 687 had the same findings, 1 had one extra SC2320 (fixed since), and 1 got no answer from the official tool.
+
+Rare differences are still open in odd or damaged code that no file of the projects has, for example `declare -p x=1`, `[ \($a \) ]` or `coproc [ a ]`. To find more, random pieces of the files (single functions, or 3 to 50 lines) go through both tools. In a first run of 9,108 pieces, 4 differed. The causes are fixed, and longer runs go on.
 
 `SHELLCHECK_OPTS` is not read. Use `.shellcheckrc`.
 
@@ -137,6 +146,5 @@ The crate adds 1.7 MB to a program that already has the `regex` crate, as rasp d
 
 ## Next
 
-1. Documented codes that never appear in these files, and changed copies of the files, to find differences these files do not show.
-2. `.shellcheckrc`, compared on the projects that have one.
-3. The speed of the linter again.
+1. More random pieces of the files, until a long run shows no difference.
+2. The speed of the linter again, on an idle machine.
