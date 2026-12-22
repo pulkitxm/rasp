@@ -19,7 +19,9 @@ use crate::{
         is_line_ending_trailing_jsdoc_comment, type_alias_left_end,
     },
     utils::{
-        experimental_conditional::{breaks_after_operator, has_nested_conditional},
+        experimental_conditional::{
+            breaks_after_operator, has_nested_conditional, write_comment_after_operator,
+        },
         format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
         member_chain::is_member_call_chain,
         object::{format_property_key, write_member_name},
@@ -1260,6 +1262,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for WithAssignmentLayout<'a, '_> {
                 (self.layout, &self.expression.as_kind())
             && !is_cast_target(conditional.span(), f)
         {
+            if layout == AssignmentLikeLayout::BreakAfterOperator {
+                write_comment_after_operator(conditional, f);
+            }
             f.context_mut().set_arrow_assignment_layout(conditional.span(), layout);
             conditional.fmt(f);
             f.context_mut().clear_arrow_assignment_layout();

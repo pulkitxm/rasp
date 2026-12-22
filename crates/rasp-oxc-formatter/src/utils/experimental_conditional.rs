@@ -230,17 +230,40 @@ pub fn breaks_after_operator(
     conditional: &ConditionalExpression<'_>,
     f: &JsFormatter<'_, '_>,
 ) -> bool {
+    has_nested_conditional(conditional, f) || follows_block_comment(conditional, f)
+}
+
+fn follows_block_comment(conditional: &ConditionalExpression<'_>, f: &JsFormatter<'_, '_>) -> bool {
     let span = conditional.span;
-    has_nested_conditional(conditional, f)
-        || (f.context().comments().comments_before(span.start).last().is_some_and(|comment| {
-            comment.is_block()
-                && f.source_text()
-                    .bytes_range(comment.span.end, span.start)
-                    .iter()
-                    .all(|byte| byte.is_ascii_whitespace() || *byte == b'(')
-        }) && !comments_between(span.start, span.end, f)
-            .iter()
-            .any(|it| it.is_multiline_block()))
+    f.context().comments().comments_before(span.start).last().is_some_and(|comment| {
+        comment.is_block()
+            && !comment.followed_by_newline()
+            && f.source_text()
+                .bytes_range(comment.span.end, span.start)
+                .iter()
+                .all(|byte| byte.is_ascii_whitespace() || *byte == b'(')
+    }) && !comments_between(span.start, span.end, f).iter().any(|it| it.is_multiline_block())
+}
+
+pub fn write_comment_after_operator(
+    conditional: &ConditionalExpression<'_>,
+    f: &mut JsFormatter<'_, '_>,
+) {
+    let comments = f.context().comments().comments_before(conditional.span.start);
+    if has_nested_conditional(conditional, f)
+        || !follows_block_comment(conditional, f)
+        || comments.iter().any(|comment| comment.followed_by_newline())
+    {
+        return;
+    }
+    for (index, comment) in comments.iter().enumerate() {
+        if index > 0 {
+            write!(f, [space()]);
+        }
+        write!(f, [format_comment_text(comment)]);
+    }
+    write!(f, [soft_line_break_or_space()]);
+    f.context_mut().comments_mut().skip_comments_before(conditional.span.start);
 }
 
 pub fn has_nested_conditional(
@@ -318,7 +341,7 @@ fn write_content<'a>(
                     write!(f, [if_group_breaks(&token(";"))]);
                 }
                 if starts_with_cast_operand(&expression.test, f) {
-                    write!(f, [indent(&test)]);
+                    write!(f, [test]);
                 } else {
                     write!(f, [ParenthesizedOnBreak(&test)]);
                 }
@@ -543,7 +566,8 @@ fn trailing_comment_count(
     let mut before_operator = 0;
     let mut operator_seen = false;
     for (index, comment) in comments.iter().enumerate() {
-        if source_text.contains_newline_between(start, comment.span.start)
+        if comment.span.start < start
+            || source_text.contains_newline_between(start, comment.span.start)
             || f.comments().is_type_cast_comment(comment)
         {
             break;
