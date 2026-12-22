@@ -176,6 +176,35 @@ fi
 }
 
 #[test]
+fn a_go_package_that_vet_cannot_build_is_reported_next_to_the_findings() {
+    let (_dir, root, _) = go_project();
+    let broken = r#"if [ "$1" = vet ]; then
+  echo '# runtime/cgo' >&2
+  echo 'cgo: C compiler "gcc" not found' >&2
+  echo '# example.com/dep' >&2
+  echo '/elsewhere/dep.go:3:4: undefined: gone' >&2
+  echo '# example.com/app/api' >&2
+  echo 'api/a.go:3:23: not enough arguments in call to f' >&2
+  echo '	have ()' >&2
+  echo '	want (int)' >&2
+fi
+"#;
+    let go = script(&root, "fake-go", &format!("{broken}{VET}"));
+    let (_, stdout, stderr) = lint(&root, &["."], &[("RASP_GO", &go)]);
+    assert!(stdout.contains("govet/printf"), "{stdout}{stderr}");
+    assert!(
+        stdout.contains("not enough arguments in call to f; have (); want (int)"),
+        "{stdout}{stderr}"
+    );
+    assert!(!stdout.contains("elsewhere"), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("could not lint go.mod: go vet failed in")
+            && stderr.contains("C compiler \"gcc\" not found"),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn a_go_module_that_cannot_be_checked_keeps_the_findings_of_the_others() {
     let (_dir, root) = project(&[
         ("a/go.mod", "module example.com/a\n\ngo 1.22\n"),
