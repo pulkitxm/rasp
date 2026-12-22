@@ -78,8 +78,8 @@ fn fmt_matches_buf_format() {
 
 #[test]
 fn the_result_is_the_one_buf_format_settles_on() {
-    let text = "syntax = \"proto3\";\npackage a /* a */ /* b */;\n";
-    let settled = "syntax = \"proto3\";\npackage a /* a *//* b */;\n";
+    let text = "syntax = \"proto3\";\n\noption (a) = {\n  b: true, // c\n  d: 1\n};\n";
+    let settled = "syntax = \"proto3\";\n\noption (a) = {\n  b: true\n  /* c */\n  d: 1\n};\n";
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), &[text]);
     let output = rasp(dir.path(), &["fmt", "."]);
@@ -94,7 +94,7 @@ fn the_result_is_the_one_buf_format_settles_on() {
     };
     write(dir.path(), &[text]);
     let mut results = Vec::new();
-    for _ in 0..3 {
+    for _ in 0..4 {
         let status = Command::new(&buf)
             .args(["format", "--write"])
             .current_dir(dir.path())
@@ -107,7 +107,7 @@ fn the_result_is_the_one_buf_format_settles_on() {
         results[0], settled,
         "buf format is stable now, so this difference can go"
     );
-    assert_eq!(results[1..], [settled, settled]);
+    assert_eq!(results[2..], [settled, settled]);
 }
 
 #[test]
