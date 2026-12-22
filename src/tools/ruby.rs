@@ -126,7 +126,19 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if output.status.code().is_none_or(|code| code > 1) {
         bail!("{}", super::reason(&output));
     }
+    if let Some(error) = String::from_utf8_lossy(&output.stderr)
+        .lines()
+        .find_map(|line| line.strip_prefix(SYNTAX_ERROR))
+    {
+        return Err(syntax_error(error));
+    }
     Ok(undo_text_mode(String::from_utf8(output.stdout)?))
+}
+
+const SYNTAX_ERROR: &str = "rasp-syntax-error: ";
+
+fn syntax_error(error: &str) -> anyhow::Error {
+    anyhow!("rubocop cannot parse it: {error}")
 }
 
 fn undo_text_mode(piped: String) -> String {
@@ -315,6 +327,7 @@ fn governs(config: &Path, path: &Path) -> bool {
 enum Answer {
     Text(Option<String>),
     TimedOut(bool),
+    Broken(String),
     Refused { config: PathBuf, reason: String },
 }
 
@@ -336,6 +349,7 @@ fn format_chunk(files: &[Source<'_>]) -> Vec<Result<String>> {
                     Answer::Text(Some(printed)) => Ok(undo_text_mode(printed)),
                     Answer::Text(None) => format(path, text),
                     Answer::TimedOut(_) => Err(timed_out()),
+                    Answer::Broken(error) => Err(syntax_error(&error)),
                     Answer::Refused { config, reason } => Err(refusal(config, reason).into()),
                 }),
         );

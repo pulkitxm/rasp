@@ -6,6 +6,8 @@ use sqruff_lib::core::config::{FluffConfig, Value};
 use sqruff_lib::core::linter::core::Linter;
 use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_with_options};
 use sqruff_lib::ignore::IgnoreFile;
+use sqruff_lib_core::dialects::init::DialectKind;
+use sqruff_lib_core::parser::segments::Tables;
 
 use super::lint_cache::Linted;
 use super::{FileFailure, Found};
@@ -42,7 +44,18 @@ fn linter(root: &Path, parse_errors: bool) -> Result<(Linter, FluffConfig)> {
     Ok((with_rules(&config, parse_errors)?, config))
 }
 
-fn fix_text(linter: &Linter, config: &FluffConfig, path: &Path, text: &str) -> Result<String> {
+struct Unparsed {
+    line: usize,
+    column: usize,
+    reason: String,
+}
+
+fn fix_text(
+    linter: &Linter,
+    config: &FluffConfig,
+    path: &Path,
+    text: &str,
+) -> Result<Result<String, Unparsed>> {
     let file = linter
         .lint_string(text, Some(path.to_string_lossy().into_owned()), true)
         .map_err(|error| anyhow!("{}", error.value))?;
@@ -50,10 +63,90 @@ fn fix_text(linter: &Linter, config: &FluffConfig, path: &Path, text: &str) -> R
         .get("fix_even_unparsable", "core")
         .as_bool()
         .unwrap_or(false);
-    if !file.has_fixes() || (file.has_parse_or_templating_errors() && !unparsable_ok) {
-        return Ok(text.to_owned());
+    if file.has_parse_or_templating_errors() && !unparsable_ok {
+        let error = file
+            .violations()
+            .iter()
+            .filter(|found| matches!(found.rule_code(), "????" | "PRS" | "LXR" | "TMP"))
+            .min_by_key(|found| (found.line_no, found.line_pos));
+        return Ok(Err(Unparsed {
+            line: error.map_or(1, |error| error.line_no.max(1)),
+            column: error.map_or(1, |error| error.line_pos.max(1)),
+            reason: error.map_or_else(
+                || "Unparsable section".to_owned(),
+                |error| error.description.trim_end_matches('.').to_owned(),
+            ),
+        }));
     }
-    Ok(file.fix_string())
+    if !file.has_fixes() {
+        return Ok(Ok(text.to_owned()));
+    }
+    Ok(Ok(file.fix_string()))
+}
+
+const DIALECTS: [DialectKind; 15] = [
+    DialectKind::Postgres,
+    DialectKind::Mysql,
+    DialectKind::Sqlite,
+    DialectKind::Tsql,
+    DialectKind::Bigquery,
+    DialectKind::Snowflake,
+    DialectKind::Oracle,
+    DialectKind::Mariadb,
+    DialectKind::Duckdb,
+    DialectKind::Clickhouse,
+    DialectKind::Redshift,
+    DialectKind::Sparksql,
+    DialectKind::Hive,
+    DialectKind::Trino,
+    DialectKind::Databricks,
+];
+
+fn dialect_of(config: &FluffConfig, text: &str) -> Option<DialectKind> {
+    DIALECTS.into_iter().find(|dialect| {
+        let mut config = config.clone();
+        config.set_core_override("rule_allowlist", Value::Array(Vec::new()));
+        config.override_dialect(*dialect).is_ok()
+            && Linter::new(config, None, None, true).is_ok_and(|linter| {
+                let tables = Tables::default();
+                linter
+                    .parse_string(&tables, text, None)
+                    .is_ok_and(|parsed| parsed.violations.is_empty() && parsed.tree.is_some())
+            })
+    })
+}
+
+fn unparsed(config: &FluffConfig, text: &str, error: &Unparsed) -> anyhow::Error {
+    let configured = !config.get("dialect", "core").is_none();
+    let dialect = config.dialect_kind();
+    if configured {
+        return anyhow!(
+            "{}:{}: sqruff cannot parse it as {}: {}",
+            error.line,
+            error.column,
+            dialect.as_ref(),
+            error.reason
+        );
+    }
+    if ["{{", "{%", "{#"].iter().any(|tag| text.contains(tag)) {
+        return crate::fmt::LeftAlone::new(
+            "holds template tags; set `templater = jinja` and a `dialect` under [sqruff] in .sqruff",
+        )
+        .into();
+    }
+    if let Some(found) = dialect_of(config, text) {
+        return crate::fmt::LeftAlone::new(format!(
+            "is {name} and no dialect is set; add `dialect = {name}` under [sqruff] in .sqruff",
+            name = found.as_ref()
+        ))
+        .into();
+    }
+    anyhow!(
+        "{}:{}: sqruff cannot parse it: {}",
+        error.line,
+        error.column,
+        error.reason
+    )
 }
 
 fn only_moves_text(code: &str) -> bool {
@@ -74,7 +167,8 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         .map(|code| Value::String(code.into()))
         .collect();
     config.set_core_override("rule_allowlist", Value::Array(allowed));
-    fix_text(&with_rules(&config, true)?, &config, path, text)
+    fix_text(&with_rules(&config, true)?, &config, path, text)?
+        .map_err(|error| unparsed(&config, text, &error))
 }
 
 pub(crate) fn in_scope(root: &Path, files: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
@@ -171,8 +265,9 @@ fn fix_files(root: &Path, files: &[PathBuf]) -> Result<usize> {
         let Ok(text) = std::fs::read_to_string(file) else {
             continue;
         };
-        let updated = fix_text(&linter, &config, file, &text)?;
-        if updated != text {
+        if let Ok(updated) = fix_text(&linter, &config, file, &text)?
+            && updated != text
+        {
             crate::engine::overwrite(file, &text, &updated)?;
             fixed += 1;
         }

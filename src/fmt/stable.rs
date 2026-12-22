@@ -105,10 +105,8 @@ pub(crate) fn resume(
     }
 }
 
-pub(crate) fn unsettled(rel: &str) -> String {
-    format!(
-        "{rel} was left as it was: its formatter still changes its own output after {MAX_PASSES} runs"
-    )
+pub(crate) fn never() -> String {
+    format!("still changes after {MAX_PASSES} runs of its formatter")
 }
 
 #[cfg(test)]

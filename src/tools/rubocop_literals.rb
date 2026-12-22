@@ -109,7 +109,30 @@ module KeepCode
   end
 end
 
+module SyntaxErrors
+  MARK = 'rasp-syntax-error: '.freeze
+
+  class << self
+    attr_accessor :first
+
+    def note(source)
+      return if first || source.valid_syntax?
+
+      error = source.diagnostics.find { |found| %i[error fatal].include?(found.level) }
+      place = error&.location
+      message = error ? error.message.gsub(/\s+/, ' ') : source.parser_error.to_s
+      self.first = [place&.line || 1, (place&.column || 0) + 1, " #{message}"].join(':')
+      warn "#{MARK}#{first}"
+    end
+  end
+end
+
 module KeepValidSyntax
+  def investigate(processed_source, **options)
+    SyntaxErrors.note(processed_source)
+    super
+  end
+
   def collate_corrections(report, **options)
     @corrections_on_their_own = false
     corrector = super
