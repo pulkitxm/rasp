@@ -2,7 +2,7 @@ use super::super::super::context::{Context, context};
 use super::super::super::tree::Id;
 use super::super::super::words::{literal, plain_command};
 use super::array::brace_parts;
-use super::command::leading_text;
+use super::command::visible_text;
 use super::pattern::has_glob;
 use super::{Lint, Severity};
 use crate::ast::{CmdSubst, Command, Stmt, SubstForm, Word, WordPart};
@@ -128,7 +128,7 @@ fn useless_echo(subst: &CmdSubst) -> bool {
         && literal(name).is_some_and(|name| name == "echo")
         && !args
             .first()
-            .is_some_and(|word| leading_text(word).starts_with('-'))
+            .is_some_and(|word| visible_text(word).starts_with('-'))
         && !args
             .iter()
             .any(|word| has_glob(word) || !brace_parts(word).is_empty())

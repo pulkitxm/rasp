@@ -84,7 +84,7 @@ fn echo(lint: &mut Lint<'_, '_>, id: Id, args: &[Word]) {
     }
 }
 
-pub(super) fn has_flag(args: &[Word], flag: char) -> bool {
+fn has_flag(args: &[Word], flag: char) -> bool {
     args.iter()
         .map(leading_text)
         .take_while(|text| text != "--")
@@ -98,7 +98,7 @@ pub(super) fn has_flag(args: &[Word], flag: char) -> bool {
         })
 }
 
-pub(super) fn leading_text(word: &Word) -> String {
+fn leading_text(word: &Word) -> String {
     let mut out = String::new();
     for part in &word.parts {
         if let Some(text) = part_literal(part, false) {
@@ -123,10 +123,12 @@ fn ansi(text: &str) -> String {
     let mut chars = text.chars();
     while let Some(c) = chars.next() {
         match c {
-            '\\' => out.push(match chars.next() {
-                Some(next @ ('\\' | '\'')) => next,
-                _ => ' ',
-            }),
+            '\\' => out.push(
+                chars
+                    .next()
+                    .filter(|next| matches!(next, '\\' | '\''))
+                    .unwrap_or(' '),
+            ),
             _ => out.push(c),
         }
     }
@@ -145,7 +147,7 @@ fn visible_part(part: &WordPart) -> String {
     }
 }
 
-fn visible_text(word: &Word) -> String {
+pub(super) fn visible_text(word: &Word) -> String {
     let braces = brace_parts(word);
     word.parts
         .iter()
