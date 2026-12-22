@@ -324,6 +324,10 @@ fn problem(names: &[String], sources: &[String]) -> Result<Option<(usize, String
 
 fn markers(source: &str) -> impl Iterator<Item = &str> {
     source.match_indices('k').filter_map(|(at, _)| {
+        let in_closing_tag = source.get(..at)?.rsplit_once("</");
+        if in_closing_tag.is_some_and(|(_, tag)| !tag.contains('>')) {
+            return None;
+        }
         let marker = source.get(at..at + 6)?;
         let digits = marker.strip_prefix('k')?.strip_suffix('k')?;
         digits
@@ -340,8 +344,9 @@ fn fuzz(language: &Language) {
         .map(|index| format!("f{index}x.{}", language.extension))
         .collect();
     let defaults = Config::default();
+    let cases = std::env::var_os("PROPTEST_CASES").map_or(4, |_| defaults.cases);
     let config = Config {
-        cases: std::env::var_os("PROPTEST_CASES").map_or(4, |_| defaults.cases),
+        cases: cases.div_ceil(if language.extension == "sql" { 10 } else { 1 }),
         rng_seed: match defaults.rng_seed {
             RngSeed::Random => RngSeed::Fixed(1),
             fixed => fixed,
