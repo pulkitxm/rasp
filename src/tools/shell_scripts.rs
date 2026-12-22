@@ -57,6 +57,9 @@ impl Shellcheck<'_> {
             if error.is::<NotInstalled>() {
                 return error;
             }
+            let error = error
+                .downcast::<Stopped>()
+                .map_or_else(|error| error, anyhow::Error::from);
             error.context(ScriptsUnchecked {
                 tool: SHELLCHECK.name,
                 linter: self.linter,

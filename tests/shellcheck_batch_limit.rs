@@ -124,7 +124,7 @@ fn a_stopped_embedded_script_keeps_the_findings_of_the_others() {
         ("rasp.toml", "[limits]\ntimeout = 1\n"),
         (
             "Dockerfile",
-            "FROM alpine:3.20\nRUN echo SLOW\nUSER app\nRUN echo UNQUOTED\n",
+            "FROM alpine:3.20\nRUN echo SLOW\nWORKDIR /app\nRUN echo UNQUOTED\n",
         ),
         (".github/workflows/ci.yml", workflow),
     ] {
