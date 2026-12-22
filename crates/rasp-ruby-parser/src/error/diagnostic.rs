@@ -105,17 +105,21 @@ impl Diagnostics {
         self.stop();
     }
 
-    pub(crate) fn take_rejection(&self, begin: Option<usize>) -> bool {
-        let is_same = self.rejects.get() == begin;
-        if is_same {
-            self.rejects.set(None);
-            self.is_stopped.set(false);
-        }
-        is_same
-    }
-
     pub(crate) fn rejects(&self) -> Option<usize> {
         self.rejects.get()
+    }
+
+    pub(crate) fn resume(&self) {
+        self.rejects.set(None);
+        self.is_stopped.set(false);
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.list.borrow().len()
+    }
+
+    pub(crate) fn truncate(&self, len: usize) {
+        self.list.borrow_mut().truncate(len);
     }
 
     pub(crate) fn take_inner(self) -> Vec<Diagnostic> {

@@ -120,3 +120,18 @@ fn error_lists_match_rubocop_for_each_version() {
     }
     assert!(count >= 90);
 }
+
+#[test]
+fn every_construct_of_a_newer_ruby_is_listed_in_a_long_file() {
+    let methods = "  def a = foo(1, b: 2)\n".repeat(3000);
+    let source = Source::new("a.rb", format!("class A\n{methods}end\n"));
+    let errors = parse(&source, 27).errors;
+    assert_eq!(errors.len(), 3001);
+    for (index, error) in (0..).zip(&errors[..3000]) {
+        let begin = 16 + 23 * index;
+        assert_eq!(
+            (error.begin, error.end, error.message.as_str()),
+            (begin, begin + 1, "unexpected token tEQL")
+        );
+    }
+}

@@ -9,7 +9,44 @@
      /* The location where the error started.  */
      let mut yyerrloc: YYLoc = YYLoc { begin: 0, end: 0 };
  
-@@ -343,6 +345,10 @@
+@@ -150,14 +152,14 @@
+ /// Local alias
+ type YYValue = ]b4_yystype[;
+ 
+-#[derive(Debug)]
++#[derive(Debug, Clone)]
+ struct YYStackItem {
+     state: i32,
+     value: YYValue,
+     loc: YYLoc,
+ }
+ 
+-#[derive(Debug)]
++#[derive(Debug, Clone)]
+ pub struct YYStack {
+     stack: Vec<YYStackItem>,
+ }
+@@ -319,8 +321,19 @@
+ 
+         /* Initialize the stack.  */
+         yystack.push(yystate, yylval.clone(), yylloc);
++        let mut snapshots = vec![self.snapshot(&yystack)];
+ 
+         loop {
++            if self.is_stopped() && label != Self::YYERROR {
++                let Some(stack) = self.rewind(&mut snapshots) else {
++                    return false;
++                };
++                yystack = stack;
++                yystate = yystack.state_at(0);
++                yychar = Self::YYEMPTY_;
++                yylen = 0;
++                label = Self::YYNEWSTATE;
++            }
+             match label {
+                 // New state.  Unlike in the C/C++ skeletons, the state is already
+                 // pushed when we come here.
+@@ -343,8 +356,13 @@
                          continue;
                      }
  
@@ -19,13 +56,16 @@
 +
                      /* Read a lookahead token.  */
                      if yychar == Self::YYEMPTY_ {
++                        self.save(&mut snapshots, &yystack);
                          self.yycdebug("Reading a token");
-@@ -352,8 +358,12 @@
+                         let token = self.next_token();
+                         yychar = token.token_type;
+@@ -352,8 +370,12 @@
                          yylval = YYValue::from_token(token);
                      }
  
 +                    if self.is_stopped() {
-+                        return false;
++                        continue;
 +                    }
 +
                      /* Convert token to internal form.  */
@@ -34,7 +74,7 @@
                      self.yy_symbol_print("Next token is", yytoken, &yylval, &yylloc);
  
                      if yytoken == SymbolKind::get(1) {
-@@ -383,18 +393,21 @@
+@@ -383,18 +405,21 @@
                                      yyn = -yyn;
                                      label = Self::YYREDUCE;
                                  }
@@ -60,7 +100,7 @@
                                  yystate = yyn;
                                  yystack.push(yystate, std::mem::take(&mut yylval), std::mem::take(&mut yylloc));
                                  label = Self::YYNEWSTATE;
-@@ -417,6 +430,10 @@
+@@ -417,6 +442,10 @@
  
                  // yyreduce -- Do a reduction.
                  Self::YYREDUCE => {
@@ -71,7 +111,7 @@
                      yylen = i32_to_usize(Self::yyr2_[i32_to_usize(yyn)]);
                      label = match self.yyaction(yyn, &mut yystack, &mut yylen) {
                          Ok(label) => label,
-@@ -428,6 +445,8 @@
+@@ -428,6 +457,8 @@
  
                  // yyerrlab -- here on detecting error
                  Self::YYERRLAB => {
@@ -80,7 +120,7 @@
                      /* If not already recovering from an error, report this error.  */
                      if self.yyerrstatus_ == 0 {
                          self.yynerrs += 1;
-@@ -436,6 +455,9 @@
+@@ -436,6 +467,9 @@
                          }
                          self.report_syntax_error(&yystack, yytoken, yylloc);
                      }
@@ -90,7 +130,7 @@
                      yyerrloc = yylloc;
                      if self.yyerrstatus_ == 3 {
                          // If just tried and failed to reuse lookahead token after an error, discard it.
-@@ -458,10 +480,27 @@
+@@ -458,10 +492,28 @@
  
                  // errorlab -- error raised explicitly by YYERROR.
                  Self::YYERROR => {
@@ -99,7 +139,8 @@
 +                        continue;
 +                    }
 +                    if self.is_stopped() {
-+                        return false;
++                        label = Self::YYNEWSTATE;
++                        continue;
 +                    }
 +                    if self.yyerrstatus_ == 3 {
 +                        if yychar == Lexer::END_OF_INPUT {
@@ -118,7 +159,7 @@
                      yystate = yystack.state_at(0);
                      label = Self::YYERRLAB1;
                      continue;
-@@ -480,7 +519,8 @@
+@@ -480,7 +532,8 @@
                                  let yyn_usize = i32_to_usize(yyn);
                                  if Self::yycheck_[yyn_usize] == SymbolKind::S_YYerror {
                                      yyn = Self::yytable_[yyn_usize];
@@ -128,7 +169,7 @@
                                          break;
                                      }
                                  }
-@@ -489,7 +529,12 @@
+@@ -489,7 +542,12 @@
  
                          // Pop the current state because it cannot handle the error token.
                          if yystack.len() == 1 {

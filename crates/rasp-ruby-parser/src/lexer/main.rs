@@ -15,7 +15,7 @@ use crate::{Diagnostic, DiagnosticMessage, ErrorLevel};
 
 /// A struct responsible for converting a given input
 /// into a sequence of tokens
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Lexer {
     pub(crate) buffer: Buffer,
 

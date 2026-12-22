@@ -207,6 +207,12 @@ fn code_that_is_nested_too_deep_is_an_error() {
         format!("x = {}1{}\n", "(".repeat(20_000), ")".repeat(20_000)),
         format!("x = {}{}\n", "[".repeat(20_000), "]".repeat(20_000)),
         format!("x = {}\n", "(".repeat(20_000)),
+        format!(
+            "def a = 1\nx = {}{}\n{}",
+            "[".repeat(20_000),
+            "]".repeat(20_000),
+            "def b = 1\n".repeat(100)
+        ),
         format!("x = {}1{}\n", "\"#{".repeat(20_000), "}\"".repeat(20_000)),
         format!("x = a{}\n", ".b".repeat(20_000)),
         format!("x = {}a\n", "a + ".repeat(20_000)),

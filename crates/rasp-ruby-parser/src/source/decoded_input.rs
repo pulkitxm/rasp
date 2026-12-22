@@ -1,7 +1,7 @@
 use crate::source::SourceLine;
 
 /// Decoded input
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 #[repr(C)]
 pub struct DecodedInput {
     /// Name of the input

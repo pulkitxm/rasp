@@ -41,6 +41,7 @@
     last_token_type: i32,
     body_clause: Option<Loc>,
     rejected: Vec<usize>,
+    read_end: usize,
     next_rejected: usize,
     last_shifted: i32,
     open_string: Option<i32>,
@@ -55,6 +56,8 @@
 }
 
 %code use {
+
+use super::snapshot::{Snapshot, restorer};
 
 use crate::{CheckRegexp, ParserOptions, ParserResult};
 use crate::{Token};
@@ -388,8 +391,8 @@ use crate::Loc;
                 | top_stmts terms top_stmt
                     {
                         let mut nodes = $<BoxedNodeList>1;
-                        nodes.push( $<Node>3 );
-                        $$ = Value::NodeList( nodes );
+                        self.add_statement(&mut nodes, $<Node>3);
+                        $$ = Value::NodeList(nodes);
                     }
                 | error top_stmt
                     {
@@ -490,7 +493,7 @@ use crate::Loc;
                 | stmts terms stmt_or_begin
                     {
                         let mut nodes = $<BoxedNodeList>1;
-                        nodes.push( $<Node>3 );
+                        self.add_statement(&mut nodes, $<Node>3);
                         $$ = Value::NodeList(nodes);
                     }
                 | error stmt
@@ -7169,6 +7172,9 @@ f_opt_paren_args: f_paren_args
 
 %%
 
+const SNAPSHOT_DISTANCE: usize = 256;
+const MAX_SNAPSHOTS: usize = 32;
+
 impl Parser {
     fn check_plain_body(&self, version: u16) -> Result<(), ()> {
         self.body_clause
@@ -7240,6 +7246,7 @@ impl Parser {
             yylexer: lexer,
             check_regexp,
             rejected: vec![],
+            read_end: 0,
             next_rejected: 0,
             last_shifted: 0,
             open_string: None,
@@ -7256,10 +7263,6 @@ impl Parser {
     /// 4. comments
     pub fn do_parse(mut self) -> ParserResult  {
         self.parse();
-        while let Some(begin) = self.diagnostics.rejects() {
-            self = self.rejecting(begin);
-            self.parse();
-        }
 
         ParserResult {
             ast: self.result,
@@ -7298,17 +7301,88 @@ impl Parser {
         self.yylexer.yylex()
     }
 
-    fn rejecting(self, begin: usize) -> Self {
-        let input = self.yylexer.buffer.input.decoded;
-        let options = ParserOptions {
-            buffer_name: input.name,
-            record_tokens: self.record_tokens,
-            version: self.version,
-            check_regexp: self.check_regexp,
-        };
-        let mut rejected = self.rejected;
-        rejected.insert(rejected.partition_point(|other| *other <= begin), begin);
-        Self { rejected, ..Self::new(input.bytes, options) }
+    fn snapshot(&mut self, stack: &YYStack) -> Snapshot {
+        let input = std::mem::take(&mut self.yylexer.buffer.input);
+        let comments = std::mem::take(&mut self.yylexer.comments);
+        let lexer = self.yylexer.clone();
+        let comment_count = comments.len();
+        self.yylexer.buffer.input = input;
+        self.yylexer.comments = comments;
+        Snapshot {
+            stack: stack.clone(),
+            shared: vec![
+                restorer(&self.static_env.variables),
+                restorer(&self.static_env.stack),
+                restorer(&self.context.value),
+                restorer(&self.current_arg_stack.stack),
+                restorer(&self.max_numparam_stack.stack),
+                restorer(&self.pattern_variables.stack),
+                restorer(&self.pattern_hash_keys.stack),
+            ],
+            comment_count,
+            token_count: self.tokens.len(),
+            diagnostic_count: self.diagnostics.len(),
+            last_token_type: self.last_token_type,
+            body_clause: self.body_clause,
+            read_end: self.read_end,
+            next_rejected: self.next_rejected,
+            last_shifted: self.last_shifted,
+            open_string: self.open_string,
+            error_status: self.yyerrstatus_,
+            error_count: self.yynerrs,
+            lexer,
+        }
+    }
+
+    fn save(&mut self, snapshots: &mut Vec<Snapshot>, stack: &YYStack) {
+        let is_due = snapshots.last().is_some_and(|last| self.read_end >= last.read_end + SNAPSHOT_DISTANCE);
+        if self.rejected.is_empty() || !is_due {
+            return;
+        }
+        snapshots.push(self.snapshot(stack));
+        if snapshots.len() > MAX_SNAPSHOTS {
+            let mut index = 0;
+            snapshots.retain(|_| {
+                index += 1;
+                index % 2 == 1
+            });
+        }
+    }
+
+    fn rewind(&mut self, snapshots: &mut Vec<Snapshot>) -> Option<YYStack> {
+        let begin = self.diagnostics.rejects()?;
+        self.rejected.insert(self.rejected.partition_point(|other| *other <= begin), begin);
+        while snapshots.len() > 1 && snapshots.last()?.read_end > begin {
+            snapshots.pop();
+        }
+        let snapshot = snapshots.last()?;
+        let mut lexer = snapshot.lexer.clone();
+        lexer.buffer.input = std::mem::take(&mut self.yylexer.buffer.input);
+        lexer.comments = std::mem::take(&mut self.yylexer.comments);
+        lexer.comments.truncate(snapshot.comment_count);
+        self.yylexer = lexer;
+        for restore in &snapshot.shared {
+            restore();
+        }
+        self.tokens.truncate(snapshot.token_count);
+        self.diagnostics.truncate(snapshot.diagnostic_count);
+        self.diagnostics.resume();
+        self.last_token_type = snapshot.last_token_type;
+        self.body_clause = snapshot.body_clause;
+        self.read_end = snapshot.read_end;
+        self.next_rejected = snapshot.next_rejected;
+        self.last_shifted = snapshot.last_shifted;
+        self.open_string = snapshot.open_string;
+        self.yyerrstatus_ = snapshot.error_status;
+        self.yynerrs = snapshot.error_count;
+        Some(snapshot.stack.clone())
+    }
+
+    fn add_statement(&self, nodes: &mut Vec<Node>, node: Node) {
+        nodes.push(node);
+        if !self.rejected.is_empty() && nodes.len() > 2 {
+            nodes.remove(0);
+        }
     }
 
     fn is_stopped(&self) -> bool {
@@ -7341,7 +7415,11 @@ impl Parser {
 
     fn is_known_rejection(&self) -> bool {
         let begin = self.rejected.get(self.next_rejected).copied();
-        begin.is_some() && self.diagnostics.take_rejection(begin)
+        let is_known = begin.is_some() && self.diagnostics.rejects() == begin;
+        if is_known {
+            self.diagnostics.resume();
+        }
+        is_known
     }
 
     fn count_shifted(&mut self, token_type: i32, loc: &Loc) -> i32 {
@@ -7384,6 +7462,7 @@ impl Parser {
         let token = self.yylex();
 
         self.last_token_type = token.token_type;
+        self.read_end = self.read_end.max(token.loc.end);
 
         if self.record_tokens {
             let token = token.clone();
