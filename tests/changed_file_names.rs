@@ -55,7 +55,7 @@ fn changed_and_staged_files_are_found_whatever_their_name() {
         "{ \"name\": \"all\", \"workspaces\": [\"app\"] }\n",
     )
     .unwrap();
-    std::fs::create_dir(root.join("app")).unwrap();
+    std::fs::create_dir_all(root.join("app")).unwrap();
     std::fs::write(root.join("app/package.json"), "{ \"name\": \"app\" }\n").unwrap();
     git(root, &["add", "."]);
     git(root, &["commit", "-q", "-m", "base"]);
@@ -90,7 +90,7 @@ fn a_package_is_affected_by_a_file_of_any_name() {
         "{ \"name\": \"all\", \"workspaces\": [\"app\"] }\n",
     )
     .unwrap();
-    std::fs::create_dir(root.join("app")).unwrap();
+    std::fs::create_dir_all(root.join("app")).unwrap();
     std::fs::write(root.join("app/package.json"), "{ \"name\": \"app\" }\n").unwrap();
     let file = root.join("app/\u{4e2d}\u{6587}.py");
     std::fs::write(&file, "x = 1\n").unwrap();
