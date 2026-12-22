@@ -469,6 +469,14 @@ fn is_constructor_call(file: &File<'_>, select: Id) -> bool {
 }
 
 fn one_statement_per_line(file: &File<'_>, found: &mut Vec<Finding>) {
+    statements_per_line(file, true, found);
+}
+
+pub(super) fn statements_per_line(
+    file: &File<'_>,
+    counts_resources: bool,
+    found: &mut Vec<Finding>,
+) {
     let mut report = |at: u32| {
         let message = "Put each statement on its own line".to_owned();
         found.push(file.token_finding("OneStatementPerLine", at, message));
@@ -507,7 +515,7 @@ fn one_statement_per_line(file: &File<'_>, found: &mut Vec<Finding>) {
     }
     for (id, node) in file.nodes() {
         match &node.data {
-            Data::Try { resources, .. } => {
+            Data::Try { resources, .. } if counts_resources => {
                 let mut previous = None;
                 for resource in resources {
                     let node = &file.ast[*resource];
@@ -580,12 +588,21 @@ fn follows_body(file: &File<'_>, class: &Class<'_>, member: Id, is_named: bool) 
 }
 
 fn fall_through(file: &File<'_>, found: &mut Vec<Finding>) {
+    falls_through(file, false, &says_fall_through, found);
+}
+
+pub(super) fn falls_through(
+    file: &File<'_>,
+    checks_last: bool,
+    relieves: &dyn Fn(&str) -> bool,
+    found: &mut Vec<Finding>,
+) {
     for (_, node) in file.nodes() {
         let (Data::Switch { cases, .. } | Data::SwitchExpression { cases, .. }) = &node.data else {
             continue;
         };
-        for pair in cases.windows(2) {
-            let [before, after] = pair else { continue };
+        for (index, before) in cases.iter().enumerate() {
+            let after = cases.get(index + 1);
             let Data::Case {
                 rule: false,
                 statements,
@@ -597,14 +614,27 @@ fn fall_through(file: &File<'_>, found: &mut Vec<Finding>) {
             let Some(last) = statements.last() else {
                 continue;
             };
-            let next = file.ast[*after].start;
-            if !leaves(file, *last, true, true) && !says_fall_through(file, next) {
+            let (at, next) = match after {
+                Some(after) => (file.ast[*after].start, file.ast[*after].start),
+                None if checks_last => (first_label(file, cases, index), node.end - 1),
+                None => continue,
+            };
+            if !leaves(file, *last, true, true) && !is_relieved(file, next, relieves) {
                 let message =
                     "The case before this one falls through, end it or say so in a comment";
-                found.push(file.token_finding("FallThrough", next, message.to_owned()));
+                found.push(file.token_finding("FallThrough", at, message.to_owned()));
             }
         }
     }
+}
+
+fn first_label(file: &File<'_>, cases: &[Id], last: usize) -> u32 {
+    let before = cases.get(..last).unwrap_or_default().iter().rev();
+    let empty = before.take_while(
+        |case| matches!(file.data(**case), Data::Case { statements, .. } if statements.is_empty()),
+    );
+    let first = cases.get(last - empty.count());
+    first.map_or(0, |first| file.ast[*first].start)
 }
 
 fn is_endless(file: &File<'_>, condition: Option<Id>) -> bool {
@@ -703,7 +733,7 @@ fn leaves(file: &File<'_>, id: Id, by_break: bool, by_continue: bool) -> bool {
     }
 }
 
-fn says_fall_through(file: &File<'_>, next: u32) -> bool {
+fn is_relieved(file: &File<'_>, next: u32, relieves: &dyn Fn(&str) -> bool) -> bool {
     let start = file.previous(next).map_or(0, |token| token.end);
     let comments = &file.lexed.comments;
     let first = comments.partition_point(|comment| comment.start < start);
@@ -716,12 +746,18 @@ fn says_fall_through(file: &File<'_>, next: u32) -> bool {
         .iter()
         .filter(|comment| file.line(comment.start) == line)
         .any(|comment| {
-            let text = file.text(comment.start, comment.end);
-            text.match_indices("fall").any(|(at, word)| {
-                let rest = &text[at + word.len()..];
-                let rest = rest.strip_prefix('s').unwrap_or(rest);
-                let rest = rest.strip_prefix([' ', '-']).unwrap_or(rest);
-                rest.starts_with("thru") || rest.starts_with("through")
-            })
+            let text = file.text(comment.start + 2, comment.end);
+            let is_block = file.text(comment.start, comment.end).starts_with("/*");
+            let end = if is_block { "*/" } else { "" };
+            relieves(text.strip_suffix(end).unwrap_or(text))
         })
+}
+
+fn says_fall_through(text: &str) -> bool {
+    text.match_indices("fall").any(|(at, word)| {
+        let rest = &text[at + word.len()..];
+        let rest = rest.strip_prefix('s').unwrap_or(rest);
+        let rest = rest.strip_prefix([' ', '-']).unwrap_or(rest);
+        rest.starts_with("thru") || rest.starts_with("through")
+    })
 }

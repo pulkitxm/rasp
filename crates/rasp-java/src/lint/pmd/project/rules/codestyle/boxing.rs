@@ -91,7 +91,7 @@ fn parsed(file: &File<'_>, id: Id, output: Ty) -> Option<String> {
     let (first, rest) = name.split_at_checked(1)?;
     Some(format!(
         "implicit unboxing. Use {}.parse{}{rest}(...) instead",
-        simple(&types.print(output)),
+        types.print_short(output),
         first.to_uppercase()
     ))
 }
@@ -121,7 +121,7 @@ fn check(file: &File<'_>, id: Id, from: Id) -> Option<String> {
         return Some("explicit boxing".to_owned());
     }
     let target = target?;
-    let name = |ty: Ty| simple(&types.print(ty));
+    let name = |ty: Ty| types.print_short(ty);
     let mut reason = format!(
         "explicit conversion from {} to {}",
         name(source),
@@ -132,22 +132,6 @@ fn check(file: &File<'_>, id: Id, from: Id) -> Option<String> {
         reason.push_str(&name(output));
     }
     Some(reason)
-}
-
-fn simple(name: &str) -> String {
-    let is_part = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$' | '.');
-    let mut text = String::new();
-    let mut rest = name;
-    while !rest.is_empty() {
-        let end = rest.find(|c| !is_part(c)).unwrap_or(rest.len());
-        let (word, after) = rest.split_at(end);
-        text.push_str(word.rsplit(['.', '$']).next().unwrap_or_default());
-        let end = after.find(is_part).unwrap_or(after.len());
-        let (between, after) = after.split_at(end);
-        text.push_str(between);
-        rest = after;
-    }
-    text
 }
 
 fn is_qualifier(file: &File<'_>, id: Id) -> bool {

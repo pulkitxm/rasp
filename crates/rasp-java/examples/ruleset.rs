@@ -27,7 +27,11 @@ fn main() {
         for one in found.unwrap_or_default() {
             let ((line, column), (end, last)) = (one.start, one.end);
             let message = one.message.replace('\n', "\\n");
-            let message = if with_messages { format!("\t{message}") } else { String::new() };
+            let message = if with_messages {
+                format!("\t{message}")
+            } else {
+                String::new()
+            };
             _ = writeln!(
                 out,
                 "{path}\t{line}\t{column}\t{end}\t{last}\t{}\t{}{message}",

@@ -1,7 +1,9 @@
 use crate::ast::{ClassKind, Data, Flags, Id};
+use crate::lint::checkstyle::project::Options;
 use crate::lint::pmd::expressions::{
     accessed, declared_type, field_access, is_same_variable, variable_access,
 };
+use crate::lint::pmd::project::Check;
 use crate::lint::pmd::report::{Kind, report};
 use crate::lint::pmd::tree::{self, Role};
 use crate::lint::pmd::types::{Ty, Variable, access};
@@ -111,7 +113,40 @@ pub fn float_indices(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+struct Logger<'n> {
+    constant: &'n str,
+    field: &'n str,
+    class: &'n str,
+}
+
+const COMMONS: Logger<'_> = Logger {
+    constant: "LOG",
+    field: "log",
+    class: "org.apache.commons.logging.Log",
+};
+
 pub fn loggers(file: &File<'_>, found: &mut Vec<Violation>) {
+    improper_loggers(file, COMMONS, found);
+}
+
+pub fn chosen_loggers(options: &mut Options<'_>) -> Check {
+    let mut read =
+        |name: &'static str, default: &'static str| options.text(name, default).trim().to_owned();
+    let constant = read("staticLoggerName", COMMONS.constant);
+    let field = read("loggerName", COMMONS.field);
+    let class = read("loggerClass", COMMONS.class);
+    Box::new(move |file, found| {
+        let logger = Logger {
+            constant: &constant,
+            field: &field,
+            class: &class,
+        };
+        improper_loggers(file, logger, found);
+    })
+}
+
+fn improper_loggers(file: &File<'_>, logger: Logger<'_>, found: &mut Vec<Violation>) {
     let types = file.types();
     for members in file.nodes().filter_map(|(_, node)| match &node.data {
         Data::Class(class) => Some(class.members.as_slice()),
@@ -129,10 +164,7 @@ pub fn loggers(file: &File<'_>, found: &mut Vec<Violation>) {
                 file.data(ty),
                 Data::ArrayType { .. } | Data::PrimitiveType { .. }
             );
-            if is_named_type
-                && types.is_a(ty, "org.apache.commons.logging.Log")
-                && is_improper(file, run)
-            {
+            if is_named_type && types.is_a(ty, logger.class) && is_improper(file, run, logger) {
                 let message =
                     "Logger should be defined private static final and have the correct class";
                 report(file, found, LOGGER, tree::name_span(file, first), message);
@@ -141,7 +173,7 @@ pub fn loggers(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-fn is_improper(file: &File<'_>, run: &[Id]) -> bool {
+fn is_improper(file: &File<'_>, run: &[Id], logger: Logger<'_>) -> bool {
     let Some(first) = run.first().copied() else {
         return false;
     };
@@ -150,7 +182,11 @@ fn is_improper(file: &File<'_>, run: &[Id]) -> bool {
         return true;
     }
     let is_static = flags.contains(Flags::STATIC);
-    let wanted = if is_static { "LOG" } else { "log" };
+    let wanted = if is_static {
+        logger.constant
+    } else {
+        logger.field
+    };
     let variables = || run.iter().filter_map(|id| tree::variable(file, *id));
     if variables().any(|variable| variable.name != wanted) || names_other_class(file, run) {
         return true;
@@ -162,7 +198,7 @@ fn is_improper(file: &File<'_>, run: &[Id]) -> bool {
             .filter_map(|above| tree::class(file, above))
             .filter(|class| !matches!(class.kind, ClassKind::Enum | ClassKind::Record))
             .flat_map(|class| &class.members)
-            .any(|member| is_set_by_constructor(file, *member))
+            .any(|member| is_set_by_constructor(file, *member, logger.field))
 }
 
 fn names_other_class(file: &File<'_>, run: &[Id]) -> bool {
@@ -204,7 +240,7 @@ fn names_other_class(file: &File<'_>, run: &[Id]) -> bool {
     })
 }
 
-fn is_set_by_constructor(file: &File<'_>, member: Id) -> bool {
+fn is_set_by_constructor(file: &File<'_>, member: Id, field: &str) -> bool {
     let is_constructor =
         tree::method(file, member).is_some_and(|method| method.constructor && !method.compact);
     if !is_constructor {
@@ -224,7 +260,7 @@ fn is_set_by_constructor(file: &File<'_>, member: Id) -> bool {
         let sides = [tree::strip(file, *target), tree::strip(file, *value)];
         let fields = sides.map(|side| field_access(file, side).map(|(_, name)| name));
         let variables = sides.map(|side| variable_access(file, side));
-        let first = |names: [Option<&str>; 2]| names.into_iter().flatten().next() == Some("log");
+        let first = |names: [Option<&str>; 2]| names.into_iter().flatten().next() == Some(field);
         (first(fields) || first(variables))
             && accessed(file, sides[1]).is_some_and(|name| parameters.contains(name))
     })
