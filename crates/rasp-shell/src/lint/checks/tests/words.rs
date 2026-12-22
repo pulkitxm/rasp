@@ -69,7 +69,8 @@ fn call(lint: &mut Lint<'_, '_>, id: Id) {
             if first.is_some_and(|first| first != "command") {
                 aliases(lint, &args);
             }
-            lone_equals(lint, &args);
+            let spans: Vec<_> = args.iter().map(|arg| lint.tree.span(arg.id)).collect();
+            lone_equals(lint, &spans);
         }
         Some(name) if name.rsplit('/').next() == Some("expr") => {
             let first = all.first().and_then(|first| constant(first.word));
@@ -231,10 +232,9 @@ fn expr(lint: &mut Lint<'_, '_>, args: &[Operand<'_>]) {
     }
 }
 
-fn lone_equals(lint: &mut Lint<'_, '_>, args: &[Operand<'_>]) {
-    for arg in args {
-        let (start, _) = lint.tree.span(arg.id);
-        let text = source(lint.tree, arg.id);
+fn lone_equals(lint: &mut Lint<'_, '_>, spans: &[(usize, usize)]) {
+    for (start, stop) in spans.iter().copied() {
+        let text = lint.tree.text((start, stop));
         let stop = if text.starts_with('=') {
             start + chunk_end(text, 1)
         } else if text.starts_with("+=") {
@@ -291,7 +291,8 @@ fn declaration(lint: &mut Lint<'_, '_>, id: Id, decl: &DeclClause) {
         .filter_map(|id| tree.words(*id).next())
         .map(|(id, word)| Operand { id, word })
         .collect();
-    lone_equals(lint, &words);
+    let spans: Vec<_> = words.iter().map(|word| tree.span(word.id)).collect();
+    lone_equals(lint, &spans);
     if let Some(last) = children.last()
         && matches!(tree.node(*last), Node::Assign(assign) if assign.name.is_none())
     {

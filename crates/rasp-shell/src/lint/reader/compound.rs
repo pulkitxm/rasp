@@ -343,6 +343,8 @@ impl Reader {
         }
         if self.peek() == Some('$') {
             self.note_at(1086, self.at);
+            self.repairs.force();
+            self.fill(self.at, self.at + 1, ' ');
             self.at += 1;
         }
         if !self.peek().is_some_and(is_name_start) {
