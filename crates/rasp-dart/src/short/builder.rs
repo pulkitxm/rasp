@@ -44,6 +44,26 @@ impl Level {
         }
     }
 
+    fn reset(&mut self) {
+        self.chunks = Vec::new();
+        self.pending_newlines = 0;
+        self.pending_space = false;
+        self.pending_nested = false;
+        self.pending_flush_left = false;
+        self.after_comment = false;
+        self.rules.clear();
+        self.hard_split_rules.clear();
+        self.lazy_rules.clear();
+        self.open_spans.clear();
+        self.indents.clear();
+        self.indents.push(0);
+        self.nesting = NestingId::ROOT;
+        self.pending_nesting = None;
+        self.block_argument_nesting.clear();
+        self.block_argument_nesting.push(NestingId::ROOT);
+        self.prevent_split = 0;
+    }
+
     fn indentation(&self) -> u32 {
         self.indents.last().copied().unwrap_or(0)
     }
@@ -73,16 +93,18 @@ pub(super) struct ChunkBuilder<'a> {
     pub(super) arena: Arena<'a>,
     level: Level,
     parents: Vec<Level>,
+    idle_levels: Vec<Level>,
 }
 
 impl<'a> ChunkBuilder<'a> {
-    pub(super) fn new(page_width: usize, indentation: usize) -> Self {
+    pub(super) fn new(page_width: usize, indentation: usize, tokens: usize) -> Self {
         let mut level = Level::new();
         level.indents.push(narrow(indentation));
         Self {
-            arena: Arena::new(page_width),
+            arena: Arena::new(page_width, tokens),
             level,
             parents: Vec::new(),
+            idle_levels: Vec::new(),
         }
     }
 
@@ -388,7 +410,8 @@ impl<'a> ChunkBuilder<'a> {
         let chunk = self.arena.add_chunk(chunk);
         self.level.chunks.push(chunk);
 
-        let parent = std::mem::replace(&mut self.level, Level::new());
+        let level = self.idle_levels.pop().unwrap_or_else(Level::new);
+        let parent = std::mem::replace(&mut self.level, level);
         self.parents.push(parent);
         if indented {
             self.indent(indent::BLOCK);
@@ -415,7 +438,7 @@ impl<'a> ChunkBuilder<'a> {
         let Some(parent) = self.parents.pop() else {
             return;
         };
-        let level = std::mem::replace(&mut self.level, parent);
+        let mut level = std::mem::replace(&mut self.level, parent);
         let block = self
             .level
             .chunks
@@ -423,9 +446,11 @@ impl<'a> ChunkBuilder<'a> {
             .and_then(|&chunk| self.arena.chunk(chunk).block);
         if let Some(block) = block {
             let block = &mut self.arena.blocks[block.index()];
-            block.children = level.chunks;
+            block.children = std::mem::take(&mut level.chunks);
             block.unsplit_length = length;
         }
+        level.reset();
+        self.idle_levels.push(level);
         if force {
             self.force_rules();
         }
@@ -618,8 +643,7 @@ impl<'a> ChunkBuilder<'a> {
         if self.level.hard_split_rules.is_empty() {
             return;
         }
-        let mut stack = std::mem::take(&mut self.level.hard_split_rules);
-        while let Some(id) = stack.pop() {
+        while let Some(id) = self.level.hard_split_rules.pop() {
             self.arena.rule_mut(id).hardened = true;
             let rule = self.arena.rule(id);
             let value = rule.fully_split_value();
@@ -631,7 +655,7 @@ impl<'a> ChunkBuilder<'a> {
                     && self.arena.constrain(id, value, other)
                         == Some(i64::from(target.fully_split_value()))
                 {
-                    stack.push(other);
+                    self.level.hard_split_rules.push(other);
                 }
             }
         }

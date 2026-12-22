@@ -1,4 +1,5 @@
 use super::rule::{Rule, RuleKind};
+use super::splitter::Splitter;
 use super::writer::Layout;
 
 pub(super) const NONE: u32 = u32::MAX;
@@ -125,28 +126,36 @@ pub(super) struct Arena<'a> {
     pub(super) span_owners: Vec<(u32, u32)>,
     pub(super) span_links: Vec<SpanLink>,
     pub(super) splitters: u32,
+    pub(super) idle_splitters: Vec<Splitter>,
 }
 
 impl<'a> Arena<'a> {
-    pub(super) fn new(page_width: usize) -> Self {
+    pub(super) fn new(page_width: usize, tokens: usize) -> Self {
         let mut hard = Rule::new(RuleKind::Simple, 0);
         hard.hardened = true;
+        let mut chunks = Vec::with_capacity(tokens / 2 + 1);
+        chunks.push(Chunk::new(RuleId::DUMMY, 0, NestingId::ROOT));
+        let mut rules = Vec::with_capacity(tokens / 2 + 1);
+        rules.push(hard);
+        let mut nestings = Vec::with_capacity(tokens / 2 + 1);
+        nestings.push(Nesting {
+            parent: None,
+            indent: 0,
+            owner: 0,
+            local: 0,
+        });
         Self {
             page_width,
-            chunks: vec![Chunk::new(RuleId::DUMMY, 0, NestingId::ROOT)],
-            pieces: Vec::new(),
+            chunks,
+            pieces: Vec::with_capacity(tokens + tokens / 2),
             blocks: Vec::new(),
-            rules: vec![hard],
-            nestings: vec![Nesting {
-                parent: None,
-                indent: 0,
-                owner: 0,
-                local: 0,
-            }],
-            span_costs: Vec::new(),
-            span_owners: Vec::new(),
-            span_links: Vec::new(),
+            rules,
+            nestings,
+            span_costs: Vec::with_capacity(tokens / 4),
+            span_owners: Vec::with_capacity(tokens / 4),
+            span_links: Vec::with_capacity(tokens / 2),
             splitters: 0,
+            idle_splitters: Vec::new(),
         }
     }
 

@@ -68,7 +68,23 @@ pub(super) struct State {
     pub(super) disallowed: Option<Vec<(u32, u32)>>,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct Score {
+    cost: usize,
+    overflow: usize,
+}
+
 impl State {
+    fn new(values: Box<[u32]>, score: Score) -> Self {
+        Self {
+            values,
+            cost: score.cost,
+            overflow: score.overflow,
+            complete: true,
+            ..Self::default()
+        }
+    }
+
     fn is_better_than(&self, other: &Self) -> bool {
         self.complete && (self.overflow, self.cost) < (other.overflow, other.cost)
     }
@@ -92,6 +108,7 @@ pub(super) struct Splitter {
     pub(super) constraints: Constraints,
     pub(super) states: Vec<State>,
     pub(super) queue: Vec<u32>,
+    initial: Vec<u32>,
 }
 
 pub(super) fn split_line(
@@ -103,28 +120,44 @@ pub(super) fn split_line(
     if chunks.is_empty() {
         return Ok(());
     }
-    let mut splitter = Splitter::new(arena, chunks, narrow(indentation));
+    let mut splitter = arena.idle_splitters.pop().unwrap_or_default();
+    splitter.prepare(arena, chunks, narrow(indentation));
     layout.cost += splitter.solve(arena)?;
     layout.columns.extend_from_slice(&splitter.columns);
+    splitter.clear();
+    arena.idle_splitters.push(splitter);
     Ok(())
 }
 
 impl Splitter {
-    fn new(arena: &mut Arena<'_>, chunks: &[ChunkId], indentation: u32) -> Self {
+    fn prepare(&mut self, arena: &mut Arena<'_>, chunks: &[ChunkId], indentation: u32) {
         arena.splitters += 1;
-        let mut splitter = Self {
-            owner: arena.splitters,
-            page_width: arena.page_width,
-            ..Self::default()
-        };
-        splitter.collect_rules(arena, chunks);
-        splitter.collect_nestings(arena, chunks);
-        splitter.lines.reserve_exact(chunks.len());
+        self.owner = arena.splitters;
+        self.page_width = arena.page_width;
+        self.collect_rules(arena, chunks);
+        self.collect_nestings(arena, chunks);
         for &chunk in chunks {
-            splitter.add_line(arena, chunk, indentation);
+            self.add_line(arena, chunk, indentation);
         }
-        splitter.columns.resize(chunks.len(), None);
-        splitter
+        self.columns.resize(chunks.len(), None);
+    }
+
+    fn clear(&mut self) {
+        self.rules.clear();
+        self.lines.clear();
+        self.rule_costs.clear();
+        self.rule_kinds.clear();
+        self.nestings.clear();
+        self.spans.clear();
+        self.span_costs.clear();
+        self.span_marks.clear();
+        self.evaluations = 0;
+        self.columns.clear();
+        self.long_lines.clear();
+        self.constraints.clear();
+        self.states.clear();
+        self.queue.clear();
+        self.initial.clear();
     }
 
     fn collect_rules(&mut self, arena: &mut Arena<'_>, chunks: &[ChunkId]) {
@@ -232,16 +265,15 @@ impl Splitter {
     }
 
     fn solve(&mut self, arena: &mut Arena<'_>) -> Result<usize> {
-        let mut initial = State {
-            values: vec![UNBOUND; self.rules.len()].into_boxed_slice(),
-            complete: true,
-            ..State::default()
-        };
-        self.evaluate(arena, &mut initial)?;
+        let mut values = std::mem::take(&mut self.initial);
+        values.resize(self.rules.len(), UNBOUND);
+        let score = self.evaluate(arena, &values)?;
         if self.long_lines.is_empty() {
-            return Ok(initial.cost);
+            self.initial = values;
+            return Ok(score.cost);
         }
         self.constraints.compile(arena, &self.rules)?;
+        let mut initial = State::new(values.into_boxed_slice(), score);
         self.find_live_rules(&mut initial);
         if initial.live.is_empty() {
             return Ok(initial.cost);
@@ -263,9 +295,8 @@ impl Splitter {
             attempts += 1;
             self.expand(arena, state)?;
         }
-        let mut solution = std::mem::take(&mut self.states[best]);
-        self.evaluate(arena, &mut solution)?;
-        Ok(solution.cost)
+        let solution = std::mem::take(&mut self.states[best].values);
+        Ok(self.evaluate(arena, &solution)?.cost)
     }
 
     fn expand(&mut self, arena: &mut Arena<'_>, state: usize) -> Result<()> {
@@ -284,12 +315,8 @@ impl Splitter {
                     {
                         continue;
                     }
-                    let mut next = State {
-                        values,
-                        complete: true,
-                        ..State::default()
-                    };
-                    self.evaluate(arena, &mut next)?;
+                    let score = self.evaluate(arena, &values)?;
+                    let mut next = State::new(values, score);
                     self.find_live_rules(&mut next);
                     if !must_split.is_empty() {
                         next.complete = false;
@@ -407,8 +434,8 @@ impl Splitter {
         }
     }
 
-    fn evaluate(&mut self, arena: &mut Arena<'_>, state: &mut State) -> Result<()> {
-        self.place_columns(&state.values);
+    fn evaluate(&mut self, arena: &mut Arena<'_>, values: &[u32]) -> Result<Score> {
+        self.place_columns(values);
         self.evaluations = self.evaluations.wrapping_add(1);
         self.long_lines.clear();
         let mut cost = 0;
@@ -446,15 +473,13 @@ impl Splitter {
             }
             length += line.text_length;
         }
-        for (&value, &rule_cost) in state.values.iter().zip(&self.rule_costs) {
+        for (&value, &rule_cost) in values.iter().zip(&self.rule_costs) {
             if value_of(value) != 0 {
                 cost += rule_cost as usize;
             }
         }
         overflow += self.end_line(length, start, self.lines.len());
-        state.cost = cost;
-        state.overflow = overflow;
-        Ok(())
+        Ok(Score { cost, overflow })
     }
 
     fn end_line(&mut self, length: usize, start: usize, end: usize) -> usize {

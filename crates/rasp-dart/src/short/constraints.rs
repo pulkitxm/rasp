@@ -44,6 +44,17 @@ pub(super) struct Constraints {
 }
 
 impl Constraints {
+    pub(super) fn clear(&mut self) {
+        self.nodes.clear();
+        self.links.clear();
+        self.bounds.clear();
+        self.reachable.clear();
+        self.reach_marks.clear();
+        self.live_marks.clear();
+        self.reach_stamp = 0;
+        self.live_stamp = 0;
+    }
+
     pub(super) fn compile(&mut self, arena: &mut Arena<'_>, rules: &[RuleId]) -> Result<()> {
         self.local = narrow(rules.len());
         for &rule in rules {
@@ -57,8 +68,8 @@ impl Constraints {
             self.add_links(arena, next, owner)?;
             next += 1;
         }
-        self.reach_marks = vec![0; self.nodes.len()];
-        self.live_marks = vec![0; self.nodes.len()];
+        self.reach_marks.resize(self.nodes.len(), 0);
+        self.live_marks.resize(self.nodes.len(), 0);
         Ok(())
     }
 

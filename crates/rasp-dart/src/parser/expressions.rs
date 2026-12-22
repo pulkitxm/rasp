@@ -1,7 +1,7 @@
 use super::Parser;
 use super::kinds::{
-    ASSIGNMENT, BITWISE_OR, CASCADE, CONDITIONAL, EQUALITY, MULTIPLICATIVE, POSTFIX,
-    RELATIONAL, SELECTOR, is_binary_operator, is_identifier, precedence,
+    ASSIGNMENT, BITWISE_OR, CASCADE, CONDITIONAL, EQUALITY, MULTIPLICATIVE, POSTFIX, RELATIONAL,
+    SELECTOR, is_binary_operator, is_identifier, precedence,
 };
 use super::lookahead::{Place, TypeShape, place};
 use crate::Result;
