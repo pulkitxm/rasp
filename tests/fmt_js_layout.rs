@@ -400,3 +400,8 @@ fn a_comment_behind_type_parameters_of_a_last_argument_stays() {
 fn comments_and_ignored_code_behind_extends_of_an_assigned_class_stay() {
     matches_prettier("assigned-class-comments.ts");
 }
+
+#[test]
+fn a_comment_in_the_branch_of_a_condition_leaves_the_union_alone() {
+    matches_prettier("line-comment-behind-extended-union.ts");
+}

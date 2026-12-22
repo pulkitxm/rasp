@@ -292,7 +292,9 @@ fn is_extends_type_before_line_comment<'a>(
     conditional.extends_type.span() == union.span()
         && f.comments()
             .all_comments_in_range(end, conditional.true_type.span().start)
-            .take_while(|comment| !comment.preceded_by_newline())
+            .take_while(|comment| {
+                !f.source_text().contains_newline_between(end, comment.span.start)
+            })
             .any(Comment::is_line)
 }
 
