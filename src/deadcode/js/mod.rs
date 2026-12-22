@@ -1080,6 +1080,87 @@ fn implied_dependencies(plugin: &str, text: &str) -> Vec<String> {
     }
 }
 
+fn site_roots(manifest: &Json) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let scripts = manifest.get("scripts").and_then(Json::as_object);
+    for script in scripts
+        .into_iter()
+        .flat_map(|scripts| scripts.values())
+        .filter_map(Json::as_str)
+    {
+        for command in script.split("vitepress ").skip(1) {
+            let command = command.split(['&', '|', ';']).next().unwrap_or("");
+            out.extend(
+                command
+                    .split_whitespace()
+                    .filter(|word| !matches!(*word, "dev" | "build" | "preview" | "serve"))
+                    .map(|word| {
+                        word.trim_matches(['"', '\''])
+                            .trim_start_matches("./")
+                            .trim_end_matches('/')
+                    })
+                    .filter(|root| !root.is_empty() && !root.starts_with(['-', '.', '/']))
+                    .map(str::to_owned),
+            );
+        }
+    }
+    out
+}
+
+fn page_references(dir: &Path) -> (Vec<PathBuf>, Vec<String>) {
+    let mut files = Vec::new();
+    let mut packages = Vec::new();
+    let Ok(import) = regex::Regex::new(
+        r#"(?m)^\s*(?:import\b[^"'\n]*|\}\s*from\s*)["']([^"']+)["']|^<<<\s*(\S+?\.\w+)"#,
+    ) else {
+        return (files, packages);
+    };
+    let walker = ignore::WalkBuilder::new(dir)
+        .filter_entry(|e| e.file_name() != "node_modules")
+        .build();
+    for entry in walker.flatten() {
+        let path = entry.path();
+        if path.extension().is_none_or(|e| e != "md") {
+            continue;
+        }
+        let Ok(text) = crate::engine::read_text(path) else {
+            continue;
+        };
+        for found in import.captures_iter(&text) {
+            let Some(value) = found.get(1).or_else(|| found.get(2)).map(|m| m.as_str()) else {
+                continue;
+            };
+            let from = path.parent().unwrap_or(dir);
+            if let Some(rest) = value.strip_prefix("@/") {
+                files.extend(
+                    from.ancestors()
+                        .take_while(|p| p.starts_with(dir))
+                        .map(|p| p.join(rest)),
+                );
+            } else if value.starts_with('.') {
+                files.push(joined(from, value));
+            } else {
+                packages.push(value.to_owned());
+            }
+        }
+    }
+    (files, packages)
+}
+
+fn joined(dir: &Path, relative: &str) -> PathBuf {
+    let mut out = dir.to_path_buf();
+    for part in relative.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                _ = out.pop();
+            }
+            _ => out.push(part),
+        }
+    }
+    out
+}
+
 fn css_dependencies(dir: &Path) -> Vec<String> {
     let Ok(regex) = regex::Regex::new(
         r#"@(?:import|plugin|config|reference)\s+(?:url\()?["']([^"'.~/][^"']*)["']"#,
@@ -1369,6 +1450,48 @@ fn candidates(value: &str) -> Vec<String> {
     out
 }
 
+fn routed_files(dir: &Path) -> Vec<PathBuf> {
+    let app = regex::Regex::new(r#"appDirectory["']?\s*:\s*["']([^"']+)["']"#)
+        .ok()
+        .and_then(|pattern| {
+            config_matches(
+                dir,
+                &["react-router.config.{js,jsx,ts,tsx,mjs,mts}".to_owned()],
+            )
+            .iter()
+            .filter_map(|path| std::fs::read_to_string(path).ok())
+            .find_map(|text| Some(pattern.captures(&text)?.get(1)?.as_str().to_owned()))
+        })
+        .unwrap_or_else(|| "app".to_owned());
+    let app = dir.join(app);
+    let mut out = Vec::new();
+    for routes in ["js", "jsx", "ts", "tsx", "mjs", "mts"]
+        .map(|ext| app.join(format!("routes.{ext}")))
+        .into_iter()
+        .filter(|path| path.is_file())
+    {
+        let source = std::fs::read_to_string(&routes).unwrap_or_default();
+        if source.contains("flatRoutes") {
+            out.extend(project_files(&app.join("routes"), &HashSet::new()).0);
+        }
+        for value in parse::parse(&routes, &source, true).strings {
+            let value = value.trim_start_matches("./");
+            if value.is_empty() || value.starts_with(['.', '/']) {
+                continue;
+            }
+            let named = app.join(value);
+            if named.is_file() {
+                out.push(named);
+            } else if source.contains("rootDirectory") && named.is_dir() {
+                out.extend(project_files(&named, &HashSet::new()).0);
+            }
+        }
+        out.push(routes);
+    }
+    out.retain(|path| is_script(path));
+    out
+}
+
 struct Deputy<'w> {
     workspaces: &'w mut [Ws],
     names: BTreeSet<String>,
@@ -1607,11 +1730,19 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             || vec![format!("**/*.{DEFAULT_EXTENSIONS}")],
             |p| expand(&p, false),
         );
+        let sources = site_roots(&ws.manifest);
         for plugin in &ws.plugins {
             let mut patterns = Patterns::new(&plugin.production);
             if !production {
                 for pattern in &plugin.entry {
                     patterns.add(pattern);
+                }
+                if plugin.name == "vitepress" {
+                    for source in &sources {
+                        for pattern in &plugin.entry {
+                            patterns.add(&format!("{source}/{pattern}"));
+                        }
+                    }
                 }
             }
             ws.entry.push(patterns);
@@ -1691,6 +1822,26 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 && let Some(set) = project_sets.get_mut(index)
             {
                 _ = set.insert(path.clone());
+            }
+        }
+        if ws
+            .plugins
+            .iter()
+            .any(|plugin| plugin.name == "react-router")
+        {
+            entries.extend(routed_files(&ws.dir));
+        }
+        if ws.plugins.iter().any(|plugin| plugin.name == "vitepress") {
+            let (files, packages) = page_references(&ws.dir);
+            config_texts.extend(packages.into_iter().map(|package| (index, package)));
+            for file in files {
+                let parent = file.parent().unwrap_or(&ws.dir);
+                let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                entries.extend(
+                    source_candidates(parent, name)
+                        .into_iter()
+                        .filter(|path| is_script(path)),
+                );
             }
         }
         for entry in manifest_entries(&ws.manifest) {
