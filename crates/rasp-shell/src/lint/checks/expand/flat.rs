@@ -74,7 +74,6 @@ fn class(units: &[Unit], start: usize) -> Class {
     let mut units = units.iter().enumerate().skip(start).peekable();
     _ = units.next_if(|(_, unit)| matches!(unit, Unit::Char('!' | '^')));
     let mut first = true;
-    let mut retry = usize::MAX;
     while let Some((at, unit)) = units.next() {
         let next = units.peek().map(|(_, unit)| **unit);
         match unit {
@@ -90,21 +89,20 @@ fn class(units: &[Unit], start: usize) -> Class {
                     && units
                         .next()
                         .is_some_and(|(_, unit)| *unit == Unit::Char(']'));
-                retry = retry.min(at);
                 if !ends {
-                    return Class::Broken(retry);
+                    return Class::Broken(at);
                 }
             }
             Unit::Char(']') if !first => return Class::Closed(at),
             Unit::Part(_) | Unit::Brace | Unit::Char('{' | '}' | '$' | '“' | '”' | '‘' | '’') =>
             {
-                return Class::Broken(retry.min(at));
+                return Class::Broken(at);
             }
             _ => {}
         }
         first = false;
     }
-    Class::Broken(retry)
+    Class::Broken(usize::MAX)
 }
 
 pub(super) const fn in_class_name(c: char) -> bool {
@@ -113,30 +111,31 @@ pub(super) const fn in_class_name(c: char) -> bool {
 
 pub(super) fn expands_to_files(word: &Word) -> bool {
     let units = flat(word);
-    let mut skip = 0;
-    units.iter().enumerate().any(|(at, unit)| match unit {
+    units.iter().any(|unit| match unit {
         Unit::Char('*' | '?') | Unit::Brace => true,
-        Unit::Char('[') if at >= skip => match class(&units, at + 1) {
-            Class::Closed(_) => true,
-            Class::Broken(stop) => {
-                skip = stop;
-                false
-            }
-        },
         Unit::Part(at) => matches!(word.parts.get(*at), Some(WordPart::Glob(_))),
         _ => false,
-    })
+    }) || closed(&units, |_| true)
 }
 
 pub(super) fn ends_in_class(units: &[Unit]) -> bool {
+    closed(units, |stop| stop + 1 == units.len())
+}
+
+fn closed(units: &[Unit], fits: impl Fn(usize) -> bool) -> bool {
     let mut at = 0;
+    let mut barrier = 0;
     while let Some(unit) = units.get(at) {
-        at = match unit {
-            Unit::Char('[') => match class(units, at + 1) {
-                Class::Closed(stop) if stop + 1 == units.len() => return true,
-                Class::Closed(stop) | Class::Broken(stop) => stop,
-            },
-            _ => at + 1,
+        let named = units.get(at + 1) == Some(&Unit::Char(':'));
+        let starts = *unit == Unit::Char('[') && (named || at >= barrier);
+        at = match starts.then(|| class(units, at + 1)) {
+            Some(Class::Closed(stop)) if fits(stop) => return true,
+            Some(Class::Closed(stop)) => stop,
+            Some(Class::Broken(stop)) => {
+                barrier = barrier.max(stop);
+                at + 1
+            }
+            None => at + 1,
         };
     }
     false
