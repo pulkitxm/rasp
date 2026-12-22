@@ -1,9 +1,14 @@
+use std::cell::Cell;
+use std::sync::Once;
+use std::sync::mpsc::channel;
+
 use anyhow::{Result, anyhow};
 use markdown::mdast::{AlignKind, AttributeContent, AttributeValue, Node};
-use markdown::{Constructs, MdxSignal, ParseOptions};
+use markdown::message::{Message, Place};
+use markdown::{Constructs, MdxExpressionKind, MdxSignal, ParseOptions};
 use oxc_allocator::Allocator;
-use oxc_formatter_core::spec::cjk;
-use oxc_formatter_markdown::mdx::{self as legacy, Kind};
+use oxc_formatter_core::spec::{cjk, parse_front_matter, split_bom};
+use oxc_formatter_markdown::mdx::Markup;
 use oxc_parser::Parser;
 use oxc_span::SourceType;
 
@@ -11,12 +16,12 @@ use super::oxc::Language;
 
 const PASSES: usize = 4;
 
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Kept(&'static str);
+#[derive(Debug)]
+pub(crate) struct Kept(String);
 
 impl std::fmt::Display for Kept {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.0)
+        f.write_str(&self.0)
     }
 }
 
@@ -24,13 +29,13 @@ impl std::error::Error for Kept {}
 
 pub(crate) fn format(
     text: &str,
-    pass: &dyn Fn(&str, legacy::Markup) -> Result<String>,
+    pass: &dyn Fn(&str, Markup) -> Result<String>,
     format_code: FormatCode<'_>,
 ) -> Result<String> {
     let settled = |text: &str, markup| settled(text, &|text| pass(text, markup), format_code);
-    let formatted = |text: &str| settled(text, legacy::Markup::Formatted);
+    let formatted = |text: &str| settled(text, Markup::Formatted);
     formatted(text).or_else(|_| {
-        let kept = settled(text, legacy::Markup::AsWritten)?;
+        let kept = settled(text, Markup::AsWritten)?;
         Ok(formatted(&kept).unwrap_or(kept))
     })
 }
@@ -52,27 +57,26 @@ fn settled(
     Err(kept("formatting it again keeps changing it"))
 }
 
-pub(crate) fn kept(reason: &'static str) -> anyhow::Error {
-    anyhow!(Kept(reason))
+pub(crate) fn kept(reason: impl Into<String>) -> anyhow::Error {
+    anyhow!(Kept(reason.into()))
 }
 
 type FormatCode<'f> = &'f dyn Fn(Language, &str) -> Option<String>;
 
-fn same_meaning(
-    before: &str,
-    after: &str,
-    format_code: FormatCode<'_>,
-) -> Result<(), &'static str> {
+fn same_meaning(before: &str, after: &str, format_code: FormatCode<'_>) -> Result<(), String> {
+    let before = readable(before);
+    let after = readable(after);
     if before == after {
         return Ok(());
     }
-    let (expected, found) = match outline(before) {
-        Some(expected) => {
-            let found = outline(after).ok_or("MDX could not read it once formatted")?;
-            (expected, found)
-        }
-        None => (legacy_outline(before)?, legacy_outline(after)?),
-    };
+    let read = contained(move || {
+        let expected = outline(&before).map_err(|error| format!("MDX cannot read it: {error}"))?;
+        let found = outline(&after)
+            .map_err(|error| format!("MDX could not read it once formatted: {error}"))?;
+        Ok((expected, found))
+    });
+    let (expected, found) =
+        read.unwrap_or_else(|| Err("the MDX parser failed on it".to_owned()))?;
     let same = expected.len() == found.len()
         && expected
             .iter()
@@ -81,8 +85,42 @@ fn same_meaning(
     if same {
         Ok(())
     } else {
-        Err("formatting it would change what MDX reads")
+        Err("formatting it would change what MDX reads".to_owned())
     }
+}
+
+type OnPanic = Box<dyn FnOnce()>;
+
+thread_local! {
+    static ON_PANIC: Cell<Option<OnPanic>> = const { Cell::new(None) };
+}
+
+static HOOK: Once = Once::new();
+
+fn contained<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    HOOK.call_once(|| {
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let Some(report) = ON_PANIC.take() else {
+                return previous(info);
+            };
+            report();
+            loop {
+                std::thread::park();
+            }
+        }));
+    });
+    let (sender, receiver) = channel();
+    let spawned = std::thread::Builder::new()
+        .stack_size(super::STACK_SIZE)
+        .spawn(move || {
+            let failed = sender.clone();
+            ON_PANIC.set(Some(Box::new(move || drop(failed.send(None)))));
+            let done = work();
+            drop(ON_PANIC.take());
+            drop(sender.send(Some(done)));
+        });
+    spawned.ok().and_then(|_| receiver.recv().ok().flatten())
 }
 
 fn same_item(expected: &Item, found: &Item, format_code: FormatCode<'_>) -> bool {
@@ -100,7 +138,11 @@ fn same_item(expected: &Item, found: &Item, format_code: FormatCode<'_>) -> bool
     else {
         return false;
     };
-    let Some(language) = lang.as_deref().and_then(Language::embedded) else {
+    let language = match lang.as_deref() {
+        Some("toml") => Some(Language::Toml),
+        lang => lang.and_then(Language::embedded),
+    };
+    let Some(language) = language else {
         return false;
     };
     lang == found_lang
@@ -112,19 +154,45 @@ fn same_item(expected: &Item, found: &Item, format_code: FormatCode<'_>) -> bool
             })
 }
 
-fn read_module(code: &str) -> MdxSignal {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Braces {
+    Balanced,
+    AnyCount,
+}
+
+fn incomplete() -> MdxSignal {
+    MdxSignal::Eof(
+        "this is not valid JavaScript".to_owned(),
+        Box::default(),
+        Box::default(),
+    )
+}
+
+fn parses(code: &str) -> MdxSignal {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, code, SourceType::jsx()).parse();
     if parsed.diagnostics.is_empty() {
         MdxSignal::Ok
     } else {
-        MdxSignal::Eof(String::new(), Box::default(), Box::default())
+        incomplete()
     }
 }
 
-fn hide_html_comments(source: &str) -> String {
+fn parses_expression(code: &str, kind: &MdxExpressionKind, braces: Braces) -> MdxSignal {
+    if braces == Braces::Balanced && code.matches('{').count() > code.matches('}').count() {
+        return incomplete();
+    }
+    match kind {
+        MdxExpressionKind::AttributeExpression => parses(&format!("({{{code}}})")),
+        MdxExpressionKind::Expression => parses(&format!("[{code}]")),
+        MdxExpressionKind::AttributeValueExpression => parses(&format!("({code})")),
+    }
+}
+
+fn readable(source: &str) -> String {
+    let source = source.replace("\r\n", "\n").replace('\r', "\n");
     let mut out = String::with_capacity(source.len());
-    let mut rest = source;
+    let mut rest = split_bom(&source).1.trim_end();
     while let Some((before, after)) = rest.split_once("<!--")
         && let Some((comment, after)) = after.split_once("-->")
     {
@@ -134,10 +202,29 @@ fn hide_html_comments(source: &str) -> String {
     out + rest
 }
 
-fn outline(source: &str) -> Option<Vec<Item>> {
+fn whole_ampersands(source: &str) -> String {
+    let mut out = String::with_capacity(source.len());
+    for (index, c) in source.char_indices() {
+        out.push(c);
+        let rest = source.get(index + 1..).unwrap_or_default();
+        if c == '&'
+            && rest
+                .trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '#')
+                .starts_with(['"', '\''])
+        {
+            out.push_str("amp;");
+        }
+    }
+    out
+}
+
+fn outline(source: &str) -> Result<Vec<Item>, String> {
+    outline_with(source, Braces::Balanced).or_else(|_| outline_with(source, Braces::AnyCount))
+}
+
+fn outline_with(source: &str, braces: Braces) -> Result<Vec<Item>, String> {
     let options = ParseOptions {
         constructs: Constructs {
-            frontmatter: true,
             gfm_autolink_literal: true,
             gfm_footnote_definition: true,
             gfm_label_start_footnote: true,
@@ -146,13 +233,26 @@ fn outline(source: &str) -> Option<Vec<Item>> {
             gfm_task_list_item: true,
             ..Constructs::mdx()
         },
-        mdx_esm_parse: Some(Box::new(read_module)),
+        mdx_esm_parse: Some(Box::new(parses)),
+        mdx_expression_parse: Some(Box::new(move |code, kind| {
+            parses_expression(code, kind, braces)
+        })),
         ..ParseOptions::default()
     };
-    let root = markdown::to_mdast(&hide_html_comments(source.trim_end()), &options).ok()?;
     let mut outline = Outline::default();
+    let body = outline.front_matter(source)?;
+    let root = markdown::to_mdast(&whole_ampersands(&body), &options)
+        .map_err(|error| format!("{}: {}", place(&error), error.reason))?;
     outline.children(&root);
-    Some(outline.items)
+    Ok(outline.items)
+}
+
+fn place(error: &Message) -> String {
+    match error.place.as_deref() {
+        Some(Place::Point(point)) => format!("line {}", point.line),
+        Some(Place::Position(position)) => format!("line {}", position.start.line),
+        None => "the file".to_owned(),
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -181,11 +281,19 @@ fn is_wide(c: Option<char>) -> bool {
 
 fn code(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
-    let mut chars = value.chars().peekable();
-    while let Some(c) = chars.next() {
-        let escapes_quote = c == '\\' && matches!(chars.peek(), Some('"' | '\'' | '`'));
-        if !(escapes_quote || c.is_whitespace() || ";,()'\"`".contains(c)) {
-            out.extend(c.to_lowercase());
+    for line in value.split_inclusive('\n') {
+        let mut chars = line.chars().peekable();
+        while let Some(c) = chars.next() {
+            let escapes_quote = c == '\\' && matches!(chars.peek(), Some('"' | '\'' | '`'));
+            if !(escapes_quote || c.is_whitespace() || ";,()'\"`".contains(c)) {
+                out.extend(c.to_lowercase());
+            }
+        }
+        let has_comment = line
+            .match_indices("//")
+            .any(|(at, _)| !line.get(..at).unwrap_or_default().ends_with(':'));
+        if has_comment && line.ends_with('\n') {
+            out.push('\n');
         }
     }
     out
@@ -224,8 +332,6 @@ const fn is_block(node: &Node) -> bool {
             | Node::FootnoteDefinition(_)
             | Node::List(_)
             | Node::MdxjsEsm(_)
-            | Node::Toml(_)
-            | Node::Yaml(_)
             | Node::Code(_)
             | Node::Math(_)
             | Node::Heading(_)
@@ -279,6 +385,30 @@ fn is_loose(items: &[Node]) -> bool {
 }
 
 impl Outline {
+    fn front_matter(&mut self, source: &str) -> Result<String, String> {
+        let unclosed = || Err("its front matter does not end".to_owned());
+        let Some(front_matter) = parse_front_matter(source) else {
+            let first = source.lines().next().unwrap_or_default().trim_end();
+            return if matches!(first, "---" | "+++") {
+                unclosed()
+            } else {
+                Ok(source.to_owned())
+            };
+        };
+        let body = source.get(front_matter.raw.len()..).unwrap_or_default();
+        if !body.lines().next().unwrap_or_default().trim().is_empty() {
+            return unclosed();
+        }
+        let default = if front_matter.start_delimiter == "+++" {
+            "toml"
+        } else {
+            "yaml"
+        };
+        let language = front_matter.explicit_language.unwrap_or(default);
+        self.fence(Some(language), None, front_matter.value);
+        Ok("\n".repeat(front_matter.raw.matches('\n').count()) + body)
+    }
+
     fn flush(&mut self) {
         if std::mem::take(&mut self.space) && self.inline {
             self.text(' ');
@@ -372,7 +502,6 @@ impl Outline {
                 self.edge();
                 self.items.push(Item::Leaf("break".to_owned()));
             }
-            Node::Yaml(_) | Node::Toml(_) => self.leaf("front matter".to_owned()),
             Node::ThematicBreak(_) => self.leaf("rule".to_owned()),
             Node::InlineCode(inline) => self.leaf(format!("code {}", words(&inline.value))),
             Node::Code(fence) => {
@@ -462,113 +591,5 @@ fn container(node: &Node) -> String {
         Node::TableRow(_) => "row".to_owned(),
         Node::TableCell(_) => "cell".to_owned(),
         _ => "other".to_owned(),
-    }
-}
-
-fn legacy_outline(source: &str) -> Result<Vec<Item>, &'static str> {
-    let root = legacy::Parser::new(source).parse()?;
-    let mut outline = Outline::default();
-    for child in &root.children {
-        outline.legacy(child)?;
-    }
-    Ok(outline.items)
-}
-
-fn leaves_fence_open(value: &str) -> bool {
-    let mut open: Option<&str> = None;
-    for line in value.lines() {
-        let line = line.trim_start();
-        let run = line.len() - line.trim_start_matches(['`', '~']).len();
-        let (fence, info) = line.split_at(run);
-        match open {
-            Some(opened) if fence.starts_with(opened) && info.trim().is_empty() => open = None,
-            None if run >= 3 && !info.contains('`') => open = Some(fence),
-            _ => {}
-        }
-    }
-    open.is_some()
-}
-
-impl Outline {
-    fn legacy(&mut self, node: &legacy::Node) -> Result<(), &'static str> {
-        let block = !matches!(
-            node.kind,
-            Kind::Text { .. }
-                | Kind::Break
-                | Kind::Link { .. }
-                | Kind::Image { .. }
-                | Kind::LinkReference { .. }
-                | Kind::ImageReference { .. }
-                | Kind::FootnoteReference(_)
-                | Kind::Strong
-                | Kind::Emphasis
-                | Kind::Delete
-                | Kind::InlineCode(_)
-                | Kind::InlineMath(_)
-                | Kind::WikiLink(_)
-                | Kind::EsComment(_)
-                | Kind::Html(_)
-                | Kind::Liquid(_)
-        );
-        if block {
-            self.edge();
-        }
-        match &node.kind {
-            Kind::Text { value, .. } => self.prose(value),
-            Kind::Html(value) | Kind::Jsx(value) => {
-                if leaves_fence_open(value) {
-                    return Err("a code block in its JSX has a blank line");
-                }
-                self.leaf(format!("markup {}", code_in_any_order(value)));
-            }
-            Kind::Import(value) | Kind::Export(value) => {
-                self.leaf(format!("module {}", code_in_any_order(value)));
-            }
-            Kind::Code {
-                lang, meta, value, ..
-            } => self.fence(lang.as_deref(), meta.as_deref(), value),
-            Kind::List { start, ordered, .. } => {
-                self.legacy_children(node, format!("list {ordered} {start}"))?;
-            }
-            Kind::ListItem { checked, .. } => {
-                self.legacy_children(node, format!("item {checked:?}"))?;
-            }
-            Kind::InlineCode(value)
-            | Kind::InlineMath(value)
-            | Kind::Math(value)
-            | Kind::Liquid(value)
-            | Kind::EsComment(value)
-            | Kind::WikiLink(value) => self.leaf(words(value)),
-            Kind::Image {
-                alt, url, title, ..
-            } => {
-                let title = title.as_deref().map(words);
-                self.leaf(format!("image {} {url} {title:?}", words(alt)));
-            }
-            Kind::ImageReference { label, alt, .. } => {
-                self.leaf(format!("image {} [{}]", words(alt), words(label)));
-            }
-            Kind::LinkReference { label, .. } => {
-                self.legacy_children(node, format!("link [{}]", words(label)))?;
-            }
-            Kind::Definition { label, url, title } => {
-                let title = title.as_deref().map(words);
-                self.leaf(format!("definition [{}] {url} {title:?}", words(label)));
-            }
-            kind => self.legacy_children(node, format!("{kind:?}"))?,
-        }
-        if block {
-            self.edge();
-        }
-        Ok(())
-    }
-
-    fn legacy_children(&mut self, node: &legacy::Node, name: String) -> Result<(), &'static str> {
-        self.items.push(Item::Open(name));
-        for child in &node.children {
-            self.legacy(child)?;
-        }
-        self.items.push(Item::Close);
-        Ok(())
     }
 }
