@@ -14,6 +14,8 @@ pub struct Replacement {
     pub end_column: usize,
     pub insertion: Insertion,
     pub precedence: usize,
+    pub start: usize,
+    pub end: usize,
     pub text: &'static str,
 }
 
@@ -56,10 +58,17 @@ impl Edit {
     pub(super) fn place(&self, tree: &Tree<'_>, returns: Option<usize>) -> Replacement {
         let at = self.at - usize::from(returns == Some(self.at));
         let (line, column) = tree.position(at);
-        let (column, end_column) = match self.insertion {
-            Insertion::AfterEnd => (column, column + self.width),
-            Insertion::BeforeStart => (column.saturating_sub(self.width), column),
+        let width = self.width;
+        let (column, end_column, start, end) = match self.insertion {
+            Insertion::AfterEnd => (column, column + width, at, at + width),
+            Insertion::BeforeStart => (column.saturating_sub(width), column, at - width, at),
         };
+        let escapes = if width == 0 && tree.in_backquotes(at) {
+            tree.escapes_before(at)
+        } else {
+            0
+        };
+        let (start, end) = (start - escapes, end - escapes);
         Replacement {
             line,
             column,
@@ -67,6 +76,8 @@ impl Edit {
             end_column,
             insertion: self.insertion,
             precedence: self.depth,
+            start,
+            end,
             text: self.text,
         }
     }

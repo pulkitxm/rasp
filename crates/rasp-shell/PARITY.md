@@ -103,7 +103,15 @@ Large inputs: 124 odd shapes (long lists, deep nesting, unclosed quotes and brac
 
 Speed: in an earlier run on an idle machine all files took 4.9 s with four threads. This is not measured again with the current code.
 
-Fixes: `rasp lint --fix` and the diff that the official tool prints give the same bytes on 3,991 of 4,000 files taken at random, 2,009 of which change. In 6 of the other 9 the official diff adds a newline at the end of the file, 1 is not UTF-8 and rasp does not change it, and 2 are bats files that were copied to a `.sh` name, which is fixed.
+Fixes: 7,031 files have findings with a fix. All fixes applied, rasp writes the same bytes as the official tool on 6,919 of them. The other 112 are left different on purpose, because the official fix changes or breaks the script: 46 of them parse before the official fix and do not parse after it. No file stops parsing after the fixes of rasp. The causes:
+
+- `` `(cd a; pwd)` `` becomes `$((cd a; pwd))`, which starts an arithmetic expression. rasp writes `$( (cd a; pwd))`.
+- In backquotes with a backslash (`` `echo \`ls\`` ``, or a line that ends in a backslash) the official tool puts quotes and brackets some characters away from the right place. rasp puts them in the right place.
+- `` `echo \$a` `` and `$(echo \$a)` mean different things. rasp reports SC2006 and leaves the backquotes.
+- `` `ls # all` `` becomes `$(ls # all)`, where the comment hides the bracket. rasp reports SC2006 and leaves the backquotes.
+- `[ a ] &` at the end of a line or before `done` becomes `[ a ] &&`, which joins the next line or breaks the script. rasp reports SC2265 without a fix there.
+
+As a last check, `rasp lint --fix` parses a script again after its fixes. If it does not parse any more, the file stays as it was, with a message.
 
 `SHELLCHECK_OPTS` is not read. Use `.shellcheckrc`.
 

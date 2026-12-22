@@ -714,6 +714,37 @@ fn missing_runtimes(files: &[PathBuf]) -> Vec<String> {
         .collect()
 }
 
+fn write_fixes(root: &Path, found: &mut [Found], outcome: &mut Outcome) -> Result<Vec<String>> {
+    let mut refused = Vec::new();
+    let mut edits: BTreeMap<String, Vec<Fix>> = BTreeMap::new();
+    for item in found {
+        edits
+            .entry(item.path.clone())
+            .or_default()
+            .append(&mut item.fixes);
+    }
+    for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
+        let absolute = root.join(&path);
+        let text = std::fs::read_to_string(&absolute)?;
+        let count = fixes.len();
+        if let Some(updated) = engine::apply_fixes(&text, fixes)
+            && updated != text
+        {
+            if linter(&absolute) == Some(Linter::Shellcheck)
+                && shell::parses(&absolute, &text)
+                && !shell::parses(&absolute, &updated)
+            {
+                refused.push(path);
+                continue;
+            }
+            crate::write::replace(&absolute, updated)?;
+            outcome.files_fixed += 1;
+            outcome.fixes_applied += count;
+        }
+    }
+    Ok(refused)
+}
+
 pub(crate) fn lint(
     root: &Path,
     config: &Config,
@@ -767,29 +798,19 @@ pub(crate) fn lint(
     let mut failures = Vec::new();
     let mut found = collect(root, config, files, options, jobs, &mut failures);
     if fix {
-        let mut edits: BTreeMap<String, Vec<Fix>> = BTreeMap::new();
-        for item in &mut found {
-            edits
-                .entry(item.path.clone())
-                .or_default()
-                .append(&mut item.fixes);
-        }
-        for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
-            let absolute = root.join(&path);
-            let text = std::fs::read_to_string(&absolute)?;
-            let count = fixes.len();
-            if let Some(updated) = engine::apply_fixes(&text, fixes)
-                && updated != text
-            {
-                crate::write::replace(&absolute, updated)?;
-                outcome.files_fixed += 1;
-                outcome.fixes_applied += count;
-            }
-        }
+        let refused = write_fixes(root, &mut found, &mut outcome)?;
         if outcome.files_fixed > 0 {
             failures.clear();
             found = collect(root, config, files, options, jobs, &mut failures);
         }
+        failures.extend(refused.into_iter().map(|path| {
+            let failure = FileFailure {
+                tool: Linter::Shellcheck.tool(),
+                path,
+                reason: "its fixes would break the script, so the file is unchanged".to_owned(),
+            };
+            (Linter::Shellcheck, anyhow::Error::new(failure))
+        }));
     }
     let mut texts: BTreeMap<String, (String, LineIndex)> = BTreeMap::new();
     for mut item in found {
@@ -1017,6 +1038,38 @@ pub(crate) fn init(root: &Path) -> Result<ExitCode> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fixes_that_break_a_script_leave_it_as_it_was() {
+        let folder = tempfile::tempdir().unwrap();
+        let script = "a `b`\n";
+        let found = |path: &str, replacement: &str| super::Found {
+            path: path.to_owned(),
+            line: 1,
+            column: 3,
+            end_line: 1,
+            end_column: 6,
+            rule: "shellcheck/SC2006".to_owned(),
+            message: String::new(),
+            severity: super::Severity::Warn,
+            fixes: vec![super::Fix {
+                start: 2,
+                end: 5,
+                replacement: replacement.to_owned(),
+            }],
+        };
+        for name in ["good.sh", "bad.sh"] {
+            std::fs::write(folder.path().join(name), script).unwrap();
+        }
+        let mut all = [found("good.sh", "$(b)"), found("bad.sh", "$((b)")];
+        let mut outcome = super::Outcome::default();
+        let refused = super::write_fixes(folder.path(), &mut all, &mut outcome).unwrap();
+        let read = |name: &str| std::fs::read_to_string(folder.path().join(name)).unwrap();
+        assert_eq!(refused, ["bad.sh"]);
+        assert_eq!(read("bad.sh"), script);
+        assert_eq!(read("good.sh"), "a $(b)\n");
+        assert_eq!((outcome.files_fixed, outcome.fixes_applied), (1, 1));
+    }
+
     #[test]
     fn bounded_runs_keep_order_cap_concurrency_and_keep_going_after_a_panic() {
         use std::sync::atomic::{AtomicUsize, Ordering};

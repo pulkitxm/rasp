@@ -330,6 +330,15 @@ impl<'a> Tree<'a> {
         stop + rest.len() - tail.len()
     }
 
+    pub(super) fn in_backquotes(&self, offset: usize) -> bool {
+        self.backquotes.contain(offset)
+    }
+
+    pub(super) fn escapes_before(&self, offset: usize) -> usize {
+        let before = self.src.get(..offset).unwrap_or_default();
+        before.len() - before.trim_end_matches('\\').len()
+    }
+
     pub(super) fn position(&self, offset: usize) -> (usize, usize) {
         self.backquotes
             .position(offset, self.src, &self.lines, |at| self.plain_position(at))

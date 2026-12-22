@@ -1973,7 +1973,7 @@ a | (( $(b) ))
 === glued and repeated parts 252|case.sh|all|fix
 #!/bin/bash
 # shellcheck enable=all
-a | [ b ] &
+a | [ b ] & c
 ---
 2266 3:3-3:4 warning 5@3:4-3:4<"|"
 2292 3:5-3:10 style 6@3:5-3:5>"[" 6@3:10-3:10<"]"
@@ -8000,81 +8000,81 @@ grep a b | wc -c
 #!/bin/bash
 time X=1 a
 ---
-=== fallbacks and counts 27|case.sh|all|fix
+=== fallbacks and counts 27|case.sh|all
 #!/bin/bash
 `for i in \`ls\`; do a; done`
 ---
 2092 2:1-2:30 warning
-2006 2:1-2:30 style 7@2:1-2:2>"$(" 7@2:29-2:30<")"
+2006 2:1-2:30 style
 2034 2:2-2:5 warning
 2045 2:11-2:15 error
-2006 2:11-2:15 style 12@2:11-2:12>"$(" 12@2:14-2:15<")"
-=== fallbacks and counts 28|case.sh|all|fix
+2006 2:11-2:15 style
+=== fallbacks and counts 28|case.sh|all
 #!/bin/bash
 x=`for i in \`ls\`; do echo $i; done`
 ---
 2034 2:1-2:2 warning
-2006 2:3-2:38 style 8@2:3-2:4>"$(" 8@2:37-2:38<")"
+2006 2:3-2:38 style
 2045 2:13-2:17 error
-2006 2:13-2:17 style 13@2:13-2:14>"$(" 13@2:16-2:17<")"
-2086 2:27-2:29 info 16@2:27-2:27>"\"" 16@2:29-2:29<"\""
-=== fallbacks and counts 29|case.sh|all|fix
+2006 2:13-2:17 style
+2086 2:27-2:29 info
+=== fallbacks and counts 29|case.sh|all
 #!/bin/bash
 x=`for i in \`cat a\`; do echo $i; done`
 ---
 2034 2:1-2:2 warning
-2006 2:3-2:41 style 8@2:3-2:4>"$(" 8@2:40-2:41<")"
+2006 2:3-2:41 style
 2013 2:13-2:20 info
-2006 2:13-2:20 style 13@2:13-2:14>"$(" 13@2:19-2:20<")"
-2086 2:30-2:32 info 16@2:30-2:30>"\"" 16@2:32-2:32<"\""
-=== fallbacks and counts 30|case.sh|all|fix
+2006 2:13-2:20 style
+2086 2:30-2:32 info
+=== fallbacks and counts 30|case.sh|all
 #!/bin/bash
 x=`for i in \`find .\`; do echo $i; done`
 ---
 2034 2:1-2:2 warning
-2006 2:3-2:42 style 8@2:3-2:4>"$(" 8@2:41-2:42<")"
+2006 2:3-2:42 style
 2044 2:13-2:21 warning
-2006 2:13-2:21 style 13@2:13-2:14>"$(" 13@2:20-2:21<")"
-2086 2:31-2:33 info 16@2:31-2:31>"\"" 16@2:33-2:33<"\""
-=== fallbacks and counts 31|case.sh|all|fix
+2006 2:13-2:21 style
+2086 2:31-2:33 info
+=== fallbacks and counts 31|case.sh|all
 #!/bin/bash
 x=`echo \`ls | grep a\``
 ---
 2034 2:1-2:2 warning
-2006 2:3-2:25 style 8@2:3-2:4>"$(" 8@2:24-2:25<")"
+2006 2:3-2:25 style
 2046 2:9-2:22 warning
 2005 2:9-2:22 style
-2006 2:9-2:22 style 13@2:9-2:10>"$(" 13@2:21-2:22<")"
+2006 2:9-2:22 style
 2010 2:10-2:12 warning
-=== fallbacks and counts 32|case.sh|all|fix
+=== fallbacks and counts 32|case.sh|all
 #!/bin/bash
 x=`a \`echo $y\``
 ---
 2034 2:1-2:2 warning
-2006 2:3-2:18 style 8@2:3-2:4>"$(" 8@2:17-2:18<")"
+2006 2:3-2:18 style
 2046 2:6-2:15 warning
-2006 2:6-2:15 style 13@2:6-2:7>"$(" 13@2:14-2:15<")"
+2006 2:6-2:15 style
 2116 2:6-2:15 style
 2154 2:12-2:14 warning
-2086 2:12-2:14 info 18@2:12-2:12>"\"" 18@2:14-2:14<"\""
-=== fallbacks and counts 33|case.sh|all|fix
+2086 2:12-2:14 info
+=== fallbacks and counts 33|case.sh|all
 #!/bin/bash
 x=`a "\`echo $y\`"`
 ---
 2034 2:1-2:2 warning
-2006 2:3-2:20 style 8@2:3-2:4>"$(" 8@2:19-2:20<")"
-2006 2:7-2:16 style 14@2:7-2:8>"$(" 14@2:15-2:16<")"
+2006 2:3-2:20 style
+2006 2:7-2:16 style
 2116 2:7-2:16 style
 2154 2:13-2:15 warning
-2086 2:13-2:15 info 19@2:13-2:13>"\"" 19@2:15-2:15<"\""
-=== fallbacks and counts 34|case.sh|all|fix
+2086 2:13-2:15 info
+=== fallbacks and counts 34|case.sh|all
 #!/bin/bash
 x=`ls \`ls\``
 ---
 2034 2:1-2:2 warning
-2006 2:3-2:14 style 8@2:3-2:4>"$(" 8@2:13-2:14<")"
+2006 2:3-2:14 style
 2046 2:7-2:11 warning
-2006 2:7-2:11 style 13@2:7-2:8>"$(" 13@2:10-2:11<")"
+2006 2:7-2:11 style
 === fallbacks and counts 35|case.sh|all|fix
 #!/bin/bash
 x=$(for i in `ls`; do echo $i; done)

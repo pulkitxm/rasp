@@ -49,13 +49,7 @@ impl Backquotes {
         }
     }
 
-    pub(super) fn position(
-        &self,
-        offset: usize,
-        src: &str,
-        lines: &[usize],
-        plain: impl Fn(usize) -> (usize, usize),
-    ) -> Option<(usize, usize)> {
+    fn inside(&self, offset: usize) -> Option<usize> {
         let last = self.all.partition_point(|quote| quote.start <= offset);
         let mut inside = last.checked_sub(1);
         while let Some(at) = inside
@@ -63,7 +57,21 @@ impl Backquotes {
         {
             inside = self.around.get(at).copied().flatten();
         }
-        let inside = inside?;
+        inside
+    }
+
+    pub(super) fn contain(&self, offset: usize) -> bool {
+        self.inside(offset).is_some()
+    }
+
+    pub(super) fn position(
+        &self,
+        offset: usize,
+        src: &str,
+        lines: &[usize],
+        plain: impl Fn(usize) -> (usize, usize),
+    ) -> Option<(usize, usize)> {
+        let inside = self.inside(offset)?;
         let places = self
             .places
             .get_or_init(|| self.places(src, lines, plain))
