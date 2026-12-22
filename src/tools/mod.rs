@@ -288,7 +288,7 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if java::is_java(name) {
         return Some(Linter::Java);
     }
-    if terraform::is_terraform(name) {
+    if terraform::is_linted(name) {
         return Some(Linter::Tflint);
     }
     #[cfg(feature = "sql")]

@@ -129,6 +129,51 @@ fn lint_matches_tflint() {
 }
 
 #[test]
+fn modules_with_json_files_match_tflint() {
+    let Some(tflint) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (path, text) in [
+        (
+            "mixed/main.tf.json",
+            "{\n  \"resource\": {\n    \"null_resource\": {\"a\": {\"triggers\": {\"x\": \"${var.used}\"}}}\n  },\n  \"variable\": {\"unused\": {}}\n}\n",
+        ),
+        (
+            "mixed/variables.tf",
+            "variable \"used\" {\n  type = string\n}\n",
+        ),
+        ("only/main.tf.json", "{\"locals\": {\"never\": 1}}\n"),
+        ("broken/main.tf.json", "{\"locals\": {\n"),
+    ] {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let want = tflint_findings(&tflint, &root);
+    for path in ["mixed/main.tf.json", "only/main.tf.json"] {
+        assert!(want.iter().any(|(at, ..)| at == path), "{want:?}");
+    }
+    let found = rasp_findings(&root);
+    assert!(
+        found
+            .iter()
+            .any(|(at, _, _, rule)| at == "broken/main.tf.json" && rule == "tflint/error"),
+        "{found:?}"
+    );
+    let found: BTreeSet<Key> = found
+        .into_iter()
+        .filter(|(_, _, _, rule)| rule != "tflint/error")
+        .collect();
+    let want: BTreeSet<Key> = want
+        .into_iter()
+        .filter(|(_, _, _, rule)| rule != "tflint/error")
+        .collect();
+    assert_eq!(found, want);
+}
+
+#[test]
 fn lint_reads_the_plugin_config() {
     let Some(tflint) = official() else {
         return;

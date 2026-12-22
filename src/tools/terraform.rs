@@ -19,6 +19,10 @@ pub(crate) fn is_terraform(name: &str) -> bool {
         || name.ends_with(".tftest.hcl")
 }
 
+pub(crate) fn is_linted(name: &str) -> bool {
+    is_terraform(name) || name.ends_with(".tf.json")
+}
+
 pub(crate) fn format(text: &str) -> Result<String> {
     Ok(rasp_infra::hcl::format(text)?)
 }
