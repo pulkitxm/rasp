@@ -20,6 +20,8 @@ mod tool;
 mod unindexed;
 mod values;
 
+pub(in crate::lint) use values::keyed_arrays;
+
 use super::super::tree::{Id, Tree};
 use super::{Lint, Severity};
 use crate::ast::Command;

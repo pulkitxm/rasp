@@ -54,12 +54,70 @@ fn known_param(text: &str, prefix: Option<char>) -> bool {
     }
 }
 
+fn is_operator(text: &str) -> bool {
+    let bare = text.trim_matches(['"', '\'', '\\']);
+    let flag = bare.strip_prefix('-');
+    flag.is_some_and(|flag| flag.bytes().all(|b| b.is_ascii_alphabetic()))
+        || (!bare.is_empty() && bare.bytes().all(|b| b"=!<>~".contains(&b)))
+}
+
+fn split_word(word: Word, at: u32) -> (Word, Word) {
+    let (mut before, mut after) = (Word::default(), Word::default());
+    for part in word.parts {
+        let start = part.pos();
+        match part {
+            WordPart::Lit(mut lit) if start.offset() < at && lit.end.offset() > at => {
+                let len = (at - start.offset()) as usize;
+                let pos = start.add_len(len);
+                if let Some(value) = lit.value.get(len..).map(str::to_owned) {
+                    lit.value.truncate(len);
+                    let end = std::mem::replace(&mut lit.end, pos);
+                    after.parts.push(WordPart::Lit(Lit { pos, end, value }));
+                }
+                before.parts.push(WordPart::Lit(lit));
+            }
+            part if start.offset() < at => before.parts.push(part),
+            part => after.parts.push(part),
+        }
+    }
+    (before, after)
+}
+
 impl Parser<'_> {
     fn rest(&self) -> &str {
         usize::try_from(self.next_pos().offset())
             .ok()
             .and_then(|at| self.src.get(at..))
             .unwrap_or_default()
+    }
+
+    pub(super) fn split_operators(&self, args: Vec<Word>) -> Vec<Word> {
+        let mut found = Vec::with_capacity(args.len());
+        let mut bracket = false;
+        for word in args {
+            if found.is_empty() {
+                bracket = matches!(word.parts.as_slice(), [WordPart::Lit(lit)] if lit.value == "[");
+            }
+            match self.glued(&word).filter(|_| bracket) {
+                Some(at) => {
+                    let (before, after) = split_word(word, at);
+                    found.push(before);
+                    found.push(after);
+                }
+                None => found.push(word),
+            }
+        }
+        found
+    }
+
+    fn glued(&self, word: &Word) -> Option<u32> {
+        let (start, stop) = (word.pos().offset() as usize, word.end().offset() as usize);
+        let next = self.plain.partition_point(|at| *at <= start);
+        let at = *self.plain.get(next).filter(|at| **at < stop)?;
+        self.src
+            .get(start..at)
+            .filter(|text| is_operator(text))
+            .and_then(|_| u32::try_from(at).ok())
     }
 
     pub(super) fn odd_param(&self) -> bool {

@@ -205,7 +205,13 @@ impl Parser<'_> {
         names: Vec<Lit>,
     ) -> Res<()> {
         _ = self.got(Token::Newl)?;
-        let Some(body) = self.get_stmt(false, false, true)? else {
+        let body = if self.wide {
+            let start = Stmt::at(self.pos);
+            self.stmt_pipe(start, true)?
+        } else {
+            self.get_stmt(false, false, true)?
+        };
+        let Some(body) = body else {
             return Err(follow_err(position, "foo()", "a statement"));
         };
         if let Some(Command::Try(clause)) = &body.cmd {

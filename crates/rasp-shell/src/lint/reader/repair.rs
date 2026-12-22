@@ -89,6 +89,10 @@ impl Reader {
         self.repairs.negations.push(self.offset(start));
     }
 
+    pub(super) fn split_word(&mut self, at: usize) {
+        self.repairs.negations.push(self.offset(at));
+    }
+
     pub(super) fn plain_parentheses(&mut self, start: usize) {
         self.repairs.plain.push(self.offset(start));
     }

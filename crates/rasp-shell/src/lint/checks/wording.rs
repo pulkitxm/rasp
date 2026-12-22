@@ -2,7 +2,7 @@ use super::super::flow::func_names;
 use super::super::tree::{Id, Tree};
 use super::super::words::{literal, param_name};
 use super::commands::{Cmd, has_glob, leading, operands, stmt_span, text, word_span};
-use super::cond::{Cond, is_test, of};
+use super::cond::is_test;
 use super::output::format_args;
 use super::pipes::{call_of, is_pipe, pipeline};
 use super::status::function_body;
@@ -21,13 +21,17 @@ const SHELL_ONLY: &[&str] = &[
 pub(super) struct Enabled(Vec<String>);
 
 impl Enabled {
+    pub(super) fn of(lint: &Lint<'_, '_>) -> Self {
+        Self(lint.directives.enabled.clone())
+    }
+
+    pub(super) const fn none(&self) -> bool {
+        self.0.is_empty()
+    }
+
     pub(super) fn has(&self, name: &str) -> bool {
         self.0.iter().any(|found| found == name || found == "all")
     }
-}
-
-pub(super) fn file(lint: &Lint<'_, '_>) -> Enabled {
-    Enabled(lint.directives.enabled.clone())
 }
 
 pub(super) fn call(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>, enabled: &Enabled) {
@@ -154,25 +158,6 @@ fn quoted_list(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {
                 );
             }
         }
-    }
-}
-
-pub(super) fn negated(lint: &mut Lint<'_, '_>, id: Id, enabled: &Enabled) {
-    let tree = lint.tree;
-    let inverted = matches!(tree.node(id), Node::Stmt(stmt) if stmt.negated)
-        && enabled.has("avoid-negated-conditions")
-        && tree
-            .children(id)
-            .find_map(|id| of(tree, id))
-            .is_some_and(|cond| matches!(cond, Cond::Unary("-n" | "-z", ..)));
-    if inverted {
-        let start = tree.span(id).0;
-        lint.span(
-            2237,
-            Severity::Style,
-            (start, start + 1),
-            "Use the opposite test: `-n` in place of `! -z`.",
-        );
     }
 }
 

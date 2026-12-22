@@ -267,7 +267,10 @@ fn unaliased(tree: &Tree<'_>, id: Id, start: usize) -> usize {
         && tree
             .src
             .get(start..)
-            .is_some_and(|rest| rest.starts_with('\\'));
+            .and_then(|rest| rest.strip_prefix('\\'))
+            .is_some_and(|rest| {
+                rest.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '.' | ':'))
+            });
     start + usize::from(escaped)
 }
 
@@ -283,7 +286,16 @@ pub(super) fn stmt_span(tree: &Tree<'_>, id: Id) -> (usize, usize) {
             stop = stop.max(redir.word.end().offset() as usize);
         }
     }
-    stop = joined(tree, stop);
+    let copied = tree
+        .text((start, stop))
+        .rsplit_once('&')
+        .is_some_and(|(before, rest)| {
+            before.ends_with(['>', '<'])
+                && (rest == "-" || rest.bytes().all(|byte| byte.is_ascii_digit()))
+        });
+    if !copied {
+        stop = joined(tree, stop);
+    }
     let shown = tree.src.get(start..stop).unwrap_or_default();
     (start, start + shown.trim_end_matches('\r').len())
 }
@@ -298,7 +310,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     let pipefail = super::status::has_option(tree, "pipefail");
     let lastpipe = super::status::has_option(tree, "lastpipe");
     let survives = super::status::has_option(tree, "execfail");
-    let enabled = super::wording::file(lint);
+    let enabled = super::wording::Enabled::of(lint);
     for id in 0..tree.len() {
         match tree.node(id) {
             Node::Part(WordPart::Cmd(subst))
@@ -349,7 +361,6 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                 super::shared::check(lint, id);
                 super::unread::redirected(lint, id);
                 super::order::replaced(lint, id, survives);
-                super::wording::negated(lint, id, &enabled);
                 super::wording::background(lint, id);
                 if let Node::Stmt(stmt) = tree.node(id) {
                     super::streams::repeated(lint, stmt);

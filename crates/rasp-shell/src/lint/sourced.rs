@@ -113,6 +113,7 @@ impl<'o> Shelf<'o> {
                 Some(Known::Read(file)) => {
                     _ = self.library.links.insert(base + note.start, file);
                     self.cover(&reading.directives.disabled, note.start, file);
+                    reading.directives.resolved.push(note.start);
                     false
                 }
                 Some(Known::Broken) => {

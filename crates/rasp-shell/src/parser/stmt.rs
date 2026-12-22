@@ -523,6 +523,9 @@ impl Parser<'_> {
         if !args.is_empty() {
             self.check_inline_assigns(&assigns)?;
         }
+        if self.wide && !self.plain.is_empty() {
+            args = self.split_operators(args);
+        }
         stmt.cmd = Some(Command::Call(Box::new(CallExpr { assigns, args })));
         Ok(())
     }
