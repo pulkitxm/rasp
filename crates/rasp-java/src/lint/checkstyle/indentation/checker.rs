@@ -12,10 +12,95 @@ pub(super) struct Parent {
     pub same: Levels,
     pub call: Levels,
     pub levels: Levels,
-    pub direct: Levels,
     pub lambda: Levels,
     pub extra: Option<Levels>,
     pub is_call: bool,
+}
+
+impl Parent {
+    pub fn shifted(&self, step: i32) -> Self {
+        Self {
+            levels: self.levels.plus(step),
+            ..self.clone()
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Place {
+    Plain,
+    Result { switches: bool },
+    Assigned,
+    Operand,
+    Choice { depth: i32, assigned: bool },
+}
+
+impl Place {
+    fn below(self, data: &Data<'_>) -> Self {
+        match (self, data) {
+            (
+                _,
+                Data::Parenthesized { .. }
+                | Data::MemberSelect { .. }
+                | Data::MethodInvocation { .. },
+            ) if !matches!(self, Self::Operand) => self,
+            (Self::Operand, Data::Parenthesized { .. }) => self,
+            (Self::Result { .. }, Data::Conditional { .. }) => Self::Choice {
+                depth: 1,
+                assigned: false,
+            },
+            (Self::Assigned, Data::Conditional { .. }) => Self::Choice {
+                depth: 1,
+                assigned: true,
+            },
+            (Self::Choice { depth, .. }, Data::Conditional { .. }) => Self::Choice {
+                depth: depth + 1,
+                assigned: false,
+            },
+            (Self::Assigned, _) => Self::Operand,
+            _ => Self::Plain,
+        }
+    }
+
+    pub fn receiver(self) -> Self {
+        match self {
+            Self::Operand => Self::Plain,
+            _ => self,
+        }
+    }
+
+    fn child(self, data: &Data<'_>, child: Id) -> Self {
+        match data {
+            Data::Assignment { value, .. } if *value == child => Self::Assigned,
+            Data::Variable(variable) if variable.init == Some(child) => {
+                Self::Result { switches: true }
+            }
+            Data::Assignment { .. } | Data::Variable(_) => Self::Plain,
+            Data::ArrayAccess { index, .. } if *index == child => Self::Plain,
+            _ => self,
+        }
+    }
+
+    pub fn step(self, is_switch: bool) -> i32 {
+        match self {
+            Self::Plain => 0,
+            Self::Result { switches } if is_switch && !switches => 0,
+            Self::Choice { depth, assigned } if is_switch => {
+                if depth == 1 && assigned {
+                    WRAP
+                } else {
+                    0
+                }
+            }
+            Self::Choice { depth, .. } => depth.saturating_mul(WRAP),
+            _ => WRAP,
+        }
+    }
+
+    pub fn children(self, data: &Data<'_>, mut each: impl FnMut(Id, Self)) {
+        let below = self.below(data);
+        data.children(&mut |id| each(id, below.child(data, id)));
+    }
 }
 
 #[derive(Debug)]
@@ -34,6 +119,7 @@ struct Head {
 pub(super) struct Checker<'a, 's> {
     pub file: &'a File<'s>,
     pub tasks: Vec<Task>,
+    pub arguments: Vec<(u32, u32)>,
     heads: Vec<Head>,
     found: &'a mut Vec<Finding>,
     before: usize,
@@ -53,6 +139,7 @@ impl<'a, 's> Checker<'a, 's> {
         Self {
             file,
             tasks: Vec::new(),
+            arguments: arguments(file),
             heads,
             before: found.len(),
             found,
@@ -119,13 +206,12 @@ impl<'a, 's> Checker<'a, 's> {
         self.wrapped(start, end, &[], WRAP);
     }
 
-    pub fn parent(&self, at: u32, levels: &Levels, step: i32) -> Rc<Parent> {
+    pub fn parent(&self, at: u32, levels: &Levels) -> Rc<Parent> {
         Rc::new(Parent {
             line: self.line(at),
             same: levels.clone(),
             call: levels.clone(),
             levels: levels.clone(),
-            direct: levels.plus(step),
             lambda: Levels::one(self.line_column(at) + WRAP),
             extra: None,
             is_call: false,
@@ -285,4 +371,17 @@ pub(super) fn merged(mut ranges: Vec<(u32, u32)>) -> Vec<(u32, u32)> {
         }
     }
     merged
+}
+
+fn arguments(file: &File<'_>) -> Vec<(u32, u32)> {
+    let mut spans = Vec::new();
+    file.ast.walk(file.root, &mut |id, _| {
+        if let Data::MethodInvocation { args, .. } | Data::NewClass { args, .. } = file.data(id)
+            && let (Some(first), Some(last)) = (args.first(), args.last())
+        {
+            spans.push((file.ast[*first].start, file.ast[*last].end));
+        }
+        true
+    });
+    merged(spans)
 }
