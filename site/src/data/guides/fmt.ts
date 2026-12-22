@@ -63,7 +63,7 @@ const guide: CommandGuide = {
               ],
               [
                 "Terraform",
-                "`.tf`, `.tfvars`, `.tftest.hcl`",
+                "`.tf`, `.tfvars`, `.tftest.hcl`, `.tfmock.hcl`, `.tfquery.hcl`",
                 "terraform fmt 1.17.3",
                 "managed",
               ],

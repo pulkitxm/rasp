@@ -300,6 +300,21 @@ pub fn write_suppressed_node(span: Span, f: &mut YamlFormatter<'_, '_>) {
     let _ = f.context().comments().take_before(span.end);
 }
 
+pub fn has_container_end_comment(
+    item_column: u32,
+    prev_end: u32,
+    f: &YamlFormatter<'_, '_>,
+) -> bool {
+    f.context()
+        .comments()
+        .iter_remaining()
+        .find(|comment| comment.span.start >= prev_end && comment.own_line_column.is_some())
+        .is_some_and(|comment| {
+            comment.own_line_column.is_some_and(|column| column > item_column)
+                && gap_is_trivia_only(&f.context().source_text(), prev_end, comment.span.start)
+        })
+}
+
 /// Claims pending comments indented strictly deeper than `item_column` as the preceding item's end comments,
 /// printed at the container's item-content column: `align_width` in from the items,
 /// the tab width for block mappings, the `- ` width (2) for block sequences
