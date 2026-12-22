@@ -48,6 +48,26 @@ rasp prints:
 replicas: {{ .Values.replicas }}
 ```
 
+## YAML: an escaped space at the end of a line stays
+
+In a double-quoted text, `\ ` at the end of a line is a space that belongs to the value. Prettier 3.10.3 removes the space and leaves the backslash, which then joins the two lines, so the value changes.
+
+With the following source, whose value is `one  two` (`␠` stands for a space):
+
+```text
+a: "one\␠
+  two"
+```
+
+Prettier prints the following, whose value is `onetwo`:
+
+```text
+a: "one\
+  two"
+```
+
+rasp prints the source. This is also true for an escaped tab, and with `proseWrap` set to `always` no line ends at an escaped space.
+
 ## YAML: a text in front matter keeps its number of blank lines
 
 In YAML, the lines after `|+` or `>+` keep every blank line below them as part of the value. When such a text is the last entry of the front matter, or of a YAML block in a Vue file, Prettier 3.10.3 always prints exactly one blank line after it. A text without a blank line gains one, and a text with several loses all but one, so the value changes. rasp prints as many blank lines as the source has.
@@ -190,6 +210,19 @@ rasp prints the following, which renders `<p>Read the<em>\n    docs\n  </em>toda
 ```
 
 Checked with `astro build` on Astro 7.4.14.
+
+## JavaScript: `lint --fix` keeps a regex test on a value that may not be a string
+
+oxlint 1.98.0 rewrites `/^touch/.test(event.type)` (`unicorn/prefer-string-starts-ends-with`). The regex returns `false` for `undefined`, `null` and numbers, and `startsWith` throws an error for them:
+
+```js
+/^touch/.test(event.type);
+
+// oxlint --fix
+event.type.startsWith("touch");
+```
+
+rasp reports the finding and leaves the code as it is, unless the value is a string or a template literal. The ESLint plugin does not fix such a value on its own either.
 
 ## PHP: the project's oldest PHP version decides the syntax
 
@@ -451,6 +484,34 @@ a {
 
 rasp prints the source.
 
+## Markdown: a pipe in a link of a table cell stays escaped
+
+A `|` inside a table cell needs a backslash, also in the address or the title of a link. Prettier 3.10.3 drops that backslash, so the next reader of the file ends the cell in the middle of the link.
+
+With the source:
+
+```md
+| Type                            | Required |
+| ------------------------------- | -------- |
+| [a\|b](/types/a\|b.html "c\|d") | yes      |
+```
+
+Prettier prints the following, where the link is gone and the row has four cells:
+
+```text
+| Type                          | Required |
+| ----------------------------- | -------- |
+| [a\|b](/types/a|b.html "c|d") | yes      |
+```
+
+rasp prints:
+
+```md
+| Type                            | Required |
+| ------------------------------- | -------- |
+| [a\|b](/types/a\|b.html "c\|d") | yes      |
+```
+
 ## Markdown: a tag line directly below a list item or a quote continues its text
 
 Prettier 3.10.3 reads a line that holds only a tag as an HTML block when it follows the text of a list item or a quote. CommonMark does not let such a line end a paragraph, so with Hugo and markdown-it it is part of the text. GitHub ends the list or the quote there. rasp reads the line as text, so the lines after it stay in the item, and keeps a tag that starts left of the text of its item at the column of the outer list or quote it reaches, so that both show the page as before.
@@ -540,6 +601,19 @@ into this, where the first comment has swallowed `#ifndef OP`:
 ```
 
 rasp formats none of these files.
+
+## Spelling: encrypted files are left alone
+
+typos 1.53.0 checks every text file, also `config/credentials.yml.enc` of a Rails app. The encrypted text can hold letters that look like a typo, and a corrected letter makes the file unreadable for good:
+
+```text
+9bXRGH1i62vV5--nd2SQOwByQwEIML
+
+# typos --write-changes
+9bXRGH1i62vV5--and2SQOwByQwEIML
+```
+
+`rasp spell` and `rasp check` do not read files that end in `.enc`, `.encrypted`, `.gpg`, `.pgp` or `.age`.
 
 ## Notebooks: integers keep every digit
 

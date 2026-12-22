@@ -1819,11 +1819,9 @@ fn a_static_site_audit_follows_its_asset_limits_and_exclusions() {
         !excluded.contains("og/card.png") && excluded.contains("dist/hero.png"),
         "{excluded}"
     );
-    let off = audit(&format!("[audit.web.static]\nenabled = false\n\n{strict}"));
-    assert!(
-        off.contains("0 static error(s), 0 static warning(s)"),
-        "{off}"
-    );
+    shop.write("rasp.toml", "[audit.web.static]\nenabled = false\n");
+    let off = shop.rasp(&["audit", "web", "dist", "--static-only"], 2);
+    assert!(off.contains("--static-only has nothing to do"), "{off}");
 }
 
 #[cfg(unix)]
