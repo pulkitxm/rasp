@@ -1,3 +1,8 @@
+#![expect(
+    clippy::string_slice,
+    reason = "every index is rounded down to the start of a character"
+)]
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -6,7 +11,6 @@ use std::time::{Duration, Instant};
 const LARGEST_SEED: u64 = 48 * 1024;
 const SEEDS_PER_KIND: usize = 4000;
 const LONGEST_RUN: Duration = Duration::from_mins(5);
-const CRASHED: &str = " crashed on ";
 const SPLICES: &[&str] = &[
     "\u{feff}",
     "\r\n",
@@ -304,7 +308,7 @@ const KINDS: &[&str] = &[
     "zig",
 ];
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, PartialEq, Eq)]
 struct Crash {
     engine: String,
     file: String,
@@ -312,21 +316,30 @@ struct Crash {
 }
 
 fn crashes(stderr: &str) -> Vec<Crash> {
-    stderr
-        .lines()
-        .filter_map(|line| line.strip_prefix("rasp: "))
-        .filter_map(|line| line.split_once(CRASHED))
-        .filter_map(|(engine, rest)| {
-            let (file, reason) = rest
-                .split_once(", so it left that file out: ")
-                .or_else(|| rest.split_once(": "))?;
-            Some(Crash {
-                engine: engine.to_owned(),
-                file: file.to_owned(),
-                reason: reason.to_owned(),
-            })
-        })
-        .collect()
+    let digits = |character: char| character.is_ascii_digit();
+    let mut lines = stderr.lines();
+    let mut found = Vec::new();
+    while let Some(line) = lines.next() {
+        let Some((engine, rest)) = line
+            .strip_prefix("rasp: ")
+            .and_then(|line| line.split_once(" crashed on "))
+        else {
+            continue;
+        };
+        let Some((file, place)) = rest.rsplit_once(", thread ") else {
+            continue;
+        };
+        let place = place.split_once("panicked at ").map_or(place, |(_, at)| at);
+        found.push(Crash {
+            engine: engine.to_owned(),
+            file: file.to_owned(),
+            reason: format!(
+                "{place} {}",
+                lines.next().unwrap_or_default().replace(digits, "0")
+            ),
+        });
+    }
+    found
 }
 
 struct Ended {
@@ -335,7 +348,7 @@ struct Ended {
     late: bool,
 }
 
-fn rasp(folder: &Path, arguments: &[&str]) -> Ended {
+fn rasp(folder: &Path, arguments: &[&str], planned: &str) -> Ended {
     let binary = std::env::var_os("RASP_CRASH_BINARY")
         .map_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_rasp")), PathBuf::from);
     let errors = tempfile::NamedTempFile::new().unwrap();
@@ -344,6 +357,8 @@ fn rasp(folder: &Path, arguments: &[&str]) -> Ended {
         .current_dir(folder)
         .env("RASP_NO_CACHE", "1")
         .env("RASP_OFFLINE", "1")
+        .env("RASP_CRASH_DETAILS", "1")
+        .env("RASP_CRASH_ON", planned)
         .env("NO_COLOR", "1")
         .env("PATH", "")
         .env_remove("GITHUB_ACTIONS")
@@ -496,7 +511,7 @@ struct Report {
 
 impl Report {
     fn run(&mut self, files: &[(String, String)], arguments: &[&str], folder: &Path) {
-        let ended = rasp(folder, arguments);
+        let ended = rasp(folder, arguments, "");
         self.runs += 1;
         let command = arguments.join(" ");
         for crash in crashes(&ended.stderr) {
@@ -517,7 +532,7 @@ impl Report {
             let saved = out().join(format!("run-{}", self.seen.len()));
             place(&saved, files);
             self.found(&command, how, "", ended.stderr.as_bytes());
-        } else if ended.stderr.contains("rasp crashed at") {
+        } else if ended.stderr.contains("rasp: thread ") {
             let saved = out().join(format!("run-{}", self.seen.len()));
             place(&saved, files);
             self.found(
@@ -531,11 +546,9 @@ impl Report {
 
     fn found(&mut self, engine: &str, reason: &str, file: &str, text: &[u8]) {
         let index = self.seen.len();
-        let digits = |character: char| character.is_ascii_digit();
-        let reason = reason.replace(digits, "0");
         let count = self
             .seen
-            .entry((engine.to_owned(), reason.clone()))
+            .entry((engine.to_owned(), reason.to_owned()))
             .or_insert(0);
         *count += 1;
         if *count > 3 {
@@ -620,4 +633,38 @@ fn no_mutated_file_stops_a_run() {
         .map(|((engine, reason), count)| format!("{count} times {engine}: {reason}"))
         .collect();
     assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+#[test]
+fn a_crash_of_every_command_is_seen() {
+    let folder = tempfile::tempdir().unwrap();
+    place(
+        folder.path(),
+        &[
+            ("a.py", "x = 1\n"),
+            ("a.js", "a;\n"),
+            ("a.sql", "select 1\n"),
+            ("a.css", "a {}\n"),
+        ]
+        .map(|(name, text)| (name.to_owned(), text.to_owned())),
+    );
+    for (arguments, engine, file) in [
+        (&["lint", "."][..], "ruff", "a.py"),
+        (&["lint", "."], "oxlint", "a.js"),
+        (&["lint", "."], "sqruff", "a.sql"),
+        (&["fmt", "--check", "."], "the CSS formatter", "a.css"),
+        (&["fmt", "--check", "."], "ruff format", "a.py"),
+        (&["check", "."], "check", "a.css"),
+        (&["spell", "."], "spell", "a.css"),
+        (&["loc", "."], "the line counter", "a.css"),
+        (&["deadcode", "--lang", "js", "."], "deadcode", "a.js"),
+    ] {
+        let ended = rasp(folder.path(), arguments, &format!("{engine}={file}"));
+        let found = crashes(&ended.stderr);
+        assert_eq!(found.len(), 1, "{engine}: {}", ended.stderr);
+        assert_eq!(found[0].engine, engine);
+        assert!(found[0].file.ends_with(file), "{found:?}");
+        assert!(found[0].reason.contains("a planned crash"), "{found:?}");
+        assert!(!ended.died());
+    }
 }

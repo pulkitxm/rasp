@@ -367,7 +367,7 @@ fn collect(found: Found) -> Languages {
 }
 
 impl LocArgs {
-    pub(crate) fn reads_no_input(&self) -> bool {
+    pub(crate) const fn reads_no_input(&self) -> bool {
         self.file_input.is_none()
     }
 }
