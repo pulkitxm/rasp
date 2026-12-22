@@ -2,10 +2,11 @@
 //! control directives, mixins/includes/functions, module system.
 
 use oxc_css_parser::ast::{
-    ComponentValue, InterpolableIdent, InterpolableStr, SassBinaryOperatorKind, SassEach, SassFor,
-    SassForBoundaryKind, SassForward, SassForwardVisibilityModifierKind, SassFunction,
-    SassIfAtRule, SassInclude, SassList, SassMap, SassMapItem, SassMixin, SassModuleConfig,
-    SassParameters, SassUnaryOperatorKind, SassUse, SassUseNamespaceKind, SassVariableDeclaration,
+    ComponentValue, ImportantAnnotation, InterpolableIdent, InterpolableStr,
+    SassBinaryOperatorKind, SassEach, SassFor, SassForBoundaryKind, SassForward,
+    SassForwardVisibilityModifierKind, SassFunction, SassIfAtRule, SassInclude, SassList, SassMap,
+    SassMapItem, SassMixin, SassModuleConfig, SassParameters, SassUnaryOperatorKind, SassUse,
+    SassUseNamespaceKind, SassVariableDeclaration,
 };
 use oxc_formatter_core::{
     SourceText,
@@ -43,7 +44,12 @@ pub(super) fn write_sass_variable_declaration<'a>(
     let value_start = decl.value.span().start;
     statement::write_between(name_span.end, decl.colon_span.end, Some(value_start), f);
     let ctx = ValueContext { decl_prop: Some("$"), map_break: true, ..ValueContext::default() };
-    write_top_level_value(&decl.value, ctx, f);
+    if let Some(important) = trailing_important(&decl.value) {
+        write_value_before_important(&decl.value, ctx, f);
+        value::write_trailing_important(important, f);
+    } else {
+        write_top_level_value(&decl.value, ctx, f);
+    }
 
     for flag in decl.flags {
         let span = to_span(flag.span());
@@ -88,29 +94,81 @@ pub(super) fn top_level_value_breaks_hard<'a>(
     ctx: ValueContext<'a>,
     f: &CssFormatter<'_, 'a>,
 ) -> bool {
-    let elements = match value {
-        ComponentValue::SassList(list) if list.comma_spans.is_some() => list.elements,
-        ComponentValue::LessList(list) if list.comma_spans.is_some() => list.elements,
-        _ => return false,
+    comma_groups(value)
+        .is_some_and(|groups| groups_break_hard(&groups, to_span(value.span()), ctx, f))
+}
+
+type CommaGroup<'b, 'a> = (&'b [ComponentValue<'a>], Option<u32>);
+
+fn comma_groups<'b, 'a>(value: &'b ComponentValue<'a>) -> Option<Vec<CommaGroup<'b, 'a>>> {
+    let (elements, comma_spans) = match value {
+        ComponentValue::SassList(list) => (list.elements, list.comma_spans?),
+        ComponentValue::LessList(list) => (list.elements, list.comma_spans?),
+        _ => return None,
     };
-    if elements.len() < 2 || ctx.is_custom_property() {
+    let groups = elements.iter().enumerate().map(|(i, el)| {
+        let group = match el {
+            ComponentValue::SassList(inner) if inner.comma_spans.is_none() => inner.elements,
+            ComponentValue::LessList(inner) if inner.comma_spans.is_none() => inner.elements,
+            other => std::slice::from_ref(other),
+        };
+        (group, comma_spans.get(i).map(|sp| sp.start))
+    });
+    Some(groups.collect())
+}
+
+fn groups_break_hard<'a>(
+    groups: &[CommaGroup<'_, 'a>],
+    value_span: Span,
+    ctx: ValueContext<'a>,
+    f: &CssFormatter<'_, 'a>,
+) -> bool {
+    if groups.len() < 2 || ctx.is_custom_property() {
         return false;
     }
-    let value_span = value.span();
     let has_comments = f
         .context()
         .comments()
         .iter_before(value_span.end)
         .any(|c| c.span.start >= value_span.start);
     has_comments
-        || elements.iter().enumerate().any(|(position, el)| {
-            let group = match el {
-                ComponentValue::SassList(inner) if inner.comma_spans.is_none() => inner.elements,
-                ComponentValue::LessList(inner) if inner.comma_spans.is_none() => inner.elements,
-                other => std::slice::from_ref(other),
-            };
-            value::comma_group_is_multi(group, position, f)
-        })
+        || groups
+            .iter()
+            .enumerate()
+            .any(|(position, (group, _))| value::comma_group_is_multi(group, position, f))
+}
+
+fn trailing_important<'b, 'a>(
+    value: &'b ComponentValue<'a>,
+) -> Option<&'b ImportantAnnotation<'a>> {
+    let ComponentValue::SassList(list) = value else { return None };
+    match list.elements {
+        [_, .., ComponentValue::ImportantAnnotation(important)] if list.comma_spans.is_none() => {
+            Some(important)
+        }
+        [_, .., last @ ComponentValue::SassList(_)] => trailing_important(last),
+        _ => None,
+    }
+}
+
+fn write_value_before_important<'a>(
+    value: &ComponentValue<'a>,
+    ctx: ValueContext<'a>,
+    f: &mut CssFormatter<'_, 'a>,
+) {
+    let group_ctx = ValueContext { paren_break: false, ..ctx };
+    if let Some(mut groups) = comma_groups(value) {
+        if let Some((last, _)) = groups.last_mut() {
+            *last = &last[..last.len() - 1];
+        }
+        let force_hard_line = groups_break_hard(&groups, to_span(value.span()), group_ctx, f);
+        value::write_value_groups(&groups, group_ctx, force_hard_line, false, f);
+    } else if let ComponentValue::SassList(list) = value {
+        match list.elements {
+            [value, _] => write_top_level_value(value, ctx, f),
+            elements => value::write_comma_group(&elements[..elements.len() - 1], group_ctx, f),
+        }
+    }
 }
 
 /// A single `ComponentValue` in declaration-value position:
@@ -129,45 +187,22 @@ pub(super) fn write_top_level_value<'a>(
         value::write_group_comma(list_comma_start(list, 0), f);
         return;
     }
-    let (elements, comma_spans, keep_trailing_comma) = match value {
-        ComponentValue::SassList(list) => (
-            list.elements,
-            list.comma_spans,
-            is_single_item_list(list)
-                || (ctx.is_custom_property()
-                    && list_comma_start(list, list.elements.len() - 1).is_some()),
-        ),
-        ComponentValue::LessList(list) => (list.elements, list.comma_spans, false),
-        _ => {
-            value::write_comma_group(std::slice::from_ref(value), ctx, f);
-            return;
-        }
-    };
     // `paren_break` only applies to a paren group that IS the whole value,
     // not to parens nested inside lists.
-    let ctx = ValueContext { paren_break: false, ..ctx };
-    if let Some(comma_spans) = comma_spans {
-        // Each element paired with the comma that follows it (see `write_value_groups`)
-        let groups: Vec<(&[ComponentValue<'a>], Option<u32>)> = elements
-            .iter()
-            .enumerate()
-            .map(|(i, el)| {
-                let group = match el {
-                    ComponentValue::SassList(inner) if inner.comma_spans.is_none() => {
-                        inner.elements
-                    }
-                    ComponentValue::LessList(inner) if inner.comma_spans.is_none() => {
-                        inner.elements
-                    }
-                    other => std::slice::from_ref(other),
-                };
-                (group, comma_spans.get(i).map(|sp| sp.start))
-            })
-            .collect();
-        let force_hard_line = top_level_value_breaks_hard(value, ctx, f);
-        value::write_value_groups(&groups, ctx, force_hard_line, keep_trailing_comma, f);
-    } else {
-        value::write_comma_group(elements, ctx, f);
+    let list_ctx = ValueContext { paren_break: false, ..ctx };
+    if let Some(groups) = comma_groups(value) {
+        let ends_with_comma = groups.last().is_some_and(|(_, comma)| comma.is_some());
+        let keep_trailing_comma = ends_with_comma
+            && matches!(value, ComponentValue::SassList(_))
+            && (groups.len() == 1 || ctx.is_custom_property());
+        let force_hard_line = groups_break_hard(&groups, to_span(value.span()), list_ctx, f);
+        value::write_value_groups(&groups, list_ctx, force_hard_line, keep_trailing_comma, f);
+        return;
+    }
+    match value {
+        ComponentValue::SassList(list) => value::write_comma_group(list.elements, list_ctx, f),
+        ComponentValue::LessList(list) => value::write_comma_group(list.elements, list_ctx, f),
+        _ => value::write_comma_group(std::slice::from_ref(value), ctx, f),
     }
 }
 
