@@ -4788,6 +4788,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rasp-shell"
+version = "0.1.4"
+dependencies = [
+ "regex",
+ "tempfile",
+]
+
+[[package]]
 name = "rayon"
 version = "1.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -1,0 +1,47 @@
+=== dollar before backquotes|
+eval x=$`echo y`
+---
+eval x=\$$(echo y)
+=== continued heredoc line|
+f() {
+cat <<-EOF
+a \
+	b
+EOF
+}
+---
+f() {
+	cat <<-EOF
+		a \
+	b
+	EOF
+}
+=== heredoc word with a dash|
+cat << -EOF
+x
+-EOF
+---
+cat << -EOF
+x
+-EOF
+=== comments in inlined subshells|-s
+x=$( ( foo # c1
+ # c2
+ ) )
+---
+x=$( (
+	foo # c1
+	# c2
+) )
+=== translated string|-s
+x=$"\$x"
+---
+x=$"\$x"
+=== repeated sign|
+echo $((- -x)) $((+ +x)) $((- --x))
+---
+echo $((- -x)) $((+ +x)) $((- --x))
+=== repeated sign minified|-mn
+echo $((y - -x)) $((y + +x)) $((y - --x))
+---
+echo $((y- -x)) $((y+ +x)) $((y- --x))
