@@ -697,12 +697,18 @@ fn diagnose(args: &CheckArgs, label: &str, run: Engine) -> Result<ExitCode> {
     for note in &outcome.notes {
         writeln!(err, "warning: {note}")?;
     }
+    for failure in &outcome.failed {
+        writeln!(err, "rasp: {}", failure.message)?;
+    }
     drop(err);
     let mut out = std::io::stdout().lock();
     if args.quiet {
         output::render_quiet(&mut out, format, &outcome, &scope.root.to_string_lossy())?;
     } else {
         output::render(&mut out, format, &outcome, &scope.root.to_string_lossy())?;
+    }
+    if !outcome.failed.is_empty() {
+        return Ok(ExitCode::from(2));
     }
     let failed = outcome.count(Severity::Error) > 0
         || (args.deny_warnings && outcome.count(Severity::Warn) > 0);
@@ -944,16 +950,10 @@ fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
     let ruff_rest = json_for(&ruff_args, "--output-format");
     let script_rest = json_for(&script_args, "--format");
     let ruff = python::parse(python::Mode::Check, &ruff_rest, &setup.overrides);
-    let script = oxlint::parse(&script_rest).map(|mut script| {
-        if !setup.config.files.vendored {
-            let inside: Vec<PathBuf> = lint_targets(&setup)
-                .iter()
-                .filter_map(|target| target.strip_prefix(&setup.cwd).ok().map(Path::to_path_buf))
-                .collect();
-            script.ignore_dirs(&inside, engine::VENDORED);
-        }
-        script
-    });
+    if !setup.config.files.vendored {
+        oxlint::skip_vendored();
+    }
+    let script = oxlint::parse(&script_rest);
     let (ruff, mut script) = match (ruff, script) {
         (Err(error), Err(rejected)) => {
             let (python, scripts) = languages(std::slice::from_ref(&setup.cwd));
@@ -1487,13 +1487,14 @@ fn lint_to_file(
         ..engine::Outcome::default()
     };
     let target = setup.cwd.join(path);
-    let mut file = std::fs::File::create(&target)
-        .with_context(|| format!("cannot write {}", path.display()))?;
+    let mut report = Vec::new();
     if matches!(format, Format::Pretty) {
-        output::pretty(&mut file, &outcome, Style { color: false })?;
+        output::pretty(&mut report, &outcome, Style { color: false })?;
     } else {
-        output::render(&mut file, format, &outcome, &setup.root.to_string_lossy())?;
+        output::render(&mut report, format, &outcome, &setup.root.to_string_lossy())?;
     }
+    crate::write::replace(&target, report)
+        .with_context(|| format!("cannot write {}", path.display()))?;
     output::summary(&mut std::io::stdout().lock(), &outcome, Style::stdout())?;
     Ok(ExitCode::from(code))
 }
@@ -1574,6 +1575,7 @@ impl External {
         let (fatal, skipped): (Vec<_>, Vec<_>) =
             self.failures.iter().partition(|(linter, error)| {
                 requested.contains(linter)
+                    || error.is::<engine::Unsaved>()
                     || error
                         .downcast_ref::<tools::managed::NotInstalled>()
                         .is_some()
@@ -2477,7 +2479,9 @@ fn format_stdin(
     };
     let absolute = std::env::current_dir()?.join(path);
     let rel = engine::relative(root, &absolute);
-    let formatted = if resolver.ignored(&absolute) {
+    let ignored =
+        resolver.ignored(&absolute) || tools::in_scope(root, vec![absolute.clone()])?.is_empty();
+    let formatted = if ignored {
         None
     } else {
         match fmt::format_file(root, resolver, &absolute, &rel, &text, range) {
