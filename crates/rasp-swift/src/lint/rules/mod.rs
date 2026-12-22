@@ -2,6 +2,7 @@ mod comma;
 mod empty_enum_arguments;
 mod ids;
 mod implicit_optional_initialization;
+mod legacy_constructor;
 mod line_length;
 mod private_over_fileprivate;
 mod redundant_discardable_let;
@@ -67,6 +68,7 @@ pub static RULES: &[Rule] = &[
     comma::RULE,
     empty_enum_arguments::RULE,
     implicit_optional_initialization::RULE,
+    legacy_constructor::RULE,
     line_length::RULE,
     private_over_fileprivate::RULE,
     redundant_discardable_let::RULE,
