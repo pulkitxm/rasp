@@ -291,7 +291,7 @@ pub(crate) fn lint(
     let roots = crate::schema::fetch::root_file()?;
     let settings: Vec<_> = roots
         .iter()
-        .map(|file| ("SSL_CERT_FILE", file.path()))
+        .map(|file| ("SSL_CERT_FILE", file.path().as_os_str()))
         .collect();
     let mut found = Vec::new();
     let mut headings = HashMap::new();

@@ -1,4 +1,5 @@
 mod actions;
+pub(crate) mod cache_home;
 pub(crate) mod cfamily;
 mod checkstyle_compat;
 mod checkstyle_config;
@@ -32,6 +33,7 @@ pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::terraform::TerraformLint;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ffi::OsStr;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
@@ -166,7 +168,7 @@ pub(crate) fn run_tool(
 fn run_tool_with(
     tool: &'static managed::Tool,
     args: &[String],
-    settings: &[(&str, &Path)],
+    settings: &[(&str, &OsStr)],
     stdin: Option<&str>,
     cwd: Option<&Path>,
     limits: crate::child::Limits,
@@ -1078,20 +1080,26 @@ pub(crate) fn init(root: &Path) -> Result<ExitCode> {
     for (name, uses) in TOOLCHAINS.iter().filter(|(name, _)| found.contains(name)) {
         writeln!(out, "{name}: uses {uses}")?;
     }
+    let mut missing = false;
     for eco in ECOSYSTEMS.iter().filter(|eco| found.contains(&eco.name)) {
         for tool in eco.tools.iter().filter(|tool| tool.native()) {
-            let path = tool.binary()?;
-            writeln!(
-                out,
-                "{}: {} {} at {}",
-                eco.name,
-                tool.name,
-                tool.version,
-                path.display()
-            )?;
+            match tool.binary() {
+                Ok(path) => writeln!(
+                    out,
+                    "{}: {} {} at {}",
+                    eco.name,
+                    tool.name,
+                    tool.version,
+                    path.display()
+                )?,
+                Err(error) => {
+                    missing = true;
+                    writeln!(out, "{}: {error:#}", eco.name)?;
+                }
+            }
         }
     }
-    Ok(ExitCode::SUCCESS)
+    Ok(ExitCode::from(if missing { 2 } else { 0 }))
 }
 
 #[cfg(test)]

@@ -8,7 +8,7 @@ const BUF: &str = r#"#!/bin/sh
 case "$1" in
   -u) echo different; exit 1 ;;
   format) diff -u a b > /dev/null; [ $? = 1 ] || exit 1; printf 'syntax = "proto3";\n' ;;
-  lint) mkdir -p "${BUF_CACHE_DIR:-$HOME/.cache/buf}/v3" ;;
+  lint) mkdir -p "${BUF_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/buf}/v3" ;;
 esac
 "#;
 

@@ -1,11 +1,10 @@
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::Output;
 use std::sync::{LazyLock, OnceLock};
 
 use anyhow::{Context as _, Result, anyhow, bail};
-use etcetera::BaseStrategy as _;
 use regex::Regex;
 use serde::Deserialize;
 
@@ -62,54 +61,45 @@ pub(crate) fn is_proto(name: &str) -> bool {
 }
 
 fn run(args: &[String], stdin: Option<&str>, dir: Option<&Path>, files: usize) -> Result<Output> {
-    static SETTINGS: OnceLock<Vec<(&str, OsString)>> = OnceLock::new();
+    static PATH: OnceLock<Option<OsString>> = OnceLock::new();
     let binary = BUF.binary()?;
-    let mut command = Command::new(&binary);
-    _ = command
-        .args(args)
-        .envs(SETTINGS.get_or_init(|| settings(&binary)).iter().cloned());
-    if let Some(dir) = dir.filter(|dir| !dir.as_os_str().is_empty()) {
-        _ = command.current_dir(dir);
-    }
-    crate::child::output(&mut command, stdin, crate::child::Limits::per_file(files))
-        .with_context(|| format!("cannot run {}", binary.display()))
+    let path = PATH
+        .get_or_init(|| path_with_diff(&binary))
+        .iter()
+        .map(|path| ("PATH", path.as_ref()))
+        .collect::<Vec<_>>();
+    let limits = crate::child::Limits::per_file(files);
+    super::run_tool_with(&BUF, args, &path, stdin, dir, limits)
 }
 
-fn settings(binary: &Path) -> Vec<(&'static str, OsString)> {
-    let Some(own) = BUF
-        .installed_path()
-        .ok()
-        .and_then(|path| Some(path.parent()?.to_owned()))
-    else {
-        return Vec::new();
-    };
-    let mut settings = Vec::new();
-    let stand_in = own.join("path");
-    let diff = stand_in.join(format!("diff{}", std::env::consts::EXE_SUFFIX));
-    if !diff.is_file() {
-        drop(std::fs::create_dir_all(&stand_in).and_then(|()| std::fs::hard_link(binary, &diff)));
+fn path_with_diff(binary: &Path) -> Option<OsString> {
+    if crate::child::on_path("diff").is_some() {
+        return None;
     }
+    let beside = BUF.installed_path().ok();
+    let folder = beside
+        .as_deref()
+        .and_then(Path::parent)
+        .into_iter()
+        .chain(super::cache_home::dir())
+        .map(|dir| dir.join("buf-diff"))
+        .find(|dir| stand_in(binary, dir).is_ok())?;
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::join_paths(std::env::split_paths(&path).chain([folder])).ok()
+}
+
+fn stand_in(binary: &Path, folder: &Path) -> std::io::Result<()> {
+    let diff = folder.join(format!("diff{}", std::env::consts::EXE_SUFFIX));
     if diff.is_file() {
-        let mut folders: Vec<PathBuf> = std::env::var_os("PATH")
-            .iter()
-            .flat_map(std::env::split_paths)
-            .collect();
-        folders.push(stand_in);
-        settings.extend(
-            std::env::join_paths(folders)
-                .ok()
-                .map(|path| ("PATH", path)),
-        );
+        return Ok(());
     }
-    if std::env::var_os("BUF_CACHE_DIR").is_none() {
-        let cache = etcetera::choose_base_strategy()
-            .ok()
-            .map(|base| base.cache_dir().join("buf"))
-            .filter(|dir| std::fs::create_dir_all(dir).is_ok())
-            .unwrap_or_else(|| own.join("cache"));
-        settings.push(("BUF_CACHE_DIR", cache.into_os_string()));
-    }
-    settings
+    std::fs::create_dir_all(folder)?;
+    drop(std::fs::remove_file(&diff));
+    #[cfg(unix)]
+    let linked = std::os::unix::fs::symlink(std::path::absolute(binary)?, &diff);
+    #[cfg(not(unix))]
+    let linked = std::fs::hard_link(binary, &diff);
+    linked.or_else(|error| if diff.is_file() { Ok(()) } else { Err(error) })
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {

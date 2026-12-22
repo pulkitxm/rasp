@@ -243,7 +243,7 @@ pub(crate) fn output(
         })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(unix)]
+    crate::tools::cache_home::give(command);
     watch_signals();
     let tool = tool_name(command);
     let mut needed = 0;
@@ -272,6 +272,7 @@ pub(crate) fn converse<T: Send>(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    crate::tools::cache_home::give(command);
     watch_signals();
     let tool = tool_name(command);
     let slot = admit(&tool, false, 0);
