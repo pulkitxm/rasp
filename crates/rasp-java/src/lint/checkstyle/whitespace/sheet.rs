@@ -282,6 +282,15 @@ impl<'f, 's> Sheet<'f, 's> {
         Some(self.operator_of(ty))
     }
 
+    pub fn is_constructor(&self, select: Id) -> bool {
+        match self.file.data(select) {
+            Data::Identifier { name } | Data::MemberSelect { name, .. } => {
+                matches!(*name, "this" | "super")
+            }
+            _ => false,
+        }
+    }
+
     pub fn operator_of(&self, id: Id) -> usize {
         let file = self.file;
         let node = &file.ast[id];
@@ -310,7 +319,7 @@ impl<'f, 's> Sheet<'f, 's> {
         }
     }
 
-    fn partner(&self, index: usize) -> usize {
+    pub fn partner(&self, index: usize) -> usize {
         self.partners.get(index).copied().unwrap_or(index)
     }
 

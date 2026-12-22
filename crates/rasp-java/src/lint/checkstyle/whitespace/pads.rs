@@ -61,7 +61,7 @@ fn follows_name(sheet: &Sheet<'_, '_>, index: usize) -> bool {
         TokenKind::Identifier | TokenKind::Keyword(Keyword::This | Keyword::Super) => true,
         TokenKind::Operator => sheet
             .token(before)
-            .is_some_and(|token| sheet.file.token_text(token).starts_with('>')),
+            .is_some_and(|token| matches!(sheet.file.token_text(token), ">" | ">>" | ">>>")),
         _ => false,
     }
 }

@@ -182,15 +182,6 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
         }
     }
 
-    fn is_constructor(&self, select: Id) -> bool {
-        match self.file.data(select) {
-            Data::Identifier { name } | Data::MemberSelect { name, .. } => {
-                matches!(*name, "this" | "super")
-            }
-            _ => false,
-        }
-    }
-
     fn type_anchor(&self, id: Id) -> u32 {
         let mut id = id;
         loop {
@@ -228,7 +219,7 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
                         .file
                         .token_index(self.file.ast[*expr].end)
                         .saturating_sub(1),
-                    Data::MethodInvocation { select, .. } if self.is_constructor(*select) => {
+                    Data::MethodInvocation { select, .. } if self.sheet.is_constructor(*select) => {
                         let end = self.file.ast[*select].end;
                         self.file.token_index(end).saturating_sub(1)
                     }
@@ -301,6 +292,18 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
         }
     }
 
+    fn has_plain_modifier(&self, id: Id) -> bool {
+        let modifiers = match self.file.data(id) {
+            Data::Class(class) => class.modifiers,
+            Data::Method(method) => method.modifiers,
+            Data::Variable(variable) => variable.modifiers,
+            _ => return false,
+        };
+        let modifiers = &self.file.ast[modifiers];
+        let first = self.sheet.kind(self.file.token_index(modifiers.start));
+        modifiers.start < modifiers.end && first != TokenKind::At
+    }
+
     fn follows_doc(&self, at: u32) -> bool {
         let last = self.comments_before(at).last();
         let text = last.map(|start| self.file.text(start, at).trim_end());
@@ -333,18 +336,26 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
             return;
         };
         let declared = first_type.filter(|id| self.file.ast[*id].start == next.start);
-        if next.kind != TokenKind::Semicolon && declared.is_some() {
-            self.separate(
-                end,
-                self.next_anchor(next.kind, next.start, declared),
-                found,
-            );
-        } else {
-            let line = self.file.line_index(end.saturating_sub(1));
+        let line = |at: u32| self.file.line_index(at);
+        let from = line(end.saturating_sub(1));
+        if next.kind == TokenKind::Semicolon && line(next.start) == from {
+            let after = self.file.next(next.end);
+            let after = after.filter(|after| line(after.start) == from + 1);
+            let at = after.map_or(next.start, |after| {
+                self.next_anchor(after.kind, after.start, first_type)
+            });
+            self.report(at, found);
+            return;
+        }
+        if declared.is_none_or(|id| self.has_plain_modifier(id)) {
             let at = self
                 .comments_before(next.start)
-                .find(|comment| self.file.line_index(*comment) > line)
+                .find(|comment| line(*comment) > from)
                 .unwrap_or(next.start);
+            self.separate(end, at, found);
+        }
+        if declared.is_some() {
+            let at = self.next_anchor(next.kind, next.start, declared);
             self.separate(end, at, found);
         }
     }
