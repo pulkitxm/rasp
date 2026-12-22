@@ -226,6 +226,8 @@ const fn symbols(code: u16) -> (Severity, &'static str) {
 
 const fn rest(code: u16) -> (Severity, &'static str) {
     match code {
+        2107 => (Error, "`&&` ends the command `[`. Use `[ a ] && [ b ]`."),
+        2109 => (Error, "`||` ends the command `[`. Use `[ a ] || [ b ]`."),
         1113 => (Error, "Write `#!`, not `#`, to name the shell."),
         1114 => (Error, "Remove the spaces before `#!`."),
         1115 => (Error, "Remove the space between `#` and `!`."),

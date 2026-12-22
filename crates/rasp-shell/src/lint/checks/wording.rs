@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use super::super::flow::func_names;
 use super::super::tree::{Id, Tree};
 use super::super::words::{literal, param_name};
@@ -201,18 +199,22 @@ pub(super) fn background(lint: &mut Lint<'_, '_>, id: Id) {
     };
     if stmt.background && last_leaf(tree, id).is_some_and(|id| is_test(tree, id)) {
         let start = stmt.semicolon.offset() as usize;
-        let fix = vec![Edit::tail(start + 1, 0, "&", lint.mark(id))];
+        let rest = tree.src.get(start + 1..).unwrap_or_default();
+        let after = rest.trim_start_matches([' ', '\t']);
+        let ended = after.starts_with(';') && !after.starts_with(";;");
+        let stop = tree.src.len() - if ended { after.len() - 1 } else { rest.len() };
+        let fix = vec![Edit::tail(stop, 0, "&", lint.mark(id))];
         lint.fixable(
             2265,
             Severity::Error,
-            (start, start + 1),
+            (start, stop),
             "`&` runs the test in the background. Use `&&`.",
             fix,
         );
     }
 }
 
-pub(super) fn piped(lint: &mut Lint<'_, '_>, id: Id, enabled: &Enabled, split: &HashSet<usize>) {
+pub(super) fn piped(lint: &mut Lint<'_, '_>, id: Id, enabled: &Enabled) {
     let tree = lint.tree;
     let Node::Command(Command::Binary(binary)) = tree.node(id) else {
         return;
@@ -222,8 +224,9 @@ pub(super) fn piped(lint: &mut Lint<'_, '_>, id: Id, enabled: &Enabled, split: &
             .children(id + 1)
             .find(|id| matches!(tree.node(*id), Node::Command(cmd) if is_pipe(cmd)))
             .map_or(id + 1, |id| tree.after(id + 1));
-        let closes = split.contains(&tree.span(left).0);
-        if closes || is_test(tree, left) || is_test(tree, tree.after(id + 1)) {
+        let right = tree.after(id + 1);
+        let negated = matches!(tree.node(right), Node::Stmt(stmt) if stmt.negated);
+        if is_test(tree, left) || (!negated && is_test(tree, right)) {
             let start = binary.op_pos.offset() as usize;
             let fix = vec![Edit::tail(start + 1, 0, "|", lint.depth(id) + 1)];
             lint.fixable(

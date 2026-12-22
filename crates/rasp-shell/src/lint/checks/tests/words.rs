@@ -3,7 +3,6 @@ use std::collections::{HashMap, HashSet};
 use super::compare::wrapper;
 use super::cond::{
     Operand, Piece, bracket_end, chunk, constant, is_brace, is_glob, pieces, skeleton, source,
-    split_tests,
 };
 use super::first::{chunk_end, nameless};
 use super::{Lint, Severity};
@@ -18,10 +17,9 @@ use crate::walk::Node;
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
     let tree = lint.tree;
     let integers = integers(tree);
-    let split = split_tests(tree);
     for id in 0..tree.len() {
         match tree.node(id) {
-            Node::Command(Command::Call(_)) if !split.contains(&id) => call(lint, id),
+            Node::Command(Command::Call(_)) => call(lint, id),
             Node::Command(Command::Decl(decl)) => declaration(lint, id, decl),
             Node::Array(array) => elements(lint, id, array),
             Node::Assign(assign) => append(lint, &integers, id, assign),

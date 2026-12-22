@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use crate::ast::{BinaryTest, CallExpr, Command, Redirect, TestExpr, Word, WordPart};
 use crate::lexer::is_number;
 use crate::lint::tree::{Id, Tree};
@@ -357,7 +355,7 @@ impl<'a> Reader<'a> {
     fn chain(&mut self) -> Option<Cond<'a>> {
         let first = self.term()?;
         let mut rest = Vec::new();
-        while matches!(self.raw(0), Some("-a" | "-o")) {
+        while matches!(self.raw(0), Some("-a" | "-o" | "&&" | "||")) {
             let op = self.operator()?;
             rest.push((op, self.term()?));
         }
@@ -374,10 +372,10 @@ impl<'a> Reader<'a> {
             self.at += 1;
             return Some(Cond::Not(start, Box::new(self.term()?)));
         }
-        if matches!(raw, "\\(" | "\"(\"" | "'('") && more {
+        if matches!(raw, "(" | "\\(" | "\"(\"" | "'('") && more {
             self.at += 1;
             let inner = self.chain()?;
-            if !matches!(self.raw(0), Some("\\)" | "\")\"" | "')'")) {
+            if !matches!(self.raw(0), Some(")" | "\\)" | "\")\"" | "')'")) {
                 return None;
             }
             self.at += 1;
@@ -560,45 +558,4 @@ pub(super) const fn only_part(word: &Word) -> Option<&WordPart> {
         [part] => Some(part),
         _ => None,
     }
-}
-
-pub(super) fn split_tests(tree: &Tree<'_>) -> HashSet<Id> {
-    let mut found = HashSet::new();
-    let mut open: Vec<Id> = Vec::new();
-    let mut last = 0;
-    for id in 0..tree.len() {
-        if !matches!(tree.node(id), Node::Command(Command::Call(_))) {
-            continue;
-        }
-        let mut words = tree.words(id).map(|(id, _)| source(tree, id));
-        let first = words.next();
-        let closed = matches!(words.last().or(first), Some("]" | "]]"));
-        let (start, stop) = tree.span(id);
-        if !open.is_empty() && start < last {
-            continue;
-        }
-        if first.is_some_and(|text| text.starts_with('[')) {
-            open.clear();
-            if !closed {
-                open.push(id);
-            }
-        } else if !open.is_empty() {
-            let between = tree.src.get(last..start).unwrap_or_default();
-            let joined = matches!(
-                between.trim_matches(|c: char| c.is_whitespace() || c == '('),
-                "&&" | "||"
-            );
-            open.push(id);
-            if first == Some("]") && between.trim().is_empty() {
-                _ = found.insert(id);
-                open.clear();
-            } else if !joined {
-                open.clear();
-            } else if closed {
-                found.extend(std::mem::take(&mut open).into_iter().skip(1));
-            }
-        }
-        last = stop;
-    }
-    found
 }

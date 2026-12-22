@@ -1,6 +1,7 @@
 use super::command::SWALLOWED;
 use super::word::{Word, ends_word};
 use super::{Reader, Res, is_name, is_name_start, is_space};
+use crate::lexer::MASK;
 
 const COMMANDS: [&str; 168] = [
     "admin",
@@ -255,8 +256,19 @@ impl Reader {
         loop {
             self.negated(double)?;
             self.space_after_operand(double)?;
-            let joined = self.eat("&&") || self.eat("||") || self.joins();
-            if !joined {
+            let start = self.at;
+            let split = if self.eat("&&") {
+                Some(2107)
+            } else if self.eat("||") {
+                Some(2109)
+            } else {
+                None
+            };
+            if let Some(code) = split.filter(|_| !double) {
+                self.note(code, start, self.at);
+                self.join_test(start, code == 2107);
+            }
+            if split.is_none() && !self.joins() {
                 self.sum_in_test();
                 return Ok(());
             }
@@ -412,12 +424,17 @@ impl Reader {
     }
 
     fn parentheses(&mut self, double: bool, escaped: bool) -> Res<()> {
+        let open = self.at;
+        let bare = !escaped && !double;
         self.bracket(double, escaped);
-        if !self.test_space(double)? && !double {
+        let mut apart = self.test_space(double)?;
+        if !apart && !double {
             self.note_at(1035, self.at);
         }
         self.alternatives(double)?;
         self.space_after_operand(double)?;
+        apart &= self.char_at(self.at - 1).is_some_and(is_space);
+        let close = self.at;
         let escaped = self.sees("\\)");
         if !escaped && self.peek() != Some(')') {
             return Err(self.fail());
@@ -427,6 +444,11 @@ impl Reader {
         self.space_after_operand(double)?;
         if self.at == after && !double {
             self.note_at(1035, self.at);
+        }
+        if bare && !escaped {
+            let fill = if apart { MASK } else { ' ' };
+            self.fill(open, open + 1, fill);
+            self.fill(close, close + 1, fill);
         }
         Ok(())
     }

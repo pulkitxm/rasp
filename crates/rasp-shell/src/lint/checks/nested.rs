@@ -1,9 +1,7 @@
-use std::collections::HashSet;
-
 use super::super::tree::{Id, Tree};
 use super::super::words::literal;
 use super::commands::{Cmd, stmt_span};
-use super::cond::{is_one_test, is_test};
+use super::cond::is_test;
 use super::status::{guarded, is_last};
 use super::{Lint, Severity};
 use crate::ast::{Command, Stmt, WordPart};
@@ -11,9 +9,9 @@ use crate::lint::fix::Edit;
 use crate::token::Token;
 use crate::walk::Node;
 
-pub(super) fn check(lint: &mut Lint<'_, '_>, id: Id, exits: bool, split: &HashSet<usize>) {
+pub(super) fn check(lint: &mut Lint<'_, '_>, id: Id, exits: bool) {
     match lint.tree.node(id) {
-        Node::Command(Command::Subshell(_)) => subshell(lint, id, split),
+        Node::Command(Command::Subshell(_)) => subshell(lint, id),
         Node::Stmt(stmt) if exits && stmt.negated && !stmt.background => ignored(lint, id),
         Node::List(_) if !exits => returns(lint, id),
         _ => {}
@@ -33,32 +31,28 @@ fn stmts(tree: &Tree<'_>, list: Id) -> Vec<Id> {
         .collect()
 }
 
-fn only_tests(tree: &Tree<'_>, list: Id, split: &HashSet<usize>) -> bool {
+fn only_tests(tree: &Tree<'_>, list: Id) -> bool {
     let found = stmts(tree, list);
-    !found.is_empty() && found.iter().all(|id| tests(tree, *id, split))
+    !found.is_empty() && found.iter().all(|id| tests(tree, *id))
 }
 
-fn tests(tree: &Tree<'_>, stmt: Id, split: &HashSet<usize>) -> bool {
+fn tests(tree: &Tree<'_>, stmt: Id) -> bool {
     if matches!(tree.node(stmt), Node::Stmt(stmt) if stmt.background) {
         return false;
     }
     match command_of(tree, stmt) {
         Some((id, Command::Binary(binary))) if matches!(binary.op, Token::AndAnd | Token::OrOr) => {
-            let whole = usize::from(split.contains(&(binary.op_pos.offset() as usize)));
-            stmts(tree, id)
-                .iter()
-                .take(2 - whole)
-                .all(|id| tests(tree, *id, split))
+            stmts(tree, id).iter().take(2).all(|id| tests(tree, *id))
         }
         Some((id, Command::Block(_) | Command::Subshell(_))) => tree
             .children(id)
             .find(|id| matches!(tree.node(*id), Node::List(_)))
-            .is_some_and(|inner| only_tests(tree, inner, split)),
+            .is_some_and(|inner| only_tests(tree, inner)),
         _ => is_test(tree, stmt),
     }
 }
 
-fn subshell(lint: &mut Lint<'_, '_>, id: Id, split: &HashSet<usize>) {
+fn subshell(lint: &mut Lint<'_, '_>, id: Id) {
     let tree = lint.tree;
     let Some(inside) = tree
         .children(id)
@@ -66,7 +60,7 @@ fn subshell(lint: &mut Lint<'_, '_>, id: Id, split: &HashSet<usize>) {
     else {
         return;
     };
-    if !only_tests(tree, inside, split) {
+    if !only_tests(tree, inside) {
         return;
     }
     let Some(parent) = tree.parent(id) else {
@@ -89,7 +83,7 @@ fn subshell(lint: &mut Lint<'_, '_>, id: Id, split: &HashSet<usize>) {
     });
     let body = holder.is_some_and(|id| matches!(tree.node(id), Node::Command(Command::Func(_))));
     let single = matches!(stmts(tree, inside).as_slice(), [only]
-        if is_one_test(tree, *only, split));
+        if !matches!(tree.node(*only), Node::Stmt(stmt) if stmt.negated) && is_test(tree, *only));
     let (code, message) = if plain && branch {
         (
             2233,
@@ -142,7 +136,13 @@ fn ignored(lint: &mut Lint<'_, '_>, id: Id) {
 
 fn report_ignored(lint: &mut Lint<'_, '_>, id: Id) {
     let start = lint.tree.span(id).0;
-    let stop = lint.tree.statement(id).1;
+    let rest = lint.tree.src.get(start + 1..).unwrap_or_default();
+    let again = rest.trim_start_matches([' ', '\t']);
+    let stop = if again.starts_with("! ") {
+        lint.tree.src.len() - again.len() + 1
+    } else {
+        lint.tree.statement(id).1
+    };
     let fix = vec![
         Edit::head(start, 1, "", lint.mark(id)),
         Edit::tail(stop, 0, " && exit 1", lint.mark(id) + 1),
