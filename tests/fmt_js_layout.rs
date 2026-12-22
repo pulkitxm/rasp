@@ -120,3 +120,8 @@ fn a_line_comment_after_a_called_call_breaks_its_arguments() {
 fn a_comment_before_the_first_argument_of_new_stays_in_the_arguments() {
     matches_prettier("new-line-comment.js");
 }
+
+#[test]
+fn a_line_comment_after_type_arguments_stays_before_the_arguments() {
+    matches_prettier("generic-call-comment.ts");
+}
