@@ -3,17 +3,18 @@
 The reference is RuboCop 1.93.0 with rubocop-ast 1.54.0 and parser 3.3.14.0, as pinned in
 `.github/actions/parity-tools/action.yml`.
 
-Last update: 2026-12-22, 10:10 UTC.
+Last update: 2026-12-22, 11:10 UTC.
 
 ## State
 
-All 613 cops of RuboCop are ported. Nothing is wired into rasp's commands yet.
+All 613 cops of RuboCop are ported and wired into `rasp fmt`, `rasp lint` and `rasp lint --fix`. RuboCop
+is no longer used or needed. Every file is identical, except where RuboCop breaks the code.
 
 | Part                                         | Files compared | Identical | Different |
 | -------------------------------------------- | -------------- | --------- | --------- |
 | `--fix-layout` output, whole projects        | 11526          | 11523     | 3         |
-| Offenses of all cops, whole projects         | 11526          | 11521     | 5         |
-| `--autocorrect` output and offenses          | 11526          | 11520     | 6         |
+| Offenses of all cops, whole projects         | 11526          | 11526     | 0         |
+| `--autocorrect` output and offenses          | 11526          | 11525     | 1         |
 | A second `--fix-layout` run on the result    | 11526          | 11526     | 0         |
 | A second `--autocorrect` run on the result   | 11525          | 11525     | 0         |
 | Redundant directives in made-up files, below | 885            | 868       | 17        |
@@ -23,13 +24,19 @@ reports 196848 offenses, and with `--autocorrect` it reports 359350. The offense
 column, and the corrected files byte by byte. 56 offenses of the plugins rubocop-minitest and
 rubocop-rspec are not compared, and neither is the text of the 14 files that they correct.
 
-- The 5 files in the second and third row do not parse, and `Lint/Syntax` does not list the same errors
-  after the first one. These are the only differences that are not a bug of RuboCop, and the work on
-  them goes on.
-- The other files are bugs of RuboCop, see the causes below.
+The 4 files that differ in the first and third row and the 17 of the last row are bugs of RuboCop, see the
+causes below.
 
 Other checks:
 
+- `rasp lint` itself on the 39 projects gives the same offenses as RuboCop in every file that rasp takes
+  for Ruby. 20 files that RuboCop finds and rasp does not are scripts without an extension, `Guardfile`,
+  `.simplecov` and `*.gemfile`.
+- 885 snippets with the recorded offenses and corrections of 584 cops are part of the tests of this crate.
+  `tests/ruby_parity.rs` runs the same snippets through RuboCop and rasp, with all cops at once: 4891
+  offenses, all identical, and so are the results of `--fix-layout` and `--autocorrect`. rasp refuses the
+  layout corrections of 4 snippets, because they reorder methods or change a string continuation
+  (`Layout/ClassStructure`, `Layout/LineEndStringConcatenationIndentation`), so the code means something else.
 - Each cop alone, with 8 sets of options, on the snippets of RuboCop's own test suite and on real
   files: 363697 results identical, 22 different. The 22 are corrections that break the code, see below.
   154 results of `Lint/ScriptPermission` are not usable, because the reference run changed the mode of
@@ -138,7 +145,9 @@ too, 6 of them are templates.
 - Cops of plugins such as rubocop-rails.
 - The project index (`AllCops/UseProjectIndex`, off by default).
 - ERB in a `.rubocop.yml`, and a remote configuration that is not in the cache.
-- The options file `.rubocop` and the variable `RUBOCOP_OPTS`.
+- The options file `.rubocop` and the variable `RUBOCOP_OPTS`. rasp names the options that had no effect.
+- A file with syntax errors whose target version is Ruby 3.3 or later: RuboCop uses another parser there, so
+  the positions and messages differ in most files. The file is reported and left alone in the same way.
 - Code that is nested more than 1000 levels deep is left as it is, with a message.
 - Regular expressions that Ruby rejects and rasp-ruby accepts: a look-behind of variable length, a
   group that calls itself without end, and an escape that starts a range backwards (`[b-\u{41}]`).
@@ -161,5 +170,5 @@ less; the exact number needs a release build.
 
 ## Next
 
-1. The same list of syntax errors as RuboCop.
-2. Wiring it into rasp. It is written and tested on a local branch.
+1. The position of the first syntax error for Ruby 3.3 and later.
+2. Cops of plugins.

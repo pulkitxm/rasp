@@ -66,7 +66,12 @@ fn rubocop(program: &Path, root: &Path, args: &[&str]) -> Vec<u8> {
 }
 
 fn read(root: &Path, file: &str) -> String {
-    std::fs::read_to_string(root.join(file)).unwrap()
+    let text = std::fs::read_to_string(root.join(file)).unwrap();
+    if cfg!(windows) {
+        text.replace("\r\n", "\n")
+    } else {
+        text
+    }
 }
 
 #[test]

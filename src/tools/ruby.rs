@@ -80,10 +80,8 @@ fn store(root: &Path) -> ConfigStore {
     ConfigStore::new(root, options, Environment::from_process())
 }
 
-pub(crate) fn take_notes() -> Vec<String> {
+pub(crate) fn take_notes() -> BTreeSet<String> {
     std::mem::take(&mut *NOTES.lock().unwrap_or_else(PoisonError::into_inner))
-        .into_iter()
-        .collect()
 }
 
 fn note(text: String) {
@@ -231,7 +229,7 @@ fn fix_file(store: &ConfigStore, root: &Path, file: &Path) -> Result<bool> {
         make_executable(file)?;
     }
     if let Some(output) = &outcome.output {
-        std::fs::write(file, output)?;
+        crate::write::replace(file, output)?;
     }
     Ok(outcome.output.is_some())
 }

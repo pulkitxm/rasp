@@ -40,7 +40,9 @@ pub struct MarkdownFormatContext<'a> {
     literal_markers: Cell<bool>,
     /// Embedded in a JS template literal: code fences use `~`.
     in_js_template: bool,
+    has_front_matter: bool,
     lazy_closing_fence: Cell<Option<(u32, Span)>>,
+    outer_indent: Cell<Option<usize>>,
 }
 
 /// Whether text is printed as written, newlines included.
@@ -83,8 +85,20 @@ impl<'a> MarkdownFormatContext<'a> {
             opaque_spans: RefCell::new(Vec::new()),
             literal_markers: Cell::new(false),
             in_js_template,
+            has_front_matter: false,
             lazy_closing_fence: Cell::new(None),
+            outer_indent: Cell::new(None),
         }
+    }
+
+    #[must_use]
+    pub fn with_front_matter(mut self, has_front_matter: bool) -> Self {
+        self.has_front_matter = has_front_matter;
+        self
+    }
+
+    pub fn has_front_matter(&self) -> bool {
+        self.has_front_matter
     }
 
     /// Returns the source text with the arena lifetime (vs the trait's borrow-elided `&str`).
@@ -148,6 +162,24 @@ impl<'a> MarkdownFormatContext<'a> {
 
     pub fn lazy_closing_fence(&self) -> &Cell<Option<(u32, Span)>> {
         &self.lazy_closing_fence
+    }
+
+    pub fn outer_indent(&self) -> Option<usize> {
+        self.outer_indent.get()
+    }
+
+    pub fn enter_container(&self, indent: usize) -> bool {
+        let outermost = self.outer_indent.get().is_none();
+        if outermost {
+            self.outer_indent.set(Some(indent));
+        }
+        outermost
+    }
+
+    pub fn leave_container(&self, outermost: bool) {
+        if outermost {
+            self.outer_indent.set(None);
+        }
     }
 }
 
