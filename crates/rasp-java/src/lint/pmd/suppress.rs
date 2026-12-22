@@ -1,6 +1,6 @@
 use super::report::{end_place, place};
 use super::typing::is_exactly;
-use super::{File, Violation, literal, tree};
+use super::{File, Violation, comments, literal, tree};
 use crate::ast::{BinaryOp, Data, Id, LiteralKind};
 use std::collections::BTreeSet;
 
@@ -14,6 +14,8 @@ const UNUSED: [&str; 6] = [
     "UnusedAssignment",
     "SingularField",
 ];
+
+const ANCHORED: [&str; 3] = ["CommentContent", "CommentSize", "ExcessiveImports"];
 
 type Place = (u32, u32);
 
@@ -41,6 +43,9 @@ pub(super) fn filter(file: &File<'_>, found: &mut Vec<Violation>) {
     let tops = top_level(file);
     found.retain(|violation| {
         let at = violation.start;
+        if ANCHORED.contains(&violation.rule) {
+            return true;
+        }
         if violation.rule == "DanglingJavadoc"
             && !tops.iter().any(|(start, end)| *start <= at && at < *end)
         {
@@ -55,6 +60,57 @@ pub(super) fn filter(file: &File<'_>, found: &mut Vec<Violation>) {
                     .any(|warning| covers(warning, violation.rule))
         })
     });
+}
+
+#[derive(Debug, Default)]
+pub struct Anchors {
+    regions: Vec<(u32, u32, Vec<String>)>,
+    unit: Vec<String>,
+    tops: Vec<(u32, u32)>,
+}
+
+impl Anchors {
+    pub fn new(file: &File<'_>) -> Self {
+        let mut anchors = Self::default();
+        if !file.source.contains(ANNOTATION) {
+            return anchors;
+        }
+        let docs = comments::javadocs(file);
+        let start_of = |id: Id| {
+            let start = file.ast[id].start;
+            let doc = comments::owned_index(file, &docs, start).and_then(|index| docs.get(index));
+            doc.map_or(start, |doc| doc.start)
+        };
+        file.data(file.root)
+            .children(&mut |child| anchors.tops.push((start_of(child), file.ast[child].end)));
+        let mut before = 0;
+        for (id, is_top, warnings) in declarations(file) {
+            let end = file.ast[id].end;
+            let start = if is_top { before } else { start_of(id) };
+            if is_top {
+                before = end;
+                anchors.unit.extend(warnings.iter().cloned());
+            }
+            if !warnings.is_empty() {
+                anchors.regions.push((start, end, warnings));
+            }
+        }
+        anchors
+    }
+
+    pub fn hides_unit(&self, rule: &str) -> bool {
+        self.unit.iter().any(|warning| covers(warning, rule))
+    }
+
+    pub fn hides(&self, rule: &str, at: u32) -> bool {
+        let holds = |start: u32, end: u32| start <= at && at < end;
+        if !self.tops.iter().any(|(start, end)| holds(*start, *end)) {
+            return self.hides_unit(rule);
+        }
+        self.regions.iter().any(|(start, end, warnings)| {
+            holds(*start, *end) && warnings.iter().any(|warning| covers(warning, rule))
+        })
+    }
 }
 
 fn marked(file: &File<'_>) -> BTreeSet<u32> {
@@ -85,10 +141,8 @@ fn top_level(file: &File<'_>) -> Vec<(Place, Place)> {
     all
 }
 
-fn regions(file: &File<'_>) -> (Vec<Region>, Vec<String>) {
-    let mut regions = Vec::new();
-    let mut unit = Vec::new();
-    let mut before = 0;
+fn declarations(file: &File<'_>) -> Vec<(Id, bool, Vec<String>)> {
+    let mut found = Vec::new();
     for (id, node) in file.nodes() {
         let (annotations, is_top): (&[Id], bool) = match &node.data {
             Data::Package { annotations, .. } | Data::Module { annotations, .. } => {
@@ -99,6 +153,19 @@ fn regions(file: &File<'_>) -> (Vec<Region>, Vec<String>) {
             _ => continue,
         };
         let warnings = warnings(file, annotations);
+        if is_top || !warnings.is_empty() {
+            found.push((id, is_top, warnings));
+        }
+    }
+    found
+}
+
+fn regions(file: &File<'_>) -> (Vec<Region>, Vec<String>) {
+    let mut regions = Vec::new();
+    let mut unit = Vec::new();
+    let mut before = 0;
+    for (id, is_top, warnings) in declarations(file) {
+        let node = &file.ast[id];
         let mut start = node.start;
         if is_top {
             start = before;
