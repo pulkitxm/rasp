@@ -178,7 +178,9 @@ def collect():
                 source = (repository(package), package["license"])
                 by_repository.setdefault(source, files[0])
     for package in bare:
-        text = by_repository.get((repository(package), package["license"])) or standard_text(package, exact)
+        text = by_repository.get(
+            (repository(package), package["license"])
+        ) or standard_text(package, exact)
         add(f"{package['name']} {package['version']}", package["license"], text)
 
     for path in sorted(ROOT.glob("crates/*/LICENSE*")):
