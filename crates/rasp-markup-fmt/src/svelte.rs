@@ -1,4 +1,4 @@
-use crate::ast::{Attribute, Node, NodeKind, Root};
+use crate::ast::{Attribute, Node, NodeKind, Root, TextNode};
 
 enum Part {
     Options,
@@ -35,6 +35,33 @@ fn is_blank(node: &Node) -> bool {
     matches!(&node.kind, NodeKind::Text(text) if text.raw.trim().is_empty())
 }
 
+fn is_ignore_range_end(node: &Node) -> bool {
+    matches!(&node.kind, NodeKind::Comment(comment)
+        if matches!(comment.raw.trim(), "prettier-ignore-start" | "prettier-ignore-end"))
+}
+
+fn on_own_lines(comments: Vec<Node<'_>>) -> Vec<Node<'_>> {
+    let mut nodes = Vec::new();
+    let mut comments = comments.into_iter().peekable();
+    while let Some(comment) = comments.next() {
+        nodes.push(comment);
+        let mut line_breaks = 0;
+        while let Some(blank) = comments.next_if(is_blank) {
+            line_breaks += blank.raw.matches('\n').count();
+        }
+        let raw = if line_breaks > 1 { "\n\n" } else { "\n" };
+        nodes.push(Node {
+            kind: NodeKind::Text(TextNode {
+                raw,
+                line_breaks: raw.len(),
+                start: 0,
+            }),
+            raw,
+        });
+    }
+    nodes
+}
+
 pub(crate) fn top_level_parts(root: Root<'_>) -> Vec<Root<'_>> {
     let mut options = Vec::new();
     let mut module = Vec::new();
@@ -51,7 +78,7 @@ pub(crate) fn top_level_parts(root: Root<'_>) -> Vec<Root<'_>> {
                 Part::Instance => &mut instance,
                 Part::Style => &mut styles,
             };
-            bucket.append(&mut pending);
+            bucket.extend(on_own_lines(std::mem::take(&mut pending)));
             bucket.push(node);
             after_part = true;
         } else if is_blank(&node) {
@@ -64,10 +91,10 @@ pub(crate) fn top_level_parts(root: Root<'_>) -> Vec<Root<'_>> {
             }
         } else {
             after_part = false;
-            markup.append(&mut pending);
-            if matches!(node.kind, NodeKind::Comment(..)) {
+            if matches!(node.kind, NodeKind::Comment(..)) && !is_ignore_range_end(&node) {
                 pending.push(node);
             } else {
+                markup.append(&mut pending);
                 markup.push(node);
             }
         }
