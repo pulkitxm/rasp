@@ -167,3 +167,30 @@ fn a_comment_before_an_entry_of_a_map_is_kept() {
 ",
     );
 }
+
+#[test]
+fn a_guard_in_less_breaks_with_its_selector() {
+    check(
+        "a.less",
+        ".tile-default:not(.preserve-color):extend(.light all) when (@tile-default-color-mode = light) { a: b; }
+.dropdown :focus-visible when not (@dropdown-color-mode = @inverse-global-color-mode-of-all) { a: b; }
+.generator-popover-preset-color(@index: length(@preset-colors)) when (@index   >   0) and (@b = 1.0) { a: b; }
+.m(@a)when(@a) { a: b; }
+.m(@a) when (@a), (@b   >   1.0) { a: b; }
+",
+    );
+}
+
+#[test]
+fn a_space_before_the_arguments_of_a_mixin_is_a_place_to_break() {
+    check(
+        "a.less",
+        ".gradient-from-top-to-bottom-with-three-stops (@from, @to, @first-position, @first-color, @last) { a: b; }
+a {
+  .gradient-from-top-to-bottom   (@from, @to, @first-position, @first-color, @last-position, @last);
+  #namespace  >  .gradient-from-top-to-bottom(@from, @to, @first-position, @first-color, @last-position);
+  .b   (1.0);
+}
+",
+    );
+}

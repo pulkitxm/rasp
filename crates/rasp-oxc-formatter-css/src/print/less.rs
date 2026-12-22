@@ -1,10 +1,9 @@
 //! Less-specific printing: variable declarations, mixins, lookups, guards.
 
 use oxc_css_parser::ast::{
-    ComponentValue, LessCondition, LessConditionalQualifiedRule, LessConditions,
-    LessDetachedRuleset, LessExtend, LessExtendList, LessExtendRule, LessMixinArgument,
-    LessMixinCall, LessMixinDefinition, LessMixinName, LessNamespaceValue,
-    LessNamespaceValueCallee, LessVariableDeclaration,
+    ComponentValue, LessCondition, LessConditionalQualifiedRule, LessDetachedRuleset, LessExtend,
+    LessExtendList, LessExtendRule, LessMixinArgument, LessMixinCall, LessMixinDefinition,
+    LessMixinName, LessNamespaceValue, LessNamespaceValueCallee, LessVariableDeclaration,
 };
 use oxc_formatter_core::{
     builders::{
@@ -19,7 +18,7 @@ use crate::{
     comments::{BlockCommentAfter, FormatCommentBeforeContent, last_line_has_inline_comment},
     format::to_span,
     print::{
-        CssFormatter, format_with, has_comments_between, is_glued,
+        CssFormatter, format_with, has_comments_between,
         scss::{top_level_value_breaks_hard, write_top_level_list_element},
         selector,
         statement::{
@@ -139,25 +138,16 @@ pub(super) fn write_less_mixin_definition<'a>(
     def: &LessMixinDefinition<'a>,
     f: &mut CssFormatter<'_, 'a>,
 ) {
+    let source = f.context().source_text();
     let start = def.name.span().start;
-    if has_comments_between(start, def.block.span.start, f) {
-        write_verbatim_prelude_rule(start, &def.block, true, f);
+    let end = def.block.span.start;
+    let has_comments = has_comments_between(start, end, f);
+    if has_comments || def.guard.as_ref().is_some_and(|guard| guard.conditions.len() > 1) {
+        write_verbatim_prelude_rule(start, &def.block, has_comments, f);
         return;
     }
-
-    // The prelude breaks like a selector: at its word gaps, all at once, one indent in
-    let prelude = format_with(|f: &mut CssFormatter<'_, 'a>| {
-        write_mixin_name(&def.name, f);
-        if !is_glued(def.name.span(), def.params.span) {
-            write!(f, soft_line_break_or_space());
-        }
-        let source = f.context().source_text();
-        value::write_adjusted_verbatim(source.text_for(&to_span(def.params.span)), f);
-        if let Some(guard) = &def.guard {
-            write_less_guard(guard, f);
-        }
-    });
-    write!(f, [group(&indent(&prelude)), space()]);
+    write_words(source.slice_range(start, end).trim_ascii_end(), f);
+    write!(f, space());
     write_block(&def.block, f);
 }
 
@@ -168,35 +158,113 @@ pub(super) fn write_less_conditional_qualified_rule<'a>(
     rule: &LessConditionalQualifiedRule<'a>,
     f: &mut CssFormatter<'_, 'a>,
 ) {
+    let source = f.context().source_text();
     let start = rule.span.start;
-    if has_comments_between(start, rule.block.span.start, f) {
-        write_verbatim_prelude_rule(start, &rule.block, true, f);
+    let end = rule.block.span.start;
+    let has_comments = has_comments_between(start, end, f);
+    if has_comments || rule.guard.conditions.len() > 1 {
+        write_verbatim_prelude_rule(start, &rule.block, has_comments, f);
         return;
     }
-
-    let prelude = format_with(|f: &mut CssFormatter<'_, 'a>| {
-        selector::write_selector_list(&rule.selector, selector::SelectorListStyle::Hard, f);
-        write_less_guard(&rule.guard, f);
-    });
-    write!(f, [group(&indent(&prelude)), space()]);
+    let guard = source.slice_range(rule.selector.span().end, end).trim_ascii_end();
+    selector::write_guarded_selector_list(&rule.selector, guard, f);
+    write!(f, space());
     write_block(&rule.block, f);
 }
 
-/// ` when <cond>, <cond>`: each condition raw apart from number/string adjustments (Prettier's paren token),
-/// the alternatives inline. Over the width the enclosing group breaks before `when` and after each `,`,
-/// never inside `when <cond>` (see DIVERGENCES.md#less-guard-list-inline).
-/// A `when(` glued to its condition stays glued (one selector word to Prettier).
-fn write_less_guard<'a>(guard: &LessConditions<'a>, f: &mut CssFormatter<'_, 'a>) {
-    let source = f.context().source_text();
-    write!(f, [soft_line_break_or_space(), "when"]);
-    for (i, condition) in guard.conditions.iter().enumerate() {
-        if i > 0 {
-            write!(f, [",", soft_line_break_or_space()]);
-        } else if !is_glued(guard.when_span, condition.span()) {
-            write!(f, space());
+fn write_words<'a>(raw: &'a str, f: &mut CssFormatter<'_, 'a>) {
+    let body = format_with(|f: &mut CssFormatter<'_, 'a>| {
+        for word in words(raw) {
+            write_word(word, f);
         }
-        value::write_adjusted_verbatim(source.text_for(&to_span(condition.span())), f);
+    });
+    let nodes: usize = words(raw).map(Word::nodes).sum();
+    if nodes > 2 {
+        write!(f, group(&indent(&body)));
+    } else {
+        write!(f, group(&body));
     }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Word<'a> {
+    text: &'a str,
+    is_spaced: bool,
+    is_combinator: bool,
+}
+
+impl Word<'_> {
+    fn nodes(self) -> usize {
+        if self.is_combinator {
+            return 1;
+        }
+        let starts = |byte| matches!(byte, b'.' | b'#');
+        let mut depth = 0usize;
+        let mut nodes = usize::from(self.is_spaced);
+        if !self.text.starts_with(['.', '#', '(']) {
+            nodes += 1;
+        }
+        for byte in self.text.bytes() {
+            match byte {
+                b'(' => depth += 1,
+                b')' => depth = depth.saturating_sub(1),
+                _ => nodes += usize::from(depth == 0 && starts(byte)),
+            }
+        }
+        nodes
+    }
+}
+
+pub(super) fn write_word<'a>(word: Word<'a>, f: &mut CssFormatter<'_, 'a>) {
+    if word.is_spaced {
+        write!(f, soft_line_break_or_space());
+    }
+    value::write_adjusted_verbatim(word.text, f);
+    if word.is_combinator {
+        write!(f, space());
+    }
+}
+
+pub(super) fn words(raw: &str) -> impl Iterator<Item = Word<'_>> {
+    let mut rest = raw;
+    let mut follows_combinator = false;
+    std::iter::from_fn(move || {
+        let trimmed = rest.trim_ascii_start();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let is_combinator = trimmed.starts_with(['>', '+', '~']);
+        let is_spaced = (is_combinator || trimmed.len() < rest.len()) && !follows_combinator;
+        let length = if is_combinator { 1 } else { word_length(trimmed) };
+        let (text, after) = trimmed.split_at(length);
+        rest = after;
+        follows_combinator = is_combinator;
+        Some(Word { text, is_spaced, is_combinator })
+    })
+}
+
+fn word_length(text: &str) -> usize {
+    let mut depth = 0usize;
+    let mut quote = None;
+    let mut is_escaped = false;
+    for (at, byte) in text.bytes().enumerate() {
+        match byte {
+            _ if is_escaped => is_escaped = false,
+            b'\\' => is_escaped = true,
+            _ if quote.is_some() => {
+                if quote == Some(byte) {
+                    quote = None;
+                }
+            }
+            b'"' | b'\'' => quote = Some(byte),
+            b'(' | b'{' => depth += 1,
+            b')' | b'}' => depth = depth.saturating_sub(1),
+            b'>' | b'+' | b'~' if depth == 0 => return at,
+            _ if depth == 0 && byte.is_ascii_whitespace() => return at,
+            _ => {}
+        }
+    }
+    text.len()
 }
 
 /// Statement-position `.mixin(args);` — a `mixin` at-rule in Prettier, whose
@@ -219,9 +287,13 @@ pub(super) fn write_less_mixin_call_statement<'a>(
         None => span.end,
     };
     let raw = source.slice_range(span.start, end).trim_end();
-    let ends_with_line_comment =
-        f.context().comments().take_before(end).last().is_some_and(|comment| comment.inline);
-    value::write_adjusted_verbatim(raw, f);
+    let comments = f.context().comments().take_before(end);
+    let ends_with_line_comment = comments.last().is_some_and(|comment| comment.inline);
+    if !comments.is_empty() {
+        value::write_adjusted_verbatim(raw, f);
+    } else {
+        write_words(raw, f);
+    }
     if let Some(important) = &call.important {
         if ends_with_line_comment {
             write!(f, hard_line_break());

@@ -57,6 +57,23 @@ pub(super) fn write_selector_list<'a>(
     style: SelectorListStyle,
     f: &mut CssFormatter<'_, 'a>,
 ) {
+    write_selectors(list, style, "", f);
+}
+
+pub(super) fn write_guarded_selector_list<'a>(
+    list: &SelectorList<'a>,
+    guard: &'a str,
+    f: &mut CssFormatter<'_, 'a>,
+) {
+    write_selectors(list, SelectorListStyle::Hard, guard, f);
+}
+
+fn write_selectors<'a>(
+    list: &SelectorList<'a>,
+    style: SelectorListStyle,
+    guard: &'a str,
+    f: &mut CssFormatter<'_, 'a>,
+) {
     // css-in-js `${}` placeholders: `postcss-selector-parser` degrades on at-words,
     // everything from the selector containing the first placeholder outside a string onwards
     // becomes one garbage token soup whose commas no longer split selectors.
@@ -139,7 +156,8 @@ pub(super) fn write_selector_list<'a>(
                 }
                 return;
             }
-            write_complex_selector(complex, f);
+            let guard = if i + 1 == list.selectors.len() { guard } else { "" };
+            write_guarded_selector(complex, guard, f);
         }
     });
     write!(f, group(&body));
@@ -160,6 +178,14 @@ pub(super) fn write_complex_selector<'a>(
     complex: &ComplexSelector<'a>,
     f: &mut CssFormatter<'_, 'a>,
 ) {
+    write_guarded_selector(complex, "", f);
+}
+
+fn write_guarded_selector<'a>(
+    complex: &ComplexSelector<'a>,
+    guard: &'a str,
+    f: &mut CssFormatter<'_, 'a>,
+) {
     let flat_len: usize = complex
         .children
         .iter()
@@ -168,7 +194,7 @@ pub(super) fn write_complex_selector<'a>(
             ComplexSelectorChild::Combinator(_) => 1,
         })
         .sum();
-    let should_indent = flat_len > 2;
+    let should_indent = flat_len > 2 || !guard.is_empty();
 
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
         for (i, child) in complex.children.iter().enumerate() {
@@ -180,6 +206,9 @@ pub(super) fn write_complex_selector<'a>(
                     write_combinator(combinator, i == 0, i + 1 == complex.children.len(), f);
                 }
             }
+        }
+        for word in less::words(guard) {
+            less::write_word(word, f);
         }
     });
 
