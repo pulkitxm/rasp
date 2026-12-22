@@ -31,95 +31,129 @@ pub const STACK: usize = 256 << 20;
 const PARSER_STACK: usize = STACK / 4;
 const LAYOUT_STACK: usize = STACK / 4 * 3;
 
+#[derive(Debug)]
+struct Budget {
+    limits: Cell<Limits>,
+    started: Cell<Option<Instant>>,
+    ticks: Cell<u32>,
+    bytes: Cell<u64>,
+    bottom: Cell<usize>,
+    spent: Cell<Option<Spent>>,
+}
+
 thread_local! {
-    static LIMITS: Cell<Limits> = const { Cell::new(Limits { time: None, memory: None }) };
-    static STARTED: Cell<Option<Instant>> = const { Cell::new(None) };
-    static TICKS: Cell<u32> = const { Cell::new(0) };
-    static BYTES: Cell<u64> = const { Cell::new(0) };
-    static BOTTOM: Cell<Option<usize>> = const { Cell::new(None) };
-    static SPENT: Cell<Option<Spent>> = const { Cell::new(None) };
+    static BUDGET: Budget = const {
+        Budget {
+            limits: Cell::new(Limits { time: None, memory: None }),
+            started: Cell::new(None),
+            ticks: Cell::new(0),
+            bytes: Cell::new(0),
+            bottom: Cell::new(0),
+            spent: Cell::new(None),
+        }
+    };
 }
 
 pub fn start(limits: Limits) {
-    LIMITS.set(limits);
-    STARTED.set(Some(Instant::now()));
-    TICKS.set(0);
-    BYTES.set(0);
-    BOTTOM.set(Some(stack_position()));
-    SPENT.set(None);
+    let bottom = stack_position();
+    BUDGET.with(|budget| {
+        budget.limits.set(limits);
+        budget.started.set(Some(Instant::now()));
+        budget.ticks.set(0);
+        budget.bytes.set(0);
+        budget.bottom.set(bottom);
+        budget.spent.set(None);
+    });
 }
 
 #[must_use]
 pub fn spent() -> Option<Spent> {
-    SPENT.get()
+    BUDGET.with(|budget| budget.spent.get())
 }
 
+#[inline]
 #[must_use]
 pub fn is_spent() -> bool {
-    if SPENT.get().is_some() {
-        return true;
-    }
-    let ticks = TICKS.get().wrapping_add(1);
-    TICKS.set(ticks);
-    if !ticks.is_multiple_of(TICKS_PER_CLOCK) {
-        return false;
-    }
-    let Some(limit) = LIMITS.get().time else {
+    BUDGET.with(|budget| {
+        if budget.spent.get().is_some() {
+            return true;
+        }
+        let ticks = budget.ticks.get().wrapping_add(1);
+        budget.ticks.set(ticks);
+        ticks.is_multiple_of(TICKS_PER_CLOCK) && is_late(budget)
+    })
+}
+
+#[cold]
+fn is_late(budget: &Budget) -> bool {
+    let Some(limit) = budget.limits.get().time else {
         return false;
     };
-    let over = STARTED
+    let over = budget
+        .started
         .get()
         .is_some_and(|started| started.elapsed() > limit);
     if over {
-        SPENT.set(Some(Spent::Time(limit)));
+        budget.spent.set(Some(Spent::Time(limit)));
     }
     over
 }
 
 pub fn reserve(bytes: usize) {
-    let total = BYTES.get().saturating_add(bytes as u64);
-    BYTES.set(total);
-    if let Some(limit) = LIMITS.get().memory
-        && total >> 20 >= limit
-    {
-        SPENT.set(Some(Spent::Memory(limit)));
-    }
+    BUDGET.with(|budget| {
+        let total = budget.bytes.get().saturating_add(bytes as u64);
+        budget.bytes.set(total);
+        if let Some(limit) = budget.limits.get().memory
+            && total >> 20 >= limit
+        {
+            budget.spent.set(Some(Spent::Memory(limit)));
+        }
+    });
 }
 
 #[must_use]
 pub fn held() -> u64 {
-    BYTES.get()
+    BUDGET.with(|budget| budget.bytes.get())
 }
 
 pub fn restore(held: u64) {
-    BYTES.set(held);
+    BUDGET.with(|budget| budget.bytes.set(held));
 }
 
 pub fn release(bytes: usize) {
-    BYTES.set(BYTES.get().saturating_sub(bytes as u64));
+    BUDGET.with(|budget| {
+        budget
+            .bytes
+            .set(budget.bytes.get().saturating_sub(bytes as u64));
+    });
 }
 
-#[inline(never)]
+#[inline]
 fn stack_position() -> usize {
     let marker = 0_u8;
     std::ptr::from_ref(std::hint::black_box(&marker)).addr()
 }
 
+#[inline]
 fn uses_more_than(limit: usize) -> bool {
-    let is_over = BOTTOM
-        .get()
-        .is_some_and(|bottom| bottom.abs_diff(stack_position()) > limit);
-    if is_over && SPENT.get().is_none() {
-        SPENT.set(Some(Spent::Nesting));
-    }
-    is_over
+    let position = stack_position();
+    BUDGET.with(|budget| {
+        let bottom = budget.bottom.get();
+        let is_over = bottom != 0 && bottom.abs_diff(position) > limit;
+        if is_over && budget.spent.get().is_none() {
+            budget.spent.set(Some(Spent::Nesting));
+        }
+        is_over
+    })
 }
 
+#[inline]
 #[must_use]
 pub fn is_too_deep_to_parse() -> bool {
     uses_more_than(PARSER_STACK)
 }
 
+#[inline]
 #[must_use]
 pub fn is_too_deep_to_lay_out() -> bool {
     uses_more_than(LAYOUT_STACK)
