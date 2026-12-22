@@ -346,7 +346,11 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatStatementBody<'a, '_> {
                     );
                     if is_consequent_of_if_statement_parent {
                         // A suppressed consequent still hands its terminator to the formatter
-                        if !write_suppressed_statement(self.body, f) {
+                        if write_suppressed_statement(self.body, f) {
+                            // Those before the `;`
+                            let comments = f.context().comments().comments_before(body_span.end);
+                            FormatTrailingComments::Comments(comments).fmt(f);
+                        } else {
                             write!(f, FormatNodeWithoutTrailingComments(self.body));
                         }
                         let comments =

@@ -132,9 +132,8 @@ impl<'a> AstNode<'_, 'a, ArenaVec<'a, Argument<'a>>> {
 
         // Check if there's an empty line after any argument but the last one.
         // This is used to preserve intentional blank lines in the original source.
-        let has_empty_line = arguments
-            .split_last()
-            .is_some_and(|(_, args)| args.iter().any(|arg| is_followed_by_empty_line(arg, f)));
+        let has_empty_line =
+            arguments.windows(2).any(|pair| is_empty_line_between(&pair[0], &pair[1], f));
 
         if has_empty_line
             || (!matches!(self.grand_parent(), AstNodes::Decorator(_))
@@ -243,11 +242,15 @@ pub fn is_function_composition_args(args: &[Argument<'_>]) -> bool {
     false
 }
 
-fn is_followed_by_empty_line(argument: &Argument<'_>, f: &JsFormatter<'_, '_>) -> bool {
+fn is_empty_line_between(
+    argument: &Argument<'_>,
+    next: &Argument<'_>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
     let span = argument.span();
     // The kept parentheses of a type cast end behind the argument
     let end = if is_cast_target(span, f) {
-        f.comments().end_including_source_parens(span.end, f.source_text().next_comma(span.end))
+        f.comments().end_including_source_parens(span.end, next.span().start)
     } else {
         span.end
     };
@@ -298,14 +301,14 @@ fn format_all_args_broken_out<'a>(
         [group(&format_args!(
             "(",
             soft_block_indent(&format_with(move |f| {
-                let mut follows_empty_line = false;
                 for (index, argument) in node.iter().enumerate() {
-                    if follows_empty_line {
-                        write!(f, [empty_line()]);
-                    } else if index > 0 {
-                        write!(f, [soft_line_break_or_space()]);
+                    if index > 0 {
+                        if is_empty_line_between(&node[index - 1], argument.as_ref(), f) {
+                            write!(f, [empty_line()]);
+                        } else {
+                            write!(f, [soft_line_break_or_space()]);
+                        }
                     }
-                    follows_empty_line = is_followed_by_empty_line(argument.as_ref(), f);
 
                     write!(f, [argument, (index != last_index).then_some(",")]);
                 }

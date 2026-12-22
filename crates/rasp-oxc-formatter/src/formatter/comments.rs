@@ -127,7 +127,7 @@ pub struct CommentSnapshot {
     type_cast_node_span: Span,
     operator_suppressed_start: Option<u32>,
     view_limit: Option<usize>,
-    is_out_of_order: bool,
+    skipped: Option<Span>,
     has_printed_leading: bool,
 }
 
@@ -155,8 +155,8 @@ pub struct Comments<'a> {
     /// When set, [`Self::unprinted_comments()`] will only return comments up to this index,
     /// effectively hiding comments beyond this point from the formatter.
     view_limit: Option<usize>,
-    /// Was a comment printed that was not the next one? Then the cursor has passed one that never printed.
-    is_out_of_order: bool,
+    /// The first comment that the cursor passed without printing it: another one printed in its place.
+    skipped: Option<Span>,
     /// Did the comment printed last lead a node? Then a line break ends it already.
     has_printed_leading: bool,
 }
@@ -172,7 +172,7 @@ impl<'a> Comments<'a> {
             type_cast_node_span: Span::default(),
             operator_suppressed_start: None,
             view_limit: None,
-            is_out_of_order: false,
+            skipped: None,
             has_printed_leading: false,
         }
     }
@@ -217,7 +217,9 @@ impl<'a> Comments<'a> {
             Some(comment.span),
             "the claimed comment must be the first unprinted one"
         );
-        self.is_out_of_order |= next != Some(comment.span);
+        if next != Some(comment.span) {
+            self.skipped = self.skipped.or(next).or(Some(comment.span));
+        }
         self.printed_count += 1;
         self.has_printed_leading = false;
     }
@@ -228,9 +230,9 @@ impl<'a> Comments<'a> {
         self.has_printed_leading = true;
     }
 
-    /// Did every comment print, each of them once?
-    pub(crate) fn are_all_printed(&self) -> bool {
-        !self.is_out_of_order && self.printed_count == self.inner.len()
+    /// The first comment that did not print, or not exactly once.
+    pub(crate) fn first_lost(&self) -> Option<Span> {
+        self.skipped.or_else(|| self.inner.get(self.printed_count).map(|comment| comment.span))
     }
 
     /// Advances the cursor past all comments ending before `pos`:
@@ -277,7 +279,7 @@ impl<'a> Comments<'a> {
             type_cast_node_span: self.type_cast_node_span,
             operator_suppressed_start: self.operator_suppressed_start,
             view_limit: self.view_limit,
-            is_out_of_order: self.is_out_of_order,
+            skipped: self.skipped,
             has_printed_leading: self.has_printed_leading,
         }
     }
@@ -292,7 +294,7 @@ impl<'a> Comments<'a> {
         self.type_cast_node_span = snapshot.type_cast_node_span;
         self.operator_suppressed_start = snapshot.operator_suppressed_start;
         self.view_limit = snapshot.view_limit;
-        self.is_out_of_order = snapshot.is_out_of_order;
+        self.skipped = snapshot.skipped;
         self.has_printed_leading = snapshot.has_printed_leading;
     }
 }
@@ -570,13 +572,12 @@ impl<'a> Comments<'a> {
         let comments = &comments[comments.partition_point(|comment| comment.span.start < start)..];
         let mut gap_end = source_start;
         for (index, comment) in comments.iter().enumerate().rev() {
-            if !self.is_type_cast_comment(comment) && comment.followed_by_newline()
-                || !self.is_type_cast_comment(comment)
-                    && !comment.preceded_by_newline()
+            let ends_its_line_or_has_a_token_behind = comment.followed_by_newline()
+                || !comment.preceded_by_newline()
                     && !self
                         .source_text
-                        .all_bytes_match(comment.span.end, gap_end, |b| b.is_ascii_whitespace())
-            {
+                        .all_bytes_match(comment.span.end, gap_end, |b| b.is_ascii_whitespace());
+            if ends_its_line_or_has_a_token_behind && !self.is_type_cast_comment(comment) {
                 return &comments[..=index];
             }
             gap_end = comment.span.start;

@@ -121,7 +121,9 @@ impl<'a> Format<'a, JsFormatContext<'a>>
 {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         let mut specifiers_iter = self.iter().peekable();
-        let AstNodes::ImportDeclaration(declaration) = self.parent() else { return };
+        let AstNodes::ImportDeclaration(declaration) = self.parent() else {
+            unreachable!("only an import has import specifiers")
+        };
 
         while let Some(specifier) = specifiers_iter.peek() {
             match specifier.as_ref() {
