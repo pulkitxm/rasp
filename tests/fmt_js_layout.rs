@@ -115,3 +115,8 @@ fn comments_after_the_parentheses_of_a_called_function_lead_the_arguments() {
 fn a_line_comment_after_a_called_call_breaks_its_arguments() {
     matches_prettier("called-call-comment.js");
 }
+
+#[test]
+fn a_comment_before_the_first_argument_of_new_stays_in_the_arguments() {
+    matches_prettier("new-line-comment.js");
+}

@@ -1,6 +1,6 @@
 use oxc_ast::{
     Comment,
-    ast::{CallExpression, Statement},
+    ast::{CallExpression, NewExpression, Statement},
 };
 use oxc_formatter_core::Format;
 use oxc_span::GetSpan;
@@ -17,7 +17,7 @@ use crate::{
     },
     print::semicolon::write_suppressed_statement,
     utils::{
-        call_expression::comments_kept_by_callee,
+        call_expression::{comments_kept_before_argument, comments_kept_by_callee},
         format_node_without_trailing_comments::FormatNodeWithoutTrailingComments,
     },
     write,
@@ -140,6 +140,27 @@ where
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         FormatNodeWithoutTrailingComments(self.0).fmt(f);
         write_comments_before_opener(self.0.span().end, self.1, f);
+    }
+}
+
+pub struct FormatNewCallee<'b, 'a>(pub &'b AstNode<'b, 'a, NewExpression<'a>>);
+
+impl<'a> Format<'a, JsFormatContext<'a>> for FormatNewCallee<'_, 'a> {
+    fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
+        let callee = self.0.callee();
+        let Some(argument) = self.0.arguments.first() else {
+            write!(f, [callee]);
+            return;
+        };
+        FormatNodeWithoutTrailingComments(&callee).fmt(f);
+        let before_opener =
+            f.context().comments().comments_before_character(callee.span().end, b'(');
+        if before_opener.iter().any(|comment| f.comments().is_type_cast_comment(comment)) {
+            return;
+        }
+        let comments =
+            comments_kept_before_argument(before_opener, argument.span().start, false, f);
+        write_comments_between_blocks(comments, f);
     }
 }
 
