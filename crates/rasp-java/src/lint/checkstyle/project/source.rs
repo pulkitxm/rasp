@@ -1,9 +1,13 @@
 use super::super::tree::{Kind, Ref, Tree};
+use super::modules::{Comments, Reader};
 use crate::lint::{File, Finding};
+use std::cell::OnceCell;
 
 pub struct Source<'f, 's> {
     pub file: &'f File<'s>,
     pub tree: Tree,
+    readers: &'f [Reader],
+    comments: OnceCell<Comments<'s>>,
 }
 
 pub struct Found<'f> {
@@ -12,11 +16,18 @@ pub struct Found<'f> {
 }
 
 impl<'f, 's> Source<'f, 's> {
-    pub fn new(file: &'f File<'s>) -> Self {
+    pub fn new(file: &'f File<'s>, readers: &'f [Reader]) -> Self {
         Self {
             file,
             tree: Tree::new(file),
+            readers,
+            comments: OnceCell::new(),
         }
+    }
+
+    pub fn comments(&self) -> &Comments<'s> {
+        self.comments
+            .get_or_init(|| Comments::new(self, self.readers))
     }
 
     pub fn kind(&self, at: Ref) -> Kind {
@@ -73,6 +84,38 @@ impl<'f, 's> Source<'f, 's> {
 
     pub fn has(&self, at: Ref, kind: Kind) -> bool {
         self.child(at, kind).is_some()
+    }
+
+    pub fn leading(&self, at: Ref) -> u32 {
+        let mut start = self.start(at);
+        let mut node = at;
+        let is_real =
+            |child: &Ref| self.first(*child).is_some() || self.start(*child) < self.end(*child);
+        while let Some(child) = self.tree.children(node).find(is_real) {
+            start = start.min(self.start(child));
+            node = child;
+        }
+        start
+    }
+
+    pub fn annotations(&self, declaration: Ref) -> impl Iterator<Item = String> {
+        let modifiers = self.child(declaration, Kind::Modifiers).into_iter();
+        let all = modifiers.flat_map(|modifiers| self.tree.children(modifiers));
+        let all = all.filter(|at| self.kind(*at) == Kind::Annotation);
+        all.filter_map(|at| {
+            let name = |at: &Ref| matches!(self.kind(*at), Kind::Ident | Kind::Dot);
+            self.tree
+                .children(at)
+                .find(name)
+                .map(|name| self.dotted(name))
+        })
+    }
+
+    pub fn has_annotation(&self, declaration: Ref, names: &[String]) -> bool {
+        !names.is_empty()
+            && self
+                .annotations(declaration)
+                .any(|name| names.contains(&name))
     }
 
     pub fn has_modifier(&self, declaration: Ref, modifier: Kind) -> bool {

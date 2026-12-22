@@ -11,18 +11,22 @@ use crate::ast::{Class, ClassKind, Data, Id, Method};
 use crate::lint::{File, Finding};
 use crate::token::{Keyword, TokenKind};
 use std::collections::{HashMap, HashSet};
-use tree::Doc;
+
+pub(super) use comments::is_javadoc;
+pub(super) use content::is_empty;
+pub(super) use scan::Shape;
+pub(super) use tree::{Doc, Kind, Node, is_blank, is_space};
 
 pub(super) const RULES: &[Rule] = &[check];
 
-struct Docs {
+pub(super) struct Docs {
     by_start: HashMap<u32, usize>,
     valid: Vec<bool>,
     lines: HashSet<u32>,
 }
 
 impl Docs {
-    fn new(file: &File<'_>) -> Self {
+    pub(super) fn new(file: &File<'_>) -> Self {
         let comments = &file.lexed.comments;
         let mut by_start = HashMap::new();
         for (index, comment) in comments.iter().enumerate() {
@@ -55,16 +59,31 @@ impl Docs {
         self.by_start.contains_key(&start)
     }
 
-    fn has_declaration(&self, line: u32) -> bool {
+    pub(super) fn has_declaration(&self, line: u32) -> bool {
         self.lines.contains(&line)
     }
 
-    fn is_valid(&self, index: usize) -> bool {
+    pub(super) fn is_valid(&self, index: usize) -> bool {
         self.valid.get(index).copied().unwrap_or_default()
     }
 
     fn valid(&self) -> impl Iterator<Item = usize> {
         (0..self.valid.len()).filter(|index| self.is_valid(*index))
+    }
+
+    pub(super) fn before(&self, start: u32) -> Option<usize> {
+        self.by_start.get(&start).copied()
+    }
+
+    fn targets(&self, file: &File<'_>) -> Vec<(usize, Id)> {
+        let mut targets: Vec<(usize, Id)> = file
+            .nodes()
+            .filter_map(|(id, node)| Some((self.before(node.start)?, id)))
+            .filter(|(index, id)| self.is_valid(*index) && is_documented(file, *id))
+            .collect();
+        targets.sort_unstable();
+        targets.dedup_by_key(|(index, _)| *index);
+        targets
     }
 }
 
@@ -115,15 +134,8 @@ fn check(file: &File<'_>, found: &mut Vec<Finding>) {
     comments::location(file, &docs, found);
     comments::position(file, &docs, found);
     comments::plain(file, &docs, found);
-    let mut targets: Vec<(usize, Id)> = file
-        .nodes()
-        .filter_map(|(id, node)| Some((*docs.by_start.get(&node.start)?, id)))
-        .filter(|(index, id)| docs.is_valid(*index) && is_documented(file, *id))
-        .collect();
-    targets.sort_unstable();
-    targets.dedup_by_key(|(index, _)| *index);
     let mut shared: Option<(u32, Result<Doc<'_>, u32>)> = None;
-    for (index, id) in targets {
+    for (index, id) in docs.targets(file) {
         let Some(comment) = file.lexed.comments.get(index) else {
             continue;
         };

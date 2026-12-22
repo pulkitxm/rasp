@@ -10,7 +10,7 @@ use super::super::File;
 use crate::token::SyntaxError;
 pub use filters::Files;
 use filters::{Active, Filter, Subject};
-use modules::GROUPS;
+use modules::{GROUPS, Reader};
 use options::Options;
 use source::{Found, Source};
 
@@ -55,6 +55,7 @@ struct Rule {
 pub struct Config {
     rules: Vec<Rule>,
     filters: Vec<Filter>,
+    readers: Vec<Reader>,
 }
 
 struct Shared<'m> {
@@ -90,6 +91,7 @@ impl Config {
         let mut config = Self {
             rules: Vec::new(),
             filters: Vec::new(),
+            readers: Vec::new(),
         };
         let mut missing = Vec::new();
         let shared = Shared {
@@ -176,6 +178,7 @@ impl Config {
         };
         let reads_java = options.given("fileExtensions").is_none_or(has_java);
         let check = build(&mut options);
+        self.readers.extend(options.reader());
         let unknown = options.unknown();
         missing.extend(
             unknown
@@ -223,7 +226,7 @@ impl Config {
 
     fn run<'f>(&'f self, file: &'f File<'f>, all: &mut Vec<Reported>) -> Result<(), SyntaxError> {
         let has_code = file.next(0).is_some();
-        let source = Source::new(file);
+        let source = Source::new(file, &self.readers);
         let filters = Active::new(&self.filters, &source)?;
         let rules = self.rules.iter();
         let rules = rules.filter(|rule| rule.tab_width == file.tab_width);
