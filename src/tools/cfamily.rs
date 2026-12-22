@@ -108,7 +108,6 @@ pub(crate) static CLANG_TIDY: Tool = Tool {
 };
 
 const DEFAULT_CHECKS: &str = "clang-diagnostic-*,bugprone-*,-bugprone-easily-swappable-parameters";
-const TIDY_BYTES: u64 = 600 * 1024 * 1024;
 
 #[expect(
     clippy::expect_used,
@@ -182,7 +181,7 @@ pub(crate) fn lint(
     files: &[PathBuf],
     options: &CppLint,
     cache: bool,
-) -> Result<Vec<Found>> {
+) -> Result<super::lint_cache::Linted> {
     let (base, database) = tidy_args(root, options)?;
     let mut tail = Vec::new();
     if !database {
@@ -196,22 +195,30 @@ pub(crate) fn lint(
     } else {
         ResultCache::off()
     };
-    let found = if results.enabled() {
+    let runs = if results.enabled() {
         lint_cached(root, files, &base, &tail, &results)?
     } else {
-        let mut found = Vec::new();
-        for run in bounded(files.chunks(64).collect(), |chunk| {
-            let rels: Vec<String> = chunk
-                .iter()
-                .map(|path| crate::engine::relative(root, path))
-                .collect();
-            tidy(root, &rels, &base, &tail, &[])
-        })? {
-            found.extend(run.found);
-        }
-        found
+        bounded(files.iter().collect(), |file| {
+            let rel = crate::engine::relative(root, file);
+            let run = tidy(root, &rel, &base, &tail, &[])?;
+            Ok((rel, run))
+        })?
     };
-    Ok(dedupe(found))
+    let mut found = Vec::new();
+    let mut failed = Vec::new();
+    for (rel, run) in runs {
+        found.extend(run.found);
+        if let Some(reason) = run.failure {
+            failed.push(super::FileFailure {
+                tool: CLANG_TIDY.name,
+                path: rel,
+                reason,
+            });
+        }
+    }
+    let mut linted = super::lint_cache::Linted::from(dedupe(found));
+    linted.failed = failed;
+    Ok(linted)
 }
 
 fn open_cache(root: &Path, files: &[PathBuf], options: &CppLint, base: &[String]) -> ResultCache {
@@ -254,16 +261,16 @@ fn lint_cached(
     base: &[String],
     tail: &[String],
     results: &ResultCache,
-) -> Result<Vec<Found>> {
+) -> Result<Vec<(String, Run)>> {
     let stamps = Stamps::default();
-    let mut found = Vec::new();
+    let mut runs = Vec::new();
     let mut misses = Vec::new();
     for file in files {
         let rel = crate::engine::relative(root, file);
         match results.lookup(file, &rel, |cached: &Cached| {
             stamps.digest(&cached.deps, &cached.bases, &cached.missing) == cached.digest
         }) {
-            Lookup::Hit(cached) => found.extend(cached.found),
+            Lookup::Hit(cached) => runs.push((rel, Run::found(cached.found))),
             Lookup::Miss(pending) => misses.push((
                 rel,
                 pending.map(|mut pending| {
@@ -274,12 +281,17 @@ fn lint_cached(
         }
     }
     let extra = ["--extra-arg=-H".to_owned(), "--extra-arg=-v".to_owned()];
-    let runs = bounded(misses.iter().collect(), |(rel, _)| {
-        let run = tidy(root, std::slice::from_ref(rel), base, tail, &extra)?;
+    let fresh = bounded(misses.iter().collect(), |(rel, _)| {
+        let run = tidy(root, rel, base, tail, &extra)?;
         let watched = watched(&run.stderr, &root.join(rel));
-        Ok((run.found, watched))
+        Ok((run, watched))
     })?;
-    for ((_, pending), (fresh, watched)) in misses.into_iter().zip(runs) {
+    for ((rel, pending), (run, watched)) in misses.into_iter().zip(fresh) {
+        if run.failure.is_some() {
+            runs.push((rel, run));
+            continue;
+        }
+        let fresh = run.found;
         match (pending, watched) {
             (Some(pending), Some((deps, bases))) => {
                 let missing: Vec<String> = fresh
@@ -297,13 +309,13 @@ fn lint_cached(
                     digest,
                 };
                 results.store(pending, &cached);
-                found.extend(cached.found);
+                runs.push((rel, Run::found(cached.found)));
             }
-            _ => found.extend(fresh),
+            _ => runs.push((rel, Run::found(fresh))),
         }
     }
     drop(results.save());
-    Ok(found)
+    Ok(runs)
 }
 
 #[expect(
@@ -411,26 +423,41 @@ impl Stamps {
 struct Run {
     found: Vec<Found>,
     stderr: String,
+    failure: Option<String>,
 }
 
-fn tidy(
-    root: &Path,
-    rels: &[String],
-    base: &[String],
-    tail: &[String],
-    extra: &[String],
-) -> Result<Run> {
+impl Run {
+    const fn found(found: Vec<Found>) -> Self {
+        Self {
+            found,
+            stderr: String::new(),
+            failure: None,
+        }
+    }
+}
+
+fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[String]) -> Result<Run> {
     let mut args = base.to_vec();
     args.extend_from_slice(extra);
-    args.extend_from_slice(rels);
+    args.push(rel.to_owned());
     args.extend_from_slice(tail);
-    let output = run_tool(
+    let output = match run_tool(
         &CLANG_TIDY,
         &args,
         None,
         Some(root),
-        crate::child::Limits::per_file(rels.len()),
-    )?;
+        crate::child::Limits::per_file(1),
+    ) {
+        Ok(output) => output,
+        Err(error) => {
+            let stopped = error.downcast::<crate::child::Stopped>()?;
+            return Ok(Run {
+                found: Vec::new(),
+                stderr: String::new(),
+                failure: Some(stopped.to_string()),
+            });
+        }
+    };
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     let mut found = Vec::new();
@@ -471,13 +498,25 @@ fn tidy(
             fixes: Vec::new(),
         });
     }
-    if found.is_empty()
-        && !output.status.success()
-        && let Some(error) = stderr.lines().find(|l| l.starts_with("Error"))
-    {
-        bail!("clang-tidy failed: {error}");
-    }
-    Ok(Run { found, stderr })
+    let failure = (found.is_empty() && !output.status.success()).then(|| {
+        stdout
+            .lines()
+            .chain(stderr.lines())
+            .find_map(|line| line.strip_prefix("error: "))
+            .map_or_else(
+                || super::reason(&output),
+                |error| {
+                    error
+                        .trim_end_matches(" [clang-diagnostic-error]")
+                        .to_owned()
+                },
+            )
+    });
+    Ok(Run {
+        found,
+        stderr,
+        failure,
+    })
 }
 
 fn bounded<T: Send, R: Send>(
@@ -485,37 +524,10 @@ fn bounded<T: Send, R: Send>(
     work: impl Fn(T) -> Result<R> + Sync,
 ) -> Result<Vec<R>> {
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    run_bounded(items, tidy_jobs(cores, memory()), work)
+    run_bounded(items, cores, work)
         .into_iter()
         .map(|result| result.map_err(|_| anyhow::anyhow!("clang-tidy panicked"))?)
         .collect()
-}
-
-fn tidy_jobs(cores: usize, memory: Option<u64>) -> usize {
-    memory.map_or(cores, |bytes| {
-        usize::try_from(bytes.div_euclid(2 * TIDY_BYTES))
-            .unwrap_or(usize::MAX)
-            .clamp(1, cores.max(1))
-    })
-}
-
-fn memory() -> Option<u64> {
-    if cfg!(target_os = "linux") {
-        let info = std::fs::read_to_string("/proc/meminfo").ok()?;
-        let line = info
-            .lines()
-            .find(|line| line.starts_with("MemAvailable:"))?;
-        let kib: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
-        return kib.checked_mul(1024);
-    }
-    if cfg!(target_os = "macos") {
-        let output = Command::new("sysctl")
-            .args(["-n", "hw.memsize"])
-            .output()
-            .ok()?;
-        return String::from_utf8(output.stdout).ok()?.trim().parse().ok();
-    }
-    None
 }
 
 fn dedupe(found: Vec<Found>) -> Vec<Found> {
@@ -569,18 +581,4 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         bail!("{}", super::reason(&output));
     }
     Ok(String::from_utf8(output.stdout)?)
-}
-
-#[cfg(test)]
-mod tests {
-    const GIB: u64 = 1024 * 1024 * 1024;
-
-    #[test]
-    fn clang_tidy_runs_one_process_per_core_within_half_the_memory() {
-        assert_eq!(super::tidy_jobs(4, Some(16 * GIB)), 4);
-        assert_eq!(super::tidy_jobs(16, Some(8 * GIB)), 6);
-        assert_eq!(super::tidy_jobs(8, Some(GIB.div_euclid(2))), 1);
-        assert_eq!(super::tidy_jobs(8, None), 8);
-        assert_eq!(super::tidy_jobs(0, Some(16 * GIB)), 1);
-    }
 }

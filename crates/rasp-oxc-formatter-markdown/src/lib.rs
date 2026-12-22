@@ -18,6 +18,8 @@ mod context;
 mod format;
 mod options;
 mod print;
+mod tag_lines;
+mod verbatim_lines;
 
 pub use crate::{
     context::MarkdownFormatContext,

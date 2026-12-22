@@ -71,8 +71,8 @@ fn ktlint_findings(java: &Path, jar: &Path, root: &Path) -> BTreeSet<Key> {
     let mut keys = BTreeSet::new();
     for report in value.as_array().unwrap() {
         let file = PathBuf::from(report["file"].as_str().unwrap());
-        let rel = file
-            .strip_prefix(root)
+        let rel = dunce::simplified(&file)
+            .strip_prefix(dunce::simplified(root))
             .unwrap_or(&file)
             .to_string_lossy()
             .replace('\\', "/");
@@ -206,6 +206,35 @@ fn fmt_and_fix_match_ktlint_format() {
                 std::fs::read_to_string(expected.join(rel)).unwrap(),
                 "{rel} differs from ktlint --format after rasp {args:?}"
             );
+        }
+    }
+}
+
+#[test]
+fn a_ktlint_setting_formats_a_project_whose_build_names_ktfmt() {
+    let Some((java, _)) = official() else {
+        return;
+    };
+    let build = (
+        "build.gradle.kts",
+        "spotless {\n    kotlin {\n        ktfmt()\n    }\n}\n",
+    );
+    let config = (
+        ".editorconfig",
+        "root = true\n[*.{kt,kts}]\nktlint_code_style = ktlint_official\n",
+    );
+    for (extra, formats) in [(&[build][..], false), (&[build, config][..], true)] {
+        let (_dir, root) = project(extra);
+        let output = rasp(&root, &java, &["fmt", "."]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            stderr.contains("left the Kotlin files"),
+            !formats,
+            "{stderr}"
+        );
+        for (rel, original) in FILES.iter().filter(|(rel, _)| rel.starts_with("src")) {
+            let got = std::fs::read_to_string(root.join(rel)).unwrap();
+            assert_eq!(got != *original, formats, "{rel}\n{stderr}");
         }
     }
 }
@@ -382,5 +411,108 @@ fn cached_kotlin_fmt_matches_an_uncached_run() {
         rasp_cached(&root, &java, Some(cache.path()), &check),
         configured,
         "after an editorconfig change"
+    );
+}
+
+const TABLE_IN_WHEN: &str = r#"fun table(kind: Int) =
+    when (kind) {
+        1 -> """
+            | name | size |
+            |------|------|
+              || second
+            """.trimIndent()
+        2 -> """
+            |margin
+            |  deeper
+            """.trimMargin()
+        else -> "none"
+    }
+"#;
+
+const OPERATOR_IN_WHEN: &str = r#"fun valid(kind: Any, ready: Boolean): Boolean =
+    when (kind) {
+        is Int -> kind == 2
+        else -> ready
+            || kind == "x"
+    }
+"#;
+
+const OPERATOR_FORMATTED: &str = r#"fun valid(
+    kind: Any,
+    ready: Boolean,
+): Boolean =
+    when (kind) {
+        is Int -> {
+            kind == 2
+        }
+
+        else -> {
+            ready ||
+                kind == "x"
+        }
+    }
+"#;
+
+const TABLE_ROWS: [&str; 5] = [
+    "\n            | name | size |\n",
+    "\n            |------|------|\n",
+    "\n              || second\n",
+    "\n            |margin\n",
+    "\n            |  deeper\n",
+];
+
+#[test]
+fn lines_that_start_with_a_bar_in_a_when_branch_keep_their_text() {
+    let Some((java, _)) = official() else {
+        return;
+    };
+    let sources = [
+        ("src/main/kotlin/Table.kt", TABLE_IN_WHEN),
+        ("src/main/kotlin/Operator.kt", OPERATOR_IN_WHEN),
+    ];
+    for args in [&["fmt", "."][..], &["lint", "--fix", "."][..]] {
+        let (_dir, root) = project(&sources);
+        for run in 1..=2 {
+            drop(rasp(&root, &java, args));
+            let table = std::fs::read_to_string(root.join(sources[0].0)).unwrap();
+            for row in TABLE_ROWS {
+                assert!(
+                    table.contains(row),
+                    "run {run} of rasp {args:?} lost {row:?}:\n{table}"
+                );
+            }
+            assert_eq!(
+                std::fs::read_to_string(root.join(sources[1].0)).unwrap(),
+                OPERATOR_FORMATTED,
+                "run {run} of rasp {args:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn stdin_keeps_a_leading_bar_in_a_when_branch() {
+    let Some((java, _)) = official() else {
+        return;
+    };
+    let (_dir, root) = project(&[]);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "--stdin-filepath", "src/main/kotlin/Operator.kt"])
+        .env("RASP_JAVA", &java)
+        .env("RASP_NO_CACHE", "1")
+        .current_dir(&root)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(
+        &mut child.stdin.take().unwrap(),
+        OPERATOR_IN_WHEN.as_bytes(),
+    )
+    .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        OPERATOR_FORMATTED
     );
 }

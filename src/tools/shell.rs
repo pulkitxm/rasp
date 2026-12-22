@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
 
+use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::{Found, run_tool};
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
@@ -238,51 +239,53 @@ fn offset(text: &str, line: usize, column: usize) -> usize {
             .map_or(rest.len(), |(at, _)| at)
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+    super::lint_batches(SHELLCHECK.name, root, files, |rels| check(root, rels))
+}
+
+fn check(root: &Path, rels: &[String]) -> Result<Vec<Found>> {
+    let mut args = vec!["--format=json1".to_owned()];
+    args.extend_from_slice(rels);
+    let output = run_tool(
+        &SHELLCHECK,
+        &args,
+        None,
+        Some(root),
+        crate::child::Limits::per_file(rels.len()),
+    )?;
+    if output.status.code().is_none_or(|code| code > 1) {
+        bail!("shellcheck failed: {}", super::reason(&output));
+    }
+    let report: Report =
+        serde_json::from_slice(&output.stdout).context("shellcheck printed invalid JSON")?;
     let mut found = Vec::new();
-    for chunk in files.chunks(256) {
-        let mut args = vec!["--format=json1".to_owned()];
-        args.extend(chunk.iter().map(|p| crate::engine::relative(root, p)));
-        let output = run_tool(
-            &SHELLCHECK,
-            &args,
-            None,
-            Some(root),
-            crate::child::Limits::per_file(chunk.len()),
-        )?;
-        if output.status.code().is_none_or(|code| code > 1) {
-            bail!("shellcheck failed: {}", super::reason(&output));
-        }
-        let report: Report =
-            serde_json::from_slice(&output.stdout).context("shellcheck printed invalid JSON")?;
-        for comment in report.comments {
-            let severity = match comment.level.as_str() {
-                "error" | "warning" => Severity::Error,
-                _ => Severity::Warn,
-            };
-            let source = std::fs::read_to_string(root.join(&comment.file)).unwrap_or_default();
-            let edits = comment.fix.map_or_else(Vec::new, |fix| {
-                fix.replacements
-                    .into_iter()
-                    .map(|r| Fix {
-                        start: offset(&source, r.line, r.column),
-                        end: offset(&source, r.end_line, r.end_column),
-                        replacement: r.text,
-                    })
-                    .collect()
-            });
-            found.push(Found {
-                rule: format!("shellcheck/SC{}", comment.code),
-                severity,
-                path: comment.file,
-                line: comment.line,
-                column: comment.column,
-                end_line: comment.end_line,
-                end_column: comment.end_column,
-                message: comment.message,
-                fixes: edits,
-            });
-        }
+    for comment in report.comments {
+        let severity = match comment.level.as_str() {
+            "error" | "warning" => Severity::Error,
+            _ => Severity::Warn,
+        };
+        let source = std::fs::read_to_string(root.join(&comment.file)).unwrap_or_default();
+        let edits = comment.fix.map_or_else(Vec::new, |fix| {
+            fix.replacements
+                .into_iter()
+                .map(|r| Fix {
+                    start: offset(&source, r.line, r.column),
+                    end: offset(&source, r.end_line, r.end_column),
+                    replacement: r.text,
+                })
+                .collect()
+        });
+        found.push(Found {
+            rule: format!("shellcheck/SC{}", comment.code),
+            severity,
+            path: comment.file,
+            line: comment.line,
+            column: comment.column,
+            end_line: comment.end_line,
+            end_column: comment.end_column,
+            message: comment.message,
+            fixes: edits,
+        });
     }
     Ok(found)
 }

@@ -1,8 +1,9 @@
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read, Write as _};
 use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -105,11 +106,84 @@ pub(crate) struct Limits {
 
 static LIMITS: OnceLock<crate::config::Limits> = OnceLock::new();
 
-static LIVE: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
+struct Running {
+    pid: Option<u32>,
+    tool: String,
+    filter: bool,
+    rss: u64,
+}
+
+static RUNNING: Mutex<BTreeMap<u64, Running>> = Mutex::new(BTreeMap::new());
+
+static PEAKS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
+
+static SLOTS: AtomicU64 = AtomicU64::new(0);
 
 const MIB: u64 = 1024 * 1024;
 
+const LEAST: u64 = 600 * MIB;
+
+const LEAST_JAVA: u64 = 2300 * MIB;
+
+#[cfg(unix)]
+const GRACE: Duration = Duration::from_secs(2);
+
+const ADMIT_EVERY: Duration = Duration::from_millis(20);
+
 const MEMORY_EVERY: Duration = Duration::from_millis(100);
+
+pub(crate) fn run_unless(
+    command: &mut Command,
+    cancelled: &AtomicBool,
+) -> std::io::Result<Option<Finished>> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let stdout = drain(child.stdout.take());
+    let stderr = drain(child.stderr.take());
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break Some(status);
+        }
+        if cancelled.load(Ordering::Acquire) {
+            end(&mut child)?;
+            break None;
+        }
+        thread::sleep(Duration::from_millis(5));
+    };
+    let stdout = stdout.join().unwrap_or_default();
+    let stderr = stderr.join().unwrap_or_default();
+    Ok(status.map(|status| Finished {
+        status,
+        stdout,
+        stderr,
+    }))
+}
+
+fn end(child: &mut Child) -> std::io::Result<()> {
+    #[cfg(unix)]
+    if let Ok(pid) = i32::try_from(child.id()) {
+        _ = nix::sys::signal::kill(
+            nix::unistd::Pid::from_raw(pid),
+            nix::sys::signal::Signal::SIGTERM,
+        );
+        let asked = Instant::now();
+        while asked.elapsed() < GRACE {
+            if child.try_wait()?.is_some() {
+                return Ok(());
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+    kill_tree(child);
+    _ = child.wait()?;
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+const SCAN_SHARE: u32 = 20;
 
 pub(crate) fn configure(limits: crate::config::Limits) {
     _ = LIMITS.set(limits);
@@ -174,10 +248,37 @@ pub(crate) fn output(
     let tool = std::path::Path::new(command.get_program())
         .file_stem()
         .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
-    let mut child = crate::tools::managed::spawn(command)?;
-    let id = child.id();
-    if let Ok(mut live) = LIVE.lock() {
-        _ = live.insert(id);
+    let mut needed = 0;
+    loop {
+        let slot = admit(&tool, stdin.is_some(), needed);
+        match attempt(command, stdin, limits, slot, &tool)? {
+            Ok(output) => return Ok(output),
+            Err(End::Crowded(rss)) => needed = needed.max(rss),
+            Err(End::Stopped(reason)) => return Err(Stopped { tool, reason }.into()),
+        }
+    }
+}
+
+fn attempt(
+    command: &mut Command,
+    stdin: Option<&str>,
+    limits: Limits,
+    slot: u64,
+    tool: &str,
+) -> std::io::Result<Result<Output, End>> {
+    let mut child = match crate::tools::managed::spawn(command) {
+        Ok(child) => child,
+        Err(error) => {
+            release(slot);
+            return Err(error);
+        }
+    };
+    if let Some(running) = RUNNING
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get_mut(&slot)
+    {
+        running.pid = Some(child.id());
     }
     let writer = stdin.zip(child.stdin.take()).map(|(text, mut pipe)| {
         let text = text.to_owned();
@@ -185,59 +286,289 @@ pub(crate) fn output(
     });
     let stdout = drain(child.stdout.take());
     let stderr = drain(child.stderr.take());
-    let waited = supervise(&mut child, limits);
+    let waited = supervise(&mut child, limits, slot, tool);
     if !matches!(waited, Ok(Ok(_))) {
         kill_tree(&mut child);
         drop(child.wait());
     }
-    if let Ok(mut live) = LIVE.lock() {
-        _ = live.remove(&id);
-    }
+    release(slot);
     if let Some(writer) = writer {
         drop(writer.join());
     }
     let stdout = stdout.join().unwrap_or_default();
     let stderr = stderr.join().unwrap_or_default();
-    match waited? {
-        Ok(status) => Ok(Output {
-            status,
-            stdout,
-            stderr,
-        }),
-        Err(reason) => Err(Stopped { tool, reason }.into()),
-    }
+    Ok(waited?.map(|status| Output {
+        status,
+        stdout,
+        stderr,
+    }))
 }
 
-fn supervise(child: &mut Child, limits: Limits) -> std::io::Result<Result<ExitStatus, Reason>> {
+enum End {
+    Stopped(Reason),
+    Crowded(u64),
+}
+
+fn supervise(
+    child: &mut Child,
+    limits: Limits,
+    slot: u64,
+    tool: &str,
+) -> std::io::Result<Result<ExitStatus, End>> {
     let started = Instant::now();
-    let mut system = limits.memory.map(|_| sysinfo::System::new());
-    let pid = sysinfo::Pid::from_u32(child.id());
+    let watched = limits.memory.is_some() || budget().is_some();
     let mut measured = started;
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok(Ok(status));
         }
         if let Some(limit) = limits.time.filter(|limit| started.elapsed() >= *limit) {
-            return Ok(Err(Reason::Time(limit)));
+            return Ok(Err(End::Stopped(Reason::Time(limit))));
         }
-        if let (Some(limit), Some(system)) = (limits.memory, system.as_mut())
-            && measured.elapsed() >= MEMORY_EVERY
-        {
+        if watched && measured.elapsed() >= MEMORY_EVERY {
             measured = Instant::now();
-            _ = system.refresh_processes_specifics(
-                sysinfo::ProcessesToUpdate::Some(&[pid]),
-                true,
-                sysinfo::ProcessRefreshKind::nothing().with_memory(),
-            );
-            if system
-                .process(pid)
-                .is_some_and(|process| process.memory() > limit.saturating_mul(MIB))
+            let rss = group_memory(child.id());
+            record(slot, tool, rss);
+            if let Some(limit) = limits
+                .memory
+                .filter(|limit| rss > limit.saturating_mul(MIB))
             {
-                return Ok(Err(Reason::Memory(limit)));
+                return Ok(Err(End::Stopped(Reason::Memory(limit))));
+            }
+            if gives_way(slot) {
+                return Ok(Err(End::Crowded(rss)));
             }
         }
         thread::sleep(Duration::from_millis(10));
     }
+}
+
+fn memory_only() -> sysinfo::ProcessRefreshKind {
+    sysinfo::ProcessRefreshKind::nothing()
+        .without_tasks()
+        .with_memory()
+}
+
+#[cfg(target_os = "linux")]
+fn process_ids() -> Vec<u32> {
+    std::fs::read_dir("/proc").map_or_else(
+        |_| Vec::new(),
+        |entries| {
+            entries
+                .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())
+                .collect()
+        },
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn group_memory(leader: u32) -> u64 {
+    static LISTED: Mutex<Option<(Instant, Vec<u32>)>> = Mutex::new(None);
+    let mut listed = LISTED.lock().unwrap_or_else(PoisonError::into_inner);
+    let fresh = listed
+        .take()
+        .filter(|(listed_at, _)| listed_at.elapsed() < MEMORY_EVERY)
+        .unwrap_or_else(|| (Instant::now(), process_ids()));
+    let members: Vec<sysinfo::Pid> = fresh
+        .1
+        .iter()
+        .filter(|pid| in_group(**pid, leader))
+        .map(|pid| sysinfo::Pid::from_u32(*pid))
+        .collect();
+    *listed = Some(fresh);
+    drop(listed);
+    let mut system = sysinfo::System::new();
+    _ = system.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::Some(&members),
+        true,
+        memory_only(),
+    );
+    members
+        .iter()
+        .filter_map(|pid| system.process(*pid))
+        .map(sysinfo::Process::memory)
+        .fold(0, u64::saturating_add)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn group_memory(leader: u32) -> u64 {
+    struct Sample {
+        system: sysinfo::System,
+        stale_at: Instant,
+    }
+    static SAMPLE: Mutex<Option<Sample>> = Mutex::new(None);
+    let mut slot = SAMPLE.lock().unwrap_or_else(PoisonError::into_inner);
+    let sample = slot.get_or_insert_with(|| Sample {
+        system: sysinfo::System::new(),
+        stale_at: Instant::now(),
+    });
+    let started = Instant::now();
+    if started >= sample.stale_at {
+        _ = sample.system.refresh_processes_specifics(
+            sysinfo::ProcessesToUpdate::All,
+            true,
+            memory_only(),
+        );
+        let spent = started.elapsed();
+        sample.stale_at = started + MEMORY_EVERY.max(spent.saturating_mul(SCAN_SHARE));
+    }
+    let total = group_total(&sample.system, leader);
+    drop(slot);
+    total
+}
+
+#[cfg(unix)]
+fn in_group(pid: u32, leader: u32) -> bool {
+    let (Ok(pid), Ok(leader)) = (i32::try_from(pid), i32::try_from(leader)) else {
+        return false;
+    };
+    nix::unistd::getpgid(Some(nix::unistd::Pid::from_raw(pid)))
+        == Ok(nix::unistd::Pid::from_raw(leader))
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
+    system
+        .processes()
+        .iter()
+        .filter(|(pid, _)| in_group(pid.as_u32(), leader))
+        .map(|(_, process)| process.memory())
+        .fold(0, u64::saturating_add)
+}
+
+#[cfg(windows)]
+fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
+    let mut family = std::collections::BTreeSet::from([sysinfo::Pid::from_u32(leader)]);
+    loop {
+        let known = family.len();
+        let children: Vec<sysinfo::Pid> = system
+            .processes()
+            .iter()
+            .filter(|(_, process)| process.parent().is_some_and(|pid| family.contains(&pid)))
+            .map(|(pid, _)| *pid)
+            .collect();
+        family.extend(children);
+        if family.len() == known {
+            break;
+        }
+    }
+    family
+        .iter()
+        .filter_map(|pid| system.process(*pid))
+        .map(sysinfo::Process::memory)
+        .fold(0, u64::saturating_add)
+}
+
+fn budget() -> Option<u64> {
+    static BUDGET: OnceLock<Option<u64>> = OnceLock::new();
+    *BUDGET.get_or_init(
+        || match LIMITS.get().and_then(|limits| limits.total_memory) {
+            Some(0) => None,
+            Some(mib) => Some(mib.saturating_mul(MIB)),
+            None => {
+                let mut system = sysinfo::System::new();
+                system.refresh_memory();
+                Some(system.total_memory().div_euclid(2)).filter(|half| *half > 0)
+            }
+        },
+    )
+}
+
+fn gives_way(slot: u64) -> bool {
+    let running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
+    let used = running
+        .values()
+        .map(|running| running.rss)
+        .fold(0_u64, u64::saturating_add);
+    let newest = running.iter().rfind(|(_, running)| running.filter);
+    running.len() > 1
+        && newest.is_some_and(|(newest, _)| *newest == slot)
+        && budget().is_some_and(|budget| used > budget)
+}
+
+fn admit(tool: &str, filter: bool, needed: u64) -> u64 {
+    let slot = SLOTS.fetch_add(1, Ordering::Relaxed);
+    while !try_admit(slot, tool, filter, needed) {
+        thread::sleep(ADMIT_EVERY);
+    }
+    slot
+}
+
+fn try_admit(slot: u64, tool: &str, filter: bool, needed: u64) -> bool {
+    let mut running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
+    let fitting = {
+        let peaks = PEAKS.lock().unwrap_or_else(PoisonError::into_inner);
+        let live: Vec<(&str, u64)> = running
+            .values()
+            .map(|running| (running.tool.as_str(), running.rss))
+            .collect();
+        fits(&live, &peaks, tool, needed, budget())
+    };
+    if fitting {
+        drop(running.insert(
+            slot,
+            Running {
+                pid: None,
+                tool: tool.to_owned(),
+                filter,
+                rss: 0,
+            },
+        ));
+    }
+    drop(running);
+    fitting
+}
+
+fn fits(
+    live: &[(&str, u64)],
+    peaks: &BTreeMap<String, u64>,
+    tool: &str,
+    needed: u64,
+    budget: Option<u64>,
+) -> bool {
+    let Some(budget) = budget else {
+        return true;
+    };
+    if live.is_empty() {
+        return true;
+    }
+    let estimate = |tool: &str| {
+        let least = if tool == "java" { LEAST_JAVA } else { LEAST };
+        peaks.get(tool).copied().unwrap_or(0).max(least)
+    };
+    let reserved = live
+        .iter()
+        .map(|(tool, rss)| (*rss).max(estimate(tool)))
+        .fold(0_u64, u64::saturating_add);
+    reserved.saturating_add(estimate(tool).max(needed)) <= budget
+}
+
+fn record(slot: u64, tool: &str, rss: u64) {
+    if let Some(running) = RUNNING
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get_mut(&slot)
+    {
+        running.rss = rss;
+        if running.filter {
+            return;
+        }
+    }
+    _ = PEAKS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(tool.to_owned())
+        .and_modify(|peak| *peak = (*peak).max(rss))
+        .or_insert(rss);
+}
+
+fn release(slot: u64) {
+    drop(
+        RUNNING
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&slot),
+    );
 }
 
 fn kill_tree(child: &mut Child) {
@@ -264,8 +595,11 @@ fn kill_group(id: u32) {
     }
 }
 
+#[cfg(not(unix))]
+pub(crate) const fn watch_signals() {}
+
 #[cfg(unix)]
-fn watch_signals() {
+pub(crate) fn watch_signals() {
     static WATCHING: std::sync::Once = std::sync::Once::new();
     WATCHING.call_once(|| {
         use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
@@ -277,12 +611,98 @@ fn watch_signals() {
                 .name("rasp-signals".to_owned())
                 .spawn(move || {
                     if let Some(signal) = signals.forever().next() {
-                        if let Ok(live) = LIVE.lock() {
-                            live.iter().copied().for_each(kill_group);
+                        if let Ok(running) = RUNNING.lock() {
+                            running
+                                .values()
+                                .filter_map(|running| running.pid)
+                                .for_each(kill_group);
                         }
+                        let _written = rasp_write::wait_and_block();
                         drop(signal_hook::low_level::emulate_default_handler(signal));
                     }
                 }),
         );
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::{LEAST_JAVA, MIB, fits};
+
+    #[test]
+    fn a_child_starts_only_while_the_running_ones_and_it_fit_the_budget() {
+        let mut peaks = BTreeMap::new();
+        let budget = Some(2048 * MIB);
+        assert!(fits(&[], &peaks, "clang-tidy", 0, Some(MIB)));
+        assert!(fits(
+            &[("clang-tidy", 50 * MIB)],
+            &peaks,
+            "clang-tidy",
+            0,
+            budget
+        ));
+        assert!(fits(
+            &[("clang-tidy", 50 * MIB), ("clang-tidy", 50 * MIB)],
+            &peaks,
+            "clang-tidy",
+            0,
+            budget
+        ));
+        assert!(!fits(
+            &[
+                ("clang-tidy", 50 * MIB),
+                ("clang-tidy", 50 * MIB),
+                ("clang-tidy", 50 * MIB)
+            ],
+            &peaks,
+            "clang-tidy",
+            0,
+            budget
+        ));
+        assert!(!fits(
+            &[("clang-tidy", 1200 * MIB), ("clang-tidy", 300 * MIB)],
+            &peaks,
+            "clang-tidy",
+            0,
+            budget
+        ));
+        _ = peaks.insert("clang-tidy".to_owned(), 1500 * MIB);
+        assert!(!fits(
+            &[("clang-tidy", 100 * MIB)],
+            &peaks,
+            "clang-tidy",
+            0,
+            budget
+        ));
+        assert!(fits(&[("shfmt", 10 * MIB)], &peaks, "shfmt", 0, budget));
+        assert!(fits(
+            &[("clang-tidy", 4096 * MIB), ("clang-tidy", 4096 * MIB)],
+            &peaks,
+            "clang-tidy",
+            0,
+            None
+        ));
+    }
+
+    #[test]
+    fn a_child_that_gave_way_waits_for_the_memory_it_had_reached() {
+        let peaks = BTreeMap::new();
+        let budget = Some(4096 * MIB);
+        let live = [("clang-format", 2048 * MIB)];
+        assert!(fits(&live, &peaks, "clang-format", 0, budget));
+        assert!(!fits(&live, &peaks, "clang-format", 2100 * MIB, budget));
+        assert!(fits(&[], &peaks, "clang-format", 9000 * MIB, budget));
+    }
+
+    #[test]
+    fn java_processes_started_together_reserve_what_one_grows_to() {
+        let peaks = BTreeMap::from([("java".to_owned(), 40 * MIB)]);
+        let budget = Some(3 * LEAST_JAVA);
+        let running = [("java", 0), ("java", 40 * MIB), ("java", 0)];
+        assert!(fits(&running[..2], &peaks, "java", 0, budget));
+        assert!(!fits(&running, &peaks, "java", 0, budget));
+        assert!(fits(&[], &peaks, "java", 0, Some(MIB)));
+    }
 }

@@ -90,7 +90,8 @@ fn rasp_findings(root: &Path, java: &Path, prefix: &str) -> BTreeSet<Key> {
 
 fn relative(root: &Path, path: &str) -> String {
     let path = root.join(path);
-    path.strip_prefix(root)
+    dunce::simplified(&path)
+        .strip_prefix(dunce::simplified(root))
         .unwrap_or(&path)
         .to_string_lossy()
         .replace('\\', "/")
@@ -127,6 +128,59 @@ fn lint_matches_checkstyle() {
         })
         .collect();
     assert!(want.len() >= 5, "{want:?}");
+    assert_eq!(rasp_findings(&root, &java, "checkstyle/"), want);
+}
+
+#[test]
+fn lint_over_many_chunks_matches_one_checkstyle_run() {
+    let (Some(java), Some(jar)) = (parity("RASP_PARITY_JAVA"), parity("RASP_PARITY_CHECKSTYLE"))
+    else {
+        return;
+    };
+    let (_dir, root) = project(None);
+    let names: Vec<String> = (0..600)
+        .map(|n| format!("src/main/java/demo/many/Item{n}.java"))
+        .collect();
+    std::fs::create_dir_all(root.join("src/main/java/demo/many")).unwrap();
+    for (n, name) in names.iter().enumerate() {
+        std::fs::write(
+            root.join(name),
+            format!(
+                "package demo.many;\nimport java.util.List;\npublic class Item{n} {{\n  int Value{n};\n  void set(int v){{ if(v==1){{}} Value{n}=v; }}\n}}\n"
+            ),
+        )
+        .unwrap();
+    }
+    let output = Command::new(&java)
+        .arg("-jar")
+        .arg(&jar)
+        .args(["-c", "/google_checks.xml"])
+        .args(FILES.iter().map(|(rel, _)| *rel))
+        .args(&names)
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    let pattern =
+        regex::Regex::new(r"^\[(?:WARN|ERROR|INFO)\] (.+?):(\d+):(?:(\d+):)? .* \[(\w+)\]$")
+            .unwrap();
+    let want: BTreeSet<Key> = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| pattern.captures(line))
+        .map(|caps| {
+            (
+                relative(&root, &caps[1]),
+                caps[2].parse().unwrap(),
+                caps.get(3).map_or(1, |m| m.as_str().parse().unwrap()),
+                format!("checkstyle/{}", &caps[4]),
+            )
+        })
+        .collect();
+    let files: BTreeSet<&str> = want.iter().map(|key| key.0.as_str()).collect();
+    assert_eq!(
+        files.len(),
+        names.len() + FILES.len(),
+        "every file has findings"
+    );
     assert_eq!(rasp_findings(&root, &java, "checkstyle/"), want);
 }
 
@@ -210,4 +264,26 @@ fn jvm_format_matches_the_native_build() {
         assert_ne!(got, *original, "{rel} was reformatted");
         assert_eq!(got, String::from_utf8(expected.stdout).unwrap(), "{rel}");
     }
+}
+
+#[test]
+fn pmd_reads_a_path_with_a_comma() {
+    let Some(java) = parity("RASP_PARITY_JAVA") else {
+        return;
+    };
+    let (_dir, root) = project(Some("[lint.java]\nengine = \"pmd\"\n"));
+    let named = "src/main/java/demo/a,b/Box.java";
+    std::fs::create_dir_all(root.join("src/main/java/demo/a,b")).unwrap();
+    std::fs::write(root.join(named), FILES[1].1).unwrap();
+    let found = rasp_findings(&root, &java, "pmd/");
+    let at = |path: &str| -> BTreeSet<(u64, u64, String)> {
+        found
+            .iter()
+            .filter(|key| key.0 == path)
+            .map(|key| (key.1, key.2, key.3.clone()))
+            .collect()
+    };
+    let want = at("src/main/java/demo/Box.java");
+    assert!(!want.is_empty(), "PMD reports the plain path");
+    assert_eq!(at(named), want);
 }
