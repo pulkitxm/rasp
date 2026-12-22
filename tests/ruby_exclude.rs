@@ -65,3 +65,54 @@ fn ruby_files_excluded_in_rubocop_yml_stay_as_written() {
         assert_eq!(read("gen/deep/a.rb"), source, "{args:?}");
     }
 }
+
+#[test]
+fn an_exclude_of_a_shared_config_counts_from_the_folder_of_the_project() {
+    let Some(rubocop) = official("RASP_PARITY_RUBOCOP", "rubocop") else {
+        return;
+    };
+    let env: &[(&str, &Path)] = &[("RASP_RUBOCOP", &rubocop)];
+    let source = "x  =  1\nputs  x\n";
+    let config = "inherit_from: config/shared.yml\n";
+    let shared = "AllCops:\n  Exclude:\n    - db/*schema.rb\n";
+    let files = [
+        (".rubocop.yml", config),
+        ("Gemfile", ""),
+        ("config/shared.yml", shared),
+        ("db/schema.rb", source),
+        ("lib/a.rb", source),
+        ("lib/.rubocop.yml", "inherit_from: ../.rubocop.yml\n"),
+        ("api/.rubocop.yml", config),
+        ("api/Gemfile", ""),
+        ("api/config/shared.yml", shared),
+        ("api/db/schema.rb", source),
+        ("api/lib/a.rb", source),
+    ];
+    for args in [["fmt", "."].as_slice(), &["lint", "--fix", "."]] {
+        let (_dir, root) = project(&files);
+        drop(rasp(&root, args, env));
+        let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+        for rel in ["db/schema.rb", "api/db/schema.rb"] {
+            assert_eq!(read(rel), source, "{args:?} {rel}");
+        }
+        for rel in ["lib/a.rb", "api/lib/a.rb"] {
+            assert_eq!(read(rel), "x = 1\nputs x\n", "{args:?} {rel}");
+        }
+    }
+    let (_dir, root) = project(&files);
+    let output = rasp(&root, &["lint", "--output-format", "json", "."], env);
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let paths: std::collections::BTreeSet<&str> = report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|found| found["rule"].as_str().unwrap().starts_with("rubocop/"))
+        .map(|found| found["path"].as_str().unwrap())
+        .collect();
+    let expected = ["Gemfile", "api/Gemfile", "api/lib/a.rb", "lib/a.rb"];
+    assert!(
+        paths.iter().all(|path| expected.contains(path)),
+        "{paths:?}"
+    );
+    assert!(paths.contains("api/lib/a.rb"), "{paths:?}");
+}

@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
@@ -60,16 +61,56 @@ fn run(
         .with_context(|| format!("cannot run {}", rubocop.display()))
 }
 
+const CONFIGS: [&str; 3] = [
+    ".rubocop.yml",
+    ".config/.rubocop.yml",
+    ".config/rubocop/config.yml",
+];
+
+const GEMFILES: [&str; 2] = ["Gemfile", "gems.rb"];
+
+fn has(dir: &Path, names: &[&str]) -> bool {
+    names.iter().any(|name| dir.join(name).is_file())
+}
+
+fn project(path: &Path) -> Option<&Path> {
+    let dirs = || path.ancestors().skip(1);
+    dirs()
+        .find(|dir| has(dir, &CONFIGS) && has(dir, &GEMFILES))
+        .or_else(|| dirs().find(|dir| has(dir, &CONFIGS)))
+        .or_else(|| dirs().filter(|dir| has(dir, &GEMFILES)).last())
+}
+
+fn chunks<'a>(root: &'a Path, files: &'a [PathBuf]) -> Vec<(&'a Path, Vec<&'a PathBuf>)> {
+    let mut projects: BTreeMap<&Path, Vec<&PathBuf>> = BTreeMap::new();
+    for file in files {
+        projects
+            .entry(project(file).unwrap_or(root))
+            .or_default()
+            .push(file);
+    }
+    projects
+        .into_iter()
+        .flat_map(|(dir, files)| {
+            files
+                .chunks(256)
+                .map(|chunk| (dir, chunk.to_vec()))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let name = path.file_name().unwrap_or(path.as_os_str());
+    let dir = project(path)
+        .or_else(|| path.parent())
+        .unwrap_or_else(|| Path::new("."));
     let args = [
         "--fix-layout".to_owned(),
         "--force-exclusion".to_owned(),
         "--stderr".to_owned(),
         "--format=quiet".to_owned(),
         "--stdin".to_owned(),
-        Path::new(".").join(name).display().to_string(),
+        format!("./{}", crate::engine::relative(dir, path)),
     ];
     let output = run_correction(&args, Some(text), dir, crate::child::Limits::per_file(1))?;
     if output.status.code().is_none_or(|code| code > 1) {
@@ -148,17 +189,17 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
         return Ok(0);
     }
     let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
-    for chunk in files.chunks(256) {
+    for (dir, chunk) in chunks(root, files) {
         let mut args = vec![
             "--autocorrect".to_owned(),
             "--force-exclusion".to_owned(),
             "--format=quiet".to_owned(),
         ];
-        args.extend(chunk.iter().map(|p| crate::engine::relative(root, p)));
+        args.extend(chunk.iter().map(|p| crate::engine::relative(dir, p)));
         let output = run_correction(
             &args,
             None,
-            root,
+            dir,
             crate::child::Limits::per_file(chunk.len()),
         )?;
         if output.status.code().is_none_or(|code| code > 1) {
@@ -182,20 +223,20 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
         return Ok(Vec::new());
     }
     let mut found = Vec::new();
-    for chunk in files.chunks(256) {
+    for (dir, chunk) in chunks(root, files) {
         let mut args = vec!["--format=json".to_owned(), "--force-exclusion".to_owned()];
-        args.extend(chunk.iter().map(|p| crate::engine::relative(root, p)));
+        args.extend(chunk.iter().map(|p| crate::engine::relative(dir, p)));
         let output = run(
             &args,
             None,
-            root,
+            dir,
             crate::child::Limits::per_file(chunk.len()),
         )?;
         let Ok(report) = serde_json::from_slice::<Report>(&output.stdout) else {
             bail!("rubocop failed: {}", super::reason(&output));
         };
         for file in report.files {
-            let path = crate::engine::relative(root, &root.join(&file.path));
+            let path = crate::engine::relative(root, &dir.join(&file.path));
             for offense in file.offenses {
                 found.push(Found {
                     rule: format!("rubocop/{}", offense.cop_name),
