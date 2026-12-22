@@ -6,6 +6,7 @@ use crate::kind::Kind;
 use crate::rewriter::Ranged;
 use crate::source::{Range, RubyStr, Source, is_space};
 use crate::tokens::Token;
+use crate::variables::Variables;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Comment<'a> {
@@ -127,6 +128,7 @@ pub struct SourceFile<'a> {
     code_lines: OnceCell<Vec<bool>>,
     associated: OnceCell<HashMap<u32, Vec<usize>>>,
     lexed: OnceCell<Vec<Token>>,
+    variables: OnceCell<Variables<'a>>,
 }
 
 crate::regexes! {
@@ -172,6 +174,7 @@ impl<'a> SourceFile<'a> {
             code_lines: OnceCell::new(),
             associated: OnceCell::new(),
             lexed: OnceCell::new(),
+            variables: OnceCell::new(),
         }
     }
 
@@ -247,6 +250,10 @@ impl<'a> SourceFile<'a> {
         let first = self.first_token_index(range);
         let last = (self.last_token_index(range) + 1).min(self.tokens.len());
         self.tokens.get(first..last).unwrap_or_default()
+    }
+
+    pub fn variables(&self) -> &Variables<'a> {
+        self.variables.get_or_init(|| Variables::new(self.root))
     }
 
     #[must_use]

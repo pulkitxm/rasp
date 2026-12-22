@@ -1,6 +1,14 @@
+mod bundler;
+mod gemspec;
 mod layout;
+mod lint;
+mod metrics;
+mod migration;
 mod names;
+mod naming;
+mod security;
 mod shared;
+mod style;
 
 use crate::cop::CopDef;
 use crate::directive::Registry;
@@ -15,7 +23,21 @@ impl Registry for AllCops {
 }
 
 pub fn ported() -> impl Iterator<Item = &'static CopDef> {
-    layout::COPS.iter().copied().filter(|cop| cop.ported)
+    [
+        bundler::COPS,
+        gemspec::COPS,
+        layout::COPS,
+        lint::COPS,
+        metrics::COPS,
+        migration::COPS,
+        naming::COPS,
+        security::COPS,
+        style::COPS,
+    ]
+    .into_iter()
+    .flatten()
+    .copied()
+    .filter(|cop| cop.ported)
 }
 
 #[must_use]
