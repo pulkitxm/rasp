@@ -2,6 +2,12 @@
 
 Date: 2026-12-22
 
+| Part                     | State                                                            |
+| ------------------------ | ---------------------------------------------------------------- |
+| google-java-format       | done, used by `rasp fmt`, the download of the jar is gone        |
+| checkstyle default rules | in work, `rasp lint` still runs the official tool                |
+| PMD quickstart rules     | started, `rasp lint` still runs the official tool                |
+
 The formatter is a port of google-java-format 2.0.0. The judge is the official
 `google-java-format-2.0.0-all-deps.jar` on OpenJDK 25.0.5.
 
@@ -130,4 +136,6 @@ starts from 108,519,696 bytes: 566,848 bytes more.
 ## Next
 
 1. The other default rules of checkstyle, then the full corpus.
-2. The default rules of PMD.
+2. The default rules of PMD: 122 rules, about half of them need the types of expressions. PMD
+   resolves classes from the JDK and from its own libraries, so rasp needs a table of their public
+   signatures: 6,290 classes, about 450 KB compressed.
