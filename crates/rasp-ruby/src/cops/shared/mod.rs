@@ -11,6 +11,7 @@ pub mod empty_lines_around_body;
 pub mod empty_parameter;
 pub mod end_alignment;
 pub mod endless_method;
+pub mod endless_method_body_help;
 pub mod first_element_line_break;
 pub mod flow;
 pub mod for_to_each;
