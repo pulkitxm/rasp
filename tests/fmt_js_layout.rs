@@ -230,3 +230,8 @@ fn blank_lines_in_member_chains_match_prettier() {
 fn an_awaited_callee_of_new_stays_next_to_its_parentheses() {
     matches_prettier("new-awaited-callee.ts");
 }
+
+#[test]
+fn cast_callees_of_new_break_inside_their_parentheses() {
+    matches_prettier("new-cast-callee.ts");
+}
