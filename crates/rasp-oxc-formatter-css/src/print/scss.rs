@@ -395,8 +395,7 @@ pub(super) fn write_broken_tail(
 ) {
     let trailing = f.options().allow_trailing_comma();
     let tail = f.context().comments().take_before(r_paren);
-    let before_comma =
-        tail.partition_point(|c| c.span.end <= source_comma.unwrap_or(r_paren));
+    let before_comma = tail.partition_point(|c| c.span.end <= source_comma.unwrap_or(r_paren));
     let trails_item = outermost && tail.len() == before_comma + 1;
     let attached = &tail[..if trails_item { tail.len() } else { before_comma }];
     let blocks = attached.iter().take_while(|c| !c.inline).count();
@@ -629,11 +628,7 @@ fn write_sass_parameters<'a>(parameters: &SassParameters<'a>, f: &mut CssFormatt
             write!(f, "...");
         }
         let after_content = !parameters.params.is_empty() || parameters.arbitrary_param.is_some();
-        value::flush_paren_tail_comments(
-            r_paren,
-            after_content,
-            f,
-        );
+        value::flush_paren_tail_comments(r_paren, after_content, f);
     });
     write!(
         f,
@@ -692,11 +687,7 @@ pub(super) fn write_sass_include<'a>(include: &SassInclude<'a>, f: &mut CssForma
                 write_top_level_list_element(arg, arg_ctx, f);
             }
             let after_content = !args.is_empty();
-            value::flush_paren_tail_comments(
-                r_paren,
-                after_content,
-                f,
-            );
+            value::flush_paren_tail_comments(r_paren, after_content, f);
         });
         write!(
             f,

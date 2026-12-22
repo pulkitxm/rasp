@@ -185,7 +185,15 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
             }
         } else {
             write!(f, space());
-            write_at_rule_prelude(prelude, f);
+            match prelude {
+                AtRulePrelude::Unknown(unknown)
+                    if name_raw == "extend"
+                        && let UnknownAtRulePrelude::TokenSeq(seq) = &**unknown =>
+                {
+                    write_selector_tokens(seq.tokens, f);
+                }
+                _ => write_at_rule_prelude(prelude, f),
+            }
         }
     }
 
@@ -519,6 +527,39 @@ fn write_at_rule_prelude<'a>(prelude: &AtRulePrelude<'a>, f: &mut CssFormatter<'
         // Sass/Less and not-yet-ported preludes: verbatim
         _ => value::write_verbatim(to_span(prelude.span()), f),
     }
+}
+
+/// A selector list that arrives as tokens (`@extend` outside SCSS):
+/// a gap is a descendant combinator, so only commas and the other combinators get spaces.
+fn write_selector_tokens<'a>(tokens: &[TokenWithSpan<'a>], f: &mut CssFormatter<'_, 'a>) {
+    let source = f.context().source_text();
+    let is_combinator = |token: &Token<'_>| {
+        matches!(token, Token::GreaterThan(_) | Token::Plus(_) | Token::Tilde(_))
+    };
+    let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+        let mut in_brackets = false;
+        for (i, tok) in tokens.iter().enumerate() {
+            let prev = i.checked_sub(1).map(|prev| &tokens[prev]);
+            in_brackets &= !matches!(tok.token, Token::RBracket(_));
+            if let Some(prev) = prev {
+                if matches!(prev.token, Token::Comma(_)) {
+                    write!(f, soft_line_break_or_space());
+                } else if !matches!(prev.token, Token::LParen(_) | Token::LBracket(_))
+                    && !matches!(tok.token, Token::Comma(_) | Token::RParen(_) | Token::RBracket(_))
+                    && (!is_glued(prev.span, tok.span)
+                        || !in_brackets
+                            && (is_combinator(&prev.token) || is_combinator(&tok.token)))
+                {
+                    write!(f, space());
+                }
+            }
+            in_brackets |= matches!(tok.token, Token::LBracket(_));
+            if !matches!(tok.token, Token::Comma(_)) || i + 1 < tokens.len() {
+                write!(f, text(source.text_for(&to_span(tok.span))));
+            }
+        }
+    });
+    write!(f, group(&indent(&body)));
 }
 
 /// One `@import` path with the start of its trailing comma (see [`value::write_group_comma`]'s pairing).
@@ -938,11 +979,7 @@ fn write_token_run<'a>(
             let close_start = run[k - 1].span.start;
             if inner.is_empty() {
                 write!(f, text(open));
-                value::flush_paren_tail_comments(
-                    close_start,
-                    /* after_content */ false,
-                    f,
-                );
+                value::flush_paren_tail_comments(close_start, /* after_content */ false, f);
                 write!(f, text(close));
             } else {
                 let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
@@ -1026,6 +1063,7 @@ fn write_token_pair_space<'a>(
         (Token::Dot(_), _) => false,
         (_, Token::Equal(_)) | (Token::Equal(_), _) => gap,
         (_, Token::LParen(_)) if j == 1 && hug_lparen => false,
+        (Token::Colon(_), _) if j == 1 => gap,
         (Token::Colon(_) | Token::Comma(_), _) => true,
         (Token::Ident(_), Token::Asterisk(_))
             if !gap && source.text_for(&to_span(prev.span)).ends_with('-') =>

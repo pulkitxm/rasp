@@ -101,6 +101,21 @@ fn urls_in_unknown_less_at_rules_are_no_comments() {
 }
 
 #[test]
+fn a_long_url_takes_no_longer_per_byte() {
+    let seconds = |slashes: usize| {
+        let source = format!("a {{\n  b: url(data:x,{});\n}}\n", "//".repeat(slashes));
+        let started = std::time::Instant::now();
+        let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
+        let output = format_stdin(&rasp, &["fmt"], "input.css", &source);
+        assert_eq!(output.stdout, source.as_bytes());
+        started.elapsed().as_secs_f64()
+    };
+    let short = seconds(50_000).max(0.2);
+    let long = seconds(500_000);
+    assert!(long < short * 30.0, "{short} s, then {long} s");
+}
+
+#[test]
 fn an_interpolated_url_in_an_unknown_at_rule_stays_whole() {
     let source = "@a URL(http://example.org/#{$b});\n";
     let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));

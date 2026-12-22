@@ -33,6 +33,20 @@ a {
 const GLUED: &str =
     "@mainColor:red;\n@AltColor : blue;\na {\n  color: @mainColor;\n  background: @AltColor;\n}\n";
 
+const COLONS: &str = "@Nest :hover {}
+@Custom-Selector :--h h1;
+@Extend :hover;
+";
+
+const NAMES_AT_THE_END: &[&str] = &[
+    "@foo",
+    "@tailwind",
+    "@content",
+    "@layer",
+    "@Foo",
+    "a{b:c}@d",
+];
+
 fn prettier() -> PathBuf {
     if let Some(path) = std::env::var_os("RASP_PARITY_PRETTIER") {
         return PathBuf::from(path);
@@ -104,6 +118,19 @@ fn assert_matches_prettier(name: &str, text: &str) {
 #[test]
 fn a_variable_of_another_language_in_a_css_file_keeps_its_name() {
     assert_matches_prettier("input.css", SOURCE);
+}
+
+#[test]
+fn a_selector_after_the_name_makes_no_variable() {
+    assert_matches_prettier("input.css", COLONS);
+}
+
+#[test]
+fn a_file_may_end_after_an_at_rule_name() {
+    for source in NAMES_AT_THE_END {
+        assert_matches_prettier("input.css", source);
+    }
+    assert_matches_prettier("input.md", "```css\n@tailwind\n```\n");
 }
 
 #[test]

@@ -515,7 +515,10 @@ fn is_glued_hash_head(
 ) -> bool {
     matches!(values[i], ComponentValue::HexColor(_))
         && i + 1 < values.len()
-        && matches!(separator_between(values, i + 1, ctx, source), Separator::Word | Separator::Tight)
+        && matches!(
+            separator_between(values, i + 1, ctx, source),
+            Separator::Word | Separator::Tight
+        )
 }
 
 fn is_number_ish(value: &ComponentValue<'_>) -> bool {
@@ -755,14 +758,9 @@ fn is_followed_by_list_item(position: u32, source: SourceText<'_>) -> bool {
 /// as ` /* c */` / ` // c`, stopping after a `//` (it ends the line).
 /// Unlike [`flush_same_line_comments`] a comment further along the line, past other tokens, stays pending.
 pub(super) fn flush_glued_comments(prev_end: u32, upper_bound: u32, f: &mut CssFormatter<'_, '_>) {
-    flush_trailing_comments_while(
-        prev_end,
-        upper_bound,
-        f,
-        |prev_end, comment, source| {
-            source.all_bytes_match(prev_end, comment.span.start, |b| matches!(b, b' ' | b'\t'))
-        },
-    );
+    flush_trailing_comments_while(prev_end, upper_bound, f, |prev_end, comment, source| {
+        source.all_bytes_match(prev_end, comment.span.start, |b| matches!(b, b' ' | b'\t'))
+    });
 }
 
 /// A word with the comments around it: own-line ones before it lead it (`flush_value_comments`),
@@ -993,11 +991,7 @@ fn write_bracket_block<'a>(
         }
         let tail: &'a [comments::CssComment] = f.context().comments().take_before(r_bracket);
         // A trailing `//` ends its own line, so `]` stays out of it even with no group to expand here.
-        write_paren_tail_comments(
-            tail,
-            !bracket.value.is_empty(),
-            f,
-        );
+        write_paren_tail_comments(tail, !bracket.value.is_empty(), f);
     });
     if flat {
         write!(f, ["[", body, "]"]);
@@ -1068,12 +1062,9 @@ pub(super) fn flush_same_line_comments(
     upper_bound: u32,
     f: &mut CssFormatter<'_, '_>,
 ) {
-    flush_trailing_comments_while(
-        prev_end,
-        upper_bound,
-        f,
-        |_, c, source| !comment_is_own_line(c, source),
-    );
+    flush_trailing_comments_while(prev_end, upper_bound, f, |_, c, source| {
+        !comment_is_own_line(c, source)
+    });
 }
 
 /// Emits pending comments before `upper_bound` as ` /* c */` suffixes
@@ -1304,9 +1295,10 @@ fn write_led_comma_group<'a>(
             if i > 0 {
                 let prev_end = values[i - 1].span().end;
                 let start = values[i].span().start;
-                if pending.iter().any(|c| {
-                    c.inline && c.span.start >= prev_end && c.span.end <= start
-                }) {
+                if pending
+                    .iter()
+                    .any(|c| c.inline && c.span.start >= prev_end && c.span.end <= start)
+                {
                     sep = Separator::Hard;
                     after_line_comment = ctx.in_args || ctx.in_list;
                 }
@@ -1934,9 +1926,7 @@ pub(super) fn write_component_value<'a>(
                         }
                     }
                     if keep_trailing_comma {
-                        flush_paren_tail_comments(
-                            r_paren, /* after_content */ true, f,
-                        );
+                        flush_paren_tail_comments(r_paren, /* after_content */ true, f);
                     } else {
                         let comma = scss::list_comma_start(list, list.elements.len() - 1);
                         scss::write_broken_tail(comma, r_paren, /* outermost */ false, f);
@@ -1967,9 +1957,7 @@ pub(super) fn write_component_value<'a>(
                 } else {
                     write_list_element(&paren.expr, inner_ctx, f);
                 }
-                flush_paren_tail_comments(
-                    r_paren, /* after_content */ true, f,
-                );
+                flush_paren_tail_comments(r_paren, /* after_content */ true, f);
             });
             write!(
                 f,
@@ -2591,9 +2579,7 @@ pub(super) fn write_function<'a>(
         write!(f, "(");
         // The comments are the body, glued (`f(/* c */)`, as Prettier)
         let r_paren = func.span().end.saturating_sub(1);
-        flush_paren_tail_comments(
-            r_paren, /* after_content */ false, f,
-        );
+        flush_paren_tail_comments(r_paren, /* after_content */ false, f);
         write!(f, ")");
         return;
     }
@@ -2706,9 +2692,7 @@ pub(super) fn write_function<'a>(
         // with a `//` among them they take the paren-tail layout instead.
         let tail: &'a [comments::CssComment] = f.context().comments().take_before(r_paren);
         if tail.iter().any(|c| c.inline) {
-            write_paren_tail_comments(
-                tail, /* after_content */ true, f,
-            );
+            write_paren_tail_comments(tail, /* after_content */ true, f);
         } else if !tail.is_empty() {
             let inner = format_with(move |f: &mut CssFormatter<'_, 'a>| {
                 let mut filler = f.fill();

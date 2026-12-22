@@ -275,8 +275,9 @@ fn mask_urls<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
         }
         let address = source[open + 1..].trim_start();
         let start = source.len() - address.len();
-        let rest = address
-            .trim_start_matches(|c: char| !c.is_whitespace() && !matches!(c, '"' | '\'' | '(' | ')'));
+        let rest = address.trim_start_matches(|c: char| {
+            !c.is_whitespace() && !matches!(c, '"' | '\'' | '(' | ')')
+        });
         let end = source.len() - rest.len();
         if rest.trim_start().starts_with(')') {
             masked.push_str(&source[copied..start]);

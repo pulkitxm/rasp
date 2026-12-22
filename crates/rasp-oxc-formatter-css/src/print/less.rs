@@ -21,7 +21,10 @@ use crate::{
         CssFormatter, format_with, has_comments_between, is_glued,
         scss::{top_level_value_breaks_hard, write_top_level_list_element},
         selector,
-        statement::{end_with_semicolon, write_block, write_terminator_tail_comments, write_verbatim_prelude_rule},
+        statement::{
+            end_with_semicolon, write_block, write_terminator_tail_comments,
+            write_verbatim_prelude_rule,
+        },
         value::{self, ValueContext},
     },
 };

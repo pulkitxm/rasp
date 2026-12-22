@@ -19,6 +19,16 @@ const SOURCE: &str = r#"@import "one", // about the second
 @import "one",
   // on its own line
   "two";
+
+@import "one"
+  /* x */
+  , /* y */ "two";
+
+@import "one"
+  /* x */
+  , "two";
+
+@import "one" /* x */ /* y */, "two", "three" /* z */;
 "#;
 
 fn prettier() -> PathBuf {

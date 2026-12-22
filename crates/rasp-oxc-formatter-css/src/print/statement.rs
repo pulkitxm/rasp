@@ -8,9 +8,7 @@ use oxc_span::Span;
 
 use oxc_formatter_core::{
     arena_cow_str,
-    builders::{
-        block_indent, hard_line_break, if_group_breaks, indent, space, text, token,
-    },
+    builders::{block_indent, hard_line_break, if_group_breaks, indent, space, text, token},
     write,
 };
 
