@@ -252,28 +252,7 @@ fn prepare_source<'a>(allocator: &'a Allocator, source_text: &'a str) -> Prepare
         None => parse_source,
     };
 
-    PreparedSource { source, parse_source: mask_urls(allocator, parse_source), front_matter }
-}
-
-fn mask_urls<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
-    let mut masked = None;
-    for (at, slashes) in source.match_indices("//") {
-        if is_in_url(source, at) {
-            masked
-                .get_or_insert_with(|| source.to_owned())
-                .replace_range(at..at + slashes.len(), "__");
-        }
-    }
-    masked.map_or(source, |masked| allocator.alloc_str(&masked))
-}
-
-fn is_in_url(source: &str, slashes: usize) -> bool {
-    let is_unquoted = |c: char| !c.is_whitespace() && !"\"'()".contains(c);
-    let (before, after) = source.split_at(slashes);
-    let start = before.trim_end_matches(is_unquoted).trim_end();
-    let end = after.trim_start_matches(is_unquoted).trim_start();
-    start.as_bytes().last_chunk().is_some_and(|name: &[u8; 4]| name.eq_ignore_ascii_case(b"url("))
-        && end.starts_with(')')
+    PreparedSource { source, parse_source, front_matter }
 }
 
 fn mask_selectors(source: &str) -> Option<String> {

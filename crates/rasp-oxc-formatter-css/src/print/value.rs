@@ -1710,10 +1710,6 @@ fn base_separator(
         return Separator::Tight;
     }
 
-    if gap_empty && continues_word(prev, curr) {
-        return Separator::Word;
-    }
-
     // A word-glued number is part of ONE postcss word (`sandstone.10`); see `is_word_glued_number`.
     if gap_empty && is_word_glued_number(values, i) {
         return Separator::Word;
@@ -1743,33 +1739,6 @@ fn base_separator(
     }
 
     Separator::Line
-}
-
-fn continues_word(prev: &ComponentValue<'_>, curr: &ComponentValue<'_>) -> bool {
-    let is_dollar_variable = |value: &ComponentValue<'_>| {
-        matches!(
-            value,
-            ComponentValue::SassVariable(_)
-                | ComponentValue::PostcssSimpleVar(_)
-                | ComponentValue::LessPropertyVariable(_)
-        )
-    };
-    let is_word_part = is_number_ish(prev)
-        || is_dollar_variable(prev)
-        || matches!(prev, ComponentValue::InterpolableIdent(_) | ComponentValue::HexColor(_));
-    let is_percent =
-        |value: &ComponentValue<'_>| matches!(value, ComponentValue::LessPercentKeyword(_));
-    let extends_word = is_dollar_variable(curr)
-        || matches!(curr, ComponentValue::HexColor(_) | ComponentValue::SassParentSelector(_));
-    (is_word_part && (extends_word || is_percent(curr)))
-        || is_percent(prev)
-        || (matches!(prev, ComponentValue::Percentage(_)) && is_word_like(curr))
-        || (is_dollar_variable(prev)
-            && matches!(
-                curr,
-                ComponentValue::SassParenthesizedExpression(_)
-                    | ComponentValue::LessParenthesizedOperation(_)
-            ))
 }
 
 /// Dispatch a single component value.

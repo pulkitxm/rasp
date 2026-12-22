@@ -1,14 +1,8 @@
-use std::ops::Range;
-
 use oxc_markdown_parser::ast::{Block, Root};
 
-pub fn join_tag_lines(
-    root: &Root<'_>,
-    source: &str,
-    outside: &[usize],
-) -> Option<(String, Vec<usize>)> {
+pub fn join_tag_lines(root: &Root<'_>, source: &str) -> Option<String> {
     let mut tags = Vec::new();
-    visit(&root.children, None, &mut |block, _| {
+    visit(&root.children, &mut |block| {
         if let Block::HtmlBlock(html) = block
             && html.kind == 7
         {
@@ -19,7 +13,7 @@ pub fn join_tag_lines(
         return None;
     }
     let mut lines = Vec::new();
-    visit(&root.children, None, &mut |block, outermost| {
+    visit(&root.children, &mut |block| {
         let Block::Paragraph(paragraph) = block else { return };
         let Some(line_end) = source[paragraph.span.end as usize..].find('\n') else { return };
         let next = paragraph.span.end as usize + line_end + 1;
@@ -32,54 +26,33 @@ pub fn join_tag_lines(
             let opens_nothing = before_tag.chars().all(|c| matches!(c, ' ' | '\t' | '>'))
                 && before_tag.matches('>').count() <= before_text.matches('>').count();
             if opens_nothing {
-                let is_outside = match outermost {
-                    Some(Block::Blockquote(_)) => !before_tag.contains('>'),
-                    Some(Block::List(_)) => before_tag.is_empty(),
-                    _ => false,
-                };
-                lines.push((next, tag, before_text, is_outside));
+                lines.push((next, tag, before_text));
             }
         }
     });
     let mut joined = String::with_capacity(source.len());
-    let mut moved = Vec::new();
-    let copy = |joined: &mut String, moved: &mut Vec<usize>, part: Range<usize>| {
-        let known = outside.iter().filter(|tag| part.contains(tag));
-        moved.extend(known.map(|tag| joined.len() + tag - part.start));
-        joined.push_str(&source[part]);
-    };
     let mut copied = 0;
-    for (next, tag, before_text, is_outside) in lines {
-        copy(&mut joined, &mut moved, copied..next);
+    for (next, tag, before_text) in lines {
+        joined.push_str(&source[copied..next]);
         joined.extend(before_text.chars().map(|c| if matches!(c, '>' | '\t') { c } else { ' ' }));
-        if is_outside {
-            moved.push(joined.len());
-        }
         copied = tag;
     }
-    copy(&mut joined, &mut moved, copied..source.len());
-    (joined != source).then_some((joined, moved))
+    joined.push_str(&source[copied..]);
+    (copied > 0 && joined != source).then_some(joined)
 }
 
-fn visit<'b, 'a>(
-    blocks: &'b [Block<'a>],
-    outermost: Option<&'b Block<'a>>,
-    on_block: &mut impl FnMut(&'b Block<'a>, Option<&'b Block<'a>>),
-) {
+fn visit<'b, 'a>(blocks: &'b [Block<'a>], on_block: &mut impl FnMut(&'b Block<'a>)) {
     for block in blocks {
-        on_block(block, outermost);
-        let outermost = outermost.or(Some(block));
+        on_block(block);
         match block {
-            Block::Blockquote(quote) => visit(&quote.children, outermost, on_block),
+            Block::Blockquote(quote) => visit(&quote.children, on_block),
             Block::List(list) => {
                 for item in &list.children {
-                    visit(&item.children, outermost, on_block);
+                    visit(&item.children, on_block);
                 }
             }
-            Block::ContainerDirective(directive) => visit(&directive.children, outermost, on_block),
-            Block::FootnoteDefinition(definition) => {
-                visit(&definition.children, outermost, on_block);
-            }
+            Block::ContainerDirective(directive) => visit(&directive.children, on_block),
+            Block::FootnoteDefinition(definition) => visit(&definition.children, on_block),
             _ => {}
         }
     }

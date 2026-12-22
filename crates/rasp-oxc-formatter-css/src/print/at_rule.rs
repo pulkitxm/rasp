@@ -38,16 +38,9 @@ use crate::{
 
 /// `@` and an at-rule name, lowercased except in SCSS (DIVERGENCES.md#scss-at-rule-name-case).
 pub(super) fn write_at_rule_name(span: oxc_span::Span, f: &mut CssFormatter<'_, '_>) {
-    let source = f.context().source_text();
-    let name = source.text_for(&span);
-    let is_variable = source.next_non_whitespace_byte(span.end) == Some(b':')
-        && !name.eq_ignore_ascii_case("page");
+    let name = f.context().source_text().text_for(&span);
     write!(f, "@");
-    if is_variable
-        || source.bytes_contain(span.end, span.end + 1, b'(')
-            && source.next_non_whitespace_byte(span.end + 1) == Some(b')')
-        || matches!(f.options().variant, crate::options::CssVariant::Scss)
-    {
+    if matches!(f.options().variant, crate::options::CssVariant::Scss) {
         write!(f, text(name));
     } else {
         write_maybe_lowercase(name, f);
@@ -327,15 +320,10 @@ pub(super) fn write_verbatim_at_rule_tail<'a>(
     let source = f.context().source_text();
     let raw = source.slice_range(name_end, region_end).trim();
     let _ = f.context().comments().take_before(region_end);
-    if let Some(value) = raw.strip_prefix(':')
-        && name_end == prelude_start
-        && value.starts_with(|c: char| c.is_ascii_whitespace() || "\"#'()/[\\]".contains(c))
-    {
-        write!(f, [":", space(), text(value.trim_start())]);
-    } else if !raw.is_empty() {
+    if !raw.is_empty() {
         // postcss keeps a no-gap prelude fused to the NAME (`@a:b` stays tight),
         // but a leading `(` still gets the printer's space.
-        if name_end != prelude_start || raw.starts_with('(') && !raw.starts_with("()") {
+        if name_end != prelude_start || raw.starts_with('(') {
             write!(f, space());
         }
         write!(f, text(raw));
@@ -547,17 +535,27 @@ fn write_import_path_list<'a>(paths: &[ImportPath], last_end: u32, f: &mut CssFo
         let all: Vec<comments::CssComment> =
             f.context().comments().iter_before(last_end).copied().collect();
         let n = paths.len();
+        // A `//` on a path's comma line stays there (`"a", // c`, `value::flush_line_comment_after_comma`):
+        // `trailing[i]` is that comma, `leads[i + 1]` starts past the run.
+        let mut trailing: Vec<Option<u32>> = vec![None; n];
         let mut leads: Vec<Vec<comments::CssComment>> = Vec::with_capacity(n);
         for (i, path) in paths.iter().enumerate() {
             let path_start = path.span.start;
             let prev = (i > 0).then(|| &paths[i - 1]);
-            let prev_end = prev.map(|prev| prev.comma_start.unwrap_or(prev.span.end));
-            let lead: Vec<comments::CssComment> = all
+            let prev_end = prev.map(|prev| prev.span.end);
+            let mut lead: Vec<comments::CssComment> = all
                 .iter()
                 .filter(|c| c.span.end <= path_start)
                 .filter(|c| prev_end.is_none_or(|prev_end| c.span.start >= prev_end))
                 .copied()
                 .collect();
+            if let Some(comma) = prev.and_then(|prev| prev.comma_start)
+                && let Some(run_end) =
+                    value::line_comment_run_end(comma + 1, lead.iter().copied(), source)
+            {
+                lead.retain(|c| c.span.end > run_end);
+                trailing[i - 1] = Some(comma);
+            }
             leads.push(lead);
         }
         // Prettier fill: separator stays flat only when
@@ -567,10 +565,7 @@ fn write_import_path_list<'a>(paths: &[ImportPath], last_end: u32, f: &mut CssFo
         let chunk_w: Vec<u32> = paths
             .iter()
             .enumerate()
-            .map(|(i, p)| {
-                let end = p.comma_start.unwrap_or(p.span.end);
-                end - p.span.start + u32::from(i + 1 < n)
-            })
+            .map(|(i, p)| p.span.end - p.span.start + u32::from(i + 1 < n))
             .collect();
         let mut breaks_before = vec![false; n];
         let mut x = 8; // after `@import `
@@ -578,7 +573,7 @@ fn write_import_path_list<'a>(paths: &[ImportPath], last_end: u32, f: &mut CssFo
             if i + 1 == n {
                 break;
             }
-            let hard = leads[i].iter().any(|c| c.inline);
+            let hard = leads[i].iter().any(|c| c.inline) || trailing[i].is_some();
             let next_hard = leads[i + 1].iter().any(|c| c.inline);
             let fits2 = !hard && !next_hard && x + chunk_w[i] + 1 + chunk_w[i + 1] <= width;
             if fits2 {
@@ -603,7 +598,10 @@ fn write_import_path_list<'a>(paths: &[ImportPath], last_end: u32, f: &mut CssFo
                 }
                 value::write_str_raw(source.text_for(&to_span(path.span)), f);
                 if i + 1 < n {
-                    value::write_group_comma(path.comma_start, f);
+                    write!(f, ",");
+                    if let Some(comma) = trailing[i] {
+                        value::flush_line_comment_after_comma(comma, f);
+                    }
                 }
             }
         });

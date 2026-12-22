@@ -618,7 +618,7 @@ fn run_linter(
         Linter::Swiftlint => swift::lint(root, files),
         Linter::Ktlint => kotlin::lint(root, files),
         Linter::Dart => dart::lint(root, files),
-        Linter::Clippy => return Ok(rust::lint(root, files, options.online)),
+        Linter::Clippy => rust::lint(root, files, options.online),
         Linter::Buf => return proto::lint(root, files),
         Linter::Mago => php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files),
@@ -735,26 +735,36 @@ fn digests(files: &[PathBuf]) -> HashMap<PathBuf, u128> {
         .collect()
 }
 
-fn fix_with_tools(root: &Path, files: &[PathBuf]) -> Result<usize> {
-    let mut fixed = 0;
-    let fixers: [(Linter, Fixer); 5] = [
-        (Linter::Swiftlint, swift::fix),
-        (Linter::Ktlint, kotlin::fix),
-        (Linter::Dart, dart::fix),
-        (Linter::Mago, php::fix),
-        (Linter::Rubocop, ruby::fix),
-    ];
-    for (fixer, run) in fixers {
-        let sources: Vec<PathBuf> = files
-            .iter()
-            .filter(|file| linter(file) == Some(fixer))
-            .cloned()
-            .collect();
-        if !sources.is_empty() {
-            fixed += run(root, &sources)?;
+fn write_fixes(
+    root: &Path,
+    found: &mut [Found],
+    before: &HashMap<PathBuf, u128>,
+    outcome: &mut Outcome,
+) -> Result<()> {
+    let mut edits: BTreeMap<String, Vec<Fix>> = BTreeMap::new();
+    for item in found {
+        edits
+            .entry(item.path.clone())
+            .or_default()
+            .append(&mut item.fixes);
+    }
+    for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
+        let absolute = root.join(&path);
+        let text = std::fs::read_to_string(&absolute)?;
+        let now = XxHash3_128::oneshot(text.as_bytes());
+        if before.get(&absolute).is_some_and(|digest| *digest != now) {
+            continue;
+        }
+        let count = fixes.len();
+        if let Some(updated) = engine::apply_fixes(&text, fixes)
+            && updated != text
+        {
+            crate::write::replace(&absolute, updated)?;
+            outcome.files_fixed += 1;
+            outcome.fixes_applied += count;
         }
     }
-    Ok(fixed)
+    Ok(())
 }
 
 pub(crate) fn lint(
@@ -785,7 +795,23 @@ pub(crate) fn lint(
         if !crates.is_empty() {
             outcome.files_fixed += rust::fix(root, &crates, options.online)?;
         }
-        outcome.files_fixed += fix_with_tools(root, files)?;
+        let fixers: [(Linter, Fixer); 5] = [
+            (Linter::Swiftlint, swift::fix),
+            (Linter::Ktlint, kotlin::fix),
+            (Linter::Dart, dart::fix),
+            (Linter::Mago, php::fix),
+            (Linter::Rubocop, ruby::fix),
+        ];
+        for (fixer, run) in fixers {
+            let sources: Vec<PathBuf> = files
+                .iter()
+                .filter(|file| linter(file) == Some(fixer))
+                .cloned()
+                .collect();
+            if !sources.is_empty() {
+                outcome.files_fixed += run(root, &sources)?;
+            }
+        }
     }
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),
@@ -795,29 +821,7 @@ pub(crate) fn lint(
     let before = if fix { digests(files) } else { HashMap::new() };
     let mut found = collect(root, config, files, options, jobs, &mut failures);
     if fix {
-        let mut edits: BTreeMap<String, Vec<Fix>> = BTreeMap::new();
-        for item in &mut found {
-            edits
-                .entry(item.path.clone())
-                .or_default()
-                .append(&mut item.fixes);
-        }
-        for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
-            let absolute = root.join(&path);
-            let text = std::fs::read_to_string(&absolute)?;
-            let now = XxHash3_128::oneshot(text.as_bytes());
-            if before.get(&absolute).is_some_and(|digest| *digest != now) {
-                continue;
-            }
-            let count = fixes.len();
-            if let Some(updated) = engine::apply_fixes(&text, fixes)
-                && updated != text
-            {
-                crate::write::replace(&absolute, updated)?;
-                outcome.files_fixed += 1;
-                outcome.fixes_applied += count;
-            }
-        }
+        write_fixes(root, &mut found, &before, &mut outcome)?;
         if outcome.files_fixed > 0 {
             failures.clear();
             found = collect(root, config, files, options, jobs, &mut failures);
@@ -864,11 +868,7 @@ pub(crate) fn lint(
         .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
         .collect();
     let mut warnings = missing_runtimes(files);
-    warnings.extend(cfamily::missing_headers(
-        root,
-        &config.lint.cpp,
-        &outcome.diagnostics,
-    ));
+    warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
     warnings.extend(jobs_warning);
     Ok((outcome, failures, warnings))
 }

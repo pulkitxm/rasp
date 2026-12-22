@@ -43,7 +43,6 @@ pub struct MarkdownFormatContext<'a> {
     has_front_matter: bool,
     lazy_closing_fence: Cell<Option<(u32, Span)>>,
     outer_indent: Cell<Option<usize>>,
-    outside_tags: &'a [usize],
 }
 
 /// Whether text is printed as written, newlines included.
@@ -89,18 +88,7 @@ impl<'a> MarkdownFormatContext<'a> {
             has_front_matter: false,
             lazy_closing_fence: Cell::new(None),
             outer_indent: Cell::new(None),
-            outside_tags: &[],
         }
-    }
-
-    #[must_use]
-    pub fn with_outside_tags(mut self, outside_tags: &'a [usize]) -> Self {
-        self.outside_tags = outside_tags;
-        self
-    }
-
-    pub fn is_outside_tag(&self, start: u32) -> bool {
-        self.outside_tags.binary_search(&(start as usize)).is_ok()
     }
 
     #[must_use]
