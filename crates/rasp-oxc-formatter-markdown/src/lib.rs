@@ -16,7 +16,7 @@
 
 mod context;
 mod format;
-mod html_blocks;
+mod verbatim_lines;
 mod options;
 mod print;
 
