@@ -1,0 +1,607 @@
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+const UGLY: &str = "x  =  1\nputs  x\n";
+const NEAT: &str = "x = 1\nputs x\n";
+const PLAIN: &str = "AllCops:\n  NewCops: disable\n";
+
+struct Project {
+    _dir: tempfile::TempDir,
+    root: PathBuf,
+    path: std::ffi::OsString,
+}
+
+impl Project {
+    fn new(files: &[(&str, &str)]) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap().join("a project");
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        let project = Self {
+            _dir: dir,
+            root,
+            path: std::ffi::OsString::new(),
+        };
+        for (rel, text) in files {
+            project.write(rel, text);
+        }
+        project
+    }
+
+    fn write(&self, rel: &str, text: &str) {
+        let path = self.root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    fn read(&self, rel: &str) -> String {
+        std::fs::read_to_string(self.root.join(rel)).unwrap()
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+        _ = command
+            .args(args)
+            .current_dir(&self.root)
+            .env("PATH", &self.path)
+            .env("HOME", &self.root)
+            .env("RASP_NO_CACHE", "1")
+            .env("NO_COLOR", "1")
+            .env_remove("GEM_HOME")
+            .env_remove("GEM_PATH")
+            .env_remove("BUNDLE_GEMFILE")
+            .env_remove("RASP_RUBOCOP")
+            .env_remove("GITHUB_ACTIONS");
+        command
+    }
+
+    fn rasp(&self, args: &[&str]) -> Output {
+        self.command(args).output().unwrap()
+    }
+}
+
+fn shown(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+fn rules(output: &Output) -> Vec<(String, u64)> {
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .unwrap_or_else(|error| panic!("{error}: {}", shown(output)));
+    value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|found| {
+            (
+                found["rule"].as_str().unwrap().to_owned(),
+                found["line"].as_u64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+const JSON: [&str; 4] = ["lint", "--output-format", "json", "."];
+
+fn count(output: &Output, rule: &str) -> usize {
+    rules(output).iter().filter(|(found, _)| found == rule).count()
+}
+
+#[track_caller]
+fn assert_fixed(source: &str, expected: &str) {
+    let project = Project::new(&[(".rubocop.yml", PLAIN), ("a.rb", source)]);
+    let output = project.rasp(&["lint", "--fix", "."]);
+    assert_eq!(project.read("a.rb"), expected, "{}", shown(&output));
+    let output = project.rasp(&["lint", "--fix", "."]);
+    assert_eq!(project.read("a.rb"), expected, "{}", shown(&output));
+}
+
+#[test]
+fn assertions_and_operators_keep_their_operands() {
+    let source = "# frozen_string_literal: true
+
+describe 'x' do
+  it 'adds' do
+    result = 1 + 1
+    result.should == 2
+    result.should_not == nil
+    result.should != nil
+    expect(result).to be == nil
+    insist { result } == 'two'
+    result.should === 2
+  end
+end
+";
+    assert_fixed(source, source);
+    let project = Project::new(&[(".rubocop.yml", PLAIN), ("a.rb", source)]);
+    let output = project.rasp(&JSON);
+    assert_eq!(count(&output, "rubocop/Lint/Void"), 4, "{}", shown(&output));
+    assert_eq!(count(&output, "rubocop/Style/NilComparison"), 2);
+}
+
+#[test]
+fn an_escaped_interpolation_in_a_regexp_stays_escaped() {
+    assert_fixed(
+        "# frozen_string_literal: true\n\nputs(/[^#\\{b}]/, /\\A[#\\{]/, /a\\'b/)\n",
+        "# frozen_string_literal: true\n\nputs(/[^#\\{b}]/, /\\A[#\\{]/, /a'b/)\n",
+    );
+}
+
+#[test]
+fn code_next_to_an_access_modifier_stays() {
+    assert_fixed(
+        "class A; private; X = 1; end\n",
+        "class A\n  private\n\n  X = 1\nend\n",
+    );
+}
+
+#[test]
+fn local_variables_of_a_settings_file_stay() {
+    let source = "# frozen_string_literal: true
+
+http_path = '/'
+css_dir = 'public/stylesheets'
+output_style = :compressed
+";
+    assert_fixed(source, source);
+}
+
+#[test]
+fn values_and_places_stay_as_written() {
+    let source = "# frozen_string_literal: true
+
+eval('raise', nil, 'template.erb', 40)
+list = 1, *[2, 3]
+text = '%s %s' % %w[a b]
+(first, _), last = [1, 2], 3
+puts list, text, first, last
+";
+    assert_fixed(
+        source,
+        &source.replace("(first, _), last", "(first,), last"),
+    );
+}
+
+#[test]
+fn corrections_that_break_the_syntax_are_left_out_alone() {
+    let project = Project::new(&[
+        (
+            ".rubocop.yml",
+            "AllCops:\n  DisabledByDefault: true\n  TargetRubyVersion: 2.0\nStyle/BlockDelimiters:\n  Enabled: true\nStyle/StringLiterals:\n  Enabled: true\n",
+        ),
+        ("a.rb", "f [a.b({}) { |x|\n  g x\n}]\nputs \"a\"\n"),
+    ]);
+    let output = project.rasp(&["lint", "--fix", "."]);
+    assert_eq!(
+        project.read("a.rb"),
+        "f [a.b({}) { |x|\n  g x\n}]\nputs 'a'\n",
+        "{}",
+        shown(&output)
+    );
+}
+
+#[test]
+fn literals_keep_their_text() {
+    let kept = "usage = \"a  \n  b\"\npattern = /a \nb/x\nquoted = 'a\t\n#{b}'\nmixed = <<~TEXT\n\tone\n        two\nTEXT\nputs usage, pattern, quoted, mixed\n";
+    let tabs = "text = <<~TEXT\n\tone\n\ttwo\nTEXT\nputs text  \n";
+    for args in [["fmt", "."].as_slice(), &["lint", "--fix", "."]] {
+        let project = Project::new(&[
+            (
+                ".rubocop.yml",
+                "Style:\n  Enabled: false\nLint:\n  Enabled: false\n",
+            ),
+            ("lib/kept.rb", kept),
+            ("lib/tabs.rb", tabs),
+            ("lib/code.rb", "puts \"a  #{[1,  \n             2]}\"\n"),
+        ]);
+        let output = project.rasp(args);
+        assert_eq!(project.read("lib/kept.rb"), kept, "{}", shown(&output));
+        assert_eq!(
+            project.read("lib/tabs.rb"),
+            "text = <<~TEXT\n  one\n  two\nTEXT\nputs text\n",
+            "{args:?}"
+        );
+        assert_eq!(
+            project.read("lib/code.rb"),
+            "puts \"a  #{[1,\n            2]}\"\n",
+            "{args:?}"
+        );
+    }
+}
+
+#[test]
+fn files_that_the_configuration_leaves_out_stay_as_written() {
+    for args in [["fmt", "."].as_slice(), &["lint", "--fix", "."]] {
+        let project = Project::new(&[
+            (
+                ".rubocop.yml",
+                "AllCops:\n  Exclude:\n    - db/schema.rb\n    - gen/**/*\n",
+            ),
+            ("db/schema.rb", UGLY),
+            ("gen/deep/a.rb", UGLY),
+            ("lib/a.rb", UGLY),
+            (
+                "other/.rubocop.yml",
+                "AllCops:\n  Include:\n    - \"**/*.rake\"\n",
+            ),
+            ("other/a.rb", UGLY),
+            ("other/a.rake", UGLY),
+        ]);
+        let output = project.rasp(args);
+        for rel in ["lib/a.rb", "other/a.rake"] {
+            assert!(
+                project.read(rel).ends_with(NEAT),
+                "{rel} {args:?} {}",
+                shown(&output)
+            );
+        }
+        for rel in ["db/schema.rb", "gen/deep/a.rb", "other/a.rb"] {
+            assert_eq!(project.read(rel), UGLY, "{rel} {args:?}");
+        }
+    }
+}
+
+#[test]
+fn folders_that_are_excluded_by_default_are_formatted() {
+    let names = [
+        "a.rb",
+        "lib/tmp/y.rb",
+        "lib/y.rb",
+        "tmp/deep/x.rb",
+        "tmp/x.rb",
+    ];
+    let project = Project::new(&names.map(|name| (name, UGLY)));
+    let output = project.rasp(&["fmt"]);
+    for name in names {
+        assert_eq!(project.read(name), NEAT, "{name} {}", shown(&output));
+    }
+}
+
+#[test]
+fn every_name_rubocop_reads_is_formatted_and_linted() {
+    let names = [
+        "Dangerfile",
+        "Guardfile",
+        "Podfile",
+        "Vagrantfile",
+        "app/views/show.json.jbuilder",
+        "demo.podspec",
+        "fastlane/Fastfile",
+        "lib/tasks/a.thor",
+    ];
+    let others = ["demo.spec", "db.schema", "lib/l10n/app_en.arb"];
+    let files: Vec<_> = names
+        .iter()
+        .chain(&others)
+        .map(|name| (*name, UGLY))
+        .collect();
+    let project = Project::new(&files);
+    let output = project.rasp(&JSON);
+    let found = count(&output, "rubocop/Layout/ExtraSpacing");
+    assert_eq!(found, 3 * names.len(), "{}", shown(&output));
+    drop(project.rasp(&["fmt", "."]));
+    for name in names {
+        assert_eq!(project.read(name), NEAT, "{name}");
+    }
+    for name in others {
+        assert_eq!(project.read(name), UGLY, "{name}");
+    }
+}
+
+#[test]
+fn each_gem_of_a_repository_keeps_its_own_ruby_version() {
+    let gemspec = |ruby: &str| {
+        format!("Gem::Specification.new do |s|\n  s.required_ruby_version = '>= {ruby}'\nend\n")
+    };
+    let project = Project::new(&[
+        ("gems/a/a.gemspec", &gemspec("2.7")),
+        ("gems/a/lib/a.rb", UGLY),
+        ("gems/b/b.gemspec", &gemspec("3.2")),
+        ("gems/b/lib/b.rb", "def area(w, h)  =  { w:, h: }\n"),
+    ]);
+    let output = project.rasp(&["fmt"]);
+    assert_eq!(project.read("gems/a/lib/a.rb"), NEAT, "{}", shown(&output));
+    assert_eq!(
+        project.read("gems/b/lib/b.rb"),
+        "def area(w, h) = { w:, h: }\n"
+    );
+}
+
+#[test]
+fn a_config_that_rubocop_refuses_is_reported_once_with_exit_code_2() {
+    for (config, reason) in [
+        ("AllCops: [", "expected node"),
+        ("Style/TrailingComma:\n  Enabled: false\n", "has been removed"),
+        ("inherit_from: nowhere.yml\n", "nowhere.yml"),
+        ("inherit_gem:\n  no-such-gem: a.yml\n", "no-such-gem"),
+        (
+            "Style/StringLiterals:\n  EnforcedStyle: triple\n",
+            "invalid EnforcedStyle 'triple'",
+        ),
+        (
+            "Lint/DoesNotExist:\n  Enabled: true\n",
+            "unrecognized cop or department Lint/DoesNotExist",
+        ),
+    ] {
+        let project = Project::new(&[(".rubocop.yml", config), ("a.rb", UGLY), ("b.rb", UGLY)]);
+        for args in [
+            ["fmt", "."].as_slice(),
+            &["fmt", "--check", "."],
+            &["lint", "."],
+            &["lint", "a.rb"],
+            &["lint", "--fix", "."],
+        ] {
+            let output = project.rasp(args);
+            let text = shown(&output);
+            assert_eq!(output.status.code(), Some(2), "{args:?} {text}");
+            assert!(text.contains(reason), "{args:?} {text}");
+            if args.contains(&"lint") {
+                assert_eq!(text.matches(".rubocop.yml").count(), 1, "{args:?} {text}");
+            }
+            assert_eq!(project.read("a.rb"), UGLY, "{args:?}");
+        }
+    }
+}
+
+#[test]
+fn a_refused_nested_config_stops_only_its_own_files() {
+    let project = Project::new(&[
+        ("Gemfile", ""),
+        (".rubocop.yml", PLAIN),
+        ("a/.rubocop.yml", "Style/TrailingComma:\n  Enabled: false\n"),
+        ("a/f.rb", UGLY),
+        ("f.rb", UGLY),
+    ]);
+    let output = project.rasp(&["lint", "--output-format", "concise", "."]);
+    let text = shown(&output);
+    assert_eq!(output.status.code(), Some(2), "{text}");
+    assert!(text.contains("f.rb:1:"), "{text}");
+    let output = project.rasp(&["fmt", "."]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(project.read("a/f.rb"), UGLY);
+    assert_eq!(project.read("f.rb"), NEAT);
+}
+
+#[test]
+fn what_needs_ruby_is_named_once_and_the_rest_is_checked() {
+    for (config, named) in [
+        (
+            "AllCops:\n  Exclude: <%= `git ls-files -o`.split %>\n",
+            "git ls-files -o",
+        ),
+        (
+            "inherit_from: https://example.com/style.yml\n",
+            "https://example.com/style.yml",
+        ),
+        ("require: ./cops.rb\n", "./cops.rb"),
+        ("plugins: rubocop-unknown\n", "rubocop-unknown"),
+        (
+            "Layout/LineLength:\n  AllowedPatterns: ['\\X{500}(']\n",
+            "Layout/LineLength",
+        ),
+    ] {
+        let project = Project::new(&[
+            (".rubocop.yml", config),
+            ("cops.rb", "puts 'Loading'\n"),
+            ("a.rb", UGLY),
+            ("b.rb", UGLY),
+        ]);
+        let output = project.rasp(&JSON);
+        let text = shown(&output);
+        assert_eq!(count(&output, "rubocop/Layout/ExtraSpacing"), 6, "{text}");
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert_eq!(errors.matches(named).count(), 1, "{errors}");
+        let output = project.rasp(&["fmt", "."]);
+        assert!(output.status.success(), "{}", shown(&output));
+        assert_eq!(shown(&output).matches(named).count(), 1, "{}", shown(&output));
+        assert_eq!(project.read("a.rb"), NEAT);
+        assert_eq!(project.read("b.rb"), NEAT);
+    }
+}
+
+#[test]
+fn harmless_erb_is_followed_without_a_message() {
+    let project = Project::new(&[
+        (
+            ".rubocop.yml",
+            "Layout/ExtraSpacing:\n  Enabled: <%= false %>\n<% if RUBY_VERSION >= '2.0' && File.exist?('a.rb') %>\nLayout/SpaceAroundOperators:\n  Enabled: false\n<% end %>\n",
+        ),
+        ("a.rb", UGLY),
+    ]);
+    let output = project.rasp(&["fmt", "."]);
+    assert_eq!(project.read("a.rb"), UGLY, "{}", shown(&output));
+    assert!(!shown(&output).contains("RuboCop"), "{}", shown(&output));
+}
+
+#[test]
+fn settings_that_have_no_effect_are_named() {
+    let project = Project::new(&[
+        (
+            ".rubocop.yml",
+            "Style/StringLiterals:\n  EnforcedStyl: double_quotes\n",
+        ),
+        ("a.rb", NEAT),
+    ]);
+    let output = project.rasp(&["lint", "."]);
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        errors.contains("Style/StringLiterals does not support EnforcedStyl parameter"),
+        "{errors}"
+    );
+}
+
+#[test]
+fn a_locked_version_that_is_not_used_is_named() {
+    let project = Project::new(&[
+        (".rubocop.yml", PLAIN),
+        (
+            "Gemfile.lock",
+            "GEM\n  remote: https://rubygems.org/\n  specs:\n    rubocop (1.50.0)\n",
+        ),
+        ("a.rb", UGLY),
+        ("lib/b.rb", UGLY),
+    ]);
+    let output = project.rasp(&["lint", "."]);
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        errors.matches("locked to RuboCop 1.50.0").count(),
+        1,
+        "{errors}"
+    );
+    assert!(errors.contains("1.93.0"), "{errors}");
+}
+
+#[test]
+fn plugins_change_the_settings_of_the_built_in_cops() {
+    let signature = "# typed: true\n# frozen_string_literal: true\n\n#: (String) -> void\ndef foo(name)\n  puts name\nend\n";
+    let lets: String = (0..30).map(|at| format!("  let(:a{at}) {{ {at} }}\n")).collect();
+    let spec = format!("# frozen_string_literal: true\n\nRSpec.describe Foo do\n{lets}end\n");
+    let project = Project::new(&[
+        (
+            ".rubocop.yml",
+            "plugins:\n  - rubocop-sorbet\n  - rubocop-rspec\n",
+        ),
+        ("a.rb", signature),
+        ("spec/foo_spec.rb", &spec),
+    ]);
+    let output = project.rasp(&JSON);
+    assert_eq!(rules(&output), [], "{}", shown(&output));
+    drop(project.rasp(&["fmt", "."]));
+    assert_eq!(project.read("a.rb"), signature);
+}
+
+#[test]
+fn a_range_that_ends_at_a_line_start_ends_in_column_1() {
+    let project = Project::new(&[("a.rb", "x = 1\n\n\n\nputs x\n")]);
+    let output = project.rasp(&JSON);
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    for found in value["diagnostics"].as_array().unwrap() {
+        assert!(found["end_column"].as_u64().unwrap() >= 1, "{found}");
+    }
+}
+
+#[test]
+fn templates_and_newer_ruby_are_left_alone_without_a_failure() {
+    let template = "class <%= name %>\n  x  =  1\nend\n";
+    let newer = "def area(w, h)  =  { w:, h: }\n";
+    let project = Project::new(&[
+        (".rubocop.yml", "AllCops:\n  TargetRubyVersion: 2.7\n"),
+        ("lib/templates/model.rb", template),
+        ("lib/newer.rb", newer),
+        ("lib/broken.rb", "def {{{\n"),
+    ]);
+    let output = project.rasp(&["fmt", "lib/templates", "lib/newer.rb"]);
+    let text = shown(&output);
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("model.rb is a template"), "{text}");
+    assert!(text.contains("newer.rb needs a newer Ruby than 2.7"), "{text}");
+    assert_eq!(project.read("lib/templates/model.rb"), template);
+    assert_eq!(project.read("lib/newer.rb"), newer);
+    assert_eq!(project.rasp(&["fmt", "."]).status.code(), Some(2));
+}
+
+#[test]
+fn unusual_bytes_give_the_same_text_as_rubocop() {
+    let project = Project::new(&[
+        (".rubocop.yml", "Layout/EndOfLine:\n  Enabled: false\n"),
+        ("neat.rb", "x = 1\r\nputs x\r\n"),
+        ("crlf.rb", "x  =  1\r\nputs  x\r\n"),
+        ("bom.rb", "\u{feff}x  =  '\u{e9}\u{1f600}'\nputs  x"),
+        ("empty.rb", ""),
+    ]);
+    let output = project.rasp(&["fmt", "."]);
+    assert_eq!(
+        project.read("crlf.rb"),
+        "x = 1\nputs x\n",
+        "{}",
+        shown(&output)
+    );
+    assert_eq!(
+        project.read("bom.rb"),
+        "\u{feff}x = '\u{e9}\u{1f600}'\nputs x\n"
+    );
+    assert_eq!(project.read("empty.rb"), "");
+    assert_eq!(project.read("neat.rb"), "x = 1\r\nputs x\r\n");
+    let output = project.rasp(&["fmt", "--check", "."]);
+    assert!(output.status.success(), "{}", shown(&output));
+}
+
+const FAKE: &str = "#!/bin/sh\ncase \"$*\" in\n*--version*) echo 1.50.0 ;;\n*) echo \"$@\" >> \"$HOME/calls\"; echo 'cannot load such file -- rubocop-unknown' >&2; exit 2 ;;\nesac\n";
+
+#[cfg(unix)]
+fn with_fake_rubocop(files: &[(&str, &str)]) -> Project {
+    use std::os::unix::fs::PermissionsExt as _;
+    let mut project = Project::new(files);
+    project.write("bin/rubocop", FAKE);
+    let bin = project.root.join("bin");
+    let mode = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(bin.join("rubocop"), mode).unwrap();
+    project.path = std::env::join_paths([bin.as_path(), Path::new("/bin"), Path::new("/usr/bin")])
+        .unwrap();
+    project
+}
+
+#[cfg(unix)]
+#[test]
+fn an_installed_rubocop_runs_only_for_what_the_built_in_cops_cannot_do() {
+    let project = with_fake_rubocop(&[(".rubocop.yml", PLAIN), ("a.rb", UGLY)]);
+    drop(project.rasp(&["lint", "."]));
+    drop(project.rasp(&["fmt", "."]));
+    assert!(!project.root.join("calls").exists());
+    assert_eq!(project.read("a.rb"), NEAT);
+
+    for files in [
+        [
+            (".rubocop.yml", "plugins: rubocop-unknown\n"),
+            ("a.rb", UGLY),
+            ("Gemfile", ""),
+        ],
+        [
+            (".rubocop.yml", PLAIN),
+            ("a.rb", UGLY),
+            ("Gemfile.lock", "GEM\n  specs:\n    rubocop (1.50.0)\n"),
+        ],
+    ] {
+        let project = with_fake_rubocop(&files);
+        let output = project.rasp(&JSON);
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(project.root.join("calls").exists(), "{errors}");
+        assert_eq!(count(&output, "rubocop/Layout/ExtraSpacing"), 3, "{errors}");
+        assert!(errors.contains("could not run"), "{errors}");
+        assert!(errors.contains("cannot load such file"), "{errors}");
+        drop(project.rasp(&["fmt", "."]));
+        assert_eq!(project.read("a.rb"), NEAT);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_chosen_rubocop_is_always_used() {
+    let project = with_fake_rubocop(&[(".rubocop.yml", PLAIN), ("a.rb", UGLY)]);
+    let output = project
+        .command(&["lint", "."])
+        .env("RASP_RUBOCOP", project.root.join("bin/rubocop"))
+        .output()
+        .unwrap();
+    assert!(project.root.join("calls").exists(), "{}", shown(&output));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_read_only_file_and_a_link_are_handled_like_any_other() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let project = Project::new(&[(".rubocop.yml", PLAIN), ("real/a.rb", UGLY)]);
+    std::os::unix::fs::symlink("real/a.rb", project.root.join("link.rb")).unwrap();
+    let mode = std::fs::Permissions::from_mode(0o444);
+    std::fs::set_permissions(project.root.join("real/a.rb"), mode).unwrap();
+    let output = project.rasp(&JSON);
+    assert!(
+        count(&output, "rubocop/Layout/ExtraSpacing") >= 3,
+        "{}",
+        shown(&output)
+    );
+    drop(project.rasp(&["fmt", "."]));
+    assert!(project.root.join("link.rb").is_symlink());
+}

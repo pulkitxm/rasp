@@ -129,6 +129,13 @@ struct Run<'a> {
 
 impl Run<'_> {
     fn name_unknown(&mut self, node: Node<'_>) {
+        if node.is(Kind::Begin)
+            && node.child_count() == 1
+            && let Some(inner) = node.node(0)
+        {
+            self.name_unknown(inner);
+            return;
+        }
         let code = node.source();
         let code = code.split("_rasp_").next().unwrap_or(code);
         let code = code.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -467,7 +474,7 @@ mod tests {
         assert_known("a: <%= ENV.fetch('CI', nil) ? 1 : 2 %>\n", "a: 1\n");
         assert_known("a: <%= File.exist?('Cargo.toml') %>\n", "a: true\n");
         assert_known("a: <%= File.exist?(\"no/such\") %>\n", "a: false\n");
-        assert_known("a: <%= RUBY_VERSION.to_f %><%# note %> <%% b\n", "a: 3.3 <% b\n");
+        assert_known("a: <%= RUBY_VERSION.to_f > 1 %><%# note %> <%% b\n", "a: true <% b\n");
     }
 
     #[test]

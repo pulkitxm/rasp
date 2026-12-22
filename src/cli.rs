@@ -1718,7 +1718,7 @@ impl External {
             self.failures.iter().partition(|(linter, error)| {
                 requested.contains(linter)
                     || error.is::<engine::Unsaved>()
-                    || error.is::<crate::fmt::discover::ConfigError>()
+                    || error.is::<fmt::discover::ConfigError>()
                     || error
                         .downcast_ref::<tools::managed::NotInstalled>()
                         .is_some()

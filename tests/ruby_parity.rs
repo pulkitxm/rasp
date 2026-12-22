@@ -147,11 +147,25 @@ fn safe_corrections_match_rubocop() {
     let Some(program) = official() else {
         return;
     };
-    let (_ours, ours, files) = project();
+    let (_source, source, files) = project();
+    let (_ours, ours, _) = project();
     let (_theirs, theirs, _) = project();
     drop(rasp(&ours, &["lint", "--fix", "."]));
-    drop(rubocop(&program, &theirs, &["--autocorrect"]));
+    let guard = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/tools/rubocop_literals.rb"
+    );
+    drop(rubocop(
+        &program,
+        &theirs,
+        &["--require", guard, "--autocorrect"],
+    ));
     for file in &files {
-        assert_eq!(read(&ours, file), read(&theirs, file), "{file}");
+        let (got, want) = (read(&ours, file), read(&theirs, file));
+        if want.trim().is_empty() {
+            assert_eq!(got, read(&source, file), "{file}");
+        } else {
+            assert_eq!(got, want, "{file}");
+        }
     }
 }

@@ -71,13 +71,6 @@ pub(crate) fn is_ruby(name: &str) -> bool {
         || name.ends_with("Fastfile")
 }
 
-pub(crate) fn is_ruby(name: &str) -> bool {
-    name.rsplit_once('.')
-        .is_some_and(|(_, ext)| EXTENSIONS.contains(&ext))
-        || NAMES.contains(&name)
-        || name.ends_with("Fastfile")
-}
-
 const VERSION: &str = "1.93.0";
 const NEWEST_RUBY: u16 = 40;
 
@@ -443,7 +436,7 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Vec<Result<String>> {
                 let config = match (engine?, answer) {
                     (Engine::BuiltIn(config), _) => config,
                     (Engine::Installed(Some(config)), Some(Err(error)))
-                        if error.is::<ConfigError>() =>
+                        if !error.is::<crate::child::Stopped>() =>
                     {
                         note_fallback(&error);
                         config
