@@ -4792,6 +4792,7 @@ name = "rasp-shell"
 version = "0.1.4"
 dependencies = [
  "regex",
+ "serde_json",
  "tempfile",
 ]
 

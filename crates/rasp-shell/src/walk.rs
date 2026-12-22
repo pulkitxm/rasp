@@ -22,23 +22,27 @@ pub(crate) enum Node<'a> {
     CaseItem(&'a CaseItem),
 }
 
-pub(crate) trait Visitor {
-    fn enter(&mut self, node: Node<'_>) -> bool;
+pub(crate) trait Visitor<'a> {
+    fn enter(&mut self, node: Node<'a>) -> bool;
     fn leave(&mut self);
 }
 
-struct Walker<'v, V: Visitor>(&'v mut V);
+struct Walker<'v, V>(&'v mut V);
 
-pub(crate) fn walk<V: Visitor>(node: Node<'_>, visitor: &mut V) {
+pub(crate) fn walk<'a, V: Visitor<'a>>(node: Node<'a>, visitor: &mut V) {
     Walker(visitor).node(node);
 }
 
-pub(crate) fn walk_stmts<V: Visitor>(stmts: &[Stmt], last: &[Comment], visitor: &mut V) {
+pub(crate) fn walk_stmts<'a, V: Visitor<'a>>(
+    stmts: &'a [Stmt],
+    last: &'a [Comment],
+    visitor: &mut V,
+) {
     Walker(visitor).stmts("list", stmts, last);
 }
 
-impl<V: Visitor> Walker<'_, V> {
-    fn node(&mut self, node: Node<'_>) {
+impl<'a, V: Visitor<'a>> Walker<'_, V> {
+    fn node(&mut self, node: Node<'a>) {
         if !self.0.enter(node) {
             return;
         }
@@ -110,25 +114,25 @@ impl<V: Visitor> Walker<'_, V> {
         self.0.leave();
     }
 
-    fn comments(&mut self, coms: &[Comment]) {
+    fn comments(&mut self, coms: &'a [Comment]) {
         for com in coms {
             self.node(Node::Comment(com));
         }
     }
 
-    fn lits<'a>(&mut self, lits: impl IntoIterator<Item = &'a Lit>) {
+    fn lits(&mut self, lits: impl IntoIterator<Item = &'a Lit>) {
         for lit in lits {
             self.node(Node::Lit(lit));
         }
     }
 
-    fn words<'a>(&mut self, words: impl IntoIterator<Item = &'a Word>) {
+    fn words(&mut self, words: impl IntoIterator<Item = &'a Word>) {
         for word in words {
             self.node(Node::Word(word));
         }
     }
 
-    fn arithms<'a>(&mut self, exprs: impl IntoIterator<Item = &'a ArithmExpr>) {
+    fn arithms(&mut self, exprs: impl IntoIterator<Item = &'a ArithmExpr>) {
         for expr in exprs {
             self.node(Node::Arithm(expr));
         }
@@ -141,7 +145,7 @@ impl<V: Visitor> Walker<'_, V> {
         }
     }
 
-    fn stmts(&mut self, name: &'static str, stmts: &[Stmt], last: &[Comment]) {
+    fn stmts(&mut self, name: &'static str, stmts: &'a [Stmt], last: &'a [Comment]) {
         self.list(name, |walker| {
             for stmt in stmts {
                 walker.node(Node::Stmt(stmt));
@@ -150,15 +154,15 @@ impl<V: Visitor> Walker<'_, V> {
         });
     }
 
-    fn block(&mut self, block: &Block) {
+    fn block(&mut self, block: &'a Block) {
         self.stmts("block", &block.stmts, &block.last);
     }
 
-    fn loop_body(&mut self, body: &LoopBody) {
+    fn loop_body(&mut self, body: &'a LoopBody) {
         self.stmts("do", &body.stmts, &body.last);
     }
 
-    fn if_clause(&mut self, cmd: &IfClause) {
+    fn if_clause(&mut self, cmd: &'a IfClause) {
         self.stmts("cond", &cmd.cond, &cmd.cond_last);
         self.stmts("then", &cmd.then, &cmd.then_last);
         self.comments(&cmd.last);
@@ -167,7 +171,7 @@ impl<V: Visitor> Walker<'_, V> {
         }
     }
 
-    fn command(&mut self, cmd: &Command) {
+    fn command(&mut self, cmd: &'a Command) {
         match cmd {
             Command::Call(cmd) => {
                 self.assigns(&cmd.assigns);
@@ -242,13 +246,13 @@ impl<V: Visitor> Walker<'_, V> {
         }
     }
 
-    fn assigns(&mut self, assigns: &[Assign]) {
+    fn assigns(&mut self, assigns: &'a [Assign]) {
         for assign in assigns {
             self.node(Node::Assign(assign));
         }
     }
 
-    fn part(&mut self, part: &WordPart) {
+    fn part(&mut self, part: &'a WordPart) {
         match part {
             WordPart::Lit(_) | WordPart::Single(_) | WordPart::Glob(_) => {}
             WordPart::Double(part) => {
@@ -263,7 +267,7 @@ impl<V: Visitor> Walker<'_, V> {
         }
     }
 
-    fn param(&mut self, param: &ParamExp) {
+    fn param(&mut self, param: &'a ParamExp) {
         self.lits(&param.flags);
         self.lits(&param.param);
         if let Some(nested) = &param.nested {
@@ -285,7 +289,7 @@ impl<V: Visitor> Walker<'_, V> {
         }
     }
 
-    fn arithm(&mut self, expr: &ArithmExpr) {
+    fn arithm(&mut self, expr: &'a ArithmExpr) {
         match expr {
             ArithmExpr::Word(word) => self.node(Node::Word(word)),
             ArithmExpr::Binary(expr) => {

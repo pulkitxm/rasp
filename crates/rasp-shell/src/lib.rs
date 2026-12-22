@@ -5,6 +5,7 @@ mod editorconfig;
 mod error;
 mod lang;
 mod lexer;
+mod lint;
 mod options;
 mod parser;
 mod pattern;
@@ -18,6 +19,7 @@ mod walk;
 
 use std::path::Path;
 
+pub use lint::{Finding, Severity, lint};
 pub use options::{Options, Style};
 pub use parser::Lang;
 

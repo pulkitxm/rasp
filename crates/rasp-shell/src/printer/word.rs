@@ -10,8 +10,8 @@ use crate::walk::{Node, Visitor, walk};
 
 struct UnclosedHdoc(bool);
 
-impl Visitor for UnclosedHdoc {
-    fn enter(&mut self, node: Node<'_>) -> bool {
+impl<'a> Visitor<'a> for UnclosedHdoc {
+    fn enter(&mut self, node: Node<'a>) -> bool {
         if let Node::Redirect(redir) = node
             && redir.is_hdoc()
             && !redir.close_pos().is_valid()

@@ -257,8 +257,8 @@ impl Recorder {
     }
 }
 
-impl Visitor for Recorder {
-    fn enter(&mut self, node: Node<'_>) -> bool {
+impl<'a> Visitor<'a> for Recorder {
+    fn enter(&mut self, node: Node<'a>) -> bool {
         let mut frame = frame(node);
         frame.dashed |= self.frames.last().is_some_and(|outer| outer.dashed);
         match node {

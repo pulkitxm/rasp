@@ -1,0 +1,297 @@
+use crate::ast::{Comment, File, Stmt, SubstForm, Word, WordPart};
+use crate::pos::Pos;
+use crate::walk::{Node, Visitor, walk_stmts};
+
+pub(super) type Id = usize;
+
+pub(super) struct Entry<'a> {
+    pub(super) node: Node<'a>,
+    parent: Id,
+    next: Id,
+    start: usize,
+    stop: usize,
+}
+
+pub(super) struct Tree<'a> {
+    pub(super) src: &'a str,
+    lines: Vec<usize>,
+    entries: Vec<Entry<'a>>,
+    backquotes: Vec<Backquote>,
+}
+
+struct Backquote {
+    start: usize,
+    stop: usize,
+    quoted: bool,
+}
+
+struct Builder<'a> {
+    entries: Vec<Entry<'a>>,
+    open: Vec<Id>,
+}
+
+const fn at(pos: Pos) -> usize {
+    pos.offset() as usize
+}
+
+pub(super) const fn stmt_start(stmt: &Stmt) -> usize {
+    at(stmt.position)
+}
+
+const fn advance(column: usize, c: char) -> usize {
+    if c == '\t' {
+        (column | 7) + 1
+    } else {
+        column + 1
+    }
+}
+
+fn unescaped(chars: &[(usize, char)], quoted: bool) -> Vec<(usize, char)> {
+    let mut out = Vec::with_capacity(chars.len());
+    let mut chars = chars.iter().copied();
+    while let Some((at, c)) = chars.next() {
+        if c != '\\' {
+            out.push((at, c));
+            continue;
+        }
+        match chars.next() {
+            Some((_, '\n')) => {}
+            Some((at, next)) if matches!(next, '$' | '`' | '\\') || (quoted && next == '"') => {
+                out.push((at, next));
+            }
+            Some(next) => out.extend([(at, c), next]),
+            None => out.push((at, c)),
+        }
+    }
+    out
+}
+
+fn span(node: Node<'_>) -> (usize, usize) {
+    match node {
+        Node::List(_) => (0, 0),
+        Node::Stmt(stmt) => (at(stmt.position), at(stmt.end())),
+        Node::Comment(comment) => (at(comment.hash), at(comment.end())),
+        Node::Command(cmd) => (at(cmd.pos()), at(cmd.end())),
+        Node::Assign(assign) => (at(assign.pos()), at(assign.end())),
+        Node::Array(array) => (at(array.lparen), at(array.rparen) + 1),
+        Node::Elem(elem) => (
+            at(elem.pos()),
+            elem.value
+                .as_ref()
+                .map_or_else(|| at(elem.pos()), |word| at(word.end())),
+        ),
+        Node::Redirect(redir) => (at(redir.pos()), at(redir.word.end())),
+        Node::Heredoc(redir) => redir
+            .body()
+            .map_or((0, 0), |word| (at(word.pos()), at(word.end()))),
+        Node::Word(word) => (at(word.pos()), at(word.end())),
+        Node::Part(part) => (at(part.pos()), at(part.end())),
+        Node::Lit(lit) => (at(lit.pos), at(lit.end)),
+        Node::Arithm(expr) => (at(expr.pos()), at(expr.end())),
+        Node::Test(expr) => (at(expr.pos()), at(expr.end())),
+        Node::CaseItem(item) => (at(item.pos()), at(item.op_pos)),
+    }
+}
+
+impl<'a> Visitor<'a> for Builder<'a> {
+    fn enter(&mut self, node: Node<'a>) -> bool {
+        let id = self.entries.len();
+        let (start, stop) = span(node);
+        self.entries.push(Entry {
+            node,
+            parent: self.open.last().copied().unwrap_or_default(),
+            next: id + 1,
+            start,
+            stop,
+        });
+        self.open.push(id);
+        true
+    }
+
+    fn leave(&mut self) {
+        let next = self.entries.len();
+        if let Some(entry) = self.open.pop().and_then(|id| self.entries.get_mut(id)) {
+            entry.next = next;
+        }
+    }
+}
+
+impl<'a> Tree<'a> {
+    pub(super) fn new(src: &'a str, file: &'a File) -> Self {
+        let mut builder = Builder {
+            entries: Vec::new(),
+            open: Vec::new(),
+        };
+        walk_stmts(&file.stmts, &file.last, &mut builder);
+        let lines = std::iter::once(0)
+            .chain(src.match_indices('\n').map(|(at, _)| at + 1))
+            .collect();
+        let mut tree = Self {
+            src,
+            lines,
+            entries: builder.entries,
+            backquotes: Vec::new(),
+        };
+        tree.backquotes = (0..tree.len())
+            .filter_map(|id| tree.backquote(id))
+            .collect();
+        tree
+    }
+
+    fn backquote(&self, id: Id) -> Option<Backquote> {
+        let Node::Part(WordPart::Cmd(subst)) = self.node(id) else {
+            return None;
+        };
+        if subst.form != SubstForm::Backquotes {
+            return None;
+        }
+        let quoted = self
+            .parent(id)
+            .is_some_and(|id| matches!(self.node(id), Node::Part(WordPart::Double(_))));
+        let left = at(subst.left);
+        let escapes = self.src.get(left..)?.find('`')?;
+        Some(Backquote {
+            start: left + escapes + 1,
+            stop: at(subst.right),
+            quoted,
+        })
+    }
+
+    fn line(&self, line: usize) -> &'a str {
+        self.lines
+            .get(line - 1)
+            .and_then(|start| self.src.get(*start..))
+            .and_then(|rest| rest.split('\n').next())
+            .unwrap_or_default()
+    }
+
+    fn shown_column(&self, line: usize, target: usize) -> usize {
+        let mut column = 0;
+        let mut shown = 1;
+        for c in self.line(line).chars() {
+            if column + 1 >= target {
+                return shown;
+            }
+            column = advance(column, c);
+            shown += 1;
+        }
+        shown + target.saturating_sub(column + 1)
+    }
+
+    fn inside_backquotes(&self, offset: usize) -> Option<(usize, usize)> {
+        let mut around = self
+            .backquotes
+            .iter()
+            .filter(|quote| (quote.start..=quote.stop).contains(&offset));
+        let mut quote = around.next()?;
+        let mut chars: Vec<(usize, char)> = self
+            .src
+            .get(quote.start..=quote.stop)?
+            .char_indices()
+            .map(|(at, c)| (quote.start + at, c))
+            .collect();
+        let (mut line, column) = self.plain_position(quote.start);
+        let mut column = 1 + self.line(line).chars().take(column - 1).fold(0, advance);
+        loop {
+            chars = unescaped(&chars, quote.quoted);
+            let next = around.next();
+            let until = next.map_or(offset, |next| next.start);
+            let inside = chars.partition_point(|(at, _)| *at < until);
+            for (_, c) in chars.drain(..inside) {
+                if c == '\n' {
+                    line += 1;
+                    column = 1;
+                } else {
+                    column = 1 + advance(column - 1, c);
+                }
+            }
+            let Some(next) = next else {
+                return Some((line, self.shown_column(line, column)));
+            };
+            quote = next;
+        }
+    }
+
+    pub(super) const fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub(super) fn node(&self, id: Id) -> Node<'a> {
+        self.entries
+            .get(id)
+            .map_or(Node::List(""), |entry| entry.node)
+    }
+
+    pub(super) fn parent(&self, id: Id) -> Option<Id> {
+        let entry = self.entries.get(id)?;
+        (id > 0).then_some(entry.parent)
+    }
+
+    pub(super) fn ancestors(&self, id: Id) -> impl Iterator<Item = Id> {
+        std::iter::successors(self.parent(id), |id| self.parent(*id))
+    }
+
+    pub(super) fn after(&self, id: Id) -> Id {
+        self.entries.get(id).map_or(id + 1, |entry| entry.next)
+    }
+
+    pub(super) fn children(&self, id: Id) -> impl Iterator<Item = Id> {
+        let stop = self.after(id);
+        std::iter::successors((id + 1 < stop).then_some(id + 1), move |id| {
+            let next = self.after(*id);
+            (next < stop).then_some(next)
+        })
+    }
+
+    pub(super) fn within(&self, id: Id) -> std::ops::Range<Id> {
+        id + 1..self.after(id)
+    }
+
+    pub(super) fn span(&self, id: Id) -> (usize, usize) {
+        self.entries
+            .get(id)
+            .map_or((0, 0), |entry| (entry.start, entry.stop))
+    }
+
+    pub(super) fn stop(&self, id: Id) -> usize {
+        self.within(id)
+            .map(|id| self.span(id).1)
+            .fold(self.span(id).1, usize::max)
+    }
+
+    pub(super) fn position(&self, offset: usize) -> (usize, usize) {
+        self.inside_backquotes(offset)
+            .unwrap_or_else(|| self.plain_position(offset))
+    }
+
+    fn plain_position(&self, offset: usize) -> (usize, usize) {
+        let line = self.lines.partition_point(|start| *start <= offset);
+        let start = self
+            .lines
+            .get(line.saturating_sub(1))
+            .copied()
+            .unwrap_or_default();
+        let column = self
+            .src
+            .get(start..offset)
+            .map_or(0, |text| text.chars().count());
+        (line, column + 1)
+    }
+
+    pub(super) fn comments(&self) -> impl Iterator<Item = (Id, &'a Comment)> {
+        self.entries
+            .iter()
+            .enumerate()
+            .filter_map(|(id, entry)| match entry.node {
+                Node::Comment(comment) => Some((id, comment)),
+                _ => None,
+            })
+    }
+
+    pub(super) fn words(&self, id: Id) -> impl Iterator<Item = (Id, &'a Word)> {
+        self.children(id).filter_map(|id| match self.node(id) {
+            Node::Word(word) => Some((id, word)),
+            _ => None,
+        })
+    }
+}
