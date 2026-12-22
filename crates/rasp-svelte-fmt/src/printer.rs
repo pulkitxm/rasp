@@ -250,6 +250,9 @@ impl<'a> Printer<'a, '_> {
 
     pub(crate) fn root(&mut self, mut root: Root<'a>) -> Doc<'a> {
         attach_comments(&mut root);
+        if self.preserve_whitespace {
+            return self.in_place(root);
+        }
         if self.options.sections.is_empty() {
             return self.unsorted(root);
         }
@@ -318,6 +321,29 @@ impl<'a> Printer<'a, '_> {
         group(Doc::List(docs))
     }
 
+    fn in_place(&mut self, root: Root<'a>) -> Doc<'a> {
+        let mut parts: Vec<_> = [root.module, root.instance, root.css]
+            .into_iter()
+            .flatten()
+            .collect();
+        parts.sort_unstable_by_key(|part| part.start);
+        let mut docs = Vec::new();
+        let mut at = 0;
+        for part in parts {
+            docs.push(self.raw(at, part.start));
+            docs.push(self.embedded_tag(
+                part.name,
+                &part.attributes,
+                part.content,
+                is_ignored(&part),
+            ));
+            at = part.end;
+        }
+        docs.push(self.raw(at, self.text.trim_end().len()));
+        docs.push(Doc::Hardline);
+        group(Doc::List(docs))
+    }
+
     fn unsorted(&mut self, mut root: Root<'a>) -> Doc<'a> {
         let mut nodes = std::mem::take(&mut root.children);
         nodes.extend(root.options.take());
@@ -367,11 +393,7 @@ impl<'a> Printer<'a, '_> {
                 docs.push(Doc::Hardline);
             }
         }
-        let ignored = part
-            .comments
-            .last()
-            .is_some_and(|(data, _)| data.trim() == "prettier-ignore");
-        docs.push(self.embedded_tag(part.name, &part.attributes, part.content, ignored));
+        docs.push(self.embedded_tag(part.name, &part.attributes, part.content, is_ignored(part)));
         if sorted {
             docs.push(Doc::Hardline);
         }
@@ -1035,7 +1057,6 @@ impl<'a> Printer<'a, '_> {
         let first = children.first();
         let last = children.last();
         let edges_matter = self.options.whitespace_sensitivity == Sensitivity::Strict
-            || self.preserve_whitespace
             || element.element_type == ElementType::Title
             || pre;
         let hugs = |touches: bool| {
@@ -1526,6 +1547,12 @@ fn options_comment<'a>(nodes: &mut Vec<Node<'a>>, start: usize) -> Option<Doc<'a
     }
     nodes.drain(at..=before);
     Some(comment(data))
+}
+
+fn is_ignored(part: &Part<'_>) -> bool {
+    part.comments
+        .last()
+        .is_some_and(|(data, _)| data.trim() == "prettier-ignore")
 }
 
 fn attach_comments(root: &mut Root<'_>) {

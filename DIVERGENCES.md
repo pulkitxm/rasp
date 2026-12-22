@@ -1,6 +1,6 @@
 # Divergences
 
-Places where `rasp fmt` deliberately prints something other than the formatter it otherwise matches, because matching it would change what the code does or renders.
+Places where `rasp fmt` deliberately prints something other than the formatter it otherwise matches, because matching it would change what the code does or renders. The few entries that are only about layout say so.
 
 ## YAML: indented front matter stays as written
 
@@ -668,7 +668,7 @@ $sizes: (
 
 ## SCSS: a map in a map has the same indentation inside a directive
 
-Prettier 3.10.3 indents a map inside a map two levels further when the declaration stands in a block such as `@if` or `@each`. rasp indents it the same everywhere.
+Prettier 3.10.3 indents a map inside a map two levels further when the declaration stands in a block such as `@if` or `@each`. rasp indents it the same everywhere. This is only about layout.
 
 With the source:
 
@@ -1143,9 +1143,31 @@ prettier-plugin-svelte 4.2.0 formats a nested `<script type="text/template">` as
 
 Inside a `<pre>`, Prettier also indents the content of `{#if}`, `{#each}` and the other blocks and moves it to lines of its own, which adds spaces and line breaks to the text on the page. rasp keeps that text as it is.
 
+## Svelte: a page with `preserveWhitespace` keeps its markup
+
+With `<svelte:options preserveWhitespace />` every space and line break between two tags reaches the browser. prettier-plugin-svelte 4.2.0 joins and indents the text all the same, so `<p>a  b</p>` becomes `<p>a b</p>` and a space or a line break appears between elements that had none. rasp formats the scripts and styles of such a page where they stand, and leaves everything between them as written.
+
+With the source:
+
+```text
+<svelte:options preserveWhitespace />
+<p>a  b</p><script>
+  let c=1
+</script>
+```
+
+Prettier moves the script and changes the text, and rasp prints:
+
+```text
+<svelte:options preserveWhitespace />
+<p>a  b</p><script>
+  let c = 1;
+</script>
+```
+
 ## Svelte: a chain of calls in a block header stays on one line
 
-prettier-plugin-svelte 4.2.0 prints the header of a block on one line, except that Prettier has already broken some chains of calls when the plugin joins the lines. rasp prints them on one line too.
+prettier-plugin-svelte 4.2.0 prints the header of a block on one line, except that Prettier has already broken some chains of calls when the plugin joins the lines. rasp prints them on one line too. This is only about layout.
 
 With the source:
 

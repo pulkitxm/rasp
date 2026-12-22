@@ -158,3 +158,28 @@ fn the_value_of_an_empty_then_block_is_kept() {
         check("{}", source, source);
     }
 }
+
+#[test]
+fn a_page_that_preserves_whitespace_keeps_its_markup() {
+    let markup = "\n\n\n<p>  a\n   b  \n\n\n é</p>  \n<b>c</b><i\n>d</i>{#if x}  <u>e</u>{/if}\n";
+    for option in ["preserveWhitespace", "preserveWhitespace={true}"] {
+        for config in ["{}", r#"{ "svelteSortOrder": "none" }"#] {
+            check(
+                config,
+                &format!(
+                    "<svelte:options {option} />{markup}<script>\nlet a=1\n</script>{markup}<!-- prettier-ignore -->\n<style>\na{{ b:c }}\n</style>  \n\n"
+                ),
+                &format!(
+                    "<svelte:options {option} />{markup}<script>\n  let a = 1;\n</script>{markup}<!-- prettier-ignore -->\n<style>\na{{ b:c }}\n</style>\n"
+                ),
+            );
+        }
+        let bare = format!("{markup}<svelte:options   {option}/>{markup}");
+        check("{}", &bare, &bare);
+    }
+    check_with_prettier(
+        "{}",
+        "<svelte:options preserveWhitespace={false} />\n<p>  a\n b</p>\n",
+        "<svelte:options preserveWhitespace={false} />\n\n<p>a b</p>\n",
+    );
+}
