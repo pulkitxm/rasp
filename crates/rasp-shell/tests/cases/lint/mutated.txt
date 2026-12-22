@@ -8222,7 +8222,7 @@ grep a | wc b
 2126 2:1-2:7 style
 === fallbacks and counts 64|case.sh|all|fix
 #!/bin/bash
-grep a | wc -- 
+grep a | wc --␠
 ---
 2126 2:1-2:7 style
 === fallbacks and counts 65|case.sh|all|fix
