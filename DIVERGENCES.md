@@ -878,3 +878,25 @@ x := _a_ * b
 }
 {{< /highlight >}}
 ```
+
+## Markdown: the body of a MyST directive that is not Markdown stays as written
+
+MyST reads `:::{name}` as a directive up to the next `:::`. The body of `{code-block}`, `{toctree}` or `{math}` is not Markdown. Prettier 3.10.3 formats it as Markdown: code loses its indentation, and `*`, which adds all pages to a `{toctree}`, becomes `-`. rasp formats the body of directives that hold Markdown, such as `{note}` and `{tab-item}`, and prints any other directive as written.
+
+With the source:
+
+```text
+:::{code-block} yaml
+a:
+  b: *c*
+:::
+```
+
+Prettier prints the following, rasp keeps the source:
+
+```text
+:::{code-block} yaml
+a:
+b: _c_
+:::
+```

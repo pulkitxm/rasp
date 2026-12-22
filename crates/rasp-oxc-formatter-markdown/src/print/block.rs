@@ -306,10 +306,15 @@ pub fn shortcode_end(
     index: usize,
     f: &MarkdownFormatter<'_, '_>,
 ) -> Option<usize> {
+    let source = f.context().source_text().as_str();
+    if let Block::ContainerDirective(directive) = &blocks[index] {
+        let colons = kept_directive(directive.opening.slice(source))?;
+        let close = closing_colons(source, directive.opening.end as usize, colons)?;
+        return (index..blocks.len()).find(|&i| blocks[i].span().end as usize > close);
+    }
     if !matches!(blocks[index], Block::Paragraph(_) | Block::Liquid(_)) {
         return None;
     }
-    let source = f.context().source_text().as_str();
     let span = blocks[index].span();
     let mut start = span.start as usize;
     let close = span.slice(source).split_inclusive('\n').find_map(|line| {
@@ -318,6 +323,82 @@ pub fn shortcode_end(
         closing_tag(source, start - rest.len(), name, hugo)
     })?;
     (index..blocks.len()).find(|&i| blocks[i].span().end as usize > close)
+}
+
+const MARKDOWN_DIRECTIVES: &[&str] = &[
+    "admonition",
+    "applies-item",
+    "applies-switch",
+    "aside",
+    "attention",
+    "card",
+    "card-carousel",
+    "carousel",
+    "caution",
+    "container",
+    "danger",
+    "definition",
+    "deprecated",
+    "details",
+    "div",
+    "dropdown",
+    "epigraph",
+    "error",
+    "example",
+    "exercise",
+    "figure",
+    "glossary",
+    "grid",
+    "grid-item",
+    "grid-item-card",
+    "group-tab",
+    "highlights",
+    "hint",
+    "important",
+    "lemma",
+    "list-table",
+    "margin",
+    "note",
+    "only",
+    "proof",
+    "pull-quote",
+    "seealso",
+    "sidebar",
+    "solution",
+    "step",
+    "stepper",
+    "tab",
+    "tab-item",
+    "tab-set",
+    "table",
+    "tabs",
+    "theorem",
+    "tip",
+    "todo",
+    "topic",
+    "versionadded",
+    "versionchanged",
+    "versionremoved",
+    "warning",
+];
+
+fn kept_directive(line: &str) -> Option<usize> {
+    let rest = line.trim_start_matches(':');
+    let colons = line.len() - rest.len();
+    let (name, _) = rest.trim_start().strip_prefix('{')?.split_once('}')?;
+    let named = name.starts_with(|c: char| c.is_ascii_alphabetic())
+        && !name.contains(|c: char| c == '=' || c.is_whitespace());
+    (colons >= 3 && named && !MARKDOWN_DIRECTIVES.contains(&name)).then_some(colons)
+}
+
+fn closing_colons(source: &str, after: usize, colons: usize) -> Option<usize> {
+    let mut position = after;
+    source[after..].split_inclusive('\n').find_map(|line| {
+        position += line.len();
+        let fence = line.trim_start_matches([' ', '\t', '>']).trim_end();
+        (fence.len() >= colons && fence.bytes().all(|byte| byte == b':'))
+            .then_some(position - line.len())
+    })
 }
 
 fn closing_tag(source: &str, after: usize, name: &str, hugo: bool) -> Option<usize> {

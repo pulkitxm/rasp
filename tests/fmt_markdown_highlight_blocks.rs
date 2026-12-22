@@ -128,3 +128,38 @@ fn tags_move_with_their_list_item() {
         "- {{< note >}}\n  a\n    b\n  {{< /note >}}\n\n* [ ] {{< tip >}}\n    c\n  {{< /tip >}}\n"
     );
 }
+
+#[test]
+fn the_body_of_a_myst_directive_stays_as_written_unless_it_is_markdown() {
+    for source in [
+        ":::{code-block} yaml\n:name: x\n\na:\n  b:\n  - c\n    *d* __e__\n---\n# f\n:::\n",
+        ":::{code} yaml\na:\n  b: 1\n---\nc:\n  d: 2\n:::\n",
+        "::: {toctree}\n:glob:\n\n*\na/*\n:::\n",
+        ":::{math}\na_1 *b* \\\\\n  c\n:::\n",
+        ":::{image} a.png\n:alt: a *b* c\n:::\n",
+        "- a\n\n  :::{code} py\n  if a:\n\n      *b()\n  :::\n",
+        "> :::{code} py\n> if a:\n>     *b()\n> :::\n",
+        ":::::{tab-set}\n::::{tab-item} A\n:::{code-block} sh\na \\\n  b *c*\n:::\n::::\n:::::\n",
+        "::::{tab-item} A\n:::{code} yaml\na:\n- b:\n    c: *d\n:::\n::::\n::::{tab-item} B\n:::{code} yaml\na:\n- b:\n    c: *d\n:::\n::::\n",
+        "::::{code} md\n:::{code} a\n*b*\n:::\n*c*\n\n\n*d*\n::::\n",
+    ] {
+        assert_eq!(formatted(source), source);
+    }
+    for (source, expected) in [
+        (
+            ":::{note}\n* b\n\n*a*\n:::\n",
+            ":::{note}\n- b\n\n_a_\n:::\n",
+        ),
+        (
+            "::: {.callout-note}\n*a*\n:::\n",
+            "::: {.callout-note}\n_a_\n:::\n",
+        ),
+        (":::{code}\n*a*\n\n* b\n", ":::{code}\n_a_\n\n- b\n"),
+        (
+            ":::{code}\n*a*\n:::\n\n*b*\n",
+            ":::{code}\n*a*\n:::\n\n_b_\n",
+        ),
+    ] {
+        assert_eq!(formatted(source), expected);
+    }
+}
