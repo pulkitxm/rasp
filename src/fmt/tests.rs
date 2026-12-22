@@ -557,6 +557,18 @@ fn diff_summary_counts_lines() {
 
 #[test]
 #[cfg(all(feature = "markup", feature = "js"))]
+fn svelte_leaves_a_template_literal_with_a_block_comment_marker_as_written() {
+    for text in [
+        "<script>\n  let a = 1;\n  const page = `\n    <style>\n      a { b: c; } /* note */\n      d { e: f; }\n    </style>\n  `;\n  let b = 2;\n</script>\n",
+        "<script>\n  const accept = \"*/*\";\n  const page = `\n    one\n      two\n  `;\n  let b = 2;\n</script>\n",
+        "<script>\n  /* a `note` */\n  const page = `\n    one\n  `;\n  let b = 2;\n</script>\n",
+    ] {
+        assert_eq!(format_default("a.svelte", text), text);
+    }
+}
+
+#[test]
+#[cfg(all(feature = "markup", feature = "js"))]
 fn svelte_keeps_identifiers_attributes_and_comments_that_end_in_multibyte_characters() {
     let text = "<script>\n  let \u{3b1}\u{3b2} = 1; // \u{65e5}\u{672c}\n</script>\n\n{#each things as \u{102a7}}\n  <p class=\u{3b1}\u{3b2}>{\u{102a7}}</p>\n{/each}\n";
     let out = format_default("multibyte.svelte", text);

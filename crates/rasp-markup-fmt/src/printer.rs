@@ -2306,7 +2306,9 @@ fn reflow_lines<'i, 'o: 'i>(
                         break;
                     }
                 }
-                '*' if chars.next_if(|(_, next)| *next == '/').is_some() => {
+                '*' if pair_stack.last() == Some(&'*')
+                    && chars.next_if(|(_, next)| *next == '/').is_some() =>
+                {
                     pair_stack.pop();
                 }
                 '\\' if matches!(pair_stack.last(), Some('\'' | '"' | '`')) => {
