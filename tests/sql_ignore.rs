@@ -93,3 +93,39 @@ fn files_over_the_size_limit_of_sqruff_are_skipped_with_a_warning() {
     assert_eq!(linted(dir.path()), ["off/dump.sql"]);
     unchanged(dir.path(), &["dump.sql", "low/a.sql"]);
 }
+
+#[test]
+fn a_file_over_the_limit_of_characters_is_skipped() {
+    let limits = "[sqruff]\nlarge_file_skip_char_limit = 5\n";
+    let dir = project(&[(".sqruff", limits), ("a.sql", MESSY)]);
+    let output = rasp(dir.path(), &["fmt", "."]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let warning = "skipped a.sql: 19 characters is over the large_file_skip_char_limit of 5";
+    assert!(stderr.contains(warning), "{stderr}");
+    unchanged(dir.path(), &["a.sql"]);
+}
+
+#[test]
+fn an_ignore_file_that_cannot_be_read_stops_the_run() {
+    let dir = project(&[
+        (".sqruffignore", "vendor/\n[z-a]\n"),
+        ("vendor/a.sql", MESSY),
+        ("b.sql", MESSY),
+    ]);
+    for args in [&["fmt", "."][..], &["lint", "--fix", "."]] {
+        let output = rasp(dir.path(), args);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(".sqruffignore"), "{stderr}");
+    }
+    unchanged(dir.path(), &["vendor/a.sql", "b.sql"]);
+}
+
+#[test]
+fn a_file_that_prettierignore_names_is_not_reported_for_its_size() {
+    let dump = format!("{MESSY}{}", "-- row\n".repeat(3000));
+    let dir = project(&[(".prettierignore", "dump.sql\n"), ("dump.sql", &dump)]);
+    let output = rasp(dir.path(), &["fmt", "."]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("dump.sql"), "{stderr}");
+}

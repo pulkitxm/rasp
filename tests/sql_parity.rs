@@ -416,6 +416,16 @@ fn fmt_and_fix_keep_text_that_a_space_would_change() {
             "mariadb",
             &["CREATE USER 'a'@'localhost' IDENTIFIED BY 'b';\n"],
         ),
+        ("mysql", &["DELIMITER ~\n"]),
+        (
+            "oracle",
+            &[
+                "SELECT a FROM t WHERE b MULTISET EXCEPT ALL c = d;\n",
+                "CREATE INDEX i ON t (a) STORAGE (INITIAL 64K NEXT 1M);\n",
+            ],
+        ),
+        ("db2", &["SELECT x'00ff' FROM t;\n"]),
+        ("teradata", &[".IF ERRORCODE > 0 THEN .QUIT 4\n"]),
         ("duckdb", &["SELECT 'abc' ^@ 'a';\n"]),
         (
             "ansi",

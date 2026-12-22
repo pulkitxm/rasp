@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, anyhow};
@@ -76,55 +77,82 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     fix_text(&with_rules(&config, true)?, &config, path, text)
 }
 
-pub(crate) struct Scope {
-    root: String,
-    ignore: IgnoreFile,
-    config: FluffConfig,
+pub(crate) fn in_scope(root: &Path, files: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
+    let ignore = IgnoreFile::new_from_root(root)
+        .map_err(|error| anyhow!("cannot read .sqruffignore: {error}"))?;
+    let Ok(config) = config(root) else {
+        return Ok(files);
+    };
+    let mut limits = HashMap::new();
+    Ok(files
+        .into_iter()
+        .filter(|file| {
+            if !is_sql(&file.to_string_lossy()) {
+                return true;
+            }
+            if ignored(root, &ignore, file) {
+                return false;
+            }
+            let limits = limits
+                .entry(file.parent().map(Path::to_path_buf))
+                .or_insert_with(|| Limits::new(&config, file));
+            let reason = limits.exceeded_by(file);
+            if let Some(reason) = &reason {
+                crate::skipped::report(file, reason);
+            }
+            reason.is_none()
+        })
+        .collect())
 }
 
-impl Scope {
-    pub(crate) fn new(root: &Path) -> Result<Self> {
-        Ok(Self {
-            root: root.to_string_lossy().into_owned(),
-            ignore: IgnoreFile::new_from_root(root).map_err(|error| anyhow!(error))?,
-            config: config(root)?,
-        })
-    }
+fn ignored(root: &Path, ignore: &IgnoreFile, file: &Path) -> bool {
+    let options = PathDiscoveryOptions {
+        working_path: Some(root.to_string_lossy().into_owned()),
+        target_file_exts: &[".sql".to_owned()],
+        ignorer: Some(&|path| ignore.is_ignored(path)),
+        check_non_existent_file: true,
+        ..PathDiscoveryOptions::default()
+    };
+    paths_from_path_with_options(file.to_path_buf(), options).is_empty()
+}
 
-    pub(crate) fn contains(&self, path: &Path) -> bool {
-        !self.ignored(path) && !self.too_large(path)
-    }
+const BYTE_LIMIT: &str = "large_file_skip_byte_limit";
+const CHAR_LIMIT: &str = "large_file_skip_char_limit";
 
-    fn ignored(&self, path: &Path) -> bool {
-        let options = PathDiscoveryOptions {
-            working_path: Some(self.root.clone()),
-            target_file_exts: &[".sql".to_owned()],
-            ignorer: Some(&|path| self.ignore.is_ignored(path)),
-            check_non_existent_file: true,
-            ..PathDiscoveryOptions::default()
-        };
-        paths_from_path_with_options(path.to_path_buf(), options).is_empty()
-    }
+struct Limits {
+    bytes: Option<i128>,
+    chars: Option<i128>,
+}
 
-    fn too_large(&self, path: &Path) -> bool {
-        const LIMIT: &str = "large_file_skip_byte_limit";
-        let Some((size, config)) = std::fs::metadata(path)
-            .ok()
-            .zip(self.config.make_child_from_path(path).ok())
-        else {
-            return false;
+impl Limits {
+    fn new(config: &FluffConfig, file: &Path) -> Self {
+        let config = config.make_child_from_path(file).ok();
+        let limit = |key| {
+            match config.as_ref()?.get(key, "core") {
+                Value::Int(limit) => Some(i128::from(*limit)),
+                Value::String(limit) => limit.trim().parse().ok(),
+                _ => None,
+            }
+            .filter(|limit| *limit != 0)
         };
-        let Value::Int(limit) = *config.get(LIMIT, "core") else {
-            return false;
-        };
-        let large = limit > 0 && size.len() > u64::from(limit.unsigned_abs());
-        if large {
-            crate::skipped::report(
-                path,
-                &format!("{} bytes is over the {LIMIT} of {limit}", size.len()),
-            );
+        Self {
+            bytes: limit(BYTE_LIMIT),
+            chars: limit(CHAR_LIMIT),
         }
-        large
+    }
+
+    fn exceeded_by(&self, file: &Path) -> Option<String> {
+        let over = |size: usize, unit: &str, key: &str, limit: Option<i128>| {
+            limit
+                .filter(|limit| i128::try_from(size).is_ok_and(|size| size > *limit))
+                .map(|limit| format!("{size} {unit} is over the {key} of {limit}"))
+        };
+        let bytes = usize::try_from(std::fs::metadata(file).ok()?.len()).ok()?;
+        over(bytes, "bytes", BYTE_LIMIT, self.bytes).or_else(|| {
+            let limit = self.chars?;
+            let text = std::fs::read_to_string(file).ok()?;
+            over(text.chars().count(), "characters", CHAR_LIMIT, Some(limit))
+        })
     }
 }
 

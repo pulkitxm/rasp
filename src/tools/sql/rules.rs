@@ -176,10 +176,10 @@ fn verbatim_parts(context: &RuleContext<'_>) -> HashSet<u32> {
 }
 
 fn changes_a_token(tokens: &[ErasedSegment], place: usize, fix: &LintFix) -> bool {
-    let (before, after) = match fix {
-        LintFix::CreateBefore { .. } => (1, 0),
-        LintFix::CreateAfter { .. } => (0, 1),
-        LintFix::Delete { .. } => (1, 1),
+    let (before, after, joins) = match fix {
+        LintFix::CreateBefore { .. } => (1, 0, false),
+        LintFix::CreateAfter { .. } => (0, 1, false),
+        LintFix::Delete { .. } => (1, 1, true),
         LintFix::Replace { .. } => return false,
     };
     let near = |index: Option<usize>| index.and_then(|index| tokens.get(index));
@@ -189,21 +189,30 @@ fn changes_a_token(tokens: &[ErasedSegment], place: usize, fix: &LintFix) -> boo
     ) else {
         return false;
     };
-    let (left, right) = (left.raw(), right.raw());
-    let (Some(last), Some(first)) = (left.chars().last(), right.chars().next()) else {
+    let (Some(last), Some(first)) = (left.raw().chars().last(), right.raw().chars().next()) else {
         return false;
     };
-    let opens = if matches!(fix, LintFix::Delete { .. }) {
-        OPERATOR
-    } else {
-        "=<>/|&^#"
-    };
+    changes_a_word(left, last, first, joins)
+        || changes_an_account(left.raw(), right.raw(), last)
+        || (OPERATOR.contains(last) && if joins { OPERATOR } else { "=<>/|&^#" }.contains(first))
+}
+
+fn changes_a_word(left: &ErasedSegment, last: char, first: char, joins: bool) -> bool {
+    let in_word = |letter: char| letter.is_alphanumeric() || letter == '_';
+    let keyword = left.is_type(SyntaxKind::Keyword);
+    let prefix = !keyword || left.raw().chars().count() < 3;
+    in_word(last)
+        && (in_word(first)
+            || ("'\"".contains(first) && (joins || prefix))
+            || (joins && keyword && (first == '.' || OPERATOR.contains(first))))
+}
+
+fn changes_an_account(left: &str, right: &str, last: char) -> bool {
     left == "@"
         || right == "@"
         || (right.starts_with('@')
             && !right.chars().skip(1).any(|next| OPERATOR.contains(next))
             && (last.is_alphanumeric() || "_\"'`".contains(last)))
-        || (OPERATOR.contains(last) && opens.contains(first))
 }
 
 const OPERATOR: &str = "~!@#%^&|?+-*/<>=:";

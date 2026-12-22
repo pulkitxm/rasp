@@ -383,23 +383,24 @@ pub(crate) struct LintOptions {
 }
 
 #[cfg(feature = "sql")]
-pub(crate) fn in_scope(root: &Path, files: Vec<PathBuf>) -> Vec<PathBuf> {
-    let is_sql = |file: &PathBuf| sql::is_sql(&file.to_string_lossy());
-    if !files.iter().any(is_sql) {
-        return files;
+pub(crate) fn in_scope(root: &Path, files: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
+    if files
+        .iter()
+        .any(|file| linter(file) == Some(Linter::Sqruff))
+    {
+        sql::in_scope(root, files)
+    } else {
+        Ok(files)
     }
-    let Ok(scope) = sql::Scope::new(root) else {
-        return files;
-    };
-    files
-        .into_iter()
-        .filter(|file| !is_sql(file) || scope.contains(file))
-        .collect()
 }
 
 #[cfg(not(feature = "sql"))]
-pub(crate) fn in_scope(_: &Path, files: Vec<PathBuf>) -> Vec<PathBuf> {
-    files
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the signature is the one of the build with SQL"
+)]
+pub(crate) fn in_scope(_: &Path, files: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
+    Ok(files)
 }
 
 fn collect(
@@ -762,7 +763,7 @@ pub(crate) fn lint(
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let fix = options.fix;
     let started = Instant::now();
-    let files = &in_scope(root, files.to_vec());
+    let files = &in_scope(root, files.to_vec())?;
     let plan = Plan::new(config, &[])?;
     let mut outcome = Outcome::default();
     #[cfg(feature = "sql")]
