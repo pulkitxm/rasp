@@ -1,0 +1,17 @@
+[
+{"config": "only_rules:\n  - multiline_literal_brackets\n", "examples": [
+{"path": "1.swift", "source": "let trio = [\"harry\", \"ronald\", \"hermione\"]\nlet houseCup = [\"gryffindor\": 460, \"hufflepuff\": 370, \"ravenclaw\": 410, \"slytherin\": 450]", "findings": []},
+{"path": "2.swift", "source": "let trio = [\n    \"harry\",\n    \"ronald\",\n    \"hermione\"\n]\nlet houseCup = [\n    \"gryffindor\": 460,\n    \"hufflepuff\": 370,\n    \"ravenclaw\": 410,\n    \"slytherin\": 450\n]", "findings": []},
+{"path": "3.swift", "source": "let trio = [\n    \"harry\", \"ronald\", \"hermione\"\n]\nlet houseCup = [\n    \"gryffindor\": 460, \"hufflepuff\": 370,\n    \"ravenclaw\": 410, \"slytherin\": 450\n]", "findings": []},
+{"path": "4.swift", "source": "_ = [\n    1,\n    2,\n    3,\n    4,\n    5, 6,\n    7, 8, 9\n]", "findings": []},
+{"path": "5.swift", "source": "let trio = [\"harry\",\n            \"ronald\",\n            \"hermione\"\n]", "findings": ["1:13 warning: Multiline literals should have their surrounding brackets in a new line"]},
+{"path": "6.swift", "source": "let houseCup = [\"gryffindor\": 460, \"hufflepuff\": 370,\n                \"ravenclaw\": 410, \"slytherin\": 450\n]", "findings": ["1:17 warning: Multiline literals should have their surrounding brackets in a new line"]},
+{"path": "7.swift", "source": "let houseCup = [\"gryffindor\": 460,\n                \"hufflepuff\": 370,\n                \"ravenclaw\": 410,\n                \"slytherin\": 450]", "findings": ["1:17 warning: Multiline literals should have their surrounding brackets in a new line", "4:33 warning: Multiline literals should have their surrounding brackets in a new line"]},
+{"path": "8.swift", "source": "let trio = [\n    \"harry\",\n    \"ronald\",\n    \"hermione\"]", "findings": ["4:15 warning: Multiline literals should have their surrounding brackets in a new line"]},
+{"path": "9.swift", "source": "let houseCup = [\n    \"gryffindor\": 460, \"hufflepuff\": 370,\n    \"ravenclaw\": 410, \"slytherin\": 450]", "findings": ["3:39 warning: Multiline literals should have their surrounding brackets in a new line"]},
+{"path": "10.swift", "source": "class Hogwarts {\n    let houseCup = [\n        \"gryffindor\": 460, \"hufflepuff\": 370,\n        \"ravenclaw\": 410, \"slytherin\": 450]\n}", "findings": ["4:43 warning: Multiline literals should have their surrounding brackets in a new line"]},
+{"path": "11.swift", "source": "_ = [\n    1,\n    2,\n    3,\n    4,\n    5, 6,\n    7, 8, 9]", "findings": ["7:12 warning: Multiline literals should have their surrounding brackets in a new line"]},
+{"path": "12.swift", "source": "_ = [1, 2, 3,\n     4, 5, 6,\n     7, 8, 9\n]", "findings": ["1:6 warning: Multiline literals should have their surrounding brackets in a new line"]},
+{"path": "13.swift", "source": "class Hogwarts {\n    let houseCup = [\n        \"gryffindor\": 460, \"hufflepuff\": 370,\n        \"ravenclaw\": 410, \"slytherin\": slytherinPoints.filter {\n            $0.isValid\n        }.sum()]\n}", "findings": ["6:16 warning: Multiline literals should have their surrounding brackets in a new line"]}
+]}
+]

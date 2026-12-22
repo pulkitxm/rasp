@@ -1,0 +1,26 @@
+[
+{"config": "only_rules:\n  - multiline_arguments_brackets\n", "examples": [
+{"path": "1.swift", "source": "foo(param1: \"Param1\", param2: \"Param2\", param3: \"Param3\")", "findings": []},
+{"path": "2.swift", "source": "foo(\n    param1: \"Param1\", param2: \"Param2\", param3: \"Param3\"\n)", "findings": []},
+{"path": "4.swift", "source": "foo { param1, param2 in\n    print(\"hello world\")\n}", "findings": []},
+{"path": "5.swift", "source": "foo(\n    bar(\n        x: 5,\n        y: 7\n    )\n)", "findings": []},
+{"path": "6.swift", "source": "AlertViewModel.AlertAction(title: \"some title\", style: .default) {\n    AlertManager.shared.presentNextDebugAlert()\n}", "findings": []},
+{"path": "7.swift", "source": "public final class Logger {\n    public static let shared = Logger(outputs: [\n        OSLoggerOutput(),\n        ErrorLoggerOutput()\n    ])\n}", "findings": []},
+{"path": "8.swift", "source": "let errors = try self.download([\n    (description: description, priority: priority),\n])", "findings": []},
+{"path": "9.swift", "source": "return SignalProducer({ observer, _ in\n    observer.sendCompleted()\n}).onMainQueue()", "findings": []},
+{"path": "10.swift", "source": "SomeType(a: [\n    1, 2, 3\n], b: [1, 2])", "findings": []},
+{"path": "11.swift", "source": "SomeType(\n  a: 1\n) { print(\"completion\") }", "findings": []},
+{"path": "12.swift", "source": "SomeType(\n  a: 1\n) {\n  print(\"completion\")\n}", "findings": []},
+{"path": "13.swift", "source": "SomeType(\n  a: .init() { print(\"completion\") }\n)", "findings": []},
+{"path": "14.swift", "source": "SomeType(\n  a: .init() {\n    print(\"completion\")\n  }\n)", "findings": []},
+{"path": "15.swift", "source": "SomeType(\n  a: 1\n) {} onError: {}", "findings": []},
+{"path": "16.swift", "source": "foo(param1: \"Param1\", param2: \"Param2\",\n         param3: \"Param3\"\n)", "findings": ["1:5 warning: Multiline arguments should have their surrounding brackets in a new line"]},
+{"path": "17.swift", "source": "foo(\n    param1: \"Param1\",\n    param2: \"Param2\",\n    param3: \"Param3\")", "findings": ["4:21 warning: Multiline arguments should have their surrounding brackets in a new line"]},
+{"path": "18.swift", "source": "foo(param1: \"Param1\",\n    param2: \"Param2\",\n    param3: \"Param3\")", "findings": ["1:5 warning: Multiline arguments should have their surrounding brackets in a new line", "3:21 warning: Multiline arguments should have their surrounding brackets in a new line"]},
+{"path": "19.swift", "source": "foo(bar(\n    x: 5,\n    y: 7\n)\n)", "findings": ["1:5 warning: Multiline arguments should have their surrounding brackets in a new line"]},
+{"path": "20.swift", "source": "foo(\n    bar(\n        x: 5,\n        y: 7\n))", "findings": ["5:2 warning: Multiline arguments should have their surrounding brackets in a new line"]},
+{"path": "21.swift", "source": "SomeOtherType(a: [\n        1, 2, 3\n    ],\n    b: \"two\")", "findings": ["1:15 warning: Multiline arguments should have their surrounding brackets in a new line", "4:13 warning: Multiline arguments should have their surrounding brackets in a new line"]},
+{"path": "22.swift", "source": "SomeOtherType(\n  a: 1) {}", "findings": ["2:7 warning: Multiline arguments should have their surrounding brackets in a new line"]},
+{"path": "23.swift", "source": "SomeOtherType(\n  a: 1) {\n  print(\"completion\")\n}", "findings": ["2:7 warning: Multiline arguments should have their surrounding brackets in a new line"]}
+]}
+]

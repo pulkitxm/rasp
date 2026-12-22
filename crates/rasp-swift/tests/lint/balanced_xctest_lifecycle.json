@@ -1,0 +1,18 @@
+[
+{"config": "only_rules:\n  - balanced_xctest_lifecycle\n", "examples": [
+{"path": "1.swift", "source": "final class FooTests: XCTestCase {\n    override func setUp() {}\n    override func tearDown() {}\n}", "findings": []},
+{"path": "2.swift", "source": "final class FooTests: XCTestCase {\n    override func setUpWithError() throws {}\n    override func tearDown() {}\n}", "findings": []},
+{"path": "3.swift", "source": "final class FooTests: XCTestCase {\n    override func setUp() {}\n    override func tearDownWithError() throws {}\n}", "findings": []},
+{"path": "4.swift", "source": "final class FooTests: XCTestCase {\n    override func setUpWithError() throws {}\n    override func tearDownWithError() throws {}\n}\nfinal class BarTests: XCTestCase {\n    override func setUpWithError() throws {}\n    override func tearDownWithError() throws {}\n}", "findings": []},
+{"path": "5.swift", "source": "struct FooTests {\n    override func setUp() {}\n}\nclass BarTests {\n    override func setUpWithError() throws {}\n}", "findings": []},
+{"path": "6.swift", "source": "final class FooTests: XCTestCase {\n    override func setUpAlLExamples() {}\n}", "findings": []},
+{"path": "7.swift", "source": "final class FooTests: XCTestCase {\n    class func setUp() {}\n    class func tearDown() {}\n}", "findings": []},
+{"path": "8.swift", "source": "final class FooTests: XCTestCase {\n    override func setUp() {}\n}", "findings": ["1:13 warning: Test classes must implement balanced setUp and tearDown methods"]},
+{"path": "9.swift", "source": "final class FooTests: XCTestCase {\n    override func setUpWithError() throws {}\n}", "findings": ["1:13 warning: Test classes must implement balanced setUp and tearDown methods"]},
+{"path": "10.swift", "source": "final class FooTests: XCTestCase {\n    override func setUp() {}\n    override func tearDownWithError() throws {}\n}\nfinal class BarTests: XCTestCase {\n    override func setUpWithError() throws {}\n}", "findings": ["5:13 warning: Test classes must implement balanced setUp and tearDown methods"]},
+{"path": "11.swift", "source": "final class FooTests: XCTestCase {\n    class func tearDown() {}\n}", "findings": ["1:13 warning: Test classes must implement balanced setUp and tearDown methods"]},
+{"path": "12.swift", "source": "final class FooTests: XCTestCase {\n    override func tearDown() {}\n}", "findings": ["1:13 warning: Test classes must implement balanced setUp and tearDown methods"]},
+{"path": "13.swift", "source": "final class FooTests: XCTestCase {\n    override func tearDownWithError() throws {}\n}", "findings": ["1:13 warning: Test classes must implement balanced setUp and tearDown methods"]},
+{"path": "14.swift", "source": "final class FooTests: XCTestCase {\n    override func setUp() {}\n    override func tearDownWithError() throws {}\n}\nfinal class BarTests: XCTestCase {\n    override func tearDownWithError() throws {}\n}", "findings": ["5:13 warning: Test classes must implement balanced setUp and tearDown methods"]}
+]}
+]

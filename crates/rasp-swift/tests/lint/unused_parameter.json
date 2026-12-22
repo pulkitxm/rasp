@@ -1,0 +1,23 @@
+[
+{"config": "only_rules:\n  - unused_parameter\n", "examples": [
+{"path": "1.swift", "source": "func f(a: Int) {\n    _ = a\n}", "findings": []},
+{"path": "2.swift", "source": "func f(case: Int) {\n    _ = `case`\n}", "findings": []},
+{"path": "3.swift", "source": "func f(a _: Int) {}", "findings": []},
+{"path": "4.swift", "source": "func f(_: Int) {}", "findings": []},
+{"path": "5.swift", "source": "func f(a: Int, b c: String) {\n    func g() {\n        _ = a\n        _ = c\n    }\n}", "findings": []},
+{"path": "6.swift", "source": "func f(a: Int, c: Int) -> Int {\n    struct S {\n        let b = 1\n        func f(a: Int, b: Int = 2) -> Int { a + b }\n    }\n    return a + c\n}", "findings": []},
+{"path": "7.swift", "source": "func f(a: Int?) {\n    if let a {}\n}", "findings": []},
+{"path": "8.swift", "source": "func f(a: Int) {\n    let a = a\n    return a\n}", "findings": []},
+{"path": "9.swift", "source": "func f(`operator`: Int) -> Int { `operator` }", "findings": []},
+{"path": "11.swift", "source": "func f(a: Int) {}", "findings": ["1:8 warning: Parameter 'a' is unused; consider removing or replacing it with '_'"], "fixed": "func f(a _: Int) {}"},
+{"path": "12.swift", "source": "func f(_a: Int) {}", "findings": ["1:8 warning: Parameter '_a' is unused; consider removing or replacing it with '_'"], "fixed": "func f(_a _: Int) {}"},
+{"path": "13.swift", "source": "func f(a: Int, b c: String) {}", "findings": ["1:8 warning: Parameter 'a' is unused; consider removing or replacing it with '_'", "1:18 warning: Parameter 'c' is unused; consider removing or replacing it with '_'"], "fixed": "func f(a _: Int, b _: String) {}"},
+{"path": "14.swift", "source": "func f(a: Int, b c: String) {\n    func g(a: Int, b: Double) {\n        _ = a\n    }\n}", "findings": ["1:8 warning: Parameter 'a' is unused; consider removing or replacing it with '_'", "1:18 warning: Parameter 'c' is unused; consider removing or replacing it with '_'", "2:20 warning: Parameter 'b' is unused; consider removing or replacing it with '_'"], "fixed": "func f(a _: Int, b _: String) {\n    func g(a: Int, b _: Double) {\n        _ = a\n    }\n}"},
+{"path": "15.swift", "source": "struct S {\n    let a: Int\n\n    init(a: Int, b: Int) {\n        func f(a: Int, b: Int) -> Int { b }\n        self.a = f(a: a, b: 0)\n    }\n}", "findings": ["4:18 warning: Parameter 'b' is unused; consider removing or replacing it with '_'", "5:16 warning: Parameter 'a' is unused; consider removing or replacing it with '_'"], "fixed": "struct S {\n    let a: Int\n\n    init(a: Int, b _: Int) {\n        func f(a _: Int, b: Int) -> Int { b }\n        self.a = f(a: a, b: 0)\n    }\n}"},
+{"path": "17.swift", "source": "func f(a: Int, b: Int, c: Int) -> Int {\n    struct S {\n        let b = 1\n        func f(a: Int, c: Int = 2) -> Int { a + b }\n    }\n    return S().f(a: c)\n}", "findings": ["1:8 warning: Parameter 'a' is unused; consider removing or replacing it with '_'", "1:16 warning: Parameter 'b' is unused; consider removing or replacing it with '_'", "4:24 warning: Parameter 'c' is unused; consider removing or replacing it with '_'"], "fixed": "func f(a _: Int, b _: Int, c: Int) -> Int {\n    struct S {\n        let b = 1\n        func f(a: Int, c _: Int = 2) -> Int { a + b }\n    }\n    return S().f(a: c)\n}"},
+{"path": "18.swift", "source": "func f(a: Int, c: String) {\n    let a = 1\n    return a + c\n}", "findings": ["1:8 warning: Parameter 'a' is unused; consider removing or replacing it with '_'"], "fixed": "func f(a _: Int, c: String) {\n    let a = 1\n    return a + c\n}"}
+]},
+{"config": "only_rules:\n  - unused_parameter\nunused_parameter:\n  allow_underscore_prefixed_names: true\n", "examples": [
+{"path": "10.swift", "source": "//\n// allow_underscore_prefixed_names: true\n//\n\nfunc f(_a: Int) {}\n", "findings": []}
+]}
+]

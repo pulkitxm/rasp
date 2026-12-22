@@ -1,0 +1,17 @@
+[
+{"config": "only_rules:\n  - multiline_function_chains\n", "examples": [
+{"path": "1.swift", "source": "let evenSquaresSum = [20, 17, 35, 4].filter { $0 % 2 == 0 }.map { $0 * $0 }.reduce(0, +)", "findings": []},
+{"path": "3.swift", "source": "let chain = a\n    .b(1, 2, 3)\n    .c { blah in\n        print(blah)\n    }\n    .d()", "findings": []},
+{"path": "4.swift", "source": "let chain = a.b(1, 2, 3)\n    .c { blah in\n        print(blah)\n    }\n    .d()", "findings": []},
+{"path": "5.swift", "source": "let chain = a.b(1, 2, 3)\n    .c { blah in print(blah) }\n    .d()", "findings": []},
+{"path": "6.swift", "source": "let chain = a.b(1, 2, 3)\n    .c(.init(\n        a: 1,\n        b, 2,\n        c, 3))\n    .d()", "findings": []},
+{"path": "7.swift", "source": "self.viewModel.outputs.postContextualNotification\n  .observeForUI()\n  .observeValues {\n    NotificationCenter.default.post(\n      Notification(\n        name: .ksr_showNotificationsDialog,\n        userInfo: [UserInfoKeys.context: PushNotificationDialog.Context.pledge,\n                   UserInfoKeys.viewController: self]\n     )\n    )\n  }", "findings": []},
+{"path": "8.swift", "source": "let remainingIDs = Array(Set(self.currentIDs).subtracting(Set(response.ids)))", "findings": []},
+{"path": "9.swift", "source": "self.happeningNewsletterOn = self.updateCurrentUser\n    .map { $0.newsletters.happening }.skipNil().skipRepeats()", "findings": []},
+{"path": "10.swift", "source": "let evenSquaresSum = [20, 17, 35, 4]\n    .filter { $0 % 2 == 0 }.map { $0 * $0 }\n    .reduce(0, +)", "findings": ["2:28 warning: Chained function calls should be either on the same line, or one per line"]},
+{"path": "11.swift", "source": "let evenSquaresSum = a.b(1, 2, 3)\n    .c { blah in\n        print(blah)\n    }.d()", "findings": ["4:6 warning: Chained function calls should be either on the same line, or one per line"]},
+{"path": "12.swift", "source": "let evenSquaresSum = a.b(1, 2, 3)\n    .c(2, 3, 4).d()", "findings": ["2:16 warning: Chained function calls should be either on the same line, or one per line"]},
+{"path": "13.swift", "source": "let evenSquaresSum = a.b(1, 2, 3).c { blah in\n        print(blah)\n    }\n    .d()", "findings": ["1:34 warning: Chained function calls should be either on the same line, or one per line"]},
+{"path": "14.swift", "source": "a.b {\n//  ““\n}.e()", "findings": ["3:2 warning: Chained function calls should be either on the same line, or one per line"]}
+]}
+]

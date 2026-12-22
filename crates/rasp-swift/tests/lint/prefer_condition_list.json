@@ -1,0 +1,17 @@
+[
+{"config": "only_rules:\n  - prefer_condition_list\n", "examples": [
+{"path": "1.swift", "source": "if a, b {}", "findings": []},
+{"path": "3.swift", "source": "if a && b || c {}", "findings": []},
+{"path": "4.swift", "source": "let result = a && b", "findings": []},
+{"path": "5.swift", "source": "repeat {} while a && b", "findings": []},
+{"path": "6.swift", "source": "if (f {}) {}", "findings": []},
+{"path": "7.swift", "source": "if f {} {}", "findings": []},
+{"path": "8.swift", "source": "if a && b {}", "findings": ["1:6 warning: Prefer a condition list over chaining conditions with '&&'"], "fixed": "if a, b {}"},
+{"path": "9.swift", "source": "if a && b && c {}", "findings": ["1:6 warning: Prefer a condition list over chaining conditions with '&&'", "1:11 warning: Prefer a condition list over chaining conditions with '&&'"], "fixed": "if a, b, c {}"},
+{"path": "10.swift", "source": "while a && b {}", "findings": ["1:9 warning: Prefer a condition list over chaining conditions with '&&'"], "fixed": "while a, b {}"},
+{"path": "13.swift", "source": "if a && (b && c) {}", "findings": ["1:6 warning: Prefer a condition list over chaining conditions with '&&'"], "fixed": "if a, b, c {}"},
+{"path": "14.swift", "source": "guard a && b && c else {}", "findings": ["1:9 warning: Prefer a condition list over chaining conditions with '&&'", "1:14 warning: Prefer a condition list over chaining conditions with '&&'"], "fixed": "guard a, b, c else {}"},
+{"path": "15.swift", "source": "if (a && b) {}", "findings": ["1:7 warning: Prefer a condition list over chaining conditions with '&&'"], "fixed": "if a, b {}"},
+{"path": "16.swift", "source": "if (a && f {}) {}", "findings": ["1:7 warning: Prefer a condition list over chaining conditions with '&&'"], "fixed": "if a, (f {}) {}"}
+]}
+]

@@ -1,0 +1,18 @@
+[
+{"config": "only_rules:\n  - closure_end_indentation\n", "examples": [
+{"path": "1.swift", "source": "SignalProducer(values: [1, 2, 3])\n   .startWithNext { number in\n       print(number)\n   }", "findings": []},
+{"path": "2.swift", "source": "[1, 2].map { $0 + 1 }\n", "findings": []},
+{"path": "3.swift", "source": "return match(pattern: pattern, with: [.comment]).flatMap { range in\n   return Command(string: contents, range: range)\n}.flatMap { command in\n   return command.expand()\n}", "findings": []},
+{"path": "4.swift", "source": "foo(foo: bar,\n    options: baz) { _ in }", "findings": []},
+{"path": "5.swift", "source": "someReallyLongProperty.chainingWithAnotherProperty\n   .foo { _ in }", "findings": []},
+{"path": "6.swift", "source": "foo(abc, 123)\n{ _ in }", "findings": []},
+{"path": "7.swift", "source": "function(\n    closure: { x in\n        print(x)\n    },\n    anotherClosure: { y in\n        print(y)\n    })", "findings": []},
+{"path": "8.swift", "source": "function(parameter: param,\n         closure: { x in\n    print(x)\n})", "findings": []},
+{"path": "9.swift", "source": "function(parameter: param, closure: { x in\n        print(x)\n    },\n    anotherClosure: { y in\n        print(y)\n    })", "findings": []},
+{"path": "10.swift", "source": "(-variable).foo()", "findings": []},
+{"path": "11.swift", "source": "#Preview(\"foo\",\n         traits: .landscapeLeft) {\n    ZStack {}\n}", "findings": []},
+{"path": "12.swift", "source": "SignalProducer(values: [1, 2, 3])\n   .startWithNext { number in\n       print(number)\n}", "findings": ["4:1 warning: expected 3, got 0"], "fixed": "SignalProducer(values: [1, 2, 3])\n   .startWithNext { number in\n       print(number)\n   }"},
+{"path": "13.swift", "source": "return match(pattern: pattern, with: [.comment]).flatMap { range in\n   return Command(string: contents, range: range)\n   }.flatMap { command in\n   return command.expand()\n}", "findings": ["3:4 warning: expected 0, got 3"], "fixed": "return match(pattern: pattern, with: [.comment]).flatMap { range in\n   return Command(string: contents, range: range)\n}.flatMap { command in\n   return command.expand()\n}"},
+{"path": "14.swift", "source": "function(\n    closure: { x in\n        print(x)\n},\n    anotherClosure: { y in\n        print(y)\n})", "findings": ["4:1 warning: expected 4, got 0", "7:1 warning: expected 4, got 0"], "fixed": "function(\n    closure: { x in\n        print(x)\n    },\n    anotherClosure: { y in\n        print(y)\n    })"}
+]}
+]

@@ -40,12 +40,14 @@ pub mod visible_names;
 use std::borrow::Cow;
 use std::path::Path;
 
+use rustc_hash::FxHashSet;
+
 use crate::arena::Arena;
 use crate::parser::{LanguageMode, SyntaxError, parse_source_file};
 use commands::Commands;
 use config::Configuration;
 use custom_rules::CUSTOM_RULES;
-use file::File;
+use file::{File, Location};
 use options::{Options, Severity};
 use report::{Edit, Report, Violation};
 use rules::{Rule, SUPERFLUOUS_DISABLE_COMMAND};
@@ -131,8 +133,8 @@ fn fix_once(
         rules.find_map(|rule| {
             let mut edits = run(rule, file, &config.options(rule)).edits;
             edits.retain(|edit| commands.is_enabled(&rule.identifiers(), edit.location));
-            let fixed = with_edits(text, edits);
-            (fixed != *text && with_file(path, &fixed, |_| ()).is_ok()).then_some((rule, fixed))
+            let fixed = with_valid_edits(path, text, edits);
+            (fixed != *text).then_some((rule, fixed))
         })
     })? {
         *text = fixed;
@@ -172,14 +174,10 @@ fn with_line_feeds(source: &str) -> Cow<'_, str> {
     }
 }
 
-fn with_edits(source: &str, mut edits: Vec<Edit>) -> String {
-    edits.sort_by_key(|edit| (edit.start, edit.end));
+fn with_edits(source: &str, edits: &[Edit]) -> String {
     let mut text = String::with_capacity(source.len());
     let mut position = 0;
     for edit in edits {
-        if edit.start < position {
-            continue;
-        }
         text.push_str(&source[position..edit.start]);
         text.push_str(&edit.text);
         position = edit.end;
@@ -188,9 +186,74 @@ fn with_edits(source: &str, mut edits: Vec<Edit>) -> String {
     text
 }
 
+fn without_overlaps(mut edits: Vec<Edit>) -> Vec<Edit> {
+    edits.sort_by(|a, b| (a.start, a.end, &a.text).cmp(&(b.start, b.end, &b.text)));
+    edits.dedup_by(|a, b| (a.start, a.end, &a.text) == (b.start, b.end, &b.text));
+    loop {
+        let overlapping: FxHashSet<Location> = edits
+            .windows(2)
+            .filter(|pair| pair[1].start < pair[0].end)
+            .map(|pair| pair[1].location)
+            .collect();
+        if overlapping.is_empty() {
+            return edits;
+        }
+        edits.retain(|edit| !overlapping.contains(&edit.location));
+    }
+}
+
+fn with_valid_edits(path: &Path, source: &str, edits: Vec<Edit>) -> String {
+    let edits = without_overlaps(edits);
+    let is_valid = |edits: &[Edit]| with_file(path, &with_edits(source, edits), |_| ()).is_ok();
+    if edits.is_empty() || is_valid(&edits) {
+        return with_edits(source, &edits);
+    }
+    let mut locations: Vec<_> = edits.iter().map(|edit| edit.location).collect();
+    locations.sort_unstable();
+    locations.dedup();
+    let valid: FxHashSet<Location> = valid_locations(&locations, &|locations| {
+        is_valid(&edits_at(&edits, |location| {
+            locations.binary_search(&location).is_ok()
+        }))
+    })
+    .into_iter()
+    .collect();
+    let edits = edits_at(&edits, |location| valid.contains(&location));
+    if is_valid(&edits) {
+        with_edits(source, &edits)
+    } else {
+        source.to_owned()
+    }
+}
+
+fn valid_locations(
+    locations: &[Location],
+    is_valid: &impl Fn(&[Location]) -> bool,
+) -> Vec<Location> {
+    if is_valid(locations) {
+        return locations.to_vec();
+    }
+    if locations.len() < 2 {
+        return Vec::new();
+    }
+    let (first, second) = locations.split_at(locations.len() / 2);
+    [
+        valid_locations(first, is_valid),
+        valid_locations(second, is_valid),
+    ]
+    .concat()
+}
+
+fn edits_at(edits: &[Edit], is_wanted: impl Fn(Location) -> bool) -> Vec<Edit> {
+    edits
+        .iter()
+        .filter(|edit| is_wanted(edit.location))
+        .cloned()
+        .collect()
+}
+
 #[cfg(test)]
 pub mod tests {
-    use super::file::Location;
     use super::*;
 
     pub fn linted(rule: &str, options: &str, source: &str) -> Vec<Violation> {
@@ -209,6 +272,30 @@ pub mod tests {
                 )
             })
             .collect()
+    }
+
+    #[test]
+    fn only_the_edits_that_break_the_code_are_left_out() {
+        let edit = |start: usize, end: usize, text: &str, line| Edit {
+            location: Location {
+                line,
+                character: None,
+            },
+            start,
+            end,
+            text: text.to_owned(),
+        };
+        let edits = vec![
+            edit(4, 5, "b", 1),
+            edit(8, 9, "(", 2),
+            edit(8, 9, "2", 3),
+            edit(14, 15, "d", 4),
+        ];
+        let source = "let a = 1\nlet c = 1\n";
+        assert_eq!(
+            with_valid_edits(Path::new("a.swift"), source, edits),
+            "let b = 1\nlet d = 1\n"
+        );
     }
 
     pub fn fixed(rule: &str, options: &str, source: &str) -> String {

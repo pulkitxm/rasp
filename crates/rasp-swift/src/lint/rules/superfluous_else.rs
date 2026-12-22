@@ -1,5 +1,3 @@
-use rustc_hash::FxHashMap;
-
 use super::Rule;
 use crate::lint::file::File;
 use crate::lint::options::Options;
@@ -16,8 +14,6 @@ const REASON: &str =
     "Else branches should be avoided when the previous if-block exits the current scope";
 const INDENTATION: usize = 4;
 
-type Removed = FxHashMap<usize, usize>;
-
 struct Branch<'a> {
     first_if: IfExprSyntax<'a>,
     before: CodeBlockSyntax<'a>,
@@ -26,7 +22,7 @@ struct Branch<'a> {
 }
 
 fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
-    let mut removed = Removed::default();
+    let mut unwrapped_end = 0;
     for first_if in file.nodes::<IfExprSyntax<'_>>() {
         if first_if
             .parent()
@@ -34,15 +30,19 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
         {
             continue;
         }
-        let is_statement = is_statement(first_if);
+        let is_fixable = is_statement(first_if) && first_if.start_position() >= unwrapped_end;
         for branch in superfluous(first_if) {
             report.at(branch.keyword.start_position(), REASON);
-            if !is_statement {
+            if !is_fixable {
                 continue;
             }
             match branch.body.as_::<CodeBlockSyntax<'_>>() {
-                Some(body) => unwrap_block(file, &branch, body, &mut removed, report),
-                None => separate(file, &branch, &removed, report),
+                Some(body) => {
+                    if unwrap_block(file, &branch, body, report) {
+                        unwrapped_end = body.right_brace().end_position();
+                    }
+                }
+                None => separate(file, &branch, report),
             }
         }
     }
@@ -119,15 +119,14 @@ fn all_branches_exit(statement: IfExprSyntax<'_>) -> bool {
     false
 }
 
-fn separate(file: &File<'_>, branch: &Branch<'_>, removed: &Removed, report: &mut Report<'_, '_>) {
+fn separate(file: &File<'_>, branch: &Branch<'_>, report: &mut Report<'_, '_>) {
     let start = branch.before.end_position_before_trailing_trivia();
     let end = branch.body.start_position();
     if !file.comments_between(start, end).is_empty() {
         return;
     }
     let first = branch.first_if.start_position();
-    let gone = removed.get(&file.line_start(first)).copied().unwrap_or(0);
-    let indentation = file.indentation(first).get(gone..).unwrap_or_default();
+    let indentation = file.indentation(first);
     report.edit(
         branch.keyword.start_position(),
         start..end,
@@ -139,9 +138,8 @@ fn unwrap_block(
     file: &File<'_>,
     branch: &Branch<'_>,
     body: CodeBlockSyntax<'_>,
-    removed: &mut Removed,
     report: &mut Report<'_, '_>,
-) {
+) -> bool {
     let violation = branch.keyword.start_position();
     let start = branch.before.end_position_before_trailing_trivia();
     let (left, right) = (body.left_brace(), body.right_brace());
@@ -153,7 +151,7 @@ fn unwrap_block(
         || has_comments(right.start_position(), right.end_position())
         || !is_followed_by_newline
     {
-        return;
+        return false;
     }
     let end = right.end_position_before_trailing_trivia();
     let Some((first, last)) = body
@@ -164,19 +162,13 @@ fn unwrap_block(
         if !has_comments(start, end) {
             report.edit(violation, start..end, "");
         }
-        return;
+        return false;
     };
     if !starts_with_newline(first) || has_comments(last.start_position(), last.end_position()) {
-        return;
+        return false;
     }
     report.edit(violation, start..left.end_position(), "");
-    remove_indentation(
-        file,
-        violation,
-        first.position()..right.position(),
-        removed,
-        report,
-    );
+    remove_indentation(file, violation, first.position()..right.position(), report);
     let trivia = right.leading_trivia();
     let kept = trivia
         .iter()
@@ -187,7 +179,6 @@ fn unwrap_block(
             file,
             violation,
             right.position()..right.position() + 1,
-            removed,
             report,
         );
     }
@@ -198,6 +189,7 @@ fn unwrap_block(
     ] {
         report.edit(violation, range, "");
     }
+    true
 }
 
 fn starts_with_newline(token: TokenSyntax<'_>) -> bool {
@@ -209,7 +201,6 @@ fn remove_indentation(
     file: &File<'_>,
     violation: usize,
     range: std::ops::Range<usize>,
-    removed: &mut Removed,
     report: &mut Report<'_, '_>,
 ) {
     let first = file
@@ -226,11 +217,8 @@ fn remove_indentation(
             let TriviaPiece::Spaces(spaces) = pair[1] else {
                 continue;
             };
-            let gone = removed.entry(position).or_default();
-            if pair[0].is_newline() && spaces >= *gone + INDENTATION {
-                let start = position + *gone;
-                report.edit(violation, start..start + INDENTATION, "");
-                *gone += INDENTATION;
+            if pair[0].is_newline() && spaces >= INDENTATION {
+                report.edit(violation, position..position + INDENTATION, "");
             }
         }
     }

@@ -1,0 +1,31 @@
+[
+{"config": "only_rules:\n  - variable_shadowing\nvariable_shadowing:\n  ignore_parameters: true\n", "examples": [
+{"path": "1.swift", "source": "//\n// ignore_parameters: true\n//\n\nvar a: String?\nfunc test(a: String?) {\n    print(a)\n}\n", "findings": []}
+]},
+{"config": "only_rules:\n  - variable_shadowing\n", "examples": [
+{"path": "2.swift", "source": "var a: String = \"hello\"\nif let b = a {\n    print(b)\n}", "findings": []},
+{"path": "3.swift", "source": "var a: String?\nfunc test() {\n    if let b = a {\n        print(b)\n    }\n}", "findings": []},
+{"path": "4.swift", "source": "for i in 1...10 {\n    print(i)\n}\nfor i in 1...10 {\n    print(i)\n}", "findings": []},
+{"path": "5.swift", "source": "func test() {\n    var a: String = \"hello\"\n    func nested() {\n        var b: String = \"world\"\n        print(a, b)\n    }\n}", "findings": []},
+{"path": "6.swift", "source": "class Test {\n    var a: String?\n    func test(a: String?) {\n        print(a)\n    }\n}", "findings": []},
+{"path": "7.swift", "source": "let a: Int?\nif let a { print(a) }", "findings": []},
+{"path": "8.swift", "source": "let a: Int?\nguard let a else { return }", "findings": []},
+{"path": "9.swift", "source": "let a: Int?\nwhile let a { print(a) }", "findings": []},
+{"path": "10.swift", "source": "var a = 1\nif let a = a {\n    print(a)\n}", "findings": []},
+{"path": "11.swift", "source": "var a = 1\nif let a = self.a {\n    print(a)\n}", "findings": []},
+{"path": "12.swift", "source": "struct S {\n    static let c: Int? = nil\n    var a: Int?\n    var b: Int {\n        if let a = self.a { a }\n        else if let c = Self.c { c }\n        else { 0 }\n    }\n}", "findings": []},
+{"path": "13.swift", "source": "var foo = 1\ndo {\n    let foo = 2\n}", "findings": ["3:9 warning: Do not shadow variables declared in outer scopes"]},
+{"path": "14.swift", "source": "var a = 1\nif let a = Optional(2) {\n    let a = 3\n    print(a)\n}", "findings": ["2:8 warning: Do not shadow variables declared in outer scopes", "3:9 warning: Do not shadow variables declared in outer scopes"]},
+{"path": "15.swift", "source": "var i = 1\nfor i in 1...3 {\n    let i = 2\n    print(i)\n}", "findings": ["2:5 warning: Do not shadow variables declared in outer scopes", "3:9 warning: Do not shadow variables declared in outer scopes"]},
+{"path": "16.swift", "source": "var a = 1\nfunc test() {\n    do {\n        var a = 2\n        print(a)\n    }\n}", "findings": ["4:13 warning: Do not shadow variables declared in outer scopes"]},
+{"path": "17.swift", "source": "func test() {\n    var a = 1\n    if var a = Optional(2) {\n        var a = 2\n        print(a)\n    }\n}", "findings": ["3:12 warning: Do not shadow variables declared in outer scopes", "4:13 warning: Do not shadow variables declared in outer scopes"]},
+{"path": "18.swift", "source": "func test() {\n    var a = 1\n    for a in 0..<1 {\n        var a = 2\n        print(a)\n    }\n}", "findings": ["3:9 warning: Do not shadow variables declared in outer scopes", "4:13 warning: Do not shadow variables declared in outer scopes"]},
+{"path": "19.swift", "source": "func test() {\n    var a = 1\n    while true {\n        var a = 2\n        break\n    }\n}", "findings": ["4:13 warning: Do not shadow variables declared in outer scopes"]},
+{"path": "21.swift", "source": "struct S {\n    var a = 1\n    var b: Int {\n        let a = 2\n        return a\n    }\n}", "findings": ["4:13 warning: Do not shadow variables declared in outer scopes"]},
+{"path": "22.swift", "source": "var a: String?\nwhile let a = Optional(\"hello\") {}", "findings": ["2:11 warning: Do not shadow variables declared in outer scopes"]},
+{"path": "23.swift", "source": "var a = \"outer\"\nlet (a, c) = (\"first\", \"second\")", "findings": ["2:6 warning: Do not shadow variables declared in outer scopes"]}
+]},
+{"config": "only_rules:\n  - variable_shadowing\nvariable_shadowing:\n  ignore_parameters: false\n", "examples": [
+{"path": "20.swift", "source": "//\n// ignore_parameters: false\n//\n\nvar a: String?\nfunc test(a: String?) {\n    let a = \"\"\n    print(a)\n}\n", "findings": ["6:11 warning: Do not shadow variables declared in outer scopes", "7:9 warning: Do not shadow variables declared in outer scopes"]}
+]}
+]

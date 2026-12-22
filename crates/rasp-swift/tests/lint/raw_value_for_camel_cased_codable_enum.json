@@ -1,0 +1,16 @@
+[
+{"config": "only_rules:\n  - raw_value_for_camel_cased_codable_enum\n", "examples": [
+{"path": "1.swift", "source": "enum Numbers: Codable {\n  case int(Int)\n  case short(Int16)\n}", "findings": []},
+{"path": "2.swift", "source": "enum Numbers: Int, Codable {\n  case one = 1\n  case two = 2\n}", "findings": []},
+{"path": "3.swift", "source": "enum Numbers: Double, Codable {\n  case one = 1.1\n  case two = 2.2\n}", "findings": []},
+{"path": "4.swift", "source": "enum Numbers: String, Codable {\n  case one = \"one\"\n  case two = \"two\"\n}", "findings": []},
+{"path": "5.swift", "source": "enum Status: String, Codable {\n    case OK, ACCEPTABLE\n}", "findings": []},
+{"path": "6.swift", "source": "enum Status: String, Codable {\n    case ok\n    case maybeAcceptable = \"maybe_acceptable\"\n}", "findings": []},
+{"path": "7.swift", "source": "enum Status: String {\n    case ok\n    case notAcceptable\n    case maybeAcceptable = \"maybe_acceptable\"\n}", "findings": []},
+{"path": "8.swift", "source": "enum Status: Int, Codable {\n    case ok\n    case notAcceptable\n    case maybeAcceptable = -1\n}", "findings": []},
+{"path": "9.swift", "source": "enum Status: String, Codable {\n    case ok\n    case notAcceptable\n    case maybeAcceptable = \"maybe_acceptable\"\n}", "findings": ["3:10 warning: Camel cased cases of Codable String enums should have raw values"]},
+{"path": "10.swift", "source": "enum Status: String, Decodable {\n   case ok\n   case notAcceptable\n   case maybeAcceptable = \"maybe_acceptable\"\n}", "findings": ["3:9 warning: Camel cased cases of Codable String enums should have raw values"]},
+{"path": "11.swift", "source": "enum Status: String, Encodable {\n   case ok\n   case notAcceptable\n   case maybeAcceptable = \"maybe_acceptable\"\n}", "findings": ["3:9 warning: Camel cased cases of Codable String enums should have raw values"]},
+{"path": "12.swift", "source": "enum Status: String, Codable {\n    case ok\n    case notAcceptable\n    case maybeAcceptable = \"maybe_acceptable\"\n}", "findings": ["3:10 warning: Camel cased cases of Codable String enums should have raw values"]}
+]}
+]

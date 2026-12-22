@@ -1,0 +1,67 @@
+[
+{"config": "only_rules:\n  - multiline_call_arguments\nmultiline_call_arguments:\n  max_number_of_single_line_parameters: 1\n", "examples": [
+{"path": "1.swift", "source": "//\n// max_number_of_single_line_parameters: 1\n//\n\nfoo(param1: 1,\n    param2: false,\n    param3: [])\n", "findings": []},
+{"path": "17.swift", "source": "//\n// max_number_of_single_line_parameters: 1\n//\n\nfoo { value in\n    print(value)\n}\n", "findings": []},
+{"path": "44.swift", "source": "//\n// max_number_of_single_line_parameters: 1\n//\n\nfoo(\n    a: (\n        1,\n        2\n    ), b: 3\n)\n", "findings": ["9:8 warning: In multi-line calls, a newline is required after each comma"]},
+{"path": "48.swift", "source": "//\n// max_number_of_single_line_parameters: 1\n//\n\nfoo(a: 1, b: 2) { _ in\n    print(\"x\")\n}\n", "findings": ["5:11 warning: Too many arguments on a single line (max: 1)"]}
+]},
+{"config": "only_rules:\n  - multiline_call_arguments\n", "examples": [
+{"path": "2.swift", "source": "func foo(one: [Int], animated: Bool) {}\nadd(one: [\n    1,\n    2,\n    3\n], animated: true)", "findings": []},
+{"path": "19.swift", "source": "foo(with: { _ in\n    9_999\n}, and: { _ in\n    nil\n})", "findings": []},
+{"path": "20.swift", "source": "foo(\n    a: 1,\n    // comment\n    b: 2,\n    c: 3\n)", "findings": []},
+{"path": "21.swift", "source": "foo(\n    a: (1, 2), b: 3\n)", "findings": []},
+{"path": "23.swift", "source": "foo(\n    a: 1, // comment\n    b: 2,\n    c: 3\n)", "findings": []},
+{"path": "41.swift", "source": "foo(\n    a: 1, b: 2,\n    c: 3\n)", "findings": ["2:11 warning: In multi-line calls, each argument must start on its own line"]},
+{"path": "42.swift", "source": "foo(\n    a: 1,\n    b: 2, c: 3\n)", "findings": ["3:11 warning: In multi-line calls, each argument must start on its own line"]},
+{"path": "43.swift", "source": "foo(\n    a: 1,\n    b: 2,\n    c: 3, d: 4,\n    e: 5\n)", "findings": ["4:11 warning: In multi-line calls, each argument must start on its own line"]},
+{"path": "45.swift", "source": "foo(\n    a: 1, /* comment */ b: 2,\n    c: 3\n)", "findings": ["2:25 warning: In multi-line calls, each argument must start on its own line"]}
+]},
+{"config": "only_rules:\n  - multiline_call_arguments\nmultiline_call_arguments:\n  allows_single_line: false\n", "examples": [
+{"path": "3.swift", "source": "//\n// allows_single_line: false\n//\n\nfoo(\n    param1: 1,\n    param2: 2,\n    param3: 3\n)\n", "findings": []},
+{"path": "6.swift", "source": "//\n// allows_single_line: false\n//\n\nfoo()\n", "findings": []},
+{"path": "7.swift", "source": "//\n// allows_single_line: false\n//\n\nfoo(param1: 1)\n", "findings": []},
+{"path": "8.swift", "source": "//\n// allows_single_line: false\n//\n\nEnum.foo(param1: 1)\n", "findings": []},
+{"path": "13.swift", "source": "//\n// allows_single_line: false\n//\n\nenum EnumCase {\n    case first(one: Int, two: Int, three: Int, four: Int)\n}\nlet test = EnumCase.first(\n    one: 1,\n    two: 2,\n    three: 3,\n    four: 4\n)\n", "findings": []},
+{"path": "15.swift", "source": "//\n// allows_single_line: false\n//\n\nfoo(\n    a: 1,\n    b: 2\n) { value in\n    print(value)\n}\n", "findings": []},
+{"path": "16.swift", "source": "//\n// allows_single_line: false\n//\n\nfoo(\n    a: 1,\n    b: 2\n)\n{ value in\n    print(value)\n}\n", "findings": []},
+{"path": "22.swift", "source": "//\n// allows_single_line: false\n//\n\nfoo(\n    a: (1, 2),\n    b: 3\n)\n", "findings": []},
+{"path": "39.swift", "source": "//\n// allows_single_line: false\n//\n\nfoo(param1: 1, param2: false)\n", "findings": ["5:16 warning: Single-line calls with multiple arguments are not allowed"]},
+{"path": "40.swift", "source": "//\n// allows_single_line: false\n//\n\nEnum.foo(param1: 1, param2: false)\n", "findings": ["5:21 warning: Single-line calls with multiple arguments are not allowed"]},
+{"path": "46.swift", "source": "//\n// allows_single_line: false\n//\n\nenum EnumCase {\n    case first(one: Int, two: Int, three: Int, four: Int)\n}\nEnumCase.first(one: 1, two: 2, three: 3, four: 4)\n", "findings": ["8:24 warning: Single-line calls with multiple arguments are not allowed"]}
+]},
+{"config": "only_rules:\n  - multiline_call_arguments\nmultiline_call_arguments:\n  max_number_of_single_line_parameters: 2\n", "examples": [
+{"path": "4.swift", "source": "//\n// max_number_of_single_line_parameters: 2\n//\n\nfoo(param1: 1, param2: false)\n", "findings": []},
+{"path": "5.swift", "source": "//\n// max_number_of_single_line_parameters: 2\n//\n\nEnum.foo(param1: 1, param2: false)\n", "findings": []},
+{"path": "9.swift", "source": "//\n// max_number_of_single_line_parameters: 2\n//\n\nfoo(1, 2)\n", "findings": []},
+{"path": "10.swift", "source": "//\n// max_number_of_single_line_parameters: 2\n//\n\nfoo(1, b: 2)\n", "findings": []},
+{"path": "14.swift", "source": "//\n// max_number_of_single_line_parameters: 2\n//\n\nfoo(a: 1, b: 2) { value in\n    print(value)\n}\n", "findings": []},
+{"path": "18.swift", "source": "//\n// max_number_of_single_line_parameters: 2\n//\n\nfoo(a: 1, b: 2) { _ in\n    print(\"main\")\n} trailing: { _ in\n    print(\"extra\")\n}\n", "findings": []},
+{"path": "24.swift", "source": "//\n// max_number_of_single_line_parameters: 2\n//\n\nenum EnumCase {\n    case caseOne(Int, Int, Int, Int)\n}\nlet enumCase: EnumCase = .caseOne(\n    1,\n    2,\n    3,\n    4\n)\nif case let .caseOne(_, _, three, _) = enumCase {\n}\n", "findings": []},
+{"path": "25.swift", "source": "//\n// max_number_of_single_line_parameters: 2\n//\n\nenum EnumCase {\n    case caseOne(one: Int, two: Int, three: Int, four: Int)\n}\nlet enumCase: EnumCase = .caseOne(\n    one: 1,\n    two: 2,\n    three: 3,\n    four: 4\n)\nswitch enumCase {\ncase let .caseOne(one: _, two: _, three: three, four: _):\n}\n", "findings": []},
+{"path": "26.swift", "source": "//\n// max_number_of_single_line_parameters: 2\n//\n\nenum EnumCase { case caseOne(Int, Int, Int, Int) }\nlet array: [EnumCase] = [\n    .caseOne(\n        1,\n        2,\n        3,\n        4\n    )\n]\nfor case let .caseOne(_, _, three, _) in array {\n}\n", "findings": []},
+{"path": "27.swift", "source": "//\n// max_number_of_single_line_parameters: 2\n//\n\nenum EnumCase {\n    case caseOne(Int, Int, Int, Int)\n}\nlet enumCase: EnumCase = .caseOne(\n    1,\n    2,\n    3,\n    4\n)\nguard case let .caseOne(_, _, three, _) = enumCase else { return }\n", "findings": []},
+{"path": "28.swift", "source": "//\n// max_number_of_single_line_parameters: 2\n//\n\nenum EnumCase {\n    case caseOne(Int, Int, Int, Int)\n}\nlet enumCase: EnumCase = .caseOne(\n    1,\n    2,\n    3,\n    4\n)\nwhile case let .caseOne(_, _, three, _) = enumCase {\n}\n", "findings": []},
+{"path": "29.swift", "source": "//\n// max_number_of_single_line_parameters: 2\n//\n\nenum EnumCase: Error {\n    case caseOne(Int, Int, Int, Int)\n}\n\nfunc mayThrow() throws {\n}\n\ndo {\n    try mayThrow()\n} catch let EnumCase.caseOne(_, _, three, _) {\n}\n", "findings": []},
+{"path": "30.swift", "source": "//\n// max_number_of_single_line_parameters: 2\n//\n\nenum EnumCase: Error {\n    case caseOne(one: Int, two: Int, three: Int, four: Int)\n}\n\nfunc mayThrow() throws {\n}\n\ndo {\n    try mayThrow()\n} catch let EnumCase.caseOne(one: _, two: _, three: three, four: _) {\n}\n", "findings": []},
+{"path": "31.swift", "source": "//\n// max_number_of_single_line_parameters: 2\n//\n\nfunc foo(a: Int, b: Int, c: Int) -> Int { a + b + c }\nenum EnumCase { case caseOne(Int, Int, Int, Int) }\n\nif case let .caseOne(_, _, _, _) = EnumCase.caseOne(\n    1,\n    2,\n    3,\n    4\n) {\n    _ = foo(\n        a: 1,\n        b: 2,\n        c: 3\n    )\n}\n", "findings": []},
+{"path": "32.swift", "source": "//\n// max_number_of_single_line_parameters: 2\n//\n\nenum EnumCase {\n    case caseOne(Int, Int, Int, Int)\n}\n\n// Real call is written multi-line to avoid noise for max=2\nlet enumCase: EnumCase = .caseOne(\n    0,\n    0,\n    0,\n    0\n)\n\n// This is a PATTERN, not a call, and must be ignored even though it looks like `.caseOne(1,2,3,4)`\nif case .caseOne(1, 2, 3, 4) = enumCase {\n    // no-op\n}\n", "findings": []},
+{"path": "33.swift", "source": "//\n// max_number_of_single_line_parameters: 2\n//\n\nenum EnumCase {\n    case caseOne(one: Int, two: Int, three: Int, four: Int)\n}\n\nlet enumCase: EnumCase = .caseOne(\n    one: 0,\n    two: 0,\n    three: 0,\n    four: 0\n)\n\nswitch enumCase {\ncase .caseOne(one: 1, two: 2, three: 3, four: 4):\n    break\ndefault:\n    break\n}\n", "findings": []},
+{"path": "35.swift", "source": "//\n// max_number_of_single_line_parameters: 2\n//\n\nfoo(param1: 1, param2: false, param3: [])\n", "findings": ["5:31 warning: Too many arguments on a single line (max: 2)"]},
+{"path": "36.swift", "source": "//\n// max_number_of_single_line_parameters: 2\n//\n\nEnum.foo(param1: 1, param2: false, param3: [])\n", "findings": ["5:36 warning: Too many arguments on a single line (max: 2)"]},
+{"path": "37.swift", "source": "//\n// max_number_of_single_line_parameters: 2\n//\n\nfoo(1, 2, 3)\n", "findings": ["5:11 warning: Too many arguments on a single line (max: 2)"]},
+{"path": "38.swift", "source": "//\n// max_number_of_single_line_parameters: 2\n//\n\nfoo(1, b: 2, 3)\n", "findings": ["5:14 warning: Too many arguments on a single line (max: 2)"]},
+{"path": "47.swift", "source": "//\n// max_number_of_single_line_parameters: 2\n//\n\nenum EnumCase {\n    case first(one: Int, two: Int, three: Int, four: Int)\n}\nlet test = EnumCase.first(one: 1, two: 2, three: 3, four: 4)\n", "findings": ["8:43 warning: Too many arguments on a single line (max: 2)"]},
+{"path": "49.swift", "source": "//\n// max_number_of_single_line_parameters: 2\n//\n\nenum EnumCase { case caseOne(Int, Int, Int, Int) }\nlet x: EnumCase = .caseOne(1, 2, 3, 4)\n_ = x\n", "findings": ["6:34 warning: Too many arguments on a single line (max: 2)"]},
+{"path": "50.swift", "source": "//\n// max_number_of_single_line_parameters: 2\n//\n\nenum EnumCase {\n    case caseOne(one: Int, two: Int, three: Int, four: Int)\n}\nlet x: EnumCase = .caseOne(one: 1, two: 2, three: 3, four: 4)\n_ = x\n", "findings": ["8:44 warning: Too many arguments on a single line (max: 2)"]},
+{"path": "51.swift", "source": "//\n// max_number_of_single_line_parameters: 2\n//\n\nfunc foo(a: Int, b: Int, c: Int) -> Int { a + b + c }\nenum EnumCase { case caseOne(Int, Int, Int, Int) }\nlet enumCase: EnumCase = .caseOne(\n    1,\n    2,\n    3,\n    4\n)\nif case let .caseOne(_, _, _, _) = enumCase {\n    _ = foo(a: 1, b: 2, c: 3)\n}\n", "findings": ["14:25 warning: Too many arguments on a single line (max: 2)"]},
+{"path": "52.swift", "source": "//\n// max_number_of_single_line_parameters: 2\n//\n\nfunc foo(a: Int, b: Int, c: Int) -> Bool { a + b == c }\nenum EnumCase { case caseOne(Int, Int, Int, Int) }\nlet enumCase: EnumCase = .caseOne(\n    1,\n    2,\n    3,\n    4\n)\nswitch enumCase {\ncase .caseOne where foo(a: 1, b: 2, c: 3):\n    break\ndefault:\n    break\n}\n", "findings": ["14:37 warning: Too many arguments on a single line (max: 2)"]},
+{"path": "53.swift", "source": "//\n// max_number_of_single_line_parameters: 2\n//\n\nfunc foo(a: Int, b: Int, c: Int) -> Int { a + b + c }\nenum EnumCase { case caseOne(Int, Int, Int, Int) }\nlet array: [EnumCase] = [\n    .caseOne(\n        1,\n        2,\n        3,\n        4\n    )\n]\nfor case let .caseOne(_, _, _, _) in array {\n    _ = foo(a: 1, b: 2, c: 3)\n}\n", "findings": ["16:25 warning: Too many arguments on a single line (max: 2)"]},
+{"path": "54.swift", "source": "//\n// max_number_of_single_line_parameters: 2\n//\n\nfunc foo(a: Int, b: Int, c: Int) -> Int { a + b + c }\nenum EnumCase: Error { case caseOne(Int, Int, Int, Int) }\n\nfunc mayThrow() throws {\n}\n\ndo {\n    try mayThrow()\n} catch let EnumCase.caseOne(_, _, _, _) {\n    _ = foo(a: 1, b: 2, c: 3)\n}\n", "findings": ["14:25 warning: Too many arguments on a single line (max: 2)"]}
+]},
+{"config": "only_rules:\n  - multiline_call_arguments\nmultiline_call_arguments:\n  max_number_of_single_line_parameters: 3\n", "examples": [
+{"path": "11.swift", "source": "//\n// max_number_of_single_line_parameters: 3\n//\n\nfoo(1, b: 2, c: 3)\n", "findings": []}
+]},
+{"config": "only_rules:\n  - multiline_call_arguments\nmultiline_call_arguments:\n  allows_single_line: true\n", "examples": [
+{"path": "12.swift", "source": "//\n// allows_single_line: true\n//\n\nenum EnumCase {\n    case first(one: Int, two: Int, three: Int, four: Int)\n}\nEnumCase.first(one: 1, two: 2, three: 3, four: 4)\n", "findings": []}
+]}
+]

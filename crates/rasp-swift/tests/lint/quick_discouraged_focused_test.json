@@ -1,0 +1,13 @@
+[
+{"config": "only_rules:\n  - quick_discouraged_focused_test\n", "examples": [
+{"path": "1.swift", "source": "class TotoTests: QuickSpec {\n   override func spec() {\n       describe(\"foo\") {\n           describe(\"bar\") { }\n           context(\"bar\") {\n               it(\"bar\") { }\n           }\n           it(\"bar\") { }\n           itBehavesLike(\"bar\")\n       }\n   }\n}", "findings": []},
+{"path": "2.swift", "source": "class TotoTests: QuickSpec {\n   override func spec() {\n       fdescribe(\"foo\") { }\n   }\n}", "findings": ["3:8 warning: Non-focused tests won't run as long as this test is focused"]},
+{"path": "3.swift", "source": "class TotoTests: QuickSpec {\n   override func spec() {\n       fcontext(\"foo\") { }\n   }\n}", "findings": ["3:8 warning: Non-focused tests won't run as long as this test is focused"]},
+{"path": "4.swift", "source": "class TotoTests: QuickSpec {\n   override func spec() {\n       fit(\"foo\") { }\n   }\n}", "findings": ["3:8 warning: Non-focused tests won't run as long as this test is focused"]},
+{"path": "5.swift", "source": "class TotoTests: QuickSpec {\n   override func spec() {\n       describe(\"foo\") {\n           fit(\"bar\") { }\n       }\n   }\n}", "findings": ["4:12 warning: Non-focused tests won't run as long as this test is focused"]},
+{"path": "6.swift", "source": "class TotoTests: QuickSpec {\n   override func spec() {\n       context(\"foo\") {\n           fit(\"bar\") { }\n       }\n   }\n}", "findings": ["4:12 warning: Non-focused tests won't run as long as this test is focused"]},
+{"path": "7.swift", "source": "class TotoTests: QuickSpec {\n   override func spec() {\n       describe(\"foo\") {\n           context(\"bar\") {\n               fit(\"toto\") { }\n           }\n       }\n   }\n}", "findings": ["5:16 warning: Non-focused tests won't run as long as this test is focused"]},
+{"path": "8.swift", "source": "class TotoTests: QuickSpec {\n   override func spec() {\n       fitBehavesLike(\"foo\")\n   }\n}", "findings": ["3:8 warning: Non-focused tests won't run as long as this test is focused"]},
+{"path": "9.swift", "source": "class TotoTests: QuickSpecSubclass {\n   override func spec() {\n       fitBehavesLike(\"foo\")\n   }\n}", "findings": ["3:8 warning: Non-focused tests won't run as long as this test is focused"]}
+]}
+]

@@ -1,0 +1,33 @@
+[
+{"config": "only_rules:\n  - implicit_return\n", "examples": [
+{"path": "1.swift", "source": "foo.map { $0 + 1 }", "findings": []},
+{"path": "2.swift", "source": "foo.map({ $0 + 1 })", "findings": []},
+{"path": "3.swift", "source": "foo.map { value in value + 1 }", "findings": []},
+{"path": "4.swift", "source": "[1, 2].first(where: {\n    true\n})", "findings": []},
+{"path": "5.swift", "source": "func foo() -> Int {\n    0\n}", "findings": []},
+{"path": "6.swift", "source": "class Foo {\n    func foo() -> Int { 0 }\n}", "findings": []},
+{"path": "7.swift", "source": "func fetch() -> Data? {\n    do {\n        return try loadData()\n    } catch {\n        return nil\n    }\n}", "findings": []},
+{"path": "8.swift", "source": "func f() -> Int {\n    let i = 4\n    return i\n}", "findings": []},
+{"path": "9.swift", "source": "func f() -> Int {\n    return 3\n    let i = 2\n}", "findings": []},
+{"path": "10.swift", "source": "func f() -> Int {\n    return g()\n    func g() -> Int { 4 }\n}", "findings": []},
+{"path": "11.swift", "source": "var foo: Bool { true }", "findings": []},
+{"path": "12.swift", "source": "class Foo {\n    var bar: Int {\n        get {\n            0\n        }\n    }\n}", "findings": []},
+{"path": "13.swift", "source": "class Foo {\n    static var bar: Int {\n        0\n    }\n}", "findings": []},
+{"path": "14.swift", "source": "class C {\n    let i: Int\n    init(i: Int) {\n        if i < 3 {\n            self.i = 1\n            return\n        }\n        self.i = 2\n    }\n}", "findings": []},
+{"path": "15.swift", "source": "class C {\n    init?() {\n        let i = 1\n        return nil\n    }\n}", "findings": []},
+{"path": "16.swift", "source": "class C {\n    subscript(i: Int) -> Int {\n        let res = i\n        return res\n    }\n}", "findings": []},
+{"path": "17.swift", "source": "foo.map { value in\n    return value + 1\n}", "findings": ["2:5 warning: Prefer implicit returns in closures, functions and getters"], "fixed": "foo.map { value in\n    value + 1\n}"},
+{"path": "18.swift", "source": "foo.map {\n    return $0 + 1\n}", "findings": ["2:5 warning: Prefer implicit returns in closures, functions and getters"], "fixed": "foo.map {\n    $0 + 1\n}"},
+{"path": "19.swift", "source": "foo.map({ return $0 + 1})", "findings": ["1:11 warning: Prefer implicit returns in closures, functions and getters"], "fixed": "foo.map({ $0 + 1})"},
+{"path": "20.swift", "source": "[1, 2].first(where: {\n    return true\n})", "findings": ["2:5 warning: Prefer implicit returns in closures, functions and getters"], "fixed": "[1, 2].first(where: {\n    true\n})"},
+{"path": "21.swift", "source": "func foo() -> Int {\n    return 0\n}", "findings": ["2:5 warning: Prefer implicit returns in closures, functions and getters"], "fixed": "func foo() -> Int {\n    0\n}"},
+{"path": "22.swift", "source": "class Foo {\n    func foo() -> Int { return 0 }\n}", "findings": ["2:25 warning: Prefer implicit returns in closures, functions and getters"], "fixed": "class Foo {\n    func foo() -> Int { 0 }\n}"},
+{"path": "23.swift", "source": "func f() { return }", "findings": ["1:12 warning: Prefer implicit returns in closures, functions and getters"], "fixed": "func f() {  }"},
+{"path": "24.swift", "source": "var foo: Bool { return true }", "findings": ["1:17 warning: Prefer implicit returns in closures, functions and getters"], "fixed": "var foo: Bool { true }"},
+{"path": "25.swift", "source": "class Foo {\n    var bar: Int {\n        get {\n            return 0\n        }\n    }\n}", "findings": ["4:13 warning: Prefer implicit returns in closures, functions and getters"], "fixed": "class Foo {\n    var bar: Int {\n        get {\n            0\n        }\n    }\n}"},
+{"path": "26.swift", "source": "class Foo {\n    static var bar: Int {\n        return 0\n    }\n}", "findings": ["3:9 warning: Prefer implicit returns in closures, functions and getters"], "fixed": "class Foo {\n    static var bar: Int {\n        0\n    }\n}"},
+{"path": "27.swift", "source": "class C {\n    init() {\n        return\n    }\n}", "findings": ["3:9 warning: Prefer implicit returns in closures, functions and getters"], "fixed": "class C {\n    init() {\n        \n    }\n}"},
+{"path": "28.swift", "source": "class C {\n    init?() {\n        return nil\n    }\n}", "findings": ["3:9 warning: Prefer implicit returns in closures, functions and getters"], "fixed": "class C {\n    init?() {\n        nil\n    }\n}"},
+{"path": "29.swift", "source": "class C {\n    subscript(i: Int) -> Int {\n        return i\n    }\n}", "findings": ["3:9 warning: Prefer implicit returns in closures, functions and getters"], "fixed": "class C {\n    subscript(i: Int) -> Int {\n        i\n    }\n}"}
+]}
+]

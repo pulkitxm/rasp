@@ -1,0 +1,14 @@
+[
+{"config": "only_rules:\n  - final_test_case\n", "examples": [
+{"path": "1.swift", "source": "final class Test: XCTestCase {}", "findings": []},
+{"path": "2.swift", "source": "open class Test: XCTestCase {}", "findings": []},
+{"path": "3.swift", "source": "public final class Test: QuickSpec {}", "findings": []},
+{"path": "4.swift", "source": "class Test: MyTestCase {}", "findings": []},
+{"path": "6.swift", "source": "class Test: XCTestCase {}", "findings": ["1:7 warning: Test cases should be final"], "fixed": "final class Test: XCTestCase {}"},
+{"path": "7.swift", "source": "public class Test: QuickSpec {}", "findings": ["1:14 warning: Test cases should be final"], "fixed": "public final class Test: QuickSpec {}"}
+]},
+{"config": "only_rules:\n  - final_test_case\nfinal_test_case:\n  test_parent_classes: [\"MyTestCase\", \"QuickSpec\", \"XCTestCase\"]\n", "examples": [
+{"path": "5.swift", "source": "//\n// test_parent_classes: [\"MyTestCase\", \"QuickSpec\", \"XCTestCase\"]\n//\n\nstruct Test: MyTestCase {}\n", "findings": []},
+{"path": "8.swift", "source": "//\n// test_parent_classes: [\"MyTestCase\", \"QuickSpec\", \"XCTestCase\"]\n//\n\nclass Test: MyTestCase {}\n", "findings": ["5:7 warning: Test cases should be final"], "fixed": "//\n// test_parent_classes: [\"MyTestCase\", \"QuickSpec\", \"XCTestCase\"]\n//\n\nfinal class Test: MyTestCase {}\n"}
+]}
+]

@@ -1,0 +1,12 @@
+[
+{"config": "only_rules:\n  - discouraged_object_literal\n", "examples": [
+{"path": "1.swift", "source": "let image = UIImage(named: aVariable)", "findings": []},
+{"path": "2.swift", "source": "let image = UIImage(named: \"interpolated \\(variable)\")", "findings": []},
+{"path": "3.swift", "source": "let color = UIColor(red: value, green: value, blue: value, alpha: 1)", "findings": []},
+{"path": "4.swift", "source": "let image = NSImage(named: aVariable)", "findings": []},
+{"path": "5.swift", "source": "let image = NSImage(named: \"interpolated \\(variable)\")", "findings": []},
+{"path": "6.swift", "source": "let color = NSColor(red: value, green: value, blue: value, alpha: 1)", "findings": []},
+{"path": "7.swift", "source": "let image = #imageLiteral(resourceName: \"image.jpg\")", "findings": ["1:13 warning: Prefer initializers over object literals"]},
+{"path": "8.swift", "source": "let color = #colorLiteral(red: 0.9607843161, green: 0.7058823705, blue: 0.200000003, alpha: 1)", "findings": ["1:13 warning: Prefer initializers over object literals"]}
+]}
+]

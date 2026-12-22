@@ -1,0 +1,13 @@
+[
+{"config": "only_rules:\n  - non_overridable_class_declaration\n", "examples": [
+{"path": "1.swift", "source": "final class C {\n    final class var b: Bool { true }\n    final class func f() {}\n}", "findings": []},
+{"path": "2.swift", "source": "class C {\n    final class var b: Bool { true }\n    final class func f() {}\n}", "findings": []},
+{"path": "3.swift", "source": "class C {\n    class var b: Bool { true }\n    class func f() {}\n}", "findings": []},
+{"path": "4.swift", "source": "class C {\n    static var b: Bool { true }\n    static func f() {}\n}", "findings": []},
+{"path": "5.swift", "source": "final class C {\n    static var b: Bool { true }\n    static func f() {}\n}", "findings": []},
+{"path": "6.swift", "source": "final class C {\n    class D {\n        class var b: Bool { true }\n        class func f() {}\n    }\n}", "findings": []},
+{"path": "7.swift", "source": "final class C {\n    class var b: Bool { true }\n    class func f() {}\n}", "findings": ["2:5 warning: Class properties in final classes should themselves be final", "3:5 warning: Class methods in final classes should themselves be final"], "fixed": "final class C {\n    final class var b: Bool { true }\n    final class func f() {}\n}"},
+{"path": "8.swift", "source": "class C {\n    final class D {\n        class var b: Bool { true }\n        class func f() {}\n    }\n}", "findings": ["3:9 warning: Class properties in final classes should themselves be final", "4:9 warning: Class methods in final classes should themselves be final"], "fixed": "class C {\n    final class D {\n        final class var b: Bool { true }\n        final class func f() {}\n    }\n}"},
+{"path": "9.swift", "source": "class C {\n    private class var b: Bool { true }\n    private class func f() {}\n}", "findings": ["2:13 warning: Private class methods and properties should be declared final", "3:13 warning: Private class methods and properties should be declared final"], "fixed": "class C {\n    private final class var b: Bool { true }\n    private final class func f() {}\n}"}
+]}
+]

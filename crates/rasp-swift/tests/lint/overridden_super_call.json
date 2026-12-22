@@ -1,0 +1,12 @@
+[
+{"config": "only_rules:\n  - overridden_super_call\n", "examples": [
+{"path": "1.swift", "source": "class VC: UIViewController {\n    override func viewWillAppear(_ animated: Bool) {\n        super.viewWillAppear(animated)\n    }\n}", "findings": []},
+{"path": "2.swift", "source": "class VC: UIViewController {\n    override func viewWillAppear(_ animated: Bool) {\n        self.method1()\n        super.viewWillAppear(animated)\n        self.method2()\n    }\n}", "findings": []},
+{"path": "3.swift", "source": "class VC: UIViewController {\n    override func loadView() {\n    }\n}", "findings": []},
+{"path": "4.swift", "source": "class Some {\n    func viewWillAppear(_ animated: Bool) {\n    }\n}", "findings": []},
+{"path": "5.swift", "source": "class VC: UIViewController {\n    override func viewDidLoad() {\n    defer {\n        super.viewDidLoad()\n        }\n    }\n}", "findings": []},
+{"path": "6.swift", "source": "class VC: UIViewController {\n    override func viewWillAppear(_ animated: Bool) {\n        //Not calling to super\n        self.method()\n    }\n}", "findings": ["2:53 warning: Method 'viewWillAppear(_:)' should call to super function"]},
+{"path": "7.swift", "source": "class VC: UIViewController {\n    override func viewWillAppear(_ animated: Bool) {\n        super.viewWillAppear(animated)\n        //Other code\n        super.viewWillAppear(animated)\n    }\n}", "findings": ["2:53 warning: Method 'viewWillAppear(_:)' should call to super only once"]},
+{"path": "8.swift", "source": "class VC: UIViewController {\n    override func didReceiveMemoryWarning() {\n    }\n}", "findings": ["2:46 warning: Method 'didReceiveMemoryWarning()' should call to super function"]}
+]}
+]

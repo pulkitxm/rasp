@@ -1,0 +1,11 @@
+[
+{"config": "only_rules:\n  - prohibited_super_call\n", "examples": [
+{"path": "1.swift", "source": "class VC: UIViewController {\n    override func loadView() {\n    }\n}", "findings": []},
+{"path": "2.swift", "source": "class NSView {\n    func updateLayer() {\n        self.method1()\n    }\n}", "findings": []},
+{"path": "3.swift", "source": "public class FileProviderExtension: NSFileProviderExtension {\n    override func providePlaceholder(at url: URL, completionHandler: @escaping (Error?) -> Void) {\n        guard let identifier = persistentIdentifierForItem(at: url) else {\n            completionHandler(NSFileProviderError(.noSuchItem))\n            return\n        }\n    }\n}", "findings": []},
+{"path": "4.swift", "source": "class VC: UIViewController {\n    override func loadView() {\n        super.loadView()\n    }\n}", "findings": ["2:31 warning: Method 'loadView()' should not call to super function"]},
+{"path": "5.swift", "source": "class VC: NSFileProviderExtension {\n    override func providePlaceholder(at url: URL, completionHandler: @escaping (Error?) -> Void) {\n        self.method1()\n        super.providePlaceholder(at:url, completionHandler: completionHandler)\n    }\n}", "findings": ["2:99 warning: Method 'providePlaceholder(at:completionHandler:)' should not call to super function"]},
+{"path": "6.swift", "source": "class VC: NSView {\n    override func updateLayer() {\n        self.method1()\n        super.updateLayer()\n        self.method2()\n    }\n}", "findings": ["2:34 warning: Method 'updateLayer()' should not call to super function"]},
+{"path": "7.swift", "source": "class VC: NSView {\n    override func updateLayer() {\n        defer {\n            super.updateLayer()\n        }\n    }\n}", "findings": ["2:34 warning: Method 'updateLayer()' should not call to super function"]}
+]}
+]

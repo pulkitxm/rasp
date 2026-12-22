@@ -1,0 +1,6 @@
+[
+{"config": "only_rules:\n  - fallthrough\n", "examples": [
+{"path": "1.swift", "source": "switch foo {\ncase .bar, .bar2, .bar3:\n  something()\n}", "findings": []},
+{"path": "2.swift", "source": "switch foo {\ncase .bar:\n  fallthrough\ncase .bar2:\n  something()\n}", "findings": ["3:3 warning: Fallthrough should be avoided"]}
+]}
+]
