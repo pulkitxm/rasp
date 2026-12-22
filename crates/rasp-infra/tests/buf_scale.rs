@@ -82,7 +82,7 @@ fn the_time_limit_ends_large_files() {
 #[test]
 fn many_files_that_repeat_names_are_quick() {
     let files = (0..3000).map(|at| {
-        let name = at / 2;
+        let name = at % 1500;
         let text = format!("syntax = \"proto3\";\npackage p;\nmessage M{name} {{}}\nenum E{name} {{ V{name} = 0; }}\n");
         (format!("p/f{at}.proto"), text)
     });
