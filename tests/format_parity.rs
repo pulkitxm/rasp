@@ -38,7 +38,6 @@ fn rasp(root: &Path, args: &[&str]) -> std::process::Output {
         .current_dir(root)
         .env_remove("RASP_CLANG_FORMAT")
         .env_remove("RASP_GOOGLE_JAVA_FORMAT")
-        .env_remove("RASP_BUF")
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap()
@@ -260,73 +259,4 @@ fn java_in_many_batches_matches_google_java_format_file_by_file() {
         );
     }
     assert_eq!(std::fs::read_to_string(broken_path).unwrap(), broken);
-}
-
-#[test]
-fn proto_lint_matches_buf_lint() {
-    let Some(buf) = official("RASP_PARITY_BUF", "buf") else {
-        return;
-    };
-    let files = [
-        (
-            "buf.yaml",
-            "version: v2\nmodules:\n  - path: proto\nlint:\n  use:\n    - STANDARD\n  except:\n    - PACKAGE_VERSION_SUFFIX\n",
-        ),
-        (
-            "proto/demo/v1/user.proto",
-            "syntax = \"proto3\";\n\npackage demo.v1;\n\nmessage user_info {\n  string Name = 1;\n}\n\nenum Kind {\n  ADMIN = 0;\n}\n",
-        ),
-        (
-            "proto/other.proto",
-            "syntax = \"proto3\";\n\npackage other;\n\nmessage Thing {\n  string id = 1;\n}\n",
-        ),
-    ];
-    let (_dir, root) = project(&files);
-    let output = Command::new(&buf)
-        .args(["lint", "--error-format=json"])
-        .current_dir(&root)
-        .output()
-        .unwrap();
-    let mut want: Vec<(String, u64, u64, String)> = String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .map(|line| {
-            let v: serde_json::Value = serde_json::from_str(line).unwrap();
-            (
-                v["path"].as_str().unwrap().replace('\\', "/"),
-                v["start_line"].as_u64().unwrap().max(1),
-                v["start_column"].as_u64().unwrap().max(1),
-                format!("buf/{}", v["type"].as_str().unwrap()),
-            )
-        })
-        .collect();
-    want.sort();
-    assert!(want.len() >= 3, "{want:?}");
-    let output = rasp(&root, &["lint", "--output-format", "json", "."]);
-    assert!(
-        output.status.code().is_some_and(|code| code < 2),
-        "rasp lint failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|e| {
-        panic!(
-            "rasp lint printed invalid JSON ({e}): {}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        )
-    });
-    let mut got: Vec<(String, u64, u64, String)> = value["diagnostics"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|d| {
-            (
-                d["path"].as_str().unwrap().to_owned(),
-                d["line"].as_u64().unwrap(),
-                d["column"].as_u64().unwrap(),
-                d["rule"].as_str().unwrap().to_owned(),
-            )
-        })
-        .collect();
-    got.sort();
-    assert_eq!(got, want);
 }

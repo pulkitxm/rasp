@@ -130,3 +130,104 @@ fn a_file_with_a_syntax_error_is_reported_and_kept() {
         assert_eq!(read(dir.path(), index), *text);
     }
 }
+
+#[test]
+fn proto_lint_matches_buf_lint() {
+    let Some(buf) = official() else {
+        return;
+    };
+    let files = [
+        (
+            "buf.yaml",
+            "version: v2\nmodules:\n  - path: proto\nlint:\n  use:\n    - STANDARD\n  except:\n    - PACKAGE_VERSION_SUFFIX\n",
+        ),
+        (
+            "proto/demo/v1/user.proto",
+            "syntax = \"proto3\";\n\npackage demo.v1;\n\nmessage user_info {\n  string Name = 1;\n}\n\nenum Kind {\n  ADMIN = 0;\n}\n",
+        ),
+        (
+            "proto/other.proto",
+            "syntax = \"proto3\";\n\npackage other;\n\nmessage Thing {\n  string id = 1;\n}\n",
+        ),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (rel, text) in files {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let output = Command::new(&buf)
+        .args(["lint", "--error-format=json"])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    let mut want: Vec<(String, u64, u64, String)> = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(|line| {
+            let v: serde_json::Value = serde_json::from_str(line).unwrap();
+            (
+                v["path"].as_str().unwrap().replace('\\', "/"),
+                v["start_line"].as_u64().unwrap().max(1),
+                v["start_column"].as_u64().unwrap().max(1),
+                format!("buf/{}", v["type"].as_str().unwrap()),
+            )
+        })
+        .collect();
+    want.sort();
+    assert!(want.len() >= 3, "{want:?}");
+    let output = rasp(&root, &["lint", "--output-format", "json", "."]);
+    assert!(
+        output.status.code().is_some_and(|code| code < 2),
+        "rasp lint failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|e| {
+        panic!(
+            "rasp lint printed invalid JSON ({e}): {}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        )
+    });
+    let mut got: Vec<(String, u64, u64, String)> = value["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| {
+            (
+                d["path"].as_str().unwrap().to_owned(),
+                d["line"].as_u64().unwrap(),
+                d["column"].as_u64().unwrap(),
+                d["rule"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    got.sort();
+    assert_eq!(got, want);
+}
+
+#[test]
+fn a_registry_dependency_is_not_downloaded_and_a_warning_says_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(
+        root.join("buf.yaml"),
+        "version: v2\ndeps:\n  - buf.build/googleapis/googleapis\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(root.join("demo/v1")).unwrap();
+    std::fs::write(
+        root.join("demo/v1/user.proto"),
+        "syntax = \"proto3\";\n\npackage demo.v1;\n\nimport \"google/type/date.proto\";\n\nmessage user_info {\n  google.type.Date date = 1;\n}\n",
+    )
+    .unwrap();
+    let output = rasp(&root, &["lint", "."]);
+    let shown = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(shown.contains("buf/MESSAGE_PASCAL_CASE"), "{shown}");
+    assert!(!shown.contains("buf/COMPILE"), "{shown}");
+    assert!(shown.contains("buf.build/googleapis/googleapis"), "{shown}");
+}
