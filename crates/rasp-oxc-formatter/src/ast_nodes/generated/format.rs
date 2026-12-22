@@ -15,6 +15,7 @@ use crate::{
     parentheses::NeedsParentheses,
     print::{FormatWrite, semicolon::write_suppressed_statement},
     utils::{
+        called_function::write_called_function,
         suppressed::{FormatSuppressedNode, write_suppressed_expression},
         typecast::{
             TypeCast, classify_type_cast, format_leading_comments_and_open_paren,
@@ -3658,6 +3659,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, Function<'a>> {
             }
             return;
         }
+        if write_called_function(self, f) {
+            return;
+        }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
         if is_suppressed {
             write_suppressed_expression(
@@ -3803,6 +3807,9 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArrowFunctionExpres
             if needs_parentheses {
                 ")".fmt(f);
             }
+            return;
+        }
+        if write_called_function(self, f) {
             return;
         }
         let is_suppressed = f.comments().is_span_suppressed(self.span());
