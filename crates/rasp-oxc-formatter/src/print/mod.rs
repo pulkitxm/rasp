@@ -2255,7 +2255,15 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSTypeAssertion<'a>> {
 
         if break_after_cast {
             let format_cast = format_cast.memoized();
-            let format_expression = self.expression().memoized();
+            let format_expression = format_with(|f| {
+                let expression = self.expression();
+                if matches!(expression.as_ref(), Expression::ArrowFunctionExpression(_)) {
+                    write!(f, group(&expression));
+                } else {
+                    write!(f, expression);
+                }
+            })
+            .memoized();
 
             write!(
                 f,

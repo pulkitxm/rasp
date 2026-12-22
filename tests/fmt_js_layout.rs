@@ -270,3 +270,8 @@ fn type_arguments_after_a_line_comment_are_not_hugged() {
 fn two_type_assertions_as_last_arguments_break_all() {
     matches_prettier("type-assertion-arguments.ts");
 }
+
+#[test]
+fn asserted_arrows_break_their_parameters() {
+    matches_prettier("type-assertion-arrow.ts");
+}
