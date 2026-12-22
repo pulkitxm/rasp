@@ -186,11 +186,11 @@ impl Project {
         let root = path.ancestors().find(|dir| {
             dir.join(".github").join("workflows").is_dir() && dir.join(".git").exists()
         });
-        root.map(|root| Self::open(root.to_owned())).transpose()
+        root.map(Self::open).transpose()
     }
 
-    pub fn open(root: PathBuf) -> Result<Self, String> {
-        let root = dunce::simplified(&root).to_owned();
+    pub fn open(root: &Path) -> Result<Self, String> {
+        let root = dunce::simplified(root).to_owned();
         for name in ["actionlint.yaml", "actionlint.yml"] {
             let path = root.join(".github").join(name);
             let shown = quote(&path.display().to_string());

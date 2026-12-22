@@ -70,7 +70,7 @@ mod tests {
 
     #[test]
     fn sourced_files_are_named() {
-        assert!(found("echo a.sh; make").is_empty());
+        assert_eq!(found("echo a.sh; make"), Vec::<String>::new());
         for text in [
             ". ./lib/a.sh",
             "cd x && source lib/a.sh",

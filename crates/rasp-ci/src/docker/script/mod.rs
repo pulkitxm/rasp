@@ -81,7 +81,7 @@ pub(super) fn commands(text: &str) -> Commands {
 }
 
 impl<'a> Reader<'a> {
-    fn new(chars: &'a [char], depth: usize) -> Self {
+    const fn new(chars: &'a [char], depth: usize) -> Self {
         Self {
             chars,
             position: 0,

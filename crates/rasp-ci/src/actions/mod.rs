@@ -45,6 +45,7 @@ fn yaml_report(error: &YamlError) -> Report {
     }
 }
 
+#[must_use]
 pub fn analyze(
     source: &[u8],
     path: &Path,

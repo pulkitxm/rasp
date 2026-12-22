@@ -178,11 +178,9 @@ fn python_steps_are_checked_by_the_builtin_rules() {
     .concat();
     let (_dir, root) = project(&[(".github/workflows/a.yml", &workflow)]);
     let (stdout, stderr) = lint(&root, &[]);
-    let found: Vec<&str> = ["F401:1:8", "F821:1:7", "invalid-syntax:"]
-        .into_iter()
-        .filter(|code| stdout.contains(code))
-        .collect();
-    assert_eq!(found.len(), 3, "{stdout}{stderr}");
+    for code in ["F401:1:8", "F821:1:7", "invalid-syntax:"] {
+        assert!(stdout.contains(code), "{code}: {stdout}{stderr}");
+    }
     assert_eq!(
         stdout.matches("this Python script has a problem").count(),
         3,
@@ -267,13 +265,13 @@ fi
 }
 
 #[test]
-fn a_changed_reusable_workflow_is_seen_by_its_callers() {
-    let caller =
+fn a_changed_reusable_workflow_is_seen_by_its_users() {
+    let user =
         "on: push\njobs:\n  a:\n    uses: ./.github/workflows/b.yml\n    with:\n      name: x\n";
-    let called = "on:\n  workflow_call:\n    inputs:\n      name: {type: string}\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n";
+    let reusable = "on:\n  workflow_call:\n    inputs:\n      name: {type: string}\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: make\n";
     let (_dir, root) = project(&[
-        (".github/workflows/a.yml", caller),
-        (".github/workflows/b.yml", called),
+        (".github/workflows/a.yml", user),
+        (".github/workflows/b.yml", reusable),
     ]);
     let cache = root.join(".git/cache");
     let env = [("RASP_CACHE_DIR", cache.to_str().unwrap())];
@@ -281,7 +279,7 @@ fn a_changed_reusable_workflow_is_seen_by_its_callers() {
     assert!(!stdout.contains("not defined"), "{stdout}{stderr}");
     std::fs::write(
         root.join(".github/workflows/b.yml"),
-        called.replace("name:", "other:"),
+        reusable.replace("name:", "other:"),
     )
     .unwrap();
     let (stdout, stderr) = lint(&root, &env);

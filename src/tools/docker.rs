@@ -74,13 +74,12 @@ fn config(root: &Path) -> Result<Config> {
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let config = config(root)?;
     let mut failed = Vec::new();
-    let mut analyses: Vec<(String, Analysis)> = Vec::new();
+    let mut checked: Vec<(String, Analysis)> = Vec::new();
     for file in files {
         let path = crate::engine::relative(root, file);
         match std::fs::read(file) {
             Ok(source) => {
-                let analysis = analyse(&String::from_utf8_lossy(&source), &config);
-                analyses.push((path, analysis));
+                checked.push((path, analyse(&String::from_utf8_lossy(&source), &config)));
             }
             Err(error) => failed.push(FileFailure {
                 tool: Linter::Hadolint.tool(),
@@ -94,7 +93,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         root,
         follow_sources: false,
     };
-    let scripts: Vec<Embedded<'_>> = analyses
+    let scripts: Vec<Embedded<'_>> = checked
         .iter()
         .map(|(path, analysis)| Embedded {
             path,
@@ -102,10 +101,10 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             lines: analysis.script_lines().collect(),
         })
         .collect();
-    let checked = shellcheck.check_files(&scripts);
-    failed.extend(checked.failed);
+    let results = shellcheck.check_files(&scripts);
+    failed.extend(results.failed);
     let mut found = Vec::new();
-    for ((path, analysis), issues) in analyses.into_iter().zip(checked.issues) {
+    for ((path, analysis), issues) in checked.into_iter().zip(results.issues) {
         found.extend(analysis.finish(&issues).into_iter().map(|finding| Found {
             rule: format!("hadolint/{}", finding.rule),
             severity: match finding.severity {
@@ -124,7 +123,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     Ok(Linted {
         found,
         failed,
-        unchecked: checked.unchecked,
+        unchecked: results.unchecked,
         ..Linted::default()
     })
 }
