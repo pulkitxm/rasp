@@ -296,6 +296,29 @@ The same goes for the comma after the last parameter of a function, which PHP 7.
 
 When the project has no mago config, rasp gives mago the oldest version that `require.php` in the nearest `composer.json` allows, and PHP 7.4 when nothing names a version. `rasp lint` passes the version of `composer.json` too, so it does not ask for functions that PHP version does not have. With a mago config or `MAGO_PHP_VERSION`, rasp prints what mago prints.
 
+## HTML: pages with FreeMarker or Velocity code stay as written
+
+FreeMarker and Velocity are the template languages of many Java projects, often in files that end in `.html`. Prettier 3.10.3 reads their code as text, joins the lines and removes repeated spaces, also inside strings. In Velocity, `##` starts a comment that ends with the line, so a directive that moves behind it does not run any more. Prettier rejects most pages with FreeMarker blocks. rasp leaves an HTML page or an HTML code block in Markdown with such code as it is, and names a page it leaves in a warning. A directive counts at the start of a line. Elsewhere it counts when its argument starts with a `$`, or with a quote and no letter stands before the `#`, or when the page also holds a `##` or an `#end`. It does not count inside a comment, unless that is a conditional comment, inside `{{ }}`, or in the text of `<pre>`, `<textarea>` and any `<script>` that is not `text/html`.
+
+With the source:
+
+```html
+<div>
+#set($a = 1) ## first
+#set($b = 2)
+<p>$b</p>
+</div>
+```
+
+Prettier prints the following, where `$b` has no value, and rasp prints the source:
+
+```html
+<div>
+  #set($a = 1) ## first #set($b = 2)
+  <p>$b</p>
+</div>
+```
+
 ## Kotlin: the semicolon of an empty `else` is not dropped
 
 ktlint 2.0.0 removes the semicolon that ends an `else` without a body. The next statement then becomes that body. rasp leaves such a file as written and reports that it could not be formatted.
@@ -620,6 +643,72 @@ a {
 ```
 
 rasp prints the source.
+
+## SCSS: a list in parentheses in a map gets no comma
+
+In Sass, `(1px 2px)` is a list of two lengths and `(1px 2px,)` is a list with one item that holds two lengths. Prettier 3.10.3 breaks such a value of a map and adds the comma, so `nth($value, 1)` returns something else. rasp keeps the value on its line and adds no comma. It does the same for a sum or a condition such as `($x + 1)` and for a value with a sign such as `(-$x)`.
+
+With the source:
+
+```scss
+$sizes: (
+  "small": (1px 2px),
+);
+```
+
+Prettier prints the following, and rasp prints the source:
+
+```scss
+$sizes: (
+  "small": (
+    1px 2px,
+  ),
+);
+```
+
+## SCSS: a map in a map has the same indentation inside a directive
+
+Prettier 3.10.3 indents a map inside a map two levels further when the declaration stands in a block such as `@if` or `@each`. rasp indents it the same everywhere.
+
+With the source:
+
+```scss
+@if $a {
+  $m: (
+    a: (
+      b: c,
+    ),
+  );
+}
+```
+
+Prettier prints the following, and rasp prints the source:
+
+```text
+@if $a {
+  $m: (
+    a: (
+        b: c,
+      ),
+  );
+}
+```
+
+## SCSS: a comment in a media query with an interpolation is kept
+
+Prettier 3.10.3 removes a comment from the list of an `@media` rule that holds `#{}`. rasp keeps it.
+
+With the source:
+
+```scss
+@media screen and #{$wide}, /* note */ #{$tall} {
+  a {
+    b: c;
+  }
+}
+```
+
+Prettier prints `@media screen and #{$wide},  #{$tall} {`, and rasp prints the source.
 
 ## Markdown: a pipe in a link of a table cell stays escaped
 
@@ -999,6 +1088,94 @@ mago 1.66.3 calls some fixes safe that change what a program does. rasp reports 
 | `no-protected-in-final`                                        | makes a property private that a trait declares as protected, which PHP refuses                                                                       |
 
 rasp applies only the fixes on a tested list, so a fix of a new or rarely used rule is also left out.
+
+## CSS and Less: a value with a plus sign stays a value of its own
+
+In CSS and Less, Prettier 3.10.3 prints a space after the sign of a percentage that follows another value: `background-position: left +50%` becomes `left + 50%`, which is not valid CSS. rasp keeps the source. In SCSS the sign is an addition, and rasp prints `$a + 50%` like Prettier.
+
+## Svelte: a comment after an expression is kept
+
+prettier-plugin-svelte 4.2.0 removes a comment that follows the last token of an expression. rasp keeps it. After a `//` comment it also keeps the line break, as the closing `}` would otherwise be part of the comment. A comment after the last attribute stays inside the tag, where Prettier can move it into the text of the page.
+
+With the source:
+
+```text
+{#if ready /* loaded */}x{/if}
+{total // in cents
+}
+```
+
+Prettier prints the following, and rasp prints the source:
+
+```text
+{#if ready}x{/if}
+{total}
+```
+
+rasp also keeps other code that the plugin loses: the key of a renamed value with a default (`{#each list as { a: b = 1 }}`), all parts of `<svelte:element this="{a}{b}">`, the comments in `<svelte:options>`, and a text after `<!-- prettier-ignore -->` that stands before a script. An attribute with a double quote in its value, such as `generics='T extends "a" | "b"'`, keeps its single quotes, as the plugin would print double quotes inside double quotes. A block that holds only a space, such as `{#if a} {/if}`, keeps one space where the plugin prints two, and so does the text after a block element. A comment inside a pattern, such as `{#each a as { b /* c */ }}`, or in a `{@debug}` tag stays, where the plugin removes it. With `svelteSortOrder: "none"` a page that holds only a script is formatted, where the plugin prints an empty file. After a nested script or style with `<!-- prettier-ignore -->`, the next element is formatted, which the plugin leaves as written.
+
+## Svelte: an ignored text at the end of its parent gets no blank line
+
+A text below `<!-- prettier-ignore -->` stays as written. When it is the last thing in a block or an element, prettier-plugin-svelte 4.2.0 prints its last line break twice, so each run adds an empty line. rasp keeps such a text and prints the line break once.
+
+With the source:
+
+```text
+{#if ready}
+  <!-- prettier-ignore -->
+  some   text
+{/if}
+```
+
+Prettier prints the following, and rasp prints the source:
+
+```text
+{#if ready}
+  <!-- prettier-ignore -->
+  some   text
+
+{/if}
+```
+
+## Svelte: content that is not code stays as written
+
+prettier-plugin-svelte 4.2.0 formats a nested `<script type="text/template">` as JavaScript, so `<div>hi</div>` becomes `<div>hi</div>;` and the page shows the semicolon. It empties a `<pre>` or `<textarea>` that holds only blank lines or spaces, and it drops an empty place at the end of an array: `{#each a as [b = [1,,]]}` gives a list of one item instead of two. rasp keeps the script, the text and the length of the array.
+
+Inside a `<pre>`, Prettier also indents the content of `{#if}`, `{#each}` and the other blocks and moves it to lines of its own, which adds spaces and line breaks to the text on the page. rasp keeps that text as it is.
+
+## Svelte: a chain of calls in a block header stays on one line
+
+prettier-plugin-svelte 4.2.0 prints the header of a block on one line, except that Prettier has already broken some chains of calls when the plugin joins the lines. rasp prints them on one line too.
+
+With the source:
+
+```text
+{#if unique && value.some((tag) => tag.toLowerCase() === contents.trim().toLowerCase())}
+  <p>known</p>
+{/if}
+```
+
+Prettier prints the following, and rasp prints the source:
+
+```text
+{#if unique && value.some((tag) => tag.toLowerCase() === contents
+        .trim()
+        .toLowerCase())}
+  <p>known</p>
+{/if}
+```
+
+## Less: the dot of a division stays
+
+In Less 4, `./` divides everywhere and `/` divides only in parentheses. Prettier 3.10.3 takes the dot in `3./2` for the end of a number and drops it, so `.box(3./2)` passes `3/2` instead of `1.5`. rasp keeps the dot.
+
+## Less: a doubled minus stays glued
+
+Less reads `(@a)--1px` as `@a` minus `-1px`, and `(@a) --1px` as a list of two values. Prettier 3.10.3 adds the space after a parenthesis or a call. rasp adds none.
+
+## SCSS: a space after a minus that decides the value stays
+
+Sass divides in `1 / - 2`, and it reads `1 / -2` as two numbers with a slash between them. It reads `- -$a` as a number and `--$a` as a name. Prettier 3.10.3 removes the space after the minus in these cases. rasp keeps it between two numbers written out around a slash, also where parentheses would divide anyway, and between two minus signs. Everywhere else it removes it, as in `- 2deg` and `$a / - 2`.
 
 ## Shell: `lint --fix` leaves out fixes that can change the script
 

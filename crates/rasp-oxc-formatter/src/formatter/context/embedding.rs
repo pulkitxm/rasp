@@ -272,6 +272,13 @@ impl<'ast> JsFormatContext<'ast> {
                 .is_some_and(|root| matches!(root.layout, ExpressionLayout::JsxSpread))
     }
 
+    pub(crate) fn is_inline_root(&self, node: &AstNodes<'_, '_>) -> bool {
+        self.is_embedded_root(node)
+            && self
+                .expression_root()
+                .is_some_and(|root| matches!(root.layout, ExpressionLayout::Inline))
+    }
+
     pub(crate) fn expression_root(&self) -> Option<ExpressionRoot> {
         self.embedding.expression_root
     }

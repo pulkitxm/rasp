@@ -1,343 +1,181 @@
-#![doc = include_str!("../README.md")]
-#![allow(clippy::excessive_nesting, clippy::enum_variant_names)]
-
-mod ast;
-pub mod config;
-mod ctx;
-mod error;
-mod helpers;
+mod code;
+mod doc;
 mod parser;
+mod pattern;
 mod printer;
-mod state;
-mod svelte;
+mod scan;
+mod tree;
 
-use crate::{config::FormatOptions, ctx::Ctx, parser::Parser, printer::DocGen, state::State};
-pub use crate::{ctx::Hints, error::*, parser::Language};
-use anyhow::Error;
-use std::{borrow::Cow, path::Path};
-use tiny_pretty::{IndentKind, PrintOptions};
+use std::fmt;
 
-/// Format the given source code.
-///
-/// An external formatter is required for formatting code
-/// inside `<script>` or `<style>` tag.
-/// If you don't need to format them or you don't have available formatters,
-/// you can pass a closure that returns the original code. (see example below)
-///
-/// ```
-/// use markup_fmt::{format_text, Language};
-///
-/// let code = r#"
-/// <html>
-///    <head>
-///      <title>Example</title>
-///      <style>button { outline: none; }</style>
-///   </head>
-///   <body><script>const a = 1;</script></body>
-/// </html>"#;
-///
-/// let formatted = format_text(
-///     code,
-///     Language::Html,
-///     &Default::default(),
-///     |code, _| Ok(code.into()),
-/// ).unwrap();
-/// ```
-///
-/// For the external formatter closure,
-///
-/// - The first argument is code that needs formatting.
-/// - The second argument is hints which contains useful information for external formatters,
-///   such as file extension and print width.
-pub fn format_text<F>(
-    code: &str,
-    language: Language,
-    options: &FormatOptions,
-    external_formatter: F,
-) -> Result<String, FormatError>
-where
-    F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
-{
-    format_source(code, language, options, external_formatter, true)
+use oxc_allocator::{Allocator, ArenaVec};
+use oxc_formatter_core::{
+    Document, FormatElement, IndentStyle, IndentWidth, LineEnding, PrintWidth, PrinterOptions,
+};
+
+pub type Embed<'a, 'e> = dyn Fn(Code<'_>, &'a str) -> Option<Vec<FormatElement<'a>>> + 'e;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Code<'l> {
+    Expression {
+        typescript: bool,
+        single_quote: bool,
+    },
+    Script {
+        typescript: bool,
+    },
+    Json,
+    Style(&'l str),
 }
 
-fn format_source<F>(
-    code: &str,
-    language: Language,
-    options: &FormatOptions,
-    external_formatter: F,
-    reorder: bool,
-) -> Result<String, FormatError>
-where
-    F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
-{
-    let mut parser = Parser::new(code, language);
-    let ast = parser.parse_root().map_err(FormatError::Syntax)?;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Section {
+    Options,
+    Scripts,
+    Markup,
+    Styles,
+}
 
-    if ast.children.first().is_some_and(|child| {
-        if let ast::Node {
-            kind: ast::NodeKind::Comment(ast::Comment { raw, .. }),
-            ..
-        } = child
-        {
-            raw.trim_start()
-                .strip_prefix(&options.language.ignore_file_comment_directive)
-                .is_some_and(|rest| {
-                    rest.starts_with(|c: char| c.is_ascii_whitespace()) || rest.is_empty()
-                })
-        } else {
-            false
-        }
-    }) {
-        return Ok(code.into());
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sensitivity {
+    Css,
+    Strict,
+    Ignore,
+}
+
+#[derive(Clone, Debug)]
+pub struct SvelteOptions {
+    pub print_width: u16,
+    pub indent_width: u8,
+    pub use_tabs: bool,
+    pub crlf: bool,
+    pub bracket_same_line: bool,
+    pub single_attribute_per_line: bool,
+    pub allow_shorthand: bool,
+    pub indent_script_and_style: bool,
+    pub whitespace_sensitivity: Sensitivity,
+    pub sections: Vec<Section>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SvelteError {
+    pub message: String,
+    pub line: usize,
+    pub column: usize,
+}
+
+impl fmt::Display for SvelteError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} at {}:{}", self.message, self.line, self.column)
     }
+}
 
-    let tree = if language == Language::Svelte {
-        Ok(svelte::top_level_parts(ast))
+impl std::error::Error for SvelteError {}
+
+fn is_typescript(text: &str) -> bool {
+    text.split("<script").skip(1).any(|tag| {
+        let tag = tag.split_once('>').map_or(tag, |(tag, _)| tag);
+        tag.match_indices("lang=").any(|(at, _)| {
+            let value = tag.get(at + 5..).unwrap_or_default();
+            let value = value.trim_start_matches(['"', '\'']);
+            tag.get(..at)
+                .is_some_and(|before| before.ends_with(char::is_whitespace))
+                && value.strip_prefix("ts").is_some_and(|rest| {
+                    !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_')
+                })
+        })
+    })
+}
+
+pub fn format_svelte<'a>(
+    allocator: &'a Allocator,
+    source: &str,
+    options: &SvelteOptions,
+    embed: &Embed<'a, '_>,
+) -> Result<String, SvelteError> {
+    let around = |c: char| c.is_whitespace() || c == '\u{feff}';
+    let trimmed = source.trim_matches(around);
+    let text: &'a str = if trimmed.contains('\r') {
+        allocator.alloc_str(&trimmed.replace("\r\n", "\n").replace('\r', "\n"))
     } else {
-        Err(ast)
+        allocator.alloc_str(trimmed)
     };
-    if reorder
-        && let Ok(parts) = &tree
-        && parts.iter().any(svelte::has_adjacent_text)
-    {
-        let canonical = parts
-            .iter()
-            .map(|part| {
-                part.children
-                    .iter()
-                    .map(|node| node.raw)
-                    .collect::<String>()
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        return format_source(&canonical, language, options, external_formatter, false);
-    }
-
-    let mut ctx = Ctx {
-        source: code,
-        language,
-        indent_width: options.layout.indent_width,
-        print_width: options.layout.print_width,
-        options: &options.language,
-        external_formatter,
-        external_formatter_errors: Default::default(),
-    };
-
-    let state = State {
-        current_tag_name: None,
-        is_root: true,
-        in_svg: false,
-        indent_level: 0,
-    };
-    let doc = match tree {
-        Ok(parts) => {
-            let mut docs = Vec::new();
-            for part in parts {
-                if !docs.is_empty() {
-                    docs.push(tiny_pretty::Doc::hard_line());
+    let root = parser::parse(text).map_err(|error| {
+        let lead = source.len() - source.trim_start_matches(around).len();
+        let before = text.get(..error.at).unwrap_or_default();
+        let line = source.get(..lead).unwrap_or_default().matches('\n').count()
+            + before.matches('\n').count()
+            + 1;
+        SvelteError {
+            message: error.message,
+            line,
+            column: before
+                .rsplit('\n')
+                .next()
+                .unwrap_or_default()
+                .chars()
+                .count()
+                + 1,
+        }
+    })?;
+    let preserve_whitespace = matches!(
+        &root.options,
+        Some(tree::Node { kind: tree::Kind::Element(element), .. })
+            if element.attributes.iter().any(|attribute| matches!(
+                attribute.kind,
+                tree::AttributeKind::Named {
+                    name: "preserveWhitespace",
+                    value: tree::Value::None | tree::Value::Expression("true"),
                 }
-                docs.push(part.doc(&mut ctx, &state));
-            }
-            tiny_pretty::Doc::list(docs)
-        }
-        Err(ast) => ast.doc(&mut ctx, &state),
+            ))
+    );
+    let mut printer = printer::Printer {
+        allocator,
+        text,
+        options,
+        embed,
+        typescript: is_typescript(text),
+        preserve_whitespace,
+        ignore_next: false,
+        embed_ignored: false,
+        ignore_range: false,
     };
-    if !ctx.external_formatter_errors.is_empty() {
-        return Err(FormatError::External(ctx.external_formatter_errors));
-    }
-
-    Ok(tiny_pretty::print(
-        &doc,
-        &PrintOptions {
-            indent_kind: if options.layout.use_tabs {
-                IndentKind::Tab
-            } else {
-                IndentKind::Space
-            },
-            line_break: options.layout.line_break.into(),
-            width: options.layout.print_width,
-            tab_size: options.layout.indent_width,
+    let doc = printer.root(root);
+    let indent_width = IndentWidth::try_from(options.indent_width).unwrap_or_default();
+    let mut elements = Vec::new();
+    doc.lower(
+        indent_width,
+        usize::from(options.print_width),
+        &mut elements,
+    );
+    let elements = ArenaVec::from_iter_in(elements, &allocator);
+    let printer_options = PrinterOptions {
+        indent_width,
+        print_width: PrintWidth::new(u32::from(options.print_width)),
+        line_ending: if options.crlf {
+            LineEnding::Crlf
+        } else {
+            LineEnding::Lf
         },
-    ))
-}
-
-/// Detect language from file extension.
-pub fn detect_language(path: impl AsRef<Path>) -> Option<Language> {
-    let path = path.as_ref();
-    match path.extension().and_then(std::ffi::OsStr::to_str) {
-        Some("html") => {
-            if path
-                .file_stem()
-                .is_some_and(|file_stem| file_stem.to_string_lossy().ends_with(".component"))
-            {
-                Some(Language::Angular)
+        indent_style: if options.use_tabs {
+            IndentStyle::Tab
+        } else {
+            IndentStyle::Space
+        },
+    };
+    Document::new(elements, Vec::new())
+        .print(text.len(), printer_options)
+        .map(|printed| {
+            let mark = if source.starts_with('\u{feff}') {
+                "\u{feff}"
             } else {
-                Some(Language::Html)
-            }
-        }
-        Some("vue") => Some(Language::Vue),
-        Some("svelte") => Some(Language::Svelte),
-        Some("astro") => Some(Language::Astro),
-        Some("jinja" | "jinja2" | "j2" | "twig" | "njk") => Some(Language::Jinja),
-        Some("vto") => Some(Language::Vento),
-        Some("mustache" | "hbs" | "handlebars") => Some(Language::Mustache),
-        Some("xml" | "svg" | "wsdl" | "xsd" | "xslt" | "xsl" | "csproj") => Some(Language::Xml),
-        _ => None,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn mjs() {
-        let mut ext = None;
-        let _ = format_text(
-            "<script type=module>;</script>",
-            Language::Html,
-            &Default::default(),
-            |code, hints| {
-                ext = Some(hints.ext.to_owned());
-                Ok(Cow::from(code))
-            },
-        );
-        assert_eq!(ext.as_deref(), Some("mjs"));
-    }
-
-    #[test]
-    fn mts() {
-        let mut ext = None;
-        let _ = format_text(
-            "<script type=\"module\" lang='ts'>;</script>",
-            Language::Html,
-            &Default::default(),
-            |code, hints| {
-                ext = Some(hints.ext.to_owned());
-                Ok(Cow::from(code))
-            },
-        );
-        assert_eq!(ext.as_deref(), Some("mts"));
-    }
-
-    #[test]
-    fn jsx_with_module() {
-        let mut ext = None;
-        let _ = format_text(
-            "<script type=module lang=jsx>;</script>",
-            Language::Html,
-            &Default::default(),
-            |code, hints| {
-                ext = Some(hints.ext.to_owned());
-                Ok(Cow::from(code))
-            },
-        );
-        assert_eq!(ext.as_deref(), Some("jsx"));
-    }
-
-    #[test]
-    fn tsx_with_module() {
-        let mut ext = None;
-        let _ = format_text(
-            "<script type=\"module\" lang='tsx'>;</script>",
-            Language::Html,
-            &Default::default(),
-            |code, hints| {
-                ext = Some(hints.ext.to_owned());
-                Ok(Cow::from(code))
-            },
-        );
-        assert_eq!(ext.as_deref(), Some("tsx"));
-    }
-
-    #[test]
-    fn unterminated_interpolation_in_tag_is_rejected() {
-        [
-            "<h{{ level }",
-            "<input {{ field.attrs }",
-            "<div data-{{ key }",
-            "<option value={{ id }",
-            "<div class=btn-{{ variant }",
-        ]
-        .iter()
-        .for_each(|input| {
-            let err = format_text(input, Language::Jinja, &Default::default(), |code, _| {
-                Ok(Cow::from(code))
-            })
-            .unwrap_err();
-            std::assert_matches!(
-                err,
-                FormatError::Syntax(SyntaxError {
-                    kind: SyntaxErrorKind::ExpectAttrName,
-                    ..
-                }),
-                "expected an attribute name error for {input:?}, got {err}",
-            );
-        });
-    }
-
-    #[test]
-    fn unterminated_interpolation() {
-        let format = |input: &str, language| {
-            format_text(input, language, &Default::default(), |code, _| {
-                Ok(Cow::from(code))
-            })
-        };
-
-        for input in ["{{{", "{{\"", "{{'", "{{`", "{{ a"] {
-            for language in [
-                Language::Vue,
-                Language::Svelte,
-                Language::Jinja,
-                Language::Vento,
-                Language::Mustache,
-            ] {
-                assert!(
-                    format(input, language).is_err(),
-                    "{input:?} should be a syntax error in {language:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn unbalanced_quote_in_angular_control_flow() {
-        for input in [
-            r#"@if (a") {}"#,
-            r#"@if (foo("bar)) {}"#,
-            r#"@for (item of items"; track item) {}"#,
-        ] {
-            assert!(
-                format_text(input, Language::Angular, &Default::default(), |code, _| {
-                    Ok(Cow::from(code))
-                })
-                .is_err(),
-                "{input:?} should be a syntax error"
-            );
-        }
-    }
-
-    #[test]
-    fn unterminated_jinja_tag() {
-        for input in [
-            "{%",
-            "{% if x",
-            "{% set x = 1",
-            "{% if x %}body{% endif %}{% set y = 2",
-        ] {
-            let err = format_text(input, Language::Jinja, &Default::default(), |code, _| {
-                Ok(Cow::from(code))
-            })
-            .unwrap_err();
-            std::assert_matches!(
-                err,
-                FormatError::Syntax(SyntaxError {
-                    kind: SyntaxErrorKind::ExpectChar('}'),
-                    ..
-                }),
-                "expected an unterminated-tag error for {input:?}, got {err}",
-            );
-        }
-    }
+                ""
+            };
+            format!("{mark}{}", printed.into_code())
+        })
+        .map_err(|error| SvelteError {
+            message: format!("failed to print: {error}"),
+            line: 1,
+            column: 1,
+        })
 }

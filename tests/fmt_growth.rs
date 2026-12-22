@@ -82,3 +82,13 @@ fn long_go_formats_in_linear_time() {
     let runs = repeated(40_000, |at| format!("\t\"m{at}b\" // c\n\t\"m{at}a\"\n\n"));
     assert_formats_in_time("imports.go", &format!("package a\n\nimport (\n{runs})\n"));
 }
+
+#[test]
+fn many_signed_numbers_on_one_line_format_in_linear_time() {
+    let calls = repeated(120_000, |_| "f(- 1px),".to_owned());
+    assert_formats_in_time("calls.scss", &format!("$list: {calls} 2;\n"));
+    let rules = repeated(60_000, |_| "a{b:- 3px;c:1 / - 2}".to_owned());
+    assert_formats_in_time("rules.scss", &rules);
+    let comments = "/* c */ ".repeat(120_000);
+    assert_formats_in_time("comments.scss", &format!("$half: - 1 {comments}/ 2;\n"));
+}

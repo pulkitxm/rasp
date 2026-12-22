@@ -66,7 +66,6 @@ pub struct JsFormatOptions {
     /// When enabled, JSDoc comments will be normalized and reformatted.
     /// Defaults to None (disabled).
     pub jsdoc: Option<JsdocOptions>,
-    pub mark_verbatim_lines: bool,
 }
 
 /// How to format JSDoc comment blocks: single-line, multi-line, or preserve original.

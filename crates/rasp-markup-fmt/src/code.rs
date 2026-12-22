@@ -1,0 +1,153 @@
+use oxc_formatter_core::{Condition, FormatElement, LineMode, PrintMode, Tag, TagKind};
+
+pub(crate) fn single_line<'a>(elements: &[FormatElement<'a>]) -> Vec<FormatElement<'a>> {
+    let mut out = Vec::with_capacity(elements.len());
+    collapse(elements, &mut out);
+    out
+}
+
+fn collapse<'a>(elements: &[FormatElement<'a>], out: &mut Vec<FormatElement<'a>>) {
+    let mut skipped = 0_usize;
+    for element in elements {
+        if let FormatElement::Tag(tag) = element
+            && tag.kind() == TagKind::ConditionalContent
+        {
+            match tag {
+                Tag::StartConditionalContent(condition) => {
+                    if skipped > 0 || Condition::mode(condition) == PrintMode::Expanded {
+                        skipped += 1;
+                    }
+                }
+                _ => skipped = skipped.saturating_sub(1),
+            }
+            continue;
+        }
+        if skipped > 0 {
+            continue;
+        }
+        match element {
+            FormatElement::Line(LineMode::Soft) => {}
+            FormatElement::Line(LineMode::SoftOrSpace) => out.push(FormatElement::Space),
+            FormatElement::Interned(contents) => collapse(contents, out),
+            FormatElement::BestFitting(best_fitting) => {
+                let flat = best_fitting.most_flat();
+                let flat = match flat {
+                    [
+                        FormatElement::Tag(Tag::StartEntry),
+                        contents @ ..,
+                        FormatElement::Tag(Tag::EndEntry),
+                    ] => contents,
+                    contents => contents,
+                };
+                collapse(flat, out);
+            }
+            element => out.push(element.clone()),
+        }
+    }
+}
+
+fn is_text(element: &FormatElement<'_>, wanted: &str) -> bool {
+    match element {
+        FormatElement::Token { text } => **text == *wanted,
+        FormatElement::Text { text, .. } => **text == *wanted,
+        _ => false,
+    }
+}
+
+pub(crate) fn strip_semicolon(elements: &mut Vec<FormatElement<'_>>) {
+    if let Some(at) = elements.iter().rposition(is_code)
+        && elements
+            .get(at)
+            .is_some_and(|element| is_text(element, ";"))
+    {
+        let _ = elements.remove(at);
+    }
+}
+
+pub(crate) fn strip_function(elements: &mut Vec<FormatElement<'_>>) -> bool {
+    let Some(start) = elements
+        .iter()
+        .position(|element| is_text(element, "function"))
+    else {
+        return false;
+    };
+    let Some(open) = elements.iter().rposition(|element| is_text(element, "{")) else {
+        return false;
+    };
+    let Some(close) = elements.iter().rposition(|element| is_text(element, "}")) else {
+        return false;
+    };
+    let space = elements
+        .get(..open)
+        .and_then(|before| {
+            before
+                .iter()
+                .rposition(|e| !matches!(e, FormatElement::Space | FormatElement::Tag(_)))
+        })
+        .map_or(open, |last| last + 1);
+    if close < open || !matches!(elements.get(start + 1), Some(FormatElement::Space)) {
+        return false;
+    }
+    let dropped = [start, start + 1, open, close];
+    let mut index = 0;
+    elements.retain(|element| {
+        let is_space = matches!(element, FormatElement::Space);
+        let keep = !dropped.contains(&index) && !(is_space && (space..open).contains(&index));
+        index += 1;
+        keep
+    });
+    true
+}
+
+fn is_comment(element: &FormatElement<'_>) -> bool {
+    matches!(element, FormatElement::Text { text, .. }
+        if text.starts_with("/*") || text.starts_with("//"))
+}
+
+fn is_code(element: &FormatElement<'_>) -> bool {
+    !matches!(
+        element,
+        FormatElement::Tag(_)
+            | FormatElement::Line(_)
+            | FormatElement::Space
+            | FormatElement::ExpandParent
+            | FormatElement::LineSuffixBoundary
+    ) && !is_comment(element)
+}
+
+pub(crate) fn strip_parens(elements: &mut Vec<FormatElement<'_>>) {
+    let first = elements.iter().position(is_code);
+    let last = elements.iter().rposition(is_code);
+    if let (Some(first), Some(last)) = (first, last)
+        && first < last
+        && elements.get(first).is_some_and(|e| is_text(e, "("))
+        && elements.get(last).is_some_and(|e| is_text(e, ")"))
+    {
+        let _ = elements.remove(last);
+        let _ = elements.remove(first);
+    }
+}
+
+pub(crate) fn is_line_comment(element: &FormatElement<'_>) -> bool {
+    matches!(element, FormatElement::Text { text, .. } if text.starts_with("//"))
+        || matches!(element, FormatElement::Tag(Tag::StartLineSuffix))
+}
+
+pub(crate) fn strip_arrow(elements: &mut Vec<FormatElement<'_>>) -> bool {
+    let Some(arrow) = elements.iter().rposition(|element| is_text(element, "=>")) else {
+        return false;
+    };
+    elements.truncate(arrow);
+    let first = elements.iter().position(is_code);
+    let last = elements.iter().rposition(is_code);
+    let (Some(first), Some(last)) = (first, last) else {
+        return false;
+    };
+    let in_parens = elements.get(first).is_some_and(|e| is_text(e, "("))
+        && elements.get(last).is_some_and(|e| is_text(e, ")"));
+    if in_parens && first < last {
+        elements.truncate(last);
+        elements.drain(..=first);
+    }
+    in_parens
+}
