@@ -3,9 +3,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use anyhow::{Result, anyhow, bail};
-use rasp_ruby::config::{Config, ConfigStore, Environment, Options as ConfigOptions, Unsupported};
-use rasp_ruby::cop::{Offense, Options, Severity as CopSeverity, Status};
-use rasp_ruby::runner::{Error, Outcome, Request, run};
+use rasp_ruby::config::{
+    Config, ConfigError, ConfigStore, Environment, Options as ConfigOptions, Unsupported,
+};
+use rasp_ruby::cop::{Offense, Options, Severity as CopSeverity};
+use rasp_ruby::runner::{self, Error, Outcome, Request, run};
+use rasp_ruby::source::Source;
 use rayon::prelude::*;
 
 use super::lint_cache::Linted;
@@ -42,8 +45,13 @@ fn note(text: String) {
         .insert(text);
 }
 
+fn describe(error: &ConfigError) -> anyhow::Error {
+    let message = error.to_string();
+    anyhow!("{}", message.lines().next().unwrap_or_default())
+}
+
 fn config(store: &ConfigStore, path: &Path) -> Result<Arc<Config>> {
-    let config = store.for_file(path).map_err(|error| anyhow!("{error}"))?;
+    let config = store.for_file(path).map_err(|error| describe(&error))?;
     let extensions: Vec<String> = config
         .unsupported()
         .iter()
@@ -62,17 +70,26 @@ fn config(store: &ConfigStore, path: &Path) -> Result<Arc<Config>> {
 }
 
 pub(crate) fn load_configs<'a>(files: impl Iterator<Item = &'a Path>) {
-    let dirs: BTreeSet<_> = files.filter_map(Path::parent).collect();
-    for dir in dirs {
-        drop(STORE.for_dir(dir));
-    }
+    drop(load(&STORE, files));
 }
 
-fn explain(text: &str, error: Error) -> anyhow::Error {
+fn load<'a>(store: &ConfigStore, files: impl Iterator<Item = &'a Path>) -> Result<()> {
+    let dirs: BTreeSet<_> = files.filter_map(Path::parent).collect();
+    for dir in dirs {
+        drop(store.for_dir(dir).map_err(|error| describe(&error))?);
+    }
+    Ok(())
+}
+
+fn explain(path: &Path, text: &str, error: Error) -> anyhow::Error {
     match error {
-        Error::Syntax((offset, message)) => {
-            let line = text.chars().take(offset).filter(|c| *c == '\n').count() + 1;
-            anyhow!("line {line}: {message}")
+        Error::Syntax(errors) => {
+            let source = Source::new(&path.to_string_lossy(), text.to_owned());
+            let Some(first) = errors.first() else {
+                return anyhow!("the syntax is invalid");
+            };
+            let at = source.range(first.begin as usize, first.end as usize);
+            anyhow!("{}:{}: {}", at.line(), at.column() + 1, first.message)
         }
         Error::BrokenByCorrection(_) => {
             anyhow!("left unchanged, because the corrections would break its syntax")
@@ -106,28 +123,12 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         ..Request::default()
     };
     let outcome = run(&path.to_string_lossy(), text, &config, request)
-        .map_err(|error| explain(text, error))?;
+        .map_err(|error| explain(path, text, error))?;
     check_corrections(&outcome)?;
     if !outcome.same_meaning {
         bail!("left unchanged, because the layout corrections would change what the code does");
     }
     Ok(outcome.output.unwrap_or_else(|| text.to_owned()))
-}
-
-fn inspect(store: &ConfigStore, rel: &str, text: &str, autocorrect: bool) -> Result<Outcome> {
-    let config = config(store, Path::new(rel))?;
-    if config.file_excluded(Path::new(rel)) {
-        return Ok(Outcome::default());
-    }
-    let request = Request {
-        options: Options {
-            autocorrect,
-            safe: true,
-            ..Options::default()
-        },
-        ..Request::default()
-    };
-    run(rel, text, &config, request).map_err(|error| explain(text, error))
 }
 
 #[cfg(unix)]
@@ -145,8 +146,25 @@ fn make_executable(_: &Path) -> Result<()> {
 }
 
 fn fix_file(store: &ConfigStore, root: &Path, file: &Path) -> Result<bool> {
-    let text = std::fs::read_to_string(file)?;
-    let outcome = inspect(store, &crate::engine::relative(root, file), &text, true)?;
+    let rel = crate::engine::relative(root, file);
+    let path = Path::new(&rel);
+    let config = config(store, path)?;
+    if config.file_excluded(path) {
+        return Ok(false);
+    }
+    let Ok(text) = String::from_utf8(std::fs::read(file)?) else {
+        bail!("left unchanged, because it is not UTF-8 text");
+    };
+    let request = Request {
+        options: Options {
+            autocorrect: true,
+            safe: true,
+            ..Options::default()
+        },
+        ..Request::default()
+    };
+    let outcome =
+        run(&rel, &text, &config, request).map_err(|error| explain(path, &text, error))?;
     check_corrections(&outcome)?;
     if outcome.make_executable {
         make_executable(file)?;
@@ -159,6 +177,7 @@ fn fix_file(store: &ConfigStore, root: &Path, file: &Path) -> Result<bool> {
 
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
     let store = store(root);
+    load(&store, files.iter().map(PathBuf::as_path))?;
     let fixed = crate::fmt::on_large_stacks(|| {
         files
             .par_iter()
@@ -195,30 +214,34 @@ fn found(path: &str, offense: Offense) -> Found {
     }
 }
 
+fn lint_file(store: &ConfigStore, rel: &str, file: &Path) -> Result<Vec<Offense>> {
+    let path = Path::new(rel);
+    let config = config(store, path)?;
+    if config.file_excluded(path) {
+        return Ok(Vec::new());
+    }
+    runner::lint(rel, std::fs::read(file)?, &config).map_err(|error| explain(path, "", error))
+}
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let store = store(root);
+    load(&store, files.iter().map(PathBuf::as_path))?;
     let results: Vec<_> = crate::fmt::on_large_stacks(|| {
         files
             .par_iter()
             .map(|file| {
                 let rel = crate::engine::relative(root, file);
-                let outcome = std::fs::read_to_string(file)
-                    .map_err(anyhow::Error::from)
-                    .and_then(|text| inspect(&store, &rel, &text, false));
-                (rel, outcome)
+                let offenses = lint_file(&store, &rel, file);
+                (rel, offenses)
             })
             .collect()
     })?;
     let mut linted = Linted::default();
-    for (path, outcome) in results {
-        match outcome {
-            Ok(outcome) => linted.found.extend(
-                outcome
-                    .offenses
-                    .into_iter()
-                    .filter(|offense| offense.status != Status::Disabled)
-                    .map(|offense| found(&path, offense)),
-            ),
+    for (path, offenses) in results {
+        match offenses {
+            Ok(offenses) => linted
+                .found
+                .extend(offenses.into_iter().map(|offense| found(&path, offense))),
             Err(error) => linted.failed.push(FileFailure {
                 tool: "rasp",
                 path,

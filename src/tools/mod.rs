@@ -40,6 +40,12 @@ use crate::config::{Config, FmtConfig};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
 
+pub(crate) fn take_notes() -> Vec<String> {
+    let mut notes = rust::take_notes();
+    notes.extend(ruby::take_notes());
+    notes
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Formatter {
     Shfmt,
