@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const VERSION: &str = "rustfmt 1.11.0";
@@ -91,11 +91,11 @@ fn sources() -> Vec<Source> {
     for (dir, edition) in packages {
         rust_files(&dir, edition, &mut files);
     }
-    let step = (files.len() / SAMPLE).max(1);
+    let step = files.len().div_euclid(SAMPLE).max(1);
     files.into_iter().step_by(step).collect()
 }
 
-fn run_rustfmt(rustfmt: &Path, dir: &Path, edition: &str, text: &str) -> Option<String> {
+fn piped(rustfmt: &Path, dir: &Path, edition: &str, text: &str) -> Output {
     let mut child = Command::new(rustfmt)
         .args(["--emit=stdout", "--quiet"])
         .arg(format!("--edition={edition}"))
@@ -106,10 +106,14 @@ fn run_rustfmt(rustfmt: &Path, dir: &Path, edition: &str, text: &str) -> Option<
         .spawn()
         .unwrap();
     let mut stdin = child.stdin.take().unwrap();
-    let output = std::thread::scope(|scope| {
+    std::thread::scope(|scope| {
         drop(scope.spawn(move || stdin.write_all(text.as_bytes())));
         child.wait_with_output().unwrap()
-    });
+    })
+}
+
+fn run_rustfmt(rustfmt: &Path, dir: &Path, edition: &str, text: &str) -> Option<String> {
+    let output = piped(rustfmt, dir, edition, text);
     output
         .status
         .success()
@@ -209,10 +213,8 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str) {
                         let name = case.path.strip_prefix(&root).unwrap().to_string_lossy();
                         let is_refused = refused.contains(&*name.replace('\\', "/"));
                         changed += usize::from(got != case.text);
-                        let agrees = match expected {
-                            Some(expected) => !is_refused && got == expected,
-                            None => is_refused && got == case.text,
-                        };
+                        let agrees = is_refused == expected.is_none()
+                            && got == expected.unwrap_or_else(|| case.text.clone());
                         if !agrees {
                             wrong.push(format!("{name} from {}", case.source.display()));
                         }
