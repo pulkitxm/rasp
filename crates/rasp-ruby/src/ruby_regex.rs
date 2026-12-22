@@ -1,3 +1,6 @@
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex, PoisonError};
+
 use fancy_regex::Regex;
 
 #[derive(Clone, Debug)]
@@ -132,7 +135,14 @@ fn posix(name: &str, out: &mut String) {
 
 impl Regexp {
     pub fn compile(text: &str, flags: &str) -> Result<Self, String> {
-        build(text, flags).map(Self)
+        type Compiled = HashMap<(String, String), Result<Regexp, String>>;
+        static COMPILED: LazyLock<Mutex<Compiled>> = LazyLock::new(Mutex::default);
+        COMPILED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry((text.to_owned(), flags.to_owned()))
+            .or_insert_with(|| build(text, flags).map(Self))
+            .clone()
     }
 
     #[must_use]
@@ -142,7 +152,7 @@ impl Regexp {
 
     #[must_use]
     pub fn new(text: &str, flags: &str) -> Self {
-        Self::compile(text, flags).unwrap_or_else(|error| panic!("{text}: {error}"))
+        Self(build(text, flags).unwrap_or_else(|error| panic!("{text}: {error}")))
     }
 
     #[must_use]
