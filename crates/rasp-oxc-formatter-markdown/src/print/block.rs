@@ -7,7 +7,7 @@ use oxc_formatter_core::{
         soft_line_break_or_space, space, space_align, text, token,
     },
     format_args,
-    spec::{is_suppression_marker, parse_front_matter},
+    spec::{is_suppression_marker, parse_page_front_matter},
     write,
 };
 use oxc_markdown_parser::{
@@ -49,6 +49,42 @@ impl Parent {
     }
 }
 
+fn tagged_list_end(
+    siblings: &[Block<'_>],
+    index: usize,
+    ctx: &MarkdownFormatContext<'_>,
+) -> Option<usize> {
+    let source = ctx.source_text().as_str();
+    let indent = |block: &Block<'_>| {
+        let start = block.span().start;
+        let text = &source[start as usize..];
+        column_of(source, start) + text.len() - text.trim_start_matches(' ').len()
+    };
+    let list = indent(siblings.get(index).filter(|block| matches!(block, Block::List(_)))?);
+    let inside = |block: &Block<'_>| indent(block) > list + 1;
+    let pairs = siblings[index..]
+        .windows(2)
+        .take_while(|pair| {
+            matches!(pair[1], Block::List(_) | Block::Liquid(_))
+                || inside(&pair[1])
+                || !ctx.has_blank_between(pair[0].span().end, pair[1].span().start)
+        })
+        .count();
+    siblings[index..=index + pairs]
+        .windows(2)
+        .any(|pair| matches!(pair[0], Block::Liquid(_)) && inside(&pair[1]))
+        .then_some(index + pairs)
+}
+
+fn ends_in_liquid(block: &Block<'_>) -> bool {
+    match block {
+        Block::Blockquote(quote) => quote.children.last(),
+        Block::List(list) => list.children.last().and_then(|item| item.children.last()),
+        _ => return matches!(block, Block::Liquid(_)),
+    }
+    .is_some_and(ends_in_liquid)
+}
+
 /// Emits sibling blocks with a blank line between them, except where one line break is the rule
 /// (tight list items, adjacent HTML, consecutive definitions, ...).
 ///
@@ -64,6 +100,14 @@ pub fn write_blocks<'a>(
         let block = &blocks[index];
         if index > 0 {
             write_gap(blocks, index, parent, f);
+        }
+
+        if parent == Parent::Root
+            && let Some(end) = tagged_list_end(blocks, index, f.context())
+        {
+            write_verbatim(Span::new(block.span().start, blocks[end].span().end), f);
+            index = end + 1;
+            continue;
         }
 
         // `<!-- prettier-ignore-start -->` ... `<!-- prettier-ignore-end -->`: the range is source text.
@@ -85,6 +129,20 @@ pub fn write_blocks<'a>(
         if let Some(end) = write_definition_list(blocks, index, f) {
             index = end + 1;
             continue;
+        }
+        if ends_in_open_math(block, f.context().source_text().as_str()) {
+            let end = index + 1..blocks.len();
+            let end = end
+                .take_while(|&next| {
+                    let previous = blocks[next - 1].span().end;
+                    !f.context().has_blank_between(previous, blocks[next].span().start)
+                })
+                .last();
+            if let Some(end) = end {
+                write_verbatim(Span::new(block.span().start, blocks[end].span().end), f);
+                index = end + 1;
+                continue;
+            }
         }
 
         write_block(block, blocks, index, parent, f);
@@ -148,6 +206,24 @@ pub fn definition_end(
     (inside > 0).then_some(index + inside)
 }
 
+fn ends_in_open_math(block: &Block<'_>, source: &str) -> bool {
+    match block {
+        Block::Blockquote(quote) => quote.children.last(),
+        Block::List(list) => list.children.last().and_then(|item| item.children.last()),
+        Block::MathBlock(math) => return is_open_math(math, source),
+        _ => None,
+    }
+    .is_some_and(|last| ends_in_open_math(last, source))
+}
+
+fn is_open_math(math: &MathBlock<'_>, source: &str) -> bool {
+    let text = math.span.slice(source).trim_end();
+    let fence = text.len() - text.trim_start_matches('$').len();
+    let last = text.rsplit_once('\n').map_or("", |(_, line)| line);
+    let end = last.trim_start_matches([' ', '\t', '>']);
+    end.len() < fence || end.bytes().any(|byte| byte != b'$')
+}
+
 fn write_gap(
     siblings: &[Block<'_>],
     index: usize,
@@ -157,7 +233,29 @@ fn write_gap(
     if python_block::write_inner_gap(siblings, index, f) {
         return;
     }
+    if write_hard_break_beside_tag(siblings, index, f) {
+        return;
+    }
     super::write_gap(double_gap(siblings, index, parent, f), f);
+}
+
+pub fn write_hard_break_beside_tag(
+    siblings: &[Block<'_>],
+    index: usize,
+    f: &mut MarkdownFormatter<'_, '_>,
+) -> bool {
+    let (previous, node) = (&siblings[index - 1], &siblings[index]);
+    let gap = f.context().source_text().slice_range(previous.span().end, node.span().start);
+    let kept = matches!(
+        (previous, node),
+        (Block::Liquid(_), Block::Liquid(_) | Block::Paragraph(_))
+            | (Block::Paragraph(_), Block::Liquid(_))
+    ) && !f.context().has_blank_between(previous.span().end, node.span().start)
+        && gap.starts_with("  ");
+    if kept {
+        write!(f, [token("  "), mark_as_root(&literal_line_break())]);
+    }
+    kept
 }
 
 /// Whether `siblings[index]` gets a blank line before it.
@@ -225,7 +323,7 @@ pub fn double_gap(
         matches!((previous, node), (Block::Paragraph(_), Block::HtmlBlock(h)) if h.kind != 7);
     let list_in_python_paragraph = f.options().python_markdown
         && matches!((previous, node), (Block::Paragraph(_), Block::List(_)));
-    let liquid = matches!(previous, Block::Liquid(_)) || matches!(node, Block::Liquid(_));
+    let liquid = ends_in_liquid(previous) || matches!(node, Block::Liquid(_));
     let directive_after_directive =
         matches!((previous, node), (Block::ContainerDirective(_), Block::ContainerDirective(_)));
     // The rest of a paragraph a definition was split from,
@@ -402,7 +500,7 @@ fn front_matter_risk(
     }
     let source = f.context().source_text().as_str();
     let head = &source[siblings[0].span().start as usize..];
-    parse_front_matter(head).is_some()
+    parse_page_front_matter(head).is_some()
         || (head.starts_with("---")
             && siblings.iter().skip(1).any(|b| matches!(b, Block::ThematicBreak(_))))
 }
@@ -529,6 +627,10 @@ fn write_html_block<'a>(
 
 /// `$$` fences are normalized; the content is verbatim.
 fn write_math_block<'a>(math: &'a MathBlock<'a>, f: &mut MarkdownFormatter<'_, 'a>) {
+    if is_open_math(math, f.context().source_text().as_str()) {
+        write_open_math(math, f);
+        return;
+    }
     write!(f, token("$$"));
     if let Some(meta) = math.meta {
         let raw = f.context().slice(meta);
@@ -542,6 +644,17 @@ fn write_math_block<'a>(math: &'a MathBlock<'a>, f: &mut MarkdownFormatter<'_, '
         write!(f, exact_line_breaks(1));
     }
     write!(f, token("$$"));
+}
+
+fn write_open_math<'a>(math: &'a MathBlock<'a>, f: &mut MarkdownFormatter<'_, 'a>) {
+    let source = f.context().slice(math.span);
+    let first = source.lines().next().unwrap_or(source);
+    write!(f, text(first.trim_end()));
+    let lines = join_pieces(&math.lines, f).trim_end();
+    if !lines.is_empty() {
+        write!(f, hard_line_break());
+        write_indented_lines(lines, f);
+    }
 }
 
 /// A `{% %}` / `{{ }}` tag standing alone is verbatim, line by line.
