@@ -2,6 +2,7 @@ use super::functions::{BodyUse, ParameterOwner};
 use super::kinds::{is_identifier, is_word, starts_function_body};
 use super::lookahead::{Place, TypeShape};
 use super::patterns::PatternUse;
+use super::speculation::Trial;
 use super::{LoopState, Parser};
 use crate::Result;
 use crate::ast::{
@@ -632,8 +633,8 @@ impl Parser {
             return Ok(false);
         }
         let name = shape.end;
-        if shape.question.is_some() {
-            return self.is_conditional_statement(name);
+        if let Some(question) = shape.question {
+            return self.is_conditional_statement(question, name);
         }
         if self.kind_at(name) != TokenKind::KwAs {
             return Ok(false);
@@ -645,18 +646,22 @@ impl Parser {
         ) && !(in_loop && after == TokenKind::KwIn))
     }
 
-    fn is_conditional_statement(&mut self, name: Place) -> Result<bool> {
+    fn is_conditional_statement(&mut self, question: Place, name: Place) -> Result<bool> {
         if !self.looks_like_name(name) {
             return self.fail_at(name.token, "expected an identifier");
         }
         let after = self.past(name);
         let kind = self.kind_at(after);
         if kind == TokenKind::Eq {
+            if !self.colon_may_follow(question.token) {
+                return Ok(false);
+            }
             let start = self.past(after).token;
             return self.remembered(after.token, |parser| {
                 parser.cursor = start;
-                _ = parser.expression_without_cascade()?;
-                Ok(parser.at(TokenKind::Colon))
+                let expression = parser.trial_expression()?;
+                parser.kept.push(expression);
+                Ok(Trial::Keep(parser.at(TokenKind::Colon)))
             });
         }
         Ok(!kind.is_keyword()

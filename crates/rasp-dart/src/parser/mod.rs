@@ -1,6 +1,8 @@
 mod declarations;
 mod expressions;
 mod functions;
+#[cfg(test)]
+mod growth;
 mod kinds;
 mod literals;
 mod lookahead;
@@ -8,10 +10,14 @@ mod members;
 mod modifiers;
 mod names;
 mod patterns;
+mod speculation;
 mod statements;
 mod types;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
+use std::time::Instant;
 
 use kinds::{after_first_angle, is_word};
 
@@ -22,6 +28,8 @@ use crate::{Error, Options, Result};
 
 const MOST_NESTING: u32 = 1200;
 const MOST_HEIGHT: usize = 4000;
+const STEPS_PER_CHECK: u64 = 1024;
+const MOST_WASTED_PER_TOKEN: u64 = 64;
 const TOO_DEEP: &str = "the code is nested too deeply";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -39,6 +47,33 @@ enum LoopState {
     InLoop,
 }
 
+type TokenMap<K, V> = HashMap<K, V, BuildHasherDefault<TokenHasher>>;
+
+#[derive(Default)]
+struct TokenHasher(u64);
+
+impl Hasher for TokenHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.write_u32(u32::from(byte));
+        }
+    }
+
+    fn write_u8(&mut self, value: u8) {
+        self.write_u32(u32::from(value));
+    }
+
+    fn write_u32(&mut self, value: u32) {
+        self.0 = (self.0 ^ u64::from(value))
+            .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+            .rotate_left(29);
+    }
+}
+
 struct Checkpoint {
     cursor: TokenId,
     tokens: usize,
@@ -51,6 +86,10 @@ struct Checkpoint {
     body_kind: BodyKind,
     loop_state: LoopState,
     depth: u32,
+    steps: u64,
+    wasted: u64,
+    #[cfg(test)]
+    reads: (u64, u64),
 }
 
 pub(super) struct Parser {
@@ -61,7 +100,11 @@ pub(super) struct Parser {
     stack: Vec<NodeId>,
     changes: Vec<(TokenId, Token)>,
     speculating: bool,
-    outcomes: Vec<(TokenId, bool)>,
+    outcomes: TokenMap<TokenId, bool>,
+    kept: Vec<speculation::Kept>,
+    before_colon: Vec<bool>,
+    types: RefCell<TokenMap<(u32, u8), lookahead::TypeShape>>,
+    arguments: RefCell<TokenMap<(u32, u8), Option<lookahead::AngleShape>>>,
     scanned_tokens: usize,
     functions_allowed: bool,
     body_kind: BodyKind,
@@ -69,39 +112,108 @@ pub(super) struct Parser {
     depth: u32,
     lookahead_depth: Cell<u32>,
     too_deep: Cell<bool>,
+    deadline: Option<Instant>,
+    steps: Cell<u64>,
+    wasted: u64,
+    late: Cell<bool>,
+    #[cfg(test)]
+    reads: Cell<u64>,
+    #[cfg(test)]
+    wasted_reads: u64,
 }
 
-pub(crate) fn parse(scanned: Scanned, _: &Options) -> Result<Ast> {
-    let mut parser = Parser {
-        features: scanned.features,
-        cursor: scanned.first_token,
-        ast: AstBuilder::default(),
-        stack: Vec::new(),
-        changes: Vec::new(),
-        speculating: false,
-        outcomes: Vec::new(),
-        scanned_tokens: scanned.tokens.len(),
-        functions_allowed: true,
-        body_kind: BodyKind::Sync,
-        loop_state: LoopState::Outside,
-        depth: 0,
-        lookahead_depth: Cell::new(0),
-        too_deep: Cell::new(false),
-        scanned,
+pub(crate) fn parse(scanned: Scanned, options: &Options) -> Result<Ast> {
+    Parser::new(scanned, options).run()
+}
+
+#[cfg(test)]
+fn count_reads(source: &str, options: &Options) -> (u64, u64, Result<()>) {
+    let scanned = match crate::scanner::scan(source, &options.features()) {
+        Ok(scanned) => scanned,
+        Err(error) => return (1, 0, Err(error)),
     };
-    let unit = parser.unit();
-    if parser.too_deep.get() {
-        return parser.unsupported(parser.cursor, TOO_DEEP);
-    }
-    let ast = parser.ast.finish(parser.scanned, unit?);
-    if ast.height > MOST_HEIGHT {
-        return Err(Error::unsupported(0, TOO_DEEP));
-    }
-    Ok(ast)
+    let mut parser = Parser::new(scanned, options);
+    let result = parser.whole_file().map(|_| ());
+    (
+        parser.reads.get() - parser.wasted_reads,
+        parser.wasted_reads,
+        result,
+    )
 }
 
 impl Parser {
+    fn new(scanned: Scanned, options: &Options) -> Self {
+        Self {
+            features: scanned.features,
+            cursor: scanned.first_token,
+            ast: AstBuilder::default(),
+            stack: Vec::new(),
+            changes: Vec::new(),
+            speculating: false,
+            outcomes: TokenMap::default(),
+            kept: Vec::new(),
+            before_colon: Vec::new(),
+            types: RefCell::default(),
+            arguments: RefCell::default(),
+            scanned_tokens: scanned.tokens.len(),
+            functions_allowed: true,
+            body_kind: BodyKind::Sync,
+            loop_state: LoopState::Outside,
+            depth: 0,
+            lookahead_depth: Cell::new(0),
+            too_deep: Cell::new(false),
+            deadline: options.deadline,
+            steps: Cell::new(0),
+            wasted: 0,
+            late: Cell::new(false),
+            #[cfg(test)]
+            reads: Cell::new(0),
+            #[cfg(test)]
+            wasted_reads: 0,
+            scanned,
+        }
+    }
+
+    fn run(mut self) -> Result<Ast> {
+        let unit = self.whole_file()?;
+        let ast = self.ast.finish(self.scanned, unit);
+        if ast.height > MOST_HEIGHT {
+            return Err(Error::unsupported(0, TOO_DEEP));
+        }
+        Ok(ast)
+    }
+
+    fn whole_file(&mut self) -> Result<NodeId> {
+        let unit = self.unit();
+        if self.late.get() {
+            return Err(Error::TimedOut);
+        }
+        if self.too_deep.get() {
+            return self.unsupported(self.cursor, TOO_DEEP);
+        }
+        unit
+    }
+
+    fn is_late(&self) -> bool {
+        let steps = self.steps.get() + 1;
+        self.steps.set(steps);
+        if steps.is_multiple_of(STEPS_PER_CHECK)
+            && self
+                .deadline
+                .is_some_and(|deadline| Instant::now() >= deadline)
+        {
+            self.late.set(true);
+        }
+        #[cfg(test)]
+        if self.reads.get() > growth::MOST_READS {
+            self.late.set(true);
+        }
+        self.late.get()
+    }
+
     fn token(&self, id: TokenId) -> &Token {
+        #[cfg(test)]
+        self.reads.set(self.reads.get() + 1);
         &self.scanned.tokens[id.index()]
     }
 
@@ -210,6 +322,9 @@ impl Parser {
 
     fn nested<T>(&mut self, parse: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
         self.depth += 1;
+        if self.is_late() {
+            return Err(Error::TimedOut);
+        }
         if self.depth > MOST_NESTING || self.too_deep.get() {
             return self.unsupported(self.cursor, TOO_DEEP);
         }
@@ -286,70 +401,6 @@ impl Parser {
             _ => return self.fail("expected to find '>'"),
         }
         Ok(self.bump())
-    }
-
-    fn checkpoint(&self) -> Checkpoint {
-        Checkpoint {
-            cursor: self.cursor,
-            tokens: self.scanned.tokens.len(),
-            changes: self.changes.len(),
-            nodes: self.ast.nodes.len(),
-            children: self.ast.children.len(),
-            token_children: self.ast.token_children.len(),
-            stack: self.stack.len(),
-            functions_allowed: self.functions_allowed,
-            body_kind: self.body_kind,
-            loop_state: self.loop_state,
-            depth: self.depth,
-        }
-    }
-
-    fn restore(&mut self, checkpoint: &Checkpoint) {
-        while self.changes.len() > checkpoint.changes
-            && let Some((id, token)) = self.changes.pop()
-        {
-            self.scanned.tokens[id.index()] = token;
-        }
-        self.scanned.tokens.truncate(checkpoint.tokens);
-        self.scanned.groups.truncate(checkpoint.tokens);
-        self.ast.nodes.truncate(checkpoint.nodes);
-        self.ast.children.truncate(checkpoint.children);
-        self.ast.token_children.truncate(checkpoint.token_children);
-        self.stack.truncate(checkpoint.stack);
-        self.cursor = checkpoint.cursor;
-        self.functions_allowed = checkpoint.functions_allowed;
-        self.body_kind = checkpoint.body_kind;
-        self.loop_state = checkpoint.loop_state;
-        self.depth = checkpoint.depth;
-    }
-
-    fn try_out(&mut self, parse: impl FnOnce(&mut Self) -> Result<bool>) -> Result<bool> {
-        let checkpoint = self.checkpoint();
-        let before = std::mem::replace(&mut self.speculating, true);
-        let result = parse(self);
-        self.restore(&checkpoint);
-        self.speculating = before;
-        match result {
-            Err(Error::Unsupported { offset, message }) => {
-                Err(Error::Unsupported { offset, message })
-            }
-            other => Ok(other.unwrap_or(false)),
-        }
-    }
-
-    fn remembered(
-        &mut self,
-        token: TokenId,
-        parse: impl FnOnce(&mut Self) -> Result<bool>,
-    ) -> Result<bool> {
-        if let Some(&(_, known)) = self.outcomes.iter().rev().find(|(id, _)| *id == token) {
-            return Ok(known);
-        }
-        let outcome = self.try_out(parse)?;
-        if token.index() < self.scanned_tokens {
-            self.outcomes.push((token, outcome));
-        }
-        Ok(outcome)
     }
 
     fn with_functions<T>(

@@ -4,6 +4,7 @@ use super::kinds::{
     SELECTOR, is_binary_operator, is_identifier, precedence,
 };
 use super::lookahead::{Place, TypeShape, place};
+use super::speculation::Trial;
 use crate::Result;
 use crate::ast::{
     ArgumentList, AsExpression, AssignmentExpression, AwaitExpression, BinaryExpression,
@@ -64,6 +65,11 @@ impl Parser {
     }
 
     fn any_expression(&mut self, cascades: bool) -> Result<NodeId> {
+        if !self.kept.is_empty()
+            && let Some(node) = self.take_kept(cascades)
+        {
+            return Ok(node);
+        }
         self.nested(|parser| {
             if parser.features.patterns && parser.looks_like_outer_pattern_equals(parser.here()) {
                 return parser.pattern_assignment(cascades);
@@ -207,15 +213,19 @@ impl Parser {
     }
 
     pub(super) fn is_conditional(&mut self, question: Place) -> Result<bool> {
+        if !self.colon_may_follow(question.token) {
+            return Ok(false);
+        }
         let start = self.past(question).token;
         self.remembered(question.token, |parser| {
             parser.cursor = start;
-            _ = parser.expression_without_cascade()?;
+            let then_expression = parser.trial_expression()?;
             if parser.eat(TokenKind::Colon).is_none() {
-                return Ok(false);
+                return Ok(Trial::Discard(false));
             }
-            _ = parser.expression_without_cascade()?;
-            Ok(true)
+            let else_expression = parser.trial_expression()?;
+            parser.kept.extend([else_expression, then_expression]);
+            Ok(Trial::Keep(true))
         })
     }
 

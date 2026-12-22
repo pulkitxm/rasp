@@ -143,6 +143,9 @@ impl Parser {
     }
 
     fn type_in(&self, start: Place, required: bool, declaring: bool) -> TypeShape {
+        if self.is_late() {
+            return TypeShape::new(TypeBase::Missing, start);
+        }
         let depth = self.lookahead_depth.get();
         if depth >= MOST_NESTING {
             self.too_deep.set(true);
@@ -150,9 +153,20 @@ impl Parser {
         if self.too_deep.get() {
             return TypeShape::new(TypeBase::Missing, start);
         }
+        let key = (
+            start.token.index() as u32,
+            start.closed * 4 + u8::from(required) * 2 + u8::from(declaring),
+        );
+        if let Some(known) = self.types.borrow().get(&key) {
+            return *known;
+        }
+        let steps = self.steps.get();
         self.lookahead_depth.set(depth + 1);
         let shape = self.shape_of_type(start, required, declaring);
         self.lookahead_depth.set(depth);
+        if self.steps.get() != steps && start.token.index() < self.scanned_tokens {
+            _ = self.types.borrow_mut().insert(key, shape);
+        }
         shape
     }
 
@@ -480,6 +494,19 @@ impl Parser {
         if self.kind_at(open) != TokenKind::Lt {
             return None;
         }
+        let key = (open.token.index() as u32, u8::from(declaring));
+        if let Some(known) = self.arguments.borrow().get(&key) {
+            return *known;
+        }
+        let steps = self.steps.get();
+        let shape = self.shape_of_angles(open, declaring);
+        if self.steps.get() != steps && open.token.index() < self.scanned_tokens {
+            _ = self.arguments.borrow_mut().insert(key, shape);
+        }
+        shape
+    }
+
+    fn shape_of_angles(&self, open: Place, declaring: bool) -> Option<AngleShape> {
         let first = self.past(open);
         let kind = self.kind_at(first);
         if kind == TokenKind::Identifier || is_pseudo(kind) {
