@@ -1,4 +1,3 @@
-use super::super::super::tree::Id;
 use super::super::super::words::literal;
 use super::tool::utility;
 use super::{Lint, Severity};
@@ -9,7 +8,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     let tree = lint.tree;
     for id in 0..tree.len() {
         if let Node::Command(cmd) = tree.node(id) {
-            leading(lint, id, cmd);
+            leading(lint, cmd);
         }
     }
 }
@@ -18,7 +17,7 @@ fn starts_with_glob(word: &Word) -> bool {
     matches!(word.parts.first(), Some(WordPart::Lit(lit)) if lit.value.starts_with(['*', '?']))
 }
 
-fn leading(lint: &mut Lint<'_, '_>, id: Id, cmd: &Command) {
+fn leading(lint: &mut Lint<'_, '_>, cmd: &Command) {
     let words: Vec<&Word> = match cmd {
         Command::Call(call) => call.args.iter().skip(1).collect(),
         Command::Decl(decl) => decl
