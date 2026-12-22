@@ -1,12 +1,12 @@
 use std::process::Command;
 
-const SCRIPT: &[u8] = b"#!/bin/sh\n# caf\xe9\nfoo=`date`\necho \"$foo\"\n";
+const SCRIPT: &[u8] = b"#!/bin/sh\n# \xe9\nfoo=`date`\necho \"$foo\"\n";
 
 #[test]
 fn fix_leaves_files_that_are_not_utf8_and_fixes_the_others() {
     let project = tempfile::tempdir().unwrap();
     for (name, text) in [
-        ("latin.sql", &b"-- caf\xe9\nselect 1\n"[..]),
+        ("latin.sql", &b"-- \xe9\nselect 1\n"[..]),
         ("latin.sh", SCRIPT),
         ("plain.sql", b"SELECT a from b\n"),
         ("plain.sh", b"#!/bin/sh\nfoo=`date`\necho \"$foo\"\n"),
@@ -26,7 +26,7 @@ fn fix_leaves_files_that_are_not_utf8_and_fixes_the_others() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(read("latin.sh"), SCRIPT, "{shown}");
-    assert_eq!(read("latin.sql"), b"-- caf\xe9\nselect 1\n", "{shown}");
+    assert_eq!(read("latin.sql"), b"-- \xe9\nselect 1\n", "{shown}");
     assert_eq!(
         read("plain.sh"),
         b"#!/bin/sh\nfoo=$(date)\necho \"$foo\"\n",
