@@ -28,7 +28,7 @@ pub fn variable_count(options: &mut Options<'_>) -> Check {
             if let Some(first) = init.first().filter(is_variable)
                 && init.len() > most
             {
-                let message = "Too many control variables in the 'for' statement";
+                let message = "Too many control variables in the for statement";
                 report(file, found, COUNT, tree::name_span(file, *first), message);
             }
         }
