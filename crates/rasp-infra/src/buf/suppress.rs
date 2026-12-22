@@ -16,8 +16,7 @@ struct Associated {
 
 impl Associated {
     fn current(&mut self, route: &[i32], length: usize) {
-        self.routes
-            .extend(route.get(..length).map(<[i32]>::to_vec));
+        self.routes.extend(route.get(..length).map(<[i32]>::to_vec));
     }
 
     fn whole(&mut self, route: &[i32]) {

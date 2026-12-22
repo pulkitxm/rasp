@@ -17,7 +17,11 @@ use super::{Analysis, Checker};
 const SAME_OPTIONS: &[(&str, &str, i32)] = &[
     ("PACKAGE_SAME_CSHARP_NAMESPACE", "csharp_namespace", 37),
     ("PACKAGE_SAME_GO_PACKAGE", "go_package", 11),
-    ("PACKAGE_SAME_JAVA_MULTIPLE_FILES", "java_multiple_files", 10),
+    (
+        "PACKAGE_SAME_JAVA_MULTIPLE_FILES",
+        "java_multiple_files",
+        10,
+    ),
     ("PACKAGE_SAME_JAVA_PACKAGE", "java_package", 1),
     ("PACKAGE_SAME_PHP_NAMESPACE", "php_namespace", 41),
     ("PACKAGE_SAME_RUBY_PACKAGE", "ruby_package", 45),
@@ -121,8 +125,10 @@ impl<'p, 'a> Checker<'p, 'a> {
     }
 
     fn same_package(&mut self, dir: &str, files: &[&Analysis<'p, 'a>]) {
-        let mut packages: BTreeSet<&str> =
-            files.iter().map(|file| file.unit.package.as_str()).collect();
+        let mut packages: BTreeSet<&str> = files
+            .iter()
+            .map(|file| file.unit.package.as_str())
+            .collect();
         if packages.len() < 2 {
             return;
         }

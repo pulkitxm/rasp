@@ -4,19 +4,53 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
-mod options;
+mod limits;
 mod ranges;
 mod shape;
+mod style;
 
+pub(super) use ranges::{Numbers, fields, is_set};
+
+use super::eval::Evaluated;
 use super::features::Features;
 use super::link::{Found, Issue, Linked, Program, Symbol, SymbolKind};
 use super::names::last_name;
 use super::unit::{Type, Unit};
 use crate::proto::{Span, Tokens};
 
+const REQUIRED: &[&str] = &[
+    "FileDescriptorProto.options",
+    "DescriptorProto.options",
+    "FieldDescriptorProto.options",
+    "OneofDescriptorProto.options",
+    "EnumDescriptorProto.options",
+    "EnumValueDescriptorProto.options",
+    "ServiceDescriptorProto.options",
+    "MethodDescriptorProto.options",
+    "FileOptions.java_string_check_utf8",
+    "FileOptions.java_multiple_files",
+    "FileOptions.optimize_for",
+    "MessageOptions.map_entry",
+    "FieldOptions.packed",
+    "FieldOptions.ctype",
+    "FieldOptions.jstype",
+    "FieldOptions.lazy",
+    "EnumOptions.allow_alias",
+    "MessageOptions.message_set_wire_format",
+    "FieldDescriptorProto.json_name",
+    "FileOptions.deprecated",
+    "MessageOptions.deprecated",
+    "FieldOptions.deprecated",
+    "EnumOptions.deprecated",
+    "EnumValueOptions.deprecated",
+    "ServiceOptions.deprecated",
+    "MethodOptions.deprecated",
+];
+
 pub(super) struct Verifier<'v, 'a> {
     program: &'v Program<'a>,
     links: &'v [Option<Linked<'a>>],
+    evaluated: &'v [Option<Evaluated>],
     at: usize,
     unit: &'v Unit<'a>,
     linked: &'v Linked<'a>,
@@ -27,6 +61,7 @@ pub(super) struct Verifier<'v, 'a> {
 pub(super) fn verify<'a>(
     program: &Program<'a>,
     links: &[Option<Linked<'a>>],
+    evaluated: &[Option<Evaluated>],
     at: usize,
 ) -> Vec<Issue> {
     let (Some(unit), Some(Some(linked))) = (program.units.get(at), links.get(at)) else {
@@ -35,17 +70,25 @@ pub(super) fn verify<'a>(
     let mut verifier = Verifier {
         program,
         links,
+        evaluated,
         at,
         unit,
         linked,
         features: Features::new(unit, &linked.options),
         issues: Vec::new(),
     };
+    verifier.builtins();
     verifier.imports();
     verifier.duplicates();
-    verifier.types();
+    verifier.early_types();
     verifier.ranges();
-    verifier.options();
+    if matches!(evaluated.get(at), Some(Some(evaluated)) if evaluated.aborted) {
+        return verifier.issues;
+    }
+    verifier.types();
+    verifier.extensions_allowed();
+    verifier.style();
+    verifier.limits_of_options();
     verifier.issues
 }
 
@@ -77,28 +120,6 @@ impl<'v, 'a> Verifier<'v, 'a> {
         self.program.units.get(symbol.unit)?.types.get(symbol.at)
     }
 
-    fn element(&self, member: Symbol) -> Option<Found> {
-        let linked = self.links.get(member.unit)?.as_ref()?;
-        linked.members.get(member.at).copied()
-    }
-
-    fn container(&self, member: Symbol) -> Option<Symbol> {
-        let unit = self.program.units.get(member.unit)?;
-        let found = unit.members.get(member.at)?;
-        if let Some(extend) = found.extend {
-            let linked = self.links.get(member.unit)?.as_ref()?;
-            return match linked.extendees.get(extend)? {
-                Found::Symbol(symbol) => Some(*symbol),
-                _ => None,
-            };
-        }
-        found.parent.map(|at| Symbol {
-            kind: SymbolKind::Message,
-            unit: member.unit,
-            at,
-        })
-    }
-
     fn describe(&self, found: Found) -> Option<String> {
         match found {
             Found::Scalar(keyword) => Some(format!("scalar type `{}`", keyword.as_str())),
@@ -107,6 +128,29 @@ impl<'v, 'a> Verifier<'v, 'a> {
                 Some(format!("{} `{name}`", symbol.kind.noun()))
             }
             Found::Missing | Found::Unknown => None,
+        }
+    }
+
+    fn builtins(&mut self) {
+        if self.unit.path != "google/protobuf/descriptor.proto" {
+            return;
+        }
+        let tokens = self.tokens();
+        let decls = self.unit.file.decls.iter();
+        let span = decls.map(|decl| decl.span(tokens)).reduce(Span::join);
+        let Some(span) = span else {
+            return;
+        };
+        for name in REQUIRED {
+            let name = format!("google.protobuf.{name}");
+            let mut found = self.program.symbol(&name);
+            if !found.any(|symbol| symbol.kind == SymbolKind::Field && symbol.unit == self.at) {
+                let path = self.unit.path;
+                self.issue(
+                    span,
+                    format!("`{path}` is missing required symbol `{name}`"),
+                );
+            }
         }
     }
 
@@ -122,7 +166,8 @@ impl<'v, 'a> Verifier<'v, 'a> {
             }
             symbols.sort_by_key(|symbol| {
                 let path = program.units.get(symbol.unit).map(|unit| unit.path);
-                (symbol.kind, path, symbol.at)
+                let start = program.definition(*symbol).map(|span| span.start);
+                (symbol.kind, path, start, symbol.at)
             });
             let mut kept: Vec<Symbol> = Vec::new();
             for symbol in &symbols {

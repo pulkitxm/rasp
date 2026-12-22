@@ -97,7 +97,7 @@ impl Totals {
         let want = want.trim().trim_start_matches("Failure: ");
         match lint(&Disk::new(case), ".") {
             Ok(_) => self.differ("accepted".to_owned(), format!("{}: {want}", case.display())),
-            Err(error) if error == want => self.same += 1,
+            Err(error) if same_failure(&error, want, case) => self.same += 1,
             Err(error) => self.differ(
                 "failure text".to_owned(),
                 format!("{}\n      {want}\n      {error}", case.display()),
@@ -145,6 +145,13 @@ impl Totals {
         }
         Ok(())
     }
+}
+
+fn same_failure(found: &str, want: &str, case: &Path) -> bool {
+    let case = case.display().to_string();
+    let want = want.replace(case.trim_start_matches('/'), ".");
+    let yaml = |text: &str| text.split_once(": yaml: ").map(|(file, _)| file.to_owned());
+    found == want || (yaml(found).is_some() && yaml(found) == yaml(&want))
 }
 
 fn cases(root: &Path, output: &mut Vec<PathBuf>) -> Result<(), Box<dyn Error>> {

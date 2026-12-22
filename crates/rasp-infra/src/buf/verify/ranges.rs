@@ -4,13 +4,14 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::super::link::{Found, SymbolKind};
+use super::super::names::scope_of;
 use super::super::option::{Place, allows_alias, is_true};
-use super::super::unit::{Edition, MemberKind, Unit, integer_of};
+use super::super::unit::{Edition, MemberKind, Unit, canonical, integer_of};
 use super::Verifier;
-use crate::proto::tree::{Decl, Expr};
+use crate::proto::tree::{Decl, Expr, Path};
 use crate::proto::{Keyword, Span, TokenKind, Tokens};
 
 const MAX_FIELD: i128 = (1 << 29) - 1;
@@ -19,18 +20,19 @@ const MAX_ENUM: i128 = (1 << 31) - 1;
 const MIN_ENUM: i128 = -(1 << 31);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Numbers {
+pub(in crate::buf) enum Numbers {
     Field,
     Set,
     Enum,
 }
 
 #[derive(Debug, Clone, Copy)]
-struct Tags {
-    first: i128,
-    last: i128,
+pub(super) struct Tags {
+    pub(super) first: i128,
+    pub(super) last: i128,
     span: Span,
-    extensions: bool,
+    pub(super) extensions: bool,
+    pub(super) decl: usize,
 }
 
 enum Number {
@@ -40,6 +42,11 @@ enum Number {
 }
 
 impl Numbers {
+    pub(in crate::buf) fn is_field(number: i128, set: bool) -> bool {
+        let kind = if set { Self::Set } else { Self::Field };
+        kind.holds(number, false)
+    }
+
     fn max(self) -> i128 {
         match self {
             Self::Field => MAX_FIELD,
@@ -80,9 +87,22 @@ impl Numbers {
             expr => Some(expr),
         };
         let Some(Expr::Literal(token)) = literal else {
-            return Number::Skip;
+            return match literal {
+                Some(Expr::Array(_) | Expr::Dict(_)) => {
+                    Number::Bad(span, "mismatched types".to_owned())
+                }
+                _ => Number::Skip,
+            };
         };
         let inner = tokens.span(*token);
+        let number = crate::proto::Number::parse(tokens.text(*token));
+        if tokens.kind(*token) == TokenKind::Number && !number.is_valid() && !number.is_float {
+            return if self.holds(0, bound) {
+                Number::Good(0)
+            } else {
+                Number::Bad(inner, self.outside())
+            };
+        }
         let Some(number) = integer_of(tokens, expr) else {
             let float = tokens.kind(*token) == TokenKind::Number
                 && crate::proto::Number::parse(tokens.text(*token)).is_float;
@@ -103,12 +123,16 @@ impl Numbers {
         match self {
             Self::Field => "field number out of range".to_owned(),
             Self::Set => "literal out of range for message set extension number".to_owned(),
-            Self::Enum => "literal out of range for enum value".to_owned(),
+            Self::Enum => "literal out of range for `int32`".to_owned(),
         }
     }
 }
 
-fn is_set(unit: &Unit<'_>, options: &[super::super::option::OptionUse<'_>], at: usize) -> bool {
+pub(in crate::buf) fn is_set(
+    unit: &Unit<'_>,
+    options: &[super::super::option::OptionUse<'_>],
+    at: usize,
+) -> bool {
     let tokens = unit.tokens();
     options.iter().any(|option| {
         option.place == Place::Type(at)
@@ -120,15 +144,45 @@ fn is_set(unit: &Unit<'_>, options: &[super::super::option::OptionUse<'_>], at: 
     })
 }
 
-impl<'a> Verifier<'_, 'a> {
-    fn number(&mut self, kind: Numbers, expr: &Expr, bound: bool, max: bool) -> Option<i128> {
+impl Verifier<'_, '_> {
+    fn number(
+        &mut self,
+        kind: Numbers,
+        expr: &Expr,
+        (bound, max): (bool, bool),
+        scope: &str,
+    ) -> Option<i128> {
         match kind.read(self.tokens(), expr, bound, max) {
             Number::Good(number) => Some(number),
             Number::Bad(span, message) => {
                 self.issue(span, message);
                 None
             }
-            Number::Skip => None,
+            Number::Skip => {
+                if let Expr::Path(path) = expr {
+                    self.named_number(*path, scope);
+                }
+                None
+            }
+        }
+    }
+
+    fn named_number(&mut self, path: Path, scope: &str) {
+        let tokens = self.tokens();
+        let span = path.span(tokens);
+        if let Some(Keyword::True | Keyword::False | Keyword::Inf | Keyword::Nan) =
+            path.keyword(tokens)
+        {
+            self.issue(span, "mismatched types");
+            return;
+        }
+        let name = canonical(tokens, path);
+        let (found, issues) = self
+            .program
+            .resolve(self.at, self.linked, scope, &name, span);
+        self.issues.extend(issues);
+        if matches!(found, Found::Scalar(_) | Found::Symbol(_)) {
+            self.issue(span, "mismatched types");
         }
     }
 
@@ -145,7 +199,6 @@ impl<'a> Verifier<'_, 'a> {
             } else {
                 Numbers::Field
             };
-            self.reserved(at);
             self.overlaps(at, kind);
         }
         for (extend, found) in unit.extends.iter().zip(&self.linked.extendees) {
@@ -191,9 +244,28 @@ impl<'a> Verifier<'_, 'a> {
     }
 
     fn member_number(&mut self, at: usize, kind: Numbers) -> Option<(i128, Span)> {
-        let value = self.unit.members.get(at)?.def?.value.as_ref()?;
-        let number = self.number(kind, value, false, false)?;
+        let member = self.unit.members.get(at)?;
+        let value = member.def?.value.as_ref()?;
+        let scope = scope_of(&member.full_name);
+        let number = self.number(kind, value, (false, false), scope)?;
         Some((number, value.span(self.tokens())))
+    }
+
+    pub(super) fn extensions_allowed(&mut self) {
+        let unit = self.unit;
+        for (at, ty) in unit.types.iter().enumerate() {
+            if ty.map_field.is_some() {
+                continue;
+            }
+            self.reserved(at);
+            if unit.edition == Edition::Proto3 {
+                let ranges = range_exprs(unit, at).into_iter();
+                for (expr, _, _) in ranges.filter(|(_, extensions, _)| *extensions) {
+                    let span = expr.span(self.tokens());
+                    self.issue(span, "extension range in \"proto3\"");
+                }
+            }
+        }
     }
 
     fn reserved(&mut self, at: usize) {
@@ -212,9 +284,6 @@ impl<'a> Verifier<'_, 'a> {
                         (span, 0)
                     });
                     *count += 1;
-                } else if !range.is_reserved(tokens) && unit.edition == Edition::Proto3 {
-                    let span = item.value.span(tokens);
-                    self.issue(span, "extension range in \"proto3\"");
                 }
             }
         }
@@ -249,13 +318,13 @@ impl<'a> Verifier<'_, 'a> {
         let unit = self.unit;
         let tokens = self.tokens();
         let Some(ty) = unit.types.get(at) else { return };
-        for (expr, _) in range_exprs(unit, at) {
+        for (expr, _, _) in range_exprs(unit, at) {
             if let Expr::Range(range) = expr {
-                let first = self.number(kind, &range.start, true, false);
+                let first = self.number(kind, &range.start, (true, false), &ty.full_name);
                 let last = range
                     .end
                     .as_ref()
-                    .and_then(|end| self.number(kind, end, true, true));
+                    .and_then(|end| self.number(kind, end, (true, true), &ty.full_name));
                 if let (Some(first), Some(last)) = (first, last)
                     && first > last
                 {
@@ -263,7 +332,7 @@ impl<'a> Verifier<'_, 'a> {
                     self.issue(expr.span(tokens), text);
                 }
             } else {
-                self.number(kind, expr, true, false);
+                self.number(kind, expr, (true, false), &ty.full_name);
             }
         }
         let tags = tags(unit, at, kind);
@@ -275,7 +344,7 @@ impl<'a> Verifier<'_, 'a> {
             }
         }
         let alias = allows_alias(tokens, &self.linked.options, at);
-        let mut seen = HashMap::new();
+        let mut seen = HashSet::new();
         for member in &ty.members {
             let Some((number, span)) = self.member_number(*member, kind) else {
                 continue;
@@ -285,14 +354,14 @@ impl<'a> Verifier<'_, 'a> {
                 .any(|tags| (tags.first..=tags.last).contains(&number))
             {
                 self.issue(span, format!("use of reserved {noun} `{number}`"));
-            } else if seen.insert(number, ()).is_some() && !alias {
+            } else if !seen.insert(number) && !alias {
                 self.issue(span, format!("{noun} `{number}` used more than once"));
             }
         }
     }
 }
 
-fn range_exprs<'a>(unit: &Unit<'a>, at: usize) -> Vec<(&'a Expr, bool)> {
+fn range_exprs<'a>(unit: &Unit<'a>, at: usize) -> Vec<(&'a Expr, bool, usize)> {
     let tokens = unit.tokens();
     let mut output = Vec::new();
     let Some(ty) = unit.types.get(at) else {
@@ -300,7 +369,8 @@ fn range_exprs<'a>(unit: &Unit<'a>, at: usize) -> Vec<(&'a Expr, bool)> {
     };
     let def = ty.def;
     for extensions in [false, true] {
-        for decl in def.body.iter().flat_map(|body| &body.decls) {
+        let decls = def.body.iter().flat_map(|body| &body.decls);
+        for (index, decl) in decls.enumerate() {
             let Decl::Range(range) = decl else { continue };
             if range.is_reserved(tokens) == extensions {
                 continue;
@@ -312,7 +382,7 @@ fn range_exprs<'a>(unit: &Unit<'a>, at: usize) -> Vec<(&'a Expr, bool)> {
                     _ => false,
                 };
                 if !named {
-                    output.push((&item.value, extensions));
+                    output.push((&item.value, extensions, index));
                 }
             }
         }
@@ -320,7 +390,7 @@ fn range_exprs<'a>(unit: &Unit<'a>, at: usize) -> Vec<(&'a Expr, bool)> {
     output
 }
 
-fn tags(unit: &Unit<'_>, at: usize, kind: Numbers) -> Vec<Tags> {
+pub(super) fn tags(unit: &Unit<'_>, at: usize, kind: Numbers) -> Vec<Tags> {
     let tokens = unit.tokens();
     let read = |expr: &Expr, max| match kind.read(tokens, expr, true, max) {
         Number::Good(number) => Some(number),
@@ -328,9 +398,11 @@ fn tags(unit: &Unit<'_>, at: usize, kind: Numbers) -> Vec<Tags> {
     };
     range_exprs(unit, at)
         .into_iter()
-        .filter_map(|(expr, extensions)| {
+        .filter_map(|(expr, extensions, decl)| {
             let (first, last) = match expr {
-                Expr::Range(range) => (read(&range.start, false)?, read(range.end.as_ref()?, true)?),
+                Expr::Range(range) => {
+                    (read(&range.start, false)?, read(range.end.as_ref()?, true)?)
+                }
                 expr => {
                     let number = read(expr, false)?;
                     (number, number)
@@ -341,12 +413,13 @@ fn tags(unit: &Unit<'_>, at: usize, kind: Numbers) -> Vec<Tags> {
                 last,
                 span: expr.span(tokens),
                 extensions,
+                decl,
             })
         })
         .collect()
 }
 
-fn fields(unit: &Unit<'_>, at: usize) -> HashMap<i128, usize> {
+pub(in crate::buf) fn fields(unit: &Unit<'_>, at: usize) -> HashMap<i128, usize> {
     let tokens = unit.tokens();
     let members = unit.types.get(at).into_iter().flat_map(|ty| &ty.members);
     members

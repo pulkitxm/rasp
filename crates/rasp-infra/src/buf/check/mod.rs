@@ -18,6 +18,7 @@ use super::lines::Range;
 use super::link::{Found, Linked, Program};
 use super::locate::{Locations, Route};
 use super::path::any_contains;
+use super::rules::Selection;
 use super::suppress::is_ignored;
 use super::unit::Unit;
 
@@ -42,6 +43,7 @@ pub(super) struct Checker<'p, 'a> {
     pub(super) links: &'p [Option<Linked<'a>>],
     pub(super) files: Vec<Analysis<'p, 'a>>,
     pub(super) lint: &'p Lint,
+    rules: &'p Selection,
     local: BTreeSet<usize>,
     hits: BTreeSet<Hit>,
 }
@@ -52,6 +54,7 @@ impl<'p, 'a> Checker<'p, 'a> {
         links: &'p [Option<Linked<'a>>],
         local: &[usize],
         lint: &'p Lint,
+        rules: &'p Selection,
     ) -> Self {
         let files = local
             .iter()
@@ -72,20 +75,26 @@ impl<'p, 'a> Checker<'p, 'a> {
             links,
             files,
             lint,
+            rules,
             local: local.iter().copied().collect(),
             hits: BTreeSet::new(),
         }
     }
 
     fn on(&self, rule: &'static str) -> bool {
-        self.lint.rules.rules.contains(rule)
+        self.rules.rules.contains(rule)
     }
 
-    fn add(&mut self, file: &Analysis<'p, 'a>, rule: &'static str, at: Option<&[i32]>, text: String) {
+    fn add(
+        &mut self,
+        file: &Analysis<'p, 'a>,
+        rule: &'static str,
+        at: Option<&[i32]>,
+        text: String,
+    ) {
         let path = file.unit.path;
         if any_contains(&self.lint.ignore, path)
             || self
-                .lint
                 .rules
                 .ignored
                 .get(rule)

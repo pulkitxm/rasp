@@ -33,11 +33,16 @@ const BREAKING_KEYS: &[&str] = &[
 
 #[derive(Debug, Clone)]
 pub(super) struct Lint {
-    pub(super) rules: Selection,
+    pub(super) rules: Result<Selection, String>,
     pub(super) ignore: Vec<String>,
     pub(super) comment_ignores: bool,
     pub(super) zero_suffix: String,
     pub(super) service_suffix: String,
+    pub(super) allows: Allows,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Allows {
     pub(super) same_request_response: bool,
     pub(super) empty_requests: bool,
     pub(super) empty_responses: bool,
@@ -71,6 +76,7 @@ struct Section<'v> {
     table: Table<'v>,
     module: &'v str,
     strict: bool,
+    lenient: bool,
 }
 
 fn version(table: &Table<'_>, suggested: &str) -> Result<Version, String> {
@@ -124,7 +130,8 @@ impl Section<'_> {
     fn paths(&self, field: &str, paths: &[String]) -> Result<Vec<String>, String> {
         let mut output = Vec::new();
         for path in paths {
-            let path = normalize(path).map_err(|error| format!("{field}: invalid path: {error}"))?;
+            let path =
+                normalize(path).map_err(|error| format!("{field}: invalid path: {error}"))?;
             match relative(self.module, &path) {
                 Some(path) => output.push(path.to_owned()),
                 None if self.strict => {
@@ -162,7 +169,8 @@ impl Section<'_> {
             &table.list("use")?,
             &table.list("except")?,
             &ignore_only,
-        )?;
+            self.lenient,
+        );
         if table.flag("disable_builtin")? {
             return Ok(None);
         }
@@ -184,9 +192,11 @@ impl Section<'_> {
             comment_ignores,
             zero_suffix: or(table.text("enum_zero_value_suffix")?, "_UNSPECIFIED"),
             service_suffix: or(table.text("service_suffix")?, "Service"),
-            same_request_response: table.flag("rpc_allow_same_request_response")?,
-            empty_requests: table.flag("rpc_allow_google_protobuf_empty_requests")?,
-            empty_responses: table.flag("rpc_allow_google_protobuf_empty_responses")?,
+            allows: Allows {
+                same_request_response: table.flag("rpc_allow_same_request_response")?,
+                empty_requests: table.flag("rpc_allow_google_protobuf_empty_requests")?,
+                empty_responses: table.flag("rpc_allow_google_protobuf_empty_responses")?,
+            },
         }))
     }
 }
@@ -215,8 +225,10 @@ fn check_name(name: &str) -> Result<(), String> {
 fn split_roots(roots: &[String], excludes: &[String]) -> Result<Vec<Root>, String> {
     let default = [ROOT.to_owned()];
     let roots = checked_paths(if roots.is_empty() { &default } else { roots }, "root")?;
-    let mut by_root: BTreeMap<&str, Vec<String>> =
-        roots.iter().map(|root| (root.as_str(), Vec::new())).collect();
+    let mut by_root: BTreeMap<&str, Vec<String>> = roots
+        .iter()
+        .map(|root| (root.as_str(), Vec::new()))
+        .collect();
     for exclude in checked_paths(excludes, "exclude")? {
         if extension(&exclude) == ".proto" {
             return Err(format!(
@@ -264,6 +276,7 @@ fn read_early(table: Table<'_>, version: Version) -> Result<Config, String> {
         table: lint_table(&table, version)?,
         module: ROOT,
         strict: true,
+        lenient: false,
     };
     Ok(Config {
         version,
@@ -326,7 +339,7 @@ fn module_paths(table: &Table<'_>, dir: &str) -> Result<Root, String> {
     Ok(Root {
         path: ROOT.to_owned(),
         includes: inner,
-        excludes: checked.map(|root| root.excludes).unwrap_or_default(),
+        excludes: checked.map_or_default(|root| root.excludes),
     })
 }
 
@@ -341,10 +354,12 @@ fn read_v2(table: Table<'_>) -> Result<Config, String> {
         return Err("top-level name key cannot be specified if modules are specified, you must specify the name on each individual module, the top-level name key is only for the default case where you have one module at path \".\".".to_owned());
     }
     let mut modules = Vec::new();
+    let lenient = !table.items("plugins")?.is_empty();
     let whole = Section {
         table: lint_table(&table, Version::V2)?,
         module: ROOT,
         strict: false,
+        lenient,
     };
     if !whole.table.is_empty() {
         whole.lint(Version::V2)?;
@@ -368,6 +383,7 @@ fn read_v2(table: Table<'_>) -> Result<Config, String> {
             },
             module: &dir,
             strict,
+            lenient,
         };
         let lint = section.lint(Version::V2)?;
         modules.push(Module {
@@ -394,8 +410,16 @@ fn read_v2(table: Table<'_>) -> Result<Config, String> {
     })
 }
 
+fn has_no_document(text: &str) -> bool {
+    let mut lines = text.lines().map(str::trim);
+    !text.is_empty() && lines.all(|line| line.is_empty() || line.starts_with('#'))
+}
+
 pub(super) fn read(text: &str) -> Result<Config, String> {
-    let value = parse(text)?;
+    let value = parse(text).map_err(|error| format!("yaml: {error}"))?;
+    if value.is_null() && has_no_document(text) {
+        return Err("EOF".to_owned());
+    }
     let table = Table::new("buf.yaml", &value)?;
     match version(&table, "v2")? {
         Version::V2 => read_v2(table),
@@ -408,7 +432,10 @@ pub(super) fn default() -> Result<Config, String> {
 }
 
 pub(super) fn read_work(text: &str) -> Result<Vec<String>, String> {
-    let value = parse(text)?;
+    let value = parse(text).map_err(|error| format!("yaml: {error}"))?;
+    if value.is_null() && has_no_document(text) {
+        return Err("EOF".to_owned());
+    }
     let table = Table::new("buf.work.yaml", &value)?;
     if version(&table, "v1")? != Version::V1 {
         return Err("only v1 is supported for buf.work.yaml files".to_owned());
@@ -432,9 +459,13 @@ pub(super) fn read_work(text: &str) -> Result<Vec<String>, String> {
     }
     dirs.sort();
     for dir in &dirs {
-        if let Some(outer) = dirs.iter().find(|outer| contains(outer, parent(dir)) && *outer != dir)
+        if let Some(outer) = dirs
+            .iter()
+            .find(|outer| contains(outer, parent(dir)) && *outer != dir)
         {
-            return Err(format!("directory \"{outer}\" contains directory \"{dir}\""));
+            return Err(format!(
+                "directory \"{outer}\" contains directory \"{dir}\""
+            ));
         }
     }
     Ok(dirs)

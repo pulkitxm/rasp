@@ -35,7 +35,7 @@ pub(super) struct Symbol {
     pub(super) at: usize,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Found {
     Scalar(Keyword),
     Symbol(Symbol),
@@ -63,12 +63,14 @@ pub(super) struct Linked<'a> {
     pub(super) used: Vec<bool>,
     pub(super) members: Vec<Found>,
     pub(super) extendees: Vec<Found>,
+    pub(super) extended: Vec<Found>,
     pub(super) requests: Vec<Found>,
     pub(super) responses: Vec<Found>,
     pub(super) options: Vec<OptionUse<'a>>,
+    pub(super) stop: Option<usize>,
     pub(super) issues: Vec<Issue>,
     pub(super) unknown: bool,
-    visible: BTreeSet<usize>,
+    visible: HashMap<usize, Seen>,
 }
 
 #[derive(Debug)]
@@ -80,10 +82,19 @@ pub(super) struct Program<'a> {
     pub(super) targets: Vec<Vec<Target>>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 struct Seen {
     cause: usize,
     option_only: bool,
+}
+
+pub(super) fn after_slash(tokens: &Tokens<'_>, span: Span) -> Span {
+    let text = tokens.slice(span);
+    let name = text.rsplit('/').next().unwrap_or(text).trim_start();
+    Span {
+        start: span.end - name.len(),
+        ..span
+    }
 }
 
 struct Linker<'p, 'a> {
@@ -94,6 +105,7 @@ struct Linker<'p, 'a> {
     used: Vec<bool>,
     unknown: bool,
     issues: Vec<Issue>,
+    keys: HashMap<usize, Found>,
 }
 
 #[derive(Clone, Copy)]
@@ -101,7 +113,6 @@ struct Want {
     kinds: &'static [SymbolKind],
     skip: bool,
     noun: &'static str,
-    scalars: bool,
     options: bool,
     quiet: bool,
 }
@@ -110,7 +121,6 @@ const TYPE: Want = Want {
     kinds: &[SymbolKind::Message, SymbolKind::Enum],
     skip: true,
     noun: "type",
-    scalars: true,
     options: false,
     quiet: false,
 };
@@ -124,9 +134,29 @@ const EXTENSION: Want = Want {
     kinds: &[SymbolKind::Field, SymbolKind::Extension],
     skip: false,
     noun: "message extension",
-    scalars: false,
     options: true,
     quiet: false,
+};
+const SYMBOL: Want = Want {
+    kinds: &[
+        SymbolKind::Package,
+        SymbolKind::Message,
+        SymbolKind::Enum,
+        SymbolKind::Field,
+        SymbolKind::EnumValue,
+        SymbolKind::Extension,
+        SymbolKind::Oneof,
+        SymbolKind::Service,
+        SymbolKind::Method,
+    ],
+    skip: false,
+    noun: "symbol",
+    options: false,
+    quiet: false,
+};
+const QUIET: Want = Want {
+    quiet: true,
+    ..SYMBOL
 };
 const KEY: Want = Want {
     quiet: true,
@@ -136,7 +166,6 @@ const ANY: Want = Want {
     kinds: &[SymbolKind::Message],
     skip: true,
     options: true,
-    scalars: false,
     ..MESSAGE
 };
 
@@ -219,9 +248,6 @@ impl<'a> Program<'a> {
             add(&ty.full_name, kind, at);
         }
         for (at, member) in unit.members.iter().enumerate() {
-            if member.parent.is_none() && member.extend.is_none() {
-                continue;
-            }
             let kind = match member.kind {
                 MemberKind::Field => SymbolKind::Field,
                 MemberKind::Extension => SymbolKind::Extension,
@@ -279,6 +305,47 @@ impl<'a> Program<'a> {
         .flatten()
     }
 
+    pub(super) fn is_repeated(&self, member: Symbol) -> bool {
+        let (Some(unit), Some(found)) = (self.units.get(member.unit), self.member(member)) else {
+            return false;
+        };
+        let tokens = unit.tokens();
+        let ty = found.def.and_then(|def| def.ty.as_ref());
+        found.entry.is_some()
+            || ty.is_some_and(|ty| {
+                ty.prefixes()
+                    .any(|prefix| tokens.is(prefix, Keyword::Repeated))
+            })
+    }
+
+    fn linker<'p>(&'p self, at: usize, linked: &Linked<'a>) -> Option<Linker<'p, 'a>> {
+        Some(Linker {
+            program: self,
+            at,
+            unit: self.units.get(at)?,
+            visible: linked.visible.clone(),
+            used: Vec::new(),
+            unknown: linked.unknown,
+            issues: Vec::new(),
+            keys: HashMap::new(),
+        })
+    }
+
+    pub(super) fn resolve(
+        &self,
+        at: usize,
+        linked: &Linked<'a>,
+        scope: &str,
+        name: &str,
+        span: Span,
+    ) -> (Found, Vec<Issue>) {
+        self.linker(at, linked)
+            .map_or((Found::Unknown, Vec::new()), |mut linker| {
+                let found = linker.resolve(scope, name, span, SYMBOL);
+                (found, linker.issues)
+            })
+    }
+
     pub(super) fn definition(&self, symbol: Symbol) -> Option<Span> {
         let unit = self.units.get(symbol.unit)?;
         let tokens = unit.tokens();
@@ -333,11 +400,13 @@ impl<'a> Program<'a> {
             used: vec![false; targets.len()],
             unknown: false,
             issues: Vec::new(),
+            keys: HashMap::new(),
         };
         linker.imports(&targets);
         let members = (0..unit.members.len())
             .map(|member| linker.member(member))
             .collect();
+        let mut extended = Vec::new();
         let extendees = unit
             .extends
             .iter()
@@ -346,10 +415,17 @@ impl<'a> Program<'a> {
                     .parent
                     .and_then(|parent| unit.types.get(parent))
                     .map_or(&unit.package, |parent| &parent.full_name);
-                extend
-                    .def
-                    .name
-                    .map_or(Found::Missing, |name| linker.path(scope, name, MESSAGE))
+                let Some(name) = extend.def.name else {
+                    extended.push(Found::Missing);
+                    return Found::Missing;
+                };
+                let found = linker.path(scope, name, MESSAGE);
+                extended.push(if found == Found::Missing {
+                    linker.path(scope, name, QUIET)
+                } else {
+                    found
+                });
+                found
             })
             .collect();
         let mut requests = Vec::new();
@@ -362,7 +438,7 @@ impl<'a> Program<'a> {
             requests.push(linker.first_type(scope, inputs));
             responses.push(linker.first_type(scope, outputs));
         }
-        let mut options = collect(unit);
+        let (mut options, stop) = collect(unit);
         for option in &mut options {
             linker.option(option);
         }
@@ -374,12 +450,14 @@ impl<'a> Program<'a> {
             used: linker.used,
             members,
             extendees,
+            extended,
             requests,
             responses,
             options,
+            stop,
             issues: linker.issues,
             unknown: linker.unknown,
-            visible: linker.visible.into_keys().collect(),
+            visible: linker.visible,
         })
     }
 }
@@ -392,7 +470,7 @@ fn relative(outer: &str, package: &str) -> bool {
 
 impl Linked<'_> {
     pub(super) fn sees(&self, unit: usize) -> bool {
-        self.visible.contains(&unit)
+        self.visible.contains_key(&unit)
     }
 }
 
@@ -527,7 +605,7 @@ impl<'a> Linker<'_, 'a> {
     }
 
     fn resolve(&mut self, scope: &str, name: &str, span: Span, want: Want) -> Found {
-        if want.scalars
+        if !want.options
             && let Some(keyword) = Keyword::from_word(name).filter(|word| is_scalar(*word))
         {
             if want.kinds.len() == 1 {
@@ -631,12 +709,14 @@ impl<'a> Linker<'_, 'a> {
                 .and_then(|entry| entry.def.ty.as_ref())
                 .and_then(generic_map);
             let index = usize::from(member.name == "value");
-            return map.and_then(|map| map.args.types.get(index)).map_or(
-                Found::Missing,
-                |item| self.type_path(scope, &item.value, TYPE),
-            );
+            return map
+                .and_then(|map| map.args.types.get(index))
+                .map_or(Found::Missing, |item| {
+                    self.type_path(scope, &item.value, TYPE)
+                });
         };
-        if member.kind == MemberKind::EnumValue {
+        let owner = member.parent.and_then(|parent| unit.types.get(parent));
+        if member.extend.is_none() && owner.is_none_or(|owner| owner.is_enum) {
             return Found::Missing;
         }
         if member.group {
@@ -663,6 +743,7 @@ impl<'a> Linker<'_, 'a> {
     }
 
     fn option(&mut self, option: &mut OptionUse<'_>) {
+        let before = self.issues.len();
         let tokens = self.tokens();
         for component in option.path.components(tokens) {
             if let Some(extension) = component.extension(tokens) {
@@ -673,6 +754,8 @@ impl<'a> Linker<'_, 'a> {
         if let Some(value) = option.value {
             self.value(&option.scope, value, 0);
         }
+        option.keys = std::mem::take(&mut self.keys);
+        option.issues = self.issues.split_off(before);
     }
 
     fn value(&mut self, scope: &str, value: &Expr, depth: usize) {
@@ -702,10 +785,11 @@ impl<'a> Linker<'_, 'a> {
             let tokens = self.tokens();
             let name = canonical(tokens, *path);
             let span = path.span(tokens);
-            match name.rsplit_once('/') {
-                Some((_, name)) => self.resolve(scope, name, span, ANY),
+            let found = match name.rsplit_once('/') {
+                Some((_, name)) => self.resolve(scope, name, after_slash(tokens, span), ANY),
                 None => self.resolve(scope, &name, span, KEY),
             };
+            self.keys.insert(span.start, found);
         }
         if let Some(value) = &field.value {
             self.value(scope, value, depth + 1);

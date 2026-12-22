@@ -55,8 +55,9 @@ fn snake_case(name: &str) -> String {
             }
             continue;
         }
-        let before_word = byte(Some(at + 1))
-            .is_some_and(|next| !next.is_uppercase() && !next.is_ascii_digit() && !is_delimiter(next));
+        let before_word = byte(Some(at + 1)).is_some_and(|next| {
+            !next.is_uppercase() && !next.is_ascii_digit() && !is_delimiter(next)
+        });
         let after_word = byte(at.checked_sub(1)).is_some_and(char::is_lowercase);
         if c.is_uppercase() && !after_underscore && (before_word || after_word) {
             output.push('_');

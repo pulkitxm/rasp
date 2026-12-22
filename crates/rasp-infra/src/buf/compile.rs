@@ -6,15 +6,34 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use super::eval::Evaluated;
 use super::lines::Range;
-use super::link::{Issue, Linked, Program, Symbol, SymbolKind, Target};
+use super::link::{Found, Issue, Linked, Program, Symbol, SymbolKind, Target};
 use super::names::scope_of;
 use super::path::clean;
-use super::unit::Unit;
-use super::verify::{declared_twice, verify};
+use super::unit::{Unit, integer_of};
+use super::verify::{Numbers, declared_twice, fields, is_set, verify};
 use crate::proto::check;
 
 type Error = (usize, Range, String);
+
+struct Extendee {
+    is_set: bool,
+    fields: HashMap<i128, usize>,
+}
+
+impl Extendee {
+    fn new(compiler: &Compiler<'_, '_>, owner: Symbol) -> Self {
+        let unit = compiler.program.units.get(owner.unit);
+        let linked = compiler.links.get(owner.unit).and_then(Option::as_ref);
+        Self {
+            is_set: unit
+                .zip(linked)
+                .is_some_and(|(unit, linked)| is_set(unit, &linked.options, owner.at)),
+            fields: unit.map_or_default(|unit| fields(unit, owner.at)),
+        }
+    }
+}
 
 pub(super) struct Compiled<'s> {
     pub(super) known: &'s HashMap<String, usize>,
@@ -25,23 +44,26 @@ pub(super) struct Compiled<'s> {
 pub(super) struct Compiler<'p, 'a> {
     pub(super) program: &'p Program<'a>,
     pub(super) links: &'p [Option<Linked<'a>>],
+    pub(super) evaluated: &'p [Option<Evaluated>],
     pub(super) broken: &'p [bool],
     pub(super) issues: HashMap<usize, Vec<Error>>,
 }
 
-pub(super) fn quick_imports(text: &str) -> Vec<String> {
-    let Ok(file) = crate::proto::parse(text) else {
-        return Vec::new();
-    };
-    Unit::new("", &file)
-        .imports
-        .into_iter()
-        .map(|import| import.path)
-        .collect()
-}
-
 pub(super) fn import_key(path: &str) -> String {
     clean(&path.replace('\\', "/"))
+}
+
+fn quoted_syntax(mut message: String) -> String {
+    for (plain, quoted) in [
+        (" in proto2", " in \"proto2\""),
+        (" in proto3", " in \"proto3\""),
+    ] {
+        if message.ends_with(plain) {
+            message.truncate(message.len() - plain.len());
+            message.push_str(quoted);
+        }
+    }
+    message
 }
 
 impl Compiled<'_> {
@@ -78,13 +100,16 @@ impl Compiler<'_, '_> {
         let (Some(unit), Some(false)) = (self.program.units.get(at), self.broken.get(at)) else {
             return Vec::new();
         };
-        let mut issues = verify(self.program, self.links, at);
+        let mut issues = verify(self.program, self.links, self.evaluated, at);
         if let Some(Some(linked)) = self.links.get(at) {
             issues.extend(linked.issues.iter().cloned());
         }
+        if let Some(Some(evaluated)) = self.evaluated.get(at) {
+            issues.extend(evaluated.issues.iter().cloned());
+        }
         issues.extend(check(unit.file).into_iter().map(|diagnostic| Issue {
             span: diagnostic.span,
-            message: diagnostic.message,
+            message: quoted_syntax(diagnostic.message),
             unit: None,
         }));
         issues
@@ -108,6 +133,7 @@ impl Compiler<'_, '_> {
         }
         self.cycles(local, &mut output);
         self.duplicates(local, &mut output);
+        self.extensions(local, &mut output);
         output
     }
 
@@ -150,6 +176,70 @@ impl Compiler<'_, '_> {
         Some((at, range, text))
     }
 
+    fn enclosing(&self, symbol: Symbol) -> String {
+        let member = self.program.member(symbol);
+        let unit = self.program.units.get(symbol.unit);
+        let owner = member
+            .and_then(|member| member.parent)
+            .and_then(|at| unit?.types.get(at));
+        owner.filter(|ty| ty.is_enum).map_or_else(
+            || scope_of(self.program.full_name(symbol)).to_owned(),
+            |ty| ty.full_name.clone(),
+        )
+    }
+
+    fn extensions(&self, local: &[usize], output: &mut BTreeSet<Error>) {
+        let units = &self.program.units;
+        let mut order = local.to_vec();
+        let mut seen: BTreeSet<usize> = local.iter().copied().collect();
+        for at in local {
+            for target in self.program.targets.get(*at).into_iter().flatten() {
+                if let Target::Unit(next) = target
+                    && seen.insert(*next)
+                {
+                    order.push(*next);
+                }
+            }
+        }
+        let mut taken: HashMap<(Found, i128), usize> = HashMap::new();
+        for at in order {
+            let (Some(unit), Some(Some(linked))) = (units.get(at), self.links.get(at)) else {
+                continue;
+            };
+            let tokens = unit.tokens();
+            for (extend, found) in unit.extends.iter().zip(&linked.extended) {
+                let owner = match found {
+                    Found::Symbol(symbol) => Some(*symbol),
+                    Found::Missing | Found::Scalar(_) => None,
+                    Found::Unknown => continue,
+                };
+                let extendee = owner.map(|owner| Extendee::new(self, owner));
+                for member in &extend.members {
+                    let value = unit.members.get(*member).and_then(|member| member.def);
+                    let Some(value) = value.and_then(|def| def.value.as_ref()) else {
+                        continue;
+                    };
+                    let Some(number) = integer_of(tokens, value) else {
+                        continue;
+                    };
+                    let ours = extendee.as_ref();
+                    if !Numbers::is_field(number, ours.is_some_and(|owner| owner.is_set))
+                        || ours.is_some_and(|owner| owner.fields.contains_key(&number))
+                    {
+                        continue;
+                    }
+                    let count = taken.entry((*found, number)).or_insert(0);
+                    *count += 1;
+                    if *count > 1 {
+                        let range = unit.lines.byte_range(value.span(tokens));
+                        let text = format!("field number `{number}` used more than once");
+                        output.insert((at, range, text));
+                    }
+                }
+            }
+        }
+    }
+
     fn duplicates(&self, local: &[usize], output: &mut BTreeSet<Error>) {
         let local: BTreeSet<usize> = local.iter().copied().collect();
         let own = |name: &str| -> Vec<Symbol> {
@@ -171,7 +261,7 @@ impl Compiler<'_, '_> {
             let Some(first) = symbols.first() else {
                 continue;
             };
-            if symbols.len() < 2 || own(scope_of(name)).len() > 1 {
+            if symbols.len() < 2 || own(&self.enclosing(*first)).len() > 1 {
                 continue;
             }
             let unit = self.program.units.get(first.unit);

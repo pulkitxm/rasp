@@ -78,7 +78,7 @@ impl Tracker<'_> {
         let end = self.tokens.leaf_span(after).start;
         let text = self.tokens.source().as_bytes();
         text.get(start..end)
-            .map_or(0, |text| text.iter().filter(|byte| **byte == b'\n').count())
+            .map_or(0, |text| text.split(|byte| *byte == b'\n').count() - 1)
     }
 
     fn close(&mut self) {

@@ -28,6 +28,11 @@ struct Shape<'a> {
 
 impl Number {
     #[must_use]
+    pub fn is_valid(&self) -> bool {
+        self.problem.is_none()
+    }
+
+    #[must_use]
     pub fn parse(text: &str) -> Self {
         let Shape {
             digits,

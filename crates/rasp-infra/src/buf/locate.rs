@@ -81,8 +81,7 @@ impl Locations {
     pub(super) fn comment(&self, tokens: &Tokens<'_>, route: &[i32]) -> String {
         self.get(route)
             .and_then(|location| location.comments)
-            .map(|token| self.leading.text(tokens, token))
-            .unwrap_or_default()
+            .map_or_default(|token| self.leading.text(tokens, token))
     }
 }
 
@@ -272,14 +271,14 @@ impl<'a> Locator<'_, 'a> {
                 continue;
             }
             for item in &range.ranges {
-                let named = match &item.value {
+                let by_name = match &item.value {
                     Expr::Path(path) => path.ident(self.tokens).is_some(),
                     Expr::Literal(token) => {
                         self.tokens.kind(*token) == crate::proto::TokenKind::String
                     }
                     _ => false,
                 };
-                let (tag, seen) = if named {
+                let (tag, seen) = if by_name {
                     (names, &mut *seen_names)
                 } else {
                     (numbers, &mut *seen_numbers)
@@ -379,7 +378,10 @@ impl<'a> Locator<'_, 'a> {
         self.ident(&[1], def.name);
         let signature = def.signature.as_ref();
         self.method_type(signature.and_then(|signature| signature.inputs.as_ref()), 2);
-        self.method_type(signature.and_then(|signature| signature.outputs.as_ref()), 3);
+        self.method_type(
+            signature.and_then(|signature| signature.outputs.as_ref()),
+            3,
+        );
         self.body_options(def, 4);
     }
 

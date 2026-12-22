@@ -71,13 +71,13 @@ impl<'p, 'a> Checker<'p, 'a> {
                 let response = written(file.linked.responses.get(*method_at), outputs);
                 let owner = &service.name;
                 if let Some(ty) = request
-                    && !(self.lint.empty_requests && ty == EMPTY)
+                    && !(self.lint.allows.empty_requests && ty == EMPTY)
                 {
                     let at = extend(&route, &[2]);
                     self.standard(file, "Request", &ty, [owner, &method.name], &at);
                 }
                 if let Some(ty) = response
-                    && !(self.lint.empty_responses && ty == EMPTY)
+                    && !(self.lint.allows.empty_responses && ty == EMPTY)
                 {
                     let at = extend(&route, &[3]);
                     self.standard(file, "Response", &ty, [owner, &method.name], &at);
@@ -139,14 +139,17 @@ impl<'p, 'a> Checker<'p, 'a> {
                 checker.add(file, UNIQUE, Some(&call.route), text);
             }
         };
-        let (requests, responses) = (self.lint.empty_requests, self.lint.empty_responses);
+        let (requests, responses) = (
+            self.lint.allows.empty_requests,
+            self.lint.allows.empty_responses,
+        );
         let mut uses: BTreeMap<&str, Vec<&Call>> = BTreeMap::new();
         for call in &calls {
             if let (Some(request), Some(response)) = (&call.request, &call.response)
                 && request == response
             {
                 let allowed = request == EMPTY && requests && responses;
-                if !self.lint.same_request_response && !allowed {
+                if !self.lint.allows.same_request_response && !allowed {
                     let (name, ty) = (quote(&call.name), quote(request));
                     let text =
                         format!("RPC {name} has the same type {ty} for the request and response.");

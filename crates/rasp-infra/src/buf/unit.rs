@@ -9,7 +9,7 @@ use super::names::{append, scope_of};
 use crate::proto::tree::{
     Decl, Def, DefKind, Expr, File, GenericType, Import, Package, Path, Syntax, Type as TypeExpr,
 };
-use crate::proto::{Keyword, Number, TokenId, Tokens, string_value};
+use crate::proto::{Keyword, Number, TokenId, TokenKind, Tokens, string_value};
 
 const MAX_DEPTH: usize = 32;
 
@@ -20,6 +20,28 @@ pub(super) enum Edition {
     Edition2023,
     Edition2024,
     Edition2026,
+}
+
+impl Edition {
+    pub(super) fn number(self) -> i128 {
+        match self {
+            Self::Proto2 => 998,
+            Self::Proto3 => 999,
+            Self::Edition2023 => 1000,
+            Self::Edition2024 => 1001,
+            Self::Edition2026 => 1002,
+        }
+    }
+
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Proto2 => "\"proto2\"",
+            Self::Proto3 => "\"proto3\"",
+            Self::Edition2023 => "Edition 2023",
+            Self::Edition2024 => "Edition 2024",
+            Self::Edition2026 => "Edition 2026",
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -38,7 +60,6 @@ pub(super) struct Type<'a> {
     pub(super) parent: Option<usize>,
     pub(super) is_enum: bool,
     pub(super) map_field: Option<usize>,
-    pub(super) group: bool,
     pub(super) visibility: Option<Keyword>,
     pub(super) members: Vec<usize>,
     pub(super) extends: Vec<usize>,
@@ -94,7 +115,6 @@ pub(super) struct Method<'a> {
     pub(super) def: &'a Def,
     pub(super) name: String,
     pub(super) full_name: String,
-    pub(super) service: usize,
 }
 
 #[derive(Debug)]
@@ -126,7 +146,7 @@ enum Parent {
     Service(usize),
 }
 
-pub(super) fn text_of(tokens: &Tokens<'_>, token: TokenId) -> String {
+pub(super) fn bytes_of(tokens: &Tokens<'_>, token: TokenId) -> Vec<u8> {
     let (first, last) = tokens.ends(token);
     let mut bytes = string_value(tokens.text(first));
     if first != last {
@@ -136,14 +156,24 @@ pub(super) fn text_of(tokens: &Tokens<'_>, token: TokenId) -> String {
         }
         bytes.extend(string_value(tokens.text(last)));
     }
-    String::from_utf8_lossy(&bytes).into_owned()
+    bytes
+}
+
+pub(super) fn text_of(tokens: &Tokens<'_>, token: TokenId) -> String {
+    String::from_utf8_lossy(&bytes_of(tokens, token)).into_owned()
 }
 
 pub(super) fn string_of(tokens: &Tokens<'_>, expr: &Expr) -> Option<String> {
     let Expr::Literal(token) = expr else {
         return None;
     };
-    (tokens.kind(*token) == crate::proto::TokenKind::String).then(|| text_of(tokens, *token))
+    (tokens.kind(*token) == TokenKind::String).then(|| text_of(tokens, *token))
+}
+
+fn exact(text: &str) -> Option<i128> {
+    let (digits, exponent) = text.split_once(['e', 'E'])?;
+    let power = 10_i128.checked_pow(exponent.trim_start_matches('+').parse().ok()?)?;
+    digits.parse::<i128>().ok()?.checked_mul(power)
 }
 
 pub(super) fn integer_of(tokens: &Tokens<'_>, expr: &Expr) -> Option<i128> {
@@ -152,9 +182,12 @@ pub(super) fn integer_of(tokens: &Tokens<'_>, expr: &Expr) -> Option<i128> {
             let text = tokens.text(*token);
             let number = Number::parse(text);
             let digits = text.get(number.prefix..)?.replace('_', "");
-            (!number.is_float)
-                .then(|| i128::from_str_radix(&digits, number.base).ok())
-                .flatten()
+            if number.is_float {
+                return exact(&digits);
+            }
+            i128::from_str_radix(&digits, number.base)
+                .ok()
+                .or_else(|| exact(&digits))
         }
         Expr::Prefixed(prefixed) => {
             integer_of(tokens, prefixed.expr.as_ref()?).and_then(i128::checked_neg)
@@ -171,15 +204,22 @@ pub(super) fn canonical(tokens: &Tokens<'_>, path: Path) -> String {
 
 fn push_path(tokens: &Tokens<'_>, path: Path, output: &mut String) {
     for component in path.components(tokens) {
-        if let Some(separator) = component.separator {
-            output.push_str(tokens.text(separator));
+        if component.name.is_none() {
+            continue;
+        }
+        if let Some(text @ ("." | "/")) = component.separator.map(|at| tokens.text(at)) {
+            output.push_str(text);
         }
         if let Some(inner) = component.extension(tokens) {
             output.push('(');
             push_path(tokens, inner, output);
             output.push(')');
         } else if let Some(name) = component.name {
-            output.push_str(tokens.text(name));
+            match tokens.kind(name) {
+                TokenKind::Ident => output.push_str(tokens.text(name)),
+                TokenKind::Number => return,
+                _ => {}
+            }
         }
     }
 }
@@ -211,8 +251,7 @@ fn edition_of(tokens: &Tokens<'_>, syntax: Option<&Syntax>) -> Edition {
         return Edition::Proto2;
     };
     let name = syntax.value.as_ref().map(|value| {
-        string_of(tokens, value)
-            .unwrap_or_else(|| tokens.slice(value.span(tokens)).to_owned())
+        string_of(tokens, value).unwrap_or_else(|| tokens.slice(value.span(tokens)).to_owned())
     });
     match name.as_deref() {
         Some("proto2") => Edition::Proto2,
@@ -226,6 +265,22 @@ fn edition_of(tokens: &Tokens<'_>, syntax: Option<&Syntax>) -> Edition {
 }
 
 impl<'a> Unit<'a> {
+    pub(super) fn import_paths(file: &File<'_>) -> Vec<String> {
+        let mut waiting: Vec<&Decl> = file.decls.iter().rev().collect();
+        let mut paths = Vec::new();
+        while let Some(decl) = waiting.pop() {
+            match decl {
+                Decl::Import(import) => {
+                    let path = import.path.as_ref();
+                    paths.extend(path.and_then(|path| string_of(&file.tokens, path)));
+                }
+                Decl::Body(body) => waiting.extend(body.decls.iter().rev()),
+                _ => {}
+            }
+        }
+        paths
+    }
+
     pub(super) fn new(path: &'a str, file: &'a File<'a>) -> Self {
         let tokens = &file.tokens;
         let syntax = file.decls.iter().find_map(|decl| match decl {
@@ -244,8 +299,7 @@ impl<'a> Unit<'a> {
             edition: edition_of(tokens, syntax),
             package: package_decl
                 .and_then(|package| package.path)
-                .map(|path| canonical(tokens, path))
-                .unwrap_or_default(),
+                .map_or_default(|path| canonical(tokens, path)),
             package_decl,
             imports: Vec::new(),
             options: Vec::new(),
@@ -270,7 +324,11 @@ impl<'a> Unit<'a> {
 
     fn import(&mut self, decl: &'a Import) {
         let tokens = self.tokens();
-        let has = |keyword| decl.modifiers.iter().any(|token| tokens.is(*token, keyword));
+        let has = |keyword| {
+            decl.modifiers
+                .iter()
+                .any(|token| tokens.is(*token, keyword))
+        };
         self.imports.push(ImportDecl {
             decl,
             path: decl
@@ -314,7 +372,10 @@ impl<'a> Unit<'a> {
         let owner = self.type_of(parent);
         match def.kind {
             DefKind::Message | DefKind::Enum | DefKind::Group => {
-                if owner.and_then(|ty| self.types.get(ty)).is_some_and(|ty| ty.is_enum) {
+                if owner
+                    .and_then(|ty| self.types.get(ty))
+                    .is_some_and(|ty| ty.is_enum)
+                {
                     return;
                 }
                 let index = self.add_type(def, owner);
@@ -327,7 +388,11 @@ impl<'a> Unit<'a> {
                     self.body(def, Parent::Type(index), depth + 1);
                 }
             }
-            DefKind::Field | DefKind::EnumValue => self.add_member(def, parent, false),
+            DefKind::Field | DefKind::EnumValue => {
+                if owner.is_some() || matches!(parent, Parent::Extend(_)) {
+                    self.add_member(def, parent, false);
+                }
+            }
             DefKind::Oneof => {
                 let Some(owner) = owner else { return };
                 let name = self.name(def);
@@ -383,7 +448,6 @@ impl<'a> Unit<'a> {
                 def,
                 full_name: append(&owner.full_name, &name),
                 name,
-                service,
             });
             owner.methods.push(index);
         }
@@ -393,8 +457,7 @@ impl<'a> Unit<'a> {
         let tokens = self.tokens();
         def.name
             .and_then(|name| name.ident(tokens))
-            .map(|ident| tokens.text(ident).to_owned())
-            .unwrap_or_default()
+            .map_or_default(|ident| tokens.text(ident).to_owned())
     }
 
     fn full_name(&self, parent: Option<usize>, name: &str) -> String {
@@ -417,7 +480,6 @@ impl<'a> Unit<'a> {
             parent,
             is_enum: def.kind == DefKind::Enum,
             map_field: None,
-            group: def.kind == DefKind::Group,
             visibility: def.ty.as_ref().and_then(|ty| {
                 ty.prefixes()
                     .filter_map(|prefix| tokens.keyword(prefix))
@@ -512,7 +574,6 @@ impl<'a> Unit<'a> {
                 parent,
                 is_enum: false,
                 map_field: Some(index),
-                group: false,
                 visibility: None,
                 members: fields,
                 extends: Vec::new(),
@@ -533,8 +594,7 @@ impl<'a> Unit<'a> {
             let mut nested = self
                 .types
                 .get_mut(parent)
-                .map(|ty| std::mem::take(&mut ty.nested))
-                .unwrap_or_default();
+                .map_or_default(|ty| std::mem::take(&mut ty.nested));
             nested.sort_by_key(|ty| self.types.get(*ty).map(|ty| ty.def.span(tokens).start));
             if let Some(ty) = self.types.get_mut(parent) {
                 ty.nested = nested;

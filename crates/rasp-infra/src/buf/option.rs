@@ -4,7 +4,9 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
-use super::link::Found;
+use std::collections::HashMap;
+
+use super::link::{Found, Issue};
 use super::names::scope_of;
 use super::unit::Unit;
 use crate::proto::tree::{Decl, Def, DefKind, Expr, Path};
@@ -16,7 +18,7 @@ pub(super) enum Place {
     Type(usize),
     Member(usize),
     Oneof(usize),
-    Range(usize),
+    Range(usize, usize),
     Service(usize),
     Method(usize),
 }
@@ -28,11 +30,14 @@ pub(super) struct OptionUse<'a> {
     pub(super) path: Path,
     pub(super) value: Option<&'a Expr>,
     pub(super) extensions: Vec<Found>,
+    pub(super) keys: HashMap<usize, Found>,
+    pub(super) issues: Vec<Issue>,
 }
 
 struct Collector<'u, 'a> {
     unit: &'u Unit<'a>,
     found: Vec<OptionUse<'a>>,
+    stop: Option<usize>,
 }
 
 impl<'a> Collector<'_, 'a> {
@@ -43,6 +48,8 @@ impl<'a> Collector<'_, 'a> {
             path,
             value,
             extensions: Vec::new(),
+            keys: HashMap::new(),
+            issues: Vec::new(),
         });
     }
 
@@ -55,9 +62,11 @@ impl<'a> Collector<'_, 'a> {
     fn decl(&mut self, place: Place, scope: &str, decl: &'a Decl) {
         if let Decl::Def(option) = decl
             && option.kind == DefKind::Option
-            && let Some(path) = option.name
         {
-            self.add(place, scope, path, option.value.as_ref());
+            match option.name {
+                Some(path) => self.add(place, scope, path, option.value.as_ref()),
+                None => self.stop = self.stop.or(Some(self.found.len())),
+            }
         }
     }
 
@@ -92,11 +101,17 @@ impl<'a> Collector<'_, 'a> {
                     self.body(Place::Oneof(*oneof), &ty.full_name, oneof_ref.def);
                 }
             }
-            for decl in ty.def.body.iter().flat_map(|body| &body.decls) {
+            let decls = ty.def.body.iter().flat_map(|body| &body.decls);
+            for (index, decl) in decls.enumerate() {
                 let Decl::Range(range) = decl else { continue };
                 for entry in range.options.iter().flat_map(|options| &options.entries) {
                     let option = &entry.value;
-                    self.add(Place::Range(at), scope, option.path, Some(&option.value));
+                    self.add(
+                        Place::Range(at, index),
+                        scope,
+                        option.path,
+                        Some(&option.value),
+                    );
                 }
             }
         }
@@ -112,13 +127,14 @@ impl<'a> Collector<'_, 'a> {
     }
 }
 
-pub(super) fn collect<'a>(unit: &Unit<'a>) -> Vec<OptionUse<'a>> {
+pub(super) fn collect<'a>(unit: &Unit<'a>) -> (Vec<OptionUse<'a>>, Option<usize>) {
     let mut collector = Collector {
         unit,
         found: Vec::new(),
+        stop: None,
     };
     collector.unit();
-    collector.found
+    (collector.found, collector.stop)
 }
 
 pub(super) fn allows_alias(tokens: &Tokens<'_>, options: &[OptionUse<'_>], at: usize) -> bool {

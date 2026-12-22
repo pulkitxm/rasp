@@ -6,8 +6,8 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 
 use super::super::locate::{SERVICE, extend, index};
 use super::super::names::{lower_snake_case, pascal_case, quote, upper_snake_case};
-use super::super::unit::{MemberKind, integer_of};
 use super::super::option::allows_alias;
+use super::super::unit::{MemberKind, integer_of};
 use super::{Analysis, Checker};
 use crate::proto::tree::Def;
 
@@ -53,7 +53,13 @@ impl<'p, 'a> Checker<'p, 'a> {
         }
         for (at, service) in unit.services.iter().enumerate() {
             let route = [SERVICE, index(at)];
-            self.pascal(file, "SERVICE_PASCAL_CASE", "Service", &service.name, &route);
+            self.pascal(
+                file,
+                "SERVICE_PASCAL_CASE",
+                "Service",
+                &service.name,
+                &route,
+            );
             let suffix = &self.lint.service_suffix;
             if self.on("SERVICE_SUFFIX") && !service.name.ends_with(suffix) {
                 let (name, suffix) = (quote(&service.name), quote(suffix));

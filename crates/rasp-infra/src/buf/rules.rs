@@ -22,7 +22,13 @@ const BASIC: &[&str] = &["BASIC", "DEFAULT", "STANDARD"];
 const STANDARD: &[&str] = &["DEFAULT", "STANDARD"];
 const LAYOUT: &[&str] = &["MINIMAL", "BASIC", "DEFAULT", "STANDARD", "FILE_LAYOUT"];
 const SENSIBLE: &[&str] = &["MINIMAL", "BASIC", "DEFAULT", "STANDARD", "SENSIBLE"];
-const AFFINITY: &[&str] = &["MINIMAL", "BASIC", "DEFAULT", "STANDARD", "PACKAGE_AFFINITY"];
+const AFFINITY: &[&str] = &[
+    "MINIMAL",
+    "BASIC",
+    "DEFAULT",
+    "STANDARD",
+    "PACKAGE_AFFINITY",
+];
 const STYLE_BASIC: &[&str] = &[
     "BASIC",
     "DEFAULT",
@@ -63,7 +69,11 @@ const RULES: &[Rule] = &[
     stable("ENUM_NO_ALLOW_ALIAS", Some(SENSIBLE), Some(BASIC)),
     stable("ENUM_PASCAL_CASE", Some(STYLE_BASIC), Some(BASIC)),
     stable("ENUM_VALUE_PREFIX", Some(STYLE), Some(STANDARD)),
-    stable("ENUM_VALUE_UPPER_SNAKE_CASE", Some(STYLE_BASIC), Some(BASIC)),
+    stable(
+        "ENUM_VALUE_UPPER_SNAKE_CASE",
+        Some(STYLE_BASIC),
+        Some(BASIC),
+    ),
     stable("ENUM_ZERO_VALUE_SUFFIX", Some(STYLE), Some(STANDARD)),
     stable("FIELD_LOWER_SNAKE_CASE", Some(STYLE_BASIC), Some(BASIC)),
     rule("FIELD_NO_DESCRIPTOR", Some(SENSIBLE), None, None),
@@ -81,7 +91,11 @@ const RULES: &[Rule] = &[
     stable("PACKAGE_SAME_CSHARP_NAMESPACE", Some(AFFINITY), Some(BASIC)),
     stable("PACKAGE_SAME_DIRECTORY", Some(LAYOUT), Some(MINIMAL)),
     stable("PACKAGE_SAME_GO_PACKAGE", Some(AFFINITY), Some(BASIC)),
-    stable("PACKAGE_SAME_JAVA_MULTIPLE_FILES", Some(AFFINITY), Some(BASIC)),
+    stable(
+        "PACKAGE_SAME_JAVA_MULTIPLE_FILES",
+        Some(AFFINITY),
+        Some(BASIC),
+    ),
     stable("PACKAGE_SAME_JAVA_PACKAGE", Some(AFFINITY), Some(BASIC)),
     stable("PACKAGE_SAME_PHP_NAMESPACE", Some(AFFINITY), Some(BASIC)),
     stable("PACKAGE_SAME_RUBY_PACKAGE", Some(AFFINITY), Some(BASIC)),
@@ -135,29 +149,45 @@ pub(super) struct Selection {
     pub(super) ignored: BTreeMap<&'static str, Vec<String>>,
 }
 
+fn expand_all<'n>(
+    version: Version,
+    names: impl Iterator<Item = &'n String>,
+    lenient: bool,
+) -> Result<BTreeSet<&'static str>, String> {
+    let names: BTreeSet<&str> = names
+        .map(|name| name.trim())
+        .filter(|name| !name.is_empty())
+        .collect();
+    let mut ids = BTreeSet::new();
+    for name in names {
+        match expand(version, name) {
+            Ok(found) => ids.extend(found),
+            Err(_) if lenient => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(ids)
+}
+
 pub(super) fn select(
     version: Version,
     chosen: &[String],
     except: &[String],
     ignore_only: &[(String, Vec<String>)],
+    lenient: bool,
 ) -> Result<Selection, String> {
-    let expand_all = |names: &[String]| -> Result<BTreeSet<&'static str>, String> {
-        let mut ids = BTreeSet::new();
-        for name in names.iter().filter(|name| !name.trim().is_empty()) {
-            ids.extend(expand(version, name)?);
-        }
-        Ok(ids)
+    let mut rules = if chosen.iter().all(|name| name.trim().is_empty()) {
+        expand(version, "STANDARD")?.into_iter().collect()
+    } else {
+        expand_all(version, chosen.iter(), lenient)?
     };
-    let mut rules = expand_all(chosen)?;
-    if chosen.iter().all(|name| name.trim().is_empty()) {
-        rules = expand(version, "STANDARD")?.into_iter().collect();
-    }
-    for id in expand_all(except)? {
+    for id in expand_all(version, except.iter(), lenient)? {
         rules.remove(id);
     }
+    expand_all(version, ignore_only.iter().map(|(name, _)| name), lenient)?;
     let mut ignored: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for (name, paths) in ignore_only {
-        for id in expand(version, name)? {
+        for id in expand(version, name).unwrap_or_default() {
             ignored.entry(id).or_default().extend(paths.iter().cloned());
         }
     }

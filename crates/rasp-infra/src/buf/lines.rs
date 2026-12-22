@@ -67,8 +67,7 @@ fn cluster_width(cluster: &str) -> usize {
             (None, c) => width = c.width().unwrap_or(0),
             (Some(_), EMOJI_STYLE) if !ascii => width = 2,
             (Some(_), TEXT_STYLE) if width == 2 && !ascii => width = 1,
-            (Some(JOINER | FIRST_REGIONAL..=LAST_REGIONAL), _)
-            | (Some(FIRST_JAMO..=LAST_JAMO), _)
+            (Some(JOINER | FIRST_REGIONAL..=LAST_REGIONAL | FIRST_JAMO..=LAST_JAMO), _)
             | (Some(_), FIRST_SKIN..=LAST_SKIN) => {}
             (Some(_), c) => width += c.width().unwrap_or(0),
         }

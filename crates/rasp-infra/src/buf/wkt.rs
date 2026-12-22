@@ -1,6 +1,6 @@
 macro_rules! known {
     ($($path:literal => $file:literal,)+) => {
-        const FILES: &[(&str, &str)] = &[$(($path, include_str!(concat!("wkt/", $file))),)+];
+        pub(super) const FILES: &[(&str, &str)] = &[$(($path, include_str!(concat!("wkt/", $file))),)+];
     };
 }
 
@@ -25,11 +25,4 @@ known! {
     "google/protobuf/timestamp.proto" => "timestamp.proto",
     "google/protobuf/type.proto" => "type.proto",
     "google/protobuf/wrappers.proto" => "wrappers.proto",
-}
-
-pub(super) fn find(path: &str) -> Option<&'static str> {
-    FILES
-        .iter()
-        .find(|(known, _)| *known == path)
-        .map(|(_, text)| *text)
 }

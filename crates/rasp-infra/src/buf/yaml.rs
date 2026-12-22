@@ -20,7 +20,7 @@ impl<'v> Table<'v> {
         let entries = match value {
             Value::Null => None,
             Value::Mapping(entries) => Some(entries),
-            _ => return Err(format!("{name}: expected a mapping")),
+            _ => return Err(format!("yaml: {name}: expected a mapping")),
         };
         Ok(Self { name, entries })
     }

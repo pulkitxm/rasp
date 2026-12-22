@@ -6,7 +6,6 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 
 use std::collections::{HashMap, HashSet};
 
-use super::super::features::Feature;
 use super::super::link::{Found, SymbolKind, Target};
 use super::super::option::{OptionUse, Place, allows_alias};
 use super::super::path::clean;
@@ -76,10 +75,7 @@ fn trim_enum_prefix<'n>(name: &'n str, prefix: &str) -> &'n str {
             continue;
         }
         let Some(expected) = wanted.next() else {
-            let rest = name
-                .get(at..)
-                .unwrap_or_default()
-                .trim_start_matches('_');
+            let rest = name.get(at..).unwrap_or_default().trim_start_matches('_');
             return if rest.is_empty() { name } else { rest };
         };
         if !c.to_lowercase().eq(expected.to_lowercase()) {
@@ -141,25 +137,68 @@ impl Verifier<'_, '_> {
         for (at, _) in unit.members.iter().enumerate() {
             self.member(at);
         }
-        for (extend, found) in unit.extends.iter().zip(&self.linked.extendees) {
+        for (extend, found) in unit.extends.iter().zip(&self.linked.extended) {
             if extend.members.is_empty() {
                 let text = "message extension block must declare at least one message extension";
                 self.issue(extend.def.span(tokens), text);
             }
-            let Some(name) = extend.def.name else { continue };
-            let Found::Symbol(symbol) = found else {
-                continue;
-            };
-            let full_name = self.program.full_name(*symbol);
-            let builtin = full_name
-                .strip_prefix("google.protobuf.")
-                .is_some_and(|name| OPTION_MESSAGES.contains(&name));
-            if unit.edition == Edition::Proto3 && !builtin {
-                let text =
-                    format!("expected built-in options message, found message type `{full_name}`");
-                self.issue(name.span(tokens), text);
+            let builtin = matches!(found, Found::Symbol(symbol)
+                if self
+                    .program
+                    .full_name(*symbol)
+                    .strip_prefix("google.protobuf.")
+                    .is_some_and(|name| OPTION_MESSAGES.contains(&name)));
+            if unit.edition == Edition::Proto3 && !builtin && *found != Found::Unknown {
+                let name = self
+                    .describe(*found)
+                    .unwrap_or_else(|| "message type ``".to_owned());
+                let span = extend.def.ty.as_ref().map(|ty| ty.span(tokens));
+                let span = span.unwrap_or_else(|| extend.def.span(tokens));
+                let text = format!("expected built-in options message, found {name}");
+                self.issue(span, text);
             }
         }
+    }
+
+    pub(super) fn early_types(&mut self) {
+        let unit = self.unit;
+        let tokens = self.tokens();
+        for (member, found) in unit.members.iter().zip(&self.linked.members) {
+            let Some(ty) = member.def.and_then(|def| def.ty.as_ref()) else {
+                continue;
+            };
+            if member.kind == MemberKind::EnumValue {
+                continue;
+            }
+            let Some(map) = generic_map(ty) else {
+                self.reference(ty, *found);
+                continue;
+            };
+            if member.kind == MemberKind::Extension {
+                self.issue(ty.span(tokens), "unsupported map-typed extension");
+            }
+            let entry = self.entry_types(member.entry);
+            for (index, (item, found)) in map.args.types.iter().zip(entry).enumerate() {
+                self.reference(&item.value, found);
+                let allowed = matches!(found, Found::Scalar(keyword) if is_map_key(keyword));
+                if index == 0
+                    && !allowed
+                    && let Some(name) = self.describe(found)
+                {
+                    let text = format!("expected map key type, found {name}");
+                    self.issue(item.value.without_prefixes().span(tokens), text);
+                }
+            }
+        }
+    }
+
+    fn entry_types(&self, entry: Option<usize>) -> Vec<Found> {
+        let entry = entry.and_then(|entry| self.unit.types.get(entry));
+        entry
+            .into_iter()
+            .flat_map(|entry| &entry.members)
+            .filter_map(|at| self.linked.members.get(*at).copied())
+            .collect()
     }
 
     fn member(&mut self, at: usize) {
@@ -172,40 +211,20 @@ impl Verifier<'_, '_> {
         if member.kind == MemberKind::EnumValue {
             return;
         }
-        let Some(def) = member.def else { return };
-        let Some(ty) = &def.ty else { return };
+        let Some(ty) = member.def.and_then(|def| def.ty.as_ref()) else {
+            return;
+        };
         if let Some(map) = generic_map(ty) {
-            if member.kind == MemberKind::Extension {
-                self.issue(ty.span(tokens), "unsupported map-typed extension");
-            }
-            let entry = member.entry.and_then(|entry| unit.types.get(entry));
-            let mut inner = entry.into_iter().flat_map(|entry| &entry.members);
-            for (index, item) in map.args.types.iter().take(2).enumerate() {
-                let found = inner.next().and_then(|at| self.linked.members.get(*at));
-                let Some(found) = found.copied() else {
-                    continue;
-                };
-                self.reference(&item.value, found);
-                let allowed = matches!(found, Found::Scalar(keyword) if is_map_key(keyword));
-                if index == 0
-                    && !allowed
-                    && let Some(name) = self.describe(found)
-                {
-                    let text = format!("expected map key type, found {name}");
-                    self.issue(item.value.without_prefixes().span(tokens), text);
-                }
-                self.closed_enum(&item.value, found, index == 1 && unit.edition == Edition::Proto3);
+            if unit.edition == Edition::Proto3
+                && let Some(value) = map.args.types.get(1)
+                && let Some(found) = self.entry_types(member.entry).get(1)
+            {
+                self.closed_enum(&value.value, *found, true);
             }
             return;
         }
-        self.reference(ty, *found);
-        let tokens = self.tokens();
-        if member.kind == MemberKind::Extension
-            && let Some(label) = ty
-                .prefixes()
-                .find(|prefix| tokens.is(*prefix, Keyword::Required))
-        {
-            self.issue(tokens.span(label), "message extension cannot be required");
+        if member.kind == MemberKind::Extension {
+            self.extension_member(at, &member.name, ty);
         }
         let repeated = ty
             .prefixes()
@@ -218,6 +237,23 @@ impl Verifier<'_, '_> {
             && self.features.is_implicit(unit, at)
         {
             self.closed_enum(ty, *found, false);
+        }
+    }
+
+    fn extension_member(&mut self, at: usize, name: &str, ty: &TypeExpr) {
+        let tokens = self.tokens();
+        if let Some(option) = self.option_of(Place::Member(at), "json_name")
+            && let Some(written) = option.value.and_then(|value| string_of(tokens, value))
+            && written != naive_words(name, false, false)
+        {
+            let span = self.option_span(option);
+            self.issue(span, "message extension cannot specify `json_name`");
+        }
+        let label = ty
+            .prefixes()
+            .find(|prefix| tokens.is(*prefix, Keyword::Required));
+        if let Some(label) = label {
+            self.issue(tokens.span(label), "message extension cannot be required");
         }
     }
 
@@ -286,7 +322,10 @@ impl Verifier<'_, '_> {
                 && let Some(option) = self.option_of(Place::Type(at), "allow_alias")
             {
                 let span = self.option_span(option);
-                self.issue(span, "`allow_alias` requires at least one aliasing enum value");
+                self.issue(
+                    span,
+                    "`allow_alias` requires at least one aliasing enum value",
+                );
             }
         }
         if numbers.first().is_some_and(|number| *number != 0)
@@ -309,8 +348,7 @@ impl Verifier<'_, '_> {
                 && let Some(name) = value.def.and_then(|def| def.name)
             {
                 let ty = &ty.name;
-                let text =
-                    format!("enum values have the same name with the `{ty}` prefix removed");
+                let text = format!("enum values have the same name with the `{ty}` prefix removed");
                 self.issue(name.span(tokens), text);
             }
         }
@@ -339,8 +377,11 @@ impl Verifier<'_, '_> {
         let unit = self.unit;
         let tokens = self.tokens();
         let Some(ty) = unit.types.get(at) else { return };
-        let strict = self.features.is_json_strict(unit, at)
-            && self.features.inherited(unit, Some(at), Feature::Json) != Some("LEGACY_BEST_EFFORT");
+        let strict = match unit.edition {
+            Edition::Proto2 => false,
+            Edition::Proto3 => true,
+            _ => self.features.is_json_strict(unit, at),
+        };
         let custom: HashMap<usize, (String, Span)> = ty
             .members
             .iter()
@@ -407,5 +448,4 @@ impl Verifier<'_, '_> {
             _ => None,
         }
     }
-
 }

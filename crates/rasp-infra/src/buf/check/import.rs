@@ -76,7 +76,12 @@ impl<'p, 'a> Checker<'p, 'a> {
                 let text = format!(
                     "This file is in stable package {package}, so it should not depend on {name} from unstable package {other}."
                 );
-                self.add(file, "STABLE_PACKAGE_NO_IMPORT_UNSTABLE", Some(&route), text);
+                self.add(
+                    file,
+                    "STABLE_PACKAGE_NO_IMPORT_UNSTABLE",
+                    Some(&route),
+                    text,
+                );
             }
         }
     }

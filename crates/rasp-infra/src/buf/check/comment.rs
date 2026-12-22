@@ -31,8 +31,7 @@ impl<'p, 'a> Checker<'p, 'a> {
         }
         if !is_documented(&file.locations.comment(file.unit.tokens(), route)) {
             let name = quote(name);
-            let text =
-                format!("{noun} {name} should have a non-empty comment for documentation.");
+            let text = format!("{noun} {name} should have a non-empty comment for documentation.");
             self.add(file, rule, Some(route), text);
         }
     }

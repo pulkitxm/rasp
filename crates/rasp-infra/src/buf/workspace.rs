@@ -101,11 +101,11 @@ impl Workspace {
         for dir in ancestors(input) {
             let config = config_at(files, dir)?;
             let work = work_at(files, dir)?;
+            if config.is_some() && work.is_some() {
+                return Err(both(dir));
+            }
             if let Some((path, config)) = config {
                 if config.version == Version::V2 {
-                    if work.is_some() {
-                        return Err(both(dir));
-                    }
                     if covers(dir, &config, input) {
                         place(&mut modules, dir, &config);
                         configs.push((path, config));
@@ -115,42 +115,39 @@ impl Workspace {
                     nearest = Some((dir, path, config));
                 }
             }
-            if let Some(dirs) = work {
-                if dir == input || dirs.iter().any(|inner| contains(&join(dir, inner), input)) {
-                    for inner in &dirs {
-                        let dir = join(dir, inner);
-                        let (path, config) = config_at(files, &dir)?
-                            .map_or_else(|| Ok((dir.clone(), default()?)), Ok::<_, String>)?;
-                        if config.version == Version::V2 {
-                            return Err(format!(
-                                "buf.yaml at {inner} did not have version v1beta1 or v1"
-                            ));
-                        }
-                        place(&mut modules, &dir, &config);
-                        configs.push((path, config));
+            if let Some(dirs) = work
+                && (dir == input || dirs.iter().any(|inner| contains(&join(dir, inner), input)))
+            {
+                for inner in &dirs {
+                    let dir = join(dir, inner);
+                    let (path, config) = config_at(files, &dir)?
+                        .map_or_else(|| Ok((dir.clone(), default()?)), Ok::<_, String>)?;
+                    if config.version == Version::V2 {
+                        return Err(format!(
+                            "buf.yaml at {inner} did not have version v1beta1 or v1"
+                        ));
                     }
-                    return Self::new(files, input, modules, configs);
+                    place(&mut modules, &dir, &config);
+                    configs.push((path, config));
                 }
+                return Self::new(files, input, modules, configs);
             }
         }
-        match nearest {
-            Some((dir, path, config)) => {
-                if dir != input {
-                    return Err(inside(input, dir));
-                }
-                place(&mut modules, dir, &config);
-                configs.push((path, config));
+        if let Some((dir, path, config)) = nearest {
+            if dir != input {
+                return Err(inside(input, dir));
             }
-            None => {
-                let config = default()?;
-                place(&mut modules, input, &config);
-            }
+            place(&mut modules, dir, &config);
+            configs.push((path, config));
+        } else {
+            let config = default()?;
+            place(&mut modules, input, &config);
         }
         Self::new(files, input, modules, configs)
     }
 
     pub(super) fn empty(&self, target: usize) -> String {
-        let name = self.modules.get(target).map(describe).unwrap_or_default();
+        let name = self.modules.get(target).map_or_default(describe);
         format!("Module \"{name}\" had no .proto files")
     }
 
@@ -338,7 +335,8 @@ pub(super) fn inputs(files: &impl Files) -> Result<Vec<String>, String> {
         }
         for entry in entries {
             if entry.is_dir {
-                if depth < MAX_DEPTH && !entry.name.starts_with('.') && entry.name != "node_modules" {
+                if depth < MAX_DEPTH && !entry.name.starts_with('.') && entry.name != "node_modules"
+                {
                     waiting.push((join(&dir, &entry.name), depth + 1));
                 }
             } else if extension(&entry.name) == ".proto" {

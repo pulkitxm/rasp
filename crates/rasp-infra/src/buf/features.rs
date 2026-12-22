@@ -16,6 +16,10 @@ pub(super) enum Feature {
     Presence,
     EnumType,
     Json,
+    Packed,
+    Utf8,
+    Naming,
+    Limits,
 }
 
 #[derive(Debug, Default)]
@@ -26,9 +30,6 @@ pub(super) struct Features<'a> {
 impl<'a> Features<'a> {
     pub(super) fn new(unit: &Unit<'a>, options: &[OptionUse<'a>]) -> Self {
         let mut features = Self::default();
-        if unit.edition < Edition::Edition2023 {
-            return features;
-        }
         let tokens = unit.tokens();
         for option in options {
             let path = canonical(tokens, option.path);
@@ -55,6 +56,10 @@ impl<'a> Features<'a> {
             "field_presence" => Feature::Presence,
             "enum_type" => Feature::EnumType,
             "json_format" => Feature::Json,
+            "repeated_field_encoding" => Feature::Packed,
+            "utf8_validation" => Feature::Utf8,
+            "enforce_naming_style" => Feature::Naming,
+            "enforce_proto_limits" => Feature::Limits,
             _ => return,
         };
         self.values.insert((place, feature), value);
@@ -83,7 +88,12 @@ impl<'a> Features<'a> {
         self.own(Place::File, feature)
     }
 
-    fn of_member(&self, unit: &Unit<'_>, at: usize, feature: Feature) -> Option<&'a str> {
+    pub(super) fn of_member(
+        &self,
+        unit: &Unit<'_>,
+        at: usize,
+        feature: Feature,
+    ) -> Option<&'a str> {
         let member = unit.members.get(at)?;
         self.own(Place::Member(at), feature)
             .or_else(|| self.own(Place::Oneof(member.oneof?), feature))
@@ -103,13 +113,8 @@ impl<'a> Features<'a> {
     }
 
     pub(super) fn is_json_strict(&self, unit: &Unit<'_>, at: usize) -> bool {
-        match unit.edition {
-            Edition::Proto2 => false,
-            Edition::Proto3 => true,
-            _ => {
-                self.inherited(unit, Some(at), Feature::Json) != Some("LEGACY_BEST_EFFORT")
-            }
-        }
+        self.inherited(unit, Some(at), Feature::Json)
+            .map_or(unit.edition != Edition::Proto2, |format| format == "ALLOW")
     }
 
     pub(super) fn is_required(&self, unit: &Unit<'_>, at: usize) -> bool {

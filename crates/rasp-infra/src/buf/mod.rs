@@ -8,10 +8,12 @@ mod check;
 mod comments;
 mod compile;
 mod config;
+mod eval;
 mod features;
 mod files;
 mod lines;
 mod link;
+mod load;
 mod locate;
 mod names;
 mod option;
@@ -29,17 +31,15 @@ use std::collections::{BTreeSet, HashMap};
 
 use check::Checker;
 use compile::{Compiled, Compiler};
+use eval::{Evaluated, evaluate};
 pub use files::{Disk, Entry, Files, Memory};
 pub use lines::Range;
 use link::{Linked, Program, Target};
+use load::{Loader, slots};
 use unit::Unit;
 use workspace::Workspace;
 
-use crate::proto::tree::File;
-
 pub const COMPILE: &str = "COMPILE";
-
-const DESCRIPTOR: &str = "google/protobuf/descriptor.proto";
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Finding {
@@ -60,83 +60,6 @@ pub struct Report {
     pub findings: Vec<Finding>,
     pub notices: Vec<Notice>,
     pub files: usize,
-}
-
-struct Source {
-    path: String,
-    external: String,
-    text: String,
-    local: Option<usize>,
-    unread: bool,
-}
-
-struct Loader<'f, F> {
-    files: &'f F,
-    workspace: &'f Workspace,
-    sources: Vec<Source>,
-    known: HashMap<String, usize>,
-    notices: Vec<Notice>,
-}
-
-impl<F: Files> Loader<'_, F> {
-    fn load(&mut self, path: &str) -> Option<usize> {
-        if let Some(at) = self.known.get(path) {
-            return Some(*at);
-        }
-        let source = if let Some(found) = self.workspace.files.get(path) {
-            let external = &found.external;
-            let text = match self.files.read(external) {
-                Ok(Some(bytes)) => {
-                    String::from_utf8(bytes).map_err(|_| "it is not valid UTF-8".to_owned())
-                }
-                Ok(None) => Err("it is not there any more".to_owned()),
-                Err(error) => Err(error.to_string()),
-            };
-            let unread = text.is_err();
-            if let Err(error) = &text {
-                self.notices.push(Notice {
-                    path: external.clone(),
-                    message: format!("This file was not checked: {error}."),
-                });
-            }
-            Source {
-                path: path.to_owned(),
-                external: external.clone(),
-                text: text.unwrap_or_default(),
-                local: Some(found.module),
-                unread,
-            }
-        } else {
-            Source {
-                path: path.to_owned(),
-                external: path.to_owned(),
-                text: wkt::find(path)?.to_owned(),
-                local: None,
-                unread: false,
-            }
-        };
-        let at = self.sources.len();
-        self.sources.push(source);
-        self.known.insert(path.to_owned(), at);
-        Some(at)
-    }
-
-    fn all(&mut self) {
-        let workspace = self.workspace;
-        for (path, found) in &workspace.files {
-            if workspace.targets.contains(&found.module) {
-                self.load(path);
-            }
-        }
-        self.load(DESCRIPTOR);
-        let mut next = 0;
-        while let Some(source) = self.sources.get(next) {
-            next += 1;
-            for import in compile::quick_imports(&source.text) {
-                self.load(&compile::import_key(&import));
-            }
-        }
-    }
 }
 
 fn names(list: &[&str]) -> String {
@@ -192,64 +115,46 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
     let workspace = Workspace::find(files, &input)?;
     let mut notices = Vec::new();
     let unknown = config_notices(&workspace, &mut notices);
-    let mut loader = Loader {
-        files,
-        workspace: &workspace,
-        sources: Vec::new(),
-        known: HashMap::new(),
-        notices,
-    };
-    loader.all();
+    let slots = slots(&workspace);
+    let mut loader = Loader::new(files, &slots, notices);
+    loader.all()?;
     let Loader {
-        sources,
         known,
-        mut notices,
+        parsed,
+        notices,
         ..
     } = loader;
-    let mut parsed = Vec::with_capacity(sources.len());
-    let mut broken = Vec::with_capacity(sources.len());
-    for source in &sources {
-        let file = crate::proto::parse(&source.text);
-        broken.push(source.unread || file.is_err());
-        if let Err(error) = &file {
-            notices.push(Notice {
-                path: source.external.clone(),
-                message: format!("This file was not checked: {error}."),
-            });
-        }
-        parsed.push(file.or_else(|_| crate::proto::parse("")));
-    }
-    let files: Vec<File<'_>> = parsed
-        .into_iter()
-        .collect::<Result<_, _>>()
-        .map_err(|error| error.to_string())?;
-    let units: Vec<Unit<'_>> = sources
+    let broken: Vec<bool> = parsed.iter().map(|parsed| parsed.broken).collect();
+    let units: Vec<Unit<'_>> = parsed
         .iter()
-        .zip(&files)
-        .map(|(source, file)| Unit::new(&source.path, file))
+        .map(|parsed| Unit::new(&parsed.slot.path, &parsed.file))
         .collect();
-    let compiled = Compiled {
+    let resolver = Compiled {
         known: &known,
         broken: &broken,
         unknown,
     };
-    let targets: Vec<Vec<Target>> = units.iter().map(|unit| compiled.targets(unit)).collect();
+    let targets: Vec<Vec<Target>> = units.iter().map(|unit| resolver.targets(unit)).collect();
     let program = Program::new(units, targets);
-    let links: Vec<Option<Linked<'_>>> =
-        (0..program.units.len()).map(|at| program.link(at)).collect();
+    let links: Vec<Option<Linked<'_>>> = (0..program.units.len())
+        .map(|at| program.link(at))
+        .collect();
+    let evaluated: Vec<Option<Evaluated>> = (0..program.units.len())
+        .map(|at| evaluate(&program, &links, at))
+        .collect();
     let mut findings = BTreeSet::new();
     let mut checked = 0;
     let mut compiler = Compiler {
         program: &program,
         links: &links,
+        evaluated: &evaluated,
         broken: &broken,
         issues: HashMap::new(),
     };
     let external = |at: usize| {
-        sources
+        parsed
             .get(at)
-            .map(|source| source.external.clone())
-            .unwrap_or_default()
+            .map_or_default(|parsed| parsed.slot.external.clone())
     };
     for target in &workspace.targets {
         let local: Vec<usize> = workspace
@@ -280,11 +185,12 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
             .get(*target)
             .and_then(|placed| placed.module.lint.as_ref());
         if let Some(lint) = lint {
+            let rules = lint.rules.as_ref().map_err(Clone::clone)?;
             let local: Vec<usize> = local
                 .into_iter()
                 .filter(|at| broken.get(*at) == Some(&false))
                 .collect();
-            for hit in Checker::new(&program, &links, &local, lint).run() {
+            for hit in Checker::new(&program, &links, &local, lint, rules).run() {
                 findings.insert(Finding {
                     path: external(hit.unit),
                     range: hit.range,
