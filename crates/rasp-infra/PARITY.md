@@ -42,6 +42,40 @@ The Terraform formatter is wired into `rasp fmt`, and rasp no longer downloads T
 - The code is written from the public HCL specification and from the output of the official binary. No source of Terraform, HCL or tflint was read.
 - Message texts are our own.
 
+## Protocol Buffers formatting
+
+- Input: every `.proto` file of 56 public repositories at pinned commits, listed below.
+- The two files that both tools reject are rejected at the same line and column.
+- A second run changes nothing in any file.
+- 13000 more files made by changing spaces, comments, line breaks and tokens of real files: every file that buf rejects is rejected at the same line and column, and every other difference is one of the bugs below.
+- Speed on the 7450 files of googleapis/googleapis: 4.1 s of processor time for rasp-infra (4.9 s on one thread), 36 s of processor time for `buf format` on the directory. The machine was busy with other work.
+- Size added to the binary: not measured yet.
+
+### Differences, all bugs of buf format 1.76.0
+
+| Bug                                                                                                                               | Input                                           | buf format                                 | rasp                       | Files in the corpus |
+| --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------------ | -------------------------- | ------------------- |
+| Code of a file with a syntax error is deleted, with exit code 0                                                                   | `map<, int32> a = 1;`                           | `map<int32> a = 1;`                        | error, file left as it was | 2                   |
+| A placeholder in a template is torn apart, with exit code 0                                                                       | `package {NAME};`                               | `package {`, `NAME` and `}` on three lines | error, file left as it was | 3                   |
+| The second run changes the file again: a comment after a value moves or changes its form, a space between two comments disappears | `b: true, // c` in a message literal            | `b: true // c`, then `b: true /* c */`     | `b: true /* c */`          | 2                   |
+| A comment before a comma that is removed from a message literal is deleted                                                        | `{b: 1 /* c */, d: 2}`                          | `b: 1` and `d: 2`                          | comment kept               | 1                   |
+| A character that is not Protocol Buffers is deleted, with exit code 0                                                             | `message A {} $`                                | `message A {}`                             | error, file left as it was | 0                   |
+| A file with a byte that is not UTF-8, or with a zero byte before the end, becomes empty, with exit code 0                         | `a`, a zero byte, `b`                           | empty file                                 | error, file left as it was | 0                   |
+| Two values of one repeated option change places when the name of one of them has a comment                                        | `option (a) = 1;` and `option (a /* c */) = 2;` | the second one first                       | error, file left as it was | 0                   |
+| Expressions deeper than 100 levels are cut off, with exit code 0                                                                  | 150 nested `[`                                  | 101 nested `[`                             | error, file left as it was | 0                   |
+
+Note on the second run: rasp formats its own output again until nothing changes, at most four times, and otherwise leaves the file as it was with an error. For the two files the result is what `buf format` gives when it runs twice: `examples/internal/proto/examplepb/a_bit_of_everything.proto` of grpc-ecosystem/grpc-gateway and `src/google/protobuf/unittest.proto` of protocolbuffers/protobuf.
+
+### Safety
+
+- The output is parsed again. Its tokens must be the tokens of the input in the same order, apart from the changes that `buf format` makes on purpose: the order of imports and file options, empty declarations, separators and colons in message literals, `<` and `>` around message literals, and a comma after the last item of a list. The comments must be the same set of comments. If not, the file is left as it was, with an error.
+- Limits: 100 nested levels. buf has no limit for declarations.
+
+### Choices
+
+- The lexer, the parser, the syntax tree, the error positions and the layout are a port of the code of protocompile and buf, which is under the Apache License 2.0. LICENSE-APACHE and NOTICE have the terms.
+- The syntax tree keeps every token, comment and position, so that lint rules can use it.
+
 ## How to compare
 
 `cargo run --release -p rasp-infra --example compare -- hcl|proto INPUT_DIR EXPECTED_DIR`, where `EXPECTED_DIR` holds the output of the official tool. A file the official tool rejects is missing from `EXPECTED_DIR`.
@@ -50,10 +84,9 @@ The repositories come from the public Go module mirror, which gives the content 
 
 ## Next
 
-1. The Protocol Buffers formatter.
-2. Wire it into rasp. The download of buf stays until its lint rules are built in.
-3. The default rules of `buf lint`.
-4. The default rules of tflint.
+1. Wire the Protocol Buffers formatter into rasp. The download of buf stays until its lint rules are built in.
+2. The default rules of `buf lint`.
+3. The default rules of tflint.
 
 ## Repositories
 
@@ -111,3 +144,64 @@ The repositories come from the public Go module mirror, which gives the content 
 | terraform-google-modules/terraform-google-kubernetes-engine | `068af04e164a` | 541   |
 | terraform-google-modules/terraform-google-network           | `91352bed3014` | 255   |
 | terraform-google-modules/terraform-google-project-factory   | `eeda8a6ece82` | 117   |
+
+### Protocol Buffers
+
+| Repository                         | Commit         | Files |
+| ---------------------------------- | -------------- | ----- |
+| apache/arrow                       | `45918a90a6ca` | 8     |
+| apache/pulsar                      | `4c6c59b4608c` | 23    |
+| argoproj/argo-cd                   | `719d6a9c252e` | 14    |
+| bufbuild/buf                       | `54f2ebe9150b` | 1215  |
+| bufbuild/protovalidate             | `c550962b2837` | 156   |
+| cilium/cilium                      | `a290ffee936d` | 21    |
+| connectrpc/connect-go              | `af0628229ae9` | 10    |
+| containerd/containerd              | `d8d2b79e1dfc` | 39    |
+| cosmos/cosmos-sdk                  | `c080468085b3` | 147   |
+| cosmos/ibc-go                      | `7a6507b460c4` | 38    |
+| dapr/dapr                          | `e3e7e58cd19b` | 40    |
+| envoyproxy/data-plane-api          | `4a59c801dd8b` | 734   |
+| envoyproxy/envoy                   | `41dddb2e5244` | 921   |
+| envoyproxy/protoc-gen-validate     | `3b9f21bb5c82` | 8     |
+| etcd-io/etcd                       | `0461b3fa51eb` | 13    |
+| gogo/protobuf                      | `f67b8970b736` | 179   |
+| google/gvisor                      | `e0c1beecd5d7` | 25    |
+| googleapis/googleapis              | `9fe792aa92a6` | 7450  |
+| grafana/loki                       | `b04af08b1b59` | 4     |
+| grafana/mimir                      | `ff4c9cc46751` | 35    |
+| grafana/pyroscope                  | `9cd4ab0a12ca` | 6     |
+| grafana/tempo                      | `aed05911d519` | 4     |
+| grpc-ecosystem/grpc-gateway        | `bb9b89ea8ac0` | 27    |
+| grpc/grpc-go                       | `80aaccd1c867` | 10    |
+| grpc/grpc-java                     | `6f5fccee9f09` | 198   |
+| hashicorp/consul                   | `f0d9b47d7afd` | 20    |
+| hashicorp/nomad                    | `d7d6b9c28442` | 10    |
+| hashicorp/vault                    | `f538631581fd` | 7     |
+| istio/api                          | `da47f9e153ad` | 110   |
+| istio/istio                        | `87697bfb112a` | 7     |
+| jaegertracing/jaeger-idl           | `d527eb18706a` | 13    |
+| kubernetes/api                     | `1677a6978b69` | 60    |
+| kubernetes/kubernetes              | `471bc4539b3d` | 5     |
+| libp2p/go-libp2p                   | `12643726f44c` | 13    |
+| meshtastic/protobufs               | `8017acbb0828` | 29    |
+| milvus-io/milvus                   | `47db62d4881b` | 2     |
+| moby/buildkit                      | `2cc98c0d6685` | 16    |
+| onnx/onnx                          | `db5bc99bc777` | 8     |
+| open-telemetry/opentelemetry-proto | `ac022ea9db50` | 11    |
+| pingcap/kvproto                    | `337d4a9121e7` | 55    |
+| pingcap/tipb                       | `50c2ce536d1a` | 27    |
+| prometheus/client_model            | `fb95bb19ec55` | 1     |
+| prometheus/prometheus              | `032e10b20723` | 4     |
+| protocolbuffers/protobuf           | `10df21ed5e06` | 256   |
+| qdrant/qdrant                      | `016542aa5deb` | 18    |
+| ray-project/ray                    | `f4b041596166` | 60    |
+| seaweedfs/seaweedfs                | `7a00b475bdb6` | 22    |
+| signalapp/libsignal                | `4beb029d8a94` | 48    |
+| signalapp/Signal-Android           | `142bdc57c922` | 28    |
+| spiffe/spire                       | `245f1ace0060` | 3     |
+| SteamDatabase/Protobufs            | `184badc242da` | 531   |
+| temporalio/api                     | `13ddbfdd06c1` | 72    |
+| temporalio/temporal                | `ac1d1742f5d0` | 38    |
+| tensorflow/serving                 | `c5dade37bcee` | 37    |
+| tensorflow/tensorflow              | `12c2892ea18e` | 276   |
+| vitessio/vitess                    | `69b9833c5ef0` | 27    |
