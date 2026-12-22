@@ -1,4 +1,5 @@
 mod comma;
+mod comment_spacing;
 mod ids;
 mod line_length;
 mod trailing_comma;
@@ -57,6 +58,7 @@ impl Rule {
 
 pub static RULES: &[Rule] = &[
     comma::RULE,
+    comment_spacing::RULE,
     line_length::RULE,
     trailing_comma::RULE,
     trailing_whitespace::RULE,
