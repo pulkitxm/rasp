@@ -380,6 +380,13 @@ pub(crate) fn format_text(
                 oxc::Language::Html(HtmlishVariant::Html | HtmlishVariant::Xhtml) => {
                     template::format_html(text, format)
                 }
+                oxc::Language::Yaml => format(text).or_else(|error| {
+                    if template::has_erb(text) {
+                        Ok(text.to_owned())
+                    } else {
+                        Err(error)
+                    }
+                }),
                 _ => format(text),
             }
         }

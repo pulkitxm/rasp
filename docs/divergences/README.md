@@ -41,6 +41,7 @@ Places where `rasp fmt` deliberately prints something other than the formatter i
 ## YAML
 
 - [Template values in double braces stay together](yaml-double-braces.md)
+- [A file that only ERB makes valid stays as written](yaml-erb.md)
 - [Indented front matter stays as written](yaml-indented-front-matter.md)
 - [A text in front matter keeps its number of blank lines](yaml-kept-blank-lines.md)
 
