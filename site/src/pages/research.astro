@@ -413,8 +413,9 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
         {sweep.unswept.length > 0 && (
           <>
             {" "}
-            {sweep.unswept.length} repositories gave no result in the run, when
-            the runner itself stopped:{" "}
+            {sweep.unswept.length} repositories gave no result in their group's
+            first run, when the runner itself stopped, and count as not passed.
+            Each failed a check when run again:{" "}
             {sweep.unswept.map((name, index) => (
               <>
                 {index > 0 && ", "}
@@ -559,7 +560,10 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
           . Repositories are chosen by stars per language, without archives,
           forks or mostly prose, and run in groups as the workflow allows. A
           failure counts once per repository and command, whichever group it
-          came from.
+          came from. A repository passed when none of the checks in the table
+          failed in its group's first full run. Files rasp cannot parse are
+          listed separately and do not count as a failure, and neither do lock
+          files, which rasp never formats, or a crash inside another tool.
         </li>
         <li>
           <strong>Fixes.</strong> The numbers in the fixes table are quoted from
