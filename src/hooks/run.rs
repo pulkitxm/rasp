@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::io::{IsTerminal as _, Read as _, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitCode, Stdio};
+use std::process::{Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -12,6 +12,7 @@ use regex::Regex;
 use super::config::{HookCommand, HookConfig, Skip, SkipWhen};
 use super::{commit_msg, git};
 use crate::config;
+use crate::process_tree::ProcessTree;
 use crate::style::{self, Style};
 
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
@@ -146,7 +147,7 @@ impl Context<'_> {
             if *remote != ZERO_SHA && git::succeeds(self.top, &["cat-file", "-e", remote]) {
                 files.extend(git::paths(
                     self.top,
-                    &["diff", "--name-only", "-z", remote, local],
+                    &["diff", "--name-only", "-z", remote, local, "--"],
                 )?);
             } else {
                 files.extend(new_commit_files(self.top, local)?);
@@ -156,7 +157,7 @@ impl Context<'_> {
             if git::succeeds(self.top, &["rev-parse", "--verify", "-q", "@{upstream}"]) {
                 files.extend(git::paths(
                     self.top,
-                    &["diff", "--name-only", "-z", "@{upstream}...HEAD"],
+                    &["diff", "--name-only", "-z", "@{upstream}...HEAD", "--"],
                 )?);
             } else {
                 files.extend(new_commit_files(self.top, "HEAD")?);
@@ -181,8 +182,10 @@ impl Context<'_> {
                     if previous == ZERO_SHA {
                         self.all(lists)?
                     } else {
-                        let changed =
-                            git::paths(self.top, &["diff", "--name-only", "-z", previous, next])?;
+                        let changed = git::paths(
+                            self.top,
+                            &["diff", "--name-only", "-z", previous, next, "--"],
+                        )?;
                         self.existing(changed)
                     }
                 }
@@ -192,7 +195,7 @@ impl Context<'_> {
             if git::succeeds(self.top, &["rev-parse", "--verify", "-q", "ORIG_HEAD"]) {
                 let changed = git::paths(
                     self.top,
-                    &["diff", "--name-only", "-z", "ORIG_HEAD", "HEAD"],
+                    &["diff", "--name-only", "-z", "ORIG_HEAD", "HEAD", "--"],
                 )?;
                 self.existing(changed)
             } else {
@@ -217,6 +220,7 @@ fn new_commit_files(top: &Path, tip: &str) -> Result<Vec<String>> {
             tip,
             "--not",
             "--remotes",
+            "--",
         ],
     )
 }
@@ -471,7 +475,7 @@ fn path_with_rasp() -> Option<std::ffi::OsString> {
     std::env::join_paths(entries).ok()
 }
 
-fn spawn(ctx: &Context<'_>, prepared: &Prepared, capture: bool) -> Result<Child> {
+fn spawn(ctx: &Context<'_>, prepared: &Prepared, capture: bool) -> Result<ProcessTree> {
     let mut command = Command::new(shell());
     _ = command
         .arg("-c")
@@ -489,16 +493,14 @@ fn spawn(ctx: &Context<'_>, prepared: &Prepared, capture: bool) -> Result<Child>
     }
     if capture {
         _ = command.stdout(Stdio::piped()).stderr(Stdio::piped());
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt as _;
-            _ = command.process_group(0);
-        }
     }
-    let mut child = command
-        .spawn()
-        .with_context(|| format!("cannot start {}", shell().display()))?;
-    if let (Some(data), Some(mut pipe)) = (ctx.stdin.clone(), child.stdin.take()) {
+    let started = if capture {
+        ProcessTree::spawn(&mut command)
+    } else {
+        ProcessTree::foreground(&mut command)
+    };
+    let mut child = started.with_context(|| format!("cannot start {}", shell().display()))?;
+    if let (Some(data), Some(mut pipe)) = (ctx.stdin.clone(), child.take_stdin()) {
         drop(std::thread::spawn(move || drop(pipe.write_all(&data))));
     }
     Ok(child)
@@ -563,7 +565,7 @@ fn announce(style: Style, label: &str) -> Result<()> {
 #[derive(Debug)]
 struct Running {
     index: usize,
-    child: Child,
+    child: ProcessTree,
     started: Instant,
     readers: Vec<std::thread::JoinHandle<Vec<u8>>>,
     restage: Vec<String>,
@@ -592,7 +594,7 @@ fn run_parallel(
             Plan::Skip(reason) => Status::Skipped(reason),
             Plan::Run(prepared) => {
                 let mut child = spawn(ctx, &prepared, true)?;
-                let readers = vec![drain(child.stdout.take()), drain(child.stderr.take())];
+                let readers = vec![drain(child.take_stdout()), drain(child.take_stderr())];
                 running.push(Running {
                     index,
                     child,
@@ -616,7 +618,7 @@ fn run_parallel(
             let interrupted = INTERRUPTED.load(Ordering::SeqCst);
             match job.child.try_wait()? {
                 None if (failed && fail_fast) || interrupted => {
-                    terminate(&mut job.child);
+                    job.child.kill();
                     failed |= interrupted;
                     if let Some(outcome) = outcomes.get_mut(job.index) {
                         outcome.status = Status::NotRun;
@@ -643,26 +645,6 @@ fn run_parallel(
         }
     }
     Ok(outcomes)
-}
-
-fn terminate(child: &mut Child) {
-    #[cfg(unix)]
-    if let Ok(pid) = i32::try_from(child.id()) {
-        _ = nix::sys::signal::killpg(
-            nix::unistd::Pid::from_raw(pid),
-            nix::sys::signal::Signal::SIGKILL,
-        );
-    }
-    #[cfg(windows)]
-    drop(
-        Command::new("taskkill")
-            .args(["/T", "/F", "/PID", &child.id().to_string()])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status(),
-    );
-    drop(child.kill());
-    drop(child.wait());
 }
 
 fn finish_job(outcomes: &mut [Outcome], job: Running, status: Status) {
@@ -711,10 +693,16 @@ fn stash_unstaged(top: &Path, staged: &[String]) -> Result<(Option<Stash>, BTree
     ];
     args.extend(partial.iter().map(String::as_str));
     let diff = git::output(top, &args)?;
-    std::fs::write(&patch, &diff).with_context(|| format!("cannot write {}", patch.display()))?;
+    crate::write::replace(&patch, &diff)
+        .with_context(|| format!("cannot write {}", patch.display()))?;
     let mut checkout = vec!["checkout", "--"];
     checkout.extend(partial.iter().map(String::as_str));
-    drop(git::output(top, &checkout)?);
+    drop(git::output(top, &checkout).with_context(|| {
+        format!(
+            "cannot set your unstaged changes aside; they are saved in {}",
+            patch.display()
+        )
+    })?);
     let remaining = unstaged
         .into_iter()
         .filter(|file| !partial.contains(file))
