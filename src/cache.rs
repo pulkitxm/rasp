@@ -313,7 +313,8 @@ type Seen = Option<(u64, SystemTime)>;
 fn read(path: &Path) -> std::io::Result<(Stamp, Vec<u8>)> {
     let mut file = File::open(path)?;
     let state = FileState::of(path, &file.metadata()?);
-    let mut bytes = Vec::with_capacity(usize::try_from(state.len).unwrap_or(0));
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(usize::try_from(state.len).unwrap_or(usize::MAX))?;
     _ = file.read_to_end(&mut bytes)?;
     Ok((state.stamp, bytes))
 }

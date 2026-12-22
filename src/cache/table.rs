@@ -325,7 +325,8 @@ impl OnDisk {
     fn try_peek(&self, hash: u64, name: &str) -> Option<Peek> {
         let count = self.layout.count;
         let near = guess(hash, count);
-        let window = near.saturating_sub(PEEK)..(near + PEEK).min(count);
+        let reach = PEEK.max(2 * count.isqrt());
+        let window = near.saturating_sub(reach)..(near + reach).min(count);
         let hashes = self.rows::<HASH>(self.layout.hashes_at(), &window)?;
         let same = equal_range(&hashes, hash);
         if (same.start == 0 && window.start > 0) || (same.end == hashes.len() && window.end < count)
@@ -350,7 +351,9 @@ impl OnDisk {
 }
 
 fn read_at(file: &File, span: Range<usize>) -> Option<Vec<u8>> {
-    let mut bytes = vec![0; span.len()];
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(span.len()).ok()?;
+    bytes.resize(span.len(), 0);
     let mut filled = 0;
     while let Some(rest) = bytes.get_mut(filled..).filter(|rest| !rest.is_empty()) {
         let at = u64::try_from(span.start.checked_add(filled)?).ok()?;

@@ -136,7 +136,6 @@ fn fill(store: &Path, files: &[(String, std::path::PathBuf)], value: usize) {
     cache.save().unwrap();
 }
 
-#[cfg(unix)]
 fn set_mtime(path: &Path, time: SystemTime) {
     std::fs::File::options()
         .write(true)
