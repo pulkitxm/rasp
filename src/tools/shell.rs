@@ -202,10 +202,21 @@ pub(crate) fn format(path: &Path, text: &str, options: &ShellFormat) -> Result<S
         return Ok(text.to_owned());
     }
     let formatted = run_shfmt(path, text, options, true)?;
-    let ignored = formatted.is_empty()
-        && !text.trim().is_empty()
-        && !run_shfmt(path, text, options, false)?.is_empty();
-    Ok(if ignored { text.to_owned() } else { formatted })
+    if !formatted.is_empty() || text.trim().is_empty() {
+        return Ok(formatted);
+    }
+    match run_shfmt(path, text, options, false) {
+        Ok(again) if again.is_empty() => Ok(formatted),
+        Err(error) if !is_syntax_error(path, &error) => Err(error),
+        _ => Ok(text.to_owned()),
+    }
+}
+
+fn is_syntax_error(path: &Path, error: &anyhow::Error) -> bool {
+    error
+        .to_string()
+        .strip_prefix(&format!("{}:", path.display()))
+        .is_some_and(|place| place.starts_with(|c: char| c.is_ascii_digit()))
 }
 
 fn run_shfmt(path: &Path, text: &str, options: &ShellFormat, apply_ignore: bool) -> Result<String> {
