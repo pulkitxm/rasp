@@ -245,7 +245,7 @@ impl Config {
             }
             let mut found = Found::new(file);
             (rule.check)(&source, &mut found);
-            let shown = found.into_findings().into_iter();
+            let shown = found.into_findings()?.into_iter();
             let shown = shown.filter(|finding| !hidden.has(finding));
             all.extend(shown.map(|finding| Reported {
                 rule: rule.name.clone(),

@@ -1,6 +1,7 @@
 use super::super::tree::{Kind, Ref, Tree};
 use super::modules::{Comments, Reader};
 use crate::lint::{File, Finding};
+use crate::token::SyntaxError;
 use std::cell::OnceCell;
 
 pub struct Source<'f, 's> {
@@ -13,6 +14,7 @@ pub struct Source<'f, 's> {
 pub struct Found<'f> {
     file: &'f File<'f>,
     findings: Vec<Finding>,
+    unsure: Option<SyntaxError>,
 }
 
 impl<'f, 's> Source<'f, 's> {
@@ -295,6 +297,7 @@ impl<'f> Found<'f> {
         Self {
             file,
             findings: Vec::new(),
+            unsure: None,
         }
     }
 
@@ -329,8 +332,12 @@ impl<'f> Found<'f> {
         rule(&mut self.findings);
     }
 
-    pub fn into_findings(self) -> Vec<Finding> {
-        self.findings
+    pub fn give_up(&mut self, offset: u32, message: String) {
+        self.unsure = Some(SyntaxError { offset, message });
+    }
+
+    pub fn into_findings(self) -> Result<Vec<Finding>, SyntaxError> {
+        self.unsure.map_or(Ok(self.findings), Err)
     }
 }
 
