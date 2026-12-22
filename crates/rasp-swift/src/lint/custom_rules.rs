@@ -158,7 +158,14 @@ pub fn check<'r>(
     if matching.is_empty() {
         return silent.collect();
     }
-    let ranges = kind_ranges(file);
+    let needs_kinds = matching
+        .iter()
+        .any(|rule| !matches!(rule.kinds, KindFilter::Any));
+    let ranges = if needs_kinds {
+        kind_ranges(file)
+    } else {
+        Vec::new()
+    };
     matching
         .into_iter()
         .map(|rule| Ok((rule, rule.check(file, &ranges)?)))

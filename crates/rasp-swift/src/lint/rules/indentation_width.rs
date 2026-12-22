@@ -90,6 +90,7 @@ fn ignored_lines(file: &File<'_>, options: &Options) -> BTreeSet<usize> {
         return BTreeSet::new();
     }
     let ranges = kind_ranges(file);
+    let is_comment = |range: &KindRange| range.kind.is_comment();
     let is_ignored = |line: &Line<'_>| {
         let end = line.start + line.text.len();
         let first = ranges.partition_point(|range| range.end <= line.start);
@@ -97,8 +98,7 @@ fn ignored_lines(file: &File<'_>, options: &Options) -> BTreeSet<usize> {
         let Some([first, rest @ ..]) = ranges.get(first..after) else {
             return false;
         };
-        let is_comment = |range: &KindRange| matches!(range.kind, Kind::Comment | Kind::DocComment);
-        directives && first.kind == Kind::PoundDirective
+        directives && first.kind == Kind::BuildConfigKeyword
             || comments && is_comment(first) && rest.iter().all(is_comment)
             || strings
                 && first.kind == Kind::String
