@@ -573,7 +573,6 @@ pub(super) struct ValueContext<'a> {
     /// so the value fill starts on the colon line and never breaks right after the colon.
     pub no_leading_softline: bool,
     pub sole_interpolation: bool,
-    /// Inside a comma list of several groups: a `//` between its words does not indent the next one.
     pub in_list: bool,
 }
 
@@ -1087,8 +1086,6 @@ pub(super) fn write_colon(colon_start: u32, f: &mut CssFormatter<'_, '_>) {
     write!(f, ":");
 }
 
-/// The value of a map item or keyword argument, which hangs one level under its key when it wraps,
-/// but not after a `//` between the colon and the value.
 pub(super) fn write_after_colon<'a>(
     value_start: u32,
     value: &dyn Format<'a, CssFormatContext<'a>>,

@@ -383,10 +383,6 @@ pub(super) fn write_sass_map<'a>(
     write!(f, group(&format_args!["(", indent(&body), hard_line_break(), ")"]));
 }
 
-/// The trailing comma of a map or list printed one item per line, with the comments before its `)`:
-/// the block comments before the source comma stay before it.
-/// A lone comment past the comma trails the last item of an `outermost` map,
-/// it starts the next slot of a nested one or an argument.
 pub(super) fn write_broken_tail(
     source_comma: Option<u32>,
     r_paren: u32,

@@ -391,7 +391,6 @@ pub(super) fn write_declaration_until<'a>(
         value::flush_trailing_value_comments(between_upper, f);
         write!(f, space());
     } else {
-        // A nested block's name is a selector to Prettier, which keeps the space after it
         if matches!(decl.value.first(), Some(ComponentValue::SassNestingDeclaration(_)))
             && trimmed_between.starts_with("/*")
             && !source.slice_range(name_span.end, between_upper).starts_with("/*")
@@ -543,10 +542,7 @@ pub(super) fn write_declaration_until<'a>(
 /// Prettier prints the WHOLE `raws.between`
 /// (prop → value, `:` and any comments included) trimmed but otherwise verbatim,
 /// with a space before a leading `//` comment, then the separator before the value.
-/// postcss-less keeps `//` comments out of `raws.between`: the first one follows it on its line,
-/// the others stay pending.
 /// When its last line holds a `//` (`lastLineHasInlineComment`) the value starts the next line.
-/// Returns whether what it wrote before the value spans lines.
 pub(super) fn write_between(
     name_end: u32,
     colon_end: u32,
@@ -588,7 +584,6 @@ pub(super) fn write_between(
     between.contains('\n')
 }
 
-/// Starts the line of a value that follows a `//`, one level in.
 fn write_value_line(value_start: u32, f: &mut CssFormatter<'_, '_>) {
     let line = format_with(move |f: &mut CssFormatter<'_, '_>| {
         write!(f, hard_line_break());

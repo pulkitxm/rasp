@@ -529,8 +529,6 @@ fn write_at_rule_prelude<'a>(prelude: &AtRulePrelude<'a>, f: &mut CssFormatter<'
     }
 }
 
-/// A selector list that arrives as tokens (`@extend` outside SCSS):
-/// a gap is a descendant combinator, so only commas and the other combinators get spaces.
 fn write_selector_tokens<'a>(tokens: &[TokenWithSpan<'a>], f: &mut CssFormatter<'_, 'a>) {
     let source = f.context().source_text();
     let is_combinator = |token: &Token<'_>| {
