@@ -103,7 +103,7 @@ const overview: string[][] = [
     "Go",
     "gofmt from Go 1.27.5",
     "`go vet`, `go mod tidy -diff`",
-    "gofmt compiled in, vet from your toolchain",
+    "gofmt compiled in, vet from your toolchain or its untyped checks compiled in",
     "`[fmt.go]`",
     "`govet/printf`, `gomod/tidy`",
   ],
@@ -328,6 +328,7 @@ const sections: Section[] = [
       {
         code: 'svc/main.go:4:13: error [govet/printf] fmt.Printf format %d has arg "x" of wrong type string',
       },
+      "Without a Go toolchain, rasp runs the part of vet that needs no type information, compiled in as Rust code: `appends`, `assign`, `atomic`, `bools`, `buildtag`, `defers`, `directive`, `nilfunc`, `stdmethods`, `structtag`, `tests`, `unreachable` and `unusedresult`. It reports only what `go vet` would report too, and leaves out what needs types, such as `printf` and `copylocks`. A warning says that Go is not installed.",
     ],
   },
   {

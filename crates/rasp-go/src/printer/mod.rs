@@ -8,7 +8,7 @@ mod stmt;
 use std::cell::Cell;
 use std::mem;
 
-use crate::ast::{CommentGroup, CommentId, File, Ident};
+use crate::ast::{CommentGroup, CommentId, Expr, File, Ident};
 use crate::source::{Lines, Pos, Position};
 use crate::tabwriter;
 use crate::token::Token;
@@ -104,6 +104,13 @@ pub(crate) fn print_file(file: &File<'_>, lines: &Lines, capacity: usize) -> Str
     printer.file();
     printer.finish();
     printer.fix_build_lines();
+    tabwriter::align(&printer.output)
+}
+
+pub(crate) fn print_expr<'s>(file: &File<'s>, lines: &Lines, expr: &Expr<'s>) -> String {
+    let mut printer = Printer::new(file, lines, Vec::new(), Sizes::default());
+    printer.expr(expr);
+    printer.finish();
     tabwriter::align(&printer.output)
 }
 

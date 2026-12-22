@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use rayon::prelude::*;
 
 use super::Found;
 use crate::diagnostic::Severity;
@@ -196,9 +197,74 @@ fn offline_hint(online: bool, message: &str) -> &'static str {
     }
 }
 
+fn is_vetted(module: &Path, dir: &Path) -> bool {
+    dir.strip_prefix(module).is_ok_and(|dir| {
+        dir.components().all(|part| {
+            let name = part.as_os_str().to_string_lossy();
+            !name.starts_with(['.', '_']) && name != "testdata" && name != "vendor"
+        })
+    })
+}
+
+fn package_dirs(files: &[PathBuf]) -> BTreeSet<&Path> {
+    files
+        .iter()
+        .filter(|file| file.extension().is_some_and(|extension| extension == "go"))
+        .filter_map(|file| {
+            let dir = file.parent()?;
+            let module = dir.ancestors().find(|dir| dir.join("go.mod").is_file())?;
+            is_vetted(module, dir).then_some(dir)
+        })
+        .collect()
+}
+
+fn go_sources(dir: &Path) -> std::io::Result<Vec<(String, String)>> {
+    let mut sources = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if is_go(&name) && entry.path().is_file() {
+            sources.push((name, std::fs::read_to_string(entry.path())?));
+        }
+    }
+    sources.sort();
+    Ok(sources)
+}
+
+fn vet_package(root: &Path, dir: &Path) -> Vec<Found> {
+    let Ok(texts) = go_sources(dir) else {
+        return Vec::new();
+    };
+    let sources: Vec<_> = texts
+        .iter()
+        .map(|(name, text)| rasp_go::Source { name, text })
+        .collect();
+    rasp_go::vet(&sources)
+        .into_iter()
+        .map(|finding| Found {
+            rule: format!("govet/{}", finding.analyzer),
+            severity: Severity::Error,
+            path: crate::engine::relative(root, &dir.join(&finding.file)),
+            line: finding.line,
+            column: finding.column,
+            end_line: finding.line,
+            end_column: finding.column,
+            message: finding.message,
+            fixes: Vec::new(),
+        })
+        .collect()
+}
+
+fn vet_without_go(root: &Path, files: &[PathBuf]) -> Vec<Found> {
+    package_dirs(files)
+        .into_par_iter()
+        .flat_map_iter(|dir| vet_package(root, dir))
+        .collect()
+}
+
 pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Vec<Found>> {
     let Some(go) = go_binary() else {
-        return Ok(Vec::new());
+        return Ok(vet_without_go(root, files));
     };
     let mut found = Vec::new();
     for module in module_roots(files) {

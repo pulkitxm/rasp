@@ -189,6 +189,11 @@ fn settled_gofmt(gofmt: &Path, dir: &Path, flags: &[&str]) {
     }
 }
 
+fn go_root(go: &Path) -> PathBuf {
+    let output = Command::new(go).args(["env", "GOROOT"]).output().unwrap();
+    PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
+}
+
 fn check_go_tree(config: &str, flags: &[&str]) {
     let (Some(gofmt), Some(go)) = (
         official("RASP_PARITY_GOFMT", "gofmt"),
@@ -196,8 +201,7 @@ fn check_go_tree(config: &str, flags: &[&str]) {
     ) else {
         return;
     };
-    let output = Command::new(go).args(["env", "GOROOT"]).output().unwrap();
-    let tree = PathBuf::from(String::from_utf8(output.stdout).unwrap().trim());
+    let tree = go_root(&go);
     let mut files = Vec::new();
     for dir in FMT_DIRS {
         go_files(&tree.join(dir), &mut files);
@@ -305,7 +309,14 @@ fn vet_findings(go: &Path, root: &Path) -> BTreeSet<Key> {
 }
 
 fn rasp_findings(root: &Path, go: &Path) -> BTreeSet<Key> {
-    let output = rasp(root, &["lint", "--output-format", "json", "."], Some(go));
+    diagnostics(&rasp(
+        root,
+        &["lint", "--output-format", "json", "."],
+        Some(go),
+    ))
+}
+
+fn diagnostics(output: &std::process::Output) -> BTreeSet<Key> {
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|e| {
         panic!(
             "rasp lint printed invalid JSON ({e}): {}{}",
@@ -337,6 +348,100 @@ fn lint_matches_go_vet() {
     let want = vet_findings(&go, &root);
     assert!(want.len() >= 2, "the corpus triggers go vet: {want:?}");
     assert_eq!(rasp_findings(&root, &go), want);
+}
+
+const VET_PACKAGES: [&str; 12] = [
+    "appends",
+    "assign",
+    "atomic",
+    "bool",
+    "buildtag",
+    "deadcode",
+    "directive",
+    "method",
+    "nilfunc",
+    "structtag",
+    "tagtest",
+    "unused",
+];
+
+const VET_SOURCES: &[(&str, &str)] = &[
+    (
+        "timing/timing.go",
+        "package timing\n\nimport (\n\t\"fmt\"\n\t\"time\"\n)\n\nfunc Run() {\n\tstart := time.Now()\n\tdefer fmt.Println(time.Since(start))\n}\n",
+    ),
+    (
+        "timing/timing_test.go",
+        "package timing\n\nimport \"testing\"\n\nfunc Testrun(t *testing.T) {}\n\nfunc TestRun(t *testing.T) {}\n\nfunc ExampleRun_Bad() {}\n",
+    ),
+];
+
+const BUILT_IN_ANALYZERS: [&str; 13] = [
+    "appends",
+    "assign",
+    "atomic",
+    "bools",
+    "buildtag",
+    "defers",
+    "directive",
+    "nilfunc",
+    "stdmethods",
+    "structtag",
+    "tests",
+    "unreachable",
+    "unusedresult",
+];
+
+#[test]
+fn lint_without_go_matches_go_vet() {
+    let Some(go) = official("RASP_PARITY_GO", "go") else {
+        return;
+    };
+    let source = go_root(&go).join("src/cmd/vet/testdata");
+    let (_dir, root) = project(VET_SOURCES);
+    for package in VET_PACKAGES {
+        std::fs::create_dir_all(root.join(package)).unwrap();
+        for entry in std::fs::read_dir(source.join(package)).unwrap() {
+            let entry = entry.unwrap();
+            let name = entry.file_name();
+            if name.to_string_lossy().ends_with(".go") {
+                _ = std::fs::copy(entry.path(), root.join(package).join(name)).unwrap();
+            }
+        }
+    }
+    let needs_types = |(path, line, _, rule): &Key| {
+        let text = std::fs::read_to_string(root.join(path)).unwrap();
+        let (_, line) = (1..)
+            .zip(text.lines())
+            .find(|(number, _)| number == line)
+            .unwrap();
+        match &**rule {
+            "govet/assign" => line.contains(']'),
+            "govet/unusedresult" => line.contains(".String()") || line.contains(".Error()"),
+            _ => false,
+        }
+    };
+    let want: BTreeSet<Key> = vet_findings(&go, &root)
+        .into_iter()
+        .filter(|key| {
+            BUILT_IN_ANALYZERS
+                .iter()
+                .any(|analyzer| key.3 == format!("govet/{analyzer}"))
+        })
+        .filter(|key| !needs_types(key))
+        .collect();
+    for analyzer in BUILT_IN_ANALYZERS {
+        let rule = format!("govet/{analyzer}");
+        assert!(want.iter().any(|key| key.3 == rule), "{rule} in {want:?}");
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "json", "."])
+        .current_dir(&root)
+        .env_remove("RASP_GO")
+        .env("PATH", root.join("no-programs"))
+        .output()
+        .unwrap();
+    assert_eq!(diagnostics(&output), want);
 }
 
 #[test]

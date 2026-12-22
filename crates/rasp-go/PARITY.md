@@ -37,7 +37,6 @@ gofmt prints a line break that ends the statement inside the brackets. The resul
 - A file that does not parse is left as it was, with the position and message of the first syntax error. gofmt lists up to ten errors and follows `//line` directives in positions; rasp reports the first error at its real line. The message differs from gofmt on 5 of the 154 rejected files for these reasons.
 - Source without a package clause is rejected, as gofmt does for a file. gofmt accepts such fragments only on standard input.
 - After each change the output is parsed again and compared with the input: the token stream, the shape of the syntax tree, the set of imports and the letters of all comments must match. If they do not, the file is left as it was with a message.
-
 - A file with more than 5,000 brackets open at the same time is left as it was, with a message. gofmt has a limit of 100,000 nested nodes.
 
 ### Speed
@@ -54,18 +53,67 @@ Same files (718 MB), 4 cores, warm file cache: `gofmt -l` 30.9 s in one process;
 
 ## Vet
 
-In progress, on the analyzers that need syntax only. `rasp lint` still runs `go vet` from the installed Go toolchain.
+Reference: `go vet` of Go 1.27.5. The analyzers here are the ones that can decide something without type information. The rule for all of them: report only what is certain from the source text, so every finding is one that go vet also gives. What needs types is left out.
+
+| Analyzer       | go vet on the corpus | Same | Missing | Extra |
+| -------------- | -------------------- | ---- | ------- | ----- |
+| `appends`      | 4                    | 4    | 0       | 0     |
+| `assign`       | 30                   | 23   | 7       | 0     |
+| `atomic`       | 14                   | 14   | 0       | 0     |
+| `bools`        | 60                   | 58   | 2       | 0     |
+| `buildtag`     | 24                   | 24   | 0       | 0     |
+| `defers`       | 10                   | 10   | 0       | 0     |
+| `directive`    | 6                    | 6    | 0       | 0     |
+| `nilfunc`      | 8                    | 6    | 2       | 0     |
+| `stdmethods`   | 65                   | 57   | 8       | 0     |
+| `structtag`    | 47                   | 47   | 0       | 0     |
+| `tests`        | 169                  | 25   | 144     | 0     |
+| `unreachable`  | 275                  | 275  | 0       | 0     |
+| `unusedresult` | 203                  | 192  | 11      | 0     |
+
+The corpus is the one of the formatter. No dependencies of the compared repositories are downloaded, so the reference on it is a small driver around the analyzers that ship in Go 1.27.5: the standard library is resolved, other imports are not. Findings on a line with a type error are not compared. 24 `stdmethods` findings are at the same place with a different text, because the driver prints `invalid type` for the unresolved import and rasp prints its name.
+
+The real `go vet` was run where everything resolves:
+
+- `cmd/...` (248 packages) and `std` (561 packages): go vet reports nothing from these analyzers. rasp reports nothing on `cmd` and 7 `structtag` findings in `encoding/json`, because go vet skips the standard packages under `encoding/` by their import path.
+- The test files of `cmd/vet` and of the analyzers: 193 findings, 169 the same, 24 missing, no difference in text. rasp also reports 184 findings in four fixtures with deliberate type errors, where go vet stops at the type error.
+
+### Missing findings, by cause
+
+| Cause                                                                                                                                          | On the corpus |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| `tests`: an example for an identifier that no direct import defines, or a member of a type that is not declared in full in the package. Most come from the unresolved imports | 128 |
+| `tests`: the arguments of a fuzz target                                                                                                        | 16            |
+| `unusedresult`: the methods `Error` and `String`, whose receiver type is not known, and functions from a dot import                            | 11            |
+| `stdmethods`: the method set or parameter type comes from another package. Most come from the unresolved imports                                | 8             |
+| `assign`: an index expression such as `s[0] = s[0]`. go vet skips maps, and the text does not tell a map from a slice                           | 7             |
+| `bools`: a conversion to a type parameter or generic type, which looks like a call                                                              | 2             |
+| `nilfunc`: a method value                                                                                                                      | 2             |
+
+### Changed input
+
+- 900 packages of the corpus with planted mistakes, shadowed names, build lines and struct tags, over four seeds: 16,324 findings the same, 237 missing, 2 extra. Both extra findings are `defers` in a planted call that does not type-check, which is code the compiler rejects.
+- 137,000 runs on files with random edits: no crash, and no file that took more than a second.
+
+### Behavior that is chosen, not copied
+
+- Files are selected as `go build` does for the machine rasp runs on: file name suffixes, `//go:build` and `// +build` lines and the default experiments of Go 1.27.
+- A package with a file that does not parse or cannot be read gives no findings. go vet stops there too.
+- Only packages under a `go.mod` are checked, without `testdata`, `vendor` and directories that start with `_` or `.`, as for `./...`. The `ignore` lines of `go.mod` are not read, and files other than `.go` are not checked.
+
+### Use in rasp
+
+With a Go toolchain, `rasp lint` runs the full `go vet` as before: replacing it would lose the findings that need types. Without one it used to skip Go files; now it runs these analyzers and says in the warning that they are a part of vet. `lint_without_go_matches_go_vet` in `tests/go_parity.rs` compares them with the installed go vet on its own test files.
 
 ## Design
 
-- The scanner, parser, printer, tab alignment, import sort, `-s` rewrites, doc comment reformatting and build constraint lines are ports of the Go 1.27.5 packages `go/scanner`, `go/parser`, `go/printer`, `text/tabwriter`, `go/ast`, `cmd/gofmt`, `go/doc/comment` and `go/build/constraint`. Their BSD-3-Clause notice is in `LICENSE-BSD-3-Clause`.
+- The scanner, parser, printer, tab alignment, import sort, `-s` rewrites, doc comment reformatting and build constraint lines are ports of the Go 1.27.5 packages `go/scanner`, `go/parser`, `go/printer`, `text/tabwriter`, `go/ast`, `cmd/gofmt`, `go/doc/comment` and `go/build/constraint`. The vet analyzers are ports of the passes in `golang.org/x/tools/go/analysis` that ship with Go, changed to work without types. Their BSD-3-Clause notice is in `LICENSE-BSD-3-Clause`.
 - Existing Rust parsers for Go were not enough: tree-sitter-go is C, and gosyn does not keep the positions and comments a formatter needs.
 - There is no process, no C and no unsafe code.
 
 ## Next
 
-1. The vet analyzers `unreachable`, `buildtag` and `directive`, which read no types.
-2. The part of `structtag`, `assign`, `bools`, `tests` and `stdmethods` that can be decided without types.
+Nothing is open in this scope. The analyzers left out (`printf`, `copylocks`, `lostcancel` and others) need a type checker for Go.
 
 ## Compared sources
 

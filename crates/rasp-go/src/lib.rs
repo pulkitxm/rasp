@@ -15,12 +15,14 @@ mod source;
 mod tabwriter;
 mod token;
 mod unicode;
+mod vet;
 mod walk;
 
 use std::borrow::Cow;
 use std::{mem, thread};
 
 pub use error::{FormatError, SyntaxError};
+pub use vet::{Finding, Source, vet};
 
 use check::Fingerprint;
 use parser::ParseFailure;

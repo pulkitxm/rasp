@@ -25,7 +25,31 @@ impl Expr {
         Self::Not(Box::new(operand))
     }
 
-    fn and(left: Self, right: Self) -> Self {
+    pub(crate) fn tags(&self) -> Vec<&str> {
+        let mut tags = Vec::new();
+        let mut pending = vec![self];
+        while let Some(expr) = pending.pop() {
+            match expr {
+                Self::Tag(name) => tags.push(&**name),
+                Self::Not(operand) => pending.push(operand),
+                Self::And(left, right) | Self::Or(left, right) => {
+                    pending.extend([&**right, &**left])
+                }
+            }
+        }
+        tags
+    }
+
+    pub(crate) fn matches(&self, has_tag: &impl Fn(&str) -> bool) -> bool {
+        match self {
+            Self::Tag(name) => has_tag(name),
+            Self::Not(operand) => !operand.matches(has_tag),
+            Self::And(left, right) => left.matches(has_tag) && right.matches(has_tag),
+            Self::Or(left, right) => left.matches(has_tag) || right.matches(has_tag),
+        }
+    }
+
+    pub(crate) fn and(left: Self, right: Self) -> Self {
         Self::And(Box::new(left), Box::new(right))
     }
 
