@@ -2,26 +2,31 @@
 
 Places where `rasp fmt` deliberately prints something other than the formatter it otherwise matches, because matching it would change what the code does or renders.
 
-## YAML: template values in double braces stay together
+## Swift: the line after a shebang stays on its own line
 
-Go templates, Jinja and Helm write a value as `{{ name }}`. Without quotes, YAML reads that as a mapping inside a mapping, and Prettier 3.10.3 prints a space between the braces. The file is no template any more then. rasp prints a value that is wrapped in `{{` and `}}` as written.
+swift-format 6.4.4 moves a comment that follows a `#!` line onto the `#!` line, and another one on every further run. The script then no longer starts, because the comment becomes part of the interpreter's name or arguments. It also misses a `// swift-format-ignore-file` there. rasp formats the code below the shebang on its own and puts the shebang back as written, with one blank line after it where the source had any.
 
 With the source:
 
 ```text
-replicas:   {{ .Values.replicas }}
+#!/usr/bin/env swift
+// Prints a greeting.
+print( "hi" )
 ```
 
-Prettier prints:
+swift-format prints:
 
 ```text
-replicas: { { .Values.replicas } }
+#!/usr/bin/env swift  // Prints a greeting.
+print("hi")
 ```
 
 rasp prints:
 
 ```text
-replicas: {{ .Values.replicas }}
+#!/usr/bin/env swift
+// Prints a greeting.
+print("hi")
 ```
 
 ## Astro: text inside a component keeps its edge whitespace
