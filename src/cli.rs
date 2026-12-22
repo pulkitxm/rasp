@@ -2443,8 +2443,16 @@ fn format_web(
     ruff: Option<&Ruff>,
     blocks: python::Blocks,
 ) -> Result<u8> {
-    let native = native_report(prepared, flags, range, blocks);
     let captured = ruff.and_then(|ruff| ruff.captured.as_ref());
+    let native = native_report(prepared, flags, range, blocks).map(|native| match native {
+        Native::Report(mut report) if captured.is_some() => {
+            report.failed.retain(|failed| {
+                !failed.unread() || !python::is_python(&prepared.root.join(&failed.path))
+            });
+            Native::Report(report)
+        }
+        native => native,
+    });
     if let Some(style) = ruff_json(&prepared.ruff_args).filter(|_| flags.dry() && !flags.diff) {
         return match native? {
             Native::Stdin(code) => {

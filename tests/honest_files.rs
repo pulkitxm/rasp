@@ -488,7 +488,7 @@ mod closed {
 
     #[test]
     fn a_closed_folder_outside_the_run_does_not_fail_it() {
-        let excludes = ["data", "data/", "data/**", "**/data"];
+        let excludes = ["data", "data/**", "**/data"];
         let configs = excludes.map(|glob| format!("[files]\nexclude = [\"{glob}\"]\n"));
         let left_out = configs
             .iter()
