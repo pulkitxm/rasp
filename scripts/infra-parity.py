@@ -98,7 +98,7 @@ def official_format(kind, folder, tools):
     shutil.copytree(folder / "source", want)
     start = time.monotonic()
     if kind == "terraform":
-        got = run([tools["terraform"], "fmt", "-no-color", "-recursive", "."], want, 300)
+        got = run([tools["terraform"], "fmt", "-no-color", "-recursive", "."], want, 120)
         failed = got is None or got.returncode != 0
         files = files_of(want, TERRAFORM)
     else:
@@ -113,10 +113,11 @@ def official_format(kind, folder, tools):
         for path, file in files.items():
             shutil.copyfile(folder / "source" / path, file)
             if kind == "terraform":
-                failed = run([tools["terraform"], "fmt", "-no-color", file], want, 60).returncode != 0
+                got = run([tools["terraform"], "fmt", "-no-color", file], want, 20)
+                failed = got is None or got.returncode != 0
             else:
                 got = run([tools["buf"], "format", file], want, 60)
-                failed = got.returncode != 0
+                failed = got is None or got.returncode != 0
                 if not failed:
                     file.write_bytes(got.stdout)
             if failed:
@@ -155,7 +156,7 @@ def nearest(path, roots):
     return next((parent for parent in path.parents if parent in known), None)
 
 
-def official_lint(kind, root, name, folder, tools):
+def official_lint(kind, root, name, folder, tools, shared=True):
     done = folder / f"lint-{name}.json"
     if done.exists():
         return json.loads(done.read_text())
@@ -164,7 +165,7 @@ def official_lint(kind, root, name, folder, tools):
     if kind == "terraform":
         config = root / ".tflint.hcl"
         args = [tools["tflint"], "--recursive", "--format=json", "--force"]
-        got = run(args + ([f"--config={config}"] if config.exists() else []), root, 300)
+        got = run(args + ([f"--config={config}"] if shared and config.exists() else []), root, 300)
         if got is None:
             reason = "timeout"
         else:
@@ -345,13 +346,31 @@ def compare_lint(kind, folder, tools, report):
             total["official tool stops"] += 1
             differences.append(["official tool stops", place, official["reason"]])
             continue
+        own = {
+            path.parent.relative_to(source).as_posix()
+            for path in files_of(source, re.compile(r"^\.tflint\.(hcl|json)$")).values()
+            if kind == "terraform" and path.parent != source
+        }
+        if own and (source / ".tflint.hcl").exists():
+            nested = official_lint(kind, root, "own", folder, tools, shared=False)
+            seconds[0] += nested["seconds"]
+            if nested["reason"]:
+                total["official tool stops"] += 1
+                differences.append(["official tool stops", place, nested["reason"]])
+                continue
+
+            def has_own(row):
+                return (row[0][1:] if row[0].startswith("?") else os.path.dirname(row[0])) in own
+
+            official["rows"] = [row for row in official["rows"] if not has_own(row)]
+            official["rows"] += [row for row in nested["rows"] if has_own(row)]
         silent = {row[0][1:].removeprefix(".") for row in official["rows"] if row[0].startswith("?")}
         uncompiled = any(row[3] == "COMPILE" for row in official["rows"])
         total["folders the official tool stops in"] += len(silent)
         wanted = [
-            [(root / row[0]).relative_to(source).as_posix(), *row[1:]]
+            [os.path.relpath(root / row[0], source).replace(os.sep, "/"), *row[1:]]
             for row in official["rows"]
-            if not row[0].startswith("?") and nearest(root / row[0], roots) == root
+            if not row[0].startswith("?") and nearest(pathlib.Path(os.path.normpath(root / row[0])), roots) == root
         ]
 
         def keys(rows):

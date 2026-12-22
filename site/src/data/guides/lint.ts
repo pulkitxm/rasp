@@ -270,7 +270,7 @@ const guide: CommandGuide = {
             ],
             [
               "`[lint.terraform]`",
-              "`config` names a tflint config. The default is `.tflint.hcl` in the project root. `skip_plugins = true` accepts that the rules of plugins such as `aws` do not run, and rasp then never starts tflint.",
+              "`config` names a tflint config. Without it each folder uses its own `.tflint.hcl` or `.tflint.json`, or else the one in the project root. `skip_plugins = true` accepts that the rules of plugins such as `aws` do not run, and rasp then never starts tflint.",
             ],
             [
               "`[lint.protobuf]`",

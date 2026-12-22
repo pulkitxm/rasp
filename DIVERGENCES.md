@@ -1230,7 +1230,7 @@ resource "x" "y" {
 }
 ```
 
-rasp prints the source as it is. `crates/rasp-infra/PARITY.md` lists every case with its count.
+rasp prints the source as it is. `crates/rasp-infra/PARITY.md` lists every case.
 
 ## Protocol Buffers: comments that `buf format` deletes stay
 
@@ -1263,6 +1263,18 @@ option (x) = {
   bar: 1
 };
 ```
+
+## Terraform: a folder without a tflint configuration uses the one of the project
+
+`tflint --recursive` uses the `.tflint.hcl` of the project folder only for that folder, and `--config` replaces the files in all other folders. With rasp a folder uses its own `.tflint.hcl` or `.tflint.json`, and without one the file of the project folder. `config` under `[lint.terraform]` replaces all of them.
+
+## Terraform: a circle of modules is always an error
+
+tflint follows local modules that call each other until `count` or `for_each` ends the circle. `terraform init` fails on them, so rasp reports the call that closes the circle.
+
+## Protocol Buffers: a broken module does not hide the others
+
+`buf lint` stops at the first module that does not compile and prints only its errors. rasp prints them and lints the other modules of the workspace.
 
 ## Markdown: a hard line break beside a template tag stays
 
