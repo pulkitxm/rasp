@@ -192,6 +192,8 @@ fn run_tool_with(
     _ = command
         .args(args)
         .env("CHECKPOINT_DISABLE", "1")
+        .env_remove("TF_CLI_ARGS")
+        .env_remove("TF_CLI_ARGS_fmt")
         .envs(settings.iter().copied());
     if let Some(dir) = cwd.filter(|dir| !dir.as_os_str().is_empty()) {
         _ = command.current_dir(dir);

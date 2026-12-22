@@ -114,7 +114,7 @@ fn format_together(files: &[(&Path, &str)]) -> Result<HashMap<usize, String>> {
             &["format", "--write", "."].map(str::to_owned),
             None,
             Some(dir.path()),
-            crate::child::Limits::per_file(left.len()),
+            crate::child::Limits::per_batch(left.len()),
         )?;
         if output.status.success() {
             return left

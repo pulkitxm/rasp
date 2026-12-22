@@ -141,3 +141,32 @@ fn an_error_without_a_file_makes_terraform_check_each_file_alone() {
         "a = 1\n"
     );
 }
+
+#[test]
+fn arguments_for_terraform_in_the_environment_do_not_hide_changes() {
+    if std::env::var_os("RASP_PARITY_TERRAFORM").is_none() {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "RASP_PARITY_TERRAFORM must point at the official terraform binary in CI"
+        );
+        return;
+    }
+    let project = tempfile::tempdir().unwrap();
+    for (variable, name) in [("TF_CLI_ARGS", "a"), ("TF_CLI_ARGS_fmt", "b")] {
+        for number in 0..3 {
+            let file = project.path().join(format!("{name}{number}.tf"));
+            std::fs::write(file, "a =   1\n").unwrap();
+        }
+        let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+            .args(["fmt", "--no-cache"])
+            .current_dir(project.path())
+            .env(variable, "-write=false")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        for number in 0..3 {
+            let file = project.path().join(format!("{name}{number}.tf"));
+            assert_eq!(std::fs::read_to_string(file).unwrap(), "a = 1\n");
+        }
+    }
+}
