@@ -8,6 +8,7 @@ Project Agency (DARPA). See LICENSE-pmd.
 mod bestpractices;
 mod codestyle;
 mod comments;
+mod conditionals;
 pub mod dataflow;
 mod design;
 mod documentation;
@@ -15,17 +16,16 @@ mod errorprone;
 mod expressions;
 mod literal;
 mod multithreading;
-mod names;
-mod overriding;
 mod paths;
 mod performance;
 mod printing;
 mod report;
-pub mod resolved;
+mod singletons;
 mod suppress;
 mod testing;
 mod tree;
 pub mod types;
+mod typing;
 mod utility;
 
 use super::File;
@@ -48,6 +48,7 @@ const GROUPS: &[&[Rule]] = &[
     bestpractices::RULES,
     codestyle::RULES,
     design::RULES,
+    dataflow::RULES,
     documentation::RULES,
     errorprone::RULES,
     multithreading::RULES,

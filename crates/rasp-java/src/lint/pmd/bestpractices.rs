@@ -4,6 +4,7 @@ mod declarations;
 mod fields;
 mod invocations;
 mod results;
+mod switches;
 
 use super::Rule;
 
@@ -18,4 +19,5 @@ pub(super) const RULES: &[Rule] = &[
     fields::mutable_types,
     invocations::invocations,
     results::unchecked_navigation,
+    switches::not_exhaustive,
 ];

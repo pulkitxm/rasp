@@ -7,9 +7,7 @@ use super::model::{
     next,
 };
 use super::scope::Meaning;
-use super::source::{
-    class_node, enclosing_class, field_flags, flags_of, is_interface, reflect, variable_node,
-};
+use super::source::{class_node, field_flags, flags_of, is_interface, reflect, variable_node};
 use crate::ast::{Class, ClassKind, Data, Flags, Id, Method, WildcardKind};
 use crate::lint::File;
 
@@ -632,18 +630,20 @@ impl<'s> Engine<'_, 's> {
             return Ty::ERROR;
         };
         if variable.enum_constant {
-            let owner =
-                enclosing_class(self.file, node).and_then(|class| self.class_of_node(class));
+            let owner = self.enclosing(node);
             return owner.map_or(Ty::ERROR, |owner| self.declaration(owner));
         }
         if self.is_inferred(node) {
             if !self.unsettled.insert(node) {
-                return self.inferred_param(node).unwrap_or(Ty::ERROR);
+                let Some(ty) = self.inferred_param(node) else {
+                    return Ty::ERROR;
+                };
+                self.node_types.insert(node, ty);
+                return ty;
             }
             let ty = self.inferred_type(node);
             self.unsettled.remove(&node);
-            self.node_types.insert(node, ty);
-            return ty;
+            return *self.node_types.entry(node).or_insert(ty);
         }
         let ty = match variable.ty {
             Some(ty) => self.type_of_node(ty),

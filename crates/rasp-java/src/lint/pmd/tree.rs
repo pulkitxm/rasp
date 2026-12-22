@@ -91,6 +91,16 @@ pub fn location(file: &File<'_>, id: Id) -> Span {
     }
 }
 
+pub fn is_whole(file: &File<'_>, statement: Id) -> bool {
+    match file.parent(statement).map(|owner| file.data(owner)) {
+        Some(Data::For { init, update, .. }) => {
+            !init.contains(&statement) && !update.contains(&statement)
+        }
+        Some(Data::Case { body, .. }) => *body != Some(statement),
+        _ => true,
+    }
+}
+
 pub fn class<'f, 's>(file: &'f File<'s>, id: Id) -> Option<&'f Class<'s>> {
     match file.data(id) {
         Data::Class(class) => Some(class),
@@ -330,6 +340,12 @@ pub fn name_span(file: &File<'_>, id: Id) -> Span {
         _ => None,
     };
     name.map_or_else(|| span(file, id), |token| (token.start, token.end))
+}
+
+pub fn declared_span(file: &File<'_>, id: Id) -> Span {
+    let (start, end) = name_span(file, id);
+    let ty = variable(file, id).and_then(|variable| variable.ty);
+    (start, ty.map_or(end, |ty| file.ast[ty].end).max(end))
 }
 
 fn class_name(file: &File<'_>, id: Id, class: &Class<'_>) -> Option<Token> {

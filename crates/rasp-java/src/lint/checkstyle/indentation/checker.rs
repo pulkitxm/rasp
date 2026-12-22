@@ -234,6 +234,11 @@ impl<'a, 's> Checker<'a, 's> {
             .is_some_and(|head| head.at == at)
     }
 
+    pub fn is_tabbed(&self, at: u32) -> bool {
+        u32::try_from(self.file.line_start(self.file.line_index(at)))
+            .is_ok_and(|start| self.file.text(start, at).contains('\t'))
+    }
+
     pub fn report(&mut self, at: u32, expected: &str) {
         let actual = self.line_column(at);
         let message = format!("Indent by {expected} columns instead of {actual}");

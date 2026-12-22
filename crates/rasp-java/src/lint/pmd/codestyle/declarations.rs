@@ -1,7 +1,7 @@
 use crate::ast::{Class, ClassKind, Data, Flags, Id};
-use crate::lint::pmd::names::Names;
 use crate::lint::pmd::report::{Kind, Span, report};
 use crate::lint::pmd::tree::{self, Role, Visibility};
+use crate::lint::pmd::typing::is_annotated;
 use crate::lint::pmd::{File, Violation, comments};
 
 const ANNOTATION: Kind = ("UnnecessaryAnnotationValueElement", 3);
@@ -67,7 +67,6 @@ pub fn unnecessary_annotation_value(file: &File<'_>, found: &mut Vec<Violation>)
 }
 
 pub fn unnecessary_constructor(file: &File<'_>, found: &mut Vec<Violation>) {
-    let injected = Names::new(file, &INJECTED);
     for (id, class) in tree::classes(file) {
         let is_enum = class.kind == ClassKind::Enum && !class.name.is_empty();
         if !is_enum && !tree::is_regular_class(class) {
@@ -89,7 +88,7 @@ pub fn unnecessary_constructor(file: &File<'_>, found: &mut Vec<Violation>) {
         if method.params.is_empty()
             && method.throws.is_empty()
             && has_default_visibility
-            && !injected.annotates(file, constructor)
+            && !is_annotated(file, constructor, &INJECTED)
             && method.body.is_some_and(|body| calls_only_super(file, body))
             && !comments::has_javadoc(file, file.ast[constructor].start)
         {
@@ -180,7 +179,6 @@ const STATIC: (Flags, &str) = (Flags::STATIC, "static");
 const LAST: (Flags, &str) = (Flags::FINAL, "final");
 
 pub fn unnecessary_modifier(file: &File<'_>, found: &mut Vec<Violation>) {
-    let varargs = Names::new(file, &["java.lang.SafeVarargs"]);
     for (id, node) in file.nodes() {
         let Some(modifiers) = tree::modifiers(file, id) else {
             continue;
@@ -223,7 +221,9 @@ pub fn unnecessary_modifier(file: &File<'_>, found: &mut Vec<Violation>) {
             Data::Method(method) => {
                 let checked = checked("method", method.name.to_owned());
                 checked.report_in_interface(found, owner_class, &[PUBLIC, ABSTRACT]);
-                if !declared.contains(Flags::FINAL) || varargs.annotates(file, id) {
+                if !declared.contains(Flags::FINAL)
+                    || is_annotated(file, id, &["java.lang.SafeVarargs"])
+                {
                     continue;
                 }
                 let why = if declared.contains(Flags::PRIVATE) {

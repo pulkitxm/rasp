@@ -848,7 +848,10 @@ impl<'f, 's> Engine<'f, 's> {
 
     pub fn searched_type(&mut self, mirror: u32) -> Ty {
         match self.reference_parts(mirror) {
-            Some((expr, ..)) => self.typed(expr, 0),
+            Some((expr, ..)) => match self.named_type(expr) {
+                Some(ty) => ty,
+                None => self.typed(expr, 0),
+            },
             None => Ty::UNKNOWN,
         }
     }

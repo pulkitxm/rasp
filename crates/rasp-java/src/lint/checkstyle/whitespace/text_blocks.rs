@@ -171,7 +171,6 @@ pub(super) fn check(sheet: &Sheet<'_, '_>, found: &mut Vec<Finding>) {
         let shallow = file
             .text(content, quotes)
             .split('\n')
-            .skip(1)
             .filter(|line| !line.trim().is_empty())
             .any(|line| width(line) - width(line.trim_start()) < open);
         if shallow {
