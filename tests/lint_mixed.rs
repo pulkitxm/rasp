@@ -99,14 +99,17 @@ fn a_missing_java_runtime_skips_jvm_engines_with_one_warning() {
         .env("JAVA_HOME", &home)
         .env("RASP_CHECKSTYLE", &jar)
         .env("RASP_PMD", &jar)
-        .env("RASP_KTLINT", &jar)
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stdout.contains("F401"), "ruff still ran: {stdout}{stderr}");
     assert!(!stderr.contains("Unable to locate"), "{stderr}");
-    assert!(!stdout.contains("Checked 2 files"), "{stdout}");
+    assert!(
+        stdout.contains("ktlint/standard/filename"),
+        "Kotlin needs no Java: {stdout}{stderr}"
+    );
+    assert!(!stdout.contains("Checked 3 files"), "{stdout}");
     assert_eq!(
         stderr.matches("is not installed").count(),
         1,
@@ -114,7 +117,7 @@ fn a_missing_java_runtime_skips_jvm_engines_with_one_warning() {
     );
     assert!(
         stderr.contains(
-            "warning: Java is not installed, so Java and Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA"
+            "warning: Java is not installed, so Java files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA"
         ),
         "{stderr}"
     );

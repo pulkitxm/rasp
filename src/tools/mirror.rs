@@ -7,7 +7,7 @@ const ARGS_BYTES: usize = if cfg!(windows) { 24_000 } else { 512_000 };
 
 pub(crate) struct Mirror {
     dir: tempfile::TempDir,
-    pub(crate) common: PathBuf,
+    common: PathBuf,
     pub(crate) targets: Vec<PathBuf>,
     pub(crate) relative: Vec<String>,
 }
@@ -40,16 +40,8 @@ impl Mirror {
         })
     }
 
-    pub(crate) fn root(&self) -> &Path {
-        self.dir.path()
-    }
-
     pub(crate) fn cwd(&self) -> PathBuf {
         self.dir.path().join(&self.common)
-    }
-
-    pub(crate) fn copy(&self, file: &Path) -> Result<()> {
-        write(&self.dir.path().join(mirrored(file)), &std::fs::read(file)?)
     }
 
     pub(crate) fn batches(&self) -> Vec<Range<usize>> {

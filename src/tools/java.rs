@@ -242,11 +242,11 @@ fn run_java(
     dir: &Path,
     limits: crate::child::Limits,
 ) -> Result<Output> {
-    let java = super::kotlin::java()
+    let java = super::jvm::java()
         .context("Java linting and the google-java-format jar need Java; install a JDK or set JAVA_HOME or RASP_JAVA")?;
     let mut command = Command::new(java);
     _ = command
-        .args(super::kotlin::JVM_LOGS_TO_STDERR)
+        .args(super::jvm::JVM_LOGS_TO_STDERR)
         .args(args)
         .current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
@@ -311,7 +311,7 @@ fn format_on_jvm_runtime(options: &JavaFormat) -> bool {
 pub(crate) fn format_identity(key: &mut Key, options: &JavaFormat) -> Option<()> {
     if format_on_jvm_runtime(options) {
         key.tool(&GOOGLE_JAVA_FORMAT_JAR)?;
-        key.binary(super::kotlin::java()?)?;
+        key.binary(super::jvm::java()?)?;
         key.env(&["JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"]);
         Some(())
     } else {
@@ -542,7 +542,7 @@ pub(crate) fn settings(root: &Path, options: &JavaLint) -> Settings {
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result<Vec<Found>> {
     let settings = settings(root, options);
-    if super::kotlin::java().is_none() {
+    if super::jvm::java().is_none() {
         return Ok(Vec::new());
     }
     let chunks: Vec<Vec<String>> = files

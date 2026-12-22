@@ -8,12 +8,11 @@ use twox_hash::XxHash3_128;
 
 use super::managed::Tool;
 use super::tool_key::Key;
-use super::{Found, Linter, actions, docker, kotlin, links, shell};
+use super::{Found, Linter, actions, docker, links, shell};
 use crate::cache::{Lookup, Pending, ResultCache};
 
 struct Policy {
     tools: Vec<&'static Tool>,
-    java: bool,
     configs: &'static [&'static str],
     home_configs: &'static [&'static str],
     env_prefixes: &'static [&'static str],
@@ -24,7 +23,6 @@ fn policy(linter: Linter) -> Option<Policy> {
     match linter {
         Linter::Shellcheck => Some(Policy {
             tools: vec![&shell::SHELLCHECK],
-            java: false,
             configs: &[".shellcheckrc", "shellcheckrc"],
             home_configs: &[".shellcheckrc", ".config/shellcheckrc"],
             env_prefixes: &["SHELLCHECK_"],
@@ -32,7 +30,6 @@ fn policy(linter: Linter) -> Option<Policy> {
         }),
         Linter::Hadolint => Some(Policy {
             tools: vec![&docker::HADOLINT],
-            java: false,
             configs: &[".hadolint.yaml", ".hadolint.yml"],
             home_configs: &[
                 ".config/hadolint.yaml",
@@ -46,16 +43,14 @@ fn policy(linter: Linter) -> Option<Policy> {
             whole_run: false,
         }),
         Linter::Ktlint => Some(Policy {
-            tools: vec![&kotlin::KTLINT],
-            java: true,
+            tools: Vec::new(),
             configs: &[".editorconfig"],
             home_configs: &[],
-            env_prefixes: &["KTLINT_"],
+            env_prefixes: &[],
             whole_run: false,
         }),
         Linter::Actionlint => Some(Policy {
             tools: vec![&actions::ACTIONLINT, &shell::SHELLCHECK],
-            java: false,
             configs: &[".shellcheckrc", "shellcheckrc"],
             home_configs: &[".shellcheckrc", ".config/shellcheckrc"],
             env_prefixes: &["SHELLCHECK_", "ACTIONLINT_"],
@@ -63,7 +58,6 @@ fn policy(linter: Linter) -> Option<Policy> {
         }),
         Linter::Lychee => Some(Policy {
             tools: vec![&links::LYCHEE],
-            java: false,
             configs: &["lychee.toml", ".lycheeignore"],
             home_configs: &[],
             env_prefixes: &["LYCHEE_"],
@@ -252,9 +246,6 @@ fn namespace(
     let mut key = Key::new(settings.to_owned());
     for tool in &policy.tools {
         key.tool(tool)?;
-    }
-    if policy.java {
-        key.binary(kotlin::java()?)?;
     }
     key.ancestors(files, policy.configs)?;
     key.home(policy.home_configs);

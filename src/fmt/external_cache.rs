@@ -113,17 +113,7 @@ fn namespace(
             key.file(root.join("composer.json"));
             key.env(&["MAGO_"]);
         }
-        Formatter::Ktlint => {
-            key.tool(&tools::kotlin::KTLINT)?;
-            key.binary(tools::kotlin::java()?)?;
-            key.ancestors(files, &[".editorconfig"])?;
-            key.env(&[
-                "KTLINT_",
-                "JAVA_TOOL_OPTIONS",
-                "JDK_JAVA_OPTIONS",
-                "_JAVA_OPTIONS",
-            ]);
-        }
+        Formatter::Ktlint => key.ancestors(files, &[".editorconfig"])?,
         Formatter::GoogleJavaFormat => tools::java::format_identity(&mut key, &config.java)?,
         Formatter::Dart => {
             tools::dart::format_identity(&mut key)?;

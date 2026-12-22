@@ -4,6 +4,7 @@ pub(crate) mod dart;
 mod docker;
 pub(crate) mod golang;
 pub(crate) mod java;
+pub(crate) mod jvm;
 pub(crate) mod kotlin;
 mod links;
 mod lint_cache;
@@ -197,7 +198,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     if dart::is_dart(name) && dart::available() {
         return Some(Formatter::Dart);
     }
-    if kotlin::is_kotlin(name) && kotlin::available() {
+    if kotlin::is_kotlin(name) {
         return Some(Formatter::Ktlint);
     }
     if swift::is_swift(name) && swift::can_format() {
@@ -230,7 +231,7 @@ pub(crate) fn format(
     }
 }
 
-pub(crate) const BATCHED: [Formatter; 2] = [Formatter::Ktlint, Formatter::GoogleJavaFormat];
+pub(crate) const BATCHED: [Formatter; 1] = [Formatter::GoogleJavaFormat];
 
 pub(crate) fn format_all(
     formatter: Formatter,
@@ -238,7 +239,6 @@ pub(crate) fn format_all(
     config: &FmtConfig,
 ) -> Result<Vec<Result<String>>> {
     match formatter {
-        Formatter::Ktlint => kotlin::format_all(files),
         Formatter::GoogleJavaFormat => java::format_all(files, &config.java),
         _ => Ok(files
             .iter()
@@ -527,7 +527,7 @@ fn run_linter(
         Linter::Actionlint => actions::lint(root, files),
         Linter::Govet => golang::lint(root, files, options.online),
         Linter::Swiftlint => swift::lint(root, files),
-        Linter::Ktlint => kotlin::lint(root, files),
+        Linter::Ktlint => return Ok(kotlin::lint(root, files)),
         Linter::Dart => dart::lint(root, files),
         Linter::Clippy => rust::lint(root, files, options.online),
         Linter::Buf => proto::lint(root, files),
@@ -556,7 +556,7 @@ struct Requirement {
 const JAVA: Requirement = Requirement {
     name: "Java",
     install: "install a JDK or set JAVA_HOME or RASP_JAVA",
-    available: kotlin::available,
+    available: jvm::available,
 };
 
 const DART: Requirement = Requirement {
@@ -585,7 +585,6 @@ const CARGO: Requirement = Requirement {
 
 const fn requirement(linter: Linter) -> Option<(&'static Requirement, &'static str)> {
     match linter {
-        Linter::Ktlint => Some((&JAVA, "Kotlin")),
         Linter::Java => Some((&JAVA, "Java")),
         Linter::Dart => Some((&DART, "Dart")),
         Linter::Rubocop => Some((&RUBOCOP, "Ruby")),
@@ -640,7 +639,16 @@ pub(crate) fn lint(
             .collect();
         outcome.files_fixed += sql::fix(root, &queries)?;
     }
+    let mut refused = Vec::new();
     if fix {
+        let sources: Vec<PathBuf> = files
+            .iter()
+            .filter(|file| linter(file) == Some(Linter::Ktlint))
+            .cloned()
+            .collect();
+        let (fixed, failed) = kotlin::fix(root, &sources)?;
+        outcome.files_fixed += fixed;
+        refused = failed;
         let crates: Vec<PathBuf> = files
             .iter()
             .filter(|file| linter(file) == Some(Linter::Clippy))
@@ -649,9 +657,8 @@ pub(crate) fn lint(
         if !crates.is_empty() {
             outcome.files_fixed += rust::fix(root, &crates, options.online)?;
         }
-        let fixers: [(Linter, Fixer); 5] = [
+        let fixers: [(Linter, Fixer); 4] = [
             (Linter::Swiftlint, swift::fix),
-            (Linter::Ktlint, kotlin::fix),
             (Linter::Dart, dart::fix),
             (Linter::Mago, php::fix),
             (Linter::Rubocop, ruby::fix),
@@ -739,6 +746,7 @@ pub(crate) fn lint(
         .collect();
     let mut warnings = missing_runtimes(files);
     warnings.extend(jobs_warning);
+    warnings.extend(refused);
     Ok((outcome, failures, warnings))
 }
 
@@ -764,10 +772,6 @@ const ECOSYSTEMS: &[Ecosystem] = &[
     Ecosystem {
         name: "swift",
         tools: &[&swift::SWIFTLINT],
-    },
-    Ecosystem {
-        name: "kotlin",
-        tools: &[&kotlin::KTLINT],
     },
     Ecosystem {
         name: "terraform",
@@ -824,7 +828,7 @@ fn ecosystem(path: &Path) -> Option<&'static str> {
 const TOOLCHAINS: &[(&str, &str)] = &[
     ("go", "go vet and go mod tidy from your Go toolchain"),
     ("swift", "swift-format from your Swift toolchain"),
-    ("kotlin", "your Java to run ktlint"),
+    ("kotlin", "the ktlint rules, compiled into rasp"),
     ("dart", "dart format and dart analyze from your Dart SDK"),
     ("rust", "rustfmt and cargo clippy from your Rust toolchain"),
     ("ruby", "your RuboCop"),
