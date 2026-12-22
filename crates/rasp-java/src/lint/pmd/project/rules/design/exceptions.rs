@@ -205,7 +205,8 @@ pub fn raw_types_thrown(_: &mut Options<'_>) -> Check {
             if tree::lookup(&throws, id).is_some()
                 && RAW_TYPES.iter().any(|name| is_exactly(file, *ty, name))
             {
-                let message = "Avoid throwing raw exception type {0}.";
+                let name = tree::simple_name(file, *ty).unwrap_or_default();
+                let message = format!("Avoid throwing raw exception type {name}.");
                 report(file, found, RAW, tree::span(file, *ty), message);
             }
         }
@@ -217,7 +218,10 @@ pub fn unchecked_in_signature(_: &mut Options<'_>) -> Check {
         for (_, method) in tree::methods(file) {
             for ty in &method.throws {
                 if file.types().is_a(*ty, "java.lang.RuntimeException") {
-                    let message = "A method or constructor should not explicitly declare unchecked exception {0} in its 'throws' clause";
+                    let name = tree::simple_name(file, *ty).unwrap_or_default();
+                    let message = format!(
+                        "A method or constructor should not explicitly declare unchecked exception {name} in its 'throws' clause"
+                    );
                     report(file, found, UNCHECKED, tree::span(file, *ty), message);
                 }
             }

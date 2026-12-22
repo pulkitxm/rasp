@@ -2,13 +2,13 @@ use super::File;
 use super::tree::{self, Role};
 use super::typing::{Enums, is_exhaustive_enum, is_on_this, truth};
 use crate::ast::{BinaryOp, Data, Flags, Id};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use table::{Definition, Table};
 
 mod rules;
 mod table;
 
-pub(super) use rules::RULES;
+pub(super) use rules::{RULES, is_private, singular_fields};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Certainty {
@@ -30,6 +30,14 @@ pub struct Dataflow {
     falls: BTreeMap<Id, Certainty>,
     entries: Vec<Entry>,
     used: Vec<bool>,
+    ends: Vec<End>,
+    replacing: BTreeSet<(Id, u32)>,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+struct End {
+    is_replaced: bool,
+    is_kept: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -128,6 +136,18 @@ impl Dataflow {
         })
     }
 
+    #[must_use]
+    pub fn is_set_once(&self, file: &File<'_>, field: Id) -> bool {
+        let is_default = |entry: &Entry| is_default(file, *entry) && entry.variable == field;
+        let mut entries = self.entries.iter().zip(&self.ends);
+        let mut replacing = self.replacing.range((field, 0)..=(field, u32::MAX));
+        !entries.any(|(entry, end)| is_default(entry) && end.is_kept)
+            && replacing.all(|(_, entry)| {
+                let end = self.ends.get(*entry as usize);
+                end.is_some_and(|end| !end.is_replaced)
+            })
+    }
+
     pub fn unused<'d>(&'d self, file: &'d File<'_>) -> impl Iterator<Item = Entry> + 'd {
         let used = self.used.iter().copied().chain(std::iter::repeat(false));
         let is_default = move |entry: &Entry| {
@@ -145,6 +165,12 @@ const fn is_field(role: Role) -> bool {
         role,
         Role::Field | Role::EnumConstant | Role::RecordComponent
     )
+}
+
+fn is_default(file: &File<'_>, entry: Entry) -> bool {
+    let init = tree::variable(file, entry.variable).and_then(|variable| variable.init);
+    let value = init.map_or(entry.variable, |init| tree::strip(file, init));
+    value == entry.value && is_field(tree::role(file, entry.variable))
 }
 
 fn is_same(left: Certainty, right: Certainty) -> Certainty {
@@ -249,12 +275,31 @@ impl<'f, 's> Pass<'f, 's> {
                 value,
             });
             self.result.used.push(false);
+            self.result.ends.push(End::default());
         }
         let definition = Definition {
             values: [entry].into(),
             ..Definition::default()
         };
-        self.define(at, key, definition)
+        let previous = self.define(at, key, definition);
+        if let Some(previous) = previous.as_ref().filter(|_| !key.1) {
+            self.replace(&previous.values, entry);
+        }
+        previous
+    }
+
+    fn replace(&mut self, values: &[u32], by: u32) {
+        for value in values {
+            let at = *value as usize;
+            if let Some(end) = self.result.ends.get_mut(at) {
+                end.is_replaced = true;
+            }
+            if let Some(entry) = self.result.entries.get(at)
+                && is_default(self.file, *entry)
+            {
+                self.result.replacing.insert((entry.variable, by));
+            }
+        }
     }
 
     fn mark_used(&mut self, values: &[u32]) {
@@ -303,6 +348,11 @@ impl<'f, 's> Pass<'f, 's> {
                 }
             } else {
                 self.define(at, key, initial());
+                for value in values.iter() {
+                    if let Some(end) = self.result.ends.get_mut(*value as usize) {
+                        end.is_kept = true;
+                    }
+                }
             }
             self.mark_used(&values);
         }
@@ -723,6 +773,7 @@ impl<'f, 's> Pass<'f, 's> {
                 .get(*end)
                 .is_some_and(|span| !span.table.is_empty())
         });
+        ends.reverse();
         while ends.len() > 1 {
             let pairs = ends.chunks(2);
             ends = pairs

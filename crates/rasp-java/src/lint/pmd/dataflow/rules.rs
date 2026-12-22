@@ -4,6 +4,8 @@ use super::super::typing::{is_annotated, is_collection};
 use super::super::{Rule, Violation, comments};
 use super::{Certainty, Dataflow, File, is_field};
 use crate::ast::{Data, Flags, Id, LiteralKind};
+use crate::lint::checkstyle::project::Options;
+use crate::lint::pmd::project::Check;
 
 const FALL_THROUGH: Kind = ("ImplicitSwitchFallThrough", 3);
 const NULL_COLLECTION: Kind = ("ReturnEmptyCollectionRatherThanNull", 1);
@@ -31,7 +33,7 @@ fn reports(file: &File<'_>, found: &mut Vec<Violation>) {
     let flow = Dataflow::new(file);
     fall_through(file, &flow, found);
     null_collection(file, &flow, found);
-    singular_field(file, &flow, found);
+    singular_field(file, &flow, IGNORED, found);
 }
 
 fn fall_through(file: &File<'_>, flow: &Dataflow, found: &mut Vec<Violation>) {
@@ -195,14 +197,25 @@ fn yielded(file: &File<'_>, switch: Id, cases: &[Id], values: &mut Vec<Id>) {
     }
 }
 
-fn singular_field(file: &File<'_>, flow: &Dataflow, found: &mut Vec<Violation>) {
+pub fn singular_fields(options: &mut Options<'_>) -> Check {
+    let ignored = options.names(
+        "ignoredAnnotations",
+        "lombok.Setter,lombok.Getter,java.lang.Deprecated,lombok.experimental.Delegate,javafx.fxml.FXML",
+    );
+    Box::new(move |file, found| {
+        let ignored: Vec<&str> = ignored.iter().map(String::as_str).collect();
+        singular_field(file, &Dataflow::new(file), &ignored, found);
+    })
+}
+
+fn singular_field(file: &File<'_>, flow: &Dataflow, ignored: &[&str], found: &mut Vec<Violation>) {
     let mut fields = Vec::new();
     for (id, variable) in tree::variables(file) {
         let is_candidate = tree::role(file, id) == Role::Field
             && !variable.enum_constant
             && !tree::effective(file, id).contains(Flags::FINAL)
             && is_private(file, id)
-            && !is_annotated(file, id, IGNORED)
+            && !is_annotated(file, id, ignored)
             && !tree::enclosing_class(file, id)
                 .is_some_and(|owner| is_annotated(file, owner, GENERATING));
         if is_candidate {
@@ -230,7 +243,7 @@ fn singular_field(file: &File<'_>, flow: &Dataflow, found: &mut Vec<Violation>) 
     }
 }
 
-fn is_private(file: &File<'_>, field: Id) -> bool {
+pub fn is_private(file: &File<'_>, field: Id) -> bool {
     let is_hidden = |id: Id| tree::visibility(file, id) <= Visibility::Private;
     is_hidden(field)
         || file

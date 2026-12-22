@@ -92,7 +92,7 @@ pub fn strings(_: &mut Options<'_>) -> Check {
 }
 
 pub fn imports(options: &mut Options<'_>) -> Check {
-    let limit = super::positive(options, "reportLevel", 30);
+    let limit = super::positive(options, "minimum", 30);
     Box::new(move |file, found| {
         let Data::CompilationUnit { imports, .. } = file.data(file.root) else {
             return;
@@ -113,7 +113,7 @@ pub fn imports(options: &mut Options<'_>) -> Check {
 }
 
 pub fn parameters(options: &mut Options<'_>) -> Check {
-    let limit = super::positive(options, "reportLevel", 10);
+    let limit = super::positive(options, "minimum", 10);
     Box::new(move |file, found| {
         for (id, method) in tree::methods(file) {
             let is_private =
@@ -152,7 +152,7 @@ fn parameter_list(file: &File<'_>, id: Id) -> Option<Span> {
 }
 
 pub fn public_members(options: &mut Options<'_>) -> Check {
-    let limit = super::positive(options, "reportLevel", 45);
+    let limit = super::positive(options, "minimum", 45);
     Box::new(move |file, found| {
         for (id, class) in tree::classes(file) {
             let runs = tree::runs(file, &class.members);

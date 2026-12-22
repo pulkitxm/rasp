@@ -95,7 +95,7 @@ pub fn compared_to_boolean(_: &mut Options<'_>) -> Check {
 }
 
 pub fn switch_density(options: &mut Options<'_>) -> Check {
-    let limit = super::positive(options, "reportLevel", 10);
+    let limit = super::positive(options, "minimum", 10);
     Box::new(move |file, found| {
         for (id, node) in file.nodes() {
             let (Data::Switch { cases, .. } | Data::SwitchExpression { cases, .. }) = &node.data

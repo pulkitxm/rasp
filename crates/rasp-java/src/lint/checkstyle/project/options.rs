@@ -75,6 +75,15 @@ impl<'m> Options<'m> {
             .collect()
     }
 
+    pub fn names(&mut self, name: &'static str, default: &'static str) -> Vec<String> {
+        let text = self.text(name, default);
+        let has_blank = || text.split(',').any(|word| word.trim().is_empty());
+        if text.contains('\\') || !text.trim().is_empty() && has_blank() {
+            self.refuse(name);
+        }
+        self.words(name, default)
+    }
+
     pub fn pattern(&mut self, name: &'static str, default: &'static str) -> Pattern {
         let text = self.text(name, default);
         self.compile(name, text)
