@@ -83,6 +83,37 @@ fn show(case: &Path, row: &Row) -> String {
     )
 }
 
+fn shape(row: &Row) -> Option<(&str, Range, &str)> {
+    let (_, rest) = row.3.split_once("\" is an example value but ")?;
+    Some((&row.0, row.1, rest))
+}
+
+fn hide_addresses(want: &mut [Row], found: &mut [Row]) {
+    let hidden: BTreeSet<(String, [usize; 4], String)> = want
+        .iter()
+        .filter(|row| row.3.starts_with("\"&{{} [] [] 0x"))
+        .filter_map(shape)
+        .map(|(path, range, rest)| (path.to_owned(), places(range), rest.to_owned()))
+        .collect();
+    for row in want.iter_mut().chain(found) {
+        let Some((path, range, rest)) = shape(row) else {
+            continue;
+        };
+        if hidden.contains(&(path.to_owned(), places(range), rest.to_owned())) {
+            row.3 = format!("\"*\" is an example value but {rest}");
+        }
+    }
+}
+
+fn places(range: Range) -> [usize; 4] {
+    [
+        range.start_line,
+        range.start_column,
+        range.end_line,
+        range.end_column,
+    ]
+}
+
 impl Totals {
     fn differ(&mut self, key: String, text: String) {
         let (count, samples) = self.differences.entry(key).or_default();
@@ -110,7 +141,7 @@ impl Totals {
             self.failure(case, &want);
             return Ok(());
         }
-        let want = expected(case)?;
+        let mut want = expected(case)?;
         self.cases += 1;
         let start = Instant::now();
         let report = lint(&Disk::new(case), ".");
@@ -125,7 +156,8 @@ impl Totals {
         };
         self.files += report.files;
         self.notices += report.notices.len();
-        let found: Vec<Row> = report.findings.into_iter().map(row).collect();
+        let mut found: Vec<Row> = report.findings.into_iter().map(row).collect();
+        hide_addresses(&mut want, &mut found);
         if found == want {
             self.same += 1;
             self.findings += want.len();
@@ -148,10 +180,14 @@ impl Totals {
 }
 
 fn same_failure(found: &str, want: &str, case: &Path) -> bool {
+    let found = found.trim();
     let case = case.display().to_string();
+    let want = want.rsplit("Failure: ").next().unwrap_or(want);
     let want = want.replace(case.trim_start_matches('/'), ".");
     let yaml = |text: &str| text.split_once(": yaml: ").map(|(file, _)| file.to_owned());
-    found == want || (yaml(found).is_some() && yaml(found) == yaml(&want))
+    let is_nothing_left =
+        found.starts_with("no lint rules are left") && want.ends_with("resultRules was empty");
+    found == want || is_nothing_left || (yaml(found).is_some() && yaml(found) == yaml(&want))
 }
 
 fn cases(root: &Path, output: &mut Vec<PathBuf>) -> Result<(), Box<dyn Error>> {

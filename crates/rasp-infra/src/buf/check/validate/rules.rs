@@ -45,6 +45,10 @@ impl<'m> Rules<'m> {
         self.slots.keys().copied()
     }
 
+    pub(super) fn kind_number(&self) -> Option<i32> {
+        self.numbers().find(|number| *number <= 22 || *number == 28)
+    }
+
     pub(super) fn items(&self, number: i32) -> &'m [Item] {
         self.slots.get(&number).copied().unwrap_or_default()
     }
@@ -52,10 +56,6 @@ impl<'m> Rules<'m> {
     pub(super) fn named(&self, name: &str) -> Option<(i32, &'m Item)> {
         let number = names::number(self.kind, name)?;
         Some((number, self.items(number).first()?))
-    }
-
-    pub(super) fn has(&self, name: &str) -> bool {
-        self.named(name).is_some()
     }
 
     pub(super) fn flag(&self, name: &str) -> bool {

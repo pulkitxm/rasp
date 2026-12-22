@@ -1,0 +1,143 @@
+number	1	const		this != getField(rules, 'const') ? 'must equal %s'.format([getField(rules, 'const')]) : ''
+number	2	lt		!has(rules.gte) && !has(rules.gt) && this >= rules.lt? 'must be less than %s'.format([rules.lt]) : ''
+number	3	lte		!has(rules.gte) && !has(rules.gt) && this > rules.lte? 'must be less than or equal to %s'.format([rules.lte]) : ''
+number	4	gt		!has(rules.lt) && !has(rules.lte) && this <= rules.gt? 'must be greater than %s'.format([rules.gt]) : ''
+number	4	gt_lt		has(rules.lt) && rules.lt >= rules.gt && (this >= rules.lt || this <= rules.gt)? 'must be greater than %s and less than %s'.format([rules.gt, rules.lt]) : ''
+number	4	gt_lt_exclusive		has(rules.lt) && rules.lt < rules.gt && (rules.lt <= this && this <= rules.gt)? 'must be greater than %s or less than %s'.format([rules.gt, rules.lt]) : ''
+number	4	gt_lte		has(rules.lte) && rules.lte >= rules.gt && (this > rules.lte || this <= rules.gt)? 'must be greater than %s and less than or equal to %s'.format([rules.gt, rules.lte]) : ''
+number	4	gt_lte_exclusive		has(rules.lte) && rules.lte < rules.gt && (rules.lte < this && this <= rules.gt)? 'must be greater than %s or less than or equal to %s'.format([rules.gt, rules.lte]) : ''
+number	5	gte		!has(rules.lt) && !has(rules.lte) && this < rules.gte? 'must be greater than or equal to %s'.format([rules.gte]) : ''
+number	5	gte_lt		has(rules.lt) && rules.lt >= rules.gte && (this >= rules.lt || this < rules.gte)? 'must be greater than or equal to %s and less than %s'.format([rules.gte, rules.lt]) : ''
+number	5	gte_lt_exclusive		has(rules.lt) && rules.lt < rules.gte && (rules.lt <= this && this < rules.gte)? 'must be greater than or equal to %s or less than %s'.format([rules.gte, rules.lt]) : ''
+number	5	gte_lte		has(rules.lte) && rules.lte >= rules.gte && (this > rules.lte || this < rules.gte)? 'must be greater than or equal to %s and less than or equal to %s'.format([rules.gte, rules.lte]) : ''
+number	5	gte_lte_exclusive		has(rules.lte) && rules.lte < rules.gte && (rules.lte < this && this < rules.gte)? 'must be greater than or equal to %s or less than or equal to %s'.format([rules.gte, rules.lte]) : ''
+number	6	in		!(this in getField(rules, 'in')) ? 'must be in list %s'.format([getField(rules, 'in')]) : ''
+number	7	not_in		this in rules.not_in ? 'must not be in list %s'.format([rules.not_in]) : ''
+float	1	const		this != getField(rules, 'const') ? 'must equal %s'.format([getField(rules, 'const')]) : ''
+float	2	lt		!has(rules.gte) && !has(rules.gt) && (this.isNan() || this >= rules.lt)? 'must be less than %s'.format([rules.lt]) : ''
+float	3	lte		!has(rules.gte) && !has(rules.gt) && (this.isNan() || this > rules.lte)? 'must be less than or equal to %s'.format([rules.lte]) : ''
+float	4	gt		!has(rules.lt) && !has(rules.lte) && (this.isNan() || this <= rules.gt)? 'must be greater than %s'.format([rules.gt]) : ''
+float	4	gt_lt		has(rules.lt) && rules.lt >= rules.gt && (this.isNan() || this >= rules.lt || this <= rules.gt)? 'must be greater than %s and less than %s'.format([rules.gt, rules.lt]) : ''
+float	4	gt_lt_exclusive		has(rules.lt) && rules.lt < rules.gt && (this.isNan() || (rules.lt <= this && this <= rules.gt))? 'must be greater than %s or less than %s'.format([rules.gt, rules.lt]) : ''
+float	4	gt_lte		has(rules.lte) && rules.lte >= rules.gt && (this.isNan() || this > rules.lte || this <= rules.gt)? 'must be greater than %s and less than or equal to %s'.format([rules.gt, rules.lte]) : ''
+float	4	gt_lte_exclusive		has(rules.lte) && rules.lte < rules.gt && (this.isNan() || (rules.lte < this && this <= rules.gt))? 'must be greater than %s or less than or equal to %s'.format([rules.gt, rules.lte]) : ''
+float	5	gte		!has(rules.lt) && !has(rules.lte) && (this.isNan() || this < rules.gte)? 'must be greater than or equal to %s'.format([rules.gte]) : ''
+float	5	gte_lt		has(rules.lt) && rules.lt >= rules.gte && (this.isNan() || this >= rules.lt || this < rules.gte)? 'must be greater than or equal to %s and less than %s'.format([rules.gte, rules.lt]) : ''
+float	5	gte_lt_exclusive		has(rules.lt) && rules.lt < rules.gte && (this.isNan() || (rules.lt <= this && this < rules.gte))? 'must be greater than or equal to %s or less than %s'.format([rules.gte, rules.lt]) : ''
+float	5	gte_lte		has(rules.lte) && rules.lte >= rules.gte && (this.isNan() || this > rules.lte || this < rules.gte)? 'must be greater than or equal to %s and less than or equal to %s'.format([rules.gte, rules.lte]) : ''
+float	5	gte_lte_exclusive		has(rules.lte) && rules.lte < rules.gte && (this.isNan() || (rules.lte < this && this < rules.gte))? 'must be greater than or equal to %s or less than or equal to %s'.format([rules.gte, rules.lte]) : ''
+float	6	in		!(this in getField(rules, 'in')) ? 'must be in list %s'.format([getField(rules, 'in')]) : ''
+float	7	not_in		this in rules.not_in ? 'must not be in list %s'.format([rules.not_in]) : ''
+float	8	finite		rules.finite ? (this.isNan() || this.isInf() ? 'must be finite' : '') : ''
+bool	1	const		this != getField(rules, 'const') ? 'must equal %s'.format([getField(rules, 'const')]) : ''
+string	1	const		this != getField(rules, 'const') ? 'must equal `%s`'.format([getField(rules, 'const')]) : ''
+string	19	len		uint(this.size()) != rules.len ? 'must be %s characters'.format([rules.len]) : ''
+string	2	min_len		uint(this.size()) < rules.min_len ? 'must be at least %s characters'.format([rules.min_len]) : ''
+string	3	max_len		uint(this.size()) > rules.max_len ? 'must be at most %s characters'.format([rules.max_len]) : ''
+string	20	len_bytes		uint(bytes(this).size()) != rules.len_bytes ? 'must be %s bytes'.format([rules.len_bytes]) : ''
+string	4	min_bytes		uint(bytes(this).size()) < rules.min_bytes ? 'must be at least %s bytes'.format([rules.min_bytes]) : ''
+string	5	max_bytes		uint(bytes(this).size()) > rules.max_bytes ? 'must be at most %s bytes'.format([rules.max_bytes]) : ''
+string	6	pattern		!this.matches(rules.pattern) ? 'does not match regex pattern `%s`'.format([rules.pattern]) : ''
+string	7	prefix		!this.startsWith(rules.prefix) ? 'does not have prefix `%s`'.format([rules.prefix]) : ''
+string	8	suffix		!this.endsWith(rules.suffix) ? 'does not have suffix `%s`'.format([rules.suffix]) : ''
+string	9	contains		!this.contains(rules.contains) ? 'does not contain substring `%s`'.format([rules.contains]) : ''
+string	23	not_contains		this.contains(rules.not_contains) ? 'contains substring `%s`'.format([rules.not_contains]) : ''
+string	10	in		!(this in getField(rules, 'in')) ? 'must be in list %s'.format([getField(rules, 'in')]) : ''
+string	11	not_in		this in rules.not_in ? 'must not be in list %s'.format([rules.not_in]) : ''
+string	12	email	must be a valid email address	!rules.email || this == '' || this.isEmail()
+string	12	email_empty	value is empty, which is not a valid email address	!rules.email || this != ''
+string	13	hostname	must be a valid hostname	!rules.hostname || this == '' || this.isHostname()
+string	13	hostname_empty	value is empty, which is not a valid hostname	!rules.hostname || this != ''
+string	14	ip	must be a valid IP address	!rules.ip || this == '' || this.isIp()
+string	14	ip_empty	value is empty, which is not a valid IP address	!rules.ip || this != ''
+string	15	ipv4	must be a valid IPv4 address	!rules.ipv4 || this == '' || this.isIp(4)
+string	15	ipv4_empty	value is empty, which is not a valid IPv4 address	!rules.ipv4 || this != ''
+string	16	ipv6	must be a valid IPv6 address	!rules.ipv6 || this == '' || this.isIp(6)
+string	16	ipv6_empty	value is empty, which is not a valid IPv6 address	!rules.ipv6 || this != ''
+string	17	uri	must be a valid URI	!rules.uri || this == '' || this.isUri()
+string	17	uri_empty	value is empty, which is not a valid URI	!rules.uri || this != ''
+string	18	uri_ref	must be a valid URI Reference	!rules.uri_ref || this.isUriRef()
+string	21	address	must be a valid hostname, or ip address	!rules.address || this == '' || this.isHostname() || this.isIp()
+string	21	address_empty	value is empty, which is not a valid hostname, or ip address	!rules.address || this != ''
+string	22	uuid	must be a valid UUID	!rules.uuid || this == '' || this.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
+string	22	uuid_empty	value is empty, which is not a valid UUID	!rules.uuid || this != ''
+string	33	tuuid	must be a valid trimmed UUID	!rules.tuuid || this == '' || this.matches('^[0-9a-fA-F]{32}$')
+string	33	tuuid_empty	value is empty, which is not a valid trimmed UUID	!rules.tuuid || this != ''
+string	26	ip_with_prefixlen	must be a valid IP prefix	!rules.ip_with_prefixlen || this == '' || this.isIpPrefix()
+string	26	ip_with_prefixlen_empty	value is empty, which is not a valid IP prefix	!rules.ip_with_prefixlen || this != ''
+string	27	ipv4_with_prefixlen	must be a valid IPv4 address with prefix length	!rules.ipv4_with_prefixlen || this == '' || this.isIpPrefix(4)
+string	27	ipv4_with_prefixlen_empty	value is empty, which is not a valid IPv4 address with prefix length	!rules.ipv4_with_prefixlen || this != ''
+string	28	ipv6_with_prefixlen	must be a valid IPv6 address with prefix length	!rules.ipv6_with_prefixlen || this == '' || this.isIpPrefix(6)
+string	28	ipv6_with_prefixlen_empty	value is empty, which is not a valid IPv6 address with prefix length	!rules.ipv6_with_prefixlen || this != ''
+string	29	ip_prefix	must be a valid IP prefix	!rules.ip_prefix || this == '' || this.isIpPrefix(true)
+string	29	ip_prefix_empty	value is empty, which is not a valid IP prefix	!rules.ip_prefix || this != ''
+string	30	ipv4_prefix	must be a valid IPv4 prefix	!rules.ipv4_prefix || this == '' || this.isIpPrefix(4, true)
+string	30	ipv4_prefix_empty	value is empty, which is not a valid IPv4 prefix	!rules.ipv4_prefix || this != ''
+string	31	ipv6_prefix	must be a valid IPv6 prefix	!rules.ipv6_prefix || this == '' || this.isIpPrefix(6, true)
+string	31	ipv6_prefix_empty	value is empty, which is not a valid IPv6 prefix	!rules.ipv6_prefix || this != ''
+string	32	host_and_port	must be a valid host (hostname or IP address) and port pair	!rules.host_and_port || this == '' || this.isHostAndPort(true)
+string	32	host_and_port_empty	value is empty, which is not a valid host and port pair	!rules.host_and_port || this != ''
+string	35	ulid	must be a valid ULID	!rules.ulid || this == '' || this.matches('^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$')
+string	35	ulid_empty	value is empty, which is not a valid ULID	!rules.ulid || this != ''
+string	37	protobuf_fqn	must be a valid fully-qualified Protobuf name	!rules.protobuf_fqn || this == '' || this.matches('^[A-Za-z_][A-Za-z_0-9]*(\\.[A-Za-z_][A-Za-z_0-9]*)*$')
+string	37	protobuf_fqn_empty	value is empty, which is not a valid fully-qualified Protobuf name	!rules.protobuf_fqn || this != ''
+string	38	protobuf_dot_fqn	must be a valid fully-qualified Protobuf name with a leading dot	!rules.protobuf_dot_fqn || this == '' || this.matches('^\\.[A-Za-z_][A-Za-z_0-9]*(\\.[A-Za-z_][A-Za-z_0-9]*)*$')
+string	38	protobuf_dot_fqn_empty	value is empty, which is not a valid fully-qualified Protobuf name with a leading dot	!rules.protobuf_dot_fqn || this != ''
+string	24	well_known_regex.header_name	must be a valid HTTP header name	rules.well_known_regex != 1 || this == '' || this.matches(!has(rules.strict) || rules.strict ?'^:?[0-9a-zA-Z!#$%&\'*+.\\-^_|~\x60]+$' :'^[^\u0000\u000A\u000D]+$')
+string	24	well_known_regex.header_name_empty	value is empty, which is not a valid HTTP header name	rules.well_known_regex != 1 || this != ''
+string	24	well_known_regex.header_value	must be a valid HTTP header value	rules.well_known_regex != 2 || this.matches(!has(rules.strict) || rules.strict ?'^[^\u0000-\u0008\u000A-\u001F\u007F]*$' :'^[^\u0000\u000A\u000D]*$')
+bytes	1	const		this != getField(rules, 'const') ? 'must be %x'.format([getField(rules, 'const')]) : ''
+bytes	13	len		uint(this.size()) != rules.len ? 'must be %s bytes'.format([rules.len]) : ''
+bytes	2	min_len		uint(this.size()) < rules.min_len ? 'must be at least %s bytes'.format([rules.min_len]) : ''
+bytes	3	max_len		uint(this.size()) > rules.max_len ? 'must be at most %s bytes'.format([rules.max_len]) : ''
+bytes	4	pattern		!string(this).matches(rules.pattern) ? 'must match regex pattern `%s`'.format([rules.pattern]) : ''
+bytes	5	prefix		!this.startsWith(rules.prefix) ? 'does not have prefix %x'.format([rules.prefix]) : ''
+bytes	6	suffix		!this.endsWith(rules.suffix) ? 'does not have suffix %x'.format([rules.suffix]) : ''
+bytes	7	contains		!this.contains(rules.contains) ? 'does not contain %x'.format([rules.contains]) : ''
+bytes	8	in		getField(rules, 'in').size() > 0 && !(this in getField(rules, 'in')) ? 'must be in list %s'.format([getField(rules, 'in')]) : ''
+bytes	9	not_in		this in rules.not_in ? 'must not be in list %s'.format([rules.not_in]) : ''
+bytes	10	ip	must be a valid IP address	!rules.ip || this.size() == 0 || this.size() == 4 || this.size() == 16
+bytes	10	ip_empty	value is empty, which is not a valid IP address	!rules.ip || this.size() != 0
+bytes	11	ipv4	must be a valid IPv4 address	!rules.ipv4 || this.size() == 0 || this.size() == 4
+bytes	11	ipv4_empty	value is empty, which is not a valid IPv4 address	!rules.ipv4 || this.size() != 0
+bytes	12	ipv6	must be a valid IPv6 address	!rules.ipv6 || this.size() == 0 || this.size() == 16
+bytes	12	ipv6_empty	value is empty, which is not a valid IPv6 address	!rules.ipv6 || this.size() != 0
+bytes	15	uuid	must be a valid UUID	!rules.uuid || this.size() == 0 || this.size() == 16
+bytes	15	uuid_empty	value is empty, which is not a valid UUID	!rules.uuid || this.size() != 0
+enum	1	const		this != getField(rules, 'const') ? 'must equal %s'.format([getField(rules, 'const')]) : ''
+enum	3	in		!(this in getField(rules, 'in')) ? 'must be in list %s'.format([getField(rules, 'in')]) : ''
+enum	4	not_in		this in rules.not_in ? 'must not be in list %s'.format([rules.not_in]) : ''
+duration	2	const		this != getField(rules, 'const') ? 'must equal %s'.format([getField(rules, 'const')]) : ''
+duration	3	lt		!has(rules.gte) && !has(rules.gt) && this >= rules.lt? 'must be less than %s'.format([rules.lt]) : ''
+duration	4	lte		!has(rules.gte) && !has(rules.gt) && this > rules.lte? 'must be less than or equal to %s'.format([rules.lte]) : ''
+duration	5	gt		!has(rules.lt) && !has(rules.lte) && this <= rules.gt? 'must be greater than %s'.format([rules.gt]) : ''
+duration	5	gt_lt		has(rules.lt) && rules.lt >= rules.gt && (this >= rules.lt || this <= rules.gt)? 'must be greater than %s and less than %s'.format([rules.gt, rules.lt]) : ''
+duration	5	gt_lt_exclusive		has(rules.lt) && rules.lt < rules.gt && (rules.lt <= this && this <= rules.gt)? 'must be greater than %s or less than %s'.format([rules.gt, rules.lt]) : ''
+duration	5	gt_lte		has(rules.lte) && rules.lte >= rules.gt && (this > rules.lte || this <= rules.gt)? 'must be greater than %s and less than or equal to %s'.format([rules.gt, rules.lte]) : ''
+duration	5	gt_lte_exclusive		has(rules.lte) && rules.lte < rules.gt && (rules.lte < this && this <= rules.gt)? 'must be greater than %s or less than or equal to %s'.format([rules.gt, rules.lte]) : ''
+duration	6	gte		!has(rules.lt) && !has(rules.lte) && this < rules.gte? 'must be greater than or equal to %s'.format([rules.gte]) : ''
+duration	6	gte_lt		has(rules.lt) && rules.lt >= rules.gte && (this >= rules.lt || this < rules.gte)? 'must be greater than or equal to %s and less than %s'.format([rules.gte, rules.lt]) : ''
+duration	6	gte_lt_exclusive		has(rules.lt) && rules.lt < rules.gte && (rules.lt <= this && this < rules.gte)? 'must be greater than or equal to %s or less than %s'.format([rules.gte, rules.lt]) : ''
+duration	6	gte_lte		has(rules.lte) && rules.lte >= rules.gte && (this > rules.lte || this < rules.gte)? 'must be greater than or equal to %s and less than or equal to %s'.format([rules.gte, rules.lte]) : ''
+duration	6	gte_lte_exclusive		has(rules.lte) && rules.lte < rules.gte && (rules.lte < this && this < rules.gte)? 'must be greater than or equal to %s or less than or equal to %s'.format([rules.gte, rules.lte]) : ''
+duration	7	in		!(this in getField(rules, 'in')) ? 'must be in list %s'.format([getField(rules, 'in')]) : ''
+duration	8	not_in		this in rules.not_in ? 'must not be in list %s'.format([rules.not_in]) : ''
+field_mask	1	const		this.paths != getField(rules, 'const').paths ? 'must equal paths %s'.format([getField(rules, 'const').paths]) : ''
+field_mask	2	in		!this.paths.all(p, p in getField(rules, 'in') || getField(rules, 'in').exists(f, p.startsWith(f+'.'))) ? 'must only contain paths in %s'.format([getField(rules, 'in')]) : ''
+field_mask	3	not_in		!this.paths.all(p, !(p in getField(rules, 'not_in') || getField(rules, 'not_in').exists(f, p.startsWith(f+'.')))) ? 'must not contain any paths in %s'.format([getField(rules, 'not_in')]) : ''
+timestamp	2	const		this != getField(rules, 'const') ? 'must equal %s'.format([getField(rules, 'const')]) : ''
+timestamp	3	lt		!has(rules.gte) && !has(rules.gt) && this >= rules.lt? 'must be less than %s'.format([rules.lt]) : ''
+timestamp	4	lte		!has(rules.gte) && !has(rules.gt) && this > rules.lte? 'must be less than or equal to %s'.format([rules.lte]) : ''
+timestamp	7	lt_now		(rules.lt_now && this > now) ? 'must be less than now' : ''
+timestamp	5	gt		!has(rules.lt) && !has(rules.lte) && this <= rules.gt? 'must be greater than %s'.format([rules.gt]) : ''
+timestamp	5	gt_lt		has(rules.lt) && rules.lt >= rules.gt && (this >= rules.lt || this <= rules.gt)? 'must be greater than %s and less than %s'.format([rules.gt, rules.lt]) : ''
+timestamp	5	gt_lt_exclusive		has(rules.lt) && rules.lt < rules.gt && (rules.lt <= this && this <= rules.gt)? 'must be greater than %s or less than %s'.format([rules.gt, rules.lt]) : ''
+timestamp	5	gt_lte		has(rules.lte) && rules.lte >= rules.gt && (this > rules.lte || this <= rules.gt)? 'must be greater than %s and less than or equal to %s'.format([rules.gt, rules.lte]) : ''
+timestamp	5	gt_lte_exclusive		has(rules.lte) && rules.lte < rules.gt && (rules.lte < this && this <= rules.gt)? 'must be greater than %s or less than or equal to %s'.format([rules.gt, rules.lte]) : ''
+timestamp	6	gte		!has(rules.lt) && !has(rules.lte) && this < rules.gte? 'must be greater than or equal to %s'.format([rules.gte]) : ''
+timestamp	6	gte_lt		has(rules.lt) && rules.lt >= rules.gte && (this >= rules.lt || this < rules.gte)? 'must be greater than or equal to %s and less than %s'.format([rules.gte, rules.lt]) : ''
+timestamp	6	gte_lt_exclusive		has(rules.lt) && rules.lt < rules.gte && (rules.lt <= this && this < rules.gte)? 'must be greater than or equal to %s or less than %s'.format([rules.gte, rules.lt]) : ''
+timestamp	6	gte_lte		has(rules.lte) && rules.lte >= rules.gte && (this > rules.lte || this < rules.gte)? 'must be greater than or equal to %s and less than or equal to %s'.format([rules.gte, rules.lte]) : ''
+timestamp	6	gte_lte_exclusive		has(rules.lte) && rules.lte < rules.gte && (rules.lte < this && this < rules.gte)? 'must be greater than or equal to %s or less than or equal to %s'.format([rules.gte, rules.lte]) : ''
+timestamp	8	gt_now		(rules.gt_now && this < now) ? 'must be greater than now' : ''
+timestamp	9	within		this < now-rules.within || this > now+rules.within ? 'must be within %s of now'.format([rules.within]) : ''

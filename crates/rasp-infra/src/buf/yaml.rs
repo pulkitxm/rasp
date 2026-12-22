@@ -21,6 +21,17 @@ fn scalar(value: &Value) -> Option<String> {
     }
 }
 
+fn is_unset(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::Bool(value) => !value,
+        Value::String(text) => text.is_empty(),
+        Value::Sequence(items) => items.is_empty(),
+        Value::Mapping(entries) => entries.is_empty(),
+        Value::Number(_) | Value::Tagged(_) => false,
+    }
+}
+
 impl<'v> Table<'v> {
     pub(super) fn new(name: &'v str, value: &'v Value) -> Result<Self, String> {
         let entries = match value {
@@ -36,14 +47,15 @@ impl<'v> Table<'v> {
             let key = scalar(key).unwrap_or_default();
             if !known.contains(&key.as_str()) {
                 let name = self.name;
-                return Err(format!("{name}: field {key} not found"));
+                return Err(format!("yaml: {name}: field {key} not found"));
             }
         }
         Ok(self)
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.entries.is_none_or(Mapping::is_empty)
+        self.entries
+            .is_none_or(|entries| entries.values().all(is_unset))
     }
 
     pub(super) fn get(&self, key: &str) -> &'v Value {

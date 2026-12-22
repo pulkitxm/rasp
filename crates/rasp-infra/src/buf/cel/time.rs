@@ -86,6 +86,10 @@ pub(super) fn duration(text: &str) -> Option<i64> {
     }
 }
 
+pub(in super::super) fn again(nanos: i64) -> Option<i64> {
+    duration(&super::format::duration(nanos))
+}
+
 pub(super) fn days(year: i64, month: i64, day: i64) -> i64 {
     let year = if month <= 2 { year - 1 } else { year };
     let era = year.div_euclid(400);
@@ -167,4 +171,66 @@ pub(super) fn timestamp(text: &str) -> Option<(i64, i64)> {
     let seconds = days(year, month, day) * DAY + clock;
     let inside = (MIN_SECONDS..=MAX_SECONDS).contains(&seconds);
     inside.then_some((seconds, nanos.parse().ok()?))
+}
+
+fn civil(days: i64) -> (i64, i64, i64) {
+    let shifted = days + 719_468;
+    let era = shifted.div_euclid(146_097);
+    let of_days = shifted.rem_euclid(146_097);
+    let of_era = (of_days - of_days.div_euclid(1_460) + of_days.div_euclid(36_524)
+        - of_days.div_euclid(146_096))
+    .div_euclid(365);
+    let of_year = of_days - (365 * of_era + of_era.div_euclid(4) - of_era.div_euclid(100));
+    let shifted = (5 * of_year + 2).div_euclid(153);
+    let day = of_year - (153 * shifted + 2).div_euclid(5) + 1;
+    let month = if shifted < 10 {
+        shifted + 3
+    } else {
+        shifted - 9
+    };
+    (of_era + era * 400 + i64::from(month <= 2), month, day)
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Civil {
+    pub(super) year: i64,
+    pub(super) month: i64,
+    pub(super) day: i64,
+    pub(super) of_year: i64,
+    pub(super) of_week: i64,
+    pub(super) hour: i64,
+    pub(super) minute: i64,
+    pub(super) second: i64,
+}
+
+impl Civil {
+    pub(super) fn new(seconds: i64) -> Self {
+        let (days, clock) = (seconds.div_euclid(DAY), seconds.rem_euclid(DAY));
+        let (year, month, day) = civil(days);
+        Self {
+            year,
+            month,
+            day,
+            of_year: days - self::days(year, 1, 1),
+            of_week: (days + 4).rem_euclid(7),
+            hour: clock.div_euclid(3_600),
+            minute: clock.div_euclid(60).rem_euclid(60),
+            second: clock.rem_euclid(60),
+        }
+    }
+}
+
+pub(super) fn show(seconds: i64, nanos: i64) -> String {
+    let Civil {
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        second,
+        ..
+    } = Civil::new(seconds);
+    let fraction = format!(".{nanos:09}");
+    let fraction = fraction.trim_end_matches('0').trim_end_matches('.');
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}{fraction}Z")
 }

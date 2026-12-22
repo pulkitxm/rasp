@@ -38,6 +38,7 @@ pub use files::{Disk, Entry, Files, Memory};
 pub use lines::Range;
 use link::{Linked, Program, Target};
 use load::{Loader, slots};
+use rules::known_rules;
 use unit::Unit;
 use workspace::Workspace;
 
@@ -159,18 +160,22 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
             .get(at)
             .map_or_default(|parsed| parsed.slot.external.clone())
     };
-    for target in &workspace.targets {
-        let local: Vec<usize> = workspace
-            .files
-            .iter()
-            .filter(|(_, found)| found.module == *target)
-            .filter_map(|(path, _)| known.get(path).copied())
-            .collect();
+    let locals: Vec<Vec<usize>> = workspace
+        .targets
+        .iter()
+        .map(|target| {
+            let own = workspace.files.iter();
+            own.filter(|(_, found)| found.module == *target)
+                .filter_map(|(path, _)| known.get(path).copied())
+                .collect()
+        })
+        .collect();
+    for (target, local) in workspace.targets.iter().zip(&locals) {
         if local.is_empty() {
             return Err(workspace.empty(*target));
         }
         checked += local.len();
-        let errors = compiler.errors(&local);
+        let errors = compiler.errors(local);
         if !errors.is_empty() {
             findings = errors
                 .into_iter()
@@ -183,17 +188,30 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
                 .collect();
             break;
         }
-        let lint = workspace
-            .modules
-            .get(*target)
-            .and_then(|placed| placed.module.lint.as_ref());
-        if let Some(lint) = lint {
+    }
+    let modules = || {
+        let targets = workspace.targets.iter();
+        targets.filter_map(|target| Some(&workspace.modules.get(*target)?.module))
+    };
+    if findings.is_empty() {
+        for (module, local) in modules().zip(locals) {
+            let Some(lint) = &module.lint else {
+                continue;
+            };
             let rules = lint.rules.as_ref().map_err(Clone::clone)?;
+            if !lint.lenient {
+                for other in modules() {
+                    known_rules(lint.version, &other.uses)?;
+                }
+            }
             let local: Vec<usize> = local
                 .into_iter()
                 .filter(|at| broken.get(*at) == Some(&false))
                 .collect();
             let outcome = Checker::new(&program, &links, &local, lint, rules).run(&evaluated);
+            if let Some(message) = outcome.failure {
+                return Err(format!("Failed with code unknown: {message}"));
+            }
             unchecked.extend(outcome.unchecked);
             for hit in outcome.hits {
                 findings.insert(Finding {
@@ -207,7 +225,7 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
     }
     notices.extend(unchecked.into_iter().map(|at| Notice {
         path: external(at),
-        message: "The CEL expressions and example values of the protovalidate rules in this file were not checked.".to_owned(),
+        message: "Some CEL expressions or example values of the protovalidate rules in this file were not checked.".to_owned(),
     }));
     let mut findings: Vec<Finding> = findings.into_iter().collect();
     findings.sort_by(|left, right| left.order().cmp(&right.order()));

@@ -7,14 +7,17 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 use std::cell::OnceCell;
 
 mod descriptors;
+mod examples;
 mod expressions;
 mod lengths;
 mod names;
 mod numbers;
 mod rules;
 mod spots;
+mod standard;
 mod subject;
 mod types;
+mod values;
 
 use super::{Analysis, Checker, Hit};
 use crate::buf::cel::Type;
@@ -27,6 +30,7 @@ use crate::buf::option::Place;
 use crate::buf::suppress::{has_mark, is_ignored};
 use crate::buf::unit::{MemberKind, Type as UnitType};
 
+use examples::{Goal, Spot, Stop};
 use expressions::{Cel, Expressions};
 use lengths::{bytes, constant, ordered, strings};
 use names::{FIELD, MESSAGE, ONEOF, PREDEFINED};
@@ -55,6 +59,31 @@ fn extension<'m>(program: &Program<'_>, options: &'m Message, number: i32) -> Op
             && number_of(program, slot.member) == Some(number);
         match slot.items.first() {
             Some(Item::Message(message)) if found => Some(message),
+            _ => None,
+        }
+    })
+}
+
+fn lists(rules: &Rules<'_>, program: &Program<'_>, name: &str) -> bool {
+    let mut oneofs = rules.items(4).iter();
+    oneofs.any(|item| {
+        let Item::Message(oneof) = item else {
+            return false;
+        };
+        let named = |item: &Item| matches!(item, Item::Text(text) if text == name.as_bytes());
+        Rules::new(program, oneof, ONEOF).items(1).iter().any(named)
+    })
+}
+
+fn walk<'m>(program: &Program<'_>, message: &'m Message, path: &[i32]) -> Option<&'m Message> {
+    path.iter().try_fold(message, |message, number| {
+        let mut slots = message.slots.iter();
+        let slot = slots.find(|slot| {
+            slot.member.kind != SymbolKind::Extension
+                && number_of(program, slot.member) == Some(*number)
+        })?;
+        match slot.items.first() {
+            Some(Item::Message(inner)) => Some(inner),
             _ => None,
         }
     })
@@ -202,10 +231,7 @@ impl Validator<'_, '_> {
             };
             self.expressions(rules.items(number), &goal);
         }
-        let Some(own) = rules
-            .numbers()
-            .find(|number| *number <= 22 || *number == 28)
-        else {
+        let Some(own) = rules.kind_number() else {
             return;
         };
         let kind = names::inner(FIELD, own);
@@ -239,9 +265,6 @@ impl Validator<'_, '_> {
             subject.add(&mut self.report, &[own], &rest);
             return;
         }
-        if rules.has("example") && rules.count() > 1 {
-            self.report.unchecked = true;
-        }
         let bounds = Bounds {
             program: self.program,
             subject,
@@ -270,6 +293,88 @@ impl Validator<'_, '_> {
                     _ => {}
                 }
             }
+        }
+    }
+
+    fn examples(
+        &mut self,
+        subject: Subject<'_>,
+        slot: &Slot<'_>,
+        message: &Message,
+        context: (Option<Symbol>, bool),
+    ) {
+        let program = self.program;
+        let rules = Rules::new(program, message, FIELD);
+        let (parent, in_oneof) = context;
+        let places: &[(&[i32], Spot)] = match rules.kind_number() {
+            Some(REPEATED_RULES) if slot.shape == Shape::List => &[(&[18, 4], Spot::Item)],
+            Some(MAP_RULES) if slot.shape == Shape::Map => {
+                &[(&[19, 4], Spot::Key), (&[19, 5], Spot::Value)]
+            }
+            Some(own) if slot.shape == Shape::Single && slot.accepts(own) => &[(&[], Spot::Whole)],
+            _ => return,
+        };
+        for (path, spot) in places {
+            let Some(inner) = walk(program, message, path) else {
+                continue;
+            };
+            let field = Rules::new(program, inner, FIELD);
+            let Some(own) = field.kind_number() else {
+                continue;
+            };
+            let sides = slot.entry();
+            let inside = match (spot, &sides) {
+                (Spot::Key, Some((key, _))) => key,
+                (Spot::Value, Some((_, value))) => value,
+                _ => slot,
+            };
+            let kind = names::inner(FIELD, own);
+            let (Some(typed), Some(number)) = (
+                walk(program, inner, &[own]).filter(|_| inside.accepts(own)),
+                names::number(kind, "example"),
+            ) else {
+                continue;
+            };
+            let others = |slot: &&crate::buf::eval::Slot| {
+                slot.member.kind == SymbolKind::Extension
+                    || number_of(program, slot.member) != Some(number)
+            };
+            let values = Rules::new(program, typed, kind).items(number);
+            let has_rules =
+                !field.items(23).is_empty() || typed.slots.iter().any(|slot| others(&slot));
+            if values.is_empty() || !has_rules || slot.extension {
+                continue;
+            }
+            let goal = Goal {
+                slot,
+                rules: message,
+                spot: *spot,
+                kind,
+                typed,
+                values,
+                in_oneof,
+                fresh: parent.is_some_and(|parent| self.cel.build(parent)),
+            };
+            let mut route = path.to_vec();
+            route.extend([own, number]);
+            self.missed(subject, &route, &goal);
+        }
+    }
+
+    fn missed(&mut self, subject: Subject<'_>, route: &[i32], goal: &Goal<'_>) {
+        match self.cel.examples(goal) {
+            Ok(misses) => {
+                for miss in misses {
+                    let mut route = route.to_vec();
+                    route.push(i32::try_from(miss.index).unwrap_or(i32::MAX));
+                    let mishap = Mishap::new(subject.spot(&route), miss.message);
+                    self.report.mishaps.push(mishap);
+                }
+            }
+            Err(Stop::Silent) => {}
+            Err(Stop::Unsure) => self.report.unchecked = true,
+            Err(Stop::Garbled) => self.report.garbled = true,
+            Err(Stop::Fault(message)) => self.report.failure = Some(message),
         }
     }
 
@@ -355,18 +460,32 @@ impl Validator<'_, '_> {
 }
 
 impl<'p, 'a> Checker<'p, 'a> {
-    pub(super) fn validate(&mut self, file: &Analysis<'p, 'a>, evaluated: &Evaluated) {
+    pub(super) fn validate(&mut self, file: &Analysis<'p, 'a>, evaluated: &'p [Option<Evaluated>]) {
         if !self.on(RULE) {
             return;
         }
+        let Some(Some(own)) = evaluated.get(file.at) else {
+            return;
+        };
         let mut cel = Cel {
             engine: self.engine.take(),
             program: self.program,
             links: self.links,
             file: file.at,
+            evaluated,
+            built: std::mem::take(&mut self.built),
             found: OnceCell::new(),
         };
-        for (place, options) in &evaluated.values {
+        let mut values: Vec<_> = own.values.iter().collect();
+        values.sort_by_key(|(place, _)| match place {
+            Place::Member(at) => {
+                let parent = file.unit.members.get(*at).and_then(|member| member.parent);
+                (1, parent.unwrap_or(usize::MAX), *at)
+            }
+            Place::Type(at) => (0, *at, 0),
+            _ => (2, 0, 0),
+        });
+        for (place, options) in values {
             let (route, tag) = match place {
                 Place::Type(at) => (file.locations.types.get(*at), 7),
                 Place::Member(at) => (file.locations.members.get(*at), 8),
@@ -384,17 +503,23 @@ impl<'p, 'a> Checker<'p, 'a> {
                 report: Report {
                     mishaps: Vec::new(),
                     unchecked: false,
+                    failure: None,
+                    garbled: false,
                 },
             };
             if let Place::Type(at) = place {
                 self.validate_type(&mut validator, file, *at, options, &spots);
             } else if let Place::Member(at) = place {
-                self.validate_member(&mut validator, file, *at, options, &spots);
+                self.validate_member(&mut validator, file, *at, own, &spots);
             }
             let mut start = route.clone();
             start.push(tag);
             let report = validator.report;
             cel = validator.cel;
+            if let Some(message) = report.failure {
+                self.failure.get_or_insert(message);
+            }
+            self.garbled |= report.garbled;
             if report.unchecked {
                 self.unchecked.insert(file.at);
             }
@@ -403,6 +528,7 @@ impl<'p, 'a> Checker<'p, 'a> {
             }
         }
         self.engine = cel.engine;
+        self.built = cel.built;
     }
 
     fn add_mishap(&mut self, file: &Analysis<'p, 'a>, start: &[i32], mishap: Mishap) {
@@ -454,9 +580,12 @@ impl<'p, 'a> Checker<'p, 'a> {
         validator: &mut Validator<'_, 'a>,
         file: &Analysis<'p, 'a>,
         at: usize,
-        options: &Message,
+        own: &Evaluated,
         spots: &Spots,
     ) {
+        let Some(options) = own.values.get(&Place::Member(at)) else {
+            return;
+        };
         let Some(member) = file.unit.members.get(at) else {
             return;
         };
@@ -517,5 +646,23 @@ impl<'p, 'a> Checker<'p, 'a> {
         };
         let rules = Rules::new(self.program, message, FIELD);
         validator.field(subject, &slot, &rules, true);
+        let in_oneof = member.parent.is_some_and(|parent| {
+            let options = own.values.get(&Place::Type(parent));
+            options
+                .and_then(|options| extension(self.program, options, FIELD_OPTION))
+                .is_some_and(|message| {
+                    lists(
+                        &Rules::new(self.program, message, MESSAGE),
+                        self.program,
+                        &member.name,
+                    )
+                })
+        });
+        let parent = member.parent.map(|at| Symbol {
+            kind: SymbolKind::Message,
+            unit: file.at,
+            at,
+        });
+        validator.examples(subject, &slot, message, (parent, in_oneof));
     }
 }
