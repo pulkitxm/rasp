@@ -3,6 +3,7 @@ mod comma;
 mod comment_spacing;
 mod ids;
 mod line_length;
+mod opening_brace;
 mod switch_case_alignment;
 mod trailing_comma;
 mod trailing_semicolon;
@@ -65,6 +66,7 @@ pub static RULES: &[Rule] = &[
     comma::RULE,
     comment_spacing::RULE,
     line_length::RULE,
+    opening_brace::RULE,
     switch_case_alignment::RULE,
     trailing_comma::RULE,
     trailing_semicolon::RULE,
