@@ -533,7 +533,8 @@ fn slash_separator(
     let slash = if curr_is_slash { i } else { i - 1 };
     let (before, after) = match (values.get(slash - 1), values.get(slash + 1)) {
         (Some(left), Some(right)) if !is_slash(left) && !is_slash(right) => {
-            if !gap(slash) && (is_font_slash(left, ctx, source) || ends_with(left, '.', source)) {
+            let is_dot_division = ctx.is_less && ends_with(left, '.', source);
+            if !gap(slash) && (is_font_slash(left, ctx, source) || is_dot_division) {
                 (false, false)
             } else {
                 operator_gaps(left, "/", right, gap(slash), gap(slash + 1), source)
@@ -705,6 +706,7 @@ pub(super) struct ValueContext<'a> {
     pub sole_interpolation: bool,
     /// SCSS reads `$a +50%` as an addition, plain CSS as two values
     pub adds_percentages: bool,
+    pub is_less: bool,
     pub in_list: bool,
 }
 
@@ -1374,7 +1376,8 @@ pub(super) fn write_led_comma_group<'a>(
 ) {
     let source = f.context().source_text();
     let adds_percentages = matches!(f.options().variant, CssVariant::Scss);
-    let ctx = ValueContext { adds_percentages, ..ctx };
+    let is_less = matches!(f.options().variant, CssVariant::Less);
+    let ctx = ValueContext { adds_percentages, is_less, ..ctx };
     let upper_bound = values[values.len() - 1].span().end;
     // Grid values that break across source lines start on their own line
     // (Prettier's `didBreak` + `parts.unshift(hardline)`),
@@ -1908,7 +1911,7 @@ fn base_separator(
 
     if gap_empty
         && ends_with(prev, '-', source)
-        && !matches!(curr, ComponentValue::InterpolableStr(_))
+        && !matches!(curr, ComponentValue::InterpolableStr(_) | ComponentValue::LessVariable(_))
     {
         return Separator::Word;
     }
