@@ -48,10 +48,10 @@ fn moved_spaces<'a>(
 
 impl<'a> Cop<'a> for LineContinuationLeadingSpace {
     fn on_node(&mut self, node: Node<'a>, cx: &Cx<'a>) {
-        if !node.source().contains('\\') {
+        let (first, last) = (node.first_line(), node.last_line());
+        if first == last || !node.source().contains('\\') {
             return;
         }
-        let (first, last) = (node.first_line(), node.last_line());
         let lines: Vec<_> = cx
             .src
             .raw

@@ -6,13 +6,12 @@ use crate::source::Range;
 
 const LEADING_DOTS: [&str; 2] = ["tDOT", "tANDDOT"];
 
-#[derive(Clone, Copy, Debug)]
-pub struct Body<'a> {
-    pub name: &'static str,
-    pub style: &'a str,
-    pub node: Option<Node<'a>>,
-    pub first_line: usize,
-    pub last_line: usize,
+struct Body<'a> {
+    name: &'static str,
+    style: &'a str,
+    node: Option<Node<'a>>,
+    first_line: usize,
+    last_line: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
