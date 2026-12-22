@@ -309,6 +309,18 @@ a {
 
 rasp prints the source.
 
+## Markdown: a list item that holds only dashes stays a list item
+
+Prettier 3.10.3 writes every list with `-` as its marker. An item whose text is `--` then becomes `- --`, which is a horizontal rule, and the list is cut in two:
+
+```text
+* one
+* --
+* two
+```
+
+rasp uses `*` for such a list, so nothing changes in the example. A list with an item `**` gets `-`.
+
 ## Markdown: a tag line directly below a list item or a quote continues its text
 
 Prettier 3.10.3 reads a line that holds only a tag as an HTML block when it follows the text of a list item or a quote. CommonMark does not let such a line end a paragraph, so on GitHub, with Hugo and with markdown-it it is part of the text. Lines after it can leave the item, and Markdown below it is printed as raw HTML. rasp reads the line as text.
