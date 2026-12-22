@@ -66,13 +66,24 @@ impl Reader {
     ) -> Res<()> {
         let start = self.at;
         let offset = self.offset(start);
+        let mut notes = Vec::new();
         let known = self.commands_at.get(&offset).copied();
         let first = known.map_or_else(
             || {
                 self.attempt(|reader| {
-                    reader.within(start, |reader| {
+                    let before = reader.notes.len();
+                    let read = reader.within(start, |reader| {
                         reader.within(start, |reader| reader.arithmetic_body(skip))
-                    })
+                    });
+                    if read.is_err() {
+                        let tail = reader.notes.split_off(before.min(reader.notes.len()));
+                        let (reopened, rest) = tail
+                            .into_iter()
+                            .partition(|note| matches!(note.code, 1078 | 1079));
+                        notes = reopened;
+                        reader.notes.extend::<Vec<_>>(rest);
+                    }
+                    read
                 })
             },
             Err,
@@ -82,6 +93,7 @@ impl Reader {
         };
         _ = self.commands_at.insert(offset, fail);
         if self.attempt(commands).is_err() {
+            self.notes.extend(notes);
             return Err(fail);
         }
         self.open.push(offset);
@@ -276,7 +288,12 @@ impl Reader {
                 if !reader.operator_sign() {
                     return Ok(());
                 }
+                let after = reader.at;
                 reader.arithmetic_space()?;
+                let glued = reader.at == after;
+                if glued && matches!(reader.peek(), Some('|' | '&' | '<' | '>')) {
+                    return Err(reader.fail_at(reader.at + 1));
+                }
             }
         })
     }
@@ -341,6 +358,12 @@ impl Reader {
                 '\'' | '"' | '`' | '$' | '\\' => {
                     _ = self.part(c)?;
                 }
+                '{' if self.attempt(Self::brace_expansion).is_ok() => {}
+                '{' => {
+                    self.at += 1;
+                    _ = self.eat_while(is_literal);
+                    return Err(self.fail_at(self.at + 1));
+                }
                 _ if is_literal(c) => self.at += 1,
                 _ => break,
             }
@@ -348,11 +371,6 @@ impl Reader {
         if self.at == start {
             return Err(match self.peek() {
                 Some('<' | '>') => self.fail_at(start),
-                Some('{') => {
-                    self.at += 1;
-                    let inside = self.eat_while(is_literal);
-                    self.fail_at(start + 2 + inside)
-                }
                 _ => self.fail(),
             });
         }

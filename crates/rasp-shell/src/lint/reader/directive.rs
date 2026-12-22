@@ -49,6 +49,10 @@ impl Reader {
     pub(super) fn misplaced_directive(&mut self, nested: bool) -> Fail {
         let start = self.at;
         self.note_at(1126, start);
+        let glued = self.directive_body().and_then(|at| self.char_at(at));
+        if glued.is_some_and(|c| !is_space(c)) {
+            self.rest_of_line();
+        }
         let fail = |reader: &mut Self| {
             let read = reader.directive(&mut Marks::default(), false);
             read.err().unwrap_or_else(|| reader.fail())

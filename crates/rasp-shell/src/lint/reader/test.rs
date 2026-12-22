@@ -1,6 +1,6 @@
 use super::command::SWALLOWED;
 use super::word::{Word, ends_word};
-use super::{Reader, Res, is_name, is_name_start, is_space};
+use super::{Fail, Reader, Res, is_name, is_name_start, is_space};
 
 const COMMANDS: [&str; 168] = [
     "admin",
@@ -200,7 +200,8 @@ impl Reader {
             self.space_after_operand(double)?;
         }
         if self.peek() != Some(']') {
-            return Err(self.fail_at(self.at));
+            let ahead = usize::from(self.sees("\\)"));
+            return Err(self.fail_at(self.at + ahead));
         }
         let close = self.at;
         self.at += 1;
@@ -255,12 +256,16 @@ impl Reader {
         loop {
             self.negated(double)?;
             self.space_after_operand(double)?;
-            let joined = self.eat("&&") || self.eat("||") || self.joins();
+            let named = self.eat("-a") || self.eat("-o");
+            let joined = named || self.eat("&&") || self.eat("||");
             if !joined {
                 self.sum_in_test();
                 return Ok(());
             }
-            _ = self.test_space(double)?;
+            let after = self.at;
+            if !self.test_space(double)? && named {
+                self.note_at(1035, after);
+            }
         }
     }
 
@@ -332,7 +337,9 @@ impl Reader {
             .take_while(|c| !"$\"'`)}{*!?@+[".contains(**c));
         let tail = word.stop - plain.count();
         let closed = self.slice(tail, word.stop).iter().position(|c| *c == ']');
-        if let Some(length) = closed.filter(|_| self.char_at(tail - 1) == Some('[')) {
+        if let Some(length) =
+            closed.filter(|_| tail > word.start && self.char_at(tail - 1) == Some('['))
+        {
             return tail + length + 1;
         }
         let before = self.slice(word.start, tail).iter().rev();
@@ -387,12 +394,13 @@ impl Reader {
         }
         self.at += 1;
         _ = self.eat_while(|c| c.is_ascii_alphabetic());
-        if self.at > start + 2 && self.peek().is_some_and(|c| !ends_word(c) && c != '"') {
-            if self.peek() != Some(']') {
-                self.note_at(1035, self.at);
-                self.at = start;
-                return self.operand_word(double).map(|_| ());
-            }
+        let glued = self
+            .peek()
+            .is_some_and(|c| !ends_word(c) && c != '"' && c != ']');
+        if self.at > start + 2 && glued {
+            self.note_at(1035, self.at);
+            self.at = start;
+            return self.operand_word(double).map(|_| ());
         }
         if self.peek() == Some(']') {
             self.note_at(1035, self.at);
@@ -450,9 +458,16 @@ impl Reader {
         let regex = self.sees("=~");
         if !self.comparison() {
             self.sum_in_test();
-            let ahead = matches!(self.peek(), Some('-' | '"' | '\'' | '\\')) && !self.sees_join();
+            let ahead = matches!(self.peek(), Some('-' | '"' | '\'' | '\\'))
+                && !self.sees_join()
+                && !self.sees("\\)");
             return if ahead {
-                Err(self.fail_at(op + 1 + self.quoted_operator(op + 1)))
+                let quoted = if self.peek() == Some('-') {
+                    0
+                } else {
+                    self.quoted_operator(op + 1)
+                };
+                Err(self.fail_at(op + 1 + quoted))
             } else {
                 Ok(())
             };
@@ -481,7 +496,8 @@ impl Reader {
             return Err(self.fail_at(operand + 1));
         }
         let read = self.whole_operand(double);
-        if read.is_err() && self.at == operand {
+        let missing = |fail: &Fail| self.at == operand && fail.at <= self.offset(operand + 1);
+        if read.as_ref().is_err_and(missing) {
             self.note_at(1027, op);
         }
         read.map(|_| ())
@@ -501,7 +517,7 @@ impl Reader {
                 self.note_at(1100, self.at);
             }
             self.at += 1;
-            _ = self.eat_while(|c| c.is_ascii_alphabetic());
+            _ = self.eat_while(char::is_alphabetic);
             return true;
         }
         false

@@ -232,7 +232,10 @@ impl Reader {
         };
         self.text = outer;
         self.at = at;
-        self.heredocs = heredocs;
+        let inner = std::mem::replace(&mut self.heredocs, heredocs);
+        if end != End::Broken {
+            self.heredocs.extend(inner);
+        }
         end
     }
 }

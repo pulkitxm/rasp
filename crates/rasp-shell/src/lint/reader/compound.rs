@@ -241,6 +241,7 @@ impl Reader {
             return Err(match (width, done) {
                 (5, _) => self.stuck_near(&["do", "done", "esac"]),
                 (_, true) => self.fail_at(start + 2),
+                _ if self.sees(";;") => self.stuck(),
                 _ => self.fail_at(start + self.tried(&["do", "done"])),
             });
         }
@@ -320,6 +321,7 @@ impl Reader {
             return Err(self.fail_at(self.at));
         }
         _ = self.eat_while(is_name);
+        _ = self.space();
         let named = self.at;
         self.all_space()?;
         self.miscased(&["in"]);
@@ -327,6 +329,8 @@ impl Reader {
             self.at += 2;
             self.end_of_in()?;
             self.loop_words()?;
+        } else if self.sees(";;") {
+            return Err(self.stuck());
         } else if self.eat(";") {
             self.all_space()?;
         } else if !self.slice(named, self.at).contains(&'\n') {
@@ -364,8 +368,10 @@ impl Reader {
                 self.note_at(1058, self.at);
                 return Err(self.fail_at(self.at + tried));
             }
-            _ = self.eat(";");
-            self.all_space()?;
+            if !self.sees(";;") {
+                _ = self.eat(";");
+                self.all_space()?;
+            }
         }
         self.loop_body(head)
     }
@@ -384,9 +390,12 @@ impl Reader {
 
     fn loop_words(&mut self) -> Res<()> {
         loop {
-            self.space_and_comment()?;
+            self.space_and_comment(false)?;
             match self.peek() {
                 Some(';') => {
+                    if self.look(1) == Some(';') {
+                        return Ok(());
+                    }
                     self.at += 1;
                     return self.all_space();
                 }
@@ -475,7 +484,11 @@ impl Reader {
                 self.note_at(1081, self.at);
             }
             self.keyword_as_word(&["esac"]);
-            if self.word()?.is_empty() {
+            let word = self.word()?;
+            if self.peek() == Some('(') {
+                self.note_at(1036, self.at);
+            }
+            if word.is_empty() {
                 return Err(self.fail());
             }
             _ = self.space();
@@ -517,11 +530,11 @@ impl Reader {
         let name = self.at;
         while self
             .peek()
-            .is_some_and(|c| !ends_word(c) && !"'\"$`\\{}#".contains(c))
+            .is_some_and(|c| !ends_word(c) && !"'\"$`\\{}#~%".contains(c))
         {
             self.at += 1;
         }
-        if self.at == name && self.peek() != Some('(') {
+        if self.at == name {
             self.at = start;
             return Ok(false);
         }
@@ -547,19 +560,63 @@ impl Reader {
     }
 
     fn coproc(&mut self) -> Res<bool> {
+        let head = self.at;
         self.at += 6;
-        _ = self.space();
-        let start = self.at;
-        if self.peek().is_some_and(is_name_start) {
-            _ = self.eat_while(is_name);
-            _ = self.space();
-            if !matches!(self.peek(), Some('{' | '(')) {
-                self.at = start;
+        if !self.space() || self.peek() == Some('(') {
+            self.at = head;
+            return Ok(false);
+        }
+        self.within(head, |reader| {
+            if reader.comment() {
+                return Err(reader.fail());
             }
+            match reader.peek() {
+                None | Some('|' | ';' | '\n') => Err(reader.fail()),
+                Some('&') if reader.look(1) != Some('>') => Err(reader.fail_at(reader.at + 1)),
+                _ => Ok(()),
+            }
+        })?;
+        let start = self.at;
+        let mut read = self.noting(Self::compound);
+        if read {
+            self.after_compound(start)?;
+        } else {
+            read = self.noting(Self::function) || self.noting(Self::named_compound);
         }
-        if self.starts_statement() && self.peek() != Some('\n') {
-            self.pipeline()?;
+        if !read {
+            self.within(start, Self::simple)?;
         }
+        Ok(true)
+    }
+
+    pub(super) fn noting(&mut self, read: impl FnOnce(&mut Self) -> Res<bool>) -> bool {
+        let before = self.notes.len();
+        let mut notes = Vec::new();
+        let read = self.attempt(|reader| {
+            let read = read(reader);
+            if read.is_err() {
+                notes = reader.notes.split_off(before.min(reader.notes.len()));
+            }
+            read
+        });
+        self.notes.append(&mut notes);
+        read.unwrap_or_default()
+    }
+
+    fn named_compound(&mut self) -> Res<bool> {
+        let start = self.at;
+        if self.attempt(Self::assignment)? {
+            return Err(self.fail());
+        }
+        _ = self.word()?;
+        if self.at == start || !self.space() {
+            return Err(self.fail());
+        }
+        let body = self.at;
+        if !self.compound()? {
+            return Err(self.fail());
+        }
+        self.after_compound(body)?;
         Ok(true)
     }
 }
