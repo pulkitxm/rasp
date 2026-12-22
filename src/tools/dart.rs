@@ -57,11 +57,12 @@ fn run(
 
 fn position(text: &str, offset: usize) -> (usize, usize) {
     let before = text.get(..offset).unwrap_or(text);
+    let before = before.strip_prefix('\u{feff}').unwrap_or(before);
     let line = before.matches('\n').count() + 1;
     let column = before
         .rsplit('\n')
         .next()
-        .map_or(0, |line| line.chars().count())
+        .map_or(0, |line| line.encode_utf16().count())
         + 1;
     (line, column)
 }

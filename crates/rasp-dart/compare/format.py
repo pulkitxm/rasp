@@ -26,7 +26,11 @@ def package_name(pubspec):
 
 
 def configure(root):
-    pubspecs = [p for p in root.rglob("pubspec.yaml") if "/." not in str(p.relative_to(root))]
+    pubspecs = [
+        path
+        for path in root.rglob("pubspec.yaml")
+        if not any(part.startswith(".") for part in path.relative_to(root).parts)
+    ]
     top = {package_name(p): p.parent for p in pubspecs if p.parent.parent == root}
     for pubspec in pubspecs:
         name = package_name(pubspec)
@@ -47,6 +51,11 @@ def configure(root):
         tool.mkdir(exist_ok=True)
         config = {"configVersion": 2, "packages": packages}
         (tool / "package_config.json").write_text(json.dumps(config))
+
+
+def forget(root):
+    for tool in list(root.rglob(".dart_tool")):
+        (tool / "package_config.json").unlink(missing_ok=True)
 
 
 def official(dart, folder):
@@ -70,6 +79,31 @@ def wants(corpus):
     return names
 
 
+def report(options, title, ours, theirs, rejected):
+    run = subprocess.run(
+        [options.compare, ours, theirs], capture_output=True, text=True, check=True
+    )
+    (options.work / f"{title.replace(' ', '-')}.tsv").write_text(run.stdout)
+    refused = set(rejected["files"])
+    counts = collections.Counter()
+    problems = []
+    for line in run.stdout.splitlines():
+        name, _, _, status = line.split("\t")
+        if status == "same":
+            kind = "rejected by both" if name in refused else "identical"
+        elif status.startswith("rejected") and name in refused:
+            kind = "rejected by both"
+        elif name.split("/")[0] in rejected["crashes"]:
+            kind = "left out, dart format stopped with an error in the package"
+        else:
+            kind = status.split(" ")[0]
+            problems.append(f"{title}\t{name}\t{status}")
+        counts[kind] += 1
+    for kind, count in sorted(counts.items()):
+        print(f"{count:7} {kind}, {title}")
+    return problems
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("corpus", type=pathlib.Path)
@@ -86,8 +120,8 @@ def main():
     rejections = options.work / "rejected.json"
     if not rejections.is_file():
         shutil.copytree(options.corpus, ours, symlinks=True)
-        configure(ours)
-        shutil.copytree(ours, theirs, symlinks=True)
+        shutil.copytree(options.corpus, theirs, symlinks=True)
+        configure(theirs)
         folders = sorted(folder for folder in theirs.iterdir() if folder.is_dir())
         with concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
             results = list(pool.map(lambda folder: official(options.dart, folder), folders))
@@ -97,35 +131,18 @@ def main():
         }
         rejections.write_text(json.dumps(rejected, indent=1))
     rejected = json.loads(rejections.read_text())
-    run = subprocess.run(
-        [options.compare, ours, theirs], capture_output=True, text=True, check=True
-    )
-    (options.work / "report.tsv").write_text(run.stdout)
-    refused = set(rejected["files"])
-    counts = collections.Counter()
-    problems = []
-    for line in run.stdout.splitlines():
-        name, _, _, status = line.split("\t")
-        package = name.split("/")[0]
-        if status == "same":
-            kind = "both reject" if name in refused else "identical"
-        elif status.startswith("rejected") and name in refused:
-            kind = "both reject"
-        elif package in rejected["crashes"]:
-            kind = "left out: dart format stopped with an error in this package"
-        else:
-            kind = status.split(" ")[0] + " only here"
-            problems.append(f"{name}\t{status}")
-        counts[kind] += 1
-    missing = wants(ours) - {f.name.rsplit("-", 1)[0] for f in ours.iterdir()}
-    links = sum(1 for path in ours.rglob("*.dart") if path.is_symlink())
-    counts["left out: symbolic link"] = links
     print(version.stdout.strip())
-    for kind, count in sorted(counts.items()):
-        print(f"{count:7} {kind}")
+    problems = []
+    configure(ours)
+    problems += report(options, "after pub get", ours, theirs, rejected)
+    forget(ours)
+    problems += report(options, "before pub get", ours, theirs, rejected)
+    links = sum(1 for path in ours.rglob("*.dart") if path.is_symlink())
+    print(f"{links:7} symbolic links, left out")
     for name, text in rejected["crashes"].items():
         print(f"stopped: {name}: {text.strip().splitlines()[0] if text.strip() else ''}")
     print("\n".join(problems[:200]))
+    missing = wants(ours) - {f.name.rsplit("-", 1)[0] for f in ours.iterdir()}
     if missing:
         print(f"included packages that are not in the corpus: {' '.join(sorted(missing))}")
     sys.exit(bool(problems))

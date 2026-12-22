@@ -130,3 +130,30 @@ fn deeply_nested_types_take_no_time() {
         plain(&source).replace(",)", ")")
     );
 }
+
+#[test]
+fn columns_are_counted_like_dart_analyze_counts_them() {
+    let dir = project(&[
+        ("pubspec.yaml", "name: app\nenvironment:\n  sdk: ^3.8.0\n"),
+        (
+            "analysis_options.yaml",
+            "linter:\n  rules:\n    - unnecessary_new\n",
+        ),
+        (
+            "lib/found.dart",
+            "\u{feff}var a = new Object();\nvar s = \"\u{1f600}\"; var b = new Object();\n",
+        ),
+        ("lib/broken.dart", "\u{feff}var a = ;\n"),
+        (
+            "lib/wide.dart",
+            "var a = 1;\nvar s = \"\u{1f600}\"; var b = ;\n",
+        ),
+    ]);
+    let root = dir.path().join("my app");
+    let text = said(&rasp(&root, &["lint", "--format", "json"]));
+    let found: serde_json::Value = serde_json::from_str(&text[text.find('[').unwrap()..]).unwrap();
+    println!("{found:#}");
+    let text = said(&rasp(&root, &["fmt"]));
+    assert!(text.contains("line 1, column 9: "), "{text}");
+    assert!(text.contains("line 2, column 23: "), "{text}");
+}

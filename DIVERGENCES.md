@@ -1223,3 +1223,30 @@ Berlin
 ```
 
 Prettier prints the lines without the spaces. rasp prints them as they are.
+
+## Dart: the style of a package does not depend on `pub get`
+
+`dart format` 3.14 reads the language version of a package from `.dart_tool/package_config.json`. Without that file, as in a fresh clone, it uses the newest style, and `dart pub get` then changes the style of the same files. rasp takes the version from the SDK constraint in `pubspec.yaml`, which is the version `dart pub get` writes into that file. rasp does the same when the file is damaged or does not list the package, and names a damaged file. If `pubspec.yaml` has no SDK constraint either, rasp reports the damaged file and leaves the Dart files as they are.
+
+When an `include` in `analysis_options.yaml` cannot be found, `dart format` drops the whole file, so `page_width: 120` has no effect until `dart pub get` has run. rasp keeps the settings in the file and names the missing include once.
+
+When `analysis_options.yaml` is not valid YAML, `dart format` stops with an exception. rasp names the file and leaves the Dart files as they are.
+
+## Dart: the output does not change in a second run
+
+`dart format` 3.14 changes some of its own output when it runs again. rasp repeats the formatting until nothing changes and writes that result.
+
+## Dart: a comment in a record type does not swallow the next field
+
+In packages with a language version of 3.6 or earlier, `dart format` 3.14 moves code into a comment. With the source:
+
+```dart
+(int value, // comment
+String label) x;
+```
+
+it writes `String label) x;` behind `// comment`, and the code is gone. rasp leaves such a file as it is and reports it.
+
+## Dart: code that is nested too deeply stays as written
+
+`dart format` 3.14 can run for minutes on very deeply nested code. rasp stops at the time limit from `[limits]`, or when one file needs more than 256 MB of memory, leaves the file as it is and reports it.

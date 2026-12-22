@@ -44,8 +44,13 @@ f() => event
 - `dart format` is not stable on some of the dart_style test inputs: a second run changes its own output. rasp repeats the formatting until nothing changes and writes that result. The comparison on the test inputs repeats `dart format` in the same way.
 - In the short style (language version 3.6 and earlier) `dart format` moves code into a comment for `(int value, // comment` followed by a line break and `String label) x;`. The code is lost. rasp leaves the file as it was and reports it.
 - `dart format` can run for minutes on very deeply nested code. rasp stops at the time limit from `[limits]`, leaves the file as it was and reports it.
+- One file may use at most 256 MB of memory. A file that needs more is left as it was and reported.
 - Without a `package_config.json`, `dart format` uses the newest style. rasp takes the language version from the SDK constraint in `pubspec.yaml`, which is the version `dart pub get` writes, so the output is the same before and after it.
-- When `package_config.json` or `analysis_options.yaml` exists and cannot be read, rasp reports that and leaves the files alone. It does not guess the style.
+- When `package_config.json` is damaged or does not list the package, `dart format` uses the newest style. rasp takes the version from `pubspec.yaml` and names a damaged file. If `pubspec.yaml` has no SDK constraint, rasp reports the damaged file and leaves the Dart files alone.
+- When an `include:` in `analysis_options.yaml` cannot be found, `dart format` ignores the whole file. rasp keeps its other settings and names the include once.
+- When `analysis_options.yaml` is not valid YAML, rasp reports that and leaves the Dart files alone. It does not guess the style.
+
+A byte order mark is handled as in `dart format`: a file that is already formatted keeps it, and a file that changes loses it. `// dart format off` and `// dart format on` work from language version 3.7 on, as in dart_style. Older packages use the short style, where dart_style treats them as ordinary comments.
 
 After each run rasp parses its output again and compares the tokens, the syntax tree and the comments with the input. If one of them differs, the file is left as it was.
 

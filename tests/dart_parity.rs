@@ -11,6 +11,12 @@ fn official() -> Option<PathBuf> {
         std::env::var_os("CI").is_none(),
         "RASP_PARITY_DART must point at the official dart binary in CI"
     );
+    let test = std::thread::current().name().unwrap_or("test").to_owned();
+    writeln!(
+        std::io::stderr(),
+        "{test} DID NOT RUN: set RASP_PARITY_DART to a dart binary to compare with it"
+    )
+    .unwrap();
     None
 }
 

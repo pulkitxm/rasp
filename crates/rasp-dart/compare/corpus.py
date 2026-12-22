@@ -50,6 +50,7 @@ def main():
     parser.add_argument("list", type=pathlib.Path)
     parser.add_argument("folder", type=pathlib.Path)
     parser.add_argument("--pin", type=int, metavar="COUNT")
+    parser.add_argument("--also", nargs="*", default=[], metavar="NAME")
     options = parser.parse_args()
     with concurrent.futures.ThreadPoolExecutor(16) as pool:
         if options.pin:
@@ -62,6 +63,7 @@ def main():
 
                 data = gzip.decompress(data)
             names = json.loads(data)["packages"][: options.pin]
+            names = dict.fromkeys(names + options.also)
             pinned = [line for line in pool.map(pin, names) if line]
             options.list.write_text("\n".join(sorted(pinned)) + "\n")
         lines = options.list.read_text().split("\n")[:-1]

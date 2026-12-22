@@ -8,6 +8,7 @@ license = "MIT AND BSD-3-Clause"
 rust-version = "1.98"
 keywords = ["dart", "formatter", "lint", "flutter"]
 categories = ["development-tools", "text-processing"]
+exclude = ["/compare/", "/tests/"]
 
 [dependencies]
 regex = "1.13"
