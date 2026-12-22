@@ -21,12 +21,12 @@ typed-arena = "2.0"
 
 [lints.rust]
 unsafe_code = "forbid"
-dead_code = "allow"
 
 [lints.clippy]
 all = { level = "deny", priority = -1 }
 too_many_arguments = "allow"
 type_complexity = "allow"
+excessive_nesting = "allow"
 enum_variant_names = "allow"
 upper_case_acronyms = "allow"
 collapsible_if = "allow"

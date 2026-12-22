@@ -1,17 +1,388 @@
-use crate::line_formatter::FormattingAttemptStatus;
+/*! The order of the formatting passes and the pass that does the layout, ported from
+`clang/lib/Format/Format.cpp` of LLVM 23.1.8.
+Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+Translated to Rust and changed for rasp. */
+
+use crate::analyzer::{Analyzer, Context, Env, process};
+use crate::annotator::TokenAnnotator;
+use crate::definition_separator::{DefinitionBlockSeparator, uses_crlf};
+use crate::include_sorter::is_likely_xml;
+use crate::indenter::ContinuationIndenter;
+use crate::kinds::{Kind, LangOpts, TT};
+use crate::line::Line;
+use crate::line_formatter::{FormattingAttemptStatus, UnwrappedLineFormatter};
+use crate::literal_fixers::{fix_integer_literal_separators, fix_numeric_literal_case};
+use crate::namespace_comments::NamespaceEndCommentsFixer;
+use crate::objc_property::ObjCPropertyAttributeOrderFixer;
+use crate::presets::{
+    expand_presets_brace_wrapping, expand_presets_space_before_parens,
+    expand_presets_spaces_in_parens, llvm_style,
+};
+use crate::qualifier_alignment::{LeftRightQualifierAlignmentFixer, prepare_passes};
 use crate::replacements::Replacements;
-use crate::style::FormatStyle;
-pub fn internal_reformat(
-    _style: &FormatStyle,
-    _code: &str,
-    _first_start_column: u32,
-    _next_start_column: u32,
-    _last_start_column: u32,
-    _file_name: &str,
-    _status: Option<&mut FormattingAttemptStatus>,
-) -> (Replacements, u32) {
-    (Replacements::default(), 0)
+use crate::style::{
+    EnumTrailingCommaStyle, FormatStyle, LanguageKind, LanguageStandard, PointerAlignmentStyle,
+    QualifierAlignmentStyle, ReferenceAlignmentStyle, RemoveParenthesesStyle,
+    RequiresClausePositionStyle, SeparateDefinitionStyle, SortUsingDeclarationsOptions,
+};
+use crate::token::{OptTok, PackingKind};
+use crate::token_passes::{
+    BracesInserter, BracesRemover, EnumTrailingCommaEditor, ObjCHeaderStyleGuesser, ParensRemover,
+    SemiRemover,
+};
+use crate::using_sorter::UsingDeclarationsSorter;
+use crate::whitespace::WhitespaceManager;
+
+struct Formatter {
+    bin_pack_inconclusive_functions: bool,
+    status: FormattingAttemptStatus,
 }
-pub fn is_likely_objc_header(_code: &str, _file_name: &str) -> bool {
-    false
+
+impl Formatter {
+    const fn new() -> Self {
+        Self {
+            bin_pack_inconclusive_functions: false,
+            status: FormattingAttemptStatus {
+                format_complete: true,
+                line: 0,
+            },
+        }
+    }
+
+    fn derive_local_style(&mut self, style: &mut FormatStyle, lines: &[Line<'_>]) {
+        let mut has_bin_packed_function = false;
+        let mut has_one_per_line_function = false;
+        for line in lines {
+            let mut tok = line.first.nxt();
+            while let Some(current) = tok
+                && let Some(next) = current.nxt()
+            {
+                if current.is(PackingKind::BinPacked) {
+                    has_bin_packed_function = true;
+                }
+                if current.is(PackingKind::OnePerLine) {
+                    has_one_per_line_function = true;
+                }
+                tok = Some(next);
+            }
+        }
+        if style.derive_pointer_alignment {
+            let net_right_count = count_variable_alignments(lines);
+            if net_right_count > 0 {
+                style.pointer_alignment = PointerAlignmentStyle::Right;
+            } else if net_right_count < 0 {
+                style.pointer_alignment = PointerAlignmentStyle::Left;
+            }
+            style.reference_alignment = ReferenceAlignmentStyle::Pointer;
+        }
+        if style.standard == LanguageStandard::Auto {
+            style.standard = if has_cpp03_incompatible_format(lines) {
+                LanguageStandard::Latest
+            } else {
+                LanguageStandard::Cpp03
+            };
+        }
+        self.bin_pack_inconclusive_functions =
+            has_bin_packed_function || !has_one_per_line_function;
+    }
+}
+
+impl Analyzer for Formatter {
+    fn analyze<'a>(
+        &mut self,
+        context: &Context<'a, '_>,
+        style: &mut FormatStyle,
+        lines: &[Line<'a>],
+    ) -> (Replacements, u32) {
+        let lang = LangOpts::new(style);
+        self.derive_local_style(style, lines);
+        let style: &FormatStyle = style;
+        let mut annotator = TokenAnnotator::new(style);
+        annotator.lang = lang;
+        for &line in lines {
+            annotator.calculate_formatting_information(line);
+        }
+        annotator.set_comment_line_levels(lines);
+
+        let env = &context.env;
+        let whitespaces = WhitespaceManager::new(env.code, style, uses_crlf(style, env.code));
+        let indenter = ContinuationIndenter::new(
+            context.arenas,
+            style,
+            env.code,
+            &whitespaces,
+            self.bin_pack_inconclusive_functions,
+        );
+        let mut formatter = UnwrappedLineFormatter::new(&indenter, &whitespaces, style, env.code);
+        let penalty = formatter.format(
+            lines,
+            false,
+            0,
+            false,
+            env.first_start_column,
+            env.next_start_column,
+            env.last_start_column,
+        );
+        let status = formatter.status();
+        if !status.format_complete {
+            self.status = status;
+        }
+        (whitespaces.generate_replacements(), penalty)
+    }
+}
+
+fn has_cpp03_incompatible_format(lines: &[Line<'_>]) -> bool {
+    lines.iter().any(|line| {
+        has_cpp03_incompatible_format(&line.children.borrow())
+            || std::iter::successors(line.first.nxt(), |tok| tok.nxt()).any(|tok| {
+                !tok.has_whitespace_before()
+                    && ((tok.is(Kind::Coloncolon) && tok.prev().is(TT::TemplateOpener))
+                        || (tok.is(TT::TemplateCloser) && tok.prev().is(TT::TemplateCloser)))
+            })
+    })
+}
+
+fn count_variable_alignments(lines: &[Line<'_>]) -> i32 {
+    let mut alignment_diff = 0;
+    for line in lines {
+        alignment_diff += count_variable_alignments(&line.children.borrow());
+
+        let mut tok = line.first_non_comment();
+        while let Some(first) = tok {
+            tok = first.nxt();
+            if first.is_not(TT::PointerOrReference) {
+                continue;
+            }
+
+            let preceded_by_name = first.prev().is_some_and(|prev| prev.has_ident.get());
+            let space_before = first.has_whitespace_before();
+
+            while let Some(next) = tok
+                && next.is(TT::PointerOrReference)
+            {
+                tok = next.nxt();
+            }
+
+            let followed_by_name = tok.is_some_and(|next| next.has_ident.get());
+            let space_after = tok.is_some_and(|next| next.has_whitespace_before());
+
+            if (!preceded_by_name && !followed_by_name)
+                || (preceded_by_name && followed_by_name && space_before == space_after)
+            {
+                continue;
+            }
+
+            if (preceded_by_name && space_before) || (followed_by_name && !space_after) {
+                alignment_diff += 1;
+            } else if (preceded_by_name && !space_before) || (followed_by_name && space_after) {
+                alignment_diff -= 1;
+            }
+        }
+    }
+    alignment_diff
+}
+
+struct Runner<'c> {
+    env: Env<'c>,
+    changed_code: Option<String>,
+    fixes: Replacements,
+    penalty: u32,
+}
+
+impl Runner<'_> {
+    fn run(&mut self, pass: impl FnOnce(&Env<'_>) -> (Replacements, u32)) {
+        let env = self.current_env();
+        let (fixes, penalty) = pass(&env);
+        if fixes.is_empty() {
+            self.penalty = self.penalty.wrapping_add(penalty);
+        } else if let Some(code) = fixes.apply(env.code) {
+            self.changed_code = Some(code);
+            self.accept(fixes, penalty);
+        }
+    }
+
+    fn run_last(&mut self, pass: impl FnOnce(&Env<'_>) -> (Replacements, u32)) {
+        let env = self.current_env();
+        let (fixes, penalty) = pass(&env);
+        if fixes.is_applicable(env.code) {
+            self.accept(fixes, penalty);
+        }
+    }
+
+    fn current_env(&self) -> Env<'_> {
+        Env {
+            code: self.changed_code.as_deref().unwrap_or(self.env.code),
+            ..self.env
+        }
+    }
+
+    fn accept(&mut self, fixes: Replacements, penalty: u32) {
+        self.penalty = self.penalty.wrapping_add(penalty);
+        if self.fixes.is_empty() {
+            self.fixes = fixes;
+        } else {
+            self.fixes = self.fixes.merge(&fixes);
+        }
+    }
+}
+
+pub fn internal_reformat(
+    style: &FormatStyle,
+    code: &str,
+    first_start_column: u32,
+    next_start_column: u32,
+    last_start_column: u32,
+    file_name: &str,
+    status: Option<&mut FormattingAttemptStatus>,
+) -> (Replacements, u32) {
+    if style.disable_format || is_likely_xml(code) {
+        return (Replacements::default(), 0);
+    }
+
+    let mut expanded = style.clone();
+    expand_presets_brace_wrapping(&mut expanded);
+    expand_presets_space_before_parens(&mut expanded);
+    expand_presets_spaces_in_parens(&mut expanded);
+
+    expanded.insert_braces = false;
+    expanded.remove_braces_llvm = false;
+    expanded.remove_parentheses = RemoveParenthesesStyle::Leave;
+    expanded.remove_semicolon = false;
+
+    if matches!(
+        expanded.requires_clause_position,
+        RequiresClausePositionStyle::SingleLine | RequiresClausePositionStyle::WithPreceding
+    ) {
+        expanded.indent_requires_clause = false;
+    }
+    if expanded.brace_wrapping.after_enum {
+        expanded.allow_short_enums_on_a_single_line = false;
+    }
+
+    let mut runner = Runner {
+        env: Env {
+            code,
+            file_name,
+            first_start_column,
+            next_start_column,
+            last_start_column,
+        },
+        changed_code: None,
+        fixes: Replacements::default(),
+        penalty: 0,
+    };
+
+    runner.run(|env| (fix_integer_literal_separators(env, &expanded), 0));
+    runner.run(|env| (fix_numeric_literal_case(env, &expanded), 0));
+
+    if style.is_cpp() {
+        run_cpp_passes(style, &expanded, &mut runner);
+    }
+
+    if style.separate_definition_blocks != SeparateDefinitionStyle::Leave {
+        runner.run(|env| process(env, &expanded, false, &mut DefinitionBlockSeparator));
+    }
+
+    if style.language == LanguageKind::ObjC && !style.objc_property_attribute_order.is_empty() {
+        runner.run(|env| {
+            process(
+                env,
+                &expanded,
+                false,
+                &mut ObjCPropertyAttributeOrderFixer::new(&expanded),
+            )
+        });
+    }
+
+    let mut formatter = Formatter::new();
+    runner.run_last(|env| process(env, &expanded, false, &mut formatter));
+    if let Some(status) = status
+        && !formatter.status.format_complete
+    {
+        *status = formatter.status;
+    }
+
+    let mut fixes = runner.fixes;
+    if style.qualifier_alignment != QualifierAlignmentStyle::Leave {
+        let mut effective = Replacements::default();
+        for fix in fixes {
+            let start = fix.offset as usize;
+            if code.get(start..start + fix.length as usize) != Some(fix.text.as_str()) {
+                let _ = effective.add(fix);
+            }
+        }
+        fixes = effective;
+    }
+    (fixes, runner.penalty)
+}
+
+fn run_cpp_passes(style: &FormatStyle, expanded: &FormatStyle, runner: &mut Runner<'_>) {
+    if style.qualifier_alignment != QualifierAlignmentStyle::Leave {
+        let passes = prepare_passes(&expanded.qualifier_order);
+        let left = passes.left.iter().map(|&qualifier| (qualifier, false));
+        let right = passes.right.iter().map(|&qualifier| (qualifier, true));
+        for (qualifier, right_align) in left.chain(right) {
+            runner.run(|env| {
+                let mut fixer = LeftRightQualifierAlignmentFixer::new(
+                    expanded,
+                    qualifier,
+                    &passes.configured,
+                    right_align,
+                );
+                process(env, expanded, false, &mut fixer)
+            });
+        }
+    }
+
+    if style.remove_parentheses != RemoveParenthesesStyle::Leave {
+        let mut style_with_removal = expanded.clone();
+        style_with_removal.remove_parentheses = style.remove_parentheses;
+        runner.run(|env| process(env, &style_with_removal, true, &mut ParensRemover));
+    }
+
+    if style.insert_braces {
+        let mut style_with_insertion = expanded.clone();
+        style_with_insertion.insert_braces = true;
+        runner.run(|env| process(env, &style_with_insertion, true, &mut BracesInserter));
+    }
+
+    if style.remove_braces_llvm {
+        let mut style_with_removal = expanded.clone();
+        style_with_removal.remove_braces_llvm = true;
+        runner.run(|env| process(env, &style_with_removal, true, &mut BracesRemover));
+    }
+
+    if style.remove_semicolon {
+        let mut style_with_removal = expanded.clone();
+        style_with_removal.remove_semicolon = true;
+        runner.run(|env| process(env, &style_with_removal, false, &mut SemiRemover));
+    }
+
+    if style.enum_trailing_comma != EnumTrailingCommaStyle::Leave {
+        runner.run(|env| process(env, expanded, true, &mut EnumTrailingCommaEditor));
+    }
+
+    if style.fix_namespace_comments {
+        runner.run(|env| process(env, expanded, false, &mut NamespaceEndCommentsFixer));
+    }
+
+    if style.sort_using_declarations != SortUsingDeclarationsOptions::Never {
+        runner.run(|env| process(env, expanded, false, &mut UsingDeclarationsSorter));
+    }
+}
+
+pub fn is_likely_objc_header(code: &str, file_name: &str) -> bool {
+    let file_name = if file_name.is_empty() {
+        "guess.h"
+    } else {
+        file_name
+    };
+    let mut guesser = ObjCHeaderStyleGuesser::default();
+    process(
+        &Env::new(code, file_name),
+        &llvm_style(LanguageKind::Cpp),
+        false,
+        &mut guesser,
+    );
+    guesser.is_objc
 }
