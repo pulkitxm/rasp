@@ -383,7 +383,7 @@ const sections: Section[] = [
         code: '[fmt.java]\nstyle = "aosp"\nsort_imports = true\nremove_unused_imports = true\nreflow_long_strings = true\nformat_javadoc = true\nruntime = "native"',
       },
       "`style` is `google` (the default) or `aosp`. The four switches default to `true`; set one to `false` to skip that step.",
-      '`rasp lint` runs Checkstyle 14.5.0 on your Java, with findings named `checkstyle/<check>`. It reads `checkstyle.xml` or `config/checkstyle/checkstyle.xml`, and falls back to Google style. Set `engine = "pmd"` to run PMD 7.30.0 instead, with findings named `pmd/<rule>`. It reads `pmd.xml`, `pmd-ruleset.xml` or `config/pmd/pmd.xml`, and falls back to PMD\'s quickstart rules. `config` names the file for either engine:',
+      '`rasp lint` runs Checkstyle 14.5.0 on your Java, with findings named `checkstyle/<check>`. It reads the rules file that `pom.xml` names for the Checkstyle plugin, with its suppressions and header files, or the one a Gradle file names with `configFile` or `configDirectory`. Then it looks for `checkstyle.xml` or `config/checkstyle/checkstyle.xml`, and falls back to Google style. Set `engine = "pmd"` to run PMD 7.30.0 instead, with findings named `pmd/<rule>`. It reads `pmd.xml`, `pmd-ruleset.xml` or `config/pmd/pmd.xml`, and falls back to PMD\'s quickstart rules. `config` names the file for either engine:',
       { code: '[lint.java]\nengine = "pmd"\nconfig = "tools/pmd-rules.xml"' },
     ],
   },

@@ -1,5 +1,7 @@
 mod actions;
 pub(crate) mod cfamily;
+mod checkstyle_compat;
+mod checkstyle_config;
 pub(crate) mod dart;
 mod docker;
 pub(crate) mod golang;
