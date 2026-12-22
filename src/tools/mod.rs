@@ -10,6 +10,7 @@ mod lint_cache;
 pub(crate) mod managed;
 mod mirror;
 pub(crate) mod php;
+pub(crate) mod project_formatter;
 pub(crate) mod proto;
 pub(crate) mod relative;
 pub(crate) mod ruby;
@@ -34,7 +35,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
 use std::time::Instant;
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 
 use crate::config::{Config, FmtConfig};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
@@ -206,13 +207,20 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     shell::is_shell(name).then_some(Formatter::Shfmt)
 }
 
+fn not_emptied(text: &str, formatted: String) -> Result<String> {
+    if formatted.trim().is_empty() && !text.trim().is_empty() {
+        bail!("the formatter printed nothing, so the file was left as it is");
+    }
+    Ok(formatted)
+}
+
 pub(crate) fn format(
     formatter: Formatter,
     path: &Path,
     text: &str,
     config: &FmtConfig,
 ) -> Result<String> {
-    match formatter {
+    let output = match formatter {
         Formatter::Shfmt => shell::format(path, text, &config.shell),
         Formatter::Gofmt => golang::format(path, text, &config.go),
         Formatter::SwiftFormat => swift::format(path, text),
@@ -227,7 +235,35 @@ pub(crate) fn format(
         Formatter::Rubocop => ruby::format(path, text),
         #[cfg(feature = "sql")]
         Formatter::Sqruff => sql::format(path, text),
+    }?;
+    not_emptied(text, output)
+}
+
+fn format_groups<K: Ord + Copy>(
+    files: &[(&Path, &str)],
+    group: impl Fn(&Path) -> Option<K>,
+    format: impl Fn(&[(&Path, &str)], K) -> Result<Vec<Result<String>>>,
+) -> Result<Vec<Result<String>>> {
+    let mut groups: BTreeMap<K, Vec<usize>> = BTreeMap::new();
+    let mut results: Vec<Result<String>> = Vec::with_capacity(files.len());
+    for (at, (path, text)) in files.iter().enumerate() {
+        if let Some(group) = group(path) {
+            groups.entry(group).or_default().push(at);
+        }
+        results.push(Ok((*text).to_owned()));
     }
+    for (group, members) in groups {
+        let chosen: Vec<(&Path, &str)> = members
+            .iter()
+            .filter_map(|at| files.get(*at).copied())
+            .collect();
+        for (at, result) in members.into_iter().zip(format(&chosen, group)?) {
+            if let Some(slot) = results.get_mut(at) {
+                *slot = result;
+            }
+        }
+    }
+    Ok(results)
 }
 
 pub(crate) const BATCHED: [Formatter; 2] = [Formatter::Ktlint, Formatter::GoogleJavaFormat];
@@ -237,14 +273,19 @@ pub(crate) fn format_all(
     files: &[(&Path, &str)],
     config: &FmtConfig,
 ) -> Result<Vec<Result<String>>> {
-    match formatter {
+    let output = match formatter {
         Formatter::Ktlint => kotlin::format_all(files),
         Formatter::GoogleJavaFormat => java::format_all(files, &config.java),
         _ => Ok(files
             .iter()
             .map(|(path, text)| format(formatter, path, text, config))
             .collect()),
-    }
+    }?;
+    Ok(files
+        .iter()
+        .zip(output)
+        .map(|((_, text), result)| not_emptied(text, result?))
+        .collect())
 }
 
 pub(crate) fn linter(path: &Path) -> Option<Linter> {
@@ -375,6 +416,13 @@ fn collect(
         }
     }
     found
+}
+
+pub(crate) fn take_notes() -> impl Iterator<Item = String> {
+    rust::take_notes()
+        .into_iter()
+        .chain(swift::take_notes())
+        .chain(project_formatter::take_notes())
 }
 
 fn reason(output: &Output) -> String {
@@ -540,7 +588,7 @@ fn run_linter(
         Linter::Java => java::lint(root, files, &config.lint.java),
         Linter::Tflint => terraform::lint(root, files, &config.lint.terraform),
         #[cfg(feature = "sql")]
-        Linter::Sqruff => sql::lint(root, files),
+        Linter::Sqruff => return sql::lint(root, files),
     }?;
     Ok(found.into())
 }
@@ -688,7 +736,7 @@ pub(crate) fn lint(
             if let Some(updated) = engine::apply_fixes(&text, fixes)
                 && updated != text
             {
-                std::fs::write(&absolute, updated)?;
+                crate::write::replace(&absolute, updated)?;
                 outcome.files_fixed += 1;
                 outcome.fixes_applied += count;
             }
