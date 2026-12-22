@@ -15,8 +15,11 @@ struct Step {
 pub(super) struct Query(Vec<Step>);
 
 impl Query {
-    pub(super) fn parse(text: &str, checks: Option<&str>) -> Option<Self> {
-        checks.filter(|checks| CHECKS.contains(checks))?;
+    pub(super) fn is_exact_for(checks: Option<&str>) -> bool {
+        checks.is_some_and(|checks| CHECKS.contains(&checks))
+    }
+
+    pub(super) fn parse(text: &str) -> Option<Self> {
         let mut rest = text.trim();
         let mut steps = Vec::new();
         while !rest.is_empty() {
