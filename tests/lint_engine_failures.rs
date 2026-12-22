@@ -217,11 +217,13 @@ fn a_compile_error_in_the_root_package_of_a_nested_module_has_the_path_of_its_fi
   echo '# example.com/svc' >&2
   echo 'vet: ./main.go:3:15: undefined: gone' >&2
   echo '	have (int | string)' >&2
-  echo 'In file included from ./main.go:3:' >&2
+  echo 'In file included from ./a.h:1,' >&2
+  echo '                 from ./main.go:3:' >&2
   echo './main.go:3:11: fatal error: nope.h: No such file or directory' >&2
   echo '    3 | // #include <nope.h>' >&2
   echo '      |           ^~~~~~~~' >&2
   echo 'compilation terminated.' >&2
+  echo '1 error generated.' >&2
   exit 1
 fi
 "#,
@@ -239,6 +241,27 @@ fi
         "{stdout}{stderr}"
     );
     assert!(!stderr.contains("could not lint"), "{stderr}");
+}
+
+#[test]
+fn a_go_package_that_fails_with_only_a_heading_is_reported() {
+    let (_dir, root, _) = go_project();
+    let broken = r#"if [ "$1" = vet ]; then
+  echo '# example.com/app/api' >&2
+  echo 'cgo: gcc errors for preamble:' >&2
+  echo '	no such tool' >&2
+  echo '# example.com/app/web' >&2
+  echo 'web/a.go:3:23: undefined: gone' >&2
+fi
+"#;
+    let go = script(&root, "fake-go", &format!("{broken}{VET}"));
+    let (_, stdout, stderr) = lint(&root, &["."], &[("RASP_GO", &go)]);
+    assert!(stdout.contains("govet/printf"), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("could not lint go.mod: go vet failed in")
+            && stderr.contains("cgo: gcc errors for preamble:"),
+        "{stderr}"
+    );
 }
 
 #[test]

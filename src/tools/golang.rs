@@ -120,6 +120,7 @@ fn vet_output(stdout: &str, stderr: &str) -> VetOutput {
             }
         } else if line.starts_with('#') {
             package = true;
+            output.compile.push(line.to_owned());
         } else if line.starts_with("go: downloading ") || line.trim().is_empty() {
         } else if package {
             output.compile.push(line.to_owned());
@@ -156,13 +157,18 @@ fn compile_error(root: &Path, module: &Path, line: &str) -> Option<Found> {
 fn is_excerpt(line: &str) -> bool {
     line.trim_start_matches(|c: char| c.is_whitespace() || c.is_ascii_digit())
         .starts_with('|')
+        || line.trim_start().starts_with("from ")
 }
 
 fn compile_errors(root: &Path, module: &Path, lines: &[String]) -> (Vec<Found>, Option<String>) {
     let mut found: Vec<Found> = Vec::new();
     let mut unread = None;
+    let mut heading = None;
     for line in lines {
-        if let Some(error) = compile_error(root, module, line) {
+        if line.starts_with('#') {
+            unread = unread.or_else(|| heading.take());
+        } else if let Some(error) = compile_error(root, module, line) {
+            heading = None;
             found.push(error);
         } else if line.starts_with(char::is_whitespace) {
             if let Some(last) = found.last_mut()
@@ -171,15 +177,16 @@ fn compile_errors(root: &Path, module: &Path, lines: &[String]) -> (Vec<Found>, 
                 last.message.push_str("; ");
                 last.message.push_str(line.trim());
             }
+        } else if line.starts_with("In file included from ") || line.ends_with(':') {
+            heading = heading.or_else(|| Some(line.clone()));
         } else if line != "too many errors"
             && line != "compilation terminated."
-            && !line.starts_with("In file included from ")
-            && !line.ends_with(':')
+            && !line.ends_with(" generated.")
         {
             unread = unread.or_else(|| Some(line.clone()));
         }
     }
-    (found, unread)
+    (found, unread.or(heading))
 }
 
 struct Vetted {
