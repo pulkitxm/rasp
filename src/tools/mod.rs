@@ -844,7 +844,7 @@ fn write_fixes(
     found: &mut [Found],
     before: &HashMap<PathBuf, u128>,
     outcome: &mut Outcome,
-) -> Result<Vec<String>> {
+) -> Vec<FileFailure> {
     let mut refused = Vec::new();
     let mut edits: BTreeMap<String, Vec<Fix>> = BTreeMap::new();
     for item in found {
@@ -855,7 +855,9 @@ fn write_fixes(
     }
     for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
         let absolute = root.join(&path);
-        let text = std::fs::read_to_string(&absolute)?;
+        let Ok(text) = std::fs::read_to_string(&absolute) else {
+            continue;
+        };
         let now = XxHash3_128::oneshot(text.as_bytes());
         if before.get(&absolute).is_some_and(|digest| *digest != now) {
             continue;
@@ -868,15 +870,26 @@ fn write_fixes(
                 && shell::parses(&absolute, &text)
                 && !shell::parses(&absolute, &updated)
             {
-                refused.push(path);
+                refused.push(FileFailure {
+                    tool: Linter::Shellcheck.tool(),
+                    path,
+                    reason: "its fixes would break the script, so the file is unchanged".to_owned(),
+                });
                 continue;
             }
-            crate::write::replace(&absolute, updated)?;
+            if let Err(error) = crate::write::replace(&absolute, updated) {
+                refused.push(FileFailure {
+                    tool: linter(&absolute).map_or("rasp", Linter::tool),
+                    path,
+                    reason: error.to_string(),
+                });
+                continue;
+            }
             outcome.files_fixed += 1;
             outcome.fixes_applied += count;
         }
     }
-    Ok(refused)
+    refused
 }
 
 fn run_fixers(
@@ -941,18 +954,14 @@ pub(crate) fn lint(
     let before = if fix { digests(files) } else { HashMap::new() };
     let mut found = collect(root, config, files, options, jobs, &mut failures);
     if fix {
-        let refused = write_fixes(root, &mut found, &before, &mut outcome)?;
+        let refused = write_fixes(root, &mut found, &before, &mut outcome);
         if outcome.files_fixed > 0 {
             failures.clear();
             found = collect(root, config, files, options, jobs, &mut failures);
         }
-        failures.extend(refused.into_iter().map(|path| {
-            let failure = FileFailure {
-                tool: Linter::Shellcheck.tool(),
-                path,
-                reason: "its fixes would break the script, so the file is unchanged".to_owned(),
-            };
-            (Linter::Shellcheck, anyhow::Error::new(failure))
+        failures.extend(refused.into_iter().map(|failure| {
+            let fixer = linter(&root.join(&failure.path)).unwrap_or(Linter::Shellcheck);
+            (fixer, anyhow::Error::new(failure))
         }));
     }
     for (linter, error) in unfixed {
@@ -1257,8 +1266,8 @@ mod tests {
             &mut all,
             &super::HashMap::new(),
             &mut outcome,
-        )
-        .unwrap();
+        );
+        let refused: Vec<_> = refused.into_iter().map(|failure| failure.path).collect();
         let read = |name: &str| std::fs::read_to_string(folder.path().join(name)).unwrap();
         assert_eq!(refused, ["bad.sh"]);
         assert_eq!(read("bad.sh"), script);

@@ -18,7 +18,7 @@ use super::shell::Named;
 use super::{Raw, Severity};
 use heredoc::Heredoc;
 
-const MAX_DEPTH: usize = 8_000;
+const MAX_DEPTH: u32 = 8_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum End {
@@ -40,6 +40,7 @@ pub(super) struct Reading {
     pub(super) shebang: Option<Shebang>,
     pub(super) repairs: Repairs,
     pub(super) wanted: HashMap<usize, Wanted>,
+    pub(super) too_deep: bool,
 }
 
 pub(super) struct Wanted {
@@ -68,7 +69,9 @@ pub(super) const UNREAD: [u16; 15] = [
 struct Reader {
     text: Text,
     at: usize,
-    depth: usize,
+    depth: u32,
+    max_depth: u32,
+    too_deep: bool,
     nested: usize,
     maps: HashSet<String>,
     separated: bool,
@@ -130,8 +133,10 @@ pub(super) fn read(
     source: Option<String>,
     folders: Vec<String>,
     named: Named,
+    max_nesting: u32,
 ) -> Reading {
     let mut reader = Reader::new(text);
+    reader.max_depth = max_nesting.min(MAX_DEPTH);
     reader.named = named;
     reader.sources.extend(source);
     reader.folders = folders;
@@ -147,6 +152,7 @@ pub(super) fn read(
         shebang: reader.shebang,
         repairs: reader.repairs,
         wanted: reader.wanted,
+        too_deep: reader.too_deep,
     }
 }
 
@@ -205,6 +211,8 @@ impl Reader {
             },
             at: 0,
             depth: 0,
+            max_depth: MAX_DEPTH,
+            too_deep: false,
             nested: 0,
             maps: maps(text),
             separated: true,
@@ -338,7 +346,8 @@ impl Reader {
     }
 
     fn deeper<T>(&mut self, read: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
-        if self.depth >= MAX_DEPTH {
+        if self.depth >= self.max_depth {
+            self.too_deep = true;
             return Err(self.fail());
         }
         self.depth += 1;

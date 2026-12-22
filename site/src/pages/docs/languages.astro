@@ -77,8 +77,8 @@ const overview: string[][] = [
   ],
   [
     "Shell",
-    "same bytes as shfmt 3.15.0",
-    "same findings as ShellCheck 0.12.0",
+    "a port of shfmt 3.15.0",
+    "compatible with ShellCheck 0.12.0",
     "compiled in",
     "`.editorconfig`, `[fmt.shell]`, `.shellcheckrc`",
     "`shellcheck/SC2086`",
@@ -304,9 +304,9 @@ const sections: Section[] = [
           ],
         },
       },
-      "The linter reads `.shellcheckrc` and `# shellcheck disable=` comments, and follows `source` into the other scripts of the project. Findings keep ShellCheck's codes, and the wording is rasp's. `error` and `warning` findings are rasp errors and `info` and `style` findings are warnings. `rasp lint --fix` applies the fixes:",
+      "The linter reads `.shellcheckrc` and `# shellcheck disable=` comments, and follows `source` into the other scripts of the project. Findings keep ShellCheck's codes, and the wording is rasp's. `error` and `warning` findings are rasp errors and `info` and `style` findings are warnings. `rasp lint --fix` applies the fixes that keep what a script does: `$( )` for backquotes, and braces around a variable when SC2250 is on. The rest is for you to decide. Scripts over 10 MiB are skipped with a warning. `RASP_SHFMT`, `RASP_SHELLCHECK` and `SHELLCHECK_OPTS` have no effect, and rasp says so when one is set. A finding looks like this:",
       {
-        code: "scripts/deploy.sh\n       2:9  error  Without quotes, an empty value disappears and `-n` is true. Quote the value or use `[[ ]]`.  shellcheck/SC2070\n         │  if [ -n $1 ]; then\n         │          ^^\n       2:9  warn   Quote this expansion, or its value is split into words and expanded as a pattern. (fixable)  shellcheck/SC2086\n         │  if [ -n $1 ]; then\n         │          ^^",
+        code: "scripts/deploy.sh\n       2:9  error  Without quotes, an empty value disappears and `-n` is true. Quote the value or use `[[ ]]`.  shellcheck/SC2070\n         │  if [ -n $1 ]; then\n         │          ^^\n       2:9  warn   Quote this expansion, or its value is split into words and expanded as a pattern.  shellcheck/SC2086\n         │  if [ -n $1 ]; then\n         │          ^^",
       },
     ],
   },

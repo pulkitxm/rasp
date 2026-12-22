@@ -430,6 +430,9 @@ impl<'a> Status<'_, 'a> {
         for id in redirects {
             drop(self.visit(id, status.clone()));
         }
+        if commands.is_empty() {
+            return Origin::other();
+        }
         let result = self.all(&commands, status);
         if stmt.negated && !result.tests.is_empty() {
             Origin::other()

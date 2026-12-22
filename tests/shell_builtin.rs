@@ -92,6 +92,12 @@ fn lint_fix_leaves_what_could_change_a_script() {
         "#!/bin/bash\na='('\n[ x$a = xfoo -o y = y ]\n",
         "#!/bin/bash\n[ y ] | echo piped\n",
         "#!/bin/bash\r\ncd ${DIR:-~/Library} || exit\r\n",
+        "#!/bin/bash\nf() {\n\tshopt -s extglob\n\techo \"`echo !(*.txt)`\"\n}\nf\n",
+        "#!/bin/sh\nif [ -n \"$BASH\" ]; then\n\techo \"`function f { echo f; }; f`\"\nfi\n",
+        "#!/bin/ksh\nx=`echo }`\necho \"$x\"\n",
+        "#!/bin/mksh\nf() { echo \"`hi`\"; }\nalias hi='echo hello'\nf\n",
+        "#!/bin/bash\nx=`true\necho $LINENO`\necho \"$x\"\n",
+        "#!/bin/bash\n# shellcheck enable=require-variable-braces\necho $x{a,b} $a{1..3} {$a,$b}c $x\\\n{a,b}\n",
     ] {
         let dir = project(&[("a b.sh", script)]);
         let output = command(dir.path(), &["lint", "--fix"]).output().unwrap();
@@ -126,4 +132,79 @@ fn a_long_line_with_many_findings_takes_linear_time() {
     assert!(text.matches("shellcheck/SC2206").count() >= 20_000);
     assert!(text.len() < 20_000 * 1_000, "{}", text.len());
     assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
+}
+
+#[test]
+fn options_for_the_official_linter_are_named_and_not_used() {
+    let dir = project(&[("a.sh", "#!/bin/sh\necho $1\n")]);
+    let output = command(dir.path(), &["lint"])
+        .env("SHELLCHECK_OPTS", "-e SC2086")
+        .output()
+        .unwrap();
+    let shown = String::from_utf8_lossy(&output.stdout);
+    assert!(shown.contains("SC2086"), "{shown}");
+    assert_eq!(errors(&output).matches("SHELLCHECK_OPTS").count(), 1);
+}
+
+#[test]
+fn a_very_large_script_is_skipped_with_a_warning() {
+    let large = format!("#!/bin/sh\nexit 0\n{}\n", "A".repeat(11 << 20));
+    let dir = project(&[("a.sh", "#!/bin/sh\necho $1\n"), ("b.sh", &large)]);
+    let output = command(dir.path(), &["lint"]).output().unwrap();
+    assert!(String::from_utf8_lossy(&output.stdout).contains("a.sh"));
+    let warnings = errors(&output);
+    assert!(
+        warnings.contains("skipped") && warnings.contains("b.sh"),
+        "{warnings}"
+    );
+}
+
+#[test]
+fn a_comment_about_a_definition_does_not_hide_a_script() {
+    let script = "x=$1\necho $x\n#define the colours used below\n";
+    let dir = project(&[("lib.sh", script)]);
+    let output = command(dir.path(), &["lint"]).output().unwrap();
+    let shown = String::from_utf8_lossy(&output.stdout);
+    assert!(shown.contains("SC2086"), "{shown}");
+}
+
+#[test]
+fn deep_nesting_is_still_checked() {
+    let script = format!(
+        "#!/bin/bash\n{}echo $1{}\n",
+        "(".repeat(900),
+        ")".repeat(900)
+    );
+    let dir = project(&[("a.sh", &script.replace("((", "( ("))]);
+    let output = command(dir.path(), &["lint"]).output().unwrap();
+    let shown = String::from_utf8_lossy(&output.stdout);
+    assert!(shown.contains("SC2086"), "{shown} {}", errors(&output));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_script_that_cannot_be_replaced_does_not_stop_the_others() {
+    let script = "#!/bin/sh\nx=`date`\necho \"$x\"\n";
+    let dir = project(&[("a.sh", script), ("b.sh", script), ("c.sh", script)]);
+    std::fs::hard_link(dir.path().join("b.sh"), dir.path().join("b2.txt")).unwrap();
+    let output = command(dir.path(), &["lint", "--fix"]).output().unwrap();
+    let after = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap();
+    let fixed = script.replace("`date`", "$(date)");
+    assert_eq!(after("a.sh"), fixed);
+    assert_eq!(after("b.sh"), script);
+    assert_eq!(after("c.sh"), fixed);
+    let shown = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        errors(&output)
+    );
+    assert!(
+        shown.contains("b.sh") && shown.contains("hard link"),
+        "{shown}"
+    );
+    assert!(shown.contains("SC2006"), "{shown}");
+    let named = command(dir.path(), &["lint", "--fix", "b.sh"])
+        .output()
+        .unwrap();
+    assert_eq!(named.status.code(), Some(2), "{named:?}");
 }

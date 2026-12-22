@@ -74,15 +74,15 @@ fn is_shader(text: &str) -> bool {
             .lines()
             .take_while(|line| !line.contains("<<"))
             .any(|line| {
-                [
-                    "#include <",
-                    "#include \"",
-                    "#define ",
-                    "#ifdef ",
-                    "#ifndef ",
-                ]
-                .iter()
-                .any(|directive| line.starts_with(directive))
+                let mut words = line.split_ascii_whitespace();
+                let directive = words.next().unwrap_or_default();
+                let named = |name: &str| name.contains(['(', '_']) || name == name.to_uppercase();
+                match directive {
+                    "#include" => line.contains(['<', '"']),
+                    "#define" => words.next().is_some_and(named),
+                    "#ifdef" | "#ifndef" => words.next().is_some() && words.next().is_none(),
+                    _ => false,
+                }
             })
 }
 
@@ -206,6 +206,7 @@ fn check(
     };
     let findings = rasp_shell::lint(Path::new(&script.rel), &text, options)?;
     let source = std::str::from_utf8(&script.bytes).ok();
+    let early = source.is_some_and(|text| reads_substitutions_early(&script.rel, text));
     Ok(findings
         .into_iter()
         .map(|finding| {
@@ -213,18 +214,23 @@ fn check(
                 Some((path, _)) if finding.in_config => crate::engine::relative(root, path),
                 _ => script.rel.clone(),
             };
-            found(path, finding, source)
+            found(path, finding, source, early)
         })
         .collect())
 }
 
-fn found(path: String, finding: Finding, source: Option<&str>) -> Found {
+fn found(path: String, finding: Finding, source: Option<&str>, early: bool) -> Found {
     let code = finding.code;
     let keeps = !finding.fix.is_empty()
         && source.is_some_and(|text| {
             let fixed = text.get(finding.start..finding.end);
-            fixed.is_some_and(|fixed| {
-                keeps_meaning(code, text.get(..finding.start).unwrap_or_default(), fixed)
+            fixed.is_some_and(|fixed| match code {
+                2250 => !joins_a_brace_expansion(text.get(finding.end..).unwrap_or_default()),
+                2006 => {
+                    let before = text.get(..finding.start).unwrap_or_default();
+                    !early && !before.ends_with('$') && moves_out_of_backquotes(fixed)
+                }
+                _ => false,
             })
         });
     let edits = finding.fix.iter().filter(|_| keeps);
@@ -249,12 +255,15 @@ fn found(path: String, finding: Finding, source: Option<&str>) -> Found {
     }
 }
 
-fn keeps_meaning(code: u16, before: &str, text: &str) -> bool {
-    match code {
-        2250 => true,
-        2006 => !before.ends_with('$') && moves_out_of_backquotes(text),
-        _ => false,
-    }
+fn reads_substitutions_early(path: &str, text: &str) -> bool {
+    let mut head = text
+        .lines()
+        .take_while(|line| line.is_empty() || line.starts_with(['#', '\u{feff}']));
+    path.ends_with("ksh") || head.any(|line| line.contains("ksh")) || text.contains("alias")
+}
+
+fn joins_a_brace_expansion(after: &str) -> bool {
+    after.starts_with(['{', ',', '}']) || after.starts_with("\\\n") || after.starts_with("\\\r")
 }
 
 fn moves_out_of_backquotes(text: &str) -> bool {
@@ -264,10 +273,15 @@ fn moves_out_of_backquotes(text: &str) -> bool {
     else {
         return false;
     };
-    !inner.starts_with('(')
+    let bare = inner.replace("$(", "");
+    !bare.contains('(')
         && !inner.contains(['\\', '#', '`'])
-        && !inner.contains("case")
-        && !inner.contains("<<")
+        && inner.matches('{').count() == inner.matches('}').count()
+        && !inner.contains("|&")
+        && !inner.contains("LINENO")
+        && !["case", "function", "select", "<<"]
+            .iter()
+            .any(|word| inner.contains(word))
         && rasp_shell::same_script(inner, inner)
         && rasp_shell::same_script(text, &format!("$({inner})"))
 }
@@ -278,6 +292,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let mut scripts = Vec::new();
     for file in files {
         let rel = crate::engine::relative(root, file);
+        if std::fs::metadata(file).is_ok_and(|meta| crate::skipped::too_large(file, meta.len())) {
+            continue;
+        }
         match std::fs::read(file) {
             Ok(bytes) => scripts.push((Script { rel, bytes }, configs.of(file))),
             Err(error) => linted.failed.push(FileFailure {
@@ -349,7 +366,11 @@ pub(crate) fn formatter_note() -> Option<String> {
 }
 
 pub(crate) fn linter_note() -> Option<String> {
-    without_effect("RASP_SHELLCHECK")
+    let options = || {
+        let set = std::env::var_os("SHELLCHECK_OPTS").is_some_and(|value| !value.is_empty());
+        set.then(|| "SHELLCHECK_OPTS has no effect: use a .shellcheckrc file".to_owned())
+    };
+    without_effect("RASP_SHELLCHECK").or_else(options)
 }
 
 pub(crate) fn is_called_by_actionlint() -> bool {

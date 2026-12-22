@@ -37,6 +37,8 @@ pub(super) struct Shelf<'o> {
     ksh: bool,
     library: Library,
     known: HashMap<PathBuf, Known>,
+    max_nesting: u32,
+    pub(super) too_deep: bool,
 }
 
 fn normal(path: &Path) -> PathBuf {
@@ -62,6 +64,7 @@ impl<'o> Shelf<'o> {
         options: LintOptions<'o>,
         lang: Lang,
         ksh: bool,
+        max_nesting: u32,
     ) -> Self {
         Self {
             options,
@@ -74,6 +77,8 @@ impl<'o> Shelf<'o> {
                 ..Library::default()
             },
             known: HashMap::new(),
+            max_nesting,
+            too_deep: false,
         }
     }
 
@@ -167,7 +172,14 @@ impl<'o> Shelf<'o> {
             by_path: self.ksh.then_some(Shell::Ksh),
             ..Named::default()
         };
-        let mut reading = reader::read(text, source, wanted.folders.clone(), named);
+        let mut reading = reader::read(
+            text,
+            source,
+            wanted.folders.clone(),
+            named,
+            self.max_nesting,
+        );
+        self.too_deep |= reading.too_deep;
         let line = reading.shebang.as_ref().map(|shebang| &shebang.line);
         let foreign = reading.directives.shell.is_none()
             && line.is_some_and(|line| matches!(program(line), Program::Unsupported));
@@ -197,10 +209,19 @@ impl<'o> Shelf<'o> {
         });
         self.library.disabled.extend(disabled);
         self.link(&mut reading, base);
-        if let Some(read) = read_file(text, &reading, base, self.lang, self.ksh)
-            && let Some(slot) = self.library.files.get_mut(file)
-        {
-            *slot = read;
+        match read_file(
+            text,
+            &reading,
+            base,
+            (self.lang, self.ksh),
+            self.max_nesting,
+        ) {
+            Ok(read) => {
+                if let Some(slot) = self.library.files.get_mut(file) {
+                    *slot = read;
+                }
+            }
+            Err(error) => self.too_deep |= error.is_too_deep(),
         }
         Known::Read(file)
     }

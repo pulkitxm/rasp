@@ -39,6 +39,8 @@ pub use fix::{Insertion, Replacement};
 
 const REPEATED: u16 = 2213;
 const EXTENDED: [u16; 5] = [2317, 2319, 2320, 2324, 2329];
+const STACK: usize = 64 << 20;
+const NESTING: u32 = 400;
 const DEEP_STACK: usize = 1 << 30;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -128,14 +130,29 @@ impl Lint<'_, '_> {
 }
 
 pub fn lint(path: &Path, text: &str, options: LintOptions<'_>) -> Result<Vec<Finding>, String> {
-    std::thread::scope(|scope| {
-        std::thread::Builder::new()
-            .stack_size(DEEP_STACK)
-            .spawn_scoped(scope, || run(path, text, options))
-            .map_err(|error| error.to_string())?
-            .join()
-            .map_err(|_| "the shell linter panicked".to_owned())
+    let read = |stack, max_nesting| {
+        std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(stack)
+                .spawn_scoped(scope, move || run(path, text, options, max_nesting))
+                .map_err(|error| Failure::Other(error.to_string()))?
+                .join()
+                .unwrap_or_else(|_| Err(Failure::Other("the shell linter panicked".to_owned())))
+        })
+    };
+    match read(STACK, NESTING) {
+        Err(Failure::TooDeep) => read(DEEP_STACK, parser::MAX_NESTING),
+        outcome => outcome,
+    }
+    .map_err(|failure| match failure {
+        Failure::TooDeep => format!("nesting is deeper than {} levels", parser::MAX_NESTING),
+        Failure::Other(reason) => reason,
     })
+}
+
+enum Failure {
+    TooDeep,
+    Other(String),
 }
 
 #[derive(Default)]
@@ -208,7 +225,12 @@ fn header(path: &Path, text: &str, reading: &Reading) -> Header {
     header
 }
 
-fn run(path: &Path, text: &str, options: LintOptions<'_>) -> Vec<Finding> {
+fn run(
+    path: &Path,
+    text: &str,
+    options: LintOptions<'_>,
+    max_nesting: u32,
+) -> Result<Vec<Finding>, Failure> {
     let wanted = options.shell.and_then(Shell::from_name);
     let mut reading = reader::read(
         text,
@@ -221,7 +243,11 @@ fn run(path: &Path, text: &str, options: LintOptions<'_>) -> Vec<Finding> {
             configured: options.config.and_then(|config| config.directives.shell),
             by_path: Shell::from_path(path),
         },
+        max_nesting,
     );
+    if reading.too_deep && max_nesting < parser::MAX_NESTING {
+        return Err(Failure::TooDeep);
+    }
     let mut notes = options.config.map_or_else(Vec::new, |config| {
         reading.directives.add(&config.directives);
         config.findings(&reading.directives, reading.end == End::Broken)
@@ -229,12 +255,18 @@ fn run(path: &Path, text: &str, options: LintOptions<'_>) -> Vec<Finding> {
     if let Some(shell) = wanted {
         reading.directives.shell = Some(shell);
     }
-    let mut found = script(path, text, reading, options);
+    let mut found = script(path, text, reading, options, max_nesting)?;
     found.append(&mut notes);
-    found
+    Ok(found)
 }
 
-fn script(path: &Path, text: &str, mut reading: Reading, options: LintOptions<'_>) -> Vec<Finding> {
+fn script(
+    path: &Path,
+    text: &str,
+    mut reading: Reading,
+    options: LintOptions<'_>,
+    max_nesting: u32,
+) -> Result<Vec<Finding>, Failure> {
     let header = header(path, text, &reading);
     if header.foreign {
         let empty = File::default();
@@ -247,7 +279,7 @@ fn script(path: &Path, text: &str, mut reading: Reading, options: LintOptions<'_
             found.extend(header.found);
         }
         found.retain(|raw| !reading.directives.disables(raw.code, raw.start));
-        return places(&tree, found);
+        return Ok(places(&tree, found));
     }
     let lang = if path
         .extension()
@@ -261,9 +293,12 @@ fn script(path: &Path, text: &str, mut reading: Reading, options: LintOptions<'_
     } else {
         Lang::Bash
     };
-    let mut shelf = Shelf::new(path, text, options, lang, header.ksh);
+    let mut shelf = Shelf::new(path, text, options, lang, header.ksh, max_nesting);
     if options.source.is_some() {
         shelf.link(&mut reading, 0);
+    }
+    if shelf.too_deep && max_nesting < parser::MAX_NESTING {
+        return Err(Failure::TooDeep);
     }
     let library = shelf.finish();
     reading
@@ -275,9 +310,13 @@ fn script(path: &Path, text: &str, mut reading: Reading, options: LintOptions<'_
         .directives
         .disabled
         .extend(library.disabled.iter().copied());
-    let file = read_file(text, &reading, 0, lang, header.ksh);
-    let checked = reading.end != End::Broken && file.is_some();
-    let file = file.unwrap_or_default();
+    let checked = reading.end != End::Broken;
+    let file = match read_file(text, &reading, 0, (lang, header.ksh), max_nesting) {
+        Ok(file) => file,
+        Err(_) if !checked => File::default(),
+        Err(error) if error.is_too_deep() => return Err(Failure::TooDeep),
+        Err(error) => return Err(Failure::Other(error.to_string())),
+    };
     let mut tree = Tree::new(&library.text, &file, &library);
     if !checked {
         tree = tree.with_backquotes(&reading.backquotes);
@@ -315,7 +354,7 @@ fn script(path: &Path, text: &str, mut reading: Reading, options: LintOptions<'_
             && (extended || !EXTENDED.contains(&raw.code))
             && !reading.directives.disables(raw.code, raw.start)
     });
-    places(&tree, found)
+    Ok(places(&tree, found))
 }
 
 fn leading_comments(text: &str) -> usize {
@@ -351,7 +390,13 @@ fn places(tree: &Tree<'_>, found: Vec<Raw>) -> Vec<Finding> {
     found
 }
 
-fn read_file(text: &str, reading: &Reading, base: usize, lang: Lang, ksh: bool) -> Option<File> {
+fn read_file(
+    text: &str,
+    reading: &Reading,
+    base: usize,
+    dialect: (Lang, bool),
+    max_nesting: u32,
+) -> Result<File, ParseError> {
     let readable = match reading.end {
         End::Whole => text,
         End::Stopped(at) => text.get(..at).unwrap_or(text),
@@ -372,22 +417,32 @@ fn read_file(text: &str, reading: &Reading, base: usize, lang: Lang, ksh: bool) 
         let repaired = placed(reading.repairs.all(readable));
         let loose = |_| {
             let modes = (true, true);
-            parser::parse_plain(&repaired, Lang::Bats, parser::MAX_NESTING, &plain, modes)
+            parser::parse_plain(&repaired, Lang::Bats, max_nesting, &plain, modes)
         };
-        parse(&repaired, lang, ksh, &plain).or_else(loose).ok()
+        parse(&repaired, dialect, max_nesting, &plain).or_else(loose)
     };
     if reading.repairs.forced() {
         return repaired();
     }
-    parse(&placed(reading.repairs.needed(readable)), lang, ksh, &plain)
-        .ok()
-        .or_else(repaired)
+    let needed = placed(reading.repairs.needed(readable));
+    parse(&needed, dialect, max_nesting, &plain).or_else(|error| {
+        if error.is_too_deep() {
+            Err(error)
+        } else {
+            repaired()
+        }
+    })
 }
 
-fn parse(text: &str, lang: Lang, ksh: bool, plain: &[(usize, usize)]) -> Result<File, ParseError> {
-    parser::parse_plain(text, lang, parser::MAX_NESTING, plain, (true, false)).or_else(|error| {
+fn parse(
+    text: &str,
+    (lang, ksh): (Lang, bool),
+    max_nesting: u32,
+    plain: &[(usize, usize)],
+) -> Result<File, ParseError> {
+    parser::parse_plain(text, lang, max_nesting, plain, (true, false)).or_else(|error| {
         if ksh {
-            parser::parse_plain(text, Lang::Mksh, parser::MAX_NESTING, plain, (true, false))
+            parser::parse_plain(text, Lang::Mksh, max_nesting, plain, (true, false))
         } else {
             Err(error)
         }

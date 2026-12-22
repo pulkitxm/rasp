@@ -119,7 +119,7 @@ impl<'a> Arrays<'_, '_, 'a> {
                         2128,
                         Severity::Warning,
                         id,
-                        "Without an index this is only the first element of the array.",
+                        "This is an array, and only element 0 is used here. Write `${name[@]}` for all of them.",
                     );
                 }
                 if param.index.is_none()

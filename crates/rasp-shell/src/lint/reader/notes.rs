@@ -46,7 +46,10 @@ const fn words(code: u16) -> (Severity, &'static str) {
             "This is a Unicode space. Replace it with a plain space.",
         ),
         1019 => (Error, "This test operator needs an operand."),
-        1020 => (Error, "Put a space before the closing bracket."),
+        1020 => (
+            Error,
+            "The last word and the closing bracket touch. Separate them with a space.",
+        ),
         1021 => (Error, "Put a space before `\\)`."),
         1026 => (
             Error,

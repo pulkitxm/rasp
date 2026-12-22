@@ -38,7 +38,7 @@ const guide: CommandGuide = {
               ["SQL", "sqruff 0.44.0", "compiled in", "`sqruff/LT01`"],
               [
                 "Shell",
-                "rasp's own, same findings as ShellCheck 0.12.0",
+                "rasp's own, compatible with ShellCheck 0.12.0",
                 "compiled in",
                 "`shellcheck/SC2086`",
               ],
@@ -167,7 +167,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--fix",
-              text: "Apply safe fixes in every part: ruff's and oxlint's fixes, and the fixes of ShellCheck, sqruff, SwiftLint, ktlint, `dart fix`, `cargo clippy --fix`, mago and RuboCop. mago fixes that can change what a program does are only reported.",
+              text: "Apply safe fixes in every part: ruff's and oxlint's fixes, the shell fixes that keep what a script does, and the fixes of sqruff, SwiftLint, ktlint, `dart fix`, `cargo clippy --fix`, mago and RuboCop. mago fixes that can change what a program does are only reported.",
             },
             { flag: "--unsafe-fixes", text: "Also apply ruff's unsafe fixes." },
             {
@@ -294,7 +294,7 @@ const guide: CommandGuide = {
       blocks: [
         "Findings from the official tools print in rasp's format, grouped by file, with the source line underlined:",
         {
-          code: "scripts/deploy.sh\n       2:9  error  Without quotes, an empty value disappears and `-n` is true. Quote the value or use `[[ ]]`.  shellcheck/SC2070\n         │  if [ -n $1 ]; then\n         │          ^^\n       2:9  warn   Quote this expansion, or its value is split into words and expanded as a pattern. (fixable)  shellcheck/SC2086\n         │  if [ -n $1 ]; then\n         │          ^^\n\n✗ 1 error and 1 warning in 1 file · 1 fixable with --fix\nChecked 2 files in 393ms",
+          code: "scripts/deploy.sh\n       2:9  error  Without quotes, an empty value disappears and `-n` is true. Quote the value or use `[[ ]]`.  shellcheck/SC2070\n         │  if [ -n $1 ]; then\n         │          ^^\n       2:9  warn   Quote this expansion, or its value is split into words and expanded as a pattern.  shellcheck/SC2086\n         │  if [ -n $1 ]; then\n         │          ^^\n\n✗ 1 error and 1 warning in 1 file\nChecked 2 files in 393ms",
         },
         "`--output-format concise` prints one line per finding. These lines come from a project with a Dockerfile and a README with two broken links:",
         {
@@ -383,7 +383,7 @@ const guide: CommandGuide = {
       title: "What it replaces",
       blocks: [
         "`rasp lint` replaces ruff and Flake8 for Python, oxlint and most ESLint setups for JavaScript and TypeScript, and ShellCheck, hadolint, actionlint, sqruff, SwiftLint, ktlint, clang-tidy, Checkstyle, PMD, tflint, buf lint, mago, RuboCop, lychee, `go vet`, `cargo clippy` and `dart analyze` as separate steps.",
-        "Parity is exact by construction. ruff 0.17.7 and oxlint 1.98.0 are compiled in with their own command line parsers, and CI compares `rasp lint` with the real ruff and oxlint binaries flag by flag: byte for byte in the formats that keep the tool's own output, and finding by finding, by rule, file, line and column, in rasp's formats. The official tools are the release binaries themselves, and CI checks that rasp reports the same findings at the same positions as each tool run on its own, on Linux, macOS and Windows.",
+        "Parity is exact by construction. ruff 0.17.7 and oxlint 1.98.0 are compiled in with their own command line parsers, and CI compares `rasp lint` with the real ruff and oxlint binaries flag by flag: byte for byte in the formats that keep the tool's own output, and finding by finding, by rule, file, line and column, in rasp's formats. The shell linter is rasp's own code: it reports the codes of ShellCheck 0.12.0 at the same places, and [its parity report](https://github.com/pulkitxm/rasp/blob/main/crates/rasp-shell/PARITY.md) counts the scripts of 301 projects and lists every difference that is left. The other official tools are the release binaries themselves, and CI checks that rasp reports the same findings at the same positions as each tool run on its own, on Linux, macOS and Windows.",
       ],
     },
     {
