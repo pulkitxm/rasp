@@ -127,12 +127,39 @@ impl Action {
         }))
     }
 
+    fn overlapping(&self, (begin, end): Span) -> (usize, usize) {
+        let children = &self.children;
+        let left = children.partition_point(|child| child.range.1 <= begin);
+        let start = left.saturating_sub(1);
+        let right = start + children[start..].partition_point(|child| child.range.0 < end);
+        (left, right)
+    }
+
+    fn is_free(&self, action: &Self) -> bool {
+        let (left, right) = self.overlapping(action.range);
+        left == right
+    }
+
+    fn insert_free(&mut self, actions: &[&Rc<Self>]) {
+        let Some(first) = actions.first() else {
+            return;
+        };
+        let at = self.overlapping(first.range).0;
+        let mut rest = self.children.split_off(at).into_iter().peekable();
+        for &action in actions {
+            let is_before = |child: &Rc<Self>| child.range.1 <= action.range.0;
+            while let Some(child) = rest.next_if(is_before) {
+                self.children.push(child);
+            }
+            self.children.push(Rc::clone(action));
+        }
+        self.children.extend(rest);
+    }
+
     fn analyse_hierarchy(&self, action: &Self) -> Outcome<Family> {
         let children = &self.children;
         let (begin, end) = action.range;
-        let mut left = children.partition_point(|child| child.range.1 <= begin);
-        let start = left.saturating_sub(1);
-        let mut right = start + children[start..].partition_point(|child| child.range.0 < end);
+        let (mut left, mut right) = self.overlapping(action.range);
         let mut family = Family::default();
         if right < left {
             left -= 1;
@@ -262,7 +289,19 @@ impl<'a> Corrector<'a> {
     }
 
     pub fn merge(&mut self, other: &Self) -> Result<(), RewriteError> {
-        self.root = self.root.combine(&other.root)?;
+        let (free, bound): (Vec<_>, Vec<_>) = other
+            .root
+            .children
+            .iter()
+            .partition(|action| self.root.is_free(action));
+        if !bound.is_empty() {
+            let mut root = Rc::clone(&self.root);
+            for action in bound {
+                root = root.place_in_hierarchy(action)?;
+            }
+            self.root = root;
+        }
+        Rc::make_mut(&mut self.root).insert_free(&free);
         Ok(())
     }
 
@@ -431,6 +470,43 @@ mod tests {
             fix.replace(src.range(range.0, range.1), "y");
             assert_eq!(fix.error(), Some(error));
             assert_eq!(fix.process(), "puts(x, :world)");
+        }
+    }
+
+    #[test]
+    fn merging_gives_the_same_edits_as_applying_them_one_by_one() {
+        let src = source();
+        let edits = [
+            (0, 4, "p"),
+            (4, 4, "!"),
+            (5, 11, ""),
+            (6, 8, ""),
+            (8, 12, ""),
+            (13, 13, "<"),
+            (13, 19, ":x"),
+            (19, 19, ">"),
+            (12, 20, ""),
+        ];
+        for split in 0..=edits.len() {
+            let mut whole = Corrector::new(&src);
+            let mut first = Corrector::new(&src);
+            let mut second = Corrector::new(&src);
+            for (index, (begin, end, text)) in edits.into_iter().enumerate() {
+                let part = if index < split {
+                    &mut first
+                } else {
+                    &mut second
+                };
+                for fix in [&mut whole, part] {
+                    fix.replace(src.range(begin, end), text);
+                }
+                let before = first.clone();
+                let mut merged = first.clone();
+                if merged.merge(&second).is_ok() && whole.error().is_none() {
+                    assert_eq!(merged.edits(), whole.edits());
+                }
+                assert_eq!(first.edits(), before.edits());
+            }
         }
     }
 }
