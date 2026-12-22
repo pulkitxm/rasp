@@ -1,8 +1,7 @@
-use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Result, bail};
@@ -195,29 +194,27 @@ pub(crate) fn lint(
     } else {
         ResultCache::off()
     };
-    let runs = if results.enabled() {
-        lint_cached(root, files, &base, &tail, &results)?
+    let merged = Merged::default();
+    let failures = if results.enabled() {
+        lint_cached(root, files, &base, &tail, &results, &merged)?
     } else {
-        bounded(files.iter().collect(), |file| {
+        bounded(files.iter().enumerate().collect(), |(at, file)| {
             let rel = crate::engine::relative(root, file);
             let run = tidy(root, &rel, &base, &tail, &[])?;
-            Ok((rel, run))
+            merged.add(at, run.found);
+            Ok(run.failure.map(|reason| (rel, reason)))
         })?
     };
-    let mut found = Vec::new();
-    let mut failed = Vec::new();
-    for (rel, run) in runs {
-        found.extend(run.found);
-        if let Some(reason) = run.failure {
-            failed.push(super::FileFailure {
-                tool: CLANG_TIDY.name,
-                path: rel,
-                reason,
-            });
-        }
-    }
-    let mut linted = super::lint_cache::Linted::from(dedupe(found));
-    linted.failed = failed;
+    let mut linted = super::lint_cache::Linted::from(merged.into_found());
+    linted.failed = failures
+        .into_iter()
+        .flatten()
+        .map(|(path, reason)| super::FileFailure {
+            tool: CLANG_TIDY.name,
+            path,
+            reason,
+        })
+        .collect();
     Ok(linted)
 }
 
@@ -261,17 +258,18 @@ fn lint_cached(
     base: &[String],
     tail: &[String],
     results: &ResultCache,
-) -> Result<Vec<(String, Run)>> {
+    merged: &Merged,
+) -> Result<Vec<Option<(String, String)>>> {
     let stamps = Stamps::default();
-    let mut runs = Vec::new();
     let mut misses = Vec::new();
-    for file in files {
+    for (at, file) in files.iter().enumerate() {
         let rel = crate::engine::relative(root, file);
         match results.lookup(file, &rel, |cached: &Cached| {
             stamps.digest(&cached.deps, &cached.bases, &cached.missing) == cached.digest
         }) {
-            Lookup::Hit(cached) => runs.push((rel, Run::found(cached.found))),
+            Lookup::Hit(cached) => merged.add(at, cached.found),
             Lookup::Miss(pending) => misses.push((
+                at,
                 rel,
                 pending.map(|mut pending| {
                     pending.release_bytes();
@@ -281,20 +279,16 @@ fn lint_cached(
         }
     }
     let extra = ["--extra-arg=-H".to_owned(), "--extra-arg=-v".to_owned()];
-    let fresh = bounded(misses.iter().collect(), |(rel, _)| {
-        let run = tidy(root, rel, base, tail, &extra)?;
-        let watched = watched(&run.stderr, &root.join(rel));
-        Ok((run, watched))
-    })?;
-    for ((rel, pending), (run, watched)) in misses.into_iter().zip(fresh) {
-        if run.failure.is_some() {
-            runs.push((rel, run));
-            continue;
+    let failures = bounded(misses, |(at, rel, pending)| {
+        let run = tidy(root, &rel, base, tail, &extra)?;
+        if let Some(reason) = run.failure {
+            merged.add(at, run.found);
+            return Ok(Some((rel, reason)));
         }
-        let fresh = run.found;
-        match (pending, watched) {
+        let found = match (pending, watched(&run.stderr, &root.join(&rel))) {
             (Some(pending), Some((deps, bases))) => {
-                let missing: Vec<String> = fresh
+                let missing: Vec<String> = run
+                    .found
                     .iter()
                     .filter(|item| item.rule == "clang-tidy/clang-diagnostic-error")
                     .filter_map(|item| NOT_FOUND.captures(&item.message)?.get(1))
@@ -302,20 +296,22 @@ fn lint_cached(
                     .collect();
                 let digest = stamps.digest(&deps, &bases, &missing);
                 let cached = Cached {
-                    found: fresh,
+                    found: run.found,
                     deps,
                     bases,
                     missing,
                     digest,
                 };
                 results.store(pending, &cached);
-                runs.push((rel, Run::found(cached.found)));
+                cached.found
             }
-            _ => runs.push((rel, Run::found(fresh))),
-        }
-    }
+            _ => run.found,
+        };
+        merged.add(at, found);
+        Ok(None)
+    })?;
     drop(results.save());
-    Ok(runs)
+    Ok(failures)
 }
 
 #[expect(
@@ -374,11 +370,11 @@ fn watched(stderr: &str, main: &Path) -> Option<(Vec<PathBuf>, Vec<PathBuf>)> {
 }
 
 #[derive(Default)]
-struct Stamps(RefCell<HashMap<PathBuf, Option<(u64, u128)>>>);
+struct Stamps(Mutex<HashMap<PathBuf, Option<(u64, u128)>>>);
 
 impl Stamps {
     fn digest(&self, deps: &[PathBuf], bases: &[PathBuf], missing: &[String]) -> String {
-        let mut memo = self.0.borrow_mut();
+        let mut memo = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let mut hasher = XxHash3_128::new();
         let mut visit = |path: &Path| {
             let stamp = memo.get(path).copied().unwrap_or_else(|| {
@@ -424,16 +420,6 @@ struct Run {
     found: Vec<Found>,
     stderr: String,
     failure: Option<String>,
-}
-
-impl Run {
-    const fn found(found: Vec<Found>) -> Self {
-        Self {
-            found,
-            stderr: String::new(),
-            failure: None,
-        }
-    }
 }
 
 fn tidy(root: &Path, rel: &str, base: &[String], tail: &[String], extra: &[String]) -> Result<Run> {
@@ -530,20 +516,54 @@ fn bounded<T: Send, R: Send>(
         .collect()
 }
 
-fn dedupe(found: Vec<Found>) -> Vec<Found> {
-    let mut seen = HashSet::new();
-    found
-        .into_iter()
-        .filter(|item| {
-            seen.insert((
-                item.path.clone(),
-                item.line,
-                item.column,
-                item.rule.clone(),
-                item.message.clone(),
-            ))
-        })
-        .collect()
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Spot {
+    path: String,
+    line: usize,
+    column: usize,
+    rule: String,
+    message: String,
+}
+
+#[derive(Default)]
+struct Merged(Mutex<BTreeMap<Spot, (usize, Severity)>>);
+
+impl Merged {
+    fn add(&self, at: usize, found: Vec<Found>) {
+        let mut spots = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        for item in found {
+            let spot = Spot {
+                path: item.path,
+                line: item.line,
+                column: item.column,
+                rule: item.rule,
+                message: item.message,
+            };
+            let first = spots.entry(spot).or_insert((at, item.severity));
+            if at < first.0 {
+                *first = (at, item.severity);
+            }
+        }
+    }
+
+    fn into_found(self) -> Vec<Found> {
+        self.0
+            .into_inner()
+            .unwrap_or_else(PoisonError::into_inner)
+            .into_iter()
+            .map(|(spot, (_, severity))| Found {
+                rule: spot.rule,
+                severity,
+                path: spot.path,
+                line: spot.line,
+                column: spot.column,
+                end_line: spot.line,
+                end_column: spot.column,
+                message: spot.message,
+                fixes: Vec::new(),
+            })
+            .collect()
+    }
 }
 
 pub(crate) fn is_c_family(name: &str) -> bool {
