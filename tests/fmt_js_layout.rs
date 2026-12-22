@@ -155,3 +155,8 @@ fn comments_after_the_equals_sign_of_a_type_alias_have_their_own_line() {
 fn union_alias_parameters_stay_on_a_line_that_fits() {
     matches_prettier("alias-union-parameters.ts");
 }
+
+#[test]
+fn comments_before_annotated_unions_have_their_own_line() {
+    matches_prettier("annotated-union-comment.ts");
+}
