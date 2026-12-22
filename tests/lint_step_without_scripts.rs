@@ -130,3 +130,56 @@ fn a_short_config_flag_value_is_not_taken_for_a_path() {
     assert!(text.contains("no-debugger"), "{text}");
     assert_eq!(code, Some(1), "{text}");
 }
+
+const IGNORES_APP: (&str, &str) = (".oxlintrc.json", "{ \"ignorePatterns\": [\"app.js\"] }\n");
+
+#[test]
+fn a_repo_whose_scripts_are_all_ignored_passes_the_ci_pipeline() {
+    passes_everywhere(&[
+        ("app.py", "def add(a, b):\n    return a + b\n"),
+        ("app.js", "debugger;\n"),
+        IGNORES_APP,
+    ]);
+}
+
+#[test]
+fn findings_of_other_languages_are_reported_when_all_scripts_are_ignored() {
+    let dir = repo(&[
+        ("app.py", "import os\n"),
+        ("app.js", "debugger;\n"),
+        IGNORES_APP,
+    ]);
+    let (text, code) = rasp(dir.path(), &["lint"]);
+    assert!(text.contains("ruff/F401"), "{text}");
+    assert!(!text.contains("number_of_files"), "{text}");
+    assert_eq!(code, Some(1), "{text}");
+}
+
+#[test]
+fn json_output_stays_one_document_when_no_script_is_left() {
+    let too_large = "x = 1;\n".repeat(1_600_000);
+    for (app, config) in [
+        ("debugger;\n", IGNORES_APP),
+        (too_large.as_str(), (".oxlintrc.json", "{}\n")),
+    ] {
+        for python in [None, Some(("app.py", "import os\n"))] {
+            let files: Vec<_> = [("app.js", app), config]
+                .into_iter()
+                .chain(python)
+                .collect();
+            let dir = repo(&files);
+            let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+                .args(["lint", "--output-format", "json", "."])
+                .current_dir(dir.path())
+                .env("RASP_CACHE_DIR", dir.path().join(".cache-for-test"))
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&output.stdout);
+            let report: serde_json::Value =
+                serde_json::from_str(&text).unwrap_or_else(|error| panic!("{error}: {text}"));
+            let found = report["diagnostics"].as_array().unwrap().len();
+            assert_eq!(found, usize::from(python.is_some()), "{text}");
+            assert_eq!(output.status.code(), Some(i32::from(python.is_some())));
+        }
+    }
+}
