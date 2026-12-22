@@ -1,13 +1,17 @@
+mod terraform_inputs;
+
 use std::error::Error;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use rasp_infra::hcl::format;
+use rasp_infra::limit::within;
 use rasp_infra::tflint::{Report, lint};
 
 type Outcome = Result<(), Box<dyn Error>>;
 
 const STACK: usize = 1 << 20;
+const SLACK: Duration = Duration::from_millis(1500);
 
 fn small<T: Send>(work: impl FnOnce() -> T + Send) -> std::io::Result<T> {
     std::thread::scope(|scope| {
@@ -227,6 +231,57 @@ fn deep_json_fits_in_a_small_stack() -> Outcome {
     for text in ["[", "{\"a\":", "{\"resource\":[", "[[{\"a\":"] {
         let report = check("open json", &[("a.tf.json", &text.repeat(100_000))])?;
         assert!(!report.unchecked.is_empty(), "{text}");
+    }
+    Ok(())
+}
+
+fn plugin() -> &'static str {
+    "plugin \"terraform\" {\n  enabled = true\n  preset = \"all\"\n}\n"
+}
+
+#[test]
+fn every_input_ends_soon_after_the_limit() -> Outcome {
+    let time = Duration::from_millis(30);
+    for (name, path, text) in terraform_inputs::hostile(400_000) {
+        let root = directory(
+            &format!("clock {name}"),
+            &[(path, &text), ("m/a.tf", "variable \"x\" {}\n")],
+        )?;
+        let start = Instant::now();
+        _ = within(Some(time), || format(&text));
+        let formatted = start.elapsed();
+        let start = Instant::now();
+        let config = Some((Path::new("c.hcl"), plugin()));
+        let result = within(Some(time), || lint(&root, &[PathBuf::new()], config));
+        let linted = start.elapsed();
+        assert!(formatted < time + SLACK, "{name}: {formatted:?}");
+        assert!(linted < time + SLACK, "{name}: {linted:?}");
+        if let Err(exceeded) = result {
+            assert_eq!(exceeded.path, path, "{name}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn long_files_take_linear_time() -> Outcome {
+    for (name, path, text) in terraform_inputs::hostile(400_000) {
+        if matches!(name, "nested loops" | "faulty module calls") {
+            continue;
+        }
+        let root = directory(
+            &format!("long {name}"),
+            &[(path, &text), ("m/a.tf", "variable \"x\" {}\n")],
+        )?;
+        let start = Instant::now();
+        _ = format(&text);
+        let config = Some((Path::new("c.hcl"), plugin()));
+        _ = lint(&root, &[PathBuf::new()], config)?;
+        assert!(
+            start.elapsed().as_secs() < 15,
+            "{name}: {:?}",
+            start.elapsed()
+        );
     }
     Ok(())
 }

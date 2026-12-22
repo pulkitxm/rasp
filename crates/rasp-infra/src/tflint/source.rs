@@ -1,3 +1,4 @@
+use std::cell::OnceCell;
 use std::path::Path;
 
 use unicode_segmentation::UnicodeSegmentation;
@@ -19,6 +20,15 @@ pub(super) struct Source {
     pub(super) text: String,
     pub(super) shadow: String,
     lines: Vec<usize>,
+    marks: OnceCell<Marks>,
+}
+
+const MARK: usize = 1024;
+
+#[derive(Debug, Default)]
+struct Marks {
+    points: Vec<(usize, usize, usize)>,
+    strings: Vec<(usize, usize)>,
 }
 
 impl Source {
@@ -38,6 +48,7 @@ impl Source {
             text,
             shadow,
             lines,
+            marks: OnceCell::new(),
         }
     }
 
@@ -61,50 +72,59 @@ impl Source {
             .and_then(|index| self.lines.get(index))
             .copied()
             .unwrap_or(0);
-        let mut before = self.text.get(start..offset).unwrap_or_default();
-        let mut line = line;
+        let marks = self.marks.get_or_init(|| self.mark());
         let mut tabs = if self.is_json() {
-            before.matches('\t').count()
+            self.count(marks, start, offset).1
         } else {
             0
         };
-        let decoded = self.decoded(before, start, offset);
-        if let Some(decoded) = &decoded {
-            line += decoded.matches('\n').count();
-            if let Some((_, last)) = decoded.rsplit_once('\n') {
-                before = last;
-                tabs = 0;
-            } else {
-                before = decoded;
-            }
-        }
-        let column = if before.is_ascii() {
-            before.len()
-        } else {
-            before.graphemes(true).count()
+        let open = marks.string(offset).filter(|open| *open >= start);
+        let inside = open.and_then(|open| self.shadow.get(open..offset));
+        let (Some(open), Some(inside)) = (open, inside) else {
+            return (line, self.count(marks, start, offset).0 + tabs + 1);
         };
-        (line, column + tabs + 1)
+        let column = if let Some((_, last)) = inside.rsplit_once('\n') {
+            tabs = 0;
+            graphemes(last)
+        } else {
+            self.count(marks, start, open).0 + graphemes(&format!("\"{inside}")) - 1
+        };
+        (line + inside.matches('\n').count(), column + tabs + 1)
     }
 
-    fn decoded(&self, before: &str, start: usize, offset: usize) -> Option<String> {
-        if self.shadow.is_empty() || !before.contains('\\') {
-            return None;
-        }
-        let mut open = None;
-        let mut escaped = false;
-        for (index, byte) in before.bytes().enumerate() {
-            if byte == b'"' && !escaped {
-                open = if open.is_some() {
-                    None
-                } else {
-                    Some(start + index + 1)
-                };
+    fn count(&self, marks: &Marks, start: usize, offset: usize) -> (usize, usize) {
+        let mark = marks
+            .points
+            .partition_point(|(at, _, _)| *at <= offset)
+            .checked_sub(1)
+            .and_then(|index| marks.points.get(index))
+            .filter(|(at, _, _)| *at >= start);
+        let (from, columns, tabs) = mark.copied().unwrap_or((start, 0, 0));
+        let rest = self.text.get(from..offset).unwrap_or_default();
+        (columns + graphemes(rest), tabs + rest.matches('\t').count())
+    }
+
+    fn mark(&self) -> Marks {
+        let mut marks = Marks::default();
+        let mut start = 0;
+        for line in self.text.split_inclusive('\n') {
+            if !self.shadow.is_empty() {
+                strings(line, start, &mut marks.strings);
             }
-            escaped = !escaped && byte == b'\\';
+            if line.len() > MARK {
+                let mut last = 0;
+                let mut tabs = 0;
+                for (count, (at, text)) in line.grapheme_indices(true).enumerate() {
+                    if at >= last + MARK {
+                        last = at;
+                        marks.points.push((start + at, count, tabs));
+                    }
+                    tabs += usize::from(text == "\t");
+                }
+            }
+            start += line.len();
         }
-        let open = open?;
-        let raw = self.text.get(start..open)?;
-        Some(format!("{raw}{}", self.shadow.get(open..offset)?))
+        marks
     }
 
     pub(super) fn finding(
@@ -158,6 +178,7 @@ impl Source {
     }
 
     pub(super) fn parse_json(&self, schema: json::Schema) -> Result<Tree<'_>, Vec<Finding>> {
+        limit::at(&self.path);
         let report = |errors: Vec<(Span, String)>| {
             errors
                 .into_iter()
@@ -182,6 +203,41 @@ impl Source {
             Err(report(converter.errors))
         }
     }
+}
+
+impl Marks {
+    fn string(&self, offset: usize) -> Option<usize> {
+        let index = self.strings.partition_point(|(open, _)| *open <= offset);
+        let (open, close) = self.strings.get(index.checked_sub(1)?)?;
+        (offset <= *close).then_some(*open)
+    }
+}
+
+fn graphemes(text: &str) -> usize {
+    if text.is_ascii() {
+        text.len()
+    } else {
+        text.graphemes(true).count()
+    }
+}
+
+fn strings(line: &str, start: usize, output: &mut Vec<(usize, usize)>) {
+    let mut open = None;
+    let mut escaped = false;
+    for (index, byte) in line.bytes().enumerate() {
+        if byte == b'"' && !escaped {
+            let at = start + index;
+            open = match open {
+                Some(open) => {
+                    output.push((open, at));
+                    None
+                }
+                None => Some(at + 1),
+            };
+        }
+        escaped = !escaped && byte == b'\\';
+    }
+    output.extend(open.map(|open| (open, start + line.len())));
 }
 
 #[derive(Debug)]
@@ -220,6 +276,7 @@ fn collect<'e, 'a>(body: &'e Body<'a>, values: &mut Vec<&'e Expr<'a>>) {
 }
 
 pub(super) fn read(path: &Path, shown: String) -> Result<Source, Finding> {
+    limit::at(&shown);
     let failure = |message| Finding {
         path: shown.clone(),
         ..super::nowhere(message)

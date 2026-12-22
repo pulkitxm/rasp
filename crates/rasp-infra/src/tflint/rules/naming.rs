@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use regex::Regex;
 
 use super::Report;
@@ -87,6 +89,7 @@ pub(super) fn check(report: &mut Report<'_, '_, '_>) {
     };
     let module = report.module;
     let mut names: Vec<(&str, usize, Span, &str)> = Vec::new();
+    let mut locals: HashMap<&str, (usize, Span)> = HashMap::new();
     for unit in module.units() {
         let span = module.span(unit.file, unit.block);
         match unit.block.name.text {
@@ -107,16 +110,16 @@ pub(super) fn check(report: &mut Report<'_, '_, '_>) {
             "locals" => {
                 for (file, attribute) in &unit.attributes {
                     let span = attribute.name.span.to(attribute.value.span);
-                    names.retain(|(kind, _, _, name)| {
-                        *kind != "locals" || *name != attribute.name.text
-                    });
-                    names.push(("locals", *file, span, attribute.name.text));
+                    _ = locals.insert(attribute.name.text, (*file, span));
                 }
             }
             _ => {}
         }
     }
-    for (kind, file, span, name) in names {
+    let locals = locals
+        .into_iter()
+        .map(|(name, (file, span))| ("locals", file, span, name));
+    for (kind, file, span, name) in names.into_iter().chain(locals) {
         let format = formats.iter().find(|format| format.kind == kind);
         if let Some(format) = format
             && !format.regex.is_match(name)

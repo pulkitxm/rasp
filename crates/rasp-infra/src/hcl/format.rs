@@ -34,7 +34,13 @@ fn pass(source: &str) -> Result<(String, bool), Error> {
     };
     normalizer.body(&body, true);
     normalizer.copy_to(source.len());
-    let mut formatted = layout(&normalizer.pieces);
+    let Some(mut formatted) = layout(&normalizer.pieces) else {
+        return Err(error(
+            source,
+            0,
+            "one line is so long that aligning the lines beside it needs too much space",
+        ));
+    };
     let written = tokens
         .iter()
         .rev()

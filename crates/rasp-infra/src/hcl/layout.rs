@@ -3,6 +3,7 @@ use std::borrow::Cow;
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use super::lexer::Kind;
+use crate::limit;
 
 #[derive(Debug, Clone)]
 pub(super) struct Piece<'a> {
@@ -20,14 +21,26 @@ struct Line<'p, 'a> {
     pad_comment: usize,
 }
 
-pub(super) fn layout(pieces: &[Piece<'_>]) -> String {
+const MAX_OUTPUT: usize = 1 << 26;
+
+pub(super) fn layout(pieces: &[Piece<'_>]) -> Option<String> {
     let mut lines = split(pieces);
     mark_cells(&mut lines);
     indent(&mut lines);
     align(&mut lines);
-    let size = pieces.iter().map(|piece| piece.text.len() + 1).sum();
+    let size: usize = pieces.iter().map(|piece| piece.text.len() + 1).sum();
+    let padding: usize = lines
+        .iter()
+        .map(|line| line.pad_assign + line.pad_comment)
+        .sum();
+    if padding > MAX_OUTPUT.max(size) {
+        return None;
+    }
     let mut output = String::with_capacity(size);
     for line in &lines {
+        if limit::step() {
+            break;
+        }
         if !line.pieces.is_empty() {
             push_spaces(&mut output, line.indent * 2);
         }
@@ -45,7 +58,7 @@ pub(super) fn layout(pieces: &[Piece<'_>]) -> String {
         }
         output.push_str(line.newline);
     }
-    output
+    Some(output)
 }
 
 fn push_spaces(output: &mut String, count: usize) {

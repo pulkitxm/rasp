@@ -76,9 +76,15 @@ impl Annotations {
 
     pub(super) fn ignores(&self, finding: &Finding) -> bool {
         matches(&self.file, finding.rule)
-            || self.lines.iter().any(|(line, names)| {
-                (*line == finding.line || line + 1 == finding.line) && matches(names, finding.rule)
-            })
+            || self
+                .lines
+                .iter()
+                .skip(
+                    self.lines
+                        .partition_point(|(line, _)| line + 1 < finding.line),
+                )
+                .take_while(|(line, _)| *line <= finding.line)
+                .any(|(_, names)| matches(names, finding.rule))
     }
 }
 

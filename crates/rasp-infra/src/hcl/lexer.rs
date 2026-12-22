@@ -1,4 +1,5 @@
 use crate::Error;
+use crate::limit;
 use crate::text::{Fault, Span, error};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,6 +122,7 @@ struct Lexer<'a> {
     modes: Vec<Mode<'a>>,
     faults: Vec<Fault>,
     seen: [usize; 4],
+    open_comment: bool,
 }
 
 pub fn lex(source: &str) -> Result<Vec<Token>, Error> {
@@ -158,6 +160,7 @@ fn run(source: &str, offset: usize, mode: Mode<'_>) -> (Vec<Token>, Vec<Fault>) 
         modes: vec![mode],
         faults: Vec::new(),
         seen: [0; 4],
+        open_comment: false,
     };
     lexer.run();
     (lexer.tokens, lexer.faults)
@@ -244,7 +247,7 @@ impl<'a> Lexer<'a> {
     }
 
     fn run(&mut self) {
-        while !self.rest().is_empty() {
+        while !self.rest().is_empty() && !limit::step() {
             match self.modes.last().copied() {
                 Some(Mode::Quoted) => self.quoted(),
                 Some(Mode::Heredoc { marker }) => self.heredoc(marker),
@@ -280,10 +283,14 @@ impl<'a> Lexer<'a> {
             self.push(Kind::LineComment, length);
             return;
         }
-        let comment = rest.strip_prefix("/*").and_then(|body| body.find("*/"));
-        if let Some(length) = comment {
-            self.push(Kind::BlockComment, length + 4);
-            return;
+        if !self.open_comment
+            && let Some(body) = rest.strip_prefix("/*")
+        {
+            if let Some(length) = body.find("*/") {
+                self.push(Kind::BlockComment, length + 4);
+                return;
+            }
+            self.open_comment = true;
         }
         let Some(first) = rest.chars().next() else {
             return;

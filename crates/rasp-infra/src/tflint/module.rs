@@ -148,10 +148,10 @@ impl<'m, 'a> Module<'m, 'a> {
     }
 
     pub(super) fn values(&self) -> impl Iterator<Item = (usize, &'m Expr<'a>)> + '_ {
-        self.files
-            .iter()
-            .enumerate()
-            .flat_map(|(index, file)| file.values().into_iter().map(move |value| (index, value)))
+        self.files.iter().enumerate().flat_map(|(index, file)| {
+            limit::at(&file.source.path);
+            file.values().into_iter().map(move |value| (index, value))
+        })
     }
 
     pub(super) fn scope(
@@ -178,11 +178,11 @@ impl<'m, 'a> Module<'m, 'a> {
                     .insert(attribute.name.text, (*file, &attribute.value));
             }
         }
-        scope.calls = self
-            .all("module")
-            .flat_map(|unit| &unit.attributes)
-            .copied()
-            .collect();
+        for unit in self.all("module") {
+            for (file, attribute) in &unit.attributes {
+                scope.add_call(*file, attribute);
+            }
+        }
         scope
     }
 
@@ -534,7 +534,9 @@ fn overridden<'u, 'm, 'a>(
         unit.block.labels.iter().map(|label| label.text).collect()
     };
     let same = |known: &Unit<'m, 'a>| {
-        unit.block.name.text == known.block.name.text && labels(unit) == labels(known)
+        !limit::step()
+            && unit.block.name.text == known.block.name.text
+            && labels(unit) == labels(known)
     };
     let mut index = units.iter().position(same)?;
     if unit.block.name.text == "provider"
@@ -843,6 +845,9 @@ impl<'c, 'l, 'm, 'a> Calls<'c, 'l, 'm, 'a> {
             if limit::look() {
                 break;
             }
+            if let Some(file) = module.files.get(unit.file) {
+                limit::at(&file.source.path);
+            }
             if let Some(target) = last.get(unit.label(0))
                 && !self.call(module, unit, target, scope, &mut below)
             {
@@ -1019,6 +1024,9 @@ impl<'c, 'l, 'm, 'a> Calls<'c, 'l, 'm, 'a> {
         scope: &Scope<'m, 'a>,
         child: &Module<'_, '_>,
     ) -> Vec<HashMap<String, Value>> {
+        if let Some(file) = parent.files.get(unit.file) {
+            limit::at(&file.source.path);
+        }
         let mut evaluator = Evaluator::new(Some(scope));
         evaluator.inputs = child
             .all("variable")

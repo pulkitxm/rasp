@@ -12,9 +12,11 @@ mod source;
 mod types;
 mod value;
 
+use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
+use annotation::Annotations;
 use config::Config;
 pub use module::normal;
 use module::{Calls, Store};
@@ -250,11 +252,14 @@ fn check(root: &Path, dir: &Path, config: &Config) -> Result<Vec<Finding>, Vec<F
     fail(module.check_versions(&scope))?;
     let directory = slashed(dir);
     let mut findings = rules::run(module, config, &scope, &directory);
+    let annotations: HashMap<&str, &Annotations> = files
+        .iter()
+        .map(|file| file.source.path.as_str())
+        .zip(&annotations)
+        .collect();
     findings.retain(|finding| {
-        !config.is_ignorable(finding.rule)
-            || !files.iter().zip(&annotations).any(|(file, annotations)| {
-                file.source.path == finding.path && annotations.ignores(finding)
-            })
+        let ignored = annotations.get(finding.path.as_str());
+        !config.is_ignorable(finding.rule) || !ignored.is_some_and(|known| known.ignores(finding))
     });
     Ok(findings)
 }

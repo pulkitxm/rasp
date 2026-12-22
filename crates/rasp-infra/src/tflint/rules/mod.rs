@@ -11,6 +11,7 @@ use super::eval::Scope;
 use super::module::Module;
 use super::value::Type;
 use super::{Finding, Severity};
+use crate::limit;
 use crate::text::Span;
 
 pub(super) use versions::is_constraint;
@@ -182,7 +183,7 @@ pub(super) fn run<'m, 'a>(
 ) -> Vec<Finding> {
     let mut findings = Vec::new();
     for rule in RULES {
-        if !config.is_enabled(rule.name, rule.level) {
+        if limit::look() || !config.is_enabled(rule.name, rule.level) {
             continue;
         }
         let mut report = Report {
