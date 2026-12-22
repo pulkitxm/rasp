@@ -10674,7 +10674,7 @@ impl Parser {
   584 =>  /* p_expr_ref: "^" "(" expr_value rparen  */
   /* "src/parser/parse.y":5582  */
                     {
-                        if self.yylexer.has_newline(yystack.location_at (1).end, yystack.location_at (0).begin) {
+                        if self.yylexer.has_newline(yystack.location_at (0).begin, yystack.location_at (0).end) {
                             self.builder.since(32, yystack.location_at (0))?;
                         }
                         self.builder.since(31, yystack.location_at (2))?;

@@ -5580,7 +5580,7 @@ opt_block_args_tail:
 
       p_expr_ref: tCARET tLPAREN expr_value rparen
                     {
-                        if self.yylexer.has_newline(@3.end, @4.begin) {
+                        if self.yylexer.has_newline(@4.begin, @4.end) {
                             self.builder.since(32, @4)?;
                         }
                         self.builder.since(31, @2)?;

@@ -1028,7 +1028,9 @@ impl Lexer {
                     } else if self.lex_state.is_arg()
                         || self.lex_state.is_all(EXPR_END | EXPR_LABEL)
                     {
-                        result = Self::tLPAREN_ARG;
+                        if self.version >= 25 || self.lex_state.is_arg() {
+                            result = Self::tLPAREN_ARG;
+                        }
                     } else if self.lex_state.is_some(EXPR_ENDFN) && !self.is_lambda_beginning() {
                         self.warn(
                             DiagnosticMessage::ParenthesesIterpretedAsArglist {},

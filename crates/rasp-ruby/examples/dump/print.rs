@@ -91,34 +91,25 @@ fn dump(node: Node<'_>, binary: bool, depth: usize, out: &mut String) {
     }
 }
 
-fn main() {
-    let version = std::env::args().nth(1).unwrap().replace('.', "");
-    let version = version.parse().unwrap();
-    let list = std::fs::read_to_string(std::env::args().nth(2).unwrap()).unwrap();
-    let mut stdout = std::io::BufWriter::new(std::io::stdout().lock());
-    for path in list.lines() {
-        let mut out = format!("=== {path}\n");
-        let bytes = std::fs::read(path).unwrap();
-        if let Ok(source) = Source::decode(path, bytes) {
-            let parsed = rasp_ruby::parse::parse(&source, version);
-            if let Some((at, message)) = &parsed.error {
-                _ = writeln!(out, "INVALID {at} {message}");
-            } else {
-                if let Some(root) = parsed.tree.root() {
-                    dump(root, source.binary().is_some(), 0, &mut out);
-                }
-                out.push_str("TOKENS\n");
-                for t in &parsed.tokens {
-                    _ = writeln!(out, "{} {}-{}", t.kind, t.begin, t.end);
-                }
-                out.push_str("COMMENTS\n");
-                for c in &parsed.comments {
-                    _ = writeln!(out, "{}-{}", c.0, c.1);
-                }
-            }
-        } else {
-            out.push_str("INVALID enc\n");
-        }
-        std::io::Write::write_all(&mut stdout, out.as_bytes()).unwrap();
+pub fn print(path: &str, bytes: Vec<u8>, version: u16) -> String {
+    let mut out = String::new();
+    let Ok(source) = Source::decode(path, bytes) else {
+        return "INVALID enc\n".to_owned();
+    };
+    let parsed = rasp_ruby::parse::parse(&source, version);
+    if let Some((at, message)) = &parsed.error {
+        return format!("INVALID {at} {message}\n");
     }
+    if let Some(root) = parsed.tree.root() {
+        dump(root, source.binary().is_some(), 0, &mut out);
+    }
+    out.push_str("TOKENS\n");
+    for t in &parsed.tokens {
+        _ = writeln!(out, "{} {}-{}", t.kind, t.begin, t.end);
+    }
+    out.push_str("COMMENTS\n");
+    for c in &parsed.comments {
+        _ = writeln!(out, "{}-{}", c.0, c.1);
+    }
+    out
 }

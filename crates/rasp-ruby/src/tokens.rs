@@ -138,6 +138,21 @@ pub(crate) fn normalize(
                 kind: "tUNARY_NUM",
                 ..token
             }),
+            "tPIPE"
+                if version < 27
+                    && raw
+                        .get(at + 1)
+                        .is_some_and(|next| next.kind == "tPIPE" && next.begin == token.end) =>
+            {
+                out.push(Token {
+                    kind: "tOROP",
+                    end: token.end + 1,
+                    ..token
+                });
+                last = token.end + 1;
+                at += 2;
+                continue;
+            }
             "tBACK_REF" if version < 33 && at > 0 && raw[at - 1].kind == "tSTRING_DVAR" => {
                 out.push(Token {
                     kind: "tGVAR",

@@ -2128,7 +2128,7 @@ impl Builder {
             Node::CSend(CSend { args, .. }) => {
                 validate_block_and_block_arg(args)?;
             }
-            Node::Super(Super { args, .. }) if self.version != 33 => {
+            Node::Super(Super { args, .. }) => {
                 validate_block_and_block_arg(args)?;
             }
             _ => {}
