@@ -19,6 +19,10 @@ impl Parser<'_> {
             short: self.tok == Token::Dollar,
             ..ParamExp::default()
         };
+        if self.loose && !pe.short && self.odd_param() {
+            self.loose_param(&mut pe, old)?;
+            return Ok(Some(pe));
+        }
         if !pe.short && self.r == '(' {
             self.check_lang(pe.dollar, ZSH, "parameter expansion flags")?;
             pe.flags = Some(self.zsh_flags()?);
@@ -150,9 +154,7 @@ impl Parser<'_> {
         pe.index = Some(self.either_index()?);
         while self.r == '[' {
             let pos = self.next_pos();
-            if !self.lenient {
-                self.check_lang(pos, ZSH, "multiple subscripts")?;
-            }
+            self.check_lang(pos, ZSH, "multiple subscripts")?;
             self.pos = pos;
             _ = self.rune();
             pe.subscripts.push(self.either_index()?);
@@ -372,11 +374,11 @@ impl Parser<'_> {
             }
             _ => {
                 self.new_lit(self.r);
-                while is_name_char(self.r) || self.r == ESC_NEWL || (self.r == MASK && !pe.short) {
+                while self.names(self.r) || self.r == ESC_NEWL || (self.r == MASK && !pe.short) {
                     _ = self.rune();
                 }
                 self.val = self.end_lit();
-                if !is_number(&self.val) && !valid_name(&self.val) {
+                if !is_number(&self.val) && !self.name_ok(&self.val) {
                     if pe.short {
                         return Ok(false);
                     }
@@ -419,37 +421,26 @@ impl Parser<'_> {
         Ok(Expansion { op, word })
     }
 
-    pub(super) fn assigned_index(&mut self, more: &mut Vec<ArithmExpr>) -> Res<ArithmExpr> {
-        if !self.lenient {
-            return self.either_index();
-        }
-        let old = std::mem::replace(&mut self.quote, quote::RUNE_BY_RUNE);
-        let first = self.either_index()?;
-        while self.r == '[' {
-            self.pos = self.next_pos();
-            _ = self.rune();
-            more.push(self.either_index()?);
-        }
-        self.quote = old;
-        self.next()?;
-        Ok(first)
-    }
-
     pub(crate) fn either_index(&mut self) -> Res<ArithmExpr> {
         let lpos = self.pos;
         if self.lang == Lang::Zsh {
             return self.zsh_subscript(lpos);
         }
         let old = std::mem::replace(&mut self.quote, quote::PARAM_EXP_ARITHM);
+        let expr = self.index_expr(lpos)?;
+        let expr = self.more_index(expr)?;
+        self.quote = old;
+        self.matched_arithm(lpos, Token::LeftBrack, Token::RightBrack)?;
+        Ok(expr)
+    }
+
+    pub(super) fn index_expr(&mut self, lpos: Pos) -> Res<ArithmExpr> {
         self.next()?;
         if matches!(self.tok, Token::Star | Token::At) {
             self.tok.text().clone_into(&mut self.val);
             self.tok = Token::LitWord;
         }
-        let expr = self.follow_arithm(Token::LeftBrack, lpos)?;
-        self.quote = old;
-        self.matched_arithm(lpos, Token::LeftBrack, Token::RightBrack)?;
-        Ok(expr)
+        self.follow_arithm(Token::LeftBrack, lpos)
     }
 
     fn zsh_subscript(&mut self, lpos: Pos) -> Res<ArithmExpr> {

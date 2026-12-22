@@ -176,7 +176,6 @@ pub(crate) struct Assign {
     pub(crate) naked: bool,
     pub(crate) name: Option<Lit>,
     pub(crate) index: Option<ArithmExpr>,
-    pub(crate) subscripts: Vec<ArithmExpr>,
     pub(crate) value: Option<Word>,
     pub(crate) array: Option<ArrayExpr>,
 }
@@ -580,7 +579,7 @@ impl ParamExp {
         if !self.short {
             return self.rbrace.add_col(1);
         }
-        if let Some(index) = self.subscripts.last().or(self.index.as_ref()) {
+        if let Some(index) = &self.index {
             return index.end().add_col(1);
         }
         self.param.as_ref().map_or(Pos::NONE, |param| param.end)
@@ -812,7 +811,6 @@ pub(crate) struct ArrayExpr {
 #[derive(Debug, Default)]
 pub(crate) struct ArrayElem {
     pub(crate) index: Option<ArithmExpr>,
-    pub(crate) subscripts: Vec<ArithmExpr>,
     pub(crate) value: Option<Word>,
     pub(crate) comments: Vec<Comment>,
 }
@@ -840,6 +838,7 @@ pub(crate) struct ExtGlob {
     pub(crate) op_pos: Pos,
     pub(crate) op: Token,
     pub(crate) pattern: Lit,
+    pub(crate) word: Option<Word>,
 }
 
 #[derive(Debug)]

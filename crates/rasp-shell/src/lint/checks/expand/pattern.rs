@@ -1,8 +1,10 @@
 use super::super::super::tree::Id;
-use super::array::{brace_parts, in_braces};
+use super::array::brace_parts;
+use super::concat::holds_array;
 use super::flat::{expands_to_files, has_glob};
-use super::{Lint, Severity};
+use super::{Lint, Severity, continues, mark};
 use crate::ast::{Command, Loop, ParamExp, TestExpr, WordPart};
+use crate::lint::fix::Edit;
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -13,7 +15,8 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             Node::CaseItem(_) => {
                 for (pattern, word) in tree.words(id) {
                     if word.parts.iter().any(is_expansion) && !has_glob(word) {
-                        lint.at(
+                        mark(
+                            lint,
                             2254,
                             Severity::Warning,
                             pattern,
@@ -28,8 +31,10 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                 if let TestExpr::Word(word) = &test.y
                     && matches!(word.parts.as_slice(), [WordPart::Param(_)])
                     && let Some(right) = tree.children(id).nth(1)
+                    && !continues(tree, right)
                 {
-                    lint.at(
+                    mark(
+                        lint,
                         2053,
                         Severity::Warning,
                         right,
@@ -42,8 +47,10 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                     && let Some((value, word)) = tree.words(id).last()
                     && assign.value.is_some()
                     && expands_to_files(word)
+                    && !holds_array(tree, word)
                 {
-                    lint.at(
+                    mark(
+                        lint,
                         2125,
                         Severity::Warning,
                         value,
@@ -81,11 +88,13 @@ fn trimmed(lint: &mut Lint<'_, '_>, id: Id) {
     for (word, _) in tree.words(id) {
         for part in tree.children(word) {
             if matches!(tree.node(part), Node::Part(part) if is_expansion(part)) {
-                lint.at(
+                let fix = Edit::quote(tree.span(part), lint.depth(part));
+                lint.fixable(
                     2295,
                     Severity::Info,
-                    part,
+                    lint.tree.span(part),
                     "Quote this inner expansion to remove its value as text and not as a pattern.",
+                    fix,
                 );
             }
         }
@@ -104,8 +113,9 @@ fn looped(lint: &mut Lint<'_, '_>, id: Id) {
         let braces = brace_parts(word);
         for (at, part) in tree.children(word_id).enumerate() {
             let expands = matches!(tree.node(part), Node::Part(part) if is_expansion(part));
-            if expands && !in_braces(&braces, at) {
-                lint.at(
+            if expands && !braces.hold(at) {
+                mark(
+                    lint,
                     2231,
                     Severity::Info,
                     part,

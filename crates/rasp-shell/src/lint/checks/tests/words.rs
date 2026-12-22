@@ -5,10 +5,11 @@ use super::cond::{
     Operand, Piece, bracket_end, chunk, constant, is_brace, is_glob, pieces, skeleton, source,
     split_tests,
 };
-use super::first::chunk_end;
+use super::first::{chunk_end, nameless};
 use super::{Lint, Severity};
 use crate::ast::{ArrayExpr, Assign, Command, DeclClause, SubstForm, Word, WordPart};
 use crate::lexer::is_number;
+use crate::lint::fix::Edit;
 use crate::lint::shell::Shell;
 use crate::lint::tree::{Id, Tree};
 use crate::lint::words::{assign_name, is_name, literal, param_name, part_literal};
@@ -110,11 +111,14 @@ fn copy(lint: &mut Lint<'_, '_>, args: &[Operand<'_>]) {
             return;
         }
         if text.starts_with('-') && !text.starts_with("--") && text.contains('r') {
-            lint.at(
+            let (start, stop) = lint.tree.span(arg.id);
+            let fix = vec![Edit::tail(stop, stop - start, "-R", lint.depth(arg.id))];
+            lint.fixable(
                 2336,
                 Severity::Warning,
-                arg.id,
+                lint.tree.span(arg.id),
                 "`cp -r` handles special files in a way that differs between systems. Use `cp -R`.",
+                fix,
             );
             return;
         }
@@ -235,13 +239,17 @@ fn lone_equals(lint: &mut Lint<'_, '_>, args: &[Operand<'_>]) {
         } else {
             continue;
         };
-        lint.span(
-            2290,
-            Severity::Error,
-            (start, stop),
-            "An assignment has no spaces around the equals sign.",
-        );
+        spaced(lint, (start, stop));
     }
+}
+
+fn spaced(lint: &mut Lint<'_, '_>, span: (usize, usize)) {
+    lint.span(
+        2290,
+        Severity::Error,
+        span,
+        "An assignment has no spaces around the equals sign.",
+    );
 }
 
 fn declaration(lint: &mut Lint<'_, '_>, id: Id, decl: &DeclClause) {
@@ -251,6 +259,12 @@ fn declaration(lint: &mut Lint<'_, '_>, id: Id, decl: &DeclClause) {
         .filter(|id| matches!(tree.node(*id), Node::Assign(_)))
         .skip(decl.assigns.len())
         .collect();
+    for id in &children {
+        if matches!(tree.node(*id), Node::Assign(assign) if nameless(assign)) {
+            let start = tree.span(*id).0;
+            spaced(lint, (start, start + 1));
+        }
+    }
     let words: Vec<Operand<'_>> = children
         .iter()
         .filter(|id| matches!(tree.node(**id), Node::Assign(assign) if assign.name.is_none()))
@@ -331,7 +345,7 @@ fn elements(lint: &mut Lint<'_, '_>, id: Id, array: &ArrayExpr) {
         if let Some(index) = &elem.index {
             empty_element(lint, index.end().offset() as usize);
         } else if let Some(word) = &elem.value {
-            literal_equals(lint, word);
+            literal_equals(lint, word, lint.depth(id) + 2);
         }
     }
 }
@@ -354,7 +368,7 @@ fn empty_element(lint: &mut Lint<'_, '_>, index: usize) {
     }
 }
 
-fn literal_equals(lint: &mut Lint<'_, '_>, word: &Word) {
+fn literal_equals(lint: &mut Lint<'_, '_>, word: &Word, depth: usize) {
     for part in &word.parts {
         let WordPart::Lit(lit) = part else {
             continue;
@@ -366,12 +380,12 @@ fn literal_equals(lint: &mut Lint<'_, '_>, word: &Word) {
             text.trim_start_matches(|c: char| c.is_ascii_digit())
                 .starts_with('=')
         }) {
-            lint.span(
+            let fix = Edit::quote((start + from, start + to), depth);
+            lint.fixable(
                 2191,
                 Severity::Warning,
                 (start + from, start + to),
-                "This equals sign is plain text. Write `[index]=value` without spaces to set an element.",
-            );
+                "This equals sign is plain text. Write `[index]=value` without spaces to set an element.", fix);
             return;
         }
     }

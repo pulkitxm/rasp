@@ -225,6 +225,7 @@ impl Parser<'_> {
             if self.stop_token() {
                 return Err(fail(stmt.position, "`!` cannot form a statement alone"));
             }
+            self.loose_negation(&mut stmt)?;
             if self.got_rsrv("!")?.is_some() {
                 return Err(fail(
                     stmt.position,
@@ -303,7 +304,9 @@ impl Parser<'_> {
             let op_pos = self.pos;
             self.next()?;
             _ = self.got(Token::Newl)?;
-            let Some(y) = self.stmt_pipe(Stmt::at(self.pos), true)? else {
+            let mut y = Stmt::at(self.pos);
+            self.loose_negation(&mut y)?;
+            let Some(y) = self.stmt_pipe(y, true)? else {
                 return Err(follow_err(op_pos, op.text(), "a statement"));
             };
             let negated = std::mem::take(&mut stmt.negated);
@@ -363,7 +366,8 @@ impl Parser<'_> {
         }
         let name = self.new_literal(self.pos, self.val.clone());
         self.next()?;
-        if self.tok == Token::LeftParen && (!self.is_zsh() || self.r == ')') {
+        let test = self.loose && name.value == "[";
+        if self.tok == Token::LeftParen && !test && (!self.is_zsh() || self.r == ')') {
             self.next()?;
             self.follow(name.pos, "foo(", Token::RightParen)?;
             if !self.valid_func_name(&name.value) {
@@ -418,7 +422,7 @@ impl Parser<'_> {
             }
             "[[" => self.test_clause(stmt)?,
             "]]" => return Err(self.cur_err("`]]` can only be used to close a test")),
-            "let" if !posix => self.let_clause(stmt)?,
+            "let" if !posix && !self.plain_let() => self.let_clause(stmt)?,
             "function" if posix => return Ok(Some("`function` declarations")),
             "function" => self.keyword_func(stmt)?,
             "declare" | "local" | "export" | "readonly" | "typeset" | "nameref" => {
@@ -453,7 +457,7 @@ impl Parser<'_> {
         match self.val.as_str() {
             "declare" => self.lang.is_bash() || self.is_zsh(),
             "local" | "export" | "readonly" | "typeset" => self.lang != Lang::Posix,
-            "nameref" => self.lang != Lang::Posix && !self.lenient,
+            "nameref" => self.lang != Lang::Posix && !self.wide,
             _ => false,
         }
     }
@@ -488,6 +492,9 @@ impl Parser<'_> {
             if self.tok == Token::LitWord && args.is_empty() && self.is_decl_keyword() {
                 self.check_inline_assigns(&assigns)?;
                 return self.decl_clause(stmt, assigns);
+            }
+            if self.loose_paren(&mut args)? {
+                continue;
             }
             match self.tok {
                 Token::RightParen if self.quote != quote::SUB_CMD => {
@@ -525,7 +532,7 @@ impl Parser<'_> {
     }
 
     fn check_inline_assigns(&self, assigns: &[Assign]) -> Res<()> {
-        if self.lenient {
+        if self.wide {
             return Ok(());
         }
         assigns

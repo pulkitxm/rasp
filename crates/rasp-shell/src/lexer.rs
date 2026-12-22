@@ -102,6 +102,18 @@ enum Peeked {
 }
 
 impl Parser<'_> {
+    pub(crate) fn names(&self, r: char) -> bool {
+        is_name_char(r) || (self.wide && r.is_alphabetic())
+    }
+
+    pub(crate) fn name_ok(&self, name: &str) -> bool {
+        valid_name(name)
+            || (self.wide
+                && !name.starts_with(|c: char| c.is_ascii_digit())
+                && !name.is_empty()
+                && name.chars().all(|r| self.names(r)))
+    }
+
     fn byte(&self, at: usize) -> Option<u8> {
         self.src.as_bytes().get(at).copied()
     }
@@ -408,7 +420,10 @@ impl Parser<'_> {
         } else if self.quote == quote::ARITHM_EXPR_LET && matches!(r, '|' | '&' | '<' | '>') {
             self.spaced = true;
             self.tok = self.reg_token(r);
-        } else if self.quote & quote::ALL_ARITHM_EXPR != 0 && is_arithm_op(r) {
+        } else if self.quote & quote::ALL_ARITHM_EXPR != 0
+            && is_arithm_op(r)
+            && !(self.loose && r == '.')
+        {
             self.tok = self.arithm_token(r);
         } else if self.quote & quote::ALL_PARAM_EXP != 0 && is_param_op(r) {
             self.tok = self.param_token(r);
@@ -455,6 +470,15 @@ impl Parser<'_> {
             '=' if self.quote == quote::ARRAY_ELEMS => {
                 _ = self.rune();
                 self.tok = Token::Assgn;
+            }
+            '[' if self.plain_here() => {
+                let double = self.rune() == '[';
+                if double {
+                    _ = self.rune();
+                }
+                self.tok = Token::LitWord;
+                if double { "[[" } else { "[" }.clone_into(&mut self.val);
+                self.eql_offs = None;
             }
             '!' if self.plain_here() => {
                 _ = self.rune();
@@ -826,7 +850,7 @@ impl Parser<'_> {
                 }
                 '/' => self.quote != quote::PARAM_EXP_EXP,
                 ':' | '=' | '%' | '^' | ',' | '?' | '!' | '~' | '*' => arithm,
-                '.' => self.lang != Lang::Zsh && arithm,
+                '.' => self.lang != Lang::Zsh && arithm && !self.loose,
                 '[' | ']' if self.lang != Lang::Posix && arithm => true,
                 '[' | ']' | '+' | '-' | ' ' | '\t' | ';' | '&' | '>' | '<' | '|' | '(' | ')'
                 | '\n' | '\r' => self.quote & quote::ALL_KEEP_SPACES == 0,
@@ -990,6 +1014,7 @@ impl Parser<'_> {
                 .is_some_and(valid_name)
             && (self.naked_index || self.index_assign())
             && !self.plain_here()
+            && (!self.loose || self.index_closes())
     }
 
     fn peek_at(&self, at: usize) -> Peeked {
@@ -999,11 +1024,23 @@ impl Parser<'_> {
         self.byte(self.bsp + at).map_or(Peeked::End, Peeked::Byte)
     }
 
+    fn index_closes(&self) -> bool {
+        let rest = self.src.as_bytes().get(self.bsp..).unwrap_or_default();
+        rest.iter()
+            .take(PEEK_LIMIT)
+            .take_while(|b| **b != b'\n')
+            .any(|b| *b == b']')
+    }
+
     fn index_assign(&self) -> bool {
         let mut at = 0;
         loop {
             match self.peek_at(at) {
-                Peeked::Byte(b']') if self.lenient && self.indexed_again(at + 1) => at += 2,
+                Peeked::Byte(b']')
+                    if self.wide && matches!(self.peek_at(at + 1), Peeked::Byte(b'[')) =>
+                {
+                    at += 2;
+                }
                 Peeked::Byte(b']') => break,
                 Peeked::End
                 | Peeked::Full
@@ -1019,11 +1056,6 @@ impl Parser<'_> {
             next = self.after_continuations(&mut at);
         }
         matches!(next, Peeked::Byte(b'=') | Peeked::Full)
-    }
-
-    fn indexed_again(&self, at: usize) -> bool {
-        matches!(self.peek_at(at), Peeked::Byte(b'['))
-            && !matches!(self.peek_at(at + 1), Peeked::Byte(b']'))
     }
 
     fn after_continuations(&self, at: &mut usize) -> Peeked {

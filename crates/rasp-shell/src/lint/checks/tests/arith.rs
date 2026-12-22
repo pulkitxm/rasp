@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use super::cond::{constant, operator_start, source};
 use super::{Lint, Severity};
 use crate::ast::{ArithmExpr, Assign, Command, ParamExp, Word, WordPart};
+use crate::lexer::MASK;
 use crate::lint::shell::Shell;
 use crate::lint::tree::{Id, Tree};
 use crate::lint::words::{assign_name, is_name, literal};
@@ -40,7 +41,9 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                 );
             }
             Node::Command(Command::Let(cmd)) if lint.shell != Shell::Ksh => {
-                if let Some(ArithmExpr::Word(word)) = cmd.exprs.last() {
+                if let Some(ArithmExpr::Word(word)) = cmd.exprs.last()
+                    && !matches!(word.parts.as_slice(), [WordPart::Lit(_)])
+                {
                     fractions(lint, word);
                 }
             }
@@ -168,6 +171,11 @@ fn expression(lint: &mut Lint<'_, '_>, id: Id, expr: &ArithmExpr, place: Place) 
                 dollar(lint, id, word);
             }
             octal(lint, id, word);
+            if place == Place::Strict {
+                decimal(lint, id);
+            } else if place == Place::Loose {
+                loose_decimal(lint, id, word);
+            }
         }
         ArithmExpr::Binary(expr) => {
             let mut children = lint.tree.children(id);
@@ -226,6 +234,50 @@ fn octal(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
             "A leading zero makes this number octal, which has no digits 8 and 9.",
         );
     }
+}
+
+fn last_quoted(tree: &Tree<'_>, id: Id) -> bool {
+    let list = tree
+        .parent(id)
+        .filter(|parent| matches!(tree.node(*parent), Node::Command(Command::Let(_))));
+    source(tree, id).starts_with(['"', '\''])
+        && list.and_then(|list| tree.children(list).last()) == Some(id)
+}
+
+fn loose_decimal(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
+    let masked = word
+        .parts
+        .iter()
+        .any(|part| matches!(part, WordPart::Lit(lit) if lit.value.contains(MASK)));
+    if masked {
+        let start = lint.tree.span(id).0;
+        for (from, to) in decimals(source(lint.tree, id)).unwrap_or_default() {
+            whole_only(lint, (start + from, start + to));
+        }
+    } else if !last_quoted(lint.tree, id) {
+        decimal(lint, id);
+    }
+}
+
+fn decimal(lint: &mut Lint<'_, '_>, id: Id) {
+    let text = source(lint.tree, id);
+    let number = text.trim_start_matches(['"', '\'', '\\']);
+    if lint.shell != Shell::Ksh
+        && number.starts_with(|c: char| c.is_ascii_digit())
+        && text.contains('.')
+        && !text.contains(['$', '`'])
+    {
+        whole_only(lint, lint.tree.span(id));
+    }
+}
+
+fn whole_only(lint: &mut Lint<'_, '_>, span: (usize, usize)) {
+    lint.span(
+        2079,
+        Severity::Error,
+        span,
+        "The shell only knows integers. Use a program such as `bc` or `awk` for decimals.",
+    );
 }
 
 fn operator(tree: &Tree<'_>, left: Id, len: usize) -> (usize, usize) {
@@ -297,32 +349,73 @@ fn logical(
 
 fn fractions(lint: &mut Lint<'_, '_>, word: &Word) {
     let (start, stop) = (word.pos().offset() as usize, word.end().offset() as usize);
-    let text = lint.tree.src.get(start..stop).unwrap_or_default();
-    let depth = text.matches('(').count() == text.matches(')').count();
-    if !depth || text.contains([';', '\\']) {
+    let src = lint.tree.src;
+    let after = src
+        .get(stop..)
+        .and_then(|rest| rest.lines().next())
+        .unwrap_or_default();
+    let commented = after.trim_start_matches([' ', '\t']).starts_with('#');
+    let stop = if commented { stop + after.len() } else { stop };
+    let text = src.get(start..stop).unwrap_or_default();
+    let inner = ['"', '\'']
+        .iter()
+        .find_map(|quote| text.strip_prefix(*quote)?.strip_suffix(*quote));
+    let Some(inner) = inner else {
         return;
+    };
+    for (from, to) in decimals(inner).unwrap_or_default() {
+        whole_only(lint, (start + 1 + from, start + 1 + to));
     }
-    let mut rest = text;
+}
+
+fn decimals(text: &str) -> Option<Vec<(usize, usize)>> {
+    let mut found = Vec::new();
+    let mut at = 0;
     let mut before = ' ';
-    while let Some(c) = rest.chars().next() {
-        let len = rest
-            .find(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '.' | '_'))
-            .unwrap_or(rest.len());
-        let token = rest.get(..len).unwrap_or_default();
-        let number = c.is_ascii_digit() && before != '$' && token.contains('.');
-        let from = start + text.len() - rest.len();
-        rest = rest.get(len.max(c.len_utf8())..).unwrap_or_default();
+    let mut operand = false;
+    while let Some(rest) = text.get(at..)
+        && let Some(c) = rest.chars().next()
+    {
+        let len = token(rest);
+        let number = rest.get(..len)?;
+        if len > 0 && operand && before.is_whitespace() {
+            return None;
+        }
+        if number.matches(['"', '\'']).count() % 2 == 1 {
+            return None;
+        }
+        if c.is_ascii_digit()
+            && !matches!(before, '$' | '}')
+            && number.contains('.')
+            && !number.contains(['$', '`'])
+        {
+            found.push((at, at + len));
+        }
+        if len == 0 {
+            let broken = c == '$' && rest.chars().nth(1).is_none_or(char::is_whitespace);
+            if broken || matches!(c, '#' | ';' | '\\') {
+                return None;
+            }
+            operand &= c.is_whitespace();
+        } else {
+            operand = true;
+        }
+        at += len.max(c.len_utf8());
         before = c;
-        let ended = !rest
-            .trim_start()
-            .starts_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '$' | '.'));
-        if number && ended {
-            lint.span(
-                2079,
-                Severity::Error,
-                (from, from + len),
-                "The shell only knows integers. Use a program such as `bc` or `awk` for decimals.",
-            );
+    }
+    Some(found)
+}
+
+fn token(text: &str) -> usize {
+    let mut quote = None;
+    for (at, c) in text.char_indices() {
+        match quote {
+            Some(open) if open == c => quote = None,
+            Some(_) => {}
+            None if matches!(c, '"' | '\'') => quote = Some(c),
+            None if c.is_ascii_alphanumeric() || matches!(c, '.' | '_') => {}
+            None => return at,
         }
     }
+    text.len()
 }

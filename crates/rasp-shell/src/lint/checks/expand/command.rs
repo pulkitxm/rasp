@@ -1,10 +1,10 @@
 use super::super::super::shell::Shell;
 use super::super::super::tree::{Id, advance};
 use super::super::super::words::{is_name, literal, part_literal, unescape};
-use super::array::{brace_parts, in_braces};
+use super::array::brace_parts;
 use super::name::command_span;
 use super::tool::base;
-use super::{Lint, Severity};
+use super::{Lint, Severity, mark};
 use crate::ast::{Command, Word, WordPart};
 use crate::walk::Node;
 
@@ -56,7 +56,8 @@ fn set(lint: &mut Lint<'_, '_>, id: Id, at: usize, args: &[Word]) {
         && brace_parts(first).is_empty();
     if named || assigns {
         let word = argument(lint, id, at);
-        lint.at(
+        mark(
+            lint,
             2121,
             Severity::Warning,
             word,
@@ -78,7 +79,8 @@ fn echo(lint: &mut Lint<'_, '_>, id: Id, args: &[Word]) {
     let words: Vec<Id> = lint.tree.words(id).skip(1).map(|(word, _)| word).collect();
     for at in escapes {
         if let Some(word) = words.get(at) {
-            lint.at(
+            mark(
+                lint,
                 2028,
                 Severity::Info,
                 *word,
@@ -195,7 +197,7 @@ pub(super) fn visible_text(word: &Word) -> String {
     word.parts
         .iter()
         .enumerate()
-        .filter(|(at, _)| !in_braces(&braces, *at))
+        .filter(|(at, _)| !braces.hold(*at))
         .map(|(_, part)| visible_part(part))
         .collect()
 }

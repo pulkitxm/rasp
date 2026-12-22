@@ -264,6 +264,7 @@ impl Parser<'_> {
         self.check_lang(op_pos, BASH_MKSH, "extended globs")?;
         let mut depth = 1;
         let mut r = self.r;
+        let start = (self.bsp, self.r, self.w, self.line, self.col);
         self.new_lit(r);
         loop {
             match r {
@@ -280,6 +281,9 @@ impl Parser<'_> {
             r = self.rune();
         }
         let value = self.end_lit();
+        let word = (self.wide && value.contains(['$', '`', '"', '\'', '\\']))
+            .then(|| self.pattern_word(start))
+            .flatten();
         let pattern = self.new_literal(op_pos.add_col(2), value);
         _ = self.rune();
         self.next()?;
@@ -290,7 +294,21 @@ impl Parser<'_> {
             op_pos,
             op,
             pattern,
+            word,
         }))
+    }
+
+    fn pattern_word(&self, (bsp, r, w, line, col): (usize, char, u32, u32, u32)) -> Option<Word> {
+        let src = self.src.get(..self.bsp.checked_sub(1)?)?;
+        let mut parser = Parser::new(src, self.lang, self.max_nodes - self.open_nodes, self.plain);
+        parser.wide = true;
+        parser.loose = self.loose;
+        (parser.bsp, parser.w, parser.line, parser.col) = (bsp, w, line, col);
+        parser.r = r;
+        parser.quote = quote::PARAM_EXP_EXP;
+        parser.next().ok()?;
+        let word = parser.get_word().ok()??;
+        (parser.tok == Token::Eof).then_some(word)
     }
 
     pub(crate) fn cmd_subst(&mut self) -> Res<CmdSubst> {

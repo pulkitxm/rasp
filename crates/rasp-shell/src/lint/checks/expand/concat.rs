@@ -1,9 +1,9 @@
-use super::super::super::context::{Context, context};
+use super::super::super::context::{Context, context, split_element};
 use super::super::super::tree::{Id, Tree};
 use super::super::super::words::literal;
-use super::array::{brace_parts, every_element, in_braces};
+use super::array::{Braces, brace_parts, every_element};
 use super::bracket::{Operand, operands};
-use super::{Lint, Severity};
+use super::{Lint, Severity, mark};
 use crate::ast::{Command, SubstForm, TestExpr, Word, WordPart};
 use crate::token::Token;
 use crate::walk::Node;
@@ -15,7 +15,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             Node::Word(word) => {
                 between(lint, id, word);
                 joined(lint, id, word);
-                if holds_array(word) {
+                if holds_array(tree, word) {
                     assigned(lint, id);
                 }
             }
@@ -90,6 +90,7 @@ fn between(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
     if word.parts.iter().filter_map(double).nth(1).is_none() {
         return;
     }
+    let braces = brace_parts(word);
     for three in pieces(tree, id, word).windows(3) {
         let [before, middle, after] = three else {
             continue;
@@ -106,7 +107,7 @@ fn between(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
                 unquoted(lint, id);
                 continue;
             }
-            Some((at, _, WordPart::Lit(lit))) if !separates(word, at, &lit.value) => {
+            Some((at, _, WordPart::Lit(lit))) if !separates(&braces, at, &lit.value) => {
                 lit.value.as_str()
             }
             None => "",
@@ -125,14 +126,13 @@ fn between(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
     }
 }
 
-fn separates(word: &Word, at: usize, text: &str) -> bool {
-    brace_parts(word).into_iter().any(|(from, to)| {
-        (from..=to).contains(&at) && (at == from || at == to || text.contains(','))
-    })
+fn separates(braces: &Braces, at: usize, text: &str) -> bool {
+    braces.hold(at) && (braces.end_at(at) || text.contains(','))
 }
 
 fn unquoted(lint: &mut Lint<'_, '_>, id: Id) {
-    lint.at(
+    mark(
+        lint,
         2027,
         Severity::Warning,
         id,
@@ -164,14 +164,14 @@ fn holds_words(tree: &Tree<'_>, id: Id) -> bool {
     }
 }
 
-fn array_part(part: &WordPart) -> bool {
-    matches!(part, WordPart::Param(param) if every_element(param))
+fn array_part(tree: &Tree<'_>, part: &WordPart) -> bool {
+    matches!(part, WordPart::Param(param) if every_element(tree, param))
 }
 
-pub(super) fn holds_array(word: &Word) -> bool {
+pub(super) fn holds_array(tree: &Tree<'_>, word: &Word) -> bool {
     word.parts.iter().any(|part| match part {
-        WordPart::Double(double) => double.parts.iter().any(array_part),
-        part => array_part(part),
+        WordPart::Double(double) => double.parts.iter().any(|part| array_part(tree, part)),
+        part => array_part(tree, part),
     })
 }
 
@@ -181,7 +181,7 @@ fn joined(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
         .iter()
         .map(|part| double(part).map_or(1, <[WordPart]>::len))
         .sum();
-    if size < 2 || !holds_array(word) {
+    if size < 2 || !holds_array(lint.tree, word) {
         return;
     }
     let tree = lint.tree;
@@ -190,21 +190,24 @@ fn joined(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
         .children(id)
         .zip(&word.parts)
         .enumerate()
-        .filter(|(at, _)| !in_braces(&braces, *at))
+        .filter(|(at, _)| !braces.hold(*at))
         .flat_map(|(_, (part_id, part))| {
             let inner = double(part).map(|parts| tree.children(part_id).zip(parts));
             std::iter::once((part_id, part)).chain(inner.into_iter().flatten())
         })
-        .find(|(_, part)| array_part(part))
+        .find(|(_, part)| array_part(tree, part))
         .map(|(id, _)| id)
     else {
         return;
     };
-    if matches!(
-        context(tree, lint.shell, id),
-        Context::Argument | Context::CommandName | Context::Redirect
-    ) {
-        lint.at(
+    let splits = match context(tree, lint.shell, id) {
+        Context::Argument | Context::CommandName | Context::Redirect => true,
+        Context::Element => split_element(tree, lint.shell, id),
+        _ => false,
+    };
+    if splits {
+        mark(
+            lint,
             2145,
             Severity::Error,
             first,
@@ -219,13 +222,15 @@ fn assigned(lint: &mut Lint<'_, '_>, id: Id) {
         return;
     };
     match tree.node(parent) {
-        Node::Assign(assign) if assign.name.is_some() => lint.at(
+        Node::Assign(assign) if assign.name.is_some() => mark(
+            lint,
             2124,
             Severity::Warning,
             id,
             "This joins all elements into one string. Assign an array, or use `*` instead of `@`.",
         ),
-        Node::Test(_) => lint.at(
+        Node::Test(_) => mark(
+            lint,
             2199,
             Severity::Error,
             id,
@@ -236,7 +241,8 @@ fn assigned(lint: &mut Lint<'_, '_>, id: Id) {
 }
 
 fn bracket(lint: &mut Lint<'_, '_>, id: Id, args: &[Word]) {
-    if !args.iter().any(holds_array) {
+    let tree = lint.tree;
+    if !args.iter().any(|word| holds_array(tree, word)) {
         return;
     }
     let ids: Vec<Id> = lint.tree.words(id).map(|(id, _)| id).collect();
@@ -247,10 +253,11 @@ fn bracket(lint: &mut Lint<'_, '_>, id: Id, args: &[Word]) {
             Operand::Binary(left, right) => (left, Some(right)),
         };
         for at in std::iter::once(first).chain(second) {
-            if args.get(at).is_some_and(holds_array)
+            if args.get(at).is_some_and(|word| holds_array(tree, word))
                 && let Some(word) = ids.get(at)
             {
-                lint.at(
+                mark(
+                    lint,
                     2198,
                     Severity::Warning,
                     *word,

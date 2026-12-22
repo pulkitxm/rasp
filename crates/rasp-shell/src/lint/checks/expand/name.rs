@@ -2,7 +2,7 @@ use super::super::super::flow::plain;
 use super::super::super::tree::{Id, Tree};
 use super::super::super::words::is_name;
 use super::flat::{Unit, ends_in_class, flat, has_glob};
-use super::{Lint, Severity};
+use super::{Lint, Severity, mark, word_span};
 use crate::ast::{CallExpr, Command, Word, WordPart};
 use crate::token::Token;
 use crate::walk::Node;
@@ -16,7 +16,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     }
 }
 
-fn name_index(tree: &Tree<'_>, id: Id, call: &CallExpr) -> usize {
+pub(in super::super) fn name_index(tree: &Tree<'_>, id: Id, call: &CallExpr) -> usize {
     let first = |word: &Word| match word.parts.first() {
         Some(WordPart::Lit(lit)) => Some(lit.value.clone()),
         _ => None,
@@ -92,7 +92,8 @@ fn called(lint: &mut Lint<'_, '_>, id: Id, call: &CallExpr) {
     if matches!(units.first(), Some(Unit::Char('-') | Unit::Escaped('-')))
         && call.assigns.is_empty()
     {
-        lint.at(
+        mark(
+            lint,
             2215,
             Severity::Warning,
             name_id,
@@ -102,7 +103,8 @@ fn called(lint: &mut Lint<'_, '_>, id: Id, call: &CallExpr) {
     let element = nested_element(&units);
     let negated = matches!(name.parts.first(), Some(WordPart::Glob(_)));
     if has_glob(name) && !element && !negated {
-        lint.at(
+        mark(
+            lint,
             2211,
             Severity::Warning,
             name_id,
@@ -114,17 +116,24 @@ fn called(lint: &mut Lint<'_, '_>, id: Id, call: &CallExpr) {
     }
 }
 
-pub(super) fn command_span(tree: &Tree<'_>, id: Id) -> (usize, usize) {
+pub(in super::super) fn command_span(tree: &Tree<'_>, id: Id) -> (usize, usize) {
     let (start, stop) = tree.span(id);
     let skipped = match tree.node(id) {
         Node::Command(Command::Call(call)) => name_index(tree, id, call),
         _ => 0,
     };
-    let start = tree
+    let start = tree.words(id).nth(skipped).map_or(start, |(word, _)| {
+        let named = word_span(tree, word).0;
+        if skipped > 0 {
+            named
+        } else {
+            start + (named - tree.span(word).0)
+        }
+    });
+    let stop = tree
         .words(id)
-        .nth(skipped)
-        .filter(|_| skipped > 0)
-        .map_or(start, |(word, _)| tree.span(word).0);
+        .last()
+        .map_or(stop, |(word, _)| word_span(tree, word).1);
     tree.parent(id)
         .into_iter()
         .flat_map(|stmt| tree.children(stmt))
@@ -197,7 +206,8 @@ fn last_letter(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
         return;
     };
     if last == '/' {
-        lint.at(
+        mark(
+            lint,
             2287,
             Severity::Error,
             id,
@@ -224,10 +234,11 @@ fn last_letter(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
             | ' '
     );
     let text = whole_text(word);
-    let plain = matches!(word.parts.as_slice(), [WordPart::Lit(_)]) && text == "[";
-    if odd && !plain && !matches!(text.as_str(), "." | "\\." | " ") && !text.contains(['\t', '\n'])
-    {
-        lint.at(
+    let plain = matches!(word.parts.as_slice(), [WordPart::Lit(_)]) && text == "["
+        || matches!(word.parts.as_slice(), [WordPart::Lit(lit)] if lit.value == "\\ ");
+    if odd && !plain && !matches!(text.as_str(), "." | "\\." | " ") {
+        mark(
+            lint,
             2288,
             Severity::Warning,
             id,

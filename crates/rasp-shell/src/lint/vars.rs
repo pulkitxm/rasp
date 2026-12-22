@@ -153,8 +153,7 @@ pub(super) fn name_span(tree: &Tree<'_>, id: Id, assign: &Assign) -> (usize, usi
         .name
         .as_ref()
         .map_or(start, |name| name.end.offset() as usize);
-    let last = assign.subscripts.last().or(assign.index.as_ref());
-    let stop = last.map_or(stop, |index| {
+    let stop = assign.index.as_ref().map_or(stop, |index| {
         let after = index.end().offset() as usize;
         tree.src
             .get(after..)
@@ -239,16 +238,22 @@ impl<'a> Vars<'a> {
             Node::Part(part) => self.part(tree, id, part),
             Node::Arithm(expr) => self.arithm(tree, id, expr),
             Node::Assign(assign) => {
-                if let Some(Node::Command(Command::Call(call))) =
-                    tree.parent(id).map(|id| tree.node(id))
+                let command = tree.parent(id).map(|id| (id, tree.node(id)));
+                let prefix = match command {
+                    Some((_, Node::Command(Command::Call(call)))) => !call.args.is_empty(),
+                    Some((parent, Node::Command(Command::Decl(decl)))) => tree
+                        .children(parent)
+                        .take(decl.assigns.len())
+                        .any(|at| at == id),
+                    _ => return,
+                };
+                if matches!(command, Some((_, Node::Command(Command::Call(_))))) && !prefix {
+                    self.assignment(tree, id, assign);
+                } else if prefix
+                    && assign.append
+                    && let Some(name) = assign_name(assign)
                 {
-                    if call.args.is_empty() {
-                        self.assignment(tree, id, assign);
-                    } else if assign.append
-                        && let Some(name) = assign_name(assign)
-                    {
-                        self.read(name, name_span(tree, id, assign), false);
-                    }
+                    self.read(name, name_span(tree, id, assign), false);
                 }
             }
             Node::Redirect(redir) => {
@@ -272,7 +277,9 @@ impl<'a> Vars<'a> {
     }
 
     fn part(&mut self, tree: &Tree<'a>, id: Id, part: &'a WordPart) {
-        if let WordPart::Glob(glob) = part {
+        if let WordPart::Glob(glob) = part
+            && glob.word.is_none()
+        {
             for name in names_in(&glob.pattern.value) {
                 self.read(name, tree.span(id), false);
             }
@@ -476,10 +483,6 @@ impl<'a> Vars<'a> {
                         .get(..from)
                         .is_some_and(|before| before.ends_with("++") || before.ends_with("--"));
                 let sets = steps || (op.starts_with('=') && !op.starts_with("=="));
-                if sets {
-                    let width = trimmed.len() - op.len() + 1;
-                    self.assign(name, (at, at + width));
-                }
                 if !sets || steps || op.len() < trimmed.len() {
                     let before = text.get(..from).unwrap_or_default();
                     let (sign, tail) = if before.ends_with("${") {
@@ -491,6 +494,10 @@ impl<'a> Vars<'a> {
                     };
                     let stop = start + from + size + tail;
                     self.read(name, (start + from - sign, stop), false);
+                }
+                if sets {
+                    let width = trimmed.len() - op.len() + 1;
+                    self.assign(name, (at, at + width));
                 }
             }
             from += size.max(1);
@@ -625,7 +632,7 @@ impl<'a> Vars<'a> {
             return;
         }
         let print = has_flag(decl, 'p');
-        for child in tree.children(id) {
+        for child in tree.children(id).skip(decl.assigns.len()) {
             let Node::Assign(arg) = tree.node(child) else {
                 continue;
             };

@@ -96,7 +96,7 @@ impl Parser<'_> {
         }
         let tok = self.tok;
         let pos = self.pos;
-        let Some(value) = value.filter(|value| is_name(Some(value))) else {
+        let Some(value) = value.filter(|value| self.loose || is_name(Some(value))) else {
             return Err(fail(pos, format!("{} must follow a name", show(tok))));
         };
         self.next_arith_op(compact)?;
@@ -217,14 +217,12 @@ impl Parser<'_> {
                 if self.tok == Token::LeftParen && !self.spaced && valid_name(&lit.value) {
                     self.arithm_call(lit)?
                 } else if self.tok == Token::LeftBrack {
-                    let mut subscripts = Vec::new();
-                    let index = self.assigned_index(&mut subscripts)?;
+                    let index = self.either_index()?;
                     ArithmExpr::Word(Word {
                         parts: vec![WordPart::Param(Box::new(ParamExp {
                             short: true,
                             param: Some(lit),
                             index: Some(index),
-                            subscripts,
                             ..ParamExp::default()
                         }))],
                     })
@@ -251,7 +249,7 @@ impl Parser<'_> {
         if !matches!(self.tok, Token::AddAdd | Token::SubSub) {
             return Ok(Some(x));
         }
-        if !is_name(Some(&x)) {
+        if !self.loose && !is_name(Some(&x)) {
             return Err(self.cur_err(format!("{} must follow a name", show(self.tok))));
         }
         let op_pos = self.pos;
@@ -269,7 +267,7 @@ impl Parser<'_> {
         let op_pos = self.pos;
         let op = self.tok;
         _ = self.next_arith(compact)?;
-        if self.tok != Token::LitWord {
+        if self.tok != Token::LitWord && !self.loose {
             return Err(follow_err(op_pos, op.text(), "a literal"));
         }
         let Some(x) = self.arithm_value(compact)? else {

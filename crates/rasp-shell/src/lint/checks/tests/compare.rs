@@ -8,6 +8,7 @@ use super::names::assigned;
 use super::{Lint, Severity};
 use crate::ast::{CmdSubst, Command, ParamPrefix, Stmt, SubstForm, Word, WordPart};
 use crate::lexer::is_number;
+use crate::lint::fix::Edit;
 use crate::lint::shell::Shell;
 use crate::lint::tree::{Id, Tree};
 use crate::lint::words::{part_literal, unescape};
@@ -186,11 +187,13 @@ fn unary(lint: &mut Lint<'_, '_>, double: bool, op: &Op, x: Operand<'_>) {
         );
     }
     if op.text == "-a" {
-        lint.span(
+        let fix = vec![Edit::head(op.span.0, 2, "-e", lint.depth(x.id) - 1)];
+        lint.fixable(
             2331,
             Severity::Style,
             op.span,
             "Use `-e`, the standard form, to test that a file exists.",
+            fix,
         );
     }
     if op.text == "-n" && !double && unquoted(lint.tree, x) {
@@ -463,9 +466,30 @@ fn numbers(
 fn first_char(parts: &[WordPart], quoted: bool) -> Option<char> {
     parts.iter().find_map(|part| match part {
         WordPart::Lit(lit) => unescape(&lit.value, quoted).chars().next(),
-        WordPart::Single(single) if !single.dollar => single.value.chars().next(),
-        WordPart::Double(double) => first_char(&double.parts, true),
+        WordPart::Single(single) if !single.dollar && !single.value.is_empty() => {
+            single.value.chars().next()
+        }
+        WordPart::Double(double) if !double.dollar => first_char(&double.parts, true),
         _ => Some('\0'),
+    })
+}
+
+fn first_removed(lint: &Lint<'_, '_>, id: Id) -> Option<Edit> {
+    let tree = lint.tree;
+    let whole = matches!(tree.node(id), Node::Word(_));
+    tree.children(id).find_map(|part| {
+        let start = tree.span(part).0;
+        let (width, text) = match tree.node(part) {
+            Node::Part(WordPart::Lit(lit))
+                if whole && lit.value.len() == 1 && tree.children(id).nth(1).is_none() =>
+            {
+                (1, "\"\"")
+            }
+            Node::Part(WordPart::Single(_)) => (2, "'"),
+            Node::Part(WordPart::Double(_)) => return first_removed(lint, part),
+            _ => (1, ""),
+        };
+        Some(Edit::head(start, width, text, lint.depth(part)))
     })
 }
 
@@ -474,11 +498,16 @@ fn prefixed(lint: &mut Lint<'_, '_>, x: Operand<'_>, y: Operand<'_>) {
         first_char(&side.word.parts, false).is_some_and(|c| matches!(c, 'x' | 'X'))
     };
     if marked(x) && marked(y) {
-        lint.at(
+        let fix = [x, y]
+            .iter()
+            .filter_map(|side| first_removed(lint, side.id))
+            .collect();
+        lint.fixable(
             2268,
             Severity::Style,
-            x.id,
+            lint.tree.span(x.id),
             "Quotes are enough here. Drop the leading `x` on both sides.",
+            fix,
         );
     }
 }
@@ -702,20 +731,14 @@ fn joined_tests(lint: &mut Lint<'_, '_>, tests: &[Test<'_>]) {
         let (Some(left), Some(right)) = (children.next(), children.next()) else {
             continue;
         };
-        let Some((op, a, b)) = plain_test(tree, &conds, right).and_then(sides) else {
-            continue;
-        };
-        if !kinds.contains(&op.text.as_str()) {
-            continue;
-        }
-        let clashes = chain(tree, left, cmd.op).into_iter().any(|id| {
-            plain_test(tree, &conds, id)
-                .and_then(sides)
-                .is_some_and(|(other, c, d)| {
-                    op.text == other.text
-                        && source(tree, a.id) == source(tree, c.id)
-                        && source(tree, b.id) != source(tree, d.id)
-                        && constants_differ(&op.text, b.word, d.word)
+        let known = |id: Id| plain_test(tree, &conds, id).and_then(|cond| compared(tree, cond));
+        let clashes = known(right).is_some_and(|(op, name, value)| {
+            kinds.contains(&op)
+                && known(first_of(tree, left, cmd.op)).is_some_and(|first| {
+                    first.0 == op
+                        && first.1 == name
+                        && source(tree, first.2.id) != source(tree, value.id)
+                        && constants_differ(op, value.word, first.2.word)
                 })
         });
         if clashes {
@@ -749,30 +772,29 @@ fn plain_test<'c, 'a>(
     tree.children(id).find_map(|id| conds.get(&id).copied())
 }
 
-fn chain(tree: &Tree<'_>, id: Id, op: Token) -> Vec<Id> {
-    let mut out = Vec::new();
-    let mut id = id;
-    loop {
-        let next = tree
-            .children(id)
-            .find(|id| matches!(tree.node(*id), Node::Command(_)));
-        let Some(command) = next else {
-            break;
-        };
-        match tree.node(command) {
-            Node::Command(Command::Binary(cmd)) if cmd.op == op => {
-                let mut children = tree.children(command);
-                let (Some(left), Some(right)) = (children.next(), children.next()) else {
-                    break;
-                };
-                out.push(right);
-                id = left;
-            }
-            _ => break,
-        }
+fn compared<'c, 'a>(
+    tree: &Tree<'a>,
+    cond: &'c Cond<'a>,
+) -> Option<(&'c str, &'a str, Operand<'a>)> {
+    let (op, left, right) = sides(cond)?;
+    let (name, value) = match (constant(left.word), constant(right.word)) {
+        (None, Some(_)) => (left, right),
+        (Some(_), None) => (right, left),
+        _ => return None,
+    };
+    Some((op.text.as_str(), source(tree, name.id), value))
+}
+
+fn first_of(tree: &Tree<'_>, mut id: Id, op: Token) -> Id {
+    while let Some(left) = tree
+        .children(id)
+        .find(|id| matches!(tree.node(*id), Node::Command(_)))
+        .filter(|id| matches!(tree.node(*id), Node::Command(Command::Binary(cmd)) if cmd.op == op))
+        .and_then(|id| tree.children(id).next())
+    {
+        id = left;
     }
-    out.push(id);
-    out
+    id
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

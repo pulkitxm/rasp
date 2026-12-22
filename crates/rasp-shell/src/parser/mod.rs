@@ -2,6 +2,7 @@ mod arithm;
 mod assign;
 mod clause;
 mod compound;
+mod loose;
 mod param;
 mod stmt;
 mod test;
@@ -112,7 +113,8 @@ pub(crate) struct PendingHdoc {
 pub(crate) struct Parser<'s> {
     pub(crate) src: &'s str,
     pub(crate) plain: &'s [usize],
-    pub(crate) lenient: bool,
+    pub(crate) wide: bool,
+    pub(crate) loose: bool,
     pub(crate) bsp: usize,
     pub(crate) r: char,
     pub(crate) w: u32,
@@ -163,14 +165,15 @@ pub(crate) struct Saved {
 }
 
 pub(crate) fn parse(src: &str, lang: Lang, max_nodes: u32) -> Res<File> {
-    parse_plain(src, lang, max_nodes, None)
+    parse_plain(src, lang, max_nodes, &[], (false, false))
 }
 
 pub(crate) fn parse_plain(
     src: &str,
     lang: Lang,
     max_nodes: u32,
-    plain: Option<&[usize]>,
+    plain: &[usize],
+    (wide, loose): (bool, bool),
 ) -> Res<File> {
     if u32::try_from(src.len()).is_err() || src.contains([EOF, ESC_NEWL]) {
         return Err(ParseError::new(
@@ -178,8 +181,9 @@ pub(crate) fn parse_plain(
             "the file is too large or holds reserved code points".to_owned(),
         ));
     }
-    let mut parser = Parser::new(src, lang, max_nodes, plain.unwrap_or_default());
-    parser.lenient = plain.is_some();
+    let mut parser = Parser::new(src, lang, max_nodes, plain);
+    parser.wide = wide;
+    parser.loose = loose;
     _ = parser.rune();
     parser.next()?;
     let (stmts, last) = parser.stmt_list(&[])?;
@@ -192,7 +196,8 @@ impl<'s> Parser<'s> {
         Self {
             src,
             plain,
-            lenient: false,
+            wide: false,
+            loose: false,
             bsp: 0,
             r: '\0',
             w: 0,

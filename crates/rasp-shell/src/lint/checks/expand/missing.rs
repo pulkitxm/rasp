@@ -1,12 +1,13 @@
-use super::super::super::tree::Id;
+use super::super::super::tree::{Id, Tree};
 use super::super::super::words::literal;
 use super::command::leading_text;
 use super::flat::expands_to_files;
 use super::looped::several;
 use super::name::command_span;
 use super::tool::base;
-use super::{Lint, Severity};
+use super::{Lint, Severity, mark};
 use crate::ast::{Command, Word, WordPart};
+use crate::token::Token;
 use crate::walk::Node;
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
@@ -29,13 +30,13 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                 "Name the directory to search, because not every `find` has a default.",
             ),
             "fgrep" => first_word(lint, id, 2197, "Use `grep -F`, which every system has."),
-            "mv" if alone(args) => lint.span(
+            "mv" if alone(tree, id, args) => lint.span(
                 2224,
                 Severity::Error,
                 command_span(tree, id),
                 "This `mv` has no destination.",
             ),
-            "ln" if alone(args) => lint.span(
+            "ln" if alone(tree, id, args) => lint.span(
                 2226,
                 Severity::Warning,
                 command_span(tree, id),
@@ -48,7 +49,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
 
 fn first_word(lint: &mut Lint<'_, '_>, id: Id, code: u16, message: &str) {
     if let Some((word, _)) = lint.tree.words(id).next() {
-        lint.at(code, Severity::Info, word, message);
+        mark(lint, code, Severity::Info, word, message);
     }
 }
 
@@ -70,8 +71,8 @@ fn starts_nowhere(args: &[Word]) -> bool {
     first.is_none_or(|(text, _)| text.starts_with('-') && text != "-files0-from")
 }
 
-fn alone(args: &[Word]) -> bool {
-    let mut files = 0;
+fn alone(tree: &Tree<'_>, id: Id, args: &[Word]) -> bool {
+    let mut files = split_targets(tree, id);
     for word in args {
         let text = leading_text(word);
         if let Some(name) = text.strip_prefix("--") {
@@ -88,7 +89,7 @@ fn alone(args: &[Word]) -> bool {
                 || word
                     .parts
                     .iter()
-                    .any(|part| !matches!(part, WordPart::Cmd(_)) && several(part));
+                    .any(|part| !matches!(part, WordPart::Cmd(_)) && several(tree, part));
             if unknown {
                 return false;
             }
@@ -96,4 +97,26 @@ fn alone(args: &[Word]) -> bool {
         }
     }
     files == 1
+}
+
+fn split_targets(tree: &Tree<'_>, id: Id) -> usize {
+    tree.parent(id)
+        .into_iter()
+        .flat_map(|stmt| tree.children(stmt))
+        .filter(|id| match tree.node(*id) {
+            Node::Redirect(redir) if matches!(redir.op, Token::DplOut | Token::DplIn) => {
+                let word = &redir.word;
+                let first = match word.parts.first() {
+                    Some(WordPart::Lit(lit)) => lit.value.as_str(),
+                    _ => "",
+                };
+                let rest = first.trim_start_matches(|c: char| c.is_ascii_digit());
+                rest.len() < first.len()
+                    && !matches!(rest, "-")
+                    && !rest.starts_with('#')
+                    && (!rest.is_empty() || word.parts.len() > 1)
+            }
+            _ => false,
+        })
+        .count()
 }

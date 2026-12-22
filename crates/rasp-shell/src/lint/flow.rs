@@ -878,19 +878,30 @@ impl<'a> Engine<'_, 'a> {
             return;
         };
         let name = super::words::command_name(cmd);
-        let mut before = Vec::new();
-        if !call.args.is_empty() {
-            for name in call.assigns.iter().filter_map(assign_name) {
-                if let Some(at) = self.names.get(name) {
-                    before.push((*at, state.slot(*at).get(*at)));
-                }
-            }
-        }
-        self.children(id, state);
         let mut inside = BTreeMap::new();
-        for (at, old) in before {
-            let value = state.slot(at).replace(at, old);
-            _ = inside.insert(at, value.unwrap_or(DIRTY));
+        if call.args.is_empty() {
+            self.children(id, state);
+        } else {
+            let tree = self.tree;
+            let assigns = |child: &Id| matches!(tree.node(*child), Node::Assign(_));
+            let targets = call.assigns.iter().filter_map(assign_name);
+            let targets: Vec<usize> = targets
+                .filter_map(|name| self.names.get(name).copied())
+                .collect();
+            let before: Vec<_> = targets
+                .iter()
+                .map(|at| (*at, state.slot(*at).get(*at)))
+                .collect();
+            for child in tree.children(id).filter(assigns) {
+                self.visit(child, state);
+            }
+            for (at, old) in before {
+                let value = state.slot(at).replace(at, old);
+                _ = inside.insert(at, value.unwrap_or(DIRTY));
+            }
+            for child in tree.children(id).filter(|child| !assigns(child)) {
+                self.visit(child, state);
+            }
         }
         if let Some(name) = name {
             let set = invoked(&call.args)
@@ -938,7 +949,7 @@ impl<'a> Engine<'_, 'a> {
                 }
                 self.assigning(name, args, state);
             }
-            "read" | "mapfile" | "readarray" | "getopts" | "printf" | "wait" => {
+            "read" | "mapfile" | "readarray" | "printf" | "wait" => {
                 self.assigning(name, args, state);
             }
             _ => {}
@@ -954,7 +965,6 @@ impl<'a> Engine<'_, 'a> {
                     targets.push(*target);
                 }
             }
-            "getopts" => targets.extend(words.get(1).copied().flatten()),
             _ => targets.extend(words.iter().flatten().filter(|word| is_name(word)).copied()),
         }
         let value = if name == "unset" { EMPTY } else { DIRTY };

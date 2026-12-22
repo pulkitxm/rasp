@@ -61,7 +61,6 @@ impl<'a, V: Visitor<'a>> Walker<'_, V> {
             Node::Assign(assign) => {
                 self.lits(&assign.name);
                 self.arithms(&assign.index);
-                self.arithms(&assign.subscripts);
                 self.words(&assign.value);
                 if let Some(array) = &assign.array {
                     self.node(Node::Array(array));
@@ -76,7 +75,6 @@ impl<'a, V: Visitor<'a>> Walker<'_, V> {
             Node::Elem(elem) => {
                 self.comments(&elem.comments);
                 self.arithms(&elem.index);
-                self.arithms(&elem.subscripts);
                 self.words(&elem.value);
             }
             Node::Redirect(redir) => {
@@ -256,7 +254,12 @@ impl<'a, V: Visitor<'a>> Walker<'_, V> {
 
     fn part(&mut self, part: &'a WordPart) {
         match part {
-            WordPart::Lit(_) | WordPart::Single(_) | WordPart::Glob(_) => {}
+            WordPart::Lit(_) | WordPart::Single(_) => {}
+            WordPart::Glob(glob) => {
+                for part in glob.word.iter().flat_map(|word| &word.parts) {
+                    self.node(Node::Part(part));
+                }
+            }
             WordPart::Double(part) => {
                 for part in &part.parts {
                     self.node(Node::Part(part));

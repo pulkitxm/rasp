@@ -7,6 +7,7 @@ use super::cond::{is_one_test, is_test};
 use super::status::{guarded, is_last};
 use super::{Lint, Severity};
 use crate::ast::{Command, Stmt, WordPart};
+use crate::lint::fix::Edit;
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -141,11 +142,17 @@ fn ignored(lint: &mut Lint<'_, '_>, id: Id) {
 
 fn report_ignored(lint: &mut Lint<'_, '_>, id: Id) {
     let start = lint.tree.span(id).0;
-    lint.span(
+    let stop = lint.tree.statement(id).1;
+    let fix = vec![
+        Edit::head(start, 1, "", lint.mark(id)),
+        Edit::tail(stop, 0, " && exit 1", lint.mark(id) + 1),
+    ];
+    lint.fixable(
         2251,
         Severity::Info,
         (start, start + 1),
         "`set -e` does not stop the script here. Add `|| exit 1`, or use `if`.",
+        fix,
     );
 }
 

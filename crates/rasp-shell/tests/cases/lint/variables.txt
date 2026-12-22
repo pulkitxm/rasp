@@ -67,3 +67,395 @@ for ((n = 0; ; )); do break; done
 ---
 2154 4:16-4:22 warning
 2034 5:3-5:4 warning
+=== prefix assignments and extended globs 1|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1 a $x
+---
+2154 2:7-2:9 warning
+2086 2:7-2:9 info
+=== prefix assignments and extended globs 2|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1 a $x; b $x
+---
+2154 2:7-2:9 warning
+2086 2:7-2:9 info
+2086 2:13-2:15 info
+=== prefix assignments and extended globs 3|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1; x=2 a $x
+---
+=== prefix assignments and extended globs 4|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1; x=$y a $x
+---
+2154 2:8-2:10 warning
+=== prefix assignments and extended globs 5|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1; x=$y a $x; b $x
+---
+2154 2:8-2:10 warning
+=== prefix assignments and extended globs 6|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+f() { a $x; }; x=1 f
+---
+2154 2:9-2:11 warning
+=== prefix assignments and extended globs 7|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1; f() { a $x; }; x=$1 f
+---
+2086 2:14-2:16 info
+=== prefix assignments and extended globs 8|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=a y=$x b $y
+---
+2154 2:7-2:9 warning
+2154 2:12-2:14 warning
+2086 2:12-2:14 info
+=== prefix assignments and extended globs 9|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1 y=$x; a $x $y
+---
+=== prefix assignments and extended globs 10|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=$1; x=1 a $x
+---
+2086 2:13-2:15 info
+=== prefix assignments and extended globs 11|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1 a "$(b $x)"
+---
+2154 2:12-2:14 warning
+2086 2:12-2:14 info
+=== prefix assignments and extended globs 12|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1 a > $x
+---
+2154 2:9-2:11 warning
+2086 2:9-2:11 info
+=== prefix assignments and extended globs 13|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+IFS=, read -r a <<< $IFS; x=1 read y; b $x
+---
+2034 2:15-2:16 warning
+2086 2:21-2:25 info
+2034 2:36-2:37 warning
+2154 2:41-2:43 warning
+2086 2:41-2:43 info
+=== prefix assignments and extended globs 14|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1 eval a $x
+---
+2154 2:12-2:14 warning
+2086 2:12-2:14 info
+=== prefix assignments and extended globs 15|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1 : $x
+---
+2154 2:7-2:9 warning
+2086 2:7-2:9 info
+=== prefix assignments and extended globs 16|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1 export y=$x
+---
+2154 2:14-2:16 warning
+=== prefix assignments and extended globs 17|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+a @($x|b) +($y) ?($z) !($w) *($v)
+---
+2154 2:5-2:7 warning
+2086 2:5-2:7 info
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+2154 2:19-2:21 warning
+2086 2:19-2:21 info
+2154 2:25-2:27 warning
+2086 2:25-2:27 info
+2154 2:31-2:33 warning
+2086 2:31-2:33 info
+=== prefix assignments and extended globs 18|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+[[ a == @($x) ]]; case a in @($x)) ;; esac
+---
+2154 2:11-2:13 warning
+=== prefix assignments and extended globs 19|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+for i in @($x); do :; done; a=(@($x)); a=@($x)
+---
+2034 2:1-2:4 warning
+2154 2:12-2:14 warning
+2034 2:40-2:41 warning
+=== prefix assignments and extended globs 20|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+a "@($x)" @("$x") @(a$x[1])
+---
+2154 2:6-2:8 warning
+2086 2:22-2:24 info
+=== prefix assignments and extended globs 21|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x='"a"'; getopts a x; d $x
+---
+=== prefix assignments and extended globs 22|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1; getopts a x; d $x
+---
+=== prefix assignments and extended globs 23|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+getopts ab x; d $x $OPTARG $OPTIND
+---
+2086 2:17-2:19 info
+2086 2:20-2:27 info
+=== prefix assignments and extended globs 24|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+while getopts ab x; do d $x; done
+---
+2086 2:26-2:28 info
+=== prefix assignments and extended globs 25|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x="'a b'"; read x; d $x
+---
+2086 2:22-2:24 info
+=== prefix assignments and extended globs 26|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+a @(é$x|"$y z"|`b $c`|$(d $e)|\$f|'$g'|+($h))
+---
+2154 2:6-2:8 warning
+2086 2:6-2:8 info
+2154 2:10-2:12 warning
+2046 2:16-2:22 warning
+2006 2:16-2:22 style
+2154 2:19-2:21 warning
+2086 2:19-2:21 info
+2046 2:23-2:30 warning
+2154 2:27-2:29 warning
+2086 2:27-2:29 info
+2154 2:42-2:44 warning
+2086 2:42-2:44 info
+=== prefix assignments and extended globs 27|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+a !(*.c|$x|${y:-$z}) @(a|b })$x
+---
+2154 2:9-2:11 warning
+2086 2:9-2:11 info
+2086 2:12-2:20 info
+2086 2:30-2:32 info
+=== prefix assignments and extended globs 28|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1 local y=$x
+---
+2034 2:11-2:12 warning
+2154 2:13-2:15 warning
+=== prefix assignments and extended globs 29|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1 readonly y=$x; x=1 typeset y=$x; b $x
+---
+2154 2:16-2:18 warning
+2034 2:32-2:33 warning
+2086 2:40-2:42 info
+=== prefix assignments and extended globs 30|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1 a y=$x; b $x
+---
+2154 2:9-2:11 warning
+2086 2:9-2:11 info
+2086 2:15-2:17 info
+=== prefix assignments and extended globs 31|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1 command export y=$x
+---
+2154 2:22-2:24 warning
+2086 2:22-2:24 info
+=== prefix assignments and extended globs 32|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1 a y=$x
+---
+2154 2:9-2:11 warning
+2086 2:9-2:11 info
+=== prefix assignments and extended globs 33|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1 a; b $x
+---
+2154 2:10-2:12 warning
+2086 2:10-2:12 info
+=== values in commands with a prefix 1|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=$1 a > $x
+---
+2154 2:10-2:12 warning
+2086 2:10-2:12 info
+=== values in commands with a prefix 2|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1; x=$1 a > $x
+---
+=== values in commands with a prefix 3|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=$1; x=1 a > $x
+---
+2086 2:15-2:17 info
+=== values in commands with a prefix 4|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=$1; x=1 a 2> $x $x
+---
+2086 2:16-2:18 info
+2086 2:19-2:21 info
+=== values in commands with a prefix 5|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1; x=$1 a <<< $x $x
+---
+=== values in commands with a prefix 6|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1; x=$1 y=$x f; f() { a $y; }
+---
+2154 2:27-2:29 warning
+2086 2:27-2:29 info
+=== values in commands with a prefix 7|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=$1; x=1 y=$x f; f() { a $y; }
+---
+2154 2:27-2:29 warning
+2086 2:27-2:29 info
+=== values in commands with a prefix 8|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1; f() { a $y; }; x=$1 y=$x f
+---
+2154 2:14-2:16 warning
+2086 2:14-2:16 info
+=== values in commands with a prefix 9|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=$1; f() { a $y; }; x=1 y=$x f
+---
+2154 2:15-2:17 warning
+=== values in commands with a prefix 10|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1; f() { a $x; }; x=$1 f > $x
+---
+2086 2:14-2:16 info
+=== values in commands with a prefix 11|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1; f() { a $x $1; }; x=$1 f $x
+---
+2086 2:14-2:16 info
+2086 2:17-2:19 info
+=== values in commands with a prefix 12|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1; x=$1 { a $x; }
+---
+=== values in commands with a prefix 13|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1; x=$1 a "$(b $x)" > "$(b $x)"
+---
+=== values in commands with a prefix 14|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1; x=$1 y="$(b $x)" a
+---
+2086 2:18-2:20 info
+=== values in commands with a prefix 15|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1; x=$1 > $x a; b $x
+---
+=== values in commands with a prefix 16|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1; x=$1 > $x; b $x
+---
+2086 2:19-2:21 info
+=== values in commands with a prefix 17|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1; x=$1 y=$x; b $x $y
+---
+2086 2:19-2:21 info
+2086 2:22-2:24 info
+=== values in commands with a prefix 18|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1; x=$1 a ${x:=$2}; b $x
+---
+=== values in commands with a prefix 19|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1; x=$1 a $((x=1)); b $x
+---
+=== values in commands with a prefix 20|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=$1; x=1 a $((x=1)); b $x
+---
+=== values in commands with a prefix 21|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+getopts ab x; d $x
+---
+2086 2:17-2:19 info
+=== values in commands with a prefix 22|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+getopts ab x; d $OPTARG
+---
+2034 2:12-2:13 warning
+2086 2:17-2:24 info
+=== values in commands with a prefix 23|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+getopts ab x; d $OPTIND
+---
+2034 2:12-2:13 warning
+=== values in commands with a prefix 24|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=$1; getopts ab x; d $x
+---
+2086 2:23-2:25 info
+=== values in commands with a prefix 25|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=$1; while getopts ab x; do d $x; done; e $x
+---
+2086 2:32-2:34 info
+2086 2:44-2:46 info
+=== values in commands with a prefix 26|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1; read x; d $x
+---
+2086 2:16-2:18 info
+=== values in commands with a prefix 27|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=$1; getopts "$ab" x; d $x
+---
+2154 2:16-2:19 warning
+2086 2:26-2:28 info
+=== prefixes of declarations 1|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1 export y=$x
+---
+2154 2:14-2:16 warning
+=== prefixes of declarations 2|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=$1 export y=$x; a $x $y
+---
+2154 2:15-2:17 warning
+2086 2:21-2:23 info
+2086 2:24-2:26 info
+=== prefixes of declarations 3|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1; x=$1 export y=$x; a $x $y
+---
+=== prefixes of declarations 4|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x+=1 export y=2
+---
+2154 2:1-2:2 warning
+=== prefixes of declarations 5|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1; x+=1 export y=2
+---
+=== prefixes of declarations 6|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=1 local y; a $y
+---
+2086 2:16-2:18 info
+=== prefixes of declarations 7|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=$(a) export y=2
+---
+=== prefixes of declarations 8|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=$(a) y=$(b) local y=$(c)
+---
+2034 2:21-2:22 warning
+2155 2:21-2:22 warning
+=== prefixes of declarations 9|case.sh|2030,2031,2034,2154,2086,2155,2046,2006
+#!/bin/bash
+x=$1 readonly x; x=$1 declare -r z; a $x
+---
+2034 2:34-2:35 warning
+2086 2:39-2:41 info

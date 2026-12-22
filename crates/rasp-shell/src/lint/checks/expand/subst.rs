@@ -1,10 +1,10 @@
-use super::super::super::context::{Context, context};
+use super::super::super::context::{Context, context, split_element};
 use super::super::super::tree::Id;
 use super::super::super::words::{literal, plain_command};
 use super::array::brace_parts;
 use super::command::visible_text;
 use super::flat::has_glob;
-use super::{Lint, Severity};
+use super::{Lint, Severity, continues, mark};
 use crate::ast::{CmdSubst, Command, Stmt, SubstForm, Word, WordPart};
 use crate::walk::Node;
 
@@ -18,7 +18,8 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             continue;
         };
         if useless_echo(subst) {
-            lint.at(
+            mark(
+                lint,
                 2116,
                 Severity::Style,
                 id,
@@ -28,11 +29,14 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         if subst.stmts.is_empty() || numbers(subst) {
             continue;
         }
-        if matches!(
-            context(tree, lint.shell, id),
-            Context::Argument | Context::Redirect
-        ) {
-            lint.at(
+        let split = match context(tree, lint.shell, id) {
+            Context::Argument | Context::Redirect => true,
+            Context::Element => split_element(tree, lint.shell, id),
+            _ => false,
+        };
+        if split {
+            mark(
+                lint,
                 2046,
                 Severity::Warning,
                 id,
@@ -83,16 +87,18 @@ fn lone(word: &Word) -> bool {
 }
 
 fn repeated(lint: &mut Lint<'_, '_>, id: Id, args: &[Word]) {
-    let (words, at) = match args {
+    let (words, nth) = match args {
         [first, rest @ ..] if literal(first).is_some_and(|name| name == "builtin") => (rest, 2),
         _ => (args, 1),
     };
     if let [name, word] = words
         && lone(word)
         && literal(name).is_some_and(|name| name == "echo")
-        && let Some((word, _)) = lint.tree.words(id).nth(at)
+        && let Some((word, _)) = lint.tree.words(id).nth(nth)
+        && !continues(lint.tree, word)
     {
-        lint.at(
+        mark(
+            lint,
             2005,
             Severity::Style,
             word,

@@ -1,3 +1,4 @@
+use super::flat::continued;
 use super::{Lint, Severity};
 use crate::ast::WordPart;
 use crate::token::Token;
@@ -31,7 +32,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         lint.span(
             2210,
             Severity::Warning,
-            (start, tree.span(id).1),
+            (start, continued(tree, tree.span(id).1)),
             "This redirects to a file with a number as its name. Use `>&1` for a descriptor, or `-gt` to compare.",
         );
     }

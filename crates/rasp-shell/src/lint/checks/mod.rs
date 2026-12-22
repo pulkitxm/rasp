@@ -8,7 +8,6 @@ mod expand;
 mod expr;
 mod feed;
 mod files;
-mod indexes;
 mod known;
 mod loops;
 mod masked;
@@ -40,7 +39,6 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     arguments::run(lint);
     masked::run(lint);
     quoting::run(lint);
-    indexes::run(lint);
     reach::run(lint);
     variables::run(lint);
     commands::run(lint);

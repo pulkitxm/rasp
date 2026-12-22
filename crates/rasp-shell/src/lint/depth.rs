@@ -1,3 +1,4 @@
+use super::Lint;
 use super::checks::operand_depths;
 use super::directive::Directives;
 use super::tree::{Id, Tree};
@@ -51,6 +52,14 @@ impl Depths {
     }
 }
 
+impl Lint<'_, '_> {
+    pub(super) fn mark(&self, id: Id) -> usize {
+        let joined = matches!(self.tree.node(id), Node::Stmt(stmt)
+            if operator(stmt.cmd.as_ref()).is_some());
+        self.depth(id) - if joined { 0 } else { 2 }
+    }
+}
+
 impl Builder<'_, '_> {
     fn level(&self, id: Id) -> Level {
         let Some(parent) = self.tree.parent(id) else {
@@ -78,6 +87,9 @@ impl Builder<'_, '_> {
             Node::Elem(elem) => usize::from(elem.index.is_some()),
             Node::Command(Command::Call(call)) if times(call) => 4,
             Node::Redirect(_) if self.is_body(parent) => 0,
+            Node::Assign(_) if matches!(around, Node::Command(Command::Decl(cmd)) if cmd.variant.value == "nameref") => {
+                0
+            }
             Node::Command(_)
             | Node::Redirect(_)
             | Node::Heredoc(_)

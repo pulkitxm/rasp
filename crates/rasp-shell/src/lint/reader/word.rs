@@ -276,6 +276,15 @@ impl Reader {
         }
     }
 
+    fn fill_all(&mut self, at: usize) {
+        if matches!(self.char_at(at), Some('*' | '@'))
+            && self.char_at(at + 1) == Some(']')
+            && self.char_at(at.saturating_sub(1)) == Some('[')
+        {
+            self.fill(at, at + 1, '_');
+        }
+    }
+
     fn parameter_name(&mut self, start: usize, open: &mut usize, c: char) -> bool {
         let at = self.at;
         match c {
@@ -288,20 +297,12 @@ impl Reader {
             ']' => {
                 *open = open.saturating_sub(1);
                 if *open == 0 && self.look(1) == Some('.') {
+                    self.fill_all(at.saturating_sub(1));
                     self.at += 1;
                     let stop = at + 1 + self.eat_while(|c| is_name(c) || c == '.');
-                    let indexed = self.peek() == Some('[');
                     self.at = at;
-                    let all = at > 1
-                        && self.char_at(at - 2) == Some('[')
-                        && matches!(self.char_at(at - 1), Some('*' | '@'));
-                    if indexed && all {
-                        self.fill(at + 1, at + 2, '[');
-                        self.fill(at + 2, stop + 1, '0');
-                    } else {
-                        self.fill(at, stop - 1, '_');
-                        self.fill(stop - 1, stop, ']');
-                    }
+                    self.fill(at, stop - 1, '_');
+                    self.fill(stop - 1, stop, ']');
                 }
             }
             _ if *open > 0 || is_name(c) => {}
@@ -319,7 +320,7 @@ impl Reader {
 
     fn unnamed(&mut self) {
         let fine = |c: char| c.is_ascii_alphanumeric() || "_!#-?*@%+/:=$}\"'`".contains(c);
-        if self.peek().is_none_or(fine) {
+        if self.peek().is_none_or(fine) || self.sees("\\$") {
             return;
         }
         let mut stop = self.at;
@@ -343,9 +344,6 @@ impl Reader {
             }
             match c {
                 '}' => {
-                    if flagged {
-                        self.fill(start, self.at, '_');
-                    }
                     self.at += 1;
                     return Ok(());
                 }

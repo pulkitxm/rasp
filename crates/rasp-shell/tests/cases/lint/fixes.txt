@@ -301,3 +301,361 @@ let 'x[((1))]=1'; let "x=(($y + 1)) * ((2))"; let "(1)"; let "x=$((1))"; let "x=
 2322 3:27-3:35 style 11@3:27-3:28>"" 11@3:34-3:35<""
 2322 3:40-3:43 style 11@3:40-3:41>"" 11@3:42-3:43<""
 2322 3:84-3:87 style 10@3:84-3:85>"" 10@3:86-3:87<""
+=== one command per line that may fail to change folder 1|case.sh|2164|fix
+#!/bin/bash
+cd a; b
+---
+2164 2:1-2:5 warning 5@2:5-2:5<" || exit"
+=== one command per line that may fail to change folder 2|case.sh|2164|fix
+#!/bin/bash
+f() { x=$(cd a; b); c; }
+---
+2164 2:11-2:15 warning 15@2:15-2:15<" || exit"
+=== one command per line that may fail to change folder 3|case.sh|2164|fix
+#!/bin/bash
+cd a > b; c
+---
+2164 2:1-2:9 warning 5@2:9-2:9<" || exit"
+=== one command per line that may fail to change folder 4|case.sh|2164|fix
+#!/bin/bash
+pushd a; c
+---
+2164 2:1-2:8 warning 5@2:8-2:8<" || exit"
+=== one command per line that may fail to change folder 5|case.sh|2164|fix
+#!/bin/bash
+command cd a; c
+---
+2164 2:1-2:13 warning 5@2:13-2:13<" || exit"
+=== one command per line that may fail to change folder 6|case.sh|2164|fix
+#!/bin/bash
+f() { a | cd b; c; }
+---
+2164 2:11-2:15 warning 9@2:15-2:15<" || exit"
+=== one command per line that may fail to change folder 7|case.sh|2164|fix
+#!/bin/bash
+cd a;; b
+---
+2164 2:1-2:5 warning 5@2:5-2:5<" || exit"
+=== one command per line that may fail to change folder 8|case.sh|2164|fix
+#!/bin/bash
+cd "$x"/b; c
+---
+2164 2:1-2:10 warning 5@2:10-2:10<" || exit"
+=== copies|case.sh|2336|fix
+#!/bin/bash
+cp -r a b
+cp -ar a b
+cp a -r b
+cp -r -f a b
+cp "-r" a b
+cp -rp a b
+cp -fr a b
+cp a b -r
+cp -rr a b
+cp -r a b; cp -fpr a b
+---
+2336 2:4-2:6 warning 6@2:4-2:6<"-R"
+2336 3:4-3:7 warning 6@3:4-3:7<"-R"
+2336 4:6-4:8 warning 6@4:6-4:8<"-R"
+2336 5:4-5:6 warning 6@5:4-5:6<"-R"
+2336 6:4-6:8 warning 6@6:4-6:8<"-R"
+2336 7:4-7:7 warning 6@7:4-7:7<"-R"
+2336 8:4-8:7 warning 6@8:4-8:7<"-R"
+2336 9:8-9:10 warning 6@9:8-9:10<"-R"
+2336 10:4-10:7 warning 6@10:4-10:7<"-R"
+2336 11:4-11:6 warning 6@11:4-11:6<"-R"
+2336 11:15-11:19 warning 6@11:15-11:19<"-R"
+=== inner expansions|case.sh|2295,2086|fix
+#!/bin/bash
+x="${y#$z}"
+x=${y#$z}
+a "${y##$z}"
+a "${y%/$z}"
+a "${y#$z/$w}"
+a ${y#$z}
+a "${y#$(z)}"
+a "${y#`z`}"
+a "${y#${z#$w}}"
+a "${y#a$z*}"
+---
+2295 2:8-2:10 info 11@2:8-2:8>"\"" 11@2:10-2:10<"\""
+2295 3:7-3:9 info 10@3:7-3:7>"\"" 10@3:9-3:9<"\""
+2295 4:9-4:11 info 10@4:9-4:9>"\"" 10@4:11-4:11<"\""
+2295 5:9-5:11 info 10@5:9-5:9>"\"" 10@5:11-5:11<"\""
+2295 6:8-6:10 info 10@6:8-6:8>"\"" 10@6:10-6:10<"\""
+2295 6:11-6:13 info 10@6:11-6:11>"\"" 10@6:13-6:13<"\""
+2086 7:3-7:10 info 7@7:3-7:3>"\"" 7@7:10-7:10<"\""
+2295 7:7-7:9 info 9@7:7-7:7>"\"" 9@7:9-7:9<"\""
+2295 8:8-8:12 info 10@8:8-8:8>"\"" 10@8:12-8:12<"\""
+2295 9:8-9:11 info 10@9:8-9:8>"\"" 10@9:11-9:11<"\""
+2295 10:8-10:15 info 10@10:8-10:8>"\"" 10@10:15-10:15<"\""
+2295 10:12-10:14 info 12@10:12-10:12>"\"" 12@10:14-10:14<"\""
+2295 11:9-11:11 info 10@11:9-11:9>"\"" 10@11:11-11:11<"\""
+=== ignored failures 1|case.sh|2251|fix
+#!/bin/bash
+set -e; ! a; b
+---
+2251 2:9-2:10 info 3@2:9-2:10>"" 4@2:12-2:12<" && exit 1"
+=== ignored failures 2|case.sh|2251|fix
+#!/bin/bash
+set -e;  !  a b "c" ; c
+---
+2251 2:10-2:11 info 3@2:10-2:11>"" 4@2:21-2:21<" && exit 1"
+=== ignored failures 3|case.sh|2251|fix
+#!/bin/bash
+set -e; if ! a; then b; fi; ! c; d
+---
+2251 2:29-2:30 info 3@2:29-2:30>"" 4@2:32-2:32<" && exit 1"
+=== ignored failures 4|case.sh|2251|fix
+#!/bin/bash
+set -e; ! x=1; b
+---
+2251 2:9-2:10 info 3@2:9-2:10>"" 4@2:14-2:14<" && exit 1"
+=== leading letters in tests|case.sh|2268|fix
+#!/bin/bash
+[ x$y = x ]
+[ "x$y" = "x" ]
+[ "x$y" = x ]
+[ x"$y" = x"z" ]
+[ 'x' = x$y ]
+[ 'xa' = x$y ]
+[ X$y = Xab ]
+[ xa$y = x"$z"b ]
+[ "xab" = "x$y" ]
+[ \x$y = xa ]
+[ "x"$y = xa ]
+[ ""x$y = xa ]
+[ "x"$y = "x" ]
+[ x$y != x ]
+[[ x$y == xabc ]]
+[ x${y} = x${z} -a b ]
+[ "X"y = x$z ]
+test x$y = x""␠
+[ x'a' = x$y ]
+[ x\a = "x\$y" ]
+[ x{a,b} = x$y ]
+[ "x`a`" = xa ]
+[ x* = x$y ]
+[ x$y = 'x' ]
+[ "x$y" = xx ]
+---
+2268 2:3-2:6 style 8@2:3-2:4>"" 8@2:9-2:10>"\"\""
+2268 3:3-3:8 style 9@3:4-3:5>"" 9@3:12-3:13>""
+2268 4:3-4:8 style 9@4:4-4:5>"" 8@4:11-4:12>"\"\""
+2268 5:3-5:8 style 8@5:3-5:4>"" 8@5:11-5:12>""
+2268 6:3-6:6 style 8@6:3-6:5>"'" 8@6:9-6:10>""
+2268 7:3-7:7 style 8@7:3-7:5>"'" 8@7:10-7:11>""
+2268 8:3-8:6 style 8@8:3-8:4>"" 8@8:9-8:10>""
+2268 9:3-9:7 style 8@9:3-9:4>"" 8@9:10-9:11>""
+2268 10:3-10:8 style 9@10:4-10:5>"" 9@10:12-10:13>""
+2268 11:3-11:7 style 8@11:3-11:4>"" 8@11:10-11:11>""
+2268 12:3-12:8 style 9@12:4-12:5>"" 8@12:11-12:12>""
+2268 13:3-13:8 style 8@13:5-13:6>"" 8@13:11-13:12>""
+2268 14:3-14:8 style 9@14:4-14:5>"" 9@14:12-14:13>""
+2268 15:3-15:6 style 8@15:3-15:4>"" 8@15:10-15:11>"\"\""
+2268 16:4-16:7 style 8@16:4-16:5>"" 8@16:11-16:12>""
+2268 17:3-17:8 style 9@17:3-17:4>"" 9@17:11-17:12>""
+2268 18:3-18:7 style 9@18:4-18:5>"" 8@18:10-18:11>""
+2268 19:6-19:9 style 7@19:6-19:7>"" 7@19:12-19:13>""
+2268 20:3-20:7 style 8@20:3-20:4>"" 8@20:10-20:11>""
+2268 21:3-21:6 style 8@21:3-21:4>"" 9@21:10-21:11>""
+2268 22:3-22:9 style 8@22:3-22:4>"" 8@22:12-22:13>""
+2268 23:3-23:9 style 9@23:4-23:5>"" 8@23:12-23:13>""
+2268 24:3-24:5 style 8@24:3-24:4>"" 8@24:8-24:9>""
+2268 25:3-25:6 style 8@25:3-25:4>"" 8@25:9-25:11>"'"
+2268 26:3-26:8 style 9@26:4-26:5>"" 8@26:11-26:12>""
+=== files that exist|case.sh|2331|fix
+#!/bin/bash
+[ -a x ]
+[[ -a x ]]
+[ ! -a x ]
+[ a -a -a x ]
+[ \( -a x \) ]
+[ -a x -a -a y ]
+---
+2331 2:3-2:5 style 6@2:3-2:5>"-e"
+2331 3:4-3:6 style 6@3:4-3:6>"-e"
+2331 4:5-4:7 style 7@4:5-4:7>"-e"
+2331 5:8-5:10 style 7@5:8-5:10>"-e"
+2331 6:6-6:8 style 7@6:6-6:8>"-e"
+2331 7:3-7:5 style 7@7:3-7:5>"-e"
+2331 7:11-7:13 style 7@7:11-7:13>"-e"
+=== calls to itself 1|case.sh|2264|fix
+#!/bin/bash
+f() { f a; }
+---
+2264 2:7-2:8 error 10@2:7-2:7>"command "
+=== calls to itself 2|case.sh|2264|fix
+#!/bin/bash
+f() { x=1 f "$@"; }
+---
+2264 2:11-2:12 error 10@2:11-2:11>"command "
+=== calls to itself 3|case.sh|2264|fix
+#!/bin/bash
+f() { \f; }
+---
+2264 2:8-2:9 error 10@2:8-2:8>"command "
+=== calls to itself 4|case.sh|2264|fix
+#!/bin/bash
+f() { a | f; }
+---
+2264 2:11-2:12 error 10@2:11-2:11>"command "
+=== calls to itself 5|case.sh|2264|fix
+#!/bin/bash
+f() { "f"; }
+---
+2264 2:7-2:10 error 10@2:7-2:7>"command "
+=== calls to itself 6|case.sh|2264|fix
+#!/bin/bash
+f() ( f )
+---
+2264 2:7-2:8 error 10@2:7-2:7>"command "
+=== calls to itself 7|case.sh|2264|fix
+#!/bin/bash
+f() { f > x; }
+---
+2264 2:7-2:8 error 10@2:7-2:7>"command "
+=== tests in the background or in a pipe|case.sh|2265,2266|fix
+#!/bin/bash
+[ a ] & b
+{ [ a ] & }
+f() { [ a ] & }
+a && [ b ] &
+[ a ] || [ b ] &
+[ a ] | b
+[ a ] | b | c
+a | [ b ] | c
+f() { a | [[ b ]]; }
+x=$([ a ] | b)
+! [ a ] | b
+a && [ b ] | c
+[ a ] | b &
+---
+2265 2:7-2:8 error 3@2:8-2:8<"&"
+2265 3:9-3:10 error 6@3:10-3:10<"&"
+2265 4:13-4:14 error 7@4:14-4:14<"&"
+2265 5:12-5:13 error 3@5:13-5:13<"&"
+2265 6:16-6:17 error 3@6:17-6:17<"&"
+2266 7:7-7:8 warning 4@7:8-7:8<"|"
+2266 8:7-8:8 warning 4@8:8-8:8<"|"
+2266 9:3-9:4 warning 4@9:4-9:4<"|"
+2266 9:11-9:12 warning 4@9:12-9:12<"|"
+2266 10:9-10:10 warning 8@10:10-10:10<"|"
+2266 11:11-11:12 warning 10@11:12-11:12<"|"
+2266 12:9-12:10 warning 5@12:10-12:10<"|"
+2266 13:12-13:13 warning 5@13:13-13:13<"|"
+2266 14:7-14:8 warning 5@14:8-14:8<"|"
+=== commas|case.sh|2258|fix
+#!/bin/bash
+for x in a, b; do c; done
+for x in a, "b," 'c,' $d,; do c; done
+for x in a b,; do c; done
+for x in a "$b", $c","; do c; done
+for x in "a",, b; do c; done
+f() { for x in a, b; do c; done; }
+---
+2258 2:10-2:12 warning 7@2:11-2:12<""
+2258 3:10-3:12 warning 7@3:11-3:12<""
+2258 3:23-3:26 warning 7@3:25-3:26<""
+2258 4:12-4:14 warning 7@4:13-4:14<""
+2258 5:12-5:17 warning 7@5:16-5:17<""
+2258 6:10-6:15 warning 7@6:14-6:15<""
+2258 7:16-7:18 warning 11@7:17-7:18<""
+=== commands that read the input of the loop|case.sh|2095|fix
+#!/bin/bash
+while read x; do ssh a b; done <y
+while read x; do ffmpeg a b; done <y
+while read x; do ssh a "b $x"; done
+while read x; do "ssh" a b; done <y
+while read x; do /usr/bin/ssh a b; done <y
+while read x; do x=1 ssh a b; done <y
+while read x; do \ssh a b; done <y
+while read x; do HandBrakeCLI a b; done <y
+while read x; do mplayer a b; done <y
+while read x; do if ssh a b; then c; fi; done <y
+while read x; do y=$(ssh a b); done <y
+---
+2095 2:1-2:32 info
+2095 2:18-2:25 warning 9@2:21-2:21<" -n"
+2095 3:1-3:35 info
+2095 3:18-3:28 warning 9@3:24-3:24<" -nostdin"
+2095 4:1-4:36 info
+2095 4:18-4:30 warning 9@4:21-4:21<" -n"
+2095 5:1-5:34 info
+2095 5:18-5:27 warning 9@5:23-5:23<" -n"
+2095 6:1-6:41 info
+2095 6:18-6:34 warning 9@6:30-6:30<" -n"
+2095 7:1-7:36 info
+2095 7:18-7:29 warning 9@7:25-7:25<" -n"
+2095 8:1-8:33 info
+2095 8:19-8:26 warning 9@8:22-8:22<" -n"
+2095 9:1-9:41 info
+2095 9:18-9:34 warning 8@9:34-9:34<" < /dev/null"
+2095 10:1-10:36 info
+2095 10:18-10:29 warning 9@10:25-10:25<" -noconsolecontrols"
+2095 11:1-11:47 info
+2095 11:21-11:28 warning 12@11:24-11:24<" -n"
+2095 12:1-12:37 info
+2095 12:22-12:29 warning 15@12:25-12:25<" -n"
+=== elements with an equals sign|case.sh|2191|fix
+#!/bin/bash
+y=(a+=b "c=d")
+y=(a[1]=b)
+---
+2191 2:6-2:8 warning 9@2:6-2:6>"\"" 9@2:8-2:8<"\""
+2191 3:8-3:10 warning 9@3:8-3:8>"\"" 9@3:10-3:10<"\""
+=== assignments with a dollar sign|case.sh|2281,2277|fix
+#!/bin/bash
+$x=1
+${x}=1
+$x1=1
+$x+=1
+0=a
+$0=a
+${0}=a
+$_=1
+---
+2281 2:1-2:3 error 7@2:1-2:2>""
+2281 3:1-3:5 error 7@3:1-3:3>"" 7@3:4-3:5<""
+2281 4:1-4:4 error 7@4:1-4:2>""
+2281 5:1-5:3 error 7@5:1-5:2>""
+2277 6:1-6:4 error 7@6:1-6:2>"BASH_ARGV0"
+2277 7:1-7:3 error 7@7:1-7:3<"BASH_ARGV0"
+2277 8:1-8:5 error 7@8:1-8:5<"BASH_ARGV0"
+2281 9:1-9:3 error 7@9:1-9:2>""
+=== names to translate|case.sh|2256,2247|fix
+#!/bin/bash
+b $"x"; x=1
+b $"y$x" $"x"; x=1
+b $"(x)" $"{y}" "$"
+---
+2256 2:3-2:7 warning 7@2:3-2:5>"\"$"
+2256 3:10-3:14 warning 7@3:10-3:12>"\"$"
+2247 4:3-4:9 warning 7@4:3-4:5>"\"$"
+2247 4:10-4:16 warning 7@4:10-4:12>"\"$"
+=== failures in a test file 1|case.bats|2314|fix
+#!/usr/bin/env bats
+@test "x" { ! a; b; }
+---
+2314 2:13-2:14 error 7@2:13-2:13>"run "
+=== failures in a test file 2|case.bats|2314|fix
+#!/usr/bin/env bats
+@test "x" { ! a | b; b; }
+---
+2314 2:13-2:14 error 7@2:13-2:13>"run "
+=== failures in a test file 3|case.bats|2314|fix
+#!/usr/bin/env bats
+@test "x" { if ! c; then ! a; b; fi; ! a | b; }
+---
+2314 2:38-2:39 style 7@2:38-2:38>"run "
+=== failures in a test file 4|case.bats|2314|fix
+#!/usr/bin/env bats
+@test "x" { ! a && b; ! [ a ]; ! x=1 b; ! ( a; b ) ; c; }
+---
+2314 2:32-2:33 error 7@2:32-2:32>"run "
+2314 2:41-2:42 error 7@2:41-2:41>"run "
+=== failures in a test file 5|case.bats|2314|fix
+#!/usr/bin/env bats
+f() { ! a; b; }; @test "x" { !  a > x; b;  }
+---
+2314 2:30-2:31 error 7@2:30-2:30>"run "

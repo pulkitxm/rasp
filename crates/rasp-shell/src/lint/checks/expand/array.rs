@@ -1,26 +1,37 @@
-use super::super::super::context::{Context, context};
+use super::super::super::context::{Context, context, split_element};
 use super::super::super::flow::{NUMERIC, plain};
 use super::super::super::tree::{Id, Tree};
 use super::super::super::words::{literal, param_name};
-use super::{Lint, Severity};
-use crate::ast::{ArithmExpr, Command, ParamExp, ParamPrefix, Word, WordPart};
+use super::{Lint, Severity, continues, mark};
+use crate::ast::{Command, ParamExp, ParamPrefix, Word, WordPart};
 use crate::token::Token;
 use crate::walk::Node;
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
     let tree = lint.tree;
+    let mut held = Held::new();
+    let mut seen = HashSet::new();
     for id in 0..tree.len() {
         match tree.node(id) {
             Node::Command(Command::Call(call)) => evaluated(lint, id, &call.args),
             Node::Part(WordPart::Param(param)) => match context(tree, lint.shell, id) {
                 Context::Quoted => {}
-                Context::Element => element(lint, id, param),
-                _ => argument(lint, id, param),
+                Context::Element => {
+                    element(lint, id, param, &mut held);
+                    if split_element(tree, lint.shell, id) {
+                        argument(lint, id, param, (&mut seen, &mut held));
+                    }
+                }
+                _ => argument(lint, id, param, (&mut seen, &mut held)),
             },
             Node::Part(WordPart::Cmd(_))
-                if context(tree, lint.shell, id) == Context::Element && splits(tree, id) =>
+                if context(tree, lint.shell, id) == Context::Element
+                    && splits(tree, id, &mut held) =>
             {
-                lint.at(
+                mark(
+                    lint,
                     2207,
                     Severity::Warning,
                     id,
@@ -39,26 +50,69 @@ pub(super) fn alternative(param: &ParamExp) -> bool {
         .is_some_and(|exp| matches!(exp.op, Token::Plus | Token::ColPlus))
 }
 
-pub(in crate::lint::checks) fn indexed_all(param: &ParamExp) -> bool {
-    param
-        .index
-        .iter()
-        .chain(&param.subscripts)
-        .any(|index| matches!(index, ArithmExpr::Word(word) if plain(word) == Some("@")))
-}
-
-pub(super) fn every_element(param: &ParamExp) -> bool {
-    match param.prefix {
-        ParamPrefix::None => param_name(param) == Some("@") || indexed_all(param),
-        ParamPrefix::Excl => indexed_all(param),
-        _ => false,
+fn content<'a>(tree: &Tree<'a>, param: &ParamExp) -> &'a str {
+    if param.short {
+        return "";
     }
+    let start = param.dollar.offset() as usize + 2;
+    tree.text((start, param.rbrace.offset() as usize))
 }
 
-pub(super) fn joined_elements(param: &ParamExp) -> bool {
-    param.prefix == ParamPrefix::None
-        && (param_name(param) == Some("*")
-            || matches!(&param.index, Some(ArithmExpr::Word(word)) if plain(word) == Some("*")))
+fn unquoted(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut open: Vec<char> = Vec::new();
+    let mut last = ' ';
+    for c in text.chars() {
+        match c {
+            _ if last == '\\' => {
+                if open.is_empty() {
+                    out.push(c);
+                }
+                last = ' ';
+                continue;
+            }
+            '{' | '(' if last == '$' => open.push(if c == '{' { '}' } else { ')' }),
+            '(' if open.last() == Some(&')') => open.push(')'),
+            '`' if open.last() == Some(&c) => _ = open.pop(),
+            '`' => {
+                open.push(c);
+                out.push('$');
+            }
+            _ if open.last() == Some(&c) => _ = open.pop(),
+            '"' | '\'' => {
+                if last == '$' {
+                    _ = out.pop();
+                }
+            }
+            _ if open.is_empty() => out.push(c),
+            _ => {}
+        }
+        last = c;
+    }
+    out
+}
+
+pub(in super::super) fn every_element(tree: &Tree<'_>, param: &ParamExp) -> bool {
+    if param.prefix == ParamPrefix::Length {
+        return false;
+    }
+    if param.prefix == ParamPrefix::None && param_name(param) == Some("@") {
+        return true;
+    }
+    let text = content(tree, param);
+    text.contains('@') && text.contains('[') && unquoted(text).contains("[@]")
+}
+
+fn joined_elements(tree: &Tree<'_>, param: &ParamExp) -> bool {
+    if param.prefix != ParamPrefix::None {
+        return false;
+    }
+    if param_name(param) == Some("*") {
+        return true;
+    }
+    let text = content(tree, param);
+    let index = text.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
+    index.starts_with('[') && text.contains('*') && unquoted(index).starts_with("[*]")
 }
 
 fn evaluated(lint: &mut Lint<'_, '_>, id: Id, args: &[Word]) {
@@ -74,7 +128,7 @@ fn evaluated(lint: &mut Lint<'_, '_>, id: Id, args: &[Word]) {
             .children(word_id)
             .zip(&word.parts)
             .enumerate()
-            .filter(|(at, _)| !in_braces(&braces, *at))
+            .filter(|(at, _)| !braces.hold(*at))
             .map(|(_, part)| part);
         for (part_id, part) in parts {
             match part {
@@ -100,8 +154,9 @@ fn rejoined(lint: &mut Lint<'_, '_>, id: Id, param: &ParamExp) {
                 .as_ref()
                 .is_some_and(|word| plain(word) == Some("Q"))
     });
-    if every_element(param) && !quotes {
-        lint.at(
+    if every_element(lint.tree, param) && !quotes {
+        mark(
+            lint,
             2294,
             Severity::Warning,
             id,
@@ -110,17 +165,32 @@ fn rejoined(lint: &mut Lint<'_, '_>, id: Id, param: &ParamExp) {
     }
 }
 
-fn argument(lint: &mut Lint<'_, '_>, id: Id, param: &ParamExp) {
-    if every_element(param) && !alternative(param) {
-        lint.at(
-            2068,
-            Severity::Error,
-            id,
-            "Quote this expansion, or the elements are split into words again.",
-        );
+fn argument(
+    lint: &mut Lint<'_, '_>,
+    id: Id,
+    param: &ParamExp,
+    (seen, held): (&mut HashSet<Id>, &mut Held),
+) {
+    let tree = lint.tree;
+    if every_element(tree, param) {
+        let word = tree
+            .parent(id)
+            .filter(|word| matches!(tree.node(*word), Node::Word(_)));
+        let braced = word.is_some_and(|word| in_braces(tree, id, word, held));
+        let first = braced || word.is_none_or(|word| seen.insert(word));
+        if first && !alternative(param) {
+            mark(
+                lint,
+                2068,
+                Severity::Error,
+                id,
+                "Quote this expansion, or the elements are split into words again.",
+            );
+        }
     }
-    if joined_elements(param) && alone(lint.tree, id) {
-        lint.at(
+    if joined_elements(tree, param) && alone(tree, id) {
+        mark(
+            lint,
             2048,
             Severity::Warning,
             id,
@@ -130,18 +200,20 @@ fn argument(lint: &mut Lint<'_, '_>, id: Id, param: &ParamExp) {
 }
 
 fn alone(tree: &Tree<'_>, id: Id) -> bool {
-    tree.parent(id)
-        .is_some_and(|id| matches!(tree.node(id), Node::Word(word) if word.parts.len() == 1))
+    tree.parent(id).is_some_and(|id| {
+        matches!(tree.node(id), Node::Word(word) if word.parts.len() == 1) && !continues(tree, id)
+    })
 }
 
-fn element(lint: &mut Lint<'_, '_>, id: Id, param: &ParamExp) {
+fn element(lint: &mut Lint<'_, '_>, id: Id, param: &ParamExp, held: &mut Held) {
     let numeric = param_name(param).is_some_and(|name| NUMERIC.contains(&name));
     if param.prefix != ParamPrefix::Length
         && !numeric
         && !alternative(param)
-        && splits(lint.tree, id)
+        && splits(lint.tree, id, held)
     {
-        lint.at(
+        mark(
+            lint,
             2206,
             Severity::Warning,
             id,
@@ -150,13 +222,16 @@ fn element(lint: &mut Lint<'_, '_>, id: Id, param: &ParamExp) {
     }
 }
 
-fn splits(tree: &Tree<'_>, id: Id) -> bool {
+type Held = HashMap<Id, Vec<Range<Id>>>;
+
+fn splits(tree: &Tree<'_>, id: Id, held: &mut Held) -> bool {
     let mut word = None;
     for around in tree.ancestors(id) {
         match tree.node(around) {
-            Node::Word(found) => word = Some((around, found)),
+            Node::Word(_) => word = Some(around),
             Node::Elem(elem) => {
-                return elem.index.is_none() && !word.is_some_and(|word| braced(tree, id, word));
+                return elem.index.is_none()
+                    && !word.is_some_and(|word| in_braces(tree, id, word, held));
             }
             _ => {}
         }
@@ -164,21 +239,54 @@ fn splits(tree: &Tree<'_>, id: Id) -> bool {
     true
 }
 
-fn braced(tree: &Tree<'_>, id: Id, (word_id, word): (Id, &Word)) -> bool {
-    let at = tree
-        .children(word_id)
-        .position(|part| (part..tree.after(part)).contains(&id));
-    at.is_some_and(|at| in_braces(&brace_parts(word), at))
+fn in_braces(tree: &Tree<'_>, id: Id, word_id: Id, held: &mut Held) -> bool {
+    let Node::Word(word) = tree.node(word_id) else {
+        return false;
+    };
+    let held = held
+        .entry(word_id)
+        .or_insert_with(|| braced(tree, word_id, word));
+    let at = held.partition_point(|parts| parts.end <= id);
+    held.get(at).is_some_and(|parts| parts.contains(&id))
 }
 
-pub(super) fn in_braces(braces: &[(usize, usize)], at: usize) -> bool {
-    braces.iter().any(|(from, to)| (*from..=*to).contains(&at))
+fn braced(tree: &Tree<'_>, word_id: Id, word: &Word) -> Vec<Range<Id>> {
+    let braces = brace_parts(word);
+    if braces.is_empty() {
+        return Vec::new();
+    }
+    tree.children(word_id)
+        .enumerate()
+        .filter(|(at, _)| braces.hold(*at))
+        .map(|(_, part)| part..tree.after(part))
+        .collect()
 }
 
-pub(super) fn brace_parts(word: &Word) -> Vec<(usize, usize)> {
+#[derive(Default)]
+pub(super) struct Braces {
+    held: Vec<bool>,
+    edges: Vec<bool>,
+}
+
+impl Braces {
+    pub(super) const fn is_empty(&self) -> bool {
+        self.held.is_empty()
+    }
+
+    pub(super) fn hold(&self, at: usize) -> bool {
+        self.held.get(at).copied().unwrap_or_default()
+    }
+
+    pub(super) fn end_at(&self, at: usize) -> bool {
+        self.edges.get(at).copied().unwrap_or_default()
+    }
+}
+
+pub(super) fn brace_parts(word: &Word) -> Braces {
     let mut open: Vec<(usize, usize)> = Vec::new();
     let mut separators = 0;
-    let mut found = Vec::new();
+    let mut outer: Vec<(usize, usize)> = Vec::new();
+    let mut edges = Vec::new();
     for (at, part) in word.parts.iter().enumerate() {
         let WordPart::Lit(lit) = part else {
             continue;
@@ -197,7 +305,9 @@ pub(super) fn brace_parts(word: &Word) -> Vec<(usize, usize)> {
                     if let Some((from, before)) = open.pop()
                         && separators > before
                     {
-                        found.push((from, at));
+                        while outer.pop_if(|(start, _)| *start >= from).is_some() {}
+                        outer.push((from, at));
+                        edges.extend([from, at]);
                     }
                 }
                 _ => {}
@@ -205,5 +315,26 @@ pub(super) fn brace_parts(word: &Word) -> Vec<(usize, usize)> {
             last = c;
         }
     }
-    found
+    marked(word.parts.len(), &outer, &edges)
+}
+
+fn marked(count: usize, outer: &[(usize, usize)], edges: &[usize]) -> Braces {
+    if outer.is_empty() {
+        return Braces::default();
+    }
+    let mut braces = Braces {
+        held: vec![false; count],
+        edges: vec![false; count],
+    };
+    for (from, to) in outer {
+        if let Some(held) = braces.held.get_mut(*from..=*to) {
+            held.fill(true);
+        }
+    }
+    for at in edges {
+        if let Some(edge) = braces.edges.get_mut(*at) {
+            *edge = true;
+        }
+    }
+    braces
 }

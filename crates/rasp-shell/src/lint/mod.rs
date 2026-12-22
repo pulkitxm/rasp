@@ -238,7 +238,16 @@ fn script(path: &Path, text: &str, reading: Reading) -> Vec<Finding> {
     };
     let repaired = || {
         let repaired = reading.repairs.all(readable);
-        parse(&repaired, lang, header.ksh, &reading.repairs.plain())
+        let plain = reading.repairs.plain();
+        parse(&repaired, lang, header.ksh, &plain).or_else(|_| {
+            parser::parse_plain(
+                &repaired,
+                Lang::Bats,
+                parser::MAX_NESTING,
+                &plain,
+                (true, true),
+            )
+        })
     };
     let file = if reading.repairs.forced() {
         repaired()
@@ -295,10 +304,14 @@ fn places(tree: &Tree<'_>, found: Vec<Raw>) -> Vec<Finding> {
     let mut found: Vec<Finding> = found
         .into_iter()
         .map(|raw| {
-            let stop = raw.stop
-                - usize::from(raw.code >= 2000 && ends_with_return(tree, raw.start, raw.stop));
+            let returns = raw.code >= 2000 && ends_with_return(tree, raw.start, raw.stop);
+            let stop = raw.stop - usize::from(returns);
+            let fix = raw
+                .fix
+                .iter()
+                .map(|edit| edit.place(tree, returns.then_some(raw.stop)))
+                .collect();
             let (start, stop) = (tree.position(raw.start), tree.position(stop));
-            let fix = raw.fix.iter().map(|edit| edit.place(tree)).collect();
             place(raw, start, stop, fix)
         })
         .collect();
@@ -319,9 +332,9 @@ fn ends_with_return(tree: &Tree<'_>, start: usize, stop: usize) -> bool {
 }
 
 fn parse(text: &str, lang: Lang, ksh: bool, plain: &[usize]) -> Result<File, ParseError> {
-    parser::parse_plain(text, lang, parser::MAX_NESTING, Some(plain)).or_else(|error| {
+    parser::parse_plain(text, lang, parser::MAX_NESTING, plain, (true, false)).or_else(|error| {
         if ksh {
-            parser::parse_plain(text, Lang::Mksh, parser::MAX_NESTING, Some(plain))
+            parser::parse_plain(text, Lang::Mksh, parser::MAX_NESTING, plain, (true, false))
         } else {
             Err(error)
         }
