@@ -534,6 +534,7 @@ struct Run {
     unavailable: BTreeSet<UnitKey>,
     failure: Option<Output>,
     refused: bool,
+    included: BTreeSet<String>,
 }
 
 impl Run {
@@ -925,6 +926,11 @@ impl<'a> Names<'a> {
         name
     }
 
+    fn is_wanted(&mut self, source: &Path) -> bool {
+        let path = self.relative(&source.to_string_lossy());
+        self.wanted.contains(&path)
+    }
+
     fn place<'s>(&mut self, primary: &'s Span) -> Place<'s> {
         let mut next = Some(primary);
         while let Some(span) = next {
@@ -1022,6 +1028,15 @@ impl Check<'_> {
                 let place = message.primary().map(|span| names.place(span));
                 if let Some(target) = event.target {
                     run.record_error(&target.src_path, place.as_ref(), &message);
+                    if let Some(place) = &place
+                        && Path::new(&place.path)
+                            .extension()
+                            .is_none_or(|extension| extension != "rs")
+                        && !Path::new(&place.path).has_root()
+                        && names.is_wanted(&target.src_path)
+                    {
+                        _ = run.included.insert(place.path.clone());
+                    }
                 }
                 if let Some(place) = place {
                     run.record(line, event.package_id, place, &message);
@@ -1279,14 +1294,18 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
         match check.run() {
             Ok(run) => {
                 let asked = asked(workspace, files);
-                let coverage = run.coverage(&workspace);
+                let coverage = run.coverage(workspace);
                 for (manifest, reason) in unchecked(workspace, &run, &asked, &coverage, &wanted) {
                     linted.failed.push(failure(&manifest, reason));
                 }
                 if !run.refused {
                     alone.extend(left_out(workspace, &run, &asked, &coverage));
                 }
-                linted.found.extend(run.found);
+                linted.found.extend(run.found.into_iter().filter(|item| {
+                    item.rule == "cargo/lockfile"
+                        || wanted.contains(&item.path)
+                        || run.included.contains(&item.path)
+                }));
             }
             Err(error) => {
                 let manifest = workspace.root.join("Cargo.toml");
@@ -1295,9 +1314,6 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
         }
     }
     note_left_out(root, &alone);
-    linted
-        .found
-        .retain(|item| item.rule == "cargo/lockfile" || wanted.contains(&item.path));
     linted
 }
 
@@ -1321,11 +1337,12 @@ fn asked<'a>(workspace: &'a Workspace, files: &'a [PathBuf]) -> Vec<Asked<'a>> {
             .entry(name.parent().unwrap_or(name))
             .or_insert_with(|| {
                 let manifest = canonical(&manifest(name)?);
-                if let Some(package) = members.get(&manifest) {
-                    Some(package.targets.iter().collect())
-                } else {
-                    (manifest == workspace_manifest)
-                        .then(|| workspace.packages.iter().flat_map(|p| &p.targets).collect())
+                match members.get(&manifest) {
+                    Some(package) => Some(package.targets.iter().collect()),
+                    None if manifest == workspace_manifest => {
+                        Some(workspace.packages.iter().flat_map(|p| &p.targets).collect())
+                    }
+                    None => None,
                 }
             });
         if let Some(targets) = targets {

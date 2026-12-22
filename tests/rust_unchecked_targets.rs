@@ -652,7 +652,7 @@ fn a_macro_that_asks_cargo_about_the_project_works_past_a_denied_lint() {
         ),
         (
             "asks/src/lib.rs",
-            "use proc_macro::TokenStream;\n#[proc_macro]\npub fn ask(_: TokenStream) -> TokenStream {\n    let output = std::process::Command::new(std::env::var_os(\"CARGO\").unwrap())\n        .args([\"metadata\", \"--offline\", \"--format-version\", \"1\", \"--filter-platform\", \"x86_64-unknown-linux-gnu\"])\n        .output()\n        .unwrap();\n    assert!(output.status.success(), \"{output:?}\");\n    TokenStream::new()\n}\n",
+            "use proc_macro::TokenStream;\n#[proc_macro]\npub fn ask(_: TokenStream) -> TokenStream {\n    let output = std::process::Command::new(std::env::var_os(\"CARGO\").unwrap())\n        .args([\"metadata\", \"--offline\", \"--format-version\", \"1\", \"--filter-platform\", \"x86_64-unknown-linux-gnu\"])\n        .output()\n        .unwrap();\n    assert!(output.status.success());\n    TokenStream::new()\n}\n",
         ),
         (
             "app/Cargo.toml",
@@ -761,4 +761,29 @@ fn files_that_no_target_includes_are_named() {
         one.shown()
     );
     assert_eq!(lint(&root, &["src/one.rs"]).stderr, "");
+}
+
+#[test]
+fn a_finding_in_included_documentation_is_shown_with_its_crate() {
+    if !clippy_is_installed() {
+        return;
+    }
+    let (_dir, root) = project(&[
+        ("Cargo.toml", APP),
+        (
+            "src/lib.rs",
+            "#![doc = include_str!(\"../README.md\")]\npub mod one;\n",
+        ),
+        ("src/one.rs", ""),
+        ("README.md", "# App\n\n- one\nlazy\n  - two\n text\n"),
+    ]);
+    let all = lint(&root, &["."]);
+    assert!(
+        all.found
+            .iter()
+            .any(|(path, rule, _)| path == "README.md" && rule.starts_with("clippy/")),
+        "{}",
+        all.shown()
+    );
+    assert_eq!(lint(&root, &["src/one.rs"]).found.len(), 0);
 }
