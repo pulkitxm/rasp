@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
-use rasp_rustfmt::{Modules, declared_modules, may_skip_modules};
+use rasp_rustfmt::{Module, Modules, declared_modules, may_skip_modules};
 use rayon::iter::{IntoParallelRefIterator as _, ParallelIterator as _};
 
 use super::rust::is_rust;
@@ -17,21 +17,27 @@ fn entries(dir: &Path) -> impl Iterator<Item = std::fs::DirEntry> {
     std::fs::read_dir(dir).into_iter().flatten().flatten()
 }
 
+fn holds_sources(folder: &Path) -> bool {
+    let is_foreign = folder
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with('.') || name == "node_modules");
+    !is_foreign
+        && !["Cargo.toml", "CACHEDIR.TAG"]
+            .iter()
+            .any(|name| folder.join(name).exists())
+}
+
 fn sources(package: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
     let mut folders = vec![package.to_path_buf()];
     while let Some(folder) = folders.pop() {
-        let is_other = folder != package
-            && ["Cargo.toml", "CACHEDIR.TAG", ".git"]
-                .iter()
-                .any(|name| folder.join(name).exists());
-        if is_other {
-            continue;
-        }
         for entry in entries(&folder) {
             let path = entry.path();
             if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-                folders.push(path);
+                if holds_sources(&path) {
+                    folders.push(path);
+                }
             } else if has_rust_extension(&path) {
                 found.push(path);
             }
@@ -106,30 +112,66 @@ impl Source {
         Self { file, folder }
     }
 
-    fn modules(&self, modules: Vec<rasp_rustfmt::Module>) -> Vec<Self> {
+    fn root(file: PathBuf) -> Self {
+        let folder = file.with_extension("");
+        if folder.is_dir() {
+            Self { file, folder }
+        } else {
+            Self::beside(file)
+        }
+    }
+
+    fn named(path: &Path) -> Vec<Self> {
+        [
+            Self {
+                file: path.with_added_extension("rs"),
+                folder: path.to_path_buf(),
+            },
+            Self::beside(path.join("mod.rs")),
+        ]
+        .into_iter()
+        .filter(|source| source.file.is_file())
+        .collect()
+    }
+
+    fn module(&self, module: &Module) -> Vec<Self> {
         let beside = self.file.parent().unwrap_or(&self.folder);
+        let has_folder = self.folder != beside;
+        let mut path = module.path.as_path();
+        if module.is_beside {
+            path = Path::new("");
+        }
+        let mut parts = path.components();
+        let first = parts.next();
+        let is_inline = parts.clone().next().is_some();
+        let skips_first = has_folder
+            && is_inline
+            && self.folder.exists()
+            && first.is_some_and(|first| !self.folder.join(first).exists());
+        let path = if module.is_beside {
+            normal(&beside.join(&module.path))
+        } else if skips_first {
+            normal(&self.folder.join(parts))
+        } else {
+            normal(&self.folder.join(&module.path))
+        };
+        if module.is_file {
+            return Some(Self::beside(path))
+                .filter(|source| source.file.is_file())
+                .into_iter()
+                .collect();
+        }
+        let found = Self::named(&path);
+        if found.is_empty() && has_folder && !is_inline && !module.is_beside {
+            return Self::named(&normal(&beside.join(&module.path)));
+        }
+        found
+    }
+
+    fn modules(&self, modules: &[Module]) -> Vec<Self> {
         modules
-            .into_iter()
-            .flat_map(|module| {
-                let base = if module.is_beside {
-                    beside
-                } else {
-                    &self.folder
-                };
-                let path = normal(&base.join(module.path));
-                if module.is_file {
-                    vec![Self::beside(path)]
-                } else {
-                    vec![
-                        Self {
-                            file: path.with_added_extension("rs"),
-                            folder: path.clone(),
-                        },
-                        Self::beside(path.join("mod.rs")),
-                    ]
-                }
-            })
-            .filter(|source| source.file.is_file())
+            .iter()
+            .flat_map(|module| self.module(module))
             .collect()
     }
 }
@@ -152,7 +194,14 @@ impl Scope {
     }
 
     fn add(&mut self, package: &Path, manifest: &toml::Table) {
-        let opts_out = sources(package)
+        let roots: HashSet<Source> = roots(package, manifest)
+            .into_iter()
+            .filter(|file| file.is_file())
+            .map(Source::root)
+            .collect();
+        let mut files = sources(package);
+        files.extend(roots.iter().map(|root| root.file.clone()));
+        let opts_out = files
             .par_iter()
             .any(|file| read(file).is_some_and(|text| may_skip_modules(&text)));
         if !opts_out {
@@ -160,12 +209,9 @@ impl Scope {
         }
         let mut known = BTreeMap::new();
         let mut skipped = Vec::new();
-        let mut waiting: Vec<(Source, bool)> = roots(package, manifest)
-            .into_iter()
-            .map(|file| (Source::beside(file), true))
-            .collect();
+        let mut waiting: Vec<Source> = roots.iter().cloned().collect();
         let mut seen = HashSet::new();
-        while let Some((source, is_root)) = waiting.pop() {
+        while let Some(source) = waiting.pop() {
             if !seen.insert(source.clone()) {
                 continue;
             }
@@ -173,12 +219,12 @@ impl Scope {
                 continue;
             };
             _ = self.formatted.insert(source.file.clone());
-            skipped.extend(source.modules(modules.skipped));
-            let inside = source.modules(modules.formatted);
-            if modules.opts_out && !is_root {
+            skipped.extend(source.modules(&modules.skipped));
+            let inside = source.modules(&modules.formatted);
+            if modules.opts_out && !roots.contains(&source) {
                 skipped.extend(inside);
             } else {
-                waiting.extend(inside.into_iter().map(|source| (source, false)));
+                waiting.extend(inside);
             }
         }
         seen.clear();
@@ -187,8 +233,8 @@ impl Scope {
                 continue;
             }
             if let Some(modules) = declared_in(&source.file, &mut known) {
-                skipped.extend(source.modules(modules.skipped));
-                skipped.extend(source.modules(modules.formatted));
+                skipped.extend(source.modules(&modules.skipped));
+                skipped.extend(source.modules(&modules.formatted));
             }
             _ = self.skipped.insert(source.file);
         }

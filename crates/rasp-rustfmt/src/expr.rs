@@ -1590,7 +1590,7 @@ pub(crate) fn rewrite_paren(
     let mut post_span;
     let mut pre_comment;
     let mut post_comment;
-    let remove_nested_parens = context.config.remove_nested_parens() && !context.inside_macro();
+    let remove_nested_parens = context.config.remove_nested_parens();
     loop {
         pre_span = mk_sp(span.lo() + BytePos(1), subexpr.span().lo());
         post_span = mk_sp(subexpr.span.hi(), span.hi() - BytePos(1));
@@ -2306,11 +2306,7 @@ fn rewrite_expr_addrof(
     expr: &ast::Expr,
     shape: Shape,
 ) -> RewriteResult {
-    let borrows_twice = matches!(expr.kind, ast::ExprKind::AddrOf(ast::BorrowKind::Ref, _, _));
-    let start = expr.span.lo();
-    let is_apart = borrows_twice && context.snippet(mk_sp(start - BytePos(1), start)) != "&";
     let operator_str = match (mutability, borrow_kind) {
-        (ast::Mutability::Not, ast::BorrowKind::Ref) if context.inside_macro() && is_apart => "& ",
         (ast::Mutability::Not, ast::BorrowKind::Ref) => "&",
         (ast::Mutability::Not, ast::BorrowKind::Pin) => "&pin const ",
         (ast::Mutability::Not, ast::BorrowKind::Raw) => "&raw const ",

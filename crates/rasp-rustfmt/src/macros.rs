@@ -30,6 +30,7 @@ use crate::utils::{
     filtered_str_fits, indent_next_line, is_empty_line, mk_sp, remove_trailing_white_spaces,
     rewrite_ident, trim_left_preserve_layout,
 };
+use crate::verify::same_macro_tokens;
 use crate::visitor::FmtVisitor;
 
 const FORCED_BRACKET_MACROS: &[&str] = &["vec!"];
@@ -158,6 +159,12 @@ pub(crate) fn rewrite_macro(
             Ok(Err(e)) => {
                 context.macro_rewrite_failure.replace(true);
                 Err(e)
+            }
+            Ok(Ok(rewritten))
+                if !(context.config.use_try_shorthand() && convert_try_mac(mac).is_some())
+                    && !same_macro_tokens(context.snippet(mac.span()), &rewritten) =>
+            {
+                return_macro_parse_failure_fallback(context, shape.indent, position, mac.span())
             }
             Ok(rw) => rw,
         }

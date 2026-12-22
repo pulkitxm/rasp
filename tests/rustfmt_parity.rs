@@ -132,6 +132,14 @@ fn settled(rustfmt: &Path, dir: &Path, edition: &str, text: &str) -> Option<Stri
     None
 }
 
+fn as_in_a_file(text: &str, formatted: String) -> String {
+    if text.replace("\r\n", "\n") == formatted {
+        text.to_owned()
+    } else {
+        formatted
+    }
+}
+
 struct Case {
     path: PathBuf,
     source: PathBuf,
@@ -223,7 +231,8 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str) {
                     let mut wrong = Vec::new();
                     while let Some(case) = cases.get(next.fetch_add(1, Ordering::Relaxed)) {
                         let dir = case.path.parent().unwrap();
-                        let expected = settled(rustfmt, dir, &case.edition, &case.text);
+                        let expected = settled(rustfmt, dir, &case.edition, &case.text)
+                            .map(|expected| as_in_a_file(&case.text, expected));
                         let got = std::fs::read_to_string(&case.path).unwrap();
                         let name = case.path.strip_prefix(&root).unwrap().to_string_lossy();
                         let refusal = refused.get(&*name.replace('\\', "/"));

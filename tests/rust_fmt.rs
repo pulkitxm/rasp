@@ -285,6 +285,26 @@ fn a_module_that_cargo_fmt_reaches_is_never_left_out() {
             ],
             "src/x/z.rs",
         ),
+        (
+            vec![
+                (
+                    "src/lib.rs",
+                    "#![cfg_attr(rustfmt, rustfmt_skip)]\npub mod x;\n",
+                ),
+                (
+                    "src/bin/b.rs",
+                    "#[path = \"../lib.rs\"]\nmod l;\nfn main() {}\n",
+                ),
+            ],
+            "src/x.rs",
+        ),
+        (
+            vec![
+                ("tests/t.rs", "mod common;\n"),
+                ("tests/common.rs", "#![rustfmt::skip]\nmod x;\n"),
+            ],
+            "tests/common/x.rs",
+        ),
     ] {
         let mut all = vec![
             ("Cargo.toml", "[package]\nname = \"p\"\n"),

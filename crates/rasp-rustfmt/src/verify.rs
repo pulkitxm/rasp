@@ -342,6 +342,46 @@ pub(crate) fn read(text: &str) -> Option<Source<'_>> {
     })
 }
 
+const JOINED: [&str; 24] = [
+    "<<=", ">>=", "...", "..=", "&&", "||", "<<", ">>", "==", "!=", "<=", ">=", "->", "=>", "::",
+    "..", "+=", "-=", "*=", "/=", "%=", "^=", "&=", "|=",
+];
+
+fn telling_tokens(text: &str) -> (usize, Vec<Cow<'_, str>>) {
+    let mut found = Vec::new();
+    let mut closing = 0;
+    let mut joined_until = 0;
+    let mut start = 0;
+    for (kind, token) in tokens(text) {
+        let rest = text.get(start..).unwrap_or_default();
+        let at = start;
+        start += token.len();
+        if at < joined_until {
+            continue;
+        }
+        if let Some(joined) = JOINED.iter().find(|joined| rest.starts_with(**joined)) {
+            joined_until = at + joined.len();
+            if *joined == ">>" {
+                closing += 1;
+            } else {
+                found.push(Cow::Borrowed(*joined));
+            }
+        } else if matches!(kind, TokenKind::Literal { .. }) {
+            found.push(Cow::Owned(token.to_ascii_lowercase()));
+        } else if matches!(token, "(" | "for") {
+            found.push(Cow::Borrowed(token));
+        }
+    }
+    found.sort_unstable();
+    (closing, found)
+}
+
+pub(crate) fn same_macro_tokens(before: &str, after: &str) -> bool {
+    let (before_closing, before) = telling_tokens(before);
+    let (after_closing, after) = telling_tokens(after);
+    after_closing <= before_closing && before == after
+}
+
 const ASSIGNING: [&str; 12] = ["=", "!", "<", "+", "-", "*", "/", "%", "^", "&", "|", "."];
 
 fn tokens(text: &str) -> impl Iterator<Item = (TokenKind, &str)> {
@@ -589,14 +629,17 @@ fn push_group<'a>(
     } else {
         Place::Other
     };
-    let opens_closure = matches!(inner.as_slice(), [Leaf("|"), second, ..] if *second != Leaf("|"));
+    let binds_weaker = open == "("
+        && matches!(out.as_slice(), [.., Leaf("try" | "r#try"), Leaf("!")])
+        && binds_weaker_than_try(&inner);
+    let closures = closures_in(&inner);
     let inner = normalize(inner, place);
     match open {
         "(" if inner.is_empty() && out.ends_with(&[Leaf("-"), Leaf(">")]) => {
             out.truncate(out.len() - 2);
         }
         "(" if matches!(out.as_slice(), [.., Leaf("try" | "r#try"), Leaf("!")])
-            && !binds_weaker_than_try(&inner) =>
+            && !binds_weaker =>
         {
             out.truncate(out.len() - 2);
             out.extend(inner);
@@ -645,11 +688,14 @@ fn push_group<'a>(
         "{" if is_value_position(out) && !is_one_of(next, &[".", "?"]) && unwraps(&inner) => {
             let is_arm = out.last() == Some(&Leaf(">"));
             let mut body = inner;
+            let mut depth = 0;
             while let [Group("{", inner)] = body.as_slice()
                 && unwraps(inner)
             {
                 body = inner.clone();
+                depth += 1;
             }
+            let opens_closure = closures.get(depth).is_some_and(|opens| *opens);
             let last = body.len().saturating_sub(1);
             out.extend(opens_closure.then_some(Leaf("|")));
             out.extend(
@@ -724,13 +770,42 @@ fn is_operator(node: &Node<'_>) -> bool {
 }
 
 fn binds_weaker_than_try(nodes: &[Node<'_>]) -> bool {
-    let calls_macro = |pair: &[Node<'_>]| matches!(pair, [name, Leaf("!")] if is_word(name));
-    nodes.windows(2).any(|pair| pair == [Leaf("."), Leaf(".")])
-        || nodes.iter().enumerate().any(|(index, node)| {
-            let is_call = index > 0 && nodes.get(index - 1..=index).is_some_and(calls_macro);
-            is_operator(node) && !is_call
-                || matches!(node, Leaf("return" | "break" | "yield" | "become"))
-        })
+    let mut generics = 0_usize;
+    let mut previous: Option<&Node<'_>> = None;
+    for node in nodes {
+        let is_weak = match node {
+            Leaf("<") if generics > 0 || matches!(previous, None | Some(Leaf("::"))) => {
+                generics += 1;
+                false
+            }
+            Leaf(">") if generics > 0 => {
+                generics -= usize::from(previous != Some(&Leaf("-")));
+                false
+            }
+            _ if generics > 0 => false,
+            Leaf("!") => !previous.is_some_and(is_word),
+            Leaf(".") => previous == Some(&Leaf(".")),
+            Leaf("return" | "break" | "yield" | "become") => true,
+            _ => is_operator(node),
+        };
+        if is_weak {
+            return true;
+        }
+        previous = Some(node);
+    }
+    false
+}
+
+fn closures_in(block: &[Node<'_>]) -> Vec<bool> {
+    let mut block = block;
+    let mut found = Vec::new();
+    loop {
+        found.push(matches!(block, [Leaf("|"), second, ..] if *second != Leaf("|")));
+        let [Group("{", inner)] = block else {
+            return found;
+        };
+        block = inner;
+    }
 }
 
 fn push_brackets<'a>(out: &mut Vec<Node<'a>>, inner: Vec<Node<'a>>) {

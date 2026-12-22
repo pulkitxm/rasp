@@ -122,6 +122,19 @@ fn set(name: &str) -> Option<OsString> {
     std::env::var_os(name).filter(|value| !value.is_empty())
 }
 
+fn excludes(root: &toml::Table, dir: &Path, member: &Path) -> bool {
+    let names = |key: &str| {
+        root.get("workspace")
+            .and_then(|workspace| workspace.get(key))
+            .and_then(toml::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(toml::Value::as_str)
+            .any(|name| member.starts_with(normal(&dir.join(name))))
+    };
+    names("exclude") && !names("members")
+}
+
 fn channel_of(toolchain: &str) -> Channel {
     let name = Path::new(toolchain).file_name();
     if name.is_some_and(|name| name.to_string_lossy().starts_with("nightly")) {
@@ -234,9 +247,9 @@ impl Project {
         } else {
             let mut found = None;
             for dir in member.ancestors().skip(2) {
-                found = self
-                    .table(&dir.join("Cargo.toml"))?
-                    .filter(|table| table.contains_key("workspace"));
+                found = self.table(&dir.join("Cargo.toml"))?.filter(|table| {
+                    table.contains_key("workspace") && !excludes(table, dir, member)
+                });
                 if found.is_some() {
                     break;
                 }

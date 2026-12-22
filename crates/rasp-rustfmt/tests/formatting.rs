@@ -172,6 +172,10 @@ fn a_harmless_rewrite_is_not_refused() {
             "fn f<T>() where T: A<B, { C }> {}\n",
             "fn f<T>()\nwhere\n    T: A<B, { C }>,\n{\n}\n",
         ),
+        (
+            "fn f() {\n    match a {\n        b => { { |x| x } }\n    }\n}\n",
+            "fn f() {\n    match a {\n        b => |x| x,\n    }\n}\n",
+        ),
     ] {
         assert_eq!(formatted(text), expected);
     }
@@ -195,22 +199,32 @@ fn a_closure_may_move_into_the_block_of_its_arm() {
 
 #[test]
 fn a_macro_gets_the_tokens_that_were_written() {
-    for (text, expected) in [
-        (
-            "fn f() { m!( & &x, ((1)) ) }\n",
-            "fn f() {\n    m!(& &x, ((1)))\n}\n",
-        ),
-        (
-            "fn f() { m!( &&x, &mut  &y ) }\n",
-            "fn f() {\n    m!(&&x, &mut &y)\n}\n",
-        ),
-        (
-            "fn f() { m( & &x, ((1)) ) }\n",
-            "fn f() {\n    m(&&x, (1))\n}\n",
-        ),
+    for text in [
+        "m!( & &x )",
+        "m!( ((1)) )",
+        "m!( 0 . 1 )",
+        "m!( for<> fn() )",
+        "m!( { let a = & &x; 2 } )",
+        "m!( match x { & &y => 1, _ => 2 } )",
+        "m!( |a: & &str| 3 )",
+        "m!( Vec<Vec<u8> > )",
     ] {
-        assert_eq!(formatted(text), expected);
+        let text = format!("fn f() {{\n    {text};\n}}\n");
+        assert_eq!(formatted(&text), text);
     }
+    for (text, expected) in [
+        ("m!( &&x, &mut  &y )", "m!(&&x, &mut &y)"),
+        ("m!( |x| { x } )", "m!(|x| { x })"),
+        ("m( & &x, ((1)) )", "m(&&x, (1))"),
+        ("n!( m!( & &x ) , 1 )", "n!(m!( & &x ), 1)"),
+    ] {
+        assert_eq!(
+            formatted(&format!("fn f() {{\n    {text};\n}}\n")),
+            format!("fn f() {{\n    {expected};\n}}\n")
+        );
+    }
+    let text = "fn f() {\n    let a = &\u{2028}&x;\n}\n";
+    drop(formatted(text));
 }
 
 #[test]
@@ -224,6 +238,14 @@ fn a_try_that_would_bind_differently_is_refused() {
     assert_eq!(
         format("fn f() {\n    try!(write!(a, \"b\"));\n}\n", &config).unwrap(),
         "fn f() {\n    write!(a, \"b\")?;\n}\n"
+    );
+    assert_eq!(
+        format(
+            "fn f() {\n    try!(a.b::<C<D>, _>());\n    try!(<A as B>::c());\n}\n",
+            &config
+        )
+        .unwrap(),
+        "fn f() {\n    a.b::<C<D>, _>()?;\n    <A as B>::c()?;\n}\n"
     );
     for text in [
         "fn f() {\n    try!(a..b);\n}\n",
