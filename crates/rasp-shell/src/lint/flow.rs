@@ -3,8 +3,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::pages::Pages;
 use super::tree::{Id, Tree};
-use super::words::{assign_name, is_name, literal, param_name};
+use super::words::{assign_name, is_name, literal, param_name, unescape};
 use crate::ast::{ArithmExpr, Assign, Command, FuncDecl, Loop, Word, WordPart};
+use crate::lexer::is_number;
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -15,6 +16,7 @@ const INTEGER: u8 = 8;
 const LOCAL: u8 = 16;
 const GLOBAL: u8 = 32;
 const PREFIX: u8 = 64;
+const NUMBER: u8 = 128;
 const PLACES: u8 = LOCAL | GLOBAL | PREFIX;
 const VALUE: u8 = EMPTY | CLEAN | DIRTY;
 const MAX_STEPS: usize = 3_000_000;
@@ -128,11 +130,20 @@ const fn join(a: u8, b: u8) -> u8 {
     } else {
         value
     };
-    value | (a & b & INTEGER)
+    value | (a & b & INTEGER) | ((a | b) & NUMBER)
 }
 
 const fn concat(a: u8, b: u8) -> u8 {
-    join(a, b) & VALUE
+    let joined = join(a, b) & (VALUE | NUMBER);
+    if is_count(a) && is_count(b) {
+        joined
+    } else {
+        joined & VALUE
+    }
+}
+
+const fn is_count(value: u8) -> bool {
+    value & NUMBER != 0 || value & VALUE == EMPTY
 }
 
 fn text_value(text: &str) -> u8 {
@@ -140,6 +151,13 @@ fn text_value(text: &str) -> u8 {
         EMPTY
     } else if text.contains([' ', '\t', '\n', '*', '?', '[']) {
         DIRTY
+    } else if text
+        .strip_prefix('-')
+        .unwrap_or(text)
+        .bytes()
+        .all(|b| b.is_ascii_digit())
+    {
+        CLEAN | NUMBER
     } else {
         CLEAN
     }
@@ -244,6 +262,12 @@ impl Flow<'_> {
             Some(value) if (value & PLACES).count_ones() < 2 => value & VALUE,
             _ => DIRTY,
         }
+    }
+
+    pub(super) fn may_count(&self, id: Id) -> bool {
+        self.values
+            .get(&id)
+            .is_some_and(|value| value & NUMBER != 0)
     }
 
     pub(super) fn is_dead(&self, id: Id) -> bool {
@@ -451,9 +475,9 @@ impl<'a> Engine<'_, 'a> {
             .get(at)
             .unwrap_or_else(|| self.look_global(state, at).0);
         let value = if old & INTEGER == 0 {
-            value & VALUE
+            value & (VALUE | NUMBER)
         } else {
-            CLEAN | INTEGER
+            CLEAN | INTEGER | (value & NUMBER)
         };
         state.slot(at).insert(at, value);
     }
@@ -526,7 +550,7 @@ impl<'a> Engine<'_, 'a> {
             WordPart::Param(param) => {
                 let name = param_name(param).filter(|_| param.names.is_none());
                 let value = name.map_or(DIRTY | GLOBAL, |name| self.get(state, name));
-                let value = value & (VALUE | PLACES);
+                let value = value & (VALUE | PLACES | NUMBER);
                 let values = if state.live {
                     &mut self.flow.values
                 } else {
@@ -548,7 +572,7 @@ impl<'a> Engine<'_, 'a> {
             ArithmExpr::Unary(expr) if matches!(expr.op, Token::AddAdd | Token::SubSub) => &expr.x,
             ArithmExpr::Word(word) => {
                 for name in quoted_targets(word) {
-                    self.put(state, name, CLEAN);
+                    self.put(state, name, CLEAN | NUMBER);
                 }
                 return;
             }
@@ -557,7 +581,7 @@ impl<'a> Engine<'_, 'a> {
         if let ArithmExpr::Word(word) = target
             && let Some(name) = arithm_name(word)
         {
-            self.put(state, name, CLEAN);
+            self.put(state, name, CLEAN | NUMBER);
         }
     }
 
@@ -576,15 +600,24 @@ impl<'a> Engine<'_, 'a> {
 
     fn part_value(&self, part: &'a WordPart, state: &State) -> u8 {
         match part {
-            WordPart::Lit(lit) => text_value(&lit.value),
+            WordPart::Lit(lit) => {
+                let value = text_value(&lit.value);
+                let digits = lit.value.contains('\\') && is_number(&unescape(&lit.value, false));
+                value | if digits { NUMBER } else { 0 }
+            }
             WordPart::Single(single) => text_value(&single.value),
             WordPart::Double(double) => double.parts.iter().fold(EMPTY, |value, part| {
                 concat(value, self.part_value(part, state))
             }),
-            WordPart::Param(param) if param.simple() => {
-                param_name(param).map_or(DIRTY, |name| self.get(state, name) & VALUE)
-            }
-            WordPart::Arithm(_) => CLEAN,
+            WordPart::Param(param) if param.simple() => param_name(param).map_or(DIRTY, |name| {
+                let number = if matches!(name, "#" | "$" | "!" | "?") {
+                    NUMBER
+                } else {
+                    0
+                };
+                self.get(state, name) & (VALUE | NUMBER) | number
+            }),
+            WordPart::Arithm(_) => CLEAN | NUMBER,
             _ => DIRTY,
         }
     }
@@ -734,16 +767,15 @@ impl<'a> Engine<'_, 'a> {
                 let value = if iter.items.is_empty() {
                     DIRTY
                 } else {
-                    iter.items.iter().fold(EMPTY, |value, word| {
-                        join(
-                            value,
-                            if quoted(word) {
-                                self.word_value(word, state)
-                            } else {
-                                DIRTY
-                            },
-                        )
-                    })
+                    let mut value = EMPTY;
+                    for word in &iter.items {
+                        if !quoted(word) {
+                            value = DIRTY;
+                            break;
+                        }
+                        value = join(value, self.word_value(word, state));
+                    }
+                    value
                 };
                 iter.names.first().map(|name| (name.value.as_str(), value))
             }
@@ -828,7 +860,8 @@ impl<'a> Engine<'_, 'a> {
 
     fn set_flag(&self, state: &mut State, name: &str, flag: u8) {
         if let Some(at) = self.names.get(name).filter(|_| state.live) {
-            state.slot(*at).insert(*at, CLEAN | flag);
+            let number = self.scoped(state, *at) & NUMBER;
+            state.slot(*at).insert(*at, CLEAN | flag | number);
         }
     }
 

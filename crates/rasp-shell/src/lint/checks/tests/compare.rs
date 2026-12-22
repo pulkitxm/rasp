@@ -11,7 +11,7 @@ use crate::lexer::is_number;
 use crate::lint::fix::Edit;
 use crate::lint::shell::Shell;
 use crate::lint::tree::{Id, Tree};
-use crate::lint::words::{part_literal, unescape};
+use crate::lint::words::{brace_spans, outside, part_literal, unescape};
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -347,6 +347,15 @@ fn search(lint: &mut Lint<'_, '_>, span: (usize, usize)) {
     );
 }
 
+fn counts(lint: &Lint<'_, '_>, side: Operand<'_>) -> bool {
+    let stored = |id: &usize| {
+        matches!(lint.tree.node(*id), Node::Part(WordPart::Param(_))) && lint.flow.may_count(*id)
+    };
+    count(side.word)
+        || (matches!(only_part(side.word), Some(WordPart::Param(_)))
+            && lint.tree.within(side.id).any(|id| stored(&id)))
+}
+
 fn count(word: &Word) -> bool {
     if let Some(text) = constant(word) {
         return is_number(&text);
@@ -395,7 +404,7 @@ fn order(lint: &mut Lint<'_, '_>, double: bool, op: &Op, x: Operand<'_>, y: Oper
     }
     let portable = lint.shell == Shell::Sh;
     let known = !portable || matches!(op.text.as_str(), "<" | ">");
-    if known && (count(x.word) || count(y.word)) {
+    if known && (counts(lint, x) || counts(lint, y)) {
         lint.span(
             2071,
             Severity::Error,
@@ -827,25 +836,28 @@ enum Shape {
 
 fn shape(word: &Word) -> Vec<Shape> {
     let mut out = Vec::new();
+    let braces = brace_spans(word);
     for (at, part) in word.parts.iter().enumerate() {
+        let whole = (part.pos().offset() as usize, part.end().offset() as usize);
+        let kept = outside(&braces, whole);
+        if kept.is_empty() {
+            out.push(Shape::Any);
+            continue;
+        }
         match part {
             WordPart::Lit(lit) => {
-                let mut value = lit.value.as_str();
-                if at == 0 && value.starts_with('~') {
-                    out.push(Shape::Any);
-                    value = value
-                        .find('/')
-                        .and_then(|at| value.get(at..))
-                        .unwrap_or_default();
-                }
-                for piece in pieces(value) {
-                    match piece {
-                        Piece::Text(text) => {
-                            out.extend(unescape(text, false).chars().map(Shape::Char));
-                        }
-                        Piece::One => out.push(Shape::One),
-                        Piece::Any | Piece::Brace => out.push(Shape::Any),
+                let mut last = whole.0;
+                for (from, to) in kept {
+                    if from > last {
+                        out.push(Shape::Any);
                     }
+                    let text = lit.value.get(from - whole.0..).unwrap_or_default();
+                    let text = text.get(..to - from).unwrap_or(text);
+                    text_shape(text, at == 0 && from == whole.0, &mut out);
+                    last = to;
+                }
+                if last < whole.1 {
+                    out.push(Shape::Any);
                 }
             }
             WordPart::Single(single) if !single.dollar => {
@@ -864,6 +876,24 @@ fn shape(word: &Word) -> Vec<Shape> {
     }
     out.dedup_by(|a, b| *a == Shape::Any && *b == Shape::Any);
     out
+}
+
+fn text_shape(text: &str, first: bool, out: &mut Vec<Shape>) {
+    let mut text = text;
+    if first && text.starts_with('~') {
+        out.push(Shape::Any);
+        text = text
+            .find('/')
+            .and_then(|at| text.get(at..))
+            .unwrap_or_default();
+    }
+    for piece in pieces(text) {
+        match piece {
+            Piece::Text(text) => out.extend(unescape(text, false).chars().map(Shape::Char)),
+            Piece::One => out.push(Shape::One),
+            Piece::Any | Piece::Brace => out.push(Shape::Any),
+        }
+    }
 }
 
 pub(super) fn never_equal(x: &Word, y: &Word) -> bool {

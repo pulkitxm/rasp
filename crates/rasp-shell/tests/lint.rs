@@ -201,3 +201,23 @@ fn official_fix(found: &serde_json::Value) -> String {
     }
     out
 }
+
+#[test]
+fn long_lists_and_deep_nesting_take_linear_time() {
+    let many = 40_000;
+    let scripts = [
+        format!("echo `{}`\n", "a $b\n".repeat(many)),
+        format!("echo {}\n", "`a $b` ".repeat(many)),
+        format!("declare {}\n", "a=$b ".repeat(many)),
+        format!("echo {}\n", "{a,".repeat(many)),
+        format!("echo {}\n", "[[:alpha:]".repeat(many)),
+        format!("echo {}\n", "a*[b] ".repeat(many)),
+        format!("a {}\n", "> f ".repeat(many)),
+    ];
+    for script in scripts {
+        let started = std::time::Instant::now();
+        drop(lint(Path::new("a.sh"), &script, LintOptions::default()));
+        let start: String = script.chars().take(30).collect();
+        assert!(started.elapsed().as_secs() < 30, "{start}");
+    }
+}

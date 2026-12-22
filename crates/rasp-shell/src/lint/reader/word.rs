@@ -103,8 +103,17 @@ impl Reader {
         let offset = self.offset(start);
         let read = if self.literal_braces.contains(&offset) {
             Err(self.fail())
+        } else if let Some(fail) = self.unclosed_braces.get(&offset) {
+            Err(*fail)
         } else {
-            self.attempt(Self::brace_expansion)
+            let outside = self.open_braces.len();
+            let read = self.attempt(Self::brace_expansion);
+            let open = self.open_braces.split_off(outside);
+            if let Err(fail) = read {
+                self.unclosed_braces
+                    .extend(open.into_iter().map(|offset| (offset, fail)));
+            }
+            read
         };
         if let Err(fail) = read {
             if self.literal_braces.insert(offset) {
@@ -116,6 +125,7 @@ impl Reader {
     }
 
     pub(super) fn brace_expansion(&mut self) -> Res<()> {
+        self.open_braces.push(self.offset(self.at));
         self.at += 1;
         let mut split = false;
         loop {
@@ -125,6 +135,7 @@ impl Reader {
             match c {
                 '}' if split => {
                     self.at += 1;
+                    _ = self.open_braces.pop();
                     return Ok(());
                 }
                 ',' => {

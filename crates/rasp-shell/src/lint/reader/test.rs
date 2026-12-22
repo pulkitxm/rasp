@@ -320,6 +320,9 @@ impl Reader {
                 self.note_at(1035, self.at);
                 self.plain_sign(start, start + 1);
             }
+            if double && self.peek() == Some('!') && self.look(1).is_some_and(is_space) {
+                self.plain_mark(self.at);
+            }
         }
         self.primary(double)
     }
