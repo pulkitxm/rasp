@@ -1,0 +1,8 @@
+plugins: rubocop-minitest
+
+AllCops:
+  DisabledByDefault: true
+  SuggestExtensions: false
+
+Lint/CopDirectiveSyntax:
+  Enabled: true

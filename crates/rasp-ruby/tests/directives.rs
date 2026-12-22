@@ -20,9 +20,13 @@ fn unescape(text: &str) -> String {
     out
 }
 
-fn config() -> std::sync::Arc<Config> {
+fn config(name: &str) -> std::sync::Arc<Config> {
     let options = ConfigOptions {
-        config: Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/directives.yml")),
+        config: Some(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests")
+                .join(name),
+        ),
         ..ConfigOptions::default()
     };
     ConfigStore::new(Path::new("."), options, Environment::from_process())
@@ -38,7 +42,7 @@ fn correct(text: &str) -> Outcome {
         },
         ..Request::default()
     };
-    run("a.rb", text, &config(), request).unwrap()
+    run("a.rb", text, &config("directives.yml"), request).unwrap()
 }
 
 #[test]
@@ -91,4 +95,19 @@ fn removing_a_pop_after_code_keeps_the_line_break() {
     let outcome = correct("a # rubocop:pop\nb\n");
     assert_eq!(outcome.output.as_deref(), Some("a\nb\n"));
     assert!(outcome.same_meaning);
+}
+
+#[test]
+fn unknown_cops_are_reported_when_no_extension_can_provide_them() {
+    let text = "# rubocop:disable Naming/PredicateNames\n\
+                # rubocop:disable Minitest/MultipleAssertions\n\
+                # rubocop:disable MultipleAssertions\n";
+    let outcome = run("a.rb", text, &config("extension.yml"), Request::default()).unwrap();
+    let lines: Vec<usize> = outcome
+        .offenses
+        .iter()
+        .filter(|offense| offense.cop == "Lint/CopDirectiveSyntax")
+        .map(|offense| offense.line)
+        .collect();
+    assert_eq!(lines, [1]);
 }

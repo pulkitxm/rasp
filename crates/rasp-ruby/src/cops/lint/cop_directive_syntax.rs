@@ -92,13 +92,11 @@ fn unknown_cop_name<'a>(cx: &Cx<'a>, directive: &Directive<'a>) -> Option<&'a st
         directive.raw_cop_names()
     };
     names.into_iter().find(|name| {
-        is_known_cop(name).map_or_else(
-            |_| {
-                cx.abort();
-                true
-            },
-            |is_known| !is_known,
-        )
+        let is_known = is_known_cop(name).unwrap_or_else(|_| {
+            cx.abort();
+            false
+        });
+        !is_known && !may_be_provided(cx, name)
     })
 }
 
@@ -111,11 +109,31 @@ fn unknown_cop_message(name: &str) -> String {
     format!("Unknown cop name `{name}`{suggestion}.")
 }
 
-fn has_extensions(cx: &Cx<'_>) -> bool {
-    cx.all
-        .unsupported()
-        .iter()
-        .any(|item| matches!(item, Unsupported::Plugin(_) | Unsupported::RequiredFile(_)))
+const EXTENSIONS: &[(&str, &[&str])] = &[
+    ("rubocop-capybara", &["Capybara"]),
+    ("rubocop-factory_bot", &["FactoryBot"]),
+    ("rubocop-minitest", &["Minitest"]),
+    ("rubocop-packaging", &["Packaging"]),
+    ("rubocop-performance", &["Performance"]),
+    ("rubocop-rails", &["Rails"]),
+    ("rubocop-rake", &["Rake"]),
+    ("rubocop-rspec", &["RSpec"]),
+    ("rubocop-rspec_rails", &["RSpecRails"]),
+    ("rubocop-thread_safety", &["ThreadSafety"]),
+];
+
+fn may_be_provided(cx: &Cx<'_>, name: &str) -> bool {
+    cx.all.unsupported().iter().any(|item| match item {
+        Unsupported::Cop(_) => false,
+        Unsupported::RequiredFile(_) => true,
+        Unsupported::Plugin(plugin) => {
+            let known = EXTENSIONS.iter().find(|(extension, _)| extension == plugin);
+            known.is_none_or(|(_, departments)| {
+                name.split_once('/')
+                    .is_none_or(|(department, _)| departments.contains(&department))
+            })
+        }
+    })
 }
 
 fn check<'a>(cx: &Cx<'a>, directive: &Directive<'a>) {
@@ -139,9 +157,7 @@ fn check<'a>(cx: &Cx<'a>, directive: &Directive<'a>) {
             comment,
             "A `-next` directive must be on its own line, above the statement it applies to.",
         );
-    } else if !has_extensions(cx)
-        && let Some(name) = unknown_cop_name(cx, directive)
-    {
+    } else if let Some(name) = unknown_cop_name(cx, directive) {
         cx.offense(comment, unknown_cop_message(name));
     }
 }
