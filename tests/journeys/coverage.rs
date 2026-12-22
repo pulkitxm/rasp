@@ -1867,17 +1867,25 @@ fn lighthouse_budgets_per_form_factor_and_metric_regressions_gate_a_release_on_u
             ("FAKE_LOG", log.as_str()),
         ];
         env.extend_from_slice(extra);
-        let all: Vec<&str> = ["audit", "web", "--chrome", "fake-chrome", "--runs", "1"]
-            .iter()
-            .chain(args)
-            .copied()
-            .collect();
+        let all: Vec<&str> = [
+            "audit",
+            "web",
+            "--no-cache",
+            "--chrome",
+            "fake-chrome",
+            "--runs",
+            "1",
+        ]
+        .iter()
+        .chain(args)
+        .copied()
+        .collect();
         let out = shop.rasp_with(&all, &env, code);
         (out, std::fs::read_to_string(&log).unwrap_or_default())
     };
 
     let (out, runs) = lighthouse(
-        "[audit.web]\nurls = [\"https://shop.example/\", \"https://shop.example/cart\"]\nform-factors = [\"mobile\"]\n",
+        "[audit.web]\njobs = 1\nurls = [\"https://shop.example/\", \"https://shop.example/cart\"]\nform-factors = [\"mobile\"]\n",
         &[],
         &[],
         0,
@@ -1887,7 +1895,7 @@ fn lighthouse_budgets_per_form_factor_and_metric_regressions_gate_a_release_on_u
         "https://shop.example/ mobile\nhttps://shop.example/cart mobile\n"
     );
     assert!(
-        out.contains("✓ 2 target(s), 0 budget or regression failure(s)"),
+        out.contains("✓ 2 pages, 0 budget or regression failure(s)"),
         "{out}"
     );
 
