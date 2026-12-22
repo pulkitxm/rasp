@@ -67,12 +67,24 @@ impl Language {
             | "tfstate.backup" | "webapp" | "webmanifest" | "yy" | "yyp" => {
                 Self::Json(JsonVariant::Json)
             }
-            "jsonc" | "code-snippets" | "code-workspace" | "hujson" => {
-                Self::Json(JsonVariant::Jsonc)
-            }
-            other if other.starts_with("sublime") && other != "sublime-syntax" => {
-                Self::Json(JsonVariant::Jsonc)
-            }
+            "jsonc"
+            | "code-snippets"
+            | "code-workspace"
+            | "hujson"
+            | "sublime-build"
+            | "sublime-color-scheme"
+            | "sublime-commands"
+            | "sublime-completions"
+            | "sublime-keymap"
+            | "sublime-macro"
+            | "sublime-menu"
+            | "sublime-mousemap"
+            | "sublime-project"
+            | "sublime-settings"
+            | "sublime-theme"
+            | "sublime-workspace"
+            | "sublime_metrics"
+            | "sublime_session" => Self::Json(JsonVariant::Jsonc),
             "json5" => Self::Json(JsonVariant::Json5),
             "css" | "postcss" | "pcss" | "wxss" => Self::Css(CssVariant::Css),
             "scss" => Self::Css(CssVariant::Scss),

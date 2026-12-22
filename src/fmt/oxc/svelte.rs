@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
@@ -9,7 +10,7 @@ use oxc_formatter::{
 };
 use oxc_formatter_core::{
     Document, EmbeddedIr, FormatElement, FormatOptions, FormatSession, IndentWidth, InputKind,
-    LineEnding, LineMode, PrintMode, PrintWidth, SessionServices, Tag, text_width,
+    Interned, LineEnding, LineMode, PrintMode, PrintWidth, SessionServices, Tag, text_width,
 };
 
 use super::super::options::Options;
@@ -235,6 +236,12 @@ fn skip(element: &FormatElement<'_>, printed: PrintMode, skipped: &mut usize) ->
 
 fn space_arguments(call: &mut ArenaVec<'_, FormatElement<'_>>) {
     let is_text = |element: &&FormatElement<'_>| !matches!(element, FormatElement::Tag(_));
+    while let Some(at) = call.iter().position(|element| is_text(&element))
+        && let FormatElement::Interned(inner) = &call[at]
+    {
+        let inner = inner.clone();
+        drop(call.splice(at..=at, inner.iter().cloned()));
+    }
     if call
         .iter()
         .find(is_text)
@@ -256,14 +263,17 @@ fn without_lines<'a>(
     allocator: &'a Allocator,
 ) -> ArenaVec<'a, FormatElement<'a>> {
     let mut out = ArenaVec::with_capacity_in(elements.len(), &allocator);
-    push_without_lines(elements, allocator, &mut 0, &mut out);
+    push_without_lines(elements, allocator, &mut 0, &mut HashMap::new(), &mut out);
     out
 }
+
+type Converted<'a> = HashMap<*const FormatElement<'a>, Interned<'a>>;
 
 fn push_without_lines<'a>(
     elements: &[FormatElement<'a>],
     allocator: &'a Allocator,
     skipped: &mut usize,
+    converted: &mut Converted<'a>,
     out: &mut ArenaVec<'a, FormatElement<'a>>,
 ) {
     for element in elements {
@@ -273,13 +283,27 @@ fn push_without_lines<'a>(
         match element {
             FormatElement::Line(LineMode::Soft) => {}
             FormatElement::Line(LineMode::SoftOrSpace) => out.push(FormatElement::Space),
-            FormatElement::Interned(inner) => push_without_lines(inner, allocator, skipped, out),
+            FormatElement::Interned(inner) => {
+                let shared = if let Some(shared) = converted.get(&inner.as_ptr()) {
+                    shared.clone()
+                } else {
+                    let mut own = ArenaVec::with_capacity_in(inner.len(), &allocator);
+                    push_without_lines(inner, allocator, skipped, converted, &mut own);
+                    let shared = Interned::new(own);
+                    if *skipped == 0 {
+                        _ = converted.insert(inner.as_ptr(), shared.clone());
+                    }
+                    shared
+                };
+                out.push(FormatElement::Interned(shared));
+            }
             FormatElement::BestFitting(best) => {
                 let last = best.most_expanded();
                 out.push(FormatElement::BestFitting(best.map_variants(
                     allocator,
                     |variant| {
-                        let mut elements = without_lines(variant, allocator);
+                        let mut elements = ArenaVec::with_capacity_in(variant.len(), &allocator);
+                        push_without_lines(variant, allocator, &mut 0, converted, &mut elements);
                         if std::ptr::eq(variant, last) {
                             space_arguments(&mut elements);
                         }

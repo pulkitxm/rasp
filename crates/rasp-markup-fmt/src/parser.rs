@@ -1275,7 +1275,7 @@ impl<'s> Parser<'s> {
             return Err(self.emit_error(SyntaxErrorKind::ExpectChar(open)));
         };
         let mut end = start;
-        let mut stack = 0u8;
+        let mut stack = 0usize;
         loop {
             if self.skip_js_literal_or_comment() {
                 continue;
@@ -1894,7 +1894,7 @@ impl<'s> Parser<'s> {
         let expr = {
             let start = self.peek_pos();
             let mut end = start;
-            let mut braces_stack = 0u8;
+            let mut braces_stack = 0usize;
             loop {
                 if self.skip_js_literal_or_comment() {
                     end = self.peek_pos();

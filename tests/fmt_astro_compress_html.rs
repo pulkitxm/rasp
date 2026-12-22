@@ -99,6 +99,37 @@ fn the_astro_version_decides_which_line_breaks_are_spaces() {
             "html",
         ),
         (
+            vec![(manifest, r#"{"dependencies":{"astro":">=4 <5"}}"#)],
+            "html",
+        ),
+        (
+            vec![(manifest, r#"{"dependencies":{"astro":">=4 <7.0.0"}}"#)],
+            "html",
+        ),
+        (
+            vec![(manifest, r#"{"dependencies":{"astro":">=4 <=7.1"}}"#)],
+            "jsx",
+        ),
+        (
+            vec![(manifest, r#"{"dependencies":{"astro":"4.0.0 - 6.2.0"}}"#)],
+            "html",
+        ),
+        (
+            vec![(manifest, r#"{"dependencies":{"astro":"npm:astro@^4.0.0"}}"#)],
+            "html",
+        ),
+        (
+            vec![(manifest, r#"{"dependencies":{"astro":"latest"}}"#)],
+            "jsx",
+        ),
+        (
+            vec![
+                (manifest, r#"{"dependencies":{"astro":"latest"}}"#),
+                ("package.json", r#"{"dependencies":{"astro":"^4.0.0"}}"#),
+            ],
+            "jsx",
+        ),
+        (
             vec![
                 (manifest, r#"{"dependencies":{"astro":"catalog:"}}"#),
                 (
@@ -189,4 +220,39 @@ fn the_formatter_option_wins_over_the_project() {
         mode(&[newer, (".prettierrc", "{\"astroCompressHTML\": false}")]),
         "html"
     );
+}
+
+#[test]
+fn a_common_js_config_counts() {
+    assert_eq!(
+        mode(&[
+            (
+                "site/package.json",
+                r#"{"dependencies":{"astro":"^7.0.0"}}"#
+            ),
+            (
+                "site/astro.config.cjs",
+                "module.exports = { compressHTML: true };"
+            ),
+        ]),
+        "html"
+    );
+}
+
+#[test]
+fn a_changed_version_reaches_a_page_that_was_formatted_before() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    std::fs::write(root.join("a.astro"), PAGE).unwrap();
+    for (version, expected) in [("^7.0.0", JSX), ("^6.0.0", HTML)] {
+        std::fs::write(
+            root.join("package.json"),
+            format!(r#"{{"dependencies":{{"astro":"{version}"}}}}"#),
+        )
+        .unwrap();
+        std::fs::write(root.join("a.astro"), PAGE).unwrap();
+        assert_eq!(run(root, "a.astro"), expected);
+        assert_eq!(run(root, "a.astro"), expected);
+    }
 }

@@ -26,7 +26,7 @@ pub(super) fn compress_html(dir: &Path) -> Option<AstroCompressHtml> {
     CONFIG_FILES
         .iter()
         .find_map(|name| configured(&dir.join(name)))
-        .or_else(|| default_of_version(&requirement(dir)?))
+        .or_else(|| Some(default_of_version(&requirement(dir)?)))
 }
 
 fn configured(path: &Path) -> Option<AstroCompressHtml> {
@@ -52,6 +52,17 @@ fn default_export<'s, 'a>(program: &'s Program<'a>) -> Option<&'s Expression<'a>
         Statement::ExportDefaultDeclaration(export) => match &export.declaration {
             ExportDefaultDeclarationKind::TSInterfaceDeclaration(_) => None,
             declaration => declaration.as_expression(),
+        },
+        Statement::ExpressionStatement(statement) => match &statement.expression {
+            Expression::AssignmentExpression(assignment)
+                if assignment
+                    .left
+                    .as_member_expression()
+                    .is_some_and(|left| left.is_specific_member_access("module", "exports")) =>
+            {
+                Some(&assignment.right)
+            }
+            _ => None,
         },
         _ => None,
     })
@@ -115,8 +126,11 @@ fn requirement(dir: &Path) -> Option<String> {
     wanted.strip_prefix("catalog:").map_or_else(
         || Some(wanted.to_owned()),
         |catalog| {
-            dir.ancestors()
-                .find_map(|root| catalog_entry(root, catalog))
+            Some(
+                dir.ancestors()
+                    .find_map(|root| catalog_entry(root, catalog))
+                    .unwrap_or_default(),
+            )
         },
     )
 }
@@ -150,17 +164,38 @@ fn read_yaml(path: &PathBuf) -> Option<Value> {
     serde_yaml_ng::from_str(&std::fs::read_to_string(path).ok()?).ok()
 }
 
-fn default_of_version(requirement: &str) -> Option<AstroCompressHtml> {
-    let newest = requirement.rsplit("||").next()?.trim();
-    let version = newest.trim_start_matches(['^', '~', '=', 'v', ' ']);
-    let major: u32 = version
-        .split(|c: char| !c.is_ascii_digit())
-        .next()?
-        .parse()
-        .ok()?;
-    Some(match major {
-        0..=2 => AstroCompressHtml::None,
-        3..=6 => AstroCompressHtml::Html,
+fn default_of_version(requirement: &str) -> AstroCompressHtml {
+    match newest_major(requirement) {
+        Some(0..=2) => AstroCompressHtml::None,
+        Some(3..=6) => AstroCompressHtml::Html,
         _ => AstroCompressHtml::Jsx,
-    })
+    }
+}
+
+fn newest_major(requirement: &str) -> Option<u32> {
+    let requirement = requirement
+        .strip_prefix("npm:")
+        .map_or(requirement, |alias| {
+            alias.rsplit_once('@').map_or("", |(_, version)| version)
+        });
+    let newest = requirement.rsplit("||").next()?.trim();
+    let number = |version: &str| {
+        version
+            .trim_start_matches(['^', '~', '=', 'v', ' '])
+            .split(|c: char| !c.is_ascii_digit())
+            .next()?
+            .parse::<u32>()
+            .ok()
+    };
+    if let Some((_, limit)) = newest.rsplit_once('<') {
+        let major = number(limit)?;
+        let excludes_major = !limit.starts_with('=')
+            && !limit
+                .split('.')
+                .skip(1)
+                .any(|part| part.starts_with(|c: char| matches!(c, '1'..='9')));
+        return Some(major.saturating_sub(u32::from(excludes_major)));
+    }
+    let version = newest.rsplit_once(" - ").map_or(newest, |(_, last)| last);
+    number(version)
 }

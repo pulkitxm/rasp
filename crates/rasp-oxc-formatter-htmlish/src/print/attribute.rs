@@ -294,8 +294,7 @@ pub(super) fn write_attribute<'a>(
     let tag = t.tag(element);
     // A class list that collapses to nothing prints as written;
     // the names are split at ASCII whitespace only (DIVERGENCES.md#class-ascii-whitespace).
-    let keeps_lines = t.rules().template_expressions == TemplateExpressions::Astro;
-    let class_names = if keeps_lines { class_names_by_line } else { class_names };
+    let class_names = if is_astro { class_names_by_line } else { class_names };
     if class
         && reformat
         && let Some(names) = class_names(f.allocator(), raw)

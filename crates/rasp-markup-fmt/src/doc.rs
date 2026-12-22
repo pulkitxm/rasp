@@ -351,9 +351,9 @@ impl Printer<'_> {
         }
         let indent = std::mem::take(&mut self.pending_indent);
         let spaces = if self.layout.use_tabs {
-            let tabs = indent / self.layout.indent_width;
-            self.out.extend(std::iter::repeat_n('\t', tabs));
-            indent % self.layout.indent_width
+            let width = self.layout.indent_width.max(1);
+            self.out.extend(std::iter::repeat_n('\t', indent / width));
+            indent % width
         } else {
             indent
         };

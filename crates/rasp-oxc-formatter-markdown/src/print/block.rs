@@ -100,10 +100,18 @@ pub fn write_blocks<'a>(
     f: &mut MarkdownFormatter<'_, 'a>,
 ) {
     let mut index = 0;
+    let mut below_liquid = false;
+    let mut passed = 0;
     while index < blocks.len() {
         let block = &blocks[index];
         if index > 0 {
             write_gap(blocks, index, parent, f);
+        }
+        if parent == Parent::Root {
+            for previous in passed..index {
+                below_liquid = next_is_below_liquid(blocks, previous, below_liquid, f);
+            }
+            passed = index;
         }
 
         if parent == Parent::Root
@@ -150,7 +158,9 @@ pub fn write_blocks<'a>(
         }
 
         if parent == Parent::Root
-            && let Some(indent) = indent_below_liquid(blocks, index, f)
+            && below_liquid
+            && let Some(indent) =
+                line_indent(block, f).filter(|indent| (2..=3).contains(&indent.len()))
         {
             write!(f, text(indent));
             write!(
@@ -167,28 +177,29 @@ pub fn write_blocks<'a>(
     }
 }
 
-fn indent_below_liquid<'a>(
+fn line_indent<'a>(block: &Block<'_>, f: &MarkdownFormatter<'_, 'a>) -> Option<&'a str> {
+    let before = f.context().source_text().slice_range(0, block.span().start);
+    let line = &before[before.rfind('\n').map_or(0, |at| at + 1)..];
+    line.bytes().all(|b| b == b' ').then_some(line)
+}
+
+/// Whether the blocks after `siblings[index]` stand below a template tag, when `below` says so for the block itself.
+fn next_is_below_liquid(
     siblings: &[Block<'_>],
     index: usize,
-    f: &MarkdownFormatter<'_, 'a>,
-) -> Option<&'a str> {
-    let source = f.context().source_text();
-    let indent_of = |block: &Block<'_>| {
-        let before = source.slice_range(0, block.span().start);
-        let line = &before[before.rfind('\n').map_or(0, |at| at + 1)..];
-        line.bytes().all(|b| b == b' ').then_some(line)
-    };
-    let indent = indent_of(&siblings[index]).filter(|indent| (2..=3).contains(&indent.len()))?;
-    siblings[..=index]
-        .windows(2)
-        .rev()
-        .take_while(|pair| !matches!(pair[0], Block::Heading(_)))
-        .any(|pair| {
-            matches!(pair[0], Block::Liquid(_))
-                && indent_of(&pair[0]) == Some("")
-                && f.context().has_blank_between(pair[0].span().end, pair[1].span().start)
-        })
-        .then_some(indent)
+    below: bool,
+    f: &MarkdownFormatter<'_, '_>,
+) -> bool {
+    match &siblings[index] {
+        Block::Heading(_) => false,
+        block @ Block::Liquid(_) if !below => {
+            line_indent(block, f) == Some("")
+                && siblings.get(index + 1).is_some_and(|next| {
+                    f.context().has_blank_between(block.span().end, next.span().start)
+                })
+        }
+        _ => below,
+    }
 }
 
 pub fn write_definition_list(

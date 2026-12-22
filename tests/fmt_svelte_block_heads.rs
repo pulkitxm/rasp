@@ -95,3 +95,23 @@ fn a_comment_in_a_block_head_stays_a_comment() {
     assert!(formatted.contains("// one\n"), "{formatted}");
     assert_eq!(rasp(dir.path(), &formatted), formatted, "second run");
 }
+
+#[test]
+fn a_deeply_nested_head_takes_no_more_time_for_each_level() {
+    for (open, close) in [
+        ("f({ a: ", " })"),
+        ("f(x, () => ", ")"),
+        ("f([() => ", "])"),
+    ] {
+        let head = format!("{}c{}", open.repeat(40), close.repeat(40));
+        let dir = tempfile::tempdir().unwrap();
+        let start = std::time::Instant::now();
+        assert_eq!(
+            rasp(dir.path(), &format!("{{#if {head}}}x{{/if}}\n"))
+                .matches("f(")
+                .count(),
+            40
+        );
+        assert!(start.elapsed().as_secs() < 20, "{open}");
+    }
+}

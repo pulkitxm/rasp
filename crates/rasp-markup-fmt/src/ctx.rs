@@ -190,7 +190,7 @@ where
             };
         }
         match self.try_format_expr_within(code, false, start, print_width, Some(prefix)) {
-            Ok(formatted) => self.without_spread_parens(formatted, start, print_width, prefix),
+            Ok(formatted) => formatted,
             Err(e) => {
                 self.external_formatter_errors.push(e);
                 AttrExpr {
@@ -198,29 +198,6 @@ where
                     keeps_source_indent: true,
                 }
             }
-        }
-    }
-
-    fn without_spread_parens(
-        &mut self,
-        formatted: AttrExpr,
-        start: usize,
-        print_width: usize,
-        prefix: usize,
-    ) -> AttrExpr {
-        let bare = formatted
-            .code
-            .strip_prefix("...(")
-            .and_then(|argument| argument.strip_suffix(')'))
-            .filter(|argument| !argument.starts_with('\n'))
-            .map(|argument| format!("...{argument}"))
-            .filter(|bare| {
-                self.try_format_expr_within(bare, false, start, print_width, Some(prefix))
-                    .is_ok_and(|again| again.code == formatted.code)
-            });
-        match bare {
-            Some(code) => AttrExpr { code, ..formatted },
-            None => formatted,
         }
     }
 
