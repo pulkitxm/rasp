@@ -37,7 +37,7 @@ class Box {
 isEnabled && isVisible.andSomethingElse.thatIsLong ? startEverything(now, later) : stopEverything(now, later);
 "#;
 
-const COMMENTS: &str = r#"const value = condition
+const COMMENTS: &str = "const value = condition
   // about the consequent
   ? consequent
   // about the alternate
@@ -58,7 +58,7 @@ call(
   condition ? consequent : alternate,
 );
 const cast = condition ? /** @type {A} */ (consequent) : /** @type {B} */ (alternate);
-"#;
+";
 
 const TS: &str = r#"type Short<T> = T extends string ? 1 : 2;
 type Name<T> = T extends string ? "string" : T extends number ? "number" : T extends boolean ? "boolean" : "object";
