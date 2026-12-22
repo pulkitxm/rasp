@@ -3,7 +3,8 @@ use std::path::Path;
 
 use crate::comment_config::CommentConfig;
 use crate::config::Config;
-use crate::cop::{CopDef, Offense, Options, Status};
+use crate::cop::{CopDef, Cx, Offense, Options, Status};
+use crate::cops::lint::redundant_cop_disable_directive;
 use crate::cops::{self, AllCops};
 use crate::file::SourceFile;
 use crate::meaning::fingerprint;
@@ -60,31 +61,128 @@ pub fn relevant_cops(
     .collect()
 }
 
-fn inspect_once(
-    path: &str,
-    text: &str,
-    config: &Config,
-    request: Request<'_>,
-) -> Result<(Pass, u64), SyntaxError> {
-    let src = Source::new(path, text.to_owned());
-    let parsed = parse(&src, config.target_ruby_version());
-    if let Some(error) = parsed.error {
-        return Err(error);
+struct Session<'r> {
+    path: &'r str,
+    config: &'r Config,
+    request: Request<'r>,
+    meanings: Vec<u64>,
+}
+
+struct Round {
+    offenses: Vec<Offense>,
+    output: Option<String>,
+    endless: Option<Vec<&'static str>>,
+}
+
+const DIRECTIVES: &str = "Style/DisableCopsWithinSourceCodeDirective";
+const CHECK: &str = "Lint/RedundantCopDisableDirective";
+
+impl Session<'_> {
+    fn with_file<T>(
+        &self,
+        text: &str,
+        visit: impl for<'a> FnOnce(&'a SourceFile<'a>, &'a CommentConfig<'a>, &'a Config) -> T,
+    ) -> Result<T, SyntaxError> {
+        let src = Source::new(self.path, text.to_owned());
+        let parsed = parse(&src, self.config.target_ruby_version());
+        if let Some(error) = parsed.error {
+            return Err(error);
+        }
+        let file = SourceFile::new(&src, Some(&parsed.tree), &parsed.tokens, &parsed.comments);
+        let disabled = || {
+            cops::names()
+                .iter()
+                .copied()
+                .filter(|name| !self.config.status(name).is_true())
+                .collect()
+        };
+        let forced = self.config.for_cop(DIRECTIVES).bool("Enabled") == Some(true);
+        let comments = CommentConfig::new(&file, &AllCops, &disabled, forced);
+        Ok(visit(&file, &comments, self.config))
     }
-    let file = SourceFile::new(&src, Some(&parsed.tree), &parsed.tokens, &parsed.comments);
-    let disabled = || {
-        cops::names()
+
+    fn inspect(&mut self, text: &str) -> Result<Pass, SyntaxError> {
+        let (pass, meaning) = self.with_file(text, |file, comments, config| {
+            let request = self.request;
+            let defs = relevant_cops(cops::ported(), self.path, config, comments, request);
+            let pass = pass(file, &defs, config, comments, request.options);
+            (pass, fingerprint(file.root))
+        })?;
+        self.meanings.push(meaning);
+        Ok(pass)
+    }
+
+    fn correct(&mut self, text: &str) -> Result<Round, Error> {
+        let mut seen: Vec<String> = Vec::new();
+        let mut found: Vec<Vec<Offense>> = Vec::new();
+        let mut output: Option<String> = None;
+        let mut endless = None;
+        loop {
+            let current = output.as_deref().unwrap_or(text);
+            if let Some(start) = seen.iter().position(|earlier| earlier == current) {
+                endless = Some(cops_in(&found[start..]));
+                break;
+            }
+            if seen.len() == MAX_ITERATIONS {
+                endless = Some(cops_in(&found[seen.len() - 1..]));
+                break;
+            }
+            let is_first = self.meanings.is_empty();
+            let pass = self.inspect(current).map_err(|error| {
+                if is_first {
+                    Error::Syntax(error)
+                } else {
+                    Error::BrokenByCorrection(error)
+                }
+            })?;
+            seen.push(current.to_owned());
+            if let Some(last) = found.last_mut() {
+                last.retain(|offense| offense.status == Status::Corrected);
+            }
+            found.push(pass.offenses);
+            match pass.corrected {
+                Some(corrected) => output = Some(corrected),
+                None => break,
+            }
+        }
+        Ok(Round {
+            offenses: unique(found.into_iter().flatten()),
+            output,
+            endless,
+        })
+    }
+
+    fn redundant_directives(&self, text: &str, offenses: &[Offense]) -> Result<Pass, Error> {
+        let open: Vec<_> = offenses
             .iter()
-            .copied()
-            .filter(|name| !config.status(name).is_true())
-            .collect()
-    };
-    let forced = request.only.contains(&"Lint/RedundantCopDisableDirective");
-    let comments = CommentConfig::new(&file, &AllCops, &disabled, forced);
-    let defs = relevant_cops(cops::ported(), path, config, &comments, request);
-    let meaning = fingerprint(file.root);
-    let pass = pass(&file, &defs, config, &comments, request.options);
-    Ok((pass, meaning))
+            .filter(|offense| offense.status != Status::Corrected)
+            .cloned()
+            .collect();
+        self.with_file(text, |file, comments, config| {
+            let request = self.request;
+            let def = &redundant_cop_disable_directive::COP;
+            let defs = std::iter::once(def);
+            if relevant_cops(defs, self.path, config, comments, request).is_empty() {
+                return Pass::default();
+            }
+            let cx = Cx::new(file, def, config, comments, request.options);
+            redundant_cop_disable_directive::check(&cx, &open, request.except);
+            let (offenses, corrector) = cx.finish();
+            Pass {
+                offenses,
+                corrected: (request.options.autocorrect && !corrector.is_empty())
+                    .then(|| corrector.process()),
+            }
+        })
+        .map_err(Error::BrokenByCorrection)
+    }
+}
+
+fn unique(offenses: impl Iterator<Item = Offense>) -> Vec<Offense> {
+    let mut keys = HashSet::new();
+    offenses
+        .filter(|o| keys.insert((o.line, o.column, o.cop, o.message.clone(), o.severity)))
+        .collect()
 }
 
 fn cops_in(offenses: &[Vec<Offense>]) -> Vec<&'static str> {
@@ -100,50 +198,47 @@ pub fn run(
     config: &Config,
     request: Request<'_>,
 ) -> Result<Outcome, Error> {
-    let mut seen: Vec<String> = Vec::new();
-    let mut found: Vec<Vec<Offense>> = Vec::new();
-    let mut output: Option<String> = None;
-    let mut endless = None;
-    let mut meanings = Vec::new();
-    loop {
+    let mut session = Session {
+        path,
+        config,
+        request,
+        meanings: Vec::new(),
+    };
+    let Round {
+        mut offenses,
+        mut output,
+        mut endless,
+    } = session.correct(text)?;
+    let checks_directives = request.only.is_empty()
+        && ![CHECK, "RedundantCopDisableDirective", "Lint"]
+            .iter()
+            .any(|name| request.except.contains(name));
+    let mut seen = HashSet::from([output.clone().unwrap_or_else(|| text.to_owned())]);
+    while checks_directives && endless.is_none() {
         let current = output.as_deref().unwrap_or(text);
-        if let Some(start) = seen.iter().position(|earlier| earlier == current) {
-            endless = Some(cops_in(&found[start..]));
+        if !current.contains("rubocop") {
             break;
         }
-        if seen.len() == MAX_ITERATIONS {
-            endless = Some(cops_in(&found[seen.len() - 1..]));
+        let pass = session.redundant_directives(current, &offenses)?;
+        offenses.extend(pass.offenses);
+        let Some(corrected) = pass.corrected else {
             break;
-        }
-        let (pass, meaning) = inspect_once(path, current, config, request).map_err(|error| {
-            if seen.is_empty() {
-                Error::Syntax(error)
-            } else {
-                Error::BrokenByCorrection(error)
-            }
-        })?;
-        meanings.push(meaning);
-        seen.push(current.to_owned());
-        if let Some(last) = found.last_mut() {
-            last.retain(|offense| offense.status == Status::Corrected);
-        }
-        found.push(pass.offenses);
-        match pass.corrected {
-            Some(corrected) => output = Some(corrected),
-            None => break,
+        };
+        let round = session.correct(&corrected)?;
+        offenses.retain(|offense| offense.status == Status::Corrected);
+        offenses = unique(offenses.into_iter().chain(round.offenses));
+        endless = round.endless;
+        let next = round.output.unwrap_or(corrected);
+        output = Some(next.clone());
+        if !seen.insert(next) {
+            break;
         }
     }
-    let mut keys = HashSet::new();
-    let mut offenses: Vec<_> = found
-        .into_iter()
-        .flatten()
-        .filter(|o| keys.insert((o.line, o.column, o.cop, o.message.clone(), o.severity)))
-        .collect();
     offenses.sort_by(Offense::order);
     Ok(Outcome {
         offenses,
-        output,
+        output: output.filter(|output| output != text),
         endless,
-        same_meaning: meanings.first() == meanings.last(),
+        same_meaning: session.meanings.first() == session.meanings.last(),
     })
 }

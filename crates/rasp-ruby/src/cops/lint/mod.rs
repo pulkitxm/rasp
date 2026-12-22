@@ -91,7 +91,7 @@ mod percent_string_array;
 mod percent_symbol_array;
 mod raise_exception;
 mod rand_one;
-mod redundant_cop_disable_directive;
+pub mod redundant_cop_disable_directive;
 mod redundant_cop_enable_directive;
 mod redundant_dir_glob_sort;
 mod redundant_regexp_quantifiers;

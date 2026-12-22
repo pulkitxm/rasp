@@ -234,6 +234,40 @@ impl<'a> Directive<'a> {
     }
 
     #[must_use]
+    pub fn is_in_department(&self, cop: &str, registry: &dyn Registry) -> bool {
+        self.department_names(registry)
+            .iter()
+            .any(|department| cop.starts_with(department))
+            && !self.raw_cop_names().contains(&cop)
+    }
+
+    #[must_use]
+    pub fn is_same_list(&self, cops: &[&str], registry: &dyn Registry) -> bool {
+        let sorted = |mut names: Vec<String>| {
+            names.sort_unstable();
+            names.dedup();
+            names
+        };
+        let own = if self.is_all_cops() {
+            vec!["all".to_owned()]
+        } else {
+            self.cop_names(registry)
+        };
+        sorted(own) == sorted(cops.iter().map(|&cop| cop.to_owned()).collect())
+    }
+
+    #[must_use]
+    pub fn position_of(&self, name: &str) -> Option<usize> {
+        let text = self.comment.text();
+        text.match_indices(name)
+            .find(|(at, _)| {
+                !text[at + name.len()..]
+                    .starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
+            })
+            .map(|(at, _)| text[..at].chars().count())
+    }
+
+    #[must_use]
     pub fn cop_names(&self, registry: &dyn Registry) -> Vec<String> {
         let expand = |names: Vec<&'static str>| {
             names

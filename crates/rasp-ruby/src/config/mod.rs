@@ -8,7 +8,7 @@ mod obsoletion;
 mod path;
 mod registry;
 mod remote;
-mod similar;
+pub(crate) mod similar;
 mod store;
 mod target_finder;
 mod target_ruby;
@@ -458,6 +458,15 @@ impl Config {
         self.options
             .preview
             .unwrap_or_else(|| self.all_cops.get("Preview").is_some_and(Value::is_true))
+    }
+
+    pub fn disabled_by_preview(&self, name: &str) -> bool {
+        self.preview()
+            && !self.cop_enabled(name)
+            && defaults::DEFAULTS
+                .get(name)
+                .and_then(|cop| cop.as_map()?.get("Preview")?.as_map()?.get("Enabled"))
+                .is_some_and(|enabled| !enabled.truthy())
     }
 
     pub fn target_ruby_version(&self) -> u16 {

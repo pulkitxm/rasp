@@ -1,7 +1,7 @@
 mod bundler;
 mod gemspec;
 mod layout;
-mod lint;
+pub mod lint;
 mod metrics;
 mod migration;
 mod names;

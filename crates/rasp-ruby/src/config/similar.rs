@@ -1,6 +1,6 @@
 use std::cmp::Ordering;
 
-pub(super) fn corrections(input: &str, dictionary: &[&str]) -> Vec<String> {
+pub(crate) fn corrections(input: &str, dictionary: &[&str]) -> Vec<String> {
     let normalized = normalize(input);
     let length = normalized.len();
     let threshold = if length > 3 { 0.834 } else { 0.77 };
@@ -9,7 +9,8 @@ pub(super) fn corrections(input: &str, dictionary: &[&str]) -> Vec<String> {
         .filter(|word| **word != input && jaro_winkler(&normalize(word), &normalized) >= threshold)
         .map(|word| (jaro_winkler(&chars(word), &normalized), *word))
         .collect();
-    words.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(Ordering::Equal));
+    words.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(Ordering::Equal));
+    words.reverse();
     let near: Vec<String> = words
         .iter()
         .filter(|(_, word)| levenshtein(&normalize(word), &normalized) <= length.div_ceil(4))

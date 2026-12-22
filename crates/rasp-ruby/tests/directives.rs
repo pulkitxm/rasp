@@ -1,0 +1,86 @@
+use std::path::Path;
+
+use rasp_ruby::config::{Config, ConfigStore, Environment, Options as ConfigOptions};
+use rasp_ruby::cop::{Options, Status};
+use rasp_ruby::runner::{Outcome, Request, run};
+
+fn unescape(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text.chars();
+    while let Some(c) = rest.next() {
+        out.push(match c {
+            '\\' => match rest.next() {
+                Some('n') => '\n',
+                Some('t') => '\t',
+                other => other.unwrap(),
+            },
+            _ => c,
+        });
+    }
+    out
+}
+
+fn config() -> std::sync::Arc<Config> {
+    let options = ConfigOptions {
+        config: Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/directives.yml")),
+        ..ConfigOptions::default()
+    };
+    ConfigStore::new(Path::new("."), options, Environment::from_process())
+        .for_pwd()
+        .unwrap()
+}
+
+fn correct(text: &str) -> Outcome {
+    let request = Request {
+        options: Options {
+            autocorrect: true,
+            ..Options::default()
+        },
+        ..Request::default()
+    };
+    run("a.rb", text, &config(), request).unwrap()
+}
+
+#[test]
+fn redundant_directives_match_rubocop() {
+    let mut failures = Vec::new();
+    for case in include_str!("directives.txt").split("@@ ").skip(1) {
+        let (source, rest) = case.split_once('\n').unwrap();
+        let (offenses, output) = rest.split_once("=> ").unwrap();
+        let source = unescape(source);
+        let outcome = correct(&source);
+        let found: String = outcome
+            .offenses
+            .iter()
+            .filter(|offense| offense.status != Status::Disabled)
+            .map(|offense| {
+                let state = if offense.status == Status::Corrected {
+                    "corrected"
+                } else {
+                    "left"
+                };
+                format!(
+                    "{} {} {} {state} {}\n",
+                    offense.line,
+                    offense.column + 1,
+                    offense.cop,
+                    offense.message
+                )
+            })
+            .collect();
+        let result = outcome.output.unwrap_or_else(|| source.clone());
+        if found != offenses || result != unescape(output.trim_end()) {
+            failures.push(format!(
+                "{source}\nexpected:\n{offenses}\nfound:\n{found}\n{result}"
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n---\n"));
+}
+
+#[test]
+fn removing_a_pop_after_code_keeps_the_line_break() {
+    let outcome = correct("a # rubocop:pop\nb\n");
+    assert_eq!(outcome.output.as_deref(), Some("a\nb\n"));
+    assert!(outcome.same_meaning);
+}
