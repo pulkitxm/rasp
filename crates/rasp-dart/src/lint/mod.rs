@@ -6,11 +6,11 @@ mod privacy;
 mod references;
 mod rules;
 mod scope;
+pub(crate) mod sets;
 pub(crate) mod settings;
 mod strings;
 mod structure;
 
-use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::ast::{Ast, NodeId};
@@ -36,13 +36,13 @@ struct Linter<'a> {
     path: &'a Path,
     options: &'a Options,
     language_version: Version,
-    enabled: &'a BTreeSet<String>,
+    enabled: &'a Rules,
     findings: Vec<Finding>,
 }
 
 impl<'a> Linter<'a> {
     fn report(&mut self, rule: &'static str, start: u32, end: u32, message: impl Into<String>) {
-        if !self.enabled.contains(rule) {
+        if !self.enabled.is_enabled(rule) {
             return;
         }
         self.findings.push(Finding {
@@ -70,12 +70,7 @@ impl<'a> Linter<'a> {
     }
 }
 
-pub fn lint(
-    source: &str,
-    path: &Path,
-    options: &Options,
-    enabled: &BTreeSet<String>,
-) -> Result<Vec<Finding>> {
+pub fn lint(source: &str, path: &Path, options: &Options, enabled: &Rules) -> Result<Vec<Finding>> {
     crate::on_large_stack(|| {
         let ast = parse(source, options)?;
         let mut linter = Linter {

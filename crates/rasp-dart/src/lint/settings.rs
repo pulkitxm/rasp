@@ -1,48 +1,8 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use regex::Regex;
 use serde_yaml_ng::{Mapping, Value};
-
-use super::RULES;
-
-const CORE: &[&str] = &[
-    "avoid_empty_else",
-    "avoid_relative_lib_imports",
-    "avoid_shadowing_type_parameters",
-    "camel_case_extensions",
-    "camel_case_types",
-    "curly_braces_in_flow_control_structures",
-    "dangling_library_doc_comments",
-    "empty_catches",
-    "file_names",
-    "hash_and_equals",
-    "no_wildcard_variable_uses",
-    "non_constant_identifier_names",
-    "prefer_generic_function_type_aliases",
-    "prefer_typing_uninitialized_variables",
-    "provide_deprecation_message",
-    "unintended_html_in_doc_comment",
-    "use_string_in_part_of_directives",
-];
-
-const FLUTTER: &[&str] = &["avoid_print"];
-
-pub(crate) fn shipped(uri: &str) -> Option<Mapping> {
-    let is_shipped: fn(&str) -> bool = match uri {
-        "package:lints/core.yaml" => |rule| CORE.contains(&rule),
-        "package:lints/recommended.yaml" => |rule| !FLUTTER.contains(&rule),
-        "package:flutter_lints/flutter.yaml" => |_| true,
-        _ => return None,
-    };
-    let rules = RULES
-        .iter()
-        .filter(|rule| is_shipped(rule))
-        .map(|&rule| Value::from(rule))
-        .collect();
-    let linter = Mapping::from_iter([("rules".into(), Value::Sequence(rules))]);
-    Some(Mapping::from_iter([("linter".into(), linter.into())]))
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Severity {
@@ -60,7 +20,7 @@ fn severity(name: &str) -> Option<Severity> {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Rules {
     severities: BTreeMap<String, Severity>,
 }
@@ -129,8 +89,12 @@ impl Rules {
         };
     }
 
-    pub fn enabled(&self) -> BTreeSet<String> {
-        self.severities.keys().cloned().collect()
+    pub fn is_enabled(&self, rule: &str) -> bool {
+        self.severities.contains_key(rule)
+    }
+
+    pub(crate) fn disable(&mut self, rule: &str) {
+        _ = self.severities.remove(rule);
     }
 
     pub fn severity(&self, rule: &str) -> Severity {
@@ -240,7 +204,8 @@ mod tests {
 
     use serde_yaml_ng::Mapping;
 
-    use super::{CORE, Excluded, RULES, Rules, Severity};
+    use super::{Excluded, Rules, Severity};
+    use crate::lint::RULES;
 
     fn options(text: &str) -> Mapping {
         serde_yaml_ng::from_str(text).unwrap()
@@ -248,7 +213,6 @@ mod tests {
 
     #[test]
     fn known_rules() {
-        assert!(CORE.iter().all(|rule| RULES.contains(rule)));
         assert!(RULES.is_sorted());
     }
 
@@ -257,10 +221,7 @@ mod tests {
         let rules = Rules::new(&options(
             "analyzer:\n  errors:\n    a: error\n    b: ignore\n    g: warning\nlinter:\n  rules:\n    A: true\n    b: true\n    c: false\n    d: warning\n    e: disable\n    group:\n      f: true\n",
         ));
-        assert_eq!(
-            rules.enabled().into_iter().collect::<Vec<_>>(),
-            ["a", "d", "f"]
-        );
+        assert_eq!(rules.severities.keys().collect::<Vec<_>>(), ["a", "d", "f"]);
         assert_eq!(rules.severity("a"), Severity::Error);
         assert_eq!(rules.severity("d"), Severity::Warning);
         assert_eq!(rules.severity("f"), Severity::Info);

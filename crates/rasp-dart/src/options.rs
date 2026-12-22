@@ -147,6 +147,10 @@ features! {
 }
 
 impl Options {
+    pub(crate) fn style(&self) -> (usize, TrailingCommas) {
+        (self.page_width, self.trailing_commas)
+    }
+
     pub fn features(&self) -> Features {
         Features::new(self.language_version, &self.experiments)
     }

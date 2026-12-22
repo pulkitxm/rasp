@@ -6,12 +6,16 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde_yaml_ng::{Mapping, Value};
 use url::Url;
 
-use crate::lint::settings::{Excluded, Rules, shipped};
+use crate::constraint::{Constraint, PackageVersion};
+use crate::lint::RULES;
+use crate::lint::sets::{self, LintSet};
+use crate::lint::settings::{Excluded, Rules};
 use crate::options::{Options, TrailingCommas, Version};
 
 const MAX_INCLUDE_DEPTH: usize = 64;
 const PACKAGE_CONFIG: &str = ".dart_tool/package_config.json";
-const OWN_FILES: [&str; 3] = ["analysis_options.yaml", "pubspec.yaml", ".dart_tool"];
+const OPTIONS: &str = "analysis_options.yaml";
+const OWN_FILES: [&str; 3] = [OPTIONS, "pubspec.yaml", ".dart_tool"];
 
 #[derive(Debug)]
 struct Package {
@@ -49,6 +53,7 @@ impl Packages {
 pub enum Note {
     MissingInclude { include: String, file: PathBuf },
     DamagedPackages { file: PathBuf },
+    UncertainStyle { file: PathBuf },
 }
 
 #[derive(Debug)]
@@ -72,6 +77,7 @@ pub struct Settings {
     pub options: Options,
     pub rules: Rules,
     pub notes: BTreeSet<Note>,
+    pub uncertain_rules: BTreeSet<&'static str>,
     excluded: Vec<Excluded>,
 }
 
@@ -160,24 +166,100 @@ fn load(directory: &Path, resolved: &Resolved) -> Result<Settings, String> {
         }
         _ = notes.insert(Note::DamagedPackages { file: file.clone() });
     }
-    let found = find_options(directory, resolved.packages(), &mut notes)?;
-    let nearest = found.first().map(|(_, options)| options);
-    let mut options = Options {
-        language_version: language_version.unwrap_or(Version::LATEST),
-        ..Options::default()
-    };
-    if let Some(analysis) = nearest {
-        apply(analysis, &mut options);
-    }
-    Ok(Settings {
-        options,
-        rules: nearest.map_or_else(Rules::default, Rules::new),
+    let mut search = Search {
+        packages: resolved.packages(),
+        pins: Pins::of(directory)?,
         notes,
-        excluded: found
-            .iter()
-            .map(|(directory, options)| Excluded::new(directory, options))
-            .collect(),
-    })
+        choice: 0,
+        choices: 1,
+    };
+    let language_version = language_version.unwrap_or(Version::LATEST);
+    let mut settings = search.settings(directory, language_version)?;
+    let certain = settings.rules.clone();
+    for choice in 1..search.choices {
+        search.choice = choice;
+        let other = search.settings(directory, language_version)?;
+        if other.options.style() != settings.options.style()
+            && let Some((folder, _)) = search.options(directory)?.first()
+        {
+            _ = search.notes.insert(Note::UncertainStyle {
+                file: folder.join(OPTIONS),
+            });
+        }
+        for &rule in RULES {
+            if other.rules.is_enabled(rule) != certain.is_enabled(rule) {
+                settings.rules.disable(rule);
+                _ = settings.uncertain_rules.insert(rule);
+            }
+        }
+    }
+    settings.notes = search.notes;
+    Ok(settings)
+}
+
+#[derive(Debug, Default)]
+struct Pins(HashMap<String, Option<Constraint>>);
+
+impl Pins {
+    fn of(directory: &Path) -> Result<Self, String> {
+        let mut pins = Self::default();
+        let mut locked = None;
+        for directory in directory.ancestors() {
+            if locked.is_none() {
+                locked = read_yaml(&directory.join("pubspec.lock"))?;
+            }
+            let Some(pubspec) = read_yaml(&directory.join("pubspec.yaml"))? else {
+                continue;
+            };
+            for section in ["dependency_overrides", "dependencies", "dev_dependencies"] {
+                let Some(Value::Mapping(packages)) = pubspec.get(section) else {
+                    continue;
+                };
+                for (name, source) in packages {
+                    let Some(name) = name.as_str().filter(|name| sets::is_known(name)) else {
+                        continue;
+                    };
+                    _ = pins
+                        .0
+                        .entry(name.to_owned())
+                        .or_insert_with(|| constraint(source));
+                }
+            }
+        }
+        if let Some(Value::Mapping(packages)) =
+            locked.as_ref().and_then(|lock| lock.get("packages"))
+        {
+            for (name, package) in packages {
+                let Some(name) = name.as_str().filter(|name| sets::is_known(name)) else {
+                    continue;
+                };
+                let is_hosted = package.get("source").and_then(Value::as_str) == Some("hosted");
+                let version = package
+                    .get("version")
+                    .and_then(Value::as_str)
+                    .filter(|_| is_hosted)
+                    .and_then(PackageVersion::parse);
+                _ = pins
+                    .0
+                    .insert(name.to_owned(), version.map(Constraint::exactly));
+            }
+        }
+        Ok(pins)
+    }
+}
+
+fn constraint(source: &Value) -> Option<Constraint> {
+    match source {
+        Value::Null => Constraint::parse("any"),
+        Value::Mapping(source) if source.contains_key("hosted") || source.len() == 1 => {
+            Constraint::parse(source.get("version")?.as_str()?)
+        }
+        _ => Constraint::parse(source.as_str()?),
+    }
+}
+
+fn read_yaml(file: &Path) -> Result<Option<Value>, String> {
+    Ok(read(file)?.and_then(|content| serde_yaml_ng::from_slice(&content).ok()))
 }
 
 fn apply(analysis: &Mapping, options: &mut Options) {
@@ -308,69 +390,149 @@ fn lower_bound(constraint: &str) -> Option<Version> {
     Some(Version::new(major, minor))
 }
 
-fn find_options(
-    directory: &Path,
-    packages: Option<&Packages>,
-    notes: &mut BTreeSet<Note>,
-) -> Result<Vec<(PathBuf, Mapping)>, String> {
-    let mut found = Vec::new();
-    for directory in directory.ancestors() {
-        let file = directory.join("analysis_options.yaml");
-        if let Some(options) = read_options(&file, packages, notes, 0)? {
-            found.push((directory.to_path_buf(), options));
-        }
-        if !found.is_empty() && directory.join("pubspec.yaml").is_file() {
-            break;
-        }
-    }
-    Ok(found)
+struct Search<'a> {
+    packages: Option<&'a Packages>,
+    pins: Pins,
+    notes: BTreeSet<Note>,
+    choice: usize,
+    choices: usize,
 }
 
-fn read_options(
-    file: &Path,
-    packages: Option<&Packages>,
-    notes: &mut BTreeSet<Note>,
-    depth: usize,
-) -> Result<Option<Mapping>, String> {
-    if depth > MAX_INCLUDE_DEPTH {
-        return Err(format!("{} includes itself", file.display()));
+#[derive(Clone, Copy)]
+enum Origin<'a> {
+    File(&'a Path),
+    Set(LintSet),
+}
+
+impl Search<'_> {
+    fn settings(
+        &mut self,
+        directory: &Path,
+        language_version: Version,
+    ) -> Result<Settings, String> {
+        let found = self.options(directory)?;
+        let nearest = found.first().map(|(_, options)| options);
+        let mut options = Options {
+            language_version,
+            ..Options::default()
+        };
+        if let Some(analysis) = nearest {
+            apply(analysis, &mut options);
+        }
+        Ok(Settings {
+            options,
+            rules: nearest.map_or_else(Rules::default, Rules::new),
+            notes: BTreeSet::new(),
+            uncertain_rules: BTreeSet::new(),
+            excluded: found
+                .iter()
+                .map(|(directory, options)| Excluded::new(directory, options))
+                .collect(),
+        })
     }
-    let Some(content) = read(file)? else {
-        return Ok(None);
-    };
-    let value: Value = serde_yaml_ng::from_slice(&content)
-        .map_err(|error| format!("{}: {error}", file.display()))?;
-    let Value::Mapping(mut options) = value else {
-        return Ok(Some(Mapping::new()));
-    };
-    let includes = match options.shift_remove("include") {
-        Some(Value::Sequence(includes)) => includes,
-        Some(include) => vec![include],
-        None => Vec::new(),
-    };
-    let mut merged = Mapping::new();
-    for include in includes.iter().filter_map(Value::as_str) {
-        let path = match Url::parse(include) {
-            Ok(uri) if uri.scheme() == "package" => {
-                packages.and_then(|packages| packages.resolve(&uri))
+
+    fn options(&mut self, directory: &Path) -> Result<Vec<(PathBuf, Mapping)>, String> {
+        let mut found = Vec::new();
+        for directory in directory.ancestors() {
+            if let Some(options) = self.read(&directory.join(OPTIONS), 0)? {
+                found.push((directory.to_path_buf(), options));
             }
-            _ => Some(file.parent().unwrap_or(file).join(include)),
+            if !found.is_empty() && directory.join("pubspec.yaml").is_file() {
+                break;
+            }
+        }
+        Ok(found)
+    }
+
+    fn read(&mut self, file: &Path, depth: usize) -> Result<Option<Mapping>, String> {
+        if depth > MAX_INCLUDE_DEPTH {
+            return Err(format!("{} includes itself", file.display()));
+        }
+        let Some(content) = read(file)? else {
+            return Ok(None);
         };
-        let included = match path {
-            Some(path) => read_options(&path, packages, notes, depth + 1)?,
-            None => None,
+        let value: Value = serde_yaml_ng::from_slice(&content)
+            .map_err(|error| format!("{}: {error}", file.display()))?;
+        let Value::Mapping(options) = value else {
+            return Ok(Some(Mapping::new()));
         };
-        if let Some(options) = included.or_else(|| shipped(include)) {
-            merge_mapping(&mut merged, options);
-        } else {
-            _ = notes.insert(Note::MissingInclude {
-                include: include.to_owned(),
-                file: file.to_path_buf(),
-            });
+        self.merged(options, Origin::File(file), depth).map(Some)
+    }
+
+    fn merged(
+        &mut self,
+        mut options: Mapping,
+        origin: Origin<'_>,
+        depth: usize,
+    ) -> Result<Mapping, String> {
+        let includes = match options.shift_remove("include") {
+            Some(Value::Sequence(includes)) => includes,
+            Some(include) => vec![include],
+            None => Vec::new(),
+        };
+        let mut merged = Mapping::new();
+        for include in includes.iter().filter_map(Value::as_str) {
+            if let Some(options) = self.included(include, origin, depth + 1)? {
+                merge_mapping(&mut merged, options);
+            } else if let Origin::File(file) = origin {
+                _ = self.notes.insert(Note::MissingInclude {
+                    include: include.to_owned(),
+                    file: file.to_path_buf(),
+                });
+            }
+        }
+        merge_mapping(&mut merged, options);
+        Ok(merged)
+    }
+
+    fn included(
+        &mut self,
+        include: &str,
+        origin: Origin<'_>,
+        depth: usize,
+    ) -> Result<Option<Mapping>, String> {
+        let uri = Url::parse(include)
+            .ok()
+            .filter(|uri| uri.scheme() == "package");
+        let path = match (&uri, origin) {
+            (Some(uri), _) => self.packages.and_then(|packages| packages.resolve(uri)),
+            (None, Origin::File(file)) => Some(file.parent().unwrap_or(file).join(include)),
+            (None, Origin::Set(_)) => None,
+        };
+        if let Some(path) = path
+            && let Some(options) = self.read(&path, depth)?
+        {
+            return Ok(Some(options));
+        }
+        let Some((package, file)) = uri.as_ref().and_then(|uri| uri.path().split_once('/')) else {
+            return Ok(None);
+        };
+        let found = match origin {
+            Origin::Set(set) if set.is_from(package) => set.beside(file).into_iter().collect(),
+            _ => {
+                let needed = match origin {
+                    Origin::Set(set) => set.needs(package),
+                    Origin::File(_) => None,
+                };
+                match self.pins.0.get(package) {
+                    Some(None) => Vec::new(),
+                    Some(Some(constraint)) => sets::find(package, file, constraint),
+                    None => sets::find(package, file, &needed.unwrap_or_default()),
+                }
+            }
+        };
+        self.choices = self.choices.max(found.len());
+        match found.get(self.choice).or(found.last()) {
+            Some(&set) => {
+                if depth > MAX_INCLUDE_DEPTH {
+                    return Ok(None);
+                }
+                self.merged(set.options(), Origin::Set(set), depth)
+                    .map(Some)
+            }
+            None => Ok(None),
         }
     }
-    merge_mapping(&mut merged, options);
-    Ok(Some(merged))
 }
 
 fn merge_mapping(defaults: &mut Mapping, overrides: Mapping) {
@@ -458,7 +620,7 @@ mod tests {
         assert_eq!(settings.options.language_version, Version::new(3, 9));
         assert_eq!(settings.options.page_width, 100);
         assert_eq!(settings.options.trailing_commas, TrailingCommas::Preserve);
-        assert_eq!(settings.rules.enabled(), BTreeSet::from(["a".to_owned()]));
+        assert!(settings.rules.is_enabled("a") && !settings.rules.is_enabled("b"));
     }
 
     #[test]
@@ -530,7 +692,7 @@ mod tests {
             .unwrap();
         assert_eq!(settings.options.page_width, 120);
         assert_eq!(settings.options.trailing_commas, TrailingCommas::Preserve);
-        assert!(settings.rules.enabled().contains("b"));
+        assert!(settings.rules.is_enabled("b"));
         let file = dir.path().join("analysis_options.yaml");
         assert_eq!(
             settings.notes,
@@ -588,11 +750,74 @@ mod tests {
         let cache = ConfigCache::default();
         let file = dir.path().join("test/data/main.dart");
         let settings = cache.settings(&file).unwrap();
-        let enabled = settings.rules.enabled();
-        assert!(enabled.contains("empty_catches") && enabled.contains("unnecessary_new"));
-        assert!(!enabled.contains("file_names") && !enabled.contains("unnecessary_late"));
+        let is_enabled = |rule| settings.rules.is_enabled(rule);
+        assert!(is_enabled("empty_catches") && is_enabled("unnecessary_new"));
+        assert!(!is_enabled("file_names") && !is_enabled("unnecessary_late"));
         assert!(settings.is_excluded(&file));
         assert!(!settings.is_excluded(&dir.path().join("test/main.dart")));
+    }
+
+    #[test]
+    fn the_rules_of_a_set_depend_on_its_version() {
+        let lock = |source: &str, version: &str| {
+            format!(
+                "packages:\n  flutter_lints:\n    source: {source}\n    version: \"{version}\"\n"
+            )
+        };
+        let check = |constraint: &str, lock: &str| {
+            let dir = tempfile::tempdir().unwrap();
+            let pubspec = format!("name: app\ndev_dependencies:\n  flutter_lints: {constraint}\n");
+            write(
+                dir.path(),
+                &[
+                    ("pubspec.yaml", &pubspec),
+                    ("pubspec.lock", lock),
+                    (OPTIONS, "include: package:flutter_lints/flutter.yaml\n"),
+                ],
+            );
+            let settings = ConfigCache::default()
+                .settings(&dir.path().join("lib/main.dart"))
+                .unwrap();
+            let rule = "unnecessary_library_name";
+            (
+                settings.rules.is_enabled(rule),
+                settings.uncertain_rules.contains(rule),
+                settings.notes.len(),
+            )
+        };
+        let hosted = |version: &str| lock("hosted", version);
+        assert_eq!(check("^4.0.0", ""), (false, false, 0));
+        assert_eq!(check("^5.0.0", ""), (true, false, 0));
+        assert_eq!(check(">=4.0.0 <6.0.0", ""), (false, true, 0));
+        assert_eq!(check(">=4.0.0 <6.0.0", &hosted("5.0.0")), (true, false, 0));
+        assert_eq!(check(">=4.0.0 <6.0.0", &hosted("4.0.0")), (false, false, 0));
+        assert_eq!(check("^5.0.0", &lock("git", "5.0.0")), (false, false, 1));
+        assert_eq!(check("{path: ../rules}", ""), (false, false, 1));
+        assert_eq!(check("^5.0.0", &hosted("99.0.0")), (false, false, 1));
+    }
+
+    #[test]
+    fn a_set_can_choose_the_style() {
+        let settings = |constraint: &str| {
+            let dir = tempfile::tempdir().unwrap();
+            let pubspec = format!("dev_dependencies:\n  flame_lint: {constraint}\n");
+            write(
+                dir.path(),
+                &[
+                    ("pubspec.yaml", &pubspec),
+                    (
+                        OPTIONS,
+                        "include: package:flame_lint/analysis_options.yaml\n",
+                    ),
+                ],
+            );
+            let settings = ConfigCache::default().settings(&dir.path().join("a.dart"));
+            let settings = settings.unwrap();
+            (settings.options.trailing_commas, settings.notes.len())
+        };
+        assert_eq!(settings("^1.4.0"), (TrailingCommas::Preserve, 0));
+        assert_eq!(settings("1.2.0"), (TrailingCommas::Automate, 0));
+        assert_eq!(settings("^1.2.0"), (TrailingCommas::Preserve, 1));
     }
 
     #[test]

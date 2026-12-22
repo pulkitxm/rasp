@@ -1,6 +1,7 @@
 pub mod ast;
 mod check;
 pub mod config;
+mod constraint;
 mod ext;
 pub mod lint;
 pub mod options;

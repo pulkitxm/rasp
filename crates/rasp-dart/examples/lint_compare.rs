@@ -79,8 +79,7 @@ fn main() {
             _ = skipped.insert(file.clone());
             continue;
         };
-        let enabled = settings.rules.enabled();
-        match rasp_dart::lint::lint(&source, file, &settings.options, &enabled) {
+        match rasp_dart::lint::lint(&source, file, &settings.options, &settings.rules) {
             Ok(findings) => actual.extend(findings.into_iter().map(|finding| {
                 (
                     finding.rule.to_owned(),

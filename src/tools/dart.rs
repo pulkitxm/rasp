@@ -69,6 +69,7 @@ fn position(text: &str, offset: usize) -> (usize, usize) {
 
 static CONFIG: LazyLock<ConfigCache> = LazyLock::new(ConfigCache::default);
 static NOTES: LazyLock<Mutex<BTreeSet<Note>>> = LazyLock::new(Mutex::default);
+static UNCHECKED: LazyLock<Mutex<BTreeSet<&str>>> = LazyLock::new(Mutex::default);
 
 fn settings(path: &Path) -> Result<Arc<Settings>, String> {
     let settings = CONFIG.settings(path)?;
@@ -93,12 +94,14 @@ pub(crate) fn take_notes() -> Vec<String> {
     let notes = std::mem::take(&mut *NOTES.lock().unwrap_or_else(PoisonError::into_inner));
     let mut includes: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
     let mut damaged = Vec::new();
+    let mut uncertain = Vec::new();
     for note in notes {
         match note {
             Note::MissingInclude { include, file } => {
                 includes.entry(include).or_default().push(file);
             }
             Note::DamagedPackages { file } => damaged.push(file),
+            Note::UncertainStyle { file } => uncertain.push(file),
         }
     }
     let all = |files: &[PathBuf]| match files {
@@ -124,6 +127,20 @@ pub(crate) fn take_notes() -> Vec<String> {
         notes.push(format!(
             "{} cannot be read, so the language version of Dart files comes from pubspec.yaml; run `dart pub get` to write it again",
             all(&damaged)
+        ));
+    }
+    if !uncertain.is_empty() {
+        notes.push(format!(
+            "{} includes a package whose versions format Dart files in different ways, and rasp uses its newest version; run `dart pub get` to use the right one",
+            all(&uncertain)
+        ));
+    }
+    let unchecked = std::mem::take(&mut *UNCHECKED.lock().unwrap_or_else(PoisonError::into_inner));
+    if !unchecked.is_empty() {
+        let rules: Vec<String> = unchecked.iter().map(|rule| format!("`{rule}`")).collect();
+        notes.push(format!(
+            "some Dart files were not checked with {}, because that depends on packages that are not installed; run `dart pub get` to check them",
+            rules.join(", ")
         ));
     }
     notes
@@ -343,9 +360,12 @@ fn syntax_findings(file: &Path, rel: &str) -> Result<Vec<Found>, String> {
         return Ok(Vec::new());
     }
     let text = std::fs::read_to_string(file).map_err(|error| error.to_string())?;
-    let enabled = settings.rules.enabled();
     let (options, limit) = limited(&settings.options);
-    let findings = match rasp_dart::lint::lint(&text, file, &options, &enabled) {
+    UNCHECKED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .extend(&settings.uncertain_rules);
+    let findings = match rasp_dart::lint::lint(&text, file, &options, &settings.rules) {
         Ok(findings) => findings,
         Err(Error::Syntax { offset, message }) => {
             let (line, column) = position(&text, offset);
