@@ -480,6 +480,10 @@ fn append(lint: &mut Lint<'_, '_>, integers: &HashSet<(&str, Id)>, id: Id, assig
     };
     let number = match value.parts.as_slice() {
         [WordPart::Lit(lit)] => is_number(&crate::lint::words::unescape(&lit.value, false)),
+        [WordPart::Param(param)] if param.simple() => {
+            param_name(param).is_some_and(|name| matches!(name, "#" | "$" | "!" | "?"))
+                || tree.within(id).any(|id| lint.flow.may_count(id))
+        }
         _ => false,
     };
     if !assign.append || !number {

@@ -1,6 +1,6 @@
 use crate::ast::{BinaryTest, Command, TestExpr, Word, WordPart};
 use crate::lint::tree::{Id, Tree};
-use crate::lint::words::{closes_test, part_literal, unescape};
+use crate::lint::words::{brace_spans, closes_test, part_literal, unescape};
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -300,25 +300,30 @@ impl<'a> Reader<'a> {
     }
 
     fn chain(&mut self) -> Option<Cond<'a>> {
-        let first = self.term()?;
+        let first = self.negated()?;
         let mut rest = Vec::new();
         while matches!(self.raw(0), Some("-a" | "-o" | "&&" | "||")) {
             let op = self.operator()?;
-            rest.push((op, self.term()?));
+            rest.push((op, self.negated()?));
         }
         Some(Chain { first, rest }.build())
+    }
+
+    fn negated(&mut self) -> Option<Cond<'a>> {
+        let raw = self.raw(0)?;
+        let quoted =
+            matches!(raw, "\\!" | "'!'" | "\"!\"") && !self.raw(1).is_some_and(is_known_binary);
+        if (raw == "!" || quoted) && self.raw(1).is_some() {
+            let start = self.start();
+            self.at += 1;
+            return Some(Cond::Not(start, Box::new(self.term()?)));
+        }
+        self.term()
     }
 
     fn term(&mut self) -> Option<Cond<'a>> {
         let raw = self.raw(0)?;
         let more = self.raw(1).is_some();
-        let quoted =
-            matches!(raw, "\\!" | "'!'" | "\"!\"") && !self.raw(1).is_some_and(is_known_binary);
-        if (raw == "!" || quoted) && more {
-            let start = self.start();
-            self.at += 1;
-            return Some(Cond::Not(start, Box::new(self.term()?)));
-        }
         if matches!(raw, "(" | "\\(" | "\"(\"" | "'('") && more {
             self.at += 1;
             let inner = self.chain()?;
@@ -500,6 +505,9 @@ pub(in crate::lint::checks) fn only_braces(word: &Word) -> bool {
 }
 
 pub(super) fn constant(word: &Word) -> Option<String> {
+    if !brace_spans(word).is_empty() {
+        return None;
+    }
     let mut out = String::new();
     for (at, part) in word.parts.iter().enumerate() {
         match part {

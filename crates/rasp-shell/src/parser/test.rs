@@ -142,6 +142,9 @@ impl Parser<'_> {
 
     fn test_unary(&mut self) -> Res<Option<TestExpr>> {
         let op_pos = self.pos;
+        if self.val == "!" && self.is_plain(op_pos) {
+            return Ok(self.get_word()?.map(TestExpr::Word));
+        }
         let op = match self.tok {
             Token::Eof | Token::RightParen => return Ok(None),
             Token::LitWord => unary_op(&self.val)

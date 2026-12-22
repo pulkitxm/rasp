@@ -5,7 +5,8 @@ use super::flow::{is_assign_op, plain};
 use super::reader;
 use super::tree::{Id, Tree};
 use super::words::{
-    assign_name, element_depths, gap, is_field, is_name, literal, loose_sum, param_name, split_name,
+    assign_name, brace_spans, element_depths, gap, is_field, is_name, literal, loose_sum,
+    param_name, split_name,
 };
 use crate::ast::{
     ArithmExpr, Assign, Command, DeclClause, Loop, ParamExp, TestExpr, Word, WordPart,
@@ -526,7 +527,15 @@ impl<'a> Vars<'a> {
     }
 
     fn guard_word(&mut self, word: &'a Word) {
+        let braces = brace_spans(word);
         for part in &word.parts {
+            let start = part.pos().offset() as usize;
+            if braces
+                .iter()
+                .any(|(from, to)| (*from..*to).contains(&start))
+            {
+                continue;
+            }
             let parts = match part {
                 WordPart::Double(double) => double.parts.as_slice(),
                 part => std::slice::from_ref(part),
