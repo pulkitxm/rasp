@@ -1664,7 +1664,7 @@ fn base_separator(
         // SCSS `if(...)` separates branches with `;` parsed as a `Delimiter`
         // (not a raw `Token::Semicolon`); like every `;` it hugs the value on its left,
         // dropping any source space before it (Prettier #19384).
-        if is_semicolon(curr) {
+        if is_semicolon(curr) || is_comma(curr) {
             return Separator::Tight;
         }
         if matches!(
@@ -1693,13 +1693,7 @@ fn base_separator(
         if matches!(raw_token(curr), Some(Token::Asterisk(_)))
             || matches!(raw_token(prev), Some(Token::Asterisk(_)))
         {
-            if gap_empty
-                && matches!(
-                    prev,
-                    ComponentValue::InterpolableIdent(InterpolableIdent::Literal(id))
-                        if source.text_for(&to_span(id.span)).ends_with('-')
-                )
-            {
+            if gap_empty && is_wildcard_name(prev, source) {
                 return Separator::Tight;
             }
             return Separator::Line;
@@ -1830,6 +1824,12 @@ fn continues_word(prev: &ComponentValue<'_>, curr: &ComponentValue<'_>) -> bool 
 
 fn starts_with_glued_sign(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
     source.text_for(&to_span(value.span())).starts_with(['-', '+'])
+}
+
+fn is_wildcard_name(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
+    let is_name = matches!(raw_token(value), Some(Token::Ident(_)))
+        || matches!(value, ComponentValue::InterpolableIdent(InterpolableIdent::Literal(_)));
+    is_name && ends_with_minus(value, source)
 }
 
 fn ends_with_minus(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
@@ -2296,8 +2296,8 @@ fn write_sass_binary<'a>(
                         if operand_end != op_span.start
                             || wordish
                             || division_spaces
-                            // `*` always spaces (it also ends its run above)
-                            || op_text == "*"
+                            // `*` always spaces (it also ends its run above), but a wildcard (`--text-*`)
+                            || (op_text == "*" && !is_wildcard_name(operand, source))
                             // A glued `/` stays glued whatever follows it (DIVERGENCES.md#slash-spacing)
                             || (fuses_paren
                                 && !matches!(op_text, "/" | "-")
@@ -2568,6 +2568,14 @@ fn write_less_binary_operation<'a>(
         let left_operand = out.last_operand();
         let source_before = !is_glued(op.left.span(), op.op.span);
         let source_after = !is_glued(op.op.span, op.right.span());
+        if matches!(op.op.kind, LessOperationOperatorKind::Multiply)
+            && !source_before
+            && left_operand.is_some_and(|left| is_wildcard_name(left, source))
+        {
+            out.push_op(op.op.span, false, false, !is_comma(&op.right));
+            push_operand(&op.right, source, out);
+            return;
+        }
         // Spaces on both sides regardless of the source (see the doc comment), else the source glue
         let forced = match op.op.kind {
             LessOperationOperatorKind::Multiply => {
