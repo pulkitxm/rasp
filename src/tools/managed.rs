@@ -62,7 +62,7 @@ fn tools_dir() -> Result<PathBuf> {
     Ok(base.cache_dir().join("rasp").join("tools"))
 }
 
-fn executable(name: &str) -> String {
+pub(crate) fn executable(name: &str) -> String {
     if cfg!(windows) {
         format!("{name}.exe")
     } else {
@@ -71,8 +71,12 @@ fn executable(name: &str) -> String {
 }
 
 impl Tool {
+    pub(crate) fn folder(&self) -> Result<PathBuf> {
+        Ok(tools_dir()?.join(format!("{}-{}", self.name, self.version)))
+    }
+
     pub(crate) fn installed_path(&self) -> Result<PathBuf> {
-        let dir = tools_dir()?.join(format!("{}-{}", self.name, self.version));
+        let dir = self.folder()?;
         if let Some(asset) = self.tree_asset() {
             return Ok(dir.join(asset.member));
         }
@@ -174,7 +178,7 @@ impl Tool {
 
 impl Tool {
     fn install_tree(&self, bytes: &[u8], keep: &[&str], path: &Path, asset: &Asset) -> Result<()> {
-        let dir = tools_dir()?.join(format!("{}-{}", self.name, self.version));
+        let dir = self.folder()?;
         let parent = dir.parent().context("tool directory has no parent")?;
         std::fs::create_dir_all(parent)
             .with_context(|| format!("cannot create {}; {TOOLS_DIR_HINT}", parent.display()))?;
