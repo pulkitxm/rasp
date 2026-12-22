@@ -1,7 +1,9 @@
 use super::file::File;
 use crate::syntax::{
-    BinaryOperatorExprSyntax, DeclReferenceExprSyntax, ExprSyntax, FunctionCallExprSyntax,
-    IntegerLiteralExprSyntax, MemberAccessExprSyntax, StringLiteralExprSyntax, StringSegmentSyntax,
+    BinaryOperatorExprSyntax, ClosureExprSyntax, ClosureParameterClauseSyntax,
+    ClosureParameterListSyntax, ClosureShorthandParameterListSyntax, DeclReferenceExprSyntax,
+    ExprSyntax, FunctionCallExprSyntax, IntegerLiteralExprSyntax, LabeledExprListSyntax,
+    LabeledExprSyntax, MemberAccessExprSyntax, StringLiteralExprSyntax, StringSegmentSyntax,
     Syntax, SyntaxCollection, SyntaxKind, TokenSyntax, TupleExprSyntax,
 };
 
@@ -20,16 +22,19 @@ pub fn called_member(call: FunctionCallExprSyntax<'_>) -> Option<TokenSyntax<'_>
     Some(called.decl_name().base_name())
 }
 
+pub fn called_function(call: FunctionCallExprSyntax<'_>) -> Option<TokenSyntax<'_>> {
+    let called = call
+        .called_expression()
+        .as_::<DeclReferenceExprSyntax<'_>>()?;
+    Some(called.base_name())
+}
+
 pub fn calls_without_message<'a>(
     file: &File<'a>,
     function: &str,
 ) -> impl Iterator<Item = FunctionCallExprSyntax<'a>> {
     file.nodes::<FunctionCallExprSyntax<'_>>()
-        .filter(move |call| {
-            call.called_expression()
-                .as_::<DeclReferenceExprSyntax<'_>>()
-                .is_some_and(|called| called.base_name().text() == function)
-        })
+        .filter(move |call| called_function(*call).is_some_and(|name| name.text() == function))
         .filter(|call| {
             call.arguments().is_empty()
                 || call
@@ -90,4 +95,66 @@ fn leftmost_literal(expression: Syntax<'_>) -> Option<ExprSyntax<'_>> {
         }
         _ => expression.as_(),
     }
+}
+
+pub fn only_closure(call: FunctionCallExprSyntax<'_>) -> Option<ClosureExprSyntax<'_>> {
+    let arguments = call.arguments();
+    if arguments.is_empty() {
+        return call.trailing_closure();
+    }
+    arguments.only()?.expression().as_()
+}
+
+pub fn starts_uppercase(name: &str) -> bool {
+    name.chars().next().is_some_and(char::is_uppercase)
+}
+
+pub fn labeled_argument<'a>(
+    arguments: LabeledExprListSyntax<'a>,
+    label: &str,
+) -> Option<LabeledExprSyntax<'a>> {
+    arguments
+        .iter()
+        .find(|argument| argument.label().is_some_and(|name| name.text() == label))
+}
+
+pub fn closure_parameters(
+    closure: ClosureExprSyntax<'_>,
+) -> Option<ClosureParameterListSyntax<'_>> {
+    let clause = closure.signature()?.parameter_clause()?;
+    Some(
+        clause
+            .as_::<ClosureParameterClauseSyntax<'_>>()?
+            .parameters(),
+    )
+}
+
+pub fn closure_parameter(closure: ClosureExprSyntax<'_>) -> Option<&str> {
+    let Some(clause) = closure
+        .signature()
+        .and_then(|signature| signature.parameter_clause())
+    else {
+        return Some("$0");
+    };
+    if let Some(names) = clause.as_::<ClosureShorthandParameterListSyntax<'_>>() {
+        return Some(names.only()?.name().text());
+    }
+    let parameters = closure_parameters(closure)?;
+    if parameters.is_empty() {
+        return Some("$0");
+    }
+    let parameter = parameters.only()?;
+    let name = parameter.second_name().unwrap_or(parameter.first_name());
+    Some(name.text())
+}
+
+pub fn is_plain_string(expression: ExprSyntax<'_>) -> bool {
+    expression
+        .as_::<StringLiteralExprSyntax<'_>>()
+        .is_some_and(|literal| {
+            literal
+                .segments()
+                .iter()
+                .all(|segment| segment.kind() == SyntaxKind::StringSegment)
+        })
 }
