@@ -1,0 +1,225 @@
+use std::path::Path;
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+use crate::comments::{self, Comment, Lexed};
+use crate::lang::Lang;
+use crate::rules::FileCtx;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Place {
+    Comment,
+    Prose,
+    Code,
+    Value,
+}
+
+#[derive(Debug)]
+pub(crate) struct Places<'a> {
+    text: &'a str,
+    lexed: Lexed,
+    yaml_blocks: Vec<YamlBlock<'a>>,
+    outside: Place,
+    folds_lines: bool,
+}
+
+#[derive(Debug)]
+struct YamlBlock<'a> {
+    start: usize,
+    end: usize,
+    indent: Option<usize>,
+    chomping: &'a str,
+}
+
+const PROSE: &[&str] = &["txt", "rst", "adoc"];
+
+impl<'a> Places<'a> {
+    pub(crate) fn new(ctx: &FileCtx<'a>) -> Self {
+        let (text, lang) = (ctx.text, ctx.lang);
+        let outside = match lang {
+            Lang::Markdown => Place::Prose,
+            Lang::Text if has_extension(ctx.path, PROSE) => Place::Prose,
+            lang if lang.is_code() => Place::Code,
+            _ => Place::Value,
+        };
+        let mut lexed = comments::lex(text, lang);
+        if lang == Lang::Html {
+            lexed.strings = comments::lex(text, Lang::Vue).strings;
+        }
+        if matches!(lang, Lang::Html | Lang::Vue | Lang::Svelte | Lang::Astro) {
+            lexed.strings.extend(elements(text));
+        }
+        crate::quoting::join(&mut lexed.strings);
+        Self {
+            text,
+            lexed,
+            yaml_blocks: if lang == Lang::Yaml {
+                yaml_blocks(text)
+            } else {
+                Vec::new()
+            },
+            outside,
+            folds_lines: lang == Lang::Yaml,
+        }
+    }
+
+    pub(crate) fn at(&self, at: usize) -> Place {
+        if self.yaml_block(at).is_some() || self.lexed.in_string(at) {
+            Place::Value
+        } else if self.comment(at).is_some() {
+            Place::Comment
+        } else {
+            self.outside
+        }
+    }
+
+    pub(crate) fn comment(&self, at: usize) -> Option<&Comment> {
+        self.lexed.comment_at(at)
+    }
+
+    pub(crate) fn is_prose(&self) -> bool {
+        self.outside == Place::Prose
+    }
+
+    pub(crate) fn keep_spaces(&self, start: usize, end: usize) -> bool {
+        let before = self.text.get(..start).unwrap_or("");
+        let backslashes = before.len() - before.trim_end_matches('\\').len();
+        if backslashes % 2 == 1 {
+            return true;
+        }
+        if let Some(block) = self.yaml_block(start) {
+            let is_padding = (before.is_empty() || before.ends_with('\n'))
+                && !self.text.get(start..end).unwrap_or("").contains('\t')
+                && block.indent.is_some_and(|indent| end - start <= indent);
+            return !is_padding;
+        }
+        !self.folds_lines
+            && (self.lexed.in_string(end)
+                || (end == self.text.len() && self.lexed.in_string(start)))
+    }
+
+    fn yaml_block(&self, at: usize) -> Option<&YamlBlock<'a>> {
+        let after = self.yaml_blocks.partition_point(|block| block.start <= at);
+        self.yaml_blocks
+            .get(..after)
+            .and_then(<[_]>::last)
+            .filter(|block| at < block.end)
+    }
+}
+
+pub(crate) fn has_extension(path: &str, extensions: &[&str]) -> bool {
+    Path::new(path).extension().is_some_and(|ext| {
+        extensions
+            .iter()
+            .any(|known| ext.eq_ignore_ascii_case(known))
+    })
+}
+
+static ELEMENT: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r"(?is)<pre\b.*?(?:</pre|\z)|<textarea\b.*?(?:</textarea|\z)|<!\[CDATA\[.*?(?:\]\]>|\z)",
+    )
+    .ok()
+});
+
+fn elements(text: &str) -> impl Iterator<Item = (usize, usize)> {
+    ELEMENT
+        .iter()
+        .flat_map(|regex| regex.find_iter(text))
+        .map(|found| (found.start(), found.end()))
+}
+
+static YAML_BLOCK: LazyLock<Option<Regex>> = LazyLock::new(|| {
+    Regex::new(
+        r"(?:^|[:?-][ \t]+)(?:[&!]\S*[ \t]+)*[|>](?:([1-9])([+-]?)|([+-]?)([1-9]?))[ \t]*(?:[ \t]#.*)?$",
+    )
+    .ok()
+});
+
+struct OpenBlock<'a> {
+    parent: Option<usize>,
+    block: YamlBlock<'a>,
+}
+
+fn yaml_blocks(text: &str) -> Vec<YamlBlock<'_>> {
+    let mut blocks = Vec::new();
+    let mut open: Option<OpenBlock<'_>> = None;
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        let content = line.trim_end_matches(['\n', '\r']);
+        let code = content.trim_start_matches(' ');
+        let indent = content.len() - code.len();
+        let start = offset;
+        offset += line.len();
+        if let Some(OpenBlock { parent, block }) = &mut open {
+            let is_inside = content.trim().is_empty()
+                || parent.map_or_else(
+                    || !content.starts_with("---") && !content.starts_with("..."),
+                    |parent| indent > parent,
+                );
+            if is_inside {
+                if !content.trim().is_empty() {
+                    _ = block.indent.get_or_insert(indent);
+                }
+                continue;
+            }
+            block.end = start;
+            blocks.extend(open.take().map(|open| open.block));
+        }
+        open = opened(content, code, offset);
+    }
+    blocks.extend(open.map(|open| YamlBlock {
+        end: text.len(),
+        ..open.block
+    }));
+    blocks
+}
+
+fn opened<'a>(content: &'a str, code: &'a str, start: usize) -> Option<OpenBlock<'a>> {
+    if code.starts_with('#') || !code.contains(['|', '>']) {
+        return None;
+    }
+    let found = YAML_BLOCK.as_ref()?.captures(code)?;
+    let part = |group: usize| found.get(group).map_or("", |part| part.as_str());
+    let has_width = !part(1).is_empty() || !part(4).is_empty();
+    let mut rest = code;
+    while let Some(item) = rest.strip_prefix("- ").map(str::trim_start)
+        && !item.starts_with(['|', '>', '&', '!'])
+    {
+        rest = item;
+    }
+    Some(OpenBlock {
+        parent: (!content.starts_with("---") && !content.starts_with(['|', '>', '&', '!']))
+            .then(|| content.len() - rest.len()),
+        block: YamlBlock {
+            start,
+            end: start,
+            indent: has_width.then_some(0),
+            chomping: if part(2).is_empty() { part(3) } else { part(2) },
+        },
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LastLine {
+    Free,
+    Breaks,
+    BlankLines,
+}
+
+pub(crate) fn last_line(ctx: &FileCtx<'_>) -> LastLine {
+    if ctx.lang != Lang::Yaml {
+        return LastLine::Free;
+    }
+    match yaml_blocks(ctx.text).last() {
+        Some(block) if block.end == ctx.text.len() && block.start < block.end => {
+            match block.chomping {
+                "-" => LastLine::Free,
+                "+" => LastLine::BlankLines,
+                _ => LastLine::Breaks,
+            }
+        }
+        _ => LastLine::Free,
+    }
+}

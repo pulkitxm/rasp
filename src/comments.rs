@@ -89,6 +89,9 @@ pub(crate) fn find(text: &str, lang: Lang) -> Vec<Comment> {
 }
 
 pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
+    if let Some(lexed) = crate::quoting::lex(text, lang) {
+        return lexed;
+    }
     let rust = lang == Lang::Rust;
     match lang.comment_style() {
         CommentStyle::CLike => scan(
@@ -96,6 +99,10 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Lexed {
             Syntax {
                 nested: rust,
                 quotes: if rust { b"\"" } else { CLIKE.quotes },
+                triple_quotes: matches!(
+                    lang,
+                    Lang::Java | Lang::Kotlin | Lang::Swift | Lang::CSharp
+                ),
                 javascript: lang.is_js_family(),
                 ..CLIKE
             },

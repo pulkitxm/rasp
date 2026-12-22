@@ -931,17 +931,13 @@ impl FilePlan<'_> {
     fn fix(&self, path: &Path, rel: &str) -> Option<FileResult> {
         let text = decode(read_bytes(path)?)?;
         let found = self.analyze(rel, &text, Lang::detect(rel));
-        let edits: Vec<Fix> = found.iter().filter_map(|(_, _, f)| f.fix.clone()).collect();
-        let fixes = edits.len();
         let mut unsaved = None;
-        if fixes > 0
-            && let Some(updated) = apply_fixes(&text, edits)
-        {
+        if let Some(updated) = self.fixed_text(rel, &text, &found) {
             match overwrite(path, &text, &updated) {
                 Ok(()) => {
                     return Some(FileResult {
                         diagnostics: self.check(rel, &updated),
-                        fixes,
+                        fixes: wanted_fixes(&text, &found).len(),
                         unsaved,
                     });
                 }
@@ -954,6 +950,49 @@ impl FilePlan<'_> {
             unsaved,
         })
     }
+
+    fn fixed_text(
+        &self,
+        rel: &str,
+        text: &str,
+        found: &[(String, Severity, Finding)],
+    ) -> Option<String> {
+        if wanted_fixes(text, found).is_empty() {
+            return None;
+        }
+        let mut current = self.settled(rel, text.to_owned());
+        for custom in self.custom_rules(rel) {
+            let found: Vec<_> = self.custom_findings(custom, &current).collect();
+            if let Some(updated) = apply_fixes(&current, wanted_fixes(&current, &found)) {
+                current = updated;
+            }
+        }
+        let updated = self.settled(rel, current);
+        (updated != text).then_some(updated)
+    }
+
+    fn settled(&self, rel: &str, mut text: String) -> String {
+        let lang = Lang::detect(rel);
+        while let Some(updated) =
+            apply_fixes(&text, wanted_fixes(&text, &self.built_in(rel, &text, lang)))
+        {
+            text = updated;
+        }
+        text
+    }
+}
+
+pub(crate) fn wanted_fixes(text: &str, found: &[(String, Severity, Finding)]) -> Vec<Fix> {
+    let index = LineIndex::new(text);
+    let suppressed = suppressions(text, &index);
+    found
+        .iter()
+        .filter_map(|(rule, _, finding)| Some((rule, finding, finding.fix.as_ref()?)))
+        .filter(|(rule, finding, _)| {
+            !is_suppressed(&suppressed, index.line_of(finding.start) + 1, rule)
+        })
+        .map(|(_, _, fix)| fix.clone())
+        .collect()
 }
 
 pub(crate) fn to_diagnostics(
@@ -997,6 +1036,14 @@ pub(crate) fn to_diagnostics(
 
 impl FilePlan<'_> {
     fn analyze(&self, rel: &str, text: &str, lang: Lang) -> Vec<(String, Severity, Finding)> {
+        let mut out = self.built_in(rel, text, lang);
+        for custom in self.custom_rules(rel) {
+            out.extend(self.custom_findings(custom, text));
+        }
+        out
+    }
+
+    fn built_in(&self, rel: &str, text: &str, lang: Lang) -> Vec<(String, Severity, Finding)> {
         let ctx = FileCtx {
             path: rel,
             text,
@@ -1042,34 +1089,39 @@ impl FilePlan<'_> {
                 o,
             );
         });
-        for custom in &self.plan.custom {
-            let skipped = custom.files.as_ref().map_or_else(
+        out
+    }
+
+    fn custom_rules(&self, rel: &str) -> impl Iterator<Item = &CustomCompiled> {
+        self.plan.custom.iter().filter(move |custom| {
+            let is_skipped = custom.files.as_ref().map_or_else(
                 || {
                     let name = rel.rsplit('/').next().unwrap_or(rel);
                     config::is_config_name(name, cfg!(any(target_os = "macos", windows)))
                 },
                 |set| !set.is_match(rel),
             );
-            if skipped {
-                continue;
+            !is_skipped && self.overridden(&custom.id, custom.level) != Severity::Off
+        })
+    }
+
+    fn custom_findings<'t>(
+        &self,
+        custom: &'t CustomCompiled,
+        text: &'t str,
+    ) -> impl Iterator<Item = (String, Severity, Finding)> + use<'t> {
+        let level = self.overridden(&custom.id, custom.level);
+        custom.regex.find_iter(text).map(move |found| {
+            let mut finding = Finding::new(found.start(), found.end(), custom.message.clone());
+            if let Some(replace) = &custom.replace {
+                let replacement = custom
+                    .regex
+                    .replace(found.as_str(), replace.as_str())
+                    .into_owned();
+                finding = finding.with_fix(replacement);
             }
-            let level = self.overridden(&custom.id, custom.level);
-            if level == Severity::Off {
-                continue;
-            }
-            for found in custom.regex.find_iter(text) {
-                let mut finding = Finding::new(found.start(), found.end(), custom.message.clone());
-                if let Some(replace) = &custom.replace {
-                    let replacement = custom
-                        .regex
-                        .replace(found.as_str(), replace.as_str())
-                        .into_owned();
-                    finding = finding.with_fix(replacement);
-                }
-                out.push((format!("custom/{}", custom.id), level, finding));
-            }
-        }
-        out
+            (format!("custom/{}", custom.id), level, finding)
+        })
     }
 }
 
@@ -1078,16 +1130,9 @@ pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String
         return None;
     }
     let text = std::fs::read_to_string(path).ok()?;
-    let edits: Vec<Fix> = plan
-        .for_file(rel)
-        .analyze(rel, &text, Lang::detect(rel))
-        .into_iter()
-        .filter_map(|(_, _, finding)| finding.fix)
-        .collect();
-    if edits.is_empty() {
-        return None;
-    }
-    let updated = apply_fixes(&text, edits)?;
+    let plan = plan.for_file(rel);
+    let found = plan.analyze(rel, &text, Lang::detect(rel));
+    let updated = plan.fixed_text(rel, &text, &found)?;
     Some((text, updated))
 }
 

@@ -34,6 +34,7 @@ mod github;
 mod hooks;
 mod i18n;
 mod jvm_package;
+mod kept_spaces;
 mod lang;
 mod loc;
 mod migrate;
@@ -51,6 +52,7 @@ mod python;
 #[cfg(not(feature = "python"))]
 #[path = "python_lean.rs"]
 mod python;
+mod quoting;
 mod ruff_capture;
 #[cfg(feature = "python")]
 mod ruff_excludes;
