@@ -294,7 +294,8 @@ fn a_no_break_space_at_the_start_of_a_page_is_kept() {
         "\u{2003}x\n",
     ] {
         check("{}", source, source);
-        check("{}", &format!("\u{feff}\n{source}"), source);
+        let marked = format!("\u{feff}{source}");
+        check("{}", &format!("\u{feff}\n{source}"), &marked);
     }
 }
 
