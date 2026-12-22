@@ -66,7 +66,7 @@ impl<'a, 's> Printer<'a, 's> {
             if matches!(stmt, Stmt::Empty { .. }) {
                 continue;
             }
-            if !self.output.is_empty() {
+            if !self.layout.is_empty() {
                 let new_section = printed == 0 || !indent || self.grew_since(slot);
                 let _ = self.linebreak(self.line_for(stmt.pos()), 1, Space::Ignore, new_section);
             }

@@ -2,18 +2,22 @@ mod build;
 mod comment;
 mod decl;
 mod expr;
+mod layout;
 mod size;
 mod stmt;
+#[cfg(test)]
+mod tabwriter;
 
 use std::cell::Cell;
 use std::mem;
 
 use crate::ast::{CommentGroup, CommentId, Expr, File, Ident};
 use crate::source::{Lines, Pos, Position};
-use crate::tabwriter;
 use crate::token::Token;
 
+use self::build::BuildLines;
 use self::comment::CommentState;
+use self::layout::{Layout, Mode};
 use self::size::Sizes;
 
 const MAX_NEWLINES: i32 = 2;
@@ -52,7 +56,7 @@ pub(crate) struct Printer<'a, 's> {
     lines: &'a Lines,
     line_hint: Cell<usize>,
 
-    output: Vec<u8>,
+    layout: Layout,
     indent: i32,
     level: i32,
     mode: u8,
@@ -60,9 +64,8 @@ pub(crate) struct Printer<'a, 's> {
     implied_semi: bool,
     last_tok: Token,
     prev_open: Token,
-    pending: Vec<Space>,
-    go_build: Vec<usize>,
-    plus_build: Vec<usize>,
+    pending: Pending,
+    build: BuildLines,
 
     pos: Position,
     out: OutPosition,
@@ -76,7 +79,39 @@ pub(crate) struct Printer<'a, 's> {
 
     measuring: bool,
     broke_line: bool,
+    longest: usize,
     sizes: Sizes,
+}
+
+#[derive(Clone, Copy)]
+struct Pending {
+    spaces: [Space; PENDING_CAPACITY],
+    len: usize,
+}
+
+impl Pending {
+    const EMPTY: Self = Self {
+        spaces: [Space::Ignore; PENDING_CAPACITY],
+        len: 0,
+    };
+
+    fn as_slice(&self) -> &[Space] {
+        &self.spaces[..self.len]
+    }
+
+    fn as_mut_slice(&mut self) -> &mut [Space] {
+        &mut self.spaces[..self.len]
+    }
+
+    const fn push(&mut self, space: Space) {
+        self.spaces[self.len] = space;
+        self.len += 1;
+    }
+
+    fn remove_first(&mut self, count: usize) {
+        self.spaces.copy_within(count..self.len, 0);
+        self.len -= count;
+    }
 }
 
 fn at_most_two(n: i32) -> i32 {
@@ -95,32 +130,57 @@ fn may_combine(previous: Token, next: u8) -> bool {
     }
 }
 
-pub(crate) fn print_file(file: &File<'_>, lines: &Lines, capacity: usize) -> String {
-    let output = Vec::with_capacity(capacity + capacity / 4);
-    let mut printer = Printer::new(file, lines, output, Sizes::default());
+fn print_with<'a, 's>(
+    file: &'a File<'s>,
+    lines: &'a Lines,
+    mode: Mode,
+    capacity: usize,
+) -> Printer<'a, 's> {
+    let layout = Layout::new(mode, capacity + capacity / 16);
+    let mut printer = Printer::new(file, lines, layout, Sizes::default());
     printer.comments = &file.order;
     printer.use_node_comments = file.order.is_empty();
     printer.next_comment();
     printer.file();
     printer.finish();
-    printer.fix_build_lines();
-    tabwriter::align(&printer.output)
+    printer
+}
+
+fn into_string(output: Vec<u8>) -> String {
+    String::from_utf8(output)
+        .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned())
+}
+
+pub(crate) fn print_file(file: &File<'_>, lines: &Lines, capacity: usize) -> String {
+    let printer = print_with(file, lines, Mode::Aligned, capacity);
+    let build = printer.build;
+    let output = printer.layout.finish();
+    if build.is_empty() {
+        return into_string(output);
+    }
+    if build.is_even() {
+        return into_string(build.fix(output, &[]));
+    }
+    let printer = print_with(file, lines, Mode::Marked, capacity);
+    let marked = printer.build.fix(printer.layout.finish(), &[ESCAPE]);
+    into_string(Layout::replay(&marked).finish())
 }
 
 pub(crate) fn print_expr<'s>(file: &File<'s>, lines: &Lines, expr: &Expr<'s>) -> String {
-    let mut printer = Printer::new(file, lines, Vec::new(), Sizes::default());
+    let layout = Layout::new(Mode::Aligned, 0);
+    let mut printer = Printer::new(file, lines, layout, Sizes::default());
     printer.expr(expr);
     printer.finish();
-    tabwriter::align(&printer.output)
+    into_string(printer.layout.finish())
 }
 
 impl<'a, 's> Printer<'a, 's> {
-    fn new(file: &'a File<'s>, lines: &'a Lines, output: Vec<u8>, sizes: Sizes) -> Self {
+    fn new(file: &'a File<'s>, lines: &'a Lines, layout: Layout, sizes: Sizes) -> Self {
         Self {
             file,
             lines,
             line_hint: Cell::new(0),
-            output,
+            layout,
             indent: 0,
             level: 0,
             mode: 0,
@@ -128,9 +188,8 @@ impl<'a, 's> Printer<'a, 's> {
             implied_semi: false,
             last_tok: Token::Illegal,
             prev_open: Token::Illegal,
-            pending: Vec::with_capacity(PENDING_CAPACITY),
-            go_build: Vec::new(),
-            plus_build: Vec::new(),
+            pending: Pending::EMPTY,
+            build: BuildLines::default(),
             pos: Position {
                 offset: 0,
                 line: 1,
@@ -145,6 +204,7 @@ impl<'a, 's> Printer<'a, 's> {
             upcoming: CommentState::exhausted(),
             measuring: false,
             broke_line: false,
+            longest: usize::MAX,
             sizes,
         }
     }
@@ -206,103 +266,124 @@ impl<'a, 's> Printer<'a, 's> {
 
     fn write_indent(&mut self) {
         let count = self.indent.max(0);
-        self.output
-            .resize(self.output.len() + count as usize, b'\t');
+        self.layout.indent(count as usize);
+        self.moved(count);
+    }
+
+    const fn moved(&mut self, count: i32) {
         self.pos.offset += count;
         self.pos.column += count;
         self.out.column += count;
     }
 
-    fn write_byte(&mut self, byte: u8, count: i32) {
-        let mut byte = byte;
+    fn write_blank(&mut self) {
+        if self.out.column == 1 {
+            self.write_indent();
+        }
+        self.layout.blank();
+        self.moved(1);
+    }
+
+    fn write_separator(&mut self, hard: bool) {
         if self.end_alignment {
-            match byte {
-                b'\t' | b'\x0B' => byte = b' ',
-                b'\n' | b'\x0C' => {
-                    byte = b'\x0C';
-                    self.end_alignment = false;
-                }
-                _ => {}
-            }
+            self.write_blank();
+            return;
         }
         if self.out.column == 1 {
             self.write_indent();
         }
-        self.output.resize(self.output.len() + count as usize, byte);
-        self.pos.offset += count;
-        if matches!(byte, b'\n' | b'\x0C') {
-            self.broke_line = true;
-            self.pos.line += count;
-            self.out.line += count;
-            self.pos.column = 1;
-            self.out.column = 1;
-            return;
-        }
-        self.pos.column += count;
-        self.out.column += count;
+        self.layout.end_cell(hard);
+        self.moved(1);
     }
 
-    fn write_string(&mut self, pos: Position, text: &str, literal: bool) {
+    fn write_newlines(&mut self, ends_section: bool, count: i32) {
+        let ends_section = mem::take(&mut self.end_alignment) || ends_section;
+        if self.out.column == 1 {
+            let count = self.indent.max(0);
+            self.layout.indent_blank_line(count as usize);
+            self.pos.offset += count;
+        }
+        for _ in 0..count {
+            self.layout.newline(ends_section);
+        }
+        self.broke_line = true;
+        self.pos.offset += count;
+        self.pos.line += count;
+        self.out.line += count;
+        self.pos.column = 1;
+        self.out.column = 1;
+    }
+
+    fn start_text(&mut self, pos: Position) {
         if self.out.column == 1 {
             self.write_indent();
         }
         if pos.is_valid() {
             self.pos = pos;
         }
-        let bytes = text.as_bytes();
-        let size = bytes.len() as i32;
-        self.pos.offset += size;
-        let last_break = if literal {
-            self.output.push(ESCAPE);
-            self.output.extend_from_slice(bytes);
-            self.output.push(ESCAPE);
-            memchr::memrchr2(b'\n', b'\x0C', bytes)
+    }
+
+    fn end_text(&mut self, size: usize) {
+        self.moved(size as i32);
+        self.last = self.pos;
+    }
+
+    fn write_code(&mut self, pos: Position, text: &str) {
+        self.start_text(pos);
+        self.layout.text(text.as_bytes());
+        self.end_text(text.len());
+    }
+
+    fn write_literal(&mut self, pos: Position, text: &str) {
+        self.start_text(pos);
+        self.layout.escaped(text.as_bytes());
+        if self.may_span_lines(text)
+            && let Some(index) = memchr::memrchr2(b'\n', b'\x0C', text.as_bytes())
+        {
+            self.end_long_text(text, index);
         } else {
-            self.output.extend_from_slice(bytes);
-            None
-        };
-        if let Some(index) = last_break {
-            let breaks = memchr::memchr2_iter(b'\n', b'\x0C', bytes).count() as i32;
-            self.end_alignment = true;
-            self.broke_line = true;
-            self.pos.line += breaks;
-            self.out.line += breaks;
-            let column = (bytes.len() - index) as i32;
-            self.pos.column = column;
-            self.out.column = column;
-        } else {
-            self.pos.column += size;
-            self.out.column += size;
+            self.end_text(text.len());
         }
+    }
+
+    fn may_span_lines(&self, text: &str) -> bool {
+        text.starts_with('`') || self.lines.has_formfeeds()
+    }
+
+    fn end_long_text(&mut self, text: &str, last_break: usize) {
+        let breaks = memchr::memchr2_iter(b'\n', b'\x0C', text.as_bytes()).count() as i32;
+        self.end_alignment = true;
+        self.broke_line = true;
+        self.pos.offset += text.len() as i32;
+        self.pos.line += breaks;
+        self.out.line += breaks;
+        let column = (text.len() - last_break) as i32;
+        self.pos.column = column;
+        self.out.column = column;
         self.last = self.pos;
     }
 
     fn write_whitespace(&mut self, count: usize) {
         let mut index = 0;
         while index < count {
-            match self.pending[index] {
+            match self.pending.spaces[index] {
                 Space::Ignore => {}
                 Space::Indent => self.indent += 1,
                 Space::Unindent => self.indent = (self.indent - 1).max(0),
                 space @ (Space::Newline | Space::Formfeed) => {
-                    if index + 1 < count && self.pending[index + 1] == Space::Unindent {
-                        self.pending[index] = Space::Unindent;
-                        self.pending[index + 1] = Space::Formfeed;
+                    if index + 1 < count && self.pending.spaces[index + 1] == Space::Unindent {
+                        self.pending.spaces[index] = Space::Unindent;
+                        self.pending.spaces[index + 1] = Space::Formfeed;
                         continue;
                     }
-                    let byte = if space == Space::Newline {
-                        b'\n'
-                    } else {
-                        b'\x0C'
-                    };
-                    self.write_byte(byte, 1);
+                    self.write_newlines(space == Space::Formfeed, 1);
                 }
-                Space::Blank => self.write_byte(b' ', 1),
-                Space::Vtab => self.write_byte(b'\x0B', 1),
+                Space::Blank => self.write_blank(),
+                Space::Vtab => self.write_separator(false),
             }
             index += 1;
         }
-        let _ = self.pending.drain(..count);
+        self.pending.remove_first(count);
     }
 
     const fn track_open(&mut self) {
@@ -323,7 +404,7 @@ impl<'a, 's> Printer<'a, 's> {
         if space == Space::Ignore {
             return;
         }
-        if self.pending.len() == PENDING_CAPACITY {
+        if self.pending.len == PENDING_CAPACITY {
             self.write_whitespace(PENDING_CAPACITY);
         }
         self.pending.push(space);
@@ -340,20 +421,22 @@ impl<'a, 's> Printer<'a, 's> {
     fn word(&mut self, ident: &Ident<'s>) {
         self.track_open();
         self.last_tok = Token::Ident;
-        self.emit(ident.name, false, true);
+        self.emit(true);
+        self.write_code(self.pos, ident.name);
     }
 
     fn literal(&mut self, kind: Token, text: &str) {
         self.track_open();
         self.last_tok = kind;
-        self.emit(text, true, true);
+        self.emit(true);
+        self.write_literal(self.pos, text);
     }
 
     fn token(&mut self, token: Token) {
         self.track_open();
         let text = token.as_str();
         if may_combine(self.last_tok, text.as_bytes()[0]) {
-            self.pending.clear();
+            self.pending.len = 0;
             self.pending.push(Space::Blank);
         }
         let implied_semi = matches!(
@@ -369,7 +452,8 @@ impl<'a, 's> Printer<'a, 's> {
                 | Token::RBrace
         );
         self.last_tok = token;
-        self.emit(text, false, implied_semi);
+        self.emit(implied_semi);
+        self.write_code(self.pos, text);
     }
 
     fn token_blank(&mut self, token: Token) {
@@ -382,27 +466,32 @@ impl<'a, 's> Printer<'a, 's> {
         self.token(token);
     }
 
-    fn emit(&mut self, text: &str, literal: bool, implied_semi: bool) {
+    fn emit(&mut self, implied_semi: bool) {
         let mut implied_semi = implied_semi;
         let next = self.pos;
-        let (wrote_newline, dropped_formfeed) = self.flush(next, self.last_tok);
-        if !self.implied_semi {
-            let mut count = at_most_two(next.line - self.pos.line);
-            if wrote_newline && count == MAX_NEWLINES {
-                count = MAX_NEWLINES - 1;
+        if self.comment_before(next) {
+            let (wrote_newline, dropped_formfeed) = self.intersperse_comments(next, self.last_tok);
+            if !self.implied_semi {
+                let mut count = at_most_two(next.line - self.pos.line);
+                if wrote_newline && count == MAX_NEWLINES {
+                    count = MAX_NEWLINES - 1;
+                }
+                if count > 0 {
+                    self.write_newlines(dropped_formfeed, count);
+                    implied_semi = false;
+                }
             }
-            if count > 0 {
-                let byte = if dropped_formfeed { b'\x0C' } else { b'\n' };
-                self.write_byte(byte, count);
-                implied_semi = false;
-            }
+        } else if self.pending.len > 0 {
+            self.write_whitespace(self.pending.len);
         }
         if let Some(slot) = self.line_request.take()
             && let Some(line) = self.line_slots.get_mut(slot)
         {
             *line = self.out.line;
         }
-        self.write_string(next, text, literal);
+        if next.is_valid() {
+            self.pos = next;
+        }
         self.implied_semi = implied_semi;
     }
 
@@ -410,7 +499,7 @@ impl<'a, 's> Printer<'a, 's> {
         if self.comment_before(next) {
             return self.intersperse_comments(next, token);
         }
-        self.write_whitespace(self.pending.len());
+        self.write_whitespace(self.pending.len);
         (false, false)
     }
 

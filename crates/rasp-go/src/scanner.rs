@@ -217,7 +217,7 @@ impl<'s> Scanner<'s> {
     }
 
     pub(crate) fn take_lines(&mut self) -> Lines {
-        Lines::from_starts(mem::take(&mut self.line_starts), self.src.len())
+        Lines::from_starts(mem::take(&mut self.line_starts), self.src)
     }
 
     pub(crate) fn text(&self, token: Token) -> Cow<'s, str> {

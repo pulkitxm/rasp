@@ -12,7 +12,6 @@ mod printer;
 mod scanner;
 mod simplify;
 mod source;
-mod tabwriter;
 mod token;
 mod unicode;
 mod vet;

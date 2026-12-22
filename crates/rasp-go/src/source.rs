@@ -44,18 +44,24 @@ impl Position {
 pub struct Lines {
     starts: Vec<u32>,
     size: u32,
+    formfeeds: bool,
 }
 
 const AFTER_LAST_LINE: u32 = u32::MAX;
 
 impl Lines {
-    pub fn from_starts(starts: Vec<u32>, size: usize) -> Self {
+    pub fn from_starts(starts: Vec<u32>, src: &str) -> Self {
         let mut starts = starts;
         starts.push(AFTER_LAST_LINE);
         Self {
             starts,
-            size: size as u32,
+            size: src.len() as u32,
+            formfeeds: memchr::memchr(b'\x0C', src.as_bytes()).is_some(),
         }
+    }
+
+    pub const fn has_formfeeds(&self) -> bool {
+        self.formfeeds
     }
 
     pub const fn count(&self) -> usize {

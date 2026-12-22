@@ -103,7 +103,7 @@ fn at(src: &str, pos: Pos, message: String) -> SyntaxError {
             .map(|newline| newline as u32 + 1)
             .filter(|start| (*start as usize) < src.len()),
     );
-    let position = Lines::from_starts(starts, src.len()).position(pos);
+    let position = Lines::from_starts(starts, src).position(pos);
     SyntaxError {
         line: usize::try_from(position.line).unwrap_or(1).max(1),
         column: usize::try_from(position.column).unwrap_or(1).max(1),

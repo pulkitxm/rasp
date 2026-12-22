@@ -2,7 +2,6 @@ use std::borrow::Cow;
 
 use crate::ast::{Comment, CommentGroup};
 use crate::comment_text::is_directive;
-use crate::constraint;
 use crate::doc;
 use crate::source::{Pos, Position};
 use crate::token::Token;
@@ -197,15 +196,20 @@ impl<'a, 's> Printer<'a, 's> {
         self.upcoming.offset < next.offset && (!self.implied_semi || !self.upcoming.has_newline)
     }
 
-    pub(super) fn comment_size_before(&mut self, next: Position) -> i32 {
+    pub(super) fn comment_size_before(&mut self, next: Position, max: i32) -> i32 {
         let saved = self.upcoming;
         let mut size = 0;
         while self.comment_before(next) {
             let list = self.upcoming.group.map_or(&[][..], |group| &*group.list);
-            size += list
-                .iter()
-                .map(|comment| comment.text.len() as i32)
-                .sum::<i32>();
+            for comment in list {
+                size += comment.text.len() as i32;
+                if size > max {
+                    break;
+                }
+            }
+            if size > max {
+                break;
+            }
             self.next_comment();
         }
         self.upcoming = saved;
@@ -219,14 +223,14 @@ impl<'a, 's> Printer<'a, 's> {
         previous: Option<Written>,
         token: Token,
     ) {
-        if self.output.is_empty() {
+        if self.layout.is_empty() {
             return;
         }
         if pos.line == self.last.line && previous.is_none_or(|previous| !previous.is_line) {
             let mut has_separator = false;
             if previous.is_none() {
                 let mut end = 0;
-                for (index, space) in self.pending.iter_mut().enumerate() {
+                for (index, space) in self.pending.as_mut_slice().iter_mut().enumerate() {
                     match space {
                         Space::Blank => {
                             *space = Space::Ignore;
@@ -245,8 +249,11 @@ impl<'a, 's> Printer<'a, 's> {
                 self.write_whitespace(end);
             }
             if !has_separator {
-                let separator = if pos.line == next.line { b' ' } else { b'\t' };
-                self.write_byte(separator, 1);
+                if pos.line == next.line {
+                    self.write_blank();
+                } else {
+                    self.write_separator(true);
+                }
             }
             return;
         }
@@ -262,22 +269,22 @@ impl<'a, 's> Printer<'a, 's> {
     ) {
         let mut dropped_linebreak = false;
         let mut end = 0;
-        for index in 0..self.pending.len() {
-            match self.pending[index] {
+        for index in 0..self.pending.len {
+            match self.pending.spaces[index] {
                 Space::Blank | Space::Vtab => {
-                    self.pending[index] = Space::Ignore;
+                    self.pending.spaces[index] = Space::Ignore;
                     continue;
                 }
                 Space::Indent => continue,
                 Space::Unindent => {
-                    if self.pending.get(index + 1) == Some(&Space::Unindent)
+                    if self.pending.as_slice().get(index + 1) == Some(&Space::Unindent)
                         || token != Token::RBrace && pos.column == next.column
                     {
                         continue;
                     }
                 }
                 Space::Newline | Space::Formfeed => {
-                    self.pending[index] = Space::Ignore;
+                    self.pending.spaces[index] = Space::Ignore;
                     dropped_linebreak = previous.is_none();
                 }
                 Space::Ignore => {}
@@ -297,7 +304,7 @@ impl<'a, 's> Printer<'a, 's> {
             count = 1;
         }
         if count > 0 {
-            self.write_byte(b'\x0C', at_most_two(count));
+            self.write_newlines(true, at_most_two(count));
         }
     }
 
@@ -309,12 +316,9 @@ impl<'a, 's> Printer<'a, 's> {
             self.indent = 0;
         }
         if comment.is_line() {
-            if constraint::is_go_build(text) {
-                self.go_build.push(self.output.len());
-            } else if constraint::is_plus_build(text) {
-                self.plus_build.push(self.output.len());
-            }
-            self.write_string(pos, text.trim_end(), true);
+            let is_even = self.indent == 0 && self.layout.is_even() && !self.lines.has_formfeeds();
+            self.build.record(text, self.layout.len(), is_even);
+            self.write_literal(pos, text.trim_end());
             self.indent = indent;
             return;
         }
@@ -327,11 +331,11 @@ impl<'a, 's> Printer<'a, 's> {
         strip_common_prefix(&mut lines);
         for (index, line) in lines.iter().enumerate() {
             if index > 0 {
-                self.write_byte(b'\x0C', 1);
+                self.write_newlines(true, 1);
                 pos = self.pos;
             }
             if !line.is_empty() {
-                self.write_string(pos, line.trim_end(), true);
+                self.write_literal(pos, line.trim_end());
             }
         }
         self.indent = indent;
@@ -341,7 +345,7 @@ impl<'a, 's> Printer<'a, 's> {
         let mut needs_linebreak = needs_linebreak;
         let mut wrote_newline = false;
         let mut dropped_formfeed = false;
-        for space in &mut self.pending {
+        for space in self.pending.as_mut_slice() {
             match space {
                 Space::Blank | Space::Vtab => *space = Space::Ignore,
                 Space::Newline | Space::Formfeed => {
@@ -356,9 +360,9 @@ impl<'a, 's> Printer<'a, 's> {
                 _ => {}
             }
         }
-        self.write_whitespace(self.pending.len());
+        self.write_whitespace(self.pending.len);
         if needs_linebreak {
-            self.write_byte(b'\n', 1);
+            self.write_newlines(false, 1);
             wrote_newline = true;
         }
         (wrote_newline, dropped_formfeed)
@@ -423,13 +427,13 @@ impl<'a, 's> Printer<'a, 's> {
             && (token != Token::RParen || self.prev_open == Token::LParen)
             && (token != Token::RBrack || self.prev_open == Token::LBrack)
         {
-            if self.pending.iter().any(|space| space.is_break())
+            if self.pending.as_slice().iter().any(|space| space.is_break())
                 && self.mode & NO_EXTRA_LINEBREAK == 0
                 && self.level == 0
             {
                 needs_linebreak = true;
             } else {
-                self.write_byte(b' ', 1);
+                self.write_blank();
             }
         }
         if last.is_line
