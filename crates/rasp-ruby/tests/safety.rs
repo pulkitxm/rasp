@@ -62,3 +62,25 @@ fn a_contradictory_configuration_is_an_error() {
         )
     );
 }
+
+#[test]
+fn code_that_is_nested_too_deep_is_an_error() {
+    for text in [
+        format!("x = {}1{}\n", "(".repeat(20_000), ")".repeat(20_000)),
+        format!("x = {}{}\n", "[".repeat(20_000), "]".repeat(20_000)),
+        format!("x = {}\n", "(".repeat(20_000)),
+        format!("x = {}1{}\n", "\"#{".repeat(20_000), "}\"".repeat(20_000)),
+        format!("x = a{}\n", ".b".repeat(20_000)),
+        format!("x = {}a\n", "a + ".repeat(20_000)),
+        format!("x = {}a\n", "a && ".repeat(20_000)),
+        format!("x = {}a\n", "!".repeat(20_000)),
+        format!("{}{}\n", "if a\n".repeat(20_000), "end\n".repeat(20_000)),
+        format!("x = {}1{}\n", "{a: ".repeat(20_000), "}".repeat(20_000)),
+    ] {
+        let thread = std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(move || try_correct("safety.yml", &text));
+        let result = thread.unwrap().join().unwrap();
+        assert!(matches!(result, Err(Error::Syntax(_))), "{result:?}");
+    }
+}

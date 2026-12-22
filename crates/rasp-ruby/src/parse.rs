@@ -20,6 +20,8 @@ pub struct Parsed<'s> {
     pub error: Option<SyntaxError>,
 }
 
+pub const MAX_NESTING: usize = 1000;
+
 type Span = (u32, u32);
 
 struct Convert<'s> {
@@ -33,6 +35,8 @@ struct Convert<'s> {
     version: u16,
     inherited_then: Option<Span>,
     error: Option<(usize, String)>,
+    nesting: usize,
+    is_too_deep: bool,
 }
 
 #[must_use]
@@ -69,6 +73,8 @@ pub fn parse(src: &Source, version: u16) -> Parsed<'_> {
         version,
         inherited_then: None,
         error: None,
+        nesting: 0,
+        is_too_deep: false,
     };
     let mut error = result
         .diagnostics
@@ -81,6 +87,7 @@ pub fn parse(src: &Source, version: u16) -> Parsed<'_> {
         None
     };
     error = error.or_else(|| convert.error.take());
+    let is_too_deep = convert.is_too_deep;
     if version >= 33 && error.is_none() {
         error = convert.invalid_retry();
     }
@@ -122,6 +129,9 @@ pub fn parse(src: &Source, version: u16) -> Parsed<'_> {
         .filter(|d| is_ambiguous_prefix(&d.message))
         .map(|d| convert.span(&d.loc))
         .collect();
+    if is_too_deep || error.is_some() {
+        std::mem::forget(result.ast);
+    }
     Parsed {
         tree: Tree {
             src,
@@ -438,6 +448,21 @@ impl Convert<'_> {
         reason = "one arm for every node of the parser"
     )]
     fn convert(&mut self, ast: &Ast) -> Slot {
+        if self.nesting == MAX_NESTING {
+            self.is_too_deep = true;
+            self.error.get_or_insert_with(|| {
+                let problem = format!("nested more than {MAX_NESTING} levels deep");
+                (0, problem)
+            });
+            return self.push(K::Nil, None, &[], Vec::new());
+        }
+        self.nesting += 1;
+        let slot = self.convert_shallow(ast);
+        self.nesting -= 1;
+        slot
+    }
+
+    fn convert_shallow(&mut self, ast: &Ast) -> Slot {
         match ast {
             Ast::Alias(n) => {
                 let children = vec![self.convert(&n.to), self.convert(&n.from)];
