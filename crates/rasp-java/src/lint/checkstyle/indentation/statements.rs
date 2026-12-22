@@ -74,7 +74,13 @@ impl Checker<'_, '_> {
                 let label = levels.clone().with(levels.min() - STEP);
                 self.exact(self.start(id), &label);
             }
-            Data::Class(_) => {}
+            Data::Class(class) => {
+                let start = self.start(id);
+                let mark = self.class_mark(start, class);
+                if mark != start && !self.is_first(start) {
+                    self.exact(mark, levels);
+                }
+            }
             Data::Block { .. }
             | Data::If { .. }
             | Data::For { .. }
@@ -357,7 +363,11 @@ impl Checker<'_, '_> {
         let start = self.start(id);
         self.at_least(start, levels.min() + WRAP);
         let skip = self.exclusions(id);
-        self.wrapped(start, self.end(id), &skip, WRAP);
+        let from = match self.file.data(id) {
+            Data::Variable(variable) => self.wrap_start(id, variable.modifiers),
+            _ => start,
+        };
+        self.wrapped_from(self.line_column(start), from, self.end(id), &skip, WRAP);
         let parent = self.parent(start, levels);
         self.nested(id, &parent, Place::Plain);
     }

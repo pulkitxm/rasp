@@ -202,7 +202,7 @@ impl Checker<'_, '_> {
             Data::MemberSelect { expr, .. } => Some(*expr),
             _ => None,
         };
-        let (chained, rooted) = receiver.map_or((false, None), |id| self.chain(id));
+        let (second, rooted) = receiver.map_or((None, None), |id| self.chain(select, id));
         let direct = rooted.is_some() && rooted == receiver;
         let base = self.line_column(start);
         let levels =
@@ -211,10 +211,10 @@ impl Checker<'_, '_> {
             } else {
                 levels.clone()
             };
-        let dot = receiver
-            .and_then(|id| self.file.next(self.end(id)))
-            .map_or(name, |token| token.start);
-        let moved = chained && (self.is_first(dot) || self.is_first(name));
+        let dot = self.call_dot(select);
+        let moved = second.is_some_and(|select| {
+            self.is_first(self.call_dot(select)) || self.is_first(self.call_name(select))
+        });
         let own = if moved {
             levels.plus(WRAP)
         } else {
@@ -257,21 +257,33 @@ impl Checker<'_, '_> {
         }
     }
 
-    fn chain(&self, receiver: Id) -> (bool, Option<Id>) {
+    fn call_dot(&self, select: Id) -> u32 {
+        match self.file.data(select) {
+            Data::MemberSelect { expr, .. } => self
+                .file
+                .next(self.end(*expr))
+                .map_or(self.start(select), |token| token.start),
+            _ => self.call_name(select),
+        }
+    }
+
+    fn chain(&self, last: Id, receiver: Id) -> (Option<Id>, Option<Id>) {
         let mut id = receiver;
-        let mut chained = false;
+        let mut latest = last;
+        let mut second = None;
         loop {
             id = match self.file.data(id) {
                 Data::MethodInvocation { select, .. } => {
-                    chained = true;
+                    second = Some(latest);
+                    latest = *select;
                     *select
                 }
                 Data::MemberSelect { expr, .. } => *expr,
                 Data::ArrayAccess { .. }
                 | Data::NewClass { .. }
                 | Data::NewArray { .. }
-                | Data::SwitchExpression { .. } => return (chained, Some(id)),
-                _ => return (chained, None),
+                | Data::SwitchExpression { .. } => return (second, Some(id)),
+                _ => return (second, None),
             }
         }
     }

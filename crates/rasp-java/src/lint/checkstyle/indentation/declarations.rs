@@ -111,7 +111,7 @@ impl Checker<'_, '_> {
             .collect()
     }
 
-    fn wrap_start(&self, id: Id, modifiers: Id) -> u32 {
+    pub fn wrap_start(&self, id: Id, modifiers: Id) -> u32 {
         let start = self.start(id);
         let from = self.after_annotations(id, modifiers);
         let end = self.end(modifiers);
@@ -289,7 +289,7 @@ impl Checker<'_, '_> {
         self.members(&class.members, &inner);
     }
 
-    fn class_mark(&self, start: u32, class: &Class<'_>) -> u32 {
+    pub fn class_mark(&self, start: u32, class: &Class<'_>) -> u32 {
         let keyword = self.file.next(start);
         let bare = keyword.is_some_and(|token| {
             matches!(
@@ -430,7 +430,12 @@ impl Checker<'_, '_> {
                 self.exclusions(init)
             }
         });
-        self.wrapped_from(self.line_column(start), from, self.end(id), &skip, WRAP);
+        let end = self
+            .file
+            .previous(self.end(id))
+            .filter(|token| token.kind == TokenKind::Semicolon)
+            .map_or(self.end(id), |token| token.start);
+        self.wrapped_from(self.line_column(start), from, end, &skip, WRAP);
         if let Some(init) = variable.init {
             let parent = self.parent(name, levels);
             self.nested(init, &parent, Place::Result { switches: true });
