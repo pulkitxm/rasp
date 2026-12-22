@@ -79,6 +79,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
 }
 
 const BATCH: usize = 256;
+const ROUNDS: usize = 4;
 
 pub(crate) fn format_all(files: &[(&Path, &str)]) -> Vec<Result<String>> {
     files.par_chunks(BATCH).flat_map(format_batch).collect()
@@ -104,7 +105,10 @@ fn format_together(files: &[(&Path, &str)]) -> Result<HashMap<usize, String>> {
     for (index, (_, text)) in files.iter().enumerate() {
         std::fs::write(target(index), text)?;
     }
-    while left.len() > 1 {
+    for _ in 0..ROUNDS {
+        if left.len() < 2 {
+            break;
+        }
         let output = run_tool(
             &BUF,
             &["format", "--write", "."].map(str::to_owned),

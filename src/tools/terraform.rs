@@ -121,11 +121,14 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
             .replace("<stdin>", &path.display().to_string());
         bail!("{message}");
     }
-    let mut formatted = String::from_utf8(output.stdout)?;
+    Ok(with_end_of(text, String::from_utf8(output.stdout)?))
+}
+
+fn with_end_of(text: &str, mut formatted: String) -> String {
     if !text.ends_with('\n') && formatted.ends_with('\n') {
         _ = formatted.pop();
     }
-    Ok(formatted)
+    formatted
 }
 
 const BATCH: usize = 256;
@@ -162,15 +165,22 @@ fn format_together(files: &[(&Path, &str)]) -> Result<Vec<Option<String>>> {
     )?;
     let reason = String::from_utf8_lossy(&output.stderr);
     let broken: Vec<usize> = reason.lines().filter_map(broken_file).collect();
-    if !output.status.success() && broken.is_empty() {
+    let errors = reason
+        .lines()
+        .filter(|line| line.starts_with("Error: "))
+        .count();
+    if !output.status.success() && (errors == 0 || broken.len() < errors) {
         bail!("{reason}");
     }
-    (0..files.len())
-        .map(|index| {
-            (!broken.contains(&index))
-                .then(|| std::fs::read_to_string(target(index)))
-                .transpose()
-                .map_err(Into::into)
+    files
+        .iter()
+        .enumerate()
+        .map(|(index, (_, text))| {
+            if broken.contains(&index) {
+                return Ok(None);
+            }
+            let formatted = std::fs::read_to_string(target(index))?;
+            Ok(Some(with_end_of(text, formatted)))
         })
         .collect()
 }

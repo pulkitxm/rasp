@@ -79,6 +79,8 @@ fn files_formatted_together_come_out_as_they_do_alone() {
         ),
         ("broken.tf", "locals {\n"),
         ("clean.tf", "a = 1\n"),
+        ("no_end.tf", "a=1"),
+        ("empty.tf", ""),
     ];
     let starts = tempfile::tempdir().unwrap();
     let starts = starts.path().join("starts");
@@ -101,8 +103,41 @@ fn files_formatted_together_come_out_as_they_do_alone() {
         drop(rasp(alone.path(), None, &starts));
         let read = |root: &Path| std::fs::read_to_string(root.join(name)).unwrap();
         assert_eq!(read(together.path()), read(alone.path()), "{name}");
-        if !matches!(name, "broken.tf" | "clean.tf") {
+        if !matches!(name, "broken.tf" | "clean.tf" | "empty.tf") {
             assert_ne!(read(together.path()), text, "{name}");
         }
     }
+}
+
+#[test]
+fn an_error_without_a_file_makes_terraform_check_each_file_alone() {
+    let tools = tempfile::tempdir().unwrap();
+    let terraform = tools.path().join("terraform");
+    let vague = FAKE_TERRAFORM.replace(
+        "printf 'Error: bad block\\n\\n  on %s line 1:\\n' \"$file\" >&2",
+        "[ \"$file\" = 0.tf ] && printf 'Error: bad block\\n\\n  on 0.tf line 1:\\n' >&2 || echo 'Error: bad block' >&2",
+    );
+    assert_ne!(vague, FAKE_TERRAFORM);
+    std::fs::write(&terraform, vague).unwrap();
+    std::fs::set_permissions(&terraform, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let project = tempfile::tempdir().unwrap();
+    for (name, text) in [
+        ("a.tf", "broken\n"),
+        ("b.tf", "broken\n"),
+        ("c.tf", "a =   1\n"),
+    ] {
+        std::fs::write(project.path().join(name), text).unwrap();
+    }
+    let output = rasp(
+        project.path(),
+        Some(&terraform),
+        &tools.path().join("starts"),
+    );
+    let shown = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(2), "{shown}");
+    assert!(shown.contains("2 files could not be formatted"), "{shown}");
+    assert_eq!(
+        std::fs::read_to_string(project.path().join("c.tf")).unwrap(),
+        "a = 1\n"
+    );
 }
