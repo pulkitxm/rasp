@@ -47,7 +47,7 @@ const guide: CommandGuide = {
             rows: engines.map((row) => [row.files, row.engine]),
           },
         },
-        "SQL is also compiled in: `.sql` files are rewritten with the layout and keyword case rules of sqruff 0.44.0 that your config enables. Its other fixes can change what a query does, so only `rasp lint --fix` applies them.",
+        "SQL is also compiled in: `.sql` files are rewritten with the layout and keyword case rules of sqruff 0.44.0 that your config enables. Its other fixes can change what a query does, so only `rasp lint --fix` applies them. Terraform is compiled in too: `.tf`, `.tfvars` and `.tftest.hcl` files get the output of `terraform fmt` 1.17.3, checked on 16,355 files of 50 public repositories, without the Terraform binary. `.proto` files get the output of `buf format` 1.76.0, checked on 13,137 files of 56 public repositories, without buf.",
         "Go is compiled in too: `.go` files are formatted by a port of gofmt from Go 1.27.5 that gives the same bytes as gofmt, so no Go toolchain is needed.",
         "Rust is compiled in too: `.rs` files go through a port of rustfmt 1.11.0, the version in Rust 1.100, with your `rustfmt.toml` and the edition from `Cargo.toml`. No Rust toolchain is needed. [Languages](/docs/languages/) lists the few cases where rasp leaves a file alone that rustfmt would damage.",
         { h3: "Official tools" },
@@ -63,18 +63,11 @@ const guide: CommandGuide = {
                 "managed",
               ],
               [
-                "Terraform",
-                "`.tf`, `.tfvars`, `.tftest.hcl`",
-                "terraform fmt 1.17.3",
-                "managed",
-              ],
-              [
                 "Java",
                 "`.java`",
                 "google-java-format 2.0.0",
                 "managed native build, or the jar on your JDK",
               ],
-              ["Protocol Buffers", "`.proto`", "buf format 1.76.0", "managed"],
               ["PHP", "`.php`", "mago 1.66.3", "managed"],
               [
                 "Kotlin",
@@ -365,7 +358,7 @@ const guide: CommandGuide = {
       title: "What it replaces",
       blocks: [
         "`rasp fmt` replaces Prettier, Biome's formatter, ruff format and Black, shfmt, gofmt, terraform fmt, clang-format, google-java-format, buf format, mago, ktlint's formatter, rustfmt, swift-format, dart format and sqruff fix, all behind one command.",
-        "Python and the official tools match their originals exactly, because they are the originals: ruff 0.17.7 runs in process, and the managed tools are the official release binaries. Go files are formatted by a port of gofmt. CI checks each of them against the real tool on Linux, macOS and Windows.",
+        "Python and the official tools match their originals exactly, because they are the originals: ruff 0.17.7 runs in process, and the managed tools are the official release binaries. Go files are formatted by a port of gofmt, and the Terraform and Protocol Buffers formatters are rasp's own and are compared with the official binaries. CI checks each of them against the real tool on Linux, macOS and Windows.",
         "C, C++, CUDA and Objective-C++ go through a Rust port of clang-format 23.1.8 compiled into rasp. It reads `.clang-format`, `_clang-format` and `.clang-format-ignore` and supports every predefined style and option. Its output is compared byte for byte with clang-format on files of well-known projects, listed in the [parity report](https://github.com/pulkitxm/rasp/blob/main/crates/rasp-cfamily/PARITY.md).",
         "Rust is a port of rustfmt 1.11.0. CI formats 2,650 files from published crates with rasp and with the official rustfmt, stable and nightly, under several `rustfmt.toml` files, and every file has to be byte for byte the same.",
         `The web engines are compiled reimplementations, so parity is measured. ${"`scripts/fmt-parity.mjs`"} formats ${parity.corpus} and counts a file as matching when rasp's output is byte for byte what Prettier ${parity.prettier} prints with default options.`,

@@ -1,0 +1,42 @@
+rasp-infra
+Copyright (c) 2026 Pulkit
+
+The modules `proto` and `buf` (the files under `src/proto` and `src/buf`) are
+derived from these projects, which are licensed under the Apache License, Version 2.0 (see LICENSE-APACHE):
+
+- protocompile v0.14.2-0.20261126171244-e0dc630fbef2
+  https://github.com/bufbuild/protocompile
+  Copyright 2020-2026 Buf Technologies, Inc.
+- buf v1.76.0
+  https://github.com/bufbuild/buf
+  Copyright 2020-2026 Buf Technologies, Inc.
+- cel-go v0.33.4, for `src/buf/cel`
+  https://github.com/google/cel-go
+  Copyright 2018-2026 Google LLC
+- protovalidate-go v1.4.1, for `src/buf/cel` and `src/buf/check/validate`
+  https://github.com/bufbuild/protovalidate-go
+  Copyright 2023-2026 Buf Technologies, Inc.
+- protovalidate, for the rules in `src/buf/check/validate/standard.txt`
+  https://github.com/bufbuild/protovalidate
+  Copyright 2023-2026 Buf Technologies, Inc.
+
+The code was changed: it was rewritten in Rust. `proto` keeps only the behaviour of
+`buf format` and refuses files whose code or comments would not survive. `buf`
+keeps only the behaviour of `buf lint` on local files.
+The files of these modules are distributed under the Apache License, Version 2.0,
+except these, which are under the BSD 3-Clause License (see LICENSE-BSD-3-CLAUSE):
+
+- `src/buf/wkt/*.proto`, from Protocol Buffers
+  https://github.com/protocolbuffers/protobuf
+  Copyright 2008 Google Inc.
+- the messages of `src/buf/pattern.rs`, from Go
+  https://github.com/golang/go
+  Copyright 2009 The Go Authors.
+- `src/buf/cel/antlr`, from the Go runtime of ANTLR 4.13.1
+  https://github.com/antlr4-go/antlr
+  Copyright (c) 2012-2023 The ANTLR Project.
+- `src/buf/cel/globals.txt`, the names of the messages of Protocol Buffers
+  https://github.com/protocolbuffers/protobuf
+  Copyright 2008 Google Inc.
+
+Everything else in this crate is under the MIT License.

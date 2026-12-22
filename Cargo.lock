@@ -4555,6 +4555,7 @@ dependencies = [
  "rasp-cfamily",
  "rasp-go",
  "rasp-grep",
+ "rasp-infra",
  "rasp-markup-fmt",
  "rasp-oxc-formatter",
  "rasp-oxc-formatter-core",
@@ -4638,6 +4639,18 @@ dependencies = [
  "serde_json",
  "termcolor",
  "textwrap",
+]
+
+[[package]]
+name = "rasp-infra"
+version = "0.1.5"
+dependencies = [
+ "regex",
+ "serde_json",
+ "serde_yaml_ng",
+ "unicode-ident",
+ "unicode-segmentation",
+ "unicode-width",
 ]
 
 [[package]]

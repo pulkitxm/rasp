@@ -1,97 +1,21 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Result, anyhow};
+use rasp_infra::buf;
 use regex::Regex;
-use serde::Deserialize;
 
 use super::lint_cache::Linted;
-use super::managed::{Archive, Asset, Tool};
-use super::{FileFailure, Found, run_tool};
+use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
-
-pub(crate) static BUF: Tool = Tool {
-    name: "buf",
-    version: "1.76.0",
-    env: "RASP_BUF",
-    assets: &[
-        Asset {
-            target: "linux-x86_64",
-            url: "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Linux-x86_64",
-            sha256: "a5207dc47826c273d84ce310b803e802c44d5de7d00e999ab3f240905696a0b8",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "linux-aarch64",
-            url: "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Linux-aarch64",
-            sha256: "fdb1d5ab6aedbc5b87974e6266ac45c34335fc68675682809871185d0df8ed49",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "macos-x86_64",
-            url: "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Darwin-x86_64",
-            sha256: "53ebb24b13a1d9073c1b0880d4becf506409188d5a7292c1b093c5fc51e2c4a6",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "macos-aarch64",
-            url: "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Darwin-arm64",
-            sha256: "e911a56bc976944429e4435e754a7bcd2431354e797be622eeed891611f2664c",
-            archive: Archive::Raw,
-            member: "",
-        },
-        Asset {
-            target: "windows-x86_64",
-            url: "https://github.com/bufbuild/buf/releases/download/v1.76.0/buf-Windows-x86_64.exe",
-            sha256: "afa9d3ec29d0cfe48b6e93470b77391fe2416c24ed6428a39840fe55f1361a74",
-            archive: Archive::Raw,
-            member: "",
-        },
-    ],
-};
 
 pub(crate) fn is_proto(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "proto")
 }
 
-pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    let name = path.file_name().context("proto file has no name")?;
-    let args = [
-        "format".to_owned(),
-        format!("--stdin-filepath={}", name.to_string_lossy()),
-    ];
-    let output = run_tool(
-        &BUF,
-        &args,
-        Some(text),
-        path.parent(),
-        crate::child::Limits::per_file(1),
-    )?;
-    if !output.status.success() {
-        bail!("{}", super::reason(&output));
-    }
-    let formatted = String::from_utf8(output.stdout)?;
-    if let Some(word) = lost_word(text, &formatted) {
-        bail!("buf format would drop `{word}`");
-    }
-    Ok(formatted)
-}
-
-fn lost_word<'text>(before: &'text str, after: &'text str) -> Option<&'text str> {
-    let words = |text| str::split(text, |c: char| !c.is_alphanumeric() && c != '_');
-    let mut kept: HashMap<&str, usize> = HashMap::new();
-    for word in words(after) {
-        *kept.entry(word).or_default() += 1;
-    }
-    words(before).filter(|word| !word.is_empty()).find(|word| {
-        kept.get_mut(word)
-            .and_then(|count| count.checked_sub(1).map(|left| *count = left))
-            .is_none()
-    })
+pub(crate) fn format(text: &str) -> Result<String> {
+    Ok(rasp_infra::proto::format(text)?)
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -161,107 +85,86 @@ fn compile(pattern: &str) -> Regex {
     Regex::new(pattern).expect("the pattern is valid")
 }
 
-#[derive(Deserialize)]
-struct Annotation {
-    path: String,
-    start_line: usize,
-    start_column: usize,
-    end_line: usize,
-    end_column: usize,
-    #[serde(rename = "type")]
-    kind: String,
-    message: String,
-}
-
-const NO_IMPORT: &str = "imported file does not exist";
-
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    let mut modules: BTreeMap<Module, Vec<String>> = BTreeMap::new();
+    let mut modules: BTreeMap<Module, BTreeSet<String>> = BTreeMap::new();
     for file in files {
-        modules
-            .entry(module(root, file))
-            .or_default()
-            .push(crate::engine::relative(root, file));
+        let wanted = modules.entry(module(root, file)).or_default();
+        _ = wanted.insert(crate::engine::relative(root, file));
     }
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let mut linted = Linted::default();
     for run in super::run_bounded(modules.into_iter().collect(), cores, |(module, wanted)| {
         lint_module(root, &module, &wanted)
     }) {
-        let run = run.map_err(|_| anyhow!("buf lint panicked"))??;
+        let (run, notices) = run.map_err(|_| anyhow!("the Protocol Buffers linter panicked"))??;
+        super::notes(&notices);
         linted.found.extend(run.found);
         linted.failed.extend(run.failed);
     }
     Ok(linted)
 }
 
-fn lint_module(root: &Path, module: &Module, wanted: &[String]) -> Result<Linted> {
-    let Module {
-        dir,
-        build_adds_imports,
-    } = module;
-    let mut linted = Linted::default();
-    let args = ["lint".to_owned(), "--error-format=json".to_owned()];
-    let output = run_tool(
-        &BUF,
-        &args,
-        None,
-        Some(dir),
-        crate::child::Limits::per_file(wanted.len()),
-    )?;
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    if !output.status.success() && stdout.trim().is_empty() {
-        bail!(
-            "buf lint failed in {}: {}",
-            dir.display(),
-            super::reason(&output)
-        );
-    }
-    let annotations = stdout
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .map(|line| serde_json::from_str(line).context("buf printed invalid JSON"))
-        .collect::<Result<Vec<Annotation>>>()?;
-    let mut unresolved: BTreeMap<&str, usize> = BTreeMap::new();
-    for annotation in annotations
-        .iter()
-        .filter(|found| found.message == NO_IMPORT)
-    {
-        if *build_adds_imports {
+fn lint_module(
+    root: &Path,
+    module: &Module,
+    wanted: &BTreeSet<String>,
+) -> Result<(Linted, Vec<String>)> {
+    let folder = crate::engine::relative(root, &module.dir);
+    let input = if folder.is_empty() { "." } else { &folder };
+    let report =
+        buf::lint(&buf::Disk::new(root), input).map_err(|error| anyhow!("{input}: {error}"))?;
+    let mut unresolved: BTreeMap<String, usize> = BTreeMap::new();
+    for finding in &report.findings {
+        if module.build_adds_imports && finding.message == buf::MISSING_IMPORT {
             _ = unresolved
-                .entry(&annotation.path)
-                .or_insert(annotation.start_line);
+                .entry(finding.path.clone())
+                .or_insert(finding.range.start_line);
         }
     }
-    for annotation in &annotations {
-        let path = crate::engine::relative(root, &dir.join(&annotation.path));
-        if !wanted.contains(&path) || unresolved.contains_key(annotation.path.as_str()) {
-            continue;
-        }
-        linted.found.push(Found {
-            rule: format!("buf/{}", annotation.kind),
-            severity: Severity::Error,
-            path,
-            line: annotation.start_line.max(1),
-            column: annotation.start_column.max(1),
-            end_line: annotation.end_line.max(1),
-            end_column: annotation.end_column.max(1),
-            message: annotation.message.clone(),
-            fixes: Vec::new(),
-        });
-    }
-    let folder = Some(crate::engine::relative(root, dir))
-        .filter(|folder| !folder.is_empty())
-        .unwrap_or_else(|| "the project".to_owned());
-    for (path, line) in unresolved {
-        let path = crate::engine::relative(root, &dir.join(path));
-        if wanted.contains(&path) {
-            linted.failed.push(FileFailure {
-                tool: "buf",
-                path,
-                reason: format!("line {line} imports a file that is not in {folder}"),
+    let mut linted = Linted::default();
+    let mut notices: Vec<String> = report
+        .notices
+        .iter()
+        .map(|notice| format!("{}: {}", notice.path, notice.message))
+        .collect();
+    for finding in report.findings {
+        let line = finding.range.start_line.max(1);
+        let column = finding.range.start_column.max(1);
+        if !wanted.contains(&finding.path) {
+            if finding.rule == buf::COMPILE {
+                notices.push(format!(
+                    "{}:{line}:{column}: {}. The buf rules were not checked in the files that need it.",
+                    finding.path, finding.message
+                ));
+            }
+        } else if !unresolved.contains_key(&finding.path) {
+            linted.found.push(Found {
+                rule: format!("buf/{}", finding.rule),
+                severity: Severity::Error,
+                path: finding.path,
+                line,
+                column,
+                end_line: finding.range.end_line.max(1),
+                end_column: finding.range.end_column.max(1),
+                message: finding.message,
+                fixes: Vec::new(),
             });
         }
     }
-    Ok(linted)
+    let folder = if folder.is_empty() {
+        "the project"
+    } else {
+        &folder
+    };
+    linted.failed.extend(
+        unresolved
+            .into_iter()
+            .filter(|(path, _)| wanted.contains(path))
+            .map(|(path, line)| FileFailure {
+                tool: "buf",
+                path,
+                reason: format!("line {line} imports a file that is not in {folder}"),
+            }),
+    );
+    Ok((linted, notices))
 }

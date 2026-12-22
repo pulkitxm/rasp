@@ -1,0 +1,33 @@
+-- buf.yaml --
+version: v2
+modules:
+  - path: api
+    lint:
+      use: [MINIMAL, ENUM_PASCAL_CASE]
+  - path: common
+    includes: [common/shared]
+    excludes: [common/shared/private]
+lint:
+  use: [MESSAGE_PASCAL_CASE]
+-- api/api/v1/api.proto --
+syntax = "proto3";
+package api.v2;
+import "shared/shared.proto";
+message api { shared.shared s = 1; }
+enum e { E_UNSPECIFIED = 0; }
+-- common/shared/shared.proto --
+syntax = "proto3";
+package shared;
+message shared {}
+-- common/shared/private/p.proto --
+syntax = "proto3";
+package private;
+message private {}
+-- common/other/o.proto --
+syntax = "proto3";
+package other;
+message other {}
+-- want --
+api/api/v1/api.proto:2:1-2:16: PACKAGE_DIRECTORY_MATCH: Files with package "api.v2" must be within a directory "api/v2" relative to root but were in directory "api/v1".
+api/api/v1/api.proto:5:6-5:7: ENUM_PASCAL_CASE: Enum name "e" should be PascalCase, such as "E".
+common/shared/shared.proto:3:9-3:15: MESSAGE_PASCAL_CASE: Message name "shared" should be PascalCase, such as "Shared".

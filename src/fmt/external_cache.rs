@@ -95,17 +95,12 @@ fn namespace(
             key.tool(&tools::shell::SHFMT)?;
             key.ancestors(files, &[".editorconfig"])?;
         }
-        Formatter::Gofmt => return None,
-        Formatter::Terraform => key.tool(&tools::terraform::TERRAFORM)?,
+        Formatter::Gofmt | Formatter::Terraform | Formatter::Buf => return None,
         Formatter::ClangFormat => {
             key.ancestors(
                 files,
                 &[".clang-format", "_clang-format", ".clang-format-ignore"],
             )?;
-        }
-        Formatter::Buf => {
-            key.tool(&tools::proto::BUF)?;
-            key.ancestors(files, &["buf.yaml", "buf.work.yaml"])?;
         }
         Formatter::Mago => {
             key.tool(&tools::php::MAGO)?;

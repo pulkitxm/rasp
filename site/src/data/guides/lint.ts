@@ -57,8 +57,8 @@ const guide: CommandGuide = {
               ],
               [
                 "Terraform",
-                "tflint 0.66.0",
-                "managed",
+                "the rules of tflint 0.66.0, built in",
+                "compiled in",
                 "`tflint/terraform_required_version`",
               ],
               [
@@ -81,8 +81,8 @@ const guide: CommandGuide = {
               ],
               [
                 "Protocol Buffers",
-                "buf lint 1.76.0",
-                "managed",
+                "the rules of buf lint 1.76.0, built in",
+                "compiled in",
                 "`buf/PACKAGE_DEFINED`",
               ],
               ["PHP", "mago 1.66.3", "managed", "`mago/strict-types`"],

@@ -15,25 +15,30 @@ fn run(source: &str) -> (Output, String) {
 const HEAD: &str = "syntax = \"proto3\";\n\npackage a;\n\n";
 
 #[test]
-fn a_file_stays_as_it_is_when_buf_would_drop_a_part_of_it() {
-    for (rest, lost) in [
-        ("message A {\n    string b = 1 [d];\n}\n", "d"),
-        (
-            "message A {\n    string b = 1 [(x) = {\n        foo: \"goo\" /* kept */,\n        bar: 1\n    }];\n}\n",
-            "kept",
-        ),
-    ] {
-        let source = format!("{HEAD}{rest}");
-        let (output, after) = run(&source);
-        let shown =
-            String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
-        assert_eq!(after, source);
-        assert_eq!(output.status.code(), Some(2), "{shown}");
-        assert!(
-            shown.contains(&format!("buf format would drop `{lost}`")),
-            "{shown}"
-        );
-    }
+fn a_file_stays_as_it_is_when_an_option_has_no_value() {
+    let source = format!("{HEAD}message A {{\n    string b = 1 [d];\n}}\n");
+    let (output, after) = run(&source);
+    let shown = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+    assert_eq!(after, source);
+    assert_eq!(output.status.code(), Some(2), "{shown}");
+    assert!(shown.contains("a.proto  6:18: "), "{shown}");
+}
+
+#[test]
+fn a_comment_that_buf_format_drops_is_kept() {
+    let source = format!(
+        "{HEAD}message A {{\n    string b = 1 [(x) = {{\n        foo: \"goo\" /* kept */,\n        bar: 1\n    }}];\n}}\n"
+    );
+    let (output, after) = run(&source);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        after.contains("    foo: \"goo\"\n    /* kept */\n    bar: 1\n"),
+        "{after}"
+    );
 }
 
 #[test]

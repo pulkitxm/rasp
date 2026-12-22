@@ -1,0 +1,3 @@
+edition = "2024";
+package pb;
+import public "google/protobuf/cpp_file_options.proto";

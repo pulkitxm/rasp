@@ -506,3 +506,57 @@ For a few files, a second run of rustfmt changes its own output. rasp formats su
 ## Rust: a file that opts out keeps its line endings
 
 With `#![rustfmt::skip]` or `disable_all_formatting = true`, rustfmt still turns Windows line endings into Unix ones when it reads from standard input. rasp leaves the file untouched.
+
+## Terraform: labels, comments and indexes that `terraform fmt` deletes stay
+
+`terraform fmt` 1.17.3 deletes a block label that holds a `%` or a `$`, a comment between two labels, and an index that is only `true`, `false` or `null`. The resource then has another address or the file no longer parses. rasp keeps all of them.
+
+With the source:
+
+```text
+resource "x" /* why */ "y" {
+  a = b[true]
+}
+```
+
+`terraform fmt` prints:
+
+```text
+resource "x" "y" {
+  a = b[]
+}
+```
+
+rasp prints the source as it is. `crates/rasp-infra/PARITY.md` lists every case with its count.
+
+## Protocol Buffers: comments that `buf format` deletes stay
+
+`buf format` 1.76.0 deletes a comment that stands before a comma it removes. It also needs more than one run for some files, and rasp prints the text it settles on.
+
+With the source:
+
+```text
+option (x) = {
+  foo: "goo" /* kept */,
+  bar: 1
+};
+```
+
+`buf format` prints:
+
+```text
+option (x) = {
+  foo: "goo"
+  bar: 1
+};
+```
+
+rasp prints:
+
+```text
+option (x) = {
+  foo: "goo"
+  /* kept */
+  bar: 1
+};
+```

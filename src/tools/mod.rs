@@ -230,11 +230,11 @@ pub(crate) fn format(
         Formatter::SwiftFormat => swift::format(path, text),
         Formatter::Ktlint => kotlin::format(path, text),
         Formatter::Dart => dart::format(path, text),
-        Formatter::Terraform => terraform::format(path, text),
+        Formatter::Terraform => terraform::format(text),
         Formatter::Rustfmt => rust::format(path, text),
         Formatter::ClangFormat => cfamily::format(path, text),
         Formatter::GoogleJavaFormat => java::format(path, text, &config.java),
-        Formatter::Buf => proto::format(path, text),
+        Formatter::Buf => proto::format(text),
         Formatter::Mago => php::format(path, text),
         Formatter::Rubocop => ruby::format(path, text),
         #[cfg(feature = "sql")]
@@ -338,7 +338,7 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if java::is_java(name) {
         return Some(Linter::Java);
     }
-    if terraform::is_terraform(name) {
+    if terraform::is_linted(name) {
         return Some(Linter::Tflint);
     }
     #[cfg(feature = "sql")]
@@ -443,6 +443,14 @@ fn collect(
         }
     }
     found
+}
+
+fn notes(notes: &[String]) {
+    use std::io::Write as _;
+    let mut err = std::io::stderr().lock();
+    for note in notes {
+        drop(writeln!(err, "warning: {note}"));
+    }
 }
 
 pub(crate) fn take_notes() -> impl Iterator<Item = String> {
@@ -890,20 +898,12 @@ const ECOSYSTEMS: &[Ecosystem] = &[
         tools: &[&kotlin::KTLINT],
     },
     Ecosystem {
-        name: "terraform",
-        tools: &[&terraform::TERRAFORM, &terraform::TFLINT],
-    },
-    Ecosystem {
         name: "c-family",
         tools: &[&cfamily::CLANG_TIDY],
     },
     Ecosystem {
         name: "java",
         tools: &[&java::GOOGLE_JAVA_FORMAT, &java::CHECKSTYLE],
-    },
-    Ecosystem {
-        name: "protobuf",
-        tools: &[&proto::BUF],
     },
     Ecosystem {
         name: "php",
@@ -953,6 +953,14 @@ const TOOLCHAINS: &[(&str, &str)] = &[
     ("ruby", "your RuboCop"),
     ("java", "your Java to run Checkstyle or PMD"),
     ("sql", "sqruff, compiled into rasp"),
+    (
+        "terraform",
+        "a Terraform formatter and linter, compiled into rasp",
+    ),
+    (
+        "protobuf",
+        "a Protocol Buffers formatter and linter, compiled into rasp",
+    ),
 ];
 
 pub(crate) fn walk(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {

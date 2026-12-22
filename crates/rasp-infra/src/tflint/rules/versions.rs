@@ -1,0 +1,187 @@
+use std::cmp::Ordering;
+
+use super::Report;
+use crate::hcl::ast::ExprKind;
+use crate::text::Span;
+use crate::tflint::eval::constant;
+use crate::tflint::expression::references;
+
+pub(super) fn required(report: &mut Report<'_, '_, '_>) {
+    let module = report.module;
+    if module
+        .all("terraform")
+        .any(|unit| unit.get("required_version").is_some())
+    {
+        return;
+    }
+    let message = "set `required_version` in the `terraform` block";
+    if let Some(unit) = module.all("terraform").next() {
+        report.add(unit.file, module.span(unit.file, unit.block), message);
+        return;
+    }
+    let named = |name: &str| {
+        module
+            .files
+            .iter()
+            .position(|file| file.source.name == name)
+    };
+    let index = if module.files.len() == 1 {
+        Some(0)
+    } else {
+        named("terraform.tf").or_else(|| named("main.tf"))
+    };
+    match index {
+        Some(index) => report.add(index, Span::new(0, 0), message),
+        None => report.missing("terraform.tf", message),
+    }
+}
+
+#[derive(Debug)]
+struct Version {
+    parts: Vec<u64>,
+    early: bool,
+}
+
+#[derive(Debug)]
+struct Constraint<'a> {
+    operator: &'a str,
+    version: Version,
+}
+
+const OPERATORS: &[&str] = &["!=", ">=", "<=", "~>", "=", ">", "<"];
+
+fn version(text: &str) -> Option<Version> {
+    let text = text.strip_prefix('v').unwrap_or(text);
+    let (text, _) = text.split_once('+').unwrap_or((text, ""));
+    let (numbers, early) = match text.split_once('-') {
+        Some((numbers, early)) => (numbers, !early.is_empty()),
+        None => (text, false),
+    };
+    let parts = numbers
+        .split('.')
+        .map(|part| {
+            part.bytes()
+                .all(|byte| byte.is_ascii_digit())
+                .then(|| part.parse().ok())
+                .flatten()
+        })
+        .collect::<Option<Vec<u64>>>()?;
+    Some(Version { parts, early })
+}
+
+fn constraints(text: &str) -> Option<Vec<Constraint<'_>>> {
+    text.split(',')
+        .map(|part| {
+            let part = part.trim();
+            let operator = OPERATORS
+                .iter()
+                .find(|operator| part.starts_with(**operator))
+                .copied()
+                .unwrap_or_default();
+            let rest = part.strip_prefix(operator).unwrap_or(part).trim();
+            Some(Constraint {
+                operator,
+                version: version(rest)?,
+            })
+        })
+        .collect()
+}
+
+pub(in crate::tflint) fn is_constraint(text: &str) -> bool {
+    constraints(text).is_some()
+}
+
+fn compare(parts: &[u64], wanted: &Version) -> Ordering {
+    let length = parts.len().max(wanted.parts.len());
+    let padded = |parts: &[u64]| -> Vec<u64> {
+        parts
+            .iter()
+            .copied()
+            .chain(std::iter::repeat(0))
+            .take(length)
+            .collect()
+    };
+    padded(parts)
+        .cmp(&padded(&wanted.parts))
+        .then(if wanted.early {
+            Ordering::Greater
+        } else {
+            Ordering::Equal
+        })
+}
+
+fn accepts(constraint: &Constraint<'_>, parts: &[u64]) -> bool {
+    let order = compare(parts, &constraint.version);
+    match constraint.operator {
+        "!=" => order != Ordering::Equal,
+        ">" => order == Ordering::Greater,
+        "<" => order == Ordering::Less,
+        ">=" => order != Ordering::Less,
+        "<=" => order != Ordering::Greater,
+        "~>" => {
+            let fixed = constraint.version.parts.len().saturating_sub(1).max(1);
+            order != Ordering::Less
+                && constraint
+                    .version
+                    .parts
+                    .iter()
+                    .take(fixed)
+                    .zip(parts)
+                    .all(|(wanted, found)| wanted == found)
+        }
+        _ => order == Ordering::Equal,
+    }
+}
+
+const LAST_PATCH: u64 = 11;
+
+pub(super) fn workspace(report: &mut Report<'_, '_, '_>) {
+    let module = report.module;
+    let remote = module
+        .all("terraform")
+        .flat_map(|unit| &unit.blocks)
+        .any(|(_, block)| {
+            block.name.text == "backend"
+                && block
+                    .labels
+                    .first()
+                    .is_some_and(|label| label.text == "remote")
+        });
+    if !remote {
+        return;
+    }
+    let texts: Vec<String> = module
+        .all("terraform")
+        .filter_map(|unit| unit.get("required_version"))
+        .filter_map(|(_, attribute)| constant(&attribute.value).ok()?.text())
+        .collect();
+    let wanted: Vec<Constraint<'_>> = texts
+        .iter()
+        .filter_map(|text| constraints(text))
+        .flatten()
+        .collect();
+    let old = (0..=LAST_PATCH).any(|patch| wanted.iter().all(|one| accepts(one, &[1, 0, patch])));
+    if texts.is_empty() || !old {
+        return;
+    }
+    let mut found = Vec::new();
+    for (index, value) in module.values() {
+        let json = module
+            .files
+            .get(index)
+            .is_some_and(|file| file.source.is_json());
+        for reference in references(value) {
+            if reference.root == "terraform" && reference.name(0) == Some("workspace") {
+                let whole = json && !matches!(value.kind, ExprKind::Variable(_));
+                found.push((index, if whole { value.span } else { reference.span }));
+            }
+        }
+    }
+    for (index, span) in found {
+        report.add(
+            index,
+            span,
+            "`terraform.workspace` is always `default` with a `remote` backend in Terraform 1.0",
+        );
+    }
+}
