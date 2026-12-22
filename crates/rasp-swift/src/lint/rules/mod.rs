@@ -11,6 +11,7 @@ mod trailing_comma;
 mod trailing_newline;
 mod trailing_semicolon;
 mod trailing_whitespace;
+mod vertical_parameter_alignment;
 mod vertical_whitespace;
 
 use super::file::File;
@@ -77,5 +78,6 @@ pub static RULES: &[Rule] = &[
     trailing_newline::RULE,
     trailing_semicolon::RULE,
     trailing_whitespace::RULE,
+    vertical_parameter_alignment::RULE,
     vertical_whitespace::RULE,
 ];
