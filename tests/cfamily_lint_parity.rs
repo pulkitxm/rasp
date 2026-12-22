@@ -380,6 +380,65 @@ fn lint_json(root: &Path, tidy: &Path, cached: bool) -> serde_json::Value {
 }
 
 #[test]
+fn a_header_finding_shared_by_several_files_is_reported_once_cold_warm_and_uncached() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join(".git")).unwrap();
+    let write = |rel: &str, text: &str| {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let header = "#pragma once\ninline int size(int *p) { return sizeof(p) / sizeof(int *); }\n";
+    write("src/size.hpp", header);
+    write(
+        ".clang-tidy",
+        "Checks: '-*,bugprone-sizeof-expression'\nHeaderFilterRegex: '.*\\.hpp'\n",
+    );
+    let sources: Vec<String> = (0..6).map(|n| format!("src/u{n}.cpp")).collect();
+    for (n, rel) in sources.iter().enumerate() {
+        write(
+            rel,
+            &format!("#include \"size.hpp\"\nint u{n}(int *p) {{ return size(p); }}\n"),
+        );
+    }
+    let official = Command::new(&tidy)
+        .arg("--quiet")
+        .args(&sources)
+        .arg("--")
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    let want: Vec<Key> = parse_tidy(&root, &official.stdout).into_iter().collect();
+    assert_eq!(want.len(), 1, "{want:?}");
+    let findings = |cached: bool| -> Vec<Key> {
+        lint_json(&root, &tidy, cached)["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| {
+                (
+                    d["path"].as_str().unwrap().to_owned(),
+                    d["line"].as_u64().unwrap(),
+                    d["column"].as_u64().unwrap(),
+                    d["rule"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect()
+    };
+    for cached in [true, true, false] {
+        assert_eq!(findings(cached), want, "cached {cached}");
+    }
+    write("src/size.hpp", &header.replace("/ sizeof(int *)", "/ 2"));
+    for cached in [true, false] {
+        assert_eq!(findings(cached), [], "cached {cached}");
+    }
+}
+
+#[test]
 fn a_file_clang_tidy_cannot_process_keeps_the_other_files_findings() {
     let Some(tidy) = official() else {
         return;
@@ -423,5 +482,49 @@ fn a_file_clang_tidy_cannot_process_keeps_the_other_files_findings() {
             "clang-tidy could not lint src/table.inl: unable to handle compilation, expected exactly one compiler job in ''",
             "{value}"
         );
+    }
+}
+
+#[test]
+fn a_nested_clang_tidy_file_that_disables_every_check_silences_only_its_folder() {
+    let Some(tidy) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    _ = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&root)
+        .status()
+        .unwrap();
+    let source = "int size(int *p) {\n  return sizeof(p) / sizeof(int *);\n}\n";
+    for rel in ["src/a.c", "gen/b.c"] {
+        std::fs::create_dir_all(root.join(rel).parent().unwrap()).unwrap();
+        std::fs::write(root.join(rel), source).unwrap();
+    }
+    std::fs::write(root.join("gen/.clang-tidy"), "Checks: '-*'\n").unwrap();
+    for root_config in [None, Some("Checks: '-*,bugprone-*'\n")] {
+        if let Some(config) = root_config {
+            std::fs::write(root.join(".clang-tidy"), config).unwrap();
+        }
+        for cached in [true, true, false] {
+            let value = lint_json(&root, &tidy, cached);
+            let rules: Vec<(&str, &str)> = value["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|d| (d["path"].as_str().unwrap(), d["rule"].as_str().unwrap()))
+                .collect();
+            assert_eq!(
+                rules,
+                [("src/a.c", "clang-tidy/bugprone-sizeof-expression")],
+                "root config {root_config:?}, cached {cached}: {value}"
+            );
+            assert_eq!(
+                value["failed"].as_array().map_or(0, Vec::len),
+                0,
+                "root config {root_config:?}, cached {cached}: {value}"
+            );
+        }
     }
 }
