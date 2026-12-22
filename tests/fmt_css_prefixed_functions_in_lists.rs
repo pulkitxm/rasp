@@ -5,7 +5,7 @@ mod prettier;
 
 use prettier::assert_matches_prettier;
 
-const SOURCE: &str = r#"a {
+const SOURCE: &str = "a {
   b: a, --moz-linear-gradient(45deg, $background-color 25%, transparent 25%, transparent 75%, $background-color 75%, a), c;
   b: -moz-linear-gradient(45deg, $background-color 25%, transparent 25%, transparent 75%, $background-color 75%, a), c;
   @include x(a, -moz-linear-gradient(45deg, $background-color 25%, transparent 25%, transparent 75%, $background-color 75%), c);
@@ -20,7 +20,7 @@ const SOURCE: &str = r#"a {
   b: a, -#{$x}-foo(45deg, $background-color 25%, transparent 25%, transparent 75%, $background-color 75%), c;
   b: a, -$foooooooooooooooooooooooooooooooo-oooooooooooooooooooooooooooooooooooooooooooooooooooooooo, c;
 }
-"#;
+";
 
 #[test]
 fn a_prefixed_function_after_a_comma_is_indented_once_more() {

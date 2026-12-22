@@ -5,7 +5,7 @@ mod prettier;
 
 use prettier::assert_matches_prettier;
 
-const SOURCE: &str = r#"a {
+const SOURCE: &str = "a {
   --#{$b}c: #{transform $offcanvas-transition-duration-of-the-panel ease-in-out-of-the-panel};
   d: #{aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ccccccccccccccc};
   e: #{f(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb) cccccccccccccccccc};
@@ -13,7 +13,7 @@ const SOURCE: &str = r#"a {
   h: #{$i $j};
 }
 $k: #{aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ccccccccccccccc};
-"#;
+";
 
 #[test]
 fn a_list_inside_an_interpolation_is_indented_once() {

@@ -5,7 +5,7 @@ mod prettier;
 
 use prettier::assert_matches_prettier;
 
-const CONDITIONS: &str = r#"@if $a == one {
+const CONDITIONS: &str = "@if $a == one {
   .b {
     c: d;
   }
@@ -31,7 +31,7 @@ const CONDITIONS: &str = r#"@if $a == one {
   @if $a { c: d }
   @else if $b { c: e }
 }
-"#;
+";
 
 #[test]
 fn an_else_in_plain_css_follows_the_closing_brace() {

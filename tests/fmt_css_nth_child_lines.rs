@@ -5,7 +5,7 @@ mod prettier;
 
 use prettier::assert_matches_prettier;
 
-const SELECTORS: &str = r#".a:nth-child(
+const SELECTORS: &str = ".a:nth-child(
     n
       + 2
       of
@@ -25,7 +25,7 @@ const SELECTORS: &str = r#".a:nth-child(
 .a:nth-child(2n  -  1) {
   c: d;
 }
-"#;
+";
 
 #[test]
 fn a_position_over_several_lines_goes_on_one_line() {

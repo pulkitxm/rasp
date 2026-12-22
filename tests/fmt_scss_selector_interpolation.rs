@@ -5,7 +5,7 @@ mod prettier;
 
 use prettier::assert_matches_prettier;
 
-const SELECTORS: &str = r##".#{$media-prefix}#{$pseudoclass}#{$separator}#{ns("utility")}#{$selector}:#{$pseudoclass} {
+const SELECTORS: &str = r#".#{$media-prefix}#{$pseudoclass}#{$separator}#{ns("utility")}#{$selector}:#{$pseudoclass} {
   a: b;
 }
 
@@ -20,7 +20,7 @@ const SELECTORS: &str = r##".#{$media-prefix}#{$pseudoclass}#{$separator}#{ns("u
     a: b;
   }
 }
-"##;
+"#;
 
 #[test]
 fn a_call_in_a_selector_stays_on_one_line() {

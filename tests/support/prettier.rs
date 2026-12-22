@@ -47,7 +47,7 @@ fn format_stdin(program: &Path, prefix: &[&str], name: &str, text: &str) -> Outp
         .unwrap_or_else(|error| panic!("{error}"))
 }
 
-pub fn assert_matches_prettier(name: &str, text: &str) {
+pub(crate) fn assert_matches_prettier(name: &str, text: &str) {
     let prettier = prettier();
     let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
     let expected = format_stdin(&prettier, &[], name, text);

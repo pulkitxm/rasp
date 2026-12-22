@@ -5,7 +5,7 @@ mod prettier;
 
 use prettier::assert_matches_prettier;
 
-const SOURCE: &str = r#"a {
+const SOURCE: &str = "a {
   b: url($aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa + $bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb + $ccccccccccccc);
   b: url($aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa+$bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb+'ccccccccccccccc');
   b: url('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' + foo($bbbbbbbbbbbbbbbbbbbbbbbbbbb, $bbbbbbbbbbbbbbbbbbbbbb) + 'c');
@@ -15,7 +15,7 @@ const SOURCE: &str = r#"a {
   $c: (a: url('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' + $dddddddddddddddddddddddddddddddddddddddddddd + '?aaaaaaaaaaaa'), b: c);
 }
 @import url($aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa + $bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb + $ccccccccccccc);
-"#;
+";
 
 #[test]
 fn an_expression_inside_url_stays_on_one_line() {
