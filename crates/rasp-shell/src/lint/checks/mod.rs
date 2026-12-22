@@ -12,6 +12,7 @@ mod known;
 mod loops;
 mod masked;
 mod nested;
+mod optional;
 mod order;
 mod output;
 mod pipes;
@@ -47,6 +48,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     posix::run(lint);
     expand::run(lint);
     tests::run(lint);
+    optional::run(lint);
 }
 
 pub(super) fn shebang(header: &mut Header, line: &str, span: (usize, usize), named: bool) {

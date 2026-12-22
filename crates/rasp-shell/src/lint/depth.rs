@@ -3,7 +3,7 @@ use super::checks::operand_depths;
 use super::directive::Directives;
 use super::tree::{Id, Tree};
 use super::words::literal;
-use crate::ast::{ArithmExpr, CallExpr, Command, Stmt, Word, WordPart};
+use crate::ast::{ArithmExpr, CallExpr, Command, Stmt, TestExpr, Word, WordPart};
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -43,6 +43,12 @@ impl Depths {
             builder.levels.push(level);
             if let Node::Word(word) = tree.node(id) {
                 builder.braces(id, word);
+            }
+            if let Node::Test(TestExpr::Binary(test)) = tree.node(id)
+                && test.op == Token::TsReMatch
+                && let TestExpr::Word(word) = &test.y
+            {
+                builder.groups(tree.after(id + 1) + 2, word);
             }
         }
         Self(builder.levels)
@@ -91,6 +97,7 @@ impl Builder<'_, '_> {
             Node::Assign(_) if matches!(around, Node::Command(Command::Decl(cmd)) if cmd.variant.value == "nameref") => {
                 0
             }
+            Node::Part(_) if matches!(around, Node::Part(WordPart::Glob(_))) => 2,
             Node::Command(_)
             | Node::Redirect(_)
             | Node::Heredoc(_)
@@ -162,6 +169,27 @@ impl Builder<'_, '_> {
             _ => 2,
         };
         Level { depth, flat: false }
+    }
+
+    fn groups(&mut self, from: Id, word: &Word) {
+        let mut open = 0_usize;
+        let mut id = from;
+        for part in &word.parts {
+            if let WordPart::Lit(lit) = part {
+                let mut escaped = false;
+                for c in lit.value.chars() {
+                    match c {
+                        '(' if !escaped => open += 1,
+                        ')' if !escaped => open = open.saturating_sub(1),
+                        _ => {}
+                    }
+                    escaped = c == '\\' && !escaped;
+                }
+            } else if let Some(extra) = self.extra.get_mut(id) {
+                *extra += open;
+            }
+            id = self.tree.after(id);
+        }
     }
 
     fn braces(&mut self, id: Id, word: &Word) {

@@ -298,7 +298,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     let pipefail = super::status::has_option(tree, "pipefail");
     let lastpipe = super::status::has_option(tree, "lastpipe");
     let survives = super::status::has_option(tree, "execfail");
-    let enabled = super::wording::file(lint);
+    let enabled = super::wording::Enabled::of(lint);
     for id in 0..tree.len() {
         match tree.node(id) {
             Node::Part(WordPart::Cmd(subst))
@@ -349,7 +349,6 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                 super::shared::check(lint, id);
                 super::unread::redirected(lint, id);
                 super::order::replaced(lint, id, survives);
-                super::wording::negated(lint, id, &enabled);
                 super::wording::background(lint, id);
                 if let Node::Stmt(stmt) = tree.node(id) {
                     super::streams::repeated(lint, stmt);

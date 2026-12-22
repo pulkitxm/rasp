@@ -344,7 +344,7 @@ impl<'a> Tree<'a> {
         )
     }
 
-    fn after_blanks(&self, stop: usize) -> usize {
+    pub(super) fn after_blanks(&self, stop: usize) -> usize {
         let rest = self.src.get(stop..).unwrap_or_default();
         let mut tail = rest;
         loop {
