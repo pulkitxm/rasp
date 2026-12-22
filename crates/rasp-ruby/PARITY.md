@@ -3,34 +3,38 @@
 The reference is RuboCop 1.93.0 with rubocop-ast 1.54.0 and parser 3.3.14.0, as pinned in
 `.github/actions/parity-tools/action.yml`.
 
-Last update: 2026-12-22, 08:35 UTC.
+Last update: 2026-12-22, 09:20 UTC.
 
 ## State
 
-| Part                                  | Files compared | Identical | Different |
-| ------------------------------------- | -------------- | --------- | --------- |
-| `--fix-layout` output, whole projects | 11526          | 11523     | 3         |
-| Layout offenses, whole projects       | 11526          | 11526     | 0         |
-| A second run on the result            | 11526          | 11526     | 0         |
-| Redundant directives, see below       | 885            | 868       | 17        |
-| Offenses of the ported cops           | 11526          | 11526     | 0         |
+| Part                                      | Files compared | Identical | Different |
+| ----------------------------------------- | -------------- | --------- | --------- |
+| `--fix-layout` output, whole projects     | 11526          | 11523     | 3         |
+| Layout offenses, whole projects           | 11526          | 11526     | 0         |
+| A second run on the result                | 11526          | 11526     | 0         |
+| Offenses of the ported cops               | 11526          | 11526     | 0         |
+| `--autocorrect` output of the ported cops | 10905          | 10905     | 0         |
+| Redundant directives, see below           | 885            | 868       | 17        |
 
-All 100 Layout cops, all Lint cops except `Lint/Syntax`, and 139 Style cops are ported. The rest of
-Style, and Naming, Metrics, Security, Gemspec, Bundler and Migration are in work. Nothing is wired into
-rasp's commands.
+579 cops are ported: all of Layout, Metrics, Naming, Security, Bundler, Gemspec and Migration, all of
+Lint except `Lint/Syntax`, and Style except the last 32 cops. Nothing is wired into rasp's commands.
 
-The row for the ported cops was measured with 370 cops, before the last 26 Style cops were added, with
-the configuration, options and versions that the projects really use: 144926 offenses with the same
-cop, line and column. RuboCop reports 51978 more offenses there from cops that were not ported then, and
-they are not counted. The corrections of these cops are not compared on whole projects yet.
+The rows for the ported cops were measured with these 579 cops and with the configuration, options and
+versions that the projects really use: 196776 offenses with the same cop, line and column. The only
+offenses of RuboCop there that rasp-ruby does not report come from the cops that are not ported (57
+offenses of 6 cops) and from the project's own plugins.
+
+The row for `--autocorrect` covers the projects whose reference run is finished. 30 of its files are
+not compared, because a cop that is not ported corrects them.
 
 RuboCop changes 1227 of the 11526 files and corrects 129352 of 133597 offenses. The offenses are
 compared by cop, line, column and whether they were corrected.
 
 Other checks:
 
-- Each Layout cop alone, with 8 sets of options, on the snippets of RuboCop's own test suite and on
-  real files: 121993 results, all identical.
+- Each cop alone, with 8 sets of options, on the snippets of RuboCop's own test suite and on real
+  files: 121993 results for Layout and 133735 for 270 other cops, all identical but 6, which are
+  corrected since then.
 - The resolved configuration of all 306 projects in the test data that have a `.rubocop.yml`: all
   identical, 103597 cop configurations. This covers `inherit_from`, `inherit_gem`, `inherit_mode`
   and nested directories.
@@ -111,6 +115,7 @@ too, 6 of them are templates.
 - The project index (`AllCops/UseProjectIndex`, off by default).
 - ERB in a `.rubocop.yml`, and a remote configuration that is not in the cache.
 - The options file `.rubocop`.
+- Code that is nested more than 1000 levels deep is left as it is, with a message.
 
 ## Speed and size
 
@@ -126,7 +131,7 @@ that the meaning of the code is the same. The size it adds to the binary is not 
 
 ## Next
 
-1. The other Style cops, and Naming, Metrics, Security, Gemspec, Bundler and Migration.
-2. The corrections of all cops on whole projects.
-3. The last differences of the parser on random input, and `Lint/Syntax`.
-4. Wiring it into rasp.
+1. The last 32 Style cops, and `Lint/Syntax`.
+2. The corrections of all cops on the last projects, and a second run on the result.
+3. The last differences of the parser on random input.
+4. Wiring it into rasp, which is prepared.
