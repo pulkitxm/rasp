@@ -24,6 +24,7 @@ pub struct File<'s> {
     lines: Vec<usize>,
     plain: Vec<bool>,
     types: Cell<'s>,
+    pub tab_width: usize,
 }
 
 impl<'s> File<'s> {
@@ -62,6 +63,7 @@ impl<'s> File<'s> {
             lines,
             plain,
             types: Cell::default(),
+            tab_width: TAB_WIDTH,
         })
     }
 
@@ -127,7 +129,7 @@ impl<'s> File<'s> {
         let mut column = 0;
         for c in self.source[start..at as usize].chars() {
             column = if c == '\t' {
-                (column / TAB_WIDTH + 1) * TAB_WIDTH
+                (column / self.tab_width + 1) * self.tab_width
             } else {
                 column + c.len_utf16()
             };
@@ -150,7 +152,7 @@ impl<'s> File<'s> {
             let width = c.len_utf16().min(left);
             left -= width;
             column = if c == '\t' {
-                (column / TAB_WIDTH + 1) * TAB_WIDTH
+                (column / self.tab_width + 1) * self.tab_width
             } else {
                 column + width
             };
