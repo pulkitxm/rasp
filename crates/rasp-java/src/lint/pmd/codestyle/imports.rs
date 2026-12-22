@@ -132,7 +132,7 @@ pub fn unnecessary(file: &File<'_>, found: &mut Vec<Violation>) {
     }
 }
 
-fn dotted(file: &File<'_>, name: Id) -> String {
+pub fn dotted(file: &File<'_>, name: Id) -> String {
     let (start, end) = tree::span(file, name);
     let tokens = file.tokens(start, end).iter();
     tokens.map(|token| file.token_text(*token)).collect()
@@ -389,7 +389,17 @@ fn brings(file: &File<'_>, import: &Import, symbol: &Symbol) -> bool {
         .is_none_or(|class| types.is_below(class, owner))
 }
 
-fn is_in_module(file: &File<'_>, id: Id) -> bool {
+pub fn is_in_module(file: &File<'_>, id: Id) -> bool {
+    let root = file.data(file.root);
+    if !matches!(
+        root,
+        Data::CompilationUnit {
+            module: Some(_),
+            ..
+        }
+    ) {
+        return false;
+    }
     let mut child = id;
     for above in file.ancestors(id) {
         match file.data(above) {

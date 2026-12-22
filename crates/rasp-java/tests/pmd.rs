@@ -3,7 +3,7 @@ use std::path::Path;
 
 use rasp_java::lint::pmd;
 
-const DONE: [&str; 92] = [
+const DONE: [&str; 93] = [
     "AbstractClassWithoutAnyMethod",
     "AssignmentInOperand",
     "AvoidBranchingStatementAsLastInLoop",
@@ -80,6 +80,7 @@ const DONE: [&str; 92] = [
     "UnconditionalIfStatement",
     "UnnecessaryAnnotationValueElement",
     "UnnecessaryConstructor",
+    "UnnecessaryFullyQualifiedName",
     "UnnecessaryImport",
     "UnnecessaryModifier",
     "UnnecessaryReturn",
