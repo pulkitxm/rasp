@@ -1,3 +1,4 @@
+use super::super::context::continued;
 use super::super::tree::Id;
 use super::super::words::{assign_name, literal, param_name, sole_part};
 use super::commands::{Cmd, leading};
@@ -60,6 +61,9 @@ fn substitution(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {
     let [WordPart::Cmd(subst)] = word.parts.as_slice() else {
         return;
     };
+    if continued(lint.tree, word) {
+        return;
+    }
     match subst.form {
         SubstForm::Parens => lint.at(
             2091,

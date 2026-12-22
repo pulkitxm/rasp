@@ -13223,3 +13223,179 @@ mv -f -- a
 2032 25:1-25:12 info
 2033 26:12-26:14 warning
 2224 28:1-28:6 error
+=== continued 106|case.sh|all
+#!/bin/bash
+$x\
+ b
+---
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+=== continued 107|case.sh|all
+#!/bin/bash
+${x}\
+  b
+---
+2154 2:1-2:5 warning
+2086 2:1-2:5 info
+=== continued 108|case.sh|all
+#!/bin/bash
+$x \
+ b
+---
+2154 2:1-2:3 warning
+=== continued 109|case.sh|all
+#!/bin/bash
+$(a)\
+ b
+---
+2046 2:1-2:5 warning
+=== continued 110|case.sh|all
+#!/bin/bash
+`a`\
+ b
+---
+2046 2:1-2:4 warning
+2006 2:1-2:4 style
+=== continued 111|case.sh|all
+#!/bin/bash
+$1\
+ b
+---
+2086 2:1-2:3 info
+=== continued 112|case.sh|all
+#!/bin/bash
+"$x"\
+ b
+---
+2154 2:2-2:4 warning
+=== continued 113|case.sh|all
+#!/bin/bash
+x=1 $y\
+ b
+---
+2154 2:5-2:7 warning
+2086 2:5-2:7 info
+=== continued 114|case.sh|all
+#!/bin/bash
+command $y\
+ b
+---
+2154 2:9-2:11 warning
+2086 2:9-2:11 info
+=== continued 115|case.sh|all
+#!/bin/bash
+if $y\
+ b; then c; fi
+---
+2154 2:4-2:6 warning
+2086 2:4-2:6 info
+=== continued 116|case.sh|all
+#!/bin/bash
+$x\
+\
+ b
+---
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+=== continued 117|case.sh|all
+#!/bin/bash
+$y\
+; b
+---
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+=== continued 118|case.sh|all
+#!/bin/bash
+b | $y\
+ c
+---
+2154 2:5-2:7 warning
+2086 2:5-2:7 info
+=== continued 119|case.sh|all
+#!/bin/bash
+$*\
+ b
+---
+2086 2:1-2:3 info
+=== continued 120|case.sh|all
+#!/bin/bash
+a &&\
+$x b
+---
+2154 3:1-3:3 warning
+=== continued 121|case.sh|all
+#!/bin/bash
+a && \
+$x b
+---
+2154 3:1-3:3 warning
+=== continued 122|case.sh|all
+#!/bin/bash
+\
+$x b
+---
+2154 3:1-3:3 warning
+=== continued 123|case.sh|all
+#!/bin/bash
+a |\
+$x b
+---
+2154 3:1-3:3 warning
+=== continued 124|case.sh|all
+#!/bin/bash
+x=1\
+ b
+---
+=== continued 125|case.sh|all
+#!/bin/bash
+$x\
+---
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+=== continued 126|case.sh|all
+#!/bin/bash
+eval\
+ $x
+---
+2154 3:2-3:4 warning
+2086 3:2-3:4 info
+=== continued 127|case.sh|all
+#!/bin/bash
+$x[0]\
+ b
+---
+1087 2:1-2:1 error
+2154 2:1-2:3 warning
+2211 2:1-3:1 warning
+2086 2:1-2:3 info
+=== continued 128|case.sh|all
+#!/bin/bash
+[\
+ $x ]
+---
+2086 3:2-3:4 info
+=== continued 129|case.sh|all
+#!/bin/bash
+$x\
+ && b
+---
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+=== continued 130|case.sh|all
+#!/bin/bash
+\
+\
+$x
+---
+2154 4:1-4:3 warning
+=== continued 131|case.sh|all
+#!/bin/bash
+$(a)\
+---
+2046 2:1-2:5 warning
+=== continued 132|case.sh|all
+#!/bin/bash
+`a`\
+---
+2046 2:1-2:4 warning
+2006 2:1-2:4 style

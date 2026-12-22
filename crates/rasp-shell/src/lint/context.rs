@@ -2,7 +2,7 @@ use super::flow::bare;
 use super::shell::Shell;
 use super::tree::{Id, Tree};
 use super::words::{assign_name, before_comment, is_name, literal, loose_sum, plain_command};
-use crate::ast::{CallExpr, Command, WordPart};
+use crate::ast::{CallExpr, Command, Word, WordPart};
 use crate::walk::Node;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +98,11 @@ pub(super) fn split_element(tree: &Tree<'_>, shell: Shell, id: Id) -> bool {
             })
 }
 
+pub(super) fn continued(tree: &Tree<'_>, word: &Word) -> bool {
+    let rest = tree.src.get(word.end().offset() as usize..);
+    rest.is_some_and(|rest| rest.starts_with("\\\n"))
+}
+
 fn declares(tree: &Tree<'_>, inner: Id, call: &CallExpr) -> bool {
     let mut names = call.args.iter().map(bare);
     let first = names.next().flatten();
@@ -133,7 +138,7 @@ fn argument(tree: &Tree<'_>, call_id: Id, inner: Id, call: &CallExpr) -> Context
     }
     let first = call.args.get(at);
     let leads = tree.words(call_id).take(at + 1).any(|(id, _)| id == inner);
-    if leads && first.is_some_and(|word| word.parts.len() == 1) {
+    if leads && first.is_some_and(|word| word.parts.len() == 1 && !continued(tree, word)) {
         Context::CommandName
     } else {
         Context::Argument
