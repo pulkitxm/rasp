@@ -58,53 +58,24 @@ which renders one item, Prettier prints the following on its second run, which r
 
 rasp prints the source as it is.
 
-## HTML: Django and Jinja tags stay as written
+## `.inc`, `.scd`, `.yy` and `.ice` files are left alone
 
-Prettier 3.10.3 reads `{% if %}`, `{{ value }}` and `{# note #}` in an HTML file as text, attributes or script code. It breaks tags over several lines, which Django does not accept, joins the spaces inside them, splits one tag into several attributes and changes the quotes around them. rasp writes every tag back exactly as it was and lays out the page around it.
+Prettier 3.10.3 picks a parser from the file extension and reads `.inc` as HTML, `.scd` as Markdown, and `.yy` and `.ice` as JSON. In most projects these extensions belong to other languages: `.inc` is a C, assembly, BitBake or PHP include, `.scd` a scdoc manual page, `.yy` a Bison grammar and `.ice` a Slice interface.
 
-With the source:
+Prettier turns this C include:
 
-```html
-<option value="{{ choice.value }}" {% if choice.value == field.data %}selected{% endif %}>{{ choice.label|default('a  b') }}</option>
-<script>
-const data = JSON.parse('{{ data|tojson }}');
-</script>
+```text
+// Opcodes.
+#ifndef OP
+#define OP(name)
+#endif
+OP(ADD)
 ```
 
-Prettier prints the following, where the `if` tag is gone, the default has one space less and the script ends its string at the first quote of the JSON text:
+into this, where the first comment has swallowed `#ifndef OP`:
 
-```html
-<option
-  value="{{ choice.value }}"
-  {%
-  if
-  choice.value=""
-  ="field.data"
-  %}selected{%
-  endif
-  %}
->
-  {{ choice.label|default('a b') }}
-</option>
-<script>
-  const data = JSON.parse("{{ data|tojson }}");
-</script>
+```text
+// Opcodes. #ifndef OP #define OP(name) #endif OP(ADD)
 ```
 
-rasp prints:
-
-```html
-<option
-  value="{{ choice.value }}"
-  {% if choice.value == field.data %}selected{% endif %}
->
-  {{ choice.label|default('a  b') }}
-</option>
-<script>
-  const data = JSON.parse('{{ data|tojson }}');
-</script>
-```
-
-A `style` attribute that contains a tag stays as written, and so does a page whose tags cannot be kept, such as one with an unquoted attribute value that contains a tag.
-
-An HTML code block in a Markdown file stays as written when formatting it would change a tag.
+rasp formats none of these files.
