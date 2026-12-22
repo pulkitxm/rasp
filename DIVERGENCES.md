@@ -2,6 +2,28 @@
 
 Places where `rasp fmt` deliberately prints something other than the formatter it otherwise matches, because matching it would change what the code does or renders.
 
+## YAML: template values in double braces stay together
+
+Go templates, Jinja and Helm write a value as `{{ name }}`. Without quotes, YAML reads that as a mapping inside a mapping, and Prettier 3.10.3 prints a space between the braces. The file is no template any more then. rasp prints a value that is wrapped in `{{` and `}}` as written.
+
+With the source:
+
+```text
+replicas:   {{ .Values.replicas }}
+```
+
+Prettier prints:
+
+```text
+replicas: { { .Values.replicas } }
+```
+
+rasp prints:
+
+```text
+replicas: {{ .Values.replicas }}
+```
+
 ## Swift: the line after a shebang stays on its own line
 
 swift-format 6.4.4 moves a comment that follows a `#!` line onto the `#!` line, and another one on every further run. The script then no longer starts, because the comment becomes part of the interpreter's name or arguments. It also misses a `// swift-format-ignore-file` there. rasp formats the code below the shebang on its own and puts the shebang back as written, with one blank line after it where the source had any.
@@ -147,26 +169,6 @@ A `style` attribute that contains a tag stays as written, and so does a page who
 
 An HTML code block in a Markdown file stays as written when formatting it would change a tag.
 
-## Markdown: a code span line that would open a block stays indented
-
-Prettier 3.10.3 prints the later lines of a code span without the indentation of the list or quote around it, so each run moves such a line further to the left. Once it is far enough left, a line that starts like a list item, a heading or another block is no longer part of the code span. rasp keeps the indentation of those lines and moves the others where repeated runs of Prettier put them.
-
-With the source:
-
-```text
-- a `b(
-      - c)` d
-```
-
-which renders one item, Prettier prints the following on its second run, which renders a list inside the item:
-
-```text
-- a `b(
-  - c)` d
-```
-
-rasp prints the source as it is.
-
 ## SCSS: a number in a string inside `#{}` keeps its digits
 
 When a string holds an interpolation that repeats the string's own quotes, Prettier 3.10.3 takes the inner string for bare code and rewrites a number in it. In Sass the inner text is a string, so its value changes.
@@ -188,6 +190,55 @@ a {
 ```
 
 rasp prints the source.
+
+## Markdown: a code span line that would open a block stays indented
+
+Prettier 3.10.3 prints the later lines of a code span without the indentation of the list or quote around it, so each run moves such a line further to the left. Once it is far enough left, a line that starts like a list item, a heading or another block is no longer part of the code span. rasp keeps the indentation of those lines and moves the others where repeated runs of Prettier put them.
+
+With the source:
+
+```text
+- a `b(
+      - c)` d
+```
+
+which renders one item, Prettier prints the following on its second run, which renders a list inside the item:
+
+```text
+- a `b(
+  - c)` d
+```
+
+rasp prints the source as it is.
+
+## Markdown: a tag line directly below a list item or a quote continues its text
+
+Prettier 3.10.3 reads a line that holds only a tag as an HTML block when it follows the text of a list item or a quote. CommonMark does not let such a line end a paragraph, so on GitHub, with Hugo and with markdown-it it is part of the text. Lines after it can leave the item, and Markdown below it is printed as raw HTML. rasp reads the line as text.
+
+With the source:
+
+```text
+- a
+<br>
+b
+```
+
+Prettier prints the following, which moves `b` out of the list:
+
+```text
+- a
+<br>
+
+b
+```
+
+rasp prints:
+
+```text
+- a
+  <br>
+  b
+```
 
 ## `.inc`, `.scd`, `.yy` and `.ice` files are left alone
 
