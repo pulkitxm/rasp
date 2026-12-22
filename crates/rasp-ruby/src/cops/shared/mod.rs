@@ -1,5 +1,6 @@
 pub mod allowed_methods;
 pub mod allowed_pattern;
+pub mod allowed_receivers;
 pub mod annotation_comment;
 pub mod comments_help;
 pub mod documentation_comment;
@@ -18,6 +19,8 @@ pub mod for_to_each;
 pub mod format_string;
 pub mod frozen_string_literal;
 pub mod hash_alignment_styles;
+pub mod hash_shorthand_syntax;
+pub mod hash_transform_method;
 pub mod heredoc;
 pub mod line_breakable;
 pub mod line_length;
