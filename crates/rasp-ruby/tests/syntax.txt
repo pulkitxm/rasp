@@ -5841,3 +5841,3760 @@ tLABEL_END 5-7
 tINTEGER 8-9
 tRCURLY 9-10
 COMMENTS
+@@ \x0dalias a b
+== 20 22 24 25 26 27 30 31 32 33 34 40
+alias 1-10 keyword:1-6 [@ @]
+ sym 7-8  [:a]
+ sym 9-10  [:b]
+TOKENS
+kALIAS 1-6
+tIDENTIFIER 7-8
+tIDENTIFIER 9-10
+COMMENTS
+@@ class C\x0d  x y\nend
+== 20 22
+invalid
+== 24 25 26 27 30 31 32 33 34 40
+class 0-17 keyword:0-5,end:14-17,name:6-7 [@ nil @]
+ const 6-7 name:6-7 [nil :C]
+ send 10-13 selector:10-11 [nil :x @]
+  send 12-13 selector:12-13 [nil :y]
+TOKENS
+kCLASS 0-5
+tCONSTANT 6-7
+tIDENTIFIER 10-11
+tIDENTIFIER 12-13
+tNL 13-14
+kEND 14-17
+COMMENTS
+@@ x\x0d .y
+== 20 22 24 25 26 27 30 31 32 33 34 40
+send 0-5 selector:4-5,dot:3-4 [@ :y]
+ send 0-1 selector:0-1 [nil :x]
+TOKENS
+tIDENTIFIER 0-1
+tDOT 3-4
+tIDENTIFIER 4-5
+COMMENTS
+@@ foo\x0d\x0d\n  .bar
+== 20 22 24 25 26 27 30 31 32 33 34 40
+send 0-11 selector:8-11,dot:7-8 [@ :bar]
+ send 0-3 selector:0-3 [nil :foo]
+TOKENS
+tIDENTIFIER 0-3
+tDOT 7-8
+tIDENTIFIER 8-11
+COMMENTS
+@@ x \x0d-1
+== 20 22 24 25 26 27 30 31 32 33 34 40
+send 0-5 selector:0-1 [nil :x @]
+ int 3-5 operator:3-4 [i-1]
+TOKENS
+tIDENTIFIER 0-1
+tUNARY_NUM 3-4
+tINTEGER 4-5
+COMMENTS
+@@ def m\x0dend
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ x ? y = a: b
+== 20 22 24 25 26 27 30 31 32
+invalid
+== 33 34 40
+if 0-12 question:2-3,colon:9-10 [@ @ @]
+ send 0-1 selector:0-1 [nil :x]
+ lvasgn 4-9 operator:6-7,name:4-5 [:y @]
+  send 8-9 selector:8-9 [nil :a]
+ send 11-12 selector:11-12 [nil :b]
+TOKENS
+tIDENTIFIER 0-1
+tEH 2-3
+tIDENTIFIER 4-5
+tEQL 6-7
+tIDENTIFIER 8-9
+tCOLON 9-10
+tIDENTIFIER 11-12
+COMMENTS
+@@ x ? y = "a": b
+== 20 33 34 40
+if 0-14 question:2-3,colon:11-12 [@ @ @]
+ send 0-1 selector:0-1 [nil :x]
+ lvasgn 4-11 operator:6-7,name:4-5 [:y @]
+  str 8-11 begin:8-9,end:10-11 ["a]
+ send 13-14 selector:13-14 [nil :b]
+TOKENS
+tIDENTIFIER 0-1
+tEH 2-3
+tIDENTIFIER 4-5
+tEQL 6-7
+tSTRING 8-11
+tCOLON 11-12
+tIDENTIFIER 13-14
+COMMENTS
+== 22 24 25 26 27 30 31 32
+invalid
+@@ x ? !a?: b
+== 20 22 24 25 26 27 30 31 32
+invalid
+== 33 34 40
+if 0-10 question:2-3,colon:7-8 [@ @ @]
+ send 0-1 selector:0-1 [nil :x]
+ send 4-7 selector:4-5 [@ :!]
+  send 5-7 selector:5-7 [nil :a?]
+ send 9-10 selector:9-10 [nil :b]
+TOKENS
+tIDENTIFIER 0-1
+tEH 2-3
+tBANG 4-5
+tFID 5-7
+tCOLON 7-8
+tIDENTIFIER 9-10
+COMMENTS
+@@ x ? "#{a}": b
+== 20 22 24 25 26 27 30 31 32 33 34 40
+if 0-13 question:2-3,colon:10-11 [@ @ @]
+ send 0-1 selector:0-1 [nil :x]
+ dstr 4-10 begin:4-5,end:9-10 [@]
+  begin 5-9 begin:5-7,end:8-9 [@]
+   send 7-8 selector:7-8 [nil :a]
+ send 12-13 selector:12-13 [nil :b]
+TOKENS
+tIDENTIFIER 0-1
+tEH 2-3
+tSTRING_BEG 4-5
+tSTRING_DBEG 5-7
+tIDENTIFIER 7-8
+tSTRING_DEND 8-9
+tSTRING_END 9-10
+tCOLON 10-11
+tIDENTIFIER 12-13
+COMMENTS
+@@ x ? y = "#{a}": b
+== 20 33 34 40
+if 0-17 question:2-3,colon:14-15 [@ @ @]
+ send 0-1 selector:0-1 [nil :x]
+ lvasgn 4-14 operator:6-7,name:4-5 [:y @]
+  dstr 8-14 begin:8-9,end:13-14 [@]
+   begin 9-13 begin:9-11,end:12-13 [@]
+    send 11-12 selector:11-12 [nil :a]
+ send 16-17 selector:16-17 [nil :b]
+TOKENS
+tIDENTIFIER 0-1
+tEH 2-3
+tIDENTIFIER 4-5
+tEQL 6-7
+tSTRING_BEG 8-9
+tSTRING_DBEG 9-11
+tIDENTIFIER 11-12
+tSTRING_DEND 12-13
+tSTRING_END 13-14
+tCOLON 14-15
+tIDENTIFIER 16-17
+COMMENTS
+== 22 24 25 26 27 30 31 32
+invalid
+@@ x ? a ? b: c: d
+== 20 22 24 25 26 27 30 31 32
+invalid
+== 33 34 40
+if 0-15 question:2-3,colon:12-13 [@ @ @]
+ send 0-1 selector:0-1 [nil :x]
+ if 4-12 question:6-7,colon:9-10 [@ @ @]
+  send 4-5 selector:4-5 [nil :a]
+  send 8-9 selector:8-9 [nil :b]
+  send 11-12 selector:11-12 [nil :c]
+ send 14-15 selector:14-15 [nil :d]
+TOKENS
+tIDENTIFIER 0-1
+tEH 2-3
+tIDENTIFIER 4-5
+tEH 6-7
+tIDENTIFIER 8-9
+tCOLON 9-10
+tIDENTIFIER 11-12
+tCOLON 12-13
+tIDENTIFIER 14-15
+COMMENTS
+@@ x ? y = a::B : c
+== 20 22 24 25 26 27 30 31 32 33 34 40
+if 0-16 question:2-3,colon:13-14 [@ @ @]
+ send 0-1 selector:0-1 [nil :x]
+ lvasgn 4-12 operator:6-7,name:4-5 [:y @]
+  const 8-12 name:11-12,double_colon:9-11 [@ :B]
+   send 8-9 selector:8-9 [nil :a]
+ send 15-16 selector:15-16 [nil :c]
+TOKENS
+tIDENTIFIER 0-1
+tEH 2-3
+tIDENTIFIER 4-5
+tEQL 6-7
+tIDENTIFIER 8-9
+tCOLON2 9-11
+tCONSTANT 11-12
+tCOLON 13-14
+tIDENTIFIER 15-16
+COMMENTS
+@@ x ? z = @a: b
+== 20 22 24 25 26 27 30 31 32 33 34 40
+if 0-13 question:2-3,colon:10-11 [@ @ @]
+ send 0-1 selector:0-1 [nil :x]
+ lvasgn 4-10 operator:6-7,name:4-5 [:z @]
+  ivar 8-10 name:8-10 [:@a]
+ send 12-13 selector:12-13 [nil :b]
+TOKENS
+tIDENTIFIER 0-1
+tEH 2-3
+tIDENTIFIER 4-5
+tEQL 6-7
+tIVAR 8-10
+tCOLON 10-11
+tIDENTIFIER 12-13
+COMMENTS
+@@ x\n=begin\ny\n=end
+== 20 22 24 25 26 27 30 31 32
+send 0-1 selector:0-1 [nil :x]
+TOKENS
+tIDENTIFIER 0-1
+tNL 1-2
+tCOMMENT 2-17
+COMMENTS
+2-17
+== 33 34 40
+send 0-1 selector:0-1 [nil :x]
+TOKENS
+tIDENTIFIER 0-1
+tNL 1-2
+tCOMMENT 2-15
+COMMENTS
+2-15
+@@ x\n=begin\ny\n=end z\n
+== 20 22 24 25 26 27 30 31 32 33 34 40
+send 0-1 selector:0-1 [nil :x]
+TOKENS
+tIDENTIFIER 0-1
+tNL 1-2
+tCOMMENT 2-18
+COMMENTS
+2-18
+@@ /(?<>a)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?<1>a)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ a unless b:foo
+== 20 22 24 25 26 27 30 31 32
+invalid
+== 33 34 40
+if 0-14 keyword:2-8 [@ nil @]
+ send 9-14 selector:9-10 [nil :b @]
+  sym 10-14 begin:10-11 [:foo]
+ send 0-1 selector:0-1 [nil :a]
+TOKENS
+tIDENTIFIER 0-1
+kUNLESS_MOD 2-8
+tIDENTIFIER 9-10
+tSYMBOL 10-14
+COMMENTS
+@@ a = b:foo
+== 20 22 24 25 26 27 30 31 32
+invalid
+== 33 34 40
+lvasgn 0-9 operator:2-3,name:0-1 [:a @]
+ send 4-9 selector:4-5 [nil :b @]
+  sym 5-9 begin:5-6 [:foo]
+TOKENS
+tIDENTIFIER 0-1
+tEQL 2-3
+tIDENTIFIER 4-5
+tSYMBOL 5-9
+COMMENTS
+@@ a = b?:foo
+== 20 22 24 25 26 27 30 31 32
+invalid
+== 33 34 40
+lvasgn 0-10 operator:2-3,name:0-1 [:a @]
+ send 4-10 selector:4-6 [nil :b? @]
+  sym 6-10 begin:6-7 [:foo]
+TOKENS
+tIDENTIFIER 0-1
+tEQL 2-3
+tFID 4-6
+tSYMBOL 6-10
+COMMENTS
+@@ a = b :foo
+== 20 22 24 25 26 27 30 31 32 33 34 40
+lvasgn 0-10 operator:2-3,name:0-1 [:a @]
+ send 4-10 selector:4-5 [nil :b @]
+  sym 6-10 begin:6-7 [:foo]
+TOKENS
+tIDENTIFIER 0-1
+tEQL 2-3
+tIDENTIFIER 4-5
+tSYMBOL 6-10
+COMMENTS
+@@ !b:foo
+== 20 22 24 25 26 27 30 31 32
+invalid
+== 33 34 40
+send 0-6 selector:0-1 [@ :!]
+ send 1-6 selector:1-2 [nil :b @]
+  sym 2-6 begin:2-3 [:foo]
+TOKENS
+tBANG 0-1
+tIDENTIFIER 1-2
+tSYMBOL 2-6
+COMMENTS
+@@ a << b:foo
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ return b:foo
+== 20 22 24 25 26 27 30 31 32
+return 0-12 keyword:0-6 [@]
+ hash 7-12  [@]
+  pair 7-12 operator:8-9 [@ @]
+   sym 7-8  [:b]
+   send 9-12 selector:9-12 [nil :foo]
+TOKENS
+kRETURN 0-6
+tLABEL 7-9
+tIDENTIFIER 9-12
+COMMENTS
+== 33 34 40
+return 0-12 keyword:0-6 [@]
+ send 7-12 selector:7-8 [nil :b @]
+  sym 8-12 begin:8-9 [:foo]
+TOKENS
+kRETURN 0-6
+tIDENTIFIER 7-8
+tSYMBOL 8-12
+COMMENTS
+@@ def x = b:foo
+== 20 22 24 25 26 27 30 31 32
+invalid
+== 33 34 40
+def 0-13 keyword:0-3,name:4-5,assignment:6-7 [:x @ @]
+ args -  []
+ send 8-13 selector:8-9 [nil :b @]
+  sym 9-13 begin:9-10 [:foo]
+TOKENS
+kDEF 0-3
+tIDENTIFIER 4-5
+tEQL 6-7
+tIDENTIFIER 8-9
+tSYMBOL 9-13
+COMMENTS
+@@ puts (a; b)
+== 20 22 24 25 26 27 30 31 32
+invalid
+== 33 34 40
+send 0-11 selector:0-4 [nil :puts @]
+ begin 5-11 begin:5-6,end:10-11 [@ @]
+  send 6-7 selector:6-7 [nil :a]
+  send 9-10 selector:9-10 [nil :b]
+TOKENS
+tIDENTIFIER 0-4
+tLPAREN_ARG 5-6
+tIDENTIFIER 6-7
+tSEMI 7-8
+tIDENTIFIER 9-10
+tRPAREN 10-11
+COMMENTS
+@@ puts (a; b).c
+== 20 22 24 25 26 27 30 31 32
+invalid
+== 33 34 40
+send 0-13 selector:0-4 [nil :puts @]
+ send 5-13 selector:12-13,dot:11-12 [@ :c]
+  begin 5-11 begin:5-6,end:10-11 [@ @]
+   send 6-7 selector:6-7 [nil :a]
+   send 9-10 selector:9-10 [nil :b]
+TOKENS
+tIDENTIFIER 0-4
+tLPAREN_ARG 5-6
+tIDENTIFIER 6-7
+tSEMI 7-8
+tIDENTIFIER 9-10
+tRPAREN 10-11
+tDOT 11-12
+tIDENTIFIER 12-13
+COMMENTS
+@@ puts (a\nb), 1
+== 20 22 24 25 26 27 30 31 32
+invalid
+== 33 34 40
+send 0-13 selector:0-4 [nil :puts @ @]
+ begin 5-10 begin:5-6,end:9-10 [@ @]
+  send 6-7 selector:6-7 [nil :a]
+  send 8-9 selector:8-9 [nil :b]
+ int 12-13  [i1]
+TOKENS
+tIDENTIFIER 0-4
+tLPAREN_ARG 5-6
+tIDENTIFIER 6-7
+tNL 7-8
+tIDENTIFIER 8-9
+tRPAREN 9-10
+tCOMMA 10-11
+tINTEGER 12-13
+COMMENTS
+@@ x = puts (a; b)
+== 20 22 24 25 26 27 30 31 32
+invalid
+== 33 34 40
+lvasgn 0-15 operator:2-3,name:0-1 [:x @]
+ send 4-15 selector:4-8 [nil :puts @]
+  begin 9-15 begin:9-10,end:14-15 [@ @]
+   send 10-11 selector:10-11 [nil :a]
+   send 13-14 selector:13-14 [nil :b]
+TOKENS
+tIDENTIFIER 0-1
+tEQL 2-3
+tIDENTIFIER 4-8
+tLPAREN_ARG 9-10
+tIDENTIFIER 10-11
+tSEMI 11-12
+tIDENTIFIER 13-14
+tRPAREN 14-15
+COMMENTS
+@@ %w\na b\n
+== 20 22 24 25 26 27 30 31 32 33 34 40
+array 0-7 begin:0-3,end:6-7 [@ @]
+ str 3-4  ["a]
+ str 5-6  ["b]
+TOKENS
+tQWORDS_BEG 0-3
+tSTRING_CONTENT 3-4
+tSPACE 4-5
+tSTRING_CONTENT 5-6
+tSPACE 6-6
+tSTRING_END 6-7
+COMMENTS
+@@ %w\na b\nc
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ %q\na\n
+== 20 22 24 25 26 27 30 31 32 33 34 40
+str 0-5 begin:0-3,end:4-5 ["a]
+TOKENS
+tSTRING_BEG 0-3
+tSTRING_CONTENT 3-4
+tSTRING_END 4-5
+COMMENTS
+@@ <<A + <<A\na\nA\nb\nA
+== 20 22 24 25 26 27 30 31 32 33 34 40
+send 0-9 selector:4-5 [@ :+ @]
+ str 0-3 heredoc_body:10-12,heredoc_end:12-13 ["a\x0a]
+ str 6-9 heredoc_body:14-16,heredoc_end:16-17 ["b\x0a]
+TOKENS
+tSTRING_BEG 0-3
+tPLUS 4-5
+tSTRING_BEG 6-9
+tNL 9-10
+tSTRING_CONTENT 10-12
+tSTRING_END 12-13
+tSTRING_CONTENT 14-16
+tSTRING_END 16-17
+COMMENTS
+@@ <<A\n#{<<A}\nx\nA\ny\nA
+== 20 22 24 25 26 27 30 31 32
+begin 0-18  [@ @ @]
+ dstr 0-3 heredoc_body:4-13,heredoc_end:13-14 [@ @ @]
+  begin 4-10 begin:4-6,end:9-10 [@]
+   str 6-9 heredoc_body:11-13,heredoc_end:13-14 ["x\x0a]
+  str 10-11  ["\x0a]
+  str 11-13  ["x\x0a]
+ send 15-16 selector:15-16 [nil :y]
+ const 17-18 name:17-18 [nil :A]
+TOKENS
+tSTRING_BEG 0-3
+tNL 3-4
+tSTRING_DBEG 4-6
+tSTRING_BEG 6-9
+tSTRING_DEND 9-10
+tSTRING_CONTENT 10-11
+tSTRING_CONTENT 11-13
+tSTRING_CONTENT 11-13
+tSTRING_END 13-14
+tSTRING_END 13-14
+tIDENTIFIER 15-16
+tNL 16-17
+tCONSTANT 17-18
+COMMENTS
+== 33 34 40
+dstr 0-3 heredoc_body:4-17,heredoc_end:17-18 [@ @ @]
+ begin 4-10 begin:4-6,end:9-10 [@]
+  str 6-9 heredoc_body:11-13,heredoc_end:13-14 ["x\x0a]
+ str 10-11  ["\x0a]
+ str 15-17  ["y\x0a]
+TOKENS
+tSTRING_BEG 0-3
+tNL 3-4
+tSTRING_DBEG 4-6
+tSTRING_BEG 6-9
+tSTRING_DEND 9-10
+tSTRING_CONTENT 10-11
+tSTRING_CONTENT 11-13
+tSTRING_END 13-14
+tSTRING_CONTENT 15-17
+tSTRING_END 17-18
+COMMENTS
+@@ <<A\na\n#{<<A}b\nx\nA\ny\nA
+== 20 22 24 25 26 27 30 31 32
+begin 0-21  [@ @ @]
+ dstr 0-3 heredoc_body:4-16,heredoc_end:16-17 [@ @ @ @]
+  str 4-6  ["a\x0a]
+  begin 6-12 begin:6-8,end:11-12 [@]
+   str 8-11 heredoc_body:14-16,heredoc_end:16-17 ["x\x0a]
+  str 12-14  ["b\x0a]
+  str 14-16  ["x\x0a]
+ send 18-19 selector:18-19 [nil :y]
+ const 20-21 name:20-21 [nil :A]
+TOKENS
+tSTRING_BEG 0-3
+tNL 3-4
+tSTRING_CONTENT 4-6
+tSTRING_DBEG 6-8
+tSTRING_BEG 8-11
+tSTRING_DEND 11-12
+tSTRING_CONTENT 12-14
+tSTRING_CONTENT 14-16
+tSTRING_CONTENT 14-16
+tSTRING_END 16-17
+tSTRING_END 16-17
+tIDENTIFIER 18-19
+tNL 19-20
+tCONSTANT 20-21
+COMMENTS
+== 33 34 40
+dstr 0-3 heredoc_body:4-20,heredoc_end:20-21 [@ @ @ @]
+ str 4-6  ["a\x0a]
+ begin 6-12 begin:6-8,end:11-12 [@]
+  str 8-11 heredoc_body:14-16,heredoc_end:16-17 ["x\x0a]
+ str 12-14  ["b\x0a]
+ str 18-20  ["y\x0a]
+TOKENS
+tSTRING_BEG 0-3
+tNL 3-4
+tSTRING_CONTENT 4-6
+tSTRING_DBEG 6-8
+tSTRING_BEG 8-11
+tSTRING_DEND 11-12
+tSTRING_CONTENT 12-14
+tSTRING_CONTENT 14-16
+tSTRING_END 16-17
+tSTRING_CONTENT 18-20
+tSTRING_END 20-21
+COMMENTS
+@@ =begin\na\n=endArray\nb
+== 20 22 24 25 26 27 30 31 32
+send 19-20 selector:19-20 [nil :b]
+TOKENS
+tCOMMENT 0-19
+tIDENTIFIER 19-20
+COMMENTS
+0-19
+== 33 34 40
+invalid
+@@ =begin\na\n=end Array\nb
+== 20 22 24 25 26 27 30 31 32 33 34 40
+send 20-21 selector:20-21 [nil :b]
+TOKENS
+tCOMMENT 0-20
+tIDENTIFIER 20-21
+COMMENTS
+0-20
+@@ =beginx\na\n=end\nb
+== 20 22 24 25 26 27 30 31 32
+send 15-16 selector:15-16 [nil :b]
+TOKENS
+tCOMMENT 0-15
+tIDENTIFIER 15-16
+COMMENTS
+0-15
+== 33 34 40
+invalid
+@@ (0.&..10)
+== 20 22 24 25 26 27 30 31 32
+begin 0-9 begin:0-1,end:8-9 [@]
+ irange 1-8 operator:4-6 [@ @]
+  send 1-4 selector:3-4,dot:2-3 [@ :&]
+   int 1-2  [i0]
+  int 6-8  [i10]
+TOKENS
+tLPAREN 0-1
+tINTEGER 1-2
+tDOT 2-3
+tAMPER2 3-4
+tDOT2 4-6
+tINTEGER 6-8
+tRPAREN 8-9
+COMMENTS
+== 33 34 40
+invalid
+@@ (0.&.10)
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ 1.&.+ 2
+== 20 22 24 25 26 27 30 31 32
+send 0-7 selector:4-5,dot:3-4 [@ :+ @]
+ send 0-3 selector:2-3,dot:1-2 [@ :&]
+  int 0-1  [i1]
+ int 6-7  [i2]
+TOKENS
+tINTEGER 0-1
+tDOT 1-2
+tAMPER2 2-3
+tDOT 3-4
+tPLUS 4-5
+tINTEGER 6-7
+COMMENTS
+== 33 34 40
+invalid
+@@ File.&.foo
+== 20 22 24 25 26 27 30 31 32
+send 0-10 selector:7-10,dot:6-7 [@ :foo]
+ send 0-6 selector:5-6,dot:4-5 [@ :&]
+  const 0-4 name:0-4 [nil :File]
+TOKENS
+tCONSTANT 0-4
+tDOT 4-5
+tAMPER2 5-6
+tDOT 6-7
+tIDENTIFIER 7-10
+COMMENTS
+== 33 34 40
+invalid
+@@ a.&.b
+== 20 22 24 25 26 27 30 31 32
+send 0-5 selector:4-5,dot:3-4 [@ :b]
+ send 0-3 selector:2-3,dot:1-2 [@ :&]
+  send 0-1 selector:0-1 [nil :a]
+TOKENS
+tIDENTIFIER 0-1
+tDOT 1-2
+tAMPER2 2-3
+tDOT 3-4
+tIDENTIFIER 4-5
+COMMENTS
+== 33 34 40
+invalid
+@@ /\\M-C\\M-)/
+== 20 22 24 25 26 27 30
+regexp 0-10 begin:0-1,end:9-10 [@ @]
+ str 1-9  ["\x5cM-C\x5cM-)]
+ regopt 10-10  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-10
+COMMENTS
+== 31 32
+regexp 0-10 begin:0-1,end:9-10 [@ @]
+ str 1-9  ["\xc3\xa9]
+ regopt 10-10  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-10
+COMMENTS
+== 33 34 40
+regexp 0-10 begin:0-1,end:9-10 [@ @]
+ str 1-9  ["\x5cxC3\x5cxA9]
+ regopt 10-10  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-10
+COMMENTS
+@@ /\\M-a/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\M-)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ return "b": foo
+== 20 33 34 40
+invalid
+== 22 24 25 26 27 30 31 32
+return 0-15 keyword:0-6 [@]
+ hash 7-15  [@]
+  pair 7-15 operator:10-11 [@ @]
+   sym 7-10 begin:7-8,end:9-10 [:b]
+   send 12-15 selector:12-15 [nil :foo]
+TOKENS
+kRETURN 0-6
+tSTRING_BEG 7-8
+tSTRING_CONTENT 8-9
+tLABEL_END 9-11
+tIDENTIFIER 12-15
+COMMENTS
+@@ return "b": foo, c: 1
+== 20 33 34 40
+invalid
+== 22 24 25 26 27 30 31 32
+return 0-21 keyword:0-6 [@]
+ hash 7-21  [@ @]
+  pair 7-15 operator:10-11 [@ @]
+   sym 7-10 begin:7-8,end:9-10 [:b]
+   send 12-15 selector:12-15 [nil :foo]
+  pair 17-21 operator:18-19 [@ @]
+   sym 17-18  [:c]
+   int 20-21  [i1]
+TOKENS
+kRETURN 0-6
+tSTRING_BEG 7-8
+tSTRING_CONTENT 8-9
+tLABEL_END 9-11
+tIDENTIFIER 12-15
+tCOMMA 15-16
+tLABEL 17-19
+tINTEGER 20-21
+COMMENTS
+@@ return b: foo
+== 20 22 24 25 26 27 30 31 32
+return 0-13 keyword:0-6 [@]
+ hash 7-13  [@]
+  pair 7-13 operator:8-9 [@ @]
+   sym 7-8  [:b]
+   send 10-13 selector:10-13 [nil :foo]
+TOKENS
+kRETURN 0-6
+tLABEL 7-9
+tIDENTIFIER 10-13
+COMMENTS
+== 33 34 40
+invalid
+@@ break "b": foo
+== 20 33 34 40
+invalid
+== 22 24 25 26 27 30 31 32
+break 0-14 keyword:0-5 [@]
+ hash 6-14  [@]
+  pair 6-14 operator:9-10 [@ @]
+   sym 6-9 begin:6-7,end:8-9 [:b]
+   send 11-14 selector:11-14 [nil :foo]
+TOKENS
+kBREAK 0-5
+tSTRING_BEG 6-7
+tSTRING_CONTENT 7-8
+tLABEL_END 8-10
+tIDENTIFIER 11-14
+COMMENTS
+@@ next "b": foo
+== 20 33 34 40
+invalid
+== 22 24 25 26 27 30 31 32
+next 0-13 keyword:0-4 [@]
+ hash 5-13  [@]
+  pair 5-13 operator:8-9 [@ @]
+   sym 5-8 begin:5-6,end:7-8 [:b]
+   send 10-13 selector:10-13 [nil :foo]
+TOKENS
+kNEXT 0-4
+tSTRING_BEG 5-6
+tSTRING_CONTENT 6-7
+tLABEL_END 7-9
+tIDENTIFIER 10-13
+COMMENTS
+@@ # encoding: foobar\na
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ # coding: xx-yy\na
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ # encoding: utf-9\na
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ # -*- coding: foo -*-\na
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ #!/bin/ruby\n# encoding: foobar\na
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ return || x
+== 20 22 24 25 26
+or 0-11 operator:7-9 [@ @]
+ return 0-6 keyword:0-6 []
+ send 10-11 selector:10-11 [nil :x]
+TOKENS
+kRETURN 0-6
+tOROP 7-9
+tIDENTIFIER 10-11
+COMMENTS
+== 27 30 31 32 33 34 40
+invalid
+@@ break || x
+== 20 22 24 25 26
+or 0-10 operator:6-8 [@ @]
+ break 0-5 keyword:0-5 []
+ send 9-10 selector:9-10 [nil :x]
+TOKENS
+kBREAK 0-5
+tOROP 6-8
+tIDENTIFIER 9-10
+COMMENTS
+== 27 30 31 32 33 34 40
+invalid
+@@ next || x
+== 20 22 24 25 26
+or 0-9 operator:5-7 [@ @]
+ next 0-4 keyword:0-4 []
+ send 8-9 selector:8-9 [nil :x]
+TOKENS
+kNEXT 0-4
+tOROP 5-7
+tIDENTIFIER 8-9
+COMMENTS
+== 27 30 31 32 33 34 40
+invalid
+@@ return && x
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ if:atrue
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ if:a then b end
+== 20 22 24 25 26 27 30 31 32
+invalid
+== 33 34 40
+if 0-15 keyword:0-2,begin:5-9,end:12-15 [@ @ nil]
+ sym 2-4 begin:2-3 [:a]
+ send 10-11 selector:10-11 [nil :b]
+TOKENS
+kIF 0-2
+tSYMBOL 2-4
+kTHEN 5-9
+tIDENTIFIER 10-11
+kEND 12-15
+COMMENTS
+@@ if :a then b end
+== 20 22 24 25 26 27 30 31 32 33 34 40
+if 0-16 keyword:0-2,begin:6-10,end:13-16 [@ @ nil]
+ sym 3-5 begin:3-4 [:a]
+ send 11-12 selector:11-12 [nil :b]
+TOKENS
+kIF 0-2
+tSYMBOL 3-5
+kTHEN 6-10
+tIDENTIFIER 11-12
+kEND 13-16
+COMMENTS
+@@ unless:a
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ unless:a then b end
+== 20 22 24 25 26 27 30 31 32
+invalid
+== 33 34 40
+if 0-19 keyword:0-6,begin:9-13,end:16-19 [@ nil @]
+ sym 6-8 begin:6-7 [:a]
+ send 14-15 selector:14-15 [nil :b]
+TOKENS
+kUNLESS 0-6
+tSYMBOL 6-8
+kTHEN 9-13
+tIDENTIFIER 14-15
+kEND 16-19
+COMMENTS
+@@ while:a
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ while:a do b end
+== 20 22 24 25 26 27 30 31 32
+invalid
+== 33 34 40
+while 0-16 keyword:0-5,begin:8-10,end:13-16 [@ @]
+ sym 5-7 begin:5-6 [:a]
+ send 11-12 selector:11-12 [nil :b]
+TOKENS
+kWHILE 0-5
+tSYMBOL 5-7
+kDO_COND 8-10
+tIDENTIFIER 11-12
+kEND 13-16
+COMMENTS
+@@ until:a do b end
+== 20 22 24 25 26 27 30 31 32
+invalid
+== 33 34 40
+until 0-16 keyword:0-5,begin:8-10,end:13-16 [@ @]
+ sym 5-7 begin:5-6 [:a]
+ send 11-12 selector:11-12 [nil :b]
+TOKENS
+kUNTIL 0-5
+tSYMBOL 5-7
+kDO_COND 8-10
+tIDENTIFIER 11-12
+kEND 13-16
+COMMENTS
+@@ x if:a
+== 20 22 24 25 26 27 30 31 32 33 34 40
+send 0-6 selector:0-1 [nil :x @]
+ hash 2-6  [@]
+  pair 2-6 operator:4-5 [@ @]
+   sym 2-4  [:if]
+   send 5-6 selector:5-6 [nil :a]
+TOKENS
+tIDENTIFIER 0-1
+tLABEL 2-5
+tIDENTIFIER 5-6
+COMMENTS
+@@ x unless:a
+== 20 22 24 25 26 27 30 31 32 33 34 40
+send 0-10 selector:0-1 [nil :x @]
+ hash 2-10  [@]
+  pair 2-10 operator:8-9 [@ @]
+   sym 2-8  [:unless]
+   send 9-10 selector:9-10 [nil :a]
+TOKENS
+tIDENTIFIER 0-1
+tLABEL 2-9
+tIDENTIFIER 9-10
+COMMENTS
+@@ return &.unless (...)
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ return &.foo
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ unless !x:foo
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ unless !x:foo; end
+== 20 22 24 25 26 27 30 31 32
+invalid
+== 33 34 40
+if 0-18 keyword:0-6,begin:13-14,end:15-18 [@ nil nil]
+ send 7-13 selector:7-8 [@ :!]
+  send 8-13 selector:8-9 [nil :x @]
+   sym 9-13 begin:9-10 [:foo]
+TOKENS
+kUNLESS 0-6
+tBANG 7-8
+tIDENTIFIER 8-9
+tSYMBOL 9-13
+tSEMI 13-14
+kEND 15-18
+COMMENTS
+@@ break &.Foo
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ break&.foo
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ next &.foo
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ redo&.foo
+== 20 22 33 34 40
+invalid
+== 24 25 26 27 30 31 32
+csend 0-9 selector:6-9,dot:4-6 [@ :foo]
+ redo 0-4 keyword:0-4 []
+TOKENS
+kREDO 0-4
+tANDDOT 4-6
+tIDENTIFIER 6-9
+COMMENTS
+@@ /\\M-a#{}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\M-a#{b}/
+== 20 22 24 25 26 27 30
+regexp 0-10 begin:0-1,end:9-10 [@ @ @]
+ str 1-5  ["\x5cM-a]
+ begin 5-9 begin:5-7,end:8-9 [@]
+  send 7-8 selector:7-8 [nil :b]
+ regopt 10-10  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-5
+tSTRING_DBEG 5-7
+tIDENTIFIER 7-8
+tSTRING_DEND 8-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-10
+COMMENTS
+== 31 32
+regexp 0-10 begin:0-1,end:9-10 [@ @ @]
+ str 1-5  ["\xe1]
+ begin 5-9 begin:5-7,end:8-9 [@]
+  send 7-8 selector:7-8 [nil :b]
+ regopt 10-10  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-5
+tSTRING_DBEG 5-7
+tIDENTIFIER 7-8
+tSTRING_DEND 8-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-10
+COMMENTS
+== 33 34 40
+invalid
+@@ /\\p{bad name}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\p{foo}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\p{Alpha}\\p{^alpha}\\P{Han}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-28 begin:0-1,end:27-28 [@ @]
+ str 1-27  ["\x5cp{Alpha}\x5cp{^alpha}\x5cP{Han}]
+ regopt 28-28  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-27
+tSTRING_END 27-28
+tREGEXP_OPT 28-28
+COMMENTS
+@@ /\\p{L}\\p{Lu}\\p{Script=Han}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\g<re>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?<re>a)\\g<re>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-16 begin:0-1,end:15-16 [@ @]
+ str 1-15  ["(?<re>a)\x5cg<re>]
+ regopt 16-16  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-15
+tSTRING_END 15-16
+tREGEXP_OPT 16-16
+COMMENTS
+@@ /\\k<a>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\1/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(a)\\2/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\g<1>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(a)\\g<1>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-10 begin:0-1,end:9-10 [@ @]
+ str 1-9  ["(a)\x5cg<1>]
+ regopt 10-10  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-10
+COMMENTS
+@@ /\\g<+1>(a)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-11 begin:0-1,end:10-11 [@ @]
+ str 1-10  ["\x5cg<+1>(a)]
+ regopt 11-11  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-10
+tSTRING_END 10-11
+tREGEXP_OPT 11-11
+COMMENTS
+@@ def f(b?: 1); end
+== 20 22 24 25 26 27 30 31 32
+def 0-17 keyword:0-3,end:14-17,name:4-5 [:f @ nil]
+ args 5-12 begin:5-6,end:11-12 [@]
+  kwoptarg 6-11 name:6-8 [:b? @]
+   int 10-11  [i1]
+TOKENS
+kDEF 0-3
+tIDENTIFIER 4-5
+tLPAREN2 5-6
+tLABEL 6-9
+tINTEGER 10-11
+tRPAREN 11-12
+tSEMI 12-13
+kEND 14-17
+COMMENTS
+== 33 34 40
+invalid
+@@ def f(b!: 1); end
+== 20 22 24 25 26 27 30 31 32
+def 0-17 keyword:0-3,end:14-17,name:4-5 [:f @ nil]
+ args 5-12 begin:5-6,end:11-12 [@]
+  kwoptarg 6-11 name:6-8 [:b! @]
+   int 10-11  [i1]
+TOKENS
+kDEF 0-3
+tIDENTIFIER 4-5
+tLPAREN2 5-6
+tLABEL 6-9
+tINTEGER 10-11
+tRPAREN 11-12
+tSEMI 12-13
+kEND 14-17
+COMMENTS
+== 33 34 40
+invalid
+@@ def f(b?:); end
+== 20 33 34 40
+invalid
+== 22 24 25 26 27 30 31 32
+def 0-15 keyword:0-3,end:12-15,name:4-5 [:f @ nil]
+ args 5-10 begin:5-6,end:9-10 [@]
+  kwarg 6-9 name:6-8 [:b?]
+TOKENS
+kDEF 0-3
+tIDENTIFIER 4-5
+tLPAREN2 5-6
+tLABEL 6-9
+tRPAREN 9-10
+tSEMI 10-11
+kEND 12-15
+COMMENTS
+@@ f(b?: 1)
+== 20 22 24 25 26 27 30 31 32 33 34 40
+send 0-8 begin:1-2,end:7-8,selector:0-1 [nil :f @]
+ hash 2-7  [@]
+  pair 2-7 operator:4-5 [@ @]
+   sym 2-4  [:b?]
+   int 6-7  [i1]
+TOKENS
+tIDENTIFIER 0-1
+tLPAREN2 1-2
+tLABEL 2-5
+tINTEGER 6-7
+tRPAREN 7-8
+COMMENTS
+@@ def f(B: 1); end
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ =begin_\na\n=end\nb
+== 20 22 24 25 26 27 30 31 32
+send 15-16 selector:15-16 [nil :b]
+TOKENS
+tCOMMENT 0-15
+tIDENTIFIER 15-16
+COMMENTS
+0-15
+== 33 34 40
+invalid
+@@ =begin1\na\n=end\nb
+== 20 22 24 25 26 27 30 31 32
+send 15-16 selector:15-16 [nil :b]
+TOKENS
+tCOMMENT 0-15
+tIDENTIFIER 15-16
+COMMENTS
+0-15
+== 33 34 40
+invalid
+@@ =begin.\na\n=end\nb
+== 20 22 24 25 26 27 30 31 32
+send 15-16 selector:15-16 [nil :b]
+TOKENS
+tCOMMENT 0-15
+tIDENTIFIER 15-16
+COMMENTS
+0-15
+== 33 34 40
+invalid
+@@ a\n=beginx\na\n=end\nb
+== 20 22 24 25 26 27 30 31 32
+begin 0-18  [@ @]
+ send 0-1 selector:0-1 [nil :a]
+ send 17-18 selector:17-18 [nil :b]
+TOKENS
+tIDENTIFIER 0-1
+tNL 1-2
+tCOMMENT 2-17
+tIDENTIFIER 17-18
+COMMENTS
+2-17
+== 33 34 40
+invalid
+@@ a\n=begin\nc\n=endx\nb
+== 20 22 24 25 26 27 30 31 32
+begin 0-18  [@ @]
+ send 0-1 selector:0-1 [nil :a]
+ send 17-18 selector:17-18 [nil :b]
+TOKENS
+tIDENTIFIER 0-1
+tNL 1-2
+tCOMMENT 2-17
+tIDENTIFIER 17-18
+COMMENTS
+2-17
+== 33 34 40
+invalid
+@@ a\n=begin\nc\n=end_\nb
+== 20 22 24 25 26 27 30 31 32
+begin 0-18  [@ @]
+ send 0-1 selector:0-1 [nil :a]
+ send 17-18 selector:17-18 [nil :b]
+TOKENS
+tIDENTIFIER 0-1
+tNL 1-2
+tCOMMENT 2-17
+tIDENTIFIER 17-18
+COMMENTS
+2-17
+== 33 34 40
+invalid
+@@ a\n=begin\nc\n=end.\nb
+== 20 22 24 25 26 27 30 31 32
+begin 0-18  [@ @]
+ send 0-1 selector:0-1 [nil :a]
+ send 17-18 selector:17-18 [nil :b]
+TOKENS
+tIDENTIFIER 0-1
+tNL 1-2
+tCOMMENT 2-17
+tIDENTIFIER 17-18
+COMMENTS
+2-17
+== 33 34 40
+invalid
+@@ =begin\nc\n=endx
+== 20 22 24 25 26 27 30 31 32
+TOKENS
+tCOMMENT 0-16
+COMMENTS
+0-16
+== 33 34 40
+invalid
+@@ /\\xff#{b}/
+== 20 22 24 25 26 27 30 31 32
+regexp 0-10 begin:0-1,end:9-10 [@ @ @]
+ str 1-5  ["\x5cxff]
+ begin 5-9 begin:5-7,end:8-9 [@]
+  send 7-8 selector:7-8 [nil :b]
+ regopt 10-10  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-5
+tSTRING_DBEG 5-7
+tIDENTIFIER 7-8
+tSTRING_DEND 8-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-10
+COMMENTS
+== 33 34 40
+invalid
+@@ /a#{b}\\M-a/
+== 20 22 24 25 26 27 30
+regexp 0-11 begin:0-1,end:10-11 [@ @ @ @]
+ str 1-2  ["a]
+ begin 2-6 begin:2-4,end:5-6 [@]
+  send 4-5 selector:4-5 [nil :b]
+ str 6-10  ["\x5cM-a]
+ regopt 11-11  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-2
+tSTRING_DBEG 2-4
+tIDENTIFIER 4-5
+tSTRING_DEND 5-6
+tSTRING_CONTENT 6-10
+tSTRING_END 10-11
+tREGEXP_OPT 11-11
+COMMENTS
+== 31 32
+regexp 0-11 begin:0-1,end:10-11 [@ @ @ @]
+ str 1-2  ["a]
+ begin 2-6 begin:2-4,end:5-6 [@]
+  send 4-5 selector:4-5 [nil :b]
+ str 6-10  ["\xe1]
+ regopt 11-11  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-2
+tSTRING_DBEG 2-4
+tIDENTIFIER 4-5
+tSTRING_DEND 5-6
+tSTRING_CONTENT 6-10
+tSTRING_END 10-11
+tREGEXP_OPT 11-11
+COMMENTS
+== 33 34 40
+invalid
+@@ /\\C-a#{b}/
+== 20 22 24 25 26 27 30
+regexp 0-10 begin:0-1,end:9-10 [@ @ @]
+ str 1-5  ["\x5cC-a]
+ begin 5-9 begin:5-7,end:8-9 [@]
+  send 7-8 selector:7-8 [nil :b]
+ regopt 10-10  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-5
+tSTRING_DBEG 5-7
+tIDENTIFIER 7-8
+tSTRING_DEND 8-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-10
+COMMENTS
+== 31 32
+regexp 0-10 begin:0-1,end:9-10 [@ @ @]
+ str 1-5  ["\x01]
+ begin 5-9 begin:5-7,end:8-9 [@]
+  send 7-8 selector:7-8 [nil :b]
+ regopt 10-10  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-5
+tSTRING_DBEG 5-7
+tIDENTIFIER 7-8
+tSTRING_DEND 8-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-10
+COMMENTS
+== 33 34 40
+regexp 0-10 begin:0-1,end:9-10 [@ @ @]
+ str 1-5  ["\x5cx01]
+ begin 5-9 begin:5-7,end:8-9 [@]
+  send 7-8 selector:7-8 [nil :b]
+ regopt 10-10  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-5
+tSTRING_DBEG 5-7
+tIDENTIFIER 7-8
+tSTRING_DEND 8-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-10
+COMMENTS
+@@ /a#{b}[z-a]/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-12 begin:0-1,end:11-12 [@ @ @ @]
+ str 1-2  ["a]
+ begin 2-6 begin:2-4,end:5-6 [@]
+  send 4-5 selector:4-5 [nil :b]
+ str 6-11  ["[z-a]]
+ regopt 12-12  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-2
+tSTRING_DBEG 2-4
+tIDENTIFIER 4-5
+tSTRING_DEND 5-6
+tSTRING_CONTENT 6-11
+tSTRING_END 11-12
+tREGEXP_OPT 12-12
+COMMENTS
+@@ /a#{b}(/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-8 begin:0-1,end:7-8 [@ @ @ @]
+ str 1-2  ["a]
+ begin 2-6 begin:2-4,end:5-6 [@]
+  send 4-5 selector:4-5 [nil :b]
+ str 6-7  ["(]
+ regopt 8-8  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-2
+tSTRING_DBEG 2-4
+tIDENTIFIER 4-5
+tSTRING_DEND 5-6
+tSTRING_CONTENT 6-7
+tSTRING_END 7-8
+tREGEXP_OPT 8-8
+COMMENTS
+@@ /\\M-a#{b}/n
+== 20 22 24 25 26 27 30
+regexp 0-11 begin:0-1,end:9-10 [@ @ @]
+ str 1-5  ["\x5cM-a]
+ begin 5-9 begin:5-7,end:8-9 [@]
+  send 7-8 selector:7-8 [nil :b]
+ regopt 10-11  [:n]
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-5
+tSTRING_DBEG 5-7
+tIDENTIFIER 7-8
+tSTRING_DEND 8-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-11
+COMMENTS
+== 31 32
+regexp 0-11 begin:0-1,end:9-10 [@ @ @]
+ str 1-5  ["\xe1]
+ begin 5-9 begin:5-7,end:8-9 [@]
+  send 7-8 selector:7-8 [nil :b]
+ regopt 10-11  [:n]
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-5
+tSTRING_DBEG 5-7
+tIDENTIFIER 7-8
+tSTRING_DEND 8-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-11
+COMMENTS
+== 33 34 40
+regexp 0-11 begin:0-1,end:9-10 [@ @ @]
+ str 1-5  ["\x5cxE1]
+ begin 5-9 begin:5-7,end:8-9 [@]
+  send 7-8 selector:7-8 [nil :b]
+ regopt 10-11  [:n]
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-5
+tSTRING_DBEG 5-7
+tIDENTIFIER 7-8
+tSTRING_DEND 8-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-11
+COMMENTS
+@@ /\\xe3\\x81#{b}/
+== 20 22 24 25 26 27 30 31 32
+regexp 0-14 begin:0-1,end:13-14 [@ @ @]
+ str 1-9  ["\x5cxe3\x5cx81]
+ begin 9-13 begin:9-11,end:12-13 [@]
+  send 11-12 selector:11-12 [nil :b]
+ regopt 14-14  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-9
+tSTRING_DBEG 9-11
+tIDENTIFIER 11-12
+tSTRING_DEND 12-13
+tSTRING_END 13-14
+tREGEXP_OPT 14-14
+COMMENTS
+== 33 34 40
+invalid
+@@ /\\xe3\\x81\\x82#{b}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-18 begin:0-1,end:17-18 [@ @ @]
+ str 1-13  ["\x5cxe3\x5cx81\x5cx82]
+ begin 13-17 begin:13-15,end:16-17 [@]
+  send 15-16 selector:15-16 [nil :b]
+ regopt 18-18  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-13
+tSTRING_DBEG 13-15
+tIDENTIFIER 15-16
+tSTRING_DEND 16-17
+tSTRING_END 17-18
+tREGEXP_OPT 18-18
+COMMENTS
+@@ /\\u3042\\xff#{b}/
+== 20 22 24 25 26 27 30 31 32
+regexp 0-16 begin:0-1,end:15-16 [@ @ @]
+ str 1-11  ["\x5cu3042\x5cxff]
+ begin 11-15 begin:11-13,end:14-15 [@]
+  send 13-14 selector:13-14 [nil :b]
+ regopt 16-16  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-11
+tSTRING_DBEG 11-13
+tIDENTIFIER 13-14
+tSTRING_DEND 14-15
+tSTRING_END 15-16
+tREGEXP_OPT 16-16
+COMMENTS
+== 33 34 40
+invalid
+@@ /\\u{}#{b}/
+== 20 22 24 25 26 27 30 31 33 34 40
+invalid
+== 32
+regexp 0-10 begin:0-1,end:9-10 [@ @ @]
+ str 1-5  ["\x5cu{}]
+ begin 5-9 begin:5-7,end:8-9 [@]
+  send 7-8 selector:7-8 [nil :b]
+ regopt 10-10  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-5
+tSTRING_DBEG 5-7
+tIDENTIFIER 7-8
+tSTRING_DEND 8-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-10
+COMMENTS
+@@ /#{b}\\u{}/
+== 20 22 24 25 26 27 30 31 33 34 40
+invalid
+== 32
+regexp 0-10 begin:0-1,end:9-10 [@ @ @]
+ begin 1-5 begin:1-3,end:4-5 [@]
+  send 3-4 selector:3-4 [nil :b]
+ str 5-9  ["\x5cu{}]
+ regopt 10-10  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_DBEG 1-3
+tIDENTIFIER 3-4
+tSTRING_DEND 4-5
+tSTRING_CONTENT 5-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-10
+COMMENTS
+@@ /\\c#{b}/
+== 20 22 24 25 26 27 30
+regexp 0-8 begin:0-1,end:7-8 [@ @]
+ str 1-7  ["\x5cc#{b}]
+ regopt 8-8  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-7
+tSTRING_END 7-8
+tREGEXP_OPT 8-8
+COMMENTS
+== 31 32
+regexp 0-8 begin:0-1,end:7-8 [@ @]
+ str 1-7  ["\x03{b}]
+ regopt 8-8  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-7
+tSTRING_END 7-8
+tREGEXP_OPT 8-8
+COMMENTS
+== 33 34 40
+regexp 0-8 begin:0-1,end:7-8 [@ @]
+ str 1-7  ["\x5cx03{b}]
+ regopt 8-8  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-7
+tSTRING_END 7-8
+tREGEXP_OPT 8-8
+COMMENTS
+@@ /\\300#{b}/
+== 20 22 24 25 26 27 30 31 32
+regexp 0-10 begin:0-1,end:9-10 [@ @ @]
+ str 1-5  ["\x5c300]
+ begin 5-9 begin:5-7,end:8-9 [@]
+  send 7-8 selector:7-8 [nil :b]
+ regopt 10-10  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-5
+tSTRING_DBEG 5-7
+tIDENTIFIER 7-8
+tSTRING_DEND 8-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-10
+COMMENTS
+== 33 34 40
+invalid
+@@ /a#{b}*/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-8 begin:0-1,end:7-8 [@ @ @ @]
+ str 1-2  ["a]
+ begin 2-6 begin:2-4,end:5-6 [@]
+  send 4-5 selector:4-5 [nil :b]
+ str 6-7  ["*]
+ regopt 8-8  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-2
+tSTRING_DBEG 2-4
+tIDENTIFIER 4-5
+tSTRING_DEND 5-6
+tSTRING_CONTENT 6-7
+tSTRING_END 7-8
+tREGEXP_OPT 8-8
+COMMENTS
+@@ /*#{b}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-7 begin:0-1,end:6-7 [@ @ @]
+ str 1-2  ["*]
+ begin 2-6 begin:2-4,end:5-6 [@]
+  send 4-5 selector:4-5 [nil :b]
+ regopt 7-7  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-2
+tSTRING_DBEG 2-4
+tIDENTIFIER 4-5
+tSTRING_DEND 5-6
+tSTRING_END 6-7
+tREGEXP_OPT 7-7
+COMMENTS
+@@ /(?o)#{b}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-10 begin:0-1,end:9-10 [@ @ @]
+ str 1-5  ["(?o)]
+ begin 5-9 begin:5-7,end:8-9 [@]
+  send 7-8 selector:7-8 [nil :b]
+ regopt 10-10  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-5
+tSTRING_DBEG 5-7
+tIDENTIFIER 7-8
+tSTRING_DEND 8-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-10
+COMMENTS
+@@ /\\p{foo}#{b}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-13 begin:0-1,end:12-13 [@ @ @]
+ str 1-8  ["\x5cp{foo}]
+ begin 8-12 begin:8-10,end:11-12 [@]
+  send 10-11 selector:10-11 [nil :b]
+ regopt 13-13  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-8
+tSTRING_DBEG 8-10
+tIDENTIFIER 10-11
+tSTRING_DEND 11-12
+tSTRING_END 12-13
+tREGEXP_OPT 13-13
+COMMENTS
+@@ /(?<a>b)#{b}\\1/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-15 begin:0-1,end:14-15 [@ @ @ @]
+ str 1-8  ["(?<a>b)]
+ begin 8-12 begin:8-10,end:11-12 [@]
+  send 10-11 selector:10-11 [nil :b]
+ str 12-14  ["\x5c1]
+ regopt 15-15  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-8
+tSTRING_DBEG 8-10
+tIDENTIFIER 10-11
+tSTRING_DEND 11-12
+tSTRING_CONTENT 12-14
+tSTRING_END 14-15
+tREGEXP_OPT 15-15
+COMMENTS
+@@ /\\u12#{b}/
+== 20 22 24 25 26 27 30 31 33 34 40
+invalid
+== 32
+regexp 0-10 begin:0-1,end:9-10 [@ @ @]
+ str 1-5  ["\x5cu12]
+ begin 5-9 begin:5-7,end:8-9 [@]
+  send 7-8 selector:7-8 [nil :b]
+ regopt 10-10  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-5
+tSTRING_DBEG 5-7
+tIDENTIFIER 7-8
+tSTRING_DEND 8-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-10
+COMMENTS
+@@ /\\x#{b}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ %r{\\M-a#{b}}
+== 20 22 24 25 26 27 30
+regexp 0-12 begin:0-3,end:11-12 [@ @ @]
+ str 3-7  ["\x5cM-a]
+ begin 7-11 begin:7-9,end:10-11 [@]
+  send 9-10 selector:9-10 [nil :b]
+ regopt 12-12  []
+TOKENS
+tREGEXP_BEG 0-3
+tSTRING_CONTENT 3-7
+tSTRING_DBEG 7-9
+tIDENTIFIER 9-10
+tSTRING_DEND 10-11
+tSTRING_END 11-12
+tREGEXP_OPT 12-12
+COMMENTS
+== 31 32
+regexp 0-12 begin:0-3,end:11-12 [@ @ @]
+ str 3-7  ["\xe1]
+ begin 7-11 begin:7-9,end:10-11 [@]
+  send 9-10 selector:9-10 [nil :b]
+ regopt 12-12  []
+TOKENS
+tREGEXP_BEG 0-3
+tSTRING_CONTENT 3-7
+tSTRING_DBEG 7-9
+tIDENTIFIER 9-10
+tSTRING_DEND 10-11
+tSTRING_END 11-12
+tREGEXP_OPT 12-12
+COMMENTS
+== 33 34 40
+invalid
+@@ /#{b}#{c}\\M-\\C-a/
+== 20 22 24 25 26 27 30
+regexp 0-17 begin:0-1,end:16-17 [@ @ @ @]
+ begin 1-5 begin:1-3,end:4-5 [@]
+  send 3-4 selector:3-4 [nil :b]
+ begin 5-9 begin:5-7,end:8-9 [@]
+  send 7-8 selector:7-8 [nil :c]
+ str 9-16  ["\x5cM-\x5cC-a]
+ regopt 17-17  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_DBEG 1-3
+tIDENTIFIER 3-4
+tSTRING_DEND 4-5
+tSTRING_DBEG 5-7
+tIDENTIFIER 7-8
+tSTRING_DEND 8-9
+tSTRING_CONTENT 9-16
+tSTRING_END 16-17
+tREGEXP_OPT 17-17
+COMMENTS
+== 31 32
+regexp 0-17 begin:0-1,end:16-17 [@ @ @ @]
+ begin 1-5 begin:1-3,end:4-5 [@]
+  send 3-4 selector:3-4 [nil :b]
+ begin 5-9 begin:5-7,end:8-9 [@]
+  send 7-8 selector:7-8 [nil :c]
+ str 9-16  ["\x81]
+ regopt 17-17  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_DBEG 1-3
+tIDENTIFIER 3-4
+tSTRING_DEND 4-5
+tSTRING_DBEG 5-7
+tIDENTIFIER 7-8
+tSTRING_DEND 8-9
+tSTRING_CONTENT 9-16
+tSTRING_END 16-17
+tREGEXP_OPT 17-17
+COMMENTS
+== 33 34 40
+invalid
+@@ /#{b}\\xff\nb/
+== 20 22 24 25 26 27 30 31 32
+regexp 0-12 begin:0-1,end:11-12 [@ @ @ @]
+ begin 1-5 begin:1-3,end:4-5 [@]
+  send 3-4 selector:3-4 [nil :b]
+ str 5-10  ["\x5cxff\x0a]
+ str 10-11  ["b]
+ regopt 12-12  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_DBEG 1-3
+tIDENTIFIER 3-4
+tSTRING_DEND 4-5
+tSTRING_CONTENT 5-10
+tSTRING_CONTENT 10-11
+tSTRING_END 11-12
+tREGEXP_OPT 12-12
+COMMENTS
+== 33 34 40
+invalid
+@@ /\\u{110000}#{b}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\u{110000}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\u{d800}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\ud800/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ "\\u{110000}"
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ "\\ud800"
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ <<A\n#{<<B}\nx\nB\ny\nA\nz
+== 20 22 24 25 26 27 30 31 32
+begin 0-20  [@ @]
+ dstr 0-3 heredoc_body:4-17,heredoc_end:17-18 [@ @ @ @ @]
+  begin 4-10 begin:4-6,end:9-10 [@]
+   str 6-9 heredoc_body:11-13,heredoc_end:13-14 ["x\x0a]
+  str 10-11  ["\x0a]
+  str 11-13  ["x\x0a]
+  str 13-15  ["B\x0a]
+  str 15-17  ["y\x0a]
+ send 19-20 selector:19-20 [nil :z]
+TOKENS
+tSTRING_BEG 0-3
+tNL 3-4
+tSTRING_DBEG 4-6
+tSTRING_BEG 6-9
+tSTRING_DEND 9-10
+tSTRING_CONTENT 10-11
+tSTRING_CONTENT 11-13
+tSTRING_CONTENT 11-13
+tSTRING_END 13-14
+tSTRING_CONTENT 13-15
+tSTRING_CONTENT 15-17
+tSTRING_END 17-18
+tIDENTIFIER 19-20
+COMMENTS
+== 33 34 40
+begin 0-20  [@ @]
+ dstr 0-3 heredoc_body:4-17,heredoc_end:17-18 [@ @ @]
+  begin 4-10 begin:4-6,end:9-10 [@]
+   str 6-9 heredoc_body:11-13,heredoc_end:13-14 ["x\x0a]
+  str 10-11  ["\x0a]
+  str 15-17  ["y\x0a]
+ send 19-20 selector:19-20 [nil :z]
+TOKENS
+tSTRING_BEG 0-3
+tNL 3-4
+tSTRING_DBEG 4-6
+tSTRING_BEG 6-9
+tSTRING_DEND 9-10
+tSTRING_CONTENT 10-11
+tSTRING_CONTENT 11-13
+tSTRING_END 13-14
+tSTRING_CONTENT 15-17
+tSTRING_END 17-18
+tIDENTIFIER 19-20
+COMMENTS
+@@ <<A\na#{<<B}c\nx\nB\ny\nA\nz
+== 20 22 24 25 26 27 30 31 32
+begin 0-22  [@ @]
+ dstr 0-3 heredoc_body:4-19,heredoc_end:19-20 [@ @ @ @ @ @]
+  str 4-5  ["a]
+  begin 5-11 begin:5-7,end:10-11 [@]
+   str 7-10 heredoc_body:13-15,heredoc_end:15-16 ["x\x0a]
+  str 11-13  ["c\x0a]
+  str 13-15  ["x\x0a]
+  str 15-17  ["B\x0a]
+  str 17-19  ["y\x0a]
+ send 21-22 selector:21-22 [nil :z]
+TOKENS
+tSTRING_BEG 0-3
+tNL 3-4
+tSTRING_CONTENT 4-5
+tSTRING_DBEG 5-7
+tSTRING_BEG 7-10
+tSTRING_DEND 10-11
+tSTRING_CONTENT 11-13
+tSTRING_CONTENT 13-15
+tSTRING_CONTENT 13-15
+tSTRING_END 15-16
+tSTRING_CONTENT 15-17
+tSTRING_CONTENT 17-19
+tSTRING_END 19-20
+tIDENTIFIER 21-22
+COMMENTS
+== 33 34 40
+begin 0-22  [@ @]
+ dstr 0-3 heredoc_body:4-19,heredoc_end:19-20 [@ @ @ @]
+  str 4-5  ["a]
+  begin 5-11 begin:5-7,end:10-11 [@]
+   str 7-10 heredoc_body:13-15,heredoc_end:15-16 ["x\x0a]
+  str 11-13  ["c\x0a]
+  str 17-19  ["y\x0a]
+ send 21-22 selector:21-22 [nil :z]
+TOKENS
+tSTRING_BEG 0-3
+tNL 3-4
+tSTRING_CONTENT 4-5
+tSTRING_DBEG 5-7
+tSTRING_BEG 7-10
+tSTRING_DEND 10-11
+tSTRING_CONTENT 11-13
+tSTRING_CONTENT 13-15
+tSTRING_END 15-16
+tSTRING_CONTENT 17-19
+tSTRING_END 19-20
+tIDENTIFIER 21-22
+COMMENTS
+@@ <<A\na#{<<B}c\nx\n B\nB\ny\nA\nz
+== 20 22 24 25 26 27 30 31 32
+begin 0-25  [@ @]
+ dstr 0-3 heredoc_body:4-22,heredoc_end:22-23 [@ @ @ @ @ @ @]
+  str 4-5  ["a]
+  begin 5-11 begin:5-7,end:10-11 [@]
+   str 7-10 heredoc_body:13-15,heredoc_end:15-17 ["x\x0a]
+  str 11-13  ["c\x0a]
+  str 13-15  ["x\x0a]
+  str 15-18  ["\x20B\x0a]
+  str 18-20  ["B\x0a]
+  str 20-22  ["y\x0a]
+ send 24-25 selector:24-25 [nil :z]
+TOKENS
+tSTRING_BEG 0-3
+tNL 3-4
+tSTRING_CONTENT 4-5
+tSTRING_DBEG 5-7
+tSTRING_BEG 7-10
+tSTRING_DEND 10-11
+tSTRING_CONTENT 11-13
+tSTRING_CONTENT 13-15
+tSTRING_CONTENT 13-15
+tSTRING_END 15-17
+tSTRING_CONTENT 15-18
+tSTRING_CONTENT 18-20
+tSTRING_CONTENT 20-22
+tSTRING_END 22-23
+tIDENTIFIER 24-25
+COMMENTS
+== 33 34 40
+begin 0-25  [@ @]
+ dstr 0-3 heredoc_body:4-22,heredoc_end:22-23 [@ @ @ @]
+  str 4-5  ["a]
+  begin 5-11 begin:5-7,end:10-11 [@]
+   dstr 7-10 heredoc_body:13-18,heredoc_end:18-19 [@ @]
+    str 13-15  ["x\x0a]
+    str 15-18  ["\x20B\x0a]
+  str 11-13  ["c\x0a]
+  str 20-22  ["y\x0a]
+ send 24-25 selector:24-25 [nil :z]
+TOKENS
+tSTRING_BEG 0-3
+tNL 3-4
+tSTRING_CONTENT 4-5
+tSTRING_DBEG 5-7
+tSTRING_BEG 7-10
+tSTRING_DEND 10-11
+tSTRING_CONTENT 11-13
+tSTRING_CONTENT 13-15
+tSTRING_CONTENT 15-18
+tSTRING_END 18-19
+tSTRING_CONTENT 20-22
+tSTRING_END 22-23
+tIDENTIFIER 24-25
+COMMENTS
+@@ <<A\na#{<<B}c\nx\nA\nB\ny\nz
+== 20 22 24 25 26 27 30 31 32
+begin 0-22  [@ @ @ @]
+ dstr 0-3 heredoc_body:4-15,heredoc_end:15-16 [@ @ @ @]
+  str 4-5  ["a]
+  begin 5-11 begin:5-7,end:10-11 [@]
+   dstr 7-10 heredoc_body:13-17,heredoc_end:17-18 [@ @]
+    str 13-15  ["x\x0a]
+    str 15-17  ["A\x0a]
+  str 11-13  ["c\x0a]
+  str 13-15  ["x\x0a]
+ const 17-18 name:17-18 [nil :B]
+ send 19-20 selector:19-20 [nil :y]
+ send 21-22 selector:21-22 [nil :z]
+TOKENS
+tSTRING_BEG 0-3
+tNL 3-4
+tSTRING_CONTENT 4-5
+tSTRING_DBEG 5-7
+tSTRING_BEG 7-10
+tSTRING_DEND 10-11
+tSTRING_CONTENT 11-13
+tSTRING_CONTENT 13-15
+tSTRING_CONTENT 13-15
+tSTRING_CONTENT 15-17
+tSTRING_END 15-16
+tSTRING_END 17-18
+tCONSTANT 17-18
+tNL 18-19
+tIDENTIFIER 19-20
+tNL 20-21
+tIDENTIFIER 21-22
+COMMENTS
+== 33 34 40
+invalid
+@@ <<A\na#{<<-A}c\nx\n  A\ny\nA\nz
+== 20 22 24 25 26 27 30 31 32
+begin 0-25  [@ @ @ @]
+ dstr 0-3 heredoc_body:4-16,heredoc_end:16-19 [@ @ @ @]
+  str 4-5  ["a]
+  begin 5-12 begin:5-7,end:11-12 [@]
+   str 7-11 heredoc_body:14-16,heredoc_end:16-19 ["x\x0a]
+  str 12-14  ["c\x0a]
+  str 14-16  ["x\x0a]
+ send 20-21 selector:20-21 [nil :y]
+ const 22-23 name:22-23 [nil :A]
+ send 24-25 selector:24-25 [nil :z]
+TOKENS
+tSTRING_BEG 0-3
+tNL 3-4
+tSTRING_CONTENT 4-5
+tSTRING_DBEG 5-7
+tSTRING_BEG 7-11
+tSTRING_DEND 11-12
+tSTRING_CONTENT 12-14
+tSTRING_CONTENT 14-16
+tSTRING_CONTENT 14-16
+tSTRING_END 16-19
+tSTRING_END 16-19
+tIDENTIFIER 20-21
+tNL 21-22
+tCONSTANT 22-23
+tNL 23-24
+tIDENTIFIER 24-25
+COMMENTS
+== 33 34 40
+begin 0-25  [@ @]
+ dstr 0-3 heredoc_body:4-22,heredoc_end:22-23 [@ @ @ @]
+  str 4-5  ["a]
+  begin 5-12 begin:5-7,end:11-12 [@]
+   str 7-11 heredoc_body:14-16,heredoc_end:16-19 ["x\x0a]
+  str 12-14  ["c\x0a]
+  str 20-22  ["y\x0a]
+ send 24-25 selector:24-25 [nil :z]
+TOKENS
+tSTRING_BEG 0-3
+tNL 3-4
+tSTRING_CONTENT 4-5
+tSTRING_DBEG 5-7
+tSTRING_BEG 7-11
+tSTRING_DEND 11-12
+tSTRING_CONTENT 12-14
+tSTRING_CONTENT 14-16
+tSTRING_END 16-19
+tSTRING_CONTENT 20-22
+tSTRING_END 22-23
+tIDENTIFIER 24-25
+COMMENTS
+@@ <<~A\n  a#{<<~B}c\n    x\n  B\n  y\nA\nz
+== 20 22
+invalid
+== 24 25 26 27 30 31 32
+begin 0-34  [@ @]
+ dstr 0-4 heredoc_body:5-31,heredoc_end:31-32 [@ @ @ @ @ @]
+  str 5-8  ["a]
+  begin 8-15 begin:8-10,end:14-15 [@]
+   str 10-14 heredoc_body:17-23,heredoc_end:23-26 ["x\x0a]
+  str 15-17  ["c\x0a]
+  str 17-23  ["\x20\x20x\x0a]
+  str 23-27  ["B\x0a]
+  str 27-31  ["y\x0a]
+ send 33-34 selector:33-34 [nil :z]
+TOKENS
+tSTRING_BEG 0-4
+tNL 4-5
+tSTRING_CONTENT 5-8
+tSTRING_DBEG 8-10
+tSTRING_BEG 10-14
+tSTRING_DEND 14-15
+tSTRING_CONTENT 15-17
+tSTRING_CONTENT 17-23
+tSTRING_CONTENT 17-23
+tSTRING_END 23-26
+tSTRING_CONTENT 23-27
+tSTRING_CONTENT 27-31
+tSTRING_END 31-32
+tIDENTIFIER 33-34
+COMMENTS
+== 33 34 40
+begin 0-34  [@ @]
+ dstr 0-4 heredoc_body:5-31,heredoc_end:31-32 [@ @ @ @]
+  str 5-8  ["a]
+  begin 8-15 begin:8-10,end:14-15 [@]
+   str 10-14 heredoc_body:17-23,heredoc_end:23-26 ["x\x0a]
+  str 15-17  ["c\x0a]
+  str 27-31  ["y\x0a]
+ send 33-34 selector:33-34 [nil :z]
+TOKENS
+tSTRING_BEG 0-4
+tNL 4-5
+tSTRING_CONTENT 5-8
+tSTRING_DBEG 8-10
+tSTRING_BEG 10-14
+tSTRING_DEND 14-15
+tSTRING_CONTENT 15-17
+tSTRING_CONTENT 17-23
+tSTRING_END 23-26
+tSTRING_CONTENT 27-31
+tSTRING_END 31-32
+tIDENTIFIER 33-34
+COMMENTS
+@@ <<A\na#{f <<B,\nx\nB\n1}\ny\nA\nz
+== 20 22 24 25 26 27 30 31 32 33 34 40
+begin 0-26  [@ @]
+ dstr 0-3 heredoc_body:4-23,heredoc_end:23-24 [@ @ @ @]
+  str 4-5  ["a]
+  begin 5-20 begin:5-7,end:19-20 [@]
+   send 7-19 selector:7-8 [nil :f @ @]
+    str 9-12 heredoc_body:14-16,heredoc_end:16-17 ["x\x0a]
+    int 18-19  [i1]
+  str 20-21  ["\x0a]
+  str 21-23  ["y\x0a]
+ send 25-26 selector:25-26 [nil :z]
+TOKENS
+tSTRING_BEG 0-3
+tNL 3-4
+tSTRING_CONTENT 4-5
+tSTRING_DBEG 5-7
+tIDENTIFIER 7-8
+tSTRING_BEG 9-12
+tCOMMA 12-13
+tSTRING_CONTENT 14-16
+tSTRING_END 16-17
+tINTEGER 18-19
+tSTRING_DEND 19-20
+tSTRING_CONTENT 20-21
+tSTRING_CONTENT 21-23
+tSTRING_END 23-24
+tIDENTIFIER 25-26
+COMMENTS
+@@ <<A\na#{<<B}#{<<C}c\nx\nB\nz\nC\ny\nA\nz
+== 20 22 24 25 26 27 30 31 32
+begin 0-32  [@ @]
+ dstr 0-3 heredoc_body:4-29,heredoc_end:29-30 [@ @ @ @ @ @ @ @ @]
+  str 4-5  ["a]
+  begin 5-11 begin:5-7,end:10-11 [@]
+   str 7-10 heredoc_body:19-21,heredoc_end:21-22 ["x\x0a]
+  begin 11-17 begin:11-13,end:16-17 [@]
+   dstr 13-16 heredoc_body:19-25,heredoc_end:25-26 [@ @ @]
+    str 19-21  ["x\x0a]
+    str 21-23  ["B\x0a]
+    str 23-25  ["z\x0a]
+  str 17-19  ["c\x0a]
+  str 19-21  ["x\x0a]
+  str 21-23  ["B\x0a]
+  str 23-25  ["z\x0a]
+  str 25-27  ["C\x0a]
+  str 27-29  ["y\x0a]
+ send 31-32 selector:31-32 [nil :z]
+TOKENS
+tSTRING_BEG 0-3
+tNL 3-4
+tSTRING_CONTENT 4-5
+tSTRING_DBEG 5-7
+tSTRING_BEG 7-10
+tSTRING_DEND 10-11
+tSTRING_DBEG 11-13
+tSTRING_BEG 13-16
+tSTRING_DEND 16-17
+tSTRING_CONTENT 17-19
+tSTRING_CONTENT 19-21
+tSTRING_CONTENT 19-21
+tSTRING_CONTENT 19-21
+tSTRING_END 21-22
+tSTRING_CONTENT 21-23
+tSTRING_CONTENT 21-23
+tSTRING_CONTENT 23-25
+tSTRING_CONTENT 23-25
+tSTRING_END 25-26
+tSTRING_CONTENT 25-27
+tSTRING_CONTENT 27-29
+tSTRING_END 29-30
+tIDENTIFIER 31-32
+COMMENTS
+== 33 34 40
+begin 0-32  [@ @]
+ dstr 0-3 heredoc_body:4-29,heredoc_end:29-30 [@ @ @ @ @]
+  str 4-5  ["a]
+  begin 5-11 begin:5-7,end:10-11 [@]
+   str 7-10 heredoc_body:19-21,heredoc_end:21-22 ["x\x0a]
+  begin 11-17 begin:11-13,end:16-17 [@]
+   str 13-16 heredoc_body:23-25,heredoc_end:25-26 ["z\x0a]
+  str 17-19  ["c\x0a]
+  str 27-29  ["y\x0a]
+ send 31-32 selector:31-32 [nil :z]
+TOKENS
+tSTRING_BEG 0-3
+tNL 3-4
+tSTRING_CONTENT 4-5
+tSTRING_DBEG 5-7
+tSTRING_BEG 7-10
+tSTRING_DEND 10-11
+tSTRING_DBEG 11-13
+tSTRING_BEG 13-16
+tSTRING_DEND 16-17
+tSTRING_CONTENT 17-19
+tSTRING_CONTENT 19-21
+tSTRING_END 21-22
+tSTRING_CONTENT 23-25
+tSTRING_END 25-26
+tSTRING_CONTENT 27-29
+tSTRING_END 29-30
+tIDENTIFIER 31-32
+COMMENTS
+@@ <<A + 1\na#{<<B}c\nx#{1}\nB\ny\nA\nz
+== 20 22 24 25 26 27 30 31 32
+begin 0-30  [@ @]
+ send 0-7 selector:4-5 [@ :+ @]
+  dstr 0-3 heredoc_body:8-27,heredoc_end:27-28 [@ @ @ @ @ @ @ @]
+   str 8-9  ["a]
+   begin 9-15 begin:9-11,end:14-15 [@]
+    dstr 11-14 heredoc_body:17-23,heredoc_end:23-24 [@ @ @]
+     str 17-18  ["x]
+     begin 18-22 begin:18-20,end:21-22 [@]
+      int 20-21  [i1]
+     str 22-23  ["\x0a]
+   str 15-17  ["c\x0a]
+   str 17-18  ["x]
+   begin 18-22 begin:18-20,end:21-22 [@]
+    int 20-21  [i1]
+   str 22-23  ["\x0a]
+   str 23-25  ["B\x0a]
+   str 25-27  ["y\x0a]
+  int 6-7  [i1]
+ send 29-30 selector:29-30 [nil :z]
+TOKENS
+tSTRING_BEG 0-3
+tPLUS 4-5
+tINTEGER 6-7
+tNL 7-8
+tSTRING_CONTENT 8-9
+tSTRING_DBEG 9-11
+tSTRING_BEG 11-14
+tSTRING_DEND 14-15
+tSTRING_CONTENT 15-17
+tSTRING_CONTENT 17-18
+tSTRING_CONTENT 17-18
+tSTRING_DBEG 18-20
+tSTRING_DBEG 18-20
+tINTEGER 20-21
+tINTEGER 20-21
+tSTRING_DEND 21-22
+tSTRING_DEND 21-22
+tSTRING_CONTENT 22-23
+tSTRING_CONTENT 22-23
+tSTRING_END 23-24
+tSTRING_CONTENT 23-25
+tSTRING_CONTENT 25-27
+tSTRING_END 27-28
+tIDENTIFIER 29-30
+COMMENTS
+== 33 34 40
+begin 0-30  [@ @]
+ send 0-7 selector:4-5 [@ :+ @]
+  dstr 0-3 heredoc_body:8-27,heredoc_end:27-28 [@ @ @ @]
+   str 8-9  ["a]
+   begin 9-15 begin:9-11,end:14-15 [@]
+    dstr 11-14 heredoc_body:17-23,heredoc_end:23-24 [@ @ @]
+     str 17-18  ["x]
+     begin 18-22 begin:18-20,end:21-22 [@]
+      int 20-21  [i1]
+     str 22-23  ["\x0a]
+   str 15-17  ["c\x0a]
+   str 25-27  ["y\x0a]
+  int 6-7  [i1]
+ send 29-30 selector:29-30 [nil :z]
+TOKENS
+tSTRING_BEG 0-3
+tPLUS 4-5
+tINTEGER 6-7
+tNL 7-8
+tSTRING_CONTENT 8-9
+tSTRING_DBEG 9-11
+tSTRING_BEG 11-14
+tSTRING_DEND 14-15
+tSTRING_CONTENT 15-17
+tSTRING_CONTENT 17-18
+tSTRING_DBEG 18-20
+tINTEGER 20-21
+tSTRING_DEND 21-22
+tSTRING_CONTENT 22-23
+tSTRING_END 23-24
+tSTRING_CONTENT 25-27
+tSTRING_END 27-28
+tIDENTIFIER 29-30
+COMMENTS
+@@ "a#{<<B}c\nx\nB\ny"\nz
+== 20 22 24 25 26 27 30 31 32 33 34 40
+begin 0-18  [@ @]
+ dstr 0-16 begin:0-1,end:15-16 [@ @ @ @]
+  str 1-2  ["a]
+  begin 2-8 begin:2-4,end:7-8 [@]
+   str 4-7 heredoc_body:10-12,heredoc_end:12-13 ["x\x0a]
+  str 8-10  ["c\x0a]
+  str 14-15  ["y]
+ send 17-18 selector:17-18 [nil :z]
+TOKENS
+tSTRING_BEG 0-1
+tSTRING_CONTENT 1-2
+tSTRING_DBEG 2-4
+tSTRING_BEG 4-7
+tSTRING_DEND 7-8
+tSTRING_CONTENT 8-10
+tSTRING_CONTENT 10-12
+tSTRING_END 12-13
+tSTRING_CONTENT 14-15
+tSTRING_END 15-16
+tNL 16-17
+tIDENTIFIER 17-18
+COMMENTS
+@@ /\\p{Alpha}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-11 begin:0-1,end:10-11 [@ @]
+ str 1-10  ["\x5cp{Alpha}]
+ regopt 11-11  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-10
+tSTRING_END 10-11
+tREGEXP_OPT 11-11
+COMMENTS
+@@ /\\p{al_pha}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-12 begin:0-1,end:11-12 [@ @]
+ str 1-11  ["\x5cp{al_pha}]
+ regopt 12-12  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-11
+tSTRING_END 11-12
+tREGEXP_OPT 12-12
+COMMENTS
+@@ /\\p{^al-pha}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-13 begin:0-1,end:12-13 [@ @]
+ str 1-12  ["\x5cp{^al-pha}]
+ regopt 13-13  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-12
+tSTRING_END 12-13
+tREGEXP_OPT 13-13
+COMMENTS
+@@ /\\p{^^alpha}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\p{ alpha}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-12 begin:0-1,end:11-12 [@ @]
+ str 1-11  ["\x5cp{\x20alpha}]
+ regopt 12-12  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-11
+tSTRING_END 11-12
+tREGEXP_OPT 12-12
+COMMENTS
+@@ /\\P{^alpha}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-12 begin:0-1,end:11-12 [@ @]
+ str 1-11  ["\x5cP{^alpha}]
+ regopt 12-12  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-11
+tSTRING_END 11-12
+tREGEXP_OPT 12-12
+COMMENTS
+@@ /\\p{L&}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\p{}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\p{^}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\pL/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-5 begin:0-1,end:4-5 [@ @]
+ str 1-4  ["\x5cpL]
+ regopt 5-5  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-4
+tSTRING_END 4-5
+tREGEXP_OPT 5-5
+COMMENTS
+@@ /\\p/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-4 begin:0-1,end:3-4 [@ @]
+ str 1-3  ["\x5cp]
+ regopt 4-4  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-3
+tSTRING_END 3-4
+tREGEXP_OPT 4-4
+COMMENTS
+@@ /\\p{alpha/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /[\\p{foo}]/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /[\\p{alpha]/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\p{Age=6.0}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-13 begin:0-1,end:12-13 [@ @]
+ str 1-12  ["\x5cp{Age=6.0}]
+ regopt 13-13  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-12
+tSTRING_END 12-13
+tREGEXP_OPT 13-13
+COMMENTS
+@@ /\\p{age6.0}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\p{al(pha}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\k<a>(?<a>b)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?<a>b)\\k<a+0>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-16 begin:0-1,end:15-16 [@ @]
+ str 1-15  ["(?<a>b)\x5ck<a+0>]
+ regopt 16-16  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-15
+tSTRING_END 15-16
+tREGEXP_OPT 16-16
+COMMENTS
+@@ /(?<a>b)\\k<a-1>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-16 begin:0-1,end:15-16 [@ @]
+ str 1-15  ["(?<a>b)\x5ck<a-1>]
+ regopt 16-16  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-15
+tSTRING_END 15-16
+tREGEXP_OPT 16-16
+COMMENTS
+@@ /(?<a>b)\\k'a'/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-14 begin:0-1,end:13-14 [@ @]
+ str 1-13  ["(?<a>b)\x5ck'a']
+ regopt 14-14  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-13
+tSTRING_END 13-14
+tREGEXP_OPT 14-14
+COMMENTS
+@@ /(?<a>b)\\k<1>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?<a>b)\\1/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?<a>b)\\g<1>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?<a>b)(c)\\g<2>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\1(a)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-7 begin:0-1,end:6-7 [@ @]
+ str 1-6  ["\x5c1(a)]
+ regopt 7-7  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-6
+tSTRING_END 6-7
+tREGEXP_OPT 7-7
+COMMENTS
+@@ /(a)\\2(b)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-10 begin:0-1,end:9-10 [@ @]
+ str 1-9  ["(a)\x5c2(b)]
+ regopt 10-10  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-10
+COMMENTS
+@@ /\\2(a)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\8/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\9/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\10/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-5 begin:0-1,end:4-5 [@ @]
+ str 1-4  ["\x5c10]
+ regopt 5-5  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-4
+tSTRING_END 4-5
+tREGEXP_OPT 5-5
+COMMENTS
+@@ /\\18/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-5 begin:0-1,end:4-5 [@ @]
+ str 1-4  ["\x5c18]
+ regopt 5-5  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-4
+tSTRING_END 4-5
+tREGEXP_OPT 5-5
+COMMENTS
+@@ /(a)\\10/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-8 begin:0-1,end:7-8 [@ @]
+ str 1-7  ["(a)\x5c10]
+ regopt 8-8  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-7
+tSTRING_END 7-8
+tREGEXP_OPT 8-8
+COMMENTS
+@@ /\\k<1>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\k<-1>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(a)\\k<-1>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-11 begin:0-1,end:10-11 [@ @]
+ str 1-10  ["(a)\x5ck<-1>]
+ regopt 11-11  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-10
+tSTRING_END 10-11
+tREGEXP_OPT 11-11
+COMMENTS
+@@ /(a)\\k<-2>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(a)\\k<1>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-10 begin:0-1,end:9-10 [@ @]
+ str 1-9  ["(a)\x5ck<1>]
+ regopt 10-10  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-10
+COMMENTS
+@@ /(a)\\k<2>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\k<+1>(a)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(a)\\k<0>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\g<-1>(a)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(a)\\g<-2>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\g<+2>(a)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(a)\\g'1'/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-10 begin:0-1,end:9-10 [@ @]
+ str 1-9  ["(a)\x5cg'1']
+ regopt 10-10  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-10
+COMMENTS
+@@ /\\g<1>(a)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-10 begin:0-1,end:9-10 [@ @]
+ str 1-9  ["\x5cg<1>(a)]
+ regopt 10-10  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-10
+COMMENTS
+@@ /\\k/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-4 begin:0-1,end:3-4 [@ @]
+ str 1-3  ["\x5ck]
+ regopt 4-4  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-3
+tSTRING_END 3-4
+tREGEXP_OPT 4-4
+COMMENTS
+@@ /\\g/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-4 begin:0-1,end:3-4 [@ @]
+ str 1-3  ["\x5cg]
+ regopt 4-4  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-3
+tSTRING_END 3-4
+tREGEXP_OPT 4-4
+COMMENTS
+@@ /\\k</
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\g<>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\k<>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\k{a}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-7 begin:0-1,end:6-7 [@ @]
+ str 1-6  ["\x5ck{a}]
+ regopt 7-7  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-6
+tSTRING_END 6-7
+tREGEXP_OPT 7-7
+COMMENTS
+@@ /(?<a>x)(?<a>y)\\k<a>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-21 begin:0-1,end:20-21 [@ @]
+ str 1-20  ["(?<a>x)(?<a>y)\x5ck<a>]
+ regopt 21-21  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-20
+tSTRING_END 20-21
+tREGEXP_OPT 21-21
+COMMENTS
+@@ /(?<a>x)(?<a>y)\\g<a>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\k<a b>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /[\\k<a>]/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-9 begin:0-1,end:8-9 [@ @]
+ str 1-8  ["[\x5ck<a>]]
+ regopt 9-9  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-8
+tSTRING_END 8-9
+tREGEXP_OPT 9-9
+COMMENTS
+@@ /[\\g<a>]/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-9 begin:0-1,end:8-9 [@ @]
+ str 1-8  ["[\x5cg<a>]]
+ regopt 9-9  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-8
+tSTRING_END 8-9
+tREGEXP_OPT 9-9
+COMMENTS
+@@ /(?(1)a|b)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(a)(?(1)a|b)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-14 begin:0-1,end:13-14 [@ @]
+ str 1-13  ["(a)(?(1)a|b)]
+ regopt 14-14  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-13
+tSTRING_END 13-14
+tREGEXP_OPT 14-14
+COMMENTS
+@@ /(a)(?(2)a|b)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?(<a>)b)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?<a>x)(?(<a>)b)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-18 begin:0-1,end:17-18 [@ @]
+ str 1-17  ["(?<a>x)(?(<a>)b)]
+ regopt 18-18  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-17
+tSTRING_END 17-18
+tREGEXP_OPT 18-18
+COMMENTS
+@@ /(?<a>x)(?(<b>)b)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(a)(?(1)a|b|c)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?(1)a)(b)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-12 begin:0-1,end:11-12 [@ @]
+ str 1-11  ["(?(1)a)(b)]
+ regopt 12-12  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-11
+tSTRING_END 11-12
+tREGEXP_OPT 12-12
+COMMENTS
+@@ /\\u{}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\u{41 zz}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\x{41}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\x{7fffffff}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\o{17}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-8 begin:0-1,end:7-8 [@ @]
+ str 1-7  ["\x5co{17}]
+ regopt 8-8  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-7
+tSTRING_END 7-8
+tREGEXP_OPT 8-8
+COMMENTS
+@@ /a{3,1}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /a{100001}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /a{1,100001}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /{3}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /a|{3}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?i)*/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?i:)*/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-8 begin:0-1,end:7-8 [@ @]
+ str 1-7  ["(?i:)*]
+ regopt 8-8  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-7
+tSTRING_END 7-8
+tREGEXP_OPT 8-8
+COMMENTS
+@@ /(?:|*)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?a)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-6 begin:0-1,end:5-6 [@ @]
+ str 1-5  ["(?a)]
+ regopt 6-6  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-5
+tSTRING_END 5-6
+tREGEXP_OPT 6-6
+COMMENTS
+@@ /(?u-i)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-8 begin:0-1,end:7-8 [@ @]
+ str 1-7  ["(?u-i)]
+ regopt 8-8  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-7
+tSTRING_END 7-8
+tREGEXP_OPT 8-8
+COMMENTS
+@@ /(?m-ix:a)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-11 begin:0-1,end:10-11 [@ @]
+ str 1-10  ["(?m-ix:a)]
+ regopt 11-11  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-10
+tSTRING_END 10-11
+tREGEXP_OPT 11-11
+COMMENTS
+@@ /(?-m)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-7 begin:0-1,end:6-7 [@ @]
+ str 1-6  ["(?-m)]
+ regopt 7-7  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-6
+tSTRING_END 6-7
+tREGEXP_OPT 7-7
+COMMENTS
+@@ /(?i-)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-7 begin:0-1,end:6-7 [@ @]
+ str 1-6  ["(?i-)]
+ regopt 7-7  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-6
+tSTRING_END 6-7
+tREGEXP_OPT 7-7
+COMMENTS
+@@ /(?o)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?-a)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?d-u)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\k<1>(a)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-10 begin:0-1,end:9-10 [@ @]
+ str 1-9  ["\x5ck<1>(a)]
+ regopt 10-10  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-10
+COMMENTS
+@@ /\\k<a>|(?<a>b)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?<b>\\k<b>)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-13 begin:0-1,end:12-13 [@ @]
+ str 1-12  ["(?<b>\x5ck<b>)]
+ regopt 13-13  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-12
+tSTRING_END 12-13
+tREGEXP_OPT 13-13
+COMMENTS
+@@ /(a\\1)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-7 begin:0-1,end:6-7 [@ @]
+ str 1-6  ["(a\x5c1)]
+ regopt 7-7  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-6
+tSTRING_END 6-7
+tREGEXP_OPT 7-7
+COMMENTS
+@@ /(a\\k<1>)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-10 begin:0-1,end:9-10 [@ @]
+ str 1-9  ["(a\x5ck<1>)]
+ regopt 10-10  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-10
+COMMENTS
+@@ /(a\\k<-1>)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-11 begin:0-1,end:10-11 [@ @]
+ str 1-10  ["(a\x5ck<-1>)]
+ regopt 11-11  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-10
+tSTRING_END 10-11
+tREGEXP_OPT 11-11
+COMMENTS
+@@ /(a(b)\\k<-1>\\k<-2>)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-20 begin:0-1,end:19-20 [@ @]
+ str 1-19  ["(a(b)\x5ck<-1>\x5ck<-2>)]
+ regopt 20-20  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-19
+tSTRING_END 19-20
+tREGEXP_OPT 20-20
+COMMENTS
+@@ /\\u{41 42}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-11 begin:0-1,end:10-11 [@ @]
+ str 1-10  ["\x5cu{41\x2042}]
+ regopt 11-11  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-10
+tSTRING_END 10-11
+tREGEXP_OPT 11-11
+COMMENTS
+@@ /\\u{41/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\k<1+0>(a)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-12 begin:0-1,end:11-12 [@ @]
+ str 1-11  ["\x5ck<1+0>(a)]
+ regopt 12-12  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-11
+tSTRING_END 11-12
+tREGEXP_OPT 12-12
+COMMENTS
+@@ /\\k<1a>(a)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\k<-1a>(a)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\k<a->(?<a>b)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?<a->b)\\k<a->/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?<a->b)\\k<a-1>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?<a+1>b)\\k<a+1>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?<a>b)\\10/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-12 begin:0-1,end:11-12 [@ @]
+ str 1-11  ["(?<a>b)\x5c10]
+ regopt 12-12  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-11
+tSTRING_END 11-12
+tREGEXP_OPT 12-12
+COMMENTS
+@@ /(?<a>b)\\8/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(a){0}\\1/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-10 begin:0-1,end:9-10 [@ @]
+ str 1-9  ["(a){0}\x5c1]
+ regopt 10-10  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-10
+COMMENTS
+@@ /(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\\10/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-35 begin:0-1,end:34-35 [@ @]
+ str 1-34  ["(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\x5c10]
+ regopt 35-35  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-34
+tSTRING_END 34-35
+tREGEXP_OPT 35-35
+COMMENTS
+@@ /(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\\11/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-35 begin:0-1,end:34-35 [@ @]
+ str 1-34  ["(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\x5c11]
+ regopt 35-35  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-34
+tSTRING_END 34-35
+tREGEXP_OPT 35-35
+COMMENTS
+@@ /\\99/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-5 begin:0-1,end:4-5 [@ @]
+ str 1-4  ["\x5c99]
+ regopt 5-5  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-4
+tSTRING_END 4-5
+tREGEXP_OPT 5-5
+COMMENTS
+@@ /(?(1)a)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /()(?(1))/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-10 begin:0-1,end:9-10 [@ @]
+ str 1-9  ["()(?(1))]
+ regopt 10-10  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-10
+COMMENTS
+@@ /()(?(1)|)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-11 begin:0-1,end:10-11 [@ @]
+ str 1-10  ["()(?(1)|)]
+ regopt 11-11  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-10
+tSTRING_END 10-11
+tREGEXP_OPT 11-11
+COMMENTS
+@@ /()(?(1)||)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /()(?(-1)a)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /()(?(1x)a)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /[\\u{41 42}]/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-13 begin:0-1,end:12-13 [@ @]
+ str 1-12  ["[\x5cu{41\x2042}]]
+ regopt 13-13  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-12
+tSTRING_END 12-13
+tREGEXP_OPT 13-13
+COMMENTS
+@@ /[\\u{42 41}-Z]/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-15 begin:0-1,end:14-15 [@ @]
+ str 1-14  ["[\x5cu{42\x2041}-Z]]
+ regopt 15-15  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-14
+tSTRING_END 14-15
+tREGEXP_OPT 15-15
+COMMENTS
+@@ /[\\p{^alpha}-z]/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /a{99999999999}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /a{2}{3}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-9 begin:0-1,end:8-9 [@ @]
+ str 1-8  ["a{2}{3}]
+ regopt 9-9  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-8
+tSTRING_END 8-9
+tREGEXP_OPT 9-9
+COMMENTS
+@@ /a{1,2}{3}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-11 begin:0-1,end:10-11 [@ @]
+ str 1-10  ["a{1,2}{3}]
+ regopt 11-11  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-10
+tSTRING_END 10-11
+tREGEXP_OPT 11-11
+COMMENTS
+@@ /(?<n>a)(?<n>b)\\k<n>\\g<n>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?mix)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-8 begin:0-1,end:7-8 [@ @]
+ str 1-7  ["(?mix)]
+ regopt 8-8  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-7
+tSTRING_END 7-8
+tREGEXP_OPT 8-8
+COMMENTS
+@@ /(?xx)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-7 begin:0-1,end:6-7 [@ @]
+ str 1-6  ["(?xx)]
+ regopt 7-7  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-6
+tSTRING_END 6-7
+tREGEXP_OPT 7-7
+COMMENTS
+@@ /(?<a>b)(?'b'c)\\k'b'/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-21 begin:0-1,end:20-21 [@ @]
+ str 1-20  ["(?<a>b)(?'b'c)\x5ck'b']
+ regopt 21-21  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-20
+tSTRING_END 20-21
+tREGEXP_OPT 21-21
+COMMENTS
+@@ /(?<ab>b)\\k<a/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?<ab>b)\\g<ab/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\X{2}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-7 begin:0-1,end:6-7 [@ @]
+ str 1-6  ["\x5cX{2}]
+ regopt 7-7  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-6
+tSTRING_END 6-7
+tREGEXP_OPT 7-7
+COMMENTS
+@@ /\\h{2}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-7 begin:0-1,end:6-7 [@ @]
+ str 1-6  ["\x5ch{2}]
+ regopt 7-7  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-6
+tSTRING_END 6-7
+tREGEXP_OPT 7-7
+COMMENTS
+@@ /\\1(?<a>b)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\2(?<a>b)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\k<1>(?<a>b)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\g<1>(?<a>b)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?(<a>)b)(?<a>x)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?(1)b)(?<a>x)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?<a>x)(?(1)b)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?<a>x)(c)(?(2)b)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?(<a>)b)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?('a')b)(?<a>x)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\g<a>(?<a>b)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-14 begin:0-1,end:13-14 [@ @]
+ str 1-13  ["\x5cg<a>(?<a>b)]
+ regopt 14-14  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-13
+tSTRING_END 13-14
+tREGEXP_OPT 14-14
+COMMENTS
+@@ /(?<a>b(?:\\g<a>)?)(?<a>c)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?<a>b)\\k<-1>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?<a>b)\\g<-1>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?<a>b)\\g<+1>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?<a>x)(?<b>y)\\k<b+1>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-23 begin:0-1,end:22-23 [@ @]
+ str 1-22  ["(?<a>x)(?<b>y)\x5ck<b+1>]
+ regopt 23-23  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-22
+tSTRING_END 22-23
+tREGEXP_OPT 23-23
+COMMENTS
+@@ /\\g<a+1>(?<a>b)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\g<+a>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\g<a/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\k'a/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\k'a>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\g<a)>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\k<a)>(b)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?<a)>b)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\k<A>(?<a>b)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /[\\1]/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-6 begin:0-1,end:5-6 [@ @]
+ str 1-5  ["[\x5c1]]
+ regopt 6-6  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-5
+tSTRING_END 5-6
+tREGEXP_OPT 6-6
+COMMENTS
+@@ /[\\k<1>]/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-9 begin:0-1,end:8-9 [@ @]
+ str 1-8  ["[\x5ck<1>]]
+ regopt 9-9  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-8
+tSTRING_END 8-9
+tREGEXP_OPT 9-9
+COMMENTS
+@@ /\\12/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-5 begin:0-1,end:4-5 [@ @]
+ str 1-4  ["\x5c12]
+ regopt 5-5  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-4
+tSTRING_END 4-5
+tREGEXP_OPT 5-5
+COMMENTS
+@@ /\\80/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-5 begin:0-1,end:4-5 [@ @]
+ str 1-4  ["\x5c80]
+ regopt 5-5  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-4
+tSTRING_END 4-5
+tREGEXP_OPT 5-5
+COMMENTS
+@@ /\\81(a)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-8 begin:0-1,end:7-8 [@ @]
+ str 1-7  ["\x5c81(a)]
+ regopt 8-8  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-7
+tSTRING_END 7-8
+tREGEXP_OPT 8-8
+COMMENTS
+@@ /(a)\\1234/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-10 begin:0-1,end:9-10 [@ @]
+ str 1-9  ["(a)\x5c1234]
+ regopt 10-10  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-10
+COMMENTS
+@@ /(a)\\11/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-8 begin:0-1,end:7-8 [@ @]
+ str 1-7  ["(a)\x5c11]
+ regopt 8-8  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-7
+tSTRING_END 7-8
+tREGEXP_OPT 8-8
+COMMENTS
+@@ /()()()()()()()()()\\10/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-23 begin:0-1,end:22-23 [@ @]
+ str 1-22  ["()()()()()()()()()\x5c10]
+ regopt 23-23  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-22
+tSTRING_END 22-23
+tREGEXP_OPT 23-23
+COMMENTS
+@@ /()()()()()()()()()\\11()()/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-27 begin:0-1,end:26-27 [@ @]
+ str 1-26  ["()()()()()()()()()\x5c11()()]
+ regopt 27-27  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-26
+tSTRING_END 26-27
+tREGEXP_OPT 27-27
+COMMENTS
+@@ /\\11()()()()()()()()()()()/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-27 begin:0-1,end:26-27 [@ @]
+ str 1-26  ["\x5c11()()()()()()()()()()()]
+ regopt 27-27  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-26
+tSTRING_END 26-27
+tREGEXP_OPT 27-27
+COMMENTS
+@@ /\\p{alpha}\\P{foo}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /[\\P{foo}]/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /[^\\p{^foo}]/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\p{Alpha }/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-12 begin:0-1,end:11-12 [@ @]
+ str 1-11  ["\x5cp{Alpha\x20}]
+ regopt 12-12  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-11
+tSTRING_END 11-12
+tREGEXP_OPT 12-12
+COMMENTS
+@@ /a{0,100000}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-13 begin:0-1,end:12-13 [@ @]
+ str 1-12  ["a{0,100000}]
+ regopt 13-13  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-12
+tSTRING_END 12-13
+tREGEXP_OPT 13-13
+COMMENTS
+@@ /a{100000}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-11 begin:0-1,end:10-11 [@ @]
+ str 1-10  ["a{100000}]
+ regopt 11-11  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-10
+tSTRING_END 10-11
+tREGEXP_OPT 11-11
+COMMENTS
+@@ /a{100000,}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-12 begin:0-1,end:11-12 [@ @]
+ str 1-11  ["a{100000,}]
+ regopt 12-12  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-11
+tSTRING_END 11-12
+tREGEXP_OPT 12-12
+COMMENTS
+@@ /a{100001,}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /a{2,1}+/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /a{1 ,2}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-9 begin:0-1,end:8-9 [@ @]
+ str 1-8  ["a{1\x20,2}]
+ regopt 9-9  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-8
+tSTRING_END 8-9
+tREGEXP_OPT 9-9
+COMMENTS
+@@ /[\\p]/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-6 begin:0-1,end:5-6 [@ @]
+ str 1-5  ["[\x5cp]]
+ regopt 6-6  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-5
+tSTRING_END 5-6
+tREGEXP_OPT 6-6
+COMMENTS
+@@ /[\\p{]/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /[\\p{}]/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?a)\\k<1>/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /(?i)(?<a>b)(?-i)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-18 begin:0-1,end:17-18 [@ @]
+ str 1-17  ["(?i)(?<a>b)(?-i)]
+ regopt 18-18  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-17
+tSTRING_END 17-18
+tREGEXP_OPT 18-18
+COMMENTS
+@@ /\\k<1>(?:a)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\k<01>(a)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-11 begin:0-1,end:10-11 [@ @]
+ str 1-10  ["\x5ck<01>(a)]
+ regopt 11-11  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-10
+tSTRING_END 10-11
+tREGEXP_OPT 11-11
+COMMENTS
+@@ /\\g<01>(a)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-11 begin:0-1,end:10-11 [@ @]
+ str 1-10  ["\x5cg<01>(a)]
+ regopt 11-11  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-10
+tSTRING_END 10-11
+tREGEXP_OPT 11-11
+COMMENTS
+@@ /\\k<b>(?<bc>a)/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\p{alpha}/n
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-12 begin:0-1,end:10-11 [@ @]
+ str 1-10  ["\x5cp{alpha}]
+ regopt 11-12  [:n]
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-10
+tSTRING_END 10-11
+tREGEXP_OPT 11-12
+COMMENTS
+@@ /\\p{alpha}/u
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-12 begin:0-1,end:10-11 [@ @]
+ str 1-10  ["\x5cp{alpha}]
+ regopt 11-12  [:u]
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-10
+tSTRING_END 10-11
+tREGEXP_OPT 11-12
+COMMENTS
+@@ /\\p{alpha}/x
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-12 begin:0-1,end:10-11 [@ @]
+ str 1-10  ["\x5cp{alpha}]
+ regopt 11-12  [:x]
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-10
+tSTRING_END 10-11
+tREGEXP_OPT 11-12
+COMMENTS
+@@ /\\p{alpha}/o
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-12 begin:0-1,end:10-11 [@ @]
+ str 1-10  ["\x5cp{alpha}]
+ regopt 11-12  [:o]
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-10
+tSTRING_END 10-11
+tREGEXP_OPT 11-12
+COMMENTS
+@@ /\\p{Han}/n
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\p{Han}/u
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-10 begin:0-1,end:8-9 [@ @]
+ str 1-8  ["\x5cp{Han}]
+ regopt 9-10  [:u]
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-8
+tSTRING_END 8-9
+tREGEXP_OPT 9-10
+COMMENTS
+@@ /\\p{Han}/x
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-10 begin:0-1,end:8-9 [@ @]
+ str 1-8  ["\x5cp{Han}]
+ regopt 9-10  [:x]
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-8
+tSTRING_END 8-9
+tREGEXP_OPT 9-10
+COMMENTS
+@@ /\\p{Han}/o
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-10 begin:0-1,end:8-9 [@ @]
+ str 1-8  ["\x5cp{Han}]
+ regopt 9-10  [:o]
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-8
+tSTRING_END 8-9
+tREGEXP_OPT 9-10
+COMMENTS
+@@ /\\p{L}/n
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\p{L}/u
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-8 begin:0-1,end:6-7 [@ @]
+ str 1-6  ["\x5cp{L}]
+ regopt 7-8  [:u]
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-6
+tSTRING_END 6-7
+tREGEXP_OPT 7-8
+COMMENTS
+@@ /\\p{L}/x
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-8 begin:0-1,end:6-7 [@ @]
+ str 1-6  ["\x5cp{L}]
+ regopt 7-8  [:x]
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-6
+tSTRING_END 6-7
+tREGEXP_OPT 7-8
+COMMENTS
+@@ /\\p{L}/o
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-8 begin:0-1,end:6-7 [@ @]
+ str 1-6  ["\x5cp{L}]
+ regopt 7-8  [:o]
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-6
+tSTRING_END 6-7
+tREGEXP_OPT 7-8
+COMMENTS
+@@ /\\u{}#{b}/
+== 20 22 24 25 26 27 30 31 33 34 40
+invalid
+== 32
+regexp 0-10 begin:0-1,end:9-10 [@ @ @]
+ str 1-5  ["\x5cu{}]
+ begin 5-9 begin:5-7,end:8-9 [@]
+  send 7-8 selector:7-8 [nil :b]
+ regopt 10-10  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-5
+tSTRING_DBEG 5-7
+tIDENTIFIER 7-8
+tSTRING_DEND 8-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-10
+COMMENTS
+@@ /\\u12#{b}/
+== 20 22 24 25 26 27 30 31 33 34 40
+invalid
+== 32
+regexp 0-10 begin:0-1,end:9-10 [@ @ @]
+ str 1-5  ["\x5cu12]
+ begin 5-9 begin:5-7,end:8-9 [@]
+  send 7-8 selector:7-8 [nil :b]
+ regopt 10-10  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-5
+tSTRING_DBEG 5-7
+tIDENTIFIER 7-8
+tSTRING_DEND 8-9
+tSTRING_END 9-10
+tREGEXP_OPT 10-10
+COMMENTS
+@@ /\\u#{b}/
+== 20 22 24 25 26 27 30 31 33 34 40
+invalid
+== 32
+regexp 0-8 begin:0-1,end:7-8 [@ @ @]
+ str 1-3  ["\x5cu]
+ begin 3-7 begin:3-5,end:6-7 [@]
+  send 5-6 selector:5-6 [nil :b]
+ regopt 8-8  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-3
+tSTRING_DBEG 3-5
+tIDENTIFIER 5-6
+tSTRING_DEND 6-7
+tSTRING_END 7-8
+tREGEXP_OPT 8-8
+COMMENTS
+@@ /\\u{41 #{b}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\u{110000}#{b}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\u{zz}#{b}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\u12/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\u{}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\u{41 42}#{b}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+regexp 0-15 begin:0-1,end:14-15 [@ @ @]
+ str 1-10  ["\x5cu{41\x2042}]
+ begin 10-14 begin:10-12,end:13-14 [@]
+  send 12-13 selector:12-13 [nil :b]
+ regopt 15-15  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-10
+tSTRING_DBEG 10-12
+tIDENTIFIER 12-13
+tSTRING_DEND 13-14
+tSTRING_END 14-15
+tREGEXP_OPT 15-15
+COMMENTS
+@@ /\\x#{b}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\u{1234567}#{b}/
+== 20 22 24 25 26 27 30 31 32 33 34 40
+invalid
+@@ /\\u123g#{b}/
+== 20 22 24 25 26 27 30 31 33 34 40
+invalid
+== 32
+regexp 0-12 begin:0-1,end:11-12 [@ @ @]
+ str 1-7  ["\x5cu123g]
+ begin 7-11 begin:7-9,end:10-11 [@]
+  send 9-10 selector:9-10 [nil :b]
+ regopt 12-12  []
+TOKENS
+tREGEXP_BEG 0-1
+tSTRING_CONTENT 1-7
+tSTRING_DBEG 7-9
+tIDENTIFIER 9-10
+tSTRING_DEND 10-11
+tSTRING_END 11-12
+tREGEXP_OPT 12-12
+COMMENTS
+@@ class C \x0d x\nend
+== 20 22
+invalid
+== 24 25 26 27 30 31 32 33 34 40
+class 0-15 keyword:0-5,end:12-15,name:6-7 [@ nil @]
+ const 6-7 name:6-7 [nil :C]
+ send 10-11 selector:10-11 [nil :x]
+TOKENS
+kCLASS 0-5
+tCONSTANT 6-7
+tIDENTIFIER 10-11
+tNL 11-12
+kEND 12-15
+COMMENTS
+@@ class C \x0d\nend
+== 20 22 24 25 26 27 30 31 32 33 34 40
+class 0-12 keyword:0-5,end:9-12,name:6-7 [@ nil nil]
+ const 6-7 name:6-7 [nil :C]
+TOKENS
+kCLASS 0-5
+tCONSTANT 6-7
+tNL 8-9
+kEND 9-12
+COMMENTS
+@@ class C \x0d; end
+== 20 22 24 25 26 27 30 31 32 33 34 40
+class 0-14 keyword:0-5,end:11-14,name:6-7 [@ nil nil]
+ const 6-7 name:6-7 [nil :C]
+TOKENS
+kCLASS 0-5
+tCONSTANT 6-7
+tSEMI 9-10
+kEND 11-14
+COMMENTS
+@@ class C \x0d\n\n x\nend
+== 20 22 24 25 26 27 30 31 32 33 34 40
+class 0-16 keyword:0-5,end:13-16,name:6-7 [@ nil @]
+ const 6-7 name:6-7 [nil :C]
+ send 11-12 selector:11-12 [nil :x]
+TOKENS
+kCLASS 0-5
+tCONSTANT 6-7
+tNL 8-9
+tIDENTIFIER 11-12
+tNL 12-13
+kEND 13-16
+COMMENTS
+@@ class C\x0d \nend
+== 20 22 24 25 26 27 30 31 32 33 34 40
+class 0-13 keyword:0-5,end:10-13,name:6-7 [@ nil nil]
+ const 6-7 name:6-7 [nil :C]
+TOKENS
+kCLASS 0-5
+tCONSTANT 6-7
+tNL 9-10
+kEND 10-13
+COMMENTS
+@@ class C\x0d # a\nend
+== 20 22 24 25 26 27 30 31 32 33 34 40
+class 0-16 keyword:0-5,end:13-16,name:6-7 [@ nil nil]
+ const 6-7 name:6-7 [nil :C]
+TOKENS
+kCLASS 0-5
+tCONSTANT 6-7
+tCOMMENT 9-12
+tNL 12-13
+kEND 13-16
+COMMENTS
+9-12

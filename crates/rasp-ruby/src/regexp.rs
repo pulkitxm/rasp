@@ -5,6 +5,11 @@ const PREMATURE_CLASS: &str = "premature end of char-class";
 const NO_TARGET: &str = "target of repeat operator is not specified";
 const UNFINISHED_GROUP: &str = "end pattern with unmatched parenthesis";
 const INVALID_NAME: &str = "invalid group name";
+const EMPTY_NAME: &str = "group name is empty";
+const UNDEFINED_NAME: &str = "undefined name reference";
+const INVALID_NUMBER: &str = "invalid backref number/name";
+const MAX_REPEAT: usize = 100_000;
+const PROPERTIES: &str = include_str!("regexp_properties.txt");
 const SHORT_ESCAPE: &str = "too short escape sequence";
 const POSIX: [&str; 14] = [
     "alnum", "alpha", "ascii", "blank", "cntrl", "digit", "graph", "lower", "print", "punct",
@@ -21,6 +26,10 @@ struct Pattern {
     chars: Vec<char>,
     at: usize,
     captures: Captures,
+    has_unicode: bool,
+    names: Vec<String>,
+    called_names: Vec<String>,
+    numbers: Vec<usize>,
 }
 
 #[derive(Clone, Copy)]
@@ -52,9 +61,11 @@ pub(crate) fn check(source: &str, options: &str, is_binary_file: bool, version: 
             return Err("UTF-8 character in non UTF-8 regexp");
         }
     } else if !options.contains(['e', 's']) {
-        check_bytes(source)?;
+        check_bytes(source, version)?;
     }
-    Pattern::new(source).check(options.contains('x'))
+    let mut pattern = Pattern::new(source);
+    pattern.has_unicode = !ignores_encoding && !is_binary_file;
+    pattern.check(options.contains('x'))
 }
 
 #[must_use]
@@ -64,6 +75,13 @@ pub fn captures(source: &str, extended: bool) -> Captures {
         return Captures::default();
     }
     pattern.captures
+}
+
+pub(crate) fn check_part(source: &str, options: &str) -> Check<()> {
+    if options.contains(['e', 's']) {
+        return Ok(());
+    }
+    check_bytes(source, 33)
 }
 
 fn escapes(source: &str) -> (bool, bool) {
@@ -109,7 +127,7 @@ fn escapes(source: &str) -> (bool, bool) {
     (has_high_byte, has_wide_codepoint)
 }
 
-fn check_bytes(source: &str) -> Check<()> {
+fn check_bytes(source: &str, version: u16) -> Check<()> {
     let bytes = source.as_bytes();
     let digits = |from: usize, most: usize, radix: u32| {
         let count = bytes[from..]
@@ -135,9 +153,19 @@ fn check_bytes(source: &str) -> Check<()> {
                     (0, at + 2)
                 }
             }
-            (b'\\', Some(b'M')) if bytes.get(at + 2) == Some(&b'-') => {
-                return Err("too short escaped multibyte character");
+            (b'\\', Some(b'u')) => {
+                if source[at + 2..].starts_with("{}") {
+                    return Err("invalid Unicode list");
+                }
+                if bytes.get(at + 2) != Some(&b'{') && digits(at + 2, 4, 16).1 < at + 6 {
+                    return Err("invalid Unicode escape");
+                }
+                (0, at + 2)
             }
+            (b'\\', Some(b'M')) if bytes.get(at + 2) == Some(&b'-') => match bytes.get(at + 3) {
+                Some(byte) if version < 31 && *byte != b'\\' => (u32::from(byte | 0x80), at + 4),
+                _ => return Err("too short escaped multibyte character"),
+            },
             (b'\\', Some(next)) if next.is_ascii() => (0, at + 2),
             _ => (0, at + 1),
         };
@@ -163,6 +191,10 @@ impl Pattern {
             chars: source.chars().collect(),
             at: 0,
             captures: Captures::default(),
+            has_unicode: true,
+            names: Vec::new(),
+            called_names: Vec::new(),
+            numbers: Vec::new(),
         }
     }
 
@@ -184,18 +216,18 @@ impl Pattern {
         found
     }
 
-    fn skip_past(&mut self, end: char, error: &'static str) -> Check<()> {
+    fn skip_comment(&mut self) -> Check<()> {
         while let Some(c) = self.peek() {
             self.at += if c == '\\' { 2 } else { 1 };
-            if c == end {
+            if c == ')' {
                 return Ok(());
             }
         }
-        Err(error)
+        Err("end pattern in group")
     }
 
     fn check(&mut self, mut extended: bool) -> Check<()> {
-        let mut groups = Vec::new();
+        let mut groups: Vec<(bool, Option<usize>)> = Vec::new();
         let mut target = false;
         while let Some(c) = self.peek() {
             self.at += 1;
@@ -203,8 +235,12 @@ impl Pattern {
                 '\\' => {
                     let escaped = self.peek().ok_or(SHORT_ESCAPE)?;
                     self.at += 1;
-                    if matches!(escaped, 'c' | 'C' | 'M') {
-                        self.escape(escaped);
+                    match escaped {
+                        'c' | 'C' | 'M' => self.escape(escaped),
+                        'p' | 'P' => self.property()?,
+                        'k' | 'g' => self.group_reference(escaped == 'g')?,
+                        '1'..='9' => self.backreference(),
+                        _ => {}
                     }
                     target = true;
                 }
@@ -213,26 +249,48 @@ impl Pattern {
                     target = true;
                 }
                 '(' if self.eat("?#") => {
-                    self.skip_past(')', "end pattern in group")?;
+                    self.skip_comment()?;
                 }
                 '(' => {
                     let outer = extended;
+                    let is_conditional = self.rest_is("?(");
                     if !self.eat("?") {
                         self.captures.numbered += 1;
                     } else if self.options(&mut extended)? {
                         target = false;
                         continue;
                     }
-                    groups.push(outer);
+                    groups.push((outer, is_conditional.then_some(0)));
                     target = false;
                 }
                 ')' => {
-                    extended = groups.pop().ok_or("unmatched close parenthesis")?;
+                    (extended, _) = groups.pop().ok_or("unmatched close parenthesis")?;
                     target = true;
                 }
-                '|' => target = false,
+                '|' => {
+                    if let Some((_, Some(branches))) = groups.last_mut() {
+                        *branches += 1;
+                        if *branches > 1 {
+                            return Err("invalid conditional pattern");
+                        }
+                    }
+                    target = false;
+                }
                 '*' | '+' | '?' if !target => return Err(NO_TARGET),
-                '{' if !target && self.is_interval() => return Err(NO_TARGET),
+                '{' => {
+                    if let Some((least, most)) = self.interval() {
+                        if !target {
+                            return Err(NO_TARGET);
+                        }
+                        if least.max(most) > MAX_REPEAT {
+                            return Err("too big number for repeat range");
+                        }
+                        if least > most {
+                            return Err("upper is smaller than lower in repeat range");
+                        }
+                    }
+                    target = true;
+                }
                 '#' if extended => {
                     while self.peek().is_some_and(|c| c != '\n') {
                         self.at += 1;
@@ -243,20 +301,136 @@ impl Pattern {
             }
         }
         if groups.is_empty() {
-            Ok(())
+            self.check_references()
         } else {
             Err(UNFINISHED_GROUP)
         }
     }
 
-    fn is_interval(&self) -> bool {
+    fn check_references(&self) -> Check<()> {
+        if self.captures.named > 0 && !self.numbers.is_empty() {
+            return Err("numbered backref/call is not allowed. (use name)");
+        }
+        if self
+            .numbers
+            .iter()
+            .any(|number| *number > self.captures.numbered)
+        {
+            return Err(INVALID_NUMBER);
+        }
+        for called in &self.called_names {
+            match self.names.iter().filter(|name| *name == called).count() {
+                0 => return Err(UNDEFINED_NAME),
+                1 => {}
+                _ => return Err("multiplex definition name call"),
+            }
+        }
+        Ok(())
+    }
+
+    fn interval(&self) -> Option<(usize, usize)> {
         let text: String = self.chars[self.at..]
             .iter()
             .take_while(|c| c.is_ascii_digit() || matches!(c, ',' | '}'))
             .collect();
-        text.split_once('}').is_some_and(|(range, _)| {
-            range.contains(|c: char| c.is_ascii_digit()) && range.matches(',').count() < 2
-        })
+        let (range, _) = text.split_once('}')?;
+        let (least, most) = range.split_once(',').unwrap_or((range, range));
+        if range == "," || range.is_empty() || most.contains(',') {
+            return None;
+        }
+        let number = |digits: &str, default| {
+            if digits.is_empty() {
+                default
+            } else {
+                digits.parse().unwrap_or(usize::MAX)
+            }
+        };
+        let least = number(least, 0);
+        Some((least, number(most, least)))
+    }
+
+    fn property(&mut self) -> Check<()> {
+        if !self.eat("{") {
+            return Ok(());
+        }
+        self.eat("^");
+        let mut name = String::new();
+        while let Some(c) = self.peek() {
+            self.at += 1;
+            match c {
+                '}' if self.is_property(&name) => return Ok(()),
+                '(' | ')' | '{' | '}' | '|' => break,
+                ' ' | '_' | '-' => {}
+                c => name.push(c.to_ascii_lowercase()),
+            }
+        }
+        Err("invalid character property name")
+    }
+
+    fn is_property(&self, name: &str) -> bool {
+        if self.has_unicode {
+            PROPERTIES.lines().any(|property| property == name)
+        } else {
+            POSIX.contains(&name)
+        }
+    }
+
+    fn backreference(&mut self) {
+        let start = self.at - 1;
+        while self.peek().is_some_and(|c| c.is_ascii_digit()) {
+            self.at += 1;
+        }
+        let digits: String = self.chars[start..self.at].iter().collect();
+        let number = digits.parse().unwrap_or(usize::MAX);
+        if number <= 9 || number <= self.captures.named + self.captures.numbered {
+            self.numbers.push(number);
+        }
+    }
+
+    fn group_reference(&mut self, is_call: bool) -> Check<()> {
+        let closing = match self.peek() {
+            Some('<') => '>',
+            Some('\'') => '\'',
+            _ => return Ok(()),
+        };
+        self.at += 1;
+        let name = self.delimited(closing)?;
+        self.refer(&name, is_call)
+    }
+
+    fn refer(&mut self, name: &str, is_call: bool) -> Check<()> {
+        let level = name.rfind(['+', '-']).filter(|at| *at > 0 && !is_call);
+        let name = match level.map(|at| name.split_at(at)) {
+            Some((_, "+" | "-")) => return Err(INVALID_NAME),
+            Some((base, level)) if level[1..].bytes().all(|b| b.is_ascii_digit()) => base,
+            _ => name,
+        };
+        let digits = name.strip_prefix(['+', '-']).unwrap_or(name);
+        if !digits.starts_with(|c: char| c.is_ascii_digit()) {
+            if is_call {
+                self.called_names.push(name.to_owned());
+            } else if !self.names.iter().any(|known| known == name) {
+                return Err(UNDEFINED_NAME);
+            }
+            return Ok(());
+        }
+        if !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(INVALID_NAME);
+        }
+        let number: usize = digits.parse().unwrap_or(usize::MAX);
+        if number == 0 && is_call {
+            return Ok(());
+        }
+        let opened = self.captures.named + self.captures.numbered;
+        self.numbers.push(match name.as_bytes()[0] {
+            b'+' if is_call => opened.saturating_add(number),
+            b'+' => return Err(UNDEFINED_NAME),
+            b'-' if number > opened => return Err(INVALID_NUMBER),
+            b'-' => opened + 1 - number,
+            _ if number == 0 => return Err(INVALID_NAME),
+            _ => number,
+        });
+        Ok(())
     }
 
     fn options(&mut self, extended: &mut bool) -> Check<bool> {
@@ -268,7 +442,8 @@ impl Pattern {
             match c {
                 '-' => on = false,
                 'x' => wanted = on,
-                'i' | 'm' | 'a' | 'd' | 'u' => {}
+                'i' | 'm' => {}
+                'a' | 'd' | 'u' if on => {}
                 ')' if self.at > start + 1 => {
                     *extended = wanted;
                     return Ok(true);
@@ -296,43 +471,52 @@ impl Pattern {
             '<' | '\'' => {
                 self.captures.named += 1;
                 let closing = if opening == '<' { '>' } else { opening };
-                self.name(closing)
+                let name = self.delimited(closing)?;
+                if name.starts_with(|c: char| c == '-' || c.is_ascii_digit()) {
+                    return Err(INVALID_NAME);
+                }
+                self.names.push(name);
+                Ok(())
             }
             _ => Ok(()),
         }
     }
 
-    fn name(&mut self, closing: char) -> Check<()> {
-        let first = self.peek();
-        if first == Some(closing) {
-            return Err("group name is empty");
-        }
-        if first.is_none_or(|c| c == '-' || c.is_ascii_digit()) {
-            return Err(INVALID_NAME);
-        }
-        self.at += 1;
-        self.reference(closing)
-    }
-
-    fn reference(&mut self, closing: char) -> Check<()> {
+    fn delimited(&mut self, closing: char) -> Check<String> {
+        let start = self.at;
         while let Some(c) = self.peek().filter(|c| *c != ')') {
             self.at += 1;
             if c == closing {
-                return Ok(());
+                let name: String = self.chars[start..self.at - 1].iter().collect();
+                return if name.is_empty() {
+                    Err(EMPTY_NAME)
+                } else {
+                    Ok(name)
+                };
             }
         }
-        Err(INVALID_NAME)
+        Err(if self.at == start {
+            EMPTY_NAME
+        } else {
+            INVALID_NAME
+        })
     }
 
     fn condition(&mut self) -> Check<()> {
         let start = self.at;
         if self.eat("<") {
-            self.reference('>')?;
+            let name = self.delimited('>')?;
+            self.refer(&name, false)?;
         } else if self.eat("'") {
-            self.reference('\'')?;
+            let name = self.delimited('\'')?;
+            self.refer(&name, false)?;
         } else {
             while self.peek().is_some_and(|c| c.is_ascii_digit()) {
                 self.at += 1;
+            }
+            let number: String = self.chars[start..self.at].iter().collect();
+            if !number.is_empty() {
+                self.refer(&number, false)?;
             }
         }
         if self.at > start && self.eat(")") {
@@ -405,7 +589,7 @@ impl Pattern {
                 Ok(match escaped {
                     'w' | 'W' | 'd' | 'D' | 's' | 'S' | 'h' | 'H' => Item::Set,
                     'p' | 'P' if self.peek() == Some('{') => {
-                        self.skip_past('}', PREMATURE_CLASS)?;
+                        self.property()?;
                         Item::Set
                     }
                     'x' | 'u' | 'c' | 'C' | 'M' | '0'..='9' => {

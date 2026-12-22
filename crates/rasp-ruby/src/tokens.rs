@@ -45,11 +45,14 @@ pub(crate) fn normalize(
             continue;
         }
         if token.kind == "tSTRING_DBEG" {
-            interpolations.push((std::mem::take(&mut open), last));
+            interpolations.push((std::mem::take(&mut open), last, bodies.len()));
         } else if token.kind == "tSTRING_DEND"
-            && let Some(outer) = interpolations.pop()
+            && let Some((outer, outer_last, seen)) = interpolations.pop()
         {
-            (open, last) = outer;
+            (open, last) = (outer, outer_last);
+            if version < 33 && matches!(open.last(), Some(Some(_))) {
+                bodies.truncate(seen);
+            }
         }
         let opens = matches!(token.kind, "tSTRING_BEG" | "tXSTRING_BEG");
         if opens && src.char(token.begin as usize) == Some('<') && token.end > token.begin + 2 {
@@ -217,7 +220,9 @@ pub(crate) fn normalize(
         end,
     }));
     out.sort_by_key(|token| token.begin);
-    out.dedup();
+    if version >= 33 {
+        out.dedup();
+    }
     out
 }
 

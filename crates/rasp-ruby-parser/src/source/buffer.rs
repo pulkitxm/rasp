@@ -165,6 +165,14 @@ impl Buffer {
         Ok(())
     }
 
+    pub(crate) fn reread_heredocs(&mut self) {
+        if self.heredoc_end > 0 {
+            self.heredoc_end = 0;
+            self.nextline = 0;
+            self.line_count = self.lastline + 1;
+        }
+    }
+
     pub(crate) fn getline(&mut self) -> Result<usize, ()> {
         if self.line_count < self.input.lines_count() {
             self.line_count += 1;

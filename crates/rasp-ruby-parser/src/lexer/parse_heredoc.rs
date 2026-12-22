@@ -344,6 +344,13 @@ impl Lexer {
         Self::tSTRING_END
     }
 
+    pub(crate) fn resume_literal(&mut self, literal: Option<Box<StrTerm>>) {
+        if self.version < 33 && matches!(literal.as_deref(), Some(StrTerm::HeredocLiteral(_))) {
+            self.buffer.reread_heredocs();
+        }
+        self.strterm = literal;
+    }
+
     fn heredoc_flush_str(&mut self, str_: &TokenBuf) -> i32 {
         self.set_yylval_str(str_);
         self.flush_string_content();

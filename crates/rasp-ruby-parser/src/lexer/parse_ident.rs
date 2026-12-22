@@ -61,8 +61,7 @@ impl Lexer {
         }
         self.tokfix();
 
-        let after_jump = self.version < 33 && self.lex_state.is_some(EXPR_MID);
-        if (after_jump || self.lex_state.is_label_possible(cmd_state)) && self.is_label_suffix(0) {
+        if self.is_label_allowed(cmd_state) && self.is_label_suffix(0) {
             self.lex_state.set(EXPR_ARG | EXPR_LABELED);
             self.nextc();
             self.set_yylval_name();
@@ -93,7 +92,9 @@ impl Lexer {
                     }
                     return Self::kDO;
                 }
-                if state.is_some(EXPR_BEG | EXPR_LABELED | EXPR_CLASS) {
+                if state.is_some(EXPR_BEG | EXPR_LABELED | EXPR_CLASS)
+                    && !(self.version < 33 && self.is_label_suffix(0))
+                {
                     return kw.id;
                 } else {
                     if kw.id != kw.modifier_id {

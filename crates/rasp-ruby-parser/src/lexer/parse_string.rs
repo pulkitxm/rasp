@@ -49,11 +49,11 @@ impl Lexer {
             }
         }
         let mut c = self.nextc();
-        if (func & STR_FUNC_QWORDS) != 0 && c.is_space() {
+        if (func & STR_FUNC_QWORDS) != 0 && c.is_space() && c != term {
             loop {
                 c = self.nextc();
 
-                if !c.is_space() {
+                if !c.is_space() || c == term {
                     break;
                 }
             }
@@ -475,6 +475,10 @@ impl Lexer {
         } else {
             numlen < 4
         } {
+            if self.version == 32 && regexp_literal != 0 && !wide {
+                self.tokcopy(numlen);
+                return true;
+            }
             self.yyerror1(
                 DiagnosticMessage::InvalidUnicodeEscape {},
                 self.loc(self.buffer.pcur, self.buffer.pcur + 1),
@@ -538,7 +542,8 @@ impl Lexer {
                     break;
                 }
             }
-            if c == close_brace && self.version < 33 {
+            if c == close_brace && self.version < 33 && !(regexp_literal != 0 && self.version == 32)
+            {
                 self.yyerror0(DiagnosticMessage::InvalidUnicodeEscape {});
             }
             while c != close_brace {

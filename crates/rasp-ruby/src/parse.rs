@@ -1,3 +1,5 @@
+use std::{mem, slice};
+
 use lib_ruby_parser::nodes;
 use lib_ruby_parser::source::CommentType;
 use lib_ruby_parser::{DiagnosticMessage, Loc, Node as Ast, Parser, ParserOptions};
@@ -1820,7 +1822,7 @@ impl Convert<'_> {
             return self.all(parts);
         };
         let mut out = Vec::new();
-        for run in self.content(begin.end, end.begin, parts) {
+        for run in self.content(begin.end, end.begin, parts, false) {
             match run {
                 Ok((begin, end)) => out.extend(self.split(begin, end, mode)),
                 Err(other) => out.push(other),
@@ -1856,16 +1858,19 @@ impl Convert<'_> {
 
     fn check_regexp(&mut self, n: &nodes::Regexp, parts: &[Slot]) {
         let mut pattern = Vec::new();
-        if !self.push_static_string(parts, &mut pattern) {
-            return;
-        }
+        let is_static = self.push_static_string(parts, &mut pattern);
         let options = match n.options.as_deref() {
             Some(Ast::RegOpt(options)) => options.options.as_deref().unwrap_or_default(),
             _ => "",
         };
-        let is_binary =
-            self.is_binary || (self.version >= 33 && options.contains('n'));
+        let is_binary = self.is_binary || (self.version >= 33 && options.contains('n'));
         let checked = match str::from_utf8(&pattern) {
+            _ if !is_static && (is_binary || self.version < 33) => Ok(()),
+            _ if !is_static => parts.iter().try_for_each(|part| {
+                let mut bytes = Vec::new();
+                self.push_static_string(slice::from_ref(part), &mut bytes);
+                str::from_utf8(&bytes).map_or(Ok(()), |part| regexp::check_part(part, options))
+            }),
             Ok(pattern) => regexp::check(pattern, options, self.is_binary, self.version),
             Err(_) if is_binary => Ok(()),
             Err(_) => Err("invalid multibyte character"),
@@ -1898,6 +1903,7 @@ impl Convert<'_> {
         begin: usize,
         end: usize,
         parts: &[Ast],
+        rereads_heredocs: bool,
     ) -> Vec<Result<(usize, usize), Slot>> {
         let mut out = Vec::new();
         let mut at = begin;
@@ -1910,7 +1916,14 @@ impl Convert<'_> {
                 part,
                 Ast::Ivar(_) | Ast::Gvar(_) | Ast::Cvar(_) | Ast::BackRef(_) | Ast::NthRef(_)
             );
-            let slot = self.convert(part);
+            let slot = if rereads_heredocs {
+                let heredocs = mem::take(&mut self.heredocs);
+                let slot = self.convert(part);
+                self.heredocs = heredocs;
+                slot
+            } else {
+                self.convert(part)
+            };
             self.gap(at, span.begin - usize::from(bare), &mut out);
             out.push(Err(slot));
             at = span.end;
@@ -1956,7 +1969,7 @@ impl Convert<'_> {
             },
             at_line_begin: true,
         };
-        for run in self.content(body.begin, body.end, parts) {
+        for run in self.content(body.begin, body.end, parts, self.version < 33) {
             let (begin, end) = match run {
                 Ok(span) => span,
                 Err(part) => {

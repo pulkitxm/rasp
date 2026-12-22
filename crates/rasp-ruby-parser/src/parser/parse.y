@@ -3083,24 +3083,19 @@ endless_command_def: defn_head f_opt_paren_args tEQL command
                             self.builder.begin_keyword($<Token>1, $<MaybeBoxedNode>3, $<Token>4)
                         );
                     }
-                | tLPAREN_ARG { self.yylexer.lex_state.set(EXPR_ENDARG); $<None>$ = Value::None; } rparen
+                | tLPAREN_ARG compstmt { self.yylexer.lex_state.set(EXPR_ENDARG); $<None>$ = Value::None; } tRPAREN
                     {
+                        let stmt = $<MaybeBoxedNode>2;
+                        if let Some(stmt) = &stmt {
+                            self.builder.check_paren_arg(stmt)?;
+                        }
+                        if self.has_separator(&@1, &stmt, &@4) {
+                            self.builder.since(33, &@2)?;
+                        }
                         $$ = Value::Node(
                             self.builder.begin(
                                 $<Token>1,
-                                None,
-                                $<Token>3
-                            )
-                        );
-                    }
-                | tLPAREN_ARG stmt { self.yylexer.lex_state.set(EXPR_ENDARG); $<None>$ = Value::None; } rparen
-                    {
-                        let stmt = $<BoxedNode>2;
-                        self.builder.check_paren_arg(&stmt)?;
-                        $$ = Value::Node(
-                            self.builder.begin(
-                                $<Token>1,
-                                Some(stmt),
+                                stmt,
                                 $<Token>4
                             )
                         );
@@ -5973,7 +5968,7 @@ xstring_contents: /* none */
                     {
                         self.yylexer.cond.pop();
                         self.yylexer.cmdarg.pop();
-                        self.yylexer.strterm = $<MaybeStrTerm>3;
+                        self.yylexer.resume_literal($<MaybeStrTerm>3);
                         self.yylexer.lex_state.set($<Num>4);
                         self.yylexer.brace_nest = $<Num>5;
                         self.yylexer.buffer.heredoc_indent = $<Num>6;
@@ -7254,10 +7249,28 @@ impl Parser {
         token
     }
 
+    fn has_separator(&self, begin: &Loc, statements: &Option<Box<Node>>, end: &Loc) -> bool {
+        if matches!(statements.as_deref(), Some(Node::Begin(statements)) if statements.begin_l.is_none()) {
+            return true;
+        }
+        let first = self.tokens.iter().rev().take_while(|token| token.loc.begin > begin.begin).last();
+        let last = self
+            .tokens
+            .iter()
+            .rev()
+            .skip_while(|token| token.loc.begin >= end.begin || token.token_type == Lexer::tNL)
+            .next();
+        [first, last]
+            .into_iter()
+            .flatten()
+            .any(|token| token.token_type == Lexer::tSEMI)
+    }
+
     fn check_kwarg_name(&self, ident_t: &Token) -> Result<(), ()> {
         let name = clone_value(ident_t);
         let first_char = name.as_str().chars().next().expect("kwarg name can't be empty");
-        if first_char.is_lowercase() || first_char == '_' {
+        let has_suffix = self.version >= 33 && name.ends_with(['?', '!']);
+        if !has_suffix && (first_char.is_lowercase() || first_char == '_') {
             Ok(())
         } else {
             let loc = ident_t.loc;

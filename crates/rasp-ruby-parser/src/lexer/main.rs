@@ -168,6 +168,15 @@ impl Lexer {
         .then_some(newline)
     }
 
+    fn is_block_comment_mark(&self, word: &str) -> bool {
+        let begin = self.buffer.pcur;
+        if self.version < 33 {
+            self.buffer.substr_at(begin, begin + word.len()) == Some(word.as_bytes())
+        } else {
+            self.buffer.is_word_match(word)
+        }
+    }
+
     fn is_end_marker(&self, cmd_state: bool) -> bool {
         if self.version >= 33 {
             return self.buffer.was_bol() && self.buffer.is_whole_match(b"__END__", 0);
@@ -193,12 +202,15 @@ impl Lexer {
 
     pub(crate) fn is_before_term(&self, from: usize) -> bool {
         let mut ptr = from;
-        while matches!(self.buffer.byte_at(ptr).as_option(), Some(b' ' | b'\t')) {
+        while matches!(
+            self.buffer.byte_at(ptr).as_option(),
+            Some(b' ' | b'\t' | b'\r')
+        ) {
             ptr += 1;
         }
         matches!(
             self.buffer.byte_at(ptr).as_option(),
-            None | Some(b'\n' | b'\r' | b';' | b'#')
+            None | Some(b'\n' | b';' | b'#')
         )
     }
 
@@ -488,7 +500,7 @@ impl Lexer {
                 Some(b'=') => {
                     if self.buffer.was_bol() {
                         // skip embedded rd document
-                        if self.buffer.is_word_match("begin") {
+                        if self.is_block_comment_mark("begin") {
                             let begin_loc = self.loc(self.buffer.pcur - 1, self.buffer.pcur + 5);
                             self.buffer.goto_eol();
                             loop {
@@ -501,7 +513,7 @@ impl Lexer {
                                     );
                                     return Self::END_OF_INPUT;
                                 }
-                                if c == b'=' && self.buffer.is_word_match("end") {
+                                if c == b'=' && self.is_block_comment_mark("end") {
                                     break;
                                 }
                                 self.buffer.pushback(c);
@@ -615,7 +627,7 @@ impl Lexer {
                 }
 
                 Some(b'"') => {
-                    label = if self.lex_state.is_label_possible(cmd_state) {
+                    label = if self.is_label_allowed(cmd_state) {
                         str_label
                     } else {
                         0
@@ -643,7 +655,7 @@ impl Lexer {
                 }
 
                 Some(b'\'') => {
-                    label = if self.lex_state.is_label_possible(cmd_state) {
+                    label = if self.is_label_allowed(cmd_state) {
                         str_label
                     } else {
                         0
@@ -677,7 +689,9 @@ impl Lexer {
                         self.set_yylval_id("&=");
                         self.lex_state.set(EXPR_BEG);
                         return Self::tOP_ASGN;
-                    } else if c == b'.' {
+                    } else if c == b'.'
+                        && !(self.version < 33 && self.lex_state.is_some(EXPR_MID | EXPR_DOT))
+                    {
                         self.set_yylval_id("&.");
                         self.lex_state.set(EXPR_DOT);
                         if self.version < 23 {
@@ -734,7 +748,9 @@ impl Lexer {
                             return Self::tOP_ASGN;
                         }
                         self.buffer.pushback(c);
-                        if last_state.is_some(EXPR_BEG) {
+                        if last_state.is_some(EXPR_BEG)
+                            || matches!(self.version, 27..=32) && last_state.is_some(EXPR_MID)
+                        {
                             self.buffer.pushback(b'|');
                             return Self::tPIPE;
                         }
@@ -1372,6 +1388,11 @@ impl Lexer {
             self.yyerror0(DiagnosticMessage::InvalidMultibyteChar {});
         }
         result
+    }
+
+    pub(crate) fn is_label_allowed(&self, cmd_state: bool) -> bool {
+        self.version < 33 && self.lex_state.is_some(EXPR_MID)
+            || self.lex_state.is_label_possible(cmd_state)
     }
 
     pub(crate) fn is_label_suffix(&self, n: usize) -> bool {

@@ -38,8 +38,8 @@ Other checks:
 - The resolved configuration of all 306 projects in the test data that have a `.rubocop.yml`: all
   identical, 103597 cop configurations. This covers `inherit_from`, `inherit_gem`, `inherit_mode`
   and nested directories.
-- Syntax tree, node locations and tokens of 340 snippets for each of 12 Ruby versions from 2.0 to
-  4.0: all 4080 identical. Two more snippets with a null byte, in `%W[]` and in `<<~`, differ before
+- Syntax tree, node locations and tokens of 697 snippets for each of 12 Ruby versions from 2.0 to
+  4.0: all 8364 identical. Two more snippets with a null byte, in `%W[]` and in `<<~`, differ before
   Ruby 3.3 and are left out of the test.
 - The check for redundant `rubocop:disable` and `rubocop:enable` comments with its extra inspection
   loop: 885 files with real, tested or random directives, with the Layout cops switched on. 440 more
@@ -117,6 +117,10 @@ too, 6 of them are templates.
 - ERB in a `.rubocop.yml`, and a remote configuration that is not in the cache.
 - The options file `.rubocop`.
 - Code that is nested more than 1000 levels deep is left as it is, with a message.
+- Regular expressions that Ruby rejects and rasp-ruby accepts: a look-behind of variable length, a
+  group that calls itself without end, and an escape that starts a range backwards (`[b-\u{41}]`).
+- Source files with non-ASCII characters in a rare encoding such as CP437 or ISO-2022-JP: RuboCop
+  converts them, rasp-ruby reports an unsupported encoding.
 
 ## Speed and size
 
