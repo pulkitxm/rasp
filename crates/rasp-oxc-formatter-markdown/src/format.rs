@@ -3,7 +3,7 @@ use oxc_diagnostics::OxcDiagnostic;
 use oxc_formatter_core::{
     Document, EmbeddedIr, Format, FormatSession, FormatState, Formatted, Formatter, InputKind,
     builders::{empty_line, hard_line_break, text},
-    spec::{FrontMatter, blank_front_matter, parse_front_matter},
+    spec::{self, FrontMatter, blank_front_matter},
     write, write_front_matter,
 };
 use oxc_markdown_parser::{Parser, Span, ast::Root};
@@ -192,6 +192,20 @@ fn parse_root<'a>(
     let outside_tags: &'a [usize] = allocator.alloc_slice_copy(&outside_tags);
 
     Ok(ParsedMarkdown { root, blanks, source, outside_tags, front_matter, has_bom })
+}
+
+fn parse_front_matter(source: &str) -> Option<FrontMatter<'_>> {
+    let fm = spec::parse_front_matter(source)?;
+    let rest = source[fm.raw.len()..].lines().next().unwrap_or_default().trim_end();
+    if !rest.starts_with([' ', '\t']) || rest.trim().is_empty() {
+        return Some(fm);
+    }
+    let end = fm.raw.len() + rest.len();
+    Some(FrontMatter {
+        raw: &source[..end],
+        end_delimiter: &source[fm.raw.len() - fm.end_delimiter.len()..end],
+        ..fm
+    })
 }
 
 /// Emits the front matter and the blocks with the final newline.
