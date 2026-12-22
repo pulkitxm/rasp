@@ -111,6 +111,25 @@ fn clang_tidy_and_shellcheck_are_not_handed_vendored_files() {
 }
 
 #[test]
+fn shellcheck_is_handed_scripts_in_a_java_package_named_external() {
+    let dir = project(None);
+    let package = dir.path().join("src/org/acme/external");
+    std::fs::create_dir_all(&package).unwrap_or_else(|error| panic!("{error}"));
+    std::fs::write(package.join("run.sh"), SHELL).unwrap_or_else(|error| panic!("{error}"));
+    std::fs::write(
+        package.join("package-info.java"),
+        "package org.acme.external;\n",
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    let tools = fakes();
+    let run = lint(dir.path(), &["src"], tools.path());
+    assert_eq!(
+        run.handed,
+        ["src/a.c", "src/org/acme/external/run.sh", "src/x.sh"]
+    );
+}
+
+#[test]
 fn oxlint_skips_vendored_folders() {
     let dir = project(None);
     let tools = fakes();

@@ -847,7 +847,7 @@ pub(crate) fn walk_lintable(roots: &[PathBuf], vendored: bool) -> impl Iterator<
                 && (vendored
                     || entry.depth() == 0
                     || !entry.file_type().is_some_and(|kind| kind.is_dir())
-                    || !engine::VENDORED.contains(&entry.file_name().to_string_lossy().as_ref()))
+                    || !engine::is_vendored(entry.path()))
         });
     })
 }
