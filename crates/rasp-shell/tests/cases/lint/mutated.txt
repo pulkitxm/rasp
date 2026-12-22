@@ -2289,3 +2289,5598 @@ echo $v\  | sed 's/a/b/'
 2154 3:6-3:8 warning
 2086 3:6-3:8 info 7@3:6-3:6>"\"" 7@3:8-3:8<"\""
 2250 3:6-3:8 style 7@3:6-3:7>"${" 7@3:8-3:8<"}"
+=== commands and pipes 1|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+! [$x -lt 3 ]
+---
+2335 3:1-3:2 style
+1035 3:3-3:4 error
+2292 3:3-3:14 style 6@3:3-3:3>"[" 6@3:14-3:14<"]"
+2154 3:4-3:6 warning
+2086 3:4-3:6 info 9@3:4-3:4>"\"" 9@3:6-3:6<"\""
+2250 3:4-3:6 style 9@3:4-3:5>"${" 9@3:6-3:6<"}"
+=== commands and pipes 2|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+"$(a)$(b)"
+---
+2312 3:4-3:5 info
+=== commands and pipes 3|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+"$(echo a)"; b $?
+---
+2116 3:2-3:11 style
+=== commands and pipes 4|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+"$(printf %-)"
+---
+2183 3:11-3:13 warning
+=== commands and pipes 5|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+"$(printf %s)"
+---
+2183 3:11-3:13 warning
+=== commands and pipes 6|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+"$(printf a)"
+---
+=== commands and pipes 7|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+$( [[$x ]] )
+---
+2091 3:1-3:13 warning
+1035 3:4-3:6 error
+2244 3:6-3:8 style 12@3:6-3:6>"-n "
+2250 3:6-3:8 style 13@3:6-3:7>"${" 13@3:8-3:8<"}"
+=== commands and pipes 8|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+$([$x ])
+---
+2091 3:1-3:9 warning
+1035 3:3-3:4 error
+2292 3:3-3:8 style 10@3:3-3:3>"[" 10@3:8-3:8<"]"
+2086 3:4-3:6 info 13@3:4-3:4>"\"" 13@3:6-3:6<"\""
+2244 3:4-3:6 style 12@3:4-3:4>"-n "
+2250 3:4-3:6 style 13@3:4-3:5>"${" 13@3:6-3:6<"}"
+=== commands and pipes 9|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+$(a) $(b)
+---
+2046 3:6-3:10 warning
+2312 3:8-3:9 info
+=== commands and pipes 10|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+$(a)$(b)
+---
+2046 3:1-3:5 warning
+2312 3:3-3:4 info
+2046 3:5-3:9 warning
+=== commands and pipes 11|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+$(a)/$(b)
+---
+2046 3:1-3:5 warning
+2312 3:3-3:4 info
+2046 3:6-3:10 warning
+=== commands and pipes 12|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+$(a)/b
+---
+2046 3:1-3:5 warning
+=== commands and pipes 13|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+$(b) <(c)
+---
+2312 3:8-3:9 info
+=== commands and pipes 14|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+$(echo a) $?
+---
+2116 3:1-3:10 style
+=== commands and pipes 15|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+$(echo a); b $?
+---
+2091 3:1-3:10 warning
+2116 3:1-3:10 style
+=== commands and pipes 16|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+$(let x)
+---
+2091 3:1-3:9 warning
+2219 3:3-3:8 style
+2154 3:7-3:8 warning
+=== commands and pipes 17|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+$(let x=1)
+---
+2091 3:1-3:11 warning
+2219 3:3-3:10 style
+2034 3:8-3:9 warning
+=== commands and pipes 18|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+$(let)
+---
+2091 3:1-3:7 warning
+2219 3:3-3:6 style
+=== commands and pipes 19|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+( exit ); echo; b $?
+---
+2320 3:19-3:21 warning
+=== commands and pipes 20|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+(( $(echo a) + $? ))
+---
+2116 3:4-3:13 style
+=== commands and pipes 21|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+<<''
+---
+2188 3:1-3:5 warning
+=== commands and pipes 22|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+<<'' >a
+b
+
+---
+2188 3:1-3:5 warning
+=== commands and pipes 23|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+<b | c
+---
+2189 3:1-3:3 error
+=== commands and pipes 24|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+`[$x  ]`
+---
+2092 3:1-3:9 warning
+2006 3:1-3:9 style 7@3:1-3:2>"$(" 7@3:8-3:9<")"
+1035 3:2-3:3 error
+2292 3:2-3:8 style 10@3:2-3:2>"[" 10@3:8-3:8<"]"
+2086 3:3-3:5 info 13@3:3-3:3>"\"" 13@3:5-3:5<"\""
+2244 3:3-3:5 style 12@3:3-3:3>"-n "
+2250 3:3-3:5 style 13@3:3-3:4>"${" 13@3:5-3:5<"}"
+=== commands and pipes 25|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+`echo "$x" | wc -c `
+---
+2092 3:1-3:21 warning
+2006 3:1-3:21 style 7@3:1-3:2>"$(" 7@3:20-3:21<")"
+2000 3:2-3:20 style
+2154 3:8-3:10 warning
+2250 3:8-3:10 style 13@3:8-3:9>"${" 13@3:10-3:10<"}"
+=== commands and pipes 26|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+`echo "$x"|wc -c `
+---
+2092 3:1-3:19 warning
+2006 3:1-3:19 style 7@3:1-3:2>"$(" 7@3:18-3:19<")"
+2000 3:2-3:18 style
+2154 3:8-3:10 warning
+2250 3:8-3:10 style 13@3:8-3:9>"${" 13@3:10-3:10<"}"
+=== commands and pipes 27|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+`echo "$x"|wc -c`
+---
+2092 3:1-3:18 warning
+2006 3:1-3:18 style 7@3:1-3:2>"$(" 7@3:17-3:18<")"
+2000 3:2-3:17 style
+2154 3:8-3:10 warning
+2250 3:8-3:10 style 13@3:8-3:9>"${" 13@3:10-3:10<"}"
+=== commands and pipes 28|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+`echo $x | wc -c `
+---
+2092 3:1-3:19 warning
+2006 3:1-3:19 style 7@3:1-3:2>"$(" 7@3:18-3:19<")"
+2000 3:2-3:18 style
+2154 3:7-3:9 warning
+2086 3:7-3:9 info 12@3:7-3:7>"\"" 12@3:9-3:9<"\""
+2250 3:7-3:9 style 12@3:7-3:8>"${" 12@3:9-3:9<"}"
+=== commands and pipes 29|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+`echo $x""|wc -c`
+---
+2092 3:1-3:18 warning
+2006 3:1-3:18 style 7@3:1-3:2>"$(" 7@3:17-3:18<")"
+2000 3:2-3:17 style
+2154 3:7-3:9 warning
+2086 3:7-3:9 info 12@3:7-3:7>"\"" 12@3:9-3:9<"\""
+2250 3:7-3:9 style 12@3:7-3:8>"${" 12@3:9-3:9<"}"
+=== commands and pipes 30|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a "$(echo b)" $?
+---
+2116 3:4-3:13 style
+=== commands and pipes 31|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a $(b)$(c)
+---
+2046 3:3-3:7 warning
+2312 3:5-3:6 info
+2046 3:7-3:11 warning
+2312 3:9-3:10 info
+=== commands and pipes 32|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a $(echo b) $?
+---
+2046 3:3-3:12 warning
+2116 3:3-3:12 style
+=== commands and pipes 33|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a & <b | c
+---
+2189 3:5-3:7 error
+=== commands and pipes 34|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a > $b c
+---
+2154 3:5-3:7 warning
+2086 3:5-3:7 info 8@3:5-3:5>"\"" 8@3:7-3:7<"\""
+2250 3:5-3:7 style 8@3:5-3:6>"${" 8@3:7-3:7<"}"
+=== commands and pipes 35|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | >""
+---
+2312 3:1-3:2 info
+2189 3:5-3:8 error
+=== commands and pipes 36|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | >"$b"
+---
+2312 3:1-3:2 info
+2189 3:5-3:10 error
+2154 3:7-3:9 warning
+2250 3:7-3:9 style 9@3:7-3:8>"${" 9@3:9-3:9<"}"
+=== commands and pipes 37|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | >b
+---
+2312 3:1-3:2 info
+2189 3:5-3:7 error
+=== commands and pipes 38|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | b; `c` | d
+---
+2312 3:1-3:2 info
+2092 3:8-3:11 warning
+2312 3:8-3:11 info
+2006 3:8-3:11 style 7@3:8-3:9>"$(" 7@3:10-3:11<")"
+2312 3:9-3:10 info
+=== commands and pipes 39|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | egrep -q b; set -o pipefail
+---
+2337 3:5-3:15 warning
+2196 3:5-3:10 info
+=== commands and pipes 40|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep "$x" -q; set -o pipefail
+---
+2337 3:5-3:17 warning
+2154 3:11-3:13 warning
+2250 3:11-3:13 style 8@3:11-3:12>"${" 8@3:13-3:13<"}"
+=== commands and pipes 41|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep "-q" a; set -o pipefail
+---
+2337 3:5-3:16 warning
+=== commands and pipes 42|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep -qpipefail && set -o pipefail
+---
+=== commands and pipes 43|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep b -q; set -o pipefail
+---
+2337 3:5-3:14 warning
+=== commands and pipes 44|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | head -1; set -o pipefail
+---
+=== commands and pipes 45|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | sudo grep -q b; set -o pipefail
+---
+=== commands and pipes 46|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a; >b | c
+---
+2189 3:4-3:6 error
+2260 3:4-3:5 error
+=== commands and pipes 47|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a; return; echo; a $?
+---
+2317 3:12-3:16 info
+2317 3:18-3:22 info
+=== commands and pipes 48|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+b "$(echo a)$?"
+---
+2116 3:4-3:13 style
+=== commands and pipes 49|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+b <<<$(echo a) $?
+---
+2046 3:6-3:15 warning
+2116 3:6-3:15 style
+=== commands and pipes 50|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+b >$(echo a) $?
+---
+2046 3:4-3:13 warning
+2116 3:4-3:13 style
+=== commands and pipes 51|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+b a <a >a
+---
+2094 3:3-3:4 info
+2094 3:6-3:7 info
+2094 3:9-3:10 info
+=== commands and pipes 52|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+case $(echo a) in $?) b;; esac
+---
+2249 3:1-3:31 info
+2116 3:6-3:15 style
+2254 3:19-3:21 warning
+=== commands and pipes 53|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+case $(echo a) in b) c $?;; esac
+---
+2249 3:1-3:33 info
+2116 3:6-3:15 style
+=== commands and pipes 54|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+case a in a) exit;; *) exit;; esac; echo; b $?
+---
+2194 3:6-3:7 warning
+2317 3:37-3:41 info
+2317 3:43-3:47 info
+=== commands and pipes 55|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+cat <<""
+a
+
+---
+=== commands and pipes 56|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+cat <<''
+a
+
+---
+=== commands and pipes 57|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo "$(printf %-)"
+---
+2005 3:6-3:20 style
+2183 3:16-3:18 warning
+=== commands and pipes 58|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo "$x" | wc -c
+---
+2000 3:1-3:18 style
+2154 3:7-3:9 warning
+2250 3:7-3:9 style 8@3:7-3:8>"${" 8@3:9-3:9<"}"
+=== commands and pipes 59|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo "a$x" | wc -c
+---
+2154 3:8-3:10 warning
+2250 3:8-3:10 style 8@3:8-3:9>"${" 8@3:10-3:10<"}"
+=== commands and pipes 60|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo $(echo a) $?
+---
+2046 3:6-3:15 warning
+2116 3:6-3:15 style
+=== commands and pipes 61|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo $(let x)
+---
+2046 3:6-3:14 warning
+2005 3:6-3:14 style
+2219 3:8-3:13 style
+2154 3:12-3:13 warning
+=== commands and pipes 62|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo $(let x=$(b))
+---
+2046 3:6-3:19 warning
+2005 3:6-3:19 style
+2219 3:8-3:18 style
+2034 3:13-3:14 warning
+=== commands and pipes 63|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo $x"" | wc -c
+---
+2000 3:1-3:18 style
+2154 3:6-3:8 warning
+2086 3:6-3:8 info 7@3:6-3:6>"\"" 7@3:8-3:8<"\""
+2250 3:6-3:8 style 7@3:6-3:7>"${" 7@3:8-3:8<"}"
+=== commands and pipes 64|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo $x"a" | wc -c
+---
+2154 3:6-3:8 warning
+2086 3:6-3:8 info 7@3:6-3:6>"\"" 7@3:8-3:8<"\""
+2250 3:6-3:8 style 7@3:6-3:7>"${" 7@3:8-3:8<"}"
+=== commands and pipes 65|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo $x$y | wc -c
+---
+2154 3:6-3:8 warning
+2086 3:6-3:8 info 7@3:6-3:6>"\"" 7@3:8-3:8<"\""
+2250 3:6-3:8 style 7@3:6-3:7>"${" 7@3:8-3:8<"}"
+2154 3:8-3:10 warning
+2086 3:8-3:10 info 7@3:8-3:8>"\"" 7@3:10-3:10<"\""
+2250 3:8-3:10 style 7@3:8-3:9>"${" 7@3:10-3:10<"}"
+=== commands and pipes 66|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo '' | wc -c
+---
+=== commands and pipes 67|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; >$(a) c $?
+---
+2046 3:8-3:12 warning
+=== commands and pipes 68|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; [ $(b) ]; c $?
+---
+2292 3:7-3:15 style 5@3:7-3:7>"[" 5@3:15-3:15<"]"
+2046 3:9-3:13 warning
+2243 3:9-3:13 style 7@3:9-3:9>"-n "
+2312 3:11-3:12 info
+=== commands and pipes 69|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; a=$(b); c $?
+---
+2034 3:7-3:8 warning
+=== commands and pipes 70|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; b $(c $?)
+---
+2046 3:9-3:16 warning
+2312 3:11-3:15 info
+2320 3:13-3:15 warning
+=== commands and pipes 71|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; b >$(a); c $?
+---
+2046 3:10-3:14 warning
+=== commands and pipes 72|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; b() { c $?; }; b
+---
+=== commands and pipes 73|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; c "$(a)$?"
+---
+2312 3:12-3:13 info
+=== commands and pipes 74|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; c $(a) $?
+---
+2046 3:9-3:13 warning
+2312 3:11-3:12 info
+=== commands and pipes 75|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; case $(a) in b) c $?;; esac
+---
+2249 3:7-3:34 info
+=== commands and pipes 76|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; case $x in a) c;; esac; e $?
+---
+2249 3:7-3:29 info
+2154 3:12-3:14 warning
+2250 3:12-3:14 style 7@3:12-3:13>"${" 7@3:14-3:14<"}"
+=== commands and pipes 77|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; case a in $(b)) c $?;; esac
+---
+2249 3:7-3:34 info
+2194 3:12-3:13 warning
+2254 3:17-3:21 warning
+=== commands and pipes 78|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; case a in $(b)) c;; a) d $?;; esac
+---
+2249 3:7-3:41 info
+2194 3:12-3:13 warning
+2254 3:17-3:21 warning
+=== commands and pipes 79|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; case a in a) c $?;; $(b)) d;; esac
+---
+2249 3:7-3:41 info
+2194 3:12-3:13 warning
+2320 3:22-3:24 warning
+2254 3:27-3:31 warning
+=== commands and pipes 80|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; case a in a) c;; $(b)) d;; esac; e $?
+---
+2249 3:7-3:38 info
+2194 3:12-3:13 warning
+2254 3:24-3:28 warning
+=== commands and pipes 81|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; case a in b) c $?;; esac
+---
+2249 3:7-3:31 info
+2194 3:12-3:13 warning
+2320 3:22-3:24 warning
+=== commands and pipes 82|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; exit && c; b $?
+---
+2317 3:15-3:16 info
+2317 3:18-3:22 info
+=== commands and pipes 83|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; exit | c; b $?
+---
+2312 3:7-3:11 info
+=== commands and pipes 84|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; exit || c; b $?
+---
+2317 3:15-3:16 info
+2317 3:18-3:22 info
+=== commands and pipes 85|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; for ((i=$(a); i<3; i++)); do b $?; done
+---
+=== commands and pipes 86|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; for i in "$(a)"; do b $?; done
+---
+2034 3:7-3:10 warning
+2066 3:16-3:22 error
+=== commands and pipes 87|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; for i in $(a) b; do b $?; done
+---
+2034 3:7-3:10 warning
+=== commands and pipes 88|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; for i in $(a); do b $?; done
+---
+2034 3:7-3:10 warning
+=== commands and pipes 89|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; for i in $(echo a); do b $?; done
+---
+2034 3:7-3:10 warning
+2116 3:16-3:25 style
+2320 3:32-3:34 warning
+=== commands and pipes 90|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; for i in $x; do b $?; done
+---
+2034 3:7-3:10 warning
+2154 3:16-3:18 warning
+2250 3:16-3:18 style 7@3:16-3:17>"${" 7@3:18-3:18<"}"
+2320 3:25-3:27 warning
+=== commands and pipes 91|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; for i in <(a); do b $?; done
+---
+2034 3:7-3:10 warning
+2043 3:16-3:20 warning
+2312 3:18-3:19 info
+2320 3:27-3:29 warning
+=== commands and pipes 92|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; for i in `a`; do $?; done
+---
+2034 3:7-3:10 warning
+2006 3:16-3:19 style 7@3:16-3:17>"$(" 7@3:18-3:19<")"
+=== commands and pipes 93|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; for i in `a`; do b $?; done
+---
+2034 3:7-3:10 warning
+2006 3:16-3:19 style 7@3:16-3:17>"$(" 7@3:18-3:19<")"
+=== commands and pipes 94|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; for i in a $(b) $?; do c; done
+---
+2034 3:7-3:10 warning
+=== commands and pipes 95|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; for i in a $? $(b); do c; done
+---
+2034 3:7-3:10 warning
+2320 3:18-3:20 warning
+=== commands and pipes 96|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; for i in a b; do $?; done
+---
+2034 3:7-3:10 warning
+2320 3:24-3:26 warning
+=== commands and pipes 97|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; for i in a; do b $?; done
+---
+2034 3:7-3:10 warning
+2043 3:16-3:17 warning
+2320 3:24-3:26 warning
+=== commands and pipes 98|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; for i; do "$?"; let x; done
+---
+2034 3:7-3:10 warning
+2320 3:18-3:20 warning
+2219 3:23-3:28 style
+2154 3:27-3:28 warning
+=== commands and pipes 99|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; for i; do "$?"; let; done
+---
+2034 3:7-3:10 warning
+2320 3:18-3:20 warning
+2219 3:23-3:26 style
+=== commands and pipes 100|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; for i; do "$?"; true; done
+---
+2034 3:7-3:10 warning
+2320 3:18-3:20 warning
+=== commands and pipes 101|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; if a; then exit; fi; b $?
+---
+=== commands and pipes 102|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; select i in $(a); do b $?; done
+---
+2034 3:7-3:13 warning
+=== commands and pipes 103|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; while a; do b $?; done
+---
+=== commands and pipes 104|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; x=$(a) c $?
+---
+2312 3:11-3:12 info
+2320 3:16-3:18 warning
+=== commands and pipes 105|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; x=$(a) y=$? c
+---
+2312 3:11-3:12 info
+=== commands and pipes 106|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+echo; x=$? c
+---
+=== commands and pipes 107|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+exec a; echo; b $?
+---
+2093 3:1-3:7 warning
+2320 3:17-3:19 warning
+=== commands and pipes 108|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+exit; echo; $?
+---
+2317 3:7-3:11 info
+2317 3:13-3:15 info
+=== commands and pipes 109|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+export x=$(echo a) y=$?
+---
+2155 3:8-3:9 warning
+2116 3:10-3:19 style
+=== commands and pipes 110|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+f() { b $?; }; echo; f
+---
+2320 3:9-3:11 warning
+=== commands and pipes 111|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+f() { echo; b $?; }
+---
+2320 3:15-3:17 warning
+=== commands and pipes 112|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+f() { return; echo; b $?; }
+---
+2317 3:15-3:19 info
+2317 3:21-3:25 info
+=== commands and pipes 113|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+f() { return; }; f; echo; b $?
+---
+2320 3:29-3:31 warning
+=== commands and pipes 114|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+for i in $(a; echo a); do b $?; done
+---
+2034 3:1-3:4 warning
+2320 3:29-3:31 warning
+=== commands and pipes 115|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+for i in $(echo a | a); do b $?; done
+---
+2034 3:1-3:4 warning
+=== commands and pipes 116|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+for i in $(echo a) $(b); do b $?; done
+---
+2034 3:1-3:4 warning
+2116 3:10-3:19 style
+=== commands and pipes 117|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+for i in $(echo a) $?; do b $?; done
+---
+2034 3:1-3:4 warning
+2116 3:10-3:19 style
+2320 3:29-3:31 warning
+=== commands and pipes 118|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+for i in $(echo a) $?; do b; done
+---
+2034 3:1-3:4 warning
+2116 3:10-3:19 style
+=== commands and pipes 119|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+for i in $(echo a) b; do b $?; done
+---
+2034 3:1-3:4 warning
+2116 3:10-3:19 style
+2320 3:28-3:30 warning
+=== commands and pipes 120|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+for i in $(echo a); do b; c $?; done
+---
+2034 3:1-3:4 warning
+2116 3:10-3:19 style
+=== commands and pipes 121|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+for i in $(echo a); do b; done; c $?
+---
+2034 3:1-3:4 warning
+2116 3:10-3:19 style
+=== commands and pipes 122|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+for i in $(echo a; a); do b $?; done
+---
+2034 3:1-3:4 warning
+=== commands and pipes 123|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+for i in $(echo); do b $?; done
+---
+2034 3:1-3:4 warning
+2320 3:24-3:26 warning
+=== commands and pipes 124|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+for i in $(printf a); do b $?; done
+---
+2034 3:1-3:4 warning
+2320 3:28-3:30 warning
+=== commands and pipes 125|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+for i in `echo a`; do b $?; done
+---
+2034 3:1-3:4 warning
+2006 3:10-3:18 style 7@3:10-3:11>"$(" 7@3:17-3:18<")"
+2116 3:10-3:18 style
+2320 3:25-3:27 warning
+=== commands and pipes 126|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep -$key b | wc -l
+---
+2312 3:1-3:13 info
+2154 3:7-3:11 warning
+2086 3:7-3:11 info 7@3:7-3:7>"\"" 7@3:11-3:11<"\""
+2250 3:7-3:11 style 7@3:7-3:8>"${" 7@3:11-3:11<"}"
+=== commands and pipes 127|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep --$key b | wc -l
+---
+2312 3:1-3:14 info
+2126 3:1-3:14 style
+2154 3:8-3:12 warning
+2086 3:8-3:12 info 7@3:8-3:8>"\"" 7@3:12-3:12<"\""
+2250 3:8-3:12 style 7@3:8-3:9>"${" 7@3:12-3:12<"}"
+=== commands and pipes 128|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep --only$key b | wc -l
+---
+2312 3:1-3:18 info
+2126 3:1-3:18 style
+2154 3:12-3:16 warning
+2086 3:12-3:16 info 7@3:12-3:12>"\"" 7@3:16-3:16<"\""
+2250 3:12-3:16 style 7@3:12-3:13>"${" 7@3:16-3:16<"}"
+=== commands and pipes 129|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep -A$key b | wc -l
+---
+2312 3:1-3:14 info
+2154 3:8-3:12 warning
+2086 3:8-3:12 info 7@3:8-3:8>"\"" 7@3:12-3:12<"\""
+2250 3:8-3:12 style 7@3:8-3:9>"${" 7@3:12-3:12<"}"
+=== commands and pipes 130|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep -A1 b | wc -l
+---
+2312 3:1-3:11 info
+=== commands and pipes 131|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep -Ao b | wc -l
+---
+2312 3:1-3:11 info
+=== commands and pipes 132|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep -a$key b | wc -l
+---
+2312 3:1-3:14 info
+2154 3:8-3:12 warning
+2086 3:8-3:12 info 7@3:8-3:8>"\"" 7@3:12-3:12<"\""
+2250 3:8-3:12 style 7@3:8-3:9>"${" 7@3:12-3:12<"}"
+=== commands and pipes 133|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep -ao b | wc -l
+---
+2312 3:1-3:11 info
+=== commands and pipes 134|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep -c$key b | wc -l
+---
+2312 3:1-3:14 info
+2154 3:8-3:12 warning
+2086 3:8-3:12 info 7@3:8-3:8>"\"" 7@3:12-3:12<"\""
+2250 3:8-3:12 style 7@3:8-3:9>"${" 7@3:12-3:12<"}"
+=== commands and pipes 135|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep -e o b | wc -l
+---
+2312 3:1-3:12 info
+2126 3:1-3:12 style
+=== commands and pipes 136|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep -e$key | wc -l
+---
+2312 3:1-3:12 info
+2154 3:8-3:12 warning
+2086 3:8-3:12 info 7@3:8-3:8>"\"" 7@3:12-3:12<"\""
+2250 3:8-3:12 style 7@3:8-3:9>"${" 7@3:12-3:12<"}"
+=== commands and pipes 137|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep -eo b | wc -l
+---
+2312 3:1-3:11 info
+=== commands and pipes 138|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep -f $key | wc -l
+---
+2312 3:1-3:13 info
+2126 3:1-3:13 style
+2154 3:9-3:13 warning
+2086 3:9-3:13 info 7@3:9-3:9>"\"" 7@3:13-3:13<"\""
+2250 3:9-3:13 style 7@3:9-3:10>"${" 7@3:13-3:13<"}"
+=== commands and pipes 139|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep -f a b | wc -l
+---
+2312 3:1-3:12 info
+2126 3:1-3:12 style
+=== commands and pipes 140|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep -f"$key" | wc -l
+---
+2312 3:1-3:14 info
+2154 3:9-3:13 warning
+2250 3:9-3:13 style 8@3:9-3:10>"${" 8@3:13-3:13<"}"
+=== commands and pipes 141|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep -f"key" b | wc -l
+---
+2312 3:1-3:15 info
+2126 3:1-3:15 style
+=== commands and pipes 142|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep -f$key b | wc -l
+---
+2312 3:1-3:14 info
+2154 3:8-3:12 warning
+2086 3:8-3:12 info 7@3:8-3:8>"\"" 7@3:12-3:12<"\""
+2250 3:8-3:12 style 7@3:8-3:9>"${" 7@3:12-3:12<"}"
+=== commands and pipes 143|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep -f$key | wc -l
+---
+2312 3:1-3:12 info
+2154 3:8-3:12 warning
+2086 3:8-3:12 info 7@3:8-3:8>"\"" 7@3:12-3:12<"\""
+2250 3:8-3:12 style 7@3:8-3:9>"${" 7@3:12-3:12<"}"
+=== commands and pipes 144|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep -fo a b | wc -l
+---
+2312 3:1-3:13 info
+=== commands and pipes 145|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep -foa b | wc -l
+---
+2312 3:1-3:12 info
+=== commands and pipes 146|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep -fx$key b | wc -l
+---
+2312 3:1-3:15 info
+2154 3:9-3:13 warning
+2086 3:9-3:13 info 7@3:9-3:9>"\"" 7@3:13-3:13<"\""
+2250 3:9-3:13 style 7@3:9-3:10>"${" 7@3:13-3:13<"}"
+=== commands and pipes 147|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep -i$key b | wc -l
+---
+2312 3:1-3:14 info
+2154 3:8-3:12 warning
+2086 3:8-3:12 info 7@3:8-3:8>"\"" 7@3:12-3:12<"\""
+2250 3:8-3:12 style 7@3:8-3:9>"${" 7@3:12-3:12<"}"
+=== commands and pipes 148|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep -l b | wc -l
+---
+2312 3:1-3:10 info
+=== commands and pipes 149|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep -o a b | wc -l
+---
+2312 3:1-3:12 info
+=== commands and pipes 150|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep -o$key | wc -l
+---
+2312 3:1-3:12 info
+2154 3:8-3:12 warning
+2086 3:8-3:12 info 7@3:8-3:8>"\"" 7@3:12-3:12<"\""
+2250 3:8-3:12 style 7@3:8-3:9>"${" 7@3:12-3:12<"}"
+=== commands and pipes 151|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep -r$key b | wc -l
+---
+2312 3:1-3:14 info
+2154 3:8-3:12 warning
+2086 3:8-3:12 info 7@3:8-3:8>"\"" 7@3:12-3:12<"\""
+2250 3:8-3:12 style 7@3:8-3:9>"${" 7@3:12-3:12<"}"
+=== commands and pipes 152|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep -v$key | wc -l
+---
+2312 3:1-3:12 info
+2154 3:8-3:12 warning
+2086 3:8-3:12 info 7@3:8-3:8>"\"" 7@3:12-3:12<"\""
+2250 3:8-3:12 style 7@3:8-3:9>"${" 7@3:12-3:12<"}"
+=== commands and pipes 153|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc
+---
+2312 3:1-3:7 info
+=== commands and pipes 154|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc ""
+---
+2312 3:1-3:7 info
+2126 3:1-3:7 style
+=== commands and pipes 155|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc "$x"
+---
+2312 3:1-3:7 info
+2126 3:1-3:7 style
+2154 3:14-3:16 warning
+2250 3:14-3:16 style 8@3:14-3:15>"${" 8@3:16-3:16<"}"
+=== commands and pipes 156|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc -"$x"
+---
+2312 3:1-3:7 info
+2126 3:1-3:7 style
+2154 3:15-3:17 warning
+2250 3:15-3:17 style 8@3:15-3:16>"${" 8@3:17-3:17<"}"
+=== commands and pipes 157|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc -$
+---
+2312 3:1-3:7 info
+2126 3:1-3:7 style
+=== commands and pipes 158|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc -- -c
+---
+2312 3:1-3:7 info
+2126 3:1-3:7 style
+=== commands and pipes 159|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc --bytes
+---
+2312 3:1-3:7 info
+=== commands and pipes 160|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc --chars
+---
+2312 3:1-3:7 info
+=== commands and pipes 161|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc --foo
+---
+2312 3:1-3:7 info
+2126 3:1-3:7 style
+=== commands and pipes 162|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc --line
+---
+2312 3:1-3:7 info
+2126 3:1-3:7 style
+=== commands and pipes 163|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc --lines
+---
+2312 3:1-3:7 info
+2126 3:1-3:7 style
+=== commands and pipes 164|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc --max-line-length
+---
+2312 3:1-3:7 info
+=== commands and pipes 165|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc --words
+---
+2312 3:1-3:7 info
+=== commands and pipes 166|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc -C
+---
+2312 3:1-3:7 info
+2126 3:1-3:7 style
+=== commands and pipes 167|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc -H
+---
+2312 3:1-3:7 info
+2126 3:1-3:7 style
+=== commands and pipes 168|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc -L
+---
+2312 3:1-3:7 info
+=== commands and pipes 169|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc -c
+---
+2312 3:1-3:7 info
+=== commands and pipes 170|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc -l
+---
+2312 3:1-3:7 info
+2126 3:1-3:7 style
+=== commands and pipes 171|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc -l -c
+---
+2312 3:1-3:7 info
+=== commands and pipes 172|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc -l b
+---
+2312 3:1-3:7 info
+2126 3:1-3:7 style
+=== commands and pipes 173|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc -l-l
+---
+2312 3:1-3:7 info
+2126 3:1-3:7 style
+=== commands and pipes 174|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc -lc
+---
+2312 3:1-3:7 info
+=== commands and pipes 175|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc -lx
+---
+2312 3:1-3:7 info
+2126 3:1-3:7 style
+=== commands and pipes 176|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc -m
+---
+2312 3:1-3:7 info
+=== commands and pipes 177|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc -w
+---
+2312 3:1-3:7 info
+=== commands and pipes 178|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc -x
+---
+2312 3:1-3:7 info
+2126 3:1-3:7 style
+=== commands and pipes 179|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc > c
+---
+2312 3:1-3:7 info
+=== commands and pipes 180|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc b
+---
+2312 3:1-3:7 info
+2126 3:1-3:7 style
+=== commands and pipes 181|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a | wc if
+---
+2312 3:1-3:7 info
+2126 3:1-3:7 style
+=== commands and pipes 182|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+if a; then echo; else exit; fi; b $?
+---
+2320 3:35-3:37 warning
+=== commands and pipes 183|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+if a; then exit; else echo; fi; b $?
+---
+2320 3:35-3:37 warning
+=== commands and pipes 184|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+if a; then exit; else return; fi; echo; b $?
+---
+2317 3:35-3:39 info
+2317 3:41-3:45 info
+=== commands and pipes 185|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+if a; then exit; fi; echo; b $?
+---
+2320 3:30-3:32 warning
+=== commands and pipes 186|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let
+---
+2219 3:1-3:4 style
+=== commands and pipes 187|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "$x++"
+---
+2219 3:1-3:10 style
+2154 3:6-3:8 warning
+2250 3:6-3:8 style 9@3:6-3:7>"${" 9@3:8-3:8<"}"
+=== commands and pipes 188|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "a = b, c = $d"
+---
+2219 3:1-3:19 style
+2034 3:8-3:9 warning
+2154 3:10-3:11 warning
+2034 3:15-3:16 warning
+2154 3:17-3:19 warning
+2250 3:17-3:19 style 9@3:17-3:18>"${" 9@3:19-3:19<"}"
+=== commands and pipes 189|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "x=$(a $z)"
+---
+2219 3:1-3:15 style
+2034 3:7-3:8 warning
+2154 3:12-3:14 warning
+2086 3:12-3:14 info 14@3:12-3:12>"\"" 14@3:14-3:14<"\""
+2250 3:12-3:14 style 14@3:12-3:13>"${" 14@3:14-3:14<"}"
+=== commands and pipes 190|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "x=$y"
+---
+2219 3:1-3:10 style
+2034 3:7-3:8 warning
+2154 3:8-3:10 warning
+2250 3:8-3:10 style 9@3:8-3:9>"${" 9@3:10-3:10<"}"
+=== commands and pipes 191|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "x=$y" "z=$a"
+---
+2219 3:1-3:17 style
+2034 3:5-3:12 warning
+2154 3:8-3:10 warning
+2250 3:8-3:10 style 9@3:8-3:9>"${" 9@3:10-3:10<"}"
+2034 3:14-3:15 warning
+2154 3:15-3:17 warning
+2250 3:15-3:17 style 9@3:15-3:16>"${" 9@3:17-3:17<"}"
+=== commands and pipes 192|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "x=$y" a
+---
+2219 3:1-3:13 style
+2034 3:5-3:12 warning
+2154 3:8-3:10 warning
+2250 3:8-3:10 style 9@3:8-3:9>"${" 9@3:10-3:10<"}"
+2154 3:12-3:13 warning
+=== commands and pipes 193|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "x=1" "y=$x"
+---
+2219 3:1-3:16 style
+2034 3:13-3:14 warning
+2250 3:14-3:16 style 9@3:14-3:15>"${" 9@3:16-3:16<"}"
+=== commands and pipes 194|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let $a$b
+---
+2219 3:1-3:9 style
+2154 3:5-3:7 warning
+2250 3:5-3:7 style 8@3:5-3:6>"${" 8@3:7-3:7<"}"
+2154 3:7-3:9 warning
+2250 3:7-3:9 style 8@3:7-3:8>"${" 8@3:9-3:9<"}"
+=== commands and pipes 195|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let $x
+---
+2219 3:1-3:7 style
+2154 3:5-3:7 warning
+2250 3:5-3:7 style 8@3:5-3:6>"${" 8@3:7-3:7<"}"
+=== commands and pipes 196|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let $x a
+---
+2219 3:1-3:9 style
+2154 3:5-3:7 warning
+2250 3:5-3:7 style 8@3:5-3:6>"${" 8@3:7-3:7<"}"
+2154 3:8-3:9 warning
+=== commands and pipes 197|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let $x++
+---
+2219 3:1-3:9 style
+2154 3:5-3:7 warning
+2250 3:5-3:7 style 9@3:5-3:6>"${" 9@3:7-3:7<"}"
+=== commands and pipes 198|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let 'x' $y
+---
+2219 3:1-3:11 style
+2034 3:5-3:9 warning
+2154 3:9-3:11 warning
+2250 3:9-3:11 style 8@3:9-3:10>"${" 8@3:11-3:11<"}"
+=== commands and pipes 199|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let - $x
+---
+2219 3:1-3:9 style
+2154 3:7-3:9 warning
+2250 3:7-3:9 style 8@3:7-3:8>"${" 8@3:9-3:9<"}"
+=== commands and pipes 200|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let -- $x
+---
+2219 3:1-3:10 style
+2154 3:8-3:10 warning
+2250 3:8-3:10 style 8@3:8-3:9>"${" 8@3:10-3:10<"}"
+=== commands and pipes 201|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let a $x
+---
+2219 3:1-3:9 style
+2154 3:5-3:6 warning
+2154 3:7-3:9 warning
+2250 3:7-3:9 style 8@3:7-3:8>"${" 8@3:9-3:9<"}"
+=== commands and pipes 202|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let a=$b*2 c=3
+---
+2219 3:1-3:15 style
+2034 3:6-3:7 warning
+2154 3:7-3:9 warning
+2250 3:7-3:9 style 10@3:7-3:8>"${" 10@3:9-3:9<"}"
+2034 3:13-3:14 warning
+=== commands and pipes 203|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let a=$b,c=$d
+---
+2219 3:1-3:14 style
+2034 3:6-3:7 warning
+2154 3:7-3:9 warning
+2250 3:7-3:9 style 9@3:7-3:8>"${" 9@3:9-3:9<"}"
+2034 3:11-3:12 warning
+2154 3:12-3:14 warning
+2250 3:12-3:14 style 9@3:12-3:13>"${" 9@3:14-3:14<"}"
+=== commands and pipes 204|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x++
+---
+2219 3:1-3:8 style
+=== commands and pipes 205|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x+=$y
+---
+2219 3:1-3:10 style
+2154 3:8-3:10 warning
+2250 3:8-3:10 style 9@3:8-3:9>"${" 9@3:10-3:10<"}"
+=== commands and pipes 206|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x="$y"
+---
+2219 3:1-3:11 style
+2034 3:6-3:7 warning
+2154 3:8-3:10 warning
+2250 3:8-3:10 style 10@3:8-3:9>"${" 10@3:10-3:10<"}"
+=== commands and pipes 207|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x=$((y+$z))
+---
+2219 3:1-3:16 style
+2034 3:6-3:7 warning
+2154 3:10-3:11 warning
+2154 3:12-3:14 warning
+2004 3:12-3:14 style
+2250 3:12-3:14 style 13@3:12-3:13>"${" 13@3:14-3:14<"}"
+=== commands and pipes 208|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x=$(a $z)
+---
+2219 3:1-3:14 style
+2034 3:6-3:7 warning
+2154 3:11-3:13 warning
+2086 3:11-3:13 info 14@3:11-3:11>"\"" 14@3:13-3:13<"\""
+2250 3:11-3:13 style 14@3:11-3:12>"${" 14@3:13-3:13<"}"
+=== commands and pipes 209|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x=$y
+---
+2219 3:1-3:9 style
+2034 3:6-3:7 warning
+2154 3:7-3:9 warning
+2250 3:7-3:9 style 9@3:7-3:8>"${" 9@3:9-3:9<"}"
+=== commands and pipes 210|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x=$y > $z
+---
+2219 3:1-3:14 style
+2034 3:6-3:7 warning
+2154 3:7-3:9 warning
+2250 3:7-3:9 style 9@3:7-3:8>"${" 9@3:9-3:9<"}"
+2154 3:12-3:14 warning
+2086 3:12-3:14 info 8@3:12-3:12>"\"" 8@3:14-3:14<"\""
+2250 3:12-3:14 style 8@3:12-3:13>"${" 8@3:14-3:14<"}"
+=== commands and pipes 211|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x=$y a
+---
+2219 3:1-3:11 style
+2034 3:6-3:7 warning
+2154 3:7-3:9 warning
+2250 3:7-3:9 style 9@3:7-3:8>"${" 9@3:9-3:9<"}"
+2154 3:10-3:11 warning
+=== commands and pipes 212|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x=$y z=$a
+---
+2219 3:1-3:14 style
+2034 3:6-3:7 warning
+2154 3:7-3:9 warning
+2250 3:7-3:9 style 9@3:7-3:8>"${" 9@3:9-3:9<"}"
+2034 3:11-3:12 warning
+2154 3:12-3:14 warning
+2250 3:12-3:14 style 9@3:12-3:13>"${" 9@3:14-3:14<"}"
+=== commands and pipes 213|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x=$y+$z
+---
+2219 3:1-3:12 style
+2034 3:6-3:7 warning
+2154 3:7-3:9 warning
+2250 3:7-3:9 style 10@3:7-3:8>"${" 10@3:9-3:9<"}"
+2154 3:10-3:12 warning
+2250 3:10-3:12 style 10@3:10-3:11>"${" 10@3:12-3:12<"}"
+=== commands and pipes 214|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x=$y+$z a
+---
+2219 3:1-3:14 style
+2034 3:6-3:7 warning
+2154 3:7-3:9 warning
+2250 3:7-3:9 style 10@3:7-3:8>"${" 10@3:9-3:9<"}"
+2154 3:10-3:12 warning
+2250 3:10-3:12 style 10@3:10-3:11>"${" 10@3:12-3:12<"}"
+2154 3:13-3:14 warning
+=== commands and pipes 215|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x=${y}$z
+---
+2219 3:1-3:13 style
+2034 3:6-3:7 warning
+2154 3:7-3:11 warning
+2154 3:11-3:13 warning
+2250 3:11-3:13 style 9@3:11-3:12>"${" 9@3:13-3:13<"}"
+=== commands and pipes 216|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x[$y]=1
+---
+2219 3:1-3:12 style
+2154 3:7-3:9 warning
+2250 3:7-3:9 style 11@3:7-3:8>"${" 11@3:9-3:9<"}"
+2034 3:10-3:11 warning
+=== commands and pipes 217|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+local $(a)
+---
+2168 3:1-3:6 error
+2046 3:7-3:11 warning
+=== commands and pipes 218|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+local -r $(a)
+---
+2168 3:1-3:6 error
+2046 3:10-3:14 warning
+2312 3:12-3:13 info
+=== commands and pipes 219|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+local -r x$(a)
+---
+2168 3:1-3:6 error
+2046 3:11-3:15 warning
+2312 3:13-3:14 info
+=== commands and pipes 220|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+ls | declare x
+---
+2012 3:1-3:3 info
+2312 3:1-3:3 info
+2034 3:14-3:15 warning
+=== commands and pipes 221|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+ls | local x=1
+---
+2012 3:1-3:3 info
+2312 3:1-3:3 info
+2168 3:6-3:11 error
+2034 3:12-3:13 warning
+=== commands and pipes 222|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+mkdir -m -p a/b
+---
+2174 3:7-3:9 warning
+=== commands and pipes 223|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+mkdir -p -m a/b
+---
+2174 3:10-3:12 warning
+=== commands and pipes 224|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+mkdir -p a/b -m
+---
+2174 3:14-3:16 warning
+=== commands and pipes 225|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+mkdir -p a/b -m 1
+---
+2174 3:14-3:16 warning
+=== commands and pipes 226|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+mkdir 0755 -p"$x" -m
+---
+2154 3:15-3:17 warning
+2250 3:15-3:17 style 8@3:15-3:16>"${" 8@3:17-3:17<"}"
+2174 3:19-3:21 warning
+=== commands and pipes 227|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+printf "%-$x" 1
+---
+2154 3:11-3:13 warning
+2250 3:11-3:13 style 8@3:11-3:12>"${" 8@3:13-3:13<"}"
+=== commands and pipes 228|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+printf "a%" 
+---
+=== commands and pipes 229|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+printf %-
+---
+2183 3:8-3:10 warning
+=== commands and pipes 230|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+printf %- a
+---
+=== commands and pipes 231|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+printf '%% %5' a
+---
+=== commands and pipes 232|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+printf '%'
+---
+=== commands and pipes 233|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+printf '%- d' 1
+---
+=== commands and pipes 234|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+printf '%5'
+---
+2183 3:8-3:12 warning
+=== commands and pipes 235|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+printf '%5d %-'
+---
+2183 3:8-3:16 warning
+=== commands and pipes 236|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+printf '%l'
+---
+2183 3:8-3:12 warning
+=== commands and pipes 237|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+printf 'a%'
+---
+=== commands and pipes 238|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+printf 'a%-5'
+---
+2183 3:8-3:14 warning
+=== commands and pipes 239|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+printf 'a%.'
+---
+2183 3:8-3:13 warning
+=== commands and pipes 240|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+printf 'a%.3'
+---
+2183 3:8-3:14 warning
+=== commands and pipes 241|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+printf 'a%z'
+---
+2183 3:8-3:13 warning
+=== commands and pipes 242|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+return 1; echo; a $?
+---
+2317 3:11-3:15 info
+2317 3:17-3:21 info
+=== commands and pipes 243|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+return; echo; $?
+---
+2317 3:9-3:13 info
+2317 3:15-3:17 info
+=== commands and pipes 244|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+return; echo; a $?
+---
+2317 3:9-3:13 info
+2317 3:15-3:19 info
+=== commands and pipes 245|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+set -eo pipefail; a | grep --max-count 1 b
+---
+2337 3:23-3:43 warning
+=== commands and pipes 246|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+set -eo pipefail; a | grep --max-count=1 b
+---
+2337 3:23-3:43 warning
+=== commands and pipes 247|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+set -eo pipefail; a | grep -1 -q b
+---
+=== commands and pipes 248|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+set -eo pipefail; a | grep -5q b
+---
+=== commands and pipes 249|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+set -eo pipefail; a | grep -A1 -m 1 b
+---
+2337 3:23-3:38 warning
+=== commands and pipes 250|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+set -eo pipefail; a | grep -A1 -q b
+---
+2337 3:23-3:36 warning
+=== commands and pipes 251|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+set -eo pipefail; a | grep -im1 b
+---
+2337 3:23-3:34 warning
+=== commands and pipes 252|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+set -eo pipefail; a | grep -m 1 b
+---
+2337 3:23-3:34 warning
+=== commands and pipes 253|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+set -eo pipefail; a | grep -m1 b
+---
+2337 3:23-3:33 warning
+=== commands and pipes 254|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+set -eo pipefail; a | grep -m1p b
+---
+2337 3:23-3:34 warning
+=== commands and pipes 255|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+set -eo pipefail; a | grep -q -5 b
+---
+=== commands and pipes 256|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+set -eo pipefail; a | grep -z -m 1 b
+---
+=== commands and pipes 257|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+set -o pipefail; a | grep -q b
+---
+2337 3:22-3:31 warning
+=== commands and pipes 258|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+set | grep -q pipefail && set -o pipefail
+---
+2337 3:7-3:23 warning
+=== commands and pipes 259|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+set | grep -q-e b; set -o pipefail
+---
+=== commands and pipes 260|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+sudo a > -r
+---
+2024 3:8-3:9 warning
+=== commands and pipes 261|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+sudo a >-r
+---
+2024 3:8-3:9 warning
+=== commands and pipes 262|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+test -s a > a
+---
+2094 3:9-3:10 info
+2065 3:11-3:14 warning
+2094 3:13-3:14 info
+=== commands and pipes 263|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+test a > a
+---
+2094 3:6-3:7 info
+2065 3:8-3:11 warning
+2094 3:10-3:11 info
+=== commands and pipes 264|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+test a \> a
+---
+=== commands and pipes 265|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -f x which a
+---
+2023 3:1-3:5 info
+2312 3:9-3:18 info
+=== commands and pipes 266|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -p which a
+---
+2230 3:9-3:14 info
+2312 3:9-3:16 info
+=== commands and pipes 267|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time which a
+---
+2230 3:6-3:11 info
+=== commands and pipes 268|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+tr a-z A-Z
+---
+2018 3:4-3:7 info
+2019 3:8-3:11 info
+=== commands and pipes 269|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+tr a-z {a,b}
+---
+2018 3:4-3:7 info
+=== commands and pipes 270|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+tr {a,b} a-z
+---
+2018 3:10-3:13 info
+=== commands and pipes 271|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+tr {a-z,b} b
+---
+=== commands and pipes 272|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while a; do break; echo; b $?; done
+---
+2320 3:28-3:30 warning
+=== commands and pipes 273|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while a; do continue; echo; b $?; done
+---
+2320 3:31-3:33 warning
+=== commands and pipes 274|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do a $((x == 1)); case $x in a) b;; esac; done
+---
+2213 3:39-3:61 warning
+2220 3:39-3:61 warning
+2249 3:39-3:61 info
+2250 3:44-3:46 style 10@3:44-3:45>"${" 10@3:46-3:46<"}"
+=== commands and pipes 275|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do case $x in "") b
+esac; done
+---
+2213 3:24-4:5 warning
+2213 3:24-4:5 warning
+2220 3:24-4:5 warning
+2249 3:24-4:5 info
+2250 3:29-3:31 style 10@3:29-3:30>"${" 10@3:31-3:31<"}"
+2214 3:35-3:37 warning
+=== commands and pipes 276|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do case $x in "") x=
+esac; done
+---
+2249 3:24-4:5 info
+2250 3:29-3:31 style 10@3:29-3:30>"${" 10@3:31-3:31<"}"
+=== commands and pipes 277|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do case $x in "$y") b
+esac; done
+---
+2249 3:24-4:5 info
+2250 3:29-3:31 style 10@3:29-3:30>"${" 10@3:31-3:31<"}"
+2154 3:36-3:38 warning
+2250 3:36-3:38 style 11@3:36-3:37>"${" 11@3:38-3:38<"}"
+=== commands and pipes 278|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do case $x in "?") b
+esac; done
+---
+2213 3:24-4:5 warning
+2213 3:24-4:5 warning
+2249 3:24-4:5 info
+2250 3:29-3:31 style 10@3:29-3:30>"${" 10@3:31-3:31<"}"
+=== commands and pipes 279|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do case $x in "a") b
+esac; done
+---
+2213 3:24-4:5 warning
+2220 3:24-4:5 warning
+2249 3:24-4:5 info
+2250 3:29-3:31 style 10@3:29-3:30>"${" 10@3:31-3:31<"}"
+=== commands and pipes 280|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do case $x in a) $((x++))
+esac; done
+---
+2249 3:24-4:5 info
+2250 3:29-3:31 style 10@3:29-3:30>"${" 10@3:31-3:31<"}"
+2084 3:38-3:46 error
+=== commands and pipes 281|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do case $x in a) $((x=1))
+esac; done
+---
+2249 3:24-4:5 info
+2250 3:29-3:31 style 10@3:29-3:30>"${" 10@3:31-3:31<"}"
+2084 3:38-3:46 error
+=== commands and pipes 282|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do case $x in a) (x=b)
+esac; done
+---
+2249 3:24-4:5 info
+2250 3:29-3:31 style 10@3:29-3:30>"${" 10@3:31-3:31<"}"
+=== commands and pipes 283|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do case $x in a) c
+esac; x=b; done
+---
+2249 3:24-4:5 info
+2250 3:29-3:31 style 10@3:29-3:30>"${" 10@3:31-3:31<"}"
+=== commands and pipes 284|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do case $x in a) for x in a; do b; done
+esac; done
+---
+2249 3:24-4:5 info
+2250 3:29-3:31 style 10@3:29-3:30>"${" 10@3:31-3:31<"}"
+2043 3:47-3:48 warning
+=== commands and pipes 285|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do case $x in a) getopts c x
+esac; done
+---
+2249 3:24-4:5 info
+2250 3:29-3:31 style 10@3:29-3:30>"${" 10@3:31-3:31<"}"
+=== commands and pipes 286|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do case $x in a) local x=b
+esac; done
+---
+2249 3:24-4:5 info
+2250 3:29-3:31 style 10@3:29-3:30>"${" 10@3:31-3:31<"}"
+2168 3:38-3:43 error
+=== commands and pipes 287|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do case $x in a) printf -v x b
+esac; done
+---
+2249 3:24-4:5 info
+2250 3:29-3:31 style 10@3:29-3:30>"${" 10@3:31-3:31<"}"
+=== commands and pipes 288|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do case $x in a) read x
+esac; done
+---
+2249 3:24-4:5 info
+2250 3:29-3:31 style 10@3:29-3:30>"${" 10@3:31-3:31<"}"
+2162 3:38-3:42 info
+=== commands and pipes 289|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do case $x in a) x+=b
+esac; done
+---
+2249 3:24-4:5 info
+2250 3:29-3:31 style 10@3:29-3:30>"${" 10@3:31-3:31<"}"
+=== commands and pipes 290|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do case $x in a) x=
+esac; done
+---
+2249 3:24-4:5 info
+2250 3:29-3:31 style 10@3:29-3:30>"${" 10@3:31-3:31<"}"
+=== commands and pipes 291|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do case $x in a) x=b c
+esac; done
+---
+2213 3:24-4:5 warning
+2220 3:24-4:5 warning
+2249 3:24-4:5 info
+2250 3:29-3:31 style 10@3:29-3:30>"${" 10@3:31-3:31<"}"
+=== commands and pipes 292|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do case $x in a) x=b;; esac; done; x=c
+---
+2249 3:24-3:48 info
+2250 3:29-3:31 style 10@3:29-3:30>"${" 10@3:31-3:31<"}"
+=== commands and pipes 293|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do case $x in a) x[1]=b
+esac; done
+---
+2249 3:24-4:5 info
+2250 3:29-3:31 style 10@3:29-3:30>"${" 10@3:31-3:31<"}"
+=== commands and pipes 294|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do case $x in a) y=b
+esac; done
+---
+2213 3:24-4:5 warning
+2220 3:24-4:5 warning
+2249 3:24-4:5 info
+2250 3:29-3:31 style 10@3:29-3:30>"${" 10@3:31-3:31<"}"
+2034 3:38-3:39 warning
+=== commands and pipes 295|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do case $x in ab) b
+esac; done
+---
+2213 3:24-4:5 warning
+2213 3:24-4:5 warning
+2220 3:24-4:5 warning
+2249 3:24-4:5 info
+2250 3:29-3:31 style 10@3:29-3:30>"${" 10@3:31-3:31<"}"
+2214 3:35-3:37 warning
+=== commands and pipes 296|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do eval "x=1"; case $x in a) b;; esac; done
+---
+2213 3:36-3:58 warning
+2220 3:36-3:58 warning
+2249 3:36-3:58 info
+2250 3:41-3:43 style 10@3:41-3:42>"${" 10@3:43-3:43<"}"
+=== commands and pipes 297|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do export x; case $x in a) b;; esac; done
+---
+2213 3:34-3:56 warning
+2220 3:34-3:56 warning
+2249 3:34-3:56 info
+2250 3:39-3:41 style 10@3:39-3:40>"${" 10@3:41-3:41<"}"
+=== commands and pipes 298|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do export x=1; case $x in a) b;; esac; done
+---
+2249 3:36-3:58 info
+2250 3:41-3:43 style 10@3:41-3:42>"${" 10@3:43-3:43<"}"
+=== commands and pipes 299|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do let "x = 1"; case $x in a) b;; esac; done
+---
+2219 3:24-3:34 style
+2249 3:37-3:59 info
+2250 3:42-3:44 style 10@3:42-3:43>"${" 10@3:44-3:44<"}"
+=== commands and pipes 300|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do let x++; case $x in a) b;; esac; done
+---
+2219 3:24-3:31 style
+2249 3:33-3:55 info
+2250 3:38-3:40 style 10@3:38-3:39>"${" 10@3:40-3:40<"}"
+=== commands and pipes 301|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do readarray x; case $x in a) b;; esac; done
+---
+2249 3:37-3:59 info
+2128 3:42-3:44 warning
+2250 3:42-3:44 style 10@3:42-3:43>"${" 10@3:44-3:44<"}"
+=== commands and pipes 302|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do unset x; case $x in a) b;; esac; done
+---
+2213 3:33-3:55 warning
+2220 3:33-3:55 warning
+2249 3:33-3:55 info
+2250 3:38-3:40 style 10@3:38-3:39>"${" 10@3:40-3:40<"}"
+=== commands and pipes 303|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while getopts ab x; do x=b; case $x in a) c
+esac; done
+---
+2249 3:29-4:5 info
+2250 3:34-3:36 style 10@3:34-3:35>"${" 10@3:36-3:36<"}"
+=== commands and pipes 304|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while x=1 getopts ab x; do case $x in a) b;; esac; done
+---
+2213 3:28-3:50 warning
+2220 3:28-3:50 warning
+2249 3:28-3:50 info
+2250 3:33-3:35 style 10@3:33-3:34>"${" 10@3:35-3:35<"}"
+=== commands and pipes 305|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+x=$(a)"$(b)"
+---
+2034 3:1-3:2 warning
+2312 3:5-3:6 info
+=== commands and pipes 306|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+x=$(a)$(b)
+---
+2034 3:1-3:2 warning
+2312 3:5-3:6 info
+=== commands and pipes 307|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+x=$(echo "$x" | wc -c )
+---
+2000 3:5-3:23 style
+2250 3:11-3:13 style 14@3:11-3:12>"${" 14@3:13-3:13<"}"
+=== commands and pipes 308|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+x=$(echo a) b $?
+---
+2116 3:3-3:12 style
+=== commands and pipes 309|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+x=$(echo a) y=$?
+---
+2034 3:1-3:2 warning
+2116 3:3-3:12 style
+2034 3:13-3:14 warning
+=== commands and pipes 310|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+x=$(echo a); b $?
+---
+2034 3:1-3:2 warning
+2116 3:3-3:12 style
+=== commands and pipes 311|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+x=$(grep a | wc if)
+---
+2034 3:1-3:2 warning
+2312 3:5-3:11 info
+2126 3:5-3:11 style
+=== commands and pipes 312|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+x=($(echo a) $?)
+---
+2034 3:1-3:2 warning
+2207 3:4-3:13 warning
+2116 3:4-3:13 style
+=== commands and pipes 313|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+x=1 time a
+---
+=== commands and pipes 314|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+x=`echo "$x" | wc -c `
+---
+2006 3:3-3:23 style 8@3:3-3:4>"$(" 8@3:22-3:23<")"
+2000 3:4-3:22 style
+2250 3:10-3:12 style 14@3:10-3:11>"${" 14@3:12-3:12<"}"
+=== commands and pipes 315|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+x=a; while getopts ab x; do case $x in a) b;; esac; done; x=c
+---
+2213 3:29-3:51 warning
+2220 3:29-3:51 warning
+2249 3:29-3:51 info
+2250 3:34-3:36 style 10@3:34-3:35>"${" 10@3:36-3:36<"}"
+=== commands and pipes 316|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+xy | export
+---
+2312 3:1-3:3 info
+2216 3:6-3:12 warning
+=== commands and pipes 317|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+xy | export x
+---
+2312 3:1-3:3 info
+2216 3:6-3:14 warning
+=== commands and pipes 318|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+y=$(echo $(echo a) $?)
+---
+2034 3:1-3:2 warning
+2116 3:3-3:23 style
+2046 3:10-3:19 warning
+2116 3:10-3:19 style
+=== commands and pipes 319|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+{ exit; }; echo; b $?
+---
+2317 3:12-3:16 info
+2317 3:18-3:22 info
+=== commands and pipes 320|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep -qa b; set -o pipefail
+---
+2337 3:5-3:15 warning
+=== commands and pipes 321|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep -bq b; set -o pipefail
+---
+2337 3:5-3:15 warning
+=== commands and pipes 322|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep -c -q b; set -o pipefail
+---
+2337 3:5-3:17 warning
+=== commands and pipes 323|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep -qe b; set -o pipefail
+---
+2337 3:5-3:15 warning
+=== commands and pipes 324|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep -fq b; set -o pipefail
+---
+=== commands and pipes 325|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep -g -q b; set -o pipefail
+---
+=== commands and pipes 326|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep -qi b; set -o pipefail
+---
+2337 3:5-3:15 warning
+=== commands and pipes 327|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep -jq b; set -o pipefail
+---
+=== commands and pipes 328|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep -k -q b; set -o pipefail
+---
+=== commands and pipes 329|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep -qm b; set -o pipefail
+---
+2337 3:5-3:15 warning
+=== commands and pipes 330|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep -nq b; set -o pipefail
+---
+2337 3:5-3:15 warning
+=== commands and pipes 331|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep -o -q b; set -o pipefail
+---
+2337 3:5-3:17 warning
+=== commands and pipes 332|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep -- -q b; set -o pipefail
+---
+=== commands and pipes 333|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep -q -- -p; set -o pipefail
+---
+2337 3:5-3:18 warning
+=== commands and pipes 334|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep --foo -q b; set -o pipefail
+---
+2337 3:5-3:20 warning
+=== commands and pipes 335|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep --quiet --foo b; set -o pipefail
+---
+2337 3:5-3:25 warning
+=== commands and pipes 336|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep --regexp -q; set -o pipefail
+---
+=== commands and pipes 337|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep --regexp=a -q; set -o pipefail
+---
+2337 3:5-3:23 warning
+=== commands and pipes 338|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep -q "$x"; set -o pipefail
+---
+2337 3:5-3:17 warning
+2154 3:14-3:16 warning
+2250 3:14-3:16 style 8@3:14-3:15>"${" 8@3:16-3:16<"}"
+=== commands and pipes 339|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep -q "-p"; set -o pipefail
+---
+=== commands and pipes 340|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep -q -"$x"; set -o pipefail
+---
+2154 3:15-3:17 warning
+2250 3:15-3:17 style 8@3:15-3:16>"${" 8@3:17-3:17<"}"
+=== commands and pipes 341|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep -q -; set -o pipefail
+---
+2337 3:5-3:14 warning
+=== commands and pipes 342|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep -"q" a; set -o pipefail
+---
+2337 3:5-3:16 warning
+=== commands and pipes 343|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep -m; set -o pipefail
+---
+=== commands and pipes 344|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep -q -m; set -o pipefail
+---
+=== commands and pipes 345|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | grep -m 1 b; set -o pipefail
+---
+=== quoted sums 1|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "$x"
+---
+2219 3:1-3:8 style
+2154 3:6-3:8 warning
+2250 3:6-3:8 style 8@3:6-3:7>"${" 8@3:8-3:8<"}"
+=== quoted sums 2|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "x=$y+$z"
+---
+2219 3:1-3:13 style
+2034 3:7-3:8 warning
+2154 3:8-3:10 warning
+2250 3:8-3:10 style 10@3:8-3:9>"${" 10@3:10-3:10<"}"
+2154 3:11-3:13 warning
+2250 3:11-3:13 style 10@3:11-3:12>"${" 10@3:13-3:13<"}"
+=== quoted sums 3|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "x = $y + $z"
+---
+2219 3:1-3:17 style
+2034 3:8-3:9 warning
+2154 3:10-3:12 warning
+2250 3:10-3:12 style 10@3:10-3:11>"${" 10@3:12-3:12<"}"
+2154 3:15-3:17 warning
+2250 3:15-3:17 style 10@3:15-3:16>"${" 10@3:17-3:17<"}"
+=== quoted sums 4|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "x=($y)"
+---
+2219 3:1-3:12 style
+2034 3:7-3:8 warning
+2154 3:9-3:11 warning
+2250 3:9-3:11 style 11@3:9-3:10>"${" 11@3:11-3:11<"}"
+=== quoted sums 5|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "a=$b*2"
+---
+2219 3:1-3:12 style
+2034 3:7-3:8 warning
+2154 3:8-3:10 warning
+2250 3:8-3:10 style 10@3:8-3:9>"${" 10@3:10-3:10<"}"
+=== quoted sums 6|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "$a$b"
+---
+2219 3:1-3:10 style
+2154 3:6-3:8 warning
+2250 3:6-3:8 style 8@3:6-3:7>"${" 8@3:8-3:8<"}"
+2154 3:8-3:10 warning
+2250 3:8-3:10 style 8@3:8-3:9>"${" 8@3:10-3:10<"}"
+=== commands again 1|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+! cd b < c
+---
+2164 3:3-3:11 warning 6@3:11-3:11<" || exit"
+2217 3:3-3:11 warning
+=== commands again 2|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+! ps < a
+---
+2217 3:3-3:9 warning
+=== commands again 3|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+! time -v b
+---
+2023 3:3-3:7 info
+2312 3:11-3:12 info
+=== commands again 4|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+( time -v b ) 2>a
+---
+2023 3:3-3:7 info
+2312 3:11-3:12 info
+=== commands again 5|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+/usr/bin/time -f a b
+---
+=== commands again 6|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+< <(a)
+---
+2188 3:1-3:7 warning
+2312 3:5-3:6 info
+=== commands again 7|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+LC_ALL=C time a
+---
+=== commands again 8|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+[ a ] < <(b)
+---
+2292 3:1-3:6 style 5@3:1-3:1>"[" 5@3:6-3:6<"]"
+2078 3:3-3:4 error
+2312 3:11-3:12 info
+=== commands again 9|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+[[ a ]] < <(b)
+---
+2078 3:4-3:5 error
+2312 3:13-3:14 info
+=== commands again 10|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+[[ x ]]>b|c<b
+---
+2078 3:4-3:5 error
+2260 3:8-3:9 error
+2094 3:9-3:10 info
+2266 3:10-3:11 warning 4@3:11-3:11<"|"
+2259 3:12-3:13 error
+2094 3:13-3:14 info
+=== commands again 11|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a < <(b)
+---
+2312 3:7-3:8 info
+=== commands again 12|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a > >(b)
+---
+2312 3:7-3:8 info
+=== commands again 13|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a > {a,b}
+---
+=== commands again 14|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | ! cd b
+---
+2312 3:1-3:2 info
+2326 3:5-3:6 error
+2164 3:7-3:11 warning 6@3:11-3:11<" || exit"
+=== commands again 15|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | ! ps
+---
+2312 3:1-3:2 info
+2326 3:5-3:6 error
+=== commands again 16|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | ! ps | b
+---
+2312 3:1-3:2 info
+2326 3:5-3:6 error
+2312 3:7-3:9 info
+=== commands again 17|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | (( x ))
+---
+2154 3:8-3:9 warning
+=== commands again 18|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | (ps)
+---
+2312 3:1-3:2 info
+=== commands again 19|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | /bin/rm b
+---
+2312 3:1-3:2 info
+2216 3:5-3:14 warning
+=== commands again 20|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | :
+---
+2312 3:1-3:2 info
+=== commands again 21|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | \rm b
+---
+2312 3:1-3:2 info
+2216 3:6-3:10 warning
+=== commands again 22|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | alias x=1
+---
+2312 3:1-3:2 info
+2216 3:5-3:14 warning
+=== commands again 23|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | cat b | rm c
+---
+2312 3:1-3:2 info
+2312 3:5-3:10 info
+2216 3:13-3:17 warning
+=== commands again 24|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | cd
+---
+2312 3:1-3:2 info
+2164 3:5-3:7 warning 5@3:7-3:7<" || exit"
+2216 3:5-3:7 warning
+=== commands again 25|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | cd <(b)
+---
+2312 3:1-3:2 info
+2312 3:10-3:11 info
+=== commands again 26|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | cd >(b)
+---
+2312 3:1-3:2 info
+2216 3:5-3:12 warning
+2312 3:10-3:11 info
+=== commands again 27|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | cd b || c
+---
+2312 3:1-3:2 info
+2216 3:5-3:9 warning
+=== commands again 28|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | cd x=1
+---
+2312 3:1-3:2 info
+2164 3:5-3:11 warning 5@3:11-3:11<" || exit"
+2216 3:5-3:11 warning
+=== commands again 29|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | chmod --reference=/dev/stdin b
+---
+2312 3:1-3:2 info
+2216 3:5-3:35 warning
+=== commands again 30|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | command rm b
+---
+2312 3:1-3:2 info
+2216 3:5-3:17 warning
+=== commands again 31|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | coproc b
+---
+2312 3:1-3:2 info
+=== commands again 32|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | cp -i b c
+---
+2312 3:1-3:2 info
+=== commands again 33|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | cp <(b) a
+---
+2312 3:1-3:2 info
+2312 3:10-3:11 info
+=== commands again 34|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | cp a "$(b)"
+---
+2312 3:1-3:2 info
+2312 3:13-3:14 info
+=== commands again 35|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | cp a "a $(b)"
+---
+2312 3:1-3:2 info
+2312 3:15-3:16 info
+=== commands again 36|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | cp a $(b)
+---
+2312 3:1-3:2 info
+2046 3:10-3:14 warning
+2312 3:12-3:13 info
+=== commands again 37|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | cp a - 
+---
+2312 3:1-3:2 info
+2225 3:5-3:11 error
+2216 3:5-3:11 warning
+=== commands again 38|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | cp a /dev/stdin
+---
+2312 3:1-3:2 info
+2216 3:5-3:20 warning
+=== commands again 39|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | cp a > >(b)
+---
+2312 3:1-3:2 info
+2225 3:5-3:16 error
+2216 3:5-3:16 warning
+2312 3:14-3:15 info
+=== commands again 40|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | cp a >(b)
+---
+2312 3:1-3:2 info
+2216 3:5-3:14 warning
+2312 3:12-3:13 info
+=== commands again 41|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | cp a `b`
+---
+2312 3:1-3:2 info
+2046 3:10-3:13 warning
+2006 3:10-3:13 style 7@3:10-3:11>"$(" 7@3:12-3:13<")"
+2312 3:11-3:12 info
+=== commands again 42|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | declare x=1
+---
+2312 3:1-3:2 info
+2034 3:13-3:14 warning
+=== commands again 43|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | du
+---
+2312 3:1-3:2 info
+2216 3:5-3:7 warning
+=== commands again 44|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | du --files0-from=-
+---
+2312 3:1-3:2 info
+=== commands again 45|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | echo "$(</dev/stdin)"
+---
+2312 3:1-3:2 info
+=== commands again 46|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | echo "$(b; c)"
+---
+2312 3:1-3:2 info
+2312 3:13-3:14 info
+2312 3:16-3:17 info
+=== commands again 47|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | echo "$(cat)"
+---
+2312 3:1-3:2 info
+2005 3:10-3:18 style
+2312 3:13-3:16 info
+=== commands again 48|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | echo $((x))
+---
+2312 3:1-3:2 info
+2216 3:5-3:16 warning
+2154 3:13-3:14 warning
+=== commands again 49|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | eval b
+---
+2312 3:1-3:2 info
+=== commands again 50|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | exec b
+---
+2312 3:1-3:2 info
+=== commands again 51|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | exit
+---
+2312 3:1-3:2 info
+=== commands again 52|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | export -n x=1
+---
+2312 3:1-3:2 info
+2216 3:5-3:16 warning
+=== commands again 53|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | export x
+---
+2312 3:1-3:2 info
+2216 3:5-3:13 warning
+=== commands again 54|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | export x= b
+---
+2312 3:1-3:2 info
+2216 3:5-3:16 warning
+1007 3:14-3:15 warning
+=== commands again 55|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | export x="a b"
+---
+2312 3:1-3:2 info
+2216 3:5-3:13 warning
+=== commands again 56|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | export x=$y
+---
+2312 3:1-3:2 info
+2216 3:5-3:13 warning
+2154 3:14-3:16 warning
+2250 3:14-3:16 style 8@3:14-3:15>"${" 8@3:16-3:16<"}"
+=== commands again 57|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | export x=1
+---
+2312 3:1-3:2 info
+2216 3:5-3:13 warning
+=== commands again 58|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | export x=1 > b
+---
+2312 3:1-3:2 info
+2216 3:5-3:19 warning
+=== commands again 59|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | export x=1 y
+---
+2312 3:1-3:2 info
+2216 3:5-3:17 warning
+=== commands again 60|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | export x=1 y=2
+---
+2312 3:1-3:2 info
+2216 3:5-3:17 warning
+=== commands again 61|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | export x=1 | b
+---
+2312 3:1-3:2 info
+2216 3:5-3:13 warning
+=== commands again 62|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | export x=1; b
+---
+2312 3:1-3:2 info
+2216 3:5-3:13 warning
+=== commands again 63|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | f() { b; }
+---
+2312 3:1-3:2 info
+2329 3:5-3:15 info
+=== commands again 64|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | let "x=1"
+---
+2312 3:1-3:2 info
+2219 3:5-3:13 style
+2034 3:11-3:12 warning
+=== commands again 65|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | let x=1
+---
+2312 3:1-3:2 info
+2219 3:5-3:12 style
+2034 3:10-3:11 warning
+=== commands again 66|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | ln -i b c
+---
+2312 3:1-3:2 info
+2216 3:5-3:14 warning
+=== commands again 67|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | ls -
+---
+2312 3:1-3:2 info
+2216 3:5-3:9 warning
+=== commands again 68|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | ls /dev/fd/0
+---
+2312 3:1-3:2 info
+2216 3:5-3:17 warning
+=== commands again 69|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | mv --interactive b c
+---
+2312 3:1-3:2 info
+=== commands again 70|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | mv -fi b c
+---
+2312 3:1-3:2 info
+=== commands again 71|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | nohup rm b
+---
+2312 3:1-3:2 info
+=== commands again 72|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | ps
+---
+2312 3:1-3:2 info
+2216 3:5-3:7 warning
+=== commands again 73|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | ps &
+---
+2312 3:1-3:2 info
+2216 3:5-3:7 warning
+=== commands again 74|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | ps && b
+---
+2312 3:1-3:2 info
+2216 3:5-3:7 warning
+=== commands again 75|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | readonly x=1
+---
+2312 3:1-3:2 info
+2034 3:14-3:15 warning
+=== commands again 76|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | rm
+---
+2312 3:1-3:2 info
+2216 3:5-3:7 warning
+=== commands again 77|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | rm "$(b "$(cat)")"
+---
+2312 3:1-3:2 info
+2312 3:11-3:21 info
+2312 3:16-3:19 info
+=== commands again 78|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | rm $(cat)
+---
+2312 3:1-3:2 info
+2046 3:8-3:14 warning
+2312 3:10-3:13 info
+=== commands again 79|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | rm -i b
+---
+2312 3:1-3:2 info
+=== commands again 80|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | rm >(b)
+---
+2312 3:1-3:2 info
+2216 3:5-3:12 warning
+2312 3:10-3:11 info
+=== commands again 81|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | rm x
+---
+2312 3:1-3:2 info
+2216 3:5-3:9 warning
+=== commands again 82|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | set -- $(cat)
+---
+2312 3:1-3:2 info
+2046 3:12-3:18 warning
+2312 3:14-3:17 info
+=== commands again 83|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | set -- b
+---
+2312 3:1-3:2 info
+2216 3:5-3:13 warning
+=== commands again 84|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | sh -c 'rm a'
+---
+2312 3:1-3:2 info
+=== commands again 85|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | sudo rm $(b)
+---
+2312 3:1-3:2 info
+2046 3:13-3:17 warning
+2312 3:15-3:16 info
+=== commands again 86|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | sudo rm b
+---
+2312 3:1-3:2 info
+=== commands again 87|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | time
+---
+2312 3:1-3:2 info
+=== commands again 88|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | time -p b
+---
+2312 3:1-3:2 info
+2312 3:13-3:14 info
+=== commands again 89|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | time -v ls
+---
+2312 3:1-3:2 info
+2023 3:5-3:9 info
+2312 3:13-3:15 info
+=== commands again 90|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | time [ b ]
+---
+2312 3:1-3:2 info
+2292 3:10-3:15 style 8@3:10-3:10>"[" 8@3:15-3:15<"]"
+2078 3:12-3:13 error
+=== commands again 91|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | time b
+---
+2312 3:1-3:2 info
+=== commands again 92|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | time rm b
+---
+2312 3:1-3:2 info
+=== commands again 93|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | time { [ b ]; }
+---
+2312 3:1-3:2 info
+2292 3:12-3:17 style 11@3:12-3:12>"[" 11@3:17-3:17<"]"
+2078 3:14-3:15 error
+=== commands again 94|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | true
+---
+2312 3:1-3:2 info
+=== commands again 95|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | unset x
+---
+2312 3:1-3:2 info
+=== commands again 96|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | x=1 rm b
+---
+2312 3:1-3:2 info
+2216 3:5-3:13 warning
+=== commands again 97|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | xargs rm
+---
+2312 3:1-3:2 info
+=== commands again 98|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | { ps; }
+---
+2312 3:1-3:2 info
+=== commands again 99|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a>b|c<b
+---
+2312 3:1-3:4 info
+2260 3:2-3:3 error
+2094 3:3-3:4 info
+2259 3:6-3:7 error
+2094 3:7-3:8 info
+=== commands again 100|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+alias "a=b"
+---
+=== commands again 101|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+alias a="b $1" > c
+---
+2139 3:12-3:14 warning
+=== commands again 102|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+alias a='b $1' c="$x"
+---
+2142 3:7-3:15 error
+2139 3:19-3:21 warning
+2154 3:19-3:21 warning
+2250 3:19-3:21 style 8@3:19-3:20>"${" 8@3:21-3:21<"}"
+=== commands again 103|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+alias a=b < a
+---
+2217 3:1-3:14 warning
+=== commands again 104|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+alias a=b c=d
+---
+=== commands again 105|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+c && time -v b
+---
+2023 3:6-3:10 info
+2312 3:14-3:15 info
+=== commands again 106|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+c | time -v b
+---
+2312 3:1-3:2 info
+2023 3:5-3:9 info
+2312 3:13-3:14 info
+=== commands again 107|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+cd "$(b)"
+---
+2164 3:1-3:10 warning 5@3:10-3:10<" || exit"
+2312 3:7-3:8 info
+=== commands again 108|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+cd "a"<(b)
+---
+2164 3:1-3:11 warning 5@3:11-3:11<" || exit"
+2312 3:9-3:10 info
+=== commands again 109|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+cd $(b)
+---
+2164 3:1-3:8 warning 5@3:8-3:8<" || exit"
+2046 3:4-3:8 warning
+2312 3:6-3:7 info
+=== commands again 110|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+cd <(b)
+---
+2312 3:6-3:7 info
+=== commands again 111|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+cd <(b) c
+---
+2164 3:1-3:10 warning 5@3:10-3:10<" || exit"
+2312 3:6-3:7 info
+=== commands again 112|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+cd >(b)
+---
+2312 3:6-3:7 info
+=== commands again 113|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+cd a > >(b)
+---
+2164 3:1-3:12 warning 5@3:12-3:12<" || exit"
+2312 3:10-3:11 info
+=== commands again 114|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+cd a >(b)
+---
+2164 3:1-3:10 warning 5@3:10-3:10<" || exit"
+2312 3:8-3:9 info
+=== commands again 115|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+cd a || exit "$(b)"
+---
+2312 3:17-3:18 info
+=== commands again 116|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+cd a || exit 1 2
+---
+2241 3:14-3:15 error
+=== commands again 117|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+cd a || return $x
+---
+2154 3:16-3:18 warning
+2086 3:16-3:18 info 8@3:16-3:16>"\"" 8@3:18-3:18<"\""
+2250 3:16-3:18 style 8@3:16-3:17>"${" 8@3:18-3:18<"}"
+=== commands again 118|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+cd a$(b)
+---
+2164 3:1-3:9 warning 5@3:9-3:9<" || exit"
+2046 3:5-3:9 warning
+2312 3:7-3:8 info
+=== commands again 119|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+cd x<(b)
+---
+2164 3:1-3:9 warning 5@3:9-3:9<" || exit"
+2312 3:7-3:8 info
+=== commands again 120|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+command export x=1 y=$x
+---
+2154 3:22-3:24 warning
+2086 3:22-3:24 info 7@3:22-3:22>"\"" 7@3:24-3:24<"\""
+2250 3:22-3:24 style 7@3:22-3:23>"${" 7@3:24-3:24<"}"
+=== commands again 121|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+command time -f a b
+---
+=== commands again 122|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+declare -A x=([a]=1) y=$x
+---
+2318 3:12-3:13 warning
+2034 3:22-3:23 warning
+2250 3:24-3:26 style 8@3:24-3:25>"${" 8@3:26-3:26<"}"
+=== commands again 123|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+declare -F
+---
+=== commands again 124|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+declare -a x=(1) y=$x
+---
+2318 3:12-3:13 warning
+2034 3:18-3:19 warning
+2250 3:20-3:22 style 8@3:20-3:21>"${" 8@3:22-3:22<"}"
+=== commands again 125|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+declare -f x
+---
+=== commands again 126|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+declare -p x
+---
+2154 3:12-3:13 warning
+=== commands again 127|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+declare -r x=1 y=$x
+---
+2318 3:12-3:13 warning
+2034 3:16-3:17 warning
+2250 3:18-3:20 style 8@3:18-3:19>"${" 8@3:20-3:20<"}"
+=== commands again 128|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+declare -x x=1; y=$x
+---
+2034 3:17-3:18 warning
+2250 3:19-3:21 style 8@3:19-3:20>"${" 8@3:21-3:21<"}"
+=== commands again 129|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+declare < <(a)
+---
+=== commands again 130|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+declare > >(a)
+---
+=== commands again 131|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+declare x > >(a)
+---
+2034 3:9-3:10 warning
+=== commands again 132|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+declare x=1 > >(a)
+---
+2034 3:9-3:10 warning
+=== commands again 133|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+declare x=1 y=$x
+---
+2318 3:9-3:10 warning
+2034 3:13-3:14 warning
+2250 3:15-3:17 style 8@3:15-3:16>"${" 8@3:17-3:17<"}"
+=== commands again 134|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+declare x>b|c<b
+---
+2034 3:9-3:10 warning
+2260 3:10-3:11 error
+2094 3:11-3:12 info
+2259 3:14-3:15 error
+2094 3:15-3:16 info
+=== commands again 135|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+exec < <(a)
+---
+2312 3:10-3:11 info
+=== commands again 136|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+exec > >(a)
+---
+2312 3:10-3:11 info
+=== commands again 137|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+exit " 1"
+---
+2242 3:6-3:10 error
+=== commands again 138|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+exit "1$x"
+---
+2154 3:8-3:10 warning
+2250 3:8-3:10 style 8@3:8-3:9>"${" 8@3:10-3:10<"}"
+=== commands again 139|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+exit $((1))
+---
+=== commands again 140|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+exit $(a)
+---
+2046 3:6-3:10 warning
+2312 3:8-3:9 info
+=== commands again 141|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+exit ${#x}
+---
+2154 3:6-3:11 warning
+=== commands again 142|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+exit ${x:-1}
+---
+2086 3:6-3:13 info 7@3:6-3:6>"\"" 7@3:13-3:13<"\""
+=== commands again 143|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+exit +1
+---
+2242 3:6-3:8 error
+=== commands again 144|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+exit -1
+---
+2340 3:6-3:8 warning
+=== commands again 145|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+exit 1a
+---
+2242 3:6-3:8 error
+=== commands again 146|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+exit 256
+---
+2340 3:6-3:9 warning
+=== commands again 147|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+exit `a`
+---
+2046 3:6-3:9 warning
+2006 3:6-3:9 style 7@3:6-3:7>"$(" 7@3:8-3:9<")"
+2312 3:7-3:8 info
+=== commands again 148|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+export "x=1" "y=$x"
+---
+2154 3:17-3:19 warning
+2250 3:17-3:19 style 8@3:17-3:18>"${" 8@3:19-3:19<"}"
+=== commands again 149|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+export "x=1" y=$x
+---
+2154 3:16-3:18 warning
+2250 3:16-3:18 style 8@3:16-3:17>"${" 8@3:18-3:18<"}"
+=== commands again 150|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+export -n x=1 y=$x
+---
+2318 3:11-3:12 warning
+2250 3:17-3:19 style 8@3:17-3:18>"${" 8@3:19-3:19<"}"
+=== commands again 151|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+export -p
+---
+=== commands again 152|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+export -p | a
+---
+=== commands again 153|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+export > >(a)
+---
+=== commands again 154|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+export x
+---
+=== commands again 155|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+export x+=1 y=$x
+---
+2318 3:8-3:9 warning
+2324 3:8-3:9 warning
+2250 3:15-3:17 style 8@3:15-3:16>"${" 8@3:17-3:17<"}"
+=== commands again 156|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+export x= y= $x
+---
+2318 3:8-3:9 warning
+1007 3:10-3:11 warning
+1007 3:13-3:14 warning
+2163 3:14-3:16 warning
+2086 3:14-3:16 info 7@3:14-3:14>"\"" 7@3:16-3:16<"\""
+2250 3:14-3:16 style 7@3:14-3:15>"${" 7@3:16-3:16<"}"
+=== commands again 157|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+export x=1 "y=$x"
+---
+2318 3:8-3:9 warning
+2250 3:15-3:17 style 8@3:15-3:16>"${" 8@3:17-3:17<"}"
+=== commands again 158|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+export x=1 < <(a)
+---
+2217 3:1-3:18 warning
+=== commands again 159|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+export x=1 >$x
+---
+2086 3:13-3:15 info 8@3:13-3:13>"\"" 8@3:15-3:15<"\""
+2250 3:13-3:15 style 8@3:13-3:14>"${" 8@3:15-3:15<"}"
+=== commands again 160|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+export x=1 x=2
+---
+=== commands again 161|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+export x=1 y=$x
+---
+2318 3:8-3:9 warning
+2250 3:14-3:16 style 8@3:14-3:15>"${" 8@3:16-3:16<"}"
+=== commands again 162|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+export x=1 y=$x x=2
+---
+2318 3:8-3:9 warning
+2250 3:14-3:16 style 8@3:14-3:15>"${" 8@3:16-3:16<"}"
+=== commands again 163|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+export x=1 y=2 >$x
+---
+2086 3:17-3:19 info 8@3:17-3:17>"\"" 8@3:19-3:19<"\""
+2250 3:17-3:19 style 8@3:17-3:18>"${" 8@3:19-3:19<"}"
+=== commands again 164|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+export x[1]=1 y=$x
+---
+2318 3:8-3:12 warning
+2250 3:17-3:19 style 8@3:17-3:18>"${" 8@3:19-3:19<"}"
+=== commands again 165|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+export>b|c<b
+---
+2260 3:7-3:8 error
+2094 3:8-3:9 info
+2259 3:11-3:12 error
+2094 3:12-3:13 info
+=== commands again 166|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep "a"b > ab
+---
+=== commands again 167|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep "ab" > ab
+---
+=== commands again 168|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep 'ab' > ab
+---
+=== commands again 169|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a"b" > a"b"
+---
+2094 3:6-3:10 info
+2094 3:13-3:17 info
+=== commands again 170|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep ab > "ab"
+---
+=== commands again 171|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep a{a,b} > a
+---
+2094 3:8-3:9 info
+2094 3:15-3:16 info
+=== commands again 172|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep x{a,b} > a
+---
+2094 3:8-3:9 info
+2094 3:15-3:16 info
+=== commands again 173|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep {a,"b"} > b
+---
+=== commands again 174|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep {a,$x} > $x
+---
+2086 3:9-3:11 info 9@3:9-3:9>"\"" 9@3:11-3:11<"\""
+2094 3:9-3:11 info
+2250 3:9-3:11 style 9@3:9-3:10>"${" 9@3:11-3:11<"}"
+2154 3:15-3:17 warning
+2086 3:15-3:17 info 8@3:15-3:15>"\"" 8@3:17-3:17<"\""
+2094 3:15-3:17 info
+2250 3:15-3:17 style 8@3:15-3:16>"${" 8@3:17-3:17<"}"
+=== commands again 175|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep {a,b,c} > b
+---
+2094 3:9-3:10 info
+2094 3:16-3:17 info
+=== commands again 176|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep {a,b} > a
+---
+2094 3:7-3:8 info
+2094 3:14-3:15 info
+=== commands again 177|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep {a,b}x > a
+---
+2094 3:7-3:8 info
+2094 3:15-3:16 info
+=== commands again 178|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep {a,{b,c}} > b
+---
+2094 3:10-3:11 info
+2094 3:18-3:19 info
+=== commands again 179|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep {a..c} > a
+---
+=== commands again 180|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep {ab,b} > a
+---
+=== commands again 181|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+grep {a} > a
+---
+1083 3:6-3:6 warning
+1083 3:8-3:8 warning
+=== commands again 182|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+if ! let "x > 1"; then b; fi
+---
+2219 3:6-3:16 style
+2154 3:11-3:12 warning
+=== commands again 183|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+if let "$x" ; then a; fi
+---
+2219 3:4-3:13 style
+2154 3:9-3:11 warning
+2250 3:9-3:11 style 12@3:9-3:10>"${" 12@3:11-3:11<"}"
+=== commands again 184|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+if let "x > 1"; then b; fi
+---
+2219 3:4-3:14 style
+2154 3:9-3:10 warning
+=== commands again 185|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+if let "x>$y" ; then a; fi
+---
+2219 3:4-3:15 style
+2034 3:8-3:15 warning
+2154 3:11-3:13 warning
+2250 3:11-3:13 style 12@3:11-3:12>"${" 12@3:13-3:13<"}"
+=== commands again 186|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+if let x; then b; fi
+---
+2219 3:4-3:9 style
+2154 3:8-3:9 warning
+=== commands again 187|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+if time -v b; then c; fi
+---
+2023 3:4-3:8 info
+2312 3:12-3:13 info
+=== commands again 188|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let !x
+---
+2219 3:1-3:7 style
+2154 3:6-3:7 warning
+=== commands again 189|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "$x + $y" ;a
+---
+2219 3:1-3:15 style
+2154 3:6-3:8 warning
+2250 3:6-3:8 style 9@3:6-3:7>"${" 9@3:8-3:8<"}"
+2154 3:11-3:13 warning
+2250 3:11-3:13 style 9@3:11-3:12>"${" 9@3:13-3:13<"}"
+=== commands again 190|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "$x" 
+---
+2219 3:1-3:10 style
+2154 3:6-3:8 warning
+2250 3:6-3:8 style 9@3:6-3:7>"${" 9@3:8-3:8<"}"
+=== commands again 191|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "$x" # b
+---
+2219 3:1-3:9 style
+2154 3:6-3:8 warning
+2250 3:6-3:8 style 8@3:6-3:7>"${" 8@3:8-3:8<"}"
+=== commands again 192|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "$x" && a
+---
+2219 3:1-3:10 style
+2154 3:6-3:8 warning
+2250 3:6-3:8 style 10@3:6-3:7>"${" 10@3:8-3:8<"}"
+=== commands again 193|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "$x" ; a
+---
+2219 3:1-3:10 style
+2154 3:6-3:8 warning
+2250 3:6-3:8 style 9@3:6-3:7>"${" 9@3:8-3:8<"}"
+=== commands again 194|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "$x" > b
+---
+2219 3:1-3:13 style
+2154 3:6-3:8 warning
+2250 3:6-3:8 style 9@3:6-3:7>"${" 9@3:8-3:8<"}"
+=== commands again 195|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "$x" | b
+---
+2219 3:1-3:10 style
+2154 3:6-3:8 warning
+2250 3:6-3:8 style 9@3:6-3:7>"${" 9@3:8-3:8<"}"
+=== commands again 196|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "$x" || a
+---
+2219 3:1-3:10 style
+2154 3:6-3:8 warning
+2250 3:6-3:8 style 10@3:6-3:7>"${" 10@3:8-3:8<"}"
+=== commands again 197|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "$x"; a
+---
+2219 3:1-3:8 style
+2154 3:6-3:8 warning
+2250 3:6-3:8 style 8@3:6-3:7>"${" 8@3:8-3:8<"}"
+=== commands again 198|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "(x)"
+---
+2219 3:1-3:9 style
+2154 3:7-3:8 warning
+=== commands again 199|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "i++"
+---
+2219 3:1-3:9 style
+=== commands again 200|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "x += 1"; echo "$x"
+---
+2219 3:1-3:12 style
+2250 3:21-3:23 style 8@3:21-3:22>"${" 8@3:23-3:23<"}"
+=== commands again 201|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "x = $y * 2 + 1" > b
+---
+2219 3:1-3:25 style
+2034 3:5-3:22 warning
+2154 3:10-3:12 warning
+2250 3:10-3:12 style 9@3:10-3:11>"${" 9@3:12-3:12<"}"
+=== commands again 202|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "x = $y + 1" "z = $y + 1" ; a
+---
+2219 3:1-3:31 style
+2034 3:5-3:18 warning
+2154 3:10-3:12 warning
+2250 3:10-3:12 style 9@3:10-3:11>"${" 9@3:12-3:12<"}"
+2034 3:18-3:31 warning
+2250 3:23-3:25 style 9@3:23-3:24>"${" 9@3:25-3:25<"}"
+=== commands again 203|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "x = $y + 1" && a
+---
+2219 3:1-3:18 style
+2034 3:5-3:18 warning
+2154 3:10-3:12 warning
+2250 3:10-3:12 style 10@3:10-3:11>"${" 10@3:12-3:12<"}"
+=== commands again 204|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "x = $y + 1" ; a
+---
+2219 3:1-3:18 style
+2034 3:5-3:18 warning
+2154 3:10-3:12 warning
+2250 3:10-3:12 style 9@3:10-3:11>"${" 9@3:12-3:12<"}"
+=== commands again 205|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "x = 1" ~
+---
+2219 3:1-3:14 style
+2034 3:5-3:13 warning
+=== commands again 206|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "x > y"
+---
+2219 3:1-3:11 style
+2154 3:6-3:7 warning
+2154 3:10-3:11 warning
+=== commands again 207|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "x" "y"
+---
+2219 3:1-3:11 style
+2034 3:5-3:9 warning
+2154 3:10-3:11 warning
+=== commands again 208|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "x=$(a)"
+---
+2219 3:1-3:12 style
+2034 3:7-3:8 warning
+=== commands again 209|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "x=$y" "z=$a" ; b
+---
+2219 3:1-3:19 style
+2034 3:5-3:12 warning
+2154 3:8-3:10 warning
+2250 3:8-3:10 style 9@3:8-3:9>"${" 9@3:10-3:10<"}"
+2034 3:12-3:19 warning
+2154 3:15-3:17 warning
+2250 3:15-3:17 style 9@3:15-3:16>"${" 9@3:17-3:17<"}"
+=== commands again 210|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "x=$y" && a
+---
+2219 3:1-3:12 style
+2034 3:5-3:12 warning
+2154 3:8-3:10 warning
+2250 3:8-3:10 style 10@3:8-3:9>"${" 10@3:10-3:10<"}"
+=== commands again 211|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "x=$y" ; a
+---
+2219 3:1-3:12 style
+2034 3:5-3:12 warning
+2154 3:8-3:10 warning
+2250 3:8-3:10 style 9@3:8-3:9>"${" 9@3:10-3:10<"}"
+=== commands again 212|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "x=$y" z ; b
+---
+2219 3:1-3:14 style
+2034 3:5-3:12 warning
+2154 3:8-3:10 warning
+2250 3:8-3:10 style 9@3:8-3:9>"${" 9@3:10-3:10<"}"
+2154 3:12-3:13 warning
+=== commands again 213|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "x=$y"; a
+---
+2219 3:1-3:10 style
+2034 3:7-3:8 warning
+2154 3:8-3:10 warning
+2250 3:8-3:10 style 9@3:8-3:9>"${" 9@3:10-3:10<"}"
+=== commands again 214|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "x=1,y=2"
+---
+2219 3:1-3:13 style
+2034 3:7-3:8 warning
+2034 3:11-3:12 warning
+=== commands again 215|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "x=y" || true
+---
+2219 3:1-3:11 style
+2034 3:5-3:11 warning
+=== commands again 216|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "x=y?1:2"
+---
+2219 3:1-3:13 style
+2034 3:7-3:8 warning
+2154 3:8-3:9 warning
+=== commands again 217|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let "x[1] = 2"
+---
+2219 3:1-3:14 style
+2034 3:11-3:12 warning
+=== commands again 218|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let $x ; a
+---
+2219 3:1-3:8 style
+2154 3:5-3:7 warning
+2250 3:5-3:7 style 8@3:5-3:6>"${" 8@3:7-3:7<"}"
+=== commands again 219|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let $x=1
+---
+2219 3:1-3:9 style
+2154 3:5-3:7 warning
+2250 3:5-3:7 style 9@3:5-3:6>"${" 9@3:7-3:7<"}"
+=== commands again 220|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let %
+---
+2219 3:1-3:6 style
+=== commands again 221|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let 'x + y'
+---
+2219 3:1-3:11 style
+2154 3:6-3:7 warning
+2154 3:10-3:11 warning
+=== commands again 222|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let ++
+---
+2219 3:1-3:7 style
+=== commands again 223|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let ++$x
+---
+2219 3:1-3:9 style
+2154 3:7-3:9 warning
+2250 3:7-3:9 style 9@3:7-3:8>"${" 9@3:9-3:9<"}"
+=== commands again 224|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let +x
+---
+2219 3:1-3:7 style
+2154 3:6-3:7 warning
+=== commands again 225|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let --x
+---
+2219 3:1-3:8 style
+=== commands again 226|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let -l
+---
+2219 3:1-3:7 style
+2154 3:6-3:7 warning
+=== commands again 227|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let -x
+---
+2219 3:1-3:7 style
+2154 3:6-3:7 warning
+=== commands again 228|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let 1
+---
+2219 3:1-3:6 style
+=== commands again 229|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let 1 "x = $y * 2 + 1" > b
+---
+2219 3:1-3:27 style
+2034 3:7-3:24 warning
+2154 3:12-3:14 warning
+2250 3:12-3:14 style 9@3:12-3:13>"${" 9@3:14-3:14<"}"
+=== commands again 230|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let [
+---
+2219 3:1-3:6 style
+=== commands again 231|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let a.
+---
+2219 3:1-3:7 style
+2034 3:5-3:7 warning
+=== commands again 232|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x
+---
+2219 3:1-3:6 style
+2154 3:5-3:6 warning
+=== commands again 233|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x + y
+---
+2219 3:1-3:10 style
+2154 3:5-3:6 warning
+2154 3:9-3:10 warning
+=== commands again 234|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x < <(b)
+---
+2219 3:1-3:13 style
+2154 3:5-3:6 warning
+=== commands again 235|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x = 1
+---
+2219 3:1-3:10 style
+2154 3:5-3:6 warning
+2290 3:7-3:8 error
+=== commands again 236|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x =1
+---
+2219 3:1-3:9 style
+2154 3:5-3:6 warning
+2290 3:7-3:9 error
+=== commands again 237|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x y
+---
+2219 3:1-3:8 style
+2154 3:5-3:6 warning
+2154 3:7-3:8 warning
+=== commands again 238|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x+=1; echo "$x"
+---
+2219 3:1-3:9 style
+2250 3:17-3:19 style 8@3:17-3:18>"${" 8@3:19-3:19<"}"
+=== commands again 239|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x, y
+---
+2219 3:1-3:9 style
+2034 3:5-3:7 warning
+2154 3:8-3:9 warning
+=== commands again 240|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x--
+---
+2219 3:1-3:8 style
+=== commands again 241|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x= 1
+---
+2219 3:1-3:9 style
+2290 3:5-3:7 error
+2034 3:5-3:7 warning
+=== commands again 242|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x=$(a)
+---
+2219 3:1-3:11 style
+2034 3:6-3:7 warning
+=== commands again 243|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x=$y && a
+---
+2219 3:1-3:10 style
+2034 3:6-3:7 warning
+2154 3:7-3:9 warning
+2250 3:7-3:9 style 10@3:7-3:8>"${" 10@3:9-3:9<"}"
+=== commands again 244|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x=$y ; a
+---
+2219 3:1-3:10 style
+2034 3:6-3:7 warning
+2154 3:7-3:9 warning
+2250 3:7-3:9 style 9@3:7-3:8>"${" 9@3:9-3:9<"}"
+=== commands again 245|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x=$y*2+1 > b
+---
+2219 3:1-3:17 style
+2034 3:6-3:7 warning
+2154 3:7-3:9 warning
+2250 3:7-3:9 style 11@3:7-3:8>"${" 11@3:9-3:9<"}"
+=== commands again 246|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x=$y+1 ; a
+---
+2219 3:1-3:12 style
+2034 3:6-3:7 warning
+2154 3:7-3:9 warning
+2250 3:7-3:9 style 10@3:7-3:8>"${" 10@3:9-3:9<"}"
+=== commands again 247|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x=08
+---
+2219 3:1-3:9 style
+2034 3:6-3:7 warning
+2080 3:7-3:9 error
+=== commands again 248|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x=0x1f
+---
+2219 3:1-3:11 style
+2034 3:6-3:7 warning
+=== commands again 249|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x=1 && b
+---
+2219 3:1-3:9 style
+2034 3:6-3:7 warning
+=== commands again 250|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x=1 y=2
+---
+2219 3:1-3:12 style
+2034 3:6-3:7 warning
+2034 3:10-3:11 warning
+=== commands again 251|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x==
+---
+2219 3:1-3:8 style
+2290 3:5-3:8 error
+2034 3:5-3:8 warning
+=== commands again 252|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x==1
+---
+2219 3:1-3:9 style
+2154 3:5-3:6 warning
+=== commands again 253|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x=`a`
+---
+2219 3:1-3:10 style
+2034 3:6-3:7 warning
+2006 3:7-3:10 style 9@3:7-3:8>"$(" 9@3:9-3:10<")"
+=== commands again 254|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x=y || true
+---
+2219 3:1-3:9 style
+2034 3:6-3:7 warning
+2154 3:7-3:8 warning
+=== commands again 255|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let x[1]=2
+---
+2219 3:1-3:11 style
+2034 3:9-3:10 warning
+=== commands again 256|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let z "x=$y" ; b
+---
+2219 3:1-3:14 style
+2154 3:5-3:6 warning
+2034 3:7-3:14 warning
+2154 3:10-3:12 warning
+2250 3:10-3:12 style 9@3:10-3:11>"${" 9@3:12-3:12<"}"
+=== commands again 257|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+let ~x
+---
+2219 3:1-3:7 style
+2154 3:6-3:7 warning
+=== commands again 258|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+local -a x=1 y=$x
+---
+2168 3:1-3:6 error
+2318 3:10-3:11 warning
+2034 3:14-3:15 warning
+2250 3:16-3:18 style 8@3:16-3:17>"${" 8@3:18-3:18<"}"
+=== commands again 259|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+local -r x=1 -i y=$x
+---
+2168 3:1-3:6 error
+2318 3:10-3:11 warning
+2034 3:17-3:18 warning
+2250 3:19-3:21 style 8@3:19-3:20>"${" 8@3:21-3:21<"}"
+=== commands again 260|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+local x < <(a)
+---
+2168 3:1-3:6 error
+2034 3:7-3:8 warning
+=== commands again 261|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+local x y=$x
+---
+2168 3:1-3:6 error
+2034 3:9-3:10 warning
+2250 3:11-3:13 style 8@3:11-3:12>"${" 8@3:13-3:13<"}"
+=== commands again 262|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+local x=1 "y=$x"
+---
+2168 3:1-3:6 error
+2318 3:7-3:8 warning
+2250 3:14-3:16 style 8@3:14-3:15>"${" 8@3:16-3:16<"}"
+=== commands again 263|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+local x=1 $x
+---
+2168 3:1-3:6 error
+2318 3:7-3:8 warning
+2086 3:11-3:13 info 7@3:11-3:11>"\"" 7@3:13-3:13<"\""
+2250 3:11-3:13 style 7@3:11-3:12>"${" 7@3:13-3:13<"}"
+=== commands again 264|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+local x=1 $x=2
+---
+2168 3:1-3:6 error
+2318 3:7-3:8 warning
+2086 3:11-3:13 info 7@3:11-3:11>"\"" 7@3:13-3:13<"\""
+2250 3:11-3:13 style 7@3:11-3:12>"${" 7@3:13-3:13<"}"
+=== commands again 265|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+local x=1 -r y=$x
+---
+2168 3:1-3:6 error
+2318 3:7-3:8 warning
+2034 3:14-3:15 warning
+2250 3:16-3:18 style 8@3:16-3:17>"${" 8@3:18-3:18<"}"
+=== commands again 266|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+local x=1 x y=$x
+---
+2168 3:1-3:6 error
+2318 3:7-3:8 warning
+2034 3:13-3:14 warning
+2250 3:15-3:17 style 8@3:15-3:16>"${" 8@3:17-3:17<"}"
+=== commands again 267|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+local x=1 x=$x
+---
+2168 3:1-3:6 error
+2318 3:7-3:8 warning
+2250 3:13-3:15 style 8@3:13-3:14>"${" 8@3:15-3:15<"}"
+=== commands again 268|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+local x=1 y=$x x=2 z=$x
+---
+2168 3:1-3:6 error
+2318 3:7-3:8 warning
+2034 3:11-3:12 warning
+2250 3:13-3:15 style 8@3:13-3:14>"${" 8@3:15-3:15<"}"
+2318 3:16-3:17 warning
+2034 3:20-3:21 warning
+2250 3:22-3:24 style 8@3:22-3:23>"${" 8@3:24-3:24<"}"
+=== commands again 269|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+local x=1 y=$x z=$x
+---
+2168 3:1-3:6 error
+2318 3:7-3:8 warning
+2034 3:11-3:12 warning
+2250 3:13-3:15 style 8@3:13-3:14>"${" 8@3:15-3:15<"}"
+2034 3:16-3:17 warning
+2250 3:18-3:20 style 8@3:18-3:19>"${" 8@3:20-3:20<"}"
+=== commands again 270|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+local x=1 y=2 z=$x$y
+---
+2168 3:1-3:6 error
+2318 3:7-3:8 warning
+2318 3:11-3:12 warning
+2034 3:15-3:16 warning
+2250 3:17-3:19 style 8@3:17-3:18>"${" 8@3:19-3:19<"}"
+2250 3:19-3:21 style 8@3:19-3:20>"${" 8@3:21-3:21<"}"
+=== commands again 271|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+pushd <(b)
+---
+2312 3:9-3:10 info
+=== commands again 272|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+readonly -p x=1
+---
+=== commands again 273|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+readonly x y=$x
+---
+2034 3:12-3:13 warning
+2250 3:14-3:16 style 8@3:14-3:15>"${" 8@3:16-3:16<"}"
+=== commands again 274|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+readonly x=1 y="a$x"
+---
+2318 3:10-3:11 warning
+2034 3:14-3:15 warning
+2250 3:18-3:20 style 9@3:18-3:19>"${" 9@3:20-3:20<"}"
+=== commands again 275|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+readonly x=1 y=$((x+1))
+---
+2318 3:10-3:11 warning
+2034 3:14-3:15 warning
+=== commands again 276|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+readonly x=1 y=$(a $x)
+---
+2318 3:10-3:11 warning
+2034 3:14-3:15 warning
+2155 3:14-3:15 warning
+2086 3:20-3:22 info 13@3:20-3:20>"\"" 13@3:22-3:22<"\""
+2250 3:20-3:22 style 13@3:20-3:21>"${" 13@3:22-3:22<"}"
+=== commands again 277|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+readonly x=1 y=${#x}
+---
+2318 3:10-3:11 warning
+2034 3:14-3:15 warning
+=== commands again 278|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+readonly x=1 y=${x:-b}
+---
+2318 3:10-3:11 warning
+2034 3:14-3:15 warning
+=== commands again 279|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+readonly x=1 y=${x}
+---
+2318 3:10-3:11 warning
+2034 3:14-3:15 warning
+=== commands again 280|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+readonly x=1 y='$x'
+---
+2034 3:10-3:11 warning
+2034 3:14-3:15 warning
+2016 3:16-3:20 info
+=== commands again 281|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+readonly x=1 y=<(a $x)
+---
+2318 3:10-3:11 warning
+2034 3:14-3:15 warning
+2086 3:20-3:22 info 13@3:20-3:20>"\"" 13@3:22-3:22<"\""
+2250 3:20-3:22 style 13@3:20-3:21>"${" 13@3:22-3:22<"}"
+=== commands again 282|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+readonly x=1 y=`a $x`
+---
+2318 3:10-3:11 warning
+2034 3:14-3:15 warning
+2155 3:14-3:15 warning
+2006 3:16-3:22 style 8@3:16-3:17>"$(" 8@3:21-3:22<")"
+2086 3:19-3:21 info 13@3:19-3:19>"\"" 13@3:21-3:21<"\""
+2250 3:19-3:21 style 13@3:19-3:20>"${" 13@3:21-3:21<"}"
+=== commands again 283|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+return "a$x"
+---
+2152 3:8-3:13 error
+2154 3:10-3:12 warning
+2250 3:10-3:12 style 8@3:10-3:11>"${" 8@3:12-3:12<"}"
+=== commands again 284|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+return $x $y
+---
+2151 3:8-3:10 error
+2154 3:8-3:10 warning
+2086 3:8-3:10 info 7@3:8-3:8>"\"" 7@3:10-3:10<"\""
+2250 3:8-3:10 style 7@3:8-3:9>"${" 7@3:10-3:10<"}"
+2154 3:11-3:13 warning
+2086 3:11-3:13 info 7@3:11-3:11>"\"" 7@3:13-3:13<"\""
+2250 3:11-3:13 style 7@3:11-3:12>"${" 7@3:13-3:13<"}"
+=== commands again 285|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+return a b
+---
+2151 3:8-3:9 error
+=== commands again 286|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+rm $(cat) < a
+---
+2046 3:4-3:10 warning
+2312 3:6-3:9 info
+=== commands again 287|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+rm -i < a
+---
+=== commands again 288|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+rm -i b < a
+---
+=== commands again 289|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+rm >(b) < a
+---
+2217 3:1-3:12 warning
+2312 3:6-3:7 info
+=== commands again 290|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+rm b < <(a)
+---
+2217 3:1-3:12 warning
+2312 3:10-3:11 info
+=== commands again 291|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+sudo export x=1 y=$x
+---
+2232 3:1-3:21 warning
+2154 3:19-3:21 warning
+2086 3:19-3:21 info 7@3:19-3:19>"\"" 7@3:21-3:21<"\""
+2250 3:19-3:21 style 7@3:19-3:20>"${" 7@3:21-3:21<"}"
+=== commands again 292|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time "$x" -v
+---
+2154 3:7-3:9 warning
+2250 3:7-3:9 style 11@3:7-3:8>"${" 11@3:9-3:9<"}"
+=== commands again 293|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time - a
+---
+2023 3:1-3:5 info
+2312 3:8-3:9 info
+=== commands again 294|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -- a
+---
+2023 3:1-3:5 info
+2312 3:9-3:10 info
+=== commands again 295|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time --foo=a ls | grep a
+---
+2023 3:1-3:5 info
+2010 3:14-3:16 warning
+2312 3:14-3:16 info
+2312 3:19-3:25 info
+=== commands again 296|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time --format=a b
+---
+2023 3:1-3:5 info
+2312 3:17-3:18 info
+=== commands again 297|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time --verbose a
+---
+2023 3:1-3:5 info
+2312 3:16-3:17 info
+=== commands again 298|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time --verbose a | b
+---
+2023 3:1-3:5 info
+2312 3:16-3:17 info
+2312 3:20-3:21 info
+=== commands again 299|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -a b
+---
+2023 3:1-3:5 info
+2312 3:9-3:10 info
+=== commands again 300|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -f "%E" rm -rf $x/
+---
+2023 3:1-3:5 info
+2312 3:9-3:24 info
+2154 3:21-3:23 warning
+2086 3:21-3:23 info 10@3:21-3:21>"\"" 10@3:23-3:23<"\""
+2250 3:21-3:23 style 10@3:21-3:22>"${" 10@3:23-3:23<"}"
+=== commands again 301|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -f "a $x" b $c
+---
+2023 3:1-3:5 info
+2312 3:9-3:20 info
+2154 3:12-3:14 warning
+2250 3:12-3:14 style 11@3:12-3:13>"${" 11@3:14-3:14<"}"
+2154 3:18-3:20 warning
+2086 3:18-3:20 info 10@3:18-3:18>"\"" 10@3:20-3:20<"\""
+2250 3:18-3:20 style 10@3:18-3:19>"${" 10@3:20-3:20<"}"
+=== commands again 302|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -f "a $x" b $c | d
+---
+2023 3:1-3:5 info
+2312 3:9-3:20 info
+2154 3:12-3:14 warning
+2250 3:12-3:14 style 11@3:12-3:13>"${" 11@3:14-3:14<"}"
+2154 3:18-3:20 warning
+2086 3:18-3:20 info 10@3:18-3:18>"\"" 10@3:20-3:20<"\""
+2250 3:18-3:20 style 10@3:18-3:19>"${" 10@3:20-3:20<"}"
+2312 3:23-3:24 info
+=== commands again 303|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -f %E -o c b
+---
+2023 3:1-3:5 info
+2312 3:9-3:18 info
+=== commands again 304|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -f %E rm -rf $x/
+---
+2023 3:1-3:5 info
+2312 3:9-3:22 info
+2154 3:19-3:21 warning
+2086 3:19-3:21 info 10@3:19-3:19>"\"" 10@3:21-3:21<"\""
+2250 3:19-3:21 style 10@3:19-3:20>"${" 10@3:21-3:21<"}"
+=== commands again 305|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -f a b
+---
+2023 3:1-3:5 info
+2312 3:9-3:12 info
+=== commands again 306|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -f a b > c
+---
+2023 3:1-3:5 info
+2312 3:9-3:16 info
+=== commands again 307|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -f a b | c
+---
+2023 3:1-3:5 info
+2312 3:9-3:12 info
+2312 3:15-3:16 info
+=== commands again 308|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -f a cat b | c
+---
+2023 3:1-3:5 info
+2312 3:9-3:16 info
+2312 3:19-3:20 info
+=== commands again 309|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -f a ls | grep a
+---
+2023 3:1-3:5 info
+2312 3:9-3:13 info
+2312 3:16-3:22 info
+=== commands again 310|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -f a | b
+---
+2023 3:1-3:5 info
+2312 3:9-3:10 info
+2312 3:13-3:14 info
+=== commands again 311|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -o a b
+---
+2023 3:1-3:5 info
+2312 3:9-3:12 info
+=== commands again 312|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -o a b | c
+---
+2023 3:1-3:5 info
+2312 3:9-3:12 info
+2312 3:15-3:16 info
+=== commands again 313|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -o a ls | grep a
+---
+2023 3:1-3:5 info
+2312 3:9-3:13 info
+2312 3:16-3:22 info
+=== commands again 314|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -p -f a { a; }
+---
+2312 3:12-3:17 info
+1083 3:14-3:14 warning
+1089 3:19-3:19 error
+=== commands again 315|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -p -v ls | grep a
+---
+2010 3:12-3:14 warning
+2312 3:12-3:14 info
+2312 3:17-3:23 info
+=== commands again 316|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -p b
+---
+2312 3:9-3:10 info
+=== commands again 317|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -p b | c
+---
+2312 3:9-3:10 info
+2312 3:13-3:14 info
+=== commands again 318|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -p ls | grep a
+---
+2010 3:9-3:11 warning
+2312 3:9-3:11 info
+2312 3:14-3:20 info
+=== commands again 319|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v ! b
+---
+2023 3:1-3:5 info
+2312 3:11-3:12 info
+=== commands again 320|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v "$x"
+---
+2023 3:1-3:5 info
+2312 3:9-3:13 info
+2154 3:10-3:12 warning
+2250 3:10-3:12 style 11@3:10-3:11>"${" 11@3:12-3:12<"}"
+=== commands again 321|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v "$x" ls | grep a
+---
+2023 3:1-3:5 info
+2312 3:9-3:16 info
+2154 3:10-3:12 warning
+2250 3:10-3:12 style 11@3:10-3:11>"${" 11@3:12-3:12<"}"
+2312 3:19-3:25 info
+=== commands again 322|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v "-a" ls | grep a
+---
+2023 3:1-3:5 info
+2312 3:9-3:16 info
+2312 3:19-3:25 info
+=== commands again 323|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v $x
+---
+2023 3:1-3:5 info
+2154 3:9-3:11 warning
+2312 3:9-3:11 info
+2250 3:9-3:11 style 10@3:9-3:10>"${" 10@3:11-3:11<"}"
+=== commands again 324|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v $x ls | grep a
+---
+2023 3:1-3:5 info
+2154 3:9-3:11 warning
+2312 3:9-3:14 info
+2250 3:9-3:11 style 10@3:9-3:10>"${" 10@3:11-3:11<"}"
+2312 3:17-3:23 info
+=== commands again 325|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v -- ls | grep a
+---
+2023 3:1-3:5 info
+2010 3:12-3:14 warning
+2312 3:12-3:14 info
+2312 3:17-3:23 info
+=== commands again 326|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v --foo ls | grep a
+---
+2023 3:1-3:5 info
+2010 3:15-3:17 warning
+2312 3:15-3:17 info
+2312 3:20-3:26 info
+=== commands again 327|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v -a ls | grep a
+---
+2023 3:1-3:5 info
+2010 3:12-3:14 warning
+2312 3:12-3:14 info
+2312 3:17-3:23 info
+=== commands again 328|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v <<< $x
+---
+2023 3:1-3:5 info
+2188 3:9-3:15 warning
+2154 3:13-3:15 warning
+2086 3:13-3:15 info 11@3:13-3:13>"\"" 11@3:15-3:15<"\""
+2250 3:13-3:15 style 11@3:13-3:14>"${" 11@3:15-3:15<"}"
+=== commands again 329|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v > a
+---
+2023 3:1-3:5 info
+2188 3:9-3:12 warning
+=== commands again 330|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v [ b ]
+---
+2023 3:1-3:5 info
+2312 3:9-3:14 info
+2292 3:9-3:14 style 8@3:9-3:9>"[" 8@3:14-3:14<"]"
+2078 3:11-3:12 error
+=== commands again 331|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v a "$x" $y
+---
+2023 3:1-3:5 info
+2312 3:9-3:18 info
+2154 3:12-3:14 warning
+2250 3:12-3:14 style 11@3:12-3:13>"${" 11@3:14-3:14<"}"
+2154 3:16-3:18 warning
+2086 3:16-3:18 info 10@3:16-3:16>"\"" 10@3:18-3:18<"\""
+2250 3:16-3:18 style 10@3:16-3:17>"${" 10@3:18-3:18<"}"
+=== commands again 332|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v a $x | b
+---
+2023 3:1-3:5 info
+2312 3:9-3:13 info
+2154 3:11-3:13 warning
+2086 3:11-3:13 info 10@3:11-3:11>"\"" 10@3:13-3:13<"\""
+2250 3:11-3:13 style 10@3:11-3:12>"${" 10@3:13-3:13<"}"
+2312 3:16-3:17 info
+=== commands again 333|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v a > b
+---
+2023 3:1-3:5 info
+2312 3:9-3:14 info
+=== commands again 334|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v a | b
+---
+2023 3:1-3:5 info
+2312 3:9-3:10 info
+2312 3:13-3:14 info
+=== commands again 335|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v b
+---
+2023 3:1-3:5 info
+2312 3:9-3:10 info
+=== commands again 336|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v b && c
+---
+2023 3:1-3:5 info
+2312 3:9-3:10 info
+=== commands again 337|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v b 2>&1 | c
+---
+2023 3:1-3:5 info
+2312 3:9-3:15 info
+2312 3:18-3:19 info
+=== commands again 338|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v b | c
+---
+2023 3:1-3:5 info
+2312 3:9-3:10 info
+2312 3:13-3:14 info
+=== commands again 339|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v b; c
+---
+2023 3:1-3:5 info
+2312 3:9-3:10 info
+=== commands again 340|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v cat a | b
+---
+2023 3:1-3:5 info
+2312 3:9-3:14 info
+2002 3:13-3:14 style
+2312 3:17-3:18 info
+=== commands again 341|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v cd a
+---
+2023 3:1-3:5 info
+2164 3:9-3:13 warning 8@3:13-3:13<" || exit"
+2312 3:9-3:13 info
+=== commands again 342|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v echo "$(a)"
+---
+2023 3:1-3:5 info
+2005 3:14-3:20 style
+2312 3:17-3:18 info
+=== commands again 343|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v echo $x
+---
+2023 3:1-3:5 info
+2154 3:14-3:16 warning
+2086 3:14-3:16 info 10@3:14-3:14>"\"" 10@3:16-3:16<"\""
+2250 3:14-3:16 style 10@3:14-3:15>"${" 10@3:16-3:16<"}"
+=== commands again 344|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v exit 1; b
+---
+2023 3:1-3:5 info
+2312 3:9-3:15 info
+2317 3:17-3:18 info
+=== commands again 345|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v export x=1
+---
+2023 3:1-3:5 info
+=== commands again 346|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v find a | xargs b
+---
+2023 3:1-3:5 info
+2038 3:9-3:15 warning
+2312 3:9-3:15 info
+2312 3:18-3:25 info
+=== commands again 347|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v grep a* b
+---
+2023 3:1-3:5 info
+2312 3:9-3:18 info
+2062 3:14-3:16 warning
+2063 3:14-3:16 warning
+=== commands again 348|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v kill -9
+---
+2023 3:1-3:5 info
+2312 3:9-3:16 info
+=== commands again 349|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v ls
+---
+2023 3:1-3:5 info
+2312 3:9-3:11 info
+=== commands again 350|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v ls | grep a
+---
+2023 3:1-3:5 info
+2010 3:9-3:11 warning
+2312 3:9-3:11 info
+2312 3:14-3:20 info
+=== commands again 351|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v printf "$x"
+---
+2023 3:1-3:5 info
+2059 3:16-3:20 info
+2154 3:17-3:19 warning
+2250 3:17-3:19 style 11@3:17-3:18>"${" 11@3:19-3:19<"}"
+=== commands again 352|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v read x
+---
+2023 3:1-3:5 info
+2162 3:9-3:13 info
+2312 3:9-3:15 info
+2034 3:14-3:15 warning
+=== commands again 353|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v rm -rf $x/
+---
+2023 3:1-3:5 info
+2312 3:9-3:19 info
+2115 3:16-3:19 warning
+2154 3:16-3:18 warning
+2086 3:16-3:18 info 10@3:16-3:16>"\"" 10@3:18-3:18<"\""
+2250 3:16-3:18 style 10@3:16-3:17>"${" 10@3:18-3:18<"}"
+=== commands again 354|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v sed s/a/b/ $x
+---
+2023 3:1-3:5 info
+2312 3:9-3:22 info
+2154 3:20-3:22 warning
+2086 3:20-3:22 info 10@3:20-3:20>"\"" 10@3:22-3:22<"\""
+2250 3:20-3:22 style 10@3:20-3:21>"${" 10@3:22-3:22<"}"
+=== commands again 355|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v set -e
+---
+2023 3:1-3:5 info
+=== commands again 356|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v sudo cd a
+---
+2023 3:1-3:5 info
+2232 3:9-3:18 warning
+2312 3:9-3:18 info
+=== commands again 357|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v tr abb c
+---
+2023 3:1-3:5 info
+2312 3:9-3:17 info
+2020 3:12-3:15 info
+=== commands again 358|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v x=1
+---
+2023 3:1-3:5 info
+2034 3:9-3:10 warning
+=== commands again 359|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v x=1 b
+---
+2023 3:1-3:5 info
+2312 3:9-3:14 info
+=== commands again 360|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -v x=1 ls | grep a
+---
+2023 3:1-3:5 info
+2312 3:9-3:15 info
+2010 3:13-3:15 warning
+2312 3:18-3:24 info
+=== commands again 361|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time -vp a
+---
+2023 3:1-3:5 info
+2312 3:10-3:11 info
+=== commands again 362|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time a | b
+---
+2312 3:6-3:7 info
+=== commands again 363|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time cat b | c
+---
+2312 3:6-3:11 info
+2002 3:10-3:11 style
+=== commands again 364|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time time $x a
+---
+2154 3:11-3:13 warning
+2250 3:11-3:13 style 13@3:11-3:12>"${" 13@3:13-3:13<"}"
+=== commands again 365|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time time a
+---
+=== commands again 366|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+time x=1 ls | grep a
+---
+2312 3:6-3:12 info
+2010 3:10-3:12 warning
+=== commands again 367|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+trap "'$x'" 1
+---
+2064 3:8-3:10 warning
+2154 3:8-3:10 warning
+2250 3:8-3:10 style 8@3:8-3:9>"${" 8@3:10-3:10<"}"
+=== commands again 368|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+trap '$x' 1
+---
+2154 3:6-3:10 warning
+=== commands again 369|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+trap '$y; '"$x" 1
+---
+2154 3:6-3:16 warning
+2154 3:13-3:15 warning
+2250 3:13-3:15 style 8@3:13-3:14>"${" 8@3:15-3:15<"}"
+=== commands again 370|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+trap 'a '$x 1
+---
+2154 3:10-3:12 warning
+2086 3:10-3:12 info 7@3:10-3:10>"\"" 7@3:12-3:12<"\""
+2250 3:10-3:12 style 7@3:10-3:11>"${" 7@3:12-3:12<"}"
+=== commands again 371|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+typeset x=1 y=$x
+---
+2318 3:9-3:10 warning
+2034 3:13-3:14 warning
+2250 3:15-3:17 style 8@3:15-3:16>"${" 8@3:17-3:17<"}"
+=== commands again 372|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while a; do b; done < <(c)
+---
+2312 3:25-3:26 info
+=== commands again 373|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+while let "x--"; do a $x; done
+---
+2219 3:7-3:15 style
+2248 3:23-3:25 style 10@3:23-3:23>"\"" 10@3:25-3:25<"\""
+2250 3:23-3:25 style 10@3:23-3:24>"${" 10@3:25-3:25<"}"
+=== commands again 374|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+x=$(time -v b)
+---
+2034 3:1-3:2 warning
+2023 3:5-3:9 info
+2312 3:13-3:14 info
+=== commands again 375|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+x=1 < <(a)
+---
+2034 3:1-3:2 warning
+2312 3:9-3:10 info
+=== commands again 376|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+x=1 y=$x a
+---
+2097 3:1-3:2 warning
+2098 3:7-3:9 warning
+2154 3:7-3:9 warning
+2250 3:7-3:9 style 8@3:7-3:8>"${" 8@3:9-3:9<"}"
+=== commands again 377|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+x=1; export x=2 y=$x
+---
+2318 3:13-3:14 warning
+2250 3:19-3:21 style 8@3:19-3:20>"${" 8@3:21-3:21<"}"
+=== commands again 378|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+{ a; } < <(b)
+---
+2312 3:12-3:13 info
+=== commands again 379|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+{ let "$x" ; }
+---
+2219 3:3-3:12 style
+2154 3:8-3:10 warning
+2250 3:8-3:10 style 12@3:8-3:9>"${" 12@3:10-3:10<"}"
+=== commands again 380|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+{ let "$x"; }
+---
+2219 3:3-3:10 style
+2154 3:8-3:10 warning
+2250 3:8-3:10 style 11@3:8-3:9>"${" 11@3:10-3:10<"}"
+=== commands again 381|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+{ let x>a; }<a
+---
+2219 3:3-3:10 style
+2154 3:7-3:8 warning
+2094 3:9-3:10 info
+2094 3:14-3:15 info
+=== commands again 382|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+{ time -v b; }
+---
+2023 3:3-3:7 info
+2312 3:11-3:12 info
+=== commands again 383|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+{ time -v b; } 2>&1 | c
+---
+2023 3:3-3:7 info
+2312 3:3-3:12 info
+2312 3:11-3:12 info
+=== time as a word 1|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+\time -f a b
+---
+2023 3:2-3:6 info
+2312 3:10-3:13 info
+=== time as a word 2|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+\time a b
+---
+=== time as a word 3|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+\time -p b
+---
+2312 3:10-3:11 info
+=== time as a word 4|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+\time -v b c
+---
+2023 3:2-3:6 info
+2312 3:10-3:13 info
+=== time as a word 5|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+\time -f a -o c b
+---
+2023 3:2-3:6 info
+2312 3:10-3:18 info
+=== time as a word 6|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+LC_ALL=C time -f a b
+---
+2023 3:10-3:14 info
+2312 3:18-3:21 info
+=== time as a word 7|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+LC_ALL=C time a b
+---
+=== time as a word 8|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+env time -f a b
+---
+=== time as a word 9|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+"time" -f a b
+---
+2023 3:1-3:7 info
+=== time as a word 10|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+if ! x=1 time -f "a b" $c ; then d; fi
+---
+2023 3:10-3:14 info
+2312 3:18-3:26 info
+2154 3:24-3:26 warning
+2086 3:24-3:26 info 14@3:24-3:24>"\"" 14@3:26-3:26<"\""
+2250 3:24-3:26 style 14@3:24-3:25>"${" 14@3:26-3:26<"}"
+=== time as a word 11|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+if ! time -f "a b" $c ; then d; fi
+---
+2023 3:6-3:10 info
+2312 3:14-3:22 info
+2154 3:20-3:22 warning
+2086 3:20-3:22 info 14@3:20-3:20>"\"" 14@3:22-3:22<"\""
+2250 3:20-3:22 style 14@3:20-3:21>"${" 14@3:22-3:22<"}"
+=== time as a word 12|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+PATH=a time a | b
+---
+2312 3:13-3:14 info
+=== time as a word 13|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+x=$(\time a b)
+---
+2034 3:1-3:2 warning
+=== time as a word 14|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+\time -v a > b
+---
+2023 3:2-3:6 info
+2312 3:10-3:15 info
+=== time as a word 15|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+\time
+---
+=== time as a word 16|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+a | \time b | c
+---
+2312 3:1-3:2 info
+2312 3:11-3:12 info
+=== time as a word 17|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+\time a | b
+---
+2312 3:7-3:8 info
+=== time as a word 18|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+\time -v true
+---
+2023 3:2-3:6 info
+2312 3:10-3:14 info
+=== time as a word 19|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+\time -v a || true
+---
+2023 3:2-3:6 info
+=== time as a word 20|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+if \time -v a; then b; fi
+---
+2023 3:5-3:9 info
+2312 3:13-3:14 info
+=== time as a word 21|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+\time -v a $x "$y"
+---
+2023 3:2-3:6 info
+2312 3:10-3:19 info
+2154 3:12-3:14 warning
+2086 3:12-3:14 info 10@3:12-3:12>"\"" 10@3:14-3:14<"\""
+2250 3:12-3:14 style 10@3:12-3:13>"${" 10@3:14-3:14<"}"
+2154 3:16-3:18 warning
+2250 3:16-3:18 style 11@3:16-3:17>"${" 11@3:18-3:18<"}"
+=== time as a word 22|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+x=1 time -v a && b
+---
+2023 3:5-3:9 info
+2312 3:13-3:14 info
+=== time as a word 23|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+\time "-v" a
+---
+2023 3:2-3:6 info
+=== time as a word 24|case.sh|all|fix
+#!/bin/bash
+# shellcheck enable=all
+\time -v -p a
+---
+2023 3:2-3:6 info
+2312 3:13-3:14 info

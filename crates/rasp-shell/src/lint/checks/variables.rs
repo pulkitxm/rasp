@@ -144,6 +144,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     unused(lint, &vars);
     unassigned(lint, &vars);
     misspelled(lint, &vars);
+    super::cases::options(lint, &vars);
     super::subshells::run(lint, &vars);
 }
 

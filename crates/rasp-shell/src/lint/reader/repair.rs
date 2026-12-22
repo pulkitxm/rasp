@@ -75,6 +75,12 @@ impl Reader {
         self.repairs.needed.push(edit);
     }
 
+    pub(super) fn skip_word(&mut self, start: usize, stop: usize) {
+        let edits = (start..stop).map(|at| (self.offset(at), self.offset(at + 1), ' '));
+        let edits: Vec<_> = edits.collect();
+        self.repairs.needed.extend(edits);
+    }
+
     pub(super) fn plain_mark(&mut self, start: usize) {
         self.repairs.plain.push((self.offset(start), 0));
     }

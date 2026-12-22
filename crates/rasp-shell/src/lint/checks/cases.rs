@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::super::tree::Id;
+use super::super::vars::Vars;
 use super::super::words::{literal, param_name, part_literal};
 use super::commands::{Cmd, only_param};
 use super::feed::blank_end;
@@ -25,10 +26,8 @@ struct Pattern {
 }
 
 pub(super) fn check(lint: &mut Lint<'_, '_>, id: Id) {
-    match lint.tree.node(id) {
-        Node::Command(Command::Case(_)) => covered(lint, id),
-        Node::Command(Command::While(cmd)) if !cmd.until => options(lint, id),
-        _ => {}
+    if let Node::Command(Command::Case(_)) = lint.tree.node(id) {
+        covered(lint, id);
     }
 }
 
@@ -242,16 +241,43 @@ fn covers(first: &[Piece], second: &[Piece]) -> bool {
         .all(|piece| *piece == Piece::Any)
 }
 
-fn options(lint: &mut Lint<'_, '_>, id: Id) {
+pub(super) fn options(lint: &mut Lint<'_, '_>, vars: &Vars<'_>) {
+    let tree = lint.tree;
+    let mut placed = None;
+    for id in 0..tree.len() {
+        if let Node::Command(Command::While(cmd)) = tree.node(id)
+            && !cmd.until
+            && let Some(found) = getopts(lint, id)
+        {
+            let placed = placed.get_or_insert_with(|| {
+                let assigned = vars.assigned.iter();
+                assigned
+                    .map(|place| (place.name.as_ref(), place.span.0))
+                    .collect::<BTreeSet<_>>()
+            });
+            let inside = (found.name, found.body)..(found.name, tree.span(id).1);
+            if placed.range(inside).next().is_none() {
+                handled(lint, found.case, &found.spec);
+            }
+        }
+    }
+}
+
+struct Getopts<'a> {
+    case: Id,
+    name: &'a str,
+    spec: String,
+    body: usize,
+}
+
+fn getopts<'a>(lint: &Lint<'_, 'a>, id: Id) -> Option<Getopts<'a>> {
     let tree = lint.tree;
     let part = |wanted| {
         tree.children(id)
             .find(move |id| matches!(tree.node(*id), Node::List(name) if name == wanted))
     };
-    let (Some(cond), Some(body)) = (part("cond"), part("do")) else {
-        return;
-    };
-    let Some((case, name)) = tree.children(body).find_map(|id| {
+    let (cond, body) = (part("cond")?, part("do")?);
+    let (case, name) = tree.children(body).find_map(|id| {
         let Node::Stmt(stmt) = tree.node(id) else {
             return None;
         };
@@ -263,12 +289,8 @@ fn options(lint: &mut Lint<'_, '_>, id: Id) {
             .find(|id| matches!(tree.node(*id), Node::Command(_)))?;
         let plain = !stmt.negated && !stmt.background;
         plain.then_some((command, only_param(&case.word)))
-    }) else {
-        return;
-    };
-    let Some(name) = name.filter(|param| param.simple()).and_then(param_name) else {
-        return;
-    };
+    })?;
+    let name = name.filter(|param| param.simple()).and_then(param_name)?;
     let spec = tree.within(cond).find_map(|id| {
         if !matches!(tree.node(id), Node::Command(Command::Call(_))) {
             return None;
@@ -281,9 +303,12 @@ fn options(lint: &mut Lint<'_, '_>, id: Id) {
             .then(|| literal(spec))
             .flatten()
     });
-    if let Some(spec) = spec {
-        handled(lint, case, &spec);
-    }
+    Some(Getopts {
+        case,
+        name,
+        spec: spec?,
+        body: tree.span(tree.children(body).next()?).0,
+    })
 }
 
 fn handled(lint: &mut Lint<'_, '_>, case: Id, spec: &str) {

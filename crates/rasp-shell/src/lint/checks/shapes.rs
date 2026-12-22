@@ -25,6 +25,8 @@ pub(super) fn check(lint: &mut Lint<'_, '_>, id: Id, lastpipe: bool) {
     }
 }
 
+const TIME: usize = 4;
+
 fn called(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {
     let base = cmd.base();
     match base.as_deref() {
@@ -71,22 +73,14 @@ fn timed(lint: &mut Lint<'_, '_>, id: Id) {
     if lint.shell == Shell::Ksh {
         return;
     }
-    let inner = |id: Id| {
-        tree.children(id)
-            .find(|id| matches!(tree.node(*id), Node::Command(_)))
+    let Node::Command(Command::Time(clause)) = tree.node(id) else {
+        return;
     };
-    let mut command = tree.children(id).next().and_then(inner);
-    while let Some(id) = command
-        && let Node::Command(Command::Binary(_)) = tree.node(id)
-    {
-        command = inner(id + 1);
-    }
-    let words = command.map_or_else(Vec::new, |id| Cmd::new(tree, id).words);
-    if let [(_, flag), _, ..] = words.as_slice()
-        && untimed(flag)
-    {
-        let start = tree.span(id).0;
-        report_time(lint, (start, start + 4));
+    let (start, stop) = tree.span(id);
+    let rest = tree.text((start + TIME, stop)).trim_start();
+    let first = rest.split_whitespace().next();
+    if clause.stmt.is_some() && first.is_some_and(|flag| flag.starts_with('-') && flag != "-p") {
+        report_time(lint, (start, start + TIME));
     }
 }
 

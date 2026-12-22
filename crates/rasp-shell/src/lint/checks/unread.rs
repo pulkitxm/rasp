@@ -63,6 +63,9 @@ const fn reads(op: Token) -> bool {
 }
 
 fn deaf(tree: &Tree<'_>, stmt: Id, input: bool) -> Option<Id> {
+    if input && matches!(tree.node(stmt), Node::Stmt(stmt) if stmt.negated) {
+        return None;
+    }
     let id = tree
         .children(stmt)
         .find(|id| matches!(tree.node(*id), Node::Command(_)))?;
@@ -86,11 +89,10 @@ fn runs_inside(tree: &Tree<'_>, stmt: Id, input: bool) -> bool {
     tree.children(stmt).any(|id| {
         let skipped = !input && matches!(tree.node(id), Node::Redirect(_));
         !skipped
-            && tree.within(id).any(|id| {
-                matches!(
-                    tree.node(id),
-                    Node::Part(WordPart::Cmd(_) | WordPart::Proc(_))
-                )
+            && tree.within(id).any(|id| match tree.node(id) {
+                Node::Part(WordPart::Cmd(_)) => true,
+                Node::Part(WordPart::Proc(proc)) => proc.op == Token::CmdIn,
+                _ => false,
             })
     })
 }

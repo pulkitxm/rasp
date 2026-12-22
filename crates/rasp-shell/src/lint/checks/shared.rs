@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use super::super::depth::in_brackets;
 use super::super::tree::{Id, Tree};
 use super::super::words::{assign_name, unescape};
 use super::commands::Cmd;
@@ -143,6 +144,7 @@ fn both_ways(lint: &mut Lint<'_, '_>, root: Id) {
     for stage in stages.iter().filter(|stage| !harmless(tree, **stage)) {
         for (id, redir) in redirects(tree, *stage) {
             if is_file(redir.op)
+                && !tree.parent(id).is_some_and(|id| in_brackets(tree, id))
                 && let Some(name) = key(tree, &redir.word)
             {
                 let known = targets.entry(name).or_default();
@@ -162,6 +164,13 @@ fn both_ways(lint: &mut Lint<'_, '_>, root: Id) {
     }
     let mut found = Vec::new();
     for id in tree.within(root) {
+        if matches!(tree.node(id), Node::Word(_)) {
+            for span in items(tree, id) {
+                if let Some(targets) = targets.get_mut(tree.text(span)) {
+                    found.extend(clashes(tree, id, targets).then_some(span));
+                }
+            }
+        }
         let text = match tree.node(id) {
             Node::Word(word) => key(tree, word),
             Node::Assign(assign) if assign.naked && assign.index.is_none() => {
@@ -169,33 +178,70 @@ fn both_ways(lint: &mut Lint<'_, '_>, root: Id) {
             }
             _ => None,
         };
-        let Some(targets) = text.and_then(|text| targets.get_mut(&text)) else {
-            continue;
-        };
-        for target in targets {
-            let others = target.ids.iter().any(|target| *target != id);
-            if others && opposed(tree, id, target.op) {
-                found.push(id);
-                if target.hits.len() < 2 {
-                    target.hits.push(id);
-                }
-            }
+        if let Some(targets) = text.and_then(|text| targets.get_mut(&text)) {
+            found.extend(clashes(tree, id, targets).then(|| tree.span(id)));
         }
     }
     for target in targets.values().flatten() {
         let hit = |id: &&Id| target.hits.iter().any(|hit| hit != *id);
-        found.extend(target.ids.iter().filter(hit));
+        found.extend(target.ids.iter().filter(hit).map(|id| tree.span(*id)));
     }
     found.sort_unstable();
     found.dedup();
-    for id in found {
-        lint.at(
+    for span in found {
+        lint.span(
             2094,
             Severity::Info,
-            id,
+            span,
             "This pipeline reads and writes the same file.",
         );
     }
+}
+
+fn items(tree: &Tree<'_>, id: Id) -> Vec<(usize, usize)> {
+    let (start, stop) = tree.span(id);
+    let text = tree.text((start, stop));
+    let mut found = Vec::new();
+    if !text.contains('{') || !text.contains(',') {
+        return found;
+    }
+    let mut open: Vec<Vec<(usize, usize)>> = Vec::new();
+    let mut from = 0;
+    for (at, c) in text.char_indices() {
+        let ends = matches!(c, ',' | '}');
+        if ends && let Some(group) = open.last_mut() {
+            group.push((start + from, start + at));
+        }
+        match c {
+            '{' => open.push(Vec::new()),
+            '}' => {
+                let group = open.pop().unwrap_or_default();
+                if group.len() > 1 {
+                    found.extend(group);
+                }
+            }
+            _ => {}
+        }
+        if ends || c == '{' {
+            from = at + 1;
+        }
+    }
+    found.retain(|(from, to)| from < to);
+    found
+}
+
+fn clashes(tree: &Tree<'_>, id: Id, targets: &mut [Target]) -> bool {
+    let mut clash = false;
+    for target in targets {
+        let others = target.ids.iter().any(|target| *target != id);
+        if others && opposed(tree, id, target.op) {
+            clash = true;
+            if target.hits.len() < 2 && !target.hits.contains(&id) {
+                target.hits.push(id);
+            }
+        }
+    }
+    clash
 }
 
 fn opposed(tree: &Tree<'_>, id: Id, op: Token) -> bool {

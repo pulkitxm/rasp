@@ -5,7 +5,7 @@ use super::pipes::{is_pipe, pipeline};
 use super::status::has_option;
 use super::wording::Enabled;
 use super::{Lint, Severity};
-use crate::ast::{Command, WordPart};
+use crate::ast::{Command, Word, WordPart};
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -67,6 +67,23 @@ fn has_flags(tree: &Tree<'_>, id: Id) -> bool {
     rest.is_some_and(|rest| rest.trim_start().starts_with('-'))
 }
 
+fn prefixed(tree: &Tree<'_>, id: Id) -> Option<((usize, usize), bool)> {
+    if !matches!(tree.node(id), Node::Command(Command::Call(_))) {
+        return None;
+    }
+    let mut words = tree.words(id).map(|(id, _)| tree.span(id));
+    let name = words.next()?;
+    if !matches!(tree.text(name), "time" | "\\time") {
+        return None;
+    }
+    let dashed = |span: &(usize, usize)| tree.text(*span).starts_with('-');
+    let words: Vec<_> = words.collect();
+    let flags = words.iter().take_while(|span| dashed(span)).count();
+    let (start, _) = *words.get(flags)?;
+    let (_, stop) = *words.last()?;
+    Some(((start, stop), flags > 0))
+}
+
 fn timed(tree: &Tree<'_>, id: Id) -> Option<usize> {
     let (start, _) = tree.span(id);
     let mut stmt = tree.parent(id)?;
@@ -102,6 +119,9 @@ fn fixed(tree: &Tree<'_>, id: Id) -> bool {
 }
 
 fn span(tree: &Tree<'_>, id: Id) -> Option<(usize, usize)> {
+    if let Some(((start, stop), _)) = prefixed(tree, id) {
+        return Some((start, stop.max(stmt_span(tree, id).1)));
+    }
     let first = timed(tree, id)?;
     let (start, stop) = stmt_span(tree, id);
     let start = if first > tree.span(id).0 {
@@ -109,12 +129,6 @@ fn span(tree: &Tree<'_>, id: Id) -> Option<(usize, usize)> {
     } else {
         start
     };
-    if let Node::Command(Command::Decl(cmd)) = tree.node(id)
-        && let Some(last) = cmd.args.last()
-        && let Some(name) = &last.name
-    {
-        return Some((start, name.end.offset() as usize));
-    }
     if let Node::Command(Command::Time(_)) = tree.node(id) {
         let inner = tree
             .children(id)
@@ -140,18 +154,20 @@ fn accepts(tree: &Tree<'_>, stmt: Id) -> bool {
 }
 
 fn only_brackets(tree: &Tree<'_>, stmt: Id) -> bool {
-    !tree.within(stmt).any(|id| match tree.node(id) {
-        Node::Command(Command::Call(call)) => {
-            !call.assigns.is_empty()
-                || tree
-                    .words(id)
-                    .next()
-                    .is_none_or(|(id, _)| tree.text(tree.span(id)) != "[")
-        }
-        Node::Stmt(stmt) => stmt.cmd.is_none(),
-        Node::Command(Command::Decl(_)) => true,
-        _ => false,
-    })
+    !std::iter::once(stmt)
+        .chain(tree.within(stmt))
+        .any(|id| match tree.node(id) {
+            Node::Command(Command::Call(call)) => {
+                !call.assigns.is_empty()
+                    || tree
+                        .words(id)
+                        .next()
+                        .is_none_or(|(id, _)| tree.text(tree.span(id)) != "[")
+            }
+            Node::Stmt(stmt) => stmt.cmd.is_none(),
+            Node::Command(Command::Decl(_) | Command::Let(_) | Command::Time(_)) => true,
+            _ => false,
+        })
 }
 
 fn named(tree: &Tree<'_>, id: Id, names: &[&str]) -> bool {
@@ -159,6 +175,23 @@ fn named(tree: &Tree<'_>, id: Id, names: &[&str]) -> bool {
         .name
         .and_then(|name| name.rsplit('/').next().map(|name| names.contains(&name)))
         .unwrap_or_default()
+}
+
+fn accepted(tree: &Tree<'_>, id: Id) -> bool {
+    match tree.node(id) {
+        Node::Command(Command::Let(_)) => true,
+        Node::Command(Command::Decl(_)) => !fixed(tree, id),
+        Node::Command(Command::Call(_)) => named(tree, id, SETTINGS),
+        _ => false,
+    }
+}
+
+fn runs(word: &Word) -> bool {
+    let run = |part: &WordPart| matches!(part, WordPart::Cmd(_) | WordPart::Proc(_));
+    word.parts.iter().any(|part| match part {
+        WordPart::Double(double) => double.parts.iter().any(run),
+        part => run(part),
+    })
 }
 
 impl Walk<'_, '_> {
@@ -186,6 +219,7 @@ impl Walk<'_, '_> {
             (Node::Command(Command::Time(_)), _) => state.lost |= has_flags(tree, parent),
             (Node::Stmt(_), Node::Redirect(redir)) => {
                 state.lost |= redir.op == Token::WordHdoc || redir.hdoc.is_some();
+                state.accepted |= runs(&redir.word) && self.sets(parent);
             }
             _ => {}
         }
@@ -195,15 +229,17 @@ impl Walk<'_, '_> {
             Node::Command(Command::Binary(binary)) if binary.op == Token::OrOr => {
                 state.accepted |= accepts(tree, tree.after(id + 1));
             }
-            Node::Command(Command::Let(_)) => state.accepted = true,
-            Node::Command(Command::Decl(_)) => state.accepted |= !fixed(tree, id),
+            Node::Command(Command::Let(_) | Command::Decl(_)) => {
+                state.accepted |= accepted(tree, id);
+            }
             Node::Command(Command::Call(call)) => {
                 if call.args.is_empty() {
                     self.replaced(id);
                 } else if let Some((word, _)) = tree.words(id).next() {
                     self.replaced(word);
                 }
-                state.accepted |= named(tree, id, SETTINGS);
+                state.accepted |= accepted(tree, id);
+                state.lost |= prefixed(tree, id).is_some_and(|(_, flags)| flags);
             }
             Node::Redirect(_) => self.replaced(id),
             Node::Word(_)
@@ -219,6 +255,13 @@ impl Walk<'_, '_> {
         if let Some(found) = self.states.get_mut(id) {
             *found = state;
         }
+    }
+
+    fn sets(&self, stmt: Id) -> bool {
+        let tree = self.tree;
+        tree.children(stmt)
+            .find(|id| matches!(tree.node(*id), Node::Command(_)))
+            .is_some_and(|id| accepted(tree, id))
     }
 
     fn stages(&mut self, id: Id) {

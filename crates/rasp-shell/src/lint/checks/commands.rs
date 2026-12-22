@@ -276,6 +276,11 @@ fn unaliased(tree: &Tree<'_>, id: Id, start: usize) -> usize {
 pub(super) fn stmt_span(tree: &Tree<'_>, id: Id) -> (usize, usize) {
     let (start, mut stop) = tree.span(id);
     let mut start = unaliased(tree, id, start);
+    if let Node::Command(Command::Decl(cmd)) = tree.node(id)
+        && let Some(name) = cmd.args.last().and_then(|last| last.name.as_ref())
+    {
+        stop = name.end.offset() as usize;
+    }
     let Some(parent) = tree.parent(id) else {
         return (start, stop);
     };
