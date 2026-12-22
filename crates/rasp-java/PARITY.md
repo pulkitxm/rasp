@@ -82,15 +82,14 @@ a second run rejects.
 
 ### Speed
 
-2,000 files (23 MB on disk), 4 cores, no cache, copied fresh before each run:
+1,994 files (23 MB on disk), 4 cores, no cache, copied fresh before each run:
 
-| Tool                                |   Wall |    CPU |
-| ----------------------------------- | -----: | -----: |
-| `rasp fmt`, thin LTO, median of 3   |  2.9 s |  9.2 s |
-| google-java-format 2.0.0 jar, 1 run | 22.7 s | 87.0 s |
+| Tool                                 |   Wall |    CPU |
+| ------------------------------------ | -----: | -----: |
+| `rasp fmt`, thin LTO, median of 6    |  2.9 s |  9.2 s |
+| google-java-format 2.0.0 jar, 2 runs | 20.3 s | 77.8 s |
 
-rasp formats every file twice in that time, to prove that a second run changes nothing. A later
-change cut the instructions for one large file by 40%; the table is from before that change.
+rasp formats every file twice in that time, to prove that a second run changes nothing.
 
 ### Parser
 
@@ -263,6 +262,16 @@ file used was about 51,000). Past the budget a call counts as unresolved.
 
 125,600 checks of real files with random edits, with overflow checks on: no panic. A file that does not
 parse is named in a warning and the others are still checked.
+
+## Speed of the lint rules
+
+The default rules on 1,991 files, same machine, thin LTO, no cache. rasp is the median of 3 runs, the
+official tools ran once:
+
+| Rules                             | rasp, wall | rasp, CPU | Official, wall | Official, CPU |
+| --------------------------------- | ---------: | --------: | -------------: | ------------: |
+| Google style of Checkstyle 14.5.0 |      1.3 s |     2.2 s |        538.2 s |       577.1 s |
+| Quickstart rules of PMD 7.30.0    |      0.9 s |     2.8 s |        111.2 s |       180.2 s |
 
 ## Size
 
