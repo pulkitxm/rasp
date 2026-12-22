@@ -283,8 +283,9 @@ impl Reader {
                 return Ok(());
             }
             let after = self.at;
-            if !self.test_space(double)? && named {
+            if !self.test_space(double)? && split.is_none() {
                 self.note_at(1035, after);
+                self.split_word(after);
             }
         }
     }
@@ -421,6 +422,9 @@ impl Reader {
         {
             let operand = self.at;
             self.note_at(1035, operand);
+            if matches!(self.peek(), Some('$' | '`')) {
+                self.split_word(operand);
+            }
             self.at = start;
             let read = self.operand_word(double);
             if read.is_err() {
@@ -435,6 +439,7 @@ impl Reader {
         }
         if !self.test_space(double)? {
             self.note_at(1035, self.at);
+            self.split_word(self.at);
         }
         let operand = self.at;
         if self.peek() == Some(']') {
@@ -511,6 +516,7 @@ impl Reader {
         let after = self.at;
         if !self.test_space(double)? {
             self.note_at(1035, after);
+            self.split_word(after);
         }
         if regex {
             if self
@@ -628,6 +634,10 @@ impl Reader {
                     _ = self.part(c)?;
                 }
                 '\\' => self.at += 2,
+                ' ' | '\t' => {
+                    self.fill(self.at, self.at + 1, MASK);
+                    self.at += 1;
+                }
                 _ => self.at += 1,
             }
         }

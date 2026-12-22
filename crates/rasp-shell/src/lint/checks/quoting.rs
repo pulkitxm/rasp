@@ -1,7 +1,8 @@
 use super::super::context::{Context, context, split_element};
 use super::super::flow::CLEAN;
 use super::super::tree::{Id, Tree};
-use super::super::words::{is_field, literal, plain_command};
+use super::super::words::{is_field, is_name, literal, param_name, plain_command};
+use super::wording::Enabled;
 use super::{Lint, Severity};
 use crate::ast::{Command, ParamExp, ParamPrefix, WordPart};
 use crate::lint::fix::Edit;
@@ -10,6 +11,7 @@ use crate::walk::Node;
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
     let tree = lint.tree;
+    let safe = Enabled::of(lint).has("quote-safe-variables");
     for id in 0..tree.len() {
         if let Node::Part(WordPart::Param(param)) = tree.node(id) {
             let context = context(tree, lint.shell, id);
@@ -21,9 +23,12 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                 && !indirect
                 && splits(tree, param)
                 && !assigned_name(tree, id, param)
-                && lint.flow.value(id) != CLEAN
+                && (lint.flow.value(id) != CLEAN || safe && named(param))
             {
-                let (code, message) = if default_assignment(tree, id, param) {
+                let clean = lint.flow.value(id) == CLEAN;
+                let (code, message) = if clean {
+                    (2248, "Quote this expansion, although its value looks safe.")
+                } else if default_assignment(tree, id, param) {
                     (
                         2223,
                         "Quote this assignment of a default, or its value is expanded as a pattern.",
@@ -34,18 +39,32 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                         "Quote this expansion, or its value is split into words and expanded as a pattern.",
                     )
                 };
-                let fix = if code == 2086 {
-                    Edit::quote(tree.span(id), lint.depth(id))
-                } else {
+                let fix = if code == 2223 {
                     Vec::new()
+                } else {
+                    Edit::quote(tree.span(id), lint.depth(id))
                 };
-                lint.fixable(code, Severity::Info, tree.span(id), message, fix);
+                lint.fixable(
+                    code,
+                    if clean {
+                        Severity::Style
+                    } else {
+                        Severity::Info
+                    },
+                    tree.span(id),
+                    message,
+                    fix,
+                );
             }
         }
     }
 }
 
-fn assigned_name(tree: &Tree<'_>, id: Id, param: &ParamExp) -> bool {
+fn named(param: &ParamExp) -> bool {
+    param_name(param).is_some_and(is_name)
+}
+
+pub(super) fn assigned_name(tree: &Tree<'_>, id: Id, param: &ParamExp) -> bool {
     let Some(word) = tree.parent(id) else {
         return false;
     };

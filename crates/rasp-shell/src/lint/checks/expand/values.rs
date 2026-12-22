@@ -88,7 +88,7 @@ fn has_escape_code(text: &str) -> bool {
         .any(|code| text.contains(code))
 }
 
-fn keyed_arrays(tree: &Tree<'_>) -> HashSet<String> {
+pub(in crate::lint) fn keyed_arrays(tree: &Tree<'_>) -> HashSet<String> {
     let mut names = HashSet::new();
     for id in 0..tree.len() {
         match tree.node(id) {

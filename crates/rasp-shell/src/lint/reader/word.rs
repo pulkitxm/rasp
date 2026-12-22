@@ -319,13 +319,13 @@ impl Reader {
                     self.fill_all(at.saturating_sub(1));
                     self.at += 1;
                     let stop = at + 1 + self.eat_while(|c| is_name(c) || c == '.');
-                    self.at = at;
-                    self.fill(at, stop - 1, '_');
+                    self.at = stop - 1;
+                    let again = self.char_at(stop) == Some('[');
+                    self.fill(at, stop - 1, if again { '_' } else { ' ' });
                     self.fill(stop - 1, stop, ']');
                 }
             }
             _ if !open.is_empty() || is_name(c) => {}
-            '.' if at > start && self.char_at(at - 1) == Some(']') => {}
             '.' => self.fill(at, at + 1, MASK),
             '@' if self.look(1).is_some_and(is_name) && self.look(2).is_some_and(is_name) => {
                 self.fill(at, at + 1, MASK);

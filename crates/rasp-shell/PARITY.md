@@ -94,7 +94,9 @@ Flaws of the official tool found on the way:
 
 The counts leave out 35 files, mostly large `configure` scripts, where the official binary needs more than 5 GB of memory or 40 seconds. Files with a syntax error are compared too, with the errors both tools report.
 
-Each file is compared alone. Files that `source` each other and are given in one call are not compared yet.
+Files given together: when a script sources another file of the same call, the official tool reads that file too. 2,378 files that source something were checked together with the files they may source (5.7 files in each call on average): 0 differ. In 11 more the official binary ran out of memory or time.
+
+The 12 optional checks (`enable=`, off by default) are written too. With all of them on, 14,163 of 14,168 files are the same, and 8 of 687,752 findings differ (5 missing, 3 extra).
 
 Speed: in an earlier run on an idle machine all files took 4.9 s with four threads. This is not measured again with the current code.
 
@@ -119,8 +121,7 @@ Not measured yet.
 
 ## Next
 
-1. Files given together: follow `source` between them, as the official tool does.
-2. `.shellcheckrc`, compared on the projects that have one, and the optional checks.
-3. Documented codes that never appear in these files (SC2036 is one that is missing), and changed copies of the files, to find differences these files do not show.
-4. Size and speed.
-5. Wire both into rasp.
+1. `.shellcheckrc`, compared on the projects that have one.
+2. Documented codes that never appear in these files, and changed copies of the files, to find differences these files do not show.
+3. Size and speed.
+4. Wire both into rasp, remove the downloads, turn the comparison into tests.

@@ -1,6 +1,8 @@
 use std::collections::HashSet;
 
 use super::super::vars::{Use, Vars, collect};
+use super::super::words::is_name;
+use super::wording::Enabled;
 use super::{Lint, Severity};
 
 const KNOWN: &[&str] = &[
@@ -135,6 +137,8 @@ const KNOWN: &[&str] = &[
     "histchars",
 ];
 
+const UPPERCASE: &str = "check-unassigned-uppercase";
+
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
     let vars = collect(lint.tree);
     unused(lint, &vars);
@@ -168,6 +172,7 @@ fn unused(lint: &mut Lint<'_, '_>, vars: &Vars<'_>) {
 }
 
 fn unassigned(lint: &mut Lint<'_, '_>, vars: &Vars<'_>) {
+    let upper = Enabled::of(lint).has(UPPERCASE);
     let assigned: HashSet<&str> = vars
         .assigned
         .iter()
@@ -182,7 +187,8 @@ fn unassigned(lint: &mut Lint<'_, '_>, vars: &Vars<'_>) {
         if assigned.contains(name)
             || vars.guarded.contains(name)
             || KNOWN.contains(&name)
-            || !name.contains(|c: char| c.is_ascii_lowercase())
+            || !(upper && is_name(name) && name != "_"
+                || name.contains(|c: char| c.is_ascii_lowercase()))
             || !seen.insert(name)
             || *safe
         {
