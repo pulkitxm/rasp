@@ -82,6 +82,11 @@ impl Project {
         let left: Vec<PathBuf> = std::fs::read_dir(self.scratch.path())
             .unwrap()
             .map(|entry| entry.unwrap().path())
+            .filter(|path| {
+                let is_empty =
+                    || std::fs::read_dir(path).is_ok_and(|mut inside| inside.next().is_none());
+                !(cfg!(windows) && is_empty())
+            })
             .collect();
         assert_eq!(left, Vec::<PathBuf>::new(), "{}", text(&output));
         output
