@@ -1,6 +1,5 @@
 import argparse
 import json
-import lzma
 import os
 import re
 import shutil
@@ -12,6 +11,7 @@ from pathlib import Path
 
 SIZE_LIMIT_PCT = 1.0
 INSTRUCTIONS_LIMIT_PCT = 3.0
+RUNS = 3
 
 TYPESCRIPT = """import {{ readFile }} from "node:fs/promises";
 
@@ -103,8 +103,8 @@ TREE = {
 
 COMMANDS = {
     "version": ("empty", ["--version"]),
-    "files, 70 files": ("tree", ["files"]),
-    "grep, 70 files": ("tree", ["grep", "order"]),
+    "files, 70 files": ("tree", ["files", "-j1"]),
+    "grep, 70 files": ("tree", ["grep", "-j1", "order", "."]),
     "check, 1 file": ("ts", ["check"]),
     "check, 70 files": ("tree", ["check"]),
     "fmt --check, 1 TypeScript file": ("ts", ["fmt", "--check"]),
@@ -119,13 +119,18 @@ COMMANDS = {
 SECTIONS = {
     "code": (".text",),
     "read-only data": (".rodata",),
-    "relocated data": (".data.rel.ro", ".rela.dyn", ".relr.dyn", ".got"),
+    "relocated data": (".data.rel.ro", ".got"),
     "unwind tables": (".eh_frame", ".eh_frame_hdr", ".gcc_except_table"),
 }
 
 
 def write_fixtures(root):
-    counts = {"empty": (), "ts": ("web/order_{n}.ts",), "py": ("app/order_{n}.py",), "tree": tuple(TREE)}
+    counts = {
+        "empty": (),
+        "ts": ("web/order_{n}.ts",),
+        "py": ("app/order_{n}.py",),
+        "tree": tuple(TREE),
+    }
     for name, templates in counts.items():
         for number in range(10 if name == "tree" else 1):
             for template in templates:
@@ -142,13 +147,19 @@ def section_sizes(binary):
         raise SystemExit(f"{binary} is not a 64-bit little-endian ELF file")
     (offset,) = struct.unpack_from("<Q", data, 0x28)
     entry_size, count, names_index = struct.unpack_from("<HHH", data, 0x3A)
-    headers = [struct.unpack_from("<IIQQQQ", data, offset + index * entry_size) for index in range(count)]
+    headers = [
+        struct.unpack_from("<IIQQQQ", data, offset + index * entry_size)
+        for index in range(count)
+    ]
     names_at = headers[names_index][4]
     sizes = {}
     for name_at, _, _, _, _, size in headers:
         end = data.index(b"\0", names_at + name_at)
         sizes[data[names_at + name_at : end].decode()] = size
-    return {label: sum(sizes.get(name, 0) for name in names) for label, names in SECTIONS.items()}
+    return {
+        label: sum(sizes.get(name, 0) for name in names)
+        for label, names in SECTIONS.items()
+    }
 
 
 def total_instructions(log):
@@ -167,12 +178,28 @@ def instructions(binary, fixtures, home, fixture, args):
         "RASP_NO_CACHE": "1",
         "RAYON_NUM_THREADS": "1",
     }
-    command = ["valgrind", "--tool=cachegrind", "--cache-sim=no", "--cachegrind-out-file=/dev/null"]
+    command = [
+        "valgrind",
+        "--tool=cachegrind",
+        "--cache-sim=no",
+        "--cachegrind-out-file=/dev/null",
+    ]
     command += ["--trace-children=yes", f"--log-file={log}.%p", str(binary), *args]
-    result = subprocess.run(command, cwd=fixtures / fixture, env=environment, capture_output=True, text=True, check=False)
+    options = {
+        "cwd": fixtures / fixture,
+        "env": environment,
+        "stdin": subprocess.DEVNULL,
+    }
+    result = subprocess.run(
+        command, capture_output=True, text=True, check=False, **options
+    )
     if result.returncode not in (0, 1):
-        raise SystemExit(f"rasp {' '.join(args)} ended with {result.returncode}:\n{result.stdout}{result.stderr}")
-    return total_instructions("".join(part.read_text() for part in sorted(home.glob("valgrind.log.*"))))
+        raise SystemExit(
+            f"rasp {' '.join(args)} ended with {result.returncode}:\n{result.stdout}{result.stderr}"
+        )
+    return total_instructions(
+        "".join(part.read_text() for part in sorted(home.glob("valgrind.log.*")))
+    )
 
 
 def measure(binary, commit):
@@ -182,17 +209,26 @@ def measure(binary, commit):
         fixtures = root / "fixtures"
         write_fixtures(fixtures)
 
-        def count(entry):
-            name, (fixture, args) = entry
+        def count(name):
             home = Path(tempfile.mkdtemp(dir=root))
-            return name, instructions(binary, fixtures, home, fixture, args)
+            return instructions(binary, fixtures, home, *COMMANDS[name])
 
+        packed = subprocess.run(
+            ["xz", "-6", "-T0", "-c", str(binary)], capture_output=True, check=True
+        )
         with ThreadPoolExecutor(os.cpu_count()) as pool:
-            packed = pool.submit(lambda: len(lzma.compress(binary.read_bytes(), preset=9 | lzma.PRESET_EXTREME)))
-            counts = dict(pool.map(count, COMMANDS.items()))
+            runs = [pool.map(count, COMMANDS) for _ in range(RUNS)]
+            counts = {
+                name: min(results)
+                for name, *results in zip(COMMANDS, *runs, strict=True)
+            }
         return {
             "commit": commit,
-            "bytes": {"binary": binary.stat().st_size, "binary as .xz": packed.result(), **section_sizes(binary)},
+            "bytes": {
+                "binary": binary.stat().st_size,
+                "compressed with xz -6": len(packed.stdout),
+                **section_sizes(binary),
+            },
             "instructions": counts,
         }
 
@@ -211,7 +247,9 @@ def rows(base, head, field, limit, unit):
         delta = change(before, after)
         gated = field == "instructions" or name == "binary"
         verdict = f"over {limit:g}%" if gated and delta > limit else ""
-        lines.append(f"| {name} | {before / 1e6:,.2f} {unit} | {after / 1e6:,.2f} {unit} | {delta:+.2f}% | {verdict} |")
+        lines.append(
+            f"| {name} | {before / 1e6:,.2f} {unit} | {after / 1e6:,.2f} {unit} | {delta:+.2f}% | {verdict} |"
+        )
     return lines
 
 
@@ -221,7 +259,10 @@ def report(base, head):
         intro = f"{head['commit'][:9]} against {base['commit'][:9]} on main."
     else:
         intro = f"{head['commit'][:9]}, with no binary of main to compare with."
-    table = ["| | main | this change | difference | |", "| --- | ---: | ---: | ---: | --- |"]
+    table = [
+        "| | main | this change | difference | |",
+        "| --- | ---: | ---: | ---: | --- |",
+    ]
     return "\n".join(
         [
             f"## {title}",
@@ -231,7 +272,7 @@ def report(base, head):
             *table,
             *rows(base, head, "bytes", SIZE_LIMIT_PCT, "MB"),
             "",
-            "Instructions on one worker thread without the result cache, counted by cachegrind:",
+            f"Instructions on one worker thread without the result cache, the lowest of {RUNS} runs under cachegrind:",
             "",
             *table,
             *rows(base, head, "instructions", INSTRUCTIONS_LIMIT_PCT, "M"),
@@ -241,15 +282,27 @@ def report(base, head):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Measure the size of a rasp binary and the instructions its commands take")
-    parser.add_argument("head", type=Path, help="Folder with the rasp binary to measure and its commit.txt")
-    parser.add_argument("--base", type=Path, help="Folder of the same shape to compare with")
+    parser = argparse.ArgumentParser(
+        description="Measure the size of a rasp binary and the instructions its commands take"
+    )
+    parser.add_argument(
+        "head",
+        type=Path,
+        help="Folder with the rasp binary to measure and its commit.txt",
+    )
+    parser.add_argument(
+        "--base", type=Path, help="Folder of the same shape to compare with"
+    )
     parser.add_argument("--json", type=Path, help="Write the numbers to this file")
     args = parser.parse_args()
-    if shutil.which("valgrind") is None:
-        raise SystemExit("valgrind is not installed")
+    for tool in ("git", "valgrind", "xz"):
+        if shutil.which(tool) is None:
+            raise SystemExit(f"{tool} is not installed")
     folders = [folder for folder in (args.base, args.head) if folder]
-    results = [measure(folder / "rasp", (folder / "commit.txt").read_text().strip()) for folder in folders]
+    results = [
+        measure(folder / "rasp", (folder / "commit.txt").read_text().strip())
+        for folder in folders
+    ]
     if args.json:
         args.json.write_text(json.dumps(results, indent=1) + "\n")
     print(report(results[0] if args.base else None, results[-1]))
