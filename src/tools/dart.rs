@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
@@ -82,7 +82,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?)
 }
 
-const TARGETS_PER_RUN: usize = 128;
+const FILES_PER_RUN: usize = 2000;
 
 #[derive(Default, serde::Deserialize)]
 #[serde(default)]
@@ -95,6 +95,22 @@ struct Options {
 #[serde(default)]
 struct Analyzer {
     exclude: Option<Vec<String>>,
+}
+
+fn runs(targets: BTreeMap<PathBuf, usize>) -> Vec<Vec<PathBuf>> {
+    let mut runs: Vec<Vec<PathBuf>> = Vec::new();
+    let mut size = 0;
+    for (target, files) in targets {
+        size += files;
+        match runs.last_mut() {
+            Some(run) if size <= FILES_PER_RUN => run.push(target),
+            _ => {
+                runs.push(vec![target]);
+                size = files;
+            }
+        }
+    }
+    runs
 }
 
 fn plugin_scope(root: &Path, file: &Path) -> Option<PathBuf> {
@@ -251,20 +267,22 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
-    let targets: BTreeSet<PathBuf> = files
-        .iter()
-        .map(|file| {
-            plugin_scope(root, file)
-                .or_else(|| package(file))
-                .unwrap_or_else(|| file.clone())
-        })
-        .collect();
-    let targets: Vec<PathBuf> = targets.into_iter().collect();
+    let mut targets: BTreeMap<PathBuf, usize> = BTreeMap::new();
+    for file in &files {
+        let target = plugin_scope(root, file)
+            .or_else(|| package(file))
+            .unwrap_or_else(|| file.clone());
+        *targets.entry(target).or_default() += 1;
+    }
     let mut found = Vec::new();
     let mut seen = BTreeSet::new();
-    for chunk in targets.chunks(TARGETS_PER_RUN) {
+    for run_targets in runs(targets) {
         let mut args = vec!["analyze".to_owned(), "--format=machine".to_owned()];
-        args.extend(chunk.iter().map(|target| target.display().to_string()));
+        args.extend(
+            run_targets
+                .iter()
+                .map(|target| target.display().to_string()),
+        );
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let output = run(
             &args,
@@ -282,4 +300,34 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
         );
     }
     Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FILES_PER_RUN, runs};
+
+    #[test]
+    fn packages_are_spread_over_runs_by_their_number_of_files() {
+        let targets = [
+            ("a", 1),
+            ("b", FILES_PER_RUN - 1),
+            ("c", 1),
+            ("d", FILES_PER_RUN * 3),
+            ("e", 5),
+            ("f", 6),
+        ];
+        let names: Vec<Vec<String>> =
+            runs(targets.map(|(name, files)| (name.into(), files)).into())
+                .iter()
+                .map(|run| {
+                    run.iter()
+                        .map(|target| target.display().to_string())
+                        .collect()
+                })
+                .collect();
+        assert_eq!(
+            names,
+            [vec!["a", "b"], vec!["c"], vec!["d"], vec!["e", "f"]]
+        );
+    }
 }
