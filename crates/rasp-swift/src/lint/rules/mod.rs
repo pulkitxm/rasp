@@ -5,6 +5,7 @@ mod contains_over_filter_count;
 mod contains_over_filter_is_empty;
 mod contains_over_first_not_nil;
 mod contains_over_range_nil_comparison;
+mod cyclomatic_complexity;
 mod discouraged_assert;
 mod discouraged_direct_init;
 mod duplicate_conditions;
@@ -14,27 +15,38 @@ mod empty_collection_literal;
 mod empty_count;
 mod empty_string;
 mod fatal_error_message;
+mod file_length;
 mod first_where;
 mod flatmap_over_map_reduce;
 mod for_where;
 mod force_cast;
 mod force_try;
 mod force_unwrapping;
+mod function_body_length;
+mod function_name_whitespace;
+mod function_parameter_count;
+mod generic_type_name;
+mod identifier_name;
 mod ids;
 mod implicit_getter;
 mod implicitly_unwrapped_optional;
+mod inclusive_language;
 mod invalid_swiftlint_command;
 mod is_disjoint;
+mod large_tuple;
 mod last_where;
 mod legacy_hashing;
 mod legacy_random;
 mod legacy_swiftui_aspect_ratio;
 mod line_length;
+mod mark;
+mod nesting;
 mod no_fallthrough_only;
 mod non_optional_string_data_conversion;
 mod notification_center_detachment;
 mod ns_number_init_as_function_reference;
 mod nsobject_prefer_isequal;
+mod orphaned_doc_comment;
 mod prefer_type_checking;
 mod private_swiftui_state;
 mod private_unit_test;
@@ -50,7 +62,10 @@ mod static_operator;
 mod static_over_final_class;
 mod strict_fileprivate;
 mod superfluous_disable_command;
+mod todo;
 mod trailing_whitespace;
+mod type_body_length;
+mod type_name;
 mod unavailable_condition;
 mod unneeded_override;
 mod unowned_variable_capture;
@@ -128,6 +143,7 @@ pub static RULES: &[Rule] = &[
     contains_over_filter_is_empty::RULE,
     contains_over_first_not_nil::RULE,
     contains_over_range_nil_comparison::RULE,
+    cyclomatic_complexity::RULE,
     discouraged_assert::RULE,
     discouraged_direct_init::RULE,
     duplicate_conditions::RULE,
@@ -137,26 +153,37 @@ pub static RULES: &[Rule] = &[
     empty_count::RULE,
     empty_string::RULE,
     fatal_error_message::RULE,
+    file_length::RULE,
     first_where::RULE,
     flatmap_over_map_reduce::RULE,
     for_where::RULE,
     force_cast::RULE,
     force_try::RULE,
     force_unwrapping::RULE,
+    function_body_length::RULE,
+    function_name_whitespace::RULE,
+    function_parameter_count::RULE,
+    generic_type_name::RULE,
+    identifier_name::RULE,
     implicit_getter::RULE,
     implicitly_unwrapped_optional::RULE,
+    inclusive_language::RULE,
     invalid_swiftlint_command::RULE,
     is_disjoint::RULE,
+    large_tuple::RULE,
     last_where::RULE,
     legacy_hashing::RULE,
     legacy_random::RULE,
     legacy_swiftui_aspect_ratio::RULE,
     line_length::RULE,
+    mark::RULE,
+    nesting::RULE,
     no_fallthrough_only::RULE,
     non_optional_string_data_conversion::RULE,
     notification_center_detachment::RULE,
     ns_number_init_as_function_reference::RULE,
     nsobject_prefer_isequal::RULE,
+    orphaned_doc_comment::RULE,
     prefer_type_checking::RULE,
     private_swiftui_state::RULE,
     private_unit_test::RULE,
@@ -172,7 +199,10 @@ pub static RULES: &[Rule] = &[
     static_over_final_class::RULE,
     strict_fileprivate::RULE,
     superfluous_disable_command::RULE,
+    todo::RULE,
     trailing_whitespace::RULE,
+    type_body_length::RULE,
+    type_name::RULE,
     unavailable_condition::RULE,
     unneeded_override::RULE,
     unowned_variable_capture::RULE,

@@ -1,5 +1,6 @@
 pub mod attributes;
 pub mod calls;
+pub mod code_lines;
 pub mod commands;
 pub mod config;
 pub mod config_file;
@@ -8,7 +9,9 @@ pub mod file;
 mod kinds;
 #[cfg(test)]
 mod marked;
+pub mod names;
 pub mod options;
+pub mod patterns;
 pub mod report;
 pub mod rules;
 pub mod scopes;
@@ -125,4 +128,39 @@ fn with_edits(source: &str, mut edits: Vec<Edit>) -> String {
     }
     text.push_str(&source[position..]);
     text
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::file::Location;
+    use super::*;
+
+    pub fn linted(rule: &str, options: &str, source: &str) -> Vec<Violation> {
+        lint(Path::new("a.swift"), source, &configuration(rule, options))
+            .expect("the source is valid")
+    }
+
+    pub fn findings(rule: &str, options: &str, source: &str) -> Vec<String> {
+        linted(rule, options, source)
+            .into_iter()
+            .map(|violation| {
+                let Location { line, character } = violation.location;
+                character.map_or_else(
+                    || line.to_string(),
+                    |character| format!("{line}:{character}"),
+                )
+            })
+            .collect()
+    }
+
+    pub fn fixed(rule: &str, options: &str, source: &str) -> String {
+        fix(Path::new("a.swift"), source, &configuration(rule, options))
+            .expect("the source is valid")
+    }
+
+    fn configuration(rule: &str, options: &str) -> Configuration {
+        let options = options.replace('\n', "\n  ");
+        let text = format!("only_rules: [{rule}]\n{rule}:\n  {options}");
+        Configuration::from_yaml(&text).expect("the configuration is valid")
+    }
 }
