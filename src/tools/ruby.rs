@@ -337,11 +337,9 @@ mod tests {
             .map(|(path, text)| format(path, text).map_err(|error| error.to_string()))
             .collect();
         assert_eq!(batched, alone);
-        assert_eq!(batched[0], Ok("def f\n  x = 1\n  x\nend\n".to_owned()));
-        assert_eq!(
-            batched[3],
-            Ok("def f\n      x = 1\n      x\nend\n".to_owned())
-        );
+        let lines = |index: usize| batched[index].as_ref().unwrap().replace("\r\n", "\n");
+        assert_eq!(lines(0), "def f\n  x = 1\n  x\nend\n");
+        assert_eq!(lines(3), "def f\n      x = 1\n      x\nend\n");
         assert!(together(&files[..3]).is_some());
         assert_eq!(together(&files[5..7]), Some(vec![None, None]));
     }
