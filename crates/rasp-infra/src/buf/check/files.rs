@@ -30,13 +30,7 @@ const SAME_OPTIONS: &[(&str, &str, i32)] = &[
 
 fn option_value(file: &Analysis<'_, '_>, name: &str) -> String {
     let tokens = file.unit.tokens();
-    let found = file.linked.options.iter().find(|option| {
-        option.place == Place::File
-            && option
-                .path
-                .ident(tokens)
-                .is_some_and(|ident| tokens.text(ident) == name)
-    });
+    let found = file.linked.options.named(tokens, Place::File, name);
     let Some(value) = found.and_then(|option| option.value) else {
         return String::new();
     };

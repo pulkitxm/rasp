@@ -6,9 +6,10 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 
 use std::collections::{BTreeSet, HashMap};
 
+use super::features::Features;
 use super::locate::{is_scalar, scalar_of};
 use super::names::{append, scope_of};
-use super::option::{OptionUse, collect};
+use super::option::{OptionUse, Options, collect};
 use super::unit::{Edition, Member, MemberKind, Unit, canonical, generic_map};
 use crate::proto::tree::{Expr, FieldExpr, Path, Type as TypeExpr, TypeList};
 use crate::proto::{Keyword, Span, Tokens};
@@ -66,8 +67,8 @@ pub(super) struct Linked<'a> {
     pub(super) extended: Vec<Found>,
     pub(super) requests: Vec<Found>,
     pub(super) responses: Vec<Found>,
-    pub(super) options: Vec<OptionUse<'a>>,
-    pub(super) stop: Option<usize>,
+    pub(super) options: Options<'a>,
+    pub(super) features: Features<'a>,
     pub(super) issues: Vec<Issue>,
     pub(super) unknown: bool,
     visible: HashMap<usize, Seen>,
@@ -438,8 +439,8 @@ impl<'a> Program<'a> {
             requests.push(linker.first_type(scope, inputs));
             responses.push(linker.first_type(scope, outputs));
         }
-        let (mut options, stop) = collect(unit);
-        for option in &mut options {
+        let mut options = collect(unit);
+        for option in &mut options.list {
             linker.option(option);
         }
         for (import, used) in unit.imports.iter().zip(&mut linker.used) {
@@ -453,8 +454,8 @@ impl<'a> Program<'a> {
             extended,
             requests,
             responses,
+            features: Features::new(unit, &options.list),
             options,
-            stop,
             issues: linker.issues,
             unknown: linker.unknown,
             visible: linker.visible,

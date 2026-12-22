@@ -4,11 +4,12 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 
-use super::super::link::{Found, SymbolKind};
+use super::super::link::{Found, Symbol, SymbolKind};
 use super::super::names::scope_of;
-use super::super::option::{Place, allows_alias, is_true};
+use super::super::option::{Options, Place};
 use super::super::unit::{Edition, MemberKind, Unit, canonical, integer_of};
 use super::Verifier;
 use crate::proto::tree::{Decl, Expr, Path};
@@ -35,10 +36,67 @@ pub(super) struct Tags {
     pub(super) decl: usize,
 }
 
+#[derive(Default)]
+struct Spans {
+    merged: BTreeMap<i128, i128>,
+}
+
+pub(super) struct Held {
+    pub(super) tags: Vec<Tags>,
+    all: Spans,
+    extensions: Spans,
+    pub(super) fields: HashMap<i128, usize>,
+}
+
 enum Number {
     Good(i128),
     Bad(Span, String),
     Skip,
+}
+
+impl Spans {
+    fn touches(&self, first: i128, last: i128) -> bool {
+        let before = self.merged.range(..=last).next_back();
+        before.is_some_and(|(_, end)| *end >= first)
+    }
+
+    fn holds(&self, number: i128) -> bool {
+        self.touches(number, number)
+    }
+
+    fn add(&mut self, mut first: i128, mut last: i128) {
+        while let Some((start, end)) = self.merged.range(..=last).next_back()
+            && *end >= first
+        {
+            let start = *start;
+            first = first.min(start);
+            last = last.max(*end);
+            self.merged.remove(&start);
+        }
+        self.merged.insert(first, last);
+    }
+}
+
+impl Held {
+    pub(super) fn new(unit: &Unit<'_>, at: usize, kind: Numbers) -> Self {
+        let mut held = Self {
+            tags: tags(unit, at, kind),
+            all: Spans::default(),
+            extensions: Spans::default(),
+            fields: fields(unit, at),
+        };
+        for tags in &held.tags {
+            held.all.add(tags.first, tags.last);
+            if tags.extensions {
+                held.extensions.add(tags.first, tags.last);
+            }
+        }
+        held
+    }
+
+    pub(super) fn extends(&self, number: i128) -> bool {
+        self.extensions.holds(number)
+    }
 }
 
 impl Numbers {
@@ -128,20 +186,8 @@ impl Numbers {
     }
 }
 
-pub(in crate::buf) fn is_set(
-    unit: &Unit<'_>,
-    options: &[super::super::option::OptionUse<'_>],
-    at: usize,
-) -> bool {
-    let tokens = unit.tokens();
-    options.iter().any(|option| {
-        option.place == Place::Type(at)
-            && option
-                .path
-                .ident(tokens)
-                .is_some_and(|name| tokens.text(name) == "message_set_wire_format")
-            && is_true(tokens, option.value)
-    })
+pub(in crate::buf) fn is_set(unit: &Unit<'_>, options: &Options<'_>, at: usize) -> bool {
+    options.sets(unit.tokens(), Place::Type(at), "message_set_wire_format")
 }
 
 impl Verifier<'_, '_> {
@@ -219,21 +265,17 @@ impl Verifier<'_, '_> {
             };
             let set = is_set(owner, &linked.options, symbol.at);
             let kind = if set { Numbers::Set } else { Numbers::Field };
-            let tags = tags(owner, symbol.at, kind);
-            let fields = fields(owner, symbol.at);
+            let held = self.held(*symbol, owner, kind);
             for member in &extend.members {
                 let Some((number, span)) = self.member_number(*member, kind) else {
                     continue;
                 };
-                let mut holding = tags
-                    .iter()
-                    .filter(|tags| (tags.first..=tags.last).contains(&number));
-                if holding.clone().any(|tags| tags.extensions) {
+                if held.extends(number) {
                     continue;
                 }
-                let text = if holding.next().is_some() {
+                let text = if held.all.holds(number) {
                     format!("use of reserved field number `{number}`")
-                } else if fields.contains_key(&number) {
+                } else if held.fields.contains_key(&number) {
                     format!("field number `{number}` used more than once")
                 } else {
                     format!("extension with unreserved number `{number}`")
@@ -241,6 +283,12 @@ impl Verifier<'_, '_> {
                 self.issue(span, text);
             }
         }
+    }
+
+    pub(super) fn held(&self, symbol: Symbol, unit: &Unit<'_>, kind: Numbers) -> Rc<Held> {
+        let mut known = self.held.borrow_mut();
+        let new = || Rc::new(Held::new(unit, symbol.at, kind));
+        Rc::clone(known.entry(symbol).or_insert_with(new))
     }
 
     fn member_number(&mut self, at: usize, kind: Numbers) -> Option<(i128, Span)> {
@@ -291,8 +339,7 @@ impl Verifier<'_, '_> {
             let Some((span, count)) = names.get(&name) else {
                 continue;
             };
-            let members = ty.members.iter().filter_map(|at| unit.members.get(*at));
-            let member = members.clone().find(|member| member.name == name);
+            let member = unit.named(at, &name).and_then(|at| unit.members.get(at));
             if let Some(member) = member
                 && let Some(def) = member.def.and_then(|def| def.name)
             {
@@ -337,22 +384,21 @@ impl Verifier<'_, '_> {
         }
         let tags = tags(unit, at, kind);
         let noun = kind.noun();
-        for (index, second) in tags.iter().enumerate() {
-            let mut before = tags.iter().take(index);
-            if before.any(|first| first.first <= second.last && second.first <= first.last) {
+        let mut before = Spans::default();
+        for second in &tags {
+            if before.touches(second.first, second.last) {
                 self.issue(second.span, format!("overlapping {noun} ranges"));
             }
+            before.add(second.first, second.last);
         }
-        let alias = allows_alias(tokens, &self.linked.options, at);
+        let options = &self.linked.options;
+        let alias = options.sets(tokens, Place::Type(at), "allow_alias");
         let mut seen = HashSet::new();
         for member in &ty.members {
             let Some((number, span)) = self.member_number(*member, kind) else {
                 continue;
             };
-            if tags
-                .iter()
-                .any(|tags| (tags.first..=tags.last).contains(&number))
-            {
+            if before.holds(number) {
                 self.issue(span, format!("use of reserved {noun} `{number}`"));
             } else if !seen.insert(number) && !alias {
                 self.issue(span, format!("{noun} `{number}` used more than once"));

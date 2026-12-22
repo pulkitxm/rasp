@@ -4,6 +4,8 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
+use std::collections::{BTreeMap, HashMap, HashSet};
+
 use super::super::eval::{Aim, Item, Life, Mark, Message, Slot};
 use super::super::features::Feature;
 use super::super::link::{Found, Symbol, SymbolKind};
@@ -19,7 +21,7 @@ const LITE: i128 = 3;
 
 #[derive(Default)]
 struct Seen {
-    numbers: Vec<i128>,
+    numbers: HashSet<i128>,
     missing: bool,
 }
 
@@ -195,10 +197,10 @@ impl<'v> Verifier<'v, '_> {
         let Some(unit) = self.program.units.get(ty.unit) else {
             return;
         };
+        let held = self.held(ty, unit, Numbers::Enum);
         for (item, mark) in slot.items.iter().zip(&slot.marks) {
             let Item::Enum(number) = item else { continue };
-            let numbers = super::ranges::fields(unit, ty.at);
-            if let Some(at) = numbers.get(number) {
+            if let Some(at) = held.fields.get(number) {
                 let value = Symbol {
                     kind: SymbolKind::EnumValue,
                     unit: ty.unit,
@@ -514,11 +516,12 @@ impl<'v> Verifier<'v, '_> {
         else {
             return;
         };
-        let tags = tags(unit, owner.at, kind);
-        let mut holding = tags
-            .iter()
-            .filter(|tags| tags.extensions && (tags.first..=tags.last).contains(&number));
-        if let Some(tags) = holding.next() {
+        let held = self.held(owner, unit, kind);
+        if !held.extends(number) {
+            return;
+        }
+        let mut tags = held.tags.iter().filter(|tags| tags.extensions);
+        if let Some(tags) = tags.find(|tags| (tags.first..=tags.last).contains(&number)) {
             self.declared(symbol, number, owner, tags);
         }
     }
@@ -533,16 +536,20 @@ impl<'v> Verifier<'v, '_> {
             return;
         };
         let declarations = self.slot(options, "declaration");
-        let found = declarations
-            .into_iter()
-            .flat_map(|slot| &slot.items)
-            .find_map(|item| match item {
-                Item::Message(message) => {
-                    let wanted = number_of(self.slot(Some(message), "number"));
-                    (wanted == Some(number)).then_some(message)
+        let key = (owner, tags.decl);
+        if !self.declared.contains_key(&key) {
+            let mut numbers = HashMap::new();
+            for item in declarations.iter().flat_map(|slot| &slot.items) {
+                if let Item::Message(message) = item
+                    && let Some(number) = number_of(self.slot(Some(message), "number"))
+                {
+                    numbers.entry(number).or_insert(message);
                 }
-                _ => None,
-            });
+            }
+            self.declared.insert(key, numbers);
+        }
+        let numbers = self.declared.get(&key);
+        let found = numbers.and_then(|numbers| numbers.get(&number).copied());
         let full_name = self.program.full_name(member);
         let Some(declaration) = found else {
             let verification = number_of(self.slot(options, "verification"));
@@ -590,19 +597,16 @@ impl<'v> Verifier<'v, '_> {
             .into_iter()
             .filter(|tags| tags.extensions)
             .collect();
-        let mut decls: Vec<usize> = tags.iter().map(|tags| tags.decl).collect();
-        decls.dedup();
-        let mut names: Vec<String> = Vec::new();
-        for decl in decls {
+        let mut decls: BTreeMap<usize, Vec<Tags>> = BTreeMap::new();
+        for tags in tags {
+            decls.entry(tags.decl).or_default().push(tags);
+        }
+        let mut names = HashSet::new();
+        for (decl, ranges) in decls {
             let options = self.options(self.at, Place::Range(at, decl));
             if options.is_none() {
                 continue;
             }
-            let ranges: Vec<Tags> = tags
-                .iter()
-                .filter(|tags| tags.decl == decl)
-                .copied()
-                .collect();
             self.range_declarations(options, &ranges, &mut names);
         }
     }
@@ -611,7 +615,7 @@ impl<'v> Verifier<'v, '_> {
         &mut self,
         options: Option<&'v Message>,
         ranges: &[Tags],
-        names: &mut Vec<String>,
+        names: &mut HashSet<String>,
     ) {
         let declarations = self.slot(options, "declaration");
         if let Some(verification) = self.slot(options, "verification")
@@ -656,17 +660,16 @@ impl<'v> Verifier<'v, '_> {
         span: Span,
         ranges: &[Tags],
         seen: &mut Seen,
-        names: &mut Vec<String>,
+        names: &mut HashSet<String>,
     ) {
         let message = Some(message);
         let number = self.slot(message, "number");
         if let (Some(value), Some(mark)) = (number_of(number), number.and_then(first_mark)) {
-            if seen.numbers.contains(&value) {
+            if !seen.numbers.insert(value) {
                 let text =
                     format!("extension declaration number {value} is declared multiple times");
                 self.issue(mark.value, text);
             }
-            seen.numbers.push(value);
             if !ranges
                 .iter()
                 .any(|tags| (tags.first..=tags.last).contains(&value))
@@ -702,7 +705,7 @@ impl<'v> Verifier<'v, '_> {
                 let text = format!("extension name `{text}` is declared multiple times");
                 self.issue(mark.value, text);
             }
-            names.push(text);
+            names.insert(text);
         }
     }
 

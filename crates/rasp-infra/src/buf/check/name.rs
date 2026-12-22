@@ -6,7 +6,7 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 
 use super::super::locate::{SERVICE, extend, index};
 use super::super::names::{lower_snake_case, pascal_case, quote, upper_snake_case};
-use super::super::option::allows_alias;
+use super::super::option::Place;
 use super::super::unit::{MemberKind, integer_of};
 use super::{Analysis, Checker};
 use crate::proto::tree::Def;
@@ -122,7 +122,12 @@ impl<'p, 'a> Checker<'p, 'a> {
             return;
         };
         self.pascal(file, "ENUM_PASCAL_CASE", "Enum", &ty.name, route);
-        if self.on("ENUM_NO_ALLOW_ALIAS") && allows_alias(unit.tokens(), &file.linked.options, at) {
+        if self.on("ENUM_NO_ALLOW_ALIAS")
+            && file
+                .linked
+                .options
+                .sets(unit.tokens(), Place::Type(at), "allow_alias")
+        {
             let name = quote(&ty.name);
             let text = format!("Enum option \"allow_alias\" on enum {name} must be false.");
             let at = extend(route, &[3, 2]);

@@ -11,31 +11,64 @@ use super::super::locate::{IMPORT, index};
 use super::super::names::quote;
 use super::super::version::{Stability, stability};
 use super::{Analysis, Checker};
+use crate::limit;
 
 type Graph<'p> = BTreeMap<&'p str, BTreeSet<&'p str>>;
 
-fn cycle<'p>(
-    graph: &Graph<'p>,
-    package: &'p str,
-    used: &mut BTreeSet<&'p str>,
-    trail: &mut Vec<&'p str>,
-) -> bool {
-    trail.push(package);
-    if !used.insert(package) {
-        if trail.first() == trail.last() {
-            return true;
-        }
-        trail.pop();
-        return false;
-    }
-    for next in graph.get(package).into_iter().flatten() {
-        if !next.is_empty() && cycle(graph, next, used, trail) {
-            return true;
+const SHOWN_AT_END: usize = 250;
+
+fn keep_cycles(graph: &mut Graph<'_>) {
+    let mut sources: Graph<'_> = BTreeMap::new();
+    for (package, next) in &*graph {
+        for next in next {
+            sources.entry(next).or_default().insert(package);
         }
     }
-    used.remove(package);
-    trail.pop();
-    false
+    let ends = |package: &&str| !graph.contains_key(package);
+    let mut waiting: Vec<&str> = sources.keys().copied().filter(ends).collect();
+    while let Some(end) = waiting.pop() {
+        if limit::step() {
+            return;
+        }
+        for package in sources.remove(end).unwrap_or_default() {
+            let Some(next) = graph.get_mut(package) else {
+                continue;
+            };
+            next.remove(end);
+            if next.is_empty() {
+                graph.remove(package);
+                waiting.push(package);
+            }
+        }
+    }
+}
+
+fn cycle<'p>(graph: &Graph<'p>, start: &'p str, next: &'p str) -> Option<String> {
+    let mut seen = BTreeSet::from([start, next]);
+    let targets = |package: &str| graph.get(package).into_iter().flatten().copied();
+    let mut trail = vec![(next, targets(next))];
+    while let Some((_, rest)) = trail.last_mut() {
+        if limit::step() {
+            return None;
+        }
+        let Some(package) = rest.next() else {
+            trail.pop();
+            continue;
+        };
+        if package == start {
+            let names = trail.iter().map(|(name, _)| *name);
+            let mut names: Vec<&str> = std::iter::once(start).chain(names).chain([start]).collect();
+            if names.len() > 2 * SHOWN_AT_END {
+                let middle = SHOWN_AT_END..names.len() - SHOWN_AT_END;
+                names.splice(middle, ["..."]);
+            }
+            return Some(names.join(" -> "));
+        }
+        if !package.is_empty() && seen.insert(package) {
+            trail.push((package, targets(package)));
+        }
+    }
+    None
 }
 
 impl<'p, 'a> Checker<'p, 'a> {
@@ -114,6 +147,7 @@ impl<'p, 'a> Checker<'p, 'a> {
                 }
             }
         }
+        keep_cycles(&mut graph);
         let mut known: BTreeMap<(&str, &str), Option<String>> = BTreeMap::new();
         for file in files {
             let package = file.unit.package.as_str();
@@ -126,15 +160,64 @@ impl<'p, 'a> Checker<'p, 'a> {
                 if package.is_empty() || next.is_empty() || next == package {
                     continue;
                 }
-                let found = known.entry((package, next)).or_insert_with(|| {
-                    let mut trail = vec![package];
-                    let mut used = BTreeSet::from([package]);
-                    cycle(&graph, next, &mut used, &mut trail).then(|| trail.join(" -> "))
-                });
+                let found = known
+                    .entry((package, next))
+                    .or_insert_with(|| cycle(&graph, package, next));
                 if let Some(trail) = found {
                     let text = format!("Package import cycle: {trail}");
                     let route = [IMPORT, index(at)];
                     self.add(file, "PACKAGE_NO_IMPORT_CYCLE", Some(&route), text);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NAMES: [&str; 7] = ["a", "b", "c", "d", "e", "f", "g"];
+
+    fn slow(graph: &Graph<'_>, package: &str, trail: &mut Vec<String>) -> bool {
+        let is_known = trail.iter().any(|known| known == package);
+        trail.push(package.to_owned());
+        if is_known && trail.first() == trail.last() {
+            return true;
+        }
+        if !is_known {
+            for next in graph.get(package).into_iter().flatten() {
+                if slow(graph, next, trail) {
+                    return true;
+                }
+            }
+        }
+        trail.pop();
+        false
+    }
+
+    #[test]
+    fn the_first_cycle_is_the_one_of_a_search_over_all_paths() {
+        let mut seed = 7_u64;
+        for _ in 0..20_000 {
+            let mut graph: Graph<'_> = BTreeMap::new();
+            for (at, from) in NAMES.iter().enumerate() {
+                for (other, to) in NAMES.iter().enumerate() {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 7;
+                    seed ^= seed << 17;
+                    if at != other && seed.is_multiple_of(4) {
+                        graph.entry(from).or_default().insert(to);
+                    }
+                }
+            }
+            let mut small = graph.clone();
+            keep_cycles(&mut small);
+            for (from, next) in &graph {
+                for to in next {
+                    let mut trail = vec![(*from).to_owned()];
+                    let expected = slow(&graph, to, &mut trail).then(|| trail.join(" -> "));
+                    assert_eq!(cycle(&small, from, to), expected);
                 }
             }
         }

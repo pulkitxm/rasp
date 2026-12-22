@@ -5,6 +5,8 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
 use super::super::features::Feature;
+use super::super::link::SymbolKind;
+use super::super::names::append;
 use super::super::option::Place;
 use super::super::unit::{Edition, MemberKind};
 use super::Verifier;
@@ -168,8 +170,7 @@ impl Verifier<'_, '_> {
         }
         for at in &ty.oneofs {
             let own = self.features.own(Place::Oneof(*at), Feature::Limits);
-            let members = ty.members.iter().filter_map(|at| unit.members.get(*at));
-            let count = members.filter(|member| member.oneof == Some(*at)).count();
+            let count = unit.oneofs.get(*at).map_or(0, |oneof| oneof.members);
             if count > FIELDS_PER_ONEOF && own.or(value) != legacy {
                 let text =
                     format!("number of fields in oneof exceeds the limit of {FIELDS_PER_ONEOF}");
@@ -215,9 +216,12 @@ impl Verifier<'_, '_> {
         let unit = self.unit;
         let Some(ty) = unit.types.get(ty) else { return };
         let exists = |name: &str| {
-            let mut members = ty.members.iter().filter_map(|at| unit.members.get(*at));
-            let mut oneofs = ty.oneofs.iter().filter_map(|at| unit.oneofs.get(*at));
-            members.any(|member| member.name == name) || oneofs.any(|oneof| oneof.name == name)
+            let name = append(&ty.full_name, name);
+            let mut found = self.program.symbol(&name);
+            found.any(|symbol| {
+                symbol.unit == self.at
+                    && matches!(symbol.kind, SymbolKind::Field | SymbolKind::Oneof)
+            })
         };
         if name == "descriptor" {
             self.name_issue(at, format!("{noun} cannot be named `descriptor`"));

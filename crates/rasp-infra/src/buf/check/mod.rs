@@ -30,7 +30,7 @@ pub(super) struct Analysis<'p, 'a> {
     pub(super) unit: &'p Unit<'a>,
     pub(super) linked: &'p Linked<'a>,
     pub(super) locations: Locations,
-    pub(super) features: Features<'a>,
+    pub(super) features: &'p Features<'a>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -79,7 +79,7 @@ impl<'p, 'a> Checker<'p, 'a> {
                     unit,
                     linked,
                     locations: Locations::new(unit),
-                    features: Features::new(unit, &linked.options),
+                    features: &linked.features,
                 })
             })
             .collect();
