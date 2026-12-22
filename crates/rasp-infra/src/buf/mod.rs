@@ -137,7 +137,7 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
     let mut loader = Loader::new(files, &workspace, &slots, &extra);
     loader.all(&slots)?;
     let Loader { known, parsed, .. } = loader;
-    let broken: Vec<Option<(Range, String)>> =
+    let mut broken: Vec<Option<(Range, String)>> =
         parsed.iter().map(|parsed| parsed.broken.clone()).collect();
     let externals: Vec<&str> = parsed
         .iter()
@@ -150,6 +150,12 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
             Unit::new(&parsed.slot.path, &parsed.file)
         })
         .collect();
+    for (unit, broken) in units.iter().zip(&mut broken) {
+        if unit.has_long_names() && broken.is_none() {
+            let message = "the names in this file are too long";
+            *broken = Some((Range::FILE, message.to_owned()));
+        }
+    }
     let resolver = Compiled {
         known: &known,
         broken: &broken,

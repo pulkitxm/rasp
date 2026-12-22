@@ -26,6 +26,7 @@ pub(super) struct Locations {
     leading: Leading,
     pub(super) types: Vec<Route>,
     pub(super) members: Vec<Route>,
+    pub(super) member_at: HashMap<Route, usize>,
     pub(super) oneofs: Vec<Route>,
 }
 
@@ -67,6 +68,7 @@ impl Locations {
                 found: HashMap::new(),
                 leading: Leading::new(tokens),
                 types: vec![Vec::new(); unit.types.len()],
+                member_at: HashMap::new(),
                 members: vec![Vec::new(); unit.members.len()],
                 oneofs: vec![Vec::new(); unit.oneofs.len()],
             },
@@ -355,6 +357,7 @@ impl<'a> Locator<'_, 'a> {
         let Some(member) = self.unit.members.get(at) else {
             return;
         };
+        self.out.member_at.entry(self.route.clone()).or_insert(at);
         if let Some(route) = self.out.members.get_mut(at) {
             route.clone_from(&self.route);
         }

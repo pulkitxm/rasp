@@ -73,12 +73,20 @@ fn push_block(output: &mut String, block: &str) {
 }
 
 impl Tracker<'_> {
+    fn on_one_line(&self, before: TokenId, after: TokenId) -> bool {
+        !self.between(before, after).contains(&b'\n')
+    }
+
     fn newlines(&self, before: TokenId, after: TokenId) -> usize {
+        let parts = self.between(before, after).split(|byte| *byte == b'\n');
+        parts.count().saturating_sub(1)
+    }
+
+    fn between(&self, before: TokenId, after: TokenId) -> &[u8] {
         let start = self.tokens.leaf_span(before).end.saturating_sub(1);
         let end = self.tokens.leaf_span(after).start;
         let text = self.tokens.source().as_bytes();
-        text.get(start..end)
-            .map_or(0, |text| text.split(|byte| *byte == b'\n').count() - 1)
+        text.get(start..end).unwrap_or_default()
     }
 
     fn close(&mut self) {
@@ -104,7 +112,7 @@ impl Tracker<'_> {
         }
         if self
             .previous
-            .is_some_and(|previous| self.newlines(previous, token) == 0)
+            .is_some_and(|previous| self.on_one_line(previous, token))
         {
             self.close();
             self.first_on_same_line = true;

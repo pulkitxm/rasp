@@ -175,7 +175,7 @@ impl<'v, 'a> Verifier<'v, 'a> {
             }
             let mut symbols: Vec<Symbol> = program
                 .symbol(name)
-                .filter(|symbol| symbol.unit == self.at || self.linked.sees(symbol.unit))
+                .filter(|symbol| program.sees(self.at, symbol.unit))
                 .collect();
             if symbols.len() < 2 {
                 continue;

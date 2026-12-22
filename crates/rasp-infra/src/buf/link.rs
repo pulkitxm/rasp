@@ -4,7 +4,8 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use super::features::Features;
 use super::locate::{is_scalar, scalar_of};
@@ -72,7 +73,12 @@ pub(super) struct Linked<'a> {
     pub(super) features: Features<'a>,
     pub(super) issues: Vec<Issue>,
     pub(super) unknown: bool,
-    visible: HashMap<usize, Seen>,
+}
+
+#[derive(Debug, Default)]
+struct Visible {
+    seen: HashMap<usize, Seen>,
+    unknown: bool,
 }
 
 #[derive(Debug)]
@@ -82,6 +88,7 @@ pub(super) struct Program<'a> {
     packages: HashMap<String, Vec<usize>>,
     pub(super) repeated: Vec<String>,
     pub(super) targets: Vec<Vec<Target>>,
+    last_visible: Mutex<Option<(usize, Arc<Visible>)>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -103,7 +110,7 @@ struct Linker<'p, 'a> {
     program: &'p Program<'a>,
     at: usize,
     unit: &'p Unit<'a>,
-    visible: HashMap<usize, Seen>,
+    visible: Arc<Visible>,
     used: Vec<bool>,
     unknown: bool,
     issues: Vec<Issue>,
@@ -203,6 +210,7 @@ impl<'a> Program<'a> {
             packages: HashMap::new(),
             repeated: Vec::new(),
             targets,
+            last_visible: Mutex::default(),
         };
         for at in 0..program.units.len() {
             program.add_symbols(at);
@@ -325,7 +333,7 @@ impl<'a> Program<'a> {
             program: self,
             at,
             unit: self.units.get(at)?,
-            visible: linked.visible.clone(),
+            visible: self.visible(at),
             used: Vec::new(),
             unknown: linked.unknown,
             issues: Vec::new(),
@@ -371,8 +379,67 @@ impl<'a> Program<'a> {
         Some(def.name?.span(tokens))
     }
 
-    fn public_closure(&self, unit: usize) -> (BTreeSet<usize>, bool) {
-        let mut found = BTreeSet::new();
+    fn find_visible(&self, own: usize) -> Visible {
+        let mut visible = Visible::default();
+        let (Some(unit), Some(targets)) = (self.units.get(own), self.targets.get(own)) else {
+            return visible;
+        };
+        let imports = || unit.imports.iter().zip(targets).enumerate();
+        let mut order: Vec<_> = imports().filter(|(_, (import, _))| import.public).collect();
+        order.extend(imports().filter(|(_, (import, _))| !import.public));
+        let mut direct = Vec::new();
+        for (index, (import, target)) in order {
+            match target {
+                Target::Unit(next) => {
+                    visible.seen.entry(*next).or_insert(Seen {
+                        cause: index,
+                        option_only: import.option,
+                    });
+                    direct.push((index, *next, import.option));
+                }
+                Target::Unknown => visible.unknown = true,
+                Target::Missing => {}
+            }
+        }
+        for (cause, unit, option_only) in direct {
+            if limit::step() {
+                break;
+            }
+            let (closure, unknown) = self.public_closure(unit);
+            visible.unknown |= unknown;
+            for next in closure {
+                let seen = visible
+                    .seen
+                    .entry(next)
+                    .or_insert(Seen { cause, option_only });
+                seen.option_only &= option_only;
+            }
+        }
+        visible.seen.remove(&own);
+        visible
+    }
+
+    fn visible(&self, at: usize) -> Arc<Visible> {
+        let mut last = self
+            .last_visible
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some((known, visible)) = &*last
+            && *known == at
+        {
+            return Arc::clone(visible);
+        }
+        let visible = Arc::new(self.find_visible(at));
+        *last = Some((at, Arc::clone(&visible)));
+        visible
+    }
+
+    pub(super) fn sees(&self, at: usize, unit: usize) -> bool {
+        at == unit || self.visible(at).seen.contains_key(&unit)
+    }
+
+    fn public_closure(&self, unit: usize) -> (HashSet<usize>, bool) {
+        let mut found = HashSet::new();
         let mut unknown = false;
         let mut waiting = vec![unit];
         while let Some(at) = waiting.pop() {
@@ -401,13 +468,13 @@ impl<'a> Program<'a> {
             program: self,
             at,
             unit,
-            visible: HashMap::new(),
+            visible: self.visible(at),
             used: vec![false; targets.len()],
             unknown: false,
             issues: Vec::new(),
             keys: HashMap::new(),
         };
-        linker.imports(&targets);
+        linker.unknown = linker.visible.unknown;
         let members = (0..unit.members.len())
             .map(|member| linker.member(member))
             .collect();
@@ -462,7 +529,6 @@ impl<'a> Program<'a> {
             options,
             issues: linker.issues,
             unknown: linker.unknown,
-            visible: linker.visible,
         })
     }
 }
@@ -473,54 +539,13 @@ fn relative(outer: &str, package: &str) -> bool {
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
 }
 
-impl Linked<'_> {
-    pub(super) fn sees(&self, unit: usize) -> bool {
-        self.visible.contains_key(&unit)
-    }
-}
-
 impl<'a> Linker<'_, 'a> {
     fn tokens(&self) -> &'a Tokens<'a> {
         self.unit.tokens()
     }
 
-    fn imports(&mut self, targets: &[Target]) {
-        let imports = || self.unit.imports.iter().zip(targets).enumerate();
-        let mut order: Vec<_> = imports().filter(|(_, (import, _))| import.public).collect();
-        order.extend(imports().filter(|(_, (import, _))| !import.public));
-        let mut direct = Vec::new();
-        for (index, (import, target)) in order {
-            match target {
-                Target::Unit(unit) => {
-                    self.visible.entry(*unit).or_insert(Seen {
-                        cause: index,
-                        option_only: import.option,
-                    });
-                    direct.push((index, *unit, import.option));
-                }
-                Target::Unknown => self.unknown = true,
-                Target::Missing => {}
-            }
-        }
-        for (cause, unit, option_only) in direct {
-            if limit::step() {
-                break;
-            }
-            let (closure, unknown) = self.program.public_closure(unit);
-            self.unknown |= unknown;
-            for next in closure {
-                let seen = self
-                    .visible
-                    .entry(next)
-                    .or_insert(Seen { cause, option_only });
-                seen.option_only &= option_only;
-            }
-        }
-        self.visible.remove(&self.at);
-    }
-
     fn mark(&mut self, unit: usize) {
-        let cause = self.visible.get(&unit).map(|seen| seen.cause);
+        let cause = self.visible.seen.get(&unit).map(|seen| seen.cause);
         if let Some(used) = cause.and_then(|cause| self.used.get_mut(cause)) {
             *used = true;
         }
@@ -543,7 +568,7 @@ impl<'a> Linker<'_, 'a> {
     }
 
     fn sees(&self, unit: usize) -> bool {
-        unit == self.at || self.visible.contains_key(&unit)
+        unit == self.at || self.visible.seen.contains_key(&unit)
     }
 
     fn package(&self, name: &str) -> Option<Symbol> {
@@ -650,6 +675,7 @@ impl<'a> Linker<'_, 'a> {
         }
         let option_only = self
             .visible
+            .seen
             .get(&symbol.unit)
             .is_some_and(|seen| seen.option_only);
         if option_only && !want.options {

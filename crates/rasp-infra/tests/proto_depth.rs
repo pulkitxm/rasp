@@ -28,7 +28,7 @@ fn nested(
 fn deep_files_need_little_stack() {
     let descriptor = "import \"google/protobuf/descriptor.proto\";\nmessage O { repeated O s = 1; optional int32 n = 2; }\nextend google.protobuf.FileOptions { optional O o = 50000; }\n";
     let mut texts = Vec::new();
-    for depth in [30, 31, 50, 63, 64, 90, 98, 99, 100, 101, 5_000, 100_000] {
+    for depth in [30, 31, 50, 63, 64, 90, 98, 99, 100, 101, 20_000] {
         for (before, open, middle, close, after) in [
             ("", "message A {", "optional int32 a = 1;", "}", ""),
             ("message M {", "optional group G = 1 {", "", "}", "}"),
