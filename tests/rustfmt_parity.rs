@@ -189,6 +189,7 @@ fn rasp_fmt(root: &Path) -> (BTreeMap<String, String>, String) {
         .current_dir(root)
         .env("PATH", "")
         .env("NO_COLOR", "1")
+        .env_remove("RUSTUP_TOOLCHAIN")
         .env_remove("GITHUB_ACTIONS")
         .output()
         .unwrap();

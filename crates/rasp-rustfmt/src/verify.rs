@@ -873,115 +873,35 @@ fn expand_tree<'a>(mut path: Vec<Node<'a>>, tree: &[Node<'a>], run: &mut Vec<Vec
 
 #[cfg(test)]
 mod tests {
-    use super::{changed_token, tokens};
+    use super::changed_token;
     use crate::Config;
-    use crate::syntax::lexer::TokenKind;
 
     #[test]
-    #[ignore]
-    fn explore() {
-        let config = Config::default();
-        let mut escaped: std::collections::BTreeMap<String, (usize, String)> = Default::default();
-        let mut total = 0;
-        let list = std::fs::read_to_string(std::env::var("FILES").unwrap()).unwrap();
-        for file in list.lines() {
-            let Ok(text) = std::fs::read_to_string(file) else {
-                continue;
-            };
-            if text.len() > 60_000 || text.starts_with("#!") {
-                continue;
-            }
-            if changed_token(&text, &text, &config).is_some() {
-                println!("SELF {file}");
-                continue;
-            }
-            let parts: Vec<(TokenKind, &str)> = tokens(&text).collect();
-            let real: Vec<usize> = (0..parts.len())
-                .filter(|i| parts[*i].0 != TokenKind::Whitespace)
-                .collect();
-            let mut seed = 7_usize + text.len();
-            for _ in 0..60 {
-                seed = seed
-                    .wrapping_mul(6364136223846793005)
-                    .wrapping_add(1442695040888963407);
-                if real.len() < 3 {
-                    break;
-                }
-                let k = (seed >> 33) % (real.len() - 1);
-                let (i, j) = (real[k], real[k + 1]);
-                let is_c = |i: usize| {
-                    matches!(
-                        parts[i].0,
-                        TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }
-                    )
-                };
-                for how in ["delete", "double", "swap"] {
-                    let mut out = String::new();
-                    if (is_c(i) || is_c(j)) && how != "delete" {
-                        continue;
-                    }
-                    for (n, (_, t)) in parts.iter().enumerate() {
-                        match how {
-                            "delete" if n == i => out.push(' '),
-                            "double" if n == i => {
-                                out.push_str(t);
-                                out.push(' ');
-                                out.push_str(t);
-                            }
-                            "swap" if n == i => out.push_str(parts[j].1),
-                            "swap" if n == j => out.push_str(parts[i].1),
-                            _ => out.push_str(t),
-                        }
-                    }
-                    if how == "swap" && parts[i].1 == parts[j].1 {
-                        continue;
-                    }
-                    total += 1;
-                    if changed_token(&text, &out, &config).is_none() {
-                        let t = |n: Option<&usize>| {
-                            n.map_or("", |n| parts[*n].1)
-                                .chars()
-                                .take(12)
-                                .collect::<String>()
-                        };
-                        let short = |s: String| {
-                            if s.starts_with(|c: char| c.is_alphabetic())
-                                && !["pub", "use", "where", "for", "return", "extern", "mod"]
-                                    .contains(&s.as_str())
-                            {
-                                "id".to_owned()
-                            } else {
-                                s
-                            }
-                        };
-                        let key = format!(
-                            "{how} [{}] {} {}",
-                            short(t(k.checked_sub(1).and_then(|k| real.get(k)))),
-                            short(t(Some(&i))),
-                            short(t(Some(&j)))
-                        );
-                        let start: usize = parts[..i].iter().map(|p| p.1.len()).sum();
-                        let e = escaped.entry(key).or_insert_with(|| {
-                            (
-                                0,
-                                text.get(start.saturating_sub(50)..start + 40)
-                                    .unwrap_or("")
-                                    .replace('\n', "~"),
-                            )
-                        });
-                        e.0 += 1;
-                    }
-                }
-            }
-        }
-        let mut list: Vec<_> = escaped.into_iter().collect();
-        list.sort_by_key(|e| std::cmp::Reverse(e.1.0));
-        println!(
-            "{total} mutations, {} escaped",
-            list.iter().map(|e| e.1.0).sum::<usize>()
-        );
-        for (key, (count, example)) in list.iter().take(150) {
-            println!("{count:5} {key:40} {example}");
+    fn a_change_of_meaning_is_noticed() {
+        for (before, after) in [
+            ("fn f() { a += b; }", "fn f() { a = b; }"),
+            ("fn f() { a += b; }", "fn f() { a + = b; }"),
+            ("fn f() { a <= b }", "fn f() { a < = b }"),
+            ("fn f() { a(b[0]) }", "fn f() { a(b[0)] }"),
+            ("m!(a, {b});", "m!(a {b});"),
+            ("#[a(b:)] fn f() {}", "#[a(b)] fn f() {}"),
+            ("/// a\n///\n/// b\nfn f() {}", "/// a\n/// b\nfn f() {}"),
+            ("/// a\nfn f() {}", "// a\nfn f() {}"),
+            ("//! a\nfn f() {}", "/// a\nfn f() {}"),
+            ("// a\n//\n// b\n", "// a\n// b\n"),
+            ("fn f() { a::<b>((c, d)) }", "fn f() { a::<b>(c, d) }"),
+            ("fn f() { a::<b>(()) }", "fn f() { a::<b>() }"),
+            (
+                "#[cfg_attr(a, macro_use)] mod b; mod a;",
+                "mod a; #[cfg_attr(a, macro_use)] mod b;",
+            ),
+        ] {
+            let config = Config::default();
+            assert_eq!(changed_token(before, before, &config), None, "{before}");
+            assert!(
+                changed_token(before, after, &config).is_some(),
+                "{before} became {after}"
+            );
         }
     }
 }

@@ -35,7 +35,7 @@ fn declared_modules(text: &str) -> SkippedModules {
     declared.skipped.whole_file = source.nodes.windows(3).any(
         |nodes| matches!(nodes, [Leaf("#"), Leaf("!"), Group("[", attribute)] if skips(attribute)),
     );
-    collect(&source.nodes, &PathBuf::new(), &mut declared);
+    collect(&source.nodes, &PathBuf::new(), 0, &mut declared);
     let Declared {
         mut skipped,
         formatted,
@@ -70,7 +70,9 @@ fn path_of<'a>(attribute: &[Node<'a>]) -> Option<&'a str> {
     path.strip_prefix('"')?.strip_suffix('"')
 }
 
-fn collect(nodes: &[Node<'_>], folder: &PathBuf, declared: &mut Declared) {
+const MAX_INLINE_MODULES: usize = 8;
+
+fn collect(nodes: &[Node<'_>], folder: &PathBuf, depth: usize, declared: &mut Declared) {
     let mut is_skipped = false;
     let mut path = None;
     let mut rest = nodes;
@@ -102,21 +104,24 @@ fn collect(nodes: &[Node<'_>], folder: &PathBuf, declared: &mut Declared) {
                 }
                 rest = tail;
             }
+            (Leaf("mod"), [Leaf(_), Group("{", _), tail @ ..]) if depth == MAX_INLINE_MODULES => {
+                rest = tail;
+            }
             (Leaf("mod"), [Leaf(name), Group("{", inner), tail @ ..]) => {
                 let folder = folder.join(path.unwrap_or(name.trim_start_matches("r#")));
                 if is_skipped {
                     let mut all = Declared::default();
-                    collect(inner, &folder, &mut all);
+                    collect(inner, &folder, depth + 1, &mut all);
                     for modules in [all.skipped, all.formatted] {
                         declared.skipped.by_name.extend(modules.by_name);
                         declared.skipped.by_path.extend(modules.by_path);
                     }
                 } else {
-                    collect(inner, &folder, declared);
+                    collect(inner, &folder, depth + 1, declared);
                 }
                 rest = tail;
             }
-            (Group("{", inner), _) => collect(inner, folder, declared),
+            (Group("{", inner), _) => collect(inner, folder, depth, declared),
             _ => {}
         }
         is_skipped = false;
