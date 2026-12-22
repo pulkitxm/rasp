@@ -67,6 +67,7 @@ pub struct JsFormatOptions {
     /// Defaults to None (disabled).
     pub jsdoc: Option<JsdocOptions>,
     pub mark_verbatim_lines: bool,
+    pub arrow_type_parameter_comma: bool,
 }
 
 /// How to format JSDoc comment blocks: single-line, multi-line, or preserve original.

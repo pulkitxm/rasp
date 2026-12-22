@@ -181,7 +181,11 @@ pub(crate) fn verbatim_lines(markdown: &str, is_fragment: fn(&str) -> bool) -> V
 }
 
 pub(crate) fn format(options: &Options, language: Language, text: &str) -> Result<String> {
-    format_with(&Arc::new(Settings::new(options, text)), language, text, 0)
+    let mut settings = Settings::new(options, text);
+    settings.js.arrow_type_parameter_comma =
+        matches!(language, Language::Html(variant) if variant != HtmlishVariant::Astro);
+    settings.js_fragment.arrow_type_parameter_comma = settings.js.arrow_type_parameter_comma;
+    format_with(&Arc::new(settings), language, text, 0)
 }
 
 #[cfg(feature = "markup")]
@@ -193,6 +197,7 @@ pub(crate) fn format_marking_verbatim_lines(
 ) -> Result<String> {
     let mut settings = Settings::new(options, text);
     settings.js.mark_verbatim_lines = !text.contains('\0');
+    settings.js.arrow_type_parameter_comma = true;
     format_with(&Arc::new(settings), language, text, column)
 }
 
