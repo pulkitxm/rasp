@@ -769,3 +769,215 @@ fn mcp_server_lists_capabilities_explains_rules_and_reports_bad_requests() {
         replies[8]
     );
 }
+
+const VERSION: &str = "io.modelcontextprotocol/protocolVersion";
+const CAPABILITIES: &str = "io.modelcontextprotocol/clientCapabilities";
+
+fn stateless(id: u32, method: &str, mut params: Value) -> Value {
+    params["_meta"] = json!({ VERSION: "2026-07-28", CAPABILITIES: {} });
+    json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
+}
+
+fn talk(dir: &Path, messages: &[Value]) -> Vec<Value> {
+    let lines: Vec<String> = messages.iter().map(Value::to_string).collect();
+    let output = rasp(dir, &["mcp"], &(lines.join("\n") + "\n"));
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    text(&output.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+#[test]
+fn mcp_handshake_answers_with_the_version_the_client_asked_for() {
+    let dir = git_repo();
+    for (asked, answered) in [
+        ("2025-11-25", "2025-11-25"),
+        ("2025-06-18", "2025-06-18"),
+        ("2025-03-26", "2025-03-26"),
+        ("2024-11-05", "2024-11-05"),
+        ("2026-07-28", "2025-11-25"),
+        ("1.0", "2025-11-25"),
+    ] {
+        let replies = talk(
+            dir.path(),
+            &[
+                json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize", "params": { "protocolVersion": asked, "capabilities": {}, "clientInfo": { "name": "t", "version": "1" } } }),
+                json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+                json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }),
+            ],
+        );
+        assert_eq!(replies.len(), 2, "{replies:?}");
+        assert_eq!(replies[0]["result"]["protocolVersion"], answered, "{asked}");
+        assert!(replies[1]["result"]["tools"].is_array(), "{asked}");
+        assert!(replies[1]["result"].get("resultType").is_none(), "{asked}");
+    }
+}
+
+#[test]
+fn mcp_answers_stateless_requests_without_a_handshake() {
+    let dir = git_repo();
+    std::fs::write(dir.path().join("bad.json"), "{\n").unwrap();
+    let replies = talk(
+        dir.path(),
+        &[
+            stateless(1, "server/discover", json!({})),
+            stateless(2, "tools/list", json!({})),
+            stateless(3, "prompts/list", json!({})),
+            stateless(4, "resources/list", json!({})),
+            stateless(5, "resources/templates/list", json!({})),
+            stateless(6, "resources/read", json!({ "uri": "rasp://skill" })),
+            stateless(7, "resources/read", json!({ "uri": "rasp://nothing" })),
+            stateless(8, "ping", json!({})),
+            stateless(
+                9,
+                "tools/call",
+                json!({ "name": "check", "arguments": { "paths": ["bad.json"] } }),
+            ),
+        ],
+    );
+    let reply = |id: u32| replies.iter().find(|reply| reply["id"] == id).unwrap();
+    assert_eq!(replies.len(), 9, "{replies:?}");
+    assert_eq!(
+        reply(1)["result"]["supportedVersions"],
+        json!(["2026-07-28"])
+    );
+    assert!(reply(1)["result"]["capabilities"]["tools"].is_object());
+    for id in 1..=5 {
+        let result = &reply(id)["result"];
+        assert_eq!(result["cacheScope"], "public", "{result}");
+        assert!(result["ttlMs"].as_u64().unwrap() > 0, "{result}");
+    }
+    assert_eq!(reply(6)["result"]["cacheScope"], "private");
+    assert_eq!(reply(6)["result"]["ttlMs"], 0);
+    assert_eq!(reply(7)["error"]["code"], -32602);
+    assert_eq!(reply(8)["error"]["code"], -32601);
+    assert_eq!(reply(9)["result"]["structuredContent"]["errors"], 1);
+    for id in [1, 2, 3, 4, 5, 6, 9] {
+        let result = &reply(id)["result"];
+        assert_eq!(result["resultType"], "complete", "{result}");
+        assert_eq!(
+            result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"], "rasp",
+            "{result}"
+        );
+    }
+}
+
+#[test]
+fn mcp_names_the_supported_version_when_it_refuses_a_request() {
+    let dir = git_repo();
+    let replies = talk(
+        dir.path(),
+        &[
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": { "_meta": { VERSION: "2030-01-01", CAPABILITIES: {} } } }),
+            json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": { "_meta": { VERSION: "2026-07-28" } } }),
+            json!({ "jsonrpc": "2.0", "id": 3, "method": "server/discover" }),
+        ],
+    );
+    assert_eq!(
+        replies[0]["error"],
+        json!({
+            "code": -32022,
+            "message": "Unsupported protocol version",
+            "data": { "supported": ["2026-07-28"], "requested": "2030-01-01" }
+        })
+    );
+    assert_eq!(replies[1]["error"]["code"], -32602, "{}", replies[1]);
+    assert_eq!(replies[2]["error"]["code"], -32602, "{}", replies[2]);
+}
+
+#[test]
+fn mcp_survives_bad_input() {
+    let dir = git_repo();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .arg("mcp")
+        .current_dir(dir.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(
+            b"not json\n\xff\xfe\n\n   \r\n[]\n{\"id\":1}\n{}\n3\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"nope\"}\r\n[{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"ping\"},{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"ping\"}]\n{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"check\",\"arguments\":[]}}\n{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"ping\"}",
+        )
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let replies: Vec<Value> = text(&output.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let codes: Vec<i64> = replies
+        .iter()
+        .filter_map(|reply| reply["error"]["code"].as_i64())
+        .collect();
+    let mut sorted = codes.clone();
+    sorted.sort_unstable();
+    assert_eq!(
+        sorted,
+        [-32700, -32700, -32602, -32601, -32600, -32600],
+        "{replies:?}"
+    );
+    let batch = replies.iter().find_map(Value::as_array).unwrap();
+    assert_eq!(batch.len(), 2, "{batch:?}");
+    assert!(
+        replies
+            .iter()
+            .any(|reply| reply["id"] == 6 && reply["result"] == json!({})),
+        "{replies:?}"
+    );
+}
+
+#[test]
+fn mcp_keeps_answering_during_a_call_and_drops_a_cancelled_one() {
+    let dir = git_repo();
+    for number in 0..3000 {
+        std::fs::write(
+            dir.path().join(format!("file{number}.json")),
+            "{ \"a\": 1 }\n".repeat(20),
+        )
+        .unwrap();
+    }
+    let call = |id: u32, name: &str, arguments: Value| json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": name, "arguments": arguments } });
+    let ids = |replies: &[Value]| -> Vec<u64> {
+        replies
+            .iter()
+            .map(|reply| reply["id"].as_u64().unwrap())
+            .collect()
+    };
+    let both = talk(
+        dir.path(),
+        &[
+            call(1, "check", json!({})),
+            call(2, "explain", json!({ "rule": "no-em-dash" })),
+        ],
+    );
+    assert_eq!(ids(&both), [2, 1]);
+    let left = talk(
+        dir.path(),
+        &[
+            call(1, "check", json!({})),
+            json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": 1, "reason": "test" } }),
+            json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": { "requestId": "unknown" } }),
+            json!({ "jsonrpc": "2.0", "method": "notifications/cancelled" }),
+            json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" }),
+        ],
+    );
+    assert_eq!(ids(&left), [2]);
+}
+
+#[test]
+fn mcp_works_in_a_folder_without_git_or_rasp_toml() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("bad.json"), "{\n").unwrap();
+    let replies = talk(
+        dir.path(),
+        &[
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "check", "arguments": {} } }),
+        ],
+    );
+    assert_eq!(replies[0]["result"]["structuredContent"]["errors"], 1);
+}

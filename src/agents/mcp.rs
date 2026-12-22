@@ -1,8 +1,8 @@
-use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
 
-use anyhow::{Result, anyhow};
+use anyhow::anyhow;
 use serde_json::{Value, json};
 
 use super::{changed_files, check, context};
@@ -12,90 +12,30 @@ use crate::engine::{self, Plan};
 use crate::i18n;
 use crate::rules::{self, CATALOG, Meta};
 
-pub(crate) const PROTOCOL_VERSION: &str = "2025-06-18";
+pub(super) const INSTRUCTIONS: &str = "Call `context` first for a repo summary, `check` after editing files, `fix` to apply safe autofixes and `explain` for any rule id.";
+pub(super) const METHODS: &str = "tools/list, tools/call, resources/list, resources/templates/list, resources/read, prompts/list, prompts/get";
 
-const PARSE_ERROR: i64 = -32700;
-const INVALID_REQUEST: i64 = -32600;
-const METHOD_NOT_FOUND: i64 = -32601;
-const INVALID_PARAMS: i64 = -32602;
+const CANCELLED: &str = "the call was cancelled";
+
+static WRITES: Mutex<()> = Mutex::new(());
+
+pub(super) type Answer = Option<std::result::Result<Value, String>>;
 
 #[derive(Debug)]
 struct ToolError(String);
 
 type ToolResult = std::result::Result<Value, ToolError>;
 
-pub(crate) fn serve() -> Result<ExitCode> {
-    let stdin = std::io::stdin();
-    let mut out = std::io::stdout().lock();
-    for line in stdin.lock().lines() {
-        let line = line?;
-        if line.trim().is_empty() {
-            continue;
-        }
-        if let Some(reply) = respond(&line) {
-            serde_json::to_writer(&mut out, &reply)?;
-            writeln!(out)?;
-            out.flush()?;
-        }
-    }
-    Ok(ExitCode::SUCCESS)
-}
-
-fn error(id: &Value, code: i64, message: &str) -> Value {
-    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
-}
-
-pub(crate) fn respond(line: &str) -> Option<Value> {
-    let Ok(message) = serde_json::from_str::<Value>(line) else {
-        return Some(error(
-            &Value::Null,
-            PARSE_ERROR,
-            "message is not valid JSON; send one JSON-RPC 2.0 object per line",
-        ));
-    };
-    let id = message.get("id").cloned();
-    let Some(method) = message.get("method").and_then(Value::as_str) else {
-        return id.map(|id| error(&id, INVALID_REQUEST, "request needs a string `method`"));
-    };
-    let id = id?;
-    let params = message.get("params").cloned().unwrap_or_else(|| json!({}));
-    let result = match method {
-        "initialize" => Ok(initialize(&params)),
-        "ping" => Ok(json!({})),
+pub(super) fn answer(method: &str, params: &Value, cancelled: &AtomicBool) -> Answer {
+    Some(match method {
         "tools/list" => Ok(json!({ "tools": tools() })),
-        "tools/call" => call(&params),
+        "tools/call" => call(params, cancelled),
         "resources/list" => Ok(json!({ "resources": resources() })),
         "resources/templates/list" => Ok(json!({ "resourceTemplates": resource_templates() })),
-        "resources/read" => read_resource(&params),
+        "resources/read" => read_resource(params),
         "prompts/list" => Ok(json!({ "prompts": prompts() })),
-        "prompts/get" => get_prompt(&params),
-        other => {
-            return Some(error(
-                &id,
-                METHOD_NOT_FOUND,
-                &format!(
-                    "unknown method `{other}`; supported: initialize, ping, tools/list, tools/call, resources/list, resources/templates/list, resources/read, prompts/list, prompts/get"
-                ),
-            ));
-        }
-    };
-    Some(match result {
-        Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
-        Err(message) => error(&id, INVALID_PARAMS, &message),
-    })
-}
-
-fn initialize(params: &Value) -> Value {
-    let requested = params.get("protocolVersion").and_then(Value::as_str);
-    json!({
-        "protocolVersion": requested.filter(|v| *v == PROTOCOL_VERSION).unwrap_or(PROTOCOL_VERSION),
-        "capabilities": {
-            "tools": { "listChanged": false },
-            "resources": { "subscribe": false, "listChanged": false },
-            "prompts": { "listChanged": false }
-        },
-        "serverInfo": { "name": "rasp", "title": "rasp", "version": env!("CARGO_PKG_VERSION") },
-        "instructions": "Call `context` first for a repo summary, `check` after editing files, `fix` to apply safe autofixes and `explain` for any rule id."
+        "prompts/get" => get_prompt(params),
+        _ => return None,
     })
 }
 
@@ -320,7 +260,7 @@ fn tools() -> Value {
     ])
 }
 
-fn call(params: &Value) -> std::result::Result<Value, String> {
+fn call(params: &Value, cancelled: &AtomicBool) -> std::result::Result<Value, String> {
     let Some(name) = params.get("name").and_then(Value::as_str) else {
         return Err("tools/call needs `name`; call tools/list to see the tools".to_owned());
     };
@@ -333,13 +273,13 @@ fn call(params: &Value) -> std::result::Result<Value, String> {
     }
     let outcome = match name {
         "check" => tool_check(&args),
-        "fix" => tool_fix(&args),
+        "fix" => tool_fix(&args, cancelled),
         "explain" => tool_explain(&args),
         "rules" => Ok(json!({ "rules": CATALOG.iter().map(rule_json).collect::<Vec<_>>() })),
         "context" => tool_context(),
         "i18n_check" => tool_i18n_check(&args),
         "i18n_missing" => tool_i18n_missing(&args),
-        "i18n_apply" => tool_i18n_apply(&args),
+        "i18n_apply" => tool_i18n_apply(&args, cancelled),
         other => {
             return Err(format!(
                 "unknown tool `{other}`; available: check, fix, explain, rules, context, i18n_check, i18n_missing, i18n_apply"
@@ -440,14 +380,18 @@ fn tool_check(args: &Value) -> ToolResult {
     }))
 }
 
-fn tool_fix(args: &Value) -> ToolResult {
+fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let (root, config) = project()?;
     let paths = path_args(args, &root)?;
     let dry_run = bool_arg(args, "dry_run")?;
     let plan = Plan::new(&config, &[]).map_err(|e| fail(&e))?;
     let files = engine::collect_files(&root, &paths, &config).map_err(|e| fail(&e))?;
+    let _writing = WRITES.lock().unwrap_or_else(PoisonError::into_inner);
     let mut changed = Vec::new();
     for path in files {
+        if cancelled.load(Ordering::Acquire) {
+            return Err(ToolError(CANCELLED.to_owned()));
+        }
         let rel = engine::relative(&root, &path);
         let Some((before, after)) = engine::preview_fix(&path, &rel, &plan) else {
             continue;
@@ -549,7 +493,7 @@ fn tool_i18n_missing(args: &Value) -> ToolResult {
     }))
 }
 
-fn tool_i18n_apply(args: &Value) -> ToolResult {
+fn tool_i18n_apply(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let (root, config) = project()?;
     let Some(translations) = args.get("translations").filter(|v| v.is_object()) else {
         return Err(ToolError(
@@ -562,20 +506,20 @@ fn tool_i18n_apply(args: &Value) -> ToolResult {
             "`translations` must map each locale to an object of key to translation".to_owned(),
         )
     })?;
+    let dry_run = bool_arg(args, "dry_run")?;
+    let _writing = WRITES.lock().unwrap_or_else(PoisonError::into_inner);
     let report = i18n::check::run(&root, &config, false).map_err(|e| fail(&e))?;
     let scope = i18n::translate::Scope {
         untranslated: true,
         fuzzy: true,
     };
     let items = i18n::translate::collect(&report.bundles, &config.i18n, &root, scope);
-    let applied = i18n::translate::apply(
-        &items,
-        &response,
-        config.i18n.separator(),
-        bool_arg(args, "dry_run")?,
-        &root,
-    )
-    .map_err(|e| fail(&e))?;
+    if cancelled.load(Ordering::Acquire) {
+        return Err(ToolError(CANCELLED.to_owned()));
+    }
+    let applied =
+        i18n::translate::apply(&items, &response, config.i18n.separator(), dry_run, &root)
+            .map_err(|e| fail(&e))?;
     let mut applied = applied;
     applied.skipped.clear();
     serde_json::to_value(applied).map_err(|e| fail(&anyhow!(e)))
@@ -758,9 +702,16 @@ fn tool_context() -> ToolResult {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicBool;
+
     use serde_json::Value;
 
-    use super::respond;
+    use crate::agents::mcp_server;
+
+    fn respond(line: &str) -> Option<Value> {
+        let message = serde_json::from_str(line).unwrap();
+        mcp_server::respond(&message, &AtomicBool::new(false))
+    }
 
     fn reply(line: &str) -> Value {
         respond(line).unwrap()
@@ -808,8 +759,6 @@ mod tests {
         assert!(text.contains("`rules` tool"), "{text}");
         let value = reply(r#"{"jsonrpc":"2.0","id":4,"method":"nope"}"#);
         assert_eq!(value["error"]["code"], -32601, "{value}");
-        let value = reply("not json");
-        assert_eq!(value["error"]["code"], -32700, "{value}");
     }
 
     #[test]
