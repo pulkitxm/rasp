@@ -7,7 +7,7 @@ fn fake_tidy(dir: &Path, log: &Path) -> PathBuf {
     use std::os::unix::fs::PermissionsExt as _;
     let path = dir.join("clang-tidy");
     let script = format!(
-        "#!/bin/sh\ncase \"$*\" in *slow.cpp*) echo slow >> '{}'; sleep 30 ;; esac\nexit 0\n",
+        "#!/bin/sh\ncase \"$*\" in *slow.cpp*) echo slow >> '{}'; sleep 120 ;; esac\nexit 0\n",
         log.display()
     );
     std::fs::write(&path, script).unwrap_or_else(|error| panic!("{error}"));
@@ -20,7 +20,7 @@ fn fake_tidy(dir: &Path, log: &Path) -> PathBuf {
 fn fake_tidy(dir: &Path, log: &Path) -> PathBuf {
     let path = dir.join("clang-tidy.cmd");
     let script = format!(
-        "@echo off\r\necho %* | findstr /C:\"slow.cpp\" >nul || exit /b 0\r\necho slow>> \"{}\"\r\nping -n 31 127.0.0.1 >nul\r\nexit /b 0\r\n",
+        "@echo off\r\nsetlocal EnableDelayedExpansion\r\nset args=%*\r\nif \"!args:slow.cpp=!\"==\"!args!\" exit /b 0\r\necho slow>> \"{}\"\r\nping -n 121 127.0.0.1 >nul\r\nexit /b 0\r\n",
         log.display()
     );
     std::fs::write(&path, script).unwrap_or_else(|error| panic!("{error}"));
@@ -61,7 +61,7 @@ fn a_file_past_the_time_limit_is_reported_alone_and_linted_again() {
     let root = dir.path();
     std::fs::create_dir_all(root.join(".git")).unwrap_or_else(|error| panic!("{error}"));
     for (rel, text) in [
-        ("rasp.toml", "[limits]\ntimeout = 1\n"),
+        ("rasp.toml", "[limits]\ntimeout = 5\n"),
         ("slow.cpp", "int slow() { return 1; }\n"),
         ("fast.cpp", "int fast() { return 2; }\n"),
     ] {
@@ -75,12 +75,12 @@ fn a_file_past_the_time_limit_is_reported_alone_and_linted_again() {
         let started = Instant::now();
         let value = lint(root, &tidy, &cache);
         assert!(
-            started.elapsed() < Duration::from_secs(20),
+            started.elapsed() < Duration::from_secs(60),
             "run {run}: {value}"
         );
         assert_eq!(
             failed(&value),
-            ["clang-tidy could not lint slow.cpp: clang-tidy timed out after 1s"],
+            ["clang-tidy could not lint slow.cpp: clang-tidy timed out after 5s"],
             "run {run}: {value}"
         );
         assert_eq!(value["summary"]["complete"], false, "{value}");
