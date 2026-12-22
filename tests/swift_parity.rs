@@ -490,14 +490,16 @@ fn a_custom_rule_that_cannot_finish_leaves_the_run_incomplete() {
         ("a.swift", &format!("let a = \"{} b\"\n", "a".repeat(200))),
         ("b.swift", "let b = 1\n"),
     ]);
-    let output = rasp(&root, &["lint", "--output-format", "json", "."]);
-    assert_eq!(output.status.code(), Some(2));
-    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(report["summary"]["complete"], false, "{report}");
-    let failed = report["failed"].as_array().unwrap();
-    assert_eq!(failed.len(), 1, "{report}");
-    let message = failed[0]["message"].as_str().unwrap();
-    assert!(message.contains("the custom rule slow"), "{message}");
+    for (target, code) in [(".", 0), ("a.swift", 2)] {
+        let output = rasp(&root, &["lint", "--output-format", "json", target]);
+        assert_eq!(output.status.code(), Some(code), "{target}");
+        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report["summary"]["complete"], false, "{report}");
+        let failed = report["failed"].as_array().unwrap();
+        assert_eq!(failed.len(), 1, "{report}");
+        let message = failed[0]["message"].as_str().unwrap();
+        assert!(message.contains("the custom rule slow"), "{message}");
+    }
 }
 
 #[test]
