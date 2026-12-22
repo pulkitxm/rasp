@@ -133,6 +133,8 @@ fn format_trailing_comments<'a>(
                 return &comments[..index_before_operator.unwrap_or(index)];
             }
 
+            start = start.min(comment.span.start);
+
             // `a /* c1 */ /* c2 */ ? b : c`
             //   ^        ^        ^
             //   |        |        |
