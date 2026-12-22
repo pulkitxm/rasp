@@ -45,19 +45,19 @@ impl Language {
     pub(crate) fn embedded(name: &str) -> Option<Self> {
         let js = |ext| SourceType::from_extension(ext).ok().map(Self::Js);
         Some(match name {
-            "javascript" | "js" => return js("js"),
+            "javascript" | "js" | "wxs" => return js("js"),
             "jsx" => return js("jsx"),
             "typescript" | "ts" | "angular-ts" => return js("ts"),
             "tsx" => return js("tsx"),
             "json" => Self::Json(JsonVariant::Json),
             "jsonc" => Self::Json(JsonVariant::Jsonc),
             "json5" => Self::Json(JsonVariant::Json5),
-            "css" | "postcss" => Self::Css(CssVariant::Css),
+            "css" | "pcss" | "postcss" | "wxss" => Self::Css(CssVariant::Css),
             "scss" => Self::Css(CssVariant::Scss),
             "less" => Self::Css(CssVariant::Less),
             "yaml" | "yml" => Self::Yaml,
             "markdown" | "md" => Self::Markdown,
-            "graphql" | "gql" => Self::Graphql,
+            "graphql" | "gql" | "graphqls" => Self::Graphql,
             "html" => Self::Html(HtmlishVariant::Html),
             "angular-html" | "angular" => Self::Html(HtmlishVariant::Angular),
             "vue" => Self::Html(HtmlishVariant::Vue),
@@ -141,7 +141,7 @@ pub(crate) fn format(options: &Options, language: Language, text: &str) -> Resul
     let mut options = *options;
     options.python_markdown |=
         matches!(language, Language::Markdown) && oxc_formatter_markdown::nests_python_block(text);
-    format_with(&Arc::new(Settings::new(&options, text)), language, text)
+    format_with(&Arc::new(Settings::new(&options, text)), language, text, 0)
 }
 
 #[cfg(feature = "markup")]
@@ -149,13 +149,19 @@ pub(crate) fn format_marking_verbatim_lines(
     options: &Options,
     language: Language,
     text: &str,
+    column: u32,
 ) -> Result<String> {
     let mut settings = Settings::new(options, text);
     settings.js.mark_verbatim_lines = !text.contains('\0');
-    format_with(&Arc::new(settings), language, text)
+    format_with(&Arc::new(settings), language, text, column)
 }
 
-fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Result<String> {
+fn format_with(
+    settings: &Arc<Settings>,
+    language: Language,
+    text: &str,
+    column: u32,
+) -> Result<String> {
     if text.trim().is_empty() {
         return Ok(String::new());
     }
@@ -182,7 +188,7 @@ fn format_with(settings: &Arc<Settings>, language: Language, text: &str) -> Resu
             let source = Source::from_str(text, source_type, &allocator);
             oxc_formatter::format_with_session(&session, source, settings.js.clone())
                 .result
-                .and_then(print)
+                .and_then(|formatted| print_from(formatted, column))
         }
         Language::Json(variant) => {
             oxc_formatter_json::format(&allocator, text, settings.json_options(variant))
@@ -305,8 +311,15 @@ fn describe(error: &OxcDiagnostic, text: &str) -> String {
 }
 
 fn print<C: FormatContext>(formatted: Formatted<'_, C>) -> Result<String, OxcDiagnostic> {
+    print_from(formatted, 0)
+}
+
+fn print_from<C: FormatContext>(
+    formatted: Formatted<'_, C>,
+    column: u32,
+) -> Result<String, OxcDiagnostic> {
     formatted
-        .print()
+        .print_from_column(column)
         .map(Printed::into_code)
         .map_err(|error| OxcDiagnostic::error(format!("failed to print: {error}")))
 }
@@ -320,7 +333,9 @@ fn dispatch<'a>(
     session: &FormatSession<'a>,
     request: &DispatchRequest<'a, '_>,
 ) -> DispatchResponse<'a> {
-    let Some(language) = Language::embedded(request.language) else {
+    let Some(language) = Language::embedded(request.language).filter(|language| {
+        !(matches!(language, Language::Html(_)) && super::server_tags::has(request.text))
+    }) else {
         return DispatchResponse::PreserveOriginal;
     };
     let text = request.text;
@@ -375,6 +390,7 @@ fn dispatch<'a>(
             .map_err(Into::into)
         }
         Language::Yaml => {
+            let text = session.allocator().alloc_str(&format!("{text}\n"));
             oxc_formatter_yaml::format_to_ir(session, text, settings.yaml).map_err(Into::into)
         }
         Language::Json(variant) => {
@@ -441,7 +457,9 @@ fn breaks_template_tags(
     ) && request
         .parent_context_as::<XxxInMarkdownCodeBlock>()
         .is_some()
-        && template::breaks_html(request.text, |text| format_with(settings, language, text))
+        && template::breaks_html(request.text, |text| {
+            format_with(settings, language, text, 0)
+        })
 }
 
 const fn expression(layout: ExpressionLayout) -> ExpressionRoot {
