@@ -78,8 +78,8 @@ fn result_of(tree: &Tree<'_>, list: Id) -> Option<Id> {
         .filter(|id| matches!(tree.node(*id), Node::Stmt(_)))
         .collect();
     match stmts.as_slice() {
-        [.., before, last] if passes_status(tree, *last) => Some(*before),
-        [.., last] => Some(*last),
+        [.., before, end] if passes_status(tree, *end) => Some(*before),
+        [.., end] => Some(*end),
         [] => None,
     }
 }

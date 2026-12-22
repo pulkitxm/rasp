@@ -40,7 +40,7 @@ fn same_value(lint: &mut Lint<'_, '_>, id: Id) {
                 2269,
                 Severity::Info,
                 (start, start + name.len()),
-                "This variable is assigned to itself, which does nothing.",
+                "Both sides name the same variable, so nothing changes. Remove this line.",
             );
         }
     }

@@ -205,7 +205,7 @@ impl Reader {
         };
         let close: BTreeSet<String> = body
             .split(|c| *c == '\n')
-            .filter(|line| code == 1041 && contains(line, &doc.token))
+            .filter(|line| code == 1041 && *line != doc.token && contains(line, &doc.token))
             .map(|line| line.iter().collect())
             .collect();
         self.note_offsets(code, doc.start, doc.stop);

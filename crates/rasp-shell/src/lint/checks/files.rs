@@ -161,17 +161,7 @@ fn brace(text: &[(char, bool)]) -> Option<Vec<Vec<(char, bool)>>> {
                                 [from, to] => text.get(from + 1..*to),
                                 _ => None,
                             })
-                            .map(|inner| {
-                                let inner: Vec<(char, bool)> = inner
-                                    .iter()
-                                    .map(
-                                        |(c, quoted)| {
-                                            if *c == '*' { plain(*c) } else { (*c, *quoted) }
-                                        },
-                                    )
-                                    .collect();
-                                [head, &inner, tail].concat()
-                            })
+                            .map(|inner| [head, &quoted_stars(inner), tail].concat())
                             .collect()
                     });
                 }
@@ -181,6 +171,12 @@ fn brace(text: &[(char, bool)]) -> Option<Vec<Vec<(char, bool)>>> {
         }
         None
     })
+}
+
+fn quoted_stars(text: &[(char, bool)]) -> Vec<(char, bool)> {
+    text.iter()
+        .map(|item| if item.0 == '*' { plain('*') } else { *item })
+        .collect()
 }
 
 fn create(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {
@@ -232,11 +228,11 @@ fn set(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
     match text.as_str() {
         "a-z" => report(
             2018,
-            "Use `[:lower:]` to include accents and other alphabets.",
+            "This range holds ASCII letters only. `[:lower:]` follows the locale.",
         ),
         "A-Z" => report(
             2019,
-            "Use `[:upper:]` to include accents and other alphabets.",
+            "This range holds ASCII letters only. `[:upper:]` follows the locale.",
         ),
         _ => {}
     }

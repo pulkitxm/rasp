@@ -40,7 +40,7 @@ pub(super) fn call(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>, enabled: &Enabled) {
                 2230,
                 Severity::Info,
                 span,
-                "`which` is not standard. Use `command -v`.",
+                "The output of `which` differs between systems. POSIX defines `command -v` for this.",
             );
         }
         _ => {}

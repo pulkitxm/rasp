@@ -962,22 +962,7 @@ impl<'a> Vars<'a> {
                     self.assign(name, tree.span(*id));
                 }
             }
-            "printf" => {
-                if let [(_, flag), (id, word), ..] = args
-                    && plain(flag) == Some("-v")
-                {
-                    let text = leading_text(word);
-                    let element = text.split_once('[').map(|(name, _)| name);
-                    if let Some(name) = plain(word).filter(|name| is_name(name)) {
-                        self.assign(name, tree.span(*id));
-                    } else if let Some(name) = element
-                        && is_name(name)
-                        && bare(word).is_none()
-                    {
-                        self.assign(name.to_owned(), tree.span(*id));
-                    }
-                }
-            }
+            "printf" => self.printed(tree, args),
             "wait" => {
                 let flag = args.iter().position(|(_, word)| {
                     plain(word)
@@ -1028,6 +1013,25 @@ impl<'a> Vars<'a> {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn printed(&mut self, tree: &Tree<'a>, args: &[(Id, &'a Word)]) {
+        let [(_, flag), (id, word), ..] = args else {
+            return;
+        };
+        if plain(flag) != Some("-v") {
+            return;
+        }
+        let text = leading_text(word);
+        let element = text.split_once('[').map(|(name, _)| name);
+        if let Some(name) = plain(word).filter(|name| is_name(name)) {
+            self.assign(name, tree.span(*id));
+        } else if let Some(name) = element
+            && is_name(name)
+            && bare(word).is_none()
+        {
+            self.assign(name.to_owned(), tree.span(*id));
         }
     }
 

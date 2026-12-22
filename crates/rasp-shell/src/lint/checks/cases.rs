@@ -75,7 +75,7 @@ fn covered(lint: &mut Lint<'_, '_>, id: Id) {
             2221,
             Severity::Warning,
             id,
-            "This pattern also matches a later one.",
+            "Everything that a pattern further down matches ends here already.",
         );
     }
     for id in below {

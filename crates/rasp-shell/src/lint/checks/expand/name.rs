@@ -97,7 +97,7 @@ fn called(lint: &mut Lint<'_, '_>, id: Id, call: &CallExpr) {
             2215,
             Severity::Warning,
             name_id,
-            "This option is run as a command. Check for a line break or a missing command before it.",
+            "An option stands where a command is expected. The line before it may need a `\\` at its end.",
         );
     }
     let negated =

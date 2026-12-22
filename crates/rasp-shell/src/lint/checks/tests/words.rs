@@ -196,7 +196,7 @@ fn aliases(lint: &mut Lint<'_, '_>, args: &[Operand<'_>]) {
                 2139,
                 Severity::Warning,
                 span,
-                "This expands when the alias is defined, not when it is used. Use single quotes.",
+                "The value is filled in once, by the `alias` command. Use single quotes to fill it in at each call.",
             );
         }
     }

@@ -1,4 +1,4 @@
-=== returns_0|case.sh|all
+=== line_00|case.sh|all
 #!/bin/bash␍
 cat <<E␍
 a␍
@@ -10,7 +10,7 @@ echo $x␍
 2154 5:6-5:8 warning
 2086 5:6-5:8 info
 1017 5:8-5:8 error
-=== returns_1|case.sh|all
+=== line_01|case.sh|all
 #!/bin/bash␍
 cat <<E | grep a␍
 a␍
@@ -24,7 +24,7 @@ echo $x␍
 1042 2:7-2:8 error
 1017 2:17-2:17 error
 1072 6:1-6:1 error
-=== returns_2|case.sh|all
+=== line_02|case.sh|all
 #!/bin/bash␍
 cat <<E > f␍
 a␍
@@ -38,7 +38,7 @@ echo $x␍
 1042 2:7-2:8 error
 1017 2:12-2:12 error
 1072 6:1-6:1 error
-=== returns_3|case.sh|all
+=== line_03|case.sh|all
 #!/bin/bash␍
 cat <<"E"␍
 a $x␍
@@ -51,7 +51,7 @@ echo $x␍
 1044 2:7-2:11 error
 1017 2:10-2:10 error
 1072 6:1-6:1 error
-=== returns_4|case.sh|all
+=== line_04|case.sh|all
 #!/bin/bash␍
 cat <<'E'␍
 a $x␍
@@ -64,7 +64,7 @@ echo $x␍
 1044 2:7-2:11 error
 1017 2:10-2:10 error
 1072 6:1-6:1 error
-=== returns_5|case.sh|all
+=== line_05|case.sh|all
 #!/bin/bash␍
 cat <<\E␍
 a $x␍
@@ -76,7 +76,7 @@ echo $x␍
 2154 5:6-5:8 warning
 2086 5:6-5:8 info
 1017 5:8-5:8 error
-=== returns_6|case.sh|all
+=== line_06|case.sh|all
 #!/bin/bash␍
 cat <<E ␍
 a␍
@@ -90,7 +90,19 @@ echo $x␍
 1042 2:7-2:8 error
 1017 2:9-2:9 error
 1072 6:1-6:1 error
-=== returns_8|case.sh|all
+=== line_07|case.sh|all
+#!/bin/bash␍
+cat << E␍
+a␍
+E␍
+echo $x␍
+---
+1017 1:12-1:12 error
+1017 2:9-2:9 error
+2154 5:6-5:8 warning
+2086 5:6-5:8 info
+1017 5:8-5:8 error
+=== line_08|case.sh|all
 #!/bin/bash␍
 cat <<-E␍
 	a␍
@@ -102,7 +114,7 @@ echo $x␍
 2154 5:6-5:8 warning
 2086 5:6-5:8 info
 1017 5:8-5:8 error
-=== returns_9|case.sh|all
+=== line_09|case.sh|all
 #!/bin/bash␍
 cat <<-"E"␍
 	a␍
@@ -114,7 +126,21 @@ cat <<-"E"␍
 1044 2:8-2:12 error
 1017 2:11-2:11 error
 1072 5:1-5:1 error
-=== returns_11|case.sh|all
+=== line_10|case.sh|all
+#!/bin/bash␍
+cat <<E #c␍
+a␍
+E␍
+echo $x␍
+---
+1017 1:12-1:12 error
+1009 2:1-2:1 info
+1073 2:5-2:5 error
+1041 2:7-2:8 error
+1042 2:7-2:8 error
+1017 2:11-2:11 error
+1072 6:1-6:1 error
+=== line_11|case.sh|all
 #!/bin/bash␍
 cat <<E; b␍
 a␍
@@ -128,7 +154,7 @@ echo $x␍
 1042 2:7-2:8 error
 1017 2:11-2:11 error
 1072 6:1-6:1 error
-=== returns_12|case.sh|all
+=== line_12|case.sh|all
 #!/bin/bash␍
 cat <<E␍
 a␍
@@ -141,7 +167,7 @@ echo $x␍
 1044 2:7-2:9 error
 1017 2:8-2:8 error
 1072 6:1-6:1 error
-=== returns_13|case.sh|all
+=== line_13|case.sh|all
 #!/bin/bash␍
 cat <<E1 <<E2␍
 a␍
@@ -157,7 +183,7 @@ echo $x␍
 1042 2:7-2:9 error
 1017 2:14-2:14 error
 1072 8:1-8:1 error
-=== returns_14|case.sh|all
+=== line_14|case.sh|all
 #!/bin/bash␍
 (cat <<E)␍
 a␍
@@ -171,7 +197,17 @@ echo $x␍
 1042 2:8-2:9 error
 1017 2:10-2:10 error
 1072 6:1-6:1 error
-=== returns_16|case.sh|all
+=== line_15|case.sh|all
+#!/bin/bash␍
+cat <<E\␍
+␍
+a␍
+E␍
+␍
+---
+1017 1:12-1:12 error
+1017 6:1-6:1 error
+=== line_16|case.sh|all
 #!/bin/bash␍
 x=$(cat <<E␍
 a␍
@@ -182,7 +218,16 @@ E␍
 2034 2:1-2:2 warning
 1017 2:12-2:12 error
 1017 5:2-5:2 error
-=== returns_18|case.sh|all
+=== line_17|case.sh|all
+#!/bin/bash␍
+cat <<E␍
+$x␍
+E␍
+---
+1017 1:12-1:12 error
+1017 2:8-2:8 error
+2154 3:1-3:3 warning
+=== line_18|case.sh|all
 #!/bin/bash␍
 cat <<E$y␍
 a␍
@@ -190,14 +235,33 @@ E$y␍
 ---
 1017 1:12-1:12 error
 1017 2:10-2:10 error
-=== returns_21|case.sh|all
+=== line_19|case.sh|all
+#!/bin/bash␍
+cat <<E"F"␍
+a␍
+EF␍
+---
+1017 1:12-1:12 error
+1009 2:1-2:1 info
+1073 2:5-2:5 error
+1044 2:7-2:12 error
+1017 2:11-2:11 error
+1072 5:1-5:1 error
+=== line_20|case.sh|all
+#!/bin/bash␍
+if [ a = b ]; then c; fi␍
+---
+1017 1:12-1:12 error
+2050 2:8-2:9 warning
+1017 2:25-2:25 error
+=== line_21|case.sh|all
 #!/bin/bash␍
 [ a = b ]␍
 ---
 1017 1:12-1:12 error
 2050 2:5-2:6 warning
 1017 2:10-2:10 error
-=== returns_22|case.sh|all
+=== line_22|case.sh|all
 #!/bin/bash␍
 if [ -z x ]␍
 then b␍
@@ -208,13 +272,27 @@ fi␍
 1017 2:12-2:12 error
 1017 3:7-3:7 error
 1017 4:3-4:3 error
-=== returns_25|case.sh|all
+=== line_23|case.sh|all
+#!/bin/bash␍
+[[ x ]]␍
+---
+1017 1:12-1:12 error
+2078 2:4-2:5 error
+1017 2:8-2:8 error
+=== line_24|case.sh|all
+#!/bin/bash␍
+[ a == a ] && b␍
+---
+1017 1:12-1:12 error
+2050 2:5-2:7 warning
+1017 2:16-2:16 error
+=== line_25|case.sh|all
 #!/bin/bash␍
 test a = b␍
 ---
 1017 1:12-1:12 error
 1017 2:11-2:11 error
-=== returns_26|case.sh|all
+=== line_26|case.sh|all
 #!/bin/bash␍
 if true; then␍
   [ a = b ]␍
@@ -225,14 +303,170 @@ fi␍
 2050 3:7-3:8 warning
 1017 3:12-3:12 error
 1017 4:3-4:3 error
-=== returns_29|case.sh|all
+=== line_27|case.sh|all
+#!/bin/bash␍
+case x in␍
+ a) b;;␍
+esac␍
+---
+1017 1:12-1:12 error
+2194 2:6-2:7 warning
+1017 2:10-2:10 error
+1017 3:8-3:8 error
+1017 4:5-4:5 error
+=== line_28|case.sh|all
+#!/bin/bash␍
+x=1␍
+echo $x␍
+---
+1017 1:12-1:12 error
+1017 2:4-2:4 error
+1017 3:8-3:8 error
+=== line_29|case.sh|all
 #!/bin/bash␍
 echo 'a␍
 b'␍
 ---
 1017 1:12-1:12 error
 1017 3:3-3:3 error
-=== returns_46|case.sh|all
+=== line_30|case.sh|all
+#!/bin/bash␍
+x="a␍
+b"␍
+---
+1017 1:12-1:12 error
+2034 2:1-2:2 warning
+1017 3:3-3:3 error
+=== line_31|case.sh|all
+#!/bin/bash␍
+# shellcheck disable=SC2086␍
+echo $x␍
+---
+1017 1:12-1:12 error
+1017 2:28-2:28 error
+2154 3:6-3:8 warning
+1017 3:8-3:8 error
+=== line_32|case.sh|all
+#!/bin/sh␍
+echo a␍
+---
+1017 1:10-1:10 error
+1017 2:7-2:7 error
+=== line_33|case.sh|all
+#!/bin/bash␍
+for i in a b␍
+do␍
+ echo $i␍
+done␍
+---
+1017 1:12-1:12 error
+1017 2:13-2:13 error
+1017 3:3-3:3 error
+1017 4:9-4:9 error
+1017 5:5-5:5 error
+=== line_34|case.sh|all
+#!/bin/bash␍
+a &&␍
+b␍
+---
+1017 1:12-1:12 error
+1017 2:5-2:5 error
+1017 3:2-3:2 error
+=== line_35|case.sh|all
+#!/bin/bash␍
+a |␍
+b␍
+---
+1017 1:12-1:12 error
+1017 2:4-2:4 error
+1017 3:2-3:2 error
+=== line_36|case.sh|all
+#!/bin/bash␍
+a \␍
+b␍
+---
+1017 1:12-1:12 error
+1017 3:2-3:2 error
+=== line_37|case.sh|all
+#!/bin/bash␍
+f() {␍
+ return 1␍
+}␍
+---
+1017 1:12-1:12 error
+1017 2:6-2:6 error
+1017 3:10-3:10 error
+1017 4:2-4:2 error
+=== line_38|case.sh|all
+#!/bin/bash␍
+while read x␍
+do a␍
+done < f␍
+---
+1017 1:12-1:12 error
+2162 2:7-2:11 info
+2034 2:12-2:13 warning
+1017 2:13-2:13 error
+1017 3:5-3:5 error
+1017 4:9-4:9 error
+=== line_39|case.sh|all
+#!/bin/bash␍
+[ a = $b ]␍
+---
+1017 1:12-1:12 error
+2154 2:7-2:9 warning
+2086 2:7-2:9 info
+1017 2:11-2:11 error
+=== line_40|case.sh|all
+#!/bin/bash␍
+[ $a = b ]␍
+---
+1017 1:12-1:12 error
+2154 2:3-2:5 warning
+2086 2:3-2:5 info
+1017 2:11-2:11 error
+=== line_41|case.sh|all
+#!/bin/bash␍
+if [ $a = b ]␍
+then c␍
+fi␍
+---
+1017 1:12-1:12 error
+2154 2:6-2:8 warning
+2086 2:6-2:8 info
+1017 2:14-2:14 error
+1017 3:7-3:7 error
+1017 4:3-4:3 error
+=== line_42|case.sh|all
+#!/bin/bash␍
+echo ${x}␍
+---
+1017 1:12-1:12 error
+2154 2:6-2:10 warning
+2086 2:6-2:10 info
+1017 2:10-2:10 error
+=== line_43|case.sh|all
+#!/bin/bash␍
+echo $((1+2))␍
+---
+1017 1:12-1:12 error
+1017 2:14-2:14 error
+=== line_44|case.sh|all
+#!/bin/bash␍
+cd /a␍
+---
+1017 1:12-1:12 error
+2164 2:1-2:6 warning
+1017 2:6-2:6 error
+=== line_45|case.sh|all
+#!/bin/bash␍
+x=`a`␍
+---
+1017 1:12-1:12 error
+2034 2:1-2:2 warning
+2006 2:3-2:6 style
+1017 2:6-2:6 error
+=== line_46|case.sh|all
 #!/bin/bash␍
 local x␍
 ---
@@ -240,7 +474,25 @@ local x␍
 2168 2:1-2:6 error
 2034 2:7-2:8 warning
 1017 2:8-2:8 error
-=== returns_50|case.sh|all
+=== line_47|case.sh|all
+#!/bin/bash␍
+exit 1␍
+---
+1017 1:12-1:12 error
+1017 2:7-2:7 error
+=== line_48|case.sh|all
+#!/bin/bash␍
+export x=1␍
+---
+1017 1:12-1:12 error
+1017 2:11-2:11 error
+=== line_49|case.sh|all
+#!/bin/bash␍
+echo -e a␍
+---
+1017 1:12-1:12 error
+1017 2:10-2:10 error
+=== line_50|case.sh|all
 #!/bin/bash␍
 [ -n $x ]␍
 ---
@@ -248,7 +500,7 @@ local x␍
 2070 2:6-2:8 error
 2086 2:6-2:8 info
 1017 2:10-2:10 error
-=== returns_51|case.sh|all
+=== line_51|case.sh|all
 #!/bin/bash␍
 [ x = y -a z = w ]␍
 ---
@@ -257,3 +509,1177 @@ local x␍
 2166 2:9-2:11 warning
 2050 2:14-2:15 warning
 1017 2:19-2:19 error
+=== line_52|case.sh|all
+#!/bin/bash␍
+a > b␍
+---
+1017 1:12-1:12 error
+1017 2:6-2:6 error
+=== line_53|case.sh|all
+#!/bin/bash␍
+a 2>&1␍
+---
+1017 1:12-1:12 error
+1017 2:7-2:7 error
+=== line_54|case.sh|all
+#!/bin/bash␍
+a > /dev/null␍
+---
+1017 1:12-1:12 error
+1017 2:14-2:14 error
+=== line_55|case.sh|all
+#!/bin/bash␍
+y=$x␍
+---
+1017 1:12-1:12 error
+2034 2:1-2:2 warning
+2154 2:3-2:5 warning
+1017 2:5-2:5 error
+=== line_56|case.sh|all
+#!/bin/bash␍
+[[ a = b ]]␍
+---
+1017 1:12-1:12 error
+2050 2:6-2:7 warning
+1017 2:12-2:12 error
+=== line_57|case.sh|all
+#!/bin/bash␍
+[[ $a = b ]]␍
+---
+1017 1:12-1:12 error
+2154 2:4-2:6 warning
+1017 2:13-2:13 error
+=== line_58|case.sh|all
+#!/bin/bash␍
+[ -f x ]␍
+---
+1017 1:12-1:12 error
+1017 2:9-2:9 error
+=== joined_01|case.sh|all
+#!/bin/bash␍
+echo a \␍
+ -e x␍
+---
+1017 1:12-1:12 error
+2215 3:2-3:4 warning
+1017 3:6-3:6 error
+=== joined_02|case.sh|all
+#!/bin/bash␍
+echo a\␍
+ -e x␍
+---
+1017 1:12-1:12 error
+2215 3:2-3:4 warning
+1017 3:6-3:6 error
+=== joined_03|case.sh|all
+#!/bin/bash␍
+echo "a \␍
+ b"␍
+---
+1017 1:12-1:12 error
+1017 2:10-2:10 error
+1017 3:4-3:4 error
+=== joined_04|case.sh|all
+#!/bin/bash␍
+echo 'a \␍
+ b'␍
+---
+1017 1:12-1:12 error
+1017 3:4-3:4 error
+=== joined_05|case.sh|all
+#!/bin/bash␍
+x=`echo a \␍
+ b`␍
+---
+1017 1:12-1:12 error
+2034 2:1-2:2 warning
+2006 2:3-3:4 style
+1017 3:4-3:4 error
+=== joined_06|case.sh|all
+#!/bin/bash␍
+[ -f x \␍
+ -a b ]␍
+---
+1017 1:12-1:12 error
+1073 2:1-2:1 error
+1072 2:8-2:8 error
+=== joined_07|case.sh|all
+#!/bin/bash␍
+[[ -f x \␍
+ && b ]]␍
+---
+1017 1:12-1:12 error
+1073 2:1-2:1 error
+1072 2:9-2:9 error
+=== joined_08|case.sh|all
+#!/bin/bash␍
+a && \␍
+ b␍
+---
+1017 1:12-1:12 error
+1017 3:3-3:3 error
+=== joined_09|case.sh|all
+#!/bin/bash␍
+a \␍
+ | b␍
+---
+1017 1:12-1:12 error
+1070 3:2-3:2 error
+1133 3:2-3:2 error
+=== joined_10|case.sh|all
+#!/bin/bash␍
+if a; \␍
+ then b; fi␍
+---
+1017 1:12-1:12 error
+1017 3:12-3:12 error
+=== joined_11|case.sh|all
+#!/bin/bash␍
+x=$((1 + \␍
+ 2))␍
+---
+1017 1:12-1:12 error
+2034 2:1-2:2 warning
+1102 2:3-2:3 error
+1017 3:5-3:5 error
+=== joined_12|case.sh|all
+#!/bin/bash␍
+x=${y:-a\␍
+b}␍
+---
+1017 1:12-1:12 error
+2034 2:1-2:2 warning
+1017 2:10-2:10 error
+1017 3:3-3:3 error
+=== joined_13|case.sh|all
+#!/bin/bash␍
+# a \␍
+ b␍
+---
+1017 1:12-1:12 error
+1017 2:6-2:6 error
+1017 3:3-3:3 error
+=== joined_14|case.sh|all
+#!/bin/bash␍
+cat <<E \␍
+a␍
+E␍
+---
+1017 1:12-1:12 error
+1009 2:1-2:1 info
+1073 2:5-2:5 error
+1041 2:7-2:8 error
+1042 2:7-2:8 error
+1072 5:1-5:1 error
+=== joined_15|case.sh|all
+#!/bin/bash␍
+cat <<'E' && b␍
+a␍
+E␍
+---
+1017 1:12-1:12 error
+1009 2:1-2:1 info
+1073 2:5-2:5 error
+1041 2:7-2:10 error
+1042 2:7-2:10 error
+1017 2:15-2:15 error
+1072 5:1-5:1 error
+=== joined_16|case.sh|all
+#!/bin/bash␍
+cat <<E␍
+a \␍
+E␍
+E␍
+---
+1017 1:12-1:12 error
+1017 2:8-2:8 error
+1017 3:4-3:4 error
+1017 5:2-5:2 error
+=== joined_17|case.sh|all
+#!/bin/bash␍
+a >\␍
+ b␍
+---
+1017 1:12-1:12 error
+1017 3:3-3:3 error
+=== joined_18|case.sh|all
+#!/bin/bash␍
+for i in a \␍
+ b; do echo $i; done␍
+---
+1017 1:12-1:12 error
+1073 2:1-2:1 error
+1058 3:2-3:2 error
+1072 3:2-3:2 error
+=== joined_19|case.sh|all
+#!/bin/bash␍
+case a in \␍
+ b) c;; esac␍
+---
+1017 1:12-1:12 error
+1009 2:1-2:1 info
+1073 2:11-2:11 error
+1072 2:13-2:13 error
+1085 2:13-2:13 error
+=== joined_20|case.sh|all
+#!/bin/bash␍
+\␍
+echo a␍
+---
+1017 1:12-1:12 error
+1017 3:7-3:7 error
+=== joined_21|case.sh|all
+#!/bin/bash␍
+echo a \␍
+\␍
+ b␍
+---
+1017 1:12-1:12 error
+1017 4:3-4:3 error
+=== joined_22|case.sh|all
+#!/bin/bash␍
+f() \␍
+{ a; }␍
+---
+1017 1:12-1:12 error
+1073 2:1-2:1 error
+1064 2:5-2:5 error
+1072 2:5-2:5 error
+=== joined_23|case.sh|all
+#!/bin/bash␍
+x=(a \␍
+ b)␍
+---
+1017 1:12-1:12 error
+2034 2:1-2:2 warning
+1017 3:4-3:4 error
+=== joined_24|case.sh|all
+#!/bin/bash␍
+local x␍
+---
+1017 1:12-1:12 error
+2168 2:1-2:6 error
+2034 2:7-2:8 warning
+1017 2:8-2:8 error
+=== joined_25|case.sh|all
+#!/bin/bash␍
+echo $x \␍
+# b␍
+---
+1017 1:12-1:12 error
+2154 2:6-2:8 warning
+2086 2:6-2:8 info
+1017 3:4-3:4 error
+=== joined_26|case.sh|all
+#!/bin/bash␍
+x=$(echo a \␍
+ b)␍
+---
+1017 1:12-1:12 error
+2034 2:1-2:2 warning
+1017 3:4-3:4 error
+=== joined_27|case.sh|all
+#!/bin/bash␍
+x=1 \␍
+echo $x␍
+---
+1017 1:12-1:12 error
+2154 3:6-3:8 warning
+2086 3:6-3:8 info
+1017 3:8-3:8 error
+=== joined_28|case.sh|all
+#!/bin/bash␍
+a=b\␍
+echo $a␍
+---
+1017 1:12-1:12 error
+1017 3:8-3:8 error
+=== joined_29|case.sh|all
+#!/bin/bash␍
+echo a || \␍
+exit␍
+---
+1017 1:12-1:12 error
+1017 3:5-3:5 error
+=== joined_30|case.sh|all
+#!/bin/bash␍
+local x \␍
+ y␍
+---
+1017 1:12-1:12 error
+2168 2:1-2:6 error
+2034 2:7-2:8 warning
+1017 3:3-3:3 error
+=== comment_00|case.sh|all
+#!/bin/bash␍
+for i in a b #c␍
+do a; done␍
+---
+1017 1:12-1:12 error
+2034 2:1-2:4 warning
+1017 2:16-2:16 error
+1017 3:11-3:11 error
+=== comment_01|case.sh|all
+#!/bin/bash␍
+for i in a b; #c␍
+do a; done␍
+---
+1017 1:12-1:12 error
+2034 2:1-2:4 warning
+1017 2:17-2:17 error
+1017 3:11-3:11 error
+=== comment_02|case.sh|all
+#!/bin/bash␍
+for i #c␍
+do a; done␍
+---
+1017 1:12-1:12 error
+2034 2:1-2:4 warning
+1017 2:9-2:9 error
+1017 3:11-3:11 error
+=== comment_03|case.sh|all
+#!/bin/bash␍
+select i in a #c␍
+do a; done␍
+---
+1017 1:12-1:12 error
+2034 2:1-2:7 warning
+1017 2:17-2:17 error
+1017 3:11-3:11 error
+=== comment_04|case.sh|all
+#!/bin/bash␍
+case a in #c␍
+ a) b;; #d␍
+esac #e␍
+---
+1017 1:12-1:12 error
+2194 2:6-2:7 warning
+1017 2:13-2:13 error
+1017 3:11-3:11 error
+1017 4:8-4:8 error
+=== comment_05|case.sh|all
+#!/bin/bash␍
+case a #c␍
+in a) b;; esac␍
+---
+1017 1:12-1:12 error
+2194 2:6-2:7 warning
+1017 2:10-2:10 error
+1017 3:15-3:15 error
+=== comment_06|case.sh|all
+#!/bin/bash␍
+if a #c␍
+then #d␍
+ b #e␍
+else #f␍
+ c␍
+fi #g␍
+---
+1017 1:12-1:12 error
+1017 2:8-2:8 error
+1017 3:8-3:8 error
+1017 4:6-4:6 error
+1017 5:8-5:8 error
+1017 6:3-6:3 error
+1017 7:6-7:6 error
+=== comment_07|case.sh|all
+#!/bin/bash␍
+while a; #c␍
+do #d␍
+ b; done #c␍
+---
+1017 1:12-1:12 error
+1017 2:12-2:12 error
+1017 3:6-3:6 error
+1017 4:12-4:12 error
+=== comment_08|case.sh|all
+#!/bin/bash␍
+until a #c␍
+do b; done␍
+---
+1017 1:12-1:12 error
+1017 2:11-2:11 error
+1017 3:11-3:11 error
+=== comment_09|case.sh|all
+#!/bin/bash␍
+f() #c␍
+{ #d␍
+ a #e␍
+} #f␍
+---
+1017 1:12-1:12 error
+1017 2:7-2:7 error
+1017 3:5-3:5 error
+1017 4:6-4:6 error
+1017 5:5-5:5 error
+=== comment_10|case.sh|all
+#!/bin/bash␍
+( #c␍
+a #d␍
+) #e␍
+---
+1017 1:12-1:12 error
+1017 2:5-2:5 error
+1017 3:5-3:5 error
+1017 4:5-4:5 error
+=== comment_11|case.sh|all
+#!/bin/bash␍
+a && #c␍
+b␍
+---
+1017 1:12-1:12 error
+1017 2:8-2:8 error
+1017 3:2-3:2 error
+=== comment_12|case.sh|all
+#!/bin/bash␍
+a | #c␍
+b␍
+---
+1017 1:12-1:12 error
+1017 2:7-2:7 error
+1017 3:2-3:2 error
+=== comment_13|case.sh|all
+#!/bin/bash␍
+a || #c␍
+␍
+#d␍
+b␍
+---
+1017 1:12-1:12 error
+1017 2:8-2:8 error
+1017 3:1-3:1 error
+1017 4:3-4:3 error
+1017 5:2-5:2 error
+=== comment_14|case.sh|all
+#!/bin/bash␍
+x=(a #c␍
+ b #d␍
+) #e␍
+---
+1017 1:12-1:12 error
+2034 2:1-2:2 warning
+1017 2:8-2:8 error
+1017 3:6-3:6 error
+1017 4:5-4:5 error
+=== comment_15|case.sh|all
+#!/bin/bash␍
+[[ a && #c␍
+b ]]␍
+---
+1017 1:12-1:12 error
+2078 2:4-2:5 error
+1017 2:11-2:11 error
+2078 3:1-3:2 error
+1017 3:5-3:5 error
+=== comment_16|case.sh|all
+#!/bin/bash␍
+[[ $a = b ]] #c␍
+---
+1017 1:12-1:12 error
+2154 2:4-2:6 warning
+1017 2:16-2:16 error
+=== comment_17|case.sh|all
+#!/bin/bash␍
+case a in␍
+ a) #c␍
+ b #d␍
+ ;; #e␍
+ b) ;;␍
+esac␍
+---
+1017 1:12-1:12 error
+2194 2:6-2:7 warning
+1017 2:10-2:10 error
+1017 3:7-3:7 error
+1017 4:6-4:6 error
+1017 5:7-5:7 error
+1017 6:7-6:7 error
+1017 7:5-7:5 error
+=== comment_18|case.sh|all
+#!/bin/bash␍
+! a #c␍
+b␍
+---
+1017 1:12-1:12 error
+1017 2:7-2:7 error
+1017 3:2-3:2 error
+=== comment_19|case.sh|all
+#!/bin/bash␍
+for ((i=0;i<1;i++)) #c␍
+do a; done␍
+---
+1017 1:12-1:12 error
+1017 2:23-2:23 error
+1017 3:11-3:11 error
+=== comment_20|case.sh|all
+#!/bin/bash␍
+for i in a b\#c␍
+do a; done␍
+---
+1017 1:12-1:12 error
+2034 2:1-2:4 warning
+1017 2:16-2:16 error
+1017 3:11-3:11 error
+=== comment_21|case.sh|all
+#!/bin/bash␍
+{ a; } #c␍
+␍
+---
+1017 1:12-1:12 error
+1017 2:10-2:10 error
+1017 3:1-3:1 error
+=== comment_22|case.sh|all
+#!/bin/bash␍
+x=$(a #c␍
+b)␍
+---
+1017 1:12-1:12 error
+2034 2:1-2:2 warning
+1017 2:9-2:9 error
+1017 3:3-3:3 error
+=== comment_23|case.sh|all
+#!/bin/bash␍
+x=`a #c␍
+b`␍
+---
+1017 1:12-1:12 error
+2034 2:1-2:2 warning
+2006 2:3-3:3 style
+1017 2:8-2:8 error
+1017 3:3-3:3 error
+=== comment_24|case.sh|all
+#!/bin/bash␍
+function f #c␍
+{ a; }␍
+---
+1017 1:12-1:12 error
+1017 2:14-2:14 error
+1017 3:7-3:7 error
+=== comment_25|case.sh|all
+#!/bin/bash␍
+a #c␍
+#d␍
+␍
+ #e␍
+b␍
+---
+1017 1:12-1:12 error
+1017 2:5-2:5 error
+1017 3:3-3:3 error
+1017 4:1-4:1 error
+1017 5:4-5:4 error
+1017 6:2-6:2 error
+=== comment_26|case.sh|all
+#!/bin/bash␍
+for i in a b # shellcheck disable=SC2043␍
+do a; done␍
+---
+1017 1:12-1:12 error
+1073 2:1-2:1 error
+1126 2:14-2:14 error
+1072 2:41-2:41 error
+=== comment_27|case.sh|all
+#!/bin/bash␍
+cat <<E #c␍
+E␍
+E␍
+␍
+---
+1017 1:12-1:12 error
+1009 2:1-2:1 info
+1073 2:5-2:5 error
+1041 2:7-2:8 error
+1042 2:7-2:8 error
+1017 2:11-2:11 error
+1072 6:1-6:1 error
+=== comment_28|case.sh|all
+#!/bin/bash␍
+time a #c␍
+---
+1017 1:12-1:12 error
+1017 2:10-2:10 error
+=== comment_29|case.sh|all
+#!/bin/bash␍
+coproc a #c␍
+b␍
+---
+1017 1:12-1:12 error
+1017 2:12-2:12 error
+1017 3:2-3:2 error
+=== span_v00|case.sh|all
+#!/bin/bash␍
+exec a <<E␍
+a␍
+E␍
+b␍
+---
+1017 1:12-1:12 error
+2093 2:1-2:12 warning
+1017 2:11-2:11 error
+1017 5:2-5:2 error
+=== span_v01|case.sh|all
+#!/bin/bash␍
+exec a <<<x␍
+b␍
+---
+1017 1:12-1:12 error
+2093 2:1-2:12 warning
+1017 2:12-2:12 error
+1017 3:2-3:2 error
+=== span_v02|case.sh|all
+#!/bin/bash␍
+exec a >x <<-E␍
+a␍
+E␍
+b␍
+---
+1017 1:12-1:12 error
+2093 2:1-2:16 warning
+1017 2:15-2:15 error
+1017 5:2-5:2 error
+=== span_v03|case.sh|all
+#!/bin/bash␍
+exec a <<E >y␍
+a␍
+E␍
+b␍
+---
+1017 1:12-1:12 error
+1009 2:1-2:1 info
+1073 2:8-2:8 error
+1041 2:10-2:11 error
+1042 2:10-2:11 error
+1017 2:14-2:14 error
+1072 6:1-6:1 error
+=== span_v04|case.sh|all
+#!/bin/bash␍
+exec a << 'E'␍
+a␍
+E␍
+b␍
+---
+1017 1:12-1:12 error
+1009 2:1-2:1 info
+1073 2:8-2:8 error
+1044 2:11-2:15 error
+1017 2:14-2:14 error
+1072 6:1-6:1 error
+=== span_v05|case.sh|all
+#!/bin/bash␍
+exec a <x␍
+b␍
+---
+1017 1:12-1:12 error
+2093 2:1-2:10 warning
+1017 2:10-2:10 error
+1017 3:2-3:2 error
+=== span_v06|case.sh|all
+#!/bin/bash␍
+exec a >&2␍
+b␍
+---
+1017 1:12-1:12 error
+2093 2:1-2:11 warning
+1017 2:11-2:11 error
+1017 3:2-3:2 error
+=== span_v07|case.sh|all
+#!/bin/bash␍
+exec a >&-␍
+b␍
+---
+1017 1:12-1:12 error
+2093 2:1-2:11 warning
+1017 2:11-2:11 error
+1017 3:2-3:2 error
+=== span_v08|case.sh|all
+#!/bin/bash␍
+exec a \␍
+b␍
+---
+1017 1:12-1:12 error
+2093 2:1-2:10 warning
+1017 3:2-3:2 error
+=== span_v09|case.sh|all
+#!/bin/bash␍
+cd /a <<E␍
+E␍
+b␍
+---
+1017 1:12-1:12 error
+2164 2:1-2:11 warning
+2217 2:1-2:11 warning
+1017 2:10-2:10 error
+1017 4:2-4:2 error
+=== span_v10|case.sh|all
+#!/bin/bash␍
+cd a >b \␍
+b␍
+---
+1017 1:12-1:12 error
+2164 2:1-2:11 warning
+1017 3:2-3:2 error
+=== span_v11|case.sh|all
+#!/bin/bash␍
+cd a || b␍
+if x; then cd b; fi␍
+---
+1017 1:12-1:12 error
+1017 2:10-2:10 error
+2164 3:12-3:16 warning
+1017 3:20-3:20 error
+=== span_v12|case.sh|all
+#!/bin/bash␍
+x=$(cd a␍
+)␍
+---
+1017 1:12-1:12 error
+2034 2:1-2:2 warning
+2164 2:5-2:9 warning
+1017 2:9-2:9 error
+1017 3:2-3:2 error
+=== span_v13|case.sh|all
+#!/bin/bash␍
+exec a &␍
+b␍
+---
+1017 1:12-1:12 error
+1017 2:9-2:9 error
+1017 3:2-3:2 error
+=== span_v14|case.sh|all
+#!/bin/bash␍
+if exec a␍
+then b␍
+fi␍
+---
+1017 1:12-1:12 error
+1017 2:10-2:10 error
+1017 3:7-3:7 error
+1017 4:3-4:3 error
+=== span_v15|case.sh|all
+#!/bin/bash␍
+echo `exec a␍
+b`␍
+---
+1017 1:12-1:12 error
+2046 2:6-3:3 warning
+2006 2:6-3:3 style
+1017 2:13-2:13 error
+1017 3:3-3:3 error
+=== span_v16|case.sh|all
+#!/bin/bash␍
+? >␍
+b␍
+---
+1017 1:12-1:12 error
+1009 2:1-2:1 info
+1073 2:3-2:3 error
+1072 2:4-2:4 error
+=== span_v17|case.sh|all
+#!/bin/bash␍
+a >  ␍
+b␍
+---
+1017 1:12-1:12 error
+1009 2:1-2:1 info
+1073 2:3-2:3 error
+1072 2:6-2:6 error
+=== span_v18|case.sh|all
+#!/bin/bash␍
+a 2>␍
+b␍
+---
+1017 1:12-1:12 error
+1009 2:1-2:1 info
+1073 2:4-2:4 error
+1072 2:5-2:5 error
+=== span_v19|case.sh|all
+#!/bin/bash␍
+a <<␍
+b␍
+---
+1017 1:12-1:12 error
+1009 2:1-2:1 info
+1073 2:3-2:3 error
+1072 2:5-2:5 error
+=== span_v20|case.sh|all
+#!/bin/bash␍
+a <<<␍
+b␍
+---
+1017 1:12-1:12 error
+1009 2:1-2:1 info
+1073 2:3-2:3 error
+1072 2:6-2:6 error
+=== span_d1|case.sh|all
+# shellcheck shell=sh␍
+␍
+# x␍
+---
+1103 1:20-1:20 error
+1017 1:22-1:22 error
+1017 2:1-2:1 error
+1017 3:4-3:4 error
+=== span_d2|case.sh|all
+# shellcheck shell=sh␍
+echo␍
+---
+1103 1:20-1:20 error
+1017 1:22-1:22 error
+1017 2:5-2:5 error
+=== span_d3|case.sh|all
+# shellcheck shell=sh foo=a␍
+echo␍
+---
+1107 1:23-1:23 warning
+1017 1:28-1:28 error
+1017 2:5-2:5 error
+=== span_e1|case.sh|all
+# shellcheck disable=SC2086␍
+echo␍
+---
+2148 1:1-1:1 error
+1017 1:28-1:28 error
+1017 2:5-2:5 error
+=== span_e2|case.sh|all
+# shellcheck shell=bash␍
+echo␍
+---
+1103 1:20-1:20 error
+1017 1:24-1:24 error
+1017 2:5-2:5 error
+=== span_e3|case.sh|all
+#!/bin/sh␍
+# shellcheck shell=bash␍
+echo␍
+---
+1017 1:10-1:10 error
+1103 2:20-2:20 error
+1017 3:5-3:5 error
+=== span_e4|case.sh|all
+# a␍
+# shellcheck shell=bash␍
+echo␍
+---
+1017 1:4-1:4 error
+1103 2:20-2:20 error
+1017 2:24-2:24 error
+1017 3:5-3:5 error
+=== span_e5|case.sh|all
+␍
+# shellcheck shell=bash␍
+echo␍
+---
+1017 1:1-1:1 error
+1103 2:20-2:20 error
+1017 2:24-2:24 error
+1017 3:5-3:5 error
+=== span_f1|case.sh|all
+# shellcheck source=/dev/null␍
+. a␍
+---
+2148 1:1-1:1 error
+1017 1:30-1:30 error
+1091 2:3-2:4 info
+1017 2:4-2:4 error
+=== span_f2|case.sh|all
+# shellcheck disable=SC2086␍
+# shellcheck shell=sh␍
+. a␍
+---
+1017 1:28-1:28 error
+1103 2:20-2:20 error
+1017 2:22-2:22 error
+1091 3:3-3:4 info
+1017 3:4-3:4 error
+=== span_f3|case.sh|all
+# shellcheck shell=sh␍
+# shellcheck shell=bash␍
+. a␍
+---
+1103 1:20-1:20 error
+1017 1:22-1:22 error
+1103 2:20-2:20 error
+1017 2:24-2:24 error
+1091 3:3-3:4 info
+1017 3:4-3:4 error
+=== span_f4|case.sh|all
+# shellcheck shell="sh"␍
+. a␍
+---
+1017 1:24-1:24 error
+1091 2:3-2:4 info
+1017 2:4-2:4 error
+=== span_f5|case.sh|all
+echo␍
+# shellcheck source=b␍
+. a␍
+---
+2148 1:1-1:1 error
+1017 1:5-1:5 error
+1091 3:3-3:4 info
+1017 3:4-3:4 error
+=== span_h00|case.sh|all
+#!/bin/zsh
+# shellcheck disable=SC9 foo
+# shellcheck disable
+echo $x
+---
+1073 2:1-2:1 error
+1072 2:29-2:29 error
+=== span_h01|case.sh|all
+#!/bin/zsh
+
+
+  # shellcheck blah=1
+echo
+---
+1071 1:1-1:1 error
+1107 4:16-4:16 warning
+=== span_h03|case.sh|all
+#!/bin/zsh
+echo a
+# shellcheck blah=1
+---
+1071 1:1-1:1 error
+=== span_h04|case.sh|all
+#!/bin/zsh
+# shellcheck disable=SC1017,SC1071
+---
+
+=== span_h05|case.sh|all
+#!/bin/zsh
+# shellcheck disable=SC1071
+---
+
+=== span_h06|case.sh|all
+#!/bin/zsh
+true
+# shellcheck disable=SC1071
+---
+1071 1:1-1:1 error
+=== span_h07|case.sh|all
+#!/bin/zsh
+␍
+␍
+# a␍
+  ␍
+echo a␍
+---
+1071 1:1-1:1 error
+1017 2:1-2:1 error
+1017 3:1-3:1 error
+1017 4:4-4:4 error
+1017 5:3-5:3 error
+=== span_h08|case.sh|all
+#!/bin/zsh
+# a \␍
+# b␍
+echo \␍
+---
+1071 1:1-1:1 error
+1017 2:6-2:6 error
+1017 3:4-3:4 error
+=== span_h10|case.sh|all
+
+#!/bin/zsh
+# a␍
+---
+1071 1:1-1:1 error
+1128 2:1-2:1 error
+1017 3:4-3:4 error
+=== span_h11|case.sh|all
+# x␍
+#!/bin/zsh␍
+---
+1071 1:1-1:1 error
+1017 1:4-1:4 error
+1128 2:1-2:1 error
+1017 2:11-2:11 error
+=== span_g00c|case.sh|all
+#!/bin/bash␍
+rc=$?␍
+if [ $rc = 0 ]; then␍
+ rc=$O␍
+else␍
+ rc=3␍
+fi␍
+echo $rc␍
+---
+1017 1:12-1:12 error
+1017 2:6-2:6 error
+1017 3:21-3:21 error
+1017 4:7-4:7 error
+1017 5:5-5:5 error
+1017 6:6-6:6 error
+1017 7:3-7:3 error
+2086 8:6-8:9 info
+1017 8:9-8:9 error
+=== span_g01c|case.sh|all
+#!/bin/bash␍
+rc=$?␍
+echo $rc␍
+---
+1017 1:12-1:12 error
+1017 2:6-2:6 error
+1017 3:9-3:9 error
+=== span_g02c|case.sh|all
+#!/bin/bash␍
+rc=3␍
+echo $rc␍
+---
+1017 1:12-1:12 error
+1017 2:5-2:5 error
+1017 3:9-3:9 error
+=== span_g03c|case.sh|all
+#!/bin/bash␍
+f() {␍
+ rc=$?␍
+ echo $rc␍
+ return $rc␍
+}␍
+---
+1017 1:12-1:12 error
+1017 2:6-2:6 error
+1017 3:7-3:7 error
+1017 4:10-4:10 error
+1017 5:12-5:12 error
+1017 6:2-6:2 error
+=== span_g04c|case.sh|all
+#!/bin/bash␍
+f() {␍
+ local rc␍
+ rc=$?␍
+ echo $rc␍
+}␍
+---
+1017 1:12-1:12 error
+1017 2:6-2:6 error
+1017 3:10-3:10 error
+1017 4:7-4:7 error
+1017 5:10-5:10 error
+1017 6:2-6:2 error
+=== span_g05c|case.sh|all
+#!/bin/bash␍
+rc=0 ␍
+echo $rc␍
+---
+1017 1:12-1:12 error
+1017 2:6-2:6 error
+1017 3:9-3:9 error
+=== span_g06c|case.sh|all
+#!/bin/bash␍
+rc=$(a)␍
+rc=$?␍
+echo $rc␍
+---
+1017 1:12-1:12 error
+1017 2:8-2:8 error
+1017 3:6-3:6 error
+1017 4:9-4:9 error
+=== span_g07c|case.sh|all
+#!/bin/bash␍
+rc=$((1))␍
+echo $rc␍
+---
+1017 1:12-1:12 error
+1017 2:10-2:10 error
+1017 3:9-3:9 error
+=== span_g08c|case.sh|all
+#!/bin/bash␍
+rc=$#␍
+echo $rc␍
+---
+1017 1:12-1:12 error
+1017 2:6-2:6 error
+1017 3:9-3:9 error
+=== span_g09c|case.sh|all
+#!/bin/bash␍
+rc="1"␍
+echo $rc␍
+---
+1017 1:12-1:12 error
+1017 2:7-2:7 error
+1017 3:9-3:9 error
+=== span_g10c|case.sh|all
+#!/bin/bash␍
+a=3␍
+rc=$a␍
+echo $rc␍
+---
+1017 1:12-1:12 error
+1017 2:4-2:4 error
+1017 3:6-3:6 error
+1017 4:9-4:9 error
+=== span_g11c|case.sh|all
+#!/bin/bash␍
+a >$1 $(b $1)␍
+cat < $1␍
+---
+1017 1:12-1:12 error
+2086 2:4-2:6 info
+2094 2:4-2:6 info
+2046 2:7-2:14 warning
+2086 2:11-2:13 info
+2094 2:11-2:13 info
+1017 2:14-2:14 error
+2086 3:7-3:9 info
+1017 3:9-3:9 error
+=== span_g12c|case.sh|all
+#!/bin/bash␍
+while read a; do echo $1; b $1 >> $c; done < $1␍
+---
+1017 1:12-1:12 error
+2162 2:7-2:11 info
+2034 2:12-2:13 warning
+2086 2:23-2:25 info
+2086 2:29-2:31 info
+2094 2:29-2:31 info
+2154 2:35-2:37 warning
+2086 2:35-2:37 info
+2086 2:46-2:48 info
+2094 2:46-2:48 info
+1017 2:48-2:48 error
+=== span_g13c|case.sh|all
+#!/bin/bash␍
+local rc=3␍
+echo $rc␍
+---
+1017 1:12-1:12 error
+2168 2:1-2:6 error
+1017 2:11-2:11 error
+1017 3:9-3:9 error
+=== span_g14c|case.sh|all
+#!/bin/bash␍
+readonly rc=3␍
+echo $rc␍
+---
+1017 1:12-1:12 error
+1017 2:14-2:14 error
+1017 3:9-3:9 error
+=== span_g15c|case.sh|all
+#!/bin/bash␍
+x=␍
+echo $x␍
+---
+1017 1:12-1:12 error
+1017 2:3-2:3 error
+2086 3:6-3:8 info
+1017 3:8-3:8 error
+=== span_g16c|case.sh|all
+#!/bin/bash␍
+x=a\␍
+echo $x␍
+---
+1017 1:12-1:12 error
+1017 3:8-3:8 error
+=== span_z|case.sh|all
+#!/bin/bash
+cat <<'E F'
+xE F
+E  F
+---
+1009 2:1-2:1 info
+1073 2:5-2:5 error
+1041 2:7-2:12 error
+1042 2:7-2:12 error
+1072 5:1-5:1 error

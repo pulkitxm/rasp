@@ -40,12 +40,12 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             word,
             format!("Another program cannot run the shell function or alias `{name}`."),
         );
-        let (line, _) = tree.position(tree.span(word).0);
+        let (row, _) = tree.position(tree.span(word).0);
         lint.span(
             2032,
             Severity::Info,
             definition_span(tree, *place),
-            format!("Line {line} gives `{name}` to `{program}`, which cannot run it."),
+            format!("Line {row} gives `{name}` to `{program}`, which cannot run it."),
         );
     }
 }
