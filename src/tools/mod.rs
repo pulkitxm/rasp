@@ -734,6 +734,38 @@ fn digests(files: &[PathBuf]) -> HashMap<PathBuf, u128> {
         .collect()
 }
 
+fn write_fixes(
+    root: &Path,
+    found: &mut [Found],
+    before: &HashMap<PathBuf, u128>,
+    outcome: &mut Outcome,
+) -> Result<()> {
+    let mut edits: BTreeMap<String, Vec<Fix>> = BTreeMap::new();
+    for item in found {
+        edits
+            .entry(item.path.clone())
+            .or_default()
+            .append(&mut item.fixes);
+    }
+    for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
+        let absolute = root.join(&path);
+        let text = std::fs::read_to_string(&absolute)?;
+        let now = XxHash3_128::oneshot(text.as_bytes());
+        if before.get(&absolute).is_some_and(|digest| *digest != now) {
+            continue;
+        }
+        let count = fixes.len();
+        if let Some(updated) = engine::apply_fixes(&text, fixes)
+            && updated != text
+        {
+            crate::write::replace(&absolute, updated)?;
+            outcome.files_fixed += 1;
+            outcome.fixes_applied += count;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn lint(
     root: &Path,
     config: &Config,
@@ -788,29 +820,7 @@ pub(crate) fn lint(
     let before = if fix { digests(files) } else { HashMap::new() };
     let mut found = collect(root, config, files, options, jobs, &mut failures);
     if fix {
-        let mut edits: BTreeMap<String, Vec<Fix>> = BTreeMap::new();
-        for item in &mut found {
-            edits
-                .entry(item.path.clone())
-                .or_default()
-                .append(&mut item.fixes);
-        }
-        for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
-            let absolute = root.join(&path);
-            let text = std::fs::read_to_string(&absolute)?;
-            let now = XxHash3_128::oneshot(text.as_bytes());
-            if before.get(&absolute).is_some_and(|digest| *digest != now) {
-                continue;
-            }
-            let count = fixes.len();
-            if let Some(updated) = engine::apply_fixes(&text, fixes)
-                && updated != text
-            {
-                crate::write::replace(&absolute, updated)?;
-                outcome.files_fixed += 1;
-                outcome.fixes_applied += count;
-            }
-        }
+        write_fixes(root, &mut found, &before, &mut outcome)?;
         if outcome.files_fixed > 0 {
             failures.clear();
             found = collect(root, config, files, options, jobs, &mut failures);
