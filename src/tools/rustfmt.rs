@@ -165,7 +165,7 @@ impl Project {
                 names.first().copied().unwrap_or_default(),
             );
             if let Some(known) = self.nearest.borrow().get(&key) {
-                found = known.clone();
+                found.clone_from(known);
                 break;
             }
             passed.push(key);

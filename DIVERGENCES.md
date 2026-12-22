@@ -1244,6 +1244,26 @@ macro_rules! name {
 
 `crates/rasp-rustfmt/PARITY.md` lists every kind of damage that was found.
 
+## Rust: a module that may define macros keeps its place
+
+rustfmt 1.11.0 sorts neighbouring `mod` and `extern crate` lines, but not those with `#[macro_use]`, because the modules below one can use its macros. It does not look into `cfg_attr`, so it turns this:
+
+```rust
+#[cfg_attr(test, macro_use)]
+mod macros;
+mod a;
+```
+
+into this, where `a` no longer sees the macros:
+
+```rust
+mod a;
+#[cfg_attr(test, macro_use)]
+mod macros;
+```
+
+rasp keeps the order.
+
 ## Rust: one run is enough
 
 For a few files, a second run of rustfmt changes its own output. rasp formats such a file until nothing changes, so it prints what rustfmt prints after its last run.
