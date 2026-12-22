@@ -250,6 +250,10 @@ fn mcp_server_speaks_json_rpc_over_stdio() {
         names,
         [
             "check",
+            "lint",
+            "format",
+            "spell",
+            "deadcode",
             "fix",
             "explain",
             "rules",
@@ -320,14 +324,8 @@ fn mcp_server_speaks_json_rpc_over_stdio() {
     );
     let rules =
         ask(json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"rules"}}));
-    assert!(
-        rules["result"]["structuredContent"]["rules"]
-            .as_array()
-            .unwrap()
-            .len()
-            > 10,
-        "{rules}"
-    );
+    let listed = &rules["result"]["structuredContent"]["rules"];
+    assert!(listed.as_array().unwrap().len() > 10, "{rules}");
     drop(ask);
     drop(stdin);
     assert!(child.wait().unwrap().success(), "clean exit");
@@ -981,4 +979,184 @@ fn mcp_works_in_a_folder_without_git_or_rasp_toml() {
         ],
     );
     assert_eq!(replies[0]["result"]["structuredContent"]["errors"], 1);
+}
+
+fn call_tool(dir: &Path, name: &str, arguments: &Value) -> Value {
+    let mut replies = talk(
+        dir,
+        &[
+            json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": arguments } }),
+        ],
+    );
+    replies.remove(0)["result"].take()
+}
+
+fn untidy_repo() -> tempfile::TempDir {
+    let dir = git_repo();
+    write_files(
+        dir.path(),
+        &[
+            (
+                "package.json",
+                "{ \"name\": \"demo\", \"main\": \"main.js\" }\n",
+            ),
+            (
+                "main.js",
+                "import { used } from \"./lib.js\";\nconsole.log(used);\n",
+            ),
+            (
+                "lib.js",
+                "export const used = 1;\nexport const   spare = 2;\n",
+            ),
+            ("app.py", "import os\nx  =  1\nprint(x)\n"),
+            ("broken.ts", "const x = {\n"),
+            ("notes.md", "We recieve mail.\n"),
+        ],
+    );
+    dir
+}
+
+fn write_files(root: &Path, files: &[(&str, &str)]) {
+    for (file, content) in files {
+        std::fs::write(root.join(file), content).unwrap();
+    }
+}
+
+#[test]
+fn mcp_lint_reports_and_fixes() {
+    let dir = untidy_repo();
+    let found = call_tool(dir.path(), "lint", &json!({ "paths": ["app.py"] }));
+    let report = &found["structuredContent"];
+    assert_eq!(report["files_checked"], 1, "{found}");
+    assert_eq!(report["fixed"], 0, "{found}");
+    let unused = report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|finding| finding["rule"] == "ruff/F401")
+        .unwrap();
+    assert_eq!(
+        (&unused["path"], &unused["line"]),
+        (&json!("app.py"), &json!(1))
+    );
+    let fixed = call_tool(
+        dir.path(),
+        "lint",
+        &json!({ "paths": ["app.py"], "fix": true }),
+    );
+    assert_eq!(fixed["structuredContent"]["errors"], 0, "{fixed}");
+    let text = std::fs::read_to_string(dir.path().join("app.py")).unwrap();
+    assert!(!text.contains("import os"), "{text}");
+}
+
+#[test]
+fn mcp_format_previews_then_writes() {
+    let dir = untidy_repo();
+    let read = |file: &str| std::fs::read_to_string(dir.path().join(file)).unwrap();
+    let before = (read("app.py"), read("lib.js"));
+    let paths = json!(["app.py", "lib.js", "broken.ts", "main.js"]);
+    let preview = call_tool(
+        dir.path(),
+        "format",
+        &json!({ "paths": paths, "dry_run": true }),
+    );
+    let report = &preview["structuredContent"];
+    let mut files: Vec<&str> = report["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|file| file.as_str().unwrap())
+        .collect();
+    files.sort_unstable();
+    assert_eq!(files, ["app.py", "lib.js"], "{preview}");
+    assert_eq!(report["failed"][0]["path"], "broken.ts", "{preview}");
+    let diff = report["diff"].as_str().unwrap();
+    assert!(diff.contains("+x = 1\n"), "{diff}");
+    assert!(diff.contains("+export const spare = 2;\n"), "{diff}");
+    assert_eq!((read("app.py"), read("lib.js")), before, "dry run wrote");
+    let written = call_tool(dir.path(), "format", &json!({ "paths": paths }));
+    assert_eq!(written["structuredContent"]["dry_run"], false, "{written}");
+    assert!(
+        written["structuredContent"].get("diff").is_none(),
+        "{written}"
+    );
+    assert!(read("app.py").contains("x = 1\n"));
+    assert!(read("lib.js").contains("export const spare = 2;\n"));
+    let again = call_tool(dir.path(), "format", &json!({ "paths": paths }));
+    assert_eq!(again["structuredContent"]["files"], json!([]), "{again}");
+}
+
+#[test]
+fn mcp_spell_and_deadcode_name_what_to_change() {
+    let dir = untidy_repo();
+    let spelling = call_tool(dir.path(), "spell", &json!({ "paths": ["notes.md"] }));
+    let finding = &spelling["structuredContent"]["diagnostics"][0];
+    assert_eq!(finding["path"], "notes.md", "{spelling}");
+    assert!(finding["message"].as_str().unwrap().contains("receive"));
+    drop(call_tool(
+        dir.path(),
+        "spell",
+        &json!({ "paths": ["notes.md"], "fix": true }),
+    ));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("notes.md")).unwrap(),
+        "We receive mail.\n"
+    );
+    let dead = call_tool(dir.path(), "deadcode", &json!({}));
+    let unused = dead["structuredContent"]["unused"].as_array().unwrap();
+    assert!(
+        unused
+            .contains(&json!({ "path": "lib.js", "line": 2, "kind": "exports", "name": "spare" })),
+        "{dead}"
+    );
+}
+
+#[test]
+fn mcp_answers_stay_small() {
+    let dir = git_repo();
+    for number in 0..300 {
+        write_files(
+            dir.path(),
+            &[
+                (format!("file{number}.json").as_str(), "{\n"),
+                (
+                    format!("file{number}.py").as_str(),
+                    "import os\nx  =  1  \n",
+                ),
+            ],
+        );
+    }
+    for (name, arguments) in [
+        ("check", json!({})),
+        ("lint", json!({})),
+        ("format", json!({ "dry_run": true })),
+        ("fix", json!({ "dry_run": true })),
+        ("deadcode", json!({})),
+    ] {
+        let reply = call_tool(dir.path(), name, &arguments);
+        let report = &reply["structuredContent"];
+        assert!(report["omitted"].as_u64().unwrap() > 0, "{name}: {report}");
+        assert!(
+            report.to_string().len() < 50_000,
+            "{name}: {}",
+            report.to_string().len()
+        );
+    }
+}
+
+#[test]
+fn mcp_never_touches_files_outside_the_project() {
+    let outside = tempfile::tempdir().unwrap();
+    let file = outside.path().join("a.py");
+    std::fs::write(&file, "x  =  1  \n").unwrap();
+    let dir = git_repo();
+    for name in ["check", "fix", "lint", "format", "spell", "deadcode"] {
+        let reply = call_tool(dir.path(), name, &json!({ "paths": [file] }));
+        assert_eq!(reply["isError"], true, "{name}: {reply}");
+        assert!(
+            reply.to_string().contains("outside the project"),
+            "{name}: {reply}"
+        );
+    }
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "x  =  1  \n");
 }

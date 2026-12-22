@@ -5,30 +5,34 @@ use std::sync::{PoisonError, RwLock};
 use anyhow::anyhow;
 use serde_json::{Value, json};
 
-use super::{changed_files, check, context};
+use super::{changed_files, check, commands, context};
 use crate::config;
 use crate::diagnostic::Severity;
 use crate::engine::{self, Plan};
 use crate::i18n;
 use crate::rules::{self, CATALOG, Meta};
 
-pub(super) const INSTRUCTIONS: &str = "Call `context` first for a repo summary, `check` after editing files, `fix` to apply safe autofixes and `explain` for any rule id.";
+pub(super) const INSTRUCTIONS: &str = "Call `context` first for a repo summary. After editing, call `format`, `check` and `lint` with the paths you changed, and `fix` for safe autofixes. `spell` and `deadcode` are for when you need them, `explain` is for any rule id.";
 pub(super) const METHODS: &str = "tools/list, tools/call, resources/list, resources/templates/list, resources/read, prompts/list, prompts/get";
 
-const CANCELLED: &str = "the call was cancelled";
+const MOST_ITEMS: usize = 50;
+const MESSAGE_BUDGET: usize = 300;
+const FIX_DIFF_BUDGET: usize = 20_000;
 
-static FILES: RwLock<()> = RwLock::new(());
+pub(super) const CANCELLED: &str = "the call was cancelled";
+
+pub(super) static FILES: RwLock<()> = RwLock::new(());
 
 pub(super) type Answer = Option<Result<Value, String>>;
 
 #[derive(Debug)]
-struct ToolError(String);
+pub(super) struct ToolError(pub(super) String);
 
-type ToolResult = Result<Value, ToolError>;
+pub(super) type ToolResult = Result<Value, ToolError>;
 
 pub(super) fn answer(method: &str, params: &Value, cancelled: &AtomicBool) -> Answer {
     Some(match method {
-        "tools/list" => Ok(json!({ "tools": tools() })),
+        "tools/list" => Ok(json!({ "tools": every_tool() })),
         "tools/call" => call(params, cancelled),
         "resources/list" => Ok(json!({ "resources": resources() })),
         "resources/templates/list" => Ok(json!({ "resourceTemplates": resource_templates() })),
@@ -39,7 +43,7 @@ pub(super) fn answer(method: &str, params: &Value, cancelled: &AtomicBool) -> An
     })
 }
 
-fn diagnostic_schema() -> Value {
+pub(super) fn diagnostic_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
@@ -72,7 +76,7 @@ fn rule_schema() -> Value {
     })
 }
 
-fn paths_schema() -> Value {
+pub(super) fn paths_schema() -> Value {
     json!({
         "type": "array",
         "items": { "type": "string" },
@@ -80,8 +84,16 @@ fn paths_schema() -> Value {
     })
 }
 
-fn read_only() -> Value {
+pub(super) fn read_only() -> Value {
     json!({ "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false })
+}
+
+fn every_tool() -> Vec<Value> {
+    let Value::Array(mut listed) = tools() else {
+        return Vec::new();
+    };
+    drop(listed.splice(1..1, commands::tools()));
+    listed
 }
 
 #[expect(clippy::too_many_lines, reason = "one JSON literal lists every tool")]
@@ -103,11 +115,12 @@ fn tools() -> Value {
                 "type": "object",
                 "properties": {
                     "diagnostics": { "type": "array", "items": diagnostic_schema() },
+                    "omitted": { "type": "integer", "description": "Findings left out of `diagnostics`; pass fewer paths to see them" },
                     "errors": { "type": "integer" },
                     "warnings": { "type": "integer" },
                     "files_checked": { "type": "integer" }
                 },
-                "required": ["diagnostics", "errors", "warnings", "files_checked"]
+                "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked"]
             },
             "annotations": read_only()
         },
@@ -134,9 +147,10 @@ fn tools() -> Value {
                             "properties": { "path": { "type": "string" }, "diff": { "type": "string" } },
                             "required": ["path", "diff"]
                         }
-                    }
+                    },
+                    "omitted": { "type": "integer", "description": "Files left out of `files`" }
                 },
-                "required": ["dry_run", "files"]
+                "required": ["dry_run", "files", "omitted"]
             },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
         },
@@ -274,6 +288,9 @@ fn call(params: &Value, cancelled: &AtomicBool) -> Result<Value, String> {
     let outcome = match name {
         "check" => tool_check(&args),
         "fix" => tool_fix(&args, cancelled),
+        "lint" | "spell" => commands::findings(name, &args, cancelled),
+        "format" => commands::format(&args, cancelled),
+        "deadcode" => commands::deadcode(&args, cancelled),
         "explain" => tool_explain(&args),
         "rules" => Ok(json!({ "rules": CATALOG.iter().map(rule_json).collect::<Vec<_>>() })),
         "context" => tool_context(),
@@ -282,7 +299,7 @@ fn call(params: &Value, cancelled: &AtomicBool) -> Result<Value, String> {
         "i18n_apply" => tool_i18n_apply(&args, cancelled),
         other => {
             return Err(format!(
-                "unknown tool `{other}`; available: check, fix, explain, rules, context, i18n_check, i18n_missing, i18n_apply"
+                "unknown tool `{other}`; available: check, lint, format, spell, deadcode, fix, explain, rules, context, i18n_check, i18n_missing, i18n_apply"
             ));
         }
     };
@@ -311,7 +328,7 @@ fn fail(error: &anyhow::Error) -> ToolError {
     ToolError(format!("{error:#}"))
 }
 
-fn project() -> Result<(PathBuf, config::Config), ToolError> {
+pub(super) fn project() -> Result<(PathBuf, config::Config), ToolError> {
     let cwd = std::env::current_dir().map_err(|e| fail(&anyhow!(e)))?;
     let loaded = config::load(&cwd, None).map_err(|e| {
         ToolError(format!(
@@ -322,7 +339,30 @@ fn project() -> Result<(PathBuf, config::Config), ToolError> {
     Ok((root, loaded.config))
 }
 
-fn bool_arg(args: &Value, key: &str) -> Result<bool, ToolError> {
+pub(super) fn shorten(text: &str, budget: usize) -> String {
+    let end = text.floor_char_boundary(budget);
+    let (kept, cut) = text.split_at(end);
+    if cut.is_empty() {
+        return text.to_owned();
+    }
+    format!("{kept}\n[{} more bytes left out]", cut.len())
+}
+
+pub(super) fn limited(mut found: Vec<Value>) -> (Vec<Value>, usize) {
+    found.sort_by_key(|item| item.get("severity").and_then(Value::as_str) == Some("warn"));
+    let omitted = found.len().saturating_sub(MOST_ITEMS);
+    found.truncate(MOST_ITEMS);
+    for item in &mut found {
+        for key in ["message", "source"] {
+            if let Some(Value::String(text)) = item.get_mut(key) {
+                *text = shorten(text, MESSAGE_BUDGET);
+            }
+        }
+    }
+    (found, omitted)
+}
+
+pub(super) fn bool_arg(args: &Value, key: &str) -> Result<bool, ToolError> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(false),
         Some(Value::Bool(value)) => Ok(*value),
@@ -332,7 +372,7 @@ fn bool_arg(args: &Value, key: &str) -> Result<bool, ToolError> {
     }
 }
 
-fn path_args(args: &Value, root: &Path) -> Result<Vec<PathBuf>, ToolError> {
+pub(super) fn path_args(args: &Value, root: &Path) -> Result<Vec<PathBuf>, ToolError> {
     let items = match args.get("paths") {
         None | Some(Value::Null) => return Ok(Vec::new()),
         Some(Value::Array(items)) => items,
@@ -349,12 +389,19 @@ fn path_args(args: &Value, root: &Path) -> Result<Vec<PathBuf>, ToolError> {
             let text = item
                 .as_str()
                 .ok_or_else(|| ToolError("every entry in `paths` must be a string".to_owned()))?;
-            root.join(text).canonicalize().map_err(|_| {
+            let path = root.join(text).canonicalize().map_err(|_| {
                 ToolError(format!(
                     "no such path `{text}` under {}; pass paths relative to the project root",
                     root.display()
                 ))
-            })
+            })?;
+            if !path.starts_with(root) {
+                return Err(ToolError(format!(
+                    "`{text}` is outside the project at {}",
+                    root.display()
+                )));
+            }
+            Ok(path)
         })
         .collect()
 }
@@ -373,8 +420,16 @@ fn tool_check(args: &Value) -> ToolResult {
         None
     };
     let outcome = check(&root, &config, paths, only, false).map_err(|e| fail(&e))?;
+    let found = outcome
+        .diagnostics
+        .iter()
+        .map(serde_json::to_value)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| fail(&anyhow!(e)))?;
+    let (diagnostics, omitted) = limited(found);
     Ok(json!({
-        "diagnostics": outcome.diagnostics,
+        "diagnostics": diagnostics,
+        "omitted": omitted,
         "errors": outcome.count(Severity::Error),
         "warnings": outcome.count(Severity::Warn),
         "files_checked": outcome.files_checked
@@ -389,6 +444,7 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
     let files = engine::collect_files(&root, &paths, &config).map_err(|e| fail(&e))?;
     let _writing = FILES.write().unwrap_or_else(PoisonError::into_inner);
     let mut changed = Vec::new();
+    let mut left = FIX_DIFF_BUDGET;
     for path in files {
         if cancelled.load(Ordering::Acquire) {
             return Err(ToolError(CANCELLED.to_owned()));
@@ -405,9 +461,12 @@ fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {
             .unified_diff()
             .header(&format!("a/{rel}"), &format!("b/{rel}"))
             .to_string();
+        let diff = shorten(&diff, left);
+        left = left.saturating_sub(diff.len());
         changed.push(json!({ "path": rel, "diff": diff }));
     }
-    Ok(json!({ "dry_run": dry_run, "files": changed }))
+    let (changed, omitted) = limited(changed);
+    Ok(json!({ "dry_run": dry_run, "files": changed, "omitted": omitted }))
 }
 
 fn tool_explain(args: &Value) -> ToolResult {
