@@ -384,6 +384,7 @@ fn blanks_that_are_part_of_a_value_are_kept() {
         ("a.groovy", "def x = /a~\nb/\n"),
         ("justfile.just", "x := 'a~\nb'\n"),
         ("a.r", "x <- R\"(a \"~\nb)\"\n"),
+        ("a.rb", "def a\n  / # b~\n    c/x\nend\n"),
         ("a.xsl", "<xsl:text>~\n</xsl:text>\n"),
         ("a.clj", "(def a \"b~\nc\")\n"),
         ("a.html", "<pre>\na~\n</pre>\n"),

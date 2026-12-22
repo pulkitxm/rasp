@@ -348,7 +348,8 @@ impl Scanner<'_> {
                 word,
                 "if" | "unless" | "and" | "or" | "not" | "when" | "split" | "return" | "while"
             );
-        let starts_line = before.is_empty()
+        let starts_line = !self.is(Dialect::Ruby)
+            && before.is_empty()
             && !above
                 .trim_end()
                 .ends_with(['=', '(', ',', '|', '[', '{', '~']);
