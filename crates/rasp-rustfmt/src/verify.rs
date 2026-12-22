@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 use crate::config::{Config, FloatLiteralTrailingZero, HexLiteralCase, StyleEdition};
-use crate::syntax::lexer::{FrontmatterAllowed, LiteralKind, TokenKind, strip_shebang, tokenize};
+use crate::syntax::lexer::{Cursor, FrontmatterAllowed, LiteralKind, TokenKind, strip_shebang};
 use crate::syntax::session::{Edition, current_edition};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -86,14 +86,10 @@ fn canonical_literals(text: &str, allowed: Allowed) -> Cow<'_, str> {
         return Cow::Borrowed(text);
     }
     let shebang = strip_shebang(text).unwrap_or(0);
-    let (first, mut rest) = text.split_at_checked(shebang).unwrap_or(("", text));
+    let (first, rest) = text.split_at_checked(shebang).unwrap_or(("", text));
     let mut out = first.to_owned();
-    for token in tokenize(rest, FrontmatterAllowed::Yes) {
-        let (literal, tail) = rest
-            .split_at_checked(token.len as usize)
-            .unwrap_or((rest, ""));
-        rest = tail;
-        match token.kind {
+    for (kind, literal) in tokens(rest) {
+        match kind {
             TokenKind::Literal {
                 kind:
                     LiteralKind::Str { .. } | LiteralKind::ByteStr { .. } | LiteralKind::CStr { .. },
@@ -275,7 +271,7 @@ fn flatten<'a>(nodes: &[Node<'a>], out: &mut Vec<&'a str>) {
 
 fn read(text: &str) -> Option<Source<'_>> {
     let shebang = strip_shebang(text).unwrap_or(0);
-    let (first, mut rest) = text.split_at_checked(shebang)?;
+    let (first, rest) = text.split_at_checked(shebang)?;
     let mut comments = Vec::new();
     let mut stack: Vec<(&str, Vec<Node<'_>>)> = vec![("", Vec::new())];
     if !first.is_empty() {
@@ -283,12 +279,9 @@ fn read(text: &str) -> Option<Source<'_>> {
         stack.last_mut()?.1.push(Leaf(command));
     }
     let mut after_colon = false;
-    for token in tokenize(rest, FrontmatterAllowed::Yes) {
-        let (text, tail) = rest.split_at_checked(token.len as usize)?;
-        rest = tail;
-        let is_colon = token.kind == TokenKind::Colon;
-        match token.kind {
-            TokenKind::Eof => break,
+    for (kind, text) in tokens(rest) {
+        let is_colon = kind == TokenKind::Colon;
+        match kind {
             TokenKind::Whitespace => {}
             TokenKind::LineComment { .. } | TokenKind::BlockComment { .. } => {
                 comments.push(text);
@@ -330,6 +323,29 @@ fn read(text: &str) -> Option<Source<'_>> {
     }
     let nodes = stack.pop()?.1;
     stack.is_empty().then_some(Source { nodes, comments })
+}
+
+fn tokens(text: &str) -> impl Iterator<Item = (TokenKind, &str)> {
+    let mut rest = text;
+    let mut lexer = Cursor::new(text, FrontmatterAllowed::Yes);
+    std::iter::from_fn(move || {
+        let token = lexer.advance_token();
+        if token.kind == TokenKind::Eof {
+            return None;
+        }
+        let is_guard = token.kind == TokenKind::GuardedStrPrefix;
+        let (kind, len) = if is_guard {
+            (TokenKind::Pound, 1)
+        } else {
+            (token.kind, token.len as usize)
+        };
+        let (text, tail) = rest.split_at_checked(len)?;
+        rest = tail;
+        if is_guard {
+            lexer = Cursor::new(rest, FrontmatterAllowed::No);
+        }
+        Some((kind, text))
+    })
 }
 
 fn string_lines(text: &str) -> impl Iterator<Item = &str> {

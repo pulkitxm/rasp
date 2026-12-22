@@ -105,3 +105,39 @@ fn a_syntax_error_names_its_place() {
     let message = refusal("fn main() {\n    let = 1;\n}\n");
     assert!(message.starts_with("2:9: "), "{message}");
 }
+
+#[test]
+fn a_hash_before_a_string_is_a_token_of_its_own() {
+    let config = Config::from_toml("", Some("2021"), Channel::Stable).unwrap();
+    for call in [
+        "m!(#\"a(\"#)",
+        "m!(###\"a\"###)",
+        "m!(k #\"\"#)",
+        "m!(#\"\")",
+    ] {
+        let text = format!("fn main() {{\n    {call};\n}}\n");
+        assert_eq!(format(&text, &config).unwrap(), text);
+    }
+}
+
+#[test]
+fn literals_may_only_change_the_way_the_options_ask_for() {
+    let text = "const A: [f64; 2] = [0XAB_u8 as f64, 0xAb as f64];\n";
+    let config =
+        Config::from_toml("hex_literal_case = \"Lower\"\n", None, Channel::Stable).unwrap();
+    assert_eq!(
+        format(text, &config).unwrap(),
+        "const A: [f64; 2] = [0XAB_u8 as f64, 0xab as f64];\n"
+    );
+    let config = Config::from_toml(
+        "float_literal_trailing_zero = \"Always\"\nformat_strings = true\nmax_width = 40\n",
+        None,
+        Channel::Nightly,
+    )
+    .unwrap();
+    let text = "const A: f64 = 1.;\nconst B: &str = \"one two three four five six seven eight\";\n";
+    assert_eq!(
+        format(text, &config).unwrap(),
+        "const A: f64 = 1.0;\nconst B: &str = \"one two three four \\\n                 five six seven eight\";\n"
+    );
+}

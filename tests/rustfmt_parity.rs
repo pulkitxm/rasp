@@ -145,7 +145,7 @@ fn lay_out(root: &Path, configs: &[&str], toolchain: &str) -> Vec<Case> {
         let config = index % configs.len();
         let dir = root.join(format!("{config}-{edition}"));
         if !dir.is_dir() {
-            std::fs::create_dir(&dir).unwrap();
+            std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(dir.join("rustfmt.toml"), configs[config]).unwrap();
             std::fs::write(
                 dir.join("Cargo.toml"),
