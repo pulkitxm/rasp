@@ -164,6 +164,39 @@ fn serve() -> String {
     format!("http://{address}")
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn the_installed_lychee_starts_on_any_linux() {
+    let (_dir, root) = project();
+    let tools = tempfile::tempdir().unwrap();
+    let earlier = tools.path().join("lychee-0.24.2");
+    std::fs::create_dir_all(&earlier).unwrap();
+    std::fs::write(earlier.join("lychee"), "a build that needs /lib64/ld-linux").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "json", "."])
+        .current_dir(&root)
+        .env_remove("RASP_LYCHEE")
+        .env("RASP_NO_CACHE", "1")
+        .env("RASP_TOOLS_DIR", tools.path())
+        .output()
+        .unwrap();
+    let installed = std::fs::read_dir(tools.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|dir| *dir != earlier)
+        .map(|dir| dir.join("lychee"))
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| panic!("{}", String::from_utf8_lossy(&output.stderr)));
+    let loader = b"/ld-linux";
+    assert!(
+        !std::fs::read(installed)
+            .unwrap()
+            .windows(loader.len())
+            .any(|window| window == loader),
+        "lychee needs the system's glibc"
+    );
+}
+
 #[test]
 fn online_links_match_lychee() {
     let Some(lychee) = official() else {
@@ -297,4 +330,32 @@ fn file_names_with_glob_characters_are_checked_like_lychee_walks_them() {
     let (got, _) = rasp_findings(&root);
     let got: BTreeSet<String> = got.into_iter().map(|(path, ..)| path).collect();
     assert_eq!(got, want);
+}
+
+#[test]
+fn links_to_headings_of_mdx_are_not_reported() {
+    if official().is_none() {
+        return;
+    }
+    let (_dir, root) = project();
+    let write = |rel: &str, text: &str| std::fs::write(root.join(rel), text).unwrap();
+    write(
+        "docs/ids.md",
+        "[a](#state) [b](page.mdx#set-up) [c](page.mdx#set-up-1) [d](page.mdx#rasp-fmt) [e](page.mdx#t%C3%A9) [f](page.mdx#gone) [g](#code) [h](#gone)\n\n## The state of it {/*state*/}\n\n```md\n## Code {/*code*/}\n```\n",
+    );
+    write(
+        "docs/page.mdx",
+        "<Steps>\n## Set up\n</Steps>\n\n<Steps>\n## Set up\n</Steps>\n\n<Box>\n### `rasp fmt`\n### T\u{e9}\n</Box>\n",
+    );
+    let (_, messages) = rasp_findings(&root);
+    let mut missing: Vec<&str> = messages
+        .iter()
+        .filter_map(|message| message.strip_prefix("Cannot find fragment: "))
+        .filter(|target| !target.starts_with("README.md") && !target.contains("guide.md"))
+        .collect();
+    missing.sort_unstable();
+    assert_eq!(
+        missing,
+        ["docs/ids.md#code", "docs/ids.md#gone", "docs/page.mdx#gone"]
+    );
 }

@@ -35,7 +35,7 @@ impl Blocks {
         &self,
         _: &Path,
         _: &str,
-        _: impl FnOnce(&str) -> Vec<Range<usize>>,
+        _: impl FnOnce(&str, fn(&str) -> bool) -> Vec<Range<usize>>,
     ) -> Option<String> {
         None
     }
@@ -45,8 +45,20 @@ impl Blocks {
     }
 }
 
-pub(crate) const fn markdown_blocks(_: &[OsString], _: &[String]) -> Result<Blocks> {
-    Ok(Blocks)
+#[derive(Debug, Default)]
+pub(crate) struct Discovered {
+    pub(crate) blocks: Blocks,
+    pub(crate) others: Option<Others>,
+}
+
+#[derive(Debug)]
+pub(crate) struct Others;
+
+pub(crate) const fn discovered(_: &[OsString], _: &[String]) -> Result<Discovered> {
+    Ok(Discovered {
+        blocks: Blocks,
+        others: None,
+    })
 }
 
 pub(crate) const fn without_markdown(
@@ -56,7 +68,12 @@ pub(crate) const fn without_markdown(
     Ok(invocation)
 }
 
-pub(crate) const fn formattable(_: &Path, _: &[OsString], _: &[String]) -> Result<Formattable> {
+pub(crate) const fn formattable(
+    _: &Path,
+    _: &[OsString],
+    _: &[String],
+    _: Option<Others>,
+) -> Result<Formattable> {
     Ok(Formattable {
         files: Vec::new(),
         too_deep: Vec::new(),
@@ -71,8 +88,29 @@ pub(crate) fn is_python(_: &Path) -> bool {
     false
 }
 
-pub(crate) fn overrides(_: &Config, _: &Path, _: &[PathBuf]) -> Result<Vec<String>> {
-    Ok(Vec::new())
+#[derive(Debug, Clone)]
+pub(crate) struct Unreadable {
+    pub(crate) holds_python: bool,
+    never: std::convert::Infallible,
+}
+
+impl Unreadable {
+    pub(crate) fn message(&self, _: &Path, _: &str) -> String {
+        match self.never {}
+    }
+
+    pub(crate) fn covers(&self, _: &Path) -> bool {
+        match self.never {}
+    }
+}
+
+pub(crate) fn overrides(
+    _: &Config,
+    _: &Path,
+    _: &[PathBuf],
+    _: &[OsString],
+) -> Result<(Vec<String>, Vec<Unreadable>)> {
+    Ok((Vec::new(), Vec::new()))
 }
 
 pub(crate) fn parse(
@@ -130,4 +168,8 @@ pub(crate) fn ruff_code(code: &str) -> Option<RuffCode> {
         stable: 1,
         all: 1,
     })
+}
+
+pub(crate) const fn is_named(_: &Path, _: Mode) -> bool {
+    false
 }
