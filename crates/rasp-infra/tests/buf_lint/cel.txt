@@ -1,0 +1,129 @@
+-- buf.yaml --
+version: v2
+modules:
+  - path: app
+    lint:
+      use: [PROTOVALIDATE]
+  - path: deps
+    lint:
+      use: [ENUM_PASCAL_CASE]
+-- app/user.proto --
+syntax = "proto2";
+package app;
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+enum Color {
+  COLOR_UNSPECIFIED = 0;
+  COLOR_RED = 1;
+}
+message User {
+  option (buf.validate.message).cel_expression = "this.name != '' && this.tags.all(t, t.size() < 3)";
+  option (buf.validate.message).cel_expression = "this.nam == ''";
+  option (buf.validate.message).cel_expression = "this.color";
+  option (buf.validate.message).cel_expression = "app.User{name: 1, other: 2}.name.format([this.color, app.Color.COLOR_RED]) == ''";
+  option (buf.validate.message).cel_expression = " ";
+  optional string name = 1 [
+    (buf.validate.field).cel = {id: "a", expression: "this =="},
+    (buf.validate.field).cel = {id: "b", expression: "size(this) > 3u ? true : 'x'"},
+    (buf.validate.field).cel = {id: "c", expression: "this.size() + 'a'"},
+    (buf.validate.field).cel = {id: "d", message: "text", expression: "this == '' ? 'empty' : ''"},
+    (buf.validate.field).cel = {id: "e", expression: "this.matches('[a') || startWith(this)"},
+    (buf.validate.field).cel = {id: "f", expression: "this.matches('[a')"},
+    (buf.validate.field).cel = {id: "g", expression: "'%d %q'.format([this])"},
+    (buf.validate.field).cel = {id: "h", expression: "'%.2f %d %x'.format([1.5, 2, this])"},
+    (buf.validate.field).cel = {id: "i", expression: "'%d'.format([this]) == '' && '%s %s'.format([1]) == '' && '%s'.format([1, 2]) == ''"},
+    (buf.validate.field).cel = {id: "i", expression: "has(this) || this.all(1, true)"}
+  ];
+  repeated string tags = 2 [
+    (buf.validate.field).cel = {id: "a", expression: "this.exists_one(t, t)"},
+    (buf.validate.field).cel = {id: "b", expression: "this.map(t, t.size() > 1, [t])"},
+    (buf.validate.field).repeated.items.cel = {id: "c", expression: "this.isEmail() && this > 1"}
+  ];
+  map<string, Color> colors = 3 [
+    (buf.validate.field).cel = {id: "a", expression: "this.all(k, this[k] == k)"},
+    (buf.validate.field).map.keys.cel = {id: "b", expression: "this + 1"}
+  ];
+  optional Color color = 4 [(buf.validate.field).cel = {id: "a", expression: "this in [app.Color.COLOR_RED, app.Color.COLOR_REDD]"}];
+  optional google.protobuf.Duration wait = 5 [
+    (buf.validate.field).cel = {id: "a", expression: "this < duration('1x') && now > timestamp('2020-13-01T00:00:00Z')"},
+    (buf.validate.field).cel = {id: "b", expression: "this.seconds"},
+    (buf.validate.field).cel = {id: "c", expression: "dyn(this)"},
+    (buf.validate.field).cel = {id: "d", expression: "this.getSeconds() > 1 $ 2"}
+  ];
+}
+extend buf.validate.StringRules {
+  optional int32 max = 5000 [
+    (buf.validate.predefined).cel = {id: "a", expression: "size(this) < rule && has(rules.min_len)"},
+    (buf.validate.predefined).cel = {id: "b", expression: "size(this) < rul"}
+  ];
+}
+-- deps/buf/validate/validate.proto --
+syntax = "proto2";
+package buf.validate;
+import "google/protobuf/descriptor.proto";
+extend google.protobuf.MessageOptions { optional MessageRules message = 1159; }
+extend google.protobuf.FieldOptions {
+  optional FieldRules field = 1159;
+  optional PredefinedRules predefined = 1160;
+}
+message Rule {
+  optional string id = 1;
+  optional string message = 2;
+  optional string expression = 3;
+}
+message MessageRules {
+  repeated string cel_expression = 5;
+}
+message PredefinedRules {
+  repeated Rule cel = 1;
+}
+message FieldRules {
+  repeated Rule cel = 23;
+  oneof type {
+    StringRules string = 14;
+    RepeatedRules repeated = 18;
+    MapRules map = 19;
+  }
+}
+message StringRules {
+  optional uint64 min_len = 2;
+  extensions 1000 to max;
+}
+message RepeatedRules {
+  optional FieldRules items = 4;
+}
+message MapRules {
+  optional FieldRules keys = 4;
+}
+-- want --
+app/user.proto:11:3-11:67: PROTOVALIDATE: (buf.validate.message).cel_expression on message "User" fails to compile: undefined field 'nam'
+app/user.proto:12:3-12:63: PROTOVALIDATE: (buf.validate.message).cel_expression on message "User" evaluates to a int, only string and boolean are allowed.
+app/user.proto:13:3-13:133: PROTOVALIDATE: (buf.validate.message).cel_expression on message "User" fails to compile: expected type of field 'name' is 'string' but provided type is 'int'
+app/user.proto:13:3-13:133: PROTOVALIDATE: (buf.validate.message).cel_expression on message "User" fails to compile: undefined field 'other'
+app/user.proto:14:3-14:54: PROTOVALIDATE: Message "User" has an empty (buf.validate.message).cel_expression. Expressions should always be specified.
+app/user.proto:16:5-16:64: PROTOVALIDATE: (buf.validate.field).cel.expression on field "name" fails to compile: mismatched input '<EOF>' expecting {'[', '{', '(', '.', '-', '!', 'true', 'false', 'null', NUM_FLOAT, NUM_INT, NUM_UINT, STRING, BYTES, IDENTIFIER}
+app/user.proto:17:5-17:85: PROTOVALIDATE: (buf.validate.field).cel.expression on field "name" fails to compile: found no matching overload for '_?_:_' applied to '(bool, bool, string)'
+app/user.proto:18:5-18:74: PROTOVALIDATE: (buf.validate.field).cel.expression on field "name" fails to compile: found no matching overload for '_+_' applied to '(int, string)'
+app/user.proto:19:5-19:99: PROTOVALIDATE: Field "name" has a (buf.validate.field).cel with an expression that evaluates to a string, and also has a message. The message is redundant - since the expression evaluates to a string, its result will be printed instead of the message, so the message should be removed.
+app/user.proto:20:5-20:94: PROTOVALIDATE: (buf.validate.field).cel.expression on field "name" fails to compile: undeclared reference to 'startWith' (did you mean 'startsWith'?)
+app/user.proto:21:5-21:75: PROTOVALIDATE: (buf.validate.field).cel.expression on field "name" fails to compile: invalid matches argument
+app/user.proto:22:5-22:79: PROTOVALIDATE: (buf.validate.field).cel.expression on field "name" fails to compile: error during formatting: decimal clause can only be used on ints, uints, and doubles, was given string
+app/user.proto:24:5-24:140: PROTOVALIDATE: (buf.validate.field).cel.expression on field "name" fails to compile: error during formatting: decimal clause can only be used on ints, uints, and doubles, was given string
+app/user.proto:24:5-24:140: PROTOVALIDATE: (buf.validate.field).cel.expression on field "name" fails to compile: index 1 out of range
+app/user.proto:24:5-24:140: PROTOVALIDATE: (buf.validate.field).cel.expression on field "name" fails to compile: too many arguments supplied to string.format (expected 1, got 2)
+app/user.proto:24:5-24:140: PROTOVALIDATE: (buf.validate.field).cel.id ("i") is not unique within field "name".
+app/user.proto:25:5-25:87: PROTOVALIDATE: (buf.validate.field).cel.expression on field "name" fails to compile: argument must be a simple name
+app/user.proto:25:5-25:87: PROTOVALIDATE: (buf.validate.field).cel.expression on field "name" fails to compile: invalid argument to has() macro
+app/user.proto:25:5-25:87: PROTOVALIDATE: (buf.validate.field).cel.id ("i") is not unique within field "name".
+app/user.proto:28:5-28:78: PROTOVALIDATE: (buf.validate.field).cel.expression on field "tags" fails to compile: found no matching overload for '_?_:_' applied to '(string, int, int)'
+app/user.proto:29:5-29:87: PROTOVALIDATE: (buf.validate.field).cel.expression on field "tags" evaluates to a list(list(string)), only string and boolean are allowed.
+app/user.proto:30:5-30:98: PROTOVALIDATE: (buf.validate.field).repeated.items.cel.expression on field "tags" fails to compile: found no matching overload for '_>_' applied to '(string, int)'
+app/user.proto:33:5-33:82: PROTOVALIDATE: (buf.validate.field).cel.expression on field "colors" fails to compile: found no matching overload for '_==_' applied to '(int, string)'
+app/user.proto:34:5-34:74: PROTOVALIDATE: (buf.validate.field).map.keys.cel.expression on field "colors" fails to compile: found no matching overload for '_+_' applied to '(string, int)'
+app/user.proto:36:29-36:132: PROTOVALIDATE: (buf.validate.field).cel.expression on field "color" fails to compile: undeclared reference to 'app'
+app/user.proto:38:5-38:121: PROTOVALIDATE: (buf.validate.field).cel.expression on field "wait" fails to compile: invalid duration argument
+app/user.proto:38:5-38:121: PROTOVALIDATE: (buf.validate.field).cel.expression on field "wait" fails to compile: invalid timestamp argument
+app/user.proto:39:5-39:69: PROTOVALIDATE: (buf.validate.field).cel.expression on field "wait" fails to compile: type 'duration' does not support field selection
+app/user.proto:41:5-41:82: PROTOVALIDATE: (buf.validate.field).cel.expression on field "wait" fails to compile: extraneous input '2' expecting <EOF>
+app/user.proto:41:5-41:82: PROTOVALIDATE: (buf.validate.field).cel.expression on field "wait" fails to compile: token recognition error at: '$'
+app/user.proto:47:5-47:78: PROTOVALIDATE: (buf.validate.predefined).cel.expression on extension field fails to compile: undeclared reference to 'rul' (did you mean 'rule'?)

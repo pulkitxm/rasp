@@ -43,14 +43,17 @@ pub(super) enum Shape {
     Map,
 }
 
+type Inner<'s> = (Element<'s>, Symbol);
+
 #[derive(Debug)]
 pub(super) struct Slot<'s> {
+    pub(super) member: Symbol,
     pub(super) shape: Shape,
     pub(super) extension: bool,
     pub(super) presence: bool,
     pub(super) oneof: Option<&'s str>,
     element: Element<'s>,
-    entry: Option<(Element<'s>, Element<'s>, bool)>,
+    entry: Option<(Inner<'s>, Inner<'s>, bool)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,8 +123,9 @@ impl<'s> Slot<'s> {
         let entry = member.entry.and_then(|entry| unit.types.get(entry));
         let mut inner = entry.into_iter().flat_map(|entry| &entry.members);
         let mut next = || {
-            let found = inner.next().and_then(|at| file.linked.members.get(*at));
-            element(program, *found?)
+            let at = *inner.next()?;
+            let found = file.linked.members.get(at)?;
+            Some((element(program, *found)?, Symbol { at, ..symbol }))
         };
         let entry = next().zip(next()).map(|(key, value)| {
             let tracked = unit.edition != Edition::Proto3
@@ -140,6 +144,7 @@ impl<'s> Slot<'s> {
         };
         let oneof = member.oneof.and_then(|oneof| unit.oneofs.get(oneof));
         Some(Self {
+            member: symbol,
             shape,
             extension: member.kind == MemberKind::Extension,
             presence: shape == Shape::Single
@@ -152,7 +157,7 @@ impl<'s> Slot<'s> {
 
     pub(super) fn show(&self) -> String {
         match self.entry {
-            Some((key, value, _)) => format!("map<{}, {}>", key.show(), value.show()),
+            Some(((key, _), (value, _), _)) => format!("map<{}, {}>", key.show(), value.show()),
             None => self.element.show(),
         }
     }
@@ -173,7 +178,8 @@ impl<'s> Slot<'s> {
 
     pub(super) fn entry(&self) -> Option<(Self, Self)> {
         let (key, value, tracked) = self.entry?;
-        let single = |element: Element<'s>| Self {
+        let single = |(element, member): Inner<'s>| Self {
+            member,
             shape: Shape::Single,
             extension: false,
             presence: tracked || matches!(element, Element::Message(_)),

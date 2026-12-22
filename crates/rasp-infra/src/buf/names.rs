@@ -5,6 +5,9 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
 use std::fmt::Write as _;
+use std::sync::OnceLock;
+
+use regex::Regex;
 
 fn is_delimiter(c: char) -> bool {
     matches!(c, '.' | '-' | '_' | ' ' | '\t' | '\n' | '\r')
@@ -75,6 +78,13 @@ pub(super) fn upper_snake_case(name: &str) -> String {
     snake_case(name).chars().map(upper).collect()
 }
 
+fn is_printable(c: char) -> bool {
+    static PRINTABLE: OnceLock<Option<Regex>> = OnceLock::new();
+    let printable = PRINTABLE.get_or_init(|| Regex::new(r"^[\p{L}\p{M}\p{N}\p{P}\p{S} ]$").ok());
+    let matches = |printable: &Regex| printable.is_match(c.encode_utf8(&mut [0; 4]));
+    c.is_ascii() || printable.as_ref().is_none_or(matches)
+}
+
 pub(super) fn quote(text: &str) -> String {
     let mut output = String::with_capacity(text.len() + 2);
     output.push('"');
@@ -85,10 +95,20 @@ pub(super) fn quote(text: &str) -> String {
             '\n' => output.push_str("\\n"),
             '\r' => output.push_str("\\r"),
             '\t' => output.push_str("\\t"),
+            '\u{7}' => output.push_str("\\a"),
+            '\u{8}' => output.push_str("\\b"),
+            '\u{b}' => output.push_str("\\v"),
+            '\u{c}' => output.push_str("\\f"),
             c if c.is_ascii_control() => {
                 _ = write!(output, "\\x{:02x}", u32::from(c));
             }
-            c => output.push(c),
+            c if is_printable(c) => output.push(c),
+            c if u32::from(c) <= 0xffff => {
+                _ = write!(output, "\\u{:04x}", u32::from(c));
+            }
+            c => {
+                _ = write!(output, "\\U{:08x}", u32::from(c));
+            }
         }
     }
     output.push('"');
