@@ -1,3 +1,4 @@
+mod colon;
 mod comma;
 mod comment_spacing;
 mod ids;
@@ -57,6 +58,7 @@ impl Rule {
 }
 
 pub static RULES: &[Rule] = &[
+    colon::RULE,
     comma::RULE,
     comment_spacing::RULE,
     line_length::RULE,
