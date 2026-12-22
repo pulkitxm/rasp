@@ -1,9 +1,9 @@
 use super::word::Word;
-use super::{Reader, is_name};
+use super::{Reader, Wanted, is_name};
 
 enum Target {
     Named(String),
-    Joined,
+    Joined(String),
     Unknown,
 }
 
@@ -62,13 +62,23 @@ impl Reader {
             .sources
             .last()
             .map_or(target, |source| Target::Named(source.clone()));
-        let known = match target {
-            Target::Named(text) if text == "/dev/null" => return,
-            Target::Named(text) => !text.starts_with("~/"),
-            Target::Joined => true,
-            Target::Unknown => false,
+        let path = match target {
+            Target::Named(text) if text == "/dev/null" => {
+                let start = self.offset(word.start);
+                self.directives.resolved.push(start);
+                return;
+            }
+            Target::Named(text) if text.starts_with("~/") => None,
+            Target::Named(text) | Target::Joined(text) => Some(text),
+            Target::Unknown => None,
         };
-        self.note(if known { 1091 } else { 1090 }, word.start, word.stop);
+        let code = if path.is_some() { 1091 } else { 1090 };
+        if let Some(path) = path {
+            let folders = self.folders.clone();
+            let start = self.offset(word.start);
+            _ = self.wanted.entry(start).or_insert(Wanted { path, folders });
+        }
+        self.note(code, word.start, word.stop);
     }
 
     fn target(&self, word: Word) -> Target {
@@ -116,7 +126,7 @@ impl Reader {
         if !path.head {
             Target::Named(path.text)
         } else if path.text.starts_with('/') {
-            Target::Joined
+            Target::Joined(path.text.trim_start_matches('/').to_owned())
         } else {
             Target::Unknown
         }

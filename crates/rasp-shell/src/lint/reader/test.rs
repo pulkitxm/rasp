@@ -664,6 +664,10 @@ impl Reader {
                     _ = self.part(c)?;
                 }
                 '\\' => self.at += 2,
+                ' ' | '\t' => {
+                    self.fill(self.at, self.at + 1, MASK);
+                    self.at += 1;
+                }
                 _ => self.at += 1,
             }
         }

@@ -112,5 +112,6 @@ fn in_pipe(tree: &Tree<'_>, id: Id, last_stays: bool) -> bool {
         return false;
     };
     matches!(cmd.op, Token::Or | Token::OrAnd)
+        && !tree.follows(id)
         && !(last_stays && tree.children(parent).last() == Some(id))
 }

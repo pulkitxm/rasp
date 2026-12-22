@@ -1,0 +1,5674 @@
+=== add-default-case 1|case.sh|2249|fix
+#!/bin/bash
+# shellcheck enable=add-default-case
+a $x "$y" $1 "$@" $* $# $? $- $$ $! $0 $_ $10
+a $((x + $y)) $(($1)) $[$x]
+a <<<$x > $y
+x=$y; z[$i]=$j; let a=$b
+for i in $x; do a; done
+case $x in $y) a;; esac
+[[ $x = $y ]]
+[ $x ]
+a ${x:-$y} ${x[$i]} ${x#$y} ${x/$a/$b} ${x:$a:$b}
+a $x$y a$x
+---
+2249 8:1-8:24 info
+=== add-default-case 2|case.sh|2249|fix
+#!/bin/bash
+# shellcheck enable=add-default-case
+echo $x$1$y
+x=1; a $x "$x" ${x} ${#x} $# $? $1 $$ $! $((1)) $- $(b) ${x%a} ${x-1} ${x:-1}
+x=1; a <<<$x > $x
+x=1; for i in $x $?; do a; done
+x=1; case $x in $x) a;; esac
+x=1; [[ $x = $x ]]; [ $x = $? ]; [ -n $x ]
+x=1; $x $x
+x=1; a $x$x b$x "a"$x
+x=1; a $((x + $x)) ${y:$x} ${y:-$x}
+x=1; a=($x); a[$x]=$x
+---
+2249 7:6-7:29 info
+=== add-default-case 3|case.sh|2249|fix
+#!/bin/bash
+# shellcheck enable=add-default-case
+a "$x$y a$x b"
+a `b $x`
+a "`b $x`"
+a "`b "$x"`"
+a $x[1] "$x[1]"
+a '$x' \$x "\$x" $'$x' $"$x"
+a "`b \$x`"
+eval "$x \$y"
+trap "a $x" EXIT
+a $x{b,c} {$a,$b}
+---
+=== add-default-case 4|case.sh|2249|fix
+#!/bin/bash
+# shellcheck enable=add-default-case
+((x = $y))
+$x
+$x=1
+x=($a $b) x=([$a]=$b)
+$x a
+time $x
+! $x
+a | $x & b
+if $x; then a; fi
+a $x_y $xy1 $_x $__
+---
+=== add-default-case 5|case.sh|2249|fix
+#!/bin/bash
+# shellcheck enable=add-default-case
+x=1; ((x = $x)); let a=$x
+x=1; a {$x,b} $x{a,b}
+a ${#x} ${#x[@]} $# ${x[0]} ${x[@]} ${x[*]} $* $@
+x=(1); a ${x[0]} $x
+a $UID $EUID $PPID $RANDOM $SECONDS $LINENO $BASHPID $COLUMNS $LINES $OPTIND $OPTARG $PWD $HOME $SHLVL $GROUPS
+x=1; a `b $x` "$(b $x)" $(($x))
+x=$?; a $x; y=$#; b $y; z=$((1)); c $z
+x=1; a $x[1] ${x//a/$x}
+x=1; time $x; ! a $x; a $x | b $x
+x=1; [ $x -eq 1 ]; test $x -gt 2; [[ $x -eq 1 ]]
+---
+=== avoid-negated-conditions 1|case.sh|2236,2237,2335|fix
+#!/bin/bash
+# shellcheck enable=avoid-negated-conditions
+[ $x \= 1 ]
+[ ! $x = 1 ]
+[[ $x != 1 ]]
+[ $x "=" 1 ]
+[[ a = b ]]
+[ $x = 1 && $y = 1 ]
+[[ $x="1" ]]
+[ "$x" = "" ] || [ "$x" = b ]
+! [ -n $x ]
+! [ -z $x ]
+---
+2335 4:3-4:4 style
+2237 11:1-11:2 style
+2237 12:1-12:2 style
+=== avoid-negated-conditions 2|case.sh|2236,2237,2335|fix
+#!/bin/bash
+# shellcheck enable=avoid-negated-conditions
+! [[ -n $x ]]
+[ ! -n $x ]
+[ ! -z $x ]
+[[ ! -n $x ]]
+! test -n $x
+test ! -z $x
+[ ! $x = a ]
+[ ! $x == a ]
+[ ! $x != a ]
+[ ! $x -eq 1 ]
+---
+2237 3:1-3:2 style
+2236 4:3-4:4 style
+2236 5:3-5:4 style
+2236 6:4-6:5 style
+2237 7:1-7:2 style
+2236 8:1-8:13 style
+2335 9:3-9:4 style
+2335 10:3-10:4 style
+2335 11:3-11:4 style
+2335 12:3-12:4 style
+=== avoid-negated-conditions 3|case.sh|2236,2237,2335|fix
+#!/bin/bash
+# shellcheck enable=avoid-negated-conditions
+[ ! $x -ne 1 ]
+[ ! $x -lt 1 ]
+[ ! $x -le 1 ]
+[ ! $x -gt 1 ]
+[ ! $x -ge 1 ]
+[ ! $x \< 1 ]
+[[ ! $x < 1 ]]
+[[ ! $x > 1 ]]
+[[ ! $x =~ 1 ]]
+[ ! $x -nt 1 ]
+---
+2335 3:3-3:4 style
+2335 4:3-4:4 style
+2335 5:3-5:4 style
+2335 6:3-6:4 style
+2335 7:3-7:4 style
+=== avoid-negated-conditions 4|case.sh|2236,2237,2335|fix
+#!/bin/bash
+# shellcheck enable=avoid-negated-conditions
+[ ! $x -ot 1 ]
+[ ! $x -ef 1 ]
+[ ! -e $x ]
+[ ! -f $x ]
+! [ -e $x ]
+! [ $x = a ]
+! [ $x -eq 1 ]
+! [ ! -z $x ]
+! [ $x -eq 1 ] && b
+! [ -n $x -a $y ]
+---
+2335 8:1-8:2 style
+2335 9:1-9:2 style
+2236 10:5-10:6 style
+2335 11:1-11:2 style
+=== avoid-negated-conditions 5|case.sh|2236,2237,2335|fix
+#!/bin/bash
+# shellcheck enable=avoid-negated-conditions
+[ ! -n $x -a ! -z $y ]
+[[ ! ( $x = a ) ]]
+[[ ! ( -n $x ) ]]
+[ ! \( $x = a \) ]
+if ! [ $x = a ]; then b; fi
+if ! [ -z $x ]; then b; else c; fi
+! ( [ $x = a ] )
+! { [ $x = a ]; }
+! [ $x = a ] > b
+! [ $x = a ] | b
+---
+2236 3:3-3:4 style
+2236 3:14-3:15 style
+2335 7:4-7:5 style
+2237 8:4-8:5 style
+2335 11:1-11:2 style
+=== avoid-negated-conditions 6|case.sh|2236,2237,2335|fix
+#!/bin/bash
+# shellcheck enable=avoid-negated-conditions
+! [ -z $x ] | b
+b | ! [ -z $x ]
+! [ $x ]
+! [ "$x" ]
+! (( $x == 1 ))
+! ((x == 1))
+((!x))
+((! (x == 1)))
+((!(x < 1)))
+[[ ! $x = a && ! $y = b ]]
+---
+2335 12:4-12:5 style
+2335 12:16-12:17 style
+=== avoid-negated-conditions 7|case.sh|2236,2237,2335|fix
+#!/bin/bash
+# shellcheck enable=avoid-negated-conditions
+[ $a -n$b ]
+[ -n$a ]
+[ -n"$a" ]
+[ -z"$a" -a b ]
+[ ! $a ="c" ]
+[ $a =~b ]
+[ $a =~ b ]
+[ $a >b ]
+[ $a \<b ]
+[ $a \<$b ]
+---
+2335 7:3-7:4 style
+=== avoid-negated-conditions 8|case.sh|2236,2237,2335|fix
+#!/bin/bash
+# shellcheck enable=avoid-negated-conditions
+! [[ ! $x = a ]]
+---
+2335 3:6-3:7 style
+=== avoid-negated-conditions 9|case.sh|2236,2237,2335|fix
+#!/bin/bash
+# shellcheck enable=avoid-negated-conditions
+[ '!' -z $x ]
+---
+2236 3:3-3:6 style
+=== avoid-negated-conditions 10|case.sh|2236,2237,2335|fix
+#!/bin/bash
+# shellcheck enable=avoid-negated-conditions
+[ \! -z $x ]
+---
+2236 3:3-3:5 style
+=== avoid-negated-conditions 11|case.sh|2236,2237,2335|fix
+#!/bin/bash
+# shellcheck enable=avoid-negated-conditions
+time ! [ -z $x ]
+---
+2237 3:6-3:7 style
+=== avoid-negated-conditions 12|case.sh|2236,2237,2335|fix
+#!/bin/bash
+# shellcheck enable=avoid-negated-conditions
+[ ! $x -eq 1 && ! -z $y ]
+---
+2335 3:3-3:4 style
+2236 3:17-3:18 style
+=== avoid-negated-conditions 13|case.sh|2236,2237,2335|fix
+#!/bin/bash
+# shellcheck enable=avoid-negated-conditions
+until [ ! -z $x ]; do a; done
+---
+2236 3:9-3:10 style
+=== avoid-negated-conditions 14|case.sh|2236,2237,2335|fix
+#!/bin/bash
+# shellcheck enable=avoid-negated-conditions
+while ! [ $x = a ]; do a; done
+---
+2335 3:7-3:8 style
+=== avoid-negated-conditions 15|case.sh|2236,2237,2335|fix
+#!/bin/bash
+# shellcheck enable=avoid-negated-conditions
+[ ! 1 -gt $x ]
+---
+2335 3:3-3:4 style
+=== avoid-negated-conditions 16|case.sh|2236,2237,2335|fix
+#!/bin/bash
+# shellcheck enable=avoid-negated-conditions
+[ ! "$a" =b ]
+---
+2335 3:3-3:4 style
+=== avoid-negated-conditions 17|case.sh|2236,2237,2335|fix
+#!/bin/bash
+# shellcheck enable=avoid-negated-conditions
+x=1; a $x "$x" ${x} ${#x} $# $? $1 $$ $! $((1)) $- $(b) ${x%a} ${x-1} ${x:-1}
+x=1; a <<<$x > $x
+x=1; for i in $x $?; do a; done
+x=1; case $x in $x) a;; esac
+x=1; [[ $x = $x ]]; [ $x = $? ]; [ -n $x ]
+x=1; $x $x
+x=1; a $x$x b$x "a"$x
+x=1; a $((x + $x)) ${y:$x} ${y:-$x}
+x=1; a=($x); a[$x]=$x
+x=1; ((x = $x)); let a=$x
+---
+=== avoid-negated-conditions 18|case.sh|2236,2237,2335|fix
+#!/bin/bash
+# shellcheck enable=avoid-negated-conditions
+x=1; a {$x,b} $x{a,b}
+a ${#x} ${#x[@]} $# ${x[0]} ${x[@]} ${x[*]} $* $@
+x=(1); a ${x[0]} $x
+a $UID $EUID $PPID $RANDOM $SECONDS $LINENO $BASHPID $COLUMNS $LINES $OPTIND $OPTARG $PWD $HOME $SHLVL $GROUPS
+x=1; a `b $x` "$(b $x)" $(($x))
+x=$?; a $x; y=$#; b $y; z=$((1)); c $z
+x=1; a $x[1] ${x//a/$x}
+x=1; time $x; ! a $x; a $x | b $x
+x=1; [ $x -eq 1 ]; test $x -gt 2; [[ $x -eq 1 ]]
+for x in 1 2; do a $x; done
+---
+=== avoid-negated-conditions 19|case.sh|2236,2237,2335|fix
+#!/bin/bash
+# shellcheck enable=avoid-negated-conditions
+for x in a b; do a $x; done
+x=; a $x
+x=1; exec 3>&$x; a >&$x <&$x
+x=1; export a=$x b$x; env a=$x; make a=$x
+x=1; y=$x$x z=a$x; a=1 b $x
+a $1
+x=a; a $x
+unset x; a $x
+[ $x ]
+[ "$x" ]
+---
+=== avoid-nullary-conditions 1|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+a $x "$y" $1 "$@" $* $# $? $- $$ $! $0 $_ $10
+a $((x + $y)) $(($1)) $[$x]
+a <<<$x > $y
+x=$y; z[$i]=$j; let a=$b
+for i in $x; do a; done
+case $x in $y) a;; esac
+[[ $x = $y ]]
+[ $x ]
+a ${x:-$y} ${x[$i]} ${x#$y} ${x/$a/$b} ${x:$a:$b}
+a $x$y a$x
+---
+2244 10:3-10:5 style 7@10:3-10:3>"-n "
+=== avoid-nullary-conditions 2|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+echo $x$1$y
+[ "$x" ]
+[ -n "$x" ]
+[ x ]
+[ "$(a)" ]
+[ `a` ]
+[[ $x ]]
+[[ "$x" ]]
+[[ $(a) ]]
+[[ x ]]
+---
+2244 4:3-4:7 style 7@4:3-4:3>"-n "
+2243 7:3-7:9 style 7@7:3-7:3>"-n "
+2243 8:3-8:6 style 7@8:3-8:3>"-n "
+2244 9:4-9:6 style 7@9:4-9:4>"-n "
+2244 10:4-10:8 style 7@10:4-10:4>"-n "
+2243 11:4-11:8 style 7@11:4-11:4>"-n "
+=== avoid-nullary-conditions 3|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+[[ ( $x ) ]]
+test $x
+test "$x" -a "$y"
+[ $? ]
+[ $# ]
+[ $1 ]
+[ $@ ]
+[ "${x[@]}" ]
+[ ${x:-a} ]
+[ $((1)) ]
+---
+2244 3:6-3:8 style 8@3:6-3:6>"-n "
+2244 6:3-6:5 style 7@6:3-6:3>"-n "
+2244 7:3-7:5 style 7@7:3-7:3>"-n "
+2244 8:3-8:5 style 7@8:3-8:3>"-n "
+2244 9:3-9:5 style 7@9:3-9:3>"-n "
+2244 10:3-10:12 style 7@10:3-10:3>"-n "
+2244 11:3-11:10 style 7@11:3-11:3>"-n "
+2244 12:3-12:9 style 7@12:3-12:3>"-n "
+=== avoid-nullary-conditions 4|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+[ $x$y ]
+[ "$x" = a -a "$y" ]
+[ ${#x} ]
+[ "$x$(a)" ]
+[[ $x$(a) ]]
+[ $(a) ]
+[ "a" ]
+[ "" ]
+[ x$x ]
+[ <(a) ]
+---
+2244 3:3-3:7 style 7@3:3-3:3>"-n "
+2244 4:15-4:19 style 8@4:15-4:15>"-n "
+2244 5:3-5:8 style 7@5:3-5:3>"-n "
+2244 6:3-6:11 style 7@6:3-6:3>"-n "
+2244 7:4-7:10 style 7@7:4-7:4>"-n "
+2243 8:3-8:7 style 7@8:3-8:3>"-n "
+2244 10:3-10:5 style 7@10:3-10:3>"-n "
+2244 12:3-12:7 style 7@12:3-12:3>"-n "
+=== avoid-nullary-conditions 5|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+! [ $x -eq 1 ] && b
+! [ -n $x -a $y ]
+[ ! -n $x -a ! -z $y ]
+[[ ! ( $x = a ) ]]
+[[ ! ( -n $x ) ]]
+[ ! \( $x = a \) ]
+if ! [ $x = a ]; then b; fi
+if ! [ -z $x ]; then b; else c; fi
+! ( [ $x = a ] )
+! { [ $x = a ]; }
+---
+2244 4:14-4:16 style 9@4:14-4:14>"-n "
+=== avoid-nullary-conditions 6|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+! [ $x = a ] > b
+! [ $x = a ] | b
+! [ -z $x ] | b
+b | ! [ -z $x ]
+! [ $x ]
+! [ "$x" ]
+! (( $x == 1 ))
+! ((x == 1))
+((!x))
+((! (x == 1)))
+---
+2244 7:5-7:7 style 8@7:5-7:5>"-n "
+2244 8:5-8:9 style 8@8:5-8:5>"-n "
+=== avoid-nullary-conditions 7|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+((!(x < 1)))
+[[ ! $x = a && ! $y = b ]]
+! [[ $x = a && $y = b ]]
+! [[ ! $x = a ]]
+[ ! ! -z $x ]
+[ '!' -z $x ]
+[ \! -z $x ]
+[ ! -v $x ]
+[[ ! $x -a $y ]]
+[ ! $x \> 1 ]
+---
+2244 11:6-11:8 style 9@11:6-11:6>"-n "
+2244 11:12-11:14 style 8@11:12-11:12>"-n "
+=== avoid-nullary-conditions 8|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+echo $FOO
+echo $FOO $FOO
+echo ${FOO} "$FOO"
+echo ${FOO:-a}
+[ $FOO ]
+[ -n "$FOO" ]; echo $FOO
+FOO=1; echo $FOO
+echo $PATH $HOME $LINES
+echo $FOo $_FOO $FOO_1 $F
+FOO=$FOO
+---
+2244 7:3-7:7 style 7@7:3-7:3>"-n "
+=== avoid-nullary-conditions 9|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+[ -d$a -a -x"$b" -o c ]
+test -n$a
+test -n"$a"
+test -z$a -a b
+[ $a -eq1 ]
+[ $a -lt"$b" ]
+[ $a -foo"$b" ]
+[ $a -foo$b ]
+[ $a -a$b ]
+[ $a -o$b ]
+---
+2244 11:3-11:5 style 8@11:3-11:3>"-n "
+2244 11:8-11:10 style 8@11:8-11:8>"-n "
+2244 12:3-12:5 style 8@12:3-12:3>"-n "
+2244 12:8-12:10 style 8@12:8-12:8>"-n "
+=== avoid-nullary-conditions 10|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+[ $a -o"$b" ]
+[ $a =1 ]
+[ 1 ==$a ]
+[ $# =0 ]
+[ $a =a* ]
+[ a =a* ]
+[ $a -lt $b"c" ]
+[ $a =$b"c" ]
+[ $a ='c' ]
+[ "$1" ="" ]
+---
+2244 3:3-3:5 style 8@3:3-3:3>"-n "
+2244 3:8-3:12 style 8@3:8-3:8>"-n "
+=== avoid-nullary-conditions 11|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+[ -foo`a` ]
+[ -foo/$a ]
+[ -foo-$a ]
+[ -foo=$a ]
+[ -foo${a}b ]
+[ a = -foo$a ]
+[ $a = b -o$c = d ]
+[ $a -a(b) ]
+---
+2244 10:3-10:5 style 8@10:3-10:3>"-n "
+=== avoid-nullary-conditions 12|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+[ $x
+]
+---
+2244 3:3-3:5 style 7@3:3-3:3>"-n "
+=== avoid-nullary-conditions 13|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+[ ! $x ]
+---
+2244 3:5-3:7 style 8@3:5-3:5>"-n "
+=== avoid-nullary-conditions 14|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+[ ! "$x" ]
+---
+2244 3:5-3:9 style 8@3:5-3:5>"-n "
+=== avoid-nullary-conditions 15|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+[[ ! $x ]]
+---
+2244 3:6-3:8 style 8@3:6-3:6>"-n "
+=== avoid-nullary-conditions 16|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+[ $x -a $y ]
+---
+2244 3:3-3:5 style 8@3:3-3:3>"-n "
+2244 3:9-3:11 style 8@3:9-3:9>"-n "
+=== avoid-nullary-conditions 17|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+[ $x -o -n "$y" ]
+---
+2244 3:3-3:5 style 8@3:3-3:3>"-n "
+=== avoid-nullary-conditions 18|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+[[ $x && $y ]]
+---
+2244 3:4-3:6 style 8@3:4-3:4>"-n "
+2244 3:10-3:12 style 8@3:10-3:10>"-n "
+=== avoid-nullary-conditions 19|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+[[ $x || ! $y ]]
+---
+2244 3:4-3:6 style 8@3:4-3:4>"-n "
+2244 3:12-3:14 style 9@3:12-3:12>"-n "
+=== avoid-nullary-conditions 20|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+[ $"$x" ]
+---
+2244 3:3-3:8 style 7@3:3-3:3>"-n "
+=== avoid-nullary-conditions 21|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+[ *$x ]
+---
+2244 3:3-3:6 style 7@3:3-3:3>"-n "
+=== avoid-nullary-conditions 22|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+if [ $x ]; then a; fi
+---
+2244 3:6-3:8 style 10@3:6-3:6>"-n "
+=== avoid-nullary-conditions 23|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+[[ -n $x && $y ]] || [ $z ]
+---
+2244 3:13-3:15 style 9@3:13-3:13>"-n "
+2244 3:24-3:26 style 8@3:24-3:24>"-n "
+=== avoid-nullary-conditions 24|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+[[ $x = a || $y ]]
+---
+2244 3:14-3:16 style 8@3:14-3:14>"-n "
+=== avoid-nullary-conditions 25|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+[[ a =~ b && $x ]]
+---
+2244 3:14-3:16 style 8@3:14-3:14>"-n "
+=== avoid-nullary-conditions 26|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+[ $x && $y ]
+---
+2244 3:3-3:5 style 8@3:3-3:3>"-n "
+2244 3:9-3:11 style 8@3:9-3:9>"-n "
+=== avoid-nullary-conditions 27|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+[[ $x -a $y ]]
+---
+2244 3:4-3:6 style 8@3:4-3:4>"-n "
+2244 3:10-3:12 style 8@3:10-3:10>"-n "
+=== avoid-nullary-conditions 28|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+a && [ $x ] | b &
+---
+2244 3:8-3:10 style 9@3:8-3:8>"-n "
+=== avoid-nullary-conditions 29|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+[ $x ] > y
+---
+2244 3:3-3:5 style 7@3:3-3:3>"-n "
+=== avoid-nullary-conditions 30|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+[[ $((1)) ]]
+---
+2244 3:4-3:10 style 7@3:4-3:4>"-n "
+=== avoid-nullary-conditions 31|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+[ $a -a"$b" ]
+---
+2244 3:3-3:5 style 8@3:3-3:3>"-n "
+2244 3:8-3:12 style 8@3:8-3:8>"-n "
+=== avoid-nullary-conditions 32|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+[ $a -a-n b ]
+---
+2244 3:3-3:5 style 8@3:3-3:3>"-n "
+=== avoid-nullary-conditions 33|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+[ $a -a! b ]
+---
+2244 3:3-3:5 style 8@3:3-3:3>"-n "
+=== avoid-nullary-conditions 34|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+[ "$a" -a"b" = c ]
+---
+2244 3:3-3:7 style 8@3:3-3:3>"-n "
+=== avoid-nullary-conditions 35|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+a "$x$y a$x b"
+a `b $x`
+a "`b $x`"
+a "`b "$x"`"
+a $x[1] "$x[1]"
+a '$x' \$x "\$x" $'$x' $"$x"
+a "`b \$x`"
+eval "$x \$y"
+trap "a $x" EXIT
+a $x{b,c} {$a,$b}
+---
+=== avoid-nullary-conditions 36|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+((x = $y))
+$x
+$x=1
+x=($a $b) x=([$a]=$b)
+$x a
+time $x
+! $x
+a | $x & b
+if $x; then a; fi
+a $x_y $xy1 $_x $__
+---
+=== avoid-nullary-conditions 37|case.sh|2243,2244|fix
+#!/bin/bash
+# shellcheck enable=avoid-nullary-conditions
+case $x in a) b;; esac
+case $x in a) b;; *) c;; esac
+case $x in a) b;; ?*) c;; esac
+case $x in a) b;; **) c;; esac
+case $x in a) b;; "*") c;; esac
+case $x in a) b;; a|*) c;; esac
+case $x in a) b;; *a) c;; esac
+case $x in a) b;; $y) c;; esac
+case $x in a) b;; [*]) c;; esac
+case $x in a) b;; @(*)) c;; esac
+---
+=== check-extra-masked-returns 1|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+echo $(b)
+echo "$(b)"
+x=$(b)
+x="$(b)"
+x=a$(b)
+x=$(b)$(c)
+x="$(b) $(c)"
+export x=$(b)
+a x=$(b)
+x=$(b) y=$(c)
+---
+2312 3:8-3:9 info
+2312 4:9-4:10 info
+2312 8:5-8:6 info
+2312 9:6-9:7 info
+2312 11:7-11:8 info
+2312 12:5-12:6 info
+=== check-extra-masked-returns 2|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+x=$(b) c
+x=$(b) y=$(c) d
+echo $(b; c)
+echo $(b | c)
+b | c
+x=$(b | c)
+echo $(echo a)
+echo $(printf a)
+echo $(cat a)
+echo $(b || true)
+---
+2312 3:5-3:6 info
+2312 4:5-4:6 info
+2312 4:12-4:13 info
+2312 5:8-5:9 info
+2312 5:11-5:12 info
+2312 6:8-6:9 info
+2312 6:12-6:13 info
+2312 7:1-7:2 info
+2312 8:5-8:6 info
+2312 11:8-11:13 info
+=== check-extra-masked-returns 3|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+echo $(b || :)
+echo $(b && c)
+x=$(b | c || true)
+b | c || true
+echo $(true)
+echo $(:)
+echo $([ a ])
+echo $([[ a ]])
+echo $( (b) )
+echo $({ b; })
+---
+2312 4:8-4:9 info
+2312 4:13-4:14 info
+2312 7:8-7:12 info
+2312 8:8-8:9 info
+2312 9:8-9:13 info
+2312 10:8-10:15 info
+2312 11:10-11:11 info
+2312 12:10-12:11 info
+=== check-extra-masked-returns 4|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+echo $(x=1)
+echo $(if a; then b; fi)
+[ $(b) ]
+[[ $(b) ]]
+[ -n "$(b)" ]
+if [ $(b) = a ]; then c; fi
+for i in $(b); do a; done
+case $(b) in a) b;; esac
+a > $(b)
+a < <(b)
+---
+2312 4:11-4:12 info
+2312 4:19-4:20 info
+2312 5:5-5:6 info
+2312 6:6-6:7 info
+2312 7:9-7:10 info
+2312 8:8-8:9 info
+2312 12:7-12:8 info
+=== check-extra-masked-returns 5|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+a <(b)
+a <(b) >(c)
+a | b | c
+a | tee b
+a | cat
+cat a | b
+echo a | b
+printf a | b
+yes | b
+true | b
+---
+2312 3:5-3:6 info
+2312 4:5-4:6 info
+2312 4:10-4:11 info
+2312 5:1-5:2 info
+2312 5:5-5:6 info
+2312 6:1-6:2 info
+2312 7:1-7:2 info
+2312 8:1-8:6 info
+2312 11:1-11:4 info
+2312 12:1-12:5 info
+=== check-extra-masked-returns 6|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+: | b
+[ a ] | b
+cd a | b
+$(b)
+$(b) c
+c $(b)
+`b`
+echo `b`
+readonly x=$(b)
+x=($(b))
+---
+2312 3:1-3:2 info
+2312 5:1-5:5 info
+2312 8:5-8:6 info
+2312 10:7-10:8 info
+=== check-extra-masked-returns 7|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+x[$(b)]=1
+x=([$(b)]=1)
+((x = $(b)))
+echo $((1 + $(b)))
+echo ${x:-$(b)}
+x=${y:-$(b)}
+cat <<<$(b)
+echo $(<b)
+echo $(b) || true
+echo $(b) || c
+---
+2312 5:9-5:10 info
+2312 6:15-6:16 info
+2312 7:13-7:14 info
+2312 9:10-9:11 info
+2312 12:8-12:9 info
+=== check-extra-masked-returns 8|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+echo $(b) && c
+! echo $(b)
+a | b &
+while a | b; do c; done
+a | while read x; do b; done
+a |& b
+while read x; do b; done < <(c)
+mapfile x < <(b)
+eval $(b)
+eval "$(b)"
+---
+2312 3:8-3:9 info
+2312 4:10-4:11 info
+2312 5:1-5:2 info
+2312 6:7-6:8 info
+2312 7:1-7:2 info
+2312 8:1-8:2 info
+2312 9:30-9:31 info
+2312 10:15-10:16 info
+2312 11:8-11:9 info
+2312 12:9-12:10 info
+=== check-extra-masked-returns 9|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+[ $(b) ] || true
+echo $(b) | c
+x=$(b; c)
+x=$(b && c)
+x=$(b || c)
+x=$(b & c)
+x=$( (b) | c )
+x=$({ b; c; } | d)
+x=$(if a; then b; fi | c)
+echo $(if a; then b; else c; fi)
+---
+2312 4:8-4:9 info
+2312 9:7-9:8 info
+2312 10:7-10:8 info
+2312 10:10-10:11 info
+2312 11:8-11:9 info
+2312 11:16-11:17 info
+2312 12:11-12:12 info
+2312 12:19-12:20 info
+2312 12:27-12:28 info
+=== check-extra-masked-returns 10|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+echo $(while a; do b; done)
+echo $(for x in $(a); do b; done)
+echo $(x=$(b))
+echo $(x=$(b) c)
+echo $(echo $(b))
+export $(b)
+export x=`b`
+export $(b) x=$(c)
+echo $(b) $(c)
+echo $(b || c)
+---
+2312 3:14-3:15 info
+2312 3:20-3:21 info
+2312 4:19-4:20 info
+2312 4:26-4:27 info
+2312 5:12-5:13 info
+2312 6:8-6:16 info
+2312 6:12-6:13 info
+2312 7:15-7:16 info
+2312 11:8-11:9 info
+2312 11:13-11:14 info
+2312 12:8-12:9 info
+2312 12:13-12:14 info
+=== check-extra-masked-returns 11|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+echo $(b || echo)
+echo $(b || echo a)
+echo $(b || { true; })
+echo $(b || false)
+echo $(b || /bin/true)
+echo $(b || true || c)
+echo $(b || c || true)
+echo $(b && c || true)
+echo $({ b; c; } || true)
+echo $(b; c || true)
+---
+2312 5:8-5:9 info
+2312 5:15-5:19 info
+2312 6:8-6:9 info
+2312 6:13-6:18 info
+2312 8:21-8:22 info
+2312 12:8-12:9 info
+=== check-extra-masked-returns 12|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+{ echo $(b); } || true
+if echo $(b); then c; fi || true
+(echo $(b)) || :
+echo $(b) || : a
+echo $(b) || true a
+echo $(b) || true > c
+echo $(b) || true; c
+echo $(b) || ! true
+echo $(b) || true && c
+echo $(b) || x=1
+---
+2312 10:8-10:9 info
+2312 12:8-12:9 info
+=== check-extra-masked-returns 13|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+[ -n "$(b)" ] || true
+[[ $(b) ]] || :
+x=$(b)c$(d)
+x=$(b)$c
+x="$(b)$c"
+x="$(b)"; x+=$(c)
+x="$(b)$(c)$(d)"
+x=$(b)$((1))
+x=$(b)$(<c)
+x=$(b)`c`
+---
+2312 5:5-5:6 info
+2312 9:6-9:7 info
+2312 9:10-9:11 info
+2312 11:5-11:6 info
+2312 12:5-12:6 info
+=== check-extra-masked-returns 14|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+x=$(b) y=1
+x=1 y=$(b)
+x=$(b) > c
+x=$(echo $(b))
+x=$(b $(c))
+x=$((  $(b) ))
+x=$(( $(b) + $(c) ))
+x=${y#$(b)}
+x=${y:-$(b)} z
+echo ${y#$(b)}
+---
+2312 6:12-6:13 info
+2312 7:9-7:10 info
+2312 11:10-11:11 info
+2312 12:12-12:13 info
+=== check-extra-masked-returns 15|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+x=$(b)${y:-$(c)}
+x+=($(b) $(c))
+x=([a]=$(b))
+let x=$(b)
+let "x=$(b)"
+$(b) $(c)
+$(b)$(c)
+"$(b)"
+"$(b)" c
+$(b) c $(d)
+---
+2312 3:5-3:6 info
+2312 4:7-4:8 info
+2312 8:8-8:9 info
+2312 9:3-9:4 info
+2312 12:10-12:11 info
+=== check-extra-masked-returns 16|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+a <<<$(b) > $(c)
+a 2> >(b)
+a > >(b)
+. <(b)
+source <(b)
+diff <(a) <(b)
+x=<(b)
+x=($(b) <(c))
+for i in $(b) $(c); do d; done
+for i in $(b | c); do d; done
+---
+2312 3:8-3:9 info
+2312 4:8-4:9 info
+2312 5:7-5:8 info
+2312 6:5-6:6 info
+2312 7:10-7:11 info
+2312 8:8-8:9 info
+2312 8:13-8:14 info
+2312 9:5-9:6 info
+2312 10:6-10:7 info
+2312 10:11-10:12 info
+2312 12:12-12:13 info
+=== check-extra-masked-returns 17|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+for i in <(b); do d; done
+for ((i=$(b);;)); do c; done
+case $(b)$(c) in d) e;; esac
+case a in $(b)) c;; esac
+select i in $(b); do c; done
+while [ $(b) ]; do c; done
+while x=$(b); do c; done
+until read x < <(b); do c; done
+if x=$(b); then c; fi
+! x=$(b)
+---
+2312 3:12-3:13 info
+2312 5:8-5:9 info
+2312 8:11-8:12 info
+2312 10:18-10:19 info
+=== check-extra-masked-returns 18|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+time x=$(b)
+x=$(b) && c
+x=$(b) || c
+x=$(b) | c
+x=$(b) &
+[[ -n $(b) && $(c) ]]
+((x = $(b))) || true
+(( $(b) ))
+[ $(b) -gt $(c) ]
+x[$(b)]=$(c)
+---
+2312 6:5-6:6 info
+2312 8:9-8:10 info
+2312 8:17-8:18 info
+2312 10:6-10:7 info
+2312 11:5-11:6 info
+2312 11:14-11:15 info
+=== check-extra-masked-returns 19|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+x=$(b)${y#$(c)$(d)}
+x=$(b)$(( $(c) + $(d) ))
+x=$(b)"$(c)"$((1))
+x=($(b)) y=$(c)
+{ [ a ]; } | b
+([ a ]) | b
+[[ a ]] | b
+! [ a ] | b
+[ a ] | b | c
+a | [ b ] | c
+---
+2312 3:5-3:6 info
+2312 3:13-3:14 info
+2312 4:5-4:6 info
+2312 5:5-5:6 info
+2312 6:6-6:7 info
+2312 11:9-11:10 info
+2312 12:1-12:2 info
+=== check-extra-masked-returns 20|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+if [ a ]; then b; fi | c
+echo $([ a ] && b)
+echo $([ a ]; b)
+test a | b
+echo $(test a)
+echo $(((1)))
+echo $( ((x)) )
+((x)) | b
+echo $(b > c)
+echo $(b 2>&1 | c)
+---
+2312 3:4-3:9 info
+2312 3:16-3:17 info
+2312 4:8-4:13 info
+2312 4:17-4:18 info
+2312 5:8-5:13 info
+2312 5:15-5:16 info
+2312 6:1-6:7 info
+2312 7:8-7:14 info
+2312 11:8-11:13 info
+2312 12:8-12:14 info
+2312 12:17-12:18 info
+=== check-extra-masked-returns 21|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+b > c | d
+b c d >e f | g
+x=1 b | c
+echo $(x=1 b c)
+> a | b
+echo $(x=1 > b)
+b || true | c
+b | c || true | d
+true || b | c
+echo $(let x=$(b))
+---
+2312 3:1-3:6 info
+2312 4:1-4:11 info
+2312 5:1-5:6 info
+2312 6:8-6:15 info
+2312 9:6-9:10 info
+2312 10:1-10:2 info
+2312 10:10-10:14 info
+2312 11:9-11:10 info
+=== check-extra-masked-returns 22|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+let x=$(b | c)
+let x=1 | b
+export a | b
+echo $(export)
+readonly | b
+env | b
+alias x=$(b)
+eval x=$(b)
+exec $(b)
+builtin export x=$(b)
+---
+2312 8:1-8:4 info
+2312 9:11-9:12 info
+2312 10:10-10:11 info
+2312 11:8-11:9 info
+=== check-extra-masked-returns 23|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+printf $(b)
+echo $(b || printf)
+echo $(b || cat)
+echo $(b || test a)
+echo $(b || [ a ])
+printf -v x a | b
+/bin/echo a | b
+echo $(/bin/echo a)
+command echo a | b
+builtin echo a | b
+---
+2312 3:10-3:11 info
+2312 4:8-4:9 info
+2312 5:8-5:9 info
+2312 5:13-5:16 info
+2312 6:8-6:9 info
+2312 6:13-6:19 info
+2312 7:8-7:9 info
+2312 7:13-7:18 info
+=== check-extra-masked-returns 24|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+echo $(basename a)
+echo $(dirname a)
+echo $(pwd)
+echo $(date)
+echo $(uname)
+echo $(id -u)
+echo $(whoami) $(hostname) $(nproc) $(tput a) $(seq 1) $(cat)
+echo $(sort) $(tr a b) $(sed a) $(wc) $(head) $(tail) $(cut) $(grep a) $(awk a) $(ls)
+echo $(expr 1) $(sleep 1) $(mktemp) $(readlink a) $(realpath a) $(stat a) $(getconf a) $(arch) $(tty)
+command export x=$(b)
+---
+2312 5:8-5:11 info
+2312 6:8-6:12 info
+2312 7:8-7:13 info
+2312 8:8-8:13 info
+2312 9:8-9:14 info
+2312 9:18-9:26 info
+2312 9:30-9:35 info
+2312 9:39-9:45 info
+2312 9:49-9:54 info
+2312 9:58-9:61 info
+2312 10:8-10:12 info
+2312 10:16-10:22 info
+2312 10:26-10:31 info
+2312 10:35-10:37 info
+2312 10:41-10:45 info
+2312 10:49-10:53 info
+2312 10:57-10:60 info
+2312 10:64-10:70 info
+2312 10:74-10:79 info
+2312 10:83-10:85 info
+2312 11:8-11:14 info
+2312 11:18-11:25 info
+2312 11:29-11:35 info
+2312 11:39-11:49 info
+2312 11:53-11:63 info
+2312 11:67-11:73 info
+2312 11:77-11:86 info
+2312 11:90-11:94 info
+2312 11:98-11:101 info
+=== check-extra-masked-returns 25|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+command echo $(b)
+b || true
+b | c || echo x
+b | c || command true
+b | c || "true"
+b | c || /usr/bin/true
+b | c || sudo true
+b | c || x=1 true
+b | c || $(true)
+b | c || (true)
+---
+2312 3:16-3:17 info
+2312 9:1-9:2 info
+2312 11:1-11:2 info
+2312 12:1-12:2 info
+=== check-extra-masked-returns 26|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+{ a; } > $(b)
+while a; do b; done < <(c)
+while a; do b; done <<< "$(c)"
+{ a; } <<< $(b)
+a | b < <(c)
+coproc a | b
+coproc $(a)
+time a | b
+time $(a)
+a & b | c &
+---
+2312 4:25-4:26 info
+2312 5:28-5:29 info
+2312 6:14-6:15 info
+2312 7:1-7:2 info
+2312 7:11-7:12 info
+2312 8:8-8:9 info
+2312 10:6-10:7 info
+2312 12:5-12:6 info
+=== check-extra-masked-returns 27|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+$(a | b)
+$x$(a) b
+$(a)$x b
+a$(b) c
+$(a)/b $(c)
+"$(a)/b"
+"$(a)$(b)"
+{ [ a ] && b; } | c
+{ a; [ b ]; } | c
+{ [ b ]; a; } | c
+---
+2312 3:3-3:4 info
+2312 7:10-7:11 info
+2312 9:4-9:5 info
+2312 10:3-10:8 info
+2312 10:12-10:13 info
+2312 11:3-11:4 info
+2312 11:6-11:11 info
+2312 12:3-12:8 info
+2312 12:10-12:11 info
+=== check-extra-masked-returns 28|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+while [ a ]; do b; done | c
+{ [ a ]; [ b ]; } | c
+( [ a ] || [ b ] ) | c
+{ { [ a ]; }; } | c
+{ ! [ a ]; } | c
+{ a | [ b ]; } | c
+$([ a ]) | c
+[ $(a) ] | c
+[ a ] > b | c
+{ [ a ]; } > b | c
+---
+2312 3:7-3:12 info
+2312 3:17-3:18 info
+2312 8:3-8:4 info
+2312 8:7-8:12 info
+2312 9:1-9:9 info
+2312 9:3-9:8 info
+2312 10:1-10:9 info
+2312 10:5-10:6 info
+=== check-extra-masked-returns 29|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+if a; then [ b ]; fi | c
+{ true; } | c
+if a; then true; fi | c
+{ x=1; } | c
+x=1 | c
+for i in $(b)$(c); do d; done
+for i in $(b) a$(c)$(d); do d; done
+case a in $(b)$(c)) d;; $(e)) f;; esac
+case $(a) in $(b)) d;; esac
+exec > $(b) 2> $(c)
+---
+2312 3:4-3:5 info
+2312 3:12-3:17 info
+2312 4:3-4:7 info
+2312 5:4-5:5 info
+2312 5:12-5:16 info
+2312 8:12-8:13 info
+2312 9:18-9:19 info
+2312 10:13-10:14 info
+=== check-extra-masked-returns 30|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+x=$(b) > $(c)
+x=$(b) < <(c)
+x=$(b) <<< $(c)
+$(a) > $(b)
+echo ${x[$(a)]} ${x:$(b)}
+x=${x[$(a)$(b)]}
+x=${x/$(a)/$(b)}
+x="${x[$(a)]}$(b)"
+x=$(a)${y[$((1))]}$((2+$(b)))
+x=$(( $(a) ))$(( $(b) ))
+---
+2312 4:12-4:13 info
+2312 5:14-5:15 info
+2312 7:12-7:13 info
+2312 7:23-7:24 info
+2312 8:9-8:10 info
+2312 9:9-9:10 info
+2312 10:10-10:11 info
+2312 11:5-11:6 info
+2312 12:9-12:10 info
+=== check-extra-masked-returns 31|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+x=${y:-`b`}`c`
+x=`a``b`
+readonly x > $(b)
+[[ -n $(b) ]] || [[ $(c) ]] || true
+if [ "$(b)" ] || true; then c; fi
+! echo $(b) || true
+{ echo $(b); c; } || echo no
+x=$(a "$(b)" || echo no)
+x=$(a "$(b)") || echo no
+a "$(b)" || echo no | c
+---
+2312 3:9-3:10 info
+2312 4:4-4:5 info
+2312 12:6-12:7 info
+=== check-extra-masked-returns 32|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+a "$(b)" || echo no && c
+a "$(b)" && c || echo no
+a "$(b)" && echo no
+export -r x=$(b)
+let -r x=$(b)
+readonly -r x=$(b)
+readonly -a x=($(b))
+a b\;;  | c
+a "b"\;; | c
+a b \;; | c
+---
+2312 5:6-5:7 info
+=== check-extra-masked-returns 33|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+a $x\;; b | c
+b | a c\;; | d
+a "$(b c\;; )"
+a "$(b \;; )"
+a "$(b c \;; -d \;; )"
+time -f "a" $cmd | b
+time -f "a" cmd | b
+time -p cmd | b
+if a | time -f "Elapsed" $cmd ; then b; fi | c
+echo $(\< b)
+---
+2312 3:9-3:10 info
+2312 4:1-4:2 info
+=== check-extra-masked-returns 34|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+echo $(\ls b)
+echo $(time a)
+echo $(time -f a)
+time a > b | c
+echo $(\[ b)
+echo $(\{ b)
+echo $(\$x b)
+echo $(\. b)
+echo $(\-x b)
+echo $(\1 b)
+---
+2312 3:9-3:13 info
+2312 4:8-4:14 info
+2312 4:13-4:14 info
+2312 5:8-5:17 info
+2312 5:16-5:17 info
+2312 6:6-6:11 info
+2312 7:8-7:12 info
+2312 8:8-8:12 info
+2312 9:8-9:13 info
+2312 10:9-10:12 info
+2312 11:8-11:13 info
+2312 12:9-12:12 info
+=== check-extra-masked-returns 35|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+echo $(\_a b)
+echo $(\/a b)
+echo $(\"a b)
+echo $(\a"b" b)
+echo $(\a$x b)
+echo $(\*a b)
+echo $(\~a b)
+echo $(\& b)
+echo $(\: b)
+echo $(\, b)
+---
+2312 3:9-3:13 info
+2312 4:8-4:13 info
+2312 5:8-5:13 info
+2312 6:9-6:15 info
+2312 7:9-7:14 info
+2312 8:8-8:13 info
+2312 9:8-9:13 info
+2312 10:8-10:12 info
+2312 11:9-11:12 info
+2312 12:8-12:12 info
+=== check-extra-masked-returns 36|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+echo $(\+ b)
+echo $(\= b)
+echo $(\@ b)
+echo $(\% b)
+echo $(\é b)
+echo $(\A b)
+echo $(\!a b)
+echo $(\ a b)
+echo $(time a | b)
+echo $(time -p a | b)
+---
+2312 3:8-3:12 info
+2312 4:8-4:12 info
+2312 5:8-5:12 info
+2312 6:8-6:12 info
+2312 7:9-7:12 info
+2312 8:9-8:12 info
+2312 9:8-9:13 info
+2312 10:8-10:13 info
+2312 11:8-11:18 info
+2312 11:13-11:14 info
+2312 11:17-11:18 info
+2312 12:8-12:21 info
+2312 12:16-12:17 info
+2312 12:20-12:21 info
+=== check-extra-masked-returns 37|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+time -p $x
+time -$x a
+time -p a | b || true
+time -p a | b && c
+time -p a & b
+time -p true
+time -p echo a
+time -p [ a ]
+if time -p a; then b; fi
+---
+2312 3:9-3:11 info
+2312 4:10-4:11 info
+2312 6:9-6:10 info
+2312 6:13-6:14 info
+2312 7:9-7:10 info
+2312 8:9-8:13 info
+2312 10:9-10:14 info
+2312 11:12-11:13 info
+=== check-extra-masked-returns 38|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+exit | b
+---
+2312 3:1-3:5 info
+=== check-extra-masked-returns 39|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+return | b
+---
+2312 3:1-3:7 info
+=== check-extra-masked-returns 40|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+set -o pipefail; echo $(b)
+---
+2312 3:25-3:26 info
+=== check-extra-masked-returns 41|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+set -o pipefail; echo $(b | c)
+---
+2312 3:25-3:26 info
+2312 3:29-3:30 info
+=== check-extra-masked-returns 42|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+cat <<E
+$(b)
+E
+---
+2312 4:3-4:4 info
+=== check-extra-masked-returns 43|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+f() { a | b; }
+---
+2312 3:7-3:8 info
+=== check-extra-masked-returns 44|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+exit $(b)
+---
+2312 3:8-3:9 info
+=== check-extra-masked-returns 45|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+return $(b)
+---
+2312 3:10-3:11 info
+=== check-extra-masked-returns 46|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+echo $(b || exit)
+---
+2312 3:8-3:9 info
+2312 3:13-3:17 info
+=== check-extra-masked-returns 47|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+echo $(b || exit 0)
+---
+2312 3:8-3:9 info
+2312 3:13-3:19 info
+=== check-extra-masked-returns 48|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+echo $(b || return 0)
+---
+2312 3:8-3:9 info
+2312 3:13-3:21 info
+=== check-extra-masked-returns 49|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+f() { echo $(b); }; f || true
+---
+2312 3:14-3:15 info
+=== check-extra-masked-returns 50|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+echo $(local x; b)
+---
+2312 3:17-3:18 info
+=== check-extra-masked-returns 51|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+echo $(which a) $(command -v a) $(type a) $(hash) $(jobs) $(history) $(fc) $(bind) $(shopt) $(ulimit)
+---
+2312 3:8-3:15 info
+2312 3:19-3:31 info
+2312 3:35-3:41 info
+2312 3:45-3:49 info
+2312 3:53-3:57 info
+2312 3:61-3:68 info
+2312 3:72-3:74 info
+2312 3:78-3:82 info
+2312 3:95-3:101 info
+=== check-extra-masked-returns 52|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+echo $(umask) $(times) $(trap) $(wait) $(kill) $(set) $(unset a) $(shift) $(read x) $(mapfile) $(getopts a b)
+---
+2312 3:8-3:13 info
+2312 3:17-3:22 info
+2312 3:26-3:30 info
+2312 3:34-3:38 info
+2312 3:42-3:46 info
+2312 3:57-3:64 info
+2312 3:68-3:73 info
+2312 3:77-3:83 info
+2312 3:87-3:94 info
+2312 3:98-3:109 info
+=== check-extra-masked-returns 53|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+f() { b; }; echo $(f)
+---
+2312 3:20-3:21 info
+=== check-extra-masked-returns 54|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+set -- $(b)
+---
+2312 3:10-3:11 info
+=== check-extra-masked-returns 55|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+set $(b | c)
+---
+2312 3:7-3:8 info
+2312 3:11-3:12 info
+=== check-extra-masked-returns 56|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+echo $(set -- $(b))
+---
+2312 3:17-3:18 info
+=== check-extra-masked-returns 57|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+builtin set $(b)
+---
+2312 3:15-3:16 info
+=== check-extra-masked-returns 58|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+a <<E
+$(b)
+E
+---
+2312 4:3-4:4 info
+=== check-extra-masked-returns 59|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+a <<E
+${x:-$(b)}
+E
+---
+2312 4:8-4:9 info
+=== check-extra-masked-returns 60|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+x=$(a <<E
+$(b)
+E
+)
+---
+2312 4:3-4:4 info
+=== check-extra-masked-returns 61|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+f() { a; } < <(b)
+---
+2312 3:16-3:17 info
+=== check-extra-masked-returns 62|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+x=$(a) f() { b; }
+---
+2312 3:5-3:6 info
+=== check-extra-masked-returns 63|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+a "$(b)" || { echo no; exit 1; }
+---
+2312 3:6-3:7 info
+=== check-extra-masked-returns 64|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+local -r x=$(b)
+---
+2312 3:14-3:15 info
+=== check-extra-masked-returns 65|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+echo $(local -r x=$(b))
+---
+2312 3:8-3:18 info
+2312 3:21-3:22 info
+=== check-extra-masked-returns 66|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+local -r x=${y:-$(b)}
+---
+2312 3:19-3:20 info
+=== check-extra-masked-returns 67|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+local -r $(b)
+---
+2312 3:12-3:13 info
+=== check-extra-masked-returns 68|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+local -ar x=$(b)
+---
+2312 3:15-3:16 info
+=== check-extra-masked-returns 69|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+local -a -r x=$(b)
+---
+2312 3:17-3:18 info
+=== check-extra-masked-returns 70|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+local -rx x=$(b)
+---
+2312 3:15-3:16 info
+=== check-extra-masked-returns 71|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+local x=$(b) -r
+---
+2312 3:11-3:12 info
+=== check-extra-masked-returns 72|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+local "-r" x=$(b)
+---
+2312 3:16-3:17 info
+=== check-extra-masked-returns 73|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+local x -r y=$(b)
+---
+2312 3:16-3:17 info
+=== check-extra-masked-returns 74|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+local -ir x=$(b)
+---
+2312 3:15-3:16 info
+=== check-extra-masked-returns 75|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+echo $(local -r x=$(b) y)
+---
+2312 3:8-3:25 info
+2312 3:21-3:22 info
+=== check-extra-masked-returns 76|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+echo $(local -r y x=(1))
+---
+2312 3:8-3:20 info
+=== check-extra-masked-returns 77|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+local -r x | b
+---
+2312 3:1-3:11 info
+=== check-extra-masked-returns 78|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+local -\r x=$(b)
+---
+2312 3:15-3:16 info
+=== check-extra-masked-returns 79|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+a > "$(b)$(c)"
+---
+2312 3:8-3:9 info
+=== check-extra-masked-returns 80|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+a > $(b $(c))
+---
+2312 3:11-3:12 info
+=== check-extra-masked-returns 81|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+a > $(b | c)
+---
+2312 3:7-3:8 info
+=== check-extra-masked-returns 82|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+time -p { a; b; }
+---
+2312 3:11-3:12 info
+2312 3:14-3:15 info
+=== check-extra-masked-returns 83|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+time -p ( a )
+---
+2312 3:11-3:12 info
+=== check-extra-masked-returns 84|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+echo $(time { a; })
+---
+2312 3:8-3:19 info
+2312 3:15-3:16 info
+=== check-extra-masked-returns 85|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+time -x x=1 a
+---
+2312 3:9-3:14 info
+=== check-extra-masked-returns 86|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+x=$(time -x a)
+---
+2312 3:13-3:14 info
+=== check-extra-masked-returns 87|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+time -x -y a b
+---
+2312 3:12-3:15 info
+=== check-extra-masked-returns 88|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+time -- a
+---
+2312 3:9-3:10 info
+=== check-extra-masked-returns 89|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+time -p ! a
+---
+2312 3:11-3:12 info
+=== check-extra-masked-returns 90|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+time -p a > b
+---
+2312 3:9-3:14 info
+=== check-extra-masked-returns 91|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+echo $(time a > b)
+---
+2312 3:8-3:18 info
+2312 3:13-3:18 info
+=== check-extra-masked-returns 92|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+local x=$(b)
+---
+=== check-extra-masked-returns 93|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+set -o pipefail; a | b
+---
+=== check-extra-masked-returns 94|case.sh|2312|fix
+#!/bin/bash
+# shellcheck enable=check-extra-masked-returns
+set -eo pipefail; a | b
+---
+=== check-set-e-suppressed 1|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; f || a
+---
+2310 3:21-3:22 info
+=== check-set-e-suppressed 2|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; f && a
+---
+2310 3:21-3:22 info
+=== check-set-e-suppressed 3|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; if f; then a; fi
+---
+2310 3:24-3:25 info
+=== check-set-e-suppressed 4|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; if a; f; then a; elif f; then b; else f; fi
+---
+2310 3:27-3:28 info
+2310 3:43-3:44 info
+=== check-set-e-suppressed 5|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; while f; do f; done
+---
+2310 3:27-3:28 info
+=== check-set-e-suppressed 6|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; until f; do f; done
+---
+2310 3:27-3:28 info
+=== check-set-e-suppressed 7|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; ! f
+---
+2310 3:23-3:24 info
+=== check-set-e-suppressed 8|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; ! f a b
+---
+2310 3:23-3:24 info
+=== check-set-e-suppressed 9|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; if ! f; then a; fi
+---
+2310 3:26-3:27 info
+2310 3:26-3:27 info
+=== check-set-e-suppressed 10|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; f | a || b
+---
+2310 3:21-3:22 info
+=== check-set-e-suppressed 11|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; a | f || b
+---
+2310 3:25-3:26 info
+=== check-set-e-suppressed 12|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; { f; } || b
+---
+2310 3:23-3:24 info
+=== check-set-e-suppressed 13|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; (f) || b
+---
+2310 3:22-3:23 info
+=== check-set-e-suppressed 14|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; x=$(f)
+---
+2311 3:25-3:26 info
+=== check-set-e-suppressed 15|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; x=$(f) || a
+---
+2310 3:25-3:26 info
+2311 3:25-3:26 info
+=== check-set-e-suppressed 16|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; x=$(f; b)
+---
+2311 3:25-3:26 info
+=== check-set-e-suppressed 17|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; x=$(b; f)
+---
+2311 3:28-3:29 info
+=== check-set-e-suppressed 18|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; echo $(f)
+---
+2311 3:28-3:29 info
+=== check-set-e-suppressed 19|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; echo "$(f)" `f`
+---
+2311 3:29-3:30 info
+2311 3:34-3:35 info
+=== check-set-e-suppressed 20|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; x=`f`
+---
+2311 3:24-3:25 info
+=== check-set-e-suppressed 21|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; x="a$(f)"
+---
+2311 3:27-3:28 info
+=== check-set-e-suppressed 22|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; local x=$(f)
+---
+2311 3:31-3:32 info
+=== check-set-e-suppressed 23|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; x=$(f | a)
+---
+2311 3:25-3:26 info
+=== check-set-e-suppressed 24|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; x=$(f || a)
+---
+2310 3:25-3:26 info
+2311 3:25-3:26 info
+=== check-set-e-suppressed 25|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; if [ $(f) ]; then a; fi
+---
+2310 3:28-3:29 info
+2311 3:28-3:29 info
+=== check-set-e-suppressed 26|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; if x=$(f); then a; fi
+---
+2310 3:28-3:29 info
+2311 3:28-3:29 info
+=== check-set-e-suppressed 27|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; shopt -s inherit_errexit; f() { :; }; x=$(f) || b
+---
+2310 3:51-3:52 info
+=== check-set-e-suppressed 28|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+f() { :; }; f || a; set -e
+---
+2310 3:13-3:14 info
+=== check-set-e-suppressed 29|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -o errexit; f() { :; }; f || a
+---
+2310 3:29-3:30 info
+=== check-set-e-suppressed 30|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f || a; f() { :; }
+---
+2310 3:9-3:10 info
+=== check-set-e-suppressed 31|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; x=$(f); f() { :; }
+---
+2311 3:13-3:14 info
+=== check-set-e-suppressed 32|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { f || a; }
+---
+2310 3:15-3:16 info
+=== check-set-e-suppressed 33|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { g || a; }; g() { b; }
+---
+2310 3:15-3:16 info
+=== check-set-e-suppressed 34|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; f || a || b
+---
+2310 3:21-3:22 info
+=== check-set-e-suppressed 35|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; f && a || b
+---
+2310 3:21-3:22 info
+2310 3:21-3:22 info
+=== check-set-e-suppressed 36|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; a && f || b
+---
+2310 3:26-3:27 info
+=== check-set-e-suppressed 37|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; f; f || a
+---
+2310 3:24-3:25 info
+=== check-set-e-suppressed 38|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; f & f || a
+---
+2310 3:25-3:26 info
+=== check-set-e-suppressed 39|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; time f || a
+---
+2310 3:26-3:27 info
+=== check-set-e-suppressed 40|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; x=1 f || a
+---
+2310 3:25-3:26 info
+=== check-set-e-suppressed 41|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; f > b || a
+---
+2310 3:21-3:22 info
+=== check-set-e-suppressed 42|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; "f" || a; \f || b
+---
+2310 3:32-3:33 info
+=== check-set-e-suppressed 43|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; if { f; }; then a; fi
+---
+2310 3:26-3:27 info
+=== check-set-e-suppressed 44|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; if a && f; then a; fi
+---
+2310 3:29-3:30 info
+=== check-set-e-suppressed 45|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; if f && a; then a; fi
+---
+2310 3:24-3:25 info
+2310 3:24-3:25 info
+=== check-set-e-suppressed 46|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; if (f); then a; fi
+---
+2310 3:25-3:26 info
+=== check-set-e-suppressed 47|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; while a; do f; done || b
+---
+2310 3:33-3:34 info
+=== check-set-e-suppressed 48|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; for x in $(f); do a; done
+---
+2311 3:32-3:33 info
+=== check-set-e-suppressed 49|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; case $(f) in a)
+esac
+---
+2311 3:28-3:29 info
+=== check-set-e-suppressed 50|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; echo $(echo $(f))
+---
+2311 3:35-3:36 info
+=== check-set-e-suppressed 51|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; exec $(f)
+---
+2311 3:28-3:29 info
+=== check-set-e-suppressed 52|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; g() { :; }; f() { x=$(g); }; f || a
+---
+2311 3:31-3:32 info
+2310 3:38-3:39 info
+=== check-set-e-suppressed 53|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { return 0; }; f || a
+---
+2310 3:28-3:29 info
+=== check-set-e-suppressed 54|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; f || true
+---
+2310 3:21-3:22 info
+=== check-set-e-suppressed 55|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; f || exit 1
+---
+2310 3:21-3:22 info
+=== check-set-e-suppressed 56|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; f || return 1
+---
+2310 3:21-3:22 info
+=== check-set-e-suppressed 57|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; f || { a; }
+---
+2310 3:21-3:22 info
+=== check-set-e-suppressed 58|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() ( : ); f || a
+---
+2310 3:20-3:21 info
+=== check-set-e-suppressed 59|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; function f { :; }; f || a
+---
+2310 3:28-3:29 info
+=== check-set-e-suppressed 60|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; cat <<E
+$(f)
+E
+---
+2311 4:3-4:4 info
+=== check-set-e-suppressed 61|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; $(f)
+---
+2311 3:23-3:24 info
+=== check-set-e-suppressed 62|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; $(f) || a
+---
+2310 3:23-3:24 info
+2311 3:23-3:24 info
+=== check-set-e-suppressed 63|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; x=$(f) y=$(f)
+---
+2311 3:25-3:26 info
+2311 3:32-3:33 info
+=== check-set-e-suppressed 64|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; ! x=$(f)
+---
+2310 3:27-3:28 info
+2311 3:27-3:28 info
+=== check-set-e-suppressed 65|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; g() { f; } || a
+---
+2310 3:27-3:28 info
+=== check-set-e-suppressed 66|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; if g() { f; }; then a; fi
+---
+2310 3:30-3:31 info
+=== check-set-e-suppressed 67|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; f || ! a; ! f || b
+---
+2310 3:21-3:22 info
+2310 3:33-3:34 info
+2310 3:33-3:34 info
+=== check-set-e-suppressed 68|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; f || a && b || c
+---
+2310 3:21-3:22 info
+2310 3:21-3:22 info
+=== check-set-e-suppressed 69|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; ! ! f
+---
+2310 3:25-3:26 info
+=== check-set-e-suppressed 70|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; while ! f; do a; done
+---
+2310 3:29-3:30 info
+2310 3:29-3:30 info
+=== check-set-e-suppressed 71|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; if while f; do a; done; then b; fi
+---
+2310 3:30-3:31 info
+2310 3:30-3:31 info
+=== check-set-e-suppressed 72|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; if if f; then a; fi; then b; fi
+---
+2310 3:27-3:28 info
+=== check-set-e-suppressed 73|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; if f || a; then b; fi
+---
+2310 3:24-3:25 info
+2310 3:24-3:25 info
+=== check-set-e-suppressed 74|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; if [[ $(f) ]] ; then b; fi
+---
+2310 3:29-3:30 info
+2311 3:29-3:30 info
+=== check-set-e-suppressed 75|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; a <(f || b)
+---
+2310 3:25-3:26 info
+=== check-set-e-suppressed 76|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; a <(f) || b
+---
+2310 3:25-3:26 info
+=== check-set-e-suppressed 77|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; a >(f) || b; x=$(a <(f))
+---
+2310 3:25-3:26 info
+2311 3:42-3:43 info
+=== check-set-e-suppressed 78|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; x=$(a; g() { f; })
+---
+2311 3:34-3:35 info
+=== check-set-e-suppressed 79|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; x=$(set -e; g $(f))
+---
+2311 3:37-3:38 info
+=== check-set-e-suppressed 80|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { set -e; }; x=$(f)
+---
+2311 3:30-3:31 info
+=== check-set-e-suppressed 81|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+if a; then set -e; fi; f() { :; }; f || a
+---
+2310 3:36-3:37 info
+=== check-set-e-suppressed 82|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+(set -e); f() { :; }; f || a
+---
+2310 3:23-3:24 info
+=== check-set-e-suppressed 83|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+x=$(set -e); f() { :; }; f || a
+---
+2310 3:26-3:27 info
+=== check-set-e-suppressed 84|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+g() { set -e; }; f() { :; }; f || a
+---
+2310 3:30-3:31 info
+=== check-set-e-suppressed 85|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -x -e; f() { :; }; f || a
+---
+2310 3:24-3:25 info
+=== check-set-e-suppressed 86|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -xe; f() { :; }; f || a
+---
+2310 3:22-3:23 info
+=== check-set-e-suppressed 87|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; f() { :; }; f || a
+---
+2310 3:33-3:34 info
+=== check-set-e-suppressed 88|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; unset -f f; f || a
+---
+2310 3:33-3:34 info
+=== check-set-e-suppressed 89|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; coproc f || a
+---
+2310 3:28-3:29 info
+=== check-set-e-suppressed 90|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; ${x:=$(f)}
+---
+2311 3:28-3:29 info
+=== check-set-e-suppressed 91|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; echo a > $(f) || b
+---
+2310 3:32-3:33 info
+2311 3:32-3:33 info
+=== check-set-e-suppressed 92|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; a() { :; }; b() { :; }; a | b || c
+---
+2310 3:33-3:34 info
+2310 3:37-3:38 info
+=== check-set-e-suppressed 93|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; if a; then f; fi || b
+---
+2310 3:32-3:33 info
+=== check-set-e-suppressed 94|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; case a in a) f;; esac || b
+---
+2310 3:34-3:35 info
+=== check-set-e-suppressed 95|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; for ((;;)); do f; done && b
+---
+2310 3:36-3:37 info
+=== check-set-e-suppressed 96|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; select x in a; do f; done && b
+---
+2310 3:39-3:40 info
+=== check-set-e-suppressed 97|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; for x in a; do f; done && b
+---
+2310 3:36-3:37 info
+=== check-set-e-suppressed 98|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; if ! { f; }; then a; fi
+---
+2310 3:28-3:29 info
+2310 3:28-3:29 info
+=== check-set-e-suppressed 99|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; ! f | a
+---
+2310 3:23-3:24 info
+=== check-set-e-suppressed 100|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; x=(a $(f))
+---
+2311 3:28-3:29 info
+=== check-set-e-suppressed 101|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; a[$(f)]=1
+---
+2311 3:25-3:26 info
+=== check-set-e-suppressed 102|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; ((x=$(f)))
+---
+2311 3:27-3:28 info
+=== check-set-e-suppressed 103|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; test $(f) = 1 && b
+---
+2310 3:28-3:29 info
+2311 3:28-3:29 info
+=== check-set-e-suppressed 104|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; f || a || f || b
+---
+2310 3:21-3:22 info
+2310 3:31-3:32 info
+=== check-set-e-suppressed 105|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; a || f || b
+---
+2310 3:26-3:27 info
+=== check-set-e-suppressed 106|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; f 2>&1 | a && b
+---
+2310 3:21-3:22 info
+=== check-set-e-suppressed 107|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; x=$(f && a)
+---
+2310 3:25-3:26 info
+2311 3:25-3:26 info
+=== check-set-e-suppressed 108|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; x=$(! f)
+---
+2310 3:27-3:28 info
+2311 3:27-3:28 info
+=== check-set-e-suppressed 109|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; x=$(f &)
+---
+2311 3:25-3:26 info
+=== check-set-e-suppressed 110|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; f || a # b
+b || c
+---
+2310 3:21-3:22 info
+=== check-set-e-suppressed 111|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+f() { :; }; f || a
+---
+=== check-set-e-suppressed 112|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; a && f
+---
+=== check-set-e-suppressed 113|case.sh|2310,2311|fix
+#!/bin/bash
+# shellcheck enable=check-set-e-suppressed
+set -e; f() { :; }; a || f
+---
+=== check-unassigned-uppercase 1|case.sh|2154|fix
+#!/bin/bash
+# shellcheck enable=check-unassigned-uppercase
+a $x "$y" $1 "$@" $* $# $? $- $$ $! $0 $_ $10
+a $((x + $y)) $(($1)) $[$x]
+a <<<$x > $y
+x=$y; z[$i]=$j; let a=$b
+for i in $x; do a; done
+case $x in $y) a;; esac
+[[ $x = $y ]]
+[ $x ]
+a ${x:-$y} ${x[$i]} ${x#$y} ${x/$a/$b} ${x:$a:$b}
+a $x$y a$x
+---
+2154 3:7-3:9 warning
+2154 6:13-6:15 warning
+2154 6:23-6:25 warning
+=== check-unassigned-uppercase 2|case.sh|2154|fix
+#!/bin/bash
+# shellcheck enable=check-unassigned-uppercase
+a "$x$y a$x b"
+a `b $x`
+a "`b $x`"
+a "`b "$x"`"
+a $x[1] "$x[1]"
+a '$x' \$x "\$x" $'$x' $"$x"
+a "`b \$x`"
+eval "$x \$y"
+trap "a $x" EXIT
+a $x{b,c} {$a,$b}
+---
+2154 3:4-3:6 warning
+2154 3:6-3:8 warning
+2154 12:12-12:14 warning
+2154 12:15-12:17 warning
+=== check-unassigned-uppercase 3|case.sh|2154|fix
+#!/bin/bash
+# shellcheck enable=check-unassigned-uppercase
+((x = $y))
+$x
+$x=1
+x=($a $b) x=([$a]=$b)
+$x a
+time $x
+! $x
+a | $x & b
+if $x; then a; fi
+a $x_y $xy1 $_x $__
+---
+2154 3:7-3:9 warning
+2154 6:4-6:6 warning
+2154 6:7-6:9 warning
+2154 12:3-12:7 warning
+2154 12:8-12:12 warning
+2154 12:13-12:16 warning
+2154 12:17-12:20 warning
+=== check-unassigned-uppercase 4|case.sh|2154|fix
+#!/bin/bash
+# shellcheck enable=check-unassigned-uppercase
+echo $x$1$y
+x=1; a $x "$x" ${x} ${#x} $# $? $1 $$ $! $((1)) $- $(b) ${x%a} ${x-1} ${x:-1}
+x=1; a <<<$x > $x
+x=1; for i in $x $?; do a; done
+x=1; case $x in $x) a;; esac
+x=1; [[ $x = $x ]]; [ $x = $? ]; [ -n $x ]
+x=1; $x $x
+x=1; a $x$x b$x "a"$x
+x=1; a $((x + $x)) ${y:$x} ${y:-$x}
+x=1; a=($x); a[$x]=$x
+---
+2154 3:10-3:12 warning
+=== check-unassigned-uppercase 5|case.sh|2154|fix
+#!/bin/bash
+# shellcheck enable=check-unassigned-uppercase
+a <<E
+$x ${y} $1 $?
+E
+---
+2154 4:1-4:3 warning
+2154 4:4-4:8 warning
+=== check-unassigned-uppercase 6|case.sh|2154|fix
+#!/bin/bash
+# shellcheck enable=check-unassigned-uppercase
+declare x=$y $z
+---
+2154 3:11-3:13 warning
+2154 3:14-3:16 warning
+=== check-unassigned-uppercase 7|case.sh|2154|fix
+#!/bin/bash
+# shellcheck enable=check-unassigned-uppercase
+f() { $x; }
+---
+2154 3:7-3:9 warning
+=== check-unassigned-uppercase 8|case.sh|2154|fix
+#!/bin/bash
+# shellcheck enable=check-unassigned-uppercase
+[[ $x = a || $y ]]
+---
+2154 3:4-3:6 warning
+=== check-unassigned-uppercase 9|case.sh|2154|fix
+#!/bin/bash
+# shellcheck enable=check-unassigned-uppercase
+x=1; ((x = $x)); let a=$x
+x=1; a {$x,b} $x{a,b}
+a ${#x} ${#x[@]} $# ${x[0]} ${x[@]} ${x[*]} $* $@
+x=(1); a ${x[0]} $x
+a $UID $EUID $PPID $RANDOM $SECONDS $LINENO $BASHPID $COLUMNS $LINES $OPTIND $OPTARG $PWD $HOME $SHLVL $GROUPS
+x=1; a `b $x` "$(b $x)" $(($x))
+x=$?; a $x; y=$#; b $y; z=$((1)); c $z
+x=1; a $x[1] ${x//a/$x}
+x=1; time $x; ! a $x; a $x | b $x
+x=1; [ $x -eq 1 ]; test $x -gt 2; [[ $x -eq 1 ]]
+---
+=== check-unassigned-uppercase 10|case.sh|2154|fix
+#!/bin/bash
+# shellcheck enable=check-unassigned-uppercase
+for x in 1 2; do a $x; done
+for x in a b; do a $x; done
+x=; a $x
+x=1; exec 3>&$x; a >&$x <&$x
+x=1; export a=$x b$x; env a=$x; make a=$x
+x=1; y=$x$x z=a$x; a=1 b $x
+a $1
+x=a; a $x
+unset x; a $x
+[ "$x" ]
+---
+=== check-unassigned-uppercase 11|case.sh|2154|fix
+#!/bin/bash
+# shellcheck enable=check-unassigned-uppercase
+[ -n "$x" ]
+[ x ]
+[ "$(a)" ]
+[ `a` ]
+[[ $x ]]
+[[ "$x" ]]
+[[ $(a) ]]
+[[ x ]]
+[[ a$x ]]
+[ a"$x" ]
+---
+=== deprecate-which 1|case.sh|2230|fix
+#!/bin/bash
+# shellcheck enable=deprecate-which
+a $x "$y" $1 "$@" $* $# $? $- $$ $! $0 $_ $10
+a $((x + $y)) $(($1)) $[$x]
+a <<<$x > $y
+x=$y; z[$i]=$j; let a=$b
+for i in $x; do a; done
+case $x in $y) a;; esac
+[[ $x = $y ]]
+[ $x ]
+a ${x:-$y} ${x[$i]} ${x#$y} ${x/$a/$b} ${x:$a:$b}
+a $x$y a$x
+---
+=== deprecate-which 2|case.sh|2230|fix
+#!/bin/bash
+# shellcheck enable=deprecate-which
+a "$x$y a$x b"
+a `b $x`
+a "`b $x`"
+a "`b "$x"`"
+a $x[1] "$x[1]"
+a '$x' \$x "\$x" $'$x' $"$x"
+a "`b \$x`"
+eval "$x \$y"
+trap "a $x" EXIT
+a $x{b,c} {$a,$b}
+---
+=== deprecate-which 3|case.sh|2230|fix
+#!/bin/bash
+# shellcheck enable=deprecate-which
+((x = $y))
+$x
+$x=1
+x=($a $b) x=([$a]=$b)
+$x a
+time $x
+! $x
+a | $x & b
+if $x; then a; fi
+a $x_y $xy1 $_x $__
+---
+=== quote-safe-variables 1|case.sh|2248|fix
+#!/bin/bash
+# shellcheck enable=quote-safe-variables
+echo $x$1$y
+x=1; a $x "$x" ${x} ${#x} $# $? $1 $$ $! $((1)) $- $(b) ${x%a} ${x-1} ${x:-1}
+x=1; a <<<$x > $x
+x=1; for i in $x $?; do a; done
+x=1; case $x in $x) a;; esac
+x=1; [[ $x = $x ]]; [ $x = $? ]; [ -n $x ]
+x=1; $x $x
+x=1; a $x$x b$x "a"$x
+x=1; a $((x + $x)) ${y:$x} ${y:-$x}
+x=1; a=($x); a[$x]=$x
+---
+2248 4:8-4:10 style 7@4:8-4:8>"\"" 7@4:10-4:10<"\""
+2248 4:16-4:20 style 7@4:16-4:16>"\"" 7@4:20-4:20<"\""
+2248 4:57-4:63 style 7@4:57-4:57>"\"" 7@4:63-4:63<"\""
+2248 4:64-4:70 style 7@4:64-4:64>"\"" 7@4:70-4:70<"\""
+2248 4:71-4:78 style 7@4:71-4:71>"\"" 7@4:78-4:78<"\""
+2248 5:11-5:13 style 8@5:11-5:11>"\"" 8@5:13-5:13<"\""
+2248 5:16-5:18 style 8@5:16-5:16>"\"" 8@5:18-5:18<"\""
+2248 8:23-8:25 style 8@8:23-8:23>"\"" 8@8:25-8:25<"\""
+2248 8:39-8:41 style 8@8:39-8:39>"\"" 8@8:41-8:41<"\""
+2248 9:9-9:11 style 7@9:9-9:9>"\"" 7@9:11-9:11<"\""
+2248 10:8-10:10 style 7@10:8-10:8>"\"" 7@10:10-10:10<"\""
+2248 10:10-10:12 style 7@10:10-10:10>"\"" 7@10:12-10:12<"\""
+2248 10:14-10:16 style 7@10:14-10:14>"\"" 7@10:16-10:16<"\""
+2248 10:20-10:22 style 7@10:20-10:20>"\"" 7@10:22-10:22<"\""
+=== quote-safe-variables 2|case.sh|2248|fix
+#!/bin/bash
+# shellcheck enable=quote-safe-variables
+x=1; ((x = $x)); let a=$x
+x=1; a {$x,b} $x{a,b}
+a ${#x} ${#x[@]} $# ${x[0]} ${x[@]} ${x[*]} $* $@
+x=(1); a ${x[0]} $x
+a $UID $EUID $PPID $RANDOM $SECONDS $LINENO $BASHPID $COLUMNS $LINES $OPTIND $OPTARG $PWD $HOME $SHLVL $GROUPS
+x=1; a `b $x` "$(b $x)" $(($x))
+x=$?; a $x; y=$#; b $y; z=$((1)); c $z
+x=1; a $x[1] ${x//a/$x}
+x=1; time $x; ! a $x; a $x | b $x
+x=1; [ $x -eq 1 ]; test $x -gt 2; [[ $x -eq 1 ]]
+---
+2248 4:9-4:11 style 9@4:9-4:9>"\"" 9@4:11-4:11<"\""
+2248 4:15-4:17 style 7@4:15-4:15>"\"" 7@4:17-4:17<"\""
+2248 5:21-5:28 style 7@5:21-5:21>"\"" 7@5:28-5:28<"\""
+2248 5:37-5:44 style 7@5:37-5:37>"\"" 7@5:44-5:44<"\""
+2248 7:3-7:7 style 7@7:3-7:3>"\"" 7@7:7-7:7<"\""
+2248 7:8-7:13 style 7@7:8-7:8>"\"" 7@7:13-7:13<"\""
+2248 7:14-7:19 style 7@7:14-7:14>"\"" 7@7:19-7:19<"\""
+2248 7:20-7:27 style 7@7:20-7:20>"\"" 7@7:27-7:27<"\""
+2248 7:28-7:36 style 7@7:28-7:28>"\"" 7@7:36-7:36<"\""
+2248 7:37-7:44 style 7@7:37-7:37>"\"" 7@7:44-7:44<"\""
+2248 7:45-7:53 style 7@7:45-7:45>"\"" 7@7:53-7:53<"\""
+2248 7:54-7:62 style 7@7:54-7:54>"\"" 7@7:62-7:62<"\""
+2248 7:63-7:69 style 7@7:63-7:63>"\"" 7@7:69-7:69<"\""
+2248 7:70-7:77 style 7@7:70-7:70>"\"" 7@7:77-7:77<"\""
+2248 7:97-7:103 style 7@7:97-7:97>"\"" 7@7:103-7:103<"\""
+2248 8:11-8:13 style 12@8:11-8:11>"\"" 12@8:13-8:13<"\""
+2248 8:20-8:22 style 13@8:20-8:20>"\"" 13@8:22-8:22<"\""
+2248 9:9-9:11 style 7@9:9-9:9>"\"" 7@9:11-9:11<"\""
+2248 9:21-9:23 style 7@9:21-9:21>"\"" 7@9:23-9:23<"\""
+2248 9:37-9:39 style 7@9:37-9:37>"\"" 7@9:39-9:39<"\""
+2248 10:8-10:10 style 7@10:8-10:8>"\"" 7@10:10-10:10<"\""
+2248 10:14-10:24 style 7@10:14-10:14>"\"" 7@10:24-10:24<"\""
+2248 11:19-11:21 style 8@11:19-11:19>"\"" 8@11:21-11:21<"\""
+2248 11:25-11:27 style 7@11:25-11:25>"\"" 7@11:27-11:27<"\""
+2248 11:32-11:34 style 7@11:32-11:32>"\"" 7@11:34-11:34<"\""
+2248 12:8-12:10 style 8@12:8-12:8>"\"" 8@12:10-12:10<"\""
+2248 12:25-12:27 style 7@12:25-12:25>"\"" 7@12:27-12:27<"\""
+=== quote-safe-variables 3|case.sh|2248|fix
+#!/bin/bash
+# shellcheck enable=quote-safe-variables
+for x in 1 2; do a $x; done
+for x in a b; do a $x; done
+x=; a $x
+x=1; exec 3>&$x; a >&$x <&$x
+x=1; export a=$x b$x; env a=$x; make a=$x
+x=1; y=$x$x z=a$x; a=1 b $x
+a $1
+x=a; a $x
+unset x; a $x
+[ "$x" ]
+---
+2248 3:20-3:22 style 10@3:20-3:20>"\"" 10@3:22-3:22<"\""
+2248 4:20-4:22 style 10@4:20-4:20>"\"" 10@4:22-4:22<"\""
+2248 6:14-6:16 style 8@6:14-6:14>"\"" 8@6:16-6:16<"\""
+2248 6:22-6:24 style 8@6:22-6:22>"\"" 8@6:24-6:24<"\""
+2248 6:27-6:29 style 8@6:27-6:27>"\"" 8@6:29-6:29<"\""
+2248 7:19-7:21 style 7@7:19-7:19>"\"" 7@7:21-7:21<"\""
+2248 7:29-7:31 style 7@7:29-7:29>"\"" 7@7:31-7:31<"\""
+2248 7:40-7:42 style 7@7:40-7:40>"\"" 7@7:42-7:42<"\""
+2248 8:26-8:28 style 7@8:26-8:26>"\"" 7@8:28-8:28<"\""
+2248 10:8-10:10 style 7@10:8-10:8>"\"" 7@10:10-10:10<"\""
+=== quote-safe-variables 4|case.sh|2248|fix
+#!/bin/bash
+# shellcheck enable=quote-safe-variables
+echo ${FOO} "$FOO"
+echo ${FOO:-a}
+[ $FOO ]
+[ -n "$FOO" ]; echo $FOO
+FOO=1; echo $FOO
+echo $PATH $HOME $LINES
+echo $FOo $_FOO $FOO_1 $F
+FOO=$FOO
+export FOO; echo $FOO
+echo $((FOO + 1))
+---
+2248 7:13-7:17 style 7@7:13-7:13>"\"" 7@7:17-7:17<"\""
+2248 8:18-8:24 style 7@8:18-8:18>"\"" 7@8:24-8:24<"\""
+2248 11:18-11:22 style 7@11:18-11:18>"\"" 7@11:22-11:22<"\""
+=== quote-safe-variables 5|case.sh|2248|fix
+#!/bin/bash
+# shellcheck enable=quote-safe-variables
+echo ${FOO[1]} ${#FOO}
+: ${FOO?}
+: ${FOO:=a}; echo $FOO
+echo $foo $FOO
+unset FOO; echo $FOO
+read FOO; echo $FOO
+echo ${!FOO}
+export FOO=$FOO
+. x; echo $FOO
+echo $FOP; FOO=1; echo $FOO
+---
+2248 12:24-12:28 style 7@12:24-12:24>"\"" 7@12:28-12:28<"\""
+=== quote-safe-variables 6|case.sh|2248|fix
+#!/bin/bash
+# shellcheck enable=quote-safe-variables
+echo $FOP; FOO=1
+echo $FO_O; FOO=1; echo $FOO
+echo $PIPEFAIL $CC $CFLAGS $DISPLAY $EDITOR $USER $TERM $XDG_X $BASH_X $HOSTNAME
+x["$i"]=$k
+x[$i]=$k
+x["$i"]=k
+x[$i]=k
+x[$i]=$(a $k)
+x[a$i]=$k
+x["a$i"]=$k
+---
+2248 4:25-4:29 style 7@4:25-4:25>"\"" 7@4:29-4:29<"\""
+=== quote-safe-variables 7|case.sh|2248|fix
+#!/bin/bash
+# shellcheck enable=quote-safe-variables
+x=1; y=$x; declare z=$x; export w=$x; readonly $x; local v=$x
+---
+2248 3:48-3:50 style 7@3:48-3:48>"\"" 7@3:50-3:50<"\""
+=== quote-safe-variables 8|case.sh|2248|fix
+#!/bin/bash
+# shellcheck enable=quote-safe-variables
+x=1; echo $x; printf $x; exit $x; return $?; exit $?; exit $#
+---
+2248 3:11-3:13 style 7@3:11-3:11>"\"" 7@3:13-3:13<"\""
+2248 3:22-3:24 style 7@3:22-3:22>"\"" 7@3:24-3:24<"\""
+2248 3:31-3:33 style 7@3:31-3:31>"\"" 7@3:33-3:33<"\""
+=== quote-safe-variables 9|case.sh|2248|fix
+#!/bin/bash
+# shellcheck enable=quote-safe-variables
+declare -i x; a $x
+---
+2248 3:17-3:19 style 7@3:17-3:17>"\"" 7@3:19-3:19<"\""
+=== quote-safe-variables 10|case.sh|2248|fix
+#!/bin/bash
+# shellcheck enable=quote-safe-variables
+x=1; f() { a $x; }
+---
+2248 3:14-3:16 style 11@3:14-3:14>"\"" 11@3:16-3:16<"\""
+=== quote-safe-variables 11|case.sh|2248|fix
+#!/bin/bash
+# shellcheck enable=quote-safe-variables
+a $x "$y" $1 "$@" $* $# $? $- $$ $! $0 $_ $10
+a $((x + $y)) $(($1)) $[$x]
+a <<<$x > $y
+x=$y; z[$i]=$j; let a=$b
+for i in $x; do a; done
+case $x in $y) a;; esac
+[[ $x = $y ]]
+[ $x ]
+a ${x:-$y} ${x[$i]} ${x#$y} ${x/$a/$b} ${x:$a:$b}
+a $x$y a$x
+---
+=== quote-safe-variables 12|case.sh|2248|fix
+#!/bin/bash
+# shellcheck enable=quote-safe-variables
+a "$x$y a$x b"
+a `b $x`
+a "`b $x`"
+a "`b "$x"`"
+a $x[1] "$x[1]"
+a '$x' \$x "\$x" $'$x' $"$x"
+a "`b \$x`"
+eval "$x \$y"
+trap "a $x" EXIT
+a $x{b,c} {$a,$b}
+---
+=== quote-safe-variables 13|case.sh|2248|fix
+#!/bin/bash
+# shellcheck enable=quote-safe-variables
+((x = $y))
+$x
+$x=1
+x=($a $b) x=([$a]=$b)
+$x a
+time $x
+! $x
+a | $x & b
+if $x; then a; fi
+a $x_y $xy1 $_x $__
+---
+=== require-double-brackets 1|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+x=1; a $x "$x" ${x} ${#x} $# $? $1 $$ $! $((1)) $- $(b) ${x%a} ${x-1} ${x:-1}
+x=1; a <<<$x > $x
+x=1; for i in $x $?; do a; done
+x=1; case $x in $x) a;; esac
+x=1; [[ $x = $x ]]; [ $x = $? ]; [ -n $x ]
+x=1; $x $x
+x=1; a $x$x b$x "a"$x
+x=1; a $((x + $x)) ${y:$x} ${y:-$x}
+x=1; a=($x); a[$x]=$x
+x=1; ((x = $x)); let a=$x
+---
+2292 7:21-7:32 style 5@7:21-7:21>"[" 5@7:32-7:32<"]"
+2292 7:34-7:43 style 5@7:34-7:34>"[" 5@7:43-7:43<"]"
+=== require-double-brackets 2|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+x=1; a {$x,b} $x{a,b}
+a ${#x} ${#x[@]} $# ${x[0]} ${x[@]} ${x[*]} $* $@
+x=(1); a ${x[0]} $x
+a $UID $EUID $PPID $RANDOM $SECONDS $LINENO $BASHPID $COLUMNS $LINES $OPTIND $OPTARG $PWD $HOME $SHLVL $GROUPS
+x=1; a `b $x` "$(b $x)" $(($x))
+x=$?; a $x; y=$#; b $y; z=$((1)); c $z
+x=1; a $x[1] ${x//a/$x}
+x=1; time $x; ! a $x; a $x | b $x
+x=1; [ $x -eq 1 ]; test $x -gt 2; [[ $x -eq 1 ]]
+for x in 1 2; do a $x; done
+---
+2292 11:6-11:18 style 5@11:6-11:6>"[" 5@11:18-11:18<"]"
+=== require-double-brackets 3|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+for x in a b; do a $x; done
+x=; a $x
+x=1; exec 3>&$x; a >&$x <&$x
+x=1; export a=$x b$x; env a=$x; make a=$x
+x=1; y=$x$x z=a$x; a=1 b $x
+a $1
+x=a; a $x
+unset x; a $x
+[ $x ]
+[ "$x" ]
+---
+2292 11:1-11:7 style 5@11:1-11:1>"[" 5@11:7-11:7<"]"
+2292 12:1-12:9 style 5@12:1-12:1>"[" 5@12:9-12:9<"]"
+=== require-double-brackets 4|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ -n "$x" ]
+[ x ]
+[ "$(a)" ]
+[ `a` ]
+[[ $x ]]
+[[ "$x" ]]
+[[ $(a) ]]
+[[ x ]]
+[[ a$x ]]
+[ a"$x" ]
+---
+2292 3:1-3:12 style 5@3:1-3:1>"[" 5@3:12-3:12<"]"
+2292 4:1-4:6 style 5@4:1-4:1>"[" 5@4:6-4:6<"]"
+2292 5:1-5:11 style 5@5:1-5:1>"[" 5@5:11-5:11<"]"
+2292 6:1-6:8 style 5@6:1-6:1>"[" 5@6:8-6:8<"]"
+2292 12:1-12:10 style 5@12:1-12:1>"[" 5@12:10-12:10<"]"
+=== require-double-brackets 5|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+test "$x" -a "$y"
+[ $? ]
+[ $# ]
+[ $1 ]
+[ $@ ]
+[ "${x[@]}" ]
+[ ${x:-a} ]
+[ $((1)) ]
+[ $x$y ]
+[ "$x" = a -a "$y" ]
+---
+2292 4:1-4:7 style 5@4:1-4:1>"[" 5@4:7-4:7<"]"
+2292 5:1-5:7 style 5@5:1-5:1>"[" 5@5:7-5:7<"]"
+2292 6:1-6:7 style 5@6:1-6:1>"[" 5@6:7-6:7<"]"
+2292 7:1-7:7 style 5@7:1-7:1>"[" 5@7:7-7:7<"]"
+2292 8:1-8:14 style 5@8:1-8:1>"[" 5@8:14-8:14<"]"
+2292 9:1-9:12 style 5@9:1-9:1>"[" 5@9:12-9:12<"]"
+2292 10:1-10:11 style 5@10:1-10:1>"[" 5@10:11-10:11<"]"
+2292 11:1-11:9 style 5@11:1-11:1>"[" 5@11:9-11:9<"]"
+2292 12:1-12:21 style
+=== require-double-brackets 6|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ ${#x} ]
+[ "$x$(a)" ]
+[[ $x$(a) ]]
+[ $(a) ]
+[ "a" ]
+[ "" ]
+[ x$x ]
+[ <(a) ]
+[ $"$x" ]
+[ '$x' ]
+---
+2292 3:1-3:10 style 5@3:1-3:1>"[" 5@3:10-3:10<"]"
+2292 4:1-4:13 style 5@4:1-4:1>"[" 5@4:13-4:13<"]"
+2292 6:1-6:9 style 5@6:1-6:1>"[" 5@6:9-6:9<"]"
+2292 7:1-7:8 style 5@7:1-7:1>"[" 5@7:8-7:8<"]"
+2292 8:1-8:7 style 5@8:1-8:1>"[" 5@8:7-8:7<"]"
+2292 9:1-9:8 style 5@9:1-9:1>"[" 5@9:8-9:8<"]"
+2292 10:1-10:9 style 5@10:1-10:1>"[" 5@10:9-10:9<"]"
+2292 11:1-11:10 style 5@11:1-11:1>"[" 5@11:10-11:10<"]"
+2292 12:1-12:9 style 5@12:1-12:1>"[" 5@12:9-12:9<"]"
+=== require-double-brackets 7|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $x \= 1 ]
+[ ! $x = 1 ]
+[[ $x != 1 ]]
+[ $x "=" 1 ]
+[[ a = b ]]
+[ $x = 1 && $y = 1 ]
+[[ $x="1" ]]
+[ "$x" = "" ] || [ "$x" = b ]
+! [ -n $x ]
+! [ -z $x ]
+---
+2292 3:1-3:12 style 5@3:1-3:1>"[" 5@3:12-3:12<"]"
+2292 4:1-4:13 style 5@4:1-4:1>"[" 5@4:13-4:13<"]"
+2292 6:1-6:13 style 5@6:1-6:1>"[" 5@6:13-6:13<"]"
+2292 8:1-8:21 style
+2292 10:1-10:14 style 6@10:1-10:1>"[" 6@10:14-10:14<"]"
+2292 10:18-10:30 style 6@10:18-10:18>"[" 6@10:30-10:30<"]"
+2292 11:3-11:12 style 6@11:3-11:3>"[" 6@11:12-11:12<"]"
+2292 12:3-12:12 style 6@12:3-12:3>"[" 6@12:12-12:12<"]"
+=== require-double-brackets 8|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+! [[ -n $x ]]
+[ ! -n $x ]
+[ ! -z $x ]
+[[ ! -n $x ]]
+! test -n $x
+test ! -z $x
+[ ! $x = a ]
+[ ! $x == a ]
+[ ! $x != a ]
+[ ! $x -eq 1 ]
+---
+2292 4:1-4:12 style 5@4:1-4:1>"[" 5@4:12-4:12<"]"
+2292 5:1-5:12 style 5@5:1-5:1>"[" 5@5:12-5:12<"]"
+2292 9:1-9:13 style 5@9:1-9:1>"[" 5@9:13-9:13<"]"
+2292 10:1-10:14 style 5@10:1-10:1>"[" 5@10:14-10:14<"]"
+2292 11:1-11:14 style 5@11:1-11:1>"[" 5@11:14-11:14<"]"
+2292 12:1-12:15 style 5@12:1-12:1>"[" 5@12:15-12:15<"]"
+=== require-double-brackets 9|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ ! $x -ne 1 ]
+[ ! $x -lt 1 ]
+[ ! $x -le 1 ]
+[ ! $x -gt 1 ]
+[ ! $x -ge 1 ]
+[ ! $x \< 1 ]
+[[ ! $x < 1 ]]
+[[ ! $x > 1 ]]
+[[ ! $x =~ 1 ]]
+[ ! $x -nt 1 ]
+---
+2292 3:1-3:15 style 5@3:1-3:1>"[" 5@3:15-3:15<"]"
+2292 4:1-4:15 style 5@4:1-4:1>"[" 5@4:15-4:15<"]"
+2292 5:1-5:15 style 5@5:1-5:1>"[" 5@5:15-5:15<"]"
+2292 6:1-6:15 style 5@6:1-6:1>"[" 5@6:15-6:15<"]"
+2292 7:1-7:15 style 5@7:1-7:1>"[" 5@7:15-7:15<"]"
+2292 8:1-8:14 style 5@8:1-8:1>"[" 5@8:14-8:14<"]"
+2292 12:1-12:15 style 5@12:1-12:1>"[" 5@12:15-12:15<"]"
+=== require-double-brackets 10|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ ! $x -ot 1 ]
+[ ! $x -ef 1 ]
+[ ! -e $x ]
+[ ! -f $x ]
+! [ -e $x ]
+! [ $x = a ]
+! [ $x -eq 1 ]
+! [ ! -z $x ]
+! [ $x -eq 1 ] && b
+! [ -n $x -a $y ]
+---
+2292 3:1-3:15 style 5@3:1-3:1>"[" 5@3:15-3:15<"]"
+2292 4:1-4:15 style 5@4:1-4:1>"[" 5@4:15-4:15<"]"
+2292 5:1-5:12 style 5@5:1-5:1>"[" 5@5:12-5:12<"]"
+2292 6:1-6:12 style 5@6:1-6:1>"[" 5@6:12-6:12<"]"
+2292 7:3-7:12 style 6@7:3-7:3>"[" 6@7:12-7:12<"]"
+2292 8:3-8:13 style 6@8:3-8:3>"[" 6@8:13-8:13<"]"
+2292 9:3-9:15 style 6@9:3-9:3>"[" 6@9:15-9:15<"]"
+2292 10:3-10:14 style 6@10:3-10:3>"[" 6@10:14-10:14<"]"
+2292 11:3-11:15 style 7@11:3-11:3>"[" 7@11:15-11:15<"]"
+2292 12:3-12:18 style
+=== require-double-brackets 11|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ ! -n $x -a ! -z $y ]
+[[ ! ( $x = a ) ]]
+[[ ! ( -n $x ) ]]
+[ ! \( $x = a \) ]
+if ! [ $x = a ]; then b; fi
+if ! [ -z $x ]; then b; else c; fi
+! ( [ $x = a ] )
+! { [ $x = a ]; }
+! [ $x = a ] > b
+! [ $x = a ] | b
+---
+2292 3:1-3:23 style
+2292 6:1-6:19 style 5@6:1-6:1>"[" 5@6:19-6:19<"]"
+2292 7:6-7:16 style 9@7:6-7:6>"[" 9@7:16-7:16<"]"
+2292 8:6-8:15 style 9@8:6-8:6>"[" 9@8:15-8:15<"]"
+2292 9:5-9:15 style 9@9:5-9:5>"[" 9@9:15-9:15<"]"
+2292 10:5-10:15 style 9@10:5-10:5>"[" 9@10:15-10:15<"]"
+2292 11:3-11:13 style 6@11:3-11:3>"[" 6@11:13-11:13<"]"
+2292 12:3-12:13 style 6@12:3-12:3>"[" 6@12:13-12:13<"]"
+=== require-double-brackets 12|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+! [ -z $x ] | b
+b | ! [ -z $x ]
+! [ $x ]
+! [ "$x" ]
+! (( $x == 1 ))
+! ((x == 1))
+((!x))
+((! (x == 1)))
+((!(x < 1)))
+[[ ! $x = a && ! $y = b ]]
+---
+2292 3:3-3:12 style 6@3:3-3:3>"[" 6@3:12-3:12<"]"
+2292 4:7-4:16 style 6@4:7-4:7>"[" 6@4:16-4:16<"]"
+2292 5:3-5:9 style 6@5:3-5:3>"[" 6@5:9-5:9<"]"
+2292 6:3-6:11 style 6@6:3-6:3>"[" 6@6:11-6:11<"]"
+=== require-double-brackets 13|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+echo ${FOO} "$FOO"
+echo ${FOO:-a}
+[ $FOO ]
+[ -n "$FOO" ]; echo $FOO
+FOO=1; echo $FOO
+echo $PATH $HOME $LINES
+echo $FOo $_FOO $FOO_1 $F
+FOO=$FOO
+export FOO; echo $FOO
+echo $((FOO + 1))
+---
+2292 5:1-5:9 style 5@5:1-5:1>"[" 5@5:9-5:9<"]"
+2292 6:1-6:14 style 5@6:1-6:1>"[" 5@6:14-6:14<"]"
+=== require-double-brackets 14|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $a =$b ]
+[ "$a" ="$b" -o c ]
+[ $a ==$b ]
+[ $a !=$b ]
+[ $a !="b" ]
+[ $a -eq$b ]
+[ $a -eq"1" ]
+[ $a -n$b ]
+[ -n$a ]
+[ -n"$a" ]
+---
+2292 3:1-3:11 style 5@3:1-3:1>"[" 5@3:11-3:11<"]"
+2292 4:1-4:20 style
+2292 5:1-5:12 style 5@5:1-5:1>"[" 5@5:12-5:12<"]"
+2292 6:1-6:12 style 5@6:1-6:1>"[" 5@6:12-6:12<"]"
+2292 7:1-7:13 style 5@7:1-7:1>"[" 5@7:13-7:13<"]"
+2292 8:1-8:13 style 5@8:1-8:1>"[" 5@8:13-8:13<"]"
+2292 9:1-9:14 style 5@9:1-9:1>"[" 5@9:14-9:14<"]"
+2292 10:1-10:12 style 5@10:1-10:1>"[" 5@10:12-10:12<"]"
+2292 11:1-11:9 style 5@11:1-11:1>"[" 5@11:9-11:9<"]"
+2292 12:1-12:11 style 5@12:1-12:1>"[" 5@12:11-12:11<"]"
+=== require-double-brackets 15|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ -1"$a" ]
+[ -d$a -a -x"$b" -o c ]
+test -n$a
+test -n"$a"
+test -z$a -a b
+[ $a -eq1 ]
+[ $a -lt"$b" ]
+[ $a -foo"$b" ]
+[ $a -foo$b ]
+[ $a -a$b ]
+---
+2292 3:1-3:11 style 5@3:1-3:1>"[" 5@3:11-3:11<"]"
+2292 4:1-4:24 style
+2292 8:1-8:12 style 5@8:1-8:1>"[" 5@8:12-8:12<"]"
+2292 9:1-9:15 style 5@9:1-9:1>"[" 5@9:15-9:15<"]"
+2292 10:1-10:16 style 5@10:1-10:1>"[" 5@10:16-10:16<"]"
+2292 11:1-11:14 style 5@11:1-11:1>"[" 5@11:14-11:14<"]"
+2292 12:1-12:12 style
+=== require-double-brackets 16|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $a -o$b ]
+[ $a -o"$b" ]
+[ $a =1 ]
+[ 1 ==$a ]
+[ $# =0 ]
+[ $a =a* ]
+[ a =a* ]
+[ $a -lt $b"c" ]
+[ $a =$b"c" ]
+[ $a ='c' ]
+---
+2292 3:1-3:12 style
+2292 4:1-4:14 style
+2292 5:1-5:10 style 5@5:1-5:1>"[" 5@5:10-5:10<"]"
+2292 6:1-6:11 style 5@6:1-6:1>"[" 5@6:11-6:11<"]"
+2292 7:1-7:10 style 5@7:1-7:1>"[" 5@7:10-7:10<"]"
+2292 8:1-8:11 style 5@8:1-8:1>"[" 5@8:11-8:11<"]"
+2292 9:1-9:10 style 5@9:1-9:1>"[" 5@9:10-9:10<"]"
+2292 10:1-10:17 style 5@10:1-10:1>"[" 5@10:17-10:17<"]"
+2292 11:1-11:14 style 5@11:1-11:1>"[" 5@11:14-11:14<"]"
+2292 12:1-12:12 style 5@12:1-12:1>"[" 5@12:12-12:12<"]"
+=== require-double-brackets 17|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ "$a" -a"b" = c ]
+[ -foo`a` ]
+[ -foo/$a ]
+[ -foo-$a ]
+[ -foo=$a ]
+[ -foo${a}b ]
+[ a = -foo$a ]
+[ $a = b -o$c = d ]
+[ $a -a(b) ]
+---
+2292 3:1-3:19 style
+2292 4:1-4:12 style 5@4:1-4:1>"[" 5@4:12-4:12<"]"
+2292 5:1-5:12 style 5@5:1-5:1>"[" 5@5:12-5:12<"]"
+2292 6:1-6:12 style 5@6:1-6:1>"[" 5@6:12-6:12<"]"
+2292 7:1-7:12 style 5@7:1-7:1>"[" 5@7:12-7:12<"]"
+2292 8:1-8:14 style 5@8:1-8:1>"[" 5@8:14-8:14<"]"
+2292 9:1-9:15 style 5@9:1-9:1>"[" 5@9:15-9:15<"]"
+2292 10:1-10:20 style
+2292 11:1-11:13 style
+=== require-double-brackets 18|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+echo $?; a $?; [ $? = 0 ]; [ $? -eq 0 ]; return $?; b=$?
+---
+2292 3:16-3:26 style 5@3:16-3:16>"[" 5@3:26-3:26<"]"
+2292 3:28-3:40 style 5@3:28-3:28>"[" 5@3:40-3:40<"]"
+=== require-double-brackets 19|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $x
+]
+---
+2292 3:1-4:2 style 5@3:1-3:1>"[" 5@4:2-4:2<"]"
+=== require-double-brackets 20|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ ! $x ]
+---
+2292 3:1-3:9 style 5@3:1-3:1>"[" 5@3:9-3:9<"]"
+=== require-double-brackets 21|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ ! "$x" ]
+---
+2292 3:1-3:11 style 5@3:1-3:1>"[" 5@3:11-3:11<"]"
+=== require-double-brackets 22|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $x -a $y ]
+---
+2292 3:1-3:13 style
+=== require-double-brackets 23|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $x -o -n "$y" ]
+---
+2292 3:1-3:18 style
+=== require-double-brackets 24|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ ~$x ]
+---
+2292 3:1-3:8 style 5@3:1-3:1>"[" 5@3:8-3:8<"]"
+=== require-double-brackets 25|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ -$x ]
+---
+2292 3:1-3:8 style 5@3:1-3:1>"[" 5@3:8-3:8<"]"
+=== require-double-brackets 26|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ *$x ]
+---
+2292 3:1-3:8 style 5@3:1-3:1>"[" 5@3:8-3:8<"]"
+=== require-double-brackets 27|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ {$x,a} ]
+---
+2292 3:1-3:11 style 5@3:1-3:1>"[" 5@3:11-3:11<"]"
+=== require-double-brackets 28|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+if [ $x ]; then a; fi
+---
+2292 3:4-3:10 style 8@3:4-3:4>"[" 8@3:10-3:10<"]"
+=== require-double-brackets 29|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[[ -n $x && $y ]] || [ $z ]
+---
+2292 3:22-3:28 style 6@3:22-3:22>"[" 6@3:28-3:28<"]"
+=== require-double-brackets 30|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $x && $y ]
+---
+2292 3:1-3:13 style
+=== require-double-brackets 31|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+a && [ $x ] | b &
+---
+2292 3:6-3:12 style 7@3:6-3:6>"[" 7@3:12-3:12<"]"
+=== require-double-brackets 32|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $x ] > y
+---
+2292 3:1-3:7 style 5@3:1-3:1>"[" 5@3:7-3:7<"]"
+=== require-double-brackets 33|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $x = 1 ]
+---
+2292 3:1-3:11 style 5@3:1-3:1>"[" 5@3:11-3:11<"]"
+=== require-double-brackets 34|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $x == 1 ]
+---
+2292 3:1-3:12 style 5@3:1-3:1>"[" 5@3:12-3:12<"]"
+=== require-double-brackets 35|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $x = 1 -a $y = 2 ]
+---
+2292 3:1-3:21 style
+=== require-double-brackets 36|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ ! ! -z $x ]
+---
+2292 3:1-3:14 style 5@3:1-3:1>"[" 5@3:14-3:14<"]"
+=== require-double-brackets 37|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ '!' -z $x ]
+---
+2292 3:1-3:14 style 5@3:1-3:1>"[" 5@3:14-3:14<"]"
+=== require-double-brackets 38|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ \! -z $x ]
+---
+2292 3:1-3:13 style 5@3:1-3:1>"[" 5@3:13-3:13<"]"
+=== require-double-brackets 39|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ ! -v $x ]
+---
+2292 3:1-3:12 style 5@3:1-3:1>"[" 5@3:12-3:12<"]"
+=== require-double-brackets 40|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ ! $x \> 1 ]
+---
+2292 3:1-3:14 style 5@3:1-3:1>"[" 5@3:14-3:14<"]"
+=== require-double-brackets 41|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ ! $x \<= 1 ]
+---
+2292 3:1-3:15 style 5@3:1-3:1>"[" 5@3:15-3:15<"]"
+=== require-double-brackets 42|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+! time [ -z $x ]
+---
+2292 3:8-3:17 style 9@3:8-3:8>"[" 9@3:17-3:17<"]"
+=== require-double-brackets 43|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+time ! [ -z $x ]
+---
+2292 3:8-3:17 style 9@3:8-3:8>"[" 9@3:17-3:17<"]"
+=== require-double-brackets 44|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ ! $x -eq 1 && ! -z $y ]
+---
+2292 3:1-3:26 style
+=== require-double-brackets 45|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+until [ ! -z $x ]; do a; done
+---
+2292 3:7-3:18 style 8@3:7-3:7>"[" 8@3:18-3:18<"]"
+=== require-double-brackets 46|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+while ! [ $x = a ]; do a; done
+---
+2292 3:9-3:19 style 9@3:9-3:9>"[" 9@3:19-3:19<"]"
+=== require-double-brackets 47|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ ! 1 -gt $x ]
+---
+2292 3:1-3:15 style 5@3:1-3:1>"[" 5@3:15-3:15<"]"
+=== require-double-brackets 48|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ a =b ]
+---
+2292 3:1-3:9 style 5@3:1-3:1>"[" 5@3:9-3:9<"]"
+=== require-double-brackets 49|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ a=b ]
+---
+2292 3:1-3:8 style 5@3:1-3:1>"[" 5@3:8-3:8<"]"
+=== require-double-brackets 50|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ "$a"=b ]
+---
+2292 3:1-3:11 style 5@3:1-3:1>"[" 5@3:11-3:11<"]"
+=== require-double-brackets 51|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ "$a" =$b ]
+---
+2292 3:1-3:13 style 5@3:1-3:1>"[" 5@3:13-3:13<"]"
+=== require-double-brackets 52|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ -z"$a" -a b ]
+---
+2292 3:1-3:16 style
+=== require-double-brackets 53|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ ! $a ="c" ]
+---
+2292 3:1-3:14 style 5@3:1-3:1>"[" 5@3:14-3:14<"]"
+=== require-double-brackets 54|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $a =~b ]
+---
+2292 3:1-3:11 style 5@3:1-3:1>"[" 5@3:11-3:11<"]"
+=== require-double-brackets 55|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $a =~ b ]
+---
+2292 3:1-3:12 style 5@3:1-3:1>"[" 5@3:12-3:12<"]"
+=== require-double-brackets 56|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $a >b ]
+---
+2292 3:1-3:10 style
+=== require-double-brackets 57|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $a \<b ]
+---
+2292 3:1-3:11 style
+=== require-double-brackets 58|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $a \<$b ]
+---
+2292 3:1-3:12 style
+=== require-double-brackets 59|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $a \>"b" ]
+---
+2292 3:1-3:13 style
+=== require-double-brackets 60|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $a "="b ]
+---
+2292 3:1-3:12 style 5@3:1-3:1>"[" 5@3:12-3:12<"]"
+=== require-double-brackets 61|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ =b ]
+---
+2292 3:1-3:7 style 5@3:1-3:1>"[" 5@3:7-3:7<"]"
+=== require-double-brackets 62|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ =b = c ]
+---
+2292 3:1-3:11 style 5@3:1-3:1>"[" 5@3:11-3:11<"]"
+=== require-double-brackets 63|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $a =$(b $c) ]
+---
+2292 3:1-3:16 style 5@3:1-3:1>"[" 5@3:16-3:16<"]"
+=== require-double-brackets 64|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ `a` ="b" ]
+---
+2292 3:1-3:13 style 5@3:1-3:1>"[" 5@3:13-3:13<"]"
+=== require-double-brackets 65|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ -foo"$a" ]
+---
+2292 3:1-3:13 style 5@3:1-3:1>"[" 5@3:13-3:13<"]"
+=== require-double-brackets 66|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ -foo$a ]
+---
+2292 3:1-3:11 style 5@3:1-3:1>"[" 5@3:11-3:11<"]"
+=== require-double-brackets 67|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ -d"$a"/b ]
+---
+2292 3:1-3:13 style 5@3:1-3:1>"[" 5@3:13-3:13<"]"
+=== require-double-brackets 68|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ -d'b' ]
+---
+2292 3:1-3:10 style 5@3:1-3:1>"[" 5@3:10-3:10<"]"
+=== require-double-brackets 69|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ -d$a -a -f$b ]
+---
+2292 3:1-3:17 style
+=== require-double-brackets 70|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ -d`a` ]
+---
+2292 3:1-3:10 style 5@3:1-3:1>"[" 5@3:10-3:10<"]"
+=== require-double-brackets 71|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ ! -d$a ]
+---
+2292 3:1-3:11 style 5@3:1-3:1>"[" 5@3:11-3:11<"]"
+=== require-double-brackets 72|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ ! -d"$a" ]
+---
+2292 3:1-3:13 style 5@3:1-3:1>"[" 5@3:13-3:13<"]"
+=== require-double-brackets 73|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ -D"$a" ]
+---
+2292 3:1-3:11 style 5@3:1-3:1>"[" 5@3:11-3:11<"]"
+=== require-double-brackets 74|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ -db"$a" ]
+---
+2292 3:1-3:12 style 5@3:1-3:1>"[" 5@3:12-3:12<"]"
+=== require-double-brackets 75|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ "$1" ="" ]
+---
+2292 3:1-3:13 style 5@3:1-3:1>"[" 5@3:13-3:13<"]"
+=== require-double-brackets 76|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ "$1" ="-h" ] || [ "$1" ="--help" ]
+---
+2292 3:1-3:15 style 6@3:1-3:1>"[" 6@3:15-3:15<"]"
+2292 3:19-3:37 style 6@3:19-3:19>"[" 6@3:37-3:37<"]"
+=== require-double-brackets 77|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $a =-1 ]
+---
+2292 3:1-3:11 style 5@3:1-3:1>"[" 5@3:11-3:11<"]"
+=== require-double-brackets 78|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ ${#a} =1 ]
+---
+2292 3:1-3:13 style 5@3:1-3:1>"[" 5@3:13-3:13<"]"
+=== require-double-brackets 79|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $a ="$b" -a c =d ]
+---
+2292 3:1-3:21 style
+=== require-double-brackets 80|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ "$a" =b"$c"* ]
+---
+2292 3:1-3:17 style 5@3:1-3:1>"[" 5@3:17-3:17<"]"
+=== require-double-brackets 81|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ ! "$a" =b ]
+---
+2292 3:1-3:14 style 5@3:1-3:1>"[" 5@3:14-3:14<"]"
+=== require-double-brackets 82|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ \( "$a" =b \) ]
+---
+2292 3:1-3:18 style
+=== require-double-brackets 83|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $a '=' b ]
+---
+2292 3:1-3:13 style 5@3:1-3:1>"[" 5@3:13-3:13<"]"
+=== require-double-brackets 84|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $a \=b ]
+---
+2292 3:1-3:11 style 5@3:1-3:1>"[" 5@3:11-3:11<"]"
+=== require-double-brackets 85|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $a ===b ]
+---
+2292 3:1-3:12 style 5@3:1-3:1>"[" 5@3:12-3:12<"]"
+=== require-double-brackets 86|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $a -ge$b ] && c
+---
+2292 3:1-3:13 style 6@3:1-3:1>"[" 6@3:13-3:13<"]"
+=== require-double-brackets 87|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $a -a"$b" ]
+---
+2292 3:1-3:14 style
+=== require-double-brackets 88|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $a -a-n b ]
+---
+2292 3:1-3:14 style
+=== require-double-brackets 89|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+[ $a -a! b ]
+---
+2292 3:1-3:13 style
+=== require-double-brackets 90|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+case $x in a) b;; ?*) c;; esac
+case $x in a) b;; **) c;; esac
+case $x in a) b;; "*") c;; esac
+case $x in a) b;; a|*) c;; esac
+case $x in a) b;; *a) c;; esac
+case $x in a) b;; $y) c;; esac
+case $x in a) b;; [*]) c;; esac
+case $x in a) b;; @(*)) c;; esac
+case x in a) b;; esac
+case $x in esac
+---
+=== require-double-brackets 91|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+case $x in *) c;; a) b;; esac
+case $x in a) b;; ""|?*) c;; esac
+case $x in a) b;; "$y"*) c;; esac
+case $x in a) b;; *|a) c;; esac
+case $x in a) b;; \*) c;; esac
+case $x in a) b;; *$y) c;; esac
+case $x in a) b;; *"") c;; esac
+case $x in a) b;; ***) c;; esac
+case $# in 0) a;; 1) b;; esac
+case $x in a) b;; *) c;& esac
+---
+=== require-double-brackets 92|case.sh|2292|fix
+#!/bin/bash
+# shellcheck enable=require-double-brackets
+echo ${FOO[1]} ${#FOO}
+: ${FOO?}
+: ${FOO:=a}; echo $FOO
+echo $foo $FOO
+unset FOO; echo $FOO
+read FOO; echo $FOO
+echo ${!FOO}
+export FOO=$FOO
+. x; echo $FOO
+echo $FOP; FOO=1; echo $FOO
+---
+=== require-double-equals 1|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+x=1; a $x "$x" ${x} ${#x} $# $? $1 $$ $! $((1)) $- $(b) ${x%a} ${x-1} ${x:-1}
+x=1; a <<<$x > $x
+x=1; for i in $x $?; do a; done
+x=1; case $x in $x) a;; esac
+x=1; [[ $x = $x ]]; [ $x = $? ]; [ -n $x ]
+x=1; $x $x
+x=1; a $x$x b$x "a"$x
+x=1; a $((x + $x)) ${y:$x} ${y:-$x}
+x=1; a=($x); a[$x]=$x
+x=1; ((x = $x)); let a=$x
+---
+2338 7:12-7:13 style
+2338 7:26-7:27 style
+=== require-double-equals 2|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+test "$x" -a "$y"
+[ $? ]
+[ $# ]
+[ $1 ]
+[ $@ ]
+[ "${x[@]}" ]
+[ ${x:-a} ]
+[ $((1)) ]
+[ $x$y ]
+[ "$x" = a -a "$y" ]
+---
+2338 12:8-12:9 style
+=== require-double-equals 3|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[ $x \= 1 ]
+[ ! $x = 1 ]
+[[ $x != 1 ]]
+[ $x "=" 1 ]
+[[ a = b ]]
+[ $x = 1 && $y = 1 ]
+[[ $x="1" ]]
+[ "$x" = "" ] || [ "$x" = b ]
+! [ -n $x ]
+! [ -z $x ]
+---
+2338 3:6-3:8 style
+2338 4:8-4:9 style
+2338 6:6-6:9 style
+2338 7:6-7:7 style
+2338 8:6-8:7 style
+2338 8:16-8:17 style
+2338 10:8-10:9 style
+2338 10:25-10:26 style
+=== require-double-equals 4|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+! [[ -n $x ]]
+[ ! -n $x ]
+[ ! -z $x ]
+[[ ! -n $x ]]
+! test -n $x
+test ! -z $x
+[ ! $x = a ]
+[ ! $x == a ]
+[ ! $x != a ]
+[ ! $x -eq 1 ]
+---
+2338 9:8-9:9 style
+=== require-double-equals 5|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[ ! $x -ot 1 ]
+[ ! $x -ef 1 ]
+[ ! -e $x ]
+[ ! -f $x ]
+! [ -e $x ]
+! [ $x = a ]
+! [ $x -eq 1 ]
+! [ ! -z $x ]
+! [ $x -eq 1 ] && b
+! [ -n $x -a $y ]
+---
+2338 8:8-8:9 style
+=== require-double-equals 6|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[ ! -n $x -a ! -z $y ]
+[[ ! ( $x = a ) ]]
+[[ ! ( -n $x ) ]]
+[ ! \( $x = a \) ]
+if ! [ $x = a ]; then b; fi
+if ! [ -z $x ]; then b; else c; fi
+! ( [ $x = a ] )
+! { [ $x = a ]; }
+! [ $x = a ] > b
+! [ $x = a ] | b
+---
+2338 4:11-4:12 style
+2338 6:11-6:12 style
+2338 7:11-7:12 style
+2338 9:10-9:11 style
+2338 10:10-10:11 style
+2338 11:8-11:9 style
+2338 12:8-12:9 style
+=== require-double-equals 7|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+! [ -z $x ] | b
+b | ! [ -z $x ]
+! [ $x ]
+! [ "$x" ]
+! (( $x == 1 ))
+! ((x == 1))
+((!x))
+((! (x == 1)))
+((!(x < 1)))
+[[ ! $x = a && ! $y = b ]]
+---
+2338 12:9-12:10 style
+2338 12:21-12:22 style
+=== require-double-equals 8|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[ $a =$b ]
+[ "$a" ="$b" -o c ]
+[ $a ==$b ]
+[ $a !=$b ]
+[ $a !="b" ]
+[ $a -eq$b ]
+[ $a -eq"1" ]
+[ $a -n$b ]
+[ -n$a ]
+[ -n"$a" ]
+---
+2338 3:6-3:7 style
+2338 4:8-4:9 style
+=== require-double-equals 9|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[ $a -o$b ]
+[ $a -o"$b" ]
+[ $a =1 ]
+[ 1 ==$a ]
+[ $# =0 ]
+[ $a =a* ]
+[ a =a* ]
+[ $a -lt $b"c" ]
+[ $a =$b"c" ]
+[ $a ='c' ]
+---
+2338 5:6-5:7 style
+2338 7:6-7:7 style
+2338 8:6-8:7 style
+2338 9:5-9:6 style
+2338 11:6-11:7 style
+2338 12:6-12:7 style
+=== require-double-equals 10|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[ "$a" -a"b" = c ]
+[ -foo`a` ]
+[ -foo/$a ]
+[ -foo-$a ]
+[ -foo=$a ]
+[ -foo${a}b ]
+[ a = -foo$a ]
+[ $a = b -o$c = d ]
+[ $a -a(b) ]
+---
+2338 3:14-3:15 style
+2338 9:5-9:6 style
+2338 10:6-10:7 style
+2338 10:15-10:16 style
+=== require-double-equals 11|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+echo $?; a $?; [ $? = 0 ]; [ $? -eq 0 ]; return $?; b=$?
+---
+2338 3:21-3:22 style
+=== require-double-equals 12|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[[ $x = a || $y ]]
+---
+2338 3:7-3:8 style
+=== require-double-equals 13|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[ $x = 1 ]
+---
+2338 3:6-3:7 style
+=== require-double-equals 14|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[[ $x = 1 ]]
+---
+2338 3:7-3:8 style
+=== require-double-equals 15|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[[ $x = 1 && $y = 2 ]]
+---
+2338 3:7-3:8 style
+2338 3:17-3:18 style
+=== require-double-equals 16|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[ $x = 1 -a $y = 2 ]
+---
+2338 3:6-3:7 style
+2338 3:16-3:17 style
+=== require-double-equals 17|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+! [[ $x = a && $y = b ]]
+---
+2338 3:9-3:10 style
+2338 3:19-3:20 style
+=== require-double-equals 18|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+! [[ ! $x = a ]]
+---
+2338 3:11-3:12 style
+=== require-double-equals 19|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+while ! [ $x = a ]; do a; done
+---
+2338 3:14-3:15 style
+=== require-double-equals 20|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[ a =b ]
+---
+2338 3:5-3:6 style
+=== require-double-equals 21|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[ "$a" =$b ]
+---
+2338 3:8-3:9 style
+=== require-double-equals 22|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[ ! $a ="c" ]
+---
+2338 3:8-3:9 style
+=== require-double-equals 23|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[ $a "="b ]
+---
+2338 3:6-3:9 style
+=== require-double-equals 24|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[ =b = c ]
+---
+2338 3:6-3:7 style
+=== require-double-equals 25|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[ $a =$(b $c) ]
+---
+2338 3:6-3:7 style
+=== require-double-equals 26|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[ `a` ="b" ]
+---
+2338 3:7-3:8 style
+=== require-double-equals 27|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[ "$1" ="" ]
+---
+2338 3:8-3:9 style
+=== require-double-equals 28|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[ "$1" ="-h" ] || [ "$1" ="--help" ]
+---
+2338 3:8-3:9 style
+2338 3:26-3:27 style
+=== require-double-equals 29|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[ $a =-1 ]
+---
+2338 3:6-3:7 style
+=== require-double-equals 30|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[ ${#a} =1 ]
+---
+2338 3:9-3:10 style
+=== require-double-equals 31|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[ $a ="$b" -a c =d ]
+---
+2338 3:6-3:7 style
+2338 3:17-3:18 style
+=== require-double-equals 32|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[ "$a" =b"$c"* ]
+---
+2338 3:8-3:9 style
+=== require-double-equals 33|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[ ! "$a" =b ]
+---
+2338 3:10-3:11 style
+=== require-double-equals 34|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[ \( "$a" =b \) ]
+---
+2338 3:11-3:12 style
+=== require-double-equals 35|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[ $a '=' b ]
+---
+2338 3:6-3:9 style
+=== require-double-equals 36|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[ $a \=b ]
+---
+2338 3:6-3:8 style
+=== require-double-equals 37|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+x=1; a {$x,b} $x{a,b}
+a ${#x} ${#x[@]} $# ${x[0]} ${x[@]} ${x[*]} $* $@
+x=(1); a ${x[0]} $x
+a $UID $EUID $PPID $RANDOM $SECONDS $LINENO $BASHPID $COLUMNS $LINES $OPTIND $OPTARG $PWD $HOME $SHLVL $GROUPS
+x=1; a `b $x` "$(b $x)" $(($x))
+x=$?; a $x; y=$#; b $y; z=$((1)); c $z
+x=1; a $x[1] ${x//a/$x}
+x=1; time $x; ! a $x; a $x | b $x
+x=1; [ $x -eq 1 ]; test $x -gt 2; [[ $x -eq 1 ]]
+for x in 1 2; do a $x; done
+---
+=== require-double-equals 38|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+for x in a b; do a $x; done
+x=; a $x
+x=1; exec 3>&$x; a >&$x <&$x
+x=1; export a=$x b$x; env a=$x; make a=$x
+x=1; y=$x$x z=a$x; a=1 b $x
+a $1
+x=a; a $x
+unset x; a $x
+[ $x ]
+[ "$x" ]
+---
+=== require-double-equals 39|case.sh|2338|fix
+#!/bin/bash
+# shellcheck enable=require-double-equals
+[ -n "$x" ]
+[ x ]
+[ "$(a)" ]
+[ `a` ]
+[[ $x ]]
+[[ "$x" ]]
+[[ $(a) ]]
+[[ x ]]
+[[ a$x ]]
+[ a"$x" ]
+---
+=== require-variable-braces 1|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a $x "$y" $1 "$@" $* $# $? $- $$ $! $0 $_ $10
+a $((x + $y)) $(($1)) $[$x]
+a <<<$x > $y
+x=$y; z[$i]=$j; let a=$b
+for i in $x; do a; done
+case $x in $y) a;; esac
+[[ $x = $y ]]
+[ $x ]
+a ${x:-$y} ${x[$i]} ${x#$y} ${x/$a/$b} ${x:$a:$b}
+a $x$y a$x
+---
+2250 3:3-3:5 style 7@3:3-3:4>"${" 7@3:5-3:5<"}"
+2250 3:7-3:9 style 8@3:7-3:8>"${" 8@3:9-3:9<"}"
+2250 3:40-3:42 style 7@3:40-3:41>"${" 7@3:42-3:42<"}"
+2250 4:10-4:12 style 11@4:10-4:11>"${" 11@4:12-4:12<"}"
+2250 4:25-4:27 style 10@4:25-4:26>"${" 10@4:27-4:27<"}"
+2250 5:6-5:8 style 8@5:6-5:7>"${" 8@5:8-5:8<"}"
+2250 5:11-5:13 style 8@5:11-5:12>"${" 8@5:13-5:13<"}"
+2250 6:3-6:5 style 8@6:3-6:4>"${" 8@6:5-6:5<"}"
+2250 6:9-6:11 style 9@6:9-6:10>"${" 9@6:11-6:11<"}"
+2250 6:13-6:15 style 8@6:13-6:14>"${" 8@6:15-6:15<"}"
+2250 6:23-6:25 style 9@6:23-6:24>"${" 9@6:25-6:25<"}"
+2250 7:10-7:12 style 7@7:10-7:11>"${" 7@7:12-7:12<"}"
+2250 8:6-8:8 style 7@8:6-8:7>"${" 7@8:8-8:8<"}"
+2250 8:12-8:14 style 7@8:12-8:13>"${" 7@8:14-8:14<"}"
+2250 9:4-9:6 style 8@9:4-9:5>"${" 8@9:6-9:6<"}"
+2250 9:9-9:11 style 8@9:9-9:10>"${" 8@9:11-9:11<"}"
+2250 10:3-10:5 style 8@10:3-10:4>"${" 8@10:5-10:5<"}"
+2250 11:8-11:10 style 9@11:8-11:9>"${" 9@11:10-11:10<"}"
+2250 11:16-11:18 style 9@11:16-11:17>"${" 9@11:18-11:18<"}"
+2250 11:25-11:27 style 9@11:25-11:26>"${" 9@11:27-11:27<"}"
+2250 11:33-11:35 style 9@11:33-11:34>"${" 9@11:35-11:35<"}"
+2250 11:36-11:38 style 9@11:36-11:37>"${" 9@11:38-11:38<"}"
+2250 11:44-11:46 style 9@11:44-11:45>"${" 9@11:46-11:46<"}"
+2250 11:47-11:49 style 9@11:47-11:48>"${" 9@11:49-11:49<"}"
+2250 12:3-12:5 style 7@12:3-12:4>"${" 7@12:5-12:5<"}"
+2250 12:5-12:7 style 7@12:5-12:6>"${" 7@12:7-12:7<"}"
+2250 12:9-12:11 style 7@12:9-12:10>"${" 7@12:11-12:11<"}"
+=== require-variable-braces 2|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a "$x$y a$x b"
+a `b $x`
+a "`b $x`"
+a "`b "$x"`"
+a $x[1] "$x[1]"
+a '$x' \$x "\$x" $'$x' $"$x"
+a "`b \$x`"
+eval "$x \$y"
+trap "a $x" EXIT
+a $x{b,c} {$a,$b}
+---
+2250 3:4-3:6 style 8@3:4-3:5>"${" 8@3:6-3:6<"}"
+2250 3:6-3:8 style 8@3:6-3:7>"${" 8@3:8-3:8<"}"
+2250 3:10-3:12 style 8@3:10-3:11>"${" 8@3:12-3:12<"}"
+2250 4:6-4:8 style 12@4:6-4:7>"${" 12@4:8-4:8<"}"
+2250 5:7-5:9 style 13@5:7-5:8>"${" 13@5:9-5:9<"}"
+2250 6:8-6:10 style 14@6:8-6:9>"${" 14@6:10-6:10<"}"
+2250 7:3-7:5 style 7@7:3-7:4>"${" 7@7:5-7:5<"}"
+2250 7:10-7:12 style 8@7:10-7:11>"${" 8@7:12-7:12<"}"
+2250 8:26-8:28 style 8@8:26-8:27>"${" 8@8:28-8:28<"}"
+2250 9:7-9:9 style 13@9:7-9:8>"${" 13@9:9-9:9<"}"
+2250 10:7-10:9 style 8@10:7-10:8>"${" 8@10:9-10:9<"}"
+2250 11:9-11:11 style 8@11:9-11:10>"${" 8@11:11-11:11<"}"
+2250 12:3-12:5 style 7@12:3-12:4>"${" 7@12:5-12:5<"}"
+2250 12:12-12:14 style 9@12:12-12:13>"${" 9@12:14-12:14<"}"
+2250 12:15-12:17 style 9@12:15-12:16>"${" 9@12:17-12:17<"}"
+=== require-variable-braces 3|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+((x = $y))
+$x
+$x=1
+x=($a $b) x=([$a]=$b)
+$x a
+time $x
+! $x
+a | $x & b
+if $x; then a; fi
+a $x_y $xy1 $_x $__
+---
+2250 3:7-3:9 style 9@3:7-3:8>"${" 9@3:9-3:9<"}"
+2250 4:1-4:3 style 7@4:1-4:2>"${" 7@4:3-4:3<"}"
+2250 6:4-6:6 style 9@6:4-6:5>"${" 9@6:6-6:6<"}"
+2250 6:7-6:9 style 9@6:7-6:8>"${" 9@6:9-6:9<"}"
+2250 6:15-6:17 style 11@6:15-6:16>"${" 11@6:17-6:17<"}"
+2250 6:19-6:21 style 10@6:19-6:20>"${" 10@6:21-6:21<"}"
+2250 7:1-7:3 style 7@7:1-7:2>"${" 7@7:3-7:3<"}"
+2250 8:6-8:8 style 10@8:6-8:7>"${" 10@8:8-8:8<"}"
+2250 9:3-9:5 style 8@9:3-9:4>"${" 8@9:5-9:5<"}"
+2250 10:5-10:7 style 8@10:5-10:6>"${" 8@10:7-10:7<"}"
+2250 11:4-11:6 style 10@11:4-11:5>"${" 10@11:6-11:6<"}"
+2250 12:3-12:7 style 7@12:3-12:4>"${" 7@12:7-12:7<"}"
+2250 12:8-12:12 style 7@12:8-12:9>"${" 7@12:12-12:12<"}"
+2250 12:13-12:16 style 7@12:13-12:14>"${" 7@12:16-12:16<"}"
+2250 12:17-12:20 style 7@12:17-12:18>"${" 7@12:20-12:20<"}"
+=== require-variable-braces 4|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+echo $x$1$y
+x["$i"]=$k
+x[$i]=$k
+x["$i"]=k
+x[$i]=k
+x[$i]=$(a $k)
+x[a$i]=$k
+x["a$i"]=$k
+x["$i"]=$k y["$j"]=$l
+x["$i"]="$k"
+---
+2250 3:6-3:8 style 7@3:6-3:7>"${" 7@3:8-3:8<"}"
+2250 3:10-3:12 style 7@3:10-3:11>"${" 7@3:12-3:12<"}"
+2250 4:4-4:6 style 10@4:4-4:5>"${" 10@4:6-4:6<"}"
+2250 4:9-4:11 style 8@4:9-4:10>"${" 8@4:11-4:11<"}"
+2250 5:3-5:5 style 9@5:3-5:4>"${" 9@5:5-5:5<"}"
+2250 5:7-5:9 style 8@5:7-5:8>"${" 8@5:9-5:9<"}"
+2250 6:4-6:6 style 10@6:4-6:5>"${" 10@6:6-6:6<"}"
+2250 7:3-7:5 style 9@7:3-7:4>"${" 9@7:5-7:5<"}"
+2250 8:3-8:5 style 9@8:3-8:4>"${" 9@8:5-8:5<"}"
+2250 8:11-8:13 style 13@8:11-8:12>"${" 13@8:13-8:13<"}"
+2250 9:8-9:10 style 8@9:8-9:9>"${" 8@9:10-9:10<"}"
+2250 10:5-10:7 style 10@10:5-10:6>"${" 10@10:7-10:7<"}"
+2250 10:10-10:12 style 8@10:10-10:11>"${" 8@10:12-10:12<"}"
+2250 11:4-11:6 style 10@11:4-11:5>"${" 10@11:6-11:6<"}"
+2250 11:9-11:11 style 8@11:9-11:10>"${" 8@11:11-11:11<"}"
+2250 11:15-11:17 style 10@11:15-11:16>"${" 10@11:17-11:17<"}"
+2250 11:20-11:22 style 8@11:20-11:21>"${" 8@11:22-11:22<"}"
+2250 12:4-12:6 style 10@12:4-12:5>"${" 10@12:6-12:6<"}"
+2250 12:10-12:12 style 9@12:10-12:11>"${" 9@12:12-12:12<"}"
+=== require-variable-braces 5|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+echo "${r[$i]}"
+echo "${r[$i]:-$b}"
+echo "${r[x_$i]}"
+echo "${r["$i"]}"
+echo "$x"[a]
+echo $x[a]
+echo "$x[a]"
+echo ${x[$y + $z]}
+(( $x ))
+(( x[$i] = $j ))
+---
+2250 3:11-3:13 style 10@3:11-3:12>"${" 10@3:13-3:13<"}"
+2250 4:11-4:13 style 10@4:11-4:12>"${" 10@4:13-4:13<"}"
+2250 4:16-4:18 style 10@4:16-4:17>"${" 10@4:18-4:18<"}"
+2250 5:13-5:15 style 10@5:13-5:14>"${" 10@5:15-5:15<"}"
+2250 6:12-6:14 style 11@6:12-6:13>"${" 11@6:14-6:14<"}"
+2250 7:7-7:9 style 8@7:7-7:8>"${" 8@7:9-7:9<"}"
+2250 8:6-8:8 style 7@8:6-8:7>"${" 7@8:8-8:8<"}"
+2250 9:7-9:9 style 8@9:7-9:8>"${" 8@9:9-9:9<"}"
+2250 10:10-10:12 style 9@10:10-10:11>"${" 9@10:12-10:12<"}"
+2250 10:15-10:17 style 9@10:15-10:16>"${" 9@10:17-10:17<"}"
+2250 11:4-11:6 style 8@11:4-11:5>"${" 8@11:6-11:6<"}"
+2250 12:6-12:8 style 11@12:6-12:7>"${" 11@12:8-12:8<"}"
+2250 12:12-12:14 style 9@12:12-12:13>"${" 9@12:14-12:14<"}"
+=== require-variable-braces 6|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+echo $((x[$i]))
+echo $(( $x + 1 ))
+x[$i]=
+x=([$i]=$j)
+x=([$i]=a [$j]=$k)
+[[ $x ]] && y[$z]=$w
+[ $x = 1 ] && a
+echo $1 $@ $? $10
+[[ -v x[$i] ]]
+unset x[$i]
+---
+2250 3:11-3:13 style 12@3:11-3:12>"${" 12@3:13-3:13<"}"
+2250 4:10-4:12 style 11@4:10-4:11>"${" 11@4:12-4:12<"}"
+2250 5:3-5:5 style 9@5:3-5:4>"${" 9@5:5-5:5<"}"
+2250 6:5-6:7 style 11@6:5-6:6>"${" 11@6:7-6:7<"}"
+2250 6:9-6:11 style 10@6:9-6:10>"${" 10@6:11-6:11<"}"
+2250 7:5-7:7 style 11@7:5-7:6>"${" 11@7:7-7:7<"}"
+2250 7:12-7:14 style 11@7:12-7:13>"${" 11@7:14-7:14<"}"
+2250 7:16-7:18 style 10@7:16-7:17>"${" 10@7:18-7:18<"}"
+2250 8:4-8:6 style 9@8:4-8:5>"${" 9@8:6-8:6<"}"
+2250 8:15-8:17 style 10@8:15-8:16>"${" 10@8:17-8:17<"}"
+2250 8:19-8:21 style 9@8:19-8:20>"${" 9@8:21-8:21<"}"
+2250 9:3-9:5 style 9@9:3-9:4>"${" 9@9:5-9:5<"}"
+2250 11:9-11:11 style 8@11:9-11:10>"${" 8@11:11-11:11<"}"
+2250 12:9-12:11 style 7@12:9-12:10>"${" 7@12:11-12:11<"}"
+=== require-variable-braces 7|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a=$b time -p $c
+a=$b time $c
+if ! a=$b c $d; then e; fi
+if ! a=$b time -f "a" $c; then e; fi
+time $a && b $x
+readonly -A x; x[$i]=$k
+export -A x; x[$i]=$k
+nameref -A x; x[$i]=$k
+a ${r[$i].res}
+a "${r[@].x}"
+---
+2250 3:3-3:5 style 8@3:3-3:4>"${" 8@3:5-3:5<"}"
+2250 3:14-3:16 style 10@3:14-3:15>"${" 10@3:16-3:16<"}"
+2250 4:3-4:5 style 8@4:3-4:4>"${" 8@4:5-4:5<"}"
+2250 4:11-4:13 style 10@4:11-4:12>"${" 10@4:13-4:13<"}"
+2250 5:8-5:10 style 12@5:8-5:9>"${" 12@5:10-5:10<"}"
+2250 5:13-5:15 style 11@5:13-5:14>"${" 11@5:15-5:15<"}"
+2250 6:8-6:10 style 12@6:8-6:9>"${" 12@6:10-6:10<"}"
+2250 6:23-6:25 style 14@6:23-6:24>"${" 14@6:25-6:25<"}"
+2250 7:6-7:8 style 11@7:6-7:7>"${" 11@7:8-7:8<"}"
+2250 7:14-7:16 style 8@7:14-7:15>"${" 8@7:16-7:16<"}"
+2250 8:18-8:20 style 9@8:18-8:19>"${" 9@8:20-8:20<"}"
+2250 8:22-8:24 style 8@8:22-8:23>"${" 8@8:24-8:24<"}"
+2250 9:16-9:18 style 9@9:16-9:17>"${" 9@9:18-9:18<"}"
+2250 9:20-9:22 style 8@9:20-9:21>"${" 8@9:22-9:22<"}"
+2250 10:17-10:19 style 9@10:17-10:18>"${" 9@10:19-10:19<"}"
+2250 10:21-10:23 style 8@10:21-10:22>"${" 8@10:23-10:23<"}"
+2250 11:7-11:9 style 9@11:7-11:8>"${" 9@11:9-11:9<"}"
+=== require-variable-braces 8|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a <<E
+$x ${y} $1 $?
+E
+---
+2250 4:1-4:3 style 7@4:1-4:2>"${" 7@4:3-4:3<"}"
+=== require-variable-braces 9|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare x=$y $z
+---
+2250 3:11-3:13 style 8@3:11-3:12>"${" 8@3:13-3:13<"}"
+2250 3:14-3:16 style 7@3:14-3:15>"${" 7@3:16-3:16<"}"
+=== require-variable-braces 10|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+f() { $x; }
+---
+2250 3:7-3:9 style 11@3:7-3:8>"${" 11@3:9-3:9<"}"
+=== require-variable-braces 11|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare $a=$b
+---
+2250 3:9-3:11 style 7@3:9-3:10>"${" 7@3:11-3:11<"}"
+2250 3:12-3:14 style 7@3:12-3:13>"${" 7@3:14-3:14<"}"
+=== require-variable-braces 12|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x=(["$i"]=$j)
+---
+2250 3:17-3:19 style 11@3:17-3:18>"${" 11@3:19-3:19<"}"
+2250 3:22-3:24 style 10@3:22-3:23>"${" 10@3:24-3:24<"}"
+=== require-variable-braces 13|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare x[$i]=$j
+---
+2250 3:11-3:13 style 9@3:11-3:12>"${" 9@3:13-3:13<"}"
+2250 3:15-3:17 style 8@3:15-3:16>"${" 8@3:17-3:17<"}"
+=== require-variable-braces 14|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; x["$i"]=$k
+---
+2250 3:18-3:20 style 9@3:18-3:19>"${" 9@3:20-3:20<"}"
+2250 3:23-3:25 style 8@3:23-3:24>"${" 8@3:25-3:25<"}"
+=== require-variable-braces 15|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; x[$i]=$k
+---
+2250 3:17-3:19 style 8@3:17-3:18>"${" 8@3:19-3:19<"}"
+2250 3:21-3:23 style 8@3:21-3:22>"${" 8@3:23-3:23<"}"
+=== require-variable-braces 16|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; x[a$i]=$k
+---
+2250 3:18-3:20 style 8@3:18-3:19>"${" 8@3:20-3:20<"}"
+2250 3:22-3:24 style 8@3:22-3:23>"${" 8@3:24-3:24<"}"
+=== require-variable-braces 17|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; x["a$i"]=k
+---
+2250 3:19-3:21 style 9@3:19-3:20>"${" 9@3:21-3:21<"}"
+=== require-variable-braces 18|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; x[$i$j]=k
+---
+2250 3:17-3:19 style 8@3:17-3:18>"${" 8@3:19-3:19<"}"
+2250 3:19-3:21 style 8@3:19-3:20>"${" 8@3:21-3:21<"}"
+=== require-variable-braces 19|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; x["$i$j"]=k
+---
+2250 3:18-3:20 style 9@3:18-3:19>"${" 9@3:20-3:20<"}"
+2250 3:20-3:22 style 9@3:20-3:21>"${" 9@3:22-3:22<"}"
+=== require-variable-braces 20|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; echo ${x["$i"]} ${x[$i]} ${x[a$i]}
+---
+2250 3:25-3:27 style 10@3:25-3:26>"${" 10@3:27-3:27<"}"
+2250 3:35-3:37 style 9@3:35-3:36>"${" 9@3:37-3:37<"}"
+2250 3:45-3:47 style 9@3:45-3:46>"${" 9@3:47-3:47<"}"
+=== require-variable-braces 21|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; x+=(["$i"]=k)
+---
+2250 3:21-3:23 style 11@3:21-3:22>"${" 11@3:23-3:23<"}"
+=== require-variable-braces 22|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; x=([$i]=k)
+---
+2250 3:19-3:21 style 10@3:19-3:20>"${" 10@3:21-3:21<"}"
+=== require-variable-braces 23|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+local -A x; x["$i"]=$k
+---
+2250 3:16-3:18 style 9@3:16-3:17>"${" 9@3:18-3:18<"}"
+2250 3:21-3:23 style 8@3:21-3:22>"${" 8@3:23-3:23<"}"
+=== require-variable-braces 24|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+typeset -A x; x["$i"]=$k
+---
+2250 3:18-3:20 style 9@3:18-3:19>"${" 9@3:20-3:20<"}"
+2250 3:23-3:25 style 8@3:23-3:24>"${" 8@3:25-3:25<"}"
+=== require-variable-braces 25|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+x["$i"]=$k; declare -A x
+---
+2250 3:4-3:6 style 9@3:4-3:5>"${" 9@3:6-3:6<"}"
+2250 3:9-3:11 style 8@3:9-3:10>"${" 8@3:11-3:11<"}"
+=== require-variable-braces 26|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; declare -a x; x["$i"]=$k
+---
+2250 3:32-3:34 style 9@3:32-3:33>"${" 9@3:34-3:34<"}"
+2250 3:37-3:39 style 8@3:37-3:38>"${" 8@3:39-3:39<"}"
+=== require-variable-braces 27|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -Ag x; x["$i"]=$k
+---
+2250 3:19-3:21 style 9@3:19-3:20>"${" 9@3:21-3:21<"}"
+2250 3:24-3:26 style 8@3:24-3:25>"${" 8@3:26-3:26<"}"
+=== require-variable-braces 28|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+f() { local -A x; }; x["$i"]=$k
+---
+2250 3:25-3:27 style 9@3:25-3:26>"${" 9@3:27-3:27<"}"
+2250 3:30-3:32 style 8@3:30-3:31>"${" 8@3:32-3:32<"}"
+=== require-variable-braces 29|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x=(); x["$i"]=$k
+---
+2250 3:21-3:23 style 9@3:21-3:22>"${" 9@3:23-3:23<"}"
+2250 3:26-3:28 style 8@3:26-3:27>"${" 8@3:28-3:28<"}"
+=== require-variable-braces 30|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A y; x["$i"]=$k
+---
+2250 3:18-3:20 style 10@3:18-3:19>"${" 10@3:20-3:20<"}"
+2250 3:23-3:25 style 8@3:23-3:24>"${" 8@3:25-3:25<"}"
+=== require-variable-braces 31|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; x["$i"]+=$k
+---
+2250 3:18-3:20 style 9@3:18-3:19>"${" 9@3:20-3:20<"}"
+2250 3:24-3:26 style 8@3:24-3:25>"${" 8@3:26-3:26<"}"
+=== require-variable-braces 32|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; unset x["$i"]
+---
+2250 3:24-3:26 style 8@3:24-3:25>"${" 8@3:26-3:26<"}"
+=== require-variable-braces 33|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; declare x["$i"]=$k
+---
+2250 3:26-3:28 style 9@3:26-3:27>"${" 9@3:28-3:28<"}"
+2250 3:31-3:33 style 8@3:31-3:32>"${" 8@3:33-3:33<"}"
+=== require-variable-braces 34|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; (( x[$i] ))
+---
+2250 3:20-3:22 style 9@3:20-3:21>"${" 9@3:22-3:22<"}"
+=== require-variable-braces 35|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; (( x["$i"] ))
+---
+2250 3:21-3:23 style 10@3:21-3:22>"${" 10@3:23-3:23<"}"
+=== require-variable-braces 36|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; echo $(( x["$i"] + ${x[$j]}))
+---
+2250 3:27-3:29 style 13@3:27-3:28>"${" 13@3:29-3:29<"}"
+2250 3:38-3:40 style 13@3:38-3:39>"${" 13@3:40-3:40<"}"
+=== require-variable-braces 37|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; echo ${x[$i]:-$b}
+---
+2250 3:24-3:26 style 9@3:24-3:25>"${" 9@3:26-3:26<"}"
+2250 3:29-3:31 style 9@3:29-3:30>"${" 9@3:31-3:31<"}"
+=== require-variable-braces 38|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; echo "${x["$i"]}"
+---
+2250 3:26-3:28 style 11@3:26-3:27>"${" 11@3:28-3:28<"}"
+=== require-variable-braces 39|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; echo ${x[$(a $b)]}
+---
+2250 3:28-3:30 style 14@3:28-3:29>"${" 14@3:30-3:30<"}"
+=== require-variable-braces 40|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; x[$(a $b)]=1
+---
+2250 3:21-3:23 style 13@3:21-3:22>"${" 13@3:23-3:23<"}"
+=== require-variable-braces 41|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; x["$(a "$b")"]=1
+---
+2250 3:23-3:25 style 15@3:23-3:24>"${" 15@3:25-3:25<"}"
+=== require-variable-braces 42|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; [[ -v x[$i] ]]
+---
+2250 3:23-3:25 style 8@3:23-3:24>"${" 8@3:25-3:25<"}"
+=== require-variable-braces 43|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; [ -z "${x[$i]}" ]
+---
+2250 3:25-3:27 style 11@3:25-3:26>"${" 11@3:27-3:27<"}"
+=== require-variable-braces 44|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; x[$i]=a y=$b c
+---
+2250 3:17-3:19 style 8@3:17-3:18>"${" 8@3:19-3:19<"}"
+2250 3:25-3:27 style 8@3:25-3:26>"${" 8@3:27-3:27<"}"
+=== require-variable-braces 45|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; x[${i}]=$k
+---
+2250 3:23-3:25 style 8@3:23-3:24>"${" 8@3:25-3:25<"}"
+=== require-variable-braces 46|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; x[$i,$j]=$k
+---
+2250 3:17-3:19 style 8@3:17-3:18>"${" 8@3:19-3:19<"}"
+2250 3:20-3:22 style 8@3:20-3:21>"${" 8@3:22-3:22<"}"
+2250 3:24-3:26 style 8@3:24-3:25>"${" 8@3:26-3:26<"}"
+=== require-variable-braces 47|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; x["$i",$j]=$k
+---
+2250 3:18-3:20 style 9@3:18-3:19>"${" 9@3:20-3:20<"}"
+2250 3:22-3:24 style 8@3:22-3:23>"${" 8@3:24-3:24<"}"
+2250 3:26-3:28 style 8@3:26-3:27>"${" 8@3:28-3:28<"}"
+=== require-variable-braces 48|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x=([$i]=k)
+---
+2250 3:16-3:18 style 10@3:16-3:17>"${" 10@3:18-3:18<"}"
+=== require-variable-braces 49|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x=([a$i]=k [$j]="$l")
+---
+2250 3:17-3:19 style 10@3:17-3:18>"${" 10@3:19-3:19<"}"
+2250 3:24-3:26 style 10@3:24-3:25>"${" 10@3:26-3:26<"}"
+2250 3:29-3:31 style 11@3:29-3:30>"${" 11@3:31-3:31<"}"
+=== require-variable-braces 50|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x=([$i]=$k)
+---
+2250 3:16-3:18 style 10@3:16-3:17>"${" 10@3:18-3:18<"}"
+2250 3:20-3:22 style 10@3:20-3:21>"${" 10@3:22-3:22<"}"
+=== require-variable-braces 51|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -Ar x=(["$i"]=k)
+---
+2250 3:18-3:20 style 11@3:18-3:19>"${" 11@3:20-3:20<"}"
+=== require-variable-braces 52|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -r -A x=(["$i"]=k)
+---
+2250 3:20-3:22 style 11@3:20-3:21>"${" 11@3:22-3:22<"}"
+=== require-variable-braces 53|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x=([a]=$k)
+---
+2250 3:19-3:21 style 10@3:19-3:20>"${" 10@3:21-3:21<"}"
+=== require-variable-braces 54|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x=("$i" "$j")
+---
+2250 3:16-3:18 style 10@3:16-3:17>"${" 10@3:18-3:18<"}"
+2250 3:21-3:23 style 10@3:21-3:22>"${" 10@3:23-3:23<"}"
+=== require-variable-braces 55|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -a x=(["$i"]=k)
+---
+2250 3:17-3:19 style 12@3:17-3:18>"${" 12@3:19-3:19<"}"
+=== require-variable-braces 56|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare x=(["$i"]=k)
+---
+2250 3:14-3:16 style 12@3:14-3:15>"${" 12@3:16-3:16<"}"
+=== require-variable-braces 57|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x[$i]=k
+---
+2250 3:14-3:16 style 8@3:14-3:15>"${" 8@3:16-3:16<"}"
+=== require-variable-braces 58|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; x=(["$i"]="$k")
+---
+2250 3:20-3:22 style 11@3:20-3:21>"${" 11@3:22-3:22<"}"
+2250 3:26-3:28 style 11@3:26-3:27>"${" 11@3:28-3:28<"}"
+=== require-variable-braces 59|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a && f() { b $x; }
+---
+2250 3:14-3:16 style 12@3:14-3:15>"${" 12@3:16-3:16<"}"
+=== require-variable-braces 60|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+f() { b $x; }
+---
+2250 3:9-3:11 style 11@3:9-3:10>"${" 11@3:11-3:11<"}"
+=== require-variable-braces 61|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a || f() { b $x; }
+---
+2250 3:14-3:16 style 12@3:14-3:15>"${" 12@3:16-3:16<"}"
+=== require-variable-braces 62|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a && f() { b $x; } && c $y
+---
+2250 3:14-3:16 style 13@3:14-3:15>"${" 13@3:16-3:16<"}"
+2250 3:25-3:27 style 8@3:25-3:26>"${" 8@3:27-3:27<"}"
+=== require-variable-braces 63|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a && { f() { b $x; }; }
+---
+2250 3:16-3:18 style 15@3:16-3:17>"${" 15@3:18-3:18<"}"
+=== require-variable-braces 64|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a && f() ( b $x )
+---
+2250 3:14-3:16 style 12@3:14-3:15>"${" 12@3:16-3:16<"}"
+=== require-variable-braces 65|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a && function f { b $x; }
+---
+2250 3:21-3:23 style 12@3:21-3:22>"${" 12@3:23-3:23<"}"
+=== require-variable-braces 66|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+! f() { b $x; }
+---
+2250 3:11-3:13 style 12@3:11-3:12>"${" 12@3:13-3:13<"}"
+=== require-variable-braces 67|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+f() { b $x; } &
+---
+2250 3:9-3:11 style 12@3:9-3:10>"${" 12@3:11-3:11<"}"
+=== require-variable-braces 68|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+f() { b $x; } | c $y
+---
+2250 3:9-3:11 style 11@3:9-3:10>"${" 11@3:11-3:11<"}"
+2250 3:19-3:21 style 7@3:19-3:20>"${" 7@3:21-3:21<"}"
+=== require-variable-braces 69|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a | f() { b $x; }
+---
+2250 3:13-3:15 style 11@3:13-3:14>"${" 11@3:15-3:15<"}"
+=== require-variable-braces 70|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a && f() { b $x; } > $y
+---
+2250 3:14-3:16 style 12@3:14-3:15>"${" 12@3:16-3:16<"}"
+2250 3:22-3:24 style 9@3:22-3:23>"${" 9@3:24-3:24<"}"
+=== require-variable-braces 71|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a && b && f() { c $x; }
+---
+2250 3:19-3:21 style 12@3:19-3:20>"${" 12@3:21-3:21<"}"
+=== require-variable-braces 72|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+f() { b $x; } && a $y
+---
+2250 3:9-3:11 style 12@3:9-3:10>"${" 12@3:11-3:11<"}"
+2250 3:20-3:22 style 8@3:20-3:21>"${" 8@3:22-3:22<"}"
+=== require-variable-braces 73|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a && f() { g() { b $x; }; }
+---
+2250 3:20-3:22 style 16@3:20-3:21>"${" 16@3:22-3:22<"}"
+=== require-variable-braces 74|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a && f() { b $x; }; c $z
+---
+2250 3:14-3:16 style 12@3:14-3:15>"${" 12@3:16-3:16<"}"
+2250 3:23-3:25 style 7@3:23-3:24>"${" 7@3:25-3:25<"}"
+=== require-variable-braces 75|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a && f() { b $x && c $y; }
+---
+2250 3:14-3:16 style 13@3:14-3:15>"${" 13@3:16-3:16<"}"
+2250 3:22-3:24 style 13@3:22-3:23>"${" 13@3:24-3:24<"}"
+=== require-variable-braces 76|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+if a; then b && f() { c $x; }; fi
+---
+2250 3:25-3:27 style 15@3:25-3:26>"${" 15@3:27-3:27<"}"
+=== require-variable-braces 77|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a && ! f() { b $x; }
+---
+2250 3:16-3:18 style 13@3:16-3:17>"${" 13@3:18-3:18<"}"
+=== require-variable-braces 78|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a && f() { while b; do c $x; done; }
+---
+2250 3:26-3:28 style 15@3:26-3:27>"${" 15@3:28-3:28<"}"
+=== require-variable-braces 79|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare $a=foo
+---
+2250 3:9-3:11 style 7@3:9-3:10>"${" 7@3:11-3:11<"}"
+=== require-variable-braces 80|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -r $a=foo
+---
+2250 3:12-3:14 style 7@3:12-3:13>"${" 7@3:14-3:14<"}"
+=== require-variable-braces 81|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare "$a=foo"
+---
+2250 3:10-3:12 style 8@3:10-3:11>"${" 8@3:12-3:12<"}"
+=== require-variable-braces 82|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare $a=foo $b=c
+---
+2250 3:9-3:11 style 7@3:9-3:10>"${" 7@3:11-3:11<"}"
+2250 3:16-3:18 style 7@3:16-3:17>"${" 7@3:18-3:18<"}"
+=== require-variable-braces 83|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare a$b=foo
+---
+2250 3:10-3:12 style 7@3:10-3:11>"${" 7@3:12-3:12<"}"
+=== require-variable-braces 84|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare $a+=foo
+---
+2250 3:9-3:11 style 7@3:9-3:10>"${" 7@3:11-3:11<"}"
+=== require-variable-braces 85|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+local $a=
+---
+2250 3:7-3:9 style 7@3:7-3:8>"${" 7@3:9-3:9<"}"
+=== require-variable-braces 86|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+typeset $a=(1 2)
+---
+2250 3:9-3:11 style 7@3:9-3:10>"${" 7@3:11-3:11<"}"
+=== require-variable-braces 87|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a $w && f() { b $x; } && c $y
+---
+2250 3:3-3:5 style 9@3:3-3:4>"${" 9@3:5-3:5<"}"
+2250 3:17-3:19 style 13@3:17-3:18>"${" 13@3:19-3:19<"}"
+2250 3:28-3:30 style 8@3:28-3:29>"${" 8@3:30-3:30<"}"
+=== require-variable-braces 88|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a $w && f() { b $x; } && c $y && d $z
+---
+2250 3:3-3:5 style 10@3:3-3:4>"${" 10@3:5-3:5<"}"
+2250 3:17-3:19 style 14@3:17-3:18>"${" 14@3:19-3:19<"}"
+2250 3:28-3:30 style 9@3:28-3:29>"${" 9@3:30-3:30<"}"
+2250 3:36-3:38 style 8@3:36-3:37>"${" 8@3:38-3:38<"}"
+=== require-variable-braces 89|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+f() { b $x; } && c $y && d $z
+---
+2250 3:9-3:11 style 13@3:9-3:10>"${" 13@3:11-3:11<"}"
+2250 3:20-3:22 style 9@3:20-3:21>"${" 9@3:22-3:22<"}"
+2250 3:28-3:30 style 8@3:28-3:29>"${" 8@3:30-3:30<"}"
+=== require-variable-braces 90|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a $w && b $v && f() { b $x; } && c $y
+---
+2250 3:3-3:5 style 10@3:3-3:4>"${" 10@3:5-3:5<"}"
+2250 3:11-3:13 style 10@3:11-3:12>"${" 10@3:13-3:13<"}"
+2250 3:25-3:27 style 13@3:25-3:26>"${" 13@3:27-3:27<"}"
+2250 3:36-3:38 style 8@3:36-3:37>"${" 8@3:38-3:38<"}"
+=== require-variable-braces 91|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a $w && b $v && f() { b $x; } && c $y && d $z
+---
+2250 3:3-3:5 style 11@3:3-3:4>"${" 11@3:5-3:5<"}"
+2250 3:11-3:13 style 11@3:11-3:12>"${" 11@3:13-3:13<"}"
+2250 3:25-3:27 style 14@3:25-3:26>"${" 14@3:27-3:27<"}"
+2250 3:36-3:38 style 9@3:36-3:37>"${" 9@3:38-3:38<"}"
+2250 3:44-3:46 style 8@3:44-3:45>"${" 8@3:46-3:46<"}"
+=== require-variable-braces 92|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a $w | f() { b $x; } | c $y
+---
+2250 3:3-3:5 style 7@3:3-3:4>"${" 7@3:5-3:5<"}"
+2250 3:16-3:18 style 11@3:16-3:17>"${" 11@3:18-3:18<"}"
+2250 3:26-3:28 style 7@3:26-3:27>"${" 7@3:28-3:28<"}"
+=== require-variable-braces 93|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a $w | f() { b $x; } | c $y | d $z
+---
+2250 3:3-3:5 style 7@3:3-3:4>"${" 7@3:5-3:5<"}"
+2250 3:16-3:18 style 11@3:16-3:17>"${" 11@3:18-3:18<"}"
+2250 3:26-3:28 style 7@3:26-3:27>"${" 7@3:28-3:28<"}"
+2250 3:33-3:35 style 7@3:33-3:34>"${" 7@3:35-3:35<"}"
+=== require-variable-braces 94|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a $w && f() { b $x; } | c $y
+---
+2250 3:3-3:5 style 8@3:3-3:4>"${" 8@3:5-3:5<"}"
+2250 3:17-3:19 style 12@3:17-3:18>"${" 12@3:19-3:19<"}"
+2250 3:27-3:29 style 8@3:27-3:28>"${" 8@3:29-3:29<"}"
+=== require-variable-braces 95|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a $w && f() { b $x; } | c $y && d $z
+---
+2250 3:3-3:5 style 9@3:3-3:4>"${" 9@3:5-3:5<"}"
+2250 3:17-3:19 style 13@3:17-3:18>"${" 13@3:19-3:19<"}"
+2250 3:27-3:29 style 9@3:27-3:28>"${" 9@3:29-3:29<"}"
+2250 3:35-3:37 style 8@3:35-3:36>"${" 8@3:37-3:37<"}"
+=== require-variable-braces 96|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a $w | f() { b $x; } && c $y
+---
+2250 3:3-3:5 style 8@3:3-3:4>"${" 8@3:5-3:5<"}"
+2250 3:16-3:18 style 12@3:16-3:17>"${" 12@3:18-3:18<"}"
+2250 3:27-3:29 style 8@3:27-3:28>"${" 8@3:29-3:29<"}"
+=== require-variable-braces 97|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a $w | b $v | f() { b $x; } && c $y
+---
+2250 3:3-3:5 style 8@3:3-3:4>"${" 8@3:5-3:5<"}"
+2250 3:10-3:12 style 8@3:10-3:11>"${" 8@3:12-3:12<"}"
+2250 3:23-3:25 style 12@3:23-3:24>"${" 12@3:25-3:25<"}"
+2250 3:34-3:36 style 8@3:34-3:35>"${" 8@3:36-3:36<"}"
+=== require-variable-braces 98|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+f() { b $x; } | c $y && d $z
+---
+2250 3:9-3:11 style 12@3:9-3:10>"${" 12@3:11-3:11<"}"
+2250 3:19-3:21 style 8@3:19-3:20>"${" 8@3:21-3:21<"}"
+2250 3:27-3:29 style 8@3:27-3:28>"${" 8@3:29-3:29<"}"
+=== require-variable-braces 99|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+f() { b $x; } && c $y | d $z
+---
+2250 3:9-3:11 style 12@3:9-3:10>"${" 12@3:11-3:11<"}"
+2250 3:20-3:22 style 8@3:20-3:21>"${" 8@3:22-3:22<"}"
+2250 3:27-3:29 style 8@3:27-3:28>"${" 8@3:29-3:29<"}"
+=== require-variable-braces 100|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+f() { b $x; } > $w && c $y
+---
+2250 3:9-3:11 style 12@3:9-3:10>"${" 12@3:11-3:11<"}"
+2250 3:17-3:19 style 9@3:17-3:18>"${" 9@3:19-3:19<"}"
+2250 3:25-3:27 style 8@3:25-3:26>"${" 8@3:27-3:27<"}"
+=== require-variable-braces 101|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a $w && f() { b $x; } > $v && c $y
+---
+2250 3:3-3:5 style 9@3:3-3:4>"${" 9@3:5-3:5<"}"
+2250 3:17-3:19 style 13@3:17-3:18>"${" 13@3:19-3:19<"}"
+2250 3:25-3:27 style 10@3:25-3:26>"${" 10@3:27-3:27<"}"
+2250 3:33-3:35 style 8@3:33-3:34>"${" 8@3:35-3:35<"}"
+=== require-variable-braces 102|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+if a; then f() { b $x; } && c $y; fi
+---
+2250 3:20-3:22 style 15@3:20-3:21>"${" 15@3:22-3:22<"}"
+2250 3:31-3:33 style 11@3:31-3:32>"${" 11@3:33-3:33<"}"
+=== require-variable-braces 103|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+if a; then b $w && f() { b $x; } && c $y; fi
+---
+2250 3:14-3:16 style 12@3:14-3:15>"${" 12@3:16-3:16<"}"
+2250 3:28-3:30 style 16@3:28-3:29>"${" 16@3:30-3:30<"}"
+2250 3:39-3:41 style 11@3:39-3:40>"${" 11@3:41-3:41<"}"
+=== require-variable-braces 104|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+! f() { b $x; } && c $y
+---
+2250 3:11-3:13 style 13@3:11-3:12>"${" 13@3:13-3:13<"}"
+2250 3:22-3:24 style 8@3:22-3:23>"${" 8@3:24-3:24<"}"
+=== require-variable-braces 105|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+f() { b $x; } && ! c $y
+---
+2250 3:9-3:11 style 12@3:9-3:10>"${" 12@3:11-3:11<"}"
+2250 3:22-3:24 style 9@3:22-3:23>"${" 9@3:24-3:24<"}"
+=== require-variable-braces 106|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+f() { b $x; } && c $y &
+---
+2250 3:9-3:11 style 13@3:9-3:10>"${" 13@3:11-3:11<"}"
+2250 3:20-3:22 style 9@3:20-3:21>"${" 9@3:22-3:22<"}"
+=== require-variable-braces 107|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a $w || f() { b $x; } && g() { b $y; } && d $z
+---
+2250 3:3-3:5 style 10@3:3-3:4>"${" 10@3:5-3:5<"}"
+2250 3:17-3:19 style 14@3:17-3:18>"${" 14@3:19-3:19<"}"
+2250 3:34-3:36 style 13@3:34-3:35>"${" 13@3:36-3:36<"}"
+2250 3:45-3:47 style 8@3:45-3:46>"${" 8@3:47-3:47<"}"
+=== require-variable-braces 108|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+f() { b $x; } && g() { c $y; } && h() { c $z; }
+---
+2250 3:9-3:11 style 13@3:9-3:10>"${" 13@3:11-3:11<"}"
+2250 3:26-3:28 style 13@3:26-3:27>"${" 13@3:28-3:28<"}"
+2250 3:43-3:45 style 12@3:43-3:44>"${" 12@3:45-3:45<"}"
+=== require-variable-braces 109|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+f() { g() { b $x; } && c $y; } && d $z
+---
+2250 3:15-3:17 style 17@3:15-3:16>"${" 17@3:17-3:17<"}"
+2250 3:26-3:28 style 13@3:26-3:27>"${" 13@3:28-3:28<"}"
+2250 3:37-3:39 style 8@3:37-3:38>"${" 8@3:39-3:39<"}"
+=== require-variable-braces 110|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+f() ( b $x ) && c $y
+---
+2250 3:9-3:11 style 12@3:9-3:10>"${" 12@3:11-3:11<"}"
+2250 3:19-3:21 style 8@3:19-3:20>"${" 8@3:21-3:21<"}"
+=== require-variable-braces 111|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+time f() { b $x; } && c $y
+---
+2250 3:14-3:16 style 15@3:14-3:15>"${" 15@3:16-3:16<"}"
+2250 3:25-3:27 style 8@3:25-3:26>"${" 8@3:27-3:27<"}"
+=== require-variable-braces 112|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+time f() { b $x; } | c $y
+---
+2250 3:14-3:16 style 14@3:14-3:15>"${" 14@3:16-3:16<"}"
+2250 3:24-3:26 style 10@3:24-3:25>"${" 10@3:26-3:26<"}"
+=== require-variable-braces 113|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; x[a-$i]=$k
+---
+2250 3:19-3:21 style 8@3:19-3:20>"${" 8@3:21-3:21<"}"
+2250 3:23-3:25 style 8@3:23-3:24>"${" 8@3:25-3:25<"}"
+=== require-variable-braces 114|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; x[$i-$j]=$k
+---
+2250 3:17-3:19 style 8@3:17-3:18>"${" 8@3:19-3:19<"}"
+2250 3:20-3:22 style 8@3:20-3:21>"${" 8@3:22-3:22<"}"
+2250 3:24-3:26 style 8@3:24-3:25>"${" 8@3:26-3:26<"}"
+=== require-variable-braces 115|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; x[$i/$j.a]=$k
+---
+2250 3:17-3:19 style 8@3:17-3:18>"${" 8@3:19-3:19<"}"
+2250 3:20-3:22 style 8@3:20-3:21>"${" 8@3:22-3:22<"}"
+2250 3:26-3:28 style 8@3:26-3:27>"${" 8@3:28-3:28<"}"
+=== require-variable-braces 116|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; x=([$i-$j]=$k)
+---
+2250 3:19-3:21 style 10@3:19-3:20>"${" 10@3:21-3:21<"}"
+2250 3:22-3:24 style 10@3:22-3:23>"${" 10@3:24-3:24<"}"
+2250 3:26-3:28 style 10@3:26-3:27>"${" 10@3:28-3:28<"}"
+=== require-variable-braces 117|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; (( x[$i-$j] = 1 ))
+---
+2250 3:20-3:22 style 10@3:20-3:21>"${" 10@3:22-3:22<"}"
+2250 3:23-3:25 style 10@3:23-3:24>"${" 10@3:25-3:25<"}"
+=== require-variable-braces 118|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; (( x[$i-$j] = 1 + $k ))
+---
+2250 3:20-3:22 style 10@3:20-3:21>"${" 10@3:22-3:22<"}"
+2250 3:23-3:25 style 10@3:23-3:24>"${" 10@3:25-3:25<"}"
+2250 3:33-3:35 style 10@3:33-3:34>"${" 10@3:35-3:35<"}"
+=== require-variable-braces 119|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; echo $(( x[$i-1] ))
+---
+2250 3:26-3:28 style 11@3:26-3:27>"${" 11@3:28-3:28<"}"
+=== require-variable-braces 120|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; x[$i ]=$k
+---
+2250 3:17-3:19 style 8@3:17-3:18>"${" 8@3:19-3:19<"}"
+2250 3:22-3:24 style 8@3:22-3:23>"${" 8@3:24-3:24<"}"
+=== require-variable-braces 121|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+command declare -A x; x[$i]=$k
+---
+2250 3:25-3:27 style 8@3:25-3:26>"${" 8@3:27-3:27<"}"
+2250 3:29-3:31 style 8@3:29-3:30>"${" 8@3:31-3:31<"}"
+=== require-variable-braces 122|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+builtin declare -A x; x[$i]=$k
+---
+2250 3:25-3:27 style 8@3:25-3:26>"${" 8@3:27-3:27<"}"
+2250 3:29-3:31 style 8@3:29-3:30>"${" 8@3:31-3:31<"}"
+=== require-variable-braces 123|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A "x"; x[$i]=$k
+---
+2250 3:19-3:21 style 8@3:19-3:20>"${" 8@3:21-3:21<"}"
+2250 3:23-3:25 style 8@3:23-3:24>"${" 8@3:25-3:25<"}"
+=== require-variable-braces 124|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A $y; x[$i]=$k
+---
+2250 3:12-3:14 style 7@3:12-3:13>"${" 7@3:14-3:14<"}"
+2250 3:18-3:20 style 9@3:18-3:19>"${" 9@3:20-3:20<"}"
+2250 3:22-3:24 style 8@3:22-3:23>"${" 8@3:24-3:24<"}"
+=== require-variable-braces 125|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare +A x; x[$i]=$k
+---
+2250 3:17-3:19 style 9@3:17-3:18>"${" 9@3:19-3:19<"}"
+2250 3:21-3:23 style 8@3:21-3:22>"${" 8@3:23-3:23<"}"
+=== require-variable-braces 126|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -g -A x; x[$i]=$k
+---
+2250 3:20-3:22 style 8@3:20-3:21>"${" 8@3:22-3:22<"}"
+2250 3:24-3:26 style 8@3:24-3:25>"${" 8@3:26-3:26<"}"
+=== require-variable-braces 127|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -gA x; x[$i]=$k
+---
+2250 3:18-3:20 style 8@3:18-3:19>"${" 8@3:20-3:20<"}"
+2250 3:22-3:24 style 8@3:22-3:23>"${" 8@3:24-3:24<"}"
+=== require-variable-braces 128|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -Al x=([a]=b) y; y[$i]=$k
+---
+2250 3:28-3:30 style 8@3:28-3:29>"${" 8@3:30-3:30<"}"
+2250 3:32-3:34 style 8@3:32-3:33>"${" 8@3:34-3:34<"}"
+=== require-variable-braces 129|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare x -A y; y[$i]=$k; x[$i]=$k
+---
+2250 3:19-3:21 style 8@3:19-3:20>"${" 8@3:21-3:21<"}"
+2250 3:23-3:25 style 8@3:23-3:24>"${" 8@3:25-3:25<"}"
+2250 3:29-3:31 style 8@3:29-3:30>"${" 8@3:31-3:31<"}"
+2250 3:33-3:35 style 8@3:33-3:34>"${" 8@3:35-3:35<"}"
+=== require-variable-braces 130|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare x -A y; x[$i]=$k
+---
+2250 3:19-3:21 style 8@3:19-3:20>"${" 8@3:21-3:21<"}"
+2250 3:23-3:25 style 8@3:23-3:24>"${" 8@3:25-3:25<"}"
+=== require-variable-braces 131|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare "-A" x; x[$i]=$k
+---
+2250 3:19-3:21 style 8@3:19-3:20>"${" 8@3:21-3:21<"}"
+2250 3:23-3:25 style 8@3:23-3:24>"${" 8@3:25-3:25<"}"
+=== require-variable-braces 132|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+typeset -A x[1]; x[$i]=$k
+---
+2250 3:20-3:22 style 9@3:20-3:21>"${" 9@3:22-3:22<"}"
+2250 3:24-3:26 style 8@3:24-3:25>"${" 8@3:26-3:26<"}"
+=== require-variable-braces 133|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+echo $(declare -A x); x[$i]=$k
+---
+2250 3:25-3:27 style 8@3:25-3:26>"${" 8@3:27-3:27<"}"
+2250 3:29-3:31 style 8@3:29-3:30>"${" 8@3:31-3:31<"}"
+=== require-variable-braces 134|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; y=([$i]=$k); z[$i]=$k
+---
+2250 3:19-3:21 style 11@3:19-3:20>"${" 11@3:21-3:21<"}"
+2250 3:23-3:25 style 10@3:23-3:24>"${" 10@3:25-3:25<"}"
+2250 3:30-3:32 style 9@3:30-3:31>"${" 9@3:32-3:32<"}"
+2250 3:34-3:36 style 8@3:34-3:35>"${" 8@3:36-3:36<"}"
+=== require-variable-braces 135|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; declare -g x[$i]=$k
+---
+2250 3:28-3:30 style 8@3:28-3:29>"${" 8@3:30-3:30<"}"
+2250 3:32-3:34 style 8@3:32-3:33>"${" 8@3:34-3:34<"}"
+=== require-variable-braces 136|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; x[$i][$j]=$k
+---
+2250 3:17-3:19 style 8@3:17-3:18>"${" 8@3:19-3:19<"}"
+2250 3:21-3:23 style 8@3:21-3:22>"${" 8@3:23-3:23<"}"
+2250 3:25-3:27 style 8@3:25-3:26>"${" 8@3:27-3:27<"}"
+=== require-variable-braces 137|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; x[$(( $i + 1 ))]=$k
+---
+2250 3:21-3:23 style 12@3:21-3:22>"${" 12@3:23-3:23<"}"
+2250 3:32-3:34 style 8@3:32-3:33>"${" 8@3:34-3:34<"}"
+=== require-variable-braces 138|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; x[${y[$i]}]=$k
+---
+2250 3:21-3:23 style 10@3:21-3:22>"${" 10@3:23-3:23<"}"
+2250 3:27-3:29 style 8@3:27-3:28>"${" 8@3:29-3:29<"}"
+=== require-variable-braces 139|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; x["${y[$i + 1]}-$j"]+="$k"
+---
+2250 3:22-3:24 style 11@3:22-3:23>"${" 11@3:24-3:24<"}"
+2250 3:31-3:33 style 9@3:31-3:32>"${" 9@3:33-3:33<"}"
+2250 3:38-3:40 style 9@3:38-3:39>"${" 9@3:40-3:40<"}"
+=== require-variable-braces 140|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; ((x[$i]++))
+---
+2250 3:19-3:21 style 10@3:19-3:20>"${" 10@3:21-3:21<"}"
+=== require-variable-braces 141|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; let x[$i]=1
+---
+2250 3:21-3:23 style 10@3:21-3:22>"${" 10@3:23-3:23<"}"
+=== require-variable-braces 142|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; for ((x[$i]=1;;)); do :; done
+---
+2250 3:23-3:25 style 10@3:23-3:24>"${" 10@3:25-3:25<"}"
+=== require-variable-braces 143|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; if [ $x[$i] ]; then a; fi
+---
+2250 3:20-3:22 style 11@3:20-3:21>"${" 11@3:22-3:22<"}"
+2250 3:23-3:25 style 11@3:23-3:24>"${" 11@3:25-3:25<"}"
+=== require-variable-braces 144|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; read x[$i]
+---
+2250 3:22-3:24 style 7@3:22-3:23>"${" 7@3:24-3:24<"}"
+=== require-variable-braces 145|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; x[$i]=$k; y=${x[$i]}
+---
+2250 3:17-3:19 style 8@3:17-3:18>"${" 8@3:19-3:19<"}"
+2250 3:21-3:23 style 8@3:21-3:22>"${" 8@3:23-3:23<"}"
+2250 3:31-3:33 style 10@3:31-3:32>"${" 10@3:33-3:33<"}"
+=== require-variable-braces 146|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+declare -A x; x=($i [$i]=$k)
+---
+2250 3:18-3:20 style 9@3:18-3:19>"${" 9@3:20-3:20<"}"
+2250 3:22-3:24 style 10@3:22-3:23>"${" 10@3:24-3:24<"}"
+2250 3:26-3:28 style 10@3:26-3:27>"${" 10@3:28-3:28<"}"
+=== require-variable-braces 147|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+x["$i"]="a$k"
+---
+2250 3:4-3:6 style 10@3:4-3:5>"${" 10@3:6-3:6<"}"
+2250 3:11-3:13 style 9@3:11-3:12>"${" 9@3:13-3:13<"}"
+=== require-variable-braces 148|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+x["$i"]=${k}
+---
+2250 3:4-3:6 style 10@3:4-3:5>"${" 10@3:6-3:6<"}"
+=== require-variable-braces 149|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+x["$i"]+=$k
+---
+2250 3:4-3:6 style 10@3:4-3:5>"${" 10@3:6-3:6<"}"
+2250 3:10-3:12 style 8@3:10-3:11>"${" 8@3:12-3:12<"}"
+=== require-variable-braces 150|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+x["$i"]=$k a
+---
+2250 3:4-3:6 style 10@3:4-3:5>"${" 10@3:6-3:6<"}"
+2250 3:9-3:11 style 8@3:9-3:10>"${" 8@3:11-3:11<"}"
+=== require-variable-braces 151|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+x[$i]=$k a
+---
+2250 3:3-3:5 style 9@3:3-3:4>"${" 9@3:5-3:5<"}"
+2250 3:7-3:9 style 8@3:7-3:8>"${" 8@3:9-3:9<"}"
+=== require-variable-braces 152|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a "$x" && b "$y"
+---
+2250 3:4-3:6 style 9@3:4-3:5>"${" 9@3:6-3:6<"}"
+2250 3:14-3:16 style 9@3:14-3:15>"${" 9@3:16-3:16<"}"
+=== require-variable-braces 153|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+readonly $a=foo
+---
+2250 3:10-3:12 style 7@3:10-3:11>"${" 7@3:12-3:12<"}"
+=== require-variable-braces 154|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+readonly $a=$b
+---
+2250 3:10-3:12 style 7@3:10-3:11>"${" 7@3:12-3:12<"}"
+2250 3:13-3:15 style 7@3:13-3:14>"${" 7@3:15-3:15<"}"
+=== require-variable-braces 155|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+export $a
+---
+2250 3:8-3:10 style 7@3:8-3:9>"${" 7@3:10-3:10<"}"
+=== require-variable-braces 156|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+trap "${r[$i].res}" EXIT
+---
+2250 3:11-3:13 style 10@3:11-3:12>"${" 10@3:13-3:13<"}"
+=== require-variable-braces 157|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+unset "x[$i]"
+---
+2250 3:10-3:12 style 8@3:10-3:11>"${" 8@3:12-3:12<"}"
+=== require-variable-braces 158|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+read x[$i]
+---
+2250 3:8-3:10 style 7@3:8-3:9>"${" 7@3:10-3:10<"}"
+=== require-variable-braces 159|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+let "$x + 1"
+---
+2250 3:6-3:8 style 9@3:6-3:7>"${" 9@3:8-3:8<"}"
+=== require-variable-braces 160|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+let "$x = 1"
+---
+2250 3:6-3:8 style 9@3:6-3:7>"${" 9@3:8-3:8<"}"
+=== require-variable-braces 161|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+let "a = $x"
+---
+2250 3:10-3:12 style 9@3:10-3:11>"${" 9@3:12-3:12<"}"
+=== require-variable-braces 162|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+let "a += $x"
+---
+2250 3:11-3:13 style 9@3:11-3:12>"${" 9@3:13-3:13<"}"
+=== require-variable-braces 163|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+let "n > 0 && $x"
+---
+2250 3:15-3:17 style 9@3:15-3:16>"${" 9@3:17-3:17<"}"
+=== require-variable-braces 164|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+let "a = $x, b = $y"
+---
+2250 3:10-3:12 style 9@3:10-3:11>"${" 9@3:12-3:12<"}"
+2250 3:18-3:20 style 9@3:18-3:19>"${" 9@3:20-3:20<"}"
+=== require-variable-braces 165|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+let "!$x"
+---
+2250 3:7-3:9 style 9@3:7-3:8>"${" 9@3:9-3:9<"}"
+=== require-variable-braces 166|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+let "a ? $x : $y"
+---
+2250 3:10-3:12 style 9@3:10-3:11>"${" 9@3:12-3:12<"}"
+2250 3:15-3:17 style 9@3:15-3:16>"${" 9@3:17-3:17<"}"
+=== require-variable-braces 167|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+let a = "$x - 1"
+---
+2250 3:10-3:12 style 9@3:10-3:11>"${" 9@3:12-3:12<"}"
+=== require-variable-braces 168|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+let a="$x - 1"
+---
+2250 3:8-3:10 style 10@3:8-3:9>"${" 10@3:10-3:10<"}"
+=== require-variable-braces 169|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+let a=$x-1
+---
+2250 3:7-3:9 style 10@3:7-3:8>"${" 10@3:9-3:9<"}"
+=== require-variable-braces 170|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+let "a = $x - $y"$z
+---
+2250 3:10-3:12 style 9@3:10-3:11>"${" 9@3:12-3:12<"}"
+2250 3:15-3:17 style 9@3:15-3:16>"${" 9@3:17-3:17<"}"
+2250 3:18-3:20 style 8@3:18-3:19>"${" 8@3:20-3:20<"}"
+=== require-variable-braces 171|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+let "x++ + $y"
+---
+2250 3:12-3:14 style 9@3:12-3:13>"${" 9@3:14-3:14<"}"
+=== require-variable-braces 172|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a "${r[$i].res}"
+---
+2250 3:8-3:10 style 10@3:8-3:9>"${" 10@3:10-3:10<"}"
+=== require-variable-braces 173|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a "${r.$i}"
+---
+2250 3:8-3:10 style 10@3:8-3:9>"${" 10@3:10-3:10<"}"
+=== require-variable-braces 174|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a "${r[$i].a.b}"
+---
+2250 3:8-3:10 style 10@3:8-3:9>"${" 10@3:10-3:10<"}"
+=== require-variable-braces 175|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a "${r[1].a[$i].b}"
+---
+2250 3:13-3:15 style 10@3:13-3:14>"${" 10@3:15-3:15<"}"
+=== require-variable-braces 176|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a ${r[$i]x}
+---
+2250 3:7-3:9 style 9@3:7-3:8>"${" 9@3:9-3:9<"}"
+=== require-variable-braces 177|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a "${r[$i]%.*}"
+---
+2250 3:8-3:10 style 10@3:8-3:9>"${" 10@3:10-3:10<"}"
+=== require-variable-braces 178|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a "${r[$i $j].res}"
+---
+2250 3:8-3:10 style 10@3:8-3:9>"${" 10@3:10-3:10<"}"
+2250 3:11-3:13 style 10@3:11-3:12>"${" 10@3:13-3:13<"}"
+=== require-variable-braces 179|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a "${r[${i}$j].res}"
+---
+2250 3:12-3:14 style 10@3:12-3:13>"${" 10@3:14-3:14<"}"
+=== require-variable-braces 180|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+export $a=foo
+---
+2250 3:8-3:10 style 7@3:8-3:9>"${" 7@3:10-3:10<"}"
+=== require-variable-braces 181|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+export $a="foo" $b
+---
+2250 3:8-3:10 style 7@3:8-3:9>"${" 7@3:10-3:10<"}"
+2250 3:17-3:19 style 7@3:17-3:18>"${" 7@3:19-3:19<"}"
+=== require-variable-braces 182|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+alias $a=foo
+---
+2250 3:7-3:9 style 7@3:7-3:8>"${" 7@3:9-3:9<"}"
+=== require-variable-braces 183|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+PATH=$PATH:bin LOCALRUN=yes time -f "a" $cmd
+---
+2250 3:6-3:11 style 8@3:6-3:7>"${" 8@3:11-3:11<"}"
+2250 3:41-3:45 style 10@3:41-3:42>"${" 10@3:45-3:45<"}"
+=== require-variable-braces 184|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a "${r["$i"].bar}"
+---
+2250 3:9-3:11 style 11@3:9-3:10>"${" 11@3:11-3:11<"}"
+=== require-variable-braces 185|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a "${r[$i + 1].bar}"
+---
+2250 3:8-3:10 style 10@3:8-3:9>"${" 10@3:10-3:10<"}"
+=== require-variable-braces 186|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a "${r[$i].bar:-$x}"
+---
+2250 3:8-3:10 style 10@3:8-3:9>"${" 10@3:10-3:10<"}"
+2250 3:17-3:19 style 10@3:17-3:18>"${" 10@3:19-3:19<"}"
+=== require-variable-braces 187|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a "${#r[$i].bar}"
+---
+2250 3:9-3:11 style 10@3:9-3:10>"${" 10@3:11-3:11<"}"
+=== require-variable-braces 188|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a "${!r[$i].bar}"
+---
+2250 3:9-3:11 style 10@3:9-3:10>"${" 10@3:11-3:11<"}"
+=== require-variable-braces 189|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a "${r[$(a $b)].bar}"
+---
+2250 3:12-3:14 style 15@3:12-3:13>"${" 15@3:14-3:14<"}"
+=== require-variable-braces 190|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+r[$i].b=1
+---
+2250 3:3-3:5 style 7@3:3-3:4>"${" 7@3:5-3:5<"}"
+=== require-variable-braces 191|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+$a=foo
+---
+=== require-variable-braces 192|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+$a=foo b
+---
+=== require-variable-braces 193|case.sh|2250|fix
+#!/bin/bash
+# shellcheck enable=require-variable-braces
+a "${r[*].x}"
+---
+=== useless-use-of-cat 1|case.sh|2002|fix
+#!/bin/bash
+# shellcheck enable=useless-use-of-cat
+a $x "$y" $1 "$@" $* $# $? $- $$ $! $0 $_ $10
+a $((x + $y)) $(($1)) $[$x]
+a <<<$x > $y
+x=$y; z[$i]=$j; let a=$b
+for i in $x; do a; done
+case $x in $y) a;; esac
+[[ $x = $y ]]
+[ $x ]
+a ${x:-$y} ${x[$i]} ${x#$y} ${x/$a/$b} ${x:$a:$b}
+a $x$y a$x
+---
+=== useless-use-of-cat 2|case.sh|2002|fix
+#!/bin/bash
+# shellcheck enable=useless-use-of-cat
+a "$x$y a$x b"
+a `b $x`
+a "`b $x`"
+a "`b "$x"`"
+a $x[1] "$x[1]"
+a '$x' \$x "\$x" $'$x' $"$x"
+a "`b \$x`"
+eval "$x \$y"
+trap "a $x" EXIT
+a $x{b,c} {$a,$b}
+---
+=== useless-use-of-cat 3|case.sh|2002|fix
+#!/bin/bash
+# shellcheck enable=useless-use-of-cat
+((x = $y))
+$x
+$x=1
+x=($a $b) x=([$a]=$b)
+$x a
+time $x
+! $x
+a | $x & b
+if $x; then a; fi
+a $x_y $xy1 $_x $__
+---

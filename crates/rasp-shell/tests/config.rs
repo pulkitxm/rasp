@@ -11,6 +11,7 @@ fn ours(config: &str, script: &str) -> Result<Vec<String>, String> {
     let config = Config::read(&plain(config));
     let options = LintOptions {
         config: Some(&config),
+        ..LintOptions::default()
     };
     let mut found: Vec<String> = lint(Path::new("script"), &plain(script), options)?
         .iter()

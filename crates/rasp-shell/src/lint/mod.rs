@@ -9,10 +9,12 @@ mod flow;
 mod pages;
 mod reader;
 mod shell;
+mod sourced;
 mod tree;
 mod vars;
 mod words;
 
+use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::path::Path;
 
@@ -25,9 +27,10 @@ use fix::Edit;
 use flow::Flow;
 use reader::{End, Reading};
 use shell::{Program, Shell};
+use sourced::{Library, Shelf};
 use tree::{Id, Tree};
 
-pub use config::{CONFIG_NAMES, Config, LintOptions};
+pub use config::{CONFIG_NAMES, Config, LintOptions, Source};
 pub use decode::decode;
 pub use fix::{Insertion, Replacement};
 
@@ -203,22 +206,26 @@ fn header(path: &Path, text: &str, reading: &Reading) -> Header {
 fn run(path: &Path, text: &str, options: LintOptions<'_>) -> Vec<Finding> {
     let mut reading = reader::read(
         text,
-        options.config.and_then(|config| config.source.as_deref()),
+        options.config.and_then(|config| config.source.clone()),
+        options
+            .config
+            .map_or_else(Vec::new, |config| config.folders.clone()),
     );
     let mut notes = options.config.map_or_else(Vec::new, |config| {
         reading.directives.add(&config.directives);
         config.findings(&reading.directives, reading.end == End::Broken)
     });
-    let mut found = script(path, text, reading);
+    let mut found = script(path, text, reading, options);
     found.append(&mut notes);
     found
 }
 
-fn script(path: &Path, text: &str, reading: Reading) -> Vec<Finding> {
+fn script(path: &Path, text: &str, mut reading: Reading, options: LintOptions<'_>) -> Vec<Finding> {
     let header = header(path, text, &reading);
     if header.foreign {
         let empty = File::default();
-        let tree = Tree::new(text, &empty);
+        let library = Library::default();
+        let tree = Tree::new(text, &empty, &library);
         let mut found = header.found;
         found.retain(|raw| raw.code != 1071 || !reading.directives.disables(1071, 0));
         return places(&tree, found);
@@ -235,32 +242,24 @@ fn script(path: &Path, text: &str, reading: Reading) -> Vec<Finding> {
     } else {
         Lang::Bash
     };
-    let readable = match reading.end {
-        End::Whole => text,
-        End::Stopped(at) => text.get(..at).unwrap_or(text),
-        End::Broken => "",
-    };
-    let plain = reading.repairs.plain();
-    let repaired = || {
-        let repaired = reading.repairs.all(readable);
-        parse(&repaired, lang, header.ksh, &plain).or_else(|_| {
-            parser::parse_plain(
-                &repaired,
-                Lang::Bats,
-                parser::MAX_NESTING,
-                &plain,
-                (true, true),
-            )
-        })
-    };
-    let file = if reading.repairs.forced() {
-        repaired()
-    } else {
-        parse(&reading.repairs.needed(readable), lang, header.ksh, &plain).or_else(|_| repaired())
-    };
-    let checked = reading.end != End::Broken && file.is_ok();
+    let mut shelf = Shelf::new(path, text, options, lang, header.ksh);
+    if options.source.is_some() {
+        shelf.link(&mut reading, 0);
+    }
+    let library = shelf.finish();
+    reading
+        .directives
+        .annotated
+        .extend(library.annotated.iter().copied());
+    reading.directives.annotated.sort_unstable();
+    reading
+        .directives
+        .disabled
+        .extend(library.disabled.iter().copied());
+    let file = read_file(text, &reading, 0, lang, header.ksh);
+    let checked = reading.end != End::Broken && file.is_some();
     let file = file.unwrap_or_default();
-    let mut tree = Tree::new(text, &file);
+    let mut tree = Tree::new(&library.text, &file, &library);
     if !checked {
         tree = tree.with_backquotes(&reading.backquotes);
     }
@@ -292,7 +291,8 @@ fn script(path: &Path, text: &str, reading: Reading) -> Vec<Finding> {
     }
     let extended = reading.directives.extended.unwrap_or(true);
     found.retain(|raw| {
-        (extended || !EXTENDED.contains(&raw.code))
+        raw.start <= text.len()
+            && (extended || !EXTENDED.contains(&raw.code))
             && !reading.directives.disables(raw.code, raw.start)
     });
     places(&tree, found)
@@ -327,6 +327,39 @@ fn ends_with_return(tree: &Tree<'_>, start: usize, stop: usize) -> bool {
             .src
             .get(stop..)
             .is_some_and(|rest| rest.starts_with('\n'))
+}
+
+fn read_file(text: &str, reading: &Reading, base: usize, lang: Lang, ksh: bool) -> Option<File> {
+    let readable = match reading.end {
+        End::Whole => text,
+        End::Stopped(at) => text.get(..at).unwrap_or(text),
+        End::Broken => "",
+    };
+    let placed = |text: Cow<'_, str>| {
+        if base == 0 {
+            text.into_owned()
+        } else {
+            ["\n".repeat(base).as_str(), &text].concat()
+        }
+    };
+    let mut plain = reading.repairs.plain();
+    for (at, _) in &mut plain {
+        *at += base;
+    }
+    let repaired = || {
+        let repaired = placed(reading.repairs.all(readable));
+        let loose = |_| {
+            let modes = (true, true);
+            parser::parse_plain(&repaired, Lang::Bats, parser::MAX_NESTING, &plain, modes)
+        };
+        parse(&repaired, lang, ksh, &plain).or_else(loose).ok()
+    };
+    if reading.repairs.forced() {
+        return repaired();
+    }
+    parse(&placed(reading.repairs.needed(readable)), lang, ksh, &plain)
+        .ok()
+        .or_else(repaired)
 }
 
 fn parse(text: &str, lang: Lang, ksh: bool, plain: &[(usize, usize)]) -> Result<File, ParseError> {
