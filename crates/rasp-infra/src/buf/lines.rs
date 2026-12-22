@@ -4,6 +4,8 @@ Copyright 2020-2026 Buf Technologies, Inc.
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
+use std::cmp::Ordering;
+
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthChar;
 
@@ -50,6 +52,10 @@ impl Range {
         } else {
             [line, column, self.end_line, self.end_column]
         }
+    }
+
+    pub(super) fn compare(&self, other: &Self) -> Ordering {
+        self.order().cmp(&other.order())
     }
 
     pub(super) fn sorts_before(&self, other: &Self) -> bool {

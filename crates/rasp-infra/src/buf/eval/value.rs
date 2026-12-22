@@ -210,6 +210,7 @@ impl Evaluator<'_, '_> {
             name: key,
             value: key,
             whole,
+            full: whole,
         };
         message.add(member, items, mark, false);
     }

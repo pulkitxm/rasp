@@ -33,6 +33,7 @@ pub(super) struct Mark {
     pub(super) name: Span,
     pub(super) value: Span,
     pub(super) whole: Span,
+    pub(super) full: Span,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -366,6 +367,7 @@ impl<'v, 'a> Evaluator<'v, 'a> {
                 name: tokens.span(name),
                 value: span,
                 whole: span,
+                full: span,
             };
             let Some(message) = self.descend(current, member, mark, next) else {
                 return;
@@ -427,11 +429,13 @@ impl<'v, 'a> Evaluator<'v, 'a> {
         let key = option.path.span(tokens);
         let last = option.path.components(tokens).last();
         let name = last.and_then(|last| last.name);
+        let whole = self.option_span(option);
         let mark = Mark {
             key,
             name: name.map_or(key, |name| tokens.span(name)),
             value: key,
-            whole: self.option_span(option),
+            whole,
+            full: option.decl.unwrap_or(whole),
         };
         current.add(member, items, mark, true);
     }

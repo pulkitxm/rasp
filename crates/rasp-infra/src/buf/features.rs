@@ -104,6 +104,10 @@ impl<'a> Features<'a> {
         self.of_member(unit, at, Feature::Presence) == Some("IMPLICIT")
     }
 
+    pub(super) fn is_implicit_in(&self, unit: &Unit<'_>, ty: usize) -> bool {
+        self.inherited(unit, Some(ty), Feature::Presence) == Some("IMPLICIT")
+    }
+
     pub(super) fn is_closed(&self, unit: &Unit<'_>, at: usize) -> bool {
         match unit.edition {
             Edition::Proto2 => true,

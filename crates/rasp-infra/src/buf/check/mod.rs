@@ -9,10 +9,12 @@ mod files;
 mod import;
 mod name;
 mod rpc;
+mod validate;
 
 use std::collections::BTreeSet;
 
 use super::config::Lint;
+use super::eval::Evaluated;
 use super::features::Features;
 use super::lines::Range;
 use super::link::{Found, Linked, Program};
@@ -40,12 +42,17 @@ pub(super) struct Hit {
 
 pub(super) struct Checker<'p, 'a> {
     pub(super) program: &'p Program<'a>,
-    pub(super) links: &'p [Option<Linked<'a>>],
     pub(super) files: Vec<Analysis<'p, 'a>>,
     pub(super) lint: &'p Lint,
     rules: &'p Selection,
     local: BTreeSet<usize>,
     hits: BTreeSet<Hit>,
+    unchecked: BTreeSet<usize>,
+}
+
+pub(super) struct Outcome {
+    pub(super) hits: BTreeSet<Hit>,
+    pub(super) unchecked: BTreeSet<usize>,
 }
 
 impl<'p, 'a> Checker<'p, 'a> {
@@ -72,17 +79,26 @@ impl<'p, 'a> Checker<'p, 'a> {
             .collect();
         Self {
             program,
-            links,
             files,
             lint,
             rules,
             local: local.iter().copied().collect(),
             hits: BTreeSet::new(),
+            unchecked: BTreeSet::new(),
         }
     }
 
     fn on(&self, rule: &'static str) -> bool {
         self.rules.rules.contains(rule)
+    }
+
+    fn is_ignored_path(&self, path: &str, rule: &str) -> bool {
+        any_contains(&self.lint.ignore, path)
+            || self
+                .rules
+                .ignored
+                .get(rule)
+                .is_some_and(|paths| any_contains(paths, path))
     }
 
     fn add(
@@ -92,14 +108,7 @@ impl<'p, 'a> Checker<'p, 'a> {
         at: Option<&[i32]>,
         text: String,
     ) {
-        let path = file.unit.path;
-        if any_contains(&self.lint.ignore, path)
-            || self
-                .rules
-                .ignored
-                .get(rule)
-                .is_some_and(|paths| any_contains(paths, path))
-        {
+        if self.is_ignored_path(file.unit.path, rule) {
             return;
         }
         let found = at.and_then(|route| Some((route, file.locations.get(route)?)));
@@ -134,7 +143,7 @@ impl<'p, 'a> Checker<'p, 'a> {
         }
     }
 
-    pub(super) fn run(mut self) -> BTreeSet<Hit> {
+    pub(super) fn run(mut self, evaluated: &[Option<Evaluated>]) -> Outcome {
         let files = std::mem::take(&mut self.files);
         for file in &files {
             self.names(file);
@@ -142,10 +151,16 @@ impl<'p, 'a> Checker<'p, 'a> {
             self.methods(file);
             self.imports(file);
             self.file(file);
+            if let Some(Some(evaluated)) = evaluated.get(file.at) {
+                self.validate(file, evaluated);
+            }
         }
         self.unique_types(&files);
         self.packages(&files);
         self.cycles(&files);
-        self.hits
+        Outcome {
+            hits: self.hits,
+            unchecked: self.unchecked,
+        }
     }
 }

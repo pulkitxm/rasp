@@ -10,7 +10,7 @@ use super::link::{Found, Issue};
 use super::names::scope_of;
 use super::unit::Unit;
 use crate::proto::tree::{Decl, Def, DefKind, Expr, Path};
-use crate::proto::{Keyword, Tokens};
+use crate::proto::{Keyword, Span, Tokens};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Place {
@@ -29,6 +29,7 @@ pub(super) struct OptionUse<'a> {
     pub(super) scope: String,
     pub(super) path: Path,
     pub(super) value: Option<&'a Expr>,
+    pub(super) decl: Option<Span>,
     pub(super) extensions: Vec<Found>,
     pub(super) keys: HashMap<usize, Found>,
     pub(super) issues: Vec<Issue>,
@@ -47,6 +48,7 @@ impl<'a> Collector<'_, 'a> {
             scope: scope.to_owned(),
             path,
             value,
+            decl: None,
             extensions: Vec::new(),
             keys: HashMap::new(),
             issues: Vec::new(),
@@ -64,7 +66,12 @@ impl<'a> Collector<'_, 'a> {
             && option.kind == DefKind::Option
         {
             match option.name {
-                Some(path) => self.add(place, scope, path, option.value.as_ref()),
+                Some(path) => {
+                    self.add(place, scope, path, option.value.as_ref());
+                    if let Some(found) = self.found.last_mut() {
+                        found.decl = Some(option.span(self.unit.tokens()));
+                    }
+                }
                 None => self.stop = self.stop.or(Some(self.found.len())),
             }
         }

@@ -121,7 +121,7 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
     let Loader {
         known,
         parsed,
-        notices,
+        mut notices,
         ..
     } = loader;
     let broken: Vec<bool> = parsed.iter().map(|parsed| parsed.broken).collect();
@@ -144,6 +144,7 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
         .collect();
     let mut findings = BTreeSet::new();
     let mut checked = 0;
+    let mut unchecked = BTreeSet::new();
     let mut compiler = Compiler {
         program: &program,
         links: &links,
@@ -190,7 +191,9 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
                 .into_iter()
                 .filter(|at| broken.get(*at) == Some(&false))
                 .collect();
-            for hit in Checker::new(&program, &links, &local, lint, rules).run() {
+            let outcome = Checker::new(&program, &links, &local, lint, rules).run(&evaluated);
+            unchecked.extend(outcome.unchecked);
+            for hit in outcome.hits {
                 findings.insert(Finding {
                     path: external(hit.unit),
                     range: hit.range,
@@ -200,6 +203,10 @@ pub fn lint(files: &impl Files, input: &str) -> Result<Report, String> {
             }
         }
     }
+    notices.extend(unchecked.into_iter().map(|at| Notice {
+        path: external(at),
+        message: "The CEL expressions and example values of the protovalidate rules in this file were not checked.".to_owned(),
+    }));
     let mut findings: Vec<Finding> = findings.into_iter().collect();
     findings.sort_by(|left, right| left.order().cmp(&right.order()));
     Ok(Report {

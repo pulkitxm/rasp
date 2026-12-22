@@ -78,6 +78,12 @@ impl Locations {
         self.found.get(route).copied()
     }
 
+    pub(super) fn comment_before(&self, tokens: &Tokens<'_>, offset: usize) -> String {
+        tokens
+            .starting_at(offset)
+            .map_or_default(|token| self.leading.text(tokens, token))
+    }
+
     pub(super) fn comment(&self, tokens: &Tokens<'_>, route: &[i32]) -> String {
         self.get(route)
             .and_then(|location| location.comments)
