@@ -602,3 +602,36 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     }
     Ok(String::from_utf8(output.stdout)?)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Found, Merged, Severity};
+
+    fn found(line: usize, severity: Severity) -> Found {
+        Found {
+            rule: "clang-tidy/bugprone-sizeof-expression".to_owned(),
+            severity,
+            path: "include/size.hpp".to_owned(),
+            line,
+            column: 1,
+            end_line: line,
+            end_column: 1,
+            message: "suspicious".to_owned(),
+            fixes: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_shared_finding_is_held_once_with_the_severity_of_the_first_file() {
+        let merged = Merged::default();
+        merged.add(2, vec![found(7, Severity::Warn), found(3, Severity::Warn)]);
+        merged.add(1, vec![found(7, Severity::Error)]);
+        merged.add(3, vec![found(7, Severity::Warn)]);
+        let kept: Vec<(usize, Severity)> = merged
+            .into_found()
+            .into_iter()
+            .map(|item| (item.line, item.severity))
+            .collect();
+        assert_eq!(kept, [(3, Severity::Warn), (7, Severity::Error)]);
+    }
+}
