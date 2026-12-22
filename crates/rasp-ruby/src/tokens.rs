@@ -177,6 +177,10 @@ pub(crate) fn normalize(
                     ..token
                 });
             }
+            "tFID" if is_defined_name(&out, version) => out.push(Token {
+                kind: "tIDENTIFIER",
+                ..token
+            }),
             _ => out.push(token),
         }
         at += 1;
@@ -189,6 +193,48 @@ pub(crate) fn normalize(
     out.sort_by_key(|token| token.begin);
     out.dedup();
     out
+}
+
+fn is_defined_name(before: &[Token], version: u16) -> bool {
+    match before {
+        [.., Token { kind: "kDEF", .. }] => true,
+        _ if version >= 33 => false,
+        [.., Token { kind: "kUNDEF", .. }]
+        | [.., Token { kind: "kALIAS", .. }]
+        | [.., Token { kind: "kALIAS", .. }, _] => true,
+        [others @ .., _, Token { kind: "tCOMMA", .. }] => is_defined_name(others, version),
+        [
+            others @ ..,
+            Token {
+                kind: "tRPAREN", ..
+            },
+            Token {
+                kind: "tDOT" | "tCOLON2",
+                ..
+            },
+        ] => {
+            let mut depth = 1_usize;
+            let opening = others.iter().rposition(|token| {
+                match token.kind {
+                    "tRPAREN" => depth += 1,
+                    "tLPAREN" | "tLPAREN2" | "tLPAREN_ARG" => depth -= 1,
+                    _ => {}
+                }
+                depth == 0
+            });
+            opening.is_some_and(|at| matches!(others[..at], [.., Token { kind: "kDEF", .. }]))
+        }
+        [
+            ..,
+            Token { kind: "kDEF", .. },
+            _,
+            Token {
+                kind: "tDOT" | "tCOLON2",
+                ..
+            },
+        ] => true,
+        _ => false,
+    }
 }
 
 fn outside(bodies: &[(u32, u32)], begin: u32, end: u32) -> Vec<(u32, u32)> {
