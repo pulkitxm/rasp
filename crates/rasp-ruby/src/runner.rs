@@ -5,6 +5,7 @@ use crate::config::Config;
 use crate::cop::{CopDef, Offense, Options, Status};
 use crate::cops::{self, AllCops};
 use crate::file::SourceFile;
+use crate::meaning::fingerprint;
 use crate::parse::{SyntaxError, parse};
 use crate::source::Source;
 use crate::team::{Pass, pass};
@@ -29,6 +30,7 @@ pub struct Outcome {
     pub offenses: Vec<Offense>,
     pub output: Option<String>,
     pub endless: Option<Vec<&'static str>>,
+    pub same_meaning: bool,
 }
 
 fn names_cop(names: &[&str], cop: &CopDef) -> bool {
@@ -62,7 +64,7 @@ fn inspect_once(
     text: &str,
     config: &Config,
     request: Request<'_>,
-) -> Result<Pass, SyntaxError> {
+) -> Result<(Pass, u64), SyntaxError> {
     let src = Source::new(path, text.to_owned());
     let parsed = parse(&src);
     if let Some(error) = parsed.error {
@@ -79,7 +81,9 @@ fn inspect_once(
     let forced = request.only.contains(&"Lint/RedundantCopDisableDirective");
     let comments = CommentConfig::new(&file, &AllCops, &disabled, forced);
     let defs = relevant_cops(cops::ported(), path, config, &comments, request);
-    Ok(pass(&file, &defs, config, &comments, request.options))
+    let meaning = fingerprint(file.root);
+    let pass = pass(&file, &defs, config, &comments, request.options);
+    Ok((pass, meaning))
 }
 
 fn cops_in(offenses: &[Vec<Offense>]) -> Vec<&'static str> {
@@ -99,6 +103,7 @@ pub fn run(
     let mut found: Vec<Vec<Offense>> = Vec::new();
     let mut output: Option<String> = None;
     let mut endless = None;
+    let mut meanings = Vec::new();
     loop {
         let current = output.as_deref().unwrap_or(text);
         if let Some(start) = seen.iter().position(|earlier| earlier == current) {
@@ -109,13 +114,14 @@ pub fn run(
             endless = Some(cops_in(&found[seen.len() - 1..]));
             break;
         }
-        let pass = inspect_once(path, current, config, request).map_err(|error| {
+        let (pass, meaning) = inspect_once(path, current, config, request).map_err(|error| {
             if seen.is_empty() {
                 Error::Syntax(error)
             } else {
                 Error::BrokenByCorrection(error)
             }
         })?;
+        meanings.push(meaning);
         seen.push(current.to_owned());
         if let Some(last) = found.last_mut() {
             last.retain(|offense| offense.status == Status::Corrected);
@@ -137,5 +143,6 @@ pub fn run(
         offenses,
         output,
         endless,
+        same_meaning: meanings.first() == meanings.last(),
     })
 }

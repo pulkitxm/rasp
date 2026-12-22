@@ -8,6 +8,7 @@ pub mod cops;
 pub mod directive;
 pub mod file;
 pub mod kind;
+pub mod meaning;
 pub mod node;
 pub mod parse;
 pub mod pattern;
