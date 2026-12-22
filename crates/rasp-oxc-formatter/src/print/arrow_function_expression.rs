@@ -3,7 +3,7 @@ use oxc_formatter_core::Format;
 use oxc_span::{GetSpan, Span};
 
 use crate::{
-    ast_nodes::{AstNode, AstNodeKind},
+    ast_nodes::{AstNode, AstNodeKind, AstNodes},
     format_args,
     formatter::{JsFormatContext, JsFormatter, prelude::*, trivia::FormatTrailingComments},
     options::FormatTrailingCommas,
@@ -494,6 +494,15 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrowChain<'a, '_> {
                 .options
                 .assignment_layout
                 .is_some_and(|layout| layout != AssignmentLikeLayout::BreakAfterOperator);
+        let indents_first_signature = !has_initial_indent
+            && !matches!(
+                self.head.parent(),
+                AstNodes::CallExpression(_)
+                    | AstNodes::NewExpression(_)
+                    | AstNodes::ImportExpression(_)
+                    | AstNodes::BinaryExpression(_)
+                    | AstNodes::LogicalExpression(_)
+            );
 
         let format_arrow_signatures = format_with(|f| {
             let join_signatures = format_with(|f| {
@@ -559,11 +568,12 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrowChain<'a, '_> {
                     // its own indention. This ensures that the first item keeps the same
                     // level as the surrounding content, and then each subsequent item has
                     // one additional level, as shown above.
-                    if is_first_in_chain || has_initial_indent {
-                        is_first_in_chain = false;
-                        write!(f, [formatted_signature]);
-                    } else {
+                    let is_indented = !has_initial_indent && (!is_first || indents_first_signature);
+                    is_first_in_chain = false;
+                    if is_indented {
                         write!(f, [indent(&formatted_signature)]);
+                    } else {
+                        write!(f, [formatted_signature]);
                     }
 
                     // The arrow of the tail is formatted outside of the group to ensure it never

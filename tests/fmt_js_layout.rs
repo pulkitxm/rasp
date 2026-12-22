@@ -160,3 +160,8 @@ fn union_alias_parameters_stay_on_a_line_that_fits() {
 fn comments_before_annotated_unions_have_their_own_line() {
     matches_prettier("annotated-union-comment.ts");
 }
+
+#[test]
+fn first_signatures_of_arrow_chains_are_indented() {
+    matches_prettier("arrow-chain-indent.ts");
+}
