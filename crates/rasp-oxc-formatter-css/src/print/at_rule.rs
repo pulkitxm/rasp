@@ -1754,6 +1754,11 @@ fn write_media_in_parens<'a>(in_parens: &MediaInParens<'a>, f: &mut CssFormatter
             value::flush_trailing_value_comments(in_parens.span.end, f);
             write!(f, ")");
         };
+    let written = f.context().source_text().text_for(&to_span(in_parens.span));
+    if written.starts_with("-moz-pref(") {
+        value::write_adjusted_verbatim(written, f);
+        return;
+    }
     match &in_parens.kind {
         MediaInParensKind::MediaCondition(condition) => {
             in_parens_of(condition.span.start, &|f| write_media_condition(condition, f), f);

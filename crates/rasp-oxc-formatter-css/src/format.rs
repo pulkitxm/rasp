@@ -221,6 +221,24 @@ fn prepare_source<'a>(allocator: &'a Allocator, source_text: &'a str) -> Prepare
     PreparedSource { source, parse_source, front_matter }
 }
 
+fn mask_moz_pref<'a>(allocator: &'a Allocator, source: &'a str) -> &'a str {
+    let mut masked = None;
+    for (call, _) in source.match_indices("-moz-pref(") {
+        let before = &source[..call];
+        let prelude = &before[before.rfind(['{', '}', ';']).map_or(0, |end| end + 1)..];
+        let len = source[call..].find(')').map(|end| end + 1);
+        if let Some(len) = len
+            && prelude.contains("@media")
+            && !before.ends_with('(')
+        {
+            masked
+                .get_or_insert_with(|| source.to_owned())
+                .replace_range(call..call + len, &format!("({})", "-".repeat(len - 2)));
+        }
+    }
+    masked.map_or(source, |masked| allocator.alloc_str(&masked))
+}
+
 /// Parse the (already normalized, front-matter-blanked) source into an AST
 /// and collect comments, bailing out on any error.
 ///
@@ -242,7 +260,7 @@ fn parse_stylesheet<'a>(
             .with_label(Span::new(at, at + 2)));
     }
 
-    let mut parser = ParserBuilder::new(allocator, parse_source)
+    let mut parser = ParserBuilder::new(allocator, mask_moz_pref(allocator, parse_source))
         .syntax(options.variant.to_css_syntax())
         .options(ParserOptions {
             // The host's marker, minus the leading backtick oxc-css-parser consumes as the placeholder sigil;
