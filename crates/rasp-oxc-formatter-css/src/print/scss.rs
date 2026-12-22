@@ -1013,8 +1013,11 @@ fn write_condition_chain<'a>(
     write!(
         f,
         group(&format_with(move |f: &mut CssFormatter<'_, 'a>| {
-            write!(f, indent(&inner));
-            value::write_comments_before_block(condition.span().end, block_start, f);
+            let condition = format_with(|f: &mut CssFormatter<'_, 'a>| {
+                write!(f, indent(&inner));
+                value::write_comments_before_block(condition.span().end, block_start, f);
+            });
+            write!(f, group(&condition));
             write!(f, soft_line_break_or_space());
         }))
     );
