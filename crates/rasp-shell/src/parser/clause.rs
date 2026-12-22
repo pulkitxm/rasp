@@ -58,7 +58,7 @@ impl Parser<'_> {
             && self.eql_offs.is_some_and(|eql| {
                 eql > 0 && !self.val.get(..eql).is_some_and(|name| name.contains('{'))
             });
-        if assigns {
+        if assigns && !self.loose {
             return Err(self.cur_err("invalid var name"));
         }
         if self.tok == Token::LitWord && valid_name(&self.val) {
@@ -84,7 +84,9 @@ impl Parser<'_> {
         self.next()?;
         let posix_format = self.got_rsrv("-p")?.is_some();
         self.enter_node()?;
-        let timed = self.stmt_pipe(Stmt::at(self.pos), false)?;
+        let mut timed = Stmt::at(self.pos);
+        self.loose_negation(&mut timed)?;
+        let timed = self.stmt_pipe(timed, false)?;
         self.leave_node();
         stmt.cmd = Some(Command::Time(Box::new(TimeClause {
             time,

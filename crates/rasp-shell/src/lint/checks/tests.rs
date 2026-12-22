@@ -7,6 +7,7 @@ mod flow;
 mod loops;
 mod misc;
 mod names;
+mod params;
 mod paths;
 mod status;
 mod words;
@@ -22,5 +23,6 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     alias::run(lint);
     first::run(lint);
     loops::run(lint);
+    params::run(lint);
     paths::run(lint);
 }

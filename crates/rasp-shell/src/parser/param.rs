@@ -19,6 +19,10 @@ impl Parser<'_> {
             short: self.tok == Token::Dollar,
             ..ParamExp::default()
         };
+        if self.loose && !pe.short && self.odd_param() {
+            self.loose_param(&mut pe, old)?;
+            return Ok(Some(pe));
+        }
         if !pe.short && self.r == '(' {
             self.check_lang(pe.dollar, ZSH, "parameter expansion flags")?;
             pe.flags = Some(self.zsh_flags()?);
@@ -370,11 +374,11 @@ impl Parser<'_> {
             }
             _ => {
                 self.new_lit(self.r);
-                while is_name_char(self.r) || self.r == ESC_NEWL || (self.r == MASK && !pe.short) {
+                while self.names(self.r) || self.r == ESC_NEWL || (self.r == MASK && !pe.short) {
                     _ = self.rune();
                 }
                 self.val = self.end_lit();
-                if !is_number(&self.val) && !valid_name(&self.val) {
+                if !is_number(&self.val) && !self.name_ok(&self.val) {
                     if pe.short {
                         return Ok(false);
                     }
@@ -429,6 +433,7 @@ impl Parser<'_> {
             self.tok = Token::LitWord;
         }
         let expr = self.follow_arithm(Token::LeftBrack, lpos)?;
+        let expr = self.more_index(expr)?;
         self.quote = old;
         self.matched_arithm(lpos, Token::LeftBrack, Token::RightBrack)?;
         Ok(expr)
