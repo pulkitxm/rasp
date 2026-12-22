@@ -77,6 +77,7 @@ official! {
     all_rules_v2
     cel
     beta_config
+    damaged_names
     default_rules
     does_not_compile
     editions

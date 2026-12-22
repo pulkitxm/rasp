@@ -89,6 +89,9 @@ impl Number {
     fn explain(&self, text: &str) -> Problem {
         let mantissa_end = text.len().saturating_sub(self.suffix + self.exponent);
         let mantissa = text.get(self.prefix..mantissa_end).unwrap_or_default();
+        if self.prefix != 0 && mantissa.is_empty() {
+            return Problem::MissingDigits;
+        }
         let mut points = mantissa.match_indices('.').map(|(at, _)| at);
         if let (Some(_), Some(second)) = (points.next(), points.next()) {
             return Problem::ExtraPoint(self.prefix + second);
