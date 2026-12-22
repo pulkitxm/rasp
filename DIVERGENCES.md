@@ -326,7 +326,7 @@ Prettier 3.10.3 deletes a comment between some tokens, moves a `;` or an `!impor
 
 With the source:
 
-```less
+```text
 a {
   .m() // about m
     !important;
@@ -335,7 +335,7 @@ a {
 
 Prettier prints the following, where `!important;` is part of the comment:
 
-```less
+```text
 a {
   .m() // about m !important;
 }
@@ -343,7 +343,7 @@ a {
 
 rasp prints:
 
-```less
+```text
 a {
   .m() // about m
   !important;
