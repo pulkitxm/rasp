@@ -11,6 +11,7 @@ fpr = "fpr"
 seh = "seh"
 nd = "nd"
 testng = "testng"
+thr = "thr"
 writeable = "writeable"
 
 [default.extend-identifiers]

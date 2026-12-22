@@ -272,6 +272,17 @@ static CHECKSTYLE_LINE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock:
         .expect("valid checkstyle pattern")
 });
 
+const GOOGLE_SUPPRESSIONS: [&str; 2] = [
+    "checkstyle-suppressions.xml",
+    "checkstyle-xpath-suppressions.xml",
+];
+
+fn google_suppressions(root: &Path) -> Option<&'static str> {
+    GOOGLE_SUPPRESSIONS
+        .into_iter()
+        .find(|name| root.join(name).is_file())
+}
+
 fn custom_rules(root: &Path, options: &JavaLint) -> Option<Declared> {
     let named = |path: PathBuf| Declared {
         config: path.to_string_lossy().into_owned(),
@@ -280,20 +291,20 @@ fn custom_rules(root: &Path, options: &JavaLint) -> Option<Declared> {
     if let Some(path) = &options.config {
         return Some(named(root.join(path)));
     }
-    let candidates: &[&str] = match options.engine {
-        Engine::Checkstyle => {
-            if let Some(declared) = checkstyle_config::declared(root) {
-                return (declared.config != GOOGLE_CHECKS).then_some(declared);
-            }
-            &["checkstyle.xml", "config/checkstyle/checkstyle.xml"]
-        }
-        Engine::Pmd => &["pmd.xml", "pmd-ruleset.xml", "config/pmd/pmd.xml"],
+    let first = |candidates: &[&str]| {
+        candidates
+            .iter()
+            .map(|name| root.join(name))
+            .find(|path| path.is_file())
+            .map(named)
     };
-    candidates
-        .iter()
-        .map(|name| root.join(name))
-        .find(|path| path.is_file())
-        .map(named)
+    match options.engine {
+        Engine::Checkstyle => checkstyle_config::declared(root)
+            .or_else(|| first(&["checkstyle.xml", "config/checkstyle/checkstyle.xml"]))
+            .or_else(|| Some(named(PathBuf::from(GOOGLE_CHECKS))))
+            .filter(|rules| rules.config != GOOGLE_CHECKS || google_suppressions(root).is_some()),
+        Engine::Pmd => first(&["pmd.xml", "pmd-ruleset.xml", "config/pmd/pmd.xml"]),
+    }
 }
 
 pub(crate) fn needs_java(root: &Path, options: &JavaLint) -> bool {
@@ -307,10 +318,14 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
     if super::jvm::java().is_none() {
         return Ok(Linted::default());
     }
-    if let Ok(text) = std::fs::read_to_string(&rules.config) {
-        let name = crate::engine::relative(root, Path::new(&rules.config));
-        super::java_rules::note(options.engine, &name, &text);
-    }
+    let name = google_suppressions(root)
+        .filter(|_| rules.config == GOOGLE_CHECKS)
+        .map_or_else(
+            || crate::engine::relative(root, Path::new(&rules.config)),
+            str::to_owned,
+        );
+    let text = std::fs::read_to_string(&rules.config).unwrap_or_default();
+    super::java_rules::note(options.engine, &name, &text);
     let rules = rules.prepare()?;
     let chunks: Vec<Vec<String>> = files
         .chunks(256)
@@ -336,7 +351,7 @@ fn built_in(root: &Path, files: &[PathBuf], engine: Engine) -> Result<Linted> {
             .map(|file| std::panic::catch_unwind(|| check(root, file, engine)))
             .collect()
     })?;
-    let mut linted = Linted::from(Vec::new());
+    let mut linted = Linted::default();
     for (file, run) in files.iter().zip(runs) {
         let reason = match run {
             Ok(Ok(found)) => {
