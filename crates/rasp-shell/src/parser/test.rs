@@ -114,9 +114,12 @@ impl Parser<'_> {
             Token::AndAnd | Token::OrOr | Token::RdrIn | Token::RdrOut => self.tok,
             Token::Eof | Token::RightParen => return Ok(x),
             Token::LitWord if self.closes_test() => return Ok(x),
-            Token::LitWord => self.test_op().ok_or_else(|| {
-                self.cur_err(format!("not a valid test operator: {}", quoted(&self.val)))
-            })?,
+            Token::LitWord => self
+                .test_op()
+                .or_else(|| self.unknown_operator())
+                .ok_or_else(|| {
+                    self.cur_err(format!("not a valid test operator: {}", quoted(&self.val)))
+                })?,
             Token::Lit => {
                 return Err(self.cur_err("test operator words must consist of a single literal"));
             }

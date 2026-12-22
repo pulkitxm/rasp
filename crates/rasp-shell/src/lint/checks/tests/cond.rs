@@ -141,7 +141,11 @@ fn double_binary<'a>(tree: &Tree<'a>, id: Id, expr: &'a BinaryTest) -> Option<Ch
     let (left, right) = (children.next()?, children.next()?);
     let start = operator_start(tree.src, tree.span(left).1);
     let logical = matches!(expr.op, Token::AndAnd | Token::OrOr);
-    let op = op(expr.op.text(), start);
+    let written = tree.src.get(start..).unwrap_or_default();
+    let flag = written.find(|c: char| c != '-' && !c.is_ascii_alphabetic());
+    let flag = written.get(..flag.unwrap_or(written.len()));
+    let flag = flag.filter(|_| expr.op == Token::TsNewer);
+    let op = op(flag.unwrap_or_else(|| expr.op.text()), start);
     if logical {
         let mut chain = double_chain(tree, left, &expr.x)?;
         let more = double_chain(tree, right, &expr.y)?;

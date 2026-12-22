@@ -176,6 +176,19 @@ fn target(expr: &ArithmExpr) -> Option<&str> {
     is_name(name).then_some(name)
 }
 
+fn coprocess_span(tree: &Tree<'_>, id: Id) -> (usize, usize) {
+    let (start, mut stop) = tree.span(id);
+    if let Some(parent) = tree.parent(id)
+        && let Node::Stmt(stmt) = tree.node(parent)
+        && let Some(redirect) = stmt.redirs.last()
+    {
+        stop = stop.max(redirect.word.end().offset() as usize);
+    }
+    let rest = tree.src.get(stop..).unwrap_or_default();
+    let after = rest.trim_start_matches([' ', '\t']);
+    (start, stop + rest.len() - after.len())
+}
+
 impl<'a> Vars<'a> {
     fn assign(&mut self, name: impl Into<Cow<'a, str>>, span: (usize, usize)) {
         let used = Use {
@@ -620,6 +633,9 @@ impl<'a> Vars<'a> {
             Command::Coproc(cmd) => {
                 if let Some(name) = cmd.name.as_ref().and_then(plain) {
                     _ = self.guarded.insert(name);
+                    let inside = std::mem::replace(&mut self.at, tree.parent(id).unwrap_or(id));
+                    self.assign(name, coprocess_span(tree, id));
+                    self.at = inside;
                 }
             }
             _ => {}

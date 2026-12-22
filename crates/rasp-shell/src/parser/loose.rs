@@ -178,10 +178,18 @@ impl Parser<'_> {
         })))
     }
 
+    fn is_flag(&self) -> bool {
+        let letters = self.val.strip_prefix('-').filter(|_| self.loose);
+        letters
+            .is_some_and(|text| !text.is_empty() && text.bytes().all(|b| b.is_ascii_alphabetic()))
+    }
+
     pub(super) fn unknown_test(&self) -> Option<Token> {
-        let letters = self.val.strip_prefix('-').filter(|_| self.loose)?;
-        let named = !letters.is_empty() && letters.bytes().all(|b| b.is_ascii_alphabetic());
-        named.then_some(Token::TsExists)
+        self.is_flag().then_some(Token::TsExists)
+    }
+
+    pub(super) fn unknown_operator(&self) -> Option<Token> {
+        self.is_flag().then_some(Token::TsNewer)
     }
 
     pub(super) fn empty_test(&self) -> bool {
