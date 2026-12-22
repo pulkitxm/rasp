@@ -8,7 +8,7 @@ use serde::Deserialize;
 
 use super::managed::NotInstalled;
 use super::shell::SHELLCHECK;
-use super::{ScriptsUnchecked, cores, run_bounded, run_tool};
+use super::{FileFailure, ScriptsUnchecked, cores, run_bounded, run_tool};
 use crate::child::Stopped;
 
 const SCRIPTS_PER_RUN: usize = 64;
@@ -46,34 +46,56 @@ struct Comment {
     message: String,
 }
 
+pub(super) struct Checked {
+    pub(super) issues: Vec<Vec<Vec<Issue>>>,
+    pub(super) failed: Vec<FileFailure>,
+    pub(super) unchecked: Option<anyhow::Error>,
+}
+
 impl Shellcheck<'_> {
-    pub(super) fn check_files(
-        &self,
-        files: &[&[Script]],
-    ) -> (Vec<Vec<Vec<Issue>>>, Option<anyhow::Error>) {
+    pub(super) fn check_files(&self, paths: &[String], files: &[&[Script]]) -> Checked {
         let scripts = files.concat();
-        let mut issues = vec![Vec::new(); scripts.len()];
-        let unchecked = self.check(&scripts, &mut issues).err().map(|error| {
+        let mut results: Vec<Result<Vec<Issue>, String>> = vec![Ok(Vec::new()); scripts.len()];
+        let unchecked = self.check(&scripts, &mut results).err().map(|error| {
             if error.is::<NotInstalled>() {
                 return error;
             }
-            let error = error
-                .downcast::<Stopped>()
-                .map_or_else(|error| error, anyhow::Error::from);
             error.context(ScriptsUnchecked {
                 tool: SHELLCHECK.name,
                 linter: self.linter,
             })
         });
-        let mut issues = issues.into_iter();
-        let by_file = files
-            .iter()
-            .map(|scripts| issues.by_ref().take(scripts.len()).collect())
-            .collect();
-        (by_file, unchecked)
+        let mut results = results.into_iter();
+        let mut issues = Vec::new();
+        let mut failed = Vec::new();
+        for (path, scripts) in paths.iter().zip(files) {
+            let mut stopped = None;
+            issues.push(
+                results
+                    .by_ref()
+                    .take(scripts.len())
+                    .map(|result| {
+                        result.unwrap_or_else(|reason| {
+                            stopped = Some(reason);
+                            Vec::new()
+                        })
+                    })
+                    .collect(),
+            );
+            failed.extend(stopped.map(|reason| FileFailure {
+                tool: SHELLCHECK.name,
+                path: path.clone(),
+                reason,
+            }));
+        }
+        Checked {
+            issues,
+            failed,
+            unchecked,
+        }
     }
 
-    fn check(&self, scripts: &[Script], issues: &mut [Vec<Issue>]) -> Result<()> {
+    fn check(&self, scripts: &[Script], checked: &mut [Result<Vec<Issue>, String>]) -> Result<()> {
         if scripts.is_empty() {
             return Ok(());
         }
@@ -99,15 +121,20 @@ impl Shellcheck<'_> {
         }
         let mut outcome = Ok(());
         for (indexes, result) in uses.values().zip(results) {
-            match result {
-                Ok(found) => {
-                    for index in indexes {
-                        if let Some(slot) = issues.get_mut(*index) {
-                            slot.clone_from(&found);
-                        }
+            let result = match result {
+                Ok(found) => Ok(found),
+                Err(error) => match error.downcast::<Stopped>() {
+                    Ok(stopped) => Err(stopped.to_string()),
+                    Err(error) => {
+                        outcome = outcome.and(Err(error));
+                        continue;
                     }
+                },
+            };
+            for index in indexes {
+                if let Some(slot) = checked.get_mut(*index) {
+                    slot.clone_from(&result);
                 }
-                Err(error) => outcome = outcome.and(Err(error)),
             }
         }
         outcome

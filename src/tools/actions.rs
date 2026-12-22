@@ -48,14 +48,19 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         root,
         follow_sources: true,
     };
-    let (issues, unchecked) = shellcheck.check_files(&scripts);
+    let paths: Vec<String> = workflows
+        .iter()
+        .map(|workflow| workflow.path.clone())
+        .collect();
+    let checked = shellcheck.check_files(&paths, &scripts);
     Ok(Linted {
         found: workflows
             .into_iter()
-            .zip(issues)
+            .zip(checked.issues)
             .flat_map(|(workflow, issues)| found(workflow, &issues))
             .collect(),
-        unchecked,
+        failed: checked.failed,
+        unchecked: checked.unchecked,
         ..Linted::default()
     })
 }

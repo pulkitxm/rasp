@@ -66,10 +66,13 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         root,
         follow_sources: false,
     };
-    let (issues, unchecked) = shellcheck.check_files(&scripts);
+    let paths: Vec<String> = files
+        .iter()
+        .map(|file| crate::engine::relative(root, file))
+        .collect();
+    let checked = shellcheck.check_files(&paths, &scripts);
     let mut found = Vec::new();
-    for ((file, analysis), issues) in files.iter().zip(analyses).zip(issues) {
-        let path = crate::engine::relative(root, file);
+    for ((path, analysis), issues) in paths.iter().zip(analyses).zip(checked.issues) {
         found.extend(analysis.finish(&issues).into_iter().map(|finding| Found {
             rule: format!("hadolint/{}", finding.rule),
             severity: match finding.severity {
@@ -87,7 +90,8 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     }
     Ok(Linted {
         found,
-        unchecked,
+        failed: checked.failed,
+        unchecked: checked.unchecked,
         ..Linted::default()
     })
 }
