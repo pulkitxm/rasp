@@ -4470,6 +4470,7 @@ dependencies = [
  "ruff_python_formatter",
  "ruff_python_parser",
  "ruff_python_stdlib",
+ "ruff_python_trivia",
  "ruff_text_size",
  "ruff_workspace",
  "rustls",
@@ -4568,7 +4569,6 @@ dependencies = [
  "rasp-oxc-formatter-core",
  "rustc-hash",
  "smallvec",
- "unicode-width",
 ]
 
 [[package]]
@@ -4581,6 +4581,7 @@ dependencies = [
  "oxc_data_structures",
  "oxc_diagnostics",
  "oxc_span",
+ "regex",
  "rustc-hash",
  "unicode-width",
 ]
