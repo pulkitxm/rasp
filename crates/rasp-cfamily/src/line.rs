@@ -4,7 +4,11 @@ Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
+use rustc_hash::FxHashMap;
+
+use crate::budget;
 use crate::kinds::{Kind, TT};
 use crate::token::{Arenas, OptTok, Sequence, Tok};
 
@@ -32,6 +36,81 @@ pub struct UnwrappedLine<'a> {
 pub struct UnwrappedLineNode<'a> {
     pub tok: Tok<'a>,
     pub children: Vec<UnwrappedLine<'a>>,
+}
+
+impl UnwrappedLine<'_> {
+    fn same(&self, other: &Self) -> bool {
+        self.level == other.level
+            && self.pp_level == other.pp_level
+            && self.in_pp_directive == other.in_pp_directive
+            && self.in_pragma_directive == other.in_pragma_directive
+            && self.in_macro_body == other.in_macro_body
+            && self.unbraced_body_level == other.unbraced_body_level
+            && self.must_be_declaration == other.must_be_declaration
+            && self.seen_decltype_auto == other.seen_decltype_auto
+            && self.is_continuation == other.is_continuation
+            && self.is_module_or_import_decl == other.is_module_or_import_decl
+            && self.matching_opening_block_line_index == other.matching_opening_block_line_index
+            && self.matching_closing_block_line_index == other.matching_closing_block_line_index
+            && self.first_start_column == other.first_start_column
+            && self.tokens.len() == other.tokens.len()
+            && self.tokens.iter().zip(&other.tokens).all(|(left, right)| {
+                std::ptr::eq(left.tok, right.tok)
+                    && left.children.len() == right.children.len()
+                    && left
+                        .children
+                        .iter()
+                        .zip(&right.children)
+                        .all(|(left, right)| left.same(right))
+            })
+    }
+}
+
+pub struct RunLine<'a> {
+    line: Rc<UnwrappedLine<'a>>,
+    opening: Option<usize>,
+    closing: Option<usize>,
+}
+
+impl<'a> RunLine<'a> {
+    pub fn annotated(&self, arenas: &'a Arenas<'a>) -> Line<'a> {
+        let line = AnnotatedLine::new(arenas, &self.line);
+        line.matching_opening_block_line_index.set(self.opening);
+        line.matching_closing_block_line_index.set(self.closing);
+        line
+    }
+}
+
+#[derive(Default)]
+pub struct SharedLines<'a> {
+    known: FxHashMap<usize, Rc<UnwrappedLine<'a>>>,
+}
+
+impl<'a> SharedLines<'a> {
+    pub fn share(&mut self, lines: Vec<UnwrappedLine<'a>>) -> Vec<RunLine<'a>> {
+        budget::reserve(lines.len() * size_of::<RunLine<'_>>());
+        lines
+            .into_iter()
+            .map(|mut line| {
+                let opening = line.matching_opening_block_line_index.take();
+                let closing = line.matching_closing_block_line_index.take();
+                let first = std::ptr::from_ref(line.tokens[0].tok).addr();
+                let line = match self.known.get(&first) {
+                    Some(known) if known.same(&line) => Rc::clone(known),
+                    _ => {
+                        let line = Rc::new(line);
+                        self.known.insert(first, Rc::clone(&line));
+                        line
+                    }
+                };
+                RunLine {
+                    line,
+                    opening,
+                    closing,
+                }
+            })
+            .collect()
+    }
 }
 
 impl<'a> UnwrappedLineNode<'a> {
@@ -95,33 +174,68 @@ pub struct AnnotatedLine<'a> {
 }
 
 impl<'a> AnnotatedLine<'a> {
-    pub fn new(arenas: &'a Arenas<'a>, line: &UnwrappedLine<'a>) -> Line<'a> {
-        let first = line.tokens[0].tok;
-        let annotated: Line<'a> = arenas.lines.alloc(Self {
+    fn blank(first: Tok<'a>) -> Self {
+        Self {
             first,
             last: Cell::new(first),
             children: RefCell::default(),
             line_type: Cell::new(LineType::Other),
-            level: Cell::new(line.level),
-            pp_level: Cell::new(line.pp_level),
-            matching_opening_block_line_index: Cell::new(line.matching_opening_block_line_index),
-            matching_closing_block_line_index: Cell::new(line.matching_closing_block_line_index),
-            in_pp_directive: Cell::new(line.in_pp_directive),
-            in_pragma_directive: Cell::new(line.in_pragma_directive),
-            in_macro_body: Cell::new(line.in_macro_body),
-            is_module_or_import_decl: Cell::new(line.is_module_or_import_decl),
-            must_be_declaration: Cell::new(line.must_be_declaration),
-            might_be_function_decl: Cell::new(false),
-            is_multi_variable_decl_stmt: Cell::new(false),
-            contains_macro_call: Cell::new(false),
-            computed: Cell::new(false),
-            affected: Cell::new(true),
-            leading_empty_lines_affected: Cell::new(true),
-            children_affected: Cell::new(!line.in_pp_directive),
-            return_type_wrapped: Cell::new(false),
-            is_continuation: Cell::new(line.is_continuation),
-            first_start_column: Cell::new(line.first_start_column),
+            level: Cell::default(),
+            pp_level: Cell::default(),
+            matching_opening_block_line_index: Cell::default(),
+            matching_closing_block_line_index: Cell::default(),
+            in_pp_directive: Cell::default(),
+            in_pragma_directive: Cell::default(),
+            in_macro_body: Cell::default(),
+            is_module_or_import_decl: Cell::default(),
+            must_be_declaration: Cell::default(),
+            might_be_function_decl: Cell::default(),
+            is_multi_variable_decl_stmt: Cell::default(),
+            contains_macro_call: Cell::default(),
+            computed: Cell::default(),
+            affected: Cell::default(),
+            leading_empty_lines_affected: Cell::default(),
+            children_affected: Cell::default(),
+            return_type_wrapped: Cell::default(),
+            is_continuation: Cell::default(),
+            first_start_column: Cell::default(),
+        }
+    }
+
+    pub fn new(arenas: &'a Arenas<'a>, line: &UnwrappedLine<'a>) -> Line<'a> {
+        let first = line.tokens[0].tok;
+        let annotated: Line<'a> = first.line.get().unwrap_or_else(|| {
+            let fresh = arenas.lines.alloc(Self::blank(first));
+            first.line.set(Some(fresh));
+            fresh
         });
+        annotated.children.borrow_mut().clear();
+        annotated.line_type.set(LineType::Other);
+        annotated.level.set(line.level);
+        annotated.pp_level.set(line.pp_level);
+        annotated
+            .matching_opening_block_line_index
+            .set(line.matching_opening_block_line_index);
+        annotated
+            .matching_closing_block_line_index
+            .set(line.matching_closing_block_line_index);
+        annotated.in_pp_directive.set(line.in_pp_directive);
+        annotated.in_pragma_directive.set(line.in_pragma_directive);
+        annotated.in_macro_body.set(line.in_macro_body);
+        annotated
+            .is_module_or_import_decl
+            .set(line.is_module_or_import_decl);
+        annotated.must_be_declaration.set(line.must_be_declaration);
+        annotated.might_be_function_decl.set(false);
+        annotated.is_multi_variable_decl_stmt.set(false);
+        annotated.contains_macro_call.set(false);
+        annotated.computed.set(false);
+        annotated.affected.set(true);
+        annotated.leading_empty_lines_affected.set(true);
+        annotated.children_affected.set(!line.in_pp_directive);
+        annotated.return_type_wrapped.set(false);
+        annotated.is_continuation.set(line.is_continuation);
+        annotated.first_start_column.set(line.first_start_column);
         first.previous.set(None);
         let mut current = first;
         annotated.add_children(arenas, &line.tokens[0], current);

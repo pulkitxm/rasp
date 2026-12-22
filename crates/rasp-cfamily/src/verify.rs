@@ -208,7 +208,6 @@ impl Rules<'_> {
         match kind {
             Kind::LBrace | Kind::RBrace => self.braces,
             Kind::LParen | Kind::RParen => self.parens,
-            Kind::Semi => self.style.remove_semicolon,
             _ => false,
         }
     }
@@ -226,6 +225,7 @@ impl Rules<'_> {
         let mut namespaces = Vec::new();
         let mut closed: Option<String> = None;
         let mut closes = false;
+        let mut after_brace = false;
         let mut continues_label = false;
         let mut branches: Vec<Vec<Option<String>>> = Vec::new();
         loop {
@@ -320,6 +320,10 @@ impl Rules<'_> {
                 if words == 3 && defines && touching && token.kind == Kind::LParen {
                     items.push(Item::FunctionMacro);
                 }
+            }
+            after_brace = token.kind == Kind::RBrace || (after_brace && token.kind == Kind::Semi);
+            if self.style.remove_semicolon && after_brace && token.kind == Kind::Semi {
+                continue;
             }
             continues_label = false;
             closes = token.kind == Kind::RBrace || (closes && token.kind == Kind::Semi);

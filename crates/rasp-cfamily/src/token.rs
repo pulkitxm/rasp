@@ -168,6 +168,7 @@ pub struct FormatToken<'a> {
     pub children: RefCell<Vec<Line<'a>>>,
     pub macro_ctx: RefCell<Option<MacroExpansion<'a>>>,
     pub macro_parent: Cell<bool>,
+    pub line: Cell<Option<Line<'a>>>,
 }
 
 pub trait Match: Copy {

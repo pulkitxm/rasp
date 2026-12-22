@@ -6,7 +6,7 @@ Translated to Rust and changed for rasp. */
 use crate::annotator::TokenAnnotator;
 use crate::budget::{self, is_spent};
 use crate::lexer::FormatTokenLexer;
-use crate::line::{AnnotatedLine, Line};
+use crate::line::Line;
 use crate::parser::UnwrappedLineParser;
 use crate::replacements::Replacements;
 use crate::style::FormatStyle;
@@ -87,7 +87,7 @@ fn process_in<'a>(
                 if is_spent() {
                     return (Replacements::default(), 0);
                 }
-                let line = AnnotatedLine::new(arenas, line);
+                let line = line.annotated(arenas);
                 if !skip_annotation {
                     annotator.annotate(line);
                 }

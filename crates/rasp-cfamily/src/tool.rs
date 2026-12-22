@@ -40,6 +40,9 @@ pub fn format_with_style(
     code: &str,
     file_name: &str,
 ) -> Result<String, String> {
+    if style.disable_format {
+        return Ok(code.to_owned());
+    }
     let includes = sort_includes(style, code, file_name);
     let sorted = if includes.is_empty() {
         None
@@ -73,12 +76,9 @@ pub fn format_with_style(
     Ok(code.to_owned())
 }
 
-pub fn format_once(path: &Path, code: &str) -> Result<Outcome, String> {
+pub fn resolve(path: &Path, code: &str) -> Result<Option<FormatStyle>, String> {
     if is_ignored(path) {
-        return Ok(Outcome::Ignored);
-    }
-    if code.is_empty() {
-        return Ok(Outcome::Formatted(String::new()));
+        return Ok(None);
     }
     if let Some(mark) = invalid_byte_order_mark(code.as_bytes()) {
         return Err(format!(
@@ -89,25 +89,29 @@ pub fn format_once(path: &Path, code: &str) -> Result<Outcome, String> {
         return Err("error: empty filenames are not allowed".to_owned());
     }
     let style = style_for_file(path, code)?;
-    if style.disable_format {
-        return Ok(Outcome::Formatted(code.to_owned()));
-    }
-    if !matches!(
-        style.language,
-        LanguageKind::C
-            | LanguageKind::Cpp
-            | LanguageKind::ObjC
-            | LanguageKind::Proto
-            | LanguageKind::TextProto
-    ) {
+    if !style.disable_format
+        && !matches!(
+            style.language,
+            LanguageKind::C
+                | LanguageKind::Cpp
+                | LanguageKind::ObjC
+                | LanguageKind::Proto
+                | LanguageKind::TextProto
+        )
+    {
         return Err(format!(
             "error: formatting {} is not supported",
             language_name(style.language)
         ));
     }
-    Ok(Outcome::Formatted(format_with_style(
-        &style,
-        code,
-        &path.to_string_lossy(),
-    )?))
+    Ok(Some(style))
+}
+
+pub fn format_once(path: &Path, code: &str) -> Result<Outcome, String> {
+    if code.is_empty() {
+        return Ok(Outcome::Formatted(String::new()));
+    }
+    resolve(path, code)?.map_or(Ok(Outcome::Ignored), |style| {
+        format_with_style(&style, code, &path.to_string_lossy()).map(Outcome::Formatted)
+    })
 }

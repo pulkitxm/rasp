@@ -1,57 +1,97 @@
-use crate::budget::{self, Limits};
-use crate::tool::{Outcome, format_once};
+use crate::budget::{self, Limits, Spent};
+use crate::style::FormatStyle;
+use crate::tool::{Outcome, format_with_style, resolve};
 use crate::verify::first_difference;
+use std::fmt;
 use std::path::Path;
 use std::thread;
 
 const STACK: usize = 256 << 20;
 const PASSES: usize = 16;
 
-pub fn format(path: &Path, code: &str, limits: Limits) -> Result<Outcome, String> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failure {
+    Spent(Spent),
+    Refused(String),
+}
+
+impl fmt::Display for Failure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Spent(spent) => write!(f, "the formatter {spent}"),
+            Self::Refused(reason) => f.write_str(reason),
+        }
+    }
+}
+
+pub fn format(path: &Path, code: &str, limits: Limits) -> Result<Outcome, Failure> {
     thread::scope(|scope| {
         thread::Builder::new()
             .stack_size(STACK)
             .spawn_scoped(scope, || {
                 budget::start(limits);
-                settle(path, code)
+                let result = settle(path, code);
+                budget::spent().map_or_else(
+                    || result.map_err(Failure::Refused),
+                    |spent| Err(Failure::Spent(spent)),
+                )
             })
-            .map_err(|error| error.to_string())?
+            .map_err(|error| Failure::Refused(error.to_string()))?
             .join()
-            .map_err(|_| "the formatter stopped on this file, it is left as it is".to_string())?
+            .map_err(|_| {
+                Failure::Refused(
+                    "the formatter stopped on this file, it is left as it is".to_owned(),
+                )
+            })?
     })
 }
 
 fn settle(path: &Path, code: &str) -> Result<Outcome, String> {
+    if code.is_empty() {
+        return Ok(Outcome::Formatted(String::new()));
+    }
+    let Some(mut style) = resolve(path, code)? else {
+        return Ok(Outcome::Ignored);
+    };
+    let name = path.to_string_lossy();
+    let first_style = style.clone();
+    let mut result = fixpoint(&style, code, &name)?;
+    for _ in 0..PASSES {
+        if result == code || result.is_empty() {
+            break;
+        }
+        let next_style = resolve(path, &result)?.unwrap_or_else(|| style.clone());
+        if next_style == style {
+            break;
+        }
+        style = next_style;
+        result = fixpoint(&style, &result, &name)?;
+    }
+    if result != code
+        && let Some(difference) = first_difference(&first_style, code, &result)
+    {
+        return Err(format!(
+            "formatting would change the code, the file is left as it is: {difference}"
+        ));
+    }
+    Ok(Outcome::Formatted(result))
+}
+
+fn fixpoint(style: &FormatStyle, code: &str, name: &str) -> Result<String, String> {
     let mut seen: Vec<String> = Vec::new();
-    let mut current = code.to_string();
-    let result = loop {
-        let next = match format_once(path, &current)? {
-            Outcome::Formatted(next) => next,
-            Outcome::Ignored => return Ok(Outcome::Ignored),
-        };
+    let mut current = code.to_owned();
+    loop {
+        let next = format_with_style(style, &current, name)?;
         if next == current {
-            break next;
+            return Ok(next);
         }
         if let Some(at) = seen.iter().position(|text| *text == next) {
-            break seen.drain(at..).min().unwrap_or(next);
+            return Ok(seen.drain(at..).min().unwrap_or(next));
         }
         if seen.len() == PASSES {
-            return Err("the layout does not settle, the file is left as it is".to_string());
+            return Err("the layout does not settle, the file is left as it is".to_owned());
         }
         seen.push(next.clone());
         current = next;
-    };
-    if result != code {
-        let style = crate::config::style_for_file(path, code)?;
-        let difference = first_difference(&style, code, &result);
-        if let Some(spent) = budget::spent() {
-            return Err(format!("the formatter {spent}"));
-        }
-        if let Some(difference) = difference {
-            return Err(format!(
-                "formatting would change the code, the file is left as it is: {difference}"
-            ));
-        }
     }
-    Ok(Outcome::Formatted(result))
 }

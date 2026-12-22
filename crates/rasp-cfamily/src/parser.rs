@@ -18,7 +18,7 @@ use std::mem;
 use rustc_hash::FxHashMap;
 
 use crate::kinds::{Kind, LangOpts};
-use crate::line::UnwrappedLine;
+use crate::line::{RunLine, SharedLines, UnwrappedLine};
 use crate::macro_expander::MacroExpander;
 use crate::macro_reconstructor::{MacroCallReconstructor, Unexpanded, token_key};
 use crate::posix_regex::PosixRegex;
@@ -198,7 +198,8 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
         self.tokens.reset();
     }
 
-    pub fn parse(mut self) -> Vec<Vec<UnwrappedLine<'a>>> {
+    pub fn parse(mut self) -> Vec<Vec<RunLine<'a>>> {
+        let mut shared = SharedLines::default();
         let mut runs = Vec::new();
         loop {
             self.reset();
@@ -218,9 +219,9 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
 
             let lines = mem::take(&mut self.lines);
             if !self.expanded_lines.is_empty() {
-                runs.push(self.expanded_run(&lines));
+                runs.push(shared.share(self.expanded_run(&lines)));
             }
-            runs.push(lines);
+            runs.push(shared.share(lines));
 
             while let (Some(index), Some(count)) = (
                 self.pp_level_branch_index.last(),

@@ -25,7 +25,7 @@ fn once(config: &str, code: &str) -> String {
 
 fn safe_with(config: &str, code: &str, limits: Limits) -> Result<String, String> {
     let project = project(config);
-    match format(&project.path, code, limits)? {
+    match format(&project.path, code, limits).map_err(|failure| failure.to_string())? {
         Outcome::Formatted(text) => Ok(text),
         Outcome::Ignored => panic!("ignored"),
     }
@@ -106,6 +106,15 @@ fn moved_code_is_not_a_change() {
         )
         .unwrap(),
         "void f(int const a) {\n  if (a) {\n    g();\n  }\n}\n"
+    );
+}
+
+#[test]
+fn removed_semicolons_do_not_hide_other_changes() {
+    let config = "BasedOnStyle: LLVM\nRemoveSemicolon: true\n";
+    assert_eq!(
+        safe(config, "using b;\nusing a;\nvoid f() {};\n").unwrap(),
+        "using a;\nusing b;\nvoid f() {}\n"
     );
 }
 

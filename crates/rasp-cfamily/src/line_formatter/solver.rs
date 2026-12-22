@@ -17,18 +17,13 @@ const MAX_STATES: usize = 25_000_000;
 const MAX_EXACT_STATES: usize = 50_000;
 const NONE: u32 = u32::MAX;
 
+const NEW_LINE: u32 = 1 << 31;
+const STACK_BYTES: usize = 4 * size_of::<ParenState<'_>>();
+
 struct StateNode<'a> {
     state: LineState<'a>,
-    previous: u32,
     next_with_same_hash: u32,
-    new_line: bool,
     is_examined: bool,
-}
-
-impl StateNode<'_> {
-    fn size(&self) -> usize {
-        size_of::<Self>() + self.state.stack.capacity() * size_of::<ParenState<'_>>()
-    }
 }
 
 #[derive(PartialEq, Eq, Hash)]
@@ -136,8 +131,47 @@ fn same_stack<'a>(left: &[ParenState<'a>], right: &[ParenState<'a>]) -> bool {
 }
 
 struct Search<'a> {
+    trace: Vec<u32>,
     nodes: Vec<StateNode<'a>>,
-    queue: BinaryHeap<Reverse<(u32, u32)>>,
+    free: Vec<u32>,
+    queue: BinaryHeap<Reverse<(u32, u32, u32)>>,
+    reserved: usize,
+}
+
+impl<'a> Search<'a> {
+    fn push(&mut self, state: LineState<'a>, penalty: u32, previous: u32, new_line: bool) {
+        let node = StateNode {
+            state,
+            next_with_same_hash: NONE,
+            is_examined: false,
+        };
+        let slot = if let Some(slot) = self.free.pop() {
+            self.nodes[slot as usize] = node;
+            slot
+        } else {
+            let bytes = 2 * (size_of::<StateNode<'_>>() + STACK_BYTES);
+            budget::reserve(bytes);
+            self.reserved += bytes;
+            self.nodes.push(node);
+            self.nodes.len() as u32 - 1
+        };
+        let index = self.trace.len() as u32;
+        self.trace
+            .push(previous | if new_line { NEW_LINE } else { 0 });
+        self.queue.push(Reverse((penalty, index, slot)));
+    }
+
+    fn path(&self, best: u32) -> Vec<bool> {
+        let mut path = Vec::new();
+        let mut current = best;
+        while current != 0 {
+            let step = self.trace[current as usize];
+            path.push(step & NEW_LINE != 0);
+            current = step & !NEW_LINE;
+        }
+        path.reverse();
+        path
+    }
 }
 
 impl<'a> UnwrappedLineFormatter<'a, '_> {
@@ -147,61 +181,64 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
         dry_run: bool,
     ) -> u32 {
         let mut search = Search {
-            nodes: vec![StateNode {
-                state: self.copy_state(&initial_state),
-                previous: NONE,
-                next_with_same_hash: NONE,
-                new_line: false,
-                is_examined: false,
-            }],
-            queue: BinaryHeap::from([Reverse((0, 0))]),
+            trace: Vec::new(),
+            nodes: Vec::new(),
+            free: Vec::new(),
+            queue: BinaryHeap::new(),
+            reserved: 0,
         };
+        search.push(self.copy_state(&initial_state), 0, 0, false);
         let mut examined = Examined::default();
-        let mut reserved = 0;
 
         let solution = loop {
-            if search.nodes.len() > MAX_STATES || budget::is_spent() {
+            if search.trace.len() > MAX_STATES || budget::is_spent() {
                 break None;
             }
-            let Some(Reverse((penalty, index))) = search.queue.pop() else {
+            let Some(Reverse((penalty, index, slot))) = search.queue.pop() else {
                 break None;
             };
-            let count = search.nodes.len();
-            let node = &mut search.nodes[index as usize];
+            let count = search.trace.len();
+            let node = &mut search.nodes[slot as usize];
             let Some(next_token) = node.state.next_token else {
                 break Some((penalty, index));
             };
             if count > MAX_EXACT_STATES {
                 node.state.ignore_stack_for_comparison = true;
             }
-            if examined.insert(&mut search.nodes, index) {
+            let ignored_stacks = examined.ignores_stack;
+            if examined.insert(&mut search.nodes, slot) {
                 let decision = next_token.decision.get();
                 if decision != Decision::Break {
-                    self.add_next_state(&mut search, penalty, index, false);
+                    self.add_next_state(&mut search, penalty, index, slot, false);
                 }
                 if decision != Decision::Continue {
-                    self.add_next_state(&mut search, penalty, index, true);
+                    self.add_next_state(&mut search, penalty, index, slot, true);
                 }
-                let bytes: usize = search.nodes[count..].iter().map(StateNode::size).sum();
-                budget::reserve(bytes);
-                reserved += bytes;
                 if !examined.ignores_stack {
                     continue;
                 }
             }
-            let stack = std::mem::take(&mut search.nodes[index as usize].state.stack);
-            let bytes = stack.capacity() * size_of::<ParenState<'_>>();
-            budget::release(bytes);
-            reserved = reserved.saturating_sub(bytes);
+            if examined.ignores_stack && !ignored_stacks {
+                for (at, node) in (0..).zip(&mut search.nodes) {
+                    if node.is_examined {
+                        node.is_examined = false;
+                        self.spare_stacks
+                            .push(std::mem::take(&mut node.state.stack));
+                        search.free.push(at);
+                    }
+                }
+            }
+            let stack = std::mem::take(&mut search.nodes[slot as usize].state.stack);
             self.spare_stacks.push(stack);
+            search.free.push(slot);
         };
 
-        budget::release(reserved);
+        budget::release(search.reserved);
         let mut result = 0;
         if let Some((penalty, best)) = solution {
             result = penalty;
             if !dry_run {
-                self.apply_solution(&mut initial_state, &search.nodes, best);
+                self.apply_solution(&mut initial_state, search.path(best));
             }
         }
         self.spare_stacks
@@ -222,9 +259,10 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
         search: &mut Search<'a>,
         mut penalty: u32,
         previous: u32,
+        slot: u32,
         new_line: bool,
     ) {
-        let previous_state = &search.nodes[previous as usize].state;
+        let previous_state = &search.nodes[slot as usize].state;
         if new_line && !self.indenter.can_break(previous_state) {
             return;
         }
@@ -246,26 +284,11 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
             self.indenter
                 .add_token_to_state(&mut state, new_line, true, 0),
         );
-        search
-            .queue
-            .push(Reverse((penalty, search.nodes.len() as u32)));
-        search.nodes.push(StateNode {
-            state,
-            previous,
-            next_with_same_hash: NONE,
-            new_line,
-            is_examined: false,
-        });
+        search.push(state, penalty, previous, new_line);
     }
 
-    fn apply_solution(&mut self, state: &mut LineState<'a>, nodes: &[StateNode<'a>], best: u32) {
-        let mut path = Vec::new();
-        let mut current = &nodes[best as usize];
-        while let Some(previous) = nodes.get(current.previous as usize) {
-            path.push(current.new_line);
-            current = previous;
-        }
-        for new_line in path.into_iter().rev() {
+    fn apply_solution(&mut self, state: &mut LineState<'a>, path: Vec<bool>) {
+        for new_line in path {
             let mut penalty = 0;
             self.format_children(LineStrategy::Optimize, state, new_line, false, &mut penalty);
             self.indenter.add_token_to_state(state, new_line, false, 0);
