@@ -359,6 +359,8 @@ struct Entry {
     used: u64,
 }
 
+type Covers<'a, T> = &'a dyn Fn(&T, u128) -> bool;
+
 impl Entry {
     fn value<T: DeserializeOwned>(&self) -> Option<T> {
         serde_json::from_slice(&self.payload).ok()
@@ -494,7 +496,7 @@ impl ResultCache {
         &self,
         path: &Path,
         rel: &str,
-        covers: &dyn Fn(&T, u128) -> bool,
+        covers: Covers<'_, T>,
     ) -> Lookup<(T, u128)> {
         self.find(path, rel, |_| true, Some(covers))
     }
@@ -503,7 +505,7 @@ impl ResultCache {
         &self,
         rel: &str,
         text: &str,
-        covers: &dyn Fn(&T, u128) -> bool,
+        covers: Covers<'_, T>,
     ) -> Lookup<(T, u128)> {
         if !self.enabled() {
             return Lookup::Miss(None);
@@ -535,7 +537,7 @@ impl ResultCache {
         path: &Path,
         rel: &str,
         valid: V,
-        covers: Option<&dyn Fn(&T, u128) -> bool>,
+        covers: Option<Covers<'_, T>>,
     ) -> Lookup<(T, u128)>
     where
         T: DeserializeOwned,

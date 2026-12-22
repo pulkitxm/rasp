@@ -15,7 +15,7 @@ impl Settled {
         matches!(self, Self::Becomes { seen, .. } if seen.contains(&content))
     }
 
-    pub(crate) fn from_content(self, content: u128) -> Self {
+    pub(crate) fn known_for(self, content: u128) -> Self {
         match self {
             Self::Becomes { text, .. } if crate::cache::content(text.as_bytes()) == content => {
                 Self::Clean
@@ -113,7 +113,7 @@ pub(crate) fn unsettled(rel: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use anyhow::{Result, bail};
+    use anyhow::bail;
 
     use super::{MAX_PASSES, Settled, settle};
 
@@ -158,15 +158,14 @@ mod tests {
     }
 
     #[test]
-    fn a_text_that_never_settles_is_given_up_after_the_cap() -> Result<()> {
+    fn a_text_that_never_settles_is_given_up_after_the_cap() {
         let mut runs = 0;
         let settled = settle("", |text| {
             runs += 1;
             Ok(format!("{text}x"))
-        })?;
-        assert_eq!(settled, Settled::Never);
+        });
+        assert!(matches!(settled, Ok(Settled::Never)), "{settled:?}");
         assert_eq!(runs, MAX_PASSES);
-        Ok(())
     }
 
     #[test]

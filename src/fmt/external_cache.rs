@@ -71,7 +71,7 @@ impl Caches {
 
 fn cached(found: Lookup<(Settled, u128)>) -> Cached {
     match found {
-        Lookup::Hit((settled, content)) => Cached::Known(settled.from_content(content)),
+        Lookup::Hit((settled, content)) => Cached::Known(settled.known_for(content)),
         Lookup::Miss(pending) => Cached::Miss(pending.map(|mut pending| {
             pending.release_bytes();
             pending
