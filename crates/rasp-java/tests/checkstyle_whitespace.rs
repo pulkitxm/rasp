@@ -326,6 +326,10 @@ fn single_space() {
     statement("a(); /* c */  b();", &[]);
     statement("int a;\tint b;", &["5:17 SingleSpaceSeparator"]);
     member("X(){ /* c */ }", &["4:6 WhitespaceAround"]);
+    statement(
+        "a(\n        \"\"\"\r  c\r        \"\"\");",
+        &["6:12 TextBlockGoogleStyleFormatting"],
+    );
     member("X() {/* c */}", &[]);
     member(
         "record R(int a) { R{ /* c */ } }",
