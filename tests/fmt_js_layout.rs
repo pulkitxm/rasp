@@ -200,3 +200,8 @@ fn unions_in_extends_break_before_a_line_comment() {
 fn fitting_elements_in_text_stay_on_one_line() {
     matches_prettier("group-remeasure.tsx");
 }
+
+#[test]
+fn heritage_that_fits_on_its_own_line_stays_on_it() {
+    matches_prettier("heritage-space.ts");
+}

@@ -481,10 +481,18 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatClass<'a, '_> {
             let indented = format_with(|f| write!(f, [head, indent(&format_heritage_clauses)]));
 
             let heritage_id = f.group_id("heritageGroup");
-            write!(f, [group(&indented).with_group_id(Some(heritage_id)), space()]);
+            write!(f, [group(&indented).with_group_id(Some(heritage_id))]);
 
-            if !body.body.is_empty() {
-                write!(f, [if_group_breaks(&hard_line_break()).with_group_id(Some(heritage_id))]);
+            if body.body.is_empty() {
+                write!(f, [space()]);
+            } else {
+                write!(
+                    f,
+                    [
+                        if_group_breaks(&hard_line_break()).with_group_id(Some(heritage_id)),
+                        if_group_fits_on_line(&space()).with_group_id(Some(heritage_id))
+                    ]
+                );
             }
         } else {
             write!(f, [head, format_heritage_clauses, space()]);
