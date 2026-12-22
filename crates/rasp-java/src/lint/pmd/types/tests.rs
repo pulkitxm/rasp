@@ -100,6 +100,39 @@ fn infers_streams_and_collectors() {
 }
 
 #[test]
+fn keeps_an_inference_variable_that_outlives_its_call() {
+    let source = r#"package a;
+
+import static java.util.Collections.unmodifiableSortedMap;
+
+import com.google.common.collect.Maps;
+import com.google.common.collect.RowSortedTable;
+import com.google.common.collect.Table;
+import java.util.Collections;
+import java.util.Map;
+import java.util.SortedMap;
+
+final class Grids {
+  private static final class Sorted<R, C, V> implements RowSortedTable<R, C, V> {
+    RowSortedTable<R, C, V> delegate;
+
+    public SortedMap<R, Map<C, V>> rowMap() {
+      return unmodifiableSortedMap(
+          Maps.transformValues(delegate.rowMap(), Collections::unmodifiableMap));
+    }
+  }
+}
+"#;
+    with(source, |file, types| {
+        for (node, data) in file.nodes() {
+            if data.data.is_expression() {
+                _ = types.describe(types.type_of(node));
+            }
+        }
+    });
+}
+
+#[test]
 fn infers_diamonds_and_references() {
     let source = body(
         "Map<String, List<X>> m = new HashMap<>(); map.computeIfAbsent(\"a\", k -> new ArrayList<>()).add(1); names.forEach(System.out::println); Function<String, Integer> f = String::length;",
