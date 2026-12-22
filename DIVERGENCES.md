@@ -140,7 +140,7 @@ rasp prints the source. Real at-rules such as `@Media` still get small letters.
 
 ## Markdown: MkDocs pages keep what their renderer reads
 
-MkDocs renders pages with Python-Markdown, where an indent of four spaces decides what belongs to an admonition, a collapsible block, a content tab or a list item. Prettier 3.10.3 reads the same text as CommonMark and removes or shortens that indent, so the page renders differently.
+MkDocs and Zensical render pages with Python-Markdown, where an indent of four spaces decides what belongs to an admonition, a collapsible block, a content tab or a list item. Prettier 3.10.3 reads the same text as CommonMark and removes or shortens that indent, so the page renders differently.
 
 With the source `docs/page.md`, next to a `mkdocs.yml`:
 
@@ -165,7 +165,7 @@ Prettier prints the following, which renders one paragraph without a box and one
 rasp prints the source.
 
 - A `!!!`, `???`, `???+`, `=== "Tab"` or `///` line with an indented block under it stays as written, with its block, in every Markdown file. Inside a list item the whole block moves with the item.
-- In the pages of a MkDocs site, the files under `docs_dir` of the nearest `mkdocs.yml`, content inside a list item is indented by at least four spaces, and a list that follows a line of text directly gets no blank line before it. Everywhere else lists look as Prettier prints them.
+- In the pages of such a site, the files under `docs_dir` of the nearest `mkdocs.yml` or `zensical.toml`, content inside a list item is indented by at least four spaces, and a list that follows a line of text directly gets no blank line before it. Everywhere else lists look as Prettier prints them. A site in several languages can have one file for each, such as `mkdocs.de.yml` or `zensical.fr.yml`.
 
 Checked with Python-Markdown 3.11.4 and pymdown-extensions 14.0.1.
 
@@ -511,6 +511,28 @@ Prettier prints the following, which includes neither file:
 
 rasp prints the source as it is.
 
+## Markdown: the blocks inside a definition stay there
+
+Hugo, Jekyll, PHP Markdown Extra and Pandoc read `: text` below a term as its definition, and indented blocks below it as a part of it. Prettier 3.10.3 does not know definitions. It moves those blocks to the first column, which takes them out of the definition. rasp prints a definition with indented blocks below it as written.
+
+With the source:
+
+```text
+term
+: def
+
+  second paragraph
+```
+
+Prettier prints the following, rasp keeps the source:
+
+```text
+term
+: def
+
+second paragraph
+```
+
 ## `.inc`, `.scd`, `.yy` and `.ice` files are left alone
 
 Prettier 3.10.3 picks a parser from the file extension and reads `.inc` as HTML, `.scd` as Markdown, and `.yy` and `.ice` as JSON. In most projects these extensions belong to other languages: `.inc` is a C, assembly, BitBake or PHP include, `.scd` a scdoc manual page, `.yy` a Bison grammar and `.ice` a Slice interface.
@@ -622,3 +644,63 @@ The files in `tests/fixtures/css-comment-positions` list the positions: a commen
 ## PHP: an empty file stays empty
 
 mago 1.66.3 writes a line break into an empty PHP file. PHP sends everything outside of `<?php` to the browser, so including such a file starts the page, and a later `header()` or `session_start()` fails with "headers already sent". rasp leaves an empty file as it is.
+
+## Python: no dependency findings when the dependencies are dynamic
+
+`dynamic = ["dependencies"]` leaves the list to the build backend, for example
+to a Hatch plugin or to `setup.py`. deptry 0.25.1 then sees a project with no
+dependencies and reports every import as missing. rasp reads the files that
+`[tool.setuptools.dynamic]` names, and in the other cases it prints a warning
+and leaves the dependency checks out. Test: `tests/deadcode_deptry.rs`.
+
+deptry also skips notebook cells whose `source` is one string instead of a list
+of lines. rasp reads both forms.
+
+## Markdown: a pipe after two backslashes stays in its cell
+
+GitHub and markdown-it read a `|` after any backslash as part of the cell. Prettier counts the backslashes, so it splits the cell at `\\|` and puts spaces there. On GitHub the text then moves to the next column and the last cell of the row is cut off.
+
+With the source:
+
+```text
+| x        | y |
+| -------- | - |
+| `a\\|b` | c |
+```
+
+Prettier 3.10.3 prints:
+
+```text
+| x    | y   |
+| ---- | --- |
+| `a\\ | b`  | c   |
+```
+
+rasp prints:
+
+```text
+| x        | y   |
+| -------- | --- |
+| `a\\|b` | c   |
+```
+
+## PHP: `lint --fix` leaves out fixes that can change the program
+
+mago 1.66.3 calls some fixes safe that change what a program does. rasp reports these findings, and `lint --fix` leaves the code as it is:
+
+| Rule                                                           | What the fix does                                                                                                                                    |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `inline-variable-return`                                       | removes the assignment in `$cache = load(); return $cache;`, also when `$cache` is static, global or a reference, so the value is lost               |
+| `prefer-static-closure`                                        | adds `static` to closures that are bound to an object later, such as Laravel macros, or that call `self::method()`, and PHP then stops with an error |
+| `lowercase-keyword`                                            | writes the constant `SELF`, which every CodeIgniter 3 project defines, as `self`                                                                     |
+| `no-short-opening-tag`                                         | writes `<?if` as `<?phpif`                                                                                                                           |
+| `no-redundant-string-concat`                                   | writes `"$" . "name"` as `"$name"`, a variable                                                                                                       |
+| `no-empty-comment`                                             | writes `return/**/1` as `return1`                                                                                                                    |
+| `no-redundant-yield-from`                                      | changes the keys of `yield from [1]; yield from [2];`                                                                                                |
+| `constant-condition`                                           | removes `if (false) { yield 1; }`, which makes the function a generator                                                                              |
+| `prefer-early-continue`                                        | turns `if ($a < $b)` into `if ($a >= $b) { continue; }`, which differs for `NAN` and for arrays with different keys                                  |
+| `use-compound-assignment`, `prefer-null-coalescing-assignment` | call a function in `$list[f()] = $list[f()] + 1` once and not twice                                                                                  |
+| `no-redundant-nullsafe`                                        | writes `$user?->{$user->key()} ?? 1` with `->`, and the call on `null` is then an error                                                              |
+| `no-protected-in-final`                                        | makes a property private that a trait declares as protected, which PHP refuses                                                                       |
+
+rasp applies only the fixes on a tested list, so a fix of a new or rarely used rule is also left out.
