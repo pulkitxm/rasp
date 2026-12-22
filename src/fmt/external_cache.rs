@@ -94,17 +94,13 @@ fn namespace(
             key.ancestors(files, &[".editorconfig"])?;
         }
         Formatter::Gofmt => key.tool(&tools::golang::GOFMT)?,
-        Formatter::Terraform => return None,
+        Formatter::Terraform | Formatter::Buf => return None,
         Formatter::ClangFormat => {
             key.tool(&tools::cfamily::CLANG_FORMAT)?;
             key.ancestors(
                 files,
                 &[".clang-format", "_clang-format", ".clang-format-ignore"],
             )?;
-        }
-        Formatter::Buf => {
-            key.tool(&tools::proto::BUF)?;
-            key.ancestors(files, &["buf.yaml", "buf.work.yaml"])?;
         }
         Formatter::Mago => {
             key.tool(&tools::php::MAGO)?;

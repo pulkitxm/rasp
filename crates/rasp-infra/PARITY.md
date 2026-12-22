@@ -9,7 +9,7 @@ Last update: 2026-12-22
 | Protobuf lint        | buf lint 1.76.0      | not started    |           |                                            |             |
 | Terraform lint       | tflint 0.66.0        | not started    |           |                                            |             |
 
-The Terraform formatter is wired into `rasp fmt`, and rasp no longer downloads Terraform. `tests/terraform_parity.rs` compares it with the official binary.
+Both formatters are wired into `rasp fmt`, and rasp no longer downloads Terraform. It downloads buf only for `buf lint`. `tests/terraform_parity.rs` and `tests/proto_parity.rs` compare the formatters with the official binaries.
 
 ## Terraform formatting
 
@@ -18,7 +18,7 @@ The Terraform formatter is wired into `rasp fmt`, and rasp no longer downloads T
 - A second run changes nothing in any file.
 - About 53000 more files made by changing spaces, comments and line breaks of real files, and by generating programs from the grammar: 30163 identical, 22061 rejected by both, the others are the bugs below.
 - Speed on the 16355 files, one after the other: 1.4 s for rasp-infra on one thread, 26 s (33 s of processor time) for `terraform fmt`.
-- Size added to the binary: 130 kB, measured on a small program with the release settings of rasp, with and without the formatter. With the Protocol Buffers formatter: 390 kB.
+- Size added to the binary: 130 kB, measured on a small program with the release settings of rasp, with and without the formatter.
 
 ### Differences, all bugs of terraform fmt 1.17.3
 
@@ -49,7 +49,7 @@ The Terraform formatter is wired into `rasp fmt`, and rasp no longer downloads T
 - A second run changes nothing in any file.
 - 13000 more files made by changing spaces, comments, line breaks and tokens of real files: every file that buf rejects is rejected at the same line and column, and every other difference is one of the bugs below.
 - Speed on the 7450 files of googleapis/googleapis: 4.1 s of processor time for rasp-infra (4.9 s on one thread), 36 s of processor time for `buf format` on the directory. The machine was busy with other work.
-- Size added to the binary: not measured yet.
+- Size added to the binary: 270 kB, measured as for Terraform.
 
 ### Differences, all bugs of buf format 1.76.0
 
@@ -84,9 +84,8 @@ The repositories come from the public Go module mirror, which gives the content 
 
 ## Next
 
-1. Wire the Protocol Buffers formatter into rasp. The download of buf stays until its lint rules are built in.
-2. The default rules of `buf lint`.
-3. The default rules of tflint.
+1. The default rules of `buf lint`, then remove the download of buf.
+2. The default rules of tflint, then remove the download of tflint.
 
 ## Repositories
 

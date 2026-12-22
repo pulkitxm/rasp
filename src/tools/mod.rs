@@ -222,7 +222,7 @@ pub(crate) fn format(
         Formatter::Rustfmt => rust::format(path, text),
         Formatter::ClangFormat => cfamily::format(path, text),
         Formatter::GoogleJavaFormat => java::format(path, text, &config.java),
-        Formatter::Buf => proto::format(path, text),
+        Formatter::Buf => proto::format(text),
         Formatter::Mago => php::format(path, text),
         Formatter::Rubocop => ruby::format(path, text),
         #[cfg(feature = "sql")]
@@ -831,6 +831,10 @@ const TOOLCHAINS: &[(&str, &str)] = &[
     ("java", "your Java to run Checkstyle or PMD"),
     ("sql", "sqruff, compiled into rasp"),
     ("terraform", "a Terraform formatter, compiled into rasp"),
+    (
+        "protobuf",
+        "a Protocol Buffers formatter, compiled into rasp",
+    ),
 ];
 
 pub(crate) fn walk(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {

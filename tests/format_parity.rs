@@ -263,32 +263,6 @@ fn java_in_many_batches_matches_google_java_format_file_by_file() {
 }
 
 #[test]
-fn proto_matches_buf_format() {
-    let Some(buf) = official("RASP_PARITY_BUF", "buf") else {
-        return;
-    };
-    let files = [
-        (
-            "proto/demo/v1/user.proto",
-            "syntax=\"proto3\";\npackage demo.v1;\nimport \"google/protobuf/timestamp.proto\";\nmessage User{string name=1;google.protobuf.Timestamp created=2;\nenum Kind{KIND_UNSPECIFIED=0;KIND_ADMIN=1;}}\n",
-        ),
-        (
-            "proto/demo/v1/service.proto",
-            "syntax = \"proto3\";\npackage demo.v1;\nservice Users {   rpc Get(GetRequest) returns (GetResponse);}\nmessage GetRequest{string id=1;}\nmessage GetResponse{string name=1;}\n",
-        ),
-    ];
-    check(&files, &buf, |_, rel| {
-        vec![
-            "format".to_owned(),
-            format!(
-                "--stdin-filepath={}",
-                Path::new(rel).file_name().unwrap().to_string_lossy()
-            ),
-        ]
-    });
-}
-
-#[test]
 fn proto_lint_matches_buf_lint() {
     let Some(buf) = official("RASP_PARITY_BUF", "buf") else {
         return;

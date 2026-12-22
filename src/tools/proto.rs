@@ -55,23 +55,8 @@ pub(crate) fn is_proto(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "proto")
 }
 
-pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    let name = path.file_name().context("proto file has no name")?;
-    let args = [
-        "format".to_owned(),
-        format!("--stdin-filepath={}", name.to_string_lossy()),
-    ];
-    let output = run_tool(
-        &BUF,
-        &args,
-        Some(text),
-        path.parent(),
-        crate::child::Limits::per_file(1),
-    )?;
-    if !output.status.success() {
-        bail!("{}", super::reason(&output));
-    }
-    Ok(String::from_utf8(output.stdout)?)
+pub(crate) fn format(text: &str) -> Result<String> {
+    Ok(rasp_infra::proto::format(text)?)
 }
 
 fn module(root: &Path, file: &Path) -> PathBuf {
