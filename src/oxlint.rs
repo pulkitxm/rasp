@@ -130,6 +130,7 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
 pub(crate) fn run_into(invocation: Invocation, out: &mut Vec<u8>) -> Result<u8> {
     let command = invocation.command;
     init_tracing();
+    crate::child::watch_signals();
     command.handle_threads();
     let mut stdout = Vec::new();
     let mut stderr = BufWriter::new(std::io::stderr());
