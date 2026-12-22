@@ -96,11 +96,12 @@ pub(super) fn operator_count(options: &mut Options<'_>) -> Check {
             if matches!(kind, Kind::Type | Kind::TypeParameters) {
                 expression = None;
             }
-            if let Some(index) = expression {
-                if tokens.has(kind) && !is_plain_argument(source, at) {
-                    let entry: &mut (Ref, usize) = &mut counts[index];
-                    entry.1 += 1;
-                }
+            if let Some(index) = expression
+                && tokens.has(kind)
+                && !is_plain_argument(source, at)
+            {
+                let entry: &mut (Ref, usize) = &mut counts[index];
+                entry.1 += 1;
             }
             open.extend(
                 source
