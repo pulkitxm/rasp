@@ -2,6 +2,28 @@
 
 Places where `rasp fmt` deliberately prints something other than the formatter it otherwise matches, because matching it would change what the code does or renders.
 
+## YAML: template values in double braces stay together
+
+Go templates, Jinja and Helm write a value as `{{ name }}`. Without quotes, YAML reads that as a mapping inside a mapping, and Prettier 3.10.3 prints a space between the braces. The file is no template any more then. rasp prints a value that is wrapped in `{{` and `}}` as written.
+
+With the source:
+
+```text
+replicas:   {{ .Values.replicas }}
+```
+
+Prettier prints:
+
+```text
+replicas: { { .Values.replicas } }
+```
+
+rasp prints:
+
+```text
+replicas: {{ .Values.replicas }}
+```
+
 ## Astro: text inside a component keeps its edge whitespace
 
 prettier-plugin-astro 1.1.2 lays out a component's direct text like element text: it drops whitespace at the edges and joins lines. Astro passes that text to the component's slot as written, so the plugin's layout changes the rendered page. rasp keeps a line break wherever the source has whitespace at an edge, and keeps text glued to a tag glued.
