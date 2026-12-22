@@ -94,7 +94,7 @@ impl Module {
     }
 }
 
-fn expanded(text: &str, values: Values<'_>) -> Option<Option<String>> {
+pub fn expanded(text: &str, values: Values<'_>) -> Option<Option<String>> {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some((before, after)) = rest.split_once('$') {

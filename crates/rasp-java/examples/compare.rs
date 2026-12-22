@@ -20,6 +20,7 @@ fn main() {
         remove_unused_imports: !style.contains("+skip-removing-unused-imports"),
         reflow_long_strings: !style.contains("+skip-reflowing-long-strings"),
         format_javadoc: !style.contains("+skip-javadoc-formatting"),
+        wrap_import_comments: true,
     };
     let settled = style.contains("+settled");
     let list = std::fs::read_to_string(list).unwrap_or_default();

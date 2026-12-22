@@ -39,6 +39,7 @@ pub struct Options {
     pub remove_unused_imports: bool,
     pub reflow_long_strings: bool,
     pub format_javadoc: bool,
+    pub wrap_import_comments: bool,
 }
 
 impl Default for Options {
@@ -49,6 +50,7 @@ impl Default for Options {
             remove_unused_imports: true,
             reflow_long_strings: true,
             format_javadoc: true,
+            wrap_import_comments: true,
         }
     }
 }

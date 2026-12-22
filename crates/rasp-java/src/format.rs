@@ -1,6 +1,6 @@
 /*! Ported from google-java-format 2.0.0 (Copyright Google Inc.), Apache License 2.0, modified: rewritten in Rust. See LICENSE-google-java-format. */
 
-use crate::ast::{Ast, Id};
+use crate::ast::{Ast, Data, Id};
 use crate::comments::CommentsHelper;
 use crate::edit::{Replacement, apply};
 use crate::input::{Input, TokKind};
@@ -62,6 +62,11 @@ impl<'s> Parsed<'s> {
             format_javadoc: options.format_javadoc,
             markdown_positions: &markdown_positions,
             max_width: MAX_WIDTH,
+            kept: if options.wrap_import_comments {
+                0..0
+            } else {
+                self.imports()
+            },
             broken_javadoc: Cell::new(None),
         };
         let ranges: Vec<TokRange> = wanted
@@ -76,6 +81,18 @@ impl<'s> Parsed<'s> {
             });
         }
         Ok(output.replacements(&ranges, line_separator(self.source)))
+    }
+
+    fn imports(&self) -> Range<u32> {
+        let Data::CompilationUnit { imports, .. } = &self.ast[self.root].data else {
+            return 0..0;
+        };
+        let place = |id: &Id| &self.ast[*id];
+        let start = imports.first().map_or(0, |id| place(id).start);
+        let end = imports.last().map_or(0, |id| place(id).end);
+        let line = self.source[end as usize..].lines().next();
+        let line = u32::try_from(line.unwrap_or_default().len()).unwrap_or(0);
+        start..end + line
     }
 
     fn token_range(&self, wanted: &Range<usize>) -> Option<TokRange> {
@@ -198,7 +215,13 @@ pub fn format(source: &str, options: &Options) -> Result<String, SyntaxError> {
             reflow_long_strings: reflow_long_strings && options.reflow_long_strings,
             ..*options
         };
-        if let Some(formatted) = settle(source, &options)? {
+        let on_one_line = Options {
+            wrap_import_comments: false,
+            ..options
+        };
+        let settled = settle(source, &options)
+            .or_else(|error| settle(source, &on_one_line).map_err(|_| error))?;
+        if let Some(formatted) = settled {
             return Ok(formatted);
         }
     }

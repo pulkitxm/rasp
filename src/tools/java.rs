@@ -190,6 +190,7 @@ impl JavaFormat {
             remove_unused_imports: self.remove_unused_imports,
             reflow_long_strings: self.reflow_long_strings,
             format_javadoc: self.format_javadoc,
+            wrap_import_comments: true,
         }
     }
 }
@@ -327,7 +328,10 @@ enum Rules {
 }
 
 enum Choice {
-    BuiltIn(Rules),
+    BuiltIn {
+        rules: Rules,
+        left_out: Vec<Found>,
+    },
     Official {
         prepared: Prepared,
         missing: Vec<String>,
@@ -336,6 +340,7 @@ enum Choice {
 
 fn choose(root: &Path, options: &JavaLint) -> Result<Choice> {
     let prepared = prepared(root, options)?;
+    let mut left_out = Vec::new();
     let rules = match (options.engine, prepared.config.as_str()) {
         (Engine::Checkstyle, GOOGLE) => {
             let read = |name: &str| std::fs::read_to_string(root.join(name)).ok();
@@ -346,7 +351,10 @@ fn choose(root: &Path, options: &JavaLint) -> Result<Choice> {
                 .map(Rules::Google)
         }
         (Engine::Pmd, QUICKSTART) => Ok(Rules::Quickstart),
-        (Engine::Checkstyle, _) => checkstyle_rules(root, &prepared).map(Rules::Checkstyle),
+        (Engine::Checkstyle, _) => checkstyle_rules(root, &prepared).map(|(rules, notes)| {
+            left_out = notes;
+            Rules::Checkstyle(rules)
+        }),
         (Engine::Pmd, config) => std::fs::read_to_string(config)
             .ok()
             .and_then(|text| pmd::project::Ruleset::parse(&text))
@@ -355,7 +363,7 @@ fn choose(root: &Path, options: &JavaLint) -> Result<Choice> {
             .map(Rules::Pmd),
     };
     Ok(match rules {
-        Ok(rules) => Choice::BuiltIn(rules),
+        Ok(rules) => Choice::BuiltIn { rules, left_out },
         Err(missing) => Choice::Official { prepared, missing },
     })
 }
@@ -363,7 +371,7 @@ fn choose(root: &Path, options: &JavaLint) -> Result<Choice> {
 fn checkstyle_rules(
     root: &Path,
     prepared: &Prepared,
-) -> Result<checkstyle::project::Config, Vec<String>> {
+) -> Result<(checkstyle::project::Config, Vec<Found>), Vec<String>> {
     let folder = prepared.source.parent().unwrap_or(root);
     let text = std::fs::read_to_string(&prepared.config).unwrap_or_default();
     let value = |name: &str| {
@@ -376,28 +384,48 @@ fn checkstyle_rules(
             (known == name).then(|| value.to_owned())
         })
     };
-    let read = |name: &str| {
+    let place = |name: &str| {
         let places = [root.join(name), folder.join(name)];
-        places
-            .iter()
-            .find_map(|place| std::fs::read_to_string(place).ok())
+        places.into_iter().find(|place| place.is_file())
     };
-    let rules = match prepared.config.as_str() {
-        SUN => Some(checkstyle::project::Module::sun()),
-        _ => checkstyle::project::Module::parse_with(&text, &value),
+    let read = |name: &str| std::fs::read_to_string(place(name)?).ok();
+    if prepared.config == SUN {
+        let rules = checkstyle::project::Module::sun();
+        return Ok((
+            checkstyle::project::Config::with_files(&rules, &read)?,
+            Vec::new(),
+        ));
+    }
+    let load = |text: &str| {
+        let rules = checkstyle::project::Module::parse_with(text, &value).ok_or_else(Vec::new)?;
+        checkstyle::project::Config::with_files(&rules, &read)
     };
-    let rules = rules.ok_or_else(Vec::new)?;
-    checkstyle::project::Config::with_files(&rules, &read)
+    let missing = match load(&text) {
+        Ok(rules) => return Ok((rules, Vec::new())),
+        Err(missing) => missing,
+    };
+    let places = checkstyle_compat::Places {
+        folder,
+        value: &value,
+        has_file: &|name| place(name).is_some(),
+    };
+    let Some((text, left_out)) = checkstyle_compat::without_java(&text, &places) else {
+        return Err(missing);
+    };
+    let path = crate::engine::relative(root, &prepared.source);
+    let notes = left_out.iter().map(|note| left_out_finding(&path, note));
+    Ok((load(&text)?, notes.collect()))
 }
 
 pub(crate) fn needs_java(root: &Path, options: &JavaLint) -> bool {
-    !matches!(choose(root, options), Ok(Choice::BuiltIn(_)))
+    !matches!(choose(root, options), Ok(Choice::BuiltIn { .. }))
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result<Linted> {
     let (rules, reason) = match choose(root, options)? {
-        Choice::BuiltIn(rules) => {
-            let linted = built_in(root, files, &rules)?;
+        Choice::BuiltIn { rules, left_out } => {
+            let mut linted = built_in(root, files, &rules)?;
+            linted.found.extend(left_out);
             match undecided(root, &rules, &linted)? {
                 Some(reason) if super::kotlin::java().is_some() => {
                     (prepared(root, options)?, reason)

@@ -1,5 +1,6 @@
 mod classes;
 mod filters;
+mod known;
 mod modules;
 mod options;
 mod pattern;
@@ -13,6 +14,7 @@ use super::super::File;
 use crate::token::SyntaxError;
 pub use filters::Files;
 use filters::{Active, Filter, Subject};
+pub use known::Known;
 use modules::{GROUPS, Reader};
 pub use options::Options;
 pub use pattern::Pattern;
@@ -20,6 +22,7 @@ use source::{Found, Source};
 use std::collections::HashSet;
 use std::path::Path;
 pub use suppressions::Suppressions;
+pub use xml::expanded;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Module {

@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 use anyhow::Result;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
+use rasp_java::lint::checkstyle::project::{self, Known};
 use regex::Regex;
 
 const MAX_STEPS: usize = 64;
@@ -32,7 +33,8 @@ pub(crate) fn adapt(
     let mut text = std::fs::read_to_string(config)?;
     let mut left_out = Vec::new();
     for _ in 0..MAX_STEPS {
-        let Some((next, note)) = step(&text, &error, folder) else {
+        let Some((next, note)) = reported(&error).and_then(|fault| step(&text, &fault, folder))
+        else {
             return Ok(None);
         };
         text = next;
@@ -55,6 +57,7 @@ pub(crate) fn adapt(
 #[derive(Debug, Clone)]
 struct Element {
     module: bool,
+    property: bool,
     name: String,
     value: String,
     default: String,
@@ -113,6 +116,7 @@ fn element(tag: &BytesStart<'_>, open: &[Option<usize>], start: usize, end: usiz
     let parents = open.len().saturating_sub(1);
     Element {
         module: tag.name().as_ref() == "module",
+        property: tag.name().as_ref() == "property",
         name: attribute("name"),
         value: attribute("value"),
         default: attribute("default"),
@@ -129,6 +133,7 @@ struct Errors {
     unknown_property: Regex,
     unknown_token: Regex,
     wrong_parent: Regex,
+    wrong_child: Regex,
     unset: Regex,
     missing_file: Regex,
 }
@@ -147,6 +152,7 @@ static ERRORS: LazyLock<Errors> = LazyLock::new(|| {
             r#"Token "([^"]+)" was not found in Acceptable tokens list in check (\S+)"#,
         ),
         wrong_parent: pattern(r"(\S+) is not allowed as a parent of (\S+)"),
+        wrong_child: pattern(r"(\S+) is not allowed as a child in Checker"),
         unset: pattern(r"Property \$\{([^}]+)\} has not been set"),
         missing_file: pattern(r"(?m)Unable to find: (.+?)\s*$"),
     }
@@ -157,93 +163,62 @@ fn simple(name: &str) -> &str {
     name.strip_suffix("Check").unwrap_or(name)
 }
 
-fn step(text: &str, error: &str, folder: &Path) -> Option<(String, Option<LeftOut>)> {
-    let all = elements(text)?;
+#[derive(Debug, PartialEq, Eq)]
+enum Fault {
+    UnknownModule(String),
+    UnknownProperty { owner: String, name: String },
+    UnknownToken { owner: String, token: String },
+    WrongParent { module: String, parent: String },
+    Unset(String),
+    MissingFile(String),
+    Other { module: String, reason: String },
+}
+
+fn reported(error: &str) -> Option<Fault> {
     let first = |regex: &Regex, group: usize| {
         regex
             .captures(error)
             .and_then(|caps| caps.get(group))
-            .map(|found| found.as_str())
-    };
-    let named = |name: &str| {
-        all.iter()
-            .find(|item| item.module && item.name == name)
-            .or_else(|| {
-                all.iter()
-                    .find(|item| item.module && simple(&item.name) == simple(name))
-            })
+            .map(|found| found.as_str().to_owned())
     };
     let failing = ERRORS
         .module
         .captures_iter(error)
         .filter_map(|caps| caps.get(1))
         .last()
-        .map(|found| found.as_str());
+        .map(|found| found.as_str().to_owned());
     if let Some(name) = first(&ERRORS.unknown_module, 1) {
-        let reason = format!("Checkstyle 14.5.0 has no module `{name}`");
-        return leave_out(text, named(name)?, &reason);
+        return Some(Fault::UnknownModule(name));
     }
     if let Some(name) = first(&ERRORS.unknown_property, 1) {
-        let owner = simple(failing?);
-        let property = all.iter().find(|item| {
-            !item.module
-                && item.name == name
-                && parent(&all, item).is_some_and(|parent| simple(&parent.name) == owner)
-        })?;
-        let reason = format!("`{owner}` has no property `{name}` in Checkstyle 14.5.0");
-        return leave_out(text, property, &reason);
+        return Some(Fault::UnknownProperty {
+            owner: failing?,
+            name,
+        });
     }
     if let Some(token) = first(&ERRORS.unknown_token, 1) {
-        let owner = simple(first(&ERRORS.unknown_token, 2)?);
-        let tokens = all.iter().find(|item| {
-            !item.module
-                && item.value.split(',').any(|name| name.trim() == token)
-                && parent(&all, item).is_some_and(|parent| simple(&parent.name) == owner)
-        })?;
-        return without_token(text, parent(&all, tokens)?, tokens, token);
+        return Some(Fault::UnknownToken {
+            owner: first(&ERRORS.unknown_token, 2)?,
+            token,
+        });
     }
-    if let Some(name) = first(&ERRORS.wrong_parent, 2) {
-        let module = named(name)?;
-        let wrong = simple(first(&ERRORS.wrong_parent, 1)?);
-        let right = if wrong == "TreeWalker" {
-            "Checker"
-        } else {
-            "TreeWalker"
-        };
-        let Some(right) = named(right).filter(|right| right.end > right.close) else {
-            let reason = format!("Checkstyle 14.5.0 does not allow it in `{wrong}`");
-            return leave_out(text, module, &reason);
-        };
-        return Some((moved(text, module, right)?, None));
+    if let Some(module) = first(&ERRORS.wrong_parent, 2) {
+        return Some(Fault::WrongParent {
+            module,
+            parent: first(&ERRORS.wrong_parent, 1)?,
+        });
+    }
+    if let Some(module) = first(&ERRORS.wrong_child, 1) {
+        return Some(Fault::WrongParent {
+            module,
+            parent: "Checker".to_owned(),
+        });
     }
     if let Some(name) = first(&ERRORS.unset, 1) {
-        let placeholder = format!("${{{name}}}");
-        let user = all.iter().find(|item| item.value.contains(&placeholder))?;
-        let owner = parent(&all, user)?;
-        if owner.parent.is_none() || simple(&owner.name) == "TreeWalker" {
-            return Some((blanked(text, user.start, user.end)?, None));
-        }
-        return leave_out(text, owner, &format!("`{placeholder}` is not set"));
+        return Some(Fault::Unset(name));
     }
     if let Some(name) = first(&ERRORS.missing_file, 1) {
-        let user = all.iter().find(|item| item.names(name))?;
-        let beside = folder.join(name);
-        if Path::new(name).is_relative() && beside.is_file() {
-            let tag = text.get(user.start..user.end)?;
-            let path = beside.to_string_lossy();
-            let tag = tag.replacen(name, &quick_xml::escape::escape(path.as_ref()), 1);
-            let (head, tail) = (text.get(..user.start)?, text.get(user.end..)?);
-            return Some((format!("{head}{tag}{tail}"), None));
-        }
-        return leave_out(
-            text,
-            parent(&all, user)?,
-            &format!("`{name}` was not found"),
-        );
-    }
-    let failing = named(failing?)?;
-    if failing.parent.is_none() || simple(&failing.name) == "TreeWalker" {
-        return None;
+        return Some(Fault::MissingFile(name));
     }
     let reason = error
         .lines()
@@ -252,7 +227,193 @@ fn step(text: &str, error: &str, folder: &Path) -> Option<(String, Option<LeftOu
         .map_or("Checkstyle 14.5.0 cannot set it up", |(_, reason)| {
             reason.trim()
         });
-    leave_out(text, failing, reason)
+    Some(Fault::Other {
+        module: failing?,
+        reason: reason.to_owned(),
+    })
+}
+
+fn step(text: &str, fault: &Fault, folder: &Path) -> Option<(String, Option<LeftOut>)> {
+    let all = elements(text)?;
+    let named = |name: &str| {
+        all.iter()
+            .find(|item| item.module && item.name == name)
+            .or_else(|| {
+                all.iter()
+                    .find(|item| item.module && simple(&item.name) == simple(name))
+            })
+    };
+    match fault {
+        Fault::UnknownModule(name) => {
+            let reason = format!("Checkstyle 14.5.0 has no module `{name}`");
+            leave_out(text, named(name)?, &reason)
+        }
+        Fault::UnknownProperty { owner, name } => {
+            let owner = simple(owner);
+            let property = all.iter().find(|item| {
+                !item.module
+                    && item.name == *name
+                    && parent(&all, item).is_some_and(|parent| simple(&parent.name) == owner)
+            })?;
+            let reason = format!("`{owner}` has no property `{name}` in Checkstyle 14.5.0");
+            leave_out(text, property, &reason)
+        }
+        Fault::UnknownToken { owner, token } => {
+            let owner = simple(owner);
+            let tokens = all.iter().find(|item| {
+                !item.module
+                    && item.value.split(',').any(|name| name.trim() == token)
+                    && parent(&all, item).is_some_and(|parent| simple(&parent.name) == owner)
+            })?;
+            without_token(text, parent(&all, tokens)?, tokens, token)
+        }
+        Fault::WrongParent { module, parent } => {
+            let module = named(module)?;
+            let wrong = simple(parent);
+            let right = if wrong == "TreeWalker" {
+                "Checker"
+            } else {
+                "TreeWalker"
+            };
+            let Some(right) = named(right).filter(|right| right.end > right.close) else {
+                let reason = format!("Checkstyle 14.5.0 does not allow it in `{wrong}`");
+                return leave_out(text, module, &reason);
+            };
+            Some((moved(text, module, right)?, None))
+        }
+        Fault::Unset(name) => {
+            let placeholder = format!("${{{name}}}");
+            let user = all.iter().find(|item| item.value.contains(&placeholder))?;
+            let owner = parent(&all, user)?;
+            if owner.parent.is_none() || simple(&owner.name) == "TreeWalker" {
+                return Some((blanked(text, user.start, user.end)?, None));
+            }
+            leave_out(text, owner, &format!("`{placeholder}` is not set"))
+        }
+        Fault::MissingFile(name) => {
+            let user = all.iter().find(|item| item.names(name))?;
+            let beside = folder.join(name);
+            if Path::new(name).is_relative() && beside.is_file() {
+                let tag = text.get(user.start..user.end)?;
+                let path = beside.to_string_lossy();
+                let tag = tag.replacen(name, &quick_xml::escape::escape(path.as_ref()), 1);
+                let (head, tail) = (text.get(..user.start)?, text.get(user.end..)?);
+                return Some((format!("{head}{tag}{tail}"), None));
+            }
+            leave_out(
+                text,
+                parent(&all, user)?,
+                &format!("`{name}` was not found"),
+            )
+        }
+        Fault::Other { module, reason } => {
+            let failing = named(module)?;
+            if failing.parent.is_none() || simple(&failing.name) == "TreeWalker" {
+                return None;
+            }
+            leave_out(text, failing, reason)
+        }
+    }
+}
+
+pub(crate) struct Places<'v> {
+    pub(crate) folder: &'v Path,
+    pub(crate) value: &'v dyn Fn(&str) -> Option<String>,
+    pub(crate) has_file: &'v dyn Fn(&str) -> bool,
+}
+
+pub(crate) fn without_java(text: &str, places: &Places<'_>) -> Option<(String, Vec<LeftOut>)> {
+    let mut text = text.to_owned();
+    let mut left_out = Vec::new();
+    for _ in 0..MAX_STEPS {
+        let Some(fault) = found(&elements(&text)?, places) else {
+            return Some((text, left_out));
+        };
+        let (next, note) = step(&text, &fault, places.folder)?;
+        text = next;
+        left_out.extend(note);
+    }
+    None
+}
+
+fn found(all: &[Element], places: &Places<'_>) -> Option<Fault> {
+    let is_ignored = |item: &Element| {
+        std::iter::successors(Some(item), |item| parent(all, item)).any(|module| {
+            let mut properties = all.iter().filter(|item| {
+                item.name == "severity"
+                    && parent(all, item).is_some_and(|owner| owner.start == module.start)
+            });
+            properties.any(|item| item.value.eq_ignore_ascii_case("ignore"))
+        })
+    };
+    all.iter().find_map(|item| unset(item, places)).or_else(|| {
+        all.iter()
+            .find_map(|item| fault_of(all, item, places).filter(|_| !is_ignored(item)))
+    })
+}
+
+fn unset(item: &Element, places: &Places<'_>) -> Option<Fault> {
+    if item.module || !item.default.is_empty() {
+        return None;
+    }
+    let names = item.value.split("${").skip(1);
+    names
+        .filter_map(|rest| rest.split_once('}'))
+        .map(|(name, _)| name)
+        .find(|name| (places.value)(name).is_none())
+        .map(|name| Fault::Unset(name.to_owned()))
+}
+
+const FILES: [(&str, &str); 5] = [
+    ("SuppressionFilter", "file"),
+    ("SuppressionXpathFilter", "file"),
+    ("ImportControl", "file"),
+    ("Header", "headerFile"),
+    ("RegexpHeader", "headerFile"),
+];
+
+fn fault_of(all: &[Element], item: &Element, places: &Places<'_>) -> Option<Fault> {
+    if item.module {
+        let Some(known) = Known::find(&item.name) else {
+            return Some(Fault::UnknownModule(item.name.clone()));
+        };
+        let owner = simple(&parent(all, item)?.name);
+        let wants = if known.is_tree {
+            "TreeWalker"
+        } else {
+            "Checker"
+        };
+        return (owner != wants).then(|| Fault::WrongParent {
+            module: item.name.clone(),
+            parent: owner.to_owned(),
+        });
+    }
+    let owner = parent(all, item).filter(|_| !item.name.is_empty() && item.property)?;
+    let known = Known::find(&owner.name)?;
+    if !known.has_property(&item.name) {
+        return Some(Fault::UnknownProperty {
+            owner: owner.name.clone(),
+            name: item.name.clone(),
+        });
+    }
+    if item.name == "tokens" {
+        let tokens = item.value.split(',').map(str::trim);
+        let mut tokens = tokens.filter(|token| !token.is_empty());
+        let token = tokens.find(|token| !known.has_token(token))?;
+        return Some(Fault::UnknownToken {
+            owner: owner.name.clone(),
+            token: token.to_owned(),
+        });
+    }
+    if !FILES.contains(&(simple(&owner.name), &item.name)) {
+        return None;
+    }
+    let is_optional = all.iter().any(|other| {
+        other.parent == item.parent && other.name == "optional" && other.value == "true"
+    });
+    let file =
+        project::expanded(&item.value, places.value)?.unwrap_or_else(|| item.default.clone());
+    (!is_optional && !(places.has_file)(&file)).then_some(Fault::MissingFile(file))
 }
 
 fn parent<'a>(all: &'a [Element], item: &Element) -> Option<&'a Element> {

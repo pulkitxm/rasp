@@ -623,9 +623,7 @@ fn suppression_files_of_the_google_style_count() {
 
 #[test]
 fn an_old_checkstyle_config_keeps_every_rule_that_still_exists() {
-    let Some(java) = parity("RASP_PARITY_JAVA") else {
-        return;
-    };
+    let java = Path::new("no-java-here");
     let (_dir, root) = demo(None);
     write(
         &root,
@@ -634,7 +632,7 @@ fn an_old_checkstyle_config_keeps_every_rule_that_still_exists() {
             ("config/checkstyle/suppressions.xml", NAMED_SUPPRESSIONS),
         ],
     );
-    let found: Vec<(String, u64, String)> = rasp_findings(&root, &java, "checkstyle/")
+    let found: Vec<(String, u64, String)> = rasp_findings(&root, java, "checkstyle/")
         .into_iter()
         .map(|(path, line, _, rule)| (path, line, rule))
         .collect();

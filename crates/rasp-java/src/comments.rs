@@ -7,6 +7,7 @@ use crate::text::{
 };
 use std::borrow::Cow;
 use std::cell::Cell;
+use std::ops::Range;
 
 #[derive(Debug)]
 pub struct CommentsHelper<'a> {
@@ -14,6 +15,7 @@ pub struct CommentsHelper<'a> {
     pub format_javadoc: bool,
     pub markdown_positions: &'a [u32],
     pub max_width: i32,
+    pub kept: Range<u32>,
     pub broken_javadoc: Cell<Option<u32>>,
 }
 
@@ -67,6 +69,9 @@ impl CommentsHelper<'_> {
             } else if !line_comment {
                 text = Cow::Owned(self.javadoc(tok, &text, column));
             }
+        }
+        if line_comment && self.kept.contains(&tok.start) {
+            return text.trim_matches(is_guava_whitespace).to_owned().into();
         }
         if line_comment {
             return self.line_comment(&text, markdown, column).into();

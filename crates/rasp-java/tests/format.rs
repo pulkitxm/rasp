@@ -128,3 +128,20 @@ fn keeps_the_comments_that_move_with_an_import() {
         "package p;\n\nimport q.A;\nimport q.B; // second\n\n// first\n\nclass T extends A<B> {}\n";
     assert_eq!(format(source, &Options::default()).unwrap(), expected);
 }
+
+#[test]
+fn a_long_comment_after_an_import_stays_on_its_line() {
+    let long = "a comment that is much too long for the line it is on";
+    let source = format!(
+        "package a;\n\nimport java.io.File;\nimport org.acme.first.second.third.fourth.Reader; // {long}\nimport org.acme.zoo.Writer;\n\nclass A {{\n  File a;\n  Reader b;\n  Writer c;\n}}\n"
+    );
+    for style in [Style::Google, Style::Aosp] {
+        let options = Options {
+            style,
+            ..Options::default()
+        };
+        let formatted = format(&source, &options).unwrap();
+        assert!(formatted.contains(&format!("Reader; // {long}\n")), "{formatted}");
+        assert_eq!(format(&formatted, &options).as_ref(), Ok(&formatted));
+    }
+}
