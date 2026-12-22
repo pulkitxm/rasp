@@ -141,7 +141,10 @@ fn a_long_comment_after_an_import_stays_on_its_line() {
             ..Options::default()
         };
         let formatted = format(&source, &options).unwrap();
-        assert!(formatted.contains(&format!("Reader; // {long}\n")), "{formatted}");
+        assert!(
+            formatted.contains(&format!("Reader; // {long}\n")),
+            "{formatted}"
+        );
         assert_eq!(format(&formatted, &options).as_ref(), Ok(&formatted));
     }
 }

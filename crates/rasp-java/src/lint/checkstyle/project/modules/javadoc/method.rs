@@ -7,6 +7,7 @@ use super::docs::Reader;
 use super::scope::{Access, declared};
 use super::tags::{Names, argument, is_inline};
 use super::{UNREADABLE, only_tight};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 const METHODS: [Kind; 4] = [
@@ -20,20 +21,19 @@ struct Settings {
     allows_missing_params: bool,
     allows_missing_return: bool,
     allows_inline_return: bool,
+    reads_throws: bool,
     annotations: Vec<String>,
 }
 
 pub fn javadoc_method(options: &mut Options<'_>) -> Check {
     only_tight(options);
-    if options.flag("validateThrows", false) {
-        options.refuse("validateThrows");
-    }
     let kinds = options.tokens(&METHODS, &[]);
     let access = Access::new(options);
     let settings = Settings {
         allows_missing_params: options.flag("allowMissingParamTags", false),
         allows_missing_return: options.flag("allowMissingReturnTag", false),
         allows_inline_return: options.flag("allowInlineReturn", false),
+        reads_throws: options.flag("validateThrows", false),
         annotations: options.words("allowedAnnotations", "Override"),
     };
     let is_wanted: Reader =
@@ -109,6 +109,67 @@ fn is_inheritable(source: &Source<'_, '_>, at: Ref) -> bool {
     source.kind(at) == Kind::MethodDef
         && !source.has_modifier(at, Kind::LiteralStatic)
         && !source.has_modifier(at, Kind::LiteralPrivate)
+}
+
+fn simple(name: &str) -> &str {
+    name.rsplit('.').next().unwrap_or(name)
+}
+
+fn missing_throws(source: &Source<'_, '_>, at: Ref, doc: &Doc<'_>, found: &mut Found<'_>) {
+    let blocks = doc.nodes.iter().enumerate();
+    let blocks = blocks.filter(|(_, node)| {
+        node.kind == Part::Block && matches!(doc.tag(node), "throws" | "exception")
+    });
+    let mut known: HashSet<String> = blocks
+        .filter_map(|(index, _)| argument(doc, index))
+        .map(|name| simple(name).to_owned())
+        .collect();
+    let clause = source.child(at, Kind::LiteralThrows);
+    let named = clause
+        .into_iter()
+        .flat_map(|clause| source.children(clause));
+    let named = named.filter(|name| matches!(source.kind(*name), Kind::Ident | Kind::Dot));
+    let named: Vec<(Ref, String)> = named.map(|name| (name, source.dotted(name))).collect();
+    let mut report = |place: Ref, name: &str| {
+        let message = format!("Describe `{name}` with `@throws`");
+        found.token(source.leftmost(place), message);
+    };
+    for (place, name) in &named {
+        if !known.contains(simple(name)) {
+            report(*place, name);
+        }
+    }
+    known.extend(named.iter().map(|(_, name)| simple(name).to_owned()));
+    let body = source.child(at, Kind::Slist);
+    for (place, name) in body.into_iter().flat_map(|body| thrown(source, body)) {
+        if known.insert(simple(&name).to_owned()) {
+            report(place, &name);
+        }
+    }
+}
+
+fn thrown(source: &Source<'_, '_>, body: Ref) -> Vec<(Ref, String)> {
+    let mut all = Vec::new();
+    let mut open: Vec<Ref> = vec![body];
+    while let Some(at) = open.pop() {
+        match source.kind(at) {
+            Kind::Lambda | Kind::Objblock => continue,
+            Kind::LiteralThrow => {
+                let made = source.first(at).and_then(|expr| source.first(expr));
+                let made = made.filter(|made| source.kind(*made) == Kind::LiteralNew);
+                if let Some(name) = made.and_then(|made| source.first(made)) {
+                    all.push((name, source.dotted(name)));
+                }
+            }
+            _ => {}
+        }
+        let catches = source.kind(at) == Kind::LiteralTry && source.has(at, Kind::LiteralCatch);
+        let inside = source.children(at);
+        let inside = inside.filter(|child| !catches || source.kind(*child) != Kind::Slist);
+        let inside: Vec<Ref> = inside.collect();
+        open.extend(inside.into_iter().rev());
+    }
+    all
 }
 
 enum Tag {
@@ -195,6 +256,9 @@ impl Settings {
         }
         if returns && !returned && !self.allows_missing_return {
             found.line(source.line(at), "Describe the result with `@return`");
+        }
+        if self.reads_throws {
+            missing_throws(source, at, doc, found);
         }
         if self.allows_missing_params {
             return;
