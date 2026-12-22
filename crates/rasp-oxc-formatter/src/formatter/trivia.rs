@@ -175,7 +175,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatLeadingComments<'a> {
                         write!(f, [maybe_space(!should_nestle)]);
                     }
                     1 if is_block => {
-                        if f.lines_before(comment.span) == 0 {
+                        if f.lines_before_comment(comment) == 0 {
                             write!(f, [soft_line_break_or_space()]);
                         } else {
                             write!(f, [hard_line_break()]);
@@ -269,7 +269,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatTrailingComments<'a> {
             for comment in comments {
                 f.context_mut().comments_mut().increment_printed_count(comment);
 
-                let lines_before = f.lines_before(comment.span);
+                let lines_before = f.lines_before_comment(comment);
                 total_lines_before += lines_before;
 
                 let should_nestle = previous_comment.is_some_and(|previous_comment| {
@@ -455,7 +455,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatDanglingComments<'a> {
 
                     // A blank line between them is kept, as between statements
                     let separator = (previous_comment.is_some() && !should_nestle).then(|| {
-                        if f.lines_before(comment.span) > 1 {
+                        if f.lines_before_comment(comment) > 1 {
                             empty_line()
                         } else {
                             hard_line_break()

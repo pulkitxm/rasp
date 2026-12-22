@@ -214,7 +214,7 @@ pub fn write_trailing_comments<'a>(comments: &'a [Comment], f: &mut JsFormatter<
             if index > 0 {
                 write!(f, space());
             }
-        } else if f.lines_before(comment.span) > 1 {
+        } else if f.lines_before_comment(comment) > 1 {
             write!(f, empty_line());
         } else {
             write!(f, hard_line_break());
@@ -249,7 +249,7 @@ pub fn write_comments_between_blocks<'a>(
     if let Some(first) = own_line.first() {
         // Flushes a pending same-line line comment, then starts the own-line run
         write!(f, hard_line_break());
-        if f.lines_before(first.span) > 1 {
+        if f.lines_before_comment(first) > 1 {
             write!(f, empty_line());
         }
         FormatLeadingComments::Comments(own_line).fmt(f);
