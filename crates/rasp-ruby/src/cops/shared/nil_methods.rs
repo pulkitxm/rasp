@@ -1,7 +1,7 @@
 use crate::cop::Cx;
 use crate::cops::shared::allowed_methods::is_allowed_method;
 
-const NIL_METHODS: &[&str] = &[
+pub const NIL_METHODS: &[&str] = &[
     "!",
     "!=",
     "!~",
@@ -56,7 +56,6 @@ const NIL_METHODS: &[&str] = &[
     "then",
     "to_a",
     "to_c",
-    "to_d",
     "to_enum",
     "to_f",
     "to_h",
@@ -71,5 +70,5 @@ const NIL_METHODS: &[&str] = &[
 
 #[must_use]
 pub fn is_nil_method(cx: &Cx<'_>, name: &str) -> bool {
-    NIL_METHODS.contains(&name) || is_allowed_method(cx.config, name)
+    NIL_METHODS.contains(&name) || name == "to_d" || is_allowed_method(cx.config, name)
 }
