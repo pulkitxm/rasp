@@ -21,6 +21,7 @@ mod quoting;
 mod reach;
 mod redirects;
 mod search;
+mod settled;
 mod shapes;
 mod shared;
 mod status;

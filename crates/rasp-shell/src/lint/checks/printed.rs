@@ -4,6 +4,7 @@ use super::super::flow::func_names;
 use super::super::tree::{Id, Tree};
 use super::super::words::{literal, param_name};
 use super::commands::Cmd;
+use super::settled::changes;
 use super::{Lint, Severity};
 use crate::ast::{Command, WordPart};
 use crate::token::Token;
@@ -11,6 +12,7 @@ use crate::walk::Node;
 
 const PRINTED: u8 = 1;
 const OTHER: u8 = 2;
+const LOOPS: usize = 50;
 
 struct Status<'t, 'a> {
     tree: &'t Tree<'a>,
@@ -19,6 +21,7 @@ struct Status<'t, 'a> {
     pending: Vec<Id>,
     uses: HashMap<Id, u8>,
     quiet: usize,
+    budget: usize,
 }
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
@@ -36,6 +39,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         pending: Vec::new(),
         uses: HashMap::new(),
         quiet: 0,
+        budget: LOOPS,
     };
     for id in 0..tree.len() {
         if let Node::Command(Command::Func(func)) = tree.node(id) {
@@ -166,8 +170,12 @@ impl Status<'_, '_> {
             }
             Command::If(_) => self.branch(id, state),
             Command::While(_) => {
-                let state = self.named(id, "cond", state);
-                _ = self.named(id, "do", state);
+                let after = self.named(id, "cond", state);
+                let after = self.named(id, "do", after);
+                if self.repeats(id, state, after) {
+                    let after = self.named(id, "cond", state | after);
+                    _ = self.named(id, "do", after);
+                }
                 OTHER
             }
             Command::For(_) => {
@@ -176,7 +184,11 @@ impl Status<'_, '_> {
                         _ = self.words(child, state);
                     }
                 }
-                state | self.named(id, "do", state)
+                let mut after = self.named(id, "do", state);
+                if self.repeats(id, state, after) {
+                    after |= self.named(id, "do", state | after);
+                }
+                state | after
             }
             Command::Case(_) => self.case(id, state),
             Command::Block(_) => self.named(id, "block", state),
@@ -210,6 +222,14 @@ impl Status<'_, '_> {
                 OTHER
             }
         }
+    }
+
+    fn repeats(&mut self, id: Id, state: u8, after: u8) -> bool {
+        if state != PRINTED || after & OTHER == 0 || self.budget == 0 {
+            return false;
+        }
+        self.budget -= 1;
+        changes(self.tree, &self.bodies, id)
     }
 
     fn arguments(&mut self, id: Id, state: u8) -> u8 {

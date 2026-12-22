@@ -970,3 +970,79 @@ export x > x; declare a x < x; f() { local x > x; }; export x=1 > x; unset x > x
 2094 2:80-2:81 info
 2094 2:110-2:111 info
 2094 2:114-2:115 info
+=== loops that change what they repeat|case.sh|2320
+#!/bin/bash
+echo a; for c in a; do b "$?"; done
+echo a; for c in a; do echo "$?"; done
+echo a; for c in a; do echo "$?"; b; done
+echo a; for c in a; do echo "$?"; x=1; done
+echo a; for c in a; do b "$?"; echo c; done
+echo a; for c in a; do echo "$?"; echo; done
+echo a; for c in a; do echo "$c"; done; b $?
+echo a; for c in $?; do :; done
+echo a; for ((;;)); do b "$?"; done
+echo a; for c in a; do d "$?"; x=1; done
+echo a; for c in a; do d "$?"; x=$(b); done
+echo a; for c in a; do d "$?"; x=$b; done
+echo a; for c in a; do d "$?"; x=(1); done
+echo a; for c in a; do d "$?"; x[1]=1; done
+echo a; for c in a; do d "$?"; x+=1; done
+echo a; for c in a; do d "$?"; x=1 y=2; done
+echo a; for c in a; do d "$?"; x=1 b; done
+echo a; for c in a; do d "$?"; export x=1; done
+echo a; for c in a; do d "$?"; [ a ]; done
+echo a; for c in a; do d "$?"; [[ a ]]; done
+echo a; for c in a; do d "$?"; ((1)); done
+echo a; for c in a; do d "$?"; let x=1; done
+echo a; for c in a; do d "$?"; { x=1; }; done
+echo a; for c in a; do d "$?"; ( x=1 ); done
+echo a; for c in a; do d "$?"; if b; then x=1; fi; done
+echo a; for c in a; do d "$?"; if b; then c; fi; done
+echo a; for c in a; do d "$?"; b && x=1; done
+echo a; for c in a; do d "$?"; x=1; b; done
+echo a; for c in a; do d "$?"; b; x=1; done
+echo a; for c in a; do d "$?"; > x; done
+---
+2320 2:27-2:29 warning
+2320 3:30-3:32 warning
+2320 4:30-4:32 warning
+2320 6:27-6:29 warning
+2320 7:30-7:32 warning
+2320 8:43-8:45 warning
+2320 9:18-9:20 warning
+2320 10:27-10:29 warning
+2320 11:27-11:29 warning
+2320 12:27-12:29 warning
+2320 13:27-13:29 warning
+2320 14:27-14:29 warning
+2320 15:27-15:29 warning
+2320 16:27-16:29 warning
+2320 18:27-18:29 warning
+2320 19:27-19:29 warning
+2320 20:27-20:29 warning
+2320 21:27-21:29 warning
+2320 22:27-22:29 warning
+2320 23:27-23:29 warning
+2320 24:27-24:29 warning
+2320 25:27-25:29 warning
+2320 26:27-26:29 warning
+2320 27:27-27:29 warning
+2320 28:27-28:29 warning
+2320 29:27-29:29 warning
+2320 30:27-30:29 warning
+2320 31:27-31:29 warning
+=== repeated calls after a print|case.sh|2320
+#!/bin/bash
+echo a; until b $?; do c $?; done
+echo a; while echo b; do d "$?"; x=1; done
+echo a; while b "$?"; do x=1; done
+echo a; while b "$?"; do c; done
+echo a; until b "$?"; do x=1; done
+echo a; while b "$?"; do echo; x=1; echo; done
+---
+2320 2:17-2:19 warning
+2320 3:29-3:31 warning
+2320 4:18-4:20 warning
+2320 5:18-5:20 warning
+2320 6:18-6:20 warning
+2320 7:18-7:20 warning

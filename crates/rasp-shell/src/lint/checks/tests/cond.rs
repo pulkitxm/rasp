@@ -357,7 +357,7 @@ impl<'a> Reader<'a> {
     fn chain(&mut self) -> Option<Cond<'a>> {
         let first = self.term()?;
         let mut rest = Vec::new();
-        while matches!(self.raw(0), Some("-a" | "-o")) {
+        while matches!(self.raw(0), Some("-a" | "-o" | "&&" | "||")) {
             let op = self.operator()?;
             rest.push((op, self.term()?));
         }
@@ -374,10 +374,10 @@ impl<'a> Reader<'a> {
             self.at += 1;
             return Some(Cond::Not(start, Box::new(self.term()?)));
         }
-        if matches!(raw, "\\(" | "\"(\"" | "'('") && more {
+        if matches!(raw, "(" | "\\(" | "\"(\"" | "'('") && more {
             self.at += 1;
             let inner = self.chain()?;
-            if !matches!(self.raw(0), Some("\\)" | "\")\"" | "')'")) {
+            if !matches!(self.raw(0), Some(")" | "\\)" | "\")\"" | "')'")) {
                 return None;
             }
             self.at += 1;

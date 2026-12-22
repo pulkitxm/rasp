@@ -521,7 +521,9 @@ fn split(lint: &mut Lint<'_, '_>, chain: &Chain, inner: &mut HashSet<usize>) {
                 let marks = chain.marks.get(start..at).unwrap_or_default();
                 inner.extend(marks.iter().map(|(_, start)| *start));
                 _ = inner.insert(piece.start);
-                report_split(lint, marks, &conds);
+                for cond in &conds {
+                    inspect(lint, cond);
+                }
             }
             continue;
         }
@@ -533,9 +535,10 @@ fn split(lint: &mut Lint<'_, '_>, chain: &Chain, inner: &mut HashSet<usize>) {
             open = side(piece.assigns, words).map(|conds| (at, conds));
         }
     }
-    if let Some((start, conds)) = open.filter(|_| closed_later(tree, chain)) {
-        let marks = chain.marks.get(start..).unwrap_or_default();
-        report_split(lint, marks, &conds);
+    if let Some((_, conds)) = open.filter(|_| closed_later(tree, chain)) {
+        for cond in &conds {
+            inspect(lint, cond);
+        }
     }
 }
 
@@ -545,18 +548,4 @@ fn closed_later(tree: &Tree<'_>, chain: &Chain) -> bool {
     tree.parent(next) == tree.parent(whole)
         && matches!(tree.node(next), Node::Stmt(_))
         && tree.text(tree.span(next)).starts_with(']')
-}
-
-fn report_split(lint: &mut Lint<'_, '_>, marks: &[(Token, usize)], conds: &[Cond<'_>]) {
-    for (op, start) in marks {
-        let (code, message) = if *op == Token::AndAnd {
-            (2107, "`&&` ends the command `[`. Use `[ a ] && [ b ]`.")
-        } else {
-            (2109, "`||` ends the command `[`. Use `[ a ] || [ b ]`.")
-        };
-        lint.span(code, Severity::Error, (*start, start + 2), message);
-    }
-    for cond in conds {
-        inspect(lint, cond);
-    }
 }

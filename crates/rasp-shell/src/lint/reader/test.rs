@@ -255,8 +255,19 @@ impl Reader {
         loop {
             self.negated(double)?;
             self.space_after_operand(double)?;
-            let joined = self.eat("&&") || self.eat("||") || self.joins();
-            if !joined {
+            let start = self.at;
+            let split = if self.eat("&&") {
+                Some(2107)
+            } else if self.eat("||") {
+                Some(2109)
+            } else {
+                None
+            };
+            if let Some(code) = split.filter(|_| !double) {
+                self.note(code, start, self.at);
+                self.join_test(start, code == 2107);
+            }
+            if split.is_none() && !self.joins() {
                 self.sum_in_test();
                 return Ok(());
             }
@@ -434,7 +445,10 @@ impl Reader {
     fn bracket(&mut self, double: bool, escaped: bool) {
         match (double, escaped) {
             (true, true) => self.note_at(1029, self.at),
-            (false, false) => self.note_at(1028, self.at),
+            (false, false) => {
+                self.note_at(1028, self.at);
+                self.plain_parentheses(self.at);
+            }
             _ => {}
         }
         self.at += if escaped { 2 } else { 1 };
