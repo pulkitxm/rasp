@@ -529,27 +529,17 @@ fn write_import_path_list<'a>(paths: &[ImportPath], last_end: u32, f: &mut CssFo
         let all: Vec<comments::CssComment> =
             f.context().comments().iter_before(last_end).copied().collect();
         let n = paths.len();
-        // A `//` on a path's comma line stays there (`"a", // c`, `value::flush_line_comment_after_comma`):
-        // `trailing[i]` is that comma, `leads[i + 1]` starts past the run.
-        let mut trailing: Vec<Option<u32>> = vec![None; n];
         let mut leads: Vec<Vec<comments::CssComment>> = Vec::with_capacity(n);
         for (i, path) in paths.iter().enumerate() {
             let path_start = path.span.start;
             let prev = (i > 0).then(|| &paths[i - 1]);
-            let prev_end = prev.map(|prev| prev.span.end);
-            let mut lead: Vec<comments::CssComment> = all
+            let prev_end = prev.map(|prev| prev.comma_start.unwrap_or(prev.span.end));
+            let lead: Vec<comments::CssComment> = all
                 .iter()
                 .filter(|c| c.span.end <= path_start)
                 .filter(|c| prev_end.is_none_or(|prev_end| c.span.start >= prev_end))
                 .copied()
                 .collect();
-            if let Some(comma) = prev.and_then(|prev| prev.comma_start)
-                && let Some(run_end) =
-                    value::line_comment_run_end(comma + 1, lead.iter().copied(), source)
-            {
-                lead.retain(|c| c.span.end > run_end);
-                trailing[i - 1] = Some(comma);
-            }
             leads.push(lead);
         }
         // Prettier fill: separator stays flat only when
@@ -559,7 +549,10 @@ fn write_import_path_list<'a>(paths: &[ImportPath], last_end: u32, f: &mut CssFo
         let chunk_w: Vec<u32> = paths
             .iter()
             .enumerate()
-            .map(|(i, p)| p.span.end - p.span.start + u32::from(i + 1 < n))
+            .map(|(i, p)| {
+                let end = p.comma_start.unwrap_or(p.span.end);
+                end - p.span.start + u32::from(i + 1 < n)
+            })
             .collect();
         let mut breaks_before = vec![false; n];
         let mut x = 8; // after `@import `
@@ -567,7 +560,7 @@ fn write_import_path_list<'a>(paths: &[ImportPath], last_end: u32, f: &mut CssFo
             if i + 1 == n {
                 break;
             }
-            let hard = leads[i].iter().any(|c| c.inline) || trailing[i].is_some();
+            let hard = leads[i].iter().any(|c| c.inline);
             let next_hard = leads[i + 1].iter().any(|c| c.inline);
             let fits2 = !hard && !next_hard && x + chunk_w[i] + 1 + chunk_w[i + 1] <= width;
             if fits2 {
@@ -592,10 +585,7 @@ fn write_import_path_list<'a>(paths: &[ImportPath], last_end: u32, f: &mut CssFo
                 }
                 value::write_str_raw(source.text_for(&to_span(path.span)), f);
                 if i + 1 < n {
-                    write!(f, ",");
-                    if let Some(comma) = trailing[i] {
-                        value::flush_line_comment_after_comma(comma, f);
-                    }
+                    value::write_group_comma(path.comma_start, f);
                 }
             }
         });
