@@ -373,13 +373,22 @@ pub(crate) fn collect_files(
     paths: &[PathBuf],
     config: &Config,
 ) -> Result<Vec<PathBuf>> {
-    let excludes = config::globset(&config.files.exclude)?;
     let starts: Vec<PathBuf> = if paths.is_empty() {
         vec![root.to_path_buf()]
     } else {
         paths.to_vec()
     };
-    let mut files: Vec<PathBuf> = walk_with(&starts, &[], true, true, config.files.vendored)
+    let entries = walk_with(&starts, &[], true, true, config.files.vendored);
+    kept_files(root, entries, config)
+}
+
+pub(crate) fn kept_files(
+    root: &Path,
+    entries: Vec<WalkEntry>,
+    config: &Config,
+) -> Result<Vec<PathBuf>> {
+    let excludes = config::globset(&config.files.exclude)?;
+    let mut files: Vec<PathBuf> = entries
         .into_iter()
         .filter(|entry| !entry.is_dir)
         .map(|entry| entry.path)
@@ -414,7 +423,8 @@ fn is_pruned_dir(start: &Path, dir: &Path, vendored: bool) -> bool {
     dir.file_name().is_some_and(|name| {
         let name = name.to_string_lossy();
         (DEFAULT_EXCLUDES.contains(&name.as_ref())
-            && !(OUTPUT_DIRS.contains(&name.as_ref()) && in_source_tree(start, dir)))
+            && !(OUTPUT_DIRS.contains(&name.as_ref()) && in_source_tree(start, dir))
+            && !(matches!(name.as_ref(), "out" | "target") && holds_tracked_sources(dir)))
             || (!vendored && VENDORED.contains(&name.as_ref()))
     }) || dir.join("pyvenv.cfg").is_file()
 }
@@ -434,14 +444,80 @@ fn in_source_tree(start: &Path, dir: &Path) -> bool {
         .is_some_and(|inside| inside.components().any(|part| part.as_os_str() == "src"))
 }
 
+fn holds_tracked_sources(dir: &Path) -> bool {
+    let Ok(dir) = std::path::absolute(dir) else {
+        return false;
+    };
+    if dir.with_file_name("package.json").is_file() {
+        return false;
+    }
+    dir.ancestors()
+        .skip(1)
+        .find(|ancestor| ancestor.join(".git").exists())
+        .and_then(|top| Some((std::fs::read(index_file(top)?).ok()?, relative(top, &dir))))
+        .is_some_and(|(index, rel)| tracks_folder(&index, &rel))
+}
+
+fn index_file(top: &Path) -> Option<PathBuf> {
+    let git = top.join(".git");
+    if git.is_dir() {
+        return Some(git.join("index"));
+    }
+    let link = std::fs::read_to_string(git).ok()?;
+    let target = link.strip_prefix("gitdir:")?.trim();
+    Some(top.join(target).join("index"))
+}
+
+fn tracks_folder(index: &[u8], rel: &str) -> bool {
+    memchr::memmem::find_iter(index, format!("{rel}/").as_bytes()).any(|at| {
+        let length = at
+            .checked_sub(2)
+            .and_then(|flags| index.get(flags..at)?.try_into().ok())
+            .map(|flags| usize::from(u16::from_be_bytes(flags) & 0x0fff));
+        let name = index
+            .get(at..)
+            .and_then(|rest| memchr::memchr(0, rest))
+            .map(|end| end.min(0x0fff));
+        length.is_some() && length == name
+    })
+}
+
 pub(crate) fn walk(starts: &[PathBuf], include_hidden: bool) -> Vec<WalkEntry> {
     walk_with(starts, &[], include_hidden, true, false)
+}
+
+#[derive(Debug, Clone, Copy)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "typos has one independent key for each rule"
+)]
+pub(crate) struct IgnoreRules {
+    pub(crate) hidden: bool,
+    pub(crate) dot_ignore: bool,
+    pub(crate) git: bool,
+    pub(crate) parents: bool,
 }
 
 pub(crate) fn walk_with(
     starts: &[PathBuf],
     within: &[PathBuf],
     include_hidden: bool,
+    raspignore: bool,
+    vendored: bool,
+) -> Vec<WalkEntry> {
+    let rules = IgnoreRules {
+        hidden: !include_hidden,
+        dot_ignore: true,
+        git: true,
+        parents: true,
+    };
+    walk_by(starts, within, rules, raspignore, vendored)
+}
+
+pub(crate) fn walk_by(
+    starts: &[PathBuf],
+    within: &[PathBuf],
+    rules: IgnoreRules,
     raspignore: bool,
     vendored: bool,
 ) -> Vec<WalkEntry> {
@@ -461,7 +537,11 @@ pub(crate) fn walk_with(
             _ = builder.add_custom_ignore_filename(".raspignore");
         }
         let walker = builder
-            .hidden(!include_hidden)
+            .hidden(rules.hidden)
+            .ignore(rules.dot_ignore)
+            .git_ignore(rules.git)
+            .git_exclude(rules.git)
+            .parents(rules.parents)
             .git_global(false)
             .require_git(false)
             .filter_entry({
@@ -558,6 +638,15 @@ pub(crate) fn read_text(path: impl AsRef<Path>) -> std::io::Result<String> {
         text.replace_range(..'\u{feff}'.len_utf8(), "");
     }
     Ok(text)
+}
+
+pub(crate) fn overwrite(path: &Path, read: &str, updated: &str) -> std::io::Result<()> {
+    if std::fs::read(path)? != read.as_bytes() {
+        return Err(std::io::Error::other(
+            "the file changed while rasp was running, so it was left alone; run rasp again",
+        ));
+    }
+    crate::write::replace(path, updated)
 }
 
 pub(crate) fn read_source(path: &Path, rel: &str) -> Option<String> {
@@ -716,12 +805,11 @@ fn check_file(
         let edits: Vec<Fix> = found.iter().filter_map(|(_, _, f)| f.fix.clone()).collect();
         if !edits.is_empty()
             && let Some(updated) = apply_fixes(&current, edits)
+            && overwrite(path, &current, &updated).is_ok()
         {
             fixes = found.iter().filter(|(_, _, f)| f.fix.is_some()).count();
-            if crate::write::replace(path, &updated).is_ok() {
-                current = updated;
-                found = analyze(rel, &current, lang, plan);
-            }
+            current = updated;
+            found = analyze(rel, &current, lang, plan);
         }
     }
     diagnostics.extend(to_diagnostics(rel, &current, found));
