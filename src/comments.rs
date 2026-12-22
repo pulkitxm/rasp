@@ -43,13 +43,17 @@ pub(crate) struct Lexed {
     pub(crate) strings: Vec<(usize, usize)>,
 }
 
+pub(crate) fn is_within(spans: &[(usize, usize)], at: usize) -> bool {
+    let after = spans.partition_point(|&(start, _)| start <= at);
+    after
+        .checked_sub(1)
+        .and_then(|index| spans.get(index))
+        .is_some_and(|&(_, end)| at < end)
+}
+
 impl Lexed {
     pub(crate) fn in_string(&self, at: usize) -> bool {
-        let after = self.strings.partition_point(|&(start, _)| start <= at);
-        after
-            .checked_sub(1)
-            .and_then(|index| self.strings.get(index))
-            .is_some_and(|&(_, end)| at < end)
+        is_within(&self.strings, at)
     }
 
     pub(crate) fn comment_at(&self, at: usize) -> Option<&Comment> {
@@ -208,7 +212,7 @@ fn markup(text: &str) -> Vec<Comment> {
     found
 }
 
-fn script_blocks(text: &str) -> Vec<(usize, usize)> {
+pub(crate) fn script_blocks(text: &str) -> Vec<(usize, usize)> {
     let mut blocks = Vec::new();
     let mut from = 0;
     while let Some(open) = text.get(from..).and_then(|rest| rest.find("<script")) {

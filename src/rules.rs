@@ -336,6 +336,14 @@ static KEPT_IN_PROSE: LazyLock<Option<Regex>> = LazyLock::new(|| {
     .ok()
 });
 
+fn kept_in_prose(text: &str) -> Vec<(usize, usize)> {
+    KEPT_IN_PROSE
+        .iter()
+        .flat_map(|re| re.find_iter(text))
+        .map(|found| (found.start(), found.end()))
+        .collect()
+}
+
 fn between_words(text: &str, from: usize, start: usize, end: usize) -> bool {
     const QUOTES: [char; 5] = ['"', '\'', '`', '(', ')'];
     let before = text.get(from..start).unwrap_or("");
@@ -353,23 +361,19 @@ pub(crate) fn no_em_dash(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         return;
     }
     let places = Places::new(ctx);
-    let mut kept = KEPT_IN_PROSE
-        .iter()
-        .filter(|_| places.is_prose())
-        .flat_map(|re| re.find_iter(ctx.text))
-        .peekable();
+    let kept = if places.is_prose() {
+        kept_in_prose(ctx.text)
+    } else {
+        Vec::new()
+    };
     for at in found {
         let end = at + EM_DASH.len();
-        while kept.next_if(|span| span.end() <= at).is_some() {}
         let fixable = match places.at(at) {
             Place::Comment => {
                 let from = places.comment(at).map_or(0, |comment| comment.start);
                 between_words(ctx.text, from, at, end)
             }
-            Place::Prose => {
-                kept.peek().is_none_or(|span| at < span.start())
-                    && between_words(ctx.text, 0, at, end)
-            }
+            Place::Prose => !comments::is_within(&kept, at) && between_words(ctx.text, 0, at, end),
             Place::Code | Place::Value => false,
         };
         let finding = Finding::new(
@@ -633,26 +637,56 @@ pub(crate) fn invisible_unicode(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         return;
     }
     let places = LazyCell::new(|| Places::new(ctx));
+    let kept = LazyCell::new(|| kept_in_prose(ctx.text));
     let mut chars = ctx.text.char_indices().peekable();
     let mut last = None;
+    let mut last_visible = None;
     while let Some((at, c)) = chars.next() {
         let before = last.replace(c);
         if !is_invisible(c) || (at == 0 && c == '\u{FEFF}') {
+            last_visible = Some(c);
             continue;
         }
         if shapes_text(c, before, chars.peek().map(|&(_, after)| after)) {
             continue;
         }
+        let end = at + c.len_utf8();
         let finding = Finding::new(
             at,
-            at + c.len_utf8(),
+            end,
             format!("invisible character U+{:04X}", u32::from(c)),
         );
-        out.push(if places.at(at) == Place::Value {
-            finding
-        } else {
+        let next_visible = || {
+            let after = ctx.text.get(end..).unwrap_or("");
+            after.chars().find(|&next| !is_invisible(next))
+        };
+        let fixable = match places.at(at) {
+            Place::Comment => !holds_apart(last_visible, next_visible()),
+            Place::Prose => {
+                !holds_apart(last_visible, next_visible()) && !comments::is_within(&kept, at)
+            }
+            Place::Code => !may_be_in_a_name(ctx.lang, c),
+            Place::Value => false,
+        };
+        out.push(if fixable {
             finding.with_fix("")
+        } else {
+            finding
         });
+    }
+}
+
+fn holds_apart(before: Option<char>, after: Option<char>) -> bool {
+    [before, after]
+        .into_iter()
+        .flatten()
+        .any(|c| c.is_ascii_punctuation())
+}
+
+const fn may_be_in_a_name(lang: Lang, c: char) -> bool {
+    match lang {
+        Lang::Swift | Lang::C | Lang::Cpp => true,
+        _ => lang.is_js_family() && matches!(c, '\u{200C}' | '\u{200D}'),
     }
 }
 

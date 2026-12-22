@@ -33,6 +33,8 @@ mod footer;
 mod github;
 mod hooks;
 mod i18n;
+#[cfg(feature = "js")]
+mod js_tokens;
 mod jvm_package;
 mod kept_spaces;
 mod lang;

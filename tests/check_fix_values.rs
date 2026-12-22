@@ -59,6 +59,43 @@ fn values_a_program_reads_are_reported_and_kept() {
             "<option value=\"a \u{2014} b\">a</option>\n",
             "no-em-dash",
         ),
+        (
+            "l.ts",
+            "/** ends with `*\u{200B}/` here */\n",
+            "invisible-unicode",
+        ),
+        ("m.c", "// a \\\u{200B}\nint x;\n", "invisible-unicode"),
+        ("n.js", "const a\u{200D}b = 1;\n", "invisible-unicode"),
+        ("o.swift", "let a\u{200B}b = 1\n", "invisible-unicode"),
+        ("p.sh", "rm a\u{200B}b\n", "invisible-unicode"),
+        ("q.css", ".a\u{200B}b { top: 0 }\n", "invisible-unicode"),
+        (
+            "r.md",
+            "Ping @\u{200B}ada and `a\u{200B}b`.\n",
+            "invisible-unicode",
+        ),
+        (
+            "s.tsx",
+            "const a = <p>\u{201C}Hi\u{201D} it\u{2019}s</p>;\n",
+            "no-smart-quotes",
+        ),
+        (
+            "t.tsx",
+            "const a = <p>see // one \u{2014} two</p>;\n",
+            "no-em-dash",
+        ),
+        (
+            "u.js",
+            "// @flow\nconst a = (b: any) => <p>it\u{2019}s {(b: string)}</p>;\n",
+            "no-smart-quotes",
+        ),
+        (
+            "v.vue",
+            "<template><p>it\u{2019}s</p></template>\n",
+            "no-smart-quotes",
+        ),
+        ("w.sh", "echo \u{201C}a b\u{201D}\n", "no-smart-quotes"),
+        ("x.html", "<p>it\u{2019}s</p>\n", "no-smart-quotes"),
         ("k.sh", "echo a \u{2014} b\n", "no-em-dash"),
     ] {
         let (after, out) = fixed(name, text);
@@ -124,6 +161,17 @@ fn prose_comments_and_stray_characters_in_code_are_fixed() {
             "# fast, small\na: 1\n",
         ),
         ("a.ts", "const z\u{200B} = 1;\n", "const z = 1;\n"),
+        ("a.ts", "// one\u{200B}two\n", "// onetwo\n"),
+        (
+            "a.vue",
+            "<script>\nconst z\u{200B} = \u{201C}a\u{201D};\n</script>\n",
+            "<script>\nconst z = \"a\";\n</script>\n",
+        ),
+        (
+            "a.tsx",
+            "const a = <p>\n  one  \n  {/* two \u{2014} three */}\n</p>;\n",
+            "const a = <p>\n  one\n  {/* two, three */}\n</p>;\n",
+        ),
         (
             "a.ts",
             "const s = \u{201C}hello\u{201D};\n",

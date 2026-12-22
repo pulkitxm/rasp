@@ -3,7 +3,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use crate::comments::{self, Comment, Lexed};
+use crate::comments::{self, Comment, Lexed, is_within};
 use crate::lang::Lang;
 use crate::rules::FileCtx;
 
@@ -19,7 +19,9 @@ pub(crate) enum Place {
 pub(crate) struct Places<'a> {
     text: &'a str,
     lexed: Lexed,
+    markup_text: Vec<(usize, usize)>,
     yaml_blocks: Vec<YamlBlock<'a>>,
+    scripts: Vec<(usize, usize)>,
     outside: Place,
     folds_lines: bool,
 }
@@ -34,28 +36,76 @@ struct YamlBlock<'a> {
 
 const PROSE: &[&str] = &["txt", "rst", "adoc"];
 
+fn is_strict(lang: Lang) -> bool {
+    lang.is_js_family()
+        || matches!(
+            lang,
+            Lang::Rust
+                | Lang::Python
+                | Lang::Go
+                | Lang::Java
+                | Lang::Kotlin
+                | Lang::Swift
+                | Lang::C
+                | Lang::Cpp
+                | Lang::CSharp
+        )
+}
+
+#[cfg(feature = "js")]
+fn parsed(ctx: &FileCtx<'_>) -> Option<(Lexed, Vec<(usize, usize)>)> {
+    matches!(ctx.lang, Lang::JavaScript | Lang::TypeScript)
+        .then(|| crate::js_tokens::lex(ctx.text, ctx.path))
+        .flatten()
+        .map(|script| (script.lexed, script.markup_text))
+}
+
+#[cfg(not(feature = "js"))]
+const fn parsed(_ctx: &FileCtx<'_>) -> Option<(Lexed, Vec<(usize, usize)>)> {
+    None
+}
+
 impl<'a> Places<'a> {
     pub(crate) fn new(ctx: &FileCtx<'a>) -> Self {
         let (text, lang) = (ctx.text, ctx.lang);
+        let has_scripts = matches!(lang, Lang::Html | Lang::Vue | Lang::Svelte | Lang::Astro);
+        let parsed = parsed(ctx);
+        let may_hold_markup = || {
+            parsed.is_none() && lang.is_js_family() && (text.contains("</") || text.contains("/>"))
+        };
         let outside = match lang {
             Lang::Markdown => Place::Prose,
             Lang::Text if has_extension(ctx.path, PROSE) => Place::Prose,
-            lang if lang.is_code() => Place::Code,
+            lang if is_strict(lang) && !has_scripts && !may_hold_markup() => Place::Code,
             _ => Place::Value,
         };
-        let mut lexed = comments::lex(text, lang);
+        let (mut lexed, markup_text) =
+            parsed.unwrap_or_else(|| (comments::lex(text, lang), Vec::new()));
         if lang == Lang::Html {
             lexed.strings = comments::lex(text, Lang::Vue).strings;
         }
-        if matches!(lang, Lang::Html | Lang::Vue | Lang::Svelte | Lang::Astro) {
+        if has_scripts {
             lexed.strings.extend(elements(text));
         }
         crate::quoting::join(&mut lexed.strings);
         Self {
             text,
             lexed,
+            markup_text,
             yaml_blocks: if lang == Lang::Yaml {
                 yaml_blocks(text)
+            } else {
+                Vec::new()
+            },
+            scripts: if has_scripts && lang != Lang::Html {
+                comments::script_blocks(text)
+                    .into_iter()
+                    .filter(|&(start, end)| {
+                        !text
+                            .get(start..end)
+                            .is_some_and(|script| script.contains("</"))
+                    })
+                    .collect()
             } else {
                 Vec::new()
             },
@@ -65,10 +115,19 @@ impl<'a> Places<'a> {
     }
 
     pub(crate) fn at(&self, at: usize) -> Place {
-        if self.yaml_block(at).is_some() || self.lexed.in_string(at) {
+        if self.yaml_block(at).is_some()
+            || self.lexed.in_string(at)
+            || is_within(&self.markup_text, at)
+        {
             Place::Value
         } else if self.comment(at).is_some() {
             Place::Comment
+        } else if self
+            .scripts
+            .iter()
+            .any(|&(start, end)| (start..end).contains(&at))
+        {
+            Place::Code
         } else {
             self.outside
         }
