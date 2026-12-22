@@ -15,6 +15,12 @@ const UNUSED: [&str; 6] = [
     "SingularField",
 ];
 
+const SERIAL: [&str; 3] = [
+    "BeanMembersShouldSerialize",
+    "NonSerializableClass",
+    "MissingSerialVersionUID",
+];
+
 type Place = (u32, u32);
 
 struct Region {
@@ -72,6 +78,7 @@ fn covers(warning: &str, rule: &str) -> bool {
     match warning {
         "PMD" | "all" => true,
         "unused" => UNUSED.contains(&rule),
+        "serial" => SERIAL.contains(&rule),
         _ => warning.strip_prefix("PMD.") == Some(rule),
     }
 }

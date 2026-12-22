@@ -9,46 +9,92 @@ use crate::lint::pmd::types::NameKind;
 use crate::lint::pmd::{File, Violation};
 
 use super::assignments::is_same_reference;
+use super::settings::list;
+use crate::lint::checkstyle::project::Options;
+use crate::lint::pmd::project::Check;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::LazyLock;
 
 const CLOSE: Kind = ("CloseResource", 3);
 
-const RESOURCES: [&str; 4] = [
-    "java.lang.AutoCloseable",
-    "java.sql.Connection",
-    "java.sql.Statement",
-    "java.sql.ResultSet",
-];
-const SIMPLE: [&str; 4] = ["AutoCloseable", "Connection", "Statement", "ResultSet"];
-const ALLOWED: [&str; 8] = [
-    "java.io.ByteArrayOutputStream",
-    "java.io.ByteArrayInputStream",
-    "java.io.StringWriter",
-    "java.io.CharArrayWriter",
-    "java.util.stream.Stream",
-    "java.util.stream.IntStream",
-    "java.util.stream.LongStream",
-    "java.util.stream.DoubleStream",
-];
-const MANAGED: [&str; 13] = [
-    "javax.servlet.ServletRequest#getReader()",
-    "javax.servlet.ServletResponse#getWriter()",
-    "javax.servlet.ServletResponse#getOutputStream()",
-    "javax.servlet.http.HttpServletRequest#getReader()",
-    "javax.servlet.http.HttpServletResponse#getWriter()",
-    "javax.servlet.http.HttpServletResponse#getOutputStream()",
-    "jakarta.servlet.ServletRequest#getReader()",
-    "jakarta.servlet.ServletResponse#getWriter()",
-    "jakarta.servlet.ServletResponse#getOutputStream()",
-    "jakarta.servlet.http.HttpServletRequest#getReader()",
-    "jakarta.servlet.http.HttpServletResponse#getWriter()",
-    "jakarta.servlet.http.HttpServletResponse#getOutputStream()",
-    "org.mockito.Mockito#mock(_*)",
-];
+const TYPES: &str =
+    "java.lang.AutoCloseable,java.sql.Connection,java.sql.Statement,java.sql.ResultSet";
+const ALLOWED: &str = "java.io.ByteArrayOutputStream,java.io.ByteArrayInputStream,java.io.StringWriter,java.io.CharArrayWriter,java.util.stream.Stream,java.util.stream.IntStream,java.util.stream.LongStream,java.util.stream.DoubleStream";
+const MANAGED: &str = "javax.servlet.ServletRequest#getReader(),javax.servlet.ServletResponse#getWriter(),javax.servlet.ServletResponse#getOutputStream(),javax.servlet.http.HttpServletRequest#getReader(),javax.servlet.http.HttpServletResponse#getWriter(),javax.servlet.http.HttpServletResponse#getOutputStream(),jakarta.servlet.ServletRequest#getReader(),jakarta.servlet.ServletResponse#getWriter(),jakarta.servlet.ServletResponse#getOutputStream(),jakarta.servlet.http.HttpServletRequest#getReader(),jakarta.servlet.http.HttpServletResponse#getWriter(),jakarta.servlet.http.HttpServletResponse#getOutputStream(),org.mockito.Mockito#mock(_*)";
+
+type Scope<'w> = (&'w BTreeSet<Id>, &'w Wanted);
+
+#[derive(Debug)]
+struct Wanted {
+    types: Vec<String>,
+    allowed: Vec<String>,
+    managed: Vec<String>,
+    closers: Vec<String>,
+    only_finally: bool,
+}
+
+static DEFAULT: LazyLock<Wanted> = LazyLock::new(|| Wanted::read(&mut Options::new(&[])));
+
+impl Wanted {
+    fn read(options: &mut Options<'_>) -> Self {
+        let mut closers = list(options, "closeTargets", "");
+        if options.flag("closeAsDefaultTarget", true) {
+            closers.push("close".to_owned());
+        }
+        let managed = list(options, "allowedResourceMethodPatterns", MANAGED);
+        if !managed.iter().all(|pattern| is_signature(pattern)) {
+            options.refuse("allowedResourceMethodPatterns");
+        }
+        Self {
+            types: list(options, "types", TYPES),
+            allowed: list(options, "allowedResourceTypes", ALLOWED),
+            managed,
+            closers,
+            only_finally: options.flag("closeNotInFinally", false),
+        }
+    }
+
+    fn has_simple(&self, name: &str) -> bool {
+        self.types
+            .iter()
+            .any(|ty| ty.rsplit('.').next() == Some(name))
+    }
+
+    fn has_closer(&self, name: &str) -> bool {
+        self.closers.iter().any(|closer| closer == name)
+    }
+}
+
+fn is_signature(pattern: &str) -> bool {
+    let is_word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.' | '$' | '[' | ']');
+    let (Some((owner, rest)), false) = (pattern.split_once('#'), pattern.contains("**")) else {
+        return false;
+    };
+    let Some((name, params)) = rest.split_once('(') else {
+        return false;
+    };
+    let is_name = |name: &str| !name.is_empty() && name.chars().all(is_word);
+    let params = params.strip_suffix(')');
+    is_name(owner)
+        && is_name(name)
+        && params.is_some_and(|params| {
+            matches!(params, "" | "_*") || params.split(',').all(|param| is_name(param))
+        })
+}
 
 pub fn unclosed(file: &File<'_>, found: &mut Vec<Violation>) {
+    unclosed_as(file, &DEFAULT, found);
+}
+
+pub fn chosen_unclosed(options: &mut Options<'_>) -> Check {
+    let wanted = Wanted::read(options);
+    Box::new(move |file, found| unclosed_as(file, &wanted, found))
+}
+
+fn unclosed_as(file: &File<'_>, wanted: &Wanted, found: &mut Vec<Violation>) {
     let mut closing = None;
+    let mut reported: BTreeMap<Id, BTreeSet<&str>> = BTreeMap::new();
     for (id, method) in tree::methods(file) {
         let Some(body) = method.body.filter(|_| !method.compact) else {
             continue;
@@ -64,10 +110,58 @@ pub fn unclosed(file: &File<'_>, found: &mut Vec<Violation>) {
                         | Role::EnumConstant
                         | Role::RecordComponent
                 );
-            if is_declared && is_resource(file, variable) {
-                let closing = closing.get_or_insert_with(|| closing_chains(file));
-                check(file, (id, method), variable, closing, found);
+            if is_declared && is_resource(file, variable, wanted) {
+                let closing = closing.get_or_insert_with(|| closing_chains(file, wanted));
+                let known = found.len();
+                check(file, (id, method), variable, (closing, wanted), found);
+                if found.len() > known {
+                    let name = tree::variable(file, variable).map(|variable| variable.name);
+                    reported.entry(id).or_default().extend(name);
+                }
             }
+        }
+    }
+    if wanted.only_finally {
+        outside_finally(file, wanted, &reported, found);
+    }
+}
+
+fn outside_finally(
+    file: &File<'_>,
+    wanted: &Wanted,
+    reported: &BTreeMap<Id, BTreeSet<&str>>,
+    found: &mut Vec<Violation>,
+) {
+    let mut events: Vec<Id> = tree::methods(file)
+        .filter(|(_, method)| !method.compact)
+        .map(|(id, _)| id)
+        .collect();
+    let closes = file.nodes().map(|(id, _)| id);
+    events.extend(closes.filter(|id| is_close_target(file, *id, wanted)));
+    events.sort_by_key(|id| (file.ast[*id].start, Reverse(file.ast[*id].end)));
+    let blocks = tree::nearest(file, |id, _| {
+        file.parent(id).is_some_and(
+            |above| matches!(file.data(above), Data::Try { finally, .. } if *finally == Some(id)),
+        )
+    });
+    let mut known = None;
+    for id in events {
+        if tree::method(file, id).is_some() {
+            known = reported.get(&id);
+            continue;
+        }
+        let Some((Some(target), ..)) = tree::called(file, id) else {
+            continue;
+        };
+        let target = tree::strip(file, target);
+        if let Some(name) = variable_access(file, target)
+            && tree::lookup(&blocks, id).is_none()
+            && !known.is_some_and(|known| known.contains(name))
+        {
+            let message = format!(
+                "'{name}' is not closed within a finally block, thus might not be closed at all in case of exceptions"
+            );
+            report(file, found, CLOSE, tree::location(file, target), message);
         }
     }
 }
@@ -76,12 +170,12 @@ fn check(
     file: &File<'_>,
     (id, method): (Id, &Method<'_>),
     variable: Id,
-    closing: &BTreeSet<Id>,
+    scope @ (_, wanted): Scope<'_>,
     found: &mut Vec<Violation>,
 ) {
     let name = tree::variable(file, variable).map_or("", |variable| variable.name);
     let runtime = runtime_type(file, variable);
-    let kind = allocation(file, variable).or(runtime);
+    let kind = allocation(file, variable, wanted).or(runtime);
     let span = tree::declared_span(file, variable);
     if wraps_closed_resource(file, variable) {
         let message = format!(
@@ -90,14 +184,14 @@ fn check(
         report(file, found, CLOSE, span, message);
         return;
     }
-    if kind.is_some_and(|kind| is_allowed(file, kind)) {
+    if kind.is_some_and(|kind| is_allowed(file, kind, wanted)) {
         return;
     }
-    if !wraps_parameter(file, variable, method) && !is_closed(file, variable, closing) {
+    if !wraps_parameter(file, variable, method, wanted) && !is_closed(file, variable, scope) {
         let name = type_name(file, variable, runtime);
         let message = format!("Ensure that resources like this {name} object are closed after use");
         report(file, found, CLOSE, span, message);
-    } else if let Some(statement) = reassignment(file, variable, id, closing) {
+    } else if let Some(statement) = reassignment(file, variable, id, scope) {
         let message = format!("'{name}' is reassigned, but the original instance is not closed");
         report(file, found, CLOSE, tree::span(file, statement), message);
     }
@@ -149,31 +243,35 @@ fn runtime_type(file: &File<'_>, variable: Id) -> Option<Id> {
     }
 }
 
-fn is_closeable(file: &File<'_>, node: Id) -> bool {
+fn is_closeable(file: &File<'_>, node: Id, wanted: &Wanted) -> bool {
     let ty = file.types().type_of(node);
-    RESOURCES
+    wanted
+        .types
         .iter()
         .any(|name| file.types().is_subtype_of(ty, name))
 }
 
-fn has_resource_type(file: &File<'_>, node: Id) -> bool {
+fn has_resource_type(file: &File<'_>, node: Id, wanted: &Wanted) -> bool {
     let types = file.types();
     match types.symbol(types.type_of(node)) {
-        Some(symbol) if symbol.is_unresolved => SIMPLE.contains(&symbol.name.as_str()),
-        Some(_) => is_closeable(file, node),
+        Some(symbol) if symbol.is_unresolved => wanted.has_simple(&symbol.name),
+        Some(_) => is_closeable(file, node, wanted),
         None => false,
     }
 }
 
-fn is_allowed(file: &File<'_>, node: Id) -> bool {
+fn is_allowed(file: &File<'_>, node: Id, wanted: &Wanted) -> bool {
     let ty = file.types().type_of(node);
-    ALLOWED.iter().any(|name| file.types().is_exactly(ty, name))
+    wanted
+        .allowed
+        .iter()
+        .any(|name| file.types().is_exactly(ty, name))
 }
 
-fn is_resource(file: &File<'_>, variable: Id) -> bool {
+fn is_resource(file: &File<'_>, variable: Id, wanted: &Wanted) -> bool {
     let types = file.types();
-    let is_wanted = has_resource_type(file, variable)
-        || runtime_type(file, variable).is_some_and(|node| is_closeable(file, node));
+    let is_wanted = has_resource_type(file, variable, wanted)
+        || runtime_type(file, variable).is_some_and(|node| is_closeable(file, node, wanted));
     if !is_wanted {
         return false;
     }
@@ -191,21 +289,18 @@ fn is_resource(file: &File<'_>, variable: Id) -> bool {
         };
         let first = constructor_call(file, init).and_then(|(_, args)| args.first().copied());
         types.matches(init, "java.nio.file.FileSystems#getDefault()")
-            || comes_from_container(file, init)
-            || first.is_some_and(|first| comes_from_container(file, tree::strip(file, first)))
+            || comes_from_container(file, init, wanted)
+            || first
+                .is_some_and(|first| comes_from_container(file, tree::strip(file, first), wanted))
     };
     !is_cleaned && !is_managed()
 }
 
-fn comes_from_container(file: &File<'_>, call: Id) -> bool {
-    let is_named = matches!(
-        tree::called(file, call),
-        Some((_, "getReader" | "getWriter" | "getOutputStream" | "mock", _))
-    );
-    is_named
-        && MANAGED
-            .iter()
-            .any(|signature| file.types().matches(call, signature))
+fn comes_from_container(file: &File<'_>, call: Id, wanted: &Wanted) -> bool {
+    wanted
+        .managed
+        .iter()
+        .any(|signature| file.types().matches(call, signature))
 }
 
 fn closes_itself(file: &File<'_>, statement: Id, variable: Id) -> bool {
@@ -221,17 +316,17 @@ fn closes_itself(file: &File<'_>, statement: Id, variable: Id) -> bool {
     })
 }
 
-fn allocation(file: &File<'_>, variable: Id) -> Option<Id> {
+fn allocation(file: &File<'_>, variable: Id, wanted: &Wanted) -> Option<Id> {
     let value = assigned_value(file, variable)?;
     let created = within(file, value)
         .into_iter()
         .rev()
-        .find(|id| constructor_call(file, *id).is_some() && has_resource_type(file, *id))?;
+        .find(|id| constructor_call(file, *id).is_some() && has_resource_type(file, *id, wanted))?;
     let (_, args) = constructor_call(file, created)?;
     let first = args
         .first()
         .map(|first| tree::strip(file, *first))
-        .filter(|first| !is_call(file, *first) && has_resource_type(file, *first));
+        .filter(|first| !is_call(file, *first) && has_resource_type(file, *first, wanted));
     Some(first.unwrap_or(created))
 }
 
@@ -252,7 +347,7 @@ fn wraps_closed_resource(file: &File<'_>, variable: Id) -> bool {
         .any(|above| closes_itself(file, above, wrapped))
 }
 
-fn wraps_parameter(file: &File<'_>, variable: Id, method: &Method<'_>) -> bool {
+fn wraps_parameter(file: &File<'_>, variable: Id, method: &Method<'_>, wanted: &Wanted) -> bool {
     if let Some(wrapped) = wrapped_variable(file, variable) {
         let mut above = tree::parent(file, wrapped);
         if let Some(cast) = above.filter(|above| matches!(file.data(*above), Data::TypeCast { .. }))
@@ -265,7 +360,7 @@ fn wraps_parameter(file: &File<'_>, variable: Id, method: &Method<'_>) -> bool {
                 Data::Variable(_) | Data::Assignment { .. } | Data::CompoundAssignment { .. }
             )
         });
-        return is_parameter(file, wrapped, method, is_assigned);
+        return is_parameter(file, wrapped, method, (is_assigned, wanted));
     }
     let Some(pattern) = file
         .parent(variable)
@@ -290,28 +385,34 @@ fn wraps_parameter(file: &File<'_>, variable: Id, method: &Method<'_>) -> bool {
     tested
         .map(|tested| tree::strip(file, tested))
         .filter(|tested| variable_access(file, *tested).is_some())
-        .is_some_and(|tested| is_parameter(file, tested, method, false))
+        .is_some_and(|tested| is_parameter(file, tested, method, (false, wanted)))
 }
 
-fn is_parameter(file: &File<'_>, access: Id, method: &Method<'_>, is_assigned: bool) -> bool {
+fn is_parameter(
+    file: &File<'_>,
+    access: Id,
+    method: &Method<'_>,
+    (is_assigned, wanted): (bool, &Wanted),
+) -> bool {
     file.types().declaration(access).is_some_and(|variable| {
-        method.params.contains(&variable) && (is_assigned || has_resource_type(file, variable))
+        method.params.contains(&variable)
+            && (is_assigned || has_resource_type(file, variable, wanted))
     })
 }
 
-fn is_closed(file: &File<'_>, variable: Id, closing: &BTreeSet<Id>) -> bool {
-    let scope = file
+fn is_closed(file: &File<'_>, variable: Id, scope: Scope<'_>) -> bool {
+    let block = file
         .ancestors(variable)
         .find(|above| match file.data(*above) {
             Data::Block { .. } => true,
             Data::Method(method) => method.constructor && !method.compact,
             _ => false,
         });
-    scope.is_some_and(|scope| {
-        around_usages(file, variable, scope)
+    block.is_some_and(|block| {
+        around_usages(file, variable, block)
             .into_iter()
-            .any(|(id, _)| closes_variable(file, id, variable, closing))
-            || is_returned(file, variable, scope)
+            .any(|(id, _)| closes_variable(file, id, variable, scope))
+            || is_returned(file, variable, block)
     })
 }
 
@@ -369,7 +470,7 @@ fn is_receiver(file: &File<'_>, id: Id) -> bool {
     })
 }
 
-fn closes_variable(file: &File<'_>, statement: Id, variable: Id, closing: &BTreeSet<Id>) -> bool {
+fn closes_variable(file: &File<'_>, statement: Id, variable: Id, scope: Scope<'_>) -> bool {
     let Data::Try {
         resources, finally, ..
     } = file.data(statement)
@@ -391,9 +492,9 @@ fn closes_variable(file: &File<'_>, statement: Id, variable: Id, closing: &BTree
     around_usages(file, variable, *block)
         .into_iter()
         .any(|(id, is_hidden)| {
-            !is_hidden && is_guarded_close(file, *block, id, variable)
-                || is_closing_call(file, id, variable, closing)
-                || is_closed_by_callee(file, id, variable)
+            !is_hidden && is_guarded_close(file, (*block, id), variable, scope.1)
+                || is_closing_call(file, id, variable, scope.0)
+                || is_closed_by_callee(file, id, variable, scope.1)
         })
 }
 
@@ -487,9 +588,13 @@ fn is_call_on(file: &File<'_>, id: Id, variable: Id) -> bool {
         if refers(file, tree::strip(file, target), variable))
 }
 
-fn is_guarded_close(file: &File<'_>, block: Id, call: Id, variable: Id) -> bool {
-    let is_close = matches!(tree::called(file, call), Some((Some(_), "close", _)));
-    if !is_close || !is_call_on(file, call, variable) {
+fn is_guarded_close(
+    file: &File<'_>,
+    (block, call): (Id, Id),
+    variable: Id,
+    wanted: &Wanted,
+) -> bool {
+    if !is_call_on(file, call, variable) || !is_close_target(file, call, wanted) {
         return false;
     }
     let guard = file
@@ -517,17 +622,26 @@ fn is_guarded_close(file: &File<'_>, block: Id, call: Id, variable: Id) -> bool 
             .matches(condition, "java.util.Objects#nonNull(_)")
 }
 
-fn is_close_target(file: &File<'_>, call: Id) -> bool {
-    let Some((target, "close", _)) = tree::called(file, call) else {
+fn is_close_target(file: &File<'_>, call: Id, wanted: &Wanted) -> bool {
+    let Some((target, name, _)) = tree::called(file, call) else {
         return false;
     };
-    target.is_none_or(|target| file.types().name_kind(tree::strip(file, target)) != NameKind::Type)
+    let owner = target
+        .map(|target| tree::strip(file, target))
+        .filter(|target| file.types().name_kind(*target) == NameKind::Type);
+    owner.map_or_else(
+        || wanted.has_closer(name),
+        |owner| {
+            let (start, end) = tree::span(file, owner);
+            wanted.has_closer(&format!("{}.{name}", file.text(start, end)))
+        },
+    )
 }
 
-fn closing_chains(file: &File<'_>) -> BTreeSet<Id> {
+fn closing_chains(file: &File<'_>, wanted: &Wanted) -> BTreeSet<Id> {
     let mut closing = BTreeSet::new();
     for (id, _) in file.nodes() {
-        if !is_close_target(file, id) {
+        if !is_close_target(file, id, wanted) {
             continue;
         }
         let mut call = id;
@@ -556,7 +670,7 @@ fn is_closing_call(file: &File<'_>, call: Id, variable: Id, closing: &BTreeSet<I
     })
 }
 
-fn is_closed_by_callee(file: &File<'_>, call: Id, variable: Id) -> bool {
+fn is_closed_by_callee(file: &File<'_>, call: Id, variable: Id, wanted: &Wanted) -> bool {
     let Some((target, _, args)) = tree::called(file, call) else {
         return false;
     };
@@ -591,7 +705,7 @@ fn is_closed_by_callee(file: &File<'_>, call: Id, variable: Id) -> bool {
                 && file
                     .ancestors(*usage)
                     .find(|above| matches!(file.data(*above), Data::MethodInvocation { .. }))
-                    .is_some_and(|call| is_close_target(file, call))
+                    .is_some_and(|call| is_close_target(file, call, wanted))
         })
     })
 }
@@ -626,7 +740,7 @@ fn type_name(file: &File<'_>, variable: Id, node: Option<Id>) -> String {
     }
 }
 
-fn reassignment(file: &File<'_>, variable: Id, method: Id, closing: &BTreeSet<Id>) -> Option<Id> {
+fn reassignment(file: &File<'_>, variable: Id, method: Id, (closing, _): Scope<'_>) -> Option<Id> {
     let mut is_closed = false;
     let mut is_initialized = !is_null_initialized(file, variable);
     let mut first = initializer(file, variable);
