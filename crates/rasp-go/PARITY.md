@@ -19,11 +19,26 @@ The files are every `.go` file of the modules listed below, plus the `src` and `
 
 gofmt does not always give a stable result: on 21 files a second run of gofmt changes its own output. rasp applies the same rules until nothing changes, so a second run of rasp never changes a file. For all 21 files the output is byte-identical to gofmt applied until it settles. Example, from `pkg/sql/check.go` of cockroach v19.2.12: a doc comment whose lines are all indented is printed as a code block on the first run, and the second run reads the block as a paragraph.
 
+### Damaged input
+
+The same corpus with random changes to spacing, line breaks, comments, line endings and parentheses, 53,000 files over five seeds, compared with gofmt applied until it settles: no different output, no crash, and no file accepted that gofmt rejects or the reverse. On about 5% of these files gofmt prints code that it can no longer parse, or never settles. rasp leaves those files as they were, with a message. Example:
+
+```go
+var x = [
+/* c */]T{}
+```
+
+gofmt prints a line break that ends the statement inside the brackets. The result is not valid Go.
+
+1.4 million runs on random token sequences: no crash and no output that a second run changes.
+
 ### Behavior that is chosen, not copied
 
 - A file that does not parse is left as it was, with the position and message of the first syntax error. gofmt lists up to ten errors and follows `//line` directives in positions; rasp reports the first error at its real line. The message differs from gofmt on 5 of the 154 rejected files for these reasons.
 - Source without a package clause is rejected, as gofmt does for a file. gofmt accepts such fragments only on standard input.
 - After each change the output is parsed again and compared with the input: the token stream, the shape of the syntax tree, the set of imports and the letters of all comments must match. If they do not, the file is left as it was with a message.
+
+- A file with more than 5,000 brackets open at the same time is left as it was, with a message. gofmt has a limit of 100,000 nested nodes.
 
 ### Speed
 
@@ -33,9 +48,13 @@ Same files (718 MB), 4 cores, warm file cache: `gofmt -l` 30.9 s in one process;
 
 435 KB added to a stripped release binary with fat LTO.
 
+### Use in rasp
+
+`rasp fmt` formats Go in its own process and no longer downloads gofmt. `tests/go_parity.rs` compares it with the installed gofmt on the Go tree, as written and with four kinds of changed spacing, with and without `-s`.
+
 ## Vet
 
-Not started.
+In progress, on the analyzers that need syntax only. `rasp lint` still runs `go vet` from the installed Go toolchain.
 
 ## Design
 
@@ -45,10 +64,8 @@ Not started.
 
 ## Next
 
-1. Compare on mangled input: changed spacing, line breaks, comments and line endings.
-2. Deep nesting and random damage: no panic, no stack overflow.
-3. Wire the formatter into rasp and remove the gofmt download.
-4. The vet analyzers that need syntax only.
+1. The vet analyzers `unreachable`, `buildtag` and `directive`, which read no types.
+2. The part of `structtag`, `assign`, `bools`, `tests` and `stdmethods` that can be decided without types.
 
 ## Compared sources
 

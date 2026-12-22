@@ -113,7 +113,7 @@ const VARIANTS: &[fn(&str) -> String] = &[
     str::to_owned,
     |text| {
         text.lines()
-            .map(|line| format!("{}\r\n", line.trim_start()))
+            .flat_map(|line| [line.trim_start(), "\r\n"])
             .collect()
     },
     |text| {
