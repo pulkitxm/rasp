@@ -1,7 +1,7 @@
 use super::sheet::Sheet;
 use crate::ast::{Class, ClassKind, Data, Id, Method, UnaryOp, Variable};
 use crate::lint::{File, Finding};
-use crate::token::TokenKind;
+use crate::token::{Token, TokenKind};
 
 const RULE: &str = "EmptyLineSeparator";
 
@@ -107,6 +107,46 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
     fn report(&self, at: u32, found: &mut Vec<Finding>) {
         let message = "Put exactly one empty line here";
         self.sheet.report(found, RULE, at, message);
+    }
+
+    fn owns_no_comments(&self, kind: TokenKind, next: Option<Id>) -> bool {
+        kind == TokenKind::Semicolon
+            || next.is_some_and(|next| match self.file.data(next) {
+                Data::Block { is_static, .. } => *is_static || !self.is_member(next),
+                Data::If { .. }
+                | Data::While { .. }
+                | Data::DoWhile { .. }
+                | Data::For { .. }
+                | Data::ForEach { .. }
+                | Data::Switch { .. }
+                | Data::Synchronized { .. }
+                | Data::Try { .. }
+                | Data::Return { .. }
+                | Data::Throw { .. }
+                | Data::Break { .. }
+                | Data::Continue { .. }
+                | Data::Assert { .. } => true,
+                Data::ExpressionStatement { expr } => matches!(
+                    self.file.data(*expr),
+                    Data::MethodInvocation { select, .. }
+                        if matches!(self.file.data(*select), Data::Identifier { .. })
+                            && self.sheet.is_constructor(*select)
+                ),
+                _ => false,
+            })
+    }
+
+    fn separate_next(&self, from: u32, next: Token, id: Option<Id>, found: &mut Vec<Finding>) {
+        let at = self.next_anchor(next.kind, next.start, id);
+        let second = self
+            .comments_before(next.start)
+            .nth(1)
+            .filter(|_| self.owns_no_comments(next.kind, id));
+        let first = self.file.line_index(from.saturating_sub(1)) + 1;
+        let last = self.file.line_index(second.unwrap_or(at));
+        if self.blank_lines(first, last) == 0 {
+            self.report(at, found);
+        }
     }
 
     fn separate(&self, from: u32, at: u32, found: &mut Vec<Finding>) {
@@ -276,8 +316,7 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
                     .binary_search_by_key(&next.start, |id| self.file.ast[*id].start)
                     .is_ok();
                 if !is_import {
-                    let at = self.next_anchor(next.kind, next.start, first_type);
-                    self.separate(end, at, found);
+                    self.separate_next(end, next, first_type, found);
                 }
             }
         }
@@ -408,7 +447,7 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
                 && next.kind != TokenKind::Semicolon
                 && after.is_some_and(|after| matches!(self.file.data(after), Data::Variable(_)));
             if !fields {
-                self.separate(end, self.next_anchor(next.kind, next.start, after), found);
+                self.separate_next(end, next, after, found);
             }
         }
     }
