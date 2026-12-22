@@ -77,6 +77,14 @@ fn text_in_a_yaml_block_is_a_value() {
         "a: |\n  x\n# one \u{2014} two\nb: 1 # c \u{2014} d\n",
     );
     assert_eq!(after, "a: |\n  x\n# one, two\nb: 1 # c, d\n");
+    let (after, _) = fixed(
+        "a.yml",
+        "- run: |\n    x\n  # one \u{2014} two\n  b: 1\n- |\n # c \u{2014} d\n",
+    );
+    assert_eq!(
+        after,
+        "- run: |\n    x\n  # one, two\n  b: 1\n- |\n # c \u{2014} d\n"
+    );
 }
 
 #[test]

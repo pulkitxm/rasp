@@ -337,6 +337,7 @@ enum Place {
 
 struct Places {
     lexed: comments::Lexed,
+    yaml_blocks: Vec<std::ops::Range<usize>>,
     outside: Place,
 }
 
@@ -359,12 +360,23 @@ impl Places {
         };
         Self {
             lexed: comments::lex(ctx.text, ctx.lang),
+            yaml_blocks: if ctx.lang == Lang::Yaml {
+                yaml_blocks(ctx.text)
+            } else {
+                Vec::new()
+            },
             outside,
         }
     }
 
     fn at(&self, at: usize) -> Place {
-        if self.lexed.in_string(at) {
+        let after = self.yaml_blocks.partition_point(|block| block.start <= at);
+        let in_block = self
+            .yaml_blocks
+            .get(..after)
+            .and_then(<[_]>::last)
+            .is_some_and(|block| block.contains(&at));
+        if in_block || self.lexed.in_string(at) {
             Place::Value
         } else if self.lexed.comment_at(at).is_some() {
             Place::Comment
@@ -372,6 +384,47 @@ impl Places {
             self.outside
         }
     }
+}
+
+fn opens_yaml_block(line: &str) -> bool {
+    let code = line.split(" #").next().unwrap_or(line);
+    let last = code.split_whitespace().next_back().unwrap_or("");
+    !code.trim_start().starts_with('#')
+        && last.starts_with(['|', '>'])
+        && last
+            .chars()
+            .skip(1)
+            .all(|c| c.is_ascii_digit() || matches!(c, '+' | '-'))
+}
+
+fn yaml_blocks(text: &str) -> Vec<std::ops::Range<usize>> {
+    let mut blocks = Vec::new();
+    let mut open: Option<(usize, usize)> = None;
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        let mut rest = line.trim_start_matches(' ');
+        let indent = line.len() - rest.len();
+        if let Some((start, parent)) = open
+            && !line.trim().is_empty()
+            && indent <= parent
+        {
+            blocks.push(start..offset);
+            open = None;
+        }
+        offset += line.len();
+        if open.is_none() && opens_yaml_block(line) {
+            let mut parent = indent;
+            while let Some(item) = rest.strip_prefix("- ").map(str::trim_start)
+                && !item.starts_with(['|', '>'])
+            {
+                parent += rest.len() - item.len();
+                rest = item;
+            }
+            open = Some((offset, parent));
+        }
+    }
+    blocks.extend(open.map(|(start, _)| start..text.len()));
+    blocks
 }
 
 static KEPT_IN_PROSE: LazyLock<Option<Regex>> = LazyLock::new(|| {
