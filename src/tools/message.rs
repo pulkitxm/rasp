@@ -44,10 +44,11 @@ fn summary(text: &str) -> String {
         message.push(' ');
         message.push_str(&place);
     }
-    match message.char_indices().nth(LONGEST) {
-        Some((end, _)) => format!("{}...", &message[..end]),
-        None => message,
+    if let Some((end, _)) = message.char_indices().nth(LONGEST) {
+        message.truncate(end);
+        message.push_str("...");
     }
+    message
 }
 
 fn starts_with(line: &str, prefix: &str) -> bool {
