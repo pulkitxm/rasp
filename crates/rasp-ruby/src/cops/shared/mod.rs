@@ -23,6 +23,7 @@ pub mod line_breakable;
 pub mod line_length;
 pub mod literal_brace_layout;
 pub mod magic_comment;
+pub mod min_branches_count;
 pub mod multiline_element;
 pub mod multiline_expression;
 pub mod nil_methods;
