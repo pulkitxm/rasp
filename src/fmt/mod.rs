@@ -347,7 +347,7 @@ pub(crate) fn format_text(
     if options.require_pragma == Some(true) && !ignores_require_pragma(kind) && !has_pragma(text) {
         return Ok(text.to_owned());
     }
-    if is_qt_translation(path, text) || is_machine_description(path, text) {
+    if is_qt_translation(path, text) {
         return Ok(text.to_owned());
     }
     if depth_syntax(kind, path)
@@ -365,7 +365,9 @@ pub(crate) fn format_text(
         Kind::Oxc(language) => {
             let name = path.to_string_lossy();
             let group = kind.group();
-            if matches!(group, Group::Html) && server_tags::has(text) {
+            if is_machine_description(path, text)
+                || matches!(group, Group::Html) && server_tags::has(text)
+            {
                 return Ok(text.to_owned());
             }
             if options.biome == Some(true) && biome::handles(group, &extension(&name)) {
@@ -395,14 +397,6 @@ pub(crate) fn format_text(
     }
 }
 
-fn is_machine_description(path: &Path, text: &str) -> bool {
-    path.extension().is_some_and(|ext| ext == "md")
-        && [";", "/*", "(define_"]
-            .iter()
-            .any(|start| text.trim_start().starts_with(start))
-        && text.lines().any(|line| line.starts_with("(define_"))
-}
-
 fn is_qt_translation(path: &Path, text: &str) -> bool {
     path.extension().is_some_and(|ext| ext == "ts")
         && [
@@ -414,6 +408,15 @@ fn is_qt_translation(path: &Path, text: &str) -> bool {
         ]
         .iter()
         .any(|start| text.starts_with(start))
+}
+
+#[cfg(feature = "js")]
+fn is_machine_description(path: &Path, text: &str) -> bool {
+    path.extension().is_some_and(|ext| ext == "md")
+        && [";", "/*", "(define_"]
+            .iter()
+            .any(|start| text.trim_start().starts_with(start))
+        && text.lines().any(|line| line.starts_with("(define_"))
 }
 
 #[cfg(feature = "js")]
