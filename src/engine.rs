@@ -725,12 +725,11 @@ fn check_file(
         let edits: Vec<Fix> = found.iter().filter_map(|(_, _, f)| f.fix.clone()).collect();
         if !edits.is_empty()
             && let Some(updated) = apply_fixes(&current, edits)
+            && overwrite(path, &current, &updated).is_ok()
         {
-            if overwrite(path, &current, &updated).is_ok() {
-                fixes = found.iter().filter(|(_, _, f)| f.fix.is_some()).count();
-                current = updated;
-                found = analyze(rel, &current, lang, plan);
-            }
+            fixes = found.iter().filter(|(_, _, f)| f.fix.is_some()).count();
+            current = updated;
+            found = analyze(rel, &current, lang, plan);
         }
     }
     diagnostics.extend(to_diagnostics(rel, &current, found));
