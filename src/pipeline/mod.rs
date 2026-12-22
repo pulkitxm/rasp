@@ -1,4 +1,4 @@
-mod cache;
+pub(crate) mod cache;
 pub(crate) mod config;
 mod exec;
 mod graph;
@@ -648,7 +648,8 @@ fn write_reports(
             std::fs::create_dir_all(parent)?;
         }
         let text = report::render(*kind, graph, outcomes, elapsed)?;
-        std::fs::write(&path, text).with_context(|| format!("cannot write {}", path.display()))?;
+        crate::write::replace(&path, text)
+            .with_context(|| format!("cannot write {}", path.display()))?;
     }
     Ok(())
 }
