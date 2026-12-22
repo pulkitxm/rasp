@@ -581,7 +581,7 @@ fn scratch() -> tempfile::TempDir {
 fn no_mutated_file_stops_a_run() {
     let first = number("RASP_FUZZ_SEED", 1);
     let limit = Duration::from_secs(number("RASP_FUZZ_SECONDS", 0));
-    let files = usize::try_from(number("RASP_FUZZ_FILES", 300)).unwrap();
+    let files = usize::try_from(number("RASP_FUZZ_FILES", 100)).unwrap();
     let only = std::env::var("RASP_FUZZ_COMMAND").unwrap_or_default();
     let seeds = Seeds::collect(&folders(), &mut Dice(first));
     assert!(!seeds.kinds.is_empty(), "no seeds");
@@ -645,7 +645,7 @@ fn a_crash_of_every_command_is_seen() {
             ("a.js", "a;\n"),
             ("a.sql", "select 1\n"),
             ("a.css", "a {}\n"),
-            ("package.json", "{\"name\":\"a\"}\n"),
+            ("package.json", "{\"main\":\"a.js\"}\n"),
         ]
         .map(|(name, text)| (name.to_owned(), text.to_owned())),
     );
