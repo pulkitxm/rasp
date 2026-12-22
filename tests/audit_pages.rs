@@ -593,14 +593,13 @@ fn a_live_site_is_found_through_its_sitemap_and_a_protected_one_with_a_header() 
 }
 
 fn saved_results(site: &Site) -> usize {
-    std::fs::read_dir(site.root().join(".rasp/cache/audit"))
-        .map(|entries| {
-            entries
-                .flatten()
-                .filter(|entry| entry.path().extension().is_some_and(|e| e == "json"))
-                .count()
-        })
-        .unwrap_or_default()
+    let entries = std::fs::read_dir(site.root().join(".rasp/cache/audit"));
+    entries
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.path().extension().is_some_and(|e| e == "json"))
+        .count()
 }
 
 #[test]
