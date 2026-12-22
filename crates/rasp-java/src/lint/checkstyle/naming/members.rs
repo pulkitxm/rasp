@@ -156,6 +156,7 @@ pub(super) fn multiple_variables(file: &File<'_>, found: &mut Vec<Finding>) {
             Data::Block { statements, .. } | Data::Case { statements, .. } => (statements, false),
             _ => continue,
         };
+        let mut reported = None;
         for pair in siblings.windows(2) {
             let [id, next] = *pair else {
                 continue;
@@ -167,6 +168,9 @@ pub(super) fn multiple_variables(file: &File<'_>, found: &mut Vec<Finding>) {
             };
             let (start, end) = (file.ast[id].start, file.ast[id].end);
             let next_start = file.ast[next].start;
+            if reported == Some(start) {
+                continue;
+            }
             let message = if modifiers == next_modifiers {
                 "Declare each variable in its own statement"
             } else {
@@ -177,6 +181,7 @@ pub(super) fn multiple_variables(file: &File<'_>, found: &mut Vec<Finding>) {
                 }
                 "Declare each variable on its own line"
             };
+            reported = Some(start);
             found.push(file.token_finding(
                 "MultipleVariableDeclarations",
                 start,

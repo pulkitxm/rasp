@@ -6,6 +6,11 @@ use crate::token::{Lexed, SyntaxError, Token, TokenKind};
 
 const TAB_WIDTH: usize = 8;
 
+fn is_blank(c: char) -> bool {
+    matches!(c, '\u{1c}'..='\u{1f}')
+        || (c.is_whitespace() && !matches!(c, '\u{85}' | '\u{a0}' | '\u{2007}' | '\u{202f}'))
+}
+
 #[derive(Debug)]
 pub struct File<'s> {
     pub name: &'s str,
@@ -16,6 +21,7 @@ pub struct File<'s> {
     order: Vec<Id>,
     parents: Vec<Option<Id>>,
     lines: Vec<usize>,
+    plain: Vec<bool>,
 }
 
 impl<'s> File<'s> {
@@ -30,13 +36,19 @@ impl<'s> File<'s> {
             true
         });
         let mut lines = vec![0];
+        let mut plain = Vec::new();
+        let mut is_plain = true;
         let bytes = source.as_bytes();
         for (at, byte) in bytes.iter().enumerate() {
             let ends = *byte == b'\n' || (*byte == b'\r' && bytes.get(at + 1) != Some(&b'\n'));
+            is_plain &= byte.is_ascii() && *byte != b'\t';
             if ends {
                 lines.push(at + 1);
+                plain.push(is_plain);
+                is_plain = true;
             }
         }
+        plain.push(is_plain);
         Ok(Self {
             name,
             source,
@@ -46,6 +58,7 @@ impl<'s> File<'s> {
             order,
             parents,
             lines,
+            plain,
         })
     }
 
@@ -94,8 +107,16 @@ impl<'s> File<'s> {
         self.source[self.lines[index]..end].trim_end_matches(['\n', '\r'])
     }
 
+    pub fn is_plain(&self, index: usize) -> bool {
+        self.plain[index]
+    }
+
     pub fn column(&self, at: u32) -> u32 {
-        let start = self.lines[self.line_index(at)];
+        let index = self.line_index(at);
+        let start = self.lines[index];
+        if self.plain[index] {
+            return u32::try_from(at as usize - start + 1).unwrap_or(u32::MAX);
+        }
         let mut column = 0;
         for c in self.source[start..at as usize].chars() {
             column = if c == '\t' {
@@ -108,9 +129,9 @@ impl<'s> File<'s> {
     }
 
     pub fn token_column(&self, at: u32) -> u32 {
-        let start = self.lines[self.line_index(at)];
-        let before = &self.source[start..at as usize];
-        if before.is_ascii() {
+        let index = self.line_index(at);
+        let before = &self.source[self.lines[index]..at as usize];
+        if self.plain[index] || before.is_ascii() {
             return self.column(at);
         }
         let mut left = before.chars().count();
@@ -146,7 +167,7 @@ impl<'s> File<'s> {
 
     pub fn blank_lines(&self, end: u32, start: u32) -> usize {
         (self.line_index(end.saturating_sub(1)) + 1..self.line_index(start))
-            .filter(|index| self.line_text(*index).trim().is_empty())
+            .filter(|index| self.line_text(*index).chars().all(is_blank))
             .count()
     }
 
