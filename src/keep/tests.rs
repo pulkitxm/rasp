@@ -118,6 +118,21 @@ fn content_says_what_a_file_is() {
             "-----BEGIN PGP SIGNED MESSAGE-----\nHash: SHA512\n",
             Keep::Signed,
         ),
+        (
+            "a.ps1",
+            "Write-Host 1 \r\n\r\n# SIG # Begin signature block\r\n# MIIa\r\n# SIG # End signature block\r\n",
+            Keep::Signed,
+        ),
+        (
+            "a.vbs",
+            "x = 1 \n'' SIG '' Begin signature block\n'' SIG '' MIIa\n",
+            Keep::Signed,
+        ),
+        (
+            "a.ps1xml",
+            "<a/> \n<!-- SIG # Begin signature block -->\n<!-- MIIa -->\n",
+            Keep::Signed,
+        ),
         ("list", &sums, Keep::Checksums),
         ("a.yml", &hashed, Keep::Hashed),
         (

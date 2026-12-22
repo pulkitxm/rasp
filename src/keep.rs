@@ -472,7 +472,16 @@ fn marked(rel: &str, text: &str) -> Option<Keep> {
     if start.starts_with("version https://git-lfs.github.com/spec/") {
         return Some(Keep::Pointer);
     }
-    if start.starts_with("-----BEGIN PGP SIGNED MESSAGE-----") {
+    let has_block = |line: &str| {
+        let line = line.trim();
+        let words = line.split_once(" Begin signature block");
+        words.is_some_and(|(mark, rest)| {
+            mark.len() <= 12 && mark.contains("SIG") && matches!(rest, "" | " -->" | " */")
+        })
+    };
+    if start.starts_with("-----BEGIN PGP SIGNED MESSAGE-----")
+        || holds(text, "Begin signature block") && text.lines().any(has_block)
+    {
         return Some(Keep::Signed);
     }
     let lang = Lang::detect(rel);

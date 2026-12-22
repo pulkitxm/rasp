@@ -31,7 +31,7 @@ const guide: CommandGuide = {
         {
           list: [
             "Encrypted files: SOPS, Ansible Vault, age, PGP and git-crypt.",
-            "Signed files, also when the signature is in a file beside them, such as `install.sh.asc`.",
+            "Signed files, also when the signature is in a file beside them, such as `install.sh.asc`, and signed PowerShell scripts.",
             "Checksum files such as `SHA256SUMS`, and every file such a list names. `PKGBUILD`, `.cargo-checksum.json`, `atlas.sum` and Python `RECORD` files count as lists.",
             "Files that hold a hash of their own content in a comment.",
             "Keys and certificates, `known_hosts`, `.netrc`, `.env` and other credentials files.",

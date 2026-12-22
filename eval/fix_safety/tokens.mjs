@@ -5,6 +5,16 @@ import { createInterface } from "node:readline";
 
 const ts = createRequire(process.env.FIX_SAFETY_TYPESCRIPT)("typescript");
 
+function jsxText(text) {
+  const lines = text.split(/\r?\n/);
+  const last = lines.length - 1;
+  return lines
+    .map((line, at) => (at === 0 ? line : line.trimStart()))
+    .map((line, at) => (at === last ? line : line.trimEnd()))
+    .filter((line) => line !== "")
+    .join(" ");
+}
+
 function digest(path) {
   const text = readFileSync(path, "utf8");
   const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
@@ -20,7 +30,7 @@ function digest(path) {
       hash.update(")");
     } else {
       hash.update(
-        `${node.kind}:${node.kind === ts.SyntaxKind.JsxText ? node.text.trim() : node.getText(file)};`,
+        `${node.kind}:${node.kind === ts.SyntaxKind.JsxText ? jsxText(node.text) : node.getText(file)};`,
       );
     }
   };
