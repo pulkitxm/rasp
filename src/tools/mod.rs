@@ -854,7 +854,9 @@ fn write_fixes(
     }
     for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
         let absolute = root.join(&path);
-        let text = std::fs::read_to_string(&absolute)?;
+        let Ok(text) = std::fs::read_to_string(&absolute) else {
+            continue;
+        };
         let now = XxHash3_128::oneshot(text.as_bytes());
         if before.get(&absolute).is_some_and(|digest| *digest != now) {
             continue;
