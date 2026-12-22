@@ -454,7 +454,8 @@ impl<'s> Engine<'_, 's> {
             (Shape::Infer(_), other) => {
                 if pure {
                     let bounds = self.bounds(t, BoundKind::Eq);
-                    return bounds.iter().any(|bound| self.same(*bound, s));
+                    let s = self.canon(s);
+                    return bounds.iter().any(|bound| self.canon(*bound) == s);
                 }
                 match other {
                     Shape::Prim(_) => return false,

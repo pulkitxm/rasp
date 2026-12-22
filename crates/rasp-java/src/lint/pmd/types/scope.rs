@@ -1,3 +1,5 @@
+mod chain;
+
 use std::mem::replace;
 use std::rc::Rc;
 
@@ -6,6 +8,8 @@ use super::model::{
 };
 use super::source::{FrameKind, NONE, Source, class_node, dotted, enclosing_class};
 use crate::ast::{Data, Id};
+
+pub use chain::{Group, Scope};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Variable {
@@ -362,14 +366,19 @@ impl<'s> Engine<'_, 's> {
         found
     }
 
+    fn unit_class(&self, name: &str) -> Option<ClassId> {
+        let Data::CompilationUnit { types, .. } = self.file.data(self.file.root) else {
+            return None;
+        };
+        let own = types
+            .iter()
+            .find(|id| class_node(self.file, **id).is_some_and(|class| class.name == name))?;
+        self.class_of_node(*own)
+    }
+
     fn search_unit(&mut self, name: &str) -> Option<Ty> {
-        if let Data::CompilationUnit { types, .. } = self.file.data(self.file.root) {
-            let own = types
-                .iter()
-                .find(|id| class_node(self.file, **id).is_some_and(|class| class.name == name));
-            if let Some(class) = own.and_then(|own| self.class_of_node(*own)) {
-                return Some(self.declaration(class));
-            }
+        if let Some(class) = self.unit_class(name) {
+            return Some(self.declaration(class));
         }
         if let Some(imported) = self.import_named(name, false).first() {
             let class = match self.find_canonical(imported) {
@@ -450,23 +459,26 @@ impl<'s> Engine<'_, 's> {
             }
             frame = current.parent;
         }
-        for demand in [false, true] {
-            let mut all = Vec::new();
-            for class in self.static_imports(name, demand) {
-                let found = self.methods_where(class, &mut |engine, method| {
-                    let sym = engine.method(method);
-                    let (flags, owner) = (sym.flags, sym.owner);
-                    flags & access::STATIC != 0
-                        && sym.name == name
-                        && engine.reaches(flags, owner, None, false)
-                });
-                all.extend(self.most_specific_sigs(found, class));
-            }
-            if !all.is_empty() {
-                return all;
-            }
+        let single = self.imported_methods(name, false);
+        if single.is_empty() {
+            return self.imported_methods(name, true);
         }
-        Vec::new()
+        single
+    }
+
+    fn imported_methods(&mut self, name: &str, on_demand: bool) -> Vec<Rc<Sig>> {
+        let mut all = Vec::new();
+        for class in self.static_imports(name, on_demand) {
+            let found = self.methods_where(class, &mut |engine, method| {
+                let sym = engine.method(method);
+                let (flags, owner) = (sym.flags, sym.owner);
+                flags & access::STATIC != 0
+                    && sym.name == name
+                    && engine.reaches(flags, owner, None, false)
+            });
+            all.extend(self.most_specific_sigs(found, class));
+        }
+        all
     }
 
     fn methods_in_class(&mut self, class: ClassId, name: &'s str) -> Vec<Rc<Sig>> {

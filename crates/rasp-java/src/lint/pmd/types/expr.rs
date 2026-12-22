@@ -463,8 +463,13 @@ impl<'s> Engine<'_, 's> {
         typing.truncate(marks.typing);
         mirrors.truncate(marks.mirrors);
         sites.truncate(marks.sites);
-        contexts.truncate(marks.contexts);
+        for context in contexts.iter_mut().skip(marks.contexts) {
+            context.release();
+        }
         if marks.sites == 0 {
+            if let Some(empty) = contexts.first_mut() {
+                *empty = Default::default();
+            }
             *steps = 0;
         }
         ty

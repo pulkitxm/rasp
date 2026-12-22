@@ -3,7 +3,7 @@ use std::path::Path;
 
 use rasp_java::lint::pmd;
 
-const DONE: [&str; 62] = [
+const DONE: [&str; 74] = [
     "AbstractClassWithoutAnyMethod",
     "AssignmentInOperand",
     "AvoidBranchingStatementAsLastInLoop",
@@ -29,21 +29,26 @@ const DONE: [&str; 62] = [
     "EqualsNull",
     "ExtendsObject",
     "FinalParameterInAbstractMethod",
+    "ForLoopCanBeForeach",
     "ForLoopShouldBeWhileLoop",
     "FormalParameterNamingConventions",
+    "GuardLogStatement",
     "IdenticalCatchBranches",
     "InstantiableUtilityClass",
     "InstantiationToGetClass",
     "JumbledIncrementer",
     "LocalVariableNamingConventions",
     "LogicInversion",
+    "LooseCoupling",
     "MethodNamingConventions",
     "MisplacedNullCheck",
+    "MissingOverride",
     "NoPackage",
     "NonCaseLabelInSwitch",
     "NonStaticInitializer",
     "OneDeclarationPerLine",
     "PackageCase",
+    "PreserveStackTrace",
     "ProperCloneImplementation",
     "ProtectedMemberInFinalClass",
     "ReturnFromFinallyBlock",
@@ -59,13 +64,20 @@ const DONE: [&str; 62] = [
     "UnconditionalIfStatement",
     "UnnecessaryAnnotationValueElement",
     "UnnecessaryConstructor",
+    "UnnecessaryImport",
     "UnnecessaryModifier",
     "UnnecessaryReturn",
     "UnnecessarySemicolon",
+    "UnusedFormalParameter",
     "UnusedLabel",
+    "UnusedLocalVariable",
+    "UnusedPrivateField",
+    "UnusedPrivateMethod",
     "UseNotifyAllInsteadOfNotify",
+    "UselessOverridingMethod",
     "UselessParentheses",
     "UselessQualifiedThis",
+    "VariableCanBeInlined",
 ];
 
 #[test]

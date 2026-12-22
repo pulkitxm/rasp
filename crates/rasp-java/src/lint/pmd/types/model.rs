@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use super::constant::Folded;
 use super::infer::Inference;
-use super::scope::Meaning;
+use super::scope::{Group, Meaning};
 use super::source::{Source, rank};
 use super::table::{self, Entry};
 use crate::ast::Id;
@@ -397,6 +397,7 @@ pub struct State<'s> {
     pub method_nodes: Map<Id, MethodId>,
     pub scope_fields: Map<(ClassId, &'s str), Option<(Ty, FieldId)>>,
     pub scope_types: Map<(ClassId, &'s str), Option<Ty>>,
+    pub member_scopes: Map<(ClassId, &'s str), Group<Ty>>,
     pub scope_methods: Map<(ClassId, &'s str), Rc<[Rc<Sig>]>>,
     pub unit_fields: Map<&'s str, Option<(Ty, FieldId)>>,
     pub unit_types: Map<&'s str, Option<Ty>>,
@@ -468,6 +469,7 @@ impl<'s> State<'s> {
             method_nodes: Map::default(),
             scope_fields: Map::default(),
             scope_types: Map::default(),
+            member_scopes: Map::default(),
             scope_methods: Map::default(),
             unit_fields: Map::default(),
             unit_types: Map::default(),

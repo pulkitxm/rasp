@@ -78,6 +78,13 @@ pub struct Context {
     pub unchecked: bool,
 }
 
+impl Context {
+    pub fn release(&mut self) {
+        self.listeners = Vec::new();
+        self.actions = VecDeque::new();
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Inference {
     pub typing: Vec<Typing>,

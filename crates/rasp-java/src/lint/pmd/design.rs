@@ -1,6 +1,7 @@
 mod branches;
 mod classes;
 mod expressions;
+mod overriding;
 
 use super::Rule;
 
@@ -12,4 +13,5 @@ pub(super) const RULES: &[Rule] = &[
     classes::protected_in_final_class,
     expressions::logic_inversion,
     expressions::simplified_ternary,
+    overriding::useless,
 ];

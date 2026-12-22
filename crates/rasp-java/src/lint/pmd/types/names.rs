@@ -192,6 +192,11 @@ impl<'s> Engine<'_, 's> {
         self.is_kind_of(wanted, ty, 0)
     }
 
+    pub fn is_kind_of_class(&mut self, ty: Ty, name: &str) -> bool {
+        let wanted = self.named(name);
+        self.is_kind_of(wanted, ty, 0)
+    }
+
     pub fn is_kind_of(&mut self, wanted: Ty, ty: Ty, depth: usize) -> bool {
         if ty.is_primitive() || wanted.is_primitive() {
             return ty == wanted;
