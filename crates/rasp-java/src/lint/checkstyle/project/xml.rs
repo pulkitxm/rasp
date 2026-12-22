@@ -22,6 +22,17 @@ const OF_THE_JVM: [&str; 10] = [
 ];
 
 impl Module {
+    fn add(&mut self, name: String, value: String) {
+        let mut known = self.properties.iter_mut();
+        match known.find(|(known, _)| *known == name) {
+            Some((_, known)) => {
+                known.push(',');
+                known.push_str(&value);
+            }
+            None => self.properties.push((name, value)),
+        }
+    }
+
     pub fn parse(xml: &str) -> Option<Self> {
         Self::parse_with(xml, &|_| None)
     }
@@ -55,7 +66,7 @@ impl Module {
                                 Some(value) => value,
                                 None => default?,
                             };
-                            parent.properties.push((name, value));
+                            parent.add(name, value);
                         }
                         "message" => parent.messages.push(attribute(&tag, "value")?),
                         "metadata" => {}

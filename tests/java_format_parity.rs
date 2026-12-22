@@ -48,7 +48,9 @@ fn project(files: &[(String, String)], config: &str) -> (tempfile::TempDir, Path
     std::fs::create_dir_all(root.join(".git")).unwrap();
     std::fs::write(root.join("rasp.toml"), config).unwrap();
     for (name, text) in files {
-        std::fs::write(root.join(name), text).unwrap();
+        let path = root.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
     }
     (dir, root)
 }
@@ -225,4 +227,66 @@ fn a_broken_file_is_left_as_it_is() {
     let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
     assert_eq!(read("Broken.java"), broken);
     assert_eq!(read("Good.java"), "class Good {}\n");
+}
+
+#[test]
+fn java_files_of_every_shape_are_formatted_once() {
+    let plain = "package demo;\n\nclass Shape {\n   int a=1;\n  String s = \"é日本\"; }\n";
+    let wanted = "package demo;\n\nclass Shape {\n  int a = 1;\n  String s = \"é日本\";\n}\n";
+    let many = |line: &str| {
+        let lines = line.repeat(20_000);
+        format!("package demo;\n\nclass Shape {{\n{lines}}}\n")
+    };
+    let shapes = [
+        ("plain", plain.to_owned(), wanted.to_owned()),
+        (
+            "crlf",
+            plain.replace('\n', "\r\n"),
+            wanted.replace('\n', "\r\n"),
+        ),
+        ("no newline", plain.trim_end().to_owned(), wanted.to_owned()),
+        ("empty", String::new(), String::new()),
+        (
+            "long",
+            many("   int[] a={1 };\n"),
+            many("  int[] a = {1};\n"),
+        ),
+    ];
+    let files: Vec<(String, String)> = shapes
+        .iter()
+        .map(|(name, text, _)| (format!("{name}/Shape.java"), text.clone()))
+        .collect();
+    let (_dir, root) = project(&files, "");
+    let output = rasp(&root, &["fmt"]);
+    assert!(output.status.success(), "{output:?}");
+    for (name, _, wanted) in &shapes {
+        let path = root.join(name).join("Shape.java");
+        let text = std::fs::read_to_string(path).unwrap();
+        assert!(text == *wanted, "{name}");
+    }
+    let output = rasp(&root, &["fmt", "--check"]);
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn links_and_read_only_java_files_are_safe() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let plain = "class Shape { int a=1; }\n";
+    let files = [("real/Shape.java".to_owned(), plain.to_owned())];
+    let (_dir, root) = project(&files, "");
+    let real = root.join("real/Shape.java");
+    std::os::unix::fs::symlink(&real, root.join("Link.java")).unwrap();
+    std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o444)).unwrap();
+    let first = rasp(&root, &["fmt"]);
+    let text = std::fs::read_to_string(&real).unwrap();
+    let is_formatted = text == "class Shape {\n  int a = 1;\n}\n";
+    assert!(
+        is_formatted && first.status.success() || text == plain && !first.status.success(),
+        "{text} {first:?}"
+    );
+    assert!(root.join("Link.java").is_symlink());
+    let mode = std::fs::metadata(&real).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o444);
 }

@@ -34,7 +34,7 @@ struct Parser<'s, 'l> {
     previous_end: u32,
     depth: u32,
     lambdas_refused: bool,
-    yield_calls: bool,
+    is_lenient: bool,
     unclosed: std::cell::RefCell<Vec<usize>>,
     first_doc: Option<Option<u32>>,
     ast: Ast<'s>,
@@ -61,7 +61,7 @@ pub fn parse<'s>(source: &'s str, lexed: &Lexed) -> Result<(Ast<'s>, Id), Syntax
 pub fn parse_with<'s>(
     source: &'s str,
     lexed: &Lexed,
-    yield_calls: bool,
+    is_lenient: bool,
 ) -> Result<(Ast<'s>, Id), SyntaxError> {
     let mut parser = Parser {
         source,
@@ -71,7 +71,7 @@ pub fn parse_with<'s>(
         previous_end: 0,
         depth: 0,
         lambdas_refused: false,
-        yield_calls,
+        is_lenient,
         unclosed: std::cell::RefCell::default(),
         first_doc: None,
         ast: Ast::with_capacity(lexed.tokens.len()),

@@ -1,0 +1,4 @@
+Repeated.java 3 18 AvoidStaticImport
+Repeated.java 8 10 MethodName
+Repeated.java 10 16 TypecastParenPad
+Repeated.java 10 26 TypecastParenPad

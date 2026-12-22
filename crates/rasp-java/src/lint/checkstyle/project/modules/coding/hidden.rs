@@ -181,7 +181,11 @@ pub(super) fn hidden_field(options: &mut Options<'_>) -> Check {
             {
                 continue;
             }
-            found.node(source, name, format!("`{text}` hides a field"));
+            found.node(
+                source,
+                name,
+                format!("The name `{text}` is already the name of a field of this class"),
+            );
         }
     })
 }

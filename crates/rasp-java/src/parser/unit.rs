@@ -90,8 +90,13 @@ impl Parser<'_, '_> {
             if self.tag_at(at) != Tag::Key(Keyword::Import) {
                 return Ok(imports);
             }
-            if at != self.at {
+            if at != self.at && !self.is_lenient {
                 return self.fail("extraneous semicolon");
+            }
+            while self.at < at {
+                let start = self.start();
+                self.advance();
+                imports.push(self.node(start, Data::EmptyStatement));
             }
             imports.push(self.import()?);
         }

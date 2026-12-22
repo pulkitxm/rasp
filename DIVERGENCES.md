@@ -632,6 +632,15 @@ and the second run of google-java-format, like the first run of rasp, gives:
 
 When the result never settles, rasp leaves the doc comments, then the long strings, of that file as they are, and formats the rest.
 
+google-java-format also wraps a comment after an import that is too long for the line, and then refuses its own output, because it does not accept a comment between two imports:
+
+```java
+import org.acme.zoo.Reader; // NOPMD this comment goes on past the end of the line and is therefore wrapped by the tool
+import org.acme.zoo.Writer;
+```
+
+rasp keeps such a comment on its line and formats the rest of the file.
+
 ## Java: findings where Checkstyle or PMD stop
 
 The built-in Java rules report the same rule, line and column as Checkstyle 14.5.0 with its Google style and PMD 7.30.0 with its quickstart rules. The text of the Checkstyle findings is rasp's own. rasp differs in these places:
@@ -639,6 +648,8 @@ The built-in Java rules report the same rule, line and column as Checkstyle 14.5
 - PMD stops with an error on some files that compile, such as one that writes `Record<K, V>` for a class `Record` of its own package, which PMD takes for `java.lang.Record`, and reports nothing for them. rasp checks them like any other file.
 - Checkstyle stops with an exception on a doc comment that holds `{@snippet}` or `<!---->`. rasp goes on.
 - Checkstyle also reads `@SuppressWarnings` on the use of a type, as in `new @SuppressWarnings("all") A()`, where Java does not allow it, and then drops every finding up to the end of the file. rasp ignores it.
+- With a `checkstyle.xml` of your own, Checkstyle looks for a relative suppression file, header or import control file in the folder it was started in. rasp also looks next to the `checkstyle.xml`. So an optional suppression file that Checkstyle would pass over in silence counts in rasp.
+- Checkstyle refuses a whole `checkstyle.xml` when it has a rule, a property or a token that Checkstyle 14.5.0 no longer has, a rule in the wrong place, a file that is missing, or a `${name}` that nothing sets. rasp leaves out only that part, runs every other rule, and names each part in a `checkstyle/config` warning.
 
 ## HTML: pages of October CMS and Winter CMS stay as written
 

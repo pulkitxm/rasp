@@ -799,3 +799,108 @@ fn a_query_that_rasp_cannot_decide_runs_checkstyle() {
     let notes = String::from_utf8_lossy(&shown.stderr);
     assert!(notes.contains("ran the official checkstyle"), "{notes}");
 }
+
+const MISPLACED_RULES: &str = r#"<?xml version="1.0"?>
+<!DOCTYPE module PUBLIC "-//Checkstyle//DTD Checkstyle Configuration 1.3//EN" "https://checkstyle.org/dtds/configuration_1_3.dtd">
+<module name="Checker">
+  <module name="EmptyBlock">
+    <property name="tokens" value="LITERAL_IF, NOT_A_TOKEN"/>
+  </module>
+  <module name="TreeWalker">
+    <module name="LineLength">
+      <property name="max" value="60"/>
+    </module>
+    <module name="RegexpHeader">
+      <property name="headerFile" value="missing.header"/>
+    </module>
+    <module name="ImportControl">
+      <property name="file" value="${style.imports}"/>
+    </module>
+    <module name="MemberName">
+      <property name="format" value="^Val"/>
+      <property name="format" value="^val"/>
+    </module>
+    <module name="NewRuleOfTomorrow"/>
+  </module>
+</module>
+"#;
+
+#[test]
+fn a_checkstyle_config_with_faults_runs_without_java() {
+    let (_dir, root) = demo(None);
+    write(&root, &[("checkstyle.xml", MISPLACED_RULES)]);
+    let found: BTreeSet<(String, u64, String)> =
+        rasp_findings(&root, Path::new("no-java-here"), "checkstyle/")
+            .into_iter()
+            .map(|(path, line, _, rule)| (path, line, rule))
+            .collect();
+    let of =
+        |path: &str, line: u64, rule: &str| (path.to_owned(), line, format!("checkstyle/{rule}"));
+    let app = "src/main/java/demo/App.java";
+    let box_file = "src/main/java/demo/Box.java";
+    let want = BTreeSet::from([
+        of("checkstyle.xml", 5, "config"),
+        of("checkstyle.xml", 11, "config"),
+        of("checkstyle.xml", 14, "config"),
+        of("checkstyle.xml", 21, "config"),
+        of(app, 4, "EmptyBlock"),
+        of(app, 4, "LineLength"),
+        of(box_file, 4, "MemberName"),
+        of(box_file, 5, "LineLength"),
+    ]);
+    assert_eq!(found, want);
+}
+
+#[test]
+fn java_files_of_every_shape_are_linted_alike() {
+    let plain = "package demo;\n\nclass Shape {\n    int Bad;\n    String s = \"é日本\";\n    void set(int Value) {}\n}\n";
+    let files: Vec<(String, Vec<u8>)> = [
+        ("plain/Shape.java", plain.to_owned()),
+        ("crlf/Shape.java", plain.replace('\n', "\r\n")),
+        ("bom/Shape.java", format!("\u{feff}{plain}")),
+        ("no newline/Shape.java", plain.trim_end().to_owned()),
+        (
+            "long/Shape.java",
+            format!("{plain}{}", "// line\n".repeat(60_000)),
+        ),
+        ("empty/Empty.java", String::new()),
+        ("blank/Blank.java", "\n\n".to_owned()),
+        ("broken/Broken.java", "class Broken { int Bad;".to_owned()),
+    ]
+    .into_iter()
+    .map(|(name, text)| (name.to_owned(), text.into_bytes()))
+    .collect();
+    for engine in ["checkstyle", "pmd"] {
+        let (_dir, root) = project(
+            &files,
+            Some(&format!("[lint.java]\nengine = \"{engine}\"\n")),
+        );
+        let output = rasp(
+            &root,
+            Path::new("no-java-here"),
+            &["lint", "--output-format", "json", "."],
+        );
+        assert_eq!(output.status.code(), Some(2), "{engine}");
+        let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(errors.contains("Broken.java"), "{errors}");
+        let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let rule = if engine == "checkstyle" {
+            "checkstyle/MemberName"
+        } else {
+            "pmd/FormalParameterNamingConventions"
+        };
+        let found: BTreeSet<&str> = value["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|one| one["rule"] == rule)
+            .map(|one| one["path"].as_str().unwrap())
+            .collect();
+        let want = ["bom", "crlf", "long", "no newline", "plain"];
+        let want: BTreeSet<String> = want
+            .iter()
+            .map(|name| format!("{name}/Shape.java"))
+            .collect();
+        assert_eq!(found, want.iter().map(String::as_str).collect(), "{engine}");
+    }
+}

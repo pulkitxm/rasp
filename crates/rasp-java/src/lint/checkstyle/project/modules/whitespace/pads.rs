@@ -115,6 +115,7 @@ fn right(source: &Source<'_, '_>, paren: Ref, wants: bool, found: &mut Found<'_>
 
 pub fn typecast_paren_pad(options: &mut Options<'_>) -> Check {
     let wants = wants_space(options);
+    _ = options.tokens(&[], &[Kind::Rparen, Kind::Typecast]);
     Box::new(move |source, found| {
         for at in source.tree.walk() {
             if source.kind(at) == Kind::Typecast {

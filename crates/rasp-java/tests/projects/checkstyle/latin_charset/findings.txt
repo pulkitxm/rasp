@@ -1,0 +1,5 @@
+Latin.java 2 27 NoWhitespaceBefore
+Latin.java 3 0 LineLength
+Latin.java 3 22 WhitespaceAround
+Latin.java 4 0 LineLength
+Latin.java 5 25 WhitespaceAround

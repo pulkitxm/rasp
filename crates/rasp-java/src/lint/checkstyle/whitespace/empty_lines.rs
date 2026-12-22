@@ -392,7 +392,7 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
                 let is_import = imports
                     .binary_search_by_key(&next.start, |id| self.file.ast[*id].start)
                     .is_ok();
-                if !is_import {
+                if !is_import || next.kind == TokenKind::Semicolon {
                     self.separate_next(end, next, first_type, found);
                 }
             }

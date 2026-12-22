@@ -7,8 +7,8 @@ use super::source::Source;
 use crate::token::SyntaxError;
 use document::DOCUMENT;
 pub(super) use document::Document;
-pub(in crate::lint) use parse::{Word, regular, words};
 use parse::{Path, Shape};
+pub(in crate::lint) use parse::{Word, regular, words};
 use run::Run;
 
 pub(super) struct Query(Vec<Path>);

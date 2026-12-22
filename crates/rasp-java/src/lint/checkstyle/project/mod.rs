@@ -82,6 +82,7 @@ pub struct Config {
     readers: Vec<Reader>,
     trees: usize,
     has_comments: bool,
+    is_latin: bool,
 }
 
 struct Shared<'m> {
@@ -120,6 +121,7 @@ impl Config {
             readers: Vec::new(),
             trees: 0,
             has_comments: false,
+            is_latin: false,
         };
         let mut missing = Vec::new();
         let shared = Shared {
@@ -173,6 +175,7 @@ impl Config {
                     shared.tab_width = value.trim().parse().unwrap_or(8);
                 }
                 "charset" if value.eq_ignore_ascii_case("utf-8") => {}
+                "charset" if value.eq_ignore_ascii_case("iso-8859-1") => self.is_latin = true,
                 "localeLanguage" | "localeCountry" | "cacheFile" | "haltOnException" => {}
                 _ => missing.push(format!("{}.{name}", short_name(&group.name))),
             }
@@ -284,6 +287,11 @@ impl Config {
         if self.filters.iter().any(|filter| filter.excludes(path)) {
             return Ok(Vec::new());
         }
+        let latin = self
+            .is_latin
+            .then(|| text.bytes().map(char::from).collect());
+        let latin: Option<String> = latin.filter(|_| !text.is_ascii());
+        let text = latin.as_deref().unwrap_or(text);
         let mut widths: Vec<usize> = self.rules.iter().map(|rule| rule.tab_width).collect();
         widths.sort_unstable();
         widths.dedup();

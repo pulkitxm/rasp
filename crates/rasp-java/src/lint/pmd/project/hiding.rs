@@ -182,9 +182,7 @@ impl Expr {
             Self::Not(one) => !one.is_true(file, id),
             Self::Is(attribute, wanted) => text(attribute) == Some(wanted),
             Self::Differs(attribute, other) => text(attribute).is_some_and(|text| text != other),
-            Self::Matches(attribute, pattern) => {
-                pattern.finds(text(attribute).unwrap_or_default())
-            }
+            Self::Matches(attribute, pattern) => pattern.finds(text(attribute).unwrap_or_default()),
             Self::Search(search, attribute, part) => {
                 search(text(attribute).unwrap_or_default(), part)
             }
