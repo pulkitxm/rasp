@@ -389,7 +389,9 @@ pub(super) fn write_declaration_until<'a>(
     } else if tail_end.is_some() {
         value::write_colon(decl.colon_span.start, f);
         value::flush_trailing_value_comments(between_upper, f);
-        write!(f, space());
+        if value_start.is_some() {
+            write!(f, space());
+        }
     } else {
         if matches!(decl.value.first(), Some(ComponentValue::SassNestingDeclaration(_)))
             && trimmed_between.starts_with("/*")
