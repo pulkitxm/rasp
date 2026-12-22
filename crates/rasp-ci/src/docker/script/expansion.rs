@@ -20,9 +20,7 @@ impl Reader<'_> {
             Some('(') => {
                 self.advance(1);
                 let words = self.command_substitution()?;
-                word.text.push_str("${");
-                word.text.push_str(&words);
-                word.text.push('}');
+                word.push_substituted(&words);
                 Ok(())
             }
             Some('{') if matches!(self.at(1), Some(' ' | '\t' | '\n' | '|')) => {
@@ -98,7 +96,7 @@ impl Reader<'_> {
             .iter()
             .skip(first)
             .filter(|command| !command.piped)
-            .flat_map(super::Command::words)
+            .map(|command| command.own.as_str())
             .collect())
     }
 
@@ -109,7 +107,7 @@ impl Reader<'_> {
         }
         self.advance(1);
         let words = self.command_substitution()?;
-        word.text.extend(["${", &words, "}"]);
+        word.push_substituted(&words);
         Ok(())
     }
 

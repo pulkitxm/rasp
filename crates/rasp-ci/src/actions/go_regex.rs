@@ -1,7 +1,23 @@
 use std::fmt::Write as _;
 
+const MAX_REPEAT: u32 = 1000;
+const POSIX_CLASSES: [&str; 14] = [
+    "alnum", "alpha", "ascii", "blank", "cntrl", "digit", "graph", "lower", "print", "punct",
+    "space", "upper", "word", "xdigit",
+];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Operand {
+    Missing,
+    Ready,
+    Repeated,
+}
+
 struct Translator<'a> {
     rest: &'a str,
+    fault: Option<String>,
+    operand: Operand,
+    names: Vec<&'a str>,
     out: String,
     flags: std::ops::Range<usize>,
     item: usize,
@@ -32,22 +48,60 @@ const fn control(c: char) -> Option<char> {
     })
 }
 
-fn digits_before<'a>(rest: &'a str, end: &str) -> Option<(&'a str, &'a str)> {
-    rest.split_once(end)
-        .filter(|(digits, _)| digits.bytes().all(|b| b.is_ascii_digit()))
+struct Repeat {
+    length: usize,
+    valid: bool,
 }
 
-fn repeat_length(rest: &str) -> Option<usize> {
+fn repeat_count(digits: &str) -> Option<Option<u32>> {
+    let valid = !digits.is_empty()
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && (digits == "0" || !digits.starts_with('0'));
+    valid.then(|| digits.parse().ok().filter(|count| *count <= MAX_REPEAT))
+}
+
+fn counted_repeat(rest: &str) -> Option<Repeat> {
     let (body, _) = rest.strip_prefix('{')?.split_once('}')?;
-    let (least, most) = digits_before(body, ",").unwrap_or((body, ""));
-    let valid = !least.is_empty()
-        && [least, most]
-            .iter()
-            .all(|n| n.bytes().all(|b| b.is_ascii_digit()));
-    valid.then_some(body.len() + 2)
+    let (least, most) = body.split_once(',').unwrap_or((body, body));
+    let least = repeat_count(least)?;
+    let valid = if most.is_empty() {
+        least.is_some()
+    } else {
+        repeat_count(most)?
+            .zip(least)
+            .is_some_and(|(most, least)| least <= most)
+    };
+    Some(Repeat {
+        length: body.len() + 2,
+        valid,
+    })
+}
+
+fn flags(text: &str) -> Option<String> {
+    let (on, off) = text
+        .split_once('-')
+        .map_or((text, None), |(on, off)| (on, Some(off)));
+    let known = |flags: &str| flags.chars().all(|c| "imsU".contains(c));
+    if !known(on) || off.is_some_and(|off| off.is_empty() || !known(off)) {
+        return None;
+    }
+    let off = off.unwrap_or_default();
+    let has = |flags: &str| -> String { "imsU".chars().filter(|c| flags.contains(*c)).collect() };
+    let on: String = has(on).chars().filter(|c| !off.contains(*c)).collect();
+    let off = has(off);
+    Some(if off.is_empty() {
+        on
+    } else {
+        format!("{on}-{off}")
+    })
 }
 
 impl<'a> Translator<'a> {
+    fn refuse(&mut self, reason: &str, text: &str) {
+        let fault = || format!("error parsing regexp: {reason}: `{text}`");
+        let _ = self.fault.get_or_insert_with(fault);
+    }
+
     fn literal(&mut self, c: char) {
         if c.is_ascii_alphanumeric() || c == '_' {
             self.out.push(c);
@@ -80,6 +134,9 @@ impl<'a> Translator<'a> {
             let length = self.rest.chars().next().map_or(0, char::len_utf8);
             self.take(length)
         };
+        if name.contains(['=', ':', '!']) {
+            self.refuse("invalid character class range", name);
+        }
         let (name, negated) = name
             .strip_prefix('^')
             .map_or((name, kind == 'P'), |name| (name, kind == 'p'));
@@ -112,14 +169,16 @@ impl<'a> Translator<'a> {
             }
             c => return (c.is_ascii() && !c.is_ascii_alphanumeric()).then_some(c),
         };
-        u32::from_str_radix(&digits, radix)
-            .ok()
+        digits
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit())
+            .then(|| u32::from_str_radix(&digits, radix).ok())?
             .and_then(char::from_u32)
     }
 
     fn unknown_escape(&mut self, c: Option<char>) {
-        self.out.push('\\');
-        self.out.extend(c);
+        let text: String = std::iter::once('\\').chain(c).collect();
+        self.refuse("invalid escape sequence", &text);
     }
 
     fn escape(&mut self) {
@@ -132,11 +191,12 @@ impl<'a> Translator<'a> {
                 self.rest = rest;
                 for c in text.chars() {
                     self.item = self.out.len();
+                    self.operand = Operand::Ready;
                     self.literal(c);
                 }
             }
             'p' | 'P' => self.unicode_class(c),
-            'A' | 'z' => self.unknown_escape(Some(c)),
+            'A' | 'z' => self.out.extend(['\\', c]),
             'b' => self.out.push_str("(?-u:\\b)"),
             'B' => self.out.push_str("(?-u:\\B)"),
             _ => match (perl_class(c), self.escaped_char(c)) {
@@ -148,20 +208,54 @@ impl<'a> Translator<'a> {
     }
 
     fn group(&mut self) {
-        let named = self.rest.starts_with("?P<") || self.rest.starts_with("?<");
         let opened = self.out.len();
-        self.open.push(opened);
+        let outer = self.operand;
+        self.operand = Operand::Missing;
         self.out.push('(');
-        if let (true, Some(end)) = (named, self.rest.find('>')) {
-            _ = self.take(end + 1);
-        } else if let (true, Some(end)) = (self.rest.starts_with('?'), self.rest.find([':', ')'])) {
-            let header = self.take(end + 1);
-            self.out.push_str(header);
-            if header.ends_with(')') {
-                _ = self.open.pop();
-                self.flag_group(opened);
+        let whole = self.rest;
+        let Some(special) = self.rest.strip_prefix('?') else {
+            self.open.push(opened);
+            return;
+        };
+        let name = special.strip_prefix("P<").or(special.strip_prefix('<'));
+        if let Some((name, rest)) = name.and_then(|name| name.split_once('>')) {
+            self.rest = rest;
+            self.open.push(opened);
+            let valid =
+                !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+            if !valid || self.names.contains(&name) {
+                self.refuse("invalid named capture", name);
             }
+            self.names.push(name);
+            return;
         }
+        let header = special
+            .find([':', ')'])
+            .and_then(|end| Some((flags(special.get(..end)?)?, special.get(end..)?)));
+        let Some((flags, rest)) = header else {
+            self.refuse("invalid or unsupported Perl syntax", whole);
+            return;
+        };
+        self.rest = rest;
+        if self.next() == Some(':') {
+            self.open.push(opened);
+            self.out.push('?');
+            self.out.push_str(&flags);
+            self.out.push(':');
+            return;
+        }
+        if flags.is_empty() {
+            self.out.truncate(opened);
+        } else {
+            self.out.push('?');
+            self.out.push_str(&flags);
+            self.out.push(')');
+        }
+        self.operand = match outer {
+            Operand::Repeated => Operand::Ready,
+            other => other,
+        };
+        self.flag_group(opened);
     }
 
     fn flag_group(&mut self, opened: usize) {
@@ -178,11 +272,32 @@ impl<'a> Translator<'a> {
     }
 
     fn repeat(&mut self) -> &'a str {
-        let length = repeat_length(self.rest)
+        let counted = counted_repeat(self.rest);
+        let length = counted
+            .as_ref()
+            .map(|repeat| repeat.length)
             .or_else(|| self.rest.starts_with(['*', '+', '?']).then_some(1))
             .unwrap_or_default();
-        let lazy = length > 0 && self.rest.get(length..).is_some_and(|r| r.starts_with('?'));
-        self.take(length + usize::from(lazy))
+        if length == 0 {
+            return "";
+        }
+        let lazy = self
+            .rest
+            .get(length..)
+            .is_some_and(|rest| rest.starts_with('?'));
+        let text = self.take(length + usize::from(lazy));
+        match self.operand {
+            _ if counted.is_some_and(|repeat| !repeat.valid) => {
+                self.refuse("invalid repeat count", text);
+            }
+            Operand::Missing => {
+                self.refuse("missing argument to repetition operator", text);
+            }
+            Operand::Repeated => self.refuse("invalid nested repetition operator", text),
+            Operand::Ready => {}
+        }
+        self.operand = Operand::Repeated;
+        text
     }
 
     fn class_end(&mut self) {
@@ -191,8 +306,9 @@ impl<'a> Translator<'a> {
             Some('\\') => self.next().and_then(|c| self.escaped_char(c)),
             other => other,
         };
-        if let Some(end) = end {
-            self.literal(end);
+        match end {
+            Some(end) => self.literal(end),
+            None => self.refuse("invalid character class range", self.rest),
         }
     }
 
@@ -240,6 +356,11 @@ impl<'a> Translator<'a> {
             if let Some(end) = named.and_then(|name| name.find(":]")) {
                 self.out.push('[');
                 let name = self.take(end + 3);
+                let known = name.trim_matches(':').trim_end_matches(":]");
+                let known = known.strip_prefix('^').unwrap_or(known);
+                if !POSIX_CLASSES.contains(&known) {
+                    self.refuse("invalid character class range", name);
+                }
                 self.out.push_str(name);
             } else {
                 self.class_item(c);
@@ -254,34 +375,43 @@ impl<'a> Translator<'a> {
             ')' => {
                 self.out.push(c);
                 self.item = self.open.pop().unwrap_or_default();
+                self.operand = Operand::Ready;
                 return;
             }
-            '*' | '+' | '?' => return self.out.push(c),
+            '|' => {
+                self.out.push(c);
+                self.operand = Operand::Missing;
+                return;
+            }
             '\\' if self.rest.starts_with('Q') => return self.escape(),
             '\\' => self.escape(),
             '[' => self.class(),
-            '.' | '^' | '$' | '|' => self.out.push(c),
+            '.' | '^' | '$' => self.out.push(c),
             _ => self.literal(c),
         }
         self.item = start;
+        self.operand = Operand::Ready;
     }
 }
 
-pub(super) fn translate(pattern: &str) -> String {
+pub(super) fn translate(pattern: &str) -> Result<String, String> {
     let mut translator = Translator {
         rest: pattern,
+        fault: None,
+        operand: Operand::Missing,
+        names: Vec::new(),
         out: String::with_capacity(pattern.len()),
         flags: 0..0,
         item: 0,
         open: Vec::new(),
     };
     while !translator.rest.is_empty() {
-        if let Some(length) = repeat_length(translator.rest) {
-            let repeat = translator.take(length);
+        let repeat = translator.repeat();
+        if !repeat.is_empty() {
             translator.out.push_str(repeat);
         } else if let Some(c) = translator.next() {
             translator.token(c);
         }
     }
-    translator.out
+    translator.fault.map_or(Ok(translator.out), Err)
 }

@@ -1539,8 +1539,14 @@ fn dots_inside_variables_name_no_registry() {
 }
 
 #[test]
-fn commands_that_look_like_arithmetic_are_read_once() {
+fn commands_that_look_like_something_else_are_read_once() {
     let pairs = [
+        ("a[$(", ")"),
+        ("a[$(", ")]"),
+        ("export a[$(", ")"),
+        ("export a=$(export b=", ")"),
+        ("a $(a ", ")"),
+        ("a <(a ", ")"),
         ("echo $(($(cat <<A\n", "\nA\n) ) )"),
         ("(($(cat <<A\n", "\nA\n) ) )"),
         ("echo $(( $(", ") ) )"),
@@ -1552,7 +1558,7 @@ fn commands_that_look_like_arithmetic_are_read_once() {
             quickly(&text);
             assert_eq!(findings("", &text), ["DL3004 2:1 error"], "{text}");
         }
-        for depth in [15, 25, 59, 400] {
+        for depth in (10..60).chain([400]) {
             quickly(&format!(
                 "FROM a:1\nRUN <<EOF\n{}\nEOF\n",
                 nested(depth, open, close)

@@ -196,39 +196,35 @@ impl Reader<'_> {
         Ok(true)
     }
 
-    pub(super) fn assignment(&mut self) -> Step<Option<(String, String)>> {
-        let mut offset = 0;
-        while self.at(offset).is_some_and(is_name) {
-            offset += 1;
-        }
-        if offset == 0
-            || self
-                .peek()
-                .is_some_and(|character| character.is_ascii_digit())
-        {
+    pub(super) fn assignment(&mut self) -> Step<Option<(String, Word)>> {
+        let Some(name) = self.attempt(Self::assigned_name)? else {
             return Ok(None);
-        }
-        let name: String = (0..offset).filter_map(|index| self.at(index)).collect();
-        let start = self.position;
-        self.advance(offset);
-        if self.peek() == Some('[') && self.balanced('[', ']').is_err() {
-            self.position = start;
-            return Ok(None);
-        }
-        if !self.eat("+=") && !self.eat("=") {
-            self.position = start;
-            return Ok(None);
-        }
+        };
         if self.peek() == Some('(') {
             self.array()?;
-            return Ok(Some((name, String::new())));
+            return Ok(Some((name, Word::default())));
         }
         let value = if self.assignment_value_follows() {
-            self.word()?.text
+            self.word()?
         } else {
-            String::new()
+            Word::default()
         };
         Ok(Some((name, value)))
+    }
+
+    fn assigned_name(&mut self) -> Step<Option<String>> {
+        let mut name = String::new();
+        while let Some(character) = self.peek().filter(|&character| is_name(character)) {
+            name.push(character);
+            self.advance(1);
+        }
+        if name.is_empty() || name.starts_with(|first: char| first.is_ascii_digit()) {
+            return Ok(None);
+        }
+        if self.peek() == Some('[') {
+            self.balanced('[', ']')?;
+        }
+        Ok((self.eat("+=") || self.eat("=")).then_some(name))
     }
 
     fn assignment_value_follows(&self) -> bool {

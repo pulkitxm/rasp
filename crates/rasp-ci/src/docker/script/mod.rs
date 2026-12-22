@@ -5,6 +5,8 @@ mod heredoc;
 mod word;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
+use std::rc::Rc;
 
 pub(super) use command::Command;
 
@@ -16,6 +18,36 @@ const MAX_RETRIED_CHARS: usize = 10_000_000;
 enum Halt {
     Fatal,
     Early,
+}
+
+impl Word {
+    fn push_substituted(&mut self, words: &str) {
+        let start = self.text.len();
+        self.text.extend(["${", words, "}"]);
+        self.substituted.push(start..self.text.len());
+    }
+
+    fn append(&mut self, other: Self) {
+        let shift = self.text.len();
+        self.text.push_str(&other.text);
+        self.substituted.extend(
+            other
+                .substituted
+                .into_iter()
+                .map(|range| range.start + shift..range.end + shift),
+        );
+    }
+
+    fn own_text(&self) -> String {
+        let mut own = String::new();
+        let mut end = 0;
+        for range in &self.substituted {
+            own.push_str(self.text.get(end..range.start).unwrap_or_default());
+            end = range.end;
+        }
+        own.push_str(self.text.get(end..).unwrap_or_default());
+        own
+    }
 }
 
 type Step<T> = Result<T, Halt>;
@@ -30,6 +62,7 @@ pub(super) struct Commands {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct Word {
     text: String,
+    substituted: Vec<Range<usize>>,
     plain: bool,
     literal: bool,
     digits: bool,
@@ -42,10 +75,10 @@ struct Reader<'a> {
     depth: usize,
     commands: Vec<Command>,
     piped: bool,
-    heredocs: Vec<heredoc::Pending>,
+    heredocs: Rc<Vec<heredoc::Pending>>,
     retried: usize,
     limited: bool,
-    not_arithmetic: BTreeSet<usize>,
+    refused: BTreeSet<usize>,
     embedded: BTreeMap<(usize, usize), Embedded>,
 }
 
@@ -61,7 +94,7 @@ struct Mark {
     position: usize,
     commands: usize,
     piped: bool,
-    heredocs: Vec<heredoc::Pending>,
+    heredocs: Rc<Vec<heredoc::Pending>>,
 }
 
 pub(super) fn commands(text: &str) -> Commands {
@@ -81,17 +114,17 @@ pub(super) fn commands(text: &str) -> Commands {
 }
 
 impl<'a> Reader<'a> {
-    const fn new(chars: &'a [char], depth: usize) -> Self {
+    fn new(chars: &'a [char], depth: usize) -> Self {
         Self {
             chars,
             position: 0,
             depth,
             commands: Vec::new(),
             piped: false,
-            heredocs: Vec::new(),
+            heredocs: Rc::default(),
             retried: 0,
             limited: false,
-            not_arithmetic: BTreeSet::new(),
+            refused: BTreeSet::new(),
             embedded: BTreeMap::new(),
         }
     }
@@ -137,30 +170,38 @@ impl<'a> Reader<'a> {
             position: self.position,
             commands: self.commands.len(),
             piped: self.piped,
-            heredocs: self.heredocs.clone(),
+            heredocs: Rc::clone(&self.heredocs),
         }
     }
 
     fn arithmetic(&mut self) -> Step<bool> {
-        if self.not_arithmetic.contains(&self.position) {
-            return Ok(false);
+        let read = self.attempt(|reader| {
+            reader.advance(1);
+            reader.nested(|reader| reader.balanced('(', ')'))?;
+            Ok(reader.eat(")").then_some(()))
+        })?;
+        Ok(read.is_some())
+    }
+
+    fn attempt<T>(&mut self, read: impl FnOnce(&mut Self) -> Step<Option<T>>) -> Step<Option<T>> {
+        if self.refused.contains(&self.position) {
+            return Ok(None);
         }
         let mark = self.mark();
-        self.advance(1);
-        if self.nested(|reader| reader.balanced('(', ')')).is_ok() && self.eat(")") {
-            return Ok(true);
+        if let Ok(Some(value)) = read(self) {
+            return Ok(Some(value));
         }
         self.retried += self.position.saturating_sub(mark.position);
         self.position = mark.position;
         self.commands.truncate(mark.commands);
         self.piped = mark.piped;
         self.heredocs = mark.heredocs;
-        let _ = self.not_arithmetic.insert(self.position);
+        let _ = self.refused.insert(self.position);
         if self.retried > MAX_RETRIED_CHARS {
             self.limited = true;
             return Err(Halt::Fatal);
         }
-        Ok(false)
+        Ok(None)
     }
 
     fn embedded<'i>(

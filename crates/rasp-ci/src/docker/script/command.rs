@@ -5,14 +5,11 @@ pub(in crate::docker) struct Command {
     pub(in crate::docker) name: String,
     pub(in crate::docker) arguments: Vec<String>,
     pub(in crate::docker) assignments: Vec<(String, String)>,
+    pub(super) own: String,
     pub(super) piped: bool,
 }
 
 impl Command {
-    pub(super) fn words(&self) -> impl Iterator<Item = &str> {
-        std::iter::once(self.name.as_str()).chain(self.arguments.iter().map(String::as_str))
-    }
-
     fn from_words(words: Vec<Word>, assignments: Vec<(String, String)>) -> Option<Self> {
         let mut words = words.into_iter().peekable();
         let mut name = words.next()?;
@@ -29,10 +26,20 @@ impl Command {
                 None => break,
             }
         }
-        name.literal.then(|| Self {
+        if !name.literal {
+            return None;
+        }
+        let mut own = name.own_text();
+        let mut arguments = Vec::new();
+        for word in words {
+            own.push_str(&word.own_text());
+            arguments.push(word.text);
+        }
+        Some(Self {
             name: name.text,
-            arguments: words.map(|word| word.text).collect(),
+            arguments,
             assignments,
+            own,
             piped: false,
         })
     }
@@ -50,6 +57,7 @@ impl Reader<'_> {
             }
             self.commands.push(Command {
                 name: String::from("time"),
+                own: String::from("time"),
                 ..Command::default()
             });
             return self.nested(Self::command);
@@ -127,17 +135,19 @@ impl Reader<'_> {
                 Some(_) => {}
             }
             if words.is_empty()
-                && let Some(assignment) = self.assignment()?
+                && let Some((name, value)) = self.assignment()?
             {
-                assignments.push(assignment);
+                assignments.push((name, value.text));
                 continue;
             }
             let declares = words.first().is_some_and(|name| word::declares(&name.text));
             if declares && let Some((name, value)) = self.assignment()? {
-                words.push(Word {
-                    text: format!("{name}={value}"),
+                let mut word = Word {
+                    text: format!("{name}="),
                     ..Word::default()
-                });
+                };
+                word.append(value);
+                words.push(word);
                 continue;
             }
             let word = self.word()?;

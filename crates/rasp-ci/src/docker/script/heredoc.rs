@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use super::{Halt, Reader, Step};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,7 +20,7 @@ impl Reader<'_> {
             .iter()
             .filter(|character| !matches!(character, '"' | '\'' | '\\'))
             .collect();
-        self.heredocs.push(Pending {
+        Rc::make_mut(&mut self.heredocs).push(Pending {
             delimiter: raw,
             indented,
             quoted: !word.plain,
@@ -26,7 +28,7 @@ impl Reader<'_> {
         Ok(())
     }
 
-    pub(super) const fn finish_heredocs(&self) -> Step<()> {
+    pub(super) fn finish_heredocs(&self) -> Step<()> {
         if self.heredocs.is_empty() {
             Ok(())
         } else {
@@ -35,8 +37,8 @@ impl Reader<'_> {
     }
 
     pub(super) fn read_heredocs(&mut self) -> Step<()> {
-        for pending in std::mem::take(&mut self.heredocs) {
-            self.read_heredoc(&pending)?;
+        for pending in std::mem::take(&mut self.heredocs).iter() {
+            self.read_heredoc(pending)?;
         }
         Ok(())
     }

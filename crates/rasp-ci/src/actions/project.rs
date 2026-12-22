@@ -79,11 +79,15 @@ impl Reader<'_> {
         let mut patterns = Vec::new();
         for child in &node.content {
             let pattern = &self.decoder.node(*child).value;
-            match Regex::new(&go_regex::translate(pattern)) {
-                Ok(regex) => patterns.push(regex),
-                Err(error) => {
+            let compiled = go_regex::translate(pattern).and_then(|pattern| {
+                Regex::new(&pattern).map_err(|error| {
                     let reason = error.to_string();
-                    let reason = reason.lines().last().unwrap_or_default();
+                    reason.lines().last().unwrap_or_default().to_owned()
+                })
+            });
+            match compiled {
+                Ok(regex) => patterns.push(regex),
+                Err(reason) => {
                     self.decoder.fault(
                         id,
                         format!(
@@ -247,9 +251,49 @@ mod tests {
             (r"[\p{Lu}\x{e9}]x", "éx", true),
             (r"\<a\>", "b <a>", true),
             (r"\141\012", "a\n", true),
+            ("(?)a(?ii-s:B)", "ab", true),
+            ("a{01}", "a{01}", true),
         ] {
-            let regex = Regex::new(&go_regex::translate(pattern)).unwrap();
+            let regex = Regex::new(&go_regex::translate(pattern).unwrap()).unwrap();
             assert_eq!(regex.is_match(text), matches, "{pattern}");
+        }
+    }
+
+    #[test]
+    fn patterns_that_go_refuses_are_refused() {
+        for pattern in [
+            "(?i)*",
+            "(?<=a)b>c)",
+            "(?<!x>label)",
+            "(?P<>label)",
+            "(?P<a b>label)",
+            "(?<a>x)(?<a>y)",
+            "label**",
+            "label{1,1001}",
+            "label{3,2}",
+            "(?x)label",
+            "(?u)label",
+            "(?R)label",
+            "(?i-)label",
+            "[[:foo:]]",
+            r"\x{110000}41",
+            r"\xg041",
+            r"\x+4",
+            "*",
+            "a|*",
+            "(+)",
+            r"\y",
+            r"\p{sc=Greek}",
+            r"[a-\d]",
+            "[a",
+            "(a",
+            "a)",
+        ] {
+            let translated = go_regex::translate(pattern);
+            assert!(
+                translated.is_err() || Regex::new(&translated.unwrap()).is_err(),
+                "{pattern}"
+            );
         }
     }
 
@@ -260,18 +304,23 @@ mod tests {
         let mut different = Vec::new();
         let mut compared = 0;
         for line in std::fs::read_to_string(file).unwrap().lines() {
-            let (pattern, matches): (String, std::collections::BTreeMap<String, bool>) =
+            let (pattern, matches): (String, Option<std::collections::BTreeMap<String, bool>>) =
                 serde_json::from_str(line).unwrap();
-            let translated = go_regex::translate(&pattern);
+            let compiled = go_regex::translate(&pattern)
+                .and_then(|text| Regex::new(&text).map_err(|error| format!("{text}: {error}")));
             compared += 1;
-            match Regex::new(&translated) {
-                Err(error) => different.push(format!("{pattern:?} as {translated:?}: {error}")),
-                Ok(regex) => different.extend(
+            match (compiled, matches) {
+                (Err(_), None) => {}
+                (Ok(regex), None) => {
+                    different.push(format!("{pattern:?} is refused by Go, not as {regex}"));
+                }
+                (Err(error), Some(_)) => different.push(format!("{pattern:?}: {error}")),
+                (Ok(regex), Some(matches)) => different.extend(
                     matches
                         .iter()
                         .filter(|(text, wanted)| regex.is_match(text) != **wanted)
                         .map(|(text, wanted)| {
-                            format!("{pattern:?} as {translated:?} on {text:?}: want {wanted}")
+                            format!("{pattern:?} as {regex} on {text:?}: want {wanted}")
                         }),
                 ),
             }
