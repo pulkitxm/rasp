@@ -1,5 +1,6 @@
 use std::num::NonZeroU32;
 
+use crate::options::Features;
 use crate::token::{Comment, LanguageVersionComment, Token, TokenId, TokenKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -685,7 +686,7 @@ impl AstBuilder {
 
     pub fn finish(self, scanned: Scanned, root: NodeId) -> Ast {
         let count = self.nodes.len();
-        let eof = TokenId::new(scanned.tokens.len().saturating_sub(1));
+        let eof = scanned.eof;
         let mut ast = Ast {
             source: scanned.source,
             line_starts: scanned.line_starts,
@@ -749,4 +750,7 @@ pub struct Scanned {
     pub comments: Vec<Comment>,
     pub language_version: Option<LanguageVersionComment>,
     pub first_token: TokenId,
+    pub eof: TokenId,
+    pub groups: Vec<Option<TokenId>>,
+    pub features: Features,
 }
