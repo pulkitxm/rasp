@@ -8,6 +8,7 @@ use oxc_css_parser::ast::{
     SassParameters, SassUnaryOperatorKind, SassUse, SassUseNamespaceKind, SassVariableDeclaration,
 };
 use oxc_formatter_core::{
+    SourceText,
     builders::{
         dedent, empty_line, group, hard_line_break, if_group_breaks, indent, soft_line_break,
         soft_line_break_or_space, space, text,
@@ -186,17 +187,37 @@ fn is_paren_block(value: &ComponentValue<'_>) -> bool {
     matches!(value, ComponentValue::SassMap(_) | ComponentValue::SassParenthesizedExpression(_))
 }
 
-fn is_computed_key(key: &ComponentValue<'_>) -> bool {
-    matches!(
+fn is_single_node_key(key: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
+    if let ComponentValue::SassBinaryExpression(binary) = key {
+        return matches!(binary.op.kind, SassBinaryOperatorKind::Division)
+            && !matches!(&*binary.left, ComponentValue::Number(_) | ComponentValue::Dimension(_))
+            && is_glued(binary.left.span(), binary.op.span)
+            && is_glued(binary.op.span, binary.right.span());
+    }
+    if matches!(
         key,
-        ComponentValue::SassBinaryExpression(_)
+        ComponentValue::SassUnaryExpression(_)
+            | ComponentValue::SassList(_)
             | ComponentValue::InterpolableIdent(InterpolableIdent::SassInterpolated(_))
-    )
+    ) {
+        return false;
+    }
+    let text = source.text_for(&to_span(key.span()));
+    text.starts_with("--") || !text.starts_with(['-', '+'])
+}
+
+fn map_value_ctx<'a>(value: &ComponentValue<'a>, ctx: ValueContext<'a>) -> ValueContext<'a> {
+    if ctx.decl_prop != Some("$") && matches!(value, ComponentValue::SassBinaryExpression(_)) {
+        ValueContext { paren_break: false, map_break: false, ..ctx }
+    } else {
+        ctx
+    }
 }
 
 fn write_inline_map_item<'a>(
     item: &SassMapItem<'a>,
     ctx: ValueContext<'a>,
+    value_ctx: ValueContext<'a>,
     f: &mut CssFormatter<'_, 'a>,
 ) {
     value::flush_value_comments(item.key.span().start, f);
@@ -207,9 +228,9 @@ fn write_inline_map_item<'a>(
         write!(f, key);
         value::write_colon(item.colon_span.start, f);
         write!(f, space());
-        value::write_list_element(&item.value, ctx, f);
+        value::write_list_element(&item.value, value_ctx, f);
     } else {
-        value::write_key_value(&key, item.colon_span.start, &item.value, ctx, f);
+        value::write_key_value(&key, item.colon_span.start, &item.value, value_ctx, f);
     }
 }
 
@@ -255,7 +276,22 @@ pub(super) fn write_sass_map<'a>(
     // Maps break only in "map item" positions
     // (`$var:` values, map item values, function arguments, Prettier's `isSCSSMapItemNode`).
     // In key position or elsewhere (e.g. `@each ... in (k: v)`) they stay inline.
-    if ctx.map_key || !ctx.map_break || is_computed_key(&map.items[0].key) {
+    let is_keyed = map
+        .items
+        .first()
+        .is_some_and(|item| is_single_node_key(&item.key, f.context().source_text()));
+    let entry_ctx = if is_keyed {
+        ValueContext { map_key: false, paren_break: true, map_break: true, ..ctx }
+    } else {
+        ValueContext {
+            map_key: false,
+            paren_break: false,
+            map_break: ctx.decl_prop == Some("$"),
+            ..ctx
+        }
+    };
+    let breaks = ctx.map_break && (is_keyed || ctx.paren_break);
+    if ctx.map_key || !breaks {
         let source = f.context().source_text();
         let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
             write!(f, soft_line_break());
@@ -274,7 +310,7 @@ pub(super) fn write_sass_map<'a>(
                         write!(f, soft_line_break_or_space());
                     }
                 }
-                write_inline_map_item(item, ctx, f);
+                write_inline_map_item(item, ctx, map_value_ctx(&item.value, entry_ctx), f);
             }
             // Outside map-item positions (e.g. `@each ... in (k: v)`),
             // `isSCSSMapItemNode` is false → no trailing comma.
@@ -318,8 +354,7 @@ pub(super) fn write_sass_map<'a>(
             }
             let key_ctx =
                 ValueContext { map_key: true, paren_break: false, map_break: false, ..ctx };
-            let val_ctx =
-                ValueContext { map_key: false, paren_break: true, map_break: true, ..ctx };
+            let val_ctx = map_value_ctx(&item.value, entry_ctx);
             // Nested maps / paren lists hug the colon (`key: (`);
             // the pair never breaks after the colon (Prettier dedents these).
             let value_is_block = is_paren_block(&item.value);
@@ -598,6 +633,9 @@ pub(super) fn write_sass_function<'a>(function: &SassFunction<'a>, f: &mut CssFo
 fn write_sass_parameters<'a>(parameters: &SassParameters<'a>, f: &mut CssFormatter<'_, 'a>) {
     let comma_start = |i: usize| parameters.comma_spans.get(i).map(|sp| sp.start);
     let r_paren = parameters.span.end.saturating_sub(1);
+    let is_keyed = parameters.params.first().is_some_and(|param| param.default_value.is_some());
+    let default_ctx =
+        ValueContext { paren_break: is_keyed, map_break: is_keyed, ..ValueContext::default() };
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
         write!(f, soft_line_break());
         for (i, param) in parameters.params.iter().enumerate() {
@@ -615,14 +653,14 @@ fn write_sass_parameters<'a>(parameters: &SassParameters<'a>, f: &mut CssFormatt
                     &name,
                     default.colon_span.start,
                     &default.value,
-                    ValueContext::default(),
+                    default_ctx,
                     f,
                 ),
                 Some(default) => {
                     write!(f, name);
                     value::write_colon(default.colon_span.start, f);
                     write!(f, space());
-                    value::write_list_element(&default.value, ValueContext::default(), f);
+                    value::write_list_element(&default.value, default_ctx, f);
                 }
                 None => write!(f, name),
             }
@@ -685,11 +723,12 @@ pub(super) fn write_sass_include<'a>(include: &SassInclude<'a>, f: &mut CssForma
                         write!(f, soft_line_break_or_space());
                     }
                 }
+                let is_kw = matches!(arg, ComponentValue::SassKeywordArgument(_));
                 let arg_ctx = ValueContext {
-                    map_break: !value::is_compound_argument(std::slice::from_ref(arg)),
+                    map_break: (first_arg_is_kw || !is_kw)
+                        && !value::is_compound_argument(std::slice::from_ref(arg)),
                     in_args: true,
-                    paren_break: first_arg_is_kw
-                        && matches!(arg, ComponentValue::SassKeywordArgument(_)),
+                    paren_break: first_arg_is_kw && is_kw,
                     ..ValueContext::default()
                 };
                 write_top_level_list_element(arg, arg_ctx, f);

@@ -2840,9 +2840,11 @@ pub(super) fn write_function<'a>(
                     write!(f, soft_line_break_or_space());
                 }
             }
+            let is_kw = is_kw_arg(group_values);
             let arg_ctx = ValueContext {
-                paren_break: first_arg_is_kw && is_kw_arg(group_values),
-                map_break: ctx.decl_prop == Some("$") || !is_compound_argument(group_values),
+                paren_break: first_arg_is_kw && is_kw,
+                map_break: ctx.decl_prop == Some("$")
+                    || (first_arg_is_kw || !is_kw) && !is_compound_argument(group_values),
                 ..ctx
             };
             write_comma_group(group_values, arg_ctx, f);
