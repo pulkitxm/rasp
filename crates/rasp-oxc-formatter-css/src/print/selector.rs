@@ -299,7 +299,9 @@ pub(super) fn write_interpolable_ident<'a>(
     // so `#{ $b }` stays `#{ $b }` there.
     // We normalize both positions for consistency.
     if let InterpolableIdent::SassInterpolated(interp) = ident {
+        let was = f.context().in_control_directive().replace(false);
         value::write_sass_interpolated_ident(interp, value::ValueContext::default(), f);
+        f.context().in_control_directive().set(was);
         return;
     }
 

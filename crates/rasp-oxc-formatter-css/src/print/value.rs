@@ -1349,6 +1349,46 @@ pub(super) fn write_list_element<'a>(
     write_component_value(el, ctx, f);
 }
 
+enum ValueFill<'fmt, 'buf, 'a> {
+    Fill(FillBuilder<'fmt, 'buf, 'a, CssFormatContext<'a>>),
+    Lines { f: &'fmt mut CssFormatter<'buf, 'a>, empty: bool },
+}
+
+impl<'fmt, 'buf, 'a> ValueFill<'fmt, 'buf, 'a> {
+    fn new(f: &'fmt mut CssFormatter<'buf, 'a>) -> Self {
+        if f.context().in_control_directive().get() {
+            Self::Lines { f, empty: true }
+        } else {
+            Self::Fill(f.fill())
+        }
+    }
+
+    fn entry(
+        &mut self,
+        separator: &dyn Format<'a, CssFormatContext<'a>>,
+        entry: &dyn Format<'a, CssFormatContext<'a>>,
+    ) -> &mut Self {
+        match self {
+            Self::Fill(fill) => {
+                fill.entry(separator, entry);
+            }
+            Self::Lines { f, empty } => {
+                if !std::mem::replace(empty, false) {
+                    separator.fmt(f);
+                }
+                entry.fmt(f);
+            }
+        }
+        self
+    }
+
+    fn finish(&mut self) {
+        if let Self::Fill(fill) = self {
+            fill.finish();
+        }
+    }
+}
+
 /// Mirrors Prettier's `printCommaSeparatedValueGroup`.
 /// Joins components with `line`, except for pairs that must stay tight.
 pub(super) fn write_comma_group<'a>(
@@ -1512,7 +1552,7 @@ fn write_led_comma_group<'a>(
                 |next| next.span.end - next.span.start,
             ),
         };
-        let mut filler = f.fill();
+        let mut filler = ValueFill::new(f);
         for (position, &comment) in lead.iter().enumerate() {
             let content = format_with(move |f: &mut CssFormatter<'_, 'a>| {
                 comments::write_comment_text(comment, f);
@@ -2327,7 +2367,14 @@ pub(super) fn write_component_value<'a>(
                 write!(f, " ");
                 // A comment after the `:` leads the value
                 flush_value_comments(kw.value.span().start, f);
-                write_component_value(&kw.value, ctx, f);
+                let value = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                    write_component_value(&kw.value, ctx, f);
+                });
+                if f.context().in_control_directive().get() {
+                    write!(f, indent(&value));
+                } else {
+                    write!(f, value);
+                }
                 return;
             }
             if ctx.map_break && scss::leads_with_paren_block(&kw.value) {
@@ -2439,7 +2486,7 @@ fn write_sass_binary<'a>(
     let source = f.context().source_text();
     let scss = matches!(f.options().variant, CssVariant::Scss);
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-        let mut filler = f.fill();
+        let mut filler = ValueFill::new(f);
         fill_sass_binary(&mut filler, None, head, binary, ctx, source, scss);
         filler.finish();
     });
@@ -2447,7 +2494,7 @@ fn write_sass_binary<'a>(
 }
 
 fn fill_sass_binary<'a>(
-    filler: &mut FillBuilder<'_, '_, 'a, CssFormatContext<'a>>,
+    filler: &mut ValueFill<'_, '_, 'a>,
     lead: Option<&dyn Format<'a, CssFormatContext<'a>>>,
     head: Option<PairHead<'_, 'a>>,
     binary: &SassBinaryExpression<'a>,
@@ -2461,6 +2508,8 @@ fn fill_sass_binary<'a>(
         last.1 = Some(&binary.op);
     }
     flatten_sass_binary(&binary.right, &mut parts);
+    let breaks_at_every_space = matches!(filler, ValueFill::Lines { .. });
+    let has_logical_op = parts.iter().any(|(_, op)| op.is_some_and(is_logical));
 
     let mut i = 0;
     while i < parts.len() {
@@ -2536,9 +2585,11 @@ fn fill_sass_binary<'a>(
         }
         let run = &parts[i..=run_end];
         let (run_start, parts_ref) = (i, &parts);
-        let logical_op = run[run.len() - 1].1.filter(|op| {
-            matches!(op.kind, SassBinaryOperatorKind::And | SassBinaryOperatorKind::Or)
-        });
+        let logical_op = run[run.len() - 1].1.filter(|op| !breaks_at_every_space && is_logical(op));
+        let follows_comparison = breaks_at_every_space
+            && has_logical_op
+            && i > 0
+            && parts[i - 1].1.is_some_and(|op| is_comparison(&op.kind));
         let is_first = i == 0;
         let content = format_with(move |f: &mut CssFormatter<'_, 'a>| {
             if is_first && let Some(head) = head {
@@ -2601,7 +2652,7 @@ fn fill_sass_binary<'a>(
         // Media feature values (`ValueContext::no_break`) are flat text and never break
         // (Prettier's `media-value`).
         let separator = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-            if ctx.no_break {
+            if ctx.no_break || follows_comparison {
                 write!(f, text(" "));
             } else {
                 write!(f, soft_line_break_or_space());
@@ -2622,6 +2673,10 @@ fn fill_sass_binary<'a>(
         }
         i = run_end + 1;
     }
+}
+
+fn is_logical(op: &SassBinaryOperator) -> bool {
+    matches!(op.kind, SassBinaryOperatorKind::And | SassBinaryOperatorKind::Or)
 }
 
 fn minus_hugs_call(
@@ -2756,7 +2811,7 @@ impl<'b, 'a> OpChunks<'b, 'a> {
 
         let chunks_ref = &chunks;
         let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-            let mut filler = f.fill();
+            let mut filler = ValueFill::new(f);
             for chunk in chunks_ref {
                 let content = format_with(move |f: &mut CssFormatter<'_, 'a>| {
                     write_chunk(chunk, f);
@@ -2854,7 +2909,7 @@ fn write_less_binary_operation<'a>(
             && left_operand.is_some_and(|left| is_wildcard(left, op.op.span.end, source))
         {
             out.push_op(op.op.span, false, false, !is_comma(&op.right));
-            push_operand(&op.right, source, out);
+            push_operand(&op.right, ctx, source, out);
             return;
         }
         // Spaces on both sides regardless of the source (see the doc comment), else the source glue

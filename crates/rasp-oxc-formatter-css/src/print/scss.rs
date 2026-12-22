@@ -206,6 +206,10 @@ fn is_single_node_key(key: &ComponentValue<'_>, source: SourceText<'_>) -> bool 
     text.starts_with("--") || !text.starts_with(['-', '+'])
 }
 
+fn indents_block_value(key: &ComponentValue<'_>, f: &CssFormatter<'_, '_>) -> bool {
+    f.context().in_control_directive().get() || !is_single_node_key(key, f.context().source_text())
+}
+
 fn map_value_ctx<'a>(value: &ComponentValue<'a>, ctx: ValueContext<'a>) -> ValueContext<'a> {
     if ctx.decl_prop != Some("$") && matches!(value, ComponentValue::SassBinaryExpression(_)) {
         ValueContext { paren_break: false, map_break: false, ..ctx }
@@ -231,10 +235,10 @@ fn write_inline_map_item<'a>(
         let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
             value::write_list_element(&item.value, value_ctx, f);
         });
-        if is_single_node_key(&item.key, f.context().source_text()) {
-            write!(f, body);
-        } else {
+        if indents_block_value(&item.key, f) {
             write!(f, indent(&body));
+        } else {
+            write!(f, body);
         }
     } else {
         value::write_key_value(&key, item.colon_span.start, &item.value, value_ctx, f);
@@ -401,10 +405,9 @@ pub(super) fn write_sass_map<'a>(
                 });
                 // Prettier's dedent applies only when the pair doc is a plain `group(indent(fill))`;
                 // a paren/map KEY changes that shape, so it keeps the pair's indent on the value.
-                // NOTE: two more dedent skips are deliberately NOT matched here (both known divergences):
+                // NOTE: one more dedent skip is deliberately NOT matched here (a known divergence):
                 // - LEADING COMMENT (also changes the doc shape; trivia must not change layout)
-                // - `@if`/`@each`/... ancestor (an explicit prettier#16607 crash-guard, not doc shape: SAME source, different indent per context)
-                if key_is_block || !is_single_node_key(&item.key, f.context().source_text()) {
+                if key_is_block || indents_block_value(&item.key, f) {
                     write!(f, indent(&body));
                 } else {
                     write!(f, body);

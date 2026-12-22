@@ -200,7 +200,11 @@ pub(super) fn write_statement<'a>(stmt: &Statement<'a>, f: &mut CssFormatter<'_,
                 write!(f, ";");
             }
         }
-        Statement::AtRule(at_rule) => at_rule::write_at_rule(at_rule, f),
+        Statement::AtRule(at_rule) => {
+            let was = f.context().in_control_directive().replace(false);
+            at_rule::write_at_rule(at_rule, f);
+            f.context().in_control_directive().set(was);
+        }
         // A css-in-js placeholder standing in for a whole statement (`${mixin}`).
         // The host replaces the marker with `${expr}`; no separator is added here
         // (the statement loop and the host's template own that).
@@ -235,7 +239,11 @@ pub(super) fn write_statement<'a>(stmt: &Statement<'a>, f: &mut CssFormatter<'_,
             postcss_simple_vars::write_postcss_simple_var_declaration(decl, f);
             write!(f, ";");
         }
-        Statement::SassIfAtRule(if_rule) => scss::write_sass_if_at_rule(if_rule, f),
+        Statement::SassIfAtRule(if_rule) => {
+            let was = f.context().in_control_directive().replace(true);
+            scss::write_sass_if_at_rule(if_rule, f);
+            f.context().in_control_directive().set(was);
+        }
         Statement::UnknownSassAtRule(unknown) => {
             // Same string-params contract as the Unknown prelude in `write_at_rule`:
             // Prettier prints unknown at-rule params verbatim.

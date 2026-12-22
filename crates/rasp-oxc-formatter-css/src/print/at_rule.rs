@@ -157,6 +157,9 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
         && matches!(at_rule.prelude, Some(AtRulePrelude::SassEach(_) | AtRulePrelude::SassFor(_)))
         || (matches!(at_rule.prelude, Some(AtRulePrelude::SassExpr(_)))
             && matches!(name_raw, "if" | "else" | "while"));
+    if is_control_directive {
+        f.context().in_control_directive().set(true);
+    }
 
     if let Some(prelude) = &at_rule.prelude {
         // postcss folds a no-gap prelude other than a paren or a string into the at-rule NAME
