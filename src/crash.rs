@@ -36,7 +36,6 @@ pub(crate) fn watch() {
             Some(earlier) => rasp_crash::recall(earlier),
             None => STUCK.store(true, Ordering::Release),
         }
-        crate::child::release_signals();
     }
     std::panic::set_hook(Box::new(crashed));
     rasp_crash::before_first(watch::start);
@@ -180,7 +179,8 @@ fn stopped_from_outside(open: &[Work], reason: &str) {
 fn leave(again: Option<(Vec<Suspect>, usize)>, what: &str) -> ! {
     #[cfg(unix)]
     _ = nix::unistd::alarm::set(LONGEST_EXIT);
-    crate::child::hold_signals();
+    crate::child::watch_signals();
+    let _printed = std::io::stdout().lock();
     let written = rasp_write::wait_and_block();
     crate::child::end_all();
     remove_folders();
@@ -253,24 +253,18 @@ fn restart(suspects: Vec<Suspect>, rounds: usize, written: RwLockWriteGuard<'_, 
             crashes.push(crash);
         }
     }
-    let mut file = state_file()?;
-    serde_json::to_writer(
-        &mut file,
-        &Earlier {
-            crashes,
-            suspects,
-            rounds,
-            kept: rasp_crash::all_kept(),
-        },
-    )?;
-    file.flush()?;
-    let path = file.into_temp_path().keep()?;
+    let path = save(&serde_json::to_vec(&Earlier {
+        crashes,
+        suspects,
+        rounds,
+        kept: rasp_crash::all_kept(),
+    })?)?;
     let mut command = Command::new(this_program()?);
     _ = command
         .args(std::env::args_os().skip(1))
         .env(STATE, &path)
         .env(RESTARTED, process());
-    if crate::child::interrupted() {
+    if !crate::child::signals_end_rasp_at_once() {
         drop(std::fs::remove_file(&path));
         drop(written);
         stay_here();
@@ -280,16 +274,18 @@ fn restart(suspects: Vec<Suspect>, rounds: usize, written: RwLockWriteGuard<'_, 
     Err(error.into())
 }
 
-fn state_file() -> std::io::Result<tempfile::NamedTempFile> {
-    let create = |folder: &Path| {
-        tempfile::Builder::new()
+fn save(state: &[u8]) -> std::io::Result<PathBuf> {
+    let save_in = |folder: &Path| {
+        let mut file = tempfile::Builder::new()
             .prefix("rasp-crash-")
-            .tempfile_in(folder)
+            .tempfile_in(folder)?;
+        file.write_all(state)?;
+        Ok(file.into_temp_path().keep()?)
     };
-    create(&std::env::temp_dir()).or_else(|error| {
+    save_in(&std::env::temp_dir()).or_else(|error: std::io::Error| {
         ["/tmp", "/var/tmp", "/dev/shm"]
             .iter()
-            .find_map(|folder| create(Path::new(folder)).ok())
+            .find_map(|folder| save_in(Path::new(folder)).ok())
             .ok_or(error)
     })
 }
@@ -366,11 +362,10 @@ fn line(crash: &Crash) -> String {
 }
 
 fn stopped_line(engine: &str) -> String {
-    let crashes = rasp_crash::crashes()
-        .iter()
-        .filter(|crash| crash.engine == engine)
-        .count();
-    format!("{engine} crashed on {crashes} files, so it was stopped and did not finish the others")
+    format!(
+        "{engine} crashed on {} files, so it was stopped and did not finish the others",
+        rasp_crash::crashes_of(engine)
+    )
 }
 
 pub(crate) fn failures() -> impl Iterator<Item = ToolFailure> {

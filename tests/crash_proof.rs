@@ -307,7 +307,10 @@ fn an_engine_that_crashes_on_every_file_is_stopped_and_the_rest_goes_on() {
     let output = project.rasp(&["fmt", "."], "the CSS formatter=.css");
     assert_left_out(&output, "the CSS formatter", "f00.css");
     assert_eq!(
-        times(&output, "crashed on 10 files, so it was stopped"),
+        times(
+            &output,
+            "files, so it was stopped and did not finish the others"
+        ),
         1,
         "{}",
         text(&output)
@@ -767,13 +770,11 @@ fn a_stopped_engine_still_reports_what_it_wrote() {
     }
 }
 
-#[test]
-fn a_crash_in_a_check_does_not_end_the_mcp_server() {
-    let project = Project::new(&[
-        ("rasp.toml", ""),
-        ("a.sh", "<<<<<<< a\n=======\n>>>>>>> b\n"),
-        ("b.sh", "echo\n"),
-    ]);
+fn check_through_mcp(
+    project: &Project,
+    crashes: &str,
+    arguments: &serde_json::Value,
+) -> serde_json::Value {
     let request = |id: u8, method: &str, params: serde_json::Value| {
         serde_json::json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
             .to_string()
@@ -783,12 +784,12 @@ fn a_crash_in_a_check_does_not_end_the_mcp_server() {
         request(
             1,
             "tools/call",
-            serde_json::json!({ "name": "check", "arguments": {} }),
+            serde_json::json!({ "name": "check", "arguments": arguments }),
         ),
         request(2, "ping", serde_json::json!({})),
     ]
     .concat();
-    let output = piped(&project, &["mcp"], "check=b.sh", &input);
+    let output = piped(project, &["mcp"], crashes, &input);
     assert_eq!(output.status.code(), Some(0), "{}", text(&output));
     let replies: Vec<serde_json::Value> = stdout(&output)
         .lines()
@@ -796,9 +797,122 @@ fn a_crash_in_a_check_does_not_end_the_mcp_server() {
         .collect();
     assert_eq!(replies.len(), 2, "{replies:?}");
     let check = replies.iter().find(|reply| reply["id"] == 1).unwrap();
-    let result = &check["result"]["structuredContent"];
-    assert_eq!(result["errors"], 2, "{check}");
-    assert!(result["failed"].to_string().contains("b.sh"), "{check}");
+    assert_eq!(check["result"]["isError"], false, "{check}");
+    check["result"]["structuredContent"].clone()
+}
+
+#[test]
+fn a_crash_in_a_check_does_not_end_the_mcp_server() {
+    let project = Project::new(&[
+        ("rasp.toml", ""),
+        ("a.sh", "<<<<<<< a\n=======\n>>>>>>> b\n"),
+        ("b.sh", "echo\n"),
+    ]);
+    let result = check_through_mcp(&project, "check=b.sh", &serde_json::json!({}));
+    assert_eq!(result["errors"], 2, "{result}");
+    assert_eq!(result["files_checked"], 2, "{result}");
+    assert!(result["failed"].to_string().contains("b.sh"), "{result}");
+}
+
+fn git(project: &Project, arguments: &[&str]) {
+    let output = Command::new("git")
+        .args(["-c", "user.name=a", "-c", "user.email=a@example.com"])
+        .args(arguments)
+        .current_dir(project.folder.path())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", text(&output));
+}
+
+#[test]
+fn an_mcp_check_of_changed_files_in_a_folder_writes_nothing() {
+    let project = Project::new(&[
+        ("rasp.toml", ""),
+        ("src/a.sh", "echo   \n"),
+        ("b.sh", "echo   \n"),
+    ]);
+    git(&project, &["init", "-q"]);
+    let result = check_through_mcp(
+        &project,
+        "",
+        &serde_json::json!({ "changed": true, "paths": ["src"], "fix": true }),
+    );
+    assert_eq!(result["files_checked"], 1, "{result}");
+    assert_eq!(project.read("src/a.sh"), "echo   \n");
+}
+
+#[test]
+fn doctor_does_not_compare_with_a_base_that_ruff_failed_on() {
+    let project = Project::new(&[
+        (
+            "pyproject.toml",
+            "[project]\nname = \"a\"\nversion = \"1.0.0\"\n",
+        ),
+        ("a.py", "import os\n"),
+        ("old.py", "import os\n"),
+    ]);
+    git(&project, &["init", "-q"]);
+    git(&project, &["add", "."]);
+    git(&project, &["commit", "-qm", "a"]);
+    std::fs::remove_file(project.path("old.py")).unwrap();
+    let arguments = ["doctor", "--base", "HEAD"];
+    let output = project.rasp(&arguments, "");
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    let output = project.rasp(&arguments, "ruff=old.py");
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output));
+    assert!(
+        stderr(&output).contains("ruff failed on HEAD, so there is nothing to compare"),
+        "{}",
+        text(&output)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_signal_during_a_restart_ends_the_run() {
+    use std::os::unix::process::ExitStatusExt as _;
+    let files: Vec<(String, &str)> = (0..300).map(|n| (format!("a{n}.css"), "a{b:c;}")).collect();
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(name, text)| (name.as_str(), *text))
+        .collect();
+    let mut sent = 0;
+    for round in 0..40 {
+        let project = Project::new(&files);
+        let mut child = project
+            .command(&["fmt", "."])
+            .env("RASP_CRASH_ON", "the CSS formatter=a7.css")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let restarts = || {
+            std::fs::read_dir(project.scratch.path())
+                .unwrap()
+                .flatten()
+                .any(|entry| {
+                    entry
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with("rasp-crash-")
+                })
+        };
+        while !restarts() && child.try_wait().unwrap().is_none() {
+            std::thread::yield_now();
+        }
+        std::thread::sleep(std::time::Duration::from_micros(round * 40));
+        if child.try_wait().unwrap().is_some() {
+            continue;
+        }
+        sent += 1;
+        let pid = nix::unistd::Pid::from_raw(i32::try_from(child.id()).unwrap());
+        nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGTERM).unwrap();
+        assert_eq!(child.wait().unwrap().signal(), Some(15), "round {round}");
+        let whole =
+            |name: &str| matches!(project.read(name).as_str(), "a{b:c;}" | "a {\n  b: c;\n}\n");
+        assert!(files.iter().all(|(name, _)| whole(name)));
+    }
+    assert!(sent > 20, "only {sent} signals were sent in time");
 }
 
 #[cfg(unix)]

@@ -4,6 +4,7 @@ use std::sync::atomic::AtomicBool;
 
 use serde_json::{Value, json};
 
+use super::changed_files;
 use super::mcp::{
     CANCELLED, FILES, ToolError, ToolResult, bool_arg, diagnostic_schema, limited, path_args,
     paths_schema, project, read_only, shorten,
@@ -140,7 +141,12 @@ impl<'a> Runner<'a> {
         let (root, _) = project()?;
         let mut scope = Vec::new();
         if bool_arg(args, "changed")? {
-            scope.push("--changed".to_owned());
+            drop(changed_files(&root).map_err(|error| {
+                ToolError(format!(
+                    "{error:#}; `changed` needs a git repository, call without it to look at everything"
+                ))
+            })?);
+            scope.push("--changed=HEAD".to_owned());
         }
         for path in path_args(args, &root)? {
             let inside = path.strip_prefix(&root).unwrap_or(&path);
@@ -186,7 +192,7 @@ impl<'a> Runner<'a> {
 }
 
 pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> ToolResult {
-    let fix = bool_arg(args, "fix")?;
+    let fix = command != "check" && bool_arg(args, "fix")?;
     let runner = Runner::new(args, cancelled)?;
     let format = if command == "lint" {
         "--output-format"
@@ -202,15 +208,18 @@ pub(super) fn findings(command: &str, args: &Value, cancelled: &AtomicBool) -> T
     };
     let count = |pointer: &str| report.pointer(pointer).cloned().unwrap_or_else(|| json!(0));
     let (diagnostics, omitted) = limited(items(report.get("diagnostics")));
-    Ok(json!({
+    let mut answer = json!({
         "diagnostics": diagnostics,
         "omitted": omitted,
         "errors": count("/summary/errors"),
         "warnings": count("/summary/warnings"),
         "files_checked": count("/filesChecked"),
-        "fixed": count("/summary/fixesApplied"),
         "failed": items(report.get("failed"))
-    }))
+    });
+    if let Some(answer) = answer.as_object_mut().filter(|_| command != "check") {
+        drop(answer.insert("fixed".to_owned(), count("/summary/fixesApplied")));
+    }
+    Ok(answer)
 }
 
 pub(super) fn format(args: &Value, cancelled: &AtomicBool) -> ToolResult {

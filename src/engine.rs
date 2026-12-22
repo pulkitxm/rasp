@@ -853,7 +853,7 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
         notes: Vec::new(),
         failed: unsaved.into_inner().unwrap_or_else(PoisonError::into_inner),
         diagnostics,
-        files_checked: files.len(),
+        files_checked: rasp_crash::looked_at(ENGINE, &files),
         files_fixed: fixed_files.into_inner(),
         fixes_applied: fixes_applied.into_inner(),
         duration: started.elapsed(),
@@ -884,8 +884,7 @@ fn cached_check(
             diagnostics: Vec::new(),
             fixes: fixed_before(path),
             unsaved: None,
-        })
-        .filter(|before| before.fixes > 0);
+        });
     };
     let state = state
         .map_err(|error| crate::skipped::read_error(path, &error))
@@ -1096,6 +1095,7 @@ pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String
     if skip_by_name(rel) {
         return None;
     }
+    let _reading = rasp_crash::reading(ENGINE, path);
     let text = std::fs::read_to_string(path).ok()?;
     let edits: Vec<Fix> = plan
         .for_file(rel)

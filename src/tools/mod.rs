@@ -863,6 +863,10 @@ fn digests(files: &[PathBuf]) -> HashMap<PathBuf, u128> {
 const FIXERS: &str = "lint fixers";
 const WRITTEN_FIXES: &str = "lint fixes";
 
+fn written_fixes(file: &Path) -> Option<usize> {
+    rasp_crash::kept(WRITTEN_FIXES, file)?.parse().ok()
+}
+
 fn write_fixes(
     root: &Path,
     found: &mut [Found],
@@ -887,10 +891,12 @@ fn write_fixes(
         if let Some(updated) = engine::apply_fixes(&text, fixes)
             && updated != text
         {
+            let before = written_fixes(&absolute);
             crate::write::replace_and(&absolute, updated, || {
+                let count = before.unwrap_or(0) + count;
                 rasp_crash::keep(WRITTEN_FIXES, &absolute, count.to_string());
             })?;
-            outcome.files_fixed += 1;
+            outcome.files_fixed += usize::from(before.is_none());
             outcome.fixes_applied += count;
         }
     }
@@ -956,9 +962,7 @@ pub(crate) fn lint(
             }
             fixed
         });
-        for count in files.iter().filter_map(|file| {
-            rasp_crash::kept(WRITTEN_FIXES, file).and_then(|count| count.parse::<usize>().ok())
-        }) {
+        for count in files.iter().filter_map(|file| written_fixes(file)) {
             outcome.files_fixed += 1;
             outcome.fixes_applied += count;
         }

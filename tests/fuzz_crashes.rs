@@ -645,6 +645,7 @@ fn a_crash_of_every_command_is_seen() {
             ("a.js", "a;\n"),
             ("a.sql", "select 1\n"),
             ("a.css", "a {}\n"),
+            ("package.json", "{\"name\":\"a\"}\n"),
         ]
         .map(|(name, text)| (name.to_owned(), text.to_owned())),
     );

@@ -180,13 +180,12 @@ fn fix_files(root: &Path, files: &[PathBuf]) -> Result<usize> {
             continue;
         };
         let updated = fix_text(&linter, &config, file, &text)?;
-        if updated != text {
+        let changed = updated != text;
+        if changed {
             let written = || rasp_crash::keep(FIXED, file, String::new());
             crate::engine::overwrite(file, &text, &updated, written)?;
-            fixed += 1;
-        } else {
-            fixed += usize::from(before);
         }
+        fixed += usize::from(changed || before);
     }
     Ok(fixed)
 }

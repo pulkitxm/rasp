@@ -303,7 +303,26 @@ pub fn left_out(engine: &str, path: &Path) -> Option<String> {
         .stopped
         .iter()
         .any(|stopped| stopped == engine)
-        .then(|| format!("{engine} crashed on {ENGINE_LIMIT} other files, so it was stopped"))
+        .then(|| {
+            let crashes = crashes_of(engine);
+            format!("{engine} crashed on {crashes} other files, so it was stopped")
+        })
+}
+
+#[must_use]
+pub fn crashes_of(engine: &str) -> usize {
+    crashes()
+        .iter()
+        .filter(|crash| crash.engine == engine)
+        .count()
+}
+
+#[must_use]
+pub fn looked_at(engine: &str, files: &[PathBuf]) -> usize {
+    files
+        .iter()
+        .filter(|file| left_out(engine, file).is_none())
+        .count()
 }
 
 pub fn tell(engine: &str, path: &Path) {

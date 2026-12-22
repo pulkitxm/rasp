@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
 
 use self::config::FailOn;
@@ -447,6 +447,15 @@ fn against_base(
         })
         .collect();
     let base = evaluate(&tree.root, &paths, scope.effective, scope.config)?;
+    if let Some(missing) = base.engines.iter().find(|engine| {
+        engine.status == engines::Status::Failed && ran(&head.engines).contains(engine.name)
+    }) {
+        bail!(
+            "{} failed on {}, so there is nothing to compare its findings with",
+            missing.name,
+            commit.name
+        );
+    }
     let fixed = base::compare(&mut head.all, &base.all);
     let comparable = ran(&head.engines) == ran(&base.engines);
     let note = (!comparable).then(|| {
