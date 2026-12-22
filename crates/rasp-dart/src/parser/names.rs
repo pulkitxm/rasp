@@ -214,13 +214,10 @@ impl Parser {
     }
 
     pub(super) fn typedef_name(&mut self) -> Result<TokenId> {
-        use TokenKind as T;
         let kind = self.kind();
-        let follows = matches!(
-            self.next_kind(),
-            T::OpenParen | T::Lt | T::Eq | T::Semicolon | T::Eof
-        );
-        self.accept_name(kind == T::Identifier || is_pseudo(kind) || (is_built_in(kind) && follows))
+        self.accept_name(
+            kind == TokenKind::Identifier || (is_pseudo(kind) && kind != TokenKind::KwFunction),
+        )
     }
 
     pub(super) fn type_variable_name(&mut self) -> Result<TokenId> {

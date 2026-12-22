@@ -1,6 +1,6 @@
 use super::Parser;
 use super::kinds::{
-    ASSIGNMENT, BITWISE_OR, CASCADE, CONDITIONAL, EQUALITY, MULTIPLICATIVE, POSTFIX, PREFIX,
+    ASSIGNMENT, BITWISE_OR, CASCADE, CONDITIONAL, EQUALITY, MULTIPLICATIVE, POSTFIX,
     RELATIONAL, SELECTOR, is_binary_operator, is_identifier, precedence,
 };
 use super::lookahead::{Place, TypeShape, place};
@@ -54,7 +54,7 @@ impl Parser {
         Ok(expression)
     }
 
-    fn check_value(&self, expression: NodeId) -> Result<()> {
+    pub(super) fn check_value(&self, expression: NodeId) -> Result<()> {
         if let Node::SuperExpression(node) = self.ast.node(expression) {
             return self.fail_at(
                 node.super_keyword,
@@ -72,7 +72,6 @@ impl Parser {
             if parser.at(TokenKind::KwThrow) {
                 let throw_keyword = parser.bump();
                 let expression = parser.any_expression(cascades)?;
-                parser.check_value(expression)?;
                 return Ok(parser.add(ThrowExpression {
                     throw_keyword,
                     expression,
@@ -155,7 +154,7 @@ impl Parser {
         if self.kind_at(open) != TokenKind::Lt || self.method_type_arguments_at(open).is_none() {
             return Ok((node, None));
         }
-        let function = if bang { self.postfix(node)? } else { node };
+        let function = if bang { self.postfix(node) } else { node };
         let start = self.cursor;
         let type_arguments = self.type_argument_list()?;
         if self.at(TokenKind::OpenParen) {
@@ -170,8 +169,12 @@ impl Parser {
                 "this expression can't be used as a constant pattern without parentheses",
             );
         }
+        let named = matches!(
+            self.ast.node(function),
+            Node::SimpleIdentifier(_) | Node::PrefixedIdentifier(_)
+        );
         self.require(
-            self.features.constructor_tearoffs,
+            self.features.constructor_tearoffs || (instantiated && named),
             start,
             "constructor-tearoffs",
         )?;
@@ -183,10 +186,9 @@ impl Parser {
         Ok((reference, None))
     }
 
-    fn postfix(&mut self, operand: NodeId) -> Result<NodeId> {
-        self.check_value(operand)?;
+    fn postfix(&mut self, operand: NodeId) -> NodeId {
         let operator = self.bump();
-        Ok(self.add(PostfixExpression { operand, operator }))
+        self.add(PostfixExpression { operand, operator })
     }
 
     fn operator_precedence(&mut self) -> Result<u8> {
@@ -274,7 +276,7 @@ impl Parser {
                     if !self.at(TokenKind::Bang) {
                         self.check_assignable(node, self.cursor)?;
                     }
-                    self.postfix(node)?
+                    self.postfix(node)
                 }
                 SELECTOR => {
                     let selected = self.selector(node, pending.take(), constant)?;
@@ -282,7 +284,6 @@ impl Parser {
                     selected.0
                 }
                 CONDITIONAL => self.conditional(node)?,
-                PREFIX => return self.unexpected(),
                 _ if self.at(TokenKind::KwIs) => self.is_expression(node)?,
                 _ if self.at(TokenKind::KwAs) => self.as_expression(node)?,
                 _ => {
@@ -321,8 +322,30 @@ impl Parser {
         }
     }
 
+    fn starts_with_dot_shorthand(&self, node: NodeId) -> bool {
+        let mut node = Some(node);
+        while let Some(id) = node {
+            node = match self.ast.node(id) {
+                Node::DotShorthandConstructorInvocation(_)
+                | Node::DotShorthandInvocation(_)
+                | Node::DotShorthandPropertyAccess(_) => return true,
+                Node::PropertyAccess(access) => access.target,
+                Node::IndexExpression(access) => access.target,
+                Node::MethodInvocation(call) => call.target,
+                Node::FunctionExpressionInvocation(call) => Some(call.function),
+                Node::FunctionReference(reference) => Some(reference.function),
+                Node::PostfixExpression(postfix) => Some(postfix.operand),
+                _ => None,
+            };
+        }
+        false
+    }
+
     fn assignment(&mut self, left_hand_side: NodeId, cascades: bool) -> Result<NodeId> {
         self.check_assignable(left_hand_side, self.cursor)?;
+        if self.starts_with_dot_shorthand(left_hand_side) {
+            return self.fail("illegal assignment to non-assignable expression");
+        }
         let operator = self.bump();
         let right_hand_side = self.any_expression(cascades)?;
         self.check_value(right_hand_side)?;
@@ -445,7 +468,7 @@ impl Parser {
                 self.arguments_or_indexes(node, pending, false)
             }
             TokenKind::Question => self.arguments_or_indexes(node, pending, true),
-            TokenKind::Bang => Ok((self.postfix(node)?, None)),
+            TokenKind::Bang => Ok((self.postfix(node), None)),
             _ => self.unexpected(),
         }
     }
@@ -655,7 +678,7 @@ impl Parser {
                 TokenKind::Period | TokenKind::QuestionPeriod => {
                     node = self.access(Some(node), Constant::No)?;
                 }
-                TokenKind::Bang => node = self.postfix(node)?,
+                TokenKind::Bang => node = self.postfix(node),
                 _ => {}
             }
             if pending.is_none() && self.at(TokenKind::Lt) {
