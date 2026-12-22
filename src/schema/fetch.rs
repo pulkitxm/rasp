@@ -36,6 +36,8 @@ const DOWNLOAD: Timeouts = Timeouts {
 
 const SILENT_FOR: Duration = Duration::from_mins(1);
 
+pub(crate) type Silent = Mutex<BTreeMap<String, Instant>>;
+
 pub(crate) fn tls() -> ureq::tls::TlsConfig {
     #[expect(
         deprecated,
@@ -76,37 +78,38 @@ pub(crate) fn download_agent(timeouts: &Timeouts) -> ureq::Agent {
 
 pub(crate) fn download(what: &str, url: &str, limit: u64) -> Result<Vec<u8>> {
     static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    static SILENT: Silent = Mutex::new(BTreeMap::new());
     let agent = AGENT.get_or_init(|| download_agent(&DOWNLOAD));
-    download_with(agent, &DOWNLOAD, what, url, limit)
+    download_with(agent, &DOWNLOAD, &SILENT, what, url, limit)
 }
 
 pub(crate) fn download_with(
     agent: &ureq::Agent,
     timeouts: &Timeouts,
+    silent: &Silent,
     what: &str,
     url: &str,
     limit: u64,
 ) -> Result<Vec<u8>> {
-    static SILENT: Mutex<BTreeMap<String, Instant>> = Mutex::new(BTreeMap::new());
     let host = url::Url::parse(url)?[Position::BeforeHost..Position::AfterPort].to_owned();
-    let silent = || SILENT.lock().unwrap_or_else(PoisonError::into_inner);
-    if silent()
-        .get(&host)
-        .is_some_and(|since| since.elapsed() < SILENT_FOR)
-    {
+    let silent = || silent.lock().unwrap_or_else(PoisonError::into_inner);
+    silent().retain(|_, since| since.elapsed() < SILENT_FOR);
+    if silent().contains_key(&host) {
         bail!("cannot download {what} from {url}: {host} did not answer a moment ago");
     }
-    let attempts = timeouts.backoff.len() + 1;
+    let backoff = if silent().is_empty() {
+        timeouts.backoff
+    } else {
+        &[]
+    };
+    let attempts = backoff.len() + 1;
     let mut attempt = 1;
     loop {
         let error = match fetch(agent, url, limit) {
             Ok(bytes) => return Ok(bytes),
             Err(error) => error,
         };
-        let pause = timeouts
-            .backoff
-            .get(attempt - 1)
-            .filter(|_| transient(&error));
+        let pause = backoff.get(attempt - 1).filter(|_| transient(&error));
         let Some(pause) = pause else {
             let tries = if attempt > 1 {
                 format!(" after {attempt} attempts")
