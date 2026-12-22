@@ -667,6 +667,10 @@ fn kill_group(id: u32) {
 }
 
 #[cfg(windows)]
+#[expect(
+    clippy::exit,
+    reason = "the handler runs on its own thread and ends the process as Ctrl+C would"
+)]
 pub(crate) fn watch_signals() {
     const STATUS_CONTROL_C_EXIT: u32 = 0xC000_013A;
     static WATCHING: std::sync::Once = std::sync::Once::new();

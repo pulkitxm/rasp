@@ -45,3 +45,31 @@ pub(crate) fn stop_and_take_back() -> Stopped {
         _writes: writes,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{add, settle, stop_and_take_back};
+
+    #[test]
+    fn only_an_edit_that_is_still_in_place_is_taken_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = [
+            ("in place", "after", "before"),
+            ("saved since", "mine", "mine"),
+            ("not written yet", "before", "before"),
+            ("verified", "after", "after"),
+        ];
+        for (name, now, _) in files {
+            let path = dir.path().join(name);
+            std::fs::write(&path, now).unwrap();
+            add(&path, "before", "after");
+        }
+        settle(&dir.path().join("verified"));
+        drop(stop_and_take_back());
+        for (name, _, wanted) in files {
+            let path = dir.path().join(name);
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), wanted, "{name}");
+            settle(&path);
+        }
+    }
+}

@@ -1,5 +1,5 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::collections::BTreeMap;
+use std::path::{Component, Path, PathBuf};
 
 use serde::Deserialize;
 
@@ -101,8 +101,10 @@ impl Unit<'_> {
 
 pub(crate) fn units(package: &Package) -> impl Iterator<Item = Unit<'_>> {
     package.targets.iter().flat_map(move |target| {
-        let modes: &[bool] = if target.only_tests() {
+        let modes: &[bool] = if target.is("bench") {
             &[true]
+        } else if target.is("test") {
+            if target.test { &[true] } else { &[] }
         } else if target.test {
             &[false, true]
         } else {
@@ -116,13 +118,20 @@ pub(crate) fn units(package: &Package) -> impl Iterator<Item = Unit<'_>> {
     })
 }
 
-pub(crate) fn failed_units(stderr: &str) -> BTreeSet<String> {
-    stderr
-        .lines()
-        .filter_map(|line| line.strip_prefix("error: ")?.split_once(')'))
-        .filter(|(failure, _)| failure.starts_with("could not compile `"))
-        .map(|(failure, _)| format!("{failure})"))
-        .collect()
+pub(crate) fn failed_units(stderr: &str) -> BTreeMap<String, bool> {
+    let mut lines = stderr.lines().filter(|line| !line.is_empty()).peekable();
+    let mut failed = BTreeMap::new();
+    while let Some(line) = lines.next() {
+        let unit = line
+            .strip_prefix("error: ")
+            .and_then(|error| error.split_once(')'))
+            .filter(|(unit, _)| unit.starts_with("could not compile `"));
+        if let Some((unit, _)) = unit {
+            let crashed = lines.peek().is_some_and(|next| *next == "Caused by:");
+            _ = failed.insert(format!("{unit})"), crashed);
+        }
+    }
+    failed
 }
 
 #[derive(Default, Clone, Copy)]
@@ -159,6 +168,18 @@ impl Coverage {
 
 fn mentions_tests(file: &Path) -> bool {
     std::fs::read(file).map_or(true, |text| memchr::memmem::find(&text, b"test").is_some())
+}
+
+pub(crate) fn without_dots(path: &Path) -> PathBuf {
+    let mut plain = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::ParentDir => _ = plain.pop(),
+            Component::CurDir => {}
+            _ => plain.push(part),
+        }
+    }
+    plain
 }
 
 pub(crate) fn sources(artifact: &Path) -> Vec<PathBuf> {
@@ -229,9 +250,12 @@ mod tests {
         assert_eq!(
             failed_units(stderr),
             [
-                "could not compile `app` (bin \"tool\" test)".to_owned(),
-                "could not compile `app` (lib)".to_owned(),
-                "could not compile `other` (build script)".to_owned(),
+                (
+                    "could not compile `app` (bin \"tool\" test)".to_owned(),
+                    false
+                ),
+                ("could not compile `app` (lib)".to_owned(), false),
+                ("could not compile `other` (build script)".to_owned(), true),
             ]
             .into()
         );

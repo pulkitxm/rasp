@@ -26,8 +26,10 @@ pub(crate) fn past_denied_lints(cargo: &Path) -> Option<Command> {
 
 pub(crate) fn compile_error(code: Option<&str>) -> bool {
     code.is_none_or(|code| {
-        code.strip_prefix('E')
-            .is_some_and(|number| number.bytes().all(|byte| byte.is_ascii_digit()))
+        code == "long_running_const_eval"
+            || code
+                .strip_prefix('E')
+                .is_some_and(|number| number.bytes().all(|byte| byte.is_ascii_digit()))
     })
 }
 
@@ -52,7 +54,8 @@ struct Errors {
 
 impl Errors {
     fn count(&mut self, line: &Line) {
-        if line.level.as_deref() != Some("error") || line.message.starts_with("aborting due to") {
+        let level = line.level.as_deref().unwrap_or_default();
+        if !level.starts_with("error") || line.message.starts_with("aborting due to") {
             return;
         }
         if compile_error(line.code.as_ref().map(|code| code.code.as_str())) {
@@ -70,7 +73,6 @@ fn compile(
 ) -> std::io::Result<ExitStatus> {
     let mut child = Command::new(driver)
         .args(args)
-        .env_remove(DRIVER)
         .stderr(Stdio::piped())
         .spawn()?;
     if let Some(pipe) = child.stderr.take() {
@@ -97,7 +99,7 @@ fn compile_past_denied_lints(
         }
         true
     })?;
-    if status.success() || errors.lints == 0 || errors.others > 0 {
+    if status.code() != Some(1) || errors.lints == 0 || errors.others > 0 {
         return Ok(status);
     }
     args.push("--cap-lints=warn".into());
@@ -116,5 +118,5 @@ pub(crate) fn run() -> Option<ExitCode> {
         .ok()
         .and_then(|status| status.code())
         .and_then(|code| u8::try_from(code).ok());
-    Some(code.map_or(ExitCode::FAILURE, ExitCode::from))
+    Some(ExitCode::from(code.unwrap_or(u8::MAX)))
 }

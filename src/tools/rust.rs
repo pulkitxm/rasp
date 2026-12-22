@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 
@@ -8,7 +8,7 @@ use ignore::gitignore::GitignoreBuilder;
 use serde::Deserialize;
 
 use super::cargo_units::{
-    Coverage, Package, Target, Unit, UnitKey, failed_units, holders, sources, units,
+    Coverage, Package, Target, Unit, UnitKey, failed_units, holders, sources, units, without_dots,
 };
 use super::clippy_wrapper::{compile_error, past_denied_lints};
 use super::lint_cache::Linted;
@@ -417,34 +417,38 @@ fn canonical(path: &Path) -> PathBuf {
 }
 
 fn is_template(manifest: &Path) -> bool {
-    const PLACEHOLDERS: [&str; 3] = ["{{", "{%", "<%"];
-    let marked = |text: &str| PLACEHOLDERS.iter().any(|mark| text.contains(mark));
     let Ok(text) = crate::engine::read_text(manifest) else {
         return false;
     };
-    if let Ok(table) = toml::from_str::<toml::Table>(&text) {
-        return table
-            .iter()
-            .any(|(key, value)| has_placeholder(key, value, &marked));
-    }
-    text.lines()
-        .filter(|line| !line.trim_start().starts_with('#'))
-        .any(|line| marked(line.split(['"', '\'']).next().unwrap_or(line)))
+    toml::from_str(&text).map_or_else(
+        |_| {
+            text.lines()
+                .filter(|line| !line.trim_start().starts_with('#'))
+                .any(|line| is_placeholder(line.split(['"', '\'']).next().unwrap_or(line)))
+        },
+        |table| has_placeholder(&table, false),
+    )
 }
 
-fn has_placeholder(key: &str, value: &toml::Value, marked: &impl Fn(&str) -> bool) -> bool {
-    if key == "metadata" {
-        return false;
-    }
-    marked(key)
-        || match value {
-            toml::Value::String(text) => marked(text),
-            toml::Value::Array(items) => items.iter().any(|item| has_placeholder("", item, marked)),
-            toml::Value::Table(table) => table
-                .iter()
-                .any(|(key, value)| has_placeholder(key, value, marked)),
-            _ => false,
-        }
+fn is_placeholder(text: &str) -> bool {
+    ["{{", "{%", "<%"].iter().any(|mark| text.contains(mark))
+}
+
+fn has_placeholder(table: &toml::Table, dependency: bool) -> bool {
+    table
+        .iter()
+        .filter(|(key, _)| *key != "metadata")
+        .any(|(key, value)| {
+            let read = dependency
+                || key.ends_with("dependencies")
+                || ["name", "version", "edition", "rust-version"].contains(&key.as_str());
+            is_placeholder(key)
+                || match value {
+                    toml::Value::String(text) => read && is_placeholder(text),
+                    toml::Value::Table(table) => has_placeholder(table, read),
+                    _ => false,
+                }
+        })
 }
 
 type Broken = Vec<(PathBuf, anyhow::Error)>;
@@ -464,13 +468,15 @@ fn workspaces(cargo: &Path, root: &Path, files: &[PathBuf]) -> (Vec<Workspace>, 
                 _ = known.insert(canonical(&found.root.join("Cargo.toml")));
                 workspaces.push(found);
             }
-            Err(_) if is_template(&manifest) => {
+            Err(error) if is_template(&manifest) => {
+                let reason = error.to_string();
                 _ = NOTES
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .insert(format!(
-                        "{} is a template, so clippy did not check the crate",
-                        crate::engine::relative(root, &manifest)
+                        "{} is a template, so clippy did not check the crate: {}",
+                        crate::engine::relative(root, &manifest),
+                        reason.lines().next().unwrap_or_default()
                     ));
             }
             Err(error) => broken.push((manifest, error)),
@@ -523,12 +529,20 @@ struct Run {
     broken: BTreeSet<(String, String)>,
     errors: Vec<CrateError>,
     built: BTreeMap<(PathBuf, bool), Vec<PathBuf>>,
-    failed: BTreeSet<String>,
+    failed: BTreeMap<String, bool>,
+    past_lints: bool,
     unavailable: BTreeSet<UnitKey>,
     failure: Option<Output>,
+    refused: bool,
 }
 
 impl Run {
+    fn is_off(&self, target: &Target) -> bool {
+        self.unavailable
+            .iter()
+            .any(|(_, root, _)| *root == target.src_path)
+    }
+
     fn errors_in<'a>(&'a self, target: &'a Target) -> impl Iterator<Item = &'a CrateError> {
         self.errors
             .iter()
@@ -543,8 +557,9 @@ impl Run {
     fn only_lints_failed(&self, unit: &Unit<'_>) -> bool {
         let mut errors = self.errors_in(unit.target).peekable();
         errors.peek().is_some()
+            && !self.past_lints
             && !errors.any(|error| error.stops)
-            && self.failed.contains(&unit.failure())
+            && self.failed.get(&unit.failure()) == Some(&false)
     }
 
     fn finished(&self, unit: &Unit<'_>) -> bool {
@@ -564,7 +579,7 @@ impl Run {
     }
 
     fn stopped_by_lints(&self, workspace: &Workspace) -> bool {
-        let waits = |unit: &Unit<'_>| !self.failed.contains(&unit.failure());
+        let waits = |unit: &Unit<'_>| !self.failed.contains_key(&unit.failure());
         workspace.units().any(|unit| self.only_lints_failed(&unit))
             && self.unfinished(workspace).any(|unit| waits(&unit))
     }
@@ -574,7 +589,9 @@ impl Run {
         for ((root, test), artifacts) in &self.built {
             coverage.add(root.clone(), *test);
             for source in artifacts.iter().flat_map(|artifact| sources(artifact)) {
-                coverage.add(canonical(&workspace.root.join(source)), *test);
+                let path = workspace.root.join(&source);
+                let climbs = source.components().any(|part| part == Component::ParentDir);
+                coverage.add(if climbs { canonical(&path) } else { path }, *test);
             }
         }
         for unit in workspace
@@ -587,7 +604,7 @@ impl Run {
     }
 
     fn record_error(&mut self, target: &Path, place: Option<&Place<'_>>, message: &Message) {
-        if message.level != "error" || message.text.starts_with("aborting due to") {
+        if !message.is_error() || message.text.starts_with("aborting due to") {
             return;
         }
         let text = place.map_or_else(
@@ -611,7 +628,7 @@ impl Run {
         let rule = code
             .strip_prefix("clippy::")
             .map_or_else(|| format!("rustc/{code}"), |lint| format!("clippy/{lint}"));
-        let severity = if message.level == "error" {
+        let severity = if message.is_error() {
             Severity::Error
         } else {
             Severity::Warn
@@ -734,7 +751,11 @@ impl Message {
     }
 
     fn stops_the_crate(&self) -> bool {
-        self.level == "error" && compile_error(self.code())
+        self.is_error() && compile_error(self.code())
+    }
+
+    fn is_error(&self) -> bool {
+        self.level.starts_with("error")
     }
 }
 
@@ -920,18 +941,6 @@ impl<'a> Names<'a> {
     }
 }
 
-fn without_dots(path: &Path) -> PathBuf {
-    let mut plain = PathBuf::new();
-    for part in path.components() {
-        match part {
-            std::path::Component::ParentDir => _ = plain.pop(),
-            std::path::Component::CurDir => {}
-            _ => plain.push(part),
-        }
-    }
-    plain
-}
-
 struct Check<'a> {
     cargo: &'a Path,
     root: &'a Path,
@@ -952,6 +961,7 @@ impl Check<'_> {
             && let Ok(mut whole) = self.output(command, &lock)
         {
             whole.unavailable.clone_from(&run.unavailable);
+            whole.past_lints = true;
             let left = whole.unchecked(self.workspace);
             if left.is_subset(&run.unchecked(self.workspace)) {
                 return Ok(whole);
@@ -981,9 +991,15 @@ impl Check<'_> {
         if let Some(found) = lock.refused(&output) {
             return Ok(Run {
                 found: vec![found],
+                refused: true,
                 ..Run::default()
             });
         }
+        let members: BTreeSet<&str> = workspace
+            .packages
+            .iter()
+            .map(|package| package.id.as_str())
+            .collect();
         let mut run = Run::default();
         let mut names = Names::new(self.root, &workspace.root, self.wanted);
         for line in String::from_utf8_lossy(&output.stdout).lines() {
@@ -991,7 +1007,9 @@ impl Check<'_> {
                 continue;
             };
             if event.reason == "compiler-artifact" {
-                if let (Some(target), Some(profile)) = (event.target, event.profile) {
+                if members.contains(event.package_id.as_str())
+                    && let (Some(target), Some(profile)) = (event.target, event.profile)
+                {
                     run.built
                         .entry((target.src_path, profile.test))
                         .or_default()
@@ -999,7 +1017,7 @@ impl Check<'_> {
                 }
             } else if event.reason == "compiler-message"
                 && let Some(message) = event.message
-                && matches!(message.level.as_str(), "error" | "warning")
+                && (message.is_error() || message.level == "warning")
             {
                 let place = message.primary().map(|span| names.place(span));
                 if let Some(target) = event.target {
@@ -1010,12 +1028,12 @@ impl Check<'_> {
                 }
             }
         }
+        run.built = run
+            .built
+            .into_iter()
+            .map(|((path, test), artifacts)| ((canonical(&path), test), artifacts))
+            .collect();
         if !output.status.success() {
-            run.built = run
-                .built
-                .into_iter()
-                .map(|((path, test), artifacts)| ((canonical(&path), test), artifacts))
-                .collect();
             run.failed = failed_units(&String::from_utf8_lossy(&output.stderr));
             run.failure = Some(output);
         }
@@ -1026,7 +1044,8 @@ impl Check<'_> {
         let optional: Vec<Unit<'_>> = run
             .unfinished(self.workspace)
             .filter(|unit| {
-                !unit.target.required_features.is_empty() && !run.failed.contains(&unit.failure())
+                !unit.target.required_features.is_empty()
+                    && !run.failed.contains_key(&unit.failure())
             })
             .collect();
         if optional.is_empty() {
@@ -1248,18 +1267,24 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
     for (manifest, error) in broken {
         linted.failed.push(failure(&manifest, error.to_string()));
     }
-    for workspace in workspaces {
+    let mut alone = Vec::new();
+    for workspace in &workspaces {
         let check = Check {
             cargo: &cargo,
             root,
-            workspace: &workspace,
+            workspace,
             wanted: &wanted,
             online,
         };
         match check.run() {
             Ok(run) => {
-                for (manifest, reason) in unchecked(&workspace, &run, files, &wanted) {
+                let asked = asked(workspace, files);
+                let coverage = run.coverage(&workspace);
+                for (manifest, reason) in unchecked(workspace, &run, &asked, &coverage, &wanted) {
                     linted.failed.push(failure(&manifest, reason));
+                }
+                if !run.refused {
+                    alone.extend(left_out(workspace, &run, &asked, &coverage));
                 }
                 linted.found.extend(run.found);
             }
@@ -1269,16 +1294,58 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
             }
         }
     }
+    note_left_out(root, &alone);
     linted
         .found
         .retain(|item| item.rule == "cargo/lockfile" || wanted.contains(&item.path));
     linted
 }
 
+struct Asked<'a> {
+    file: PathBuf,
+    name: &'a Path,
+    holders: Vec<&'a Target>,
+}
+
+fn asked<'a>(workspace: &'a Workspace, files: &'a [PathBuf]) -> Vec<Asked<'a>> {
+    let members: BTreeMap<PathBuf, &Package> = workspace
+        .packages
+        .iter()
+        .map(|package| (canonical(&package.manifest_path), package))
+        .collect();
+    let workspace_manifest = canonical(&workspace.root.join("Cargo.toml"));
+    let mut packages: HashMap<&Path, Option<Vec<&Target>>> = HashMap::new();
+    let mut asked = Vec::new();
+    for name in files {
+        let targets = packages
+            .entry(name.parent().unwrap_or(name))
+            .or_insert_with(|| {
+                let manifest = canonical(&manifest(name)?);
+                if let Some(package) = members.get(&manifest) {
+                    Some(package.targets.iter().collect())
+                } else {
+                    (manifest == workspace_manifest)
+                        .then(|| workspace.packages.iter().flat_map(|p| &p.targets).collect())
+                }
+            });
+        if let Some(targets) = targets {
+            let file = canonical(name);
+            let holders = holders(&file, targets.iter().copied());
+            asked.push(Asked {
+                file,
+                name,
+                holders,
+            });
+        }
+    }
+    asked
+}
+
 fn unchecked(
     workspace: &Workspace,
     run: &Run,
-    files: &[PathBuf],
+    asked: &[Asked<'_>],
+    coverage: &Coverage,
     wanted: &BTreeSet<String>,
 ) -> Vec<(PathBuf, String)> {
     let Some(output) = &run.failure else {
@@ -1292,40 +1359,14 @@ fn unchecked(
         )];
     }
     let unfinished: Vec<Unit<'_>> = run.unfinished(workspace).collect();
-    if unfinished.is_empty() {
-        return Vec::new();
-    }
-    let members: BTreeMap<PathBuf, &Package> = workspace
-        .packages
-        .iter()
-        .map(|package| (canonical(&package.manifest_path), package))
-        .collect();
-    let workspace_manifest = canonical(&workspace.root.join("Cargo.toml"));
-    let coverage = run.coverage(workspace);
     let mut missed: BTreeMap<&str, Unit<'_>> = BTreeMap::new();
-    for file in files {
-        let Some(manifest) = manifest(file).map(|manifest| canonical(&manifest)) else {
-            continue;
-        };
-        let file = canonical(file);
-        let holders = if let Some(package) = members.get(&manifest) {
-            holders(&file, package.targets.iter())
-        } else if manifest == workspace_manifest {
-            holders(&file, workspace.packages.iter().flat_map(|p| &p.targets))
-        } else {
-            continue;
-        };
+    for Asked { file, holders, .. } in asked {
         let holds = |unit: &Unit<'_>| holders.iter().any(|held| std::ptr::eq(*held, unit.target));
-        let off = |target: &Target| {
-            run.unavailable
-                .iter()
-                .any(|(_, root, _)| *root == target.src_path)
-        };
-        let known = coverage.has(&file)
+        let known = coverage.has(file)
             || unfinished.iter().any(holds)
-            || holders.iter().any(|target| off(target));
+            || holders.iter().any(|target| run.is_off(target));
         for unit in unfinished.iter().filter(|unit| !known || holds(unit)) {
-            if !coverage.covers(&file, unit.test) && !run.is_explained(unit, wanted) {
+            if !coverage.covers(file, unit.test) && !run.is_explained(unit, wanted) {
                 _ = missed.entry(&unit.package.id).or_insert(*unit);
             }
         }
@@ -1341,14 +1382,63 @@ fn unchecked(
         .collect()
 }
 
-pub(crate) fn turned_off(item: &Found) -> Option<FileFailure> {
-    let code = item.rule.strip_prefix("rustc/")?;
-    let code = Some(code).filter(|code| *code != "rustc");
-    (item.severity == Severity::Error && compile_error(code)).then(|| FileFailure {
+fn left_out<'a>(
+    workspace: &Workspace,
+    run: &Run,
+    asked: &[Asked<'a>],
+    coverage: &Coverage,
+) -> Vec<&'a Path> {
+    let unfinished: Vec<Unit<'_>> = run.unfinished(workspace).collect();
+    asked
+        .iter()
+        .filter(|asked| {
+            let holds = |unit: &Unit<'_>| {
+                asked
+                    .holders
+                    .iter()
+                    .any(|held| std::ptr::eq(*held, unit.target))
+            };
+            !coverage.has(&asked.file) && !unfinished.iter().any(holds)
+        })
+        .map(|asked| asked.name)
+        .collect()
+}
+
+fn note_left_out(root: &Path, files: &[&Path]) {
+    let Some(first) = files
+        .iter()
+        .map(|file| crate::engine::relative(root, file))
+        .min()
+    else {
+        return;
+    };
+    let (names, them) = if files.len() == 1 {
+        (first, "it")
+    } else {
+        (
+            format!("{} Rust files, such as {first}", files.len()),
+            "them",
+        )
+    };
+    _ = NOTES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(format!(
+            "clippy did not check {names}: no target includes {them} with the default features on this platform"
+        ));
+}
+
+pub(crate) fn hidden_stop(item: &Found, level: Severity) -> Option<FileFailure> {
+    let stops = item.rule == "cargo/lockfile"
+        || item
+            .rule
+            .strip_prefix("rustc/")
+            .is_some_and(|code| compile_error(Some(code).filter(|code| *code != "rustc")));
+    (stops && item.severity == Severity::Error && level != Severity::Error).then(|| FileFailure {
         tool: "clippy",
         path: item.path.clone(),
         reason: format!(
-            "line {}: {} ({} is off, but it stops clippy)",
+            "line {}: {} (your config lowers {}, but it stops clippy)",
             item.line, item.message, item.rule
         ),
     })

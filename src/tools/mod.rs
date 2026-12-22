@@ -961,10 +961,10 @@ pub(crate) fn lint(
         } else {
             item.severity
         };
+        if let Some(failure) = rust::hidden_stop(&item, severity) {
+            failures.push((Linter::Clippy, anyhow::Error::new(failure)));
+        }
         if severity == Severity::Off {
-            if let Some(failure) = rust::turned_off(&item) {
-                failures.push((Linter::Clippy, anyhow::Error::new(failure)));
-            }
             continue;
         }
         let (text, index) = texts.entry(item.path.clone()).or_insert_with(|| {
