@@ -8,9 +8,10 @@ use cow_utils::CowUtils;
 use oxc_css_parser::ast::{
     AttributeSelector, AttributeSelectorMatcherKind, AttributeSelectorValue, Combinator,
     CombinatorKind, ComplexSelector, ComplexSelectorChild, CompoundSelector, CompoundSelectorList,
-    InterpolableIdent, InterpolableStr, KeyframeSelector, NsPrefixKind, Nth, NthIndex,
-    PseudoClassSelector, PseudoClassSelectorArgKind, PseudoElementSelector,
-    PseudoElementSelectorArgKind, SelectorList, SimpleSelector, TypeSelector, WqName,
+    InterpolableIdent, InterpolableStr, KeyframeSelector, LessInterpolatedIdentElement,
+    NsPrefixKind, Nth, NthIndex, PseudoClassSelector, PseudoClassSelectorArgKind,
+    PseudoElementSelector, PseudoElementSelectorArgKind, SelectorList, SimpleSelector,
+    TypeSelector, WqName,
 };
 use oxc_formatter_core::{
     FormatElement, Placeholder, PlaceholderPiece, arena_cow_str,
@@ -172,7 +173,9 @@ fn write_relative_selector<'a>(
         .children
         .iter()
         .map(|child| match child {
-            ComplexSelectorChild::CompoundSelector(compound) => compound.children.len(),
+            ComplexSelectorChild::CompoundSelector(compound) => {
+                compound.children.iter().map(selector_parts).sum()
+            }
             ComplexSelectorChild::Combinator(_) => 1,
         })
         .sum();
@@ -199,6 +202,20 @@ fn write_relative_selector<'a>(
     } else {
         write!(f, group(&body));
     }
+}
+
+fn selector_parts(simple: &SimpleSelector<'_>) -> usize {
+    let (name, has_marker) = match simple {
+        SimpleSelector::Class(class) => (Some(&class.name), true),
+        SimpleSelector::Id(id) => (Some(&id.name), true),
+        SimpleSelector::Nesting(nesting) => (nesting.suffix.as_ref(), true),
+        SimpleSelector::Type(TypeSelector::TagName(tag)) => (Some(&tag.name.name), false),
+        _ => (None, true),
+    };
+    let Some(InterpolableIdent::LessInterpolated(name)) = name else { return 1 };
+    let is_static = |part: &_| matches!(part, LessInterpolatedIdentElement::Static(_));
+    let interpolated = name.elements.iter().filter(|part| !is_static(part)).count();
+    interpolated + usize::from(has_marker || name.elements.first().is_some_and(is_static))
 }
 
 /// Mirrors Prettier's `selector-combinator`.
