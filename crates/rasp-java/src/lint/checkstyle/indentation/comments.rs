@@ -216,6 +216,7 @@ impl<'a, 's> Ends<'a, 's> {
                         Some((_, Data::ExpressionStatement { expr })) => {
                             column == line || column == line_column(file, mark(file, *expr))
                         }
+                        None if self.is_joined_default(case) => column == line,
                         None | Some((_, Data::Block { .. })) => {
                             column >= line.max(self.label_column(case))
                         }
@@ -342,6 +343,18 @@ impl<'a, 's> Ends<'a, 's> {
             file.line_index(token.start) + 1 == file.line_index(comment)
                 && column == line_column(file, token.start)
         })
+    }
+
+    fn is_joined_default(&self, case: Id) -> bool {
+        let file = self.file;
+        let start = file.ast[case].start;
+        let is_default = file
+            .next(start)
+            .is_some_and(|token| token.kind == TokenKind::Keyword(Keyword::Default));
+        let before = file.previous(start);
+        let follows_label = before.is_some_and(|token| file.token_text(token) == ":");
+        let end = before.map_or(0, |token| token.end);
+        is_default && (follows_label || self.has_comment(start, end))
     }
 
     fn label_column(&self, case: Id) -> usize {

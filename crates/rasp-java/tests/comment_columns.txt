@@ -8950,3 +8950,960 @@ class T {
     }
   }
 }
+# 6
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        return a;
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        b();
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+      // y
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        return a;
+      // y
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        b();
+      // y
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# none
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+    // y
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# none
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        return a;
+    // y
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# none
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        b();
+    // y
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+          // y
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# none
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        return a;
+          // y
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# none
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        b();
+          // y
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# none
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+   /* y */
+          // y
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# none
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        return a;
+   /* y */
+          // y
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# none
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        b();
+   /* y */
+          // y
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+      /* y */
+      // y
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        return a;
+      /* y */
+      // y
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        b();
+      /* y */
+      // y
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        return a;
+
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        b();
+
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+
+      // y
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        return a;
+
+      // y
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        b();
+
+      // y
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+      // y
+
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        return a;
+      // y
+
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        b();
+      // y
+
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6
+class T {
+  void m() {
+    switch (a) {
+      // y
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+      case 4:
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        b();
+      // y
+      // z
+      default:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      default:
+@@// x
+      case 0:
+    }
+  }
+}
+# 6
+class T {
+  void m() {
+    switch (a) {
+      // y
+      default:
+@@// x
+      case 0:
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      // y
+      default:
+@@// x
+    }
+  }
+}
+# 8 10
+class T {
+  void m() {
+    switch (a) {
+      // y
+      default:
+@@// x
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 2:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+      case 2:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        b();
+      case 2:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      // y
+      case 2:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+      case 4:
+      case 2:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        b();
+      // y
+      case 2:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        b();
+      // y
+      // z
+      case 2:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 2:
+@@// x
+      case 0:
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      // y
+      case 2:
+@@// x
+      case 0:
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      // y
+      case 2:
+@@// x
+    }
+  }
+}
+# 8 10
+class T {
+  void m() {
+    switch (a) {
+      // y
+      case 2:
+@@// x
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 2:
+@@// x
+      default:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+      case 2:
+@@// x
+      default:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        b();
+      case 2:
+@@// x
+      default:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      // y
+      case 2:
+@@// x
+      default:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+      case 4:
+      case 2:
+@@// x
+      default:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        b();
+      // y
+      case 2:
+@@// x
+      default:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        b();
+      // y
+      // z
+      case 2:
+@@// x
+      default:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 2:
+@@// x
+      default:
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      // y
+      case 2:
+@@// x
+      default:
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 2, 3:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+      case 2, 3:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        b();
+      case 2, 3:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      // y
+      case 2, 3:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+      case 4:
+      case 2, 3:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        b();
+      // y
+      case 2, 3:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        b();
+      // y
+      // z
+      case 2, 3:
+@@// x
+      case 0:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 2, 3:
+@@// x
+      case 0:
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      // y
+      case 2, 3:
+@@// x
+      case 0:
+    }
+  }
+}
+# 4 5 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      // y
+      case 2, 3:
+@@// x
+    }
+  }
+}
+# 8 10
+class T {
+  void m() {
+    switch (a) {
+      // y
+      case 2, 3:
+@@// x
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 2, 3:
+@@// x
+      default:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+      case 2, 3:
+@@// x
+      default:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        b();
+      case 2, 3:
+@@// x
+      default:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      // y
+      case 2, 3:
+@@// x
+      default:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+      case 4:
+      case 2, 3:
+@@// x
+      default:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        b();
+      // y
+      case 2, 3:
+@@// x
+      default:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 1:
+        b();
+      // y
+      // z
+      case 2, 3:
+@@// x
+      default:
+        c();
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      case 2, 3:
+@@// x
+      default:
+    }
+  }
+}
+# 6 7 8 9 10 11
+class T {
+  void m() {
+    switch (a) {
+      // y
+      case 2, 3:
+@@// x
+      default:
+    }
+  }
+}
