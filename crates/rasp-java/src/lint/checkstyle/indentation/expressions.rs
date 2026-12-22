@@ -757,11 +757,17 @@ impl Checker<'_, '_> {
         self.array_body(id, items, open, &levels);
     }
 
-    fn first_inside(&self, open: u32, item: Option<u32>) -> Option<u32> {
-        let comments = &self.file.lexed.comments;
-        let index = comments.partition_point(|comment| comment.start < open);
-        let comment = comments.get(index).map(|comment| comment.start);
-        item.map(|item| comment.map_or(item, |comment| comment.min(item)))
+    fn first_inside(&self, open: u32) -> Option<i32> {
+        let line = self.file.line_text(self.file.line_index(open));
+        let inside = self.column(open) + 1;
+        let from = usize::try_from(inside).ok()?;
+        let units = line.encode_utf16().count();
+        let after = line.encode_utf16().skip(from);
+        let blanks = after.take_while(|unit| {
+            char::from_u32(u32::from(*unit)).is_some_and(|c| c.is_whitespace() && c != '\u{a0}')
+        });
+        let first = from + blanks.count();
+        (first != units).then(|| i32::try_from(first).unwrap_or(i32::MAX))
     }
 
     fn follows_first_sign(&self, open: u32) -> bool {
@@ -793,11 +799,8 @@ impl Checker<'_, '_> {
                 self.exact_first(close, &brace);
             }
             let mut inner = levels.plus(self.by.array).union(&levels.plus(self.by.wrap));
-            let first = self.first_inside(open, items.first().map(|item| self.start(*item)));
-            if let Some(first) = first.filter(|at| self.line(*at) == self.line(open)) {
-                inner = inner
-                    .with(self.column(first))
-                    .with(self.column(open) + self.by.wrap);
+            if let Some(first) = self.first_inside(open).filter(|_| !items.is_empty()) {
+                inner = inner.with(first).with(self.column(open) + self.by.wrap);
             }
             if outer && self.is_first(open) && self.is_in_annotation(id) {
                 inner = inner.with(self.column(open) + self.by.wrap);

@@ -395,7 +395,7 @@ fn read_entries(options: &mut Options<'_>, xml: &str, only_tree: bool) -> Option
 }
 
 struct Layout {
-    is_old: bool,
+    minor: u8,
     has_xpath: bool,
 }
 
@@ -412,18 +412,24 @@ impl Layout {
         let version = id
             .strip_prefix("-//Checkstyle//DTD SuppressionFilter Configuration ")
             .or_else(|| id.strip_prefix("-//Puppy Crawl//DTD Suppressions "));
-        let is_old = matches!(version, Some("1.0" | "1.1"));
-        (has_xpath || is_old || version == Some("1.2")).then_some(Self { is_old, has_xpath })
+        let minor = match version {
+            Some("1.0") => 0,
+            Some("1.1") => 1,
+            Some("1.2") => 2,
+            _ if has_xpath => 2,
+            _ => return None,
+        };
+        Some(Self { minor, has_xpath })
     }
 
     fn allows(&self, is_xpath: bool, values: &HashMap<&str, String>) -> bool {
-        let is_full = ["files", "checks"]
-            .iter()
-            .all(|name| values.contains_key(name));
-        let is_plain = !["id", "message"]
-            .iter()
-            .any(|name| values.contains_key(name));
-        (self.has_xpath || !is_xpath) && (!self.is_old || is_full && is_plain)
+        let has = |name: &str| values.contains_key(name);
+        let is_allowed = match self.minor {
+            0 => has("files") && has("checks") && !has("id") && !has("message"),
+            1 => has("files") && !has("message"),
+            _ => true,
+        };
+        is_allowed && (self.has_xpath || !is_xpath)
     }
 }
 

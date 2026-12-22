@@ -268,8 +268,12 @@ fn step(text: &str, fault: &Fault, folder: &Path) -> Option<(String, Option<Left
             without_token(text, parent(&all, tokens)?, tokens, token)
         }
         Fault::WrongParent { module, parent } => {
-            let module = named(module)?;
             let wrong = simple(parent);
+            let is_wrong = |item: &&Element| {
+                let owner = self::parent(&all, item).map(|owner| simple(&owner.name));
+                item.module && simple(&item.name) == simple(module) && owner == Some(wrong)
+            };
+            let module = all.iter().find(is_wrong)?;
             let right = if wrong == "TreeWalker" {
                 "Checker"
             } else {
@@ -346,10 +350,15 @@ fn found(all: &[Element], places: &Places<'_>) -> Option<Fault> {
             properties.any(|item| item.value.eq_ignore_ascii_case("ignore"))
         })
     };
-    all.iter().find_map(|item| unset(item, places)).or_else(|| {
-        all.iter()
-            .find_map(|item| fault_of(all, item, places).filter(|_| !is_ignored(item)))
-    })
+    let faults = || {
+        let checked = all.iter().filter(|item| !is_ignored(item));
+        checked.filter_map(|item| fault_of(all, item, places))
+    };
+    let is_move = |fault: &Fault| matches!(fault, Fault::WrongParent { .. });
+    let mut unset = all.iter().filter_map(|item| unset(item, places));
+    let fault = unset.next();
+    let fault = fault.or_else(|| faults().find(|fault| !is_move(fault)));
+    fault.or_else(|| faults().next())
 }
 
 fn unset(item: &Element, places: &Places<'_>) -> Option<Fault> {
