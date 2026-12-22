@@ -143,6 +143,7 @@ pub struct Variable<'s> {
     pub modifiers: Id,
     pub name: &'s str,
     pub ty: Option<Id>,
+    pub is_var: bool,
     pub receiver_name: Option<Id>,
     pub init: Option<Id>,
     pub enum_constant: bool,
@@ -421,6 +422,13 @@ pub struct Ast<'s> {
 }
 
 impl<'s> Ast<'s> {
+    #[must_use]
+    pub fn with_capacity(nodes: usize) -> Self {
+        Self {
+            nodes: Vec::with_capacity(nodes),
+        }
+    }
+
     pub fn push(&mut self, start: u32, end: u32, data: Data<'s>) -> Id {
         let id = Id(u32::try_from(self.nodes.len()).unwrap_or(u32::MAX));
         self.nodes.push(Node { start, end, data });

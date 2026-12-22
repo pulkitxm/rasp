@@ -9,5 +9,8 @@ rust-version = "1.98"
 keywords = ["java", "formatter", "google-java-format"]
 categories = ["development-tools"]
 
+[dependencies]
+unicode-ident = "1.0.27"
+
 [lints.rust]
 unsafe_code = "forbid"

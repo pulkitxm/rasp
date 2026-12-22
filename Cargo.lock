@@ -4520,6 +4520,9 @@ dependencies = [
 [[package]]
 name = "rasp-java"
 version = "0.1.4"
+dependencies = [
+ "unicode-ident",
+]
 
 [[package]]
 name = "rasp-markup-fmt"
