@@ -284,6 +284,20 @@ event.type.startsWith("touch");
 
 rasp reports the finding and leaves the code as it is, unless the value is a string or a template literal. The ESLint plugin does not fix such a value on its own either.
 
+## JavaScript: a template tag that is a statement stays on its line
+
+A site generator such as Jekyll fills in `{{ content }}` in a script. JavaScript reads the tag as a block inside a block, and Prettier 3.10.3 writes it over five lines:
+
+```text
+{
+  {
+    content;
+  }
+}
+```
+
+The generator no longer finds the tag then. rasp leaves a block that starts with `{{` and ends with `}}` on one line as it is written.
+
 ## PHP: the project's oldest PHP version decides the syntax
 
 mago 1.66.3 formats for the newest PHP version unless a mago config names another one. In a project that supports PHP 8.1, as this `composer.json` says, it writes code that PHP 8.1 refuses:
@@ -911,10 +925,6 @@ rasp prints:
 
 Prettier 3.10.3 deletes a comment between some tokens, moves a `;` or an `!important` into a `//` comment, or needs two or three runs until the result stops changing. rasp keeps every comment between the tokens it was written between, and a second run changes nothing. Where Prettier settles after more runs, rasp prints that result at once.
 
-## JavaScript: a template tag that is a statement stays on its line
-
-A site generator such as Jekyll fills in `{{ content }}` in a script. JavaScript reads the tag as a block inside a block, and Prettier 3.10.3 writes it over five lines. The generator no longer finds the tag then. rasp prints a block that starts with `{{` and ends with `}}` on the same line as written.
-
 With the source:
 
 ```text
@@ -1093,18 +1103,6 @@ text
 ---
 
 more
-
-{{ content }}
-```
-
-Prettier prints the following, rasp keeps the source:
-
-```text
-{
-  {
-    content;
-  }
-}
 ```
 
 ## Markdown: a list item that holds only dashes stays a list item

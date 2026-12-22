@@ -20,7 +20,11 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArenaVec<'a, Statem
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, BlockStatement<'a>> {
     fn write(&self, f: &mut JsFormatter<'_, 'a>) {
         if is_template_tag(self, f) {
-            return write!(f, FormatSuppressedNode(self.span));
+            write!(f, FormatSuppressedNode(self.span));
+            if f.source_text().next_byte_skipping(self.span.end, |_| false) == Some(b';') {
+                write!(f, ";");
+            }
+            return;
         }
         write!(f, "{");
 
@@ -38,11 +42,16 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, BlockStatement<'a>> {
 }
 
 fn is_template_tag(block: &BlockStatement<'_>, f: &JsFormatter<'_, '_>) -> bool {
+    let [Statement::BlockStatement(inner)] = &block.body[..] else {
+        return false;
+    };
     let source = f.source_text().text_for(&block.span);
-    source.starts_with("{{")
-        && source.ends_with("}}")
-        && !source.contains('\n')
-        && matches!(&block.body[..], [Statement::BlockStatement(inner)] if !is_empty_block(&inner.body))
+    matches!(&inner.body[..], [Statement::ExpressionStatement(_)])
+        && !source.contains(['\n', '\r'])
+        && source
+            .strip_prefix("{{")
+            .and_then(|tag| tag.strip_suffix("}}"))
+            .is_some_and(|tag| !tag.trim_end().ends_with(';'))
 }
 
 pub fn write_block_with_first_comments<'a>(
