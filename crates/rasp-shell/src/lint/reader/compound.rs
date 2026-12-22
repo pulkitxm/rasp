@@ -40,7 +40,10 @@ impl Reader {
             return self.stuck();
         }
         if self.eat("{") {
-            _ = self.space() || self.eat_while(is_name) > 0;
+            if !self.space() && self.peek().is_some_and(is_name_start) {
+                _ = self.eat_while(is_name);
+                _ = self.eat("}");
+            }
             _ = self.comment();
             return self.fail_at(self.at);
         }
@@ -322,9 +325,7 @@ impl Reader {
         self.miscased(&["in"]);
         if self.sees("in") && !self.look(2).is_some_and(is_name) {
             self.at += 2;
-            if self.peek().is_some_and(|c| !ends_word(c)) {
-                return Err(self.fail());
-            }
+            self.end_of_in()?;
             self.loop_words()?;
         } else if self.eat(";") {
             self.all_space()?;
@@ -350,9 +351,10 @@ impl Reader {
         self.all_space()?;
         if self.sees("in") && !self.look(2).is_some_and(is_name) {
             self.at += 2;
-            if self.peek().is_some_and(|c| !ends_word(c)) {
-                self.note_at(1058, self.at - 2);
-                return Err(self.fail());
+            let at = self.at - 2;
+            if let Err(fail) = self.end_of_in() {
+                self.note_at(1058, at);
+                return Err(fail);
             }
             self.loop_words()?;
         } else {
@@ -366,6 +368,18 @@ impl Reader {
             self.all_space()?;
         }
         self.loop_body(head)
+    }
+
+    fn end_of_in(&mut self) -> Res<()> {
+        let skipped = self.after_continuations(0);
+        if self.peek() == Some('#') {
+            self.note_at(1099, self.at);
+        } else if self.peek() == Some('[') {
+            self.note_at(1069, self.at);
+        } else if !self.keyword_ends(0) {
+            return Err(self.fail_at(self.at + skipped));
+        }
+        Ok(())
     }
 
     fn loop_words(&mut self) -> Res<()> {
@@ -410,18 +424,16 @@ impl Reader {
             }
             return Err(self.fail());
         }
+        if self.peek() == Some('(') {
+            self.note_at(1036, self.at);
+        }
         self.all_space()?;
         if !self.sees("in") {
             self.miscased(&["in"]);
             return Err(self.fail_at(self.at + self.tried(&["in"])));
         }
         self.at += 2;
-        if self
-            .peek()
-            .is_some_and(|c| !is_space(c) && !matches!(c, '\n' | '\r' | '(' | ';' | '#'))
-        {
-            return Err(self.fail());
-        }
+        self.end_of_in()?;
         _ = self.space();
         if self.sees_directive() {
             self.note_at(1126, self.at);
@@ -497,6 +509,9 @@ impl Reader {
 
     fn function_clause(&mut self) -> Res<bool> {
         let start = self.at;
+        if self.look(8) == Some('\\') {
+            return Ok(false);
+        }
         self.at += 8;
         _ = self.space();
         let name = self.at;
