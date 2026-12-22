@@ -242,6 +242,7 @@ fn formatted(value: &Value, clause: u8, precision: usize, output: &mut Vec<u8>) 
 
 pub(super) fn format(text: &str, args: &[Value]) -> Answer {
     let mut rest = text.as_bytes();
+    let count = args.len();
     let mut args = args.iter().enumerate();
     let mut output = Vec::with_capacity(text.len());
     let start = "could not parse formatting clause";
@@ -257,7 +258,7 @@ pub(super) fn format(text: &str, args: &[Value]) -> Answer {
             continue;
         }
         let Some((_, value)) = args.next() else {
-            return Err(Trouble::Unsure);
+            return fault(format!("index {count} out of range"));
         };
         if rest.is_empty() {
             return fault("unexpected end of string");

@@ -4,6 +4,8 @@ Copyright 2018-2026 Google LLC
 Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 */
 
+use std::rc::Rc;
+
 use super::antlr::Predictor;
 use super::ast::{Expr, Node};
 use super::checker::{Facts, TypeChecker};
@@ -84,7 +86,7 @@ impl Compiled {
         self.evaluator(provider, variables, meter).run(&self.expr)
     }
 
-    pub(in super::super) fn has_bad_pattern(
+    pub(in super::super) fn breaks(
         &self,
         provider: &dyn Provider,
         variables: &Bindings<'_>,
@@ -92,18 +94,84 @@ impl Compiled {
     ) -> bool {
         let mut waiting = vec![&self.expr];
         while let Some(expr) = waiting.pop() {
-            if let Node::Call { function, args, .. } = &expr.node
-                && **function == *"matches"
-                && let Some(Ok(Value::Text(pattern))) = args
-                    .last()
-                    .map(|pattern| self.evaluator(provider, variables, meter).run(pattern))
-                && matches!(meter.matches("", &pattern), Err(Trouble::Fault(_)))
-            {
+            waiting.extend(parts(expr));
+            if is_undefined(expr) {
                 return true;
             }
-            waiting.extend(parts(expr));
+            let Node::Call {
+                function,
+                target,
+                args,
+            } = &expr.node
+            else {
+                continue;
+            };
+            let run = |expr| self.evaluator(provider, variables, meter).run(expr);
+            let is_fixed = |expr| !variables.is_empty() || is_constant(expr);
+            let broken = match (&**function, target, &**args) {
+                ("matches", _, [.., pattern]) if is_fixed(pattern) => match run(pattern) {
+                    Ok(Value::Text(pattern)) => {
+                        matches!(meter.matches("", &pattern), Err(Trouble::Fault(_)))
+                    }
+                    _ => false,
+                },
+                (name, None, [arg]) if is_conversion(name) && is_fixed(arg) => {
+                    run(arg).is_ok() && matches!(run(expr), Err(Trouble::Fault(_)))
+                }
+                _ => false,
+            };
+            if broken {
+                return true;
+            }
         }
         false
+    }
+}
+
+fn is_undefined(expr: &Expr) -> bool {
+    let name = |expr: &Expr| match &expr.node {
+        Node::Select { field, .. } => Some(Rc::clone(field)),
+        Node::Ident(name) => Some(Rc::clone(name)),
+        _ => None,
+    };
+    let Node::Select { operand, field, .. } = &expr.node else {
+        return false;
+    };
+    let is_global = matches!(&operand.node, Node::Select { operand, .. }
+        if name(operand).is_some_and(|name| name.trim_start_matches('.') == "google"));
+    let is_known = matches!(&**field, "Any" | "Struct") || field.ends_with("Value");
+    is_known && is_global && name(operand).is_some_and(|name| *name == *"protobuf")
+}
+
+fn is_conversion(name: &str) -> bool {
+    matches!(
+        name,
+        "bool"
+            | "bytes"
+            | "double"
+            | "duration"
+            | "dyn"
+            | "int"
+            | "string"
+            | "timestamp"
+            | "type"
+            | "uint"
+    )
+}
+
+fn is_constant(expr: &Expr) -> bool {
+    match &expr.node {
+        Node::Constant(_) => true,
+        Node::List(items) => items.iter().all(is_constant),
+        Node::Map(entries) => entries
+            .iter()
+            .all(|entry| is_constant(&entry.key) && is_constant(&entry.value)),
+        Node::Call {
+            function,
+            target: None,
+            args,
+        } => is_conversion(function) && args.len() == 1 && args.iter().all(is_constant),
+        _ => false,
     }
 }
 

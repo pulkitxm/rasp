@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use super::ast::{ACCUMULATOR, Expr, FieldEntry, Fold, Id, Node};
 use super::checker::Facts;
-use super::functions;
+use super::functions::{self, NO_OVERLOAD};
 use super::scope::{Meaning, Provider};
 use super::types::{Kind, Type};
 use super::value::{Answer, Object, Trouble, Value, fault};
@@ -18,7 +18,6 @@ use crate::buf::pattern;
 
 const BUDGET: usize = 20_000_000;
 const MAX_PATTERNS: usize = 1_000;
-const NO_OVERLOAD: &str = "no such overload";
 
 type Pattern = Result<Option<regex::bytes::Regex>, String>;
 
@@ -73,34 +72,43 @@ pub(super) struct Evaluator<'e> {
     pub(super) locals: Vec<(Rc<str>, Answer)>,
 }
 
-fn key(value: &Value) -> String {
-    match value {
-        Value::Text(text) => text.to_string(),
-        Value::Bool(value) => value.to_string(),
-        Value::Int(value) => value.to_string(),
-        Value::Uint(value) => value.to_string(),
-        Value::Double(value) => super::format::general(*value),
-        _ => String::new(),
-    }
-}
-
 fn is_plain(value: &Value) -> bool {
     matches!(value, Value::Text(_) | Value::Bool(_))
 }
 
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "only numbers without a fraction are converted"
+)]
+fn whole(item: &Value) -> Answer<i64> {
+    match item {
+        Value::Int(at) => Ok(*at),
+        Value::Uint(at) => i64::try_from(*at).map_err(|_| Trouble::Unsure),
+        Value::Double(at) if at.fract() == 0.0 && at.abs() < 1e15 => Ok(*at as i64),
+        _ => Err(Trouble::Unsure),
+    }
+}
+
 fn index(container: &Value, item: &Value) -> Answer {
     match (container, item) {
-        (Value::List(items), Value::Int(at)) => {
-            let found = usize::try_from(*at).ok().and_then(|at| items.get(at));
+        (Value::List(items), _) if item.is_number() => {
+            let at = whole(item)?;
+            let found = usize::try_from(at).ok().and_then(|at| items.get(at));
             found.map_or_else(
-                || fault(format!("index out of bounds: {at}")),
+                || fault(format!("index out of bounds: {}", item.plain())),
                 |item| Ok(item.clone()),
             )
         }
         (Value::Map(_), _) if item.is_number() || is_plain(item) => match container.entry(item) {
             Some(value) => Ok(value.clone()),
-            None => fault(format!("no such key: {}", key(item))),
+            None => fault(format!("no such key: {}", item.plain())),
         },
+        (Value::List(_), _) if is_plain(item) => {
+            let name = item.type_name();
+            fault(format!("unsupported index type '{name}' in list"))
+        }
+        (Value::List(_) | Value::Map(_) | Value::Message(_), _) => Err(Trouble::Unsure),
+        _ if item.is_number() || is_plain(item) => fault(format!("no such key: {}", item.plain())),
         _ => Err(Trouble::Unsure),
     }
 }
@@ -163,8 +171,7 @@ impl Evaluator<'_> {
                 let ty = self.field_type(&object.name, name)?;
                 Value::initial(self.provider, &object.name, name, &ty)
             }
-            Value::Map(_) => index(value, &Value::text(name)),
-            _ => Err(Trouble::Unsure),
+            _ => index(value, &Value::text(name)),
         }
     }
 
@@ -203,7 +210,10 @@ impl Evaluator<'_> {
         let items: Vec<Value> = match self.run(&fold.range)? {
             Value::List(items) => items.to_vec(),
             Value::Map(entries) => entries.iter().map(|(key, _)| key.clone()).collect(),
-            _ => return Err(Trouble::Unsure),
+            value => {
+                let name = value.go_name().ok_or(Trouble::Unsure)?;
+                return fault(format!("got '{name}', expected iterable type"));
+            }
         };
         let size = self.locals.len();
         let initial = self.run(&fold.initial);
@@ -250,6 +260,10 @@ impl Evaluator<'_> {
                     _ => Ok(Value::Bool(true)),
                 };
             }
+            ("@in", [_, container]) if matches!(&container.node, Node::List(items) if items.is_empty()) =>
+            {
+                return Ok(Value::Bool(false));
+            }
             _ => {}
         }
         let spaced = self.facts.meanings.get(&id) == Some(&Meaning::Function);
@@ -265,6 +279,9 @@ impl Evaluator<'_> {
                 .first()
                 .map_or(Err(Trouble::Unsure), |value| self.select(value, name)),
             ("_[_]", [container, item]) => index(container, item),
+            ("getField", [container @ (Value::List(_) | Value::Map(_)), item]) => {
+                index(container, item)
+            }
             ("getField", _) => Err(Trouble::Unsure),
             ("matches", [Value::Text(text), Value::Text(pattern)]) => {
                 self.meter.matches(text, pattern)

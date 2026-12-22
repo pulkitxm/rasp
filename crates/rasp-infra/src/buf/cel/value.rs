@@ -14,6 +14,7 @@ use super::types::{Kind, Type};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in super::super) enum Trouble {
     Fault(String),
+    Mismatch,
     Unsure,
 }
 
@@ -91,6 +92,17 @@ impl Value {
         Self::Text(text.into())
     }
 
+    pub(super) fn plain(&self) -> String {
+        match self {
+            Self::Text(text) => text.to_string(),
+            Self::Bool(value) => value.to_string(),
+            Self::Int(value) => value.to_string(),
+            Self::Uint(value) => value.to_string(),
+            Self::Double(value) => super::format::general(*value),
+            _ => String::new(),
+        }
+    }
+
     pub(super) fn is_number(&self) -> bool {
         matches!(self, Self::Int(_) | Self::Uint(_) | Self::Double(_))
     }
@@ -116,6 +128,38 @@ impl Value {
             Self::Type(_) => "type",
         }
         .into()
+    }
+
+    pub(in super::super) fn held_name(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::Null => "structpb.NullValue",
+            Self::Bool(_) => "bool",
+            Self::Int(_) => "int64",
+            Self::Uint(_) => "uint64",
+            Self::Double(_) => "float64",
+            Self::Text(_) | Self::Type(_) => "string",
+            Self::Bytes(_) => "[]uint8",
+            Self::Duration(_) => "time.Duration",
+            Self::Timestamp(..) => "time.Time",
+            Self::List(_) | Self::Map(_) | Self::Message(_) => return None,
+        })
+    }
+
+    pub(super) fn go_name(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::Null => "types.Null",
+            Self::Bool(_) => "types.Bool",
+            Self::Int(_) => "types.Int",
+            Self::Uint(_) => "types.Uint",
+            Self::Double(_) => "types.Double",
+            Self::Text(_) => "types.String",
+            Self::Bytes(_) => "types.Bytes",
+            Self::Duration(_) => "types.Duration",
+            Self::Timestamp(..) => "types.Timestamp",
+            Self::Type(_) => "*types.Type",
+            Self::Message(_) => "*types.protoObj",
+            Self::List(_) | Self::Map(_) => return None,
+        })
     }
 
     pub(super) fn size(&self) -> usize {

@@ -145,7 +145,13 @@ fn join(items: &[Value], separator: &str) -> Answer {
     let mut output = String::new();
     for (index, item) in items.iter().enumerate() {
         let Value::Text(text) = item else {
-            return Err(Trouble::Unsure);
+            return Err(match item {
+                _ if index == 0 => Trouble::Mismatch,
+                _ if item.is_number() || matches!(item, Value::Bool(_)) => {
+                    Trouble::Fault(format!("join: invalid input: {}", item.plain()))
+                }
+                _ => Trouble::Unsure,
+            });
         };
         if index > 0 {
             output.push_str(separator);
@@ -190,7 +196,9 @@ fn single(name: &str, text: &str) -> Option<String> {
 pub(super) fn call(name: &str, args: &[Value]) -> Answer {
     match (name, args) {
         ("contains" | "startsWith" | "endsWith", [whole, part]) => {
-            let (whole, part) = bytes_of(whole).zip(bytes_of(part)).ok_or(Trouble::Unsure)?;
+            let (whole, part) = bytes_of(whole)
+                .zip(bytes_of(part))
+                .ok_or(Trouble::Mismatch)?;
             Ok(Value::Bool(within(name, whole, part)))
         }
         ("charAt", [Value::Text(text), Value::Int(index)]) => character(text, *index),
@@ -223,7 +231,7 @@ pub(super) fn call(name: &str, args: &[Value]) -> Answer {
         ("join", [Value::List(items)]) => join(items, ""),
         ("join", [Value::List(items), Value::Text(separator)]) => join(items, separator),
         ("format", [Value::Text(text), Value::List(items)]) => super::format::format(text, items),
-        (_, [Value::Text(text)]) => single(name, text).map(Value::text).ok_or(Trouble::Unsure),
-        _ => Err(Trouble::Unsure),
+        (_, [Value::Text(text)]) => single(name, text).map(Value::text).ok_or(Trouble::Mismatch),
+        _ => Err(Trouble::Mismatch),
     }
 }

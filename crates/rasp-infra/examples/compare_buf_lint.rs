@@ -180,6 +180,7 @@ impl Totals {
 }
 
 fn same_failure(found: &str, want: &str, case: &Path) -> bool {
+    let found = found.trim();
     let case = case.display().to_string();
     let want = want.replace(case.trim_start_matches('/'), ".");
     let yaml = |text: &str| text.split_once(": yaml: ").map(|(file, _)| file.to_owned());

@@ -44,7 +44,7 @@ pub(super) enum Stop {
 impl From<Trouble> for Stop {
     fn from(trouble: Trouble) -> Self {
         match trouble {
-            Trouble::Unsure => Self::Unsure,
+            Trouble::Unsure | Trouble::Mismatch => Self::Unsure,
             Trouble::Fault(message) => Self::Fault(message),
         }
     }
@@ -200,7 +200,13 @@ impl Check<'_, '_> {
                 Ok(Some(format!("{} returned false", quote(&self.text))))
             }
             Ok(Value::Bool(false)) => Ok(Some(self.message.clone())),
-            Ok(_) | Err(Trouble::Unsure) => Err(Stop::Unsure),
+            Ok(value) => match value.held_name() {
+                Some(name) => Err(Stop::Fault(format!(
+                    "runtime error: resolved to an unexpected type {name}"
+                ))),
+                None => Err(Stop::Unsure),
+            },
+            Err(Trouble::Unsure | Trouble::Mismatch) => Err(Stop::Unsure),
             Err(Trouble::Fault(message)) => Err(Stop::Fault(format!(
                 "runtime error: error evaluating {}: {message}",
                 self.id
@@ -293,6 +299,9 @@ impl<'p, 'a> Bench<'_, 'p, 'a> {
             }
             let variables = [("this", this.clone()), moment()];
             let compiled = self.compile(&rule.expression, &view, &variables)?;
+            if compiled.breaks(view.provider(), &[], &self.meter) {
+                return Err(Stop::Silent);
+            }
             checks.push(Check {
                 id: rule.id,
                 message: rule.message,
@@ -387,7 +396,7 @@ impl<'p, 'a> Bench<'_, 'p, 'a> {
             };
             let compiled = self.compile(&expression, &view, &variables)?;
             let bindings = [("rules", Some(value.clone()))];
-            if compiled.has_bad_pattern(&pinned, &bindings, &self.meter) {
+            if compiled.breaks(&pinned, &bindings, &self.meter) {
                 return Err(Stop::Silent);
             }
             level.checks.push(Check {
@@ -445,7 +454,7 @@ impl<'p, 'a> Bench<'_, 'p, 'a> {
                 };
                 let compiled = self.compile(&rule.expression, &view, &variables)?;
                 let bindings = [("rules", Some(whole.clone())), ("rule", Some(own.clone()))];
-                if compiled.has_bad_pattern(view.provider(), &bindings, &self.meter) {
+                if compiled.breaks(view.provider(), &bindings, &self.meter) {
                     return Err(Stop::Silent);
                 }
                 level.checks.push(Check {

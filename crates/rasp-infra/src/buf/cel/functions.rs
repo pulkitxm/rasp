@@ -10,11 +10,12 @@ use super::net;
 use super::strings;
 use super::time::{self, Civil, MAX_SECONDS, MIN_SECONDS};
 use super::value::{Answer, Trouble, Value, fault};
+use crate::buf::names::quote;
 
 const SECOND: i64 = 1_000_000_000;
+pub(super) const NO_OVERLOAD: &str = "no such overload";
 const INTEGER: &str = "integer overflow";
 const UNSIGNED: &str = "unsigned integer overflow";
-const DURATION: &str = "duration overflow";
 const TIMESTAMP: &str = "timestamp overflow";
 const TWO_TO_64: f64 = 18_446_744_073_709_551_616.0;
 const TWO_TO_63: f64 = 9_223_372_036_854_775_808.0;
@@ -28,7 +29,7 @@ fn unsigned(value: Option<u64>) -> Answer {
 }
 
 fn lasting(value: Option<i64>) -> Answer {
-    value.map_or_else(|| fault(DURATION), |value| Ok(Value::Duration(value)))
+    value.map_or_else(|| fault(INTEGER), |value| Ok(Value::Duration(value)))
 }
 
 fn moved(seconds: i64, nanos: i64, by: i128) -> Answer {
@@ -69,7 +70,7 @@ fn add(left: &Value, right: &Value) -> Answer {
         | (Value::Timestamp(seconds, nanos), Value::Duration(by)) => {
             moved(*seconds, *nanos, i128::from(*by))
         }
-        _ => Err(Trouble::Unsure),
+        _ => Err(Trouble::Mismatch),
     }
 }
 
@@ -85,7 +86,7 @@ fn subtract(left: &Value, right: &Value) -> Answer {
         (Value::Timestamp(left, nanos), Value::Timestamp(right, others)) => {
             difference((*left, *nanos), (*right, *others))
         }
-        _ => Err(Trouble::Unsure),
+        _ => Err(Trouble::Mismatch),
     }
 }
 
@@ -110,7 +111,7 @@ fn scale(name: &str, left: &Value, right: &Value) -> Answer {
         ("_/_", Value::Uint(left), Value::Uint(right)) => unsigned(left.checked_div(*right)),
         ("_%_", Value::Int(left), Value::Int(right)) => checked(left.checked_rem(*right), INTEGER),
         ("_%_", Value::Uint(left), Value::Uint(right)) => unsigned(left.checked_rem(*right)),
-        _ => Err(Trouble::Unsure),
+        _ => Err(Trouble::Mismatch),
     }
 }
 
@@ -118,7 +119,7 @@ fn compared(name: &str, left: &Value, right: &Value) -> Answer {
     if left.is_number() && right.is_number() && (left.is_nan() || right.is_nan()) {
         return Ok(Value::Bool(false));
     }
-    let order = left.order(right).ok_or(Trouble::Unsure)?;
+    let order = left.order(right).ok_or(Trouble::Mismatch)?;
     Ok(Value::Bool(match name {
         "_<_" => order.is_lt(),
         "_<=_" => order.is_le(),
@@ -131,7 +132,7 @@ fn contains(item: &Value, container: &Value) -> Answer {
     match container {
         Value::List(items) => Ok(Value::Bool(items.iter().any(|found| item.equals(found)))),
         Value::Map(_) => Ok(Value::Bool(container.entry(item).is_some())),
-        _ => Err(Trouble::Unsure),
+        _ => Err(Trouble::Mismatch),
     }
 }
 
@@ -141,7 +142,7 @@ fn size(value: &Value) -> Answer {
         Value::Bytes(bytes) => bytes.len(),
         Value::List(items) => items.len(),
         Value::Map(entries) => entries.len(),
-        _ => return Err(Trouble::Unsure),
+        _ => return Err(Trouble::Mismatch),
     };
     Ok(Value::Int(i64::try_from(size).unwrap_or(i64::MAX)))
 }
@@ -178,7 +179,7 @@ fn to_int(value: &Value) -> Answer {
             Some(number) => Ok(Value::Int(number)),
             None => failed(value, "int"),
         },
-        _ => Err(Trouble::Unsure),
+        _ => Err(Trouble::Mismatch),
     }
 }
 
@@ -202,8 +203,13 @@ fn to_uint(value: &Value) -> Answer {
                 None => failed(value, "uint"),
             }
         }
-        _ => Err(Trouble::Unsure),
+        _ => Err(Trouble::Mismatch),
     }
+}
+
+fn is_hexadecimal(text: &str) -> bool {
+    let plain = text.strip_prefix(['+', '-']).unwrap_or(text);
+    plain.starts_with("0x") || plain.starts_with("0X")
 }
 
 fn parsed_double(text: &str) -> Option<f64> {
@@ -225,12 +231,12 @@ fn to_double(value: &Value) -> Answer {
         Value::Double(_) => Ok(value.clone()),
         Value::Int(number) => Ok(Value::Double(*number as f64)),
         Value::Uint(number) => Ok(Value::Double(*number as f64)),
-        Value::Text(text) if text.contains(['_', 'x', 'X']) => Err(Trouble::Unsure),
+        Value::Text(text) if is_hexadecimal(text) => Err(Trouble::Unsure),
         Value::Text(text) => match parsed_double(text) {
             Some(number) => Ok(Value::Double(number)),
             None => failed(value, "double"),
         },
-        _ => Err(Trouble::Unsure),
+        _ => Err(Trouble::Mismatch),
     }
 }
 
@@ -247,7 +253,7 @@ fn to_text(value: &Value) -> Answer {
             Ok(text) => text.to_owned(),
             Err(_) => return fault("invalid UTF-8 in bytes, cannot convert to string"),
         },
-        _ => return Err(Trouble::Unsure),
+        _ => return Err(Trouble::Mismatch),
     }))
 }
 
@@ -269,10 +275,11 @@ fn to_moment(value: &Value) -> Answer {
             Ok(Value::Timestamp(*seconds, 0))
         }
         Value::Int(_) => fault(TIMESTAMP),
-        Value::Text(text) => time::timestamp(text)
-            .map(|(seconds, nanos)| Value::Timestamp(seconds, nanos))
-            .ok_or(Trouble::Unsure),
-        _ => Err(Trouble::Unsure),
+        Value::Text(text) => match time::timestamp(text) {
+            Some((seconds, nanos)) => Ok(Value::Timestamp(seconds, nanos)),
+            None => fault(format!("invalid RFC 3339 timestamp {}", quote(text))),
+        },
+        _ => Err(Trouble::Mismatch),
     }
 }
 
@@ -293,7 +300,7 @@ fn converted(name: &str, value: &Value) -> Answer {
         },
         ("timestamp", _) => to_moment(value),
         ("type", _) => Ok(Value::Type(value.type_name())),
-        _ => Err(Trouble::Unsure),
+        _ => Err(Trouble::Mismatch),
     }
 }
 
@@ -302,7 +309,7 @@ fn negate(value: &Value) -> Answer {
         Value::Int(number) => checked(number.checked_neg(), INTEGER),
         Value::Double(number) => Ok(Value::Double(-number)),
         Value::Duration(nanos) => lasting(nanos.checked_neg()),
-        _ => Err(Trouble::Unsure),
+        _ => Err(Trouble::Mismatch),
     }
 }
 
@@ -328,8 +335,17 @@ fn shift(zone: &str) -> Answer<i64> {
         return if known { Ok(0) } else { Err(Trouble::Unsure) };
     };
     let number = |text: &str| -> Answer<i64> {
-        let parsed = text.parse().ok().filter(|_| signed_digits(text));
-        parsed.ok_or(Trouble::Unsure)
+        let valid = signed_digits(text) && text.ends_with(|last: char| last.is_ascii_digit());
+        let reason = if valid {
+            "value out of range"
+        } else {
+            "invalid syntax"
+        };
+        let parsed = text.parse().ok().filter(|_| valid);
+        parsed.map_or_else(
+            || fault(format!("strconv.Atoi: parsing {}: {reason}", quote(text))),
+            Ok,
+        )
     };
     let (hour, minute) = (number(hours)?, number(minutes)?);
     if !(-23..=23).contains(&hour) {
@@ -362,13 +378,13 @@ fn getter(name: &str, value: &Value, zone: Option<&Value>) -> Answer {
                 "getMinutes" => 60 * SECOND,
                 "getSeconds" => SECOND,
                 "getMilliseconds" => 1_000_000,
-                _ => return Err(Trouble::Unsure),
+                _ => return Err(Trouble::Mismatch),
             };
             Some(nanos.wrapping_div(unit))
         }
         _ => None,
     };
-    found.map(Value::Int).ok_or(Trouble::Unsure)
+    found.map(Value::Int).ok_or(Trouble::Mismatch)
 }
 
 fn is_infinite(value: f64, sign: i64) -> bool {
@@ -414,9 +430,65 @@ fn is_unique(items: &[Value]) -> bool {
     true
 }
 
+fn unique(items: &[Value]) -> Answer {
+    let is_bytes = |item: &Value| matches!(item, Value::Bytes(_));
+    let is_scalar =
+        |item: &Value| item.is_number() || matches!(item, Value::Bool(_) | Value::Text(_));
+    match items.split_first() {
+        Some((first, _)) if !is_scalar(first) && !is_bytes(first) => Err(Trouble::Mismatch),
+        Some(_) if !items.iter().all(is_scalar) && !items.iter().all(is_bytes) => {
+            Err(Trouble::Unsure)
+        }
+        _ => Ok(Value::Bool(is_unique(items))),
+    }
+}
+
+fn is_supported(name: &str, left: &Value) -> bool {
+    match left {
+        Value::Int(_)
+        | Value::Uint(_)
+        | Value::Text(_)
+        | Value::Duration(_)
+        | Value::Timestamp(..) => true,
+        Value::Double(_) => name != "_%_",
+        Value::Bytes(_) => !matches!(name, "_-_" | "_*_" | "_/_" | "_%_"),
+        Value::Bool(_) => !matches!(name, "_+_" | "_-_" | "_*_" | "_/_" | "_%_"),
+        Value::List(_) => name == "_+_",
+        _ => false,
+    }
+}
+
+fn refused(name: &str, args: &[Value]) -> Answer {
+    let left = args.first().ok_or(Trouble::Unsure)?;
+    match name {
+        "_+_" | "_-_" | "_*_" | "_/_" | "_%_" | "_<_" | "_<=_" | "_>_" | "_>=_"
+            if is_supported(name, left) =>
+        {
+            fault(NO_OVERLOAD)
+        }
+        "_+_" | "_-_" | "_*_" | "_/_" | "_%_" | "_<_" | "_<=_" | "_>_" | "_>=_" | "size" | "-_" => {
+            fault(format!("{NO_OVERLOAD}: {name}"))
+        }
+        "@in" | "!_" => fault(NO_OVERLOAD),
+        "matches" if !matches!(left, Value::Type(_)) => fault(NO_OVERLOAD),
+        "matches" | "strings.quote" => Err(Trouble::Unsure),
+        _ => {
+            let types: Vec<_> = args.iter().map(Value::type_name).collect();
+            fault(format!("{NO_OVERLOAD}: {name}({})", types.join(", ")))
+        }
+    }
+}
+
 pub(super) fn call(name: &str, args: &[Value]) -> Answer {
+    match dispatch(name, args) {
+        Err(Trouble::Mismatch) => refused(name, args),
+        found => found,
+    }
+}
+
+fn dispatch(name: &str, args: &[Value]) -> Answer {
     if name.starts_with("get") && name != "getField" {
-        let (value, zone) = args.split_first().ok_or(Trouble::Unsure)?;
+        let (value, zone) = args.split_first().ok_or(Trouble::Mismatch)?;
         return getter(name, value, zone.first());
     }
     if let Some(found) = network(name, args) {
@@ -438,9 +510,9 @@ pub(super) fn call(name: &str, args: &[Value]) -> Answer {
         ("isInf", [Value::Double(value), Value::Int(sign)]) => {
             Ok(Value::Bool(is_infinite(*value, *sign)))
         }
-        ("unique", [Value::List(items)]) => Ok(Value::Bool(is_unique(items))),
+        ("unique", [Value::List(items)]) => unique(items),
         (_, [value]) => match strings::call(name, args) {
-            Err(Trouble::Unsure) => converted(name, value),
+            Err(Trouble::Mismatch) => converted(name, value),
             found => found,
         },
         _ => strings::call(name, args),
