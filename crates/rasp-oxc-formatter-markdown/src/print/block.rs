@@ -12,7 +12,11 @@ use oxc_formatter_core::{
 };
 use oxc_markdown_parser::{
     Span,
-    ast::{Block, FootnoteDefinition, Heading, HeadingKind, HtmlBlock, Liquid, MathBlock},
+    ast::{
+        Block, CodeBlockKind, FootnoteDefinition, Heading, HeadingKind, HtmlBlock, Liquid,
+        ListMarker, MathBlock,
+    },
+    lexical,
 };
 
 use crate::{
@@ -478,13 +482,16 @@ pub fn write_block<'a>(
             // Fence lines are verbatim (dialects disagree on their grammar); children are markdown.
             // A blank line after the opener / before the closer stays (Docusaurus style).
             let blank_between = |a: u32, b: u32| f.context().has_blank_between(a, b);
-            let after_opening = d
-                .children
-                .first()
-                .is_some_and(|first| blank_between(d.opening.end, first.span().start));
+            let after_opening = d.children.first().is_some_and(|first| {
+                blank_between(d.opening.end, first.span().start) || ends_directive_line(first, f)
+            });
             let before_closing = d.closing.is_some_and(|closing| {
                 let before = d.children.last().map_or(d.opening.end, |last| last.span().end);
+                let continues_opening = !after_opening
+                    && matches!(d.children.as_slice(), [Block::CodeBlock(code)] if matches!(code.kind, CodeBlockKind::Indented));
                 blank_between(before, closing.start)
+                    || !continues_opening
+                        && d.children.last().is_some_and(ends_before_directive_line)
             });
             let lazy = d
                 .closing
@@ -510,6 +517,35 @@ pub fn write_block<'a>(
         Block::MdxEsm(_) | Block::MdxExpression(_) | Block::MdxJsx(_) => {
             write_verbatim(block.span(), f);
         }
+    }
+}
+
+fn ends_directive_line(first: &Block<'_>, f: &MarkdownFormatter<'_, '_>) -> bool {
+    match first {
+        Block::Blockquote(_) | Block::Table(_) | Block::MathBlock(_) => true,
+        Block::CodeBlock(code) => matches!(code.kind, CodeBlockKind::Fenced { .. }),
+        Block::Heading(heading) => matches!(heading.kind, HeadingKind::Atx),
+        Block::ThematicBreak(rule) => !f.context().slice(rule.span).trim_start().starts_with('-'),
+        Block::List(list) => list.children.first().is_some_and(|item| {
+            !item.children.is_empty()
+                && (matches!(list.marker, ListMarker::Bullet { .. })
+                    || lexical::ordered_number(f.context().slice(item.marker)) == Some(1))
+        }),
+        _ => false,
+    }
+}
+
+fn ends_before_directive_line(last: &Block<'_>) -> bool {
+    match last {
+        Block::CodeBlock(_)
+        | Block::Heading(_)
+        | Block::ThematicBreak(_)
+        | Block::MathBlock(_)
+        | Block::Definition(_) => true,
+        Block::ContainerDirective(d) => {
+            d.closing.is_none() && d.children.last().is_some_and(ends_before_directive_line)
+        }
+        _ => false,
     }
 }
 
