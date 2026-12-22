@@ -31,7 +31,7 @@ fn follows(file: &File<'_>, before: Id, id: Id) -> bool {
         .is_none_or(|token| token.end <= end)
 }
 
-pub(super) fn overloads(file: &File<'_>, found: &mut Vec<Finding>) {
+pub(in super::super) fn overloads(file: &File<'_>, found: &mut Vec<Finding>) {
     for class in classes(file) {
         let is_constant = class.kind == ClassKind::Enum && class.name.is_empty();
         if class.kind == ClassKind::Annotation || is_constant {

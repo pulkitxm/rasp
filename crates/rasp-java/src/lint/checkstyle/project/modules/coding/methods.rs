@@ -5,7 +5,10 @@ use super::super::super::Check;
 use super::super::super::options::Options;
 use super::super::super::source::Source;
 
-fn parameters<'a>(source: &'a Source<'_, '_>, method: Ref) -> impl Iterator<Item = Ref> + 'a {
+pub(super) fn parameters<'a>(
+    source: &'a Source<'_, '_>,
+    method: Ref,
+) -> impl Iterator<Item = Ref> + 'a {
     let all = source.child(method, Kind::Parameters);
     all.into_iter()
         .flat_map(|all| source.children(all))
