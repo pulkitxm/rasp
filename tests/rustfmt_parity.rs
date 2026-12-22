@@ -173,15 +173,13 @@ fn rewrites_a_string(before: &str, after: &str, reason: &str) -> bool {
     let Some(start) = reason
         .split_once("would change the meaning of the code at `")
         .and_then(|(_, token)| token.strip_suffix('`'))
-        .filter(|token| token.starts_with('"'))
+        .filter(|token| token.starts_with('"') && token.matches('"').count() == 1)
     else {
         return false;
     };
-    before.match_indices(start).any(|(index, _)| {
-        let mut parts = before[index..].splitn(3, '"').skip(1);
-        parts
-            .next()
-            .is_some_and(|content| !after.contains(&format!("\"{content}\"")))
+    before.split(start).skip(1).any(|rest| {
+        let end = rest.split('"').next().unwrap_or_default();
+        !after.contains(&format!("{start}{end}\""))
     })
 }
 
