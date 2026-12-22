@@ -373,13 +373,16 @@ pub(crate) fn collect_files(
     paths: &[PathBuf],
     config: &Config,
 ) -> Result<Vec<PathBuf>> {
+    kept_files(root, project_entries(root, paths, config), config)
+}
+
+pub(crate) fn project_entries(root: &Path, paths: &[PathBuf], config: &Config) -> Vec<WalkEntry> {
     let starts: Vec<PathBuf> = if paths.is_empty() {
         vec![root.to_path_buf()]
     } else {
         paths.to_vec()
     };
-    let entries = walk_with(&starts, &[], true, true, config.files.vendored);
-    kept_files(root, entries, config)
+    walk_with(&starts, &[], true, true, config.files.vendored)
 }
 
 pub(crate) fn kept_files(
@@ -444,7 +447,7 @@ fn in_source_tree(start: &Path, dir: &Path) -> bool {
         .is_some_and(|inside| inside.components().any(|part| part.as_os_str() == "src"))
 }
 
-fn holds_tracked_sources(dir: &Path) -> bool {
+pub(crate) fn holds_tracked_sources(dir: &Path) -> bool {
     let Ok(dir) = std::path::absolute(dir) else {
         return false;
     };
@@ -458,7 +461,7 @@ fn holds_tracked_sources(dir: &Path) -> bool {
         .is_some_and(|(index, rel)| tracks_folder(&index, &rel))
 }
 
-fn index_file(top: &Path) -> Option<PathBuf> {
+pub(crate) fn index_file(top: &Path) -> Option<PathBuf> {
     let git = top.join(".git");
     if git.is_dir() {
         return Some(git.join("index"));
@@ -589,7 +592,7 @@ pub(crate) fn walk_by(
     clippy::filetype_is_file,
     reason = "only regular files are read so FIFOs and sockets never block the walk"
 )]
-fn is_regular_file(file_type: std::fs::FileType) -> bool {
+pub(crate) fn is_regular_file(file_type: std::fs::FileType) -> bool {
     file_type.is_file()
 }
 
@@ -686,6 +689,18 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
     let plan = Plan::new(request.config, &request.rule_filter)?;
     let files = select_files(request)?;
     let results = result_cache(request, "check");
+    let mut outcome = check_files(request, &plan, &files, &results, progress);
+    outcome.duration = started.elapsed();
+    Ok(outcome)
+}
+
+pub(crate) fn check_files(
+    request: &Request<'_>,
+    plan: &Plan,
+    files: &[PathBuf],
+    results: &ResultCache,
+    progress: &(dyn Fn(usize) + Sync),
+) -> Outcome {
     let checked = AtomicUsize::new(0);
     let fixed_files = AtomicUsize::new(0);
     let fixes_applied = AtomicUsize::new(0);
@@ -693,7 +708,7 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
         .par_iter()
         .flat_map_iter(|path| {
             let rel = relative(request.root, path);
-            let result = cached_check(&results, path, &rel, &plan, request.fix);
+            let result = cached_check(results, path, &rel, plan, request.fix);
             let done = checked.fetch_add(1, Ordering::Relaxed) + 1;
             if done.is_multiple_of(64) {
                 progress(done);
@@ -710,18 +725,18 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
             }
         })
         .collect();
-    diagnostics.extend(lockfile_conflicts(request.root, &files, &plan));
+    diagnostics.extend(lockfile_conflicts(request.root, files, plan));
     diagnostics.sort();
     progress(files.len());
-    Ok(Outcome {
+    Outcome {
         notes: Vec::new(),
         failed: Vec::new(),
         diagnostics,
         files_checked: files.len(),
         files_fixed: fixed_files.into_inner(),
         fixes_applied: fixes_applied.into_inner(),
-        duration: started.elapsed(),
-    })
+        duration: Duration::ZERO,
+    }
 }
 
 #[derive(Debug)]
@@ -1012,6 +1027,8 @@ fn is_suppressed(suppressions: &[Suppression], line: usize, rule: &str) -> bool 
     })
 }
 
+pub(crate) const LOCKFILE_CONFLICT: &str = "lockfile-conflict";
+
 fn lockfile_conflicts(root: &Path, files: &[PathBuf], plan: &Plan) -> Vec<Diagnostic> {
     const LOCKS: &[(&str, &str)] = &[
         ("package-lock.json", "npm"),
@@ -1053,9 +1070,9 @@ fn lockfile_conflicts(root: &Path, files: &[PathBuf], plan: &Plan) -> Vec<Diagno
                     .find(|(lock, _)| locks.contains_key(lock))
                     .map_or(manifest, |(lock, _)| format!("{prefix}{lock}"))
             };
-            let level = plan.level("lockfile-conflict", &path);
+            let level = plan.level(LOCKFILE_CONFLICT, &path);
             (level != Severity::Off).then(|| Diagnostic {
-                rule: "lockfile-conflict".to_owned(),
+                rule: LOCKFILE_CONFLICT.to_owned(),
                 severity: level,
                 path,
                 line: 1,

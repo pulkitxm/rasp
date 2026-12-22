@@ -1,0 +1,782 @@
+#![cfg(unix)]
+
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::time::{Duration, Instant};
+
+use regex::Regex;
+use serde_json::Value;
+
+const DASH: &str = "\u{2014}";
+
+struct Project {
+    dir: tempfile::TempDir,
+    home: tempfile::TempDir,
+    cwd: PathBuf,
+}
+
+struct Run {
+    code: Option<i32>,
+    stdout: String,
+    stderr: String,
+}
+
+impl PartialEq for Run {
+    fn eq(&self, other: &Self) -> bool {
+        self.code == other.code && self.stdout == other.stdout && self.stderr == other.stderr
+    }
+}
+
+impl std::fmt::Debug for Run {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "exit {:?}\n{}\n--\n{}",
+            self.code, self.stdout, self.stderr
+        )
+    }
+}
+
+fn plain(text: &[u8]) -> String {
+    let text = String::from_utf8_lossy(text);
+    let times = Regex::new(r#"("durationMs": )[0-9.e-]+|(\bin |, )[0-9.]+(µs|ms|s)\b"#).unwrap();
+    times.replace_all(&text, "$1$2TIME").into_owned()
+}
+
+impl Project {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir_in("/tmp").unwrap();
+        let cwd = dir.path().canonicalize().unwrap();
+        let project = Self { dir, home, cwd };
+        assert!(project.git(&["init", "-q", "-b", "main"]));
+        project.write("rasp.toml", "[rules]\ntrailing-whitespace = \"warn\"\n");
+        project.write("src/one.ts", "export const one = 1;\n");
+        project.write("src/two.py", "two = 2  \n");
+        project
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+
+    fn write(&self, name: &str, text: &str) {
+        let path = self.path(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    fn git(&self, args: &[&str]) -> bool {
+        Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args([
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .current_dir(self.dir.path())
+            .output()
+            .unwrap()
+            .status
+            .success()
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_rasp"));
+        _ = command
+            .args(args)
+            .current_dir(&self.cwd)
+            .env("HOME", self.home.path())
+            .env("XDG_CACHE_HOME", self.home.path())
+            .env("RASP_DAEMON_AFTER_MS", "0")
+            .env("RASP_DAEMON_WAIT_MS", "20000")
+            .env_remove("RASP_NO_DAEMON")
+            .env_remove("RASP_NO_CACHE")
+            .env_remove("RASP_CACHE_DIR")
+            .env_remove("GITHUB_ACTIONS");
+        command
+    }
+
+    fn warm(&self, args: &[&str]) -> Run {
+        finish(self.command(args).output().unwrap())
+    }
+
+    fn cold(&self, args: &[&str]) -> Run {
+        let output = self
+            .command(args)
+            .env("RASP_NO_DAEMON", "1")
+            .env("RASP_NO_CACHE", "1")
+            .output();
+        finish(output.unwrap())
+    }
+
+    fn status(&self) -> Value {
+        let run = self.warm(&["daemon", "status", "--json"]);
+        let mut value: Value = serde_json::from_str(&run.stdout).unwrap();
+        value["daemon"].take()
+    }
+
+    fn served(&self) -> u64 {
+        self.status()["served"].as_u64().unwrap_or(0)
+    }
+
+    fn wait_for(&self, what: &str, ready: impl Fn(&Value) -> bool) {
+        let begun = Instant::now();
+        while !ready(&self.status()) {
+            assert!(
+                begun.elapsed() < Duration::from_secs(30),
+                "{what}: {}",
+                self.status()
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn warmed(args: &[&str]) -> Self {
+        let project = Self::new();
+        project.warm_up(args);
+        project
+    }
+
+    fn warm_up(&self, args: &[&str]) {
+        self.wait_for("no answer was kept", |_| {
+            let before = self.served();
+            drop(self.warm(args));
+            self.served() > before
+        });
+    }
+
+    fn assert_served(&self, args: &[&str], what: &str) -> Run {
+        let before = self.served();
+        let warm = self.warm(args);
+        assert_eq!(warm, self.cold(args), "{what}");
+        assert_eq!(self.served(), before + 1, "{what}: not served from memory");
+        warm
+    }
+
+    fn assert_right(&self, args: &[&str], what: &str) -> Run {
+        let warm = self.warm(args);
+        assert_eq!(warm, self.cold(args), "{what}");
+        warm
+    }
+}
+
+impl Drop for Project {
+    fn drop(&mut self) {
+        drop(self.command(&["daemon", "stop"]).output());
+    }
+}
+
+fn finish(output: Output) -> Run {
+    Run {
+        code: output.status.code(),
+        stdout: plain(&output.stdout),
+        stderr: plain(&output.stderr),
+    }
+}
+
+fn settle() {
+    std::thread::sleep(Duration::from_millis(2200));
+}
+
+#[test]
+fn the_first_run_starts_it_and_later_runs_are_served_the_same_bytes() {
+    let project = Project::warmed(&["check"]);
+    for args in [
+        &["check"][..],
+        &[],
+        &["check", "--format", "json"],
+        &["--format", "compact"],
+        &["check", "--format", "sarif"],
+        &["check", "--format", "github"],
+        &["check", "-q"],
+        &["check", "--deny-warnings"],
+    ] {
+        let run = project.assert_served(args, "an unchanged project");
+        assert!(run.stderr.is_empty(), "{run:?}");
+    }
+    assert_eq!(project.warm(&["check", "--deny-warnings"]).code, Some(1));
+}
+
+#[test]
+fn a_saved_file_is_checked_again_at_once() {
+    let project = Project::warmed(&["check"]);
+    settle();
+    for text in [
+        format!("export const one = 1; // a {DASH} b\n"),
+        "export const one = 1;\r\n".to_owned(),
+        "\u{feff}export const one = '日本語 🎉';".to_owned(),
+        String::new(),
+        "x".repeat(3 << 20),
+        "\0binary".to_owned(),
+        "export const one = 2;  \n".to_owned(),
+    ] {
+        project.write("src/one.ts", &text);
+        drop(project.assert_served(&["check"], &format!("{:.40}", text)));
+    }
+}
+
+#[test]
+fn an_edit_that_keeps_size_and_modification_time_is_seen() {
+    let project = Project::warmed(&["check"]);
+    let path = project.path("src/one.ts");
+    for round in 0..6 {
+        let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+        let end = if round % 2 == 0 { "  \n" } else { ";;\n" };
+        std::fs::write(&path, format!("export const one = {round}{end}")).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        drop(project.assert_right(&["check"], &format!("round {round}")));
+    }
+    assert!(project.served() >= 6, "{}", project.status());
+}
+
+#[test]
+fn an_atomic_save_that_replaces_the_file_is_served() {
+    let project = Project::warmed(&["check"]);
+    settle();
+    project.write(
+        "src/.one.ts.tmp",
+        &format!("export const one = '{DASH}';\n"),
+    );
+    std::fs::rename(project.path("src/.one.ts.tmp"), project.path("src/one.ts")).unwrap();
+    let run = project.assert_served(&["check"], "atomic save");
+    assert!(run.stdout.contains("no-em-dash"), "{run:?}");
+}
+
+#[test]
+fn added_removed_and_ignored_files_change_the_answer() {
+    let project = Project::warmed(&["check"]);
+    let steps: [(&str, &dyn Fn()); 10] = [
+        ("add", &|| project.write("src/three.ts", "three  \n")),
+        ("ignore", &|| project.write(".gitignore", "three.ts\n")),
+        ("raspignore", &|| project.write(".raspignore", "two.py\n")),
+        ("whitelist", &|| project.write(".ignore", "!three.ts\n")),
+        ("no whitelist", &|| {
+            std::fs::remove_file(project.path(".ignore")).unwrap();
+        }),
+        ("nested ignore", &|| {
+            project.write("src/.gitignore", "*.ts\n")
+        }),
+        ("exclude", &|| {
+            project.write(".git/info/exclude", "rasp.toml\n")
+        }),
+        ("virtualenv", &|| {
+            project.write("src/pyvenv.cfg", "home = x\n")
+        }),
+        ("remove", &|| {
+            std::fs::remove_file(project.path("src/two.py")).unwrap();
+        }),
+        ("folder", &|| {
+            std::fs::rename(project.path("src"), project.path("lib")).unwrap();
+        }),
+    ];
+    for (what, step) in steps {
+        step();
+        drop(project.assert_right(&["check"], what));
+        if project.path(".ignore").exists() {
+            project.wait_for("no reason", |status| status["refused"].is_string());
+        } else {
+            project.warm_up(&["check"]);
+        }
+        drop(project.assert_right(&["check"], what));
+    }
+}
+
+#[test]
+fn a_config_change_never_gets_the_answer_of_the_old_config() {
+    let project = Project::warmed(&["check"]);
+    project.write("rasp.toml", "[rules]\ntrailing-whitespace = \"error\"\n");
+    assert_eq!(project.assert_right(&["check"], "level").code, Some(1));
+    project.write("rasp.toml", "[files]\nexclude = [\"src/two.py\"]\n");
+    drop(project.assert_right(&["check"], "exclude"));
+    project.write("src/rasp.toml", "preset = \"strict\"\n");
+    drop(project.assert_right(&["check"], "nested"));
+    project.write("rasp.toml", "nope = 1\n");
+    assert_eq!(project.assert_right(&["check"], "broken").code, Some(2));
+    project.write("rasp.toml", "[daemon]\nenabled = false\n");
+    let before = project.status();
+    drop(project.assert_right(&["check"], "turned off"));
+    assert_eq!(project.status()["served"], before["served"]);
+    assert_eq!(project.status()["missed"], before["missed"]);
+}
+
+#[test]
+fn staged_and_changed_runs_use_the_kept_file_list() {
+    let project = Project::warmed(&["check"]);
+    _ = project.git(&["add", "."]);
+    _ = project.git(&["commit", "-qm", "one"]);
+    project.write("src/one.ts", &format!("// {DASH}\n"));
+    _ = project.git(&["add", "."]);
+    project.write("src/two.py", "two = 3  \n");
+    for args in [&["check", "--staged"][..], &["check", "--changed"]] {
+        let run = project.assert_served(args, "a selection");
+        assert!(run.stdout.contains("src/one.ts"), "{run:?}");
+    }
+}
+
+#[test]
+fn paths_with_spaces_symlinks_and_nested_folders_are_right() {
+    let project = Project::new();
+    project.write("a folder/deep er/ünï.ts", "x  \n");
+    project.write("other/file.ts", "y  \n");
+    std::os::unix::fs::symlink(project.path("other"), project.path("a folder/link")).unwrap();
+    std::os::unix::fs::symlink(project.path("other/file.ts"), project.path("alias.ts")).unwrap();
+    for args in [
+        &["check"][..],
+        &["check", "a folder"],
+        &["check", "a folder", "other"],
+    ] {
+        project.warm_up(args);
+        drop(project.assert_served(args, "first"));
+        project.write("a folder/deep er/ünï.ts", &format!("{DASH}\n"));
+        drop(project.assert_served(args, "saved"));
+        project.write("other/file.ts", &format!("{DASH}{DASH}\n"));
+        drop(project.assert_served(args, "saved behind a link"));
+    }
+    let nested = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["check"])
+        .current_dir(project.path("a folder"))
+        .output()
+        .unwrap();
+    assert!(nested.status.code().is_some());
+}
+
+#[test]
+fn an_unreadable_file_is_reported_as_in_a_cold_run() {
+    let project = Project::warmed(&["check"]);
+    let path = project.path("src/one.ts");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    drop(project.assert_right(&["check"], "unreadable"));
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
+    drop(project.assert_right(&["check"], "read-only"));
+}
+
+#[test]
+fn a_project_moved_away_and_replaced_is_not_answered_for_the_old_one() {
+    let project = Project::warmed(&["check"]);
+    let moved = project.home.path().join("moved");
+    std::fs::create_dir(&moved).unwrap();
+    for name in ["src", "rasp.toml", ".git"] {
+        std::fs::rename(project.path(name), moved.join(name)).unwrap();
+    }
+    project.write("rasp.toml", "");
+    project.write("src/one.ts", &format!("{DASH}\n"));
+    _ = project.git(&["init", "-q"]);
+    let run = project.assert_right(&["check"], "replaced");
+    assert!(run.stdout.contains("no-em-dash"), "{run:?}");
+}
+
+#[test]
+fn projects_are_kept_apart() {
+    let (one, two) = (Project::warmed(&["check"]), Project::warmed(&["check"]));
+    two.write("src/one.ts", &format!("{DASH}\n"));
+    assert!(two.warm(&["check"]).stdout.contains("no-em-dash"));
+    assert!(!one.warm(&["check"]).stdout.contains("no-em-dash"));
+    assert_ne!(one.status()["pid"], two.status()["pid"]);
+}
+
+#[test]
+fn a_shared_or_foreign_socket_folder_is_not_used() {
+    let project = Project::new();
+    let dir = project.home.path().join("rasp/daemon");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
+    drop(project.warm(&["check"]));
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+}
+
+#[test]
+fn stop_ends_it_and_the_next_run_starts_another() {
+    let project = Project::warmed(&["check"]);
+    let first = project.status()["pid"].clone();
+    let stopped = project.warm(&["daemon", "stop"]);
+    assert_eq!(stopped.stdout, "stopped the daemon of this project\n");
+    assert_eq!(project.warm(&["daemon", "status"]).stdout, "not running\n");
+    assert_eq!(project.warm(&["daemon", "status"]).code, Some(1));
+    assert_eq!(
+        project.warm(&["daemon", "stop"]).stdout,
+        "no daemon was running for this project\n"
+    );
+    project.warm_up(&["check"]);
+    assert_ne!(project.status()["pid"], first);
+}
+
+#[test]
+fn it_never_starts_when_turned_off_or_in_ci() {
+    let project = Project::new();
+    for (name, value) in [("RASP_NO_DAEMON", "1"), ("RASP_NO_CACHE", "1")] {
+        drop(project.command(&["check"]).env(name, value).output());
+        assert!(project.status().is_null(), "{name}");
+    }
+    let output = project
+        .command(&["check"])
+        .env("CI", "true")
+        .env_remove("RASP_DAEMON_AFTER_MS")
+        .output();
+    drop(output);
+    assert!(project.status().is_null(), "CI");
+    project.write("rasp.toml", "[daemon]\nenabled = false\n");
+    drop(project.warm(&["check"]));
+    assert!(project.status().is_null(), "config");
+}
+
+#[test]
+fn it_stops_after_it_was_idle() {
+    let project = Project::new();
+    drop(
+        project
+            .command(&["check"])
+            .env("RASP_DAEMON_IDLE_SECS", "2")
+            .output(),
+    );
+    project.wait_for("it did not start", |status| !status.is_null());
+    project.wait_for("it did not stop", Value::is_null);
+}
+
+#[test]
+fn a_dead_or_silent_daemon_only_costs_the_wait() {
+    let project = Project::warmed(&["check"]);
+    let pid = project.status()["pid"].to_string();
+    let signal = |name: &str| {
+        let sent = Command::new("kill").args([name, &pid]).status().unwrap();
+        assert!(sent.success(), "{name}");
+    };
+    signal("-STOP");
+    let run = finish(
+        project
+            .command(&["check"])
+            .env("RASP_DAEMON_WAIT_MS", "100")
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(run, project.cold(&["check"]), "stopped");
+    signal("-KILL");
+    drop(project.assert_right(&["check"], "killed"));
+    project.warm_up(&["check"]);
+    drop(project.assert_served(&["check"], "started again"));
+}
+
+#[test]
+fn a_replaced_binary_gets_its_own_daemon_and_the_old_one_ends() {
+    let project = Project::new();
+    let exe = project.home.path().join("rasp-copy");
+    let run = |args: &[&str]| {
+        let mut command = Command::new(&exe);
+        for (key, value) in project.command(args).get_envs() {
+            _ = match value {
+                Some(value) => command.env(key, value),
+                None => command.env_remove(key),
+            };
+        }
+        finish(
+            command
+                .args(args)
+                .current_dir(&project.cwd)
+                .output()
+                .unwrap(),
+        )
+    };
+    let pid = || {
+        let run = run(&["daemon", "status", "--json"]);
+        serde_json::from_str::<Value>(&run.stdout).unwrap()["daemon"]["pid"].as_u64()
+    };
+    let started = || {
+        drop(run(&["check"]));
+        let begun = Instant::now();
+        loop {
+            if let Some(pid) = pid() {
+                return pid;
+            }
+            assert!(begun.elapsed() < Duration::from_secs(30), "not started");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    _ = std::fs::copy(env!("CARGO_BIN_EXE_rasp"), &exe).unwrap();
+    let first = started();
+    std::fs::remove_file(&exe).unwrap();
+    _ = std::fs::copy(env!("CARGO_BIN_EXE_rasp"), &exe).unwrap();
+    assert_eq!(pid(), None, "the new binary must not use the old daemon");
+    assert_eq!(run(&["check"]), project.cold(&["check"]));
+    let second = started();
+    assert_ne!(first, second);
+    let begun = Instant::now();
+    let alive = || {
+        let output = Command::new("ps")
+            .args(["-o", "stat=", "-p", &first.to_string()])
+            .output()
+            .unwrap();
+        let state = String::from_utf8_lossy(&output.stdout);
+        !state.trim().is_empty() && !state.trim().starts_with('Z')
+    };
+    while alive() {
+        assert!(
+            begun.elapsed() < Duration::from_secs(30),
+            "the old daemon stays"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    drop(run(&["daemon", "stop"]));
+}
+
+struct Random(u64);
+
+impl Random {
+    fn next(&mut self, below: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        usize::try_from(self.0 % below as u64).unwrap()
+    }
+
+    fn pick<'a, T>(&mut self, items: &'a [T]) -> &'a T {
+        &items[self.next(items.len())]
+    }
+}
+
+const FOLDERS: &[&str] = &[
+    "",
+    "src/",
+    "src/deep/",
+    "a folder/",
+    "out/",
+    "src/target/",
+    "vendor/",
+    "packages/ünï/src/",
+];
+const NAMES: &[&str] = &[
+    "a.ts",
+    "b.py",
+    "c.json",
+    "d.toml",
+    "e.md",
+    "f",
+    ".env",
+    "g.png",
+    "h.min.js",
+    "package-lock.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "package.json",
+    "pyvenv.cfg",
+];
+const RULES: &[&str] = &[
+    "a.ts\n",
+    "*.py\n",
+    "!a.ts\n",
+    "src/\n",
+    "deep\n!deep/c.json\n",
+    "",
+    "/out\n",
+    "*\n!*/\n!*.md\n",
+];
+const CONFIGS: &[&str] = &[
+    "",
+    "preset = \"strict\"\n",
+    "[files]\nexclude = [\"src/deep\"]\n",
+    "[files]\nvendored = true\n",
+    "[rules]\nno-em-dash = \"warn\"\nmax-file-size = { level = \"error\", max = 60 }\n",
+    "[[custom]]\nid = \"word\"\npattern = \"word\"\nmessage = \"no word\"\n",
+    "root = true\n[rules]\ntrailing-whitespace = \"error\"\n",
+    "broken = \n",
+];
+
+fn text(random: &mut Random) -> String {
+    let lines = [
+        "const a = 1;",
+        "trailing  ",
+        "word",
+        "a \u{2014} b",
+        "<<<<<<< HEAD",
+        "console.log(1)",
+        "{ \"a\": 1 }",
+        "a = [",
+        "“quoted”",
+        "日本語 🎉",
+        "\t",
+        "zero\u{200b}width",
+        "// rasp-ignore",
+    ];
+    let mut text = String::new();
+    if random.next(12) == 0 {
+        text.push('\u{feff}');
+    }
+    let end = if random.next(6) == 0 { "\r\n" } else { "\n" };
+    for _ in 0..random.next(6) {
+        text.push_str(random.pick(&lines));
+        text.push_str(end);
+    }
+    if random.next(5) == 0 {
+        text.push_str("no newline");
+    }
+    text
+}
+
+fn files(dir: &Path, found: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap().filter_map(Result::ok) {
+        if entry.file_name() == ".git" {
+            continue;
+        }
+        if entry.file_type().unwrap().is_dir() {
+            files(&entry.path(), found);
+        } else {
+            found.push(entry.path());
+        }
+    }
+}
+
+fn mutate(project: &Project, random: &mut Random) -> String {
+    let mut present = Vec::new();
+    files(project.dir.path(), &mut present);
+    present.sort();
+    let name = format!("{}{}", random.pick(FOLDERS), random.pick(NAMES));
+    let some = present.get(random.next(present.len().max(1))).cloned();
+    match (random.next(20), some) {
+        (0..=8, Some(path)) => {
+            let modified = path.metadata().ok().and_then(|meta| meta.modified().ok());
+            drop(std::fs::write(&path, text(random)));
+            if random.next(3) == 0
+                && let Some(modified) = modified
+            {
+                drop(
+                    std::fs::File::options()
+                        .write(true)
+                        .open(&path)
+                        .and_then(|file| file.set_modified(modified)),
+                );
+            }
+            format!("edit {}", path.display())
+        }
+        (9 | 10, _) => {
+            let path = project.path(&name);
+            if std::fs::create_dir_all(path.parent().unwrap()).is_ok() {
+                drop(std::fs::write(path, text(random)));
+            }
+            format!("create {name}")
+        }
+        (11, Some(path)) => {
+            drop(std::fs::remove_file(&path));
+            format!("delete {}", path.display())
+        }
+        (12, Some(path)) => {
+            let to = project.path(&name);
+            drop(std::fs::create_dir_all(to.parent().unwrap()));
+            drop(std::fs::rename(&path, &to));
+            format!("rename {} to {name}", path.display())
+        }
+        (13, _) => {
+            let from = project.path(random.pick(FOLDERS));
+            let to = project.path(random.pick(FOLDERS));
+            drop(std::fs::rename(&from, &to));
+            format!("move {} to {}", from.display(), to.display())
+        }
+        (14, _) => {
+            let file = format!(
+                "{}{}",
+                random.pick(FOLDERS),
+                random.pick(&[".gitignore", ".ignore", ".raspignore"])
+            );
+            let path = project.path(&file);
+            if path.parent().unwrap().is_dir() {
+                drop(std::fs::write(path, random.pick(RULES)));
+            }
+            format!("ignore file {file}")
+        }
+        (15, _) => {
+            let nested = random.next(4) == 0 && project.path("src").is_dir();
+            let file = if nested { "src/rasp.toml" } else { "rasp.toml" };
+            drop(std::fs::write(project.path(file), random.pick(CONFIGS)));
+            format!("config {file}")
+        }
+        (16, _) => {
+            let link = project.path(&name);
+            drop(std::fs::remove_file(&link));
+            if link.parent().unwrap().is_dir() {
+                let target = random.pick(&["rasp.toml", "../src", "missing"]);
+                drop(std::os::unix::fs::symlink(target, link));
+            }
+            format!("link {name}")
+        }
+        (17, _) => {
+            _ = project.git(&["add", "-A"]);
+            _ = project.git(&["commit", "-qm", "step"]);
+            "commit".to_owned()
+        }
+        _ => {
+            let branch = random.pick(&["main", "one", "two"]);
+            _ = project.git(&["add", "-A"]);
+            _ = project.git(&["commit", "-qm", "step"]);
+            if !project.git(&["checkout", "-qf", branch]) {
+                _ = project.git(&["checkout", "-qb", branch]);
+            }
+            format!("switch to {branch}")
+        }
+    }
+}
+
+fn wander(seed: u64, steps: usize) -> (u64, u64) {
+    let project = Project::new();
+    let mut random = Random(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
+    let commands: [&[&str]; 6] = [
+        &["check"],
+        &["check"],
+        &["check", "--format", "json"],
+        &["check", "--changed"],
+        &["check", "--staged", "--format", "compact"],
+        &["check", "src"],
+    ];
+    project.warm_up(&["check"]);
+    let mut history = Vec::new();
+    for step in 0..steps {
+        for _ in 0..=random.next(5) {
+            history.push(mutate(&project, &mut random));
+        }
+        if random.next(3) == 0 {
+            std::thread::sleep(Duration::from_millis(random.next(700) as u64));
+        }
+        for _ in 0..=random.next(2) {
+            let args = *random.pick(&commands);
+            let (warm, cold) = (project.warm(args), project.cold(args));
+            let recent = history.iter().rev().take(12).collect::<Vec<_>>();
+            assert_eq!(
+                warm, cold,
+                "seed {seed} step {step} {args:?} after {recent:#?}"
+            );
+        }
+    }
+    let status = project.status();
+    let count = |name: &str| status[name].as_u64().unwrap_or(0);
+    (count("served"), count("missed"))
+}
+
+#[test]
+fn every_answer_after_random_changes_is_the_answer_of_a_cold_run() {
+    let number = |name: &str, default: u64| {
+        std::env::var(name)
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(default)
+    };
+    let steps = usize::try_from(number("RASP_DAEMON_STEPS", 60)).unwrap();
+    let first = number("RASP_DAEMON_SEED", 1);
+    let walks: Vec<_> = (first..first + number("RASP_DAEMON_WALKS", 4))
+        .map(|seed| std::thread::spawn(move || wander(seed, steps)))
+        .collect();
+    let (mut served, mut missed) = (0, 0);
+    for walk in walks {
+        let (hits, misses) = walk.join().unwrap();
+        served += hits;
+        missed += misses;
+    }
+    assert!(
+        served * 5 > missed,
+        "too few answers came from memory: {served} served, {missed} missed"
+    );
+}

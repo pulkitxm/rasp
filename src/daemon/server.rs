@@ -1,0 +1,603 @@
+use std::fs::File;
+use std::io::Read as _;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::process::{ExitCode, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use anyhow::{Context as _, Result, bail};
+use notify::Watcher as _;
+use serde_json::value::RawValue;
+
+use super::place::{self, Place};
+use super::wire::{self, Ask, Job, Reply, Shadow, Status};
+use super::world::{self, World};
+
+const MAX_ANSWERS: usize = 8;
+const MAX_CHANGED: usize = 1_000;
+const RENEW_ABOVE: usize = 32;
+const QUIET: Duration = Duration::from_millis(150);
+const LONGEST_WAIT: Duration = Duration::from_secs(2);
+const REST: u32 = 4;
+const TICK: Duration = Duration::from_secs(15);
+const IDLE: Duration = Duration::from_mins(30);
+const FORGET: Duration = Duration::from_mins(15);
+const OUTSIDE: &str = "an ignore file brings back files that git ignores";
+const FAILED: &str = "the run in the background failed or printed a warning";
+const REQUEST: Duration = Duration::from_secs(5);
+const SHADOW: Duration = Duration::from_mins(5);
+
+enum Event {
+    Want(Box<Job>),
+    Moved,
+    Quit,
+}
+
+struct Base {
+    version: u64,
+    members: Vec<u64>,
+    outcome: Box<RawValue>,
+}
+
+impl Base {
+    fn holds(&self, index: usize) -> bool {
+        self.members
+            .get(index >> 6)
+            .is_some_and(|word| word >> (index & 63) & 1 == 1)
+    }
+}
+
+enum Kept {
+    Wanted,
+    Answer(Base),
+    Failed(u64),
+    Outside,
+}
+
+struct Known {
+    job: Job,
+    used: Instant,
+    kept: Kept,
+}
+
+struct State {
+    world: Option<World>,
+    refused: Option<String>,
+    version: u64,
+    swept: Option<Instant>,
+    known: Vec<Known>,
+    asked: Instant,
+    served: u64,
+    missed: u64,
+    watching: bool,
+}
+
+impl State {
+    fn sweep(&mut self, since: Instant) -> bool {
+        if self.world.is_some() && self.swept.is_some_and(|swept| swept >= since) {
+            return true;
+        }
+        let begun = Instant::now();
+        let Some(world) = &mut self.world else {
+            return false;
+        };
+        if world.sweep() {
+            self.version = world.version();
+            self.swept = Some(begun);
+            return true;
+        }
+        self.forget_world();
+        false
+    }
+
+    fn forget_world(&mut self) {
+        if let Some(world) = self.world.take() {
+            self.version = world.version();
+        }
+        self.swept = None;
+        for known in &mut self.known {
+            known.kept = Kept::Wanted;
+        }
+    }
+
+    fn want(&mut self, job: Job) {
+        let now = Instant::now();
+        if let Some(known) = self.known.iter_mut().find(|known| known.job == job) {
+            known.used = now;
+            return;
+        }
+        if self.known.len() >= MAX_ANSWERS
+            && let Some(oldest) = self
+                .known
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, known)| known.used)
+                .map(|(index, _)| index)
+        {
+            drop(self.known.swap_remove(oldest));
+        }
+        self.known.push(Known {
+            job,
+            used: now,
+            kept: Kept::Wanted,
+        });
+    }
+}
+
+fn idle() -> Duration {
+    super::setting("RASP_DAEMON_IDLE_SECS").map_or(IDLE, Duration::from_secs)
+}
+
+struct Burst {
+    first: Instant,
+    last: Instant,
+}
+
+impl Burst {
+    fn due(&self) -> Instant {
+        (self.last + QUIET).min(self.first + LONGEST_WAIT)
+    }
+}
+
+struct Server {
+    top: PathBuf,
+    identity: (u64, u64),
+    place: Place,
+    socket: (u64, u64),
+    started: Instant,
+    state: Mutex<State>,
+    events: Mutex<Sender<Event>>,
+    signalled: AtomicBool,
+}
+
+impl Server {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn tell(&self, event: Event) {
+        drop(
+            self.events
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .send(event),
+        );
+    }
+
+    fn answer(&self, stream: &UnixStream) -> Result<()> {
+        let arrived = Instant::now();
+        stream.set_read_timeout(Some(REQUEST))?;
+        stream.set_write_timeout(Some(REQUEST))?;
+        match wire::receive(stream)? {
+            Ask::Status => wire::send(stream, &Reply::<()>::Status(self.status())),
+            Ask::Stop => {
+                wire::send(stream, &Reply::<()>::Stopping)?;
+                self.tell(Event::Quit);
+                Ok(())
+            }
+            Ask::Check { job, top, only } => {
+                let line = self.check(&job, top, only, arrived)?;
+                let missed = line.is_none();
+                match line {
+                    Some(line) => std::io::Write::write_all(&mut &*stream, &line)?,
+                    None => wire::send(stream, &Reply::<()>::Miss)?,
+                }
+                if missed {
+                    stream.set_read_timeout(None)?;
+                    drop((&mut &*stream).read(&mut [0]));
+                    self.tell(Event::Want(Box::new(job)));
+                }
+                Ok(())
+            }
+        }
+    }
+
+    fn check(
+        &self,
+        job: &Job,
+        top: (u64, u64),
+        only: Option<Vec<PathBuf>>,
+        arrived: Instant,
+    ) -> Result<Option<Vec<u8>>> {
+        let mut state = self.state();
+        state.asked = arrived;
+        let found = if top == self.identity {
+            Self::found(&mut state, job, only, arrived)?
+        } else {
+            None
+        };
+        if found.is_some() {
+            state.served += 1;
+        } else {
+            state.missed += 1;
+        }
+        drop(state);
+        Ok(found)
+    }
+
+    fn found(
+        state: &mut State,
+        job: &Job,
+        only: Option<Vec<PathBuf>>,
+        arrived: Instant,
+    ) -> Result<Option<Vec<u8>>> {
+        let held = |known: &Known| known.job == *job && matches!(known.kept, Kept::Answer(_));
+        if !state.known.iter().any(held) || !state.sweep(arrived) {
+            return Ok(None);
+        }
+        let State { world, known, .. } = state;
+        let (Some(world), Some(known)) = (world, known.iter_mut().find(|known| held(known))) else {
+            return Ok(None);
+        };
+        let Kept::Answer(base) = &known.kept else {
+            return Ok(None);
+        };
+        known.used = arrived;
+        let reply = if let Some(only) = only {
+            let mut files: Vec<PathBuf> = only
+                .into_iter()
+                .filter(|path| world.file(path).is_some_and(|index| base.holds(index)))
+                .collect();
+            files.sort_unstable();
+            Reply::Pick { files }
+        } else {
+            let changed: Vec<PathBuf> = world
+                .touched_since(base.version)
+                .filter(|index| base.holds(*index))
+                .take(MAX_CHANGED + 1)
+                .filter_map(|index| world.path(index))
+                .collect();
+            if changed.len() > MAX_CHANGED {
+                return Ok(None);
+            }
+            Reply::Known {
+                outcome: &base.outcome,
+                changed,
+            }
+        };
+        let mut line = serde_json::to_vec(&reply)?;
+        line.push(b'\n');
+        Ok(Some(line))
+    }
+
+    fn status(&self) -> Status {
+        let state = self.state();
+        Status {
+            pid: std::process::id(),
+            project: self.top.clone(),
+            uptime_seconds: self.started.elapsed().as_secs(),
+            files: state.world.as_ref().map_or(0, World::len),
+            answers: state
+                .known
+                .iter()
+                .filter(|known| matches!(known.kept, Kept::Answer(_)))
+                .count(),
+            served: state.served,
+            missed: state.missed,
+            watching: state.watching,
+            refused: state.refused.clone().or_else(|| {
+                state.known.iter().find_map(|known| match known.kept {
+                    Kept::Outside => Some(OUTSIDE.to_owned()),
+                    Kept::Failed(_) => Some(FAILED.to_owned()),
+                    Kept::Wanted | Kept::Answer(_) => None,
+                })
+            }),
+        }
+    }
+
+    fn outdated(&self) -> bool {
+        place::installed_build() != place::build()
+            || world::identity(&self.top) != Some(self.identity)
+            || world::identity(&self.place.socket) != Some(self.socket)
+            || self.state().asked.elapsed() >= idle()
+    }
+
+    fn keep_warm(self: &Arc<Self>, events: &Receiver<Event>) {
+        let mut watcher = None;
+        let mut rest_until = Instant::now();
+        let mut burst: Option<Burst> = None;
+        let mut urgent = false;
+        loop {
+            let now = Instant::now();
+            let due = match &burst {
+                _ if urgent => now,
+                Some(burst) => burst.due().max(rest_until),
+                None => now + TICK.min(idle()),
+            };
+            if due > now {
+                match events.recv_timeout(due - now) {
+                    Ok(Event::Quit) | Err(RecvTimeoutError::Disconnected) => return,
+                    Ok(Event::Want(job)) => {
+                        self.state().want(*job);
+                        urgent = true;
+                    }
+                    Ok(Event::Moved) => {
+                        self.signalled.store(false, Ordering::SeqCst);
+                        let now = Instant::now();
+                        burst
+                            .get_or_insert(Burst {
+                                first: now,
+                                last: now,
+                            })
+                            .last = now;
+                    }
+                    Err(RecvTimeoutError::Timeout) if burst.is_none() => {
+                        if self.outdated() {
+                            return;
+                        }
+                    }
+                    Err(RecvTimeoutError::Timeout) => {}
+                }
+                continue;
+            }
+            urgent = false;
+            burst = self.refresh(&mut watcher).then_some(Burst {
+                first: now,
+                last: Instant::now(),
+            });
+            rest_until = Instant::now() + now.elapsed() * REST;
+            if self.outdated() {
+                return;
+            }
+        }
+    }
+
+    fn refresh(self: &Arc<Self>, watcher: &mut Option<notify::RecommendedWatcher>) -> bool {
+        let mut state = self.state();
+        if !state.sweep(Instant::now()) {
+            let version = state.version + 1;
+            drop(state);
+            let built = World::build(&self.top, Path::new(""), version);
+            state = self.state();
+            match built {
+                Ok(world) => {
+                    *watcher = self.watch(&world);
+                    state.watching = watcher.is_some();
+                    state.refused = None;
+                    state.version = version;
+                    state.world = Some(world);
+                }
+                Err(reason) => {
+                    *watcher = None;
+                    state.watching = false;
+                    state.refused = Some(reason);
+                    return false;
+                }
+            }
+        }
+        state.known.retain(|known| known.used.elapsed() < FORGET);
+        let State { world, known, .. } = &*state;
+        let Some(world) = world else {
+            return true;
+        };
+        let version = world.version();
+        let jobs: Vec<Job> = known
+            .iter()
+            .filter(|known| match &known.kept {
+                Kept::Wanted => true,
+                Kept::Outside => false,
+                Kept::Failed(version) => world.touched_since(*version).next().is_some(),
+                Kept::Answer(base) => {
+                    world
+                        .touched_since(base.version)
+                        .filter(|index| base.holds(*index))
+                        .take(RENEW_ABOVE + 1)
+                        .count()
+                        > RENEW_ABOVE
+                }
+            })
+            .map(|known| known.job.clone())
+            .collect();
+        drop(state);
+        for job in jobs {
+            let shadow = shadow(&job);
+            let mut state = self.state();
+            if !state.sweep(Instant::now()) {
+                return true;
+            }
+            let State { world, known, .. } = &mut *state;
+            let kept = match (shadow, world) {
+                (Ok(shadow), Some(world)) if shadow.key == job.key => {
+                    base(shadow, world, version).map_or(Kept::Outside, Kept::Answer)
+                }
+                _ => Kept::Failed(version),
+            };
+            if let Some(known) = known.iter_mut().find(|known| known.job == job) {
+                known.kept = kept;
+            }
+        }
+        false
+    }
+
+    fn watch(self: &Arc<Self>, world: &World) -> Option<notify::RecommendedWatcher> {
+        let server = Arc::clone(self);
+        let mut watcher =
+            notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+                if !event.is_ok_and(|event| event.kind.is_access())
+                    && !server.signalled.swap(true, Ordering::SeqCst)
+                {
+                    server.tell(Event::Moved);
+                }
+            })
+            .ok()?;
+        if cfg!(target_os = "macos") {
+            watcher
+                .watch(&self.top, notify::RecursiveMode::Recursive)
+                .ok()?;
+            return Some(watcher);
+        }
+        let mut paths = watcher.paths_mut();
+        for dir in world.dirs() {
+            paths.add(&dir, notify::RecursiveMode::NonRecursive).ok()?;
+        }
+        paths.commit().ok()?;
+        Some(watcher)
+    }
+}
+
+fn base(shadow: Shadow<Box<RawValue>>, world: &World, version: u64) -> Option<Base> {
+    if !shadow.dirs.iter().all(|dir| world.has_dir(dir)) {
+        return None;
+    }
+    let mut members = vec![0_u64; world.len().div_ceil(64)];
+    for file in &shadow.files {
+        let index = world.file(file)?;
+        *members.get_mut(index >> 6)? |= 1 << (index & 63);
+    }
+    Some(Base {
+        version,
+        members,
+        outcome: shadow.outcome,
+    })
+}
+
+fn shadow(job: &Job) -> Result<Shadow<Box<RawValue>>> {
+    let mut command = crate::child::rasp()?;
+    let mut child = command
+        .args(["daemon", "shadow"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    if let Some(stdin) = child.stdin.take() {
+        serde_json::to_writer(stdin, job)?;
+    }
+    let mut stderr = child.stderr.take().context("no stderr")?;
+    let mut stdout = child.stdout.take().context("no stdout")?;
+    let output = std::thread::scope(|scope| {
+        let noise = scope.spawn(move || {
+            let mut noise = Vec::new();
+            drop(stderr.read_to_end(&mut noise));
+            noise
+        });
+        let answer = scope.spawn(move || {
+            let mut answer = Vec::new();
+            drop(stdout.read_to_end(&mut answer));
+            answer
+        });
+        let begun = Instant::now();
+        while !answer.is_finished() && begun.elapsed() < SHADOW {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if !answer.is_finished() {
+            drop(child.kill());
+        }
+        (child.wait(), answer.join(), noise.join())
+    });
+    let (Ok(status), Ok(answer), Ok(noise)) = output else {
+        bail!("the shadow run failed");
+    };
+    if !status.success() || !noise.is_empty() {
+        bail!("the shadow run failed or warned");
+    }
+    let answer: Shadow<Box<RawValue>> = serde_json::from_slice(&answer)?;
+    if answer.build != place::build() {
+        bail!("the shadow ran another build");
+    }
+    Ok(answer)
+}
+
+pub(super) fn serve() -> Result<ExitCode> {
+    close_inherited();
+    _ = nix::unistd::setsid();
+    let first: Option<Job> = serde_json::from_reader(std::io::stdin().lock()).ok();
+    let top = std::env::current_dir()?.canonicalize()?;
+    let (Some(place), Some(identity)) = (Place::of(&top), world::identity(&top)) else {
+        bail!("no private folder for the daemon socket");
+    };
+    if remote(&top) {
+        bail!("the project is on a network file system");
+    }
+    let lock = File::create(&place.lock)?;
+    if lock.try_lock().is_err() {
+        return Ok(ExitCode::SUCCESS);
+    }
+    drop(std::fs::remove_file(&place.socket));
+    let listener = UnixListener::bind(&place.socket)?;
+    let Some(socket) = world::identity(&place.socket) else {
+        bail!("the daemon socket is gone");
+    };
+    let (sender, events) = channel();
+    let now = Instant::now();
+    let server = Arc::new(Server {
+        top,
+        identity,
+        place,
+        socket,
+        started: now,
+        state: Mutex::new(State {
+            world: None,
+            refused: None,
+            version: 0,
+            swept: None,
+            known: Vec::new(),
+            asked: now,
+            served: 0,
+            missed: 0,
+            watching: false,
+        }),
+        events: Mutex::new(sender),
+        signalled: AtomicBool::new(false),
+    });
+    if let Some(job) = first {
+        server.tell(Event::Want(Box::new(job)));
+    }
+    drop(std::thread::spawn({
+        let server = Arc::clone(&server);
+        move || {
+            for stream in listener.incoming().filter_map(Result::ok) {
+                let server = Arc::clone(&server);
+                drop(std::thread::spawn(move || drop(server.answer(&stream))));
+            }
+        }
+    }));
+    server.keep_warm(&events);
+    if world::identity(&server.place.socket) == Some(server.socket) {
+        drop(std::fs::remove_file(&server.place.socket));
+        drop(std::fs::remove_file(&server.place.lock));
+    }
+    drop(lock);
+    Ok(ExitCode::SUCCESS)
+}
+
+fn close_inherited() {
+    let open: Vec<i32> = std::fs::read_dir("/dev/fd")
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
+        .filter(|fd| *fd > 2)
+        .collect();
+    for fd in open {
+        _ = nix::unistd::close(fd);
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn remote(top: &Path) -> bool {
+    use nix::sys::statfs;
+    const PLAN9: i64 = 0x0102_1997;
+    const CIFS: i64 = 0xff53_4d42;
+    const SMB2: i64 = 0xfe53_4d42;
+    statfs::statfs(top).map_or(true, |stats| {
+        let kind = stats.filesystem_type();
+        [
+            statfs::NFS_SUPER_MAGIC,
+            statfs::SMB_SUPER_MAGIC,
+            statfs::FUSE_SUPER_MAGIC,
+        ]
+        .contains(&kind)
+            || [PLAN9, CIFS, SMB2].contains(&i64::from(kind.0))
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn remote(top: &Path) -> bool {
+    nix::sys::statfs::statfs(top).map_or(true, |stats| {
+        ["nfs", "smbfs", "afpfs", "webdav", "osxfuse", "macfuse"]
+            .contains(&stats.filesystem_type_name())
+    })
+}

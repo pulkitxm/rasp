@@ -22,6 +22,7 @@ mod child;
 mod cli;
 mod comments;
 mod config;
+mod daemon;
 mod deadcode;
 mod diagnostic;
 mod doctor;

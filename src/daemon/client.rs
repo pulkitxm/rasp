@@ -1,0 +1,223 @@
+use std::io::Write as _;
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode, Stdio};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
+use anyhow::{Result, bail};
+
+use super::place::{self, Place};
+use super::wire::{self, Ask, Job, Reply, Status};
+use super::world;
+use crate::cache::ResultCache;
+use crate::engine::{self, LOCKFILE_CONFLICT, Outcome, Plan, Request};
+
+const PATIENCE: Duration = Duration::from_millis(250);
+const WORTH_KEEPING: Duration = Duration::from_millis(60);
+const STOPPING: Duration = Duration::from_secs(5);
+
+static ASKED: OnceLock<UnixStream> = OnceLock::new();
+
+pub(crate) fn check(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> Result<Outcome> {
+    let started = Instant::now();
+    let Some((top, place)) = daemon_for(request) else {
+        return engine::run(request, progress);
+    };
+    let running = match ask(request, top, &place) {
+        Ok(reply) => {
+            if let Some(mut outcome) = finish(request, reply)? {
+                outcome.duration = started.elapsed();
+                return Ok(outcome);
+            }
+            true
+        }
+        Err(_) => UnixStream::connect(&place.socket).is_ok(),
+    };
+    let outcome = engine::run(request, progress)?;
+    if !running && worth_keeping(outcome.duration) {
+        drop(start(top, request));
+    }
+    Ok(outcome)
+}
+
+fn worth_keeping(duration: Duration) -> bool {
+    super::setting("RASP_DAEMON_AFTER_MS").map_or_else(
+        || duration >= WORTH_KEEPING && !crate::style::in_ci(),
+        |after| duration >= Duration::from_millis(after),
+    )
+}
+
+fn off(variable: &str) -> bool {
+    std::env::var_os(variable).is_some_and(|value| !value.is_empty() && value != "0")
+}
+
+fn daemon_for<'a>(request: &Request<'a>) -> Option<(&'a Path, Place)> {
+    if request.fix
+        || !request.config.daemon.enabled
+        || off("RASP_NO_DAEMON")
+        || crate::cache::disabled()
+        || request.paths.iter().any(|path| !path.is_dir())
+    {
+        return None;
+    }
+    let top = place::top(request.root)?;
+    Some((top, Place::of(top)?))
+}
+
+fn ask(request: &Request<'_>, top: &Path, place: &Place) -> Result<Reply<Outcome>> {
+    let stream = UnixStream::connect(&place.socket)?;
+    let patience = super::setting("RASP_DAEMON_WAIT_MS")
+        .filter(|wait| *wait > 0)
+        .map_or(PATIENCE, Duration::from_millis);
+    stream.set_read_timeout(Some(patience))?;
+    stream.set_write_timeout(Some(patience))?;
+    let Some(identity) = world::identity(top) else {
+        bail!("the project folder is gone");
+    };
+    let ask = Ask::Check {
+        job: Job::of(request),
+        top: identity,
+        only: request
+            .only
+            .as_ref()
+            .map(|only| only.iter().cloned().collect()),
+    };
+    wire::send(&stream, &ask)?;
+    let reply = wire::receive(&stream)?;
+    if matches!(reply, Reply::Miss) {
+        drop(ASKED.set(stream));
+    }
+    Ok(reply)
+}
+
+fn finish(request: &Request<'_>, reply: Reply<Outcome>) -> Result<Option<Outcome>> {
+    let check = |files: &[PathBuf]| -> Result<Outcome> {
+        let plan = Plan::new(request.config, &request.rule_filter)?;
+        let results = ResultCache::off();
+        Ok(engine::check_files(
+            request,
+            &plan,
+            files,
+            &results,
+            &|_| {},
+        ))
+    };
+    Ok(match reply {
+        Reply::Known {
+            mut outcome,
+            changed,
+        } => {
+            if !changed.is_empty() {
+                let names: std::collections::HashSet<String> = changed
+                    .iter()
+                    .map(|path| engine::relative(request.root, path))
+                    .collect();
+                outcome
+                    .diagnostics
+                    .retain(|d| d.rule == LOCKFILE_CONFLICT || !names.contains(&d.path));
+                outcome.diagnostics.extend(
+                    check(&changed)?
+                        .diagnostics
+                        .into_iter()
+                        .filter(|d| d.rule != LOCKFILE_CONFLICT),
+                );
+                outcome.diagnostics.sort();
+            }
+            Some(outcome)
+        }
+        Reply::Pick { files } => Some(check(&files)?),
+        Reply::Miss | Reply::Status(_) | Reply::Stopping => None,
+    })
+}
+
+fn start(top: &Path, request: &Request<'_>) -> Result<()> {
+    let mut child = Command::new(std::env::current_exe()?)
+        .args(["daemon", "serve"])
+        .current_dir(top)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        serde_json::to_writer(&mut stdin, &Job::of(request))?;
+        stdin.flush()?;
+    }
+    Ok(())
+}
+
+fn query<T>(
+    socket: &Path,
+    message: &Ask,
+    read: impl FnOnce(Reply<Outcome>) -> Option<T>,
+) -> Option<T> {
+    let stream = UnixStream::connect(socket).ok()?;
+    stream.set_read_timeout(Some(STOPPING)).ok()?;
+    wire::send(&stream, message).ok()?;
+    read(wire::receive(&stream).ok()?)
+}
+
+pub(crate) fn stop(root: &Path) -> usize {
+    let Some(top) = place::top(root) else {
+        return 0;
+    };
+    Place::every(top)
+        .into_iter()
+        .filter(|socket| {
+            let stopping = query(socket, &Ask::Stop, |reply| {
+                matches!(reply, Reply::Stopping).then_some(())
+            });
+            if stopping.is_none() {
+                return false;
+            }
+            let deadline = Instant::now() + STOPPING;
+            while socket.exists() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            true
+        })
+        .count()
+}
+
+pub(super) fn status(json: bool) -> Result<ExitCode> {
+    let root = std::env::current_dir()?.canonicalize()?;
+    let status: Option<Status> = place::top(&root).and_then(Place::of).and_then(|place| {
+        query(&place.socket, &Ask::Status, |reply| match reply {
+            Reply::Status(status) => Some(status),
+            _ => None,
+        })
+    });
+    let mut out = std::io::stdout().lock();
+    if json {
+        serde_json::to_writer_pretty(
+            &mut out,
+            &serde_json::json!({ "running": status.is_some(), "daemon": status }),
+        )?;
+        writeln!(out)?;
+    } else if let Some(status) = &status {
+        writeln!(
+            out,
+            "running for {}, pid {}",
+            status.project.display(),
+            status.pid
+        )?;
+        writeln!(
+            out,
+            "{} watched, {} kept, {} served from memory, {} run in full",
+            crate::style::plural(status.files, "file"),
+            crate::style::plural(status.answers, "answer"),
+            status.served,
+            status.missed
+        )?;
+        if let Some(reason) = &status.refused {
+            writeln!(out, "some commands run in full: {reason}")?;
+        }
+    } else {
+        writeln!(out, "not running")?;
+    }
+    Ok(if status.is_some() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    })
+}

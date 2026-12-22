@@ -4524,6 +4524,7 @@ dependencies = [
  "mimalloc",
  "nix 0.32.0",
  "normpath",
+ "notify",
  "nu-ansi-term",
  "oxc_allocator",
  "oxc_ast",

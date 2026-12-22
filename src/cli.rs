@@ -9,6 +9,7 @@ use clap::{Args, Parser, Subcommand};
 
 use crate::agents::{self, hook};
 use crate::config;
+use crate::daemon;
 use crate::diagnostic::Severity;
 use crate::engine::{self, Request};
 use crate::files::{self, FilesArgs};
@@ -205,6 +206,13 @@ enum Command {
         args_conflicts_with_subcommands = true
     )]
     Doctor(Box<crate::doctor::DoctorArgs>),
+    #[command(
+        about = "Show or stop the background process that keeps this project's results in memory"
+    )]
+    Daemon {
+        #[command(subcommand)]
+        command: daemon::DaemonCommand,
+    },
     #[command(about = "Inspect or clear the task cache and the per-file result cache")]
     Cache {
         #[command(subcommand)]
@@ -267,8 +275,8 @@ pub(crate) struct CheckArgs {
 pub(crate) fn run() -> Result<ExitCode> {
     let cli = Cli::parse();
     match cli.command {
-        None => diagnose(&cli.check, "checking files", engine::run),
-        Some(Command::Check(args)) => diagnose(&args, "checking files", engine::run),
+        None => diagnose(&cli.check, "checking files", daemon::check),
+        Some(Command::Check(args)) => diagnose(&args, "checking files", daemon::check),
         Some(Command::Lint { args }) => {
             crate::slash::relay("lint", &args)?.map_or_else(|| lint_files(args), Ok)
         }
@@ -329,6 +337,7 @@ pub(crate) fn run() -> Result<ExitCode> {
         Some(Command::Cache {
             command: CacheCommand::Stats { all, json },
         }) => cache_stats(all, json),
+        Some(Command::Daemon { command }) => daemon::command(&command),
         Some(Command::I18n { command }) => i18n::command(command),
         Some(Command::Audit { command }) => crate::audit::command(command),
     }
