@@ -1,4 +1,6 @@
+use std::cell::OnceCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use super::super::super::tree::Kind;
 use super::super::pattern::Pattern;
@@ -92,26 +94,46 @@ const ON_NODE: [&str; 20] = [
     "VariableDeclarationUsageDistance",
 ];
 
+const ON_ANY: [&str; 6] = [
+    "AnnotationLocation",
+    "DeclarationOrder",
+    "FinalParameters",
+    "Indentation",
+    "UnnecessaryParentheses",
+    "UnusedLocalVariable",
+];
+
 const QUOTING: [&str; 3] = ["GoogleMethodName", "MethodName", "MemberName"];
 
+type Matches = HashMap<Place, Vec<Match>>;
+pub(super) type Cached = Rc<OnceCell<Matches>>;
+
 pub(super) struct Queried<'c> {
-    matches: HashMap<Place, Vec<Match>>,
+    query: &'c Query,
     quoted: Option<&'c Pattern>,
+    matches: Cached,
 }
 
 impl<'c> Queried<'c> {
-    pub(super) fn new(
-        query: &Query,
-        quoted: Option<&'c Pattern>,
-        source: &Source<'_, '_>,
-    ) -> Result<Self, SyntaxError> {
-        let mut matches: HashMap<Place, Vec<Match>> = HashMap::new();
-        for one in query.select(source)? {
+    pub(super) fn new(query: &'c Query, quoted: Option<&'c Pattern>, matches: Cached) -> Self {
+        Self {
+            query,
+            quoted,
+            matches,
+        }
+    }
+
+    fn matches(&self, source: &Source<'_, '_>) -> Result<&Matches, SyntaxError> {
+        if let Some(matches) = self.matches.get() {
+            return Ok(matches);
+        }
+        let mut matches = Matches::new();
+        for one in self.query.select(source)? {
             let place = source.file.token_finding("", one.start, String::new());
             let place = (place.line, place.column.unwrap_or(0));
             matches.entry(place).or_default().push(one);
         }
-        Ok(Self { matches, quoted })
+        Ok(self.matches.get_or_init(|| matches))
     }
 
     pub(super) fn has(
@@ -120,7 +142,7 @@ impl<'c> Queried<'c> {
         subject: &Subject<'_>,
         source: &Source<'_, '_>,
     ) -> Result<bool, SyntaxError> {
-        let Some(matches) = self.matches.get(&place) else {
+        let Some(matches) = self.matches(source)?.get(&place) else {
             return Ok(false);
         };
         let start = matches.first().map_or(0, |one| one.start);
@@ -154,7 +176,7 @@ fn reported(module: &str, start: u32, source: &Source<'_, '_>) -> Reported {
         items.find(|item| item.start < item.end)
     } else if ON_NODE.contains(&module) {
         items.find(|item| item.kind != Some(Kind::CompilationUnit))
-    } else if module == "Indentation" {
+    } else if ON_ANY.contains(&module) {
         return Reported::Among(items.filter_map(|item| item.kind).collect());
     } else {
         None
