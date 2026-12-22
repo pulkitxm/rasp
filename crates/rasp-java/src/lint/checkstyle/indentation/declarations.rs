@@ -222,7 +222,7 @@ impl Checker<'_, '_> {
         let mut skip = merged(skip);
         if let Some(open) = self
             .token_in(start, end, TokenKind::LeftParen)
-            .filter(|open| self.is_first(*open))
+            .filter(|open| self.is_first(*open) && self.is_joined(end))
         {
             skip.insert(0, (open, open + 1));
         }
@@ -242,6 +242,10 @@ impl Checker<'_, '_> {
             }
         }
         self.annotation_arrays(id);
+    }
+
+    fn is_joined(&self, end: u32) -> bool {
+        self.line(self.next_token(end)) == self.line(end.saturating_sub(1))
     }
 
     fn switch_ends(&self, root: Id) -> Vec<(u32, u32)> {
@@ -287,8 +291,8 @@ impl Checker<'_, '_> {
         self.annotations(class.modifiers, Some(WRAP));
         self.declared_annotations(&class.record_components);
         let mark = self.class_mark(start, class);
-        if self.is_first(start) || mark != start {
-            self.exact(mark, levels);
+        if (self.is_first(start) || mark != start) && !levels.has(self.line_column(start)) {
+            self.report(mark, &levels.describe());
         }
         let Some(open) = self.left_brace(id) else {
             return;

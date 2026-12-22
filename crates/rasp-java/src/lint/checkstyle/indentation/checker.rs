@@ -107,6 +107,7 @@ pub(super) enum Task {
     Statement(Id, Levels),
     Member(Id, Levels),
     Nested(Id, Rc<Parent>),
+    Wrap(u32, u32, Id),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -175,6 +176,10 @@ impl<'a, 's> Checker<'a, 's> {
                 Task::Statement(id, levels) => self.statement(id, &levels),
                 Task::Member(id, levels) => self.member(id, &levels),
                 Task::Nested(id, parent) => self.nested_node(id, &parent),
+                Task::Wrap(start, end, id) => {
+                    let skip = self.exclusions(id);
+                    self.wrapped(start, end, &skip, WRAP);
+                }
             }
             self.tasks[before..].reverse();
         }

@@ -110,6 +110,12 @@ impl Checker<'_, '_> {
         if owner != Some(start) && !is_skipped(&skip, start) {
             self.at_least(start, level);
         }
+        if let Data::MethodInvocation { .. } = self.file.data(expr) {
+            let open = mark(self.file, expr);
+            if self.is_first(open) {
+                self.at_least(open, level);
+            }
+        }
         for token in self.first_tokens(start, end) {
             if !is_skipped(&skip, token.start) {
                 self.at_least(token.start, level);
