@@ -408,6 +408,10 @@ pub(crate) fn kebab2pascal(s: &'_ str) -> Cow<'_, str> {
     }
 }
 
+pub(crate) fn is_preformatted(tag_name: &str, language: Language) -> bool {
+    is_tag(tag_name, "pre", language) || is_tag(tag_name, "textarea", language)
+}
+
 pub(crate) fn has_template_interpolation(s: &str, language: Language) -> bool {
     match language {
         Language::Html | Language::Xml => false,

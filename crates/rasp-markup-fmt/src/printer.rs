@@ -518,12 +518,27 @@ impl<'s> DocGen<'s> for Element<'s> {
             && !tag_name.eq_ignore_ascii_case("pre");
         let edges_sensitive = is_whitespace_sensitive && !svelte_edges;
 
+        let is_svelte_preformatted = ctx.language == Language::Svelte
+            && helpers::is_preformatted(tag_name, ctx.language)
+            && !self_closing
+            && !self.attrs.iter().any(is_line_comment);
+
         let mut docs = Vec::with_capacity(5);
 
         docs.push(Doc::char('<'));
         docs.push(Doc::text(formatted_tag_name.clone()));
 
         match &*self.attrs {
+            attrs if is_svelte_preformatted => docs.push(
+                Doc::list(
+                    attrs
+                        .iter()
+                        .flat_map(|attr| [Doc::line_or_space(), attr.doc(ctx, &state)])
+                        .collect(),
+                )
+                .nest(ctx.indent_width)
+                .group(),
+            ),
             [] => {
                 if self_closing && (self.void_element || is_empty) {
                     docs.push(Doc::text(" />"));
@@ -670,6 +685,7 @@ impl<'s> DocGen<'s> for Element<'s> {
             return Doc::list(docs);
         }
 
+        let body_start = docs.len();
         let has_two_more_non_text_children =
             has_two_more_non_text_children(&self.children, ctx.language);
 
@@ -906,9 +922,7 @@ impl<'s> DocGen<'s> for Element<'s> {
                     );
                 }
             }
-        } else if helpers::is_tag(tag_name, "pre", ctx.language)
-            || helpers::is_tag(tag_name, "textarea", ctx.language)
-        {
+        } else if helpers::is_preformatted(tag_name, ctx.language) {
             if let [
                 Node {
                     kind: NodeKind::Text(text_node),
@@ -978,7 +992,27 @@ impl<'s> DocGen<'s> for Element<'s> {
             docs.push(trailing_ws);
         }
 
-        docs.push(Doc::text(format!("</{formatted_tag_name}>")));
+        if is_svelte_preformatted {
+            let body = docs.split_off(body_start);
+            let text = match &*self.children {
+                [
+                    Node {
+                        kind: NodeKind::Text(text_node),
+                        ..
+                    },
+                ] => text_node.raw,
+                _ => "",
+            };
+            docs.extend(format_svelte_preformatted_body(
+                text,
+                body,
+                &formatted_tag_name,
+                ctx.options.closing_bracket_same_line,
+                ctx.indent_width,
+            ));
+        } else {
+            docs.push(Doc::text(format!("</{formatted_tag_name}>")));
+        }
 
         Doc::list(docs).group()
     }
@@ -3274,6 +3308,48 @@ where
             &ctx.format_stmt_header(fake_keyword, code),
             true,
         ))
+}
+
+fn format_svelte_preformatted_body<'s>(
+    text: &str,
+    body: Vec<Doc<'s>>,
+    tag_name: &str,
+    closing_bracket_same_line: bool,
+    indent_width: usize,
+) -> Vec<Doc<'s>> {
+    let start = Doc::char('>').concat(body.into_iter());
+    let end = Doc::text(format!("</{tag_name}"));
+    if tag_name.eq_ignore_ascii_case("pre") {
+        return vec![start, end, Doc::char('>')];
+    }
+    if text.is_empty() {
+        return vec![
+            Doc::line_or_nil().append(start.append(end)).group(),
+            Doc::char('>'),
+        ];
+    }
+    let last_bracket = if closing_bracket_same_line {
+        Doc::char('>')
+    } else {
+        Doc::line_or_nil().append(Doc::char('>'))
+    };
+    let is_space = |c: char| c.is_ascii_whitespace();
+    match (text.starts_with(is_space), text.ends_with(is_space)) {
+        (false, false) => vec![
+            Doc::line_or_nil()
+                .append(start.append(end).group())
+                .nest(indent_width)
+                .group(),
+            last_bracket,
+        ],
+        (false, true) => vec![
+            Doc::line_or_nil().append(start.group()).nest(indent_width),
+            end,
+            Doc::char('>'),
+        ],
+        (true, false) => vec![start, end, last_bracket],
+        (true, true) => vec![start, end, Doc::char('>')],
+    }
 }
 
 fn collapse_class_spaces(text: &str, is_last: bool) -> String {
