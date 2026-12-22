@@ -594,6 +594,27 @@ fn an_installed_rubocop_runs_only_for_what_the_built_in_cops_cannot_do() {
 
 #[cfg(unix)]
 #[test]
+fn a_file_that_neither_side_can_check_is_named() {
+    let project = with_fake_rubocop(&[
+        ("a/.rubocop.yml", "plugins: rubocop-unknown\n"),
+        ("a/a.rb", UGLY),
+        ("b/.rubocop.yml", "Metrics/LineLength:\n  Max: 90\n"),
+        ("b/b.rb", UGLY),
+        ("Gemfile", ""),
+    ]);
+    let output = project.rasp(&JSON);
+    let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(output.status.code(), Some(2), "{errors}");
+    assert_eq!(count(&output, "rubocop/Layout/ExtraSpacing"), 3, "{errors}");
+    assert!(errors.contains("Layout/LineLength"), "{errors}");
+
+    let output = project.rasp(&["lint", "--fix-only", "."]);
+    assert_eq!(output.status.code(), Some(2), "{}", shown(&output));
+    assert_eq!(project.read("b/b.rb"), UGLY);
+}
+
+#[cfg(unix)]
+#[test]
 fn a_chosen_rubocop_is_always_used() {
     let project = with_fake_rubocop(&[(".rubocop.yml", PLAIN), ("a.rb", UGLY)]);
     let output = project

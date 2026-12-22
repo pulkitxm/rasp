@@ -137,10 +137,10 @@ fn note_options(root: &Path) {
 #[derive(Clone)]
 enum Engine {
     BuiltIn(Arc<Config>),
-    Installed(Option<Arc<Config>>),
+    Installed(Chosen<Arc<Config>>),
 }
 
-type Chosen = Result<Engine, ConfigError>;
+type Chosen<T = Engine> = Result<T, ConfigError>;
 
 struct Configs {
     root: PathBuf,
@@ -215,28 +215,24 @@ impl Configs {
 
     fn decide(&self, path: &Path) -> Chosen {
         let store = self.store(path);
-        let config = store.for_file(path);
-        if rubocop::is_chosen() {
-            return Ok(Engine::Installed(config.ok()));
+        let config = store.for_file(path).map_err(|error| {
+            let file = store.config_path(path).unwrap_or_default();
+            let reason = error.to_string();
+            let reason = reason.strip_prefix(&format!("{file}: ")).unwrap_or(&reason);
+            ConfigError::new(PathBuf::from(&file), reason.to_owned())
+        });
+        if rubocop::is_chosen() || (config.is_err() && rubocop::available()) {
+            return Ok(Engine::Installed(config));
         }
-        let config = match config {
-            Ok(config) => config,
-            Err(_) if rubocop::available() => return Ok(Engine::Installed(None)),
-            Err(error) => {
-                let file = store.config_path(path).unwrap_or_default();
-                let reason = error.to_string();
-                let reason = reason.strip_prefix(&format!("{file}: ")).unwrap_or(&reason);
-                return Err(ConfigError::new(PathBuf::from(file), reason.to_owned()));
-            }
-        };
+        let config = config?;
         let gaps = gaps(&config);
         if !gaps.is_empty() && rubocop::available() {
-            return Ok(Engine::Installed(Some(config)));
+            return Ok(Engine::Installed(Ok(config)));
         }
         let locked = path.parent().and_then(|dir| self.locked_version(dir));
         if let Some(locked) = locked.filter(|version| version != VERSION) {
             if rubocop::available() && rubocop::version() == Some(&locked) {
-                return Ok(Engine::Installed(Some(config)));
+                return Ok(Engine::Installed(Ok(config)));
             }
             note(format!(
                 "this project is locked to RuboCop {locked}, and rasp used its built-in cops of RuboCop {VERSION}; to run {locked}, install it and start rasp with `bundle exec`, or set RASP_RUBOCOP"
@@ -398,7 +394,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     let config = match Configs::new(Path::new("."), true).choose(&at)? {
         Engine::BuiltIn(config) => config,
         Engine::Installed(fallback) => match (rubocop::format(path, text), fallback) {
-            (Err(error), Some(config)) if !error.is::<crate::child::Stopped>() => {
+            (Err(error), Ok(config)) if !error.is::<crate::child::Stopped>() => {
                 note_fallback(&error);
                 config
             }
@@ -439,7 +435,7 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Vec<Result<String>> {
             .map(|((path, text), engine, answer)| {
                 let config = match (engine?, answer) {
                     (Engine::BuiltIn(config), _) => config,
-                    (Engine::Installed(Some(config)), Some(Err(error)))
+                    (Engine::Installed(Ok(config)), Some(Err(error)))
                         if !error.is::<crate::child::Stopped>() =>
                     {
                         note_fallback(&error);
@@ -513,7 +509,7 @@ fn fix_file(root: &Path, file: &Path, config: &Config) -> Result<bool> {
 
 struct Split {
     built_in: Vec<(PathBuf, Arc<Config>)>,
-    installed: Vec<(PathBuf, Option<Arc<Config>>)>,
+    installed: Vec<(PathBuf, Chosen<Arc<Config>>)>,
     refused: Vec<ConfigError>,
 }
 
@@ -529,17 +525,19 @@ fn split(root: &Path, files: &[PathBuf]) -> Split {
         match engine {
             Ok(Engine::BuiltIn(config)) => split.built_in.push((file.clone(), config)),
             Ok(Engine::Installed(fallback)) => split.installed.push((file.clone(), fallback)),
-            Err(error) => {
-                if !split.refused.iter().any(|known| known.path == error.path) {
-                    split.refused.push(error);
-                }
-            }
+            Err(error) => split.refuse(error),
         }
     }
     split
 }
 
 impl Split {
+    fn refuse(&mut self, error: ConfigError) {
+        if !self.refused.iter().any(|known| known.path == error.path) {
+            self.refused.push(error);
+        }
+    }
+
     fn run_installed<T>(&mut self, run: impl FnOnce(&[PathBuf]) -> Result<T>) -> Result<Option<T>> {
         if self.installed.is_empty() {
             return Ok(None);
@@ -553,20 +551,16 @@ impl Split {
             Ok(done) => return Ok(Some(done)),
             Err(error) => error,
         };
-        if self
-            .installed
-            .iter()
-            .all(|(_, fallback)| fallback.is_none())
-        {
+        if self.installed.iter().all(|(_, fallback)| fallback.is_err()) {
             return Err(error);
         }
         note_fallback(&error);
-        let retry = std::mem::take(&mut self.installed);
-        self.built_in.extend(
-            retry
-                .into_iter()
-                .filter_map(|(file, fallback)| Some((file, fallback?))),
-        );
+        for (file, fallback) in std::mem::take(&mut self.installed) {
+            match fallback {
+                Ok(config) => self.built_in.push((file, config)),
+                Err(error) => self.refuse(error),
+            }
+        }
         Ok(None)
     }
 }
