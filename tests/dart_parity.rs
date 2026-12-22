@@ -270,6 +270,33 @@ fn rasp_findings(root: &Path, dart: &Path) -> BTreeSet<Key> {
 }
 
 #[test]
+fn lint_reports_what_is_wrong_in_the_pubspec_and_the_analysis_options() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (rel, text) in [
+        (
+            "pubspec.yaml",
+            "name: demo\nenvironment:\n  sdk: ^3.10.0\ndependencies:\n  other:\n    path: ../missing\n",
+        ),
+        (
+            "analysis_options.yaml",
+            "analyzer:\n  nonsense: true\nlinter:\n  rules:\n    - no_such_rule\n",
+        ),
+        ("lib/main.dart", "void main() {}\n"),
+    ] {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let want = analyze_findings(&dart, &root);
+    assert_eq!(want.len(), 3, "{want:?}");
+    assert_eq!(rasp_findings(&root, &dart), want);
+}
+
+#[test]
 fn lint_matches_dart_analyze() {
     let Some(dart) = official() else {
         return;
@@ -308,6 +335,46 @@ fn lint_fix_writes_only_the_files_it_was_given() {
     assert_eq!(untouched(), [false, true, true]);
     drop(rasp(&root, &dart, &["lint", "--fix", "."]));
     assert_eq!(untouched(), [false, false, true]);
+}
+
+#[test]
+fn lint_fix_changes_the_pubspec_only_when_it_was_given() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let pubspec = |name: &str| format!("name: {name}\nenvironment:\n  sdk: ^3.10.0\n");
+    let configured = serde_json::json!({"configVersion": 2, "packages": [
+        {"name": "demo", "rootUri": "../", "packageUri": "lib/", "languageVersion": "3.10"},
+        {"name": "other", "rootUri": "../other", "packageUri": "lib/", "languageVersion": "3.10"},
+    ]});
+    let untidy = "import 'package:other/other.dart';\n\nObject made() => new Other();\n";
+    for (rel, text) in [
+        ("pubspec.yaml", pubspec("demo")),
+        (
+            "analysis_options.yaml",
+            "linter:\n  rules:\n    - depend_on_referenced_packages\n    - unnecessary_new\n"
+                .to_owned(),
+        ),
+        (".dart_tool/package_config.json", configured.to_string()),
+        ("lib/main.dart", untidy.to_owned()),
+        ("other/pubspec.yaml", pubspec("other")),
+        ("other/lib/other.dart", "class Other {}\n".to_owned()),
+    ] {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+    drop(rasp(&root, &dart, &["lint", "--fix", "lib/main.dart"]));
+    assert_ne!(read("lib/main.dart"), untidy);
+    assert_eq!(read("pubspec.yaml"), pubspec("demo"));
+    drop(rasp(&root, &dart, &["lint", "--fix", "."]));
+    assert_eq!(
+        read("pubspec.yaml"),
+        pubspec("demo") + "dependencies:\n  other: any\n"
+    );
 }
 
 #[test]

@@ -14,6 +14,10 @@ pub(crate) fn is_dart(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "dart")
 }
 
+pub(crate) fn is_dart_config(name: &str) -> bool {
+    matches!(name, PUBSPEC | "analysis_options.yaml")
+}
+
 fn dart() -> Option<&'static PathBuf> {
     static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
     FOUND
@@ -102,7 +106,7 @@ fn language_version(path: &Path) -> Option<String> {
     }
     path.ancestors()
         .skip(1)
-        .map(|dir| dir.join("pubspec.yaml"))
+        .map(|dir| dir.join(PUBSPEC))
         .filter(|pubspec| pubspec.is_file())
         .find_map(|pubspec| {
             let text = crate::engine::read_text(pubspec).ok()?;
@@ -129,12 +133,13 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     Ok(String::from_utf8(output.stdout)?)
 }
 
+const PUBSPEC: &str = "pubspec.yaml";
 const TARGETS_PER_RUN: usize = 128;
 
 fn package(file: &Path) -> Option<PathBuf> {
     file.ancestors()
         .skip(1)
-        .find(|dir| dir.join("pubspec.yaml").is_file())
+        .find(|dir| dir.join(PUBSPEC).is_file())
         .map(Path::to_path_buf)
 }
 
@@ -161,20 +166,31 @@ pub(crate) fn fix(_: &Path, files: &[PathBuf]) -> Result<usize> {
     for package in packages {
         let proposed: Vec<PathBuf> = fixed(&["fix", "--dry-run"], &package, limits)?
             .lines()
-            .filter(|line| !line.starts_with(' ') && is_dart(line))
+            .filter(|line| !line.starts_with(' ') && (is_dart(line) || line.ends_with(PUBSPEC)))
             .map(|line| package.join(line))
             .collect();
         if !proposed.is_empty() && proposed.iter().all(|file| wanted.contains(file)) {
             drop(fixed(&["fix", "--apply"], &package, limits)?);
             continue;
         }
-        for file in proposed.iter().filter(|file| wanted.contains(file)) {
-            drop(fixed(
-                &["fix", "--apply", &file.display().to_string()],
-                &package,
-                limits,
-            )?);
+        let pubspecs = proposed
+            .iter()
+            .filter(|file| file.ends_with(PUBSPEC) && !wanted.contains(file))
+            .map(|file| Ok((file, std::fs::read(file)?)))
+            .collect::<Result<Vec<_>>>()?;
+        let applied = proposed
+            .iter()
+            .filter(|file| wanted.contains(file))
+            .try_for_each(|file| {
+                let args = ["fix", "--apply", &file.display().to_string()];
+                fixed(&args, &package, limits).map(drop)
+            });
+        for (pubspec, text) in pubspecs {
+            if std::fs::read(pubspec)? != text {
+                crate::write::replace(pubspec, text)?;
+            }
         }
+        applied?;
     }
     Ok(files
         .iter()

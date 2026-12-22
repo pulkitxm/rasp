@@ -176,7 +176,12 @@ fn an_output_folder_with_rust_swift_or_dart_source_is_checked() {
             "{source}: {text}"
         );
     }
-    for output in ["site/build", "site/coverage", "target/debug", "target/probe"] {
+    for output in [
+        "site/build",
+        "site/coverage",
+        "target/debug",
+        "target/probe",
+    ] {
         assert!(!text.contains(output), "{output}: {text}");
     }
 }
