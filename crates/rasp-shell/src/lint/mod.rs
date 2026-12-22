@@ -12,7 +12,7 @@ use std::path::Path;
 use crate::parser::{self, Lang};
 use directive::Directives;
 use flow::Flow;
-use shell::{Shebang, Shell};
+use shell::{Program, Shell};
 use tree::{Id, Tree};
 
 const DEEP_STACK: usize = 1 << 30;
@@ -86,59 +86,74 @@ pub fn lint(path: &Path, text: &str) -> Result<Vec<Finding>, String> {
     })
 }
 
+#[derive(Default)]
 struct Header {
     shell: Option<Shell>,
     found: Vec<Raw>,
-    stop: bool,
+    foreign: bool,
+    stop: usize,
+}
+
+impl Header {
+    fn report(&mut self, code: u16, span: (usize, usize), message: &str) {
+        self.found.push(Raw {
+            code,
+            severity: Severity::Error,
+            start: span.0,
+            stop: span.1,
+            message: message.to_owned(),
+        });
+    }
 }
 
 fn header(text: &str) -> Header {
-    let mut header = Header {
-        shell: None,
-        found: Vec::new(),
-        stop: false,
-    };
-    let mut report = |code, stop, message: &str| {
-        header.found.push(Raw {
-            code,
-            severity: Severity::Error,
-            start: 0,
-            stop,
-            message: message.to_owned(),
-        });
-    };
-    let line = text.lines().next().unwrap_or_default();
-    let Some(rest) = line.strip_prefix("#!") else {
+    let mut header = Header::default();
+    let Some(shebang) = shell::find(text) else {
         return header;
     };
-    match shell::shebang(rest) {
-        Shebang::Missing => report(2148, line.len(), "The first line names no shell."),
-        Shebang::Unsupported => {
-            report(
+    let span = (shebang.start, shebang.stop);
+    header.stop = shebang.stop;
+    let named = shell::header_comments(text, shebang.stop)
+        .filter_map(directive::body)
+        .any(|body| directive::keys(body).any(|(key, _)| key == "shell"));
+    match shell::program(shebang.line) {
+        Program::Missing => return header,
+        Program::Known(shell) => header.shell = Some(shell),
+        Program::Unsupported if !named => {
+            header.report(
                 1071,
-                0,
+                (0, 0),
                 "Only sh, bash, dash, ksh and BusyBox sh scripts are checked.",
             );
-            header.stop = true;
+            header.foreign = true;
         }
-        Shebang::Unknown => report(
+        Program::Unknown if !named => header.report(
             1008,
-            0,
+            (0, 0),
             "The first line names a program that is not a known shell. Add a `shell` directive to name the dialect.",
         ),
-        Shebang::Known(shell) => header.shell = Some(shell),
+        _ => {}
     }
+    checks::shebang(&mut header, shebang.line, span, named);
     header
 }
 
 fn run(path: &Path, text: &str) -> Result<Vec<Finding>, String> {
     let header = header(text);
-    if header.stop {
-        let tree = Tree::new(text, &crate::ast::File::default()).position(0);
+    if header.foreign {
+        let empty = crate::ast::File::default();
+        let tree = Tree::new(text, &empty);
+        let hidden = shell::header_comments(text, header.stop)
+            .filter_map(directive::body)
+            .any(|body| directive::disables(body, 1071));
         return Ok(header
             .found
             .into_iter()
-            .map(|raw| place(raw, tree, tree))
+            .filter(|raw| raw.code != 1071 || !hidden)
+            .map(|raw| {
+                let (start, stop) = (tree.position(raw.start), tree.position(raw.stop));
+                place(raw, start, stop)
+            })
             .collect());
     }
     let lang = if path
@@ -164,7 +179,7 @@ fn run(path: &Path, text: &str) -> Result<Vec<Finding>, String> {
         .map_err(|error| error.to_string())?;
     let tree = Tree::new(text, &file);
     let flow = flow::analyse(&tree, lang == Lang::Bats);
-    let directives = directive::read(&tree);
+    let directives = directive::read(&tree, header.stop);
     let named = directives
         .shell
         .or(header.shell)
@@ -176,11 +191,11 @@ fn run(path: &Path, text: &str) -> Result<Vec<Finding>, String> {
         shell: named.unwrap_or(Shell::Bash),
         found: header.found,
     };
-    if named.is_none() && !text.starts_with("#!") {
+    if named.is_none() && !lint.found.iter().any(|raw| raw.code == 1008) {
         lint.span(
             2148,
             Severity::Error,
-            (0, 0),
+            (0, header.stop),
             "No shell is named. Add a first line such as `#!/bin/sh` or a `shell` directive.",
         );
     }

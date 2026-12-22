@@ -9,6 +9,7 @@ mod loops;
 mod masked;
 mod output;
 mod pipes;
+mod posix;
 mod printed;
 mod quoting;
 mod reach;
@@ -27,7 +28,7 @@ mod tests_words;
 mod trap;
 mod variables;
 
-use super::{Lint, Severity};
+use super::{Header, Lint, Severity};
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
     arguments::run(lint);
@@ -43,4 +44,9 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     commands::run(lint);
     embedded::run(lint);
     printed::run(lint);
+    posix::run(lint);
+}
+
+pub(super) fn shebang(header: &mut Header, line: &str, span: (usize, usize), named: bool) {
+    posix::shebang(header, line, span, named);
 }
