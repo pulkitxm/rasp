@@ -1,5 +1,6 @@
 pub mod checkstyle;
 mod file;
+pub mod pmd;
 
 pub use file::File;
 

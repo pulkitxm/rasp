@@ -139,7 +139,12 @@ fn run(source: &str, options: &Options) -> Result<String, SyntaxError> {
         }
         match changed {
             Some(text) => contents = text,
-            None => break apply(&contents, &parsed.layout(options, &[0..contents.len()])?),
+            None => {
+                break apply(
+                    &contents,
+                    &parsed.layout(options, std::slice::from_ref(&(0..contents.len())))?,
+                );
+            }
         }
     };
     if options.reflow_long_strings {

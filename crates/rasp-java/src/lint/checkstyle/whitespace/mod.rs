@@ -13,7 +13,7 @@ mod wrap;
 
 use super::Rule;
 use crate::lint::{File, Finding};
-use sheet::Sheet;
+pub use sheet::Sheet;
 
 pub(super) const RULES: &[Rule] = &[whitespace];
 
