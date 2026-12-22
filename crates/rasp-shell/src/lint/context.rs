@@ -35,10 +35,14 @@ pub(super) fn context(tree: &Tree<'_>, shell: Shell, id: Id) -> Context {
             }
             Node::Redirect(_) => return Context::Redirect,
             Node::Assign(assign) => {
-                let split = (assign.name.is_none() || shell == Shell::Sh)
-                    && tree
-                        .parent(id)
-                        .is_some_and(|id| matches!(tree.node(id), Node::Command(Command::Decl(_))));
+                let split = tree.parent(id).is_some_and(|id| match tree.node(id) {
+                    Node::Command(Command::Decl(decl)) => {
+                        assign.name.is_none()
+                            || shell == Shell::Sh
+                            || decl.variant.value == "nameref"
+                    }
+                    _ => false,
+                });
                 return if split {
                     Context::Argument
                 } else {

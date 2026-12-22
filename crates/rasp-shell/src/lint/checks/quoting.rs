@@ -15,6 +15,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             let context = context(tree, lint.shell, id);
             if matches!(context, Context::Argument | Context::Redirect)
                 && splits(param)
+                && !assigned_name(tree, id, param)
                 && lint.flow.value(id) != CLEAN
             {
                 let (code, message) = if default_assignment(tree, id, param) {
@@ -32,6 +33,25 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             }
         }
     }
+}
+
+fn assigned_name(tree: &Tree<'_>, id: Id, param: &ParamExp) -> bool {
+    let Some(word) = tree.parent(id) else {
+        return false;
+    };
+    let Node::Word(parts) = tree.node(word) else {
+        return false;
+    };
+    let [WordPart::Param(first), WordPart::Lit(next), ..] = parts.parts.as_slice() else {
+        return false;
+    };
+    let Some(call) = tree.parent(word) else {
+        return false;
+    };
+    std::ptr::eq(std::ptr::from_ref(first.as_ref()), param)
+        && next.value.starts_with('=')
+        && matches!(tree.node(call), Node::Command(Command::Call(_)))
+        && tree.words(call).next().is_some_and(|(id, _)| id == word)
 }
 
 fn splits(param: &ParamExp) -> bool {
