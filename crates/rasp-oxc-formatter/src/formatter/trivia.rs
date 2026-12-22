@@ -151,7 +151,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatLeadingComments<'a> {
         ) {
             let mut leading_comments_iter = comments.into_iter().peekable();
             while let Some(comment) = leading_comments_iter.next() {
-                f.context_mut().comments_mut().increment_printed_count(comment);
+                f.context_mut().comments_mut().increment_printed_leading_count(comment);
                 write!(f, format_comment_text(comment));
 
                 let lines_after = f

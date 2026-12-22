@@ -128,6 +128,7 @@ pub struct CommentSnapshot {
     operator_suppressed_start: Option<u32>,
     view_limit: Option<usize>,
     is_out_of_order: bool,
+    has_printed_leading: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -156,6 +157,8 @@ pub struct Comments<'a> {
     view_limit: Option<usize>,
     /// Was a comment printed that was not the next one? Then the cursor has passed one that never printed.
     is_out_of_order: bool,
+    /// Did the comment printed last lead a node? Then a line break ends it already.
+    has_printed_leading: bool,
 }
 
 // Construction and the printed cursor / view state
@@ -170,6 +173,7 @@ impl<'a> Comments<'a> {
             operator_suppressed_start: None,
             view_limit: None,
             is_out_of_order: false,
+            has_printed_leading: false,
         }
     }
 
@@ -215,6 +219,13 @@ impl<'a> Comments<'a> {
         );
         self.is_out_of_order |= next != Some(comment.span);
         self.printed_count += 1;
+        self.has_printed_leading = false;
+    }
+
+    /// [`Self::increment_printed_count`] for a comment in front of its node.
+    pub(crate) fn increment_printed_leading_count(&mut self, comment: &Comment) {
+        self.increment_printed_count(comment);
+        self.has_printed_leading = true;
     }
 
     /// Did every comment print, each of them once?
@@ -267,6 +278,7 @@ impl<'a> Comments<'a> {
             operator_suppressed_start: self.operator_suppressed_start,
             view_limit: self.view_limit,
             is_out_of_order: self.is_out_of_order,
+            has_printed_leading: self.has_printed_leading,
         }
     }
 
@@ -281,6 +293,7 @@ impl<'a> Comments<'a> {
         self.operator_suppressed_start = snapshot.operator_suppressed_start;
         self.view_limit = snapshot.view_limit;
         self.is_out_of_order = snapshot.is_out_of_order;
+        self.has_printed_leading = snapshot.has_printed_leading;
     }
 }
 
@@ -600,15 +613,16 @@ impl<'a> Comments<'a> {
         &comments[..count]
     }
 
-    /// Is the comment printed last a line comment, with only closing punctuation between it and `position`?
+    /// Is the comment printed last a line comment behind its node, with only closing punctuation between it and `position`?
     pub(crate) fn is_behind_printed_line_comment(&self, position: u32) -> bool {
-        self.printed_comments().last().is_some_and(|comment| {
-            comment.is_line()
-                && comment.span.end <= position
-                && self.source_text.all_bytes_match(comment.span.end, position, |b| {
-                    b.is_ascii_whitespace() || matches!(b, b';' | b',')
-                })
-        })
+        !self.has_printed_leading
+            && self.printed_comments().last().is_some_and(|comment| {
+                comment.is_line()
+                    && comment.span.end <= position
+                    && self.source_text.all_bytes_match(comment.span.end, position, |b| {
+                        b.is_ascii_whitespace() || matches!(b, b';' | b',')
+                    })
+            })
     }
 
     /// End of the content including its source parentheses:
