@@ -197,11 +197,11 @@ rasp check src/payments`}</code></pre>
   <p>
     A result that no run has used for 30 days is dropped the next time that
     command rewrites its <code>results.bin</code>, so the cache stays bounded on
-    long-lived machines. Scoped runs such as <code>--staged</code> never drop the results
-    of files they did not touch. All projects together are also capped at 1 GiB:
-    at most once an hour, the projects used least recently are removed until the
-    rest fit, never the one being linted. Set <code>RASP_CACHE_MAX_SIZE</code>{" "}
-    to change the cap, as{" "}
+    long-lived machines. Scoped runs such as <code>--staged</code> never drop
+    the results of files they did not touch. All projects together are also
+    capped at 1 GiB: at most once an hour, the projects used least recently are
+    removed until the rest fit, never the one being linted. Set{" "}
+    <code>RASP_CACHE_MAX_SIZE</code> to change the cap, as{" "}
     <a href="/docs/commands/cache/#environment">rasp cache</a> describes.
   </p>
 
@@ -219,8 +219,8 @@ rasp check src/payments`}</code></pre>
     run on a few files reads only a few kilobytes of it, except on Windows,
     where it reads the whole file. Results that changed since go to a small{" "}
     <code>recent.bin</code> next to it, which is folded in once it holds at
-    least a sixteenth of the project. Nothing is written into
-    your project. This is the ripgrep repository after one run of each command:
+    least a sixteenth of the project. Nothing is written into your project. This
+    is the ripgrep repository after one run of each command:
   </p>
   <pre><code>{stats}</code></pre>
   <p>

@@ -93,7 +93,9 @@ def run(command: list, root: Path, cache: Path) -> subprocess.CompletedProcess:
 
 
 def instructions(command: list, root: Path, cache: Path, cpu: int) -> int | None:
-    counter = "valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file=/dev/null"
+    counter = (
+        "valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file=/dev/null"
+    )
     done = run(["taskset", "-c", str(cpu), *counter.split(), *command], root, cache)
     if done.returncode not in (0, 1):
         return None
