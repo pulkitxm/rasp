@@ -269,9 +269,9 @@ pub(crate) fn dedent_once(s: &str, indent_width: usize) -> String {
     let mut open = None;
     s.split('\n')
         .map(|line| {
-            let continues_string = matches!(open, Some('"' | '\''));
+            let is_continued = open.is_some();
             open = open_after_css_line(line, open);
-            if continues_string {
+            if is_continued {
                 return line;
             }
             line.strip_prefix('\t')

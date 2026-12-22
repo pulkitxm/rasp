@@ -2376,7 +2376,7 @@ fn reflow_with_indent<'i, 'o: 'i>(
 fn reflow_lines<'i, 'o: 'i>(
     text: &'i str,
     detect_indent: bool,
-    raw_comments: bool,
+    indents_comments: bool,
 ) -> impl Iterator<Item = Doc<'o>> + 'i {
     let indent = if detect_indent {
         helpers::detect_indent(text)
@@ -2453,8 +2453,8 @@ fn reflow_lines<'i, 'o: 'i>(
                 '/' if !matches!(pair_stack.last(), Some('\'' | '"' | '`')) => {
                     if chars.next_if(|(_, next)| *next == '*').is_some() {
                         pair_stack.push('*');
-                        raw_comment = raw_comments
-                            && !text
+                        raw_comment = !indents_comments
+                            || !text
                                 .get(start + at..)
                                 .is_some_and(helpers::is_indentable_block_comment);
                     } else if chars.next_if(|(_, next)| *next == '/').is_some() {
