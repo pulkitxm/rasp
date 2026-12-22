@@ -718,7 +718,7 @@ fn run_linter(
         Linter::Shellcheck => return shell::lint(root, files),
         Linter::Hadolint => return docker::lint(root, files),
         Linter::Actionlint => return actions::lint(root, files),
-        Linter::Govet => golang::lint(root, files, options.online),
+        Linter::Govet => return golang::lint(root, files, options.online),
         Linter::Swiftlint => return swift::lint(root, files),
         Linter::Ktlint => kotlin::lint(root, files),
         Linter::Dart => dart::lint(root, files),

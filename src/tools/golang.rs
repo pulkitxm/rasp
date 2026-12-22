@@ -5,7 +5,8 @@ use std::process::Command;
 use anyhow::{Context as _, Result, anyhow, bail};
 use rayon::prelude::*;
 
-use super::Found;
+use super::lint_cache::Linted;
+use super::{FileFailure, Found, Linter};
 use crate::diagnostic::Severity;
 
 #[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
@@ -315,14 +316,35 @@ fn vet_without_go(root: &Path, files: &[PathBuf]) -> Vec<Found> {
         .collect()
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Vec<Found>> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Linted> {
     let Some(go) = go_binary() else {
-        return Ok(vet_without_go(root, files));
+        return Ok(vet_without_go(root, files).into());
     };
     let mut found = Vec::new();
+    let mut failures = Vec::new();
+    let mut vetted = false;
     for module in module_roots(files) {
-        found.extend(vet(&go, root, &module, online)?);
-        found.extend(tidy(&go, root, &module, online)?);
+        let checked = vet(&go, root, &module, online).and_then(|vet| {
+            found.extend(vet);
+            vetted = true;
+            tidy(&go, root, &module, online)
+        });
+        match checked {
+            Ok(untidy) => found.extend(untidy),
+            Err(error) => failures.push((module, error)),
+        }
     }
-    Ok(found)
+    if !vetted && !failures.is_empty() {
+        return Err(failures.swap_remove(0).1);
+    }
+    let mut linted = Linted::from(found);
+    linted.failed = failures
+        .into_iter()
+        .map(|(module, error)| FileFailure {
+            tool: Linter::Govet.tool(),
+            path: crate::engine::relative(root, &module.join("go.mod")),
+            reason: format!("{error:#}"),
+        })
+        .collect();
+    Ok(linted)
 }

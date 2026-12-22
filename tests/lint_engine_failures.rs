@@ -176,6 +176,48 @@ fi
 }
 
 #[test]
+fn a_go_module_that_cannot_be_checked_keeps_the_findings_of_the_others() {
+    let (_dir, root) = project(&[
+        ("a/go.mod", "module example.com/a\n\ngo 1.22\n"),
+        ("a/main.go", "package main\n\nfunc main() {}\n"),
+        ("b/go.mod", "module example.com/b\n\ngo 1.22\n"),
+        ("b/main.go", "package main\n\nfunc main() {\n}\n"),
+    ]);
+    let broken = r#"if [ "$1" = vet ] && [ "${PWD##*/}" = a ]; then
+  echo 'main.go:3:2: module lookup disabled by GOPROXY=off' >&2
+  exit 1
+fi
+"#;
+    let go = script(&root, "fake-go", &format!("{broken}{VET}"));
+    let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_GO", &go)]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(stdout.contains("b/main.go"), "{stdout}{stderr}");
+    assert!(stdout.contains("govet/printf"), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("warning: go vet could not lint a/go.mod: go vet failed in"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn go_vet_findings_survive_a_go_mod_tidy_that_cannot_run() {
+    let (_dir, root, _) = go_project();
+    let offline = r#"if [ "$1" = mod ]; then
+  echo 'go: example.com/dep@v1.0.0: module lookup disabled by GOPROXY=off' >&2
+  exit 1
+fi
+"#;
+    let go = script(&root, "fake-go", &format!("{offline}{VET}"));
+    let (code, stdout, stderr) = lint(&root, &["."], &[("RASP_GO", &go)]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(stdout.contains("govet/printf"), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("warning: go vet could not lint go.mod: go mod tidy failed in"),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn go_runs_offline_unless_online_is_passed() {
     let (_dir, root, go) = go_project();
     let seen = root.join("go-env.txt");
