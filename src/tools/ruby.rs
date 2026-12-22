@@ -75,7 +75,15 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if output.status.code().is_none_or(|code| code > 1) {
         bail!("{}", super::reason(&output));
     }
-    Ok(String::from_utf8(output.stdout)?)
+    Ok(undo_text_mode(String::from_utf8(output.stdout)?))
+}
+
+fn undo_text_mode(piped: String) -> String {
+    if cfg!(windows) {
+        piped.replace("\r\n", "\n")
+    } else {
+        piped
+    }
 }
 
 const BATCH: usize = 32;
@@ -144,7 +152,9 @@ fn format_chunk(files: &[Source<'_>]) -> Vec<Result<String>> {
         return results
             .into_iter()
             .zip(files)
-            .map(|(result, (path, text))| result.map_or_else(|| format(path, text), Ok))
+            .map(|(result, (path, text))| {
+                result.map_or_else(|| format(path, text), |printed| Ok(undo_text_mode(printed)))
+            })
             .collect();
     }
     let (left, right) = files.split_at(files.len().div_euclid(2));
