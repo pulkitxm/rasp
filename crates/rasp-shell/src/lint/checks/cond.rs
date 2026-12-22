@@ -386,6 +386,7 @@ const fn is_list(cmd: &Command) -> bool {
 }
 
 struct Chain {
+    whole: Id,
     leaves: Vec<Id>,
     marks: Vec<(Token, usize)>,
 }
@@ -403,6 +404,7 @@ fn chain(tree: &Tree<'_>, id: Id) -> Option<Chain> {
     if inside || !is_list(cmd) {
         return None;
     }
+    let whole = tree.parent(id)?;
     let mut leaves = Vec::new();
     let mut marks = Vec::new();
     let mut id = id;
@@ -424,18 +426,42 @@ fn chain(tree: &Tree<'_>, id: Id) -> Option<Chain> {
     }
     leaves.reverse();
     marks.reverse();
-    Some(Chain { leaves, marks })
+    Some(Chain {
+        whole,
+        leaves,
+        marks,
+    })
 }
 
-pub(super) fn chained(lint: &mut Lint<'_, '_>, id: Id, inner: &mut HashSet<usize>) {
-    let tree = lint.tree;
-    let Some(chain) = chain(tree, id) else {
-        return;
-    };
-    split(lint, &chain, inner);
+pub(super) fn chains(lint: &mut Lint<'_, '_>) -> HashSet<usize> {
+    let mut inner = HashSet::new();
+    for id in 0..lint.tree.len() {
+        if let Some(chain) = chain(lint.tree, id) {
+            split(lint, &chain, &mut inner);
+        }
+    }
+    inner
+}
+
+pub(super) fn is_one_test(tree: &Tree<'_>, stmt: Id, split: &HashSet<usize>) -> bool {
+    let mut stmt = stmt;
+    loop {
+        if matches!(tree.node(stmt), Node::Stmt(stmt) if stmt.negated) {
+            return false;
+        }
+        let joined = tree.children(stmt).find(|id| {
+            matches!(tree.node(*id), Node::Command(Command::Binary(binary))
+                if split.contains(&(binary.op_pos.offset() as usize)))
+        });
+        match joined {
+            Some(id) => stmt = id + 1,
+            None => return is_test(tree, stmt),
+        }
+    }
 }
 
 struct Piece<'a> {
+    start: usize,
     assigns: usize,
     words: Vec<&'a Word>,
 }
@@ -449,6 +475,7 @@ fn piece<'a>(tree: &Tree<'a>, stmt: Id, first: bool) -> Option<Piece<'a>> {
         match tree.node(id) {
             Node::Command(Command::Call(call)) => {
                 return Some(Piece {
+                    start: tree.span(id).0,
                     assigns: call.assigns.len(),
                     words: call.args.iter().collect(),
                 });
@@ -479,10 +506,11 @@ fn split(lint: &mut Lint<'_, '_>, chain: &Chain, inner: &mut HashSet<usize>) {
         if let Some((start, mut conds)) = open.take()
             && let Some(piece) = piece(tree, *leaf, true)
         {
-            let closed = match piece.words.as_slice() {
-                [words @ .., last] if bare(last) == Some("]") => Some(words),
-                _ => None,
-            };
+            let closed = piece
+                .words
+                .iter()
+                .position(|word| matches!(bare(word), Some("]" | "]]")))
+                .and_then(|at| piece.words.get(..at));
             let words = closed.unwrap_or(&piece.words);
             if let Some(cond) = side(piece.assigns, words) {
                 conds.extend(cond);
@@ -492,10 +520,8 @@ fn split(lint: &mut Lint<'_, '_>, chain: &Chain, inner: &mut HashSet<usize>) {
                 }
                 let marks = chain.marks.get(start..at).unwrap_or_default();
                 inner.extend(marks.iter().map(|(_, start)| *start));
-                report_split(lint, marks);
-                for cond in &conds {
-                    inspect(lint, cond);
-                }
+                _ = inner.insert(piece.start);
+                report_split(lint, marks, &conds);
             }
             continue;
         }
@@ -507,9 +533,21 @@ fn split(lint: &mut Lint<'_, '_>, chain: &Chain, inner: &mut HashSet<usize>) {
             open = side(piece.assigns, words).map(|conds| (at, conds));
         }
     }
+    if let Some((start, conds)) = open.filter(|_| closed_later(tree, chain)) {
+        let marks = chain.marks.get(start..).unwrap_or_default();
+        report_split(lint, marks, &conds);
+    }
 }
 
-fn report_split(lint: &mut Lint<'_, '_>, marks: &[(Token, usize)]) {
+fn closed_later(tree: &Tree<'_>, chain: &Chain) -> bool {
+    let whole = chain.whole;
+    let next = tree.after(whole);
+    tree.parent(next) == tree.parent(whole)
+        && matches!(tree.node(next), Node::Stmt(_))
+        && tree.text(tree.span(next)).starts_with(']')
+}
+
+fn report_split(lint: &mut Lint<'_, '_>, marks: &[(Token, usize)], conds: &[Cond<'_>]) {
     for (op, start) in marks {
         let (code, message) = if *op == Token::AndAnd {
             (2107, "`&&` ends the command `[`. Use `[ a ] && [ b ]`.")
@@ -517,5 +555,8 @@ fn report_split(lint: &mut Lint<'_, '_>, marks: &[(Token, usize)]) {
             (2109, "`||` ends the command `[`. Use `[ a ] || [ b ]`.")
         };
         lint.span(code, Severity::Error, (*start, start + 2), message);
+    }
+    for cond in conds {
+        inspect(lint, cond);
     }
 }

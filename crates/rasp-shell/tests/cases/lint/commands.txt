@@ -903,3 +903,70 @@ if [ a = b && -n "$c" ] || [ d || ! e && f ]; then g; fi
 2332 1:35-1:36 error
 2331 1:37-1:39 style
 2332 1:59-1:60 error
+=== options that a case does not handle|case.sh|2164,2107,2109,2266,2234,2235,2233,2182,2183,2059,2094,2213,2220,2214,2322,2323
+#!/bin/bash
+while getopts abc:d o; do case $o in a) x;; esac; done
+while getopts :ab o; do case $o in a) x;; b) y;; esac; done
+while getopts abc o; do case $o in a) x;; \?) y;; esac; done
+---
+2213 2:27-2:49 warning
+2213 2:27-2:49 warning
+2213 2:27-2:49 warning
+2220 2:27-2:49 warning
+2220 3:25-3:54 warning
+2213 4:25-4:55 warning
+2213 4:25-4:55 warning
+=== options of the first line|case.sh|2164,2107,2109,2266,2234,2235,2233,2182,2183,2059,2094,2213,2220,2214,2322,2323
+#!/bin/bash -x -o noexec
+cd a; b
+---
+=== options of the first line that do not stop|case.sh|2164,2107,2109,2266,2234,2235,2233,2182,2183,2059,2094,2213,2220,2214,2322,2323
+#!/bin/bash -x +o xx
+cd a; b
+---
+2164 2:1-2:5 warning
+=== tests cut by a list|case.sh|2164,2107,2109,2266,2234,2235,2233,2182,2183,2059,2094,2213,2220,2214,2322,2323
+#!/bin/bash
+[ a && b ] | c; c | [ a || b ]; [ -f a && b ]] || c
+([ a && b ]); ([ a && b ] && c); ([ a && b ] || [ c ]); ( ! [ a && b ] ); if ([ a && b ]); then c; fi
+[ -f a && -f b
+] && c
+---
+2107 2:5-2:7 error
+2266 2:12-2:13 warning
+2266 2:19-2:20 warning
+2109 2:25-2:27 error
+2107 2:40-2:42 error
+2234 3:1-3:13 style
+2107 3:6-3:8 error
+2107 3:20-3:22 error
+2235 3:34-3:55 style
+2107 3:39-3:41 error
+2235 3:57-3:73 style
+2107 3:65-3:67 error
+2233 3:78-3:90 style
+2107 3:83-3:85 error
+2107 4:8-4:10 error
+=== format after several options|case.sh|2164,2107,2109,2266,2234,2235,2233,2182,2183,2059,2094,2213,2220,2214,2322,2323
+#!/bin/bash
+printf -- -v x "$y"; printf -v x -v y a b; printf -- -- a b; printf -- -vx a b; printf -- a "$b"
+---
+2059 2:16-2:20 info
+2182 2:39-2:40 error
+2182 2:57-2:58 error
+2182 2:76-2:77 error
+2182 2:91-2:92 error
+=== declared names and redirects|case.sh|2164,2107,2109,2266,2234,2235,2233,2182,2183,2059,2094,2213,2220,2214,2322,2323
+#!/bin/bash
+export x > x; declare a x < x; f() { local x > x; }; export x=1 > x; unset x > x; export "x" > x; readonly y=x > x
+---
+2094 2:8-2:9 info
+2094 2:12-2:13 info
+2094 2:25-2:26 info
+2094 2:29-2:30 info
+2094 2:44-2:45 info
+2094 2:48-2:49 info
+2094 2:76-2:77 info
+2094 2:80-2:81 info
+2094 2:110-2:111 info
+2094 2:114-2:115 info

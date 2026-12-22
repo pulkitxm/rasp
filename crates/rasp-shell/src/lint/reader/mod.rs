@@ -210,6 +210,7 @@ impl Reader {
             start,
             stop,
             message: message.to_owned(),
+            fix: Vec::new(),
         });
     }
 
