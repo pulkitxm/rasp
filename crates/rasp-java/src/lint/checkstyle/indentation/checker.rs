@@ -120,6 +120,7 @@ pub(super) struct Checker<'a, 's> {
     pub file: &'a File<'s>,
     pub tasks: Vec<Task>,
     pub arguments: Vec<(u32, u32)>,
+    constants: Vec<(u32, Option<u32>)>,
     pub by: Steps,
     heads: Vec<Head>,
     found: &'a mut Vec<Finding>,
@@ -141,6 +142,7 @@ impl<'a, 's> Checker<'a, 's> {
             file,
             tasks: Vec::new(),
             arguments: arguments(file),
+            constants: constants(file),
             by,
             heads,
             before: found.len(),
@@ -232,6 +234,11 @@ impl<'a, 's> Checker<'a, 's> {
         })
     }
 
+    pub fn constant_around(&self, at: u32) -> Option<u32> {
+        let index = self.constants.partition_point(|(from, _)| *from <= at);
+        self.constants.get(index.checked_sub(1)?)?.1
+    }
+
     pub fn start(&self, id: Id) -> u32 {
         self.file.ast[id].start
     }
@@ -242,6 +249,10 @@ impl<'a, 's> Checker<'a, 's> {
 
     pub fn line(&self, at: u32) -> usize {
         self.file.line_index(at)
+    }
+
+    pub fn head_column(&self, line: usize) -> i32 {
+        self.heads.get(line).map_or(0, |head| head.column)
     }
 
     pub fn line_column(&self, at: u32) -> i32 {
@@ -449,4 +460,25 @@ fn arguments(file: &File<'_>) -> Vec<(u32, u32)> {
         true
     });
     merged(spans)
+}
+
+fn constants(file: &File<'_>) -> Vec<(u32, Option<u32>)> {
+    let mut parts = Vec::new();
+    let mut open: Vec<(u32, u32)> = Vec::new();
+    let leave = |open: &mut Vec<(u32, u32)>, parts: &mut Vec<_>, at: u32| {
+        while let Some((_, end)) = open.pop_if(|(_, end)| *end <= at) {
+            parts.push((end, open.last().map(|(start, _)| *start)));
+        }
+    };
+    file.ast.walk(file.root, &mut |id, _| {
+        let node = &file.ast[id];
+        if matches!(&node.data, Data::Variable(variable) if variable.enum_constant) {
+            leave(&mut open, &mut parts, node.start);
+            open.push((node.start, node.end));
+            parts.push((node.start, Some(node.start)));
+        }
+        true
+    });
+    leave(&mut open, &mut parts, u32::MAX);
+    parts
 }

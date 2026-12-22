@@ -443,6 +443,7 @@ impl Checker<'_, '_> {
                 };
                 let parent = Parent {
                     lambda: levels.clone(),
+                    is_call: true,
                     ..self.parent(at, &levels).as_ref().clone()
                 };
                 (Rc::new(parent), place)
@@ -596,7 +597,9 @@ impl Checker<'_, '_> {
                     self.at_least(comma.start, levels.min() + self.by.wrap);
                 }
                 self.nominal(*arg, levels.min() + self.by.wrap);
-                if let Data::Lambda { .. } = self.file.data(*arg) {
+                if let Data::Lambda { .. } = self.file.data(*arg)
+                    && (arg == first || self.is_first(self.start(*arg)))
+                {
                     self.at_least(mark(self.file, *arg), levels.min() + self.by.wrap);
                 }
             }
@@ -628,24 +631,45 @@ impl Checker<'_, '_> {
     fn lambda(&mut self, id: Id, body: Id, parent: &Parent) {
         let start = self.start(id);
         let column = self.line_column(start);
-        let levels = if self.line(start) == parent.line {
+        let constant = self
+            .constant_around(start)
+            .filter(|_| !parent.is_call)
+            .map(|at| Levels::one(self.line_column(at) + self.by.wrap));
+        let levels = if let Some(constant) = constant {
+            constant
+        } else if self.line(start) == parent.line {
             let own = Levels::one(column);
             match &parent.extra {
                 Some(extra) => own.union(extra),
                 None => own,
             }
         } else if !self.is_first(start) && !parent.is_call {
-            Levels::one(column)
+            let owner = self.file.parent(id).map(|owner| self.file.data(owner));
+            let is_inside = matches!(
+                owner,
+                Some(
+                    Data::Conditional { .. }
+                        | Data::Binary { .. }
+                        | Data::TypeCast { .. }
+                        | Data::Parenthesized { .. }
+                )
+            );
+            Levels::one(if is_inside {
+                column
+            } else {
+                self.head_column(parent.line)
+            })
         } else {
             parent.lambda.clone()
         };
+        let wrapped = levels.plus(self.by.wrap);
         let mut fits = self.aligned(start, &levels);
         let arrow = self
             .file
             .previous(self.start(body))
             .filter(|token| token.kind == TokenKind::Arrow);
         if let Some(arrow) = arrow {
-            fits &= self.aligned(arrow.start, &levels.plus(self.by.wrap));
+            fits &= self.aligned(arrow.start, &wrapped);
         }
         let levels = match arrow {
             Some(arrow) if fits => levels
@@ -656,7 +680,7 @@ impl Checker<'_, '_> {
         if let Data::Block { .. } = self.file.data(body) {
             self.braced_block(body, &levels);
         } else {
-            self.returned_body(id, body, &levels);
+            self.returned_body(id, body, &wrapped);
             let inner = Rc::new(Parent {
                 same: levels.clone(),
                 ..self
@@ -668,7 +692,7 @@ impl Checker<'_, '_> {
         }
     }
 
-    fn returned_body(&mut self, id: Id, body: Id, levels: &Levels) {
+    fn returned_body(&mut self, id: Id, body: Id, wrapped: &Levels) {
         let owner = self.file.parent(id).map(|owner| self.file.data(owner));
         let sign = self.line(mark(self.file, body));
         if !matches!(owner, Some(Data::Return { .. })) || sign == self.line(mark(self.file, id)) {
@@ -679,8 +703,7 @@ impl Checker<'_, '_> {
         if first == Some(TokenKind::Keyword(Keyword::New)) {
             return;
         }
-        let wrapped = levels.plus(self.by.wrap);
-        if !self.fits(self.column(at), &wrapped) {
+        if !self.fits(self.column(at), wrapped) {
             self.report(at, &wrapped.describe());
         }
     }
