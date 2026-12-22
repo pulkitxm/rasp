@@ -12,7 +12,7 @@ mod style;
 pub(super) use ranges::{Numbers, fields, is_set};
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use ranges::Held;
@@ -169,17 +169,20 @@ impl<'v, 'a> Verifier<'v, 'a> {
 
     fn duplicates(&mut self) {
         let program = self.program;
-        for name in &program.repeated {
+        let mut repeated: BTreeMap<usize, Vec<Symbol>> = BTreeMap::new();
+        let others = self.linked.visible().filter(|unit| *unit != self.at);
+        for unit in std::iter::once(self.at).chain(others) {
+            for (name, symbol) in program.repeats.get(unit).into_iter().flatten() {
+                repeated.entry(*name).or_default().push(*symbol);
+            }
+        }
+        for (name, mut symbols) in repeated {
             if limit::step() {
                 return;
             }
-            let mut symbols: Vec<Symbol> = program
-                .symbol(name)
-                .filter(|symbol| symbol.unit == self.at || self.linked.sees(symbol.unit))
-                .collect();
-            if symbols.len() < 2 {
+            let Some(name) = program.repeated.get(name).filter(|_| symbols.len() > 1) else {
                 continue;
-            }
+            };
             symbols.sort_by_key(|symbol| {
                 let path = program.units.get(symbol.unit).map(|unit| unit.path);
                 let start = program.definition(*symbol).map(|span| span.start);

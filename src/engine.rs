@@ -975,12 +975,7 @@ pub(crate) fn to_diagnostics(
         if is_suppressed(&suppressed, line, &rule) {
             continue;
         }
-        let source = Some(
-            rules::mask_secrets(index.line_text(text, line))
-                .chars()
-                .take(240)
-                .collect::<String>(),
-        );
+        let source = Some(rules::shown_line(index.line_text(text, line)));
         diagnostics.push(Diagnostic {
             fixable: finding.fix.is_some(),
             rule,

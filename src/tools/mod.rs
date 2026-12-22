@@ -971,7 +971,7 @@ pub(crate) fn lint(
         };
         failures.push((linter, error));
     }
-    let mut texts: BTreeMap<String, (String, LineIndex)> = BTreeMap::new();
+    let mut texts: BTreeMap<String, (String, LineIndex, BTreeMap<usize, String>)> = BTreeMap::new();
     for mut item in found {
         item.rule = reported_rule(config, item.rule);
         let severity = if configured(config, &item.rule) {
@@ -982,13 +982,16 @@ pub(crate) fn lint(
         if severity == Severity::Off {
             continue;
         }
-        let (text, index) = texts.entry(item.path.clone()).or_insert_with(|| {
+        let (text, index, lines) = texts.entry(item.path.clone()).or_insert_with(|| {
             let text = std::fs::read_to_string(root.join(&item.path)).unwrap_or_default();
             let index = LineIndex::new(&text);
-            (text, index)
+            (text, index, BTreeMap::new())
         });
+        let source = lines
+            .entry(item.line)
+            .or_insert_with(|| crate::rules::shown_line(index.line_text(text, item.line)));
         outcome.diagnostics.push(Diagnostic {
-            source: Some(crate::rules::mask_secrets(index.line_text(text, item.line)).into_owned()),
+            source: Some(source.clone()),
             rule: item.rule,
             severity,
             path: item.path,

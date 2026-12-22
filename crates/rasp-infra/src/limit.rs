@@ -11,6 +11,7 @@ thread_local! {
 
 #[derive(Debug, Clone, Copy)]
 struct Clock {
+    time: Option<Duration>,
     end: Option<Instant>,
     steps: u32,
     over: bool,
@@ -18,10 +19,19 @@ struct Clock {
 
 impl Clock {
     const OFF: Self = Self {
+        time: None,
         end: None,
         steps: 0,
         over: false,
     };
+
+    fn start(time: Option<Duration>) -> Self {
+        Self {
+            time,
+            end: time.and_then(|time| Instant::now().checked_add(time)),
+            ..Self::OFF
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,11 +51,8 @@ impl fmt::Display for Exceeded {
 
 impl std::error::Error for Exceeded {}
 
-pub fn within<T>(time: Option<Duration>, work: impl FnOnce() -> T) -> Result<T, Exceeded> {
-    let outer = CLOCK.replace(Clock {
-        end: time.and_then(|time| Instant::now().checked_add(time)),
-        ..Clock::OFF
-    });
+pub fn within<T>(time_per_file: Option<Duration>, work: impl FnOnce() -> T) -> Result<T, Exceeded> {
+    let outer = CLOCK.replace(Clock::start(time_per_file));
     let place = PLACE.replace(String::new());
     let output = work();
     let over = CLOCK.replace(outer).over;
@@ -76,14 +83,18 @@ impl Shared {
 }
 
 pub(crate) fn at(path: &str) {
-    if CLOCK.get().end.is_some() {
-        let is_over = look();
-        PLACE.with_borrow_mut(|place| {
-            if !is_over || place.is_empty() {
-                path.clone_into(place);
-            }
-        });
+    if CLOCK.get().end.is_none() {
+        return;
     }
+    let is_over = look();
+    PLACE.with_borrow_mut(|place| {
+        if place.is_empty() || (!is_over && place != path) {
+            path.clone_into(place);
+            if !is_over {
+                CLOCK.set(Clock::start(CLOCK.get().time));
+            }
+        }
+    });
 }
 
 pub(crate) fn step() -> bool {
@@ -130,6 +141,21 @@ mod tests {
         let path = "a/slow.tf".to_owned();
         assert_eq!(result, Err(Exceeded { path }));
         assert!(!step());
+    }
+
+    #[test]
+    fn each_file_has_its_own_time() {
+        let result = within(Some(Duration::from_millis(400)), || {
+            for path in ["a.tf", "b.tf", "c.tf"] {
+                at(path);
+                std::thread::sleep(Duration::from_millis(200));
+                assert!(!look());
+            }
+            std::thread::sleep(Duration::from_millis(400));
+            at("d.tf");
+        });
+        let path = "c.tf".to_owned();
+        assert_eq!(result, Err(Exceeded { path }));
     }
 
     #[test]

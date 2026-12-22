@@ -180,7 +180,7 @@ fn lint_module(
     let shown = Arc::clone(shown);
     let disk = buf::Disk::new(root).showing(move |path, is_dir| is_dir || shown.contains(path));
     let limits = Limits::per_file(wanted.len());
-    let report = match within(NAME, limits, || buf::lint(&disk, input)) {
+    let report = match within(NAME, Limits::per_file(1), || buf::lint(&disk, input)) {
         Ok(Ok(report)) => report,
         Ok(Err(reason)) => {
             run.linted.lost.push(lost(folder.to_owned(), reason));

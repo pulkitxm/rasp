@@ -81,6 +81,7 @@ pub(super) struct Program<'a> {
     symbols: HashMap<String, Vec<Symbol>>,
     packages: HashMap<String, Vec<usize>>,
     pub(super) repeated: Vec<String>,
+    pub(super) repeats: Vec<Vec<(usize, Symbol)>>,
     pub(super) targets: Vec<Vec<Target>>,
 }
 
@@ -202,6 +203,7 @@ impl<'a> Program<'a> {
             symbols: HashMap::new(),
             packages: HashMap::new(),
             repeated: Vec::new(),
+            repeats: Vec::new(),
             targets,
         };
         for at in 0..program.units.len() {
@@ -212,6 +214,15 @@ impl<'a> Program<'a> {
         });
         program.repeated = repeated.map(|(name, _)| name.clone()).collect();
         program.repeated.sort();
+        let mut repeats = vec![Vec::new(); program.units.len()];
+        for (name_at, name) in program.repeated.iter().enumerate() {
+            for symbol in program.symbol(name) {
+                if let Some(repeats) = repeats.get_mut(symbol.unit) {
+                    repeats.push((name_at, symbol));
+                }
+            }
+        }
+        program.repeats = repeats;
         program
     }
 
@@ -474,8 +485,8 @@ fn relative(outer: &str, package: &str) -> bool {
 }
 
 impl Linked<'_> {
-    pub(super) fn sees(&self, unit: usize) -> bool {
-        self.visible.contains_key(&unit)
+    pub(super) fn visible(&self) -> impl Iterator<Item = usize> {
+        self.visible.keys().copied()
     }
 }
 

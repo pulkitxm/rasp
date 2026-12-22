@@ -106,10 +106,10 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
         .map(|file| crate::engine::relative(root, file))
         .filter(|file| !in_hidden_dir(file))
         .collect();
-    let mut folders: BTreeMap<String, usize> = BTreeMap::new();
-    for file in &selected {
-        *folders.entry(folder_of(file).to_owned()).or_default() += 1;
-    }
+    let folders: BTreeSet<String> = selected
+        .iter()
+        .map(|file| folder_of(file).to_owned())
+        .collect();
     let project = Project {
         root,
         config_name: config
@@ -120,10 +120,8 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
         skip_plugins: options.skip_plugins,
     };
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    let folders: Vec<(String, usize)> = folders.into_iter().collect();
-    let runs = super::run_bounded(folders, cores, |(folder, files)| {
-        project.folder(&folder, files)
-    });
+    let folders: Vec<String> = folders.into_iter().collect();
+    let runs = super::run_bounded(folders, cores, |folder| project.folder(&folder));
     let mut linted = Linted::default();
     let mut plugins: BTreeMap<String, Plugins> = BTreeMap::new();
     for run in runs {
@@ -171,7 +169,7 @@ struct Run {
 }
 
 impl Project<'_> {
-    fn folder(&self, folder: &str, files: usize) -> Result<Run> {
+    fn folder(&self, folder: &str) -> Result<Run> {
         let config = self.config.as_ref();
         let config = config.map(|(path, text)| (path.as_path(), text.as_str()));
         let mut run = Run {
@@ -180,7 +178,7 @@ impl Project<'_> {
             linted: Linted::default(),
             plugins: Vec::new(),
         };
-        let report = within(NAME, Limits::per_file(files), || {
+        let report = within(NAME, Limits::per_file(1), || {
             tflint::lint(self.root, &[PathBuf::from(folder)], config)
         });
         let report = match report {

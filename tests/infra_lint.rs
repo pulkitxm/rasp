@@ -282,3 +282,24 @@ fn a_file_that_is_not_utf_8_is_a_finding() {
         run.found
     );
 }
+
+#[test]
+fn many_findings_on_one_long_line_show_only_its_start() {
+    let enums: String = (0..400)
+        .map(|at| format!("enum low{at} {{ low{at}_zero = 0; }}"))
+        .collect();
+    let text = format!("syntax = \"proto3\";package demo.v1;{enums}\n");
+    let project = project(&[("demo/v1/demo.proto", &text)]);
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "json", "--no-cache", "."])
+        .current_dir(project.path())
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let found = report["diagnostics"].as_array().unwrap();
+    assert!(found.len() > 800, "{}", found.len());
+    for finding in found {
+        let source = finding["source"].as_str().unwrap();
+        assert!(text.starts_with(source) && source.len() <= 240, "{source}");
+    }
+}
