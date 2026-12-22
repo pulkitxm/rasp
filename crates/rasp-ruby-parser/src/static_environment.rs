@@ -23,8 +23,8 @@ use std::rc::Rc;
 /// and it's popped when exit it.
 #[derive(Debug, Clone, Default)]
 pub struct StaticEnvironment {
-    variables: Rc<RefCell<BTreeSet<String>>>,
-    stack: Rc<RefCell<Vec<BTreeSet<String>>>>,
+    pub(crate) variables: Rc<RefCell<BTreeSet<String>>>,
+    pub(crate) stack: Rc<RefCell<Vec<BTreeSet<String>>>>,
 }
 
 const FORWARD_ARGS: &str = "FORWARD_ARGS";

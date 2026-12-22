@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct VariablesStack {
-    stack: Rc<RefCell<Vec<BTreeSet<String>>>>,
+    pub(crate) stack: Rc<RefCell<Vec<BTreeSet<String>>>>,
 }
 
 impl VariablesStack {

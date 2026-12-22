@@ -14,7 +14,7 @@ pub(crate) struct StackItem {
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct MaxNumparamStack {
-    stack: Rc<RefCell<Vec<StackItem>>>,
+    pub(crate) stack: Rc<RefCell<Vec<StackItem>>>,
 }
 
 impl MaxNumparamStack {

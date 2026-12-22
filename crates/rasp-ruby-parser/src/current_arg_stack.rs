@@ -11,7 +11,7 @@ use std::rc::Rc;
 //
 #[derive(Debug, Clone, Default)]
 pub(crate) struct CurrentArgStack {
-    stack: Rc<RefCell<Vec<Option<String>>>>,
+    pub(crate) stack: Rc<RefCell<Vec<Option<String>>>>,
 }
 
 impl CurrentArgStack {

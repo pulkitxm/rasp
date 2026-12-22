@@ -2,7 +2,7 @@ use crate::source::DecodedInput;
 use crate::source::SourceLine;
 
 /// Representation of the source code.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 #[repr(C)]
 pub struct Input {
     pub(crate) decoded: DecodedInput,

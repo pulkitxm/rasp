@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 #[derive(Debug, Clone, Eq, PartialEq, Default)]
 pub(crate) struct SharedContext {
-    value: Rc<RefCell<Context>>,
+    pub(crate) value: Rc<RefCell<Context>>,
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Default)]
