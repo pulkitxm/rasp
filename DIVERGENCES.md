@@ -460,3 +460,29 @@ WITH a AS (SELECT 1 AS x)
 
 rasp gives the rule only the opening bracket of that query, so the tables are
 still checked and the file is linted and formatted.
+
+## LT06 leaves Oracle functions alone
+
+In the Oracle dialect sqruff 0.44.0 gives function names a kind of their own,
+and LT06 crashes on every call, such as `SELECT MAX(a) FROM t`. rasp skips LT06
+for a call the rule cannot read, so the other rules still run.
+
+## SQL text that a space would change keeps its spacing
+
+LT01 of sqruff 0.44.0 puts spaces around and between operator characters even
+where they are part of a name or a value, and removes them where that makes
+another operator:
+
+```sql
+SET path = s3a://bucket/path-to/data;
+CREATE USER 'a'@'localhost' IDENTIFIED BY 'b';
+SELECT 'abc' ^@ 'a';
+SELECT ~ ~5;
+```
+
+sqruff writes `s3a: / / bucket / path - to / data`, `'a' @ 'localhost'`,
+`^ @'a'` and `~~5`, which is another setting, an account name some servers
+refuse, a syntax error and another operator. rasp leaves out a fix that adds or
+removes a space next to such an `@` or between two operator characters, and
+every fix inside the `SET` statements of Spark and Databricks and the script
+bodies of Exasol.
