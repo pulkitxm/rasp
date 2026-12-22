@@ -1,0 +1,103 @@
+use super::super::ast::Kind;
+use super::super::script::Command;
+use super::structure::{ShellOptions, shell_options};
+use super::{Reports, Sources};
+
+const POINTLESS: [&str; 9] = [
+    "top", "ssh", "vim", "shutdown", "service", "ps", "free", "kill", "mount",
+];
+
+pub(super) fn check(sources: &Sources<'_>, reports: &mut Reports) {
+    sources.report_commands(reports, "DL3001", |command| command.is(&POINTLESS));
+    sources.report_commands(reports, "DL3003", |command| command.is(&["cd"]));
+    sources.report_commands(reports, "DL3004", |command| command.is(&["sudo"]));
+    sources.report_commands(reports, "DL3027", |command| command.is(&["apt"]));
+    sources.report_commands(reports, "DL3046", high_user_id);
+    sources.report_commands(reports, "DL3047", noisy_wget);
+    sources.report_commands(reports, "DL4005", |command| {
+        command.is(&["ln"]) && command.has("/bin/sh")
+    });
+    both_downloaders(sources, reports);
+    pipes(sources, reports);
+}
+
+fn high_user_id(command: &Command) -> bool {
+    if !command.is(&["useradd"]) || command.has_flag(&["l", "no-log-init"]) {
+        return false;
+    }
+    let mut words = command.arguments.iter();
+    while let Some(word) = words.next() {
+        if super::is_flag(word) && !word.starts_with("--") && word.contains('u') {
+            return words.next().is_some_and(|id| id.chars().count() > 5);
+        }
+    }
+    false
+}
+
+fn noisy_wget(command: &Command) -> bool {
+    const QUIET: [&str; 8] = [
+        "q",
+        "o",
+        "a",
+        "quiet",
+        "no-verbose",
+        "progress",
+        "output-file",
+        "append-output",
+    ];
+    command.is(&["wget"]) && !command.has_flag(&QUIET) && !command.has("-nv")
+}
+
+fn both_downloaders(sources: &Sources<'_>, reports: &mut Reports) {
+    let mut stage = None;
+    let mut curl = false;
+    let mut wget = false;
+    for step in sources.runs.iter().filter(|step| !step.triggered) {
+        if step.stage != stage {
+            stage = step.stage;
+            curl = false;
+            wget = false;
+        }
+        let uses = |name: &str| step.commands.list.iter().any(|command| command.is(&[name]));
+        let (uses_curl, uses_wget) = (uses("curl"), uses("wget"));
+        curl |= uses_curl;
+        wget |= uses_wget;
+        if curl && wget && (uses_curl || uses_wget) {
+            reports.push(("DL4001", step.line));
+        }
+    }
+}
+
+fn pipes(sources: &Sources<'_>, reports: &mut Reports) {
+    let mut finals: Vec<ShellOptions> = Vec::new();
+    let mut options = ShellOptions::default();
+    for (index, instruction) in sources.file.instructions.iter().enumerate() {
+        match &instruction.kind {
+            Kind::From(_) => {
+                options = sources
+                    .stage_of(index)
+                    .and_then(|stage| sources.stages.get(stage))
+                    .and_then(|stage| stage.parent)
+                    .and_then(|parent| finals.get(parent).cloned())
+                    .unwrap_or_default();
+                finals.push(options.clone());
+            }
+            Kind::Shell(arguments) => {
+                options = shell_options(arguments);
+                if let Some(last) = finals.last_mut() {
+                    last.clone_from(&options);
+                }
+            }
+            Kind::Run(_)
+                if !options.pipefail
+                    && !options.foreign
+                    && sources
+                        .run_at(index)
+                        .is_some_and(|step| step.commands.piped) =>
+            {
+                reports.push(("DL4006", instruction.line));
+            }
+            _ => {}
+        }
+    }
+}

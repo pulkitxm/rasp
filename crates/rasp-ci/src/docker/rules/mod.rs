@@ -1,0 +1,192 @@
+pub(super) mod catalog;
+mod copying;
+mod environment;
+mod images;
+mod labels;
+mod languages;
+mod packages;
+mod running;
+mod structure;
+mod values;
+
+use super::ast::{Arguments, Dockerfile, Kind, Run};
+use super::config::Config;
+use super::script::{self, Command};
+use super::stage::Stage;
+
+#[derive(Debug)]
+pub(super) struct RunStep<'f> {
+    pub(super) line: usize,
+    pub(super) index: usize,
+    pub(super) stage: Option<usize>,
+    pub(super) triggered: bool,
+    pub(super) run: &'f Run,
+    pub(super) commands: script::Commands,
+}
+
+#[derive(Debug)]
+pub(super) struct Sources<'f> {
+    pub(super) file: &'f Dockerfile,
+    pub(super) stages: &'f [Stage<'f>],
+    pub(super) runs: &'f [RunStep<'f>],
+    pub(super) config: &'f Config,
+}
+
+pub(super) type Reports = Vec<(&'static str, usize)>;
+
+pub(super) fn run_steps<'f>(file: &'f Dockerfile, stages: &[Stage<'_>]) -> Vec<RunStep<'f>> {
+    file.instructions
+        .iter()
+        .enumerate()
+        .filter_map(|(index, instruction)| {
+            let (run, triggered) = match &instruction.kind {
+                Kind::Run(run) => (run, false),
+                Kind::Onbuild(inner) => match inner.as_ref() {
+                    Kind::Run(run) => (run, true),
+                    _ => return None,
+                },
+                _ => return None,
+            };
+            Some(RunStep {
+                line: instruction.line,
+                index,
+                stage: stages
+                    .partition_point(|stage| stage.first < index)
+                    .checked_sub(1),
+                triggered,
+                run,
+                commands: script::commands(&run.arguments.joined()),
+            })
+        })
+        .collect()
+}
+
+pub(super) fn check(sources: &Sources<'_>) -> Reports {
+    let mut reports = Reports::new();
+    images::check(sources, &mut reports);
+    structure::check(sources, &mut reports);
+    copying::check(sources, &mut reports);
+    environment::check(sources, &mut reports);
+    labels::check(sources, &mut reports);
+    running::check(sources, &mut reports);
+    packages::check(sources, &mut reports);
+    languages::check(sources, &mut reports);
+    reports
+}
+
+impl Sources<'_> {
+    fn stage_of(&self, index: usize) -> Option<usize> {
+        self.stages
+            .partition_point(|stage| stage.first <= index)
+            .checked_sub(1)
+    }
+
+    fn run_at(&self, index: usize) -> Option<&RunStep<'_>> {
+        self.runs
+            .binary_search_by_key(&index, |step| step.index)
+            .ok()
+            .and_then(|position| self.runs.get(position))
+    }
+
+    fn kept(&self, step: &RunStep<'_>) -> bool {
+        step.stage
+            .and_then(|stage| self.stages.get(stage))
+            .is_none_or(|stage| stage.used)
+    }
+
+    fn report_commands(
+        &self,
+        reports: &mut Reports,
+        rule: &'static str,
+        refuses: impl Fn(&Command) -> bool,
+    ) {
+        for step in self.runs {
+            if step.commands.list.iter().any(&refuses) {
+                reports.push((rule, step.line));
+            }
+        }
+    }
+}
+
+impl RunStep<'_> {
+    fn mounts_cache(&self, holds: impl Fn(&str) -> bool) -> bool {
+        self.run
+            .flags
+            .mounts
+            .iter()
+            .filter(|mount| matches!(mount.kind.as_str(), "cache" | "tmpfs"))
+            .filter_map(|mount| mount.target.as_deref())
+            .any(holds)
+    }
+}
+
+impl Command {
+    fn is(&self, names: &[&str]) -> bool {
+        names.contains(&self.name.as_str())
+    }
+
+    fn has(&self, argument: &str) -> bool {
+        self.arguments.iter().any(|word| word == argument)
+    }
+
+    fn has_any(&self, arguments: &[&str]) -> bool {
+        arguments.iter().any(|argument| self.has(argument))
+    }
+
+    fn flags(&self) -> impl Iterator<Item = String> + '_ {
+        self.arguments.iter().flat_map(|word| flag_names(word))
+    }
+
+    fn has_flag(&self, names: &[&str]) -> bool {
+        self.flags().any(|flag| names.contains(&flag.as_str()))
+    }
+
+    fn plain(&self) -> Vec<&str> {
+        self.plain_without(&[])
+    }
+
+    fn plain_without(&self, valued: &[&str]) -> Vec<&str> {
+        let mut plain = Vec::new();
+        let mut words = self.arguments.iter();
+        while let Some(word) = words.next() {
+            if !is_flag(word) {
+                plain.push(word.as_str());
+            } else if !word.contains('=')
+                && flag_names(word)
+                    .iter()
+                    .any(|name| valued.contains(&name.as_str()))
+            {
+                let _ = words.next();
+            }
+        }
+        plain
+    }
+}
+
+fn is_flag(word: &str) -> bool {
+    word.starts_with('-') && word != "-" && word != "--"
+}
+
+fn flag_names(word: &str) -> Vec<String> {
+    if !is_flag(word) {
+        return Vec::new();
+    }
+    let name = word.split('=').next().unwrap_or_default();
+    name.strip_prefix("--").map_or_else(
+        || name.chars().skip(1).map(String::from).collect(),
+        |long| vec![String::from(long)],
+    )
+}
+
+fn unquoted(text: &str) -> &str {
+    text.trim_matches(['"', '\''])
+}
+
+const fn is_text(arguments: &Arguments) -> bool {
+    matches!(arguments, Arguments::Text(_))
+}
+
+fn has_extension(path: &str, extension: &str) -> bool {
+    path.rsplit_once('.')
+        .is_some_and(|(_, found)| found == extension)
+}
