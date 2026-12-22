@@ -19,7 +19,7 @@ use crate::limit;
 
 const BUDGET: usize = 5_000_000;
 const MAX_PATTERNS: usize = 16;
-const PATTERN_COST: usize = 20_000;
+const PATTERN_COST: usize = 300_000;
 const ITEM_COST: usize = 4;
 
 type Pattern = Result<Option<regex::bytes::Regex>, String>;
@@ -63,6 +63,9 @@ impl Meter {
         self.charge(1 + text.len() + pattern.len())?;
         if !self.patterns.borrow().contains_key(pattern) {
             self.charge(PATTERN_COST)?;
+            if limit::look() {
+                return Err(Trouble::Unsure);
+            }
         }
         match &*self.pattern(pattern) {
             Ok(Some(regex)) if text.is_ascii() || !pattern.contains(r"\B") => {

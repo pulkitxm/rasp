@@ -90,6 +90,15 @@ fn loops_inside_loops_are_not_checked() {
 }
 
 #[test]
+fn many_large_patterns_are_not_checked() {
+    let patterns: Vec<String> = (0..300)
+        .map(|at| format!("'^(\\\\pL{{1,200}}|a{at})$'"))
+        .collect();
+    let list = patterns.join(",");
+    assert_not_checked(&format!("[{list}].all(y, 'abc'.matches(y) || true)"));
+}
+
+#[test]
 fn deep_expressions_need_little_stack() {
     for rule in [
         "(".repeat(5000),
