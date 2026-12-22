@@ -1,16 +1,16 @@
 use std::collections::{HashMap, HashSet};
 
-use super::super::shell::Shell;
-use super::super::tree::{Id, Tree};
-use super::super::words::{part_literal, unescape};
-use super::tests_cond::{
+use super::cond::{
     Cond, FILE_OPS, NUMERIC_OPS, Op, Operand, Piece, Test, UNARY_OPS, bracket_end, constant,
     is_brace, is_glob, is_known_binary, only_part, pieces, source, tests,
 };
-use super::tests_names::assigned;
+use super::names::assigned;
 use super::{Lint, Severity};
 use crate::ast::{CmdSubst, Command, ParamPrefix, Stmt, SubstForm, Word, WordPart};
 use crate::lexer::is_number;
+use crate::lint::shell::Shell;
+use crate::lint::tree::{Id, Tree};
+use crate::lint::words::{part_literal, unescape};
 use crate::token::Token;
 use crate::walk::Node;
 

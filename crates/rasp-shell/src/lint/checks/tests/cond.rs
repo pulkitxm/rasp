@@ -1,6 +1,8 @@
-use super::super::tree::{Id, Tree};
-use super::super::words::{part_literal, unescape};
+use std::collections::HashSet;
+
 use crate::ast::{BinaryTest, CallExpr, Command, Redirect, TestExpr, Word, WordPart};
+use crate::lint::tree::{Id, Tree};
+use crate::lint::words::{part_literal, unescape};
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -514,4 +516,39 @@ pub(super) const fn only_part(word: &Word) -> Option<&WordPart> {
         [part] => Some(part),
         _ => None,
     }
+}
+
+pub(super) fn split_tests(tree: &Tree<'_>) -> HashSet<Id> {
+    let mut found = HashSet::new();
+    let mut open: Vec<Id> = Vec::new();
+    let mut last = 0;
+    for id in 0..tree.len() {
+        if !matches!(tree.node(id), Node::Command(Command::Call(_))) {
+            continue;
+        }
+        let mut words = tree.words(id).map(|(id, _)| source(tree, id));
+        let first = words.next();
+        let closed = words.last().or(first) == Some("]");
+        let (start, stop) = tree.span(id);
+        if first == Some("[") {
+            open.clear();
+            if !closed {
+                open.push(id);
+            }
+        } else if !open.is_empty() {
+            let between = tree.src.get(last..start).unwrap_or_default();
+            let joined = matches!(
+                between.trim_matches(|c: char| c.is_whitespace() || c == '('),
+                "&&" | "||"
+            );
+            open.push(id);
+            if !joined {
+                open.clear();
+            } else if closed {
+                found.extend(std::mem::take(&mut open).into_iter().skip(1));
+            }
+        }
+        last = stop;
+    }
+    found
 }

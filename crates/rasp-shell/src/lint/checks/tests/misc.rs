@@ -1,9 +1,9 @@
-use super::super::shell::Shell;
-use super::super::tree::Id;
-use super::tests_compare::{blank_end, never_equal};
-use super::tests_cond::{UNARY_OPS, constant, is_known_binary, source};
+use super::compare::{blank_end, never_equal};
+use super::cond::{UNARY_OPS, constant, is_known_binary, source};
 use super::{Lint, Severity};
 use crate::ast::{CaseClause, Command, FuncDecl, Stmt, Subshell, SubstForm, WordPart};
+use crate::lint::shell::Shell;
+use crate::lint::tree::Id;
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -117,8 +117,11 @@ fn function(lint: &mut Lint<'_, '_>, id: Id, cmd: &FuncDecl) {
         ),
     };
     let start = lint.tree.span(id).0;
-    let stop = cmd
-        .body
+    let mut body = &cmd.body;
+    while let Some(Command::Binary(pipe)) = &body.cmd {
+        body = &pipe.x;
+    }
+    let stop = body
         .cmd
         .as_ref()
         .map_or(start, |body| body.end().offset() as usize);

@@ -1,13 +1,14 @@
 use std::collections::{HashMap, HashSet};
 
-use super::super::flow::plain;
-use super::super::tree::{Id, Tree};
-use super::super::words::{is_name, param_name};
-use super::tests_cond::source;
-use super::tests_flow::{CallSite, Function, Graph, Live, Point, Program};
-use super::tests_words::arguments;
+use super::alias::command_span;
+use super::cond::source;
+use super::flow::{CallSite, Function, Graph, Live, Point, Program};
+use super::words::arguments;
 use super::{Lint, Severity};
 use crate::ast::{CaseClause, Command, Stmt, WordPart};
+use crate::lint::flow::plain;
+use crate::lint::tree::{Id, Tree};
+use crate::lint::words::{is_name, literal, param_name};
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -61,7 +62,15 @@ struct Call<'a> {
     known: Option<Vec<usize>>,
 }
 
+struct Early<'a> {
+    id: Id,
+    name: &'a str,
+    at: Point,
+}
+
 struct Status<'t, 'a> {
+    first: HashMap<&'a str, Option<Point>>,
+    early: Vec<Early<'a>>,
     tree: &'t Tree<'a>,
     graph: Graph,
     at: Point,
@@ -79,7 +88,14 @@ struct Status<'t, 'a> {
 }
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
+    let tree = lint.tree;
+    let defined = (0..tree.len()).filter_map(|id| match tree.node(id) {
+        Node::Command(Command::Func(cmd)) => cmd.names.first(),
+        _ => None,
+    });
     let mut status = Status {
+        first: defined.map(|name| (name.value.as_str(), None)).collect(),
+        early: Vec::new(),
         tree: lint.tree,
         graph: Graph::new(),
         at: 0,
@@ -102,7 +118,16 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     status.at = status.graph.point();
     status.starts.push(status.at);
     drop(status.children(0, Origin::other()));
-    for id in status.report() {
+    let (early, found) = status.report();
+    for id in early {
+        lint.span(
+            2218,
+            Severity::Error,
+            command_span(tree, id),
+            "This function is defined only later in the script.",
+        );
+    }
+    for id in found {
         lint.at(
             2319,
             Severity::Warning,
@@ -113,9 +138,9 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
 }
 
 impl<'a> Status<'_, 'a> {
-    fn report(mut self) -> Vec<Id> {
-        if self.uses.is_empty() {
-            return Vec::new();
+    fn report(mut self) -> (Vec<Id>, Vec<Id>) {
+        if self.uses.is_empty() && self.early.is_empty() {
+            return (Vec::new(), Vec::new());
         }
         self.graph.edge(self.at, Graph::EXIT);
         for index in self.names.values().flatten() {
@@ -157,6 +182,18 @@ impl<'a> Status<'_, 'a> {
             }
         }
         let order = self.graph.order();
+        let early = self
+            .early
+            .iter()
+            .filter(|call| {
+                self.first
+                    .get(call.name)
+                    .copied()
+                    .flatten()
+                    .is_some_and(|at| order.always_reaches(call.at, at))
+            })
+            .map(|call| call.id)
+            .collect();
         let program = Program {
             graph: &self.graph,
             functions: &self.functions,
@@ -165,7 +202,8 @@ impl<'a> Status<'_, 'a> {
         };
         let live = Live::new(program, &self.starts);
         let entries: HashSet<Point> = self.functions.iter().map(|each| each.entry).collect();
-        self.uses
+        let found = self
+            .uses
             .iter()
             .filter(|found| live.reaches(found.at))
             .filter(|found| {
@@ -176,11 +214,15 @@ impl<'a> Status<'_, 'a> {
                     && (!found.assigned || tests.iter().any(|test| self.asking.contains(test)))
             })
             .map(|found| found.id)
-            .collect()
+            .collect();
+        (early, found)
     }
 
     fn define(&mut self, id: Id, name: Option<&'a str>) {
-        let before = self.at;
+        let before = self.step();
+        if let Some(first) = name.and_then(|name| self.first.get_mut(name)) {
+            _ = first.get_or_insert(before);
+        }
         let entry = self.graph.point();
         let back = self.graph.point();
         let exit = self.graph.point();
@@ -420,10 +462,14 @@ impl<'a> Status<'_, 'a> {
                 Origin::other()
             }
             Command::Func(cmd) => {
-                self.define(
-                    id,
-                    Some(cmd.names.first().map_or("", |name| name.value.as_str())),
-                );
+                let name = cmd.names.first().map_or("", |name| name.value.as_str());
+                if is_piped(&cmd.body) {
+                    let before = self.enter();
+                    self.within(None, |status_of| status_of.define(id, Some(name)));
+                    self.at = before;
+                } else {
+                    self.define(id, Some(name));
+                }
                 Origin::other()
             }
             Command::TestDecl(_) => {
@@ -452,6 +498,16 @@ impl<'a> Status<'_, 'a> {
         let asked = self.asked;
         drop(self.all(children, status.clone()));
         let tree = self.tree;
+        if let Some((name, None)) = tree
+            .words(id)
+            .next()
+            .and_then(|(_, word)| literal(word))
+            .and_then(|name| self.first.get_key_value(name.as_str()))
+        {
+            let name = *name;
+            let at = self.step();
+            self.early.push(Early { id, name, at });
+        }
         let mut words = tree.words(id).map(|(id, _)| source(tree, id));
         let mut first = words.next().unwrap_or_default();
         if first == "[" || arguments(tree, id).0.as_deref() == Some("test") {
@@ -607,4 +663,14 @@ fn outside(
         stack.extend(states.iter().flat_map(|state| &state.tests));
     }
     found
+}
+
+fn is_piped(body: &Stmt) -> bool {
+    let mut body = body;
+    let mut piped = false;
+    while let Some(Command::Binary(cmd)) = &body.cmd {
+        piped = !matches!(cmd.op, Token::AndAnd | Token::OrOr);
+        body = &cmd.x;
+    }
+    piped
 }

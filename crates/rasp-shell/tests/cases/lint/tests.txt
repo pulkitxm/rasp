@@ -196,3 +196,121 @@ g
 exit
 ---
 2319 3:30-3:32 warning
+=== aliases used too early|case.sh|2262,2263
+#!/bin/bash
+alias a=b; a x
+alias c=d
+c
+f() {
+  alias e='f g'
+  \e > out
+}
+alias h=i; command h
+---
+2262 2:7-2:10 warning
+2263 2:12-2:15 info
+2262 6:9-6:16 warning
+2263 7:4-7:11 info
+=== assignments that are not|case.sh|2270,2271,2272,2275,2276,2277,2281,2282,2283,2284,2285
+#!/bin/bash
+1=b
+$1=b
+a$b=c
+$a==b
+=a
+a-b=c
+0=b
+$a=b
+1a=b
+a = b
+a == b
+a += b
+a=b
+[ "$a" && b == c ]
+a-b==c
+--a=b
+---
+2270 2:1-2:4 error
+2270 3:1-3:3 error
+2271 4:1-4:6 error
+2272 5:1-5:6 error
+2275 6:1-6:3 error
+2276 7:1-7:6 error
+2277 8:1-8:4 error
+2281 9:1-9:3 error
+2282 10:1-10:5 error
+2283 11:3-11:4 error
+2284 12:1-12:7 error
+2285 13:1-13:7 error
+2272 16:1-16:7 error
+=== the name of a portable script|case.sh|2278,2279,2280
+#!/bin/sh
+0=b
+---
+2280 2:1-2:4 error
+=== the name of a ksh script|case.sh|2278,2279,2280
+#!/bin/ksh
+$0=b
+---
+2278 2:1-2:3 error
+=== the name of a dash script|case.sh|2278,2279,2280
+#!/bin/dash
+0="$b"
+---
+2279 2:1-2:3 error
+=== lines that are not commands|case.sh|2273,2274,2286,2289
+#!/bin/bash
+=======
+===a b
+"" a
+"a
+b" c
+$'a\tb'
+"a b"
+---
+2273 2:1-2:8 error
+2274 3:1-3:7 error
+2286 4:1-4:3 error
+2289 5:1-6:3 error
+2289 7:1-7:8 error
+=== indexes and redirections|case.sh|2180,2302,2303,2257
+#!/bin/bash
+a[1][2]=3
+for i in "${a[@]}"; do echo "${a[$i]}"; done
+for i in "${!a[@]}"; do echo "${a[$i]}"; done
+for i in "${a[@]}"; do i=1; echo "${a[$i]}"; done
+for i in ${a[@]}; do echo $((a[i])); done
+x > "$((i++))" 2> "$((i + 1))"
+{ x; } > "$((i++))"
+---
+2180 2:6-2:7 warning
+2302 3:10-3:19 warning
+2303 3:34-3:36 warning
+2302 6:10-6:17 warning
+2303 6:30-6:34 warning
+2257 7:10-7:12 warning
+=== functions called before their definition|case.sh|2218
+#!/bin/bash
+f x
+g() { f; h; }
+g
+f() { a; }
+if h; then a; fi
+h() { a; }
+k || a
+if a; then k() { a; }; fi
+---
+2218 2:1-2:4 error
+2218 6:4-6:5 error
+=== paths of the system|case.sh|2114,2147
+#!/bin/bash
+rm -rf /usr /usr/{lib,x} /home/* /tmp /usr/share/x
+rm -f /usr
+rm -- -r /usr
+PATH="~/bin:$PATH"
+PATH=~/bin:$PATH
+---
+2114 2:8-2:12 warning
+2114 2:13-2:25 warning
+2114 2:26-2:33 warning
+2147 5:1-5:5 warning
