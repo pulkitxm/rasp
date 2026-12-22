@@ -35,30 +35,54 @@ pub(crate) enum Style {
     Aosp,
 }
 
-#[derive(Debug, Clone, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, serde::Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each bool is one google-java-format switch read from rasp.toml"
-)]
 pub(crate) struct JavaFormat {
     runtime: Option<Runtime>,
     style: Option<Style>,
-    sort_imports: bool,
-    remove_unused_imports: bool,
-    reflow_long_strings: bool,
-    format_javadoc: bool,
+    sort_imports: Option<bool>,
+    remove_unused_imports: Option<bool>,
+    reflow_long_strings: Option<bool>,
+    format_javadoc: Option<bool>,
 }
 
-impl Default for JavaFormat {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each bool is one google-java-format switch"
+)]
+pub(super) struct Steps {
+    pub(super) style: Style,
+    pub(super) sort_imports: bool,
+    pub(super) remove_unused_imports: bool,
+    pub(super) reflow_long_strings: bool,
+    pub(super) format_javadoc: bool,
+}
+
+impl Default for Steps {
     fn default() -> Self {
         Self {
-            runtime: None,
-            style: None,
+            style: Style::default(),
             sort_imports: true,
             remove_unused_imports: true,
             reflow_long_strings: true,
             format_javadoc: true,
+        }
+    }
+}
+
+impl JavaFormat {
+    fn over(&self, build: Steps) -> Steps {
+        Steps {
+            style: self.style.unwrap_or(build.style),
+            sort_imports: self.sort_imports.unwrap_or(build.sort_imports),
+            remove_unused_imports: self
+                .remove_unused_imports
+                .unwrap_or(build.remove_unused_imports),
+            reflow_long_strings: self
+                .reflow_long_strings
+                .unwrap_or(build.reflow_long_strings),
+            format_javadoc: self.format_javadoc.unwrap_or(build.format_javadoc),
         }
     }
 }
@@ -291,19 +315,16 @@ pub(crate) fn is_java(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ext)| ext == "java")
 }
 
-fn format_flags(options: &JavaFormat) -> Vec<String> {
+fn format_flags(steps: Steps) -> Vec<String> {
     let flags = [
-        (options.style == Some(Style::Aosp), "--aosp"),
-        (!options.sort_imports, "--skip-sorting-imports"),
+        (steps.style == Style::Aosp, "--aosp"),
+        (!steps.sort_imports, "--skip-sorting-imports"),
         (
-            !options.remove_unused_imports,
+            !steps.remove_unused_imports,
             "--skip-removing-unused-imports",
         ),
-        (
-            !options.reflow_long_strings,
-            "--skip-reflowing-long-strings",
-        ),
-        (!options.format_javadoc, "--skip-javadoc-formatting"),
+        (!steps.reflow_long_strings, "--skip-reflowing-long-strings"),
+        (!steps.format_javadoc, "--skip-javadoc-formatting"),
     ];
     flags
         .into_iter()
@@ -325,8 +346,7 @@ pub(crate) fn format_identity(
     options: &JavaFormat,
 ) -> Option<()> {
     key.part(Some(super::project_formatter::identity(files, |path| {
-        let style = super::project_formatter::java_style(path, options.style);
-        format!("{style:?}")
+        format!("{:?}", steps(path, options))
     })))?;
     if format_on_jvm_runtime(options) {
         key.tool(&GOOGLE_JAVA_FORMAT_JAR)?;
@@ -352,27 +372,24 @@ fn run_format(
     }
 }
 
-fn styled(path: &Path, options: &JavaFormat) -> Option<JavaFormat> {
-    let style = super::project_formatter::java_style(path, options.style)?;
-    Some(JavaFormat {
-        style: Some(style),
-        ..options.clone()
-    })
+fn steps(path: &Path, options: &JavaFormat) -> Option<Steps> {
+    let build = super::project_formatter::java_steps(path, options.style.is_some())?;
+    Some(options.over(build))
 }
 
 pub(crate) fn format(path: &Path, text: &str, options: &JavaFormat) -> Result<String> {
-    styled(path, options).map_or_else(
+    steps(path, options).map_or_else(
         || Ok(text.to_owned()),
-        |options| format_styled(path, text, &options),
+        |steps| format_one(path, text, options, steps),
     )
 }
 
-fn format_styled(path: &Path, text: &str, options: &JavaFormat) -> Result<String> {
+fn format_one(path: &Path, text: &str, options: &JavaFormat, steps: Steps) -> Result<String> {
     let dir = path
         .parent()
         .filter(|dir| !dir.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let mut args = format_flags(options);
+    let mut args = format_flags(steps);
     args.push("-".to_owned());
     let output = run_format(
         options,
@@ -398,29 +415,28 @@ pub(crate) fn format_all(
 ) -> Result<Vec<Result<String>>> {
     super::format_groups(
         files,
-        |path| styled(path, options).and_then(|options| options.style),
-        |files, style| {
-            let options = JavaFormat {
-                style: Some(style),
-                ..options.clone()
-            };
-            format_all_styled(files, &options)
-        },
+        |path| steps(path, options),
+        |files, steps| format_group(files, options, steps),
     )
 }
 
-fn format_all_styled(files: &[(&Path, &str)], options: &JavaFormat) -> Result<Vec<Result<String>>> {
+fn format_group(
+    files: &[(&Path, &str)],
+    options: &JavaFormat,
+    steps: Steps,
+) -> Result<Vec<Result<String>>> {
     let mirror = Mirror::new(files)?;
     let chunks = mirror
         .batches()
         .into_iter()
-        .map(|range| format_range(options, &mirror, files, range))
+        .map(|range| format_range(options, steps, &mirror, files, range))
         .collect::<Result<Vec<_>>>()?;
     Ok(chunks.into_iter().flatten().collect())
 }
 
 fn format_range(
     options: &JavaFormat,
+    steps: Steps,
     mirror: &Mirror,
     files: &[(&Path, &str)],
     range: std::ops::Range<usize>,
@@ -429,7 +445,7 @@ fn format_range(
     let paths: Vec<&Path> = files.iter().map(|(path, _)| *path).collect();
     let relative = mirror.relative.get(range.clone()).unwrap_or_default();
     let targets = mirror.targets.get(range).unwrap_or_default();
-    let chunk = match format_chunk(options, &mirror.cwd(), relative, &paths) {
+    let chunk = match format_chunk(options, steps, &mirror.cwd(), relative, &paths) {
         Ok(chunk) => chunk,
         Err(error) => {
             let Some(stopped) = error.downcast_ref::<crate::child::Stopped>() else {
@@ -441,7 +457,7 @@ fn format_range(
     let Some(mut errors) = chunk else {
         return Ok(files
             .iter()
-            .map(|(path, text)| format_styled(path, text, options))
+            .map(|(path, text)| format_one(path, text, options, steps))
             .collect());
     };
     Ok(targets
@@ -457,11 +473,12 @@ fn format_range(
 
 fn format_chunk(
     options: &JavaFormat,
+    steps: Steps,
     cwd: &Path,
     relative: &[String],
     paths: &[&Path],
 ) -> Result<Option<HashMap<usize, String>>> {
-    let mut args = format_flags(options);
+    let mut args = format_flags(steps);
     args.push("--replace".to_owned());
     args.extend(relative.iter().cloned());
     let output = run_format(
@@ -739,17 +756,17 @@ fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{JavaFormat, Path, attribute, format_flags};
+    use super::{JavaFormat, Path, Steps, attribute, format_flags};
 
     #[test]
     fn defaults_keep_every_google_java_format_pass_on() {
-        assert_eq!(format_flags(&JavaFormat::default()), Vec::<String>::new());
+        let flags = |options: &JavaFormat| format_flags(options.over(Steps::default()));
         let empty: JavaFormat = toml::from_str("").unwrap();
-        assert_eq!(format_flags(&empty), Vec::<String>::new());
+        assert_eq!(flags(&empty), Vec::<String>::new());
         let config = crate::config::Config::parse("", Path::new("rasp.toml")).unwrap();
-        assert_eq!(format_flags(&config.fmt.java), Vec::<String>::new());
+        assert_eq!(flags(&config.fmt.java), Vec::<String>::new());
         let set: JavaFormat = toml::from_str("style = \"aosp\"\nsort_imports = false\n").unwrap();
-        assert_eq!(format_flags(&set), ["--aosp", "--skip-sorting-imports"]);
+        assert_eq!(flags(&set), ["--aosp", "--skip-sorting-imports"]);
     }
 
     #[test]

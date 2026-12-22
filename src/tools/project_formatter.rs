@@ -4,11 +4,11 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 
 use regex::Regex;
 
-use super::java::Style;
+use super::java::{Steps, Style};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Java {
-    GoogleJavaFormat(Style),
+    GoogleJavaFormat(Steps),
     Other(&'static str),
 }
 
@@ -47,12 +47,19 @@ fn compile(pattern: &str) -> Regex {
     Regex::new(pattern).expect("the pattern is valid")
 }
 
+fn switched_on(name: &str) -> Regex {
+    compile(&format!(
+        r"\b{name}\s*\(\s*(?:true\s*)?\)|<{name}>\s*true\b"
+    ))
+}
+
 static OTHERS: LazyLock<Vec<(Regex, &str)>> = LazyLock::new(|| {
     OTHER_JAVA
         .iter()
         .map(|(pattern, tool)| (compile(pattern), *tool))
         .collect()
 });
+static SPOTLESS: LazyLock<Regex> = LazyLock::new(|| compile("(?i)spotless"));
 static SPOTLESS_ECLIPSE: LazyLock<Regex> = LazyLock::new(|| compile(r"\beclipse\s*\("));
 static GOOGLE: LazyLock<Regex> = LazyLock::new(|| {
     compile(
@@ -61,6 +68,15 @@ static GOOGLE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static AOSP: LazyLock<Regex> =
     LazyLock::new(|| compile(r"\baosp\(\)|\bStyle\.AOSP\b|(?i)<style>\s*aosp\s*</style>"));
+static IMPORT_ORDER: LazyLock<Regex> =
+    LazyLock::new(|| compile(r#"\bimportOrder(?:File)?\s*[(\["']|<importOrder\b"#));
+static REFLOW_LONG_STRINGS: LazyLock<Regex> = LazyLock::new(|| switched_on("reflowLongStrings"));
+static REORDER_IMPORTS: LazyLock<Regex> = LazyLock::new(|| switched_on("reorderImports"));
+static KEEP_JAVADOC: LazyLock<Regex> = LazyLock::new(|| {
+    compile(
+        r"\bskipJavadocFormatting\s*\(|\bformatJavadoc\s*\(\s*false\b|<formatJavadoc>\s*false\b",
+    )
+});
 static KTFMT: LazyLock<Regex> = LazyLock::new(|| {
     compile(r"\bktfmt\s*\(|<ktfmt\b|\bcom\.ncorti\.ktfmt\.gradle\b|\bplugins\.ktfmt\b")
 });
@@ -87,13 +103,31 @@ fn java_formatter(text: &str) -> Option<Java> {
     if text.contains("spotless") && SPOTLESS_ECLIPSE.is_match(text) {
         return Some(Java::Other("the Eclipse formatter"));
     }
-    GOOGLE.is_match(text).then(|| {
-        Java::GoogleJavaFormat(if AOSP.is_match(text) {
-            Style::Aosp
-        } else {
-            Style::Google
-        })
-    })
+    GOOGLE
+        .is_match(text)
+        .then(|| Java::GoogleJavaFormat(google_java_format(text)))
+}
+
+fn google_java_format(text: &str) -> Steps {
+    let style = if AOSP.is_match(text) {
+        Style::Aosp
+    } else {
+        Style::Google
+    };
+    if !SPOTLESS.is_match(text) {
+        return Steps {
+            style,
+            ..Steps::default()
+        };
+    }
+    Steps {
+        style,
+        sort_imports: !IMPORT_ORDER.is_match(text)
+            && (style == Style::Google || REORDER_IMPORTS.is_match(text)),
+        reflow_long_strings: REFLOW_LONG_STRINGS.is_match(text),
+        format_javadoc: !KEEP_JAVADOC.is_match(text),
+        ..Steps::default()
+    }
 }
 
 fn is_script(path: &Path) -> bool {
@@ -253,15 +287,13 @@ fn folder(path: &Path) -> Option<PathBuf> {
     Some(std::path::absolute(path).ok()?.parent()?.to_path_buf())
 }
 
-pub(crate) fn java_style(path: &Path, configured: Option<Style>) -> Option<Style> {
-    if configured.is_some() {
-        return configured;
-    }
+pub(super) fn java_steps(path: &Path, configured: bool) -> Option<Steps> {
     let Some((formatter, build)) = folder(path).and_then(|dir| build_of(&dir).java) else {
-        return Some(Style::default());
+        return Some(Steps::default());
     };
     match formatter {
-        Java::GoogleJavaFormat(style) => Some(style),
+        Java::GoogleJavaFormat(steps) => Some(steps),
+        Java::Other(_) if configured => Some(Steps::default()),
         Java::Other(tool) => {
             left_alone(
                 "Java",
