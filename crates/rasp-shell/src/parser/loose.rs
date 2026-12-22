@@ -2,6 +2,7 @@ use super::{Parser, quote};
 use crate::ast::{ArithmExpr, BinaryArithm, DblQuoted, Lit, ParamExp, Stmt, Word, WordPart};
 use crate::error::Res;
 use crate::lexer::{is_number, is_single_param, valid_name};
+use crate::pos::Pos;
 use crate::token::Token;
 
 const TRANSFORMS: &str = "akuAEKLPUQ#";
@@ -40,7 +41,10 @@ fn known_param(text: &str, prefix: Option<char>) -> bool {
     };
     let mut rest = body.get(name.len()..).unwrap_or_default();
     if rest.starts_with('[') && valid_name(name) {
-        rest = after_index(rest).unwrap_or_default();
+        let Some(after) = after_index(rest) else {
+            return false;
+        };
+        rest = after;
     }
     let mut chars = rest.chars();
     let (first, second, third) = (chars.next(), chars.next(), chars.next());
@@ -103,6 +107,17 @@ impl Parser<'_> {
         self.quote = quote::PARAM_EXP_EXP;
         self.next()?;
         Ok(self.get_word()?.unwrap_or_default())
+    }
+
+    pub(super) fn key_index(&mut self, left: Pos) -> Res<ArithmExpr> {
+        let old = std::mem::replace(&mut self.quote, quote::ZSH_SUBSCRIPT);
+        let depth = std::mem::replace(&mut self.zsh_sub_depth, 0);
+        self.next()?;
+        let word = self.get_word()?.unwrap_or_default();
+        self.quote = old;
+        self.zsh_sub_depth = depth;
+        self.matched_arithm(left, Token::LeftBrack, Token::RightBrack)?;
+        Ok(ArithmExpr::Word(word))
     }
 
     pub(super) fn more_index(&mut self, first: ArithmExpr) -> Res<ArithmExpr> {

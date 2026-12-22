@@ -421,7 +421,7 @@ impl Parser<'_> {
                 }
             }
             "[[" => self.test_clause(stmt)?,
-            "]]" => return Err(self.cur_err("`]]` can only be used to close a test")),
+            "]]" if !self.wide => return Err(self.cur_err("`]]` can only be used to close a test")),
             "let" if !posix && !self.plain_let() => self.let_clause(stmt)?,
             "function" if posix => return Ok(Some("`function` declarations")),
             "function" => self.keyword_func(stmt)?,

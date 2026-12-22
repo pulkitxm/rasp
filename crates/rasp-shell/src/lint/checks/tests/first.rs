@@ -38,7 +38,13 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                     continue;
                 }
                 text(lint, first, word);
-                assignment(lint, id, first, word, second.is_none());
+                assignment(
+                    lint,
+                    id,
+                    first,
+                    word,
+                    second.is_none() && call.assigns.is_empty(),
+                );
                 if let Some((second, _)) = second {
                     operator(lint, id, second);
                 }
@@ -201,10 +207,15 @@ fn target(word: &Word) -> Option<Target<'_>> {
             _ => None,
         })?;
     let text = unescape(lit.value.get(..at)?.trim_end_matches('\\'), false);
-    let append = text.ends_with('+');
+    let escaped = lit.value.get(..at)?.ends_with('\\');
+    let append = text.ends_with('+') && !escaped;
     Some(Target {
         before: word.parts.get(..index)?,
-        text: text.strip_suffix('+').unwrap_or(&text).to_owned(),
+        text: text
+            .strip_suffix('+')
+            .filter(|_| append)
+            .unwrap_or(&text)
+            .to_owned(),
         append,
         stop: lit.end.offset() as usize,
     })
@@ -218,11 +229,20 @@ fn assignment(lint: &mut Lint<'_, '_>, call: Id, id: Id, word: &Word, alone: boo
     let raw = source(tree, id);
     let plain = unescape(raw, false);
     let word_span = (start(raw, tree.span(id).0), tree.span(id).1);
+    let bare = tree.span(call).0 == tree.span(id).0;
+    if !bare && plain.starts_with('!') {
+        invalid(lint, word_span);
+        return;
+    }
     if let Some(rest) = plain.strip_prefix('!') {
         if rest.starts_with('=') {
             let span = (word_span.0 + 1, word_span.1);
             lint.span(2275, Severity::Error, span, EQUALS);
         }
+        return;
+    }
+    if raw.starts_with("\\\\") && target.before.is_empty() {
+        invalid(lint, word_span);
         return;
     }
     if target.before.is_empty() && target.text.is_empty() {

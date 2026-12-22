@@ -124,6 +124,15 @@ impl Parser<'_> {
                     && let Some(word) = name.take()
                 {
                     call.args.insert(0, word);
+                } else if self.wide
+                    && body.cmd.is_none()
+                    && let Some(word) = name.take()
+                {
+                    body.position = word.pos();
+                    body.cmd = Some(Command::Call(Box::new(crate::ast::CallExpr {
+                        assigns: Vec::new(),
+                        args: vec![word],
+                    })));
                 }
                 body
             }

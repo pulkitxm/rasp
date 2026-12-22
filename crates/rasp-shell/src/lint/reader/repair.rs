@@ -56,7 +56,7 @@ impl Reader {
         self.repairs.negations.push(self.offset(start));
     }
 
-    pub(super) fn plain_bracket(&mut self, start: usize) {
+    pub(super) fn plain_sign(&mut self, start: usize) {
         self.repairs.negations.push(self.offset(start));
     }
 

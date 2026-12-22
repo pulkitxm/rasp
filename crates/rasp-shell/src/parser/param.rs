@@ -426,6 +426,9 @@ impl Parser<'_> {
         if self.lang == Lang::Zsh {
             return self.zsh_subscript(lpos);
         }
+        if self.plain_here() {
+            return self.key_index(lpos);
+        }
         let old = std::mem::replace(&mut self.quote, quote::PARAM_EXP_ARITHM);
         self.next()?;
         if matches!(self.tok, Token::Star | Token::At) {

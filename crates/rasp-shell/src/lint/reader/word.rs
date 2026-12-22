@@ -338,7 +338,13 @@ impl Reader {
         let flagged = matches!(self.peek(), Some('(' | '=' | '^' | '~'));
         let mut head = !flagged;
         let mut open = 0_usize;
+        let mut index = start;
         while let Some(c) = self.peek() {
+            if head && c == '[' && open == 0 {
+                index = self.at + 1;
+            } else if head && c == ']' && open == 1 {
+                self.key(index, self.at);
+            }
             if head {
                 head = self.parameter_name(start, &mut open, c);
             }

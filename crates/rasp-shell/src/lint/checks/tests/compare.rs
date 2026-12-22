@@ -66,13 +66,21 @@ fn check(lint: &mut Lint<'_, '_>, names: &HashSet<String>, double: bool, cond: &
         Cond::Word(x) => nullary(lint, double, *x),
         Cond::Unary(op, x) => unary(lint, double, op, *x),
         Cond::Binary(op, x, y) => {
+            if double && matches!(op.text.as_str(), "<" | ">") && op.raw != op.text {
+                lint.span(
+                    2075,
+                    Severity::Error,
+                    op.span,
+                    "`[[ ]]` needs no backslash or quotes before `<` and `>`.",
+                );
+            }
             order(lint, double, op, *x, *y);
             numbers(lint, names, double, op, *x, *y);
             equality(lint, double, op, *x, *y);
             binary_globs(lint, double, op, *x, *y);
         }
         Cond::And(op, x, y) | Cond::Or(op, x, y) => {
-            if !double {
+            if !double && op.text.starts_with('-') {
                 lint.span(
                     2166,
                     Severity::Warning,

@@ -111,6 +111,7 @@ impl Reader {
         self.at += 1;
         if !self.space() && !matches!(self.peek(), None | Some('\n' | '(' | '#')) {
             self.note_at(1054, self.at);
+            self.plain_sign(self.at - 1);
         }
         self.all_space()?;
         if self.peek() == Some('}') {

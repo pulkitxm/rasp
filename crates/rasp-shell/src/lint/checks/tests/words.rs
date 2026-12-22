@@ -21,6 +21,11 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     for id in 0..tree.len() {
         match tree.node(id) {
             Node::Command(Command::Call(_)) if !split.contains(&id) => call(lint, id),
+            Node::Command(Command::Let(_)) => {
+                for arg in tree.children(id) {
+                    sum_equals(lint, arg);
+                }
+            }
             Node::Command(Command::Decl(decl)) => declaration(lint, id, decl),
             Node::Array(array) => elements(lint, id, array),
             Node::Assign(assign) => append(lint, &integers, id, assign),
@@ -239,6 +244,23 @@ fn lone_equals(lint: &mut Lint<'_, '_>, args: &[Operand<'_>]) {
     }
 }
 
+fn sum_equals(lint: &mut Lint<'_, '_>, id: Id) {
+    let text = source(lint.tree, id);
+    let from = lint.tree.span(id).0;
+    let mut at = 0;
+    while at <= text.len() {
+        let stop = chunk_end(text, at);
+        let part = text.get(at..stop).unwrap_or_default();
+        let first = at == 0 || stop == text.len() && part == "=";
+        let last = stop == text.len();
+        if (first && part.starts_with('=')) || (last && part.ends_with('=')) {
+            spaced(lint, (from + at, from + stop));
+            return;
+        }
+        at = stop + 1;
+    }
+}
+
 fn spaced(lint: &mut Lint<'_, '_>, span: (usize, usize)) {
     lint.span(
         2290,
@@ -338,8 +360,16 @@ fn elements(lint: &mut Lint<'_, '_>, id: Id, array: &ArrayExpr) {
         );
     }
     for elem in &array.elems {
-        if let Some(index) = &elem.index {
-            empty_element(lint, index.end().offset() as usize);
+        let at = elem
+            .index
+            .as_ref()
+            .map(|index| index.end().offset() as usize);
+        let set = at.filter(|at| {
+            let rest = lint.tree.src.get(*at..).unwrap_or_default();
+            rest.trim_start_matches(|c| c != ']').starts_with("]=")
+        });
+        if let Some(at) = set {
+            empty_element(lint, at);
         } else if let Some(word) = &elem.value {
             literal_equals(lint, word);
         }

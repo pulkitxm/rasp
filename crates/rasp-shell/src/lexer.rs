@@ -240,7 +240,7 @@ impl Parser<'_> {
         (self.peek(), self.byte(self.bsp + 1).unwrap_or(NO_BYTE))
     }
 
-    fn plain_here(&self) -> bool {
+    pub(crate) fn plain_here(&self) -> bool {
         !self.plain.is_empty()
             && usize::try_from(self.next_pos().offset())
                 .is_ok_and(|at| self.plain.binary_search(&at).is_ok())
@@ -460,7 +460,7 @@ impl Parser<'_> {
                 _ = self.rune();
                 self.tok = Token::AssgnParen;
             }
-            '=' if self.quote == quote::ARRAY_ELEMS => {
+            '=' if self.quote == quote::ARRAY_ELEMS && (!self.loose || self.closed_index()) => {
                 _ = self.rune();
                 self.tok = Token::Assgn;
             }
@@ -471,6 +471,12 @@ impl Parser<'_> {
                 }
                 self.tok = Token::LitWord;
                 if double { "[[" } else { "[" }.clone_into(&mut self.val);
+                self.eql_offs = None;
+            }
+            '{' if self.plain_here() => {
+                _ = self.rune();
+                self.tok = Token::LitWord;
+                "{".clone_into(&mut self.val);
                 self.eql_offs = None;
             }
             '!' if self.plain_here() => {
@@ -1006,7 +1012,7 @@ impl Parser<'_> {
                 .get(..self.lit.len().saturating_sub(1))
                 .is_some_and(valid_name)
             && (self.naked_index || self.index_assign())
-            && (!self.loose || self.index_closes())
+            && (!self.loose || self.index_ends())
     }
 
     fn peek_at(&self, at: usize) -> Peeked {
@@ -1016,12 +1022,34 @@ impl Parser<'_> {
         self.byte(self.bsp + at).map_or(Peeked::End, Peeked::Byte)
     }
 
-    fn index_closes(&self) -> bool {
+    fn closed_index(&self) -> bool {
+        let at = self.next_pos().offset() as usize;
+        self.src.get(..at).is_some_and(|text| text.ends_with(']'))
+    }
+
+    fn index_ends(&self) -> bool {
         let rest = self.src.as_bytes().get(self.bsp..).unwrap_or_default();
-        rest.iter()
+        let mut line = rest
+            .iter()
             .take(PEEK_LIMIT)
             .take_while(|b| **b != b'\n')
-            .any(|b| *b == b']')
+            .peekable();
+        let mut open = 1_usize;
+        while let Some(b) = line.next() {
+            match b {
+                b'\\' => _ = line.next(),
+                b'[' => open += 1,
+                b']' if open > 1 => open -= 1,
+                b']' => match line.next() {
+                    Some(b'[') => {}
+                    Some(b'=') => return true,
+                    Some(b'+') => return line.peek() == Some(&&b'='),
+                    _ => return self.naked_index,
+                },
+                _ => {}
+            }
+        }
+        false
     }
 
     fn index_assign(&self) -> bool {

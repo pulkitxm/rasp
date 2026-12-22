@@ -50,11 +50,11 @@ fn remove(lint: &mut Lint<'_, '_>, id: Id) {
                     && !text.starts_with("--")
                     && text.contains(['r', 'R', '$']))
         });
-    if !recursive {
-        return;
-    }
     for (id, word) in args {
-        if variants(word).iter().any(|path| is_system(path)) {
+        if variants(word)
+            .iter()
+            .any(|path| (recursive || path.ends_with('*')) && is_system(path))
+        {
             lint.at(
                 2114,
                 Severity::Warning,

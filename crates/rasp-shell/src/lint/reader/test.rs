@@ -188,7 +188,7 @@ impl Reader {
         let spaced = self.test_space(double)?;
         if !spaced {
             self.note(1035, start, after);
-            self.plain_bracket(start);
+            self.plain_sign(start);
         }
         if self.peek() == Some(']') {
             if !spaced {
@@ -278,9 +278,11 @@ impl Reader {
 
     fn negated(&mut self, double: bool) -> Res<()> {
         if self.peek() == Some('!') && self.look(1) != Some('=') {
+            let start = self.at;
             self.at += 1;
             if !self.test_space(double)? {
                 self.note_at(1035, self.at);
+                self.plain_sign(start);
             }
         }
         self.primary(double)
@@ -433,7 +435,10 @@ impl Reader {
 
     fn bracket(&mut self, double: bool, escaped: bool) {
         match (double, escaped) {
-            (true, true) => self.note_at(1029, self.at),
+            (true, true) => {
+                self.note_at(1029, self.at);
+                self.fill(self.at, self.at + 1, ' ');
+            }
             (false, false) => self.note_at(1028, self.at),
             _ => {}
         }

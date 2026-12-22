@@ -155,6 +155,15 @@ impl Reader {
         }
     }
 
+    pub(super) fn key(&mut self, start: usize, stop: usize) {
+        if matches!(self.slice(start, stop), ['@' | '*' | '-']) {
+            return;
+        }
+        if !self.is_sum(Word { start, stop }) {
+            self.plain_sign(start);
+        }
+    }
+
     fn is_sum(&mut self, word: Word) -> bool {
         self.apart(word.start, word.stop, |reader| {
             let mut whole = false;

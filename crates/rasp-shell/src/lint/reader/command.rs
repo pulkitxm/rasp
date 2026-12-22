@@ -312,10 +312,14 @@ impl Reader {
             if self.look(1) == Some('(') {
                 self.plain_negation(self.at);
             }
+            let start = self.at;
             self.at += 1;
             self.separated = false;
             if !self.space() && self.peek() != Some('#') {
                 self.note_at(1035, self.at);
+                if self.peek() != Some('(') {
+                    self.plain_sign(start);
+                }
             }
             if self.comment() {
                 return Err(self.fail());
@@ -717,6 +721,7 @@ impl Reader {
         }
         for (start, stop) in subscripts {
             self.mask_index(start, stop);
+            self.key(start, stop);
             self.arithmetic_notes(start, stop);
         }
         let value = self.at;
@@ -819,6 +824,7 @@ impl Reader {
                     self.mask_with(start + 1, close - 1, '0');
                 } else {
                     self.mask_index(start + 1, close - 1);
+                    self.key(start + 1, close - 1);
                 }
                 if self.peek() == Some('(') {
                     return self.nested_array();
