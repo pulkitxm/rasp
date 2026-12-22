@@ -10,9 +10,16 @@ const POSIX: [&str; 14] = [
     "space", "upper", "word", "xdigit",
 ];
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Captures {
+    pub named: usize,
+    pub numbered: usize,
+}
+
 struct Pattern {
     chars: Vec<char>,
     at: usize,
+    captures: Captures,
 }
 
 #[derive(Clone, Copy)]
@@ -33,11 +40,16 @@ pub(crate) fn check(source: &str, options: &str, version: u16) -> Check<()> {
     if !options.contains(['e', 's']) {
         check_bytes(source, options.contains('n'), version)?;
     }
-    Pattern {
-        chars: source.chars().collect(),
-        at: 0,
+    Pattern::new(source).check(options.contains('x'))
+}
+
+#[must_use]
+pub fn captures(source: &str, extended: bool) -> Captures {
+    let mut pattern = Pattern::new(source);
+    if pattern.check(extended).is_err() {
+        return Captures::default();
     }
-    .check(options.contains('x'))
+    pattern.captures
 }
 
 fn check_bytes(source: &str, binary: bool, version: u16) -> Check<()> {
@@ -96,6 +108,14 @@ fn check_bytes(source: &str, binary: bool, version: u16) -> Check<()> {
 }
 
 impl Pattern {
+    fn new(source: &str) -> Self {
+        Self {
+            chars: source.chars().collect(),
+            at: 0,
+            captures: Captures::default(),
+        }
+    }
+
     fn peek(&self) -> Option<char> {
         self.chars.get(self.at).copied()
     }
@@ -146,7 +166,9 @@ impl Pattern {
                 }
                 '(' => {
                     let outer = extended;
-                    if self.eat("?") && self.options(&mut extended)? {
+                    if !self.eat("?") {
+                        self.captures.numbered += 1;
+                    } else if self.options(&mut extended)? {
                         target = false;
                         continue;
                     }
@@ -220,8 +242,11 @@ impl Pattern {
                 self.at += 1;
                 Ok(())
             }
-            '<' => self.skip_past('>', UNFINISHED_GROUP),
-            '\'' => self.skip_past('\'', UNFINISHED_GROUP),
+            '<' | '\'' => {
+                self.captures.named += 1;
+                let closing = if opening == '<' { '>' } else { opening };
+                self.skip_past(closing, UNFINISHED_GROUP)
+            }
             _ => Ok(()),
         }
     }
@@ -345,7 +370,7 @@ impl Pattern {
 
 #[cfg(test)]
 mod tests {
-    use super::check;
+    use super::{Captures, captures, check};
 
     const VALID: [&str; 52] = [
         r"[\w-]",
@@ -464,5 +489,26 @@ mod tests {
         assert!(check("a # (", "", 34).is_err());
         assert!(check(r"\xff", "n", 34).is_ok());
         assert!(check("\u{3042}", "n", 34).is_err());
+    }
+
+    #[test]
+    fn captures_are_counted() {
+        for (pattern, extended, named, numbered) in [
+            (r"(a)(?<b>c)(?:d)\((e|(f))", false, 1, 3),
+            (
+                r"(?'a'b)(?=c)(?<!d)(?<=e)(?i)(?~f)(?>g)[(](?#(h)",
+                false,
+                1,
+                0,
+            ),
+            ("(a) # (b)\n(c)", true, 0, 2),
+            ("(a) # (b)\n(c)", false, 0, 3),
+        ] {
+            assert_eq!(
+                captures(pattern, extended),
+                Captures { named, numbered },
+                "{pattern}"
+            );
+        }
     }
 }
