@@ -355,6 +355,26 @@ pub(crate) struct LintOptions {
     pub(crate) online: bool,
 }
 
+#[cfg(feature = "sql")]
+pub(crate) fn in_scope(root: &Path, files: Vec<PathBuf>) -> Vec<PathBuf> {
+    let is_sql = |file: &PathBuf| sql::is_sql(&file.to_string_lossy());
+    if !files.iter().any(is_sql) {
+        return files;
+    }
+    let Ok(scope) = sql::Scope::new(root) else {
+        return files;
+    };
+    files
+        .into_iter()
+        .filter(|file| !is_sql(file) || scope.contains(file))
+        .collect()
+}
+
+#[cfg(not(feature = "sql"))]
+pub(crate) fn in_scope(_: &Path, files: Vec<PathBuf>) -> Vec<PathBuf> {
+    files
+}
+
 fn collect(
     root: &Path,
     config: &Config,
@@ -691,6 +711,7 @@ pub(crate) fn lint(
 ) -> Result<(Outcome, Vec<EngineFailure>, Vec<String>)> {
     let fix = options.fix;
     let started = Instant::now();
+    let files = &in_scope(root, files.to_vec());
     let plan = Plan::new(config, &[])?;
     let mut outcome = Outcome::default();
     #[cfg(feature = "sql")]

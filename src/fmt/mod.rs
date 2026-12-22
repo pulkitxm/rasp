@@ -671,7 +671,7 @@ pub(crate) fn run(
     progress: &(dyn Fn(usize) + Sync),
 ) -> Result<Report> {
     let started = Instant::now();
-    let files: Vec<_> = engine::select_files(request)?
+    let files: Vec<_> = crate::tools::in_scope(request.root, engine::select_files(request)?)
         .into_iter()
         .filter(|path| !resolver.ignored(path))
         .filter(|path| {

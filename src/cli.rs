@@ -2394,7 +2394,9 @@ fn format_stdin(
     };
     let absolute = std::env::current_dir()?.join(path);
     let rel = engine::relative(root, &absolute);
-    let formatted = if resolver.ignored(&absolute) {
+    let ignored =
+        resolver.ignored(&absolute) || tools::in_scope(root, vec![absolute.clone()]).is_empty();
+    let formatted = if ignored {
         None
     } else {
         match fmt::format_file(root, resolver, &absolute, &rel, &text, range) {
