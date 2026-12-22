@@ -191,7 +191,7 @@ rasp prints the source as it is.
 
 ## Markdown: a tag line directly below a list item or a quote continues its text
 
-Prettier 3.10.3 reads a line that holds only a tag as an HTML block when it follows the text of a list item or a quote. CommonMark does not let such a line end a paragraph, so on GitHub, with Hugo and with markdown-it it is part of the text. Lines after it can leave the item, and Markdown below it is printed as raw HTML. rasp reads the line as text.
+Prettier 3.10.3 reads a line that holds only a tag as an HTML block when it follows the text of a list item or a quote. CommonMark does not let such a line end a paragraph, so with Hugo and markdown-it it is part of the text. GitHub ends the list or the quote there. rasp reads the line as text, so the lines after it stay in the item, and leaves a tag that starts in the first column there, so that both show the page as before.
 
 With the source:
 
@@ -210,13 +210,7 @@ Prettier prints the following, which moves `b` out of the list:
 b
 ```
 
-rasp prints:
-
-```text
-- a
-  <br>
-  b
-```
+rasp keeps the source.
 
 ## `.inc`, `.scd`, `.yy` and `.ice` files are left alone
 

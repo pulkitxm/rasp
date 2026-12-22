@@ -299,6 +299,13 @@ pub fn collect_inlines<'a>(
         {
             parts.push_str("    ");
         }
+        let breaks_outside = matches!(child, Inline::SoftBreak(_) | Inline::HardBreak(_))
+            && children
+                .get(i + 1)
+                .is_some_and(|next| f.context().is_outside_tag(next.span().start));
+        if breaks_outside {
+            parts.use_raw_breaks();
+        }
         match child {
             Inline::Text(t) => {
                 let mut raw = f.context().slice(t.span);
@@ -393,7 +400,9 @@ pub fn collect_inlines<'a>(
             Inline::SoftBreak(_) if parent.paragraph && (i == 0 || i == last) => {}
             Inline::SoftBreak(_) => {
                 let next_raw = raw_line(i + 1, f);
-                let keep = f.context().raw_text().get() != Raw::No || next_raw != Raw::No;
+                let keep = breaks_outside
+                    || f.context().raw_text().get() != Raw::No
+                    || next_raw != Raw::No;
                 f.context().raw_text().set(next_raw);
                 last_break_kept = keep;
                 if keep {
