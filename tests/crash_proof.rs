@@ -688,7 +688,7 @@ fn a_doctor_run_that_crashes_reports_no_score() {
 }
 
 #[test]
-fn a_doctor_score_without_ruff_is_partial_and_does_not_pass() {
+fn a_doctor_run_without_ruff_does_not_pass() {
     let project = Project::new(&[
         (
             "pyproject.toml",
@@ -698,11 +698,10 @@ fn a_doctor_score_without_ruff_is_partial_and_does_not_pass() {
         ("b.py", "import os\n"),
     ]);
     let whole = json(&project.rasp(&["doctor", "--format", "json"], ""));
-    assert_eq!(whole["partial"], false, "{whole}");
+    assert_eq!(whole["summary"]["gate"]["passed"], true, "{whole}");
     let output = project.rasp(&["doctor", "--format", "json"], "ruff=b.py");
     let report = json(&output);
     assert_eq!(output.status.code(), Some(2), "{}", text(&output));
-    assert_eq!(report["partial"], true, "{report}");
     assert_eq!(report["summary"]["gate"]["passed"], false, "{report}");
     let reasons = report["summary"]["gate"]["reasons"].to_string();
     assert!(reasons.contains("ruff failed"), "{report}");

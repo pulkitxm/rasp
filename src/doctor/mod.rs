@@ -528,7 +528,7 @@ fn build(
     let partial = head
         .engines
         .iter()
-        .any(|engine| engine.status.left_files_out());
+        .any(|engine| engine.status == engines::Status::Unavailable);
     let (base, fixed) = compared.map_or((None, Vec::new()), |(base, fixed)| (Some(base), fixed));
     let mut unsupported = effective.unsupported.clone();
     unsupported.extend(notes);
