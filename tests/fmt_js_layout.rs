@@ -301,3 +301,8 @@ fn a_member_that_is_counted_up_is_a_simple_argument() {
     matches_prettier("member-update-argument-1.ts");
     matches_prettier("member-update-argument.js");
 }
+
+#[test]
+fn the_length_of_a_lone_argument_counts_wide_characters_once() {
+    matches_prettier("short-argument-length.js");
+}

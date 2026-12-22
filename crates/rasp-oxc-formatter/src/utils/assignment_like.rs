@@ -1427,12 +1427,12 @@ fn is_short_argument(
         || tailwind_context_for_callee(callee, f).is_some_and(|ctx| !ctx.preserve_whitespace);
 
     match argument {
-        Expression::Identifier(identifier) => string_width(&identifier.name) <= threshold as usize,
+        Expression::Identifier(identifier) => utf16_length(&identifier.name) <= threshold as usize,
         Expression::UnaryExpression(unary_expression) => {
             is_short_argument(&unary_expression.argument, threshold, callee, f)
         }
         Expression::RegExpLiteral(regex) => {
-            string_width(&regex.regex.pattern.text) <= threshold as usize
+            utf16_length(&regex.regex.pattern.text) <= threshold as usize
         }
         Expression::StringLiteral(literal) => {
             let formatter = FormatLiteralStringToken::new(
@@ -1446,7 +1446,7 @@ fn is_short_argument(
                 // Opening and closing quotes, and the classes
                 2 + collapsed_class_list_width(&text[1..text.len() - 1])
             } else {
-                string_width(&text)
+                utf16_length(&text)
             };
             width <= threshold as usize
         }
@@ -1459,13 +1459,13 @@ fn is_short_argument(
                 if collapses_tailwind_whitespace() {
                     collapsed_class_list_width(&raw) <= threshold as usize
                 } else {
-                    string_width(&raw) <= threshold as usize && !raw.contains('\n')
+                    utf16_length(&raw) <= threshold as usize && !raw.contains('\n')
                 }
             }
         }
         Expression::CallExpression(call) => {
             call.arguments.is_empty()
-                && matches!(&call.callee, Expression::Identifier(ident) if string_width(&ident.name) <= (threshold as usize).saturating_sub(2))
+                && matches!(&call.callee, Expression::Identifier(ident) if utf16_length(&ident.name) <= (threshold as usize).saturating_sub(2))
         }
         Expression::ThisExpression(_)
         | Expression::NullLiteral(_)
@@ -1474,6 +1474,10 @@ fn is_short_argument(
         | Expression::NumericLiteral(_) => true,
         _ => false,
     }
+}
+
+fn utf16_length(text: &str) -> usize {
+    text.encode_utf16().count()
 }
 
 /// This function checks if `TSTypeArguments` is complex.
