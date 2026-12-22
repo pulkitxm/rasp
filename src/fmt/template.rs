@@ -1,23 +1,121 @@
 use std::ops::Range;
+use std::sync::LazyLock;
+
+use regex::Regex;
 
 const RAW_TEXT: &[&str] = &["script", "style", "textarea", "title"];
 const JSX_TYPES: &[&str] = &["babel", "jsx", "tsx", "typescript"];
 
+#[expect(
+    clippy::expect_used,
+    reason = "the patterns are constants exercised by the tests"
+)]
+fn pattern(text: &str) -> Regex {
+    Regex::new(text).expect("valid template pattern")
+}
+
+static JVM_TEMPLATE: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(concat!(
+        r"(?m)</?[#@][A-Za-z]|<#--|\[#--",
+        r"|\[/?#(?:assign|ftl|global|if|import|include|list|local|macro)(?-u:\b)",
+        r"|^[\s\u{FEFF}]*#\{?(?:define|evaluate|foreach|if|include|macro|parse|set)\}?\s*\(",
+        r"|[^&{]#\{?(?:define|evaluate|foreach|if|include|macro|parse|set)\}?\s*\([\s!(]*\$",
+        r#"|[^\w.&{]#\{?(?:define|evaluate|foreach|if|include|parse|set)\}?\s*\([\s!(]*["']"#,
+    ))
+});
+static JVM_BLOCK: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(r"[^&{]#\{?(?:define|evaluate|foreach|if|include|macro|parse|set)\}?\s*\(")
+});
+static JVM_REST: LazyLock<Regex> = LazyLock::new(|| pattern(r"##|#\{?end(?-u:\b)"));
+static KEPT_OPENING: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"<!--|\{\{|<(?:script|pre|textarea)(?-u:\b)"));
+
+const KEPT_TEXT: [(&str, &str); 5] = [
+    ("<!--", "-->"),
+    ("{{", "}}"),
+    ("<script", "</script"),
+    ("<pre", "</pre"),
+    ("<textarea", "</textarea"),
+];
+
+fn has_jvm_code(text: &str) -> bool {
+    let has = |text: &str| {
+        JVM_TEMPLATE.is_match(text) || JVM_BLOCK.is_match(text) && JVM_REST.is_match(text)
+    };
+    has(text) && has(&without_kept_text(text))
+}
+
+fn without_kept_text(text: &str) -> String {
+    let lower = text.to_ascii_lowercase();
+    let mut absent = Vec::new();
+    let mut find = |mark: &'static str, from: usize| {
+        if absent.contains(&mark) {
+            return None;
+        }
+        let found = lower.get(from..).and_then(|rest| rest.find(mark));
+        if found.is_none() {
+            absent.push(mark);
+        }
+        found.map(|at| from + at)
+    };
+    let mut out = String::with_capacity(text.len());
+    let mut copied = 0;
+    let mut at = 0;
+    while let Some(opening) = KEPT_OPENING.find_at(&lower, at) {
+        at = opening.end();
+        let rest = lower.get(at..).unwrap_or_default();
+        let opens = match opening.as_str() {
+            "<!--" => !["[if", ">", "->"].iter().any(|mark| rest.starts_with(mark)),
+            "{{" => true,
+            _ => rest
+                .chars()
+                .next()
+                .is_none_or(|c| c.is_ascii_whitespace() || matches!(c, '>' | '/')),
+        };
+        if !opens {
+            continue;
+        }
+        let Some((_, closing)) = KEPT_TEXT
+            .iter()
+            .find(|(start, _)| *start == opening.as_str())
+        else {
+            continue;
+        };
+        if closing.starts_with("</") {
+            let Some(end) = find(">", at) else { continue };
+            at = end + 1;
+            let tag = lower.get(opening.start()..at).unwrap_or_default();
+            if tag.contains("text/html") {
+                continue;
+            }
+        }
+        if let Some(end) = find(closing, at) {
+            out.push_str(text.get(copied..at).unwrap_or_default());
+            out.push_str("<!---->");
+            copied = end;
+            at = end;
+        }
+    }
+    out.push_str(text.get(copied..).unwrap_or_default());
+    out
+}
+
 pub(super) fn format_html<E>(
     text: &str,
     format: impl Fn(&str) -> Result<String, E>,
-) -> Result<String, E> {
+) -> Result<Option<String>, E> {
+    if has_jvm_code(text) {
+        return Ok(None);
+    }
     if !has_html_tags(text) {
-        return format(text);
+        return format(text).map(Some);
     }
     let Some(hidden) = Marks::unused_in(text).and_then(|marks| Html::new(text, marks).hide())
     else {
-        return Ok(text.to_owned());
+        return Ok(None);
     };
     let formatted = hidden.format(text, format)?;
-    Ok(hidden
-        .restore(&formatted)
-        .unwrap_or_else(|| text.to_owned()))
+    Ok(hidden.restore(&formatted))
 }
 
 fn has_html_tags(text: &str) -> bool {
@@ -26,12 +124,14 @@ fn has_html_tags(text: &str) -> bool {
 }
 
 pub(super) fn breaks_html<E>(text: &str, format: impl Fn(&str) -> Result<String, E>) -> bool {
-    has_html_tags(text)
-        && format(text).is_ok_and(|plain| {
-            format_html(text, format)
-                .ok()
-                .is_none_or(|kept| kept != plain)
-        })
+    has_jvm_code(text)
+        || has_html_tags(text)
+            && format(text).is_ok_and(|plain| {
+                format_html(text, format)
+                    .ok()
+                    .flatten()
+                    .is_none_or(|kept| kept != plain)
+            })
 }
 
 fn tag_end(text: &str, start: usize, braces: bool) -> Option<usize> {

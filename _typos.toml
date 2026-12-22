@@ -6,7 +6,9 @@ locale = "en"
 
 [default.extend-words]
 abd = "abd"
+caf = "caf"
 fpr = "fpr"
+styl = "styl"
 writeable = "writeable"
 
 [default.extend-identifiers]

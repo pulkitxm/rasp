@@ -222,7 +222,7 @@ fn write_in_layout<'a>(
         }
     });
     match layout {
-        ExpressionLayout::Bare => write!(f, expression),
+        ExpressionLayout::Bare | ExpressionLayout::Inline => write!(f, expression),
         _ if ends_in_line_comment => write!(f, soft_block_indent(expression)),
         ExpressionLayout::Group | ExpressionLayout::JsxSpread => write!(f, group(expression)),
         ExpressionLayout::Hug { .. } | ExpressionLayout::JsxContainer { .. } if hugs => {

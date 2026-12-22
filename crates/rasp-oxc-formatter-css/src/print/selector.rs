@@ -22,8 +22,9 @@ use crate::{
     comments::{self, BlockCommentAfter, FormatCommentBeforeContent},
     format::to_span,
     print::{
-        CssFormatter, format_with, less, normalize_whitespace, split_verbatim, value,
-        write_maybe_lowercase,
+        CssFormatter, format_with, less, normalize_whitespace,
+        selector_interpolation::{gaps_inside, write_selector_interpolation},
+        split_verbatim, value, write_maybe_lowercase,
     },
 };
 
@@ -160,11 +161,16 @@ pub(super) fn write_complex_selector<'a>(
     complex: &ComplexSelector<'a>,
     f: &mut CssFormatter<'_, 'a>,
 ) {
+    let source = f.context().source_text();
     let flat_len: usize = complex
         .children
         .iter()
         .map(|child| match child {
-            ComplexSelectorChild::CompoundSelector(compound) => compound.children.len(),
+            ComplexSelectorChild::CompoundSelector(compound) => {
+                let gaps: usize =
+                    compound.children.iter().map(|simple| gaps_inside(simple, source)).sum();
+                compound.children.len() + gaps
+            }
             ComplexSelectorChild::Combinator(_) => 1,
         })
         .sum();
@@ -291,15 +297,8 @@ pub(super) fn write_interpolable_ident<'a>(
         return;
     }
 
-    // Sass interpolation reprints structurally (same as value position) so the output is internally consistent:
-    // inner spaces collapse (`#{ $b }` → `#{$b}`) and quoted string literals re-quote (`#{'x'}` → `#{"x"}`).
-    // Plain idents and Less `@{}` stay verbatim.
-    //
-    // NOTE: Prettier keeps SELECTOR interpolation verbatim (it only normalizes VALUE-position interpolation),
-    // so `#{ $b }` stays `#{ $b }` there.
-    // We normalize both positions for consistency.
     if let InterpolableIdent::SassInterpolated(interp) = ident {
-        value::write_sass_interpolated_ident(interp, value::ValueContext::default(), f);
+        write_selector_interpolation(interp, f);
         return;
     }
 
@@ -688,7 +687,10 @@ pub(super) fn write_keyframe_selector<'a>(
             // Interpolations reprint structurally:
             // idents/variables keep their case, dimensions/strings get value normalization.
             InterpolableIdent::SassInterpolated(interp) => {
-                value::write_sass_interpolated_ident(interp, value::ValueContext::default(), f);
+                let selector = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                    write_selector_interpolation(interp, f);
+                });
+                write!(f, group(&selector));
             }
             InterpolableIdent::LessInterpolated(_) => {
                 let span = to_span(ident.span());

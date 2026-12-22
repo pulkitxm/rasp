@@ -144,6 +144,8 @@ pub struct ExpressionRoot {
 pub enum ExpressionLayout {
     /// No wrapper; the host lays it out (Vue's `{{ }}`).
     Bare,
+    /// As `Bare`, but a node of its own to Prettier (Svelte's `{a}`): a broken binary indents, an assignment prints in parens.
+    Inline,
     /// In a group.
     Group,
     /// An object or an array (a string or a template literal too, with `literals`) hugs the delimiters, in a group;

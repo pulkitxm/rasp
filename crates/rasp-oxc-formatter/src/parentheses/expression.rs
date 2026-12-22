@@ -630,8 +630,9 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, AssignmentExpression<'_>> {
             }
             // An embedded expression's root too, where it starts one (`starts_statement`)
             parent if f.context().is_embedded_root(parent) => {
-                starts_statement(parent, f)
-                    && matches!(self.left, AssignmentTarget::ObjectAssignmentTarget(_))
+                f.context().is_inline_root(parent)
+                    || starts_statement(parent, f)
+                        && matches!(self.left, AssignmentTarget::ObjectAssignmentTarget(_))
             }
             // Concise arrow bodies always need parens,
             // otherwise the `{` of an object pattern would parse as a block body

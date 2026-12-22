@@ -29,8 +29,8 @@ use oxc_css_parser::{
 use oxc_formatter_core::{
     Format, SourceText, arena_cow_str,
     builders::{
-        dedent, empty_line, group, hard_line_break, if_group_breaks, indent, soft_block_indent,
-        soft_line_break, soft_line_break_or_space, space, text, token,
+        FillBuilder, dedent, empty_line, group, hard_line_break, if_group_breaks, indent,
+        soft_block_indent, soft_line_break, soft_line_break_or_space, space, text, token,
     },
     format_args,
     spec::{format_trimmed_number, normalize_string},
@@ -44,8 +44,10 @@ use crate::{
     context::CssFormatContext,
     format::to_span,
     print::{
-        CssFormatter, block_comment_end, format_with, has_comments_between, is_glued, less, scss,
-        statement,
+        CssFormatter, block_comment_end, format_with, has_comments_between, is_glued, less,
+        operator::operator_gaps,
+        pair::{Frame, write_pair},
+        scss, statement,
     },
 };
 
@@ -382,6 +384,10 @@ pub(super) fn write_requoted_verbatim(span: Span, f: &mut CssFormatter<'_, '_>) 
     }
 
     let content = &raw[1..raw.len() - 1];
+    if content.contains("#{") && !interpolation_holds_quotes(content) {
+        write!(f, text(print_string(raw, f.options(), f.allocator())));
+        return;
+    }
     // Interpolated strings whose content has quote characters keep their original quotes
     // (the inner quotes confuse the preference count).
     if content.contains("#{") && (content.contains('"') || content.contains('\'')) {
@@ -404,6 +410,27 @@ pub(super) fn write_requoted_verbatim(span: Span, f: &mut CssFormatter<'_, '_>) 
     } else {
         write!(f, text(quoted(enclosing, content, f.allocator())));
     }
+}
+
+fn interpolation_holds_quotes(content: &str) -> bool {
+    let bytes = content.as_bytes();
+    let mut depth = 0usize;
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' if depth == 0 => i += 1,
+            b'#' if bytes.get(i + 1) == Some(&b'{') => {
+                depth += 1;
+                i += 1;
+            }
+            b'{' if depth > 0 => depth += 1,
+            b'}' => depth = depth.saturating_sub(1),
+            b'"' | b'\'' if depth > 0 => return true,
+            _ => {}
+        }
+        i += 1;
+    }
+    false
 }
 
 fn is_wide_keyword(value: &str) -> bool {
@@ -429,7 +456,7 @@ fn is_solidus(value: &ComponentValue<'_>) -> bool {
     matches!(value, ComponentValue::Delimiter(Delimiter { kind: DelimiterKind::Solidus, .. }))
 }
 
-/// A `/` outside a math function keeps the source's choice, made symmetric (DIVERGENCES.md#slash-spacing):
+/// A `/` of a Less operation or an at-rule keeps the source's choice, made symmetric:
 /// tight when glued on both sides, otherwise one space on both sides.
 pub(super) fn is_slash_spaced(
     left: oxc_css_parser::pos::Span,
@@ -439,11 +466,12 @@ pub(super) fn is_slash_spaced(
     !is_glued(left, slash) || !is_glued(slash, right)
 }
 
-/// [`is_slash_spaced`] for a component list:
-/// the separator BEFORE `values[i]` when it or `values[i - 1]` is a slash, `None` otherwise.
+/// The separator BEFORE `values[i]` when it or `values[i - 1]` is a slash, `None` otherwise.
 fn slash_separator(
     values: &[ComponentValue<'_>],
     i: usize,
+    ctx: ValueContext<'_>,
+    source: SourceText<'_>,
     is_slash: impl Fn(&ComponentValue<'_>) -> bool,
 ) -> Option<Separator> {
     let gap = |k: usize| values.get(k).is_some_and(|v| !is_glued(values[k - 1].span(), v.span()));
@@ -457,14 +485,46 @@ fn slash_separator(
     }
     // The slash's own two gaps: `values[i]` is the slash, or the one before it
     let slash = if curr_is_slash { i } else { i - 1 };
-    // A trailing `/` has no right gap
-    let spaced = gap(slash) || gap(slash + 1);
-    Some(match (spaced, curr_is_slash) {
-        (false, _) => Separator::Tight,
+    let (before, after) = match (values.get(slash - 1), values.get(slash + 1)) {
+        (Some(left), Some(right)) if !is_slash(left) && !is_slash(right) => {
+            if !gap(slash) && is_font_slash(left, ctx, source) {
+                (false, false)
+            } else {
+                operator_gaps(left, "/", right, gap(slash), gap(slash + 1), source)
+            }
+        }
+        // A trailing `/` has no right gap
+        _ => {
+            let spaced = gap(slash) || gap(slash + 1);
+            (spaced, spaced)
+        }
+    };
+    Some(match (curr_is_slash, before, after) {
+        (true, false, _) | (false, _, false) => Separator::Tight,
         // A spaced `/` glues to its left operand and breaks after
-        (true, true) => Separator::Space,
-        (true, false) => Separator::Line,
+        (true, true, _) => Separator::Space,
+        (false, _, true) => Separator::Line,
     })
+}
+
+/// `font: 1em/1.5` and `--size: var(--a)/2`: a `/` glued to its left number stays tight
+fn is_font_slash(left: &ComponentValue<'_>, ctx: ValueContext<'_>, source: SourceText<'_>) -> bool {
+    ctx.decl_prop.is_some_and(|prop| prop == "font" || prop.starts_with("--"))
+        && is_numeric(left, source)
+}
+
+fn is_numeric(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
+    match value {
+        ComponentValue::Function(function) => {
+            let name = function_name_text(function, source);
+            name.starts_with("--")
+                || ["var", "calc", "min", "max", "clamp"]
+                    .iter()
+                    .any(|numeric| name.eq_ignore_ascii_case(numeric))
+        }
+        ComponentValue::Calc(_) => true,
+        _ => is_number_ish(value),
+    }
 }
 
 fn is_semicolon(value: &ComponentValue<'_>) -> bool {
@@ -482,32 +542,6 @@ fn is_word_like(value: &ComponentValue<'_>) -> bool {
 
 fn is_func_like(value: &ComponentValue<'_>) -> bool {
     matches!(value, ComponentValue::Function(_) | ComponentValue::Url(_))
-}
-
-pub(super) fn is_plus_spaced(left: &ComponentValue<'_>, right: &ComponentValue<'_>) -> bool {
-    [left, right].into_iter().any(|side| is_word_like(side) || is_func_like(side))
-}
-
-pub(super) const fn is_comparison(kind: &SassBinaryOperatorKind) -> bool {
-    matches!(
-        kind,
-        SassBinaryOperatorKind::EqualsEquals
-            | SassBinaryOperatorKind::ExclamationEquals
-            | SassBinaryOperatorKind::GreaterThan
-            | SassBinaryOperatorKind::GreaterThanOrEqual
-            | SassBinaryOperatorKind::LessThan
-            | SassBinaryOperatorKind::LessThanOrEqual
-    )
-}
-
-pub(super) const fn is_string(value: &ComponentValue<'_>) -> bool {
-    matches!(value, ComponentValue::InterpolableStr(_))
-}
-
-pub(super) fn ends_word(value: &ComponentValue<'_>) -> bool {
-    is_string(value)
-        || is_func_like(value)
-        || matches!(value, ComponentValue::SassParenthesizedExpression(_))
 }
 
 /// `sandstone.10` / `theme(spacing.2.5)` / `1+1+1+1` / `calc(100%+2px)`:
@@ -547,7 +581,7 @@ fn is_glued_hash_head(
         )
 }
 
-fn is_number_ish(value: &ComponentValue<'_>) -> bool {
+pub(super) fn is_number_ish(value: &ComponentValue<'_>) -> bool {
     matches!(
         value,
         ComponentValue::Number(_) | ComponentValue::Dimension(_) | ComponentValue::Percentage(_)
@@ -556,6 +590,30 @@ fn is_number_ish(value: &ComponentValue<'_>) -> bool {
 
 fn is_negative_number(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
     is_number_ish(value) && source.text_for(&to_span(value.span())).starts_with('-')
+}
+
+fn is_glued_minus(
+    prev: &ComponentValue<'_>,
+    curr: &ComponentValue<'_>,
+    source: SourceText<'_>,
+) -> bool {
+    let written = source.text_for(&to_span(leftmost_operand(curr).span()));
+    written.starts_with('-') && !written.starts_with("--")
+        || matches!(curr, ComponentValue::SassParenthesizedExpression(_))
+            && matches!(prev, ComponentValue::Dimension(dimension)
+                if source.text_for(&to_span(dimension.unit.span)).starts_with('-'))
+}
+
+/// The gaps around the `+` that starts a percentage (`$a+50%`), which the parser reads as a sign
+fn plus_percentage_gaps(
+    prev: &ComponentValue<'_>,
+    curr: &ComponentValue<'_>,
+    source: SourceText<'_>,
+) -> Option<(bool, bool)> {
+    let is_plus = matches!(curr, ComponentValue::Percentage(_))
+        && source.text_for(&to_span(curr.span())).starts_with('+');
+    let before = !is_glued(prev.span(), curr.span());
+    is_plus.then(|| operator_gaps(prev, "+", curr, before, false, source))
 }
 
 pub(super) fn function_name_text<'a>(func: &Function<'a>, source: SourceText<'a>) -> &'a str {
@@ -599,6 +657,8 @@ pub(super) struct ValueContext<'a> {
     /// so the value fill starts on the colon line and never breaks right after the colon.
     pub no_leading_softline: bool,
     pub sole_interpolation: bool,
+    /// SCSS reads `$a +50%` as an addition, plain CSS as two values
+    pub adds_percentages: bool,
     pub in_list: bool,
 }
 
@@ -925,7 +985,7 @@ pub(super) fn write_value_groups<'a>(
                     }
                     write_comma_group(group_values, gctx, f);
                 } else {
-                    write_led_comma_group(lead, group_values, gctx, f);
+                    write_led_comma_group(Frame::default(), lead, group_values, gctx, f);
                 }
                 if !is_last {
                     write_group_comma(comma, f);
@@ -1112,18 +1172,6 @@ pub(super) fn write_colon(colon_start: u32, f: &mut CssFormatter<'_, '_>) {
     write!(f, ":");
 }
 
-pub(super) fn write_after_colon<'a>(
-    value_start: u32,
-    value: &dyn Format<'a, CssFormatContext<'a>>,
-    f: &mut CssFormatter<'_, 'a>,
-) {
-    if f.context().comments().iter_before(value_start).any(|c| c.inline) {
-        write!(f, dedent(&value));
-    } else {
-        value.fmt(f);
-    }
-}
-
 /// `!important`, normalized (`!  IMPORTANT` too).
 /// It is a unit (FORMATTER_POLICY's unit rule): a comment between `!` and the keyword prints after it,
 /// as a comment trailing the value does (` /* c */` before the `;`, DIVERGENCES.md#important-comment-run).
@@ -1184,7 +1232,47 @@ pub(super) fn write_list_element<'a>(
     f: &mut CssFormatter<'_, 'a>,
 ) {
     flush_value_comments(el.span().start, f);
-    write_component_value(el, ctx, f);
+    let sole_interpolation = is_single_sass_interpolation(std::slice::from_ref(el));
+    write_component_value(el, ValueContext { sole_interpolation, ..ctx }, f);
+}
+
+enum Items<'fmt, 'buf, 'a> {
+    Fill(FillBuilder<'fmt, 'buf, 'a, CssFormatContext<'a>>),
+    Lines { f: &'fmt mut CssFormatter<'buf, 'a>, empty: bool },
+}
+
+impl<'fmt, 'buf, 'a> Items<'fmt, 'buf, 'a> {
+    fn new(f: &'fmt mut CssFormatter<'buf, 'a>) -> Self {
+        if f.context().in_control_directive().get() {
+            Self::Lines { f, empty: true }
+        } else {
+            Self::Fill(f.fill())
+        }
+    }
+
+    fn entry(
+        &mut self,
+        separator: &dyn Format<'a, CssFormatContext<'a>>,
+        item: &dyn Format<'a, CssFormatContext<'a>>,
+    ) {
+        match self {
+            Self::Fill(fill) => {
+                fill.entry(separator, item);
+            }
+            Self::Lines { f, empty } => {
+                if !std::mem::take(empty) {
+                    separator.fmt(f);
+                }
+                item.fmt(f);
+            }
+        }
+    }
+
+    fn finish(self) {
+        if let Self::Fill(mut fill) = self {
+            fill.finish();
+        }
+    }
 }
 
 /// Mirrors Prettier's `printCommaSeparatedValueGroup`.
@@ -1203,7 +1291,7 @@ pub(super) fn write_comma_group<'a>(
     if ctx.in_args || ctx.decl_prop.is_some_and(|p| p.starts_with("--")) {
         let lead = f.context().comments().take_before(values[0].span().start);
         if !lead.is_empty() {
-            write_led_comma_group(lead, values, ctx, f);
+            write_led_comma_group(Frame::default(), lead, values, ctx, f);
             return;
         }
     }
@@ -1228,16 +1316,19 @@ pub(super) fn write_comma_group<'a>(
     }
     // A single value WITH a tail bound routes through the fill below
     // so its trailing comments wrap.
-    write_led_comma_group(&[], values, ctx, f);
+    write_led_comma_group(Frame::default(), &[], values, ctx, f);
 }
 
-fn write_led_comma_group<'a>(
+pub(super) fn write_led_comma_group<'a>(
+    frame: Frame<'_, 'a>,
     lead: &'a [comments::CssComment],
     values: &[ComponentValue<'a>],
     ctx: ValueContext<'a>,
     f: &mut CssFormatter<'_, 'a>,
 ) {
     let source = f.context().source_text();
+    let adds_percentages = matches!(f.options().variant, CssVariant::Scss);
+    let ctx = ValueContext { adds_percentages, ..ctx };
     let upper_bound = values[values.len() - 1].span().end;
     // Grid values that break across source lines start on their own line
     // (Prettier's `didBreak` + `parts.unshift(hardline)`),
@@ -1290,9 +1381,12 @@ fn write_led_comma_group<'a>(
                 |next| next.span.end - next.span.start,
             ),
         };
-        let mut filler = f.fill();
+        let mut filler = Items::new(f);
         for (position, &comment) in lead.iter().enumerate() {
             let content = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                if position == 0 {
+                    frame.write_head(f);
+                }
                 comments::write_comment_text(comment, f);
             });
             if position == 0 {
@@ -1337,6 +1431,9 @@ fn write_led_comma_group<'a>(
             let run_end_pos = values[run_end - 1].span().end;
             let is_last_run = run_end == values.len();
             let content = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                if run_start == 0 && lead.is_empty() {
+                    frame.write_head(f);
+                }
                 flush_value_comments(start, f);
                 for (j, v) in run.iter().enumerate() {
                     let sep =
@@ -1368,6 +1465,18 @@ fn write_led_comma_group<'a>(
                         || is_glued_hash_head(values, run_start + j, ctx, source)
                     {
                         write!(f, text(source.text_for(&to_span(v.span()))));
+                        continue;
+                    }
+                    if ctx.adds_percentages
+                        && run_start + j > 0
+                        && let ComponentValue::Percentage(percentage) = v
+                        && let Some((_, true)) =
+                            plus_percentage_gaps(&values[run_start + j - 1], v, source)
+                    {
+                        let raw = source.text_for(&to_span(percentage.value.span));
+                        write!(f, ["+", space()]);
+                        write!(f, text(arena_cow_str(&print_css_number(&raw[1..]), f)));
+                        write!(f, "%");
                         continue;
                     }
                     write_component_value(v, ctx, f);
@@ -1438,6 +1547,9 @@ fn write_led_comma_group<'a>(
                 }
             }
             i = run_end;
+        }
+        for flag in frame.flag_entries() {
+            filler.entry(&soft_line_break_or_space(), &flag);
         }
         // Declaration-tail comments wrap as fill items
         for (k, &comment) in tail_comments.iter().enumerate() {
@@ -1611,7 +1723,12 @@ fn base_separator(
     let curr = &values[i];
     // `hasEmptyRawBefore(iNextNode)`
     let gap_empty = is_glued(prev.span(), curr.span());
-    if let Some(sep) = slash_separator(values, i, is_solidus) {
+    if ctx.adds_percentages
+        && let Some((before, _)) = plus_percentage_gaps(prev, curr, source)
+    {
+        return if before { Separator::Space } else { Separator::Tight };
+    }
+    if let Some(sep) = slash_separator(values, i, ctx, source, is_solidus) {
         return sep;
     }
 
@@ -1697,9 +1814,9 @@ fn base_separator(
             return Separator::Line;
         }
         // Token-level division: the same rule as the typed `/`
-        if let Some(sep) =
-            slash_separator(values, i, |v| matches!(raw_token(v), Some(Token::Solidus(_))))
-        {
+        if let Some(sep) = slash_separator(values, i, ctx, source, |v| {
+            matches!(raw_token(v), Some(Token::Solidus(_)))
+        }) {
             return sep;
         }
     }
@@ -1720,8 +1837,10 @@ fn base_separator(
     // keep gap-free neighbors tight (`10em+12em`, `-fb-url(/a/b)`).
     // So does the Less keyword `-` (`1 -"t"`, `1-`): a space after it would make it an operator,
     // and a comment glued after it is no space to less.js (`1 -/* c */ 2`)
+    // A `%` the parser reads as a word of its own ends the number before it (`1px-10%<$x`)
     if (gap_empty
-        && (matches!(prev, ComponentValue::TokenWithSpan(_) | ComponentValue::Placeholder(_))
+        && (matches!(raw_token(leftmost_operand(curr)), Some(Token::Percent(_)))
+            || matches!(prev, ComponentValue::TokenWithSpan(_) | ComponentValue::Placeholder(_))
             || matches!(curr, ComponentValue::TokenWithSpan(_) | ComponentValue::Placeholder(_))
             || matches!(prev, ComponentValue::Delimiter(_))
             || matches!(curr, ComponentValue::Delimiter(_))
@@ -1760,6 +1879,9 @@ fn base_separator(
     // Math operators with surrounding spaces:
     // `a + b` keeps the space before the operator non-breaking and breaks after it
     // (Prettier's `isNextMathOperator` merge).
+    if gap_empty && is_glued_minus(prev, curr, source) {
+        return Separator::Tight;
+    }
     if math_op_token(curr) || is_negative_number(curr, source) {
         return Separator::Space;
     }
@@ -1834,18 +1956,17 @@ pub(super) fn write_component_value<'a>(
             write_number(&percentage.value, f);
             write!(f, "%");
         }
-        // The `/` spacing of a declaration value (DIVERGENCES.md#slash-spacing)
         ComponentValue::Ratio(ratio) => {
-            let spaced =
-                is_slash_spaced(ratio.numerator.span, ratio.solidus_span, ratio.denominator.span);
+            let before = !is_glued(ratio.numerator.span, ratio.solidus_span);
+            let after = !is_glued(ratio.solidus_span, ratio.denominator.span);
             write_number(&ratio.numerator, f);
-            if spaced {
+            if before {
                 write!(f, space());
             }
             // A comment between the parts stays there
             flush_value_comments(ratio.solidus_span.start, f);
             write!(f, "/");
-            if spaced {
+            if after {
                 write!(f, space());
             }
             flush_value_comments(ratio.denominator.span.start, f);
@@ -1959,7 +2080,7 @@ pub(super) fn write_component_value<'a>(
                         scss::write_broken_tail(comma, r_paren, /* outermost */ false, f);
                     }
                 });
-                write!(f, ["(", indent(&body), hard_line_break(), ")"]);
+                write!(f, group(&format_args!("(", indent(&body), hard_line_break(), ")")));
                 return;
             }
             if ctx.no_break && comma_list.is_none() {
@@ -2005,7 +2126,10 @@ pub(super) fn write_component_value<'a>(
             match unary.op.kind {
                 SassUnaryOperatorKind::Plus => write!(f, "+"),
                 SassUnaryOperatorKind::Minus => write!(f, "-"),
-                SassUnaryOperatorKind::Not => write!(f, ["not", " "]),
+                SassUnaryOperatorKind::Not => write!(f, "not"),
+            }
+            if keyword_not && !calls_not(unary.op.span, &unary.expr, source) {
+                write!(f, " ");
             }
             // Prettier glues a unary `+`/`-` to its operand even across a source gap
             // (`- ( $x / 2 )` → `-($x / 2)`, `- 2deg` → `-2deg`).
@@ -2035,56 +2159,15 @@ pub(super) fn write_component_value<'a>(
                 write_component_value(&unary.expr, ctx, f);
             }
         }
-        ComponentValue::SassBinaryExpression(binary) => write_sass_binary(binary, ctx, f),
+        ComponentValue::SassBinaryExpression(_) if f.context().in_control_directive().get() => {
+            scss::write_condition_chain(None, value, None, f);
+        }
+        ComponentValue::SassBinaryExpression(binary) => {
+            write_sass_binary(Frame::default(), binary, ctx, f);
+        }
         ComponentValue::SassKeywordArgument(kw) => {
-            // Block values (maps/parens) hug the colon without pair indent
-            if matches!(
-                &*kw.value,
-                ComponentValue::SassMap(_) | ComponentValue::SassParenthesizedExpression(_)
-            ) {
-                let name_span = to_span(kw.name.span());
-                write!(f, text(source.text_for(&name_span)));
-                write_colon(kw.colon_span.start, f);
-                write!(f, " ");
-                // A comment after the `:` leads the value
-                flush_value_comments(kw.value.span().start, f);
-                write_component_value(&kw.value, ctx, f);
-                return;
-            }
-            if ctx.map_break && scss::leads_with_paren_block(&kw.value) {
-                let name_span = to_span(kw.name.span());
-                write!(f, text(source.text_for(&name_span)));
-                write_colon(kw.colon_span.start, f);
-                write!(f, " ");
-                flush_value_comments(kw.value.span().start, f);
-                let value = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                    write_component_value(&kw.value, ctx, f);
-                });
-                write!(f, dedent(&value));
-                return;
-            }
-            // Only a value that IS the paren group is a map item;
-            // a paren nested in a math expression (`$foo: 2 * ($bar + $baz)`) never breaks (Prettier #18530).
-            let ctx = ValueContext { paren_break: false, ..ctx };
-            // `$name: value` may break after the colon when too long
-            let pair = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                let mut filler = f.fill();
-                let name_span = to_span(kw.name.span());
-                let key = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                    write!(f, text(f.context().source_text().text_for(&name_span)));
-                    write_colon(kw.colon_span.start, f);
-                });
-                let val = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                    let value = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-                        write_list_element(&kw.value, ctx, f);
-                    });
-                    write_after_colon(kw.value.span().start, &value, f);
-                });
-                filler.entry(&soft_line_break_or_space(), &key);
-                filler.entry(&soft_line_break_or_space(), &val);
-                filler.finish();
-            });
-            write!(f, group(&indent(&pair)));
+            let name = text(source.text_for(&to_span(kw.name.span())));
+            write_pair(&name, kw.colon_span.start, &kw.value, &[], ctx, f);
         }
         ComponentValue::SassNestingDeclaration(nesting) => {
             statement::write_block(&nesting.block, f);
@@ -2130,6 +2213,21 @@ pub(super) fn write_component_value<'a>(
     }
 }
 
+pub(super) fn calls_not(
+    not: oxc_css_parser::pos::Span,
+    operand: &ComponentValue<'_>,
+    source: SourceText<'_>,
+) -> bool {
+    if !scss::is_paren_block(operand) {
+        return false;
+    }
+    let gap = source.bytes_range(not.end, operand.span().start);
+    let before = source.bytes_range(0, not.start).trim_ascii_end();
+    gap.is_empty()
+        || gap.trim_ascii().is_empty()
+            && [&b"@if"[..], b"@while", b"@return"].iter().any(|name| before.ends_with(name))
+}
+
 /// Flattens a left-leaning SCSS binary chain (`a == 0 and b == 0`) into
 /// `(operand, following-op)` pairs, mirroring postcss's flat token stream.
 fn flatten_sass_binary<'b, 'a>(
@@ -2148,9 +2246,22 @@ fn flatten_sass_binary<'b, 'a>(
     }
 }
 
+pub(super) fn sass_operator_gaps<'a>(
+    left: &ComponentValue<'a>,
+    operator: Span,
+    right: &ComponentValue<'a>,
+    source: SourceText<'a>,
+) -> (bool, bool) {
+    let before = left.span().end != operator.start;
+    let after = operator.end != right.span().start
+        || is_sign_glued_after_comment(left.span().end, operator, source);
+    operator_gaps(left, source.text_for(&operator), right, before, after, source)
+}
+
 /// SCSS binary expression: a flat fill of `operand op` entries;
 /// spaces follow the source around each operator, breaking after operators.
-fn write_sass_binary<'a>(
+pub(super) fn write_sass_binary<'a>(
+    frame: Frame<'_, 'a>,
     binary: &SassBinaryExpression<'a>,
     ctx: ValueContext<'a>,
     f: &mut CssFormatter<'_, 'a>,
@@ -2163,125 +2274,52 @@ fn write_sass_binary<'a>(
         last.1 = Some(&binary.op);
     }
     flatten_sass_binary(&binary.right, &mut parts);
+    let gaps: Vec<(bool, bool)> = (0..parts.len())
+        .map(|k| match (parts[k].1, parts.get(k + 1)) {
+            (Some(op), Some((right, _))) => {
+                let (left, operator) = (parts[k].0, to_span(op.span));
+                if source.text_for(&operator) == "/"
+                    && left.span().end == operator.start
+                    && is_font_slash(left, ctx, source)
+                {
+                    return (false, false);
+                }
+                sass_operator_gaps(left, operator, right, source)
+            }
+            _ => (false, true),
+        })
+        .collect();
 
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+        let gaps = &gaps;
         let mut filler = f.fill();
         let mut i = 0;
         while i < parts.len() {
             // Merge a run while operators are tight to the next operand.
-            // `*` never merges: Prettier excludes multiplication from the tight rules (`$m*100` → `$m * 100`).
-            // Word-like operands force spaces on BOTH sides even when glued (`$a+"str"` → `$a + "str"`),
-            // so they end the run too.
             let mut run_end = i;
             while let Some(op) = parts[run_end].1 {
-                if matches!(op.kind, SassBinaryOperatorKind::Multiply) {
+                let hugs = matches!(op.kind, SassBinaryOperatorKind::Minus)
+                    && minus_hugs_call(op.span, parts[run_end + 1].0, scss);
+                if gaps[run_end].1 && !hugs {
                     break;
                 }
-                let op_span = to_span(op.span);
-                let next = &parts[run_end + 1].0;
-                let operand = &parts[run_end].0;
-                // A glued `/` stays in this run, a spaced one ends it (spaced both sides below)
-                if matches!(op.kind, SassBinaryOperatorKind::Division) {
-                    if is_slash_spaced(operand.span(), op.span, next.span()) {
-                        break;
-                    }
-                    run_end += 1;
-                    continue;
-                }
-                let next_start = next.span().start;
-                // A `+` / `-` glued after a comment, an operator, ends the run: the fill's separator
-                // is the space after it (`1 /* c */ - 2`, never the sign `1 /* c */ -2`)
-                if is_sign_glued_after_comment(operand.span().end, op_span, source) {
-                    break;
-                }
-                if matches!(op.kind, SassBinaryOperatorKind::Minus)
-                    && minus_hugs_call(op.span, next, scss)
-                {
-                    run_end += 1;
-                    continue;
-                }
-                if source.text_for(&op_span) == "+"
-                    && (is_plus_spaced(operand, next)
-                        || matches!(next, ComponentValue::SassParenthesizedExpression(_)))
-                {
-                    break;
-                }
-                if source.text_for(&op_span) == "-"
-                    && operand.span().end == op_span.start
-                    && op_span.end == next_start
-                {
-                    run_end += 1;
-                    continue;
-                }
-                if source.text_for(&op_span) == "-"
-                    && (is_word_like(operand)
-                        || is_func_like(operand)
-                        || is_word_like(next)
-                        || is_func_like(next))
-                {
-                    // An asymmetric `+`/`-` (whitespace BEFORE, glued AFTER) is a signed operand in postcss-values lexing,
-                    // Prettier keeps it glued (`$a -$b` stays `$a -$b`, NOT `$a - $b`).
-                    // It matters for the ambiguous Sass `margin: -$a -$b` list/subtraction case (dart-sass deprecates the binary reading).
-                    // Merge it into this run so no fill space lands after the operator.
-                    if operand.span().end != op_span.start && op_span.end == next_start {
-                        run_end += 1;
-                        continue;
-                    }
-                    break;
-                }
-                if op_span.end == next_start && !(is_comparison(&op.kind) && is_string(next)) {
-                    run_end += 1;
-                } else {
-                    break;
-                }
+                run_end += 1;
             }
             let run = &parts[i..=run_end];
-            let (run_start, parts_ref) = (i, &parts);
             let logical_op = run[run.len() - 1].1.filter(|op| {
                 matches!(op.kind, SassBinaryOperatorKind::And | SassBinaryOperatorKind::Or)
             });
             let content = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+                if i == 0 {
+                    frame.write_head(f);
+                }
                 for (j, (operand, op)) in run.iter().enumerate() {
                     // A comment between the operands and operators stays there
                     flush_value_comments(operand.span().start, f);
                     write_component_value(operand, ctx, f);
                     if let Some(op) = op.filter(|_| j + 1 < run.len() || logical_op.is_none()) {
                         let op_span = to_span(op.span);
-                        let operand_end = operand.span().end;
-                        let next_start = run.get(j + 1).map(|(next, _)| next.span().start);
-                        // `op(paren)` fuses like a postcss function token,
-                        // which always gets a space before it;
-                        // word-like operands force spaces (`$a + $b` even when glued).
-                        let fuses_paren = next_start == Some(op_span.end);
-                        let op_text = source.text_for(&op_span);
-                        let wordish = match op_text {
-                            "+" => parts_ref
-                                .get(run_start + j + 1)
-                                .is_some_and(|(next, _)| is_plus_spaced(operand, next)),
-                            "-" => {
-                                !fuses_paren
-                                    && (is_word_like(operand)
-                                        || is_func_like(operand)
-                                        || run.get(j + 1).is_some_and(|(next, _)| {
-                                            is_word_like(next) || is_func_like(next)
-                                        }))
-                            }
-                            _ => is_comparison(&op.kind) && ends_word(operand),
-                        };
-                        // Only a spaced `/` ends a run (see the run-merge rule above)
-                        let division_spaces = op_text == "/" && j + 1 == run.len();
-                        if operand_end != op_span.start
-                            || wordish
-                            || division_spaces
-                            // `*` always spaces (it also ends its run above)
-                            || op_text == "*"
-                            // A glued `/` stays glued whatever follows it (DIVERGENCES.md#slash-spacing)
-                            || (fuses_paren
-                                && !matches!(op_text, "/" | "-")
-                                && run.get(j + 1).is_some_and(|(next, _)| {
-                                    matches!(next, ComponentValue::SassParenthesizedExpression(_))
-                                }))
-                        {
+                        if gaps[i + j].0 {
                             write!(f, " ");
                         }
                         write_text_with_leading_comments(op_span, f);
@@ -2315,6 +2353,9 @@ fn write_sass_binary<'a>(
                 );
             }
             i = run_end + 1;
+        }
+        for flag in frame.flag_entries() {
+            filler.entry(&soft_line_break_or_space(), &flag);
         }
         filler.finish();
     });
@@ -2703,9 +2744,12 @@ pub(super) fn write_function<'a>(
     // (Prettier's `isKeyValuePairInParenGroupNode` checks `groups[0]` alone):
     // `func($k: (1, 2), a)` breaks, `func(a, $k: (1, 2))` does not.
     let is_kw_arg = |g: &[ComponentValue<'a>]| {
-        g.len() == 1 && matches!(g[0], ComponentValue::SassKeywordArgument(_))
+        matches!(g.first(), Some(ComponentValue::SassKeywordArgument(_)))
     };
     let first_arg_is_kw = groups.first().is_some_and(|(g, _)| is_kw_arg(g));
+    let is_variable = ctx.decl_prop == Some("$");
+    let is_map_item =
+        is_variable && first_arg_is_kw && !name_text.eq_ignore_ascii_case("if") && !ctx.map_key;
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
         let source = f.context().source_text();
         write!(f, soft_line_break());
@@ -2714,16 +2758,9 @@ pub(super) fn write_function<'a>(
                 // Preserve a blank line between argument groups,
                 // but only after a multi-part group (Prettier checks `comma_groups`).
                 let prev_end = groups_ref[i - 1].0.last().map_or(0, |v| v.span().end);
-                let next_start = group_values.first().map_or(prev_end, |v| v.span().start);
-                let next_start = f
-                    .context()
-                    .comments()
-                    .peek()
-                    .map_or(next_start, |c| c.span.start.min(next_start));
                 if prev_end != 0
                     && groups_ref[i - 1].0.len() > 1
-                    && comments::classify_gap(source.bytes_range(prev_end, next_start))
-                        == comments::Gap::Blank
+                    && comments::is_next_line_empty(source, prev_end)
                 {
                     write!(f, empty_line());
                 } else {
@@ -2732,13 +2769,20 @@ pub(super) fn write_function<'a>(
             }
             let arg_ctx = ValueContext {
                 paren_break: first_arg_is_kw && is_kw_arg(group_values),
-                map_break: ctx.decl_prop == Some("$") || !is_compound_argument(group_values),
+                map_break: is_variable
+                    || if is_kw_arg(group_values) {
+                        first_arg_is_kw
+                    } else {
+                        !is_compound_argument(group_values)
+                    },
                 ..ctx
             };
             write_comma_group(group_values, arg_ctx, f);
             // `has_trailing_comma`: the kept `var(--x /* c */,)` comma counts too
             if i + 1 < groups_ref.len() || has_trailing_comma {
                 write_group_comma(comma, f);
+            } else if is_map_item && f.options().allow_trailing_comma() {
+                write!(f, ",");
             }
         }
         // Block comments between the last argument and `)` wrap as fill items;
@@ -2771,6 +2815,7 @@ pub(super) fn write_function<'a>(
             write!(f, soft_line_break());
             write!(f, ")");
         }))
+        .should_expand(is_map_item)
     );
 }
 

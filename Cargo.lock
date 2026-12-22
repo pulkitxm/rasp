@@ -1335,12 +1335,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "css_dataset"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "25670139e591f1c2869eb8d0d977028f8d05e859132b4c874ecd02a00d3c9174"
-
-[[package]]
 name = "cssparser"
 version = "0.38.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4627,14 +4621,9 @@ dependencies = [
 name = "rasp-markup-fmt"
 version = "0.1.5"
 dependencies = [
- "aho-corasick",
- "anyhow",
- "css_dataset",
- "itertools 0.15.0",
  "memchr",
- "regex",
- "serde",
- "tiny_pretty",
+ "oxc_allocator",
+ "rasp-oxc-formatter-core",
 ]
 
 [[package]]
@@ -6821,15 +6810,6 @@ dependencies = [
  "chunked_transfer",
  "httpdate",
  "log",
-]
-
-[[package]]
-name = "tiny_pretty"
-version = "0.4.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "58b2d5989bcee0f42e4efffdd6280defe2d0ea91ebbea29c7615412855ef75fa"
-dependencies = [
- "unicode-width",
 ]
 
 [[package]]

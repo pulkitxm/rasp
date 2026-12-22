@@ -2,6 +2,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+use super::sort_order::SvelteSortOrder;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum EndOfLine {
@@ -193,6 +195,8 @@ pub(crate) struct Options {
     pub(crate) astro_compress_html: Option<AstroCompressHtml>,
     pub(crate) vue_indent_script_and_style: Option<bool>,
     pub(crate) svelte_indent_script_and_style: Option<bool>,
+    pub(crate) svelte_sort_order: Option<SvelteSortOrder>,
+    pub(crate) svelte_allow_shorthand: Option<bool>,
     pub(crate) embedded_language_formatting: Option<EmbeddedFormatting>,
     pub(crate) single_attribute_per_line: Option<bool>,
     pub(crate) experimental_ternaries: Option<bool>,
@@ -223,6 +227,8 @@ pub(crate) struct FmtOptions {
     astro_compress_html: Option<AstroCompressHtml>,
     vue_indent_script_and_style: Option<bool>,
     svelte_indent_script_and_style: Option<bool>,
+    svelte_sort_order: Option<SvelteSortOrder>,
+    svelte_allow_shorthand: Option<bool>,
     embedded_language_formatting: Option<EmbeddedFormatting>,
     single_attribute_per_line: Option<bool>,
     experimental_ternaries: Option<bool>,
@@ -252,6 +258,8 @@ pub(crate) const PRETTIER_KEYS: &[&str] = &[
     "astroCompressHTML",
     "vueIndentScriptAndStyle",
     "svelteIndentScriptAndStyle",
+    "svelteSortOrder",
+    "svelteAllowShorthand",
     "embeddedLanguageFormatting",
     "singleAttributePerLine",
     "experimentalTernaries",
@@ -327,6 +335,8 @@ impl Options {
             astro_compress_html,
             vue_indent_script_and_style,
             svelte_indent_script_and_style,
+            svelte_sort_order,
+            svelte_allow_shorthand,
             embedded_language_formatting,
             single_attribute_per_line,
             experimental_ternaries,
@@ -357,6 +367,8 @@ impl Options {
             astro_compress_html: rasp.astro_compress_html,
             vue_indent_script_and_style: rasp.vue_indent_script_and_style,
             svelte_indent_script_and_style: rasp.svelte_indent_script_and_style,
+            svelte_sort_order: rasp.svelte_sort_order,
+            svelte_allow_shorthand: rasp.svelte_allow_shorthand,
             embedded_language_formatting: rasp.embedded_language_formatting,
             single_attribute_per_line: rasp.single_attribute_per_line,
             experimental_ternaries: rasp.experimental_ternaries,
