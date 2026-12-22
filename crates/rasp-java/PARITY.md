@@ -300,10 +300,21 @@ official tools ran once:
 | Google style of Checkstyle 14.5.0 |      1.3 s |     2.2 s |        538.2 s |       577.1 s |
 | Quickstart rules of PMD 7.30.0    |      0.9 s |     2.8 s |        111.2 s |       180.2 s |
 
+Rules files of projects, about 500 files each, same machine and build. rasp is the best of 5 runs, the
+official Checkstyle the best of 3:
+
+| File                                 |   rasp | Official |
+| ------------------------------------ | -----: | -------: |
+| airbase `checkstyle.xml`             | 0.39 s |    9.0 s |
+| pulsar `checkstyle.xml`              | 0.21 s |    9.2 s |
+| storm `checkstyle.xml`               | 0.28 s |    9.2 s |
+| wildfly `checkstyle.xml`             | 0.16 s |    8.0 s |
+| `sun_checks.xml` of 10.20.1, adapted | 0.37 s |   10.2 s |
+
 ## Size
 
-Thin LTO builds of rasp: 98,046,744 bytes for the main branch at f25f69a3, 102,898,328 bytes with this
-crate, its two default rule sets and the rules files of projects. That is 4,851,584 bytes more.
+Thin LTO builds of rasp: 98,046,744 bytes for the main branch at f25f69a3, 103,114,200 bytes with this
+crate, its two default rule sets and the rules files of projects. That is 5,067,456 bytes more.
 
 ## Next
 
