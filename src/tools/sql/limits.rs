@@ -6,6 +6,7 @@ use sqruff_lib::core::config::Value;
 use super::fixed::{Settings, core};
 
 const BYTE_LIMIT: &str = "large_file_skip_byte_limit";
+const DEFAULT_BYTES: i32 = 20_000;
 const CHAR_LIMIT: &str = "large_file_skip_char_limit";
 
 #[derive(Debug, Clone, Copy)]
@@ -59,9 +60,11 @@ fn over(size: usize, unit: &str, key: &str, limit: Option<i128>) -> Option<Strin
 }
 
 fn limit(settings: &Settings, key: &str) -> Result<Option<i128>> {
-    let Some(value) = core(settings, key).filter(|value| value.to_bool()) else {
+    let default = Value::Int(if key == BYTE_LIMIT { DEFAULT_BYTES } else { 0 });
+    let value = core(settings, key).unwrap_or(&default);
+    if !value.to_bool() {
         return Ok(None);
-    };
+    }
     let shown = match value {
         Value::Int(limit) => return Ok(Some(i128::from(*limit))),
         Value::Bool(limit) => return Ok(Some(i128::from(*limit))),

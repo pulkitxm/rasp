@@ -144,7 +144,7 @@ pub(crate) fn unsettled(rel: &str) -> String {
 mod tests {
     use anyhow::bail;
 
-    use super::{MAX_PASSES, Settled, settle};
+    use super::{Left, MAX_PASSES, Settled, settle};
 
     fn by(table: &[(&str, &str)], text: &str) -> (Option<String>, usize) {
         let mut runs = 0;
@@ -159,7 +159,7 @@ mod tests {
         let settled = match settled {
             Ok(Settled::Clean) => Some(text.to_owned()),
             Ok(Settled::Becomes { text, .. }) => Some(text),
-            Ok(Settled::Never) => None,
+            Ok(Settled::Never | Settled::Left(_)) => None,
             Err(error) => panic!("{error:#}"),
         };
         (settled, runs)
@@ -195,6 +195,19 @@ mod tests {
         });
         assert!(matches!(settled, Ok(Settled::Never)), "{settled:?}");
         assert_eq!(runs, MAX_PASSES);
+    }
+
+    #[test]
+    fn a_text_its_formatter_leaves_alone_keeps_the_reason() {
+        let settled = settle("a", |_| Err(Left("is odd".to_owned()).into()));
+        assert_eq!(settled.unwrap(), Settled::Left("is odd".to_owned()));
+        let failed = settle("a", |text| {
+            if text == "a" {
+                return Ok("b".to_owned());
+            }
+            Err(Left("is odd".to_owned()).into())
+        });
+        assert!(failed.is_err(), "{failed:?}");
     }
 
     #[test]

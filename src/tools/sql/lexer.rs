@@ -151,14 +151,17 @@ pub(super) struct Lexer<'a> {
     text: &'a str,
     syntax: Syntax,
     at: usize,
-    line: bool,
-    opening: bool,
+    place: Place,
     depth: usize,
+    angles: usize,
     head: Head,
     previous: Previous,
+}
+
+struct Place {
+    line: bool,
+    statement: bool,
     spaced: bool,
-    angles: usize,
-    typed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -178,8 +181,15 @@ enum Head {
 enum Previous {
     Start,
     Operand,
+    Type,
     Dot,
     Other,
+}
+
+impl Previous {
+    const fn is_free(self) -> bool {
+        !matches!(self, Self::Operand | Self::Type)
+    }
 }
 
 const fn is_operator(byte: u8) -> bool {
@@ -213,19 +223,20 @@ impl<'a> Lexer<'a> {
             text,
             syntax,
             at: 0,
-            line: true,
-            opening: true,
+            place: Place {
+                line: true,
+                statement: true,
+                spaced: false,
+            },
             depth: 0,
+            angles: 0,
             head: Head::None,
             previous: Previous::Start,
-            spaced: false,
-            angles: 0,
-            typed: false,
         }
     }
 
     pub(super) const fn between_statements(&self) -> bool {
-        self.opening
+        self.place.statement
     }
 
     fn byte(&self, at: usize) -> u8 {
@@ -369,7 +380,7 @@ impl<'a> Lexer<'a> {
                 | DialectKind::Bigquery
                 | DialectKind::Snowflake => true,
                 DialectKind::Clickhouse => matches!(next, b' ' | b'!'),
-                DialectKind::Ansi => self.line || !is_word(next) && next != b'#',
+                DialectKind::Ansi => self.place.line || !is_word(next) && next != b'#',
                 _ => false,
             },
             b'/' if next == b'/' => self.syntax.dialect == DialectKind::Snowflake,
@@ -389,7 +400,7 @@ impl<'a> Lexer<'a> {
         if first == b'\\' && !(self.syntax.mysql() && self.byte(at + 1) == b'N') {
             return Some(end);
         }
-        if !self.line {
+        if !self.place.line {
             return None;
         }
         let dialect = self.syntax.dialect;
@@ -421,7 +432,7 @@ impl<'a> Lexer<'a> {
         {
             return Some(end);
         }
-        if dialect == DialectKind::Oracle && self.opening && self.depth == 0 {
+        if dialect == DialectKind::Oracle && self.place.statement && self.depth == 0 {
             let next = self
                 .text
                 .get(at + word.len()..end)
@@ -456,8 +467,8 @@ impl<'a> Lexer<'a> {
         let member = self.previous == Previous::Dot;
         self.at = end;
         if kind != Kind::Comment {
-            self.line = false;
-            self.opening = false;
+            self.place.line = false;
+            self.place.statement = false;
         }
         Token {
             kind,
@@ -520,11 +531,11 @@ impl<'a> Lexer<'a> {
                 break;
             }
             if matches!(letter, '\n' | '\r') {
-                self.line = true;
+                self.place.line = true;
             }
             self.at += letter.len_utf8();
         }
-        self.spaced = self.at > start;
+        self.place.spaced = self.at > start;
     }
 
     fn script_body(&mut self) -> Token<'a> {
@@ -616,7 +627,7 @@ impl<'a> Lexer<'a> {
     fn placeholder_end(&self) -> Option<usize> {
         let at = self.at;
         let next = self.byte(at + 1);
-        let free = self.previous != Previous::Operand || self.spaced;
+        let free = self.previous.is_free() || self.place.spaced;
         let closed = |open: &str, close: &str| {
             self.starts(at, open)
                 .then(|| self.after(at, close))
@@ -772,7 +783,7 @@ impl<'a> Iterator for Lexer<'a> {
         if self.head == Head::CopiedRows
             && let Some(rows) = self.copied_rows()
         {
-            self.opening = true;
+            self.place.statement = true;
             self.previous = Previous::Start;
             return Some(rows);
         }
@@ -790,48 +801,61 @@ impl<'a> Iterator for Lexer<'a> {
         }
         if let Some(end) = self.whole_line() {
             let token = self.trimmed(end);
-            self.opening = true;
+            self.place.statement = true;
             self.previous = Previous::Start;
             return Some(token);
         }
-        if self.head == Head::Setting {
-            let value = self.previous == Previous::Other;
-            if value {
-                self.head = Head::None;
-                let end = memchr::memchr(b';', self.rest(self.at).as_bytes())
-                    .map_or(self.text.len(), |found| self.at + found);
-                if end > self.at {
-                    let token = self.trimmed(end);
-                    self.previous = Previous::Operand;
-                    return Some(token);
-                }
-            } else if self.byte(self.at) == b'=' {
-                self.previous = Previous::Other;
-                let end = self.at + 1;
-                return Some(self.token(Kind::Symbol, end));
-            } else if let Some(token) = self.setting() {
+        if self.head == Head::Setting
+            && let Some(token) = self.part_of_setting()
+        {
+            return Some(token);
+        }
+        Some(self.code())
+    }
+}
+
+impl<'a> Lexer<'a> {
+    fn part_of_setting(&mut self) -> Option<Token<'a>> {
+        let value = self.previous == Previous::Other;
+        if value {
+            self.head = Head::None;
+            let end = memchr::memchr(b';', self.rest(self.at).as_bytes())
+                .map_or(self.text.len(), |found| self.at + found);
+            if end > self.at {
+                let token = self.trimmed(end);
                 self.previous = Previous::Operand;
                 return Some(token);
             }
+        } else if self.byte(self.at) == b'=' {
+            self.previous = Previous::Other;
+            let end = self.at + 1;
+            return Some(self.token(Kind::Symbol, end));
+        } else if let Some(token) = self.setting() {
+            self.previous = Previous::Operand;
+            return Some(token);
         }
+        None
+    }
+
+    fn code(&mut self) -> Token<'a> {
         let at = self.at;
         let byte = self.byte(at);
-        let opening = self.opening;
+        let opening = self.place.statement;
         if byte == b'$'
             && let Some(end) = self.dollar_end(at)
         {
             let token = self.token(Kind::Quoted, end);
             self.previous = Previous::Operand;
-            return Some(token);
+            return token;
         }
         if let Some(end) = self.placeholder_end() {
             let token = self.token(Kind::Quoted, end);
             self.previous = Previous::Operand;
-            return Some(token);
+            return token;
         }
         let decimal = byte == b'.'
             && self.byte(at + 1).is_ascii_digit()
-            && (self.previous != Previous::Operand || self.spaced);
+            && (self.previous.is_free() || self.place.spaced);
         let token = match byte {
             b'\'' | b'"' | b'`' => self.quoted_token(),
             b'[' if self.bracketed_name().is_some() => {
@@ -853,7 +877,7 @@ impl<'a> Iterator for Lexer<'a> {
                 let end = self.word_end(end);
                 self.token(Kind::Word, end)
             }
-            b'<' if self.typed && !self.syntax.postgres() => {
+            b'<' if self.previous == Previous::Type && !self.syntax.postgres() => {
                 self.angles += 1;
                 self.token(Kind::Symbol, at + 1)
             }
@@ -866,10 +890,6 @@ impl<'a> Iterator for Lexer<'a> {
                 self.token(Kind::Symbol, end)
             }
         };
-        self.typed = token.kind == Kind::Word
-            && NESTED_TYPES
-                .iter()
-                .any(|name| token.text.eq_ignore_ascii_case(name));
         self.previous = match (token.kind, token.text) {
             (Kind::Symbol, ")" | "]" | "}") => {
                 self.depth = self.depth.saturating_sub(1);
@@ -879,14 +899,21 @@ impl<'a> Iterator for Lexer<'a> {
                 self.depth += 1;
                 Previous::Other
             }
-            (Kind::Symbol, ".") => Previous::Dot,
+            (Kind::Symbol, ".") if !self.previous.is_free() => Previous::Dot,
             (Kind::Symbol, ";") => {
-                self.opening = true;
+                self.place.statement = true;
                 self.depth = 0;
                 self.angles = 0;
                 Previous::Start
             }
             (Kind::Symbol, _) => Previous::Other,
+            (Kind::Word, text)
+                if NESTED_TYPES
+                    .iter()
+                    .any(|name| text.eq_ignore_ascii_case(name)) =>
+            {
+                Previous::Type
+            }
             _ => Previous::Operand,
         };
         if token.kind == Kind::Word && !token.member {
@@ -902,6 +929,6 @@ impl<'a> Iterator for Lexer<'a> {
                 Head::None
             };
         }
-        Some(token)
+        token
     }
 }

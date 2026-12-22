@@ -85,6 +85,12 @@ const SAME: &[(DialectKind, &str, &str)] = &[
     ),
 ];
 
+const HINTS: &[(DialectKind, &str, &str)] = &[(
+    DialectKind::Sparksql,
+    "select /*+ a(1,b c) */ d",
+    "select /*+ a(1, b c) */ d",
+)];
+
 const DIFFERENT: &[(DialectKind, &str, &str)] = &[
     (
         DialectKind::Ansi,
@@ -185,7 +191,7 @@ const DIFFERENT: &[(DialectKind, &str, &str)] = &[
 
 #[test]
 fn a_change_of_layout_is_no_difference() {
-    for (dialect, before, after) in SAME {
+    for (dialect, before, after) in SAME.iter().chain(HINTS) {
         assert_eq!(check(*dialect, before, after), Ok(()), "{before}");
         assert_eq!(check(*dialect, before, before), Ok(()), "{before}");
     }

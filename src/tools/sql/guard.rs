@@ -171,16 +171,22 @@ struct Side<'a> {
     string: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Gap {
+    None,
+    Space,
+    Line,
+}
+
 struct Step<'a> {
     token: Token<'a>,
-    joined: bool,
+    gap: Gap,
     after_string: bool,
-    new_line: bool,
     boundary: bool,
 }
 
 impl<'a> Side<'a> {
-    fn new(text: &'a str, syntax: Syntax) -> Self {
+    const fn new(text: &'a str, syntax: Syntax) -> Self {
         Self {
             text,
             lexer: Lexer::new(text, syntax),
@@ -202,9 +208,14 @@ impl<'a> Side<'a> {
             let string = token.kind == Kind::Quoted && token.text.starts_with('\'');
             let step = Step {
                 token,
-                joined: gap.is_empty(),
+                gap: if gap.is_empty() {
+                    Gap::None
+                } else if gap.contains(['\n', '\r']) {
+                    Gap::Line
+                } else {
+                    Gap::Space
+                },
                 after_string: self.string && string,
-                new_line: gap.contains(['\n', '\r']),
                 boundary: self.lexer.between_statements(),
             };
             self.end = token.start + token.text.len();
@@ -276,8 +287,11 @@ fn compare_reading(
             ));
         };
         let same = same_token(&left.token, &right.token, allowed, keywords)
-            && !(left.after_string && right.after_string && left.new_line && !right.new_line)
-            && !(call && left.token.text == "(" && left.joined && !right.joined);
+            && !(left.after_string
+                && right.after_string
+                && left.gap == Gap::Line
+                && right.gap != Gap::Line)
+            && !(call && left.token.text == "(" && left.gap == Gap::None && right.gap != Gap::None);
         if !same {
             return Err(difference(before, Some(left.token), Some(right.token)));
         }
@@ -326,6 +340,7 @@ fn same_token(
                         keywords.contain(left.text)
                     })
         }
+        Kind::Raw if left.text.starts_with("/*+") => tightened(left.text) == tightened(right.text),
         Kind::Raw => {
             let word = left.text.split_whitespace().next().unwrap_or("");
             word.eq_ignore_ascii_case("go") && left.text.eq_ignore_ascii_case(right.text)
@@ -342,6 +357,24 @@ fn same_token(
         }),
         _ => false,
     }
+}
+
+fn tightened(text: &str) -> String {
+    let word = |letter: char| letter.is_alphanumeric() || letter == '_';
+    let mut out = String::with_capacity(text.len());
+    let mut spaced = false;
+    for letter in text.chars() {
+        if letter.is_whitespace() {
+            spaced = true;
+            continue;
+        }
+        if spaced && word(letter) && out.ends_with(word) {
+            out.push(' ');
+        }
+        spaced = false;
+        out.push(letter);
+    }
+    out
 }
 
 fn without_tag_padding(text: &str) -> String {
@@ -390,7 +423,7 @@ fn same_comments(
         let mut right = after.clone();
         left.sort_by(|a, b| lines(a).cmp(lines(b)));
         right.sort_by(|a, b| lines(a).cmp(lines(b)));
-        let mut others = right.iter().peekable();
+        let mut others = right.iter();
         for comment in &left {
             match others.next() {
                 Some(other) if lines(comment).eq(lines(other)) => {}

@@ -68,23 +68,22 @@ fn within_limits(root: &Path, files: Vec<PathBuf>, stdin: Option<&str>) -> Resul
             continue;
         }
         let parent = file.parent().map(Path::to_path_buf);
-        let limits = match limits.get(&parent) {
-            Some(limits) => *limits,
-            None => {
-                let found = match settings(&file) {
-                    Ok(settings) => Some(Limits::new(&settings)?),
-                    Err(_) => None,
-                };
-                _ = limits.insert(parent, found);
-                found
-            }
+        let limits = if let Some(limits) = limits.get(&parent) {
+            *limits
+        } else {
+            let found = match settings(&file) {
+                Ok(settings) => Some(Limits::new(&settings)?),
+                Err(_) => None,
+            };
+            _ = limits.insert(parent, found);
+            found
         };
-        let reason = limits
-            .filter(|limits| !limits.fail)
-            .and_then(|limits| match stdin {
-                Some(text) => limits.exceeded_by_text(text),
-                None => limits.exceeded_by(&file),
-            });
+        let reason = limits.filter(|limits| !limits.fail).and_then(|limits| {
+            stdin.map_or_else(
+                || limits.exceeded_by(&file),
+                |text| limits.exceeded_by_text(text),
+            )
+        });
         match reason {
             Some(reason) => crate::skipped::report(&file, &reason),
             None => kept.push(file),
@@ -161,48 +160,80 @@ fn fix_files(files: &[PathBuf]) -> Result<usize> {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    crate::fmt::on_large_stack(|| lint_files(root, files))?
+    crate::fmt::on_large_stack(|| lint_files(root, files))
 }
 
-fn lint_files(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+const LARGE_FILE: &str = "sqruff/large_file_skip_fail";
+const UNPARSABLE: &str = "Unparsable section";
+
+fn lint_files(root: &Path, files: &[PathBuf]) -> Linted {
     quiet();
     let mut linted = Linted::default();
     for file in files {
         let path = crate::engine::relative(root, file);
-        match lint_file(file, &path) {
-            Ok(found) => linted.found.extend(found),
-            Err(error) => linted.failed.push(FileFailure {
-                tool: "sqruff",
-                path,
-                reason: format!("{error:#}"),
-            }),
+        if let Err(error) = lint_file(file, &path, &mut linted) {
+            linted.failed.push(failure(path, format!("{error:#}")));
         }
     }
-    Ok(linted)
+    linted
 }
 
-fn lint_file(file: &Path, rel: &str) -> Result<Vec<Found>> {
+const fn failure(path: String, reason: String) -> FileFailure {
+    FileFailure {
+        tool: "sqruff",
+        path,
+        reason,
+    }
+}
+
+fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
     let text = std::fs::read_to_string(file)?;
     let settings = settings(file)?;
-    Limits::new(&settings)?.require(&text)?;
-    let linted = Setup::of(settings, &text, Use::Lint)?.lint(file, &text)?;
-    Ok(linted
-        .violations()
-        .iter()
-        .map(|violation| Found {
-            rule: format!("sqruff/{}", violation.rule_code()),
-            severity: if violation.warning {
-                Severity::Warn
-            } else {
-                Severity::Error
-            },
-            path: rel.to_owned(),
-            line: violation.line_no,
-            column: violation.line_pos,
-            end_line: violation.line_no,
-            end_column: violation.line_pos,
-            message: violation.description.clone(),
-            fixes: Vec::new(),
-        })
-        .collect())
+    let found = |rule: String, severity: Severity, (line, column): (usize, usize), message| Found {
+        rule,
+        severity,
+        path: rel.to_owned(),
+        line,
+        column,
+        end_line: line,
+        end_column: column,
+        message,
+        fixes: Vec::new(),
+    };
+    if let Err(error) = Limits::new(&settings)?.require(&text) {
+        let rule = LARGE_FILE.to_owned();
+        linted
+            .found
+            .push(found(rule, Severity::Error, (1, 1), error.to_string()));
+        return Ok(());
+    }
+    let setup = Setup::of(settings, &text, Use::Lint)?;
+    let result = setup.lint(file, &text)?;
+    if result.has_parse_or_templating_errors()
+        && let Some(reason) = setup.unparsed(&result)
+    {
+        linted
+            .failed
+            .push(failure(rel.to_owned(), format!("it {reason}")));
+    }
+    linted.found.extend(
+        result
+            .violations()
+            .iter()
+            .filter(|violation| violation.rule.is_some() || violation.description != UNPARSABLE)
+            .map(|violation| {
+                let severity = if violation.warning {
+                    Severity::Warn
+                } else {
+                    Severity::Error
+                };
+                found(
+                    format!("sqruff/{}", violation.rule_code()),
+                    severity,
+                    (violation.line_no, violation.line_pos),
+                    violation.description.clone(),
+                )
+            }),
+    );
+    Ok(())
 }

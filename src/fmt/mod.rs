@@ -585,8 +585,7 @@ enum FileOutcome {
     Config(ConfigError),
     NotText(String),
     Unparsed(String, Parser),
-    Unsettled(String),
-    Left(String, String),
+    Kept(String),
     Stopped(String, String),
 }
 
@@ -809,12 +808,8 @@ pub(crate) fn run(
                 ));
                 continue;
             }
-            FileOutcome::Left(path, reason) => {
-                report.notes.push(stable::left(&path, &reason));
-                continue;
-            }
-            FileOutcome::Unsettled(path) => {
-                report.notes.push(stable::unsettled(&path));
+            FileOutcome::Kept(note) => {
+                report.notes.push(note);
                 continue;
             }
             FileOutcome::Clean => {}
@@ -1146,8 +1141,8 @@ fn format_batch(
 fn finish(path: &Path, rel: &str, text: &str, settled: &Settled, mode: &Mode) -> FileOutcome {
     let formatted = match settled {
         Settled::Clean => return FileOutcome::Clean,
-        Settled::Never => return FileOutcome::Unsettled(rel.to_owned()),
-        Settled::Left(reason) => return FileOutcome::Left(rel.to_owned(), reason.clone()),
+        Settled::Never => return FileOutcome::Kept(stable::unsettled(rel)),
+        Settled::Left(reason) => return FileOutcome::Kept(stable::left(rel, reason)),
         Settled::Becomes { text, .. } => text,
     };
     let formatted = mode.range.map_or_else(

@@ -31,8 +31,8 @@ fn only_moves_text(code: &str) -> bool {
     code.starts_with("LT") || matches!(code, "CP01" | "CP04" | "JJ01")
 }
 
-fn with_rules(config: &FluffConfig, parse_errors: bool) -> Result<Linter> {
-    let linter = Linter::new(config.clone(), None, None, parse_errors).map_err(|e| anyhow!(e))?;
+fn with_rules(config: &FluffConfig) -> Result<Linter> {
+    let linter = Linter::new(config.clone(), None, None, true).map_err(|e| anyhow!(e))?;
     linter
         .set_ruleset(&rules::RULES)
         .map_err(|error| anyhow!("{}", error.value))?;
@@ -97,28 +97,36 @@ impl Setup {
                 .map_err(|error| anyhow!("{}", error.value))?;
             return Self::new(config, used_for).map(Arc::new);
         }
-        let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(found) = known
-            .iter()
-            .find(|known| known.used_for == used_for && known.settings == settings)
-        {
-            return Ok(Arc::clone(&found.setup));
+        if let Some(setup) = Self::known(&settings, used_for) {
+            return Ok(setup);
         }
         let config = FluffConfig::new(settings.clone(), None, None);
         let setup = Arc::new(Self::new(config, used_for)?);
-        if known.len() >= MOST_KNOWN {
-            known.clear();
-        }
-        known.push(Known {
+        let found = Known {
             settings,
             used_for,
             setup: Arc::clone(&setup),
-        });
+        };
+        let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+        if known.len() >= MOST_KNOWN {
+            known.clear();
+        }
+        known.push(found);
+        drop(known);
         Ok(setup)
     }
 
+    fn known(settings: &Settings, used_for: Use) -> Option<Arc<Self>> {
+        KNOWN
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .find(|known| known.used_for == used_for && known.settings == *settings)
+            .map(|known| Arc::clone(&known.setup))
+    }
+
     fn new(mut config: FluffConfig, used_for: Use) -> Result<Self> {
-        let mut linter = with_rules(&config, used_for != Use::Lint)?;
+        let mut linter = with_rules(&config)?;
         let mut codes = codes(&linter)?;
         if used_for == Use::Format {
             codes.retain(|code| only_moves_text(code));
@@ -127,7 +135,7 @@ impl Setup {
                 .map(|code| Value::String((*code).into()))
                 .collect();
             config.set_core_override("rule_allowlist", Value::Array(allowed));
-            linter = with_rules(&config, true)?;
+            linter = with_rules(&config)?;
         }
         let has = |names: &[&str]| codes.iter().any(|code| names.contains(code));
         Ok(Self {
@@ -136,6 +144,18 @@ impl Setup {
             linter,
             config,
         })
+    }
+
+    pub(super) fn unparsed(&self, file: &LintedFile) -> Option<String> {
+        let problem = file
+            .violations()
+            .iter()
+            .find(|violation| violation.rule.is_none())?;
+        Some(format!(
+            "could not be parsed as {} SQL at line {}",
+            self.config.dialect_kind().as_ref(),
+            problem.line_no.max(1)
+        ))
     }
 
     pub(super) fn lint(&self, path: &Path, source: &str) -> Result<LintedFile> {
@@ -160,16 +180,9 @@ impl Setup {
             .as_bool()
             .unwrap_or(false);
         if file.has_parse_or_templating_errors() && !unparsable_ok {
-            let line = file
-                .violations()
-                .iter()
-                .find(|violation| violation.rule_code() == "PRS")
-                .map_or(1, |violation| violation.line_no);
-            let dialect = self.config.dialect_kind();
-            return Ok(Fixed::Unparsed(format!(
-                "could not be parsed as {} SQL at line {line}",
-                dialect.as_ref()
-            )));
+            return Ok(Fixed::Unparsed(self.unparsed(&file).unwrap_or_else(|| {
+                "has a template that could not be rendered".to_owned()
+            })));
         }
         let ending = line_ending(text);
         let mut fixed = String::with_capacity(source.len());

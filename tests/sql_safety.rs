@@ -88,8 +88,8 @@ fn a_column_after_a_comment_stays_a_column() {
     ] {
         for rules in ["all", "layout"] {
             for result in formatted(dialect, rules, text) {
-                let lines: Vec<_> = result.lines().map(str::trim).collect();
-                assert!(lines.contains(&"a"), "{dialect} {rules}: {result}");
+                let kept = result.lines().any(|line| line.trim() == "a");
+                assert!(kept, "{dialect} {rules}: {result}");
             }
         }
     }
@@ -144,6 +144,30 @@ fn a_file_that_cannot_be_parsed_is_named() {
     let output = with_stdin(dir.path(), &["fmt", "--stdin-filepath", "x.sql"], broken);
     assert_eq!(String::from_utf8_lossy(&output.stdout), broken);
     assert!(stderr(&output).contains("x.sql could not be parsed"));
+}
+
+#[test]
+fn lint_names_a_file_that_it_could_not_read_in_full() {
+    let dir = project(&[("a.sql", "SELECT a FROM t\nSELECT b FROM u\n")]);
+    let output = rasp(dir.path(), &["lint", "."]);
+    let message = "sqruff could not lint a.sql: it could not be parsed as ansi SQL at line 2";
+    assert!(stderr(&output).contains(message), "{output:?}");
+}
+
+#[test]
+fn an_unknown_dialect_is_an_error_and_no_crash() {
+    let dir = project(&[
+        (".sqruff", "[sqruff]\ndialect = postgresql\n"),
+        ("a.sql", "SELECT  a   FROM t;\n"),
+    ]);
+    let output = rasp(dir.path(), &["fmt", "."]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let shown = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        stderr(&output)
+    );
+    assert!(shown.contains("unknown dialect \"postgresql\""), "{shown}");
 }
 
 #[test]
@@ -238,9 +262,14 @@ fn large_file_skip_fail_fails_the_run() {
         ),
         ("a.sql", "SELECT a FROM t;\n"),
     ]);
-    for args in [&["fmt", "."][..], &["fmt", "--check", "."], &["lint", "."]] {
+    for (args, code) in [
+        (&["fmt", "."][..], 2),
+        (&["fmt", "--check", "."], 2),
+        (&["lint", "."], 1),
+        (&["lint", "--fix", "."], 1),
+    ] {
         let output = rasp(dir.path(), args);
-        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        assert_eq!(output.status.code(), Some(code), "{args:?}: {output:?}");
         let shown = format!(
             "{}{}",
             String::from_utf8_lossy(&output.stdout),
