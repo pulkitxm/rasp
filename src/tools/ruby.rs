@@ -146,47 +146,84 @@ pub(crate) fn format_all(files: &[Source<'_>]) -> Vec<Result<String>> {
     results
 }
 
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Answer {
+    Text(Option<String>),
+    TimedOut(bool),
+}
+
 fn format_chunk(files: &[Source<'_>]) -> Vec<Result<String>> {
-    if let [(path, text)] = files {
-        return vec![format(path, text)];
+    let mut results = Vec::with_capacity(files.len());
+    while let Some(rest) = files.get(results.len()..).filter(|rest| !rest.is_empty()) {
+        let answers = together(rest);
+        if answers.is_empty() {
+            results.par_extend(rest.par_iter().map(|(path, text)| format(path, text)));
+            break;
+        }
+        let died =
+            answers.len() < rest.len() && !matches!(answers.last(), Some(Answer::TimedOut(_)));
+        results.par_extend(
+            answers
+                .into_par_iter()
+                .zip(rest)
+                .map(|(answer, (path, text))| match answer {
+                    Answer::Text(Some(printed)) => Ok(undo_text_mode(printed)),
+                    Answer::Text(None) => format(path, text),
+                    Answer::TimedOut(_) => Err(timed_out()),
+                }),
+        );
+        if died && let Some((path, text)) = files.get(results.len()) {
+            results.push(format(path, text));
+        }
     }
-    if let Some(results) = together(files) {
-        return results
-            .into_iter()
-            .zip(files)
-            .map(|(result, (path, text))| {
-                result.map_or_else(|| format(path, text), |printed| Ok(undo_text_mode(printed)))
-            })
-            .collect();
-    }
-    let (left, right) = files.split_at(files.len().div_euclid(2));
-    let (mut results, rest) = rayon::join(|| format_chunk(left), || format_chunk(right));
-    results.extend(rest);
     results
 }
 
-fn together(files: &[Source<'_>]) -> Option<Vec<Option<String>>> {
+fn timed_out() -> anyhow::Error {
+    let program = rubocop().map_or_else(|| Path::new("rubocop"), PathBuf::as_path);
+    crate::child::Limits::per_file(1).timed_out(program)
+}
+
+fn together(files: &[Source<'_>]) -> Vec<Answer> {
+    if files.len() < 2 {
+        return Vec::new();
+    }
+    let answers = || {
+        let dir = tempfile::tempdir().ok()?;
+        ask(files, dir.path())?;
+        std::fs::read_to_string(dir.path().join("answers")).ok()
+    };
+    answers()
+        .unwrap_or_default()
+        .lines()
+        .map_while(|answer| serde_json::from_str(answer).ok())
+        .collect()
+}
+
+fn ask(files: &[Source<'_>], dir: &Path) -> Option<()> {
+    let (first, _) = files.first()?;
     let sources: Vec<(&str, &str)> = files
         .iter()
         .map(|(path, text)| Some((path.to_str()?, *text)))
         .collect::<Option<_>>()?;
-    let input = serde_json::to_string(&sources).ok()?;
-    let (first, _) = files.first()?;
-    let dir = tempfile::tempdir().ok()?;
-    let driver = dir.path().join("batch.rb");
+    let seconds = crate::child::Limits::per_file(1).seconds();
+    let request = serde_json::json!({ "seconds": seconds, "files": sources }).to_string();
+    let driver = dir.join("batch.rb");
     std::fs::write(&driver, DRIVER).ok()?;
     let args = [
         "--require".to_owned(),
         driver.to_str()?.to_owned(),
         "--version".to_owned(),
     ];
-    let limits = crate::child::Limits::per_file(1);
-    let output = run_correction(&args, Some(&input), first.parent()?, limits).ok()?;
-    let results: Vec<Option<String>> = output
-        .stdout
-        .split(|byte| *byte == b'\n')
-        .find_map(|line| serde_json::from_slice(line).ok())?;
-    (results.len() == files.len()).then_some(results)
+    let limits = crate::child::Limits::per_file(2);
+    drop(run_correction(
+        &args,
+        Some(&request),
+        first.parent()?,
+        limits,
+    ));
+    Some(())
 }
 
 const KEEP_LITERALS: &str = include_str!("rubocop_literals.rb");
@@ -328,7 +365,7 @@ mod tests {
 
     use rayon::prelude::*;
 
-    use super::{available, format, format_all, together};
+    use super::{Answer, available, format, format_all, together};
 
     const GOOD: &str = "def  f\nx   = 1\n  x\nend\n";
 
@@ -391,7 +428,10 @@ mod tests {
         let lines = |index: usize| batched[index].as_ref().unwrap().replace("\r\n", "\n");
         assert_eq!(lines(0), "def f\n  x = 1\n  x\nend\n");
         assert_eq!(lines(3), "def f\n      x = 1\n      x\nend\n");
-        assert!(together(&files[..3]).is_some());
-        assert_eq!(together(&files[5..7]), Some(vec![None, None]));
+        assert_eq!(together(&files[..3]).len(), 3);
+        assert_eq!(
+            together(&files[5..7]),
+            [Answer::Text(None), Answer::Text(None)]
+        );
     }
 }

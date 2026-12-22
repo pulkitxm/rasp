@@ -121,3 +121,39 @@ fn attributes_with_lists_stay_as_written() {
 "#,
     );
 }
+
+#[test]
+fn a_class_loses_the_same_spaces_with_windows_line_endings() {
+    let source = r#"<div
+  class="a \
+   b  c   \
+
+  d {x}  \
+  e  {y}  f  \
+"
+></div>
+<p class="  one   two  \
+    three   \
+  four  ">t</p>
+"#
+    .replace('\\', "");
+    let expected = r#"<div
+  class="a
+   b c
+
+  d {x}  \
+  e {y}  f
+"
+></div>
+<p
+  class="  one two
+    three
+  four"
+>
+  t
+</p>
+"#
+    .replace('\\', "");
+    check(&source, &expected);
+    check(&source.replace('\n', "\r\n"), &expected);
+}
