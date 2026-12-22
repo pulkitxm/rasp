@@ -7,3 +7,43 @@ With the source:
 ```text
 * TOC
 {:toc}
+
+## Install *it*
+{: #install}
+
+| a | b |
+|---|---|
+| 1 | 2 |
+{: .wide}
+```
+
+Prettier prints:
+
+```text
+- TOC
+  {:toc}
+
+## Install _it_
+
+{: #install}
+
+| a         | b   |
+| --------- | --- |
+| 1         | 2   |
+| {: .wide} |
+```
+
+rasp prints:
+
+```text
+- TOC
+{:toc}
+
+## Install _it_
+{: #install}
+
+| a   | b   |
+| --- | --- |
+| 1   | 2   |
+{: .wide}
+```
