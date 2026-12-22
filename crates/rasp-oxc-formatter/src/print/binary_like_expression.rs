@@ -493,7 +493,12 @@ impl<'a> Format<'a, JsFormatContext<'a>> for BinaryLeftOrRightSide<'a, '_> {
                         // A type cast keeps its parens: `a && /** @type {T} */ (b && c)`
                         && !is_cast_target(right_logical.span(), f)
                     {
-                        format_operator_and_break(operator.into(), right_logical.left().span(), f);
+                        format_operator_and_break(
+                            operator.into(),
+                            binary_like_expression.left().span().end,
+                            right_logical.left().span(),
+                            f,
+                        );
 
                         // If the left side of the right logical expression is still a logical expression with the same operator,
                         // we need to recursively format it inline.
@@ -542,6 +547,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for BinaryLeftOrRightSide<'a, '_> {
                     } else {
                         format_operator_and_break(
                             binary_like_expression.operator(),
+                            binary_like_expression.left().span().end,
                             right.span(),
                             f,
                         );
@@ -667,19 +673,24 @@ fn split_into_left_and_right_sides<'a, 'b>(
 /// If `operatorPosition: end`, `<space><operator><soft break>`: the operator trails the previous line.
 ///
 /// If `operatorPosition: start`, `<soft break><operator><space>`: with the operand's leading own-line comments hoisted above the operator.
-/// NOTE: Prettier additionally emits a stray second space before the previous operand's flushed trailing line comment
-/// (`prev  // comment`), but we don't.
+/// Like Prettier, it then puts a second space before the previous operand's flushed trailing line comment (`prev  // comment`).
 fn format_operator_and_break(
     operator: BinaryLikeOperator,
+    left_end: u32,
     operand_span: Span,
     f: &mut JsFormatter<'_, '_>,
 ) {
     if f.options().operator_position.is_end() {
         write!(f, [space(), operator, soft_line_break_or_space()]);
     } else {
+        let comments = f.comments();
+        let has_line_comment_before_break = comments
+            .has_leading_own_line_comment(operand_span.start)
+            && comments.printed_line_comment_after(left_end).is_some();
         write!(
             f,
             [
+                has_line_comment_before_break.then_some(token(" ")),
                 soft_line_break_or_space(),
                 format_hoisted_leading_comments(operand_span),
                 operator,

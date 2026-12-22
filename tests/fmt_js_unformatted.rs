@@ -475,6 +475,30 @@ let aaaaaaaaaaaaaaaaaaaaa = (Aaaaaaaaaaaaaaa = class Aaaaaaaaaaaaaa extends Bbbb
 a = class A extends b.c { d() {} };
 ";
 
+const COMMENTS_BEFORE_OPERATORS: &str = "x = é + // c
+// d
+b;
+x = a // c
+// d
++ b;
+x = a + // c
+b;
+x = a +
+// d
+b;
+x = a + /* c */
+// d
+b;
+if (!(a && b // c
+// d
+|| c)) {}
+x = a + // c
+/* d */
+b * // e
+// f
+g;
+";
+
 const COMMENTS_AROUND_PARAMETERS: &str = "function f() /* c */ {}
 function f() // c
 {}
@@ -743,6 +767,17 @@ fn a_comment_beside_a_type_annotation_stays_there() {
 #[test]
 fn the_superclass_of_a_class_in_an_assignment_breaks_in_parentheses() {
     assert_matches_prettier("classes.js", CLASSES_IN_ASSIGNMENTS);
+}
+
+#[test]
+fn a_comment_before_an_operator_at_the_start_of_a_line_keeps_its_two_spaces() {
+    for end in ["\n", "\r\n"] {
+        assert_same(
+            r#"{"endOfLine":"auto","experimentalOperatorPosition":"start"}"#,
+            "operators.js",
+            &COMMENTS_BEFORE_OPERATORS.replace('\n', end),
+        );
+    }
 }
 
 #[test]
