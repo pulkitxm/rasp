@@ -516,3 +516,79 @@ fn stdin_keeps_a_leading_bar_in_a_when_branch() {
         OPERATOR_FORMATTED
     );
 }
+
+const ACCESSORS_AFTER_SEMICOLONS: &str = r#"class Counter {
+    var count = 1; private set
+    var total by lazy { 1 }; @Synchronized internal set // note
+    var size: Int = 1; get() = field; set(value) { field = value }
+    var last = 2; /* kept */ private set; val next = 3
+
+    fun update(): Int {
+        val local = 1; set(local)
+        return local
+    }
+
+    fun set(value: Int) = value
+
+    val sample = """
+        var count = 1; private set
+        var count = 1;
+            private set
+    """
+}
+
+var top = 1; private set
+"#;
+
+const ACCESSORS_FORMATTED: &str = r#"class Counter {
+    var count = 1
+        private set
+    var total by lazy { 1 }
+        @Synchronized internal set // note
+    var size: Int = 1
+        get() = field
+        set(value) {
+            field = value
+        }
+    var last = 2
+        // kept
+        private set
+    val next = 3
+
+    fun update(): Int {
+        val local = 1
+        set(local)
+        return local
+    }
+
+    fun set(value: Int) = value
+
+    val sample = """
+        var count = 1; private set
+        var count = 1;
+            private set
+    """
+}
+
+var top = 1
+    private set
+"#;
+
+#[test]
+fn an_accessor_after_a_semicolon_stays_valid_kotlin() {
+    let Some((java, _)) = official() else {
+        return;
+    };
+    let name = "src/main/kotlin/Counter.kt";
+    for args in [&["fmt", "."][..], &["lint", "--fix", "."][..]] {
+        let (_dir, root) = project(&[(name, ACCESSORS_AFTER_SEMICOLONS)]);
+        for run in 1..=2 {
+            drop(rasp(&root, &java, args));
+            assert_eq!(
+                std::fs::read_to_string(root.join(name)).unwrap(),
+                ACCESSORS_FORMATTED,
+                "run {run} of rasp {args:?}"
+            );
+        }
+    }
+}
