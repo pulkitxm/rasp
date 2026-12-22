@@ -2,18 +2,16 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, anyhow};
-use rayon::prelude::*;
 use sqruff_lib::core::config::{FluffConfig, Value};
 use sqruff_lib::core::linter::core::Linter;
 use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_with_options};
 use sqruff_lib::ignore::IgnoreFile;
-use sqruff_lib_core::dialects::init::DialectKind;
-use sqruff_lib_core::parser::segments::Tables;
 
 use super::lint_cache::Linted;
 use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
 
+mod brackets;
 mod rules;
 
 pub(crate) fn is_sql(name: &str) -> bool {
@@ -89,35 +87,6 @@ fn fix_text(
     Ok(Ok(format!("{bom}{}", file.fix_string())))
 }
 
-const DIALECTS: [DialectKind; 15] = [
-    DialectKind::Postgres,
-    DialectKind::Mysql,
-    DialectKind::Sqlite,
-    DialectKind::Tsql,
-    DialectKind::Bigquery,
-    DialectKind::Snowflake,
-    DialectKind::Oracle,
-    DialectKind::Mariadb,
-    DialectKind::Duckdb,
-    DialectKind::Clickhouse,
-    DialectKind::Redshift,
-    DialectKind::Sparksql,
-    DialectKind::Hive,
-    DialectKind::Trino,
-    DialectKind::Databricks,
-];
-
-fn reads(config: &FluffConfig, dialect: DialectKind, text: &str) -> bool {
-    let mut config = config.clone();
-    config.set_core_override("rule_allowlist", Value::Array(Vec::new()));
-    config.override_dialect(dialect).is_ok()
-        && Linter::new(config, None, None, true).is_ok_and(|linter| {
-            linter
-                .parse_string(&Tables::default(), text, None)
-                .is_ok_and(|parsed| parsed.violations.is_empty() && parsed.tree.is_some())
-        })
-}
-
 fn unparsed(config: &FluffConfig, text: &str, error: &Unparsed) -> anyhow::Error {
     let place = format!("{}:{}", error.line, error.column);
     let reason = &error.reason;
@@ -129,12 +98,7 @@ fn unparsed(config: &FluffConfig, text: &str, error: &Unparsed) -> anyhow::Error
         )
         .into();
     }
-    let unclosed = !tagged
-        && reason.contains("closing bracket")
-        && !DIALECTS
-            .into_par_iter()
-            .any(|dialect| reads(config, dialect, text));
-    if unclosed {
+    if !tagged && brackets::never_closed(text) {
         return anyhow!("{place}: sqruff cannot parse it: {reason}");
     }
     crate::fmt::LeftAlone::new(if chosen {
