@@ -720,7 +720,10 @@ pub(crate) fn name_skip(rel: &str) -> Option<&'static str> {
         return Some("lock file");
     }
     let lower = name.to_ascii_lowercase();
-    let ext = lower.rsplit_once('.').map(|(_, ext)| ext);
+    let ext = lower
+        .rsplit_once('.')
+        .filter(|(stem, _)| !stem.is_empty())
+        .map(|(_, ext)| ext);
     if lower.contains(".min.") {
         Some("minified")
     } else if ext.is_some_and(|ext| ext == "map" || ext == "snap") {
@@ -921,7 +924,11 @@ fn cached_check(
         Err(error) => return unreadable(path, &error),
     };
     let file = plan.for_file(rel);
-    let found = if state.len > file.options.max_bytes {
+    let large = state.len > file.options.max_bytes;
+    if large && file.level("max-file-size") == Severity::Off {
+        return Checked::Skipped("over the size limit");
+    }
+    let found = if large {
         file.oversized(rel, state.len)
     } else {
         let read = results.get_or_compute_known(path, rel, &state, |bytes| {
@@ -940,7 +947,7 @@ fn cached_check(
             None => {
                 return match std::fs::metadata(path) {
                     Err(error) => unreadable(path, &error),
-                    Ok(_) => Checked::Unread,
+                    Ok(_) => Checked::Skipped("changed while rasp was running"),
                 };
             }
         }
@@ -969,9 +976,6 @@ fn unreadable(path: &Path, error: &std::io::Error) -> Checked {
 impl FilePlan<'_> {
     fn oversized(&self, rel: &str, len: u64) -> Vec<Diagnostic> {
         let severity = self.level("max-file-size");
-        if severity == Severity::Off {
-            return Vec::new();
-        }
         vec![Diagnostic {
             rule: "max-file-size".to_owned(),
             severity,

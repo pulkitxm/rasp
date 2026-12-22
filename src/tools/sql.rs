@@ -121,29 +121,30 @@ fn reads(config: &FluffConfig, dialect: DialectKind, text: &str) -> bool {
 fn unparsed(config: &FluffConfig, text: &str, error: &Unparsed) -> anyhow::Error {
     let place = format!("{}:{}", error.line, error.column);
     let reason = &error.reason;
-    if !config.get("dialect", "core").is_none() {
-        let dialect = config.dialect_kind();
-        return anyhow!(
-            "{place}: sqruff cannot parse it as {}: {reason}",
-            dialect.as_ref()
-        );
-    }
-    if ["{{", "{%", "{#"].iter().any(|tag| text.contains(tag)) {
+    let chosen = !config.get("dialect", "core").is_none();
+    let tagged = ["{{", "{%", "{#"].iter().any(|tag| text.contains(tag));
+    if tagged && !chosen {
         return crate::fmt::LeftAlone::new(
             "holds template tags; set `templater = jinja` and a `dialect` under [sqruff] in .sqruff",
         )
         .into();
     }
-    let unclosed = reason.contains("closing bracket")
+    let unclosed = !tagged
+        && reason.contains("closing bracket")
         && !DIALECTS
             .into_par_iter()
             .any(|dialect| reads(config, dialect, text));
     if unclosed {
         return anyhow!("{place}: sqruff cannot parse it: {reason}");
     }
-    crate::fmt::LeftAlone::new(format!(
-        "is not ANSI SQL ({place}: {reason}); set its `dialect` under [sqruff] in .sqruff"
-    ))
+    crate::fmt::LeftAlone::new(if chosen {
+        format!(
+            "sqruff cannot parse it as {} ({place}: {reason}); if the file is right, list it in .sqruffignore",
+            config.dialect_kind().as_ref()
+        )
+    } else {
+        format!("is not ANSI SQL ({place}: {reason}); set its `dialect` under [sqruff] in .sqruff")
+    })
     .into()
 }
 

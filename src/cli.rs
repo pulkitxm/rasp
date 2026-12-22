@@ -23,6 +23,7 @@ use crate::progress::Spinner;
 use crate::python::{self, Unreadable};
 use crate::ruff_capture;
 use crate::rules::{self, CATALOG};
+use crate::skipped::Skipped;
 use crate::spell;
 use crate::style::{Style, plural, thousands};
 use crate::tools;
@@ -624,10 +625,11 @@ fn staged_on_disk(
     }
     let entries = hooks::git::index(&top)?;
     if hooks::git::is_elsewhere(&top, &entries) {
-        crate::skipped::report(
-            &top,
-            &"files that git lists are not here, so GIT_DIR belongs to another folder and staged files may be unchecked",
-        );
+        writeln!(
+            std::io::stderr().lock(),
+            "warning: {}: files that git lists are not here, so GIT_DIR belongs to another folder and staged files may be unchecked",
+            crate::skipped::shown(&top)
+        )?;
         return Ok(());
     }
     let mut missed = None;
@@ -1537,6 +1539,12 @@ fn merged_lint(
         }
     };
     found.failed.extend(unreadable);
+    let unread = crate::skipped::failures("lint");
+    let code = if unread.is_empty() { code } else { 2 };
+    for failure in &unread {
+        writeln!(std::io::stderr().lock(), "rasp: {}", failure.message)?;
+    }
+    found.failed.extend(unread);
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
         files_checked: scan.checked,
@@ -1621,6 +1629,12 @@ fn lint_to_file(
         }
     };
     found.failed.extend(unreadable);
+    let unread = crate::skipped::failures("lint");
+    let code = if unread.is_empty() { code } else { 2 };
+    for failure in &unread {
+        writeln!(std::io::stderr().lock(), "rasp: {}", failure.message)?;
+    }
+    found.failed.extend(unread);
     let outcome = engine::Outcome {
         diagnostics: found.diagnostics,
         files_checked: scan.checked,
@@ -2116,7 +2130,7 @@ fn python_targets(
     python_only(invocation, rest, python::Mode::Format, overrides)
 }
 
-fn python_script(path: &Path) -> bool {
+pub(crate) fn python_script(path: &Path) -> bool {
     if path.extension().is_some() {
         return false;
     }
@@ -2238,6 +2252,7 @@ fn without_too_deep(
 struct Ruff {
     captured: Option<ruff_capture::Captured>,
     others: Option<output::Others>,
+    unexplained: bool,
 }
 
 enum Native {
@@ -2352,6 +2367,12 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
             if summarized {
                 ruff = Some(Ruff {
                     others: python_tally(files, captured.as_ref()),
+                    unexplained: captured.as_ref().is_some_and(|captured| {
+                        captured.code >= 2
+                            && captured.tally.is_some_and(|tally| {
+                                tally.changed + tally.unchanged >= files.formattable
+                            })
+                    }),
                     captured,
                 });
             }
@@ -2373,17 +2394,21 @@ fn warn_notes(report: &fmt::Report, level: LogLevel) -> Result<()> {
         for note in &report.notes {
             writeln!(err, "warning: {note}")?;
         }
-        let mut by_reason: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        let mut by_reason: BTreeMap<&str, Vec<&Skipped>> = BTreeMap::new();
         for file in report.skipped.iter().filter(|file| !file.said) {
-            by_reason.entry(&file.reason).or_default().push(&file.path);
+            let kind = file
+                .reason
+                .split_once(" (")
+                .map_or(file.reason.as_str(), |(kind, _)| kind);
+            by_reason.entry(kind).or_default().push(file);
         }
-        for (reason, files) in by_reason {
+        for files in by_reason.into_values() {
             let named = if files.len() > MANY_SKIPPED {
                 1
             } else {
                 files.len()
             };
-            for path in files.iter().take(named) {
+            for Skipped { path, reason, .. } in files.iter().take(named) {
                 writeln!(err, "warning: {}", fmt::left_unformatted(path, reason))?;
             }
             if files.len() > named {
@@ -2437,6 +2462,13 @@ fn format_web(
         Native::Stdin(code) => return Ok(code),
         Native::Report(report) => report,
     };
+    let explained =
+        ruff.is_some_and(|ruff| ruff.unexplained) && report.failed.iter().any(fmt::Failed::unread);
+    let others = others.map(|others| output::Others {
+        failed: others.failed - usize::from(explained),
+        files: others.files - usize::from(explained),
+        ..others
+    });
     let dry = flags.dry();
     warn_notes(&report, level)?;
     let mut out = std::io::stdout().lock();
@@ -2536,6 +2568,9 @@ fn fmt_json(
             })
             .collect()
     });
+    if report.failed.iter().any(fmt::Failed::unread) {
+        items.retain(|item| item["code"] != "io" || !item["filename"].is_null());
+    }
     for changed in &report.changed {
         items.push(unformatted(
             root,

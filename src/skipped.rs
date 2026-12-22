@@ -53,6 +53,15 @@ pub(crate) fn reported(root: &Path) -> Vec<Skipped> {
         .collect()
 }
 
+pub(crate) fn start_afresh() {
+    for ledger in [&REPORTED, &UNREAD] {
+        ledger
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+    }
+}
+
 pub(crate) fn unread(path: &Path, error: &std::io::Error) {
     if error.kind() == std::io::ErrorKind::PermissionDenied {
         _ = enter(&UNREAD, path, &"permission denied");
@@ -91,7 +100,14 @@ pub(crate) fn by_reason(skipped: &[Skipped]) -> String {
     }
     counts
         .into_iter()
-        .map(|(reason, count)| format!("{count} {reason}"))
+        .map(|(reason, count)| {
+            let plural = if count > 1 && reason.ends_with(" file") {
+                "s"
+            } else {
+                ""
+            };
+            format!("{count} {reason}{plural}")
+        })
         .collect::<Vec<_>>()
         .join(", ")
 }

@@ -393,6 +393,7 @@ mod checker {
         let plan = Plan::new(request.config, &request.rule_filter)?;
         let results = engine::result_cache(request, "spell");
         let done = AtomicUsize::new(0);
+        let unread = AtomicUsize::new(0);
         let fixed_files = AtomicUsize::new(0);
         let fixes_applied = AtomicUsize::new(0);
         let too_big = std::sync::Mutex::new(Vec::new());
@@ -414,15 +415,16 @@ mod checker {
                     leave_out(&rel, "turned off in the config");
                     return Vec::new();
                 };
-                let Resolved {
-                    policy, explicit, ..
-                } = &resolved;
-                if let Ok(meta) = std::fs::metadata(path)
-                    && meta.len() > super::MAX_BYTES
-                {
+                let (policy, explicit) = (&resolved.policy, resolved.explicit);
+                let size = std::fs::metadata(path).map(|meta| meta.len());
+                if size.as_ref().is_err_and(is_gone) {
+                    leave_out(&rel, "removed while rasp was running");
+                    return Vec::new();
+                }
+                if let Some(size) = size.ok().filter(|size| *size > super::MAX_BYTES) {
                     push(&too_big, format!(
                             "{rel} is {} MiB, over the {} MiB that rasp spell reads, so it was not checked",
-                            meta.len() >> 20,
+                            size >> 20,
                             super::MAX_BYTES >> 20
                         ));
                     leave_out(&rel, "over the size limit");
@@ -430,6 +432,9 @@ mod checker {
                 }
                 let (left, cached): (Option<String>, Vec<Diagnostic>) = results
                     .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {
+                        if bytes.is_none() {
+                            _ = unread.fetch_add(1, Ordering::Relaxed);
+                        }
                         let (left, source) = bytes
                             .map_or((None, None), |bytes| readable(bytes, &rel, &resolved));
                         Some(Computed::keep((
@@ -444,7 +449,7 @@ mod checker {
                 if !request.fix || !cached.iter().any(|d| d.fixable) {
                     return cached;
                 }
-                let Some(Source { text, lossless, .. }) = read(path, *explicit, policy) else {
+                let Some(Source { text, lossless, .. }) = read(path, explicit, policy) else {
                     return cached;
                 };
                 let edits: Vec<_> = find(&text, &resolved)
@@ -454,14 +459,13 @@ mod checker {
                 let count = edits.len();
                 let Some(updated) = engine::apply_fixes(&text, edits)
                     .filter(|_| lossless)
-                    .filter(|updated| {
-                        let saved = engine::overwrite(path, &text, updated)
-                            .map_err(|error| engine::Unsaved::new(path, error));
-                        saved
-                            .map_err(|error| {
-                                push(&unsaved, engine::ToolFailure::new("spell", &error.into()));
-                            })
-                            .is_ok()
+                    .filter(|updated| match engine::overwrite(path, &text, updated) {
+                        Ok(()) => true,
+                        Err(error) => {
+                            let error = engine::Unsaved::new(path, error).into();
+                            push(&unsaved, engine::ToolFailure::new("spell", &error));
+                            false
+                        }
                     })
                 else {
                     return cached;
@@ -486,8 +490,8 @@ mod checker {
         let mut notes = unlocked(too_big);
         notes.sort();
         let mut skipped = unlocked(left_out);
+        let files_checked = files.len() - skipped.len() - unread.into_inner();
         let mut failed = crate::skipped::failures("spell");
-        let files_checked = files.len().saturating_sub(skipped.len() + failed.len());
         failed.extend(unlocked(unsaved));
         skipped.extend(crate::skipped::reported(request.root));
         skipped.sort();
@@ -501,6 +505,10 @@ mod checker {
             fixes_applied: fixes_applied.into_inner(),
             duration: started.elapsed(),
         })
+    }
+
+    fn is_gone(error: &std::io::Error) -> bool {
+        error.kind() == std::io::ErrorKind::NotFound
     }
 
     fn push<T>(list: &std::sync::Mutex<Vec<T>>, item: T) {
@@ -520,7 +528,8 @@ mod checker {
         resolved: &Resolved<'_>,
     ) -> (Option<&'static str>, Option<Source>) {
         if !resolved.policy.check_files {
-            return (Some("turned off in the config"), None);
+            let reason = engine::name_skip(rel).unwrap_or("left out by typos' file policy");
+            return (Some(reason), None);
         }
         if engine::is_encrypted(rel) {
             return (Some("encrypted"), None);

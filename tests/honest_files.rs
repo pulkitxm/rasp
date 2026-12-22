@@ -100,7 +100,7 @@ fn sql_that_cannot_be_parsed_fails_fmt_and_names_the_file() {
             assert!(
                 ran.stdout.lines().any(|line| {
                     line.starts_with(&format!("failed {name}"))
-                        && line.contains("sqruff cannot parse it as postgres: Couldn't find")
+                        && line.contains("sqruff cannot parse it: Couldn't find")
                 }),
                 "{args:?} {name}: {}",
                 ran.both()
@@ -212,7 +212,11 @@ fn a_language_without_its_runtime_is_named_and_counted() {
         .env_remove("RASP_DART")
         .output()
         .unwrap());
-    for (file, needed) in [("a.rb", "RuboCop"), ("c.dart", "the Dart SDK")] {
+    for (file, needed) in [
+        ("a.rb", "RuboCop"),
+        ("b.kt", "Java"),
+        ("c.dart", "the Dart SDK"),
+    ] {
         assert!(
             ran.stderr.contains(&format!(
                 "warning: {file} needs {needed}, which is not installed"
@@ -221,7 +225,106 @@ fn a_language_without_its_runtime_is_named_and_counted() {
             ran.both()
         );
     }
-    assert!(ran.stdout.contains("skipped"), "{}", ran.both());
+    assert!(ran.stdout.contains("3 files skipped"), "{}", ran.both());
+}
+
+#[test]
+fn valid_sql_that_sqruff_cannot_parse_is_skipped_and_named() {
+    let project = Project::new(&[
+        (
+            "jt.sql",
+            b"SELECT jt.* FROM j, JSON_TABLE(js, '$.a[*]' COLUMNS (id FOR ORDINALITY)) AS jt;\n",
+        ),
+        (".sqruff", b"[sqruff]\ndialect = postgres\n"),
+    ]);
+    let ran = project.rasp(&["fmt", "--check"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.both());
+    assert!(
+        ran.stderr
+            .contains("warning: jt.sql sqruff cannot parse it as postgres (1:"),
+        "{}",
+        ran.stderr
+    );
+    assert!(ran.stdout.contains("1 file skipped"), "{}", ran.stdout);
+}
+
+#[test]
+fn many_files_skipped_for_the_same_kind_of_reason_share_one_warning() {
+    let project = Project::new(&[]);
+    for n in 0..12 {
+        let pad = " ".repeat(n);
+        project.write(
+            &format!("m{n}.sql"),
+            format!("SELECT 1;\n{pad}CREATE FUNCTION f() RETURNS trigger AS $$ BEGIN RETURN NEW; END; $$ LANGUAGE plpgsql;\n").as_bytes(),
+        );
+    }
+    let ran = project.rasp(&["fmt", "--check"]);
+    assert_eq!(
+        ran.stderr.matches("is not ANSI SQL").count(),
+        1,
+        "{}",
+        ran.stderr
+    );
+    assert!(ran.stderr.contains("11 more files"), "{}", ran.stderr);
+    assert!(ran.stdout.contains("12 files skipped"), "{}", ran.stdout);
+}
+
+#[test]
+fn a_file_over_the_budget_is_counted_as_skipped_when_the_rule_is_off() {
+    let mut text = b"<<<<<<< a\n".to_vec();
+    text.resize(2 * 1024 * 1024, b' ');
+    let project = Project::new(&[
+        ("big.js", &text),
+        ("ok.txt", b"fine\n"),
+        ("rasp.toml", b"[rules]\nmax-file-size = \"off\"\n"),
+    ]);
+    let json = project.rasp(&["check", "--format", "json"]).json();
+    assert_eq!(json["skipped"][0]["path"], "big.js", "{json}");
+    assert_eq!(
+        json["skipped"][0]["reason"], "over the size limit",
+        "{json}"
+    );
+}
+
+#[test]
+fn files_that_the_project_leaves_out_of_formatting_are_counted() {
+    let project = Project::new(&[
+        ("biome.json", b"{}\n"),
+        ("a.md", b"# a\n"),
+        ("b.js", b"let b;\n"),
+        ("package-lock.json", b"{}\n"),
+    ]);
+    let ran = project.rasp(&["fmt", "--check"]);
+    assert!(ran.stdout.contains("2 files skipped"), "{}", ran.both());
+    let project = Project::new(&[("a.js", b"let  a\n"), (".prettierignore", b"a.js\n")]);
+    let ran = project.rasp(&["fmt", "--check", "a.js"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.both());
+    assert!(
+        ran.stderr
+            .contains("warning: a.js is listed in an ignore file, so it was left unformatted"),
+        "{}",
+        ran.both()
+    );
+}
+
+#[cfg(feature = "python")]
+#[test]
+fn a_named_python_file_of_any_kind_is_not_called_skipped() {
+    let notebook = br#"{"cells": [], "metadata": {}, "nbformat": 4, "nbformat_minor": 5}"#;
+    let project = Project::new(&[
+        ("nb.ipynb", notebook),
+        ("tool", b"#!/usr/bin/env python3\nx = 1\n"),
+        ("w.pyw", b"x = 1\n"),
+    ]);
+    for name in ["nb.ipynb", "tool", "w.pyw"] {
+        let ran = project.rasp(&["fmt", "--check", name]);
+        assert!(!ran.both().contains("skipped"), "{name}: {}", ran.both());
+        assert!(
+            !ran.both().contains("no formatter"),
+            "{name}: {}",
+            ran.both()
+        );
+    }
 }
 
 const MIXED: &[(&str, &[u8])] = &[
@@ -287,7 +390,11 @@ mod closed {
 
     fn close(path: &Path) -> bool {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o000)).unwrap();
-        std::fs::File::open(path).is_err() && std::fs::read_dir(path).is_err()
+        let closed = std::fs::File::open(path).is_err() && std::fs::read_dir(path).is_err();
+        if !closed {
+            eprintln!("skipped: this user can read {}", path.display());
+        }
+        closed
     }
 
     fn open(path: &Path) {
@@ -322,6 +429,10 @@ mod closed {
             &["fmt", "--check", "--output-format", "json"],
             &["fmt"],
             &["lint"],
+            &["lint", "--output-format", "json"],
+            &["lint", "--output-format", "sarif"],
+            &["lint", "--output-format", "junit"],
+            &["lint", "--output-format", "gitlab"],
         ] {
             let ran = project.rasp(args);
             let text = ran.both();
@@ -333,11 +444,38 @@ mod closed {
             }
         }
         let json = project.rasp(&["check", "--format", "json"]).json();
+        let spell = project.rasp(&["spell", "--format", "json"]).json();
+        let lint = project.rasp(&["lint", "--output-format", "json"]).json();
+        let fmt = project.rasp(&["fmt", "--check"]);
+        let reports: Vec<Ran> = [&["loc"][..], &["deadcode", "--no-exit-code"], &["doctor"]]
+            .iter()
+            .map(|args| project.rasp(args))
+            .collect();
+        let deadcode = project.rasp(&["deadcode"]);
         let gitlab = project.rasp(&["check", "--format", "gitlab"]).json();
         open(&file);
         open(&folder);
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-        assert_eq!(json["summary"]["complete"], false, "{json}");
+        for ran in &reports {
+            assert_eq!(ran.code, Some(0), "{}", ran.both());
+            assert!(
+                ran.stderr.contains("warning: cannot read shut: "),
+                "{}",
+                ran.both()
+            );
+        }
+        assert_eq!(deadcode.code, Some(2), "{}", deadcode.both());
+        assert!(
+            fmt.stdout.contains("2 files could not be formatted"),
+            "{}",
+            fmt.both()
+        );
+        for report in [&json, &spell] {
+            assert_eq!(report["filesChecked"], 1, "{report}");
+        }
+        for report in [&json, &spell, &lint] {
+            assert_eq!(report["summary"]["complete"], false, "{report}");
+        }
         assert_eq!(json["failed"][0]["problem"], "unread", "{json}");
         assert_eq!(
             json["failed"][0]["message"],

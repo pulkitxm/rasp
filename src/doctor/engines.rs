@@ -271,6 +271,7 @@ fn native(
         },
         &|_| {},
     )?;
+    crate::agents::warn_unchecked(&outcome);
     Ok(outcome
         .diagnostics
         .into_iter()

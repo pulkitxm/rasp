@@ -511,7 +511,12 @@ fn junit(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
         .filter(|ds| ds.iter().any(|d| d.severity == Severity::Error))
         .count();
     let errors = outcome.failed.len();
-    let skipped = outcome.skipped.len();
+    let skipped_files: Vec<&Skipped> = outcome
+        .skipped
+        .iter()
+        .filter(|file| !by_file.contains_key(file.path.as_str()))
+        .collect();
+    let skipped = skipped_files.len();
     let checked = by_file.len() + errors;
     let tests = checked.max(1) + skipped;
     writeln!(out, r#"<?xml version="1.0" encoding="UTF-8"?>"#)?;
@@ -534,7 +539,7 @@ fn junit(out: &mut dyn Write, outcome: &Outcome) -> Result<()> {
         )?;
         writeln!(out, "    </testcase>")?;
     }
-    for file in &outcome.skipped {
+    for file in skipped_files {
         let path = xml_escape(&file.path);
         writeln!(
             out,

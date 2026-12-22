@@ -582,6 +582,14 @@ impl std::fmt::Display for LeftAlone {
 
 impl std::error::Error for LeftAlone {}
 
+const UNREAD: &str = "cannot read it";
+
+impl Failed {
+    pub(crate) fn unread(&self) -> bool {
+        self.message.starts_with(UNREAD)
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Report {
     pub(crate) changed: Vec<Changed>,
@@ -633,10 +641,7 @@ impl Report {
                 .into_iter()
                 .map(|(path, reason)| Failed {
                     path: engine::relative(root, &path),
-                    message: format!(
-                        "cannot read it: {reason}; {}",
-                        crate::skipped::advice(&path)
-                    ),
+                    message: format!("{UNREAD}: {reason}; {}", crate::skipped::advice(&path)),
                     missing: None,
                 }),
         );
@@ -798,16 +803,27 @@ pub(crate) fn run(
     progress: &(dyn Fn(usize) + Sync),
 ) -> Result<Report> {
     let started = Instant::now();
+    let named: HashSet<&PathBuf> = request.paths.iter().collect();
+    let mut skipped = Vec::new();
     let selected: Vec<PathBuf> = engine::select_files(request)?
         .into_iter()
-        .filter(|path| !resolver.ignored(path))
         .filter(|path| {
-            !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
+            let ignored = resolver.ignored(path);
+            if ignored && named.contains(path) {
+                skipped.push(Skipped::new(
+                    &engine::relative(request.root, path),
+                    "is listed in an ignore file",
+                ));
+            }
+            !ignored
+        })
+        .filter(|path| {
+            crate::python::is_python(path)
+                || !std::fs::metadata(path)
+                    .is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
         })
         .collect();
     let scoped = crate::tools::in_scope(request.root, selected)?;
-    let named: HashSet<&PathBuf> = request.paths.iter().collect();
-    let mut skipped = Vec::new();
     let mut files = Vec::with_capacity(scoped.len());
     for path in scoped {
         let rel = engine::relative(request.root, &path);
@@ -817,7 +833,7 @@ pub(crate) fn run(
                     files.push((path, rel, kind));
                 }
             }
-            _ => skipped.extend(unformattable(named.contains(&path), &rel)),
+            _ => skipped.extend(unformattable(named.contains(&path), &path, &rel)),
         }
     }
     let total = files.len();
@@ -886,17 +902,35 @@ pub(crate) fn left_unformatted(path: &str, reason: &str) -> String {
     format!("{path} {reason}, so it was left unformatted")
 }
 
-fn unformattable(asked: bool, rel: &str) -> Option<Skipped> {
+fn unformattable(asked: bool, path: &Path, rel: &str) -> Option<Skipped> {
     if let Some(reason) = engine::name_skip(rel) {
-        let known = asked || Kind::detect(rel).is_some_and(Kind::native);
+        let known = asked || reason == "lock file" || Kind::detect(rel).is_some_and(Kind::native);
         return known.then(|| Skipped {
             said: !asked,
             ..Skipped::new(rel, format!("is left out by its name ({reason})"))
         });
     }
+    if crate::python::is_python(path)
+        || crate::python::is_named(path, crate::python::Mode::Format)
+        || crate::cli::python_script(path)
+    {
+        return None;
+    }
     crate::tools::missing_formatter(rel)
         .or_else(|| asked.then(|| "has no formatter in rasp".to_owned()))
         .map(|reason| Skipped::new(rel, reason))
+}
+
+fn turned_off(rel: &str, settings: &discover::Resolved) -> FileOutcome {
+    let by = settings
+        .source
+        .as_deref()
+        .and_then(Path::file_name)
+        .map_or_else(|| "its config".into(), std::ffi::OsStr::to_string_lossy);
+    FileOutcome::Skipped(Skipped {
+        said: true,
+        ..Skipped::new(rel, format!("is left out by {by}"))
+    })
 }
 
 fn unsupported(rel: &str, parser: Parser) -> FileOutcome {
@@ -942,7 +976,7 @@ fn uncached(
         (rel.to_owned(), source)
     });
     if settings.skip {
-        return Some((FileOutcome::Ignored, trace));
+        return Some((turned_off(rel, &settings), trace));
     }
     let kind = match kind.with_parser(settings.options.parser) {
         Ok(kind) => kind,
@@ -994,7 +1028,7 @@ fn cached(
         (rel.to_owned(), format!("{source} ({:?})", settings.origin))
     });
     if settings.skip {
-        return Some((FileOutcome::Ignored, trace));
+        return Some((turned_off(rel, &settings), trace));
     }
     let kind = match kind.with_parser(settings.options.parser) {
         Ok(kind) => kind,

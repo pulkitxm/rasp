@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use super::mcp::{
     CANCELLED, FILES, ToolError, ToolResult, bool_arg, diagnostic_schema, limited, path_args,
-    paths_schema, project, read_only, shorten,
+    paths_schema, project, read_only, shorten, skipped_schema,
 };
 use crate::{child, engine};
 
@@ -72,6 +72,7 @@ pub(super) fn tools() -> Vec<Value> {
                             "required": ["path", "message"]
                         }
                     },
+                    "skipped": skipped_schema(),
                     "diff": { "type": "string", "description": "Only with `dry_run`" }
                 },
                 "required": ["dry_run", "files", "omitted", "failed"]

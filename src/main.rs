@@ -89,7 +89,7 @@ fn main() -> ExitCode {
     match cli::run() {
         Ok(code) => {
             footer::finish();
-            with_unread(code)
+            with_unread(code, is_gate(std::env::args_os().skip(1)))
         }
         Err(error) if closed_stdout(&error) => ExitCode::SUCCESS,
         Err(error) => {
@@ -100,7 +100,30 @@ fn main() -> ExitCode {
     }
 }
 
-fn with_unread(code: ExitCode) -> ExitCode {
+const REPORTS: [&str; 10] = [
+    "loc",
+    "files",
+    "doctor",
+    "hook",
+    "mcp",
+    "init",
+    "new",
+    "plan",
+    "workspaces",
+    "env",
+];
+const GATES: [&str; 6] = ["check", "fmt", "lint", "spell", "deadcode", "i18n"];
+
+fn is_gate(args: impl Iterator<Item = std::ffi::OsString>) -> bool {
+    let args: Vec<String> = args.map(|arg| arg.to_string_lossy().into_owned()).collect();
+    let command = args
+        .iter()
+        .find(|arg| REPORTS.contains(&arg.as_str()) || GATES.contains(&arg.as_str()));
+    command.is_none_or(|command| GATES.contains(&command.as_str()))
+        && !args.iter().any(|arg| arg == "--no-exit-code")
+}
+
+fn with_unread(code: ExitCode, gate: bool) -> ExitCode {
     let unread = skipped::take_unread();
     if unread.is_empty() {
         return code;
@@ -109,11 +132,12 @@ fn with_unread(code: ExitCode) -> ExitCode {
     for (path, reason) in &unread {
         drop(writeln!(
             err,
-            "rasp: {}",
+            "{}: {}",
+            if gate { "rasp" } else { "warning" },
             skipped::unread_message(path, reason)
         ));
     }
-    if code == ExitCode::SUCCESS || code == ExitCode::from(1) {
+    if gate && (code == ExitCode::SUCCESS || code == ExitCode::from(1)) {
         ExitCode::from(2)
     } else {
         code
