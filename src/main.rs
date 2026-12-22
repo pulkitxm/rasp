@@ -80,7 +80,12 @@ fn main() -> ExitCode {
     if args.nth(1).is_some_and(|command| command == "grep") {
         return cli::grep(args.collect());
     }
-    match cli::run() {
+    let result = if std::env::var_os(tools::shell::SERVE).is_some() {
+        tools::shell::serve(std::env::args().skip(1))
+    } else {
+        cli::run()
+    };
+    match result {
         Ok(code) => {
             footer::finish();
             code

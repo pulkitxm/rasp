@@ -46,14 +46,12 @@ fn a_helper_past_the_memory_limit_stops_its_tool_and_keeps_the_other_files_findi
     }
     let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let actionlint = script(tools.path().join("actionlint"), FAKE_ACTIONLINT);
-    let shellcheck = script(tools.path().join("shellcheck"), "#!/bin/sh\nexit 0\n");
     let helper = tools.path().join("helper.pid");
     let started = Instant::now();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--output-format", "json", "."])
         .current_dir(root)
         .env("RASP_ACTIONLINT", &actionlint)
-        .env("RASP_SHELLCHECK", &shellcheck)
         .env("RASP_NO_CACHE", "1")
         .env("HELPER_PID", &helper)
         .env_remove("GITHUB_ACTIONS")

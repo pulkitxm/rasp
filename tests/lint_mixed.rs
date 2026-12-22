@@ -186,7 +186,6 @@ fn engine_results_do_not_depend_on_lint_jobs() {
     };
     let engines = [
         ("RASP_HADOLINT", broken("hadolint")),
-        ("RASP_SHELLCHECK", broken("shellcheck")),
         ("RASP_ACTIONLINT", broken("actionlint")),
     ];
     let lint = |jobs: &str| {
@@ -214,7 +213,7 @@ fn engine_results_do_not_depend_on_lint_jobs() {
         stdout.contains("no-debugger"),
         "oxlint ran: {stdout}{stderr}"
     );
-    for name in ["hadolint", "shellcheck", "actionlint"] {
+    for name in ["hadolint", "actionlint"] {
         assert!(
             stderr.contains(&format!("warning: {name} could not run")),
             "{name}: {stderr}"
@@ -274,22 +273,19 @@ fn a_tool_killed_by_a_signal_says_so() {
         .current_dir(&root)
         .status()
         .unwrap();
-    std::fs::write(root.join("run.sh"), "#!/bin/sh\necho hi\n").unwrap();
-    let killed = root.join("killed-shellcheck");
+    std::fs::write(root.join("Dockerfile"), "FROM a:1\n").unwrap();
+    let killed = root.join("killed-hadolint");
     std::fs::write(&killed, "#!/bin/sh\nkill -9 $$\n").unwrap();
     std::fs::set_permissions(&killed, std::fs::Permissions::from_mode(0o755)).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "."])
         .current_dir(&root)
         .env_remove("GITHUB_ACTIONS")
-        .env("RASP_SHELLCHECK", &killed)
+        .env("RASP_HADOLINT", &killed)
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("shellcheck failed: killed by signal 9"),
-        "{stderr}"
-    );
+    assert!(stderr.contains("killed by signal 9"), "{stderr}");
     assert_eq!(output.status.code(), Some(0), "{stderr}");
 }
 

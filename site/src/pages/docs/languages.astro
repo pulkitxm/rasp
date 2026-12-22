@@ -77,9 +77,9 @@ const overview: string[][] = [
   ],
   [
     "Shell",
-    "shfmt 3.15.0",
-    "ShellCheck 0.12.0",
-    "managed",
+    "same bytes as shfmt 3.15.0",
+    "same findings as ShellCheck 0.12.0",
+    "compiled in",
     "`.editorconfig`, `[fmt.shell]`, `.shellcheckrc`",
     "`shellcheck/SC2086`",
   ],
@@ -198,7 +198,7 @@ const sections: Section[] = [
         defs: [
           [
             "Compiled in",
-            "The engine is part of the rasp binary: ruff, oxc, oxlint, Biome's formatter crates, markup_fmt, sqruff, typos and a port of gofmt. Nothing is installed and nothing runs as a separate process.",
+            "The engine is part of the rasp binary: ruff, oxc, oxlint, Biome's formatter crates, markup_fmt, sqruff, typos, a port of gofmt and a formatter and linter for shell. Nothing is installed and nothing runs as a separate process.",
           ],
           [
             "Managed",
@@ -222,10 +222,10 @@ const sections: Section[] = [
             ],
             [
               "`RASP_OFFLINE`",
-              "Never download. A tool that is not cached fails with `shellcheck 0.12.0 is not installed and RASP_OFFLINE is set`, or the same message for another tool.",
+              "Never download. A tool that is not cached fails with `hadolint 2.16.1 is not installed and RASP_OFFLINE is set`, or the same message for another tool.",
             ],
             [
-              "`RASP_SHFMT`, `RASP_SHELLCHECK`, `RASP_HADOLINT`, `RASP_ACTIONLINT`, `RASP_SWIFTLINT`, `RASP_KTLINT`, `RASP_TERRAFORM`, `RASP_TFLINT`, `RASP_CLANG_FORMAT`, `RASP_CLANG_TIDY`, `RASP_GOOGLE_JAVA_FORMAT`, `RASP_GOOGLE_JAVA_FORMAT_JAR`, `RASP_CHECKSTYLE`, `RASP_PMD`, `RASP_BUF`, `RASP_MAGO`, `RASP_LYCHEE`",
+              "`RASP_HADOLINT`, `RASP_ACTIONLINT`, `RASP_SWIFTLINT`, `RASP_KTLINT`, `RASP_TERRAFORM`, `RASP_TFLINT`, `RASP_CLANG_FORMAT`, `RASP_CLANG_TIDY`, `RASP_GOOGLE_JAVA_FORMAT`, `RASP_GOOGLE_JAVA_FORMAT_JAR`, `RASP_CHECKSTYLE`, `RASP_PMD`, `RASP_BUF`, `RASP_MAGO`, `RASP_LYCHEE`",
               "Use this binary instead of the managed one. Needed on a platform the tool publishes no build for.",
             ],
             [
@@ -241,10 +241,10 @@ const sections: Section[] = [
         code: "$ rasp init\ngo: uses gofmt built into rasp, go vet and go mod tidy from your Go toolchain\nsql: uses sqruff, compiled into rasp\nterraform: terraform 1.17.3 at ~/.cache/rasp/tools/terraform-1.17.3/terraform\nterraform: tflint 0.66.0 at ~/.cache/rasp/tools/tflint-0.66.0/tflint\nc-family: clang-format 23.1.8 at ~/.cache/rasp/tools/clang-format-23.1.8/clang-format\nc-family: clang-tidy 23.1.7 at ~/.cache/rasp/tools/clang-tidy-23.1.7/clang_tidy/data/bin/clang-tidy\nprotobuf: buf 1.76.0 at ~/.cache/rasp/tools/buf-1.76.0/buf\nphp: mago 1.66.3 at ~/.cache/rasp/tools/mago-1.66.3/mago\nSet up 6 ecosystems in 3.4s",
       },
       { h3: "Downloads and offline use" },
-      "A managed tool is downloaded once and then read from the cache, so a machine without a network keeps working with every tool it has already used, every engine compiled into rasp and every toolchain tool. A download that cannot connect within 10 seconds, stops sending data for 30 seconds, cannot find the host or gets a 429 or 5xx answer is retried twice, 1 and 3 seconds apart, with a line such as `rasp: retrying download of shfmt 3.15.0 (attempt 2 of 3): ...` on stderr. With `RASP_OFFLINE=1` rasp does not try at all and the error is `shfmt 3.15.0 is not installed and RASP_OFFLINE is set`.",
-      "When a tool cannot be had, only its files fail. `rasp fmt` reports them as `failed a.sh  shfmt 3.15.0 could not be installed: shfmt 3.15.0 is not installed and RASP_OFFLINE is set`, formats the rest and ends with `1 file could not be formatted because shfmt could not be installed`. `rasp lint` prints the other tools' findings and `✗ incomplete: shellcheck could not be installed` instead of `✓ no problems`, with the error on stderr; its JSON report sets `summary.complete` to `false` and lists each tool under `failed`, SARIF marks the run unsuccessful, and JUnit counts each tool as an error. `rasp fmt` and `rasp lint` exit `2`. `rasp run` marks the task `lint incomplete, exit 2` and fails the pipeline with exit `1`. A tools directory rasp cannot write fails before any download and says to set `RASP_TOOLS_DIR` to a writable directory. To work offline, run `rasp init` once with a network, or restore `RASP_TOOLS_DIR` from a CI cache. `rasp schema validate` downloads schemas, not tools, and has its own `--offline` flag.",
+      "A managed tool is downloaded once and then read from the cache, so a machine without a network keeps working with every tool it has already used, every engine compiled into rasp and every toolchain tool. A download that cannot connect within 10 seconds, stops sending data for 30 seconds, cannot find the host or gets a 429 or 5xx answer is retried twice, 1 and 3 seconds apart, with a line such as `rasp: retrying download of terraform 1.17.3 (attempt 2 of 3): ...` on stderr. With `RASP_OFFLINE=1` rasp does not try at all and the error is `terraform 1.17.3 is not installed and RASP_OFFLINE is set`.",
+      "When a tool cannot be had, only its files fail. `rasp fmt` reports them as `failed a.tf  terraform 1.17.3 could not be installed: terraform 1.17.3 is not installed and RASP_OFFLINE is set`, formats the rest and ends with `1 file could not be formatted because terraform could not be installed`. `rasp lint` prints the other tools' findings and `✗ incomplete: hadolint could not be installed` instead of `✓ no problems`, with the error on stderr; its JSON report sets `summary.complete` to `false` and lists each tool under `failed`, SARIF marks the run unsuccessful, and JUnit counts each tool as an error. `rasp fmt` and `rasp lint` exit `2`. `rasp run` marks the task `lint incomplete, exit 2` and fails the pipeline with exit `1`. A tools directory rasp cannot write fails before any download and says to set `RASP_TOOLS_DIR` to a writable directory. To work offline, run `rasp init` once with a network, or restore `RASP_TOOLS_DIR` from a CI cache. `rasp schema validate` downloads schemas, not tools, and has its own `--offline` flag.",
       { h3: "Rule levels" },
-      "Findings from managed and toolchain linters, and from sqruff, take their level from `[rules]` in `rasp.toml`, per rule or per tool, and `[[overrides]]` sets them per glob:",
+      "Findings from managed and toolchain linters, from sqruff and from the shell linter take their level from `[rules]` in `rasp.toml`, per rule or per tool, and `[[overrides]]` sets them per glob:",
       {
         code: '[rules]\n"shellcheck/SC2034" = "off"\n"hadolint/DL3008" = "warn"\nactionlint = "warn"\n\n[[overrides]]\nfiles = ["legacy/**"]\nrules = { clippy = "off" }',
       },
@@ -281,7 +281,7 @@ const sections: Section[] = [
   {
     title: "Shell",
     blocks: [
-      "`.sh`, `.bash`, `.ksh`, `.mksh` and `.bats` files are formatted with shfmt 3.15.0 and linted with ShellCheck 0.12.0. With no options, shfmt reads `.editorconfig` as it does on its own. Options in `[fmt.shell]` map to shfmt flags and replace EditorConfig, as passing flags to shfmt does:",
+      "`.sh`, `.bash`, `.ksh`, `.mksh` and `.bats` files are formatted and linted in process. Nothing is downloaded. The formatter is a Rust port of shfmt 3.15.0, and the linter is rasp's own, written to report the same codes at the same places as ShellCheck 0.12.0. With no options, the shfmt keys of `.editorconfig` apply. Options in `[fmt.shell]` map to shfmt flags and replace EditorConfig, as passing flags to shfmt does:",
       {
         code: '[fmt.shell]\nindent = 4\nbinary_next_line = true\nswitch_case_indent = true\nspace_redirects = true\nfunc_next_line = true\nkeep_padding = true\nsimplify = true\nminify = false\nlanguage_dialect = "bash"',
       },
@@ -304,9 +304,9 @@ const sections: Section[] = [
           ],
         },
       },
-      "ShellCheck reads `.shellcheckrc` and `# shellcheck disable=` comments. Its `error` and `warning` findings are rasp errors and `info` and `style` findings are warnings. `rasp lint --fix` applies ShellCheck's own fixes:",
+      "The linter reads `.shellcheckrc` and `# shellcheck disable=` comments, and follows `source` into the other scripts of the project. Findings keep ShellCheck's codes, and the wording is rasp's. `error` and `warning` findings are rasp errors and `info` and `style` findings are warnings. `rasp lint --fix` applies the fixes:",
       {
-        code: "scripts/deploy.sh\n       2:9  error  -n doesn't work with unquoted arguments. Quote or use [[ ]].  shellcheck/SC2070\n         │  if [ -n $1 ]; then\n         │          ^^\n       2:9  warn   Double quote to prevent globbing and word splitting. (fixable)  shellcheck/SC2086\n         │  if [ -n $1 ]; then\n         │          ^^",
+        code: "scripts/deploy.sh\n       2:9  error  Without quotes, an empty value disappears and `-n` is true. Quote the value or use `[[ ]]`.  shellcheck/SC2070\n         │  if [ -n $1 ]; then\n         │          ^^\n       2:9  warn   Quote this expansion, or its value is split into words and expanded as a pattern. (fixable)  shellcheck/SC2086\n         │  if [ -n $1 ]; then\n         │          ^^",
       },
     ],
   },
@@ -314,7 +314,7 @@ const sections: Section[] = [
     title: "Dockerfiles and GitHub Actions",
     blocks: [
       "hadolint 2.16.1 lints `Dockerfile`, `Containerfile`, `Dockerfile.*` and `*.dockerfile`. It reads `.hadolint.yaml` and `# hadolint ignore=` comments. Findings are named `hadolint/DL3008`, and `error` and `warning` are rasp errors.",
-      "actionlint 1.7.12 lints every `.yml` and `.yaml` file in `.github/workflows`, and checks each `run:` script with the managed ShellCheck. It reads `.github/actionlint.yaml`. Findings are always errors, named after actionlint's check kind:",
+      "actionlint 1.7.12 lints every `.yml` and `.yaml` file in `.github/workflows`, and checks each `run:` script with rasp's shell linter. It reads `.github/actionlint.yaml`. Findings are always errors, named after actionlint's check kind:",
       {
         code: 'Dockerfile:1:1: error [hadolint/DL3006] Always tag the version of an image explicitly\n.github/workflows/ci.yml:6:23: error [actionlint/expression] "github.event.head_commit.message" is potentially untrusted. avoid using it directly in inline scripts. instead, pass it through an environment variable. see https://docs.github.com/en/actions/reference/security/secure-use#good-practices-for-mitigating-script-injection-attacks for more details',
       },

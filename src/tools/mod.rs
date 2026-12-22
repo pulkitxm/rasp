@@ -812,10 +812,6 @@ struct Ecosystem {
 
 const ECOSYSTEMS: &[Ecosystem] = &[
     Ecosystem {
-        name: "shell",
-        tools: &[&shell::SHFMT, &shell::SHELLCHECK],
-    },
-    Ecosystem {
         name: "dockerfile",
         tools: &[&docker::HADOLINT],
     },
@@ -853,7 +849,7 @@ const ECOSYSTEMS: &[Ecosystem] = &[
     },
     Ecosystem {
         name: "github-actions",
-        tools: &[&actions::ACTIONLINT, &shell::SHELLCHECK],
+        tools: &[&actions::ACTIONLINT],
     },
 ];
 
@@ -880,6 +876,7 @@ fn ecosystem(path: &Path) -> Option<&'static str> {
 }
 
 const TOOLCHAINS: &[(&str, &str)] = &[
+    ("shell", "a shell formatter and linter built into rasp"),
     (
         "go",
         "gofmt built into rasp, go vet and go mod tidy from your Go toolchain",

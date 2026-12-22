@@ -1,11 +1,12 @@
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
 
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
-use super::{FileFailure, Found, run_bounded, run_tool, shell};
+use super::{FileFailure, Found, run_bounded, shell};
 use crate::diagnostic::Severity;
 
 pub(crate) static ACTIONLINT: Tool = Tool {
@@ -70,7 +71,7 @@ struct Finding {
 }
 
 pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
-    let shellcheck = shell::SHELLCHECK.binary()?;
+    let shellcheck = std::env::current_exe()?;
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let rels: Vec<String> = files
         .iter()
@@ -103,13 +104,11 @@ fn lint_one(root: &Path, rel: &str, shellcheck: &Path) -> Result<Vec<Found>> {
         format!("-shellcheck={}", shellcheck.display()),
         rel.to_owned(),
     ];
-    let output = run_tool(
-        &ACTIONLINT,
-        &args,
-        None,
-        Some(root),
-        crate::child::Limits::per_file(1),
-    )?;
+    let binary = ACTIONLINT.binary()?;
+    let mut command = Command::new(&binary);
+    _ = command.args(args).current_dir(root).env(shell::SERVE, "1");
+    let output = crate::child::output(&mut command, None, crate::child::Limits::per_file(1))
+        .with_context(|| format!("cannot run {}", binary.display()))?;
     if output.status.code().is_none_or(|code| code > 1) {
         bail!("actionlint failed: {}", super::reason(&output));
     }

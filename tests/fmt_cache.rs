@@ -50,7 +50,6 @@ fn fmt(root: &Path, cache: Option<&Path>, args: &[&str]) -> String {
         .current_dir(root)
         .env("NO_COLOR", "1")
         .env_remove("GITHUB_ACTIONS")
-        .env_remove("RASP_SHFMT")
         .env_remove("RASP_CLANG_FORMAT");
     _ = match cache {
         Some(dir) => command
@@ -106,9 +105,7 @@ fn cached_external_fmt_matches_an_uncached_run() {
     assert_eq!(fmt(root, Some(cache.path()), &check), uncached, "cold");
     assert_eq!(fmt(root, Some(cache.path()), &check), uncached, "warm");
     let listed = stats(root, cache.path());
-    for tool in ["fmt-shfmt", "fmt-clangformat"] {
-        assert!(listed.contains(tool), "{tool} cached: {listed}");
-    }
+    assert!(listed.contains("fmt-clangformat"), "cached: {listed}");
 
     write(
         root,

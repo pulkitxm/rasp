@@ -427,7 +427,7 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
 
   <h2 id="limits">limits</h2>
   <p>
-    rasp runs official tools such as clang-format, shfmt, ktlint and clang-tidy
+    rasp runs official tools such as clang-format, ktlint and clang-tidy
     as child processes. A pathological input can make one of them run for hours
     or grow without bound, so each one is watched and stopped when it passes a
     limit. The file is then reported as{" "}
@@ -453,7 +453,7 @@ exclude = ["fixtures/**", "*.generated.ts", "src/gen", "**/legacy/**"]`}</code><
     </dt>
     <dd>
       MiB of resident memory one tool process and the processes it starts, such
-      as the shellcheck runs of actionlint, may use together. Default{" "}
+      as the script checks of actionlint, may use together. Default{" "}
       <code>4096</code>; <code>0</code> turns the limit off.
     </dd>
     <dt>
