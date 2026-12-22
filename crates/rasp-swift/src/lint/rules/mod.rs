@@ -18,6 +18,7 @@ mod duplicate_enum_cases;
 mod empty_collection_literal;
 mod empty_count;
 mod empty_string;
+mod expiring_todo;
 mod fatal_error_message;
 mod file_header;
 mod first_where;
@@ -47,6 +48,7 @@ mod multiline_function_chains;
 mod multiline_literal_brackets;
 mod multiline_parameters;
 mod multiline_parameters_brackets;
+mod no_empty_block;
 mod no_fallthrough_only;
 mod non_optional_string_data_conversion;
 mod number_separator;
@@ -58,6 +60,7 @@ mod reduce_boolean;
 mod redundant_nil_coalescing;
 mod redundant_objc_attribute;
 mod shorthand_optional_binding;
+mod sorted_enum_cases;
 mod sorted_first_last;
 mod sorted_imports;
 mod static_operator;
@@ -66,6 +69,7 @@ mod strict_fileprivate;
 mod superfluous_disable_command;
 mod superfluous_else;
 mod switch_case_on_newline;
+mod trailing_closure;
 mod trailing_whitespace;
 mod unneeded_override;
 mod unowned_variable_capture;
@@ -158,6 +162,7 @@ pub static RULES: &[Rule] = &[
     empty_collection_literal::RULE,
     empty_count::RULE,
     empty_string::RULE,
+    expiring_todo::RULE,
     fatal_error_message::RULE,
     file_header::RULE,
     first_where::RULE,
@@ -186,6 +191,7 @@ pub static RULES: &[Rule] = &[
     multiline_literal_brackets::RULE,
     multiline_parameters::RULE,
     multiline_parameters_brackets::RULE,
+    no_empty_block::RULE,
     no_fallthrough_only::RULE,
     non_optional_string_data_conversion::RULE,
     number_separator::RULE,
@@ -197,6 +203,7 @@ pub static RULES: &[Rule] = &[
     redundant_nil_coalescing::RULE,
     redundant_objc_attribute::RULE,
     shorthand_optional_binding::RULE,
+    sorted_enum_cases::RULE,
     sorted_first_last::RULE,
     sorted_imports::RULE,
     static_operator::RULE,
@@ -205,6 +212,7 @@ pub static RULES: &[Rule] = &[
     superfluous_disable_command::RULE,
     superfluous_else::RULE,
     switch_case_on_newline::RULE,
+    trailing_closure::RULE,
     trailing_whitespace::RULE,
     unneeded_override::RULE,
     unowned_variable_capture::RULE,
