@@ -392,6 +392,25 @@ fn function_calls_in_the_oracle_dialect_are_read() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn sql_needs_no_more_than_the_small_main_stack_of_windows() {
+    let (_dir, root) = project(Some("[sqruff]\ndialect = databricks\n"));
+    std::fs::write(root.join("queries/q.sql"), "SELECT a FROM t;\n").unwrap();
+    for args in ["fmt", "lint", "lint --fix"] {
+        let output = Command::new("sh")
+            .args([
+                "-c",
+                &format!("ulimit -s 1024 && exec \"$0\" {args} --no-cache queries/q.sql"),
+                env!("CARGO_BIN_EXE_rasp"),
+            ])
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args} {output:?}");
+    }
+}
+
 const KEPT: &[(&str, &str)] = &[
     (
         "sparksql",
