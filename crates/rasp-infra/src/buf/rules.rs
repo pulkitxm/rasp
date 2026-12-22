@@ -6,6 +6,8 @@ Licensed under the Apache License, Version 2.0, see LICENSE-APACHE and NOTICE.
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::path::ROOT;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Version {
     V1Beta1,
@@ -13,6 +15,7 @@ pub(super) enum Version {
     V2,
 }
 
+const NOTHING: &str = "no lint rules are left, because \"except\" contains every rule of \"use\"";
 const COMMENTS: &[&str] = &["COMMENTS"];
 const UNARY: &[&str] = &["UNARY_RPC"];
 const OTHER: &[&str] = &["OTHER"];
@@ -114,6 +117,93 @@ const RULES: &[Rule] = &[
     stable("SYNTAX_SPECIFIED", None, Some(BASIC)),
 ];
 
+const BREAKING: &[(&str, [bool; 3])] = &[
+    ("CSR", [false, false, true]),
+    ("ENUM_NO_DELETE", [true, true, true]),
+    ("ENUM_SAME_JSON_FORMAT", [true, true, true]),
+    ("ENUM_SAME_TYPE", [true, true, true]),
+    ("ENUM_VALUE_NO_DELETE", [true, true, true]),
+    (
+        "ENUM_VALUE_NO_DELETE_UNLESS_NAME_RESERVED",
+        [true, true, true],
+    ),
+    (
+        "ENUM_VALUE_NO_DELETE_UNLESS_NUMBER_RESERVED",
+        [true, true, true],
+    ),
+    ("ENUM_VALUE_SAME_JSON_NAME", [false, false, true]),
+    ("ENUM_VALUE_SAME_NAME", [true, true, true]),
+    ("EXTENSION_MESSAGE_NO_DELETE", [true, true, true]),
+    ("EXTENSION_NO_DELETE", [false, false, true]),
+    ("FIELD_NO_DELETE", [true, true, true]),
+    ("FIELD_NO_DELETE_UNLESS_NAME_RESERVED", [true, true, true]),
+    ("FIELD_NO_DELETE_UNLESS_NUMBER_RESERVED", [true, true, true]),
+    ("FIELD_SAME_CARDINALITY", [true, true, true]),
+    ("FIELD_SAME_CPP_STRING_TYPE", [true, true, true]),
+    ("FIELD_SAME_CTYPE", [true, true, false]),
+    ("FIELD_SAME_DEFAULT", [false, false, true]),
+    ("FIELD_SAME_JAVA_UTF8_VALIDATION", [true, true, true]),
+    ("FIELD_SAME_JSON_NAME", [true, true, true]),
+    ("FIELD_SAME_JSTYPE", [true, true, true]),
+    ("FIELD_SAME_LABEL", [true, true, false]),
+    ("FIELD_SAME_NAME", [true, true, true]),
+    ("FIELD_SAME_ONEOF", [true, true, true]),
+    ("FIELD_SAME_TYPE", [true, true, true]),
+    ("FIELD_SAME_UTF8_VALIDATION", [true, true, true]),
+    ("FIELD_WIRE_COMPATIBLE_CARDINALITY", [true, true, true]),
+    ("FIELD_WIRE_COMPATIBLE_TYPE", [false, true, true]),
+    ("FIELD_WIRE_JSON_COMPATIBLE_CARDINALITY", [true, true, true]),
+    ("FIELD_WIRE_JSON_COMPATIBLE_TYPE", [false, true, true]),
+    ("FILE", [true, true, true]),
+    ("FILE_NO_DELETE", [true, true, true]),
+    ("FILE_SAME_CC_ENABLE_ARENAS", [true, true, true]),
+    ("FILE_SAME_CC_GENERIC_SERVICES", [true, true, true]),
+    ("FILE_SAME_CSHARP_NAMESPACE", [true, true, true]),
+    ("FILE_SAME_GO_PACKAGE", [true, true, true]),
+    ("FILE_SAME_JAVA_GENERIC_SERVICES", [true, true, true]),
+    ("FILE_SAME_JAVA_MULTIPLE_FILES", [true, true, true]),
+    ("FILE_SAME_JAVA_OUTER_CLASSNAME", [true, true, true]),
+    ("FILE_SAME_JAVA_PACKAGE", [true, true, true]),
+    ("FILE_SAME_JAVA_STRING_CHECK_UTF8", [true, true, false]),
+    ("FILE_SAME_OBJC_CLASS_PREFIX", [true, true, true]),
+    ("FILE_SAME_OPTIMIZE_FOR", [true, true, true]),
+    ("FILE_SAME_PACKAGE", [true, true, true]),
+    ("FILE_SAME_PHP_CLASS_PREFIX", [true, true, true]),
+    ("FILE_SAME_PHP_GENERIC_SERVICES", [true, true, false]),
+    ("FILE_SAME_PHP_METADATA_NAMESPACE", [true, true, true]),
+    ("FILE_SAME_PHP_NAMESPACE", [true, true, true]),
+    ("FILE_SAME_PY_GENERIC_SERVICES", [true, true, true]),
+    ("FILE_SAME_RUBY_PACKAGE", [true, true, true]),
+    ("FILE_SAME_SWIFT_PREFIX", [true, true, true]),
+    ("FILE_SAME_SYNTAX", [true, true, true]),
+    ("MESSAGE_NO_DELETE", [true, true, true]),
+    (
+        "MESSAGE_NO_REMOVE_STANDARD_DESCRIPTOR_ACCESSOR",
+        [true, true, true],
+    ),
+    ("MESSAGE_SAME_JSON_FORMAT", [true, true, true]),
+    ("MESSAGE_SAME_MESSAGE_SET_WIRE_FORMAT", [true, true, true]),
+    ("MESSAGE_SAME_REQUIRED_FIELDS", [true, true, true]),
+    ("ONEOF_NO_DELETE", [true, true, true]),
+    ("PACKAGE", [true, true, true]),
+    ("PACKAGE_ENUM_NO_DELETE", [true, true, true]),
+    ("PACKAGE_EXTENSION_NO_DELETE", [false, false, true]),
+    ("PACKAGE_MESSAGE_NO_DELETE", [true, true, true]),
+    ("PACKAGE_NO_DELETE", [true, true, true]),
+    ("PACKAGE_SERVICE_NO_DELETE", [true, true, true]),
+    ("RESERVED_ENUM_NO_DELETE", [true, true, true]),
+    ("RESERVED_MESSAGE_NO_DELETE", [true, true, true]),
+    ("RPC_NO_DELETE", [true, true, true]),
+    ("RPC_SAME_CLIENT_STREAMING", [true, true, true]),
+    ("RPC_SAME_IDEMPOTENCY_LEVEL", [true, true, true]),
+    ("RPC_SAME_REQUEST_TYPE", [true, true, true]),
+    ("RPC_SAME_RESPONSE_TYPE", [true, true, true]),
+    ("RPC_SAME_SERVER_STREAMING", [true, true, true]),
+    ("SERVICE_NO_DELETE", [true, true, true]),
+    ("WIRE", [true, true, true]),
+    ("WIRE_JSON", [true, true, true]),
+];
+
 impl Rule {
     fn categories(&self, version: Version) -> Categories {
         match version {
@@ -155,8 +245,8 @@ fn expand_all<'n>(
     lenient: bool,
 ) -> Result<BTreeSet<&'static str>, String> {
     let names: BTreeSet<&str> = names
-        .map(|name| name.trim())
-        .filter(|name| !name.is_empty())
+        .map(String::as_str)
+        .filter(|name| !name.trim().is_empty())
         .collect();
     let mut ids = BTreeSet::new();
     for name in names {
@@ -185,6 +275,15 @@ pub(super) fn select(
         rules.remove(id);
     }
     expand_all(version, ignore_only.iter().map(|(name, _)| name), lenient)?;
+    if rules.is_empty() && !lenient {
+        return Err(NOTHING.to_owned());
+    }
+    if ignore_only
+        .iter()
+        .any(|(_, paths)| paths.iter().any(|path| path == ROOT))
+    {
+        return Err(format!("cannot specify \"{ROOT}\" as an ignore path"));
+    }
     let mut ignored: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for (name, paths) in ignore_only {
         for id in expand(version, name).unwrap_or_default() {
@@ -192,4 +291,21 @@ pub(super) fn select(
         }
     }
     Ok(Selection { rules, ignored })
+}
+
+pub(super) fn known_rules(version: Version, names: &[String]) -> Result<(), String> {
+    for name in names.iter().filter(|name| !name.is_empty()) {
+        let is_breaking = BREAKING.iter().any(|(id, [beta, v1, v2])| {
+            id == name
+                && match version {
+                    Version::V1Beta1 => *beta,
+                    Version::V1 => *v1,
+                    Version::V2 => *v2,
+                }
+        });
+        if !is_breaking {
+            expand(version, name)?;
+        }
+    }
+    Ok(())
 }

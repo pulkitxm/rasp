@@ -182,9 +182,12 @@ impl Totals {
 fn same_failure(found: &str, want: &str, case: &Path) -> bool {
     let found = found.trim();
     let case = case.display().to_string();
+    let want = want.rsplit("Failure: ").next().unwrap_or(want);
     let want = want.replace(case.trim_start_matches('/'), ".");
     let yaml = |text: &str| text.split_once(": yaml: ").map(|(file, _)| file.to_owned());
-    found == want || (yaml(found).is_some() && yaml(found) == yaml(&want))
+    let is_nothing_left =
+        found.starts_with("no lint rules are left") && want.ends_with("resultRules was empty");
+    found == want || is_nothing_left || (yaml(found).is_some() && yaml(found) == yaml(&want))
 }
 
 fn cases(root: &Path, output: &mut Vec<PathBuf>) -> Result<(), Box<dyn Error>> {

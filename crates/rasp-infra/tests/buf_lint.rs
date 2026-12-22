@@ -137,6 +137,31 @@ fn reports_a_missing_import_without_dependencies() {
 }
 
 #[test]
+fn says_which_rule_names_are_wrong() {
+    let config = |rest: &str| {
+        let text = format!("version: v2\n{rest}");
+        let files = memory(&[
+            ("buf.yaml", &text),
+            ("a/v1/a.proto", "syntax = \"proto3\";\n"),
+        ]);
+        lint(&files, ".").err()
+    };
+    let unknown = |name: &str| Some(format!("\"{name}\" is not a known rule or category ID"));
+    assert_eq!(config("breaking:\n  use: [X]\n"), unknown("X"));
+    assert_eq!(
+        config("breaking:\n  use: [WIRE, FIELD_SAME_LABEL]\n"),
+        unknown("FIELD_SAME_LABEL")
+    );
+    assert_eq!(config("lint:\n  use: [FILE]\n"), unknown("FILE"));
+    assert_eq!(
+        config("lint:\n  except: [STANDARD]\n"),
+        Some(
+            "no lint rules are left, because \"except\" contains every rule of \"use\"".to_owned()
+        )
+    );
+}
+
+#[test]
 fn says_that_plugins_and_policies_are_not_run() {
     let files = memory(&[
         (
