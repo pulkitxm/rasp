@@ -1767,8 +1767,14 @@ impl Convert<'_> {
             Some(Ast::RegOpt(options)) => options.options.as_deref().unwrap_or_default(),
             _ => "",
         };
-        if let Ok(pattern) = str::from_utf8(&pattern)
-            && let Err(message) = regexp::check(pattern, options, self.version)
+        let is_binary =
+            self.src.binary().is_some() || (self.version >= 33 && options.contains('n'));
+        let checked = match str::from_utf8(&pattern) {
+            Ok(pattern) => regexp::check(pattern, options, self.version),
+            Err(_) if is_binary => Ok(()),
+            Err(_) => Err("invalid multibyte character"),
+        };
+        if let Err(message) = checked
             && self.error.is_none()
         {
             self.error = Some((self.pos(n.expression_l.begin) as usize, message.to_owned()));
