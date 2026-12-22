@@ -627,13 +627,32 @@ impl Reader {
             }
         })?;
         let start = self.at;
-        let mut read = self.peek() != Some('[') && self.noting(Self::compound);
-        if read {
+        let offset = self.offset(start);
+        let known = self.simple_coprocs.contains(&offset);
+        let end = self.offset(self.end_at());
+        let mut unclosed = false;
+        self.open_coprocs.push(end);
+        let mut body = |reader: &mut Self, read: fn(&mut Self) -> Res<bool>| {
+            reader.noting(|reader| {
+                let read = read(reader);
+                unclosed |= matches!(read, Err(fail) if fail.at == end);
+                read
+            })
+        };
+        let mut read = !known && self.peek() != Some('[') && body(self, Self::compound);
+        let direct = read;
+        if !known && !read {
+            read = body(self, Self::function) || body(self, Self::named_compound);
+        }
+        _ = self.open_coprocs.pop();
+        if direct {
             self.after_compound(start)?;
-        } else {
-            read = self.noting(Self::function) || self.noting(Self::named_compound);
         }
         if !read {
+            _ = self.simple_coprocs.insert(offset);
+            if unclosed && self.open_coprocs.last() == Some(&end) {
+                return Err(self.fail_at(self.end_at()));
+            }
             self.opener_as_word();
             _ = self.eat_while(|c| !ends_word(c));
             if self.space() {
