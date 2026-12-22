@@ -68,7 +68,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--fix",
-              text: "Replace every misspelling that has exactly one correction.",
+              text: "Replace every misspelling that has exactly one correction. It does not touch [the files a fix leaves alone](/docs/commands/check/#what-a-fix-leaves-alone).",
             },
             {
               flag: "--format <FORMAT>",

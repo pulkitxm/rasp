@@ -277,7 +277,20 @@ fn is_dotenv(name: &str) -> bool {
 }
 
 fn is_licence(name: &str, ext: &str) -> bool {
-    const NAMES: &[&str] = &["license", "licence", "copying", "unlicense", "unlicence"];
+    const NAMES: &[&str] = &[
+        "license",
+        "licenses",
+        "licence",
+        "licences",
+        "copying",
+        "copyright",
+        "notice",
+        "notices",
+        "patents",
+        "unlicense",
+        "unlicence",
+        "thirdpartynotices",
+    ];
     let stem = name.strip_suffix(ext).unwrap_or(name).trim_end_matches('.');
     let known = NAMES.iter().any(|known| {
         name.strip_prefix(known)

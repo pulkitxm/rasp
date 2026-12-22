@@ -88,6 +88,7 @@ READERS = {
     ".py": lambda data: python_tree(data),
 }
 READERS[".yaml"] = READERS[".yml"]
+READERS[".po"] = READERS[".pot"] = lambda data: catalogue(data)
 READERS[".pyi"] = READERS[".py"]
 LEXERS = {
     ".rb": ["ruby", str(HERE / "tokens.rb")],
@@ -138,6 +139,10 @@ def page(data):
     reader = Page()
     reader.feed(data.decode("utf-8").rstrip())
     return reader.found
+
+
+def catalogue(data):
+    return b"\n".join(line.rstrip() for line in data.split(b"\n")).rstrip()
 
 
 def prose_words(data):

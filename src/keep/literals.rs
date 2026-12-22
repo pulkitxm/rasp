@@ -456,7 +456,7 @@ fn language(rel: &str, text: &str) -> (Lang, String) {
             }
             "jenkinsfile" => Lang::Java,
             "pipfile" => Lang::Toml,
-            _ if matches!(ext.as_str(), "mk" | "mak" | "make") => Lang::Makefile,
+            _ if matches!(ext.as_str(), "mk" | "mak" | "make" | "am") => Lang::Makefile,
             _ => shebang(text).unwrap_or(detected),
         }
     } else {

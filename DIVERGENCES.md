@@ -803,6 +803,12 @@ typos 1.53.0 checks every text file, also `config/credentials.yml.enc` of a Rail
 
 `rasp spell` and `rasp check` do not read files that end in `.enc`, `.encrypted`, `.gpg`, `.pgp` or `.age`.
 
+## Fixes leave files alone that a program compares byte by byte
+
+Prettier 3.10.3, ruff 0.17.7, oxlint and typos 1.53.0 change every file they are given. When the file is listed in a `SHA256SUMS` file, has a signature beside it, holds SOPS or Ansible Vault values, or is a golden file of a test, one changed blank makes `sha256sum -c`, `gpg --verify`, the decryption or the test fail.
+
+No fixing command of rasp changes such a file. `rasp check` and `rasp spell` still report the problem and say why it was not fixed. `rasp fmt`, `rasp lint --fix` and `rasp deadcode --fix` name the files they left alone.
+
 ## GCC machine descriptions named `.md` are left alone
 
 GCC keeps the description of each processor in `.md` files, which Prettier 3.10.3 reads as Markdown. It turns this:

@@ -217,7 +217,7 @@ const guide: CommandGuide = {
           options: [
             {
               flag: "--fix",
-              text: "Remove unused exports and unused dependencies in place. For JS and TS this drops the `export` keyword and removes entries from `package.json`. For Rust it removes entries from `Cargo.toml`. Python findings are never fixed.",
+              text: "Remove unused exports and unused dependencies in place. For JS and TS this drops the `export` keyword and removes entries from `package.json`. For Rust it removes entries from `Cargo.toml`. Python findings are never fixed. It does not touch [the files a fix leaves alone](/docs/commands/check/#what-a-fix-leaves-alone).",
             },
             {
               flag: "--fix-type <TYPE>",
