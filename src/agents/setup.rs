@@ -460,7 +460,7 @@ fn write_object(root: &Path, file: &str, value: &Map<String, Value>) -> Result<(
                 .ok()
         })
         .and_then(|resolver| {
-            crate::fmt::format_file(&resolver, &path, file, &text, None)
+            crate::fmt::format_file(root, &resolver, &path, file, &text, None)
                 .ok()
                 .flatten()
         });
