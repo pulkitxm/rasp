@@ -120,9 +120,18 @@ fn write_at_rule_contents<'a>(at_rule: &AtRule<'a>, f: &mut CssFormatter<'_, 'a>
         }
         return;
     }
+    if let Some(AtRulePrelude::SassAtRoot(at_root)) = &at_rule.prelude
+        && matches!(at_root.kind, SassAtRootKind::Query(_))
+        && let Some(block) = &at_rule.block
+        && value_tree::write_plain_params(oxc_span::Span::new(name_span.end, region_end), f)
+    {
+        write!(f, space());
+        statement::write_block(block, f);
+        return;
+    }
     if matches!(at_rule.prelude, Some(AtRulePrelude::SassUse(_) | AtRulePrelude::SassForward(_)))
         && at_rule.block.is_none()
-        && value_tree::write_module_params(oxc_span::Span::new(name_span.end, region_end), f)
+        && value_tree::write_plain_params(oxc_span::Span::new(name_span.end, region_end), f)
     {
         write!(f, ";");
         return;

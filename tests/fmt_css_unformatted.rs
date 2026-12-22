@@ -492,3 +492,12 @@ fn a_position_written_on_two_lines_is_joined() {
 ",
     );
 }
+
+#[test]
+fn the_query_of_at_root_is_printed_like_a_value() {
+    check(
+        "a.scss",
+        "a { @at-root (without:  media) { b { c: d } } @at-root (  with :media rule  ) { b { c: d } } }
+",
+    );
+}

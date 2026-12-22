@@ -1660,7 +1660,7 @@ pub(super) fn write_at_rule_value<'a>(span: Span, f: &mut CssFormatter<'_, 'a>) 
     true
 }
 
-pub(super) fn write_module_params(span: Span, f: &mut CssFormatter<'_, '_>) -> bool {
+pub(super) fn write_plain_params(span: Span, f: &mut CssFormatter<'_, '_>) -> bool {
     if f.context().template_placeholder().is_some() {
         return false;
     }
