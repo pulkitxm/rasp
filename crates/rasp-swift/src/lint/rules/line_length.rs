@@ -1,23 +1,229 @@
+use std::borrow::Cow;
+use std::sync::LazyLock;
+
+use regex::Regex;
+
 use super::Rule;
 use crate::characters::character_count;
+use crate::lint::code_lines::lines_with_code;
 use crate::lint::file::File;
 use crate::lint::options::Options;
+use crate::lint::patterns::compiled;
 use crate::lint::report::Report;
+use crate::syntax::{
+    ExpressionSegmentSyntax, FunctionDeclSyntax, InitializerDeclSyntax, MacroDeclSyntax,
+    RegexLiteralExprSyntax, StringLiteralExprSyntax, SubscriptDeclSyntax, Syntax, TokenKind,
+};
 
 pub const RULE: Rule = Rule::warning("line_length", check);
 
+static URL: LazyLock<Regex> = LazyLock::new(|| {
+    let start = r"(?:[a-z][\w-]+:(?:/{1,3}|[a-z0-9%])|www\d{0,3}\.|[a-z0-9.\-]+\.[a-z]{2,4}/)";
+    let parentheses = r"\((?:[^\s()<>]+|\([^\s()<>]+\))*\)";
+    let last = r#"[^\s`!()\[\]{};:'".,<>?«»“”‘’]"#;
+    Regex::new(&format!(
+        r"(?i)\b{start}(?:[^\s()<>]+|{parentheses})+(?:{parentheses}|{last})"
+    ))
+    .expect("the pattern is valid")
+});
+static COLOR_LITERAL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"#colorLiteral\([^)]*\)").expect("the pattern is valid"));
+static IMAGE_LITERAL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"#imageLiteral\([^)]*\)").expect("the pattern is valid"));
+
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
     let levels = options.levels(120, Some(200));
+    let ignores_urls = options.bool("ignores_urls", false);
+    let excluded = excluded_patterns(options);
+    let mut ignored = None;
     for line in &file.lines {
-        let length = character_count(line.text);
-        if let Some((severity, limit)) = levels.severity_above(length) {
-            report.at_with(
-                line.start,
-                severity,
-                format!(
-                    "Line should be {limit} characters or less; currently it has {length} characters"
-                ),
-            );
+        if levels.severity_above(line.text.len()).is_none() || is_shebang(line.number, line.text) {
+            continue;
         }
+        let length = character_count(&stripped(line.text, ignores_urls));
+        let Some((severity, limit)) = levels.severity_above(length) else {
+            continue;
+        };
+        let ignored = ignored.get_or_insert_with(|| ignored_lines(file, options));
+        if ignored[line.number] || excluded.iter().any(|regex| regex.is_match(line.text)) {
+            continue;
+        }
+        report.at_with(
+            line.start,
+            severity,
+            format!(
+                "Line should be {limit} characters or less; currently it has {length} characters"
+            ),
+        );
+    }
+}
+
+fn is_shebang(number: usize, text: &str) -> bool {
+    number == 1 && text.starts_with("#!")
+}
+
+fn excluded_patterns(options: &Options) -> Vec<Regex> {
+    options
+        .strings("excluded_lines_patterns")
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|pattern| compiled(pattern))
+        .collect()
+}
+
+fn stripped(line: &str, ignores_urls: bool) -> Cow<'_, str> {
+    let mut line = Cow::Borrowed(line);
+    if ignores_urls {
+        line = replaced(line, &URL, "");
+    }
+    line = replaced(line, &COLOR_LITERAL, "#");
+    replaced(line, &IMAGE_LITERAL, "#")
+}
+
+fn replaced<'a>(line: Cow<'a, str>, regex: &Regex, replacement: &str) -> Cow<'a, str> {
+    if regex.is_match(&line) {
+        Cow::Owned(regex.replace_all(&line, replacement).into_owned())
+    } else {
+        line
+    }
+}
+
+fn ignored_lines(file: &File<'_>, options: &Options) -> Vec<bool> {
+    let enabled = |key: &str| options.bool(key, false);
+    let mut ignored = IgnoredLines::new(file);
+    if enabled("ignores_comments") {
+        ignored.add_comments();
+    }
+    if enabled("ignores_function_declarations") {
+        ignored.add_function_declarations();
+    }
+    if enabled("ignores_interpolated_strings") {
+        for segment in file.nodes::<ExpressionSegmentSyntax<'_>>() {
+            ignored.add_node(*segment);
+        }
+    }
+    if enabled("ignores_multiline_strings") {
+        for string in file.nodes::<StringLiteralExprSyntax<'_>>() {
+            if string.opening_quote().token_kind() == TokenKind::MultilineStringQuote {
+                ignored.add_node(*string);
+            }
+        }
+    }
+    if enabled("ignores_regex_literals") {
+        for literal in file.nodes::<RegexLiteralExprSyntax<'_>>() {
+            ignored.add_node(*literal);
+        }
+    }
+    ignored.lines
+}
+
+struct IgnoredLines<'f, 'a> {
+    file: &'f File<'a>,
+    lines: Vec<bool>,
+}
+
+impl<'f, 'a> IgnoredLines<'f, 'a> {
+    fn new(file: &'f File<'a>) -> Self {
+        Self {
+            file,
+            lines: vec![false; file.lines.len() + 2],
+        }
+    }
+
+    fn add(&mut self, start: usize, end: usize) {
+        let first = self.file.line_number(start);
+        let last = self.file.line_number(end);
+        self.lines[first..=last].fill(true);
+    }
+
+    fn add_node(&mut self, node: Syntax<'a>) {
+        self.add(
+            node.start_position(),
+            node.end_position_before_trailing_trivia(),
+        );
+    }
+
+    fn add_comments(&mut self) {
+        let file = self.file;
+        for comment in &file.comments {
+            self.add(comment.start, comment.end());
+        }
+        for (ignored, has_code) in self.lines.iter_mut().zip(lines_with_code(file, |_| true)) {
+            *ignored &= !has_code;
+        }
+    }
+
+    fn add_function_declarations(&mut self) {
+        let file = self.file;
+        for function in file.nodes::<FunctionDeclSyntax<'_>>() {
+            self.add_declaration(*function, function.body().map(|body| *body));
+        }
+        for initializer in file.nodes::<InitializerDeclSyntax<'_>>() {
+            self.add_declaration(*initializer, initializer.body().map(|body| *body));
+        }
+        for subscript in file.nodes::<SubscriptDeclSyntax<'_>>() {
+            self.add_declaration(*subscript, subscript.accessor_block().map(|block| *block));
+        }
+        for declaration in file.nodes::<MacroDeclSyntax<'_>>() {
+            self.add_declaration(*declaration, None);
+        }
+    }
+
+    fn add_declaration(&mut self, declaration: Syntax<'a>, body: Option<Syntax<'a>>) {
+        let last = body
+            .and_then(|body| body.first_token())
+            .and_then(|brace| brace.previous_token())
+            .map_or_else(
+                || declaration.end_position_before_trailing_trivia(),
+                |token| token.end_position_before_trailing_trivia(),
+            );
+        self.add(declaration.start_position(), last);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::lint::tests::{findings, linted};
+
+    #[test]
+    fn urls_and_literals_are_not_counted() {
+        for (source, length) in [
+            ("// see http://a.bc/d_(e)?f=1, g", 10),
+            ("// \"ab://\\(cccccccccccccccccccccccc)\"", 5),
+            ("let a = #colorLiteral(red: 1, blue: 2)", 9),
+            ("// #imageLiteral(#colorLiteral(a))", 4),
+        ] {
+            let found = linted("line_length", "warning: 1\nignores_urls: true", source);
+            let expected = format!("currently it has {length} characters");
+            assert!(found[0].reason.ends_with(&expected), "{found:?}");
+        }
+    }
+
+    #[test]
+    fn a_body_is_not_part_of_a_function_declaration() {
+        let options = "warning: 9\nignores_function_declarations: true";
+        let source = "@available(*)\nfunc aaaaaaaa()\n{ bbbbbbbbbbb() }\nprotocol C {\n  subscript(a: D) -> E { get }\n}";
+        assert_eq!(findings("line_length", options, source), ["3:1", "4:1"]);
+    }
+
+    #[test]
+    fn comments_next_to_code_are_counted() {
+        let options = "warning: 9\nignores_comments: true";
+        let source =
+            "/* aaaaaaaaa\nbbbbbbbbbbbb */ // c\nlet a = 1 // d\n/* eeeeeeeeee\n */ let f = 1";
+        assert_eq!(findings("line_length", options, source), ["3:1", "5:1"]);
+    }
+
+    #[test]
+    fn a_shebang_is_not_counted() {
+        let source = "#!/usr/bin/swift\nlet abcde = 1";
+        assert_eq!(findings("line_length", "warning: 9", source), ["2:1"]);
+    }
+
+    #[test]
+    fn invalid_patterns_are_skipped() {
+        let options = "warning: 5\nexcluded_lines_patterns: ['(', '^let']";
+        let source = "let a = 1\n// let b";
+        assert_eq!(findings("line_length", options, source), ["2:1"]);
     }
 }
