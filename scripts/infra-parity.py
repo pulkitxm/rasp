@@ -19,8 +19,12 @@ MIRROR = "https://proxy.golang.org"
 TERRAFORM = re.compile(r"(\.tf|\.tfvars|\.tf(?:test|mock|query)\.hcl)$")
 LINTED = re.compile(r"(\.tf|\.tf\.json)$")
 KEEP = {
-    "terraform": re.compile(r"(\.tf|\.tfvars|\.tf\.json|\.tfvars\.json|\.tf(?:test|mock|query)\.hcl|/\.tflint\.hcl|/\.tflint\.json)$"),
-    "protobuf": re.compile(r"(\.proto|/buf\.yaml|/buf\.work\.yaml|/buf\.mod|/buf\.lock)$"),
+    "terraform": re.compile(
+        r"(\.tf|\.tfvars|\.tf\.json|\.tfvars\.json|\.tf(?:test|mock|query)\.hcl|/\.tflint\.hcl|/\.tflint\.json)$"
+    ),
+    "protobuf": re.compile(
+        r"(\.proto|/buf\.yaml|/buf\.work\.yaml|/buf\.mod|/buf\.lock)$"
+    ),
 }
 BUF_CONFIGS = ("buf.yaml", "buf.work.yaml", "buf.mod")
 MAX_FILE = 16 * 1024 * 1024
@@ -33,6 +37,14 @@ skip_plugins = true
 [lint.protobuf]
 skip_plugins = true
 """
+
+
+def corpus():
+    return [
+        {"kind": kind, "module": module, "version": version}
+        for kind, modules in json.loads(CORPUS.read_text()).items()
+        for module, version in modules.items()
+    ]
 
 
 def run(args, cwd, seconds, **env):
@@ -62,7 +74,11 @@ def fetch(entry, work):
     source.mkdir(parents=True)
     archive = folder / "module.zip"
     url = f"{MIRROR}/{escaped(entry['module'])}/@v/{escaped(entry['version'])}.zip"
-    got = run(["curl", "-sSfL", "--retry", "3", "--max-time", "90", "-o", archive, url], folder, 300)
+    got = run(
+        ["curl", "-sSfL", "--retry", "3", "--max-time", "90", "-o", archive, url],
+        folder,
+        300,
+    )
     if got is None or got.returncode:
         raise RuntimeError(f"cannot download {url}")
     prefix = f"{entry['module']}@{entry['version']}/"
@@ -71,7 +87,11 @@ def fetch(entry, work):
         for item in files.infolist():
             path = item.filename.removeprefix(prefix)
             parts = pathlib.PurePosixPath(path).parts
-            if not wanted.search("/" + path) or item.file_size > MAX_FILE or ".." in parts:
+            if (
+                not wanted.search("/" + path)
+                or item.file_size > MAX_FILE
+                or ".." in parts
+            ):
                 continue
             target = source / path
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -98,11 +118,15 @@ def official_format(kind, folder, tools):
     shutil.copytree(folder / "source", want)
     start = time.monotonic()
     if kind == "terraform":
-        got = run([tools["terraform"], "fmt", "-no-color", "-recursive", "."], want, 120)
+        got = run(
+            [tools["terraform"], "fmt", "-no-color", "-recursive", "."], want, 120
+        )
         failed = got is None or got.returncode != 0
         files = files_of(want, TERRAFORM)
     else:
-        for config in files_of(want, re.compile(r"^buf\.(yaml|work\.yaml|mod|lock)$")).values():
+        for config in files_of(
+            want, re.compile(r"^buf\.(yaml|work\.yaml|mod|lock)$")
+        ).values():
             config.unlink()
         got = run([tools["buf"], "format", "-w", "."], want, 300)
         failed = got is None or got.returncode != 0
@@ -140,12 +164,17 @@ def lint_roots(kind, folder):
         return [source]
     for config in files_of(source, re.compile(r"^buf\.(yaml|mod)$")).values():
         text = config.read_text(errors="replace")
-        config.write_text(re.sub(r"(?m)^deps:[ \t]*\n([ \t]*(-.*|#.*)?\n|[ \t]+.*\n)*", "", text))
+        config.write_text(
+            re.sub(r"(?m)^deps:[ \t]*\n([ \t]*(-.*|#.*)?\n|[ \t]+.*\n)*", "", text)
+        )
     for lock in files_of(source, re.compile(r"^buf\.lock$")).values():
         lock.unlink()
     configs = files_of(source, re.compile(r"^buf\.(yaml|work\.yaml|mod)$"))
     roots = sorted({path.parent for path in configs.values()})
-    if any(not nearest(path, roots) for path in files_of(source, re.compile(r"\.proto$")).values()):
+    if any(
+        not nearest(path, roots)
+        for path in files_of(source, re.compile(r"\.proto$")).values()
+    ):
         (source / "buf.yaml").write_text("version: v2\n")
         roots = [source, *roots]
     return roots
@@ -165,7 +194,11 @@ def official_lint(kind, root, name, folder, tools, shared=True):
     if kind == "terraform":
         config = root / ".tflint.hcl"
         args = [tools["tflint"], "--recursive", "--format=json", "--force"]
-        got = run(args + ([f"--config={config}"] if shared and config.exists() else []), root, 300)
+        got = run(
+            args + ([f"--config={config}"] if shared and config.exists() else []),
+            root,
+            300,
+        )
         if got is None:
             reason = "timeout"
         else:
@@ -174,12 +207,22 @@ def official_lint(kind, root, name, folder, tools, shared=True):
             except ValueError:
                 report, reason = {}, got.stderr.decode(errors="replace")[:300]
             for issue in report.get("issues", []):
-                rows.append(tflint_row(issue["range"], issue["rule"]["name"], issue["message"]))
+                rows.append(
+                    tflint_row(issue["range"], issue["rule"]["name"], issue["message"])
+                )
             for error in report.get("errors", []):
                 if error.get("range"):
                     rows.append(tflint_row(error["range"], "error", error["message"]))
                 else:
-                    rows.append(["?" + module_of(error["message"]), 0, 0, "error", error["message"]])
+                    rows.append(
+                        [
+                            "?" + module_of(error["message"]),
+                            0,
+                            0,
+                            "error",
+                            error["message"],
+                        ]
+                    )
     else:
         got = run([tools["buf"], "lint", "--error-format=json"], root, 300)
         if got is None:
@@ -213,14 +256,22 @@ def places_in(rows):
     found = set()
     for row in rows:
         if row[0].startswith("?"):
-            for path, line, column in re.findall(r"; (\S[^;:\n]*):(\d+),(\d+)-", row[4]):
+            for path, line, column in re.findall(
+                r"; (\S[^;:\n]*):(\d+),(\d+)-", row[4]
+            ):
                 found.add((path, int(line), int(column), "error", ""))
     return found
 
 
 def tflint_row(place, rule, message):
     start = place["start"]
-    return [place["filename"], max(start["line"], 1), max(start["column"], 1), rule, message]
+    return [
+        place["filename"],
+        max(start["line"], 1),
+        max(start["column"], 1),
+        rule,
+        message,
+    ]
 
 
 def rasp_lint(kind, root, tools):
@@ -241,14 +292,30 @@ def rasp_lint(kind, root, tools):
     try:
         report = json.loads(got.stdout)
     except ValueError:
-        return {"rows": [], "failed": [f"exit {got.returncode}: {got.stderr.decode(errors='replace')[-300:]}"], "seconds": seconds}
+        return {
+            "rows": [],
+            "failed": [
+                f"exit {got.returncode}: {got.stderr.decode(errors='replace')[-300:]}"
+            ],
+            "seconds": seconds,
+        }
     family = "tflint/" if kind == "terraform" else "buf/"
     rows = [
-        [row["path"], row["line"], row["column"], row["rule"].removeprefix(family), row["message"]]
+        [
+            row["path"],
+            row["line"],
+            row["column"],
+            row["rule"].removeprefix(family),
+            row["message"],
+        ]
         for row in report["diagnostics"]
         if row["rule"].startswith(family)
     ]
-    return {"rows": rows, "failed": [item["message"] for item in report["failed"]], "seconds": seconds}
+    return {
+        "rows": rows,
+        "failed": [item["message"] for item in report["failed"]],
+        "seconds": seconds,
+    }
 
 
 def rasp_format(kind, folder, tools):
@@ -269,30 +336,59 @@ def rasp_format(kind, folder, tools):
     if first is None:
         return got_folder, {"rejected": paths, "seconds": seconds, "unstable": []}
     second = run(command, got_folder, 300, **env)
-    unstable = [path for path in paths if (got_folder / path).read_bytes() != before[path]]
+    unstable = [
+        path for path in paths if (got_folder / path).read_bytes() != before[path]
+    ]
     if second is None or second.returncode != first.returncode:
         unstable.append("the exit code")
     shown = (first.stdout + first.stderr).decode(errors="replace")
     known = set(paths)
     places = {
         path: [int(line or 0), int(column or 0)]
-        for path, line, column in re.findall(r"(?m)^failed (.+?)  (?:(\d+):(\d+): )?", shown)
+        for path, line, column in re.findall(
+            r"(?m)^failed (.+?)  (?:(\d+):(\d+): )?", shown
+        )
     }
     rejected = {path: place for path, place in places.items() if path in known}
-    for path in re.findall(r"(?m)^warning: (.+?) could not be read as UTF-8 text", shown):
+    for path in re.findall(
+        r"(?m)^warning: (.+?) could not be read as UTF-8 text", shown
+    ):
         rejected.setdefault(path, [0, 0])
     return got_folder, {"rejected": rejected, "seconds": seconds, "unstable": unstable}
 
 
 def syntax_error(path, place, folder, tools):
-    got = run([tools["buf"], "build", folder / "source" / path, "--error-format=json", "-o", os.devnull], folder, 60)
-    rows = [json.loads(line) for line in got.stderr.decode(errors="replace").splitlines() if line.startswith("{")]
-    return any([row.get("start_line", 1), row.get("start_column", 1)] == place for row in rows)
+    got = run(
+        [
+            tools["buf"],
+            "build",
+            folder / "source" / path,
+            "--error-format=json",
+            "-o",
+            os.devnull,
+        ],
+        folder,
+        60,
+    )
+    rows = [
+        json.loads(line)
+        for line in got.stderr.decode(errors="replace").splitlines()
+        if line.startswith("{")
+    ]
+    return any(
+        [row.get("start_line", 1), row.get("start_column", 1)] == place for row in rows
+    )
 
 
 def cause_of(kind, path, folder, want, got, tools):
     if (got / path).read_bytes() == (folder / "source" / path).read_bytes():
-        run([tools["rasp"], "fmt", "--no-cache", path], got, 60, RASP_OFFLINE="1", RASP_CACHE_DIR=tools["cache"])
+        run(
+            [tools["rasp"], "fmt", "--no-cache", path],
+            got,
+            60,
+            RASP_OFFLINE="1",
+            RASP_CACHE_DIR=tools["cache"],
+        )
         if (want / path).read_bytes() == (got / path).read_bytes():
             return "identical when named, in a folder or with a name that rasp skips"
     again = folder / "again" / path
@@ -318,9 +414,17 @@ def compare_format(kind, folder, tools, report):
         if all(reject):
             counts["both reject"] += 1
         elif any(reject):
-            kind_of = "only the official tool rejects" if reject[0] else "only rasp rejects"
-            if reject[1] and kind == "protobuf" and syntax_error(path, rasp["rejected"][path], folder, tools):
-                counts["only rasp rejects, buf build names an error at the same place"] += 1
+            kind_of = (
+                "only the official tool rejects" if reject[0] else "only rasp rejects"
+            )
+            if (
+                reject[1]
+                and kind == "protobuf"
+                and syntax_error(path, rasp["rejected"][path], folder, tools)
+            ):
+                counts[
+                    "only rasp rejects, buf build names an error at the same place"
+                ] += 1
                 continue
             counts[kind_of] += 1
             differences.append([kind_of, path])
@@ -371,17 +475,24 @@ def compare_lint(kind, folder, tools, report):
                 continue
 
             def has_own(row):
-                return (row[0][1:] if row[0].startswith("?") else os.path.dirname(row[0])) in own
+                return (
+                    row[0][1:] if row[0].startswith("?") else os.path.dirname(row[0])
+                ) in own
 
             official["rows"] = [row for row in official["rows"] if not has_own(row)]
             official["rows"] += [row for row in nested["rows"] if has_own(row)]
-        silent = {row[0][1:].removeprefix(".") for row in official["rows"] if row[0].startswith("?")}
+        silent = {
+            row[0][1:].removeprefix(".")
+            for row in official["rows"]
+            if row[0].startswith("?")
+        }
         uncompiled = any(row[3] == "COMPILE" for row in official["rows"])
         total["folders the official tool stops in"] += len(silent)
         wanted = [
             [os.path.relpath(root / row[0], source).replace(os.sep, "/"), *row[1:]]
             for row in official["rows"]
-            if not row[0].startswith("?") and nearest(pathlib.Path(os.path.normpath(root / row[0])), roots) == root
+            if not row[0].startswith("?")
+            and nearest(pathlib.Path(os.path.normpath(root / row[0])), roots) == root
         ]
 
         def keys(rows):
@@ -394,23 +505,73 @@ def compare_lint(kind, folder, tools, report):
         want, got = keys(wanted), keys(owned[root])
         for key in places_in(official["rows"]) & (got.keys() - want.keys()):
             want[key] = ""
-        more = "only rasp, where buf stops at a compile error" if uncompiled else "only rasp"
+        more = (
+            "only rasp, where buf stops at a compile error"
+            if uncompiled
+            else "only rasp"
+        )
         total["identical"] += len(want.keys() & got.keys())
         total["only official"] += len(want.keys() - got.keys())
         total[more] += len(got.keys() - want.keys())
-        differences += [["only official", place, *key[:4], want[key]] for key in sorted(want.keys() - got.keys())]
-        differences += [[more, place, *key[:4], got[key]] for key in sorted(got.keys() - want.keys())]
+        differences += [
+            ["only official", place, *key[:4], want[key]]
+            for key in sorted(want.keys() - got.keys())
+        ]
+        differences += [
+            [more, place, *key[:4], got[key]]
+            for key in sorted(got.keys() - want.keys())
+        ]
     mine = "tflint" if kind == "terraform" else "buf"
     lost = [message for message in rasp["failed"] if mine in message]
     total["files rasp names as not checked"] += len(lost)
-    differences += [["files rasp names as not checked", ".", message] for message in lost]
+    differences += [
+        ["files rasp names as not checked", ".", message] for message in lost
+    ]
     report["lint"] = {"counts": total, "differences": differences, "seconds": seconds}
 
 
 PIECE = re.compile(r"\w+|\s+|[^\w\s]")
 EXTRA = {
-    "terraform": ["/* c */", "# c\n", "// c\n", "\n", "\t", "{", "}", "(", ")", "[", "]", '"', "${", "%{", ",", "=", "null", "0", "\r\n"],
-    "protobuf": ["/* c */", "// c\n", "\n", "\t", "{", "}", "(", ")", "[", "]", '"', ";", ",", "=", "option", "0", "\r\n"],
+    "terraform": [
+        "/* c */",
+        "# c\n",
+        "// c\n",
+        "\n",
+        "\t",
+        "{",
+        "}",
+        "(",
+        ")",
+        "[",
+        "]",
+        '"',
+        "${",
+        "%{",
+        ",",
+        "=",
+        "null",
+        "0",
+        "\r\n",
+    ],
+    "protobuf": [
+        "/* c */",
+        "// c\n",
+        "\n",
+        "\t",
+        "{",
+        "}",
+        "(",
+        ")",
+        "[",
+        "]",
+        '"',
+        ";",
+        ",",
+        "=",
+        "option",
+        "0",
+        "\r\n",
+    ],
 }
 
 
@@ -443,11 +604,15 @@ def random_repository(entry, work):
     shutil.rmtree(folder, ignore_errors=True)
     chance = random.Random(f"{kind}-{seed}")
     ending = "tf" if kind == "terraform" else "proto"
-    known = [item for item in json.loads(CORPUS.read_text()) if item["kind"] == kind]
+    known = [item for item in corpus() if item["kind"] == kind]
     done = 0
     while done < count:
         source = fetch(chance.choice(known), work) / "source"
-        files = [path for path in sorted(source.rglob(f"*.{ending}")) if path.stat().st_size < 20000]
+        files = [
+            path
+            for path in sorted(source.rglob(f"*.{ending}"))
+            if path.stat().st_size < 20000
+        ]
         if not files:
             continue
         try:
@@ -456,7 +621,9 @@ def random_repository(entry, work):
             continue
         target = folder / "source" / f"case{done:05}"
         target.mkdir(parents=True)
-        (target / f"main.{ending}").write_bytes(changed(text, EXTRA[kind], chance).encode())
+        (target / f"main.{ending}").write_bytes(
+            changed(text, EXTRA[kind], chance).encode()
+        )
         if kind == "protobuf":
             (target / "buf.yaml").write_text("version: v2\n")
         done += 1
@@ -478,39 +645,76 @@ def main():
     parser = argparse.ArgumentParser(
         description="Compare rasp with terraform fmt, tflint, buf format and buf lint on public repositories at pinned versions"
     )
-    parser.add_argument("work", type=pathlib.Path, help="folder for the repositories and the results of the official tools")
-    parser.add_argument("--rasp", type=pathlib.Path, default=HERE.parent / "target/debug/rasp")
+    parser.add_argument(
+        "work",
+        type=pathlib.Path,
+        help="folder for the repositories and the results of the official tools",
+    )
+    parser.add_argument(
+        "--rasp", type=pathlib.Path, default=HERE.parent / "target/debug/rasp"
+    )
     parser.add_argument("--kind", choices=["terraform", "protobuf"])
     parser.add_argument("--only", help="a part of the module path")
-    parser.add_argument("--shard", default="1/1", help="which part of the list to run, such as 2/8")
-    parser.add_argument("--random", type=int, metavar="SEED", help="compare files of the repositories with random changes instead")
-    parser.add_argument("--count", type=int, default=200, help="how many changed files of each kind")
+    parser.add_argument(
+        "--shard", default="1/1", help="which part of the list to run, such as 2/8"
+    )
+    parser.add_argument(
+        "--random",
+        type=int,
+        metavar="SEED",
+        help="compare files of the repositories with random changes instead",
+    )
+    parser.add_argument(
+        "--count", type=int, default=200, help="how many changed files of each kind"
+    )
     parser.add_argument("--jobs", type=int, default=os.cpu_count())
     parser.add_argument("--fetch", action="store_true", help="only download")
-    parser.add_argument("--report", type=pathlib.Path, help="where to write every difference as JSON")
+    parser.add_argument(
+        "--report", type=pathlib.Path, help="where to write every difference as JSON"
+    )
     options = parser.parse_args()
     tools = {
-        name: pathlib.Path(os.environ.get(f"RASP_PARITY_{name.upper()}") or shutil.which(name) or sys.exit(f"set RASP_PARITY_{name.upper()}")).resolve()
+        name: pathlib.Path(
+            os.environ.get(f"RASP_PARITY_{name.upper()}")
+            or shutil.which(name)
+            or sys.exit(f"set RASP_PARITY_{name.upper()}")
+        ).resolve()
         for name in ("terraform", "tflint", "buf")
     }
     work = options.work.resolve()
     tools |= {"rasp": options.rasp.resolve(), "cache": work / "cache"}
-    os.environ.update({"CHECKPOINT_DISABLE": "1", "HOME": str(work / "home"), "XDG_CACHE_HOME": str(work / "home/cache")})
+    os.environ.update(
+        {
+            "CHECKPOINT_DISABLE": "1",
+            "HOME": str(work / "home"),
+            "XDG_CACHE_HOME": str(work / "home/cache"),
+        }
+    )
     (work / "home").mkdir(parents=True, exist_ok=True)
     entries = [
         entry
-        for entry in json.loads(CORPUS.read_text())
-        if options.kind in (None, entry["kind"]) and (options.only or "") in entry["module"]
+        for entry in corpus()
+        if options.kind in (None, entry["kind"])
+        and (options.only or "") in entry["module"]
     ]
     if options.random is not None:
         entries = [
-            {"kind": kind, "module": f"{kind} files with random changes", "seed": options.random, "count": options.count}
+            {
+                "kind": kind,
+                "module": f"{kind} files with random changes",
+                "seed": options.random,
+                "count": options.count,
+            }
             for kind in ("terraform", "protobuf")
             if options.kind in (None, kind)
         ]
     part, parts = map(int, options.shard.split("/"))
     entries = entries[part - 1 :: parts]
-    job = (lambda entry: fetch(entry, work)) if options.fetch else (lambda entry: check(entry, work, tools))
+    job = (
+        (lambda entry: fetch(entry, work))
+        if options.fetch
+        else (lambda entry: check(entry, work, tools))
+    )
     reports, broken = [], []
     with concurrent.futures.ThreadPoolExecutor(options.jobs) as pool:
         for entry, future in [(entry, pool.submit(job, entry)) for entry in entries]:
@@ -532,17 +736,25 @@ def summarize(reports):
         chosen = [report for report in reports if report["kind"] == kind]
         if not chosen:
             continue
-        print(f"{kind}: {len(chosen)} repositories, {sum(report['files'] for report in chosen)} linted files")
+        print(
+            f"{kind}: {len(chosen)} repositories, {sum(report['files'] for report in chosen)} linted files"
+        )
         for part in ("format", "lint"):
             total, seconds = collections.Counter(), [0.0, 0.0]
             for report in chosen:
                 total.update(report[part]["counts"])
                 seconds = [a + b for a, b in zip(seconds, report[part]["seconds"])]
-            shown = ", ".join(f"{name} {count}" for name, count in sorted(total.items()))
-            print(f"  {part}: {shown}; official {seconds[0]:.1f} s, rasp {seconds[1]:.1f} s")
+            shown = ", ".join(
+                f"{name} {count}" for name, count in sorted(total.items())
+            )
+            print(
+                f"  {part}: {shown}; official {seconds[0]:.1f} s, rasp {seconds[1]:.1f} s"
+            )
             for report in chosen:
                 for difference in report[part]["differences"][:3]:
-                    print(f"    {report['module']}: {' | '.join(str(item)[:160] for item in difference)}")
+                    print(
+                        f"    {report['module']}: {' | '.join(str(item)[:160] for item in difference)}"
+                    )
 
 
 if __name__ == "__main__":

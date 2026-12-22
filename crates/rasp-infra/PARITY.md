@@ -28,14 +28,14 @@ A formatted file counts as identical when every byte is equal. A Terraform findi
 
 ### Differences, all bugs of terraform fmt 1.17.3
 
-| Bug | Input | terraform fmt | rasp |
-| --- | --- | --- | --- |
-| A block label with a `%`, or with `$` next to other text, is deleted | `resource "a" "%s" {}` | `resource "a" {}` | label kept |
-| A comment before a block label is deleted | `resource /* c */ "a" {}` | `resource "a" {}` | comment kept |
-| An index that is only `true`, `false` or `null` is deleted, and the file no longer parses | `a = b[null]` | `a = b[]` | index kept |
-| A number and a legacy index after a space are joined, which changes the value | `a = 1 .0` | `a = 1.0` | `a = 1 .0` |
-| Removing `"${ }"` around a value with a line comment or a heredoc gives a file that no longer parses | `a = "${ # c` and `x}"` on two lines | `a = # c` and `x` | parentheses, or the string is kept |
-| `"${"${x}"}"` loses one level at each run, so the second run changes the file again | `a = "${"${x}"}"` | `a = "${x}"`, then `a = x` | `a = x` |
+| Bug                                                                                                  | Input                                | terraform fmt              | rasp                               |
+| ---------------------------------------------------------------------------------------------------- | ------------------------------------ | -------------------------- | ---------------------------------- |
+| A block label with a `%`, or with `$` next to other text, is deleted                                 | `resource "a" "%s" {}`               | `resource "a" {}`          | label kept                         |
+| A comment before a block label is deleted                                                            | `resource /* c */ "a" {}`            | `resource "a" {}`          | comment kept                       |
+| An index that is only `true`, `false` or `null` is deleted, and the file no longer parses            | `a = b[null]`                        | `a = b[]`                  | index kept                         |
+| A number and a legacy index after a space are joined, which changes the value                        | `a = 1 .0`                           | `a = 1.0`                  | `a = 1 .0`                         |
+| Removing `"${ }"` around a value with a line comment or a heredoc gives a file that no longer parses | `a = "${ # c` and `x}"` on two lines | `a = # c` and `x`          | parentheses, or the string is kept |
+| `"${"${x}"}"` loses one level at each run, so the second run changes the file again                  | `a = "${"${x}"}"`                    | `a = "${x}"`, then `a = x` | `a = x`                            |
 
 ### Safety
 
@@ -51,16 +51,16 @@ A formatted file counts as identical when every byte is equal. A Terraform findi
 
 ### Differences, all bugs of buf format 1.76.0
 
-| Bug | Input | buf format | rasp |
-| --- | --- | --- | --- |
-| Code of a file with a syntax error is deleted, with exit code 0 | `map<, int32> a = 1;` | `map<int32> a = 1;` | error, file left as it was |
-| A placeholder in a template is torn apart, with exit code 0 | `package {NAME};` | `package {`, `NAME` and `}` on three lines | error, file left as it was |
-| The second run changes the file again: a comment after a value moves or changes its form, a space between two comments disappears | `b: true, // c` in a message literal | `b: true // c`, then `b: true /* c */`, then `/* c */` on its own line | `/* c */` on its own line, which buf keeps |
-| A comment before a comma that is removed from a message literal is deleted | `{b: 1 /* c */, d: 2}` | `b: 1` and `d: 2` | comment kept |
-| A character that is not Protocol Buffers is deleted, with exit code 0 | `message A {} $` | `message A {}` | error, file left as it was |
-| A file with a byte that is not UTF-8, or with a zero byte before the end, becomes empty, with exit code 0 | `a`, a zero byte, `b` | empty file | error, file left as it was |
-| Two values of one repeated option change places when the name of one of them has a comment | `option (a) = 1;` and `option (a /* c */) = 2;` | the second one first | error, file left as it was |
-| Expressions deeper than 100 levels are cut off, with exit code 0 | 150 nested `[` | 101 nested `[` | error, file left as it was |
+| Bug                                                                                                                               | Input                                           | buf format                                                             | rasp                                       |
+| --------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------ |
+| Code of a file with a syntax error is deleted, with exit code 0                                                                   | `map<, int32> a = 1;`                           | `map<int32> a = 1;`                                                    | error, file left as it was                 |
+| A placeholder in a template is torn apart, with exit code 0                                                                       | `package {NAME};`                               | `package {`, `NAME` and `}` on three lines                             | error, file left as it was                 |
+| The second run changes the file again: a comment after a value moves or changes its form, a space between two comments disappears | `b: true, // c` in a message literal            | `b: true // c`, then `b: true /* c */`, then `/* c */` on its own line | `/* c */` on its own line, which buf keeps |
+| A comment before a comma that is removed from a message literal is deleted                                                        | `{b: 1 /* c */, d: 2}`                          | `b: 1` and `d: 2`                                                      | comment kept                               |
+| A character that is not Protocol Buffers is deleted, with exit code 0                                                             | `message A {} $`                                | `message A {}`                                                         | error, file left as it was                 |
+| A file with a byte that is not UTF-8, or with a zero byte before the end, becomes empty, with exit code 0                         | `a`, a zero byte, `b`                           | empty file                                                             | error, file left as it was                 |
+| Two values of one repeated option change places when the name of one of them has a comment                                        | `option (a) = 1;` and `option (a /* c */) = 2;` | the second one first                                                   | error, file left as it was                 |
+| Expressions deeper than 100 levels are cut off, with exit code 0                                                                  | 150 nested `[`                                  | 101 nested `[`                                                         | error, file left as it was                 |
 
 rasp formats its own output again until nothing changes, at most four times, and otherwise leaves the file as it was with an error. For a file that `buf format` changes again in its second run, the result is the one that buf settles on.
 

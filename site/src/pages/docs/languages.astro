@@ -361,7 +361,9 @@ const sections: Section[] = [
     title: "Terraform",
     blocks: [
       '`rasp fmt` formats `.tf`, `.tfvars`, `.tftest.hcl`, `.tfmock.hcl` and `.tfquery.hcl` files itself, with the output of `terraform fmt` from Terraform 1.17.3 and without the Terraform binary. It differs only where `terraform fmt` breaks a file: it keeps a block label that holds a `%` or a `$`, a comment before a label, and an index that is only `true`, `false` or `null`, all of which `terraform fmt` deletes. A file that does not parse is left as it is and reported with its line and column. `rasp lint` checks every module, `.tf.json` files included, with the rules of tflint 0.66.0 and its bundled Terraform ruleset 0.17.0, built into rasp, and reports findings as `tflint/<rule>`. Each folder uses its own `.tflint.hcl` or `.tflint.json`, or else the one in the project root, and `config` in `[lint.terraform]` replaces them. rasp reads the `config`, `rule` and `plugin "terraform"` blocks and `tflint-ignore` comments. When one file of a module does not parse, the other files of the module cannot be checked, and rasp names them and the file they need. rasp has no rules of other plugins, such as the AWS ruleset. When `.tflint.hcl` enables one, rasp runs the tflint in `RASP_TFLINT` or on `PATH` for the rules of that plugin and installs the plugin with `tflint --init` when it is missing. Without tflint the run fails with exit `2` and names the plugins. `skip_plugins` accepts that these rules do not run, and a warning still names them:',
-      { code: '[lint.terraform]\nconfig = "ci/tflint.hcl"\nskip_plugins = true' },
+      {
+        code: '[lint.terraform]\nconfig = "ci/tflint.hcl"\nskip_plugins = true',
+      },
       {
         code: "main.tf:1:1: warning [tflint/terraform_required_providers] the provider `null` is not in `required_providers`\nmain.tf:1:1: warning [tflint/terraform_required_version] set `required_version` in the `terraform` block",
       },
