@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const UNSAFE: &str = "fun f(x: Any) =\n    when (x) {\n        1 -> x is Int\n            || x is Long\n        else -> false\n    }\n";
+const UNSAFE: &str = "fun f() {\n    try {\n        g()\n    } // Why\n    catch (e: Exception) {\n        h()\n    }\n}\n";
 
 fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
