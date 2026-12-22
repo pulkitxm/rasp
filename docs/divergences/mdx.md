@@ -42,7 +42,32 @@ stop()
 ```
 ````
 
+An empty line inside a template. The source:
+
+```text
+export const code = `
+first   line
+
+    indented
+`
+```
+
+prettier ends the export at the empty line and prints the rest as Markdown, so the string changes:
+
+```text
+export const code = `
+first   line
+
+    indented
+
+`
+```
+
+rasp reads the export to its end, as MDX 2 and 3 do, and adds only the semicolon. The same holds for an attribute such as ``<CodeBlock code={`...`} />`` and for `{...}` between two paragraphs.
+
 rasp also differs from prettier in these cases:
+
+- Code in braces, such as `{t("a  b")}` or `{a * b * c}`, is code and not prose: it is not wrapped, its spaces stay, and `*` and `_` start no emphasis. prettier prints `{t("a b")}` and `{a _ b _ c}`. When such code runs over several lines, only the indentation of its lines goes, as in prettier, and not when it holds a template, a comment or a string that crosses a line.
 
 - An explicit `{" "}` between two elements that stand alone is kept. prettier replaces it with a plain space or a line break, which MDX 2 and 3 drop there.
 - A `{/* comment */}` over several lines is kept as written. prettier reads it as text, so `*/` becomes `_/` or `\*/` and the file no longer compiles.
@@ -50,5 +75,7 @@ rasp also differs from prettier in these cases:
 - A list stays as tight or as loose as MDX 2 and 3 read it, as in a Markdown file. prettier drops a blank line between two items when it holds spaces, and adds one between all items when only a nested item has one, which removes or adds the `<p>` in every item.
 - The printed file is the one a second run leaves alone. prettier needs several runs for some files.
 - A file that MDX 3 cannot read, such as one with an unclosed component, is left as it was.
+
+The code in both files is compared as a syntax tree: strings, templates, regular expressions, numbers, names and comments must have exactly the same value. Only these differences are allowed, because they do not change what the code does: quotes around the same value, semicolons, trailing commas, parentheses without meaning, quotes around a property name, `{"text"}` and `"text"` as an attribute, spaces between class names in `class` and `className`, line breaks in the text of an element where JSX drops them, and the layout of CSS and GraphQL in `css`, `styled`, `gql` and `graphql` templates.
 
 Checked with remark-mdx 3.1.1.
