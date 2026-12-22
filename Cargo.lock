@@ -4391,6 +4391,7 @@ version = "0.1.4"
 dependencies = [
  "regex",
  "rustc-hash",
+ "tempfile",
  "typed-arena",
 ]
 

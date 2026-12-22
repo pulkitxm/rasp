@@ -3,6 +3,7 @@ LLVM 23.1.8.
 Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
+use crate::budget::is_spent;
 use crate::indenter::ContinuationIndenter;
 use crate::kinds::{Kind, TT};
 use crate::state::LineState;
@@ -174,6 +175,7 @@ impl<'a> CommaSeparatedList<'a> {
                 if !blockstyle && !before_end.is_trailing_comment() {
                     while let Some(next) = item_end.nxt()
                         && !next.can_break_before.get()
+                        && !is_spent()
                     {
                         item_end = next;
                     }
@@ -205,6 +207,9 @@ impl<'a> CommaSeparatedList<'a> {
         let mut formats = self.formats.borrow_mut();
         let mut min_size_in_column = Vec::new();
         for columns in 1..=max_items {
+            if is_spent() {
+                return;
+            }
             let column_count = columns as usize;
             let mut column_sizes = vec![0_u32; column_count];
             min_size_in_column.clear();

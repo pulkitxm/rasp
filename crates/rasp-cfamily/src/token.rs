@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use typed_arena::Arena;
 
+use crate::budget;
 use crate::kinds::{Kind, Kw, LangOpts, ObjC, Pp, Prec, TT, WordInfo, bin_op_precedence};
 use crate::line::{AnnotatedLine, Line};
 use crate::style::{BracedListStyle, FormatStyle, LanguageKind};
@@ -32,6 +33,7 @@ impl Default for Arenas<'_> {
 
 impl<'a> Arenas<'a> {
     pub fn new_token(&'a self) -> Tok<'a> {
+        budget::reserve(2 * size_of::<FormatToken<'_>>());
         self.tokens.alloc(FormatToken::default())
     }
 

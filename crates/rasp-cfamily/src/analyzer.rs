@@ -4,6 +4,7 @@ Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
 use crate::annotator::TokenAnnotator;
+use crate::budget::{self, is_spent};
 use crate::lexer::FormatTokenLexer;
 use crate::line::{AnnotatedLine, Line};
 use crate::parser::UnwrappedLineParser;
@@ -54,7 +55,10 @@ pub fn process(
     analyzer: &mut impl Analyzer,
 ) -> (Replacements, u32) {
     let arenas = Arenas::default();
-    process_in(&arenas, env, style, skip_annotation, analyzer)
+    let held = budget::held();
+    let result = process_in(&arenas, env, style, skip_annotation, analyzer);
+    budget::restore(held);
+    result
 }
 
 fn process_in<'a>(
@@ -80,12 +84,18 @@ fn process_in<'a>(
         {
             let mut annotator = TokenAnnotator::new(&style);
             for line in run {
+                if is_spent() {
+                    return (Replacements::default(), 0);
+                }
                 let line = AnnotatedLine::new(arenas, line);
                 if !skip_annotation {
                     annotator.annotate(line);
                 }
                 lines.push(line);
             }
+        }
+        if budget::spent().is_some() {
+            return (Replacements::default(), 0);
         }
         let (replacements, run_penalty) = analyzer.analyze(&context, &mut style, &lines);
         for line in &lines {

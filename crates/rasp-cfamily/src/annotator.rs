@@ -10,13 +10,15 @@ mod penalty;
 mod spacing;
 
 use crate::annotating_parser::must_break_after_attributes;
+use crate::budget::is_spent;
+use crate::comma_list::starts_next_parameter;
 use crate::kinds::{Kind, LangOpts, TT};
 use crate::line::{Line, LineType, ScopeType};
 use crate::style::{
     ArrayInitializerAlignmentStyle, BinPackArgumentsStyle, BinPackParametersStyle,
     BraceWrappingAfterControlStatementStyle, BracedListStyle, BreakBeforeReturnTypeStyle,
-    BreakConstructorInitializersStyle, BreakInheritanceListStyle, FormatStyle, LanguageKind,
-    PointerAlignmentStyle, ReferenceAlignmentStyle, ReturnTypeBreakingStyle,
+    FormatStyle, LanguageKind, PointerAlignmentStyle, ReferenceAlignmentStyle,
+    ReturnTypeBreakingStyle,
 };
 use crate::token::{BlockKind, FormatToken, OptTok, Tok};
 
@@ -29,30 +31,6 @@ pub struct TokenAnnotator<'s> {
     pub(crate) lang: LangOpts,
     pub(crate) scopes: Vec<ScopeType>,
     pub(crate) macro_body_scopes: Vec<ScopeType>,
-}
-
-fn starts_next_parameter(current: &FormatToken<'_>, style: &FormatStyle) -> bool {
-    let Some(previous) = current.prev() else {
-        return false;
-    };
-    if current.is(TT::CtorInitializerComma)
-        && style.break_constructor_initializers == BreakConstructorInitializersStyle::BeforeComma
-    {
-        return true;
-    }
-    if style.language == LanguageKind::Proto && current.is(TT::SelectorName) {
-        return true;
-    }
-    if current.is(TT::QtProperty) {
-        return true;
-    }
-    previous.is(Kind::Comma)
-        && !current.is_trailing_comment()
-        && ((previous.is_not(TT::CtorInitializerComma)
-            || style.break_constructor_initializers
-                != BreakConstructorInitializersStyle::BeforeComma)
-            && (previous.is_not(TT::InheritanceComma)
-                || style.break_inheritance_list != BreakInheritanceListStyle::BeforeComma))
 }
 
 fn annotate_operator_call_arguments(first_non_comment: Option<Tok<'_>>) {
@@ -195,7 +173,7 @@ impl<'s> TokenAnnotator<'s> {
         let mut in_function_decl = line.might_be_function_decl.get();
         let mut in_parameter_list = false;
         let mut cursor = first.nxt();
-        while let Some(current) = cursor {
+        while let Some(current) = cursor.filter(|_| !is_spent()) {
             if let Some(prev) = current.prev() {
                 self.calculate_token(
                     line,
@@ -211,7 +189,7 @@ impl<'s> TokenAnnotator<'s> {
         Self::calculate_unbreakable_tail_lengths(line);
         let mut indent_level = line.level.get();
         let mut cursor = Some(first);
-        while let Some(current) = cursor {
+        while let Some(current) = cursor.filter(|_| !is_spent()) {
             let role = current.role.borrow().clone();
             if let Some(role) = role {
                 role.precompute_formatting_infos(current, style);
@@ -517,7 +495,7 @@ impl<'s> TokenAnnotator<'s> {
     fn calculate_unbreakable_tail_lengths(line: Line<'_>) {
         let mut unbreakable_tail_length: u32 = 0;
         let mut cursor = Some(line.last());
-        while let Some(current) = cursor {
+        while let Some(current) = cursor.filter(|_| !is_spent()) {
             current.unbreakable_tail_length.set(unbreakable_tail_length);
             if current.can_break_before.get()
                 || current.is_one_of((Kind::Comment, Kind::StringLiteral))

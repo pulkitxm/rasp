@@ -5,8 +5,10 @@ Translated to Rust and changed for rasp. */
 
 use std::path::Path;
 
+use crate::budget;
 use crate::config::{is_ignored, language_name, style_for_file};
 use crate::include_sorter::sort_includes;
+use crate::line_formatter::FormattingAttemptStatus;
 use crate::passes::internal_reformat;
 use crate::style::{FormatStyle, LanguageKind};
 
@@ -33,25 +35,42 @@ pub fn invalid_byte_order_mark(code: &[u8]) -> Option<&'static str> {
     })
 }
 
-#[must_use]
-pub fn format_with_style(style: &FormatStyle, code: &str, file_name: &str) -> String {
+pub fn format_with_style(
+    style: &FormatStyle,
+    code: &str,
+    file_name: &str,
+) -> Result<String, String> {
     let includes = sort_includes(style, code, file_name);
     let sorted = if includes.is_empty() {
         None
     } else {
         let Some(sorted) = includes.apply(code) else {
-            return code.to_owned();
+            return Ok(code.to_owned());
         };
         Some(sorted)
     };
     let code = sorted.as_deref().unwrap_or(code);
-    let (changes, _) = internal_reformat(style, code, 0, 0, 0, file_name, None);
+    let mut status = FormattingAttemptStatus {
+        format_complete: true,
+        line: 0,
+        level_overflow: false,
+    };
+    let (changes, _) = internal_reformat(style, code, 0, 0, 0, file_name, Some(&mut status));
+    if let Some(spent) = budget::spent() {
+        return Err(format!("the formatter {spent}"));
+    }
+    if status.level_overflow {
+        return Err(format!(
+            "the nesting around line {} has no valid level, the file is left as it is",
+            status.line
+        ));
+    }
     if !changes.is_empty()
         && let Some(formatted) = changes.apply(code)
     {
-        return formatted;
+        return Ok(formatted);
     }
-    code.to_owned()
+    Ok(code.to_owned())
 }
 
 pub fn format_once(path: &Path, code: &str) -> Result<Outcome, String> {
@@ -90,5 +109,5 @@ pub fn format_once(path: &Path, code: &str) -> Result<Outcome, String> {
         &style,
         code,
         &path.to_string_lossy(),
-    )))
+    )?))
 }

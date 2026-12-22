@@ -9,6 +9,7 @@ use std::hash::{Hash, Hasher};
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 
 use super::{LineStrategy, UnwrappedLineFormatter};
+use crate::budget;
 use crate::state::{LineState, ParenState};
 use crate::token::Decision;
 
@@ -22,6 +23,12 @@ struct StateNode<'a> {
     next_with_same_hash: u32,
     new_line: bool,
     is_examined: bool,
+}
+
+impl StateNode<'_> {
+    fn size(&self) -> usize {
+        size_of::<Self>() + self.state.stack.capacity() * size_of::<ParenState<'_>>()
+    }
 }
 
 #[derive(PartialEq, Eq, Hash)]
@@ -150,9 +157,10 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
             queue: BinaryHeap::from([Reverse((0, 0))]),
         };
         let mut examined = Examined::default();
+        let mut reserved = 0;
 
         let solution = loop {
-            if search.nodes.len() > MAX_STATES {
+            if search.nodes.len() > MAX_STATES || budget::is_spent() {
                 break None;
             }
             let Some(Reverse((penalty, index))) = search.queue.pop() else {
@@ -174,14 +182,21 @@ impl<'a> UnwrappedLineFormatter<'a, '_> {
                 if decision != Decision::Continue {
                     self.add_next_state(&mut search, penalty, index, true);
                 }
+                let bytes: usize = search.nodes[count..].iter().map(StateNode::size).sum();
+                budget::reserve(bytes);
+                reserved += bytes;
                 if !examined.ignores_stack {
                     continue;
                 }
             }
             let stack = std::mem::take(&mut search.nodes[index as usize].state.stack);
+            let bytes = stack.capacity() * size_of::<ParenState<'_>>();
+            budget::release(bytes);
+            reserved = reserved.saturating_sub(bytes);
             self.spare_stacks.push(stack);
         };
 
+        budget::release(reserved);
         let mut result = 0;
         if let Some((penalty, best)) = solution {
             result = penalty;

@@ -17,13 +17,6 @@ enum Item<'a> {
     DirectiveEnd,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Scope {
-    Other,
-    Namespace,
-    UnnamedNamespace,
-}
-
 struct Rules<'s> {
     style: &'s FormatStyle,
     lang: LangOpts,
@@ -187,27 +180,24 @@ impl Rules<'_> {
                 .any(|name| text.starts_with(name.as_str()) || rest.starts_with(name.as_str()))
     }
 
-    fn opens_namespace(&self, items: &[Item<'_>]) -> Scope {
-        let mut words = 0;
+    fn opens_namespace(&self, items: &[Item<'_>]) -> Option<String> {
+        let mut words: Vec<&str> = Vec::new();
         for item in items.iter().rev() {
             match item {
                 Item::Code(code) if matches!(code.as_ref(), ";" | "{" | "}") => break,
-                Item::Code(code) if code == "namespace" => {
-                    return if words == 0 {
-                        Scope::UnnamedNamespace
-                    } else {
-                        Scope::Namespace
-                    };
+                Item::Code(code)
+                    if code == "namespace"
+                        || self.style.namespace_macros.iter().any(|name| name == code) =>
+                {
+                    words.reverse();
+                    return Some(words.concat());
                 }
-                Item::Code(code) if self.style.namespace_macros.iter().any(|name| name == code) => {
-                    return Scope::Namespace;
-                }
-                Item::Code(_) => words += 1,
+                Item::Code(code) => words.push(code),
                 Item::Comment(_) => {}
                 _ => break,
             }
         }
-        Scope::Other
+        None
     }
 
     fn is_import(word: &str) -> bool {
@@ -234,10 +224,10 @@ impl Rules<'_> {
         let mut words = 0;
         let mut defines = false;
         let mut namespaces = Vec::new();
-        let mut closed = Scope::Other;
+        let mut closed: Option<String> = None;
         let mut closes = false;
         let mut continues_label = false;
-        let mut branches: Vec<Vec<Scope>> = Vec::new();
+        let mut branches: Vec<Vec<Option<String>>> = Vec::new();
         loop {
             let token = lexer.lex();
             let start = token.start as usize;
@@ -266,18 +256,19 @@ impl Rules<'_> {
             if token.kind == Kind::Comment {
                 line_start |= raw.ends_with('\n');
                 let comment = comment_text(raw);
-                if breaks {
-                    if !continues_label {
-                        closes = false;
-                    }
+                let label_goes_on = continues_label
+                    && raw.starts_with("//")
+                    && closed
+                        .as_deref()
+                        .is_some_and(|name| !name.is_empty() && comment.ends_with(name));
+                if breaks && !label_goes_on {
+                    closes = false;
                 }
                 if self.style.fix_namespace_comments
                     && closes
-                    && (closed != Scope::Other
-                        || continues_label
-                        || self.is_namespace_comment(&comment))
+                    && (closed.is_some() || label_goes_on || self.is_namespace_comment(&comment))
                 {
-                    continues_label = comment == "namespace" && closed == Scope::Namespace;
+                    continues_label = comment == "namespace";
                     closes = continues_label;
                     continue;
                 }
@@ -334,7 +325,7 @@ impl Rules<'_> {
             closes = token.kind == Kind::RBrace || (closes && token.kind == Kind::Semi);
             match token.kind {
                 Kind::LBrace => namespaces.push(self.opens_namespace(&items)),
-                Kind::RBrace => closed = namespaces.pop().unwrap_or(Scope::Other),
+                Kind::RBrace => closed = namespaces.pop().flatten(),
                 _ => {}
             }
             self.push(&mut items, &mut qualifiers, token.kind, code, raw);

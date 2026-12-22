@@ -102,6 +102,8 @@ pub struct UnwrappedLineParser<'a, 's> {
     include_guard_token: Option<Tok<'a>>,
     first_start_column: u32,
     macros: MacroExpander<'a>,
+    macro_work: usize,
+    has_repeated_tokens: bool,
 }
 
 const fn include_guard_state(style: PPDirectiveIndentStyle) -> IncludeGuardState {
@@ -158,6 +160,8 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
             include_guard_token: None,
             first_start_column,
             macros: MacroExpander::new(arenas, style, first_macro_offset),
+            macro_work: 0,
+            has_repeated_tokens: false,
         }
     }
 
@@ -189,6 +193,8 @@ impl<'a, 's> UnwrappedLineParser<'a, 's> {
         self.unexpanded.clear();
         self.in_expansion = false;
         self.reconstruct = None;
+        self.macro_work = 0;
+        self.has_repeated_tokens = false;
         self.tokens.reset();
     }
 

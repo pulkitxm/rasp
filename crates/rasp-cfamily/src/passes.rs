@@ -5,6 +5,7 @@ Translated to Rust and changed for rasp. */
 
 use crate::analyzer::{Analyzer, Context, Env, process};
 use crate::annotator::TokenAnnotator;
+use crate::budget::is_spent;
 use crate::definition_separator::{DefinitionBlockSeparator, uses_crlf};
 use crate::include_sorter::is_likely_xml;
 use crate::indenter::ContinuationIndenter;
@@ -45,6 +46,7 @@ impl Formatter {
             status: FormattingAttemptStatus {
                 format_complete: true,
                 line: 0,
+                level_overflow: false,
             },
         }
     }
@@ -100,6 +102,9 @@ impl Analyzer for Formatter {
         let mut annotator = TokenAnnotator::new(style);
         annotator.lang = lang;
         for &line in lines {
+            if is_spent() {
+                break;
+            }
             annotator.calculate_formatting_information(line);
         }
         annotator.set_comment_line_levels(lines);
@@ -125,7 +130,11 @@ impl Analyzer for Formatter {
         );
         let status = formatter.status();
         if !status.format_complete {
-            self.status = status;
+            let level_overflow = status.level_overflow || self.status.level_overflow;
+            self.status = FormattingAttemptStatus {
+                level_overflow,
+                ..status
+            };
         }
         (whitespaces.generate_replacements(), penalty)
     }

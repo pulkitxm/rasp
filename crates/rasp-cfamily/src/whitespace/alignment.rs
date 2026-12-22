@@ -3,6 +3,7 @@ Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
 use super::{Change, Layout, increment_change_spaces};
+use crate::budget::is_spent;
 use crate::kinds::{Kind, Pp, Prec, TT};
 use crate::style::{
     AlignConsecutiveStyle, EscapedNewlineAlignmentStyle, FormatStyle, PointerAlignmentStyle,
@@ -297,7 +298,7 @@ where
         end
     };
     let mut index = start_at;
-    while index < loop_end {
+    while index < loop_end && !is_spent() {
         let change = &changes[index];
         let change_level = change.indent_and_nesting_level();
         if change_level < level {

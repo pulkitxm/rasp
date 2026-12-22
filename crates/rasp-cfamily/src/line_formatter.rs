@@ -8,6 +8,7 @@ mod solver;
 
 use rustc_hash::FxHashMap;
 
+use crate::budget::is_spent;
 use crate::indenter::ContinuationIndenter;
 use crate::kinds::{Kind, Pp, TT};
 use crate::line::{Line, LineType};
@@ -25,6 +26,7 @@ use levels::{LevelIndentTracker, MAX_LEVEL};
 pub struct FormattingAttemptStatus {
     pub format_complete: bool,
     pub line: u32,
+    pub level_overflow: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -59,6 +61,7 @@ impl<'a, 's> UnwrappedLineFormatter<'a, 's> {
             status: FormattingAttemptStatus {
                 format_complete: true,
                 line: 0,
+                level_overflow: false,
             },
             penalty_cache: FxHashMap::default(),
             spare_stacks: Vec::new(),
@@ -101,7 +104,7 @@ impl<'a, 's> UnwrappedLineFormatter<'a, 's> {
         let mut range_min_level = u32::MAX;
         let mut is_first_line = true;
         let mut current = joiner.next_merged_line(dry_run, &mut tracker);
-        while let Some(line) = current {
+        while let Some(line) = current.filter(|_| !is_spent()) {
             let next_line;
             let indent = tracker.indent();
             let level = line.level.get();
@@ -119,6 +122,7 @@ impl<'a, 's> UnwrappedLineFormatter<'a, 's> {
                 self.status = FormattingAttemptStatus {
                     format_complete: false,
                     line: line_number(self.code, line.first.loc.get()),
+                    level_overflow: self.status.level_overflow || level > MAX_LEVEL,
                 };
             }
 

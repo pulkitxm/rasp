@@ -5,13 +5,32 @@ Translated to Rust and changed for rasp. */
 
 use std::mem;
 
+use rustc_hash::FxHashSet;
+
 use crate::kinds::{Kind, Pp, TT};
 use crate::line::{UnwrappedLine, UnwrappedLineNode};
 use crate::macro_reconstructor::{MacroCallReconstructor, token_key};
 use crate::style::{BraceBreakingStyle, PPDirectiveIndentStyle, ReflowCommentsStyle};
-use crate::token::{FormatToken, Tok, continues_line_comment};
+use crate::token::{FormatToken, MacroRole, Tok, continues_line_comment};
 
 use super::{BranchKind, IncludeGuardState, Target, UnwrappedLineParser, include_guard_state};
+
+const MAX_EXPANSION_DEPTH: usize = 64;
+const MAX_MACRO_WORK: usize = 1_000_000;
+
+fn definition_call<'a>(tok: Tok<'a>) -> Option<Tok<'a>> {
+    tok.macro_ctx
+        .borrow()
+        .as_ref()
+        .filter(|ctx| ctx.role == MacroRole::Hidden)
+        .and_then(|ctx| ctx.expanded_from.first().copied())
+}
+
+fn expansion_depth(tok: Tok<'_>) -> usize {
+    std::iter::successors(definition_call(tok), |call| definition_call(call))
+        .take(MAX_EXPANSION_DEPTH)
+        .count()
+}
 
 fn contains_expansion(line: &UnwrappedLine<'_>) -> bool {
     line.tokens.iter().any(|node| {
@@ -58,6 +77,9 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         if self.line.tokens.is_empty() {
             return;
         }
+        if self.has_repeated_tokens {
+            self.remove_repeated_tokens();
+        }
         let closes_whitesmiths_block = self.line.matching_opening_block_line_index.is_some()
             && self.style.break_before_braces == BraceBreakingStyle::Whitesmiths;
 
@@ -84,6 +106,15 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             self.lines.append(&mut self.preprocessor_directives);
         }
         self.format_tok.previous.set(None);
+    }
+
+    fn remove_repeated_tokens(&mut self) {
+        let mut seen = FxHashSet::default();
+        let mut nodes = mem::take(&mut self.line.tokens);
+        nodes.reverse();
+        nodes.retain(|node| seen.insert(token_key(node.tok)));
+        nodes.reverse();
+        self.line.tokens = nodes;
     }
 
     fn finish_expanded_line(&mut self) {
@@ -265,6 +296,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
             if !is_unreachable {
                 if self.format_tok.is(Kind::Identifier)
                     && !self.line.in_pp_directive
+                    && self.macro_work < MAX_MACRO_WORK
                     && self.macros.defined(self.format_tok.text.get())
                 {
                     self.expand_macro_call();
@@ -318,6 +350,7 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         let mut args = self.parse_macro_call();
         self.in_expansion = old_in_expansion;
         let unexpanded_line = mem::replace(&mut self.line, pre_call);
+        self.macro_work += unexpanded_line.tokens.len();
         let mut spelled: Vec<Tok<'a>> =
             unexpanded_line.tokens.iter().map(|node| node.tok).collect();
 
@@ -329,20 +362,28 @@ impl<'a> UnwrappedLineParser<'a, '_> {
         {
             args = None;
             spelled.truncate(1);
+            self.has_repeated_tokens = true;
             self.tokens.set_position(position);
-            self.next_token();
+            if self.eof() {
+                self.tokens.next_token();
+            } else {
+                self.next_token();
+            }
         }
-        let is_expandable = match &args {
+        let is_defined = match &args {
             Some(args) => self.macros.has_arity(name, args.len()),
             None => is_object_like,
         };
+        let is_expandable = is_defined && expansion_depth(id) < MAX_EXPANSION_DEPTH;
         if is_expandable {
             self.unexpanded.insert(token_key(id), spelled.into());
             let expansion = self.macros.expand(id, args.as_deref());
+            self.macro_work += expansion.len();
             if !expansion.is_empty() {
                 self.format_tok = self.tokens.insert_tokens(&expansion);
             }
         } else {
+            self.has_repeated_tokens |= !self.comments_before_next_token.is_empty();
             self.tokens.set_position(position);
             self.format_tok = id;
         }

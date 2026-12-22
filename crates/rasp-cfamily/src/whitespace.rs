@@ -7,6 +7,7 @@ mod array_initializers;
 
 use std::cell::RefCell;
 
+use crate::budget::{self, is_spent};
 use crate::kinds::{Kind, Prec, TT};
 use crate::replacements::{Replacement, ReplacementError, Replacements};
 use crate::style::{FormatStyle, UseTabStyle};
@@ -279,17 +280,25 @@ impl<'a, 's> WhitespaceManager<'a, 's> {
                 style: self.style,
                 changes,
             };
-            layout.calculate_line_break_information();
-            layout.align_consecutive_macros();
-            layout.align_consecutive_short_case_statements(true);
-            layout.align_consecutive_short_case_statements(false);
-            layout.align_consecutive_declarations();
-            layout.align_consecutive_bit_fields();
-            layout.align_consecutive_assignments();
-            layout.align_chained_conditionals();
-            layout.align_trailing_comments();
-            layout.align_escaped_newlines();
-            layout.align_array_initializers();
+            let passes: [fn(&mut Layout<'a, 's>); 11] = [
+                Layout::calculate_line_break_information,
+                Layout::align_consecutive_macros,
+                |layout| layout.align_consecutive_short_case_statements(true),
+                |layout| layout.align_consecutive_short_case_statements(false),
+                Layout::align_consecutive_declarations,
+                Layout::align_consecutive_bit_fields,
+                Layout::align_consecutive_assignments,
+                Layout::align_chained_conditionals,
+                Layout::align_trailing_comments,
+                Layout::align_escaped_newlines,
+                Layout::align_array_initializers,
+            ];
+            for pass in passes {
+                if budget::spent().is_some() {
+                    return Replacements::default();
+                }
+                pass(&mut layout);
+            }
             self.generate_changes(&layout.changes);
         }
         self.replaces.take()
@@ -306,6 +315,9 @@ impl<'a, 's> WhitespaceManager<'a, 's> {
                 {
                     continue;
                 }
+            }
+            if is_spent() {
+                return;
             }
             if !change.create_replacement {
                 continue;
@@ -449,6 +461,10 @@ impl<'a, 's> WhitespaceManager<'a, 's> {
 }
 
 fn append_repeated(text: &mut String, count: u32, character: char) {
+    budget::reserve(count as usize);
+    if budget::spent().is_some() {
+        return;
+    }
     text.extend(std::iter::repeat_n(character, count as usize));
 }
 

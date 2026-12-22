@@ -6,6 +6,7 @@ Translated to Rust and changed for rasp. */
 use std::sync::LazyLock;
 
 use crate::analyzer::{Analyzer, Context};
+use crate::budget::is_spent;
 use crate::kinds::{Kind, TT};
 use crate::line::Line;
 use crate::posix_regex::PosixRegex;
@@ -295,6 +296,9 @@ impl Analyzer for NamespaceEndCommentsFixer {
         let mut namespace_token_name = "";
         let mut compacted_namespaces: usize = 0;
         for (index, &end_line) in lines.iter().enumerate() {
+            if is_spent() {
+                break;
+            }
             let Some(namespace_tok) = namespace_token(end_line, lines) else {
                 continue;
             };

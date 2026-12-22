@@ -3,6 +3,7 @@ ported from `clang/lib/Format/TokenAnnotator.cpp` of LLVM 23.1.8.
 Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 Translated to Rust and changed for rasp. */
 
+use crate::budget::is_spent;
 use crate::kinds::{Kind, Prec, TT};
 use crate::line::Line;
 use crate::style::{BreakBinaryOperationsStyle, FormatStyle};
@@ -220,7 +221,10 @@ impl<'a, 's> ExpressionParser<'a, 's> {
     }
 
     fn next(&mut self, skip_past_leading_comments: bool) {
-        self.current = self.current.and_then(FormatToken::nxt);
+        self.current = self
+            .current
+            .and_then(FormatToken::nxt)
+            .filter(|_| !is_spent());
         while let Some(current) = self.current
             && (current.newlines_before.get() == 0 || skip_past_leading_comments)
             && current.is_trailing_comment()

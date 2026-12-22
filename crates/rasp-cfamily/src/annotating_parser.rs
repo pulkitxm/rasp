@@ -10,6 +10,7 @@ mod token_type;
 use rustc_hash::FxHashSet;
 
 use crate::annotator::TokenAnnotator;
+use crate::budget::is_spent;
 use crate::expression_parser::ExpressionParser;
 use crate::kinds::{Kind, LangOpts, TT};
 use crate::lexer::is_clang_format_off;
@@ -228,7 +229,7 @@ impl<'a, 'r> AnnotatingParser<'a, 'r> {
             .set(self.context().binding_strength);
         self.modify_context(current);
         self.determine_token_type(current);
-        self.current = current.nxt();
+        self.current = current.nxt().filter(|_| !is_spent());
         self.reset_token_metadata();
     }
 

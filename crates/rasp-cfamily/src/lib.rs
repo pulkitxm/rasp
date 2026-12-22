@@ -2,6 +2,7 @@ pub mod analyzer;
 pub mod annotating_parser;
 pub mod annotator;
 pub mod breakable_token;
+pub mod budget;
 pub mod comma_list;
 pub mod config;
 pub mod definition_separator;

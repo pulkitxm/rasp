@@ -5,6 +5,7 @@ Translated to Rust and changed for rasp. */
 
 use rustc_hash::FxHashMap;
 
+use crate::budget::is_spent;
 use crate::kinds::Kind;
 use crate::token::{Arenas, Tok, continues_line_comment};
 
@@ -70,6 +71,10 @@ impl<'a> TokenSource<'a> {
     }
 
     fn indexed_next(&mut self) -> Tok<'a> {
+        if is_spent() {
+            self.position = Some(self.tokens.len());
+            return self.last;
+        }
         if let Some(position) = self.position {
             let token = self.at(position);
             if token.is(Kind::Eof) {
