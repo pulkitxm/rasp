@@ -116,7 +116,7 @@ const guide: CommandGuide = {
           },
         },
         "Exports of entry files are not reported by default, since other packages or tools use them. `--include-entry-exports` reports them too.",
-        "A script file that the config of a build tool names is an entry file, for example `laravel({ input: [\"resources/js/app.js\"] })` in `vite.config.js` or `mix.js(...)` in the `webpack.mix.js` of Laravel Mix. With `@inertiajs/vite` the files in `resources/js/pages` are entry files.",
+        'A script file that the config of a build tool names is an entry file, for example `laravel({ input: ["resources/js/app.js"] })` in `vite.config.js` or `mix.js(...)` in the `webpack.mix.js` of Laravel Mix. The same goes for a `gulpfile.js`, a `Gruntfile.js` and a build script that `package.json` starts with node. With `@inertiajs/vite` the files in `resources/js/pages` are entry files.',
         { h3: "Python" },
         "rasp parses every Python file under the paths you pass, or the project root, and applies vulture's rules. Each finding has a vulture code and a confidence: 100% for code after `return`, `raise`, `break` or `continue`, 90% for unused imports, and 60% for functions, classes, methods, attributes, properties and variables, which other code might reach in ways a static scan cannot see. The standard library whitelists that vulture ships are built in.",
         {

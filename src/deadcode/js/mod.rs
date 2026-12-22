@@ -10,7 +10,7 @@ pub(crate) mod plugins;
 mod scripts;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 use oxc_resolver::{ResolveError, ResolveOptions, Resolver, TsconfigDiscovery};
@@ -921,22 +921,54 @@ fn config_matches(dir: &Path, patterns: &[String]) -> Vec<PathBuf> {
     out
 }
 
-fn named_scripts(config: &Path) -> Vec<PathBuf> {
+fn named_scripts(config: &Path, root: &Path, patterns: bool) -> Vec<PathBuf> {
     let Some(dir) = config.parent() else {
         return Vec::new();
     };
     let Ok(text) = crate::engine::read_text(config) else {
         return Vec::new();
     };
-    existing_scripts(dir, &parse::parse(config, &text, true).strings)
+    let mut names = parse::parse(config, &text, true).strings;
+    if !patterns {
+        names.retain(|name| !name.contains('*'));
+    }
+    let mut scripts = existing_scripts(dir, &names);
+    if dir != root {
+        scripts.extend(existing_scripts(root, &names));
+    }
+    scripts
+}
+
+fn below(dir: &Path, name: &str) -> PathBuf {
+    let mut path = dir.to_path_buf();
+    for part in Path::new(name).components() {
+        match part {
+            Component::ParentDir => _ = path.pop(),
+            Component::Normal(part) => path.push(part),
+            Component::Prefix(_) | Component::RootDir | Component::CurDir => {}
+        }
+    }
+    path
 }
 
 fn existing_scripts(dir: &Path, names: &[String]) -> Vec<PathBuf> {
-    names
+    let (patterns, names): (Vec<&String>, Vec<&String>) = names
         .iter()
-        .map(|name| dir.join(name.trim_start_matches("./").trim_start_matches('/')))
-        .filter(|path| is_script(path) && path.is_file())
-        .collect()
+        .filter(|name| is_script(Path::new(name)) && !name.starts_with('!'))
+        .partition(|name| name.contains('*'));
+    let mut scripts: Vec<PathBuf> = names
+        .iter()
+        .map(|name| below(dir, name))
+        .filter(|path| path.is_file())
+        .collect();
+    if !patterns.is_empty() {
+        let patterns: Vec<String> = patterns
+            .iter()
+            .map(|pattern| pattern.trim_start_matches("./").to_owned())
+            .collect();
+        scripts.extend(config_matches(dir, &patterns));
+    }
+    scripts
 }
 
 fn tokens(text: &str) -> Vec<String> {
@@ -1451,7 +1483,11 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     );
                 }
                 if is_script(&path) {
-                    entries.extend(named_scripts(&path));
+                    entries.extend(named_scripts(
+                        &path,
+                        &ws.dir,
+                        matches!(plugin.name.as_str(), "gulp" | "grunt"),
+                    ));
                     _ = string_files.insert(path.clone());
                     _ = entries.insert(path);
                 } else if path.file_name().is_some_and(|n| n != "package.json")
@@ -1493,6 +1529,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                     .chain(source_candidates(root, file))
                 {
                     if is_script(&path) {
+                        entries.extend(named_scripts(&path, &ws.dir, true));
                         _ = entries.insert(path);
                         break;
                     }
