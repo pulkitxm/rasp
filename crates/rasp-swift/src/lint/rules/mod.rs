@@ -7,6 +7,7 @@ mod function_parameter_count;
 mod generic_type_name;
 mod identifier_name;
 mod ids;
+mod inclusive_language;
 mod large_tuple;
 mod line_length;
 mod mark;
@@ -77,6 +78,7 @@ pub static RULES: &[Rule] = &[
     function_parameter_count::RULE,
     generic_type_name::RULE,
     identifier_name::RULE,
+    inclusive_language::RULE,
     large_tuple::RULE,
     line_length::RULE,
     mark::RULE,
