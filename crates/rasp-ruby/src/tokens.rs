@@ -11,7 +11,8 @@ pub(crate) fn normalize(src: &Source, raw: Vec<Token>, comments: &[(u32, u32)]) 
     let mut out: Vec<Token> = Vec::with_capacity(raw.len() + comments.len());
     let mut at = 0;
     let mut last = 0;
-    let mut heredoc = 0_usize;
+    let mut open: Vec<Option<u32>> = Vec::new();
+    let mut bodies: Vec<(u32, u32)> = Vec::new();
     while at < raw.len() {
         let token = raw[at];
         if token.kind == "tNL" {
@@ -24,15 +25,17 @@ pub(crate) fn normalize(src: &Source, raw: Vec<Token>, comments: &[(u32, u32)]) 
         }
         let opens = matches!(token.kind, "tSTRING_BEG" | "tXSTRING_BEG");
         if opens && src.char(token.begin as usize) == Some('<') && token.end > token.begin + 2 {
-            if heredoc == 0 {
+            if open.is_empty() {
                 last = token.end;
             }
-            heredoc += 1;
-        } else if heredoc > 0 {
+            open.push(raw.get(at + 1).map(|body| body.begin));
+        } else if !open.is_empty() {
             if opens {
-                heredoc += 1;
-            } else if matches!(token.kind, "tSTRING_END" | "tLABEL_END") {
-                heredoc -= 1;
+                open.push(None);
+            } else if matches!(token.kind, "tSTRING_END" | "tLABEL_END")
+                && let Some(Some(begin)) = open.pop()
+            {
+                bodies.push((begin, token.end + 1));
             }
         } else {
             last = token.end;
@@ -46,8 +49,8 @@ pub(crate) fn normalize(src: &Source, raw: Vec<Token>, comments: &[(u32, u32)]) 
                         begin: token.begin,
                         end: raw[end].end,
                     });
-                    heredoc = heredoc.saturating_sub(1);
-                    last = if heredoc == 0 { raw[end].end } else { last };
+                    open.pop();
+                    last = if open.is_empty() { raw[end].end } else { last };
                     at = end + 1;
                     continue;
                 }
@@ -76,12 +79,31 @@ pub(crate) fn normalize(src: &Source, raw: Vec<Token>, comments: &[(u32, u32)]) 
                     ..token
                 });
             }
+            "tSPACE" if out.last().is_some_and(|last| last.kind.ends_with("_BEG")) => {}
+            "tSPACE" => {
+                let text = src.slice(token.begin as usize, token.end as usize);
+                let blank = text.find('\n').map_or(text.len(), |at| at.max(1));
+                out.push(Token {
+                    end: token.begin + to_u32(blank),
+                    ..token
+                });
+            }
             "tSTRING_CONTENT" => {
                 let end = match raw.get(at + 1) {
                     Some(next) if next.begin >= token.begin && next.begin < token.end => next.begin,
                     _ => token.end,
                 };
-                lines(src, Token { end, ..token }, &mut out);
+                for (begin, end) in outside(&bodies, token.begin, end) {
+                    lines(
+                        src,
+                        Token {
+                            begin,
+                            end,
+                            ..token
+                        },
+                        &mut out,
+                    );
+                }
             }
             "tUMINUS_NUM" => out.push(Token {
                 kind: "tUNARY_NUM",
@@ -115,16 +137,19 @@ pub(crate) fn normalize(src: &Source, raw: Vec<Token>, comments: &[(u32, u32)]) 
     }));
     out.sort_by_key(|token| token.begin);
     out.dedup();
-    let empty_space = |out: &[Token], at: usize| {
-        out[at].kind == "tSPACE"
-            && out[at].begin == out[at].end
-            && at > 0
-            && out[at - 1].kind.ends_with("_BEG")
-    };
-    let keep: Vec<_> = (0..out.len()).map(|at| !empty_space(&out, at)).collect();
-    let mut keep = keep.into_iter();
-    out.retain(|_| keep.next().unwrap_or(true));
     out
+}
+
+fn outside(bodies: &[(u32, u32)], begin: u32, end: u32) -> Vec<(u32, u32)> {
+    let mut parts = vec![(begin, end)];
+    for &(first, last) in bodies {
+        parts = parts
+            .into_iter()
+            .flat_map(|(begin, end)| [(begin, end.min(first)), (begin.max(last), end)])
+            .filter(|(begin, end)| begin < end)
+            .collect();
+    }
+    parts
 }
 
 fn newline(src: &Source, token: Token, last: u32) -> Token {
