@@ -36,7 +36,7 @@ struct Stamp {
 }
 
 impl Stamp {
-    fn of(meta: &FileStat) -> Self {
+    const fn of(meta: &FileStat) -> Self {
         Self {
             size: meta.st_size,
             modified: TimeSpec::new(meta.st_mtime, meta.st_mtime_nsec),

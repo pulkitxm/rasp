@@ -591,7 +591,7 @@ fn watches() -> usize {
     std::fs::read_to_string("/proc/sys/fs/inotify/max_user_watches")
         .ok()
         .and_then(|most| most.trim().parse::<usize>().ok())
-        .map_or(usize::MAX, |most| most / 4)
+        .map_or(usize::MAX, |most| most >> 2)
 }
 
 fn read(pipe: Option<impl Read>) -> Vec<u8> {

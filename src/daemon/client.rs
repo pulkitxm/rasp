@@ -166,7 +166,7 @@ fn query<T>(
 
 pub(crate) fn stop(root: &Path) -> Stopped {
     let mut stopped = Stopped::NoneRan;
-    for socket in place::top(root).map(Place::every).unwrap_or_default() {
+    for socket in place::top(root).map_or_else(Default::default, Place::every) {
         let told = query(&socket, &Ask::Stop, |reply| {
             matches!(reply, Reply::Stopping).then_some(())
         });
