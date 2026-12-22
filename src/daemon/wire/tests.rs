@@ -42,7 +42,7 @@ fn a_talker_that_never_ends_its_line_is_left() {
         }
     });
     let begun = Instant::now();
-    _ = receive::<u8>(&ours, Duration::from_millis(100)).unwrap_err();
+    drop(receive::<u8>(&ours, Duration::from_millis(100)).unwrap_err());
     assert!(begun.elapsed() < SOON);
     drop(ours);
     talker.join().unwrap();
