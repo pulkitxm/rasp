@@ -11,7 +11,7 @@ use crate::lexer::is_number;
 use crate::lint::fix::Edit;
 use crate::lint::shell::Shell;
 use crate::lint::tree::{Id, Tree};
-use crate::lint::words::{assign_name, is_name, literal, param_name, part_literal};
+use crate::lint::words::{assign_name, brace_spans, is_name, literal, param_name, part_literal};
 use crate::walk::Node;
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
@@ -191,8 +191,7 @@ fn aliases(lint: &mut Lint<'_, '_>, args: &[Operand<'_>]) {
             WordPart::Single(single) => single.value.contains('='),
             _ => false,
         });
-        if assigns && let Some(part) = first_expansion(&arg.word.parts) {
-            let span = (part.pos().offset() as usize, part.end().offset() as usize);
+        if assigns && let Some(span) = first_expansion(arg.word) {
             lint.span(
                 2139,
                 Severity::Warning,
@@ -203,12 +202,52 @@ fn aliases(lint: &mut Lint<'_, '_>, args: &[Operand<'_>]) {
     }
 }
 
-fn first_expansion(parts: &[WordPart]) -> Option<&WordPart> {
-    parts.iter().find_map(|part| match part {
-        WordPart::Double(double) => first_expansion(&double.parts),
-        WordPart::Lit(_) | WordPart::Single(_) | WordPart::Glob(_) => None,
-        _ => Some(part),
+fn first_expansion(word: &Word) -> Option<(usize, usize)> {
+    let whole = |part: &WordPart| (part.pos().offset() as usize, part.end().offset() as usize);
+    let braces = brace_spans(word);
+    word.parts.iter().find_map(|part| {
+        let span = whole(part);
+        let brace = braces
+            .iter()
+            .find(|(from, to)| *to > span.0 && *from < span.1);
+        let found = match part {
+            WordPart::Double(double) => double
+                .parts
+                .iter()
+                .find(|part| !matches!(part, WordPart::Lit(_)))
+                .map(whole),
+            WordPart::Lit(lit) => {
+                first_glob(&lit.value).map(|(from, to)| (span.0 + from, span.0 + to))
+            }
+            WordPart::Single(_) => None,
+            _ => Some(span),
+        };
+        match (brace, found) {
+            (Some(brace), Some(found)) => Some(*brace.min(&found)),
+            (brace, found) => found.or_else(|| brace.copied()),
+        }
     })
+}
+
+fn first_glob(text: &str) -> Option<(usize, usize)> {
+    let mut at = 0;
+    for piece in pieces(text) {
+        let rest = text.get(at..)?;
+        match piece {
+            Piece::Text(text) => at += text.len(),
+            Piece::Any => return Some((at, at + 1)),
+            Piece::One => {
+                let size = if rest.starts_with('[') {
+                    bracket_end(rest)?
+                } else {
+                    1
+                };
+                return Some((at, at + size));
+            }
+            Piece::Brace => return None,
+        }
+    }
+    None
 }
 
 fn expr(lint: &mut Lint<'_, '_>, args: &[Operand<'_>]) {

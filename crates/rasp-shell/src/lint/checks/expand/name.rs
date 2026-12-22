@@ -111,7 +111,12 @@ fn called(lint: &mut Lint<'_, '_>, id: Id, call: &CallExpr) {
             "The shell expands this pattern and runs the first file that matches.",
         );
     }
-    let bare = leads(lint.tree, id, call);
+    let tree = lint.tree;
+    let coprocess = tree
+        .ancestors(id)
+        .nth(1)
+        .is_some_and(|id| matches!(tree.node(id), Node::Command(Command::Coproc(_))));
+    let bare = leads(tree, id, call) && !coprocess;
     if !ends_in_class(&units) {
         last_letter(lint, (name_id, name), bare);
     }

@@ -126,7 +126,7 @@ fn double_chain<'a>(tree: &Tree<'a>, id: Id, expr: &'a TestExpr) -> Option<Chain
             let start = tree
                 .src
                 .get(..start)?
-                .rfind(|c: char| !c.is_ascii_alphabetic() && c != '-')?
+                .rfind(|c: char| !c.is_alphabetic() && c != '-')?
                 + 1;
             let text = first_sign(tree.src.get(start..)?)?;
             only(Cond::Unary(
@@ -239,7 +239,7 @@ pub(super) fn first_sign(text: &str) -> Option<&str> {
     let bare = text.get(usize::from(quote.is_some())..)?;
     let len = if let Some(name) = bare.strip_prefix('-') {
         1 + name
-            .find(|c: char| !c.is_ascii_alphabetic())
+            .find(|c: char| !c.is_alphabetic())
             .unwrap_or(name.len())
     } else {
         ["==", "!=", "=~", "<=", ">=", "&&", "||", "=", "<", ">", "!"]
@@ -257,7 +257,7 @@ pub(super) fn first_sign(text: &str) -> Option<&str> {
 
 fn is_unary(raw: &str) -> bool {
     raw.strip_prefix('-')
-        .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_alphabetic()))
+        .is_some_and(|rest| !rest.is_empty() && rest.chars().all(char::is_alphabetic))
 }
 
 pub(super) fn is_known_binary(op: &str) -> bool {

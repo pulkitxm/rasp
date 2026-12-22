@@ -309,7 +309,7 @@ fn repeated(lint: &mut Lint<'_, '_>, start: usize) {
     let blank = [' ', '\t'];
     while let Some(rest) = lint.tree.src.get(at + 1..) {
         let after = rest.trim_start_matches(blank);
-        if !after.starts_with('!') || after.len() == rest.len() {
+        if !after.starts_with('!') {
             return;
         }
         error(

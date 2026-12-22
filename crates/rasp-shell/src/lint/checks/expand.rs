@@ -3,7 +3,7 @@ mod bracket;
 mod class;
 mod command;
 mod concat;
-pub(super) mod flat;
+mod flat;
 mod glob;
 mod home;
 mod looped;

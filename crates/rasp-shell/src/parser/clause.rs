@@ -156,7 +156,16 @@ impl Parser<'_> {
         let old = self.pre_nested(quote::ARITHM_EXPR_LET);
         self.next()?;
         let mut exprs = Vec::new();
-        while !self.stop_token() && !self.peek_redir() {
+        while !self.stop_token() {
+            if self.peek_redir() {
+                if !self.wide {
+                    break;
+                }
+                let own = std::mem::replace(&mut self.quote, old.quote);
+                self.do_redirect(stmt)?;
+                self.quote = own;
+                continue;
+            }
             let Some(expr) = self.arithm_expr(true)? else {
                 break;
             };

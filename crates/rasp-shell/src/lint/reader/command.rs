@@ -840,10 +840,10 @@ impl Reader {
     pub(super) fn assignment(&mut self) -> Res<bool> {
         let start = self.at;
         let repairs = self.repairs.lengths();
-        if !self.peek().is_some_and(is_name_start) {
+        if !self.peek().is_some_and(|c| c == '_' || c.is_alphabetic()) {
             return Ok(false);
         }
-        _ = self.eat_while(is_name);
+        _ = self.eat_while(|c| c == '_' || c.is_alphanumeric());
         let name = self.at;
         let mut subscripts = Vec::new();
         while self.peek() == Some('[') {
@@ -855,12 +855,13 @@ impl Reader {
             subscripts.push((open + 1, self.at - 1));
         }
         self.at += self.after_continuations(0);
-        if !self.eat("+=") && !self.eat("=") {
+        let append = self.eat("+=");
+        if !append && !self.eat("=") {
             self.repairs.truncate(repairs);
             self.at = start;
             return Ok(false);
         }
-        if self.peek() == Some('=') && self.look(1) != Some('=') {
+        if self.peek() == Some('=') && (append || self.look(1) != Some('=')) {
             self.note_at(1097, self.at);
         }
         let owner: String = self.slice(start, name).iter().collect();
