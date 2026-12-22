@@ -55,3 +55,11 @@ $x: (a: not($b), b: - $x, c: - 1px, d: - f(1), e: - ($a));
 @if $config and map.has-key($config, theme-type) and not list.index((light, dark, color-scheme), map.get($config, theme-type)) { a { b: c } }
 .a { @if not($toggle-button-foreground-focus) and $toggle-button-background-focus-hover { b: c } }
 .a { @if not($icon-disabled-color-of-the-button) and not($label-disabled-color-of-the-button) and $label-color { b: c } }
+
+@if ($a)or not $b {
+  a: b;
+}
+
+@if ($x * a)and not 50% {
+  a: b;
+}

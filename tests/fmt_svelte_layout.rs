@@ -5,7 +5,7 @@ mod svelte;
 
 use std::process::Command;
 
-use svelte::{check as keeps, check_with_prettier as check};
+use svelte::{check as keeps, check_with_prettier as check, rasp};
 
 #[test]
 fn a_script_body_fits_the_width_left_after_its_indent() {
@@ -1185,4 +1185,39 @@ a{ b:c}
 </div>
 ",
     );
+}
+
+#[test]
+fn an_ignored_text_at_the_end_of_its_parent_stays_as_written() {
+    for source in [
+        "{#if a}\n  <!-- prettier-ignore -->\n  some   text\n{/if}\n",
+        "{#each a as b}\n  <p>a</p>\n  <!-- prettier-ignore -->\n  some   text\n    more\n{/each}\n",
+        "<div>\n  <!-- prettier-ignore -->\n  some   text\n</div>\n",
+    ] {
+        keeps("{}", source, source);
+    }
+    keeps(
+        "{}",
+        "<h1   >x</h1>\n{#if a}\n  <!-- prettier-ignore -->\n  some   text\n{/if}\n",
+        "<h1>x</h1>\n{#if a}\n  <!-- prettier-ignore -->\n  some   text\n{/if}\n",
+    );
+}
+
+#[test]
+fn code_as_written_that_ends_in_a_line_comment_keeps_its_line_break() {
+    for source in [
+        "{@debug a // c\n}\n",
+        "<h1>x</h1>{a b // c\n}\n",
+        "<p title={a b // c\n}>x</p>\n",
+        "{#if a b // c\n}x{/if}\n",
+        "{@const a b // c\n}\n",
+        "{a b 'http://x'}\n",
+    ] {
+        let once = rasp("{}", source);
+        assert_eq!(rasp("{}", &once), once, "{source}");
+        assert_eq!(
+            once.split_whitespace().collect::<String>(),
+            source.split_whitespace().collect::<String>()
+        );
+    }
 }

@@ -6,6 +6,7 @@ pub(crate) struct Scan {
     pub(crate) type_commas: Vec<usize>,
     pub(crate) opens: Vec<usize>,
     pub(crate) comments: bool,
+    pub(crate) open_comment: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,8 +115,9 @@ impl Scanner<'_> {
                 b'`' => self.template()?,
                 b'/' if self.peek(1) == b'/' => {
                     self.scan.comments = true;
-                    self.at += memchr::memchr(b'\n', self.bytes.get(self.at..)?)
-                        .unwrap_or(self.bytes.len() - self.at);
+                    let end = memchr::memchr(b'\n', self.bytes.get(self.at..)?);
+                    self.scan.open_comment = end.is_none();
+                    self.at += end.unwrap_or(self.bytes.len() - self.at);
                 }
                 b'/' if self.peek(1) == b'*' => {
                     self.scan.comments = true;

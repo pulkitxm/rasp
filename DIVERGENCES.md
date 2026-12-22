@@ -805,6 +805,29 @@ Prettier prints the following, and rasp prints the source:
 
 rasp also keeps other code that the plugin loses: the key of a renamed value with a default (`{#each list as { a: b = 1 }}`), all parts of `<svelte:element this="{a}{b}">`, the comments in `<svelte:options>`, and a text after `<!-- prettier-ignore -->` that stands before a script. An attribute with a double quote in its value, such as `generics='T extends "a" | "b"'`, keeps its single quotes, as the plugin would print double quotes inside double quotes. A block that holds only a space, such as `{#if a} {/if}`, keeps one space where the plugin prints two, and so does the text after a block element. A comment inside a pattern, such as `{#each a as { b /* c */ }}`, or in a `{@debug}` tag stays, where the plugin removes it. With `svelteSortOrder: "none"` a page that holds only a script is formatted, where the plugin prints an empty file. After a nested script or style with `<!-- prettier-ignore -->`, the next element is formatted, which the plugin leaves as written.
 
+## Svelte: an ignored text at the end of its parent gets no blank line
+
+A text below `<!-- prettier-ignore -->` stays as written. When it is the last thing in a block or an element, prettier-plugin-svelte 4.2.0 prints its last line break twice, so each run adds an empty line. rasp keeps such a text and prints the line break once.
+
+With the source:
+
+```text
+{#if ready}
+  <!-- prettier-ignore -->
+  some   text
+{/if}
+```
+
+Prettier prints the following, and rasp prints the source:
+
+```text
+{#if ready}
+  <!-- prettier-ignore -->
+  some   text
+
+{/if}
+```
+
 ## Svelte: a chain of calls in a block header stays on one line
 
 prettier-plugin-svelte 4.2.0 prints the header of a block on one line, except that Prettier has already broken some chains of calls when the plugin joins the lines. rasp prints them on one line too.

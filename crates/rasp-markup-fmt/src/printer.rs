@@ -48,6 +48,18 @@ fn block_breaks(text: &str) -> Vec<Doc<'_>> {
     parts
 }
 
+fn as_written(code: &str) -> Doc<'_> {
+    let open_comment = scan_all(code).map_or_else(
+        || code.lines().last().is_some_and(|line| line.contains("//")),
+        |scan| scan.open_comment,
+    );
+    if open_comment {
+        Doc::List(vec![Doc::Text(code), Doc::Hardline])
+    } else {
+        Doc::Text(code)
+    }
+}
+
 fn whitespace(text: &str) -> Doc<'static> {
     match text.matches('\n').count() {
         0 if text.is_empty() => EMPTY,
@@ -148,7 +160,7 @@ impl<'a> Printer<'a, '_> {
         match self.formatted(code, text) {
             Some(elements) if js.single_line => Doc::Code(code::single_line(&elements)),
             Some(elements) => Doc::Code(elements),
-            None => Doc::Text(text),
+            None => as_written(text),
         }
     }
 
@@ -194,7 +206,10 @@ impl<'a> Printer<'a, '_> {
         {
             return Doc::Text(self.text(&expanded));
         }
-        Doc::List(vec![Doc::Text(" "), pattern.unwrap_or(Doc::Text(text))])
+        Doc::List(vec![
+            Doc::Text(" "),
+            pattern.unwrap_or_else(|| as_written(text)),
+        ])
     }
 
     fn report_unless_named(&self, code: &'a str) {
@@ -645,7 +660,7 @@ impl<'a> Printer<'a, '_> {
         if ignores && !node.is_blank_text() && (self.ignore_range || !is_embed) {
             self.ignore_next = false;
             return match node.kind {
-                Kind::Text(text) if node.start == node.end => Doc::List(block_breaks(text)),
+                Kind::Text(text) => Doc::List(block_breaks(text)),
                 _ => self.raw(node.start, node.end),
             };
         }
@@ -689,7 +704,7 @@ impl<'a> Printer<'a, '_> {
                     });
                 Doc::List(vec![
                     Doc::Text("{"),
-                    doc.unwrap_or(Doc::Text(code)),
+                    doc.unwrap_or_else(|| as_written(code)),
                     Doc::Text("}"),
                 ])
             }
@@ -697,8 +712,11 @@ impl<'a> Printer<'a, '_> {
                 let names: Vec<&str> = code.split(',').map(str::trim).collect();
                 if !names.iter().all(|name| pattern::is_identifier(name)) && !code.is_empty() {
                     self.report_unless_named(code);
-                    let written = code.trim();
-                    return Doc::Text(self.text(&format!("{{@debug {written}}}")));
+                    return Doc::List(vec![
+                        Doc::Text("{@debug "),
+                        as_written(code.trim()),
+                        Doc::Text("}"),
+                    ]);
                 }
                 let names = names.join(", ");
                 let space = if names.is_empty() { "" } else { " " };
@@ -730,7 +748,7 @@ impl<'a> Printer<'a, '_> {
                     .and_then(|mut elements| {
                         code::strip_function(&mut elements).then_some(Doc::Code(elements))
                     })
-                    .unwrap_or(Doc::Text(code));
+                    .unwrap_or_else(|| as_written(code));
                 Doc::List(vec![
                     Doc::Text("{#snippet "),
                     signature,
@@ -747,12 +765,13 @@ impl<'a> Printer<'a, '_> {
             typescript: self.typescript,
             single_quote: false,
         };
-        let doc = self
-            .formatted(kind, code)
-            .map_or(Doc::Text(code), |mut elements| {
+        let doc = self.formatted(kind, code).map_or_else(
+            || as_written(code),
+            |mut elements| {
                 code::strip_parens(&mut elements);
                 Doc::Code(elements)
-            });
+            },
+        );
         Doc::List(vec![Doc::Text("{@const "), doc, Doc::Text("}")])
     }
 
@@ -1291,14 +1310,15 @@ impl<'a> Printer<'a, '_> {
             single_quote: false,
         };
         let sequence = scan_all(unparenthesized(code)).is_some_and(|scan| !scan.commas.is_empty());
-        let contents = self
-            .formatted(kind, code)
-            .map_or(Doc::Text(code), |mut elements| {
+        let contents = self.formatted(kind, code).map_or_else(
+            || as_written(code),
+            |mut elements| {
                 if sequence {
                     code::strip_parens(&mut elements);
                 }
                 Doc::Code(elements)
-            });
+            },
+        );
         Doc::List(vec![
             Doc::Text(name),
             Doc::Text("={"),

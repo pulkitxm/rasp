@@ -193,3 +193,11 @@ $x: (
     b: c;
   }
 }
+
+@if ($a) or not $b {
+  a: b;
+}
+
+@if ($x * a) and not 50% {
+  a: b;
+}

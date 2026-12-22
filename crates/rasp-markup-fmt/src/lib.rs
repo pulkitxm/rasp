@@ -93,14 +93,15 @@ pub fn format_svelte<'a>(
     options: &SvelteOptions,
     embed: &Embed<'a, '_>,
 ) -> Result<String, SvelteError> {
-    let trimmed = source.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    let around = |c: char| c.is_whitespace() || c == '\u{feff}';
+    let trimmed = source.trim_matches(around);
     let text: &'a str = if trimmed.contains('\r') {
         allocator.alloc_str(&trimmed.replace("\r\n", "\n").replace('\r', "\n"))
     } else {
         allocator.alloc_str(trimmed)
     };
     let root = parser::parse(text).map_err(|error| {
-        let lead = source.len() - source.trim_start().len();
+        let lead = source.len() - source.trim_start_matches(around).len();
         let before = text.get(..error.at).unwrap_or_default();
         let line = source.get(..lead).unwrap_or_default().matches('\n').count()
             + before.matches('\n').count()

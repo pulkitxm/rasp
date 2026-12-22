@@ -933,6 +933,10 @@ pub(super) fn write_condition_chain<'a>(
             glued[i + 1] = !before;
             glued[i + 2] = !after;
         }
+        if let [CondPart::Value(_), CondPart::Op(..), CondPart::Op(_, OpClass::Not)] = window {
+            glued[i + 1] = false;
+            glued[i + 2] = false;
+        }
     }
     let parts_ref = &parts;
     let inner = format_with(move |f: &mut CssFormatter<'_, 'a>| {
