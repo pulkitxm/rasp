@@ -15,7 +15,9 @@ use oxc_css_parser::ast::{
 };
 use oxc_formatter_core::{
     FormatElement, Placeholder, PlaceholderPiece, SourceText, arena_cow_str,
-    builders::{group, hard_line_break, indent, soft_line_break, soft_line_break_or_space, text},
+    builders::{
+        empty_line, group, hard_line_break, indent, soft_line_break, soft_line_break_or_space, text,
+    },
     write,
 };
 
@@ -85,6 +87,20 @@ pub(super) fn write_selector_list<'a>(
         Some((index, placeholder))
     });
 
+    if let Some(placeholder) = f.context().template_placeholder()
+        && let (Some(first), Some(last)) = (list.selectors.first(), list.selectors.last())
+    {
+        let source = f.context().source_text();
+        let start = first.span().start;
+        let last_word = source.slice_range(0, start).split_ascii_whitespace().next_back();
+        if last_word.is_some_and(|word| word.starts_with(placeholder.prefix)) {
+            let end = last.span().end;
+            let _ = f.context().comments().take_before(end);
+            write_text_with_placeholders(source.slice_range(start, end), placeholder, f);
+            return;
+        }
+    }
+
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
         for (i, complex) in list.selectors.iter().enumerate() {
             if i > 0 {
@@ -128,6 +144,14 @@ pub(super) fn write_selector_list<'a>(
                 let raw = source.slice_range(start, end);
                 // Comments inside the chunk are part of the verbatim text
                 let _ = f.context().comments().take_before(end);
+                if index == 0 && raw.starts_with(placeholder.prefix) {
+                    write_placeholder_rule_head(raw, placeholder, f);
+                    return;
+                }
+                if let Some(selectors) = degraded_selectors(raw, placeholder) {
+                    write_degraded_selectors(&selectors, placeholder, f);
+                    return;
+                }
                 // Emit each source line as a collapsed run of placeholders + text,
                 // joined by `hard_line_break()`.
                 // The degraded chunk is printed verbatim,
@@ -346,6 +370,103 @@ pub(super) fn write_interpolable_ident<'a>(
         write!(f, text(f.allocator().alloc_str(&joined)));
     } else {
         write!(f, text(raw));
+    }
+}
+
+fn write_placeholder_rule_head<'a>(
+    raw: &'a str,
+    placeholder: Placeholder<'_>,
+    f: &mut CssFormatter<'_, 'a>,
+) {
+    let is_name_end = |c: char| c.is_ascii_whitespace() || "(){}\"'\\;/[".contains(c);
+    let (name, after_name) = raw.split_at(raw.find(is_name_end).unwrap_or(raw.len()));
+    let params = after_name.trim_ascii_start();
+    let gap = &after_name[..after_name.len() - params.len()];
+    write_text_with_placeholders(name, placeholder, f);
+    if !gap.is_empty() {
+        match gap.matches('\n').count() {
+            0 => write!(f, " "),
+            1 => write!(f, hard_line_break()),
+            _ => write!(f, empty_line()),
+        }
+    }
+    write_text_with_placeholders(params, placeholder, f);
+}
+
+fn degraded_selectors<'a>(raw: &'a str, placeholder: Placeholder<'_>) -> Option<Vec<Vec<&'a str>>> {
+    const VERBATIM: &[char] = &['{', '}', '\'', '\\', '/', ';'];
+    const SEPARATORS: &[char] = &[',', '>', '+', '~'];
+    if raw.contains(VERBATIM) {
+        return None;
+    }
+    let mut selectors = vec![Vec::new()];
+    for word in raw.split_ascii_whitespace() {
+        let structured = word.find(placeholder.prefix).map_or(word, |at| &word[..at]);
+        let is_plain = structured.len() == word.len();
+        let ends_selector = is_plain && word.ends_with(',');
+        let name = if ends_selector { &word[..word.len() - 1] } else { structured };
+        if !has_simple_arguments(structured)
+            || word[structured.len()..].contains(['(', ')', '[', ']', '"'])
+            || (ends_selector && name.is_empty())
+            || (name.contains(SEPARATORS) && !is_combinator_word(word))
+        {
+            return None;
+        }
+        selectors.last_mut()?.push(if ends_selector { name } else { word });
+        if ends_selector {
+            selectors.push(Vec::new());
+        }
+    }
+    Some(selectors)
+}
+
+fn has_simple_arguments(word: &str) -> bool {
+    let mut rest = word;
+    while let Some(start) = rest.find(['(', ')', '[', ']', '"']) {
+        let after = &rest[start + 1..];
+        let argument = match rest.as_bytes()[start] {
+            b'(' => after.split_once(')').filter(|(argument, _)| {
+                argument.chars().all(|c| c.is_ascii_alphabetic() || ":.#-_".contains(c))
+            }),
+            b'[' => after.split_once(']').filter(|(argument, _)| {
+                argument.split_once("=\"").map_or(!argument.contains(['=', '"']), |(_, value)| {
+                    value.strip_suffix('"').is_some_and(|value| !value.contains('"'))
+                })
+            }),
+            _ => None,
+        };
+        let Some((_, after)) = argument else { return false };
+        rest = after;
+    }
+    true
+}
+
+fn is_combinator_word(word: &str) -> bool {
+    matches!(word, ">" | "+" | "~")
+}
+
+fn write_degraded_selectors<'a>(
+    selectors: &[Vec<&'a str>],
+    placeholder: Placeholder<'_>,
+    f: &mut CssFormatter<'_, 'a>,
+) {
+    for (i, words) in selectors.iter().enumerate() {
+        if i > 0 {
+            write!(f, [",", hard_line_break()]);
+        }
+        let body = format_with(|f: &mut CssFormatter<'_, 'a>| {
+            let mut after_combinator = false;
+            for (i, word) in words.iter().enumerate() {
+                if after_combinator {
+                    write!(f, " ");
+                } else if i > 0 {
+                    write!(f, soft_line_break_or_space());
+                }
+                write_text_with_placeholders(word, placeholder, f);
+                after_combinator = is_combinator_word(word);
+            }
+        });
+        write!(f, group(&indent(&body)));
     }
 }
 
