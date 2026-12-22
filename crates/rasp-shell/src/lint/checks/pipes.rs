@@ -1,7 +1,7 @@
 use super::super::shell::Shell;
 use super::super::tree::{Id, Tree};
 use super::super::words::{literal, part_literal, sole_part};
-use super::commands::{Arg, Cmd, flagged, stmt_span};
+use super::commands::{Arg, Cmd, flagged, leading, stmt_span};
 use super::feed::blank_end;
 use super::{Lint, Severity};
 use crate::ast::{Command, Word, WordPart};
@@ -21,6 +21,29 @@ const LISTED: &[&str] = &[
     "recursive",
     "after-context",
     "before-context",
+];
+
+const GREP_FLAGS: &str = "abchilnoqrsvwxEFGHLPR";
+const GREP_VALUES: &str = "defmABCD";
+const GREP_LONG: &[&str] = &[
+    "regexp",
+    "file",
+    "max-count",
+    "after-context",
+    "before-context",
+    "context",
+    "devices",
+    "directories",
+];
+const OTHER_COUNTS: &[&str] = &[
+    "c",
+    "m",
+    "L",
+    "w",
+    "bytes",
+    "chars",
+    "max-line-length",
+    "words",
 ];
 
 pub(super) const fn is_pipe(cmd: &Command) -> bool {
@@ -72,8 +95,12 @@ pub(super) fn check(lint: &mut Lint<'_, '_>, id: Id, pipefail: Option<bool>) {
     for call in calls.iter().skip(1).flatten() {
         if let Some(exits) = pipefail
             && matches!(call.base().as_deref(), Some("grep" | "egrep" | "fgrep"))
-            && (flagged(call.rest(), &["q", "quiet"])
-                || (exits && flagged(call.rest(), &["m", "max-count"])))
+            && grep_flags(call.rest()).is_some_and(|flags| {
+                flags.iter().any(|flag| {
+                    matches!(flag.as_str(), "q" | "quiet")
+                        || (exits && matches!(flag.as_str(), "m" | "max-count"))
+                })
+            })
         {
             lint.span(
                 2337,
@@ -91,6 +118,46 @@ pub(super) fn check(lint: &mut Lint<'_, '_>, id: Id, pipefail: Option<bool>) {
     if let [Some(left), Some(right)] = calls.as_slice() {
         replaced(lint, left, right);
     }
+}
+
+fn grep_flags(args: &[Arg<'_>]) -> Option<Vec<String>> {
+    let mut found = Vec::new();
+    let mut args = args.iter();
+    while let Some((_, word)) = args.next() {
+        let text = shown(word);
+        if text == "--" {
+            break;
+        }
+        if let Some(name) = text.strip_prefix("--") {
+            if GREP_LONG.contains(&name) {
+                _ = args.next()?;
+            }
+            let name = name.split_once('=').map_or(name, |(name, _)| name);
+            found.push(name.to_owned());
+        } else if let Some(letters) = text.strip_prefix('-') {
+            let mut letters = letters.chars();
+            while let Some(c) = letters.next() {
+                found.push(c.to_string());
+                if GREP_VALUES.contains(c) {
+                    if letters.next().is_none() {
+                        _ = args.next()?;
+                    }
+                    break;
+                }
+                if !GREP_FLAGS.contains(c) {
+                    return None;
+                }
+            }
+        }
+    }
+    Some(found)
+}
+
+fn shown(word: &Word) -> String {
+    let parts = word.parts.iter();
+    parts
+        .map(|part| part_literal(part, false).unwrap_or_else(|| "\u{1}".to_owned()))
+        .collect()
 }
 
 fn pair_of(lint: &mut Lint<'_, '_>, left: &Cmd<'_>, right: Option<&Cmd<'_>>) {
@@ -138,22 +205,30 @@ fn pair_of(lint: &mut Lint<'_, '_>, left: &Cmd<'_>, right: Option<&Cmd<'_>>) {
                 "Use `-print0 | xargs -0` or `-exec`. File names can hold spaces and newlines.",
             )
         }
-        (Some("grep"), Some("wc")) if !flagged(args, LISTED) && counts_lines(after) => (
-            2126,
-            Severity::Style,
-            whole,
-            "Use `grep -c` to count lines.",
-        ),
+        (Some("grep"), Some("wc"))
+            if !flagged(args, LISTED)
+                && !args.iter().any(|(_, word)| part_flag(word))
+                && counts_lines(after) =>
+        {
+            (
+                2126,
+                Severity::Style,
+                whole,
+                "Use `grep -c` to count lines.",
+            )
+        }
         _ => return,
     };
     lint.span(code, severity, span, message);
 }
 
+fn part_flag(word: &Word) -> bool {
+    let start = leading(word);
+    start.starts_with('-') && !start.starts_with("--") && literal(word).is_none()
+}
+
 fn splits_on_null(word: &Word) -> bool {
-    let parts = word.parts.iter();
-    let text: String = parts
-        .map(|part| part_literal(part, false).unwrap_or_else(|| "\u{1}".to_owned()))
-        .collect();
+    let text = shown(word);
     let name = text.trim_start_matches('-');
     (text.starts_with('-') && text.contains('0'))
         || ["null", "print0", "printf"]
@@ -162,11 +237,7 @@ fn splits_on_null(word: &Word) -> bool {
 }
 
 fn counts_lines(args: &[Arg<'_>]) -> bool {
-    let flags = super::commands::flags(args);
-    !flags.is_empty()
-        && flags
-            .iter()
-            .all(|(_, flag)| matches!(flag.as_str(), "l" | "lines"))
+    !args.is_empty() && !flagged(args, OTHER_COUNTS)
 }
 
 fn expansion(word: &Word) -> bool {

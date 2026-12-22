@@ -2,7 +2,7 @@ use super::super::tree::{Id, Tree};
 use super::super::words::{closes_test, literal};
 use super::commands::{Arg, Cmd, only_param, options, simple_name, stmt_span};
 use super::{Lint, Severity};
-use crate::ast::{ArithmExpr, BinaryCmd, Command, Stmt, TestExpr, Word};
+use crate::ast::{ArithmExpr, BinaryCmd, Command, Stmt, TestExpr, Word, WordPart};
 use crate::lint::fix::Edit;
 use crate::token::Token;
 use crate::walk::Node;
@@ -45,6 +45,7 @@ fn change(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {
         || (cmd.first() == cmd.name
             && matches!(args, [(_, word)] if literal(word)
                 .is_some_and(|text| text.bytes().all(|b| matches!(b, b'.' | b'/')))))
+        || matches!(args, [(_, word)] if matches!(word.parts.as_slice(), [WordPart::Proc(_)]))
         || guarded(lint.tree, cmd.id)
         || ends_function(lint.tree, cmd.id)
     {

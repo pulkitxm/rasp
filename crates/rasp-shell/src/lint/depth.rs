@@ -1,17 +1,20 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::Lint;
 use super::checks::{keyed_arrays, operand_depths};
 use super::directive::Directives;
+use super::sourced::Library;
 use super::tree::{Id, Tree};
 use super::words::literal;
-use crate::ast::{ArithmExpr, CallExpr, Command, Stmt, TestExpr, Word, WordPart};
+use crate::ast::{ArithmExpr, CallExpr, Command, DblQuoted, Stmt, TestExpr, Word, WordPart};
+use crate::parser::{self, Lang};
 use crate::token::Token;
 use crate::walk::Node;
 
 const OPTIONS: usize = 16;
 const TOP: usize = 2;
 const SOURCE: usize = 5;
+const APART: usize = 4;
 
 #[derive(Clone, Copy, Default)]
 struct Level {
@@ -27,6 +30,7 @@ struct Builder<'t, 'a> {
     keyed: HashSet<String>,
     levels: Vec<Level>,
     extra: Vec<usize>,
+    placed: HashMap<Id, usize>,
 }
 
 impl Depths {
@@ -37,6 +41,7 @@ impl Depths {
             keyed: keyed_arrays(tree),
             levels: Vec::with_capacity(tree.len()),
             extra: vec![0; tree.len()],
+            placed: HashMap::new(),
         };
         for (id, depth) in operand_depths(tree) {
             if let Some(extra) = builder.extra.get_mut(id) {
@@ -44,8 +49,14 @@ impl Depths {
             }
         }
         for id in 0..tree.len() {
-            let level = builder.level(id);
+            let mut level = builder.level(id);
+            if let Some(depth) = builder.placed.get(&id) {
+                level.depth = *depth;
+            }
             builder.levels.push(level);
+            if matches!(tree.node(id), Node::Command(Command::Let(_))) {
+                builder.quoted_sums(id, level.depth);
+            }
             if let Node::Word(word) = tree.node(id) {
                 builder.braces(id, word);
             }
@@ -82,6 +93,23 @@ fn negations(text: &str) -> usize {
     signs.filter(|c| *c == '!').count()
 }
 
+pub(super) fn in_brackets(tree: &Tree<'_>, id: Id) -> bool {
+    let Some(Node::Stmt(Stmt {
+        cmd: Some(Command::Call(call)),
+        ..
+    })) = tree.parent(id).map(|id| tree.node(id))
+    else {
+        return false;
+    };
+    let (Some(first), Some(last)) = (call.args.first(), call.args.last()) else {
+        return false;
+    };
+    let start = tree.span(id).0;
+    literal(first).as_deref() == Some("[")
+        && (first.pos().offset() as usize) < start
+        && start < last.pos().offset() as usize
+}
+
 impl Builder<'_, '_> {
     fn level(&self, id: Id) -> Level {
         let Some(parent) = self.tree.parent(id) else {
@@ -95,9 +123,8 @@ impl Builder<'_, '_> {
         let flat = match around {
             Node::Part(WordPart::Param(param)) => !param.naked_index(),
             Node::Arithm(_) | Node::List("offset" | "length") => above.flat,
-            Node::Command(Command::Let(cmd)) => {
-                !(self.tree.after(id) == self.tree.after(parent)
-                    && cmd.exprs.last().is_some_and(is_sum))
+            Node::Command(Command::Let(_)) => {
+                !matches!(self.tree.node(id), Node::Arithm(expr) if is_sum(expr))
             }
             _ => false,
         } || self.is_key(id, parent);
@@ -108,7 +135,7 @@ impl Builder<'_, '_> {
             Node::Part(WordPart::Param(param)) if param.naked_index() => 0,
             Node::Elem(elem) => usize::from(elem.index.is_some()),
             Node::Command(Command::Call(call)) if times(call) => 4,
-            Node::Redirect(_) if self.is_body(parent) => 0,
+            Node::Redirect(_) if self.is_body(parent) || in_brackets(self.tree, id) => 0,
             Node::Assign(_) if matches!(around, Node::Command(Command::Decl(cmd)) if cmd.variant.value == "nameref") => {
                 0
             }
@@ -220,6 +247,43 @@ impl Builder<'_, '_> {
         Level { depth, flat: false }
     }
 
+    fn quoted_sums(&mut self, id: Id, above: usize) {
+        let tree = self.tree;
+        let rest = tree.src.get(tree.span(id).1..).unwrap_or_default();
+        let ahead = rest.trim_start_matches([' ', '\t']);
+        let apart = ahead.len() < rest.len();
+        let flat = if ahead.starts_with('#') {
+            APART - 1
+        } else {
+            APART
+        };
+        for sum in tree.children(id) {
+            let Some((word, parts)) = tree.words(sum).next() else {
+                continue;
+            };
+            let [WordPart::Double(DblQuoted { dollar: false, .. })] = parts.parts.as_slice() else {
+                continue;
+            };
+            let (start, stop) = tree.span(word);
+            let text = tree.text((start + 1, stop - 1));
+            if !text.contains('$') {
+                continue;
+            }
+            let Some(depths) = inside(text) else {
+                continue;
+            };
+            for id in tree.within(word) {
+                if matches!(tree.node(id), Node::Part(_))
+                    && let Some(depth) = depths.get(&(tree.span(id).0 - start))
+                    && !matches!(tree.node(id), Node::Part(WordPart::Double(_)))
+                {
+                    let depth = if apart { flat } else { *depth };
+                    _ = self.placed.insert(id, above + depth);
+                }
+            }
+        }
+    }
+
     fn groups(&mut self, from: Id, word: &Word) {
         let mut open = 0_usize;
         let mut id = from;
@@ -258,6 +322,25 @@ impl Builder<'_, '_> {
             }
         }
     }
+}
+
+fn inside(text: &str) -> Option<HashMap<usize, usize>> {
+    let text = format!("(({text}))");
+    let modes = (false, false);
+    let file = parser::parse_plain(&text, Lang::Bash, parser::MAX_NESTING, &[], modes).ok()?;
+    let library = Library::default();
+    let tree = Tree::new(&text, &file, &library);
+    let depths = Depths::new(&tree, &Directives::default());
+    let base = (0..tree.len()).find(|id| matches!(tree.node(*id), Node::Command(_)))?;
+    let base = depths.of(base);
+    let mut found = HashMap::new();
+    for id in 0..tree.len() {
+        if matches!(tree.node(id), Node::Part(_)) {
+            let at = tree.span(id).0 - 1;
+            _ = found.entry(at).or_insert_with(|| depths.of(id) - base);
+        }
+    }
+    Some(found)
 }
 
 const fn operator(cmd: Option<&Command>) -> Option<Token> {

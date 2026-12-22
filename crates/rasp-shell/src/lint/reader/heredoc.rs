@@ -164,6 +164,9 @@ impl Reader {
                 }
             }
         }
+        if doc.token.is_empty() && self.at == start {
+            return self.expansions(doc, start, self.at);
+        }
         if !close {
             self.missing_token(doc, start);
         }

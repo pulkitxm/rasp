@@ -60,15 +60,10 @@ impl Parser<'_> {
     }
 
     fn test_op(&self) -> Option<Token> {
-        let val = if self.loose {
-            self.val.trim_start_matches('\\')
-        } else {
-            &self.val
-        };
-        match val {
-            "-a" if self.loose => Some(Token::AndAnd),
-            "-o" if self.loose => Some(Token::OrOr),
-            val => binary_op(val),
+        match self.val.as_str() {
+            "-a" if self.loose || self.plain_sign() => Some(Token::AndAnd),
+            "-o" if self.loose || self.plain_sign() => Some(Token::OrOr),
+            val => binary_op(val).or_else(|| self.plain_sign().then_some(Token::RdrIn)),
         }
     }
 
@@ -114,12 +109,9 @@ impl Parser<'_> {
             Token::AndAnd | Token::OrOr | Token::RdrIn | Token::RdrOut => self.tok,
             Token::Eof | Token::RightParen => return Ok(x),
             Token::LitWord if self.closes_test() => return Ok(x),
-            Token::LitWord => self
-                .test_op()
-                .or_else(|| self.unknown_operator())
-                .ok_or_else(|| {
-                    self.cur_err(format!("not a valid test operator: {}", quoted(&self.val)))
-                })?,
+            Token::LitWord => self.test_op().ok_or_else(|| {
+                self.cur_err(format!("not a valid test operator: {}", quoted(&self.val)))
+            })?,
             Token::Lit => {
                 return Err(self.cur_err("test operator words must consist of a single literal"));
             }
@@ -152,11 +144,14 @@ impl Parser<'_> {
 
     fn test_unary(&mut self) -> Res<Option<TestExpr>> {
         let op_pos = self.pos;
+        if self.val == "!" && self.is_plain(op_pos) {
+            return Ok(self.get_word()?.map(TestExpr::Word));
+        }
         let op = match self.tok {
             Token::Eof | Token::RightParen => return Ok(None),
             Token::LitWord => unary_op(&self.val)
                 .filter(|op| self.lang.is_bash() || !matches!(op, Token::TsRefVar | Token::TsModif))
-                .or_else(|| self.unknown_test()),
+                .or_else(|| self.plain_sign().then_some(Token::TsExists)),
             Token::ExclMark => Some(Token::ExclMark),
             _ => None,
         };

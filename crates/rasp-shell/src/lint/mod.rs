@@ -1,3 +1,4 @@
+mod backquotes;
 mod checks;
 mod config;
 mod context;
@@ -79,8 +80,12 @@ struct Lint<'t, 'a> {
 
 impl Lint<'_, '_> {
     fn at(&mut self, code: u16, severity: Severity, id: Id, message: impl Into<String>) {
-        let span = self.tree.span(id);
-        self.span(code, severity, span, message);
+        let (start, stop) = self.tree.span(id);
+        let stop = match self.tree.node(id) {
+            crate::walk::Node::Word(_) => self.tree.joined(stop),
+            _ => stop,
+        };
+        self.span(code, severity, (start, stop), message);
     }
 
     fn span(
@@ -273,7 +278,7 @@ fn script(path: &Path, text: &str, mut reading: Reading, options: LintOptions<'_
     );
     if checked {
         let flow = if reading.directives.extended.unwrap_or(true) {
-            flow::analyse(&tree, lang == Lang::Bats)
+            flow::analyse(&tree)
         } else {
             Flow::without_analysis(&tree)
         };
@@ -341,10 +346,12 @@ fn read_file(text: &str, reading: &Reading, base: usize, lang: Lang, ksh: bool) 
             ["\n".repeat(base).as_str(), &text].concat()
         }
     };
-    let shifted = |plain: Vec<usize>| -> Vec<usize> { plain.iter().map(|at| base + at).collect() };
+    let mut plain = reading.repairs.plain();
+    for (at, _) in &mut plain {
+        *at += base;
+    }
     let repaired = || {
         let repaired = placed(reading.repairs.all(readable));
-        let plain = shifted(reading.repairs.plain());
         let loose = |_| {
             let modes = (true, true);
             parser::parse_plain(&repaired, Lang::Bats, parser::MAX_NESTING, &plain, modes)
@@ -354,13 +361,12 @@ fn read_file(text: &str, reading: &Reading, base: usize, lang: Lang, ksh: bool) 
     if reading.repairs.forced() {
         return repaired();
     }
-    let plain = shifted(reading.repairs.negations());
     parse(&placed(reading.repairs.needed(readable)), lang, ksh, &plain)
         .ok()
         .or_else(repaired)
 }
 
-fn parse(text: &str, lang: Lang, ksh: bool, plain: &[usize]) -> Result<File, ParseError> {
+fn parse(text: &str, lang: Lang, ksh: bool, plain: &[(usize, usize)]) -> Result<File, ParseError> {
     parser::parse_plain(text, lang, parser::MAX_NESTING, plain, (true, false)).or_else(|error| {
         if ksh {
             parser::parse_plain(text, Lang::Mksh, parser::MAX_NESTING, plain, (true, false))

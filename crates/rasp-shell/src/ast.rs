@@ -162,7 +162,10 @@ impl Command {
             Self::Arithm(c) => c.right.add_col(2),
             Self::Test(c) => c.right.add_col(2),
             Self::Decl(c) => c.args.last().map_or(c.variant.end, Assign::end),
-            Self::Let(c) => c.exprs.last().map_or(Pos::NONE, ArithmExpr::end),
+            Self::Let(c) => c
+                .exprs
+                .last()
+                .map_or_else(|| c.let_pos.add_col(3), ArithmExpr::end),
             Self::Time(c) => c.stmt.as_ref().map_or_else(|| c.time.add_col(4), Stmt::end),
             Self::Coproc(c) => c.stmt.end(),
             Self::TestDecl(c) => c.body.end(),

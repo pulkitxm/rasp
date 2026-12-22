@@ -10,6 +10,20 @@ fn parentheses(text: &str, depth: usize) -> usize {
     })
 }
 
+pub(super) fn gap(src: &str, start: usize) -> usize {
+    let mut at = start;
+    while let Some(rest) = src.get(at..) {
+        if rest.starts_with([' ', '\t']) {
+            at += 1;
+        } else if rest.starts_with("\\\n") {
+            at += 2;
+        } else {
+            break;
+        }
+    }
+    at - start
+}
+
 pub(super) fn element_depths(tree: &Tree<'_>, array: Id) -> Vec<(Id, usize, usize)> {
     let mut last = tree.span(array).0 + 1;
     let mut depth = 0;
@@ -62,6 +76,26 @@ pub(super) fn part_literal(part: &WordPart, quoted: bool) -> Option<String> {
     }
 }
 
+pub(super) fn leading_text(word: &Word) -> String {
+    let mut out = String::new();
+    for part in &word.parts {
+        if let Some(text) = part_literal(part, false) {
+            out.push_str(&text);
+            continue;
+        }
+        if let WordPart::Double(double) = part {
+            out.extend(
+                double
+                    .parts
+                    .iter()
+                    .map_while(|part| part_literal(part, true)),
+            );
+        }
+        break;
+    }
+    out
+}
+
 pub(super) fn literal(word: &Word) -> Option<String> {
     word.parts
         .iter()
@@ -98,8 +132,15 @@ pub(super) fn is_name(text: &str) -> bool {
 }
 
 pub(super) fn assign_name(assign: &Assign) -> Option<&str> {
-    let name = assign.name.as_ref()?.value.as_str();
-    is_name(name).then_some(name)
+    let name = assign.name.as_ref().filter(|_| !split_name(assign))?;
+    is_name(&name.value).then_some(name.value.as_str())
+}
+
+pub(super) fn split_name(assign: &Assign) -> bool {
+    assign.name.as_ref().is_some_and(|name| {
+        let len = (name.end.offset() - name.pos.offset()) as usize;
+        is_name(&name.value) && len > name.value.len()
+    })
 }
 
 pub(super) fn command_name(cmd: &Command) -> Option<String> {
@@ -119,4 +160,57 @@ pub(super) fn loose_sum(expr: &ArithmExpr) -> bool {
 
 pub(super) fn plain_command(name: &str) -> bool {
     matches!(name, "exec" | "command" | "builtin" | "run")
+}
+
+pub(super) fn brace_spans(word: &Word) -> Vec<(usize, usize)> {
+    let mut found: Vec<(usize, usize)> = Vec::new();
+    let mut open: Vec<(usize, usize)> = Vec::new();
+    let mut separators = 0;
+    for part in &word.parts {
+        let WordPart::Lit(lit) = part else {
+            continue;
+        };
+        let start = lit.pos.offset() as usize;
+        let mut last = ' ';
+        for (at, c) in lit.value.char_indices() {
+            if last == '\\' {
+                last = ' ';
+                continue;
+            }
+            match c {
+                '{' => open.push((start + at, separators)),
+                ',' => separators += 1,
+                '.' if last == '.' => separators += 1,
+                '}' => {
+                    if let Some((from, before)) = open.pop()
+                        && separators > before
+                    {
+                        while found.pop_if(|(start, _)| *start >= from).is_some() {}
+                        found.push((from, start + at + 1));
+                    }
+                }
+                _ => {}
+            }
+            last = c;
+        }
+    }
+    found
+}
+
+pub(super) fn outside(spans: &[(usize, usize)], whole: (usize, usize)) -> Vec<(usize, usize)> {
+    let mut from = whole.0;
+    let mut out = Vec::new();
+    for (start, stop) in spans {
+        if *start >= whole.1 {
+            break;
+        }
+        if *start > from {
+            out.push((from, *start));
+        }
+        from = from.max(*stop);
+    }
+    if from < whole.1 {
+        out.push((from, whole.1));
+    }
+    out
 }

@@ -104,8 +104,17 @@ impl Reader {
         let offset = self.offset(start);
         let read = if self.literal_braces.contains(&offset) {
             Err(self.fail())
+        } else if let Some(fail) = self.unclosed_braces.get(&offset) {
+            Err(*fail)
         } else {
-            self.attempt(Self::brace_expansion)
+            let outside = self.open_braces.len();
+            let read = self.attempt(Self::brace_expansion);
+            let open = self.open_braces.split_off(outside);
+            if let Err(fail) = read {
+                self.unclosed_braces
+                    .extend(open.into_iter().map(|offset| (offset, fail)));
+            }
+            read
         };
         if let Err(fail) = read {
             if self.literal_braces.insert(offset) {
@@ -117,6 +126,7 @@ impl Reader {
     }
 
     pub(super) fn brace_expansion(&mut self) -> Res<()> {
+        self.open_braces.push(self.offset(self.at));
         self.at += 1;
         let mut split = false;
         loop {
@@ -126,6 +136,7 @@ impl Reader {
             match c {
                 '}' if split => {
                     self.at += 1;
+                    _ = self.open_braces.pop();
                     return Ok(());
                 }
                 ',' => {
@@ -358,56 +369,61 @@ impl Reader {
         self.note(2296, start, stop);
     }
 
-    fn odd_slice(&mut self, colon: Option<usize>) {
-        let Some(colon) = colon.filter(|at| {
-            let next = self.char_at(at + 1);
-            !next.is_some_and(|c| matches!(c, '-' | '=' | '+' | '?'))
-        }) else {
-            return;
-        };
+    fn odd_slice(&mut self, start: usize, slice: usize) {
         let stop = self.at;
-        let text = self.slice(colon + 1, stop);
-        let middle = colon + 1 + text.iter().position(|c| *c == ':').unwrap_or(text.len());
-        let first = Word {
-            start: colon + 1,
-            stop: middle,
-        };
-        let second = Word {
-            start: (middle + 1).min(stop),
-            stop,
-        };
-        let open = first.is_empty() || self.is_sum(first);
-        let sums = if middle == stop {
-            open && !first.is_empty()
-        } else {
-            open && !second.is_empty() && self.is_sum(second)
-        };
-        if !sums {
-            self.fill(colon, colon + 1, '%');
+        let mut from = slice;
+        let mut sums = 0;
+        for at in slice..=stop {
+            if at < stop && self.char_at(at) != Some(':') {
+                continue;
+            }
+            let part = Word {
+                start: from,
+                stop: at,
+            };
+            let blank = self.slice(from, at).iter().all(|c| c.is_whitespace());
+            let first = from == slice && at < stop;
+            let sum = !blank && self.char_at(from) != Some('#') && self.is_sum(part);
+            if !(blank && first || sum) {
+                break;
+            }
+            sums += 1;
+            from = at + 1;
+        }
+        let whole = Word { start: slice, stop };
+        if !(1..=2).contains(&sums) || from <= stop && !self.is_sum(whole) {
+            self.plain_mark(start - 2);
         }
     }
 
     fn parameter(&mut self) -> Res<()> {
         let start = self.at;
         self.unnamed();
+        if self.peek() == Some('$') && matches!(self.look(1), Some('?' | '-' | '#')) {
+            self.plain_mark(start - 2);
+        }
         let flagged = matches!(self.peek(), Some('(' | '=' | '^' | '~'));
         let mut head = !flagged;
         let mut open = Vec::new();
-        let mut colon = None;
+        let mut slice = None;
         while let Some(c) = self.peek() {
-            if head && c == ':' && open.is_empty() && self.at > start {
-                colon = Some(self.at);
-            }
-            if head {
-                head = self.parameter_name(start, &mut open, c);
+            let special = self.at == start + 1 && matches!(self.char_at(start), Some('@' | '*'));
+            if head || special {
+                head = head && self.parameter_name(start, &mut open, c);
+                let operator = self.look(1);
+                if !head && c == ':' && !matches!(operator, Some('-' | '=' | '+' | '?')) {
+                    slice = Some(self.at + 1);
+                }
             }
             match c {
                 '}' => {
+                    if let Some(slice) = slice {
+                        self.odd_slice(start, slice);
+                    }
                     if let Some(index) = open.first().filter(|index| **index > start + 1) {
                         self.fill(index - 1, *index, '%');
                         self.mask_with(*index, self.at, '_');
                     }
-                    self.odd_slice(colon);
                     self.at += 1;
                     return Ok(());
                 }

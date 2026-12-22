@@ -19,7 +19,8 @@ impl Parser<'_> {
             short: self.tok == Token::Dollar,
             ..ParamExp::default()
         };
-        if self.loose && !pe.short && self.odd_param() {
+        let odd = self.is_plain(pe.dollar) || (self.loose && self.odd_param());
+        if odd && !pe.short {
             self.loose_param(&mut pe, old)?;
             return Ok(Some(pe));
         }

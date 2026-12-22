@@ -252,9 +252,25 @@ impl Parser<'_> {
         self.is_plain(self.next_pos())
     }
 
-    fn is_plain(&self, pos: Pos) -> bool {
-        !self.plain.is_empty()
-            && usize::try_from(pos.offset()).is_ok_and(|at| self.plain.binary_search(&at).is_ok())
+    pub(crate) fn is_plain(&self, pos: Pos) -> bool {
+        self.plain_len(pos) == Some(0)
+    }
+
+    pub(crate) fn plain_sign(&self) -> bool {
+        self.plain_len(self.pos).is_some_and(|len| len > 0)
+    }
+
+    fn sign_here(&self) -> Option<usize> {
+        self.plain_len(self.next_pos()).filter(|len| *len > 0)
+    }
+
+    fn plain_len(&self, pos: Pos) -> Option<usize> {
+        if self.plain.is_empty() {
+            return None;
+        }
+        let at = pos.offset() as usize;
+        let index = self.plain.binary_search_by_key(&at, |(at, _)| *at).ok()?;
+        self.plain.get(index).map(|(_, len)| *len)
     }
 
     pub(crate) fn next_pos(&self) -> Pos {
@@ -416,6 +432,13 @@ impl Parser<'_> {
         if self.quote == quote::TEST_EXPR_REGEXP && self.word_cont && self.spaced {
             self.quote = quote::TEST_EXPR;
         }
+        if self.sign_end == Some(self.pos.offset()) {
+            self.spaced = true;
+        }
+        if let Some(len) = self.sign_here() {
+            self.next_sign(len);
+            return None;
+        }
         if self.quote & quote::ALL_REG_TOKENS != 0 {
             return self.next_regular(r);
         }
@@ -441,6 +464,21 @@ impl Parser<'_> {
         None
     }
 
+    fn next_sign(&mut self, len: usize) {
+        let at = self.pos.offset() as usize;
+        self.src
+            .get(at..at + len)
+            .unwrap_or_default()
+            .clone_into(&mut self.val);
+        while self.r != EOF && (self.next_pos().offset() as usize) < at + len {
+            _ = self.rune();
+        }
+        self.sign_end = Some(self.next_pos().offset());
+        self.spaced = true;
+        self.tok = Token::LitWord;
+        self.eql_offs = None;
+    }
+
     fn next_regexp(&mut self, r: char) {
         match r {
             ';' | '"' | '\'' | '$' | '&' | '>' | '<' | '`' => self.tok = self.reg_token(r),
@@ -461,7 +499,8 @@ impl Parser<'_> {
             }
             '#' if self.spaced || !self.word_cont => return Some(self.comment()),
             '[' if self.quote == quote::ARRAY_ELEMS
-                && (self.spaced || matches!(self.tok, Token::LeftParen | Token::Newl)) =>
+                && (self.spaced || matches!(self.tok, Token::LeftParen | Token::Newl))
+                && !self.plain_here() =>
             {
                 _ = self.rune();
                 self.tok = Token::LeftBrack;
@@ -471,9 +510,7 @@ impl Parser<'_> {
                 _ = self.rune();
                 self.tok = Token::AssgnParen;
             }
-            '=' if self.quote == quote::ARRAY_ELEMS
-                && (!self.loose || self.tok == Token::RightBrack) =>
-            {
+            '=' if self.quote == quote::ARRAY_ELEMS && (!self.loose || self.closed_index()) => {
                 _ = self.rune();
                 self.tok = Token::Assgn;
             }
@@ -830,7 +867,7 @@ impl Parser<'_> {
         valid_name(inner)
     }
 
-    fn advance_lit_other(&mut self, first: char) {
+    pub(crate) fn advance_lit_other(&mut self, first: char) {
         let mut tok = Token::LitWord;
         let mut rbrace_end = None;
         let mut rbrace = Pos::NONE;
@@ -940,12 +977,10 @@ impl Parser<'_> {
         let mut rbrace = Pos::NONE;
         let mut saw_brack = false;
         let mut r = first;
-        let split = self.quote == quote::TEST_EXPR && !self.plain.is_empty();
         self.new_lit(r);
         while r != EOF {
             match r {
                 ' ' | '\t' | '\n' | '\r' | '&' | '|' | ';' | ')' | '(' => break,
-                _ if split && self.lit.len() > r.len_utf8() && self.plain_here() => break,
                 '\\' => _ = self.rune(),
                 '<' if self.lang == Lang::Zsh && self.zsh_num_range() => {
                     while !matches!(self.rune(), '>' | EOF) {}
@@ -953,7 +988,7 @@ impl Parser<'_> {
                 '>' | '<' => {
                     if self.peek() == b'(' {
                         tok = Token::Lit;
-                    } else if self.is_lit_redir() {
+                    } else if self.is_lit_redir() && self.sign_here().is_none() {
                         tok = Token::LitRedir;
                     }
                     break;
@@ -1010,11 +1045,7 @@ impl Parser<'_> {
                 }
                 _ => {}
             }
-            r = if split {
-                self.rune()
-            } else {
-                self.rune_after(plain_word)
-            };
+            r = self.rune_after(plain_word);
         }
         let mut val = self.end_lit();
         if tok == Token::LitWord && rbrace_end == Some(val.len()) && self.r != '(' {
@@ -1025,7 +1056,7 @@ impl Parser<'_> {
     }
 
     fn next_plain(&self) -> bool {
-        self.plain.binary_search(&self.bsp).is_ok()
+        self.plain.binary_search(&(self.bsp, 0)).is_ok()
     }
 
     fn ends_glued(&self) -> bool {
@@ -1046,7 +1077,7 @@ impl Parser<'_> {
                 .is_some_and(valid_name)
             && (self.naked_index || self.index_assign())
             && !self.plain_here()
-            && (!self.loose || self.index_closes())
+            && (!self.loose || self.index_ends())
     }
 
     fn peek_at(&self, at: usize) -> Peeked {
@@ -1056,12 +1087,34 @@ impl Parser<'_> {
         self.byte(self.bsp + at).map_or(Peeked::End, Peeked::Byte)
     }
 
-    fn index_closes(&self) -> bool {
+    fn closed_index(&self) -> bool {
+        let at = self.next_pos().offset() as usize;
+        self.src.get(..at).is_some_and(|text| text.ends_with(']'))
+    }
+
+    fn index_ends(&self) -> bool {
         let rest = self.src.as_bytes().get(self.bsp..).unwrap_or_default();
-        rest.iter()
+        let mut line = rest
+            .iter()
             .take(PEEK_LIMIT)
             .take_while(|b| **b != b'\n')
-            .any(|b| *b == b']')
+            .peekable();
+        let mut open = 1_usize;
+        while let Some(b) = line.next() {
+            match b {
+                b'\\' => _ = line.next(),
+                b'[' => open += 1,
+                b']' if open > 1 => open -= 1,
+                b']' => match line.next() {
+                    Some(b'[') => {}
+                    Some(b'=') => return true,
+                    Some(b'+') => return line.peek() == Some(&&b'='),
+                    _ => return self.naked_index,
+                },
+                _ => {}
+            }
+        }
+        false
     }
 
     fn index_target(&self) -> bool {

@@ -51,10 +51,10 @@ fn remove(lint: &mut Lint<'_, '_>, id: Id) {
                     && text.contains(['r', 'R', '$']))
         });
     for (id, word) in args {
-        let system = variants(word)
+        if variants(word)
             .iter()
-            .any(|path| is_system(path) && (recursive || path.ends_with('*')));
-        if system {
+            .any(|path| (recursive || path.ends_with('*')) && is_system(path))
+        {
             lint.at(
                 2114,
                 Severity::Warning,

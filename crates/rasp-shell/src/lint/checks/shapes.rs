@@ -25,6 +25,8 @@ pub(super) fn check(lint: &mut Lint<'_, '_>, id: Id, lastpipe: bool) {
     }
 }
 
+const TIME: usize = 4;
+
 fn called(lint: &mut Lint<'_, '_>, cmd: &Cmd<'_>) {
     let base = cmd.base();
     match base.as_deref() {
@@ -71,22 +73,14 @@ fn timed(lint: &mut Lint<'_, '_>, id: Id) {
     if lint.shell == Shell::Ksh {
         return;
     }
-    let inner = |id: Id| {
-        tree.children(id)
-            .find(|id| matches!(tree.node(*id), Node::Command(_)))
+    let Node::Command(Command::Time(clause)) = tree.node(id) else {
+        return;
     };
-    let mut command = tree.children(id).next().and_then(inner);
-    while let Some(id) = command
-        && let Node::Command(Command::Binary(_)) = tree.node(id)
-    {
-        command = inner(id + 1);
-    }
-    let words = command.map_or_else(Vec::new, |id| Cmd::new(tree, id).words);
-    if let [(_, flag), _, ..] = words.as_slice()
-        && untimed(flag)
-    {
-        let start = tree.span(id).0;
-        report_time(lint, (start, start + 4));
+    let (start, stop) = tree.span(id);
+    let rest = tree.text((start + TIME, stop)).trim_start();
+    let first = rest.split_whitespace().next();
+    if clause.stmt.is_some() && first.is_some_and(|flag| flag.starts_with('-') && flag != "-p") {
+        report_time(lint, (start, start + TIME));
     }
 }
 
@@ -303,6 +297,7 @@ fn expanded(tree: &Tree<'_>, id: Id) -> bool {
 
 fn lone_classes(text: &str) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
+    let mut unclosed = HashSet::new();
     let mut at = 0;
     while let Some(rest) = text.get(at..) {
         let Some(next) = rest.find(['\\', '[']) else {
@@ -318,7 +313,7 @@ fn lone_classes(text: &str) -> Vec<(usize, usize)> {
                     .map_or(1, char::len_utf8);
             continue;
         }
-        match bracket(text.get(start + 1..).unwrap_or_default()) {
+        match bracket(text.get(start + 1..).unwrap_or_default(), &mut unclosed) {
             Some((length, lone)) => {
                 let stop = start + 1 + length;
                 if lone {
@@ -332,11 +327,19 @@ fn lone_classes(text: &str) -> Vec<(usize, usize)> {
     found
 }
 
-fn bracket(text: &str) -> Option<(usize, bool)> {
+fn bracket(text: &str, unclosed: &mut HashSet<usize>) -> Option<(usize, bool)> {
     let body = text.strip_prefix(['!', '^']).unwrap_or(text);
     let mut inner = String::new();
     let mut rest = body;
+    let mut passed = Vec::new();
     loop {
+        if !inner.is_empty() {
+            if unclosed.contains(&rest.len()) {
+                unclosed.extend(passed);
+                return None;
+            }
+            passed.push(rest.len());
+        }
         if let Some(class) = rest.strip_prefix("[:")
             && let Some((name, after)) = class.split_once(":]")
             && name.bytes().all(|b| b.is_ascii_alphanumeric())
@@ -346,7 +349,11 @@ fn bracket(text: &str) -> Option<(usize, bool)> {
             continue;
         }
         let mut chars = rest.chars();
-        match chars.next()? {
+        let Some(c) = chars.next() else {
+            unclosed.extend(passed);
+            return None;
+        };
+        match c {
             ']' if !inner.is_empty() => {
                 let lone = inner.len() > 1 && inner.starts_with(':') && inner.ends_with(':');
                 return Some((text.len() - chars.as_str().len(), lone));

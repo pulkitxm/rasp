@@ -24,7 +24,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>, vars: &Vars<'_>) {
         .chain(&vars.defaults)
         .map(|used| (true, used))
         .chain(vars.read.iter().map(|used| (false, used)))
-        .filter(|(_, used)| !is_set_by_tools(used.name.as_ref(), vars.bats))
+        .filter(|(_, used)| !matches!(used.name.as_ref(), "IFS" | "_"))
         .collect();
     events.sort_by_key(|(_, used)| used.order);
     let mut state: HashMap<&str, Set<'_>> = HashMap::new();
@@ -61,15 +61,6 @@ pub(super) fn run(lint: &mut Lint<'_, '_>, vars: &Vars<'_>) {
             ),
         );
     }
-}
-
-fn is_set_by_tools(name: &str, bats: bool) -> bool {
-    matches!(name, "IFS" | "_")
-        || (bats
-            && matches!(
-                name,
-                "status" | "output" | "lines" | "stderr" | "stderr_lines"
-            ))
 }
 
 fn same_function(tree: &Tree<'_>, reads: Id, sets: Id) -> bool {

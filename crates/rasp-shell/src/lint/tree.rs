@@ -1,3 +1,4 @@
+use super::backquotes::{Backquote, Backquotes};
 use super::sourced::Library;
 use crate::ast::{Command, File, Stmt, SubstForm, Word, WordPart};
 use crate::pos::Pos;
@@ -18,14 +19,8 @@ pub(super) struct Tree<'a> {
     lines: Vec<usize>,
     blocks: Vec<usize>,
     entries: Vec<Entry<'a>>,
-    backquotes: Vec<Backquote>,
+    backquotes: Backquotes,
     main: usize,
-}
-
-struct Backquote {
-    start: usize,
-    stop: usize,
-    quoted: bool,
 }
 
 struct Builder<'a> {
@@ -80,26 +75,6 @@ pub(super) const fn advance(column: usize, c: char) -> usize {
     } else {
         column + 1
     }
-}
-
-fn unescaped(chars: &[(usize, char)], quoted: bool) -> Vec<(usize, char)> {
-    let mut out = Vec::with_capacity(chars.len());
-    let mut chars = chars.iter().copied();
-    while let Some((at, c)) = chars.next() {
-        if c != '\\' {
-            out.push((at, c));
-            continue;
-        }
-        match chars.next() {
-            Some((_, '\n')) => {}
-            Some((at, next)) if matches!(next, '$' | '`' | '\\') || (quoted && next == '"') => {
-                out.push((at, next));
-            }
-            Some(next) => out.extend([(at, c), next]),
-            None => out.push((at, c)),
-        }
-    }
-    out
 }
 
 fn span(node: Node<'_>) -> (usize, usize) {
@@ -195,24 +170,21 @@ impl<'a> Tree<'a> {
             lines,
             blocks: blocks(src),
             entries: builder.entries,
-            backquotes: Vec::new(),
+            backquotes: Backquotes::new(Vec::new()),
             main: library.main.unwrap_or(src.len()),
         };
-        tree.backquotes = (0..tree.len())
-            .filter_map(|id| tree.backquote(id))
-            .collect();
+        let found = (0..tree.len()).filter_map(|id| tree.backquote(id));
+        tree.backquotes = Backquotes::new(found.collect());
         tree
     }
 
     pub(super) fn with_backquotes(mut self, quotes: &[(usize, usize, bool)]) -> Self {
-        self.backquotes = quotes
-            .iter()
-            .map(|(start, stop, quoted)| Backquote {
-                start: *start,
-                stop: *stop,
-                quoted: *quoted,
-            })
-            .collect();
+        let quotes = quotes.iter().map(|(start, stop, quoted)| Backquote {
+            start: *start,
+            stop: *stop,
+            quoted: *quoted,
+        });
+        self.backquotes = Backquotes::new(quotes.collect());
         self
     }
 
@@ -235,59 +207,8 @@ impl<'a> Tree<'a> {
         })
     }
 
-    fn line(&self, line: usize) -> &'a str {
-        self.lines
-            .get(line - 1)
-            .and_then(|start| self.src.get(*start..))
-            .and_then(|rest| rest.split('\n').next())
-            .unwrap_or_default()
-    }
-
-    fn shown_column(&self, line: usize, target: usize) -> usize {
-        let mut column = 0;
-        let mut shown = 1;
-        for c in self.line(line).chars() {
-            if column + 1 >= target {
-                return shown;
-            }
-            column = advance(column, c);
-            shown += 1;
-        }
-        shown + target.saturating_sub(column + 1)
-    }
-
-    fn inside_backquotes(&self, offset: usize) -> Option<(usize, usize)> {
-        let mut around = self
-            .backquotes
-            .iter()
-            .filter(|quote| (quote.start..=quote.stop).contains(&offset));
-        let mut quote = around.next()?;
-        let mut chars: Vec<(usize, char)> = self
-            .src
-            .get(quote.start..=quote.stop)?
-            .char_indices()
-            .map(|(at, c)| (quote.start + at, c))
-            .collect();
-        let (mut line, column) = self.plain_position(quote.start);
-        let mut column = 1 + self.line(line).chars().take(column - 1).fold(0, advance);
-        loop {
-            chars = unescaped(&chars, quote.quoted);
-            let next = around.next();
-            let until = next.map_or(offset, |next| next.start);
-            let inside = chars.partition_point(|(at, _)| *at < until);
-            for (_, c) in chars.drain(..inside) {
-                if c == '\n' {
-                    line += 1;
-                    column = 1;
-                } else {
-                    column = 1 + advance(column - 1, c);
-                }
-            }
-            let Some(next) = next else {
-                return Some((line, self.shown_column(line, column)));
-            };
-            quote = next;
-        }
+    pub(super) fn has_tests(&self) -> bool {
+        (0..self.len()).any(|id| matches!(self.node(id), Node::Command(Command::TestDecl(_))))
     }
 
     pub(super) const fn len(&self) -> usize {
@@ -334,6 +255,11 @@ impl<'a> Tree<'a> {
         self.entries
             .get(id)
             .map_or((0, 0), |entry| (entry.start, entry.stop))
+    }
+
+    pub(super) fn joined(&self, stop: usize) -> usize {
+        let rest = self.src.get(stop..).unwrap_or_default();
+        stop + rest.len() - rest.trim_start_matches("\\\n").len()
     }
 
     pub(super) fn text(&self, (start, stop): (usize, usize)) -> &'a str {
@@ -405,7 +331,8 @@ impl<'a> Tree<'a> {
     }
 
     pub(super) fn position(&self, offset: usize) -> (usize, usize) {
-        self.inside_backquotes(offset)
+        self.backquotes
+            .position(offset, self.src, &self.lines, |at| self.plain_position(at))
             .unwrap_or_else(|| self.plain_position(offset))
     }
 
@@ -424,6 +351,21 @@ impl<'a> Tree<'a> {
             .unwrap_or_default();
         let column = self.chars_before(offset) - self.chars_before(start);
         (line, column + 1)
+    }
+
+    pub(super) fn leads(&self, call: Id) -> bool {
+        let first = self.words(call).next().map(|(id, _)| self.span(id).0);
+        let assigned = self
+            .children(call)
+            .next()
+            .is_some_and(|id| matches!(self.node(id), Node::Assign(_)));
+        let redirected = self.parent(call).is_some_and(|stmt| {
+            matches!(self.node(stmt), Node::Stmt(stmt) if stmt
+                .redirs
+                .iter()
+                .any(|redir| Some(at(redir.pos())) < first))
+        });
+        !assigned && !redirected
     }
 
     pub(super) fn words(&self, id: Id) -> impl Iterator<Item = (Id, &'a Word)> {

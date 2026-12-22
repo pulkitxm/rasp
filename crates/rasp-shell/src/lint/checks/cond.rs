@@ -1,5 +1,5 @@
 use super::super::tree::{Id, Tree};
-use super::super::words::{closes_test, literal};
+use super::super::words::{brace_spans, closes_test, literal, outside};
 use super::commands::{Cmd, globs};
 use super::tests::only_braces;
 use super::{Lint, Severity};
@@ -68,6 +68,17 @@ impl<'a> Reader<'_, 'a> {
         Some(Cond::Join(items))
     }
 
+    fn compared(&mut self) -> Option<Cond<'a>> {
+        let word = self.next()?;
+        let flag = |op: &str| op.len() == 2 && op.starts_with('-') && !matches!(op, "-a" | "-o");
+        let known = |op: &str| flag(op) || COMPARE.contains(&op);
+        if self.words.len() < self.at + 2 || !self.peek(0).is_some_and(known) {
+            return Some(Cond::Word(word));
+        }
+        self.at += 2;
+        Some(Cond::Binary)
+    }
+
     fn one(&mut self) -> Option<Cond<'a>> {
         let left = self.words.len() - self.at.min(self.words.len());
         if left >= 3 && self.peek(1).is_some_and(|op| COMPARE.contains(&op)) {
@@ -80,10 +91,12 @@ impl<'a> Reader<'_, 'a> {
         match self.peek(0) {
             Some("!") => {
                 self.at += 1;
-                if self.peek(0) == Some("!") {
-                    return None;
-                }
-                Some(Cond::Not(Box::new(self.one()?)))
+                let inner = if self.peek(0) == Some("!") {
+                    self.compared()
+                } else {
+                    self.one()
+                };
+                Some(Cond::Not(Box::new(inner?)))
             }
             Some("\\(") => {
                 self.at += 1;
@@ -168,7 +181,7 @@ pub(super) fn is_test(tree: &Tree<'_>, stmt: Id) -> bool {
         Node::Command(Command::Test(_)) => true,
         Node::Command(Command::Call(call)) if call.assigns.is_empty() => {
             let cmd = Cmd::new(tree, id);
-            call.args.first().and_then(bare) == Some("[")
+            (tree.leads(id) && call.args.first().and_then(bare) == Some("["))
                 || cmd.name.as_deref().and_then(|name| name.rsplit('/').next()) == Some("test")
         }
         _ => false,
@@ -182,7 +195,9 @@ pub(super) fn of<'a>(tree: &Tree<'a>, id: Id) -> Option<Cond<'a>> {
             let words: Vec<&Word> = call.args.iter().collect();
             match words.as_slice() {
                 [first, inner @ .., last]
-                    if bare(first) == Some("[") && bare(last).is_some_and(closes_test) =>
+                    if bare(first) == Some("[")
+                        && bare(last).is_some_and(closes_test)
+                        && tree.leads(id) =>
                 {
                     parse(inner)
                 }
@@ -227,7 +242,7 @@ fn inspect(lint: &mut Lint<'_, '_>, cond: &Cond<'_>) {
         Cond::Word(word) => alone(lint, word),
         Cond::Unary(op, word) => {
             if matches!(*op, "-n" | "-z")
-                && let Some(span) = constant(&word.parts)
+                && let Some(span) = constant(word)
             {
                 report_constant(lint, span);
             }
@@ -269,10 +284,10 @@ fn alone(lint: &mut Lint<'_, '_>, word: &Word) {
             .parts
             .iter()
             .any(|part| matches!(part, WordPart::Lit(lit) if globs(&lit.value)));
-    if (text.is_some() && !dollar && !glob) || equals(word) {
+    if (text.is_some() && !dollar && !glob && brace_spans(word).is_empty()) || equals(word) {
         return;
     }
-    if let Some(span) = constant(&word.parts) {
+    if let Some(span) = constant(word) {
         report_constant(lint, span);
     }
 }
@@ -287,20 +302,28 @@ fn report_constant(lint: &mut Lint<'_, '_>, span: Span) {
 }
 
 fn equals(word: &Word) -> bool {
-    word.parts.len() > 1
-        && word.parts.iter().any(|part| {
-            super::super::words::part_literal(part, false).is_some_and(|text| text.contains('='))
-        })
+    word.parts.iter().any(|part| {
+        super::super::words::part_literal(part, false).is_some_and(|text| text.contains('='))
+    })
 }
 
-fn constant(parts: &[WordPart]) -> Option<Span> {
-    parts.iter().find_map(|part| {
+fn constant(word: &Word) -> Option<Span> {
+    let braces = brace_spans(word);
+    word.parts.iter().find_map(|part| {
         let whole = (part.pos().offset() as usize, part.end().offset() as usize);
+        let kept = outside(&braces, whole);
+        if kept.is_empty() {
+            return None;
+        }
         match part {
-            WordPart::Lit(lit) => {
-                let (start, stop) = unquoted(&lit.value)?;
-                Some((whole.0 + start, whole.0 + stop))
-            }
+            WordPart::Lit(lit) => kept.into_iter().find_map(|(from, to)| {
+                let text = lit
+                    .value
+                    .get(from - whole.0..)
+                    .map(|text| text.get(..to - from).unwrap_or(text))?;
+                let (start, stop) = unquoted(text)?;
+                Some((from + start, from + stop))
+            }),
             WordPart::Single(single) => (!single.value.is_empty()).then_some(whole),
             WordPart::Double(double) if double.dollar => (!double.parts.is_empty()
                 && double

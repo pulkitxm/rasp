@@ -398,6 +398,9 @@ impl Parser<'_> {
 
     fn reserved(&mut self, stmt: &mut Stmt) -> Res<Option<&'static str>> {
         let posix = self.lang == Lang::Posix;
+        if self.plain_sign() {
+            return Ok(None);
+        }
         match self.val.as_str() {
             "if" => self.if_clause(stmt)?,
             "while" | "until" => self.while_clause(stmt)?,
@@ -420,9 +423,7 @@ impl Parser<'_> {
                 }
             }
             "[[" if !self.empty_test() => self.test_clause(stmt)?,
-            "]]" if !self.loose => {
-                return Err(self.cur_err("`]]` can only be used to close a test"));
-            }
+            "]]" if !self.wide => return Err(self.cur_err("`]]` can only be used to close a test")),
             "let" if !posix && !self.plain_let() => self.let_clause(stmt)?,
             "function" if posix => return Ok(Some("`function` declarations")),
             "function" if !(self.loose && self.plain_token()) => self.keyword_func(stmt)?,
@@ -529,9 +530,6 @@ impl Parser<'_> {
         }
         if !args.is_empty() {
             self.check_inline_assigns(&assigns)?;
-        }
-        if self.wide && !self.plain.is_empty() {
-            args = self.split_operators(args);
         }
         stmt.cmd = Some(Command::Call(Box::new(CallExpr { assigns, args })));
         Ok(())

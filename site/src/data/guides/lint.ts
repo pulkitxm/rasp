@@ -36,7 +36,12 @@ const guide: CommandGuide = {
                 "oxlint's names, such as `eslint(no-debugger)`",
               ],
               ["SQL", "sqruff 0.44.0", "compiled in", "`sqruff/LT01`"],
-              ["Shell", "rasp's own, same findings as ShellCheck 0.12.0", "compiled in", "`shellcheck/SC2086`"],
+              [
+                "Shell",
+                "rasp's own, same findings as ShellCheck 0.12.0",
+                "compiled in",
+                "`shellcheck/SC2086`",
+              ],
               [
                 "Dockerfile, Containerfile",
                 "hadolint 2.16.1",

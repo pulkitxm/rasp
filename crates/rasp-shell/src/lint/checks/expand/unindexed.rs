@@ -7,12 +7,14 @@ use super::super::super::words::{
     assign_name, is_field, is_name, literal, param_name, part_literal,
 };
 use super::bracket::{Operand, operands};
-use super::command::leading_text;
 use super::flat::{continued, expands_to_files, searched_text};
 use super::quoted::prefixes_command;
 use super::tool::{Step, steps};
 use super::{Lint, Severity, mark};
-use crate::ast::{ArithmExpr, Assign, Command, Loop, Redirect, TestExpr, Word, WordPart};
+use crate::ast::{
+    ArithmExpr, Assign, Command, DeclClause, Loop, Redirect, TestExpr, Word, WordPart,
+};
+use crate::lint::words::leading_text;
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -42,12 +44,20 @@ enum Change {
     Text { at: usize, append: bool },
 }
 
+#[derive(Clone, Copy)]
+enum Declares {
+    Nothing,
+    Arrays,
+    Values,
+}
+
 type Changes = Vec<(String, Change)>;
 
 struct Arrays<'l, 't, 'a> {
     lint: &'l mut Lint<'t, 'a>,
     held: HashSet<String>,
     pending: HashMap<Id, Changes>,
+    declaration: Option<(Id, Declares)>,
 }
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
@@ -61,6 +71,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         lint,
         held,
         pending: HashMap::new(),
+        declaration: None,
     };
     for step in steps(tree) {
         match step {
@@ -139,9 +150,32 @@ impl<'a> Arrays<'_, '_, 'a> {
             Node::Arithm(expr) => self.arithm(id, expr),
             Node::Test(expr) => self.tested(tree, id, expr),
             Node::Redirect(redir) => self.redirect(id, redir),
+            Node::Command(Command::TestDecl(_)) => {
+                let names = ["lines", "stderr_lines"];
+                self.held.extend(names.map(str::to_owned));
+            }
             Node::Command(cmd) => self.command(tree, id, cmd),
             _ => {}
         }
+    }
+
+    fn declaration(&mut self, id: Id, decl: &DeclClause) -> Declares {
+        if let Some((known, declares)) = self.declaration
+            && known == id
+        {
+            return declares;
+        }
+        let variant = decl.variant.value.as_str();
+        let flags = || decl.args.iter().filter_map(flag_word);
+        let declares = if variant == "nameref" || shows(variant, flags()) {
+            Declares::Nothing
+        } else if declares_array(variant, flags()) {
+            Declares::Arrays
+        } else {
+            Declares::Values
+        };
+        self.declaration = Some((id, declares));
+        declares
     }
 
     fn assign(&mut self, tree: &Tree<'a>, id: Id, assign: &Assign) {
@@ -153,19 +187,14 @@ impl<'a> Arrays<'_, '_, 'a> {
             return;
         }
         let declaration = tree.parent(id).and_then(|parent| match tree.node(parent) {
-            Node::Command(Command::Decl(decl)) => Some(decl),
+            Node::Command(Command::Decl(decl)) => Some(self.declaration(parent, decl)),
             _ => None,
         });
-        let flags = || {
-            declaration
-                .iter()
-                .flat_map(|decl| decl.args.iter().filter_map(flag_word))
+        let declared = match declaration {
+            Some(Declares::Nothing) => return,
+            Some(Declares::Arrays) => true,
+            Some(Declares::Values) | None => false,
         };
-        let variant = declaration.map_or("", |decl| decl.variant.value.as_str());
-        if variant == "nameref" || shows(variant, flags()) {
-            return;
-        }
-        let declared = declares_array(variant, flags());
         let change = if assign.array.is_some() || assign.index.is_some() || declared {
             Change::Array
         } else if assign.naked {
@@ -384,7 +413,16 @@ impl<'a> Arrays<'_, '_, 'a> {
                 let name = mapfile_name(args);
                 self.later(id, name, Change::Array);
             }
-            "run" => self.later(id, "lines", Change::Array),
+            "run" => {
+                self.later(id, "lines", Change::Array);
+                if args
+                    .iter()
+                    .filter_map(plain)
+                    .any(|flag| flag == "--separate-stderr")
+                {
+                    self.later(id, "stderr_lines", Change::Array);
+                }
+            }
             "getopts" | "wait" => {
                 if let Some(name) = args.get(1).and_then(plain) {
                     self.later(id, name, Change::Plain);
