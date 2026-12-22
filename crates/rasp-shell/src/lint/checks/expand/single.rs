@@ -1,5 +1,6 @@
 use super::super::super::tree::{Id, Tree};
 use super::super::super::words::{assign_name, literal};
+use super::flat::piece;
 use super::tool::{base, command_of, tool};
 use super::{Lint, Severity};
 use crate::ast::{Command, TestExpr, Word, WordPart};
@@ -29,24 +30,6 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     }
 }
 
-fn bare_length(text: &str) -> Option<usize> {
-    let mut chars = text.char_indices();
-    while let Some((at, c)) = chars.next() {
-        let shown = match c {
-            '[' | '{' | '}' | '*' | '?' | '@' | '+' | '!' | '$' => return Some(at),
-            '\\' => chars.next().map_or(c, |(_, next)| next),
-            _ => c,
-        };
-        if shown == '\n' && c == '\\' {
-            return Some(at);
-        }
-        if !shown.is_alphanumeric() {
-            return None;
-        }
-    }
-    Some(text.len())
-}
-
 fn interrupted(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
     let tree = lint.tree;
     if word.parts.len() < 2 || !quotes_removed(tree, id) {
@@ -54,20 +37,21 @@ fn interrupted(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
     }
     let mut last = None;
     for (id, part) in tree.children(id).zip(&word.parts) {
-        let (start, stop) = tree.span(id);
         if let WordPart::Lit(_) = part
-            && last == Some(start)
-            && let Some(length) = bare_length(tree.text((start, stop)))
-            && length > 0
+            && let Some(start) = last
         {
-            lint.span(
-                2026,
-                Severity::Info,
-                (start, start + length),
-                "The quotes end before this word, so it is not quoted. Check the quotes around it.",
-            );
+            let bare = piece(tree, start, id);
+            if !bare.text.is_empty() && bare.text.chars().all(char::is_alphanumeric) {
+                lint.span(
+                    2026,
+                    Severity::Info,
+                    bare.span,
+                    "The quotes end before this word, so it is not quoted. Check the quotes around it.",
+                );
+            }
         }
-        last = matches!(part, WordPart::Single(single) if !single.dollar).then_some(stop);
+        last =
+            matches!(part, WordPart::Single(single) if !single.dollar).then_some(tree.span(id).1);
     }
 }
 
