@@ -78,3 +78,8 @@ fn matches_prettier(name: &str) {
 fn an_operand_that_ends_in_type_arguments_keeps_its_parentheses() {
     matches_prettier("instantiation-operands.ts");
 }
+
+#[test]
+fn infer_types_in_a_union_have_no_parentheses() {
+    matches_prettier("infer-in-union.ts");
+}

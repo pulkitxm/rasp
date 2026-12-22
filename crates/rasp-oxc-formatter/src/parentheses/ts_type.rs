@@ -89,7 +89,9 @@ impl NeedsParentheses<'_> for AstNode<'_, '_, TSInferType<'_>> {
     fn needs_parentheses(&self, _f: &JsFormatter<'_, '_>) -> bool {
         let parent = effective_parent(self.parent());
         match parent {
-            AstNodes::TSIntersectionType(_) | AstNodes::TSUnionType(_) => true,
+            AstNodes::TSIntersectionType(_) | AstNodes::TSUnionType(_) => {
+                self.type_parameter.constraint.is_some()
+            }
             AstNodes::TSRestType(_) => false,
             _ => operator_type_or_higher_needs_parens(self.span, parent),
         }
