@@ -558,7 +558,8 @@ impl<'a> Parser<'a> {
                 return self.error(start, "this attribute has no name");
             }
             if code.starts_with(['@', '#', ':']) {
-                return self.error(start, format!("`{{{code}}}` is not an attribute"));
+                let first_line = code.lines().next().unwrap_or_default();
+                return self.error(start, format!("`{{{first_line}` is not an attribute"));
             }
             return Ok(AttributeKind::Named {
                 name: code,
@@ -607,7 +608,7 @@ impl<'a> Parser<'a> {
                 None => {
                     is_js_space(next)
                         || matches!(next, '"' | '\'' | '=' | '<' | '>' | '`')
-                        || self.rest().starts_with("/>")
+                        || (!is_static && self.rest().starts_with("/>"))
                 }
             };
             if done || (next == '{' && !is_static) {
@@ -746,9 +747,9 @@ impl<'a> Parser<'a> {
     }
 
     fn continue_block(&mut self, start: usize, code: &'a str) -> Parsed<()> {
-        let misplaced = format!("`{{:{code}}}` belongs to no block here");
+        let first_line = code.lines().next().unwrap_or_default();
         let error = ParseError {
-            message: misplaced,
+            message: format!("`{{:{first_line}` is not a branch of this block"),
             at: start,
         };
         let Some(open) = self.stack.last_mut() else {

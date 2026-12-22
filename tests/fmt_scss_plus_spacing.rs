@@ -228,3 +228,17 @@ fn a_negated_supports_condition_keeps_its_closing_parentheses_together() {
         assert_eq!(String::from_utf8_lossy(&output.stdout), expected);
     }
 }
+
+#[test]
+fn a_plus_in_an_address_stays_as_written() {
+    let source = "a {\n  b: url(a+#{$b});\n  c: url(img/a+#{$b}.png);\n  d: url(a + #{$b});\n  e: url(https://a.b/css?family=Open+Sans:#{$b});\n  f: url(/a/#{$b}/c+d.png);\n}\n";
+    assert_matches_prettier("input.scss", source);
+}
+
+#[test]
+fn a_plus_after_an_interpolation_that_can_be_empty_stays_glued() {
+    let source = "a:nth-child(#{$b}+3) {\n  b: c;\n}\na:nth-child(#{$b}+3n) {\n  b: c;\n}\n";
+    let rasp = PathBuf::from(env!("CARGO_BIN_EXE_rasp"));
+    let output = format_stdin(&rasp, &["fmt"], "input.scss", source);
+    assert_eq!(String::from_utf8_lossy(&output.stdout), source);
+}

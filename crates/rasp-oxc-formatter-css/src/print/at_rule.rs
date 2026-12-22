@@ -25,8 +25,8 @@ use oxc_formatter_core::{
     format_args, write,
 };
 
-use crate::CssVariant;
 use crate::{
+    CssVariant,
     comments::{self, BlockCommentAfter, FormatCommentBeforeContent, FormatLineCommentSuffix},
     context::CssFormatContext,
     format::to_span,

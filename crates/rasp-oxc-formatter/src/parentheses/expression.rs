@@ -1298,13 +1298,13 @@ fn is_called_by_host(
 ) -> bool {
     f.context().is_embedded_root(parent)
         && f.context().expression_root().is_some_and(|root| root.reads_as_statements)
-        && matches!(
-            expression.get_inner_expression(),
+        && match expression.get_inner_expression() {
             Expression::Identifier(_)
-                | Expression::StaticMemberExpression(_)
-                | Expression::ComputedMemberExpression(_)
-                | Expression::ChainExpression(_)
-        )
+            | Expression::StaticMemberExpression(_)
+            | Expression::ComputedMemberExpression(_) => true,
+            Expression::ChainExpression(chain) => chain.expression.is_member_expression(),
+            _ => false,
+        }
 }
 
 fn is_class_extends(span: Span, parent: &AstNodes<'_, '_>) -> bool {

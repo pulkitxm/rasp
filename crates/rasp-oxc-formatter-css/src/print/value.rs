@@ -2817,6 +2817,15 @@ pub(super) fn write_function<'a>(
     // no break opportunities of their own (Prettier's `isURLFunctionNode`).
     if name_text.eq_ignore_ascii_case("url") {
         write!(f, "(");
+        let content = oxc_span::Span::new(name_span.end + 1, func.span().end.saturating_sub(1));
+        let address = f.context().source_text().text_for(&content);
+        if address.contains("#{")
+            && !address.contains(|c: char| c.is_whitespace() || matches!(c, '"' | '\''))
+        {
+            write_verbatim_value(content, f);
+            write!(f, ")");
+            return;
+        }
         // Single plain argument: verbatim (matches the `Url` node path)
         if let [([arg], _)] = groups.as_slice()
             && matches!(

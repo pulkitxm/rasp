@@ -72,33 +72,43 @@ impl fmt::Display for SvelteError {
 
 impl std::error::Error for SvelteError {}
 
+fn is_ts(lang: &str) -> bool {
+    lang.strip_prefix("ts")
+        .is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+}
+
 fn mentions_typescript(text: &str) -> bool {
-    text.split("<script").skip(1).any(|tag| {
-        let tag = tag.split_once('>').map_or(tag, |(tag, _)| tag);
-        tag.match_indices("lang=").any(|(at, _)| {
-            let value = tag.get(at + 5..).unwrap_or_default();
-            let value = value.trim_start_matches(['"', '\'']);
-            tag.get(..at)
-                .is_some_and(|before| before.ends_with(char::is_whitespace))
-                && value.strip_prefix("ts").is_some_and(|rest| {
-                    !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_')
-                })
+    let outside_of_comments = text.split("<!--").enumerate().map(|(index, part)| {
+        if index == 0 {
+            part
+        } else {
+            part.split_once("-->").map_or("", |(_, after)| after)
+        }
+    });
+    outside_of_comments
+        .flat_map(|part| part.split("<script").skip(1))
+        .any(|tag| {
+            let tag = tag.split_once('>').map_or(tag, |(tag, _)| tag);
+            tag.match_indices("lang=").any(|(at, _)| {
+                let value = tag.get(at + 5..).unwrap_or_default();
+                tag.get(..at)
+                    .is_some_and(|before| before.ends_with(char::is_whitespace))
+                    && is_ts(value.trim_start_matches(['"', '\'']))
+            })
         })
-    })
 }
 
 fn is_typescript(root: &tree::Root<'_>, text: &str) -> bool {
-    let is_ts = |part: &tree::Part<'_>| {
-        tree::attribute_text(&part.attributes, "lang").is_some_and(|lang| {
-            lang.strip_prefix("ts")
-                .is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
-        })
-    };
     [&root.module, &root.instance]
         .into_iter()
         .flatten()
+        .filter_map(|part| tree::attribute_text(&part.attributes, "lang"))
         .any(is_ts)
         || mentions_typescript(text)
+}
+
+fn unix_lines(text: &str) -> String {
+    text.replace("\r\n", "\n").replace('\r', "\n")
 }
 
 pub fn format_svelte<'a>(
@@ -107,12 +117,13 @@ pub fn format_svelte<'a>(
     options: &SvelteOptions,
     embed: &Embed<'a, '_>,
 ) -> Result<String, SvelteError> {
-    let around = |c: char| c.is_whitespace() || c == '\u{feff}';
-    let trimmed = source.trim_matches(around);
-    let lead = source.len() - source.trim_start_matches(around).len();
-    let lead = source.get(..lead).unwrap_or_default();
+    let before = |c: char| c.is_ascii_whitespace() || c == '\u{feff}';
+    let after = |c: char| c.is_whitespace() || c == '\u{feff}';
+    let trimmed = source.trim_start_matches(before).trim_end_matches(after);
+    let lead = source.len() - source.trim_start_matches(before).len();
+    let lead = unix_lines(source.get(..lead).unwrap_or_default());
     let text: &'a str = if trimmed.contains('\r') {
-        allocator.alloc_str(&trimmed.replace("\r\n", "\n").replace('\r', "\n"))
+        allocator.alloc_str(&unix_lines(trimmed))
     } else {
         allocator.alloc_str(trimmed)
     };
@@ -186,8 +197,8 @@ pub fn format_svelte<'a>(
             };
             let kept = match (preserve_whitespace, options.crlf) {
                 (false, _) => String::new(),
-                (true, false) => lead.replace(['\u{feff}', '\r'], ""),
-                (true, true) => lead.replace(['\u{feff}', '\r'], "").replace('\n', "\r\n"),
+                (true, false) => lead.replace('\u{feff}', ""),
+                (true, true) => lead.replace('\u{feff}', "").replace('\n', "\r\n"),
             };
             format!("{mark}{kept}{}", printed.into_code())
         })

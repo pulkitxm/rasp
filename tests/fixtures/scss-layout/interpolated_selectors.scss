@@ -26,3 +26,4 @@ A#{  $a }-b   .y>.z,#AbC,#{  $a }>B::BEFORE{b:c}
 #{ $aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa }-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb { b: c}
 }
 .a { &:nth-child(n+#{$num + 1}) {b:c} &:nth-child(#{$a + 1}n+1) , &:nth-last-child( 2n + #{$b} ){b:c} &:nth-child(+#{$a}):nth-of-type(-n+#{$b} of .b) {b:c} &:nth-child(n-#{$a}) {b:c} }
+.a { &:nth-child(n+#{$x} of [x="a+b"], .c\+d) {b:c} &:nth-child(#{$x}n+ 1 of .b + .c) {b:c} }

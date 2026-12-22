@@ -46,6 +46,8 @@ fn a_cast_that_vue_calls_keeps_its_parentheses() {
             "@click=\"(a! as any as F)\"",
         ),
         ("@click=\"(save() as any)\"", "@click=\"save() as any\""),
+        ("@click=\"(a?.b() as any)\"", "@click=\"a?.b() as any\""),
+        ("@click=\"save as any\"", "@click=\"(save as any)\""),
         ("@click=\"() => (a as any)\"", "@click=\"() => a as any\""),
         ("@click=\"(a as any).b\"", "@click=\"(a as any).b\""),
         (":title=\"(a as any)\"", ":title=\"a as any\""),

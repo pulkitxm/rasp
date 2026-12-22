@@ -548,25 +548,36 @@ fn write_pseudo_class_arg<'a>(
 
 fn space_plus_signs(raw: &str) -> Cow<'_, str> {
     let mut out = String::with_capacity(raw.len() + 4);
-    let mut depth = 0usize;
     let mut rest = raw;
-    while let Some(at) = rest.find(['{', '}', '+']) {
-        let (before, sign) = rest.split_at(at);
-        let after = &sign[1..];
-        out.push_str(before);
-        rest = after;
-        match sign.as_bytes()[0] {
-            b'{' => depth += 1,
-            b'}' => depth = depth.saturating_sub(1),
-            _ if depth == 0 && !out.trim_ascii().is_empty() => {
-                out.truncate(out.trim_ascii_end().len());
-                out.push_str(" + ");
-                rest = after.trim_ascii_start();
-                continue;
+    while let Some(c) = rest.chars().next() {
+        if rest.starts_with("#{") {
+            let Some(end) = rest.find('}') else {
+                return Cow::Borrowed(raw);
+            };
+            let (interpolation, after) = rest.split_at(end + 1);
+            if interpolation[2..].contains(['{', '"', '\'', '\\', '/']) {
+                return Cow::Borrowed(raw);
             }
-            _ => {}
+            out.push_str(interpolation);
+            rest = after;
+            continue;
         }
-        out.push_str(&sign[..1]);
+        let after = &rest[c.len_utf8()..];
+        let follows_a_term = out.trim_ascii_end().ends_with(|c: char| c.is_ascii_alphanumeric());
+        if c == '+' && follows_a_term && !after.trim_ascii().is_empty() {
+            out.truncate(out.trim_ascii_end().len());
+            out.push_str(" + ");
+            rest = after.trim_ascii_start();
+            continue;
+        }
+        if c.is_ascii_whitespace() && after.trim_ascii_start().starts_with("of ") {
+            break;
+        }
+        if !(c.is_ascii_alphanumeric() || c.is_ascii_whitespace() || matches!(c, '+' | '-')) {
+            return Cow::Borrowed(raw);
+        }
+        out.push(c);
+        rest = after;
     }
     out.push_str(rest);
     if out == raw { Cow::Borrowed(raw) } else { Cow::Owned(out) }

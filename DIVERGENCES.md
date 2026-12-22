@@ -1427,9 +1427,9 @@ Berlin
 
 Prettier prints the lines without the spaces. rasp prints them as they are.
 
-## Vue: a cast in an event handler keeps its parentheses
+## Vue: a cast in an event handler has parentheses
 
-Vue turns `@click="save"` into `(...args) => (save && save(...args))`, and it copies the text of the handler to both places. Prettier 3.10.3 removes the parentheses of `(save as any)`, so the page becomes `save as any(...args)` and no longer compiles. rasp prints the parentheses around a name or a property with `as` or `satisfies`.
+Where Vue caches the handlers of a page, it turns `@click="save"` into `(...args) => (save && save(...args))`, and it copies the text of the handler to both places. Prettier 3.10.3 removes the parentheses of `(save as any)`, so the page becomes `save as any(...args)` and no longer compiles. rasp prints the parentheses around a name or a property with `as` or `satisfies`, also when the source has none.
 
 With the source:
 

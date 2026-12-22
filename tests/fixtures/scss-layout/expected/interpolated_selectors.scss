@@ -215,3 +215,11 @@ A#{ $a }-b .y > .z,
     b: c;
   }
 }
+.a {
+  &:nth-child(n + #{$x} of [x="a+b"], .c\+d) {
+    b: c;
+  }
+  &:nth-child(#{$x}n + 1 of .b + .c) {
+    b: c;
+  }
+}

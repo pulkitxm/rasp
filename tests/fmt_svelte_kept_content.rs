@@ -177,6 +177,14 @@ fn a_page_that_preserves_whitespace_keeps_its_markup() {
         let bare = format!("{markup}<svelte:options   {option}/>{markup}");
         check("{}", &bare, &bare);
     }
+    let windows = "\r\n\r\n<svelte:options preserveWhitespace />\r\n<p>  a</p>\r\n";
+    check(r#"{ "endOfLine": "crlf" }"#, windows, windows);
+    check("{}", windows, &windows.replace('\r', ""));
+    check(
+        "{}",
+        "\r\r<svelte:options preserveWhitespace />\r<p>  a</p>\r",
+        &windows.replace('\r', ""),
+    );
     check_with_prettier(
         "{}",
         "<svelte:options preserveWhitespace={false} />\n<p>  a\n b</p>\n",
@@ -254,6 +262,10 @@ fn a_type_parameter_with_a_bracket_or_a_quote_keeps_the_page_typescript() {
             "<script lang=\"ts\" generics=\"T extends { a: string }\">\n  let a: T;\n</script>\n",
             "<script lang=\"ts\" generics=\"T extends { a: string }\">\n  let a: T;\n</script>\n",
         ),
+        (
+            "<!-- <script lang=\"ts\"></script> -->{a<b>(c)}\n",
+            "<!-- <script lang=\"ts\"></script> -->{(a < b) > c}\n",
+        ),
     ] {
         check_with_prettier("{}", source, expected);
     }
@@ -270,5 +282,27 @@ fn a_regular_expression_can_follow_attach() {
         "{}",
         "<i {@attach /r}/.test(a)}>x</i>\n",
         "<i {@attach /r}/.test(a)}>x</i>\n",
+    );
+}
+
+#[test]
+fn a_no_break_space_at_the_start_of_a_page_is_kept() {
+    for source in [
+        "\u{a0}hello\n",
+        "\u{a0}<b>a</b>\n",
+        "\u{3000}日本\n",
+        "\u{2003}x\n",
+    ] {
+        check("{}", source, source);
+        check("{}", &format!("\u{feff}\n{source}"), source);
+    }
+}
+
+#[test]
+fn an_unquoted_value_of_a_top_level_tag_ends_at_its_bracket() {
+    check(
+        "{}",
+        "<style lang=ts/>p{color:red}</style>\n",
+        "<style lang=\"ts/\">\n  p {\n    color: red;\n  }\n</style>\n",
     );
 }
