@@ -1,6 +1,7 @@
 mod comma;
 mod ids;
 mod line_length;
+mod trailing_comma;
 mod trailing_whitespace;
 
 use super::file::File;
@@ -54,4 +55,9 @@ impl Rule {
     }
 }
 
-pub static RULES: &[Rule] = &[comma::RULE, line_length::RULE, trailing_whitespace::RULE];
+pub static RULES: &[Rule] = &[
+    comma::RULE,
+    line_length::RULE,
+    trailing_comma::RULE,
+    trailing_whitespace::RULE,
+];
