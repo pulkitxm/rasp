@@ -13,6 +13,7 @@ categories = ["development-tools"]
 bumpalo = "3.20"
 fancy-regex = "0.21"
 globset = "0.4"
+regex = "1.13"
 rustc-hash = "2.1"
 serde_yaml_ng = "0.10"
 unicode-segmentation = "1.13"

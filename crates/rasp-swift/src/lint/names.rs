@@ -3,7 +3,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::options::{Levels, Options, Severity};
-use super::patterns::compiled;
+use super::patterns::{Pattern, compiled};
 use super::report::Report;
 use crate::characters::{character_count, characters};
 use crate::syntax::{
@@ -23,7 +23,7 @@ pub struct Limits {
 pub struct NameOptions {
     min: Levels,
     max: Levels,
-    excluded: Vec<Regex>,
+    excluded: Vec<Pattern>,
     allowed_symbols: Vec<String>,
     pub unallowed_symbols: Severity,
     start: Option<Severity>,

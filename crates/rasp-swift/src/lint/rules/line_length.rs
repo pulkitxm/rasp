@@ -8,7 +8,7 @@ use crate::characters::character_count;
 use crate::lint::code_lines::lines_with_code;
 use crate::lint::file::File;
 use crate::lint::options::Options;
-use crate::lint::patterns::compiled;
+use crate::lint::patterns::{Pattern, compiled};
 use crate::lint::report::Report;
 use crate::syntax::{
     ExpressionSegmentSyntax, FunctionDeclSyntax, InitializerDeclSyntax, MacroDeclSyntax,
@@ -62,7 +62,7 @@ fn is_shebang(number: usize, text: &str) -> bool {
     number == 1 && text.starts_with("#!")
 }
 
-fn excluded_patterns(options: &Options) -> Vec<Regex> {
+fn excluded_patterns(options: &Options) -> Vec<Pattern> {
     options
         .strings("excluded_lines_patterns")
         .unwrap_or_default()

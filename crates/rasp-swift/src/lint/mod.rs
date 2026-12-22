@@ -1,3 +1,4 @@
+mod accessors;
 pub mod attributes;
 pub mod calls;
 pub mod code_lines;

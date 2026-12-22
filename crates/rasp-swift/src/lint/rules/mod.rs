@@ -1,15 +1,20 @@
 mod blanket_disable_command;
 mod block_based_kvo;
+mod class_delegate_protocol;
 mod comma;
+mod compiler_protocol_init;
+mod computed_accessors_order;
 mod contains_over_filter_count;
 mod contains_over_filter_is_empty;
 mod contains_over_first_not_nil;
 mod contains_over_range_nil_comparison;
 mod cyclomatic_complexity;
+mod deployment_target;
 mod discouraged_assert;
 mod discouraged_direct_init;
 mod duplicate_conditions;
 mod duplicate_enum_cases;
+mod duplicated_key_in_dictionary_literal;
 mod dynamic_inline;
 mod empty_collection_literal;
 mod empty_count;
@@ -40,22 +45,27 @@ mod legacy_random;
 mod legacy_swiftui_aspect_ratio;
 mod line_length;
 mod mark;
+mod multiple_closures_with_trailing_closure;
 mod nesting;
 mod no_fallthrough_only;
 mod non_optional_string_data_conversion;
 mod notification_center_detachment;
 mod ns_number_init_as_function_reference;
 mod nsobject_prefer_isequal;
+mod optional_data_string_conversion;
 mod orphaned_doc_comment;
 mod prefer_type_checking;
 mod private_swiftui_state;
 mod private_unit_test;
+mod protocol_property_accessors_order;
 mod reduce_boolean;
 mod redundant_nil_coalescing;
 mod redundant_objc_attribute;
 mod redundant_sendable;
 mod redundant_set_access_control;
+mod redundant_string_enum_value;
 mod self_in_property_initialization;
+mod shorthand_operator;
 mod shorthand_optional_binding;
 mod sorted_first_last;
 mod static_operator;
@@ -72,6 +82,8 @@ mod unowned_variable_capture;
 mod untyped_error_in_catch;
 mod unused_control_flow_label;
 mod unused_enumerated;
+mod unused_optional_binding;
+mod unused_setter_value;
 mod valid_ibinspectable;
 mod void_function_in_ternary;
 mod xctfail_message;
@@ -138,16 +150,21 @@ impl Rule {
 pub static RULES: &[Rule] = &[
     blanket_disable_command::RULE,
     block_based_kvo::RULE,
+    class_delegate_protocol::RULE,
     comma::RULE,
+    compiler_protocol_init::RULE,
+    computed_accessors_order::RULE,
     contains_over_filter_count::RULE,
     contains_over_filter_is_empty::RULE,
     contains_over_first_not_nil::RULE,
     contains_over_range_nil_comparison::RULE,
     cyclomatic_complexity::RULE,
+    deployment_target::RULE,
     discouraged_assert::RULE,
     discouraged_direct_init::RULE,
     duplicate_conditions::RULE,
     duplicate_enum_cases::RULE,
+    duplicated_key_in_dictionary_literal::RULE,
     dynamic_inline::RULE,
     empty_collection_literal::RULE,
     empty_count::RULE,
@@ -177,22 +194,27 @@ pub static RULES: &[Rule] = &[
     legacy_swiftui_aspect_ratio::RULE,
     line_length::RULE,
     mark::RULE,
+    multiple_closures_with_trailing_closure::RULE,
     nesting::RULE,
     no_fallthrough_only::RULE,
     non_optional_string_data_conversion::RULE,
     notification_center_detachment::RULE,
     ns_number_init_as_function_reference::RULE,
     nsobject_prefer_isequal::RULE,
+    optional_data_string_conversion::RULE,
     orphaned_doc_comment::RULE,
     prefer_type_checking::RULE,
     private_swiftui_state::RULE,
     private_unit_test::RULE,
+    protocol_property_accessors_order::RULE,
     reduce_boolean::RULE,
     redundant_nil_coalescing::RULE,
     redundant_objc_attribute::RULE,
     redundant_sendable::RULE,
     redundant_set_access_control::RULE,
+    redundant_string_enum_value::RULE,
     self_in_property_initialization::RULE,
+    shorthand_operator::RULE,
     shorthand_optional_binding::RULE,
     sorted_first_last::RULE,
     static_operator::RULE,
@@ -209,6 +231,8 @@ pub static RULES: &[Rule] = &[
     untyped_error_in_catch::RULE,
     unused_control_flow_label::RULE,
     unused_enumerated::RULE,
+    unused_optional_binding::RULE,
+    unused_setter_value::RULE,
     valid_ibinspectable::RULE,
     void_function_in_ternary::RULE,
     xctfail_message::RULE,

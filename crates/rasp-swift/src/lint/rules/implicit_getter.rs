@@ -1,11 +1,9 @@
 use super::Rule;
+use crate::lint::accessors::{accessors, owner_kind};
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
-use crate::syntax::{
-    AccessorBlockSyntax, AccessorDeclListSyntax, AccessorDeclSyntax, Keyword, SubscriptDeclSyntax,
-    SyntaxCollection,
-};
+use crate::syntax::{AccessorBlockSyntax, AccessorDeclSyntax, Keyword, SyntaxCollection};
 
 pub const RULE: Rule = Rule::warning("implicit_getter", check);
 
@@ -14,14 +12,7 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
         let Some(getter) = plain_getter(block) else {
             continue;
         };
-        let kind = if block
-            .parent()
-            .is_some_and(|parent| parent.is::<SubscriptDeclSyntax<'_>>())
-        {
-            "subscripts"
-        } else {
-            "properties"
-        };
+        let kind = owner_kind(block);
         report.at(
             getter.start_position(),
             format!("Computed read-only {kind} should avoid using the get keyword"),
@@ -30,10 +21,9 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
 }
 
 fn plain_getter(block: AccessorBlockSyntax<'_>) -> Option<AccessorDeclSyntax<'_>> {
-    let accessor = block
-        .accessors()
-        .as_::<AccessorDeclListSyntax<'_>>()?
-        .only()?;
+    let [accessor] = accessors(block)[..] else {
+        return None;
+    };
     let is_plain = accessor.accessor_specifier().is_keyword(Keyword::Get)
         && accessor.attributes().is_empty()
         && accessor.modifiers().is_empty()

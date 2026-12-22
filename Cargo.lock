@@ -4794,6 +4794,7 @@ dependencies = [
  "bumpalo",
  "fancy-regex 0.21.0",
  "globset",
+ "regex",
  "rustc-hash",
  "serde",
  "serde_json",
