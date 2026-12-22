@@ -14,7 +14,7 @@ use oxc_markdown_parser::{
 
 use crate::context::ListFrame;
 
-use super::{MarkdownFormatter, block, column_of, format_with, write_gap};
+use super::{MarkdownFormatter, block, column_of, format_with, python_block, write_gap};
 
 fn is_ordered(list: &List<'_>) -> bool {
     matches!(list.marker, ListMarker::Ordered { .. })
@@ -86,10 +86,12 @@ pub fn write_list<'a>(
         let prefix: &'a str = f.allocator().alloc_str(&prefix);
         write!(f, text(prefix));
 
+        let outermost = f.context().enter_container(prefix.len());
         let body = format_with(|f| write_list_item(item, checkbox, prefix.len(), loose, f));
         // The item's content column is the root that verbatim continuation lines return to.
         // Its columns are syntax, spaces under `useTabs` too (see `space_align`).
         write!(f, space_align(prefix.len(), &mark_as_root(&body)));
+        f.context().leave_container(outermost);
     }
 
     f.context().lists().borrow_mut().pop();
@@ -122,7 +124,7 @@ fn write_list_item<'a>(
             );
             if lazy_html && !blank {
                 write!(f, dedent(&hard_line_break()));
-            } else {
+            } else if !python_block::write_inner_gap(&item.children, i, f) {
                 write_gap(blank, f);
             }
         }
@@ -133,6 +135,16 @@ fn write_list_item<'a>(
             parent
         };
         let body = format_with(|f| block::write_block(child, &item.children, i, child_parent, f));
+        if i > 0
+            && let Some(code) = python_block::inner_code(&item.children, i, f)
+        {
+            let source = f.context().source_text().as_str();
+            let column = |index: usize| column_of(source, item.children[index].span().start);
+            let before = column(i - 1).saturating_sub(column(0));
+            let after = if i == 1 { 0 } else { alignment };
+            python_block::write_inner_code(code, before, after, f);
+            continue;
+        }
         // An indented code block's content is whatever follows the item's content column + 4:
         // any extra alignment lands inside the code on the next parse.
         // See DIVERGENCES.md#list-html-block-alignment.
