@@ -1,9 +1,14 @@
+pub mod allowed_methods;
 pub mod allowed_pattern;
+pub mod element_line_breaks;
 pub mod empty_lines;
 pub mod empty_lines_around_body;
 pub mod end_alignment;
+pub mod first_element_line_break;
 pub mod hash_alignment_styles;
 pub mod heredoc;
+pub mod line_breakable;
+pub mod literal_brace_layout;
 pub mod magic_comment;
 pub mod multiline_element;
 pub mod multiline_expression;
