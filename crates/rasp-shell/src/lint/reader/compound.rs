@@ -427,19 +427,21 @@ impl Reader {
         self.at += 8;
         _ = self.space();
         let name = self.at;
-        while self
-            .peek()
-            .is_some_and(|c| !ends_word(c) && !matches!(c, '\'' | '"' | '$' | '`' | '\\' | '{'))
-        {
+        while self.peek().is_some_and(|c| {
+            !ends_word(c) && !matches!(c, '\'' | '"' | '$' | '`' | '\\' | '{' | '}')
+        }) {
             self.at += 1;
         }
         if self.at == name && self.peek() != Some('(') {
             self.at = start;
             return Ok(false);
         }
+        if self.peek() == Some('{') {
+            self.note_at(1095, self.at);
+        }
         self.within(start, |reader| {
             _ = reader.space();
-            if reader.peek() == Some('(') && reader.look(1) != Some('(') {
+            if reader.peek() == Some('(') {
                 _ = reader.parameters();
             }
             reader.function_body()

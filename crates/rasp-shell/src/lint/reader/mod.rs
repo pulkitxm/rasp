@@ -251,7 +251,9 @@ impl Reader {
         if read.is_err() {
             self.open.truncate(open);
             self.at = at;
-            self.notes.truncate(notes);
+            let tail = self.notes.split_off(notes.min(self.notes.len()));
+            self.notes
+                .extend(tail.into_iter().filter(|note| note.code == 1106));
             self.heredocs.truncate(heredocs);
             self.backquotes.truncate(backquotes);
         }

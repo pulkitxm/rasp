@@ -36,6 +36,25 @@ impl Reader {
         Ok(())
     }
 
+    fn dollar_at_end(&mut self, open: usize) {
+        let continues = self.look(1).is_some_and(|c| {
+            c.is_alphanumeric() || matches!(c, '_' | '"' | '-' | '@' | '?' | '!' | '#')
+        });
+        let dollar = self.at - 1;
+        if continues && self.char_at(dollar) == Some('$') && dollar > open {
+            let dollars = self
+                .slice(open, self.at)
+                .iter()
+                .rev()
+                .take_while(|c| **c == '$')
+                .count();
+            let escaped = self.char_at(self.at - dollars - 1) == Some('\\');
+            if dollars % 2 == 1 && !escaped {
+                self.note(1135, dollar, self.at);
+            }
+        }
+    }
+
     fn reopened(&mut self, open: usize, close: usize, broken: bool, next: &[char]) {
         let suspicious = self
             .char_at(close + 1)
@@ -70,6 +89,7 @@ impl Reader {
             while let Some(c) = reader.peek() {
                 match c {
                     '"' => {
+                        reader.dollar_at_end(start);
                         reader.reopened(start, reader.at, broken, &['"', '$']);
                         reader.at += 1;
                         return Ok(());

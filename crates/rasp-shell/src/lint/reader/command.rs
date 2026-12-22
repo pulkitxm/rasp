@@ -10,8 +10,10 @@ const KEYWORDS: [&str; 14] = [
     "esac", "coproc",
 ];
 
-const fn is_function_name(c: char) -> bool {
-    is_name(c) || matches!(c, '-' | '+' | '.' | ':' | '/' | '@' | ',' | '?')
+fn is_function_name(c: char) -> bool {
+    is_name(c)
+        || matches!(c, '-' | '+' | '.' | ':' | '/' | '@' | ',' | '?' | '#' | '^')
+        || (!c.is_ascii() && c.is_alphabetic())
 }
 
 const fn ends_keyword(c: char) -> bool {
@@ -108,6 +110,7 @@ impl Reader {
                 return Err(self.misplaced_directive(true));
             }
             if !self.comment() && !self.newline()? {
+                self.leading_operator();
                 return Ok(());
             }
         }
@@ -161,7 +164,8 @@ impl Reader {
 
     pub(super) fn starts_statement(&self) -> bool {
         match self.peek() {
-            None | Some(')' | '}' | ';' | '&' | '|') => false,
+            Some('&') => self.look(1) == Some('>'),
+            None | Some(')' | '}' | ';' | '|') => false,
             _ => self.closing_word().is_none(),
         }
     }
@@ -207,9 +211,18 @@ impl Reader {
             }
             self.all_space()?;
             self.separated = true;
+            self.leading_operator();
             if !self.starts_statement() && !self.sees_directive() {
                 return Ok(());
             }
+        }
+    }
+
+    fn leading_operator(&mut self) {
+        let operator = !self.starts_statement() && matches!(self.peek(), Some('|' | '&'));
+        let line = self.slice(0, self.at);
+        if operator && line.iter().rev().find(|c| !is_space(**c)) == Some(&'\n') {
+            self.note_at(1133, self.at);
         }
     }
 
@@ -219,6 +232,14 @@ impl Reader {
             Some('&') if self.look(1) == Some('&') => Ok(false),
             Some(';') => {
                 self.at += 1;
+                Ok(true)
+            }
+            Some('&') if ["&amp;", "&gt;", "&lt;"].iter().any(|name| self.sees(name)) => {
+                self.note_at(1109, self.at);
+                _ = self.eat("&amp") || self.eat("&gt") || self.eat("&lt");
+                if !matches!(self.look(1), Some(';' | '&')) {
+                    self.at += 1;
+                }
                 Ok(true)
             }
             Some('&') => {
@@ -420,6 +441,7 @@ impl Reader {
         if text == "//" || text.starts_with("/*") {
             self.note(1127, name.start, name.stop);
         }
+        let mut last = None;
         let declares = DECLARING.contains(&text.as_str());
         let mut traps = text == "trap";
         let mut sourcing = if matches!(text.as_str(), "." | "source") {
@@ -430,16 +452,21 @@ impl Reader {
         loop {
             self.space_and_comment()?;
             if self.redirect()? || (declares && self.assignment()?) {
+                last = None;
                 continue;
             }
             let Some(word) = self.argument()? else {
                 if text == "eval" && self.peek() == Some('(') {
                     self.note_at(1098, self.at);
                 }
+                if text == "let" && !matches!(self.peek(), Some('(' | '|' | '&' | '#')) {
+                    self.quoted_arithmetic(last.unwrap_or_default());
+                }
                 self.sourced_nothing(&sourcing, name);
                 return Ok(());
             };
             sourcing = self.sourcing(&sourcing, word);
+            last = Some(word);
             if traps {
                 self.trap(word);
                 traps = false;
@@ -614,11 +641,14 @@ impl Reader {
         }
         _ = self.eat_while(is_name);
         let name = self.at;
+        let mut subscripts = Vec::new();
         while self.peek() == Some('[') {
+            let open = self.at;
             if self.attempt(Self::subscript).is_err() {
                 self.at = start;
                 return Ok(false);
             }
+            subscripts.push((open + 1, self.at - 1));
         }
         if !self.eat("+=") && !self.eat("=") {
             self.at = start;
@@ -626,6 +656,9 @@ impl Reader {
         }
         if self.peek() == Some('=') && self.look(1) != Some('=') {
             self.note_at(1097, self.at);
+        }
+        for (start, stop) in subscripts {
+            self.arithmetic_notes(start, stop);
         }
         let value = self.at;
         let blank = if self.sees("\\\n") { 2 } else { 0 };

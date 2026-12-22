@@ -1,4 +1,4 @@
-use super::Severity::{self, Error, Info, Warning};
+use super::Severity::{self, Error, Info, Style, Warning};
 
 pub(super) const fn describe(code: u16) -> (Severity, &'static str) {
     match code {
@@ -180,6 +180,7 @@ const fn symbols(code: u16) -> (Severity, &'static str) {
             Info,
             "This file is not read here, so what it sets is not known.",
         ),
+        1095 => (Error, "Put a space between the function name and `{`."),
         1097 => (Error, "`==` compares only in tests. Use one `=` to assign."),
         1099 => (Error, "Put a space before `#`."),
         1100 => (Error, "This is a Unicode dash. Replace it with `-`."),
@@ -210,6 +211,7 @@ const fn symbols(code: u16) -> (Severity, &'static str) {
         ),
         1107 => (Warning, "This directive key is not known."),
         1108 => (Error, "Put spaces around the comparison operator."),
+        1109 => (Error, "This is an HTML entity. Write the character itself."),
         1110 => (
             Warning,
             "This is a Unicode quote. Replace it, or quote it to keep it.",
@@ -264,6 +266,11 @@ const fn rest(code: u16) -> (Severity, &'static str) {
             Warning,
             "This `&` ends the command. Escape it, or put a space after it.",
         ),
+        1133 => (
+            Error,
+            "A line cannot start with this. Put it at the end of the line before.",
+        ),
+        1135 => (Style, "Write `\\$` for a `$` inside the quotes."),
         1137 => (Error, "An arithmetic `for` needs `((` and `))`."),
         1139 => (Error, "Join tests with `&&` and `||` outside the brackets."),
         1140 => (

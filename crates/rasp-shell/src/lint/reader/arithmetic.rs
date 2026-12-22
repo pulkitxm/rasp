@@ -1,4 +1,5 @@
-use super::{Reader, Res, is_name, is_name_start};
+use super::word::Word;
+use super::{Reader, Res, Text, is_name, is_name_start};
 
 const OPERATORS: [&str; 27] = [
     "<<=", ">>=", "**", "&&", "||", "<<", ">>", "<=", ">=", "==", "!=", "+=", "-=", "*=", "/=",
@@ -68,6 +69,32 @@ impl Reader {
         Ok(())
     }
 
+    pub(super) fn quoted_arithmetic(&mut self, word: Word) {
+        let quoted = matches!(
+            self.slice(word.start, word.stop),
+            ['"', .., '"'] | ['\'', .., '\'']
+        );
+        if !quoted {
+            return;
+        }
+        self.arithmetic_notes(word.start + 1, word.stop - 1);
+    }
+
+    pub(super) fn arithmetic_notes(&mut self, start: usize, stop: usize) {
+        let inner = Text {
+            chars: self.slice(start, stop).to_vec(),
+            offsets: (start..=stop).map(|at| self.offset(at)).collect(),
+        };
+        let outer = std::mem::replace(&mut self.text, inner);
+        let at = std::mem::take(&mut self.at);
+        _ = self.attempt(|reader| {
+            reader.arithmetic_sequence()?;
+            Err::<(), _>(reader.fail())
+        });
+        self.text = outer;
+        self.at = at;
+    }
+
     pub(super) fn arithmetic_space(&mut self) -> Res<()> {
         while self.space() || self.newline()? {}
         Ok(())
@@ -110,12 +137,9 @@ impl Reader {
     }
 
     fn operator_sign(&mut self) -> bool {
-        if TEST_OPERATORS
-            .iter()
-            .any(|op| self.sees(op) && !self.look(3).is_some_and(is_name))
-        {
+        let test = TEST_OPERATORS.iter().any(|op| self.sees(op));
+        if test && matches!(self.look(3), Some(' ' | '\t')) {
             self.note_at(1106, self.at);
-            return false;
         }
         OPERATORS.iter().chain(&COMPARISONS).any(|op| self.eat(op))
     }
@@ -157,7 +181,9 @@ impl Reader {
         if self.peek().is_some_and(is_name_start) {
             _ = self.eat_while(is_name);
             while self.eat("[") {
+                let notes = self.notes.len();
                 self.arithmetic_sequence()?;
+                self.forget(notes, &[1106]);
                 if !self.eat("]") {
                     return Err(self.fail());
                 }
