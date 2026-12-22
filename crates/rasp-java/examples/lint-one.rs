@@ -1,17 +1,47 @@
-use rasp_java::lint::checkstyle;
+use rasp_java::lint::{checkstyle, pmd};
+use rasp_java::token::SyntaxError;
 
 fn main() {
-    for path in std::env::args().skip(1) {
+    let mut args = std::env::args().skip(1).peekable();
+    let is_pmd = args.next_if(|arg| arg == "pmd").is_some();
+    for path in args {
         let source = std::fs::read(&path).unwrap_or_default();
+        let source = String::from_utf8_lossy(&source);
         let name = path.rsplit('/').next().unwrap_or(&path);
-        match checkstyle::check(name, &String::from_utf8_lossy(&source)) {
-            Ok(found) => {
-                for finding in found {
-                    let column = finding.column.unwrap_or_default();
-                    println!("{name} {} {column} {}", finding.line, finding.rule);
-                }
-            }
+        let lines = if is_pmd {
+            pmd_lines(name, &source)
+        } else {
+            checkstyle_lines(name, &source)
+        };
+        match lines {
+            Ok(lines) => lines.iter().for_each(|line| println!("{name} {line}")),
             Err(error) => println!("{name}: error at {}: {}", error.offset, error.message),
         }
     }
+}
+
+fn checkstyle_lines(name: &str, source: &str) -> Result<Vec<String>, SyntaxError> {
+    let found = checkstyle::check(name, source)?;
+    Ok(found
+        .iter()
+        .map(|found| {
+            format!(
+                "{} {} {}",
+                found.line,
+                found.column.unwrap_or_default(),
+                found.rule
+            )
+        })
+        .collect())
+}
+
+fn pmd_lines(name: &str, source: &str) -> Result<Vec<String>, SyntaxError> {
+    let found = pmd::check(name, source)?;
+    Ok(found
+        .iter()
+        .map(|found| {
+            let ((line, column), (end_line, end_column)) = (found.start, found.end);
+            format!("{line} {column} {end_line} {end_column} {}", found.rule)
+        })
+        .collect())
 }

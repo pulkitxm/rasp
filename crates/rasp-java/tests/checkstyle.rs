@@ -1,5 +1,3 @@
-#![expect(clippy::expect_used, reason = "a failed test may panic")]
-
 use std::collections::BTreeSet;
 use std::path::Path;
 
