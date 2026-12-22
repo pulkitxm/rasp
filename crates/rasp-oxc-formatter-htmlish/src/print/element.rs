@@ -145,7 +145,11 @@ pub fn write_element<'a>(t: &'a Tree<'a>, id: NodeId, f: &mut HtmlishFormatter<'
         return;
     }
 
+    let keeps_glued_edge = t.keeps_glued_edge(id);
     let line_before = format_with(|f| {
+        if keeps_glued_edge && t[first].glued_before() {
+            return;
+        }
         if t[first].has_leading_spaces && item.pre_like {
             // Astro's `<pre>⏎{x}`, the one whitespace a `pre`'s first child has (the tree's `children`): as written
             write!(f, dedent_to_root(&hard_line_break()));
@@ -163,6 +167,9 @@ pub fn write_element<'a>(t: &'a Tree<'a>, id: NodeId, f: &mut HtmlishFormatter<'
     });
 
     let line_after = format_with(|f| {
+        if keeps_glued_edge && t[last].glued_after() {
+            return;
+        }
         if closing_end_borrowed(t, id) {
             if item.script_like {
                 // The body renders nothing, so its end tag takes its own line (DIVERGENCES.md#script-display-none)

@@ -285,7 +285,9 @@ impl Builder<'_> {
         if t.is_block(id) {
             return Borrows::default();
         }
-        let parent_lends_none = item.parent.is_some_and(|parent| t.lends_no_marker(parent));
+        let parent_lends_none = item
+            .parent
+            .is_some_and(|parent| t.lends_no_marker(parent) || t.keeps_glued_edge(parent));
         // A suppressed self-closing element lends no `/>`: its source's own end prints with it (`<br>`, `<br />`)
         let lends_closing_end = |id: NodeId| !(t[id].suppressed && t[id].self_closing);
         // Astro's `jsx`: JS lays out the children as JSX, whose tags lend no marker, but in an element it writes whole (`<pre>`)
@@ -312,7 +314,8 @@ impl Builder<'_> {
                     && !t[last].ends_in_text_like
                     && !t.lends_no_marker(last)
                     && lends_closing_end(last)
-            }) && !item.pre_like,
+            }) && !item.pre_like
+                && !t.keeps_glued_edge(id),
             parent_closing_start: item.next.is_none()
                 && glued_after
                 && item.ends_in_text_like

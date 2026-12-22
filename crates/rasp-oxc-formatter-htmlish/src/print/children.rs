@@ -285,7 +285,9 @@ fn prefer_hard_line_as_leading(t: &Tree<'_>, id: NodeId) -> bool {
 }
 
 fn prefer_hard_line_as_trailing(t: &Tree<'_>, id: NodeId) -> bool {
-    prefer_hard_line_as_surrounding(t, id) || t.tag(id) == "br" || has_surrounding_line_break(t, id)
+    prefer_hard_line_as_surrounding(t, id)
+        || (t.tag(id) == "br" && !t.is_astro_html())
+        || has_surrounding_line_break(t, id)
 }
 
 fn prefer_hard_line_as_surrounding(t: &Tree<'_>, id: NodeId) -> bool {
@@ -299,7 +301,9 @@ fn prefer_hard_line_as_surrounding(t: &Tree<'_>, id: NodeId) -> bool {
 }
 
 fn has_surrounding_line_break(t: &Tree<'_>, id: NodeId) -> bool {
-    has_leading_line_break(t, id) && has_trailing_line_break(t, id)
+    !(t.is_astro_html() && t.is_text(id))
+        && has_leading_line_break(t, id)
+        && has_trailing_line_break(t, id)
 }
 
 pub fn has_leading_line_break(t: &Tree<'_>, id: NodeId) -> bool {
