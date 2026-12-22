@@ -680,7 +680,7 @@ fn selection(
     if staged {
         selected.extend(crate::selection::staged(&top)?);
     }
-    if let base = changed {
+    if let Some(base) = changed {
         selected.extend(crate::selection::changed(&top, base)?);
     }
     Ok(Some(match scoped {
