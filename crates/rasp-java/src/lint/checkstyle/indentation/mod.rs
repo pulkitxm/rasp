@@ -4,6 +4,8 @@ mod expressions;
 mod levels;
 mod statements;
 
+pub(super) use expressions::mark;
+
 use super::Rule;
 use crate::lint::{File, Finding};
 

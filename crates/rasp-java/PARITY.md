@@ -125,7 +125,9 @@ rasp mostly prints one line for such a place.
 3,324,712, FileTabCharacter 1,004,211, LineLength 372,574, ParenPad 187,027, LeftCurlyEol 170,510.
 
 `tests/checkstyle` holds 36 synthetic files with the findings of the official binary, and the other
-`tests/checkstyle_*.rs` files hold small cases for each group of rules.
+`tests/checkstyle_*.rs` files hold small cases for each group of rules. `tests/token_columns.txt`,
+`tests/comment_columns.txt`, `tests/operator_columns.txt` and `tests/generic_columns.txt` hold 2,180
+layouts with every column the official binary accepts for a wrapped token or a comment.
 
 ### Known differences
 
@@ -140,10 +142,8 @@ The official tool is wrong:
 
 rasp is not exact yet:
 
-- Indentation, on layouts that no formatter writes: an annotation array with `{` on its own line, a
-  parameter list that starts on the line after the method name, `int f()` with `[]` on the next line,
-  the `)` of a `try` on its own line, a switch inside `new int[...]`, and some links of a call chain
-  that starts with a field.
+- Indentation, on a few layouts that no formatter writes, such as an annotation with its qualified name
+  on three lines, or the parentheses of a record pattern on their own line in a switch expression.
 - EmptyLineSeparator after a block comment between two members on one line, GenericWhitespace at
   `a.<A>super()`, and the line that is named for some broken doc comments.
 

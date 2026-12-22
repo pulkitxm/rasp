@@ -174,6 +174,12 @@ impl Checker<'_, '_> {
 
     fn simple(&mut self, id: Id, levels: &Levels, wrap: i32) {
         let start = self.start(id);
+        if !matches!(
+            self.file.data(id),
+            Data::ExpressionStatement { .. } | Data::Assert { .. } | Data::EmptyStatement
+        ) {
+            self.jump(id, wrap);
+        }
         let expr = match self.file.data(id) {
             Data::ExpressionStatement { expr }
             | Data::Throw { expr }
@@ -184,9 +190,16 @@ impl Checker<'_, '_> {
             }
             _ => return,
         };
-        self.nominal_after(Some(start), expr, wrap);
+        if let (Data::ExpressionStatement { .. }, Data::MethodInvocation { .. }) =
+            (self.file.data(id), self.file.data(expr))
+        {
+            let open = mark(self.file, expr);
+            self.at_least(open, levels.min());
+        } else {
+            self.nominal_after(Some(start), expr, wrap);
+        }
         if let Data::Return { .. } = self.file.data(id) {
-            self.return_call(expr);
+            self.return_call(start, expr);
         }
         let place = match self.file.data(id) {
             Data::ExpressionStatement { .. } => Place::Plain,
@@ -223,48 +236,23 @@ impl Checker<'_, '_> {
                 self.tasks.push(Task::Wrap(start, close, inner));
             }
             let step = if let Condition::Flat = kind { 0 } else { STEP };
-            self.operand_lines(inner, levels.min() + step);
+            self.operand_lines(start, inner, levels.min() + step);
         }
         let parent = self.parent(start, &levels.plus(STEP));
         self.nested(inner, &parent, Place::Plain);
     }
 
-    fn after_leading_call(&self, expr: Id) -> Option<Id> {
-        let mut id = expr;
-        loop {
-            let first = match self.file.data(id) {
-                Data::Binary { left, .. } => *left,
-                Data::InstanceOf { expr, .. } => *expr,
-                Data::Conditional { condition, .. } => *condition,
-                _ => id,
-            };
-            if let Data::MethodInvocation { .. }
-            | Data::ArrayAccess { .. }
-            | Data::NewClass { .. } = self.file.data(first)
-            {
-                return Some(id);
-            }
-            if first == id {
-                return None;
-            }
-            id = first;
-        }
-    }
-
-    fn operand_lines(&mut self, expr: Id, level: i32) {
+    fn operand_lines(&mut self, owner: u32, expr: Id, level: i32) {
         let start = self.start(expr);
-        if !self.is_first(start) {
+        if self.line(start) == self.line(owner) {
             self.nominal(expr, level);
-        } else if let Some(first) = self.after_leading_call(expr) {
-            let operator = mark(self.file, first);
-            self.at_least(operator, level);
-            self.nominal_after(Some(operator), expr, level + WRAP);
-        } else {
-            if !self.is_handled(expr) {
-                self.at_least(start, level);
-            }
-            self.nominal_after(Some(start), expr, level + WRAP);
+            return;
         }
+        if !matches!(self.file.data(expr), Data::MethodInvocation { .. }) && !self.is_handled(expr)
+        {
+            self.at_least(start, level);
+        }
+        self.operands(expr, level);
     }
 
     fn catch_header(&mut self, start: u32, param: Id, block: Id, levels: &Levels) {
@@ -297,7 +285,6 @@ impl Checker<'_, '_> {
 
     pub fn statement(&mut self, id: Id, levels: &Levels) {
         let start = self.start(id);
-        let end = self.end(id);
         match self.file.data(id) {
             Data::ExpressionStatement { expr } => self.expression_statement(*expr, levels),
             Data::Variable(_) => self.variable(id, levels),
@@ -393,6 +380,19 @@ impl Checker<'_, '_> {
                 {
                     self.at_least(open.start, levels.min());
                 }
+                if let Some(last) = resources.last()
+                    && let Some(close) = self
+                        .file
+                        .tokens(self.end(*last), self.start(*block))
+                        .iter()
+                        .find(|token| token.kind == TokenKind::RightParen)
+                {
+                    self.at_least(close.start, levels.min());
+                    let last = self.before_semicolon(close.start);
+                    if last != close.start {
+                        self.at_least(last, levels.min() + WRAP);
+                    }
+                }
                 for id in resources {
                     self.resource(*id, levels);
                 }
@@ -410,12 +410,20 @@ impl Checker<'_, '_> {
                     self.try_block(*finally, levels);
                 }
             }
-            Data::Return { expr: Some(expr) } | Data::Throw { expr } | Data::Yield { expr } => {
+            Data::Return { expr: None } | Data::Break { .. } | Data::Continue { .. } => {
+                self.jump(id, levels.min() + WRAP);
+            }
+            Data::Yield { expr } => {
+                self.nominal(*expr, levels.min());
+                self.result(start, *expr, levels);
+            }
+            Data::Return { expr: Some(expr) } | Data::Throw { expr } => {
                 self.nominal(*expr, levels.min() + WRAP);
                 if let Data::Return { .. } = self.file.data(id) {
-                    self.return_call(*expr);
+                    self.return_call(start, *expr);
                 }
                 self.result(start, *expr, levels);
+                self.jump(id, levels.min() + WRAP);
             }
             Data::Assert { condition, detail } => {
                 let parent = self.parent(start, levels);
@@ -423,7 +431,20 @@ impl Checker<'_, '_> {
                     self.nested(*id, &parent, Place::Plain);
                 }
             }
-            _ => _ = end,
+            _ => {}
+        }
+    }
+
+    fn jump(&mut self, id: Id, level: i32) {
+        let end = self.end(id);
+        let start = match self.file.data(id) {
+            Data::Return { expr: Some(expr) } | Data::Throw { expr } => self.end(*expr),
+            _ => self.start(id),
+        };
+        for token in self.file.tokens(start, end) {
+            if token.start != start {
+                self.at_least(token.start, level);
+            }
         }
     }
 
@@ -463,12 +484,11 @@ impl Checker<'_, '_> {
             }
             let own = self.line(at) != self.line(start);
             let level = inner.min() + if own { WRAP } else { 0 };
-            let operator = self.after_leading_call(*first).filter(|_| own);
-            let known = operator.map_or(at, |id| mark(self.file, id));
-            if operator.is_some() {
-                self.at_least(known, inner.min());
+            if own {
+                self.operands(*first, inner.min());
+            } else {
+                self.nominal_after(Some(at), *first, level);
             }
-            self.nominal_after(Some(known), *first, level);
             for id in others {
                 if let Some(comma) = self.file.previous(self.start(*id)) {
                     self.at_least(comma.start, level);
@@ -511,7 +531,7 @@ impl Checker<'_, '_> {
         let start = self.start(id);
         self.at_least(start, levels.min() + WRAP);
         let skip = self.exclusions(id);
-        let end = self.end(id);
+        let end = self.before_semicolon(self.end(id));
         let tokens = match self.file.data(id) {
             Data::Variable(variable) => self.wrap_tokens(id, variable.modifiers, end),
             _ => self.first_tokens(start, end),
@@ -576,7 +596,9 @@ impl Checker<'_, '_> {
         let start = self.start(id);
         let head = labels.last().map_or(start, |id| self.end(*id));
         for token in self.first_tokens(start, head) {
-            self.at_least(token.start, levels.min() + WRAP);
+            if !matches!(token.kind, TokenKind::LeftParen | TokenKind::RightParen) {
+                self.at_least(token.start, levels.min() + WRAP);
+            }
         }
         let own = self.parent(start, levels);
         for id in labels.iter().chain(guard) {
@@ -594,6 +616,10 @@ impl Checker<'_, '_> {
                 self.rule_body(start, head, *body, levels);
             }
         } else {
+            let head = guard.map_or(head, |id| self.end(id));
+            if let Some(colon) = self.token_in(head, self.end(id), TokenKind::Operator) {
+                self.at_least(colon, levels.min() + WRAP);
+            }
             self.group_body(statements, levels, group);
         }
     }

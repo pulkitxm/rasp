@@ -21,6 +21,13 @@ pub(super) fn check(sheet: &Sheet<'_, '_>, found: &mut Vec<Finding>) {
     }
 }
 
+fn follows_space(sheet: &Sheet<'_, '_>, at: u32) -> bool {
+    let file = sheet.file;
+    let is_wrapped =
+        file.is_first_on_line(at) && at as usize != file.line_start(file.line_index(at)) + 1;
+    sheet.space_before(at) && !is_wrapped
+}
+
 fn starts_type_parameters(sheet: &Sheet<'_, '_>, index: usize) -> bool {
     sheet.has(index, Marks::TYPE_PARAMETERS)
         || sheet.previous_kind(index) == TokenKind::Keyword(Keyword::New)
@@ -30,7 +37,7 @@ fn open(sheet: &Sheet<'_, '_>, index: usize, token: Token, found: &mut Vec<Findi
     let before = if starts_type_parameters(sheet, index) {
         sheet.touches_before(token.start)
     } else {
-        sheet.space_before(token.start) && !sheet.file.is_first_on_line(token.start)
+        follows_space(sheet, token.start)
     };
     if before || sheet.space_after(token.end) {
         let message = "Fix the space around `<`";
@@ -46,7 +53,7 @@ fn close(
     found: &mut Vec<Finding>,
 ) {
     let message = "Fix the space around `>`";
-    if sheet.space_before(token.start) && !sheet.file.is_first_on_line(token.start) {
+    if follows_space(sheet, token.start) {
         sheet.report(found, RULE, token.start, message);
     }
     let bad = if must_touch_next(sheet, index, nested) {

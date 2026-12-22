@@ -1,0 +1,338 @@
+# 0 2 3 4
+class T {
+  void m() {
+    a = new B
+@@<>(c);
+  }
+}
+# 0 2 3 4
+class T {
+  void m() {
+    a = new B<C
+@@>(c);
+  }
+}
+# 0 1 2 3 4
+class T {
+  void m() {
+    a = new B<
+@@C>(c);
+  }
+}
+# 0 2 3 4
+class T {
+  void m() {
+    a = new B.C
+@@<>(c);
+  }
+}
+# 0 1 2 3 4
+class T {
+  void m() {
+    a = new B<>
+@@(c);
+  }
+}
+# 0 1 2 3 4
+class T {
+  void m() {
+    a = new B<C,
+@@D>();
+  }
+}
+# 0 2 3 4
+class T {
+  void m() {
+    new B
+@@<>(c);
+  }
+}
+# 0 2 3 4
+class T {
+  void m() {
+    new B<C
+@@>(c);
+  }
+}
+# 0 1 2 3 4
+class T {
+  void m() {
+    new B<
+@@C>(c);
+  }
+}
+# 0 2 3 4
+class T {
+  void m() {
+    new B.C
+@@<>(c);
+  }
+}
+# 0 1 2 3 4
+class T {
+  void m() {
+    new B<>
+@@(c);
+  }
+}
+# 0 1 2 3 4
+class T {
+  void m() {
+    new B<C,
+@@D>();
+  }
+}
+# 0 2 3 4
+class T {
+  void m() {
+    int a = new B
+@@<>(c);
+  }
+}
+# 0 2 3 4
+class T {
+  void m() {
+    int a = new B<C
+@@>(c);
+  }
+}
+# 0 1 2 3 4
+class T {
+  void m() {
+    int a = new B<
+@@C>(c);
+  }
+}
+# 0 2 3 4
+class T {
+  void m() {
+    int a = new B.C
+@@<>(c);
+  }
+}
+# 0 1 2 3 4
+class T {
+  void m() {
+    int a = new B<>
+@@(c);
+  }
+}
+# 0 1 2 3 4
+class T {
+  void m() {
+    int a = new B<C,
+@@D>();
+  }
+}
+# 0 2 3 4
+class T {
+  void m() {
+    return new B
+@@<>(c);
+  }
+}
+# 0 2 3 4
+class T {
+  void m() {
+    return new B<C
+@@>(c);
+  }
+}
+# 0 1 2 3 4
+class T {
+  void m() {
+    return new B<
+@@C>(c);
+  }
+}
+# 0 2 3 4
+class T {
+  void m() {
+    return new B.C
+@@<>(c);
+  }
+}
+# 0 1 2 3 4
+class T {
+  void m() {
+    return new B<>
+@@(c);
+  }
+}
+# 0 1 2 3 4
+class T {
+  void m() {
+    return new B<C,
+@@D>();
+  }
+}
+# 0 2 3 4
+class T {
+  void m() {
+    c(new B
+@@<>(c));
+  }
+}
+# 0 2 3 4
+class T {
+  void m() {
+    c(new B<C
+@@>(c));
+  }
+}
+# 0 1 2 3 4
+class T {
+  void m() {
+    c(new B<
+@@C>(c));
+  }
+}
+# 0 2 3 4
+class T {
+  void m() {
+    c(new B.C
+@@<>(c));
+  }
+}
+# 0 1 2 3 4
+class T {
+  void m() {
+    c(new B<>
+@@(c));
+  }
+}
+# 0 1 2 3 4
+class T {
+  void m() {
+    c(new B<C,
+@@D>());
+  }
+}
+# 0 2 3 4
+class T {
+  @A
+  B
+@@<?> c() { }
+}
+# 0 2 3 4
+class T {
+  @A
+  B
+@@<D> c() { }
+}
+# 0 2 3 4
+class T {
+  @A
+  B<D
+@@> c() { }
+}
+# 0 1 2 3 4
+class T {
+  @A
+  B<D>
+@@c() { }
+}
+# 0 1 2 3 4
+class T {
+  @A
+  B<
+@@D> c() { }
+}
+# 0 2 3 4
+class T {
+  @A
+  B
+@@<D> c;
+}
+# 0 2 3 4
+class T {
+  @A
+  B
+@@<D> c = d;
+}
+# 0 2 3 4
+class T {
+  @A
+  B<D
+@@> c = d;
+}
+# 0 2 3 4
+class T {
+  B
+@@<?> c() { }
+}
+# 0 2 3 4
+class T {
+  B
+@@<D> c() { }
+}
+# 0 2 3 4
+class T {
+  B<D
+@@> c() { }
+}
+# 0 1 2 3 4
+class T {
+  B<D>
+@@c() { }
+}
+# 0 1 2 3 4
+class T {
+  B<
+@@D> c() { }
+}
+# 0 2 3 4
+class T {
+  B
+@@<D> c;
+}
+# 0 2 3 4
+class T {
+  B
+@@<D> c = d;
+}
+# 0 2 3 4
+class T {
+  B<D
+@@> c = d;
+}
+# 0 2 3 4
+class T {
+  public B
+@@<?> c() { }
+}
+# 0 2 3 4
+class T {
+  public B
+@@<D> c() { }
+}
+# 0 2 3 4
+class T {
+  public B<D
+@@> c() { }
+}
+# 0 1 2 3 4
+class T {
+  public B<D>
+@@c() { }
+}
+# 0 1 2 3 4
+class T {
+  public B<
+@@D> c() { }
+}
+# 0 2 3 4
+class T {
+  public B
+@@<D> c;
+}
+# 0 2 3 4
+class T {
+  public B
+@@<D> c = d;
+}
+# 0 2 3 4
+class T {
+  public B<D
+@@> c = d;
+}
