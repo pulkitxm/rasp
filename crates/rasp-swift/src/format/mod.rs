@@ -172,6 +172,7 @@ fn check_output(transformed: Raw<'_>, output: &str) -> Result<(), FormatError> {
 
 #[cfg(test)]
 mod tests {
+    use super::config::MultilineStringReflowBehavior;
     use super::{Configuration, FormatError, format};
 
     fn formatted(source: &str) -> String {
@@ -247,6 +248,36 @@ mod tests {
     fn a_byte_order_mark_stays_when_nothing_else_changes() {
         assert_eq!(formatted("\u{feff}let a = 1\n"), "\u{feff}let a = 1\n");
         assert_eq!(formatted("\u{feff}let a=1\n"), "let a = 1\n");
+    }
+
+    #[test]
+    fn indented_blank_lines_stay() {
+        let config = Configuration {
+            indent_blank_lines: true,
+            respects_existing_line_breaks: false,
+            ..Configuration::default()
+        };
+        assert_eq!(
+            format("struct A {\n  let a = 1\n\n  let b = 2\n}\n", &config).as_deref(),
+            Ok("struct A {\n  let a = 1\n  \n  let b = 2\n}\n")
+        );
+    }
+
+    #[test]
+    fn a_long_escaped_line_does_not_grow_on_every_run() {
+        let config = Configuration {
+            line_length: 20,
+            reflow_multiline_string_literals: MultilineStringReflowBehavior::OnlyLinesOverLength,
+            ..Configuration::default()
+        };
+        assert_eq!(
+            format(
+                "let a = \"\"\"\n  b ccccccccccccccccccccc d\n  \"\"\"\n",
+                &config
+            )
+            .as_deref(),
+            Ok("let a = \"\"\"\n  b \\\n  ccccccccccccccccccccc \\\n  d\n  \"\"\"\n")
+        );
     }
 
     #[test]

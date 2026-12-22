@@ -1,4 +1,4 @@
-use unicode_segmentation::UnicodeSegmentation;
+use super::characters::{characters, dropping_first_characters};
 
 use crate::syntax::{Trivia, TriviaPiece};
 
@@ -40,7 +40,7 @@ impl DocumentationCommentText {
             match piece {
                 TriviaPiece::DocLineComment(line) => {
                     introducer = Some(updated_introducer(introducer, Introducer::Line));
-                    lines.push(Line::new(drop_first(line, 3)));
+                    lines.push(Line::new(dropping_first_characters(line, 3)));
                 }
                 TriviaPiece::DocBlockComment(block) => {
                     introducer = Some(updated_introducer(introducer, Introducer::Block));
@@ -67,7 +67,7 @@ fn updated_introducer(known: Option<Introducer>, new: Introducer) -> Introducer 
 }
 
 fn append_block_lines<'a>(block: &'a str, leading_whitespace: usize, lines: &mut Vec<Line<'a>>) {
-    let mut cleaned = drop_first(block, 3);
+    let mut cleaned = dropping_first_characters(block, 3);
     cleaned = cleaned.strip_suffix("*/").unwrap_or(cleaned);
     let mut has_ascii_art = false;
     if has_prefix(cleaned, "\n") {
@@ -76,14 +76,15 @@ fn append_block_lines<'a>(block: &'a str, leading_whitespace: usize, lines: &mut
     }
     while !cleaned.is_empty() {
         if has_ascii_art {
-            cleaned = drop_first(cleaned, ascii_art_length(cleaned, leading_whitespace));
+            cleaned =
+                dropping_first_characters(cleaned, ascii_art_length(cleaned, leading_whitespace));
         }
-        if cleaned.graphemes(true).all(is_whitespace) {
+        if characters(cleaned).all(is_whitespace) {
             break;
         }
         let end = cleaned.find(is_newline).unwrap_or(cleaned.len());
         lines.push(Line::new(&cleaned[..end]));
-        cleaned = drop_first(&cleaned[end..], 1);
+        cleaned = dropping_first_characters(&cleaned[end..], 1);
     }
 }
 
@@ -92,7 +93,7 @@ fn joined_lines(lines: &[Line<'_>]) -> String {
     let mut result = String::new();
     for line in lines {
         let count_to_drop = initial_indentation.min(line.first_nonspace_distance);
-        result.push_str(drop_first(line.text, count_to_drop));
+        result.push_str(dropping_first_characters(line.text, count_to_drop));
         result.push('\n');
     }
     result
@@ -109,25 +110,12 @@ const fn is_newline(scalar: char) -> bool {
     )
 }
 
-fn drop_first(text: &str, count: usize) -> &str {
-    let bytes = text.as_bytes();
-    let checked = &bytes[..bytes.len().min(count + 1)];
-    if checked.iter().all(|byte| byte.is_ascii() && *byte != b'\r') {
-        return &text[bytes.len().min(count)..];
-    }
-    text.grapheme_indices(true)
-        .nth(count)
-        .map_or("", |(index, _)| &text[index..])
-}
-
 fn has_prefix(text: &str, prefix: &str) -> bool {
-    text.graphemes(true)
-        .take(prefix.len())
-        .eq(prefix.graphemes(true))
+    characters(text).take(prefix.len()).eq(characters(prefix))
 }
 
 fn indentation_distance(text: &str) -> usize {
-    text.graphemes(true)
+    characters(text)
         .take_while(|character| is_whitespace(character))
         .count()
 }
@@ -144,15 +132,14 @@ fn contiguous_whitespace(preceding: Trivia<'_>) -> usize {
 }
 
 fn ascii_art_length(text: &str, leading_spaces: usize) -> usize {
-    let indentation = text
-        .graphemes(true)
+    let indentation = characters(text)
         .take(leading_spaces)
         .take_while(|character| is_whitespace(character))
         .count();
     if indentation != leading_spaces {
         return 0;
     }
-    let text = drop_first(text, leading_spaces);
+    let text = dropping_first_characters(text, leading_spaces);
     if has_prefix(text, " * ") {
         leading_spaces + 3
     } else if has_prefix(text, " *\n") {

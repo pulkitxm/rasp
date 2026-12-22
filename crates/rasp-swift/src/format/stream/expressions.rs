@@ -1,5 +1,6 @@
 use super::arrange::{ArgumentList, is_compact_single_function_call_argument};
 use super::contextual::called_expression;
+use super::emit::is_escaped_break;
 use super::ignore::should_formatter_ignore;
 use super::stacking::{
     is_assigning_operator, is_groupable_right_hand_side, keyword_modified_expression,
@@ -683,6 +684,9 @@ impl<'a> TokenStreamCreator<'a> {
         if reflow != MultilineStringReflowBehavior::Always
             && let Some(continuation) = multiline_string_continuation(node.trailing_trivia())
         {
+            if self.tokens.last().is_some_and(is_escaped_break) {
+                self.tokens.pop();
+            }
             self.append_token(Token::Syntax(node.arena().str(&continuation)));
             self.append_token(Token::break_newlines(break_kind, NewlineBehavior::HARD));
         }

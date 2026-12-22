@@ -159,7 +159,7 @@ fn would_merge(previous: &str, next: &str) -> bool {
     previous.ends_with(is_word) && next.starts_with(is_word)
 }
 
-const fn is_escaped_break(token: &Token<'_>) -> bool {
+pub const fn is_escaped_break(token: &Token<'_>) -> bool {
     matches!(
         token,
         Token::Break {

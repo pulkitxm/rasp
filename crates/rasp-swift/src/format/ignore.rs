@@ -1,7 +1,6 @@
 use std::path::Path;
 
-use unicode_segmentation::UnicodeSegmentation;
-
+use super::characters::characters;
 use super::config_file::{SWIFT_FORMAT_FILENAME, standardized};
 
 pub const SWIFT_FORMAT_IGNORE_FILENAME: &str = ".swift-format-ignore";
@@ -124,10 +123,10 @@ fn simple_match(path: &str, pattern: &str) -> bool {
 }
 
 fn glob_match(path: &str, pattern: &str) -> bool {
-    let path: Vec<_> = path.graphemes(true).collect();
+    let path: Vec<_> = characters(path).collect();
     let mut reachable = vec![false; path.len() + 1];
     reachable[0] = true;
-    for expected in pattern.graphemes(true) {
+    for expected in characters(pattern) {
         if expected == "*" {
             for index in 0..path.len() {
                 reachable[index + 1] |= reachable[index] && path[index] != "/";

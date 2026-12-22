@@ -221,7 +221,7 @@ impl<'a> TokenStreamCreator<'a> {
 
     fn append_leading_newlines(
         &mut self,
-        count: usize,
+        mut count: usize,
         before_tokens: &[Token<'a>],
         state: &mut LeadingTriviaState,
     ) {
@@ -231,6 +231,9 @@ impl<'a> TokenStreamCreator<'a> {
                 .is_some_and(|indent| indent.count() > 0)
         {
             state.requires_next_newline = true;
+            if !self.config.respects_existing_line_breaks {
+                count += 1;
+            }
         }
         state.leading_indent = Some(Indent::Spaces(0));
         if state.is_start_of_file {
