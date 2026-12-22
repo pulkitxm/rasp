@@ -1,9 +1,11 @@
 use crate::ast::{Data, Id};
+use crate::lint::pmd::names::Names;
 use crate::lint::pmd::report::{Kind, report};
 use crate::lint::pmd::tree;
 use crate::lint::pmd::{File, Violation};
 
 const EMPTY: Kind = ("EmptyCatchBlock", 3);
+const GENERIC: Kind = ("AvoidCatchingGenericException", 3);
 const FINALLY: Kind = ("ReturnFromFinallyBlock", 3);
 const INSTANCEOF: Kind = ("AvoidInstanceofChecksInCatchClause", 3);
 
@@ -111,6 +113,27 @@ pub fn return_from_finally(file: &File<'_>, found: &mut Vec<Violation>) {
         if in_finally && !is_hidden && matches!(node.data, Data::Return { .. }) {
             let message = "Avoid returning from a finally block";
             report(file, found, FINALLY, tree::span(file, id), message);
+        }
+    }
+}
+
+pub fn caught_generic(file: &File<'_>, found: &mut Vec<Violation>) {
+    let generic = Names::new(file, &["java.lang.Throwable", "java.lang.Error"]);
+    for (_, node) in file.nodes() {
+        let Data::Catch { param, .. } = node.data else {
+            continue;
+        };
+        let Some(ty) = tree::variable(file, param).and_then(|param| param.ty) else {
+            continue;
+        };
+        let types = match file.data(ty) {
+            Data::UnionType { alternatives } => alternatives.as_slice(),
+            _ => &[ty],
+        };
+        for ty in types.iter().filter(|ty| generic.refers(file, **ty)) {
+            let name = tree::simple_name(file, *ty).unwrap_or_default();
+            let message = format!("Avoid catching {name} in try-catch block");
+            report(file, found, GENERIC, tree::span(file, *ty), message);
         }
     }
 }

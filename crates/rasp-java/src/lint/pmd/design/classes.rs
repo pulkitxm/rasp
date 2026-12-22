@@ -5,8 +5,10 @@ use crate::lint::pmd::report::{Kind, report};
 use crate::lint::pmd::tree::{self, Visibility};
 use crate::lint::pmd::utility::Utility;
 use crate::lint::pmd::{File, Violation};
+use std::collections::{BTreeMap, BTreeSet};
 
 const ABSTRACT: Kind = ("AbstractClassWithoutAnyMethod", 1);
+const PRIVATE_CONSTRUCTORS: Kind = ("ClassWithOnlyPrivateConstructorsShouldBeFinal", 1);
 const PROTECTED: Kind = ("ProtectedMemberInFinalClass", 3);
 const UTILITY: Kind = ("InstantiableUtilityClass", 3);
 
@@ -98,4 +100,104 @@ fn has_private_access(file: &File<'_>, annotation: Id) -> bool {
                 Data::Identifier { name: "PRIVATE" } | Data::MemberSelect { name: "PRIVATE", .. }
             ))
     })
+}
+
+pub fn only_private_constructors(file: &File<'_>, found: &mut Vec<Violation>) {
+    let value = Names::new(file, &["lombok.Value"]);
+    let generated = Names::new(
+        file,
+        &[
+            "lombok.AllArgsConstructor",
+            "lombok.NoArgsConstructor",
+            "lombok.RequiredArgsConstructor",
+        ],
+    );
+    let mut extended = None;
+    for (id, class) in tree::classes(file) {
+        if !tree::is_regular_class(class)
+            || tree::effective(file, id).contains(Flags::FINAL)
+            || value.annotates(file, id)
+        {
+            continue;
+        }
+        let constructors = class
+            .members
+            .iter()
+            .filter(|member| tree::method(file, **member).is_some_and(|method| method.constructor));
+        let mut count = 0;
+        let is_closed = constructors
+            .inspect(|_| count += 1)
+            .all(|member| tree::visibility(file, *member) == Visibility::Private);
+        let is_hidden = count > 0 || tree::visibility(file, id) == Visibility::Private;
+        if !is_closed || !is_hidden {
+            continue;
+        }
+        let is_generated = generated
+            .annotation(file, id)
+            .is_some_and(|annotation| !has_private_access(file, annotation));
+        let extended = extended.get_or_insert_with(|| parents(file));
+        if !is_generated && !extended.contains(&id) {
+            let message = "This class has only private constructors and may be final";
+            let span = tree::name_span(file, id);
+            report(file, found, PRIVATE_CONSTRUCTORS, span, message);
+        }
+    }
+}
+
+fn parents(file: &File<'_>) -> BTreeSet<Id> {
+    let mut nested: BTreeMap<(Option<Id>, &str), Id> = BTreeMap::new();
+    for (id, class) in tree::classes(file) {
+        nested
+            .entry((tree::enclosing_class(file, id), class.name))
+            .or_insert(id);
+    }
+    let mut parents = BTreeSet::new();
+    for (id, node) in file.nodes() {
+        let ty = match &node.data {
+            Data::Class(class) => class.extends,
+            Data::NewClass {
+                ty, body: Some(_), ..
+            } => Some(*ty),
+            _ => None,
+        };
+        let Some(mut ty) = ty else {
+            continue;
+        };
+        let mut path = Vec::new();
+        loop {
+            match file.data(ty) {
+                Data::MemberSelect { expr, name } => {
+                    path.push(*name);
+                    ty = *expr;
+                }
+                Data::ParameterizedType { ty: raw, .. } | Data::AnnotatedType { ty: raw, .. } => {
+                    ty = *raw;
+                }
+                Data::Identifier { name } => {
+                    path.push(*name);
+                    break;
+                }
+                _ => break,
+            }
+        }
+        let mut names = path.into_iter().rev();
+        let Some(first) = names.next() else {
+            continue;
+        };
+        let around = tree::enclosing_class(file, id);
+        let mut scopes = std::iter::successors(around, |id| tree::enclosing_class(file, *id))
+            .map(Some)
+            .chain([None]);
+        let start = scopes.find_map(|scope| nested.get(&(scope, first)).copied());
+        if start.is_none() && names.len() == 0 {
+            let same = nested.iter().filter(|((_, name), _)| *name == first);
+            parents.extend(same.map(|(_, id)| *id));
+            continue;
+        }
+        let class = names.try_fold(start, |class, name| {
+            class.map(|class| nested.get(&(Some(class), name)).copied())
+        });
+        parents.extend(class.flatten());
+    }
+    parents
 }

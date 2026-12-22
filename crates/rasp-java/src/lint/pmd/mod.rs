@@ -17,6 +17,7 @@ mod multithreading;
 mod names;
 mod overriding;
 mod performance;
+mod printing;
 mod report;
 mod suppress;
 mod testing;

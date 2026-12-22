@@ -1,10 +1,13 @@
 use crate::ast::{Class, ClassKind, Data, Flags, Id, LiteralKind, Method};
+use crate::lint::pmd::names::Names;
 use crate::lint::pmd::report::{Kind, report};
 use crate::lint::pmd::tree;
 use crate::lint::pmd::{File, Violation};
 
 const CLONE_PUBLIC: Kind = ("CloneMethodMustBePublic", 3);
 const CLONE_TYPE: Kind = ("CloneMethodReturnTypeMustMatchClassName", 3);
+const CLONE_CONSTRUCTOR: Kind = ("ProperCloneImplementation", 2);
+const EQUALS_NAME: Kind = ("SuspiciousEqualsMethodName", 2);
 const EQUALS_NULL: Kind = ("EqualsNull", 1);
 const FINALIZER: Kind = ("EmptyFinalizer", 3);
 const GET_CLASS: Kind = ("InstantiationToGetClass", 4);
@@ -138,6 +141,65 @@ pub fn single_method_singleton(file: &File<'_>, found: &mut Vec<Violation>) {
         if inside.filter(|id| is_accessor(*id)).count() > 1 {
             let message = "Class contains multiple getInstance methods. Please review.";
             report(file, found, SINGLETON, tree::name_span(file, id), message);
+        }
+    }
+}
+
+pub fn clone_by_constructor(file: &File<'_>, found: &mut Vec<Violation>) {
+    for (id, method) in tree::methods(file) {
+        let is_clone = method.name == "clone"
+            && method.params.is_empty()
+            && !tree::explicit(file, id, Flags::STATIC)
+            && !tree::effective(file, id).contains(Flags::ABSTRACT);
+        let owner = tree::enclosing_class(file, id).filter(|_| is_clone);
+        let Some((owner, class)) = owner.and_then(|id| Some((id, tree::class(file, id)?))) else {
+            continue;
+        };
+        if class.name.is_empty() || tree::effective(file, owner).contains(Flags::FINAL) {
+            continue;
+        }
+        let creates_same = tree::descendants(file, id, false).into_iter().any(|id| {
+            matches!(file.data(id), Data::NewClass { ty, body: None, .. }
+                if tree::simple_name(file, *ty) == Some(class.name))
+        });
+        if creates_same {
+            let message = "Object clone() should be implemented with super.clone()";
+            let span = tree::name_span(file, id);
+            report(file, found, CLONE_CONSTRUCTOR, span, message);
+        }
+    }
+}
+
+pub fn equals_names(file: &File<'_>, found: &mut Vec<Violation>) {
+    let object = Names::new(file, &["java.lang.Object"]);
+    let overriding = Names::new(file, &["java.lang.Override"]);
+    for (id, method) in tree::methods(file) {
+        let takes_object = || {
+            let types = method.params.iter();
+            types
+                .filter_map(|param| tree::variable(file, *param)?.ty)
+                .any(|ty| object.refers(file, ty))
+        };
+        let is_boolean = || {
+            method
+                .return_type
+                .is_some_and(|ty| matches!(file.data(ty), Data::PrimitiveType { name: "boolean" }))
+        };
+        let arity = method.params.len();
+        let is_suspicious = match method.name {
+            _ if method.constructor => false,
+            "equals" => {
+                (arity == 1 && !takes_object())
+                    || !is_boolean()
+                    || (arity == 2 && takes_object() && !overriding.annotates(file, id))
+            }
+            "equal" => arity == 1 && takes_object(),
+            _ => false,
+        };
+        if is_suspicious {
+            let message =
+                "The method name and parameter number are suspiciously close to equals(Object)";
+            report(file, found, EQUALS_NAME, tree::name_span(file, id), message);
         }
     }
 }

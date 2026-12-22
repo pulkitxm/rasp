@@ -3,10 +3,11 @@ use std::path::Path;
 
 use rasp_java::lint::pmd;
 
-const DONE: [&str; 54] = [
+const DONE: [&str; 62] = [
     "AbstractClassWithoutAnyMethod",
     "AssignmentInOperand",
     "AvoidBranchingStatementAsLastInLoop",
+    "AvoidCatchingGenericException",
     "AvoidDollarSigns",
     "AvoidInstanceofChecksInCatchClause",
     "AvoidMultipleUnaryOperators",
@@ -14,6 +15,7 @@ const DONE: [&str; 54] = [
     "AvoidUsingOctalValues",
     "AvoidUsingVolatile",
     "ClassNamingConventions",
+    "ClassWithOnlyPrivateConstructorsShouldBeFinal",
     "CloneMethodMustBePublic",
     "CloneMethodReturnTypeMustMatchClassName",
     "ConstantsInInterface",
@@ -25,9 +27,11 @@ const DONE: [&str; 54] = [
     "EmptyControlStatement",
     "EmptyFinalizer",
     "EqualsNull",
+    "ExtendsObject",
     "FinalParameterInAbstractMethod",
     "ForLoopShouldBeWhileLoop",
     "FormalParameterNamingConventions",
+    "IdenticalCatchBranches",
     "InstantiableUtilityClass",
     "InstantiationToGetClass",
     "JumbledIncrementer",
@@ -40,10 +44,13 @@ const DONE: [&str; 54] = [
     "NonStaticInitializer",
     "OneDeclarationPerLine",
     "PackageCase",
+    "ProperCloneImplementation",
     "ProtectedMemberInFinalClass",
     "ReturnFromFinallyBlock",
     "SimplifiedTernary",
+    "SimplifyBooleanReturns",
     "SingleMethodSingleton",
+    "SuspiciousEqualsMethodName",
     "SuspiciousHashcodeMethodName",
     "SuspiciousOctalEscape",
     "TypeParameterNamingConventions",
@@ -57,6 +64,7 @@ const DONE: [&str; 54] = [
     "UnnecessarySemicolon",
     "UnusedLabel",
     "UseNotifyAllInsteadOfNotify",
+    "UselessParentheses",
     "UselessQualifiedThis",
 ];
 
