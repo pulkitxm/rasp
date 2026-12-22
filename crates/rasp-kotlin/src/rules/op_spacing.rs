@@ -25,25 +25,25 @@ fn is_operator(tree: &Tree, node: Node) -> bool {
 }
 
 fn is_unary(tree: &Tree, node: Node) -> bool {
-    tree.find_parent(node, OPERATION_REFERENCE)
+    tree.parent(node)
+        .filter(|operation| tree.kind(*operation) == OPERATION_REFERENCE)
         .is_some_and(|operation| tree.is_kind(tree.parent(operation), PREFIX_EXPRESSION))
 }
 
 impl Rule for SpacingAroundOperatorsRule {
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
-        if !is_operator(tree, node)
-            || is_unary(tree, node)
-            || tree.is_part_of(node, IMPORT_DIRECTIVE)
-        {
+        if !is_operator(tree, node) || is_unary(tree, node) {
             return Ok(());
         }
         let before = tree.is_white_space(tree.prev_leaf(node));
         let after = tree.is_white_space(tree.next_leaf(node));
+        if before && after || tree.is_part_of(node, IMPORT_DIRECTIVE) {
+            return Ok(());
+        }
         let (offset, position) = match (before, after) {
-            (true, true) => return Ok(()),
             (false, false) => (tree.start(node), "around"),
             (false, true) => (tree.start(node), "before"),
-            (true, false) => (tree.end(node), "after"),
+            (true, _) => (tree.end(node), "after"),
         };
         let message = format!("Missing spacing {position} '{}'", tree.leaf_text(node));
         if emitter.emit(offset, message) {

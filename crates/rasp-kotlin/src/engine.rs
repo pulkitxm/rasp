@@ -92,6 +92,10 @@ impl Emitter {
         }
     }
 
+    pub const fn drops_repeats(&self) -> bool {
+        self.seen.is_some()
+    }
+
     pub const fn stop(&mut self) {
         self.stopped = true;
     }

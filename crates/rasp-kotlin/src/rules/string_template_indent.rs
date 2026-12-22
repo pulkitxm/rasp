@@ -85,6 +85,7 @@ struct Template {
 pub struct StringTemplateIndentRule {
     config: Option<IndentConfig>,
     current: Option<Template>,
+    other: Option<(Node, u64)>,
 }
 
 struct Style<'a> {
@@ -158,7 +159,9 @@ impl StringTemplateIndentRule {
             wrap: false,
         };
         let found = visit_template(tree, template, &style, emitter)?;
-        if !found && let Some(current) = &mut self.current {
+        if (!found || emitter.drops_repeats())
+            && let Some(current) = &mut self.current
+        {
             current.correct = true;
         }
         Ok(())
@@ -169,12 +172,17 @@ impl StringTemplateIndentRule {
             .current
             .as_ref()
             .is_some_and(|current| current.node == template && current.version == tree.version());
+        if self.other == Some((template, tree.version())) {
+            return Ok(None);
+        }
         if !known {
             self.current = None;
+            self.other = Some((template, tree.version()));
             if !has_newline_entry(tree, template) || !is_followed_by(tree, template, "trimIndent()")
             {
                 return Ok(None);
             }
+            self.other = None;
             let text = tree.text(template);
             let lines = content_lines(&text);
             self.current = Some(Template {

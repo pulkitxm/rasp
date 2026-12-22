@@ -32,6 +32,7 @@ impl Rule for MaxLineLengthRule {
         if !tree.is_leaf_element(node)
             || tree.kind(node) == WHITE_SPACE
             || !starts_or_ends_line(tree, tree.next_leaf(node))
+            || tree.is_part_of_any(node, &IGNORED)
             || self.line_length(tree, node)? <= self.max_line_length
             || is_exempt(tree, node)
         {
@@ -68,8 +69,7 @@ fn starts_or_ends_line(tree: &Tree, leaf: Option<Node>) -> bool {
 }
 
 fn is_exempt(tree: &Tree, node: Node) -> bool {
-    tree.is_part_of_any(node, &IGNORED)
-        || is_part_of_raw_multiline_string(tree, node)
+    is_part_of_raw_multiline_string(tree, node)
         || is_only_template_on_line(tree, node)
         || (tree.kind(node) == COMMA
             && tree

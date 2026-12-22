@@ -36,6 +36,10 @@ impl Offsets {
         key
     }
 
+    pub fn has(&self, node: usize) -> bool {
+        self.keys.get(node).is_some_and(|key| *key > 0)
+    }
+
     pub fn forget(&mut self, node: usize) {
         if let Some(key) = self.keys.get_mut(node) {
             *key = 0;

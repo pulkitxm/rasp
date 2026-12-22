@@ -2,7 +2,7 @@ use super::string_template_indent::is_space;
 use crate::engine::{Emitter, Rule};
 use crate::ext::Flow;
 use crate::kind::{
-    BLOCK_COMMENT, EOL_COMMENT, KDOC, KDOC_END, KDOC_LEADING_ASTERISK, KDOC_TEXT, SHEBANG_COMMENT,
+    BLOCK_COMMENT, EOL_COMMENT, KDOC_END, KDOC_LEADING_ASTERISK, KDOC_TEXT, SHEBANG_COMMENT,
     WHITE_SPACE,
 };
 use crate::tree::{Node, Tree, utf16_len};
@@ -16,7 +16,7 @@ impl Rule for NoTrailingSpacesRule {
     fn before_visit(&mut self, tree: &mut Tree, node: Node, emitter: &mut Emitter) -> Flow {
         match tree.kind(node) {
             WHITE_SPACE if !tree.leaf_text(node).contains(' ') => {}
-            WHITE_SPACE if tree.is_part_of(node, KDOC) => {
+            WHITE_SPACE if tree.is_part_of_comment(node) => {
                 visit_kdoc_white_space(tree, node, emitter);
             }
             KDOC_TEXT => visit_kdoc_text(tree, node, emitter),

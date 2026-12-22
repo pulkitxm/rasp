@@ -1,12 +1,13 @@
 use super::argument_list_wrapping::{indent_level, wrap_element};
 use super::function_signature::{child_indent, has_annotated_parameter};
-use crate::config::{CodeStyle, Config, IndentConfig};
+use crate::config::{CodeStyle, Config, IndentConfig, MAX_LINE_LENGTH_OFF};
 use crate::engine::{Emitter, Rule};
 use crate::ext::{Flow, OrCrash};
 use crate::kind::{
     CALL_EXPRESSION, FUNCTION_LITERAL, FUNCTION_TYPE, LPAR, NULLABLE_TYPE, RPAR,
     VALUE_ARGUMENT_LIST, VALUE_PARAMETER, VALUE_PARAMETER_LIST,
 };
+use crate::lines::Until;
 use crate::tree::{Node, Tree, utf16_len};
 
 #[derive(Default)]
@@ -99,30 +100,39 @@ impl Settings {
         Ok(())
     }
 
-    fn needs_wrapping(&self, tree: &Tree, list: Node) -> bool {
+    fn needs_wrapping(&self, tree: &Tree, list: Node) -> Flow<bool> {
         let is_empty = tree
             .first(list)
             .and_then(|first| tree.next(first))
             .is_some_and(|second| tree.kind(second) == RPAR);
         if is_empty {
-            return false;
+            return Ok(false);
         }
         if self.official {
             if has_annotated_parameter(tree, list) {
-                return true;
+                return Ok(true);
             }
             if starts_on_line_of_preceding_call(tree, list) {
-                return false;
+                return Ok(false);
             }
         } else if tree.is_kind(tree.parent(list), FUNCTION_LITERAL) {
-            return false;
+            return Ok(false);
         }
-        tree.text_contains(list, '\n') || self.exceeds_line(tree, list)
+        Ok(tree.text_contains(list, '\n') || self.exceeds_line(tree, list)?)
     }
 
-    fn exceeds_line(&self, tree: &Tree, list: Node) -> bool {
-        if !tree.has_no_max_line_length_suppression(list) {
-            return false;
+    fn exceeds_line(&self, tree: &Tree, list: Node) -> Flow<bool> {
+        if self.max_line_length == MAX_LINE_LENGTH_OFF
+            || !tree.has_no_max_line_length_suppression(list)
+        {
+            return Ok(false);
+        }
+        if let Some(line) = tree
+            .line_opening(list)
+            .and_then(|opening| tree.leaf_text(opening).strip_prefix('\n'))
+        {
+            return Ok(!line.contains('\n')
+                && tree.exceeds_line(list, Until::LineEnd, false, self.max_line_length)?);
         }
         let stop = tree
             .next_leaf_where(list, |leaf| tree.is_white_space_with_newline(leaf))
@@ -133,7 +143,7 @@ impl Settings {
         let text = tree.joined_text(leaves);
         let text = text.split_once('\n').map_or(&*text, |(_, after)| after);
         let line = text.split('\n').next().unwrap_or(text);
-        utf16_len(line) > self.max_line_length
+        Ok(utf16_len(line) > self.max_line_length)
     }
 
     fn visit_list(&self, tree: &mut Tree, list: Node, emitter: &mut Emitter) -> Flow {
@@ -144,7 +154,7 @@ impl Settings {
             );
             return Ok(());
         }
-        if !self.needs_wrapping(tree, list) {
+        if !self.needs_wrapping(tree, list)? {
             return Ok(());
         }
         let children: Vec<Node> = tree.children(list).collect();

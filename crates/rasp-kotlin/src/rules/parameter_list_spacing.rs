@@ -35,10 +35,13 @@ fn add_missing_space(tree: &mut Tree, separator: Node, emitter: &mut Emitter) {
     }
 }
 
-fn visit_space_in_list(tree: &mut Tree, list: Node, space: Node, emitter: &mut Emitter) -> Flow {
-    let has_no_comments = tree
-        .children(list)
-        .all(|child| !tree.is_part_of_comment(child));
+fn visit_space_in_list(
+    tree: &mut Tree,
+    space: Node,
+    has_no_comments: bool,
+    emitter: &mut Emitter,
+) -> Flow {
+    let list = tree.parent(space).or_crash()?;
     let is_indent = tree.text_contains(space, '\n');
     if !tree.has_child(list, VALUE_PARAMETER) && has_no_comments {
         remove_space(tree, space, emitter);
@@ -176,12 +179,12 @@ impl Rule for ParameterListSpacingRule {
             return Ok(());
         }
         let children: Vec<Node> = tree.children(node).collect();
+        let has_no_comments = children
+            .iter()
+            .all(|child| !tree.is_part_of_comment(*child));
         for child in children {
             match tree.kind(child) {
-                WHITE_SPACE => {
-                    let list = tree.parent(child).or_crash()?;
-                    visit_space_in_list(tree, list, child, emitter)?;
-                }
+                WHITE_SPACE => visit_space_in_list(tree, child, has_no_comments, emitter)?,
                 COMMA => visit_comma(tree, child, emitter),
                 VALUE_PARAMETER => {
                     visit_modifiers(tree, child, emitter)?;

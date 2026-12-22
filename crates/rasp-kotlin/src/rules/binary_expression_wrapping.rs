@@ -6,6 +6,7 @@ use crate::kind::{
     LAMBDA_ARGUMENT, LAMBDA_EXPRESSION, LBRACE, LONG_STRING_TEMPLATE_ENTRY, OPERATION_REFERENCE,
     PROPERTY, RBRACE, VALUE_ARGUMENT,
 };
+use crate::lines::Until;
 use crate::tree::{Node, Tree};
 
 #[derive(Default)]
@@ -42,8 +43,10 @@ impl Layout {
     }
 
     pub(super) fn exceeds_until(&self, tree: &Tree, node: Node, stop: Option<Node>) -> Flow<bool> {
-        Ok(self.exceeded_by(line_length_until(tree, node, stop)?)
-            && tree.has_no_max_line_length_suppression(node))
+        Ok(
+            tree.exceeds_line(node, Until::Leaf(stop), false, self.max_line_length)?
+                && tree.has_no_max_line_length_suppression(node),
+        )
     }
 
     fn exceeds_through(&self, tree: &Tree, node: Node) -> Flow<bool> {
@@ -51,9 +54,10 @@ impl Layout {
     }
 
     fn on_exceeding_line(&self, tree: &Tree, node: Node) -> Flow<bool> {
-        let leaves = tree.drop_trailing_eol_comment(tree.leaves_on_line(node));
-        Ok(self.exceeded_by(tree.line_length(leaves)?)
-            && tree.has_no_max_line_length_suppression(node))
+        Ok(
+            tree.exceeds_line(node, Until::LineEnd, false, self.max_line_length)?
+                && tree.has_no_max_line_length_suppression(node),
+        )
     }
 }
 

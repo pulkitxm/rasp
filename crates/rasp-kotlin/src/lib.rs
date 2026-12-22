@@ -5,6 +5,7 @@ mod ext;
 mod kdoc;
 pub mod kind;
 mod lexer;
+mod lines;
 mod meaning;
 mod offsets;
 pub mod parser;

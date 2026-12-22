@@ -8,6 +8,7 @@ use crate::kind::{
     RPAR, TRY_KEYWORD, TYPE_ARGUMENT_LIST, VALUE_ARGUMENT, VALUE_ARGUMENT_LIST, WHEN_KEYWORD,
     WHILE_KEYWORD, WHITE_SPACE,
 };
+use crate::lines::Until;
 use crate::tree::{Node, Tree};
 
 const MAXIMUM_ARGUMENTS: &str =
@@ -139,10 +140,7 @@ impl Settings {
             return Ok(false);
         }
         let closing = tree.find_child(list, RPAR);
-        let leaves = tree
-            .leaves_on_line(list)
-            .take_while(|leaf| tree.prev_leaf(*leaf) != closing);
-        Ok(tree.line_length(leaves)? > self.max_line_length)
+        tree.exceeds_line(list, Until::Leaf(closing), true, self.max_line_length)
     }
 
     fn intended_indent(&self, tree: &Tree, list: Node, child: Node) -> Flow<String> {

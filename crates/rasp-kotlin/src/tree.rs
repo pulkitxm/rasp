@@ -1,7 +1,9 @@
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::num::NonZeroU32;
 
 use crate::kind::{ANNOTATION_ENTRY, COMMENTS, FILE, Kind};
+use crate::lines::Lines;
 use crate::offsets::Offsets;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
@@ -34,6 +36,8 @@ pub struct Tree {
     root: Node,
     version: u64,
     offsets: Offsets,
+    pub(crate) lines: Lines,
+    long_lines: Cell<(usize, bool)>,
     watched: Option<Vec<String>>,
     touched: Vec<Node>,
     errors: Vec<(Node, &'static str)>,
@@ -62,6 +66,8 @@ impl Tree {
             root: Node(NonZeroU32::MIN),
             version: 0,
             offsets: Offsets::default(),
+            lines: Lines::default(),
+            long_lines: Cell::new((0, false)),
             watched: None,
             touched: Vec::new(),
             errors: Vec::new(),
@@ -116,6 +122,17 @@ impl Tree {
         self.buffer.as_bytes()[from..]
             .windows(needle.len())
             .any(|window| window == needle.as_bytes())
+    }
+
+    pub(crate) fn allows_long_lines(&self) -> bool {
+        const SUPPRESSION: &str = "ktlint:standard:max-line-length";
+        let (checked, found) = self.long_lines.get();
+        if found || checked == self.buffer.len() {
+            return found;
+        }
+        let found = self.buffer_contains(SUPPRESSION, checked.saturating_sub(SUPPRESSION.len()));
+        self.long_lines.set((self.buffer.len(), found));
+        found
     }
 
     pub fn new_composite(&mut self, kind: Kind) -> Node {
@@ -456,7 +473,7 @@ impl Tree {
     }
 
     pub(crate) fn is_attached(&self, node: Node) -> bool {
-        self.parents(node).last().unwrap_or(node) == self.root
+        self.offsets.has(node.index()) || self.parents(node).last().unwrap_or(node) == self.root
     }
 
     fn grow(&mut self, parent: Option<Node>, added: u32, removed: u32) {
@@ -480,6 +497,7 @@ impl Tree {
             len16,
             ..
         } = *self.data(node);
+        self.lines_before_removal(node);
         self.shift_after(node, 0, len16);
         self.forget_offsets(node);
         match prev {
@@ -539,6 +557,7 @@ impl Tree {
         self.shift_after(node, len16, 0);
         self.touch(node);
         self.grow(Some(parent), len16, 0);
+        self.lines_after_insertion(node);
     }
 
     pub fn insert_before(&mut self, anchor: Node, node: Node) {

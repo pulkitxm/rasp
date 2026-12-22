@@ -50,7 +50,7 @@ impl Tree {
         }
     }
 
-    fn prev_leaf_any(&self, node: Node) -> Option<Node> {
+    pub(crate) fn prev_leaf_any(&self, node: Node) -> Option<Node> {
         let mut current = node;
         loop {
             if let Some(prev) = self.prev(current) {
@@ -385,25 +385,19 @@ impl Tree {
 
     #[must_use]
     pub fn column(&self, node: Node) -> usize {
-        let mut leaf = self.prev_leaf(node);
-        let mut offset = 0;
-        while let Some(current) = leaf {
-            if self.is_white_space_with_newline(current) {
-                let text = self.leaf_text(current);
+        self.indent_leaf(node).map_or_else(
+            || self.start(node),
+            |leaf| {
+                let text = self.leaf_text(leaf);
                 let after = text.rfind('\n').map_or(text, |at| &text[at + 1..]);
-                offset += utf16_len(after);
-                break;
-            }
-            offset += self.len(current);
-            leaf = self.prev_leaf(current);
-        }
-        offset + 1
+                utf16_len(after) + self.start(node) - self.end(leaf)
+            },
+        ) + 1
     }
 
     #[must_use]
     pub fn indent_without_newline(&self, node: Node) -> String {
-        self.leaves_before(node)
-            .find(|leaf| self.is_white_space_with_newline(*leaf))
+        self.indent_leaf(node)
             .map(|leaf| {
                 let text = self.leaf_text(leaf);
                 text.rfind('\n')
@@ -416,15 +410,6 @@ impl Tree {
     #[must_use]
     pub fn indent(&self, node: Node) -> String {
         format!("\n{}", self.indent_without_newline(node))
-    }
-
-    #[must_use]
-    pub fn first_leaf_on_line_or_self(&self, node: Node) -> Node {
-        self.prev_leaf_where(node, |leaf| {
-            (self.text_contains(leaf, '\n') && !self.is_part_of_comment(leaf))
-                || self.prev_leaf(leaf).is_none()
-        })
-        .unwrap_or(node)
     }
 
     #[must_use]
@@ -619,9 +604,10 @@ impl Tree {
 
     #[must_use]
     pub fn has_no_max_line_length_suppression(&self, node: Node) -> bool {
-        !self.is_annotated_with_max_line_length_suppression(node)
-            && !self
-                .parents(node)
-                .any(|parent| self.is_annotated_with_max_line_length_suppression(parent))
+        !self.allows_long_lines()
+            || !self.is_annotated_with_max_line_length_suppression(node)
+                && !self
+                    .parents(node)
+                    .any(|parent| self.is_annotated_with_max_line_length_suppression(parent))
     }
 }
