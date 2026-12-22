@@ -47,12 +47,14 @@ fn config(store: &ConfigStore, path: &Path) -> Result<Arc<Config>> {
     let extensions: Vec<String> = config
         .unsupported()
         .iter()
-        .filter(|item| !matches!(item, Unsupported::Cop(_)))
-        .map(ToString::to_string)
+        .filter_map(|item| match item {
+            Unsupported::Plugin(name) | Unsupported::RequiredFile(name) => Some(name.clone()),
+            Unsupported::Cop(_) => None,
+        })
         .collect();
     if !extensions.is_empty() {
         note(format!(
-            "rasp runs RuboCop's own cops only, so it leaves out what {} adds",
+            "rasp runs RuboCop's own cops only, so the cops from {} were left out",
             extensions.join(", ")
         ));
     }

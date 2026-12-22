@@ -98,8 +98,8 @@ const guide: CommandGuide = {
               [
                 "Ruby",
                 "`.rb`, `.rake`, `.gemspec`, `.ru`, `Gemfile`, `Rakefile`",
-                "RuboCop, layout cops only",
-                "toolchain",
+                "RuboCop 1.93.0, layout cops only",
+                "compiled in",
               ],
             ],
           },
