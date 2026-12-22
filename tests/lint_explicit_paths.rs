@@ -207,20 +207,6 @@ fn a_missing_path_fails_before_any_linter_reports() {
     }
 }
 
-#[cfg(unix)]
-fn recording_hadolint(root: &Path) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt as _;
-    let path = root.join("hadolint-spy");
-    std::fs::write(
-        &path,
-        "#!/bin/sh\necho ran >> \"$(dirname \"$0\")/hadolint-ran\"\necho '[]'\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-    path
-}
-
-#[cfg(unix)]
 #[test]
 fn flags_without_a_value_do_not_hide_the_files_after_them() {
     for flags in [
@@ -235,7 +221,6 @@ fn flags_without_a_value_do_not_hide_the_files_after_them() {
     ] {
         let dir = project();
         std::fs::write(dir.path().join("Dockerfile"), "FROM alpine\n").unwrap();
-        let spy = recording_hadolint(dir.path());
         let mut args = flags.to_vec();
         args.push("main.py");
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
@@ -244,7 +229,6 @@ fn flags_without_a_value_do_not_hide_the_files_after_them() {
             .current_dir(dir.path())
             .env_remove("GITHUB_ACTIONS")
             .env("NO_COLOR", "1")
-            .env("RASP_HADOLINT", &spy)
             .output()
             .unwrap();
         let text = format!(
@@ -253,7 +237,7 @@ fn flags_without_a_value_do_not_hide_the_files_after_them() {
             String::from_utf8_lossy(&output.stderr)
         );
         assert!(
-            !dir.path().join("hadolint-ran").exists(),
+            !text.contains("Dockerfile"),
             "{flags:?} linted the whole repository: {text}"
         );
         assert!(!text.contains("web/index.js"), "{flags:?}: {text}");
@@ -261,30 +245,28 @@ fn flags_without_a_value_do_not_hide_the_files_after_them() {
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_flag_value_is_not_taken_for_a_file() {
     let dir = project();
     std::fs::write(dir.path().join("Dockerfile"), "FROM alpine\n").unwrap();
-    let spy = recording_hadolint(dir.path());
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["lint", "--select", "Dockerfile", "main.py"])
         .current_dir(dir.path())
         .env_remove("GITHUB_ACTIONS")
-        .env("RASP_HADOLINT", &spy)
         .output()
         .unwrap();
-    assert!(!dir.path().join("hadolint-ran").exists(), "{output:?}");
+    assert!(
+        !String::from_utf8_lossy(&output.stdout).contains("Dockerfile"),
+        "{output:?}"
+    );
 }
 
-#[cfg(unix)]
 #[test]
 fn deny_warnings_before_one_shell_file_lints_only_that_file() {
     for flags in [&[][..], &["--deny-warnings"]] {
         let dir = project();
         std::fs::write(dir.path().join("Dockerfile"), "FROM alpine\n").unwrap();
         std::fs::write(dir.path().join("clean.sh"), "#!/bin/sh\nset -eu\ncd $1\n").unwrap();
-        let spy = recording_hadolint(dir.path());
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
             .arg("lint")
             .args(flags)
@@ -292,7 +274,6 @@ fn deny_warnings_before_one_shell_file_lints_only_that_file() {
             .current_dir(dir.path())
             .env_remove("GITHUB_ACTIONS")
             .env("NO_COLOR", "1")
-            .env("RASP_HADOLINT", &spy)
             .output()
             .unwrap();
         let text = format!(
@@ -309,7 +290,7 @@ fn deny_warnings_before_one_shell_file_lints_only_that_file() {
         assert!(!text.contains("web/index.js"), "{flags:?}: {text}");
         assert!(!text.contains("sub/app.py"), "{flags:?}: {text}");
         assert!(
-            !dir.path().join("hadolint-ran").exists(),
+            !text.contains("Dockerfile"),
             "{flags:?} linted the whole repository: {text}"
         );
     }

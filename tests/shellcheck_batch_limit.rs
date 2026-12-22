@@ -100,3 +100,79 @@ fn a_stopped_batch_keeps_its_other_files_and_names_the_one_at_fault() {
         assert_eq!(alone, run, "big.sh was not rerun alone on run {run}");
     }
 }
+
+const EMBEDDED: &str = r#"#!/bin/sh
+found=
+for file in "$@"; do
+  case "$file" in -*|json) continue ;; esac
+  if grep -q SLOW "$file"; then sleep 30; fi
+  if grep -q UNQUOTED "$file"; then
+    found="$found,{\"file\":\"$file\",\"line\":2,\"column\":6,\"level\":\"info\",\"code\":2086,\"message\":\"quote it\"}"
+  fi
+done
+echo "[${found#,}]"
+exit 1
+"#;
+
+#[test]
+fn a_stopped_embedded_script_keeps_the_findings_of_the_others() {
+    let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let root = dir.path();
+    let workflow = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo SLOW\n      - run: echo UNQUOTED\n";
+    for (rel, text) in [
+        (".git/HEAD", ""),
+        ("rasp.toml", "[limits]\ntimeout = 1\n"),
+        (
+            "Dockerfile",
+            "FROM alpine:3.20\nRUN echo SLOW\nWORKDIR /app\nRUN echo UNQUOTED\n",
+        ),
+        (".github/workflows/ci.yml", workflow),
+    ] {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap_or(root))
+            .unwrap_or_else(|error| panic!("{error}"));
+        std::fs::write(path, text).unwrap_or_else(|error| panic!("{error}"));
+    }
+    let tools = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    let shellcheck = tools.path().join("shellcheck");
+    std::fs::write(&shellcheck, EMBEDDED).unwrap_or_else(|error| panic!("{error}"));
+    std::fs::set_permissions(&shellcheck, std::fs::Permissions::from_mode(0o755))
+        .unwrap_or_else(|error| panic!("{error}"));
+    let value = lint(root, &shellcheck, &tools.path().join("cache"));
+    let mut found: Vec<(&str, &str)> =
+        value["diagnostics"]
+            .as_array()
+            .map_or_default(|diagnostics| {
+                diagnostics
+                    .iter()
+                    .map(|d| {
+                        (
+                            d["path"].as_str().unwrap_or_default(),
+                            d["rule"].as_str().unwrap_or_default(),
+                        )
+                    })
+                    .collect()
+            });
+    found.sort_unstable();
+    assert_eq!(
+        found,
+        [
+            (".github/workflows/ci.yml", "actionlint/shellcheck"),
+            ("Dockerfile", "hadolint/SC2086")
+        ],
+        "{value}"
+    );
+    let mut failed: Vec<&str> = value["failed"].as_array().map_or_default(|failed| {
+        failed
+            .iter()
+            .map(|f| f["message"].as_str().unwrap_or_default())
+            .collect()
+    });
+    failed.sort_unstable();
+    assert_eq!(
+        failed,
+        [".github/workflows/ci.yml", "Dockerfile"]
+            .map(|file| format!("shellcheck could not lint {file}: shellcheck timed out after 1s")),
+        "{value}"
+    );
+}

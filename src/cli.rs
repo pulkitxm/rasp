@@ -1587,6 +1587,10 @@ impl External {
                 writeln!(err, "warning: {}", first_line(&file.to_string()))?;
                 continue;
             }
+            if failure.downcast_ref::<tools::ScriptsUnchecked>().is_some() {
+                writeln!(err, "warning: {}", first_line(&format!("{failure:#}")))?;
+                continue;
+            }
             writeln!(
                 err,
                 "warning: {} could not run, so its files were not linted: {}",

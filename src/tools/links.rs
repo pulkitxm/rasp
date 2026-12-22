@@ -368,5 +368,6 @@ pub(crate) fn lint(
         found,
         deps,
         failed: Vec::new(),
+        unchecked: None,
     })
 }

@@ -4489,6 +4489,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rasp-ci"
+version = "0.1.5"
+dependencies = [
+ "globset",
+ "indexmap",
+ "regex",
+ "serde",
+ "serde_json",
+ "unicode-width 0.2.3",
+]
+
+[[package]]
 name = "rasp-cli"
 version = "0.1.5"
 dependencies = [
@@ -4553,6 +4565,7 @@ dependencies = [
  "proptest",
  "quick-xml",
  "rasp-cfamily",
+ "rasp-ci",
  "rasp-go",
  "rasp-grep",
  "rasp-infra",
