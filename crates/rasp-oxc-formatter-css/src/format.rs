@@ -385,7 +385,10 @@ fn ends_with_url(before: &str) -> bool {
 }
 
 fn mask_selectors(source: &str) -> Option<String> {
-    if ![">>>", "/deep/", "()", "( "].iter().any(|text| source.contains(text)) {
+    if ![">>>", "/deep/", "()", "( "]
+        .iter()
+        .any(|text| memmem::find(source.as_bytes(), text.as_bytes()).is_some())
+    {
         return None;
     }
     let mut masked = source.to_owned();

@@ -464,7 +464,8 @@ pub(super) fn write_declaration_until<'a>(
             .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"progid:"))
         {
             value::write_verbatim_value(Span::new(value_start, value_end), f);
-        } else if (value_text.contains("\\(") || value_text.contains("\\)"))
+        } else if value_text.contains('\\')
+            && (value_text.contains("\\(") || value_text.contains("\\)"))
             && value_text.contains('\n')
         {
             // Escaped parens break postcss's value parser:
