@@ -129,6 +129,12 @@ pub fn parse_for_format<'a>(
             err
         })?;
 
+    if root == CssRoot::Fragment
+        && let Some(span) = selector_without_block(&stylesheet, source)
+    {
+        return Err(OxcDiagnostic::error("selector has no block").with_label(span));
+    }
+
     Ok(ParsedCss { stylesheet, comments, source, has_bom, front_matter })
 }
 
@@ -188,6 +194,23 @@ fn ends_with_block(mut selectors: &str) -> bool {
         selectors = &selectors[end + close + 1..];
     }
     false
+}
+
+/// A fragment may hold declarations, so `a:hover b:focus` parses as the property `a`.
+fn selector_without_block(stylesheet: &Stylesheet<'_>, source: &str) -> Option<Span> {
+    stylesheet.statements.iter().find_map(|statement| {
+        let Statement::Declaration(declaration) = statement else { return None };
+        let start = declaration.span.start as usize;
+        let colon = declaration.colon_span;
+        let name = &source[start..colon.start as usize];
+        let value = source[colon.end as usize..declaration.span.end as usize].trim_start();
+        let is_selector_name = name.contains(':') && !name.contains("#{");
+        let is_selector_value = declaration.value_is_raw
+            && !name.starts_with("--")
+            && !value.starts_with("progid:")
+            && value.contains(':');
+        (is_selector_name || is_selector_value).then(|| to_span(declaration.span))
+    })
 }
 
 /// Parse `source_text` and build the formatter IR for embedding into another
