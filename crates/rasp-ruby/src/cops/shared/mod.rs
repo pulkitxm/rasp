@@ -1,6 +1,10 @@
 pub mod allowed_pattern;
+pub mod empty_lines;
+pub mod empty_lines_around_body;
 pub mod end_alignment;
 pub mod hash_alignment_styles;
+pub mod heredoc;
+pub mod magic_comment;
 pub mod multiline_element;
 pub mod multiline_expression;
 pub mod preceding_following_alignment;

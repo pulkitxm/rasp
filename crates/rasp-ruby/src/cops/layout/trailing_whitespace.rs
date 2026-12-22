@@ -1,5 +1,6 @@
 use crate::ast::{LocKey, Node};
 use crate::cop::{Cop, CopDef, Cx};
+use crate::cops::shared::heredoc::indent_level;
 use crate::kind::Kind;
 use crate::source::{Range, RubyStr};
 use crate::util::{Space, with_surrounding_space};
@@ -30,14 +31,6 @@ fn heredocs<'a>(cx: &Cx<'a>) -> Vec<(Node<'a>, Range<'a>)> {
 fn is_blank(c: char) -> bool {
     c == '\t'
         || (c.is_whitespace() && !matches!(c, '\n'..='\r' | '\u{85}' | '\u{2028}' | '\u{2029}'))
-}
-
-fn indent_level(text: &str) -> usize {
-    text.split_inclusive('\n')
-        .filter(|line| !(line.is_blank() && line.ends_with('\n')))
-        .map(RubyStr::indentation)
-        .min()
-        .unwrap_or(0)
 }
 
 impl<'a> Cop<'a> for TrailingWhitespace<'a> {
