@@ -1,6 +1,6 @@
 use lib_ruby_parser::nodes;
 use lib_ruby_parser::source::CommentType;
-use lib_ruby_parser::{Loc, Node as Ast, Parser, ParserOptions};
+use lib_ruby_parser::{DiagnosticMessage, Loc, Node as Ast, Parser, ParserOptions};
 
 use crate::ast::{LocKey as L, NO_PARENT, NodeData, Slot, Tree};
 use crate::kind::Kind as K;
@@ -108,6 +108,12 @@ pub fn parse(src: &Source, version: u16) -> Parsed<'_> {
         })
         .collect::<Vec<_>>();
     let tokens = tokens::normalize(src, &raw, &comments, version);
+    let ambiguous = result
+        .diagnostics
+        .iter()
+        .filter(|d| is_ambiguous_prefix(&d.message))
+        .map(|d| convert.span(&d.loc))
+        .collect();
     Parsed {
         tree: Tree {
             src,
@@ -115,11 +121,23 @@ pub fn parse(src: &Source, version: u16) -> Parsed<'_> {
             slots: convert.slots,
             locs: convert.locs,
             root,
+            ambiguous,
         },
         tokens,
         comments,
         error,
     }
+}
+
+fn is_ambiguous_prefix(message: &DiagnosticMessage) -> bool {
+    matches!(
+        message,
+        DiagnosticMessage::AmbiguousRegexp { .. }
+            | DiagnosticMessage::AmbiguousFirstArgument { .. }
+            | DiagnosticMessage::StarInterpretedAsArgPrefix { .. }
+            | DiagnosticMessage::DStarInterpretedAsArgPrefix { .. }
+            | DiagnosticMessage::AmpersandInterpretedAsArgPrefix { .. }
+    )
 }
 
 impl Convert<'_> {

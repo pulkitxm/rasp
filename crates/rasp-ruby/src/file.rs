@@ -124,6 +124,7 @@ pub struct SourceFile<'a> {
     pub root: Option<Node<'a>>,
     pub tokens: &'a [Token],
     pub comments: Vec<Comment<'a>>,
+    ambiguous: &'a [(u32, u32)],
     line_count: usize,
     comment_lines: HashMap<usize, usize>,
     code_lines: OnceCell<Vec<bool>>,
@@ -165,6 +166,7 @@ impl<'a> SourceFile<'a> {
         Self {
             src,
             root: tree.and_then(Tree::root),
+            ambiguous: tree.map_or(&[], |tree| &tree.ambiguous),
             tokens,
             line_count,
             comment_lines: comments
@@ -207,6 +209,13 @@ impl<'a> SourceFile<'a> {
     #[must_use]
     pub fn range(&self, begin: usize, end: usize) -> Range<'a> {
         self.src.range(begin, end)
+    }
+
+    pub fn ambiguous_prefixes(&self) -> impl Iterator<Item = Range<'a>> + use<'a> {
+        let src = self.src;
+        self.ambiguous
+            .iter()
+            .map(move |&(begin, end)| src.range(begin as usize, end as usize))
     }
 
     #[must_use]

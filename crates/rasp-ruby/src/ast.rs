@@ -74,6 +74,7 @@ pub struct Tree<'s> {
     pub(crate) slots: Vec<Slot>,
     pub(crate) locs: Vec<(LocKey, u32, u32)>,
     pub(crate) root: Option<u32>,
+    pub(crate) ambiguous: Vec<(u32, u32)>,
 }
 
 #[derive(Clone, Copy, Debug)]
