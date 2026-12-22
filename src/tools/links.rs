@@ -296,7 +296,7 @@ pub(crate) fn lint(
     let mut found = Vec::new();
     let mut headings = HashMap::new();
     let mut targets: BTreeMap<String, BTreeSet<(PathBuf, bool)>> = BTreeMap::new();
-    let reports = tempfile::tempdir()?;
+    let reports = crate::crash::folder()?;
     let written = reports.path().join("report.json");
     base.push(format!("--output={}", written.display()));
     for chunk in files.chunks(256) {

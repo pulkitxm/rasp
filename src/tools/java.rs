@@ -659,7 +659,7 @@ fn left_out_finding(path: &str, left_out: &LeftOut) -> Found {
 }
 
 fn load_error(root: &Path, config: &Path, rules: &Prepared) -> Result<Option<String>> {
-    let dir = tempfile::tempdir()?;
+    let dir = crate::crash::folder()?;
     let probe = dir.path().join("Probe.java");
     std::fs::write(&probe, "class Probe {}\n")?;
     let output = run_checkstyle(root, &[probe.to_string_lossy().into_owned()], config, rules)?;

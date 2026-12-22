@@ -157,7 +157,11 @@ fn keep_fixes(path: &Path, fixed: &FixTable) {
     let mut lines: Vec<String> = fixed
         .iter()
         .map(|(id, code, count)| {
-            format!("{} {} {count}", id.as_str(), code.map_or("-", |code| code.as_str()))
+            format!(
+                "{} {} {count}",
+                id.as_str(),
+                code.map_or("-", |code| code.as_str())
+            )
         })
         .collect();
     lines.extend(rasp_crash::kept(FIXES, path).map(str::to_owned));
@@ -166,11 +170,16 @@ fn keep_fixes(path: &Path, fixed: &FixTable) {
 
 fn earlier_fixes(path: &Path) -> FixTable {
     let mut fixed = FixTable::default();
-    for line in rasp_crash::kept(FIXES, path).into_iter().flat_map(str::lines) {
+    for line in rasp_crash::kept(FIXES, path)
+        .into_iter()
+        .flat_map(str::lines)
+    {
         let mut parts = line.split(' ');
-        if let (Some(name), Some(code), Some(Ok(count))) =
-            (parts.next(), parts.next(), parts.next().map(str::parse::<usize>))
-        {
+        if let (Some(name), Some(code), Some(Ok(count))) = (
+            parts.next(),
+            parts.next(),
+            parts.next().map(str::parse::<usize>),
+        ) {
             let code = (code != "-").then(|| SecondaryCode::new(code.to_owned()));
             *fixed
                 .entry(DiagnosticId::Lint(LintName::of(name)))
@@ -287,8 +296,9 @@ pub(crate) fn lint_path(
                     if !fixed.is_empty() {
                         match fix_mode {
                             flags::FixMode::Apply => {
-                                rasp_write::replace(path, transformed.as_bytes())?;
-                                keep_fixes(path, &fixed);
+                                rasp_write::replace_and(path, transformed.as_bytes(), || {
+                                    keep_fixes(path, &fixed);
+                                })?;
                             }
                             flags::FixMode::Diff => {
                                 write!(
@@ -382,8 +392,9 @@ pub(crate) fn lint_path(
                         flags::FixMode::Apply => {
                             let mut contents = Vec::new();
                             transformed.write(&mut contents)?;
-                            rasp_write::replace(path, contents)?;
-                            keep_fixes(path, &fixed);
+                            rasp_write::replace_and(path, contents, || {
+                                keep_fixes(path, &fixed);
+                            })?;
                         }
                         flags::FixMode::Diff => {
                             write!(
@@ -471,6 +482,7 @@ pub(crate) fn lint_stdin(
     fix_mode: flags::FixMode,
     unsafe_fixes: UnsafeFixes,
 ) -> Result<Diagnostics> {
+    let _working = rasp_crash::reading(ENGINE, path.unwrap_or_else(|| Path::new("-")));
     let py_source_type = match source_type {
         SourceType::Toml(source_type) => match source_type {
             TomlSourceType::Pyproject | TomlSourceType::Ruff => {

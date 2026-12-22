@@ -1468,7 +1468,7 @@ fn engine_reports(
         }
     }
     if let Some(first) = ruff {
-        let report = tempfile::tempdir()?;
+        let report = crash::folder()?;
         let file = report.path().join("ruff.json");
         let flags = [
             OsString::from("--output-format"),
@@ -2286,7 +2286,10 @@ fn python_tally(
             duration: std::time::Duration::ZERO,
         });
     };
-    let tally = captured.tally?;
+    let tally = match captured.tally {
+        None if captured.code >= 2 => ruff_capture::Tally::default(),
+        tally => tally?,
+    };
     let accounted = tally.changed + tally.unchanged;
     let failed = if captured.code >= 2 {
         files.formattable.saturating_sub(accounted).max(1)

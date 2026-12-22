@@ -860,6 +860,9 @@ fn digests(files: &[PathBuf]) -> HashMap<PathBuf, u128> {
         .collect()
 }
 
+const FIXERS: &str = "lint fixers";
+const WRITTEN_FIXES: &str = "lint fixes";
+
 fn write_fixes(
     root: &Path,
     found: &mut [Found],
@@ -884,7 +887,9 @@ fn write_fixes(
         if let Some(updated) = engine::apply_fixes(&text, fixes)
             && updated != text
         {
-            crate::write::replace(&absolute, updated)?;
+            crate::write::replace_and(&absolute, updated, || {
+                rasp_crash::keep(WRITTEN_FIXES, &absolute, count.to_string());
+            })?;
             outcome.files_fixed += 1;
             outcome.fixes_applied += count;
         }
@@ -944,7 +949,19 @@ pub(crate) fn lint(
     let mut outcome = Outcome::default();
     let mut unfixed = Vec::new();
     if fix {
-        outcome.files_fixed += run_fixers(root, files, options.online, &mut unfixed);
+        outcome.files_fixed += crate::crash::done(FIXERS).unwrap_or_else(|| {
+            let fixed = run_fixers(root, files, options.online, &mut unfixed);
+            if unfixed.is_empty() {
+                crate::crash::finish(FIXERS, &fixed);
+            }
+            fixed
+        });
+        for count in files.iter().filter_map(|file| {
+            rasp_crash::kept(WRITTEN_FIXES, file).and_then(|count| count.parse::<usize>().ok())
+        }) {
+            outcome.files_fixed += 1;
+            outcome.fixes_applied += count;
+        }
     }
     let (jobs, jobs_warning) = lint_jobs(
         std::env::var("RASP_LINT_JOBS").ok().as_deref(),

@@ -19,6 +19,7 @@ pub(crate) fn is_sql(name: &str) -> bool {
 }
 
 const ENGINE: &str = "sqruff";
+const FIXED: &str = "sqruff fixes";
 
 fn quiet() {
     if log::max_level() > log::LevelFilter::Warn {
@@ -179,7 +180,10 @@ fn fix_files(root: &Path, files: &[PathBuf]) -> Result<usize> {
         };
         let updated = fix_text(&linter, &config, file, &text)?;
         if updated != text {
-            crate::engine::overwrite(file, &text, &updated)?;
+            let written = || rasp_crash::keep(FIXED, file, String::new());
+            crate::engine::overwrite(file, &text, &updated, written)?;
+            fixed += 1;
+        } else if rasp_crash::kept(FIXED, file).is_some() {
             fixed += 1;
         }
     }

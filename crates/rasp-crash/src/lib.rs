@@ -36,7 +36,7 @@ struct Known {
 
 static KNOWN: OnceLock<Known> = OnceLock::new();
 static TOLD: Mutex<Vec<(String, PathBuf)>> = Mutex::new(Vec::new());
-static KEPT: Mutex<Vec<(&'static str, PathBuf, String)>> = Mutex::new(Vec::new());
+static KEPT: Mutex<Vec<(String, PathBuf, String)>> = Mutex::new(Vec::new());
 
 thread_local! {
     static WORK: RefCell<Vec<Work>> = const { RefCell::new(Vec::new()) };
@@ -48,16 +48,16 @@ pub struct Working(());
 
 impl Drop for Working {
     fn drop(&mut self) {
-        drop(WORK.try_with(|work| {
+        _ = WORK.try_with(|work| {
             if let Ok(mut work) = work.try_borrow_mut() {
                 drop(work.pop());
             }
-        }));
+        });
     }
 }
 
 fn start(engine: &'static str, path: &Path, optional: bool) -> Working {
-    drop(WORK.try_with(|work| {
+    _ = WORK.try_with(|work| {
         if let Ok(mut work) = work.try_borrow_mut() {
             work.push(Work {
                 engine,
@@ -65,7 +65,9 @@ fn start(engine: &'static str, path: &Path, optional: bool) -> Working {
                 optional,
             });
         }
-    }));
+    });
+    #[cfg(debug_assertions)]
+    planned::crash(engine, path);
     Working(())
 }
 
@@ -94,15 +96,17 @@ pub fn recall(earlier: Earlier) {
         .filter(|(_, count)| *count >= ENGINE_LIMIT)
         .map(|(engine, _)| engine.to_owned())
         .collect();
-    drop(KNOWN.set(Known {
-        crashes: earlier.crashes,
-        stopped,
-        kept: earlier
-            .kept
-            .into_iter()
-            .map(|(what, path, value)| ((what, path), value))
-            .collect(),
-    }));
+    drop(
+        KNOWN.set(Known {
+            crashes: earlier.crashes,
+            stopped,
+            kept: earlier
+                .kept
+                .into_iter()
+                .map(|(what, path, value)| ((what, path), value))
+                .collect(),
+        }),
+    );
 }
 
 #[must_use]
@@ -147,14 +151,29 @@ pub fn untold() -> Vec<&'static Crash> {
             !told
                 .iter()
                 .any(|(engine, path)| *engine == crash.engine && *path == crash.path)
+                && kept(&told_by(&crash.engine), &crash.path).is_none()
         })
         .collect()
 }
 
+fn told_by(engine: &str) -> String {
+    format!("told: {engine}")
+}
+
+pub fn keep_told() {
+    let told = TOLD.lock().unwrap_or_else(PoisonError::into_inner);
+    KEPT.lock().unwrap_or_else(PoisonError::into_inner).extend(
+        told.iter()
+            .map(|(engine, path)| (told_by(engine), path.clone(), String::new())),
+    );
+}
+
 pub fn keep(what: &'static str, path: &Path, value: String) {
-    KEPT.lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .push((what, path.to_path_buf(), value));
+    KEPT.lock().unwrap_or_else(PoisonError::into_inner).push((
+        what.to_owned(),
+        path.to_path_buf(),
+        value,
+    ));
 }
 
 #[must_use]
@@ -173,11 +192,33 @@ pub fn all_kept() -> Vec<(String, PathBuf, String)> {
         .map(|known| known.kept.clone())
         .unwrap_or_default();
     for (what, path, value) in KEPT.lock().unwrap_or_else(PoisonError::into_inner).iter() {
-        drop(all.insert(((*what).to_owned(), path.clone()), value.clone()));
+        drop(all.insert((what.clone(), path.clone()), value.clone()));
     }
     all.into_iter()
         .map(|((what, path), value)| (what, path, value))
         .collect()
+}
+
+#[cfg(debug_assertions)]
+mod planned {
+    use std::path::Path;
+    use std::sync::LazyLock;
+
+    static PLAN: LazyLock<Vec<(String, String)>> = LazyLock::new(|| {
+        std::env::var("RASP_CRASH_ON")
+            .unwrap_or_default()
+            .split(',')
+            .filter_map(|entry| entry.split_once('='))
+            .map(|(engine, end)| (engine.to_owned(), end.to_owned()))
+            .collect()
+    });
+
+    pub(crate) fn crash(engine: &str, path: &Path) {
+        let planned = PLAN.iter().any(|(wanted, end)| {
+            wanted == engine && path.to_string_lossy().ends_with(end.as_str())
+        });
+        assert!(!planned, "a planned crash\nwith a second line");
+    }
 }
 
 #[cfg(test)]

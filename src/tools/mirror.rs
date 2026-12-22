@@ -15,7 +15,7 @@ pub(crate) struct Mirror {
 
 impl Mirror {
     pub(crate) fn new(files: &[(&Path, &str)]) -> Result<Self> {
-        let dir = tempfile::tempdir()?;
+        let dir = crate::crash::folder()?;
         let mut targets = Vec::with_capacity(files.len());
         for (path, text) in files {
             let target = mirrored(&std::path::absolute(path)?);

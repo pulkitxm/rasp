@@ -128,7 +128,8 @@ fn before_capture() -> MutexGuard<'static, Option<filedescriptor::FileDescriptor
 
 pub(crate) fn restore_stdout() {
     use filedescriptor::{FileDescriptor, StdioDescriptor};
-    if let Some(original) = before_capture().take() {
+    let original = before_capture().take();
+    if let Some(original) = original {
         drop(FileDescriptor::redirect_stdio(
             &original,
             StdioDescriptor::Stdout,

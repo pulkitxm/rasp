@@ -455,10 +455,13 @@ mod checker {
                     .filter_map(|f| f.fix)
                     .collect();
                 let count = edits.len();
+                let written = || {
+                    rasp_crash::keep(ENGINE, path, (before.unwrap_or(0) + count).to_string());
+                };
                 let Some(updated) = engine::apply_fixes(&text, edits)
                     .filter(|_| lossless)
                     .filter(|updated| {
-                        let saved = engine::overwrite(path, &text, updated)
+                        let saved = engine::overwrite(path, &text, updated, written)
                             .map_err(|error| engine::Unsaved::new(path, error));
                         saved
                             .map_err(|error| {
@@ -476,7 +479,6 @@ mod checker {
                     _ = fixed_files.fetch_add(1, Ordering::Relaxed);
                 }
                 _ = fixes_applied.fetch_add(count, Ordering::Relaxed);
-                rasp_crash::keep(ENGINE, path, (before.unwrap_or(0) + count).to_string());
                 diagnose(
                     path,
                     &rel,

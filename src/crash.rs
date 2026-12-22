@@ -1,6 +1,6 @@
-use std::io::{IsTerminal as _, Read as _, Seek as _, SeekFrom, Write as _};
+use std::io::{IsTerminal as _, Write as _};
 use std::panic::PanicHookInfo;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -18,6 +18,7 @@ const LONGEST_REASON: usize = 200;
 
 static ALONE: AtomicBool = AtomicBool::new(false);
 static LEADING: AtomicBool = AtomicBool::new(false);
+static FOLDERS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static CRASHED: Mutex<Vec<Crash>> = Mutex::new(Vec::new());
 
 pub(crate) fn watch() {
@@ -32,12 +33,18 @@ fn earlier(state: &str) -> Option<Earlier> {
     if cfg!(unix) && pid.parse() != Ok(std::process::id()) {
         return None;
     }
-    let mut file = std::fs::File::open(path).ok()?;
-    let mut text = String::new();
-    _ = file.read_to_string(&mut text).ok()?;
-    drop(file);
+    let text = std::fs::read_to_string(path).ok()?;
     drop(std::fs::remove_file(path));
     serde_json::from_str(&text).ok()
+}
+
+pub(crate) fn folder() -> std::io::Result<tempfile::TempDir> {
+    let folder = tempfile::tempdir()?;
+    FOLDERS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(folder.path().to_path_buf());
+    Ok(folder)
 }
 
 pub(crate) fn runs_once() {
@@ -57,9 +64,8 @@ fn crashed(info: &PanicHookInfo<'_>) {
     let again = work
         .as_ref()
         .is_some_and(|work| rasp_crash::left_out(work.engine, &work.path).is_some());
-    let restarts = !ALONE.load(Ordering::Acquire)
-        && !again
-        && work.as_ref().is_some_and(|work| work.optional);
+    let restarts =
+        !ALONE.load(Ordering::Acquire) && !again && work.as_ref().is_some_and(|work| work.optional);
     if restarts && let Some(work) = &work {
         CRASHED
             .lock()
@@ -71,12 +77,17 @@ fn crashed(info: &PanicHookInfo<'_>) {
             });
     }
     if LEADING.swap(true, Ordering::AcqRel) {
-        loop {
-            std::thread::park();
-        }
+        stay_here();
     }
     let _written = rasp_write::wait_and_block();
     crate::child::end_all();
+    for folder in FOLDERS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+    {
+        drop(std::fs::remove_dir_all(folder));
+    }
     #[cfg(feature = "python")]
     crate::ruff_capture::restore_stdout();
     if std::io::stderr().is_terminal() {
@@ -101,6 +112,12 @@ fn crashed(info: &PanicHookInfo<'_>) {
         "rasp: {place}: {reason}{stuck}; please report it at {ISSUES}"
     ));
     end(2);
+}
+
+fn stay_here() -> ! {
+    loop {
+        std::thread::park();
+    }
 }
 
 #[expect(
@@ -158,19 +175,16 @@ fn restart() -> Result<()> {
         },
     )?;
     file.flush()?;
-    _ = file.seek(SeekFrom::Start(0))?;
     let path = file.into_temp_path().keep()?;
     let state = format!("{} {}", std::process::id(), path.display());
     let mut command = Command::new(this_program()?);
-    _ = command
-        .args(std::env::args_os().skip(1))
-        .env(STATE, state);
+    _ = command.args(std::env::args_os().skip(1)).env(STATE, state);
     let error = replace_with(&mut command);
     drop(std::fs::remove_file(&path));
     Err(error.into())
 }
 
-fn this_program() -> std::io::Result<std::path::PathBuf> {
+fn this_program() -> std::io::Result<PathBuf> {
     let running = Path::new("/proc/self/exe");
     if cfg!(target_os = "linux") && running.exists() {
         return Ok(running.to_path_buf());
@@ -201,15 +215,24 @@ pub(crate) fn once<T: Serialize + DeserializeOwned>(
     name: &str,
     work: impl FnOnce() -> Result<T>,
 ) -> Result<T> {
-    if let Some(done) =
-        rasp_crash::kept(SECTION, Path::new(name)).and_then(|kept| serde_json::from_str(kept).ok())
-    {
+    if let Some(done) = done(name) {
         return Ok(done);
     }
-    let done = work()?;
-    std::io::stdout().flush()?;
-    rasp_crash::keep(SECTION, Path::new(name), serde_json::to_string(&done)?);
-    Ok(done)
+    let result = work()?;
+    finish(name, &result);
+    Ok(result)
+}
+
+pub(crate) fn done<T: DeserializeOwned>(name: &str) -> Option<T> {
+    serde_json::from_str(rasp_crash::kept(SECTION, Path::new(name))?).ok()
+}
+
+pub(crate) fn finish<T: Serialize>(name: &str, result: &T) {
+    drop(std::io::stdout().flush());
+    rasp_crash::keep_told();
+    if let Ok(result) = serde_json::to_string(result) {
+        rasp_crash::keep(SECTION, Path::new(name), result);
+    }
 }
 
 pub(crate) fn first_time(what: &'static str, path: &Path) -> bool {
@@ -260,6 +283,8 @@ pub(crate) fn settle(code: ExitCode) -> ExitCode {
     for engine in rasp_crash::stopped() {
         say(&format!("rasp: {}", stopped_line(engine)));
     }
-    say(&format!("rasp: please report crashes at {ISSUES}"));
+    say(&format!(
+        "rasp: please report this at {ISSUES}; {DETAILS}=1 shows where it crashed"
+    ));
     ExitCode::from(2)
 }

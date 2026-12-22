@@ -376,7 +376,7 @@ fn lint_reports(
     cwd: &Path,
     limits: crate::child::Limits,
 ) -> Result<Vec<Report>> {
-    let dir = tempfile::tempdir()?;
+    let dir = crate::crash::folder()?;
     let report = dir.path().join("ktlint.json");
     let mut args = vec![
         format!("--reporter=json,output={}", report.display()),

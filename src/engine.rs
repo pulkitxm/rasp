@@ -755,13 +755,14 @@ pub(crate) fn overwrite(
     path: &Path,
     read: impl AsRef<[u8]>,
     updated: impl AsRef<[u8]>,
+    written: impl FnOnce(),
 ) -> std::io::Result<()> {
     if std::fs::read(path)? != read.as_ref() {
         return Err(std::io::Error::other(
             "the file changed while rasp was running, so it was left alone; run rasp again",
         ));
     }
-    crate::write::replace(path, updated)
+    crate::write::replace_and(path, updated, written)
 }
 
 pub(crate) fn read_source(path: &Path, rel: &str) -> Option<String> {
@@ -946,10 +947,10 @@ impl FilePlan<'_> {
         if fixes > 0
             && let Some(updated) = apply_fixes(&text, edits)
         {
-            match overwrite(path, &text, &updated) {
+            let fixes = fixes + fixed_before(path);
+            let written = || rasp_crash::keep(ENGINE, path, fixes.to_string());
+            match overwrite(path, &text, &updated, written) {
                 Ok(()) => {
-                    let fixes = fixes + fixed_before(path);
-                    rasp_crash::keep(ENGINE, path, fixes.to_string());
                     return Some(FileResult {
                         diagnostics: self.check(rel, &updated),
                         fixes,
