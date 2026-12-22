@@ -533,7 +533,7 @@ fn slash_separator(
     let slash = if curr_is_slash { i } else { i - 1 };
     let (before, after) = match (values.get(slash - 1), values.get(slash + 1)) {
         (Some(left), Some(right)) if !is_slash(left) && !is_slash(right) => {
-            if !gap(slash) && is_font_slash(left, ctx, source) {
+            if !gap(slash) && (is_font_slash(left, ctx, source) || ends_with(left, '.', source)) {
                 (false, false)
             } else {
                 operator_gaps(left, "/", right, gap(slash), gap(slash + 1), source)
@@ -1906,7 +1906,10 @@ fn base_separator(
         return Separator::Word;
     }
 
-    if gap_empty && ends_with_minus(prev, source) {
+    if gap_empty
+        && ends_with(prev, '-', source)
+        && !matches!(curr, ComponentValue::InterpolableStr(_))
+    {
         return Separator::Word;
     }
     if gap_empty && starts_with_glued_sign(curr, source) {
@@ -1989,11 +1992,12 @@ fn continues_word(prev: &ComponentValue<'_>, curr: &ComponentValue<'_>) -> bool 
 }
 
 fn starts_with_glued_sign(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
-    source.text_for(&to_span(value.span())).starts_with(['-', '+'])
+    let text = source.text_for(&to_span(value.span()));
+    text.starts_with(['-', '+']) && !text.starts_with("--")
 }
 
-fn ends_with_minus(value: &ComponentValue<'_>, source: SourceText<'_>) -> bool {
-    source.text_for(&to_span(value.span())).ends_with('-')
+fn ends_with(value: &ComponentValue<'_>, end: char, source: SourceText<'_>) -> bool {
+    source.text_for(&to_span(value.span())).ends_with(end)
 }
 
 /// Dispatch a single component value.
