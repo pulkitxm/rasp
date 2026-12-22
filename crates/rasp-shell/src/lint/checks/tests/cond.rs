@@ -1,5 +1,4 @@
-use crate::ast::{BinaryTest, CallExpr, Command, Redirect, TestExpr, Word, WordPart};
-use crate::lexer::is_number;
+use crate::ast::{BinaryTest, Command, TestExpr, Word, WordPart};
 use crate::lint::tree::{Id, Tree};
 use crate::lint::words::{closes_test, part_literal, unescape};
 use crate::token::Token;
@@ -20,7 +19,6 @@ pub(super) struct Op {
     pub(super) text: String,
     pub(super) raw: String,
     pub(super) span: (usize, usize),
-    pub(super) number: bool,
 }
 
 pub(super) enum Cond<'a> {
@@ -97,7 +95,7 @@ pub(super) fn tests<'a>(tree: &Tree<'a>) -> Vec<Test<'a>> {
                     let child = tree.children(id).next()?;
                     (true, double_chain(tree, child, &test.x)?.build())
                 }
-                Node::Command(Command::Call(call)) => (false, single(tree, id, call)?),
+                Node::Command(Command::Call(_)) => (false, single(tree, id)?),
                 _ => return None,
             };
             Some(Test { id, double, cond })
@@ -125,8 +123,12 @@ fn double_chain<'a>(tree: &Tree<'a>, id: Id, expr: &'a TestExpr) -> Option<Chain
         }
         TestExpr::Unary(expr) => {
             let start = expr.op_pos.offset() as usize;
-            let rest = tree.src.get(start..)?;
-            let text = rest.get(..rest.find([' ', '\t', '\n', '\\'])?)?;
+            let start = tree
+                .src
+                .get(..start)?
+                .rfind(|c: char| !c.is_ascii_alphabetic() && c != '-')?
+                + 1;
+            let text = first_sign(tree.src.get(start..)?)?;
             only(Cond::Unary(
                 op(text, start),
                 operand(tree, inner_word(tree, child?)?)?,
@@ -141,7 +143,8 @@ fn double_binary<'a>(tree: &Tree<'a>, id: Id, expr: &'a BinaryTest) -> Option<Ch
     let (left, right) = (children.next()?, children.next()?);
     let start = operator_start(tree.src, tree.span(left).1);
     let logical = matches!(expr.op, Token::AndAnd | Token::OrOr);
-    let op = op(expr.op.text(), start);
+    let written = first_sign(tree.text((start, tree.span(right).0))).unwrap_or_default();
+    let op = op(if logical { expr.op.text() } else { written }, start);
     if logical {
         let mut chain = double_chain(tree, left, &expr.x)?;
         let more = double_chain(tree, right, &expr.y)?;
@@ -149,12 +152,6 @@ fn double_binary<'a>(tree: &Tree<'a>, id: Id, expr: &'a BinaryTest) -> Option<Ch
         chain.rest.extend(more.rest);
         return Some(chain);
     }
-    let op = if expr.op == Token::Assgn || expr.op == Token::Equal {
-        let text = tree.src.get(start..)?;
-        self::op(if text.starts_with("==") { "==" } else { "=" }, start)
-    } else {
-        op
-    };
     let x = operand(tree, inner_word(tree, left)?)?;
     let y = operand(tree, inner_word(tree, right)?)?;
     Some(Chain {
@@ -199,17 +196,11 @@ fn op(raw: &str, start: usize) -> Op {
         text: raw.replace(['\\', '"', '\''], ""),
         raw: raw.to_owned(),
         span: (start, start + raw.len()),
-        number: false,
     }
 }
 
-enum Item<'a> {
-    Word(Operand<'a>, &'a str),
-    Op(Op),
-}
-
 struct Reader<'a> {
-    items: Vec<Item<'a>>,
+    items: Vec<(Operand<'a>, &'a str)>,
     at: usize,
 }
 
@@ -218,8 +209,8 @@ pub(super) fn source<'a>(tree: &Tree<'a>, id: Id) -> &'a str {
     tree.src.get(start..stop).unwrap_or_default()
 }
 
-fn single<'a>(tree: &Tree<'a>, id: Id, call: &CallExpr) -> Option<Cond<'a>> {
-    if !call.assigns.is_empty() {
+fn single<'a>(tree: &Tree<'a>, id: Id) -> Option<Cond<'a>> {
+    if !tree.leads(id) {
         return None;
     }
     let words: Vec<Id> = tree.words(id).map(|(id, _)| id).collect();
@@ -231,70 +222,37 @@ fn single<'a>(tree: &Tree<'a>, id: Id, call: &CallExpr) -> Option<Cond<'a>> {
     if !closes_test(source(tree, *last)) {
         return None;
     }
-    let mut items: Vec<(usize, Item<'a>)> = Vec::new();
-    for id in words {
-        let (raw, start) = (source(tree, *id), tree.span(*id).0);
-        let item = Item::Word(operand(tree, *id)?, raw);
-        if let Some(sign) = glued(raw) {
-            let mut op = op(sign, start);
-            op.number = raw.get(2..).is_some_and(is_number);
-            items.push((start, Item::Op(op)));
-            items.push((start + 2, item));
-        } else {
-            items.push((start, item));
-        }
-    }
-    let close = tree.span(*last).0;
-    let owner = tree.parent(id)?;
-    for id in tree.children(owner) {
-        if let Node::Redirect(redir) = tree.node(id)
-            && tree.span(id).0 < close
-        {
-            redirect(tree, id, redir, &mut items)?;
-        }
-    }
-    items.sort_by_key(|(start, _)| *start);
-    let mut reader = Reader {
-        items: items.into_iter().map(|(_, item)| item).collect(),
-        at: 0,
-    };
+    let items = words
+        .iter()
+        .map(|id| Some((operand(tree, *id)?, source(tree, *id))))
+        .collect::<Option<Vec<_>>>()?;
+    let mut reader = Reader { items, at: 0 };
     let cond = reader.chain()?;
     (reader.at == reader.items.len()).then_some(cond)
 }
 
-fn glued(raw: &str) -> Option<&str> {
-    let sign = raw.get(..2)?;
-    let next = raw.get(2..)?.chars().next()?;
-    (matches!(sign, "\\<" | "\\>") && next != '=').then_some(sign)
-}
-
-fn redirect<'a>(
-    tree: &Tree<'a>,
-    id: Id,
-    redir: &Redirect,
-    items: &mut Vec<(usize, Item<'a>)>,
-) -> Option<()> {
-    if !matches!(redir.op, Token::RdrIn | Token::RdrOut) || redir.fd.is_some() {
-        return None;
-    }
-    let start = redir.op_pos.offset() as usize;
-    let word = tree.words(id).next()?.0;
-    let mut text = redir.op.text().to_owned();
-    let target = source(tree, word);
-    let joined = target.starts_with('=') && tree.span(word).0 == start + 1;
-    if joined {
-        text.push('=');
-    }
-    if !joined || target != "=" {
-        items.push((
-            tree.span(word).0,
-            Item::Word(operand(tree, word)?, "redirected"),
-        ));
-    }
-    let mut op = op(&text, start);
-    op.number = joined && target.get(1..).is_some_and(is_number);
-    items.push((start, Item::Op(op)));
-    Some(())
+pub(super) fn first_sign(text: &str) -> Option<&str> {
+    let quote = text
+        .chars()
+        .next()
+        .filter(|c| matches!(c, '\\' | '"' | '\''));
+    let bare = text.get(usize::from(quote.is_some())..)?;
+    let len = if let Some(name) = bare.strip_prefix('-') {
+        1 + name
+            .find(|c: char| !c.is_ascii_alphabetic())
+            .unwrap_or(name.len())
+    } else {
+        ["==", "!=", "=~", "<=", ">=", "&&", "||", "=", "<", ">", "!"]
+            .iter()
+            .find(|sign| bare.starts_with(**sign))?
+            .len()
+    };
+    let around = match quote {
+        None => 0,
+        Some('\\') => 1,
+        Some(_) => 2,
+    };
+    text.get(..len + around)
 }
 
 fn is_unary(raw: &str) -> bool {
@@ -320,34 +278,23 @@ fn is_binary(raw: &str) -> bool {
 
 impl<'a> Reader<'a> {
     fn raw(&self, ahead: usize) -> Option<&'a str> {
-        match self.items.get(self.at + ahead)? {
-            Item::Word(_, raw) => Some(raw),
-            Item::Op(_) => None,
-        }
+        self.items.get(self.at + ahead).map(|(_, raw)| *raw)
     }
 
     fn word(&mut self) -> Option<Operand<'a>> {
-        let Item::Word(word, _) = self.items.get(self.at)? else {
-            return None;
-        };
+        let (word, _) = self.items.get(self.at)?;
         self.at += 1;
         Some(*word)
     }
 
     fn start(&self) -> usize {
-        match self.items.get(self.at) {
-            Some(Item::Word(word, _)) => word.word.pos().offset() as usize,
-            Some(Item::Op(op)) => op.span.0,
-            None => 0,
-        }
+        self.items
+            .get(self.at)
+            .map_or(0, |(word, _)| word.word.pos().offset() as usize)
     }
 
     fn operator(&mut self) -> Option<Op> {
-        let start = self.start();
-        let op = match self.items.get(self.at)? {
-            Item::Word(_, raw) => op(raw, start),
-            Item::Op(op) => op.clone(),
-        };
+        let op = op(self.raw(0)?, self.start());
         self.at += 1;
         Some(op)
     }
@@ -364,7 +311,7 @@ impl<'a> Reader<'a> {
 
     fn term(&mut self) -> Option<Cond<'a>> {
         let raw = self.raw(0)?;
-        let more = self.at + 1 < self.items.len();
+        let more = self.raw(1).is_some();
         let quoted =
             matches!(raw, "\\!" | "'!'" | "\"!\"") && !self.raw(1).is_some_and(is_known_binary);
         if (raw == "!" || quoted) && more {
@@ -386,12 +333,7 @@ impl<'a> Reader<'a> {
             return Some(Cond::Unary(op, self.word()?));
         }
         let x = self.word()?;
-        let binary = match self.items.get(self.at) {
-            Some(Item::Op(_)) => true,
-            Some(Item::Word(_, raw)) => is_binary(raw),
-            None => false,
-        };
-        if !binary {
+        if !self.raw(0).is_some_and(is_binary) {
             return Some(Cond::Word(x));
         }
         let op = self.operator()?;
@@ -433,9 +375,7 @@ pub(super) fn chunk(text: &str, found: impl Fn(&str) -> bool) -> Option<(usize, 
     let last = text.rfind(']').unwrap_or_default();
     let mut at = 0;
     while let Some(rest) = text.get(at..).filter(|rest| !rest.is_empty()) {
-        let len = rest
-            .find(['!', '@', '{', '}', '[', '*', '?', '+'])
-            .unwrap_or(rest.len());
+        let len = plain_length(rest);
         if found(rest.get(..len)?) {
             return Some((at, at + len));
         }
@@ -447,6 +387,20 @@ pub(super) fn chunk(text: &str, found: impl Fn(&str) -> bool) -> Option<(usize, 
             .unwrap_or(1);
     }
     None
+}
+
+fn plain_length(text: &str) -> usize {
+    let mut escaped = false;
+    for (at, c) in text.char_indices() {
+        if escaped {
+            escaped = false;
+        } else if "!@{}[*?+".contains(c) {
+            return at;
+        } else {
+            escaped = c == '\\';
+        }
+    }
+    text.len()
 }
 
 pub(super) fn bracket_end(text: &str) -> Option<usize> {

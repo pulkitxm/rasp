@@ -1,12 +1,12 @@
 use super::super::super::tree::{Id, Tree};
 use super::super::super::words::literal;
-use super::command::leading_text;
 use super::flat::{expands_to_files, searched_text};
 use super::looped::several;
 use super::name::command_span;
 use super::tool::base;
 use super::{Lint, Severity, mark};
 use crate::ast::{Command, Word, WordPart};
+use crate::lint::words::leading_text;
 use crate::token::Token;
 use crate::walk::Node;
 

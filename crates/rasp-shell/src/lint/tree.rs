@@ -290,6 +290,10 @@ impl<'a> Tree<'a> {
         }
     }
 
+    pub(super) fn has_tests(&self) -> bool {
+        (0..self.len()).any(|id| matches!(self.node(id), Node::Command(Command::TestDecl(_))))
+    }
+
     pub(super) const fn len(&self) -> usize {
         self.entries.len()
     }
@@ -334,6 +338,11 @@ impl<'a> Tree<'a> {
         self.entries
             .get(id)
             .map_or((0, 0), |entry| (entry.start, entry.stop))
+    }
+
+    pub(super) fn joined(&self, stop: usize) -> usize {
+        let rest = self.src.get(stop..).unwrap_or_default();
+        stop + rest.len() - rest.trim_start_matches("\\\n").len()
     }
 
     pub(super) fn text(&self, (start, stop): (usize, usize)) -> &'a str {
@@ -424,6 +433,21 @@ impl<'a> Tree<'a> {
             .unwrap_or_default();
         let column = self.chars_before(offset) - self.chars_before(start);
         (line, column + 1)
+    }
+
+    pub(super) fn leads(&self, call: Id) -> bool {
+        let first = self.words(call).next().map(|(id, _)| self.span(id).0);
+        let assigned = self
+            .children(call)
+            .next()
+            .is_some_and(|id| matches!(self.node(id), Node::Assign(_)));
+        let redirected = self.parent(call).is_some_and(|stmt| {
+            matches!(self.node(stmt), Node::Stmt(stmt) if stmt
+                .redirs
+                .iter()
+                .any(|redir| Some(at(redir.pos())) < first))
+        });
+        !assigned && !redirected
     }
 
     pub(super) fn words(&self, id: Id) -> impl Iterator<Item = (Id, &'a Word)> {

@@ -40,7 +40,10 @@ fn known_param(text: &str, prefix: Option<char>) -> bool {
     };
     let mut rest = body.get(name.len()..).unwrap_or_default();
     if rest.starts_with('[') && valid_name(name) {
-        rest = after_index(rest).unwrap_or_default();
+        let Some(after) = after_index(rest) else {
+            return false;
+        };
+        rest = after;
     }
     let mut chars = rest.chars();
     let (first, second, third) = (chars.next(), chars.next(), chars.next());
@@ -54,69 +57,12 @@ fn known_param(text: &str, prefix: Option<char>) -> bool {
     }
 }
 
-fn is_operator(text: &str) -> bool {
-    let bare = text.trim_matches(['"', '\'', '\\']);
-    let flag = bare.strip_prefix('-');
-    flag.is_some_and(|flag| flag.bytes().all(|b| b.is_ascii_alphabetic()))
-        || (!bare.is_empty() && bare.bytes().all(|b| b"=!<>~".contains(&b)))
-}
-
-fn split_word(word: Word, at: u32) -> (Word, Word) {
-    let (mut before, mut after) = (Word::default(), Word::default());
-    for part in word.parts {
-        let start = part.pos();
-        match part {
-            WordPart::Lit(mut lit) if start.offset() < at && lit.end.offset() > at => {
-                let len = (at - start.offset()) as usize;
-                let pos = start.add_len(len);
-                if let Some(value) = lit.value.get(len..).map(str::to_owned) {
-                    lit.value.truncate(len);
-                    let end = std::mem::replace(&mut lit.end, pos);
-                    after.parts.push(WordPart::Lit(Lit { pos, end, value }));
-                }
-                before.parts.push(WordPart::Lit(lit));
-            }
-            part if start.offset() < at => before.parts.push(part),
-            part => after.parts.push(part),
-        }
-    }
-    (before, after)
-}
-
 impl Parser<'_> {
     fn rest(&self) -> &str {
         usize::try_from(self.next_pos().offset())
             .ok()
             .and_then(|at| self.src.get(at..))
             .unwrap_or_default()
-    }
-
-    pub(super) fn split_operators(&self, args: Vec<Word>) -> Vec<Word> {
-        let mut found = Vec::with_capacity(args.len());
-        let mut bracket = false;
-        for word in args {
-            if found.is_empty() {
-                bracket = matches!(word.parts.as_slice(), [WordPart::Lit(lit)] if lit.value == "[");
-            }
-            let mut word = word;
-            while let Some(at) = self.glued(&word).filter(|_| bracket) {
-                let (before, after) = split_word(word, at);
-                found.push(before);
-                word = after;
-            }
-            found.push(word);
-        }
-        found
-    }
-
-    fn glued(&self, word: &Word) -> Option<u32> {
-        let (start, stop) = (word.pos().offset() as usize, word.end().offset() as usize);
-        let next = self.plain.partition_point(|at| *at <= start);
-        let at = *self.plain.get(next).filter(|at| **at < stop)?;
-        self.src
-            .get(start..at)
-            .filter(|text| is_operator(text))
-            .and_then(|_| u32::try_from(at).ok())
     }
 
     pub(super) fn odd_param(&self) -> bool {
@@ -132,15 +78,23 @@ impl Parser<'_> {
 
     pub(super) fn loose_param(&mut self, pe: &mut ParamExp, old: u32) -> Res<()> {
         let rest = self.rest();
-        let pos = self.next_pos();
+        let mut named = self.next_pos();
+        let pos = named;
+        let inner = rest
+            .strip_prefix(['#', '!'])
+            .filter(|rest| name_end(rest) > 0);
+        if inner.is_some() {
+            named = named.add_col(1);
+        }
+        let rest = inner.unwrap_or(rest);
         let len = match name_end(rest) {
             0 => usize::from(rest.starts_with(|c| c != '$' && is_single_param(c))),
             len => len,
         };
         if let Some(name) = rest.get(..len).filter(|name| !name.is_empty()) {
             pe.param = Some(Lit {
-                pos,
-                end: pos.add_len(len),
+                pos: named,
+                end: named.add_len(len),
                 value: name.to_owned(),
             });
         }
@@ -158,7 +112,13 @@ impl Parser<'_> {
 
     fn loose_word(&mut self) -> Res<Word> {
         self.quote = quote::PARAM_EXP_EXP;
-        self.next()?;
+        if matches!(self.r, '@' | '*') {
+            self.pos = self.next_pos();
+            self.spaced = false;
+            self.advance_lit_other(self.r);
+        } else {
+            self.next()?;
+        }
         Ok(self.get_word()?.unwrap_or_default())
     }
 
@@ -185,7 +145,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn loose_negation(&mut self, stmt: &mut Stmt) -> Res<()> {
-        while self.loose && self.got_rsrv("!")?.is_some() {
+        while self.wide && self.got_rsrv("!")?.is_some() {
             stmt.negated = true;
         }
         Ok(())

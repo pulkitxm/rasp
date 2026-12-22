@@ -344,8 +344,11 @@ impl Parser<'_> {
     }
 
     pub(crate) fn follow_arithm(&mut self, tok: Token, pos: Pos) -> Res<ArithmExpr> {
-        self.arithm_expr(false)?
-            .ok_or_else(|| follow_err_exp(pos, tok.text()))
+        let read = self.arithm_expr(false)?;
+        if read.is_none() && self.wide && self.tok == Token::RightBrack {
+            return Ok(ArithmExpr::Word(Word::default()));
+        }
+        read.ok_or_else(|| follow_err_exp(pos, tok.text()))
     }
 
     pub(crate) fn arithm_matching_err(&self, pos: Pos, left: Token, right: Token) -> ParseError {

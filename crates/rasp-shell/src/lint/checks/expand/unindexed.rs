@@ -7,12 +7,12 @@ use super::super::super::words::{
     assign_name, is_field, is_name, literal, param_name, part_literal,
 };
 use super::bracket::{Operand, operands};
-use super::command::leading_text;
 use super::flat::{continued, expands_to_files, searched_text};
 use super::quoted::prefixes_command;
 use super::tool::{Step, steps};
 use super::{Lint, Severity, mark};
 use crate::ast::{ArithmExpr, Assign, Command, Loop, Redirect, TestExpr, Word, WordPart};
+use crate::lint::words::leading_text;
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -139,6 +139,10 @@ impl<'a> Arrays<'_, '_, 'a> {
             Node::Arithm(expr) => self.arithm(id, expr),
             Node::Test(expr) => self.tested(tree, id, expr),
             Node::Redirect(redir) => self.redirect(id, redir),
+            Node::Command(Command::TestDecl(_)) => {
+                let names = ["lines", "stderr_lines"];
+                self.held.extend(names.map(str::to_owned));
+            }
             Node::Command(cmd) => self.command(tree, id, cmd),
             _ => {}
         }
@@ -384,7 +388,16 @@ impl<'a> Arrays<'_, '_, 'a> {
                 let name = mapfile_name(args);
                 self.later(id, name, Change::Array);
             }
-            "run" => self.later(id, "lines", Change::Array),
+            "run" => {
+                self.later(id, "lines", Change::Array);
+                if args
+                    .iter()
+                    .filter_map(plain)
+                    .any(|flag| flag == "--separate-stderr")
+                {
+                    self.later(id, "stderr_lines", Change::Array);
+                }
+            }
             "getopts" | "wait" => {
                 if let Some(name) = args.get(1).and_then(plain) {
                     self.later(id, name, Change::Plain);

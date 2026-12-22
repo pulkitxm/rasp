@@ -1,7 +1,6 @@
 use super::{Arg, Posix, Simple};
 use crate::ast::{Command, Stmt, TestExpr};
 use crate::lint::words::closes_test;
-use crate::token::Token;
 
 const BINARY: &[&str] = &[
     "=", "==", "!=", "<", ">", "<=", ">=", "=~", "-eq", "-ne", "-lt", "-le", "-gt", "-ge", "-nt",
@@ -129,9 +128,11 @@ impl Posix<'_, '_, '_> {
             return;
         };
         match simple.name() {
-            Some("[") if matches!(&stmt.cmd, Some(Command::Call(call)) if call.assigns.is_empty()) =>
+            Some("[")
+                if matches!(&stmt.cmd, Some(Command::Call(call)) if call.assigns.is_empty()
+                && !stmt.redirs.iter().any(|redir| redir.pos().offset() < call.args.first().map_or(0, |word| word.pos().offset()))) =>
             {
-                self.brackets(stmt, &simple);
+                self.brackets(&simple);
             }
             Some("test") => match simple.args() {
                 [operator, _] => {
@@ -150,7 +151,7 @@ impl Posix<'_, '_, '_> {
         }
     }
 
-    fn brackets(&mut self, stmt: &Stmt, simple: &Simple) {
+    fn brackets(&mut self, simple: &Simple) {
         let Some(words) = bracket_words(simple) else {
             return;
         };
@@ -163,19 +164,6 @@ impl Posix<'_, '_, '_> {
         for word in operands.binary.iter().filter_map(|at| words.get(*at)) {
             if let Some(text) = &word.text {
                 self.binary_operator(text, word.span());
-            }
-        }
-        for redir in &stmt.redirs {
-            let at = redir.op_pos.offset() as usize;
-            if at < simple.words.last().map_or(0, |close| close.start)
-                && matches!(redir.op, Token::RdrIn | Token::RdrOut)
-            {
-                let len = if self.text(at + 1, at + 2) == "=" {
-                    2
-                } else {
-                    1
-                };
-                self.binary_operator("<", (at, at + len));
             }
         }
     }

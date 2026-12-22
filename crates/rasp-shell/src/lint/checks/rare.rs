@@ -1,7 +1,7 @@
 use super::super::tree::Id;
 use super::super::vars::name_span;
 use super::super::words::literal;
-use super::commands::{Cmd, stmt_span};
+use super::commands::{Cmd, has_glob, stmt_span};
 use super::pipes::pipeline;
 use super::{Lint, Severity};
 use crate::ast::{CallExpr, Command, WordPart};
@@ -64,10 +64,11 @@ fn piped_value(lint: &mut Lint<'_, '_>, id: Id) {
 }
 
 fn option_command(lint: &mut Lint<'_, '_>, id: Id, call: &CallExpr) {
-    let dashed = call.args.first().is_some_and(
-        |word| matches!(word.parts.first(), Some(WordPart::Lit(lit)) if lit.value.starts_with('-')),
-    );
-    if dashed && call.assigns.len() == 1 {
+    let odd = call.args.first().is_some_and(|word| {
+        has_glob(word)
+            || matches!(word.parts.first(), Some(WordPart::Lit(lit)) if lit.value.starts_with('-'))
+    });
+    if odd && call.assigns.len() == 1 {
         lint.span(
             2037,
             Severity::Error,

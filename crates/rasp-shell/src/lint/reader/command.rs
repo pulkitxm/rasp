@@ -2,6 +2,7 @@ use super::compound::CLOSING_WORDS;
 use super::sourced::Sourcing;
 use super::word::{Word, ends_word};
 use super::{Fail, Reader, Res, UNREAD, is_name, is_name_start, is_space, is_wide_space};
+use crate::lexer::MASK;
 
 const CLOSING: [&str; 7] = ["then", "do", "done", "fi", "esac", "elif", "else"];
 pub(super) const SWALLOWED: [&str; 5] = ["then", "do", "done", "fi", "esac"];
@@ -311,13 +312,8 @@ impl Reader {
 
     pub(super) fn pipeline(&mut self) -> Res<()> {
         let mut piped = self.peek() == Some('!');
-        self.negation()?;
         loop {
-            let glued = self.look(1).is_some_and(|c| !ends_word(c));
-            if piped && glued && self.peek() == Some('!') {
-                self.plain_mark(self.at);
-                self.note_at(1035, self.at + 1);
-            }
+            self.negation()?;
             self.command(piped)?;
             piped = true;
             _ = self.space();
@@ -367,12 +363,13 @@ impl Reader {
                 self.note_at(1036, self.at);
             }
             _ = self.space();
-            if self.eat("-p") {
+            while self.peek() == Some('-') {
+                _ = self.word()?;
                 if self.peek() == Some('(') {
                     self.note_at(1036, self.at);
                 }
                 _ = self.space();
-                if !self.starts_statement() {
+                if !self.starts_statement() || matches!(self.peek(), None | Some('\n' | '#')) {
                     return self.within(start, |reader| Err(reader.fail()));
                 }
             }
@@ -611,11 +608,15 @@ impl Reader {
     }
 
     fn argument(&mut self, checked: bool) -> Res<Option<Word>> {
-        let word = if checked {
-            self.checked_word()?
-        } else {
-            self.word()?
-        };
+        let notes = self.notes.len();
+        if checked {
+            self.keyword_as_word(&SWALLOWED);
+        }
+        let keyword = self.notes.len() > notes;
+        let word = self.word()?;
+        if keyword && self.slice(word.start, word.stop).iter().all(|c| *c != '\\') {
+            self.plain_sign(word.start, word.stop);
+        }
         if word.is_empty() {
             if self.peek() == Some('(') {
                 self.note_at(1036, self.at);
@@ -758,6 +759,7 @@ impl Reader {
 
     pub(super) fn assignment(&mut self) -> Res<bool> {
         let start = self.at;
+        let repairs = self.repairs.lengths();
         if !self.peek().is_some_and(is_name_start) {
             return Ok(false);
         }
@@ -774,6 +776,7 @@ impl Reader {
         }
         self.at += self.after_continuations(0);
         if !self.eat("+=") && !self.eat("=") {
+            self.repairs.truncate(repairs);
             self.at = start;
             return Ok(false);
         }
@@ -826,6 +829,7 @@ impl Reader {
         }
         let start = self.at;
         if self.comment() {
+            self.repairs.force();
             self.blank(start, self.at);
             return Ok(());
         }
@@ -912,6 +916,7 @@ impl Reader {
             return self.nested_array();
         }
         if self.peek() == Some('[') {
+            let repairs = self.repairs.lengths();
             let read = self.attempt(Self::subscript).is_ok();
             let close = self.at;
             if read && (self.eat("=") || self.eat("+=")) {
@@ -923,12 +928,31 @@ impl Reader {
                 if self.peek() == Some('(') {
                     return self.nested_array();
                 }
-                return self.value();
+                if self.peek() == Some('#') {
+                    self.repairs.force();
+                    self.fill(self.at, self.at + 1, '0');
+                }
+                return self.checked_word().map(|_| ());
             }
             self.at = start;
+            self.repairs.truncate(repairs);
+            if self
+                .look(1)
+                .is_none_or(|c| is_space(c) || matches!(c, ')' | '\n'))
+            {
+                self.plain_mark(start);
+            }
         }
-        if self.checked_word()?.is_empty() {
+        let word = self.checked_word()?;
+        if word.is_empty() {
             return Err(self.fail());
+        }
+        if self.nested > 0 {
+            for at in self.bare(word.start, word.stop) {
+                if self.char_at(at) == Some('=') {
+                    self.fill(at, at + 1, MASK);
+                }
+            }
         }
         if self.peek() == Some('(') {
             self.note_at(1036, self.at);
