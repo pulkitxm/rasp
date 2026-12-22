@@ -6,9 +6,14 @@ use crate::token::{Lexed, SyntaxError, Token, TokenKind};
 
 const TAB_WIDTH: usize = 8;
 
+fn is_blank(c: char) -> bool {
+    matches!(c, '\u{1c}'..='\u{1f}')
+        || (c.is_whitespace() && !matches!(c, '\u{85}' | '\u{a0}' | '\u{2007}' | '\u{202f}'))
+}
+
 #[derive(Debug)]
 pub struct File<'s> {
-    pub name: &'s str,
+    pub path: &'s str,
     pub source: &'s str,
     pub lexed: Lexed,
     pub ast: Ast<'s>,
@@ -16,10 +21,11 @@ pub struct File<'s> {
     order: Vec<Id>,
     parents: Vec<Option<Id>>,
     lines: Vec<usize>,
+    plain: Vec<bool>,
 }
 
 impl<'s> File<'s> {
-    pub fn new(name: &'s str, source: &'s str) -> Result<Self, SyntaxError> {
+    pub fn new(path: &'s str, source: &'s str) -> Result<Self, SyntaxError> {
         let lexed = lex(source)?;
         let (ast, root) = parse(source, &lexed)?;
         let mut parents = vec![None; ast.len()];
@@ -30,15 +36,21 @@ impl<'s> File<'s> {
             true
         });
         let mut lines = vec![0];
+        let mut plain = Vec::new();
+        let mut is_plain = true;
         let bytes = source.as_bytes();
         for (at, byte) in bytes.iter().enumerate() {
             let ends = *byte == b'\n' || (*byte == b'\r' && bytes.get(at + 1) != Some(&b'\n'));
+            is_plain &= byte.is_ascii() && *byte != b'\t';
             if ends {
                 lines.push(at + 1);
+                plain.push(is_plain);
+                is_plain = true;
             }
         }
+        plain.push(is_plain);
         Ok(Self {
-            name,
+            path,
             source,
             lexed,
             ast,
@@ -46,6 +58,7 @@ impl<'s> File<'s> {
             order,
             parents,
             lines,
+            plain,
         })
     }
 
@@ -94,8 +107,16 @@ impl<'s> File<'s> {
         self.source[self.lines[index]..end].trim_end_matches(['\n', '\r'])
     }
 
+    pub fn is_plain(&self, index: usize) -> bool {
+        self.plain[index]
+    }
+
     pub fn column(&self, at: u32) -> u32 {
-        let start = self.lines[self.line_index(at)];
+        let index = self.line_index(at);
+        let start = self.lines[index];
+        if self.plain[index] {
+            return u32::try_from(at as usize - start + 1).unwrap_or(u32::MAX);
+        }
         let mut column = 0;
         for c in self.source[start..at as usize].chars() {
             column = if c == '\t' {
@@ -107,9 +128,47 @@ impl<'s> File<'s> {
         u32::try_from(column + 1).unwrap_or(u32::MAX)
     }
 
+    pub fn token_column(&self, at: u32) -> u32 {
+        let index = self.line_index(at);
+        let before = &self.source[self.lines[index]..at as usize];
+        if self.plain[index] || before.is_ascii() {
+            return self.column(at);
+        }
+        let mut left = before.chars().count();
+        let mut column = 0;
+        for c in before.chars() {
+            if left == 0 {
+                break;
+            }
+            let width = c.len_utf16().min(left);
+            left -= width;
+            column = if c == '\t' {
+                (column / TAB_WIDTH + 1) * TAB_WIDTH
+            } else {
+                column + width
+            };
+        }
+        u32::try_from(column + 1).unwrap_or(u32::MAX)
+    }
+
     pub fn is_first_on_line(&self, at: u32) -> bool {
         let start = self.lines[self.line_index(at)];
         self.source[start..at as usize].trim().is_empty()
+    }
+
+    pub fn offset_of(&self, text: &str) -> Option<u32> {
+        let at = text
+            .as_ptr()
+            .addr()
+            .checked_sub(self.source.as_ptr().addr())?;
+        let at = (at < self.source.len()).then_some(at)?;
+        u32::try_from(at).ok()
+    }
+
+    pub fn blank_lines(&self, end: u32, start: u32) -> usize {
+        (self.line_index(end.saturating_sub(1)) + 1..self.line_index(start))
+            .filter(|index| self.line_text(*index).chars().all(is_blank))
+            .count()
     }
 
     pub fn token_index(&self, at: u32) -> usize {
@@ -160,6 +219,13 @@ impl<'s> File<'s> {
             column: Some(self.column(at)),
             rule,
             message,
+        }
+    }
+
+    pub fn token_finding(&self, rule: &'static str, at: u32, message: String) -> Finding {
+        Finding {
+            column: Some(self.token_column(at)),
+            ..self.finding(rule, at, message)
         }
     }
 }

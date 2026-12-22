@@ -37,7 +37,7 @@ fn line_length(file: &File<'_>, found: &mut Vec<Finding>) {
     for index in 0..file.line_count() {
         let text = file.line_text(index);
         let end = u32::try_from(file.line_start(index) + text.len()).unwrap_or(u32::MAX);
-        let width = file.column(end) - 1;
+        let width = file.token_column(end) - 1;
         if width > MAX_WIDTH && !is_exempt(text) {
             let message = format!("The line is {width} columns wide, the limit is {MAX_WIDTH}");
             found.push(finding("LineLength", index, None, message));
