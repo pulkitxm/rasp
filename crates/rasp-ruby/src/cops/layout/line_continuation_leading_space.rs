@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::kind::Kind;
@@ -7,11 +9,14 @@ pub static COP: CopDef = CopDef {
     kinds: &[Kind::Dstr],
     autocorrect: true,
     incompatible: &["Style/StringLiterals"],
-    make: |_| Box::new(LineContinuationLeadingSpace),
+    make: |_| Box::<LineContinuationLeadingSpace<'_>>::default(),
     ..CopDef::new("Layout/LineContinuationLeadingSpace")
 };
 
-struct LineContinuationLeadingSpace;
+#[derive(Default)]
+struct LineContinuationLeadingSpace<'a> {
+    lines: Option<Vec<&'a str>>,
+}
 
 crate::regexes! {
     LINE_ENDING = r#"['"]\s*\\\n"#;
@@ -20,11 +25,10 @@ crate::regexes! {
     LEADING_SPACES = r#"(\A\s*['"])(\s+)"#;
 }
 
-fn is_continuation(node: Node<'_>, text: &str, line: usize) -> bool {
-    text.ends_with("\\\n")
-        && !node.child_nodes().any(|child| {
-            (child.first_line()..child.last_line()).contains(&line) && child.is_multiline()
-        })
+fn lines_inside_parts(node: Node<'_>) -> HashSet<usize> {
+    node.child_nodes()
+        .flat_map(|child| child.first_line()..child.last_line())
+        .collect()
 }
 
 fn moved_spaces<'a>(
@@ -48,19 +52,17 @@ fn moved_spaces<'a>(
     }
 }
 
-impl<'a> Cop<'a> for LineContinuationLeadingSpace {
+impl<'a> Cop<'a> for LineContinuationLeadingSpace<'a> {
     fn on_node(&mut self, node: Node<'a>, cx: &Cx<'a>) {
         let (first, last) = (node.first_line(), node.last_line());
         if first == last || !node.source().contains('\\') {
             return;
         }
-        let lines: Vec<_> = cx
-            .src
-            .raw
-            .split_inclusive('\n')
-            .skip(first - 1)
-            .take(last + 1 - first)
-            .collect();
+        let lines = self
+            .lines
+            .get_or_insert_with(|| cx.src.raw.split_inclusive('\n').collect());
+        let lines = &lines[first - 1..last.min(lines.len())];
+        let inside = lines_inside_parts(node);
         let message = if cx.is_style("leading") {
             "Move trailing spaces to the start of the next line."
         } else {
@@ -69,7 +71,7 @@ impl<'a> Cop<'a> for LineContinuationLeadingSpace {
         let mut line_end = cx.src.line_start(first);
         for (line, pair) in (first..).zip(lines.windows(2)) {
             line_end += pair[0].char_len();
-            if !is_continuation(node, pair[0], line) {
+            if !pair[0].ends_with("\\\n") || inside.contains(&line) {
                 continue;
             }
             let Some((range, target, spaces)) = moved_spaces(cx, pair[0], pair[1], line_end) else {
