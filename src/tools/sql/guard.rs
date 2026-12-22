@@ -19,7 +19,7 @@ fn key(text: &str) -> String {
 
 impl Changes {
     fn count(tokens: &mut BTreeMap<String, usize>, dialect: DialectKind, text: &str) {
-        for syntax in Syntax::readings(dialect).into_iter().take(1) {
+        for syntax in Syntax::readings(dialect, false).into_iter().take(1) {
             for token in Lexer::new(text, syntax) {
                 *tokens.entry(key(token.text)).or_default() += 1;
             }
@@ -50,6 +50,7 @@ pub(super) struct Allowed<'a> {
     pub(super) dialect: &'a Dialect,
     pub(super) case: Case,
     pub(super) comments_leave_statements: bool,
+    pub(super) placeholders: bool,
     pub(super) changes: Changes,
 }
 
@@ -105,7 +106,7 @@ fn difference(source: &str, before: Option<Token<'_>>, after: Option<Token<'_>>)
 
 pub(super) fn compare(before: &str, after: &str, allowed: &Allowed<'_>) -> Result<(), Difference> {
     let keywords = Keywords::new(allowed.dialect);
-    let mut readings = Syntax::readings(allowed.dialect.name());
+    let mut readings = Syntax::readings(allowed.dialect.name(), allowed.placeholders);
     if !before.contains('\\') {
         readings.truncate(1);
     }
@@ -174,18 +175,24 @@ const KEYWORDS: &[&str] = &[
     "MILLENNIUM",
     "WK",
     "RUN",
+    "CURRENT_DATE",
+    "CURRENT_DATETIME",
+    "CURRENT_TIME",
+    "CURRENT_TIMESTAMP",
+    "CURRENT_USER",
+    "SESSION_USER",
 ];
 
 const SEQUENCE_KEYWORDS: &[&str] = &["nextval", "currval"];
 
-struct Keywords(Vec<HashSet<&'static str>>);
+pub(super) struct Keywords(Vec<HashSet<&'static str>>);
 
 impl Keywords {
-    fn new(dialect: &Dialect) -> Self {
+    pub(super) fn new(dialect: &Dialect) -> Self {
         Self(KEYWORD_SETS.iter().map(|name| dialect.sets(name)).collect())
     }
 
-    fn contain(&self, word: &str) -> bool {
+    pub(super) fn contain(&self, word: &str) -> bool {
         let word = word.to_uppercase();
         self.0.iter().any(|set| set.contains(word.as_str())) || KEYWORDS.contains(&word.as_str())
     }
@@ -554,7 +561,7 @@ fn compare_reading(
     }
 }
 
-const TYPES: &[&str] = &[
+pub(super) const TYPES: &[&str] = &[
     "bigint",
     "bignumeric",
     "binary",
@@ -685,10 +692,13 @@ fn same_token(
     let same_letters = || left.text.eq_ignore_ascii_case(right.text);
     match left.kind {
         Kind::Word => {
-            left.text.to_lowercase() == right.text.to_lowercase()
+            left.text.eq_ignore_ascii_case(right.text)
                 && may_change_case(left_step, allowed, keywords, syntax)
         }
-        Kind::Raw if left.text.starts_with("/*+") => tightened(left.text) == tightened(right.text),
+        Kind::Raw if left.text.starts_with("/*+") => {
+            let (old, new) = (tightened(left.text), tightened(right.text));
+            old == new || (allowed.case != Case::Keywords && old.eq_ignore_ascii_case(&new))
+        }
         Kind::Raw => {
             let word = left.text.split_whitespace().next().unwrap_or("");
             word.eq_ignore_ascii_case("go") && same_letters()
@@ -777,25 +787,34 @@ fn same_comments(
     new: &mut Side<'_>,
     new_seen: usize,
 ) -> Result<(), Difference> {
-    let mut before = old.comments_until(old_seen);
-    let mut after = new.comments_until(new_seen);
+    let before = old.comments_until(old_seen);
+    let after = new.comments_until(new_seen);
     let equal = |left: &Token<'_>, right: &Token<'_>| {
         left.text == right.text || lines(left).eq(lines(right))
     };
     if before.len() == after.len() && before.iter().zip(&after).all(|(a, b)| equal(a, b)) {
         return Ok(());
     }
-    before.sort_by(|a, b| lines(a).cmp(lines(b)));
-    after.sort_by(|a, b| lines(a).cmp(lines(b)));
-    let mut others = after.iter();
+    let mut counts: BTreeMap<Vec<&str>, isize> = BTreeMap::new();
+    for comment in &after {
+        *counts.entry(lines(comment).collect()).or_default() += 1;
+    }
     for comment in &before {
-        match others.next() {
-            Some(other) if lines(comment).eq(lines(other)) => {}
-            other => return Err(difference(source, Some(*comment), other.copied())),
+        let count = counts.entry(lines(comment).collect()).or_default();
+        *count -= 1;
+        if *count < 0 {
+            return Err(difference(source, Some(*comment), None));
         }
     }
-    others.next().map_or(Ok(()), |other| {
-        Err(difference(source, before.first().copied(), Some(*other)))
+    let extra = after.iter().find(|comment| {
+        counts
+            .get(&lines(comment).collect::<Vec<_>>())
+            .is_some_and(|count| *count > 0)
+    });
+    extra.map_or(Ok(()), |comment| {
+        let mut found = difference(source, before.first().copied(), Some(*comment));
+        found.before = None;
+        Err(found)
     })
 }
 

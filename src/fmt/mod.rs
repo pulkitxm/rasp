@@ -632,7 +632,9 @@ pub(crate) fn format_file(
     };
     if let Kind::External(formatter) = kind {
         let settled = settle_external(root, formatter, path, rel, text, resolver.external())?;
-        return Ok(Some(settled_text(resolver, rel, text, settled, range)));
+        return Ok(Some(settled_text(
+            resolver, path, rel, text, settled, range,
+        )));
     }
     let settings = resolver.resolve(path, kind.group())?;
     if settings.skip {
@@ -646,11 +648,28 @@ pub(crate) fn format_file(
             format_text(path, kind, text, &settings.options)
         })
     })??;
-    Ok(Some(settled_text(resolver, rel, text, settled, range)))
+    Ok(Some(settled_text(
+        resolver, path, rel, text, settled, range,
+    )))
+}
+
+fn formatted_range(
+    path: &Path,
+    text: &str,
+    formatted: &str,
+    span: Span,
+) -> std::result::Result<String, &'static str> {
+    let spliced = splice_range(text, formatted, span);
+    if crate::tools::keeps_code(path, text, &spliced) {
+        Ok(spliced)
+    } else {
+        Err("needs more than the chosen lines to be formatted")
+    }
 }
 
 fn settled_text(
     resolver: &Resolver,
+    path: &Path,
     rel: &str,
     text: &str,
     settled: Settled,
@@ -661,7 +680,10 @@ fn settled_text(
         Settled::Becomes {
             text: formatted, ..
         } => match range {
-            Some(span) => splice_range(text, &formatted, span),
+            Some(span) => formatted_range(path, text, &formatted, span).unwrap_or_else(|reason| {
+                resolver.warn(stable::left(rel, reason));
+                text.to_owned()
+            }),
             None => formatted,
         },
         Settled::Never => {
@@ -1145,10 +1167,13 @@ fn finish(path: &Path, rel: &str, text: &str, settled: &Settled, mode: &Mode) ->
         Settled::Left(reason) => return FileOutcome::Kept(stable::left(rel, reason)),
         Settled::Becomes { text, .. } => text,
     };
-    let formatted = mode.range.map_or_else(
-        || formatted.to_owned(),
-        |span| splice_range(text, formatted, span),
-    );
+    let formatted = match mode.range {
+        None => formatted.to_owned(),
+        Some(span) => match formatted_range(path, text, formatted, span) {
+            Ok(formatted) => formatted,
+            Err(reason) => return FileOutcome::Kept(stable::left(rel, reason)),
+        },
+    };
     if formatted == text {
         FileOutcome::Clean
     } else {

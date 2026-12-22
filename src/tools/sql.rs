@@ -6,7 +6,7 @@ use sqruff_lib::core::linter::discovery::{PathDiscoveryOptions, paths_from_path_
 use sqruff_lib::ignore::IgnoreFile;
 
 use self::config::settings;
-use self::fixed::{Fixed, Setup, Use};
+use self::fixed::{Fixed, Setup, UNPARSABLE, Use, same_code};
 use self::limits::Limits;
 use super::lint_cache::Linted;
 use super::{FileFailure, Found};
@@ -19,6 +19,7 @@ mod guard;
 mod lexer;
 mod limits;
 mod rules;
+mod withheld;
 
 pub(crate) fn is_sql(name: &str) -> bool {
     name.rsplit_once('.')
@@ -40,6 +41,11 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         Fixed::Unparsed(reason) => Err(Left(reason).into()),
         Fixed::Refused(difference) => Err(refused(&difference)),
     }
+}
+
+pub(crate) fn keeps_code(path: &Path, before: &str, after: &str) -> Result<bool> {
+    let setup = Setup::of(settings(path)?, before, Use::Format)?;
+    Ok(same_code(&setup, before, after).is_ok())
 }
 
 fn refused(difference: &guard::Difference) -> anyhow::Error {
@@ -73,10 +79,9 @@ fn within_limits(root: &Path, files: Vec<PathBuf>, stdin: Option<&str>) -> Resul
         let limits = if let Some(limits) = limits.get(&parent) {
             *limits
         } else {
-            let found = match settings(&file) {
-                Ok(settings) => Some(Limits::new(&settings)?),
-                Err(_) => None,
-            };
+            let found = settings(&file)
+                .and_then(|settings| Limits::new(&settings))
+                .ok();
             _ = limits.insert(parent, found);
             found
         };
@@ -169,7 +174,6 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
 }
 
 const LARGE_FILE: &str = "sqruff/large_file_skip_fail";
-const UNPARSABLE: &str = "Unparsable section";
 
 fn lint_files(root: &Path, files: &[PathBuf]) -> Linted {
     quiet();

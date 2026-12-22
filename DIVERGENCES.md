@@ -415,6 +415,39 @@ file stays as it was and rasp names it with the line. sqruff also turns
 all line breaks of a file with Windows line endings into `\n`, those inside
 strings too; rasp changes only the parts that a rule fixed.
 
+## SQL: a fix that can change the result of a query is only reported
+
+With `ST06` on, sqruff 0.44.0 sorts simple columns before calculations, also
+where the place of a column decides its meaning:
+
+```sql
+INSERT INTO x (p, q) SELECT b + 1, a FROM t;
+```
+
+sqruff writes this, which swaps `p` and `q`:
+
+```sql
+INSERT INTO x (p, q) SELECT a, b + 1 FROM t;
+```
+
+`rasp lint --fix` reports the finding and leaves the code. It never applies the
+fixes of `AL07`, `CV05`, `CV12`, `RF03`, `ST05`, `ST06`, `ST07` and `TQ02`. For
+these rules it leaves out the fixes that are not safe:
+
+- `AL05` keeps an alias that is used elsewhere in the statement, also in a hint,
+  and the alias of a subquery, a function or a column list.
+- `AL09`, `AL05` and `CP02` keep the names of a T-SQL query with `FOR JSON` or
+  `FOR XML`. `AL09` keeps them in ClickHouse too.
+- `CP02` changes names only in dialects that fold their case, and never a name
+  with letters outside ASCII or the JSON path of an Oracle column.
+- `CP03` and `CP05` change only functions of BigQuery and types that rasp knows
+  where names keep their case. In ClickHouse they change nothing.
+- `RF06` keeps quotes around words of the language, such as `"user"`.
+- `ST08` keeps the brackets of a row and of a subquery.
+- `ST02` does not write `NOT coalesce(...)`, `CV11` does not rewrite a cast that
+  is followed by `[`, `.` or `:`, `CV10` keeps the quotes of `ADD FILE` and
+  `ADD JAR`, and `CV02` keeps `NVL` in Oracle.
+
 ## ClickHouse engines and types keep their case
 
 ClickHouse reads the names of engines and types letter by letter, but CP01 of

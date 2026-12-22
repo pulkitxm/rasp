@@ -22,10 +22,11 @@ pub(super) struct Token<'a> {
 pub(super) struct Syntax {
     dialect: DialectKind,
     escapes: bool,
+    placeholders: bool,
 }
 
 impl Syntax {
-    pub(super) fn readings(dialect: DialectKind) -> Vec<Self> {
+    pub(super) fn readings(dialect: DialectKind, placeholders: bool) -> Vec<Self> {
         let escapes: &[bool] = match dialect {
             DialectKind::Ansi | DialectKind::Redshift | DialectKind::Athena => &[true, false],
             DialectKind::Mysql
@@ -43,7 +44,11 @@ impl Syntax {
         };
         escapes
             .iter()
-            .map(|&escapes| Self { dialect, escapes })
+            .map(|&escapes| Self {
+                dialect,
+                escapes,
+                placeholders,
+            })
             .collect()
     }
 
@@ -634,6 +639,17 @@ impl<'a> Lexer<'a> {
         None
     }
 
+    fn is_placeholder(&self, at: usize) -> bool {
+        let next = self.byte(at + 1);
+        self.syntax.placeholders
+            && match self.byte(at) {
+                b'?' => !is_operator(next),
+                b'%' => matches!(next, b's' | b'('),
+                b'&' | b'@' => next.is_ascii_alphabetic(),
+                _ => false,
+            }
+    }
+
     fn operator_end(&mut self) -> usize {
         let at = self.at;
         if self.syntax.postgres() && is_operator(self.byte(at)) {
@@ -642,7 +658,10 @@ impl<'a> Lexer<'a> {
             }
             let mut end = at;
             while is_operator(self.byte(end))
-                && !(end > at && (self.starts(end, "--") || self.starts(end, "/*")))
+                && !(end > at
+                    && (self.starts(end, "--")
+                        || self.starts(end, "/*")
+                        || self.is_placeholder(end)))
             {
                 end += 1;
             }

@@ -44,6 +44,14 @@ fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).replace('\\', "/")
 }
 
+fn shown(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        stderr(output)
+    )
+}
+
 fn read(root: &Path, rel: &str) -> String {
     std::fs::read_to_string(root.join(rel)).unwrap()
 }
@@ -243,17 +251,58 @@ fn the_size_limit_on_stdin_is_that_of_the_text() {
 }
 
 #[test]
-fn a_size_limit_that_is_no_number_is_an_error() {
+fn a_size_limit_that_is_no_number_is_an_error_of_its_folder() {
+    let messy = "SELECT  a   FROM t;\n";
     let dir = project(&[
-        (".sqruff", "[sqruff]\nlarge_file_skip_byte_limit = many\n"),
-        ("a.sql", "SELECT  a   FROM t;\n"),
+        (
+            "bad/.sqruff",
+            "[sqruff]\nlarge_file_skip_byte_limit = many\n",
+        ),
+        ("bad/a.sql", messy),
+        ("good/a.sql", messy),
     ]);
-    for args in [&["fmt", "."][..], &["lint", "."]] {
+    for args in [
+        &["fmt", "."][..],
+        &["lint", "."],
+        &["lint", "--fix", "bad/a.sql"],
+    ] {
         let output = rasp(dir.path(), args);
-        assert_eq!(output.status.code(), Some(2), "{output:?}");
         let message = "large_file_skip_byte_limit cannot be converted to an integer";
-        assert!(stderr(&output).contains(message), "{}", stderr(&output));
+        let shown = shown(&output);
+        assert!(shown.contains(message), "{shown}");
+        assert!(shown.contains("bad/a.sql"), "{shown}");
+        let walked = args == ["lint", "."];
+        assert_eq!(output.status.code() == Some(2), !walked, "{output:?}");
     }
+    assert_eq!(read(dir.path(), "bad/a.sql"), messy);
+    assert_eq!(read(dir.path(), "good/a.sql"), "SELECT a FROM t;\n");
+}
+
+#[test]
+fn a_range_that_would_damage_the_rest_is_refused() {
+    let text = "SELECT\n    a\n    , b\nFROM t;\n";
+    let dir = project(&[(".sqruff", &config("ansi", "layout")), ("a.sql", text)]);
+    let args = ["fmt", "--range", "3-3", "--stdin-filepath", "x.sql"];
+    let output = with_stdin(dir.path(), &args, text);
+    assert_eq!(String::from_utf8_lossy(&output.stdout), text);
+    let message = "x.sql needs more than the chosen lines to be formatted";
+    assert!(stderr(&output).contains(message), "{}", stderr(&output));
+    let output = rasp(dir.path(), &["fmt", "--range", "3-3", "a.sql"]);
+    assert_eq!(read(dir.path(), "a.sql"), text);
+    assert!(
+        shown(&output).contains("a.sql needs more than"),
+        "{output:?}"
+    );
+    let two = "SELECT  a FROM t;\nSELECT  b FROM t;\n";
+    let output = with_stdin(
+        dir.path(),
+        &["fmt", "--range", "2-2", "--stdin-filepath", "x.sql"],
+        two,
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "SELECT  a FROM t;\nSELECT b FROM t;\n"
+    );
 }
 
 #[test]
@@ -325,7 +374,7 @@ fn files_of_every_shape_are_formatted_once() {
         let result = read(dir.path(), rel);
         if rel == "windows.sql" && !output.status.success() {
             assert_eq!(result, text, "{}", stderr(&output));
-            assert!(stderr(&output).contains(rel), "{}", stderr(&output));
+            assert!(shown(&output).contains(rel), "{}", shown(&output));
         } else {
             assert_eq!(result, expected, "{rel}");
         }
@@ -495,5 +544,118 @@ fn columns_with_a_comment_between_them_are_still_split() {
         for result in formatted("ansi", "layout", text) {
             assert!(result.lines().count() > 3, "{result}");
         }
+    }
+}
+
+#[test]
+fn fixes_that_change_the_result_of_a_query_are_only_reported() {
+    let kept = [
+        (
+            "postgres",
+            "SELECT a FROM json_to_record('{}') AS x (a int, b text);",
+        ),
+        (
+            "postgres",
+            "CREATE VIEW v AS SELECT * FROM foo AS t (c1, c2);",
+        ),
+        ("postgres", "SELECT a FROM foo AS t FOR UPDATE OF t;"),
+        ("duckdb", "SELECT to_json(t) FROM foo AS t;"),
+        (
+            "tsql",
+            "SELECT * FROM (DELETE FROM t OUTPUT DELETED.id) AS x;",
+        ),
+        ("oracle", "SELECT /*+ INDEX(t foo_ix) */ a FROM foo t;"),
+        ("postgres", "SELECT DISTINCT (a, b) FROM t;"),
+        (
+            "oracle",
+            "SELECT po.po_document.PONumber, po.id FROM j_purchaseorder po;",
+        ),
+        (
+            "tsql",
+            "SELECT id, name AS FullName FROM people FOR JSON PATH;",
+        ),
+        (
+            "bigquery",
+            "SELECT My_Func(a), other.Foo(b), LOWER(c) FROM t;",
+        ),
+        ("oracle", "INSERT INTO x (p, q) SELECT b + 1, a FROM t;"),
+        (
+            "postgres",
+            "UPDATE t SET (p, q) = (SELECT b + 1, a FROM u);",
+        ),
+        ("postgres", "SELECT id FROM t WHERE \"user\" = 1;"),
+        (
+            "postgres",
+            "SELECT * FROM a FULL JOIN b USING (id) LEFT JOIN c USING (id);",
+        ),
+        (
+            "postgres",
+            "SELECT CASE WHEN a THEN false ELSE true END::text AS x FROM t;",
+        ),
+        (
+            "postgres",
+            "SELECT CAST(a AS int)[1], CAST(a AS int) FROM t;",
+        ),
+        ("sparksql", "ADD JAR '/a.jar';"),
+        ("ansi", "SELECT a FROM t WHERE b = NULL;"),
+    ];
+    let layout = "exclude_rules = LT01,LT02,LT05,LT07,LT08,LT09,LT14,AL01,RF01,RF02,RF04\n";
+    for (dialect, code) in kept {
+        let text = format!("{code}\n");
+        let config = format!("{}{layout}", config(dialect, "all"));
+        let dir = project(&[(".sqruff", &config), ("a.sql", &text)]);
+        let output = rasp(dir.path(), &["lint", "--fix", "a.sql"]);
+        assert_eq!(read(dir.path(), "a.sql"), text, "{}", shown(&output));
+        assert!(!shown(&output).contains("was left alone"), "{output:?}");
+    }
+    let dir = project(&[
+        (".sqruff", &config("postgres", "AL05,CP02,ST08,RF06")),
+        (
+            "a.sql",
+            "SELECT DISTINCT(a), \"b\", Foo, bar FROM foo AS zz;\n",
+        ),
+    ]);
+    drop(rasp(dir.path(), &["lint", "--fix", "a.sql"]));
+    assert_eq!(
+        read(dir.path(), "a.sql"),
+        "SELECT DISTINCT a, b, foo, bar FROM foo;\n"
+    );
+}
+
+#[test]
+fn placeholders_next_to_an_operator_are_formatted() {
+    let config = |style: &str| {
+        format!(
+            "{}templater = placeholder\n[sqruff:templater:placeholder]\nparam_style = {style}\n",
+            config("postgres", "layout")
+        )
+    };
+    let dir = project(&[
+        ("s/.sqruff", &config("percent")),
+        ("s/a.sql", "SELECT a FROM t WHERE x=%s;\n"),
+        ("q/.sqruff", &config("question_mark")),
+        ("q/a.sql", "SELECT a FROM t WHERE x=?;\n"),
+    ]);
+    let output = rasp(dir.path(), &["fmt", "."]);
+    assert!(output.status.success(), "{}", shown(&output));
+    assert_eq!(
+        read(dir.path(), "s/a.sql"),
+        "SELECT a FROM t\nWHERE x = %s;\n"
+    );
+    assert_eq!(
+        read(dir.path(), "q/a.sql"),
+        "SELECT a FROM t\nWHERE x = ?;\n"
+    );
+}
+
+#[test]
+fn an_unparsable_file_is_named_whatever_the_config_says() {
+    let config = format!("{}fix_even_unparsable = True\n", config("ansi", "layout"));
+    let text = "SELECT  1;\nSELECT a, from from t ((\n";
+    let dir = project(&[(".sqruff", &config), ("bad.sql", text)]);
+    for args in [&["fmt", "bad.sql"][..], &["fmt", "--check", "bad.sql"]] {
+        let output = rasp(dir.path(), args);
+        assert!(shown(&output).contains("bad.sql"), "{output:?}");
+        assert_eq!(read(dir.path(), "bad.sql"), text);
     }
 }

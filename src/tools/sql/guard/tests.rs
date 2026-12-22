@@ -31,6 +31,7 @@ fn check_with(
         dialect: config.get_dialect(),
         case: Case::Keywords,
         comments_leave_statements: false,
+        placeholders: false,
         changes,
     };
     compare(before, after, &allowed).map_err(|difference| difference.to_string())

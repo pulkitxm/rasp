@@ -8,9 +8,11 @@ use sqruff_lib::core::linter::linted_file::LintedFile;
 use sqruff_lib_core::dialects::init::DialectKind;
 
 use super::config::{self, Settings};
-use super::guard::{self, Allowed, Case, Difference};
+use super::guard::{self, Allowed, Case, Changes, Difference};
 use super::rules;
+use super::withheld::never_changes_case;
 
+pub(super) const UNPARSABLE: &str = "Unparsable section";
 const BYTE_ORDER_MARK: char = '\u{feff}';
 
 pub(super) enum Fixed {
@@ -31,7 +33,7 @@ fn only_moves_text(code: &str) -> bool {
 }
 
 fn allowed_case(codes: &[&str], dialect: DialectKind) -> Case {
-    let has = |code: &str| codes.contains(&code) && !rules::must_keep_case(code, dialect);
+    let has = |code: &str| codes.contains(&code) && !never_changes_case(code, dialect);
     if has("CP02") {
         Case::Any
     } else if has("CP03") || has("CP05") {
@@ -127,42 +129,47 @@ impl Setup {
         })
     }
 
+    fn placeholders(&self) -> bool {
+        self.config.get("templater", "core").as_string() == Some("placeholder")
+    }
+
     pub(super) fn unparsed(&self, file: &LintedFile) -> String {
         let dialect = self.config.dialect_kind();
-        let line = file
+        let problem = file
             .violations()
             .iter()
-            .find(|violation| violation.rule.is_none())
-            .map_or_else(String::new, |found| {
-                format!(" at line {}", found.line_no.max(1))
-            });
-        format!("could not be parsed as {} SQL{line}", dialect.as_ref())
+            .find(|violation| violation.rule.is_none());
+        match problem {
+            None => format!("could not be parsed as {} SQL", dialect.as_ref()),
+            Some(problem) if problem.description == UNPARSABLE => format!(
+                "could not be parsed as {} SQL at line {}",
+                dialect.as_ref(),
+                problem.line_no.max(1)
+            ),
+            Some(problem) => format!("could not be parsed: {}", problem.description),
+        }
     }
 
     pub(super) fn lint(&self, path: &Path, source: &str) -> Result<LintedFile> {
         let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
-        self.run(path, text, false)
+        Ok(self.run(path, text, false)?.0)
     }
 
-    fn run(&self, path: &Path, text: &str, fix: bool) -> Result<LintedFile> {
-        self.linter
+    fn run(&self, path: &Path, text: &str, fix: bool) -> Result<(LintedFile, Changes)> {
+        rules::start_recording(only_moves_text);
+        let linted = self
+            .linter
             .render_string(text, path.to_string_lossy().into_owned(), &self.config)
             .and_then(|rendered| self.linter.lint_rendered(rendered, fix))
-            .map_err(|error| anyhow!("{}", error.value))
+            .map_err(|error| anyhow!("{}", error.value));
+        let changes = rules::take_recorded();
+        Ok((linted?, changes))
     }
 
     pub(super) fn fix(&self, path: &Path, source: &str) -> Result<Fixed> {
         let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
-        rules::start_recording(only_moves_text);
-        let linted = self.run(path, text, true);
-        let changes = rules::take_recorded();
-        let file = linted?;
-        let unparsable_ok = self
-            .config
-            .get("fix_even_unparsable", "core")
-            .as_bool()
-            .unwrap_or(false);
-        if file.has_parse_or_templating_errors() && !unparsable_ok {
+        let (file, changes) = self.run(path, text, true)?;
+        if file.has_parse_or_templating_errors() {
             return Ok(Fixed::Unparsed(self.unparsed(&file)));
         }
         let ending = line_ending(text);
@@ -187,6 +194,7 @@ impl Setup {
             dialect: self.config.get_dialect(),
             case: self.case,
             comments_leave_statements: self.comments_leave_statements,
+            placeholders: self.placeholders(),
             changes,
         };
         Ok(match guard::compare(source, &fixed, &allowed) {
@@ -200,4 +208,18 @@ fn line_ending(text: &str) -> &'static str {
     let lines = memchr::memchr_iter(b'\n', text.as_bytes()).count();
     let pairs = memchr::memmem::find_iter(text.as_bytes(), b"\r\n").count();
     if pairs * 2 > lines { "\r\n" } else { "\n" }
+}
+
+pub(super) fn same_code(setup: &Setup, before: &str, after: &str) -> Result<(), Difference> {
+    guard::compare(
+        before,
+        after,
+        &Allowed {
+            dialect: setup.config.get_dialect(),
+            case: Case::Keywords,
+            comments_leave_statements: false,
+            placeholders: setup.placeholders(),
+            changes: Changes::default(),
+        },
+    )
 }
