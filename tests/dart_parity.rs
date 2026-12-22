@@ -499,7 +499,7 @@ fn syntax_rules_match_dart_analyze() {
     }
     write_rules(&root);
     let count = assert_same_findings(&dart, &root);
-    assert!(count > 200, "{count} findings");
+    assert!(count > 500, "{count} findings");
     let found = rasp_findings(&root, None);
     for rule in rasp_dart::lint::RULES {
         assert!(
