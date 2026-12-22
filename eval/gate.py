@@ -99,7 +99,7 @@ def compare(path, baseline, candidate):
 
 
 def matches(known, name, failure):
-    return known["repo"] == name and all(
+    return known.get("repo", name) == name and all(
         known.get(key) == failure.get(key) for key in ("class", "command", "rule")
     )
 
@@ -127,7 +127,7 @@ def judge(results, known, planned):
         "repos": len(planned),
         "new": new,
         "known": expected,
-        "gone": [entry for entry in gone if entry["repo"] in planned],
+        "gone": [entry for entry in gone if entry.get("repo") in (None, *planned)],
     }
 
 
@@ -159,7 +159,7 @@ def markdown(verdict):
         lines += ["", "Known failures that no longer happen, to remove from the list:"]
         for entry in verdict["gone"]:
             lines.append(
-                f"- {entry['repo']}: {entry['class']} in `{entry['command']}`, #{entry['issue']}"
+                f"- {entry.get('repo', 'every repo')}: {entry['class']} in `{entry['command']}`, #{entry['issue']}"
             )
     return "\n".join(lines) + "\n"
 

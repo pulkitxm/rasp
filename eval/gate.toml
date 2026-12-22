@@ -212,3 +212,9 @@ commit = "e7d4d661a4188bc31b2fe2319a5710e037963278"
 name = "nodejs/docker-node"
 url = "https://github.com/nodejs/docker-node"
 commit = "b88a487c8c7dc48b1990f1321fec1b15074b6387"
+
+[[known]]
+class = "lost finding"
+command = "lint"
+rule = "clang-tidy/bugprone-easily-swappable-parameters"
+issue = 293

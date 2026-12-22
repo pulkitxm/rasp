@@ -66,6 +66,21 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(len(verdict["new"]), 2)
         self.assertEqual([entry["issue"] for entry in verdict["gone"]], [7])
 
+    def test_a_known_failure_without_a_repo_covers_every_repo(self):
+        known = [
+            {
+                "class": "lost finding",
+                "command": "lint",
+                "rule": "F401",
+                "issue": 7,
+            }
+        ]
+        verdict = gate.judge(
+            [result("a/a", LOST), result("b/b", LOST, PANIC)], known, ["a/a", "b/b"]
+        )
+        self.assertEqual([row["class"] for row in verdict["new"]], ["panic"])
+        self.assertEqual([row["repo"] for row in verdict["known"]], ["a/a", "b/b"])
+
     def test_a_repo_without_a_result_fails(self):
         verdict = gate.judge([result("a/a")], [], ["a/a", "b/b"])
         self.assertEqual(
@@ -100,7 +115,7 @@ class ManifestTest(unittest.TestCase):
             self.assertEqual(repo["url"], f"https://github.com/{repo['name']}")
         names = {repo["name"] for repo in repos}
         for entry in known:
-            self.assertIn(entry["repo"], names)
+            self.assertIn(entry.get("repo"), {None, *names})
             self.assertIsInstance(entry["issue"], int)
 
 
