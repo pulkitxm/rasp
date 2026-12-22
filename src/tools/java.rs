@@ -5,10 +5,11 @@ use std::process::{Command, Output};
 use anyhow::{Context as _, Result, anyhow, bail};
 use serde::Deserialize;
 
+use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::mirror::Mirror;
 use super::tool_key::Key;
-use super::{Found, run_tool};
+use super::{FileFailure, Found, run_tool};
 #[derive(Debug, Clone, Copy, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Runtime {
@@ -588,30 +589,73 @@ pub(crate) fn settings(root: &Path, options: &JavaLint) -> Settings {
     Settings { engine, config }
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result<Vec<Found>> {
+const LARGE_FILE: u64 = 128 * 1024;
+
+pub(super) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result<Linted> {
     let settings = settings(root, options);
     if super::kotlin::java().is_none() {
-        return Ok(Vec::new());
+        return Ok(Linted::default());
     }
-    let chunks: Vec<Vec<String>> = files
-        .chunks(256)
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let runs = super::run_bounded(batches(root, files), cores, |sources| {
+        match settings.engine {
+            Engine::Checkstyle => lint_batch(CHECKSTYLE.name, &sources, |sources| {
+                checkstyle(root, sources, &settings.config)
+            }),
+            Engine::Pmd => lint_batch(PMD.name, &sources, |sources| {
+                pmd(root, sources, &settings.config)
+            }),
+        }
+    });
+    let mut linted = Linted::default();
+    for run in runs {
+        let run = run.map_err(|_| anyhow!("the Java linter panicked"))??;
+        linted.found.extend(run.found);
+        linted.failed.extend(run.failed);
+    }
+    Ok(linted)
+}
+
+fn batches(root: &Path, files: &[PathBuf]) -> Vec<Vec<String>> {
+    let (large, small): (Vec<&PathBuf>, Vec<&PathBuf>) = files
+        .iter()
+        .partition(|path| std::fs::metadata(path).is_ok_and(|file| file.len() > LARGE_FILE));
+    large
+        .chunks(1)
+        .chain(small.chunks(256))
         .map(|chunk| {
             chunk
                 .iter()
                 .map(|path| crate::engine::relative(root, path))
                 .collect()
         })
-        .collect();
-    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
-    let runs = super::run_bounded(chunks, cores, |sources| match settings.engine {
-        Engine::Checkstyle => checkstyle(root, &sources, &settings.config),
-        Engine::Pmd => pmd(root, &sources, &settings.config),
-    });
-    let mut found = Vec::new();
-    for run in runs {
-        found.extend(run.map_err(|_| anyhow!("the Java linter panicked"))??);
+        .collect()
+}
+
+fn lint_batch(
+    tool: &'static str,
+    sources: &[String],
+    check: impl Fn(&[String]) -> Result<Vec<Found>> + Copy,
+) -> Result<Linted> {
+    let stopped = match check(sources) {
+        Ok(found) => return Ok(found.into()),
+        Err(error) => error.downcast::<crate::child::Stopped>()?,
+    };
+    let mut linted = Linted::default();
+    if let [path] = sources {
+        linted.failed.push(FileFailure {
+            tool,
+            path: path.clone(),
+            reason: stopped.to_string(),
+        });
+        return Ok(linted);
     }
-    Ok(found)
+    for half in sources.chunks(sources.len().div_ceil(2)) {
+        let half = lint_batch(tool, half, check)?;
+        linted.found.extend(half.found);
+        linted.failed.extend(half.failed);
+    }
+    Ok(linted)
 }
 
 fn checkstyle(root: &Path, sources: &[String], config: &str) -> Result<Vec<Found>> {
