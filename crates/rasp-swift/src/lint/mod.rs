@@ -1,3 +1,4 @@
+pub mod access;
 mod accessors;
 pub mod attributes;
 pub mod calls;
@@ -6,20 +7,27 @@ pub mod commands;
 pub mod config;
 pub mod config_file;
 mod custom_rules;
+pub mod declarations;
 pub mod file;
+pub mod folding;
 pub mod geometry;
 mod kinds;
 #[cfg(test)]
 pub mod layout_testing;
 #[cfg(test)]
 mod marked;
+pub mod modifiers;
 pub mod names;
 pub mod options;
+pub mod ordering;
 pub mod patterns;
 pub mod project;
+pub mod quick;
 pub mod report;
 pub mod rules;
 pub mod scopes;
+pub mod super_calls;
+pub mod test_classes;
 #[cfg(test)]
 mod testing;
 mod trivia;
@@ -61,10 +69,12 @@ pub fn lint(
             );
         };
         for rule in config.enabled_rules() {
-            let report = run(rule, file, &config.options(rule));
-            keep(&rule.identifiers(), report.violations);
+            let mut violations = run(rule, file, &config.options(rule)).violations;
+            violations.retain(|violation| can_be_reported(&source, violation));
+            keep(&rule.identifiers(), violations);
         }
-        for (rule, violations) in custom_rules::check(file, config.enabled_custom_rules()) {
+        for (rule, mut violations) in custom_rules::check(file, config.enabled_custom_rules()) {
+            violations.retain(|violation| can_be_reported(&source, violation));
             keep(&[&rule.id, CUSTOM_RULES], violations);
         }
         if let Some(severity) = superfluous {
@@ -81,13 +91,21 @@ pub fn lint(
 const MAXIMUM_PASSES: usize = 10;
 
 pub fn fix(path: &Path, source: &str, config: &Configuration) -> Result<String, SyntaxError> {
-    let mut text = with_line_feeds(source).into_owned();
-    for _ in 0..MAXIMUM_PASSES {
-        let fixed = fix_once(path, &text, config)?;
-        if fixed == text {
+    let start = with_line_feeds(source);
+    let mut rules: Vec<&Rule> = config.enabled_rules().collect();
+    let mut text = start.clone().into_owned();
+    let mut passes = 0;
+    loop {
+        let changed = fix_once(path, &mut text, config, &rules)?;
+        passes += 1;
+        if changed.is_empty() {
             break;
         }
-        text = fixed;
+        if passes == MAXIMUM_PASSES {
+            rules.retain(|rule| !changed.contains(&rule.id));
+            text = start.clone().into_owned();
+            passes = 0;
+        }
     }
     if source.contains("\r\n") {
         text = text.replace('\n', "\r\n");
@@ -95,19 +113,34 @@ pub fn fix(path: &Path, source: &str, config: &Configuration) -> Result<String, 
     Ok(text)
 }
 
-fn fix_once(path: &Path, source: &str, config: &Configuration) -> Result<String, SyntaxError> {
-    let mut text = source.to_owned();
-    for rule in config.enabled_rules() {
+fn fix_once(
+    path: &Path,
+    text: &mut String,
+    config: &Configuration,
+    rules: &[&Rule],
+) -> Result<Vec<&'static str>, SyntaxError> {
+    let mut changed = Vec::new();
+    for rule in rules {
         let options = config.options(rule);
-        let edits = with_file(path, &text, |file| {
+        let edits = with_file(path, text, |file| {
             let commands = Commands::new(file);
             let mut edits = run(rule, file, &options).edits;
             edits.retain(|edit| commands.is_enabled(&rule.identifiers(), edit.location));
             edits
         })?;
-        text = with_edits(&text, edits);
+        let fixed = with_edits(text, edits);
+        if fixed != *text && with_file(path, &fixed, |_| ()).is_ok() {
+            *text = fixed;
+            changed.push(rule.id);
+        }
     }
-    Ok(text)
+    Ok(changed)
+}
+
+fn can_be_reported(source: &str, violation: &Violation) -> bool {
+    let is_empty = source.is_empty() || source == "\n";
+    let is_shebang = violation.location.line == 1 && source.starts_with("#!");
+    !is_empty && !is_shebang
 }
 
 fn run<'r, 'a>(rule: &Rule, file: &'r File<'a>, options: &Options) -> Report<'r, 'a> {

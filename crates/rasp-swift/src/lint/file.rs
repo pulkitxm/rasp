@@ -125,6 +125,11 @@ impl<'a> File<'a> {
     }
 }
 
+pub fn end_of_blanks(source: &str, position: usize) -> usize {
+    let rest = source.get(position..).unwrap_or_default().bytes();
+    position + rest.take_while(|byte| matches!(byte, b' ' | b'\t')).count()
+}
+
 fn nodes_of<'a, T: SyntaxNodeOfKind<'a>>(
     nodes: &FxHashMap<SyntaxKind, Vec<Syntax<'a>>>,
 ) -> impl Iterator<Item = T> {
