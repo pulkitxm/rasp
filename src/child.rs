@@ -280,10 +280,18 @@ fn budget() -> Option<u64> {
             None => {
                 let mut system = sysinfo::System::new();
                 system.refresh_memory();
-                Some(system.total_memory().div_euclid(2)).filter(|half| *half > 0)
+                let machine = Some(system.total_memory()).filter(|total| *total > 0)?;
+                let container = system.cgroup_limits().map(|limits| limits.total_memory);
+                Some(half_available(machine, container))
             }
         },
     )
+}
+
+fn half_available(machine: u64, container: Option<u64>) -> u64 {
+    container
+        .map_or(machine, |limit| limit.min(machine))
+        .div_euclid(2)
 }
 
 fn admit(tool: &str) -> u64 {
@@ -417,7 +425,7 @@ fn watch_signals() {
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::{MIB, fits};
+    use super::{MIB, fits, half_available};
 
     #[test]
     fn a_child_starts_only_while_the_running_ones_and_it_fit_the_budget() {
@@ -466,5 +474,12 @@ mod tests {
             "clang-tidy",
             None
         ));
+    }
+
+    #[test]
+    fn a_container_limit_below_the_machine_sets_the_budget() {
+        assert_eq!(half_available(32768 * MIB, None), 16384 * MIB);
+        assert_eq!(half_available(32768 * MIB, Some(2048 * MIB)), 1024 * MIB);
+        assert_eq!(half_available(32768 * MIB, Some(u64::MAX)), 16384 * MIB);
     }
 }
