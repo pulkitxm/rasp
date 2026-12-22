@@ -686,6 +686,9 @@ impl KindSet {
 
 pub const COMMENTS: KindSet = KindSet::new(&[EOL_COMMENT, BLOCK_COMMENT, KDOC, SHEBANG_COMMENT]);
 
+pub const KDOC_PARTS: KindSet =
+    KindSet::new(&[KDOC, KDOC_SECTION, KDOC_TAG, KDOC_NAME, KDOC_MARKDOWN_LINK]);
+
 pub const KT_ANNOTATED: KindSet = KindSet::new(&[
     FILE,
     CLASS,

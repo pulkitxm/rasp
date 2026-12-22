@@ -1,7 +1,8 @@
 use std::borrow::Cow;
 use std::num::NonZeroU32;
 
-use crate::kind::{FILE, Kind};
+use crate::kind::{ANNOTATION_ENTRY, COMMENTS, FILE, Kind};
+use crate::offsets::Offsets;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
 pub struct Node(NonZeroU32);
@@ -32,8 +33,9 @@ pub struct Tree {
     nodes: Vec<Data>,
     root: Node,
     version: u64,
-    starts: Vec<u32>,
-    starts_version: Option<u64>,
+    offsets: Offsets,
+    watched: Option<Vec<String>>,
+    touched: Vec<Node>,
     errors: Vec<(Node, &'static str)>,
     crashed: bool,
 }
@@ -59,8 +61,9 @@ impl Tree {
             nodes: Vec::with_capacity(source.len().div_ceil(3)),
             root: Node(NonZeroU32::MIN),
             version: 0,
-            starts: Vec::new(),
-            starts_version: None,
+            offsets: Offsets::default(),
+            watched: None,
+            touched: Vec::new(),
             errors: Vec::new(),
             crashed: false,
         };
@@ -326,51 +329,95 @@ impl Tree {
         }
     }
 
-    fn compute_starts(&mut self) {
-        self.starts.clear();
-        self.starts.resize(self.nodes.len(), u32::MAX);
+    fn index_offsets(&mut self) {
+        let mut keys = vec![0; self.nodes.len()];
+        let mut starts = Vec::with_capacity(self.nodes.len());
         let mut offset = 0;
-        let mut stack = vec![self.root];
-        while let Some(node) = stack.pop() {
-            self.starts[node.index()] = offset;
-            let data = self.data(node);
+        let mut node = Some(self.root);
+        while let Some(current) = node {
+            starts.push(offset);
+            keys[current.index()] = to_u32(starts.len());
+            let data = self.data(current);
             if data.leaf {
                 offset += data.len16;
             }
-            let mut child = data.last;
-            while let Some(current) = child {
-                stack.push(current);
-                child = self.data(current).prev;
-            }
+            node = data.first.or_else(|| self.after_subtree(current));
         }
-        self.starts_version = Some(self.version);
+        self.offsets = Offsets::new(keys, starts);
     }
 
-    pub fn refresh_starts(&mut self) {
-        if self.starts_version != Some(self.version) {
-            self.compute_starts();
+    pub fn refresh_offsets(&mut self) {
+        if self.offsets.is_stale() {
+            self.index_offsets();
+        }
+    }
+
+    fn after_subtree(&self, node: Node) -> Option<Node> {
+        let mut current = node;
+        loop {
+            let data = self.data(current);
+            if data.next.is_some() {
+                return data.next;
+            }
+            current = data.parent?;
+        }
+    }
+
+    fn shift_after(&mut self, node: Node, added: u32, removed: u32) {
+        if self.offsets.is_empty() || added == removed {
+            return;
+        }
+        let mut current = node;
+        while let Some(next) = self.after_subtree(current) {
+            if let Some(key) = self.offsets.key(next.index()) {
+                self.offsets.shift(key, added.wrapping_sub(removed));
+                return;
+            }
+            current = next;
+        }
+    }
+
+    fn forget_offsets(&mut self, node: Node) {
+        if self.offsets.key(node.index()).is_none() {
+            return;
+        }
+        let mut current = node;
+        loop {
+            self.offsets.forget(current.index());
+            let mut next = self.data(current).first;
+            while next.is_none() && current != node {
+                let data = self.data(current);
+                next = data.next;
+                if next.is_none() {
+                    let Some(parent) = data.parent else {
+                        return;
+                    };
+                    current = parent;
+                }
+            }
+            let Some(next) = next else {
+                return;
+            };
+            current = next;
         }
     }
 
     #[must_use]
     pub fn start(&self, node: Node) -> usize {
-        if self.starts_version == Some(self.version)
-            && let Some(start) = self.starts.get(node.index())
-            && *start != u32::MAX
-        {
-            return *start as usize;
-        }
         let mut offset = 0;
         let mut current = node;
         loop {
-            let mut sibling = self.prev(current);
-            while let Some(previous) = sibling {
-                offset += self.len(previous);
-                sibling = self.prev(previous);
+            if let Some(start) = self.offsets.start(current.index()) {
+                return offset + start as usize;
             }
-            match self.parent(current) {
-                Some(parent) => current = parent,
-                None => return offset,
+            let data = self.data(current);
+            if let Some(prev) = data.prev {
+                offset += self.len(prev);
+                current = prev;
+            } else if let Some(parent) = data.parent {
+                current = parent;
+            } else {
+                return offset;
             }
         }
     }
@@ -380,6 +427,38 @@ impl Tree {
         self.start(node) + self.len(node)
     }
 
+    pub fn watch(&mut self, comment_tags: Vec<String>) {
+        self.watched = Some(comment_tags);
+        self.touch(self.root);
+    }
+
+    pub fn take_touched(&mut self) -> Vec<Node> {
+        std::mem::take(&mut self.touched)
+    }
+
+    fn touch(&mut self, node: Node) {
+        let Some(tags) = &self.watched else {
+            return;
+        };
+        let is_watched = |node: &Node| {
+            let kind = self.kind(*node);
+            kind == ANNOTATION_ENTRY
+                || (!tags.is_empty() && COMMENTS.contains(kind) && {
+                    let text = self.text(*node);
+                    tags.iter().any(|tag| text.contains(tag.as_str()))
+                })
+        };
+        let found: Vec<Node> = std::iter::once(node)
+            .chain(self.descendants(node))
+            .filter(is_watched)
+            .collect();
+        self.touched.extend(found);
+    }
+
+    pub(crate) fn is_attached(&self, node: Node) -> bool {
+        self.parents(node).last().unwrap_or(node) == self.root
+    }
+
     fn grow(&mut self, parent: Option<Node>, added: u32, removed: u32) {
         self.version += 1;
         let mut current = parent;
@@ -387,6 +466,9 @@ impl Tree {
             let data = self.data_mut(node);
             data.len16 = data.len16 + added - removed;
             current = data.parent;
+            if data.kind == ANNOTATION_ENTRY && self.watched.is_some() {
+                self.touched.push(node);
+            }
         }
     }
 
@@ -398,6 +480,8 @@ impl Tree {
             len16,
             ..
         } = *self.data(node);
+        self.shift_after(node, 0, len16);
+        self.forget_offsets(node);
         match prev {
             Some(prev) => self.data_mut(prev).next = next,
             None => {
@@ -418,6 +502,7 @@ impl Tree {
         data.parent = None;
         data.prev = None;
         data.next = None;
+        self.touch(node);
         self.grow(parent, 0, len16);
     }
 
@@ -451,6 +536,8 @@ impl Tree {
             Some(before) => self.data_mut(before).prev = Some(node),
             None => self.data_mut(parent).last = Some(node),
         }
+        self.shift_after(node, len16, 0);
+        self.touch(node);
         self.grow(Some(parent), len16, 0);
     }
 

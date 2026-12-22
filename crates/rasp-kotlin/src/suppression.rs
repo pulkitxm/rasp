@@ -1,9 +1,8 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::config::{Config, Defaults};
 use crate::kind::{
-    ANNOTATION_ENTRY, COMMENTS, CONSTRUCTOR_CALLEE, KT_ANNOTATED, RBRACE, TYPE_REFERENCE,
-    VALUE_ARGUMENT,
+    ANNOTATION_ENTRY, CONSTRUCTOR_CALLEE, KT_ANNOTATED, RBRACE, TYPE_REFERENCE, VALUE_ARGUMENT,
 };
 use crate::tree::{Node, Tree};
 
@@ -36,18 +35,29 @@ const MAPPED: &[(&str, &[&str])] = &[
     ("UnusedImport", &["standard:no-unused-imports"]),
 ];
 
-#[derive(Debug)]
-struct Hint {
-    first: usize,
-    last: Option<usize>,
-    rules: BTreeSet<String>,
+type Rules = BTreeSet<String>;
+
+fn applies(rules: &Rules, rule: &str) -> bool {
+    rules.is_empty() || rules.contains(rule)
+}
+
+#[derive(Debug, Clone)]
+struct Comment {
+    rules: Rules,
+    start: bool,
 }
 
 #[derive(Debug)]
-struct Comment {
-    node: Node,
-    rules: BTreeSet<String>,
-    start: bool,
+struct Range {
+    first: usize,
+    last: usize,
+    rules: Rules,
+}
+
+#[derive(Debug, Default)]
+struct Current {
+    node: Option<Node>,
+    rules: Vec<Rules>,
 }
 
 #[derive(Debug)]
@@ -56,7 +66,11 @@ pub struct Suppressions {
     version: Option<u64>,
     scanned: usize,
     relevant: bool,
-    hints: Vec<Hint>,
+    annotated: HashMap<Node, BTreeMap<Node, Rules>>,
+    owners: HashMap<Node, Node>,
+    comments: HashMap<Node, Comment>,
+    ranges: Vec<Range>,
+    current: Current,
 }
 
 impl Suppressions {
@@ -71,55 +85,113 @@ impl Suppressions {
                 )
             });
         Self {
-            relevant: tags.is_some(),
             tags,
             version: None,
             scanned: 0,
-            hints: Vec::new(),
+            relevant: false,
+            annotated: HashMap::new(),
+            owners: HashMap::new(),
+            comments: HashMap::new(),
+            ranges: Vec::new(),
+            current: Current::default(),
         }
     }
 
     #[inline]
-    pub fn any(&mut self, tree: &Tree) -> bool {
+    pub fn any(&mut self, tree: &mut Tree) -> bool {
         if self.version != Some(tree.version()) {
             self.refresh(tree);
         }
-        !self.hints.is_empty()
+        !self.annotated.is_empty() || !self.ranges.is_empty()
     }
 
-    fn refresh(&mut self, tree: &Tree) {
+    fn refresh(&mut self, tree: &mut Tree) {
         self.version = Some(tree.version());
+        self.current.node = None;
         if !self.relevant {
-            self.relevant = tree.buffer_contains("Suppress", self.scanned);
+            self.relevant = self.tags.is_some() || tree.buffer_contains("Suppress", self.scanned);
             self.scanned = tree.buffer_len();
+            if !self.relevant {
+                return;
+            }
+            let tags = self.tags.iter();
+            tree.watch(
+                tags.flat_map(|(off, on)| [off.clone(), on.clone()])
+                    .collect(),
+            );
         }
-        if self.relevant {
-            self.hints = self.find(tree);
+        for node in tree.take_touched() {
+            self.update(tree, node);
+        }
+        if !self.comments.is_empty() {
+            self.ranges = ranges(tree, &self.comments);
         }
     }
 
-    pub fn suppress(&self, tree: &Tree, node: Node, rule: &str) -> bool {
-        let offset = tree.start(node);
-        self.hints.iter().any(|hint| {
-            offset >= hint.first
-                && hint.last.is_some_and(|last| offset <= last)
-                && (hint.rules.is_empty() || hint.rules.contains(rule))
-        })
-    }
-
-    fn find(&self, tree: &Tree) -> Vec<Hint> {
-        let mut hints = Vec::new();
-        let mut comments = Vec::new();
-        for node in tree.descendants(tree.root()) {
-            let kind = tree.kind(node);
-            if COMMENTS.contains(kind) {
-                comments.extend(self.comment(tree, node));
-            } else if kind == ANNOTATION_ENTRY && is_suppress(tree, node) {
-                hints.extend(annotation(tree, node));
+    fn update(&mut self, tree: &Tree, node: Node) {
+        if let Some(owner) = self.owners.remove(&node)
+            && let Some(entries) = self.annotated.get_mut(&owner)
+        {
+            _ = entries.remove(&node);
+            if entries.is_empty() {
+                _ = self.annotated.remove(&owner);
             }
         }
-        hints.extend(pair(tree, comments));
-        hints
+        _ = self.comments.remove(&node);
+        if self.comments.is_empty() {
+            self.ranges.clear();
+        }
+        if !tree.is_attached(node) {
+            return;
+        }
+        if tree.kind(node) != ANNOTATION_ENTRY {
+            if let Some(comment) = self.comment(tree, node) {
+                _ = self.comments.insert(node, comment);
+            }
+        } else if is_suppress(tree, node)
+            && let Some((owner, rules)) = annotation(tree, node)
+        {
+            _ = self.owners.insert(node, owner);
+            _ = self.annotated.entry(owner).or_default().insert(node, rules);
+        }
+    }
+
+    pub fn suppress(&mut self, tree: &Tree, node: Node, rule: &str) -> bool {
+        if self.current.node != Some(node) {
+            self.current = Current {
+                node: Some(node),
+                rules: self.rules_at(tree, node),
+            };
+        }
+        self.current.rules.iter().any(|rules| applies(rules, rule))
+    }
+
+    fn rules_at(&self, tree: &Tree, node: Node) -> Vec<Rules> {
+        let mut found = Vec::new();
+        if !self.annotated.is_empty() {
+            let after = tree
+                .first_non_empty_leaf(node)
+                .or_else(|| tree.next_leaf(node));
+            let before = tree.prev_leaf(after.unwrap_or(node));
+            for leaf in [after, before].into_iter().flatten() {
+                for owner in std::iter::once(leaf).chain(tree.parents(leaf)) {
+                    if let Some(entries) = self.annotated.get(&owner) {
+                        found.extend(entries.values().cloned());
+                    }
+                }
+            }
+        }
+        if !self.ranges.is_empty() {
+            let offset = tree.start(node);
+            let covering = |range: &&Range| (range.first..=range.last).contains(&offset);
+            found.extend(
+                self.ranges
+                    .iter()
+                    .filter(covering)
+                    .map(|range| range.rules.clone()),
+            );
+        }
+        found
     }
 
     fn comment(&self, tree: &Tree, node: Node) -> Option<Comment> {
@@ -132,44 +204,51 @@ impl Suppressions {
         let first = parts.next()?;
         let start = first == off;
         (start || first == on).then(|| Comment {
-            node,
             rules: parts.map(str::to_owned).collect(),
             start,
         })
     }
 }
 
-fn pair(tree: &Tree, comments: Vec<Comment>) -> Vec<Hint> {
-    let mut hints = Vec::new();
-    let mut open: Vec<Comment> = Vec::new();
-    for comment in comments {
+fn ranges(tree: &Tree, comments: &HashMap<Node, Comment>) -> Vec<Range> {
+    let mut comments: Vec<(usize, Node, &Comment)> = comments
+        .iter()
+        .map(|(node, comment)| (tree.start(*node), *node, comment))
+        .collect();
+    comments.sort_by_key(|(start, ..)| *start);
+    let mut ranges = Vec::new();
+    let mut open: Vec<(usize, Node, &Comment)> = Vec::new();
+    for (offset, node, comment) in comments {
         if comment.start {
-            open.push(comment);
-        } else if let Some(at) = open.iter().rposition(|start| start.rules == comment.rules) {
-            let start = open.remove(at);
-            hints.push(Hint {
-                first: tree.start(start.node),
-                last: tree.start(comment.node).checked_sub(1),
-                rules: comment.rules,
-            });
+            open.push((offset, node, comment));
+        } else if let Some(at) = open
+            .iter()
+            .rposition(|(.., start)| start.rules == comment.rules)
+        {
+            let (first, ..) = open.remove(at);
+            ranges.extend(offset.checked_sub(1).map(|last| Range {
+                first,
+                last,
+                rules: comment.rules.clone(),
+            }));
         }
     }
-    for comment in open {
+    for (first, node, comment) in open {
         let brace = tree
-            .parent(comment.node)
+            .parent(node)
             .and_then(|parent| tree.last(parent))
             .filter(|last| tree.kind(*last) == RBRACE);
         let last = brace.map_or_else(
-            || Some(tree.end(tree.next(comment.node).unwrap_or(comment.node))),
+            || Some(tree.end(tree.next(node).unwrap_or(node))),
             |brace| tree.start(brace).checked_sub(1),
         );
-        hints.push(Hint {
-            first: tree.start(comment.node),
+        ranges.extend(last.map(|last| Range {
+            first,
             last,
-            rules: comment.rules,
-        });
+            rules: comment.rules.clone(),
+        }));
     }
-    hints
+    ranges
 }
 
 fn is_suppress(tree: &Tree, node: Node) -> bool {
@@ -183,7 +262,7 @@ fn is_suppress(tree: &Tree, node: Node) -> bool {
         })
 }
 
-fn annotation(tree: &Tree, node: Node) -> Option<Hint> {
+fn annotation(tree: &Tree, node: Node) -> Option<(Node, Rules)> {
     let mut all = false;
     let mut rules = BTreeSet::new();
     for argument in tree
@@ -209,9 +288,5 @@ fn annotation(tree: &Tree, node: Node) -> Option<Hint> {
     let annotated = tree
         .parents(node)
         .find(|parent| KT_ANNOTATED.contains(tree.kind(*parent)))?;
-    Some(Hint {
-        first: tree.start(annotated),
-        last: Some(tree.end(annotated)),
-        rules: if all { BTreeSet::new() } else { rules },
-    })
+    Some((annotated, if all { BTreeSet::new() } else { rules }))
 }

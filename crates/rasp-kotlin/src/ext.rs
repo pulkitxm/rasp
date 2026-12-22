@@ -2,7 +2,7 @@ use std::ops::ControlFlow;
 
 use crate::kind::{
     ANNOTATED_EXPRESSION, ANNOTATION_ENTRY, BLOCK, COMMENTS, EOL_COMMENT, FILE,
-    FILE_ANNOTATION_LIST, Kind, KindSet, MODIFIER_LIST, SCRIPT, SCRIPT_INITIALIZER,
+    FILE_ANNOTATION_LIST, KDOC_PARTS, Kind, KindSet, MODIFIER_LIST, SCRIPT, SCRIPT_INITIALIZER,
     STRING_TEMPLATE, VALUE_ARGUMENT, VALUE_ARGUMENT_LIST, WHITE_SPACE,
 };
 use crate::parser::parse;
@@ -82,6 +82,18 @@ impl Tree {
             leaf = self.prev_leaf_any(current);
         }
         leaf
+    }
+
+    #[must_use]
+    pub fn first_non_empty_leaf(&self, node: Node) -> Option<Node> {
+        if self.is_empty(node) {
+            return None;
+        }
+        let mut current = node;
+        while let Some(child) = self.children(current).find(|child| !self.is_empty(*child)) {
+            current = child;
+        }
+        Some(current)
     }
 
     pub fn next_leaf_where(
@@ -209,7 +221,11 @@ impl Tree {
 
     #[must_use]
     pub fn is_part_of_comment(&self, node: Node) -> bool {
-        self.is_part_of_any(node, &COMMENTS)
+        std::iter::once(node)
+            .chain(self.parents(node))
+            .enumerate()
+            .take_while(|(depth, part)| *depth < 2 || KDOC_PARTS.contains(self.kind(*part)))
+            .any(|(_, part)| COMMENTS.contains(self.kind(part)))
     }
 
     pub fn is_kind(&self, node: impl Into<Option<Node>>, kind: Kind) -> bool {

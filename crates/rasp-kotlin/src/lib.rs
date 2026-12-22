@@ -6,6 +6,7 @@ mod kdoc;
 pub mod kind;
 mod lexer;
 mod meaning;
+mod offsets;
 pub mod parser;
 mod rules;
 mod suppression;

@@ -231,6 +231,7 @@ impl Run<'_> {
     }
 
     fn visit(&mut self, node: Node) -> Result<bool, Broken> {
+        self.tree.refresh_offsets();
         let [before, after] = self.live.clone();
         if !self.visit_node(node, &before, Phase::Before)? {
             return Ok(false);
@@ -252,7 +253,7 @@ impl Run<'_> {
         for active in &mut self.rules {
             active.rule.before_first_node(config);
         }
-        self.tree.refresh_starts();
+        self.tree.refresh_offsets();
         let root = self.tree.root();
         if self.visit(root)? {
             for active in &mut self.rules {
@@ -338,7 +339,7 @@ impl<'a> Session<'a> {
         if tree.deeper_than(MAX_TREE_DEPTH) {
             return Err(broken("The code is nested too deeply to format"));
         }
-        tree.refresh_starts();
+        tree.refresh_offsets();
         let mut config = config.clone();
         config.file_path = path.to_owned();
         let selected: Vec<&'static Definition> = if config.rule_execution("ktlint") == Some(false) {
