@@ -1,6 +1,7 @@
 use super::scan::Shape;
 use super::tree::{Doc, Kind, Node, is_blank, is_space};
 use crate::lint::{File, Finding};
+use std::collections::HashSet;
 
 const RULE: &str = "SummaryJavadoc";
 
@@ -9,7 +10,7 @@ pub(super) fn check(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding>) {
         found.push(file.finding(RULE, at, message.to_owned()));
     };
     let start = doc.nodes.get(1).map_or(doc.start, |first| first.start);
-    if let Some(index) = leading_summary(doc) {
+    if let Some(index) = leading_summary(doc).or_else(|| nested_summary(doc)) {
         if !is_good_summary(doc, index) {
             let message = "Write a full sentence that ends with a period in `{@summary}`";
             report(doc.nodes[index].start, message);
@@ -56,6 +57,20 @@ fn leading_summary(doc: &Doc<'_>) -> Option<usize> {
             }
         } else if !is_layout(doc, node) {
             return None;
+        }
+    }
+    None
+}
+
+fn nested_summary(doc: &Doc<'_>) -> Option<usize> {
+    let mut filled = HashSet::new();
+    for (index, node) in doc.nodes.iter().enumerate().take(doc.description()) {
+        let is_nested = node.parent != 0 && !filled.contains(&node.parent);
+        if node.kind == Kind::Inline && is_nested && doc.tag(node) == "summary" {
+            return Some(index);
+        }
+        if !is_layout(doc, node) {
+            filled.insert(node.parent);
         }
     }
     None

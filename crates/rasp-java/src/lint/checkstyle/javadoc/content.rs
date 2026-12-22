@@ -1,6 +1,7 @@
 use super::scan::Shape;
 use super::tree::{Doc, Kind, Node, is_blank, is_space};
 use crate::lint::{File, Finding};
+use std::collections::HashSet;
 
 const BLOCK_ELEMENTS: [&str; 15] = [
     "address",
@@ -79,6 +80,17 @@ pub(super) fn paragraphs(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding
                 }
             }
             _ => {}
+        }
+        let is_word = match node.kind {
+            Kind::Text => !is_blank(doc.text(node)),
+            Kind::Inline => true,
+            _ => false,
+        };
+        if is_word
+            && parent == Kind::Element(Shape::Unclosed)
+            && newline.is_some_and(|newline| doc.nodes[newline].parent == node.parent)
+        {
+            newline = None;
         }
         started |= match node.kind {
             Kind::Text => !is_blank(doc.text(node)),
@@ -201,17 +213,41 @@ pub(super) fn is_empty(doc: &Doc<'_>, block: usize) -> bool {
     })
 }
 
+fn is_code_block(doc: &Doc<'_>, node: &Node) -> bool {
+    matches!(node.kind, Kind::Element(Shape::Closed | Shape::Unclosed))
+        && doc.element(node).eq_ignore_ascii_case("pre")
+}
+
+fn leads_to_code_block(doc: &Doc<'_>, first: usize, filled: bool) -> bool {
+    let is_block = |at: usize| doc.nodes.get(at).is_some_and(|node| is_code_block(doc, node));
+    let text = doc.nodes.get(first).filter(|node| node.kind == Kind::Text);
+    is_block(first)
+        || is_block(first + 1) && text.is_some_and(|text| filled || is_blank(doc.text(text)))
+}
+
 fn continuation(file: &File<'_>, doc: &Doc<'_>, block: usize, found: &mut Vec<Finding>) {
     let mut index = block + 1;
     let last = doc.nodes[block].last;
+    let mut filled = HashSet::new();
+    let mut referred = doc.tag(&doc.nodes[block]) != "see";
     while index < last {
         let node = &doc.nodes[index];
-        let skipped = match node.kind {
-            Kind::Inline | Kind::Element(Shape::Void) => true,
-            Kind::Element(_) => doc.element(node).eq_ignore_ascii_case("pre"),
+        let is_content = match node.kind {
+            Kind::Text => !is_blank(doc.text(node)),
+            Kind::Element(_) if referred => true,
+            Kind::Element(_) => {
+                referred = true;
+                false
+            }
+            Kind::Inline => true,
             _ => false,
         };
-        if skipped {
+        if is_content {
+            filled.insert(node.parent);
+        }
+        if matches!(node.kind, Kind::Inline | Kind::Element(Shape::Void))
+            || is_code_block(doc, node)
+        {
             index = node.last;
             continue;
         }
@@ -219,6 +255,7 @@ fn continuation(file: &File<'_>, doc: &Doc<'_>, block: usize, found: &mut Vec<Fi
         if node.kind == Kind::Newline
             && let Some(asterisk) = doc.nodes.get(index)
             && asterisk.is_asterisk()
+            && doc.nodes.get(index + 1).is_some_and(|next| next.kind == Kind::Text)
         {
             let end = file
                 .source
@@ -228,8 +265,8 @@ fn continuation(file: &File<'_>, doc: &Doc<'_>, block: usize, found: &mut Vec<Fi
             let indent = line.chars().take_while(|c| is_space(*c)).count();
             if indent < 5
                 && !is_blank(line)
-                && !line.trim_start().starts_with(['@'])
-                && !line.trim_start().starts_with("<pre")
+                && doc.nodes.get(index + 2).is_none_or(|next| next.kind != Kind::Block)
+                && !leads_to_code_block(doc, index + 1, filled.contains(&node.parent))
             {
                 let message = "Indent the continuation of a block tag by at least 4 spaces";
                 let rule = "JavadocTagContinuationIndentation";

@@ -193,7 +193,7 @@ impl<'s> Scanner<'s> {
         }
         let rest = self.rest();
         let indent = rest.len() - rest.trim_start_matches([' ', '\t', '\u{c}']).len();
-        if rest[indent..].starts_with('@') {
+        if rest[indent..].starts_with('@') && !rest[indent..].starts_with("@@") {
             if indent > 0 {
                 let start = self.at;
                 self.at += indent;
@@ -309,13 +309,14 @@ impl<'s> Scanner<'s> {
         self.push(Event::TagEnd, self.at);
         let shape = if VOID.contains(&name.as_str()) {
             Shape::Void
-        } else if empty {
-            Shape::Empty
         } else {
             if let Some(top) = self.containers.last_mut() {
                 top.open.entry(name).or_default().push(index);
             }
-            return Ok(());
+            if !empty {
+                return Ok(());
+            }
+            Shape::Empty
         };
         self.items[index].event = Event::Element(shape);
         Ok(())
@@ -398,9 +399,10 @@ impl<'s> Scanner<'s> {
             .last_mut()
             .and_then(|top| top.open.get_mut(&name))
             .and_then(Vec::pop);
-        let Some(index) = index else {
+        let index = index.ok_or(start)?;
+        if self.items[index].event == Event::Element(Shape::Empty) {
             return Err(start);
-        };
+        }
         self.items[index].event = Event::Element(Shape::Closed);
         self.push(Event::ClosingTag, start);
         while let Some(c) = self.peek() {
