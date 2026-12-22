@@ -338,7 +338,7 @@ fn a_config_that_rubocop_refuses_is_reported_once_with_exit_code_2() {
             assert_eq!(output.status.code(), Some(2), "{args:?} {text}");
             assert!(text.contains(reason), "{args:?} {text}");
             if args.contains(&"lint") {
-                assert_eq!(text.matches(".rubocop.yml").count(), 1, "{args:?} {text}");
+                assert_eq!(text.matches(reason).count(), 1, "{args:?} {text}");
             }
             assert_eq!(project.read("a.rb"), UGLY, "{args:?}");
         }
