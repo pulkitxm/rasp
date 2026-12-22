@@ -1,14 +1,21 @@
 mod beans;
+mod boxing;
 mod branches;
+mod casts;
 mod classes;
 mod comments;
+mod diamonds;
 mod fields;
 mod finals;
 mod imports;
+mod inferred;
 mod initializers;
 mod interfaces;
+mod linguistics;
 mod literals;
 mod methods;
+mod modifiers;
+mod moves;
 mod sizes;
 mod starts;
 
@@ -54,6 +61,7 @@ pub(super) const BUILDS: &[(&str, Build)] = &[
         "LambdaCanBeMethodReference",
         codestyle::reference_candidates,
     ),
+    ("LinguisticNaming", linguistics::names),
     ("LocalHomeNamingConvention", beans::local_home),
     ("LocalInterfaceSessionNamingConvention", beans::local),
     ("LocalVariableCouldBeFinal", finals::locals),
@@ -66,7 +74,9 @@ pub(super) const BUILDS: &[(&str, Build)] = &[
     ("MDBAndSessionBeanNamingConvention", beans::beans),
     ("MethodArgumentCouldBeFinal", finals::parameters),
     ("MethodNamingConventions", codestyle::method_names),
+    ("ModifierOrder", modifiers::order),
     ("OnlyOneReturn", methods::several_returns),
+    ("PrematureDeclaration", moves::premature),
     ("RemoteInterfaceNamingConvention", beans::remote),
     ("RemoteSessionInterfaceNamingConvention", beans::remote_home),
     ("ShortClassName", sizes::short_classes),
@@ -82,6 +92,8 @@ pub(super) const BUILDS: &[(&str, Build)] = &[
         codestyle::annotation_values,
     ),
     ("UnnecessaryBlock", branches::unnecessary_blocks),
+    ("UnnecessaryBoxing", boxing::conversions),
+    ("UnnecessaryCast", casts::unnecessary),
     (
         "UnnecessaryFullyQualifiedName",
         codestyle::unnecessary_qualifiers,
@@ -91,10 +103,13 @@ pub(super) const BUILDS: &[(&str, Build)] = &[
         "UnnecessaryLocalBeforeReturn",
         codestyle::returned_variables,
     ),
+    ("UseDiamondOperator", diamonds::missing),
+    ("UseExplicitTypes", inferred::hidden_types),
+    ("UselessParentheses", codestyle::useless_parentheses),
     ("UseShortArrayInitializer", initializers::long_arrays),
     ("UseUnderscoresInNumericLiterals", literals::underscores),
-    ("UselessParentheses", codestyle::useless_parentheses),
     ("VariableCanBeInlined", codestyle::inlined_variables),
+    ("VariableDeclarationUsageDistance", moves::distant),
 ];
 
 fn list(options: &mut Options<'_>, name: &'static str, default: &'static str) -> Vec<String> {

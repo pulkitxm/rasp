@@ -87,7 +87,7 @@ impl Context {
 
 #[derive(Debug, Clone)]
 pub struct Simulation {
-    pub lambda: Id,
+    pub node: Id,
     pub name: String,
     pub searched: Ty,
     pub left: Option<Ty>,

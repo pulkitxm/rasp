@@ -16,6 +16,7 @@ mod results;
 use super::{Rule, singletons};
 pub(super) use exceptions::generic_catches;
 pub(super) use operators::assignments_in_operands;
+pub(super) use results::PURE;
 
 pub(super) const RULES: &[Rule] = &[
     assignments::float_indices,

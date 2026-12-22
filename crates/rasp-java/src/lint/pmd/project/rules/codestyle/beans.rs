@@ -16,7 +16,7 @@ fn named(
             if let Data::Class(class) = &node.data
                 && super::classes::is_class_or_interface(class)
                 && is_wrong(class.name)
-                && types.iter().any(|ty| file.types().is_class_a(id, ty))
+                && types.iter().any(|ty| file.types().inherits(id, ty))
             {
                 report(file, found, (rule, 4), tree::name_span(file, id), message);
             }
@@ -29,7 +29,7 @@ pub fn local_home(_: &mut Options<'_>) -> Check {
         "LocalHomeNamingConvention",
         &["javax.ejb.EJBLocalHome"],
         |name| !name.ends_with("LocalHome"),
-        "The Local Home interface of a Session EJB should be suffixed by 'LocalHome'",
+        "The Local Home interface of a Session EJB should be suffixed by LocalHome",
     )
 }
 
@@ -38,7 +38,7 @@ pub fn local(_: &mut Options<'_>) -> Check {
         "LocalInterfaceSessionNamingConvention",
         &["javax.ejb.EJBLocalObject"],
         |name| !name.ends_with("Local"),
-        "The Local Interface of a Session EJB should be suffixed by 'Local'",
+        "The Local Interface of a Session EJB should be suffixed by Local",
     )
 }
 
@@ -70,6 +70,6 @@ pub fn remote_home(_: &mut Options<'_>) -> Check {
         "RemoteSessionInterfaceNamingConvention",
         &["javax.ejb.EJBHome"],
         |name| !name.ends_with("Home"),
-        "Remote Home interface of a Session EJB should be suffixed by 'Home'",
+        "Remote Home interface of a Session EJB should be suffixed by Home",
     )
 }

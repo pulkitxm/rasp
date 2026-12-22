@@ -45,6 +45,28 @@ impl Engine<'_, '_> {
         found
     }
 
+    pub fn accepts_diamond(&mut self, creation: Id) -> bool {
+        if matches!(self.context_of(creation, false, false), Context::Missing) {
+            return false;
+        }
+        let outer = match self.topmost_context(creation) {
+            Context::Argument { call, .. } => call,
+            _ => creation,
+        };
+        let (expected, target) = self.outer_target(outer);
+        let marks = self.marks();
+        self.inference.simulated = Some(Simulation {
+            node: creation,
+            name: String::new(),
+            searched: Ty::UNKNOWN,
+            left: None,
+        });
+        let found = self.succeeds_in_call(outer, creation, expected, target);
+        self.inference.simulated = None;
+        self.release(marks);
+        found
+    }
+
     fn simulation(&mut self, lambda: Id, call: Id) -> Option<Simulation> {
         let method = self.call_of(call).sig;
         let (Data::MethodInvocation { select, args, .. }, Data::Lambda { params, .. }) =
@@ -65,7 +87,7 @@ impl Engine<'_, '_> {
             },
         };
         Some(Simulation {
-            lambda,
+            node: lambda,
             name: (*name).to_owned(),
             searched,
             left: (has_receiver || is_type).then_some(searched),

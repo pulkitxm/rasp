@@ -34,7 +34,7 @@ const CHECKED_PACKAGES: &[&str] = &[
     "com.google.gson.stream",
 ];
 
-const PURE: &[&str] = &[
+pub const PURE: &[&str] = &[
     "_#toString()",
     "_#hashCode()",
     "_#equals(java.lang.Object)",
