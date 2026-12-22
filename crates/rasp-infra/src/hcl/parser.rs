@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 
 use super::ast::{
-    Attribute, Block, Body, Call, Expr, ExprKind, For, Item, Label, Name, Operator, Part, Step,
-    Template,
+    Access, Attribute, Binary, Block, Body, Call, Expr, ExprKind, For, Item, Label, Link, Name,
+    Operator, Part, Step, Template,
 };
 use super::lexer::{Kind, Token, escapes, first};
 use crate::Error;
@@ -10,7 +10,6 @@ use crate::limit;
 use crate::text::{Fault, Span};
 
 const MAX_DEPTH: usize = 128;
-const MAX_OPERATORS: usize = 1000;
 const OUT_OF_TIME: &str = "the time limit is over";
 
 struct Failed;
@@ -20,6 +19,38 @@ type Result<T> = std::result::Result<T, Failed>;
 struct Stop<'a> {
     word: Name<'a>,
     span: Span,
+}
+
+struct Side<'a> {
+    lowest: u8,
+    first: Expr<'a>,
+    rest: Vec<(Operator, Expr<'a>)>,
+}
+
+impl<'a> Side<'a> {
+    const fn new(lowest: u8, first: Expr<'a>) -> Self {
+        Self {
+            lowest,
+            first,
+            rest: Vec::new(),
+        }
+    }
+
+    fn with(mut self, operator: Operator, right: Self) -> Self {
+        self.rest.push((operator, right.end()));
+        self
+    }
+
+    fn end(self) -> Expr<'a> {
+        let Self { first, rest, .. } = self;
+        let Some((_, last)) = rest.last() else {
+            return first;
+        };
+        Expr {
+            span: first.span.to(last.span),
+            kind: ExprKind::Binary(Box::new(Binary { first, rest })),
+        }
+    }
 }
 
 struct Parser<'a, 't> {
@@ -495,7 +526,7 @@ impl<'a, 't> Parser<'a, 't> {
     }
 
     fn conditional(&mut self) -> Result<Expr<'a>> {
-        let condition = self.binary(1)?;
+        let condition = self.binary()?;
         if self.eat(Kind::Question).is_none() {
             return Ok(condition);
         }
@@ -512,28 +543,27 @@ impl<'a, 't> Parser<'a, 't> {
         })
     }
 
-    fn binary(&mut self, lowest: u8) -> Result<Expr<'a>> {
-        let mut left = self.checked(Self::unary)?;
-        if limit::step() {
-            return Err(self.fail(left.span, OUT_OF_TIME));
-        }
-        let mut operators = 0;
+    fn binary(&mut self) -> Result<Expr<'a>> {
+        let mut inner = Side::new(1, self.checked(Self::unary)?);
+        let mut outer: Vec<(Side<'a>, Operator)> = Vec::new();
         while let Some((precedence, operator)) = operator(self.peek().kind) {
-            if precedence < lowest {
-                break;
+            if limit::step() {
+                return Err(self.fail(inner.first.span, OUT_OF_TIME));
             }
-            operators += 1;
-            if operators > MAX_OPERATORS {
-                return Err(self.fail(left.span, "this expression has too many operators"));
+            while precedence < inner.lowest
+                && let Some((side, operator)) = outer.pop()
+            {
+                inner = side.with(operator, inner);
             }
             self.at += 1;
-            let right = self.binary(precedence + 1)?;
-            left = Expr {
-                span: left.span.to(right.span),
-                kind: ExprKind::Binary(operator, Box::new([left, right])),
-            };
+            let first = self.checked(Self::unary)?;
+            let side = std::mem::replace(&mut inner, Side::new(precedence + 1, first));
+            outer.push((side, operator));
         }
-        Ok(left)
+        while let Some((side, operator)) = outer.pop() {
+            inner = side.with(operator, inner);
+        }
+        Ok(inner.end())
     }
 
     fn unary(&mut self) -> Result<Expr<'a>> {
@@ -553,8 +583,8 @@ impl<'a, 't> Parser<'a, 't> {
     }
 
     fn postfix(&mut self) -> Result<Expr<'a>> {
-        let mut base = self.term()?;
-        let mut steps = 0;
+        let base = self.term()?;
+        let mut steps = Vec::new();
         let mut splat = None;
         loop {
             let (step, end) = match self.peek().kind {
@@ -569,22 +599,22 @@ impl<'a, 't> Parser<'a, 't> {
                     self.at += 1;
                     self.nested(true, Self::index_step)?
                 }
-                _ => return Ok(base),
+                _ => break,
             };
             if matches!(step, Step::AttributeSplat) {
                 splat = Some(end);
             } else if matches!(step, Step::Index(_) | Step::FullSplat) {
                 splat = None;
             }
-            steps += 1;
-            if steps > MAX_DEPTH {
-                return Err(self.fail(base.span, "the code is nested too deeply"));
-            }
-            base = Expr {
-                span: base.span.to(end),
-                kind: ExprKind::Access(Box::new(base), step),
-            };
+            steps.push(Link { step, end: end.end });
         }
+        let Some(last) = steps.last() else {
+            return Ok(base);
+        };
+        Ok(Expr {
+            span: Span::new(base.span.start, last.end),
+            kind: ExprKind::Access(Box::new(Access { base, steps })),
+        })
     }
 
     fn dot_step(&mut self, splat: Option<Span>) -> Result<Option<(Step<'a>, Span)>> {

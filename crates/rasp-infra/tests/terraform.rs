@@ -143,8 +143,4 @@ fn deep_nesting_is_an_error_and_not_a_crash() {
     }
     let blocks = format!("{}{}", "a {\n".repeat(50_000), "}\n".repeat(50_000));
     assert!(format(&blocks).is_err(), "blocks");
-    let sum = format!("a = 1{}\n", " + 1".repeat(200_000));
-    assert!(format(&sum).is_err(), "a long sum");
-    let access = format!("a = b{}\n", ".c".repeat(200_000));
-    assert!(format(&access).is_err(), "a long access");
 }

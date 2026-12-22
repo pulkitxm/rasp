@@ -90,8 +90,11 @@ fn same(left: &Expr<'_>, right: &Expr<'_>) -> bool {
         (ExprKind::Bool(left), ExprKind::Bool(right)) => left == right,
         (ExprKind::Null, ExprKind::Null) => true,
         (ExprKind::Template(left), ExprKind::Template(right)) => same_template(left, right),
-        (ExprKind::Access(left, left_step), ExprKind::Access(right, right_step)) => {
-            same_step(left_step, right_step) && same(left, right)
+        (ExprKind::Access(left), ExprKind::Access(right)) => {
+            same(&left.base, &right.base)
+                && all(&left.steps, &right.steps, |left, right| {
+                    same_step(&left.step, &right.step)
+                })
         }
         (ExprKind::Call(left), ExprKind::Call(right)) => {
             left.expanded == right.expanded
@@ -106,8 +109,11 @@ fn same(left: &Expr<'_>, right: &Expr<'_>) -> bool {
         (ExprKind::Conditional(left), ExprKind::Conditional(right)) => {
             all(left.as_slice(), right.as_slice(), same)
         }
-        (ExprKind::Binary(left_operator, left), ExprKind::Binary(right_operator, right)) => {
-            left_operator == right_operator && all(left.as_slice(), right.as_slice(), same)
+        (ExprKind::Binary(left), ExprKind::Binary(right)) => {
+            same(&left.first, &right.first)
+                && all(&left.rest, &right.rest, |left, right| {
+                    left.0 == right.0 && same(&left.1, &right.1)
+                })
         }
         (ExprKind::Unary(left_operator, left), ExprKind::Unary(right_operator, right)) => {
             left_operator == right_operator && same(left, right)

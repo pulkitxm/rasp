@@ -1,4 +1,11 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::rc::Rc;
+
+const MAX_DEPTH: usize = 100;
+const NODE: usize = 400;
+const KIND: usize = 40;
+pub(super) const MAX_WEIGHT: usize = 10_000 * NODE;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Value {
@@ -7,11 +14,74 @@ pub(super) enum Value {
     Bool(bool),
     Number(f64),
     Text(String),
-    List(Vec<Value>),
-    Object(BTreeMap<String, Value>),
+    List(Rc<Vec<Value>>),
+    Object(Rc<BTreeMap<String, Value>>),
+}
+
+fn spend(left: &mut usize, cost: usize) -> bool {
+    let fits = cost < *left;
+    *left = left.saturating_sub(cost);
+    fits
 }
 
 impl Value {
+    pub(super) fn list(items: Vec<Self>) -> Self {
+        Self::List(Rc::new(items))
+    }
+
+    pub(super) fn object(items: BTreeMap<String, Self>) -> Self {
+        Self::Object(Rc::new(items))
+    }
+
+    pub(super) fn weight(&self) -> Option<usize> {
+        let mut left = MAX_WEIGHT;
+        self.fits(&mut left, 0).then(|| MAX_WEIGHT - left)
+    }
+
+    fn fits(&self, left: &mut usize, depth: usize) -> bool {
+        if depth > MAX_DEPTH {
+            return false;
+        }
+        match self {
+            Self::Unknown(kind) => spend(left, NODE) && kind.fits(left, depth),
+            Self::Text(text) => spend(left, NODE + text.len()),
+            Self::List(items) => {
+                spend(left, NODE) && items.iter().all(|item| item.fits(left, depth + 1))
+            }
+            Self::Object(items) => {
+                spend(left, NODE)
+                    && items
+                        .iter()
+                        .all(|(name, item)| spend(left, name.len()) && item.fits(left, depth + 1))
+            }
+            _ => spend(left, NODE),
+        }
+    }
+
+    pub(super) fn mark(&self, state: &mut impl Hasher) {
+        std::mem::discriminant(self).hash(state);
+        match self {
+            Self::Unknown(kind) => kind.mark(state),
+            Self::Null => {}
+            Self::Bool(value) => value.hash(state),
+            Self::Number(value) => (value + 0.0).to_bits().hash(state),
+            Self::Text(text) => text.hash(state),
+            Self::List(items) => {
+                items.len().hash(state);
+                for item in &**items {
+                    item.mark(state);
+                }
+            }
+            Self::Object(items) => {
+                items.len().hash(state);
+                for (name, item) in &**items {
+                    name.hash(state);
+                    item.mark(state);
+                }
+            }
+        }
+    }
+
     pub(super) fn text(&self) -> Option<String> {
         match self {
             Self::Text(text) => Some(text.clone()),
@@ -89,6 +159,47 @@ pub(super) struct Field {
 }
 
 impl Type {
+    fn fits(&self, left: &mut usize, depth: usize) -> bool {
+        if depth > MAX_DEPTH || !spend(left, KIND) {
+            return false;
+        }
+        match self {
+            Self::Any | Self::Bool | Self::Number | Self::Text => true,
+            Self::List(inner) | Self::Set(inner) | Self::Map(inner) => inner.fits(left, depth + 1),
+            Self::Tuple(kinds) => kinds.iter().all(|kind| kind.fits(left, depth + 1)),
+            Self::Object(fields) => fields.iter().all(|(name, field)| {
+                let default = field.default.as_ref();
+                spend(left, name.len())
+                    && field.kind.fits(left, depth + 1)
+                    && default.is_none_or(|value| value.fits(left, depth + 1))
+            }),
+        }
+    }
+
+    fn mark(&self, state: &mut impl Hasher) {
+        std::mem::discriminant(self).hash(state);
+        match self {
+            Self::Any | Self::Bool | Self::Number | Self::Text => {}
+            Self::List(inner) | Self::Set(inner) | Self::Map(inner) => inner.mark(state),
+            Self::Tuple(kinds) => {
+                kinds.len().hash(state);
+                for kind in kinds {
+                    kind.mark(state);
+                }
+            }
+            Self::Object(fields) => {
+                fields.len().hash(state);
+                for (name, field) in fields {
+                    name.hash(state);
+                    field.kind.mark(state);
+                    if let Some(value) = &field.default {
+                        value.mark(state);
+                    }
+                }
+            }
+        }
+    }
+
     const fn is_primitive(&self) -> bool {
         matches!(self, Self::Bool | Self::Number | Self::Text)
     }
@@ -134,6 +245,50 @@ pub(super) fn type_of(value: &Value) -> Type {
                 .collect(),
         ),
     }
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Set {
+    places: HashMap<u64, Vec<usize>>,
+    items: Vec<Value>,
+}
+
+impl Set {
+    fn mark(item: &Value) -> u64 {
+        let mut state = DefaultHasher::new();
+        item.mark(&mut state);
+        state.finish()
+    }
+
+    pub(super) fn contains(&self, item: &Value) -> bool {
+        self.places
+            .get(&Self::mark(item))
+            .into_iter()
+            .flatten()
+            .any(|at| self.items.get(*at) == Some(item))
+    }
+
+    fn insert(&mut self, item: Value) {
+        if !self.contains(&item) {
+            let same = self.places.entry(Self::mark(&item)).or_default();
+            same.push(self.items.len());
+            self.items.push(item);
+        }
+    }
+}
+
+impl FromIterator<Value> for Set {
+    fn from_iter<I: IntoIterator<Item = Value>>(items: I) -> Self {
+        let mut set = Self::default();
+        for item in items {
+            set.insert(item);
+        }
+        set
+    }
+}
+
+pub(super) fn unique(items: impl IntoIterator<Item = Value>) -> Vec<Value> {
+    Set::from_iter(items).items
 }
 
 fn unify_all<'t>(kinds: impl Iterator<Item = &'t Type>) -> Option<Type> {
@@ -240,16 +395,8 @@ pub(super) fn convert(value: &Value, kind: &Type) -> Converted {
         Type::Bool => value.bool().map(Value::Bool).ok_or(Mismatch),
         Type::Number => value.number().map(Value::Number).ok_or(Mismatch),
         Type::Text => value.text().map(Value::Text).ok_or(Mismatch),
-        Type::List(inner) => convert_list(value, inner).map(Value::List),
-        Type::Set(inner) => convert_list(value, inner).map(|items| {
-            let mut unique: Vec<Value> = Vec::new();
-            for item in items {
-                if !unique.contains(&item) {
-                    unique.push(item);
-                }
-            }
-            Value::List(unique)
-        }),
+        Type::List(inner) => convert_list(value, inner).map(Value::list),
+        Type::Set(inner) => convert_list(value, inner).map(|items| Value::list(unique(items))),
         Type::Map(inner) => {
             let Value::Object(items) = value else {
                 return Err(Mismatch);
@@ -259,7 +406,7 @@ pub(super) fn convert(value: &Value, kind: &Type) -> Converted {
                 .map(|(key, item)| Ok((key.clone(), convert(item, inner)?)))
                 .collect::<Result<BTreeMap<_, _>, Mismatch>>()?;
             uniform(inner, items.values())?;
-            Ok(Value::Object(items))
+            Ok(Value::object(items))
         }
         Type::Object(fields) => {
             let Value::Object(items) = value else {
@@ -275,7 +422,7 @@ pub(super) fn convert(value: &Value, kind: &Type) -> Converted {
                     None => Err(Mismatch),
                 })
                 .collect::<Result<BTreeMap<_, _>, Mismatch>>()
-                .map(Value::Object)
+                .map(Value::object)
         }
         Type::Tuple(kinds) => {
             let Value::List(items) = value else {
@@ -289,7 +436,7 @@ pub(super) fn convert(value: &Value, kind: &Type) -> Converted {
                 .zip(kinds)
                 .map(|(item, kind)| convert(item, kind))
                 .collect::<Result<_, _>>()
-                .map(Value::List)
+                .map(Value::list)
         }
     }
 }

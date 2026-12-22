@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use super::Finding;
 use super::annotation::Annotations;
@@ -156,11 +157,7 @@ impl<'m, 'a> Module<'m, 'a> {
         base: PathBuf,
         path: String,
     ) -> Scope<'m, 'a> {
-        let mut scope = Scope {
-            base,
-            module: path,
-            ..Scope::default()
-        };
+        let mut scope = Scope::new(base, path);
         for unit in self.all("variable") {
             let name = unit.label(0);
             let given = given.get(name);
@@ -394,7 +391,7 @@ impl<'m, 'a> Module<'m, 'a> {
         let mut findings = Vec::new();
         for unit in self.all("terraform") {
             if let Some((file, attribute)) = unit.get("required_version") {
-                let value = constant(&attribute.value).unwrap_or(Value::List(Vec::new()));
+                let value = constant(&attribute.value).unwrap_or_else(|_| Value::list(Vec::new()));
                 self.check_version(file, attribute, &value, &mut findings);
             }
         }
@@ -877,12 +874,12 @@ pub(super) fn repeat<'a>(
             Vec::new()
         }
         Value::Object(_) | Value::List(_) if failed => Vec::new(),
-        Value::Object(items) => items
+        Value::Object(items) => Rc::unwrap_or_clone(items)
             .into_iter()
             .take(limit)
             .map(|(key, value)| (Some((Value::Text(key), value)), None))
             .collect(),
-        Value::List(items) => items
+        Value::List(items) => Rc::unwrap_or_clone(items)
             .into_iter()
             .take(limit)
             .map(|item| (Some((item.clone(), item)), None))
