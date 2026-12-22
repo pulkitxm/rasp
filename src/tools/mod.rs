@@ -537,7 +537,7 @@ fn run_linter(
         Linter::ClangTidy => {
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
         }
-        Linter::Java => java::lint(root, files, &config.lint.java),
+        Linter::Java => return java::lint(root, files, &config.lint.java),
         Linter::Tflint => terraform::lint(root, files, &config.lint.terraform),
         #[cfg(feature = "sql")]
         Linter::Sqruff => sql::lint(root, files),

@@ -5,10 +5,12 @@ use std::process::{Command, Output};
 use anyhow::{Context as _, Result, anyhow, bail};
 use serde::Deserialize;
 
+use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
 use super::mirror::Mirror;
 use super::tool_key::Key;
-use super::{Found, run_tool};
+use super::{FileFailure, Found, run_tool};
+
 #[derive(Debug, Clone, Copy, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Runtime {
@@ -540,10 +542,11 @@ pub(crate) fn settings(root: &Path, options: &JavaLint) -> Settings {
     Settings { engine, config }
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result<Vec<Found>> {
+pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result<Linted> {
     let settings = settings(root, options);
+    let mut linted = Linted::default();
     if super::kotlin::java().is_none() {
-        return Ok(Vec::new());
+        return Ok(linted);
     }
     let chunks: Vec<Vec<String>> = files
         .chunks(256)
@@ -557,16 +560,66 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let runs = super::run_bounded(chunks, cores, |sources| match settings.engine {
         Engine::Checkstyle => checkstyle(root, &sources, &settings.config),
-        Engine::Pmd => pmd(root, &sources, &settings.config),
+        Engine::Pmd => pmd(root, &sources, &settings.config).map(Linted::from),
     });
-    let mut found = Vec::new();
     for run in runs {
-        found.extend(run.map_err(|_| anyhow!("the Java linter panicked"))??);
+        let run = run.map_err(|_| anyhow!("the Java linter panicked"))??;
+        linted.found.extend(run.found);
+        linted.failed.extend(run.failed);
     }
-    Ok(found)
+    Ok(linted)
 }
 
-fn checkstyle(root: &Path, sources: &[String], config: &str) -> Result<Vec<Found>> {
+fn checkstyle(root: &Path, sources: &[String], config: &str) -> Result<Linted> {
+    let mut linted = Linted::default();
+    let mut rest = sources;
+    loop {
+        let (found, stopped) = checkstyle_until_stopped(root, rest, config)?;
+        linted.found.extend(found);
+        let Some(Unparsable { index, reason }) = stopped else {
+            return Ok(linted);
+        };
+        let (done, after) = rest.split_at_checked(index + 1).unwrap_or((rest, &[]));
+        linted.failed.extend(done.last().map(|path| FileFailure {
+            tool: "checkstyle",
+            path: path.clone(),
+            reason,
+        }));
+        if after.is_empty() {
+            return Ok(linted);
+        }
+        rest = after;
+    }
+}
+
+struct Unparsable {
+    index: usize,
+    reason: String,
+}
+
+fn stopped_on(stderr: &str, sources: &[String]) -> Option<Unparsable> {
+    let path = stderr
+        .lines()
+        .find_map(|line| line.split_once("Exception was thrown while processing "))
+        .map(|(_, path)| path.trim().replace('\\', "/"))?;
+    let index = sources.iter().position(|source| *source == path)?;
+    let reason = stderr
+        .lines()
+        .rev()
+        .filter(|line| line.starts_with("Caused by: "))
+        .find_map(|line| line.split_once("Exception: "))
+        .map_or("it could not be parsed", |(_, reason)| reason.trim());
+    Some(Unparsable {
+        index,
+        reason: reason.to_owned(),
+    })
+}
+
+fn checkstyle_until_stopped(
+    root: &Path,
+    sources: &[String],
+    config: &str,
+) -> Result<(Vec<Found>, Option<Unparsable>)> {
     let mut args = vec![
         "-jar".to_owned(),
         CHECKSTYLE.binary()?.to_string_lossy().into_owned(),
@@ -611,10 +664,13 @@ fn checkstyle(root: &Path, sources: &[String], config: &str) -> Result<Vec<Found
             fixes: Vec::new(),
         });
     }
-    if !matched && !stdout.contains("Audit done.") {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stopped = stopped_on(&stderr, sources);
+    let finished = matched || stdout.contains("Audit done.");
+    if stopped.is_none() && (!finished || stderr.contains("CheckstyleException")) {
         bail!("checkstyle failed: {}", super::reason(&output));
     }
-    Ok(found)
+    Ok((found, stopped))
 }
 
 fn pmd(root: &Path, sources: &[String], ruleset: &str) -> Result<Vec<Found>> {
