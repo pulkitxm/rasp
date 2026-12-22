@@ -46,6 +46,7 @@ pub struct MarkdownFormatContext<'a> {
     child_offset: Cell<usize>,
     outside_lines: &'a [(usize, usize)],
     behind_checkbox: Cell<bool>,
+    reference_escapes: Cell<bool>,
 }
 
 #[derive(Clone, Copy)]
@@ -100,6 +101,7 @@ impl<'a> MarkdownFormatContext<'a> {
             child_offset: Cell::new(0),
             outside_lines: &[],
             behind_checkbox: Cell::new(false),
+            reference_escapes: Cell::new(false),
         }
     }
 
@@ -220,6 +222,10 @@ impl<'a> MarkdownFormatContext<'a> {
 
     pub fn behind_checkbox(&self) -> &Cell<bool> {
         &self.behind_checkbox
+    }
+
+    pub fn reference_escapes(&self) -> &Cell<bool> {
+        &self.reference_escapes
     }
 }
 

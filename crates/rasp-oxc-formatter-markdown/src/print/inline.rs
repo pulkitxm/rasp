@@ -99,7 +99,12 @@ pub fn collect_phrasing<'a>(
         as_written || pairing::consistent(parts.flat(f.allocator()), &parts.marks)
     };
     let initial = if raw { Raw::Text } else { Raw::No };
+    f.context().reference_escapes().set(true);
     let mut parts = collect(initial, f);
+    f.context().reference_escapes().set(false);
+    if !consistent(&parts, f) {
+        parts = collect(initial, f);
+    }
     // Normalized markers must pair as the source's did; otherwise the markers are printed as written,
     // and if joined lines still pair differently, the text as written too
     if !consistent(&parts, f) {
@@ -665,6 +670,7 @@ fn next_word_of<'a>(
             word,
             Some(' '),
             edge_char(children, i + 1, delimiter, false, f),
+            f.context().reference_escapes().get(),
         );
     // A delimiter row makes a table only under a matching header: the line above, under `preserve`
     let header = if f.options().prose_wrap == ProseWrap::Preserve
@@ -695,10 +701,13 @@ fn edge_char<'a>(
     before: bool,
     f: &MarkdownFormatter<'_, 'a>,
 ) -> Option<char> {
+    let reference = f.context().reference_escapes().get();
     let neighbor =
         if before { i.checked_sub(1).map(|j| &children[j]) } else { children.get(i + 1) };
     match neighbor {
-        Some(Inline::SoftBreak(_) | Inline::HardBreak(_)) => Some(' '),
+        Some(Inline::SoftBreak(_)) => Some(' '),
+        _ if reference => None,
+        Some(Inline::HardBreak(_)) => Some(' '),
         // An autolink's extent depends on what follows it: escaping there changes the URL
         Some(Inline::Autolink(_) | Inline::AutolinkLiteral(_)) => None,
         Some(node) => {
