@@ -518,8 +518,14 @@ impl<'s> DocGen<'s> for Element<'s> {
             && !tag_name.eq_ignore_ascii_case("pre");
         let edges_sensitive = is_whitespace_sensitive && !svelte_edges;
 
-        let is_svelte_preformatted = ctx.language == Language::Svelte
-            && helpers::is_preformatted(tag_name, ctx.language)
+        let is_preformatted = helpers::is_preformatted(tag_name, ctx.language);
+        let is_empty_inline = self.children.is_empty()
+            && !self.attrs.is_empty()
+            && !self.void_element
+            && is_whitespace_sensitive
+            && !is_preformatted;
+        let has_svelte_bracket = ctx.language == Language::Svelte
+            && (is_preformatted || is_empty_inline)
             && !self_closing
             && !self.attrs.iter().any(is_line_comment);
 
@@ -529,7 +535,7 @@ impl<'s> DocGen<'s> for Element<'s> {
         docs.push(Doc::text(formatted_tag_name.clone()));
 
         match &*self.attrs {
-            attrs if is_svelte_preformatted => docs.push(
+            attrs if has_svelte_bracket => docs.push(
                 Doc::list(
                     attrs
                         .iter()
@@ -537,6 +543,13 @@ impl<'s> DocGen<'s> for Element<'s> {
                         .collect(),
                 )
                 .nest(ctx.indent_width)
+                .append(
+                    if is_empty_inline && !ctx.options.closing_bracket_same_line {
+                        Doc::line_or_nil()
+                    } else {
+                        Doc::nil()
+                    },
+                )
                 .group(),
             ),
             [] => {
@@ -992,7 +1005,7 @@ impl<'s> DocGen<'s> for Element<'s> {
             docs.push(trailing_ws);
         }
 
-        if is_svelte_preformatted {
+        if has_svelte_bracket {
             let body = docs.split_off(body_start);
             let text = match &*self.children {
                 [
@@ -1003,7 +1016,7 @@ impl<'s> DocGen<'s> for Element<'s> {
                 ] => text_node.raw,
                 _ => "",
             };
-            docs.extend(format_svelte_preformatted_body(
+            docs.extend(format_svelte_body(
                 text,
                 body,
                 &formatted_tag_name,
@@ -3310,7 +3323,7 @@ where
         ))
 }
 
-fn format_svelte_preformatted_body<'s>(
+fn format_svelte_body<'s>(
     text: &str,
     body: Vec<Doc<'s>>,
     tag_name: &str,

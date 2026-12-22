@@ -70,3 +70,20 @@ fn a_line_comment_in_a_pre_tag_keeps_its_own_line() {
         "<pre\n  class=\"a\" // why\n>x</pre>\n",
     );
 }
+
+#[test]
+fn an_empty_inline_tag_keeps_the_attributes_that_fit_on_one_line() {
+    for tag in ["iframe", "span", "Foo", "button"] {
+        let class = "c".repeat(68 - 2 * tag.len());
+        let expected = format!("<{tag} class=\"{class}\"\n></{tag}>\n");
+        check(&format!("<{tag} class=\"{class}\"></{tag}>\n"), &expected);
+    }
+}
+
+#[test]
+fn a_component_named_like_a_tag_breaks_as_a_component() {
+    check(
+        &format!("<Textarea {LONG}>x</Textarea>\n"),
+        "<Textarea\n  class=\"one two three four five six seven\"\n  id=\"eight nine ten eleven twelve\"\n>\n  x\n</Textarea>\n",
+    );
+}
