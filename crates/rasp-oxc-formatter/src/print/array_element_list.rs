@@ -47,9 +47,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for ArrayElementList<'a, '_> {
                     .with_trailing_separator(trailing_separator)
                     .with_group_id(self.group_id)
                 {
-                    let follows_empty_line = previous_end
-                        .replace(element.span().end)
-                        .is_some_and(|end| {
+                    let follows_empty_line =
+                        previous_end.replace(element.span().end).is_some_and(|end| {
                             source_text.is_next_line_empty(source_text.next_comma(end))
                         });
                     filler.entry(

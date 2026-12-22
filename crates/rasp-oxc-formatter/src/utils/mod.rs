@@ -16,8 +16,8 @@ pub mod typecast;
 pub mod typescript;
 
 use oxc_ast::ast::{
-    CallExpression, Declaration, Decorator, ExportDeclaration, ClassElement, ExportDefaultDeclaration,
-    ExportDefaultDeclarationKind, PropertyKey, Statement,
+    CallExpression, ClassElement, Declaration, Decorator, ExportDeclaration,
+    ExportDefaultDeclaration, ExportDefaultDeclarationKind, PropertyKey, Statement,
 };
 use oxc_span::{GetSpan, Span};
 
