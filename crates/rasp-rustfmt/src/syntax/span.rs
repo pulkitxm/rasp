@@ -1,7 +1,6 @@
 use std::fmt;
 use std::ops::{Add, Sub};
 
-pub(crate) use crate::syntax::session::Edition;
 pub(crate) use crate::syntax::symbol::{Ident, Symbol, kw, sym};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -73,20 +72,12 @@ impl Span {
         self == DUMMY_SP
     }
 
-    pub(crate) fn is_empty(self) -> bool {
-        self.lo == self.hi
-    }
-
     pub(crate) fn shrink_to_lo(self) -> Self {
         Self::new(self.lo, self.lo)
     }
 
     pub(crate) fn shrink_to_hi(self) -> Self {
         Self::new(self.hi, self.hi)
-    }
-
-    pub(crate) fn contains(self, other: Self) -> bool {
-        self.lo <= other.lo && other.hi <= self.hi
     }
 
     pub(crate) fn to(self, end: Self) -> Self {

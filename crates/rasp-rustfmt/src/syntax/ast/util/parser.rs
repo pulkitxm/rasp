@@ -1,7 +1,7 @@
 use crate::syntax::span::kw;
 
 use crate::syntax::ast::token::{self, Token};
-use crate::syntax::ast::{self, AssignOpKind, BinOpKind, RangeLimits};
+use crate::syntax::ast::{AssignOpKind, BinOpKind, RangeLimits};
 
 #[derive(Copy, Clone, PartialEq, Debug)]
 pub(crate) enum AssocOp {
@@ -99,7 +99,6 @@ impl AssocOp {
 
 #[derive(Clone, Copy, PartialEq, PartialOrd)]
 pub(crate) enum ExprPrecedence {
-    Jump,
     Assign,
     Range,
     LOr,
@@ -112,37 +111,8 @@ pub(crate) enum ExprPrecedence {
     Sum,
     Product,
     Cast,
-    Prefix,
-    Unambiguous,
 }
 
 pub(crate) fn prec_let_scrutinee_needs_par() -> ExprPrecedence {
     ExprPrecedence::LAnd
-}
-
-pub(crate) fn needs_par_as_let_scrutinee(order: ExprPrecedence) -> bool {
-    order <= prec_let_scrutinee_needs_par()
-}
-
-pub(crate) fn contains_exterior_struct_lit(value: &ast::Expr) -> bool {
-    match &value.kind {
-        ast::ExprKind::Struct(..) => true,
-
-        ast::ExprKind::Assign(lhs, rhs, _)
-        | ast::ExprKind::AssignOp(_, lhs, rhs)
-        | ast::ExprKind::Binary(_, lhs, rhs) => {
-            contains_exterior_struct_lit(lhs) || contains_exterior_struct_lit(rhs)
-        }
-        ast::ExprKind::Await(x, _)
-        | ast::ExprKind::Unary(_, x)
-        | ast::ExprKind::Cast(x, _)
-        | ast::ExprKind::Type(x, _)
-        | ast::ExprKind::Field(x, _)
-        | ast::ExprKind::Index(x, _, _)
-        | ast::ExprKind::Match(x, _, ast::MatchKind::Postfix) => contains_exterior_struct_lit(x),
-
-        ast::ExprKind::MethodCall(call) => contains_exterior_struct_lit(&call.receiver),
-
-        _ => false,
-    }
 }

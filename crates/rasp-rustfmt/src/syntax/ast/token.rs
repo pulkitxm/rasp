@@ -236,7 +236,6 @@ pub(crate) enum TokenKind {
     Pound,
     Dollar,
     Question,
-    SingleQuote,
     OpenParen,
     CloseParen,
     OpenBrace,
@@ -300,10 +299,6 @@ impl TokenKind {
         })
     }
 
-    pub(crate) fn should_end_const_arg(&self) -> bool {
-        matches!(self, Gt | Ge | Shr | ShrEq)
-    }
-
     pub(crate) fn is_delim(&self) -> bool {
         self.open_delim().is_some() || self.close_delim().is_some()
     }
@@ -329,10 +324,7 @@ impl TokenKind {
     }
 
     pub(crate) fn is_close_delim_or_eof(&self) -> bool {
-        match self {
-            CloseParen | CloseBrace | CloseBracket | Eof => true,
-            _ => false,
-        }
+        matches!(self, CloseParen | CloseBrace | CloseBracket | Eof)
     }
 }
 
@@ -345,15 +337,6 @@ impl Token {
         Token::new(TokenKind::Question, DUMMY_SP)
     }
 
-    pub(crate) fn from_ast_ident(ident: sp::Ident) -> Self {
-        let kind = if ident.is_raw_guess() {
-            IdentKind::Raw
-        } else {
-            IdentKind::Normal
-        };
-        Token::new(Ident(ident.name, kind), ident.span)
-    }
-
     pub(crate) fn is_range_separator(&self) -> bool {
         [DotDot, DotDotDot, DotDotEq].contains(&self.kind)
     }
@@ -364,7 +347,7 @@ impl Token {
             | Star | Slash | Percent | Caret | And | Or | Shl | Shr | PlusEq | MinusEq | StarEq
             | SlashEq | PercentEq | CaretEq | AndEq | OrEq | ShlEq | ShrEq | At | Dot | DotDot
             | DotDotDot | DotDotEq | Comma | Semi | Colon | PathSep | RArrow | LArrow
-            | FatArrow | Pound | Dollar | Question | SingleQuote => true,
+            | FatArrow | Pound | Dollar | Question => true,
 
             OpenParen | CloseParen | OpenBrace | CloseBrace | OpenBracket | CloseBracket
             | Literal(..) | DocComment(..) | Ident(..) | Lifetime(..) | Eof => false,
@@ -414,50 +397,12 @@ impl Token {
         }
     }
 
-    pub(crate) fn can_begin_item(&self) -> bool {
-        match self.kind {
-            Ident(name, _) => [
-                kw::Fn,
-                kw::Use,
-                kw::Struct,
-                kw::Enum,
-                kw::Pub,
-                kw::Trait,
-                kw::Extern,
-                kw::Impl,
-                kw::Unsafe,
-                kw::Const,
-                kw::Safe,
-                kw::Static,
-                kw::Union,
-                kw::Macro,
-                kw::Mod,
-                kw::Type,
-            ]
-            .contains(&name),
-            _ => false,
-        }
-    }
-
     pub(crate) fn is_lit(&self) -> bool {
         matches!(self.kind, Literal(..))
     }
 
-    pub(crate) fn can_begin_literal_maybe_minus(&self) -> bool {
-        match self.kind {
-            Literal(..) | Minus => true,
-            Ident(name, IdentKind::Normal) if name.is_bool_lit() => true,
-
-            _ => false,
-        }
-    }
-
     pub(crate) fn can_begin_string_literal(&self) -> bool {
-        match self.kind {
-            Literal(..) => true,
-
-            _ => false,
-        }
+        matches!(self.kind, Literal(..))
     }
 
     #[inline]
@@ -484,10 +429,6 @@ impl Token {
 
     pub(crate) fn is_lifetime(&self) -> bool {
         self.lifetime().is_some()
-    }
-
-    pub(crate) fn is_ident_named(&self, name: Symbol) -> bool {
-        self.ident().is_some_and(|(ident, _)| ident.name == name)
     }
 
     pub(crate) fn is_mutability(&self) -> bool {
@@ -537,29 +478,6 @@ impl Token {
 
     pub(crate) fn is_bool_lit(&self) -> bool {
         self.non_raw_ident().is_some_and(|id| id.name.is_bool_lit())
-    }
-
-    pub(crate) fn is_numeric_lit(&self) -> bool {
-        matches!(
-            self.kind,
-            Literal(Lit {
-                kind: LitKind::Integer,
-                ..
-            }) | Literal(Lit {
-                kind: LitKind::Float,
-                ..
-            })
-        )
-    }
-
-    pub(crate) fn is_integer_lit(&self) -> bool {
-        matches!(
-            self.kind,
-            Literal(Lit {
-                kind: LitKind::Integer,
-                ..
-            })
-        )
     }
 
     pub(crate) fn glue(&self, joint: &Token) -> Option<Token> {
@@ -625,11 +543,6 @@ impl Token {
 
             (Colon, Colon) => PathSep,
             (Colon, _) => return None,
-
-            (SingleQuote, Ident(name, kind)) => {
-                Lifetime(Symbol::intern(&format!("'{name}")), *kind)
-            }
-            (SingleQuote, _) => return None,
 
             (
                 Le | EqEq | Ne | Ge | AndAnd | OrOr | Tilde | PlusEq | MinusEq | StarEq | SlashEq

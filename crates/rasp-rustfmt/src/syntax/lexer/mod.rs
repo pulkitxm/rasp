@@ -111,13 +111,6 @@ pub(crate) enum LiteralKind {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct GuardedStr {
-    pub(crate) n_hashes: u32,
-    pub(crate) terminated: bool,
-    pub(crate) token_len: u32,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum RawStrError {
     InvalidStarter {
         bad_char: char,
@@ -162,16 +155,6 @@ pub(crate) fn strip_shebang(input: &str) -> Option<usize> {
     None
 }
 
-#[inline]
-pub(crate) fn validate_raw_str(input: &str, prefix_len: u32) -> Result<(), RawStrError> {
-    debug_assert!(!input.is_empty());
-    let mut cursor = Cursor::new(input, FrontmatterAllowed::No);
-    for _ in 0..prefix_len {
-        cursor.bump().unwrap();
-    }
-    cursor.raw_double_quoted_string(prefix_len).map(|_| ())
-}
-
 pub(crate) fn tokenize(
     input: &str,
     frontmatter_allowed: FrontmatterAllowed,
@@ -210,15 +193,6 @@ pub(crate) fn is_id_start(c: char) -> bool {
 
 pub(crate) fn is_id_continue(c: char) -> bool {
     unicode_ident::is_xid_continue(c)
-}
-
-pub(crate) fn is_ident(string: &str) -> bool {
-    let mut chars = string.chars();
-    if let Some(start) = chars.next() {
-        is_id_start(start) && chars.all(is_id_continue)
-    } else {
-        false
-    }
 }
 
 pub(crate) enum FrontmatterAllowed {
@@ -813,51 +787,6 @@ impl<'a> Cursor<'a> {
             }
         }
         false
-    }
-
-    pub(crate) fn guarded_double_quoted_string(&mut self) -> Option<GuardedStr> {
-        debug_assert!(self.prev() != '#');
-
-        let mut n_start_hashes: u32 = 0;
-        while self.first() == '#' {
-            n_start_hashes += 1;
-            self.bump();
-        }
-
-        if self.first() != '"' {
-            return None;
-        }
-        self.bump();
-        debug_assert!(self.prev() == '"');
-
-        let terminated = self.double_quoted_string();
-        if !terminated {
-            let token_len = self.pos_within_token();
-            self.reset_pos_within_token();
-
-            return Some(GuardedStr {
-                n_hashes: n_start_hashes,
-                terminated: false,
-                token_len,
-            });
-        }
-
-        let mut n_end_hashes = 0;
-        while self.first() == '#' && n_end_hashes < n_start_hashes {
-            n_end_hashes += 1;
-            self.bump();
-        }
-
-        self.eat_literal_suffix();
-
-        let token_len = self.pos_within_token();
-        self.reset_pos_within_token();
-
-        Some(GuardedStr {
-            n_hashes: n_start_hashes,
-            terminated: true,
-            token_len,
-        })
     }
 
     fn raw_double_quoted_string(&mut self, prefix_len: u32) -> Result<u8, RawStrError> {

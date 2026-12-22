@@ -159,11 +159,6 @@ impl TokenCursor {
     }
 
     #[inline]
-    pub(crate) fn depth(&self) -> usize {
-        self.stack.len()
-    }
-
-    #[inline]
     pub(crate) fn parent_delim_and_span(&self) -> Option<(Delimiter, DelimSpan)> {
         if let Some(last) = self.stack.last()
             && let Some(TokenTree::Delimited(span, _, delim, _)) = last.curr()
@@ -176,23 +171,23 @@ impl TokenCursor {
 
     pub(crate) fn next_and_bump(&mut self) -> (Token, Spacing) {
         if let Some(tree) = self.curr.next() {
-            match tree {
-                &TokenTree::Token(token, spacing) => {
+            match *tree {
+                TokenTree::Token(token, spacing) => {
                     debug_assert!(!token.kind.is_delim());
                     let res = (token, spacing);
                     self.curr.bump();
-                    return res;
+                    res
                 }
-                &TokenTree::Delimited(sp, spacing, delim, ref tts) => {
+                TokenTree::Delimited(sp, spacing, delim, ref tts) => {
                     let trees = TokenTreeCursor::new(tts.clone());
                     self.curr.bump();
                     self.stack.push(mem::replace(&mut self.curr, trees));
-                    return (
+                    (
                         Token::new(delim.as_open_token_kind(), sp.open),
                         spacing.open,
-                    );
+                    )
                 }
-            };
+            }
         } else if let Some(parent) = self.stack.pop() {
             let close = match parent.curr() {
                 Some(&TokenTree::Delimited(span, spacing, delim, _)) => (
@@ -202,9 +197,9 @@ impl TokenCursor {
                 _ => (Token::new(token::Eof, DUMMY_SP), Spacing::Alone),
             };
             self.curr = parent;
-            return close;
+            close
         } else {
-            return (Token::new(token::Eof, DUMMY_SP), Spacing::Alone);
+            (Token::new(token::Eof, DUMMY_SP), Spacing::Alone)
         }
     }
 }
@@ -216,19 +211,8 @@ pub(crate) struct DelimSpan {
 }
 
 impl DelimSpan {
-    pub(crate) fn from_single(sp: Span) -> Self {
-        DelimSpan {
-            open: sp,
-            close: sp,
-        }
-    }
-
     pub(crate) fn from_pair(open: Span, close: Span) -> Self {
         DelimSpan { open, close }
-    }
-
-    pub(crate) fn dummy() -> Self {
-        Self::from_single(DUMMY_SP)
     }
 
     pub(crate) fn entire(self) -> Span {

@@ -1,6 +1,6 @@
+use crate::syntax::ast;
 use crate::syntax::ast::ExprKind::*;
 use crate::syntax::ast::token::Delimiter;
-use crate::syntax::ast::{self, MatchKind};
 
 pub(crate) fn expr_is_complete(e: &ast::Expr) -> bool {
     matches!(
@@ -23,71 +23,7 @@ pub(crate) fn expr_requires_semi_to_be_stmt(e: &ast::Expr) -> bool {
     }
 }
 
-pub(crate) fn leading_labeled_expr(mut expr: &ast::Expr) -> bool {
-    loop {
-        match &expr.kind {
-            ForLoop(for_loop) => return for_loop.label.is_some(),
-            Block(_, label) | Loop(_, label, _) | While(_, _, label) => {
-                return label.is_some();
-            }
-
-            Assign(e, _, _)
-            | AssignOp(_, e, _)
-            | Await(e, _)
-            | Move(e, _)
-            | Use(e, _)
-            | Binary(_, e, _)
-            | Call(e, _)
-            | Cast(e, _)
-            | Field(e, _)
-            | Index(e, _, _)
-            | Match(e, _, MatchKind::Postfix)
-            | Range(Some(e), _, _)
-            | Try(e) => {
-                expr = e;
-            }
-            MethodCall(method_call) => {
-                expr = &method_call.receiver;
-            }
-
-            AddrOf(..)
-            | Array(..)
-            | Become(..)
-            | Break(..)
-            | Closure(..)
-            | ConstBlock(..)
-            | Continue(..)
-            | Gen(..)
-            | If(..)
-            | Let(..)
-            | Lit(..)
-            | MacCall(..)
-            | Match(_, _, MatchKind::Prefix)
-            | OffsetOf(..)
-            | Paren(..)
-            | Path(..)
-            | Range(None, _, _)
-            | Repeat(..)
-            | Ret(..)
-            | Struct(..)
-            | TryBlock(..)
-            | Tup(..)
-            | Type(..)
-            | Unary(..)
-            | Underscore
-            | Yeet(..)
-            | Yield(..)
-            | UnsafeBinderCast(..) => return false,
-        }
-    }
-}
-
-pub(crate) enum TrailingBrace<'a> {
-    MacCall(&'a ast::MacCall),
-    Expr(&'a ast::Expr),
-}
-
-pub(crate) fn expr_trailing_brace(mut expr: &ast::Expr) -> Option<TrailingBrace<'_>> {
+pub(crate) fn ends_with_brace(mut expr: &ast::Expr) -> bool {
     loop {
         match &expr.kind {
             AddrOf(_, _, e)
@@ -104,7 +40,7 @@ pub(crate) fn expr_trailing_brace(mut expr: &ast::Expr) -> Option<TrailingBrace<
             | Become(e) => {
                 expr = e;
             }
-            Yield(ast::YieldKind::Prefix(None)) => break None,
+            Yield(ast::YieldKind::Prefix(None)) => break false,
             Yield(ast::YieldKind::Prefix(Some(e)) | ast::YieldKind::Postfix(e)) => expr = e,
             Closure(closure) => {
                 expr = &closure.body;
@@ -118,18 +54,18 @@ pub(crate) fn expr_trailing_brace(mut expr: &ast::Expr) -> Option<TrailingBrace<
             | Struct(..)
             | TryBlock(..)
             | While(..)
-            | ConstBlock(_) => break Some(TrailingBrace::Expr(expr)),
+            | ConstBlock(_) => break true,
 
             Cast(_, ty) => {
-                break type_trailing_braced_mac_call(ty).map(TrailingBrace::MacCall);
+                break type_trailing_braced_mac_call(ty).is_some();
             }
 
             MacCall(mac) => {
-                break (mac.args.delim == Delimiter::Brace).then_some(TrailingBrace::MacCall(mac));
+                break mac.args.delim == Delimiter::Brace;
             }
 
             OffsetOf(_, _) => {
-                break None;
+                break false;
             }
 
             Break(_, None)
@@ -153,7 +89,7 @@ pub(crate) fn expr_trailing_brace(mut expr: &ast::Expr) -> Option<TrailingBrace<
             | Try(_)
             | Yeet(None)
             | UnsafeBinderCast(..) => {
-                break None;
+                break false;
             }
         }
     }
@@ -208,9 +144,8 @@ fn type_trailing_braced_mac_call(mut ty: &ast::Ty) -> Option<&ast::MacCall> {
             | ast::TyKind::Infer
             | ast::TyKind::ImplicitSelf
             | ast::TyKind::CVarArgs
-            | ast::TyKind::Pat(..)
             | ast::TyKind::FieldOf(..)
-            | ast::TyKind::View(..) => break None,
+            | ast::TyKind::Dummy => break None,
         }
     }
 }

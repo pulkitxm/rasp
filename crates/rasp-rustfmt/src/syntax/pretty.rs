@@ -71,7 +71,6 @@ pub(crate) fn token_kind_to_string(token: &TokenKind) -> Cow<'static, str> {
         tk::Pound => "#".into(),
         tk::Dollar => "$".into(),
         tk::Question => "?".into(),
-        tk::SingleQuote => "'".into(),
         tk::Literal(lit) => lit.to_string().into(),
         tk::Ident(name, IdentKind::Normal) | tk::Lifetime(name, IdentKind::Normal) => {
             name.to_string().into()
