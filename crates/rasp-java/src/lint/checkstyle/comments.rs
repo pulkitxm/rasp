@@ -1,10 +1,13 @@
-use super::expressions::mark;
+use super::Rule;
+use super::indentation::mark;
 use crate::ast::{ClassKind, Data, Id};
 use crate::lint::{File, Finding};
 use crate::token::{Keyword, Token, TokenKind};
 use std::collections::{HashMap, HashSet};
 
-pub(super) fn comments(file: &File<'_>, found: &mut Vec<Finding>) {
+pub(super) const RULES: &[Rule] = &[comments];
+
+fn comments(file: &File<'_>, found: &mut Vec<Finding>) {
     let comments = &file.lexed.comments;
     if comments.is_empty() {
         return;

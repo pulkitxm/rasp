@@ -101,7 +101,7 @@ fn is_direct(file: &File<'_>, expr: Id) -> bool {
                     return false;
                 }
             }
-            Data::MemberSelect { name, .. } if matches!(*name, "this" | "class") => {}
+            Data::MemberSelect { name, .. } if *name == "this" => {}
             Data::MemberSelect { expr: owner, .. } => {
                 if tree::is_super(file, expr) {
                     return false;

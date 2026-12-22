@@ -75,7 +75,7 @@ impl Checker<'_, '_> {
                     Levels::one(self.column(open) + STEP).with(levels.min() + WRAP)
                 }
                 Some(_) => levels.plus(STEP).union(&levels.plus(WRAP)),
-                None => levels.plus(STEP),
+                None => levels.body(),
             };
             self.members(&class.members, &inner);
         }
@@ -428,7 +428,7 @@ impl Checker<'_, '_> {
             let is_block = self.is_first(open)
                 && self.is_first(close)
                 && column == self.column(close)
-                && column >= levels.min() + WRAP;
+                && (!method.constructor || column >= levels.min() + WRAP);
             if !is_block {
                 self.exact_first(open, levels);
             }

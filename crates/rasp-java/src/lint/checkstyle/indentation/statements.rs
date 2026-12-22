@@ -352,14 +352,14 @@ impl Checker<'_, '_> {
             Data::Labeled { body, .. } => {
                 let inner = levels.clone().union(&levels.plus(STEP));
                 let at = self.start(*body);
-                if !self.is_first(at) {
-                    self.exact(at, &inner);
-                }
                 if let Data::Block { .. } = self.file.data(*body) {
-                    self.block(*body, &inner);
+                    self.exact(at, &inner);
+                    self.braced_block(*body, &inner);
                 } else {
                     if self.is_first(at) {
                         self.statement_start(*body, &inner);
+                    } else {
+                        self.exact(at, &inner);
                     }
                     self.tasks.push(Task::Statement(*body, inner));
                 }

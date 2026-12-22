@@ -6934,3 +6934,791 @@ class T {
 @@+ c);
   }
 }
+# none
+class T {
+  @A(
+@@{
+      1
+  })
+  int a;
+}
+# none
+class T {
+  @A(
+  {
+@@1
+  })
+  int a;
+}
+# none
+class T {
+  @A(b =
+@@{
+      1
+  })
+  int a;
+}
+# none
+class T {
+  @A(b =
+  {
+      1
+@@})
+  int a;
+}
+# 2
+class T {
+  void f
+@@(int a) { }
+}
+# none
+class T {
+  void f
+    (int a,
+@@int b) { }
+}
+# 4
+class T {
+  void f
+    (int a
+@@) { }
+}
+# none
+class T {
+  void f
+    (int a) {
+@@b();
+  }
+}
+# none
+class T {
+  void f
+    (int a) {
+    b();
+@@}
+}
+# 6 7 8 9
+class T {
+  int f()
+@@[] { }
+}
+# none
+class T {
+  int f()
+    []
+@@{ }
+}
+# 6 7 8 9
+class T {
+  int f() [
+@@] { }
+}
+# 4 5 6 7 8 9
+class T {
+  void m() {
+    try (A a = b
+@@) {
+    }
+  }
+}
+# 4 5 6 7 8 9
+class T {
+  void m() {
+    try (
+        A a = b
+@@) {
+    }
+  }
+}
+# 8 9
+class T {
+  void m() {
+    try (
+@@A a = b) {
+    }
+  }
+}
+# 8 9
+class T {
+  void m() {
+    try (A a = b;
+@@A c = d) {
+    }
+  }
+}
+# 4 5 6 7 8 9
+class T {
+  void m() {
+    try (A a = b;
+        A c = d
+@@) {
+    }
+  }
+}
+# 4 5 6 7 8 9
+class T {
+  void m() {
+    try
+@@(A a = b) {
+    }
+  }
+}
+# none
+class T {
+  void m() {
+    a = new int[switch (b) {
+@@case 1 -> 2;
+      default -> 3;
+    }];
+  }
+}
+# none
+class T {
+  void m() {
+    a = new int[switch (b) {
+      case 1 -> 2;
+      default -> 3;
+@@}];
+  }
+}
+# 4 5 6 7 8 9
+class T {
+  void m() {
+    a.b
+@@.c();
+  }
+}
+# 8 9
+class T {
+  void m() {
+    a.b
+        .c()
+@@.d();
+  }
+}
+# 4 5 6 7 8 9
+class T {
+  void m() {
+    a.b
+        .e
+@@.d();
+  }
+}
+# 8 9
+class T {
+  void m() {
+    a.b.d()
+@@.c();
+  }
+}
+# 0 1 2 3 4 5 6 7 8 9
+class T {
+  void m() {
+    x = a.b
+@@.c();
+  }
+}
+# 0 1 2 3 4 5 6 7 8 9
+class T {
+  void m() {
+    return a.b
+@@.c()
+        .d();
+  }
+}
+# 8 9
+class T {
+  void m() {
+    a.b
+        .c(
+@@d);
+  }
+}
+# none
+class T {
+  void m() {
+    a.b
+        .c(d -> {
+@@e();
+        });
+  }
+}
+# 8
+class T {
+  void m() {
+    a.b
+        .c(d -> {
+          e();
+@@});
+  }
+}
+# 4 5 6 7 8 9
+class T {
+  void m() {
+    a
+@@.c();
+  }
+}
+# 8 9
+class T {
+  void m() {
+    a
+        .c()
+@@.d();
+  }
+}
+# 4 5 6 7 8 9
+class T {
+  void m() {
+    a
+        .e
+@@.d();
+  }
+}
+# 8 9
+class T {
+  void m() {
+    a.d()
+@@.c();
+  }
+}
+# 0 1 2 3 4 5 6 7 8 9
+class T {
+  void m() {
+    x = a
+@@.c();
+  }
+}
+# 0 1 2 3 4 5 6 7 8 9
+class T {
+  void m() {
+    return a
+@@.c()
+        .d();
+  }
+}
+# 8 9
+class T {
+  void m() {
+    a
+        .c(
+@@d);
+  }
+}
+# none
+class T {
+  void m() {
+    a
+        .c(d -> {
+@@e();
+        });
+  }
+}
+# 8
+class T {
+  void m() {
+    a
+        .c(d -> {
+          e();
+@@});
+  }
+}
+# 4 5 6 7 8 9
+class T {
+  void m() {
+    this.a
+@@.c();
+  }
+}
+# 8 9
+class T {
+  void m() {
+    this.a
+        .c()
+@@.d();
+  }
+}
+# 4 5 6 7 8 9
+class T {
+  void m() {
+    this.a
+        .e
+@@.d();
+  }
+}
+# 8 9
+class T {
+  void m() {
+    this.a.d()
+@@.c();
+  }
+}
+# 0 1 2 3 4 5 6 7 8 9
+class T {
+  void m() {
+    x = this.a
+@@.c();
+  }
+}
+# 0 1 2 3 4 5 6 7 8 9
+class T {
+  void m() {
+    return this.a
+@@.c()
+        .d();
+  }
+}
+# 8 9
+class T {
+  void m() {
+    this.a
+        .c(
+@@d);
+  }
+}
+# none
+class T {
+  void m() {
+    this.a
+        .c(d -> {
+@@e();
+        });
+  }
+}
+# 8
+class T {
+  void m() {
+    this.a
+        .c(d -> {
+          e();
+@@});
+  }
+}
+# 4 5 6 7 8 9
+class T {
+  void m() {
+    a.b.c
+@@.c();
+  }
+}
+# 8 9
+class T {
+  void m() {
+    a.b.c
+        .c()
+@@.d();
+  }
+}
+# 4 5 6 7 8 9
+class T {
+  void m() {
+    a.b.c
+        .e
+@@.d();
+  }
+}
+# 8 9
+class T {
+  void m() {
+    a.b.c.d()
+@@.c();
+  }
+}
+# 0 1 2 3 4 5 6 7 8 9
+class T {
+  void m() {
+    x = a.b.c
+@@.c();
+  }
+}
+# 0 1 2 3 4 5 6 7 8 9
+class T {
+  void m() {
+    return a.b.c
+@@.c()
+        .d();
+  }
+}
+# 8 9
+class T {
+  void m() {
+    a.b.c
+        .c(
+@@d);
+  }
+}
+# none
+class T {
+  void m() {
+    a.b.c
+        .c(d -> {
+@@e();
+        });
+  }
+}
+# 8
+class T {
+  void m() {
+    a.b.c
+        .c(d -> {
+          e();
+@@});
+  }
+}
+# 4 5 6 7 8 9
+class T {
+  void m() {
+    super.a
+@@.c();
+  }
+}
+# 8 9
+class T {
+  void m() {
+    super.a
+        .c()
+@@.d();
+  }
+}
+# 4 5 6 7 8 9
+class T {
+  void m() {
+    super.a
+        .e
+@@.d();
+  }
+}
+# 8 9
+class T {
+  void m() {
+    super.a.d()
+@@.c();
+  }
+}
+# 0 1 2 3 4 5 6 7 8 9
+class T {
+  void m() {
+    x = super.a
+@@.c();
+  }
+}
+# 0 1 2 3 4 5 6 7 8 9
+class T {
+  void m() {
+    return super.a
+@@.c()
+        .d();
+  }
+}
+# 8 9
+class T {
+  void m() {
+    super.a
+        .c(
+@@d);
+  }
+}
+# none
+class T {
+  void m() {
+    super.a
+        .c(d -> {
+@@e();
+        });
+  }
+}
+# 8
+class T {
+  void m() {
+    super.a
+        .c(d -> {
+          e();
+@@});
+  }
+}
+# 2 3
+class T {
+  void f
+  (int a
+@@) { }
+}
+# 2 3
+class T {
+  void f
+  (
+        int a
+@@) { }
+}
+# 2 3
+class T {
+  void f
+  (int a,
+      int b
+@@) { }
+}
+# none
+class T {
+  T
+  (int a
+@@) { }
+}
+# 2 3
+class T {
+  void f
+  (
+@@) { }
+}
+# 4
+class T {
+  void f
+    (
+        int a
+@@) { }
+}
+# 4
+class T {
+  void f
+    (int a,
+      int b
+@@) { }
+}
+# none
+class T {
+  T
+    (int a
+@@) { }
+}
+# 4
+class T {
+  void f
+    (
+@@) { }
+}
+# 6
+class T {
+  void f
+      (int a
+@@) { }
+}
+# 6
+class T {
+  void f
+      (
+        int a
+@@) { }
+}
+# 6
+class T {
+  void f
+      (int a,
+      int b
+@@) { }
+}
+# 6
+class T {
+  T
+      (int a
+@@) { }
+}
+# 6
+class T {
+  void f
+      (
+@@) { }
+}
+# 8
+class T {
+  void f
+        (int a
+@@) { }
+}
+# 8
+class T {
+  void f
+        (
+        int a
+@@) { }
+}
+# 8
+class T {
+  void f
+        (int a,
+      int b
+@@) { }
+}
+# 8
+class T {
+  T
+        (int a
+@@) { }
+}
+# 8
+class T {
+  void f
+        (
+@@) { }
+}
+# 6 7 8 9
+class T {
+  void
+@@f(
+      int a) { }
+}
+# none
+class T {
+  void
+    f(int a
+@@) { }
+}
+# none
+class T {
+  void
+    f(
+        int a
+@@) { }
+}
+# 2 9
+class T {
+  void f(int a
+@@) { }
+}
+# 2 9
+class T {
+  void f(
+      int a
+@@) { }
+}
+# 0 1 2 3 4 5 6 7 8 9
+class T {
+  abstract void f
+    (int a
+@@);
+}
+# none
+class T {
+  void f
+    (int a
+  ) {
+@@b();
+  }
+}
+# 2
+class T {
+  void f
+    (int a
+    ) {
+    b();
+@@}
+}
+# none
+class T {
+  void f
+      (int a
+  ) {
+@@b();
+  }
+}
+# none
+class T {
+  void f
+      (int a
+    ) {
+    b();
+@@}
+}
+# 3
+class T {
+  void f
+   (int a
+@@) { }
+}
+# none
+class T {
+  T
+   (int a
+@@) { }
+}
+# 5
+class T {
+  class U {
+    void f
+     (int a
+@@) { }
+  }
+}
+# 7
+class T {
+  class U {
+    void f
+       (int a
+@@) { }
+  }
+}
+# 5
+class T {
+  void f
+     (int a
+@@) { }
+}
+# none
+class T {
+  T
+     (int a
+@@) { }
+}
+# 9
+class T {
+  class U {
+    void f
+         (int a
+@@) { }
+  }
+}
+# 0
+class T {
+  void f
+(int a
+@@) { }
+}
+# none
+class T {
+  T
+(int a
+@@) { }
+}
+# 2
+class T {
+  class U {
+    void f
+  (int a
+@@) { }
+  }
+}
+# 4 5
+class T {
+  class U {
+    void f
+    (int a
+@@) { }
+  }
+}
+# 1
+class T {
+  void f
+ (int a
+@@) { }
+}
+# none
+class T {
+  T
+ (int a
+@@) { }
+}
+# 3
+class T {
+  class U {
+    void f
+   (int a
+@@) { }
+  }
+}

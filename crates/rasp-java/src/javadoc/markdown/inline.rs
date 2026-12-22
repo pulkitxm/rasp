@@ -148,7 +148,7 @@ impl InlineScanner<'_> {
     }
 }
 
-fn skip_autolink(cursor: &mut Cursor<'_>) -> bool {
+pub fn skip_autolink(cursor: &mut Cursor<'_>) -> bool {
     let start = cursor.at;
     if cursor.find_byte(b'>').is_none() {
         return false;
@@ -194,7 +194,7 @@ fn is_domain_label(label: &[u8]) -> bool {
         && label[label.len() - 1] != b'-'
 }
 
-fn skip_html(cursor: &mut Cursor<'_>) -> bool {
+pub fn skip_html(cursor: &mut Cursor<'_>) -> bool {
     match cursor.peek() {
         Some(byte) if byte.is_ascii_alphabetic() => skip_open_tag(cursor),
         Some(b'/') => {

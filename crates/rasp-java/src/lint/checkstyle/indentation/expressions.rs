@@ -749,7 +749,7 @@ impl Checker<'_, '_> {
     }
 }
 
-pub(super) fn mark(file: &File<'_>, id: Id) -> u32 {
+pub fn mark(file: &File<'_>, id: Id) -> u32 {
     let start = |id: Id| file.ast[id].start;
     let after = |id: Id| {
         file.next(file.ast[id].end)

@@ -166,6 +166,11 @@ impl<'s> Engine<'_, 's> {
         self.class(class).canonical.is_none() && !self.is_unresolved(class)
     }
 
+    fn is_known_a(&mut self, ty: Ty, name: &str) -> bool {
+        let known = self.is_named(ty, name) || table::find(&name.replace('.', "/")).is_some();
+        known && self.is_a(ty, name)
+    }
+
     pub fn is_a(&mut self, ty: Ty, name: &str) -> bool {
         if self.is_named(ty, name) {
             return true;
@@ -298,7 +303,7 @@ impl<'s> Engine<'_, 's> {
         if self.is_static(call.sig.sym) {
             self.is_named(ty, owner)
         } else {
-            self.is_a(ty, owner)
+            self.is_known_a(ty, owner)
         }
     }
 

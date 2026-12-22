@@ -31,7 +31,33 @@ pub enum Visibility {
 
 pub fn span(file: &File<'_>, id: Id) -> Span {
     let node = &file.ast[id];
-    (node.start, node.end)
+    (annotated_start(file, id).unwrap_or(node.start), node.end)
+}
+
+fn annotated_start(file: &File<'_>, id: Id) -> Option<u32> {
+    let start = file.ast[id].start;
+    let is_name = matches!(
+        file.data(id),
+        Data::Identifier { .. } | Data::MemberSelect { .. } | Data::ParameterizedType { .. }
+    );
+    if !is_name {
+        return None;
+    }
+    let owner = file
+        .ancestors(id)
+        .find(|above| file.ast[*above].start != start)?;
+    let Data::Method(method) = file.data(owner) else {
+        return None;
+    };
+    let last = file.ast[*method.type_params.last()?].end;
+    let Data::Modifiers { annotations, .. } = file.data(method.modifiers) else {
+        return None;
+    };
+    let starts = annotations
+        .iter()
+        .map(|annotation| file.ast[*annotation].start);
+    let is_return_type = method.return_type.map(|ty| file.ast[ty].start) == Some(start);
+    starts.filter(|at| is_return_type && *at > last).min()
 }
 
 pub fn strip(file: &File<'_>, mut id: Id) -> Id {
@@ -340,6 +366,15 @@ pub fn name_span(file: &File<'_>, id: Id) -> Span {
         _ => None,
     };
     name.map_or_else(|| span(file, id), |token| (token.start, token.end))
+}
+
+pub fn written_type(file: &File<'_>, mut ty: Id, name: u32) -> Id {
+    while let Data::ArrayType { element } = file.data(ty)
+        && file.ast[ty].end > name
+    {
+        ty = *element;
+    }
+    ty
 }
 
 pub fn declared_span(file: &File<'_>, id: Id) -> Span {

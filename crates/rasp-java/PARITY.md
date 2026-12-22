@@ -13,53 +13,65 @@ The formatter is a port of google-java-format 2.0.0. The judge is the official
 
 ## What is compared
 
-47,715 `.java` files from the release source jars of 48 open source projects on Maven Central,
-each pinned by version and SHA-256. Every file is compared byte by byte in both styles.
-Release source jars are used in place of git checkouts, because the machine that runs the
-comparison can reach only this repository on GitHub. The jars do not hold the lint configuration
-files of the projects.
+55,411 `.java` files from the release source jars of 59 open source projects on Maven Central.
+`tests/corpus.txt` pins each jar by version and SHA-256. Every file is compared byte by byte in
+both styles. Release source jars are used in place of git checkouts, because the machine that runs
+the comparison can reach only this repository on GitHub. The jars do not hold the lint
+configuration files of the projects.
 
 ## Formatter
 
-| Style  |  Files | Identical | Both reject | Different |
-| ------ | -----: | --------: | ----------: | --------: |
-| Google | 47,715 |    47,670 |          45 |         0 |
-| AOSP   | 47,715 |    47,670 |          45 |         0 |
+| Style  |  Files | Identical | Both reject | The official tool crashes | Different |
+| ------ | -----: | --------: | ----------: | ------------------------: | --------: |
+| Google | 55,411 |    55,392 |          17 |                         2 |         0 |
+| AOSP   | 55,411 |    55,392 |          17 |                         2 |         0 |
 
-This compares one run of each tool. "Both reject" are files with a comment between two imports:
-both tools refuse to sort them and leave the file as it is.
+This compares one run of each tool.
+
+- "Both reject" are 12 files with a comment or a line break inside an import, 2 files with a
+  comment between two groups of imports, and 3 files that call a method named `yield` without a
+  qualifier. Both tools leave them as they are.
+- The official tool dies with a `StackOverflowError` in `RemoveUnusedImports` on two files of
+  lucene-analysis-common 10.1.0 with strings of thousands of parts, `HTMLStripCharFilter.java` and
+  `UAX29URLEmailTokenizerImpl.java`. With a larger Java stack (`-Xss900m`) it formats them, and its
+  output is then identical to that of rasp.
 
 ### Where the official tool is not stable
 
 rasp repeats the formatting until nothing changes, so a second run never changes a file.
-The official tool is not stable on 522 files in Google style and on 4,099 files in AOSP style.
+The official tool is not stable on 593 files in Google style and on 4,295 files in AOSP style.
 On those files the output of rasp differs from one run of the official tool. Causes:
 
 - A long string that is split gets a continuation indent that the next run corrects. In AOSP style
   this happens for almost every split string.
 - A `//` comment that is wrapped after the last token of a line is aligned with the comment, and
   the next run moves it to the indent of the code.
-- In two files the official tool adds one more `<p>` to a doc comment on every run and never
-  settles. rasp formats these files and leaves their doc comments as they are.
-- In one more file, in AOSP style only, the official tool alternates between two ways to split a
-  string. rasp formats the file and leaves its strings as they are.
-- In one file the official tool wraps the comment behind an import, and then rejects its own
-  output. rasp leaves the file as it is and says why.
+- In three files the official tool adds one more `<p>` to a doc comment on every run and never
+  settles. rasp formats these files and leaves their doc comments as they are. An example is in
+  `DIVERGENCES.md`.
+
+### Settled output
+
+On the files where the official tool is not stable, it was run again up to seven times until
+nothing changed, and the result was compared with one run of rasp.
+
+| Style  | Files | Identical | The official tool never settles |
+| ------ | ----: | --------: | ------------------------------: |
+| Google |   593 |       590 |                               3 |
+| AOSP   | 4,295 |     4,292 |                               3 |
+
+### Imports that only a doc comment uses
+
+The official tool keeps an import when a doc comment refers to it. `tests/doc_references.tsv` holds
+287 doc comments, valid and broken, each as `/** */` and as `///`, with the imports that the
+official tool keeps. rasp keeps the same ones in all 574 cases.
 
 ### Safety
 
 After formatting, the tokens, the values of the strings and the text of all comments are compared
 with the input. A file that fails this check is left as it is. No file of the corpus fails it.
-
-### Settled output
-
-On the files where the official tool is not stable, it was run again and again until nothing
-changed, and the result was compared with one run of rasp.
-
-| Style  | Files | Identical | The official tool never settles |
-| ------ | ----: | --------: | ------------------------------: |
-| Google |   521 |       519 |                               2 |
-| AOSP   | 4,098 |     4,095 |                               3 |
+71,940 randomly changed files gave no crash, no output that a second run changes and no output that
+a second run rejects.
 
 ### Switches
 
@@ -82,7 +94,7 @@ change cut the instructions for one large file by 40%; the table is from before 
 ### Parser
 
 The lexer and the parser give the same tokens, comments, tree and positions as the parser of
-JDK 25 on all 47,715 files. Input that is refused, so the file is left as it is: unicode escapes
+JDK 25 on 47,715 files. Input that is refused, so the file is left as it is: unicode escapes
 outside strings, characters and comments, a byte order mark, and invisible characters in names.
 
 ## State in rasp
@@ -101,26 +113,21 @@ would give wrong results without a word. `tests/java_lint_parity.rs` compares bo
 
 The rules of `google_checks.xml` are written from the public description of the rules and from the
 output of the official 14.5.0 binary. No checkstyle source, test or message text is used.
-The comparison is the set of file, line, column and rule. The official tool prints 50,688 lines more than
-there are places, because it reports some places twice for one rule, such as a `<p>` with two faults.
+The comparison is the set of file, line, column and rule. The official tool prints more lines than there
+are places, because it reports some places twice for one rule, such as a `<p>` with two faults.
 rasp mostly prints one line for such a place.
 
 |  Files | Rules that occur | Places, the same | Missing | Extra |
 | -----: | ---------------: | ---------------: | ------: | ----: |
-| 47,715 |               83 |        5,131,202 |       0 |     0 |
+| 55,411 |               83 |        6,241,703 |       0 |     0 |
 
 `@SuppressWarnings` and `CHECKSTYLE.OFF` comments are included. The largest rules: Indentation
-2,722,029, FileTabCharacter 1,075,839, LineLength 345,661, ParenPad 185,091, MissingJavadocMethod
-109,386.
+3,324,712, FileTabCharacter 1,004,211, LineLength 372,574, ParenPad 187,027, LeftCurlyEol 170,510.
 
-`tests/checkstyle` holds 30 synthetic files with the findings of the official binary, and the other
-`tests/checkstyle_*.rs` files hold small cases for each group of rules. `tests/token_columns.txt` and
-`tests/comment_columns.txt` hold 1,205 layouts with every column the official binary accepts for a wrapped
-token or a comment.
-
-Files with line breaks and comments at random places were compared as well, all 83 rules, 0.06 breaks for
-each line. In 1,951 such files 155,891 places are the same, 12 are missing and 8 are extra; the causes of
-most of these are fixed since.
+`tests/checkstyle` holds 36 synthetic files with the findings of the official binary, and the other
+`tests/checkstyle_*.rs` files hold small cases for each group of rules. `tests/token_columns.txt`,
+`tests/comment_columns.txt`, `tests/operator_columns.txt` and `tests/generic_columns.txt` hold 2,180
+layouts with every column the official binary accepts for a wrapped token or a comment.
 
 ### Known differences
 
@@ -148,33 +155,34 @@ file, begin and end position and rule; priority and message text were compared a
 
 |  Files | Rules that occur | Findings, the same | Missing | Extra |
 | -----: | ---------------: | -----------------: | ------: | ----: |
-| 47,685 |              114 |            255,564 |       0 |     0 |
+| 55,182 |              114 |            262,053 |       0 |     0 |
 
 The largest rules: UnnecessaryFullyQualifiedName 40,371, ControlStatementBraces 38,519,
 TypeParameterNamingConventions 25,919, UnnecessaryModifier 19,692. The 8 rules that never occur have
-cases in `tests/pmd`, 69 files with the findings of the official tool. PMD prints 124 findings twice;
+cases in `tests/pmd`, 75 files with the findings of the official tool. PMD prints 124 findings twice;
 rasp prints each of them once.
 
 ### Files where PMD itself fails
 
-PMD stops with an error on 30 files of the corpus and reports nothing for them. They compile, so rasp
-checks them like any other file, and they are not in the table above. Examples:
+PMD stops with an error on 29 files of the corpus and reports nothing for them. They compile, so rasp
+checks them like any other file, and they are not in the table above. 200 more files are not
+compared, because one of them ends PMD with a `StackOverflowError`. Examples:
 
-- 7 files of byte-buddy with the exception
+- 6 files, such as `BoundedBuffer.java` of caffeine, with the exception
   `IllegalStateException: Disambiguation pass should resolve everything except qualified ctor calls`.
 - `org/apache/kafka/streams/processor/api/Processor.java`: PMD takes the class `Record` of the same
   package for `java.lang.Record` and says `Cannot parameterize java/lang/Record with [KIn, VIn]`.
-- 4 `module-info.java` files of JUnit: PMD does not parse `requires static transitive org.jspecify;`.
 - `org/apache/cassandra/db/ColumnFamilyStore.java`: a mismatched number of type arguments.
 
 ### Types
 
 Many rules need types, overridden methods or the uses of a variable, so the crate resolves names, types
 and calls the way PMD does. PMD reads classes from the JDK and from its own libraries. The crate holds a
-table with their names and public signatures, `data/classes.bin`, 786 KB, written by `data/Classes.java`.
+table with their names and public signatures, `data/classes.bin`, 800 KB, written by `data/Classes.java`.
 
 Known limits, none of them in the corpus: type annotations are left out of type names in messages, module
-imports are not followed, and a file has a budget of 200,000 steps for type inference (the most a corpus
+imports are not followed, PMD does not resolve a return type like `<E> @A java.util.List<E>` and rasp
+does, and a file has a budget of 200,000 steps for type inference (the most a corpus
 file used was about 51,000). Past the budget a call counts as unresolved.
 
 ### Safety

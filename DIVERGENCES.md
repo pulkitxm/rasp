@@ -118,6 +118,55 @@ rasp prints the following, which renders `<p>Read the<em>\n    docs\n  </em>toda
 
 Checked with `astro build` on Astro 7.4.14.
 
+## Java: a doc comment that never settles stays as written
+
+google-java-format 2.0.0 adds one more `<p>` on every run to a doc comment that has a paragraph before a `<pre>` inside `{@code}`. rasp leaves the doc comments of such a file as they are and formats the rest.
+
+With the source:
+
+```java
+/**
+ * {@code
+ * a
+ *
+ * b
+ * <pre>c</pre>
+ * }
+ */
+class A {   int x;}
+```
+
+google-java-format prints this on its third run, and a longer comment on the next one:
+
+```java
+/**
+ * {@code a
+ *
+ * <p><p><p>b <pre>c</pre> }
+ */
+class A {
+  int x;
+}
+```
+
+rasp prints:
+
+```java
+/**
+ * {@code
+ * a
+ *
+ * b
+ * <pre>c</pre>
+ * }
+ */
+class A {
+  int x;
+}
+```
+
+A file whose long strings never settle keeps those strings as they are in the same way.
+
 ## HTML: Django and Jinja tags stay as written
 
 Prettier 3.10.3 reads `{% if %}`, `{{ value }}` and `{# note #}` in an HTML file as text, attributes or script code. It breaks tags over several lines, which Django does not accept, joins the spaces inside them, splits one tag into several attributes and changes the quotes around them. rasp writes every tag back exactly as it was and lays out the page around it.

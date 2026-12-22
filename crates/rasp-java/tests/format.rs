@@ -119,3 +119,12 @@ fn deep_and_long_code_does_not_overflow_the_stack() {
     };
     worker.spawn(run).unwrap().join().unwrap();
 }
+
+#[test]
+fn keeps_the_comments_that_move_with_an_import() {
+    let source =
+        "package p;\n\nimport q.B; // second\n// first\nimport q.A;\n\nclass T extends A<B> {}\n";
+    let expected =
+        "package p;\n\nimport q.A;\nimport q.B; // second\n\n// first\n\nclass T extends A<B> {}\n";
+    assert_eq!(format(source, &Options::default()).unwrap(), expected);
+}
