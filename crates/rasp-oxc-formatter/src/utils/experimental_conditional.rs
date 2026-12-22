@@ -314,11 +314,20 @@ fn has_own_line_comment_at_end(
         .any(|comment| comment.preceded_by_newline())
 }
 
-fn starts_with_cast_operand(test: &Expression<'_>, f: &JsFormatter<'_, '_>) -> bool {
-    f.comments().has_any_comment_in_range(0, test.span().end)
-        && LeftSide::Expression(test).iter().skip(1).any(
-            |left| matches!(left, LeftSide::Expression(left) if is_cast_target(left.span(), f)),
-        )
+fn starts_with_cast_operand(
+    conditional: &ConditionalExpression<'_>,
+    f: &JsFormatter<'_, '_>,
+) -> bool {
+    let start = conditional.span.start;
+    !f.context().comments().all_comments_before(start).is_empty()
+        && LeftSide::Expression(&conditional.test).iter().skip(1).any(|left| {
+            matches!(
+                left,
+                LeftSide::Expression(left)
+                    if is_cast_target(left.span(), f)
+                        && comments_between(start, left.span().start, f).is_empty()
+            )
+        })
 }
 
 fn write_content<'a>(
@@ -340,7 +349,7 @@ fn write_content<'a>(
                 if layout.guards_statement {
                     write!(f, [if_group_breaks(&token(";"))]);
                 }
-                if starts_with_cast_operand(&expression.test, f) {
+                if starts_with_cast_operand(expression, f) {
                     write!(f, [test]);
                 } else {
                     write!(f, [ParenthesizedOnBreak(&test)]);
