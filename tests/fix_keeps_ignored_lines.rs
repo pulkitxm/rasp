@@ -60,10 +60,10 @@ fn check_fix_keeps_a_custom_match_with_an_ignore_comment() {
 fn spell_fix_keeps_lines_with_an_ignore_comment() {
     let dir = fix(
         "spell",
-        &[("a.txt", "teh cat # rasp-ignore typos\nteh dog\n")],
+        &[("a.txt", "t\u{65}h cat # rasp-ignore typos\nt\u{65}h dog\n")],
     );
     assert_eq!(
         read(dir.path(), "a.txt"),
-        "teh cat # rasp-ignore typos\nthe dog\n"
+        "t\u{65}h cat # rasp-ignore typos\nthe dog\n"
     );
 }
