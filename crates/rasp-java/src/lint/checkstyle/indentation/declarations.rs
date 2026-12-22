@@ -220,6 +220,12 @@ impl Checker<'_, '_> {
             skip.extend(self.switch_ends(*id));
         }
         let mut skip = merged(skip);
+        if let Some(open) = self
+            .token_in(start, end, TokenKind::LeftParen)
+            .filter(|open| self.is_first(*open) && self.is_joined(end))
+        {
+            skip.insert(0, (open, open + 1));
+        }
         if let Some(close) = self
             .file
             .previous(end)
@@ -236,6 +242,10 @@ impl Checker<'_, '_> {
             }
         }
         self.annotation_arrays(id);
+    }
+
+    fn is_joined(&self, end: u32) -> bool {
+        self.line(self.next_token(end)) == self.line(end.saturating_sub(1))
     }
 
     fn switch_ends(&self, root: Id) -> Vec<(u32, u32)> {
@@ -281,8 +291,8 @@ impl Checker<'_, '_> {
         self.annotations(class.modifiers, Some(WRAP));
         self.declared_annotations(&class.record_components);
         let mark = self.class_mark(start, class);
-        if self.is_first(start) || mark != start {
-            self.exact(mark, levels);
+        if (self.is_first(start) || mark != start) && !levels.has(self.line_column(start)) {
+            self.report(mark, &levels.describe());
         }
         let Some(open) = self.left_brace(id) else {
             return;
@@ -295,13 +305,11 @@ impl Checker<'_, '_> {
                 self.exact(token, levels);
             }
         }
-        let close = self.record_paren(class, from, open);
-        if let Some((open, close)) = close {
+        if let Some((open, close)) = self.record_paren(class, from, open) {
             self.close_paren(open, close, levels);
         }
-        let skip: Vec<(u32, u32)> = close.iter().map(|(_, at)| (*at, at + 1)).collect();
         let tokens = self.wrap_tokens(id, class.modifiers, open);
-        self.wrapped_tokens(self.line_column(start), &tokens, &skip, WRAP);
+        self.wrapped_tokens(self.line_column(start), &tokens, &[], WRAP);
         self.body(id, class, open, levels);
     }
 
@@ -386,7 +394,11 @@ impl Checker<'_, '_> {
         let close = open.and_then(|open| self.matching(open, end));
         let header = close.unwrap_or(end);
         let tokens = self.wrap_tokens(id, method.modifiers, header);
-        self.wrapped_tokens(base, &tokens, &self.brace_marks(from, header), WRAP);
+        let mut skip = self.brace_marks(from, header);
+        if !method.constructor {
+            skip.extend(open.map(|open| (open, open + 1)));
+        }
+        self.wrapped_tokens(base, &tokens, &merged(skip), WRAP);
         if let (Some(open), Some(close), Some(_)) = (open, close, method.body) {
             self.close_paren(open, close, levels);
         }

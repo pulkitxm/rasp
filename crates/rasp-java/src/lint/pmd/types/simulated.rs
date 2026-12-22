@@ -21,7 +21,7 @@ impl Engine<'_, '_> {
         if matches!(context, Context::Missing) {
             return false;
         }
-        let top = self.context_of(lambda, false, true);
+        let top = self.topmost_context(lambda);
         let Some(simulated) = self.simulation(lambda, call) else {
             return false;
         };
@@ -70,6 +70,19 @@ impl Engine<'_, '_> {
             searched,
             left: (has_receiver || is_type).then_some(searched),
         })
+    }
+
+    fn topmost_context(&mut self, node: Id) -> Context {
+        let mut top = self.context_of(node, false, true);
+        while let Context::Argument { call, .. } = top
+            && !self.is_constant_creation(call)
+        {
+            match self.context_of(call, false, true) {
+                Context::Missing => break,
+                wider => top = wider,
+            }
+        }
+        top
     }
 
     fn target_of(&mut self, context: Context) -> Option<Ty> {

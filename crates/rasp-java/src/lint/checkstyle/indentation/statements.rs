@@ -220,8 +220,7 @@ impl Checker<'_, '_> {
         if let Some(close) = self.file.previous(end).map(|token| token.start) {
             self.close_paren(open, close, levels);
             if let Condition::Strong = kind {
-                let skip = self.exclusions(inner);
-                self.wrapped(start, close, &skip, WRAP);
+                self.tasks.push(Task::Wrap(start, close, inner));
             }
             let step = if let Condition::Flat = kind { 0 } else { STEP };
             self.operand_lines(inner, levels.min() + step);
@@ -363,6 +362,11 @@ impl Checker<'_, '_> {
                 catches,
                 finally,
             } => {
+                if let Some(first) = resources.first()
+                    && let Some(open) = self.file.previous(self.start(*first))
+                {
+                    self.at_least(open.start, levels.min());
+                }
                 for id in resources {
                     self.resource(*id, levels);
                 }
@@ -448,6 +452,7 @@ impl Checker<'_, '_> {
         self.header(start, &[variable, expr], body, levels);
         self.exact_first(self.start(variable), &inner);
         self.loop_type(variable);
+        self.at_least(self.variable_name(variable), levels.min() + WRAP);
         let own = self.is_first(self.start(variable));
         let level = inner.min() + if own { WRAP } else { 0 };
         if let Some(colon) = self.file.previous(self.start(expr)) {
@@ -507,9 +512,14 @@ impl Checker<'_, '_> {
                 self.exact_first(close, levels);
             }
         }
+        let head = self.line(self.end(selector));
         let mut group = None;
         for case in cases {
-            let line = *group.get_or_insert(self.line(self.start(*case)));
+            let start = self.start(*case);
+            let line = *group.get_or_insert(self.line(start));
+            if self.is_first(start) || self.line(start) != head {
+                self.exact(start, &inner);
+            }
             self.case(*case, &inner, line);
             if let Data::Case {
                 rule, statements, ..
@@ -533,7 +543,6 @@ impl Checker<'_, '_> {
             return;
         };
         let start = self.start(id);
-        self.exact_first(start, levels);
         let head = labels.last().map_or(start, |id| self.end(*id));
         for token in self.first_tokens(start, head) {
             self.at_least(token.start, levels.min() + WRAP);
