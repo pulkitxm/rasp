@@ -1,12 +1,15 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use anyhow::{Context as _, Result, bail};
+use rayon::prelude::*;
 use serde::Deserialize;
 
 use super::Found;
+use super::batch::{self, Batch};
+use super::mirror::Mirror;
 use super::tool_key::Key;
 use crate::diagnostic::Severity;
 
@@ -232,6 +235,75 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
         );
     }
     Ok(String::from_utf8(output.stdout)?)
+}
+
+const BATCH: usize = 32;
+
+const CONFIGS: [&str; 2] = ["rustfmt.toml", ".rustfmt.toml"];
+
+fn ignores_paths(config: &Path) -> bool {
+    std::fs::read_to_string(config).map_or(true, |text| {
+        toml::from_str::<toml::Table>(&text).map_or(true, |table| table.contains_key("ignore"))
+    })
+}
+
+type Group = (PathBuf, Option<PathBuf>, Option<String>);
+
+pub(crate) fn format_all(files: &[(&Path, &str)]) -> Result<Vec<Result<String>>> {
+    let mirror = Mirror::new(files)?;
+    let mut ignoring = BTreeSet::new();
+    for config in batch::configs(files, &CONFIGS)? {
+        mirror.copy(&config)?;
+        if ignores_paths(&config) {
+            ignoring.extend(config.parent().map(Path::to_path_buf));
+        }
+    }
+    let mut groups: BTreeMap<Group, Vec<usize>> = BTreeMap::new();
+    let mut single = Vec::new();
+    for (index, (path, _)) in files.iter().enumerate() {
+        let dir = file_dir(path);
+        match resolve(&dir) {
+            Ok(rustfmt) if !dir.ancestors().any(|dir| ignoring.contains(dir)) => groups
+                .entry((rustfmt, scope(&dir), edition(path)))
+                .or_default()
+                .push(index),
+            _ => single.push(index),
+        }
+    }
+    let mut results = batch::alone(files, &single, &format);
+    for ((rustfmt, scope, edition), indices) in &groups {
+        let cwd = scope.clone().or_else(|| {
+            let (path, _) = files.get(*indices.first()?)?;
+            Some(file_dir(path))
+        });
+        let batch = Batch {
+            mirror: &mirror,
+            files,
+            in_place: &|targets| {
+                let mut command = Command::new(rustfmt);
+                _ = command
+                    .args(["--emit=files", "--quiet", "--config"])
+                    .arg("skip_children=true,format_generated_files=true")
+                    .args(edition.iter().map(|edition| format!("--edition={edition}")))
+                    .args(targets)
+                    .env("RUSTUP_AUTO_INSTALL", "0");
+                if let Some(cwd) = &cwd {
+                    _ = command.current_dir(cwd);
+                }
+                let limits = crate::child::Limits::per_file(1);
+                Ok(crate::child::output(&mut command, None, limits)?
+                    .status
+                    .success())
+            },
+            alone: &format,
+        };
+        let chunks: Vec<_> = indices
+            .par_chunks(BATCH)
+            .map(|chunk| batch.format(chunk))
+            .collect();
+        results.extend(chunks.into_iter().flatten());
+    }
+    Ok(batch::in_order(files.len(), results))
 }
 
 fn workspaces(files: &[PathBuf]) -> BTreeSet<PathBuf> {
@@ -496,7 +568,66 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Result<Vec<F
 
 #[cfg(test)]
 mod tests {
-    use super::{lockfile_refused, relative_inside};
+    use std::path::Path;
+
+    use super::{can_format, format, format_all, lockfile_refused, relative_inside};
+
+    #[test]
+    fn a_batch_prints_what_each_file_prints_alone() {
+        if !can_format() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for (name, text) in [
+            (
+                "Cargo.toml",
+                "[package]\nname = \"a\"\nedition = \"2024\"\n",
+            ),
+            (
+                "old/Cargo.toml",
+                "[package]\nname = \"b\"\nedition = \"2015\"\n",
+            ),
+            ("wide/rustfmt.toml", "tab_spaces = 8\n"),
+            ("skips/.rustfmt.toml", "ignore = [\"a.rs\"]\n"),
+        ] {
+            let path = root.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        let good = "use b::{c,a};\nfn  f( ){\nlet x=1 ;\n}";
+        let sources = [
+            ("a.rs", good),
+            ("broken.rs", "fn {{{ let\n"),
+            ("lib.rs", "mod a;\nmod missing;\nfn  g( ){}\n"),
+            ("old/async.rs", "fn async( ) { }\n"),
+            ("new_async.rs", "fn async( ) { }\n"),
+            ("wide/b c.rs", good),
+            ("skips/a.rs", good),
+            ("generated.rs", "// @generated\nfn  h( ){}\n"),
+            ("empty.rs", ""),
+            ("crlf.rs", "fn  a( ){}\r\nfn b( ) {}\r\n"),
+            ("kept.rs", "#![rustfmt::skip]\nfn  k( ){}\n"),
+        ];
+        let paths: Vec<_> = sources.iter().map(|(name, _)| root.join(name)).collect();
+        let files: Vec<(&Path, &str)> = paths
+            .iter()
+            .zip(sources)
+            .map(|(path, (_, text))| (path.as_path(), text))
+            .collect();
+        let batched = format_all(&files).unwrap();
+        assert!(batched[1].is_err());
+        assert!(batched[3].is_ok());
+        assert!(batched[4].is_err());
+        for ((path, text), batched) in files.iter().zip(batched) {
+            let alone = format(path, text).map_err(|error| error.to_string());
+            assert_eq!(
+                batched.map_err(|error| error.to_string()),
+                alone,
+                "{path:?}"
+            );
+        }
+    }
 
     #[test]
     fn a_target_dir_is_inside_the_root_however_either_path_is_spelled() {

@@ -52,6 +52,10 @@ impl Mirror {
         write(&self.dir.path().join(mirrored(file)), &std::fs::read(file)?)
     }
 
+    pub(crate) fn write(&self, target: &Path, text: &str) -> Result<()> {
+        write(&self.dir.path().join(target), text.as_bytes())
+    }
+
     pub(crate) fn batches(&self) -> Vec<Range<usize>> {
         batches(&self.relative)
     }

@@ -1,4 +1,5 @@
 mod actions;
+mod batch;
 pub(crate) mod cfamily;
 pub(crate) mod dart;
 mod docker;
@@ -219,7 +220,12 @@ pub(crate) fn format(
     }
 }
 
-pub(crate) const BATCHED: [Formatter; 2] = [Formatter::Ktlint, Formatter::GoogleJavaFormat];
+pub(crate) const BATCHED: [Formatter; 4] = [
+    Formatter::Ktlint,
+    Formatter::GoogleJavaFormat,
+    Formatter::SwiftFormat,
+    Formatter::Rustfmt,
+];
 
 pub(crate) fn format_all(
     formatter: Formatter,
@@ -229,6 +235,8 @@ pub(crate) fn format_all(
     match formatter {
         Formatter::Ktlint => kotlin::format_all(files),
         Formatter::GoogleJavaFormat => java::format_all(files, &config.java),
+        Formatter::SwiftFormat => swift::format_all(files),
+        Formatter::Rustfmt => rust::format_all(files),
         _ => Ok(files
             .iter()
             .map(|(path, text)| format(formatter, path, text, config))
