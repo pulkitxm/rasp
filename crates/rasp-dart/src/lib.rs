@@ -129,8 +129,9 @@ fn pass(source: &str, options: &Options) -> Result<String> {
     let output = write(&ast, ast.root, options, false)?;
     if output != source {
         check::same_code(source, &output)?;
-        let formatted = parse(&output, options).map_err(|error| {
-            Error::Unexpected(format!("the formatted code would be broken: {error}"))
+        let formatted = parse(&output, options).map_err(|error| match error {
+            Error::TimedOut | Error::TooLarge => error,
+            _ => Error::Unexpected(format!("the formatted code would be broken: {error}")),
         })?;
         check::same_meaning(&ast, &formatted)?;
     }
