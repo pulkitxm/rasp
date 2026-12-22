@@ -149,10 +149,11 @@ fn java_files_are_checked_without_java() {
     );
     assert!(!stderr.contains("is not installed"), "{stderr}");
     assert!(
-        stderr.contains("Broken.java:2:7") || stdout.contains("Broken.java:2:7"),
-        "{stdout}{stderr}"
+        stderr.contains("checkstyle could not lint Broken.java")
+            && stderr.contains("Broken.java:2:7: expected a name"),
+        "{stderr}"
     );
-    assert_eq!(output.status.code(), Some(2), "{stdout}{stderr}");
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
 }
 
 #[test]
