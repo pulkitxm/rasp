@@ -85,6 +85,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, JSXOpeningFragment> {
         let format_comments = format_with(|f| {
             if has_line_comment {
                 write!(f, [hard_line_break()]);
+            } else {
+                write!(f, [space()]);
             }
 
             write!(

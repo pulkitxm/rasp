@@ -25,6 +25,10 @@ const CASES: &[(&str, &str)] = &[
         "x = (<\n//a\n/*b*/ h<T> c={d} e/>);\n",
         "x = (\n  <\n    //a\n    /*b*/ h<T>\n    c={d}\n    e\n  />\n);\n",
     ),
+    (
+        "x = (<b>< /*a*/>d</></b>);\n",
+        "x = (\n  <b>\n    < /*a*/>d</>\n  </b>\n);\n",
+    ),
 ];
 
 #[test]
