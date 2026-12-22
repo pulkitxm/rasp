@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use super::call::Call;
-use super::infer::{Context as InferenceContext, Inference};
+use super::infer::Inference;
 use super::model::{Engine, FieldId, Origin, Prim, Sig, Ty, access};
 use super::role::Role;
 use super::scope::{Meaning, Variable};
@@ -474,9 +474,12 @@ impl<'s> Engine<'_, 's> {
         mirrors.truncate(marks.mirrors);
         sites.truncate(marks.sites);
         for context in contexts.iter_mut().skip(marks.contexts) {
-            *context = InferenceContext::default();
+            context.release();
         }
         if marks.sites == 0 {
+            if let Some(empty) = contexts.first_mut() {
+                *empty = Default::default();
+            }
             *steps = 0;
         }
         ty

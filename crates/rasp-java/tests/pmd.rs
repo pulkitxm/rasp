@@ -3,7 +3,7 @@ use std::path::Path;
 
 use rasp_java::lint::pmd;
 
-const DONE: [&str; 80] = [
+const DONE: [&str; 92] = [
     "AbstractClassWithoutAnyMethod",
     "AssignmentInOperand",
     "AvoidBranchingStatementAsLastInLoop",
@@ -36,8 +36,10 @@ const DONE: [&str; 80] = [
     "ExtendsObject",
     "FinalFieldCouldBeStatic",
     "FinalParameterInAbstractMethod",
+    "ForLoopCanBeForeach",
     "ForLoopShouldBeWhileLoop",
     "FormalParameterNamingConventions",
+    "GuardLogStatement",
     "IdenticalCatchBranches",
     "ImplicitSwitchFallThrough",
     "InstantiableUtilityClass",
@@ -45,8 +47,10 @@ const DONE: [&str; 80] = [
     "JumbledIncrementer",
     "LocalVariableNamingConventions",
     "LogicInversion",
+    "LooseCoupling",
     "MethodNamingConventions",
     "MisplacedNullCheck",
+    "MissingOverride",
     "MissingStaticMethodInNonInstantiatableClass",
     "NoPackage",
     "NonCaseLabelInSwitch",
@@ -56,6 +60,7 @@ const DONE: [&str; 80] = [
     "OneDeclarationPerLine",
     "OptimizableToArrayCall",
     "PackageCase",
+    "PreserveStackTrace",
     "ProperCloneImplementation",
     "ProtectedMemberInFinalClass",
     "ReturnEmptyCollectionRatherThanNull",
@@ -75,15 +80,22 @@ const DONE: [&str; 80] = [
     "UnconditionalIfStatement",
     "UnnecessaryAnnotationValueElement",
     "UnnecessaryConstructor",
+    "UnnecessaryImport",
     "UnnecessaryModifier",
     "UnnecessaryReturn",
     "UnnecessarySemicolon",
     "UnsynchronizedStaticFormatter",
+    "UnusedFormalParameter",
     "UnusedLabel",
+    "UnusedLocalVariable",
+    "UnusedPrivateField",
+    "UnusedPrivateMethod",
     "UnusedReturnValue",
     "UseNotifyAllInsteadOfNotify",
+    "UselessOverridingMethod",
     "UselessParentheses",
     "UselessQualifiedThis",
+    "VariableCanBeInlined",
 ];
 
 #[test]

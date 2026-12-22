@@ -1,0 +1,35 @@
+8 19 8 20 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'x'.
+11 25 11 26 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'x'.
+13 19 13 20 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'x'.
+13 33 13 36 UselessParentheses 4 Useless parentheses around `x`.
+15 19 15 20 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+15 19 15 20 UnusedLocalVariable 3 Avoid unused local variables such as 'x'.
+15 26 15 27 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'y'.
+16 19 16 20 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+16 19 16 20 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'x'.
+16 26 16 27 UnusedLocalVariable 3 Avoid unused local variables such as 'y'.
+17 19 17 20 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+17 26 17 27 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'y'.
+19 23 19 24 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'x'.
+20 23 20 24 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'x'.
+21 43 21 44 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'x'.
+22 43 22 44 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'x'.
+26 45 26 46 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'x'.
+27 48 27 49 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'x'.
+28 21 28 22 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'x'.
+29 36 29 37 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'x'.
+30 19 30 20 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'x'.
+31 26 31 27 UnnecessarySemicolon 3 Unnecessary semicolon
+32 19 32 20 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'x'.
+33 20 33 25 UnusedLocalVariable 3 Avoid unused local variables such as 'field'.
+34 26 34 27 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'x'.
+35 26 35 27 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'x'.
+35 55 35 56 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'y'.
+36 21 36 22 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'x'.
+37 27 37 41 UnusedLabel 3 Avoid unused labels such as 'lab'.
+38 26 38 27 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'x'.
+38 45 38 56 EmptyControlStatement 3 Empty finally clause
+39 48 39 49 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'x'.
+40 34 40 37 AssignmentInOperand 3 Avoid assignment to x in operand
+41 20 41 21 UnusedLocalVariable 3 Avoid unused local variables such as 'x'.
+42 55 42 56 VariableCanBeInlined 3 Consider simply using the value vs. storing it in local variable 'x'.
