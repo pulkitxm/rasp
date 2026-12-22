@@ -93,7 +93,9 @@ pub(super) fn write_selector_list<'a>(
         let source = f.context().source_text();
         let start = first.span().start;
         let last_word = source.slice_range(0, start).split_ascii_whitespace().next_back();
-        if last_word.is_some_and(|word| word.starts_with(placeholder.prefix)) {
+        if last_word.is_some_and(|word| {
+            word.starts_with(placeholder.prefix) && !word.ends_with([';', '{', '}', ','])
+        }) {
             let end = last.span().end;
             let _ = f.context().comments().take_before(end);
             write_text_with_placeholders(source.slice_range(start, end), placeholder, f);

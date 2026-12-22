@@ -69,6 +69,9 @@ fn is_in_interpolation(before: &str) -> bool {
 }
 
 fn listed_step(source: &str, percent: usize) -> Option<Range<usize>> {
+    if source[..percent].ends_with('`') && ends_step(source, percent) {
+        return Some(percent..percent + 1);
+    }
     let number = number_start(source, percent);
     let start = source[..number].trim_ascii_end();
     let start = &start[start.floor_char_boundary(start.len().saturating_sub(LONGEST_LIST))..];
@@ -96,7 +99,8 @@ fn numbered_lookup(source: &str, open: usize) -> Option<Range<usize>> {
 }
 
 fn escaped_query(source: &str, tilde: usize) -> Option<Range<usize>> {
-    let line = &source[source[..tilde].rfind('\n').map_or(0, |at| at + 1)..tilde];
+    let before = &source[source.floor_char_boundary(tilde.saturating_sub(LONGEST_LIST))..tilde];
+    let line = &before[before.rfind('\n').map_or(0, |at| at + 1)..];
     let string = &source[tilde + 1..];
     let quote = string.chars().next().filter(|quote| matches!(quote, '"' | '\''))?;
     let len =
