@@ -309,6 +309,31 @@ a {
 
 rasp prints the source.
 
+## Markdown: a nested list keeps the blank line above it
+
+A numbered list that starts with another number than 1 needs a blank line above it, or it is text. Inside a list item, Prettier 3.10.3 removes the blank line between a template tag, a formula or a link definition and the list below it.
+
+With the source:
+
+```md
+- a
+
+  {% endraw %}
+
+  4. b
+```
+
+Prettier prints the following, where the number is part of a paragraph:
+
+```text
+- a
+
+  {% endraw %}
+  4. b
+```
+
+rasp prints the source.
+
 ## Markdown: a tag line directly below a list item or a quote continues its text
 
 Prettier 3.10.3 reads a line that holds only a tag as an HTML block when it follows the text of a list item or a quote. CommonMark does not let such a line end a paragraph, so on GitHub, with Hugo and with markdown-it it is part of the text. Lines after it can leave the item, and Markdown below it is printed as raw HTML. rasp reads the line as text.
