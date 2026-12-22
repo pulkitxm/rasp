@@ -245,3 +245,8 @@ fn a_function_passed_to_new_breaks_its_parameters() {
 fn members_after_a_non_null_assertion_break_one_by_one() {
     matches_prettier("non-null-member-chain.ts");
 }
+
+#[test]
+fn comments_after_an_opening_parenthesis_stay_on_the_line() {
+    matches_prettier("parameter-line-comment.ts");
+}
