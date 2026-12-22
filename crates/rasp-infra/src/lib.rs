@@ -2,6 +2,7 @@ use std::fmt;
 
 pub mod hcl;
 pub mod proto;
+pub mod text;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error {

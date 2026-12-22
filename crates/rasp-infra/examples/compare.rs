@@ -34,6 +34,33 @@ fn first_difference(got: &str, want: &str) -> String {
     }
 }
 
+fn drop_labels(text: &str) -> String {
+    let mut output = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        let header = line
+            .split_once("\" {")
+            .is_some_and(|(head, _)| head.contains(" \"") && !head.contains([')', '=', ',']));
+        if !header || !line.contains(['$', '%']) {
+            output.push_str(line);
+            continue;
+        }
+        let mut quoted = false;
+        for part in line.split('"') {
+            if !quoted {
+                output.push_str(part);
+            } else if part.contains(['$', '%']) && part.chars().count() > 1 {
+                _ = output.pop();
+            } else {
+                output.push('"');
+                output.push_str(part);
+                output.push('"');
+            }
+            quoted = !quoted;
+        }
+    }
+    output
+}
+
 fn check(format: Format, input: &Path, expected: &Path) -> (&'static str, String, Duration, usize) {
     let bytes = std::fs::read(input).unwrap_or_default();
     let Ok(text) = String::from_utf8(bytes) else {
@@ -53,6 +80,10 @@ fn check(format: Format, input: &Path, expected: &Path) -> (&'static str, String
             ),
             Err(error) => ("identical, second run fails", error.to_string()),
         },
+        (Ok(got), Some(want)) if drop_labels(&got) == want => (
+            "official bug: a block label with $ or % is deleted",
+            String::new(),
+        ),
         (Ok(got), Some(want)) => ("different", first_difference(&got, &want)),
         (Err(_), None) => ("both reject", String::new()),
         (Ok(_), None) => ("only the official tool rejects", String::new()),
@@ -97,7 +128,10 @@ fn main() {
         println!("{:7} {class}", entries.len());
     }
     for (class, entries) in &classes {
-        if matches!(*class, "identical" | "both reject") {
+        if matches!(
+            *class,
+            "identical" | "both reject" | "official bug: a block label with $ or % is deleted"
+        ) {
             continue;
         }
         println!("\n== {class}");

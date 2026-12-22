@@ -1,9 +1,8 @@
-use crate::Error;
+pub mod ast;
+mod format;
+mod label;
+mod layout;
+pub mod lexer;
+pub mod parser;
 
-pub fn format(_text: &str) -> Result<String, Error> {
-    Err(Error {
-        line: 1,
-        column: 1,
-        message: "not supported yet".to_owned(),
-    })
-}
+pub use format::format;
