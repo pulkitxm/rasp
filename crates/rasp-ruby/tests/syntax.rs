@@ -43,6 +43,6 @@ fn trees_and_tokens_match_rubocop_for_each_version() {
             }
         }
     }
-    assert!(count > 3200);
+    assert!(count > 4000);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

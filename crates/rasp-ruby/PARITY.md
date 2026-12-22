@@ -38,8 +38,9 @@ Other checks:
 - The resolved configuration of all 306 projects in the test data that have a `.rubocop.yml`: all
   identical, 103597 cop configurations. This covers `inherit_from`, `inherit_gem`, `inherit_mode`
   and nested directories.
-- Syntax tree, node locations and tokens of 250 snippets for each of 12 Ruby versions from 2.0 to
-  4.0: 6 of 3000 differ and are left out of the test.
+- Syntax tree, node locations and tokens of 340 snippets for each of 12 Ruby versions from 2.0 to
+  4.0: all 4080 identical. Two more snippets with a null byte, in `%W[]` and in `<<~`, differ before
+  Ruby 3.3 and are left out of the test.
 - The check for redundant `rubocop:disable` and `rubocop:enable` comments with its extra inspection
   loop: 885 files with real, tested or random directives, with the Layout cops switched on. 440 more
   files switch on cops that are not ported yet and are not counted. In 10 of the identical files the

@@ -56,6 +56,10 @@ pub(crate) struct Piece {
     pub(crate) value: Vec<u8>,
 }
 
+pub(crate) const fn is_end_of_input(byte: u8) -> bool {
+    matches!(byte, 0x00 | 0x04 | 0x1a)
+}
+
 pub(crate) fn pieces(text: &[u8], begin: usize, end: usize, mode: Mode) -> Vec<Piece> {
     let mut out = Vec::new();
     let mut value = Vec::new();
@@ -63,7 +67,7 @@ pub(crate) fn pieces(text: &[u8], begin: usize, end: usize, mode: Mode) -> Vec<P
     let mut at = begin;
     while at < end {
         let byte = text[at];
-        if byte == b'\n' {
+        if byte == b'\n' || mode.version < 33 && is_end_of_input(byte) {
             value.push(byte);
             at += 1;
             out.push(Piece {

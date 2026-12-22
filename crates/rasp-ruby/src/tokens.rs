@@ -1,5 +1,5 @@
 use crate::source::{Source, to_u32};
-use crate::strings::Mode;
+use crate::strings::{Mode, is_end_of_input};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Token {
@@ -81,7 +81,7 @@ pub(crate) fn normalize(
         match token.kind {
             "EOF" | "END_OF_INPUT" => {}
             "tSTRING_BEG" => {
-                if let Some(end) = monolithic(src, raw, at) {
+                if let Some(end) = monolithic(src, raw, at, version) {
                     out.push(Token {
                         kind: "tSTRING",
                         begin: token.begin,
@@ -303,7 +303,7 @@ fn newline(src: &Source, token: Token, last: u32) -> Token {
     }
 }
 
-fn monolithic(src: &Source, raw: &[Token], at: usize) -> Option<usize> {
+fn monolithic(src: &Source, raw: &[Token], at: usize, version: u16) -> Option<usize> {
     let opening = src.char(raw[at].begin as usize)?;
     if raw[at].end - raw[at].begin != 1 || !matches!(opening, '\'' | '"') {
         return None;
@@ -311,6 +311,10 @@ fn monolithic(src: &Source, raw: &[Token], at: usize) -> Option<usize> {
     let mut end = at + 1;
     while raw.get(end)?.kind == "tSTRING_CONTENT" {
         end += 1;
+    }
+    let text = src.slice(raw[at].begin as usize, raw[end].begin as usize);
+    if version < 33 && text.bytes().any(is_end_of_input) {
+        return None;
     }
     let first = src.line_of(raw[at].begin as usize);
     let last = src.line_of(raw[end].begin as usize);
@@ -333,7 +337,15 @@ fn lines(src: &Source, token: Token, mode: Option<Mode>, out: &mut Vec<Token>) {
             line += 1;
         }
         let next = src.line_start(line + 1);
-        let end = u32::try_from(next).unwrap_or(token.end).min(token.end);
+        let mut end = u32::try_from(next).unwrap_or(token.end).min(token.end);
+        if mode.is_some_and(|mode| mode.version < 33)
+            && let Some(at) = src
+                .slice(begin as usize, end as usize)
+                .chars()
+                .position(|c| u8::try_from(c).is_ok_and(is_end_of_input))
+        {
+            end = begin + to_u32(at) + 1;
+        }
         let text = src.slice(begin as usize, end as usize);
         if words
             || !joins
