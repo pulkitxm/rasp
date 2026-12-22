@@ -20,9 +20,12 @@ pub(super) fn check(file: &File<'_>, lines: bool, blocks: bool, found: &mut Vec<
     let mut wrong = Vec::new();
     let mut group = None;
     let mut columns = HashSet::new();
-    for comment in comments.iter().rev() {
+    for (index, comment) in comments.iter().enumerate().rev() {
         let is_line = file.text(comment.start, comment.end).starts_with("//");
-        if !(if is_line { lines } else { blocks }) {
+        let is_followed = comments
+            .get(index + 1)
+            .is_some_and(|after| file.line(after.start) == file.line(comment.start));
+        if is_followed || !(if is_line { lines } else { blocks }) {
             continue;
         }
         let Some(next) = file.next(comment.end) else {

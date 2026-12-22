@@ -1,3 +1,5 @@
+mod xpath;
+
 use std::collections::HashMap;
 
 use quick_xml::events::Event;
@@ -11,6 +13,7 @@ use super::source::Source;
 use super::xml::attribute;
 use crate::lint::{File, Finding};
 use crate::token::SyntaxError;
+use xpath::Query;
 
 pub type Files<'c> = &'c dyn Fn(&str) -> Option<String>;
 
@@ -48,6 +51,7 @@ pub(super) struct Entry {
     id: Option<String>,
     lines: Option<Vec<(i64, i64)>>,
     columns: Option<Vec<(i64, i64)>>,
+    query: Option<Query>,
 }
 
 pub(super) struct Marks {
@@ -233,11 +237,10 @@ fn format(options: &mut Options<'_>, name: &'static str) -> Option<Format> {
 
 fn single(options: &mut Options<'_>, only_tree: bool) -> Filter {
     refuse_message(options, "message");
-    if only_tree {
-        refuse_message(options, "query");
-    }
     let mut attributes = vec!["files", "checks", "id"];
-    if !only_tree {
+    if only_tree {
+        attributes.push("query");
+    } else {
         attributes.extend(["lines", "columns"]);
     }
     let values: HashMap<&str, String> = attributes
@@ -274,12 +277,23 @@ fn entry(
         }
         numbers
     };
+    let columns = numbers("columns");
+    let lines = numbers("lines");
+    let query = values.get("query").and_then(|text| {
+        let checks = values.get("checks").map(String::as_str);
+        let query = Query::parse(text).filter(|_| Query::is_exact_for(checks));
+        if query.is_none() {
+            options.refuse(file.unwrap_or("query"));
+        }
+        query
+    });
     Entry {
         files,
         checks,
         id: values.get("id").cloned(),
-        lines: numbers("lines"),
-        columns: numbers("columns"),
+        lines,
+        columns,
+        query,
     }
 }
 
@@ -317,10 +331,15 @@ fn read_entries(options: &mut Options<'_>, xml: &str, only_tree: bool) -> Option
     let mut reader = Reader::from_str(xml);
     let mut entries = Vec::new();
     let mut is_open = false;
+    let mut layout = None;
     loop {
         let tag = match reader.read_event().ok()? {
             Event::Start(tag) | Event::Empty(tag) => tag,
-            Event::Eof => return (is_open && xml.contains("<!DOCTYPE")).then_some(entries),
+            Event::DocType(text) => {
+                layout = Some(Layout::parse(&text)?);
+                continue;
+            }
+            Event::Eof => return is_open.then_some(entries),
             _ => continue,
         };
         let is_xpath = match tag.local_name().as_ref() {
@@ -332,13 +351,20 @@ fn read_entries(options: &mut Options<'_>, xml: &str, only_tree: bool) -> Option
             "suppress-xpath" if is_open => true,
             _ => return None,
         };
+        let names: &[&'static str] = if is_xpath {
+            &["files", "checks", "id", "message", "query"]
+        } else {
+            &["files", "checks", "id", "lines", "columns", "message"]
+        };
         let mut values = HashMap::new();
-        for name in [
-            "files", "checks", "id", "lines", "columns", "message", "query",
-        ] {
+        for name in names {
             if let Some(value) = attribute(&tag, name) {
-                _ = values.insert(name, value);
+                _ = values.insert(*name, value);
             }
+        }
+        let is_strange = values.len() != tag.attributes().count();
+        if is_strange || !layout.as_ref()?.allows(is_xpath, &values) {
+            return None;
         }
         if !["checks", "id", "message"]
             .iter()
@@ -346,15 +372,46 @@ fn read_entries(options: &mut Options<'_>, xml: &str, only_tree: bool) -> Option
         {
             return None;
         }
+        let query = values.get("query");
+        if query.is_some_and(|query| Query::parse(query).is_none()) {
+            options.refuse("file");
+        }
         if is_xpath != only_tree {
             continue;
         }
-        for name in ["message", "query"] {
-            if values.contains_key(name) {
-                options.refuse(name);
-            }
+        if values.contains_key("message") {
+            options.refuse("message");
         }
         entries.push(entry(options, &values, Some("file")));
+    }
+}
+
+struct Layout {
+    is_old: bool,
+    has_xpath: bool,
+}
+
+impl Layout {
+    fn parse(text: &str) -> Option<Self> {
+        let id = text.split_once("PUBLIC")?.1.trim_start();
+        let id = id.strip_prefix('"')?.split_once('"')?.0;
+        let id = id.strip_suffix("//EN")?;
+        let has_xpath = id == "-//Checkstyle//DTD SuppressionXpathFilter Configuration 1.2";
+        let version = id
+            .strip_prefix("-//Checkstyle//DTD SuppressionFilter Configuration ")
+            .or_else(|| id.strip_prefix("-//Puppy Crawl//DTD Suppressions "));
+        let is_old = matches!(version, Some("1.0" | "1.1"));
+        (has_xpath || is_old || version == Some("1.2")).then_some(Self { is_old, has_xpath })
+    }
+
+    fn allows(&self, is_xpath: bool, values: &HashMap<&str, String>) -> bool {
+        let is_full = ["files", "checks"]
+            .iter()
+            .all(|name| values.contains_key(name));
+        let is_plain = !["id", "message"]
+            .iter()
+            .any(|name| values.contains_key(name));
+        (self.has_xpath || !is_xpath) && (!self.is_old || is_full && is_plain)
     }
 }
 
@@ -520,7 +577,7 @@ impl<'c> Active<'c> {
         Ok(active)
     }
 
-    pub(super) fn hidden(&self, subject: &Subject<'_>) -> Hidden<'c> {
+    pub(super) fn hidden(&self, subject: &Subject<'_>, source: &Source<'_, '_>) -> Hidden<'c> {
         let mut hidden = Hidden::default();
         for filter in self.filters {
             match filter {
@@ -529,10 +586,15 @@ impl<'c> Active<'c> {
                 }
                 Filter::Entries { entries, only_tree } if subject.is_tree || !only_tree => {
                     for entry in entries {
-                        if entry.covers(self.path, subject) {
-                            hidden.everything |= entry.lines.is_none() && entry.columns.is_none();
-                            hidden.entries.push(entry);
+                        if !entry.covers(self.path, subject) {
+                            continue;
                         }
+                        if let Some(query) = &entry.query {
+                            hidden.queried.push(query.places(source));
+                            continue;
+                        }
+                        hidden.everything |= entry.lines.is_none() && entry.columns.is_none();
+                        hidden.entries.push(entry);
                     }
                 }
                 _ => {}
@@ -597,6 +659,7 @@ pub(super) struct Hidden<'c> {
     entries: Vec<&'c Entry>,
     places: Vec<(Place, Place)>,
     lines: Vec<(Place, Place)>,
+    queried: Vec<HashMap<Place, (Kind, bool)>>,
 }
 
 impl Hidden<'_> {
@@ -612,6 +675,10 @@ impl Hidden<'_> {
         self.everything
             || span.is_some_and(|(_, end)| place < *end)
             || self.entries.iter().any(|entry| entry.has(place))
+            || self
+                .queried
+                .iter()
+                .any(|places| places.get(&place).is_some_and(|(_, is_found)| *is_found))
     }
 }
 

@@ -49,7 +49,10 @@ pub(super) fn declaration_order(options: &mut Options<'_>) -> Check {
                 _ => continue,
             };
             let body = source.parent(at).filter(|body| {
-                matches!(source.kind(*body), Kind::Objblock | Kind::CompilationUnit)
+                matches!(
+                    source.kind(*body),
+                    Kind::Objblock | Kind::CompactCompilationUnit
+                )
             });
             let Some(body) = body else {
                 continue;

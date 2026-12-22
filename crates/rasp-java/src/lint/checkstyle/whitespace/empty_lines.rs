@@ -10,7 +10,7 @@ pub struct Settings {
     pub listed: Vec<Kind>,
     pub allows_many: bool,
     pub allows_close_fields: bool,
-    pub anchors_annotated_types: bool,
+    pub is_exact: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -48,7 +48,7 @@ pub(super) fn check(sheet: &Sheet<'_, '_>, found: &mut Vec<Finding>) {
         listed: GOOGLE.to_vec(),
         allows_many: false,
         allows_close_fields: true,
-        anchors_annotated_types: false,
+        is_exact: false,
     };
     check_with(sheet, &settings, found);
 }
@@ -300,7 +300,7 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
             match self.file.data(id) {
                 Data::ArrayType { element } => id = *element,
                 Data::ParameterizedType { ty, .. } => id = *ty,
-                Data::AnnotatedType { ty, .. } if self.settings.anchors_annotated_types => {
+                Data::AnnotatedType { ty, .. } if self.settings.is_exact => {
                     id = *ty;
                 }
                 Data::MemberSelect { expr, .. } => {
@@ -532,9 +532,23 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
                 let last = last.filter(|_| shared);
                 let before = last.and_then(|last| self.file.previous(last.start));
                 let end = before.map_or(end, |before| before.end);
+                let end = match self.file.data(*id) {
+                    Data::Variable(variable) if shared && self.settings.is_exact => {
+                        self.value_start(*id, variable).unwrap_or(end)
+                    }
+                    _ => end,
+                };
                 self.separate_next(end, next, after, found);
             }
         }
+    }
+
+    fn value_start(&self, id: Id, variable: &Variable<'_>) -> Option<u32> {
+        let start = match variable.init {
+            Some(init) => self.sheet.token(self.sheet.operator_of(init))?.start,
+            None => self.variable_name(id, variable)?,
+        };
+        Some(start + 1)
     }
 
     fn comments(&self, at: u32, found: &mut Vec<Finding>) {

@@ -6,6 +6,7 @@ mod counts;
 mod demeter;
 mod exceptions;
 mod fields;
+mod internal;
 mod members;
 mod metrics;
 mod packages;
@@ -44,6 +45,7 @@ pub(super) const BUILDS: &[(&str, Build)] = &[
     ("ExcessivePublicCount", counts::public_members),
     ("GodClass", classes::god),
     ("ImmutableField", fields::immutable),
+    ("InternalApiUsage", internal::used),
     ("InvalidJavaBean", beans::invalid),
     ("LawOfDemeter", demeter::law),
     ("LoosePackageCoupling", packages::loose),

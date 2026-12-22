@@ -5,6 +5,8 @@ mod modifiers;
 mod names;
 mod units;
 
+pub(super) use members::overloads;
+
 use super::Rule;
 use crate::ast::{Data, Id};
 use crate::lint::File;
