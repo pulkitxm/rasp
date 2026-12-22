@@ -1409,3 +1409,2026 @@ then e $f; fi
 1080 3:17-3:17 error
 2154 5:8-5:10 warning
 2086 5:8-5:10 info
+=== indexes 199|case.sh|all
+#!/bin/bash
+f() { echo a; exit $?; }
+exit 1
+---
+2329 2:1-2:25 info
+=== indexes 200|case.sh|all
+#!/bin/bash
+f() { if a; then echo a; fi; if b; then echo c; else echo d; fi; exit $?; }
+exit 1
+---
+2329 2:1-2:76 info
+=== indexes 201|case.sh|all
+#!/bin/bash
+f() { if b; then echo c; else echo d; fi; exit $?; }
+exit 1
+---
+2329 2:1-2:53 info
+=== indexes 202|case.sh|all
+#!/bin/bash
+f() { a; echo c; exit $?; }
+exit 1
+---
+2329 2:1-2:28 info
+=== indexes 203|case.sh|all
+#!/bin/bash
+f() { a || c; if b; then echo c; else echo d; fi; exit $?; }
+exit 1
+---
+2329 2:1-2:61 info
+=== indexes 204|case.sh|all
+#!/bin/bash
+f() { if a; then echo a; fi; echo c; exit $?; }
+exit 1
+---
+2329 2:1-2:48 info
+=== indexes 205|case.sh|all
+#!/bin/bash
+f() { if a; then echo a; fi; if b; then echo c; else echo d; fi; exit $?; }
+exit
+---
+2329 2:1-2:76 info
+=== indexes 206|case.sh|all
+#!/bin/bash
+f() { if a; then echo a; fi; if b; then echo c; else echo d; fi; exit $?; }
+f
+exit 1
+---
+2320 2:71-2:73 warning
+2317 4:1-4:7 info
+=== indexes 207|case.sh|all
+#!/bin/bash
+f() { if a; then echo a; fi; if b; then echo c; else echo d; fi; exit $?; }
+b
+---
+2320 2:71-2:73 warning
+=== indexes 208|case.sh|all
+#!/bin/bash
+f() { if a; then echo a; fi; if b; then echo c; else echo d; fi; c $?; }
+exit 1
+---
+2329 2:1-2:73 info
+=== indexes 209|case.sh|all
+#!/bin/bash
+f() { if a; then b; fi; if b; then echo c; else echo d; fi; c $?; }
+exit 1
+---
+2329 2:1-2:68 info
+=== indexes 210|case.sh|all
+#!/bin/bash
+f() { if a; then echo a; fi; while b; do c; done; echo d; c $?; }
+exit 1
+---
+2329 2:1-2:66 info
+=== indexes 211|case.sh|all
+#!/bin/bash
+f() { if a; then echo a; fi; if b; then echo c; else echo d; fi; exit $?; }
+exit $x
+---
+2329 2:1-2:76 info
+2154 3:6-3:8 warning
+2086 3:6-3:8 info
+=== indexes 212|case.sh|all
+#!/bin/bash
+f() { if a; then echo a; fi; if b; then echo c; else echo d; fi; exit $?; }
+a
+exit $x
+---
+2329 2:1-2:76 info
+2154 4:6-4:8 warning
+2086 4:6-4:8 info
+=== indexes 213|case.sh|all
+#!/bin/bash
+f() { if test a; then echo a; fi; if test b; then echo c; else echo d; fi; exit $?; }
+exit $x
+---
+2329 2:1-2:86 info
+2154 3:6-3:8 warning
+2086 3:6-3:8 info
+=== indexes 214|case.sh|all
+#!/bin/bash
+@test "a" {
+  for i in $x; do
+    if a; then b="$c"; fi
+  done
+}
+    b --format '{{index .O.L "io.name"}}' $i
+---
+2030 3:3-3:6 info
+2154 3:12-3:14 warning
+2034 4:16-4:17 warning
+2154 4:19-4:21 warning
+2031 7:43-7:45 info
+2086 7:43-7:45 info
+=== indexes 215|case.sh|all
+#!/bin/bash
+@test "a" {
+  for i in $x; do b="$c"; done
+}
+b $i
+---
+2030 3:3-3:6 info
+2154 3:12-3:14 warning
+2034 3:19-3:20 warning
+2154 3:22-3:24 warning
+2031 5:3-5:5 info
+2086 5:3-5:5 info
+=== indexes 216|case.sh|all
+#!/bin/bash
+@test "a" {
+  i=1
+}
+b $i
+---
+2030 3:3-3:4 info
+2031 5:3-5:5 info
+=== indexes 217|case.sh|all
+#!/bin/bash
+f() {
+  i=1
+}
+b $i
+---
+2086 5:3-5:5 info
+=== indexes 218|case.sh|all
+#!/bin/bash
+( base=1 )
+declare -A s
+echo "${s[base]}"
+---
+2030 2:3-2:7 info
+2031 4:9-4:16 info
+=== indexes 219|case.sh|all
+#!/bin/bash
+( base=1 )
+declare -A s
+s[base]=1
+---
+2034 2:3-2:7 warning
+2034 4:1-4:8 warning
+=== indexes 220|case.sh|all
+#!/bin/bash
+( base=1 )
+declare -A s
+s=([base]=1)
+---
+2034 2:3-2:7 warning
+2034 4:1-4:2 warning
+=== indexes 221|case.sh|all
+#!/bin/bash
+( base=1 )
+declare -A s=([base]=1)
+---
+2034 2:3-2:7 warning
+2034 3:12-3:13 warning
+=== indexes 222|case.sh|all
+#!/bin/bash
+( base=1 )
+declare -A s
+echo "$(( s[base] ))"
+---
+2034 2:3-2:7 warning
+=== indexes 223|case.sh|all
+#!/bin/bash
+( base=1 )
+declare -A s
+echo "$(( ${s[base]} ))"
+---
+2030 2:3-2:7 info
+2004 4:11-4:21 style
+2031 4:13-4:20 info
+=== indexes 224|case.sh|all
+#!/bin/bash
+( base=1 )
+declare -A s
+[ -v s[base] ]
+---
+2034 2:3-2:7 warning
+2208 4:6-4:13 error
+=== indexes 225|case.sh|all
+#!/bin/bash
+( base=1 )
+declare -A s
+echo "${s["base"]}"
+---
+2030 2:3-2:7 info
+2031 4:9-4:18 info
+=== indexes 226|case.sh|all
+#!/bin/bash
+( base=1 )
+declare -A s
+echo "${s[base-foo]}"
+---
+2030 2:3-2:7 info
+2031 4:9-4:20 info
+=== indexes 227|case.sh|all
+#!/bin/bash
+( base=1 )
+declare -A s
+unset 's[base]'
+---
+2034 2:3-2:7 warning
+2034 3:12-3:13 warning
+=== indexes 228|case.sh|all
+#!/bin/bash
+base=1
+declare -A s
+echo "${s[base]}"
+---
+=== indexes 229|case.sh|all
+#!/bin/bash
+base=1
+declare -A s
+s[base]=2; echo "${s[@]}"
+---
+2034 2:1-2:5 warning
+=== indexes 230|case.sh|all
+#!/bin/bash
+declare -A s
+echo "${s[base]}"
+---
+=== indexes 231|case.sh|all
+#!/bin/bash
+( base=1 )
+declare -A s
+echo "${s[$base]}"
+---
+2030 2:3-2:7 info
+2031 4:11-4:16 info
+=== indexes 232|case.sh|all
+#!/bin/bash
+( base=1 )
+declare -A s
+echo "${s[a/base]}" "${s[a.base]}"
+---
+2030 2:3-2:7 info
+2031 4:9-4:18 info
+2031 4:24-4:33 info
+=== indexes 233|case.sh|all
+#!/bin/bash
+( base=1 )
+declare -A s
+(( s[base]++ ))
+---
+2034 2:3-2:7 warning
+=== indexes 234|case.sh|all
+#!/bin/bash
+( base=1 )
+declare -A s
+echo "${s[@]:base}" "${s[x]:base}"
+---
+2030 2:3-2:7 info
+2031 4:9-4:18 info
+2031 4:24-4:33 info
+=== indexes 235|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[base]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:17 warning
+2031 3:9-3:16 info
+=== indexes 236|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[a.base]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:19 warning
+2031 3:9-3:18 info
+=== indexes 237|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[a-base]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:19 warning
+2031 3:9-3:18 info
+=== indexes 238|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s["base"]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:19 warning
+2031 3:9-3:18 info
+=== indexes 239|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s['base']}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:19 warning
+2031 3:9-3:18 info
+=== indexes 240|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s["a b"]}"
+---
+2034 2:3-2:7 warning
+2154 3:7-3:18 warning
+=== indexes 241|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s["a base"]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:21 warning
+2031 3:9-3:20 info
+=== indexes 242|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[$x.base]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:20 warning
+2031 3:9-3:19 info
+=== indexes 243|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[$x,base]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:20 warning
+2031 3:9-3:19 info
+=== indexes 244|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s["$x,base"]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:22 warning
+2031 3:9-3:21 info
+=== indexes 245|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[base-$x]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:20 warning
+2031 3:9-3:19 info
+=== indexes 246|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[${x}base]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:21 warning
+2031 3:9-3:20 info
+=== indexes 247|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[base$x]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:19 warning
+2031 3:9-3:18 info
+=== indexes 248|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[${x}_base]}"
+---
+2034 2:3-2:7 warning
+2154 3:7-3:22 warning
+=== indexes 249|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[a:base]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:19 warning
+2031 3:9-3:18 info
+=== indexes 250|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[base:]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:18 warning
+2031 3:9-3:17 info
+=== indexes 251|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[/base]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:18 warning
+2031 3:9-3:17 info
+=== indexes 252|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[a/base/c]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:21 warning
+2031 3:9-3:20 info
+=== indexes 253|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[-base]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:18 warning
+2031 3:9-3:17 info
+=== indexes 254|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[base.1]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:19 warning
+2031 3:9-3:18 info
+=== indexes 255|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[1base]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:18 warning
+2031 3:9-3:17 info
+=== indexes 256|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[a@base]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:19 warning
+2031 3:9-3:18 info
+=== indexes 257|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[a\ base]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:20 warning
+2031 3:9-3:19 info
+=== indexes 258|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s["a" base]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:21 warning
+2031 3:9-3:20 info
+=== indexes 259|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[base base]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:22 warning
+2031 3:9-3:21 info
+=== indexes 260|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[x$(base)]}"
+---
+2034 2:3-2:7 warning
+2154 3:7-3:21 warning
+=== indexes 261|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[base[1]]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:20 warning
+2031 3:9-3:19 info
+=== indexes 262|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[base%b]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:19 warning
+2031 3:9-3:18 info
+=== indexes 263|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[a+base]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:19 warning
+2031 3:9-3:18 info
+=== indexes 264|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[base=]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:18 warning
+2031 3:9-3:17 info
+=== indexes 265|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[é base]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:19 warning
+2031 3:9-3:18 info
+=== indexes 266|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s["$x"base]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:21 warning
+2031 3:9-3:20 info
+=== indexes 267|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[base"$x"]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:21 warning
+2031 3:9-3:20 info
+=== indexes 268|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s[base]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:16 info
+=== indexes 269|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s[a.base]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:18 info
+=== indexes 270|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s[a-base]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:18 info
+=== indexes 271|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s["base"]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:18 info
+=== indexes 272|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s['base']}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:18 info
+=== indexes 273|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s["a b"]}"
+---
+2034 2:17-2:21 warning
+=== indexes 274|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s["a base"]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:20 info
+=== indexes 275|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s[$x.base]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:19 info
+=== indexes 276|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s[$x,base]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:19 info
+=== indexes 277|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s["$x,base"]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:21 info
+=== indexes 278|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s[base-$x]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:19 info
+=== indexes 279|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s[${x}base]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:20 info
+=== indexes 280|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s[base$x]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:18 info
+=== indexes 281|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s[${x}_base]}"
+---
+2034 2:17-2:21 warning
+=== indexes 282|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s[a:base]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:18 info
+=== indexes 283|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s[base:]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:17 info
+=== indexes 284|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s[/base]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:17 info
+=== indexes 285|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s[a/base/c]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:20 info
+=== indexes 286|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s[-base]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:17 info
+=== indexes 287|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s[base.1]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:18 info
+=== indexes 288|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s[1base]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:17 info
+=== indexes 289|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s[a@base]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:18 info
+=== indexes 290|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s[a\ base]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:19 info
+=== indexes 291|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s["a" base]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:20 info
+=== indexes 292|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s[base base]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:21 info
+=== indexes 293|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s[x$(base)]}"
+---
+2034 2:17-2:21 warning
+=== indexes 294|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s[base[1]]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:19 info
+=== indexes 295|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s[base%b]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:18 info
+=== indexes 296|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s[a+base]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:18 info
+=== indexes 297|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s[base=]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:17 info
+=== indexes 298|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s[é base]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:18 info
+=== indexes 299|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s["$x"base]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:20 info
+=== indexes 300|case.sh|all
+#!/bin/bash
+declare -A s; ( base=1 )
+echo "${s[base"$x"]}"
+---
+2030 2:17-2:21 info
+2031 3:9-3:20 info
+=== indexes 301|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${#s[base]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:18 warning
+2031 3:9-3:17 info
+=== indexes 302|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${!s[base]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:18 warning
+2031 3:9-3:17 info
+=== indexes 303|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[base]:-x}"
+---
+2030 2:3-2:7 info
+2031 3:9-3:19 info
+=== indexes 304|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[base]%x}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:19 warning
+2031 3:9-3:18 info
+=== indexes 305|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[base]:1}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:19 warning
+2031 3:9-3:18 info
+=== indexes 306|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[base]:base}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:22 warning
+2031 3:9-3:21 info
+=== indexes 307|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[base]//a/b}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:22 warning
+2031 3:9-3:21 info
+=== indexes 308|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[base+1]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:19 warning
+2031 3:9-3:18 info
+=== indexes 309|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[base]+$base}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:23 warning
+2031 3:9-3:22 info
+2031 3:17-3:22 info
+=== indexes 310|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[$((base))]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:22 warning
+2031 3:14-3:18 info
+=== indexes 311|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[$base]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:18 warning
+2031 3:11-3:16 info
+=== indexes 312|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[${base}]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:20 warning
+2031 3:11-3:18 info
+=== indexes 313|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[base]^^}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:19 warning
+2031 3:9-3:18 info
+=== indexes 314|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[ base ]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:19 warning
+2031 3:9-3:18 info
+=== indexes 315|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[*]}"
+---
+2034 2:3-2:7 warning
+2154 3:7-3:14 warning
+=== indexes 316|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[base]=x}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:19 warning
+2031 3:9-3:18 info
+=== indexes 317|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${#s[a.base]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:20 warning
+2031 3:9-3:19 info
+=== indexes 318|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[a.base]:-x}"
+---
+2030 2:3-2:7 info
+2031 3:9-3:21 info
+=== indexes 319|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "$s[base]"
+---
+2034 2:3-2:7 warning
+1087 3:7-3:7 error
+2154 3:7-3:9 warning
+=== indexes 320|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[(base+1)*2]}"
+---
+2030 2:3-2:7 info
+2154 3:7-3:23 warning
+2031 3:9-3:22 info
+=== indexes 321|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[-1]}"
+---
+2034 2:3-2:7 warning
+2154 3:7-3:15 warning
+=== indexes 322|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${s[`base`]}"
+---
+2034 2:3-2:7 warning
+2154 3:7-3:19 warning
+2006 3:11-3:17 style
+=== indexes 323|case.sh|all
+#!/bin/bash
+( base=1 )
+echo "${base[base]}"
+---
+2030 2:3-2:7 info
+2031 3:7-3:20 info
+2031 3:9-3:19 info
+=== indexes 324|case.sh|all
+#!/bin/bash
+echo "${s[x]+y}"
+---
+2154 2:7-2:16 warning
+=== indexes 325|case.sh|all
+#!/bin/bash
+echo "${s[1]+y}"
+---
+2154 2:7-2:16 warning
+=== indexes 326|case.sh|all
+#!/bin/bash
+echo "${s[x]:+y}"
+---
+2154 2:7-2:17 warning
+=== indexes 327|case.sh|all
+#!/bin/bash
+echo "${s[x]-y}"
+---
+=== indexes 328|case.sh|all
+#!/bin/bash
+echo "${s[x]:-y}"
+---
+=== indexes 329|case.sh|all
+#!/bin/bash
+echo "${s[x]=y}"
+---
+2154 2:7-2:16 warning
+=== indexes 330|case.sh|all
+#!/bin/bash
+echo "${s[1]=y}"
+---
+2154 2:7-2:16 warning
+=== indexes 331|case.sh|all
+#!/bin/bash
+echo "${s[1]:=y}"
+---
+2154 2:7-2:17 warning
+=== indexes 332|case.sh|all
+#!/bin/bash
+echo "${s[x]?y}"
+---
+=== indexes 333|case.sh|all
+#!/bin/bash
+echo "${s[1]:?y}"
+---
+=== indexes 334|case.sh|all
+#!/bin/bash
+echo "${s[a.b]+y}"
+---
+2154 2:7-2:18 warning
+=== indexes 335|case.sh|all
+#!/bin/bash
+echo "${s[@]+y}"
+---
+2154 2:7-2:16 warning
+=== indexes 336|case.sh|all
+#!/bin/bash
+echo "${s[@]+"${s[@]}"}"
+---
+2154 2:15-2:22 warning
+=== indexes 337|case.sh|all
+#!/bin/bash
+echo "${s[*]-y}"
+---
+=== indexes 338|case.sh|all
+#!/bin/bash
+echo "${s[@]=y}"
+---
+2154 2:7-2:16 warning
+=== indexes 339|case.sh|all
+#!/bin/bash
+echo "${s[x]+$x}"
+---
+2154 2:7-2:17 warning
+=== indexes 340|case.sh|all
+#!/bin/bash
+echo "${s[$i]+y}"
+---
+2154 2:7-2:17 warning
+=== indexes 341|case.sh|all
+#!/bin/bash
+echo "${s[x-1]+y}"
+---
+2154 2:7-2:18 warning
+=== indexes 342|case.sh|all
+#!/bin/bash
+echo "${s["x"]+y}"
+---
+2154 2:7-2:18 warning
+=== indexes 343|case.sh|all
+#!/bin/bash
+echo "${s[x]+y} $s"
+---
+2154 2:7-2:16 warning
+=== indexes 344|case.sh|all
+#!/bin/bash
+echo "${s[x]+y} ${s[z]}"
+---
+2154 2:7-2:16 warning
+=== indexes 345|case.sh|all
+#!/bin/bash
+echo "${#s[x]}"
+---
+2154 2:7-2:15 warning
+=== indexes 346|case.sh|all
+#!/bin/bash
+echo "${s[0]+y}"
+---
+2154 2:7-2:16 warning
+=== indexes 347|case.sh|all
+#!/bin/bash
+echo "${s[x]%y}"
+---
+2154 2:7-2:16 warning
+=== indexes 348|case.sh|all
+#!/bin/bash
+echo "$(( ${s[x]+y} ))"
+---
+2154 2:11-2:20 warning
+=== indexes 349|case.sh|all
+#!/bin/bash
+x=1; echo "${s[x]+y}"
+---
+2154 2:12-2:21 warning
+=== indexes 350|case.sh|all
+#!/bin/bash
+x=1; echo "${s[1]+y}"
+---
+2034 2:1-2:2 warning
+2154 2:12-2:21 warning
+=== indexes 351|case.sh|all
+#!/bin/bash
+x=1; echo "${s[x]:+y}"
+---
+2154 2:12-2:22 warning
+=== indexes 352|case.sh|all
+#!/bin/bash
+x=1; echo "${s[x]-y}"
+---
+=== indexes 353|case.sh|all
+#!/bin/bash
+x=1; echo "${s[x]:-y}"
+---
+=== indexes 354|case.sh|all
+#!/bin/bash
+x=1; echo "${s[x]=y}"
+---
+2154 2:12-2:21 warning
+=== indexes 355|case.sh|all
+#!/bin/bash
+x=1; echo "${s[1]=y}"
+---
+2034 2:1-2:2 warning
+2154 2:12-2:21 warning
+=== indexes 356|case.sh|all
+#!/bin/bash
+x=1; echo "${s[1]:=y}"
+---
+2034 2:1-2:2 warning
+2154 2:12-2:22 warning
+=== indexes 357|case.sh|all
+#!/bin/bash
+x=1; echo "${s[x]?y}"
+---
+=== indexes 358|case.sh|all
+#!/bin/bash
+x=1; echo "${s[1]:?y}"
+---
+2034 2:1-2:2 warning
+=== indexes 359|case.sh|all
+#!/bin/bash
+x=1; echo "${s[a.b]+y}"
+---
+2034 2:1-2:2 warning
+2154 2:12-2:23 warning
+=== indexes 360|case.sh|all
+#!/bin/bash
+x=1; echo "${s[@]+y}"
+---
+2034 2:1-2:2 warning
+2154 2:12-2:21 warning
+=== indexes 361|case.sh|all
+#!/bin/bash
+x=1; echo "${s[@]+"${s[@]}"}"
+---
+2034 2:1-2:2 warning
+2154 2:20-2:27 warning
+=== indexes 362|case.sh|all
+#!/bin/bash
+x=1; echo "${s[*]-y}"
+---
+2034 2:1-2:2 warning
+=== indexes 363|case.sh|all
+#!/bin/bash
+x=1; echo "${s[@]=y}"
+---
+2034 2:1-2:2 warning
+2154 2:12-2:21 warning
+=== indexes 364|case.sh|all
+#!/bin/bash
+x=1; echo "${s[x]+$x}"
+---
+2154 2:12-2:22 warning
+=== indexes 365|case.sh|all
+#!/bin/bash
+x=1; echo "${s[$i]+y}"
+---
+2034 2:1-2:2 warning
+2154 2:12-2:22 warning
+=== indexes 366|case.sh|all
+#!/bin/bash
+x=1; echo "${s[x-1]+y}"
+---
+2154 2:12-2:23 warning
+=== indexes 367|case.sh|all
+#!/bin/bash
+x=1; echo "${s["x"]+y}"
+---
+2154 2:12-2:23 warning
+=== indexes 368|case.sh|all
+#!/bin/bash
+x=1; echo "${s[x]+y} $s"
+---
+2154 2:12-2:21 warning
+=== indexes 369|case.sh|all
+#!/bin/bash
+x=1; echo "${s[x]+y} ${s[z]}"
+---
+2154 2:12-2:21 warning
+=== indexes 370|case.sh|all
+#!/bin/bash
+x=1; echo "${#s[x]}"
+---
+2154 2:12-2:20 warning
+=== indexes 371|case.sh|all
+#!/bin/bash
+x=1; echo "${s[0]+y}"
+---
+2034 2:1-2:2 warning
+2154 2:12-2:21 warning
+=== indexes 372|case.sh|all
+#!/bin/bash
+x=1; echo "${s[x]%y}"
+---
+2154 2:12-2:21 warning
+=== indexes 373|case.sh|all
+#!/bin/bash
+x=1; echo "$(( ${s[x]+y} ))"
+---
+2154 2:16-2:25 warning
+=== indexes 374|case.sh|all
+#!/bin/bash
+declare -A s; echo "${s[x]+y}"
+---
+=== indexes 375|case.sh|all
+#!/bin/bash
+declare -A s; echo "${s[1]+y}"
+---
+=== indexes 376|case.sh|all
+#!/bin/bash
+declare -A s; echo "${s[x]:+y}"
+---
+=== indexes 377|case.sh|all
+#!/bin/bash
+declare -A s; echo "${s[x]-y}"
+---
+=== indexes 378|case.sh|all
+#!/bin/bash
+declare -A s; echo "${s[x]:-y}"
+---
+=== indexes 379|case.sh|all
+#!/bin/bash
+declare -A s; echo "${s[x]=y}"
+---
+=== indexes 380|case.sh|all
+#!/bin/bash
+declare -A s; echo "${s[1]=y}"
+---
+=== indexes 381|case.sh|all
+#!/bin/bash
+declare -A s; echo "${s[1]:=y}"
+---
+=== indexes 382|case.sh|all
+#!/bin/bash
+declare -A s; echo "${s[x]?y}"
+---
+=== indexes 383|case.sh|all
+#!/bin/bash
+declare -A s; echo "${s[1]:?y}"
+---
+=== indexes 384|case.sh|all
+#!/bin/bash
+declare -A s; echo "${s[a.b]+y}"
+---
+=== indexes 385|case.sh|all
+#!/bin/bash
+declare -A s; echo "${s[@]+y}"
+---
+=== indexes 386|case.sh|all
+#!/bin/bash
+declare -A s; echo "${s[@]+"${s[@]}"}"
+---
+=== indexes 387|case.sh|all
+#!/bin/bash
+declare -A s; echo "${s[*]-y}"
+---
+=== indexes 388|case.sh|all
+#!/bin/bash
+declare -A s; echo "${s[@]=y}"
+---
+=== indexes 389|case.sh|all
+#!/bin/bash
+declare -A s; echo "${s[x]+$x}"
+---
+=== indexes 390|case.sh|all
+#!/bin/bash
+declare -A s; echo "${s[$i]+y}"
+---
+=== indexes 391|case.sh|all
+#!/bin/bash
+declare -A s; echo "${s[x-1]+y}"
+---
+=== indexes 392|case.sh|all
+#!/bin/bash
+declare -A s; echo "${s["x"]+y}"
+---
+=== indexes 393|case.sh|all
+#!/bin/bash
+declare -A s; echo "${s[x]+y} $s"
+---
+2128 2:31-2:33 warning
+=== indexes 394|case.sh|all
+#!/bin/bash
+declare -A s; echo "${s[x]+y} ${s[z]}"
+---
+=== indexes 395|case.sh|all
+#!/bin/bash
+declare -A s; echo "${#s[x]}"
+---
+=== indexes 396|case.sh|all
+#!/bin/bash
+declare -A s; echo "${s[0]+y}"
+---
+=== indexes 397|case.sh|all
+#!/bin/bash
+declare -A s; echo "${s[x]%y}"
+---
+=== indexes 398|case.sh|all
+#!/bin/bash
+declare -A s; echo "$(( ${s[x]+y} ))"
+---
+=== indexes 399|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+exit 1
+---
+2329 2:1-2:28 info
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+=== indexes 400|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+if a; then exit; fi
+---
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+2319 2:23-2:25 warning
+=== indexes 401|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+if a; then exit; else exit 1; fi
+---
+2329 2:1-2:28 info
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+=== indexes 402|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+a || exit 1
+---
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+2319 2:23-2:25 warning
+=== indexes 403|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+a && exit
+---
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+2319 2:23-2:25 warning
+=== indexes 404|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+{ exit; }
+---
+2329 2:1-2:28 info
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+=== indexes 405|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+( exit )
+---
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+2319 2:23-2:25 warning
+=== indexes 406|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+exec a
+---
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+2319 2:23-2:25 warning
+=== indexes 407|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+return
+---
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+2319 2:23-2:25 warning
+=== indexes 408|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+x=$(exit)
+---
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+2319 2:23-2:25 warning
+2034 3:1-3:2 warning
+=== indexes 409|case.sh|all
+#!/bin/bash
+exit 1
+f() { [ a = $b ] || c $?; }
+---
+2317 3:1-3:28 info
+2329 3:1-3:28 info
+2154 3:13-3:15 warning
+2086 3:13-3:15 info
+=== indexes 410|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+g() { f; }
+exit 1
+---
+2329 2:1-2:28 info
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+2329 3:1-3:11 info
+=== indexes 411|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+g() { f; }
+g
+exit 1
+---
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+2319 2:23-2:25 warning
+=== indexes 412|case.sh|all
+#!/bin/bash
+g() { f; }
+f() { [ a = $b ] || c $?; }
+g
+exit 1
+---
+2154 3:13-3:15 warning
+2086 3:13-3:15 info
+2319 3:23-3:25 warning
+=== indexes 413|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+f
+exit 1
+---
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+2319 2:23-2:25 warning
+=== indexes 414|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+trap f EXIT
+exit 1
+---
+2329 2:1-2:28 info
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+=== indexes 415|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+a f
+exit 1
+---
+2329 2:1-2:28 info
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+=== indexes 416|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+exit 1
+f
+---
+2329 2:1-2:28 info
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+2317 4:1-4:2 info
+=== indexes 417|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+while a; do exit; done
+---
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+2319 2:23-2:25 warning
+=== indexes 418|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+while :; do exit; done
+---
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+2319 2:23-2:25 warning
+=== indexes 419|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+for i in a; do exit; done
+---
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+2319 2:23-2:25 warning
+2034 3:1-3:4 warning
+2043 3:10-3:11 warning
+=== indexes 420|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+case $x in a) exit;; *) exit;; esac
+---
+2329 2:1-2:28 info
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+2154 3:6-3:8 warning
+=== indexes 421|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+case $x in a) exit;; esac
+---
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+2319 2:23-2:25 warning
+2154 3:6-3:8 warning
+=== indexes 422|case.sh|all
+#!/bin/bash
+g() { f() { [ a = $b ] || c $?; }; exit; }
+g
+---
+2329 2:7-2:34 info
+2154 2:19-2:21 warning
+2086 2:19-2:21 info
+=== indexes 423|case.sh|all
+#!/bin/bash
+g() { f() { [ a = $b ] || c $?; }; }
+g
+exit
+---
+2329 2:7-2:34 info
+2154 2:19-2:21 warning
+2086 2:19-2:21 info
+=== indexes 424|case.sh|all
+#!/bin/bash
+g() { f() { [ a = $b ] || c $?; }; return; }
+g
+---
+2154 2:19-2:21 warning
+2086 2:19-2:21 info
+2319 2:29-2:31 warning
+=== indexes 425|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+die() { exit 1; }
+die
+---
+2329 2:1-2:28 info
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+=== indexes 426|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+[ a ] && f
+exit
+---
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+2319 2:23-2:25 warning
+2078 3:3-3:4 error
+=== indexes 427|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+x=$(f)
+exit
+---
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+2319 2:23-2:25 warning
+2034 3:1-3:2 warning
+=== indexes 428|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+(f)
+exit
+---
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+2319 2:23-2:25 warning
+=== indexes 429|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+command f
+exit
+---
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+2319 2:23-2:25 warning
+=== indexes 430|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+! f
+exit
+---
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+2319 2:23-2:25 warning
+=== indexes 431|case.sh|all
+#!/bin/bash
+exit 1
+[ a = $b ] || c $?
+---
+2154 3:7-3:9 warning
+2086 3:7-3:9 info
+=== indexes 432|case.sh|all
+#!/bin/bash
+if a; then exit 1; [ a = $b ] || c $?; fi
+---
+2154 2:26-2:28 warning
+2086 2:26-2:28 info
+=== indexes 433|case.sh|all
+#!/bin/bash
+f() { exit; [ a = $b ] || c $?; }
+---
+2154 2:19-2:21 warning
+2086 2:19-2:21 info
+=== indexes 434|case.sh|all
+#!/bin/bash
+f() { return; [ a = $b ] || c $?; }
+f
+---
+2154 2:21-2:23 warning
+2086 2:21-2:23 info
+=== indexes 435|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+exit 1 &
+---
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+2319 2:23-2:25 warning
+=== indexes 436|case.sh|all
+#!/bin/bash
+f() { [ a = $b ] || c $?; }
+exit | a
+---
+2154 2:13-2:15 warning
+2086 2:13-2:15 info
+2319 2:23-2:25 warning
+=== indexes 437|case.sh|all
+#!/bin/bash
+( f() { [ a = $b ] || c $?; }; exit )
+---
+2329 2:3-2:30 info
+2154 2:15-2:17 warning
+2086 2:15-2:17 info
+=== indexes 438|case.sh|all
+#!/bin/bash
+( f() { [ a = $b ] || c $?; } )
+exit
+---
+2329 2:3-2:31 info
+2154 2:15-2:17 warning
+2086 2:15-2:17 info
+=== indexes 439|case.sh|all
+#!/bin/bash
+( f() { [ a = $b ] || c $?; }; f )
+exit
+---
+2154 2:15-2:17 warning
+2086 2:15-2:17 info
+2319 2:25-2:27 warning
+=== indexes 440|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+exit 1
+---
+2329 2:1-2:22 info
+=== indexes 441|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+if a; then exit; fi
+---
+2320 2:17-2:19 warning
+=== indexes 442|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+if a; then exit; else exit 1; fi
+---
+2329 2:1-2:22 info
+=== indexes 443|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+a || exit 1
+---
+2320 2:17-2:19 warning
+=== indexes 444|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+a && exit
+---
+2320 2:17-2:19 warning
+=== indexes 445|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+{ exit; }
+---
+2329 2:1-2:22 info
+=== indexes 446|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+( exit )
+---
+2320 2:17-2:19 warning
+=== indexes 447|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+exec a
+---
+2320 2:17-2:19 warning
+=== indexes 448|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+return
+---
+2320 2:17-2:19 warning
+=== indexes 449|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+x=$(exit)
+---
+2320 2:17-2:19 warning
+2034 3:1-3:2 warning
+=== indexes 450|case.sh|all
+#!/bin/bash
+exit 1
+f() { echo a; c $?; }
+---
+2317 3:1-3:22 info
+2329 3:1-3:22 info
+=== indexes 451|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+g() { f; }
+exit 1
+---
+2329 2:1-2:22 info
+2329 3:1-3:11 info
+=== indexes 452|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+g() { f; }
+g
+exit 1
+---
+2320 2:17-2:19 warning
+=== indexes 453|case.sh|all
+#!/bin/bash
+g() { f; }
+f() { echo a; c $?; }
+g
+exit 1
+---
+2320 3:17-3:19 warning
+=== indexes 454|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+f
+exit 1
+---
+2320 2:17-2:19 warning
+=== indexes 455|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+trap f EXIT
+exit 1
+---
+2329 2:1-2:22 info
+=== indexes 456|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+a f
+exit 1
+---
+2329 2:1-2:22 info
+=== indexes 457|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+exit 1
+f
+---
+2329 2:1-2:22 info
+2317 4:1-4:2 info
+=== indexes 458|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+while a; do exit; done
+---
+2320 2:17-2:19 warning
+=== indexes 459|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+while :; do exit; done
+---
+2320 2:17-2:19 warning
+=== indexes 460|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+for i in a; do exit; done
+---
+2320 2:17-2:19 warning
+2034 3:1-3:4 warning
+2043 3:10-3:11 warning
+=== indexes 461|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+case $x in a) exit;; *) exit;; esac
+---
+2329 2:1-2:22 info
+2154 3:6-3:8 warning
+=== indexes 462|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+case $x in a) exit;; esac
+---
+2320 2:17-2:19 warning
+2154 3:6-3:8 warning
+=== indexes 463|case.sh|all
+#!/bin/bash
+g() { f() { echo a; c $?; }; exit; }
+g
+---
+2329 2:7-2:28 info
+=== indexes 464|case.sh|all
+#!/bin/bash
+g() { f() { echo a; c $?; }; }
+g
+exit
+---
+2329 2:7-2:28 info
+=== indexes 465|case.sh|all
+#!/bin/bash
+g() { f() { echo a; c $?; }; return; }
+g
+---
+2320 2:23-2:25 warning
+=== indexes 466|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+die() { exit 1; }
+die
+---
+2329 2:1-2:22 info
+=== indexes 467|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+[ a ] && f
+exit
+---
+2320 2:17-2:19 warning
+2078 3:3-3:4 error
+=== indexes 468|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+x=$(f)
+exit
+---
+2320 2:17-2:19 warning
+2034 3:1-3:2 warning
+=== indexes 469|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+(f)
+exit
+---
+2320 2:17-2:19 warning
+=== indexes 470|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+command f
+exit
+---
+2320 2:17-2:19 warning
+=== indexes 471|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+! f
+exit
+---
+2320 2:17-2:19 warning
+=== indexes 472|case.sh|all
+#!/bin/bash
+exit 1
+echo a; c $?
+---
+2317 3:1-3:7 info
+2317 3:9-3:13 info
+=== indexes 473|case.sh|all
+#!/bin/bash
+if a; then exit 1; echo a; c $?; fi
+---
+2317 2:20-2:26 info
+2317 2:28-2:32 info
+=== indexes 474|case.sh|all
+#!/bin/bash
+f() { exit; echo a; c $?; }
+---
+2317 2:13-2:19 info
+2317 2:21-2:25 info
+=== indexes 475|case.sh|all
+#!/bin/bash
+f() { return; echo a; c $?; }
+f
+---
+2317 2:15-2:21 info
+2317 2:23-2:27 info
+=== indexes 476|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+exit 1 &
+---
+2320 2:17-2:19 warning
+=== indexes 477|case.sh|all
+#!/bin/bash
+f() { echo a; c $?; }
+exit | a
+---
+2320 2:17-2:19 warning
+=== indexes 478|case.sh|all
+#!/bin/bash
+( f() { echo a; c $?; }; exit )
+---
+2329 2:3-2:24 info
+=== indexes 479|case.sh|all
+#!/bin/bash
+( f() { echo a; c $?; } )
+exit
+---
+2329 2:3-2:25 info
+=== indexes 480|case.sh|all
+#!/bin/bash
+( f() { echo a; c $?; }; f )
+exit
+---
+2320 2:19-2:21 warning
+=== indexes 481|case.sh|all
+#!/bin/bash
+echo "${s[@]+"$s"}"
+---
+2154 2:15-2:17 warning
+=== indexes 482|case.sh|all
+#!/bin/bash
+echo "${s[x]+"${s[x]}"}"
+---
+2154 2:15-2:22 warning
+=== indexes 483|case.sh|all
+#!/bin/bash
+echo "${s[x]+"$s"}"
+---
+2154 2:15-2:17 warning
+=== indexes 484|case.sh|all
+#!/bin/bash
+echo "${s[x]+${s[y]}}"
+---
+2154 2:14-2:21 warning
+=== indexes 485|case.sh|all
+#!/bin/bash
+echo "${s[x]:+${s[x]}}"
+---
+2154 2:15-2:22 warning
+=== indexes 486|case.sh|all
+#!/bin/bash
+echo "${s[x]=${s[x]}}"
+---
+2154 2:14-2:21 warning
+=== indexes 487|case.sh|all
+#!/bin/bash
+echo "${s+${s[x]}}"
+---
+=== indexes 488|case.sh|all
+#!/bin/bash
+echo "${s[x]+a ${s[y]-z}}"
+---
+=== indexes 489|case.sh|all
+#!/bin/bash
+echo "${s[x]+y} ${s[x]-y}"
+---
+2154 2:7-2:16 warning
+=== indexes 490|case.sh|all
+#!/bin/bash
+echo "${s[x]-y} ${s[x]+y}"
+---
+=== indexes 491|case.sh|all
+#!/bin/bash
+echo "${s[x]+y} ${s-y}"
+---
+2154 2:7-2:16 warning
+=== indexes 492|case.sh|all
+#!/bin/bash
+echo "${s[x]+$t}"
+---
+2154 2:7-2:17 warning
+=== indexes 493|case.sh|all
+#!/bin/bash
+echo "${s[x]+$t} $t"
+---
+2154 2:7-2:17 warning
+=== indexes 494|case.sh|all
+#!/bin/bash
+echo "${s[x]=y} ${s[x]}"
+---
+2154 2:7-2:16 warning
+=== indexes 495|case.sh|all
+#!/bin/bash
+echo "${s[x]-$s}"
+---
+2154 2:14-2:16 warning
+=== indexes 496|case.sh|all
+#!/bin/bash
+echo "${s[@]+"${s[@]}"} $s"
+---
+2145 2:7-2:24 error
+2154 2:15-2:22 warning
+=== indexes 497|case.sh|all
+#!/bin/bash
+echo "$s ${s[@]+"${s[@]}"}"
+---
+2154 2:7-2:9 warning
+2145 2:10-2:27 error
+=== indexes 498|case.sh|all
+#!/bin/bash
+echo "${s+y} $s"
+---
+=== indexes 499|case.sh|all
+#!/bin/bash
+echo "${s[x]?y} $s"
+---
+=== indexes 500|case.sh|all
+#!/bin/bash
+echo "${s[x]-y} $s"
+---
+=== indexes 501|case.sh|all
+#!/bin/bash
+echo "${s[@]:+y}"
+---
+2154 2:7-2:17 warning
+=== indexes 502|case.sh|all
+#!/bin/bash
+echo "${s[@]:+y} ${#s[@]}"
+---
+2145 2:7-2:17 error
+2154 2:7-2:17 warning

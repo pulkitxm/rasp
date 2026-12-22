@@ -85,6 +85,62 @@ fn has_flag(decl: &DeclClause, flag: char) -> bool {
     flags(decl).any(|text| text.contains(flag))
 }
 
+fn in_index(tree: &Tree<'_>, id: Id) -> bool {
+    let mut inner = id;
+    for id in tree.ancestors(id) {
+        match tree.node(id) {
+            Node::Part(WordPart::Param(param)) if !param.naked_index() => {
+                return param.index.is_some()
+                    && tree
+                        .children(id)
+                        .find(|id| matches!(tree.node(*id), Node::Arithm(_)))
+                        == Some(inner);
+            }
+            Node::Part(WordPart::Param(_) | WordPart::Double(_))
+            | Node::Arithm(_)
+            | Node::Word(_) => {}
+            _ => return false,
+        }
+        inner = id;
+    }
+    false
+}
+
+fn index_names<'a>(tree: &Tree<'a>, id: Id) -> Vec<&'a str> {
+    let index = tree
+        .children(id)
+        .find(|id| matches!(tree.node(*id), Node::Arithm(_)));
+    let Some(index) = index else {
+        return Vec::new();
+    };
+    let (mut start, stop) = tree.span(index);
+    let mut pieces = Vec::new();
+    let mut id = index;
+    while id < tree.after(index) {
+        if matches!(tree.node(id), Node::Part(part)
+            if !matches!(part, WordPart::Lit(_) | WordPart::Single(_) | WordPart::Double(_))
+                && !matches!(part, WordPart::Param(param) if param.naked_index()))
+        {
+            let (from, to) = tree.span(id);
+            pieces.push((start, from));
+            start = to;
+            id = tree.after(id);
+        } else {
+            id += 1;
+        }
+    }
+    pieces.push((start, stop));
+    pieces
+        .into_iter()
+        .flat_map(|piece| {
+            tree.text(piece)
+                .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        })
+        .map(|name| name.trim_start_matches(|c: char| c.is_ascii_digit()))
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
 fn names_in(text: &str) -> impl Iterator<Item = &str> {
     text.split('$').skip(1).filter_map(|rest| {
         let rest = rest.strip_prefix('{').unwrap_or(rest);
@@ -326,6 +382,12 @@ impl<'a> Vars<'a> {
         if param.names.is_some() {
             return;
         }
+        if param.index.is_some() && !param.naked_index() {
+            let (start, stop) = tree.span(id);
+            for name in index_names(tree, id) {
+                self.read(name, (start + 2, stop - 1), true);
+            }
+        }
         let nested = tree.ancestors(id).any(|id| {
             matches!(tree.node(id), Node::Part(WordPart::Param(outer))
                 if !outer.naked_index()
@@ -334,16 +396,15 @@ impl<'a> Vars<'a> {
                             && outer.exp.as_ref().is_some_and(|exp| guards(exp.op)))))
         });
         let field = is_field(param);
-        let safe = nested || (!field && param.exp.as_ref().is_some_and(|exp| guards(exp.op)));
-        if param.naked_index() && is_target(tree, id) {
+        let op = param.exp.as_ref().map(|exp| exp.op).filter(|_| !field);
+        let indexed = param.index.is_some();
+        let sets = matches!(op, Some(Token::Assgn | Token::ColAssgn));
+        let adds = matches!(op, Some(Token::Plus | Token::ColPlus));
+        let safe = nested || (op.is_some_and(guards) && !(indexed && (sets || adds)));
+        if param.naked_index() && (is_target(tree, id) || in_index(tree, id)) {
             return;
         }
-        if !field
-            && param
-                .exp
-                .as_ref()
-                .is_some_and(|exp| matches!(exp.op, Token::Assgn | Token::ColAssgn))
-        {
+        if sets && !indexed {
             _ = self.guarded.insert(name.into());
             self.read(name, tree.span(id), safe);
             let used = Use {
@@ -410,6 +471,7 @@ impl<'a> Vars<'a> {
                     && is_name(&lit.value)
                     && !plain_target(tree, id)
                     && !self.is_index(tree, id)
+                    && !in_index(tree, id)
                 {
                     let safe = tree.ancestors(id).any(|id| {
                         matches!(tree.node(id), Node::Part(WordPart::Param(param)) if !param.naked_index())

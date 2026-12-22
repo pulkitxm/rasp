@@ -49,7 +49,6 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     reach::run(lint);
     variables::run(lint);
     commands::run(lint);
-    printed::run(lint);
     posix::run(lint);
     expand::run(lint);
     tests::run(lint);

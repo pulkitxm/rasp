@@ -6,6 +6,7 @@ use super::flow::{CallSite, Function, Graph, Live, Point, Program};
 use super::words::arguments;
 use super::{Lint, Severity};
 use crate::ast::{CaseClause, Command, Stmt, WordPart};
+use crate::lint::checks::printed::after_output;
 use crate::lint::flow::plain;
 use crate::lint::shell::Shell;
 use crate::lint::tree::{Id, Tree};
@@ -79,6 +80,8 @@ struct Status<'t, 'a> {
     scope: Scope,
     assigned: bool,
     uses: Vec<Use>,
+    printed: HashMap<Id, Point>,
+    finish: Point,
     asked: usize,
     asking: HashSet<Point>,
     functions: Vec<Function>,
@@ -109,6 +112,8 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         },
         assigned: false,
         uses: Vec::new(),
+        printed: after_output(tree).into_iter().map(|id| (id, 0)).collect(),
+        finish: 0,
         asked: 0,
         asking: HashSet::new(),
         functions: Vec::new(),
@@ -119,15 +124,25 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         starts: Vec::new(),
     };
     status.at = status.graph.point();
+    status.finish = status.graph.point();
+    status.scope.back = Some(status.finish);
     status.starts.push(status.at);
     drop(status.children(0, Origin::other()));
-    let (early, found) = status.report();
+    let (early, found, printed) = status.report();
     for id in early {
         lint.span(
             2218,
             Severity::Error,
             command_span(tree, id),
             "This function is defined only later in the script.",
+        );
+    }
+    for id in printed {
+        lint.at(
+            2320,
+            Severity::Warning,
+            id,
+            "This `$?` is the status of the `echo` or `printf` before it.",
         );
     }
     for id in found {
@@ -141,11 +156,12 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
 }
 
 impl<'a> Status<'_, 'a> {
-    fn report(mut self) -> (Vec<Id>, Vec<Id>) {
-        if self.uses.is_empty() && self.early.is_empty() {
-            return (Vec::new(), Vec::new());
+    fn report(mut self) -> (Vec<Id>, Vec<Id>, Vec<Id>) {
+        if self.uses.is_empty() && self.early.is_empty() && self.printed.is_empty() {
+            return (Vec::new(), Vec::new(), Vec::new());
         }
-        self.graph.edge(self.at, Graph::EXIT);
+        self.graph.edge(self.at, self.finish);
+        self.graph.edge(self.finish, Graph::EXIT);
         for index in self.names.values().flatten() {
             if let Some(function) = self.functions.get_mut(*index) {
                 function.kept = true;
@@ -201,7 +217,7 @@ impl<'a> Status<'_, 'a> {
             graph: &self.graph,
             functions: &self.functions,
             calls: &calls,
-            end: self.at,
+            end: self.finish,
         };
         let live = Live::new(program, &self.starts);
         let entries: HashSet<Point> = self.functions.iter().map(|each| each.entry).collect();
@@ -218,7 +234,14 @@ impl<'a> Status<'_, 'a> {
             })
             .map(|found| found.id)
             .collect();
-        (early, found)
+        let mut printed: Vec<Id> = self
+            .printed
+            .iter()
+            .filter(|(_, at)| live.reaches(**at))
+            .map(|(id, _)| *id)
+            .collect();
+        printed.sort_unstable();
+        (early, found, printed)
     }
 
     fn define(&mut self, id: Id, name: Option<&'a str>) {
@@ -352,6 +375,10 @@ impl<'a> Status<'_, 'a> {
         match self.tree.node(id) {
             Node::Comment(_) | Node::Lit(_) => status,
             Node::Part(WordPart::Param(param)) => {
+                if self.printed.contains_key(&id) {
+                    let at = self.step();
+                    _ = self.printed.insert(id, at);
+                }
                 if param_name(param) == Some("?") && !status.other && !status.tests.is_empty() {
                     let at = self.step();
                     self.uses.push(Use {
