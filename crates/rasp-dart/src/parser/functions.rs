@@ -168,7 +168,7 @@ impl Parser {
             self.refuse(&modifiers, &[TokenKind::KwVar, TokenKind::KwFinal])?;
         }
         let name = if field.is_some() {
-            Some(self.declared_name()?)
+            Some(self.member_name_or_new()?)
         } else if function_type
             && !kind.is_named()
             && !self.is_word()
@@ -178,7 +178,10 @@ impl Parser {
         } else {
             Some(self.scoped_name()?)
         };
-        let function_typed_suffix = self.parameter_suffix()?;
+        let function_typed_suffix = match name {
+            Some(name) if self.kind_of(name) == TokenKind::KwNew => None,
+            _ => self.parameter_suffix()?,
+        };
         if function_typed_suffix.is_some() {
             if !primary {
                 self.refuse(&modifiers, &[TokenKind::KwVar, TokenKind::KwFinal])?;
