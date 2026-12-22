@@ -1,0 +1,146 @@
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+use super::options::{Levels, Options, Severity};
+use super::patterns::compiled;
+use crate::characters::{character_count, characters};
+use crate::syntax::{DeclModifierListSyntax, Keyword, SyntaxCollection};
+
+static ALPHANUMERIC: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[\p{L}\p{M}\p{N}]$").expect("the pattern is valid"));
+
+pub struct Limits {
+    pub min: Levels,
+    pub max: Levels,
+    pub excluded: &'static [&'static str],
+}
+
+pub struct NameOptions {
+    min: Levels,
+    max: Levels,
+    excluded: Vec<Regex>,
+    allowed_symbols: Vec<String>,
+    pub unallowed_symbols: Severity,
+    start: Option<Severity>,
+}
+
+impl NameOptions {
+    pub fn new(options: &Options, defaults: &Limits) -> Self {
+        let levels =
+            |key, default: Levels| options.nested(key).levels(default.warning, default.error);
+        let excluded = options.strings("excluded").unwrap_or_else(|| {
+            defaults
+                .excluded
+                .iter()
+                .map(|&name| name.to_owned())
+                .collect()
+        });
+        Self {
+            min: levels("min_length", defaults.min),
+            max: levels("max_length", defaults.max),
+            excluded: excluded
+                .iter()
+                .filter_map(|pattern| compiled(&format!("^{pattern}$")))
+                .collect(),
+            allowed_symbols: options.strings("allowed_symbols").unwrap_or_default(),
+            unallowed_symbols: options
+                .severity_of("unallowed_symbols_severity")
+                .unwrap_or(Severity::Error),
+            start: match options.string("validates_start_with_lowercase") {
+                Some("off") => None,
+                Some(name) => Severity::from_name(name).or(Some(Severity::Error)),
+                None => Some(Severity::Error),
+            },
+        }
+    }
+
+    pub fn excludes(&self, name: &str) -> bool {
+        self.excluded.iter().any(|regex| regex.is_match(name))
+    }
+
+    pub fn allows_symbols_of(&self, name: &str) -> bool {
+        name.chars().all(|c| {
+            is_alphanumeric(c)
+                || self
+                    .allowed_symbols
+                    .iter()
+                    .any(|allowed| allowed.contains(c))
+        })
+    }
+
+    pub fn case_severity(&self, name: &str) -> Option<Severity> {
+        let first = characters(name).next()?;
+        self.start
+            .filter(|_| !self.allowed_symbols.iter().any(|allowed| allowed == first))
+    }
+
+    pub fn length_severity(&self, name: &str) -> Option<Severity> {
+        let length = character_count(name);
+        let is_error = self.min.error.is_some_and(|min| length < min)
+            || self.max.error.is_some_and(|max| length > max);
+        let is_warning = length < self.min.warning || length > self.max.warning;
+        if is_error {
+            Some(Severity::Error)
+        } else {
+            is_warning.then_some(Severity::Warning)
+        }
+    }
+
+    pub fn length_reason(&self, kind: &str, name: &str) -> String {
+        let (min, max) = (self.min, self.max);
+        format!(
+            "{kind} name '{name}' should be between {} and {} characters long",
+            min.warning.max(min.error.unwrap_or_default()),
+            max.warning.min(max.error.unwrap_or(max.warning)),
+        )
+    }
+}
+
+pub fn symbols_reason(kind: &str, name: &str) -> String {
+    format!("{kind} name '{name}' should only contain alphanumeric and other allowed characters")
+}
+
+fn is_alphanumeric(c: char) -> bool {
+    if c.is_ascii() {
+        c.is_ascii_alphanumeric()
+    } else {
+        ALPHANUMERIC.is_match(c.encode_utf8(&mut [0; 4]))
+    }
+}
+
+pub fn starts_uppercase(name: &str) -> bool {
+    characters(name)
+        .next()
+        .is_some_and(|first| first == first.to_uppercase())
+}
+
+pub fn starts_as_type_name(name: &str) -> bool {
+    let mut characters = characters(name);
+    starts_uppercase(name)
+        && characters
+            .nth(1)
+            .is_none_or(|second| second == second.to_lowercase())
+}
+
+pub fn without_backticks(name: &str) -> &str {
+    name.strip_prefix('`')
+        .and_then(|name| name.strip_suffix('`'))
+        .unwrap_or(name)
+}
+
+pub fn has_modifier(modifiers: DeclModifierListSyntax<'_>, keyword: Keyword) -> bool {
+    modifiers
+        .iter()
+        .any(|modifier| modifier.name().is_keyword(keyword))
+}
+
+pub fn is_private(modifiers: DeclModifierListSyntax<'_>) -> bool {
+    modifiers.iter().any(|modifier| {
+        modifier.detail().is_none()
+            && matches!(
+                modifier.name().keyword(),
+                Some(Keyword::Private | Keyword::Fileprivate)
+            )
+    })
+}
