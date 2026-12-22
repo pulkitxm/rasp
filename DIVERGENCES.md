@@ -211,6 +211,19 @@ rasp prints the following, which renders `<p>Read the<em>\n    docs\n  </em>toda
 
 Checked with `astro build` on Astro 7.4.14.
 
+## JavaScript: `lint --fix` keeps a regex test on a value that may not be a string
+
+oxlint 1.98.0 rewrites `/^touch/.test(event.type)` (`unicorn/prefer-string-starts-ends-with`). The regex returns `false` for `undefined`, `null` and numbers, and `startsWith` throws an error for them:
+
+```js
+/^touch/.test(event.type);
+
+// oxlint --fix
+event.type.startsWith("touch");
+```
+
+rasp reports the finding and leaves the code as it is, unless the value is a string or a template literal. The ESLint plugin does not fix such a value on its own either.
+
 ## PHP: the project's oldest PHP version decides the syntax
 
 mago 1.66.3 formats for the newest PHP version unless a mago config names another one. In a project that supports PHP 8.1, as this `composer.json` says, it writes code that PHP 8.1 refuses:
@@ -352,6 +365,27 @@ SELECT x FROM a
 rasp reports all of them, here on lines 2 and 5. `rasp fmt` and
 `rasp lint --fix` correct all of them, as sqruff does.
 
+## Ruby: `lint --fix` leaves out corrections that change the program
+
+Some corrections that RuboCop 1.93.0 calls safe delete code or change what it does. rasp reports these findings and leaves the code as written.
+
+The specification below loses its assertion, and the settings file for Compass, which reads the local variables, loses its settings:
+
+```ruby
+result.should == 2
+css_dir = "public/stylesheets"
+
+# rubocop --autocorrect
+result.should
+"public/stylesheets"
+```
+
+- rasp applies no correction of a cop with `AutoCorrect: contextual`, such as `Lint/Void`, `Lint/UselessAssignment` or `Lint/UselessAccessModifier`. RuboCop itself holds these back in editors. The last one removes a whole line, and so empties the file `class A; private; X = 1; end`.
+- `Style/EvalWithLocation` replaces the file name and the line that the code passes to `eval`. `Style/FormatString` turns `'%s %s' % %w[a b]` into a call with the variables `a` and `b`. `Lint/RedundantSplatExpansion` turns `1, *[2, 3]` into `1, [2, 3]`. `Style/ParallelAssignment` assigns the whole list to `a` in `(a,), b = [1, 2], 3`. rasp applies none of these.
+- `Style/NilComparison` and `Style/NonNilCheck` turn `result.should == nil` into `result.should.nil?`, which checks nothing. rasp keeps a comparison after `should`, `should_not` and `be`.
+- `Style/RedundantRegexpEscape` turns `/[^#\{b}]/` into `/[^#{b}]/`, where `#{` starts an interpolation. rasp keeps that backslash.
+- When the corrections of a run would turn a file with valid syntax into one with a syntax error, rasp applies only those that keep the syntax valid.
+
 ## HTML: Django and Jinja tags stay as written
 
 Prettier 3.10.3 reads `{% if %}`, `{{ value }}` and `{# note #}` in an HTML file as text, attributes or script code. It breaks tags over several lines, which Django does not accept, joins the spaces inside them, splits one tag into several attributes and changes the quotes around them. rasp writes every tag back exactly as it was and lays out the page around it.
@@ -470,6 +504,34 @@ a {
 ```
 
 rasp prints the source.
+
+## Markdown: a pipe in a link of a table cell stays escaped
+
+A `|` inside a table cell needs a backslash, also in the address or the title of a link. Prettier 3.10.3 drops that backslash, so the next reader of the file ends the cell in the middle of the link.
+
+With the source:
+
+```md
+| Type                            | Required |
+| ------------------------------- | -------- |
+| [a\|b](/types/a\|b.html "c\|d") | yes      |
+```
+
+Prettier prints the following, where the link is gone and the row has four cells:
+
+```text
+| Type                          | Required |
+| ----------------------------- | -------- |
+| [a\|b](/types/a|b.html "c|d") | yes      |
+```
+
+rasp prints:
+
+```md
+| Type                            | Required |
+| ------------------------------- | -------- |
+| [a\|b](/types/a\|b.html "c\|d") | yes      |
+```
 
 ## Markdown: a tag line directly below a list item or a quote continues its text
 
@@ -730,6 +792,97 @@ rm -f "$files"
 ```
 
 `lint --fix` applies two fixes. `` `date` `` becomes `$(date)` (SC2006) when the command between the backticks holds no backslash, no `#` and no `case` and does not start with a parenthesis: ``"`basename \"$name\"`"`` and `"$(basename \"$name\")"` are different commands. `$name` becomes `${name}` (SC2250) when the project turns that rule on.
+
+## Markdown: the label of a link stays as written
+
+A reference such as `[a\_b]` finds its definition by the label as it is written, with its backslashes. Prettier 3.10.3 removes the backslash from the definition but not from the text, and doubles a backslash that escapes nothing, so the link is gone from the page.
+
+With the source:
+
+```md
+See [a\_b] and [c\d].
+
+[a\_b]: /b
+[c\d]: /d
+```
+
+Prettier prints:
+
+```text
+See [a\_b] and [c\d].
+
+[a_b]: /b
+[c\\d]: /d
+```
+
+rasp prints the source.
+
+## Markdown: a long rule on the first line is no front matter
+
+Front matter opens with exactly three dashes. Prettier 3.10.3 also takes a first line of four or more dashes for its start. The end is then the first three dashes of the next such line, and the rest of that line becomes a list item without text.
+
+With the source:
+
+```text
+----
+
+text
+
+----
+
+more
+```
+
+Prettier prints:
+
+```text
+----
+
+text
+
+---
+
+-
+
+more
+```
+
+rasp prints:
+
+```text
+***
+
+text
+
+---
+
+more
+```
+
+## Markdown: a nested list keeps the blank line above it
+
+A numbered list that starts with another number than 1 needs a blank line above it, or it is text. Inside a list item, Prettier 3.10.3 removes the blank line between a template tag, a formula or a link definition and the list below it.
+
+With the source:
+
+```md
+- a
+
+  {% endraw %}
+
+  4. b
+```
+
+Prettier prints the following, where the number is part of a paragraph:
+
+```text
+- a
+
+  {% endraw %}
+  4. b
+```
+
+rasp prints the source.
 
 ## Rust: files that rustfmt would damage are left alone
 
