@@ -14,6 +14,7 @@ use crate::walk::Node;
 const OPTIONS: usize = 16;
 const TOP: usize = 2;
 const SOURCE: usize = 5;
+const APART: usize = 4;
 
 #[derive(Clone, Copy, Default)]
 struct Level {
@@ -248,6 +249,14 @@ impl Builder<'_, '_> {
 
     fn quoted_sums(&mut self, id: Id, above: usize) {
         let tree = self.tree;
+        let rest = tree.src.get(tree.span(id).1..).unwrap_or_default();
+        let ahead = rest.trim_start_matches([' ', '\t']);
+        let apart = ahead.len() < rest.len();
+        let flat = if ahead.starts_with('#') {
+            APART - 1
+        } else {
+            APART
+        };
         for sum in tree.children(id) {
             let Some((word, parts)) = tree.words(sum).next() else {
                 continue;
@@ -268,6 +277,7 @@ impl Builder<'_, '_> {
                     && let Some(depth) = depths.get(&(tree.span(id).0 - start))
                     && !matches!(tree.node(id), Node::Part(WordPart::Double(_)))
                 {
+                    let depth = if apart { flat } else { *depth };
                     _ = self.placed.insert(id, above + depth);
                 }
             }

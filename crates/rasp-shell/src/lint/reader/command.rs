@@ -376,6 +376,7 @@ impl Reader {
                     return self.within(start, |reader| Err(reader.fail()));
                 }
             }
+            self.time_options();
             if self.sees_directive() {
                 return self.within(start, |reader| Err(reader.misplaced_directive(true)));
             }
@@ -393,6 +394,19 @@ impl Reader {
         self.within(start, Self::simple)?;
         self.separated = false;
         Ok(())
+    }
+
+    fn time_options(&mut self) {
+        while self.peek() == Some('-') {
+            let known = |c: &char| c.is_ascii_alphanumeric() || "-_=+%:,./".contains(*c);
+            let length = self.rest().iter().take_while(|c| known(c)).count();
+            if !self.look(length).is_none_or(char::is_whitespace) {
+                return;
+            }
+            self.skip_word(self.at, self.at + length);
+            self.at += length;
+            _ = self.space();
+        }
     }
 
     pub(super) fn after_compound(&mut self, start: usize) -> Res<()> {

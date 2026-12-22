@@ -63,6 +63,9 @@ const fn reads(op: Token) -> bool {
 }
 
 fn deaf(tree: &Tree<'_>, stmt: Id, input: bool) -> Option<Id> {
+    if input && matches!(tree.node(stmt), Node::Stmt(stmt) if stmt.negated) {
+        return None;
+    }
     let id = tree
         .children(stmt)
         .find(|id| matches!(tree.node(*id), Node::Command(_)))?;

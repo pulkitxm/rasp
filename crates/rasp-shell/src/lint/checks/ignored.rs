@@ -109,12 +109,6 @@ fn span(tree: &Tree<'_>, id: Id) -> Option<(usize, usize)> {
     } else {
         start
     };
-    if let Node::Command(Command::Decl(cmd)) = tree.node(id)
-        && let Some(last) = cmd.args.last()
-        && let Some(name) = &last.name
-    {
-        return Some((start, name.end.offset() as usize));
-    }
     if let Node::Command(Command::Time(_)) = tree.node(id) {
         let inner = tree
             .children(id)
@@ -151,7 +145,7 @@ fn only_brackets(tree: &Tree<'_>, stmt: Id) -> bool {
                         .is_none_or(|(id, _)| tree.text(tree.span(id)) != "[")
             }
             Node::Stmt(stmt) => stmt.cmd.is_none(),
-            Node::Command(Command::Decl(_)) => true,
+            Node::Command(Command::Decl(_) | Command::Let(_) | Command::Time(_)) => true,
             _ => false,
         })
 }
