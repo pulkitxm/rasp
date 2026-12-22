@@ -585,7 +585,9 @@ impl Checker<'_, '_> {
             return;
         };
         let start = self.start(id);
-        let is_annotated = annotations.first().is_some_and(|id| self.start(*id) == start);
+        let is_annotated = annotations
+            .first()
+            .is_some_and(|id| self.start(*id) == start);
         let is_split = self.line(start) != self.line(self.end(id));
         if self.by.strict && is_annotated && is_split && !self.is_first(start) {
             self.report(start, &self.line_column(start).to_string());

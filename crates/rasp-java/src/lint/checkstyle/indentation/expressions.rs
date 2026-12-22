@@ -645,7 +645,11 @@ impl Checker<'_, '_> {
         } else if let Some(constant) = constant {
             Levels::one(self.line_column(constant) + self.by.wrap)
         } else {
-            let step = if self.is_first(start) { self.by.wrap } else { 0 };
+            let step = if self.is_first(start) {
+                self.by.wrap
+            } else {
+                0
+            };
             let owner = self.owner_mark(id);
             let head = owner.map_or(self.head_column(parent.line), |at| self.line_column(at));
             Levels::one(head + step)
@@ -660,9 +664,7 @@ impl Checker<'_, '_> {
             fits &= self.aligned(arrow.start, &wrapped);
         }
         let levels = match arrow {
-            Some(arrow) if fits => levels
-                .with(column)
-                .with(self.line_column(arrow.start)),
+            Some(arrow) if fits => levels.with(column).with(self.line_column(arrow.start)),
             _ => levels,
         };
         if let Data::Block { .. } = self.file.data(body) {
@@ -672,10 +674,7 @@ impl Checker<'_, '_> {
             let step = if fits { self.by.wrap } else { 0 };
             let inner = Rc::new(Parent {
                 same: levels.clone(),
-                ..self
-                    .parent(start, &levels.plus(step))
-                    .as_ref()
-                    .clone()
+                ..self.parent(start, &levels.plus(step)).as_ref().clone()
             });
             self.nested(body, &inner, Place::Plain);
         }
