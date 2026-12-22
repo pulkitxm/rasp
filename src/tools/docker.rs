@@ -84,8 +84,11 @@ fn check(root: &Path, rels: &[String]) -> Result<Vec<Found>> {
         let reason = super::reason(&output);
         if output.status.code().is_none() || reason.contains("HasCallStack") {
             let first = reason.lines().next().unwrap_or_default();
-            let first = first.strip_prefix("hadolint: ").unwrap_or(first);
-            return Err(Crashed(first.to_owned()).into());
+            let message = match first.split_once(": ") {
+                Some(("hadolint" | "hadolint.exe", message)) => message,
+                _ => first,
+            };
+            return Err(Crashed(message.to_owned()).into());
         }
         bail!("hadolint failed: {reason}");
     }
