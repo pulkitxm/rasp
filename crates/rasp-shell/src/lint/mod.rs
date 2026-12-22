@@ -1,4 +1,5 @@
 mod checks;
+mod config;
 mod context;
 mod decode;
 mod depth;
@@ -26,10 +27,12 @@ use reader::{End, Reading};
 use shell::{Program, Shell};
 use tree::{Id, Tree};
 
+pub use config::{CONFIG_NAMES, Config, LintOptions};
 pub use decode::decode;
 pub use fix::{Insertion, Replacement};
 
 const REPEATED: u16 = 2213;
+const EXTENDED: [u16; 4] = [2317, 2319, 2320, 2329];
 const DEEP_STACK: usize = 1 << 30;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -50,6 +53,7 @@ pub struct Finding {
     pub end_column: usize,
     pub message: String,
     pub fix: Vec<Replacement>,
+    pub in_config: bool,
 }
 
 struct Raw {
@@ -111,11 +115,11 @@ impl Lint<'_, '_> {
     }
 }
 
-pub fn lint(path: &Path, text: &str) -> Result<Vec<Finding>, String> {
+pub fn lint(path: &Path, text: &str, options: LintOptions<'_>) -> Result<Vec<Finding>, String> {
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .stack_size(DEEP_STACK)
-            .spawn_scoped(scope, || run(path, text))
+            .spawn_scoped(scope, || run(path, text, options))
             .map_err(|error| error.to_string())?
             .join()
             .map_err(|_| "the shell linter panicked".to_owned())
@@ -192,8 +196,21 @@ fn header(path: &Path, text: &str, reading: &Reading) -> Header {
     header
 }
 
-fn run(path: &Path, text: &str) -> Vec<Finding> {
-    let reading = reader::read(text);
+fn run(path: &Path, text: &str, options: LintOptions<'_>) -> Vec<Finding> {
+    let mut reading = reader::read(
+        text,
+        options.config.and_then(|config| config.source.as_deref()),
+    );
+    let mut notes = options.config.map_or_else(Vec::new, |config| {
+        reading.directives.add(&config.directives);
+        config.findings(&reading.directives, reading.end == End::Broken)
+    });
+    let mut found = script(path, text, reading);
+    found.append(&mut notes);
+    found
+}
+
+fn script(path: &Path, text: &str, reading: Reading) -> Vec<Finding> {
     let header = header(path, text, &reading);
     if header.foreign {
         let empty = File::default();
@@ -250,7 +267,11 @@ fn run(path: &Path, text: &str) -> Vec<Finding> {
             .filter(|raw| !broken || raw.code < 2000),
     );
     if checked {
-        let flow = flow::analyse(&tree, lang == Lang::Bats);
+        let flow = if reading.directives.extended.unwrap_or(true) {
+            flow::analyse(&tree, lang == Lang::Bats)
+        } else {
+            Flow::unknown()
+        };
         let mut lint = Lint {
             tree: &tree,
             flow: &flow,
@@ -262,7 +283,11 @@ fn run(path: &Path, text: &str) -> Vec<Finding> {
         checks::run(&mut lint);
         found = lint.found;
     }
-    found.retain(|raw| !reading.directives.disables(raw.code, raw.start));
+    let extended = reading.directives.extended.unwrap_or(true);
+    found.retain(|raw| {
+        (extended || !EXTENDED.contains(&raw.code))
+            && !reading.directives.disables(raw.code, raw.start)
+    });
     places(&tree, found)
 }
 
@@ -313,5 +338,6 @@ fn place(raw: Raw, start: (usize, usize), stop: (usize, usize), fix: Vec<Replace
         end_column: stop.1,
         message: raw.message,
         fix,
+        in_config: false,
     }
 }
