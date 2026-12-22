@@ -422,21 +422,21 @@ mod checker {
                     return Vec::new();
                 }
                 if let Some(size) = size.ok().filter(|size| *size > super::MAX_BYTES) {
-                    push(&too_big, format!(
-                            "{rel} is {} MiB, over the {} MiB that rasp spell reads, so it was not checked",
-                            size >> 20,
-                            super::MAX_BYTES >> 20
-                        ));
+                    push(&too_big, too_large(&rel, size));
                     leave_out(&rel, "over the size limit");
                     return Vec::new();
+                }
+                if let Some(reason) = unread_kind(&rel, policy) {
+                    leave_out(&rel, reason);
+                    return diagnose(path, &rel, level, &resolved, None);
                 }
                 let (left, cached): (Option<String>, Vec<Diagnostic>) = results
                     .get_or_compute(path, &resolved.cache_key(&rel), |bytes| {
                         if bytes.is_none() {
                             _ = unread.fetch_add(1, Ordering::Relaxed);
                         }
-                        let (left, source) = bytes
-                            .map_or((None, None), |bytes| readable(bytes, &rel, &resolved));
+                        let (left, source) =
+                            bytes.map_or((None, None), |bytes| readable(bytes, &resolved));
                         Some(Computed::keep((
                             left.map(str::to_owned),
                             diagnose(path, &rel, level, &resolved, source),
@@ -507,6 +507,14 @@ mod checker {
         })
     }
 
+    fn too_large(rel: &str, size: u64) -> String {
+        format!(
+            "{rel} is {} MiB, over the {} MiB that rasp spell reads, so it was not checked",
+            size >> 20,
+            super::MAX_BYTES >> 20
+        )
+    }
+
     fn is_gone(error: &std::io::Error) -> bool {
         error.kind() == std::io::ErrorKind::NotFound
     }
@@ -522,18 +530,14 @@ mod checker {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    fn readable(
-        bytes: Vec<u8>,
-        rel: &str,
-        resolved: &Resolved<'_>,
-    ) -> (Option<&'static str>, Option<Source>) {
-        if !resolved.policy.check_files {
-            let reason = engine::name_skip(rel).unwrap_or("left out by typos' file policy");
-            return (Some(reason), None);
+    fn unread_kind(rel: &str, policy: &Policy<'_>) -> Option<&'static str> {
+        if !policy.check_files {
+            return Some(engine::name_skip(rel).unwrap_or("left out by typos' file policy"));
         }
-        if engine::is_encrypted(rel) {
-            return (Some("encrypted"), None);
-        }
+        engine::is_encrypted(rel).then_some("encrypted")
+    }
+
+    fn readable(bytes: Vec<u8>, resolved: &Resolved<'_>) -> (Option<&'static str>, Option<Source>) {
         let source = decode(bytes, resolved.explicit, &resolved.policy);
         (source.is_none().then_some("binary"), source)
     }

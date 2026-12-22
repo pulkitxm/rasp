@@ -395,6 +395,9 @@ pub(crate) fn load(start: &Path, explicit: Option<&Path>) -> Result<Loaded> {
         .collect::<Result<Vec<_>>>()?;
     let config = Config::from_table(merged(tables.into_iter()), &origin)?;
     crate::child::configure(config.limits);
+    if let Ok(globs) = globset(&config.files.exclude) {
+        crate::skipped::exclude(&root, globs);
+    }
     Ok(Loaded { config, root })
 }
 

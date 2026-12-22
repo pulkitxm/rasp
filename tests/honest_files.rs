@@ -487,6 +487,89 @@ mod closed {
     }
 
     #[test]
+    fn a_closed_folder_outside_the_run_does_not_fail_it() {
+        let excludes = ["data", "data/", "data/**", "**/data"];
+        let configs = excludes.map(|glob| format!("[files]\nexclude = [\"{glob}\"]\n"));
+        let left_out = configs
+            .iter()
+            .map(|config| ("rasp.toml", config.as_str()))
+            .chain([(".raspignore", "data/\n")]);
+        let mut wrong = Vec::new();
+        for (name, text) in left_out {
+            let project = Project::new(&[
+                ("ok.js", b"const a = 1;\n"),
+                ("data/x.js", b"\n"),
+                (name, text.as_bytes()),
+            ]);
+            let folder = project.root().join("data");
+            if !close(&folder) {
+                return;
+            }
+            for args in [&["check"][..], &["spell"], &["fmt", "--check"], &["lint"]] {
+                let ran = project.rasp(args);
+                if ran.code != Some(0) || ran.both().contains("data") {
+                    wrong.push(format!("{text} {args:?} {:?}\n{}", ran.code, ran.both()));
+                }
+            }
+            open(&folder);
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn a_closed_folder_beside_the_staged_files_does_not_fail_them() {
+        let project = Project::new(&[("ok.js", b"const a = 1;\n"), ("data/x.js", b"\n")]);
+        std::fs::remove_dir_all(project.root().join(".git")).unwrap();
+        for args in [&["init", "-q"][..], &["add", "ok.js"]] {
+            let status = Command::new("git")
+                .args(args)
+                .current_dir(project.root())
+                .status()
+                .unwrap();
+            assert!(status.success());
+        }
+        let folder = project.root().join("data");
+        if !close(&folder) {
+            return;
+        }
+        let ran: Vec<Ran> = [
+            &["check", "--staged"][..],
+            &["spell", "--staged"],
+            &["fmt", "--check", "--staged"],
+            &["lint", "--staged"],
+        ]
+        .iter()
+        .map(|args| project.rasp(args))
+        .collect();
+        open(&folder);
+        for ran in ran {
+            assert_eq!(ran.code, Some(0), "{}", ran.both());
+        }
+    }
+
+    #[cfg(feature = "python")]
+    #[test]
+    fn a_closed_python_file_is_one_failure() {
+        let project = Project::new(&[("a.py", b"x = 1\n"), ("ok.py", b"x = 1\n")]);
+        let file = project.root().join("a.py");
+        if !close(&file) {
+            return;
+        }
+        let text = project.rasp(&["fmt", "--check"]);
+        let json = project
+            .rasp(&["fmt", "--check", "--output-format", "json"])
+            .json();
+        open(&file);
+        assert_eq!(text.code, Some(2), "{}", text.both());
+        assert!(
+            text.stdout.contains("1 file could not be formatted"),
+            "{}",
+            text.both()
+        );
+        assert_eq!(json.as_array().unwrap().len(), 1, "{json}");
+    }
+
+    #[test]
     fn a_closed_folder_that_git_ignores_is_left_alone() {
         let project = Project::new(&[
             ("ok.js", b"const a = 1;\n"),

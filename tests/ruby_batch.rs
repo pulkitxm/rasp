@@ -244,6 +244,7 @@ fn a_file_with_a_syntax_error_fails_and_names_the_place() {
         ("end.rb", "x  =  1\nputs(x\n"),
         ("fine.rb", UGLY),
         ("endless.rb", "def x = 1\n"),
+        ("ascii.rb", "# encoding: US-ASCII\n# caf\u{e9}\nputs  1\n"),
         ("not/configured.rb", "def x = 1\n"),
         ("not/.rubocop.yml", "AllCops:\n  TargetRubyVersion: 3.3\n"),
     ]);
@@ -258,6 +259,10 @@ fn a_file_with_a_syntax_error_fails_and_names_the_place() {
         assert!(text.contains("3 files could not be formatted"), "{text}");
         assert!(
             text.contains("warning: endless.rb is written for Ruby 3.0"),
+            "{text}"
+        );
+        assert!(
+            text.contains("warning: ascii.rb holds characters that RuboCop cannot read"),
             "{text}"
         );
         assert!(!text.contains("configured.rb"), "{text}");

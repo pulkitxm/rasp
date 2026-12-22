@@ -112,6 +112,7 @@ end
 module SyntaxErrors
   MARK = 'rasp-syntax-error: '.freeze
   OTHER = 'needs Ruby '.freeze
+  UNREADABLE = 'unreadable: '.freeze
 
   class << self
     attr_accessor :first
@@ -121,12 +122,14 @@ module SyntaxErrors
 
       error = source.diagnostics.find { |found| %i[error fatal].include?(found.level) }
       place = error&.location
-      message = error ? error.message.gsub(/\s+/, ' ') : source.parser_error.to_s
+      message = (error || source.parser_error).message.gsub(/\s+/, ' ')
       version = version_of(source)
-      self.first = if version
+      self.first = if !error
+                     "#{UNREADABLE}#{message}"
+                   elsif version
                      "#{OTHER}#{version}"
                    else
-                     [place&.line || 1, (place&.column || 0) + 1, " #{message}"].join(':')
+                     [place.line, place.column + 1, " #{message}"].join(':')
                    end
       warn "#{MARK}#{first}"
     end

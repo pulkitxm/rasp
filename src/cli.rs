@@ -667,6 +667,19 @@ fn selection(
     changed: Option<&str>,
     affected: Option<&str>,
 ) -> Result<Option<HashSet<PathBuf>>> {
+    let selected = select(root, staged, changed, affected)?;
+    if let Some(selected) = &selected {
+        crate::skipped::limit_to(selected);
+    }
+    Ok(selected)
+}
+
+fn select(
+    root: &Path,
+    staged: bool,
+    changed: Option<&str>,
+    affected: Option<&str>,
+) -> Result<Option<HashSet<PathBuf>>> {
     let scoped = match affected {
         Some(base) => match workspaces::affected_files(root, base)? {
             Some(files) => Some(files),

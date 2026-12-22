@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -11,6 +11,8 @@ type Ledger = Mutex<BTreeMap<PathBuf, String>>;
 
 static REPORTED: Ledger = Mutex::new(BTreeMap::new());
 static UNREAD: Ledger = Mutex::new(BTreeMap::new());
+static EXCLUDED: Mutex<BTreeMap<PathBuf, globset::GlobSet>> = Mutex::new(BTreeMap::new());
+static ONLY: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Skipped {
@@ -60,6 +62,7 @@ pub(crate) fn start_afresh() {
             .unwrap_or_else(PoisonError::into_inner)
             .clear();
     }
+    *ONLY.lock().unwrap_or_else(PoisonError::into_inner) = None;
 }
 
 pub(crate) fn unread(path: &Path, error: &std::io::Error) {
@@ -73,7 +76,56 @@ pub(crate) fn unread(path: &Path, error: &std::io::Error) {
 pub(crate) fn take_unread() -> Vec<(PathBuf, String)> {
     std::mem::take(&mut *UNREAD.lock().unwrap_or_else(PoisonError::into_inner))
         .into_iter()
+        .filter(|(path, _)| is_wanted(path))
         .collect()
+}
+
+pub(crate) fn exclude(root: &Path, globs: globset::GlobSet) {
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    drop(
+        EXCLUDED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(root, globs),
+    );
+}
+
+pub(crate) fn limit_to(files: &HashSet<PathBuf>) {
+    *ONLY.lock().unwrap_or_else(PoisonError::into_inner) = Some(files.clone());
+}
+
+fn is_wanted(path: &Path) -> bool {
+    let selected = ONLY
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .is_none_or(|only| only.iter().any(|file| file.starts_with(path)));
+    selected && !is_excluded(path) && !is_in_raspignore(path)
+}
+
+fn is_excluded(path: &Path) -> bool {
+    EXCLUDED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .filter(|(root, _)| path.starts_with(root))
+        .any(|(root, globs)| {
+            let rel = crate::engine::relative(root, path);
+            globs.is_match(&rel) || (path.is_dir() && globs.is_match(format!("{rel}/x")))
+        })
+}
+
+fn is_in_raspignore(path: &Path) -> bool {
+    path.ancestors()
+        .skip(1)
+        .map(|dir| dir.join(".raspignore"))
+        .filter(|rules| rules.is_file())
+        .any(|rules| {
+            ignore::gitignore::Gitignore::new(rules)
+                .0
+                .matched_path_or_any_parents(path, path.is_dir())
+                .is_ignore()
+        })
 }
 
 pub(crate) fn unread_message(path: &Path, reason: &str) -> String {
