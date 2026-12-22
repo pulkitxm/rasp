@@ -691,12 +691,263 @@ fn lint_says_when_a_build_script_stops_clippy() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stdout.contains("\"complete\": false")
-            && stderr.contains("clippy could not lint Cargo.toml"),
+            && stderr
+                .contains("clippy could not lint alpha/Cargo.toml: failed to run custom build"),
         "a crate clippy never checked is not reported as clean: {stdout}{stderr}"
+    );
+    assert!(
+        !stderr.contains("clippy could not lint beta"),
+        "the other crate was checked: {stderr}"
     );
     assert!(
         stdout.contains("beta/src/lib.rs"),
         "the findings of the other crate stay: {stdout}{stderr}"
+    );
+}
+
+fn linted(root: &Path, targets: &[&str]) -> (Option<i32>, String, String) {
+    let output = rasp(
+        root,
+        &[&["lint", "--output-format", "json"], targets].concat(),
+    );
+    (
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+const MISTYPED: &str = "pub fn two() -> i32 {\n    \"two\"\n}\n";
+
+#[test]
+fn lint_says_when_a_file_it_was_not_given_stops_the_crate() {
+    let Some(_) = cargo() else {
+        return;
+    };
+    let (_dir, root) = project_with(
+        "stopped-by-another-file",
+        &[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
+            ("src/lib.rs", "pub mod a;\npub mod b;\n"),
+            ("src/a.rs", "pub fn one() -> i32 {\n    return 1;\n}\n"),
+            ("src/b.rs", MISTYPED),
+            ("tests/broken.rs", ""),
+            ("tests/fine.rs", ""),
+        ],
+    );
+    let (code, stdout, stderr) = linted(&root, &["src/a.rs"]);
+    assert_eq!(code, Some(2), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("clippy could not lint Cargo.toml: src/b.rs:2: mismatched types"),
+        "{stdout}{stderr}"
+    );
+    let (code, stdout, stderr) = linted(&root, &["."]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(stdout.contains("rustc/E0308"), "{stdout}{stderr}");
+    assert!(
+        !stderr.contains("could not lint"),
+        "the reported error says why: {stderr}"
+    );
+    std::fs::write(root.join("src/b.rs"), "").unwrap();
+    std::fs::write(root.join("tests/broken.rs"), MISTYPED).unwrap();
+    for target in ["src/a.rs", "tests/fine.rs"] {
+        let (code, stdout, stderr) = linted(&root, &[target]);
+        assert!(
+            code != Some(2) && !stderr.contains("could not lint"),
+            "clippy checked {target}: {stdout}{stderr}"
+        );
+    }
+}
+
+const DEPENDENT_FILES: &[(&str, &str)] = &[
+    (
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"alpha\", \"beta\", \"gamma\"]\nresolver = \"3\"\n",
+    ),
+    (
+        "alpha/Cargo.toml",
+        "[package]\nname = \"alpha\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nbeta = { path = \"../beta\" }\n",
+    ),
+    ("alpha/src/lib.rs", "pub fn one() {}\n"),
+    (
+        "beta/Cargo.toml",
+        "[package]\nname = \"beta\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    ),
+    (
+        "beta/src/lib.rs",
+        "#![deny(clippy::needless_return)]\npub fn one() -> i32 {\n    return 1;\n}\n",
+    ),
+    (
+        "gamma/Cargo.toml",
+        "[package]\nname = \"gamma\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    ),
+    ("gamma/src/lib.rs", "pub fn one() {}\n"),
+    ("gamma/build.rs", "fn main() { panic!(\"no\") }\n"),
+];
+
+#[test]
+fn lint_names_every_crate_that_another_crate_kept_from_being_checked() {
+    let Some(_) = cargo() else {
+        return;
+    };
+    let (_dir, root) = project_with("dependent", DEPENDENT_FILES);
+    let (_, stdout, stderr) = linted(&root, &["."]);
+    assert!(stdout.contains("clippy/needless_return"), "{stdout}");
+    assert!(stdout.contains("\"complete\": false"), "{stdout}");
+    for expected in [
+        "clippy could not lint alpha/Cargo.toml: could not compile `beta`",
+        "clippy could not lint gamma/Cargo.toml: failed to run custom build command for `gamma",
+    ] {
+        assert!(stderr.contains(expected), "{expected}: {stderr}");
+    }
+    assert!(!stderr.contains("lint beta/Cargo.toml"), "{stderr}");
+    let (code, stdout, stderr) = linted(&root, &["beta/src/lib.rs"]);
+    assert_eq!(code, Some(1), "{stdout}{stderr}");
+    assert!(!stderr.contains("could not lint"), "{stderr}");
+}
+
+#[test]
+fn lint_reads_the_cargo_config_of_a_nested_workspace() {
+    let Some(cargo) = cargo() else {
+        return;
+    };
+    let (_dir, root) = project_with(
+        "nested-config",
+        &[
+            (
+                "nested/Cargo.toml",
+                "[package]\nname = \"nested\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
+            (
+                "nested/src/lib.rs",
+                "pub fn one() -> i32 {\n    return 1;\n}\n",
+            ),
+            (
+                "nested/.cargo/config.toml",
+                "[build]\ntarget-dir = \"out\"\n",
+            ),
+        ],
+    );
+    let nested = root.join("nested");
+    assert!(official(&cargo, &nested, &["clippy"]).status.success());
+    assert!(nested.join("out").is_dir());
+    let cache = tempfile::tempdir().unwrap();
+    let output = rasp_cached(&root, cache.path(), &["lint", "."]);
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("needless_return"),
+        "{output:?}"
+    );
+    assert!(
+        !cache.path().join("cargo-target").exists(),
+        "no second build in the cache"
+    );
+    assert!(!nested.join("target").exists());
+}
+
+const GUARDED: &str = "fn main() {\n    let text = std::fs::read_to_string(\"src/lib.rs\").unwrap();\n    assert!(text.contains(\"return\"), \"the build needs it\");\n}\n";
+
+#[test]
+fn lint_fix_takes_back_what_the_next_run_could_not_check() {
+    let Some(_) = cargo() else {
+        return;
+    };
+    let returns = "pub fn one() -> i32 {\n    return 1;\n}\n";
+    let denied = "#![deny(clippy::should_implement_trait)]\npub struct One;\nimpl One {\n    pub fn next(&mut self) -> Option<i32> {\n        None\n    }\n}\n";
+    let (_dir, root) = project_with(
+        "unverified",
+        &[
+            (
+                "first/Cargo.toml",
+                "[workspace]\nmembers = [\"guarded\", \"denied\"]\nresolver = \"3\"\n",
+            ),
+            (
+                "first/guarded/Cargo.toml",
+                "[package]\nname = \"guarded\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
+            ("first/guarded/build.rs", GUARDED),
+            ("first/guarded/src/lib.rs", returns),
+            (
+                "first/denied/Cargo.toml",
+                "[package]\nname = \"denied\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
+            ("first/denied/src/lib.rs", denied),
+            (
+                "second/Cargo.toml",
+                "[package]\nname = \"second\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
+            ("second/build.rs", GUARDED),
+            ("second/src/lib.rs", returns),
+            (
+                "third/Cargo.toml",
+                "[package]\nname = \"third\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
+            ("third/src/lib.rs", returns),
+        ],
+    );
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+    let output = rasp(&root, &["lint", "--fix", "--output-format", "json", "."]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(read("first/guarded/src/lib.rs"), returns, "{stderr}");
+    assert_eq!(read("second/src/lib.rs"), returns, "{stderr}");
+    assert_eq!(
+        read("third/src/lib.rs"),
+        "pub fn one() -> i32 {\n    1\n}\n",
+        "{stderr}"
+    );
+    assert!(stdout.contains("second/src/lib.rs"), "{stdout}{stderr}");
+}
+
+#[cfg(unix)]
+#[test]
+fn lint_fix_goes_on_after_cargo_dies_in_the_middle_of_a_workspace() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let Some(_) = cargo() else {
+        return;
+    };
+    let returns = "pub fn one() -> i32 {\n    return 1;\n}\n";
+    let manifest = |name: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n")
+    };
+    let (_dir, root) = project_with(
+        "dies",
+        &[
+            ("one/Cargo.toml", &manifest("one")),
+            ("one/src/lib.rs", returns),
+            ("two/Cargo.toml", &manifest("two")),
+            ("two/src/lib.rs", returns),
+        ],
+    );
+    let outside = tempfile::tempdir().unwrap();
+    let wrapper = outside.path().join("cargo");
+    std::fs::write(
+        &wrapper,
+        "#!/bin/sh\ncase \"$1 $PWD\" in\n\"clippy \"*/one) grep -q return src/lib.rs || { rm \"$0\"; exit 1; } ;;\nesac\nexec cargo \"$@\"\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--fix", "."])
+        .current_dir(&root)
+        .env("RASP_CARGO", &wrapper)
+        .env("CARGO_BUILD_JOBS", "1")
+        .env_remove("CARGO_TARGET_DIR")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        std::fs::read_to_string(root.join("one/src/lib.rs")).unwrap(),
+        returns,
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("clippy could not lint one/Cargo.toml")
+            && stderr.contains("clippy could not lint two/Cargo.toml"),
+        "the lint goes on and says what it could not check: {stderr}"
     );
 }
 
