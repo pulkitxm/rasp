@@ -8,7 +8,10 @@ use crate::util::signed;
 #[must_use]
 pub fn indentation_difference(cx: &Cx<'_>, line: &str) -> i64 {
     let tabs = line.len() - line.trim_start_matches('\t').len();
-    if tabs == 0 || tabs == line.len() {
+    let has_unindented_line = line
+        .match_indices('\n')
+        .any(|(at, _)| !matches!(line.as_bytes().get(at + 1), None | Some(b'\t')));
+    if tabs == 0 || tabs == line.len() || has_unindented_line {
         return 0;
     }
     let width = cx
