@@ -237,7 +237,7 @@ fn skip(element: &FormatElement<'_>, printed: PrintMode, skipped: &mut usize) ->
 fn space_arguments(call: &mut ArenaVec<'_, FormatElement<'_>>) {
     let is_text = |element: &&FormatElement<'_>| !matches!(element, FormatElement::Tag(_));
     while let Some(at) = call.iter().position(|element| is_text(&element))
-        && let FormatElement::Interned(inner) = &call[at]
+        && let Some(FormatElement::Interned(inner)) = call.get(at)
     {
         let inner = inner.clone();
         drop(call.splice(at..=at, inner.iter().cloned()));
@@ -284,18 +284,22 @@ fn push_without_lines<'a>(
             FormatElement::Line(LineMode::Soft) => {}
             FormatElement::Line(LineMode::SoftOrSpace) => out.push(FormatElement::Space),
             FormatElement::Interned(inner) => {
-                let shared = if let Some(shared) = converted.get(&inner.as_ptr()) {
-                    shared.clone()
-                } else {
+                if !converted.contains_key(&inner.as_ptr()) {
                     let mut own = ArenaVec::with_capacity_in(inner.len(), &allocator);
                     push_without_lines(inner, allocator, skipped, converted, &mut own);
-                    let shared = Interned::new(own);
-                    if *skipped == 0 {
-                        _ = converted.insert(inner.as_ptr(), shared.clone());
+                    let own = Interned::new(own);
+                    if *skipped > 0 {
+                        out.push(FormatElement::Interned(own));
+                        continue;
                     }
-                    shared
-                };
-                out.push(FormatElement::Interned(shared));
+                    _ = converted.insert(inner.as_ptr(), own);
+                }
+                out.extend(
+                    converted
+                        .get(&inner.as_ptr())
+                        .cloned()
+                        .map(FormatElement::Interned),
+                );
             }
             FormatElement::BestFitting(best) => {
                 let last = best.most_expanded();

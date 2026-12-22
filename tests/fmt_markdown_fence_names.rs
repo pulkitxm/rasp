@@ -32,7 +32,11 @@ fn code_blocks_with_less_common_names_are_formatted() {
         ("graphqls", "query  { a }", "query {\n  a\n}"),
         ("htm xht", "<p >a</p>", "<p>a</p>"),
         ("mkd mdown", "* a", "- a"),
-        ("pcss wxss less-css", "a{b:c}", "a {\n  b: c;\n}"),
+        (
+            "pcss wxss less-css",
+            "a{b:c;d:e}",
+            "a {\n  b: c;\n  d: e;\n}",
+        ),
         ("sublime-syntax", "a:   1", "a: 1"),
     ] {
         for name in names.split(' ') {
