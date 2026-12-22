@@ -21,7 +21,10 @@ use oxc_ast::ast::{
 };
 use oxc_span::{GetSpan, Span};
 
-use crate::ast_nodes::{AstNode, AstNodes};
+use crate::{
+    ast_nodes::{AstNode, AstNodes},
+    formatter::{JsFormatter, JsFormatterExt as _},
+};
 
 /// Statements the formatter drops from statement lists: they produce no output,
 /// so following-span computation and emptiness checks must treat them as absent.
@@ -46,6 +49,36 @@ pub fn statement_span(stmt: &Statement<'_>) -> Span {
         Statement::ExportDeclaration(export) => export_declaration_span(export),
         Statement::ExportDefaultDeclaration(export) => export_default_declaration_span(export),
         _ => stmt.span(),
+    }
+}
+
+/// Where a statement ends, and where its content ends before a `;` on another line or behind a comment.
+/// Prettier's `locEnd` leaves out the `;` of these statements, but not the one of a type alias.
+pub fn statement_ends(stmt: &Statement<'_>, f: &JsFormatter<'_, '_>) -> (u32, u32) {
+    let end = stmt.span().end;
+    let source_text = f.source_text();
+    let before_semicolon = match source_text.bytes_range(0, end) {
+        [.., byte, b';'] if byte.is_ascii_whitespace() || *byte == b'/' => end - 1,
+        _ => return (end, end),
+    };
+    if matches!(
+        stmt,
+        Statement::TSTypeAliasDeclaration(_)
+            | Statement::TSImportEqualsDeclaration(_)
+            | Statement::TSExportAssignment(_)
+            | Statement::TSNamespaceExportDeclaration(_)
+            | Statement::FunctionDeclaration(_)
+    ) {
+        return (end, end);
+    }
+    let mut content_end = before_semicolon;
+    loop {
+        #[expect(clippy::cast_possible_truncation)]
+        let trimmed = source_text.slice_range(0, content_end).trim_end().len() as u32;
+        content_end = match f.comments().all_comments_before(trimmed).last() {
+            Some(comment) if comment.span.end == trimmed => comment.span.start,
+            _ => return (end, trimmed),
+        };
     }
 }
 

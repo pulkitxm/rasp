@@ -13,7 +13,7 @@ use crate::{
         trivia::{FormatTrailingComments, format_dangling_comments},
     },
     options::Semicolons,
-    utils::{is_dropped_statement, statement_span},
+    utils::{is_dropped_statement, statement_ends},
     write,
 };
 
@@ -156,7 +156,8 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatSeparatedStatements<'a, '_> {
                     write!(f, ";");
                 }
             });
-            join.entry(statement_span(statement.as_ref()), &entry);
+            let (end, content_end) = statement_ends(statement.as_ref(), join.fmt());
+            join.entry_with_content_end(end, content_end, &entry);
         }
         drop(join);
         write!(f, FormatTrailingComments::Comments(f.context().comments().unprinted_comments()));
