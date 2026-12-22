@@ -790,15 +790,46 @@ impl Marker<'_> {
     }
 }
 
+fn workspace_patterns(root: &Path, config: &KnipConfig) -> Vec<String> {
+    let listed = crate::engine::read_text(root.join("pnpm-workspace.yaml"))
+        .ok()
+        .and_then(|text| serde_yaml_ng::from_str::<Json>(&text).ok())
+        .and_then(|doc| doc.get("packages").cloned())
+        .or_else(|| {
+            let text = crate::engine::read_text(root.join("package.json")).ok()?;
+            let manifest: Json = serde_json::from_str(&text).ok()?;
+            let workspaces = manifest.get("workspaces")?;
+            workspaces.get("packages").or(Some(workspaces)).cloned()
+        });
+    listed
+        .as_ref()
+        .and_then(Json::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Json::as_str)
+        .chain(config.workspaces.iter().map(|(key, _)| key.as_str()))
+        .map(|pattern| {
+            let (sign, body) = pattern
+                .strip_prefix('!')
+                .map_or(("", pattern), |rest| ("!", rest));
+            let body = body
+                .strip_prefix("./")
+                .unwrap_or(body)
+                .trim_end_matches('/');
+            format!("{sign}{body}/package.json")
+        })
+        .filter(|pattern| pattern != "./package.json")
+        .collect()
+}
+
 fn discover_workspaces(root: &Path, config: &KnipConfig) -> Vec<Ws> {
     let mut dirs: Vec<(String, PathBuf)> = vec![(".".to_owned(), root.to_path_buf())];
-    if let Ok(workspace) = crate::workspaces::Workspace::load(root)
-        && workspace.root == root
-    {
-        for package in &workspace.packages {
-            if package.path != "." && package.kinds.iter().any(|k| k.is_js()) {
-                dirs.push((package.path.clone(), workspace.abs(package)));
-            }
+    for manifest in config_matches(root, &workspace_patterns(root, config)) {
+        if let Some(dir) = manifest.parent()
+            && crate::engine::read_text(&manifest)
+                .is_ok_and(|text| serde_json::from_str::<Json>(&text).is_ok())
+        {
+            dirs.push((rel_path(root, dir), dir.to_path_buf()));
         }
     }
     dirs.retain(|(rel, dir)| {
@@ -1050,7 +1081,7 @@ fn config_matches(dir: &Path, patterns: &[String]) -> Vec<PathBuf> {
             continue;
         }
         let base = base_dir(pattern);
-        if base == pattern.strip_prefix("./").unwrap_or(pattern) {
+        if base == pattern.strip_prefix("./").unwrap_or(pattern) && !pattern.starts_with('!') {
             let path = dir.join(base);
             if path.is_file() {
                 out.push(path);
@@ -1061,10 +1092,14 @@ fn config_matches(dir: &Path, patterns: &[String]) -> Vec<PathBuf> {
     }
     if !walk_needed.is_empty() {
         let set = Patterns::new(&walk_needed);
-        let deep = walk_needed.iter().any(|p| p.contains("**"));
+        let depth = walk_needed
+            .iter()
+            .map(|p| (!p.contains("**")).then(|| p.matches('/').count() + 1))
+            .max_by_key(|d| d.unwrap_or(usize::MAX))
+            .flatten();
         let walker = ignore::WalkBuilder::new(dir)
             .hidden(false)
-            .max_depth(if deep { None } else { Some(4) })
+            .max_depth(depth)
             .filter_entry(|e| e.file_name() != "node_modules" && e.file_name() != ".git")
             .build();
         for entry in walker.flatten() {
