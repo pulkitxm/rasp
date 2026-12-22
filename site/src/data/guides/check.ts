@@ -205,7 +205,7 @@ const guide: CommandGuide = {
               ],
               [
                 "`2`",
-                "rasp could not run: an invalid `rasp.toml`, a path that does not exist, `--changed` or `--staged` outside git, a staged file that is missing from the disk, or `--affected` outside a workspace. The reason is printed on stderr after `rasp:`.",
+                "rasp could not run: an invalid `rasp.toml`, a path that does not exist, `--changed` or `--staged` outside git, a staged file that is missing from the disk, or `--affected` outside a workspace. The reason is printed on stderr after `rasp:`. Also when a tool crashed on a file: that file is named and left out, and every other file is still checked.",
               ],
             ],
           },

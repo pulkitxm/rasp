@@ -130,9 +130,7 @@ pub fn run(args: Args) -> Result<ExitStatus> {
     let color = TerminalColor::resolve(args.global_options.color);
     colored::control::set_override(color.should_colorize(&io::stdout()));
 
-    {
-        ruff_db::set_program_version(crate::version::version().to_string()).unwrap();
-    }
+    ruff_db::set_program_version(crate::version::version().to_string()).unwrap();
 
     // Don't set up logging for the server command, as it has its own logging setup
     // and setting the global logger can only be done once.

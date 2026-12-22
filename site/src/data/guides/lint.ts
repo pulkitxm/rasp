@@ -316,6 +316,7 @@ const guide: CommandGuide = {
             ],
           },
         },
+        "No file can stop a run. When a tool inside rasp crashes on a file, rasp starts again without that one file for that one tool, checks everything else, names the tool and the file, and exits `2`. A tool that crashes on ten files is stopped for the rest of the run. Set `RASP_CRASH_DETAILS=1` to see where it crashed.",
       ],
     },
     {

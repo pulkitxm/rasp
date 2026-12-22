@@ -75,6 +75,13 @@ jobs:
         env:
           PROPTEST_CASES: 400
         run: cargo test --locked --test fuzz_fmt
+      - name: No file stops a run of a binary that aborts on a panic, as a release does
+        shell: bash
+        run: |
+          mkdir -p target/aborts
+          cargo rustc --locked --bin rasp --target-dir target -- -C panic=abort
+          cp "target/debug/rasp${{ runner.os == 'Windows' && '.exe' || '' }}" target/aborts/
+          RASP_CRASH_BINARY="$PWD/target/aborts/rasp${{ runner.os == 'Windows' && '.exe' || '' }}" cargo test --locked --test crash_proof
       - name: The action installs a verified release
         id: release
         uses: ./

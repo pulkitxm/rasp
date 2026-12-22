@@ -59,7 +59,7 @@ impl Project {
 
     fn command(&self, arguments: &[&str]) -> Command {
         let mut command = Command::new(binary());
-        command
+        _ = command
             .args(arguments)
             .current_dir(self.folder.path())
             .env("RASP_NO_CACHE", "1")
@@ -325,7 +325,7 @@ fn a_crash_on_piped_text_prints_no_text_and_names_the_file() {
     ] {
         let mut command = project.command(&arguments);
         if arguments[0] == "lint" {
-            command.arg("-");
+            _ = command.arg("-");
         }
         let mut child = command
             .env("RASP_CRASH_ON", format!("{engine}={}", arguments[2]))
