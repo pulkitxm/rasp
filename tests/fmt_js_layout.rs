@@ -311,3 +311,8 @@ fn the_length_of_a_lone_argument_counts_wide_characters_once() {
 fn a_line_break_beside_dropped_parentheses_lets_the_interpolation_break() {
     matches_prettier("template-parentheses.js");
 }
+
+#[test]
+fn blank_lines_before_imported_and_exported_names_match_prettier() {
+    matches_prettier("specifier-blank-lines.ts");
+}
