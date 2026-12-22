@@ -192,9 +192,6 @@ pub struct JsEmbeddedIn {
     pub pipes: bool,
     /// The lines after the first of a broken `a || b` that is all of the code are indented; else they align with it.
     pub indents_operators: bool,
-    /// The host lays out the markup around the code as HTML, not as JSX (Astro's `html` / `none`, as `prettier-plugin-astro` prints them):
-    /// a hole of its markup (`format_to_ir`'s `preformatted`) hugs the code around it, in no parens when it breaks (`=> <li>…</li>`, `&& <b>…</b>`), as HTML has none.
-    pub markup_as_html: bool,
     /// The JSX elements in the code are the host's markup (Astro's `jsx`), which it reads so.
     pub jsx_markup: Option<JsxMarkup>,
     /// An attribute whose value holds Tailwind classes in the host's language when it is an expression, besides `class`, `className` and the listed ones,

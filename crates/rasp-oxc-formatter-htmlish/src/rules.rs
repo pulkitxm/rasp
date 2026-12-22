@@ -49,9 +49,6 @@ pub struct DialectRules {
     /// Astro: a JS `<script src>` body is code, which its compiler reads as TSX (a syntax error fails the build), though nothing runs it;
     /// elsewhere no one reads it, and it prints as written.
     pub reads_script_src_body: bool,
-    /// Astro's `html` and `none`: markup in an expression prints as HTML, as `prettier-plugin-astro` prints it there,
-    /// hugging the code around it in no parens when it breaks (`=> <li>…</li>`); `jsx` prints it as JSX's, in parens (`=> (⏎  <li>…</li>⏎)`).
-    pub expression_markup_as_html: bool,
     /// Astro: a component's prop value prints as written, a string its compiler reads as JS's (its escapes, no character reference).
     pub component_props_as_written: bool,
 
@@ -99,8 +96,6 @@ impl DialectRules {
             empty_slot_counts_as_comment: variant == HtmlishVariant::Astro
                 && compress_html != AstroCompressHtml::Jsx,
             reads_styles: matches!(variant, HtmlishVariant::Html | HtmlishVariant::Xhtml),
-            expression_markup_as_html: variant == HtmlishVariant::Astro
-                && compress_html != AstroCompressHtml::Jsx,
             component_props_as_written: variant == HtmlishVariant::Astro,
             js_script_language: if variant == HtmlishVariant::Astro { "tsx" } else { "js" },
             reads_script_src_body: variant == HtmlishVariant::Astro,
