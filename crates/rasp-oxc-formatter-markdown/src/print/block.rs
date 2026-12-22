@@ -18,7 +18,7 @@ use crate::{context::MarkdownFormatContext, options::ProseWrap};
 
 use super::{
     MarkdownFormatter, blockquote, code, format_with, inline, join_pieces, line_shape, link, list,
-    table, with_depth, write_indented_lines, write_verbatim,
+    python_block, table, with_depth, write_indented_lines, write_verbatim,
 };
 
 /// What contains the blocks being written; the gap policy depends on it.
@@ -89,6 +89,9 @@ fn write_gap(
     parent: Parent,
     f: &mut MarkdownFormatter<'_, '_>,
 ) {
+    if python_block::write_inner_gap(siblings, index, f) {
+        return;
+    }
     super::write_gap(double_gap(siblings, index, parent, f), f);
 }
 
@@ -233,6 +236,9 @@ pub fn write_block<'a>(
         return;
     }
     match block {
+        Block::Paragraph(p) if python_block::is_python_block(p, f) => {
+            python_block::write_python_block(p, f);
+        }
         Block::Paragraph(p) => {
             let parent = inline::InlineParent {
                 paragraph: true,
