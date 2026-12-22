@@ -4,7 +4,7 @@ use crate::cops::shared::percent_array::{
     check_bracketed_array, check_percent_array, interpolated_string_literal, is_bracketed_array_of,
 };
 use crate::kind::Kind;
-use crate::util::to_string_literal;
+use crate::util::name_literal;
 
 pub static COP: CopDef = CopDef {
     kinds: &[Kind::Array],
@@ -62,7 +62,7 @@ fn is_unquoted(name: &str) -> bool {
 fn literal(symbol: Node<'_>) -> String {
     match symbol.sym(0) {
         Some(name) if is_unquoted(name) => format!(":{name}"),
-        Some(name) => format!(":{}", to_string_literal(name)),
+        Some(name) => format!(":{}", name_literal(name)),
         None => format!(":{}", interpolated_string_literal(symbol)),
     }
 }

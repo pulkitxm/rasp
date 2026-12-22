@@ -429,6 +429,33 @@ fn inspect_binary(bytes: &[u8]) -> String {
 }
 
 #[must_use]
+pub fn inspect_name(name: &str) -> String {
+    if name.is_ascii() {
+        inspect_binary(name.as_bytes())
+    } else {
+        inspect(name)
+    }
+}
+
+#[must_use]
+pub fn escape_name(name: &str) -> String {
+    unescape_quotes(&inspect_name(name))
+}
+
+#[must_use]
+pub fn name_literal(name: &str) -> String {
+    if is_double_quotes_required(&escape_name(name)) {
+        inspect_name(name)
+    } else {
+        single_quoted(name)
+    }
+}
+
+fn unescape_quotes(quoted: &str) -> String {
+    quoted[1..quoted.len() - 1].replace("\\\"", "\"")
+}
+
+#[must_use]
 pub fn inspect_str(node: Node<'_>) -> String {
     let bytes = node.child(0).bytes().unwrap_or_default();
     if node.src().binary().is_some() {
@@ -440,8 +467,7 @@ pub fn inspect_str(node: Node<'_>) -> String {
 
 #[must_use]
 pub fn escape_str(node: Node<'_>) -> String {
-    let quoted = inspect_str(node);
-    quoted[1..quoted.len() - 1].replace("\\\"", "\"")
+    unescape_quotes(&inspect_str(node))
 }
 
 #[must_use]

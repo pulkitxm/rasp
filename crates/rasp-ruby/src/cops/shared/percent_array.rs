@@ -5,7 +5,7 @@ use crate::cops::shared::preferred_delimiters::preferred_delimiters;
 use crate::kind::Kind;
 use crate::source::{Range, is_space};
 use crate::util::{
-    escape_str, escape_string, inspect_str, is_double_quotes_required, signed, str_text,
+    escape_name, escape_str, inspect_str, is_double_quotes_required, signed, str_text,
 };
 
 #[must_use]
@@ -149,7 +149,7 @@ fn percent_literal(cx: &Cx<'_>, node: Node<'_>, letter: char) -> Option<String> 
 
 fn word_content(word: Node<'_>, is_escaped: bool, (open, close): (char, char)) -> String {
     let mut content = match word.child(0) {
-        Child::Sym(name) if is_escaped => escape_string(name),
+        Child::Sym(name) if is_escaped => escape_name(name),
         Child::Sym(name) => name.to_owned(),
         _ if is_escaped => escape_str(word),
         _ => str_text(word).into_owned(),

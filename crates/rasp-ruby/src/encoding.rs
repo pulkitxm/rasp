@@ -219,7 +219,7 @@ pub(crate) fn decode(bytes: Vec<u8>) -> Result<Decoded, EncodingError> {
         return Err(EncodingError::Unsupported(declared));
     }
     let bytes = match String::from_utf8(bytes) {
-        Ok(text) if text.is_ascii() => return Ok(Decoded::Text(text)),
+        Ok(text) if text.is_ascii() && !known(BINARY) => return Ok(Decoded::Text(text)),
         Ok(text) => text.into_bytes(),
         Err(error) => error.into_bytes(),
     };
