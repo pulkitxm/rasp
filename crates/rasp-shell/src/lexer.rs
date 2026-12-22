@@ -1028,6 +1028,11 @@ impl Parser<'_> {
         let mut at = 0;
         loop {
             match self.peek_at(at) {
+                Peeked::Byte(b']')
+                    if self.wide && matches!(self.peek_at(at + 1), Peeked::Byte(b'[')) =>
+                {
+                    at += 2;
+                }
                 Peeked::Byte(b']') => break,
                 Peeked::End
                 | Peeked::Full

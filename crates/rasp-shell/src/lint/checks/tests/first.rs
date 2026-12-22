@@ -1,7 +1,7 @@
 use super::super::expand::array::every_element;
 use super::super::expand::name::name_index;
 use super::alias::command_span;
-use super::cond::{bracket_end, constant, source, split_tests};
+use super::cond::{constant, source, split_tests};
 use super::words::flag_text;
 use super::{Lint, Severity};
 use crate::ast::{Assign, Command, ParamExp, ParamPrefix, Word, WordPart};
@@ -35,7 +35,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                     continue;
                 };
                 let second = words.next();
-                if source(tree, first).starts_with('[') || indexed_twice(lint, first) {
+                if source(tree, first).starts_with('[') {
                     continue;
                 }
                 text(lint, first, word);
@@ -78,46 +78,6 @@ fn start(text: &str, start: usize) -> usize {
         .strip_prefix('\\')
         .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'));
     start + usize::from(escaped)
-}
-
-fn indexed_twice(lint: &mut Lint<'_, '_>, id: Id) -> bool {
-    let text = source(lint.tree, id);
-    let Some(open) = text.find('[') else {
-        return false;
-    };
-    let rest = text.get(open..).unwrap_or_default();
-    let Some(first) = bracket_end(rest) else {
-        return false;
-    };
-    let rest = rest.get(first..).unwrap_or_default();
-    let (Some(second), true) = (
-        rest.starts_with("[]")
-            .then_some(2)
-            .or_else(|| bracket_end(rest).filter(|_| rest.starts_with('['))),
-        text.get(..open).is_some_and(is_name),
-    ) else {
-        return false;
-    };
-    let mut after = rest.get(second..).unwrap_or_default();
-    while after.starts_with('[')
-        && let Some(end) = bracket_end(after)
-    {
-        after = after.get(end..).unwrap_or_default();
-    }
-    if !after.starts_with('=') && !after.starts_with("+=") {
-        return false;
-    }
-    let from = lint.tree.span(id).0 + open + first;
-    if lint.shell != Shell::Bash {
-        return true;
-    }
-    lint.span(
-        2180,
-        Severity::Warning,
-        (from + 1, from + second - 1),
-        "Arrays have one index only. Use an associative array with a joined key.",
-    );
-    true
 }
 
 fn text(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
