@@ -6,6 +6,7 @@ mod force_try;
 mod ids;
 mod implicit_getter;
 mod line_length;
+mod multiple_closures_with_trailing_closure;
 mod no_fallthrough_only;
 mod non_optional_string_data_conversion;
 mod optional_data_string_conversion;
@@ -72,6 +73,7 @@ pub static RULES: &[Rule] = &[
     force_try::RULE,
     implicit_getter::RULE,
     line_length::RULE,
+    multiple_closures_with_trailing_closure::RULE,
     no_fallthrough_only::RULE,
     non_optional_string_data_conversion::RULE,
     optional_data_string_conversion::RULE,
