@@ -54,7 +54,7 @@ const guide: CommandGuide = {
             "With `rasp daemon stop` or `rasp cache clean`.",
           ],
         },
-        "Each project, user and rasp binary has its own daemon, and on Linux also each set of groups, privileges and mounts, as in a container. At most five run for one project. It gets only a few variables of your environment: `HOME`, `PATH`, `TMPDIR`, `XDG_CACHE_HOME`, `RAYON_NUM_THREADS` and those of the rasp cache and the daemon. On macOS, rasp cannot tell that it runs in a sandbox. When a sandbox hides files of the project but lets rasp open unix sockets, set `RASP_NO_DAEMON=1` in it.",
+        "Each project, user and rasp binary has its own daemon, and on Linux also each set of groups, privileges and mounts, as in a container. At most four run for one project. It gets only a few variables of your environment: `HOME`, `PATH`, `TMPDIR`, `XDG_CACHE_HOME`, `RAYON_NUM_THREADS` and those of the rasp cache and the daemon. On macOS, rasp cannot tell that it runs in a sandbox. When a sandbox hides files of the project but lets rasp open unix sockets, set `RASP_NO_DAEMON=1` in it.",
         "The daemon listens on a socket in `~/.cache/rasp/daemon`, in `$XDG_CACHE_HOME/rasp/daemon` when that is set, or in a folder of its own in the temporary directory when that path is too long or not private. rasp uses that folder only while it belongs to you and nobody else can open it. A disk with a running daemon cannot be unmounted until `rasp daemon stop`.",
       ],
     },

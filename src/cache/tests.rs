@@ -461,7 +461,7 @@ fn a_cache_by_content_does_not_trust_the_times() {
     std::thread::sleep(super::RACY_WINDOW + Duration::from_millis(50));
     let silent = super::Stamp::of(&file, &std::fs::metadata(&file).unwrap());
     for shard in &cache.shards {
-        for entry in shard.lock().unwrap().entries.values_mut() {
+        if let Some(entry) = shard.lock().unwrap().entries.get_mut("a.txt") {
             entry.stamp = silent;
         }
     }

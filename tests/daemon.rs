@@ -578,14 +578,16 @@ fn stop_does_not_wait_for_a_run_in_the_background() {
             &"export const a = 1;\n".repeat(45_000),
         );
     }
+    let slow = ["check", "--rule", "no-comments", "--rule", "secrets"];
     let begun = Instant::now();
-    drop(project.cold(&["check"]));
+    drop(project.cold(&slow));
     let whole = begun.elapsed();
-    drop(project.warm(&["check"]));
-    project.wait_for("nothing was compared yet", |status| {
-        status["files"].as_u64().is_some_and(|files| files > 0)
-    });
-    assert_eq!(project.status()["answers"], 0);
+    project.warm_up(&["check"]);
+    let mut client = project.command(&slow).spawn().unwrap();
+    std::thread::sleep(whole / 8);
+    client.kill().unwrap();
+    drop(client.wait().unwrap());
+    std::thread::sleep(whole / 8);
     let begun = Instant::now();
     let stopped = project.warm(&["daemon", "stop"]);
     assert_eq!(

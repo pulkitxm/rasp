@@ -181,12 +181,12 @@ pub(crate) fn stop(root: &Path) -> Stopped {
     if sockets.is_empty() {
         return Stopped::NoneRan;
     }
+    let deadline = Instant::now() + STOPPING;
     std::thread::scope(|scope| {
         for socket in &sockets {
             drop(scope.spawn(|| query(socket, &Ask::Stop, |_| Some(()))));
         }
     });
-    let deadline = Instant::now() + STOPPING;
     while sockets.iter().any(|socket| socket.exists()) {
         if Instant::now() >= deadline {
             return Stopped::StillRuns;
