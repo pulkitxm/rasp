@@ -83,6 +83,21 @@ fn name(formatter: Formatter) -> String {
     format!("fmt-{formatter:?}").to_ascii_lowercase()
 }
 
+const RUBOCOP_FILES: &[&str] = &[
+    ".rubocop.yml",
+    ".rubocop_todo.yml",
+    ".config/.rubocop.yml",
+    ".config/rubocop/config.yml",
+    ".ruby-version",
+    ".tool-versions",
+    "mise.toml",
+    ".mise.toml",
+    "Gemfile",
+    "Gemfile.lock",
+    "gems.rb",
+    "gems.locked",
+];
+
 fn namespace(
     formatter: Formatter,
     root: &Path,
@@ -110,7 +125,8 @@ fn namespace(
         }
         Formatter::Mago => {
             key.tool(&tools::php::MAGO)?;
-            key.ancestors(files, &["mago.toml", "composer.json"])?;
+            key.ancestors(files, &tools::php::CONFIG_NAMES)?;
+            key.ancestors(files, &["composer.json"])?;
             key.file(root.join("mago.toml"));
             key.file(root.join("composer.json"));
             key.env(&["MAGO_"]);
@@ -181,19 +197,8 @@ fn namespace(
         }
         Formatter::Rubocop => {
             tools::ruby::format_identity(&mut key, root)?;
-            key.ancestors(
-                files,
-                &[
-                    ".rubocop.yml",
-                    ".rubocop_todo.yml",
-                    ".ruby-version",
-                    ".tool-versions",
-                    "Gemfile",
-                    "Gemfile.lock",
-                    "gems.rb",
-                    "gems.locked",
-                ],
-            )?;
+            key.ancestors(files, RUBOCOP_FILES)?;
+            key.files(tools::ruby::gemspecs_above(files));
             key.home(&[".rubocop.yml", ".config/rubocop/config.yml"]);
             key.follow_yaml(&["inherit_from", "require", "plugins"])?;
             key.env(&["RUBOCOP_", "BUNDLE_", "GEM_", "RUBY", "RBENV_", "ASDF_"]);

@@ -68,7 +68,18 @@ fn edition(path: &Path) -> Option<String> {
     };
     let member = manifest(path)?;
     let table = read(member.clone())?;
-    let package = table.get("package")?;
+    let shared = |workspace: &toml::Value| {
+        Some(
+            workspace
+                .get("package")?
+                .get("edition")?
+                .as_str()?
+                .to_owned(),
+        )
+    };
+    let Some(package) = table.get("package") else {
+        return shared(table.get("workspace")?);
+    };
     let edition = package.get("edition")?;
     if let Some(edition) = edition.as_str() {
         return Some(edition.to_owned());
@@ -83,7 +94,7 @@ fn edition(path: &Path) -> Option<String> {
         .map(|dir| dir.join("Cargo.toml"))
         .filter_map(read)
         .find_map(|mut table| table.remove("workspace"))?;
-    Some(root.get("package")?.get("edition")?.as_str()?.to_owned())
+    shared(&root)
 }
 
 fn toolchain(dir: &Path) -> Channel {
@@ -425,7 +436,7 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
                 }
                 for path in culprits(&edits, &new) {
                     if let Some((_, before)) = edits.remove(&path) {
-                        std::fs::write(root.join(&path), before)?;
+                        crate::write::replace(&root.join(&path), before)?;
                     }
                     _ = wanted.remove(&path);
                 }
@@ -489,7 +500,7 @@ fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Fixes)
         }
         let updated = code.finish()?;
         if updated != text {
-            std::fs::write(&file, updated)?;
+            crate::write::replace(&file, updated)?;
             drop(edits.insert(path, (package, text)));
         }
     }
