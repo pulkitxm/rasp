@@ -6,6 +6,7 @@ mod line_length;
 mod reduce_boolean;
 mod redundant_objc_attribute;
 mod trailing_whitespace;
+mod unneeded_override;
 mod unused_enumerated;
 
 use super::file::File;
@@ -67,5 +68,6 @@ pub static RULES: &[Rule] = &[
     reduce_boolean::RULE,
     redundant_objc_attribute::RULE,
     trailing_whitespace::RULE,
+    unneeded_override::RULE,
     unused_enumerated::RULE,
 ];
