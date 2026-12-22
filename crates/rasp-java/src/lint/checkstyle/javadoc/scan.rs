@@ -731,8 +731,7 @@ impl<'s> Scanner<'s> {
                     let next = rest.trim_start_matches(is_blank);
                     let star = self.end - next.len();
                     self.at += 1;
-                    self.gap()?;
-                    return Err(match self.at == self.end {
+                    return Err(match self.gap().is_err() {
                         true if next.is_empty() => start,
                         true => star,
                         false => self.at,

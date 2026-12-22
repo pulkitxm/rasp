@@ -196,7 +196,7 @@ fn documented(file: &File<'_>, id: Id, doc: &Result<Doc<'_>, u32>, found: &mut V
     match doc {
         Ok(doc) => {
             summary::check(file, doc, &summary::GOOGLE, found);
-            content::paragraphs(file, doc, false, found);
+            content::paragraphs(file, doc, PARAGRAPHS, found);
             content::spacing(file, doc, found);
             content::single(file, doc, &[], false, found);
             content::descriptions(file, doc, &content::DESCRIBED, found);
@@ -218,6 +218,11 @@ fn documented(file: &File<'_>, id: Id, doc: &Result<Doc<'_>, u32>, found: &mut V
         }
     }
 }
+
+const PARAGRAPHS: content::Paragraphs = content::Paragraphs {
+    allows_line: false,
+    reports_all: false,
+};
 
 const ORDER: [&str; 4] = ["param", "return", "throws", "deprecated"];
 

@@ -39,7 +39,13 @@ pub fn line_finding(file: &File<'_>, rule: &'static str, at: u32, message: &str)
     }
 }
 
-pub fn paragraphs(file: &File<'_>, doc: &Doc<'_>, allows_line: bool, found: &mut Vec<Finding>) {
+#[derive(Clone, Copy)]
+pub struct Paragraphs {
+    pub allows_line: bool,
+    pub reports_all: bool,
+}
+
+pub fn paragraphs(file: &File<'_>, doc: &Doc<'_>, options: Paragraphs, found: &mut Vec<Finding>) {
     let mut report = |at: u32, message: &str| {
         found.push(file.finding("JavadocParagraph", at, message.to_owned()));
     };
@@ -80,19 +86,21 @@ pub fn paragraphs(file: &File<'_>, doc: &Doc<'_>, allows_line: bool, found: &mut
                         doc.is_blank_line(newline)
                             && file.line(doc.nodes[newline].start) + 1 == file.line(node.start)
                     });
-                let message = if !started {
-                    "Remove `<p>` from the first paragraph"
+                let place = if !started {
+                    Some("Remove `<p>` from the first paragraph")
                 } else if !separated {
-                    "Put an empty line before `<p>`"
+                    Some("Put an empty line before `<p>`")
                 } else {
-                    match after_opening(doc, index) {
-                        Next::Word => "",
-                        Next::Line if allows_line => "",
-                        Next::Space | Next::Line => "Put `<p>` directly before the first word",
-                        Next::Block => "Remove `<p>` before this block element",
-                    }
+                    None
                 };
-                if !message.is_empty() {
+                let next = after_opening(doc, index);
+                let is_apart = next == Next::Space || next == Next::Line && !options.allows_line;
+                let space = is_apart.then_some("Put `<p>` directly before the first word");
+                let is_block = precedes_block(doc, index);
+                let block = is_block.then_some("Remove `<p>` before this block element");
+                let messages = [place, space, block].into_iter().flatten();
+                let count = if options.reports_all { 3 } else { 1 };
+                for message in messages.take(count) {
                     report(node.start, message);
                 }
             }
@@ -143,35 +151,42 @@ fn is_word(doc: &Doc<'_>, index: usize) -> bool {
         .is_some_and(|node| node.kind == Kind::Text && !is_blank(doc.text(node)))
 }
 
+#[derive(PartialEq, Eq)]
 enum Next {
     Word,
     Space,
     Line,
-    Block,
+}
+
+fn after_tag<'d>(doc: &'d Doc<'_>, element: usize) -> &'d [Node] {
+    let tag = doc.nodes.get(element + 1);
+    let after = tag.map_or(usize::MAX, |tag| tag.last);
+    doc.nodes.get(after..).unwrap_or_default()
 }
 
 fn after_opening(doc: &Doc<'_>, element: usize) -> Next {
-    let after = doc
-        .nodes
-        .get(element + 1)
-        .map_or(usize::MAX, |tag| tag.last);
-    let next = doc
-        .nodes
-        .iter()
-        .skip(after)
-        .find(|node| node.kind != Kind::Comment);
-    match next {
+    let mut nodes = after_tag(doc, element).iter();
+    match nodes.find(|node| node.kind != Kind::Comment) {
         None => Next::Space,
         Some(node) => match node.kind {
             Kind::Newline => Next::Line,
             Kind::Block => Next::Space,
             Kind::Text if doc.text(node).starts_with(' ') => Next::Space,
-            Kind::Element(Shape::Closed) if BLOCK_ELEMENTS.contains(&doc.element(node)) => {
-                Next::Block
-            }
             _ => Next::Word,
         },
     }
+}
+
+fn precedes_block(doc: &Doc<'_>, element: usize) -> bool {
+    let mut nodes = after_tag(doc, element).iter();
+    let next = nodes.find(|node| match node.kind {
+        Kind::Comment | Kind::Newline | Kind::Asterisk | Kind::Stars => false,
+        Kind::Text => !is_blank(doc.text(node)),
+        _ => true,
+    });
+    next.is_some_and(|next| {
+        next.kind == Kind::Element(Shape::Closed) && BLOCK_ELEMENTS.contains(&doc.element(next))
+    })
 }
 
 pub fn order(file: &File<'_>, doc: &Doc<'_>, order: &[&str], found: &mut Vec<Finding>) {

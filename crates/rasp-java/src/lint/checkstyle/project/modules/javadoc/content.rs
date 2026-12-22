@@ -111,9 +111,12 @@ pub fn asterisks(options: &mut Options<'_>) -> Check {
 }
 
 pub fn paragraphs(options: &mut Options<'_>) -> Check {
-    let allows_line = options.flag("allowNewlineParagraph", true);
+    let style = content::Paragraphs {
+        allows_line: options.flag("allowNewlineParagraph", true),
+        reports_all: true,
+    };
     each(options, move |file, doc, found| {
-        content::paragraphs(file, doc, allows_line, found);
+        content::paragraphs(file, doc, style, found);
     })
 }
 
