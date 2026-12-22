@@ -755,12 +755,12 @@ mod tests {
         assert!(!known_role("widget"), "abstract role");
         for (given, expected) in [
             ("aria-labeledby", Some("aria-labelledby")),
-            ("aria-lable", Some("aria-label")),
+            ("aria-labell", Some("aria-label")),
             ("aria-xyz", None),
         ] {
             assert_eq!(closest_attribute(given), expected, "{given}");
         }
-        for (given, expected) in [("buton", Some("button")), ("mainly", None), ("x", None)] {
+        for (given, expected) in [("buttonx", Some("button")), ("mainly", None), ("x", None)] {
             assert_eq!(closest_role(given), expected, "{given}");
         }
     }

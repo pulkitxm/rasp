@@ -3,11 +3,15 @@ extend-exclude = ["Cargo.lock", "target/", "data/languages.json", "schema/rasp.s
 
 [default]
 locale = "en"
+extend-ignore-re = ["LANGUAGES: &str = \"[a-z ]+\"", "\"[0-9a-v]{60,}\"", "m[aá]s informacion"]
 
 [default.extend-words]
 abd = "abd"
 fpr = "fpr"
 writeable = "writeable"
+labeledby = "labeledby"
+paeth = "paeth"
 
 [default.extend-identifiers]
 CPY001 = "CPY001"
+hIST = "hIST"

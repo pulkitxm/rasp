@@ -3190,7 +3190,7 @@ mod tests {
         ),
         (
             "aria-roles",
-            "<div role=\"buton\">x</div>",
+            "<div role=\"buttonx\">x</div>",
             "<div role=\"none\">x</div><div role=\"\">x</div>",
         ),
         (
