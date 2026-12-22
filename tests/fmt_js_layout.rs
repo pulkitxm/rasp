@@ -280,3 +280,8 @@ fn asserted_arrows_break_their_parameters() {
 fn type_parameters_of_a_last_argument_arrow_break() {
     matches_prettier("type-parameter-arrow.ts");
 }
+
+#[test]
+fn unions_in_a_template_literal_type_are_indented() {
+    matches_prettier("union-in-template-type.ts");
+}

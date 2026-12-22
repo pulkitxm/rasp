@@ -179,8 +179,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
                 }
                 AstNodes::TSTypeAssertion(_)
                 | AstNodes::TSTupleType(_)
-                | AstNodes::TSTypeParameterInstantiation(_)
-                | AstNodes::TSTemplateLiteralType(_) => false,
+                | AstNodes::TSTypeParameterInstantiation(_) => false,
                 AstNodes::TSConditionalType(_) => !is_conditional_branch,
                 _ => true,
             }
@@ -235,7 +234,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
 
         let leads_with_line = leading_soft_line_break_or_space && !self.needs_parentheses(f);
         let follows_bracket = match union_type_at_top.parent() {
-            AstNodes::TSIndexedAccessType(_) => true,
+            AstNodes::TSIndexedAccessType(_) | AstNodes::TSTemplateLiteralType(_) => true,
             AstNodes::TSConditionalType(conditional) => {
                 conditional.check_type.span() == union_type_at_top.span()
             }
