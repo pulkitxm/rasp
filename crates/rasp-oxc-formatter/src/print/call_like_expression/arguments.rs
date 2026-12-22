@@ -674,8 +674,11 @@ fn write_grouped_arguments<'a>(
                     match &argument.as_kind() {
                         AstNodeKind::Function(function)
                             if !group_layout.is_grouped_first()
-                                && (!only_one_argument
-                                    || function_has_only_simple_parameters(function)) =>
+                                && keeps_parameters_on_one_line(
+                                    &argument,
+                                    function,
+                                    only_one_argument,
+                                ) =>
                         {
                             has_cached = true;
                             return write!(f, [FormatFunction::new_cached(function), comma]);
@@ -928,7 +931,7 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatGroupedLastArgument<'a, '_> {
         // to remove any soft line breaks.
         match &self.argument.as_kind() {
             AstNodeKind::Function(function)
-                if !self.is_only || function_has_only_simple_parameters(function) =>
+                if keeps_parameters_on_one_line(self.argument, function, self.is_only) =>
             {
                 FormatFunction::new_cached(function).fmt(f);
             }
@@ -948,8 +951,14 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatGroupedLastArgument<'a, '_> {
     }
 }
 
-fn function_has_only_simple_parameters(function: &Function<'_>) -> bool {
-    has_only_simple_parameters(&function.params, function.this_param.as_deref(), false)
+fn keeps_parameters_on_one_line(
+    argument: &AstNode<'_, '_, Argument<'_>>,
+    function: &Function<'_>,
+    is_only: bool,
+) -> bool {
+    matches!(argument.parent(), AstNodes::CallExpression(_))
+        && (!is_only
+            || has_only_simple_parameters(&function.params, function.this_param.as_deref(), false))
 }
 
 /// Tests if this a simple module import like `import("module-name")` or `require("module-name")`.

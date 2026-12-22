@@ -235,3 +235,8 @@ fn an_awaited_callee_of_new_stays_next_to_its_parentheses() {
 fn cast_callees_of_new_break_inside_their_parentheses() {
     matches_prettier("new-cast-callee.ts");
 }
+
+#[test]
+fn a_function_passed_to_new_breaks_its_parameters() {
+    matches_prettier("new-function-argument.js");
+}
