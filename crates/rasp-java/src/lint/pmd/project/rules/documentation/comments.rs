@@ -22,7 +22,11 @@ fn without_markup(line: &str) -> &str {
 }
 
 fn lines<'s>(file: &File<'s>, comment: Javadoc) -> impl Iterator<Item = (u32, &'s str)> {
-    let lines = file.text(comment.start, comment.end).lines();
+    let text = file.text(comment.start, comment.end);
+    let lines = text.split_inclusive('\n').flat_map(|line| {
+        let line = line.strip_suffix('\n').unwrap_or(line);
+        line.strip_suffix('\r').unwrap_or(line).split('\r')
+    });
     (file.line(comment.start)..).zip(lines.map(without_markup))
 }
 
