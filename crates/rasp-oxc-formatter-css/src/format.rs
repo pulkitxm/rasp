@@ -114,6 +114,8 @@ pub fn parse_for_format<'a>(
     // A document root owns front matter;
     // the session's dispatcher decides whether its body actually formats (`write_front_matter`).
     let PreparedSource { source, parse_source, front_matter } = prepare_source(allocator, stripped);
+    let masked = mask_interpolated_percentages(parse_source);
+    let parse_source = masked.map_or(parse_source, |masked| allocator.alloc_str(&masked));
     let (stylesheet, comments) =
         parse_stylesheet(allocator, parse_source, options, root).map_err(|mut err| {
             oxc_formatter_core::restore_crlf_labels(&mut err.labels, stripped);
@@ -122,6 +124,34 @@ pub fn parse_for_format<'a>(
         })?;
 
     Ok(ParsedCss { stylesheet, comments, source, has_bom, front_matter })
+}
+
+fn mask_interpolated_percentages(source: &str) -> Option<String> {
+    let mut masked = None;
+    for (at, _) in source.match_indices('%') {
+        let number = source[..at].trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+        if !number.ends_with('}') || !ends_with_block(&source[at + 1..]) {
+            continue;
+        }
+        let line = &number[number.rfind('\n').unwrap_or(0)..];
+        if line.contains("#{") && !line.contains(':') {
+            masked
+                .get_or_insert_with(|| source.to_owned())
+                .replace_range(number.len()..=at, &"_".repeat(at + 1 - number.len()));
+        }
+    }
+    masked
+}
+
+fn ends_with_block(mut selectors: &str) -> bool {
+    while let Some(end) = selectors.find(['{', '}', ';']) {
+        if !selectors[..end].ends_with('#') {
+            return selectors[end..].starts_with('{');
+        }
+        let Some(close) = selectors[end..].find('}') else { return false };
+        selectors = &selectors[end + close + 1..];
+    }
+    false
 }
 
 /// Parse `source_text` and build the formatter IR for embedding into another
@@ -217,8 +247,79 @@ fn prepare_source<'a>(allocator: &'a Allocator, source_text: &'a str) -> Prepare
         Some(fm) => allocator.alloc_str(&blank_front_matter(source, fm.raw.len())),
         None => source,
     };
+    let parse_source = match mask_selectors(parse_source) {
+        Some(masked) => allocator.alloc_str(&masked),
+        None => parse_source,
+    };
 
     PreparedSource { source, parse_source, front_matter }
+}
+
+fn mask_selectors(source: &str) -> Option<String> {
+    if ![">>>", "/deep/", "()", "( "].iter().any(|text| source.contains(text)) {
+        return None;
+    }
+    let mut masked = source.to_owned();
+    let mut at = 0;
+    while let Some(offset) = source[at..].find(['"', '\'', '/', '>', '(']) {
+        at += offset;
+        let rest = &source[at..];
+        let length = match rest.as_bytes()[0] {
+            quote @ (b'"' | b'\'') => string_length(rest, quote),
+            _ if rest.starts_with("/*") => rest.find("*/").map_or(rest.len(), |end| end + 2),
+            _ if rest.starts_with("//") => rest.find('\n').unwrap_or(rest.len()),
+            _ if rest.starts_with("/deep/")
+                && !source[..at].ends_with('(')
+                && is_before_block(rest) =>
+            {
+                masked.replace_range(at..at + 6, ".xdeep");
+                6
+            }
+            b'>' => {
+                let length = rest.len() - rest.trim_start_matches('>').len();
+                if length == 3 && is_before_block(rest) {
+                    masked.replace_range(at + 1..at + 3, "  ");
+                }
+                length
+            }
+            b'(' if is_empty_selector_list(&source[..at], rest) => {
+                masked.replace_range(at - 1..at, "_");
+                1
+            }
+            _ => 1,
+        };
+        at += length;
+    }
+    Some(masked)
+}
+
+fn is_empty_selector_list(before: &str, rest: &str) -> bool {
+    rest[1..].trim_start().starts_with(')')
+        && before.rfind(':').is_some_and(|colon| {
+            matches!(
+                &before[colon + 1..],
+                "deep" | "global" | "has" | "host" | "is" | "local" | "not" | "slotted" | "where"
+            )
+        })
+        && is_before_block(rest)
+}
+
+fn string_length(text: &str, quote: u8) -> usize {
+    let mut escaped = false;
+    for (index, byte) in text.bytes().enumerate().skip(1) {
+        match byte {
+            _ if escaped => escaped = false,
+            b'\\' => escaped = true,
+            b'\n' => return index,
+            _ if byte == quote => return index + 1,
+            _ => {}
+        }
+    }
+    text.len()
+}
+
+fn is_before_block(text: &str) -> bool {
+    text.find(['{', '}', ';']).is_some_and(|end| text.as_bytes()[end] == b'{')
 }
 
 /// Parse the (already normalized, front-matter-blanked) source into an AST
