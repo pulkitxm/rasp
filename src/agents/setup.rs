@@ -430,9 +430,13 @@ fn read_object(path: &Path) -> Result<Map<String, Value>> {
     if text.trim().is_empty() {
         return Ok(Map::new());
     }
-    let value: Value = match serde_json::from_str(&text) {
+    parse_object(&text, path)
+}
+
+fn parse_object(text: &str, path: &Path) -> Result<Map<String, Value>> {
+    let value: Value = match serde_json::from_str(text) {
         Ok(value) => value,
-        Err(_) => json5::from_str(&text)
+        Err(_) => json5::from_str(text)
             .with_context(|| format!("{} is not valid JSON; fix it and rerun", path.display()))?,
     };
     match value {
@@ -460,6 +464,12 @@ fn write_object(root: &Path, file: &str, value: &Map<String, Value>) -> Result<(
     }
     let merged = super::merge::add_missing(&existing, value)
         .with_context(|| format!("cannot edit {}", path.display()))?;
+    if parse_object(&merged, &path)? != *value {
+        bail!(
+            "cannot add rasp's entries to {}, the file sets the same key more than once; keep one of them and rerun",
+            path.display()
+        );
+    }
     let formatted = format_settings(root, file, &existing)
         .filter(|formatted| *formatted == existing)
         .and_then(|_| format_settings(root, file, &merged));
