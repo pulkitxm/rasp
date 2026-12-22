@@ -19,6 +19,7 @@ pub(super) enum Part {
 
 pub(super) struct Settings {
     pub(super) file: &'static str,
+    pub(super) alternatives: &'static [&'static str],
     versioned: bool,
     hooks: Vec<Hook>,
     server: Option<(&'static str, Value)>,
@@ -40,6 +41,7 @@ impl Settings {
     const fn hooks(file: &'static str, versioned: bool, hooks: Vec<Hook>) -> Self {
         Self {
             file,
+            alternatives: &[],
             versioned,
             hooks,
             server: None,
@@ -49,6 +51,7 @@ impl Settings {
     const fn server(file: &'static str, key: &'static str, server: Value) -> Self {
         Self {
             file,
+            alternatives: &[],
             versioned: false,
             hooks: Vec::new(),
             server: Some((key, server)),
@@ -250,11 +253,7 @@ pub(super) fn of(target: Target) -> Vec<Part> {
                 ),
             )),
             Part::Json(Settings::server(".mcp.json", "mcpServers", server())),
-            Part::Owned {
-                file: ".claude/skills/rasp/SKILL.md".to_owned(),
-                content: SKILL.to_owned(),
-                executable: false,
-            },
+            skill(".claude"),
         ],
         Target::Codex => vec![
             Part::Json(Settings::hooks(
@@ -310,6 +309,39 @@ pub(super) fn of(target: Target) -> Vec<Part> {
                 ),
             )
         })],
+        Target::Qwen => vec![
+            Part::Json(Settings {
+                server: Some(("mcpServers", server())),
+                ..Settings::hooks(
+                    ".qwen/settings.json",
+                    false,
+                    grouped(
+                        &[
+                            ("PostToolUse", Some("write_file|edit"), "post-tool"),
+                            ("Stop", None, "stop"),
+                            ("SessionStart", None, "session-start"),
+                        ],
+                        "qwen",
+                    ),
+                )
+            }),
+            skill(".qwen"),
+        ],
+        Target::Opencode => vec![
+            Part::Json(Settings {
+                alternatives: &[
+                    "opencode.jsonc",
+                    ".opencode/opencode.json",
+                    ".opencode/opencode.jsonc",
+                ],
+                ..Settings::server(
+                    "opencode.json",
+                    "mcp",
+                    json!({ "type": "local", "command": ["rasp", "mcp"] }),
+                )
+            }),
+            skill(".opencode"),
+        ],
         Target::Windsurf => vec![Part::Json(Settings::hooks(
             ".windsurf/hooks.json",
             false,
@@ -365,6 +397,14 @@ pub(super) fn of(target: Target) -> Vec<Part> {
             )),
         ],
         Target::All => Vec::new(),
+    }
+}
+
+fn skill(folder: &str) -> Part {
+    Part::Owned {
+        file: format!("{folder}/skills/rasp/SKILL.md"),
+        content: SKILL.to_owned(),
+        executable: false,
     }
 }
 

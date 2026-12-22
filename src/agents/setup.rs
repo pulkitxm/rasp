@@ -17,11 +17,13 @@ pub(crate) enum Target {
     Cline,
     Zed,
     Copilot,
+    Opencode,
+    Qwen,
     All,
 }
 
 impl Target {
-    const EVERY: [Self; 8] = [
+    const EVERY: [Self; 10] = [
         Self::Claude,
         Self::Codex,
         Self::Cursor,
@@ -30,19 +32,29 @@ impl Target {
         Self::Cline,
         Self::Zed,
         Self::Copilot,
+        Self::Opencode,
+        Self::Qwen,
     ];
 
-    const fn marker(self) -> &'static str {
+    const fn markers(self) -> &'static [&'static str] {
         match self {
-            Self::Claude | Self::All => ".claude",
-            Self::Codex => ".codex",
-            Self::Cursor => ".cursor",
-            Self::Gemini => ".gemini",
-            Self::Windsurf => ".windsurf",
-            Self::Cline => ".clinerules",
-            Self::Zed => ".zed",
-            Self::Copilot => ".github/copilot-instructions.md",
+            Self::Claude | Self::All => &[".claude"],
+            Self::Codex => &[".codex"],
+            Self::Cursor => &[".cursor"],
+            Self::Gemini => &[".gemini"],
+            Self::Windsurf => &[".windsurf"],
+            Self::Cline => &[".clinerules"],
+            Self::Zed => &[".zed"],
+            Self::Copilot => &[".github/copilot-instructions.md"],
+            Self::Opencode => &[".opencode", "opencode.json", "opencode.jsonc"],
+            Self::Qwen => &[".qwen"],
         }
+    }
+
+    fn is_used_in(self, root: &Path) -> bool {
+        self.markers()
+            .iter()
+            .any(|marker| root.join(marker).exists())
     }
 }
 
@@ -52,7 +64,7 @@ pub(crate) fn resolve(root: &Path, requested: &[Target]) -> Vec<Target> {
     } else if requested.is_empty() {
         Target::EVERY
             .into_iter()
-            .filter(|t| *t == Target::Claude || root.join(t.marker()).exists())
+            .filter(|t| *t == Target::Claude || t.is_used_in(root))
             .collect()
     } else {
         requested.to_vec()
@@ -78,7 +90,15 @@ struct Plan {
 impl Plan {
     fn add(&mut self, root: &Path, part: Part) -> Result<()> {
         match part {
-            Part::Json(settings) => {
+            Part::Json(mut settings) => {
+                if !root.join(settings.file).exists()
+                    && let Some(file) = settings
+                        .alternatives
+                        .iter()
+                        .find(|file| root.join(file).exists())
+                {
+                    settings.file = file;
+                }
                 let text = read_text(root, settings.file)?;
                 let edited = settings.add(&text, &mut self.changes)?;
                 self.edit(root, settings.file, &text, edited)
@@ -104,13 +124,19 @@ impl Plan {
 
     fn remove(&mut self, root: &Path, part: Part) -> Result<()> {
         match part {
-            Part::Json(settings) => {
-                let text = read_text(root, settings.file)?;
-                if text.trim().is_empty() {
-                    return Ok(());
+            Part::Json(mut settings) => {
+                for file in
+                    std::iter::once(settings.file).chain(settings.alternatives.iter().copied())
+                {
+                    settings.file = file;
+                    let text = read_text(root, file)?;
+                    if text.trim().is_empty() {
+                        continue;
+                    }
+                    let edited = settings.remove(&text, &mut self.changes)?;
+                    self.edit(root, file, &text, edited)?;
                 }
-                let edited = settings.remove(&text, &mut self.changes)?;
-                self.edit(root, settings.file, &text, edited)
+                Ok(())
             }
             Part::CodexServer(file) => {
                 let text = read_text(root, file)?;
@@ -313,7 +339,7 @@ mod tests {
             vec![Target::Claude, Target::Cursor],
             "detected"
         );
-        assert_eq!(resolve(dir.path(), &[Target::All]).len(), 8, "all");
+        assert_eq!(resolve(dir.path(), &[Target::All]).len(), 10, "all");
         assert_eq!(
             resolve(dir.path(), &[Target::Zed]),
             vec![Target::Zed],

@@ -103,7 +103,7 @@ enum Command {
             value_delimiter = ',',
             num_args = 0..,
             value_name = "AGENT",
-            help = "Wire hooks, MCP and the rasp skill into coding agents: claude, codex, cursor, gemini, windsurf, cline, zed, copilot or all; without a list, Claude Code plus every agent whose config directory exists"
+            help = "Wire hooks, MCP and the rasp skill into coding agents: claude, codex, cursor, gemini, windsurf, cline, zed, copilot, opencode, qwen or all; without a list, Claude Code plus every agent whose config directory exists"
         )]
         agents: Option<Vec<agents::setup::Target>>,
         #[arg(

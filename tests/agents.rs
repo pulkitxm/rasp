@@ -354,7 +354,15 @@ fn broken_json_repo() -> tempfile::TempDir {
 #[test]
 fn every_agent_post_tool_fixture_reports_in_its_format() {
     let dir = broken_json_repo();
-    let expect: [(&str, Reader); 7] = [
+    let expect: [(&str, Reader); 8] = [
+        ("qwen", |o| {
+            let v: Value = serde_json::from_slice(&o.stdout).unwrap();
+            assert!(v.get("decision").is_none(), "{v}");
+            v["hookSpecificOutput"]["additionalContext"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        }),
         ("claude", |o| {
             assert_eq!(o.status.code(), Some(2), "claude exit");
             text(&o.stderr)
@@ -419,6 +427,12 @@ fn agent_stop_hooks_feed_findings_back_and_stop_looping() {
             "block",
         ),
         (
+            "qwen",
+            json!({ "cwd": cwd, "hook_event_name": "Stop", "stop_hook_active": false }),
+            "decision",
+            "block",
+        ),
+        (
             "copilot",
             json!({ "cwd": cwd, "stop_hook_active": false }),
             "decision",
@@ -452,6 +466,7 @@ fn agent_stop_hooks_feed_findings_back_and_stop_looping() {
     }
     let looping = [
         ("codex", json!({ "cwd": cwd, "stop_hook_active": true })),
+        ("qwen", json!({ "cwd": cwd, "stop_hook_active": true })),
         (
             "cursor",
             json!({ "workspace_roots": [cwd], "loop_count": 1 }),
@@ -484,6 +499,7 @@ fn agent_session_start_injects_context() {
     for (agent, pointer) in [
         ("codex", "/hookSpecificOutput/additionalContext"),
         ("gemini", "/hookSpecificOutput/additionalContext"),
+        ("qwen", "/hookSpecificOutput/additionalContext"),
         ("cursor", "/additional_context"),
         ("copilot", "/additionalContext"),
         ("cline", "/contextModification"),
@@ -502,7 +518,9 @@ fn agent_session_start_injects_context() {
 fn clean_edit_is_silent_for_every_agent() {
     let dir = git_repo();
     std::fs::write(dir.path().join("data.json"), "{}\n").unwrap();
-    for agent in ["claude", "codex", "cursor", "gemini", "windsurf", "copilot"] {
+    for agent in [
+        "claude", "codex", "cursor", "gemini", "windsurf", "copilot", "qwen",
+    ] {
         let payload = fixture(&format!("{agent}-post-tool"), dir.path());
         let output = rasp(dir.path(), &["hook", agent, "post-tool"], &payload);
         assert_eq!(output.status.code(), Some(0), "{agent}");
@@ -836,11 +854,20 @@ fn init_agents_keeps_comments_and_layout_of_existing_settings() {
     }
 }
 
-const AGENTS: [&str; 8] = [
-    "claude", "codex", "cursor", "gemini", "windsurf", "cline", "zed", "copilot",
+const AGENTS: [&str; 10] = [
+    "claude", "codex", "cursor", "gemini", "windsurf", "cline", "zed", "copilot", "opencode",
+    "qwen",
 ];
 
-const EXISTING: [(&str, &str); 11] = [
+const EXISTING: [(&str, &str); 13] = [
+    (
+        ".opencode/opencode.jsonc",
+        "{\n  // which model we use\n  \"model\": \"m\",\n  \"mcp\": {\n    \"servers\": { \"db\": { \"type\": \"local\", \"command\": [\"db-mcp\"] } }\n  }\n}\n",
+    ),
+    (
+        ".qwen/settings.json",
+        "{\n  \"hooks\": {\n    \"PostToolUse\": [{ \"hooks\": [{ \"type\": \"command\", \"command\": \"other\" }] }]\n  }\n}\n",
+    ),
     (
         ".claude/settings.json",
         "{\n  \"model\": \"keep\",\n  \"hooks\": {\n    \"Stop\": [{ \"hooks\": [{ \"type\": \"command\", \"command\": \"other\" }] }]\n  }\n}\n",
@@ -1046,4 +1073,35 @@ fn undo_keeps_a_settings_file_that_is_a_link() {
     drop(init(dir.path(), &["claude", "--undo"]));
     assert!(dir.path().join(".mcp.json").is_symlink());
     assert_eq!(std::fs::read_to_string(&shared).unwrap(), "{}\n");
+}
+
+#[test]
+fn opencode_settings_go_into_the_file_the_project_has() {
+    for file in [
+        "opencode.json",
+        "opencode.jsonc",
+        ".opencode/opencode.json",
+        ".opencode/opencode.jsonc",
+    ] {
+        let dir = git_repo();
+        let before = "{\n  // ours\n  \"model\": \"m\"\n}\n";
+        write_all(dir.path(), &[(file, before)]);
+        drop(init(dir.path(), &[]));
+        let after = std::fs::read_to_string(dir.path().join(file)).unwrap();
+        assert!(after.contains("// ours"), "{file}: {after}");
+        assert!(
+            after.contains("\"command\": [\"rasp\", \"mcp\"]"),
+            "{file}: {after}"
+        );
+        let configs = tree(dir.path())
+            .into_keys()
+            .filter(|path| path.contains("opencode.json"))
+            .count();
+        assert_eq!(configs, 1, "{file}");
+        drop(init(dir.path(), &["--undo"]));
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(file)).unwrap(),
+            before
+        );
+    }
 }
