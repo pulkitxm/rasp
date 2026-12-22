@@ -106,10 +106,14 @@ impl Checker<'_, '_> {
     }
 
     pub fn nominal(&mut self, expr: Id, level: i32) {
+        self.nominal_after(None, expr, level);
+    }
+
+    pub fn nominal_after(&mut self, owner: Option<u32>, expr: Id, level: i32) {
         let start = self.start(expr);
         let end = self.end(expr);
         let skip = self.handled(expr);
-        if self.is_first(start) && !is_skipped(&skip, start) {
+        if owner != Some(start) && !is_skipped(&skip, start) {
             self.at_least(start, level);
         }
         for token in self.first_tokens(start, end) {
@@ -159,22 +163,24 @@ impl Checker<'_, '_> {
                 self.call_statement(expr, *select, args, levels);
                 self.nested(expr, &own);
             }
-            Data::Assignment { value, .. } => {
-                self.nominal(expr, levels.min() + WRAP);
-                if self.is_handled(*value) {
-                    let direct = Parent {
-                        levels: levels.plus(WRAP),
-                        ..own.clone()
-                    };
-                    self.nested(*value, &direct);
-                } else {
-                    self.nested(expr, &own);
-                }
-            }
             _ => {
-                self.nominal(expr, levels.min() + WRAP);
-                self.nested(expr, &own);
+                self.nominal_after(Some(start), expr, levels.min() + WRAP);
+                self.operands(expr, &own);
             }
+        }
+    }
+
+    pub fn operands(&mut self, expr: Id, own: &Parent) {
+        if let Data::Assignment { value, .. } = self.file.data(expr)
+            && self.is_handled(*value)
+        {
+            let direct = Parent {
+                levels: own.levels.plus(WRAP),
+                ..own.clone()
+            };
+            self.nested(*value, &direct);
+        } else {
+            self.nested(expr, own);
         }
     }
 
@@ -193,24 +199,23 @@ impl Checker<'_, '_> {
         let end = self.end(expr);
         let close = self.file.previous(end).map_or(end, |token| token.start);
         let name = self.call_name(select);
-        let chained = match self.file.data(select) {
-            Data::MemberSelect { expr, .. } => {
-                matches!(self.file.data(*expr), Data::MethodInvocation { .. })
-            }
-            _ => false,
+        let receiver = match self.file.data(select) {
+            Data::MemberSelect { expr, .. } => Some(*expr),
+            _ => None,
         };
-        let moved = chained && self.line(name) != self.line(start);
+        let chained =
+            receiver.is_some_and(|id| matches!(self.file.data(id), Data::MethodInvocation { .. }));
+        let dot = receiver
+            .and_then(|id| self.file.next(self.end(id)))
+            .map_or(name, |token| token.start);
+        let moved = chained && (self.is_first(dot) || self.is_first(name));
         let own = if moved {
             levels.plus(WRAP)
         } else {
             levels.clone()
         };
-        if let Data::MemberSelect { expr, .. } = self.file.data(select) {
-            let level = if chained { own.min() } else { levels.min() };
-            if let Some(dot) = self.file.next(self.end(*expr)) {
-                self.at_least(dot.start, level);
-            }
-        }
+        self.at_least(dot, own.min());
+        self.at_least(name, own.min());
         if args.is_empty() {
             return;
         }
@@ -220,7 +225,7 @@ impl Checker<'_, '_> {
             self.nominal(*arg, own.min() + STEP);
         }
         if let Some(open) = self.file.next(self.end(select)) {
-            let allowed = if moved {
+            let allowed = if chained {
                 own.with(self.line_column(start))
             } else {
                 own

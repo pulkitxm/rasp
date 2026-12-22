@@ -61,13 +61,52 @@ impl Checker<'_, '_> {
     fn substatement(&mut self, id: Id, levels: &Levels) {
         if let Data::Block { .. } = self.file.data(id) {
             self.block(id, levels);
+        } else if self.is_simple(id) {
+            let inner = levels.body();
+            let start = self.start(id);
+            self.at_least(start, inner.min());
+            let wrap = if self.is_first(start) { WRAP } else { 0 };
+            self.simple(id, &inner, inner.min() + wrap);
         } else {
             let inner = levels.body();
-            if self.is_first(self.start(id)) {
-                self.statement_start(id, &inner);
-            }
+            self.exact_first(self.start(id), &inner);
             self.tasks.push(Task::Statement(id, inner));
         }
+    }
+
+    fn is_simple(&self, id: Id) -> bool {
+        matches!(
+            self.file.data(id),
+            Data::ExpressionStatement { .. }
+                | Data::Return { .. }
+                | Data::Throw { .. }
+                | Data::Break { .. }
+                | Data::Continue { .. }
+                | Data::Assert { .. }
+                | Data::EmptyStatement
+        )
+    }
+
+    fn simple(&mut self, id: Id, levels: &Levels, wrap: i32) {
+        let start = self.start(id);
+        let expr = match self.file.data(id) {
+            Data::ExpressionStatement { expr }
+            | Data::Throw { expr }
+            | Data::Return { expr: Some(expr) } => *expr,
+            Data::Assert { .. } => {
+                self.statement(id, levels);
+                return;
+            }
+            _ => return,
+        };
+        self.nominal_after(Some(start), expr, wrap);
+        let mut levels = levels.clone();
+        if let Data::Return { .. } | Data::Throw { .. } = self.file.data(id) {
+            self.return_call(expr);
+            levels = levels.plus(WRAP);
+        }
+        let parent = self.own_line(start, &levels);
+        self.operands(expr, &parent);
     }
 
     fn own_line(&self, at: u32, levels: &Levels) -> Parent {
