@@ -160,7 +160,13 @@ pub(super) fn blocks(file: &File<'_>, doc: &Doc<'_>, ordered: bool, found: &mut 
 
 fn follows_blank_line(doc: &Doc<'_>, block: usize) -> bool {
     let is_space = |node: &&Node| node.kind == Kind::Text && is_blank(doc.text(node));
-    let mut before = doc.nodes.get(1..block).unwrap_or_default().iter().rev().peekable();
+    let mut before = doc
+        .nodes
+        .get(1..block)
+        .unwrap_or_default()
+        .iter()
+        .rev()
+        .peekable();
     if before.peek().is_some_and(is_space) {
         before.next();
     }
@@ -168,18 +174,22 @@ fn follows_blank_line(doc: &Doc<'_>, block: usize) -> bool {
     if starred {
         before.next();
     }
-    if before.next().is_none_or(|node| node.kind != Kind::Newline) {
+    let Some(newline) = before.next().filter(|node| node.kind == Kind::Newline) else {
         return false;
-    }
+    };
     let spaced = before.peek().is_some_and(is_space);
     if spaced {
         before.next();
     }
-    before.next().map_or(starred && !spaced, |node| match node.kind {
-        Kind::Asterisk if !spaced => true,
-        Kind::Asterisk | Kind::Stars => before.next().is_some(),
-        kind => kind == Kind::Newline,
-    })
+    let gap = |node: &Node| is_blank(doc.between(node.end, newline.start));
+    before
+        .next()
+        .map_or(starred && !spaced, |node| match node.kind {
+            _ if !gap(node) => false,
+            Kind::Asterisk if !spaced => true,
+            Kind::Asterisk | Kind::Stars => before.next().is_some(),
+            kind => kind == Kind::Newline,
+        })
 }
 
 pub(super) fn is_empty(doc: &Doc<'_>, block: usize) -> bool {
@@ -215,8 +225,11 @@ fn continuation(file: &File<'_>, doc: &Doc<'_>, block: usize, found: &mut Vec<Fi
                 .unwrap_or_default();
             let line = end.split(['\n', '\r']).next().unwrap_or_default();
             let indent = line.chars().take_while(|c| c.is_whitespace()).count();
-            if indent < 5 && !is_blank(line) && !line.trim_start().starts_with(['@'])
-                && !line.trim_start().starts_with("<pre") {
+            if indent < 5
+                && !is_blank(line)
+                && !line.trim_start().starts_with(['@'])
+                && !line.trim_start().starts_with("<pre")
+            {
                 let message = "Indent the continuation of a block tag by at least 4 spaces";
                 let rule = "JavadocTagContinuationIndentation";
                 found.push(line_finding(file, rule, asterisk.start, message));
@@ -225,12 +238,10 @@ fn continuation(file: &File<'_>, doc: &Doc<'_>, block: usize, found: &mut Vec<Fi
     }
 }
 
-pub(super) fn asterisks(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding>) {
+pub(super) fn alignment(file: &File<'_>, doc: &Doc<'_>, nodes: &[Node], found: &mut Vec<Finding>) {
     let begin = doc.start.saturating_sub(3);
     let first = doc.nodes.get(1).filter(|first| {
-        first.is_asterisk()
-            && first.start > doc.start
-            && file.line(first.start) == file.line(begin)
+        first.is_asterisk() && first.start > doc.start && file.line(first.start) == file.line(begin)
     });
     let expected = first.map_or(file.column(begin) + 1, |first| {
         if first.kind == Kind::Stars {
@@ -245,7 +256,7 @@ pub(super) fn asterisks(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding>
             found.push(file.finding("JavadocLeadingAsteriskAlign", at, message));
         }
     };
-    for node in &doc.nodes {
+    for node in nodes {
         if node.is_asterisk() && file.line(node.start) != file.line(begin) {
             align(node.start);
         }
@@ -253,6 +264,9 @@ pub(super) fn asterisks(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding>
     if file.line(doc.end) != file.line(begin) && file.is_first_on_line(doc.end) {
         align(doc.end);
     }
+}
+
+pub(super) fn asterisks(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding>) {
     for at in &doc.missing {
         let rule = "JavadocMissingLeadingAsterisk";
         found.push(line_finding(

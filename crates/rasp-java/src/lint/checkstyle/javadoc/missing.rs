@@ -14,7 +14,8 @@ fn is_open_type(kind: ClassKind) -> bool {
 }
 
 fn enclosing(file: &File<'_>, id: Id) -> Option<Id> {
-    file.ancestors(id).find(|outer| class(file, *outer).is_some())
+    file.ancestors(id)
+        .find(|outer| class(file, *outer).is_some())
 }
 
 pub(super) fn is_visible(file: &File<'_>, id: Id, modifiers: Id) -> bool {
@@ -81,6 +82,26 @@ fn reach(file: &File<'_>) -> Reach {
     reach
 }
 
+pub(super) fn is_plain(file: &File<'_>, modifiers: Id) -> bool {
+    matches!(file.data(modifiers), Data::Modifiers { flags, annotations }
+        if flags.0 == 0 && annotations.is_empty())
+}
+
+pub(super) fn qualifier(file: &File<'_>, mut ty: Id) -> Option<u32> {
+    loop {
+        match file.data(ty) {
+            Data::ArrayType { element } => ty = *element,
+            Data::ParameterizedType { ty: base, .. } | Data::AnnotatedType { ty: base, .. } => {
+                ty = *base;
+            }
+            Data::MemberSelect { expr, .. } => {
+                return file.next(file.ast[*expr].end).map(|dot| dot.start);
+            }
+            _ => return None,
+        }
+    }
+}
+
 pub(super) fn check(file: &File<'_>, docs: &Docs, found: &mut Vec<Finding>) {
     let reach = reach(file);
     let is_member_of = |id: Id, all: &[bool]| {
@@ -110,7 +131,13 @@ pub(super) fn check(file: &File<'_>, docs: &Docs, found: &mut Vec<Finding>) {
                     && !is_accessor(file, method) =>
             {
                 let message = format!("Document `{}` with a Javadoc comment", method.name);
-                found.push(file.finding("MissingJavadocMethod", node.start, message));
+                let is_bare = is_plain(file, method.modifiers) && method.type_params.is_empty();
+                let start = method
+                    .return_type
+                    .filter(|_| is_bare)
+                    .and_then(|ty| qualifier(file, ty))
+                    .unwrap_or(node.start);
+                found.push(file.finding("MissingJavadocMethod", start, message));
             }
             _ => {}
         }

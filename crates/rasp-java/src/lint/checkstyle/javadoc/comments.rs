@@ -18,7 +18,7 @@ pub(super) fn location(file: &File<'_>, docs: &Docs, found: &mut Vec<Finding>) {
         if !first.ends_with('\n') {
             continue;
         }
-                let second = lines.next().unwrap_or_default();
+        let second = lines.next().unwrap_or_default();
         if !is_empty(first) || is_empty(second) && !is_empty(text) {
             let message = "Start the text of the comment on the second line".to_owned();
             found.push(file.finding("JavadocContentLocation", comment.start, message));
