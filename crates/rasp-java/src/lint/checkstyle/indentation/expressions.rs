@@ -110,6 +110,12 @@ impl Checker<'_, '_> {
         if owner != Some(start) && !is_skipped(&skip, start) {
             self.at_least(start, level);
         }
+        if let Data::MethodInvocation { .. } = self.file.data(expr) {
+            let open = mark(self.file, expr);
+            if self.is_first(open) {
+                self.at_least(open, level);
+            }
+        }
         for token in self.first_tokens(start, end) {
             if !is_skipped(&skip, token.start) {
                 self.at_least(token.start, level);
@@ -237,7 +243,7 @@ impl Checker<'_, '_> {
             .next(self.end(select))
             .map_or(close, |token| token.start);
         self.exact_first(open, &own);
-        if self.line(open) == self.line(close) {
+        if self.line(open) == self.line(close) && !self.is_first(open) {
             return;
         }
         let skip = self.exclusions(expr);
@@ -453,6 +459,7 @@ impl Checker<'_, '_> {
         if let Some(enclosing) = enclosing {
             self.nested(*enclosing, parent, Place::Plain);
         }
+        self.at_least(self.start(*ty), levels.min());
         for token in self.first_tokens(self.start(*ty), self.end(*ty)) {
             self.at_least(token.start, levels.min());
         }
@@ -461,7 +468,7 @@ impl Checker<'_, '_> {
         if let Some(first) = args.first()
             && !matches!(
                 self.file.data(*first),
-                Data::NewClass { .. } | Data::NewArray { .. } | Data::SwitchExpression { .. }
+                Data::NewClass { .. } | Data::NewArray { .. }
             )
             && self.is_first(mark(self.file, *first))
         {
@@ -557,8 +564,9 @@ impl Checker<'_, '_> {
                 self.nested(*dimension, &inner, Place::Plain);
             }
         }
-        if ty.is_some() {
+        if let Some(ty) = ty {
             self.at_least(start, parent.levels.min());
+            self.at_least(self.start(*ty), self.line_column(start));
         }
         let (Some(items), Some(open)) = (initializers, self.array_open(id)) else {
             return;
