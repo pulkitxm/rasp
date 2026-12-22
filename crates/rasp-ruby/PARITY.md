@@ -3,7 +3,7 @@
 The reference is RuboCop 1.93.0 with rubocop-ast 1.54.0 and parser 3.3.14.0, as pinned in
 `.github/actions/parity-tools/action.yml`.
 
-Last update: 2026-12-22, 11:10 UTC.
+Last update: 2026-12-22, 11:05 UTC.
 
 ## State
 
