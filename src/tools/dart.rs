@@ -321,7 +321,7 @@ fn unasked(
         if !asked {
             _ = back.insert(file.clone());
         }
-        if proposed.contains(file) && !gained_an_import(file, before) {
+        if !gained_an_import(file, before) {
             continue;
         }
         let (kept, others): (Vec<&PathBuf>, Vec<&PathBuf>) = parts
@@ -360,7 +360,10 @@ fn fix_package(
     }
     let applied = fixed(&["fix", "--apply"], package, limits);
     let mut changed = saved;
-    changed.retain(|file, text| std::fs::read(file).ok().as_ref() != Some(text));
+    changed.retain(|file, text| {
+        std::fs::read(file).ok().as_ref() != Some(text)
+            && (proposed.contains(file) || gained_an_import(file, text))
+    });
     let back = if applied.is_ok() {
         unasked(&changed, &proposed, wanted)
     } else {

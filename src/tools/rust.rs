@@ -811,7 +811,13 @@ pub(crate) fn available() -> bool {
 
 const FIX_PASSES: usize = 4;
 
-type Edits = BTreeMap<String, (String, String)>;
+struct Edit {
+    package: String,
+    before: String,
+    after: String,
+}
+
+type Edits = BTreeMap<String, Edit>;
 
 pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize> {
     let Some(cargo) = program("RASP_CARGO", "cargo") else {
@@ -865,8 +871,12 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
 
 fn restore(root: &Path, edits: Edits) -> Result<()> {
     let mut restored = Ok(());
-    for (path, (_, before)) in edits {
-        let written = crate::write::replace(&root.join(&path), before)
+    for (path, edit) in edits {
+        let file = root.join(&path);
+        if std::fs::read(&file).is_ok_and(|now| now != edit.after.as_bytes()) {
+            continue;
+        }
+        let written = crate::write::replace(&file, edit.before)
             .with_context(|| format!("cannot put back {path}"));
         restored = restored.and(written);
     }
@@ -879,7 +889,7 @@ fn culprits(edits: &Edits, (broken, unchecked): &Broke) -> Vec<String> {
     let of = |guilty: &dyn Fn(&str, &str) -> bool| -> Vec<String> {
         edits
             .iter()
-            .filter(|(path, (package, _))| guilty(package, path))
+            .filter(|(path, edit)| guilty(&edit.package, path))
             .map(|(path, _)| path.clone())
             .collect()
     };
@@ -921,21 +931,26 @@ fn apply(root: &Path, workspace: &Path, wanted: &BTreeSet<String>, fixes: Run) -
     }
     let mut pending = Vec::new();
     for (path, (package, suggestions)) in by_file {
-        let text = std::fs::read_to_string(root.join(&path))?;
-        let mut code = rustfix::CodeFix::new(&text);
+        let before = std::fs::read_to_string(root.join(&path))?;
+        let mut code = rustfix::CodeFix::new(&before);
         for suggestion in suggestions.iter().rev() {
             drop(code.apply(suggestion));
         }
-        let updated = code.finish()?;
-        if updated != text {
-            pending.push((path, package, text, updated));
+        let after = code.finish()?;
+        if after != before {
+            let edit = Edit {
+                package,
+                before,
+                after,
+            };
+            pending.push((path, edit));
         }
     }
     let mut edits = Edits::new();
-    for (path, package, text, updated) in pending {
-        let written = crate::write::replace(&root.join(&path), updated)
+    for (path, edit) in pending {
+        let written = crate::engine::overwrite(&root.join(&path), &edit.before, &edit.after)
             .with_context(|| format!("cannot write {path}"));
-        drop(edits.insert(path, (package, text)));
+        drop(edits.insert(path, edit));
         if written.is_err() {
             restore(root, edits)?;
             return written.map(|()| Edits::new());
