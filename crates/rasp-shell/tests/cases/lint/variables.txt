@@ -3432,3 +3432,2306 @@ echo "${s[@]:+y} ${#s[@]}"
 ---
 2145 2:7-2:17 error
 2154 2:7-2:17 warning
+=== values 503|case.sh|all
+#!/bin/bash
+f() { j+=1; }; g() { local -i j; f; }
+---
+=== values 504|case.sh|all
+#!/bin/bash
+f() { j+=1; }; g() { local -i j; f; }; g
+---
+=== values 505|case.sh|all
+#!/bin/bash
+g() { local -i j; f; }; f() { j+=1; }; g
+---
+=== values 506|case.sh|all
+#!/bin/bash
+f() { j+=1; }; g() { local -i j; f; }; g; f
+---
+=== values 507|case.sh|all
+#!/bin/bash
+f() { local j=1; j+=1; }; g() { local -i j; f; }; g
+---
+2324 2:18-2:19 warning
+=== values 508|case.sh|all
+#!/bin/bash
+j=1; j+=1; declare -i j
+---
+2324 2:6-2:7 warning
+=== values 509|case.sh|all
+#!/bin/bash
+f() { j=1; j+=1; }; g() { local -i j; j=2; }
+---
+2324 2:12-2:13 warning
+=== values 510|case.sh|all
+#!/bin/bash
+declare -i j; f() { j+=1; }; f
+---
+=== values 511|case.sh|all
+#!/bin/bash
+declare -i j; f() { local j; j+=1; }; f
+---
+2324 2:30-2:31 warning
+=== values 512|case.sh|all
+#!/bin/bash
+f() { declare -gi j; }; f; j+=1
+---
+=== values 513|case.sh|all
+#!/bin/bash
+f() { declare -gi j; }; j+=1
+---
+2324 2:25-2:26 warning
+=== values 514|case.sh|all
+#!/bin/bash
+f() { declare -i j; j+=1; }; g() { j+=1; }
+---
+2324 2:36-2:37 warning
+=== values 515|case.sh|all
+#!/bin/bash
+g() { j+=1; };f() { declare -i j; j+=1; }
+---
+2324 2:7-2:8 warning
+=== values 516|case.sh|all
+#!/bin/bash
+declare -i j; unset j; j=1; j+=1
+---
+2324 2:29-2:30 warning
+=== values 517|case.sh|all
+#!/bin/bash
+declare -i j; ( j+=1 )
+---
+=== values 518|case.sh|all
+#!/bin/bash
+if a; then declare -i j; fi; j+=1
+---
+=== values 519|case.sh|all
+#!/bin/bash
+if a; then j=1; else declare -i j; fi; j+=1
+---
+=== values 520|case.sh|all
+#!/bin/bash
+( declare -i j ); j+=1
+---
+2324 2:19-2:20 warning
+=== values 521|case.sh|all
+#!/bin/bash
+( declare -i j; j+=1 )
+---
+=== values 522|case.sh|all
+#!/bin/bash
+export -i j; j+=1
+---
+2324 2:14-2:15 warning
+=== values 523|case.sh|all
+#!/bin/bash
+readonly -i j; j+=1
+---
+=== values 524|case.sh|all
+#!/bin/bash
+typeset -i j; j+=1
+---
+=== values 525|case.sh|all
+#!/bin/bash
+declare -i "j"; j+=1
+---
+=== values 526|case.sh|all
+#!/bin/bash
+declare -i "j=1"; j+=1
+---
+=== values 527|case.sh|all
+#!/bin/bash
+declare "-i" j; j+=1
+---
+=== values 528|case.sh|all
+#!/bin/bash
+declare --i j; j+=1
+---
+=== values 529|case.sh|all
+#!/bin/bash
+declare -ai j; j+=1
+---
+2179 2:16-2:17 warning
+=== values 530|case.sh|all
+#!/bin/bash
+declare +i j; j+=1
+---
+2324 2:15-2:16 warning
+=== values 531|case.sh|all
+#!/bin/bash
+declare -i j; declare +i j; j+=1
+---
+2324 2:29-2:30 warning
+=== values 532|case.sh|all
+#!/bin/bash
+exec {j}>a; j+=1
+---
+2324 2:13-2:14 warning
+=== values 533|case.sh|all
+#!/bin/bash
+\declare -i j; j+=1
+---
+=== values 534|case.sh|all
+#!/bin/bash
+builtin declare -i j; j+=1
+---
+=== values 535|case.sh|all
+#!/bin/bash
+let j=1; j+=1
+---
+2219 2:1-2:8 style
+2324 2:10-2:11 warning
+=== values 536|case.sh|all
+#!/bin/bash
+((j=1)); j+=1
+---
+2324 2:10-2:11 warning
+=== values 537|case.sh|all
+#!/bin/bash
+exit; declare -i j; j+=1
+---
+2317 2:7-2:19 info
+2324 2:21-2:22 warning
+2317 2:21-2:25 info
+=== values 538|case.sh|all
+#!/bin/bash
+exit; j+=1
+---
+2324 2:7-2:8 warning
+2317 2:7-2:11 info
+=== values 539|case.sh|all
+#!/bin/bash
+f() { declare -i j; return; j+=1; }
+---
+2324 2:29-2:30 warning
+2317 2:29-2:33 info
+=== values 540|case.sh|all
+#!/bin/bash
+declare -i j; unset -f j; j+=1
+---
+=== values 541|case.sh|all
+#!/bin/bash
+declare -i j=1; j=2; j+=1; j=$x; j+=1
+---
+2154 2:30-2:32 warning
+=== values 542|case.sh|all
+#!/bin/bash
+while a; do j+=1; declare -i j; done
+---
+=== values 543|case.sh|all
+#!/bin/bash
+declare -i a b j; j+=1
+---
+2034 2:12-2:13 warning
+2034 2:14-2:15 warning
+=== values 544|case.sh|all
+#!/bin/bash
+for j in a; do j+=1; done
+---
+2043 2:10-2:11 warning
+2324 2:16-2:17 warning
+=== values 545|case.sh|all
+#!/bin/bash
+declare -i j; for j in a; do j+=1; done
+---
+2043 2:24-2:25 warning
+=== values 546|case.sh|all
+#!/bin/bash
+declare -i j; read j; j+=1
+---
+2162 2:15-2:19 info
+=== values 547|case.sh|all
+#!/bin/bash
+f() { local -i j=0; $x j; h() { j+=1; }; h; }
+---
+2154 2:21-2:23 warning
+=== values 548|case.sh|all
+#!/bin/bash
+declare -i j; a $(j+=1)
+---
+2046 2:17-2:24 warning
+=== values 549|case.sh|all
+#!/bin/bash
+declare -i j; unset j; echo $j; j=$x; echo $j
+---
+2086 2:29-2:31 info
+2154 2:35-2:37 warning
+2086 2:44-2:46 info
+=== values 550|case.sh|all
+#!/bin/bash
+if a; then declare -i j; fi; j=$x; echo $j
+---
+2154 2:32-2:34 warning
+2086 2:41-2:43 info
+=== values 551|case.sh|all
+#!/bin/bash
+declare -i j; declare +i j; j=$x; echo $j
+---
+2154 2:31-2:33 warning
+2086 2:40-2:42 info
+=== values 552|case.sh|all
+#!/bin/bash
+declare -i j; f() { local j; declare +i j; }; f; j+=1; j=$x; echo $j
+---
+2154 2:58-2:60 warning
+=== values 553|case.sh|all
+#!/bin/bash
+f() { declare -i j; unset j; j=$x; echo $j; j+=1; }
+---
+2154 2:32-2:34 warning
+2086 2:41-2:43 info
+2324 2:45-2:46 warning
+=== values 554|case.sh|all
+#!/bin/bash
+declare -i j; unset -v j; j=$x; echo $j; j+=1
+---
+2154 2:29-2:31 warning
+2086 2:38-2:40 info
+2324 2:42-2:43 warning
+=== values 555|case.sh|all
+#!/bin/bash
+declare -i j; "unset" j; j=$x; echo $j; j+=1
+---
+2154 2:28-2:30 warning
+=== values 556|case.sh|all
+#!/bin/bash
+\declare -i j; j=$x; echo $j
+---
+2154 2:18-2:20 warning
+=== values 557|case.sh|all
+#!/bin/bash
+\declare -i j=$x; echo $j
+---
+2154 2:15-2:17 warning
+=== values 558|case.sh|all
+#!/bin/bash
+declare -i "j$x"; echo $j$x; j+=1
+---
+2154 2:14-2:16 warning
+2086 2:24-2:26 info
+2086 2:26-2:28 info
+2324 2:30-2:31 warning
+=== values 559|case.sh|all
+#!/bin/bash
+declare +x j; j=1; j+=1
+---
+2324 2:20-2:21 warning
+=== values 560|case.sh|all
+#!/bin/bash
+declare -i +x j; j+=1; j=$x; echo $j
+---
+2154 2:26-2:28 warning
+=== values 561|case.sh|all
+#!/bin/bash
+local -i j; j+=1
+---
+2168 2:1-2:6 error
+=== values 562|case.sh|all
+#!/bin/bash
+let j+=1; j+=1
+---
+2219 2:1-2:9 style
+2324 2:11-2:12 warning
+=== values 563|case.sh|all
+#!/bin/bash
+x=1; export x-p
+---
+=== values 564|case.sh|all
+#!/bin/bash
+x=1; export x:
+---
+=== values 565|case.sh|all
+#!/bin/bash
+x=1; export "x:"
+---
+2034 2:1-2:2 warning
+=== values 566|case.sh|all
+#!/bin/bash
+x=1; export x{a
+---
+2034 2:1-2:2 warning
+1083 2:14-2:14 warning
+=== values 567|case.sh|all
+#!/bin/bash
+x=1; export x+
+---
+2034 2:1-2:2 warning
+=== values 568|case.sh|all
+#!/bin/bash
+x=1; export x*
+---
+2034 2:1-2:2 warning
+=== values 569|case.sh|all
+#!/bin/bash
+export x-p; echo $x
+---
+2154 2:18-2:20 warning
+2086 2:18-2:20 info
+=== values 570|case.sh|all
+#!/bin/bash
+export x-p; x=1; echo $x
+---
+=== values 571|case.sh|all
+#!/bin/bash
+(x=1); export x-p
+---
+=== values 572|case.sh|all
+#!/bin/bash
+export x-p; (x=1)
+---
+=== values 573|case.sh|all
+#!/bin/bash
+x=1; export x-$y
+---
+2034 2:1-2:2 warning
+2154 2:15-2:17 warning
+2086 2:15-2:17 info
+=== values 574|case.sh|all
+#!/bin/bash
+export x:; echo "$x"
+---
+2154 2:18-2:20 warning
+=== values 575|case.sh|all
+#!/bin/bash
+export x*; echo "$x"
+---
+2154 2:18-2:20 warning
+=== values 576|case.sh|all
+#!/bin/bash
+export x; echo "$x"
+---
+=== values 577|case.sh|all
+#!/bin/bash
+let m=1 # b
+---
+2219 2:1-2:8 style
+2034 2:5-2:8 warning
+=== values 578|case.sh|all
+#!/bin/bash
+let m=$x # b
+---
+2219 2:1-2:9 style
+2034 2:5-2:9 warning
+2154 2:7-2:9 warning
+2086 2:7-2:9 info
+=== values 579|case.sh|all
+#!/bin/bash
+let m=1 n=2 # b
+---
+2219 2:1-2:12 style
+2034 2:6-2:7 warning
+2034 2:9-2:12 warning
+=== values 580|case.sh|all
+#!/bin/bash
+let m=n # "b"
+---
+2219 2:1-2:8 style
+2034 2:5-2:8 warning
+=== values 581|case.sh|all
+#!/bin/bash
+let m++ # b
+---
+2219 2:1-2:8 style
+2034 2:5-2:8 warning
+=== values 582|case.sh|all
+#!/bin/bash
+let ++m # b
+---
+2219 2:1-2:8 style
+2034 2:5-2:8 warning
+=== values 583|case.sh|all
+#!/bin/bash
+let m+=1 # b
+---
+2219 2:1-2:9 style
+2034 2:5-2:9 warning
+=== values 584|case.sh|all
+#!/bin/bash
+let m=m+1 # b
+---
+2219 2:1-2:10 style
+2034 2:5-2:10 warning
+=== values 585|case.sh|all
+#!/bin/bash
+let m=1+$x # b
+---
+2219 2:1-2:11 style
+2034 2:5-2:11 warning
+2154 2:9-2:11 warning
+2086 2:9-2:11 info
+=== values 586|case.sh|all
+#!/bin/bash
+let m=(1+2) # b
+---
+2219 2:1-2:7 style
+2290 2:5-2:7 error
+2034 2:5-2:7 warning
+1036 2:7-2:7 error
+1088 2:7-2:7 error
+=== values 587|case.sh|all
+#!/bin/bash
+let m=1+$(a) # b
+---
+2219 2:1-2:13 style
+2034 2:5-2:13 warning
+2046 2:9-2:13 warning
+=== values 588|case.sh|all
+#!/bin/bash
+let m=1 \
+# b
+---
+2219 2:1-2:8 style
+2034 2:5-2:8 warning
+=== values 589|case.sh|all
+#!/bin/bash
+let m=1 \
+n=2 # b
+---
+2219 2:1-3:4 style
+2034 2:6-2:7 warning
+2034 3:1-3:4 warning
+=== values 590|case.sh|all
+#!/bin/bash
+let "m=1" # b
+---
+2219 2:1-2:10 style
+2034 2:5-2:10 warning
+=== values 591|case.sh|all
+#!/bin/bash
+let "m=1" # "b"
+---
+2219 2:1-2:15 style
+2034 2:7-2:8 warning
+=== values 592|case.sh|all
+#!/bin/bash
+let "m=1" # "b" 
+---
+2219 2:1-2:10 style
+2034 2:5-2:10 warning
+=== values 593|case.sh|all
+#!/bin/bash
+let "m=1" # b "c"
+---
+2219 2:1-2:17 style
+2034 2:7-2:8 warning
+=== values 594|case.sh|all
+#!/bin/bash
+let "m=1" # b "c" d
+---
+2219 2:1-2:10 style
+2034 2:5-2:10 warning
+=== values 595|case.sh|all
+#!/bin/bash
+let "m=1" # 'b'
+---
+2219 2:1-2:10 style
+2034 2:5-2:10 warning
+=== values 596|case.sh|all
+#!/bin/bash
+let 'm=1' # 'b'
+---
+2219 2:1-2:15 style
+2034 2:7-2:8 warning
+=== values 597|case.sh|all
+#!/bin/bash
+let 'm=1' # "b"
+---
+2219 2:1-2:10 style
+2034 2:5-2:10 warning
+=== values 598|case.sh|all
+#!/bin/bash
+let "m=1" # "
+---
+2219 2:1-2:10 style
+2034 2:5-2:10 warning
+=== values 599|case.sh|all
+#!/bin/bash
+let "m=1" # b"
+---
+2219 2:1-2:10 style
+2034 2:5-2:10 warning
+=== values 600|case.sh|all
+#!/bin/bash
+let "m=1" #"
+---
+2219 2:1-2:10 style
+2034 2:5-2:10 warning
+=== values 601|case.sh|all
+#!/bin/bash
+let "m=1"  # "b"
+---
+2219 2:1-2:16 style
+2034 2:7-2:8 warning
+=== values 602|case.sh|all
+#!/bin/bash
+let "m = 1" # b
+---
+2219 2:1-2:12 style
+2034 2:5-2:12 warning
+=== values 603|case.sh|all
+#!/bin/bash
+let "m = 1" # "b"
+---
+2219 2:1-2:17 style
+2034 2:8-2:9 warning
+=== values 604|case.sh|all
+#!/bin/bash
+let "m=1" n=2 # "b"
+---
+2219 2:1-2:14 style
+2034 2:5-2:11 warning
+2034 2:11-2:14 warning
+=== values 605|case.sh|all
+#!/bin/bash
+let n=2 "m=1" # "b"
+---
+2219 2:1-2:19 style
+2034 2:6-2:7 warning
+2034 2:11-2:12 warning
+=== values 606|case.sh|all
+#!/bin/bash
+let n=2 "m=$x" # "b"
+---
+2219 2:1-2:20 style
+2034 2:6-2:7 warning
+2034 2:11-2:12 warning
+2154 2:12-2:14 warning
+=== values 607|case.sh|all
+#!/bin/bash
+let n=2 "m=$x" # b
+---
+2219 2:1-2:15 style
+2034 2:6-2:7 warning
+2034 2:9-2:15 warning
+2154 2:12-2:14 warning
+=== values 608|case.sh|all
+#!/bin/bash
+let n=2 m="$x" # "b"
+---
+2219 2:1-2:15 style
+2034 2:6-2:7 warning
+2034 2:9-2:15 warning
+2154 2:12-2:14 warning
+=== values 609|case.sh|all
+#!/bin/bash
+let n=2 m="$x" # b
+---
+2219 2:1-2:15 style
+2034 2:6-2:7 warning
+2034 2:9-2:15 warning
+2154 2:12-2:14 warning
+=== values 610|case.sh|all
+#!/bin/bash
+let m=1 
+---
+2219 2:1-2:9 style
+2034 2:6-2:7 warning
+=== values 611|case.sh|all
+#!/bin/bash
+let m=$x 
+---
+2219 2:1-2:10 style
+2034 2:6-2:7 warning
+2154 2:7-2:9 warning
+=== values 612|case.sh|all
+#!/bin/bash
+let "m=1" 
+---
+2219 2:1-2:11 style
+2034 2:5-2:11 warning
+=== values 613|case.sh|all
+#!/bin/bash
+let m=1 ; a
+---
+2219 2:1-2:9 style
+2034 2:6-2:7 warning
+=== values 614|case.sh|all
+#!/bin/bash
+let m=1 && a
+---
+2219 2:1-2:9 style
+2034 2:6-2:7 warning
+=== values 615|case.sh|all
+#!/bin/bash
+let m=1 | a
+---
+2219 2:1-2:9 style
+2034 2:6-2:7 warning
+=== values 616|case.sh|all
+#!/bin/bash
+(let m=1 )
+---
+2219 2:2-2:10 style
+2034 2:7-2:8 warning
+=== values 617|case.sh|all
+#!/bin/bash
+{ let m=1 # b
+}
+---
+2219 2:3-2:10 style
+2034 2:7-2:10 warning
+=== values 618|case.sh|all
+#!/bin/bash
+let m=1	# b
+---
+2219 2:1-2:8 style
+2034 2:5-2:8 warning
+=== values 619|case.sh|all
+#!/bin/bash
+let m=a[1] # b
+---
+2219 2:1-2:11 style
+2034 2:5-2:11 warning
+=== values 620|case.sh|all
+#!/bin/bash
+let m[1]=2 # b
+---
+2219 2:1-2:11 style
+2034 2:5-2:11 warning
+=== values 621|case.sh|all
+#!/bin/bash
+let "m[1]=2" # b
+---
+2219 2:1-2:13 style
+2034 2:5-2:13 warning
+=== values 622|case.sh|all
+#!/bin/bash
+let m # b
+---
+2219 2:1-2:6 style
+2034 2:5-2:6 warning
+=== values 623|case.sh|all
+#!/bin/bash
+let 1 # b
+---
+2219 2:1-2:6 style
+=== values 624|case.sh|all
+#!/bin/bash
+let # b
+---
+2219 2:1-2:4 style
+=== values 625|case.sh|all
+#!/bin/bash
+let m=* # b
+---
+2219 2:1-2:8 style
+2034 2:5-2:8 warning
+=== values 626|case.sh|all
+#!/bin/bash
+let m=1 # b \
+---
+2219 2:1-2:8 style
+2034 2:5-2:8 warning
+=== values 627|case.sh|all
+#!/bin/bash
+let "m=1" # it's "b"
+---
+2219 2:1-2:20 style
+2034 2:7-2:8 warning
+=== values 628|case.sh|all
+#!/bin/bash
+let i=i+1 # next
+---
+2219 2:1-2:10 style
+2034 2:5-2:10 warning
+=== values 629|case.sh|all
+#!/bin/bash
+i=0; let i=i+1 # next
+echo $i
+---
+2219 2:6-2:15 style
+=== values 630|case.sh|all
+#!/bin/bash
+let i++ # next
+echo $i
+---
+2219 2:1-2:8 style
+2086 3:6-3:8 info
+=== values 631|case.sh|all
+#!/bin/bash
+let i++; echo $i
+---
+2219 2:1-2:8 style
+=== values 632|case.sh|all
+#!/bin/bash
+let m=$x # b
+echo $m
+---
+2219 2:1-2:9 style
+2154 2:7-2:9 warning
+2086 2:7-2:9 info
+2086 3:6-3:8 info
+=== values 633|case.sh|all
+#!/bin/bash
+let m=1 # b
+echo $m
+---
+2219 2:1-2:8 style
+2086 3:6-3:8 info
+=== values 634|case.sh|all
+#!/bin/bash
+let "m=$x" # b
+echo $m
+---
+2219 2:1-2:11 style
+2154 2:8-2:10 warning
+2086 3:6-3:8 info
+=== values 635|case.sh|all
+#!/bin/bash
+(let m=1 # b
+); echo $m
+---
+2219 2:2-2:9 style
+2030 2:6-2:9 info
+2031 3:9-3:11 info
+2086 3:9-3:11 info
+=== values 636|case.sh|all
+#!/bin/bash
+let "i = i + 1" # next
+---
+2219 2:1-2:16 style
+2034 2:5-2:16 warning
+=== values 637|case.sh|all
+#!/bin/bash
+let "i = i + 1"
+---
+2219 2:1-2:15 style
+=== values 638|case.sh|all
+#!/bin/bash
+let "i += 1" # next
+---
+2219 2:1-2:13 style
+2034 2:5-2:13 warning
+=== values 639|case.sh|all
+#!/bin/bash
+let 'i=i+1' # next
+---
+2219 2:1-2:12 style
+2034 2:5-2:12 warning
+=== values 640|case.sh|all
+#!/bin/bash
+let i-- # next
+---
+2219 2:1-2:8 style
+2034 2:5-2:8 warning
+=== values 641|case.sh|all
+#!/bin/bash
+let i=$i+1 # next
+---
+2219 2:1-2:11 style
+2086 2:7-2:9 info
+=== values 642|case.sh|all
+#!/bin/bash
+let i=$((i+1)) # next
+---
+2219 2:1-2:15 style
+=== values 643|case.sh|all
+#!/bin/bash
+let i=${#a} # next
+---
+2219 2:1-2:12 style
+2034 2:5-2:12 warning
+2154 2:7-2:12 warning
+=== values 644|case.sh|all
+#!/bin/bash
+x=${ m=1; }; echo "$m" "$x"
+---
+=== values 645|case.sh|all
+#!/bin/bash
+(x=${ m=1; }); echo "$m"
+---
+2034 2:2-2:3 warning
+2030 2:7-2:8 info
+2031 2:22-2:24 info
+=== values 646|case.sh|all
+#!/bin/bash
+x=${ m=$y; }; echo $m
+---
+2034 2:1-2:2 warning
+2154 2:8-2:10 warning
+2086 2:20-2:22 info
+=== values 647|case.sh|all
+#!/bin/bash
+x=${| m=1; }; echo "$m" "$x"
+---
+=== values 648|case.sh|all
+#!/bin/bash
+x=${ cd a || exit; }; b
+---
+2034 2:1-2:2 warning
+=== values 649|case.sh|all
+#!/bin/bash
+x=${ exit; }; b
+---
+2034 2:1-2:2 warning
+2317 2:15-2:16 info
+=== values 650|case.sh|all
+#!/bin/bash
+x=${ return; }; b
+---
+2034 2:1-2:2 warning
+2317 2:17-2:18 info
+=== values 651|case.sh|all
+#!/bin/bash
+x=${ local m=1; }; echo "$m"
+---
+2034 2:1-2:2 warning
+2168 2:6-2:11 error
+=== values 652|case.sh|all
+#!/bin/bash
+echo ${ m=1; }; echo $m
+---
+2046 2:6-2:15 warning
+=== values 653|case.sh|all
+#!/bin/bash
+x=${ m=1; }; echo $m
+---
+2034 2:1-2:2 warning
+=== values 654|case.sh|all
+#!/bin/bash
+x=${ m=1 | b; }; echo $m
+---
+2034 2:1-2:2 warning
+2036 2:6-2:7 warning
+2030 2:6-2:7 info
+2031 2:23-2:25 info
+2086 2:23-2:25 info
+=== values 655|case.sh|all
+#!/bin/bash
+f() { x=${ return; }; b; }; f; c
+---
+2034 2:7-2:8 warning
+2317 2:23-2:24 info
+=== values 656|case.sh|all
+#!/bin/bash
+f() { x=${ exit; }; b; }; f; c
+---
+2034 2:7-2:8 warning
+2317 2:21-2:22 info
+2317 2:30-2:31 info
+=== values 657|case.sh|all
+#!/bin/bash
+x=${ y=$(m=1); }; echo $m
+---
+2034 2:1-2:2 warning
+2034 2:6-2:7 warning
+2030 2:10-2:11 info
+2031 2:24-2:26 info
+2086 2:24-2:26 info
+=== values 658|case.sh|all
+#!/bin/bash
+v=$'\u0020'; echo $v
+---
+2086 2:19-2:21 info
+=== values 659|case.sh|all
+#!/bin/bash
+v=$'\u20'; echo $v
+---
+2086 2:17-2:19 info
+=== values 660|case.sh|all
+#!/bin/bash
+v=$'\U00000020'; echo $v
+---
+2086 2:23-2:25 info
+=== values 661|case.sh|all
+#!/bin/bash
+v=$'\40'; echo $v
+---
+2086 2:16-2:18 info
+=== values 662|case.sh|all
+#!/bin/bash
+v=$'\0400'; echo $v
+---
+2086 2:18-2:20 info
+=== values 663|case.sh|all
+#!/bin/bash
+v=$'\x2A1'; echo $v
+---
+2086 2:18-2:20 info
+=== values 664|case.sh|all
+#!/bin/bash
+v=$'\u5b'; echo $v
+---
+2086 2:17-2:19 info
+=== values 665|case.sh|all
+#!/bin/bash
+v=$'\11'; echo $v
+---
+2086 2:16-2:18 info
+=== values 666|case.sh|all
+#!/bin/bash
+v=$'\12x'; echo $v
+---
+2086 2:17-2:19 info
+=== values 667|case.sh|all
+#!/bin/bash
+v=$'\x9'; echo $v
+---
+2086 2:16-2:18 info
+=== values 668|case.sh|all
+#!/bin/bash
+v=$'\
+x'; echo $v
+---
+=== values 669|case.sh|all
+#!/bin/bash
+v=$'\133'; echo $v
+---
+2086 2:17-2:19 info
+=== values 670|case.sh|all
+#!/bin/bash
+v=$'\\n'; echo $v
+---
+=== values 671|case.sh|all
+#!/bin/bash
+v=$'\n'; echo $v
+---
+2086 2:15-2:17 info
+=== values 672|case.sh|all
+#!/bin/bash
+$'a\tb'
+---
+2289 2:1-2:8 error
+=== values 673|case.sh|all
+#!/bin/bash
+$'a\nb'
+---
+2289 2:1-2:8 error
+=== values 674|case.sh|all
+#!/bin/bash
+$'a\120'
+---
+=== values 675|case.sh|all
+#!/bin/bash
+$'a\12'
+---
+2289 2:1-2:8 error
+=== values 676|case.sh|all
+#!/bin/bash
+$'a\012b'
+---
+2289 2:1-2:10 error
+=== values 677|case.sh|all
+#!/bin/bash
+$'a\x0ab'
+---
+2289 2:1-2:10 error
+=== values 678|case.sh|all
+#!/bin/bash
+$'a\x9'
+---
+2289 2:1-2:8 error
+=== values 679|case.sh|all
+#!/bin/bash
+$'a\11'
+---
+2289 2:1-2:8 error
+=== values 680|case.sh|all
+#!/bin/bash
+$'a\111'
+---
+=== values 681|case.sh|all
+#!/bin/bash
+$'a\u000a'
+---
+2289 2:1-2:11 error
+=== values 682|case.sh|all
+#!/bin/bash
+$'a\\n'
+---
+=== values 683|case.sh|all
+#!/bin/bash
+no=1; [[ no -eq 1 ]]
+---
+=== values 684|case.sh|all
+#!/bin/bash
+export no; [[ no -eq 1 ]]
+---
+=== values 685|case.sh|all
+#!/bin/bash
+declare no; [[ no -eq 1 ]]
+---
+=== values 686|case.sh|all
+#!/bin/bash
+read no; [[ no -eq 1 ]]
+---
+2162 2:1-2:5 info
+=== values 687|case.sh|all
+#!/bin/bash
+no=1 a; [[ no -eq 1 ]]
+---
+2154 2:12-2:14 warning
+2309 2:12-2:14 warning
+=== values 688|case.sh|all
+#!/bin/bash
+f() { local no=1; }; [[ no -eq 1 ]]
+---
+=== values 689|case.sh|all
+#!/bin/bash
+unset no; [[ no -eq 1 ]]
+---
+2154 2:14-2:16 warning
+2309 2:14-2:16 warning
+=== values 690|case.sh|all
+#!/bin/bash
+for no in a; do b; done; [[ no -eq 1 ]]
+---
+2043 2:11-2:12 warning
+=== values 691|case.sh|all
+#!/bin/bash
+[ "$no" ]; [[ no -eq 1 ]]
+---
+=== values 692|case.sh|all
+#!/bin/bash
+[ -n "$no" ]; [[ no -eq 1 ]]
+---
+=== values 693|case.sh|all
+#!/bin/bash
+[ "$no" = a ]; [[ no -eq 1 ]]
+---
+2154 2:4-2:7 warning
+2309 2:19-2:21 warning
+=== values 694|case.sh|all
+#!/bin/bash
+[[ $no ]]; [[ no -eq 1 ]]
+---
+=== values 695|case.sh|all
+#!/bin/bash
+[[ $no = a ]]; [[ no -eq 1 ]]
+---
+2154 2:4-2:7 warning
+2309 2:19-2:21 warning
+=== values 696|case.sh|all
+#!/bin/bash
+[ -v no ]; [[ no -eq 1 ]]
+---
+=== values 697|case.sh|all
+#!/bin/bash
+[[ -v no ]]; [[ no -eq 1 ]]
+---
+=== values 698|case.sh|all
+#!/bin/bash
+test -v no; [[ no -eq 1 ]]
+---
+2154 2:16-2:18 warning
+2309 2:16-2:18 warning
+=== values 699|case.sh|all
+#!/bin/bash
+test -n "$no"; [[ no -eq 1 ]]
+---
+2154 2:10-2:13 warning
+2309 2:19-2:21 warning
+=== values 700|case.sh|all
+#!/bin/bash
+[ -v no[1] ]; [[ no -eq 1 ]]
+---
+2208 2:6-2:11 error
+=== values 701|case.sh|all
+#!/bin/bash
+: ${no=1}; [[ no -eq 1 ]]
+---
+2223 2:3-2:10 info
+=== values 702|case.sh|all
+#!/bin/bash
+: ${no:=1}; [[ no -eq 1 ]]
+---
+2223 2:3-2:11 info
+=== values 703|case.sh|all
+#!/bin/bash
+: ${no:-1}; [[ no -eq 1 ]]
+---
+2086 2:3-2:11 info
+2309 2:16-2:18 warning
+=== values 704|case.sh|all
+#!/bin/bash
+: ${no+1}; [[ no -eq 1 ]]
+---
+2309 2:15-2:17 warning
+=== values 705|case.sh|all
+#!/bin/bash
+(no=1); [[ no -eq 1 ]]
+---
+2030 2:2-2:4 info
+2031 2:12-2:14 info
+=== values 706|case.sh|all
+#!/bin/bash
+$(no=1); [[ no -eq 1 ]]
+---
+2091 2:1-2:8 warning
+2030 2:3-2:5 info
+2031 2:13-2:15 info
+=== values 707|case.sh|all
+#!/bin/bash
+export a=1 no; [[ no -eq 1 ]]
+---
+=== values 708|case.sh|all
+#!/bin/bash
+printf -v no a; [[ no -eq 1 ]]
+---
+=== values 709|case.sh|all
+#!/bin/bash
+printf -v no[1] a; [[ no -eq 1 ]]
+---
+2154 2:23-2:25 warning
+2309 2:23-2:25 warning
+=== values 710|case.sh|all
+#!/bin/bash
+printf a no; [[ no -eq 1 ]]
+---
+2182 2:8-2:9 error
+2154 2:17-2:19 warning
+2309 2:17-2:19 warning
+=== values 711|case.sh|all
+#!/bin/bash
+getopts a no; [[ no -eq 1 ]]
+---
+=== values 712|case.sh|all
+#!/bin/bash
+\export no; [[ no -eq 1 ]]
+---
+=== values 713|case.sh|all
+#!/bin/bash
+let no=1; [[ no -eq 1 ]]
+---
+2219 2:1-2:9 style
+=== values 714|case.sh|all
+#!/bin/bash
+((no=1)); [[ no -eq 1 ]]
+---
+=== values 715|case.sh|all
+#!/bin/bash
+((no++)); [[ no -eq 1 ]]
+---
+=== values 716|case.sh|all
+#!/bin/bash
+no+=1; [[ no -eq 1 ]]
+---
+2324 2:1-2:3 warning
+=== values 717|case.sh|all
+#!/bin/bash
+no[1]=2; [[ no -eq 1 ]]
+---
+=== values 718|case.sh|all
+#!/bin/bash
+no=(1); [[ no -eq 1 ]]
+---
+=== values 719|case.sh|all
+#!/bin/bash
+readonly no; [[ no -eq 1 ]]
+---
+=== values 720|case.sh|all
+#!/bin/bash
+typeset no; [[ no -eq 1 ]]
+---
+=== values 721|case.sh|all
+#!/bin/bash
+"export" no; [[ no -eq 1 ]]
+---
+2154 2:17-2:19 warning
+2309 2:17-2:19 warning
+=== values 722|case.sh|all
+#!/bin/bash
+builtin export no; [[ no -eq 1 ]]
+---
+=== values 723|case.sh|all
+#!/bin/bash
+{no}>a; [[ no -eq 1 ]]
+---
+1073 2:1-2:1 error
+1054 2:2-2:2 error
+1083 2:4-2:4 warning
+1056 3:1-3:1 error
+1072 3:1-3:1 error
+=== values 724|case.sh|all
+#!/bin/bash
+exec {no}>a; [[ no -eq 1 ]]
+---
+=== values 725|case.sh|all
+#!/bin/bash
+coproc no { a; }; [[ no -eq 1 ]]
+---
+=== values 726|case.sh|all
+#!/bin/bash
+readarray -t no; [[ no -eq 1 ]]
+---
+=== values 727|case.sh|all
+#!/bin/bash
+mapfile no; [[ no -eq 1 ]]
+---
+=== values 728|case.sh|all
+#!/bin/bash
+alias no=1; [[ no -eq 1 ]]
+---
+2154 2:16-2:18 warning
+2309 2:16-2:18 warning
+=== values 729|case.sh|all
+#!/bin/bash
+trap 'no=1' EXIT; [[ no -eq 1 ]]
+---
+2154 2:22-2:24 warning
+2309 2:22-2:24 warning
+=== values 730|case.sh|all
+#!/bin/bash
+. ./no; [[ no -eq 1 ]]
+---
+1091 2:3-2:7 info
+2154 2:12-2:14 warning
+2309 2:12-2:14 warning
+=== values 731|case.sh|all
+#!/bin/bash
+wait -p no; [[ no -eq 1 ]]
+---
+=== values 732|case.sh|all
+#!/bin/bash
+wait -n -p no 1; [[ no -eq 1 ]]
+---
+=== values 733|case.sh|all
+#!/bin/bash
+select no in a; do b; done; [[ no -eq 1 ]]
+---
+=== values 734|case.sh|all
+#!/bin/bash
+echo $no; [[ no -eq 1 ]]
+---
+2154 2:6-2:9 warning
+2086 2:6-2:9 info
+2309 2:14-2:16 warning
+=== values 735|case.sh|all
+#!/bin/bash
+no() { a; }; [[ no -eq 1 ]]
+---
+2154 2:17-2:19 warning
+2309 2:17-2:19 warning
+=== values 736|case.sh|all
+#!/bin/bash
+read -a no; [[ no -eq 1 ]]
+---
+2162 2:1-2:5 info
+=== values 737|case.sh|all
+#!/bin/bash
+read -p no x; [[ no -eq 1 ]]
+---
+2162 2:1-2:5 info
+2034 2:12-2:13 warning
+2154 2:18-2:20 warning
+2309 2:18-2:20 warning
+=== values 738|case.sh|all
+#!/bin/bash
+IFS= read no; [[ no -eq 1 ]]
+---
+2162 2:6-2:10 info
+=== values 739|case.sh|all
+#!/bin/bash
+eval no=1; [[ no -eq 1 ]]
+---
+2154 2:15-2:17 warning
+2309 2:15-2:17 warning
+=== values 740|case.sh|all
+#!/bin/bash
+declare -A no; [[ no -eq 1 ]]
+---
+=== values 741|case.sh|all
+#!/bin/bash
+no=; [[ no -eq 1 ]]
+---
+=== values 742|case.sh|all
+#!/bin/bash
+local no; [[ no -eq 1 ]]
+---
+2168 2:1-2:6 error
+=== values 743|case.sh|all
+#!/bin/bash
+[ "a$no" -a b ]; [[ no -eq 1 ]]
+---
+2157 2:4-2:5 error
+2166 2:10-2:12 warning
+2078 2:13-2:14 error
+=== values 744|case.sh|all
+#!/bin/bash
+[ ! "$no" ]; [[ no -eq 1 ]]
+---
+=== values 745|case.sh|all
+#!/bin/bash
+[ "$no" ] || a; [[ no -eq 1 ]]
+---
+=== values 746|case.sh|all
+#!/bin/bash
+a "${x:=$no}"; [[ no -eq 1 ]]
+---
+2309 2:19-2:21 warning
+=== values 747|case.sh|all
+#!/bin/bash
+command read no; [[ no -eq 1 ]]
+---
+2162 2:9-2:13 info
+2154 2:21-2:23 warning
+2309 2:21-2:23 warning
+=== values 748|case.sh|all
+#!/bin/bash
+command export no; [[ no -eq 1 ]]
+---
+2154 2:23-2:25 warning
+2309 2:23-2:25 warning
+=== values 749|case.sh|all
+#!/bin/bash
+set -- no; [[ no -eq 1 ]]
+---
+2154 2:15-2:17 warning
+2309 2:15-2:17 warning
+=== values 750|case.sh|all
+#!/bin/bash
+shift no; [[ no -eq 1 ]]
+---
+2154 2:14-2:16 warning
+2309 2:14-2:16 warning
+=== values 751|case.sh|all
+#!/bin/bash
+let "no = 1"; [[ no -eq 1 ]]
+---
+2219 2:1-2:12 style
+=== values 752|case.sh|all
+#!/bin/bash
+let no; [[ no -eq 1 ]]
+---
+2219 2:1-2:7 style
+2154 2:5-2:7 warning
+2309 2:12-2:14 warning
+=== values 753|case.sh|all
+#!/bin/bash
+declare "no=1"; [[ no -eq 1 ]]
+---
+2154 2:20-2:22 warning
+2309 2:20-2:22 warning
+=== values 754|case.sh|all
+#!/bin/bash
+declare $x no; [[ no -eq 1 ]]
+---
+2154 2:9-2:11 warning
+2086 2:9-2:11 info
+=== values 755|case.sh|all
+#!/bin/bash
+DEFINE_string no a b c; [[ no -eq 1 ]]
+---
+2034 2:15-2:17 warning
+2154 2:28-2:30 warning
+2309 2:28-2:30 warning
+=== values 756|case.sh|all
+#!/bin/bash
+no=1; echo $"no"; x=no-a
+---
+2034 2:1-2:3 warning
+2256 2:12-2:17 warning
+2034 2:19-2:20 warning
+2100 2:21-2:25 warning
+=== values 757|case.sh|all
+#!/bin/bash
+export no; echo $"no"; x=no-a
+---
+2256 2:17-2:22 warning
+2034 2:24-2:25 warning
+2100 2:26-2:30 warning
+=== values 758|case.sh|all
+#!/bin/bash
+declare no; echo $"no"; x=no-a
+---
+2034 2:9-2:11 warning
+2256 2:18-2:23 warning
+2034 2:25-2:26 warning
+2100 2:27-2:31 warning
+=== values 759|case.sh|all
+#!/bin/bash
+read no; echo $"no"; x=no-a
+---
+2162 2:1-2:5 info
+2034 2:6-2:8 warning
+2256 2:15-2:20 warning
+2034 2:22-2:23 warning
+2100 2:24-2:28 warning
+=== values 760|case.sh|all
+#!/bin/bash
+no=1 a; echo $"no"; x=no-a
+---
+2034 2:21-2:22 warning
+=== values 761|case.sh|all
+#!/bin/bash
+f() { local no=1; }; echo $"no"; x=no-a
+---
+2034 2:13-2:15 warning
+2256 2:27-2:32 warning
+2034 2:34-2:35 warning
+2100 2:36-2:40 warning
+=== values 762|case.sh|all
+#!/bin/bash
+unset no; echo $"no"; x=no-a
+---
+2034 2:23-2:24 warning
+=== values 763|case.sh|all
+#!/bin/bash
+for no in a; do b; done; echo $"no"; x=no-a
+---
+2034 2:1-2:4 warning
+2043 2:11-2:12 warning
+2256 2:31-2:36 warning
+2034 2:38-2:39 warning
+2100 2:40-2:44 warning
+=== values 764|case.sh|all
+#!/bin/bash
+[ "$no" ]; echo $"no"; x=no-a
+---
+2256 2:17-2:22 warning
+2034 2:24-2:25 warning
+2100 2:26-2:30 warning
+=== values 765|case.sh|all
+#!/bin/bash
+[ -n "$no" ]; echo $"no"; x=no-a
+---
+2256 2:20-2:25 warning
+2034 2:27-2:28 warning
+2100 2:29-2:33 warning
+=== values 766|case.sh|all
+#!/bin/bash
+[ "$no" = a ]; echo $"no"; x=no-a
+---
+2154 2:4-2:7 warning
+2034 2:28-2:29 warning
+=== values 767|case.sh|all
+#!/bin/bash
+[[ $no ]]; echo $"no"; x=no-a
+---
+2256 2:17-2:22 warning
+2034 2:24-2:25 warning
+2100 2:26-2:30 warning
+=== values 768|case.sh|all
+#!/bin/bash
+[[ $no = a ]]; echo $"no"; x=no-a
+---
+2154 2:4-2:7 warning
+2034 2:28-2:29 warning
+=== values 769|case.sh|all
+#!/bin/bash
+[ -v no ]; echo $"no"; x=no-a
+---
+2256 2:17-2:22 warning
+2034 2:24-2:25 warning
+2100 2:26-2:30 warning
+=== values 770|case.sh|all
+#!/bin/bash
+[[ -v no ]]; echo $"no"; x=no-a
+---
+2256 2:19-2:24 warning
+2034 2:26-2:27 warning
+2100 2:28-2:32 warning
+=== values 771|case.sh|all
+#!/bin/bash
+test -v no; echo $"no"; x=no-a
+---
+2034 2:25-2:26 warning
+=== values 772|case.sh|all
+#!/bin/bash
+test -n "$no"; echo $"no"; x=no-a
+---
+2154 2:10-2:13 warning
+2034 2:28-2:29 warning
+=== values 773|case.sh|all
+#!/bin/bash
+[ -v no[1] ]; echo $"no"; x=no-a
+---
+2208 2:6-2:11 error
+2256 2:20-2:25 warning
+2034 2:27-2:28 warning
+2100 2:29-2:33 warning
+=== values 774|case.sh|all
+#!/bin/bash
+: ${no=1}; echo $"no"; x=no-a
+---
+2223 2:3-2:10 info
+2256 2:17-2:22 warning
+2034 2:24-2:25 warning
+2100 2:26-2:30 warning
+=== values 775|case.sh|all
+#!/bin/bash
+: ${no:=1}; echo $"no"; x=no-a
+---
+2223 2:3-2:11 info
+2256 2:18-2:23 warning
+2034 2:25-2:26 warning
+2100 2:27-2:31 warning
+=== values 776|case.sh|all
+#!/bin/bash
+: ${no:-1}; echo $"no"; x=no-a
+---
+2086 2:3-2:11 info
+2034 2:25-2:26 warning
+=== values 777|case.sh|all
+#!/bin/bash
+: ${no+1}; echo $"no"; x=no-a
+---
+2034 2:24-2:25 warning
+=== values 778|case.sh|all
+#!/bin/bash
+(no=1); echo $"no"; x=no-a
+---
+2034 2:2-2:4 warning
+2256 2:14-2:19 warning
+2034 2:21-2:22 warning
+2100 2:23-2:27 warning
+=== values 779|case.sh|all
+#!/bin/bash
+$(no=1); echo $"no"; x=no-a
+---
+2091 2:1-2:8 warning
+2034 2:3-2:5 warning
+2256 2:15-2:20 warning
+2034 2:22-2:23 warning
+2100 2:24-2:28 warning
+=== values 780|case.sh|all
+#!/bin/bash
+export a=1 no; echo $"no"; x=no-a
+---
+2256 2:21-2:26 warning
+2034 2:28-2:29 warning
+2100 2:30-2:34 warning
+=== values 781|case.sh|all
+#!/bin/bash
+printf -v no a; echo $"no"; x=no-a
+---
+2034 2:11-2:13 warning
+2256 2:22-2:27 warning
+2034 2:29-2:30 warning
+2100 2:31-2:35 warning
+=== values 782|case.sh|all
+#!/bin/bash
+printf -v no[1] a; echo $"no"; x=no-a
+---
+2034 2:32-2:33 warning
+=== values 783|case.sh|all
+#!/bin/bash
+printf a no; echo $"no"; x=no-a
+---
+2182 2:8-2:9 error
+2034 2:26-2:27 warning
+=== values 784|case.sh|all
+#!/bin/bash
+getopts a no; echo $"no"; x=no-a
+---
+2034 2:11-2:13 warning
+2256 2:20-2:25 warning
+2034 2:27-2:28 warning
+2100 2:29-2:33 warning
+=== values 785|case.sh|all
+#!/bin/bash
+let no=1; echo $"no"; x=no-a
+---
+2219 2:1-2:9 style
+2034 2:7-2:8 warning
+2256 2:16-2:21 warning
+2034 2:23-2:24 warning
+2100 2:25-2:29 warning
+=== values 786|case.sh|all
+#!/bin/bash
+((no=1)); echo $"no"; x=no-a
+---
+2034 2:5-2:6 warning
+2256 2:16-2:21 warning
+2034 2:23-2:24 warning
+2100 2:25-2:29 warning
+=== values 787|case.sh|all
+#!/bin/bash
+((no++)); echo $"no"; x=no-a
+---
+2256 2:16-2:21 warning
+2034 2:23-2:24 warning
+2100 2:25-2:29 warning
+=== values 788|case.sh|all
+#!/bin/bash
+no+=1; echo $"no"; x=no-a
+---
+2324 2:1-2:3 warning
+2256 2:13-2:18 warning
+2034 2:20-2:21 warning
+2100 2:22-2:26 warning
+=== values 789|case.sh|all
+#!/bin/bash
+no[1]=2; echo $"no"; x=no-a
+---
+2034 2:1-2:6 warning
+2256 2:15-2:20 warning
+2034 2:22-2:23 warning
+2100 2:24-2:28 warning
+=== values 790|case.sh|all
+#!/bin/bash
+no=(1); echo $"no"; x=no-a
+---
+2034 2:1-2:3 warning
+2256 2:14-2:19 warning
+2034 2:21-2:22 warning
+2100 2:23-2:27 warning
+=== values 791|case.sh|all
+#!/bin/bash
+readonly no; echo $"no"; x=no-a
+---
+2034 2:10-2:12 warning
+2256 2:19-2:24 warning
+2034 2:26-2:27 warning
+2100 2:28-2:32 warning
+=== values 792|case.sh|all
+#!/bin/bash
+typeset no; echo $"no"; x=no-a
+---
+2034 2:9-2:11 warning
+2256 2:18-2:23 warning
+2034 2:25-2:26 warning
+2100 2:27-2:31 warning
+=== values 793|case.sh|all
+#!/bin/bash
+"export" no; echo $"no"; x=no-a
+---
+2034 2:26-2:27 warning
+=== values 794|case.sh|all
+#!/bin/bash
+builtin export no; echo $"no"; x=no-a
+---
+2034 2:16-2:18 warning
+2256 2:25-2:30 warning
+2034 2:32-2:33 warning
+2100 2:34-2:38 warning
+=== values 795|case.sh|all
+#!/bin/bash
+{no}>a; echo $"no"; x=no-a
+---
+1073 2:1-2:1 error
+1054 2:2-2:2 error
+1083 2:4-2:4 warning
+1056 3:1-3:1 error
+1072 3:1-3:1 error
+=== values 796|case.sh|all
+#!/bin/bash
+exec {no}>a; echo $"no"; x=no-a
+---
+2034 2:6-2:12 warning
+2256 2:19-2:24 warning
+2034 2:26-2:27 warning
+2100 2:28-2:32 warning
+=== values 797|case.sh|all
+#!/bin/bash
+coproc no { a; }; echo $"no"; x=no-a
+---
+2034 2:1-2:17 warning
+2256 2:24-2:29 warning
+2034 2:31-2:32 warning
+2100 2:33-2:37 warning
+=== values 798|case.sh|all
+#!/bin/bash
+readarray -t no; echo $"no"; x=no-a
+---
+2034 2:14-2:16 warning
+2256 2:23-2:28 warning
+2034 2:30-2:31 warning
+2100 2:32-2:36 warning
+=== values 799|case.sh|all
+#!/bin/bash
+mapfile no; echo $"no"; x=no-a
+---
+2034 2:9-2:11 warning
+2256 2:18-2:23 warning
+2034 2:25-2:26 warning
+2100 2:27-2:31 warning
+=== values 800|case.sh|all
+#!/bin/bash
+alias no=1; echo $"no"; x=no-a
+---
+2034 2:25-2:26 warning
+=== values 801|case.sh|all
+#!/bin/bash
+trap 'no=1' EXIT; echo $"no"; x=no-a
+---
+2034 2:31-2:32 warning
+=== values 802|case.sh|all
+#!/bin/bash
+. ./no; echo $"no"; x=no-a
+---
+1091 2:3-2:7 info
+2034 2:21-2:22 warning
+=== values 803|case.sh|all
+#!/bin/bash
+wait -p no; echo $"no"; x=no-a
+---
+2034 2:9-2:11 warning
+2256 2:18-2:23 warning
+2034 2:25-2:26 warning
+2100 2:27-2:31 warning
+=== values 804|case.sh|all
+#!/bin/bash
+wait -n -p no 1; echo $"no"; x=no-a
+---
+2034 2:12-2:14 warning
+2256 2:23-2:28 warning
+2034 2:30-2:31 warning
+2100 2:32-2:36 warning
+=== values 805|case.sh|all
+#!/bin/bash
+select no in a; do b; done; echo $"no"; x=no-a
+---
+2034 2:1-2:7 warning
+2256 2:34-2:39 warning
+2034 2:41-2:42 warning
+2100 2:43-2:47 warning
+=== values 806|case.sh|all
+#!/bin/bash
+echo $no; echo $"no"; x=no-a
+---
+2154 2:6-2:9 warning
+2086 2:6-2:9 info
+2034 2:23-2:24 warning
+=== values 807|case.sh|all
+#!/bin/bash
+no() { a; }; echo $"no"; x=no-a
+---
+2034 2:26-2:27 warning
+=== values 808|case.sh|all
+#!/bin/bash
+for ((no=1;;)); do a; done; echo $"no"; x=no-a
+---
+2034 2:9-2:10 warning
+2256 2:34-2:39 warning
+2034 2:41-2:42 warning
+2100 2:43-2:47 warning
+=== values 809|case.sh|all
+#!/bin/bash
+read -a no; echo $"no"; x=no-a
+---
+2162 2:1-2:5 info
+2034 2:9-2:11 warning
+2256 2:18-2:23 warning
+2034 2:25-2:26 warning
+2100 2:27-2:31 warning
+=== values 810|case.sh|all
+#!/bin/bash
+read -p no x; echo $"no"; x=no-a
+---
+2162 2:1-2:5 info
+2034 2:27-2:28 warning
+=== values 811|case.sh|all
+#!/bin/bash
+IFS= read no; echo $"no"; x=no-a
+---
+2162 2:6-2:10 info
+2034 2:11-2:13 warning
+2256 2:20-2:25 warning
+2034 2:27-2:28 warning
+2100 2:29-2:33 warning
+=== values 812|case.sh|all
+#!/bin/bash
+eval no=1; echo $"no"; x=no-a
+---
+2034 2:24-2:25 warning
+=== values 813|case.sh|all
+#!/bin/bash
+declare -A no; echo $"no"; x=no-a
+---
+2034 2:12-2:14 warning
+2256 2:21-2:26 warning
+2034 2:28-2:29 warning
+2100 2:30-2:34 warning
+=== values 814|case.sh|all
+#!/bin/bash
+no=; echo $"no"; x=no-a
+---
+2034 2:1-2:3 warning
+2256 2:11-2:16 warning
+2034 2:18-2:19 warning
+2100 2:20-2:24 warning
+=== values 815|case.sh|all
+#!/bin/bash
+local no; echo $"no"; x=no-a
+---
+2168 2:1-2:6 error
+2034 2:7-2:9 warning
+2256 2:16-2:21 warning
+2034 2:23-2:24 warning
+2100 2:25-2:29 warning
+=== values 816|case.sh|all
+#!/bin/bash
+[ "a$no" -a b ]; echo $"no"; x=no-a
+---
+2157 2:4-2:5 error
+2166 2:10-2:12 warning
+2078 2:13-2:14 error
+2256 2:23-2:28 warning
+2034 2:30-2:31 warning
+2100 2:32-2:36 warning
+=== values 817|case.sh|all
+#!/bin/bash
+[ ! "$no" ]; echo $"no"; x=no-a
+---
+2256 2:19-2:24 warning
+2034 2:26-2:27 warning
+2100 2:28-2:32 warning
+=== values 818|case.sh|all
+#!/bin/bash
+[ "$no" ] || a; echo $"no"; x=no-a
+---
+2256 2:22-2:27 warning
+2034 2:29-2:30 warning
+2100 2:31-2:35 warning
+=== values 819|case.sh|all
+#!/bin/bash
+a "${x:=$no}"; echo $"no"; x=no-a
+---
+=== values 820|case.sh|all
+#!/bin/bash
+command read no; echo $"no"; x=no-a
+---
+2162 2:9-2:13 info
+2034 2:30-2:31 warning
+=== values 821|case.sh|all
+#!/bin/bash
+command export no; echo $"no"; x=no-a
+---
+2034 2:32-2:33 warning
+=== values 822|case.sh|all
+#!/bin/bash
+set -- no; echo $"no"; x=no-a
+---
+2034 2:24-2:25 warning
+=== values 823|case.sh|all
+#!/bin/bash
+shift no; echo $"no"; x=no-a
+---
+2034 2:23-2:24 warning
+=== values 824|case.sh|all
+#!/bin/bash
+let "no = 1"; echo $"no"; x=no-a
+---
+2219 2:1-2:12 style
+2034 2:9-2:10 warning
+2256 2:20-2:25 warning
+2034 2:27-2:28 warning
+2100 2:29-2:33 warning
+=== values 825|case.sh|all
+#!/bin/bash
+let no; echo $"no"; x=no-a
+---
+2219 2:1-2:7 style
+2154 2:5-2:7 warning
+2034 2:21-2:22 warning
+=== values 826|case.sh|all
+#!/bin/bash
+declare "no=1"; echo $"no"; x=no-a
+---
+2034 2:29-2:30 warning
+=== values 827|case.sh|all
+#!/bin/bash
+declare $x no; echo $"no"; x=no-a
+---
+2086 2:9-2:11 info
+2034 2:12-2:14 warning
+2256 2:21-2:26 warning
+2100 2:30-2:34 warning
+=== values 828|case.sh|all
+#!/bin/bash
+DEFINE_string no a b c; echo $"no"; x=no-a
+---
+2034 2:15-2:17 warning
+2034 2:37-2:38 warning
+=== values 829|case.sh|all
+#!/bin/bash
+no=1; x=no-a
+---
+2034 2:1-2:3 warning
+2034 2:7-2:8 warning
+2100 2:9-2:13 warning
+=== values 830|case.sh|all
+#!/bin/bash
+export no; x=no-a
+---
+2034 2:12-2:13 warning
+2100 2:14-2:18 warning
+=== values 831|case.sh|all
+#!/bin/bash
+export no=1; x=no-a
+---
+2034 2:14-2:15 warning
+2100 2:16-2:20 warning
+=== values 832|case.sh|all
+#!/bin/bash
+declare no; x=no-a
+---
+2034 2:9-2:11 warning
+2034 2:13-2:14 warning
+2100 2:15-2:19 warning
+=== values 833|case.sh|all
+#!/bin/bash
+read no; x=no-a
+---
+2162 2:1-2:5 info
+2034 2:6-2:8 warning
+2034 2:10-2:11 warning
+2100 2:12-2:16 warning
+=== values 834|case.sh|all
+#!/bin/bash
+echo $no; x=no-a
+---
+2154 2:6-2:9 warning
+2086 2:6-2:9 info
+2034 2:11-2:12 warning
+=== values 835|case.sh|all
+#!/bin/bash
+no=1 a; x=no-a
+---
+2034 2:9-2:10 warning
+=== values 836|case.sh|all
+#!/bin/bash
+f() { local no=1; }; x=no-a
+---
+2034 2:13-2:15 warning
+2034 2:22-2:23 warning
+2100 2:24-2:28 warning
+=== values 837|case.sh|all
+#!/bin/bash
+unset no; x=no-a
+---
+2034 2:11-2:12 warning
+=== values 838|case.sh|all
+#!/bin/bash
+for no in a; do b; done; x=no-a
+---
+2034 2:1-2:4 warning
+2043 2:11-2:12 warning
+2034 2:26-2:27 warning
+2100 2:28-2:32 warning
+=== values 839|case.sh|all
+#!/bin/bash
+[ "$no" ]; x=no-a
+---
+2034 2:12-2:13 warning
+2100 2:14-2:18 warning
+=== values 840|case.sh|all
+#!/bin/bash
+: ${no=1}; x=no-a
+---
+2223 2:3-2:10 info
+2034 2:12-2:13 warning
+2100 2:14-2:18 warning
+=== values 841|case.sh|all
+#!/bin/bash
+: ${no:=1}; x=no-a
+---
+2223 2:3-2:11 info
+2034 2:13-2:14 warning
+2100 2:15-2:19 warning
+=== values 842|case.sh|all
+#!/bin/bash
+[ -v no ]; x=no-a
+---
+2034 2:12-2:13 warning
+2100 2:14-2:18 warning
+=== values 843|case.sh|all
+#!/bin/bash
+( no=1 ); x=no-a
+---
+2034 2:3-2:5 warning
+2034 2:11-2:12 warning
+2100 2:13-2:17 warning
+=== values 844|case.sh|all
+#!/bin/bash
+$(no=1); x=no-a
+---
+2091 2:1-2:8 warning
+2034 2:3-2:5 warning
+2034 2:10-2:11 warning
+2100 2:12-2:16 warning
+=== values 845|case.sh|all
+#!/bin/bash
+export a=1 no; x=no-a
+---
+2034 2:16-2:17 warning
+2100 2:18-2:22 warning
+=== values 846|case.sh|all
+#!/bin/bash
+export "$a" no; x=no-a
+---
+2163 2:8-2:12 warning
+2154 2:9-2:11 warning
+2034 2:17-2:18 warning
+2100 2:19-2:23 warning
+=== values 847|case.sh|all
+#!/bin/bash
+(export no); x=no-a
+---
+2034 2:14-2:15 warning
+2100 2:16-2:20 warning
+=== values 848|case.sh|all
+#!/bin/bash
+printf -v no a; x=no-a
+---
+2034 2:11-2:13 warning
+2034 2:17-2:18 warning
+2100 2:19-2:23 warning
+=== values 849|case.sh|all
+#!/bin/bash
+getopts a no; x=no-a
+---
+2034 2:11-2:13 warning
+2034 2:15-2:16 warning
+2100 2:17-2:21 warning
+=== values 850|case.sh|all
+#!/bin/bash
+no() { a; }; x=no-a
+---
+2034 2:14-2:15 warning
+=== values 851|case.sh|all
+#!/bin/bash
+let no=1; x=no-a
+---
+2219 2:1-2:9 style
+2034 2:7-2:8 warning
+2034 2:11-2:12 warning
+2100 2:13-2:17 warning
+=== values 852|case.sh|all
+#!/bin/bash
+((no=1)); x=no-a
+---
+2034 2:5-2:6 warning
+2034 2:11-2:12 warning
+2100 2:13-2:17 warning
+=== values 853|case.sh|all
+#!/bin/bash
+((no++)); x=no-a
+---
+2034 2:11-2:12 warning
+2100 2:13-2:17 warning
+=== values 854|case.sh|all
+#!/bin/bash
+no+=1; x=no-a
+---
+2324 2:1-2:3 warning
+2034 2:8-2:9 warning
+2100 2:10-2:14 warning
+=== values 855|case.sh|all
+#!/bin/bash
+no[1]=2; x=no-a
+---
+2034 2:1-2:6 warning
+2034 2:10-2:11 warning
+2100 2:12-2:16 warning
+=== values 856|case.sh|all
+#!/bin/bash
+no=(1); x=no-a
+---
+2034 2:1-2:3 warning
+2034 2:9-2:10 warning
+2100 2:11-2:15 warning
+=== values 857|case.sh|all
+#!/bin/bash
+readonly no; x=no-a
+---
+2034 2:10-2:12 warning
+2034 2:14-2:15 warning
+2100 2:16-2:20 warning
+=== values 858|case.sh|all
+#!/bin/bash
+x=no-a; no=1
+---
+2034 2:1-2:2 warning
+2100 2:3-2:7 warning
+2034 2:9-2:11 warning
+=== values 859|case.sh|all
+#!/bin/bash
+no=; x=no-a
+---
+2034 2:1-2:3 warning
+2034 2:6-2:7 warning
+2100 2:8-2:12 warning
+=== values 860|case.sh|all
+#!/bin/bash
+typeset no; x=no-a
+---
+2034 2:9-2:11 warning
+2034 2:13-2:14 warning
+2100 2:15-2:19 warning
+=== values 861|case.sh|all
+#!/bin/bash
+"export" no; x=no-a
+---
+2034 2:14-2:15 warning
+=== values 862|case.sh|all
+#!/bin/bash
+a=$(echo $2 | sed 's/a/b/g
+')
+---
+2034 2:1-2:2 warning
+2001 2:5-3:2 style
+2086 2:10-2:12 info
+=== values 863|case.sh|all
+#!/bin/bash
+a=$(echo $2 | sed '
+s/a/b/g')
+---
+2034 2:1-2:2 warning
+2001 2:5-3:9 style
+2086 2:10-2:12 info
+=== values 864|case.sh|all
+#!/bin/bash
+a=$(echo $2 | sed 's/a/b/
+s/c/d/')
+---
+2034 2:1-2:2 warning
+2001 2:5-3:8 style
+2086 2:10-2:12 info
+=== values 865|case.sh|all
+#!/bin/bash
+a=$(echo $2 | sed 's/a
+/b/')
+---
+2034 2:1-2:2 warning
+2086 2:10-2:12 info
+=== values 866|case.sh|all
+#!/bin/bash
+a=$(echo $2 | sed 's/a/b
+/')
+---
+2034 2:1-2:2 warning
+2086 2:10-2:12 info
+=== values 867|case.sh|all
+#!/bin/bash
+a=$(echo $2 | sed 's/a/b/x
+s/c/d/g')
+---
+2034 2:1-2:2 warning
+2001 2:5-3:9 style
+2086 2:10-2:12 info
+=== values 868|case.sh|all
+#!/bin/bash
+a=$(echo $2 | sed 's/a/b/
+d')
+---
+2034 2:1-2:2 warning
+2001 2:5-3:3 style
+2086 2:10-2:12 info
+=== values 869|case.sh|all
+#!/bin/bash
+a=$(echo $2 | sed 's/a/b/
+s:c:d:')
+---
+2034 2:1-2:2 warning
+2001 2:5-3:8 style
+2086 2:10-2:12 info
+=== values 870|case.sh|all
+#!/bin/bash
+a=$(echo $2 | sed "s/a/b/
+s/c/d/")
+---
+2034 2:1-2:2 warning
+2001 2:5-3:8 style
+2086 2:10-2:12 info
+=== values 871|case.sh|all
+#!/bin/bash
+a=$(echo $2 | sed "s/$a/b/
+s/c/$d/")
+---
+2001 2:5-3:9 style
+2086 2:10-2:12 info
+2154 3:5-3:7 warning
+=== values 872|case.sh|all
+#!/bin/bash
+a=$(echo $2 | sed -e 's/a/b/
+s/c/d/')
+---
+2034 2:1-2:2 warning
+2001 2:5-3:8 style
+2086 2:10-2:12 info
+=== values 873|case.sh|all
+#!/bin/bash
+a=$(sed 's/a/b/
+s/c/d/' <<< "$2")
+---
+2034 2:1-2:2 warning
+2001 2:5-3:17 style
+=== values 874|case.sh|all
+#!/bin/bash
+a=$(echo $2 | sed 's/a/b/g
+xs/c/d/g')
+---
+2034 2:1-2:2 warning
+2001 2:5-3:10 style
+2086 2:10-2:12 info
+=== values 875|case.sh|all
+#!/bin/bash
+a=$(echo $2 | sed 's/a/b/
+ s/c/d/')
+---
+2034 2:1-2:2 warning
+2001 2:5-3:9 style
+2086 2:10-2:12 info
+=== values 876|case.sh|all
+#!/bin/bash
+a=$(echo $2 | sed 's/a/b/;x
+s/c/d/')
+---
+2034 2:1-2:2 warning
+2001 2:5-3:8 style
+2086 2:10-2:12 info
+=== values 877|case.sh|all
+#!/bin/bash
+a=$(echo $2 | sed 'y
+xs/a/b/
+z')
+---
+2034 2:1-2:2 warning
+2086 2:10-2:12 info
+=== values 878|case.sh|all
+#!/bin/bash
+\export x=1
+---
+=== values 879|case.sh|all
+#!/bin/bash
+\export x
+---
+=== values 880|case.sh|all
+#!/bin/bash
+\export x; echo $x
+---
+2086 2:17-2:19 info
+=== values 881|case.sh|all
+#!/bin/bash
+builtin export x
+---
+2034 2:16-2:17 warning
+=== values 882|case.sh|all
+#!/bin/bash
+builtin export x; echo $x
+---
+2086 2:24-2:26 info
+=== values 883|case.sh|all
+#!/bin/bash
+\export x y z
+---
+=== values 884|case.sh|all
+#!/bin/bash
+x=1; \export x
+---
+=== values 885|case.sh|all
+#!/bin/bash
+x=1; builtin export x
+---
+2034 2:21-2:22 warning
+=== values 886|case.sh|all
+#!/bin/bash
+\export -n x
+---
+=== values 887|case.sh|all
+#!/bin/bash
+\export -p x
+---
+=== values 888|case.sh|all
+#!/bin/bash
+\export no; x=no-a
+---
+2034 2:13-2:14 warning
+2100 2:15-2:19 warning
+=== values 889|case.sh|all
+#!/bin/bash
+(x=1); \export x
+---
+2030 2:2-2:3 info
+2031 2:16-2:17 info

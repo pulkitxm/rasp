@@ -5,8 +5,8 @@ use super::flow::{bare, is_assign_op, plain};
 use super::reader;
 use super::tree::{Id, Tree};
 use super::words::{
-    assign_name, brace_spans, compares, element_depths, gap, is_field, is_name, leading_text,
-    literal, loose_sum, outside, param_name, split_name,
+    assign_name, before_comment, brace_spans, compares, element_depths, gap, is_field, is_name,
+    leading_text, literal, loose_sum, outside, param_name, split_name,
 };
 use crate::ast::{
     ArithmExpr, Assign, Command, DeclClause, Loop, ParamExp, TestExpr, Word, WordPart,
@@ -31,8 +31,11 @@ pub(super) struct Vars<'a> {
     pub(super) read: Vec<Use<'a>>,
     pub(super) guarded: HashSet<Cow<'a, str>>,
     pub(super) defaults: Vec<Use<'a>>,
+    pub(super) named: HashSet<&'a str>,
     pub(super) exports: bool,
     maps: HashSet<&'a str>,
+    commented: HashSet<Id>,
+    unread: HashSet<Id>,
     nested: HashSet<Id>,
     at: Id,
     events: usize,
@@ -51,13 +54,33 @@ pub(super) fn collect<'a>(tree: &Tree<'a>) -> Vars<'a> {
         read: Vec::new(),
         guarded: HashSet::new(),
         defaults: Vec::new(),
+        named: HashSet::new(),
         exports: false,
         maps: HashSet::new(),
+        commented: HashSet::new(),
+        unread: HashSet::new(),
         nested: HashSet::new(),
         at: 0,
         events: 0,
     };
     for id in 0..tree.len() {
+        if matches!(tree.node(id), Node::Command(Command::Let(_)))
+            && let Some(last) = tree.children(id).last()
+            && before_comment(tree, last)
+        {
+            _ = vars.commented.insert(last);
+            let mut id = last;
+            while id < tree.after(last) {
+                let expands = matches!(tree.node(id), Node::Part(part)
+                    if !matches!(part, WordPart::Param(param) if param.naked_index()));
+                if expands {
+                    id = tree.after(id);
+                } else {
+                    _ = vars.unread.insert(id);
+                    id += 1;
+                }
+            }
+        }
         if let Node::Command(Command::Decl(decl)) = tree.node(id)
             && has_flag(decl, 'A')
         {
@@ -156,6 +179,11 @@ fn names_in(text: &str) -> impl Iterator<Item = &str> {
             .unwrap_or(rest.len());
         rest.get(..stop).filter(|name| is_name(name))
     })
+}
+
+fn loose_name<'a>(tree: &Tree<'a>, id: Id) -> Option<&'a str> {
+    let text = tree.text(tree.span(id));
+    leading_name(text.trim_start_matches(['+', '-', '"', '\'', ' ']))
 }
 
 pub(super) fn leading_name(text: &str) -> Option<&str> {
@@ -379,6 +407,9 @@ impl<'a> Vars<'a> {
                 self.read(name, tree.span(id), false);
             }
         }
+        if self.unread.contains(&id) {
+            return;
+        }
         let WordPart::Param(param) = part else {
             return;
         };
@@ -456,6 +487,12 @@ impl<'a> Vars<'a> {
     }
 
     fn arithm(&mut self, tree: &Tree<'a>, id: Id, expr: &'a ArithmExpr) {
+        if self.commented.contains(&id) {
+            self.loose(tree, id);
+        }
+        if self.commented.contains(&id) || self.unread.contains(&id) {
+            return;
+        }
         match expr {
             ArithmExpr::Word(word) => {
                 let quoted = matches!(
@@ -526,17 +563,22 @@ impl<'a> Vars<'a> {
     }
 
     fn loose(&mut self, tree: &Tree<'a>, id: Id) {
-        let (start, stop) = tree.span(id);
-        let text = tree.src.get(start..stop).unwrap_or_default();
-        if let Some(name) = leading_name(text) {
-            self.assign(name, (start, stop));
+        if let Some(name) = loose_name(tree, id) {
+            self.assign(name, tree.span(id));
         }
     }
 
     fn quoted_sum(&mut self, tree: &Tree<'a>, word: &'a Word) {
         let start = word.pos().offset() as usize;
         let end = word.end().offset() as usize;
-        let gap = gap(tree.src, end);
+        let gap = if tree.src.get(end..).is_some_and(|rest| {
+            let after = gap(rest, 0);
+            rest.get(after..).is_some_and(|rest| rest.starts_with('#'))
+        }) {
+            0
+        } else {
+            gap(tree.src, end)
+        };
         let inner = tree.src.get(start + 1..end - 1).unwrap_or_default();
         if gap > 0 || !reader::is_sum(inner) {
             if let Some(name) = leading_name(inner) {
@@ -780,9 +822,10 @@ impl<'a> Vars<'a> {
                     if rest.is_empty() {
                         self.assign(name, span);
                     } else if export
+                        && matches!(word.parts.as_slice(), [WordPart::Lit(_)])
                         && !rest.starts_with(['+', '@', '*', '?', '!', '[', '=', '{', '}'])
                     {
-                        self.read(head, span, false);
+                        _ = self.named.insert(head);
                     }
                 }
                 continue;
@@ -809,6 +852,13 @@ impl<'a> Vars<'a> {
             if shown && !compares(arg) {
                 self.read(name, span, false);
             }
+        }
+    }
+
+    fn declared_words(&mut self, tree: &Tree<'a>, args: &[(Id, &'a Word)]) {
+        let print = args.iter().any(|(_, word)| plain(word) == Some("-p"));
+        for (id, word) in args.iter().filter(|_| !print) {
+            self.declared_word(tree.span(*id).0, word);
         }
     }
 
@@ -842,7 +892,11 @@ impl<'a> Vars<'a> {
                     && let Some(name) = literal(first)
                     && !matches!(name.as_str(), "trap" | "alias")
                 {
-                    self.call(tree, &name, args);
+                    if name == "export" {
+                        self.declared_words(tree, args);
+                    } else {
+                        self.call(tree, &name, args);
+                    }
                 }
             }
             "command" => {
@@ -852,12 +906,20 @@ impl<'a> Vars<'a> {
                     self.call(tree, "set", args);
                 }
             }
-            "declare" | "typeset" | "local" | "readonly" | "export" => {
-                let print = args.iter().any(|(_, word)| plain(word) == Some("-p"));
-                for (id, word) in args.iter().filter(|_| !print) {
-                    self.declared_word(tree.span(*id).0, word);
+            "export" => {
+                for (id, word) in args {
+                    if let Some(name) = bare(word).filter(|name| is_name(name)) {
+                        _ = self.guarded.insert(name.clone().into());
+                        self.read(name, tree.span(*id), false);
+                    } else {
+                        self.declared_word(tree.span(*id).0, word);
+                        if let Some(WordPart::Lit(lit)) = word.parts.first() {
+                            self.named.extend(leading_name(&lit.value));
+                        }
+                    }
                 }
             }
+            "declare" | "typeset" | "local" | "readonly" => self.declared_words(tree, args),
             "[" => self.bracket(args),
             "read" => self.read_command(tree, args),
             "mapfile" | "readarray" => {

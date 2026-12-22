@@ -510,6 +510,12 @@ pub(crate) struct CmdSubst {
     pub(crate) last: Vec<Comment>,
 }
 
+impl CmdSubst {
+    pub(crate) const fn forks(&self) -> bool {
+        matches!(self.form, SubstForm::Parens | SubstForm::Backquotes)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum OptState {
     #[default]

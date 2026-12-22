@@ -7157,3 +7157,760 @@ command [[ a ]]
 2288 14:8-14:10 warning
 2288 15:1-15:4 warning
 2288 16:5-16:7 warning
+=== regex 177|case.sh|all
+#!/bin/bash
+[[ $x =~ '(AAT){2}' ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:20 warning
+=== regex 178|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a{2}' ]]
+---
+2154 2:4-2:6 warning
+=== regex 179|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a{2,}' ]]
+---
+2154 2:4-2:6 warning
+=== regex 180|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a{2,3}' ]]
+---
+2154 2:4-2:6 warning
+=== regex 181|case.sh|all
+#!/bin/bash
+[[ $x =~ '{2}' ]]
+---
+2154 2:4-2:6 warning
+=== regex 182|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a{x}' ]]
+---
+2154 2:4-2:6 warning
+=== regex 183|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a{' ]]
+---
+2154 2:4-2:6 warning
+=== regex 184|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a}' ]]
+---
+2154 2:4-2:6 warning
+=== regex 185|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a{2' ]]
+---
+2154 2:4-2:6 warning
+=== regex 186|case.sh|all
+#!/bin/bash
+[[ $x =~ '(a)' ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:15 warning
+=== regex 187|case.sh|all
+#!/bin/bash
+[[ $x =~ '(a' ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:14 warning
+=== regex 188|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a)' ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:14 warning
+=== regex 189|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a|b' ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:15 warning
+=== regex 190|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a?' ]]
+---
+2154 2:4-2:6 warning
+=== regex 191|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a+' ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:14 warning
+=== regex 192|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a*' ]]
+---
+2154 2:4-2:6 warning
+2049 2:10-2:14 warning
+2076 2:10-2:14 warning
+=== regex 193|case.sh|all
+#!/bin/bash
+[[ $x =~ '*a' ]]
+---
+2154 2:4-2:6 warning
+2049 2:10-2:14 warning
+2076 2:10-2:14 warning
+=== regex 194|case.sh|all
+#!/bin/bash
+[[ $x =~ '?a' ]]
+---
+2154 2:4-2:6 warning
+=== regex 195|case.sh|all
+#!/bin/bash
+[[ $x =~ '+a' ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:14 warning
+=== regex 196|case.sh|all
+#!/bin/bash
+[[ $x =~ '[a]' ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:15 warning
+=== regex 197|case.sh|all
+#!/bin/bash
+[[ $x =~ '[a' ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:14 warning
+=== regex 198|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a]' ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:14 warning
+=== regex 199|case.sh|all
+#!/bin/bash
+[[ $x =~ '[]' ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:14 warning
+=== regex 200|case.sh|all
+#!/bin/bash
+[[ $x =~ '[ab]c' ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:17 warning
+=== regex 201|case.sh|all
+#!/bin/bash
+[[ $x =~ '^a' ]]
+---
+2154 2:4-2:6 warning
+=== regex 202|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a$' ]]
+---
+2154 2:4-2:6 warning
+=== regex 203|case.sh|all
+#!/bin/bash
+[[ $x =~ '$' ]]
+---
+2154 2:4-2:6 warning
+=== regex 204|case.sh|all
+#!/bin/bash
+[[ $x =~ '^' ]]
+---
+2154 2:4-2:6 warning
+=== regex 205|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a.b' ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:15 warning
+=== regex 206|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a\.b' ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:16 warning
+=== regex 207|case.sh|all
+#!/bin/bash
+[[ $x =~ '\d' ]]
+---
+2154 2:4-2:6 warning
+=== regex 208|case.sh|all
+#!/bin/bash
+[[ $x =~ '\w+' ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:15 warning
+=== regex 209|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a+b' ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:15 warning
+=== regex 210|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a?b' ]]
+---
+2154 2:4-2:6 warning
+=== regex 211|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a*b' ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:15 warning
+=== regex 212|case.sh|all
+#!/bin/bash
+[[ $x =~ '.*' ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:14 warning
+=== regex 213|case.sh|all
+#!/bin/bash
+[[ $x =~ '.+' ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:14 warning
+=== regex 214|case.sh|all
+#!/bin/bash
+[[ $x =~ '.?' ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:14 warning
+=== regex 215|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a.*' ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:15 warning
+=== regex 216|case.sh|all
+#!/bin/bash
+[[ $x =~ '()' ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:14 warning
+=== regex 217|case.sh|all
+#!/bin/bash
+[[ $x =~ '(|)' ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:15 warning
+=== regex 218|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a{2}b' ]]
+---
+2154 2:4-2:6 warning
+=== regex 219|case.sh|all
+#!/bin/bash
+[[ $x =~ 'x{,3}' ]]
+---
+2154 2:4-2:6 warning
+=== regex 220|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a{2}{3}' ]]
+---
+2154 2:4-2:6 warning
+=== regex 221|case.sh|all
+#!/bin/bash
+[[ $x =~ '[0-9]{2}' ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:20 warning
+=== regex 222|case.sh|all
+#!/bin/bash
+[[ $x =~ '0{2}' ]]
+---
+2154 2:4-2:6 warning
+=== regex 223|case.sh|all
+#!/bin/bash
+[[ $x =~ '-{2}' ]]
+---
+2154 2:4-2:6 warning
+=== regex 224|case.sh|all
+#!/bin/bash
+[[ $x =~ '={2}' ]]
+---
+2154 2:4-2:6 warning
+=== regex 225|case.sh|all
+#!/bin/bash
+[[ $x =~ '){2}' ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:16 warning
+=== regex 226|case.sh|all
+#!/bin/bash
+[[ $x =~ ']{2}' ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:16 warning
+=== regex 227|case.sh|all
+#!/bin/bash
+[[ $x =~ '.{2}' ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:16 warning
+=== regex 228|case.sh|all
+#!/bin/bash
+[[ $x =~ ' {2}' ]]
+---
+2154 2:4-2:6 warning
+=== regex 229|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a {2}' ]]
+---
+2154 2:4-2:6 warning
+=== regex 230|case.sh|all
+#!/bin/bash
+[[ $x =~ '\{2}' ]]
+---
+2154 2:4-2:6 warning
+=== regex 231|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a{02}' ]]
+---
+2154 2:4-2:6 warning
+=== regex 232|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a{2 }' ]]
+---
+2154 2:4-2:6 warning
+=== regex 233|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a{ 2}' ]]
+---
+2154 2:4-2:6 warning
+=== regex 234|case.sh|all
+#!/bin/bash
+[[ $x =~ '{a}' ]]
+---
+2154 2:4-2:6 warning
+=== regex 235|case.sh|all
+#!/bin/bash
+[[ $x =~ '{a,b}' ]]
+---
+2154 2:4-2:6 warning
+=== regex 236|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a{2}?' ]]
+---
+2154 2:4-2:6 warning
+=== regex 237|case.sh|all
+#!/bin/bash
+[[ $x =~ 'a{1}2' ]]
+---
+2154 2:4-2:6 warning
+=== regex 238|case.sh|all
+#!/bin/bash
+[[ $x =~ "(AAT){2}" ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:20 warning
+=== regex 239|case.sh|all
+#!/bin/bash
+[[ $x =~ "a{2}" ]]
+---
+2154 2:4-2:6 warning
+=== regex 240|case.sh|all
+#!/bin/bash
+[[ $x =~ "a{2,}" ]]
+---
+2154 2:4-2:6 warning
+=== regex 241|case.sh|all
+#!/bin/bash
+[[ $x =~ "a{2,3}" ]]
+---
+2154 2:4-2:6 warning
+=== regex 242|case.sh|all
+#!/bin/bash
+[[ $x =~ "{2}" ]]
+---
+2154 2:4-2:6 warning
+=== regex 243|case.sh|all
+#!/bin/bash
+[[ $x =~ "a{x}" ]]
+---
+2154 2:4-2:6 warning
+=== regex 244|case.sh|all
+#!/bin/bash
+[[ $x =~ "a{" ]]
+---
+2154 2:4-2:6 warning
+=== regex 245|case.sh|all
+#!/bin/bash
+[[ $x =~ "a}" ]]
+---
+2154 2:4-2:6 warning
+=== regex 246|case.sh|all
+#!/bin/bash
+[[ $x =~ "a{2" ]]
+---
+2154 2:4-2:6 warning
+=== regex 247|case.sh|all
+#!/bin/bash
+[[ $x =~ "(a)" ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:15 warning
+=== regex 248|case.sh|all
+#!/bin/bash
+[[ $x =~ "(a" ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:14 warning
+=== regex 249|case.sh|all
+#!/bin/bash
+[[ $x =~ "a)" ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:14 warning
+=== regex 250|case.sh|all
+#!/bin/bash
+[[ $x =~ "a|b" ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:15 warning
+=== regex 251|case.sh|all
+#!/bin/bash
+[[ $x =~ "a?" ]]
+---
+2154 2:4-2:6 warning
+=== regex 252|case.sh|all
+#!/bin/bash
+[[ $x =~ "a+" ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:14 warning
+=== regex 253|case.sh|all
+#!/bin/bash
+[[ $x =~ "a*" ]]
+---
+2154 2:4-2:6 warning
+2049 2:10-2:14 warning
+2076 2:10-2:14 warning
+=== regex 254|case.sh|all
+#!/bin/bash
+[[ $x =~ "*a" ]]
+---
+2154 2:4-2:6 warning
+2049 2:10-2:14 warning
+2076 2:10-2:14 warning
+=== regex 255|case.sh|all
+#!/bin/bash
+[[ $x =~ "?a" ]]
+---
+2154 2:4-2:6 warning
+=== regex 256|case.sh|all
+#!/bin/bash
+[[ $x =~ "+a" ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:14 warning
+=== regex 257|case.sh|all
+#!/bin/bash
+[[ $x =~ "[a]" ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:15 warning
+=== regex 258|case.sh|all
+#!/bin/bash
+[[ $x =~ "[a" ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:14 warning
+=== regex 259|case.sh|all
+#!/bin/bash
+[[ $x =~ "a]" ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:14 warning
+=== regex 260|case.sh|all
+#!/bin/bash
+[[ $x =~ "[]" ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:14 warning
+=== regex 261|case.sh|all
+#!/bin/bash
+[[ $x =~ "[ab]c" ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:17 warning
+=== regex 262|case.sh|all
+#!/bin/bash
+[[ $x =~ "^a" ]]
+---
+2154 2:4-2:6 warning
+=== regex 263|case.sh|all
+#!/bin/bash
+[[ $x =~ "a$" ]]
+---
+2154 2:4-2:6 warning
+=== regex 264|case.sh|all
+#!/bin/bash
+[[ $x =~ "$" ]]
+---
+2154 2:4-2:6 warning
+=== regex 265|case.sh|all
+#!/bin/bash
+[[ $x =~ "^" ]]
+---
+2154 2:4-2:6 warning
+=== regex 266|case.sh|all
+#!/bin/bash
+[[ $x =~ "a.b" ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:15 warning
+=== regex 267|case.sh|all
+#!/bin/bash
+[[ $x =~ "a\.b" ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:16 warning
+=== regex 268|case.sh|all
+#!/bin/bash
+[[ $x =~ "\d" ]]
+---
+2154 2:4-2:6 warning
+=== regex 269|case.sh|all
+#!/bin/bash
+[[ $x =~ "\w+" ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:15 warning
+=== regex 270|case.sh|all
+#!/bin/bash
+[[ $x =~ "a+b" ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:15 warning
+=== regex 271|case.sh|all
+#!/bin/bash
+[[ $x =~ "a?b" ]]
+---
+2154 2:4-2:6 warning
+=== regex 272|case.sh|all
+#!/bin/bash
+[[ $x =~ "a*b" ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:15 warning
+=== regex 273|case.sh|all
+#!/bin/bash
+[[ $x =~ ".*" ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:14 warning
+=== regex 274|case.sh|all
+#!/bin/bash
+[[ $x =~ ".+" ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:14 warning
+=== regex 275|case.sh|all
+#!/bin/bash
+[[ $x =~ ".?" ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:14 warning
+=== regex 276|case.sh|all
+#!/bin/bash
+[[ $x =~ "a.*" ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:15 warning
+=== regex 277|case.sh|all
+#!/bin/bash
+[[ $x =~ "()" ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:14 warning
+=== regex 278|case.sh|all
+#!/bin/bash
+[[ $x =~ "(|)" ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:15 warning
+=== regex 279|case.sh|all
+#!/bin/bash
+[[ $x =~ "a{2}b" ]]
+---
+2154 2:4-2:6 warning
+=== regex 280|case.sh|all
+#!/bin/bash
+[[ $x =~ "x{,3}" ]]
+---
+2154 2:4-2:6 warning
+=== regex 281|case.sh|all
+#!/bin/bash
+[[ $x =~ "a{2}{3}" ]]
+---
+2154 2:4-2:6 warning
+=== regex 282|case.sh|all
+#!/bin/bash
+[[ $x =~ "[0-9]{2}" ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:20 warning
+=== regex 283|case.sh|all
+#!/bin/bash
+[[ $x =~ "0{2}" ]]
+---
+2154 2:4-2:6 warning
+=== regex 284|case.sh|all
+#!/bin/bash
+[[ $x =~ "-{2}" ]]
+---
+2154 2:4-2:6 warning
+=== regex 285|case.sh|all
+#!/bin/bash
+[[ $x =~ "={2}" ]]
+---
+2154 2:4-2:6 warning
+=== regex 286|case.sh|all
+#!/bin/bash
+[[ $x =~ "){2}" ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:16 warning
+=== regex 287|case.sh|all
+#!/bin/bash
+[[ $x =~ "]{2}" ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:16 warning
+=== regex 288|case.sh|all
+#!/bin/bash
+[[ $x =~ ".{2}" ]]
+---
+2154 2:4-2:6 warning
+2076 2:10-2:16 warning
+=== regex 289|case.sh|all
+#!/bin/bash
+[[ $x =~ " {2}" ]]
+---
+2154 2:4-2:6 warning
+=== regex 290|case.sh|all
+#!/bin/bash
+[[ $x =~ "a {2}" ]]
+---
+2154 2:4-2:6 warning
+=== regex 291|case.sh|all
+#!/bin/bash
+[[ $x =~ "\{2}" ]]
+---
+2154 2:4-2:6 warning
+=== regex 292|case.sh|all
+#!/bin/bash
+[[ $x =~ "a{02}" ]]
+---
+2154 2:4-2:6 warning
+=== regex 293|case.sh|all
+#!/bin/bash
+[[ $x =~ "a{2 }" ]]
+---
+2154 2:4-2:6 warning
+=== regex 294|case.sh|all
+#!/bin/bash
+[[ $x =~ "a{ 2}" ]]
+---
+2154 2:4-2:6 warning
+=== regex 295|case.sh|all
+#!/bin/bash
+[[ $x =~ "{a}" ]]
+---
+2154 2:4-2:6 warning
+=== regex 296|case.sh|all
+#!/bin/bash
+[[ $x =~ "{a,b}" ]]
+---
+2154 2:4-2:6 warning
+=== regex 297|case.sh|all
+#!/bin/bash
+[[ $x =~ "a{2}?" ]]
+---
+2154 2:4-2:6 warning
+=== regex 298|case.sh|all
+#!/bin/bash
+[[ $x =~ "a{1}2" ]]
+---
+2154 2:4-2:6 warning
+=== regex 299|case.sh|all
+#!/bin/bash
+[ $x =~ '(AAT){2}' ]
+---
+2154 2:3-2:5 warning
+2086 2:3-2:5 info
+2074 2:6-2:8 error
+2076 2:9-2:19 warning
+=== regex 300|case.sh|all
+#!/bin/bash
+[ $x =~ "a*" ]
+---
+2154 2:3-2:5 warning
+2086 2:3-2:5 info
+2074 2:6-2:8 error
+2076 2:9-2:13 warning
+=== regex 301|case.sh|all
+#!/bin/bash
+[ $x =~ '*a' ]
+---
+2154 2:3-2:5 warning
+2086 2:3-2:5 info
+2074 2:6-2:8 error
+2076 2:9-2:13 warning
+=== regex 302|case.sh|all
+#!/bin/bash
+[ $x =~ *a ]
+---
+2154 2:3-2:5 warning
+2086 2:3-2:5 info
+2074 2:6-2:8 error
+=== regex 303|case.sh|all
+#!/bin/bash
+[ $x =~ "a.b" -a b ]
+---
+2154 2:3-2:5 warning
+2086 2:3-2:5 info
+2074 2:6-2:8 error
+2076 2:9-2:14 warning
+2166 2:15-2:17 warning
+2078 2:18-2:19 error
+=== regex 304|case.sh|all
+#!/bin/bash
+[ ! $x =~ "a.b" ]
+---
+2154 2:5-2:7 warning
+2086 2:5-2:7 info
+2074 2:8-2:10 error
+2076 2:11-2:16 warning
+=== regex 305|case.sh|all
+#!/bin/bash
+[ a =~ "a.b" ]
+---
+2074 2:5-2:7 error
+2050 2:5-2:7 warning
+2076 2:8-2:13 warning
+=== regex 306|case.sh|all
+#!/bin/bash
+[[ a =~ "a.b" ]]
+---
+2050 2:6-2:8 warning
+2076 2:9-2:14 warning
+=== regex 307|case.sh|all
+#!/bin/bash
+[[ a =~ a.b ]]
+---
+2050 2:6-2:8 warning
+=== regex 308|case.sh|all
+#!/bin/bash
+[ "$x" =~ "^[0-9]+$" ]
+---
+2154 2:4-2:6 warning
+2074 2:8-2:10 error
+2076 2:11-2:21 warning
+=== regex 309|case.sh|all
+#!/bin/bash
+test $x =~ '(AAT){2}'
+---
+2154 2:6-2:8 warning
+2086 2:6-2:8 info
+=== regex 310|case.sh|all
+#!/bin/bash
+\export x=$y
+---
+2154 2:11-2:13 warning

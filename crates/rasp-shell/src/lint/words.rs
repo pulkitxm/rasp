@@ -10,6 +10,21 @@ fn parentheses(text: &str, depth: usize) -> usize {
     })
 }
 
+pub(super) fn before_comment(tree: &Tree<'_>, id: Id) -> bool {
+    let (start, stop) = tree.span(id);
+    let after = stop + gap(tree.src, stop);
+    let rest = tree.src.get(after..).unwrap_or_default();
+    if !rest.starts_with('#') {
+        return false;
+    }
+    let line = rest.lines().next().unwrap_or_default();
+    let word = tree.text((start, stop));
+    !['"', '\''].into_iter().any(|quote| {
+        let count = line.matches(quote).count();
+        word.starts_with(quote) && line.ends_with(quote) && count & 1 == 0
+    })
+}
+
 pub(super) fn gap(src: &str, start: usize) -> usize {
     let mut at = start;
     while let Some(rest) = src.get(at..) {
@@ -60,6 +75,41 @@ pub(super) fn unescape(text: &str, quoted: bool) -> String {
             None => out.push('\\'),
         }
     }
+    out
+}
+
+fn code(text: &str, size: usize, radix: u32) -> Option<(char, &str)> {
+    let digits = text.chars().take(size).take_while(|c| c.is_digit(radix));
+    let len = digits.count();
+    let code = u32::from_str_radix(text.get(..len)?, radix).ok()?;
+    Some((char::from_u32(code)?, text.get(len..)?))
+}
+
+pub(super) fn decoded(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once('\\') {
+        out.push_str(before);
+        let mut chars = after.chars();
+        let coded = match chars.next() {
+            Some('0'..='7') => code(after, 3, 8),
+            Some('x') => code(chars.as_str(), 2, 16),
+            Some('u') => code(chars.as_str(), 4, 16),
+            Some('U') => code(chars.as_str(), 8, 16),
+            Some('n') => Some(('\n', chars.as_str())),
+            Some('t') => Some(('\t', chars.as_str())),
+            _ => None,
+        };
+        if let Some((c, left)) = coded {
+            out.push(c);
+            rest = left;
+        } else {
+            out.push('\\');
+            let left = after.strip_prefix('\n').unwrap_or(after);
+            rest = left.strip_prefix('\\').unwrap_or(left);
+        }
+    }
+    out.push_str(rest);
     out
 }
 

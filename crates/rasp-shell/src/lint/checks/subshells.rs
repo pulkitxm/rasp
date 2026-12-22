@@ -87,8 +87,8 @@ fn scopes(tree: &Tree<'_>, id: Id, last_stays: bool) -> Vec<Id> {
 
 fn is_scope(tree: &Tree<'_>, id: Id, last_stays: bool) -> bool {
     match tree.node(id) {
-        Node::Command(Command::Subshell(_) | Command::Coproc(_) | Command::TestDecl(_))
-        | Node::Part(WordPart::Cmd(_)) => true,
+        Node::Command(Command::Subshell(_) | Command::Coproc(_) | Command::TestDecl(_)) => true,
+        Node::Part(WordPart::Cmd(subst)) => subst.forks(),
         Node::Stmt(stmt) if matches!(stmt.cmd, Some(Command::Func(_))) => false,
         Node::Stmt(stmt) => stmt.background || stmt.coprocess || in_pipe(tree, id, last_stays),
         _ => false,

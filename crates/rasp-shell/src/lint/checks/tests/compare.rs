@@ -554,9 +554,8 @@ fn equality(lint: &mut Lint<'_, '_>, double: bool, op: &Op, x: Operand<'_>, y: O
         prefixed(lint, x, y);
     }
     if text == "=~" {
-        if double {
-            regex(lint, y);
-        } else if matches!(lint.shell, Shell::Bash | Shell::Ksh) {
+        regex(lint, double, y);
+        if !double && matches!(lint.shell, Shell::Bash | Shell::Ksh) {
             lint.span(
                 2074,
                 Severity::Error,
@@ -600,8 +599,8 @@ fn only_text(word: &Word) -> bool {
         .all(|part| matches!(part, WordPart::Lit(_)))
 }
 
-fn regex(lint: &mut Lint<'_, '_>, y: Operand<'_>) {
-    if starts_like_glob(y.word) {
+fn regex(lint: &mut Lint<'_, '_>, double: bool, y: Operand<'_>) {
+    if double && starts_like_glob(y.word) {
         lint.at(
             2049,
             Severity::Warning,

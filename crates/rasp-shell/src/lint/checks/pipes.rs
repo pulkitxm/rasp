@@ -291,12 +291,13 @@ fn substitutes(shell: Shell, cmd: &Cmd<'_>) -> bool {
         [(_, flag), (_, script)] if literal(flag).as_deref() == Some("-e") => script,
         _ => return false,
     };
-    let text = visible(&script.parts);
-    let mut chars = text.chars();
-    chars.next() == Some('s')
-        && chars
-            .next()
-            .is_some_and(|mark| chars.filter(|c| *c == mark).count() == 2)
+    visible(&script.parts).lines().any(|line| {
+        let mut chars = line.chars();
+        chars.next() == Some('s')
+            && chars
+                .next()
+                .is_some_and(|mark| chars.filter(|c| *c == mark).count() == 2)
+    })
 }
 
 fn visible(parts: &[WordPart]) -> String {

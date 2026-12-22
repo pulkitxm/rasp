@@ -4,7 +4,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use super::pages::Pages;
 use super::tree::{Id, Tree};
 use super::vars::leading_name;
-use super::words::{assign_name, compares, is_name, literal, param_name, unescape};
+use super::words::{
+    assign_name, before_comment, compares, decoded, is_name, literal, param_name, unescape,
+};
 use crate::ast::{ArithmExpr, Assign, Command, DeclClause, FuncDecl, Loop, Word, WordPart};
 use crate::lexer::is_number;
 use crate::token::Token;
@@ -568,6 +570,7 @@ impl<'a> Engine<'_, 'a> {
                 *seen = join(*seen, value) | ((*seen | value) & PLACES);
                 self.children(id, state);
             }
+            WordPart::Cmd(subst) if !subst.forks() => self.children(id, state),
             WordPart::Cmd(_) | WordPart::Proc(_) => self.isolated(id, state),
             _ => self.children(id, state),
         }
@@ -575,6 +578,10 @@ impl<'a> Engine<'_, 'a> {
 
     fn arithm(&mut self, id: Id, expr: &'a ArithmExpr, state: &mut State) {
         self.children(id, state);
+        let parent = self.tree.parent(id).map(|id| self.tree.node(id));
+        if matches!(parent, Some(Node::Command(Command::Let(_)))) && before_comment(self.tree, id) {
+            return;
+        }
         let target = match expr {
             ArithmExpr::Binary(expr) if is_assign_op(expr.op) => &expr.x,
             ArithmExpr::Unary(expr) if matches!(expr.op, Token::AddAdd | Token::SubSub) => &expr.x,
@@ -613,6 +620,7 @@ impl<'a> Engine<'_, 'a> {
                 let digits = lit.value.contains('\\') && is_number(&unescape(&lit.value, false));
                 value | if digits { NUMBER } else { 0 }
             }
+            WordPart::Single(single) if single.dollar => text_value(&decoded(&single.value)),
             WordPart::Single(single) => text_value(&single.value),
             WordPart::Double(double) => double.parts.iter().fold(EMPTY, |value, part| {
                 concat(value, self.part_value(part, state))

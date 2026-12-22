@@ -8,7 +8,9 @@ use crate::ast::{Assign, Command, ParamExp, ParamPrefix, Word, WordPart};
 use crate::lint::fix::Edit;
 use crate::lint::shell::Shell;
 use crate::lint::tree::{Id, Tree};
-use crate::lint::words::{compares, is_name, param_name, part_literal, split_name, unescape};
+use crate::lint::words::{
+    compares, decoded, is_name, param_name, part_literal, split_name, unescape,
+};
 use crate::walk::Node;
 
 const SPECIAL: [char; 8] = ['!', '@', '{', '}', '[', '*', '?', '+'];
@@ -124,7 +126,7 @@ fn text(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
     });
     let blank = parts.any(|part| match part {
         WordPart::Lit(lit) => lit.value.replace("\\\n", "").contains(['\n', '\t']),
-        WordPart::Single(single) if single.dollar => ansi_blank(&single.value),
+        WordPart::Single(single) if single.dollar => decoded(&single.value).contains(['\n', '\t']),
         WordPart::Single(single) => single.value.contains(['\n', '\t']),
         _ => false,
     });
@@ -138,34 +140,6 @@ fn text(lint: &mut Lint<'_, '_>, id: Id, word: &Word) {
             "The name of this command contains a tab or a line break. A quote may be wrong.",
         );
     }
-}
-
-fn ansi_blank(text: &str) -> bool {
-    let mut rest = text;
-    while let Some(at) = rest.find(['\\', '\n', '\t']) {
-        rest = rest.get(at..).unwrap_or_default();
-        let Some(escaped) = rest.strip_prefix('\\') else {
-            return true;
-        };
-        let digits = escaped.trim_start_matches('0');
-        let hex = escaped.strip_prefix('x').map(|hex| {
-            let len = hex
-                .bytes()
-                .take(2)
-                .take_while(u8::is_ascii_hexdigit)
-                .count();
-            u8::from_str_radix(hex.get(..len).unwrap_or_default(), 16).unwrap_or_default()
-        });
-        if escaped.starts_with(['n', 't'])
-            || (digits.starts_with("12") || digits.starts_with("11"))
-            || matches!(hex, Some(9 | 10))
-        {
-            return true;
-        }
-        let skip = escaped.chars().next().map_or(0, char::len_utf8);
-        rest = escaped.get(skip..).unwrap_or_default();
-    }
-    false
 }
 
 fn operator(lint: &mut Lint<'_, '_>, call: Id, id: Id) {

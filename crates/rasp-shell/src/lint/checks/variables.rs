@@ -163,6 +163,7 @@ fn unused(lint: &mut Lint<'_, '_>, vars: &Vars<'_>) {
             || KNOWN.contains(&name.as_ref())
             || REST.contains(&name.as_ref())
             || read.contains(name.as_ref())
+            || vars.named.contains(name.as_ref())
             || !seen.insert(name.as_ref())
         {
             continue;

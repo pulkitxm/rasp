@@ -1,7 +1,7 @@
 use super::flow::bare;
 use super::shell::Shell;
 use super::tree::{Id, Tree};
-use super::words::{assign_name, is_name, literal, loose_sum, plain_command};
+use super::words::{assign_name, before_comment, is_name, literal, loose_sum, plain_command};
 use crate::ast::{CallExpr, Command, WordPart};
 use crate::walk::Node;
 
@@ -16,6 +16,7 @@ pub(super) enum Context {
 }
 
 pub(super) fn context(tree: &Tree<'_>, shell: Shell, id: Id) -> Context {
+    let naked = matches!(tree.node(id), Node::Part(WordPart::Param(param)) if param.naked_index());
     let mut inner = id;
     for id in tree.ancestors(id) {
         match tree.node(id) {
@@ -35,7 +36,9 @@ pub(super) fn context(tree: &Tree<'_>, shell: Shell, id: Id) -> Context {
                 let within = tree.parent(id).map(|id| tree.node(id));
                 match within {
                     Some(Node::Arithm(_)) => {}
-                    Some(Node::Command(Command::Let(_))) if loose_sum(expr) => {
+                    Some(Node::Command(Command::Let(_)))
+                        if !naked && (loose_sum(expr) || before_comment(tree, id)) =>
+                    {
                         return Context::Argument;
                     }
                     Some(Node::Assign(assign)) if assign.naked => {}
