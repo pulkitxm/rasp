@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read, Write as _};
 use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -124,62 +124,12 @@ const LEAST: u64 = 600 * MIB;
 
 const LEAST_JAVA: u64 = 2300 * MIB;
 
-#[cfg(unix)]
-const GRACE: Duration = Duration::from_secs(2);
-
 const ADMIT_EVERY: Duration = Duration::from_millis(20);
 
 const MEMORY_EVERY: Duration = Duration::from_millis(100);
 
-pub(crate) fn run_unless(
-    command: &mut Command,
-    cancelled: &AtomicBool,
-) -> std::io::Result<Option<Finished>> {
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    let stdout = drain(child.stdout.take());
-    let stderr = drain(child.stderr.take());
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break Some(status);
-        }
-        if cancelled.load(Ordering::Acquire) {
-            end(&mut child)?;
-            break None;
-        }
-        thread::sleep(Duration::from_millis(5));
-    };
-    let stdout = stdout.join().unwrap_or_default();
-    let stderr = stderr.join().unwrap_or_default();
-    Ok(status.map(|status| Finished {
-        status,
-        stdout,
-        stderr,
-    }))
-}
-
-fn end(child: &mut Child) -> std::io::Result<()> {
-    #[cfg(unix)]
-    if let Ok(pid) = i32::try_from(child.id()) {
-        _ = nix::sys::signal::kill(
-            nix::unistd::Pid::from_raw(pid),
-            nix::sys::signal::Signal::SIGTERM,
-        );
-        let asked = Instant::now();
-        while asked.elapsed() < GRACE {
-            if child.try_wait()?.is_some() {
-                return Ok(());
-            }
-            thread::sleep(Duration::from_millis(5));
-        }
-    }
-    kill_tree(child);
-    _ = child.wait()?;
-    Ok(())
-}
+#[cfg(not(target_os = "linux"))]
+const SCAN_SHARE: u32 = 20;
 
 pub(crate) fn configure(limits: crate::config::Limits) {
     _ = LIMITS.set(limits);
@@ -294,8 +244,6 @@ fn supervise(
 ) -> std::io::Result<Result<ExitStatus, Reason>> {
     let started = Instant::now();
     let watched = limits.memory.is_some() || budget().is_some();
-    let mut system = watched.then(sysinfo::System::new);
-    let pid = sysinfo::Pid::from_u32(child.id());
     let mut measured = started;
     loop {
         if let Some(status) = child.try_wait()? {
@@ -304,16 +252,9 @@ fn supervise(
         if let Some(limit) = limits.time.filter(|limit| started.elapsed() >= *limit) {
             return Ok(Err(Reason::Time(limit)));
         }
-        if let Some(system) = system.as_mut()
-            && measured.elapsed() >= MEMORY_EVERY
-        {
+        if watched && measured.elapsed() >= MEMORY_EVERY {
             measured = Instant::now();
-            _ = system.refresh_processes_specifics(
-                sysinfo::ProcessesToUpdate::Some(&[pid]),
-                true,
-                sysinfo::ProcessRefreshKind::nothing().with_memory(),
-            );
-            let rss = system.process(pid).map_or(0, sysinfo::Process::memory);
+            let rss = group_memory(child.id());
             record(slot, tool, rss);
             if let Some(limit) = limits
                 .memory
@@ -324,6 +265,122 @@ fn supervise(
         }
         thread::sleep(Duration::from_millis(10));
     }
+}
+
+fn memory_only() -> sysinfo::ProcessRefreshKind {
+    sysinfo::ProcessRefreshKind::nothing()
+        .without_tasks()
+        .with_memory()
+}
+
+#[cfg(target_os = "linux")]
+fn process_ids() -> Vec<u32> {
+    std::fs::read_dir("/proc").map_or_else(
+        |_| Vec::new(),
+        |entries| {
+            entries
+                .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())
+                .collect()
+        },
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn group_memory(leader: u32) -> u64 {
+    static LISTED: Mutex<Option<(Instant, Vec<u32>)>> = Mutex::new(None);
+    let mut listed = LISTED.lock().unwrap_or_else(PoisonError::into_inner);
+    let fresh = listed
+        .take()
+        .filter(|(listed_at, _)| listed_at.elapsed() < MEMORY_EVERY)
+        .unwrap_or_else(|| (Instant::now(), process_ids()));
+    let members: Vec<sysinfo::Pid> = fresh
+        .1
+        .iter()
+        .filter(|pid| in_group(**pid, leader))
+        .map(|pid| sysinfo::Pid::from_u32(*pid))
+        .collect();
+    *listed = Some(fresh);
+    drop(listed);
+    let mut system = sysinfo::System::new();
+    _ = system.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::Some(&members),
+        true,
+        memory_only(),
+    );
+    members
+        .iter()
+        .filter_map(|pid| system.process(*pid))
+        .map(sysinfo::Process::memory)
+        .fold(0, u64::saturating_add)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn group_memory(leader: u32) -> u64 {
+    struct Sample {
+        system: sysinfo::System,
+        stale_at: Instant,
+    }
+    static SAMPLE: Mutex<Option<Sample>> = Mutex::new(None);
+    let mut slot = SAMPLE.lock().unwrap_or_else(PoisonError::into_inner);
+    let sample = slot.get_or_insert_with(|| Sample {
+        system: sysinfo::System::new(),
+        stale_at: Instant::now(),
+    });
+    let started = Instant::now();
+    if started >= sample.stale_at {
+        _ = sample.system.refresh_processes_specifics(
+            sysinfo::ProcessesToUpdate::All,
+            true,
+            memory_only(),
+        );
+        let spent = started.elapsed();
+        sample.stale_at = started + MEMORY_EVERY.max(spent.saturating_mul(SCAN_SHARE));
+    }
+    let total = group_total(&sample.system, leader);
+    drop(slot);
+    total
+}
+
+#[cfg(unix)]
+fn in_group(pid: u32, leader: u32) -> bool {
+    let (Ok(pid), Ok(leader)) = (i32::try_from(pid), i32::try_from(leader)) else {
+        return false;
+    };
+    nix::unistd::getpgid(Some(nix::unistd::Pid::from_raw(pid)))
+        == Ok(nix::unistd::Pid::from_raw(leader))
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
+    system
+        .processes()
+        .iter()
+        .filter(|(pid, _)| in_group(pid.as_u32(), leader))
+        .map(|(_, process)| process.memory())
+        .fold(0, u64::saturating_add)
+}
+
+#[cfg(windows)]
+fn group_total(system: &sysinfo::System, leader: u32) -> u64 {
+    let mut family = std::collections::BTreeSet::from([sysinfo::Pid::from_u32(leader)]);
+    loop {
+        let known = family.len();
+        let children: Vec<sysinfo::Pid> = system
+            .processes()
+            .iter()
+            .filter(|(_, process)| process.parent().is_some_and(|pid| family.contains(&pid)))
+            .map(|(pid, _)| *pid)
+            .collect();
+        family.extend(children);
+        if family.len() == known {
+            break;
+        }
+    }
+    family
+        .iter()
+        .filter_map(|pid| system.process(*pid))
+        .map(sysinfo::Process::memory)
+        .fold(0, u64::saturating_add)
 }
 
 fn budget() -> Option<u64> {
