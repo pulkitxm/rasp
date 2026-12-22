@@ -39,8 +39,8 @@ const guide: CommandGuide = {
               ["Shell", "ShellCheck 0.12.0", "managed", "`shellcheck/SC2086`"],
               [
                 "Dockerfile, Containerfile",
-                "hadolint 2.16.1",
-                "managed",
+                "hadolint 2.16.1 rules, with ShellCheck for `RUN` scripts",
+                "compiled in, ShellCheck managed",
                 "`hadolint/DL3008`",
               ],
               [
@@ -290,7 +290,7 @@ const guide: CommandGuide = {
         },
         "`--output-format concise` prints one line per finding. These lines come from a project with a Dockerfile and a README with two broken links:",
         {
-          code: "Dockerfile:1:1: error [hadolint/DL3006] Always tag the version of an image explicitly\nREADME.md:3:5: error [links/missing-file] File not found. Check if file exists and path is correct: setup.md\nREADME.md:3:27: error [links/missing-fragment] Cannot find fragment: README.md#intro",
+          code: "Dockerfile:1:1: error [hadolint/DL3006] the base image has no tag\nREADME.md:3:5: error [links/missing-file] File not found. Check if file exists and path is correct: setup.md\nREADME.md:3:27: error [links/missing-fragment] Cannot find fragment: README.md#intro",
         },
         "ruff's and oxlint's findings join the same report, with one summary and one timing line for every linter, even when one of them has all the files. To get ruff's or oxlint's own output, exactly as the standalone tool prints it, pass one of its display formats, such as `--output-format full` for ruff or `--format default` for oxlint, in a project where it is the only linter with files. The machine-readable formats, `json`, `sarif`, `junit`, `gitlab`, `github`, `concise`, `unix` and `pylint`, always print rasp's report.",
         "Each finding keeps its tool's severity: the tool's errors are rasp errors and its lower levels are rasp warnings. ShellCheck, hadolint, mago and RuboCop also count their `warning` level as an error, PMD counts priorities 1 and 2 as errors, and actionlint, go vet, ktlint, buf and lychee findings are always errors.",
@@ -385,7 +385,7 @@ const guide: CommandGuide = {
           list: [
             "`[rules]` levels apply to the official tools and sqruff only. Configure ruff in `[lint.python]` or `ruff.toml`, and oxlint in `.oxlintrc.json`.",
             "`--fix` applies every fix a tool offers, including fixes for rules you set to `off` in `[rules]`.",
-            "If a tool cannot run, rasp still lints with the others and prints their findings, then prints `rasp: hadolint failed: ...` or the like for the broken tool and exits `2`. Java and Kotlin linting need a working `java`, Dart linting the Dart SDK, Ruby linting RuboCop, Go linting `go` and Rust linting `cargo`. When one is missing, or is a stub such as the macOS `/usr/bin/java` without a JDK, rasp skips those files with one warning, like `warning: Java is not installed, so Java and Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA`, and the exit code comes from the other tools.",
+            "If a tool cannot run, rasp still lints with the others and prints their findings, then prints `rasp: shellcheck failed: ...` or the like for the broken tool and exits `2`. Java and Kotlin linting need a working `java`, Dart linting the Dart SDK, Ruby linting RuboCop, Go linting `go` and Rust linting `cargo`. When one is missing, or is a stub such as the macOS `/usr/bin/java` without a JDK, rasp skips those files with one warning, like `warning: Java is not installed, so Java and Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA`, and the exit code comes from the other tools.",
             "`go vet` runs per module and fails when the module does not build, for example with C files in a Go package that does not use cgo. A Terraform file that does not parse is a `tflint/error` finding at its position, and the other modules are still linted.",
             "`dart analyze` runs per package, so Dart files outside a folder with `pubspec.yaml` are not analyzed.",
             "The first run that meets a managed language downloads its tool. [Downloads and offline use](/docs/languages/#how-tools-are-installed) explains retries, `RASP_OFFLINE=1` and what fails without a network.",

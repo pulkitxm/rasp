@@ -9,6 +9,7 @@ use serde::Deserialize;
 use super::managed::NotInstalled;
 use super::shell::SHELLCHECK;
 use super::{ScriptsUnchecked, cores, run_bounded, run_tool};
+use crate::child::Stopped;
 
 const SCRIPTS_PER_RUN: usize = 64;
 
@@ -50,30 +51,28 @@ impl Shellcheck<'_> {
         &self,
         files: &[&[Script]],
     ) -> (Vec<Vec<Vec<Issue>>>, Option<anyhow::Error>) {
-        match self.check(&files.concat()) {
-            Ok(issues) => {
-                let mut issues = issues.into_iter();
-                let of_file = |scripts: &&[Script]| issues.by_ref().take(scripts.len()).collect();
-                (files.iter().map(of_file).collect(), None)
+        let scripts = files.concat();
+        let mut issues = vec![Vec::new(); scripts.len()];
+        let unchecked = self.check(&scripts, &mut issues).err().map(|error| {
+            if error.is::<NotInstalled>() {
+                return error;
             }
-            Err(error) => {
-                let error = if error.is::<NotInstalled>() {
-                    error
-                } else {
-                    error.context(ScriptsUnchecked {
-                        tool: SHELLCHECK.name,
-                        linter: self.linter,
-                    })
-                };
-                (vec![Vec::new(); files.len()], Some(error))
-            }
-        }
+            error.context(ScriptsUnchecked {
+                tool: SHELLCHECK.name,
+                linter: self.linter,
+            })
+        });
+        let mut issues = issues.into_iter();
+        let by_file = files
+            .iter()
+            .map(|scripts| issues.by_ref().take(scripts.len()).collect())
+            .collect();
+        (by_file, unchecked)
     }
 
-    fn check(&self, scripts: &[Script]) -> Result<Vec<Vec<Issue>>> {
-        let mut issues = vec![Vec::new(); scripts.len()];
+    fn check(&self, scripts: &[Script], issues: &mut [Vec<Issue>]) -> Result<()> {
         if scripts.is_empty() {
-            return Ok(issues);
+            return Ok(());
         }
         let mut uses: BTreeMap<Task<'_>, Vec<usize>> = BTreeMap::new();
         for (index, script) in scripts.iter().enumerate() {
@@ -92,17 +91,38 @@ impl Shellcheck<'_> {
             .flat_map(|same| same.chunks(SCRIPTS_PER_RUN))
             .collect();
         let mut results = Vec::new();
-        for result in run_bounded(runs, cores(), |run| self.run(run)) {
-            results.extend(result.map_err(|_| anyhow::anyhow!("shellcheck panicked"))??);
+        for result in run_bounded(runs, cores(), |run| self.run_apart(run)) {
+            results.extend(result.map_err(|_| anyhow::anyhow!("shellcheck panicked"))?);
         }
-        for (indexes, found) in uses.values().zip(results) {
-            for index in indexes {
-                if let Some(slot) = issues.get_mut(*index) {
-                    slot.clone_from(&found);
+        let mut outcome = Ok(());
+        for (indexes, result) in uses.values().zip(results) {
+            match result {
+                Ok(found) => {
+                    for index in indexes {
+                        if let Some(slot) = issues.get_mut(*index) {
+                            slot.clone_from(&found);
+                        }
+                    }
                 }
+                Err(error) => outcome = outcome.and(Err(error)),
             }
         }
-        Ok(issues)
+        outcome
+    }
+
+    fn run_apart(&self, tasks: &[(Task<'_>, PathBuf)]) -> Vec<Result<Vec<Issue>>> {
+        match self.run(tasks) {
+            Ok(issues) => issues.into_iter().map(Ok).collect(),
+            Err(error) if error.is::<Stopped>() && tasks.len() > 1 => {
+                let (first, second) = tasks.split_at(tasks.len().div_euclid(2));
+                let mut results = self.run_apart(first);
+                results.extend(self.run_apart(second));
+                results
+            }
+            Err(error) => std::iter::once(Err(error))
+                .chain(tasks.iter().skip(1).map(|_| Ok(Vec::new())))
+                .collect(),
+        }
     }
 
     fn run(&self, tasks: &[(Task<'_>, PathBuf)]) -> Result<Vec<Vec<Issue>>> {
