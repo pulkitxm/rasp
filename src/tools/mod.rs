@@ -869,11 +869,9 @@ fn run_fixers(
             .cloned()
             .collect()
     };
-    let fixers: [(Linter, Fixer<'_>); 7] = [
+    let fixers: &[(Linter, Fixer<'_>)] = &[
         #[cfg(feature = "sql")]
         (Linter::Sqruff, &sql::fix),
-        #[cfg(not(feature = "sql"))]
-        (Linter::Sqruff, &|_, _| Ok(0)),
         (Linter::Clippy, &|root, files| {
             rust::fix(root, files, online)
         }),
@@ -884,7 +882,7 @@ fn run_fixers(
         (Linter::Rubocop, &ruby::fix),
     ];
     let mut fixed = 0;
-    for (fixer, run) in fixers {
+    for &(fixer, run) in fixers {
         let sources = sources(fixer);
         if sources.is_empty() {
             continue;
