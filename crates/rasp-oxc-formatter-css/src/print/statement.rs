@@ -438,8 +438,8 @@ pub(super) fn write_declaration_until<'a>(
             .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"progid:"))
         {
             value::write_verbatim_value(Span::new(value_start, value_end), f);
-        } else if (value_text.contains("\\(") || value_text.contains("\\)"))
-            && value_text.contains('\n')
+        } else if value_text.contains('\n')
+            && (value_text.contains("\\(") || value_text.contains("\\)"))
         {
             // Escaped parens break postcss's value parser:
             // the whole value is a `value-unknown`, printed verbatim.
@@ -598,6 +598,10 @@ pub(super) fn write_between(
     }
     let between = source.slice_range(name_end, value_start).trim_ascii();
     let _ = f.context().comments().take_before(value_start);
+    if between == ":" {
+        write!(f, [":", space()]);
+        return false;
+    }
     if between.starts_with("//") {
         write!(f, space());
     }

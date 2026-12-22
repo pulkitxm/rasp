@@ -70,7 +70,8 @@ pub(super) fn write_selector_list<'a>(
             _ => span.end,
         };
         let raw = f.context().source_text().slice_range(span.start, end.max(span.end)).trim_end();
-        if raw.contains(interpolation)
+        if raw.contains('{')
+            && raw.contains(interpolation)
             && f.context().comments().iter_before(end).next().is_none()
             && selector_text::write_parsed_list(raw, style, f)
         {

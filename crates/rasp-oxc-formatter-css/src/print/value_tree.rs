@@ -68,11 +68,10 @@ fn offset(at: usize) -> u32 {
 }
 
 fn scan(bytes: &[u8], from: usize, set: &[bool; 256]) -> usize {
-    let mut i = from;
-    while i < bytes.len() && !set[bytes[i] as usize] {
-        i += 1;
-    }
-    i
+    bytes[from..]
+        .iter()
+        .position(|&byte| set[usize::from(byte)])
+        .map_or(bytes.len(), |length| from + length)
 }
 
 fn scan_word(bytes: &[u8], from: usize) -> usize {
@@ -88,7 +87,7 @@ fn scan_word(bytes: &[u8], from: usize) -> usize {
 
 fn tokenize(source: &str, variant: CssVariant) -> Option<SmallVec<[Token; 24]>> {
     let bytes = source.as_bytes();
-    let mut tokens: SmallVec<[Token; 24]> = SmallVec::new();
+    let mut tokens: SmallVec<[Token; 24]> = SmallVec::with_capacity(source.len() / 4);
     let mut comments = [false; 2];
     let mut depth = 0i32;
     let mut in_url = false;
@@ -281,6 +280,9 @@ fn opens_interpolation(string: &str) -> Option<bool> {
 
 fn number_length(word: &str) -> usize {
     let bytes = word.as_bytes();
+    if !matches!(bytes.first(), Some(b'0'..=b'9' | b'+' | b'-' | b'.')) {
+        return 0;
+    }
     let digits = |from: usize| {
         let mut i = from;
         while bytes.get(i).is_some_and(u8::is_ascii_digit) {
@@ -454,7 +456,7 @@ impl<'a> Parser<'a> {
         self.position += 1;
     }
 
-    fn run(mut self) -> Option<Node<'a>> {
+    fn run(&mut self) -> Option<Node<'a>> {
         while let Some(kind) = self.kind_at(self.position) {
             match kind {
                 TokenKind::Space => {
@@ -613,10 +615,14 @@ impl<'a> Parser<'a> {
         let is_call = !is_number && self.kind_at(self.position + 1) == Some(TokenKind::Open);
         let mut from = 0;
         while from < word.len() {
-            let to = word.as_bytes()[from + 1..]
-                .iter()
-                .position(|&byte| byte == b'@')
-                .map_or(word.len(), |at| from + 1 + at);
+            let to = if first.kind == TokenKind::AtWord {
+                word.as_bytes()[from + 1..]
+                    .iter()
+                    .position(|&byte| byte == b'@')
+                    .map_or(word.len(), |at| from + 1 + at)
+            } else {
+                word.len()
+            };
             let piece = &word[from..to];
             let (start, end) = (last.start + offset(from), last.start + offset(to));
             if let Some(name) = piece.strip_prefix('@') {
@@ -707,7 +713,7 @@ fn parse<'a>(source: &'a str, variant: CssVariant, allocator: &'a Allocator) -> 
     }
     let mut frames = SmallVec::new();
     frames.push(Frame { open: 0, groups: 0, list: 0, call: None });
-    let parser = Parser {
+    let mut parser = Parser {
         source,
         allocator,
         tokens,
@@ -1705,7 +1711,8 @@ fn join_split_tokens(source: &str) -> Option<String> {
 }
 
 fn join_rest_argument(source: &str) -> Option<String> {
-    let dots = source.as_bytes().windows(3).position(|window| window == b"...")?;
+    let bytes = source.as_bytes();
+    let dots = memchr::memchr_iter(b'.', bytes).find(|&dot| bytes[dot..].starts_with(b"..."))?;
     let before = &source[..dots];
     let trimmed = before.trim_end();
     let word = trimmed.rfind(char::is_whitespace).map_or(trimmed, |space| &trimmed[space..]);
