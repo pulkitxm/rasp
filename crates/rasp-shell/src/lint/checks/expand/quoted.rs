@@ -4,7 +4,7 @@ use super::super::super::context::{Context, context};
 use super::super::super::flow::plain;
 use super::super::super::tree::{Id, Tree};
 use super::super::super::words::{assign_name, is_name, param_name, unescape};
-use super::array::{brace_parts, in_braces};
+use super::array::{Braces, brace_parts};
 use super::tool::{Step, command_of, steps, utility};
 use super::{Lint, Severity};
 use crate::ast::{Command, DeclClause, ParamExp, ParamPrefix, Word, WordPart};
@@ -144,13 +144,13 @@ impl<'a> Quotes<'_, 'a> {
         &self,
         id: Id,
         parts: &[WordPart],
-        braces: &[(usize, usize)],
+        braces: &Braces,
         quoted: bool,
     ) -> Option<Span> {
         let mut last: Option<usize> = None;
         let mut run: Option<(Span, String)> = None;
         for (at, (id, part)) in self.tree.children(id).zip(parts).enumerate() {
-            let skipped = in_braces(braces, at);
+            let skipped = braces.hold(at);
             let (start, stop) = self.tree.span(id);
             let begin = last.replace(stop).unwrap_or(start);
             if let WordPart::Lit(lit) = part
@@ -171,7 +171,7 @@ impl<'a> Quotes<'_, 'a> {
                 }
                 WordPart::Single(single) => holds_quotes(&single.value).then_some((start, stop)),
                 WordPart::Double(double) if !double.dollar => {
-                    self.first_source(id, &double.parts, &[], true)
+                    self.first_source(id, &double.parts, &Braces::default(), true)
                 }
                 _ => None,
             };

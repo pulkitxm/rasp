@@ -1,6 +1,6 @@
 use super::super::super::tree::{Id, Tree};
 use super::super::super::words::literal;
-use super::array::{brace_parts, in_braces};
+use super::array::brace_parts;
 use super::{Lint, Severity};
 use crate::ast::{ArithmExpr, Command, TestExpr, WordPart};
 use crate::token::Token;
@@ -17,7 +17,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                     let negated = matches!(part, WordPart::Glob(_)) && runs(tree, id);
                     if matches!(part, WordPart::Lit(_) | WordPart::Glob(_))
                         && !negated
-                        && !in_braces(&braces, at)
+                        && !braces.hold(at)
                     {
                         repeated(lint, tree.span(part_id));
                     }
