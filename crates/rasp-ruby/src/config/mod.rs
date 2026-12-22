@@ -39,6 +39,7 @@ use value::union;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ConfigError {
     NotFound(String),
+    MissingGem(String),
     Syntax(String),
     Invalid(String),
     Unsupported(String),
@@ -48,6 +49,7 @@ impl ConfigError {
     pub fn message(&self) -> &str {
         match self {
             Self::NotFound(message)
+            | Self::MissingGem(message)
             | Self::Syntax(message)
             | Self::Invalid(message)
             | Self::Unsupported(message) => message,
@@ -58,6 +60,7 @@ impl ConfigError {
         let place = |message: String| format!("{path}: {message}");
         match self {
             Self::NotFound(message) => Self::NotFound(place(message)),
+            Self::MissingGem(message) => Self::MissingGem(place(message)),
             Self::Syntax(message) => Self::Syntax(place(message)),
             Self::Invalid(message) => Self::Invalid(place(message)),
             Self::Unsupported(message) => Self::Unsupported(place(message)),

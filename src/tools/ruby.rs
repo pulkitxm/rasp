@@ -1,10 +1,11 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 
 use anyhow::{Result, anyhow, bail};
 use rasp_ruby::config::{
-    Config, ConfigStore, Environment, Options as ConfigOptions, Unsupported, Value,
+    Config, ConfigError as LoadError, ConfigStore, Environment, Options as ConfigOptions,
+    Unsupported, Value,
 };
 use rasp_ruby::cop::{Offense, Options, Severity as CopSeverity};
 use rasp_ruby::parse::parse;
@@ -138,6 +139,7 @@ fn note_options(root: &Path) {
 enum Engine {
     BuiltIn(Arc<Config>),
     Installed(Chosen<Arc<Config>>),
+    Left(ConfigError),
 }
 
 type Chosen<T = Engine> = Result<T, ConfigError>;
@@ -215,7 +217,9 @@ impl Configs {
 
     fn decide(&self, path: &Path) -> Chosen {
         let store = self.store(path);
-        let config = store.for_file(path).map_err(|error| {
+        let loaded = store.for_file(path);
+        let needs_gem = matches!(loaded, Err(LoadError::MissingGem(_)));
+        let config = loaded.map_err(|error| {
             let file = store.config_path(path).unwrap_or_default();
             let reason = error.to_string();
             let reason = reason.strip_prefix(&format!("{file}: ")).unwrap_or(&reason);
@@ -224,7 +228,10 @@ impl Configs {
         if rubocop::is_chosen() || (config.is_err() && rubocop::available()) {
             return Ok(Engine::Installed(config));
         }
-        let config = config?;
+        let config = match config {
+            Err(error) if needs_gem => return Ok(Engine::Left(error)),
+            config => config?,
+        };
         let gaps = gaps(&config);
         if !gaps.is_empty() && rubocop::available() {
             return Ok(Engine::Installed(Ok(config)));
@@ -281,6 +288,19 @@ fn gaps(config: &Config) -> Vec<String> {
         );
     }
     gaps
+}
+
+fn note_left_alone(error: &ConfigError) {
+    let here = absolute(Path::new("."));
+    let config = crate::engine::relative(&here, &error.path);
+    note(format!("{config}: {}", left_alone(error)));
+}
+
+fn left_alone(error: &ConfigError) -> String {
+    format!(
+        "{} The Ruby files that use this configuration were left alone",
+        error.reason
+    )
 }
 
 fn note_fallback(error: &anyhow::Error) {
@@ -393,6 +413,10 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     let at = absolute(path);
     let config = match Configs::new(Path::new("."), true).choose(&at)? {
         Engine::BuiltIn(config) => config,
+        Engine::Left(error) => {
+            note_left_alone(&error);
+            return Ok(text.to_owned());
+        }
         Engine::Installed(fallback) => match (rubocop::format(path, text), fallback) {
             (Err(error), Ok(config)) if !error.is::<crate::child::Stopped>() => {
                 note_fallback(&error);
@@ -435,6 +459,10 @@ pub(crate) fn format_all(files: &[(&Path, &str)]) -> Vec<Result<String>> {
             .map(|((path, text), engine, answer)| {
                 let config = match (engine?, answer) {
                     (Engine::BuiltIn(config), _) => config,
+                    (Engine::Left(error), _) => {
+                        note_left_alone(&error);
+                        return Ok((*text).to_owned());
+                    }
                     (Engine::Installed(Ok(config)), Some(Err(error)))
                         if !error.is::<crate::child::Stopped>() =>
                     {
@@ -511,6 +539,7 @@ struct Split {
     built_in: Vec<(PathBuf, Arc<Config>)>,
     installed: Vec<(PathBuf, Chosen<Arc<Config>>)>,
     refused: Vec<ConfigError>,
+    left: BTreeMap<PathBuf, String>,
 }
 
 fn split(root: &Path, files: &[PathBuf]) -> Split {
@@ -520,11 +549,16 @@ fn split(root: &Path, files: &[PathBuf]) -> Split {
         built_in: Vec::new(),
         installed: Vec::new(),
         refused: Vec::new(),
+        left: BTreeMap::new(),
     };
     for (file, engine) in files.iter().zip(engines) {
         match engine {
             Ok(Engine::BuiltIn(config)) => split.built_in.push((file.clone(), config)),
             Ok(Engine::Installed(fallback)) => split.installed.push((file.clone(), fallback)),
+            Ok(Engine::Left(error)) => {
+                let reason = left_alone(&error);
+                drop(split.left.insert(error.path, reason));
+            }
             Err(error) => split.refuse(error),
         }
     }
@@ -642,6 +676,13 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
             .collect()
     })?;
     linted.refused = split.refused;
+    for (config, reason) in split.left {
+        linted.failed.push(FileFailure {
+            tool: "rubocop",
+            path: crate::engine::relative(root, &config),
+            reason,
+        });
+    }
     for (path, inspected) in results {
         let fail = |reason: String| FileFailure {
             tool: "rasp",

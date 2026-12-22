@@ -376,7 +376,7 @@ impl<'a> Loader<'a> {
         }
         .locate(gem, locked)
         .ok_or_else(|| {
-            ConfigError::NotFound(format!("Unable to find gem {gem}; is the gem installed?"))
+            ConfigError::MissingGem(format!("Unable to find gem {gem}; is the gem installed?"))
         })
     }
 

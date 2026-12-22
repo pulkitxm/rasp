@@ -321,7 +321,6 @@ fn a_config_that_rubocop_refuses_is_reported_once_with_exit_code_2() {
             "has been removed",
         ),
         ("inherit_from: nowhere.yml\n", "nowhere.yml"),
-        ("inherit_gem:\n  no-such-gem: a.yml\n", "no-such-gem"),
         (
             "Style/StringLiterals:\n  EnforcedStyle: triple\n",
             "invalid EnforcedStyle 'triple'",
@@ -611,6 +610,42 @@ fn a_file_that_neither_side_can_check_is_named() {
     let output = project.rasp(&["lint", "--fix-only", "."]);
     assert_eq!(output.status.code(), Some(2), "{}", shown(&output));
     assert_eq!(project.read("b/b.rb"), UGLY);
+}
+
+#[test]
+fn files_whose_settings_are_in_a_missing_gem_are_left_alone() {
+    let project = Project::new(&[
+        ("a/.rubocop.yml", "inherit_gem:\n  our-style: rubocop.yml\n"),
+        ("a/a.rb", UGLY),
+        ("a/c.rb", UGLY),
+        ("b/.rubocop.yml", PLAIN),
+        ("b/b.rb", NEAT),
+    ]);
+    let output = project.rasp(&["lint", "."]);
+    let text = shown(&output);
+    assert!(output.status.success(), "{text}");
+    assert_eq!(
+        text.matches("Unable to find gem our-style").count(),
+        1,
+        "{text}"
+    );
+    assert!(text.contains("left alone"), "{text}");
+    assert!(
+        text.contains("rubocop/Style/FrozenStringLiteralComment"),
+        "{text}"
+    );
+    assert_eq!(project.rasp(&["lint", "a/a.rb"]).status.code(), Some(2));
+
+    let output = project.rasp(&["fmt", "."]);
+    let text = shown(&output);
+    assert!(output.status.success(), "{text}");
+    assert_eq!(
+        text.matches("Unable to find gem our-style").count(),
+        1,
+        "{text}"
+    );
+    assert!(text.contains("warning: a/.rubocop.yml: "), "{text}");
+    assert_eq!(project.read("a/a.rb"), UGLY);
 }
 
 #[cfg(unix)]

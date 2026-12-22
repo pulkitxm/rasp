@@ -447,7 +447,7 @@ fn inheritance_reads_globs_and_gems() {
 #[test]
 fn missing_sources_are_errors() {
     let gem = single("missing-1", "inherit_gem: {rasp-no-such-gem: a.yml}\n");
-    assert!(matches!(gem.load(), Err(ConfigError::NotFound(_))));
+    assert!(matches!(gem.load(), Err(ConfigError::MissingGem(_))));
     let file = single("missing-2", "inherit_from: nowhere.yml\n");
     assert!(matches!(file.load(), Err(ConfigError::NotFound(_))));
     let circle = single("missing-4", "inherit_from: .rubocop.yml\n");
