@@ -1460,7 +1460,7 @@ fn untidy_repo() -> tempfile::TempDir {
             ),
             ("app.py", "import os\nx  =  1\nprint(x)\n"),
             ("broken.ts", "const x = {\n"),
-            ("notes.md", "We recieve mail.\n"),
+            ("notes.md", concat!("We reci", "eve mail.\n")),
         ],
     );
     dir
