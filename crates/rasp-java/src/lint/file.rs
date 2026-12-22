@@ -1,4 +1,5 @@
 use super::Finding;
+use super::pmd::types::{Cell, Types};
 use crate::ast::{Ast, Data, Id, Node};
 use crate::lexer::lex;
 use crate::parser::parse;
@@ -16,6 +17,7 @@ pub struct File<'s> {
     order: Vec<Id>,
     parents: Vec<Option<Id>>,
     lines: Vec<usize>,
+    types: Cell<'s>,
 }
 
 impl<'s> File<'s> {
@@ -46,7 +48,12 @@ impl<'s> File<'s> {
             order,
             parents,
             lines,
+            types: Cell::default(),
         })
+    }
+
+    pub fn types(&self) -> Types<'_, 's> {
+        self.types.types(self)
     }
 
     pub fn nodes(&self) -> impl Iterator<Item = (Id, &Node<'s>)> {
