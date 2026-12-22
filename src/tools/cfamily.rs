@@ -29,17 +29,28 @@ pub(crate) static CLANG_TIDY: Tool = Tool {
     env: "RASP_CLANG_TIDY",
     assets: &[
         Asset {
-            target: "linux-x86_64",
+            target: "linux-gnu-x86_64",
             url: "https://files.pythonhosted.org/packages/9e/16/8a93d3254168e76815c67fa55a8ac5d6273ed679a47a2d9405d915bb06af/clang_tidy-23.1.7-py2.py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
             sha256: "214aa1dc4a7ddb08b526b12019dea94735b1ed965663b05919f2ad73da1a67ed",
             archive: Archive::ZipTree(&["clang_tidy/data/bin/clang-tidy", "clang_tidy/data/lib/"]),
             member: "clang_tidy/data/bin/clang-tidy",
         },
         Asset {
-            target: "linux-aarch64",
+            target: "linux-gnu-aarch64",
             url: "https://files.pythonhosted.org/packages/65/92/16d78c4be8cb8ae0c4a36df1cfc12cee2adaa2edb2da3613a5a4fff48f7a/clang_tidy-23.1.7-py2.py3-none-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl",
             sha256: "70648c5a8a452bceb6f063d8a5f14bff2dd03ab79b13bbb331909ece9044ec3c",
             archive: Archive::ZipTree(&["clang_tidy/data/bin/clang-tidy", "clang_tidy/data/lib/"]),
+            member: "clang_tidy/data/bin/clang-tidy",
+        },
+        Asset {
+            target: "linux-musl-x86_64",
+            url: "https://files.pythonhosted.org/packages/d5/65/d9e4c0ca4ea4930a84e6bc7e6188550a817de721ad302871f8d3b74f3b49/clang_tidy-23.1.7-py2.py3-none-musllinux_1_2_x86_64.whl",
+            sha256: "c51d5edae9c4656e0620846f019f927fbc83fce8bafb4d25a1b6dee4609e553c",
+            archive: Archive::ZipTree(&[
+                "clang_tidy/data/bin/clang-tidy",
+                "clang_tidy/data/lib/",
+                "clang_tidy.libs/",
+            ]),
             member: "clang_tidy/data/bin/clang-tidy",
         },
         Asset {
