@@ -144,6 +144,11 @@ fn literals_may_only_change_the_way_the_options_ask_for() {
         format(text, &config).unwrap(),
         "const A: f64 = 1.0;\nconst B: &str = \"one two three four \\\n                 five six seven eight\";\n"
     );
+    let fields = "fn f() {\n    a.0.0;\n    b.1 .0.c(0.0..1.);\n}\n";
+    assert_eq!(
+        format(fields, &config).unwrap(),
+        "fn f() {\n    a.0 .0;\n    b.1 .0.c(0.0..1.0);\n}\n"
+    );
 }
 
 #[test]

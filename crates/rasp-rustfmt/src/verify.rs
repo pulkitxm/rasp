@@ -88,7 +88,16 @@ fn canonical_literals(text: &str, allowed: Allowed) -> Cow<'_, str> {
     let shebang = strip_shebang(text).unwrap_or(0);
     let (first, rest) = text.split_at_checked(shebang).unwrap_or(("", text));
     let mut out = first.to_owned();
+    let mut dots = 0;
     for (kind, literal) in tokens(rest) {
+        let is_field = dots == 1;
+        match kind {
+            TokenKind::Dot => dots += 1,
+            TokenKind::Whitespace
+            | TokenKind::LineComment { .. }
+            | TokenKind::BlockComment { .. } => {}
+            _ => dots = 0,
+        }
         match kind {
             TokenKind::Literal {
                 kind:
@@ -102,7 +111,7 @@ fn canonical_literals(text: &str, allowed: Allowed) -> Cow<'_, str> {
             TokenKind::Literal {
                 kind: LiteralKind::Float { .. } | LiteralKind::Int { .. },
                 ..
-            } if allowed.floats && is_float(literal) => push_float(literal, &mut out),
+            } if allowed.floats && !is_field && is_float(literal) => push_float(literal, &mut out),
             TokenKind::Literal {
                 kind: LiteralKind::Int { .. },
                 ..

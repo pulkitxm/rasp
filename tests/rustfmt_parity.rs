@@ -191,6 +191,21 @@ fn rewrites_a_string(before: &str, after: &str, reason: &str) -> bool {
     })
 }
 
+fn drops_a_name(before: &str, after: &str, config: &str) -> bool {
+    let uses = |text: &str| {
+        let mut uses: BTreeMap<String, usize> = BTreeMap::new();
+        for name in text.split(|c: char| !c.is_alphanumeric() && c != '_') {
+            *uses.entry(name.to_owned()).or_default() += 1;
+        }
+        uses
+    };
+    let left = uses(after);
+    config.contains("imports_granularity = \"Item\"")
+        && uses(before)
+            .iter()
+            .any(|(name, count)| !name.is_empty() && left.get(name).is_none_or(|left| left < count))
+}
+
 fn rasp_fmt(root: &Path) -> (BTreeMap<String, String>, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(["fmt", ".", "--no-cache"])
@@ -238,7 +253,11 @@ fn compare(rustfmt: &Path, configs: &[&str], toolchain: &str) {
                         changed += usize::from(got != case.text);
                         let agrees = match (refusal, &expected) {
                             (Some(reason), Some(expected)) => {
-                                got == case.text && rewrites_a_string(&got, expected, reason)
+                                let config =
+                                    std::fs::read_to_string(dir.join("rustfmt.toml")).unwrap();
+                                got == case.text
+                                    && (rewrites_a_string(&got, expected, reason)
+                                        || drops_a_name(&got, expected, &config))
                             }
                             (None, Some(expected)) => got == *expected,
                             (refusal, None) => refusal.is_some() && got == case.text,
