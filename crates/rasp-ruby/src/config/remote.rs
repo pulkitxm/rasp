@@ -1,6 +1,5 @@
 use std::path::Path;
 
-use super::ConfigError;
 use super::path::{basename, join};
 
 pub(super) fn is_remote(uri: &str) -> bool {
@@ -25,7 +24,7 @@ pub(super) fn relative(uri: &str, file: &str) -> String {
     format!("{host}{dir}/{file}{rest}")
 }
 
-pub(super) fn cached(uri: &str, cache_root: Option<&str>) -> Result<String, ConfigError> {
+pub(super) fn cached(uri: &str, cache_root: Option<&str>) -> Option<String> {
     let name = basename(split(uri).1);
     let lower = name.to_ascii_lowercase();
     let stem = [".yml", ".yaml"]
@@ -37,13 +36,9 @@ pub(super) fn cached(uri: &str, cache_root: Option<&str>) -> Result<String, Conf
         end -= 1;
     }
     let file = format!("{}-{}.yml", &stem[..end], md5(uri.as_bytes()));
-    cache_root.map(|root| join(root, &file)).filter(|path| Path::new(path).is_file()).ok_or_else(
-        || {
-            ConfigError::Unsupported(format!(
-                "the remote configuration {uri} is not in RuboCop's cache, and nothing is downloaded"
-            ))
-        },
-    )
+    cache_root
+        .map(|root| join(root, &file))
+        .filter(|path| Path::new(path).is_file())
 }
 
 pub(super) fn md5(input: &[u8]) -> String {

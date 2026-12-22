@@ -2,7 +2,10 @@
 mod biome;
 pub(crate) mod depth;
 pub(crate) mod discover;
+mod editorconfig;
 mod external_cache;
+#[cfg(feature = "js")]
+mod liquid_code;
 #[cfg(feature = "markup")]
 mod markup;
 mod node_config;
@@ -11,6 +14,8 @@ pub(crate) mod options;
 mod oxc;
 #[cfg(feature = "python")]
 mod python;
+#[cfg(feature = "js")]
+mod server_tags;
 mod stable;
 #[cfg(feature = "js")]
 mod static_config;
@@ -222,7 +227,7 @@ fn web_language(name: &str, ext: &str) -> Option<oxc::Language> {
         "css" | "wxss" | "pcss" | "postcss" => Language::Css(CssVariant::Css),
         "scss" => Language::Css(CssVariant::Scss),
         "less" => Language::Css(CssVariant::Less),
-        "yml" | "yaml" | "mir" | "reek" | "rviz" | "sublime-syntax" | "syntax" => Language::Yaml,
+        "yml" | "yaml" | "mir" | "reek" | "rviz" | "sublime-syntax" => Language::Yaml,
         _ if matches!(
             name,
             ".clang-format"
@@ -282,7 +287,7 @@ pub(crate) fn on_large_stacks<T: Send>(work: impl FnOnce() -> T + Send) -> Resul
     }
 }
 
-fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T> {
+pub(crate) fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T> {
     std::thread::scope(|scope| {
         let thread = std::thread::Builder::new()
             .stack_size(STACK_SIZE)
@@ -344,7 +349,7 @@ pub(crate) fn format_text(
     if options.require_pragma == Some(true) && !ignores_require_pragma(kind) && !has_pragma(text) {
         return Ok(text.to_owned());
     }
-    if is_qt_translation(path, text) {
+    if is_xml(path, text) || is_machine_description(path, text) {
         return Ok(text.to_owned());
     }
     if depth_syntax(kind, path)
@@ -362,6 +367,9 @@ pub(crate) fn format_text(
         Kind::Oxc(language) => {
             let name = path.to_string_lossy();
             let group = kind.group();
+            if matches!(group, Group::Html) && server_tags::has(text) {
+                return Ok(text.to_owned());
+            }
             if options.biome == Some(true) && biome::handles(group, &extension(&name)) {
                 return biome::format(&name, group, options, text);
             }
@@ -373,8 +381,9 @@ pub(crate) fn format_text(
             let format = |text: &str| oxc::format(options, language, text);
             match language {
                 oxc::Language::Html(HtmlishVariant::Html | HtmlishVariant::Xhtml) => {
-                    template::format_html(text, format)
+                    template::format_html(&name, text, format)
                 }
+                oxc::Language::Markdown => liquid_code::format_markdown(text, format),
                 _ => format(text),
             }
         }
@@ -382,16 +391,34 @@ pub(crate) fn format_text(
         #[cfg(feature = "markup")]
         Kind::Svelte => {
             let _ = path;
-            markup::format_svelte(text, options, &|ext, code| embedded(options, ext, code))
+            markup::format_svelte(text, options, &|ext, code, at| {
+                embedded(options, ext, code, at)
+            })
         }
     }
 }
 
-fn is_qt_translation(path: &Path, text: &str) -> bool {
-    path.extension().is_some_and(|ext| ext == "ts")
-        && ["<?xml", "<!DOCTYPE TS"]
+fn is_machine_description(path: &Path, text: &str) -> bool {
+    path.extension().is_some_and(|ext| ext == "md")
+        && [";", "/*", "(define_"]
             .iter()
-            .any(|start| text.starts_with(start))
+            .any(|start| text.trim_start().starts_with(start))
+        && text.lines().any(|line| line.starts_with("(define_"))
+}
+
+fn is_xml(path: &Path, text: &str) -> bool {
+    let starts: &[&str] = match path.extension().and_then(|ext| ext.to_str()) {
+        Some("ts") => &[
+            "<?xml",
+            "<!DOCTYPE TS",
+            "<TS version=",
+            "<TS language=",
+            "<TS sourcelanguage=",
+        ],
+        Some("tsx") => &["<?xml"],
+        _ => &[],
+    };
+    starts.iter().any(|start| text.starts_with(start))
 }
 
 #[cfg(feature = "js")]
@@ -409,15 +436,25 @@ fn json_in_yaml_config(path: &Path, options: &Options, text: &str) -> Option<Str
 }
 
 #[cfg(feature = "markup")]
-fn embedded(options: &Options, ext: &str, code: &str) -> Option<String> {
+fn embedded(options: &Options, ext: &str, code: &str, at: Option<markup::At>) -> Option<String> {
     #[cfg(feature = "js")]
     {
         let language = oxc::Language::embedded(ext)?;
-        oxc::format_marking_verbatim_lines(options, language, code).ok()
+        let (options, column) = at.map_or((*options, 0), |at| {
+            let prints_no_semicolon = options.semi == Some(false)
+                && !code.starts_with(['[', '(', '`', '+', '-', '/', '<']);
+            let narrowed = Options {
+                print_width: Some(u16::try_from(at.width.max(1)).unwrap_or(u16::MAX)),
+                ..*options
+            };
+            let column = at.column + usize::from(prints_no_semicolon);
+            (narrowed, u32::try_from(column).unwrap_or(0))
+        });
+        oxc::format_marking_verbatim_lines(&options, language, code, column).ok()
     }
     #[cfg(not(feature = "js"))]
     {
-        let _ = (options, ext, code);
+        let _ = (options, ext, code, at);
         None
     }
 }
@@ -553,6 +590,9 @@ enum FileOutcome {
 
 impl FileOutcome {
     fn external_error(rel: &str, error: &anyhow::Error) -> Self {
+        if let Some(config) = error.downcast_ref::<ConfigError>() {
+            return Self::Config(config.clone());
+        }
         error.downcast_ref::<crate::child::Stopped>().map_or_else(
             || Self::Failed(Failed::external(rel, error)),
             |stopped| Self::Stopped(rel.to_owned(), stopped.to_string()),
@@ -590,9 +630,7 @@ pub(crate) fn format_file(
         bail!("no formatter handles {rel}");
     };
     if let Kind::External(formatter) = kind {
-        let settled = on_large_stack(|| {
-            settle_external(root, formatter, path, rel, text, resolver.external())
-        })??;
+        let settled = settle_external(root, formatter, path, rel, text, resolver.external())?;
         return Ok(Some(settled_text(resolver, rel, text, settled, range)));
     }
     let settings = resolver.resolve(path, kind.group())?;
@@ -673,12 +711,15 @@ pub(crate) fn run(
     progress: &(dyn Fn(usize) + Sync),
 ) -> Result<Report> {
     let started = Instant::now();
-    let files: Vec<_> = engine::select_files(request)?
+    let selected = engine::select_files(request)?
         .into_iter()
         .filter(|path| !resolver.ignored(path))
         .filter(|path| {
             !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
         })
+        .collect();
+    let files: Vec<_> = crate::tools::in_scope(request.root, selected)?
+        .into_iter()
         .filter_map(|path| {
             let rel = engine::relative(request.root, &path);
             Kind::detect(&rel)
@@ -688,12 +729,6 @@ pub(crate) fn run(
         .collect();
     let total = files.len();
     let caches = external_caches(request.root, &files, resolver, mode);
-    crate::tools::ruby::load_configs(
-        files
-            .iter()
-            .filter(|(_, _, kind)| *kind == Kind::External(crate::tools::Formatter::Rubocop))
-            .map(|(path, _, _)| path.as_path()),
-    );
     let (files, batched) = split_batched(files);
     let done = AtomicUsize::new(total - files.len());
     let results = (mode.range.is_none())
@@ -1118,7 +1153,7 @@ fn finish(path: &Path, rel: &str, text: &str, settled: &Settled, mode: &Mode) ->
 fn changed(path: &Path, rel: &str, text: &str, formatted: &str, mode: &Mode) -> FileOutcome {
     let (added, removed) = line_changes(text, formatted);
     if mode.write
-        && let Err(error) = crate::write::replace(path, formatted)
+        && let Err(error) = engine::overwrite(path, text, formatted)
     {
         return FileOutcome::Failed(Failed {
             path: rel.to_owned(),

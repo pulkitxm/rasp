@@ -171,10 +171,57 @@ fn yaml_accepts_the_layouts_libyaml_accepts() {
 }
 
 #[test]
-fn erb_is_reported_instead_of_guessed() {
-    assert_eq!(yaml::render_erb("a: 1<%# note %>\n").unwrap(), "a: 1\n");
-    let project = single("erb", "AllCops:\n  Exclude: <%= Dir['*'] %>\n");
-    assert!(matches!(project.load(), Err(ConfigError::Unsupported(_))));
+fn erb_that_needs_ruby_is_named_and_the_rest_is_followed() {
+    let text = "AllCops:\n  Exclude: <%= Dir['*'] %>\nLayout/LineLength:\n  Max: <%= 90 + 0 %>\n  Enabled: <%= RUBY_VERSION >= '1.9' %>\nStyle/For:\n  Enabled: false\n";
+    let config = single("erb", &text.replace("<%= 90 + 0 %>", "<%= 'xx'.nil? ? 1 : 90 %>")).config();
+    assert_eq!(config.for_cop("Layout/LineLength").int("Max"), Some(90));
+    assert_eq!(config.status("Style/For"), Enabled::False);
+    assert_eq!(
+        config.unsupported(),
+        [Unsupported::Erb {
+            file: ".rubocop.yml".to_owned(),
+            code: "Dir['*']".to_owned()
+        }]
+    );
+}
+
+#[test]
+fn a_remote_file_that_is_not_cached_is_named_and_the_rest_is_followed() {
+    let text = "inherit_from: https://example.com/a.yml\nStyle/For:\n  Enabled: false\n";
+    let config = single("remote", text).config();
+    assert_eq!(config.status("Style/For"), Enabled::False);
+    let uri = "https://example.com/a.yml".to_owned();
+    assert_eq!(config.unsupported(), [Unsupported::Remote(uri)]);
+}
+
+#[test]
+fn a_plugin_changes_the_settings_of_other_cops() {
+    let sorbet = single("sorbet", "plugins:\n  - rubocop-sorbet\n").config();
+    for cop in ["Layout/LeadingCommentSpace", "Lint/SelfAssignment"] {
+        assert_eq!(
+            sorbet.for_cop(cop).bool("AllowRBSInlineAnnotation"),
+            Some(true),
+            "{cop}"
+        );
+    }
+    let rspec = single("rspec", "plugins:\n  - rubocop-rspec\n").config();
+    let checked = |path: &str| rspec.cop_relevant_file("Metrics/BlockLength", Path::new(path));
+    assert!(!checked("spec/a_spec.rb"));
+    assert!(!checked("lib/a_spec.rb"));
+    assert!(!checked("demo.gemspec"));
+    assert!(checked("lib/a.rb"));
+}
+
+#[test]
+fn a_pattern_that_cannot_be_read_is_named() {
+    let config = single("pattern", "Layout/LineLength:\n  AllowedPatterns: ['(', 'a']\n").config();
+    assert_eq!(
+        config.unsupported(),
+        [Unsupported::Pattern {
+            cop: "Layout/LineLength".to_owned(),
+            pattern: "(".to_owned()
+        }]
+    );
 }
 
 #[test]
@@ -395,8 +442,6 @@ fn missing_sources_are_errors() {
     assert!(matches!(gem.load(), Err(ConfigError::NotFound(_))));
     let file = single("missing-2", "inherit_from: nowhere.yml\n");
     assert!(matches!(file.load(), Err(ConfigError::NotFound(_))));
-    let remote = single("missing-3", "inherit_from: https://example.com/a.yml\n");
-    assert!(matches!(remote.load(), Err(ConfigError::Unsupported(_))));
     let circle = single("missing-4", "inherit_from: .rubocop.yml\n");
     assert!(matches!(circle.load(), Err(ConfigError::Invalid(_))));
 }

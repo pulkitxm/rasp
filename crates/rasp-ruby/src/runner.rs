@@ -3,7 +3,7 @@ use std::path::Path;
 
 use crate::comment_config::CommentConfig;
 use crate::config::{Config, slashes};
-use crate::cop::{CopDef, Cx, Offense, Options, Severity, Status};
+use crate::cop::{CopDef, Cx, Failure, Offense, Options, Severity, Status};
 use crate::cops::lint::{redundant_cop_disable_directive, syntax};
 use crate::cops::{self, AllCops};
 use crate::encoding::EncodingError;
@@ -27,6 +27,7 @@ pub enum Error {
     Syntax(Vec<SyntaxError>),
     BrokenByCorrection(Vec<SyntaxError>),
     Config(String),
+    Encoding(String),
 }
 
 #[derive(Debug, Default)]
@@ -36,6 +37,13 @@ pub struct Outcome {
     pub endless: Option<Vec<&'static str>>,
     pub same_meaning: bool,
     pub make_executable: bool,
+    pub failures: Vec<Failure>,
+}
+
+#[derive(Debug, Default)]
+pub struct Linted {
+    pub offenses: Vec<Offense>,
+    pub failures: Vec<Failure>,
 }
 
 fn names_cop(names: &[&str], cop: &CopDef) -> bool {
@@ -82,6 +90,7 @@ struct Session<'r> {
     request: Request<'r>,
     meanings: Vec<u64>,
     make_executable: bool,
+    failures: Vec<Failure>,
 }
 
 struct Round {
@@ -108,11 +117,11 @@ impl Session<'_> {
         Ok(visit(&file, &comments, self.config))
     }
 
-    fn inspect(&mut self, text: &str) -> Result<Pass, Vec<SyntaxError>> {
+    fn inspect(&mut self, text: &str, keep_valid: bool) -> Result<Pass, Vec<SyntaxError>> {
         let (mut pass, meaning) = self.with_file(text, |file, comments, config| {
             let request = self.request;
             let defs = relevant_cops(cops::ported(), self.path, config, comments, request);
-            let pass = pass(file, &defs, config, comments, request.options);
+            let pass = pass(file, &defs, config, comments, request.options, keep_valid);
             (pass, fingerprint(file.root))
         })?;
         self.meanings.push(meaning);
@@ -121,6 +130,7 @@ impl Session<'_> {
                 .retain(|offense| offense.cop != SCRIPT_PERMISSION);
         }
         self.make_executable |= pass.make_executable;
+        self.failures = std::mem::take(&mut pass.failures);
         Ok(pass)
     }
 
@@ -140,13 +150,24 @@ impl Session<'_> {
                 break;
             }
             let is_first = self.meanings.is_empty();
-            let pass = self.inspect(current).map_err(|error| {
+            let mut inspected = self.inspect(current, false);
+            if inspected.is_err()
+                && self.request.options.keep_code
+                && let Some(before) = seen.pop()
+            {
+                _ = found.pop();
+                _ = self.meanings.pop();
+                inspected = self.inspect(&before, true);
+                output = (before != text).then_some(before);
+            }
+            let pass = inspected.map_err(|error| {
                 if is_first {
                     Error::Syntax(error)
                 } else {
                     Error::BrokenByCorrection(error)
                 }
             })?;
+            let current = output.as_deref().unwrap_or(text);
             seen.push(current.to_owned());
             if let Some(last) = found.last_mut() {
                 last.retain(|offense| offense.status == Status::Corrected);
@@ -179,12 +200,13 @@ impl Session<'_> {
             }
             let cx = Cx::new(file, def, config, comments, request.options);
             redundant_cop_disable_directive::check(&cx, &open, request.except);
-            let (offenses, corrector) = cx.finish();
+            let (offenses, corrector, failures) = cx.finish();
             Pass {
                 offenses,
                 corrected: (request.options.autocorrect && !corrector.is_empty())
                     .then(|| corrector.process()),
                 make_executable: false,
+                failures,
             }
         })
         .map_err(Error::BrokenByCorrection)
@@ -221,6 +243,7 @@ pub fn run(
         request,
         meanings: Vec::new(),
         make_executable: false,
+        failures: Vec::new(),
     };
     let Round {
         mut offenses,
@@ -259,6 +282,7 @@ pub fn run(
         endless,
         same_meaning: session.meanings.first() == session.meanings.last(),
         make_executable: session.make_executable,
+        failures: session.failures,
     })
 }
 
@@ -298,29 +322,35 @@ fn syntax_offenses(source: &Source, errors: Vec<SyntaxError>, version: u16) -> V
     offenses
 }
 
-pub fn lint(path: &str, bytes: Vec<u8>, config: &Config) -> Result<Vec<Offense>, Error> {
+pub fn lint(path: &str, bytes: Vec<u8>, config: &Config) -> Result<Linted, Error> {
     let path = &slashes(Path::new(path));
     let source = match Source::decode(path, bytes) {
         Ok(source) => source,
-        Err(error @ EncodingError::Unsupported(_)) => return Err(Error::Config(error.to_string())),
+        Err(error @ EncodingError::Unsupported(_)) => return Err(Error::Encoding(error.to_string())),
         Err(error) => {
             let source = Source::new(path, String::new());
             let mut message = format!("{}.", error.to_string().to_lowercase());
             message[..1].make_ascii_uppercase();
-            return Ok(vec![syntax_offense(source.range(0, 0), message)]);
+            return Ok(Linted {
+                offenses: vec![syntax_offense(source.range(0, 0), message)],
+                failures: Vec::new(),
+            });
         }
     };
     match run(path, &source.raw, config, Request::default()) {
-        Ok(outcome) => Ok(outcome
-            .offenses
-            .into_iter()
-            .filter(|offense| offense.status != Status::Disabled)
-            .collect()),
-        Err(Error::Syntax(errors)) => Ok(syntax_offenses(
-            &source,
-            errors,
-            config.target_ruby_version(),
-        )),
+        Ok(mut outcome) => {
+            outcome
+                .offenses
+                .retain(|offense| offense.status != Status::Disabled);
+            Ok(Linted {
+                offenses: outcome.offenses,
+                failures: outcome.failures,
+            })
+        }
+        Err(Error::Syntax(errors)) => Ok(Linted {
+            offenses: syntax_offenses(&source, errors, config.target_ruby_version()),
+            failures: Vec::new(),
+        }),
         Err(error) => Err(error),
     }
 }

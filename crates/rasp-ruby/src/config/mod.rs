@@ -1,5 +1,6 @@
 mod defaults;
 mod environment;
+mod erb;
 mod fnmatch;
 mod gems;
 mod loader;
@@ -86,6 +87,7 @@ pub struct Options {
     pub disable_all_cops: bool,
     pub safe: bool,
     pub preview: Option<bool>,
+    pub beside_files: bool,
 }
 
 pub fn is_known_cop(name: &str) -> Result<bool, ConfigError> {
@@ -111,6 +113,9 @@ pub enum Unsupported {
     Plugin(String),
     RequiredFile(String),
     Cop(String),
+    Erb { file: String, code: String },
+    Remote(String),
+    Pattern { cop: String, pattern: String },
 }
 
 impl fmt::Display for Unsupported {
@@ -119,6 +124,9 @@ impl fmt::Display for Unsupported {
             Self::Plugin(name) => write!(f, "the extension {name}"),
             Self::RequiredFile(name) => write!(f, "the required Ruby file {name}"),
             Self::Cop(name) => write!(f, "the cop or department {name}"),
+            Self::Erb { file, code } => write!(f, "{code} in {file}"),
+            Self::Remote(uri) => write!(f, "the remote configuration {uri}"),
+            Self::Pattern { cop, pattern } => write!(f, "the pattern {pattern} of {cop}"),
         }
     }
 }
@@ -286,7 +294,7 @@ impl Config {
         loader::Loader::new(
             &context,
             &mut Vec::new(),
-            &mut loader::defaults(&context.cwd),
+            &mut loader::defaults(&context),
         )
         .default_config()
     }

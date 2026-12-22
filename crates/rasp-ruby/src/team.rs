@@ -3,10 +3,12 @@ use std::collections::HashMap;
 use crate::ast::Node;
 use crate::comment_config::CommentConfig;
 use crate::config::Config;
-use crate::cop::{BoxCop, CopDef, Cx, Offense, Options, Status, is_correcting};
+use crate::cop::{BoxCop, CopDef, Cx, Failure, Offense, Options, Status, is_correcting};
 use crate::file::SourceFile;
 use crate::kind::Kind;
+use crate::parse::parse;
 use crate::rewriter::Corrector;
+use crate::source::Source;
 
 pub(crate) const SCRIPT_PERMISSION: &str = "Lint/ScriptPermission";
 
@@ -77,7 +79,7 @@ impl<'a> Walk<'a, '_> {
             } else {
                 cop.on_node(node, cx);
             }
-            cx.resume();
+            cx.resume(Some(node));
         }
     }
 
@@ -90,7 +92,13 @@ impl<'a> Walk<'a, '_> {
     }
 }
 
-pub type CopResult<'a> = (&'static CopDef, Vec<Offense>, Corrector<'a>);
+#[derive(Debug)]
+pub struct CopResult<'a> {
+    pub def: &'static CopDef,
+    pub offenses: Vec<Offense>,
+    pub corrector: Corrector<'a>,
+    pub failures: Vec<Failure>,
+}
 
 #[must_use]
 pub fn investigate<'a>(
@@ -114,7 +122,7 @@ pub fn investigate<'a>(
     };
     for (cop, cx) in &mut walk.cops {
         cop.on_new_investigation(cx);
-        cx.resume();
+        cx.resume(None);
     }
     if let Some(root) = file.root {
         walk.walk(root);
@@ -123,8 +131,13 @@ pub fn investigate<'a>(
     for ((mut cop, cx), def) in walk.cops.into_iter().zip(defs) {
         cop.on_investigation_end(&cx);
         drop(cop);
-        let (offenses, corrector) = cx.finish();
-        out.push((*def, offenses, corrector));
+        let (offenses, corrector, failures) = cx.finish();
+        out.push(CopResult {
+            def,
+            offenses,
+            corrector,
+            failures,
+        });
     }
     out
 }
@@ -138,6 +151,7 @@ pub struct Pass {
     pub offenses: Vec<Offense>,
     pub corrected: Option<String>,
     pub make_executable: bool,
+    pub failures: Vec<Failure>,
 }
 
 #[must_use]
@@ -147,39 +161,77 @@ pub fn pass<'a>(
     config: &'a Config,
     comments: &'a CommentConfig<'a>,
     options: Options,
+    keep_valid: bool,
 ) -> Pass {
     let (correcting, others): (Vec<_>, Vec<_>) = defs
         .iter()
         .partition(|def| is_correcting(def, config.for_badge(def.name), options));
     let results = investigate(file, &correcting, config, comments, options);
+    let make_executable = results.iter().any(|result| {
+        result.def.name == SCRIPT_PERMISSION
+            && result
+                .offenses
+                .iter()
+                .any(|offense| offense.status != Status::Disabled)
+    });
+    let corrected = options
+        .autocorrect
+        .then(|| corrected(file, &results, config, keep_valid))
+        .flatten();
+    let is_corrected = corrected.is_some();
+    let mut pass = Pass {
+        corrected,
+        make_executable,
+        ..Pass::default()
+    };
+    let rest = if is_corrected {
+        Vec::new()
+    } else {
+        investigate(file, &others, config, comments, options)
+    };
+    for result in results.into_iter().chain(rest) {
+        pass.offenses.extend(result.offenses);
+        pass.failures.extend(result.failures);
+    }
+    pass
+}
+
+fn merged<'a, 'r>(
+    file: &'a SourceFile<'a>,
+    results: impl Iterator<Item = &'r CopResult<'a>>,
+) -> Corrector<'a>
+where
+    'a: 'r,
+{
     let mut merged = Corrector::new(file.src);
     let mut applied: Vec<&CopDef> = Vec::new();
-    let mut offenses = Vec::new();
-    let mut make_executable = false;
-    for (def, found, corrector) in results {
-        make_executable |= def.name == SCRIPT_PERMISSION
-            && found
-                .iter()
-                .any(|offense| offense.status != Status::Disabled);
-        offenses.extend(found);
+    for result in results {
+        let CopResult { def, corrector, .. } = result;
         if !corrector.is_empty() && !applied.iter().any(|other| incompatible(def, other)) {
-            _ = merged.merge(&corrector);
+            _ = merged.merge(corrector);
             applied.push(def);
         }
     }
-    if options.autocorrect && !merged.is_empty() {
-        return Pass {
-            offenses,
-            corrected: Some(merged.process()),
-            make_executable,
-        };
+    merged
+}
+
+fn corrected<'a>(
+    file: &'a SourceFile<'a>,
+    results: &[CopResult<'a>],
+    config: &Config,
+    keep_valid: bool,
+) -> Option<String> {
+    let changed = |corrector: Corrector<'a>| (!corrector.is_empty()).then(|| corrector.process());
+    let all = changed(merged(file, results.iter()))?;
+    let is_valid = |text: &str| {
+        let source = Source::new(&file.src.path, text.to_owned());
+        parse(&source, config.target_ruby_version()).is_valid()
+    };
+    if !keep_valid || is_valid(&all) {
+        return Some(all);
     }
-    for (_, found, _) in investigate(file, &others, config, comments, options) {
-        offenses.extend(found);
-    }
-    Pass {
-        offenses,
-        corrected: None,
-        make_executable,
-    }
+    let sound = results.iter().filter(|result| {
+        !result.corrector.is_empty() && is_valid(&result.corrector.clone().process())
+    });
+    changed(merged(file, sound)).filter(|text| is_valid(text))
 }

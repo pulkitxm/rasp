@@ -148,3 +148,35 @@ rubocop-md:
   Layout/LineLength:
     AllowedPatterns:
       - !ruby/regexp /^\#/
+rubocop-rspec:
+  Metrics/BlockLength:
+    inherit_mode:
+      merge:
+        - Exclude
+    Exclude:
+      - "**/*_spec.rb"
+      - "**/spec/**/*"
+rubocop-sorbet:
+  inherit_mode:
+    merge:
+      - Exclude
+  Layout/LeadingCommentSpace:
+    AllowRBSInlineAnnotation: true
+  Lint/SelfAssignment:
+    AllowRBSInlineAnnotation: true
+rubocop-capybara: {}
+rubocop-factory_bot: {}
+rubocop-graphql: {}
+rubocop-i18n: {}
+rubocop-minitest: {}
+rubocop-packaging: {}
+rubocop-performance: {}
+rubocop-rake: {}
+rubocop-rspec_rails: {}
+rubocop-sequel: {}
+rubocop-shopify: {}
+rubocop-thread_safety: {}
+rubocop-erb: {}
+rubocop-haml: {}
+rubocop-slim: {}
+rubocop-on-rbs: {}

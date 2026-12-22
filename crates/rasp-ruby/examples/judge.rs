@@ -49,7 +49,7 @@ fn judge(store: &ConfigStore, path: &str, out: &Path, only: &[&str], options: Op
         }
         Err(error) => {
             let mut lines = Vec::new();
-            for o in lint(path, text.into_bytes(), &config).unwrap_or_default() {
+            for o in lint(path, text.into_bytes(), &config).unwrap_or_default().offenses {
                 lines.push(format!(
                     "{path}\t{}\t{}\t{}\t{:?}\t{}\n",
                     o.line,

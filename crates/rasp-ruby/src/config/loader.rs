@@ -2,6 +2,7 @@ use std::path::Path;
 
 use super::defaults::{DEFAULTS, PLUGINS};
 use super::environment::Environment;
+use super::erb::{self, Scope};
 use super::gems::{GemDirs, parse_lockfile};
 use super::merge::{
     apply_preview, disable_departments, merge, override_departments, set_enabled, with_preview,
@@ -13,6 +14,8 @@ use super::path::{
 use super::target_ruby::{Lookup, smart_path};
 use super::validator::Validator;
 use super::value::{Map, Value};
+use crate::ruby_regex::Regexp;
+
 use super::{Config, ConfigError, Options, Unsupported, fnmatch, registry, remote, yaml};
 
 const MAX_INHERITANCE: usize = 50;
@@ -91,10 +94,38 @@ impl Context {
     }
 }
 
-pub(super) fn defaults(cwd: &str) -> Map {
+pub(super) fn defaults(context: &Context) -> Map {
     let mut defaults = DEFAULTS.clone();
-    excludes_absolute(&mut defaults, cwd);
+    default_excludes(&mut defaults, context);
     defaults
+}
+
+fn default_excludes(map: &mut Map, context: &Context) {
+    if context.options.beside_files {
+        excludes_beside_files(map);
+    } else {
+        excludes_absolute(map, &context.cwd);
+    }
+}
+
+fn excludes_beside_files(map: &mut Map) {
+    for section in map.values_mut() {
+        if let Value::Map(section) = section
+            && let Some(Value::Array(patterns)) = section.get_mut("Exclude")
+        {
+            patterns.retain_mut(|pattern| {
+                let Value::Str(text) = pattern else {
+                    return true;
+                };
+                if is_absolute(text) {
+                    return true;
+                }
+                let name = text.trim_start_matches("**/").to_owned();
+                *text = format!("**/{name}");
+                !name.contains('/')
+            });
+        }
+    }
 }
 
 fn excludes_absolute(map: &mut Map, base: &str) {
@@ -107,11 +138,8 @@ fn excludes_absolute(map: &mut Map, base: &str) {
     }
 }
 
-fn add_plugin(defaults: &mut Map, plugin: &str, cwd: &str) {
-    let Some(mut plugin) = PLUGINS.get(plugin).and_then(Value::as_map).cloned() else {
-        return;
-    };
-    excludes_absolute(&mut plugin, cwd);
+fn add_plugin(defaults: &mut Map, mut plugin: Map, context: &Context) {
+    default_excludes(&mut plugin, context);
     let mode = plugin
         .get("inherit_mode")
         .and_then(Value::as_map)
@@ -140,6 +168,7 @@ pub(super) struct Loader<'a> {
     defaults: &'a mut Map,
     warnings: Vec<String>,
     unknown: Vec<String>,
+    left_out: Vec<Unsupported>,
     depth: usize,
 }
 
@@ -155,6 +184,7 @@ impl<'a> Loader<'a> {
             defaults,
             warnings: Vec::new(),
             unknown: Vec::new(),
+            left_out: Vec::new(),
             depth: 0,
         }
     }
@@ -196,6 +226,8 @@ impl<'a> Loader<'a> {
         });
         let unsupported = extensions
             .chain(self.unknown.into_iter().map(Unsupported::Cop))
+            .chain(self.left_out)
+            .chain(patterns(&map))
             .collect();
         Config::new(self.context, map, path, self.warnings, unsupported)
     }
@@ -229,7 +261,9 @@ impl<'a> Loader<'a> {
             .chain(extension_names(&requires))
         {
             if !self.extensions.contains(&name) {
-                add_plugin(self.defaults, &name, &self.context.cwd);
+                if let Some(plugin) = self.plugin(&name) {
+                    add_plugin(self.defaults, plugin, self.context);
+                }
                 self.extensions.push(name);
             }
         }
@@ -244,6 +278,25 @@ impl<'a> Loader<'a> {
         })
     }
 
+    fn plugin(&self, name: &str) -> Option<Map> {
+        if let Some(known) = PLUGINS.get(name) {
+            return known.as_map().cloned();
+        }
+        let file = join(&self.gem_dir(name).ok()?, "config/default.yml");
+        let text = std::fs::read_to_string(file).ok()?;
+        let Value::Map(mut plugin) = yaml::parse(&text).ok()?.value else {
+            return None;
+        };
+        plugin.retain(|name, _| DEFAULTS.contains_key(name) || name == "inherit_mode");
+        Some(plugin)
+    }
+
+    fn leave_out(&mut self, item: Unsupported) {
+        if !self.left_out.contains(&item) {
+            self.left_out.push(item);
+        }
+    }
+
     fn read(&mut self, path: &str) -> Result<Map, ConfigError> {
         let bytes = std::fs::read(path).map_err(|error| {
             if error.kind() == std::io::ErrorKind::NotFound {
@@ -254,10 +307,19 @@ impl<'a> Loader<'a> {
         })?;
         let text = String::from_utf8(bytes)
             .map_err(|_| ConfigError::Syntax(format!("{path}: the file is not valid UTF-8")))?;
-        let document = yaml::render_erb(&text)
-            .and_then(|text| yaml::parse(&text))
-            .map_err(|error| error.within(path))?;
+        let scope = Scope {
+            environment: &self.context.environment,
+            cwd: &self.context.cwd,
+        };
+        let rendered = erb::render(&text, &scope);
+        let document = yaml::parse(&rendered.text).map_err(|error| error.within(path))?;
         let smart = smart_path(path, &self.context.cwd);
+        for code in rendered.unknown {
+            self.leave_out(Unsupported::Erb {
+                file: smart.clone(),
+                code,
+            });
+        }
         self.warnings
             .extend(document.duplicates.iter().map(|duplicate| {
                 let yaml::Duplicate { key, first, second } = duplicate;
@@ -318,7 +380,7 @@ impl<'a> Loader<'a> {
         })
     }
 
-    fn inherited_files(&self, map: &Map, file: &File) -> Result<Vec<File>, ConfigError> {
+    fn inherited_files(&mut self, map: &Map, file: &File) -> Result<Vec<File>, ConfigError> {
         let mut files = Vec::new();
         for entry in map.get("inherit_from").map(Value::list).unwrap_or_default() {
             match entry {
@@ -330,27 +392,31 @@ impl<'a> Loader<'a> {
                 other => return Err(invalid(format!("inherit_from is not a file name: {other}"))),
             }
         }
-        files
+        Ok(files
             .into_iter()
-            .map(|name| self.inherited_file(name, file))
-            .collect()
+            .filter_map(|name| self.inherited_file(name, file))
+            .collect())
     }
 
-    fn inherited_file(&self, name: String, file: &File) -> Result<File, ConfigError> {
+    fn inherited_file(&mut self, name: String, file: &File) -> Option<File> {
         let uri = match &file.uri {
             _ if remote::is_remote(&name) => name,
             Some(uri) if !is_absolute(&name) => remote::relative(uri, &name),
             _ => {
                 let path = self.context.environment.expand(&name, dirname(&file.path));
-                return Ok(File { path, uri: None });
+                return Some(File { path, uri: None });
             }
         };
         let context = self.context;
         let root = context
             .environment
             .cache_root(&context.cwd, context.project_root.as_deref());
-        Ok(File {
-            path: remote::cached(&uri, root.as_deref())?,
+        let Some(path) = remote::cached(&uri, root.as_deref()) else {
+            self.leave_out(Unsupported::Remote(uri));
+            return None;
+        };
+        Some(File {
+            path,
             uri: Some(uri),
         })
     }
@@ -619,4 +685,21 @@ fn extension_names(value: &Value) -> Vec<String> {
             })
             .collect(),
     }
+}
+
+fn patterns(map: &Map) -> Vec<Unsupported> {
+    let mut unsupported = Vec::new();
+    for (cop, section) in map {
+        for key in ["AllowedPatterns", "IgnoredPatterns", "ForbiddenPatterns"] {
+            for pattern in section.get(key).map(Value::strings).unwrap_or_default() {
+                if Regexp::compile(&pattern, "").is_err() {
+                    unsupported.push(Unsupported::Pattern {
+                        cop: cop.clone(),
+                        pattern,
+                    });
+                }
+            }
+        }
+    }
+    unsupported
 }

@@ -83,6 +83,7 @@ fn describe(store: &ConfigStore, config: &Config, out: &mut String) -> Result<()
             Unsupported::Plugin(name) | Unsupported::RequiredFile(name) => {
                 _ = writeln!(out, "extension {name}");
             }
+            other => _ = writeln!(out, "left out {other}"),
         }
     }
     let source = config.target_ruby_source();

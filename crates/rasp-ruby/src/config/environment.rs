@@ -3,8 +3,10 @@ use std::path::Path;
 
 use super::path::{basename, dirname, expand, find_upwards, join, names, slashes};
 use super::yaml;
+use super::erb::{self, Scope};
 
 const DOTFILE: &str = ".rubocop.yml";
+const NEWEST_RUBY: &str = "4.0.0";
 
 #[derive(Clone, Debug, Default)]
 pub struct Environment {
@@ -62,7 +64,11 @@ impl Environment {
             if !text.contains("CacheRootDirectory") {
                 return None;
             }
-            let document = yaml::parse(&yaml::render_erb(&text).ok()?).ok()?;
+            let scope = Scope {
+                environment: self,
+                cwd,
+            };
+            let document = yaml::parse(&erb::render(&text, &scope).text).ok()?;
             let value = document.value.get("AllCops")?.get("CacheRootDirectory")?;
             value.as_str().map(ToOwned::to_owned)
         };
@@ -128,6 +134,24 @@ impl Environment {
         }
         paths.extend(installed);
         paths
+    }
+
+    pub(super) fn ruby_version(&self, cwd: &str) -> String {
+        let is_version = |name: &&str| {
+            name.split('.').count() >= 3 && name.starts_with(|c: char| c.is_ascii_digit())
+        };
+        let installed = self.active_ruby(cwd);
+        let installed = installed.iter().map(|dir| basename(dir)).find(is_version);
+        let written = find_upwards(".ruby-version", cwd, None)
+            .next()
+            .and_then(|file| std::fs::read_to_string(file).ok());
+        let written = written
+            .as_deref()
+            .map(|text| text.trim().trim_start_matches("ruby-"));
+        installed
+            .or_else(|| written.filter(is_version))
+            .unwrap_or(NEWEST_RUBY)
+            .to_owned()
     }
 
     fn active_ruby(&self, cwd: &str) -> Vec<String> {

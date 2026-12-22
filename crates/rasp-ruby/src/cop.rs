@@ -152,6 +152,24 @@ pub struct Options {
     pub safe: bool,
     pub ignore_disable_comments: bool,
     pub stdin: bool,
+    pub keep_code: bool,
+}
+
+const CHANGES_CODE: [&str; 7] = [
+    "Lint/RedundantSplatExpansion",
+    "Lint/UselessAccessModifier",
+    "Lint/UselessAssignment",
+    "Lint/Void",
+    "Style/EvalWithLocation",
+    "Style/FormatString",
+    "Style/ParallelAssignment",
+];
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Failure {
+    pub cop: &'static str,
+    pub line: usize,
+    pub column: usize,
 }
 
 #[derive(Debug)]
@@ -168,6 +186,7 @@ pub struct Cx<'a> {
     seen: RefCell<HashSet<(u32, u32)>>,
     corrector: RefCell<Corrector<'a>>,
     aborted: Cell<bool>,
+    failures: RefCell<Vec<Failure>>,
     ignored: RefCell<Vec<Node<'a>>>,
 }
 
@@ -203,6 +222,7 @@ impl<'a> Cx<'a> {
             seen: RefCell::default(),
             corrector: RefCell::new(Corrector::new(file.src)),
             aborted: Cell::new(false),
+            failures: RefCell::default(),
             ignored: RefCell::default(),
         }
     }
@@ -226,12 +246,29 @@ impl<'a> Cx<'a> {
         self.aborted.set(true);
     }
 
-    pub(crate) fn resume(&self) {
-        self.aborted.set(false);
+    pub(crate) fn resume(&self, at: Option<Node<'a>>) {
+        if self.aborted.replace(false) {
+            let place = at.map_or((1, 0), |node| (node.range().line(), node.range().column()));
+            self.failures.borrow_mut().push(Failure {
+                cop: self.def.name,
+                line: place.0,
+                column: place.1,
+            });
+        }
     }
 
-    pub(crate) fn finish(self) -> (Vec<Offense>, Corrector<'a>) {
-        (self.offenses.into_inner(), self.corrector.into_inner())
+    pub(crate) fn finish(self) -> (Vec<Offense>, Corrector<'a>, Vec<Failure>) {
+        self.resume(None);
+        (
+            self.offenses.into_inner(),
+            self.corrector.into_inner(),
+            self.failures.into_inner(),
+        )
+    }
+
+    #[must_use]
+    pub const fn keeps_code(&self) -> bool {
+        self.options.keep_code
     }
 
     #[must_use]
@@ -418,8 +455,13 @@ fn autocorrect_setting(config: &CopConfig) -> Autocorrect {
 #[must_use]
 pub fn is_correcting(def: &CopDef, config: &CopConfig, options: Options) -> bool {
     let safe = config.bool("Safe") != Some(false) && config.bool("SafeAutoCorrect") != Some(false);
+    let is_layout = def.department() == "Layout";
+    let keeps_code = is_layout
+        || !(CHANGES_CODE.contains(&def.name)
+            || autocorrect_setting(config) == Autocorrect::Contextual);
     options.autocorrect
         && def.autocorrect
+        && (keeps_code || !options.keep_code)
         && autocorrect_setting(config) != Autocorrect::Disabled
         && (!options.safe || safe)
 }

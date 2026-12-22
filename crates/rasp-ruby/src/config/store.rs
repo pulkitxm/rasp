@@ -28,14 +28,15 @@ pub struct ConfigStore {
 impl ConfigStore {
     pub fn new(cwd: &Path, options: Options, environment: Environment) -> Self {
         let cwd = expand(&slashes(cwd), &current_dir());
+        let context = Context::new(cwd, options, environment);
         let state = State {
             paths: HashMap::new(),
             configs: HashMap::new(),
             extensions: Vec::new(),
-            defaults: defaults(&cwd),
+            defaults: defaults(&context),
         };
         Self {
-            context: Context::new(cwd, options, environment),
+            context,
             state: Mutex::new(state),
         }
     }
@@ -48,11 +49,14 @@ impl ConfigStore {
         self.for_dir(Path::new(&self.context.cwd))
     }
 
-    pub fn for_dir(&self, dir: &Path) -> Loaded {
-        let context = &self.context;
+    pub fn config_path(&self, path: &Path) -> Option<String> {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        let state = &mut *state;
-        let path = if let Some(config) = &context.options.config {
+        self.path_for(Path::new(dirname(&slashes(path))), &mut state)
+    }
+
+    fn path_for(&self, dir: &Path, state: &mut State) -> Option<String> {
+        let context = &self.context;
+        if let Some(config) = &context.options.config {
             Some(expand(&slashes(config), &context.cwd))
         } else if context.options.force_default_config {
             None
@@ -63,7 +67,14 @@ impl ConfigStore {
                 context.environment.config_path(dir, &context.cwd, root)
             };
             state.paths.entry(dir).or_insert_with_key(find).clone()
-        };
+        }
+    }
+
+    pub fn for_dir(&self, dir: &Path) -> Loaded {
+        let context = &self.context;
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let state = &mut *state;
+        let path = self.path_for(dir, state);
         if let Some(loaded) = state.configs.get(&path) {
             return Ok(Arc::clone(loaded));
         }

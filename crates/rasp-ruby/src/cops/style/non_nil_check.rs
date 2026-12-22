@@ -1,3 +1,4 @@
+use super::nil_comparison::is_assertion;
 use crate::ast::Node;
 use crate::cop::{Cop, CopDef, Cx};
 use crate::kind::Kind;
@@ -120,6 +121,10 @@ impl<'a> Cop<'a> for NonNilCheck {
             || "Explicit non-nil checks are usually redundant.".to_owned(),
             |prefer| format!("Prefer `{prefer}` over `{}`.", node.source()),
         );
-        cx.add(node, message, |fix| correct(cx, fix, node, replacement));
+        cx.add(node, message, |fix| {
+            if !(cx.keeps_code() && is_assertion(node)) {
+                correct(cx, fix, node, replacement);
+            }
+        });
     }
 }

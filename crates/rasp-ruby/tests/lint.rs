@@ -14,6 +14,7 @@ fn offenses(bytes: &[u8]) -> Vec<(&'static str, usize, usize, String)> {
         .unwrap();
     lint("a.rb", bytes.to_vec(), &config)
         .unwrap()
+        .offenses
         .into_iter()
         .map(|offense| {
             assert_eq!(

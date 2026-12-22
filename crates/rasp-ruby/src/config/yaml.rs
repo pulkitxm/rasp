@@ -490,27 +490,3 @@ fn integer(text: &str) -> Result<Value, ConfigError> {
         .map(Value::Int)
         .map_err(|_| ConfigError::Syntax(format!("invalid value for Integer(): \"{text}\"")))
 }
-
-pub(super) fn render_erb(text: &str) -> Result<Cow<'_, str>, ConfigError> {
-    if !text.contains("<%") {
-        return Ok(Cow::Borrowed(text));
-    }
-    let mut out = String::new();
-    let mut rest = text;
-    while let Some(at) = rest.find("<%") {
-        out.push_str(&rest[..at]);
-        let tag = &rest[at + 2..];
-        if let Some(after) = tag.strip_prefix('%') {
-            out.push_str("<%");
-            rest = after;
-        } else if let Some(end) = tag.strip_prefix('#').and_then(|_| tag.find("%>")) {
-            rest = &tag[end + 2..];
-        } else {
-            return Err(ConfigError::Unsupported(
-                "the configuration contains ERB, which would have to be run as Ruby".to_owned(),
-            ));
-        }
-    }
-    out.push_str(rest);
-    Ok(Cow::Owned(out))
-}

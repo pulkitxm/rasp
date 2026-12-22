@@ -49,6 +49,13 @@ fn is_expected(node: Node<'_>, prefers_comparison: bool) -> bool {
     }
 }
 
+pub(super) fn is_assertion(node: Node<'_>) -> bool {
+    node.is_method_in(&["==", "===", "!="])
+        && node.receiver().is_some_and(|receiver| {
+            receiver.is_method_in(&["should", "should_not", "be"]) && !receiver.has_arguments()
+        })
+}
+
 fn to_comparison<'a>(fix: &mut Corrector<'a>, node: Node<'a>, receiver: Node<'a>) {
     fix.replace(receiver.range().end().with_end(node.end_pos()), " == nil");
     let needs_parentheses = node.parent().is_some_and(|parent| {
@@ -85,7 +92,7 @@ impl<'a> Cop<'a> for NilComparison {
             "Prefer the use of the `nil?` predicate."
         };
         cx.add(selector, message, |fix| {
-            if has_heredoc_after(cx, node, receiver) {
+            if has_heredoc_after(cx, node, receiver) || (cx.keeps_code() && is_assertion(node)) {
                 return;
             }
             if prefers_comparison {

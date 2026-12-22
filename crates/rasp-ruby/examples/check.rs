@@ -10,7 +10,7 @@ use rasp_ruby::cops::{self, AllCops};
 use rasp_ruby::file::SourceFile;
 use rasp_ruby::parse::parse;
 use rasp_ruby::source::Source;
-use rasp_ruby::team::investigate;
+use rasp_ruby::team::{CopResult, investigate};
 use rasp_ruby::util::{inspect, inspect_binary};
 
 fn crc32(data: &[u8]) -> u32 {
@@ -42,7 +42,8 @@ fn run(path: &str, config: &Config, defs: &[&'static CopDef]) -> Option<Vec<Stri
         ..Options::default()
     };
     let mut out = Vec::new();
-    for (_, offenses, corrector) in investigate(&file, defs, config, &comments, options) {
+    for result in investigate(&file, defs, config, &comments, options) {
+        let CopResult { offenses, corrector, .. } = result;
         let mut text = Vec::new();
         for o in offenses {
             let status = match o.status {
