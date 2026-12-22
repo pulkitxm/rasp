@@ -36,6 +36,7 @@ pub struct Reparse<'a> {
     preprocess: fn(&str) -> String,
     normalize: Normalize,
     originals: HashMap<Option<u32>, Tree<'a>>,
+    max_size: usize,
 }
 
 impl<'a> Reparse<'a> {
@@ -45,6 +46,15 @@ impl<'a> Reparse<'a> {
             preprocess,
             normalize,
             originals: HashMap::new(),
+            max_size: MAX_VERIFIED_SIZE,
+        }
+    }
+
+    #[must_use]
+    pub fn of_any_size(self) -> Self {
+        Self {
+            max_size: usize::MAX,
+            ..self
         }
     }
 
@@ -97,7 +107,7 @@ impl<'a> Reparse<'a> {
         let mut verified = Vec::new();
         for (scope, group) in groups {
             let size = scope.map_or_else(|| cx.src.raw.char_len(), |scope| scope.range().size());
-            if size > MAX_VERIFIED_SIZE {
+            if size > self.max_size {
                 verified.extend(group);
             } else {
                 self.verify_group(cx, scope, &group, fix, &mut verified);
