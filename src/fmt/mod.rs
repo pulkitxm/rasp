@@ -11,9 +11,9 @@ pub(crate) mod options;
 mod oxc;
 #[cfg(feature = "python")]
 mod python;
-mod stable;
 #[cfg(feature = "js")]
 mod server_tags;
+mod stable;
 #[cfg(feature = "js")]
 mod static_config;
 #[cfg(feature = "js")]
