@@ -207,7 +207,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     if rust::is_rust(name) {
         return Some(Formatter::Rustfmt);
     }
-    if dart::is_dart(name) && dart::available() {
+    if dart::is_dart(name) {
         return Some(Formatter::Dart);
     }
     if kotlin::is_kotlin(name) && kotlin::available() {
@@ -635,7 +635,7 @@ fn run_linter(
         Linter::Govet => golang::lint(root, files, options.online),
         Linter::Swiftlint => swift::lint(root, files),
         Linter::Ktlint => kotlin::lint(root, files),
-        Linter::Dart => dart::lint(root, files),
+        Linter::Dart => return dart::lint(root, files),
         Linter::Clippy => return Ok(rust::lint(root, files, options.online)),
         Linter::Buf => return proto::lint(root, files),
         Linter::Mago => php::lint(root, files),
@@ -677,7 +677,7 @@ const JAVA: Requirement = Requirement {
 const DART: Requirement = Requirement {
     name: "the Dart SDK",
     install: "install it or set RASP_DART",
-    fallback: None,
+    fallback: Some("were only checked with the syntax rules built into rasp"),
     available: dart::available,
 };
 
@@ -964,7 +964,7 @@ const TOOLCHAINS: &[(&str, &str)] = &[
     ),
     ("swift", "swift-format from your Swift toolchain"),
     ("kotlin", "your Java to run ktlint"),
-    ("dart", "dart format and dart analyze from your Dart SDK"),
+    ("dart", "dart analyze from your Dart SDK"),
     ("rust", "cargo clippy from your Rust toolchain"),
     ("ruby", "your RuboCop"),
     ("java", "your Java to run Checkstyle or PMD"),

@@ -17,6 +17,7 @@ exclude = [".github/", "site/", "bench/", "assets/", "npm/", "packaging/", "scri
 members = [
   "crates/rasp-cfamily",
   "crates/rasp-ci",
+  "crates/rasp-dart",
   "crates/rasp-go",
   "crates/rasp-grep",
   "crates/rasp-infra",
@@ -65,6 +66,7 @@ dialoguer = { version = "0.12", default-features = false }
 grep-searcher = "0.1.18"
 rasp-cfamily = { version = "=0.1.5", path = "crates/rasp-cfamily" }
 rasp-ci = { version = "=0.1.5", path = "crates/rasp-ci" }
+rasp-dart = { version = "=0.1.5", path = "crates/rasp-dart" }
 rasp-go = { version = "=0.1.5", path = "crates/rasp-go" }
 rasp-grep = { version = "=0.1.5", path = "crates/rasp-grep" }
 rasp-infra = { version = "=0.1.5", path = "crates/rasp-infra" }

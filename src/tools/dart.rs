@@ -1,13 +1,17 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
+use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail};
+use rasp_cfamily::budget::Spent;
+use rasp_dart::config::ConfigCache;
+use rasp_dart::{Error, Options};
 use serde::Deserialize;
 
 use super::Found;
-use super::tool_key::Key;
+use super::lint_cache::Linted;
 use crate::diagnostic::Severity;
 
 pub(crate) fn is_dart(name: &str) -> bool {
@@ -36,21 +40,6 @@ fn dart() -> Option<&'static PathBuf> {
         .as_ref()
 }
 
-pub(crate) fn format_identity(key: &mut Key) -> Option<()> {
-    let dart = dart()?;
-    key.binary(dart)?;
-    let bin = std::fs::canonicalize(dart).ok()?.parent()?.to_path_buf();
-    let versions = [
-        bin.join("..").join("version"),
-        bin.join("cache").join("dart-sdk").join("version"),
-    ];
-    if !versions.iter().any(|version| version.is_file()) {
-        return None;
-    }
-    key.files(versions);
-    Some(())
-}
-
 pub(crate) fn available() -> bool {
     dart().is_some()
 }
@@ -68,68 +57,122 @@ fn run(
         .with_context(|| format!("cannot run {}", dart.display()))
 }
 
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Pubspec {
-    environment: BTreeMap<String, Option<String>>,
+fn position(text: &str, offset: usize) -> (usize, usize) {
+    let before = text.get(..offset).unwrap_or(text);
+    let line = before.matches('\n').count() + 1;
+    let column = before
+        .rsplit('\n')
+        .next()
+        .map_or(0, |line| line.chars().count())
+        + 1;
+    (line, column)
 }
 
-fn lower_bound(constraint: &str) -> Option<String> {
-    let constraint = ['<', '>', '=', '^']
-        .iter()
-        .fold(constraint.to_owned(), |text, sign| {
-            text.replace(&format!("{sign} "), &sign.to_string())
-        });
-    let version = constraint.split_whitespace().find_map(|part| {
-        part.strip_prefix(">=")
-            .or_else(|| part.strip_prefix(['^', '>']))
-            .or_else(|| {
-                part.starts_with(|c: char| c.is_ascii_digit())
-                    .then_some(part)
-            })
-    })?;
-    let mut numbers = version.split('.');
-    let major: u32 = numbers.next()?.parse().ok()?;
-    let minor: u32 = numbers.next()?.parse().ok()?;
-    Some(format!("{major}.{minor}"))
-}
-
-fn language_version(path: &Path) -> Option<String> {
-    let path = std::path::absolute(path).ok()?;
-    let resolved = |dir: &Path| dir.join(".dart_tool/package_config.json").is_file();
-    if path.ancestors().skip(1).any(resolved) {
-        return None;
-    }
-    path.ancestors()
-        .skip(1)
-        .map(|dir| dir.join("pubspec.yaml"))
-        .filter(|pubspec| pubspec.is_file())
-        .find_map(|pubspec| {
-            let text = crate::engine::read_text(pubspec).ok()?;
-            let pubspec: Pubspec = serde_yaml_ng::from_str(&text).ok()?;
-            lower_bound(pubspec.environment.get("sdk")?.as_deref()?)
-        })
-}
+static CONFIG: LazyLock<ConfigCache> = LazyLock::new(ConfigCache::default);
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let mut args = vec![
-        "format".to_owned(),
-        "--output=show".to_owned(),
-        format!("--stdin-name={}", path.display()),
-    ];
-    if let Some(version) = language_version(path) {
-        args.push(format!("--language-version={version}"));
-    }
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let output = run(&args, Some(text), dir, crate::child::Limits::per_file(1))?;
-    if !output.status.success() {
-        bail!("{}", super::reason_from(&output, "Could not format"));
-    }
-    Ok(String::from_utf8(output.stdout)?)
+    let settings = CONFIG.settings(path).map_err(anyhow::Error::msg)?;
+    let limit = crate::child::Limits::per_file(1).time();
+    let options = Options {
+        deadline: limit.and_then(|limit| Instant::now().checked_add(limit)),
+        ..settings.options.clone()
+    };
+    rasp_dart::format(text, &options).map_err(|error| match (error, limit) {
+        (Error::TimedOut, Some(limit)) => {
+            crate::child::Stopped::new("dart format", Spent::Time(limit)).into()
+        }
+        (Error::Syntax { offset, message } | Error::Unsupported { offset, message }, _) => {
+            let (line, column) = position(text, offset);
+            anyhow::anyhow!("line {line}, column {column}: {message}")
+        }
+        (error, _) => error.into(),
+    })
 }
 
-const TARGETS_PER_RUN: usize = 128;
+const FILES_PER_RUN: usize = 2000;
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct AnalysisOptions {
+    analyzer: Option<Analyzer>,
+    plugins: Option<serde_yaml_ng::Value>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Analyzer {
+    exclude: Option<Vec<String>>,
+}
+
+fn runs(targets: BTreeMap<PathBuf, usize>) -> Vec<Vec<PathBuf>> {
+    let mut runs: Vec<Vec<PathBuf>> = Vec::new();
+    let mut size = 0;
+    for (target, files) in targets {
+        size += files;
+        match runs.last_mut() {
+            Some(run) if size <= FILES_PER_RUN => run.push(target),
+            _ => {
+                runs.push(vec![target]);
+                size = files;
+            }
+        }
+    }
+    runs
+}
+
+fn plugin_scope(root: &Path, file: &Path) -> Option<PathBuf> {
+    file.ancestors()
+        .skip(1)
+        .take_while(|dir| dir.starts_with(root))
+        .filter(|dir| analysis_options(dir).is_some_and(|options| options.plugins.is_some()))
+        .last()
+        .map(Path::to_path_buf)
+}
+
+fn analysis_options(dir: &Path) -> Option<AnalysisOptions> {
+    let text = crate::engine::read_text(dir.join("analysis_options.yaml")).ok()?;
+    serde_yaml_ng::from_str(&text).ok()
+}
+
+fn excluded_by(dir: &Path) -> Option<globset::GlobSet> {
+    let options = analysis_options(dir)?;
+    let mut set = globset::GlobSetBuilder::new();
+    for pattern in options.analyzer?.exclude? {
+        if let Ok(glob) = globset::GlobBuilder::new(&pattern)
+            .literal_separator(true)
+            .build()
+        {
+            _ = set.add(glob);
+        }
+    }
+    set.build().ok()
+}
+
+fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
+    let mut options: HashMap<PathBuf, Option<globset::GlobSet>> = HashMap::new();
+    files
+        .iter()
+        .filter(|file| {
+            !file
+                .ancestors()
+                .skip(1)
+                .take_while(|dir| dir.starts_with(root))
+                .any(|dir| {
+                    options
+                        .entry(dir.to_path_buf())
+                        .or_insert_with(|| excluded_by(dir))
+                        .as_ref()
+                        .zip(file.strip_prefix(dir).ok())
+                        .is_some_and(|(set, rel)| {
+                            rel.ancestors()
+                                .filter(|part| !part.as_os_str().is_empty())
+                                .any(|part| set.is_match(part))
+                        })
+                })
+        })
+        .cloned()
+        .collect()
+}
 
 fn package(file: &Path) -> Option<PathBuf> {
     file.ancestors()
@@ -150,10 +193,11 @@ fn fixed(args: &[&str], package: &Path, limits: crate::child::Limits) -> Result<
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-pub(crate) fn fix(_: &Path, files: &[PathBuf]) -> Result<usize> {
+pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
     if !available() {
         return Ok(0);
     }
+    let files = in_scope(root, files);
     let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
     let wanted: BTreeSet<&PathBuf> = files.iter().collect();
     let limits = crate::child::Limits::per_file(files.len());
@@ -245,24 +289,99 @@ fn analyzed(output: &Output) -> Result<String> {
         + &String::from_utf8_lossy(&output.stdout))
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
-    if !available() {
+fn syntax_findings(file: &Path, rel: &str) -> Result<Vec<Found>, String> {
+    let settings = CONFIG.settings(file)?;
+    if settings.is_excluded(file) {
         return Ok(Vec::new());
+    }
+    let text = std::fs::read_to_string(file).map_err(|error| error.to_string())?;
+    let enabled = settings.rules.enabled();
+    let findings = match rasp_dart::lint::lint(&text, file, &settings, &enabled) {
+        Ok(findings) => findings,
+        Err(Error::Syntax { offset, message }) => {
+            let (line, column) = position(&text, offset);
+            return Ok(vec![Found {
+                rule: "dart/syntax_error".to_owned(),
+                severity: Severity::Error,
+                path: rel.to_owned(),
+                line,
+                column,
+                end_line: line,
+                end_column: column,
+                message,
+                fixes: Vec::new(),
+            }]);
+        }
+        Err(error) => return Err(error.to_string()),
+    };
+    Ok(findings
+        .into_iter()
+        .map(|finding| Found {
+            severity: match settings.rules.severity(finding.rule) {
+                rasp_dart::lint::Severity::Info => Severity::Warn,
+                _ => Severity::Error,
+            },
+            rule: format!("dart/{}", finding.rule),
+            path: rel.to_owned(),
+            line: finding.line,
+            column: finding.column,
+            end_line: finding.end_line,
+            end_column: finding.end_column,
+            message: finding.message,
+            fixes: Vec::new(),
+        })
+        .collect())
+}
+
+fn lint_syntax(root: &Path, files: &[PathBuf]) -> Linted {
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    let results = super::run_bounded(files.iter().collect(), cores, |file| {
+        syntax_findings(file, &crate::engine::relative(root, file))
+    });
+    let mut linted = Linted::from(Vec::new());
+    for (file, result) in files.iter().zip(results) {
+        match result.unwrap_or_else(|_| Err("the Dart rules stopped early".to_owned())) {
+            Ok(found) => linted.found.extend(found),
+            Err(reason) => linted.failed.push(super::FileFailure {
+                tool: "rasp",
+                path: crate::engine::relative(root, file),
+                reason,
+            }),
+        }
+    }
+    linted
+}
+
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+    let files = in_scope(root, files);
+    if !available() {
+        return Ok(lint_syntax(root, &files));
     }
     let wanted: BTreeSet<String> = files
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
-    let targets: BTreeSet<PathBuf> = files
-        .iter()
-        .map(|file| package(file).unwrap_or_else(|| file.clone()))
-        .collect();
-    let targets: Vec<PathBuf> = targets.into_iter().collect();
+    let mut targets: BTreeMap<PathBuf, usize> = BTreeMap::new();
+    let mut scopes: BTreeMap<&Path, Option<PathBuf>> = BTreeMap::new();
+    for file in &files {
+        let scope = scopes
+            .entry(file.parent().unwrap_or(root))
+            .or_insert_with(|| plugin_scope(root, file));
+        let target = scope
+            .clone()
+            .or_else(|| package(file))
+            .unwrap_or_else(|| file.clone());
+        *targets.entry(target).or_default() += 1;
+    }
     let mut found = Vec::new();
     let mut seen = BTreeSet::new();
-    for chunk in targets.chunks(TARGETS_PER_RUN) {
+    for run_targets in runs(targets) {
         let mut args = vec!["analyze".to_owned(), "--format=machine".to_owned()];
-        args.extend(chunk.iter().map(|target| target.display().to_string()));
+        args.extend(
+            run_targets
+                .iter()
+                .map(|target| target.display().to_string()),
+        );
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let output = run(
             &args,
@@ -278,29 +397,35 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
                 .filter(|item| wanted.contains(&item.path)),
         );
     }
-    Ok(found)
+    Ok(found.into())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::lower_bound;
+    use super::{FILES_PER_RUN, runs};
 
     #[test]
-    fn the_language_version_is_the_lower_bound_of_the_sdk_constraint() {
-        for (constraint, version) in [
-            ("^3.5.0", Some("3.5")),
-            (">=2.12.0 <4.0.0", Some("2.12")),
-            ("<4.0.0 >=2.17.6", Some("2.17")),
-            (">=3.0.0-0 <4.0.0", Some("3.0")),
-            (">3.1.0", Some("3.1")),
-            (">= 3.0.0", Some("3.0")),
-            ("< 4.0.0 >= 2.17.6", Some("2.17")),
-            ("3.2.1", Some("3.2")),
-            ("<4.0.0", None),
-            ("any", None),
-            ("", None),
-        ] {
-            assert_eq!(lower_bound(constraint).as_deref(), version, "{constraint}");
-        }
+    fn packages_are_spread_over_runs_by_their_number_of_files() {
+        let targets = [
+            ("a", 1),
+            ("b", FILES_PER_RUN - 1),
+            ("c", 1),
+            ("d", FILES_PER_RUN * 3),
+            ("e", 5),
+            ("f", 6),
+        ];
+        let names: Vec<Vec<String>> =
+            runs(targets.map(|(name, files)| (name.into(), files)).into())
+                .iter()
+                .map(|run| {
+                    run.iter()
+                        .map(|target| target.display().to_string())
+                        .collect()
+                })
+                .collect();
+        assert_eq!(
+            names,
+            [vec!["a", "b"], vec!["c"], vec!["d"], vec!["e", "f"]]
+        );
     }
 }

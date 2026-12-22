@@ -127,20 +127,6 @@ fn namespace(
         Formatter::GoogleJavaFormat => {
             tools::java::format_identity(&mut key, files, &config.java)?;
         }
-        Formatter::Dart => {
-            tools::dart::format_identity(&mut key)?;
-            key.ancestors(
-                files,
-                &[
-                    "analysis_options.yaml",
-                    "pubspec.yaml",
-                    "pubspec.lock",
-                    ".dart_tool/package_config.json",
-                ],
-            )?;
-            key.follow_yaml(&["include"])?;
-            key.env(&["DART_", "FLUTTER_", "PUB_"]);
-        }
         Formatter::Rustfmt => {
             key.ancestors(
                 files,
@@ -194,6 +180,7 @@ fn namespace(
             key.follow_yaml(&["inherit_from", "require", "plugins"])?;
             key.env(&["RUBOCOP_", "BUNDLE_", "GEM_", "RUBY", "RBENV_", "ASDF_"]);
         }
+        Formatter::Dart => return None,
         #[cfg(feature = "sql")]
         Formatter::Sqruff => return None,
     }

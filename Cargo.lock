@@ -4566,6 +4566,7 @@ dependencies = [
  "quick-xml",
  "rasp-cfamily",
  "rasp-ci",
+ "rasp-dart",
  "rasp-go",
  "rasp-grep",
  "rasp-infra",
@@ -4629,6 +4630,17 @@ dependencies = [
  "win32job",
  "winapi-util",
  "zip",
+]
+
+[[package]]
+name = "rasp-dart"
+version = "0.1.5"
+dependencies = [
+ "regex",
+ "serde_json",
+ "serde_yaml_ng",
+ "tempfile",
+ "url",
 ]
 
 [[package]]

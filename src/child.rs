@@ -202,6 +202,10 @@ impl Limits {
             memory: (configured.memory > 0).then_some(configured.memory),
         }
     }
+
+    pub(crate) const fn time(self) -> Option<Duration> {
+        self.time
+    }
 }
 
 #[derive(Debug, Clone)]
