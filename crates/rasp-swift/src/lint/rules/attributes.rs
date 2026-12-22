@@ -66,7 +66,7 @@ fn violation(
         } else {
             if placement.arguments_on_line_above
                 && declaration.has_inline_attributes
-                && start == keyword_line
+                && (start == keyword_line || start == last_start)
             {
                 return Some(ARGUMENTS_REASON);
             }
@@ -146,7 +146,7 @@ fn declaration(node: Syntax<'_>) -> Option<Declaration<'_>> {
 
 #[cfg(test)]
 mod tests {
-    use crate::lint::testing::{positions, positions_with};
+    use crate::lint::testing::{positions, positions_with, violations};
 
     #[test]
     fn looks_only_at_the_last_line_of_long_attributes() {
@@ -165,5 +165,12 @@ mod tests {
         let options = "{always_on_line_above: ['@A.B']}";
         let source = "@A.B var a = 1\n@B var b = 1\n@A<Int> var c = 1";
         assert_eq!(positions_with("attributes", options, source), [(1, 6)]);
+    }
+
+    #[test]
+    fn arguments_on_a_shared_line_above_a_variable_have_a_reason_of_their_own() {
+        let reasons = |source| violations("attributes", "{}", source)[0].reason.clone();
+        assert!(reasons("@A(1) @B(2)\nlet c: D").starts_with("Attributes with arguments"));
+        assert!(reasons("@A(1) @B(2)\nfunc c() {}").starts_with("Attributes should be"));
     }
 }

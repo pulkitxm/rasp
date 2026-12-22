@@ -1,3 +1,5 @@
+use unicode_segmentation::UnicodeSegmentation;
+
 use super::Rule;
 use crate::lint::file::File;
 use crate::lint::options::Options;
@@ -35,9 +37,12 @@ fn check_alignment(
     let mut previous_line = 0;
     for start in starts {
         let line = file.line_number(start);
-        let column = start - file.line_start(start);
-        if line > previous_line && column != *first_column.get_or_insert(column) {
-            report.at(start, REASON);
+        if line > previous_line {
+            let before = file.source.get(file.line_start(start)..start);
+            let column = before.map_or(0, |text| text.graphemes(true).count());
+            if column != *first_column.get_or_insert(column) {
+                report.at(start, REASON);
+            }
         }
         previous_line = line;
     }
@@ -59,5 +64,14 @@ mod tests {
     #[test]
     fn only_the_first_element_of_a_line_counts() {
         assert_marked(RULE, "", "[a, b,\n c, d,\n  ↓e, f]");
+    }
+
+    #[test]
+    fn columns_are_visible_characters() {
+        assert_marked(
+            RULE,
+            "",
+            "f(\"e\u{301}…\", [a,\n         b,\n          ↓c])",
+        );
     }
 }

@@ -123,13 +123,10 @@ fn first_start(file: &File<'_>, item: CodeBlockItemSyntax<'_>) -> Option<usize> 
     if let Some(end) = blank_line_end(trivia) {
         return Some(start + end);
     }
-    if start == 0 {
-        return Some(0);
+    if file.source.get(start..)?.starts_with('\n') {
+        return Some(start + 1);
     }
-    file.source
-        .get(start..)?
-        .starts_with('\n')
-        .then_some(start + 1)
+    (start == 0).then_some(0)
 }
 
 fn ends_line(item: CodeBlockItemSyntax<'_>) -> bool {
@@ -147,6 +144,14 @@ mod tests {
     use crate::lint::testing::{fixed, positions, positions_with};
 
     const RULE: &str = "sorted_imports";
+
+    #[test]
+    fn a_blank_line_at_the_start_stays_there() {
+        assert_eq!(
+            fixed(RULE, "\nimport B\nimport A\n"),
+            "\nimport A\nimport B\n"
+        );
+    }
 
     #[test]
     fn a_blank_line_starts_a_new_group() {

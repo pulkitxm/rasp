@@ -4,10 +4,13 @@ mod closure_end_indentation;
 mod closure_spacing;
 mod collection_alignment;
 mod comma;
+mod comma_inheritance;
+mod conditional_returns_on_newline;
 mod contains_over_filter_count;
 mod contains_over_filter_is_empty;
 mod contains_over_first_not_nil;
 mod contains_over_range_nil_comparison;
+mod contrasted_opening_brace;
 mod discouraged_assert;
 mod discouraged_direct_init;
 mod duplicate_conditions;
@@ -16,6 +19,7 @@ mod empty_collection_literal;
 mod empty_count;
 mod empty_string;
 mod fatal_error_message;
+mod file_header;
 mod first_where;
 mod flatmap_over_map_reduce;
 mod for_where;
@@ -25,14 +29,17 @@ mod force_unwrapping;
 mod ids;
 mod implicit_getter;
 mod implicitly_unwrapped_optional;
+mod indentation_width;
 mod invalid_swiftlint_command;
 mod is_disjoint;
 mod last_where;
 mod legacy_hashing;
 mod legacy_random;
 mod legacy_swiftui_aspect_ratio;
+mod let_var_whitespace;
 mod line_length;
 mod literal_expression_end_indentation;
+mod local_doc_comment;
 mod multiline_arguments;
 mod multiline_arguments_brackets;
 mod multiline_call_arguments;
@@ -42,7 +49,9 @@ mod multiline_parameters;
 mod multiline_parameters_brackets;
 mod no_fallthrough_only;
 mod non_optional_string_data_conversion;
+mod number_separator;
 mod operator_usage_whitespace;
+mod period_spacing;
 mod prefer_type_checking;
 mod private_swiftui_state;
 mod reduce_boolean;
@@ -55,6 +64,8 @@ mod static_operator;
 mod static_over_final_class;
 mod strict_fileprivate;
 mod superfluous_disable_command;
+mod superfluous_else;
+mod switch_case_on_newline;
 mod trailing_whitespace;
 mod unneeded_override;
 mod unowned_variable_capture;
@@ -63,6 +74,8 @@ mod unused_control_flow_label;
 mod unused_enumerated;
 mod vertical_parameter_alignment_on_call;
 mod vertical_whitespace_between_cases;
+mod vertical_whitespace_closing_braces;
+mod vertical_whitespace_opening_braces;
 mod xctfail_message;
 mod yoda_condition;
 
@@ -131,10 +144,13 @@ pub static RULES: &[Rule] = &[
     closure_spacing::RULE,
     collection_alignment::RULE,
     comma::RULE,
+    comma_inheritance::RULE,
+    conditional_returns_on_newline::RULE,
     contains_over_filter_count::RULE,
     contains_over_filter_is_empty::RULE,
     contains_over_first_not_nil::RULE,
     contains_over_range_nil_comparison::RULE,
+    contrasted_opening_brace::RULE,
     discouraged_assert::RULE,
     discouraged_direct_init::RULE,
     duplicate_conditions::RULE,
@@ -143,6 +159,7 @@ pub static RULES: &[Rule] = &[
     empty_count::RULE,
     empty_string::RULE,
     fatal_error_message::RULE,
+    file_header::RULE,
     first_where::RULE,
     flatmap_over_map_reduce::RULE,
     for_where::RULE,
@@ -151,14 +168,17 @@ pub static RULES: &[Rule] = &[
     force_unwrapping::RULE,
     implicit_getter::RULE,
     implicitly_unwrapped_optional::RULE,
+    indentation_width::RULE,
     invalid_swiftlint_command::RULE,
     is_disjoint::RULE,
     last_where::RULE,
     legacy_hashing::RULE,
     legacy_random::RULE,
     legacy_swiftui_aspect_ratio::RULE,
+    let_var_whitespace::RULE,
     line_length::RULE,
     literal_expression_end_indentation::RULE,
+    local_doc_comment::RULE,
     multiline_arguments::RULE,
     multiline_arguments_brackets::RULE,
     multiline_call_arguments::RULE,
@@ -168,7 +188,9 @@ pub static RULES: &[Rule] = &[
     multiline_parameters_brackets::RULE,
     no_fallthrough_only::RULE,
     non_optional_string_data_conversion::RULE,
+    number_separator::RULE,
     operator_usage_whitespace::RULE,
+    period_spacing::RULE,
     prefer_type_checking::RULE,
     private_swiftui_state::RULE,
     reduce_boolean::RULE,
@@ -181,6 +203,8 @@ pub static RULES: &[Rule] = &[
     static_over_final_class::RULE,
     strict_fileprivate::RULE,
     superfluous_disable_command::RULE,
+    superfluous_else::RULE,
+    switch_case_on_newline::RULE,
     trailing_whitespace::RULE,
     unneeded_override::RULE,
     unowned_variable_capture::RULE,
@@ -189,6 +213,8 @@ pub static RULES: &[Rule] = &[
     unused_enumerated::RULE,
     vertical_parameter_alignment_on_call::RULE,
     vertical_whitespace_between_cases::RULE,
+    vertical_whitespace_closing_braces::RULE,
+    vertical_whitespace_opening_braces::RULE,
     xctfail_message::RULE,
     yoda_condition::RULE,
 ];

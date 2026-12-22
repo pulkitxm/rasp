@@ -46,7 +46,8 @@ fn check(file: &File<'_>, _options: &Options, report: &mut Report<'_, '_>) {
 }
 
 fn is_empty(left: TokenSyntax<'_>, right: TokenSyntax<'_>) -> bool {
-    left.end_position() == right.position()
+    left.leading_trivia().is_empty()
+        && left.end_position() == right.position()
         && left.trailing_trivia().is_empty()
         && right.leading_trivia().is_empty()
 }

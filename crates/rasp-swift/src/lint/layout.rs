@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use crate::syntax::{TokenSyntax, Trivia, TriviaPiece};
 
 pub fn has_blank_line(trivia: Trivia<'_>) -> bool {
@@ -49,4 +51,19 @@ pub fn newlines(trivia: &[TriviaPiece<'_>]) -> usize {
         .iter()
         .filter_map(|piece| newline_count(*piece))
         .sum()
+}
+
+pub fn blank_lines(blanks: &[TriviaPiece<'_>], start: usize) -> Option<Range<usize>> {
+    let mut position = start;
+    let mut first = None;
+    let mut last = start;
+    for piece in blanks {
+        let length = piece.byte_len();
+        if let Some(count) = newline_count(*piece) {
+            first.get_or_insert(position + length / count.max(1));
+            last = position + length;
+        }
+        position += length;
+    }
+    first.filter(|first| *first < last).map(|first| first..last)
 }
