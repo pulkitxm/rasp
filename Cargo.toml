@@ -15,6 +15,7 @@ exclude = [".github/", "site/", "bench/", "assets/", "npm/", "packaging/", "scri
 
 [workspace]
 members = [
+  "crates/rasp-go",
   "crates/rasp-grep",
   "crates/rasp-markup-fmt",
   "crates/rasp-oxc-config",
@@ -31,6 +32,7 @@ members = [
   "crates/rasp-oxc-linter",
   "crates/rasp-oxc-macros",
   "crates/rasp-oxlint",
+  "crates/rasp-write",
 ]
 
 [workspace.package]
@@ -57,7 +59,9 @@ globset = "0.4"
 quick-xml = "0.42"
 dialoguer = { version = "0.12", default-features = false }
 grep-searcher = "0.1.18"
+rasp-go = { version = "=0.1.5", path = "crates/rasp-go" }
 rasp-grep = { version = "=0.1.5", path = "crates/rasp-grep" }
+rasp-write = { version = "=0.1.5", path = "crates/rasp-write" }
 ignore = "0.4"
 indicatif = "0.18"
 memchr = "2.8"
@@ -79,11 +83,13 @@ lscolors = { version = "0.21", default-features = false, features = ["nu-ansi-te
 etcetera = "0.11"
 bpaf = { version = "0.9.29", optional = true }
 tokio = { version = "1.54", default-features = false, features = ["rt-multi-thread"], optional = true }
+rustfix = "0.9.8"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["preserve_order", "raw_value"] }
 serde_yaml_ng = "0.10"
 schemars = "1.2"
 json5 = "1.3"
+jsonc-parser = { version = "0.34", features = ["cst", "serde_json"] }
 configparser = { version = "3.3", features = ["indexmap"] }
 indexmap = "2"
 ec4rs = "1.2"
@@ -159,7 +165,7 @@ tempfile = "3.20"
 
 [features]
 default = ["python", "js", "markup", "spell", "sql"]
-python = ["dep:ruff", "dep:ruff_formatter", "dep:ruff_linter", "dep:ruff_markdown", "dep:ruff_python_formatter", "dep:ruff_python_ast", "dep:ruff_python_parser", "dep:ruff_python_stdlib", "dep:ruff_python_trivia", "dep:ruff_text_size", "dep:ruff_workspace"]
+python = ["dep:encoding_rs", "dep:ruff", "dep:ruff_formatter", "dep:ruff_linter", "dep:ruff_markdown", "dep:ruff_python_formatter", "dep:ruff_python_ast", "dep:ruff_python_parser", "dep:ruff_python_stdlib", "dep:ruff_python_trivia", "dep:ruff_text_size", "dep:ruff_workspace"]
 js = ["dep:biome_languages", "dep:biome_formatter", "dep:biome_js_formatter", "dep:biome_js_parser", "dep:biome_css_formatter", "dep:biome_css_parser", "dep:biome_json_formatter", "dep:biome_json_parser", "dep:biome_graphql_formatter", "dep:biome_graphql_parser", "dep:camino", "dep:oxc_allocator", "dep:oxc_ast", "dep:oxc_ast_visit", "dep:oxc_resolver", "dep:oxc_diagnostics", "dep:oxc_formatter", "dep:oxc_formatter_core", "dep:oxc_formatter_css", "dep:oxc_formatter_graphql", "dep:oxc_formatter_htmlish", "dep:oxc_formatter_json", "dep:oxc_formatter_markdown", "dep:oxc_formatter_toml", "dep:oxc_formatter_yaml", "dep:oxc_linter", "dep:oxlint", "dep:bpaf", "dep:tokio", "dep:oxc_parser", "dep:oxc_semantic", "dep:oxc_span", "dep:oxc_str"]
 markup = ["dep:markup_fmt"]
 spell = ["dep:typos", "dep:typos-cli", "dep:content_inspector", "dep:encoding_rs"]
@@ -180,6 +186,7 @@ tikv-jemallocator = "0.6.0"
 
 [dev-dependencies]
 flate2 = "1.1"
+proptest = "1.12"
 
 [target.'cfg(unix)'.dev-dependencies]
 portable-pty = "0.9"
