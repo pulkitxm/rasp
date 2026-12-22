@@ -565,7 +565,8 @@ pub(crate) fn format_file(
         bail!("no formatter handles {rel}");
     };
     if let Kind::External(formatter) = kind {
-        let formatted = crate::tools::format(formatter, path, text, resolver.external())?;
+        let home = resolver.home(path)?;
+        let formatted = crate::tools::format(formatter, path, text, &home.config.fmt)?;
         return Ok(Some(match range {
             Some(span) => splice_range(text, &formatted, span),
             None => formatted,
@@ -622,7 +623,7 @@ pub(crate) fn run(
         let handles: Vec<_> = batched
             .iter()
             .map(|(tool, batch)| {
-                scope.spawn(|| format_batch(*tool, batch, mode, &caches, resolver.external()))
+                scope.spawn(|| format_batch(*tool, batch, mode, &caches, resolver))
             })
             .collect();
         let outcomes: Result<Outcomes> = on_large_stacks(|| {
@@ -634,7 +635,7 @@ pub(crate) fn run(
                         progress(count);
                     }
                     if let Kind::External(formatter) = kind {
-                        return external(&caches, *formatter, path, rel, resolver.external(), mode)
+                        return external_with(&caches, *formatter, path, rel, resolver, mode)
                             .map(|outcome| (outcome, None));
                     }
                     if let Some(results) = &results {
@@ -877,11 +878,29 @@ fn external_caches(
     let external = files
         .iter()
         .filter_map(|(path, _, kind)| match kind {
-            Kind::External(tool) => Some((*tool, path.clone())),
+            Kind::External(tool) => Some((*tool, path.clone(), resolver.home(path).ok()?)),
             _ => None,
         })
         .collect();
-    external_cache::Caches::open(root, external, resolver.external())
+    external_cache::Caches::open(root, external)
+}
+
+fn external_with(
+    caches: &external_cache::Caches,
+    tool: crate::tools::Formatter,
+    path: &Path,
+    rel: &str,
+    resolver: &Resolver,
+    mode: &Mode,
+) -> Option<FileOutcome> {
+    match resolver.home(path) {
+        Ok(home) => external(caches, tool, path, rel, &home.config.fmt, mode),
+        Err(error) => Some(FileOutcome::Failed(Failed {
+            path: rel.to_owned(),
+            message: format!("{error:#}"),
+            missing: None,
+        })),
+    }
 }
 
 fn external(
@@ -907,7 +926,7 @@ fn external(
     };
     Some(match crate::tools::format(tool, path, &text, config) {
         Ok(output) => {
-            caches.store(tool, pending, &text, &output);
+            caches.store(tool, path, pending, &text, &output);
             finish(path, rel, &text, &output, mode)
         }
         Err(error) => FileOutcome::external_error(rel, &error),
@@ -932,6 +951,46 @@ fn split_batched(files: Files) -> (Files, Vec<(crate::tools::Formatter, Files)>)
 }
 
 fn format_batch(
+    tool: crate::tools::Formatter,
+    files: &[(PathBuf, String, Kind)],
+    mode: &Mode,
+    caches: &external_cache::Caches,
+    resolver: &Resolver,
+) -> Outcomes {
+    let mut outcomes = Vec::new();
+    let mut homes: Vec<(std::sync::Arc<crate::config::Home>, Files)> = Vec::new();
+    for file in files {
+        match resolver.home(&file.0) {
+            Ok(home) => match homes
+                .iter_mut()
+                .find(|(seen, _)| std::sync::Arc::ptr_eq(seen, &home))
+            {
+                Some((_, batch)) => batch.push(file.clone()),
+                None => homes.push((home, vec![file.clone()])),
+            },
+            Err(error) => outcomes.push((
+                FileOutcome::Failed(Failed {
+                    path: file.1.clone(),
+                    message: format!("{error:#}"),
+                    missing: None,
+                }),
+                None,
+            )),
+        }
+    }
+    for (home, batch) in &homes {
+        outcomes.extend(format_home_batch(
+            tool,
+            batch,
+            mode,
+            caches,
+            &home.config.fmt,
+        ));
+    }
+    outcomes
+}
+
+fn format_home_batch(
     tool: crate::tools::Formatter,
     files: &[(PathBuf, String, Kind)],
     mode: &Mode,
@@ -975,7 +1034,7 @@ fn format_batch(
         let outcome = match &formatted {
             Ok(results) => match results.get(index) {
                 Some(Ok(formatted)) => {
-                    caches.store(tool, pending, &text, formatted);
+                    caches.store(tool, path, pending, &text, formatted);
                     finish(path, rel, &text, formatted, mode)
                 }
                 Some(Err(error)) => FileOutcome::external_error(rel, error),
