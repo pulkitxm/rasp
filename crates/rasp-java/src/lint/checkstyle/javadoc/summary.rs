@@ -6,8 +6,15 @@ const RULE: &str = "SummaryJavadoc";
 const LONGEST_START: usize = 2000;
 
 pub(super) fn check(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding>) {
+    let links = links(doc);
     let mut report = |at: u32, message: &str| {
-        found.push(file.finding(RULE, at, message.to_owned()));
+        let mut finding = file.finding(RULE, at, message.to_owned());
+        let before = links.partition_point(|link| *link < at);
+        let link = before.checked_sub(1).and_then(|last| links.get(last));
+        if link.is_some_and(|link| file.line(*link) == finding.line) {
+            finding.column = finding.column.map(|column| column + 1);
+        }
+        found.push(finding);
     };
     let start = doc.nodes.get(1).map_or(doc.start, |first| first.start);
     let summaries = summaries(doc);
@@ -34,6 +41,24 @@ pub(super) fn check(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding>) {
             "Start the summary with a capitalized fragment, not with a filler phrase",
         );
     }
+}
+
+fn links(doc: &Doc<'_>) -> Vec<u32> {
+    let mut links = Vec::new();
+    for (index, block) in doc.blocks().filter(|(_, block)| doc.tag(block) == "see") {
+        let first = doc.nodes.get(index + 1..block.last).and_then(|inside| {
+            let mut inside = inside.iter();
+            inside.find(|node| match node.kind {
+                Kind::Text => !is_blank(doc.text(node)),
+                Kind::Newline | Kind::Asterisk | Kind::Stars => false,
+                _ => true,
+            })
+        });
+        if let Some(node) = first.filter(|node| matches!(node.kind, Kind::Element(_))) {
+            links.push(node.start);
+        }
+    }
+    links
 }
 
 fn is_layout(doc: &Doc<'_>, node: &Node) -> bool {
