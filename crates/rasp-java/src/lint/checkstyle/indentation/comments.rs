@@ -1,5 +1,5 @@
 use super::expressions::mark;
-use crate::ast::{Data, Id};
+use crate::ast::{ClassKind, Data, Id};
 use crate::lint::{File, Finding};
 use crate::token::{Keyword, Token, TokenKind};
 use std::collections::{HashMap, HashSet};
@@ -37,48 +37,105 @@ struct Ends<'a, 's> {
     file: &'a File<'s>,
     before: HashMap<u32, Id>,
     braces: HashMap<u32, u32>,
-    names: HashSet<u32>,
-    opens: HashMap<u32, u32>,
-    module: Option<u32>,
+    switches: HashMap<u32, u32>,
+    labels: HashSet<u32>,
+    annotation_arrays: HashMap<u32, bool>,
+    inner_arrays: HashSet<u32>,
+    goes_on: HashSet<u32>,
+    arguments: HashMap<u32, u32>,
+    free: HashSet<u32>,
 }
 
 impl<'a, 's> Ends<'a, 's> {
     fn new(file: &'a File<'s>) -> Self {
         let mut before = HashMap::new();
-        let mut names = HashSet::new();
-        let mut opens = HashMap::new();
-        let mut module = None;
-        for (_, node) in file.nodes() {
+        let mut arguments = HashMap::new();
+        let mut switches = HashMap::new();
+        let mut labels = HashSet::new();
+        let mut annotation_arrays = HashMap::new();
+        let mut goes_on = HashSet::new();
+        let mut free = HashSet::new();
+        for (id, node) in file.nodes() {
+            if let Data::Block { statements, .. } | Data::Case { statements, .. } = &node.data {
+                for pair in statements.windows(2) {
+                    if let [block, _] = pair
+                        && let Data::Block { .. } = file.data(*block)
+                    {
+                        let close = file.previous(file.ast[*block].end);
+                        goes_on.extend(close.map(|close| close.start));
+                    }
+                }
+            }
             let children = match &node.data {
                 Data::Block { statements, .. } => statements,
                 Data::Class(class) => &class.members,
-                Data::Switch { cases, .. } | Data::SwitchExpression { cases, .. } => {
+                Data::Switch { selector, cases } | Data::SwitchExpression { selector, cases } => {
+                    let open = file.next(file.ast[*selector].end);
+                    switches.extend(open.map(|open| (open.start, node.start)));
                     for pair in cases.windows(2) {
                         if let [case, next] = pair {
                             before.insert(file.ast[*next].start, *case);
                         }
                     }
+                    if let Some(first) = cases.first()
+                        && let Data::Case { rule: false, .. } = file.data(*first)
+                    {
+                        labels.insert(file.ast[*first].start);
+                    }
                     cases
                 }
-                Data::MethodInvocation { args, .. } => {
-                    if let (Some(first), Some(last)) = (args.first(), args.last())
-                        && let Some(close) = file.next(file.ast[*last].end)
-                        && file.is_first_on_line(close.start)
-                    {
-                        opens.insert(close.start, file.ast[*first].start);
+                Data::MethodInvocation { select, args, .. } => {
+                    let last = args.last().unwrap_or(select);
+                    let close = file.ast[*last].end;
+                    let close = file.tokens(close, node.end).last();
+                    let start = match file.data(*select) {
+                        Data::MemberSelect { expr, .. } => file.next(file.ast[*expr].end),
+                        _ => file.next(file.ast[*select].start),
+                    };
+                    let name = file.previous(file.ast[*select].end);
+                    let start = start
+                        .filter(|_| name.is_some_and(|name| name.kind == TokenKind::Identifier));
+                    if let (Some(close), Some(start)) = (close, start) {
+                        let first = args.first().map_or(close.start, |first| mark(file, *first));
+                        arguments.insert(start.start, first);
+                        if !args.is_empty() {
+                            arguments.insert(close.start, first);
+                        }
                     }
                     continue;
                 }
+                Data::DoWhile { body, .. } => {
+                    if !matches!(file.data(*body), Data::Block { .. }) {
+                        continue;
+                    }
+                    let close = file.previous(file.ast[*body].end);
+                    goes_on.extend(close.map(|close| close.start));
+                    continue;
+                }
+                Data::NewArray { ty: None, .. } => {
+                    let is_annotation = |id: Id| matches!(file.data(id), Data::Annotation { .. });
+                    let is_named = match file.parent(id) {
+                        Some(parent) if is_annotation(parent) => false,
+                        Some(parent) if file.parent(parent).is_some_and(is_annotation) => true,
+                        _ => continue,
+                    };
+                    let close = file.previous(node.end);
+                    let types = file.ancestors(id).filter_map(|id| match file.data(id) {
+                        Data::Class(class) => Some(class),
+                        _ => None,
+                    });
+                    if types
+                        .last()
+                        .is_none_or(|top| node.end <= file.ast[top.modifiers].end)
+                    {
+                        free.extend(close.map(|close| close.start));
+                        continue;
+                    }
+                    annotation_arrays.insert(node.start, is_named);
+                    continue;
+                }
                 Data::Module { .. } => {
-                    module = file.previous(node.end).map(|token| token.start);
-                    continue;
-                }
-                Data::Method(_) => {
-                    names.insert(node.start);
-                    continue;
-                }
-                Data::Variable(variable) if variable.enum_constant => {
-                    names.insert(node.start);
+                    free.extend(file.previous(node.end).map(|token| token.start));
                     continue;
                 }
                 _ => continue,
@@ -91,11 +148,24 @@ impl<'a, 's> Ends<'a, 's> {
             }
         }
         let mut braces = HashMap::new();
-        let mut open = Vec::new();
+        let mut inner_arrays = HashSet::new();
+        let mut open: Vec<u32> = Vec::new();
         for token in &file.lexed.tokens {
             match token.kind {
-                TokenKind::LeftBrace => open.push(token.start),
+                TokenKind::LeftBrace => {
+                    let is_array = |at: &u32| annotation_arrays.contains_key(at);
+                    if is_array(&token.start)
+                        && let Some(outer) = open.iter().rev().find(|at| !is_array(at))
+                        && file.line_index(*outer) == file.line_index(token.start)
+                    {
+                        inner_arrays.insert(token.start);
+                    }
+                    open.push(token.start);
+                }
                 TokenKind::RightBrace => braces.extend(open.pop().map(|open| (token.start, open))),
+                TokenKind::Keyword(Keyword::Else | Keyword::Catch | Keyword::Finally) => {
+                    goes_on.extend(file.previous(token.start).map(|before| before.start));
+                }
                 _ => {}
             }
         }
@@ -103,9 +173,13 @@ impl<'a, 's> Ends<'a, 's> {
             file,
             before,
             braces,
-            names,
-            opens,
-            module,
+            switches,
+            labels,
+            annotation_arrays,
+            inner_arrays,
+            goes_on,
+            arguments,
+            free,
         }
     }
 
@@ -114,30 +188,13 @@ impl<'a, 's> Ends<'a, 's> {
         if file.line_index(comment) == file.line_index(next.start) {
             return true;
         }
-        if self.module == Some(next.start) {
+        if self.free.contains(&next.start) {
             return true;
         }
         let line = line_column(file, next.start);
         let last = self.before.get(&next.start).copied();
         match next.kind {
-            TokenKind::RightBrace => {
-                let before = file.previous(comment);
-                let open = self.braces.get(&next.start).copied().unwrap_or_default();
-                if before.is_none_or(|token| file.line_index(token.start) == file.line_index(open))
-                {
-                    return column >= line;
-                }
-                if last.is_some_and(|id| matches!(file.data(id), Data::Case { rule: false, .. })) {
-                    return column >= line;
-                }
-                let goes_on = file.next(next.end).is_some_and(|token| {
-                    matches!(
-                        token.kind,
-                        TokenKind::Keyword(Keyword::Else | Keyword::Catch | Keyword::Finally)
-                    )
-                });
-                goes_on && column == line || self.follows_statement(comment, last, column)
-            }
+            TokenKind::RightBrace => self.fits_end(comment, next, last, column),
             TokenKind::Keyword(Keyword::Case | Keyword::Default) => match last {
                 Some(case) => match file.data(case) {
                     Data::Case {
@@ -148,58 +205,179 @@ impl<'a, 's> Ends<'a, 's> {
                         Some((_, Data::ExpressionStatement { expr })) => {
                             column == line || column == line_column(file, mark(file, *expr))
                         }
-                        None | Some((_, Data::Block { .. })) => column >= line,
+                        None | Some((_, Data::Block { .. })) => {
+                            column >= line.max(self.label_column(case))
+                        }
                         Some((id, _)) => {
                             column == line || column == line_column(file, file.ast[id].start)
                         }
                     },
-                    _ => column == line,
+                    _ => column == line || self.is_below(comment, column),
                 },
-                None => column == line,
+                None if self.labels.contains(&next.start) => column == line,
+                None => column == line || self.is_below(comment, column),
             },
             _ => column == line || self.argument_column(next) == Some(column),
         }
     }
 
-    fn argument_column(&self, token: Token) -> Option<usize> {
+    fn fits_end(&self, comment: u32, brace: Token, last: Option<Id>, column: usize) -> bool {
         let file = self.file;
-        let inside = match token.kind {
-            TokenKind::RightParen => {
-                return self
-                    .opens
-                    .get(&token.start)
-                    .map(|first| raw_column(file, *first));
+        let line = line_column(file, brace.start);
+        let before = file.previous(comment);
+        let end = before.map_or(0, |token| token.end);
+        let open = self.braces.get(&brace.start).copied().unwrap_or_default();
+        let goes_on = file
+            .next(brace.end)
+            .is_some_and(|token| file.line_index(token.start) == file.line_index(brace.start));
+        if let Some(is_named) = self.annotation_arrays.get(&open) {
+            let is_on_line_of_outer =
+                before.is_some_and(|token| file.line_index(token.start) == file.line_index(open));
+            if is_on_line_of_outer && self.inner_arrays.contains(&open) {
+                return column >= line || file.line_index(end) + 1 != file.line_index(comment);
             }
-            TokenKind::Dot => open_after(file, file.next(token.end)?)?,
-            _ if self.names.contains(&token.start) => return None,
-            _ => open_after(file, token)?,
-        };
-        Some(raw_column(file, file.next(inside)?.start))
+            let next = file.next(brace.end).map(|token| token.kind);
+            let goes_on = goes_on && !is_named && next == Some(TokenKind::RightParen);
+            return goes_on && column == line || self.follows_end(comment, end, column);
+        }
+        if before.is_none_or(|token| file.line_index(token.start) == file.line_index(open)) {
+            if let Some(switch) = self.switches.get(&open) {
+                if file.line_index(*switch) + 1 == file.line_index(comment) {
+                    return self.is_below(comment, column);
+                }
+                match last.map(|id| file.data(id)) {
+                    None => return column >= line,
+                    Some(Data::Case { rule: false, .. }) => return true,
+                    Some(_) => return self.follows_statement(comment, last, line, column),
+                }
+            }
+            let ends_with_type = last.is_some_and(|id| {
+                file.ast[id].end == end
+                    && match file.data(id) {
+                        Data::Method(method) => {
+                            method.return_type.is_some() && !self.is_annotation_element(id)
+                        }
+                        Data::Class(_) => true,
+                        _ => false,
+                    }
+            });
+            if !ends_with_type {
+                return column >= line;
+            }
+        }
+        if let Some(Data::Case {
+            rule: false,
+            statements,
+            ..
+        }) = last.map(|id| file.data(id))
+        {
+            return self.follows_group(comment, statements, line, column);
+        }
+        let goes_on = goes_on && self.goes_on.contains(&brace.start);
+        goes_on && column == line || self.follows_statement(comment, last, line, column)
     }
 
-    fn follows_statement(&self, comment: u32, last: Option<Id>, column: usize) -> bool {
+    fn is_annotation_element(&self, id: Id) -> bool {
+        let class = self.file.parent(id).map(|class| self.file.data(class));
+        matches!(class, Some(Data::Class(class)) if class.kind == ClassKind::Annotation)
+    }
+
+    fn is_below(&self, comment: u32, column: usize) -> bool {
         let file = self.file;
-        let before = file.previous(comment);
-        let end = before.map_or(0, |token| token.start);
+        file.previous(comment).is_some_and(|token| {
+            file.line_index(token.start) + 1 == file.line_index(comment)
+                && column == line_column(file, token.start)
+        })
+    }
+
+    fn label_column(&self, case: Id) -> usize {
+        let file = self.file;
+        let has_statements = |id: Id| matches!(file.data(id), Data::Case { statements, .. } if !statements.is_empty());
+        let start = |id: Id| file.ast[id].start;
+        let cases = file.parent(case).map(|parent| file.data(parent));
+        let Some(Data::Switch { cases, .. } | Data::SwitchExpression { cases, .. }) = cases else {
+            return raw_column(file, start(case));
+        };
+        let at = cases.iter().position(|id| *id == case).unwrap_or_default();
+        let first = cases
+            .get(..at)
+            .unwrap_or_default()
+            .iter()
+            .rev()
+            .take_while(|id| !has_statements(**id))
+            .filter(|id| {
+                has_statements(case) || file.line_index(start(**id)) == file.line_index(start(case))
+            })
+            .last();
+        raw_column(file, start(*first.unwrap_or(&case)))
+    }
+
+    fn argument_column(&self, token: Token) -> Option<usize> {
+        let first = self.arguments.get(&token.start)?;
+        Some(raw_column(self.file, *first))
+    }
+
+    fn follows_group(&self, comment: u32, group: &[Id], line: usize, column: usize) -> bool {
+        let file = self.file;
+        let end = file.previous(comment).map_or(0, |token| token.start);
+        let first = group.first().map_or(end, |id| match file.data(*id) {
+            Data::ExpressionStatement { expr } => mark(file, *expr),
+            _ => file.ast[*id].start,
+        });
+        if file.line_index(first) == file.line_index(end) {
+            column >= line || file.line_index(end) + 1 != file.line_index(comment)
+        } else {
+            self.follows_end(comment, end, column)
+        }
+    }
+
+    fn first_comment(&self, comment: u32, after: u32) -> Option<u32> {
+        let comments = &self.file.lexed.comments;
+        let first = comments.partition_point(|other| other.start < after);
+        let first = comments.get(first).map(|first| first.start);
+        first.filter(|first| *first < comment)
+    }
+
+    fn has_comment(&self, comment: u32, after: u32) -> bool {
+        self.first_comment(comment, after).is_some()
+    }
+
+    fn follows_end(&self, comment: u32, end: u32, column: usize) -> bool {
+        let file = self.file;
+        file.line_index(end) + 1 != file.line_index(comment) || column == line_column(file, end)
+    }
+
+    fn follows_statement(
+        &self,
+        comment: u32,
+        last: Option<Id>,
+        line: usize,
+        column: usize,
+    ) -> bool {
+        let file = self.file;
+        let end = file.previous(comment).map_or(0, |token| token.start);
         let Some(id) = last else {
-            return column == line_column(file, end);
+            return self.follows_end(comment, end, column);
         };
         let node = &file.ast[id];
+        let is_split = file.line_index(node.start) != file.line_index(end);
         let is_result = matches!(node.data, Data::Return { .. } | Data::Throw { .. });
-        let comments = &file.lexed.comments;
-        let after = comments.partition_point(|other| other.start < node.end);
-        let after = comments.get(after).filter(|after| after.start < comment);
-        let at = match after {
-            Some(after) if is_result && file.line_index(node.start) != file.line_index(end) => {
-                if file.is_first_on_line(after.start) {
-                    return true;
-                }
-                end
-            }
-            _ if self.has_start(id) => node.start,
-            _ => end,
+        let is_cut = is_split && is_result && self.has_comment(comment, end);
+        if self.has_start(id) && !is_cut {
+            return column == line_column(file, node.start);
+        }
+        if matches!(node.data, Data::Block { .. }) && !is_split {
+            return column >= line || file.line_index(end) + 1 != file.line_index(comment);
+        }
+        let is_prefix = match node.data {
+            Data::ExpressionStatement { expr } => matches!(file.data(expr), Data::Unary { .. }),
+            _ => false,
         };
-        column == line_column(file, at)
+        if is_split && !is_prefix {
+            self.follows_end(comment, end, column)
+        } else {
+            column == line_column(file, end)
+        }
     }
 
     fn has_start(&self, id: Id) -> bool {
@@ -208,7 +386,9 @@ impl<'a, 's> Ends<'a, 's> {
             Data::Labeled { .. }
             | Data::Assert { .. }
             | Data::Block { .. }
-            | Data::Synchronized { .. } => false,
+            | Data::Synchronized { .. }
+            | Data::Break { .. }
+            | Data::Continue { .. } => false,
             Data::Method(method) => method.return_type.is_some(),
             Data::Variable(_) => file
                 .parent(id)
@@ -228,13 +408,6 @@ impl<'a, 's> Ends<'a, 's> {
             _ => true,
         }
     }
-}
-
-fn open_after(file: &File<'_>, name: Token) -> Option<u32> {
-    let open = file
-        .next(name.end)
-        .filter(|open| open.kind == TokenKind::LeftParen)?;
-    matches!(name.kind, TokenKind::Identifier).then_some(open.end)
 }
 
 fn raw_column(file: &File<'_>, at: u32) -> usize {

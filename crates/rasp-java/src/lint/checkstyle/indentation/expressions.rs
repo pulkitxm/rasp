@@ -672,7 +672,9 @@ pub(super) fn mark(file: &File<'_>, id: Id) -> u32 {
         | Data::InstanceOf { expr, .. }
         | Data::ArrayAccess { expr, .. } => after(*expr),
         Data::MethodInvocation { select, .. } => after(*select),
-        Data::Lambda { params, .. } => params.last().map_or(start(id), |last| after(*last)),
+        Data::Lambda { body, .. } => file
+            .previous(start(*body))
+            .map_or(start(id), |arrow| arrow.start),
         _ => start(id),
     }
 }
