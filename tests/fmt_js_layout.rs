@@ -110,3 +110,8 @@ fn blank_lines_between_comments_after_a_yaml_anchor_stay() {
 fn comments_after_the_parentheses_of_a_called_function_lead_the_arguments() {
     matches_prettier("comment-before-arguments.js");
 }
+
+#[test]
+fn a_line_comment_after_a_called_call_breaks_its_arguments() {
+    matches_prettier("called-call-comment.js");
+}

@@ -10,8 +10,8 @@ use crate::{
     formatter::{
         JsFormatContext, JsFormatter, JsFormatterExt as _,
         prelude::{
-            empty_line, expand_parent, format_once, hard_line_break, soft_line_indent_or_space,
-            space,
+            empty_line, expand_parent, format_once, hard_line_break, line_suffix_boundary,
+            soft_line_indent_or_space, space,
         },
         trivia::{FormatCommentBeforeContent, FormatLeadingComments, FormatTrailingComments},
     },
@@ -154,7 +154,13 @@ impl<'a> Format<'a, JsFormatContext<'a>> for FormatCallee<'_, 'a> {
 
 pub fn write_comments_kept_by_callee(call: &CallExpression<'_>, f: &mut JsFormatter<'_, '_>) {
     let comments = comments_kept_by_callee(call, f);
-    write_comments_between_blocks(comments, f);
+    let ends_line = comments.last().is_some_and(Comment::is_line)
+        && !comments.iter().any(Comment::preceded_by_newline);
+    if ends_line {
+        write!(f, [FormatTrailingComments::Comments(comments), line_suffix_boundary()]);
+    } else {
+        write_comments_between_blocks(comments, f);
+    }
 }
 
 /// Prints the pending comments before `opener` (a call's `?.`, `<` or `(`, a module's `with` or `assert`)
