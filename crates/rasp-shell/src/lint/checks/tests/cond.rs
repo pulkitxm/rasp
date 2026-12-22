@@ -514,11 +514,20 @@ pub(super) fn skeleton(word: &Word) -> String {
     out
 }
 
+fn has_empty_class(text: &str) -> bool {
+    ["[]", "[!]", "[^]"].iter().any(|class| {
+        let mut found = text.match_indices(class);
+        found.any(|(at, _)| !text.get(..at).is_some_and(|before| before.ends_with('\\')))
+    })
+}
+
 pub(super) fn is_glob(word: &Word) -> bool {
+    let text = skeleton(word);
     word.parts
         .iter()
         .any(|part| matches!(part, WordPart::Glob(_)))
-        || pieces(&skeleton(word))
+        || has_empty_class(&text)
+        || pieces(&text)
             .iter()
             .any(|piece| matches!(piece, Piece::Any | Piece::One))
 }

@@ -83,7 +83,7 @@ impl Posix<'_, '_, '_> {
             Token::RdrAll | Token::AppAll => (op + 1, literal_text(&redir.word)),
             _ => (op, literal_text(&redir.word)),
         };
-        if target.contains("/dev/tcp") || target.contains("/dev/udp") {
+        if target.starts_with("/dev/tcp") || target.starts_with("/dev/udp") {
             self.all(3025, (from, stop), "POSIX sh has no network redirections.");
         }
         if is_pattern(&redir.word) {

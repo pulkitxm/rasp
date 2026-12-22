@@ -180,7 +180,8 @@ impl Parser<'_> {
     }
 
     pub(super) fn plain_let(&self) -> bool {
-        self.loose && self.rest().trim_start_matches([' ', '\t']).starts_with('=')
+        let rest = self.rest().trim_start_matches([' ', '\t']);
+        self.loose && (rest.is_empty() || rest.starts_with(['=', '\n', ';', '&', '|', ')', '#']))
     }
 
     pub(super) fn loose_negation(&mut self, stmt: &mut Stmt) -> Res<()> {
