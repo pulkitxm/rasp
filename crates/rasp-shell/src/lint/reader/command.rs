@@ -363,8 +363,14 @@ impl Reader {
                 self.note_at(1036, self.at);
             }
             _ = self.space();
+            let mut first = true;
             while self.peek() == Some('-') {
+                let option = self.at;
                 _ = self.word()?;
+                if !first || self.slice(option, self.at) != ['-', 'p'] {
+                    self.time_option(option);
+                }
+                first = false;
                 if self.peek() == Some('(') {
                     self.note_at(1036, self.at);
                 }
@@ -373,7 +379,6 @@ impl Reader {
                     return self.within(start, |reader| Err(reader.fail()));
                 }
             }
-            self.time_options();
             if self.sees_directive() {
                 return self.within(start, |reader| Err(reader.misplaced_directive(true)));
             }
@@ -393,16 +398,10 @@ impl Reader {
         Ok(())
     }
 
-    fn time_options(&mut self) {
-        while self.peek() == Some('-') {
-            let known = |c: &char| c.is_ascii_alphanumeric() || "-_=+%:,./".contains(*c);
-            let length = self.rest().iter().take_while(|c| known(c)).count();
-            if !self.look(length).is_none_or(char::is_whitespace) {
-                return;
-            }
-            self.skip_word(self.at, self.at + length);
-            self.at += length;
-            _ = self.space();
+    fn time_option(&mut self, start: usize) {
+        let known = |c: &char| c.is_ascii_alphanumeric() || "-_=+%:,./".contains(*c);
+        if self.slice(start, self.at).iter().all(known) {
+            self.skip_word(start, self.at);
         }
     }
 
