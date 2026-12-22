@@ -132,7 +132,7 @@ const guide: CommandGuide = {
             "\n    with:\n      pipeline: release\n      version: v" +
             version,
         },
-        "The exit code is `0` on success and `2` on an error: a config file that is not valid JSON or TOML, a workflow that already exists without `--force`, a failed download, or `--pipeline` or `--reusable` without `--ci`.",
+        "The exit code is `0` on success and `2` on an error: a config file that is not valid JSON or TOML, a workflow that already exists without `--force`, a tool that could not be installed (the others still are), or `--pipeline` or `--reusable` without `--ci`.",
       ],
     },
     {
