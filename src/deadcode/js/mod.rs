@@ -1086,6 +1086,27 @@ fn tokens(text: &str) -> Vec<String> {
         .collect()
 }
 
+const NODE_TESTS: [&str; 4] = [
+    "**/*{.,-,_}test.{cjs,mjs,js,cts,mts,ts}",
+    "**/test-*.{cjs,mjs,js,cts,mts,ts}",
+    "**/test.{cjs,mjs,js,cts,mts,ts}",
+    "**/test/**/*.{cjs,mjs,js,cts,mts,ts}",
+];
+
+fn runs_node_tests(manifest: &Json) -> bool {
+    manifest
+        .get("scripts")
+        .and_then(Json::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(_, script)| script.as_str())
+        .flat_map(|script| script.split(['&', '|', ';']))
+        .any(|command| {
+            let mut words = command.split_whitespace();
+            words.any(|word| word == "node") && words.any(|word| word == "--test")
+        })
+}
+
 fn workflow_scripts(root: &Path) -> Vec<String> {
     let mut out = Vec::new();
     let Ok(read) = std::fs::read_dir(root.join(".github/workflows")) else {
@@ -1446,6 +1467,9 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     if workspaces.is_empty() {
         return Ok(Analysis::default());
     }
+    let root_tests = workspaces
+        .first()
+        .is_some_and(|w| runs_node_tests(&w.manifest));
     let production = options.production;
     let root_deps: BTreeSet<String> = workspaces.first().map_or_default(|w| w.all.clone());
     for (index, ws) in workspaces.iter_mut().enumerate() {
@@ -1526,6 +1550,10 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 }
                 _ => {}
             }
+        }
+        let node = ws.plugins.iter().any(|plugin| plugin.name == "node");
+        if !production && node && (root_tests || runs_node_tests(&ws.manifest)) {
+            ws.entry.push(Patterns::new(&NODE_TESTS.map(str::to_owned)));
         }
         ws.project = Patterns::new(&project);
         ws.ignore = Patterns::new(&ws.scope.ignore);
