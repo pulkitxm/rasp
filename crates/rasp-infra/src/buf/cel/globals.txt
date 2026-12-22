@@ -1,0 +1,93 @@
+Any type_url:string value:bytes
+Api name:string methods:list(google.protobuf.Method) options:list(google.protobuf.Option) version:string source_context:google.protobuf.SourceContext mixins:list(google.protobuf.Mixin) syntax:int edition:string
+BoolValue value:bool
+BytesValue value:bytes
+DescriptorProto name:string field:list(google.protobuf.FieldDescriptorProto) extension:list(google.protobuf.FieldDescriptorProto) nested_type:list(google.protobuf.DescriptorProto) enum_type:list(google.protobuf.EnumDescriptorProto) extension_range:list(google.protobuf.DescriptorProto.ExtensionRange) oneof_decl:list(google.protobuf.OneofDescriptorProto) options:google.protobuf.MessageOptions reserved_range:list(google.protobuf.DescriptorProto.ReservedRange) reserved_name:list(string) visibility:int
+DescriptorProto.ExtensionRange start:int end:int options:google.protobuf.ExtensionRangeOptions
+DescriptorProto.ReservedRange start:int end:int
+DoubleValue value:double
+Duration seconds:int nanos:int
+Edition EDITION_UNKNOWN=0 EDITION_LEGACY=900 EDITION_PROTO2=998 EDITION_PROTO3=999 EDITION_2023=1000 EDITION_2024=1001 EDITION_2026=1002 EDITION_UNSTABLE=9999 EDITION_1_TEST_ONLY=1 EDITION_2_TEST_ONLY=2 EDITION_99997_TEST_ONLY=99997 EDITION_99998_TEST_ONLY=99998 EDITION_99999_TEST_ONLY=99999 EDITION_MAX=2147483647
+Empty
+Enum name:string enumvalue:list(google.protobuf.EnumValue) options:list(google.protobuf.Option) source_context:google.protobuf.SourceContext syntax:int edition:string
+EnumDescriptorProto name:string value:list(google.protobuf.EnumValueDescriptorProto) options:google.protobuf.EnumOptions reserved_range:list(google.protobuf.EnumDescriptorProto.EnumReservedRange) reserved_name:list(string) visibility:int
+EnumDescriptorProto.EnumReservedRange start:int end:int
+EnumOptions allow_alias:bool deprecated:bool deprecated_legacy_json_field_conflicts:bool features:google.protobuf.FeatureSet uninterpreted_option:list(google.protobuf.UninterpretedOption)
+EnumValue name:string number:int options:list(google.protobuf.Option)
+EnumValueDescriptorProto name:string number:int options:google.protobuf.EnumValueOptions
+EnumValueOptions deprecated:bool features:google.protobuf.FeatureSet debug_redact:bool feature_support:google.protobuf.FieldOptions.FeatureSupport uninterpreted_option:list(google.protobuf.UninterpretedOption)
+ExtensionRangeOptions uninterpreted_option:list(google.protobuf.UninterpretedOption) declaration:list(google.protobuf.ExtensionRangeOptions.Declaration) features:google.protobuf.FeatureSet verification:int
+ExtensionRangeOptions.Declaration number:int full_name:string type:string reserved:bool repeated:bool
+ExtensionRangeOptions.VerificationState DECLARATION=0 UNVERIFIED=1
+FeatureSet field_presence:int enum_type:int repeated_field_encoding:int utf8_validation:int message_encoding:int json_format:int enforce_naming_style:int default_symbol_visibility:int enforce_proto_limits:int
+FeatureSet.EnforceNamingStyle ENFORCE_NAMING_STYLE_UNKNOWN=0 STYLE2024=1 STYLE_LEGACY=2 STYLE2026=3
+FeatureSet.EnumType ENUM_TYPE_UNKNOWN=0 OPEN=1 CLOSED=2
+FeatureSet.FieldPresence FIELD_PRESENCE_UNKNOWN=0 EXPLICIT=1 IMPLICIT=2 LEGACY_REQUIRED=3
+FeatureSet.JsonFormat JSON_FORMAT_UNKNOWN=0 ALLOW=1 LEGACY_BEST_EFFORT=2
+FeatureSet.MessageEncoding MESSAGE_ENCODING_UNKNOWN=0 LENGTH_PREFIXED=1 DELIMITED=2
+FeatureSet.ProtoLimitsFeature
+FeatureSet.ProtoLimitsFeature.EnforceProtoLimits PROTO_LIMITS_UNKNOWN=0 LEGACY_NO_EXPLICIT_LIMITS=1 PROTO_LIMITS2026=2
+FeatureSet.RepeatedFieldEncoding REPEATED_FIELD_ENCODING_UNKNOWN=0 PACKED=1 EXPANDED=2
+FeatureSet.Utf8Validation UTF8_VALIDATION_UNKNOWN=0 VERIFY=2 NONE=3
+FeatureSet.VisibilityFeature
+FeatureSet.VisibilityFeature.DefaultSymbolVisibility DEFAULT_SYMBOL_VISIBILITY_UNKNOWN=0 EXPORT_ALL=1 EXPORT_TOP_LEVEL=2 LOCAL_ALL=3 STRICT=4
+FeatureSetDefaults defaults:list(google.protobuf.FeatureSetDefaults.FeatureSetEditionDefault) minimum_edition:int maximum_edition:int
+FeatureSetDefaults.FeatureSetEditionDefault edition:int overridable_features:google.protobuf.FeatureSet fixed_features:google.protobuf.FeatureSet
+Field kind:int cardinality:int number:int name:string type_url:string oneof_index:int packed:bool options:list(google.protobuf.Option) json_name:string default_value:string
+Field.Cardinality CARDINALITY_UNKNOWN=0 CARDINALITY_OPTIONAL=1 CARDINALITY_REQUIRED=2 CARDINALITY_REPEATED=3
+Field.Kind TYPE_UNKNOWN=0 TYPE_DOUBLE=1 TYPE_FLOAT=2 TYPE_INT64=3 TYPE_UINT64=4 TYPE_INT32=5 TYPE_FIXED64=6 TYPE_FIXED32=7 TYPE_BOOL=8 TYPE_STRING=9 TYPE_GROUP=10 TYPE_MESSAGE=11 TYPE_BYTES=12 TYPE_UINT32=13 TYPE_ENUM=14 TYPE_SFIXED32=15 TYPE_SFIXED64=16 TYPE_SINT32=17 TYPE_SINT64=18
+FieldDescriptorProto name:string number:int label:int type:int type_name:string extendee:string default_value:string oneof_index:int json_name:string options:google.protobuf.FieldOptions proto3_optional:bool
+FieldDescriptorProto.Label LABEL_OPTIONAL=1 LABEL_REPEATED=3 LABEL_REQUIRED=2
+FieldDescriptorProto.Type TYPE_DOUBLE=1 TYPE_FLOAT=2 TYPE_INT64=3 TYPE_UINT64=4 TYPE_INT32=5 TYPE_FIXED64=6 TYPE_FIXED32=7 TYPE_BOOL=8 TYPE_STRING=9 TYPE_GROUP=10 TYPE_MESSAGE=11 TYPE_BYTES=12 TYPE_UINT32=13 TYPE_ENUM=14 TYPE_SFIXED32=15 TYPE_SFIXED64=16 TYPE_SINT32=17 TYPE_SINT64=18
+FieldMask paths:list(string)
+FieldOptions ctype:int packed:bool jstype:int lazy:bool unverified_lazy:bool deprecated:bool weak:bool debug_redact:bool retention:int targets:list(int) edition_defaults:list(google.protobuf.FieldOptions.EditionDefault) features:google.protobuf.FeatureSet feature_support:google.protobuf.FieldOptions.FeatureSupport uninterpreted_option:list(google.protobuf.UninterpretedOption)
+FieldOptions.CType STRING=0 CORD=1 STRING_PIECE=2
+FieldOptions.EditionDefault edition:int value:string
+FieldOptions.FeatureSupport edition_introduced:int edition_deprecated:int deprecation_warning:string edition_removed:int removal_error:string
+FieldOptions.JSType JS_NORMAL=0 JS_STRING=1 JS_NUMBER=2
+FieldOptions.OptionRetention RETENTION_UNKNOWN=0 RETENTION_RUNTIME=1 RETENTION_SOURCE=2
+FieldOptions.OptionTargetType TARGET_TYPE_UNKNOWN=0 TARGET_TYPE_FILE=1 TARGET_TYPE_EXTENSION_RANGE=2 TARGET_TYPE_MESSAGE=3 TARGET_TYPE_FIELD=4 TARGET_TYPE_ONEOF=5 TARGET_TYPE_ENUM=6 TARGET_TYPE_ENUM_ENTRY=7 TARGET_TYPE_SERVICE=8 TARGET_TYPE_METHOD=9
+FileDescriptorProto name:string package:string dependency:list(string) public_dependency:list(int) weak_dependency:list(int) option_dependency:list(string) message_type:list(google.protobuf.DescriptorProto) enum_type:list(google.protobuf.EnumDescriptorProto) service:list(google.protobuf.ServiceDescriptorProto) extension:list(google.protobuf.FieldDescriptorProto) options:google.protobuf.FileOptions source_code_info:google.protobuf.SourceCodeInfo syntax:string edition:int
+FileDescriptorSet file:list(google.protobuf.FileDescriptorProto)
+FileOptions java_package:string java_outer_classname:string java_multiple_files:bool java_generate_equals_and_hash:bool java_string_check_utf8:bool optimize_for:int go_package:string cc_generic_services:bool java_generic_services:bool py_generic_services:bool deprecated:bool cc_enable_arenas:bool objc_class_prefix:string csharp_namespace:string swift_prefix:string php_class_prefix:string php_namespace:string php_metadata_namespace:string ruby_package:string features:google.protobuf.FeatureSet uninterpreted_option:list(google.protobuf.UninterpretedOption)
+FileOptions.OptimizeMode SPEED=1 CODE_SIZE=2 LITE_RUNTIME=3
+FloatValue value:double
+GeneratedCodeInfo annotation:list(google.protobuf.GeneratedCodeInfo.Annotation)
+GeneratedCodeInfo.Annotation path:list(int) source_file:string begin:int end:int semantic:int
+GeneratedCodeInfo.Annotation.Semantic NONE=0 SET=1 ALIAS=2
+Int32Value value:int
+Int64Value value:int
+ListValue values:list(dyn)
+MessageOptions message_set_wire_format:bool no_standard_descriptor_accessor:bool deprecated:bool map_entry:bool deprecated_legacy_json_field_conflicts:bool features:google.protobuf.FeatureSet uninterpreted_option:list(google.protobuf.UninterpretedOption)
+Method name:string request_type_url:string request_streaming:bool response_type_url:string response_streaming:bool options:list(google.protobuf.Option) syntax:int edition:string
+MethodDescriptorProto name:string input_type:string output_type:string options:google.protobuf.MethodOptions client_streaming:bool server_streaming:bool
+MethodOptions deprecated:bool idempotency_level:int features:google.protobuf.FeatureSet uninterpreted_option:list(google.protobuf.UninterpretedOption)
+MethodOptions.IdempotencyLevel IDEMPOTENCY_UNKNOWN=0 NO_SIDE_EFFECTS=1 IDEMPOTENT=2
+Mixin name:string root:string
+NullValue NULL_VALUE=0
+OneofDescriptorProto name:string options:google.protobuf.OneofOptions
+OneofOptions features:google.protobuf.FeatureSet uninterpreted_option:list(google.protobuf.UninterpretedOption)
+Option name:string value:any
+ServiceDescriptorProto name:string method:list(google.protobuf.MethodDescriptorProto) options:google.protobuf.ServiceOptions
+ServiceOptions features:google.protobuf.FeatureSet deprecated:bool uninterpreted_option:list(google.protobuf.UninterpretedOption)
+SourceCodeInfo location:list(google.protobuf.SourceCodeInfo.Location)
+SourceCodeInfo.Location path:list(int) span:list(int) leading_comments:string trailing_comments:string leading_detached_comments:list(string)
+SourceContext file_name:string
+StringValue value:string
+Struct fields:map(string,dyn)
+Struct.FieldsEntry key:string value:dyn
+SymbolVisibility VISIBILITY_UNSET=0 VISIBILITY_LOCAL=1 VISIBILITY_EXPORT=2
+Syntax SYNTAX_PROTO2=0 SYNTAX_PROTO3=1 SYNTAX_EDITIONS=2
+Timestamp seconds:int nanos:int
+Type name:string fields:list(google.protobuf.Field) oneofs:list(string) options:list(google.protobuf.Option) source_context:google.protobuf.SourceContext syntax:int edition:string
+UInt32Value value:uint
+UInt64Value value:uint
+UninterpretedOption name:list(google.protobuf.UninterpretedOption.NamePart) identifier_value:string positive_int_value:uint negative_int_value:int double_value:double string_value:bytes aggregate_value:string
+UninterpretedOption.NamePart name_part:string is_extension:bool
+Value null_value:int number_value:double string_value:string bool_value:bool struct_value:map(string,dyn) list_value:list(dyn)
+compiler.CodeGeneratorRequest file_to_generate:list(string) parameter:string proto_file:list(google.protobuf.FileDescriptorProto) source_file_descriptors:list(google.protobuf.FileDescriptorProto) compiler_version:google.protobuf.compiler.Version
+compiler.CodeGeneratorResponse error:string supported_features:uint minimum_edition:int maximum_edition:int file:list(google.protobuf.compiler.CodeGeneratorResponse.File)
+compiler.CodeGeneratorResponse.Feature FEATURE_NONE=0 FEATURE_PROTO3_OPTIONAL=1 FEATURE_SUPPORTS_EDITIONS=2
+compiler.CodeGeneratorResponse.File name:string insertion_point:string content:string generated_code_info:google.protobuf.GeneratedCodeInfo
+compiler.Version major:int minor:int patch:int suffix:string
+pb.enumvalue.JsonEnumValueOptions string:string

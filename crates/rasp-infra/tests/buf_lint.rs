@@ -75,6 +75,7 @@ macro_rules! official {
 
 official! {
     all_rules_v2
+    cel
     beta_config
     default_rules
     does_not_compile
@@ -156,13 +157,17 @@ fn says_that_plugins_and_policies_are_not_run() {
 }
 
 #[test]
-fn says_that_cel_is_not_checked() {
+fn says_that_examples_are_not_checked() {
     let validate = sections(include_str!("buf_lint/protovalidate.txt"))
         .into_iter()
         .find(|(name, _)| name.ends_with("validate.proto"))
         .unwrap()
-        .1;
-    let source = "syntax = \"proto3\";\npackage a.v1;\nimport \"buf/validate/validate.proto\";\nmessage M {\n  string a = 1 [(buf.validate.field).cel = {id: \"a\", expression: \"this ==\"}];\n}\n";
+        .1
+        .replace(
+            "min_len = 2;",
+            "min_len = 2;\n  repeated string example = 34;",
+        );
+    let source = "syntax = \"proto3\";\npackage a.v1;\nimport \"buf/validate/validate.proto\";\nmessage M {\n  string a = 1 [(buf.validate.field).string = {min_len: 2, example: \"a\"}];\n}\n";
     let files = memory(&[
         (
             "buf.yaml",

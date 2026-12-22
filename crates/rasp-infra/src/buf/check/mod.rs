@@ -13,6 +13,7 @@ mod validate;
 
 use std::collections::BTreeSet;
 
+use super::cel::Engine;
 use super::config::Lint;
 use super::eval::Evaluated;
 use super::features::Features;
@@ -45,6 +46,8 @@ pub(super) struct Checker<'p, 'a> {
     pub(super) files: Vec<Analysis<'p, 'a>>,
     pub(super) lint: &'p Lint,
     rules: &'p Selection,
+    links: &'p [Option<Linked<'a>>],
+    engine: Option<Engine>,
     local: BTreeSet<usize>,
     hits: BTreeSet<Hit>,
     unchecked: BTreeSet<usize>,
@@ -82,6 +85,8 @@ impl<'p, 'a> Checker<'p, 'a> {
             files,
             lint,
             rules,
+            links,
+            engine: None,
             local: local.iter().copied().collect(),
             hits: BTreeSet::new(),
             unchecked: BTreeSet::new(),

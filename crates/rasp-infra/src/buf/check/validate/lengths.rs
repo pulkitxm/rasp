@@ -178,7 +178,7 @@ fn parts(subject: Subject<'_>, report: &mut Report, rules: &Rules<'_>, own: i32)
 fn pattern(subject: Subject<'_>, report: &mut Report, rules: &Rules<'_>, own: i32) {
     if let Some((number, _)) = rules.named("pattern")
         && let Some(text) = rules.text("pattern")
-        && let Err(problem) = super::pattern::check(&String::from_utf8_lossy(text))
+        && let Err(problem) = crate::buf::pattern::check(&String::from_utf8_lossy(text))
     {
         let path = [own, number];
         let rule = subject.rule(&path);
