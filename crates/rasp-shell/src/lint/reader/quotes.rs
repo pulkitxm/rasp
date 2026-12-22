@@ -1,4 +1,4 @@
-use super::word::{QUOTES_DOUBLE, QUOTES_SINGLE, Word};
+use super::word::{ACUTE, QUOTES_DOUBLE, QUOTES_SINGLE, Word};
 use super::{End, Reader, Res, Text, UNREAD};
 
 impl Reader {
@@ -120,6 +120,7 @@ impl Reader {
             chars: Vec::new(),
             offsets: Vec::new(),
         };
+        self.accent(start);
         let mut at = start + 1;
         let mut broken = false;
         loop {
@@ -127,7 +128,7 @@ impl Reader {
                 self.at = self.end_at();
                 return self.within(start, |reader| Err(reader.fail()));
             };
-            if c == '`' {
+            if matches!(c, '`' | ACUTE) {
                 break;
             }
             let next = self.char_at(at + 1).filter(|_| c == '\\');
@@ -145,6 +146,9 @@ impl Reader {
             }
         }
         inner.offsets.push(self.offset(at));
+        self.accent(at);
+        self.straighten(start, 0);
+        self.straighten(at, 1);
         self.backquotes
             .push((self.offset(start + 1), self.offset(at), quoted));
         let notes = self.notes.len();

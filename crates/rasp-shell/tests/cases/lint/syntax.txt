@@ -8831,3 +8831,1345 @@ if a; then; if b; then c; elif d; then; e; fi; fi
 if a; then b; elif c; then d; elif e; then ; f; fi
 ---
 1052 2:44-2:44 error
+=== syntax 1318|case.sh|all
+#!/bin/bash
+$a=b
+---
+2281 2:1-2:3 error
+2154 2:1-2:3 warning
+=== syntax 1319|case.sh|all
+#!/bin/bash
+$a )
+---
+2154 2:1-2:3 warning
+1089 2:4-2:4 error
+=== syntax 1320|case.sh|all
+#!/bin/bash
+$a=(
+---
+1066 2:1-2:2 error
+2281 2:1-2:3 error
+2154 2:1-2:3 warning
+1036 2:4-2:4 error
+1088 2:4-2:4 error
+=== syntax 1321|case.sh|all
+#!/bin/bash
+$_=(
+---
+1066 2:1-2:2 error
+2281 2:1-2:3 error
+1036 2:4-2:4 error
+1088 2:4-2:4 error
+=== syntax 1322|case.sh|all
+#!/bin/bash
+$1=(
+---
+2270 2:1-2:3 error
+1036 2:4-2:4 error
+1088 2:4-2:4 error
+=== syntax 1323|case.sh|all
+#!/bin/bash
+$?=(
+---
+2271 2:1-2:3 error
+1036 2:4-2:4 error
+1088 2:4-2:4 error
+=== syntax 1324|case.sh|all
+#!/bin/bash
+a =\
+---
+2283 2:3-3:1 error
+=== syntax 1325|case.sh|all
+#!/bin/bash
+$a(b)
+---
+2154 2:1-2:3 warning
+1036 2:3-2:3 error
+1088 2:3-2:3 error
+=== syntax 1326|case.sh|all
+#!/bin/bash
+$a=;)
+---
+2281 2:1-2:3 error
+2154 2:1-2:3 warning
+1089 2:5-2:5 error
+=== syntax 1327|case.sh|all
+#!/bin/bash
+$a =(
+---
+1066 2:1-2:2 error
+2154 2:1-2:3 warning
+2283 2:4-2:5 error
+1036 2:5-2:5 error
+1088 2:5-2:5 error
+=== syntax 1328|case.sh|all
+#!/bin/bash
+$a==(
+---
+2272 2:1-2:5 error
+2154 2:1-2:3 warning
+1036 2:5-2:5 error
+1088 2:5-2:5 error
+=== syntax 1329|case.sh|all
+#!/bin/bash
+$a=b(
+---
+2281 2:1-2:3 error
+2154 2:1-2:3 warning
+1036 2:5-2:5 error
+1088 2:5-2:5 error
+=== syntax 1330|case.sh|all
+#!/bin/bash
+$a-=(
+---
+2276 2:1-2:5 error
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+1036 2:5-2:5 error
+1088 2:5-2:5 error
+=== syntax 1331|case.sh|all
+#!/bin/bash
+$_+=(
+---
+1066 2:1-2:2 error
+2281 2:1-2:3 error
+2086 2:1-2:3 info
+1036 2:5-2:5 error
+1088 2:5-2:5 error
+=== syntax 1332|case.sh|all
+#!/bin/bash
+$_ =(
+---
+1066 2:1-2:2 error
+2283 2:4-2:5 error
+1036 2:5-2:5 error
+1088 2:5-2:5 error
+=== syntax 1333|case.sh|all
+#!/bin/bash
+$_==(
+---
+2272 2:1-2:5 error
+1036 2:5-2:5 error
+1088 2:5-2:5 error
+=== syntax 1334|case.sh|all
+#!/bin/bash
+$_=b(
+---
+2281 2:1-2:3 error
+1036 2:5-2:5 error
+1088 2:5-2:5 error
+=== syntax 1335|case.sh|all
+#!/bin/bash
+$_-=(
+---
+2276 2:1-2:5 error
+2086 2:1-2:3 info
+1036 2:5-2:5 error
+1088 2:5-2:5 error
+=== syntax 1336|case.sh|all
+#!/bin/bash
+$1+=(
+---
+2270 2:1-2:3 error
+2086 2:1-2:3 info
+1036 2:5-2:5 error
+1088 2:5-2:5 error
+=== syntax 1337|case.sh|all
+#!/bin/bash
+$1 =(
+---
+2283 2:4-2:5 error
+1036 2:5-2:5 error
+1088 2:5-2:5 error
+=== syntax 1338|case.sh|all
+#!/bin/bash
+$?-=(
+---
+2276 2:1-2:5 error
+1036 2:5-2:5 error
+1088 2:5-2:5 error
+=== syntax 1339|case.sh|all
+#!/bin/bash
+$a +=(
+---
+1066 2:1-2:2 error
+2285 2:1-2:6 error
+2154 2:1-2:3 warning
+1036 2:6-2:6 error
+1088 2:6-2:6 error
+=== syntax 1340|case.sh|all
+#!/bin/bash
+$a=$b(
+---
+2281 2:1-2:3 error
+2154 2:1-2:3 warning
+2154 2:4-2:6 warning
+2086 2:4-2:6 info
+1036 2:6-2:6 error
+1088 2:6-2:6 error
+=== syntax 1341|case.sh|all
+#!/bin/bash
+$_ +=(
+---
+1066 2:1-2:2 error
+2285 2:1-2:6 error
+1036 2:6-2:6 error
+1088 2:6-2:6 error
+=== syntax 1342|case.sh|all
+#!/bin/bash
+$1 +=(
+---
+2285 2:1-2:6 error
+1036 2:6-2:6 error
+1088 2:6-2:6 error
+=== syntax 1343|case.sh|all
+#!/bin/bash
+$1=$b(
+---
+2270 2:1-2:3 error
+2154 2:4-2:6 warning
+2086 2:4-2:6 info
+1036 2:6-2:6 error
+1088 2:6-2:6 error
+=== syntax 1344|case.sh|all
+#!/bin/bash
+$?=$b(
+---
+2271 2:1-2:3 error
+2154 2:4-2:6 warning
+2086 2:4-2:6 info
+1036 2:6-2:6 error
+1088 2:6-2:6 error
+=== syntax 1345|case.sh|all
+#!/bin/bash
+$a- =(
+---
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+2283 2:5-2:6 error
+1036 2:6-2:6 error
+1088 2:6-2:6 error
+=== syntax 1346|case.sh|all
+#!/bin/bash
+$a-==(
+---
+2272 2:1-2:6 error
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+1036 2:6-2:6 error
+1088 2:6-2:6 error
+=== syntax 1347|case.sh|all
+#!/bin/bash
+$a=$(b)
+---
+2281 2:1-2:3 error
+2154 2:1-2:3 warning
+2046 2:4-2:8 warning
+=== syntax 1348|case.sh|all
+#!/bin/bash
+$a == (
+---
+2284 2:1-2:6 error
+2154 2:1-2:3 warning
+1036 2:7-2:7 error
+1088 2:7-2:7 error
+=== syntax 1349|case.sh|all
+#!/bin/bash
+$a=" "(
+---
+2281 2:1-2:3 error
+2154 2:1-2:3 warning
+2288 2:1-2:7 warning
+1036 2:7-2:7 error
+1088 2:7-2:7 error
+=== syntax 1350|case.sh|all
+#!/bin/bash
+$_=<(b)
+---
+2281 2:1-2:3 error
+=== syntax 1351|case.sh|all
+#!/bin/bash
+$_=$(b)
+---
+2281 2:1-2:3 error
+2046 2:4-2:8 warning
+=== syntax 1352|case.sh|all
+#!/bin/bash
+$_ == (
+---
+2284 2:1-2:6 error
+1036 2:7-2:7 error
+1088 2:7-2:7 error
+=== syntax 1353|case.sh|all
+#!/bin/bash
+$_=" "(
+---
+2281 2:1-2:3 error
+2288 2:1-2:7 warning
+1036 2:7-2:7 error
+1088 2:7-2:7 error
+=== syntax 1354|case.sh|all
+#!/bin/bash
+$1=$(b)
+---
+2270 2:1-2:3 error
+2046 2:4-2:8 warning
+=== syntax 1355|case.sh|all
+#!/bin/bash
+$1[2]=(
+---
+2276 2:1-2:7 error
+2211 2:1-2:7 warning
+2086 2:1-2:3 info
+1036 2:7-2:7 error
+1088 2:7-2:7 error
+=== syntax 1356|case.sh|all
+#!/bin/bash
+$1=" "(
+---
+2270 2:1-2:3 error
+2288 2:1-2:7 warning
+1036 2:7-2:7 error
+1088 2:7-2:7 error
+=== syntax 1357|case.sh|all
+#!/bin/bash
+$?=<(b)
+---
+2271 2:1-2:3 error
+=== syntax 1358|case.sh|all
+#!/bin/bash
+$?=$(b)
+---
+2271 2:1-2:3 error
+2046 2:4-2:8 warning
+=== syntax 1359|case.sh|all
+#!/bin/bash
+$?[2]=(
+---
+2276 2:1-2:7 error
+2211 2:1-2:7 warning
+1036 2:7-2:7 error
+1088 2:7-2:7 error
+=== syntax 1360|case.sh|all
+#!/bin/bash
+$?=" "(
+---
+2271 2:1-2:3 error
+2288 2:1-2:7 warning
+1036 2:7-2:7 error
+1088 2:7-2:7 error
+=== syntax 1361|case.sh|all
+#!/bin/bash
+${a} =(
+---
+2154 2:1-2:5 warning
+2283 2:6-2:7 error
+1036 2:7-2:7 error
+1088 2:7-2:7 error
+=== syntax 1362|case.sh|all
+#!/bin/bash
+$a- +=(
+---
+2285 2:1-2:7 error
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+1036 2:7-2:7 error
+1088 2:7-2:7 error
+=== syntax 1363|case.sh|all
+#!/bin/bash
+$a- b=(
+---
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+1036 2:7-2:7 error
+1088 2:7-2:7 error
+=== syntax 1364|case.sh|all
+#!/bin/bash
+$a+=<(b)
+---
+2281 2:1-2:3 error
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+=== syntax 1365|case.sh|all
+#!/bin/bash
+$a+=$(b)
+---
+2281 2:1-2:3 error
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+2046 2:5-2:9 warning
+=== syntax 1366|case.sh|all
+#!/bin/bash
+$a =<(b)
+---
+2154 2:1-2:3 warning
+2283 2:4-2:5 error
+=== syntax 1367|case.sh|all
+#!/bin/bash
+$a =$(b)
+---
+2154 2:1-2:3 warning
+2283 2:4-2:5 error
+2046 2:5-2:9 warning
+=== syntax 1368|case.sh|all
+#!/bin/bash
+$a==<(b)
+---
+2272 2:1-2:9 error
+2154 2:1-2:3 warning
+=== syntax 1369|case.sh|all
+#!/bin/bash
+$a==$(b)
+---
+2272 2:1-2:9 error
+2154 2:1-2:3 warning
+2046 2:5-2:9 warning
+=== syntax 1370|case.sh|all
+#!/bin/bash
+$a-=<(b)
+---
+2276 2:1-2:9 error
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+=== syntax 1371|case.sh|all
+#!/bin/bash
+$a-=$(b)
+---
+2276 2:1-2:9 error
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+2046 2:5-2:9 warning
+=== syntax 1372|case.sh|all
+#!/bin/bash
+$a[=<(b)
+---
+1087 2:1-2:1 error
+2276 2:1-2:9 error
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+=== syntax 1373|case.sh|all
+#!/bin/bash
+$a[=$(b)
+---
+1087 2:1-2:1 error
+2276 2:1-2:9 error
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+2046 2:5-2:9 warning
+=== syntax 1374|case.sh|all
+#!/bin/bash
+$_+=<(b)
+---
+2281 2:1-2:3 error
+2086 2:1-2:3 info
+=== syntax 1375|case.sh|all
+#!/bin/bash
+$_+=$(b)
+---
+2281 2:1-2:3 error
+2086 2:1-2:3 info
+2046 2:5-2:9 warning
+=== syntax 1376|case.sh|all
+#!/bin/bash
+$_ =$(b)
+---
+2283 2:4-2:5 error
+2046 2:5-2:9 warning
+=== syntax 1377|case.sh|all
+#!/bin/bash
+$_==<(b)
+---
+2272 2:1-2:9 error
+=== syntax 1378|case.sh|all
+#!/bin/bash
+$_==$(b)
+---
+2272 2:1-2:9 error
+2046 2:5-2:9 warning
+=== syntax 1379|case.sh|all
+#!/bin/bash
+$_-=<(b)
+---
+2276 2:1-2:9 error
+2086 2:1-2:3 info
+=== syntax 1380|case.sh|all
+#!/bin/bash
+$_-=$(b)
+---
+2276 2:1-2:9 error
+2086 2:1-2:3 info
+2046 2:5-2:9 warning
+=== syntax 1381|case.sh|all
+#!/bin/bash
+$1+=<(b)
+---
+2270 2:1-2:3 error
+2086 2:1-2:3 info
+=== syntax 1382|case.sh|all
+#!/bin/bash
+$1+=$(b)
+---
+2270 2:1-2:3 error
+2086 2:1-2:3 info
+2046 2:5-2:9 warning
+=== syntax 1383|case.sh|all
+#!/bin/bash
+$?-=<(b)
+---
+2276 2:1-2:9 error
+=== syntax 1384|case.sh|all
+#!/bin/bash
+$?-=$(b)
+---
+2276 2:1-2:9 error
+2046 2:5-2:9 warning
+=== syntax 1385|case.sh|all
+#!/bin/bash
+${a} +=(
+---
+2285 2:1-2:8 error
+2154 2:1-2:5 warning
+1036 2:8-2:8 error
+1088 2:8-2:8 error
+=== syntax 1386|case.sh|all
+#!/bin/bash
+$a- == (
+---
+2284 2:1-2:7 error
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+1036 2:8-2:8 error
+1088 2:8-2:8 error
+=== syntax 1387|case.sh|all
+#!/bin/sh
+[["" =="" ]
+---
+1035 2:1-2:3 error
+3010 2:1-2:12 warning
+2050 2:6-2:8 warning
+3014 2:6-2:8 warning
+1035 2:8-2:8 error
+1033 2:11-2:11 error
+=== syntax 1388|case.sh|all
+#!/bin/bash
+time -b c
+---
+2023 2:1-2:5 info
+=== syntax 1389|case.sh|all
+#!/bin/sh
+echo a{,;b}
+---
+3009 2:7-2:12 warning
+=== syntax 1390|case.sh|all
+#!/bin/bash
+$a +=<(b)
+---
+2285 2:1-2:10 error
+2154 2:1-2:3 warning
+=== syntax 1391|case.sh|all
+#!/bin/bash
+$a +=$(b)
+---
+2285 2:1-2:10 error
+2154 2:1-2:3 warning
+2046 2:6-2:10 warning
+=== syntax 1392|case.sh|all
+#!/bin/bash
+$a b=$(b)
+---
+2154 2:1-2:3 warning
+2046 2:6-2:10 warning
+=== syntax 1393|case.sh|all
+#!/bin/bash
+$a[ =<(b)
+---
+1087 2:1-2:1 error
+2154 2:1-2:3 warning
+2288 2:1-2:4 warning
+2086 2:1-2:3 info
+2283 2:5-2:6 error
+=== syntax 1394|case.sh|all
+#!/bin/bash
+$a[==<(b)
+---
+1087 2:1-2:1 error
+2272 2:1-2:10 error
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+=== syntax 1395|case.sh|all
+#!/bin/bash
+$a[==$(b)
+---
+1087 2:1-2:1 error
+2272 2:1-2:10 error
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+2046 2:6-2:10 warning
+=== syntax 1396|case.sh|all
+#!/bin/bash
+$_ +=<(b)
+---
+2285 2:1-2:10 error
+=== syntax 1397|case.sh|all
+#!/bin/bash
+$_ +=$(b)
+---
+2285 2:1-2:10 error
+2046 2:6-2:10 warning
+=== syntax 1398|case.sh|all
+#!/bin/bash
+$1=$b<(b)
+---
+2270 2:1-2:3 error
+2154 2:4-2:6 warning
+2086 2:4-2:6 info
+=== syntax 1399|case.sh|all
+#!/bin/bash
+$1=$b$(b)
+---
+2270 2:1-2:3 error
+2154 2:4-2:6 warning
+2086 2:4-2:6 info
+2046 2:6-2:10 warning
+=== syntax 1400|case.sh|all
+#!/bin/bash
+$?=$b<(b)
+---
+2271 2:1-2:3 error
+2154 2:4-2:6 warning
+2086 2:4-2:6 info
+=== syntax 1401|case.sh|all
+#!/bin/bash
+$?=$b$(b)
+---
+2271 2:1-2:3 error
+2154 2:4-2:6 warning
+2086 2:4-2:6 info
+2046 2:6-2:10 warning
+=== syntax 1402|case.sh|all
+#!/bin/bash
+$a- =<(b)
+---
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+2283 2:5-2:6 error
+=== syntax 1403|case.sh|all
+#!/bin/bash
+$a- =$(b)
+---
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+2283 2:5-2:6 error
+2046 2:6-2:10 warning
+=== syntax 1404|case.sh|all
+#!/bin/bash
+$a-==<(b)
+---
+2272 2:1-2:10 error
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+=== syntax 1405|case.sh|all
+#!/bin/bash
+$a-==$(b)
+---
+2272 2:1-2:10 error
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+2046 2:6-2:10 warning
+=== syntax 1406|case.sh|all
+#!/bin/bash
+[ a > "" ]
+---
+2071 2:5-2:6 error
+2050 2:5-2:6 warning
+=== syntax 1407|case.sh|all
+#!/bin/bash
+a{,|rm $1}
+---
+2288 2:1-2:4 warning
+1083 2:2-2:2 warning
+2216 2:5-2:11 warning
+2086 2:8-2:10 info
+1083 2:10-2:10 warning
+=== syntax 1408|case.sh|all
+#!/bin/bash
+"$a"=((b))
+---
+2276 2:1-2:6 error
+2154 2:2-2:4 warning
+1036 2:6-2:6 error
+1088 2:6-2:6 error
+=== syntax 1409|case.sh|all
+#!/bin/bash
+$a[2]=<(b)
+---
+1087 2:1-2:1 error
+2276 2:1-2:11 error
+2154 2:1-2:3 warning
+2211 2:1-2:11 warning
+2086 2:1-2:3 info
+=== syntax 1410|case.sh|all
+#!/bin/bash
+$a == <(b)
+---
+2284 2:1-2:11 error
+2154 2:1-2:3 warning
+=== syntax 1411|case.sh|all
+#!/bin/bash
+$a == $(b)
+---
+2284 2:1-2:11 error
+2154 2:1-2:3 warning
+2046 2:7-2:11 warning
+=== syntax 1412|case.sh|all
+#!/bin/bash
+$a[b c]==(
+---
+1087 2:1-2:1 error
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+1036 2:10-2:10 error
+1088 2:10-2:10 error
+=== syntax 1413|case.sh|all
+#!/bin/bash
+$a[ +=<(b)
+---
+1087 2:1-2:1 error
+2285 2:1-2:11 error
+2154 2:1-2:3 warning
+2288 2:1-2:4 warning
+2086 2:1-2:3 info
+=== syntax 1414|case.sh|all
+#!/bin/bash
+$a[ b=<(b)
+---
+1087 2:1-2:1 error
+2154 2:1-2:3 warning
+2288 2:1-2:4 warning
+2086 2:1-2:3 info
+=== syntax 1415|case.sh|all
+#!/bin/bash
+$a[ b=$(b)
+---
+1087 2:1-2:1 error
+2154 2:1-2:3 warning
+2288 2:1-2:4 warning
+2086 2:1-2:3 info
+2046 2:7-2:11 warning
+=== syntax 1416|case.sh|all
+#!/bin/bash
+$_[2]=<(b)
+---
+1087 2:1-2:1 error
+2276 2:1-2:11 error
+2211 2:1-2:11 warning
+2086 2:1-2:3 info
+=== syntax 1417|case.sh|all
+#!/bin/bash
+$_[2]=$(b)
+---
+1087 2:1-2:1 error
+2276 2:1-2:11 error
+2211 2:1-2:11 warning
+2086 2:1-2:3 info
+2046 2:7-2:11 warning
+=== syntax 1418|case.sh|all
+#!/bin/bash
+$_ == <(b)
+---
+2284 2:1-2:11 error
+=== syntax 1419|case.sh|all
+#!/bin/bash
+$_ == $(b)
+---
+2284 2:1-2:11 error
+2046 2:7-2:11 warning
+=== syntax 1420|case.sh|all
+#!/bin/bash
+$1[2]=<(b)
+---
+2276 2:1-2:11 error
+2211 2:1-2:11 warning
+2086 2:1-2:3 info
+=== syntax 1421|case.sh|all
+#!/bin/bash
+$1[2]=$(b)
+---
+2276 2:1-2:11 error
+2211 2:1-2:11 warning
+2086 2:1-2:3 info
+2046 2:7-2:11 warning
+=== syntax 1422|case.sh|all
+#!/bin/bash
+$?[2]=$(b)
+---
+2276 2:1-2:11 error
+2211 2:1-2:11 warning
+2046 2:7-2:11 warning
+=== syntax 1423|case.sh|all
+#!/bin/bash
+$a- +=<(b)
+---
+2285 2:1-2:11 error
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+=== syntax 1424|case.sh|all
+#!/bin/bash
+$a- +=$(b)
+---
+2285 2:1-2:11 error
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+2046 2:7-2:11 warning
+=== syntax 1425|case.sh|all
+#!/bin/bash
+$a- b=$(b)
+---
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+2046 2:7-2:11 warning
+=== syntax 1426|case.sh|all
+#!/bin/bash
+$a[1] =<(b)
+---
+1087 2:1-2:1 error
+2154 2:1-2:3 warning
+2211 2:1-2:6 warning
+2086 2:1-2:3 info
+2283 2:7-2:8 error
+=== syntax 1427|case.sh|all
+#!/bin/bash
+$a[1]==<(b)
+---
+1087 2:1-2:1 error
+2272 2:1-2:12 error
+2154 2:1-2:3 warning
+2211 2:1-2:12 warning
+2086 2:1-2:3 info
+=== syntax 1428|case.sh|all
+#!/bin/bash
+$a[ == <(b)
+---
+1087 2:1-2:1 error
+2284 2:1-2:12 error
+2154 2:1-2:3 warning
+2288 2:1-2:4 warning
+2086 2:1-2:3 info
+=== syntax 1429|case.sh|all
+#!/bin/bash
+$1[$c]=$(b)
+---
+2276 2:1-2:12 error
+2211 2:1-2:12 warning
+2086 2:1-2:3 info
+2154 2:4-2:6 warning
+2086 2:4-2:6 info
+2046 2:8-2:12 warning
+=== syntax 1430|case.sh|all
+#!/bin/bash
+$a- == <(b)
+---
+2284 2:1-2:12 error
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+=== syntax 1431|case.sh|all
+#!/bin/bash
+$a- == $(b)
+---
+2284 2:1-2:12 error
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+2046 2:8-2:12 warning
+=== syntax 1432|case.sh|all
+#!/bin/bash
+[[ -f"$a" ]]
+---
+1035 2:6-2:6 error
+2154 2:7-2:9 warning
+=== syntax 1433|case.sh|all
+#!/bin/bash
+coproc a (b)
+---
+2034 2:1-2:13 warning
+1065 2:11-2:11 error
+1064 3:1-3:1 error
+=== syntax 1434|case.sh|all
+#!/bin/sh
+[[ $a -ot b ]]
+---
+3010 2:1-2:15 warning
+2154 2:4-2:6 warning
+=== syntax 1435|case.sh|all
+#!/bin/bash
+for $a=((b))
+---
+1073 2:1-2:1 error
+1086 2:5-2:5 error
+1058 2:7-2:7 error
+1072 2:7-2:7 error
+=== syntax 1436|case.sh|all
+#!/bin/bash
+$a[1] +=<(b)
+---
+1087 2:1-2:1 error
+2285 2:1-2:13 error
+2154 2:1-2:3 warning
+2211 2:1-2:6 warning
+2086 2:1-2:3 info
+=== syntax 1437|case.sh|all
+#!/bin/bash
+$a[1] b=$(b)
+---
+1087 2:1-2:1 error
+2154 2:1-2:3 warning
+2211 2:1-2:6 warning
+2086 2:1-2:3 info
+2046 2:9-2:13 warning
+=== syntax 1438|case.sh|all
+#!/bin/bash
+$a[b c]=$(b)
+---
+1087 2:1-2:1 error
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+2046 2:9-2:13 warning
+=== syntax 1439|case.sh|all
+#!/bin/bash
+[ a -ne"$b" ]
+---
+2170 2:3-2:4 error
+1035 2:8-2:8 error
+2154 2:9-2:11 warning
+=== syntax 1440|case.sh|all
+#!/bin/sh
+coproc a { b; }
+---
+2034 2:1-2:16 warning
+3032 2:1-2:16 warning
+=== syntax 1441|case.sh|all
+#!/bin/sh
+[ "$1" \>= "" ]
+---
+3012 2:8-2:11 warning
+=== syntax 1442|case.sh|all
+#!/bin/bash
+$a[1] == <(b)
+---
+1087 2:1-2:1 error
+2284 2:1-2:14 error
+2154 2:1-2:3 warning
+2211 2:1-2:6 warning
+2086 2:1-2:3 info
+=== syntax 1443|case.sh|all
+#!/bin/bash
+local a=\
+(b)
+---
+2168 2:1-2:6 error
+2034 2:7-2:8 warning
+=== syntax 1444|case.sh|all
+#!/bin/
+Variable3="" Case
+---
+2246 1:1-1:8 error
+=== syntax 1445|case.sh|all
+#!/bin/sh
+[["${a[]}" ="" ]
+---
+1035 2:1-2:3 error
+3010 2:1-2:17 warning
+2154 2:4-2:10 warning
+3054 2:4-2:10 warning
+1035 2:13-2:13 error
+1033 2:16-2:16 error
+=== syntax 1446|case.sh|all
+#!/bin/bash
+[[ $a -EQ b ]]
+---
+2154 2:4-2:6 warning
+2057 2:7-2:10 warning
+=== syntax 1447|case.sh|all
+#!/bin/bash
+[ "$1" \> "" ]
+---
+2071 2:8-2:10 error
+=== syntax 1448|case.sh|all
+#!/bin/bash
+[[ $a >= '' ]]
+---
+2154 2:4-2:6 warning
+2071 2:7-2:9 error
+=== syntax 1449|case.sh|all
+#!/bin/bash
+[[ $a >= -1 ]]
+---
+2154 2:4-2:6 warning
+2122 2:7-2:9 error
+=== syntax 1450|case.sh|all
+#!/bin/bash
+for ((a;b;c)) b
+---
+1009 2:1-2:1 info
+1073 2:5-2:5 error
+1058 2:15-2:15 error
+1072 2:15-2:15 error
+=== syntax 1451|case.sh|all
+#!/bin/bash
+[[ a -ne"$b" ]]
+---
+2154 2:4-2:5 warning
+2309 2:4-2:5 warning
+1035 2:9-2:9 error
+2154 2:10-2:12 warning
+=== syntax 1452|case.sh|all
+#!/bin/
+conf{,;}
+echo "$zz"
+---
+2246 1:1-1:8 error
+2154 3:7-3:10 warning
+=== syntax 1453|case.sh|all
+#!/bin/bash
+let a<3; echo $x
+---
+2219 2:1-2:8 style
+2154 2:5-2:6 warning
+2210 2:6-2:8 warning
+2154 2:15-2:17 warning
+2086 2:15-2:17 info
+=== syntax 1454|case.sh|all
+#!/bin/bash
+{,;}; echo "$zz"
+---
+1054 2:2-2:2 error
+2288 2:2-2:3 warning
+2154 2:13-2:16 warning
+=== syntax 1455|case.sh|all
+#!/bin/bash
+time - b; echo $x
+---
+2023 2:1-2:5 info
+2154 2:16-2:18 warning
+2086 2:16-2:18 info
+=== syntax 1456|case.sh|all
+#!/bin/bash
+[[ "$1" >= " " ]]
+---
+2122 2:9-2:11 error
+=== syntax 1457|case.sh|all
+#!/bin/bash
+in[1]; echo "$zz"
+---
+2211 2:1-2:6 warning
+2154 2:14-2:17 warning
+=== syntax 1458|case.sh|all
+#!/bin/bash
+a |} ; echo "$zz"
+---
+1083 2:4-2:4 warning
+2288 2:4-2:5 warning
+2154 2:14-2:17 warning
+=== syntax 1459|case.sh|all
+#!/bin/bash
+a |}b; echo "$zz"
+---
+1083 2:4-2:4 warning
+2154 2:14-2:17 warning
+=== syntax 1460|case.sh|all
+#!/bin/sh
+[[ "" = "" ]
+echo $x
+---
+3010 2:1-2:13 warning
+2050 2:7-2:8 warning
+1033 2:12-2:12 error
+2154 3:6-3:8 warning
+2086 3:6-3:8 info
+=== syntax 1461|case.sh|all
+#!/bin/sh
+[[ a ="" ]]; echo $x
+---
+3010 2:1-2:12 warning
+2050 2:6-2:7 warning
+1035 2:7-2:7 error
+2154 2:19-2:21 warning
+2086 2:19-2:21 info
+=== syntax 1462|case.sh|all
+#!/bin/bash
+a | fi; echo "$zz"
+---
+1010 2:5-2:5 warning
+2154 2:15-2:18 warning
+=== syntax 1463|case.sh|all
+#!/bin/bash
+cat <<'E'
+a
+E <b
+E
+---
+1122 4:3-4:3 error
+=== syntax 1464|case.sh|all
+#!/bin/bash
+if a; then [ $b ]fi
+---
+2086 2:14-2:16 info
+1010 2:18-2:18 warning
+=== syntax 1465|case.sh|all
+#!/bin/bash
+local a >f; echo $x
+---
+2168 2:1-2:6 error
+2034 2:7-2:8 warning
+2154 2:18-2:20 warning
+2086 2:18-2:20 info
+=== syntax 1466|case.sh|all
+#!/bin/bash
+let a=1 >f; echo $x
+---
+2219 2:1-2:11 style
+2034 2:6-2:7 warning
+2154 2:18-2:20 warning
+2086 2:18-2:20 info
+=== syntax 1467|case.sh|all
+#!/bin/bash
+let a<3; echo "$zz"
+---
+2219 2:1-2:8 style
+2154 2:5-2:6 warning
+2210 2:6-2:8 warning
+2154 2:16-2:19 warning
+=== syntax 1468|case.sh|all
+#!/bin/bash
+a={b,;c}; echo "$zz"
+---
+2034 2:1-2:2 warning
+2125 2:3-2:9 warning
+2154 2:17-2:20 warning
+=== syntax 1469|case.sh|all
+#!/bin/bash
+in[ -a ]; echo "$zz"
+---
+2288 2:1-2:4 warning
+2171 2:8-2:9 warning
+2154 2:17-2:20 warning
+=== syntax 1470|case.sh|all
+#!/bin/bash
+if $a=(b); then c; fi
+---
+1073 2:1-2:1 error
+1066 2:4-2:5 error
+1036 2:7-2:7 error
+1050 2:7-2:7 error
+1072 2:7-2:7 error
+=== syntax 1471|case.sh|all
+#!/bin/bash
+if [ $a ]then b $c; fi
+---
+2086 2:6-2:8 info
+1010 2:10-2:10 warning
+2154 2:17-2:19 warning
+2086 2:17-2:19 info
+=== syntax 1472|case.sh|all
+#!/bin/bash
+coproc { b; echo "$zz"
+---
+1083 2:8-2:8 warning
+2288 2:8-2:9 warning
+2154 2:19-2:22 warning
+1056 3:1-3:1 error
+=== syntax 1473|case.sh|all
+#!/bin/bash
+coproc a { b
+echo "$zz"
+---
+1083 2:10-2:10 warning
+2154 3:7-3:10 warning
+1056 4:1-4:1 error
+=== syntax 1474|case.sh|all
+#!/bin/bash
+for i in[ a ]; do b; done
+---
+2034 2:1-2:4 warning
+1069 2:9-2:9 error
+=== syntax 1475|case.sh|all
+#!/bin/bash
+echo ${a{b,|c}}; echo "$zz"
+---
+2154 2:6-2:15 warning
+2086 2:6-2:15 info
+1083 2:15-2:15 warning
+2154 2:24-2:27 warning
+=== syntax 1476|case.sh|all
+#!/bin/bash
+if [ $? -ne 0 ]then b $c; fi
+---
+2181 2:6-2:8 style
+1010 2:16-2:16 warning
+2154 2:23-2:25 warning
+2086 2:23-2:25 info
+=== syntax 1477|case.sh|all
+#!/bin/sh
+case "" in
+'')(())esac
+echo $x
+---
+2194 2:6-2:8 warning
+3006 3:4-3:8 warning
+2154 4:6-4:8 warning
+2086 4:6-4:8 info
+=== syntax 1478|case.sh|all
+#!/bin/bash
+[[ a == {b,|c} ]]; echo "$zz"
+---
+2201 2:9-2:15 error
+2154 2:26-2:29 warning
+=== syntax 1479|case.sh|all
+#!/bin/bash
+case "" in '')(a)esac; echo $x
+---
+2194 2:6-2:8 warning
+2154 2:29-2:31 warning
+2086 2:29-2:31 info
+=== syntax 1480|case.sh|all
+#!/bin/bash
+for a in b do c; done; echo $x
+---
+2034 2:1-2:4 warning
+2043 2:10-2:11 warning
+1063 2:12-2:12 error
+2154 2:29-2:31 warning
+2086 2:29-2:31 info
+=== syntax 1481|case.sh|all
+#!/bin/bash
+for a in b c do d; done; echo $x
+---
+2034 2:1-2:4 warning
+1063 2:14-2:14 error
+2154 2:31-2:33 warning
+2086 2:31-2:33 info
+=== syntax 1482|case.sh|all
+#!/bin/bash
+[ "$1" >= "a" -a -d b ]; echo "$zz"
+---
+2122 2:8-2:10 error
+2166 2:15-2:17 warning
+2154 2:32-2:35 warning
+=== syntax 1483|case.sh|all
+#!/bin/bash
+case a in {b,|c}) d;; esac; echo "$zz"
+---
+2194 2:6-2:7 warning
+2154 2:35-2:38 warning
+=== syntax 1484|case.sh|all
+#!/bin/sh
+"$BASH_SOURCE"
+for hook in "" do
+  ""
+done
+---
+3028 2:2-2:14 warning
+2034 3:1-3:4 warning
+2043 3:13-3:15 warning
+1063 3:16-3:16 error
+2286 4:3-4:5 error
+=== syntax 1485|case.sh|all
+#!/bin/bash
+echo ´
+---
+1009 2:1-2:1 info
+1073 2:6-2:6 error
+1077 2:6-2:6 error
+1072 3:1-3:1 error
+=== syntax 1486|case.sh|all
+#!/bin/bash
+echo ´a´
+---
+1077 2:6-2:6 error
+2046 2:6-2:9 warning
+2005 2:6-2:9 style
+2006 2:6-2:9 style
+1077 2:8-2:8 error
+=== syntax 1487|case.sh|all
+#!/bin/bash
+"$a"´b´´c´
+---
+2154 2:2-2:4 warning
+1077 2:5-2:5 error
+2046 2:5-2:8 warning
+2006 2:5-2:8 style
+1077 2:7-2:7 error
+1077 2:8-2:8 error
+2046 2:8-2:11 warning
+2006 2:8-2:11 style
+1077 2:10-2:10 error
+=== syntax 1488|case.sh|all
+#!/bin/bash
+a=´b c´; echo $a
+---
+1077 2:3-2:3 error
+2006 2:3-2:8 style
+1077 2:7-2:7 error
+2086 2:15-2:17 info
+=== syntax 1489|case.sh|all
+#!/bin/bash
+echo "x"´a´ x\ ´a´
+---
+1077 2:9-2:9 error
+2046 2:9-2:12 warning
+2006 2:9-2:12 style
+1077 2:11-2:11 error
+=== syntax 1490|case.sh|all
+#!/bin/sh
+if ´a $1´; then b; fi
+---
+1077 2:4-2:4 error
+2092 2:4-2:10 warning
+2006 2:4-2:10 style
+2086 2:7-2:9 info
+1077 2:9-2:9 error
+=== syntax 1491|case.sh|all
+#!/bin/bash
+coproc M { a
+coproc N if b
+echo "$zz"
+---
+1083 2:10-2:10 warning
+2154 4:7-4:10 warning
+1050 5:1-5:1 error
+1056 5:1-5:1 error
+=== syntax 1492|case.sh|all
+#!/bin/bash
+coproc a function b { c; }; echo "$zz"
+---
+2034 2:1-2:27 warning
+2329 2:10-2:27 info
+2154 2:35-2:38 warning
+=== syntax 1493|case.sh|all
+#!/bin/bash
+coproc { a $(coproc { b); }; echo "$zz"
+---
+2046 2:12-2:25 warning
+1083 2:21-2:21 warning
+2288 2:21-2:22 warning
+1056 2:24-2:24 error
+2154 2:36-2:39 warning
+=== syntax 1494|case.sh|all
+#!/bin/bash
+coproc M while a; do b
+coproc N while c
+---
+1061 2:19-2:21 error
+1089 2:19-2:19 error
+1058 4:1-4:1 error
+1062 4:1-4:1 error
+=== syntax 1495|case.sh|all
+#!/bin/bash
+coproc M if a; then b
+coproc { c
+echo "$zz"
+---
+1046 2:10-2:10 error
+1089 2:16-2:16 error
+1083 3:8-3:8 warning
+1047 5:1-5:1 error
+1056 5:1-5:1 error

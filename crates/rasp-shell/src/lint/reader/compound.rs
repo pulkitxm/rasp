@@ -411,7 +411,7 @@ impl Reader {
             self.blank_line(self.at);
         } else if self.peek() == Some('[') {
             self.note_at(1069, self.at);
-            self.plain_mark(self.at);
+            self.plain_sign(self.at - 2, self.at);
         } else if !self.keyword_ends(0) {
             return Err(self.fail_at(self.at + skipped));
         }
@@ -469,10 +469,12 @@ impl Reader {
         if self.peek() == Some('(') {
             self.note_at(1036, self.at);
         }
+        let glued = matches!(self.peek(), Some('<' | '>'));
         self.all_space()?;
         if !self.sees("in") {
             self.miscased(&["in"]);
-            return Err(self.fail_at(self.at + self.tried(&["in"])));
+            let tried = self.tried(&["in"]);
+            return Err(self.fail_at(self.at + tried + usize::from(glued)));
         }
         self.at += 2;
         self.end_of_in()?;
@@ -565,8 +567,7 @@ impl Reader {
             return Ok(false);
         }
         self.at += 8;
-        _ = self.space();
-        if self.eat("\n") {
+        if self.space() || self.eat("\n") {
             _ = self.space();
         }
         self.fill(start + 8, self.at, ' ');
@@ -626,13 +627,33 @@ impl Reader {
             }
         })?;
         let start = self.at;
-        let mut read = self.peek() != Some('[') && self.noting(Self::compound);
-        if read {
+        let offset = self.offset(start);
+        let known = self.simple_coprocs.contains(&offset);
+        let end = self.offset(self.end_at());
+        let mut unclosed = false;
+        self.open_coprocs.push(end);
+        let mut body = |reader: &mut Self, read: fn(&mut Self) -> Res<bool>| {
+            reader.noting(|reader| {
+                let read = read(reader);
+                unclosed |= matches!(read, Err(fail) if fail.at == end);
+                read
+            })
+        };
+        let mut read = !known && self.peek() != Some('[') && body(self, Self::compound);
+        let direct = read;
+        if !known && !read {
+            read = body(self, Self::function) || body(self, Self::named_compound);
+        }
+        _ = self.open_coprocs.pop();
+        if direct {
             self.after_compound(start)?;
-        } else {
-            read = self.noting(Self::function) || self.noting(Self::named_compound);
         }
         if !read {
+            _ = self.simple_coprocs.insert(offset);
+            if unclosed && self.open_coprocs.last() == Some(&end) {
+                self.at = self.end_at();
+                return Ok(true);
+            }
             self.opener_as_word();
             _ = self.eat_while(|c| !ends_word(c));
             if self.space() {
@@ -682,10 +703,14 @@ impl Reader {
             return Err(self.fail());
         }
         let body = self.at;
-        if self.peek() == Some('[') || !self.compound()? {
+        let word = self.peek() == Some('[') || self.sees_keyword("coproc");
+        if word || !self.compound()? {
             return Err(self.fail());
         }
         self.after_compound(body)?;
+        if self.char_at(start) == Some('{') {
+            self.plain_sign(start, start + 1);
+        }
         Ok(true)
     }
 }

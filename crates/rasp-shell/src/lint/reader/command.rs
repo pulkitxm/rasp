@@ -369,6 +369,9 @@ impl Reader {
         if self.done() || !(closes || self.starts_statement()) {
             return Err(self.stuck());
         }
+        if self.peek() == Some('}') && self.look(1).is_none_or(ends_word) {
+            self.plain_sign(self.at, self.at + 1);
+        }
         let start = self.at;
         if self.sees_keyword("time") {
             self.at += 4;
@@ -518,6 +521,30 @@ impl Reader {
         }
     }
 
+    fn array_to_value(&mut self) {
+        let start = self.at;
+        if self.peek() != Some('$') || !self.look(1).is_some_and(is_name_start) {
+            return;
+        }
+        let mut array = false;
+        _ = self.attempt(|reader| {
+            reader.at += 1;
+            _ = reader.eat_while(is_name);
+            while reader.peek() == Some('[') {
+                reader.subscript()?;
+            }
+            _ = reader.space();
+            if reader.eat("+=") || reader.eat("=") {
+                _ = reader.space();
+                array = reader.peek() == Some('(');
+            }
+            Err::<(), _>(reader.fail())
+        });
+        if array {
+            self.note(1066, start, start + 1);
+        }
+    }
+
     pub(super) fn simple(&mut self) -> Res<()> {
         let start = self.at;
         loop {
@@ -535,7 +562,8 @@ impl Reader {
         if self.at > start && self.timed() {
             return self.pipeline();
         }
-        let Some(name) = self.command_name()? else {
+        self.array_to_value();
+        let Some(name) = self.command_name(self.at == start)? else {
             return Ok(());
         };
         let text = self.text_of(name).replace("\\\n", "");
@@ -603,7 +631,7 @@ impl Reader {
         found
     }
 
-    fn command_name(&mut self) -> Res<Option<Word>> {
+    fn command_name(&mut self, first: bool) -> Res<Option<Word>> {
         if self.peek() == Some('\\')
             && self
                 .look(1)
@@ -611,11 +639,11 @@ impl Reader {
         {
             self.at += 1;
         }
-        self.keyword_case();
+        self.keyword_case(first);
         self.argument(true)
     }
 
-    pub(super) fn keyword_case(&mut self) {
+    pub(super) fn keyword_case(&mut self, first: bool) {
         let length = self
             .rest()
             .iter()
@@ -636,7 +664,7 @@ impl Reader {
             self.note(1131, self.at, self.at + length);
         }
         let lower = word.to_ascii_lowercase();
-        if lower != word && KEYWORDS.contains(&lower.as_str()) {
+        if first && lower != word && KEYWORDS.contains(&lower.as_str()) {
             self.note_at(1081, self.at);
         }
     }
@@ -877,6 +905,10 @@ impl Reader {
     }
 
     fn value(&mut self) -> Res<()> {
+        let skipped = self.after_continuations(0);
+        if self.look(skipped) == Some('(') {
+            self.at += skipped;
+        }
         if self.peek() == Some('(') {
             return self.array();
         }

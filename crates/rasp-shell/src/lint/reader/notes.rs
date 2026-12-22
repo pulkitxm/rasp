@@ -120,6 +120,7 @@ const fn clauses(code: u16) -> (Severity, &'static str) {
             Error,
             "Shell functions take no declared parameters. Read `$1`, `$2` and so on.",
         ),
+        1066 => (Error, "A name takes no `$` when it is given a value."),
         1069 => (Error, "Put a space before `[`."),
         1070 => (Error, "The script cannot be read from here on."),
         1072 => (
@@ -142,6 +143,10 @@ const fn clauses(code: u16) -> (Severity, &'static str) {
 
 const fn symbols(code: u16) -> (Severity, &'static str) {
     match code {
+        1077 => (
+            Error,
+            "This is an accent. Use a backquote or `$( )` to run a command.",
+        ),
         1078 => (
             Warning,
             "Is this quoted text closed? The next quote is several lines away.",

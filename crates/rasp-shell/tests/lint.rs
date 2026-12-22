@@ -213,6 +213,7 @@ fn long_lists_and_deep_nesting_take_linear_time() {
         format!("echo {}\n", "[[:alpha:]".repeat(many)),
         format!("echo {}\n", "a*[b] ".repeat(many)),
         format!("a {}\n", "> f ".repeat(many)),
+        "coproc { b\n".repeat(5_000),
     ];
     for script in scripts {
         let started = std::time::Instant::now();

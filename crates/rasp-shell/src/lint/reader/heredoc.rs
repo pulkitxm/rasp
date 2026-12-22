@@ -46,7 +46,7 @@ fn classify(line: &[char], doc: &Heredoc) -> Line {
         None => Line::Ends,
         Some(')') => Line::Close(1119, after + gap),
         Some('#') => Line::Close(1120, after + gap),
-        Some(';' | '&' | '|' | '<' | '>') => Line::Close(1121, after + gap),
+        Some(';' | '&' | '|' | '>') => Line::Close(1121, after + gap),
         Some(_) if gap > 0 => Line::Close(1122, after + gap),
         Some(_) => Line::Text,
     }
