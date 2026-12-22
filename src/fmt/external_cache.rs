@@ -1,17 +1,17 @@
 use std::path::{Path, PathBuf};
 
+use super::stable::Settled;
 use crate::cache::{Lookup, Pending, ResultCache};
 use crate::config::FmtConfig;
 use crate::tools::tool_key::Key;
-use crate::tools::{self, Formatter};
+use crate::tools::{self, Formatter, project_formatter};
 
 pub(super) struct Caches {
     open: Vec<(Formatter, ResultCache)>,
 }
 
 pub(super) enum Cached {
-    Clean,
-    Formatted(String),
+    Known(Settled),
     Miss(Option<Pending>),
 }
 
@@ -53,27 +53,29 @@ impl Caches {
         let Some(results) = self.get(tool) else {
             return Cached::Miss(None);
         };
-        match results.lookup(path, rel, |_: &Option<String>| true) {
-            Lookup::Hit(None) => Cached::Clean,
-            Lookup::Hit(Some(output)) => Cached::Formatted(output),
-            Lookup::Miss(pending) => Cached::Miss(pending.map(|mut pending| {
-                pending.release_bytes();
-                pending
-            })),
-        }
+        cached(results.lookup_covering(path, rel, &Settled::covers))
     }
 
-    pub(super) fn store(
-        &self,
-        tool: Formatter,
-        pending: Option<Pending>,
-        text: &str,
-        output: &str,
-    ) {
+    pub(super) fn lookup_text(&self, tool: Formatter, rel: &str, text: &str) -> Cached {
+        self.get(tool).map_or(Cached::Miss(None), |results| {
+            cached(results.lookup_text(rel, text, &Settled::covers))
+        })
+    }
+
+    pub(super) fn store(&self, tool: Formatter, pending: Option<Pending>, settled: &Settled) {
         if let (Some(results), Some(pending)) = (self.get(tool), pending) {
-            let value = (output != text).then(|| output.to_owned());
-            results.store(pending, &value);
+            results.store(pending, settled);
         }
+    }
+}
+
+fn cached(found: Lookup<(Settled, u128)>) -> Cached {
+    match found {
+        Lookup::Hit((settled, content)) => Cached::Known(settled.known_for(content)),
+        Lookup::Miss(pending) => Cached::Miss(pending.map(|mut pending| {
+            pending.release_bytes();
+            pending
+        })),
     }
 }
 
@@ -117,6 +119,9 @@ fn namespace(
             key.tool(&tools::kotlin::KTLINT)?;
             key.binary(tools::kotlin::java()?)?;
             key.ancestors(files, &[".editorconfig"])?;
+            key.part(Some(project_formatter::identity(files, |path| {
+                project_formatter::formats_kotlin(path).to_string()
+            })))?;
             key.env(&[
                 "KTLINT_",
                 "JAVA_TOOL_OPTIONS",
@@ -124,7 +129,9 @@ fn namespace(
                 "_JAVA_OPTIONS",
             ]);
         }
-        Formatter::GoogleJavaFormat => tools::java::format_identity(&mut key, &config.java)?,
+        Formatter::GoogleJavaFormat => {
+            tools::java::format_identity(&mut key, files, &config.java)?;
+        }
         Formatter::Dart => {
             tools::dart::format_identity(&mut key)?;
             key.ancestors(
