@@ -39,16 +39,9 @@ pub(super) fn write_sass_variable_declaration<'a>(
     let name_span = to_span(decl.name.name.span());
     write!(f, text(source.text_for(&name_span)));
     let value_start = decl.value.span().start;
-    let breaks = statement::write_between(name_span.end, value_start, f);
+    statement::write_between(name_span.end, decl.colon_span.end, Some(value_start), f);
     let ctx = ValueContext { decl_prop: Some("$"), map_break: true, ..ValueContext::default() };
-    let value = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-        write_top_level_value(&decl.value, ctx, f);
-    });
-    if breaks {
-        write!(f, indent(&format_args!(hard_line_break(), dedent(&value))));
-    } else {
-        write!(f, [space(), value]);
-    }
+    write_top_level_value(&decl.value, ctx, f);
 
     for flag in decl.flags {
         let span = to_span(flag.span());
@@ -269,7 +262,7 @@ pub(super) fn write_sass_map<'a>(
             if ctx.map_key && f.options().allow_trailing_comma() {
                 write!(f, if_group_breaks(&text(",")));
             }
-            value::flush_paren_tail_comments(map.span().end.saturating_sub(1), false, true, f);
+            value::flush_paren_tail_comments(map.span().end.saturating_sub(1), true, f);
         });
         write!(
             f,
@@ -418,7 +411,7 @@ pub(super) fn write_broken_tail(
     let mut starts_line = false;
     if let Some((&comment, rest)) = below.split_first()
         && blocks < attached.len()
-        && (outermost || !trailing)
+        && (outermost && rest.is_empty() || !trailing)
     {
         write!(f, [space(), FormatCommentBeforeContent::new(comment, BlockCommentAfter::None)]);
         below = rest;
@@ -638,7 +631,6 @@ fn write_sass_parameters<'a>(parameters: &SassParameters<'a>, f: &mut CssFormatt
         let after_content = !parameters.params.is_empty() || parameters.arbitrary_param.is_some();
         value::flush_paren_tail_comments(
             r_paren,
-            /* body_hard_broken */ false,
             after_content,
             f,
         );
@@ -702,7 +694,6 @@ pub(super) fn write_sass_include<'a>(include: &SassInclude<'a>, f: &mut CssForma
             let after_content = !args.is_empty();
             value::flush_paren_tail_comments(
                 r_paren,
-                /* body_hard_broken */ false,
                 after_content,
                 f,
             );
@@ -1145,18 +1136,15 @@ fn write_same_line_trailing_comments(
 ) -> Option<u32> {
     let mut last_end = None;
     while let Some(comment) = f.context().comments().peek() {
-        if comment.span.end > upper_bound
-            || (comment.inline
-                && value::comment_is_own_line(comment, f.context().source_text()))
-        {
+        if comment.span.end > upper_bound {
             break;
         }
         f.context().comments().take_before(comment.span.end);
         if comment.inline {
             write!(f, FormatLineCommentSuffix::new(comment).with_leading_space());
-        } else {
-            write!(f, [space(), FormatCommentBeforeContent::new(comment, BlockCommentAfter::None)]);
+            return Some(comment.span.end);
         }
+        write!(f, [space(), FormatCommentBeforeContent::new(comment, BlockCommentAfter::None)]);
         last_end = Some(comment.span.end);
     }
     last_end

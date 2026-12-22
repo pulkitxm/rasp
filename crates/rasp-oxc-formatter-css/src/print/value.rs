@@ -933,51 +933,30 @@ pub(super) fn write_value_groups<'a>(
 /// `true` when only whitespace including a newline precedes the comment.
 pub(super) use comments::comment_is_own_line;
 
-/// Comments between the last element and its closing `)`.
-///
-/// - Same-line: glued to the element, `a /* c */)`
-///   - A `//` also forces the group open, so `)` lands on the next line
-/// - Own-line `//`: keeps its own line (DIVERGENCES.md#own-line-trailing-comment-keeps-line)
-/// - Own-line block comment: glued too, like any value-level block comment
-///   - it carries no line semantics, and keeping it own-line would pin a wrapped layout
-///   - With `body_hard_broken` it keeps its own line instead:
-///     the body already prints one element per line, so there is no wrapped layout to pin.
-/// - After a `//`: always a new line (the `//` ends its own line).
-/// - `after_content == false` (`[ /* c */ ]`): the comments ARE the body, nothing to space them off.
-///
-/// Returns true when the last comment was a `//`.
+/// Comments between the last element and its closing `)`: `a /* c */)`.
+/// A `//` ends its line and forces the group open, so `)` lands on the next one.
+/// `after_content == false` (`[ /* c */ ]`): the comments ARE the body, nothing to space them off.
 fn write_paren_tail_comments(
     tail: &[comments::CssComment],
-    body_hard_broken: bool,
     after_content: bool,
     f: &mut CssFormatter<'_, '_>,
-) -> bool {
-    let source = f.context().source_text();
-    let mut after_inline = false;
+) {
     for (i, &comment) in tail.iter().enumerate() {
-        let keeps_line = comment.inline || body_hard_broken;
-        if after_inline {
-            // Already on a fresh line
-        } else if keeps_line && comment_is_own_line(comment, source) {
-            write!(f, hard_line_break());
-        } else if i > 0 || after_content {
+        if i > 0 && !tail[i - 1].inline || i == 0 && after_content {
             write!(f, space());
         }
         write!(f, FormatCommentBeforeContent::new(comment, BlockCommentAfter::None));
-        after_inline = comment.inline;
     }
-    after_inline
 }
 
 /// Drains the comments before `r_paren` and writes them per [`write_paren_tail_comments`].
 pub(super) fn flush_paren_tail_comments(
     r_paren: u32,
-    body_hard_broken: bool,
     after_content: bool,
     f: &mut CssFormatter<'_, '_>,
 ) {
     let tail = f.context().comments().take_before(r_paren);
-    write_paren_tail_comments(tail, body_hard_broken, after_content, f);
+    write_paren_tail_comments(tail, after_content, f);
 }
 
 /// `[a, b]` is a Sass list like `(a, b)`: same construct, same output
@@ -1016,7 +995,6 @@ fn write_bracket_block<'a>(
         // A trailing `//` ends its own line, so `]` stays out of it even with no group to expand here.
         write_paren_tail_comments(
             tail,
-            /* body_hard_broken */ false,
             !bracket.value.is_empty(),
             f,
         );
@@ -1327,10 +1305,7 @@ fn write_led_comma_group<'a>(
                 let prev_end = values[i - 1].span().end;
                 let start = values[i].span().start;
                 if pending.iter().any(|c| {
-                    c.inline
-                        && c.span.start >= prev_end
-                        && c.span.end <= start
-                        && !comment_is_own_line(*c, source)
+                    c.inline && c.span.start >= prev_end && c.span.end <= start
                 }) {
                     sep = Separator::Hard;
                     after_line_comment = ctx.in_args || ctx.in_list;
@@ -1386,7 +1361,6 @@ fn write_led_comma_group<'a>(
                         if !comment.inline
                             || comment.span.start < run_end_pos
                             || comment.span.end > next_start
-                            || comment_is_own_line(comment, f.context().source_text())
                         {
                             break;
                         }
@@ -1959,7 +1933,7 @@ pub(super) fn write_component_value<'a>(
                     }
                     if keep_trailing_comma {
                         flush_paren_tail_comments(
-                            r_paren, /* body_hard_broken */ true, /* after_content */ true, f,
+                            r_paren, /* after_content */ true, f,
                         );
                     } else {
                         let comma = scss::list_comma_start(list, list.elements.len() - 1);
@@ -1992,7 +1966,7 @@ pub(super) fn write_component_value<'a>(
                     write_list_element(&paren.expr, inner_ctx, f);
                 }
                 flush_paren_tail_comments(
-                    r_paren, /* body_hard_broken */ false, /* after_content */ true, f,
+                    r_paren, /* after_content */ true, f,
                 );
             });
             write!(
@@ -2616,7 +2590,7 @@ pub(super) fn write_function<'a>(
         // The comments are the body, glued (`f(/* c */)`, as Prettier)
         let r_paren = func.span().end.saturating_sub(1);
         flush_paren_tail_comments(
-            r_paren, /* body_hard_broken */ false, /* after_content */ false, f,
+            r_paren, /* after_content */ false, f,
         );
         write!(f, ")");
         return;
@@ -2731,7 +2705,7 @@ pub(super) fn write_function<'a>(
         let tail: &'a [comments::CssComment] = f.context().comments().take_before(r_paren);
         if tail.iter().any(|c| c.inline) {
             write_paren_tail_comments(
-                tail, /* body_hard_broken */ false, /* after_content */ true, f,
+                tail, /* after_content */ true, f,
             );
         } else if !tail.is_empty() {
             let inner = format_with(move |f: &mut CssFormatter<'_, 'a>| {

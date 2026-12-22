@@ -932,7 +932,6 @@ fn write_token_run<'a>(
                 write!(f, text(open));
                 value::flush_paren_tail_comments(
                     close_start,
-                    /* body_hard_broken */ false,
                     /* after_content */ false,
                     f,
                 );

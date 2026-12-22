@@ -15,7 +15,7 @@ use oxc_formatter_core::{
 };
 
 use crate::{
-    comments::{BlockCommentAfter, FormatCommentBeforeContent},
+    comments::{BlockCommentAfter, FormatCommentBeforeContent, last_line_has_inline_comment},
     format::to_span,
     print::{
         CssFormatter, format_with, has_comments_between, is_glued,
@@ -54,15 +54,19 @@ pub(super) fn write_less_variable_declaration<'a>(
         write!(f, text(raw.trim_end()));
         if let ComponentValue::LessDetachedRuleset(ruleset) = &decl.value {
             // Plain at-rule semantics: props are lowercased, no `;`
-            if raw.trim_end().ends_with(':') {
-                write!(f, space());
-            } else {
+            if last_line_has_inline_comment(raw.trim_end()) {
                 write!(f, hard_line_break());
+            } else {
+                write!(f, space());
             }
             write_block(&ruleset.block, f);
             return false;
         }
-        write!(f, space());
+        if last_line_has_inline_comment(raw.trim_end()) {
+            write!(f, hard_line_break());
+        } else {
+            write!(f, space());
+        }
         false
     } else if inline_after_colon {
         // Inline comment AFTER the colon only: still a variable;
