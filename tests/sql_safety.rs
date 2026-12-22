@@ -281,3 +281,90 @@ fn large_file_skip_fail_fails_the_run() {
         );
     }
 }
+
+#[test]
+fn files_of_every_shape_are_formatted_once() {
+    let ansi = config("ansi", "");
+    let postgres = config("postgres", "");
+    let files = [
+        ("empty.sql", "", ""),
+        ("mark.sql", "\u{feff}", "\u{feff}"),
+        ("blank.sql", "   \n\n", "\n"),
+        ("no end.sql", "SELECT  a FROM t", "SELECT a FROM t\n"),
+        (
+            "wide.sql",
+            "SELECT  'héllo 日本 😀' AS b,c FROM t -- é\n",
+            "SELECT 'héllo 日本 😀' AS b, c FROM t -- é\n",
+        ),
+        (
+            "windows.sql",
+            "SELECT\r\n    a\r\n    ,b\r\nFROM t WHERE c = 'p\r\nq' AND   d = 2;\r\n",
+            "SELECT\r\n    a\r\n    , b\r\nFROM t WHERE c = 'p\r\nq' AND d = 2;\r\n",
+        ),
+        (
+            "nested/pg/cast.sql",
+            "SELECT  a::int FROM t WHERE b @> c;\n",
+            "SELECT a::int FROM t WHERE b @> c;\n",
+        ),
+    ];
+    let mut all = vec![
+        (".sqruff", ansi.as_str()),
+        ("nested/pg/.sqruff", postgres.as_str()),
+    ];
+    all.extend(files.map(|(rel, text, _)| (rel, text)));
+    let dir = project(&all);
+    let locked = dir.path().join("windows.sql");
+    let mut permissions = std::fs::metadata(&locked).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&locked, permissions).unwrap();
+    let output = rasp(dir.path(), &["fmt", "."]);
+    for (rel, text, expected) in files {
+        let result = read(dir.path(), rel);
+        if rel == "windows.sql" && !output.status.success() {
+            assert_eq!(result, text, "{}", stderr(&output));
+            assert!(stderr(&output).contains(rel), "{}", stderr(&output));
+        } else {
+            assert_eq!(result, expected, "{rel}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_is_not_replaced_by_a_file() {
+    let dir = project(&[("db/a.sql", "SELECT  a FROM t;\n")]);
+    std::os::unix::fs::symlink("db/a.sql", dir.path().join("link.sql")).unwrap();
+    let output = rasp(dir.path(), &["fmt", "."]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(dir.path().join("link.sql").is_symlink());
+    assert_eq!(read(dir.path(), "db/a.sql"), "SELECT a FROM t;\n");
+}
+
+#[test]
+fn a_very_large_file_is_named_and_left() {
+    let large = "INSERT INTO t VALUES (1,  'a');\n".repeat(40_000);
+    let dir = project(&[("dump.sql", &large)]);
+    let output = rasp(dir.path(), &["fmt", "."]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(stderr(&output).contains("dump.sql"), "{}", stderr(&output));
+    assert!(read(dir.path(), "dump.sql") == large);
+}
+
+#[test]
+fn a_setting_inside_the_file_brings_in_no_other_rules() {
+    let text =
+        "-- sqlfluff:max_line_length:100\nSELECT a,  b c, count(1) FROM t e WHERE x = NULL;\n";
+    let dir = project(&[("a.sql", text)]);
+    let output = rasp(dir.path(), &["fmt", "."]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(read(dir.path(), "a.sql"), text.replace(",  b", ", b"));
+}
+
+#[test]
+fn a_backslash_at_the_end_of_a_string_keeps_the_next_string() {
+    let text = "SELECT 'C:\\', 'as  x, ' FROM t -- it's\n";
+    let dir = project(&[("a.sql", text)]);
+    let output = rasp(dir.path(), &["fmt", "."]);
+    assert_eq!(read(dir.path(), "a.sql"), text);
+    assert!(stderr(&output).contains("a.sql"), "{}", stderr(&output));
+}

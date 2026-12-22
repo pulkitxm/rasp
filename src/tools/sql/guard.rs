@@ -101,12 +101,14 @@ pub(super) fn compare(before: &str, after: &str, allowed: &Allowed<'_>) -> Resul
         readings.truncate(1);
     }
     let whole = |syntax: &Syntax| Lexer::new(before, *syntax).all(|token| token.complete);
-    let syntax = match readings.as_slice() {
-        [first, second] if !whole(first) && whole(second) => second,
-        [first, ..] => first,
-        [] => return Ok(()),
-    };
-    compare_reading(before, after, *syntax, allowed, &keywords)
+    if readings.len() > 1 && readings.iter().any(whole) {
+        readings.retain(whole);
+    } else {
+        readings.truncate(1);
+    }
+    readings
+        .into_iter()
+        .try_for_each(|syntax| compare_reading(before, after, syntax, allowed, &keywords))
 }
 
 const KEYWORD_SETS: &[&str] = &[

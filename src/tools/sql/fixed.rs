@@ -160,18 +160,20 @@ impl Setup {
 
     pub(super) fn lint(&self, path: &Path, source: &str) -> Result<LintedFile> {
         let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
+        self.run(path, text, false)
+    }
+
+    fn run(&self, path: &Path, text: &str, fix: bool) -> Result<LintedFile> {
         self.linter
-            .lint_string(text, Some(path.to_string_lossy().into_owned()), false)
+            .render_string(text, path.to_string_lossy().into_owned(), &self.config)
+            .and_then(|rendered| self.linter.lint_rendered(rendered, fix))
             .map_err(|error| anyhow!("{}", error.value))
     }
 
     pub(super) fn fix(&self, path: &Path, source: &str) -> Result<Fixed> {
         let text = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
         rules::start_recording(only_moves_text);
-        let linted = self
-            .linter
-            .lint_string(text, Some(path.to_string_lossy().into_owned()), true)
-            .map_err(|error| anyhow!("{}", error.value));
+        let linted = self.run(path, text, true);
         let changes = rules::take_recorded();
         let file = linted?;
         let unparsable_ok = self
@@ -193,7 +195,8 @@ impl Setup {
             if ending == "\n" {
                 fixed.push_str(&patch.fixed_raw);
             } else {
-                fixed.push_str(&patch.fixed_raw.replace('\n', ending));
+                let unix = patch.fixed_raw.replace("\r\n", "\n");
+                fixed.push_str(&unix.replace('\n', ending));
             }
             at = patch.source_slice.end;
         }
