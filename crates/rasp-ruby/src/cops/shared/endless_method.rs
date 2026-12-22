@@ -5,17 +5,40 @@ use crate::rewriter::Corrector;
 use crate::source::RubyStr;
 use crate::util::spaces;
 
+#[must_use]
+pub fn receiver_text<'a>(node: Node<'a>) -> &'a str {
+    node.loc_keyword()
+        .zip(node.loc_name())
+        .filter(|_| node.is(Kind::Defs))
+        .map_or("", |(keyword, name)| {
+            keyword.end().with_end(name.begin_pos()).source().lstrip()
+        })
+}
+
+#[must_use]
+pub fn ambiguous_operation(node: Node<'_>) -> Option<Node<'_>> {
+    let parent = node.parent()?;
+    let operands: &[usize] = match parent.kind() {
+        Kind::If => &[1, 2],
+        Kind::And | Kind::Or => &[0],
+        Kind::While | Kind::Until => &[1],
+        _ => &[],
+    };
+    operands
+        .iter()
+        .any(|&index| parent.node(index).is_some_and(Node::is_any_def))
+        .then_some(parent)
+}
+
+#[must_use]
+pub fn is_ambiguous_enclosing_operation(operation: Node<'_>) -> bool {
+    operation.kind().is_operator_keyword() || operation.is_modifier_form()
+}
+
 pub fn correct_to_multiline<'a>(cx: &Cx<'a>, fix: &mut Corrector<'a>, node: Node<'a>) {
-    let (Some(keyword), Some(name), Some(body)) =
-        (node.loc_keyword(), node.loc_name(), node.body())
-    else {
+    let Some(body) = node.body() else {
         cx.abort();
         return;
-    };
-    let receiver = if node.is(Kind::Defs) {
-        keyword.end().with_end(name.begin_pos()).source().lstrip()
-    } else {
-        ""
     };
     let arguments = node
         .args_node()
@@ -24,7 +47,8 @@ pub fn correct_to_multiline<'a>(cx: &Cx<'a>, fix: &mut Corrector<'a>, node: Node
     fix.replace(
         node,
         format!(
-            "def {receiver}{}{arguments}\n{}{}\n{}end",
+            "def {}{}{arguments}\n{}{}\n{}end",
+            receiver_text(node),
             node.method_name(),
             cx.indentation(node),
             body.source(),
