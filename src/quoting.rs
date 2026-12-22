@@ -277,11 +277,27 @@ fn sql(text: &str) -> Lexed {
         _ = escaped.code(0, None);
         found.strings.append(&mut escaped.found.strings);
         join(&mut found.strings);
-        if !escaped.is_unclosed {
+        if !escaped.is_unclosed && escapes_quotes(text) {
             found.comments = escaped.found.comments;
         }
     }
     found
+}
+
+fn escapes_quotes(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut balance = 0_i64;
+    for at in memchr::memchr_iter(b'\\', bytes) {
+        if !matches!(bytes.get(at + 1), Some(b'\'' | b'"')) {
+            continue;
+        }
+        match bytes.get(at + 2) {
+            Some(next) if next.is_ascii_alphanumeric() => balance += 1,
+            None | Some(b' ' | b',' | b')' | b';' | b'|' | b'\r' | b'\n') => balance -= 1,
+            _ => {}
+        }
+    }
+    balance > 0
 }
 
 fn php(text: &str) -> Lexed {
@@ -425,6 +441,7 @@ impl<'a> Scanner<'a> {
             if byte == b'<'
                 && let Some(end) = self.heredoc(i)
             {
+                self.last = end.checked_sub(1);
                 i = end;
                 continue;
             }
@@ -600,6 +617,9 @@ impl<'a> Scanner<'a> {
             .map_or(0, |start| start + 1);
         let word = before.get(start..).unwrap_or(&[]);
         if word == b"def" {
+            return false;
+        }
+        if gap.is_empty() && self.bytes.get(at) == Some(&b'?') {
             return false;
         }
         if RUBY_KEYWORDS.contains(&word) {
@@ -918,10 +938,29 @@ mod tests {
     }
 
     #[test]
+    fn a_ruby_literal_may_follow_a_shift_and_no_method_call_is_a_character() {
+        for text in [
+            "a[0] << %(b # c)",
+            "a[0] << %(it's #{b})",
+            "a() << /[#']/",
+            "a[0] << ?\"",
+            "a = \"#{b.unless?} it is # c\"",
+            "a = \"#{b.in?}\"",
+        ] {
+            let text = format!("{text} # d\n# e\n");
+            assert_eq!(comments(&text, Lang::Ruby), ["# d", "# e"], "{text}");
+        }
+    }
+
+    #[test]
     fn a_backslash_before_a_quote_in_sql_is_read_as_the_file_means_it() {
         for (text, expected) in [
             ("a ('it\\'s'); -- b\n-- c\n", vec!["-- b", "-- c"]),
             ("a ('it\\'s -- x'); -- b\n", vec!["-- b"]),
+            (
+                "a 'c:\\'; -- b\na 'd:\\' || 'it''s'; -- c\n-- can't\n",
+                vec!["-- b", "-- c", "-- can't"],
+            ),
             ("a ('c:\\'); -- b\n", vec!["-- b"]),
         ] {
             assert_eq!(comments(text, Lang::Sql), expected, "{text}");

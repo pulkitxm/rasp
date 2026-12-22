@@ -622,7 +622,6 @@ fn skip_hole(bytes: &[u8], from: usize, hole: Hole, depth: usize) -> usize {
             continue;
         } else if is_python {
             match byte {
-                b'\n' => return i,
                 b'(' | b'[' => brackets += 1,
                 b')' | b']' => brackets = brackets.saturating_sub(1),
                 b':' if nested == 0 && brackets == 0 => return skip_format(bytes, i, depth),
@@ -667,6 +666,23 @@ fn raw_swift_string(bytes: &[u8], start: usize) -> Option<usize> {
     )
 }
 
+const LONGEST_SASS_HOLE: usize = 1024;
+
+fn skip_sass_hole(bytes: &[u8], from: usize) -> Option<usize> {
+    let mut open = 0_usize;
+    let rest = bytes.get(from..)?.iter().take(LONGEST_SASS_HOLE);
+    for (index, byte) in rest.enumerate() {
+        match byte {
+            b'{' => open += 1,
+            b'}' if open == 0 => return Some(from + index + 1),
+            b'}' => open -= 1,
+            b'\n' => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
 fn bare_url(bytes: &[u8], start: usize) -> Option<usize> {
     let rest = bytes.get(start..)?;
     if !rest.get(..4)?.eq_ignore_ascii_case(b"url(") {
@@ -676,12 +692,16 @@ fn bare_url(bytes: &[u8], start: usize) -> Option<usize> {
     if matches!(first, Some(b'"' | b'\'')) {
         return None;
     }
-    let stop = rest
-        .iter()
-        .skip(4)
-        .position(|byte| matches!(byte, b')' | b'(' | b'"' | b'\'' | b'\n'))?;
-    let close = stop + 4;
-    (rest.get(close) == Some(&b')')).then_some(start + close + 1)
+    let mut i = start + 4;
+    loop {
+        match bytes.get(i)? {
+            b')' => return Some(i + 1),
+            b'(' | b'"' | b'\'' | b'\n' => return None,
+            b'\\' => i += 2,
+            b'#' if bytes.get(i + 1) == Some(&b'{') => i = skip_sass_hole(bytes, i + 2)?,
+            _ => i += 1,
+        }
+    }
 }
 
 pub(crate) fn position(bytes: &[u8], from: usize, needle: &[u8]) -> Option<usize> {
@@ -730,8 +750,9 @@ fn triple_string(bytes: &[u8], start: usize, fence: Fence) -> Option<usize> {
 }
 
 fn cpp_raw_string(bytes: &[u8], start: usize) -> Option<usize> {
-    let is_whole = !is_identifier_before(bytes, start) || is_encoding_before(bytes, start);
-    if !is_whole || !bytes.get(start..)?.starts_with(b"R\"") {
+    if !bytes.get(start..)?.starts_with(b"R\"")
+        || (is_identifier_before(bytes, start) && !is_encoding_before(bytes, start))
+    {
         return None;
     }
     let body = start + 2;
@@ -954,7 +975,8 @@ mod tests {
             Lang::Scss,
         ] {
             for piece in [
-                "f\"{", "\"${", "\"\\(", "$\"{", "{\"", "url(", "url(a)", "#", "R\"", "f\"{a:{",
+                "f\"{", "\"${", "\"\\(", "$\"{", "{\"", "url(", "url(a)", "url(#{", "#", "R\"",
+                "f\"{a:{",
             ] {
                 drop(lex(&piece.repeat(50_000), lang));
             }
@@ -973,6 +995,10 @@ mod tests {
             ("a = f\"{x[1:2]:%H'%M}\"  # b\n", Lang::Python),
             ("a = f\"{x!r:{'>'}{w}}\"  # b\n", Lang::Python),
             ("if\"{\" == a:  # b\n", Lang::Python),
+            ("a = f\"{\n  b[\"c\"]\n}\"  # b\n", Lang::Python),
+            ("a = f\"{\n  b\n}\"\nc = '''\n# d\n'''\n# b\n", Lang::Python),
+            ("a{b:url(https://c/#{d($e)}/f)} // b\n", Lang::Scss),
+            ("a{b:url(//c?d=\\\"e\\\":\\(4\\))} // b\n", Lang::Scss),
             ("a{b:url($c + \"/d)\")} // b\n", Lang::Scss),
             ("a{b:url(//c/d)} // b\n", Lang::Scss),
         ] {
