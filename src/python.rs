@@ -766,10 +766,9 @@ pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
     ruff::finish_notebooks(|before, after| {
         sort_notebook(&after, &wide_integers(before)).unwrap_or(after)
     });
-    Ok(code(match invocation.mode {
-        Mode::Format => crate::fmt::on_large_stacks(|| ruff::run(invocation.args))??,
-        Mode::Check => ruff::run(invocation.args)?,
-    }))
+    Ok(code(crate::fmt::on_large_stacks(|| {
+        ruff::run(invocation.args)
+    })??))
 }
 
 fn relay(mode: Mode, user_args: &[OsString]) -> Result<u8> {
