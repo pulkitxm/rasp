@@ -688,6 +688,27 @@ fn a_doctor_run_that_crashes_reports_no_score() {
 }
 
 #[test]
+fn a_doctor_score_without_ruff_is_partial_and_does_not_pass() {
+    let project = Project::new(&[
+        (
+            "pyproject.toml",
+            "[project]\nname = \"a\"\nversion = \"1.0.0\"\n",
+        ),
+        ("a.py", "import os\n"),
+        ("b.py", "import os\n"),
+    ]);
+    let whole = json(&project.rasp(&["doctor", "--format", "json"], ""));
+    assert_eq!(whole["partial"], false, "{whole}");
+    let output = project.rasp(&["doctor", "--format", "json"], "ruff=b.py");
+    let report = json(&output);
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output));
+    assert_eq!(report["partial"], true, "{report}");
+    assert_eq!(report["summary"]["gate"]["passed"], false, "{report}");
+    let reasons = report["summary"]["gate"]["reasons"].to_string();
+    assert!(reasons.contains("ruff failed"), "{report}");
+}
+
+#[test]
 fn a_stopped_engine_still_reports_what_it_wrote() {
     let names: Vec<String> = (0..60).map(|n| format!("a{n:02}")).collect();
     let files: Vec<(String, &str)> = names
