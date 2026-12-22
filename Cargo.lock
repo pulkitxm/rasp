@@ -4606,6 +4606,7 @@ name = "rasp-crash"
 version = "0.1.6"
 dependencies = [
  "serde",
+ "serde_json",
 ]
 
 [[package]]

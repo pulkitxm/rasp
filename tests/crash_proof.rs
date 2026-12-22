@@ -468,7 +468,7 @@ fn a_notebook_keeps_its_wide_integers_when_another_file_crashes() {
         (&["lint", "--fix", "."], "ruff"),
     ] {
         let expected = Project::new(&files);
-        _ = expected.rasp(arguments, "");
+        assert_eq!(expected.rasp(arguments, "").status.code(), Some(0));
         for _ in 0..5 {
             let project = Project::new(&files);
             let output = project.rasp(arguments, &format!("{engine}=z.py"));
