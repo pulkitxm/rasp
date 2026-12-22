@@ -527,6 +527,15 @@ pub(super) fn is_brace(word: &Word) -> bool {
     pieces(&skeleton(word)).contains(&Piece::Brace)
 }
 
+pub(in crate::lint::checks) fn only_braces(word: &Word) -> bool {
+    let text = skeleton(word);
+    let found = pieces(&text);
+    found.contains(&Piece::Brace)
+        && !found
+            .iter()
+            .any(|piece| matches!(piece, Piece::Text(text) if text.chars().any(|c| c != '\u{1}')))
+}
+
 pub(super) fn constant(word: &Word) -> Option<String> {
     let mut out = String::new();
     for (at, part) in word.parts.iter().enumerate() {

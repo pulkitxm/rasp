@@ -1,6 +1,7 @@
 use super::super::tree::{Id, Tree};
 use super::super::words::{closes_test, literal};
 use super::commands::{Cmd, globs};
+use super::tests::only_braces;
 use super::{Lint, Severity};
 use crate::ast::{Command, DblQuoted, TestExpr, Word, WordPart};
 use crate::token::Token;
@@ -245,6 +246,9 @@ fn inspect(lint: &mut Lint<'_, '_>, cond: &Cond<'_>) {
 }
 
 fn alone(lint: &mut Lint<'_, '_>, word: &Word) {
+    if only_braces(word) {
+        return;
+    }
     let text = literal(word);
     if text.as_deref() == Some("1") {
         lint.span(

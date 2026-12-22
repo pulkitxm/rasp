@@ -10,6 +10,7 @@ use super::words::{
 use crate::ast::{
     ArithmExpr, Assign, Command, DeclClause, Loop, ParamExp, TestExpr, Word, WordPart,
 };
+use crate::lexer::MASK;
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -800,18 +801,18 @@ impl<'a> Vars<'a> {
     fn bracket(&mut self, args: &[(Id, &'a Word)]) {
         let mut before = Some("[");
         for (at, (_, word)) in args.iter().enumerate() {
-            let after = args.get(at + 1).and_then(|(_, word)| plain(word));
+            let after = args.get(at + 1).and_then(|(_, word)| joint(word));
             if matches!(
                 before,
                 Some("[" | "!" | "-a" | "-o" | "(" | "-n" | "-z" | "-v")
-            ) && matches!(after, None | Some("]" | "-a" | "-o" | ")"))
+            ) && matches!(after, None | Some("]" | "]]" | "-a" | "-o" | ")"))
             {
                 self.guard_word(word);
                 if before == Some("-v") {
                     self.set_name(word);
                 }
             }
-            before = plain(word);
+            before = joint(word);
         }
     }
 
@@ -833,6 +834,12 @@ impl<'a> Vars<'a> {
             }
         }
     }
+}
+
+fn joint(word: &Word) -> Option<&str> {
+    let text = plain(word)?;
+    let grouped = matches!(text, "\\(" | "\\)") || text.chars().eq([MASK]);
+    Some(if grouped { "-a" } else { text })
 }
 
 fn is_target(tree: &Tree<'_>, id: Id) -> bool {

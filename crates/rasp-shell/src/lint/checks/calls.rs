@@ -1,5 +1,5 @@
 use super::super::tree::Id;
-use super::super::words::{assign_name, literal, param_name};
+use super::super::words::{assign_name, literal, param_name, sole_part};
 use super::commands::{Cmd, leading};
 use super::{Lint, Severity};
 use crate::ast::{ParamExp, SubstForm, Word, WordPart};
@@ -46,12 +46,9 @@ fn same_value(lint: &mut Lint<'_, '_>, id: Id) {
 }
 
 fn lone_param(word: &Word) -> Option<&ParamExp> {
-    let mut parts = word.parts.iter().flat_map(|part| match part {
-        WordPart::Double(double) => double.parts.as_slice(),
-        part => std::slice::from_ref(part),
-    });
-    match (parts.next(), parts.next()) {
-        (Some(WordPart::Param(param)), None) => Some(param),
+    let quoted = |part: &WordPart| matches!(part, WordPart::Single(_));
+    match sole_part(word)? {
+        WordPart::Param(param) if !word.parts.iter().any(quoted) => Some(param),
         _ => None,
     }
 }

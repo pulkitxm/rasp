@@ -80,6 +80,15 @@ pub(super) fn is_field(param: &ParamExp) -> bool {
     name.is_some_and(|name| name.value.contains(MASK))
 }
 
+pub(super) fn sole_part(word: &Word) -> Option<&WordPart> {
+    let mut parts = word.parts.iter().flat_map(|part| match part {
+        WordPart::Double(double) if !double.dollar => double.parts.as_slice(),
+        WordPart::Single(single) if !single.dollar && single.value.is_empty() => &[],
+        part => std::slice::from_ref(part),
+    });
+    parts.next().filter(|_| parts.next().is_none())
+}
+
 pub(super) fn closes_test(text: &str) -> bool {
     matches!(text, "]" | "]]")
 }

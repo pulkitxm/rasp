@@ -70,6 +70,16 @@ impl Lint<'_, '_> {
             if operator(stmt.cmd.as_ref()).is_some());
         self.depth(id) - if joined { 0 } else { 2 }
     }
+
+    pub(super) fn first_mark(&self, id: Id) -> usize {
+        let text = self.tree.text(self.tree.span(id));
+        self.mark(id) - negations(text).saturating_sub(1)
+    }
+}
+
+fn negations(text: &str) -> usize {
+    let signs = text.chars().take_while(|c| matches!(c, '!' | ' ' | '\t'));
+    signs.filter(|c| *c == '!').count()
 }
 
 impl Builder<'_, '_> {
@@ -175,7 +185,10 @@ impl Builder<'_, '_> {
     fn statement(&self, id: Id, stmt: &Stmt, parent: Id, above: usize) -> Level {
         let first = id == parent + 1;
         let around = self.tree.node(parent);
-        let mut depth = above + usize::from(stmt.negated) + usize::from(stmt.background);
+        let mut depth = above + usize::from(stmt.background);
+        if stmt.negated {
+            depth += negations(self.tree.text(self.tree.span(id)));
+        }
         let nested = matches!(around, Node::Command(Command::Binary(_))) && first;
         if !nested && self.directives.annotates(self.tree.span(id).0) {
             depth += 1;

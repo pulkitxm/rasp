@@ -492,7 +492,9 @@ impl Reader {
         let regex = self.sees("=~");
         if !self.comparison() {
             self.sum_in_test();
-            let ahead = matches!(self.peek(), Some('-' | '"' | '\'' | '\\')) && !self.sees_join();
+            let ahead = matches!(self.peek(), Some('-' | '"' | '\'' | '\\'))
+                && !self.sees_join()
+                && !self.sees("\\)");
             return if ahead {
                 Err(self.fail_at(op + 1 + self.quoted_operator(op + 1)))
             } else {

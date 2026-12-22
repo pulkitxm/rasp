@@ -1,4 +1,4 @@
-use super::cond::{Cond, NUMERIC_OPS, Op, Operand, Piece, Test, pieces, tests};
+use super::cond::{Cond, NUMERIC_OPS, Op, Operand, Piece, Test, only_braces, pieces, tests};
 use super::{Lint, Severity};
 use crate::ast::{Command, WordPart};
 use crate::lint::checks::wording::Enabled;
@@ -133,7 +133,7 @@ fn single(lint: &mut Lint<'_, '_>, test: &Test<'_>) {
 }
 
 fn alone(lint: &mut Lint<'_, '_>, x: Operand<'_>) {
-    if fixed(&x.word.parts) {
+    if !only_braces(x.word) && fixed(&x.word.parts) {
         return;
     }
     let parts = match x.word.parts.as_slice() {
