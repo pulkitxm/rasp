@@ -2,7 +2,8 @@ use std::collections::HashMap;
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock};
 
 use anyhow::{Result, anyhow};
 use rasp_shell::{
@@ -85,6 +86,8 @@ fn is_shader(text: &str) -> bool {
             })
 }
 
+static FORMATTER: LazyLock<Formatter> = LazyLock::new(Formatter::default);
+
 impl ShellFormat {
     const fn options(&self) -> Option<Options> {
         let lang = match self.language_dialect {
@@ -131,7 +134,8 @@ pub(crate) fn format(path: &Path, text: &str, options: &ShellFormat) -> Result<S
     if is_shader(text) {
         return Ok(text.to_owned());
     }
-    Formatter::default()
+    FORMATTED.store(true, Ordering::Relaxed);
+    FORMATTER
         .format(
             &std::path::absolute(path)?,
             text,
@@ -290,15 +294,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
     let checked: Vec<_> = crate::fmt::on_large_stacks(|| {
         scripts
             .par_iter()
-            .map(|(script, config)| {
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    check(root, script, &given, config.as_ref())
-                }))
-                .unwrap_or_else(|panic| {
-                    let reason = super::panic_message(panic.as_ref());
-                    Err(format!("the shell linter panicked: {reason}"))
-                })
-            })
+            .map(|(script, config)| check(root, script, &given, config.as_ref()))
             .collect()
     })?;
     let mut in_configs = std::collections::BTreeSet::new();
@@ -335,6 +331,31 @@ struct Comment {
     code: u16,
     message: String,
     fix: Option<()>,
+}
+
+static FORMATTED: AtomicBool = AtomicBool::new(false);
+
+fn without_effect(name: &str) -> Option<String> {
+    std::env::var_os(name).map(|_| {
+        format!("{name} has no effect, because rasp formats and lints shell scripts itself")
+    })
+}
+
+pub(crate) fn formatter_note() -> Option<String> {
+    FORMATTED
+        .load(Ordering::Relaxed)
+        .then(|| without_effect("RASP_SHFMT"))
+        .flatten()
+}
+
+pub(crate) fn linter_note() -> Option<String> {
+    without_effect("RASP_SHELLCHECK")
+}
+
+pub(crate) fn is_called_by_actionlint() -> bool {
+    std::env::var_os(SERVE).is_some()
+        && std::env::args().nth(1).as_deref() == Some("--norc")
+        && std::env::args().next_back().as_deref() == Some("-")
 }
 
 pub(crate) fn serve(args: impl Iterator<Item = String>) -> Result<ExitCode> {

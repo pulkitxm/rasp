@@ -83,6 +83,13 @@ impl Reader {
         Err(self.fail())
     }
 
+    pub(super) fn quoted_escape(&mut self) {
+        if self.look(1) == Some('\r') {
+            self.note_at(1017, self.at + 1);
+        }
+        self.at += 2;
+    }
+
     pub(super) fn double_quotes(&mut self) -> Res<()> {
         let start = self.at;
         self.within(start, |reader| reader.quoted_text(start))
@@ -99,7 +106,7 @@ impl Reader {
                     self.at += 1;
                     return Ok(());
                 }
-                '\\' => self.at += 2,
+                '\\' => self.quoted_escape(),
                 '$' => self.dollar(true)?,
                 '`' => self.backquotes(true)?,
                 _ => {

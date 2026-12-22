@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use super::command::SWALLOWED;
 use super::word::{QUOTES_DOUBLE, ends_word};
 use super::{Fail, Reader, Res, Text, is_name, is_space};
@@ -96,7 +98,8 @@ impl Reader {
         if word.is_empty() {
             return Err(self.fail());
         }
-        let raw = self.slice(start, self.at);
+        let returned = self.peek() == Some('\r');
+        let raw = self.slice(start, self.at + usize::from(returned));
         let whole = match raw {
             [open @ ('\'' | '"'), inner @ .., close] if open == close && !inner.contains(open) => {
                 Some(inner.to_vec())
@@ -104,10 +107,7 @@ impl Reader {
             _ => None,
         };
         let quoted = whole.is_some() || raw.contains(&'\\');
-        let mut token = whole.unwrap_or_else(|| unescaped(raw));
-        if self.line_ends_with_return() {
-            token.push('\r');
-        }
+        let token = whole.unwrap_or_else(|| unescaped(raw));
         if !quoted && token.contains(&'$') {
             self.mask(start, self.at, |c| !is_name(c));
         }
@@ -118,16 +118,9 @@ impl Reader {
             quoted,
             token,
             start: self.offset(start),
-            stop: self.offset(self.at),
+            stop: self.offset(self.at + usize::from(returned)),
         });
         Ok(())
-    }
-
-    fn line_ends_with_return(&self) -> bool {
-        self.rest()
-            .split(|c| *c == '\n')
-            .next()
-            .is_some_and(|line| line.ends_with(&['\r']))
     }
 
     pub(super) fn heredoc_bodies(&mut self) -> Res<()> {
@@ -203,19 +196,24 @@ impl Reader {
 
     fn missing_token(&mut self, doc: &Heredoc, start: usize) {
         let body = self.slice(start, self.end_at());
-        let codes: &[u16] = if contains(body, &doc.token) {
-            if doc.token.contains(&'\n') {
-                &[1041]
-            } else {
-                &[1041, 1042]
-            }
+        let code = if contains(body, &doc.token) {
+            1041
         } else if contains_any_case(body, &doc.token) {
-            &[1043]
+            1043
         } else {
-            &[1044]
+            1044
         };
-        for code in codes {
-            self.note_offsets(*code, doc.start, doc.stop);
+        let close: BTreeSet<String> = body
+            .split(|c| *c == '\n')
+            .filter(|line| code == 1041 && contains(line, &doc.token))
+            .map(|line| line.iter().collect())
+            .collect();
+        self.note_offsets(code, doc.start, doc.stop);
+        for line in close {
+            self.note_offsets(1042, doc.start, doc.stop);
+            if let Some(note) = self.notes.last_mut() {
+                note.message = format!("This line has the end token next to other text: `{line}`.");
+            }
         }
     }
 
@@ -224,7 +222,7 @@ impl Reader {
             || !self
                 .slice(start, stop)
                 .iter()
-                .any(|c| matches!(c, '$' | '`') || QUOTES_DOUBLE.contains(c))
+                .any(|c| matches!(c, '$' | '`' | '\r') || QUOTES_DOUBLE.contains(c))
         {
             return Ok(());
         }
@@ -238,7 +236,7 @@ impl Reader {
         let read = self.within_offset(doc.op, |reader| {
             while let Some(c) = reader.peek() {
                 match c {
-                    '\\' => reader.at += 2,
+                    '\\' => reader.quoted_escape(),
                     '$' => reader.dollar(true)?,
                     '`' => reader.backquotes(false)?,
                     _ => {

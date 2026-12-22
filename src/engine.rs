@@ -966,6 +966,7 @@ pub(crate) fn to_diagnostics(
     }
     let index = LineIndex::new(text);
     let suppressed = suppressions(text, &index);
+    let mut shown = rules::ShownLines::default();
     let mut diagnostics = Vec::with_capacity(found.len());
     for (rule, severity, finding) in found {
         let (line, column) = index.position(text, finding.start);
@@ -973,12 +974,6 @@ pub(crate) fn to_diagnostics(
         if is_suppressed(&suppressed, line, &rule) {
             continue;
         }
-        let source = Some(
-            rules::mask_secrets(index.line_text(text, line))
-                .chars()
-                .take(240)
-                .collect::<String>(),
-        );
         diagnostics.push(Diagnostic {
             fixable: finding.fix.is_some(),
             rule,
@@ -989,7 +984,7 @@ pub(crate) fn to_diagnostics(
             end_line,
             end_column,
             message: finding.message,
-            source,
+            source: Some(shown.get(&index, text, line)),
         });
     }
     diagnostics

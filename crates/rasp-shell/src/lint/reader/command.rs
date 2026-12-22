@@ -85,6 +85,10 @@ impl Reader {
     }
 
     pub(super) fn newline(&mut self) -> Res<bool> {
+        if self.sees("\r\n") {
+            self.note_at(1017, self.at);
+            self.at += 1;
+        }
         if self.peek() != Some('\n') {
             return Ok(false);
         }

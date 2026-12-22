@@ -255,7 +255,7 @@ pub(super) fn compares(assign: &Assign) -> bool {
 pub(super) fn split_name(assign: &Assign) -> bool {
     assign.name.as_ref().is_some_and(|name| {
         let len = (name.end.offset() - name.pos.offset()) as usize;
-        is_name(&name.value) && len > name.value.len()
+        is_name(&name.value) && len > name.value.len() + 1
     })
 }
 

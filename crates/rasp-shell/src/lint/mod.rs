@@ -31,7 +31,7 @@ use flow::Flow;
 use reader::{End, Reading};
 use shell::{Named, Program, Shell};
 use sourced::{Library, Shelf};
-use tree::{Id, Tree};
+use tree::{Id, Tree, ends_with_return};
 
 pub use config::{CONFIG_NAMES, Config, LintOptions, Source};
 pub use decode::decode;
@@ -240,8 +240,13 @@ fn script(path: &Path, text: &str, mut reading: Reading, options: LintOptions<'_
         let empty = File::default();
         let library = Library::default();
         let tree = Tree::new(text, &empty, &library);
-        let mut found = header.found;
-        found.retain(|raw| raw.code != 1071 || !reading.directives.disables(1071, 0));
+        let read = leading_comments(text);
+        let mut found = reading.notes;
+        found.retain(|raw| raw.start < read);
+        if found.iter().all(|raw| raw.code != 1072) {
+            found.extend(header.found);
+        }
+        found.retain(|raw| !reading.directives.disables(raw.code, raw.start));
         return places(&tree, found);
     }
     let lang = if path
@@ -313,11 +318,21 @@ fn script(path: &Path, text: &str, mut reading: Reading, options: LintOptions<'_
     places(&tree, found)
 }
 
+fn leading_comments(text: &str) -> usize {
+    text.split_inclusive('\n')
+        .take_while(|line| {
+            let line = line.trim();
+            line.is_empty() || line.starts_with(['#', '\u{feff}'])
+        })
+        .map(str::len)
+        .sum()
+}
+
 fn places(tree: &Tree<'_>, found: Vec<Raw>) -> Vec<Finding> {
     let mut found: Vec<Finding> = found
         .into_iter()
         .map(|raw| {
-            let returns = raw.code >= 2000 && ends_with_return(tree, raw.start, raw.stop);
+            let returns = raw.code >= 2000 && ends_with_return(tree.src, raw.start, raw.stop);
             let stop = raw.stop - usize::from(returns);
             let fix = raw
                 .fix
@@ -334,14 +349,6 @@ fn places(tree: &Tree<'_>, found: Vec<Raw>) -> Vec<Finding> {
     });
     found.dedup_by(|next, found| next == found && next.code != REPEATED);
     found
-}
-
-fn ends_with_return(tree: &Tree<'_>, start: usize, stop: usize) -> bool {
-    tree.text((start, stop)).ends_with('\r')
-        && tree
-            .src
-            .get(stop..)
-            .is_some_and(|rest| rest.starts_with('\n'))
 }
 
 fn read_file(text: &str, reading: &Reading, base: usize, lang: Lang, ksh: bool) -> Option<File> {

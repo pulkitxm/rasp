@@ -86,7 +86,7 @@ fn main() -> ExitCode {
     if cfg!(windows) {
         enter_real_folder();
     }
-    let result = if std::env::var_os(tools::shell::SERVE).is_some() {
+    let result = if tools::shell::is_called_by_actionlint() {
         tools::shell::serve(std::env::args().skip(1))
     } else {
         cli::run()

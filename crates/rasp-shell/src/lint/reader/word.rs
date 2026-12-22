@@ -461,7 +461,7 @@ impl Reader {
                 '"' => self.double_quotes()?,
                 '`' => self.backquotes(false)?,
                 '$' => self.dollar(false)?,
-                '\\' => self.at += 2,
+                '\\' => self.quoted_escape(),
                 _ => self.at += 1,
             }
         }

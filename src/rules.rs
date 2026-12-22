@@ -1,4 +1,5 @@
 use std::cell::LazyCell;
+use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use aho_corasick::{AhoCorasick, MatchKind};
@@ -6,7 +7,7 @@ use regex::Regex;
 
 use crate::comments;
 use crate::config::{Config, Preset, RuleSetting};
-use crate::diagnostic::{Finding, Severity};
+use crate::diagnostic::{Finding, LineIndex, Severity};
 use crate::lang::Lang;
 
 #[derive(Debug)]
@@ -587,30 +588,52 @@ pub(crate) fn secrets(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
 
 const SECRET_SHOWN_CHARS: usize = 4;
 
-pub(crate) fn mask_secrets(line: &str) -> std::borrow::Cow<'_, str> {
+fn mask_secrets(line: &str) -> std::borrow::Cow<'_, str> {
     if !may_hold_a_secret(line) {
         return std::borrow::Cow::Borrowed(line);
     }
-    let spans: Vec<(usize, usize)> = SECRET_PATTERNS
+    let mut hidden: Vec<(usize, usize)> = SECRET_PATTERNS
         .iter()
-        .flat_map(|(_, re)| re.find_iter(line).map(|m| (m.start(), m.end())))
+        .flat_map(|(_, re)| re.find_iter(line))
+        .filter_map(|found| {
+            let (kept, _) = found.as_str().char_indices().nth(SECRET_SHOWN_CHARS)?;
+            Some((found.start() + kept, found.end()))
+        })
         .collect();
-    if spans.is_empty() {
+    if hidden.is_empty() {
         return std::borrow::Cow::Borrowed(line);
     }
-    let hidden = |at: usize| {
-        spans.iter().any(|&(start, end)| {
-            (start..end).contains(&at)
-                && line
-                    .get(start..at)
-                    .is_some_and(|shown| shown.chars().count() >= SECRET_SHOWN_CHARS)
-        })
-    };
-    std::borrow::Cow::Owned(
-        line.char_indices()
-            .map(|(at, c)| if hidden(at) { '*' } else { c })
-            .collect(),
-    )
+    hidden.sort_unstable();
+    let mut masked = String::with_capacity(line.len());
+    let mut at = 0;
+    for (start, end) in hidden {
+        let start = start.max(at);
+        masked.push_str(line.get(at..start).unwrap_or_default());
+        let secret = line.get(start..end).unwrap_or_default();
+        masked.extend(secret.chars().map(|_| '*'));
+        at = start.max(end);
+    }
+    masked.push_str(line.get(at..).unwrap_or_default());
+    std::borrow::Cow::Owned(masked)
+}
+
+const SOURCE_SHOWN_CHARS: usize = 240;
+
+#[derive(Default)]
+pub(crate) struct ShownLines(HashMap<usize, String>);
+
+impl ShownLines {
+    pub(crate) fn get(&mut self, index: &LineIndex, text: &str, line: usize) -> String {
+        self.0
+            .entry(line)
+            .or_insert_with(|| {
+                mask_secrets(index.line_text(text, line))
+                    .chars()
+                    .take(SOURCE_SHOWN_CHARS)
+                    .collect()
+            })
+            .clone()
+    }
 }
 
 fn holds(text: &str, literals: &[&str]) -> bool {
@@ -1086,6 +1109,25 @@ mod tests {
             1,
             "dbg"
         );
+    }
+
+    #[test]
+    fn secrets_next_to_each_other_keep_only_their_first_characters() {
+        let key = ["AKIA", &"ABCD".repeat(4)].concat();
+        let line = format!("é {key} b {key}");
+        let hidden = ["AKIA", &"*".repeat(16)].concat();
+        assert_eq!(super::mask_secrets(&line), format!("é {hidden} b {hidden}"));
+        assert_eq!(super::mask_secrets("plain = 1"), "plain = 1");
+    }
+
+    #[test]
+    fn a_shown_line_hides_a_secret_that_is_cut_off() {
+        let key = ["ghp_", &"a1B2".repeat(9)].concat();
+        let text = format!("{}{key}", "x ".repeat(110));
+        let index = LineIndex::new(&text);
+        let shown = super::ShownLines::default().get(&index, &text, 1);
+        assert_eq!(shown.chars().count(), 240);
+        assert!(shown.ends_with(&["ghp_", &"*".repeat(16)].concat()));
     }
 
     #[test]

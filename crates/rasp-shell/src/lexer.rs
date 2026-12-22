@@ -145,7 +145,7 @@ impl Parser<'_> {
                     self.col += 1;
                     continue;
                 }
-                b'\r' if self.peek() == b'\n' => {
+                b'\r' if self.peek() == b'\n' && !(self.wide && self.r == '\\') => {
                     self.col += 1;
                     continue;
                 }
@@ -153,7 +153,9 @@ impl Parser<'_> {
                     if self.r != '\\' {
                         match self.peek_two() {
                             (b'\n', _) => return self.escaped_newline(1, bquotes),
-                            (b'\r', b'\n') => return self.escaped_newline(2, bquotes),
+                            (b'\r', b'\n') if !self.wide => {
+                                return self.escaped_newline(2, bquotes);
+                            }
                             _ => {}
                         }
                     }

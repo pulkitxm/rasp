@@ -46,6 +46,7 @@ use twox_hash::XxHash3_128;
 use crate::config::{Config, FmtConfig};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
 use crate::engine::{self, Outcome, Plan, ToolFailure};
+use crate::rules::ShownLines;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Formatter {
@@ -553,6 +554,7 @@ pub(crate) fn take_notes() -> impl Iterator<Item = String> {
         .into_iter()
         .chain(swift::take_notes())
         .chain(project_formatter::take_notes())
+        .chain(shell::formatter_note())
 }
 
 fn reason(output: &Output) -> String {
@@ -967,7 +969,7 @@ pub(crate) fn lint(
         };
         failures.push((linter, error));
     }
-    let mut texts: BTreeMap<String, (String, LineIndex)> = BTreeMap::new();
+    let mut texts: BTreeMap<String, (String, LineIndex, ShownLines)> = BTreeMap::new();
     for mut item in found {
         item.rule = reported_rule(config, item.rule);
         let severity = if configured(config, &item.rule) {
@@ -978,13 +980,13 @@ pub(crate) fn lint(
         if severity == Severity::Off {
             continue;
         }
-        let (text, index) = texts.entry(item.path.clone()).or_insert_with(|| {
+        let (text, index, shown) = texts.entry(item.path.clone()).or_insert_with(|| {
             let text = std::fs::read_to_string(root.join(&item.path)).unwrap_or_default();
             let index = LineIndex::new(&text);
-            (text, index)
+            (text, index, ShownLines::default())
         });
         outcome.diagnostics.push(Diagnostic {
-            source: Some(crate::rules::mask_secrets(index.line_text(text, item.line)).into_owned()),
+            source: Some(shown.get(index, text, item.line)),
             rule: item.rule,
             severity,
             path: item.path,
@@ -1010,6 +1012,11 @@ pub(crate) fn lint(
     let mut warnings = missing_runtimes(files);
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
     warnings.extend(jobs_warning);
+    let checks_scripts =
+        |file: &PathBuf| matches!(linter(file), Some(Linter::Shellcheck | Linter::Actionlint));
+    if files.iter().any(checks_scripts) {
+        warnings.extend(shell::linter_note());
+    }
     Ok((outcome, failures, warnings))
 }
 

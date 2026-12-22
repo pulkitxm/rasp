@@ -153,6 +153,12 @@ impl<'a> Visitor<'a> for Builder<'a> {
     }
 }
 
+pub(super) fn ends_with_return(src: &str, start: usize, stop: usize) -> bool {
+    let text = src.get(start..stop).unwrap_or_default();
+    let ended = src.get(stop..).is_some_and(|rest| rest.starts_with('\n'));
+    ended && text.ends_with('\r') && !text.ends_with("\\\r")
+}
+
 impl<'a> Tree<'a> {
     pub(super) fn new(src: &'a str, file: &'a File, library: &'a Library) -> Self {
         let mut builder = Builder {
@@ -165,6 +171,9 @@ impl<'a> Tree<'a> {
         let lines = std::iter::once(0)
             .chain(src.match_indices('\n').map(|(at, _)| at + 1))
             .collect();
+        for entry in &mut builder.entries {
+            entry.stop -= usize::from(ends_with_return(src, entry.start, entry.stop));
+        }
         let mut tree = Self {
             src,
             lines,

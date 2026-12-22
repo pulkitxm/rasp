@@ -13,6 +13,7 @@ use rasp_shell::{Insertion, LintOptions, Severity, lint};
 
 const BLANK: char = '\u{2420}';
 const DASH: char = '\u{2425}';
+const RETURN: char = '␍';
 
 struct Case {
     name: String,
@@ -27,6 +28,7 @@ fn cases(path: &Path) -> Vec<Case> {
     let text = std::fs::read_to_string(path)
         .expect("case file")
         .replace(BLANK, " ")
+        .replace(RETURN, "\r")
         .replace(DASH, "\u{2014}");
     text.split("=== ")
         .skip(1)

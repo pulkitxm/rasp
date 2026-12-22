@@ -1,0 +1,259 @@
+=== returns_0|case.sh|all
+#!/bin/bash␍
+cat <<E␍
+a␍
+E␍
+echo $x␍
+---
+1017 1:12-1:12 error
+1017 2:8-2:8 error
+2154 5:6-5:8 warning
+2086 5:6-5:8 info
+1017 5:8-5:8 error
+=== returns_1|case.sh|all
+#!/bin/bash␍
+cat <<E | grep a␍
+a␍
+E␍
+echo $x␍
+---
+1017 1:12-1:12 error
+1009 2:1-2:1 info
+1073 2:5-2:5 error
+1041 2:7-2:8 error
+1042 2:7-2:8 error
+1017 2:17-2:17 error
+1072 6:1-6:1 error
+=== returns_2|case.sh|all
+#!/bin/bash␍
+cat <<E > f␍
+a␍
+E␍
+echo $x␍
+---
+1017 1:12-1:12 error
+1009 2:1-2:1 info
+1073 2:5-2:5 error
+1041 2:7-2:8 error
+1042 2:7-2:8 error
+1017 2:12-2:12 error
+1072 6:1-6:1 error
+=== returns_3|case.sh|all
+#!/bin/bash␍
+cat <<"E"␍
+a $x␍
+E␍
+echo $x␍
+---
+1017 1:12-1:12 error
+1009 2:1-2:1 info
+1073 2:5-2:5 error
+1044 2:7-2:11 error
+1017 2:10-2:10 error
+1072 6:1-6:1 error
+=== returns_4|case.sh|all
+#!/bin/bash␍
+cat <<'E'␍
+a $x␍
+E␍
+echo $x␍
+---
+1017 1:12-1:12 error
+1009 2:1-2:1 info
+1073 2:5-2:5 error
+1044 2:7-2:11 error
+1017 2:10-2:10 error
+1072 6:1-6:1 error
+=== returns_5|case.sh|all
+#!/bin/bash␍
+cat <<\E␍
+a $x␍
+E␍
+echo $x␍
+---
+1017 1:12-1:12 error
+1017 2:9-2:9 error
+2154 5:6-5:8 warning
+2086 5:6-5:8 info
+1017 5:8-5:8 error
+=== returns_6|case.sh|all
+#!/bin/bash␍
+cat <<E ␍
+a␍
+E␍
+echo $x␍
+---
+1017 1:12-1:12 error
+1009 2:1-2:1 info
+1073 2:5-2:5 error
+1041 2:7-2:8 error
+1042 2:7-2:8 error
+1017 2:9-2:9 error
+1072 6:1-6:1 error
+=== returns_8|case.sh|all
+#!/bin/bash␍
+cat <<-E␍
+	a␍
+	E␍
+echo $x␍
+---
+1017 1:12-1:12 error
+1017 2:9-2:9 error
+2154 5:6-5:8 warning
+2086 5:6-5:8 info
+1017 5:8-5:8 error
+=== returns_9|case.sh|all
+#!/bin/bash␍
+cat <<-"E"␍
+	a␍
+	E␍
+---
+1017 1:12-1:12 error
+1009 2:1-2:1 info
+1073 2:5-2:5 error
+1044 2:8-2:12 error
+1017 2:11-2:11 error
+1072 5:1-5:1 error
+=== returns_11|case.sh|all
+#!/bin/bash␍
+cat <<E; b␍
+a␍
+E␍
+echo $x␍
+---
+1017 1:12-1:12 error
+1009 2:1-2:1 info
+1073 2:5-2:5 error
+1041 2:7-2:8 error
+1042 2:7-2:8 error
+1017 2:11-2:11 error
+1072 6:1-6:1 error
+=== returns_12|case.sh|all
+#!/bin/bash␍
+cat <<E␍
+a␍
+EOF␍
+echo $x␍
+---
+1017 1:12-1:12 error
+1009 2:1-2:1 info
+1073 2:5-2:5 error
+1044 2:7-2:9 error
+1017 2:8-2:8 error
+1072 6:1-6:1 error
+=== returns_13|case.sh|all
+#!/bin/bash␍
+cat <<E1 <<E2␍
+a␍
+E1␍
+b␍
+E2␍
+echo $x␍
+---
+1017 1:12-1:12 error
+1009 2:1-2:1 info
+1073 2:5-2:5 error
+1041 2:7-2:9 error
+1042 2:7-2:9 error
+1017 2:14-2:14 error
+1072 8:1-8:1 error
+=== returns_14|case.sh|all
+#!/bin/bash␍
+(cat <<E)␍
+a␍
+E␍
+echo $x␍
+---
+1017 1:12-1:12 error
+1009 2:2-2:2 info
+1073 2:6-2:6 error
+1041 2:8-2:9 error
+1042 2:8-2:9 error
+1017 2:10-2:10 error
+1072 6:1-6:1 error
+=== returns_16|case.sh|all
+#!/bin/bash␍
+x=$(cat <<E␍
+a␍
+E␍
+)␍
+---
+1017 1:12-1:12 error
+2034 2:1-2:2 warning
+1017 2:12-2:12 error
+1017 5:2-5:2 error
+=== returns_18|case.sh|all
+#!/bin/bash␍
+cat <<E$y␍
+a␍
+E$y␍
+---
+1017 1:12-1:12 error
+1017 2:10-2:10 error
+=== returns_21|case.sh|all
+#!/bin/bash␍
+[ a = b ]␍
+---
+1017 1:12-1:12 error
+2050 2:5-2:6 warning
+1017 2:10-2:10 error
+=== returns_22|case.sh|all
+#!/bin/bash␍
+if [ -z x ]␍
+then b␍
+fi␍
+---
+1017 1:12-1:12 error
+2157 2:9-2:10 error
+1017 2:12-2:12 error
+1017 3:7-3:7 error
+1017 4:3-4:3 error
+=== returns_25|case.sh|all
+#!/bin/bash␍
+test a = b␍
+---
+1017 1:12-1:12 error
+1017 2:11-2:11 error
+=== returns_26|case.sh|all
+#!/bin/bash␍
+if true; then␍
+  [ a = b ]␍
+fi␍
+---
+1017 1:12-1:12 error
+1017 2:14-2:14 error
+2050 3:7-3:8 warning
+1017 3:12-3:12 error
+1017 4:3-4:3 error
+=== returns_29|case.sh|all
+#!/bin/bash␍
+echo 'a␍
+b'␍
+---
+1017 1:12-1:12 error
+1017 3:3-3:3 error
+=== returns_46|case.sh|all
+#!/bin/bash␍
+local x␍
+---
+1017 1:12-1:12 error
+2168 2:1-2:6 error
+2034 2:7-2:8 warning
+1017 2:8-2:8 error
+=== returns_50|case.sh|all
+#!/bin/bash␍
+[ -n $x ]␍
+---
+1017 1:12-1:12 error
+2070 2:6-2:8 error
+2086 2:6-2:8 info
+1017 2:10-2:10 error
+=== returns_51|case.sh|all
+#!/bin/bash␍
+[ x = y -a z = w ]␍
+---
+1017 1:12-1:12 error
+2050 2:5-2:6 warning
+2166 2:9-2:11 warning
+2050 2:14-2:15 warning
+1017 2:19-2:19 error
