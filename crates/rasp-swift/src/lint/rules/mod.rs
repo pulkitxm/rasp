@@ -9,6 +9,7 @@ mod syntactic_sugar;
 mod trailing_whitespace;
 mod unneeded_synthesized_initializer;
 mod unused_closure_parameter;
+mod void_return;
 
 use super::file::File;
 use super::options::{Options, Severity};
@@ -72,4 +73,5 @@ pub static RULES: &[Rule] = &[
     trailing_whitespace::RULE,
     unneeded_synthesized_initializer::RULE,
     unused_closure_parameter::RULE,
+    void_return::RULE,
 ];
