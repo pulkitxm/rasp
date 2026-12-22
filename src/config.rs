@@ -185,6 +185,10 @@ pub(crate) struct Config {
     #[serde(default)]
     pub(crate) limits: Limits,
     #[serde(default)]
+    #[cfg_attr(
+        not(unix),
+        expect(dead_code, reason = "the daemon needs a unix socket")
+    )]
     pub(crate) daemon: Daemon,
 }
 
@@ -192,6 +196,10 @@ pub(crate) struct Config {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Daemon {
     #[serde(default = "default_true")]
+    #[cfg_attr(
+        not(unix),
+        expect(dead_code, reason = "the daemon needs a unix socket")
+    )]
     pub(crate) enabled: bool,
 }
 
