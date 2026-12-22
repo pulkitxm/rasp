@@ -1,4 +1,5 @@
 mod keyword;
+mod keyword_index;
 mod nodes;
 mod rewriter;
 mod token;
@@ -12,7 +13,7 @@ pub use token::TokenKind;
 pub use tree::{
     Raw, RawData, RawNode, RawToken, Syntax, SyntaxCollection, SyntaxNode, TokenSyntax,
 };
-pub use trivia::{Trivia, TriviaPiece, trivia_len, trivia_text};
+pub use trivia::{Trivia, TriviaPiece, escaped, trivia_len, trivia_text};
 
 macro_rules! define_keywords {
     ($($name:ident $text:literal $lexer:literal;)*) => {
@@ -23,6 +24,8 @@ macro_rules! define_keywords {
         }
 
         impl Keyword {
+            pub const ALL: &'static [Self] = &[$(Self::$name,)*];
+
             pub const fn text(self) -> &'static str {
                 match self {
                     $(Self::$name => $text,)*
@@ -36,10 +39,7 @@ macro_rules! define_keywords {
             }
 
             pub fn from_text(text: &str) -> Option<Self> {
-                match text {
-                    $($text => Some(Self::$name),)*
-                    _ => None,
-                }
+                $crate::syntax::keyword_index::keyword_named(text)
             }
         }
     };

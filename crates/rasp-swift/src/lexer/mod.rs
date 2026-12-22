@@ -1,21 +1,33 @@
 mod cursor;
+mod diagnostic;
+mod identifier;
+mod number;
+mod operator;
+mod regex;
+mod state;
+mod string;
+#[cfg(test)]
+mod tests;
 mod trivia;
+mod unicode;
 
-pub use cursor::{Cursor, StateTransition};
+pub use cursor::Cursor;
+pub use regex::RegexLiteralLexemes;
+pub use state::{State, StateTransition, StringLiteralKind};
 pub use trivia::parse_trivia;
 
 use crate::arena::Arena;
 use crate::syntax::{Keyword, TokenKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LexerErrorKind {
+pub enum LexerErrorKind<'a> {
     EditorPlaceholder,
-    Other(&'static str),
+    Other(&'a str),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LexerError {
-    pub kind: LexerErrorKind,
+pub struct LexerError<'a> {
+    pub kind: LexerErrorKind<'a>,
     pub byte_offset: usize,
 }
 
@@ -24,7 +36,7 @@ pub struct Lexeme<'a> {
     pub kind: TokenKind,
     pub keyword: Option<Keyword>,
     pub is_at_start_of_line: bool,
-    pub error: Option<LexerError>,
+    pub error: Option<LexerError<'a>>,
     pub source: &'a str,
     pub start: usize,
     pub leading_len: usize,

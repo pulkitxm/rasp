@@ -1,8 +1,35 @@
+mod attributes;
+mod availability;
+mod bindings;
+mod closures;
+mod conditional_expressions;
+mod declarations;
+mod directives;
+mod expressions;
+mod generics;
+mod key_paths;
 mod look;
+mod look_skip;
+mod look_types;
+mod modifiers;
+mod names;
+mod nominals;
+mod operators;
+mod parameters;
+mod patterns;
+mod recovery;
 mod spec;
+mod specifiers;
+mod statements;
+mod strings;
+mod top_level;
+mod types;
+mod validate;
 
 pub use look::{Look, LoopProgress, is_contextual_punctuator};
 pub use spec::{SpecSet, TokenSpec};
+pub use top_level::parse_source_file;
+pub use validate::validate;
 
 use crate::arena::Arena;
 use crate::lexer::{LexerErrorKind, StateTransition, parse_trivia};
@@ -241,7 +268,7 @@ fn has_trailing_trivia(raw: Raw<'_>) -> bool {
             .iter()
             .rev()
             .flatten()
-            .next()
+            .find(|child| child.byte_len > 0)
             .is_some_and(|child| has_trailing_trivia(child)),
     }
 }
