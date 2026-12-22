@@ -550,26 +550,6 @@ fn human_bytes(bytes: u64) -> String {
     }
 }
 
-pub(crate) fn git_files(root: &Path, args: &[&str]) -> Result<Vec<PathBuf>> {
-    let output = std::process::Command::new("git")
-        .args(args)
-        .current_dir(root)
-        .output()
-        .context("cannot run git")?;
-    if !output.status.success() {
-        bail!(
-            "git {} failed: {}",
-            args.join(" "),
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
-    }
-    Ok(String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .filter(|l| !l.is_empty())
-        .map(|l| root.join(l))
-        .collect())
-}
-
 pub(crate) fn git_toplevel(dir: &Path) -> Result<PathBuf> {
     let output = std::process::Command::new("git")
         .args(["rev-parse", "--show-toplevel"])
@@ -601,32 +581,23 @@ fn selection(
     if !staged && changed.is_none() {
         return Ok(scoped);
     }
-    let top = git_toplevel(root)?;
-    let mut files = Vec::new();
+    let top = real_toplevel(root)?;
+    let mut selected = HashSet::new();
     if staged {
-        files.extend(git_files(
-            &top,
-            &["diff", "--cached", "--name-only", "--diff-filter=d"],
-        )?);
+        selected.extend(crate::selection::staged(&top)?);
     }
     if let Some(base) = changed {
-        files.extend(git_files(
-            &top,
-            &["diff", "--name-only", "--diff-filter=d", base, "--"],
-        )?);
-        files.extend(git_files(
-            &top,
-            &["ls-files", "--others", "--exclude-standard"],
-        )?);
+        selected.extend(crate::selection::changed(&top, Some(base))?);
     }
-    let selected: HashSet<PathBuf> = files
-        .into_iter()
-        .filter_map(|p| p.canonicalize().ok())
-        .collect();
     Ok(Some(match scoped {
         Some(scoped) => selected.intersection(&scoped).cloned().collect(),
         None => selected,
     }))
+}
+
+pub(crate) fn real_toplevel(dir: &Path) -> Result<PathBuf> {
+    let top = git_toplevel(dir)?;
+    Ok(top.canonicalize().unwrap_or(top))
 }
 
 #[derive(Debug)]
@@ -889,6 +860,7 @@ fn prepare_parsed(mode: python::Mode, setup: Setup, first: python::Invocation) -
                 .iter()
                 .filter(|file| python::is_python(file) && readable(file))
                 .filter(|file| paths.is_empty() || paths.iter().any(|p| file.starts_with(p)))
+                .filter(|file| crate::selection::can_reach(file))
                 .collect();
             if picked.is_empty() {
                 None
@@ -1665,6 +1637,7 @@ fn pick_scripts(
             .iter()
             .filter(|file| oxlint::is_lintable(file))
             .filter(|file| roots.is_empty() || roots.iter().any(|p| file.starts_with(p)))
+            .filter(|file| crate::selection::can_reach(file))
             .cloned()
             .collect();
         let found = !picked.is_empty();
