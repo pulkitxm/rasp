@@ -1,0 +1,244 @@
+use super::scan::Shape;
+use super::tree::{Doc, Kind, Node, is_blank};
+use crate::lint::{File, Finding};
+
+const BLOCK_ELEMENTS: [&str; 15] = [
+    "address",
+    "blockquote",
+    "div",
+    "dl",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "ol",
+    "p",
+    "pre",
+    "table",
+    "ul",
+];
+
+const ORDER: [&str; 4] = ["param", "return", "throws", "deprecated"];
+
+pub(super) fn line_finding(file: &File<'_>, rule: &'static str, at: u32, message: &str) -> Finding {
+    Finding {
+        line: file.line(at),
+        column: None,
+        rule,
+        message: message.to_owned(),
+    }
+}
+
+pub(super) fn paragraphs(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding>) {
+    let mut report = |at: u32, message: &str| {
+        found.push(file.finding("JavadocParagraph", at, message.to_owned()));
+    };
+    let mut newline = None;
+    let mut started = false;
+    for (index, node) in doc.nodes.iter().enumerate().take(doc.description()) {
+        let parent = doc.nodes[node.parent].kind;
+        let visible = !node.in_closed && !node.in_inline;
+        match node.kind {
+            Kind::Newline => {
+                let loose =
+                    parent == Kind::Element(Shape::Unclosed) || (node.parent == 0 && index != 0);
+                if loose && doc.is_blank_line(index) && starts_with_text(doc, index) {
+                    report(
+                        node.start,
+                        "Put `<p>` before the first word of this paragraph",
+                    );
+                }
+                if visible {
+                    newline = Some(index);
+                }
+            }
+            Kind::Element(Shape::Closed | Shape::Unclosed)
+                if !node.in_closed && doc.element(node).eq_ignore_ascii_case("p") =>
+            {
+                let separated = !node.in_inline
+                    && newline.is_some_and(|newline| {
+                        doc.is_blank_line(newline)
+                            && file.line(doc.nodes[newline].start) + 1 == file.line(node.start)
+                    });
+                let message = if !started {
+                    "Remove `<p>` from the first paragraph"
+                } else if !separated {
+                    "Put an empty line before `<p>`"
+                } else {
+                    match after_opening(doc, index) {
+                        Next::Word => "",
+                        Next::Space => "Put `<p>` directly before the first word",
+                        Next::Block => "Remove `<p>` before this block element",
+                    }
+                };
+                if !message.is_empty() {
+                    report(node.start, message);
+                }
+            }
+            _ => {}
+        }
+        started |= match node.kind {
+            Kind::Text => !is_blank(doc.text(node)),
+            Kind::Root | Kind::Newline | Kind::NameNewline | Kind::Asterisk => false,
+            _ => true,
+        };
+    }
+}
+
+fn starts_with_text(doc: &Doc<'_>, newline: usize) -> bool {
+    doc.nodes[newline + 1..]
+        .iter()
+        .find(|node| !matches!(node.kind, Kind::Newline | Kind::Asterisk))
+        .is_some_and(|node| node.kind == Kind::Text && !is_blank(doc.text(node)))
+}
+
+enum Next {
+    Word,
+    Space,
+    Block,
+}
+
+fn after_opening(doc: &Doc<'_>, element: usize) -> Next {
+    let after = doc
+        .nodes
+        .get(element + 1)
+        .map_or(usize::MAX, |tag| tag.last);
+    let next = doc
+        .nodes
+        .iter()
+        .skip(after)
+        .find(|node| node.kind != Kind::Comment);
+    match next {
+        None => Next::Space,
+        Some(node) => match node.kind {
+            Kind::Newline | Kind::Block => Next::Space,
+            Kind::Text if doc.text(node).starts_with(' ') => Next::Space,
+            Kind::Element(Shape::Closed) if BLOCK_ELEMENTS.contains(&doc.element(node)) => {
+                Next::Block
+            }
+            _ => Next::Word,
+        },
+    }
+}
+
+pub(super) fn blocks(file: &File<'_>, doc: &Doc<'_>, ordered: bool, found: &mut Vec<Finding>) {
+    let mut highest = 0;
+    let single = file.line(doc.start) == file.line(doc.end);
+    for (position, (index, block)) in doc.blocks().enumerate() {
+        let mut report = |rule: &'static str, message: &str| {
+            found.push(line_finding(file, rule, block.start, message));
+        };
+        let name = doc.tag(block);
+        if position == 0 && !follows_blank_line(file, doc, block) {
+            let message = "Put an empty line before the block tags";
+            report("RequireEmptyLineBeforeBlockTagGroup", message);
+        }
+        if single {
+            let message = "Put a comment with block tags on more than one line";
+            report("SingleLineJavadoc", message);
+        }
+        let explained = matches!(
+            name,
+            "param" | "return" | "throws" | "exception" | "since" | "deprecated"
+        );
+        if explained && is_empty(doc, index) {
+            let message = format!("Describe `@{name}` or remove it");
+            report("NonEmptyAtclauseDescription", &message);
+        }
+        if let Some(rank) = ORDER.iter().position(|tag| *tag == name) {
+            if rank < highest && ordered {
+                let message = format!("Move `@{name}` before `@{}`", ORDER[highest]);
+                report("AtclauseOrder", &message);
+            }
+            highest = highest.max(rank);
+        }
+        continuation(file, doc, index, found);
+    }
+}
+
+fn follows_blank_line(file: &File<'_>, doc: &Doc<'_>, block: &Node) -> bool {
+    let line = file.line_index(block.start);
+    let first = file.line_index(doc.start);
+    if line == first {
+        return false;
+    }
+    let start = file.line_start(line - 1).max(doc.start as usize);
+    let text = file
+        .source
+        .get(start..file.line_start(line))
+        .unwrap_or_default()
+        .trim_start();
+    is_blank(text.trim_start_matches('*'))
+}
+
+pub(super) fn is_empty(doc: &Doc<'_>, block: usize) -> bool {
+    doc.children(block).all(|(_, node)| match node.kind {
+        Kind::Text => is_blank(doc.text(node)),
+        Kind::Newline | Kind::NameNewline | Kind::Asterisk | Kind::Argument => true,
+        _ => false,
+    })
+}
+
+fn continuation(file: &File<'_>, doc: &Doc<'_>, block: usize, found: &mut Vec<Finding>) {
+    let mut index = block + 1;
+    let last = doc.nodes[block].last;
+    while index < last {
+        let node = &doc.nodes[index];
+        let skipped = match node.kind {
+            Kind::Inline | Kind::Element(Shape::Void) => true,
+            Kind::Element(_) => doc.element(node).eq_ignore_ascii_case("pre"),
+            _ => false,
+        };
+        if skipped {
+            index = node.last;
+            continue;
+        }
+        index += 1;
+        if node.kind == Kind::Newline
+            && let Some(asterisk) = doc.nodes.get(index)
+            && asterisk.kind == Kind::Asterisk
+        {
+            let end = file
+                .source
+                .get(asterisk.end as usize..doc.end as usize)
+                .unwrap_or_default();
+            let line = end.split(['\n', '\r']).next().unwrap_or_default();
+            let indent = line.chars().take_while(|c| c.is_whitespace()).count();
+            if indent < 5 && !is_blank(line) && !line.trim_start().starts_with("<pre") {
+                let message = "Indent the continuation of a block tag by at least 4 spaces";
+                let rule = "JavadocTagContinuationIndentation";
+                found.push(line_finding(file, rule, asterisk.start, message));
+            }
+        }
+    }
+}
+
+pub(super) fn asterisks(file: &File<'_>, doc: &Doc<'_>, found: &mut Vec<Finding>) {
+    let begin = doc.start.saturating_sub(3);
+    let expected = file.column(begin) + 1;
+    let mut align = |at: u32| {
+        if file.column(at) != expected {
+            let message = "Align this asterisk with the first one of the comment".to_owned();
+            found.push(file.finding("JavadocLeadingAsteriskAlign", at, message));
+        }
+    };
+    for node in &doc.nodes {
+        if node.kind == Kind::Asterisk && file.line(node.start) != file.line(begin) {
+            align(node.start);
+        }
+    }
+    if file.line(doc.end) != file.line(begin) && file.is_first_on_line(doc.end) {
+        align(doc.end);
+    }
+    for at in &doc.missing {
+        let rule = "JavadocMissingLeadingAsterisk";
+        found.push(line_finding(
+            file,
+            rule,
+            *at,
+            "Start this line with an asterisk",
+        ));
+    }
+}
