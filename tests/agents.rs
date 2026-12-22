@@ -706,7 +706,8 @@ fn mcp_server_lists_capabilities_explains_rules_and_reports_bad_requests() {
         .map(|line| serde_json::from_str(&line.unwrap()).unwrap())
         .collect();
     assert_eq!(replies.len(), 10, "{replies:#?}");
-    let uris: Vec<&str> = replies[0]["result"]["resources"]
+    let reply = |id: u32| replies.iter().find(|reply| reply["id"] == id).unwrap();
+    let uris: Vec<&str> = reply(1)["result"]["resources"]
         .as_array()
         .unwrap()
         .iter()
@@ -717,17 +718,17 @@ fn mcp_server_lists_capabilities_explains_rules_and_reports_bad_requests() {
         "{uris:?}"
     );
     assert_eq!(
-        replies[1]["result"]["resourceTemplates"][0]["uriTemplate"],
+        reply(2)["result"]["resourceTemplates"][0]["uriTemplate"],
         "rasp://rules/{id}"
     );
-    let prompts: Vec<&str> = replies[2]["result"]["prompts"]
+    let prompts: Vec<&str> = reply(3)["result"]["prompts"]
         .as_array()
         .unwrap()
         .iter()
         .map(|p| p["name"].as_str().unwrap())
         .collect();
     assert_eq!(prompts, ["fix-findings", "explain-rule", "setup-rasp"]);
-    let explained = &replies[3]["result"];
+    let explained = &reply(4)["result"];
     assert_eq!(
         explained["structuredContent"]["id"], "no-em-dash",
         "{explained}"
@@ -736,24 +737,25 @@ fn mcp_server_lists_capabilities_explains_rules_and_reports_bad_requests() {
         explained["structuredContent"]["fixable"], true,
         "{explained}"
     );
-    assert_eq!(replies[4]["result"]["isError"], true);
+    assert_eq!(reply(5)["result"]["isError"], true);
     assert!(
-        replies[4]["result"]["content"][0]["text"]
+        reply(5)["result"]["content"][0]["text"]
             .as_str()
             .unwrap()
             .contains("unknown rule `nope`"),
         "{}",
-        replies[4]
+        reply(5)
     );
-    let errors: Vec<(Value, i64)> = replies[5..]
+    let mut errors: Vec<(Value, i64)> = replies
         .iter()
-        .map(|r| (r["id"].clone(), r["error"]["code"].as_i64().unwrap()))
+        .filter_map(|r| Some((r["id"].clone(), r["error"]["code"].as_i64()?)))
         .collect();
+    errors.sort_by_key(|(id, _)| id.as_u64());
     assert_eq!(
         errors,
         [
-            (json!(6), -32601),
             (Value::Null, -32700),
+            (json!(6), -32601),
             (json!(8), -32602),
             (json!(9), -32602),
             (json!(10), -32602),
@@ -761,12 +763,12 @@ fn mcp_server_lists_capabilities_explains_rules_and_reports_bad_requests() {
         "{replies:#?}"
     );
     assert!(
-        replies[8]["error"]["message"]
+        reply(9)["error"]["message"]
             .as_str()
             .unwrap()
             .contains("available: fix-findings, explain-rule, setup-rasp"),
         "{}",
-        replies[8]
+        reply(9)
     );
 }
 

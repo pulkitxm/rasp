@@ -19,12 +19,12 @@ const CANCELLED: &str = "the call was cancelled";
 
 static WRITES: Mutex<()> = Mutex::new(());
 
-pub(super) type Answer = Option<std::result::Result<Value, String>>;
+pub(super) type Answer = Option<Result<Value, String>>;
 
 #[derive(Debug)]
 struct ToolError(String);
 
-type ToolResult = std::result::Result<Value, ToolError>;
+type ToolResult = Result<Value, ToolError>;
 
 pub(super) fn answer(method: &str, params: &Value, cancelled: &AtomicBool) -> Answer {
     Some(match method {
@@ -260,7 +260,7 @@ fn tools() -> Value {
     ])
 }
 
-fn call(params: &Value, cancelled: &AtomicBool) -> std::result::Result<Value, String> {
+fn call(params: &Value, cancelled: &AtomicBool) -> Result<Value, String> {
     let Some(name) = params.get("name").and_then(Value::as_str) else {
         return Err("tools/call needs `name`; call tools/list to see the tools".to_owned());
     };
@@ -311,7 +311,7 @@ fn fail(error: &anyhow::Error) -> ToolError {
     ToolError(format!("{error:#}"))
 }
 
-fn project() -> std::result::Result<(PathBuf, config::Config), ToolError> {
+fn project() -> Result<(PathBuf, config::Config), ToolError> {
     let cwd = std::env::current_dir().map_err(|e| fail(&anyhow!(e)))?;
     let loaded = config::load(&cwd, None).map_err(|e| {
         ToolError(format!(
@@ -322,7 +322,7 @@ fn project() -> std::result::Result<(PathBuf, config::Config), ToolError> {
     Ok((root, loaded.config))
 }
 
-fn bool_arg(args: &Value, key: &str) -> std::result::Result<bool, ToolError> {
+fn bool_arg(args: &Value, key: &str) -> Result<bool, ToolError> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(false),
         Some(Value::Bool(value)) => Ok(*value),
@@ -332,7 +332,7 @@ fn bool_arg(args: &Value, key: &str) -> std::result::Result<bool, ToolError> {
     }
 }
 
-fn path_args(args: &Value, root: &Path) -> std::result::Result<Vec<PathBuf>, ToolError> {
+fn path_args(args: &Value, root: &Path) -> Result<Vec<PathBuf>, ToolError> {
     let items = match args.get("paths") {
         None | Some(Value::Null) => return Ok(Vec::new()),
         Some(Value::Array(items)) => items,
@@ -423,7 +423,7 @@ fn tool_explain(args: &Value) -> ToolResult {
     })
 }
 
-fn string_list(args: &Value, key: &str) -> std::result::Result<Vec<String>, ToolError> {
+fn string_list(args: &Value, key: &str) -> Result<Vec<String>, ToolError> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(Vec::new()),
         Some(Value::Array(items)) => items
@@ -440,7 +440,7 @@ fn string_list(args: &Value, key: &str) -> std::result::Result<Vec<String>, Tool
     }
 }
 
-fn i18n_project(args: &Value) -> std::result::Result<(PathBuf, config::Config), ToolError> {
+fn i18n_project(args: &Value) -> Result<(PathBuf, config::Config), ToolError> {
     let (root, mut config) = project()?;
     let locales = string_list(args, "locales")?;
     if !locales.is_empty() {
@@ -551,7 +551,7 @@ pub(crate) fn rule_text(meta: &Meta) -> String {
     )
 }
 
-fn config_text() -> std::result::Result<String, String> {
+fn config_text() -> Result<String, String> {
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
     let loaded = config::load(&cwd, None).map_err(|e| format!("{e:#}"))?;
     let file = config::FILE_NAMES
@@ -564,7 +564,7 @@ fn config_text() -> std::result::Result<String, String> {
     })
 }
 
-fn read_resource(params: &Value) -> std::result::Result<Value, String> {
+fn read_resource(params: &Value) -> Result<Value, String> {
     let Some(uri) = params.get("uri").and_then(Value::as_str) else {
         return Err("resources/read needs `uri`; call resources/list to see them".to_owned());
     };
@@ -624,7 +624,7 @@ fn prompt_reply(description: &str, text: &str) -> Value {
     })
 }
 
-fn get_prompt(params: &Value) -> std::result::Result<Value, String> {
+fn get_prompt(params: &Value) -> Result<Value, String> {
     let Some(name) = params.get("name").and_then(Value::as_str) else {
         return Err("prompts/get needs `name`; call prompts/list to see them".to_owned());
     };
@@ -645,7 +645,7 @@ fn get_prompt(params: &Value) -> std::result::Result<Value, String> {
                                 .canonicalize()
                                 .map_err(|_| format!("no such path `{p}`"))
                         })
-                        .collect::<std::result::Result<Vec<_>, _>>()
+                        .collect::<Result<Vec<_>, _>>()
                 })
                 .transpose()?;
             let only = if paths.is_none() {

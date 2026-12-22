@@ -50,7 +50,7 @@ pub(crate) fn serve() -> Result<ExitCode> {
                 ("tools/call", Some(id)) => {
                     let cancelled = Arc::new(AtomicBool::new(false));
                     drop(lock(running).insert(id.clone(), Arc::clone(&cancelled)));
-                    _ = std::thread::Builder::new()
+                    let call = std::thread::Builder::new()
                         .stack_size(TOOL_STACK)
                         .spawn_scoped(scope, move || {
                             let reply = respond(&message, &cancelled);
@@ -58,9 +58,10 @@ pub(crate) fn serve() -> Result<ExitCode> {
                             if let Some(reply) = reply
                                 && !cancelled.load(Ordering::Acquire)
                             {
-                                _ = send(&reply);
+                                drop(send(&reply));
                             }
                         })?;
+                    drop(call);
                 }
                 _ => {
                     if let Some(reply) = respond(&message, &AtomicBool::new(false)) {
