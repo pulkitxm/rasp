@@ -5,6 +5,7 @@ mod ids;
 mod line_length;
 mod switch_case_alignment;
 mod trailing_comma;
+mod trailing_semicolon;
 mod trailing_whitespace;
 
 use super::file::File;
@@ -65,5 +66,6 @@ pub static RULES: &[Rule] = &[
     line_length::RULE,
     switch_case_alignment::RULE,
     trailing_comma::RULE,
+    trailing_semicolon::RULE,
     trailing_whitespace::RULE,
 ];
