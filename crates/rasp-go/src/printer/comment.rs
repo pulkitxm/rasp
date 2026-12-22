@@ -45,7 +45,7 @@ struct Written {
 impl Written {
     fn of(comment: &Comment<'_>) -> Self {
         Self {
-            slash: comment.slash,
+            slash: comment.slash.get(),
             is_line: comment.is_line(),
         }
     }
@@ -180,11 +180,13 @@ fn format_doc_comment(list: &[Comment<'_>]) -> Option<String> {
 
 impl<'a, 's> Printer<'a, 's> {
     fn has_newline(&self, list: &[Comment<'s>]) -> bool {
-        let line = list.first().map_or(0, |first| self.line_for(first.slash));
+        let line = list
+            .first()
+            .map_or(0, |first| self.line_for(first.slash.get()));
         list.iter().any(|comment| {
             comment.is_line()
                 || memchr::memchr(b'\n', comment.text.as_bytes()).is_some()
-                || self.line_for(comment.slash) != line
+                || self.line_for(comment.slash.get()) != line
         })
     }
 
@@ -327,7 +329,7 @@ impl<'a, 's> Printer<'a, 's> {
 
     fn write_comment(&mut self, comment: &Comment<'_>) {
         let text = comment.text;
-        let mut pos = self.position_for(comment.slash);
+        let mut pos = self.position_for(comment.slash.get());
         let indent = self.indent;
         if text.starts_with("//line ") && (!pos.is_valid() || pos.column == 1) {
             self.indent = 0;
@@ -407,10 +409,16 @@ impl<'a, 's> Printer<'a, 's> {
             let slash = group.pos();
             let formatted: Option<Vec<Comment<'_>>> = formatted.as_deref().map(|text| {
                 if text.starts_with("/*") {
-                    return vec![Comment { slash, text }];
+                    return vec![Comment {
+                        slash: slash.into(),
+                        text,
+                    }];
                 }
                 text.split_terminator('\n')
-                    .map(|text| Comment { slash, text })
+                    .map(|text| Comment {
+                        slash: slash.into(),
+                        text,
+                    })
                     .collect()
             });
             let list = formatted.as_deref().unwrap_or(group.list);
@@ -422,7 +430,12 @@ impl<'a, 's> Printer<'a, 's> {
                 return self.write_comment_suffix(false);
             }
             for comment in list {
-                self.write_comment_prefix(self.position_for(comment.slash), next, last, token);
+                self.write_comment_prefix(
+                    self.position_for(comment.slash.get()),
+                    next,
+                    last,
+                    token,
+                );
                 self.write_comment(comment);
                 last = Some(Written::of(comment));
             }

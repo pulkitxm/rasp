@@ -142,8 +142,11 @@ fn deep_nesting_is_formatted_or_refused() {
 
 #[test]
 fn comments_that_gofmt_moves_into_code_are_refused() {
-    assert_eq!(
-        rejection("package p\n\nvar x = [\n/* c */]T{}\n"),
-        FormatError::Unsafe
-    );
+    for source in [
+        "package p\n\nvar x = [\n/* c */]T{}\n",
+        "package p\n\ntype I interface {\n\tm() //go:build x\n\terror\n}\n",
+        "package p\n\ntype T struct {\n\tA func() /* \u{c} */\n\terror\n}\n",
+    ] {
+        assert_eq!(rejection(source), FormatError::Unsafe, "{source:?}");
+    }
 }

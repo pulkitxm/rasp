@@ -5,9 +5,7 @@ use std::mem;
 
 use bumpalo::Bump;
 
-use crate::ast::{
-    Comment, CommentGroup, CommentId, Comments, Decl, Expr, GenDecl, Ident, ImportSpec, Spec,
-};
+use crate::ast::{CommentGroup, CommentId, Comments, Decl, Expr, GenDecl, Ident, ImportSpec, Spec};
 use crate::comment_text::comment_text;
 use crate::literal::unquote;
 use crate::pdqsort;
@@ -52,13 +50,7 @@ impl<'s> Entry<'s> {
             .then_with(|| self.comment(comments).cmp(other.comment(comments)))
     }
 
-    fn move_to(
-        &mut self,
-        arena: &'s Bump,
-        start: Pos,
-        end: Pos,
-        comments: &mut [CommentGroup<'s>],
-    ) {
+    fn move_to(&mut self, arena: &'s Bump, start: Pos, end: Pos, comments: &[CommentGroup<'s>]) {
         if let Some(Expr::Ident(name)) = &mut self.spec.name {
             *name = arena.alloc(Ident {
                 pos: start,
@@ -71,12 +63,9 @@ impl<'s> Entry<'s> {
         self.spec.end_pos = end;
         for attached in &self.attached {
             let slash = if attached.left { start.before(1) } else { end };
-            let group = &mut comments[attached.id.0 as usize];
-            let moved = group
-                .list
-                .iter()
-                .map(|comment| Comment { slash, ..*comment });
-            group.list = arena.alloc_slice_fill_iter(moved);
+            for comment in comments[attached.id.0 as usize].list {
+                comment.slash.set(slash);
+            }
         }
     }
 

@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::mem;
 
 use bumpalo::Bump;
@@ -429,7 +430,7 @@ impl<'t: 's, 's> Parser<'t, 's> {
             }
             end_line = self.scanner.current_line();
             self.group.push(Comment {
-                slash: self.pos,
+                slash: Cell::new(self.pos),
                 text: self.alloc_text(self.scanner.text(Token::Comment)),
             });
             self.advance()?;

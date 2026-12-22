@@ -1,17 +1,18 @@
+use std::cell::Cell;
 use std::mem;
 
 use crate::source::Pos;
 use crate::token::Token;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 pub struct Comment<'s> {
-    pub slash: Pos,
+    pub slash: Cell<Pos>,
     pub text: &'s str,
 }
 
 impl Comment<'_> {
     pub fn end(&self) -> Pos {
-        self.slash.after(self.text.len())
+        self.slash.get().after(self.text.len())
     }
 
     pub fn is_line(&self) -> bool {
@@ -26,7 +27,9 @@ pub struct CommentGroup<'s> {
 
 impl CommentGroup<'_> {
     pub fn pos(&self) -> Pos {
-        self.list.first().map_or(Pos::NONE, |first| first.slash)
+        self.list
+            .first()
+            .map_or(Pos::NONE, |first| first.slash.get())
     }
 
     pub fn end(&self) -> Pos {
