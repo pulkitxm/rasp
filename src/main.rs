@@ -33,6 +33,7 @@ mod footer;
 mod github;
 mod hooks;
 mod i18n;
+mod kept_spaces;
 mod lang;
 mod loc;
 mod migrate;

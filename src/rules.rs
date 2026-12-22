@@ -5,6 +5,7 @@ use regex::Regex;
 use crate::comments;
 use crate::config::{Config, Preset, RuleSetting};
 use crate::diagnostic::{Finding, Severity};
+use crate::kept_spaces::{Chomp, KeptSpaces, last_block_scalar};
 use crate::lang::Lang;
 
 #[derive(Debug)]
@@ -535,23 +536,39 @@ pub(crate) fn debug_leftovers(ctx: &FileCtx<'_>, options: &Options, out: &mut Ve
     }
 }
 
+fn spaces_are_data(ctx: &FileCtx<'_>) -> bool {
+    ctx.lang == Lang::Markdown
+        || std::path::Path::new(ctx.path)
+            .extension()
+            .and_then(std::ffi::OsStr::to_str)
+            .is_some_and(|ext| {
+                ["csv", "diff", "patch", "snap", "tsv"]
+                    .iter()
+                    .any(|known| ext.eq_ignore_ascii_case(known))
+            })
+}
+
 pub(crate) fn trailing_whitespace(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
-    if ctx.lang == Lang::Markdown {
+    if spaces_are_data(ctx) {
         return;
     }
+    let mut kept_spaces = None;
     let mut offset = 0;
     for line in ctx.text.split_inclusive('\n') {
         let content = line.trim_end_matches(['\n', '\r']);
         let kept = content.trim_end_matches([' ', '\t']);
         if kept.len() < content.len() {
-            out.push(
-                Finding::new(
-                    offset + kept.len(),
-                    offset + content.len(),
-                    "trailing whitespace",
-                )
-                .with_fix(""),
-            );
+            let start = offset + kept.len();
+            let end = offset + content.len();
+            let escaped = (kept.len() - kept.trim_end_matches('\\').len()) % 2 == 1;
+            let in_value = kept_spaces
+                .get_or_insert_with(|| KeptSpaces::new(ctx.text, ctx.lang))
+                .hold(end);
+            out.push(if in_value || escaped {
+                Finding::new(start, end, "trailing whitespace inside a value")
+            } else {
+                Finding::new(start, end, "trailing whitespace").with_fix("")
+            });
         }
         offset += line.len();
     }
@@ -562,21 +579,31 @@ pub(crate) fn final_newline(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     if text.is_empty() {
         return;
     }
+    let last_block = || {
+        (ctx.lang == Lang::Yaml)
+            .then(|| last_block_scalar(text))
+            .flatten()
+    };
     if !text.ends_with('\n') {
-        out.push(Finding::new(text.len(), text.len(), "missing final newline").with_fix("\n"));
+        let finding = Finding::new(text.len(), text.len(), "missing final newline");
+        out.push(match last_block() {
+            Some(Chomp::Clip | Chomp::Keep) => finding,
+            Some(Chomp::Strip) | None => finding.with_fix("\n"),
+        });
         return;
     }
     let trimmed = text.trim_end_matches(['\n', '\r']);
     let newline = if text.ends_with("\r\n") { "\r\n" } else { "\n" };
     if text.len() - trimmed.len() > newline.len() && !trimmed.is_empty() {
-        out.push(
-            Finding::new(
-                trimmed.len(),
-                text.len(),
-                "extra blank lines at end of file",
-            )
-            .with_fix(newline),
+        let finding = Finding::new(
+            trimmed.len(),
+            text.len(),
+            "extra blank lines at end of file",
         );
+        out.push(match last_block() {
+            Some(Chomp::Keep) => finding,
+            Some(Chomp::Strip | Chomp::Clip) | None => finding.with_fix(newline),
+        });
     }
 }
 

@@ -161,7 +161,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   },
   "trailing-whitespace": {
     flags: [
-      "Spaces and tabs at the end of a line. Markdown files are skipped, because two trailing spaces are a hard line break there.",
+      "Spaces and tabs at the end of a line. Markdown files are skipped, because two trailing spaces are a hard line break there, and so are `.patch`, `.diff`, `.csv`, `.tsv` and `.snap` files, where they are data.",
     ],
     example: {
       path: "src/cart.py",
@@ -169,7 +169,10 @@ export const ruleDocs: Record<string, RuleDoc> = {
       output:
         "src/cart.py:3:22: warning [trailing-whitespace] trailing whitespace",
     },
-    fix: ["`rasp --fix` removes the trailing spaces and tabs."],
+    fix: [
+      "`rasp --fix` removes the trailing spaces and tabs.",
+      "Spaces that belong to a value are reported and left for you, because removing them changes what the program reads: inside a string, a template literal or a heredoc over several lines, a YAML block (`|` or `>`), `<pre>` and `<textarea>`, and after a backslash.",
+    ],
   },
   "final-newline": {
     flags: [
@@ -181,7 +184,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       output: "src/a.ts:1:11: warning [final-newline] missing final newline",
     },
     fix: [
-      "`rasp --fix` adds the missing newline or removes the extra blank lines, keeping the file's line ending style.",
+      "`rasp --fix` adds the missing newline or removes the extra blank lines, keeping the file's line ending style. It leaves the end of a YAML file alone when the last value is a block (`|`, `>` or `|+`) that would change.",
     ],
     notes: [
       "A file with blank lines at the end is reported as `extra blank lines at end of file`.",

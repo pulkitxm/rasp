@@ -388,3 +388,109 @@ fn rasp_with_no_subcommand_rejects_an_unknown_config_key() {
         run.both()
     );
 }
+
+#[test]
+fn check_fix_keeps_spaces_that_belong_to_a_value() {
+    let kept = [
+        ("a.yaml", "a: |\n  x  \n     \n  y\n"),
+        ("b.yaml", "- b: >-  # note\n    x  \n    y\n"),
+        ("c.yaml", "a: 1\nb: |\n  x"),
+        ("d.yaml", "a: 1\nb: |+\n  x\n\n\n"),
+        ("e.yaml", "--- |\nx  \ny\n"),
+        ("a.py", "A = \"\"\"x  \ny\"\"\"\n"),
+        ("a.js", "const a = `x  \n${b}  \ny`;\n"),
+        ("a.go", "package a\n\nvar a = `x  \ny`\n"),
+        ("a.kt", "val a = \"\"\"say \"x  \ny\"\"\"\n"),
+        ("a.rs", "const A: &str = r#\"x  \ny\"#;\n"),
+        ("a.sql", "select 'x  \ny';\n"),
+        ("a.toml", "a = \"\"\"x  \ny\"\"\"\nb = '''x  \ny'''\n"),
+        (
+            "a.sh",
+            "cat <<-'EOF' | sort\nx  \nEOF\necho 'a  \nb' \"c  \nd\" e\\ \n",
+        ),
+        ("a.rb", "a = <<~TEXT\n  x  \nTEXT\nb = 'x  \ny'\n"),
+        (
+            "a.php",
+            "<p>it's</p>\n<?php\n$a = <<<EOT\nx  \nEOT;\n$b = 'x  \ny';\n",
+        ),
+        ("a.ps1", "$a = @\"\nsay \"x\"  \n\"@\n"),
+        ("a.tf", "a = <<-EOT\n  x  \nEOT\n"),
+        ("a.nix", "{ a = ''\n  x  \n''; }\n"),
+        ("a.ex", "a = \"\"\"\nx  \n\"\"\"\n"),
+        (
+            "a.html",
+            "<pre>x  \ny</pre>\n<script>a = `x  \ny`;</script>\n",
+        ),
+        ("a.vue", "<template>\n  <pre>x  \ny</pre>\n</template>\n"),
+        ("a.patch", "--- a\n+++ b\n@@ -1 +1 @@\n-x  \n+x\n"),
+        ("a.tsv", "a\tb\n1\t\n"),
+    ];
+    let dir = project(&kept);
+    let fixed = rasp(
+        dir.path(),
+        &[
+            "check",
+            "--fix",
+            "--rule",
+            "trailing-whitespace",
+            "--rule",
+            "final-newline",
+        ],
+    );
+    assert_eq!(fixed.code, Some(0), "{}", fixed.both());
+    for (path, text) in kept {
+        assert_eq!(read(dir.path(), path), text, "{path}");
+    }
+}
+
+#[test]
+fn check_fix_removes_spaces_next_to_values() {
+    let cases = [
+        (
+            "a.yaml",
+            "a: |  \n  x\n  \n  y\nb: 1  \nc: [1,  \n  2]\n- d: |\n    x\n  e: 1  \n\n\n",
+            "a: |\n  x\n\n  y\nb: 1\nc: [1,\n  2]\n- d: |\n    x\n  e: 1\n",
+        ),
+        ("b.yaml", "a: |-\n  x", "a: |-\n  x\n"),
+        ("c.yaml", "a: |\n  x\n\n\n", "a: |\n  x\n"),
+        (
+            "a.py",
+            "A = \"\"\"x\"\"\"  \n# it's  \nB = 'x'  \n",
+            "A = \"\"\"x\"\"\"\n# it's\nB = 'x'\n",
+        ),
+        (
+            "a.js",
+            "a(`x`);  \nb(`${c(  \n)}`);\n",
+            "a(`x`);\nb(`${c(\n)}`);\n",
+        ),
+        (
+            "a.sh",
+            "# it's  \ncat <<EOF  \nx\nEOF\necho $((1 << x))  \n",
+            "# it's\ncat <<EOF\nx\nEOF\necho $((1 << x))\n",
+        ),
+        (
+            "a.sql",
+            "-- it's  \nselect 'x'  \n",
+            "-- it's\nselect 'x'\n",
+        ),
+        ("a.html", "<p>it's  \n</p>\n", "<p>it's\n</p>\n"),
+        ("a.txt", "it's  \nx\n", "it's\nx\n"),
+    ];
+    let files: Vec<(&str, &str)> = cases.iter().map(|&(path, text, _)| (path, text)).collect();
+    let dir = project(&files);
+    let fixed = rasp(
+        dir.path(),
+        &[
+            "check",
+            "--fix",
+            "--rule",
+            "trailing-whitespace",
+            "--rule",
+            "final-newline",
+        ],
+    );
+    assert_eq!(fixed.code, Some(0), "{}", fixed.both());
+    for (path, _, text) in cases {
+        assert_eq!(read(dir.path(), path), text, "{path}");
+    }
+}
