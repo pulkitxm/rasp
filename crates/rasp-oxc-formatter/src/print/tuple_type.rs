@@ -1,11 +1,10 @@
 use oxc_allocator::ArenaVec;
 use oxc_ast::ast::*;
-use oxc_span::GetSpan;
 
 use crate::{
     Format, FormatTrailingCommas,
     ast_nodes::AstNode,
-    formatter::{prelude::*, separated::FormatSeparatedIter, trivia::format_dangling_comments},
+    formatter::{prelude::*, trivia::format_dangling_comments},
     write,
 };
 
@@ -14,13 +13,11 @@ use super::FormatWrite;
 impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArenaVec<'a, TSTupleElement<'a>>> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         let trailing_separator = FormatTrailingCommas::ES5.trailing_separator(f.options());
-        let mut join = f.join_nodes_with_soft_line().fits_with_blank_lines();
-        for element in
-            FormatSeparatedIter::new(self.iter(), ",").with_trailing_separator(trailing_separator)
-        {
-            let separator = join.fmt().source_text().next_comma(element.span().end);
-            join.entry_with_content_end(separator, separator, &element);
-        }
+        f.join_nodes_with_soft_line().array_elements().entries_with_trailing_separator(
+            self.iter(),
+            ",",
+            trailing_separator,
+        );
     }
 }
 

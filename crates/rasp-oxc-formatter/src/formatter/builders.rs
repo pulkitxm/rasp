@@ -80,7 +80,7 @@ pub struct JoinNodesBuilder<'fmt, 'buf, 'ast, Separator> {
     has_elements: bool,
     /// Where the previous node ends: with its `;`, and without it.
     previous_ends: Option<(u32, u32)>,
-    fits_with_blank_lines: bool,
+    is_array: bool,
 }
 
 impl<'fmt, 'buf, 'ast, Separator> JoinNodesBuilder<'fmt, 'buf, 'ast, Separator>
@@ -88,18 +88,13 @@ where
     Separator: Format<'ast, JsFormatContext<'ast>>,
 {
     pub(super) fn new(separator: Separator, fmt: &'fmt mut JsFormatter<'buf, 'ast>) -> Self {
-        Self {
-            separator,
-            fmt,
-            has_elements: false,
-            previous_ends: None,
-            fits_with_blank_lines: false,
-        }
+        Self { separator, fmt, has_elements: false, previous_ends: None, is_array: false }
     }
 
-    /// A blank line between two nodes prints only when the enclosing group breaks, and does not break it.
-    pub fn fits_with_blank_lines(mut self) -> Self {
-        self.fits_with_blank_lines = true;
+    /// The nodes are array elements: a blank line prints only when it follows the `,`,
+    /// and only when the enclosing group breaks, which it does not cause.
+    pub fn array_elements(mut self) -> Self {
+        self.is_array = true;
         self
     }
 
@@ -154,7 +149,7 @@ where
     pub fn write_separator(&mut self) {
         if self.has_elements {
             if self.is_next_line_empty() {
-                if self.fits_with_blank_lines {
+                if self.is_array {
                     self.separator.fmt(self.fmt);
                     write!(self.fmt, if_group_breaks(&empty_line().without_expand_parent()));
                 } else {
@@ -200,6 +195,9 @@ where
     fn is_next_line_empty(&self) -> bool {
         self.previous_ends.is_some_and(|(end, content_end)| {
             let source_text = self.fmt.source_text();
+            if self.is_array {
+                return source_text.is_next_line_empty(source_text.next_comma(end));
+            }
             source_text.is_next_line_empty(end)
                 || (content_end != end && source_text.is_next_line_empty(content_end))
         })
