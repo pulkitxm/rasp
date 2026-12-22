@@ -293,5 +293,14 @@ opt-level = 3
 panic = "abort"
 strip = "symbols"
 
+[profile.release.package.jsonschema]
+opt-level = "s"
+
+[profile.release.package.rustls]
+opt-level = "s"
+
+[profile.release.package.sqruff-lib-dialects]
+opt-level = "z"
+
 [profile.dev]
 debug = 1
