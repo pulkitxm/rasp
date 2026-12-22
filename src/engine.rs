@@ -449,6 +449,7 @@ fn holds_source(dir: &Path) -> bool {
         return false;
     }
     dir.join("Cargo.toml").is_file()
+        || dir.join("__init__.py").is_file()
         || std::fs::read_dir(dir).is_ok_and(|entries| {
             entries.flatten().any(|entry| {
                 let path = entry.path();
@@ -1192,5 +1193,38 @@ mod tests {
             },
         ];
         assert_eq!(apply_fixes("abc", edits).as_deref(), Some("Xb"), "applied");
+    }
+
+    #[test]
+    fn a_python_package_named_like_an_output_folder_is_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for path in [
+            "coverage/__init__.py",
+            "coverage/parser.py",
+            "tool/build/__init__.py",
+            "tool/build/steps/run.py",
+            "build/lib/tool/__init__.py",
+            "dist/tool.py",
+            "node_modules/__init__.py",
+        ] {
+            let file = root.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "x = 1\n").unwrap();
+        }
+        let files: Vec<String> = collect_files(root, &[], &Config::default())
+            .unwrap()
+            .iter()
+            .map(|path| super::relative(root, path))
+            .collect();
+        assert_eq!(
+            files,
+            [
+                "coverage/__init__.py",
+                "coverage/parser.py",
+                "tool/build/__init__.py",
+                "tool/build/steps/run.py"
+            ]
+        );
     }
 }
