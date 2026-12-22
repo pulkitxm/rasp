@@ -16,16 +16,17 @@ pub(super) const RULES: &[Rule] = &[
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Shape {
-    Class,
-    Enum,
+    Enum { members: bool, annotated: bool },
     Anonymous,
     Block,
-    Rule,
-    Chain,
+    Chain { continued: bool },
+    Catch { continued: bool },
+    Do,
     Switch,
+    SwitchExpression,
     Lambda,
     Instance,
-    CaseBlock,
+    Case { first: bool },
 }
 
 struct Braces {
@@ -71,39 +72,73 @@ fn need_braces(file: &File<'_>, found: &mut Vec<Finding>) {
 fn block_shape(file: &File<'_>, id: Id, is_static: bool) -> Option<Shape> {
     let parent = file.parent(id)?;
     Some(match file.data(parent) {
+        Data::DoWhile { .. } => Shape::Do,
         Data::Method(_)
         | Data::While { .. }
-        | Data::DoWhile { .. }
         | Data::For { .. }
         | Data::ForEach { .. }
-        | Data::Synchronized { .. } => Shape::Block,
+        | Data::Synchronized { .. }
+        | Data::Case { rule: true, .. } => Shape::Block,
         Data::If { otherwise, .. } => {
             let nested = otherwise.is_some()
                 || file.parent(parent).is_some_and(|outer| {
                     matches!(file.data(outer), Data::If { otherwise, .. } if *otherwise == Some(parent))
                 });
-            if nested { Shape::Chain } else { Shape::Block }
+            if nested {
+                Shape::Chain {
+                    continued: otherwise.is_some_and(|otherwise| otherwise != id),
+                }
+            } else {
+                Shape::Block
+            }
         }
-        Data::Try { .. } | Data::Catch { .. } => Shape::Chain,
+        Data::Try {
+            catches,
+            finally,
+            block,
+            ..
+        } => {
+            if catches.is_empty() && finally.is_none() {
+                Shape::Block
+            } else {
+                Shape::Chain {
+                    continued: *block == id,
+                }
+            }
+        }
+        Data::Catch { .. } => Shape::Catch {
+            continued: file.parent(parent).is_some_and(|outer| {
+                matches!(file.data(outer), Data::Try { catches, finally, .. }
+                    if finally.is_some() || catches.last() != Some(&parent))
+            }),
+        },
         Data::Class(_) if is_static => Shape::Block,
         Data::Class(_) => Shape::Instance,
         Data::Lambda { .. } => Shape::Lambda,
-        Data::Case { rule: true, .. } => Shape::Rule,
-        Data::Case { statements, .. } if statements.first() == Some(&id) => Shape::CaseBlock,
+        Data::Case { statements, .. } => Shape::Case {
+            first: statements.first() == Some(&id),
+        },
         _ => return None,
     })
 }
 
 fn braces(file: &File<'_>) -> Vec<Braces> {
     let mut all = Vec::new();
+    let after = |id: Id| file.next(file.ast[id].end).map(|token| token.start);
     for (id, node) in file.nodes() {
         let (open, shape) = match &node.data {
             Data::Class(class) => {
                 let shape = match class.kind {
                     ClassKind::Implicit => continue,
-                    ClassKind::Enum => Shape::Enum,
                     _ if class.name.is_empty() => Shape::Anonymous,
-                    _ => Shape::Class,
+                    ClassKind::Enum => Shape::Enum {
+                        annotated: is_annotated(file, class.modifiers),
+                        members: class
+                            .members
+                            .iter()
+                            .any(|member| !is_constant(file, *member)),
+                    },
+                    _ => Shape::Block,
                 };
                 (file.body_start(id), shape)
             }
@@ -113,10 +148,8 @@ fn braces(file: &File<'_>) -> Vec<Braces> {
                 };
                 (file.body_start(id), shape)
             }
-            Data::Switch { selector, .. } | Data::SwitchExpression { selector, .. } => (
-                file.next(file.ast[*selector].end).map(|token| token.start),
-                Shape::Switch,
-            ),
+            Data::Switch { selector, .. } => (after(*selector), Shape::Switch),
+            Data::SwitchExpression { selector, .. } => (after(*selector), Shape::SwitchExpression),
             _ => continue,
         };
         if let Some(open) = open
@@ -135,59 +168,82 @@ fn braces(file: &File<'_>) -> Vec<Braces> {
 
 fn left_curly(file: &File<'_>, found: &mut Vec<Finding>) {
     for Braces { open, close, shape } in braces(file) {
-        if shape == Shape::CaseBlock {
-            if !file.is_first_on_line(open) {
-                let message = "Put `{` on its own line".to_owned();
-                found.push(file.finding("LeftCurlyNl", open, message));
-            }
-            continue;
-        }
-        if shape == Shape::Instance {
-            continue;
-        }
         let line = file.line(open);
-        let inside = file.next(open + 1).filter(|token| token.start != close);
         let concise = close == open + 1;
-        let message = if file.is_first_on_line(open) && !concise {
-            "Put `{` at the end of the previous line"
-        } else if inside.is_some_and(|token| file.line(token.start) == line) && shape != Shape::Enum
-        {
-            "Break the line after `{`"
-        } else {
-            continue;
+        let own_line = file
+            .previous(open)
+            .is_none_or(|token| file.line(token.start) < line);
+        let (rule, message) = match shape {
+            Shape::Case { first } => {
+                if own_line || concise || !first {
+                    continue;
+                }
+                ("LeftCurlyNl", "Put `{` on its own line")
+            }
+            Shape::Instance => continue,
+            _ if own_line && !concise => {
+                ("LeftCurlyEol", "Put `{` at the end of the previous line")
+            }
+            Shape::Enum {
+                annotated: false, ..
+            } => continue,
+            _ => {
+                let inside = file.next(open + 1).filter(|token| token.start != close);
+                if inside.is_none_or(|token| file.line(token.start) != line) {
+                    continue;
+                }
+                ("LeftCurlyEol", "Break the line after `{`")
+            }
         };
-        found.push(file.finding("LeftCurlyEol", open, message.to_owned()));
+        found.push(file.finding(rule, open, message.to_owned()));
     }
 }
 
 fn right_curly(file: &File<'_>, found: &mut Vec<Finding>) {
     for Braces { open, close, shape } in braces(file) {
-        if matches!(shape, Shape::Lambda | Shape::Anonymous | Shape::CaseBlock) {
-            continue;
-        }
+        let before = file.previous(close);
         let next = file.next(close + 1);
-        let same_line = next.filter(|token| file.line(token.start) == file.line(close));
-        let continues = next.is_some_and(|token| {
-            matches!(
-                file.token_text(token),
-                "else" | "catch" | "finally" | "while"
-            )
+        let same_line = next.is_some_and(|token| file.line(token.start) == file.line(close));
+        let commented = next.is_some_and(|next| {
+            let comments = &file.lexed.comments;
+            let first = comments.partition_point(|comment| comment.start < close);
+            comments.get(first).is_some_and(|comment| {
+                comment.start < next.start
+                    && (shape != Shape::Do || file.line(comment.start) == file.line(close))
+            })
         });
-        let concise = close == open + 1 && !matches!(shape, Shape::Chain | Shape::Switch);
-        let message = if !file.is_first_on_line(close) && !concise {
-            "Put `}` on its own line"
-        } else if continues && shape == Shape::Chain {
-            if same_line.is_some() {
-                continue;
+        let (exempt, chained) = match shape {
+            Shape::Lambda | Shape::Anonymous => continue,
+            Shape::Catch { continued } => (false, continued),
+            Shape::Chain { continued } => (continued && commented && close == open + 1, continued),
+            Shape::Do => (before.is_some_and(|token| token.start == open), true),
+            Shape::Switch | Shape::SwitchExpression => (false, false),
+            Shape::Enum { members, annotated } => {
+                let ended = before.is_some_and(|token| token.kind == TokenKind::Semicolon);
+                let spaced = before.is_some_and(|token| token.start == open) && close > open + 1;
+                (!members && !ended && !(annotated && spaced), false)
             }
+            Shape::Block | Shape::Instance | Shape::Case { .. } => (close == open + 1, false),
+        };
+        let message = if !file.is_first_on_line(close) && !exempt {
+            "Put `}` on its own line"
+        } else if chained && !same_line && !commented {
             "Put `}` on the line of the next part of the statement"
-        } else if same_line.is_some() && !continues {
+        } else if same_line && !chained && shape != Shape::SwitchExpression {
             "Break the line after `}`"
         } else {
             continue;
         };
         found.push(file.finding("GoogleRightCurly", close, message.to_owned()));
     }
+}
+
+fn is_annotated(file: &File<'_>, modifiers: Id) -> bool {
+    matches!(file.data(modifiers), Data::Modifiers { annotations, .. } if !annotations.is_empty())
+}
+
+fn is_constant(file: &File<'_>, id: Id) -> bool {
+    matches!(file.data(id), Data::Variable(variable) if variable.enum_constant)
 }
 
 fn empty_catch(file: &File<'_>, found: &mut Vec<Finding>) {
@@ -251,7 +307,14 @@ fn is_member_class(file: &File<'_>, id: Id) -> bool {
     !matches!(file.data(id), Data::Class(class) if class.name.is_empty())
 }
 
-fn statements(file: &File<'_>) -> Vec<(u32, u32, u32, Option<Id>)> {
+struct Statement {
+    semicolon: u32,
+    start: u32,
+    at: Option<u32>,
+    context: Option<Id>,
+}
+
+fn statements(file: &File<'_>) -> Vec<Statement> {
     let mut all = Vec::new();
     let mut contexts: HashMap<Id, Option<Id>> = HashMap::new();
     for (id, node) in file.nodes() {
@@ -262,9 +325,20 @@ fn statements(file: &File<'_>) -> Vec<(u32, u32, u32, Option<Id>)> {
             _ => contexts.get(&parent).copied().flatten(),
         });
         contexts.insert(id, context);
-        let start = match &node.data {
-            Data::Throw { expr } => file.ast[*expr].start,
-            Data::Variable(variable) if variable.enum_constant => continue,
+        let mut start = node.start;
+        let mut end = node.end;
+        let at = match &node.data {
+            Data::Throw { expr } => Some(file.ast[*expr].start),
+            Data::Case {
+                rule: true,
+                body: Some(body),
+                ..
+            } if file.ast[*body].data.is_expression() => {
+                start = file.ast[*body].start;
+                end = file.ast[*body].end;
+                Some(start)
+            }
+            Data::Variable(variable) if variable.enum_constant => None,
             Data::Variable(_) if is_for_header(file, id) => continue,
             Data::Variable(_) if !parent.is_some_and(|parent| holds_variables(file, parent)) => {
                 continue;
@@ -280,14 +354,19 @@ fn statements(file: &File<'_>) -> Vec<(u32, u32, u32, Option<Id>)> {
             | Data::Yield { .. }
             | Data::Assert { .. }
             | Data::Package { .. }
-            | Data::Import { .. } => node.start,
+            | Data::Import { .. } => Some(node.start),
             _ => continue,
         };
-        if let Some(semicolon) = terminator(file, node.end) {
-            all.push((semicolon, start, node.start, context));
+        if let Some(semicolon) = terminator(file, end) {
+            all.push(Statement {
+                semicolon,
+                start,
+                at,
+                context,
+            });
         }
     }
-    all.sort_unstable_by_key(|(semicolon, ..)| *semicolon);
+    all.sort_unstable_by_key(|statement| statement.semicolon);
     all
 }
 
@@ -304,9 +383,11 @@ fn one_statement_per_line(file: &File<'_>, found: &mut Vec<Finding>) {
         found.push(file.finding("OneStatementPerLine", at, message));
     };
     let mut last: HashMap<Option<Id>, u32> = HashMap::new();
-    for (semicolon, at, start, context) in statements(file) {
-        let previous = last.insert(context, file.line(semicolon));
-        if previous == Some(file.line(start)) {
+    for statement in statements(file) {
+        let previous = last.insert(statement.context, file.line(statement.semicolon));
+        if previous == Some(file.line(statement.start))
+            && let Some(at) = statement.at
+        {
             report(at);
         }
     }

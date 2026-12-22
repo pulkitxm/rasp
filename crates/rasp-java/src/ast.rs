@@ -461,6 +461,31 @@ impl std::ops::IndexMut<Id> for Ast<'_> {
 }
 
 impl Data<'_> {
+    #[must_use]
+    pub const fn is_expression(&self) -> bool {
+        matches!(
+            self,
+            Self::Identifier { .. }
+                | Self::MemberSelect { .. }
+                | Self::MethodInvocation { .. }
+                | Self::NewClass { .. }
+                | Self::NewArray { .. }
+                | Self::ArrayAccess { .. }
+                | Self::Lambda { .. }
+                | Self::MemberReference { .. }
+                | Self::Parenthesized { .. }
+                | Self::Assignment { .. }
+                | Self::CompoundAssignment { .. }
+                | Self::Unary { .. }
+                | Self::Binary { .. }
+                | Self::Conditional { .. }
+                | Self::TypeCast { .. }
+                | Self::InstanceOf { .. }
+                | Self::Literal { .. }
+                | Self::SwitchExpression { .. }
+        )
+    }
+
     pub fn children(&self, visit: &mut dyn FnMut(Id)) {
         let mut all = |ids: &[Id]| ids.iter().for_each(|id| visit(*id));
         match self {

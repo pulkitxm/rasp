@@ -4,6 +4,7 @@ mod javadoc;
 mod lines;
 mod naming;
 mod suppress;
+mod text;
 mod whitespace;
 
 use super::{File, Finding};
@@ -13,6 +14,7 @@ type Rule = fn(&File<'_>, &mut Vec<Finding>);
 
 const GROUPS: &[&[Rule]] = &[
     lines::RULES,
+    text::RULES,
     blocks::RULES,
     whitespace::RULES,
     indentation::RULES,

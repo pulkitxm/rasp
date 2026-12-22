@@ -91,14 +91,43 @@ and PMD.
 The rules of `google_checks.xml` are written from the public description of the rules and from the
 output of the official 14.5.0 binary. No checkstyle source, test or message text is used.
 The comparison is the set of file, line, column and rule. Work in progress, not used by `rasp lint`.
-Done so far on a sample: the brace, switch and statement rules and the line rules. In work:
-indentation, whitespace, javadoc, names and imports.
 
-## Not measured yet
+3,000 files of the corpus, `@SuppressWarnings` and `CHECKSTYLE.OFF` comments included:
 
-- Size added to the binary.
+| Rule                              |   Same | Missing | Extra |
+| --------------------------------- | -----: | ------: | ----: |
+| LineLength                        | 33,234 |       0 |     0 |
+| FileTabCharacter                  | 18,328 |       0 |     0 |
+| NeedBraces                        |  7,056 |       0 |     0 |
+| LeftCurlyEol                      |  6,025 |       0 |     0 |
+| noTrailingWhitespace              |  4,836 |       0 |     0 |
+| GoogleRightCurly                  |  2,061 |       0 |     0 |
+| MissingSwitchDefault              |    101 |       0 |     0 |
+| TodoFormat                        |     95 |       0 |     0 |
+| LeftCurlyNl                       |     92 |       0 |     0 |
+| OneStatementPerLine               |     66 |       0 |     0 |
+| FallThrough                       |     35 |       0 |     0 |
+| EmptyCatchBlock                   |     27 |       0 |     0 |
+| BoxComments                       |     19 |       0 |     0 |
+| whitespaceCharactersMustBeEscaped |      5 |       0 |     0 |
+| AvoidEscapedUnicodeCharacters     |      4 |       0 |     0 |
+| UpperEll                          |      2 |       0 |     0 |
+
+`tests/checkstyle` holds 18 synthetic files with the findings of the official binary for these rules
+and for IllegalTokenText, which the sample does not contain.
+
+In work: indentation, whitespace, javadoc, names, imports and declarations.
+
+One known difference: the official tool also reads `@SuppressWarnings` on the use of a type, such as
+`new @SuppressWarnings("all") A()`, and then drops every finding up to the end of the file. The
+language does not allow the annotation there, so rasp ignores it.
+
+## Size
+
+A thin LTO build of rasp with the formatter is 109,086,544 bytes, the build of the main branch it
+starts from 108,519,696 bytes: 566,848 bytes more.
 
 ## Next
 
-1. The default rules of checkstyle.
+1. The other default rules of checkstyle, then the full corpus.
 2. The default rules of PMD.
