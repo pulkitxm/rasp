@@ -9831,3 +9831,496 @@ invalid
 @@ /(?())/
 == 20 22 24 25 26 27 30 31 32 33 34 40
 invalid
+@@ f [a.b({}) do |x| y end]
+== 20 22
+invalid
+== 24 25 26 27 30 31 32 33 34 40
+send 0-24 selector:0-1 [nil :f @]
+ array 2-24 begin:2-3,end:23-24 [@]
+  block 3-23 begin:11-13,end:20-23 [@ @ @]
+   send 3-10 begin:6-7,end:9-10,selector:5-6,dot:4-5 [@ :b @]
+    send 3-4 selector:3-4 [nil :a]
+    hash 7-9 begin:7-8,end:8-9 []
+   args 14-17 begin:14-15,end:16-17 [@]
+    arg 15-16 name:15-16 [:x]
+   send 18-19 selector:18-19 [nil :y]
+TOKENS
+tIDENTIFIER 0-1
+tLBRACK 2-3
+tIDENTIFIER 3-4
+tDOT 4-5
+tIDENTIFIER 5-6
+tLPAREN2 6-7
+tLBRACE 7-8
+tRCURLY 8-9
+tRPAREN 9-10
+kDO 11-13
+tPIPE 14-15
+tIDENTIFIER 15-16
+tPIPE 16-17
+tIDENTIFIER 18-19
+kEND 20-23
+tRBRACK 23-24
+COMMENTS
+@@ f [a do |x| y end]
+== 20 22
+invalid
+== 24 25 26 27 30 31 32 33 34 40
+send 0-18 selector:0-1 [nil :f @]
+ array 2-18 begin:2-3,end:17-18 [@]
+  block 3-17 begin:5-7,end:14-17 [@ @ @]
+   send 3-4 selector:3-4 [nil :a]
+   args 8-11 begin:8-9,end:10-11 [@]
+    arg 9-10 name:9-10 [:x]
+   send 12-13 selector:12-13 [nil :y]
+TOKENS
+tIDENTIFIER 0-1
+tLBRACK 2-3
+tIDENTIFIER 3-4
+kDO 5-7
+tPIPE 8-9
+tIDENTIFIER 9-10
+tPIPE 10-11
+tIDENTIFIER 12-13
+kEND 14-17
+tRBRACK 17-18
+COMMENTS
+@@ f [1, a(1) do end]
+== 20 22
+invalid
+== 24 25 26 27 30 31 32 33 34 40
+send 0-18 selector:0-1 [nil :f @]
+ array 2-18 begin:2-3,end:17-18 [@ @]
+  int 3-4  [i1]
+  block 6-17 begin:11-13,end:14-17 [@ @ nil]
+   send 6-10 begin:7-8,end:9-10,selector:6-7 [nil :a @]
+    int 8-9  [i1]
+   args -  []
+TOKENS
+tIDENTIFIER 0-1
+tLBRACK 2-3
+tINTEGER 3-4
+tCOMMA 4-5
+tIDENTIFIER 6-7
+tLPAREN2 7-8
+tINTEGER 8-9
+tRPAREN 9-10
+kDO 11-13
+kEND 14-17
+tRBRACK 17-18
+COMMENTS
+@@ g f [b(1) do end]
+== 20 22
+invalid
+== 24 25 26 27 30 31 32 33 34 40
+send 0-17 selector:0-1 [nil :g @]
+ send 2-17 selector:2-3 [nil :f @]
+  array 4-17 begin:4-5,end:16-17 [@]
+   block 5-16 begin:10-12,end:13-16 [@ @ nil]
+    send 5-9 begin:6-7,end:8-9,selector:5-6 [nil :b @]
+     int 7-8  [i1]
+    args -  []
+TOKENS
+tIDENTIFIER 0-1
+tIDENTIFIER 2-3
+tLBRACK 4-5
+tIDENTIFIER 5-6
+tLPAREN2 6-7
+tINTEGER 7-8
+tRPAREN 8-9
+kDO 10-12
+kEND 13-16
+tRBRACK 16-17
+COMMENTS
+@@ f x [b(1) do end]
+== 20 22
+invalid
+== 24 25 26 27 30 31 32 33 34 40
+send 0-17 selector:0-1 [nil :f @]
+ send 2-17 selector:2-3 [nil :x @]
+  array 4-17 begin:4-5,end:16-17 [@]
+   block 5-16 begin:10-12,end:13-16 [@ @ nil]
+    send 5-9 begin:6-7,end:8-9,selector:5-6 [nil :b @]
+     int 7-8  [i1]
+    args -  []
+TOKENS
+tIDENTIFIER 0-1
+tIDENTIFIER 2-3
+tLBRACK 4-5
+tIDENTIFIER 5-6
+tLPAREN2 6-7
+tINTEGER 7-8
+tRPAREN 8-9
+kDO 10-12
+kEND 13-16
+tRBRACK 16-17
+COMMENTS
+@@ f [(a do end)]
+== 20 22 24 25 26 27 30 31 32 33 34 40
+send 0-14 selector:0-1 [nil :f @]
+ array 2-14 begin:2-3,end:13-14 [@]
+  begin 3-13 begin:3-4,end:12-13 [@]
+   block 4-12 begin:6-8,end:9-12 [@ @ nil]
+    send 4-5 selector:4-5 [nil :a]
+    args -  []
+TOKENS
+tIDENTIFIER 0-1
+tLBRACK 2-3
+tLPAREN 3-4
+tIDENTIFIER 4-5
+kDO 6-8
+kEND 9-12
+tRPAREN 12-13
+tRBRACK 13-14
+COMMENTS
+@@ f a[b do end]
+== 20 22 24 25 26 27 30 31 32 33 34 40
+send 0-13 selector:0-1 [nil :f @]
+ send 2-13 selector:3-13 [@ :[] @]
+  send 2-3 selector:2-3 [nil :a]
+  block 4-12 begin:6-8,end:9-12 [@ @ nil]
+   send 4-5 selector:4-5 [nil :b]
+   args -  []
+TOKENS
+tIDENTIFIER 0-1
+tIDENTIFIER 2-3
+tLBRACK2 3-4
+tIDENTIFIER 4-5
+kDO 6-8
+kEND 9-12
+tRBRACK 12-13
+COMMENTS
+@@ f x, {a: b(1) do end}
+== 20 22 24 25 26 27 30 31 32 33 34 40
+send 0-21 selector:0-1 [nil :f @ @]
+ send 2-3 selector:2-3 [nil :x]
+ hash 5-21 begin:5-6,end:20-21 [@]
+  pair 6-20 operator:7-8 [@ @]
+   sym 6-7  [:a]
+   block 9-20 begin:14-16,end:17-20 [@ @ nil]
+    send 9-13 begin:10-11,end:12-13,selector:9-10 [nil :b @]
+     int 11-12  [i1]
+    args -  []
+TOKENS
+tIDENTIFIER 0-1
+tIDENTIFIER 2-3
+tCOMMA 3-4
+tLBRACE 5-6
+tLABEL 6-8
+tIDENTIFIER 9-10
+tLPAREN2 10-11
+tINTEGER 11-12
+tRPAREN 12-13
+kDO 14-16
+kEND 17-20
+tRCURLY 20-21
+COMMENTS
+@@ f [->() do end]
+== 20 22 24 25 26 27 30 31 32 33 34 40
+send 0-15 selector:0-1 [nil :f @]
+ array 2-15 begin:2-3,end:14-15 [@]
+  block 3-14 begin:8-10,end:11-14 [@ @ nil]
+   send 3-5 selector:3-5 [nil :lambda]
+   args 5-7 begin:5-6,end:6-7 []
+TOKENS
+tIDENTIFIER 0-1
+tLBRACK 2-3
+tLAMBDA 3-5
+tLPAREN2 5-6
+tRPAREN 6-7
+kDO_LAMBDA 8-10
+kEND 11-14
+tRBRACK 14-15
+COMMENTS
+@@ return [a(1) do end]
+== 20 22 24 25 26 27 30 31 32 33 34 40
+return 0-20 keyword:0-6 [@]
+ array 7-20 begin:7-8,end:19-20 [@]
+  block 8-19 begin:13-15,end:16-19 [@ @ nil]
+   send 8-12 begin:9-10,end:11-12,selector:8-9 [nil :a @]
+    int 10-11  [i1]
+   args -  []
+TOKENS
+kRETURN 0-6
+tLBRACK 7-8
+tIDENTIFIER 8-9
+tLPAREN2 9-10
+tINTEGER 10-11
+tRPAREN 11-12
+kDO 13-15
+kEND 16-19
+tRBRACK 19-20
+COMMENTS
+@@ f [[a(1) do end]]
+== 20 22 24 25 26 27 30 31 32 33 34 40
+send 0-17 selector:0-1 [nil :f @]
+ array 2-17 begin:2-3,end:16-17 [@]
+  array 3-16 begin:3-4,end:15-16 [@]
+   block 4-15 begin:9-11,end:12-15 [@ @ nil]
+    send 4-8 begin:5-6,end:7-8,selector:4-5 [nil :a @]
+     int 6-7  [i1]
+    args -  []
+TOKENS
+tIDENTIFIER 0-1
+tLBRACK 2-3
+tLBRACK 3-4
+tIDENTIFIER 4-5
+tLPAREN2 5-6
+tINTEGER 6-7
+tRPAREN 7-8
+kDO 9-11
+kEND 12-15
+tRBRACK 15-16
+tRBRACK 16-17
+COMMENTS
+@@ f(a, [b(1) do end])
+== 20 22 24 25 26 27 30 31 32 33 34 40
+send 0-19 begin:1-2,end:18-19,selector:0-1 [nil :f @ @]
+ send 2-3 selector:2-3 [nil :a]
+ array 5-18 begin:5-6,end:17-18 [@]
+  block 6-17 begin:11-13,end:14-17 [@ @ nil]
+   send 6-10 begin:7-8,end:9-10,selector:6-7 [nil :b @]
+    int 8-9  [i1]
+   args -  []
+TOKENS
+tIDENTIFIER 0-1
+tLPAREN2 1-2
+tIDENTIFIER 2-3
+tCOMMA 3-4
+tLBRACK 5-6
+tIDENTIFIER 6-7
+tLPAREN2 7-8
+tINTEGER 8-9
+tRPAREN 9-10
+kDO 11-13
+kEND 14-17
+tRBRACK 17-18
+tRPAREN 18-19
+COMMENTS
+@@ f ["#{b(1) do end}"]
+== 20 22 24 25 26 27 30 31 32 33 34 40
+send 0-20 selector:0-1 [nil :f @]
+ array 2-20 begin:2-3,end:19-20 [@]
+  dstr 3-19 begin:3-4,end:18-19 [@]
+   begin 4-18 begin:4-6,end:17-18 [@]
+    block 6-17 begin:11-13,end:14-17 [@ @ nil]
+     send 6-10 begin:7-8,end:9-10,selector:6-7 [nil :b @]
+      int 8-9  [i1]
+     args -  []
+TOKENS
+tIDENTIFIER 0-1
+tLBRACK 2-3
+tSTRING_BEG 3-4
+tSTRING_DBEG 4-6
+tIDENTIFIER 6-7
+tLPAREN2 7-8
+tINTEGER 8-9
+tRPAREN 9-10
+kDO 11-13
+kEND 14-17
+tSTRING_DEND 17-18
+tSTRING_END 18-19
+tRBRACK 19-20
+COMMENTS
+@@ f [if a(1) then b do end end]
+== 20 22 24 25 26 27 30 31 32 33 34 40
+send 0-29 selector:0-1 [nil :f @]
+ array 2-29 begin:2-3,end:28-29 [@]
+  if 3-28 keyword:3-5,begin:11-15,end:25-28 [@ @ nil]
+   send 6-10 begin:7-8,end:9-10,selector:6-7 [nil :a @]
+    int 8-9  [i1]
+   block 16-24 begin:18-20,end:21-24 [@ @ nil]
+    send 16-17 selector:16-17 [nil :b]
+    args -  []
+TOKENS
+tIDENTIFIER 0-1
+tLBRACK 2-3
+kIF 3-5
+tIDENTIFIER 6-7
+tLPAREN2 7-8
+tINTEGER 8-9
+tRPAREN 9-10
+kTHEN 11-15
+tIDENTIFIER 16-17
+kDO 18-20
+kEND 21-24
+kEND 25-28
+tRBRACK 28-29
+COMMENTS
+@@ f [b(1) { c do end }]
+== 20 22 24 25 26 27 30 31 32 33 34 40
+send 0-21 selector:0-1 [nil :f @]
+ array 2-21 begin:2-3,end:20-21 [@]
+  block 3-20 begin:8-9,end:19-20 [@ @ @]
+   send 3-7 begin:4-5,end:6-7,selector:3-4 [nil :b @]
+    int 5-6  [i1]
+   args -  []
+   block 10-18 begin:12-14,end:15-18 [@ @ nil]
+    send 10-11 selector:10-11 [nil :c]
+    args -  []
+TOKENS
+tIDENTIFIER 0-1
+tLBRACK 2-3
+tIDENTIFIER 3-4
+tLPAREN2 4-5
+tINTEGER 5-6
+tRPAREN 6-7
+tLCURLY 8-9
+tIDENTIFIER 10-11
+kDO 12-14
+kEND 15-18
+tRCURLY 19-20
+tRBRACK 20-21
+COMMENTS
+@@ f [a], b(1) do end
+== 20 22 24 25 26 27 30 31 32 33 34 40
+block 0-18 begin:12-14,end:15-18 [@ @ nil]
+ send 0-11 selector:0-1 [nil :f @ @]
+  array 2-5 begin:2-3,end:4-5 [@]
+   send 3-4 selector:3-4 [nil :a]
+  send 7-11 begin:8-9,end:10-11,selector:7-8 [nil :b @]
+   int 9-10  [i1]
+ args -  []
+TOKENS
+tIDENTIFIER 0-1
+tLBRACK 2-3
+tIDENTIFIER 3-4
+tRBRACK 4-5
+tCOMMA 5-6
+tIDENTIFIER 7-8
+tLPAREN2 8-9
+tINTEGER 9-10
+tRPAREN 10-11
+kDO_BLOCK 12-14
+kEND 15-18
+COMMENTS
+@@ a b(c d), 1 do end
+== 20 22
+invalid
+== 24 25 26 27 30 31 32 33 34 40
+block 0-18 begin:12-14,end:15-18 [@ @ nil]
+ send 0-11 selector:0-1 [nil :a @ @]
+  send 2-8 begin:3-4,end:7-8,selector:2-3 [nil :b @]
+   send 4-7 selector:4-5 [nil :c @]
+    send 6-7 selector:6-7 [nil :d]
+  int 10-11  [i1]
+ args -  []
+TOKENS
+tIDENTIFIER 0-1
+tIDENTIFIER 2-3
+tLPAREN2 3-4
+tIDENTIFIER 4-5
+tIDENTIFIER 6-7
+tRPAREN 7-8
+tCOMMA 8-9
+tINTEGER 10-11
+kDO_BLOCK 12-14
+kEND 15-18
+COMMENTS
+@@ return b {} do |x| end
+== 20 22 24
+return 0-22 keyword:0-6 [@]
+ block 7-22 begin:12-14,end:19-22 [@ @ nil]
+  block 7-11 begin:9-10,end:10-11 [@ @ nil]
+   send 7-8 selector:7-8 [nil :b]
+   args -  []
+  args 15-18 begin:15-16,end:17-18 [@]
+   arg 16-17 name:16-17 [:x]
+TOKENS
+kRETURN 0-6
+tIDENTIFIER 7-8
+tLCURLY 9-10
+tRCURLY 10-11
+kDO_BLOCK 12-14
+tPIPE 15-16
+tIDENTIFIER 16-17
+tPIPE 17-18
+kEND 19-22
+COMMENTS
+== 25 26 27 30 31 32 33 34 40
+invalid
+@@ f a[1] {}
+== 20 22 24
+block 0-9 begin:7-8,end:8-9 [@ @ nil]
+ send 0-6 selector:0-1 [nil :f @]
+  send 2-6 selector:3-6 [@ :[] @]
+   send 2-3 selector:2-3 [nil :a]
+   int 4-5  [i1]
+ args -  []
+TOKENS
+tIDENTIFIER 0-1
+tIDENTIFIER 2-3
+tLBRACK2 3-4
+tINTEGER 4-5
+tRBRACK 5-6
+tLBRACE_ARG 7-8
+tRCURLY 8-9
+COMMENTS
+== 25 26 27 30 31 32 33 34 40
+send 0-9 selector:0-1 [nil :f @]
+ block 2-9 begin:7-8,end:8-9 [@ @ nil]
+  send 2-6 selector:3-6 [@ :[] @]
+   send 2-3 selector:2-3 [nil :a]
+   int 4-5  [i1]
+  args -  []
+TOKENS
+tIDENTIFIER 0-1
+tIDENTIFIER 2-3
+tLBRACK2 3-4
+tINTEGER 4-5
+tRBRACK 5-6
+tLCURLY 7-8
+tRCURLY 8-9
+COMMENTS
+@@ f (x = b a)
+== 20 22
+invalid
+== 24 25 26 27 30 31 32 33 34 40
+send 0-11 selector:0-1 [nil :f @]
+ begin 2-11 begin:2-3,end:10-11 [@]
+  lvasgn 3-10 operator:5-6,name:3-4 [:x @]
+   send 7-10 selector:7-8 [nil :b @]
+    send 9-10 selector:9-10 [nil :a]
+TOKENS
+tIDENTIFIER 0-1
+tLPAREN_ARG 2-3
+tIDENTIFIER 3-4
+tEQL 5-6
+tIDENTIFIER 7-8
+tIDENTIFIER 9-10
+tRPAREN 10-11
+COMMENTS
+@@ f (x = 1, 2)
+== 20 22
+invalid
+== 24 25 26 27 30 31 32 33 34 40
+send 0-12 selector:0-1 [nil :f @]
+ begin 2-12 begin:2-3,end:11-12 [@]
+  lvasgn 3-11 operator:5-6,name:3-4 [:x @]
+   array 7-11  [@ @]
+    int 7-8  [i1]
+    int 10-11  [i2]
+TOKENS
+tIDENTIFIER 0-1
+tLPAREN_ARG 2-3
+tIDENTIFIER 3-4
+tEQL 5-6
+tINTEGER 7-8
+tCOMMA 8-9
+tINTEGER 10-11
+tRPAREN 11-12
+COMMENTS
+@@ f (x = b)
+== 20 22 24 25 26 27 30 31 32 33 34 40
+send 0-9 selector:0-1 [nil :f @]
+ begin 2-9 begin:2-3,end:8-9 [@]
+  lvasgn 3-8 operator:5-6,name:3-4 [:x @]
+   send 7-8 selector:7-8 [nil :b]
+TOKENS
+tIDENTIFIER 0-1
+tLPAREN_ARG 2-3
+tIDENTIFIER 3-4
+tEQL 5-6
+tIDENTIFIER 7-8
+tRPAREN 8-9
+COMMENTS

@@ -2,6 +2,7 @@ use crate::builder::{ArgsType, PKwLabel};
 use crate::context::Context;
 use crate::str_term::StrTerm;
 use crate::Node;
+use crate::StackState;
 use crate::Token;
 
 impl From<ParseValue> for Node {
@@ -115,6 +116,18 @@ pub(crate) mod Num {
         match value {
             ParseValue::Num(value) => value,
             other => unreachable!("expected Num, got {:?}", other),
+        }
+    }
+}
+
+#[allow(non_snake_case)]
+pub(crate) mod Cmdarg {
+    use super::{ParseValue, StackState};
+
+    pub(crate) fn from(value: ParseValue) -> StackState {
+        match value {
+            ParseValue::Cmdarg(value) => value,
+            other => unreachable!("expected Cmdarg, got {:?}", other),
         }
     }
 }
@@ -521,6 +534,7 @@ pub(crate) enum ParseValue {
     Bool(bool),
     MaybeStrTerm(Option<Box<StrTerm>>),
     Num(i32),
+    Cmdarg(StackState),
 
     /* For custom superclass rule */
     Superclass(Box<Superclass>),

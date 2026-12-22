@@ -2186,7 +2186,9 @@ impl Builder {
             | Node::Index(_)
             | Node::Super(_)
             | Node::ZSuper(_)
-            | Node::Lambda(_) => {
+            | Node::Lambda(_)
+            | Node::Block(_)
+            | Node::Numblock(_) => {
                 let begin_l = self.loc(&begin_t);
                 let end_l = self.loc(&end_t);
                 let expression_l = method_call.expression().join(&end_l);
@@ -4209,7 +4211,10 @@ impl Builder {
             | Node::Rescue(Rescue {
                 body: Some(body), ..
             }) => self.since_after(24, body.expression()),
-            _ => Ok(()),
+            stmt => match assigned_value(stmt).and_then(command_arguments_start) {
+                Some(begin) => self.since_after(24, &Loc { begin, end: begin }),
+                None => Ok(()),
+            },
         }
     }
 
@@ -4539,4 +4544,78 @@ fn named_captures(pattern: &str) -> Vec<String> {
         }
     }
     names
+}
+
+fn assigned_value(node: &Node) -> Option<&Node> {
+    match node {
+        Node::Lvasgn(node) => node.value.as_deref(),
+        Node::Ivasgn(node) => node.value.as_deref(),
+        Node::Cvasgn(node) => node.value.as_deref(),
+        Node::Gvasgn(node) => node.value.as_deref(),
+        Node::Casgn(node) => node.value.as_deref(),
+        Node::IndexAsgn(node) => node.value.as_deref(),
+        Node::OpAsgn(node) => Some(&node.value),
+        Node::OrAsgn(node) => Some(&node.value),
+        Node::AndAsgn(node) => Some(&node.value),
+        Node::Send(Send {
+            args,
+            operator_l: Some(_),
+            ..
+        })
+        | Node::CSend(CSend {
+            args,
+            operator_l: Some(_),
+            ..
+        }) => args.first(),
+        _ => None,
+    }
+}
+
+fn command_arguments_start(node: &Node) -> Option<usize> {
+    if let Some(value) = assigned_value(node) {
+        return command_arguments_start(value);
+    }
+    match node {
+        Node::Array(Array {
+            begin_l: None,
+            elements,
+            ..
+        }) => elements.first().map(|element| match element {
+            Node::Splat(_) => element.expression().begin,
+            _ => element.expression().end,
+        }),
+        Node::Rescue(node) => node.body.as_deref().and_then(command_arguments_start),
+        Node::Block(node) => command_arguments_start(&node.call),
+        Node::Numblock(node) => command_arguments_start(&node.call),
+        Node::Send(Send {
+            method_name,
+            args,
+            dot_l,
+            begin_l: None,
+            ..
+        }) if dot_l.is_some()
+            || !method_name.starts_with(|c: char| c.is_ascii_punctuation() && c != '_') =>
+        {
+            args.first().map(|arg| arg.expression().begin)
+        }
+        Node::Super(Super {
+            args,
+            begin_l: None,
+            ..
+        })
+        | Node::Yield(Yield {
+            args,
+            begin_l: None,
+            ..
+        })
+        | Node::Return(Return { args, .. })
+        | Node::Break(Break { args, .. })
+        | Node::Next(Next { args, .. }) => args.first().map(|arg| arg.expression().begin),
+        Node::CSend(CSend {
+            args,
+            begin_l: None,
+            ..
+        }) => args.first().map(|arg| arg.expression().begin),
+        _ => None,
+    }
 }

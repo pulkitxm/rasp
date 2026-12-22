@@ -223,6 +223,7 @@ use crate::Loc;
 %type <match_pattern_with_trailing_comma> p_args_head p_args
 
 %type <none> none opt_terms trailer opt_nl
+%type <cmdarg> paren_arg_start
 
 %token END_OF_INPUT 0   "end-of-input"
 %token <token> tDOT
@@ -313,6 +314,7 @@ use crate::Loc;
  */
 
 %nonassoc tLOWEST
+%nonassoc tRPAREN
 %nonassoc tLBRACE_ARG
 
 %nonassoc  kIF_MOD kUNLESS_MOD kWHILE_MOD kUNTIL_MOD kIN
@@ -2867,8 +2869,9 @@ endless_command_def: defn_head f_opt_paren_args tEQL command
                 ;
 
     command_args:   {
-                        let lookahead =
-                            matches!(
+                        $<Cmdarg>$ = Value::Cmdarg(self.yylexer.cmdarg.clone());
+                        let lookahead = self.yylexer.version >= 24
+                            && matches!(
                                 self.last_token_type,
                                 Lexer::tLPAREN2
                                     | Lexer::tLPAREN
@@ -2880,15 +2883,18 @@ endless_command_def: defn_head f_opt_paren_args tEQL command
                         if lookahead { self.yylexer.cmdarg.pop() }
                         self.yylexer.cmdarg.push(true);
                         if lookahead { self.yylexer.cmdarg.push(false) }
-                        $<None>$ = Value::None;
                     }
                   call_args
                     {
                         let lookahead = matches!(self.last_token_type, Lexer::tLBRACE_ARG);
 
-                        if lookahead { self.yylexer.cmdarg.pop() }
-                        self.yylexer.cmdarg.pop();
-                        if lookahead { self.yylexer.cmdarg.push(false) }
+                        if self.yylexer.version < 24 {
+                            self.yylexer.cmdarg = $<Cmdarg>1;
+                        } else {
+                            if lookahead { self.yylexer.cmdarg.pop() }
+                            self.yylexer.cmdarg.pop();
+                            if lookahead { self.yylexer.cmdarg.push(false) }
+                        }
 
                         $$ = $2;
                     }
@@ -3071,32 +3077,39 @@ endless_command_def: defn_head f_opt_paren_args tEQL command
                     }
                 | k_begin
                     {
-                        self.yylexer.cmdarg.push(false);
-                        $<None>$ = Value::None;
+                        $<Cmdarg>$ = Value::Cmdarg(self.yylexer.enter_cmdarg());
                     }
                   bodystmt
                   k_end
                     {
-                        self.yylexer.cmdarg.pop();
+                        self.yylexer.leave_cmdarg($<Cmdarg>2);
 
                         $$ = Value::Node(
                             self.builder.begin_keyword($<Token>1, $<MaybeBoxedNode>3, $<Token>4)
                         );
                     }
-                | tLPAREN_ARG compstmt { self.yylexer.lex_state.set(EXPR_ENDARG); $<None>$ = Value::None; } tRPAREN
+                | tLPAREN_ARG tRPAREN
                     {
-                        let stmt = $<MaybeBoxedNode>2;
+                        self.yylexer.lex_state.set(EXPR_ENDARG);
+                        $$ = Value::Node(self.builder.begin($<Token>1, None, $<Token>2));
+                    }
+                | tLPAREN_ARG paren_arg_start compstmt { self.yylexer.lex_state.set(EXPR_ENDARG); $<None>$ = Value::None; } tRPAREN
+                    {
+                        if self.yylexer.version < 24 {
+                            self.yylexer.cmdarg = $<Cmdarg>2;
+                        }
+                        let stmt = $<MaybeBoxedNode>3;
                         if let Some(stmt) = &stmt {
                             self.builder.check_paren_arg(stmt)?;
                         }
-                        if let Some(separator) = self.separator(@1, &stmt, @4) {
+                        if let Some(separator) = self.separator(@1, &stmt, @5) {
                             self.builder.since(33, &separator)?;
                         }
                         $$ = Value::Node(
                             self.builder.begin(
                                 $<Token>1,
                                 stmt,
-                                $<Token>4
+                                $<Token>5
                             )
                         );
                     }
@@ -4247,6 +4260,15 @@ opt_block_args_tail:
                     }
                 ;
 
+ paren_arg_start: %prec tLOWEST
+                    {
+                        $$ = Value::Cmdarg(self.yylexer.cmdarg.clone());
+                        if self.yylexer.version < 24 {
+                            self.yylexer.cmdarg.clear();
+                        }
+                    }
+                ;
+
           lambda: tLAMBDA
                     {
                         self.static_env.extend_dynamic();
@@ -4260,8 +4282,11 @@ opt_block_args_tail:
                     }
                   f_larglist
                     {
-                        self.yylexer.cmdarg.push(false);
-                        $<None>$ = Value::None;
+                        $<Cmdarg>$ = Value::Cmdarg(if self.yylexer.version == 20 {
+                            self.yylexer.cmdarg.clone()
+                        } else {
+                            self.yylexer.enter_cmdarg()
+                        });
                     }
                   lambda_body
                     {
@@ -4273,7 +4298,12 @@ opt_block_args_tail:
 
                         self.max_numparam_stack.pop();
                         self.static_env.unextend();
-                        self.yylexer.cmdarg.pop();
+                        if self.yylexer.version != 20 {
+                            self.yylexer.leave_cmdarg($<Cmdarg>5);
+                            if self.yylexer.version < 24 {
+                                self.yylexer.cmdarg.pop_active();
+                            }
+                        }
                         self.context.set_in_lambda($<Context>3.in_lambda());
 
                         $$ = Value::Node(
@@ -4664,7 +4694,9 @@ opt_block_args_tail:
          do_body:   {
                         self.static_env.extend_dynamic();
                         self.max_numparam_stack.push(false);
-                        self.yylexer.cmdarg.push(false);
+                        if self.yylexer.version >= 24 {
+                            self.yylexer.cmdarg.push(false);
+                        }
                         $<None>$ = Value::None;
                     }
                   opt_block_param bodystmt
@@ -4674,7 +4706,9 @@ opt_block_args_tail:
 
                         self.max_numparam_stack.pop();
                         self.static_env.unextend();
-                        self.yylexer.cmdarg.pop();
+                        if self.yylexer.version >= 24 {
+                            self.yylexer.cmdarg.pop();
+                        }
 
                         $$ = Value::new_do_body(
                             DoBody { args_type, body: $<MaybeBoxedNode>3 }
@@ -5966,8 +6000,7 @@ xstring_contents: /* none */
                     }
                   compstmt tSTRING_DEND
                     {
-                        self.yylexer.cond.pop();
-                        self.yylexer.cmdarg.pop();
+                        self.yylexer.pop_brackets();
                         self.yylexer.resume_literal($<MaybeStrTerm>3);
                         self.yylexer.lex_state.set($<Num>4);
                         self.yylexer.brace_nest = $<Num>5;

@@ -87,7 +87,9 @@ impl Lexer {
                     if self.cond.is_active() {
                         return Self::kDO_COND;
                     }
-                    if self.cmdarg.is_active() && !state.is_some(EXPR_CMDARG) {
+                    if self.cmdarg.is_active() && !state.is_some(EXPR_CMDARG)
+                        || self.version < 33 && state.is_some(EXPR_ENDARG)
+                    {
                         return Self::kDO_BLOCK;
                     }
                     return Self::kDO;

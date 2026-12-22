@@ -22,6 +22,14 @@ impl StackState {
         self.stack >>= 1;
     }
 
+    pub(crate) fn pop_active(&mut self) {
+        self.stack = (self.stack >> 1) | (self.stack & 1);
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.stack = 0;
+    }
+
     pub(crate) fn is_active(&self) -> bool {
         (self.stack & 1) == 1
     }

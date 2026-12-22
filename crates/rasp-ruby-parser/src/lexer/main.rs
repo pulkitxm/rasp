@@ -122,6 +122,34 @@ impl Lexer {
         tokens
     }
 
+    pub(crate) fn pop_brackets(&mut self) {
+        if self.version < 24 {
+            self.cond.pop_active();
+            self.cmdarg.pop_active();
+        } else {
+            self.cond.pop();
+            self.cmdarg.pop();
+        }
+    }
+
+    pub(crate) fn enter_cmdarg(&mut self) -> StackState {
+        let saved = self.cmdarg.clone();
+        if self.version < 24 {
+            self.cmdarg.clear();
+        } else {
+            self.cmdarg.push(false);
+        }
+        saved
+    }
+
+    pub(crate) fn leave_cmdarg(&mut self, saved: StackState) {
+        if self.version < 24 {
+            self.cmdarg = saved;
+        } else {
+            self.cmdarg.pop();
+        }
+    }
+
     pub(crate) fn yylex(&mut self) -> Box<Token> {
         self.lval = None;
 
@@ -908,8 +936,7 @@ impl Lexer {
                 }
 
                 Some(b')') => {
-                    self.cond.pop();
-                    self.cmdarg.pop();
+                    self.pop_brackets();
                     self.lex_state.set(EXPR_ENDFN);
                     self.paren_nest -= 1;
 
@@ -917,9 +944,12 @@ impl Lexer {
                 }
 
                 Some(b']') => {
-                    self.cond.pop();
-                    self.cmdarg.pop();
-                    self.lex_state.set(EXPR_END);
+                    self.pop_brackets();
+                    self.lex_state.set(if self.version < 25 {
+                        EXPR_ENDARG
+                    } else {
+                        EXPR_END
+                    });
                     self.paren_nest -= 1;
 
                     return Self::tRBRACK;
@@ -932,9 +962,12 @@ impl Lexer {
                         return Self::tSTRING_DEND;
                     }
                     self.brace_nest -= 1;
-                    self.cond.pop();
-                    self.cmdarg.pop();
-                    self.lex_state.set(EXPR_END);
+                    self.pop_brackets();
+                    self.lex_state.set(if self.version < 25 {
+                        EXPR_ENDARG
+                    } else {
+                        EXPR_END
+                    });
                     self.paren_nest -= 1;
 
                     return Self::tRCURLY;

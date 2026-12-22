@@ -38,8 +38,8 @@ Other checks:
 - The resolved configuration of all 306 projects in the test data that have a `.rubocop.yml`: all
   identical, 103597 cop configurations. This covers `inherit_from`, `inherit_gem`, `inherit_mode`
   and nested directories.
-- Syntax tree, node locations and tokens of 714 snippets for each of 12 Ruby versions from 2.0 to
-  4.0: all 8568 identical. Two more snippets with a null byte, in `%W[]` and in `<<~`, differ before
+- Syntax tree, node locations and tokens of 736 snippets for each of 12 Ruby versions from 2.0 to
+  4.0: all 8832 identical. Two more snippets with a null byte, in `%W[]` and in `<<~`, differ before
   Ruby 3.3 and are left out of the test.
 - Range and message of the first syntax error, on the 531 files of the test data that Ruby 2.7
   rejects and that can be decoded: 524 identical. RuboCop lists every error that its parser finds
