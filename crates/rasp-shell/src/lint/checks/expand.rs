@@ -2,6 +2,8 @@ mod array;
 mod bracket;
 mod command;
 mod concat;
+mod glob;
+mod pattern;
 mod single;
 mod subst;
 mod tool;
@@ -12,6 +14,8 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     array::run(lint);
     command::run(lint);
     concat::run(lint);
+    glob::run(lint);
+    pattern::run(lint);
     single::run(lint);
     subst::run(lint);
 }

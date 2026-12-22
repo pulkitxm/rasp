@@ -2166,3 +2166,614 @@ set a  # b
 2121 73:5-73:7 warning
 2121 85:5-85:8 warning
 2121 89:5-89:6 warning
+=== leading globs|case.sh|2035
+#!/bin/bash
+rm *
+rm *.c
+rm ?
+rm ?.c
+rm [a]*
+rm a*
+rm ./*
+rm -- *
+rm -- *.c
+rm -f *
+rm -f -- *
+rm a * b
+rm "$x"*
+rm $x*
+rm *$x
+rm *"$x"
+rm */
+rm */a
+rm */*
+rm *a*
+rm **
+rm **/x
+rm */*.c
+rm *.{a,b}
+rm {*.a,*.b}
+rm {a,*}
+rm @(a)*
+rm !(a)
+rm +(a)
+rm *(a)
+rm ?(a)
+rm [!a]
+rm [-a]
+rm "a"*
+rm ''*
+rm \**
+rm \*
+echo *
+echo *.c
+printf '%s' *
+printf *
+ls *
+cd *
+x=*
+x=(*)
+x=(*.c)
+for i in *; do :; done
+for i in *.c; do :; done
+case * in *) ;; esac
+[ * ]
+[ -f *.c ]
+[[ -f *.c ]]
+[[ a == *.c ]]
+test -f *.c
+echo > *
+cat < *.c
+foo a b * c *.d
+foo --x=*
+foo -- * *
+foo -- a *
+* a
+*.c
+*
+export *
+unset *
+set *
+set -- *
+exec *
+exec a *
+command rm *
+sudo rm *
+x=1 rm *
+$x *
+"$x" *
+find . -name *.c
+find * -name a
+find *
+find -- *
+find . -exec rm * \;
+git add *
+grep a *
+grep -r a *
+sed s/a/b/ *
+awk 1 *
+eval *
+echo "$(ls *)"
+echo $(echo *)
+/bin/echo *
+busybox echo *
+./echo *
+builtin echo *
+command echo *
+printf -v x '%s' *
+print *
+true *
+: *
+false *
+rm **.c
+rm ***
+rm *$(x)
+rm *`x`
+rm *'a'
+rm *~
+rm ?*
+rm ??
+rm *?
+rm *.c > *
+rm * -- *
+rm -- -- *
+rm a -- *
+rm *-a
+rm * .*
+rm .*
+ls -d *
+ls -d */
+ls -d ./*
+declare x=*
+declare *
+local *
+readonly *
+return *
+exit *
+trap *
+time rm *
+rm *,b
+rm *[a]
+rm [a]
+rm [[:alpha:]]
+foo *=1
+foo *=a
+rm *:a
+rm *.
+rm *_
+tar cf x *
+scp * a:
+expr 1 * 2
+expr 1 *
+expr * 1
+expr $x * $y
+exec echo *
+run echo *
+find * -exec echo {} \;
+find . -exec echo * \;
+exec -a x echo *
+command *
+command * a
+exec *
+$x echo *
+x=$(echo) *
+foo "--" *
+foo -- "*"
+rm $'*' *
+---
+2035 2:4-2:5 info
+2035 3:4-3:5 info
+2035 4:4-4:5 info
+2035 5:4-5:5 info
+2035 11:7-11:8 info
+2035 13:6-13:7 info
+2035 16:4-16:5 info
+2035 17:4-17:5 info
+2035 18:4-18:5 info
+2035 19:4-19:5 info
+2035 20:4-20:5 info
+2035 21:4-21:5 info
+2035 22:4-22:5 info
+2035 23:4-23:5 info
+2035 24:4-24:5 info
+2035 25:4-25:5 info
+2035 43:4-43:5 info
+2035 44:4-44:5 info
+2035 55:9-55:10 info
+2035 58:9-58:10 info
+2035 58:13-58:14 info
+2035 65:8-65:9 info
+2035 66:7-66:8 info
+2035 67:5-67:6 info
+2035 69:6-69:7 info
+2035 70:8-70:9 info
+2035 71:12-71:13 info
+2035 72:9-72:10 info
+2035 73:8-73:9 info
+2035 74:4-74:5 info
+2035 75:6-75:7 info
+2035 76:14-76:15 info
+2035 77:6-77:7 info
+2035 78:6-78:7 info
+2035 80:17-80:18 info
+2035 81:9-81:10 info
+2035 82:8-82:9 info
+2035 83:11-83:12 info
+2035 84:12-84:13 info
+2035 85:7-85:8 info
+2035 86:6-86:7 info
+2035 87:12-87:13 info
+2035 95:7-95:8 info
+2035 96:6-96:7 info
+2035 97:3-97:4 info
+2035 98:7-98:8 info
+2035 99:4-99:5 info
+2035 100:4-100:5 info
+2035 101:4-101:5 info
+2035 102:4-102:5 info
+2035 103:4-103:5 info
+2035 104:4-104:5 info
+2035 105:4-105:5 info
+2035 106:4-106:5 info
+2035 107:4-107:5 info
+2035 108:4-108:5 info
+2035 109:4-109:5 info
+2035 112:4-112:5 info
+2035 113:4-113:5 info
+2035 115:7-115:8 info
+2035 116:7-116:8 info
+2035 119:9-119:10 info
+2035 120:7-120:8 info
+2035 121:10-121:11 info
+2035 122:8-122:9 info
+2035 123:6-123:7 info
+2035 124:6-124:7 info
+2035 125:9-125:10 info
+2035 126:4-126:5 info
+2035 127:4-127:5 info
+2035 130:5-130:6 info
+2035 131:5-131:6 info
+2035 132:4-132:5 info
+2035 133:4-133:5 info
+2035 134:4-134:5 info
+2035 135:10-135:11 info
+2035 136:5-136:6 info
+2035 137:8-137:9 info
+2035 138:8-138:9 info
+2035 139:6-139:7 info
+2035 140:9-140:10 info
+2035 143:6-143:7 info
+2035 144:19-144:20 info
+2035 146:9-146:10 info
+2035 147:9-147:10 info
+2035 148:6-148:7 info
+2035 149:9-149:10 info
+2035 153:9-153:10 info
+=== patterns|case.sh|2254,2053
+#!/bin/bash
+case x in $y) ;; esac
+case x in "$y") ;; esac
+case x in ${y}) ;; esac
+case x in `y`) ;; esac
+case x in $y*) ;; esac
+case x in *$y*) ;; esac
+case x in a$y) ;; esac
+case x in "a"$y) ;; esac
+case x in "a$y"*) ;; esac
+case x in $y$z) ;; esac
+case x in $y|$z) ;; esac
+case x in $?) ;; esac
+case x in $#) ;; esac
+case x in ${#y}) ;; esac
+case x in $@) ;; esac
+case x in ${y[@]}) ;; esac
+case x in ${y:-a}) ;; esac
+case x in ${y:+a}) ;; esac
+case x in ${y+a}) ;; esac
+case x in ${y%b}) ;; esac
+case x in ${!y}) ;; esac
+case x in ${y[1]}) ;; esac
+case x in [$y]) ;; esac
+case x in [$y]*) ;; esac
+case x in *[!$y]*) ;; esac
+case x in [a$y]b$z) ;; esac
+y=1; case x in $y) ;; esac
+y=a; case x in $y) ;; esac
+y='a b'; case x in $y) ;; esac
+y='*'; case x in $y) ;; esac
+y='[a]*'; case x in $y) ;; esac
+case x in $1) ;; esac
+case x in ~$y) ;; esac
+case x in $y/$z) ;; esac
+case $x in $y) ;; esac
+case x in {$y}) ;; esac
+case x in "$y"$z) ;; esac
+case x in $IFS) ;; esac
+case x in $UID) ;; esac
+[[ x == $y ]]
+[[ x = $y ]]
+[[ x != $y ]]
+[[ $x == $y ]]
+[[ $y == x ]]
+[[ x == a$y ]]
+[[ x == $y* ]]
+[[ x == *$y ]]
+[[ x == $y$z ]]
+[[ x == "$y" ]]
+[[ x == ${y} ]]
+[[ x == ${y%a} ]]
+[[ x == `y` ]]
+[[ x == ${#y} ]]
+[[ x == $# ]]
+[[ x == $? ]]
+[[ x == $1 ]]
+[[ x == $@ ]]
+[[ x == ${y[@]} ]]
+[[ x == ${y[*]} ]]
+[[ x == $* ]]
+[[ x == ${y[0]} ]]
+[[ x =~ $y ]]
+[[ x < $y ]]
+[[ x -eq $y ]]
+[[ x -nt $y ]]
+[[ x == ${y:-a} ]]
+[[ x == ${y:+a} ]]
+[[ x == ${y+a} ]]
+[[ x == ${!y} ]]
+[ x == $y ]
+[ x = $y ]
+y=1; [[ x == $y ]]
+y=1; [[ x != $y ]]
+[[ ! x == $y ]]
+[[ a && x == $y ]]
+[[ x == $UID ]]
+[[ x == [$y] ]]
+[[ x == [a$y]b ]]
+[[ x == "a"$y ]]
+[[ "$x" == $y ]]
+[[ ${x} != ${y} ]]
+[[ x == $pattern ]]
+[[ x == $PATTERN ]]
+[[ x == $glob ]]
+[[ x == $regex ]]
+[[ x == $my_pattern ]]
+[[ x == $y_glob ]]
+[[ 1 == $y ]]
+[[ $# == $y ]]
+case x in $pattern) ;; esac
+case x in $pat) ;; esac
+---
+2254 2:11-2:13 warning
+2254 4:11-4:15 warning
+2254 5:11-5:14 warning
+2254 8:11-8:14 warning
+2254 9:11-9:16 warning
+2254 11:11-11:15 warning
+2254 12:11-12:13 warning
+2254 12:14-12:16 warning
+2254 13:11-13:13 warning
+2254 14:11-14:13 warning
+2254 15:11-15:16 warning
+2254 16:11-16:13 warning
+2254 17:11-17:18 warning
+2254 18:11-18:18 warning
+2254 19:11-19:18 warning
+2254 20:11-20:17 warning
+2254 21:11-21:17 warning
+2254 22:11-22:16 warning
+2254 23:11-23:18 warning
+2254 28:16-28:18 warning
+2254 29:16-29:18 warning
+2254 30:20-30:22 warning
+2254 31:18-31:20 warning
+2254 32:21-32:23 warning
+2254 33:11-33:13 warning
+2254 34:11-34:14 warning
+2254 35:11-35:16 warning
+2254 36:12-36:14 warning
+2254 37:11-37:15 warning
+2254 38:11-38:17 warning
+2254 39:11-39:15 warning
+2254 40:11-40:15 warning
+2053 41:9-41:11 warning
+2053 42:8-42:10 warning
+2053 43:9-43:11 warning
+2053 44:10-44:12 warning
+2053 51:9-51:13 warning
+2053 52:9-52:15 warning
+2053 54:9-54:14 warning
+2053 55:9-55:11 warning
+2053 56:9-56:11 warning
+2053 57:9-57:11 warning
+2053 58:9-58:11 warning
+2053 59:9-59:16 warning
+2053 60:9-60:16 warning
+2053 61:9-61:11 warning
+2053 62:9-62:16 warning
+2053 67:9-67:16 warning
+2053 68:9-68:16 warning
+2053 69:9-69:15 warning
+2053 70:9-70:14 warning
+2053 73:14-73:16 warning
+2053 74:14-74:16 warning
+2053 75:11-75:13 warning
+2053 76:14-76:16 warning
+2053 77:9-77:13 warning
+2053 81:12-81:14 warning
+2053 82:12-82:16 warning
+2053 83:9-83:17 warning
+2053 84:9-84:17 warning
+2053 85:9-85:14 warning
+2053 86:9-86:15 warning
+2053 87:9-87:20 warning
+2053 88:9-88:16 warning
+2053 89:9-89:11 warning
+2053 90:10-90:12 warning
+2254 91:11-91:19 warning
+2254 92:11-92:15 warning
+=== patterns in expansions and loops|case.sh|2295,2231
+#!/bin/bash
+echo "${x#$y}"
+echo "${x##$y}"
+echo "${x%$y}"
+echo "${x%%$y}"
+echo ${x%$y}
+echo "${x%"$y"}"
+echo "${x%a$y}"
+echo "${x%$y*}"
+echo "${x%*$y}"
+echo "${x%$y$z}"
+echo "${x%${y}}"
+echo "${x%${y%a}}"
+echo "${x%$(y)}"
+echo "${x%`y`}"
+echo "${x%$((y))}"
+echo "${x%$?}"
+echo "${x%$#}"
+echo "${x%$1}"
+echo "${x%${#y}}"
+echo "${x%'$y'}"
+echo "${x/$y}"
+echo "${x/$y/$z}"
+echo "${x//$y/}"
+echo "${x/#$y/}"
+echo "${x/%$y/}"
+echo "${x:-$y}"
+echo "${x^$y}"
+echo "${x^^$y}"
+echo "${x,$y}"
+echo "${x:$y}"
+echo "${x:$y:$z}"
+echo "${x[$y]}"
+echo "${x[$y]%$z}"
+echo "${x[@]%$y}"
+echo "${@#$y}"
+y=1; echo "${x%$y}"
+y=a; echo "${x%$y}"
+y='*'; echo "${x%$y}"
+x=${x%$y}
+x="${x%$y}"
+[[ ${x%$y} ]]
+case ${x%$y} in ${x%$y}) ;; esac
+echo $((${x%$y}))
+echo "${x%${y:-a}}"
+echo "${x%${y:+a}}"
+echo "${x%${y+a}}"
+echo "${x%${y[@]}}"
+echo "${x%$@}"
+echo "${x%${!y}}"
+echo "${x%$UID}"
+echo "${x%$$}"
+echo "${x%[$y]}"
+echo "${x%[$y]*}"
+echo "${x%[!$y]*}"
+echo "${x%"$y"$z}"
+echo "${x%.$y.*}"
+echo "${x%${y##*/}}"
+echo "${x%${y##$z}}"
+echo "${x%$y"$z"}"
+echo "${x%$pattern}"
+for i in $y/*; do :; done
+for i in "$y"/*; do :; done
+for i in $y/a; do :; done
+for i in $y*; do :; done
+for i in *$y; do :; done
+for i in ${y}/*; do :; done
+for i in $(y)/*; do :; done
+for i in `y`/*; do :; done
+for i in $((y))/*; do :; done
+for i in $y/*.c $z/*; do :; done
+for i in $y/$z/*; do :; done
+for i in $y/[a]; do :; done
+for i in $y/?; do :; done
+for i in $y/{a,b}; do :; done
+for i in $y/{a,b}*; do :; done
+for i in {$y,b}*; do :; done
+for i in {$y,b}/*; do :; done
+for i in "$y"/$z*; do :; done
+for i in $1/*; do :; done
+for i in $#/*; do :; done
+for i in $UID/*; do :; done
+for i in ${#x}/*; do :; done
+for i in ${y[@]}/*; do :; done
+for i in $@*; do :; done
+for i in $**; do :; done
+for i in ${y:-a}/*; do :; done
+for i in ${y:+a}/*; do :; done
+for i in ${y%/}/*; do :; done
+for i in ${!y}/*; do :; done
+y=1; for i in $y/*; do :; done
+y=a; for i in $y/*; do :; done
+select i in $y/*; do :; done
+for i in ~/$y/*; do :; done
+for i in $y/@(a); do :; done
+for i in $y/!(a); do :; done
+for i in $y"/"*; do :; done
+for i in $y'*'; do :; done
+for i in $y\*; do :; done
+for i in $y/[a; do :; done
+for i in $y[a]; do :; done
+for i in ${y[*]}/*; do :; done
+for i in "a"$y"b"*; do :; done
+for i in a $y b; do :; done
+for i in ${y}{a,b}/*; do :; done
+echo "${!x%$y}"
+echo "${x[1]%$y}"
+echo "${x%~$y}"
+echo "${1%$y}"
+echo "${x%{$y}}"
+case x in $y/@(a)) ;; esac
+case x in $y{a,b}) ;; esac
+case x in $y\*) ;; esac
+case x in $y'*') ;; esac
+case x in $y[) ;; esac
+case x in ""$y"") ;; esac
+[[ x == $y"" ]]
+for i in $y/$(ls *); do :; done
+for i in $y/${x:-*}; do :; done
+---
+2295 2:11-2:13 info
+2295 3:12-3:14 info
+2295 4:11-4:13 info
+2295 5:12-5:14 info
+2295 6:10-6:12 info
+2295 8:12-8:14 info
+2295 9:11-9:13 info
+2295 10:12-10:14 info
+2295 11:11-11:13 info
+2295 11:13-11:15 info
+2295 12:11-12:15 info
+2295 13:11-13:17 info
+2295 14:11-14:15 info
+2295 15:11-15:14 info
+2295 17:11-17:13 info
+2295 18:11-18:13 info
+2295 19:11-19:13 info
+2295 20:11-20:16 info
+2295 36:11-36:13 info
+2295 37:16-37:18 info
+2295 38:16-38:18 info
+2295 39:18-39:20 info
+2295 40:7-40:9 info
+2295 41:8-41:10 info
+2295 42:8-42:10 info
+2295 43:10-43:12 info
+2295 43:21-43:23 info
+2295 44:13-44:15 info
+2295 45:11-45:18 info
+2295 46:11-46:18 info
+2295 47:11-47:17 info
+2295 48:11-48:18 info
+2295 49:11-49:13 info
+2295 50:11-50:16 info
+2295 51:11-51:15 info
+2295 52:11-52:13 info
+2295 53:12-53:14 info
+2295 54:12-54:14 info
+2295 55:13-55:15 info
+2295 56:15-56:17 info
+2295 57:12-57:14 info
+2295 58:11-58:19 info
+2295 59:11-59:19 info
+2295 59:16-59:18 info
+2295 60:11-60:13 info
+2295 61:11-61:19 info
+2231 62:10-62:12 info
+2231 65:10-65:12 info
+2231 66:11-66:13 info
+2231 67:10-67:14 info
+2231 68:10-68:14 info
+2231 69:10-69:13 info
+2231 71:10-71:12 info
+2231 71:17-71:19 info
+2231 72:10-72:12 info
+2231 72:13-72:15 info
+2231 73:10-73:12 info
+2231 74:10-74:12 info
+2231 76:10-76:12 info
+2231 79:15-79:17 info
+2231 80:10-80:12 info
+2231 81:10-81:12 info
+2231 82:10-82:14 info
+2231 83:10-83:15 info
+2231 84:10-84:17 info
+2231 85:10-85:12 info
+2231 86:10-86:12 info
+2231 87:10-87:17 info
+2231 88:10-88:17 info
+2231 89:10-89:16 info
+2231 90:10-90:15 info
+2231 91:15-91:17 info
+2231 92:15-92:17 info
+2231 94:12-94:14 info
+2231 95:10-95:12 info
+2231 96:10-96:12 info
+2231 97:10-97:12 info
+2231 101:10-101:12 info
+2231 102:10-102:17 info
+2231 103:13-103:15 info
+2231 105:10-105:14 info
+2295 106:12-106:14 info
+2295 108:12-108:14 info
+2295 109:11-109:13 info
+2295 110:12-110:14 info

@@ -28,13 +28,17 @@ fn exec_target(args: &[Word]) -> Option<usize> {
     (at < args.len()).then_some(at)
 }
 
-pub(super) fn target(args: &[Word]) -> Option<usize> {
+fn invoked(args: &[Word]) -> Option<usize> {
     let name = args.first().and_then(literal)?;
-    let at = match base(&name) {
-        "exec" => exec_target(args)?,
-        "command" | "builtin" | "run" | "busybox" => 1,
-        _ => 0,
-    };
+    match base(&name) {
+        "exec" => exec_target(args),
+        "command" | "builtin" | "run" | "busybox" => Some(1),
+        _ => Some(0),
+    }
+}
+
+fn target(args: &[Word]) -> Option<usize> {
+    let at = invoked(args)?;
     let name = args.get(at).and_then(literal)?;
     if base(&name) != "find" {
         return Some(at);
@@ -43,6 +47,11 @@ pub(super) fn target(args: &[Word]) -> Option<usize> {
         .iter()
         .position(|word| matches!(plain(word), Some("-exec" | "-execdir" | "-ok" | "-okdir")));
     Some(run.map_or(at, |run| run + 1))
+}
+
+pub(super) fn utility(args: &[Word]) -> Option<String> {
+    let name = args.get(invoked(args)?).and_then(literal)?;
+    Some(base(&name).to_owned())
 }
 
 pub(super) fn tool(cmd: &Command) -> Option<String> {
