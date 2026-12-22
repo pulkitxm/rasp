@@ -1224,7 +1224,7 @@ Berlin
 
 Prettier prints the lines without the spaces. rasp prints them as they are.
 
-## JavaScript: a line comment behind the `(` of a function stays there
+## JavaScript: a line comment behind the `(` of a named function stays there
 
 ```text
 function sum( // both must be numbers
@@ -1265,4 +1265,19 @@ Prettier 3.10.3 joins them for type aliases and the members of interfaces, so th
 ```ts
 type Id = string; // from the API
 // eslint-disable-line
+```
+
+## TypeScript: a line comment before the `=` of a type alias gets its own line
+
+```text
+type Id // from the API
+  = Brand<string>;
+```
+
+Prettier 3.10.3 needs two runs. The first one prints `type Id = // from the API` with the type below it, and the second one moves the comment to a line of its own. rasp prints that at once:
+
+```ts
+type Id =
+  // from the API
+  Brand<string>;
 ```
