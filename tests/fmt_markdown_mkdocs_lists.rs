@@ -150,3 +150,22 @@ fn markdown_outside_the_site_nests_lists_as_prettier_does() {
         "- one\n  - two\n\nText\n\n- tight\n"
     );
 }
+
+#[test]
+fn a_block_of_python_markdown_in_a_list_needs_no_site_config() {
+    let page = "1. first:\n\n    === \"Linux\"\n\n        ```sh\n        ls\n        ```\n\n    text\n\n2. second\n    - inner\n\n    !!! note\n\n        Text of the note.\n";
+    assert_eq!(format(&[("docs/page.md", page)], "docs/page.md"), page);
+}
+
+#[test]
+fn a_block_shown_as_code_does_not_change_the_lists_of_the_page() {
+    for code in [
+        "```md\n- step\n\n    !!! note\n        text\n```\n",
+        "- step\n\n  ````text\n      !!! note\n          text\n  ```\n      ??? tip\n          text\n  ````\n",
+        "Text:\n\n    !!! note\n        text\n",
+        "- step\n\nText:\n\n    !!! note\n        text\n",
+    ] {
+        let page = format!("- one\n  - two\n\n# Title\n\n{code}");
+        assert_eq!(format(&[("README.md", &page)], "README.md"), page);
+    }
+}

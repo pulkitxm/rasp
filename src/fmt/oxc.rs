@@ -75,6 +75,7 @@ pub(crate) struct Settings {
     json: [JsonFormatOptions; 4],
     yaml: YamlFormatOptions,
     markdown: MarkdownFormatOptions,
+    python_markdown: MarkdownFormatOptions,
     toml: TomlFormatOptions,
     graphql: GraphqlFormatOptions,
     htmlish: HtmlishFormatOptions,
@@ -99,10 +100,23 @@ impl Settings {
             .map(|v| options.json(core, v)),
             yaml: options.yaml(core),
             markdown: options.markdown(core),
+            python_markdown: Options {
+                python_markdown: true,
+                ..*options
+            }
+            .markdown(core),
             toml: options.toml(core),
             graphql: options.graphql(core),
             htmlish: options.htmlish(core),
             embedded: options.embedded_formatting(),
+        }
+    }
+
+    fn markdown_options(&self, text: &str) -> MarkdownFormatOptions {
+        if oxc_formatter_markdown::nests_python_block(text) {
+            self.python_markdown
+        } else {
+            self.markdown
         }
     }
 
@@ -196,10 +210,12 @@ fn format_with(
                 .and_then(print)
         }
         Language::Yaml => format_yaml(&allocator, text, settings.yaml).and_then(print),
-        Language::Markdown => {
-            oxc_formatter_markdown::format_with_session(&session(), text, settings.markdown)
-                .and_then(print)
-        }
+        Language::Markdown => oxc_formatter_markdown::format_with_session(
+            &session(),
+            text,
+            settings.markdown_options(text),
+        )
+        .and_then(print),
         Language::Toml => {
             oxc_formatter_toml::format(&allocator, text, settings.toml).and_then(print)
         }
@@ -401,8 +417,13 @@ fn dispatch<'a>(
                 || request
                     .parent_context_as::<XxxInMarkdownCodeBlock>()
                     .is_some_and(|c| c.in_js_template);
-            oxc_formatter_markdown::format_to_ir(session, text, settings.markdown, in_js_template)
-                .map_err(Into::into)
+            oxc_formatter_markdown::format_to_ir(
+                session,
+                text,
+                settings.markdown_options(text),
+                in_js_template,
+            )
+            .map_err(Into::into)
         }
         Language::Toml => {
             oxc_formatter_toml::format_to_ir(session, text, settings.toml).map_err(Into::into)

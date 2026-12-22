@@ -21,6 +21,7 @@ mod list;
 mod pairing;
 pub use code::XxxInMarkdownCodeBlock;
 pub use pairing::Mark;
+pub use python_block::nests_python_block;
 mod parts;
 mod python_block;
 mod table;

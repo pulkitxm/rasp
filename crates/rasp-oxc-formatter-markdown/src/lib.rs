@@ -26,5 +26,5 @@ pub use crate::{
     context::MarkdownFormatContext,
     format::{ParsedMarkdown, format, format_to_ir, format_with_session, parse_for_format},
     options::{MarkdownFormatOptions, ProseWrap, QuoteStyle},
-    print::XxxInMarkdownCodeBlock,
+    print::{XxxInMarkdownCodeBlock, nests_python_block},
 };

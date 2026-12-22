@@ -12,6 +12,53 @@ pub fn is_python_block(paragraph: &Paragraph<'_>, f: &MarkdownFormatter<'_, '_>)
         .any(|[(outer, title), (inner, _)]| opens_block(title) && *inner >= outer + CONTENT_INDENT)
 }
 
+pub fn nests_python_block(markdown: &str) -> bool {
+    let mut title = None;
+    let mut fence: Option<&str> = None;
+    let mut in_item = false;
+    let mut after_blank = true;
+    for line in markdown.lines() {
+        let (indent, text) = indent_after_quotes(line, 0);
+        if text.is_empty() {
+            after_blank = true;
+            continue;
+        }
+        if let Some(open) = fence {
+            if text.starts_with(open)
+                && text.trim_end().bytes().all(|byte| byte == open.as_bytes()[0])
+            {
+                fence = None;
+            }
+            continue;
+        }
+        if title.is_some_and(|outer| indent >= outer + CONTENT_INDENT) {
+            return true;
+        }
+        if indent < CONTENT_INDENT && (after_blank || starts_item(text)) {
+            in_item = starts_item(text);
+        }
+        title = (in_item && indent >= CONTENT_INDENT && opens_block(text)).then_some(indent);
+        fence = opening_fence(text);
+        after_blank = false;
+    }
+    false
+}
+
+fn starts_item(line: &str) -> bool {
+    let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+    let rest = match digits {
+        0 => line.strip_prefix(['-', '*', '+']),
+        _ => line[digits..].strip_prefix(['.', ')']),
+    };
+    rest.is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '\t']))
+}
+
+fn opening_fence(line: &str) -> Option<&str> {
+    let first = line.bytes().next().filter(|byte| matches!(byte, b'`' | b'~'))?;
+    let length = line.bytes().take_while(|byte| *byte == first).count();
+    (length >= 3 && (first == b'~' || !line[length..].contains('`'))).then(|| &line[..length])
+}
+
 pub fn write_python_block<'a>(paragraph: &'a Paragraph<'a>, f: &mut MarkdownFormatter<'_, 'a>) {
     let lines: Vec<&'a str> = lines(paragraph, f)
         .into_iter()
