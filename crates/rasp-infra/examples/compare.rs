@@ -64,7 +64,7 @@ fn check(format: Format, input: &Path, expected: &Path) -> (&'static str, String
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let [_, kind, inputs, expected, rest @ ..] = args.as_slice() else {
-        eprintln!("usage: compare hcl|proto INPUT_DIR EXPECTED_DIR [SHOWN]");
+        println!("usage: compare hcl|proto INPUT_DIR EXPECTED_DIR [SHOWN]");
         return;
     };
     let shown: usize = rest.first().and_then(|n| n.parse().ok()).unwrap_or(10);
