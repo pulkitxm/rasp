@@ -1,4 +1,5 @@
 mod comma;
+mod cyclomatic_complexity;
 mod function_name_whitespace;
 mod generic_type_name;
 mod identifier_name;
@@ -62,6 +63,7 @@ impl Rule {
 
 pub static RULES: &[Rule] = &[
     comma::RULE,
+    cyclomatic_complexity::RULE,
     function_name_whitespace::RULE,
     generic_type_name::RULE,
     identifier_name::RULE,
