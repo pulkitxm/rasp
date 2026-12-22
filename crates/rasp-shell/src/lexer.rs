@@ -240,10 +240,17 @@ impl Parser<'_> {
         (self.peek(), self.byte(self.bsp + 1).unwrap_or(NO_BYTE))
     }
 
+    pub(crate) fn plain_token(&self) -> bool {
+        self.is_plain(self.pos)
+    }
+
     fn plain_here(&self) -> bool {
+        self.is_plain(self.next_pos())
+    }
+
+    fn is_plain(&self, pos: Pos) -> bool {
         !self.plain.is_empty()
-            && usize::try_from(self.next_pos().offset())
-                .is_ok_and(|at| self.plain.binary_search(&at).is_ok())
+            && usize::try_from(pos.offset()).is_ok_and(|at| self.plain.binary_search(&at).is_ok())
     }
 
     pub(crate) fn next_pos(&self) -> Pos {
@@ -1006,6 +1013,7 @@ impl Parser<'_> {
                 .get(..self.lit.len().saturating_sub(1))
                 .is_some_and(valid_name)
             && (self.naked_index || self.index_assign())
+            && !self.plain_here()
             && (!self.loose || self.index_closes())
     }
 

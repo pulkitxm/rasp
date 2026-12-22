@@ -54,8 +54,8 @@ struct Text {
     offsets: Vec<usize>,
 }
 
-const UNREAD: [u16; 11] = [
-    1001, 1012, 1037, 1063, 1087, 1090, 1091, 1102, 1105, 1107, 1125,
+pub(super) const UNREAD: [u16; 15] = [
+    1001, 1012, 1037, 1063, 1087, 1090, 1091, 1102, 1103, 1105, 1107, 1125, 1144, 1145, 1146,
 ];
 
 struct Reader {
@@ -76,10 +76,40 @@ struct Reader {
     expansions: HashMap<usize, usize>,
     sources: Vec<String>,
     repairs: Repairs,
+    config: bool,
 }
 
-pub(super) fn read(text: &str) -> Reading {
+pub(super) struct Settings {
+    pub(super) directives: Directives,
+    pub(super) source: Option<String>,
+    pub(super) notes: Vec<Raw>,
+}
+
+pub(super) fn settings(text: &str) -> Settings {
     let mut reader = Reader::new(text);
+    reader.config = true;
+    match reader.config() {
+        Ok(source) => Settings {
+            directives: reader.directives,
+            source,
+            notes: reader.notes,
+        },
+        Err(fail) => {
+            reader.forget(0, &UNREAD);
+            reader.note_offsets(1134, fail.at, fail.at);
+            Settings {
+                directives: Directives::default(),
+                source: None,
+                notes: reader.notes,
+            }
+        }
+    }
+}
+
+pub(super) fn read(text: &str, source: Option<&str>) -> Reading {
+    let mut reader = Reader::new(text);
+    reader.sources.extend(source.map(str::to_owned));
+    reader.visible_nulls(text);
     let end = reader.file();
     reader.directives.annotated.sort_unstable();
     Reading {
@@ -161,6 +191,7 @@ impl Reader {
             expansions: HashMap::new(),
             sources: Vec::new(),
             repairs: Repairs::default(),
+            config: false,
         }
     }
 
@@ -195,12 +226,6 @@ impl Reader {
     fn sees(&self, text: &str) -> bool {
         let mut chars = self.rest().iter();
         text.chars().all(|c| chars.next() == Some(&c))
-    }
-
-    fn sees_at(&self, at: usize, text: &str) -> bool {
-        text.chars()
-            .enumerate()
-            .all(|(ahead, c)| self.char_at(at + ahead) == Some(c))
     }
 
     fn eat(&mut self, text: &str) -> bool {

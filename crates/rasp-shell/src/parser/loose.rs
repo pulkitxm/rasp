@@ -111,9 +111,8 @@ impl Parser<'_> {
         }
         let left = self.next_pos();
         _ = self.rune();
-        self.next()?;
         self.enter_node()?;
-        let second = self.follow_arithm(Token::LeftBrack, left)?;
+        let second = self.index_expr(left)?;
         let y = self.more_index(second)?;
         self.leave_node();
         Ok(ArithmExpr::Binary(Box::new(BinaryArithm {

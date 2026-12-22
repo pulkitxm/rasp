@@ -515,7 +515,14 @@ impl Reader {
         let named = self.char_at(from) == Some('-')
             && letters > 0
             && !(letters == 1 && matches!(self.char_at(from + 1), Some('a' | 'o')));
-        let sign = || OPERATORS.iter().find(|op| self.sees_at(from, op));
+        let sign = || {
+            OPERATORS.iter().find(|op| {
+                self.slice(from, from + op.len())
+                    .iter()
+                    .copied()
+                    .eq(op.chars())
+            })
+        };
         let Some(len) = (if named {
             Some(letters + 1)
         } else {

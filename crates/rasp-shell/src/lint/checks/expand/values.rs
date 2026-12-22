@@ -1,5 +1,5 @@
 use super::super::super::tree::{Id, Tree};
-use super::super::super::words::{assign_name, literal, part_literal, unescape};
+use super::super::super::words::{assign_name, element_depths, literal, part_literal, unescape};
 use super::command::ansi;
 use super::tool::invoked;
 use super::unindexed::{flag_word, has_letter};
@@ -18,7 +18,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
         let Some(name) = assign_name(assign) else {
             continue;
         };
-        if assign.array.is_some() && keyed.contains(name) {
+        if assign.array.is_some() && assign.index.is_none() && keyed.contains(name) {
             unkeyed(lint, id);
         }
         let Some((value_id, value)) = tree.words(id).last().filter(|_| assign.value.is_some())
@@ -136,12 +136,15 @@ fn declared_name(assign: &Assign) -> Option<String> {
 
 fn unkeyed(lint: &mut Lint<'_, '_>, id: Id) {
     let tree = lint.tree;
-    let elements = tree
+    let Some(array) = tree
         .children(id)
-        .filter(|id| matches!(tree.node(*id), Node::Array(_)))
-        .flat_map(|array| tree.children(array));
-    for element in elements {
-        if matches!(tree.node(element), Node::Elem(elem) if elem.index.is_none())
+        .find(|id| matches!(tree.node(*id), Node::Array(_)))
+    else {
+        return;
+    };
+    for (element, _, depth) in element_depths(tree, array) {
+        if depth == 0
+            && matches!(tree.node(element), Node::Elem(elem) if elem.index.is_none())
             && let Some((word_id, word)) = tree.words(element).next()
             && !spaced_equals(word)
         {

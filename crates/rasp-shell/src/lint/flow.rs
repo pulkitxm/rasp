@@ -203,14 +203,7 @@ pub(super) fn analyse<'a>(tree: &Tree<'a>, bats: bool) -> Flow<'a> {
         memo: HashMap::new(),
         steps: 0,
         guessing: false,
-        flow: Flow {
-            values: HashMap::new(),
-            dead_values: HashMap::new(),
-            reached: HashSet::new(),
-            skipped: HashSet::new(),
-            called: HashSet::new(),
-            names: HashMap::new(),
-        },
+        flow: Flow::unknown(),
     };
     engine.run();
     let mut flow = engine.flow;
@@ -219,6 +212,17 @@ pub(super) fn analyse<'a>(tree: &Tree<'a>, bats: bool) -> Flow<'a> {
 }
 
 impl Flow<'_> {
+    pub(super) fn unknown() -> Self {
+        Self {
+            values: HashMap::new(),
+            dead_values: HashMap::new(),
+            reached: HashSet::new(),
+            skipped: HashSet::new(),
+            called: HashSet::new(),
+            names: HashMap::new(),
+        }
+    }
+
     pub(super) fn value(&self, id: Id) -> u8 {
         let seen = self.values.get(&id).or_else(|| self.dead_values.get(&id));
         match seen {
