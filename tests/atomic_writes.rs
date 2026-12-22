@@ -1,5 +1,4 @@
 use std::fs;
-use std::io::Read as _;
 use std::path::Path;
 use std::process::Command;
 
@@ -42,7 +41,7 @@ const CASES: &[Case] = &[
 
 fn project(case: &Case, lines: usize) -> tempfile::TempDir {
     let project = tempfile::tempdir().unwrap();
-    fs::create_dir(project.path().join(".git")).unwrap();
+    fs::create_dir_all(project.path().join(".git")).unwrap();
     fs::write(
         project.path().join(".oxlintrc.json"),
         r#"{ "rules": { "unicorn/number-literal-case": "error" } }"#,
@@ -76,7 +75,7 @@ fn a_file_is_never_seen_half_written() {
         let project = project(case, 3);
         let path = project.path().join(case.name);
         let before = fs::read_to_string(&path).unwrap();
-        let mut open = fs::File::open(&path).unwrap();
+        let open = fs::File::open(&path).unwrap();
         let output = rasp(project.path())
             .args(case.args)
             .arg(case.name)
@@ -88,8 +87,7 @@ fn a_file_is_never_seen_half_written() {
             before,
             "{shown} changed nothing: {log}"
         );
-        let mut seen = String::new();
-        _ = open.read_to_string(&mut seen).unwrap();
+        let seen = std::io::read_to_string(open).unwrap();
         assert_eq!(seen, before, "{shown} wrote into the original file");
         assert_eq!(strays(project.path()), [""; 0], "{shown}");
     }

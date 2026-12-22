@@ -1,5 +1,4 @@
 use std::fs;
-use std::io::Read as _;
 use std::path::Path;
 
 use tempfile::TempDir;
@@ -11,12 +10,6 @@ fn names(directory: &Path) -> Vec<String> {
         .collect();
     names.sort();
     names
-}
-
-fn read(mut file: &fs::File) -> String {
-    let mut text = String::new();
-    file.read_to_string(&mut text).unwrap();
-    text
 }
 
 fn file(name: &str) -> (TempDir, std::path::PathBuf) {
@@ -31,7 +24,10 @@ fn the_old_file_stays_complete_until_the_new_one_takes_its_place() {
     let (directory, path) = file("a.txt");
     let before = fs::File::open(&path).unwrap();
     rasp_write::replace(&path, "new").unwrap();
-    assert_eq!(read(&before), "a long original text");
+    assert_eq!(
+        std::io::read_to_string(before).unwrap(),
+        "a long original text"
+    );
     assert_eq!(fs::read_to_string(&path).unwrap(), "new");
     assert_eq!(names(directory.path()), ["a.txt"]);
 }
