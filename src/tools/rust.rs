@@ -231,7 +231,32 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
                 .replace("<stdin>", &path.display().to_string())
         );
     }
-    Ok(String::from_utf8(output.stdout)?)
+    let formatted = String::from_utf8(output.stdout)?;
+    if formatted != text
+        && formatted == text.replace("\r\n", "\n")
+        && keeps_line_endings(&rustfmt, &dir)
+    {
+        return Ok(text.to_owned());
+    }
+    Ok(formatted)
+}
+
+fn keeps_line_endings(rustfmt: &Path, dir: &Path) -> bool {
+    static KEEPS: LazyLock<Mutex<HashMap<PathBuf, bool>>> = LazyLock::new(Mutex::default);
+    *KEEPS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(dir.to_path_buf())
+        .or_insert_with(|| {
+            Command::new(rustfmt)
+                .args(["--print-config", "current", "."])
+                .env("RUSTUP_AUTO_INSTALL", "0")
+                .current_dir(dir)
+                .output()
+                .is_ok_and(|output| {
+                    String::from_utf8_lossy(&output.stdout).contains("newline_style = \"Auto\"")
+                })
+        })
 }
 
 fn workspaces(files: &[PathBuf]) -> BTreeSet<PathBuf> {
