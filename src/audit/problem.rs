@@ -63,3 +63,27 @@ pub(crate) fn fix_for(rule: &str) -> Option<&'static str> {
         _ => return None,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{fix_for, static_name};
+    use crate::audit::remedies::FIXES;
+    use crate::audit::static_audit::rule_description;
+
+    #[test]
+    fn audits_and_rules_lead_to_a_fix_that_exists() {
+        for (audit, rule) in [
+            ("html-has-lang", "html-lang"),
+            ("meta-viewport", "viewport-zoom"),
+            ("viewport-insight", "meta-viewport"),
+            ("unsized-images", "image-dimensions"),
+            ("aria-valid-attr", "aria-valid-attr"),
+        ] {
+            assert_eq!(static_name(audit), rule, "{audit}");
+            assert!(rule_description(rule).is_some(), "{rule}");
+            let fix = fix_for(rule).unwrap();
+            assert!(FIXES.iter().any(|(id, _, _)| *id == fix), "{fix}");
+        }
+        assert_eq!(fix_for("color-contrast"), None, "no fix");
+    }
+}

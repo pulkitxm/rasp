@@ -475,11 +475,19 @@ fn record(fixes: &mut Vec<Fix>, plan: &Plan, undone: &BTreeSet<&str>, reason: Op
     }
 }
 
+fn replace(results: &mut [TargetResult], newer: Vec<TargetResult>) {
+    for new in newer {
+        if let Some(result) = results.iter_mut().find(|one| one.key() == new.key()) {
+            *result = new;
+        }
+    }
+}
+
 pub(crate) fn treat(mut case: Case<'_>) -> Result<Outcome> {
     let site = load_site(&case)?;
     let known = known(&case, &site);
     let mut found = std::mem::take(&mut case.found);
-    let first = std::mem::take(&mut case.results);
+    let mut first = std::mem::take(&mut case.results);
     let mut results = first.clone();
     let mut undone = BTreeSet::new();
     let mut fixes = Vec::new();
@@ -526,6 +534,9 @@ pub(crate) fn treat(mut case: Case<'_>) -> Result<Outcome> {
                     measure: case.measure,
                 };
                 let verdict = trial.run()?;
+                if fixes.is_empty() {
+                    replace(&mut first, verdict.before);
+                }
                 record(
                     &mut fixes,
                     &now.plan,
@@ -533,11 +544,7 @@ pub(crate) fn treat(mut case: Case<'_>) -> Result<Outcome> {
                     verdict.reason.as_ref(),
                 );
                 undone.extend(verdict.undone);
-                for after in verdict.after {
-                    if let Some(result) = results.iter_mut().find(|one| one.key() == after.key()) {
-                        *result = after;
-                    }
-                }
+                replace(&mut results, verdict.after);
                 found = audit_again(folder, case.root, &case.web.static_audit)?;
                 now = diagnose(&case, &known, load_site(&case)?, &found, &results, &undone);
             }

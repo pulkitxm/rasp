@@ -154,3 +154,39 @@ impl SitePage {
         self.page.named("script").filter(runs_as_script)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Site;
+    use crate::audit::config::StaticConfig;
+
+    #[test]
+    fn scripts_and_pictures_of_a_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
+        write(
+            "a.html",
+            "<script src=a.js></script><img src=a.svg><img src=a.png>",
+        );
+        write("b.html", "<script src=https://cdn.example/b.js></script>");
+        write("a.js", "document.querySelector('[rel=x]')");
+        write(
+            "a.svg",
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"30\" height=\"20\"/>",
+        );
+        write(
+            "a.png",
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"30\" height=\"20\"/>",
+        );
+        let site = Site::folder(dir.path(), dir.path(), &StaticConfig::default()).unwrap();
+        let [a, b] = site.pages.as_slice() else {
+            panic!("two pages")
+        };
+        assert!(!a.unread_scripts && a.selected_by("rel"), "local script");
+        assert!(!a.selected_by("target"), "another attribute");
+        assert!(b.unread_scripts, "script from another site");
+        let drawing = site.picture(a, "a.svg").unwrap();
+        assert_eq!((drawing.width, drawing.height), (30, 20), "drawing");
+        assert_eq!(site.picture(a, "a.png"), None, "a name that lies");
+    }
+}

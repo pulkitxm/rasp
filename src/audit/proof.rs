@@ -87,6 +87,7 @@ pub(crate) struct Verdict {
     pub(crate) undone: BTreeSet<&'static str>,
     pub(crate) reason: Option<String>,
     pub(crate) after: Vec<TargetResult>,
+    pub(crate) before: Vec<TargetResult>,
 }
 
 fn pooled(one: &TargetResult, more: TargetResult) -> TargetResult {
@@ -145,6 +146,7 @@ impl Trial<'_> {
                 undone: nothing,
                 reason: None,
                 after,
+                before: Vec::new(),
             });
         }
         let pick = |all: &[TargetResult]| -> Vec<TargetResult> {
@@ -183,6 +185,7 @@ impl Trial<'_> {
                             .unwrap_or(result)
                     })
                     .collect(),
+                before: base,
             });
         };
         let reason = worst.say();
@@ -193,6 +196,7 @@ impl Trial<'_> {
             undone,
             reason: Some(reason),
             after,
+            before: base,
         })
     }
 

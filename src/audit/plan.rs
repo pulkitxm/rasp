@@ -769,6 +769,9 @@ impl Plan {
                 continue;
             };
             let Ok(before) = String::from_utf8(bytes) else {
+                if Dialect::detect(&path.to_string_lossy()).is_some() {
+                    self.forget(&path);
+                }
                 continue;
             };
             let name = path.to_string_lossy().into_owned();
@@ -811,5 +814,110 @@ impl Plan {
                 ));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::path::Path;
+
+    use super::{Dialect, Edit, Fix, Kind, Plan, Planned, State, Work, reads_back};
+
+    fn planned(rule: &'static str, path: &Path, edits: &[(usize, usize, &str)]) -> Planned {
+        Planned {
+            fix: Fix {
+                rule,
+                kind: Kind::Safe,
+                state: State::Planned,
+                file: path.display().to_string(),
+                line: 1,
+                message: String::new(),
+                pages: 1,
+                reason: None,
+            },
+            work: Work::Text(
+                path.to_path_buf(),
+                edits
+                    .iter()
+                    .map(|(start, end, text)| Edit {
+                        span: *start..*end,
+                        text: (*text).to_owned(),
+                    })
+                    .collect(),
+            ),
+            covers: BTreeSet::new(),
+            group: false,
+        }
+    }
+
+    fn rules(plan: &Plan) -> Vec<&str> {
+        plan.fixes.iter().map(|planned| planned.fix.rule).collect()
+    }
+
+    #[test]
+    fn a_fix_can_be_left_out_without_losing_the_others() {
+        let path = Path::new("a.html");
+        let plan = Plan {
+            fixes: vec![
+                planned("one", path, &[(2, 2, " x")]),
+                planned("two", path, &[(6, 6, " y")]),
+            ],
+            kept: Vec::new(),
+        };
+        let before = BTreeMap::from([(path.to_path_buf(), b"<p><b></b></p>".to_vec())]);
+        let text = |without: &[&str]| {
+            let after = plan.render(&before, &without.iter().copied().collect());
+            String::from_utf8(after[path].clone()).unwrap()
+        };
+        assert_eq!(text(&[]), "<p x><b> y</b></p>", "both");
+        assert_eq!(text(&["one"]), "<p><b> y</b></p>", "second");
+        assert_eq!(text(&["one", "two"]), "<p><b></b></p>", "none");
+    }
+
+    #[test]
+    fn edits_that_overlap_or_break_the_page_are_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.html");
+        std::fs::write(&path, "<p class=a>x</p>").unwrap();
+        let mut plan = Plan {
+            fixes: vec![
+                planned("first", &path, &[(3, 10, "id=b")]),
+                planned("clash", &path, &[(5, 8, "z")]),
+            ],
+            kept: Vec::new(),
+        };
+        plan.check();
+        assert_eq!(rules(&plan), ["first"], "overlap");
+        let mut plan = Plan {
+            fixes: vec![planned("cut", &path, &[(0, 11, "")])],
+            kept: Vec::new(),
+        };
+        plan.check();
+        assert!(rules(&plan).is_empty(), "a lost tag");
+    }
+
+    #[test]
+    fn a_file_in_another_encoding_keeps_no_fix() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.html");
+        std::fs::write(&path, b"<p>x\xe9</p>").unwrap();
+        let mut plan = Plan {
+            fixes: vec![planned("one", &path, &[(2, 2, " x")])],
+            kept: Vec::new(),
+        };
+        plan.check();
+        assert!(rules(&plan).is_empty(), "latin 1");
+    }
+
+    #[test]
+    fn a_result_reads_back_as_the_same_tags() {
+        let same = |before: &str, after: &str, added: usize| {
+            reads_back("a.html", before, after, Dialect::Html, added)
+        };
+        assert!(same("<p><b></b></p>", "<p id=x><b></b></p>", 0), "same");
+        assert!(same("<p></p>", "<meta><p></p>", 1), "one more");
+        assert!(!same("<p><b></b></p>", "<p <b></b></p>", 0), "swallowed");
+        assert!(!same("<p></p>", "<meta><p></p>", 0), "unexpected");
     }
 }
