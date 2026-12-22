@@ -623,9 +623,9 @@ fn init_agents_all_writes_every_agent_config() {
         "{copilot}"
     );
     assert_eq!(
-        read(".vscode/mcp.json")["servers"]["rasp"]["type"],
-        "stdio",
-        "vscode mcp"
+        read(".mcp.json")["mcpServers"]["rasp"],
+        server,
+        "claude and copilot mcp"
     );
     let again = rasp(dir.path(), &["init", "--agents=all"], "");
     assert!(
@@ -823,9 +823,9 @@ fn init_agents_keeps_comments_and_layout_of_existing_settings() {
         ),
         (
             "copilot",
-            ".vscode/mcp.json",
-            "/servers/rasp/command",
-            "{\n    // local tools\n    \"servers\": {\n        \"db\": { \"command\": \"db-mcp\" }, /* read only */\n    }\n}\n",
+            ".mcp.json",
+            "/mcpServers/rasp/command",
+            "{\n    // local tools\n    \"mcpServers\": {\n        \"db\": { \"command\": \"db-mcp\" }, /* read only */\n    }\n}\n",
         ),
         (
             "gemini",
@@ -912,10 +912,6 @@ const EXISTING: [(&str, &str); 13] = [
         ".github/hooks/rasp.json",
         "{\n  \"version\": 1,\n  \"note\": \"ours\"\n}\n",
     ),
-    (
-        ".vscode/mcp.json",
-        "{\n    // local tools\n    \"servers\": {\n        \"db\": { \"command\": \"db-mcp\" } /* read only */\n    }\n}\n",
-    ),
 ];
 
 fn write_all(root: &Path, files: &[(&str, &str)]) {
@@ -991,6 +987,25 @@ fn undo_for_one_agent_keeps_what_another_uses() {
 }
 
 #[test]
+fn copilot_and_claude_share_one_server_entry() {
+    let dir = git_repo();
+    drop(init(dir.path(), &["claude"]));
+    let claude = tree(dir.path());
+    drop(init(dir.path(), &["copilot"]));
+    assert_eq!(
+        tree(dir.path())[".mcp.json"],
+        claude[".mcp.json"],
+        "added once"
+    );
+    let printed = init(dir.path(), &["copilot", "--undo"]);
+    assert!(
+        printed.contains(".mcp.json: kept, because another agent uses it"),
+        "{printed}"
+    );
+    assert_eq!(tree(dir.path()), claude, "claude keeps its settings");
+}
+
+#[test]
 fn undo_restores_existing_settings() {
     let dir = git_repo();
     write_all(dir.path(), &EXISTING);
@@ -1047,7 +1062,7 @@ fn a_broken_config_stops_before_anything_is_written() {
             "{ \"hooks\": { \"post_write_code\": {} } }\n",
         ),
         ("zed", ".zed/settings.json", "{ \"context_servers\": 1 }\n"),
-        ("copilot", ".vscode/mcp.json", "{ \"servers\": \n"),
+        ("copilot", ".mcp.json", "{ \"mcpServers\": \n"),
     ] {
         let dir = git_repo();
         write_all(dir.path(), &[(file, broken)]);

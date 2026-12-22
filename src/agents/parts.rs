@@ -408,11 +408,7 @@ fn settings(target: Target) -> Vec<Part> {
                 })
                 .collect(),
             )),
-            Part::Json(Settings::server(
-                ".vscode/mcp.json",
-                "servers",
-                json!({ "type": "stdio", "command": "rasp", "args": ["mcp"] }),
-            )),
+            Part::Json(Settings::server(".mcp.json", "mcpServers", server())),
         ],
         Target::All => Vec::new(),
     }
