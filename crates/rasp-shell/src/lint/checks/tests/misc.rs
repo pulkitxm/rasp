@@ -2,6 +2,7 @@ use super::compare::{blank_end, never_equal};
 use super::cond::{UNARY_OPS, constant, is_known_binary, source};
 use super::{Lint, Severity};
 use crate::ast::{CaseClause, Command, FuncDecl, Stmt, Subshell, SubstForm, WordPart};
+use crate::lint::fix::Edit;
 use crate::lint::shell::Shell;
 use crate::lint::tree::Id;
 use crate::token::Token;
@@ -46,7 +47,7 @@ fn command(lint: &mut Lint<'_, '_>, id: Id, cmd: &Command) {
         }
         Command::TestDecl(cmd) => {
             if let Some(Command::Block(block)) = &cmd.body.cmd {
-                negated(lint, &block.stmts);
+                negated(lint, id, &block.stmts);
             }
         }
         _ => {}
@@ -235,8 +236,16 @@ fn pipeline(lint: &mut Lint<'_, '_>, id: Id) {
     }
 }
 
-fn negated(lint: &mut Lint<'_, '_>, stmts: &[Stmt]) {
-    for (at, stmt) in stmts.iter().enumerate() {
+fn negated(lint: &mut Lint<'_, '_>, id: Id, stmts: &[Stmt]) {
+    let tree = lint.tree;
+    let block = tree
+        .within(id)
+        .find(|id| matches!(tree.node(*id), Node::List("block")))
+        .unwrap_or(id);
+    let ids = tree
+        .children(block)
+        .filter(|id| matches!(tree.node(*id), Node::Stmt(_)));
+    for ((at, stmt), id) in stmts.iter().enumerate().zip(ids) {
         if !stmt.negated || stmt.background {
             continue;
         }
@@ -262,11 +271,13 @@ fn negated(lint: &mut Lint<'_, '_>, stmts: &[Stmt]) {
                 "A failing `!` does not stop a bats test. Put the `!` inside the brackets.",
             );
         } else {
-            lint.span(
+            let fix = vec![Edit::head(start, 0, "run ", lint.mark(id))];
+            lint.fixable(
                 2314,
                 severity,
                 (start, start + 1),
                 "A failing `!` does not stop a bats test. Use `run ! command`.",
+                fix,
             );
         }
     }

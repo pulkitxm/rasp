@@ -3,6 +3,7 @@ use super::array::brace_parts;
 use super::flat::{expands_to_files, has_glob};
 use super::{Lint, Severity};
 use crate::ast::{Command, Loop, ParamExp, TestExpr, WordPart};
+use crate::lint::fix::Edit;
 use crate::token::Token;
 use crate::walk::Node;
 
@@ -81,11 +82,13 @@ fn trimmed(lint: &mut Lint<'_, '_>, id: Id) {
     for (word, _) in tree.words(id) {
         for part in tree.children(word) {
             if matches!(tree.node(part), Node::Part(part) if is_expansion(part)) {
-                lint.at(
+                let fix = Edit::quote(tree.span(part), lint.depth(part));
+                lint.fixable(
                     2295,
                     Severity::Info,
-                    part,
+                    lint.tree.span(part),
                     "Quote this inner expansion to remove its value as text and not as a pattern.",
+                    fix,
                 );
             }
         }
