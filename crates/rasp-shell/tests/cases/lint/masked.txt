@@ -1,0 +1,11 @@
+=== declarations that hide a failure|case.sh|2155
+#!/bin/bash
+f() { local x=$(a) y[1]="b`c`"; local -r z=$(a); readonly z=$(a); \export w=$(a); builtin local v=$(a) u; }
+declare -r x=$(a); export y=($(a)) z=${x:-$(a)}; "export" x=$(a); command export x=$(a); x=$(a)
+---
+2155 2:13-2:14 warning
+2155 2:20-2:24 warning
+2155 2:59-2:60 warning
+2155 2:75-2:76 warning
+2155 2:97-2:98 warning
+2155 3:12-3:13 warning

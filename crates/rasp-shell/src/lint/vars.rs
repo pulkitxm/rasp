@@ -105,6 +105,22 @@ const fn compares_numbers(op: Token) -> bool {
     )
 }
 
+pub(super) fn name_span(tree: &Tree<'_>, id: Id, assign: &Assign) -> (usize, usize) {
+    let (start, _) = tree.span(id);
+    let stop = assign
+        .name
+        .as_ref()
+        .map_or(start, |name| name.end.offset() as usize);
+    let stop = assign.index.as_ref().map_or(stop, |index| {
+        let after = index.end().offset() as usize;
+        tree.src
+            .get(after..)
+            .and_then(|rest| rest.find(']'))
+            .map_or(after, |gap| after + gap + 1)
+    });
+    (start, stop)
+}
+
 fn target(expr: &ArithmExpr) -> Option<&str> {
     let ArithmExpr::Word(word) = expr else {
         return None;
@@ -334,18 +350,7 @@ impl<'a> Vars<'a> {
         let Some(name) = assign_name(assign) else {
             return;
         };
-        let (start, _) = tree.span(id);
-        let stop = assign
-            .name
-            .as_ref()
-            .map_or(start, |name| name.end.offset() as usize);
-        let stop = assign.index.as_ref().map_or(stop, |index| {
-            let after = index.end().offset() as usize;
-            tree.src
-                .get(after..)
-                .and_then(|rest| rest.find(']'))
-                .map_or(after, |gap| after + gap + 1)
-        });
+        let (start, stop) = name_span(tree, id, assign);
         self.assign(name, (start, stop));
         if assign.append {
             self.read(name, (start, stop), false);
