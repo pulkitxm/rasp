@@ -441,21 +441,23 @@ fn json_in_yaml_config(path: &Path, options: &Options, text: &str) -> Option<Str
 }
 
 #[cfg(feature = "markup")]
-fn embedded(options: &Options, ext: &str, code: &str, at: Option<markup::At>) -> Option<String> {
+fn embedded(options: &Options, ext: &str, code: &str, at: markup::At) -> Option<String> {
     #[cfg(feature = "js")]
     {
         let language = oxc::Language::embedded(ext)?;
-        let (options, column) = at.map_or((*options, 0), |at| {
+        let column = at.column.map_or(0, |column| {
             let prints_no_semicolon = options.semi == Some(false)
                 && !code.starts_with(['[', '(', '`', '+', '-', '/', '<']);
-            let narrowed = Options {
-                print_width: Some(u16::try_from(at.width.max(1)).unwrap_or(u16::MAX)),
-                ..*options
-            };
-            let column = at.column + usize::from(prints_no_semicolon);
-            (narrowed, u32::try_from(column).unwrap_or(0))
+            u32::try_from(column + usize::from(prints_no_semicolon)).unwrap_or(0)
         });
-        oxc::format_marking_verbatim_lines(&options, language, code, column).ok()
+        let width = u16::try_from(at.width.max(1)).unwrap_or(u16::MAX);
+        let outer_width = options.print_width_or(80).saturating_sub(width);
+        let options = Options {
+            print_width: Some(width),
+            ..*options
+        };
+        let place = (column, outer_width);
+        oxc::format_marking_verbatim_lines(&options, language, code, place).ok()
     }
     #[cfg(not(feature = "js"))]
     {

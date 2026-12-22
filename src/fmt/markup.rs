@@ -13,10 +13,10 @@ use super::options::{EndOfLine, Options, WhitespaceSensitivity as Sensitivity};
 #[derive(Debug, Clone, Copy)]
 pub(super) struct At {
     pub(super) width: usize,
-    pub(super) column: usize,
+    pub(super) column: Option<usize>,
 }
 
-type Embedded<'a> = dyn Fn(&str, &str, Option<At>) -> Option<String> + 'a;
+type Embedded<'a> = dyn Fn(&str, &str, At) -> Option<String> + 'a;
 
 pub(super) fn format_svelte(
     text: &str,
@@ -59,10 +59,10 @@ pub(super) fn format_svelte(
         },
     };
     let formatted = markup_fmt::format_svelte(text, &format, expressions, |code, hints| {
-        let at = hints.start_column.map(|column| At {
+        let at = At {
             width: hints.print_width,
-            column,
-        });
+            column: hints.start_column,
+        };
         Ok(embedded(hints.ext, code, at).map_or(Cow::Borrowed(code), Cow::Owned))
     })
     .map_err(|e| anyhow!("{e:?}"))?;

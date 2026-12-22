@@ -23,6 +23,9 @@ pub struct JsFormatOptions {
     pub line_ending: LineEnding,
     /// What's the max width of a line. Defaults to 100.
     pub line_width: LineWidth,
+    /// The columns the text around embedded code takes from `line_width`.
+    /// Prettier measures what counts as a short argument against the whole line.
+    pub outer_width: u16,
 
     /// Prettier's `singleQuote`: the preferred quote for strings. Defaults to double.
     pub quote_style: QuoteStyle,

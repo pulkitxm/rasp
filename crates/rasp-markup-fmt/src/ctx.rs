@@ -484,7 +484,9 @@ where
             code,
             Hints {
                 start_column: None,
-                print_width: self.print_width,
+                print_width: self
+                    .print_width
+                    .saturating_sub((state.indent_level as usize) * self.indent_width),
                 indent_level: state.indent_level,
                 attr: false,
                 ext: lang,
@@ -548,12 +550,7 @@ where
                 start_column: None,
                 print_width: self
                     .print_width
-                    .saturating_sub((state.indent_level as usize) * self.indent_width)
-                    .saturating_sub(if self.script_indent() {
-                        self.indent_width
-                    } else {
-                        0
-                    }),
+                    .saturating_sub((state.indent_level as usize) * self.indent_width),
                 indent_level: state.indent_level,
                 attr: false,
                 ext: "json",

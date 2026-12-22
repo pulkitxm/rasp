@@ -193,9 +193,10 @@ pub(crate) fn format_marking_verbatim_lines(
     options: &Options,
     language: Language,
     text: &str,
-    column: u32,
+    (column, outer_width): (u32, u16),
 ) -> Result<String> {
     let mut settings = Settings::new(options, text);
+    settings.js.outer_width = outer_width;
     settings.js.mark_verbatim_lines = !text.contains('\0');
     settings.js.arrow_type_parameter_comma = true;
     format_with(&Arc::new(settings), language, text, column)
