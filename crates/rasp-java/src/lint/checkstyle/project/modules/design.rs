@@ -31,6 +31,7 @@ pub(in super::super) const CHECKS: &[(&str, Build)] = &[
     ),
     ("InnerTypeLast", order::inner_type_last),
     ("InterfaceIsType", types::interface_is_type),
+    ("MissingCtor", types::missing_ctor),
     ("MutableException", exceptions::mutable_exception),
     ("OneTopLevelClass", types::one_top_level_class),
     ("ThrowsCount", exceptions::throws_count),

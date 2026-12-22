@@ -11,6 +11,23 @@ enum End {
     System,
 }
 
+pub(super) fn line_ending(options: &mut Options<'_>) -> Check {
+    let choices = [("lf", "\n"), ("cr", "\r"), ("crlf", "\r\n")];
+    let wanted = options.choice("lineEnding", "\n", &choices);
+    Box::new(move |source, found| {
+        let mut rest = source.file.source;
+        let mut line = 0;
+        while let Some(at) = rest.find(['\n', '\r']) {
+            line += 1;
+            let length = if rest[at..].starts_with("\r\n") { 2 } else { 1 };
+            if rest[at..at + length] != *wanted {
+                found.line(line, "End the line with the configured line separator");
+            }
+            rest = &rest[at + length..];
+        }
+    })
+}
+
 pub(super) fn last_newline(options: &mut Options<'_>) -> Check {
     let end = options.choice(
         "lineSeparator",

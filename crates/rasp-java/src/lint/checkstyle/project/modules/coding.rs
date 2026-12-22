@@ -3,20 +3,25 @@ mod assignments;
 mod booleans;
 mod constants;
 mod declarations;
+mod descendants;
 mod distance;
 mod equals_null;
 mod exceptions;
 mod finals;
+mod guards;
 mod hidden;
+mod loops;
 mod methods;
 mod nesting;
 mod numbers;
 mod overloads;
 mod parentheses;
+mod patterns;
 mod semicolons;
 mod strings;
 mod switches;
 mod types;
+mod unnamed;
 mod unused;
 
 use super::super::super::blocks;
@@ -91,6 +96,26 @@ pub(in super::super) const CHECKS: &[(&str, Build)] = &[
         parentheses::unnecessary_parentheses,
     ),
     ("UnusedLocalVariable", unused::unused_local_variable),
+    ("DescendantToken", descendants::descendant_token),
+    ("FinalPatternVariable", patterns::final_pattern_variable),
+    ("ModifiedControlVariable", loops::modified_control_variable),
+    (
+        "PatternVariableAssignment",
+        patterns::pattern_variable_assignment,
+    ),
+    (
+        "UnnecessaryNullCheckWithInstanceOf",
+        guards::unnecessary_null_check,
+    ),
+    (
+        "UnusedCatchParameterShouldBeUnnamed",
+        unnamed::unused_catch_parameter,
+    ),
+    (
+        "UnusedLambdaParameterShouldBeUnnamed",
+        unnamed::unused_lambda_parameter,
+    ),
+    ("WhenShouldBeUsed", guards::when_should_be_used),
     ("UpperEll", upper_ell),
 ];
 
