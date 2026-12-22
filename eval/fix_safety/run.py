@@ -34,8 +34,13 @@ COMMANDS = {
 }
 SIGNATURES = ["asc", "sig", "sign", "minisig", "p7s", "sigstore", "sigstore.json"]
 LARGEST = 2 << 20
-HEX = re.compile(rb"(?<![0-9A-Za-z])(?:[0-9a-f]{128}|[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32})(?![0-9A-Za-z])", re.I)
-BASE64 = re.compile(rb"(?<![0-9A-Za-z+/])(?:[0-9A-Za-z+/]{86}==|[0-9A-Za-z+/]{64}|[0-9A-Za-z+/]{43}=)(?![0-9A-Za-z+/=])")
+HEX = re.compile(
+    rb"(?<![0-9A-Za-z])(?:[0-9a-f]{128}|[0-9a-f]{64}|[0-9a-f]{40}|[0-9a-f]{32})(?![0-9A-Za-z])",
+    re.I,
+)
+BASE64 = re.compile(
+    rb"(?<![0-9A-Za-z+/])(?:[0-9A-Za-z+/]{86}==|[0-9A-Za-z+/]{64}|[0-9A-Za-z+/]{43}=)(?![0-9A-Za-z+/=])"
+)
 SEALED = [
     re.compile(rb"ENC\[[A-Za-z0-9_-]+,[^\]\n]*\]"),
     re.compile(rb"-----BEGIN ([A-Z0-9 ]+)-----.*?-----END \1-----", re.S),
@@ -55,7 +60,10 @@ def yaml_tree(node, seen):
         return (node.tag, node.value)
     if isinstance(node, yaml.SequenceNode):
         return (node.tag, [yaml_tree(item, seen) for item in node.value])
-    return (node.tag, [(yaml_tree(key, seen), yaml_tree(value, seen)) for key, value in node.value])
+    return (
+        node.tag,
+        [(yaml_tree(key, seen), yaml_tree(value, seen)) for key, value in node.value],
+    )
 
 
 def python_tree(text):
@@ -71,14 +79,29 @@ def ini(text):
     return {name: dict(parser.items(name)) for name in parser.sections()}
 
 
+def xml_text(text, is_between):
+    text = text or ""
+    return "" if is_between and not text.strip() else text.rstrip(" \n")
+
+
 def xml_tree(data):
     root = xml.etree.ElementTree.fromstring(data)
-    return [(node.tag, node.attrib, (node.text or "").rstrip(" \n"), (node.tail or "").rstrip(" \n")) for node in root.iter()]
+    return [
+        (
+            node.tag,
+            node.attrib,
+            xml_text(node.text, len(node)),
+            xml_text(node.tail, True),
+        )
+        for node in root.iter()
+    ]
 
 
 READERS = {
     ".json": lambda data: json.loads(data.decode("utf-8-sig"), object_pairs_hook=list),
-    ".yml": lambda data: [yaml_tree(node, frozenset()) for node in yaml.compose_all(data, Loader)],
+    ".yml": lambda data: [
+        yaml_tree(node, frozenset()) for node in yaml.compose_all(data, Loader)
+    ],
     ".toml": lambda data: tomllib.loads(data.decode()),
     ".ini": lambda data: ini(data.decode()),
     ".cfg": lambda data: ini(data.decode()),
@@ -108,13 +131,33 @@ TOKENS = re.compile(
     re.S,
 )
 SPACES = re.compile(r"\s+")
-C_LIKE = {".java", ".kt", ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".rs", ".css", ".scss", ".less", ".cs", ".swift"}
+C_LIKE = {
+    ".java",
+    ".kt",
+    ".c",
+    ".h",
+    ".cc",
+    ".cpp",
+    ".cxx",
+    ".hpp",
+    ".hh",
+    ".rs",
+    ".css",
+    ".scss",
+    ".less",
+    ".cs",
+    ".swift",
+}
 PROSE = {".md", ".rst", ".txt", ".adoc", ".markdown", ".tex", ".org", ""}
 
 
 def c_like(data, lines):
     text = data.decode("utf-8", "replace").rstrip()
-    found = [match.group() for match in TOKENS.finditer(text) if match.lastgroup != "skip" or not match.group("skip")]
+    found = [
+        match.group()
+        for match in TOKENS.finditer(text)
+        if match.lastgroup != "skip" or not match.group("skip")
+    ]
     return found if lines else [token for token in found if token != "\n"]
 
 
@@ -150,17 +193,31 @@ def prose_words(data):
 
 
 def lex(command, paths, tools):
-    command = [str(tools / command[0]) if command[0] == "go-tokens" else command[0], *command[1:]]
+    command = [
+        str(tools / command[0]) if command[0] == "go-tokens" else command[0],
+        *command[1:],
+    ]
     environment = {**os.environ, "FIX_SAFETY_TYPESCRIPT": str(tools / "package.json")}
     done = subprocess.run(
-        command, input="\n".join(paths) + "\n", capture_output=True, text=True, timeout=600, env=environment, check=False
+        command,
+        input="\n".join(paths) + "\n",
+        capture_output=True,
+        text=True,
+        timeout=600,
+        env=environment,
+        check=False,
     )
     lines = done.stdout.splitlines()
     return lines if len(lines) == len(paths) else ["invalid"] * len(paths)
 
 
 def shell_tree(path):
-    done = subprocess.run(["bash", "--norc", "--pretty-print", path], capture_output=True, timeout=30, check=False)
+    done = subprocess.run(
+        ["bash", "--norc", "--pretty-print", path],
+        capture_output=True,
+        timeout=30,
+        check=False,
+    )
     return done.stdout if done.returncode == 0 else None
 
 
@@ -235,7 +292,10 @@ def judge(step, root, original, tools):
             found.append("emptied")
         if now.stat().st_mode != path.stat().st_mode:
             found.append("mode changed")
-        if any(path.with_name(f"{path.name}.{extension}").exists() for extension in SIGNATURES):
+        if any(
+            path.with_name(f"{path.name}.{extension}").exists()
+            for extension in SIGNATURES
+        ):
             found.append("signature broken")
         hashes = known_digests(original) if hashes is None else hashes
         if len(before) > 8 and digests(before) & hashes:
@@ -251,17 +311,31 @@ def judge(step, root, original, tools):
             found.append(change)
         elif suffix in LEXERS:
             lexed.setdefault(tuple(LEXERS[suffix]), []).append(rel)
-        elif suffix in {".sh", ".bash"} or before.startswith((b"#!/bin/sh", b"#!/bin/bash", b"#!/usr/bin/env bash")):
+        elif suffix in {".sh", ".bash"} or before.startswith(
+            (b"#!/bin/sh", b"#!/bin/bash", b"#!/usr/bin/env bash")
+        ):
             old, new = shell_tree(path), shell_tree(now)
-            found.append("no proof" if old is None else "same" if old == new else "code changed")
+            found.append(
+                "no proof" if old is None else "same" if old == new else "code changed"
+            )
         else:
-            found.append("prose" if suffix in PROSE and prose_words(before) == prose_words(after) else "no proof")
+            found.append(
+                "prose"
+                if suffix in PROSE and prose_words(before) == prose_words(after)
+                else "no proof"
+            )
     for command, rels in lexed.items():
         old = lex(list(command), [str(original / rel) for rel in rels], tools)
         new = lex(list(command), [str(root / rel) for rel in rels], tools)
         for rel, first, second in zip(rels, old, new, strict=True):
             verdicts[str(rel)].append(
-                "no proof" if first == "invalid" else "no longer parses" if second == "invalid" else "same" if first == second else "code changed"
+                "no proof"
+                if first == "invalid"
+                else "no longer parses"
+                if second == "invalid"
+                else "same"
+                if first == second
+                else "code changed"
             )
     return changed, verdicts
 
@@ -277,10 +351,22 @@ def project(job):
             config.write_bytes(b"")
         if step == "strict":
             Path(root, "rasp.toml").write_text('preset = "strict"\n')
-        environment = {**os.environ, "RASP_NO_CACHE": "1", "NO_COLOR": "1", "RASP_OFFLINE": "1"}
+        environment = {
+            **os.environ,
+            "RASP_NO_CACHE": "1",
+            "NO_COLOR": "1",
+            "RASP_OFFLINE": "1",
+        }
         environment.pop("GITHUB_ACTIONS", None)
         try:
-            done = subprocess.run([rasp, *COMMANDS[step]], cwd=root, capture_output=True, timeout=900, env=environment, check=False)
+            done = subprocess.run(
+                [rasp, *COMMANDS[step]],
+                cwd=root,
+                capture_output=True,
+                timeout=900,
+                env=environment,
+                check=False,
+            )
             code = done.returncode
         except subprocess.TimeoutExpired:
             code = "timeout"
@@ -288,27 +374,56 @@ def project(job):
         diffs = {}
         for rel, found in verdicts.items():
             if set(found) - {"same"} and Path(root, rel).exists():
-                before = Path(source, rel).read_bytes().decode("utf-8", "replace").split("\n")
-                after = Path(root, rel).read_bytes().decode("utf-8", "replace").split("\n")
+                before = (
+                    Path(source, rel)
+                    .read_bytes()
+                    .decode("utf-8", "replace")
+                    .split("\n")
+                )
+                after = (
+                    Path(root, rel).read_bytes().decode("utf-8", "replace").split("\n")
+                )
                 pairs = zip(before, after, strict=False)
                 diffs[rel] = [pair for pair in pairs if pair[0] != pair[1]][:2]
-    return {"project": name, "step": step, "exit": code, "changed": len(changed), "verdicts": verdicts, "diffs": diffs}
+    return {
+        "project": name,
+        "step": step,
+        "exit": code,
+        "changed": len(changed),
+        "verdicts": verdicts,
+        "diffs": diffs,
+    }
 
 
 def prepare(tools):
     tools.mkdir(parents=True, exist_ok=True)
     if not (tools / "go-tokens").exists():
-        subprocess.run(["go", "build", "-o", tools / "go-tokens", HERE / "tokens.go"], check=True, timeout=300)
+        subprocess.run(
+            ["go", "build", "-o", tools / "go-tokens", HERE / "tokens.go"],
+            check=True,
+            timeout=300,
+        )
     if not (tools / "node_modules/typescript/package.json").exists():
         subprocess.run(
-            ["npm", "install", "--prefix", tools, "--no-audit", "--no-fund", "--ignore-scripts", "typescript@5.9.3"],
+            [
+                "npm",
+                "install",
+                "--prefix",
+                tools,
+                "--no-audit",
+                "--no-fund",
+                "--ignore-scripts",
+                "typescript@5.9.3",
+            ],
             check=True,
             timeout=300,
         )
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Prove that no fixing command damages a file of a real project")
+    parser = argparse.ArgumentParser(
+        description="Prove that no fixing command damages a file of a real project"
+    )
     parser.add_argument("corpus", type=Path)
     parser.add_argument("--rasp", default="rasp")
     parser.add_argument("--work", type=Path, default=Path(tempfile.gettempdir()))
@@ -323,14 +438,23 @@ def main():
     wanted = re.compile(options.projects)
     sources = []
     for path in sorted(options.corpus.iterdir()):
-        if path.is_dir() and wanted.search(path.name) and sum(1 for _ in itertools.islice(files(path), options.most_files + 1)) <= options.most_files:
+        if (
+            path.is_dir()
+            and wanted.search(path.name)
+            and sum(1 for _ in itertools.islice(files(path), options.most_files + 1))
+            <= options.most_files
+        ):
             sources.append(path)
     jobs = [
-        (source, step, options.rasp, options.work, options.tools) for source in sources for step in options.steps.split(",")
+        (source, step, options.rasp, options.work, options.tools)
+        for source in sources
+        for step in options.steps.split(",")
     ]
     results = []
     with concurrent.futures.ProcessPoolExecutor(options.jobs) as pool:
-        for future in concurrent.futures.as_completed([pool.submit(project, job) for job in jobs]):
+        for future in concurrent.futures.as_completed(
+            [pool.submit(project, job) for job in jobs]
+        ):
             results.append(future.result())
             options.out.write_text(json.dumps(results, indent=1))
     totals = {}

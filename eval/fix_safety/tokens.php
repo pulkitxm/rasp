@@ -1,4 +1,5 @@
 <?php
+
 $skipped = [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT, T_OPEN_TAG, T_CLOSE_TAG];
 while (($path = fgets(STDIN)) !== false) {
     try {
@@ -11,7 +12,7 @@ while (($path = fgets(STDIN)) !== false) {
                 $kept[] = [$token[0], $token[1]];
             }
         }
-        echo hash("sha256", serialize($kept)), "\n";
+        echo hash('sha256', serialize($kept)), "\n";
     } catch (Throwable $error) {
         echo "invalid\n";
     }

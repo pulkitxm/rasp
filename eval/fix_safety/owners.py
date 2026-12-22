@@ -64,10 +64,16 @@ def sops(project):
     if not shutil.which("sops") or not shutil.which("age-keygen"):
         return ["sops"]
     project.run("age-keygen", "-o", str(project.home / "age.txt"))
-    key = project.run("age-keygen", "-y", str(project.home / "age.txt")).stdout.decode().strip()
+    key = (
+        project.run("age-keygen", "-y", str(project.home / "age.txt"))
+        .stdout.decode()
+        .strip()
+    )
     for name, text in PLAIN.items():
         path = project.write(name, text)
-        sealed = project.run("sops", "encrypt", "--age", key, "--unencrypted-regex", "^b$", name).stdout
+        sealed = project.run(
+            "sops", "encrypt", "--age", key, "--unencrypted-regex", "^b$", name
+        ).stdout
         path.write_bytes(sealed.rstrip(b"\n") + b"  " if name != "sops.env" else sealed)
         project.prove(f"sops {name}", "sops", "decrypt", name)
     return []
@@ -80,13 +86,38 @@ def ansible(project):
     whole = project.write("group_vars/all/vault.yml", "a:   recieve  \nb: teh")
     project.run("ansible-vault", "encrypt", "--vault-password-file", secret, str(whole))
     whole.write_bytes(whole.read_bytes().rstrip(b"\n"))
-    project.prove("ansible-vault file", "ansible-vault", "view", "--vault-password-file", secret, str(whole))
-    inline = project.run("ansible-vault", "encrypt_string", "--vault-password-file", secret, "--name", "secret", "recieve  ").stdout
+    project.prove(
+        "ansible-vault file",
+        "ansible-vault",
+        "view",
+        "--vault-password-file",
+        secret,
+        str(whole),
+    )
+    inline = project.run(
+        "ansible-vault",
+        "encrypt_string",
+        "--vault-password-file",
+        secret,
+        "--name",
+        "secret",
+        "recieve  ",
+    ).stdout
     play = b"- hosts:   localhost\n  gather_facts: no\n  vars:\n    teh:   1  \n"
     play += b"".join(b"    " + line for line in inline.splitlines(keepends=True))
     play += b"  tasks:\n  - debug:\n      msg:   '[{{ secret }}]'  \n"
     project.write("play.yml", play)
-    project.prove("ansible-vault !vault", "ansible-playbook", "-i", "localhost,", "-c", "local", "--vault-password-file", secret, "play.yml")
+    project.prove(
+        "ansible-vault !vault",
+        "ansible-playbook",
+        "-i",
+        "localhost,",
+        "-c",
+        "local",
+        "--vault-password-file",
+        secret,
+        "play.yml",
+    )
     return []
 
 
@@ -94,17 +125,48 @@ def gpg(project):
     if not shutil.which("gpg"):
         return ["gpg"]
     (project.home / "gpg").mkdir(mode=0o700)
-    quiet = ["gpg", "--batch", "--yes", "--quiet", "--pinentry-mode", "loopback", "--passphrase", ""]
-    project.run(*quiet, "--quick-generate-key", "Test <test@example.com>", "default", "default", "never")
+    quiet = [
+        "gpg",
+        "--batch",
+        "--yes",
+        "--quiet",
+        "--pinentry-mode",
+        "loopback",
+        "--passphrase",
+        "",
+    ]
+    project.run(
+        *quiet,
+        "--quick-generate-key",
+        "Test <test@example.com>",
+        "default",
+        "default",
+        "never",
+    )
     project.write("signed.md", LOOSE)
     project.run(*quiet, "--armor", "--detach-sign", "signed.md")
-    project.prove("gpg detached", "gpg", "--batch", "--verify", "signed.md.asc", "signed.md")
+    project.prove(
+        "gpg detached", "gpg", "--batch", "--verify", "signed.md.asc", "signed.md"
+    )
     project.write("notes.txt", "recieve teh value\n- a dash  \n")
     clear = project.run(*quiet, "--clearsign", "--output", "-", "notes.txt").stdout
     project.write("ANNOUNCE", clear.rstrip(b"\n"))
     project.prove("gpg clearsigned", "gpg", "--batch", "--verify", "ANNOUNCE")
-    sealed = project.run(*quiet, "--armor", "--recipient", "test@example.com", "--encrypt", "--output", "-", "notes.txt").stdout
-    script = b"#!/bin/sh\n# teh  \ngpg --batch --quiet --decrypt <<'EOF'\n" + sealed + b"EOF\n"
+    sealed = project.run(
+        *quiet,
+        "--armor",
+        "--recipient",
+        "test@example.com",
+        "--encrypt",
+        "--output",
+        "-",
+        "notes.txt",
+    ).stdout
+    script = (
+        b"#!/bin/sh\n# teh  \ngpg --batch --quiet --decrypt <<'EOF'\n"
+        + sealed
+        + b"EOF\n"
+    )
     project.write("open.sh", script)
     project.prove("gpg message in a here-document", "sh", "open.sh")
     return []
@@ -112,7 +174,13 @@ def gpg(project):
 
 def checksums(project):
     lines = []
-    for name in ["dist.txt", "assets/a b.css", "assets/lib.js", "assets/data.json", "assets/tool.py"]:
+    for name in [
+        "dist.txt",
+        "assets/a b.css",
+        "assets/lib.js",
+        "assets/data.json",
+        "assets/tool.py",
+    ]:
         text = {
             ".css": "a{color:red}  ",
             ".js": "var teh = !!a;  \r\nif (!!teh) {}",
@@ -124,7 +192,9 @@ def checksums(project):
     project.write("SHA256SUMS", "".join(lines))
     project.prove("sha256sum", "sha256sum", "--check", "SHA256SUMS")
     script = project.write("install.sh", "echo recieve  \necho   teh").read_bytes()
-    project.write("install.sh.sha256", f"{hashlib.sha256(script).hexdigest()}  install.sh")
+    project.write(
+        "install.sh.sha256", f"{hashlib.sha256(script).hexdigest()}  install.sh"
+    )
     project.prove("sha256sum sidecar", "sha256sum", "--check", "install.sh.sha256")
     return []
 
@@ -132,14 +202,40 @@ def checksums(project):
 def keys(project):
     if not shutil.which("openssl"):
         return ["openssl"]
-    made = ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=example.com", "-days", "30"]
+    made = [
+        "openssl",
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-subj",
+        "/CN=example.com",
+        "-days",
+        "30",
+    ]
     project.run(*made, "-keyout", "key.pem", "-out", "cert.pem", "-text")
-    project.prove("openssl certificate", "openssl", "x509", "-in", "cert.pem", "-noout", "-fingerprint")
-    project.prove("openssl key", "openssl", "rsa", "-in", "key.pem", "-noout", "-modulus")
+    project.prove(
+        "openssl certificate",
+        "openssl",
+        "x509",
+        "-in",
+        "cert.pem",
+        "-noout",
+        "-fingerprint",
+    )
+    project.prove(
+        "openssl key", "openssl", "rsa", "-in", "key.pem", "-noout", "-modulus"
+    )
     pem = (project.root / "cert.pem").read_text()
     pem = pem[pem.index("-----BEGIN") :]
-    project.write("config.yml", "teh:   1  \ncert: |\n" + "".join(f"  {line}  \n" for line in pem.splitlines()))
-    code = "import sys, yaml; sys.stdout.write(yaml.safe_load(open('config.yml'))['cert'])"
+    project.write(
+        "config.yml",
+        "teh:   1  \ncert: |\n" + "".join(f"  {line}  \n" for line in pem.splitlines()),
+    )
+    code = (
+        "import sys, yaml; sys.stdout.write(yaml.safe_load(open('config.yml'))['cert'])"
+    )
     project.prove("certificate in YAML", "python3", "-I", "-c", code)
     return []
 
@@ -150,12 +246,16 @@ def patches(project):
     project.write("patched/a.golden", "one  \n\ntwo\n")
     patch = "--- a.golden\n+++ a.golden\n@@ -1,3 +1,3 @@\n one  \n \n-two\n+teh  \n"
     project.write("change.patch", patch)
-    project.prove("patch", "patch", "--dry-run", "-d", "patched", "-i", "../change.patch")
+    project.prove(
+        "patch", "patch", "--dry-run", "-d", "patched", "-i", "../change.patch"
+    )
     return []
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Fix files, then ask the program that owns each format whether it still accepts them")
+    parser = argparse.ArgumentParser(
+        description="Fix files, then ask the program that owns each format whether it still accepts them"
+    )
     parser.add_argument("--rasp", default="rasp")
     options = parser.parse_args()
     rasp = shutil.which(options.rasp)
@@ -168,7 +268,11 @@ def main():
         project = Project(root, Path(rasp).resolve(), home)
         project.run("git", "init", "-q")
         project.write("free.txt", "recieve  ")
-        missing = [name for kind in (sops, ansible, gpg, checksums, keys, patches) for name in kind(project)]
+        missing = [
+            name
+            for kind in (sops, ansible, gpg, checksums, keys, patches)
+            for name in kind(project)
+        ]
         bad = set()
         for step in STEPS:
             code = project.run(project.rasp, *step, check=False).returncode
@@ -176,7 +280,9 @@ def main():
                 done = project.run(*command, check=False)
                 if name not in bad and (done.returncode != 0 or done.stdout != before):
                     bad.add(name)
-                    print(f"BROKEN by rasp {' '.join(step)}: {name}: {done.stderr.decode(errors='replace').strip()[:200]}")
+                    print(
+                        f"BROKEN by rasp {' '.join(step)}: {name}: {done.stderr.decode(errors='replace').strip()[:200]}"
+                    )
             if code not in (0, 1):
                 print(f"rasp {' '.join(step)} ended with {code}")
         if project.run("cat", "free.txt").stdout != b"receive\n":

@@ -455,3 +455,19 @@ fn python_from_stdin_is_kept_like_the_file() {
     let output = child.wait_with_output().unwrap();
     assert_eq!(String::from_utf8_lossy(&output.stdout), "a   =  1\n");
 }
+
+#[test]
+fn invisible_characters_in_a_page_are_reported_and_kept() {
+    let page = "<div>\u{200c}\u{200b}\u{200d}\u{feff}</div>\n<p>long\u{ad}word</p>\n";
+    let code = "let a = 1;\u{200b}\n";
+    let dir = project(&[("a.html", page), ("a.svg", page), ("a.rs", code)]);
+    let output = rasp(dir.path(), &["check", "--fix"]);
+    assert_eq!(read(dir.path(), "a.html"), page);
+    assert_eq!(read(dir.path(), "a.svg"), page);
+    assert_eq!(read(dir.path(), "a.rs"), "let a = 1;\n");
+    assert!(
+        text(&output).contains("U+200B (not fixed: part of a value)"),
+        "{}",
+        text(&output)
+    );
+}

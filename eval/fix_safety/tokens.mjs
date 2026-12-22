@@ -19,7 +19,9 @@ function digest(path) {
       children.forEach(visit);
       hash.update(")");
     } else {
-      hash.update(`${node.kind}:${node.kind === ts.SyntaxKind.JsxText ? node.text.trim() : node.getText(file)};`);
+      hash.update(
+        `${node.kind}:${node.kind === ts.SyntaxKind.JsxText ? node.text.trim() : node.getText(file)};`,
+      );
     }
   };
   file.statements.forEach(visit);
@@ -33,5 +35,5 @@ for await (const path of createInterface({ input: process.stdin })) {
   } catch {
     line = "invalid";
   }
-  console.log(line);
+  process.stdout.write(`${line}\n`);
 }

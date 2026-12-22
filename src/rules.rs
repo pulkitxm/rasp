@@ -754,6 +754,7 @@ pub(crate) fn invisible_unicode(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     if ctx.text.is_ascii() {
         return;
     }
+    let is_page = ctx.lang == Lang::Html || has_extension(ctx, &["xml", "svg", "xhtml"]);
     let places = LazyCell::new(|| Places::new(ctx));
     let mut chars = ctx.text.char_indices().peekable();
     let mut last = None;
@@ -770,8 +771,8 @@ pub(crate) fn invisible_unicode(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
             at + c.len_utf8(),
             format!("invisible character U+{:04X}", u32::from(c)),
         );
-        out.push(if places.at(at) == Place::Value {
-            finding
+        out.push(if is_page || places.at(at) == Place::Value {
+            finding.without_fix(keep::VALUE)
         } else {
             finding.with_fix("")
         });
