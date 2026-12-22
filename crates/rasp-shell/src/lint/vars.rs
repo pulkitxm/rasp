@@ -6,7 +6,7 @@ use super::reader;
 use super::tree::{Id, Tree};
 use super::words::{
     assign_name, brace_spans, element_depths, gap, is_field, is_name, leading_text, literal,
-    loose_sum, param_name, split_name,
+    loose_sum, outside, param_name, split_name,
 };
 use crate::ast::{
     ArithmExpr, Assign, Command, DeclClause, Loop, ParamExp, TestExpr, Word, WordPart,
@@ -463,29 +463,43 @@ impl<'a> Vars<'a> {
             return;
         }
         for part in &word.parts {
+            let mut quote = None;
             let parts = match part {
                 WordPart::Double(double) => double.parts.as_slice(),
                 part => std::slice::from_ref(part),
             };
             for part in parts {
                 match part {
-                    WordPart::Lit(lit) => self.sum_text(lit.pos.offset() as usize, &lit.value),
-                    WordPart::Single(single) => self.sum_text(start + 1, &single.value),
+                    WordPart::Lit(lit) => {
+                        self.sum_text(lit.pos.offset() as usize, &lit.value, &mut quote);
+                    }
+                    WordPart::Single(single) => {
+                        self.sum_text(start + 1, &single.value, &mut quote);
+                    }
                     _ => {}
                 }
             }
         }
     }
 
-    fn sum_text(&mut self, start: usize, text: &'a str) {
+    fn sum_text(&mut self, start: usize, text: &'a str, quote: &mut Option<char>) {
         let mut from = 0;
-        while let Some(rest) = text.get(from..).filter(|rest| !rest.is_empty()) {
+        while let Some(rest) = text.get(from..)
+            && let Some(first) = rest.chars().next()
+        {
+            if matches!(first, '\'' | '"' | '`') && quote.is_none_or(|open| open == first) {
+                *quote = if quote.is_some() { None } else { Some(first) };
+            }
             let size = rest
                 .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
                 .unwrap_or(rest.len());
             let (name, after) = rest.split_at_checked(size).unwrap_or_default();
-            let field = text.get(..from).is_some_and(|text| text.ends_with('.'));
-            if is_name(name) && !field {
+            let hidden = quote.is_some()
+                || text.get(..from).is_some_and(|text| {
+                    let number = text.ends_with('#') && !text.ends_with("${#");
+                    number || text.ends_with(['.', '\\']) || text.ends_with("\\$")
+                });
+            if is_name(name) && !hidden {
                 let index = after
                     .starts_with('[')
                     .then(|| after.find(']'))
@@ -517,7 +531,7 @@ impl<'a> Vars<'a> {
                     self.assign(name, (at, at + width));
                 }
             }
-            from += size.max(1);
+            from += size.max(first.len_utf8());
         }
     }
 
@@ -546,11 +560,8 @@ impl<'a> Vars<'a> {
     fn guard_word(&mut self, word: &'a Word) {
         let braces = brace_spans(word);
         for part in &word.parts {
-            let start = part.pos().offset() as usize;
-            if braces
-                .iter()
-                .any(|(from, to)| (*from..*to).contains(&start))
-            {
+            let whole = (part.pos().offset() as usize, part.end().offset() as usize);
+            if outside(&braces, whole).is_empty() {
                 continue;
             }
             let parts = match part {
@@ -666,6 +677,7 @@ impl<'a> Vars<'a> {
         if print && variant == "readonly" {
             return;
         }
+        let exports = export || (variant != "readonly" && has_flag(decl, 'x'));
         for child in tree.children(id).skip(decl.assigns.len()) {
             let Node::Assign(arg) = tree.node(child) else {
                 continue;
@@ -706,7 +718,7 @@ impl<'a> Vars<'a> {
             {
                 used.safe = true;
             }
-            if export || (variant != "readonly" && has_flag(decl, 'x')) {
+            if exports {
                 self.read(name, span, false);
             }
         }

@@ -196,7 +196,8 @@ fn operator(lint: &mut Lint<'_, '_>, call: Id, id: Id) {
 }
 
 pub(super) fn chunk_end(raw: &str, from: usize) -> usize {
-    let mut chars = raw.char_indices().skip_while(|(at, _)| *at < from);
+    let rest = raw.get(from..).unwrap_or_default();
+    let mut chars = rest.char_indices().map(|(at, c)| (from + at, c));
     while let Some((at, c)) = chars.next() {
         if c == '\\' {
             _ = chars.next();

@@ -200,7 +200,8 @@ pub(super) fn brace_spans(word: &Word) -> Vec<(usize, usize)> {
 pub(super) fn outside(spans: &[(usize, usize)], whole: (usize, usize)) -> Vec<(usize, usize)> {
     let mut from = whole.0;
     let mut out = Vec::new();
-    for (start, stop) in spans {
+    let first = spans.partition_point(|(_, stop)| *stop <= whole.0);
+    for (start, stop) in spans.iter().skip(first) {
         if *start >= whole.1 {
             break;
         }

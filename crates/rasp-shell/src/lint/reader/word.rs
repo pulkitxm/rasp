@@ -103,6 +103,8 @@ impl Reader {
         let offset = self.offset(start);
         let read = if self.literal_braces.contains(&offset) {
             Err(self.fail())
+        } else if let Some(fail) = self.nested_braces.get(&offset) {
+            Err(*fail)
         } else {
             self.attempt(Self::brace_expansion)
         };
@@ -135,7 +137,13 @@ impl Reader {
                     split = true;
                     self.at += 2;
                 }
-                '{' => self.brace_expansion()?,
+                '{' => {
+                    let offset = self.offset(self.at);
+                    if let Err(fail) = self.brace_expansion() {
+                        _ = self.nested_braces.insert(offset, fail);
+                        return Err(fail);
+                    }
+                }
                 '\'' => self.within(self.at, Self::single_quotes)?,
                 '"' => self.within(self.at, Self::double_quotes)?,
                 '$' if self.look(1).is_some_and(expands) => {
