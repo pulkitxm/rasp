@@ -23,7 +23,7 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
         let start = variable.binding_specifier().start_position();
         let end = variable.bindings().start_position();
         report.at(start, REASON);
-        if file.comments_between(start, end).is_empty() {
+        if is_statement(variable) && file.comments_between(start, end).is_empty() {
             report.edit(start, start..end, "");
         }
     }
@@ -36,6 +36,14 @@ fn discards_a_value(variable: VariableDeclSyntax<'_>) -> bool {
             binding.pattern().is::<WildcardPatternSyntax<'_>>()
                 && binding.type_annotation().is_none()
         })
+}
+
+fn is_statement(variable: VariableDeclSyntax<'_>) -> bool {
+    variable.attributes().is_empty()
+        && variable.modifiers().is_empty()
+        && variable
+            .parent()
+            .is_some_and(|parent| parent.kind() == SyntaxKind::CodeBlockItem)
 }
 
 fn is_in_view(node: Syntax<'_>) -> bool {
@@ -116,6 +124,15 @@ mod tests {
         let source = "let /* a */ _ = f()";
         assert_eq!(positions(RULE, "", source), [(1, Some(1))]);
         assert_eq!(fixed(RULE, "", source), source);
+    }
+
+    #[test]
+    fn repairs_only_statements() {
+        for source in ["struct A { let _ = f() }", "@a let _ = f()"] {
+            assert_eq!(positions(RULE, "", source).len(), 1);
+            assert_eq!(fixed(RULE, "", source), source);
+        }
+        assert_eq!(fixed(RULE, "", "let   _ = f()"), "_ = f()");
     }
 
     #[test]
