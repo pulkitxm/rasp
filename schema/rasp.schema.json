@@ -122,6 +122,9 @@
     },
     "limits": {
       "$ref": "#/$defs/Limits"
+    },
+    "daemon": {
+      "$ref": "#/$defs/Daemon"
     }
   },
   "title": "rasp.toml",
@@ -3015,6 +3018,16 @@
           "format": "uint64",
           "minimum": 0,
           "default": null
+        }
+      }
+    },
+    "Daemon": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
         }
       }
     }

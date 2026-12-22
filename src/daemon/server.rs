@@ -300,6 +300,7 @@ impl Server {
         let mut rest_until = Instant::now();
         let mut burst: Option<Burst> = None;
         let mut urgent = false;
+        let mut stale = false;
         loop {
             let now = Instant::now();
             let due = match &burst {
@@ -328,16 +329,18 @@ impl Server {
                         if self.outdated() {
                             return;
                         }
+                        if stale {
+                            stale = false;
+                            burst = self.renew(&mut watcher, 0);
+                        }
                     }
                     Err(RecvTimeoutError::Timeout) => {}
                 }
                 continue;
             }
             urgent = false;
-            burst = self.refresh(&mut watcher).then_some(Burst {
-                first: now,
-                last: Instant::now(),
-            });
+            stale = true;
+            burst = self.renew(&mut watcher, RENEW_ABOVE);
             rest_until = Instant::now() + now.elapsed() * REST;
             if self.outdated() {
                 return;
@@ -345,7 +348,23 @@ impl Server {
         }
     }
 
-    fn refresh(self: &Arc<Self>, watcher: &mut Option<notify::RecommendedWatcher>) -> bool {
+    fn renew(
+        self: &Arc<Self>,
+        watcher: &mut Option<notify::RecommendedWatcher>,
+        most_changed: usize,
+    ) -> Option<Burst> {
+        let first = Instant::now();
+        self.refresh(watcher, most_changed).then(|| Burst {
+            first,
+            last: Instant::now(),
+        })
+    }
+
+    fn refresh(
+        self: &Arc<Self>,
+        watcher: &mut Option<notify::RecommendedWatcher>,
+        most_changed: usize,
+    ) -> bool {
         let mut state = self.state();
         if !state.sweep(Instant::now()) {
             let version = state.version + 1;
@@ -384,9 +403,9 @@ impl Server {
                     world
                         .touched_since(base.version)
                         .filter(|index| base.holds(*index))
-                        .take(RENEW_ABOVE + 1)
+                        .take(most_changed + 1)
                         .count()
-                        > RENEW_ABOVE
+                        > most_changed
                 }
             })
             .map(|known| known.job.clone())

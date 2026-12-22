@@ -132,7 +132,13 @@ fn finish(request: &Request<'_>, reply: Reply<Outcome>) -> Result<Option<Outcome
 }
 
 fn start(top: &Path, request: &Request<'_>) -> Result<()> {
-    let mut child = Command::new(std::env::current_exe()?)
+    let mut command = Command::new(std::env::current_exe()?);
+    for (name, _) in std::env::vars_os() {
+        if name.as_encoded_bytes().starts_with(b"GIT_") {
+            _ = command.env_remove(name);
+        }
+    }
+    let mut child = command
         .args(["daemon", "serve"])
         .current_dir(top)
         .stdin(Stdio::piped())

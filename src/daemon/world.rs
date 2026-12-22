@@ -1,10 +1,14 @@
-use std::fs::Metadata;
+use std::ffi::{CStr, CString, OsStr};
+use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use nix::libc::{dev_t, ino_t, off_t};
+use nix::sys::stat::{FileStat, SFlag, lstat, stat};
+use nix::sys::time::{TimeSpec, TimeValLike as _};
 use twox_hash::XxHash3_128;
 
 use crate::engine;
@@ -13,29 +17,33 @@ const SETTLE_NANOS: i64 = 2_000_000_000;
 const MAX_ENTRIES: usize = 500_000;
 const MAX_THREADS: usize = 8;
 const PER_THREAD: usize = 2_000;
+const PER_TURN: usize = 256;
 const BUILD_ATTEMPTS: usize = 3;
 const IGNORE_FILES: [&str; 3] = [".gitignore", ".ignore", ".raspignore"];
 const PROBED_FILES: [&str; 2] = ["package.json", "pyvenv.cfg"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Stamp {
-    size: u64,
+    size: off_t,
     modified: i64,
     changed: i64,
-    inode: u64,
-    device: u64,
+    inode: ino_t,
+    device: dev_t,
 }
 
 impl Stamp {
-    fn of(meta: &Metadata) -> Self {
-        let nanos = |secs: i64, part: i64| secs.wrapping_mul(1_000_000_000).wrapping_add(part);
+    fn of(meta: &FileStat) -> Self {
         Self {
-            size: meta.size(),
-            modified: nanos(meta.mtime(), meta.mtime_nsec()),
-            changed: nanos(meta.ctime(), meta.ctime_nsec()),
-            inode: meta.ino(),
-            device: meta.dev(),
+            size: meta.st_size,
+            modified: TimeSpec::new(meta.st_mtime, meta.st_mtime_nsec).num_nanoseconds(),
+            changed: TimeSpec::new(meta.st_ctime, meta.st_ctime_nsec).num_nanoseconds(),
+            inode: meta.st_ino,
+            device: meta.st_dev,
         }
+    }
+
+    fn at(path: &Path) -> Option<Self> {
+        Some(Self::of(&stat(path).ok()?))
     }
 
     const fn loose(&self, now: i64) -> bool {
@@ -56,9 +64,21 @@ pub(super) fn identity(path: &Path) -> Option<(u64, u64)> {
     Some((meta.dev(), meta.ino()))
 }
 
+fn regular(meta: &FileStat) -> bool {
+    SFlag::from_bits_truncate(meta.st_mode) & SFlag::S_IFMT == SFlag::S_IFREG
+}
+
+fn raw(path: &Path) -> Option<Box<CStr>> {
+    Some(CString::new(path.as_os_str().as_bytes()).ok()?.into())
+}
+
+fn plain(path: &CStr) -> &Path {
+    Path::new(OsStr::from_bytes(path.to_bytes()))
+}
+
 #[derive(Debug)]
 struct File {
-    path: Box<Path>,
+    path: Box<CStr>,
     stamp: Stamp,
     loose: bool,
     touched: u64,
@@ -66,10 +86,10 @@ struct File {
 
 impl File {
     fn read(path: &Path, now: i64) -> Option<Self> {
-        let meta = std::fs::symlink_metadata(path).ok()?;
+        let meta = lstat(path).ok()?;
         let stamp = Stamp::of(&meta);
-        meta.is_file().then(|| Self {
-            path: path.into(),
+        regular(&meta).then_some(Self {
+            path: raw(path)?,
             stamp,
             loose: stamp.loose(now),
             touched: 0,
@@ -77,12 +97,12 @@ impl File {
     }
 
     fn sweep(&mut self, now: i64, version: u64) -> bool {
-        let Ok(meta) = std::fs::symlink_metadata(&self.path) else {
+        let Ok(meta) = lstat(&*self.path) else {
             return false;
         };
         let stamp = Stamp::of(&meta);
         if self.loose || stamp != self.stamp {
-            if !meta.is_file() {
+            if !regular(&meta) {
                 return false;
             }
             self.stamp = stamp;
@@ -95,34 +115,38 @@ impl File {
 
 #[derive(Debug)]
 struct Dir {
-    path: Box<Path>,
+    path: Box<CStr>,
     stamp: Stamp,
     loose: bool,
     listing: u128,
 }
 
 impl Dir {
-    fn read(path: &Path, now: i64, visit: &mut dyn FnMut(&std::ffi::OsStr)) -> Option<Self> {
+    fn read(path: &Path, now: i64, visit: &mut dyn FnMut(&OsStr)) -> Option<Self> {
         let at = here(path);
-        let stamp = Stamp::of(&std::fs::metadata(at).ok()?);
+        let stamp = Stamp::at(at)?;
         Some(Self {
-            path: path.into(),
+            path: raw(at)?,
             stamp,
             loose: stamp.loose(now),
             listing: listing(at, visit)?,
         })
     }
 
+    fn path(&self) -> &Path {
+        let path = plain(&self.path);
+        path.strip_prefix(".").unwrap_or(path)
+    }
+
     fn sweep(&mut self, now: i64) -> bool {
-        let at = here(&self.path);
-        let Ok(meta) = std::fs::metadata(at) else {
+        let Ok(meta) = stat(&*self.path) else {
             return false;
         };
         let stamp = Stamp::of(&meta);
         if self.loose || stamp != self.stamp {
             self.stamp = stamp;
             self.loose = stamp.loose(now);
-            return listing(at, &mut |_| {}) == Some(self.listing);
+            return listing(plain(&self.path), &mut |_| {}) == Some(self.listing);
         }
         true
     }
@@ -136,7 +160,7 @@ fn here(path: &Path) -> &Path {
     }
 }
 
-fn listing(dir: &Path, visit: &mut dyn FnMut(&std::ffi::OsStr)) -> Option<u128> {
+fn listing(dir: &Path, visit: &mut dyn FnMut(&OsStr)) -> Option<u128> {
     let mut sum = 0_u128;
     for entry in std::fs::read_dir(dir).ok()? {
         let entry = entry.ok()?;
@@ -171,7 +195,7 @@ struct Link {
 
 impl Link {
     fn read(path: &Path) -> Option<Self> {
-        let stamp = Stamp::of(&std::fs::symlink_metadata(path).ok()?);
+        let stamp = Stamp::of(&lstat(path).ok()?);
         let target = std::fs::metadata(path).map_or(b'-', |meta| kind(meta.file_type()));
         Some(Self {
             path: path.into(),
@@ -195,7 +219,7 @@ struct Rules {
 
 impl Rules {
     fn read(path: PathBuf, now: i64) -> Self {
-        let stamp = std::fs::metadata(&path).ok().map(|meta| Stamp::of(&meta));
+        let stamp = Stamp::at(&path);
         Self {
             stamp,
             loose: stamp.is_some_and(|stamp| stamp.loose(now)),
@@ -211,9 +235,7 @@ impl Rules {
     }
 
     fn sweep(&mut self, now: i64) -> bool {
-        let stamp = std::fs::metadata(&self.path)
-            .ok()
-            .map(|meta| Stamp::of(&meta));
+        let stamp = Stamp::at(&self.path);
         if self.loose || stamp != self.stamp {
             self.stamp = stamp;
             self.loose = stamp.is_some_and(|stamp| stamp.loose(now));
@@ -447,7 +469,7 @@ impl World {
     pub(super) fn dirs(&self) -> impl Iterator<Item = PathBuf> {
         self.dirs
             .iter()
-            .map(|dir| absolute(&self.top, &self.base, &dir.path))
+            .map(|dir| absolute(&self.top, &self.base, dir.path()))
     }
 
     pub(super) fn sweep(&mut self) -> bool {
@@ -471,36 +493,27 @@ impl World {
             .min(self.files.len().div_ceil(PER_THREAD))
             .max(1);
         let moved = AtomicBool::new(false);
-        std::thread::scope(|scope| {
-            let (per_file, per_dir) = (
-                self.files.len().div_ceil(threads).max(1),
-                self.dirs.len().div_ceil(threads).max(1),
-            );
-            let files = self.files.chunks_mut(per_file);
-            let mut dirs = self.dirs.chunks_mut(per_dir);
-            let mut work: Vec<(&mut [File], &mut [Dir])> = files
-                .map(|files| (files, dirs.next().unwrap_or_default()))
-                .collect();
-            work.extend(dirs.map(|dirs| (<&mut [File]>::default(), dirs)));
-            let moved = &moved;
-            let run = move |(files, dirs): (&mut [File], &mut [Dir])| {
-                let same = dirs
-                    .iter_mut()
-                    .all(|dir| !moved.load(Ordering::Relaxed) && dir.sweep(now))
-                    && files
-                        .iter_mut()
-                        .all(|file| !moved.load(Ordering::Relaxed) && file.sweep(now, version));
+        let files = Mutex::new(self.files.chunks_mut(PER_TURN));
+        let dirs = Mutex::new(self.dirs.chunks_mut(PER_TURN));
+        let run = || {
+            while !moved.load(Ordering::Relaxed) {
+                let same = if let Some(dirs) = turn(&dirs) {
+                    dirs.iter_mut().all(|dir| dir.sweep(now))
+                } else if let Some(files) = turn(&files) {
+                    files.iter_mut().all(|file| file.sweep(now, version))
+                } else {
+                    return;
+                };
                 if !same {
                     moved.store(true, Ordering::Relaxed);
                 }
-            };
-            let mine = work.pop();
-            for part in work {
-                drop(scope.spawn(move || run(part)));
             }
-            if let Some(part) = mine {
-                run(part);
+        };
+        std::thread::scope(|scope| {
+            for _ in 1..threads {
+                drop(scope.spawn(run));
             }
+            run();
         });
         !moved.into_inner()
     }
@@ -508,7 +521,7 @@ impl World {
     pub(super) fn file(&self, path: &Path) -> Option<usize> {
         let path = self.base.join(path.strip_prefix(&self.top).ok()?);
         self.files
-            .binary_search_by(|file| (*file.path).cmp(&path))
+            .binary_search_by(|file| plain(&file.path).cmp(&path))
             .ok()
     }
 
@@ -522,7 +535,7 @@ impl World {
             self.base.join(rel)
         };
         self.dirs
-            .binary_search_by(|dir| (*dir.path).cmp(&path))
+            .binary_search_by(|dir| dir.path().cmp(&path))
             .is_ok()
     }
 
@@ -537,8 +550,12 @@ impl World {
     pub(super) fn path(&self, index: usize) -> Option<PathBuf> {
         self.files
             .get(index)
-            .map(|file| absolute(&self.top, &self.base, &file.path))
+            .map(|file| absolute(&self.top, &self.base, plain(&file.path)))
     }
+}
+
+fn turn<T>(work: &Mutex<impl Iterator<Item = T>>) -> Option<T> {
+    work.lock().ok()?.next()
 }
 
 fn absolute(top: &Path, base: &Path, path: &Path) -> PathBuf {

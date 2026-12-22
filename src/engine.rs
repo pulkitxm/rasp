@@ -704,27 +704,29 @@ pub(crate) fn check_files(
     let checked = AtomicUsize::new(0);
     let fixed_files = AtomicUsize::new(0);
     let fixes_applied = AtomicUsize::new(0);
-    let mut diagnostics: Vec<Diagnostic> = files
-        .par_iter()
-        .flat_map_iter(|path| {
-            let rel = relative(request.root, path);
-            let result = cached_check(results, path, &rel, plan, request.fix);
-            let done = checked.fetch_add(1, Ordering::Relaxed) + 1;
-            if done.is_multiple_of(64) {
-                progress(done);
-            }
-            match result {
-                Some(file) => {
-                    if file.fixes > 0 {
-                        _ = fixed_files.fetch_add(1, Ordering::Relaxed);
-                        _ = fixes_applied.fetch_add(file.fixes, Ordering::Relaxed);
-                    }
-                    file.diagnostics
+    let check = |path: &PathBuf| {
+        let rel = relative(request.root, path);
+        let result = cached_check(results, path, &rel, plan, request.fix);
+        let done = checked.fetch_add(1, Ordering::Relaxed) + 1;
+        if done.is_multiple_of(64) {
+            progress(done);
+        }
+        match result {
+            Some(file) => {
+                if file.fixes > 0 {
+                    _ = fixed_files.fetch_add(1, Ordering::Relaxed);
+                    _ = fixes_applied.fetch_add(file.fixes, Ordering::Relaxed);
                 }
-                None => Vec::new(),
+                file.diagnostics
             }
-        })
-        .collect();
+            None => Vec::new(),
+        }
+    };
+    let mut diagnostics: Vec<Diagnostic> = if files.len() <= FEW_FILES {
+        files.iter().flat_map(check).collect()
+    } else {
+        files.par_iter().flat_map_iter(check).collect()
+    };
     diagnostics.extend(lockfile_conflicts(request.root, files, plan));
     diagnostics.sort();
     progress(files.len());
@@ -1027,6 +1029,7 @@ fn is_suppressed(suppressions: &[Suppression], line: usize, rule: &str) -> bool 
     })
 }
 
+const FEW_FILES: usize = 4;
 pub(crate) const LOCKFILE_CONFLICT: &str = "lockfile-conflict";
 
 fn lockfile_conflicts(root: &Path, files: &[PathBuf], plan: &Plan) -> Vec<Diagnostic> {
