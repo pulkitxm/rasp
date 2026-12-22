@@ -1,13 +1,22 @@
 use std::process::Command;
 
 fn formatted(source: &str) -> String {
+    formatted_with(None, source)
+}
+
+fn formatted_with(config: Option<(&str, &str)>, source: &str) -> String {
     let project = tempfile::tempdir().unwrap();
-    let path = project.path().join("a.md");
+    let docs = project.path().join("docs");
+    std::fs::create_dir_all(&docs).unwrap();
+    if let Some((name, text)) = config {
+        std::fs::write(project.path().join(name), text).unwrap();
+    }
+    let path = docs.join("a.md");
     std::fs::write(&path, source).unwrap();
     let mut runs = Vec::new();
     for _ in 0..2 {
         let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
-            .args(["fmt", "--no-cache", "a.md"])
+            .args(["fmt", "--no-cache", "docs/a.md"])
             .current_dir(project.path())
             .output()
             .unwrap();
@@ -46,6 +55,7 @@ fn a_definition_in_a_list_item_or_a_quote_keeps_the_blocks_inside_it() {
     for source in [
         "- term\n  : def\n\n    second\n\n  text\n\n- b\n",
         "> term\n> : def\n>\n>   second\n",
+        "- [x] term\n  : def\n\n    second\n\n- [ ] b\n",
     ] {
         assert_eq!(formatted(source), source);
     }
@@ -88,5 +98,16 @@ fn text_beside_a_definition_is_formatted_as_before() {
         ),
     ] {
         assert_eq!(formatted(source), expected);
+    }
+}
+
+#[test]
+fn a_definition_in_an_item_that_needs_four_spaces_keeps_them() {
+    let source = "- a\n\n    b\n    :   c\n\n        d\n\n    e\n\n- f\n";
+    for config in [
+        ("mkdocs.yml", "site_name: Demo\n"),
+        (".prettierrc", "tabWidth: 4\n"),
+    ] {
+        assert_eq!(formatted_with(Some(config), source), source, "{config:?}");
     }
 }
