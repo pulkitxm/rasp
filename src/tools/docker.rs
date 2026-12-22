@@ -66,11 +66,14 @@ pub(crate) fn is_image(path: &Path, text: &str) -> bool {
         && text
             .lines()
             .find(|line| !line.trim().is_empty() && !line.starts_with('#'))
-            .and_then(|line| line.split_whitespace().next())
-            .is_some_and(|word| {
-                ["FROM", "ARG"]
-                    .iter()
-                    .any(|start| word.eq_ignore_ascii_case(start))
+            .is_some_and(|line| {
+                let mut words = line.split_whitespace();
+                let starts = words.next().is_some_and(|word| {
+                    ["FROM", "ARG"]
+                        .iter()
+                        .any(|start| word.eq_ignore_ascii_case(start))
+                });
+                starts && words.nth(1) != Some("import")
             })
 }
 

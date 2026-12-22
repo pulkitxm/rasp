@@ -413,7 +413,7 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     if sql::is_sql(name) {
         return Some(Linter::Sqruff);
     }
-    docker::is_dockerfile(name).then_some(Linter::Hadolint)
+    (docker::is_dockerfile(name) && !crate::python::is_python(path)).then_some(Linter::Hadolint)
 }
 
 fn named(config: &Config, key: &str) -> bool {

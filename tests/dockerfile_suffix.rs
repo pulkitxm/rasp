@@ -49,6 +49,16 @@ fn a_dockerfile_named_after_a_language_is_no_source_code() {
 }
 
 #[test]
+fn python_code_named_dockerfile_is_no_image() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let code = "from os import path\n\nprint(path)\n";
+    std::fs::write(root.join("Dockerfile.py"), code).unwrap();
+    let output = rasp(root, &["lint"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+}
+
+#[test]
 fn source_code_named_dockerfile_is_still_formatted() {
     let project = tempfile::tempdir().unwrap();
     let root = project.path();
