@@ -100,14 +100,15 @@ fn language_version(path: &Path) -> Option<String> {
     if path.ancestors().skip(1).any(resolved) {
         return None;
     }
-    let pubspec = path
-        .ancestors()
+    path.ancestors()
         .skip(1)
         .map(|dir| dir.join("pubspec.yaml"))
-        .find(|pubspec| pubspec.is_file())?;
-    let text = crate::engine::read_text(pubspec).ok()?;
-    let pubspec: Pubspec = serde_yaml_ng::from_str(&text).ok()?;
-    lower_bound(pubspec.environment.get("sdk")?.as_deref()?)
+        .filter(|pubspec| pubspec.is_file())
+        .find_map(|pubspec| {
+            let text = crate::engine::read_text(pubspec).ok()?;
+            let pubspec: Pubspec = serde_yaml_ng::from_str(&text).ok()?;
+            lower_bound(pubspec.environment.get("sdk")?.as_deref()?)
+        })
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
