@@ -72,7 +72,7 @@ pub fn deprecated(options: &mut Options<'_>) -> Check {
         let has_tag = tags.next().is_some();
         let repeated = "Keep only one `@deprecated`";
         lines.extend(tags.map(|(_, tag)| (file.line(tag.start), repeated)));
-        if has_tag != source.has_annotation(comment.owner, &annotations) {
+        if has_tag != source.is_annotated(comment.owner, &annotations) {
             let message = "Use `@Deprecated` and the tag `@deprecated` together";
             lines.push((source.line(comment.owner), message));
         }

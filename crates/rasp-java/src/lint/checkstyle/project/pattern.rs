@@ -1,11 +1,101 @@
-use fancy_regex::Regex;
+mod class;
+mod translate;
 
-const SPACE: &str = " \\t\\n\\x0B\\f\\r";
-const WORD: &str = "0-9A-Za-z_";
-const LINE_END: &str = "\\n\\r\\u{85}\\u{2028}\\u{2029}";
+use std::sync::OnceLock;
+
+use fancy_regex::{Regex, RegexBuilder};
+use translate::{Flags, Shape, Translated, translate};
+
+const STEPS: usize = 50_000_000;
 
 #[derive(Debug, Clone, Default)]
-pub struct Pattern(Option<(Regex, Regex)>);
+pub struct Pattern(Option<Box<Compiled>>);
+
+#[derive(Debug, Clone)]
+struct Compiled {
+    java: String,
+    flags: Flags,
+    any: Regex,
+    has_boundary: bool,
+    line: OnceLock<Option<Fast>>,
+    unix: OnceLock<Option<Fast>>,
+    whole: OnceLock<Option<Regex>>,
+}
+
+#[derive(Debug, Clone)]
+struct Fast {
+    regex: Regex,
+    checks_end: bool,
+}
+
+pub struct Matches<'p, 't> {
+    pattern: &'p Pattern,
+    text: &'t str,
+    from: Option<usize>,
+}
+
+impl Iterator for Matches<'_, '_> {
+    type Item = (usize, usize);
+
+    fn next(&mut self) -> Option<(usize, usize)> {
+        let found = self.pattern.find(self.text, self.from?);
+        self.from = found.and_then(|found| after(self.text, found));
+        found
+    }
+}
+
+pub fn after(text: &str, (start, end): (usize, usize)) -> Option<usize> {
+    if start < end {
+        return Some(end);
+    }
+    let next = text.get(end..)?.chars().next()?;
+    Some(end + next.len_utf8())
+}
+
+fn compile(text: &str) -> Option<Regex> {
+    RegexBuilder::new(text).backtrack_limit(STEPS).build().ok()
+}
+
+impl Fast {
+    fn new(translated: Option<Translated>) -> Option<Self> {
+        let translated = translated.filter(|new| !new.has_caret || !new.has_lookaround)?;
+        Some(Self {
+            regex: compile(&translated.text)?,
+            checks_end: translated.has_caret,
+        })
+    }
+}
+
+impl Compiled {
+    fn regex(&self, text: &str) -> (&Regex, bool) {
+        let is_plain = if self.has_boundary {
+            text.is_ascii()
+        } else {
+            !text.contains(['\u{85}', '\u{2028}', '\u{2029}'])
+        };
+        if text.is_empty() || !is_plain || text.contains('\r') {
+            return (&self.any, false);
+        }
+        let (cell, shape) = if text.contains('\n') {
+            (&self.unix, Shape::Unix)
+        } else {
+            (&self.line, Shape::Line)
+        };
+        let fast = cell.get_or_init(|| Fast::new(translate(&self.java, self.flags, shape)));
+        fast.as_ref()
+            .map_or((&self.any, false), |fast| (&fast.regex, fast.checks_end))
+    }
+
+    fn find(&self, text: &str, from: usize) -> Option<(usize, usize)> {
+        let (regex, checks_end) = self.regex(text);
+        let found = regex.find_from_pos(text, from).ok()??;
+        if checks_end && found.end() == text.len() {
+            let found = self.any.find_from_pos(text, from).ok()??;
+            return Some((found.start(), found.end()));
+        }
+        Some((found.start(), found.end()))
+    }
+}
 
 impl Pattern {
     pub fn new(java: &str) -> Option<Self> {
@@ -13,14 +103,17 @@ impl Pattern {
     }
 
     pub fn with(java: &str, flags: &str) -> Option<Self> {
-        let text = translate(java, flags.contains('s'), flags.contains('m'))?;
-        let text = if flags.is_empty() {
-            text
-        } else {
-            format!("(?{flags}){text}")
-        };
-        let whole = Regex::new(&format!("\\A(?:{text})\\z")).ok()?;
-        Some(Self(Some((Regex::new(&text).ok()?, whole))))
+        let flags = Flags::parse(flags)?;
+        let translated = translate(java, flags, Shape::Any)?;
+        Some(Self(Some(Box::new(Compiled {
+            java: java.to_owned(),
+            flags,
+            any: compile(&translated.text)?,
+            has_boundary: translated.has_boundary,
+            line: OnceLock::new(),
+            unix: OnceLock::new(),
+            whole: OnceLock::new(),
+        }))))
     }
 
     pub fn finds(&self, text: &str) -> bool {
@@ -28,135 +121,45 @@ impl Pattern {
     }
 
     pub fn find(&self, text: &str, from: usize) -> Option<(usize, usize)> {
-        let found = self.0.as_ref()?.0.find_from_pos(text, from).ok()??;
-        Some((found.start(), found.end()))
+        self.0.as_ref()?.find(text, from)
+    }
+
+    pub const fn all<'p, 't>(&'p self, text: &'t str) -> Matches<'p, 't> {
+        Matches {
+            pattern: self,
+            text,
+            from: Some(0),
+        }
     }
 
     pub fn is_match(&self, text: &str) -> bool {
-        let whole = self.0.as_ref().map(|(_, whole)| whole.is_match(text));
-        matches!(whole, Some(Ok(true)))
+        let Some(compiled) = self.0.as_ref() else {
+            return false;
+        };
+        let whole = compiled.whole.get_or_init(|| {
+            let translated = translate(&compiled.java, compiled.flags, Shape::Any)?;
+            compile(&format!("\\A(?:{})\\z", translated.text))
+        });
+        whole
+            .as_ref()
+            .is_some_and(|whole| whole.is_match(text).unwrap_or(false))
     }
 
     pub fn groups<'t>(&self, text: &'t str) -> Option<Vec<Option<&'t str>>> {
-        let captures = self.0.as_ref()?.0.captures(text).ok()??;
+        let captures = self.0.as_ref()?.any.captures(text).ok()??;
         let groups = captures.iter().map(|group| Some(group?.as_str()));
         Some(groups.collect())
     }
 
     pub fn group(&self, text: &str, group: usize) -> Option<(usize, usize)> {
-        let captures = self.0.as_ref()?.0.captures(text).ok()??;
+        self.group_from(text, 0, group)
+    }
+
+    pub fn group_from(&self, text: &str, from: usize, group: usize) -> Option<(usize, usize)> {
+        let any = &self.0.as_ref()?.any;
+        let captures = any.captures_from_pos(text, from).ok()??;
         captures
             .get(group)
             .map(|found| (found.start(), found.end()))
     }
-}
-
-fn translate(java: &str, is_dot_all: bool, is_multiline: bool) -> Option<String> {
-    let is_dot_all = is_dot_all || java.contains("(?s");
-    let is_multiline = is_multiline || java.contains("(?m");
-    let mut out = String::new();
-    let mut depth = 0_usize;
-    let mut chars = java.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '\\' => escape(chars.next()?, &mut chars, depth > 0, &mut out)?,
-            '[' => {
-                depth += 1;
-                out.push('[');
-                if chars.next_if_eq(&'^').is_some() {
-                    out.push('^');
-                }
-                if chars.next_if_eq(&']').is_some() {
-                    out.push_str("\\]");
-                }
-            }
-            ']' if depth > 0 => {
-                depth -= 1;
-                out.push(']');
-            }
-            '~' | '-' if depth > 0 && chars.peek() == Some(&c) => {
-                out.push('\\');
-                out.push(c);
-            }
-            '.' if depth == 0 && !is_dot_all => out.push_str(&format!("[^{LINE_END}]")),
-            '$' if depth == 0 && !is_multiline => {
-                out.push_str(&format!("(?=(?:\\r\\n|[{LINE_END}])?\\z)"));
-            }
-            '{' if depth == 0 && !is_count(chars.clone()) => return None,
-            '*' | '+' | '?' | '}' if depth == 0 && chars.peek() == Some(&'+') => return None,
-            _ => out.push(c),
-        }
-    }
-    (depth == 0).then_some(out)
-}
-
-fn is_count(chars: impl Iterator<Item = char>) -> bool {
-    let count: String = chars.take_while(|c| *c != '}').collect();
-    count.starts_with(|c: char| c.is_ascii_digit())
-        && count.chars().all(|c| c.is_ascii_digit() || c == ',')
-}
-
-fn escape(
-    c: char,
-    chars: &mut std::iter::Peekable<std::str::Chars<'_>>,
-    is_inside: bool,
-    out: &mut String,
-) -> Option<()> {
-    let (set, is_negated) = match c {
-        's' => (SPACE, false),
-        'S' => (SPACE, true),
-        'w' => (WORD, false),
-        'W' => (WORD, true),
-        'd' => ("0-9", false),
-        'D' => ("0-9", true),
-        'b' if !is_inside => {
-            out.push_str("(?-u:\\b)");
-            return Some(());
-        }
-        't' | 'n' | 'r' | 'f' | 'A' | 'z' | '1'..='9' => {
-            out.push('\\');
-            out.push(c);
-            return Some(());
-        }
-        'u' => {
-            let digits: String = chars.by_ref().take(4).collect();
-            let c = char::from_u32(u32::from_str_radix(&digits, 16).ok()?)?;
-            out.push_str(&format!("\\u{{{:x}}}", u32::from(c)));
-            return Some(());
-        }
-        'p' | 'P' => {
-            let name: String = chars.by_ref().take_while(|c| *c != '}').skip(1).collect();
-            let set = match name.as_str() {
-                "Upper" | "javaUpperCase" => "A-Z",
-                "Lower" | "javaLowerCase" => "a-z",
-                "Alpha" => "A-Za-z",
-                "Digit" => "0-9",
-                "Alnum" => "0-9A-Za-z",
-                "Space" => SPACE,
-                "Lu" | "Ll" | "L" | "N" | "Nd" => {
-                    out.push_str(&format!("\\{c}{{{name}}}"));
-                    return Some(());
-                }
-                _ => return None,
-            };
-            if name.starts_with("java") {
-                return None;
-            }
-            (set, c == 'P')
-        }
-        _ if c.is_ascii_alphanumeric() => return None,
-        _ => {
-            if c.is_ascii_punctuation() && c != '<' && c != '>' {
-                out.push('\\');
-            }
-            out.push(c);
-            return Some(());
-        }
-    };
-    match (is_inside, is_negated) {
-        (true, false) => out.push_str(set),
-        (false, false) => out.push_str(&format!("[{set}]")),
-        (_, true) => out.push_str(&format!("[^{set}]")),
-    }
-    Some(())
 }

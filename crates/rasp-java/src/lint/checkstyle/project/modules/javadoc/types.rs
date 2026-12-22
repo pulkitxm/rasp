@@ -60,7 +60,7 @@ pub fn javadoc_type(options: &mut Options<'_>) -> Check {
     let is_wanted: Reader = Arc::new(move |source, at| {
         kinds.has(source.kind(at))
             && scopes.has(source, at)
-            && !source.has_annotation(at, &annotations)
+            && !source.is_annotated(at, &annotations)
     });
     options.reads(Arc::clone(&is_wanted));
     Box::new(move |source, found| {

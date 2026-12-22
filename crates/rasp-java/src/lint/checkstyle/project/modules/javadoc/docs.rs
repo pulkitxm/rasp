@@ -18,7 +18,7 @@ pub struct Comment<'s> {
 }
 
 pub struct Comments<'s> {
-    pub docs: Docs,
+    pub(in crate::lint::checkstyle) docs: Docs,
     pub all: Vec<Comment<'s>>,
     by_index: HashMap<usize, usize>,
 }
@@ -45,7 +45,7 @@ fn is_declaration(kind: Kind) -> bool {
 fn targets(source: &Source<'_, '_>, docs: &Docs) -> Vec<(usize, Ref)> {
     let declarations = source.tree.walk();
     let declarations = declarations.filter(|at| is_declaration(source.kind(*at)));
-    let documented = declarations.filter_map(|at| Some((docs.before(source.leading(at))?, at)));
+    let documented = declarations.filter_map(|at| Some((docs.before(source.leftmost(at))?, at)));
     let mut all: Vec<(usize, Ref)> = documented
         .filter(|(index, _)| docs.is_valid(*index))
         .collect();
@@ -102,11 +102,11 @@ impl<'s> Comments<'s> {
     }
 
     pub fn of(&self, source: &Source<'_, 's>, declaration: Ref) -> Option<&Comment<'s>> {
-        let index = self.docs.before(source.leading(declaration))?;
+        let index = self.docs.before(source.leftmost(declaration))?;
         self.all.get(*self.by_index.get(&index)?)
     }
 
     pub fn has(&self, source: &Source<'_, '_>, declaration: Ref) -> bool {
-        self.docs.before(source.leading(declaration)).is_some()
+        self.docs.before(source.leftmost(declaration)).is_some()
     }
 }

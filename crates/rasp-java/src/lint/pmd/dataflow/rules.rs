@@ -238,7 +238,7 @@ fn is_private(file: &File<'_>, field: Id) -> bool {
             .any(|above| matches!(file.data(above), Data::Class(_)) && is_hidden(above))
 }
 
-fn is_read(file: &File<'_>, usage: Id) -> bool {
+pub fn is_read(file: &File<'_>, usage: Id) -> bool {
     if !tree::is_written(file, usage) {
         return true;
     }

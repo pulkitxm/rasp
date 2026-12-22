@@ -11,7 +11,8 @@ use crate::token::SyntaxError;
 pub use filters::Files;
 use filters::{Active, Filter, Subject};
 use modules::{GROUPS, Reader};
-use options::Options;
+pub use options::Options;
+pub use pattern::Pattern;
 use source::{Found, Source};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -49,6 +50,7 @@ struct Rule {
     message: Option<String>,
     is_tree: bool,
     tab_width: usize,
+    reads_text: bool,
     check: Check,
 }
 
@@ -201,6 +203,7 @@ impl Config {
                 message,
                 is_tree: shared.is_tree,
                 tab_width: shared.tab_width,
+                reads_text: matches!(name, "Regexp" | "RegexpSinglelineJava"),
                 check,
             });
         }
@@ -230,7 +233,7 @@ impl Config {
         let filters = Active::new(&self.filters, &source)?;
         let rules = self.rules.iter();
         let rules = rules.filter(|rule| rule.tab_width == file.tab_width);
-        for rule in rules.filter(|rule| has_code || !rule.is_tree) {
+        for rule in rules.filter(|rule| has_code || !rule.is_tree || rule.reads_text) {
             let hidden = filters.hidden(&Subject {
                 class: &rule.class,
                 id: rule.id.as_deref(),
@@ -257,7 +260,10 @@ impl Config {
 }
 
 fn has_java(extensions: &str) -> bool {
-    let mut extensions = extensions.split(',').map(str::trim).peekable();
-    extensions.all(str::is_empty)
-        || extensions.any(|extension| extension.trim_start_matches('.') == "java")
+    let words = extensions.split(',').map(str::trim);
+    let words: Vec<&str> = words.filter(|word| !word.is_empty()).collect();
+    words.is_empty()
+        || words
+            .iter()
+            .any(|word| word.trim_start_matches('.') == "java")
 }
