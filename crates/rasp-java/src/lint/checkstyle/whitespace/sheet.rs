@@ -3,7 +3,7 @@ use crate::lint::{File, Finding};
 use crate::token::{Token, TokenKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(super) struct Marks(u32);
+pub struct Marks(u32);
 
 impl Marks {
     pub const BINARY: Self = Self(1);
@@ -43,7 +43,7 @@ impl Marks {
     }
 }
 
-pub(super) struct Sheet<'f, 's> {
+pub struct Sheet<'f, 's> {
     pub file: &'f File<'s>,
     pub marks: Vec<Marks>,
     pub partners: Vec<usize>,
@@ -264,7 +264,7 @@ impl<'f, 's> Sheet<'f, 's> {
         }
     }
 
-    fn pattern_anchor(&self, pattern: Id) -> Option<usize> {
+    pub fn pattern_anchor(&self, pattern: Id) -> Option<usize> {
         let ty = match self.file.data(pattern) {
             Data::BindingPattern { variable } => match self.file.data(*variable) {
                 Data::Variable(variable)

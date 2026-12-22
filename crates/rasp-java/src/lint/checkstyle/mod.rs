@@ -3,6 +3,7 @@ mod indentation;
 mod javadoc;
 mod lines;
 mod naming;
+mod siblings;
 mod suppress;
 mod text;
 mod whitespace;
