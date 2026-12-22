@@ -350,7 +350,7 @@ fn a_very_large_file_is_named_and_left() {
     let output = rasp(dir.path(), &["fmt", "."]);
     assert!(output.status.success(), "{}", stderr(&output));
     assert!(stderr(&output).contains("dump.sql"), "{}", stderr(&output));
-    assert!(read(dir.path(), "dump.sql") == large);
+    assert_eq!(read(dir.path(), "dump.sql"), large);
 }
 
 #[test]

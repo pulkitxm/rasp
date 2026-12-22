@@ -707,7 +707,7 @@ fn same_token(
                 && old.bytes().all(|byte| byte.is_ascii_alphanumeric())
                 && old.eq_ignore_ascii_case(new)
                 && left.text.get(old.len()..) == right.text.get(new.len()..))
-                || (["{{", "{%", "{#"].iter().any(|open| tagged(&open))
+                || (["{{", "{%", "{#"].iter().any(tagged)
                     && without_tag_padding(left.text) == without_tag_padding(right.text))
         }
         _ => false,
@@ -794,10 +794,9 @@ fn same_comments(
             other => return Err(difference(source, Some(*comment), other.copied())),
         }
     }
-    match others.next() {
-        Some(other) => Err(difference(source, before.first().copied(), Some(*other))),
-        None => Ok(()),
-    }
+    others.next().map_or(Ok(()), |other| {
+        Err(difference(source, before.first().copied(), Some(*other)))
+    })
 }
 
 #[cfg(test)]

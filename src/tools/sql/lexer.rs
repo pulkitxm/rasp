@@ -466,7 +466,6 @@ impl<'a> Lexer<'a> {
         let rest = self.text.get(at + word.len()..end).unwrap_or("");
         let name_follows = self.byte(at + 1).is_ascii_alphabetic();
         let alone = match dialect {
-            DialectKind::Exasol => first == b'/' && self.line_is("/"),
             DialectKind::Tsql => first == b':' && name_follows,
             DialectKind::Sqlite | DialectKind::Duckdb => {
                 self.place.statement && first == b'.' && name_follows
@@ -478,7 +477,7 @@ impl<'a> Lexer<'a> {
                         && self.depth == 0
                         && (first == b'@' || is_sqlplus_command(word, rest)))
             }
-            DialectKind::Ansi => first == b'/' && self.line_is("/"),
+            DialectKind::Exasol | DialectKind::Ansi => first == b'/' && self.line_is("/"),
             _ => false,
         };
         if alone {

@@ -63,7 +63,7 @@ pub(super) fn with_inline(settings: Settings, text: &str) -> Result<FluffConfig>
         }
         let value: Value = value
             .parse()
-            .map_err(|_| anyhow!("the config of sqruff has an invalid value: {directive}"))?;
+            .map_err(|()| anyhow!("the config of sqruff has an invalid value: {directive}"))?;
         let mut nested = Settings::from([((*last).to_owned(), value)]);
         for section in sections.iter().rev() {
             nested = Settings::from([((*section).to_owned(), Value::Map(nested))]);
