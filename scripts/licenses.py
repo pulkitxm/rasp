@@ -69,6 +69,7 @@ WITHOUT_FILE = {
 }
 LICENSE_FILE = re.compile(r"(un)?licen[sc]e|copying|copyright$|notice", re.IGNORECASE)
 NOTICE_FILE = re.compile(r"notice|(licen[sc]es?.)?third.?party", re.IGNORECASE)
+EMBEDDED_BY_BUILD_SCRIPT = {"typos-dict"}
 NOT_LINKED = {"tests", "test_data", "assets", "examples", "docs", "benches"}
 OWN_NOTICES = [
     "crates/*/LICENSE*",
@@ -97,7 +98,7 @@ def metadata(target):
         ],
         cwd=ROOT,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
     )
     if run.returncode:
         sys.exit(run.stderr)
@@ -110,7 +111,11 @@ def linked_packages():
         data = metadata(target)
         packages = {package["id"]: package for package in data["packages"]}
         nodes = {node["id"]: node for node in data["resolve"]["nodes"]}
-        open_ids = [data["resolve"]["root"]]
+        open_ids = [data["resolve"]["root"]] + [
+            package["id"]
+            for package in data["packages"]
+            if package["name"] in EMBEDDED_BY_BUILD_SCRIPT
+        ]
         while open_ids:
             current = open_ids.pop()
             if current in found and target in found[current][1]:
@@ -171,7 +176,10 @@ def choose(expression, texts):
 
 def read(path):
     text = path.read_text("utf-8", "replace").lstrip("\ufeff").replace("\u2014", "-")
-    return "\n".join(line.rstrip() for line in text.splitlines()).strip("\n")
+    lines = [line.rstrip() for line in text.splitlines()]
+    if all(line.startswith("//") for line in lines if line):
+        lines = [line.removeprefix("//").removeprefix(" ") for line in lines]
+    return "\n".join(lines).strip("\n")
 
 
 def flat(text):
@@ -187,22 +195,34 @@ def find(texts, name):
     return next((text for text in texts if matches(text, name)), None)
 
 
+def notices_in(lines):
+    notices = []
+    is_open = False
+    for line in map(str.strip, lines):
+        if is_open:
+            notices[-1] += f" {line}"
+            is_open = False
+        elif re.search(r"copyright|\(c\)|©|author", line, re.IGNORECASE):
+            notices.append(line)
+            is_open = line.lower().endswith("(c)")
+    return notices
+
+
 def parts(text):
+    end = re.search(r"^\s*END OF TERMS AND CONDITIONS\s*$", text, re.MULTILINE)
+    if end and "apache license" in text[:500].lower():
+        after = text[end.end() :]
+        notices = re.findall(
+            r"^\s*(Copyright [^\[{<\n]*\d[^\n]*)$", after, re.MULTILINE
+        )
+        appendix = after.find("limitations under the License.")
+        rest = after[appendix:].partition("\n")[2] if appendix >= 0 else after
+        rest = "" if "Unless required by applicable law" in rest else rest
+        return notices, f"{text[: end.end()].rstrip()}\n\n{rest.strip()}".rstrip()
     lines = text.splitlines()
     for at, line in enumerate(lines):
         if any(start in line.lower() for start in STARTS):
-            notices = [
-                line.strip()
-                for line in lines[:at]
-                if re.search(r"copyright|\(c\)|©|author", line, re.IGNORECASE)
-            ]
-            return notices, "\n".join(lines[at:]).strip("\n")
-    end = re.search(r"^\s*END OF TERMS AND CONDITIONS\s*$", text, re.MULTILINE)
-    if end and "apache license" in text[:500].lower():
-        notices = re.findall(r"^\s*(Copyright [^\[{<\n]*\d[^\n]*)$", text, re.MULTILINE)
-        exceptions = text.find("LLVM Exceptions", end.end())
-        rest = "\n\n" + text[exceptions - 4 :] if exceptions > 0 else ""
-        return notices, text[: end.end()].rstrip() + rest
+            return notices_in(lines[:at]), "\n".join(lines[at:]).strip("\n")
     return [], text
 
 
@@ -276,7 +296,12 @@ def generate():
         for license_name in chosen:
             text = find(some, license_name) or by_repository(address)
             if text:
-                notices.add(name, address, *parts(text))
+                found_notices, body = parts(text)
+                if license_name.startswith("Apache") and not matches(
+                    body, license_name
+                ):
+                    sys.exit(f"licenses: the text of {license_name} for {name} is cut")
+                notices.add(name, address, found_notices, body)
                 continue
             people = ", ".join(
                 re.sub(r"\s*<[^>]*>", "", author) for author in package["authors"]
@@ -289,8 +314,6 @@ def generate():
             if NOTICE_FILE.match(path.name):
                 notices.add(name, address, *parts(read(path)))
         for path in nested:
-            if any(matches(read(path), kind) for kind in ("Apache-2.0",)):
-                continue
             notices.add(f"{name}: {path.parent.name}", address, *parts(read(path)))
     for pattern in OWN_NOTICES:
         for path in sorted(ROOT.glob(pattern)):

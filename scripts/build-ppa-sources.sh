@@ -71,6 +71,8 @@ chmod 755 "$source/debian/rules"
   echo "Copyright: 2026 Pulkit"
   echo "License: MIT"
   sed -e 's/^$/./' -e 's/^/ /' "$root/LICENSE"
+  echo "Comment: The licenses of the software inside rasp are in"
+  echo " /usr/share/doc/rasp/THIRD-PARTY-LICENSES.txt."
 } >"$source/debian/copyright"
 
 date="$(date -R -u)"

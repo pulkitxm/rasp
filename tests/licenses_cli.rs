@@ -23,10 +23,22 @@ fn the_notices_name_the_ported_code() {
         "rasp-ruff",
         "knip",
         "musl",
+        "pcre2",
         "ruff",
         "rust",
+        "sljit",
     ] {
         let line = format!("\ncode in rasp from {name}\n");
         assert!(OTHERS.contains(&line), "{name}");
+    }
+    for holder in [
+        "University of Cambridge",
+        "Zoltan Herczeg",
+        "2014, the Dart project authors",
+        "2015-2016 Brian Smith",
+        "(c) 2015 The Rust Project Developers",
+        "typos-dict (",
+    ] {
+        assert!(OTHERS.contains(holder), "{holder}");
     }
 }
