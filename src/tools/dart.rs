@@ -144,6 +144,22 @@ fn fixed(args: &[&str], package: &Path, limits: crate::child::Limits) -> Result<
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+fn proposals(package: &Path, dry_run: &str) -> BTreeMap<PathBuf, BTreeSet<String>> {
+    let mut proposals: BTreeMap<PathBuf, BTreeSet<String>> = BTreeMap::new();
+    let mut file = None;
+    for line in dry_run.lines() {
+        if !line.starts_with(' ') {
+            file = is_dart(line).then(|| package.join(line));
+        } else if let (Some(file), Some((code, _))) = (&file, line.trim_start().split_once(" - ")) {
+            proposals
+                .entry(file.clone())
+                .or_default()
+                .extend([format!("--code={code}")]);
+        }
+    }
+    proposals
+}
+
 pub(crate) fn fix(_: &Path, files: &[PathBuf]) -> Result<usize> {
     if !available() {
         return Ok(0);
@@ -153,21 +169,23 @@ pub(crate) fn fix(_: &Path, files: &[PathBuf]) -> Result<usize> {
     let limits = crate::child::Limits::per_file(files.len());
     let packages: BTreeSet<PathBuf> = files.iter().filter_map(|file| package(file)).collect();
     for package in packages {
-        let proposed: Vec<PathBuf> = fixed(&["fix", "--dry-run"], &package, limits)?
-            .lines()
-            .filter(|line| !line.starts_with(' ') && is_dart(line))
-            .map(|line| package.join(line))
-            .collect();
-        if !proposed.is_empty() && proposed.iter().all(|file| wanted.contains(file)) {
-            drop(fixed(&["fix", "--apply"], &package, limits)?);
-            continue;
-        }
-        for file in proposed.iter().filter(|file| wanted.contains(file)) {
-            drop(fixed(
-                &["fix", "--apply", &file.display().to_string()],
-                &package,
-                limits,
-            )?);
+        let proposed = proposals(&package, &fixed(&["fix", "--dry-run"], &package, limits)?);
+        let runs: Vec<(PathBuf, BTreeSet<String>)> =
+            if proposed.keys().all(|file| wanted.contains(file)) {
+                let codes: BTreeSet<String> = proposed.into_values().flatten().collect();
+                vec![(package.clone(), codes)]
+            } else {
+                proposed
+                    .into_iter()
+                    .filter(|(file, _)| wanted.contains(file))
+                    .collect()
+            };
+        for (target, codes) in runs.iter().filter(|(_, codes)| !codes.is_empty()) {
+            let target = target.display().to_string();
+            let mut args = vec!["fix", "--apply"];
+            args.extend(codes.iter().map(String::as_str));
+            args.push(&target);
+            drop(fixed(&args, &package, limits)?);
         }
     }
     Ok(files
