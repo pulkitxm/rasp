@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fs::File;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
@@ -6,6 +7,7 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 use anyhow::{Context as _, Result, bail};
 use ignore::gitignore::GitignoreBuilder;
 use serde::Deserialize;
+use twox_hash::XxHash3_128;
 
 use super::cargo_units::{
     Coverage, Package, Target, Unit, UnitKey, failed_units, holders, sources, units, without_dots,
@@ -382,6 +384,12 @@ struct Resolve {
 struct Node {
     id: String,
     features: Vec<String>,
+    deps: Vec<NodeDependency>,
+}
+
+#[derive(Deserialize)]
+struct NodeDependency {
+    pkg: String,
 }
 
 impl Workspace {
@@ -412,48 +420,39 @@ fn metadata(cargo: &Path, manifest: &Path, args: &[&str]) -> Result<Workspace> {
     Ok(found)
 }
 
+fn has_feature(workspace: &Workspace, package: &Package, needed: &str) -> Option<bool> {
+    let nodes = &workspace.resolve.as_ref()?.nodes;
+    let node = nodes.iter().find(|node| node.id == package.id)?;
+    let Some((key, feature)) = needed.split_once('/') else {
+        return Some(node.features.iter().any(|on| on == needed));
+    };
+    let name = package
+        .dependencies
+        .iter()
+        .find(|dep| dep.rename.as_ref().unwrap_or(&dep.name) == key)
+        .map(|dep| &dep.name)?;
+    let is_named = |id: &str| {
+        workspace
+            .packages
+            .iter()
+            .any(|package| package.id == id && package.name == *name)
+    };
+    let on = node
+        .deps
+        .iter()
+        .filter(|dep| is_named(&dep.pkg))
+        .filter_map(|dep| nodes.iter().find(|node| node.id == dep.pkg))
+        .any(|node| node.features.iter().any(|on| on == feature));
+    Some(on)
+}
+
 fn canonical(path: &Path) -> PathBuf {
     dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-fn is_template(manifest: &Path) -> bool {
-    let Ok(text) = crate::engine::read_text(manifest) else {
-        return false;
-    };
-    toml::from_str(&text).map_or_else(
-        |_| {
-            text.lines()
-                .filter(|line| !line.trim_start().starts_with('#'))
-                .any(|line| is_placeholder(line.split(['"', '\'']).next().unwrap_or(line)))
-        },
-        |table| has_placeholder(&table, false),
-    )
-}
-
-fn is_placeholder(text: &str) -> bool {
-    ["{{", "{%", "<%"].iter().any(|mark| text.contains(mark))
-}
-
-fn has_placeholder(table: &toml::Table, dependency: bool) -> bool {
-    table
-        .iter()
-        .filter(|(key, _)| *key != "metadata")
-        .any(|(key, value)| {
-            let read = dependency
-                || key.ends_with("dependencies")
-                || ["name", "version", "edition", "rust-version"].contains(&key.as_str());
-            is_placeholder(key)
-                || match value {
-                    toml::Value::String(text) => read && is_placeholder(text),
-                    toml::Value::Table(table) => has_placeholder(table, read),
-                    _ => false,
-                }
-        })
-}
-
 type Broken = Vec<(PathBuf, anyhow::Error)>;
 
-fn workspaces(cargo: &Path, root: &Path, files: &[PathBuf]) -> (Vec<Workspace>, Broken) {
+fn workspaces(cargo: &Path, files: &[PathBuf]) -> (Vec<Workspace>, Broken) {
     let manifests: BTreeSet<PathBuf> = files.iter().filter_map(|file| manifest(file)).collect();
     let mut known = BTreeSet::new();
     let mut workspaces = Vec::new();
@@ -463,21 +462,14 @@ fn workspaces(cargo: &Path, root: &Path, files: &[PathBuf]) -> (Vec<Workspace>, 
             continue;
         }
         match metadata(cargo, &manifest, &["--no-deps"]) {
-            Ok(found) => {
+            Ok(mut found) => {
+                found
+                    .packages
+                    .iter_mut()
+                    .for_each(Package::read_bench_flags);
                 known.extend(found.packages.iter().map(|p| canonical(&p.manifest_path)));
                 _ = known.insert(canonical(&found.root.join("Cargo.toml")));
                 workspaces.push(found);
-            }
-            Err(error) if is_template(&manifest) => {
-                let reason = error.to_string();
-                _ = NOTES
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .insert(format!(
-                        "{} is a template, so clippy did not check the crate: {}",
-                        crate::engine::relative(root, &manifest),
-                        reason.lines().next().unwrap_or_default()
-                    ));
             }
             Err(error) => broken.push((manifest, error)),
         }
@@ -579,10 +571,9 @@ impl Run {
         self.unfinished(workspace).map(|unit| unit.key()).collect()
     }
 
-    fn stopped_by_lints(&self, workspace: &Workspace) -> bool {
-        let waits = |unit: &Unit<'_>| !self.failed.contains_key(&unit.failure());
-        workspace.units().any(|unit| self.only_lints_failed(&unit))
-            && self.unfinished(workspace).any(|unit| waits(&unit))
+    fn has_denied_lint(&self, unit: &Unit<'_>) -> bool {
+        self.failed.get(&unit.failure()) == Some(&false)
+            && self.errors_in(unit.target).any(|error| !error.stops)
     }
 
     fn coverage(&self, workspace: &Workspace) -> Coverage {
@@ -678,26 +669,27 @@ impl Run {
         });
     }
 
+    fn errors_that_stop<'a>(&'a self, unit: &Unit<'a>) -> impl Iterator<Item = &'a CrateError> {
+        let unit = *unit;
+        let waited = unit.package.targets.iter().filter(move |target| {
+            let built = self.built.contains_key(&(target.src_path.clone(), false));
+            unit.waits_for(target) && !built
+        });
+        std::iter::once(unit.target)
+            .chain(waited)
+            .flat_map(|target| self.errors_in(target))
+            .filter(|error| error.stops)
+    }
+
     fn reason(&self, output: &Output, unit: &Unit<'_>) -> String {
-        self.errors_in(unit.target)
-            .chain(
-                unit.package
-                    .targets
-                    .iter()
-                    .filter(|target| unit.waits_for(target))
-                    .flat_map(|target| self.errors_in(target)),
-            )
-            .find(|error| error.stops)
+        self.errors_that_stop(unit)
+            .next()
             .map_or_else(|| stopped_by(output, unit), |error| error.text.clone())
     }
 
     fn is_explained(&self, unit: &Unit<'_>, wanted: &BTreeSet<String>) -> bool {
-        unit.package
-            .targets
-            .iter()
-            .filter(|target| std::ptr::eq(*target, unit.target) || unit.waits_for(target))
-            .flat_map(|target| self.errors_in(target))
-            .any(|error| error.stops && wanted.contains(&error.path))
+        self.errors_that_stop(unit)
+            .any(|error| wanted.contains(&error.path))
     }
 }
 
@@ -860,11 +852,16 @@ struct Lockfile<'a> {
 impl<'a> Lockfile<'a> {
     fn of(root: &'a Path, workspace: &Workspace) -> Self {
         let path = workspace.root.join("Cargo.lock");
+        let existed = path.is_file();
+        let ignored = ignored(root, &path);
+        if !existed && !ignored {
+            crate::unverified::remove_on_stop(&path);
+        }
         Self {
             root,
-            existed: path.is_file(),
-            ignored: ignored(root, &path),
             path,
+            existed,
+            ignored,
         }
     }
 
@@ -880,6 +877,7 @@ impl<'a> Lockfile<'a> {
 
     fn refused(&self, output: &Output) -> Option<Found> {
         (self.is_locked()
+            && self.path.is_file()
             && !output.status.success()
             && lockfile_refused(&String::from_utf8_lossy(&output.stderr)))
         .then(|| stale_lockfile(self.root, &self.path))
@@ -888,10 +886,29 @@ impl<'a> Lockfile<'a> {
 
 impl Drop for Lockfile<'_> {
     fn drop(&mut self) {
-        if !self.existed && !self.ignored && self.path.is_file() {
-            drop(std::fs::remove_file(&self.path));
+        if !self.existed && !self.ignored {
+            if self.path.is_file() {
+                drop(std::fs::remove_file(&self.path));
+            }
+            crate::unverified::keep_on_stop(&self.path);
         }
     }
+}
+
+fn turn(root: &Path, workspace: &Workspace, writes: bool) -> Option<File> {
+    let path = crate::cache::cargo_turn(root, &canonical(&workspace.root))?;
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)
+        .ok()?;
+    let taken = if writes || !workspace.root.join("Cargo.lock").is_file() {
+        file.lock()
+    } else {
+        file.lock_shared()
+    };
+    taken.ok().map(|()| file)
 }
 
 struct Names<'a> {
@@ -952,6 +969,7 @@ struct Check<'a> {
     root: &'a Path,
     workspace: &'a Workspace,
     wanted: &'a BTreeSet<String>,
+    asked: &'a [Asked<'a>],
     online: bool,
 }
 
@@ -962,9 +980,10 @@ impl Check<'_> {
         _ = clippy.arg("clippy");
         let mut run = self.output(clippy, &lock)?;
         run.unavailable = self.unavailable(&run, &lock);
-        if run.stopped_by_lints(self.workspace)
+        if self.is_cut_short(&run)
             && let Some(command) = past_denied_lints(self.cargo)
             && let Ok(mut whole) = self.output(command, &lock)
+            && !whole.refused
         {
             whole.unavailable.clone_from(&run.unavailable);
             whole.past_lints = true;
@@ -974,6 +993,32 @@ impl Check<'_> {
             }
         }
         Ok(run)
+    }
+
+    fn is_cut_short(&self, run: &Run) -> bool {
+        let denied: Vec<Unit<'_>> = self
+            .workspace
+            .units()
+            .filter(|unit| run.has_denied_lint(unit))
+            .collect();
+        if denied.is_empty() {
+            return false;
+        }
+        let unfinished: Vec<Unit<'_>> = run.unfinished(self.workspace).collect();
+        if unfinished
+            .iter()
+            .any(|unit| !run.failed.contains_key(&unit.failure()))
+        {
+            return true;
+        }
+        let coverage = run.coverage(self.workspace);
+        self.asked.iter().any(|asked| {
+            !coverage.has(&asked.file)
+                && denied
+                    .iter()
+                    .chain(&unfinished)
+                    .any(|unit| asked.is_held_by(unit))
+        })
     }
 
     fn output(&self, mut command: Command, lock: &Lockfile<'_>) -> Result<Run> {
@@ -1067,21 +1112,14 @@ impl Check<'_> {
             return BTreeSet::new();
         }
         let manifest = self.workspace.root.join("Cargo.toml");
-        let on: HashMap<String, Vec<String>> =
-            metadata(self.cargo, &manifest, &lock.args(self.online))
-                .ok()
-                .and_then(|workspace| workspace.resolve)
-                .map_or_default(|resolve| resolve.nodes)
-                .into_iter()
-                .map(|node| (node.id, node.features))
-                .collect();
+        let Ok(resolved) = metadata(self.cargo, &manifest, &lock.args(self.online)) else {
+            return BTreeSet::new();
+        };
         let is_off = |unit: &Unit<'_>| {
-            on.get(&unit.package.id).is_some_and(|on| {
-                unit.target
-                    .required_features
-                    .iter()
-                    .any(|needed| !needed.contains('/') && !on.contains(needed))
-            })
+            unit.target
+                .required_features
+                .iter()
+                .any(|needed| has_feature(&resolved, unit.package, needed) == Some(false))
         };
         optional
             .iter()
@@ -1105,6 +1143,18 @@ struct Edit {
 
 type Edits = BTreeMap<String, Edit>;
 
+type Texts = HashMap<String, u128>;
+
+fn texts(root: &Path, wanted: &BTreeSet<String>) -> Texts {
+    wanted
+        .iter()
+        .filter_map(|path| {
+            let text = std::fs::read(root.join(path)).ok()?;
+            Some((path.clone(), XxHash3_128::oneshot(&text)))
+        })
+        .collect()
+}
+
 pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize> {
     let Some(cargo) = program("RASP_CARGO", "cargo") else {
         return Ok(0);
@@ -1115,28 +1165,35 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf], online: bool) -> Result<usize>
         .collect();
     let asked = wanted.clone();
     let mut fixed = BTreeSet::new();
-    for workspace in workspaces(&cargo, root, files).0 {
+    for workspace in workspaces(&cargo, files).0 {
+        let _turn = turn(root, &workspace, true);
         let check = Check {
             cargo: &cargo,
             root,
             workspace: &workspace,
             wanted: &asked,
+            asked: &self::asked(&workspace, files),
             online,
         };
+        let mut read = texts(root, &wanted);
         let Ok(mut offered) = check.run() else {
             continue;
         };
         let known = (offered.broken.clone(), offered.unchecked(&workspace));
         for _ in 0..FIX_PASSES {
             let names = Names::new(root, &workspace.root, &asked);
-            let mut edits = apply(root, names, &wanted, offered)?;
+            let mut edits = apply(root, names, &read, offered)?;
             let verified = loop {
                 if edits.is_empty() {
                     break None;
                 }
-                let Ok(run) = check.run() else {
-                    restore(root, edits)?;
-                    break None;
+                read = texts(root, &wanted);
+                let run = match check.run() {
+                    Ok(run) if !run.refused => run,
+                    _ => {
+                        restore(root, edits)?;
+                        break None;
+                    }
                 };
                 let new = (
                     &run.broken - &known.0,
@@ -1170,9 +1227,10 @@ fn restore(root: &Path, edits: Edits) -> Result<()> {
     let mut restored = Ok(());
     for (path, edit) in edits {
         let file = root.join(&path);
-        if std::fs::read(&file).is_ok_and(|now| now == edit.after.as_bytes()) {
-            let written = crate::write::replace(&file, edit.before)
-                .with_context(|| format!("cannot put back {path}"));
+        let now = std::fs::read(&file).unwrap_or_default();
+        if now != edit.before.as_bytes() {
+            let written = crate::engine::overwrite(&file, &edit.after, &edit.before)
+                .with_context(|| format!("cannot take back the unverified fix of {path}"));
             restored = restored.and(written);
         }
         crate::unverified::settle(&file);
@@ -1204,12 +1262,7 @@ fn culprits(edits: &Edits, (broken, unchecked): &Broke) -> Vec<String> {
     of(&|_, _| true)
 }
 
-fn apply(
-    root: &Path,
-    mut names: Names<'_>,
-    wanted: &BTreeSet<String>,
-    fixes: Run,
-) -> Result<Edits> {
+fn apply(root: &Path, mut names: Names<'_>, read: &Texts, fixes: Run) -> Result<Edits> {
     let mut by_file: BTreeMap<String, (String, Vec<rustfix::Suggestion>)> = BTreeMap::new();
     for (package, suggestion) in fixes.suggestions {
         if fixes.broken.iter().any(|(at, _)| *at == package) {
@@ -1224,7 +1277,7 @@ fn apply(
         if paths.len() > 1 {
             continue;
         }
-        for path in paths.into_iter().filter(|path| wanted.contains(path)) {
+        for path in paths.into_iter().filter(|path| read.contains_key(path)) {
             by_file
                 .entry(path)
                 .or_insert_with(|| (package.clone(), Vec::new()))
@@ -1235,6 +1288,9 @@ fn apply(
     let mut pending = Vec::new();
     for (path, (package, suggestions)) in by_file {
         let before = std::fs::read_to_string(root.join(&path))?;
+        if read.get(&path) != Some(&XxHash3_128::oneshot(before.as_bytes())) {
+            continue;
+        }
         let mut code = rustfix::CodeFix::new(&before);
         for suggestion in suggestions.iter().rev() {
             drop(code.apply(suggestion));
@@ -1278,22 +1334,24 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], online: bool) -> Linted {
         path: crate::engine::relative(root, manifest),
         reason,
     };
-    let (workspaces, broken) = workspaces(&cargo, root, files);
+    let (workspaces, broken) = workspaces(&cargo, files);
     for (manifest, error) in broken {
         linted.failed.push(failure(&manifest, error.to_string()));
     }
     let mut alone = Vec::new();
     for workspace in &workspaces {
+        let _turn = turn(root, workspace, false);
+        let asked = asked(workspace, files);
         let check = Check {
             cargo: &cargo,
             root,
             workspace,
             wanted: &wanted,
+            asked: &asked,
             online,
         };
         match check.run() {
             Ok(run) => {
-                let asked = asked(workspace, files);
                 let coverage = run.coverage(workspace);
                 for (manifest, reason) in unchecked(workspace, &run, &asked, &coverage, &wanted) {
                     linted.failed.push(failure(&manifest, reason));
@@ -1321,6 +1379,14 @@ struct Asked<'a> {
     file: PathBuf,
     name: &'a Path,
     holders: Vec<&'a Target>,
+}
+
+impl Asked<'_> {
+    fn is_held_by(&self, unit: &Unit<'_>) -> bool {
+        self.holders
+            .iter()
+            .any(|held| std::ptr::eq(*held, unit.target))
+    }
 }
 
 fn asked<'a>(workspace: &'a Workspace, files: &'a [PathBuf]) -> Vec<Asked<'a>> {
@@ -1377,8 +1443,9 @@ fn unchecked(
     }
     let unfinished: Vec<Unit<'_>> = run.unfinished(workspace).collect();
     let mut missed: BTreeMap<&str, Unit<'_>> = BTreeMap::new();
-    for Asked { file, holders, .. } in asked {
-        let holds = |unit: &Unit<'_>| holders.iter().any(|held| std::ptr::eq(*held, unit.target));
+    for asked in asked {
+        let Asked { file, holders, .. } = asked;
+        let holds = |unit: &Unit<'_>| asked.is_held_by(unit);
         let known = coverage.has(file)
             || unfinished.iter().any(holds)
             || holders.iter().any(|target| run.is_off(target));
@@ -1409,13 +1476,7 @@ fn left_out<'a>(
     asked
         .iter()
         .filter(|asked| {
-            let holds = |unit: &Unit<'_>| {
-                asked
-                    .holders
-                    .iter()
-                    .any(|held| std::ptr::eq(*held, unit.target))
-            };
-            !coverage.has(&asked.file) && !unfinished.iter().any(holds)
+            !coverage.has(&asked.file) && !unfinished.iter().any(|unit| asked.is_held_by(unit))
         })
         .map(|asked| asked.name)
         .collect()

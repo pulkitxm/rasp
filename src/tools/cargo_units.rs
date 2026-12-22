@@ -15,6 +15,7 @@ pub(crate) struct Package {
 #[derive(Deserialize)]
 pub(crate) struct Dependency {
     pub(crate) name: String,
+    pub(crate) rename: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -24,6 +25,8 @@ pub(crate) struct Target {
     pub(crate) src_path: PathBuf,
     #[serde(default)]
     test: bool,
+    #[serde(skip)]
+    bench: bool,
     #[serde(default, rename = "required-features")]
     pub(crate) required_features: Vec<String>,
 }
@@ -55,6 +58,38 @@ impl Target {
                 || "lib".to_owned(),
                 |kind| format!("{kind} \"{}\"", self.name),
             )
+    }
+}
+
+impl Package {
+    pub(crate) fn read_bench_flags(&mut self) {
+        let manifest: toml::Table = std::fs::read_to_string(&self.manifest_path)
+            .ok()
+            .and_then(|text| toml::from_str(&text).ok())
+            .unwrap_or_default();
+        for target in &mut self.targets {
+            let kind = ["bin", "example", "test", "bench"]
+                .into_iter()
+                .find(|kind| target.is(kind));
+            let own = match kind {
+                None => manifest.get("lib"),
+                Some(kind) => {
+                    manifest
+                        .get(kind)
+                        .and_then(toml::Value::as_array)
+                        .and_then(|tables| {
+                            tables.iter().find(|table| {
+                                table.get("name").and_then(toml::Value::as_str)
+                                    == Some(&target.name)
+                            })
+                        })
+                }
+            };
+            target.bench = own
+                .and_then(|table| table.get("bench"))
+                .and_then(toml::Value::as_bool)
+                .unwrap_or(!matches!(kind, Some("example" | "test")));
+        }
     }
 }
 
@@ -101,14 +136,12 @@ impl Unit<'_> {
 
 pub(crate) fn units(package: &Package) -> impl Iterator<Item = Unit<'_>> {
     package.targets.iter().flat_map(move |target| {
-        let modes: &[bool] = if target.is("bench") {
-            &[true]
-        } else if target.is("test") {
-            if target.test { &[true] } else { &[] }
-        } else if target.test {
-            &[false, true]
-        } else {
-            &[false]
+        let tested = !target.is("custom-build") && (target.test || target.bench);
+        let modes: &[bool] = match (target.only_tests(), tested) {
+            (true, true) => &[true],
+            (true, false) => &[],
+            (false, true) => &[false, true],
+            (false, false) => &[false],
         };
         modes.iter().map(move |test| Unit {
             package,

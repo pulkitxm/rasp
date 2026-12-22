@@ -333,51 +333,33 @@ fn a_file_beside_the_crate_is_reported_under_its_own_path() {
 }
 
 #[test]
-fn a_template_is_named_and_does_not_fail_the_lint() {
+fn a_template_leaves_the_lint_incomplete_and_does_not_fail_it() {
     if !clippy_is_installed() {
         return;
     }
     let placeholder = APP.replace("app", "{{project-name}}");
-    let blocks = format!("{APP}{{% if server %}}\n[dependencies]\n{{% endif %}}\n");
     let (_dir, root) = project(&[
         ("placeholder/Cargo.toml", &placeholder),
         ("placeholder/src/main.rs", "fn main() {}\n"),
-        ("blocks/Cargo.toml", &blocks),
-        ("blocks/src/main.rs", "fn main() {}\n"),
         ("real/Cargo.toml", &APP.replace("app", "real")),
         ("real/src/lib.rs", RETURNS),
     ]);
-    for args in [
-        &["."][..],
-        &["placeholder/src/main.rs", "blocks/src/main.rs"],
-    ] {
-        let all = lint(&root, args);
-        assert_eq!((all.code, all.complete), (Some(0), true), "{}", all.shown());
-        for name in ["placeholder", "blocks"] {
-            assert!(
-                all.stderr.contains(&format!(
-                    "warning: {name}/Cargo.toml is a template, so clippy did not check the crate"
-                )),
-                "{}",
-                all.shown()
-            );
-        }
-    }
-    let release = "description = \"Renders {{ mustache }}\"\n\n[package.metadata.release]\ntag-name = \"{{version}}\"\n";
-    write(
-        &root,
-        "real/Cargo.toml",
-        &format!("{}{release}", APP.replace("2024", "2099")),
-    );
-    let broken = lint(&root, &["."]);
-    assert!(!broken.complete, "{}", broken.shown());
+    let all = lint(&root, &["."]);
+    assert_eq!(all.code, Some(0), "{}", all.shown());
+    assert!(!all.complete, "{}", all.shown());
     assert!(
-        broken
-            .stderr
-            .contains("clippy could not lint real/Cargo.toml"),
+        all.stderr
+            .contains("clippy could not lint placeholder/Cargo.toml"),
         "{}",
-        broken.shown()
+        all.shown()
     );
+    assert!(
+        all.has("clippy/needless_return", "real/src/lib.rs"),
+        "{}",
+        all.shown()
+    );
+    let named = lint(&root, &["placeholder/src/main.rs"]);
+    assert_eq!(named.code, Some(2), "{}", named.shown());
 }
 
 #[test]
@@ -786,4 +768,285 @@ fn a_finding_in_included_documentation_is_shown_with_its_crate() {
         all.shown()
     );
     assert_eq!(lint(&root, &["src/one.rs"]).found.len(), 0);
+}
+
+const IMPORT_OF_TESTS: &str = "use std::collections::HashMap;\n\npub fn one() -> i32 {\n    return 1;\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    #[test]\n    fn map() {\n        let map: HashMap<i32, i32> = HashMap::new();\n        assert_eq!(map.len(), 0);\n        assert_eq!(one(), 1);\n    }\n}\n";
+
+#[cfg(unix)]
+fn cargo_that_runs(after_clippy: &str) -> (tempfile::TempDir, PathBuf) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let cargo = dir.path().join("cargo");
+    std::fs::write(
+        &cargo,
+        format!(
+            "#!/bin/sh\ncargo \"$@\"\ncode=$?\ncase \"$1\" in clippy|check)\nruns=\"{0}/runs\"\necho >> \"$runs\"\nrun=$(wc -l < \"$runs\" | tr -d ' ')\n{after_clippy}\n;; esac\nexit $code\n",
+            dir.path().display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (dir, cargo)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_fix_never_lands_in_text_that_was_saved_while_clippy_ran() {
+    if !clippy_is_installed() {
+        return;
+    }
+    let (_dir, root) = project(&[("Cargo.toml", APP), ("src/lib.rs", RETURNS)]);
+    let comment = "// This comment was typed while clippy was still running.";
+    let (_tools, cargo) = cargo_that_runs(&format!(
+        "if [ \"$run\" = 1 ]; then {{ echo '{comment}'; cat src/lib.rs; }} > saved && mv saved src/lib.rs; fi"
+    ));
+    let mut fix = command(&root, &["--fix", "."]);
+    _ = fix.env("RASP_CARGO", &cargo);
+    let fixed = run(fix);
+    let text = std::fs::read_to_string(root.join("src/lib.rs")).unwrap();
+    assert_eq!(text, format!("{comment}\n{RETURNS}"), "{}", fixed.shown());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_lockfile_that_goes_away_does_not_count_as_a_check() {
+    if !clippy_is_installed() {
+        return;
+    }
+    let sources = [
+        ("Cargo.toml", APP),
+        ("src/lib.rs", DENIED),
+        (
+            "src/main.rs",
+            &format!("{IMPORT_OF_TESTS}\nfn main() {{\n    println!(\"{{}}\", one());\n}}\n"),
+        ),
+    ];
+    let (_dir, root) = project(&sources);
+    let made = Command::new("cargo")
+        .args(["generate-lockfile", "--offline"])
+        .current_dir(&root)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let lock = std::fs::read(root.join("Cargo.lock")).unwrap();
+    for run_without in ["1", "2", "3", "4"] {
+        for args in [&["."][..], &["--fix", "."]] {
+            write(&root, "Cargo.lock", std::str::from_utf8(&lock).unwrap());
+            for (rel, text) in &sources {
+                write(&root, rel, text);
+            }
+            let (_tools, cargo) = cargo_that_runs(&format!(
+                "if [ \"$run\" = {run_without} ]; then rm -f Cargo.lock; fi"
+            ));
+            let mut linted = command(&root, args);
+            _ = linted.env("RASP_CARGO", &cargo);
+            let linted = run(linted);
+            assert!(
+                !linted
+                    .found
+                    .iter()
+                    .any(|(_, rule, _)| rule == "cargo/lockfile"),
+                "{run_without}: {}",
+                linted.shown()
+            );
+            if args.len() == 1 {
+                assert!(
+                    linted.has("clippy/needless_return", "src/lib.rs"),
+                    "{run_without}: {}",
+                    linted.shown()
+                );
+            }
+            let text = std::fs::read_to_string(root.join("src/main.rs")).unwrap();
+            assert!(text.contains("use std::collections::HashMap;\n"), "{text}");
+        }
+    }
+}
+
+#[test]
+fn two_fixes_at_once_leave_code_that_compiles() {
+    if !clippy_is_installed() {
+        return;
+    }
+    let (_dir, root) = project(&[
+        ("Cargo.toml", APP),
+        ("src/lib.rs", &format!("pub mod m;\n{IMPORT_OF_TESTS}")),
+        ("src/m.rs", DENIED),
+        (
+            "src/main.rs",
+            "fn main() {\n    println!(\"{}\", app::one());\n}\n",
+        ),
+    ]);
+    for wait in [0, 250, 500] {
+        write(
+            &root,
+            "src/lib.rs",
+            &format!("pub mod m;\n{IMPORT_OF_TESTS}"),
+        );
+        std::thread::scope(|scope| {
+            let first = scope.spawn(|| lint(&root, &["--fix", "."]));
+            std::thread::sleep(std::time::Duration::from_millis(wait));
+            let second = lint(&root, &["--fix", "."]);
+            let first = first.join().unwrap();
+            for run in [first, second] {
+                assert!(run.complete, "{wait}: {}", run.shown());
+                assert!(
+                    !run.found
+                        .iter()
+                        .any(|(_, rule, _)| rule.starts_with("rustc/E")),
+                    "{wait}: {}",
+                    run.shown()
+                );
+            }
+        });
+        let text = std::fs::read_to_string(root.join("src/lib.rs")).unwrap();
+        assert!(text.contains("use std::collections::HashMap;\n"), "{text}");
+    }
+}
+
+#[test]
+fn a_type_error_in_the_tests_of_a_library_does_not_hide_its_dependents() {
+    if !clippy_is_installed() {
+        return;
+    }
+    let (_dir, root) = project(&[
+        ("Cargo.toml", APP),
+        (
+            "src/lib.rs",
+            &format!(
+                "{DENIED}\n#[cfg(test)]\nmod tests {{\n    #[test]\n    fn t() {{\n        let x: i32 = \"a\";\n    }}\n}}\n"
+            ),
+        ),
+        (
+            "src/main.rs",
+            &format!("{RETURNS}\nfn main() {{\n    one();\n}}\n"),
+        ),
+        ("tests/it.rs", RETURNS),
+    ]);
+    let all = lint(&root, &["."]);
+    assert!(all.has("rustc/E0308", "src/lib.rs"), "{}", all.shown());
+    for file in ["src/main.rs", "tests/it.rs"] {
+        assert!(all.has("clippy/needless_return", file), "{}", all.shown());
+    }
+}
+
+#[test]
+fn the_test_build_of_a_library_without_tests_counts_as_a_check() {
+    if !clippy_is_installed() {
+        return;
+    }
+    let files = [
+        ("src/lib.rs", "#[cfg(test)]\nmod t;\n#[cfg(test)]\nmod u;\n"),
+        ("src/t.rs", MISTYPED_MAIN),
+        ("src/u.rs", DENIED),
+    ];
+    let (_dir, root) = project(&files);
+    write(
+        &root,
+        "Cargo.toml",
+        &format!("{APP}\n[lib]\ntest = false\n"),
+    );
+    let one = lint(&root, &["src/u.rs"]);
+    assert_eq!(
+        (one.code, one.complete),
+        (Some(2), false),
+        "{}",
+        one.shown()
+    );
+    write(
+        &root,
+        "Cargo.toml",
+        &format!("{APP}\n[lib]\ntest = false\nbench = false\n"),
+    );
+    let none = lint(&root, &["src/u.rs"]);
+    assert_eq!(
+        (none.code, none.complete),
+        (Some(0), true),
+        "{}",
+        none.shown()
+    );
+    assert!(
+        none.stderr.contains("clippy did not check src/u.rs"),
+        "{}",
+        none.shown()
+    );
+}
+
+#[test]
+fn a_module_of_a_target_with_a_denied_lint_is_not_blamed_for_another_target() {
+    if !clippy_is_installed() {
+        return;
+    }
+    let (_dir, root) = project(&[
+        ("Cargo.toml", APP),
+        (
+            "src/main.rs",
+            "mod clean;\nmod m;\nfn main() {\n    clean::f();\n    m::one();\n}\n",
+        ),
+        ("src/m.rs", DENIED),
+        ("src/clean.rs", "pub fn f() {}\n"),
+        ("examples/b.rs", MISTYPED_MAIN),
+    ]);
+    let clean = lint(&root, &["src/clean.rs"]);
+    assert_eq!(
+        (clean.code, clean.complete),
+        (Some(0), true),
+        "{}",
+        clean.shown()
+    );
+    let denied = lint(&root, &["src/m.rs"]);
+    assert_eq!(
+        (denied.code, denied.complete),
+        (Some(1), true),
+        "{}",
+        denied.shown()
+    );
+}
+
+#[test]
+fn a_target_that_needs_a_feature_of_a_dependency_is_not_blamed_for_its_error() {
+    if !clippy_is_installed() {
+        return;
+    }
+    let needs = |feature: &str| {
+        format!(
+            "{}\n[dependencies]\nother = {{ package = \"b\", path = \"../b\" }}\n\n[[bin]]\nname = \"n\"\npath = \"src/n.rs\"\nrequired-features = [\"other/{feature}\"]\n",
+            APP.replace("app", "a")
+        )
+    };
+    let b = format!(
+        "{}\n[features]\ndefault = [\"on\"]\non = []\nq = []\n",
+        APP.replace("app", "b")
+    );
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"3\"\n",
+        ),
+        ("a/Cargo.toml", &needs("q")),
+        ("a/src/lib.rs", ""),
+        ("a/src/n.rs", "fn main() {}\n"),
+        ("b/Cargo.toml", &b),
+        ("b/src/lib.rs", ""),
+        ("b/src/main.rs", MISTYPED_MAIN),
+    ]);
+    let off = lint(&root, &["."]);
+    assert!(off.has("rustc/E0308", "b/src/main.rs"), "{}", off.shown());
+    assert!(
+        !off.stderr.contains("could not lint a/Cargo.toml"),
+        "{}",
+        off.shown()
+    );
+    write(&root, "a/Cargo.toml", &needs("on"));
+    write(
+        &root,
+        "a/src/n.rs",
+        &format!("{RETURNS}\nfn main() {{\n    one();\n}}\n"),
+    );
+    let on = lint(&root, &["."]);
+    assert!(
+        on.has("clippy/needless_return", "a/src/n.rs"),
+        "{}",
+        on.shown()
+    );
 }
