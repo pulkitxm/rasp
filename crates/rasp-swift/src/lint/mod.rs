@@ -4,6 +4,9 @@ pub mod commands;
 pub mod config;
 pub mod config_file;
 mod custom_rules;
+pub mod declarations;
+pub mod effects;
+pub mod escapes;
 pub mod file;
 mod kinds;
 #[cfg(test)]
@@ -126,3 +129,4 @@ fn with_edits(source: &str, mut edits: Vec<Edit>) -> String {
     text.push_str(&source[position..]);
     text
 }
+pub mod views;

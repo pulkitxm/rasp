@@ -1,10 +1,15 @@
+mod accessibility_label_for_image;
+mod accessibility_trait_for_button;
+mod anonymous_argument_in_multiline_closure;
 mod array_init;
+mod async_without_await;
 mod blanket_disable_command;
 mod comma;
 mod contains_over_filter_count;
 mod contains_over_filter_is_empty;
 mod contains_over_first_not_nil;
 mod contains_over_range_nil_comparison;
+mod direct_return;
 mod discarded_notification_center_observer;
 mod discouraged_assert;
 mod discouraged_direct_init;
@@ -33,6 +38,7 @@ mod implicit_return;
 mod implicitly_unwrapped_optional;
 mod invalid_swiftlint_command;
 mod is_disjoint;
+mod joined_default_parameter;
 mod last_where;
 mod legacy_hashing;
 mod legacy_multiple;
@@ -61,7 +67,9 @@ mod reduce_boolean;
 mod reduce_into;
 mod redundant_nil_coalescing;
 mod redundant_objc_attribute;
+mod redundant_self;
 mod redundant_type_annotation;
+mod return_value_from_void_function;
 mod self_binding;
 mod shorthand_argument;
 mod shorthand_optional_binding;
@@ -72,11 +80,17 @@ mod strict_fileprivate;
 mod superfluous_disable_command;
 mod toggle_bool;
 mod trailing_whitespace;
+mod unhandled_throwing_task;
+mod unneeded_escaping;
 mod unneeded_override;
+mod unneeded_parentheses_in_closure_argument;
+mod unneeded_throws_rethrows;
 mod unowned_variable_capture;
 mod untyped_error_in_catch;
 mod unused_control_flow_label;
 mod unused_enumerated;
+mod unused_parameter;
+mod variable_shadowing;
 mod xctfail_message;
 mod yoda_condition;
 
@@ -139,13 +153,18 @@ impl Rule {
 }
 
 pub static RULES: &[Rule] = &[
+    accessibility_label_for_image::RULE,
+    accessibility_trait_for_button::RULE,
+    anonymous_argument_in_multiline_closure::RULE,
     array_init::RULE,
+    async_without_await::RULE,
     blanket_disable_command::RULE,
     comma::RULE,
     contains_over_filter_count::RULE,
     contains_over_filter_is_empty::RULE,
     contains_over_first_not_nil::RULE,
     contains_over_range_nil_comparison::RULE,
+    direct_return::RULE,
     discarded_notification_center_observer::RULE,
     discouraged_assert::RULE,
     discouraged_direct_init::RULE,
@@ -173,6 +192,7 @@ pub static RULES: &[Rule] = &[
     implicitly_unwrapped_optional::RULE,
     invalid_swiftlint_command::RULE,
     is_disjoint::RULE,
+    joined_default_parameter::RULE,
     last_where::RULE,
     legacy_hashing::RULE,
     legacy_multiple::RULE,
@@ -201,7 +221,9 @@ pub static RULES: &[Rule] = &[
     reduce_into::RULE,
     redundant_nil_coalescing::RULE,
     redundant_objc_attribute::RULE,
+    redundant_self::RULE,
     redundant_type_annotation::RULE,
+    return_value_from_void_function::RULE,
     self_binding::RULE,
     shorthand_argument::RULE,
     shorthand_optional_binding::RULE,
@@ -212,11 +234,17 @@ pub static RULES: &[Rule] = &[
     superfluous_disable_command::RULE,
     toggle_bool::RULE,
     trailing_whitespace::RULE,
+    unhandled_throwing_task::RULE,
+    unneeded_escaping::RULE,
     unneeded_override::RULE,
+    unneeded_parentheses_in_closure_argument::RULE,
+    unneeded_throws_rethrows::RULE,
     unowned_variable_capture::RULE,
     untyped_error_in_catch::RULE,
     unused_control_flow_label::RULE,
     unused_enumerated::RULE,
+    unused_parameter::RULE,
+    variable_shadowing::RULE,
     xctfail_message::RULE,
     yoda_condition::RULE,
 ];

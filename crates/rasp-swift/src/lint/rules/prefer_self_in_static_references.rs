@@ -14,6 +14,12 @@ use crate::syntax::{
 pub const RULE: Rule = Rule::warning("prefer_self_in_static_references", check).opt_in();
 
 const REASON: &str = "Use `Self` to refer to the surrounding type name";
+const TYPE_DECLARATIONS: [SyntaxKind; 4] = [
+    SyntaxKind::ClassDecl,
+    SyntaxKind::EnumDecl,
+    SyntaxKind::ExtensionDecl,
+    SyntaxKind::StructDecl,
+];
 
 struct Scope<'a> {
     name: Vec<&'a str>,
@@ -131,7 +137,11 @@ fn is_skipped(node: Syntax<'_>, scope: &Scope<'_>, is_in_body: bool) -> bool {
         SyntaxKind::TypeAnnotation if !scope.is_class => {
             is_plain_stored_type(node.as_::<TypeAnnotationSyntax<'_>>())
         }
-        SyntaxKind::Attribute => scope.is_class && (!is_in_body || is_on_accessor(node)),
+        SyntaxKind::Attribute => {
+            scope.is_class
+                && (!is_in_body || is_on(node, &[SyntaxKind::AccessorDecl]))
+                && !is_on(node, &TYPE_DECLARATIONS)
+        }
         SyntaxKind::InitializerClause => scope.is_class && is_member_value(node),
         SyntaxKind::MemberAccessExpr => {
             scope.is_class
@@ -139,7 +149,8 @@ fn is_skipped(node: Syntax<'_>, scope: &Scope<'_>, is_in_body: bool) -> bool {
                     .as_::<MemberAccessExprSyntax<'_>>()
                     .is_some_and(|access| access.decl_name().base_name().text() == "self")
         }
-        SyntaxKind::FunctionParameterClause
+        SyntaxKind::CompositionType
+        | SyntaxKind::FunctionParameterClause
         | SyntaxKind::GenericArgumentClause
         | SyntaxKind::GenericParameterClause
         | SyntaxKind::GenericWhereClause
@@ -157,11 +168,11 @@ fn is_extended_type(node: Syntax<'_>) -> bool {
         .is_some_and(|extension| *extension.extended_type() == node)
 }
 
-fn is_on_accessor(attribute: Syntax<'_>) -> bool {
+fn is_on(attribute: Syntax<'_>, declarations: &[SyntaxKind]) -> bool {
     attribute
         .parent()
         .and_then(Syntax::parent)
-        .is_some_and(|parent| parent.kind() == SyntaxKind::AccessorDecl)
+        .is_some_and(|parent| declarations.contains(&parent.kind()))
 }
 
 fn is_member_value(initializer: Syntax<'_>) -> bool {
@@ -246,13 +257,7 @@ fn is_replaceable(name: TokenSyntax<'_>) -> bool {
             return false;
         };
         match ancestor.kind() {
-            SyntaxKind::AttributeList => matches!(
-                parent.kind(),
-                SyntaxKind::ClassDecl
-                    | SyntaxKind::EnumDecl
-                    | SyntaxKind::ExtensionDecl
-                    | SyntaxKind::StructDecl
-            ),
+            SyntaxKind::AttributeList => TYPE_DECLARATIONS.contains(&parent.kind()),
             SyntaxKind::IdentifierType => parent.kind() == SyntaxKind::Attribute,
             SyntaxKind::InheritanceClause => true,
             _ => parent.kind() == SyntaxKind::IfConfigClause && ancestor.index_in_parent() == 1,
