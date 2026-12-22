@@ -4,6 +4,7 @@ use std::process::{Command, Output};
 const LOST: &[&str] = &[
     "trait A<T>\nwhere\n    T: Copy, // one\n    // two\n{\n}\nfn  b( ) {}\n",
     "trait A<T>\nwhere\n    T: Copy, /* one */\n{\n}\nfn  b( ) {}\n",
+    "trait A<T>\nwhere\n    T: Copy, // one\n{\n    fn  a( );\n}\n",
 ];
 
 const KEPT: &[(&str, &str)] = &[
@@ -12,8 +13,8 @@ const KEPT: &[(&str, &str)] = &[
         "fn a() {} // one\n\n/* two */\nconst B: &str = \"// three\";\n",
     ),
     (
-        "trait A<T>\nwhere\n    T: Copy, // one\n{\n    fn  a( );\n}\n",
-        "trait A<T>\nwhere\n    T: Copy, // one\n{\n    fn a();\n}\n",
+        "struct A<T>\nwhere\n    T: Copy, // one\n{\n    a:T,\n}\n",
+        "struct A<T>\nwhere\n    T: Copy, // one\n{\n    a: T,\n}\n",
     ),
 ];
 
