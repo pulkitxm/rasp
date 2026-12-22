@@ -2,7 +2,7 @@ use crate::{
     Language,
     ast::*,
     config::{Quotes, ScriptFormatter, VSlotStyle, VueComponentCase, WhitespaceSensitivity},
-    ctx::{Ctx, Hints},
+    ctx::{AttrExpr, Ctx, Hints},
     helpers,
     parser::parse_as_interpolated,
     state::State,
@@ -577,7 +577,37 @@ impl<'s> DocGen<'s> for Element<'s> {
                 } else {
                     Doc::line_or_space()
                 };
-                let attrs = if let Some(max) = ctx.options.max_attrs_per_line {
+                let has_line_comment = self.attrs.iter().any(is_line_comment);
+                let before_bracket = if has_line_comment {
+                    Doc::hard_line()
+                } else {
+                    Doc::line_or_nil()
+                };
+                let attrs = if has_line_comment {
+                    let trailing_comments = self
+                        .attrs
+                        .iter()
+                        .rposition(|attr| !matches!(attr, Attribute::JsComment(..)))
+                        .map_or(self.attrs.len(), |last| last + 1);
+                    Doc::list(
+                        self.attrs
+                            .iter()
+                            .enumerate()
+                            .flat_map(|(i, attr)| {
+                                let separator = match attr {
+                                    Attribute::JsComment(comment)
+                                        if i >= trailing_comments && !comment.starts_line =>
+                                    {
+                                        Doc::space()
+                                    }
+                                    _ => Doc::hard_line(),
+                                };
+                                [separator, attr.doc(ctx, &state)]
+                            })
+                            .collect(),
+                    )
+                    .nest(ctx.indent_width)
+                } else if let Some(max) = ctx.options.max_attrs_per_line {
                     Doc::line_or_space()
                         .concat(itertools::intersperse(
                             self.attrs.chunks(max.into()).map(|chunk| {
@@ -603,6 +633,9 @@ impl<'s> DocGen<'s> for Element<'s> {
                     .nest(ctx.indent_width)
                 };
 
+                let bracket_same_line = ctx.options.closing_bracket_same_line
+                    && !self.attrs.last().is_some_and(is_line_comment);
+
                 if self_closing && (self.void_element || is_empty) {
                     docs.push(attrs);
                     docs.push(Doc::line_or_space());
@@ -611,13 +644,13 @@ impl<'s> DocGen<'s> for Element<'s> {
                 }
                 if self.void_element {
                     docs.push(attrs);
-                    if !ctx.options.closing_bracket_same_line {
-                        docs.push(Doc::line_or_nil());
+                    if !bracket_same_line {
+                        docs.push(before_bracket);
                     }
                     docs.push(Doc::char('>'));
                     return Doc::list(docs).group();
                 }
-                if ctx.options.closing_bracket_same_line {
+                if bracket_same_line {
                     docs.push(attrs.append(Doc::char('>')).group());
                 } else {
                     // for #16
@@ -637,19 +670,9 @@ impl<'s> DocGen<'s> for Element<'s> {
                             }
                         })
                     {
-                        docs.push(
-                            attrs
-                                .group()
-                                .append(Doc::line_or_nil())
-                                .append(Doc::char('>')),
-                        );
+                        docs.push(attrs.group().append(before_bracket).append(Doc::char('>')));
                     } else {
-                        docs.push(
-                            attrs
-                                .append(Doc::line_or_nil())
-                                .append(Doc::char('>'))
-                                .group(),
-                        );
+                        docs.push(attrs.append(before_bracket).append(Doc::char('>')).group());
                     }
                 }
             }
@@ -1203,7 +1226,10 @@ impl<'s> DocGen<'s> for NativeAttribute<'s> {
                         .and_then(|s| s.strip_suffix('}'))
                         .filter(|s| !s.contains('{'))
                     {
-                        let formatted_expr = ctx.format_expr(expr, false, value_start);
+                        let AttrExpr {
+                            code: formatted_expr,
+                            keeps_source_indent,
+                        } = ctx.format_attr_expr(expr, value_start, Some(self.name), state);
                         return match self.name.split_once(':') {
                             Some((_, name))
                                 if matches!(ctx.options.svelte_directive_shorthand, Some(true))
@@ -1215,12 +1241,15 @@ impl<'s> DocGen<'s> for NativeAttribute<'s> {
                                 && self.name == formatted_expr =>
                             {
                                 Doc::char('{')
-                                    .concat(reflow_with_indent(&formatted_expr, true))
+                                    .concat(reflow_with_indent(
+                                        &formatted_expr,
+                                        keeps_source_indent,
+                                    ))
                                     .append(Doc::char('}'))
                             }
                             _ => Doc::text(self.name.to_owned())
                                 .append(Doc::text("={"))
-                                .concat(reflow_with_indent(&formatted_expr, true))
+                                .concat(reflow_with_indent(&formatted_expr, keeps_source_indent))
                                 .append(Doc::char('}')),
                         };
                     } else {
@@ -1460,13 +1489,16 @@ impl<'s> DocGen<'s> for SvelteAtTag<'s> {
 }
 
 impl<'s> DocGen<'s> for SvelteAttribute<'s> {
-    fn doc<F>(&self, ctx: &mut Ctx<'s, F>, _: &State<'s>) -> Doc<'s>
+    fn doc<F>(&self, ctx: &mut Ctx<'s, F>, state: &State<'s>) -> Doc<'s>
     where
         F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
     {
-        let expr_code = ctx.format_expr(self.expr.0, false, self.expr.1);
+        let AttrExpr {
+            code: expr_code,
+            keeps_source_indent,
+        } = ctx.format_attr_expr(self.expr.0, self.expr.1, self.name, state);
         let expr = Doc::char('{')
-            .concat(reflow_with_indent(&expr_code, true))
+            .concat(reflow_with_indent(&expr_code, keeps_source_indent))
             .append(Doc::char('}'));
         if let Some(name) = self.name {
             match name.split_once(':') {
@@ -2389,6 +2421,10 @@ fn is_empty_element(children: &[Node], is_whitespace_sensitive: bool) -> bool {
 }
 fn is_all_ascii_whitespace(s: &str) -> bool {
     !s.is_empty() && s.as_bytes().iter().all(|byte| byte.is_ascii_whitespace())
+}
+
+fn is_line_comment(attr: &Attribute) -> bool {
+    matches!(attr, Attribute::JsComment(comment) if !comment.block)
 }
 
 fn is_multi_line_attr(attr: &Attribute) -> bool {

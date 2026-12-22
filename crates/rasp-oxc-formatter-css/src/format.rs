@@ -14,7 +14,7 @@ use oxc_span::Span;
 use crate::{
     comments::CssComment,
     context::CssFormatContext,
-    options::CssFormatOptions,
+    options::{CssFormatOptions, CssVariant},
     print::{self, CssFormatter},
 };
 
@@ -217,8 +217,79 @@ fn prepare_source<'a>(allocator: &'a Allocator, source_text: &'a str) -> Prepare
         Some(fm) => allocator.alloc_str(&blank_front_matter(source, fm.raw.len())),
         None => source,
     };
+    let parse_source = match mask_selectors(parse_source) {
+        Some(masked) => allocator.alloc_str(&masked),
+        None => parse_source,
+    };
 
     PreparedSource { source, parse_source, front_matter }
+}
+
+fn mask_selectors(source: &str) -> Option<String> {
+    if ![">>>", "/deep/", "()", "( "].iter().any(|text| source.contains(text)) {
+        return None;
+    }
+    let mut masked = source.to_owned();
+    let mut at = 0;
+    while let Some(offset) = source[at..].find(['"', '\'', '/', '>', '(']) {
+        at += offset;
+        let rest = &source[at..];
+        let length = match rest.as_bytes()[0] {
+            quote @ (b'"' | b'\'') => string_length(rest, quote),
+            _ if rest.starts_with("/*") => rest.find("*/").map_or(rest.len(), |end| end + 2),
+            _ if rest.starts_with("//") => rest.find('\n').unwrap_or(rest.len()),
+            _ if rest.starts_with("/deep/")
+                && !source[..at].ends_with('(')
+                && is_before_block(rest) =>
+            {
+                masked.replace_range(at..at + 6, ".xdeep");
+                6
+            }
+            b'>' => {
+                let length = rest.len() - rest.trim_start_matches('>').len();
+                if length == 3 && is_before_block(rest) {
+                    masked.replace_range(at + 1..at + 3, "  ");
+                }
+                length
+            }
+            b'(' if is_empty_selector_list(&source[..at], rest) => {
+                masked.replace_range(at - 1..at, "_");
+                1
+            }
+            _ => 1,
+        };
+        at += length;
+    }
+    Some(masked)
+}
+
+fn is_empty_selector_list(before: &str, rest: &str) -> bool {
+    rest[1..].trim_start().starts_with(')')
+        && before.rfind(':').is_some_and(|colon| {
+            matches!(
+                &before[colon + 1..],
+                "deep" | "global" | "has" | "host" | "is" | "local" | "not" | "slotted" | "where"
+            )
+        })
+        && is_before_block(rest)
+}
+
+fn string_length(text: &str, quote: u8) -> usize {
+    let mut escaped = false;
+    for (index, byte) in text.bytes().enumerate().skip(1) {
+        match byte {
+            _ if escaped => escaped = false,
+            b'\\' => escaped = true,
+            b'\n' => return index,
+            _ if byte == quote => return index + 1,
+            _ => {}
+        }
+    }
+    text.len()
+}
+
+fn is_before_block(text: &str) -> bool {
+    text.find(['{', '}', ';']).is_some_and(|end| text.as_bytes()[end] == b'{')
 }
 
 /// Parse the (already normalized, front-matter-blanked) source into an AST
@@ -236,6 +307,11 @@ fn parse_stylesheet<'a>(
     root: CssRoot,
 ) -> Result<(Stylesheet<'a>, &'a [CssComment]), OxcDiagnostic> {
     debug_assert!(!parse_source.starts_with('\u{feff}'), "callers must never pass a leading BOM");
+
+    if let Some(at) = nameless_class(parse_source.as_bytes(), options.variant) {
+        return Err(OxcDiagnostic::error("Syntax error: a class name cannot start this way")
+            .with_label(Span::new(at, at + 2)));
+    }
 
     let mut parser = ParserBuilder::new(allocator, parse_source)
         .syntax(options.variant.to_css_syntax())
@@ -274,6 +350,79 @@ fn parse_stylesheet<'a>(
     .into_arena_slice();
 
     Ok((stylesheet, comments))
+}
+
+fn nameless_class(source: &[u8], variant: CssVariant) -> Option<u32> {
+    if variant == CssVariant::Scss {
+        return None;
+    }
+    let less = variant == CssVariant::Less;
+    let starts_with = |at: usize, word: &[u8]| {
+        source.get(at..at + word.len()).is_some_and(|found| found.eq_ignore_ascii_case(word))
+    };
+    let mut candidate = None;
+    let mut in_value = false;
+    let mut at = 0;
+    while let Some(&byte) = source.get(at) {
+        let end_of = |open: usize, close: &[u8]| {
+            (at + open..source.len())
+                .find(|&end| source[end..].starts_with(close))
+                .map_or(source.len(), |end| end + close.len())
+        };
+        match byte {
+            b'\\' => at += 2,
+            b'/' if starts_with(at, b"/*") => at = end_of(2, b"*/"),
+            b'/' if less && starts_with(at, b"//") => at = end_of(2, b"\n"),
+            b'"' | b'\'' => {
+                at += 1;
+                while let Some(&inner) = source.get(at)
+                    && inner != byte
+                    && inner != b'\n'
+                {
+                    at += if inner == b'\\' { 2 } else { 1 };
+                }
+                at += 1;
+            }
+            b'u' | b'U' if starts_with(at, b"url(") => {
+                let quoted = source[at + 4..]
+                    .iter()
+                    .find(|byte| !byte.is_ascii_whitespace())
+                    .is_some_and(|byte| matches!(byte, b'"' | b'\''));
+                at = if quoted { at + 4 } else { end_of(4, b")") };
+            }
+            b'.' if starts_with(at, b".-")
+                && source.get(at + 2).is_none_or(|&next| {
+                    !(next.is_ascii_alphabetic()
+                        || matches!(next, b'-' | b'_' | b'\\')
+                        || !next.is_ascii())
+                }) =>
+            {
+                if less || !in_value {
+                    return u32::try_from(at).ok();
+                }
+                candidate = candidate.or(Some(at));
+                at += 2;
+            }
+            b'{' => {
+                if let Some(at) = candidate {
+                    return u32::try_from(at).ok();
+                }
+                in_value = false;
+                at += 1;
+            }
+            b';' | b'}' => {
+                candidate = None;
+                in_value = false;
+                at += 1;
+            }
+            b':' => {
+                in_value = true;
+                at += 1;
+            }
+            _ => at += 1,
+        }
+    }
+    None
 }
 
 fn to_diagnostic(error: &oxc_css_parser::error::Error) -> OxcDiagnostic {
