@@ -399,12 +399,14 @@ impl Reader {
         }
         self.at += 1;
         _ = self.eat_while(|c| c.is_ascii_alphabetic());
-        if self.at > start + 2 && self.peek().is_some_and(|c| !ends_word(c) && c != '"') {
-            if self.peek() != Some(']') {
-                self.note_at(1035, self.at);
-                self.at = start;
-                return self.operand_word(double).map(|_| ());
-            }
+        if self.at > start + 2
+            && self
+                .peek()
+                .is_some_and(|c| !ends_word(c) && !matches!(c, '"' | ']'))
+        {
+            self.note_at(1035, self.at);
+            self.at = start;
+            return self.operand_word(double).map(|_| ());
         }
         if self.peek() == Some(']') {
             self.note_at(1035, self.at);

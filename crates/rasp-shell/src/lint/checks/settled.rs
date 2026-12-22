@@ -164,7 +164,7 @@ fn names<'a>(tree: &Tree<'a>, id: Id) -> Vec<&'a str> {
     }
 }
 
-impl Walk<'_, '_> {
+impl<'a> Walk<'_, 'a> {
     fn gather(&mut self, ids: std::ops::Range<Id>, maybe: bool) {
         let tree = self.tree;
         let mut id = ids.start;
@@ -242,7 +242,7 @@ impl Walk<'_, '_> {
             Node::Command(Command::Call(call)) if call.args.is_empty() => {}
             Node::Command(Command::Decl(cmd)) => {
                 if assign.naked {
-                    if matches!(cmd.variant.value.as_str(), "export" | "readonly") {
+                    if cmd.variant.value == "export" {
                         return;
                     }
                     new = old.unwrap_or(UNKNOWN);
@@ -288,6 +288,24 @@ impl Walk<'_, '_> {
         }
     }
 
+    fn locals(&self, body: Id) -> Vec<&'a str> {
+        self.tree
+            .within(body)
+            .filter(|id| {
+                matches!(
+                    self.tree.node(*id),
+                    Node::Command(Command::Decl(cmd))
+                        if matches!(cmd.variant.value.as_str(), "local" | "declare" | "typeset")
+                )
+            })
+            .flat_map(|id| self.tree.children(id))
+            .filter_map(|id| match self.tree.node(id) {
+                Node::Assign(assign) => assign_name(assign),
+                _ => None,
+            })
+            .collect()
+    }
+
     fn call(&mut self, id: Id, maybe: bool) {
         let cmd = Cmd::new(self.tree, id);
         let Some(name) = cmd.name.as_deref() else {
@@ -305,20 +323,42 @@ impl Walk<'_, '_> {
             return;
         }
         if name == "printf" {
-            let mut words = cmd.args().map(|(_, word)| plain(word));
+            let mut words = cmd.args().iter().map(|(_, word)| plain(word));
             if words.next().flatten() == Some("-v") {
                 self.put(words.next().flatten(), UNKNOWN, maybe);
             }
             return;
         }
-        let body = self
-            .bodies
-            .get(name)
-            .and_then(|bodies| bodies.iter().rev().find(|body| **body < id));
+        if name == "wait" {
+            let mut words = cmd.args().iter().map(|(_, word)| plain(word));
+            if words.any(|word| word == Some("-p")) {
+                self.put(words.next().flatten(), UNKNOWN, maybe);
+            }
+            return;
+        }
+        let inside = self
+            .tree
+            .ancestors(id)
+            .any(|id| matches!(self.tree.node(id), Node::Command(Command::Func(_))));
+        let body = self.bodies.get(name).and_then(|bodies| {
+            let before = bodies.iter().rev().find(|body| **body < id);
+            before.or_else(|| bodies.first().filter(|_| inside))
+        });
         if let Some(body) = body.copied()
             && self.entered.insert(body)
         {
+            let before: Vec<_> = self
+                .locals(body)
+                .into_iter()
+                .map(|name| (name, self.values.get(name).copied()))
+                .collect();
             self.gather(self.tree.within(body), maybe);
+            for (name, old) in before {
+                match old {
+                    Some(old) => _ = self.values.insert(name.to_owned(), old),
+                    None => _ = self.values.remove(name),
+                }
+            }
         }
     }
 }
