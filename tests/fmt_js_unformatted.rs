@@ -515,6 +515,49 @@ b * // e
 g;
 ";
 
+const COMMENTS_IN_MEMBER_CHAINS: &str = "é./* c */ strictEqual(a.toString('ucs2'), b.toString('ucs2'));
+a /* c */ .strictEqual(b);
+a. // c
+ strictEqual(b);
+a.
+ // c
+ strictEqual(b);
+a(1)./* c */ y(b)./* d */ z(c)/* e */.d(e);
+a./** c */ nextTick(b);
+a. /* c
+ d */ nextTick(b);
+this.y += a./* c */ y.onEmit(this, 'y');
+const aa = b.createServer /* c */ ();
+a.disable /** c */
+();
+a.disable /** c */
+(b);
+a.b(c).d /** d */
+(a);
+";
+
+const COMMENTS_BEHIND_CALLEES: &str = "var aa = require // é
+('b');
+var aa = createTweenData // c
+('texture', 0, 0, 1, true);
+aa = createTweenData // c
+('texture', 0, 0, 1, true);
+aa.b = a.createTweenData // c
+('texture', 0, 0, 1, true);
+aa = new Foo // c
+(a);
+const {
+  bb,
+} = require // c
+('d');
+const {
+  bb,
+} = d // c
+('d');
+function a() { return (0, b.c) // c
+(d.e, f); }
+";
+
 const COMMENTS_AROUND_PARAMETERS: &str = "function f() /* c */ {}
 function f() // c
 {}
@@ -794,6 +837,16 @@ fn a_comment_before_an_operator_at_the_start_of_a_line_keeps_its_two_spaces() {
             &COMMENTS_BEFORE_OPERATORS.replace('\n', end),
         );
     }
+}
+
+#[test]
+fn a_comment_in_a_member_chain_stays_on_its_side_of_the_dot() {
+    assert_matches_prettier("chains.js", COMMENTS_IN_MEMBER_CHAINS);
+}
+
+#[test]
+fn a_line_comment_behind_a_callee_breaks_what_is_in_front_of_it() {
+    assert_matches_prettier("callees.js", COMMENTS_BEHIND_CALLEES);
 }
 
 #[test]

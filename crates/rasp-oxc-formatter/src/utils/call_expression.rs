@@ -240,6 +240,13 @@ pub fn comments_kept_by_callee<'a>(
         .comments()
         .comments_before_character(call.callee.span().end, callee_opener(call));
     let argument = call.arguments.first().filter(|_| call.type_arguments.is_none());
+    // In a member chain, the arguments go on the next line
+    if call.callee.is_member_expression()
+        && before_opener.last().is_some_and(Comment::followed_by_newline)
+        && !before_opener.iter().any(Comment::preceded_by_newline)
+    {
+        return before_opener;
+    }
     comments_kept_in_front_of(before_opener, argument, call.optional, f)
 }
 

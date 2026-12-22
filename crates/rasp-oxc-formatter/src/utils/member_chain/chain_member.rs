@@ -144,17 +144,12 @@ fn write_member_lookup<'b, 'a, P: GetSpan>(
 ) where
     AstNode<'b, 'a, P>: Format<'a, JsFormatContext<'a>>,
 {
-    write!(
-        f,
-        [
-            FormatLeadingComments::Comments(
-                f.context().comments().comments_before(property.span().start)
-            ),
-            optional.then_some("?"),
-            ".",
-            property
-        ]
-    );
+    let property_start = property.span().start;
+    if f.comments().has_leading_own_line_comment(property_start) {
+        let comments = f.context().comments().comments_before(property_start);
+        write!(f, FormatLeadingComments::Comments(comments));
+    }
+    write!(f, [optional.then_some("?"), ".", property]);
 
     // The member expression itself
     let member = property.parent();

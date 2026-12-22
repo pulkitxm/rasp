@@ -14,7 +14,7 @@ use crate::{
     JsLabels,
     ast_nodes::{AstNode, AstNodeKind, AstNodes},
     best_fitting,
-    formatter::{Comments, JsFormatter, prelude::*},
+    formatter::{JsFormatter, prelude::*},
     parentheses::NeedsParentheses,
     utils::{
         call_expression::comments_kept_by_callee,
@@ -82,10 +82,9 @@ impl<'a, 'b> MemberChain<'a, 'b> {
             return false;
         };
 
-        let has_comment = first_group
-            .members()
-            .first()
-            .is_some_and(|member| Self::has_comment_in_member(member, f.comments()));
+        let has_comment = first_group.members().first().is_some_and(|member| {
+            Self::has_comment_in_member(member, first_group.members().get(1), f)
+        });
 
         if has_comment {
             return false;
@@ -186,23 +185,37 @@ impl<'a, 'b> MemberChain<'a, 'b> {
         self.head.members().iter().chain(self.tail.members())
     }
 
-    /// Check if a member has comments between object and property or end-of-line comments after it
-    fn has_comment_in_member(member: &ChainMember, comments: &Comments) -> bool {
+    /// Check if a member has comments between object and property or end-of-line comments after it.
+    /// One between the dot and the property on their line belongs to the property: `a./* c */ b`
+    fn has_comment_in_member(
+        member: &ChainMember<'a, '_>,
+        next: Option<&ChainMember<'a, '_>>,
+        f: &JsFormatter<'_, 'a>,
+    ) -> bool {
+        let comments = f.comments();
+        if let Some(ChainMember::CallExpression { expression, .. }) = next
+            && !member.is_call_expression()
+            && !comments_kept_by_callee(expression, f).is_empty()
+        {
+            return true;
+        }
         member.as_non_computed_member().is_some_and(|(object, property_span, _)| {
-            comments.has_comment_in_range(object.span().end, property_span.start)
-                || comments.has_end_of_line_comment_after(member.span().end)
+            let object_end = object.span().end;
+            comments.all_comments_in_range(object_end, property_span.start).any(|comment| {
+                comment.preceded_by_newline()
+                    || comment.followed_by_newline()
+                    || comment.span.start < comments.position_after_character(object_end, b'.')
+            }) || comments.has_end_of_line_comment_after(member.span().end)
         })
     }
 
     fn has_comment(&self, f: &JsFormatter<'_, 'a>) -> bool {
-        let comments = f.comments();
-
-        for member in self.members() {
-            if Self::has_comment_in_member(member, comments) {
+        let mut members = self.members().peekable();
+        while let Some(member) = members.next() {
+            if Self::has_comment_in_member(member, members.peek().copied(), f) {
                 return true;
             }
         }
-
         false
     }
 }

@@ -10,8 +10,8 @@ use crate::{
     formatter::{
         JsFormatContext, JsFormatter, JsFormatterExt as _,
         prelude::{
-            empty_line, expand_parent, format_once, hard_line_break, soft_line_indent_or_space,
-            space,
+            empty_line, expand_parent, format_once, hard_line_break, line_suffix_boundary,
+            soft_line_indent_or_space, space,
         },
         trivia::{FormatCommentBeforeContent, FormatLeadingComments, FormatTrailingComments},
     },
@@ -157,13 +157,23 @@ pub struct FormatConstructor<'b, 'a>(pub &'b AstNode<'b, 'a, NewExpression<'a>>)
 impl<'a> Format<'a, JsFormatContext<'a>> for FormatConstructor<'_, 'a> {
     fn fmt(&self, f: &mut JsFormatter<'_, 'a>) {
         FormatNodeWithoutTrailingComments(&self.0.callee()).fmt(f);
-        write_comments_between_blocks(comments_kept_by_constructor(self.0, f), f);
+        write_comments_before_arguments(comments_kept_by_constructor(self.0, f), f);
     }
 }
 
 pub fn write_comments_kept_by_callee(call: &CallExpression<'_>, f: &mut JsFormatter<'_, '_>) {
     let comments = comments_kept_by_callee(call, f);
-    write_comments_between_blocks(comments, f);
+    write_comments_before_arguments(comments, f);
+}
+
+fn write_comments_before_arguments<'a>(comments: &'a [Comment], f: &mut JsFormatter<'_, 'a>) {
+    if comments.iter().any(Comment::preceded_by_newline) {
+        write_comments_between_blocks(comments, f);
+    } else {
+        FormatTrailingComments::Comments(comments).fmt(f);
+        // Nothing in front of a line comment fits on the line of what follows it
+        write!(f, line_suffix_boundary());
+    }
 }
 
 /// Prints the pending comments before `opener` (a call's `?.`, `<` or `(`, a module's `with` or `assert`)
