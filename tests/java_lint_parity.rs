@@ -46,6 +46,15 @@ fn project(config: Option<&str>) -> (tempfile::TempDir, PathBuf) {
 }
 
 fn rasp(root: &Path, java: &Path, args: &[&str]) -> std::process::Output {
+    rasp_with(root, java, args, &[])
+}
+
+fn rasp_with(
+    root: &Path,
+    java: &Path,
+    args: &[&str],
+    envs: &[(&str, &str)],
+) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_rasp"))
         .args(args)
         .current_dir(root)
@@ -54,12 +63,19 @@ fn rasp(root: &Path, java: &Path, args: &[&str]) -> std::process::Output {
         .env_remove("RASP_PMD")
         .env_remove("RASP_GOOGLE_JAVA_FORMAT_JAR")
         .env_remove("GITHUB_ACTIONS")
+        .envs(envs.iter().copied())
         .output()
         .unwrap()
 }
 
 fn rasp_findings(root: &Path, java: &Path, prefix: &str) -> BTreeSet<Key> {
-    let output = rasp(root, java, &["lint", "--output-format", "json", "."]);
+    findings(
+        &rasp(root, java, &["lint", "--output-format", "json", "."]),
+        prefix,
+    )
+}
+
+fn findings(output: &std::process::Output, prefix: &str) -> BTreeSet<Key> {
     assert!(
         output.status.code().is_some_and(|code| code < 2),
         "rasp lint failed: {}",
@@ -475,6 +491,99 @@ fn an_old_checkstyle_config_keeps_every_rule_that_still_exists() {
                 "checkstyle/LineLength".to_owned(),
             ),
         ]
+    );
+}
+
+#[test]
+fn a_java_file_that_cannot_be_parsed_leaves_the_others_linted() {
+    let Some(java) = parity("RASP_PARITY_JAVA") else {
+        return;
+    };
+    let (_dir, root) = project(None);
+    let all = rasp_findings(&root, &java, "checkstyle/");
+    for (rel, text) in [
+        (
+            "src/main/java/demo/Ax.java",
+            "package demo;\n\nclass Ax {\n",
+        ),
+        ("src/main/java/demo/Bad.java", "not java\nat all;\n"),
+    ] {
+        std::fs::write(root.join(rel), text).unwrap();
+    }
+    assert!(all.iter().any(|(path, ..)| path.ends_with("Box.java")));
+    assert_eq!(rasp_findings(&root, &java, "checkstyle/"), all);
+    let stderr = rasp(&root, &java, &["lint", "."]).stderr;
+    let stderr = String::from_utf8_lossy(&stderr);
+    for want in [
+        "checkstyle could not lint src/main/java/demo/Ax.java: 4:0: mismatched input",
+        "checkstyle could not lint src/main/java/demo/Bad.java: 2:0: no viable alternative",
+    ] {
+        assert!(stderr.contains(want), "{want}\n{stderr}");
+    }
+}
+
+#[test]
+fn java_files_with_non_ascii_names_are_linted_without_a_utf8_locale() {
+    let Some(java) = parity("RASP_PARITY_JAVA") else {
+        return;
+    };
+    let source = FILES[1].1;
+    let named = "src/main/java/demo/Caf\u{e9}.java";
+    for (config, prefix) in [
+        ("", "checkstyle/"),
+        ("[lint.java]\nengine = \"pmd\"\n", "pmd/"),
+    ] {
+        let (_dir, root) = project(Some(config));
+        std::fs::write(root.join(named), source).unwrap();
+        let output = rasp_with(
+            &root,
+            &java,
+            &["lint", "--output-format", "json", "."],
+            &[("LC_ALL", "C"), ("RASP_NO_CACHE", "1")],
+        );
+        let found = findings(&output, prefix);
+        let at = |path: &str| -> BTreeSet<(u64, u64, String)> {
+            found
+                .iter()
+                .filter(|key| key.0 == path)
+                .map(|key| (key.1, key.2, key.3.clone()))
+                .filter(|key| key.2 != "checkstyle/OuterTypeFilename")
+                .collect()
+        };
+        let want = at("src/main/java/demo/Box.java");
+        assert!(!want.is_empty(), "{prefix} reports the ASCII path");
+        assert_eq!(at(named), want, "{prefix}");
+    }
+}
+
+#[test]
+fn a_gradle_checkstyle_config_can_refer_to_its_own_folder() {
+    let Some(java) = parity("RASP_PARITY_JAVA") else {
+        return;
+    };
+    let (_dir, root) = project(None);
+    let config = root.join("config/checkstyle");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("checkstyle.xml"),
+        "<?xml version=\"1.0\"?>\n<!DOCTYPE module PUBLIC \"-//Checkstyle//DTD Checkstyle Configuration 1.3//EN\" \"https://checkstyle.org/dtds/configuration_1_3.dtd\">\n<module name=\"Checker\">\n  <module name=\"SuppressionFilter\">\n    <property name=\"file\" value=\"${config_loc}/suppressions.xml\"/>\n  </module>\n  <module name=\"TreeWalker\">\n    <module name=\"MemberName\"/>\n    <module name=\"EmptyBlock\"/>\n  </module>\n</module>\n",
+    )
+    .unwrap();
+    std::fs::write(
+        config.join("suppressions.xml"),
+        "<?xml version=\"1.0\"?>\n<!DOCTYPE suppressions PUBLIC \"-//Checkstyle//DTD SuppressionFilter Configuration 1.2//EN\" \"https://checkstyle.org/dtds/suppressions_1_2.dtd\">\n<suppressions>\n  <suppress checks=\"MemberName\" files=\"Box\\.java\"/>\n</suppressions>\n",
+    )
+    .unwrap();
+    let rules: BTreeSet<(String, String)> = rasp_findings(&root, &java, "checkstyle/")
+        .into_iter()
+        .map(|(path, _, _, rule)| (path, rule))
+        .collect();
+    assert_eq!(
+        rules,
+        BTreeSet::from([(
+            "src/main/java/demo/App.java".to_owned(),
+            "checkstyle/EmptyBlock".to_owned()
+        )])
     );
 }
 
