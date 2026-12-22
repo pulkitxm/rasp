@@ -1,9 +1,7 @@
 pub(crate) mod options;
 
 use std::collections::BTreeSet;
-use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
-use std::{env, fs, io};
+use std::path::PathBuf;
 
 use semver::{Op, Version as Semver, VersionReq};
 use serde::Deserialize;
@@ -169,21 +167,6 @@ fn parse<T: for<'de> Deserialize<'de>>(
 }
 
 impl Config {
-    pub fn load(
-        dir: &Path,
-        edition: Option<&str>,
-        channel: Channel,
-    ) -> Result<(Self, Option<PathBuf>), String> {
-        let Some(path) = find(dir).map_err(|error| error.to_string())? else {
-            return Ok((Self::from_toml("", edition, channel)?, None));
-        };
-        let text = fs::read_to_string(&path)
-            .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-        let config = Self::from_toml(&text, edition, channel)
-            .map_err(|error| format!("cannot use {}: {error}", path.display()))?;
-        Ok((config, Some(path)))
-    }
-
     pub fn from_toml(text: &str, edition: Option<&str>, channel: Channel) -> Result<Self, String> {
         let mut table: toml::Table =
             toml::from_str(text).map_err(|error| error.to_string().trim_end().to_owned())?;
@@ -316,53 +299,4 @@ fn check_version(required: &str) -> Result<(), String> {
     Err(format!(
         "option `required_version` asks for rustfmt {required}, and this is rustfmt {VERSION}"
     ))
-}
-
-fn find(dir: &Path) -> io::Result<Option<PathBuf>> {
-    let dir = fs::canonicalize(dir)?;
-    for ancestor in dir.ancestors() {
-        if let Some(path) = config_file(ancestor)? {
-            return Ok(Some(path));
-        }
-    }
-    for dir in user_dirs() {
-        if let Some(path) = config_file(&dir)? {
-            return Ok(Some(path));
-        }
-    }
-    Ok(None)
-}
-
-fn user_dirs() -> Vec<PathBuf> {
-    let home = env::home_dir();
-    let config = if cfg!(windows) {
-        env::var_os("APPDATA").map(PathBuf::from)
-    } else if cfg!(target_os = "macos") {
-        home.as_ref()
-            .map(|home| home.join("Library/Application Support"))
-    } else {
-        env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .filter(|dir| dir.is_absolute())
-            .or_else(|| home.as_ref().map(|home| home.join(".config")))
-    };
-    home.into_iter()
-        .chain(config.map(|dir| dir.join("rustfmt")))
-        .collect()
-}
-
-fn config_file(dir: &Path) -> io::Result<Option<PathBuf>> {
-    for name in [".rustfmt.toml", "rustfmt.toml"] {
-        let path = dir.join(name);
-        match fs::metadata(&path) {
-            Ok(metadata) if metadata.is_file() => return path.canonicalize().map(Some),
-            Err(error)
-                if !matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
-            {
-                return Err(error);
-            }
-            _ => {}
-        }
-    }
-    Ok(None)
 }

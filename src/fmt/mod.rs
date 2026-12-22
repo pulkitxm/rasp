@@ -630,6 +630,10 @@ pub(crate) fn format_file(
         bail!("no formatter handles {rel}");
     };
     if let Kind::External(formatter) = kind {
+        if formatter == crate::tools::Formatter::Rustfmt && crate::tools::rustfmt::leaves_out(path)
+        {
+            return Ok(None);
+        }
         let settled = settle_external(root, formatter, path, rel, text, resolver.external())?;
         return Ok(Some(settled_text(resolver, rel, text, settled, range)));
     }
@@ -718,6 +722,7 @@ pub(crate) fn run(
             !std::fs::metadata(path).is_ok_and(|meta| crate::skipped::too_large(path, meta.len()))
         })
         .collect();
+    let selected = crate::tools::rustfmt::in_scope(selected);
     let files: Vec<_> = crate::tools::in_scope(request.root, selected)?
         .into_iter()
         .filter_map(|path| {

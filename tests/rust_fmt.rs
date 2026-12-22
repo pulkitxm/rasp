@@ -14,6 +14,10 @@ fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
 }
 
 fn fmt(root: &Path, args: &[&str]) -> (Option<i32>, String) {
+    fmt_with(root, args, &[])
+}
+
+fn fmt_with(root: &Path, args: &[&str], env: &[(&str, &Path)]) -> (Option<i32>, String) {
     let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
         .arg("fmt")
         .args(args)
@@ -24,7 +28,11 @@ fn fmt(root: &Path, args: &[&str]) -> (Option<i32>, String) {
         .env("RASP_CACHE_DIR", root.join("cache"))
         .env("NO_COLOR", "1")
         .env_remove("XDG_CONFIG_HOME")
+        .env_remove("RUSTUP_HOME")
+        .env_remove("RUSTUP_TOOLCHAIN")
+        .env_remove("RASP_NO_CACHE")
         .env_remove("GITHUB_ACTIONS")
+        .envs(env.iter().copied())
         .output()
         .unwrap();
     let printed = format!(
@@ -184,4 +192,218 @@ fn files_left_out_stay_out_when_reached_through_a_link() {
     let (code, printed) = fmt(&root, &[file.to_str().unwrap()]);
     assert_eq!(code, Some(0), "{printed}");
     assert_eq!(read(&root, "real/vendor/lib.rs"), text);
+}
+
+const SPREAD: &str = "fn  main( ) { }\n";
+const TIDY: &str = "fn main() {}\n";
+
+#[test]
+fn modules_that_cargo_fmt_skips_are_left_alone() {
+    let (_dir, root) = project(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"app\"\nedition = \"2024\"\n",
+        ),
+        (
+            "src/lib.rs",
+            "#[path = \"../gen/proto.rs\"]\n#[rustfmt::skip]\nmod proto;\n#[rustfmt::skip]\nmod table;\nmod used;\n#[cfg_attr(rustfmt, rustfmt_skip)]\nmod wide;\nmod outer {\n    #[rustfmt::skip]\n    mod inner;\n}\n",
+        ),
+        ("gen/proto.rs", SPREAD),
+        ("src/table.rs", SPREAD),
+        ("src/used.rs", SPREAD),
+        ("src/used/table.rs", SPREAD),
+        ("src/wide/mod.rs", SPREAD),
+        ("src/wide/deep.rs", SPREAD),
+        ("src/wide/deep/deeper.rs", SPREAD),
+        ("src/outer/inner.rs", SPREAD),
+        ("src/opted.rs", "#![rustfmt::skip]\nmod  below;\n"),
+        ("src/opted/below.rs", SPREAD),
+        ("tests/it.rs", "#[rustfmt::skip]\nmod data;\nmod help;\n"),
+        ("tests/data/mod.rs", SPREAD),
+        ("tests/help/mod.rs", SPREAD),
+    ]);
+    let skipped = [
+        "src/table.rs",
+        "src/wide/mod.rs",
+        "src/wide/deep.rs",
+        "src/wide/deep/deeper.rs",
+        "src/outer/inner.rs",
+        "src/opted/below.rs",
+        "tests/data/mod.rs",
+    ];
+    let (code, printed) = fmt(&root, &["src", "tests", "gen"]);
+    assert_eq!(code, Some(0), "{printed}");
+    for file in skipped {
+        assert_eq!(read(&root, file), SPREAD, "{file}");
+    }
+    for file in ["src/used.rs", "src/used/table.rs", "tests/help/mod.rs"] {
+        assert_eq!(read(&root, file), TIDY, "{file}");
+    }
+    let (code, printed) = fmt(&root, &["--check", "src/table.rs"]);
+    assert_eq!(code, Some(0), "{printed}");
+    std::fs::write(root.join("src/lib.rs"), "mod table;\n").unwrap();
+    assert_eq!(fmt(&root, &["--check", "src/table.rs"]).0, Some(1));
+}
+
+fn uses_nightly(root: &Path, dir: &str, env: &[(&str, &Path)]) -> bool {
+    let file = format!("{dir}/a.rs");
+    std::fs::write(root.join(&file), IMPORTS).unwrap();
+    let (code, printed) = fmt_with(root, &[&file], env);
+    assert_eq!(code, Some(0), "{printed}");
+    let text = read(root, &file);
+    assert_eq!(
+        text == IMPORTS,
+        printed.contains("only nightly rustfmt reads imports_granularity"),
+        "{printed}"
+    );
+    text != IMPORTS
+}
+
+#[test]
+fn the_toolchain_is_the_one_rustup_picks() {
+    let (_dir, root) = project(&[
+        ("rustfmt.toml", "imports_granularity = \"Crate\"\n"),
+        ("app/a.rs", IMPORTS),
+        ("pinned/a.rs", IMPORTS),
+        (
+            "pinned/rust-toolchain.toml",
+            "[toolchain]\nchannel = \"1.90\"\n",
+        ),
+        ("parts/a.rs", IMPORTS),
+        (
+            "parts/rust-toolchain.toml",
+            "[toolchain]\ncomponents = [\"clippy\"]\n",
+        ),
+        ("rustup/settings.toml", "version = \"12\"\n"),
+    ]);
+    let home = root.join("rustup");
+    let env = [("RUSTUP_HOME", home.as_path())];
+    let settings = |text: &str| std::fs::write(home.join("settings.toml"), text).unwrap();
+    assert!(!uses_nightly(&root, "app", &env));
+    settings("default_toolchain = \"nightly-x86_64-unknown-linux-gnu\"\n");
+    assert!(uses_nightly(&root, "app", &env));
+    assert!(!uses_nightly(&root, "pinned", &env));
+    assert!(uses_nightly(&root, "parts", &env));
+    settings("default_toolchain = \"stable-x86_64-unknown-linux-gnu\"\n");
+    assert!(!uses_nightly(&root, "app", &env));
+    settings(&format!(
+        "default_toolchain = \"stable\"\n\n[overrides]\n{:?} = \"nightly-2026-09-25\"\n",
+        root.join("pinned").to_str().unwrap()
+    ));
+    assert!(!uses_nightly(&root, "app", &env));
+    assert!(uses_nightly(&root, "pinned", &env));
+    let picked = [env[0], ("RUSTUP_TOOLCHAIN", Path::new("nightly"))];
+    assert!(uses_nightly(&root, "app", &picked));
+    let picked = [env[0], ("RUSTUP_TOOLCHAIN", Path::new("stable"))];
+    assert!(!uses_nightly(&root, "pinned", &picked));
+}
+
+#[test]
+fn the_note_about_nightly_options_returns_when_nothing_changed() {
+    let (_dir, root) = project(&[
+        ("rustfmt.toml", "imports_granularity = \"Crate\"\n"),
+        ("a.rs", IMPORTS),
+    ]);
+    for _ in 0..3 {
+        let (code, printed) = fmt(&root, &["--check", "a.rs"]);
+        assert_eq!(code, Some(0), "{printed}");
+        assert!(
+            printed.contains("only nightly rustfmt reads imports_granularity"),
+            "{printed}"
+        );
+    }
+}
+
+const WIDE: &str = "fn main() {\n    let a = 1;\n}\n";
+const NARROW: &str = "fn main() {\n  let a = 1;\n}\n";
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_changed_config_in_the_config_folder_of_the_user_is_not_served_from_the_cache() {
+    let (_dir, root) = project(&[("a.rs", WIDE), ("settings/rustfmt/rustfmt.toml", "")]);
+    let folder = root.join("settings");
+    let env = [("XDG_CONFIG_HOME", folder.as_path())];
+    assert_eq!(fmt_with(&root, &["a.rs"], &env).0, Some(0));
+    assert_eq!(read(&root, "a.rs"), WIDE);
+    std::fs::write(folder.join("rustfmt/rustfmt.toml"), "tab_spaces = 2\n").unwrap();
+    assert_eq!(fmt_with(&root, &["a.rs"], &env).0, Some(0));
+    assert_eq!(read(&root, "a.rs"), NARROW);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_changed_config_behind_a_link_is_not_served_from_the_cache() {
+    let outside = tempfile::tempdir().unwrap();
+    let outside = outside.path().canonicalize().unwrap();
+    std::fs::create_dir(outside.join("src")).unwrap();
+    std::fs::write(outside.join("src/a.rs"), WIDE).unwrap();
+    let (_dir, root) = project(&[]);
+    std::os::unix::fs::symlink(outside.join("src"), root.join("src")).unwrap();
+    let file = root.join("src/a.rs");
+    let file = file.to_str().unwrap();
+    assert_eq!(fmt(&root, &[file]).0, Some(0));
+    assert_eq!(read(&root, "src/a.rs"), WIDE);
+    std::fs::write(outside.join("rustfmt.toml"), "tab_spaces = 2\n").unwrap();
+    let (code, printed) = fmt(&root, &[file]);
+    assert_eq!(code, Some(0), "{printed}");
+    assert_eq!(read(&root, "src/a.rs"), NARROW);
+}
+
+#[test]
+fn a_changed_edition_in_a_workspace_elsewhere_is_not_served_from_the_cache() {
+    let workspace = |edition: &str| {
+        format!(
+            "[workspace]\nmembers = [\"../app\"]\n\n[workspace.package]\nedition = \"{edition}\"\n"
+        )
+    };
+    let sorted = "use b::{aim, Zed};\n";
+    let (_dir, root) = project(&[
+        ("root/Cargo.toml", &workspace("2021")),
+        (
+            "app/Cargo.toml",
+            "[package]\nname = \"app\"\nworkspace = \"../root\"\nedition.workspace = true\n",
+        ),
+        ("app/a.rs", sorted),
+    ]);
+    assert_eq!(fmt(&root, &["app/a.rs"]).0, Some(0));
+    assert_eq!(read(&root, "app/a.rs"), sorted);
+    std::fs::write(root.join("root/Cargo.toml"), workspace("2024")).unwrap();
+    assert_eq!(fmt(&root, &["app/a.rs"]).0, Some(0));
+    assert_eq!(read(&root, "app/a.rs"), "use b::{Zed, aim};\n");
+}
+
+#[test]
+fn a_package_without_an_edition_is_from_2015() {
+    let (_dir, root) = project(&[
+        ("Cargo.toml", "[package]\nname = \"app\"\n"),
+        ("rustfmt.toml", "edition = \"2024\"\n"),
+        ("a.rs", "use b::{aim, Zed};\nfn async() {}\n"),
+    ]);
+    let (code, printed) = fmt(&root, &["--check", "a.rs"]);
+    assert_eq!(code, Some(0), "{printed}");
+}
+
+#[test]
+fn unusual_files_come_out_as_rustfmt_writes_them() {
+    let (_dir, root) = project(&[
+        ("with space/marked.rs", "\u{feff}fn  main( ) { }\r\n"),
+        ("windows.rs", "fn  main( ) { }\r\nfn  b( ) { }"),
+        ("names.rs", "fn  größe( ) { \"日本語\" ; }"),
+        ("lines.rs", "\n\n"),
+    ]);
+    let (code, printed) = fmt(&root, &["."]);
+    assert_eq!(code, Some(0), "{printed}");
+    let marked = read(&root, "with space/marked.rs");
+    assert_eq!(
+        marked.trim_start_matches('\u{feff}').replace("\r\n", "\n"),
+        TIDY
+    );
+    let windows = read(&root, "windows.rs").replace("\r\n", "\n");
+    assert_eq!(windows, "fn main() {}\nfn b() {}\n");
+    assert_eq!(
+        read(&root, "names.rs"),
+        "fn größe() {\n    \"日本語\";\n}\n"
+    );
+    assert_eq!(read(&root, "lines.rs"), "\n");
+    assert_eq!(fmt(&root, &["--check", "."]).0, Some(0));
 }

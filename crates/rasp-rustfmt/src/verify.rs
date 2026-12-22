@@ -6,16 +6,17 @@ use crate::syntax::lexer::{Cursor, FrontmatterAllowed, LiteralKind, TokenKind, s
 use crate::syntax::session::{Edition, current_edition};
 
 #[derive(Clone, Debug, PartialEq)]
-enum Node<'a> {
+pub(crate) enum Node<'a> {
     Leaf(&'a str),
     Group(&'a str, Vec<Self>),
 }
 
 use Node::{Group, Leaf};
 
-struct Source<'a> {
-    nodes: Vec<Node<'a>>,
+pub(crate) struct Source<'a> {
+    pub(crate) nodes: Vec<Node<'a>>,
     comments: Vec<&'a str>,
+    operators: Vec<&'a str>,
 }
 
 #[derive(Clone, Copy)]
@@ -77,7 +78,10 @@ pub(crate) fn changed_token(before: &str, after: &str, config: &Config) -> Optio
     let mut after_tokens = Vec::new();
     flatten(&normalize(before.nodes, Place::Other), &mut before_tokens);
     flatten(&normalize(after.nodes, Place::Other), &mut after_tokens);
+    before.operators.sort_unstable();
+    after.operators.sort_unstable();
     first_difference(&before_tokens, &after_tokens)
+        .or_else(|| first_difference(&before.operators, &after.operators))
         .or_else(|| first_difference(&before_comments, &after_comments))
 }
 
@@ -269,7 +273,7 @@ fn flatten<'a>(nodes: &[Node<'a>], out: &mut Vec<&'a str>) {
     }
 }
 
-fn read(text: &str) -> Option<Source<'_>> {
+pub(crate) fn read(text: &str) -> Option<Source<'_>> {
     let shebang = strip_shebang(text).unwrap_or(0);
     let (first, rest) = text.split_at_checked(shebang)?;
     let mut comments = Vec::new();
@@ -278,9 +282,15 @@ fn read(text: &str) -> Option<Source<'_>> {
         let command = first.trim_start_matches("#!").trim();
         stack.last_mut()?.1.push(Leaf(command));
     }
+    let mut operators = Vec::new();
+    let mut previous = "";
     let mut after_colon = false;
     for (kind, text) in tokens(rest) {
         let is_colon = kind == TokenKind::Colon;
+        let before_token = std::mem::replace(&mut previous, text);
+        if kind == TokenKind::Eq && ASSIGNING.contains(&before_token) {
+            operators.push(before_token);
+        }
         match kind {
             TokenKind::Whitespace => {}
             TokenKind::LineComment { .. } | TokenKind::BlockComment { .. } => {
@@ -291,6 +301,9 @@ fn read(text: &str) -> Option<Source<'_>> {
             }
             TokenKind::CloseParen | TokenKind::CloseBrace | TokenKind::CloseBracket => {
                 let (open, nodes) = stack.pop()?;
+                if !matches!((open, text), ("(", ")") | ("[", "]") | ("{", "}")) {
+                    return None;
+                }
                 stack.last_mut()?.1.push(Group(open, nodes));
             }
             TokenKind::Colon if after_colon => {
@@ -322,8 +335,14 @@ fn read(text: &str) -> Option<Source<'_>> {
         after_colon = is_colon;
     }
     let nodes = stack.pop()?.1;
-    stack.is_empty().then_some(Source { nodes, comments })
+    stack.is_empty().then_some(Source {
+        nodes,
+        comments,
+        operators,
+    })
 }
+
+const ASSIGNING: [&str; 12] = ["=", "!", "<", "+", "-", "*", "/", "%", "^", "&", "|", "."];
 
 fn tokens(text: &str) -> impl Iterator<Item = (TokenKind, &str)> {
     let mut rest = text;
@@ -371,6 +390,18 @@ fn comment_lines(text: &str) -> impl Iterator<Item = String> + '_ {
             let words = words.trim_matches(['/', '*', '!']);
             (!words.is_empty()).then(|| words.to_owned())
         })
+        .chain(marker(text))
+}
+
+fn marker(text: &str) -> Option<String> {
+    let is_doc = text.starts_with("///") && !text.starts_with("////");
+    let marker = match text.get(..3) {
+        Some("//!") => "//!",
+        Some("///") if is_doc => "///",
+        _ if text.starts_with("//") => "//",
+        _ => return None,
+    };
+    Some(marker.to_owned())
 }
 
 fn is_group(node: Option<&Node<'_>>, delimiter: &str) -> bool {
@@ -415,10 +446,10 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
         };
         match node {
             Leaf(",") => {
-                leaves_block = false;
+                leaves_block = leaves_block && is_inside_generics(&out);
                 let ends_list = is_one_of(next, &[">", "=", ";"])
                     || is_leaf(next, "|") && pipes & 1 == 1
-                    || is_group(next, "{") && !may_be_tuple
+                    || is_group(next, "{") && has_where(&out)
                     || next.is_none() && out == [Leaf("."), Leaf(".")];
                 if !(has_arms
                     || ends_list
@@ -453,10 +484,7 @@ fn normalize<'a>(nodes: Vec<Node<'a>>, place: Place) -> Vec<Node<'a>> {
                 if next.is_none()
                     || is_one_of(next, &[",", ">", "=", ";", ":", "where"])
                     || is_group(next, "{") => {}
-            Leaf(":")
-                if next.is_none()
-                    || is_one_of(next, &[",", ">", "=", "where"])
-                    || is_group(next, "{") => {}
+            Leaf(":") if is_one_of(next, &[",", ">", "=", "where"]) || is_group(next, "{") => {}
             Leaf("where")
                 if next.is_none() || is_one_of(next, &[";", "="]) || is_group(next, "{") => {}
             Leaf(">") if out.last() == Some(&Leaf("<")) => {
@@ -584,7 +612,12 @@ fn push_group<'a>(
             }
             _ => out.push(Group(open, inner)),
         },
-        "(" if !is_call && matches!(inner.as_slice(), [Group("(", _)]) => out.extend(inner),
+        "(" if matches!(inner.as_slice(), [Group("(", inner)]
+            if !is_call
+                || is_leaf(previous, ">") && !inner.is_empty() && !inner.contains(&Leaf(","))) =>
+        {
+            out.extend(inner);
+        }
         "(" | "{" if matches!(out.as_slice(), [.., Leaf("vec"), Leaf("!")]) => {
             out.push(Group("[", inner));
         }
@@ -639,6 +672,20 @@ fn abi(text: &str) -> &str {
 fn is_short_macro(out: &[Node<'_>], inner: &[Node<'_>]) -> bool {
     matches!(out, [.., Leaf("macro"), Leaf(_)])
         && matches!(inner, [Group("(", _), Leaf("="), Leaf(">"), Group("{", _)])
+}
+
+fn has_where(out: &[Node<'_>]) -> bool {
+    out.iter()
+        .rev()
+        .take_while(|node| !matches!(node, Leaf(";") | Group("{", _)))
+        .any(|node| *node == Leaf("where"))
+}
+
+fn is_inside_generics(out: &[Node<'_>]) -> bool {
+    out.iter()
+        .rev()
+        .take_while(|node| !matches!(node, Leaf("return" | "break" | "continue")))
+        .any(|node| *node == Leaf("<"))
 }
 
 fn ends_loop(out: &[Node<'_>]) -> bool {
@@ -741,12 +788,23 @@ fn sortable_item(nodes: &[Node<'_>]) -> Option<usize> {
     );
     let imports_macros = attributes
         .iter()
-        .any(|node| matches!(node, Group("[", inner) if is_leaf(inner.first(), "macro_use")));
+        .any(|node| matches!(node, Group("[", inner) if applies_macro_use(inner)));
     if !is_item || imports_macros {
         return None;
     }
     let end = item.iter().position(|node| *node == Leaf(";"))?;
     Some(prefix + end + 1)
+}
+
+fn applies_macro_use(attribute: &[Node<'_>]) -> bool {
+    match attribute {
+        [Leaf("macro_use"), ..] => true,
+        [Leaf("cfg_attr"), Group("(", inner)] => inner
+            .split(|node| *node == Leaf(","))
+            .skip(1)
+            .any(applies_macro_use),
+        _ => false,
+    }
 }
 
 fn expand_item<'a>(nodes: &[Node<'a>], run: &mut Vec<Vec<Node<'a>>>) {
@@ -809,6 +867,121 @@ fn expand_tree<'a>(mut path: Vec<Node<'a>>, tree: &[Node<'a>], run: &mut Vec<Vec
             if tree != [Leaf("self")] || path.last() != Some(&Leaf("self")) {
                 run.push(path);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{changed_token, tokens};
+    use crate::Config;
+    use crate::syntax::lexer::TokenKind;
+
+    #[test]
+    #[ignore]
+    fn explore() {
+        let config = Config::default();
+        let mut escaped: std::collections::BTreeMap<String, (usize, String)> = Default::default();
+        let mut total = 0;
+        let list = std::fs::read_to_string(std::env::var("FILES").unwrap()).unwrap();
+        for file in list.lines() {
+            let Ok(text) = std::fs::read_to_string(file) else {
+                continue;
+            };
+            if text.len() > 60_000 || text.starts_with("#!") {
+                continue;
+            }
+            if changed_token(&text, &text, &config).is_some() {
+                println!("SELF {file}");
+                continue;
+            }
+            let parts: Vec<(TokenKind, &str)> = tokens(&text).collect();
+            let real: Vec<usize> = (0..parts.len())
+                .filter(|i| parts[*i].0 != TokenKind::Whitespace)
+                .collect();
+            let mut seed = 7_usize + text.len();
+            for _ in 0..60 {
+                seed = seed
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                if real.len() < 3 {
+                    break;
+                }
+                let k = (seed >> 33) % (real.len() - 1);
+                let (i, j) = (real[k], real[k + 1]);
+                let is_c = |i: usize| {
+                    matches!(
+                        parts[i].0,
+                        TokenKind::LineComment { .. } | TokenKind::BlockComment { .. }
+                    )
+                };
+                for how in ["delete", "double", "swap"] {
+                    let mut out = String::new();
+                    if (is_c(i) || is_c(j)) && how != "delete" {
+                        continue;
+                    }
+                    for (n, (_, t)) in parts.iter().enumerate() {
+                        match how {
+                            "delete" if n == i => out.push(' '),
+                            "double" if n == i => {
+                                out.push_str(t);
+                                out.push(' ');
+                                out.push_str(t);
+                            }
+                            "swap" if n == i => out.push_str(parts[j].1),
+                            "swap" if n == j => out.push_str(parts[i].1),
+                            _ => out.push_str(t),
+                        }
+                    }
+                    if how == "swap" && parts[i].1 == parts[j].1 {
+                        continue;
+                    }
+                    total += 1;
+                    if changed_token(&text, &out, &config).is_none() {
+                        let t = |n: Option<&usize>| {
+                            n.map_or("", |n| parts[*n].1)
+                                .chars()
+                                .take(12)
+                                .collect::<String>()
+                        };
+                        let short = |s: String| {
+                            if s.starts_with(|c: char| c.is_alphabetic())
+                                && !["pub", "use", "where", "for", "return", "extern", "mod"]
+                                    .contains(&s.as_str())
+                            {
+                                "id".to_owned()
+                            } else {
+                                s
+                            }
+                        };
+                        let key = format!(
+                            "{how} [{}] {} {}",
+                            short(t(k.checked_sub(1).and_then(|k| real.get(k)))),
+                            short(t(Some(&i))),
+                            short(t(Some(&j)))
+                        );
+                        let start: usize = parts[..i].iter().map(|p| p.1.len()).sum();
+                        let e = escaped.entry(key).or_insert_with(|| {
+                            (
+                                0,
+                                text.get(start.saturating_sub(50)..start + 40)
+                                    .unwrap_or("")
+                                    .replace('\n', "~"),
+                            )
+                        });
+                        e.0 += 1;
+                    }
+                }
+            }
+        }
+        let mut list: Vec<_> = escaped.into_iter().collect();
+        list.sort_by_key(|e| std::cmp::Reverse(e.1.0));
+        println!(
+            "{total} mutations, {} escaped",
+            list.iter().map(|e| e.1.0).sum::<usize>()
+        );
+        for (key, (count, example)) in list.iter().take(150) {
+            println!("{count:5} {key:40} {example}");
         }
     }
 }

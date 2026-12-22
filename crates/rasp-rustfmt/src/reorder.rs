@@ -170,6 +170,23 @@ fn rewrite_reorderable_or_regroupable_items(
 
 fn contains_macro_use_attr(item: &ast::Item) -> bool {
     attr::contains_name(&item.attrs, sym::macro_use)
+        || item
+            .attrs
+            .iter()
+            .filter_map(ast::Attribute::meta)
+            .any(|meta| applies_macro_use(&meta))
+}
+
+fn applies_macro_use(meta: &ast::MetaItem) -> bool {
+    let ast::MetaItemKind::List(items) = &meta.kind else {
+        return false;
+    };
+    meta.has_name(sym::cfg_attr)
+        && items
+            .iter()
+            .skip(1)
+            .filter_map(ast::MetaItemInner::meta_item)
+            .any(|item| item.has_name(sym::macro_use) || applies_macro_use(item))
 }
 
 fn group_imports(uts: Vec<UseTree>) -> Vec<Vec<UseTree>> {

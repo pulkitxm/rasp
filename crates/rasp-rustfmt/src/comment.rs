@@ -1,3 +1,4 @@
+use memchr::{memchr_iter, memmem};
 use std::{borrow::Cow, iter};
 
 use crate::bug::{self, Cut};
@@ -999,6 +1000,14 @@ pub(crate) trait FindUncommented {
 
 impl FindUncommented for str {
     fn find_uncommented(&self, pat: &str) -> Option<usize> {
+        let first = memmem::find(self.as_bytes(), pat.as_bytes())?;
+        if pat.len() == 1
+            && self
+                .get(..first)
+                .is_some_and(|before| !before.contains(['/', '"', '\'', '#']))
+        {
+            return Some(first);
+        }
         let mut needle_iter = pat.chars();
         for (kind, (i, b)) in CharClasses::new(self.char_indices()) {
             match needle_iter.next() {
@@ -1049,7 +1058,12 @@ pub(crate) fn find_comment_end(s: &str) -> Option<usize> {
 }
 
 pub(crate) fn contains_comment(text: &str) -> bool {
-    CharClasses::new(text.chars()).any(|(kind, _)| kind.is_comment())
+    may_hold_comment(text) && CharClasses::new(text.chars()).any(|(kind, _)| kind.is_comment())
+}
+
+fn may_hold_comment(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    memchr_iter(b'/', bytes).any(|at| matches!(bytes.get(at + 1), Some(b'/' | b'*')))
 }
 
 pub(crate) struct CharClasses<T>
@@ -1583,6 +1597,9 @@ pub(crate) fn filter_normal_code(code: &str) -> String {
 
 fn changed_comment_content(orig: &str, new: &str) -> bool {
     if !bug::enter_text(new.len()) {
+        return false;
+    }
+    if !may_hold_comment(orig) && !may_hold_comment(new) {
         return false;
     }
     let code_comment_content = |code| {

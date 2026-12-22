@@ -42,6 +42,7 @@ mod macros;
 mod matches;
 mod memo;
 mod missed_spans;
+mod modules;
 mod overflow;
 mod pairs;
 mod parse;
@@ -65,6 +66,7 @@ mod visitor;
 
 pub use crate::config::Config;
 pub use crate::formatting::{Error, format};
+pub use crate::modules::{SkippedModules, skipped_modules};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Channel {

@@ -1,11 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{LazyLock, Mutex, PoisonError};
 
 use anyhow::{Context as _, Result, bail};
-use ignore::gitignore::GitignoreBuilder;
-use rasp_rustfmt::{Channel, Config};
 use serde::Deserialize;
 
 use super::Found;
@@ -29,127 +26,11 @@ fn program(env: &str, name: &str) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-static NOTES: LazyLock<Mutex<BTreeSet<String>>> = LazyLock::new(Mutex::default);
-
-pub(crate) fn take_notes() -> Vec<String> {
-    std::mem::take(&mut *NOTES.lock().unwrap_or_else(PoisonError::into_inner))
-        .into_iter()
-        .collect()
-}
-
-fn note_nightly_options(config: &Config) {
-    let mut names = config.nightly_only();
-    let Some(last) = names.pop() else {
-        return;
-    };
-    let names = if names.is_empty() {
-        last.to_owned()
-    } else {
-        format!("{} and {last}", names.join(", "))
-    };
-    _ = NOTES
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .insert(format!(
-            "only nightly rustfmt reads {names} from rustfmt.toml, so Rust files were formatted without; name a nightly toolchain in rust-toolchain.toml to apply them"
-        ));
-}
-
 fn manifest(path: &Path) -> Option<PathBuf> {
     path.ancestors()
         .skip(1)
         .map(|dir| dir.join("Cargo.toml"))
         .find(|manifest| manifest.is_file())
-}
-
-fn edition(path: &Path) -> Option<String> {
-    let read = |manifest: PathBuf| -> Option<toml::Table> {
-        toml::from_str(&crate::engine::read_text(&manifest).ok()?).ok()
-    };
-    let member = manifest(path)?;
-    let table = read(member.clone())?;
-    let shared = |workspace: &toml::Value| {
-        Some(
-            workspace
-                .get("package")?
-                .get("edition")?
-                .as_str()?
-                .to_owned(),
-        )
-    };
-    let Some(package) = table.get("package") else {
-        return shared(table.get("workspace")?);
-    };
-    let edition = package.get("edition")?;
-    if let Some(edition) = edition.as_str() {
-        return Some(edition.to_owned());
-    }
-    let start = match package.get("workspace").and_then(toml::Value::as_str) {
-        Some(root) => member.with_file_name(root).join("Cargo.toml"),
-        None => member,
-    };
-    let root = start
-        .ancestors()
-        .skip(1)
-        .map(|dir| dir.join("Cargo.toml"))
-        .filter_map(read)
-        .find_map(|mut table| table.remove("workspace"))?;
-    shared(&root)
-}
-
-fn toolchain(dir: &Path) -> Channel {
-    let channel = dir.ancestors().find_map(|dir| {
-        ["rust-toolchain", "rust-toolchain.toml"]
-            .iter()
-            .find_map(|name| std::fs::read_to_string(dir.join(name)).ok())
-    });
-    let is_nightly = channel.is_some_and(|text| {
-        toml::from_str::<toml::Table>(&text).map_or_else(
-            |_| text.trim().starts_with("nightly"),
-            |table| {
-                table
-                    .get("toolchain")
-                    .and_then(|toolchain| toolchain.get("channel")?.as_str())
-                    .is_some_and(|channel| channel.starts_with("nightly"))
-            },
-        )
-    });
-    if is_nightly {
-        Channel::Nightly
-    } else {
-        Channel::Stable
-    }
-}
-
-fn skipped(config: &Config, source: Option<&Path>, path: &Path) -> Result<bool> {
-    let Some(source) = source.filter(|_| !config.ignored().is_empty()) else {
-        return Ok(false);
-    };
-    let resolve = |path: &Path| dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let mut rules = GitignoreBuilder::new(resolve(source.parent().unwrap_or(source)));
-    for rule in config.ignored() {
-        _ = rules.add_line(None, &rule.to_string_lossy())?;
-    }
-    let path = resolve(path);
-    let rules = rules.build()?;
-    Ok(path.starts_with(rules.path())
-        && rules.matched_path_or_any_parents(&path, false).is_ignore())
-}
-
-pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    let path = std::path::absolute(path)?;
-    let dir = path
-        .ancestors()
-        .skip(1)
-        .find(|dir| dir.is_dir())
-        .unwrap_or(&path);
-    let (config, source) =
-        Config::load(dir, edition(&path).as_deref(), toolchain(dir)).map_err(anyhow::Error::msg)?;
-    if skipped(&config, source.as_deref(), &path)? {
-        return Ok(text.to_owned());
-    }
-    note_nightly_options(&config);
-    rasp_rustfmt::format(text, &config).map_err(anyhow::Error::msg)
 }
 
 fn workspaces(files: &[PathBuf]) -> BTreeSet<PathBuf> {

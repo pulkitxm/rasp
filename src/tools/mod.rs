@@ -19,6 +19,7 @@ pub(crate) mod proto;
 pub(crate) mod relative;
 pub(crate) mod ruby;
 pub(crate) mod rust;
+pub(crate) mod rustfmt;
 pub(crate) mod shell;
 #[cfg(feature = "sql")]
 mod sql;
@@ -264,7 +265,7 @@ pub(crate) fn format(
         Formatter::Ktlint => kotlin::format(path, text),
         Formatter::Dart => dart::format(path, text),
         Formatter::Terraform => terraform::format(path, text),
-        Formatter::Rustfmt => rust::format(path, text),
+        Formatter::Rustfmt => rustfmt::format(path, text),
         Formatter::ClangFormat => cfamily::format(path, text),
         Formatter::GoogleJavaFormat => java::format(path, text, &config.java),
         Formatter::Buf => proto::format(path, text),
@@ -549,7 +550,7 @@ fn collect(
 }
 
 pub(crate) fn take_notes() -> impl Iterator<Item = String> {
-    rust::take_notes()
+    rustfmt::take_notes()
         .into_iter()
         .chain(swift::take_notes())
         .chain(project_formatter::take_notes())

@@ -361,6 +361,16 @@ fn format_lines(
     config: &Config,
     report: &FormatReport,
 ) {
+    if !config.error_on_line_overflow() && !text.lines().any(|line| line.trim_end() != line) {
+        let newlines = text
+            .bytes()
+            .rev()
+            .take_while(|byte| matches!(byte, b'\n' | b'\r'))
+            .filter(|byte| *byte == b'\n')
+            .count();
+        text.truncate(text.len().saturating_sub(newlines.saturating_sub(1)));
+        return;
+    }
     let mut formatter = FormatLines {
         skipped_range,
         has_trailing_whitespace: false,

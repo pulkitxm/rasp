@@ -141,3 +141,34 @@ fn literals_may_only_change_the_way_the_options_ask_for() {
         "const A: f64 = 1.0;\nconst B: &str = \"one two three four \\\n                 five six seven eight\";\n"
     );
 }
+
+#[test]
+fn a_module_that_may_define_macros_keeps_its_place() {
+    for text in [
+        "#[cfg_attr(test, macro_use)]\nmod zed;\nmod a;\n",
+        "#[cfg_attr(test, cfg_attr(unix, macro_use(b)))]\nmod zed;\nmod a;\n",
+        "#[cfg_attr(test, allow(x), macro_use)]\nextern crate zed;\nextern crate a;\n",
+    ] {
+        assert_eq!(formatted(text), text);
+    }
+    assert_eq!(
+        formatted("#[cfg_attr(macro_use, allow(x))]\nmod zed;\nmod a;\n"),
+        "mod a;\n#[cfg_attr(macro_use, allow(x))]\nmod zed;\n"
+    );
+}
+
+#[test]
+fn a_harmless_rewrite_is_not_refused() {
+    for (text, expected) in [
+        (
+            "fn f() {\n    x >> ((y << 3)) as u32;\n}\n",
+            "fn f() {\n    x >> (y << 3) as u32;\n}\n",
+        ),
+        (
+            "fn f() {\n    if x {\n        return A::<'a, T> { b: b }\n    }\n}\n",
+            "fn f() {\n    if x {\n        return A::<'a, T> { b: b };\n    }\n}\n",
+        ),
+    ] {
+        assert_eq!(formatted(text), expected);
+    }
+}
