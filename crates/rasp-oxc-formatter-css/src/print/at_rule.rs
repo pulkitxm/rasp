@@ -1977,6 +1977,31 @@ fn write_media_feature_value<'a>(value: &ComponentValue<'a>, f: &mut CssFormatte
 }
 
 fn write_media_feature<'a>(feature: &MediaFeature<'a>, f: &mut CssFormatter<'_, 'a>) {
+    if f.context().template_placeholder().is_none()
+        && f.context().comments().iter_before(feature.span().end).next().is_none()
+    {
+        let source = f.context().source_text();
+        match feature {
+            MediaFeature::Plain(plain) => {
+                write_media_feature_name(&plain.name, f);
+                write!(f, [":", space()]);
+                value::write_adjusted_verbatim(source.text_for(&to_span(plain.value.span())), f);
+                return;
+            }
+            MediaFeature::Range(_) | MediaFeature::RangeInterval(_) => {
+                let range = source.text_for(&to_span(feature.span()));
+                if range.contains("  ") {
+                    let words = range.split(' ').filter(|word| !word.is_empty());
+                    let joined = words.collect::<Vec<_>>().join(" ");
+                    write_maybe_lowercase(f.allocator().alloc_str(&joined), f);
+                } else {
+                    write_maybe_lowercase(range, f);
+                }
+                return;
+            }
+            MediaFeature::Boolean(_) => {}
+        }
+    }
     match feature {
         MediaFeature::Plain(plain) => {
             write_media_feature_name(&plain.name, f);

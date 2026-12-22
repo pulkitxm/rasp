@@ -391,3 +391,18 @@ fn the_parameters_that_prettier_reads_as_text_are_kept_as_written() {
 ",
     );
 }
+
+#[test]
+fn a_media_feature_keeps_the_spaces_of_its_value() {
+    check(
+        "a.css",
+        "@media (100PX<=WIDTH<=200.0px) and (  height   >  1em  ) { a { b: c } }
+@media (min-aspect-ratio:16/9),(max-aspect-ratio:16  /  9),(min-width:calc( 1px + 2.0px )) { a { b: c } }
+",
+    );
+    check(
+        "a.scss",
+        "@media (min-width:$a+1),(min-width:$a  +  1.50PX),(min-width: map.get($a,\"b\")) { a { b: c } }
+",
+    );
+}
