@@ -1,0 +1,32 @@
+class A {
+  @org.junit.Test void foo_bar(int p0) {}
+  @org.junit.jupiter.api.Test void foo_bar(int p1) {}
+  @org.junit.jupiter.params.ParameterizedTest void foo_bar(int p2) {}
+  @org.junit.jupiter.api.RepeatedTest void foo_bar(int p3) {}
+  @org.junit.jupiter.api.TestFactory void foo_bar(int p4) {}
+  @org.junit.jupiter.api.ParameterizedTest void foo_bar(int p5) {}
+  @org.junit.ParameterizedTest void foo_bar(int p6) {}
+  @junit.framework.Test void foo_bar(int p7) {}
+  @x.Test void foo_bar(int p8) {}
+  @x.RepeatedTest void foo_bar(int p9) {}
+  @org.junit.jupiter.api.TestTemplate void foo_bar(int p10) {}
+  @jupiter.api.Test void foo_bar(int p11) {}
+  @org.junit.jupiter.api.DynamicTest void foo_bar(int p12) {}
+  @DynamicTest void foo_bar(int p13) {}
+  @ParameterizedTest void foo_bar(int p14) {}
+  @Test void fooB_ar(int p0) {}
+  @Test void fooBa_ar(int p1) {}
+  @Test void foo2B_bar(int p2) {}
+  @Test void f1_ab(int p3) {}
+  @Test void ab_c1(int p4) {}
+  @Test void ab_1c(int p5) {}
+  @Test void ab_c(int p6) {}
+  @Test void ab_cD(int p7) {}
+  @Test void ab1_2c_de(int p8) {}
+  @Test void ab_cd_ef(int p9) {}
+  @Test void ab_cd1_2_ef(int p10) {}
+  @Test void ab1_cd2(int p11) {}
+  @Test void ab_cdEF(int p12) {}
+  @Test void ab__cd(int p13) {}
+  @Test void ab_cd_(int p14) {}
+}
