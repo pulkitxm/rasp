@@ -337,11 +337,19 @@ S;/**
  * */b;
 ";
 
-const COMMENTS_BEFORE_WHILE: &str = "do b
+const COMMENTS_AROUND_LOOP_BODIES: &str = "while (a) // q
+; // é
+for (;;) // q
+; // c
+do b
 // c
 ;
 // d
-while (c);
+while (c)
+do { b }
+// c
+while (c)
+do b; /* c */ while (c)
 ";
 
 const COMMENTS_BEHIND_TYPE_ALIASES: &str = "type A = B
@@ -735,11 +743,7 @@ fn a_suppression_behind_a_key_keeps_the_value() {
 #[test]
 fn every_comment_before_a_semicolon_prints_once() {
     assert_matches_prettier("semicolons.js", COMMENTS_BEFORE_A_SEMICOLON);
-    assert_formats_to(
-        "while.js",
-        COMMENTS_BEFORE_WHILE,
-        "do b;\n// c\n// d\nwhile (c);\n",
-    );
+    assert_matches_prettier("loops.js", COMMENTS_AROUND_LOOP_BODIES);
 }
 
 #[test]
