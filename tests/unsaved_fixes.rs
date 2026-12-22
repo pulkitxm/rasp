@@ -17,7 +17,7 @@ fn a_fix_that_cannot_be_saved_is_named_and_the_finding_stays() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("project");
     let cache = dir.path().join("cache");
-    std::fs::create_dir(&root).unwrap();
+    std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("linked.txt"), WITH_SPACES).unwrap();
     std::fs::hard_link(root.join("linked.txt"), dir.path().join("other.txt")).unwrap();
     std::fs::write(root.join("plain.txt"), WITH_SPACES).unwrap();
