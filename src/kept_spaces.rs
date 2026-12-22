@@ -183,10 +183,12 @@ fn scan(text: &str, grammar: &Grammar) -> Vec<(usize, usize)> {
     let bytes = text.as_bytes();
     let mut spans = Vec::new();
     let mut heredocs: Vec<&str> = Vec::new();
-    let mut i = 0;
-    if grammar.comments.iter().any(|&(open, _)| open == "?>") {
-        i = text.find("<?").unwrap_or(text.len());
-    }
+    let in_template = grammar.comments.iter().any(|&(open, _)| open == "?>");
+    let mut i = if in_template {
+        text.find("<?").unwrap_or(text.len())
+    } else {
+        0
+    };
     while let Some(&byte) = bytes.get(i) {
         let rest = bytes.get(i..).unwrap_or(&[]);
         if grammar.escape == Some(byte) {
