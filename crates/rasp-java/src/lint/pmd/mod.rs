@@ -19,6 +19,7 @@ mod overriding;
 mod performance;
 mod printing;
 mod report;
+pub mod resolved;
 mod suppress;
 mod testing;
 mod tree;

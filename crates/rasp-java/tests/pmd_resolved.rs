@@ -3,11 +3,16 @@ use std::path::Path;
 
 use rasp_java::ast::{Data, Id};
 use rasp_java::lint::File;
-use rasp_java::lint::pmd::dataflow::{self, Bindings, Dataflow};
+use rasp_java::lint::pmd::dataflow::Dataflow;
+use rasp_java::lint::pmd::resolved::{self, Bindings};
 
-const RULES: [&str; 3] = [
+const RULES: [&str; 7] = [
+    "DoubleCheckedLocking",
     "ImplicitSwitchFallThrough",
+    "NonThreadSafeSingleton",
     "ReturnEmptyCollectionRatherThanNull",
+    "SimplifyConditional",
+    "SingletonClassReturningNewInstance",
     "SingularField",
 ];
 
@@ -41,7 +46,12 @@ impl Bindings for UniqueNames<'_, '_> {
         match self.file.data(reference) {
             Data::Identifier { name } => self.variables.get(name).copied(),
             Data::MemberSelect { expr, name }
-                if matches!(self.file.data(*expr), Data::Identifier { name: "this" }) =>
+                if matches!(
+                    self.file.data(*expr),
+                    Data::Identifier {
+                        name: "this" | "Locks"
+                    }
+                ) =>
             {
                 self.variables.get(name).copied()
             }
@@ -71,8 +81,8 @@ impl Bindings for UniqueNames<'_, '_> {
 
 #[test]
 fn findings_are_those_of_the_official_tool() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pmd/flow");
-    for name in ["Flow", "Fields"] {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pmd/resolved");
+    for name in ["Fields", "Flow", "Locks"] {
         let path = folder.join(name).with_extension("java");
         let source = std::fs::read_to_string(&path).expect("the source of the case");
         let expected = std::fs::read_to_string(path.with_extension("txt")).expect("the findings");
@@ -84,7 +94,7 @@ fn findings_are_those_of_the_official_tool() {
         let expected: Vec<&str> = expected.lines().filter(is_done).collect();
         let file = File::new(name, &source).expect("the case parses");
         let mut found = Vec::new();
-        dataflow::check(&file, &UniqueNames::new(&file), &mut found);
+        resolved::check(&file, &UniqueNames::new(&file), &mut found);
         found.sort();
         let found: Vec<String> = found
             .iter()
@@ -132,7 +142,7 @@ fn long_and_deep_code_is_followed_without_a_stack_overflow() {
         let source = format!("class A {{ A m(boolean b) {{ int c = 0; {body} return this; }} }}");
         let file = File::new("A", &source).expect("the case parses");
         let mut found = Vec::new();
-        dataflow::check(&file, &UniqueNames::new(&file), &mut found);
+        resolved::check(&file, &UniqueNames::new(&file), &mut found);
         assert!(found.is_empty());
     }
 }

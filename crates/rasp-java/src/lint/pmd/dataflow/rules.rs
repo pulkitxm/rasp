@@ -1,8 +1,9 @@
 use super::super::names::Names;
 use super::super::report::{Kind, report};
+use super::super::resolved::Bindings;
 use super::super::tree::{self, Role, Visibility};
 use super::super::{Violation, comments};
-use super::{Bindings, Certainty, Dataflow, File, is_field};
+use super::{Certainty, Dataflow, File, is_field};
 use crate::ast::{Data, Flags, Id, LiteralKind};
 use std::collections::BTreeMap;
 

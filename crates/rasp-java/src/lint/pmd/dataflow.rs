@@ -1,4 +1,5 @@
 use super::File;
+use super::resolved::Bindings;
 use super::tree::{self, Role};
 use crate::ast::{BinaryOp, Data, Flags, Id};
 use std::collections::{BTreeMap, HashMap};
@@ -8,14 +9,6 @@ mod rules;
 mod table;
 
 pub use rules::check;
-
-pub trait Bindings {
-    fn declaration(&self, reference: Id) -> Option<Id>;
-    fn is_collection(&self, ty: Id) -> bool;
-    fn is_exhaustive(&self, switch: Id) -> bool;
-    fn is_on_this(&self, call: Id) -> bool;
-    fn condition(&self, expression: Id) -> Option<bool>;
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Certainty {
