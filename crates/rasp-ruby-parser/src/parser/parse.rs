@@ -4038,7 +4038,8 @@ impl Parser {
   /* "src/parser/parse.y":433  */
                     {
                         let compound_stmt =  MaybeBoxedNode::from(yystack.owned_value_at(4));
-                        let rescue_bodies =  NodeList::from(yystack.owned_value_at(3));
+                        let mut rescue_bodies =  NodeList::from(yystack.owned_value_at(3));
+                        rescue_bodies.reverse();
                         self.body_clause = Some(if rescue_bodies.is_empty() { yystack.location_at (2) } else { yystack.location_at (3) }.to_owned());
                         if rescue_bodies.is_empty() && self.version >= 26 {
                             return self.yyerror(yystack.location_at (2), DiagnosticMessage::ElseWithoutRescue {});
@@ -4059,10 +4060,11 @@ impl Parser {
 
 
   13 =>  /* bodystmt: compstmt opt_rescue opt_ensure  */
-  /* "src/parser/parse.y":456  */
+  /* "src/parser/parse.y":457  */
                     {
                         let compound_stmt =  MaybeBoxedNode::from(yystack.owned_value_at(2));
-                        let rescue_bodies =  NodeList::from(yystack.owned_value_at(1));
+                        let mut rescue_bodies =  NodeList::from(yystack.owned_value_at(1));
+                        rescue_bodies.reverse();
                         let ensure =  OptEnsure::from(yystack.owned_value_at(0)).map(|ensure| (ensure.ensure_t, ensure.body));
                         self.body_clause = if !rescue_bodies.is_empty() {
                             Some(yystack.location_at (1).to_owned())
@@ -4082,7 +4084,7 @@ impl Parser {
 
 
   14 =>  /* compstmt: stmts opt_terms  */
-  /* "src/parser/parse.y":478  */
+  /* "src/parser/parse.y":480  */
                     {
                         // TODO: run void_stmts
                         yyval = Value::MaybeNode(
@@ -4092,21 +4094,21 @@ impl Parser {
 
 
   15 =>  /* stmts: none  */
-  /* "src/parser/parse.y":487  */
+  /* "src/parser/parse.y":489  */
                     {
                         yyval = Value::NodeList( Box::default() );
                     },
 
 
   16 =>  /* stmts: stmt_or_begin  */
-  /* "src/parser/parse.y":491  */
+  /* "src/parser/parse.y":493  */
                     {
                         yyval = Value::NodeList( Box::new(vec![  Node::from(yystack.owned_value_at(0)) ]) );
                     },
 
 
   17 =>  /* stmts: stmts terms stmt_or_begin  */
-  /* "src/parser/parse.y":495  */
+  /* "src/parser/parse.y":497  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(2));
                         self.add_statement(&mut nodes,  Node::from(yystack.owned_value_at(0)));
@@ -4115,35 +4117,35 @@ impl Parser {
 
 
   18 =>  /* stmts: error stmt  */
-  /* "src/parser/parse.y":501  */
+  /* "src/parser/parse.y":503  */
                     {
                         yyval = Value::NodeList( Box::new(vec![  Node::from(yystack.owned_value_at(0)) ]) );
                     },
 
 
   19 =>  /* stmt_or_begin: stmt  */
-  /* "src/parser/parse.y":507  */
+  /* "src/parser/parse.y":509  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   20 =>  /* $@2: %empty  */
-  /* "src/parser/parse.y":511  */
+  /* "src/parser/parse.y":513  */
                     {
                         return self.yyerror(yystack.location_at (0), DiagnosticMessage::BeginNotAtTopLevel {});
                     },
 
 
   21 =>  /* stmt_or_begin: "`BEGIN'" $@2 begin_block  */
-  /* "src/parser/parse.y":515  */
+  /* "src/parser/parse.y":517  */
                     {
                         yyval = Value::None;
                     },
 
 
   22 =>  /* @3: %empty  */
-  /* "src/parser/parse.y":521  */
+  /* "src/parser/parse.y":523  */
                     {
                         self.yylexer.lex_state.set(EXPR_FNAME|EXPR_FITEM);
                         yyval = Value::None;
@@ -4151,7 +4153,7 @@ impl Parser {
 
 
   23 =>  /* stmt: "`alias'" fitem @3 fitem  */
-  /* "src/parser/parse.y":526  */
+  /* "src/parser/parse.y":528  */
                     {
                         yyval = Value::Node(
                             self.builder.alias( Token::from(yystack.owned_value_at(3)),  BoxedNode::from(yystack.owned_value_at(2)),  BoxedNode::from(yystack.owned_value_at(0)))
@@ -4160,7 +4162,7 @@ impl Parser {
 
 
   24 =>  /* stmt: "`alias'" "global variable" "global variable"  */
-  /* "src/parser/parse.y":532  */
+  /* "src/parser/parse.y":534  */
                     {
                         self.validate_alias_gvar(yystack.location_at (1))?;
                         yyval = Value::Node(
@@ -4174,7 +4176,7 @@ impl Parser {
 
 
   25 =>  /* stmt: "`alias'" "global variable" "back reference"  */
-  /* "src/parser/parse.y":543  */
+  /* "src/parser/parse.y":545  */
                     {
                         self.validate_alias_gvar(yystack.location_at (1))?;
                         yyval = Value::Node(
@@ -4188,14 +4190,14 @@ impl Parser {
 
 
   26 =>  /* stmt: "`alias'" "global variable" "numbered reference"  */
-  /* "src/parser/parse.y":554  */
+  /* "src/parser/parse.y":556  */
                     {
                         return self.yyerror(yystack.location_at (0), DiagnosticMessage::AliasNthRef {});
                     },
 
 
   27 =>  /* stmt: "`undef'" undef_list  */
-  /* "src/parser/parse.y":558  */
+  /* "src/parser/parse.y":560  */
                     {
                         yyval = Value::Node(
                             self.builder.undef_method(
@@ -4207,7 +4209,7 @@ impl Parser {
 
 
   28 =>  /* stmt: stmt "`if' modifier" expr_value  */
-  /* "src/parser/parse.y":567  */
+  /* "src/parser/parse.y":569  */
                     {
                         yyval = Value::Node(
                             self.builder.condition_mod(
@@ -4221,7 +4223,7 @@ impl Parser {
 
 
   29 =>  /* stmt: stmt "`unless' modifier" expr_value  */
-  /* "src/parser/parse.y":578  */
+  /* "src/parser/parse.y":580  */
                     {
                         yyval = Value::Node(
                             self.builder.condition_mod(
@@ -4235,7 +4237,7 @@ impl Parser {
 
 
   30 =>  /* stmt: stmt "`while' modifier" expr_value  */
-  /* "src/parser/parse.y":589  */
+  /* "src/parser/parse.y":591  */
                     {
                         yyval = Value::Node(
                             self.builder.loop_mod(
@@ -4249,7 +4251,7 @@ impl Parser {
 
 
   31 =>  /* stmt: stmt "`until' modifier" expr_value  */
-  /* "src/parser/parse.y":600  */
+  /* "src/parser/parse.y":602  */
                     {
                         yyval = Value::Node(
                             self.builder.loop_mod(
@@ -4263,7 +4265,7 @@ impl Parser {
 
 
   32 =>  /* stmt: stmt "`rescue' modifier" stmt  */
-  /* "src/parser/parse.y":611  */
+  /* "src/parser/parse.y":613  */
                     {
                         let rescue_body = self.builder.rescue_body(
                              Token::from(yystack.owned_value_at(1)),
@@ -4286,7 +4288,7 @@ impl Parser {
 
 
   33 =>  /* stmt: "`END'" "{ (tLCURLY)" compstmt "}"  */
-  /* "src/parser/parse.y":631  */
+  /* "src/parser/parse.y":633  */
                     {
                         if self.context.in_def() {
                             self.warn(yystack.location_at (3), DiagnosticMessage::EndInMethod {});
@@ -4304,14 +4306,14 @@ impl Parser {
 
 
   34 =>  /* stmt: command_asgn  */
-  /* "src/parser/parse.y":646  */
+  /* "src/parser/parse.y":648  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   35 =>  /* stmt: mlhs "=" command_call  */
-  /* "src/parser/parse.y":650  */
+  /* "src/parser/parse.y":652  */
                     {
                         let command_call =  BoxedNode::from(yystack.owned_value_at(0));
                         self.value_expr(&command_call)?;
@@ -4327,7 +4329,7 @@ impl Parser {
 
 
   36 =>  /* stmt: lhs "=" mrhs  */
-  /* "src/parser/parse.y":663  */
+  /* "src/parser/parse.y":665  */
                     {
                         let mrhs = self.builder.array(
                             None,
@@ -4347,7 +4349,7 @@ impl Parser {
 
 
   37 =>  /* stmt: mlhs "=" mrhs_arg "`rescue' modifier" stmt  */
-  /* "src/parser/parse.y":680  */
+  /* "src/parser/parse.y":682  */
                     {
                         let hoisted = self.version < 27;
                         let rescue_body = self.builder.rescue_body(
@@ -4394,7 +4396,7 @@ impl Parser {
 
 
   38 =>  /* stmt: mlhs "=" mrhs_arg  */
-  /* "src/parser/parse.y":724  */
+  /* "src/parser/parse.y":726  */
                     {
                         yyval = Value::Node(
                             self.builder.multi_assign(
@@ -4407,14 +4409,14 @@ impl Parser {
 
 
   39 =>  /* stmt: expr  */
-  /* "src/parser/parse.y":734  */
+  /* "src/parser/parse.y":736  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   40 =>  /* command_asgn: lhs "=" command_rhs  */
-  /* "src/parser/parse.y":740  */
+  /* "src/parser/parse.y":742  */
                     {
                         yyval = Value::Node(
                             self.builder.assign_command(
@@ -4427,7 +4429,7 @@ impl Parser {
 
 
   41 =>  /* command_asgn: var_lhs "operator-assignment" command_rhs  */
-  /* "src/parser/parse.y":750  */
+  /* "src/parser/parse.y":752  */
                     {
                         yyval = Value::Node(
                             self.builder.op_assign_command(
@@ -4440,7 +4442,7 @@ impl Parser {
 
 
   42 =>  /* command_asgn: primary_value "[ (tLBRACK2)" opt_call_args rbracket "operator-assignment" command_rhs  */
-  /* "src/parser/parse.y":760  */
+  /* "src/parser/parse.y":762  */
                     {
                         yyval = Value::Node(
                             self.builder.op_assign_command(
@@ -4458,7 +4460,7 @@ impl Parser {
 
 
   43 =>  /* command_asgn: primary_value call_op "local variable or method" "operator-assignment" command_rhs  */
-  /* "src/parser/parse.y":775  */
+  /* "src/parser/parse.y":777  */
                     {
                         yyval = Value::Node(
                             self.builder.op_assign_command(
@@ -4478,7 +4480,7 @@ impl Parser {
 
 
   44 =>  /* command_asgn: primary_value call_op "constant" "operator-assignment" command_rhs  */
-  /* "src/parser/parse.y":792  */
+  /* "src/parser/parse.y":794  */
                     {
                         yyval = Value::Node(
                             self.builder.op_assign_command(
@@ -4498,7 +4500,7 @@ impl Parser {
 
 
   45 =>  /* command_asgn: primary_value "::" "constant" "operator-assignment" command_rhs  */
-  /* "src/parser/parse.y":809  */
+  /* "src/parser/parse.y":811  */
                     {
                         let const_ = self.builder.const_op_assignable(
                             self.builder.const_fetch(
@@ -4518,7 +4520,7 @@ impl Parser {
 
 
   46 =>  /* command_asgn: primary_value "::" "local variable or method" "operator-assignment" command_rhs  */
-  /* "src/parser/parse.y":826  */
+  /* "src/parser/parse.y":828  */
                     {
                         yyval = Value::Node(
                             self.builder.op_assign_command(
@@ -4538,14 +4540,14 @@ impl Parser {
 
 
   47 =>  /* command_asgn: endless_command_def  */
-  /* "src/parser/parse.y":843  */
+  /* "src/parser/parse.y":845  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   48 =>  /* command_asgn: backref "operator-assignment" command_rhs  */
-  /* "src/parser/parse.y":847  */
+  /* "src/parser/parse.y":849  */
                     {
                         yyval = Value::Node(
                             self.builder.op_assign_command(
@@ -4558,7 +4560,7 @@ impl Parser {
 
 
   49 =>  /* endless_not: "`not'" opt_nl arg  */
-  /* "src/parser/parse.y":859  */
+  /* "src/parser/parse.y":861  */
                     {
                         yyval = Value::Node(
                             self.builder.not_op(
@@ -4572,7 +4574,7 @@ impl Parser {
 
 
   50 =>  /* endless_not: "`not'" opt_nl arg "`rescue' modifier" arg  */
-  /* "src/parser/parse.y":870  */
+  /* "src/parser/parse.y":872  */
                     {
                         let rescue_body = self.builder.rescue_body(
                              Token::from(yystack.owned_value_at(1)),
@@ -4595,7 +4597,7 @@ impl Parser {
 
 
   51 =>  /* endless_command_def: defn_head f_opt_paren_args "=" command  */
-  /* "src/parser/parse.y":892  */
+  /* "src/parser/parse.y":894  */
                     {
                         self.builder.since(31, yystack.location_at (1))?;
                         let DefnHead { def_t, name_t } =  DefnHead::from(yystack.owned_value_at(3));
@@ -4619,7 +4621,7 @@ impl Parser {
 
 
   52 =>  /* endless_command_def: defn_head f_opt_paren_args "=" "`not'" opt_nl command  */
-  /* "src/parser/parse.y":913  */
+  /* "src/parser/parse.y":915  */
                     {
                         self.builder.since(33, yystack.location_at (3))?;
                         let DefnHead { def_t, name_t } =  DefnHead::from(yystack.owned_value_at(5));
@@ -4648,7 +4650,7 @@ impl Parser {
 
 
   53 =>  /* endless_command_def: defn_head f_opt_paren_args "=" command "`rescue' modifier" arg  */
-  /* "src/parser/parse.y":939  */
+  /* "src/parser/parse.y":941  */
                     {
                         self.builder.since(31, yystack.location_at (3))?;
                         let DefnHead { def_t, name_t } =  DefnHead::from(yystack.owned_value_at(5));
@@ -4688,7 +4690,7 @@ impl Parser {
 
 
   54 =>  /* endless_command_def: defs_head f_opt_paren_args "=" command  */
-  /* "src/parser/parse.y":976  */
+  /* "src/parser/parse.y":978  */
                     {
                         self.builder.since(31, yystack.location_at (1))?;
                         let DefsHead { def_t, definee, dot_t, name_t } =  DefsHead::from(yystack.owned_value_at(3));
@@ -4714,7 +4716,7 @@ impl Parser {
 
 
   55 =>  /* endless_command_def: defs_head f_opt_paren_args "=" command "`rescue' modifier" arg  */
-  /* "src/parser/parse.y":999  */
+  /* "src/parser/parse.y":1001  */
                     {
                         self.builder.since(31, yystack.location_at (3))?;
                         let DefsHead { def_t, definee, dot_t, name_t } =  DefsHead::from(yystack.owned_value_at(5));
@@ -4756,7 +4758,7 @@ impl Parser {
 
 
   56 =>  /* command_rhs: command_call  */
-  /* "src/parser/parse.y":1040  */
+  /* "src/parser/parse.y":1042  */
                     {
                         let command_call =  BoxedNode::from(yystack.owned_value_at(0));
                         self.value_expr(&command_call)?;
@@ -4765,7 +4767,7 @@ impl Parser {
 
 
   57 =>  /* command_rhs: command_call "`rescue' modifier" stmt  */
-  /* "src/parser/parse.y":1046  */
+  /* "src/parser/parse.y":1048  */
                     {
                         let command_call =  BoxedNode::from(yystack.owned_value_at(2));
                         self.value_expr(&command_call)?;
@@ -4791,7 +4793,7 @@ impl Parser {
 
 
   58 =>  /* command_rhs: command_asgn  */
-  /* "src/parser/parse.y":1069  */
+  /* "src/parser/parse.y":1071  */
                     {
                         let command_asgn =  BoxedNode::from(yystack.owned_value_at(0));
                         if matches!(*command_asgn, Node::OpAsgn(_) | Node::OrAsgn(_) | Node::AndAsgn(_)) {
@@ -4802,14 +4804,14 @@ impl Parser {
 
 
   59 =>  /* expr: command_call  */
-  /* "src/parser/parse.y":1079  */
+  /* "src/parser/parse.y":1081  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   60 =>  /* expr: expr "`and'" expr  */
-  /* "src/parser/parse.y":1083  */
+  /* "src/parser/parse.y":1085  */
                     {
                         yyval = Value::Node(
                             self.builder.logical_op(
@@ -4823,7 +4825,7 @@ impl Parser {
 
 
   61 =>  /* expr: expr "`or'" expr  */
-  /* "src/parser/parse.y":1094  */
+  /* "src/parser/parse.y":1096  */
                     {
                         yyval = Value::Node(
                             self.builder.logical_op(
@@ -4837,7 +4839,7 @@ impl Parser {
 
 
   62 =>  /* expr: "`not'" opt_nl expr  */
-  /* "src/parser/parse.y":1105  */
+  /* "src/parser/parse.y":1107  */
                     {
                         yyval = Value::Node(
                             self.builder.not_op(
@@ -4851,7 +4853,7 @@ impl Parser {
 
 
   63 =>  /* expr: "!" command_call  */
-  /* "src/parser/parse.y":1116  */
+  /* "src/parser/parse.y":1118  */
                     {
                         yyval = Value::Node(
                             self.builder.not_op(
@@ -4865,7 +4867,7 @@ impl Parser {
 
 
   64 =>  /* @4: %empty  */
-  /* "src/parser/parse.y":1127  */
+  /* "src/parser/parse.y":1129  */
                     {
                         let arg = match yystack.borrow_value_at(1) {
                             Value::Node(node) => node,
@@ -4884,7 +4886,7 @@ impl Parser {
 
 
   65 =>  /* expr: arg "=>" @4 p_top_expr_body  */
-  /* "src/parser/parse.y":1143  */
+  /* "src/parser/parse.y":1145  */
                     {
                         self.builder.since(30, yystack.location_at (2))?;
                         let pattern =  BoxedNode::from(yystack.owned_value_at(0));
@@ -4904,7 +4906,7 @@ impl Parser {
 
 
   66 =>  /* @5: %empty  */
-  /* "src/parser/parse.y":1160  */
+  /* "src/parser/parse.y":1162  */
                     {
                         let arg = match yystack.borrow_value_at(1) {
                             Value::Node(node) => node,
@@ -4923,7 +4925,7 @@ impl Parser {
 
 
   67 =>  /* expr: arg "`in'" @5 p_top_expr_body  */
-  /* "src/parser/parse.y":1176  */
+  /* "src/parser/parse.y":1178  */
                     {
                         self.builder.since(27, yystack.location_at (2))?;
                         let pattern =  BoxedNode::from(yystack.owned_value_at(0));
@@ -4943,14 +4945,14 @@ impl Parser {
 
 
   68 =>  /* expr: arg  */
-  /* "src/parser/parse.y":1193  */
+  /* "src/parser/parse.y":1195  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   69 =>  /* def_name: fname  */
-  /* "src/parser/parse.y":1199  */
+  /* "src/parser/parse.y":1201  */
                     {
                         self.local_push();
                         self.current_arg_stack.push(None);
@@ -4969,7 +4971,7 @@ impl Parser {
 
 
   70 =>  /* defn_head: k_def def_name  */
-  /* "src/parser/parse.y":1217  */
+  /* "src/parser/parse.y":1219  */
                     {
                         yyval = Value::new_defn_head(
                             DefnHead {
@@ -4981,7 +4983,7 @@ impl Parser {
 
 
   71 =>  /* @6: %empty  */
-  /* "src/parser/parse.y":1228  */
+  /* "src/parser/parse.y":1230  */
                     {
                         self.yylexer.lex_state.set(EXPR_FNAME);
                         self.context.set_in_argdef(true);
@@ -4990,7 +4992,7 @@ impl Parser {
 
 
   72 =>  /* defs_head: k_def singleton dot_or_colon @6 def_name  */
-  /* "src/parser/parse.y":1234  */
+  /* "src/parser/parse.y":1236  */
                     {
                         self.yylexer.lex_state.set(EXPR_ENDFN|EXPR_LABEL);
 
@@ -5006,7 +5008,7 @@ impl Parser {
 
 
   73 =>  /* expr_value: expr  */
-  /* "src/parser/parse.y":1249  */
+  /* "src/parser/parse.y":1251  */
                     {
                         let expr =  BoxedNode::from(yystack.owned_value_at(0));
                         self.value_expr(&expr)?;
@@ -5015,7 +5017,7 @@ impl Parser {
 
 
   74 =>  /* @7: %empty  */
-  /* "src/parser/parse.y":1256  */
+  /* "src/parser/parse.y":1258  */
                     {
                         self.yylexer.cond.push(true);
                         yyval = Value::None;
@@ -5023,7 +5025,7 @@ impl Parser {
 
 
   75 =>  /* expr_value_do: @7 expr_value do  */
-  /* "src/parser/parse.y":1261  */
+  /* "src/parser/parse.y":1263  */
                     {
                         self.yylexer.cond.pop();
 
@@ -5037,28 +5039,28 @@ impl Parser {
 
 
   76 =>  /* command_call: command  */
-  /* "src/parser/parse.y":1275  */
+  /* "src/parser/parse.y":1277  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   77 =>  /* command_call: block_command  */
-  /* "src/parser/parse.y":1279  */
+  /* "src/parser/parse.y":1281  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   78 =>  /* block_command: block_call  */
-  /* "src/parser/parse.y":1285  */
+  /* "src/parser/parse.y":1287  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   79 =>  /* block_command: block_call call_op2 operation2 command_args  */
-  /* "src/parser/parse.y":1289  */
+  /* "src/parser/parse.y":1291  */
                     {
                         yyval = Value::Node(
                             self.builder.call_method(
@@ -5074,7 +5076,7 @@ impl Parser {
 
 
   80 =>  /* @8: %empty  */
-  /* "src/parser/parse.y":1304  */
+  /* "src/parser/parse.y":1306  */
                     {
                         yyval = Value::Context(self.context.dump());
                         self.context.set_in_block(true);
@@ -5082,7 +5084,7 @@ impl Parser {
 
 
   81 =>  /* cmd_brace_block: "{ arg" @8 brace_body "}"  */
-  /* "src/parser/parse.y":1309  */
+  /* "src/parser/parse.y":1311  */
                     {
                         self.context.set_in_block( Context::from(yystack.owned_value_at(2)).in_block());
                         let BraceBody { args_type, body } =  BraceBody::from(yystack.owned_value_at(1));
@@ -5098,14 +5100,14 @@ impl Parser {
 
 
   82 =>  /* fcall: operation  */
-  /* "src/parser/parse.y":1324  */
+  /* "src/parser/parse.y":1326  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   83 =>  /* command: fcall command_args  */
-  /* "src/parser/parse.y":1330  */
+  /* "src/parser/parse.y":1332  */
                     {
                         yyval = Value::Node(
                             self.builder.call_method(
@@ -5121,7 +5123,7 @@ impl Parser {
 
 
   84 =>  /* command: fcall command_args cmd_brace_block  */
-  /* "src/parser/parse.y":1343  */
+  /* "src/parser/parse.y":1345  */
                     {
                         let method_call = self.builder.call_method(
                             None,
@@ -5146,7 +5148,7 @@ impl Parser {
 
 
   85 =>  /* command: primary_value call_op operation2 command_args  */
-  /* "src/parser/parse.y":1365  */
+  /* "src/parser/parse.y":1367  */
                     {
                         yyval = Value::Node(
                             self.builder.call_method(
@@ -5162,7 +5164,7 @@ impl Parser {
 
 
   86 =>  /* command: primary_value call_op operation2 command_args cmd_brace_block  */
-  /* "src/parser/parse.y":1378  */
+  /* "src/parser/parse.y":1380  */
                     {
                         let method_call = self.builder.call_method(
                             Some( BoxedNode::from(yystack.owned_value_at(4))),
@@ -5187,7 +5189,7 @@ impl Parser {
 
 
   87 =>  /* command: primary_value "::" operation2 command_args  */
-  /* "src/parser/parse.y":1400  */
+  /* "src/parser/parse.y":1402  */
                     {
                         yyval = Value::Node(
                             self.builder.call_method(
@@ -5203,7 +5205,7 @@ impl Parser {
 
 
   88 =>  /* command: primary_value "::" operation2 command_args cmd_brace_block  */
-  /* "src/parser/parse.y":1413  */
+  /* "src/parser/parse.y":1415  */
                     {
                         let method_call = self.builder.call_method(
                             Some( BoxedNode::from(yystack.owned_value_at(4))),
@@ -5228,7 +5230,7 @@ impl Parser {
 
 
   89 =>  /* command: "`super'" command_args  */
-  /* "src/parser/parse.y":1435  */
+  /* "src/parser/parse.y":1437  */
                     {
                         yyval = Value::Node(
                             self.builder.keyword_cmd(
@@ -5243,7 +5245,7 @@ impl Parser {
 
 
   90 =>  /* command: "`yield'" command_args  */
-  /* "src/parser/parse.y":1447  */
+  /* "src/parser/parse.y":1449  */
                     {
                         yyval = Value::Node(
                             self.builder.keyword_cmd(
@@ -5258,7 +5260,7 @@ impl Parser {
 
 
   91 =>  /* command: k_return call_args  */
-  /* "src/parser/parse.y":1459  */
+  /* "src/parser/parse.y":1461  */
                     {
                         yyval = Value::Node(
                             self.builder.keyword_cmd(
@@ -5273,7 +5275,7 @@ impl Parser {
 
 
   92 =>  /* command: "`break'" call_args  */
-  /* "src/parser/parse.y":1471  */
+  /* "src/parser/parse.y":1473  */
                     {
                         yyval = Value::Node(
                             self.builder.keyword_cmd(
@@ -5288,7 +5290,7 @@ impl Parser {
 
 
   93 =>  /* command: "`next'" call_args  */
-  /* "src/parser/parse.y":1483  */
+  /* "src/parser/parse.y":1485  */
                     {
                         yyval = Value::Node(
                             self.builder.keyword_cmd(
@@ -5303,7 +5305,7 @@ impl Parser {
 
 
   94 =>  /* mlhs: mlhs_basic  */
-  /* "src/parser/parse.y":1497  */
+  /* "src/parser/parse.y":1499  */
                     {
                         yyval = Value::Node(
                             self.builder.multi_lhs(
@@ -5316,7 +5318,7 @@ impl Parser {
 
 
   95 =>  /* mlhs: "(" mlhs_inner rparen  */
-  /* "src/parser/parse.y":1507  */
+  /* "src/parser/parse.y":1509  */
                     {
                         yyval = Value::Node(
                             self.builder.begin(
@@ -5329,7 +5331,7 @@ impl Parser {
 
 
   96 =>  /* mlhs_inner: mlhs_basic  */
-  /* "src/parser/parse.y":1519  */
+  /* "src/parser/parse.y":1521  */
                     {
                         yyval = Value::Node(
                             self.builder.multi_lhs(
@@ -5342,7 +5344,7 @@ impl Parser {
 
 
   97 =>  /* mlhs_inner: "(" mlhs_inner rparen  */
-  /* "src/parser/parse.y":1529  */
+  /* "src/parser/parse.y":1531  */
                     {
                         yyval = Value::Node(
                             self.builder.begin(
@@ -5355,14 +5357,14 @@ impl Parser {
 
 
   98 =>  /* mlhs_basic: mlhs_head  */
-  /* "src/parser/parse.y":1541  */
+  /* "src/parser/parse.y":1543  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   99 =>  /* mlhs_basic: mlhs_head mlhs_item  */
-  /* "src/parser/parse.y":1545  */
+  /* "src/parser/parse.y":1547  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(1));
                         nodes.push(  Node::from(yystack.owned_value_at(0)) );
@@ -5371,7 +5373,7 @@ impl Parser {
 
 
   100 =>  /* mlhs_basic: mlhs_head "*" mlhs_node  */
-  /* "src/parser/parse.y":1551  */
+  /* "src/parser/parse.y":1553  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(2));
                         let mlhs_node = *self.builder.splat( Token::from(yystack.owned_value_at(1)), Some( BoxedNode::from(yystack.owned_value_at(0))));
@@ -5381,7 +5383,7 @@ impl Parser {
 
 
   101 =>  /* mlhs_basic: mlhs_head "*" mlhs_node "," mlhs_post  */
-  /* "src/parser/parse.y":1558  */
+  /* "src/parser/parse.y":1560  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(4));
                         let mlhs_node = *self.builder.splat( Token::from(yystack.owned_value_at(3)), Some( BoxedNode::from(yystack.owned_value_at(2))));
@@ -5396,7 +5398,7 @@ impl Parser {
 
 
   102 =>  /* mlhs_basic: mlhs_head "*"  */
-  /* "src/parser/parse.y":1570  */
+  /* "src/parser/parse.y":1572  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(1));
                         let splat = *self.builder.splat( Token::from(yystack.owned_value_at(0)), None);
@@ -5406,7 +5408,7 @@ impl Parser {
 
 
   103 =>  /* mlhs_basic: mlhs_head "*" "," mlhs_post  */
-  /* "src/parser/parse.y":1577  */
+  /* "src/parser/parse.y":1579  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(3));
                         let splat = *self.builder.splat( Token::from(yystack.owned_value_at(2)), None);
@@ -5421,7 +5423,7 @@ impl Parser {
 
 
   104 =>  /* mlhs_basic: "*" mlhs_node  */
-  /* "src/parser/parse.y":1589  */
+  /* "src/parser/parse.y":1591  */
                     {
                         yyval = Value::NodeList(
                             Box::new(
@@ -5437,7 +5439,7 @@ impl Parser {
 
 
   105 =>  /* mlhs_basic: "*" mlhs_node "," mlhs_post  */
-  /* "src/parser/parse.y":1602  */
+  /* "src/parser/parse.y":1604  */
                     {
                         let splat = *self.builder.splat( Token::from(yystack.owned_value_at(3)), Some( BoxedNode::from(yystack.owned_value_at(2))));
                         let mut mlhs_post =  NodeList::from(yystack.owned_value_at(0));
@@ -5451,7 +5453,7 @@ impl Parser {
 
 
   106 =>  /* mlhs_basic: "*"  */
-  /* "src/parser/parse.y":1613  */
+  /* "src/parser/parse.y":1615  */
                     {
                         yyval = Value::NodeList(
                             Box::new(
@@ -5467,7 +5469,7 @@ impl Parser {
 
 
   107 =>  /* mlhs_basic: "*" "," mlhs_post  */
-  /* "src/parser/parse.y":1626  */
+  /* "src/parser/parse.y":1628  */
                     {
                         let splat = *self.builder.splat( Token::from(yystack.owned_value_at(2)), None);
                         let mut mlhs_post =  NodeList::from(yystack.owned_value_at(0));
@@ -5481,14 +5483,14 @@ impl Parser {
 
 
   108 =>  /* mlhs_item: mlhs_node  */
-  /* "src/parser/parse.y":1639  */
+  /* "src/parser/parse.y":1641  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   109 =>  /* mlhs_item: "(" mlhs_inner rparen  */
-  /* "src/parser/parse.y":1643  */
+  /* "src/parser/parse.y":1645  */
                     {
                         yyval = Value::Node(
                             self.builder.begin(
@@ -5501,14 +5503,14 @@ impl Parser {
 
 
   110 =>  /* mlhs_head: mlhs_item ","  */
-  /* "src/parser/parse.y":1655  */
+  /* "src/parser/parse.y":1657  */
                     {
                         yyval = Value::NodeList( Box::new(vec![  Node::from(yystack.owned_value_at(1)) ]) );
                     },
 
 
   111 =>  /* mlhs_head: mlhs_head mlhs_item ","  */
-  /* "src/parser/parse.y":1659  */
+  /* "src/parser/parse.y":1661  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(2));
                         nodes.push(  Node::from(yystack.owned_value_at(1)) );
@@ -5517,14 +5519,14 @@ impl Parser {
 
 
   112 =>  /* mlhs_post: mlhs_item  */
-  /* "src/parser/parse.y":1667  */
+  /* "src/parser/parse.y":1669  */
                     {
                         yyval = Value::NodeList( Box::new(vec![  Node::from(yystack.owned_value_at(0)) ]) );
                     },
 
 
   113 =>  /* mlhs_post: mlhs_post "," mlhs_item  */
-  /* "src/parser/parse.y":1671  */
+  /* "src/parser/parse.y":1673  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(2));
                         nodes.push(  Node::from(yystack.owned_value_at(0)) );
@@ -5533,7 +5535,7 @@ impl Parser {
 
 
   114 =>  /* mlhs_node: user_variable  */
-  /* "src/parser/parse.y":1679  */
+  /* "src/parser/parse.y":1681  */
                     {
                         yyval = Value::Node(
                             self.builder.assignable( BoxedNode::from(yystack.owned_value_at(0)))?
@@ -5542,7 +5544,7 @@ impl Parser {
 
 
   115 =>  /* mlhs_node: keyword_variable  */
-  /* "src/parser/parse.y":1685  */
+  /* "src/parser/parse.y":1687  */
                     {
                         yyval = Value::Node(
                             self.builder.assignable( BoxedNode::from(yystack.owned_value_at(0)))?
@@ -5551,7 +5553,7 @@ impl Parser {
 
 
   116 =>  /* mlhs_node: primary_value "[ (tLBRACK2)" opt_call_args rbracket  */
-  /* "src/parser/parse.y":1691  */
+  /* "src/parser/parse.y":1693  */
                     {
                         yyval = Value::Node(
                             self.builder.index_asgn(
@@ -5565,7 +5567,7 @@ impl Parser {
 
 
   117 =>  /* mlhs_node: primary_value call_op "local variable or method"  */
-  /* "src/parser/parse.y":1702  */
+  /* "src/parser/parse.y":1704  */
                     {
                         let op_t =  Token::from(yystack.owned_value_at(1));
                         if op_t.token_type == Lexer::tANDDOT && self.version >= 27 {
@@ -5583,7 +5585,7 @@ impl Parser {
 
 
   118 =>  /* mlhs_node: primary_value "::" "local variable or method"  */
-  /* "src/parser/parse.y":1717  */
+  /* "src/parser/parse.y":1719  */
                     {
                         yyval = Value::Node(
                             self.builder.attr_asgn(
@@ -5596,7 +5598,7 @@ impl Parser {
 
 
   119 =>  /* mlhs_node: primary_value call_op "constant"  */
-  /* "src/parser/parse.y":1727  */
+  /* "src/parser/parse.y":1729  */
                     {
                         let op_t =  Token::from(yystack.owned_value_at(1));
                         if op_t.token_type == Lexer::tANDDOT && self.version >= 27 {
@@ -5614,7 +5616,7 @@ impl Parser {
 
 
   120 =>  /* mlhs_node: primary_value "::" "constant"  */
-  /* "src/parser/parse.y":1742  */
+  /* "src/parser/parse.y":1744  */
                     {
                         yyval = Value::Node(
                             self.builder.assignable(
@@ -5629,7 +5631,7 @@ impl Parser {
 
 
   121 =>  /* mlhs_node: ":: at EXPR_BEG" "constant"  */
-  /* "src/parser/parse.y":1754  */
+  /* "src/parser/parse.y":1756  */
                     {
                         yyval = Value::Node(
                             self.builder.assignable(
@@ -5643,7 +5645,7 @@ impl Parser {
 
 
   122 =>  /* mlhs_node: backref  */
-  /* "src/parser/parse.y":1765  */
+  /* "src/parser/parse.y":1767  */
                     {
                         yyval = Value::Node(
                             self.builder.assignable(
@@ -5654,7 +5656,7 @@ impl Parser {
 
 
   123 =>  /* lhs: user_variable  */
-  /* "src/parser/parse.y":1775  */
+  /* "src/parser/parse.y":1777  */
                     {
                         yyval = Value::Node(
                             self.builder.assignable( BoxedNode::from(yystack.owned_value_at(0)))?
@@ -5663,7 +5665,7 @@ impl Parser {
 
 
   124 =>  /* lhs: keyword_variable  */
-  /* "src/parser/parse.y":1781  */
+  /* "src/parser/parse.y":1783  */
                     {
                         yyval = Value::Node(
                             self.builder.assignable( BoxedNode::from(yystack.owned_value_at(0)))?
@@ -5672,7 +5674,7 @@ impl Parser {
 
 
   125 =>  /* lhs: primary_value "[ (tLBRACK2)" opt_call_args rbracket  */
-  /* "src/parser/parse.y":1787  */
+  /* "src/parser/parse.y":1789  */
                     {
                         yyval = Value::Node(
                             self.builder.index_asgn(
@@ -5686,7 +5688,7 @@ impl Parser {
 
 
   126 =>  /* lhs: primary_value call_op "local variable or method"  */
-  /* "src/parser/parse.y":1798  */
+  /* "src/parser/parse.y":1800  */
                     {
                         yyval = Value::Node(
                             self.builder.attr_asgn(
@@ -5699,7 +5701,7 @@ impl Parser {
 
 
   127 =>  /* lhs: primary_value "::" "local variable or method"  */
-  /* "src/parser/parse.y":1808  */
+  /* "src/parser/parse.y":1810  */
                     {
                         yyval = Value::Node(
                             self.builder.attr_asgn(
@@ -5712,7 +5714,7 @@ impl Parser {
 
 
   128 =>  /* lhs: primary_value call_op "constant"  */
-  /* "src/parser/parse.y":1818  */
+  /* "src/parser/parse.y":1820  */
                     {
                         yyval = Value::Node(
                             self.builder.attr_asgn(
@@ -5725,7 +5727,7 @@ impl Parser {
 
 
   129 =>  /* lhs: primary_value "::" "constant"  */
-  /* "src/parser/parse.y":1828  */
+  /* "src/parser/parse.y":1830  */
                     {
                         yyval = Value::Node(
                             self.builder.assignable(
@@ -5740,7 +5742,7 @@ impl Parser {
 
 
   130 =>  /* lhs: ":: at EXPR_BEG" "constant"  */
-  /* "src/parser/parse.y":1840  */
+  /* "src/parser/parse.y":1842  */
                     {
                         yyval = Value::Node(
                             self.builder.assignable(
@@ -5754,7 +5756,7 @@ impl Parser {
 
 
   131 =>  /* lhs: backref  */
-  /* "src/parser/parse.y":1851  */
+  /* "src/parser/parse.y":1853  */
                     {
                         yyval = Value::Node(
                             self.builder.assignable(
@@ -5765,21 +5767,21 @@ impl Parser {
 
 
   132 =>  /* cname: "local variable or method"  */
-  /* "src/parser/parse.y":1861  */
+  /* "src/parser/parse.y":1863  */
                     {
                         return self.yyerror(yystack.location_at (0), DiagnosticMessage::ClassOrModuleNameMustBeConstant {});
                     },
 
 
   133 =>  /* cname: "constant"  */
-  /* "src/parser/parse.y":1865  */
+  /* "src/parser/parse.y":1867  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   134 =>  /* cpath: ":: at EXPR_BEG" cname  */
-  /* "src/parser/parse.y":1871  */
+  /* "src/parser/parse.y":1873  */
                     {
                         yyval = Value::Node(
                             self.builder.const_global( Token::from(yystack.owned_value_at(1)),  Token::from(yystack.owned_value_at(0)))
@@ -5788,7 +5790,7 @@ impl Parser {
 
 
   135 =>  /* cpath: cname  */
-  /* "src/parser/parse.y":1877  */
+  /* "src/parser/parse.y":1879  */
                     {
                         yyval = Value::Node(
                             self.builder.const_( Token::from(yystack.owned_value_at(0)))
@@ -5797,7 +5799,7 @@ impl Parser {
 
 
   136 =>  /* cpath: primary_value "::" cname  */
-  /* "src/parser/parse.y":1883  */
+  /* "src/parser/parse.y":1885  */
                     {
                         yyval = Value::Node(
                             self.builder.const_fetch(
@@ -5810,28 +5812,28 @@ impl Parser {
 
 
   137 =>  /* fname: "local variable or method"  */
-  /* "src/parser/parse.y":1895  */
+  /* "src/parser/parse.y":1897  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   138 =>  /* fname: "constant"  */
-  /* "src/parser/parse.y":1899  */
+  /* "src/parser/parse.y":1901  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   139 =>  /* fname: "method"  */
-  /* "src/parser/parse.y":1903  */
+  /* "src/parser/parse.y":1905  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   140 =>  /* fname: op  */
-  /* "src/parser/parse.y":1907  */
+  /* "src/parser/parse.y":1909  */
                     {
                         self.yylexer.lex_state.set(EXPR_ENDFN);
                         yyval =  yystack.owned_value_at(0);
@@ -5839,14 +5841,14 @@ impl Parser {
 
 
   141 =>  /* fname: reswords  */
-  /* "src/parser/parse.y":1912  */
+  /* "src/parser/parse.y":1914  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   142 =>  /* fitem: fname  */
-  /* "src/parser/parse.y":1918  */
+  /* "src/parser/parse.y":1920  */
                     {
                         yyval = Value::Node(
                             self.builder.symbol_internal( Token::from(yystack.owned_value_at(0)))
@@ -5855,21 +5857,21 @@ impl Parser {
 
 
   143 =>  /* fitem: symbol  */
-  /* "src/parser/parse.y":1924  */
+  /* "src/parser/parse.y":1926  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   144 =>  /* undef_list: fitem  */
-  /* "src/parser/parse.y":1930  */
+  /* "src/parser/parse.y":1932  */
                     {
                         yyval = Value::NodeList( Box::new(vec![  Node::from(yystack.owned_value_at(0)) ]) );
                     },
 
 
   145 =>  /* @9: %empty  */
-  /* "src/parser/parse.y":1934  */
+  /* "src/parser/parse.y":1936  */
                     {
                         self.yylexer.lex_state.set(EXPR_FNAME|EXPR_FITEM);
                         yyval = Value::None;
@@ -5877,7 +5879,7 @@ impl Parser {
 
 
   146 =>  /* undef_list: undef_list "," @9 fitem  */
-  /* "src/parser/parse.y":1939  */
+  /* "src/parser/parse.y":1941  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(3));
                         nodes.push(  Node::from(yystack.owned_value_at(0)) );
@@ -5886,362 +5888,362 @@ impl Parser {
 
 
   147 =>  /* op: "|"  */
-  /* "src/parser/parse.y":1946  */
-                             { yyval =  yystack.owned_value_at(0); },
-
-
-  148 =>  /* op: "^"  */
-  /* "src/parser/parse.y":1947  */
-                             { yyval =  yystack.owned_value_at(0); },
-
-
-  149 =>  /* op: "& (tAMPER2)"  */
   /* "src/parser/parse.y":1948  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
-  150 =>  /* op: "<=>"  */
+  148 =>  /* op: "^"  */
   /* "src/parser/parse.y":1949  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
-  151 =>  /* op: "=="  */
+  149 =>  /* op: "& (tAMPER2)"  */
   /* "src/parser/parse.y":1950  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
-  152 =>  /* op: "==="  */
+  150 =>  /* op: "<=>"  */
   /* "src/parser/parse.y":1951  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
-  153 =>  /* op: "=~"  */
+  151 =>  /* op: "=="  */
   /* "src/parser/parse.y":1952  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
-  154 =>  /* op: "!~"  */
+  152 =>  /* op: "==="  */
   /* "src/parser/parse.y":1953  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
-  155 =>  /* op: ">"  */
+  153 =>  /* op: "=~"  */
   /* "src/parser/parse.y":1954  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
-  156 =>  /* op: ">="  */
+  154 =>  /* op: "!~"  */
   /* "src/parser/parse.y":1955  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
-  157 =>  /* op: "<"  */
+  155 =>  /* op: ">"  */
   /* "src/parser/parse.y":1956  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
-  158 =>  /* op: "<="  */
+  156 =>  /* op: ">="  */
   /* "src/parser/parse.y":1957  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
-  159 =>  /* op: "!="  */
+  157 =>  /* op: "<"  */
   /* "src/parser/parse.y":1958  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
-  160 =>  /* op: "<<"  */
+  158 =>  /* op: "<="  */
   /* "src/parser/parse.y":1959  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
-  161 =>  /* op: ">>"  */
+  159 =>  /* op: "!="  */
   /* "src/parser/parse.y":1960  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
-  162 =>  /* op: "+"  */
+  160 =>  /* op: "<<"  */
   /* "src/parser/parse.y":1961  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
-  163 =>  /* op: "-"  */
+  161 =>  /* op: ">>"  */
   /* "src/parser/parse.y":1962  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
-  164 =>  /* op: "* (tSTAR2)"  */
+  162 =>  /* op: "+"  */
   /* "src/parser/parse.y":1963  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
-  165 =>  /* op: "*"  */
+  163 =>  /* op: "-"  */
   /* "src/parser/parse.y":1964  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
-  166 =>  /* op: "/"  */
+  164 =>  /* op: "* (tSTAR2)"  */
   /* "src/parser/parse.y":1965  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
-  167 =>  /* op: "%"  */
+  165 =>  /* op: "*"  */
   /* "src/parser/parse.y":1966  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
-  168 =>  /* op: "**"  */
+  166 =>  /* op: "/"  */
   /* "src/parser/parse.y":1967  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
-  169 =>  /* op: "**arg"  */
+  167 =>  /* op: "%"  */
   /* "src/parser/parse.y":1968  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
-  170 =>  /* op: "!"  */
+  168 =>  /* op: "**"  */
   /* "src/parser/parse.y":1969  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
-  171 =>  /* op: "~"  */
+  169 =>  /* op: "**arg"  */
   /* "src/parser/parse.y":1970  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
-  172 =>  /* op: "unary+"  */
+  170 =>  /* op: "!"  */
   /* "src/parser/parse.y":1971  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
-  173 =>  /* op: "unary-"  */
+  171 =>  /* op: "~"  */
   /* "src/parser/parse.y":1972  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
-  174 =>  /* op: "[]"  */
+  172 =>  /* op: "unary+"  */
   /* "src/parser/parse.y":1973  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
-  175 =>  /* op: "[]="  */
+  173 =>  /* op: "unary-"  */
   /* "src/parser/parse.y":1974  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
-  176 =>  /* op: "`"  */
+  174 =>  /* op: "[]"  */
   /* "src/parser/parse.y":1975  */
                              { yyval =  yystack.owned_value_at(0); },
 
 
+  175 =>  /* op: "[]="  */
+  /* "src/parser/parse.y":1976  */
+                             { yyval =  yystack.owned_value_at(0); },
+
+
+  176 =>  /* op: "`"  */
+  /* "src/parser/parse.y":1977  */
+                             { yyval =  yystack.owned_value_at(0); },
+
+
   177 =>  /* reswords: "`__LINE__'"  */
-  /* "src/parser/parse.y":1978  */
-                                { yyval =  yystack.owned_value_at(0); },
-
-
-  178 =>  /* reswords: "`__FILE__'"  */
-  /* "src/parser/parse.y":1979  */
-                                { yyval =  yystack.owned_value_at(0); },
-
-
-  179 =>  /* reswords: "`__ENCODING__'"  */
   /* "src/parser/parse.y":1980  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  180 =>  /* reswords: "`BEGIN'"  */
+  178 =>  /* reswords: "`__FILE__'"  */
   /* "src/parser/parse.y":1981  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  181 =>  /* reswords: "`END'"  */
+  179 =>  /* reswords: "`__ENCODING__'"  */
   /* "src/parser/parse.y":1982  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  182 =>  /* reswords: "`alias'"  */
+  180 =>  /* reswords: "`BEGIN'"  */
   /* "src/parser/parse.y":1983  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  183 =>  /* reswords: "`and'"  */
+  181 =>  /* reswords: "`END'"  */
   /* "src/parser/parse.y":1984  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  184 =>  /* reswords: "`begin'"  */
+  182 =>  /* reswords: "`alias'"  */
   /* "src/parser/parse.y":1985  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  185 =>  /* reswords: "`break'"  */
+  183 =>  /* reswords: "`and'"  */
   /* "src/parser/parse.y":1986  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  186 =>  /* reswords: "`case'"  */
+  184 =>  /* reswords: "`begin'"  */
   /* "src/parser/parse.y":1987  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  187 =>  /* reswords: "`class'"  */
+  185 =>  /* reswords: "`break'"  */
   /* "src/parser/parse.y":1988  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  188 =>  /* reswords: "`def'"  */
+  186 =>  /* reswords: "`case'"  */
   /* "src/parser/parse.y":1989  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  189 =>  /* reswords: "`defined?'"  */
+  187 =>  /* reswords: "`class'"  */
   /* "src/parser/parse.y":1990  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  190 =>  /* reswords: "`do'"  */
+  188 =>  /* reswords: "`def'"  */
   /* "src/parser/parse.y":1991  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  191 =>  /* reswords: "`else'"  */
+  189 =>  /* reswords: "`defined?'"  */
   /* "src/parser/parse.y":1992  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  192 =>  /* reswords: "`elsif'"  */
+  190 =>  /* reswords: "`do'"  */
   /* "src/parser/parse.y":1993  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  193 =>  /* reswords: "`end'"  */
+  191 =>  /* reswords: "`else'"  */
   /* "src/parser/parse.y":1994  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  194 =>  /* reswords: "`ensure'"  */
+  192 =>  /* reswords: "`elsif'"  */
   /* "src/parser/parse.y":1995  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  195 =>  /* reswords: "`false'"  */
+  193 =>  /* reswords: "`end'"  */
   /* "src/parser/parse.y":1996  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  196 =>  /* reswords: "`for'"  */
+  194 =>  /* reswords: "`ensure'"  */
   /* "src/parser/parse.y":1997  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  197 =>  /* reswords: "`in'"  */
+  195 =>  /* reswords: "`false'"  */
   /* "src/parser/parse.y":1998  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  198 =>  /* reswords: "`module'"  */
+  196 =>  /* reswords: "`for'"  */
   /* "src/parser/parse.y":1999  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  199 =>  /* reswords: "`next'"  */
+  197 =>  /* reswords: "`in'"  */
   /* "src/parser/parse.y":2000  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  200 =>  /* reswords: "`nil'"  */
+  198 =>  /* reswords: "`module'"  */
   /* "src/parser/parse.y":2001  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  201 =>  /* reswords: "`not'"  */
+  199 =>  /* reswords: "`next'"  */
   /* "src/parser/parse.y":2002  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  202 =>  /* reswords: "`or'"  */
+  200 =>  /* reswords: "`nil'"  */
   /* "src/parser/parse.y":2003  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  203 =>  /* reswords: "`redo'"  */
+  201 =>  /* reswords: "`not'"  */
   /* "src/parser/parse.y":2004  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  204 =>  /* reswords: "`rescue'"  */
+  202 =>  /* reswords: "`or'"  */
   /* "src/parser/parse.y":2005  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  205 =>  /* reswords: "`retry'"  */
+  203 =>  /* reswords: "`redo'"  */
   /* "src/parser/parse.y":2006  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  206 =>  /* reswords: "`return'"  */
+  204 =>  /* reswords: "`rescue'"  */
   /* "src/parser/parse.y":2007  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  207 =>  /* reswords: "`self'"  */
+  205 =>  /* reswords: "`retry'"  */
   /* "src/parser/parse.y":2008  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  208 =>  /* reswords: "`super'"  */
+  206 =>  /* reswords: "`return'"  */
   /* "src/parser/parse.y":2009  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  209 =>  /* reswords: "`then'"  */
+  207 =>  /* reswords: "`self'"  */
   /* "src/parser/parse.y":2010  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  210 =>  /* reswords: "`true'"  */
+  208 =>  /* reswords: "`super'"  */
   /* "src/parser/parse.y":2011  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  211 =>  /* reswords: "`undef'"  */
+  209 =>  /* reswords: "`then'"  */
   /* "src/parser/parse.y":2012  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  212 =>  /* reswords: "`when'"  */
+  210 =>  /* reswords: "`true'"  */
   /* "src/parser/parse.y":2013  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  213 =>  /* reswords: "`yield'"  */
+  211 =>  /* reswords: "`undef'"  */
   /* "src/parser/parse.y":2014  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  214 =>  /* reswords: "`if'"  */
+  212 =>  /* reswords: "`when'"  */
   /* "src/parser/parse.y":2015  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  215 =>  /* reswords: "`unless'"  */
+  213 =>  /* reswords: "`yield'"  */
   /* "src/parser/parse.y":2016  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  216 =>  /* reswords: "`while'"  */
+  214 =>  /* reswords: "`if'"  */
   /* "src/parser/parse.y":2017  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
-  217 =>  /* reswords: "`until'"  */
+  215 =>  /* reswords: "`unless'"  */
   /* "src/parser/parse.y":2018  */
                                 { yyval =  yystack.owned_value_at(0); },
 
 
+  216 =>  /* reswords: "`while'"  */
+  /* "src/parser/parse.y":2019  */
+                                { yyval =  yystack.owned_value_at(0); },
+
+
+  217 =>  /* reswords: "`until'"  */
+  /* "src/parser/parse.y":2020  */
+                                { yyval =  yystack.owned_value_at(0); },
+
+
   218 =>  /* arg: lhs "=" arg_rhs  */
-  /* "src/parser/parse.y":2022  */
+  /* "src/parser/parse.y":2024  */
                     {
                         yyval = Value::Node(
                             self.builder.assign(
@@ -6254,7 +6256,7 @@ impl Parser {
 
 
   219 =>  /* arg: var_lhs "operator-assignment" arg_rhs  */
-  /* "src/parser/parse.y":2032  */
+  /* "src/parser/parse.y":2034  */
                     {
                         yyval = Value::Node(
                             self.builder.op_assign_value(
@@ -6267,7 +6269,7 @@ impl Parser {
 
 
   220 =>  /* arg: primary_value "[ (tLBRACK2)" opt_call_args rbracket "operator-assignment" arg_rhs  */
-  /* "src/parser/parse.y":2042  */
+  /* "src/parser/parse.y":2044  */
                     {
                         yyval = Value::Node(
                             self.builder.op_assign(
@@ -6285,7 +6287,7 @@ impl Parser {
 
 
   221 =>  /* arg: primary_value call_op "local variable or method" "operator-assignment" arg_rhs  */
-  /* "src/parser/parse.y":2057  */
+  /* "src/parser/parse.y":2059  */
                     {
                         yyval = Value::Node(
                             self.builder.op_assign(
@@ -6305,7 +6307,7 @@ impl Parser {
 
 
   222 =>  /* arg: primary_value call_op "constant" "operator-assignment" arg_rhs  */
-  /* "src/parser/parse.y":2074  */
+  /* "src/parser/parse.y":2076  */
                     {
                         yyval = Value::Node(
                             self.builder.op_assign(
@@ -6325,7 +6327,7 @@ impl Parser {
 
 
   223 =>  /* arg: primary_value "::" "local variable or method" "operator-assignment" arg_rhs  */
-  /* "src/parser/parse.y":2091  */
+  /* "src/parser/parse.y":2093  */
                     {
                         yyval = Value::Node(
                             self.builder.op_assign(
@@ -6345,7 +6347,7 @@ impl Parser {
 
 
   224 =>  /* arg: primary_value "::" "constant" "operator-assignment" arg_rhs  */
-  /* "src/parser/parse.y":2108  */
+  /* "src/parser/parse.y":2110  */
                     {
                         let const_ = self.builder.const_op_assignable(
                             self.builder.const_fetch(
@@ -6365,7 +6367,7 @@ impl Parser {
 
 
   225 =>  /* arg: ":: at EXPR_BEG" "constant" "operator-assignment" arg_rhs  */
-  /* "src/parser/parse.y":2125  */
+  /* "src/parser/parse.y":2127  */
                     {
                         let const_ = self.builder.const_op_assignable(
                             self.builder.const_global(
@@ -6384,7 +6386,7 @@ impl Parser {
 
 
   226 =>  /* arg: backref "operator-assignment" arg_rhs  */
-  /* "src/parser/parse.y":2141  */
+  /* "src/parser/parse.y":2143  */
                     {
                         yyval = Value::Node(
                             self.builder.op_assign(
@@ -6397,7 +6399,7 @@ impl Parser {
 
 
   227 =>  /* arg: arg ".." arg  */
-  /* "src/parser/parse.y":2151  */
+  /* "src/parser/parse.y":2153  */
                     {
                         let left =  BoxedNode::from(yystack.owned_value_at(2));
                         self.value_expr(&left)?;
@@ -6416,7 +6418,7 @@ impl Parser {
 
 
   228 =>  /* arg: arg "..." arg  */
-  /* "src/parser/parse.y":2167  */
+  /* "src/parser/parse.y":2169  */
                     {
                         let left =  BoxedNode::from(yystack.owned_value_at(2));
                         self.value_expr(&left)?;
@@ -6435,7 +6437,7 @@ impl Parser {
 
 
   229 =>  /* arg: arg ".."  */
-  /* "src/parser/parse.y":2183  */
+  /* "src/parser/parse.y":2185  */
                     {
                         self.builder.since_after(26, yystack.location_at (0))?;
                         let left =  BoxedNode::from(yystack.owned_value_at(1));
@@ -6452,7 +6454,7 @@ impl Parser {
 
 
   230 =>  /* arg: arg "..."  */
-  /* "src/parser/parse.y":2197  */
+  /* "src/parser/parse.y":2199  */
                     {
                         self.builder.since_after(26, yystack.location_at (0))?;
                         let left =  BoxedNode::from(yystack.owned_value_at(1));
@@ -6469,7 +6471,7 @@ impl Parser {
 
 
   231 =>  /* arg: "(.." arg  */
-  /* "src/parser/parse.y":2211  */
+  /* "src/parser/parse.y":2213  */
                     {
                         let right =  BoxedNode::from(yystack.owned_value_at(0));
                         self.value_expr(&right)?;
@@ -6485,7 +6487,7 @@ impl Parser {
 
 
   232 =>  /* arg: "(..." arg  */
-  /* "src/parser/parse.y":2224  */
+  /* "src/parser/parse.y":2226  */
                     {
                         let right =  BoxedNode::from(yystack.owned_value_at(0));
                         self.value_expr(&right)?;
@@ -6501,7 +6503,7 @@ impl Parser {
 
 
   233 =>  /* arg: arg "+" arg  */
-  /* "src/parser/parse.y":2237  */
+  /* "src/parser/parse.y":2239  */
                     {
                         yyval = Value::Node(
                             self.builder.binary_op( BoxedNode::from(yystack.owned_value_at(2)),  Token::from(yystack.owned_value_at(1)),  BoxedNode::from(yystack.owned_value_at(0)))?
@@ -6510,7 +6512,7 @@ impl Parser {
 
 
   234 =>  /* arg: arg "-" arg  */
-  /* "src/parser/parse.y":2243  */
+  /* "src/parser/parse.y":2245  */
                     {
                         yyval = Value::Node(
                             self.builder.binary_op( BoxedNode::from(yystack.owned_value_at(2)),  Token::from(yystack.owned_value_at(1)),  BoxedNode::from(yystack.owned_value_at(0)))?
@@ -6519,7 +6521,7 @@ impl Parser {
 
 
   235 =>  /* arg: arg "* (tSTAR2)" arg  */
-  /* "src/parser/parse.y":2249  */
+  /* "src/parser/parse.y":2251  */
                     {
                         yyval = Value::Node(
                             self.builder.binary_op( BoxedNode::from(yystack.owned_value_at(2)),  Token::from(yystack.owned_value_at(1)),  BoxedNode::from(yystack.owned_value_at(0)))?
@@ -6528,7 +6530,7 @@ impl Parser {
 
 
   236 =>  /* arg: arg "/" arg  */
-  /* "src/parser/parse.y":2255  */
+  /* "src/parser/parse.y":2257  */
                     {
                         yyval = Value::Node(
                             self.builder.binary_op( BoxedNode::from(yystack.owned_value_at(2)),  Token::from(yystack.owned_value_at(1)),  BoxedNode::from(yystack.owned_value_at(0)))?
@@ -6537,7 +6539,7 @@ impl Parser {
 
 
   237 =>  /* arg: arg "%" arg  */
-  /* "src/parser/parse.y":2261  */
+  /* "src/parser/parse.y":2263  */
                     {
                         yyval = Value::Node(
                             self.builder.binary_op( BoxedNode::from(yystack.owned_value_at(2)),  Token::from(yystack.owned_value_at(1)),  BoxedNode::from(yystack.owned_value_at(0)))?
@@ -6546,7 +6548,7 @@ impl Parser {
 
 
   238 =>  /* arg: arg "**" arg  */
-  /* "src/parser/parse.y":2267  */
+  /* "src/parser/parse.y":2269  */
                     {
                         yyval = Value::Node(
                             self.builder.binary_op( BoxedNode::from(yystack.owned_value_at(2)),  Token::from(yystack.owned_value_at(1)),  BoxedNode::from(yystack.owned_value_at(0)))?
@@ -6555,7 +6557,7 @@ impl Parser {
 
 
   239 =>  /* arg: tUMINUS_NUM simple_numeric "**" arg  */
-  /* "src/parser/parse.y":2273  */
+  /* "src/parser/parse.y":2275  */
                     {
                         yyval = Value::Node(
                             self.builder.unary_op(
@@ -6571,7 +6573,7 @@ impl Parser {
 
 
   240 =>  /* arg: "unary+" arg  */
-  /* "src/parser/parse.y":2286  */
+  /* "src/parser/parse.y":2288  */
                     {
                         yyval = Value::Node(
                             self.builder.unary_op(
@@ -6583,7 +6585,7 @@ impl Parser {
 
 
   241 =>  /* arg: "unary-" arg  */
-  /* "src/parser/parse.y":2295  */
+  /* "src/parser/parse.y":2297  */
                     {
                         yyval = Value::Node(
                             self.builder.unary_op(
@@ -6595,7 +6597,7 @@ impl Parser {
 
 
   242 =>  /* arg: arg "|" arg  */
-  /* "src/parser/parse.y":2304  */
+  /* "src/parser/parse.y":2306  */
                     {
                         yyval = Value::Node(
                             self.builder.binary_op( BoxedNode::from(yystack.owned_value_at(2)),  Token::from(yystack.owned_value_at(1)),  BoxedNode::from(yystack.owned_value_at(0)))?
@@ -6604,7 +6606,7 @@ impl Parser {
 
 
   243 =>  /* arg: arg "^" arg  */
-  /* "src/parser/parse.y":2310  */
+  /* "src/parser/parse.y":2312  */
                     {
                         yyval = Value::Node(
                             self.builder.binary_op( BoxedNode::from(yystack.owned_value_at(2)),  Token::from(yystack.owned_value_at(1)),  BoxedNode::from(yystack.owned_value_at(0)))?
@@ -6613,7 +6615,7 @@ impl Parser {
 
 
   244 =>  /* arg: arg "& (tAMPER2)" arg  */
-  /* "src/parser/parse.y":2316  */
+  /* "src/parser/parse.y":2318  */
                     {
                         yyval = Value::Node(
                             self.builder.binary_op( BoxedNode::from(yystack.owned_value_at(2)),  Token::from(yystack.owned_value_at(1)),  BoxedNode::from(yystack.owned_value_at(0)))?
@@ -6622,7 +6624,7 @@ impl Parser {
 
 
   245 =>  /* arg: arg "<=>" arg  */
-  /* "src/parser/parse.y":2322  */
+  /* "src/parser/parse.y":2324  */
                     {
                         yyval = Value::Node(
                             self.builder.binary_op( BoxedNode::from(yystack.owned_value_at(2)),  Token::from(yystack.owned_value_at(1)),  BoxedNode::from(yystack.owned_value_at(0)))?
@@ -6631,14 +6633,14 @@ impl Parser {
 
 
   246 =>  /* arg: rel_expr  */
-  /* "src/parser/parse.y":2328  */
+  /* "src/parser/parse.y":2330  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   247 =>  /* arg: arg "==" arg  */
-  /* "src/parser/parse.y":2332  */
+  /* "src/parser/parse.y":2334  */
                     {
                         yyval = Value::Node(
                             self.builder.binary_op( BoxedNode::from(yystack.owned_value_at(2)),  Token::from(yystack.owned_value_at(1)),  BoxedNode::from(yystack.owned_value_at(0)))?
@@ -6647,7 +6649,7 @@ impl Parser {
 
 
   248 =>  /* arg: arg "===" arg  */
-  /* "src/parser/parse.y":2338  */
+  /* "src/parser/parse.y":2340  */
                     {
                         yyval = Value::Node(
                             self.builder.binary_op( BoxedNode::from(yystack.owned_value_at(2)),  Token::from(yystack.owned_value_at(1)),  BoxedNode::from(yystack.owned_value_at(0)))?
@@ -6656,7 +6658,7 @@ impl Parser {
 
 
   249 =>  /* arg: arg "!=" arg  */
-  /* "src/parser/parse.y":2344  */
+  /* "src/parser/parse.y":2346  */
                     {
                         yyval = Value::Node(
                             self.builder.binary_op( BoxedNode::from(yystack.owned_value_at(2)),  Token::from(yystack.owned_value_at(1)),  BoxedNode::from(yystack.owned_value_at(0)))?
@@ -6665,7 +6667,7 @@ impl Parser {
 
 
   250 =>  /* arg: arg "=~" arg  */
-  /* "src/parser/parse.y":2350  */
+  /* "src/parser/parse.y":2352  */
                     {
                         yyval = Value::Node(
                             self.builder.match_op( BoxedNode::from(yystack.owned_value_at(2)),  Token::from(yystack.owned_value_at(1)),  BoxedNode::from(yystack.owned_value_at(0)))?
@@ -6674,7 +6676,7 @@ impl Parser {
 
 
   251 =>  /* arg: arg "!~" arg  */
-  /* "src/parser/parse.y":2356  */
+  /* "src/parser/parse.y":2358  */
                     {
                         yyval = Value::Node(
                             self.builder.binary_op(
@@ -6687,7 +6689,7 @@ impl Parser {
 
 
   252 =>  /* arg: "!" arg  */
-  /* "src/parser/parse.y":2366  */
+  /* "src/parser/parse.y":2368  */
                     {
                         yyval = Value::Node(
                             self.builder.not_op(
@@ -6701,7 +6703,7 @@ impl Parser {
 
 
   253 =>  /* arg: "~" arg  */
-  /* "src/parser/parse.y":2377  */
+  /* "src/parser/parse.y":2379  */
                     {
                         yyval = Value::Node(
                             self.builder.unary_op(
@@ -6713,7 +6715,7 @@ impl Parser {
 
 
   254 =>  /* arg: arg "<<" arg  */
-  /* "src/parser/parse.y":2386  */
+  /* "src/parser/parse.y":2388  */
                     {
                         yyval = Value::Node(
                             self.builder.binary_op( BoxedNode::from(yystack.owned_value_at(2)),  Token::from(yystack.owned_value_at(1)),  BoxedNode::from(yystack.owned_value_at(0)))?
@@ -6722,7 +6724,7 @@ impl Parser {
 
 
   255 =>  /* arg: arg ">>" arg  */
-  /* "src/parser/parse.y":2392  */
+  /* "src/parser/parse.y":2394  */
                     {
                         yyval = Value::Node(
                             self.builder.binary_op( BoxedNode::from(yystack.owned_value_at(2)),  Token::from(yystack.owned_value_at(1)),  BoxedNode::from(yystack.owned_value_at(0)))?
@@ -6731,7 +6733,7 @@ impl Parser {
 
 
   256 =>  /* arg: arg "&&" arg  */
-  /* "src/parser/parse.y":2398  */
+  /* "src/parser/parse.y":2400  */
                     {
                         yyval = Value::Node(
                             self.builder.logical_op(
@@ -6745,7 +6747,7 @@ impl Parser {
 
 
   257 =>  /* arg: arg "||" arg  */
-  /* "src/parser/parse.y":2409  */
+  /* "src/parser/parse.y":2411  */
                     {
                         yyval = Value::Node(
                             self.builder.logical_op(
@@ -6759,7 +6761,7 @@ impl Parser {
 
 
   258 =>  /* @10: %empty  */
-  /* "src/parser/parse.y":2420  */
+  /* "src/parser/parse.y":2422  */
                     {
                         self.context.set_in_defined(true);
                         yyval = Value::None;
@@ -6767,7 +6769,7 @@ impl Parser {
 
 
   259 =>  /* arg: "`defined?'" opt_nl @10 arg  */
-  /* "src/parser/parse.y":2425  */
+  /* "src/parser/parse.y":2427  */
                     {
                         self.context.set_in_defined(false);
                         yyval = Value::Node(
@@ -6783,7 +6785,7 @@ impl Parser {
 
 
   260 =>  /* arg: arg tEH arg opt_nl tCOLON arg  */
-  /* "src/parser/parse.y":2438  */
+  /* "src/parser/parse.y":2440  */
                     {
                         let expr =  BoxedNode::from(yystack.owned_value_at(5));
                         self.value_expr(&expr)?;
@@ -6801,7 +6803,7 @@ impl Parser {
 
 
   261 =>  /* arg: defn_head f_opt_paren_args "=" endless_not  */
-  /* "src/parser/parse.y":2453  */
+  /* "src/parser/parse.y":2455  */
                     {
                         self.builder.since(33, yystack.location_at (1))?;
                         let DefnHead { def_t, name_t } =  DefnHead::from(yystack.owned_value_at(3));
@@ -6825,7 +6827,7 @@ impl Parser {
 
 
   262 =>  /* arg: defn_head f_opt_paren_args "=" arg  */
-  /* "src/parser/parse.y":2474  */
+  /* "src/parser/parse.y":2476  */
                     {
                         self.builder.since(30, yystack.location_at (1))?;
                         let DefnHead { def_t, name_t } =  DefnHead::from(yystack.owned_value_at(3));
@@ -6849,7 +6851,7 @@ impl Parser {
 
 
   263 =>  /* arg: defn_head f_opt_paren_args "=" arg "`rescue' modifier" arg  */
-  /* "src/parser/parse.y":2495  */
+  /* "src/parser/parse.y":2497  */
                     {
                         self.builder.since(30, yystack.location_at (3))?;
                         let DefnHead { def_t, name_t } =  DefnHead::from(yystack.owned_value_at(5));
@@ -6889,7 +6891,7 @@ impl Parser {
 
 
   264 =>  /* arg: defs_head f_opt_paren_args "=" arg  */
-  /* "src/parser/parse.y":2532  */
+  /* "src/parser/parse.y":2534  */
                     {
                         self.builder.since(30, yystack.location_at (1))?;
                         let DefsHead { def_t, definee, dot_t, name_t } =  DefsHead::from(yystack.owned_value_at(3));
@@ -6915,7 +6917,7 @@ impl Parser {
 
 
   265 =>  /* arg: defs_head f_opt_paren_args "=" arg "`rescue' modifier" arg  */
-  /* "src/parser/parse.y":2555  */
+  /* "src/parser/parse.y":2557  */
                     {
                         self.builder.since(30, yystack.location_at (3))?;
                         let DefsHead { def_t, definee, dot_t, name_t } =  DefsHead::from(yystack.owned_value_at(5));
@@ -6957,42 +6959,42 @@ impl Parser {
 
 
   266 =>  /* arg: primary  */
-  /* "src/parser/parse.y":2594  */
+  /* "src/parser/parse.y":2596  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   267 =>  /* relop: ">"  */
-  /* "src/parser/parse.y":2600  */
+  /* "src/parser/parse.y":2602  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   268 =>  /* relop: "<"  */
-  /* "src/parser/parse.y":2604  */
+  /* "src/parser/parse.y":2606  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   269 =>  /* relop: ">="  */
-  /* "src/parser/parse.y":2608  */
+  /* "src/parser/parse.y":2610  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   270 =>  /* relop: "<="  */
-  /* "src/parser/parse.y":2612  */
+  /* "src/parser/parse.y":2614  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   271 =>  /* rel_expr: arg relop arg  */
-  /* "src/parser/parse.y":2618  */
+  /* "src/parser/parse.y":2620  */
                     {
                         yyval = Value::Node(
                             self.builder.binary_op(
@@ -7005,7 +7007,7 @@ impl Parser {
 
 
   272 =>  /* rel_expr: rel_expr relop arg  */
-  /* "src/parser/parse.y":2628  */
+  /* "src/parser/parse.y":2630  */
                     {
                         let op_t =  Token::from(yystack.owned_value_at(1));
                         self.warn(
@@ -7023,7 +7025,7 @@ impl Parser {
 
 
   273 =>  /* arg_value: arg  */
-  /* "src/parser/parse.y":2645  */
+  /* "src/parser/parse.y":2647  */
                     {
                         let arg =  BoxedNode::from(yystack.owned_value_at(0));
                         self.value_expr(&arg)?;
@@ -7032,21 +7034,21 @@ impl Parser {
 
 
   274 =>  /* aref_args: none  */
-  /* "src/parser/parse.y":2653  */
+  /* "src/parser/parse.y":2655  */
                     {
                         yyval = Value::NodeList( Box::default() );
                     },
 
 
   275 =>  /* aref_args: args trailer  */
-  /* "src/parser/parse.y":2657  */
+  /* "src/parser/parse.y":2659  */
                     {
                         yyval =  yystack.owned_value_at(1);
                     },
 
 
   276 =>  /* aref_args: args "," assocs trailer  */
-  /* "src/parser/parse.y":2661  */
+  /* "src/parser/parse.y":2663  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(3));
                         nodes.push(
@@ -7061,7 +7063,7 @@ impl Parser {
 
 
   277 =>  /* aref_args: assocs trailer  */
-  /* "src/parser/parse.y":2673  */
+  /* "src/parser/parse.y":2675  */
                     {
                         yyval = Value::NodeList(
                             Box::new(
@@ -7078,7 +7080,7 @@ impl Parser {
 
 
   278 =>  /* arg_rhs: arg  */
-  /* "src/parser/parse.y":2689  */
+  /* "src/parser/parse.y":2691  */
                     {
                         let arg =  BoxedNode::from(yystack.owned_value_at(0));
                         self.value_expr(&arg)?;
@@ -7087,7 +7089,7 @@ impl Parser {
 
 
   279 =>  /* arg_rhs: arg "`rescue' modifier" arg  */
-  /* "src/parser/parse.y":2695  */
+  /* "src/parser/parse.y":2697  */
                     {
                         let arg =  BoxedNode::from(yystack.owned_value_at(2));
                         self.value_expr(&arg)?;
@@ -7113,7 +7115,7 @@ impl Parser {
 
 
   280 =>  /* paren_args: "( (tLPAREN2)" opt_call_args rparen  */
-  /* "src/parser/parse.y":2720  */
+  /* "src/parser/parse.y":2722  */
                     {
                         yyval = Value::new_paren_args(
                             ParenArgs {
@@ -7126,7 +7128,7 @@ impl Parser {
 
 
   281 =>  /* paren_args: "( (tLPAREN2)" block_command rparen  */
-  /* "src/parser/parse.y":2730  */
+  /* "src/parser/parse.y":2732  */
                     {
                         self.builder.since(34, yystack.location_at (1))?;
                         yyval = Value::new_paren_args(
@@ -7140,7 +7142,7 @@ impl Parser {
 
 
   282 =>  /* paren_args: "( (tLPAREN2)" args "," args_forward rparen  */
-  /* "src/parser/parse.y":2741  */
+  /* "src/parser/parse.y":2743  */
                     {
                         if !self.static_env.is_forward_args_declared() {
                             return self.yyerror(
@@ -7164,7 +7166,7 @@ impl Parser {
 
 
   283 =>  /* paren_args: "( (tLPAREN2)" args_forward rparen  */
-  /* "src/parser/parse.y":2762  */
+  /* "src/parser/parse.y":2764  */
                     {
                         if !self.static_env.is_forward_args_declared() {
                             return self.yyerror(yystack.location_at (1), DiagnosticMessage::UnexpectedToken { token_name: "tBDOT3".to_string() });
@@ -7181,7 +7183,7 @@ impl Parser {
 
 
   284 =>  /* opt_paren_args: none  */
-  /* "src/parser/parse.y":2778  */
+  /* "src/parser/parse.y":2780  */
                     {
                         yyval = Value::new_opt_paren_args(
                             OptParenArgs {
@@ -7194,7 +7196,7 @@ impl Parser {
 
 
   285 =>  /* opt_paren_args: paren_args  */
-  /* "src/parser/parse.y":2788  */
+  /* "src/parser/parse.y":2790  */
                     {
                         let ParenArgs { begin_t, args, end_t } =  ParenArgs::from(yystack.owned_value_at(0));
                         yyval = Value::new_opt_paren_args(
@@ -7208,28 +7210,28 @@ impl Parser {
 
 
   286 =>  /* opt_call_args: none  */
-  /* "src/parser/parse.y":2801  */
+  /* "src/parser/parse.y":2803  */
                     {
                         yyval = Value::NodeList( Box::default() );
                     },
 
 
   287 =>  /* opt_call_args: call_args  */
-  /* "src/parser/parse.y":2805  */
+  /* "src/parser/parse.y":2807  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   288 =>  /* opt_call_args: args ","  */
-  /* "src/parser/parse.y":2809  */
+  /* "src/parser/parse.y":2811  */
                     {
                         yyval =  yystack.owned_value_at(1);
                     },
 
 
   289 =>  /* opt_call_args: args "," assocs ","  */
-  /* "src/parser/parse.y":2813  */
+  /* "src/parser/parse.y":2815  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(3));
                         let pair = *self.builder.associate(None,  NodeList::from(yystack.owned_value_at(1)), None);
@@ -7239,7 +7241,7 @@ impl Parser {
 
 
   290 =>  /* opt_call_args: assocs ","  */
-  /* "src/parser/parse.y":2820  */
+  /* "src/parser/parse.y":2822  */
                     {
                         yyval = Value::NodeList(
                             Box::new(
@@ -7256,7 +7258,7 @@ impl Parser {
 
 
   291 =>  /* call_args: command  */
-  /* "src/parser/parse.y":2836  */
+  /* "src/parser/parse.y":2838  */
                     {
                         let command =  Node::from(yystack.owned_value_at(0));
                         self.value_expr(&command)?;
@@ -7265,7 +7267,7 @@ impl Parser {
 
 
   292 =>  /* call_args: endless_command_def  */
-  /* "src/parser/parse.y":2842  */
+  /* "src/parser/parse.y":2844  */
                     {
                         self.builder.since(40, yystack.location_at (0))?;
                         yyval = Value::NodeList( Box::new(vec![  Node::from(yystack.owned_value_at(0)) ]) );
@@ -7273,7 +7275,7 @@ impl Parser {
 
 
   293 =>  /* call_args: args opt_block_arg  */
-  /* "src/parser/parse.y":2847  */
+  /* "src/parser/parse.y":2849  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(1));
                         nodes.append(&mut  NodeList::from(yystack.owned_value_at(0)));
@@ -7283,7 +7285,7 @@ impl Parser {
 
 
   294 =>  /* call_args: assocs opt_block_arg  */
-  /* "src/parser/parse.y":2854  */
+  /* "src/parser/parse.y":2856  */
                     {
                         let hash = *self.builder.associate(None,  NodeList::from(yystack.owned_value_at(1)), None);
                         let mut opt_block_arg =  NodeList::from(yystack.owned_value_at(0));
@@ -7297,7 +7299,7 @@ impl Parser {
 
 
   295 =>  /* call_args: args "," assocs opt_block_arg  */
-  /* "src/parser/parse.y":2865  */
+  /* "src/parser/parse.y":2867  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(3));
                         let hash = *self.builder.associate(None,  NodeList::from(yystack.owned_value_at(1)), None);
@@ -7312,14 +7314,14 @@ impl Parser {
 
 
   296 =>  /* call_args: block_arg  */
-  /* "src/parser/parse.y":2877  */
+  /* "src/parser/parse.y":2879  */
                     {
                         yyval = Value::NodeList( Box::new(vec![  Node::from(yystack.owned_value_at(0)) ]) );
                     },
 
 
   297 =>  /* @11: %empty  */
-  /* "src/parser/parse.y":2882  */
+  /* "src/parser/parse.y":2884  */
                     {
                         yyval = Value::Cmdarg(self.yylexer.cmdarg.clone());
                         let lookahead = self.yylexer.version >= 24
@@ -7339,7 +7341,7 @@ impl Parser {
 
 
   298 =>  /* command_args: @11 call_args  */
-  /* "src/parser/parse.y":2899  */
+  /* "src/parser/parse.y":2901  */
                     {
                         let lookahead = matches!(self.last_token_type, Lexer::tLBRACE_ARG);
 
@@ -7356,7 +7358,7 @@ impl Parser {
 
 
   299 =>  /* block_arg: "&" arg_value  */
-  /* "src/parser/parse.y":2915  */
+  /* "src/parser/parse.y":2917  */
                     {
                         yyval = Value::Node(
                             self.builder.block_pass(
@@ -7368,7 +7370,7 @@ impl Parser {
 
 
   300 =>  /* block_arg: "&"  */
-  /* "src/parser/parse.y":2924  */
+  /* "src/parser/parse.y":2926  */
                     {
                         self.builder.since_after(31, yystack.location_at (0))?;
                         if !self.static_env.is_anonymous_blockarg_declared() {
@@ -7385,28 +7387,28 @@ impl Parser {
 
 
   301 =>  /* opt_block_arg: "," block_arg  */
-  /* "src/parser/parse.y":2940  */
+  /* "src/parser/parse.y":2942  */
                     {
                         yyval = Value::NodeList( Box::new(vec![  Node::from(yystack.owned_value_at(0)) ]) );
                     },
 
 
   302 =>  /* opt_block_arg: none  */
-  /* "src/parser/parse.y":2944  */
+  /* "src/parser/parse.y":2946  */
                     {
                         yyval = Value::NodeList( Box::default() );
                     },
 
 
   303 =>  /* args: arg_value  */
-  /* "src/parser/parse.y":2950  */
+  /* "src/parser/parse.y":2952  */
                     {
                         yyval = Value::NodeList( Box::new(vec![  Node::from(yystack.owned_value_at(0)) ]) );
                     },
 
 
   304 =>  /* args: "*" arg_value  */
-  /* "src/parser/parse.y":2954  */
+  /* "src/parser/parse.y":2956  */
                     {
                         yyval = Value::NodeList(
                             Box::new(
@@ -7422,7 +7424,7 @@ impl Parser {
 
 
   305 =>  /* args: "*"  */
-  /* "src/parser/parse.y":2967  */
+  /* "src/parser/parse.y":2969  */
                     {
                         yyval = Value::NodeList(
                             Box::new(
@@ -7433,7 +7435,7 @@ impl Parser {
 
 
   306 =>  /* args: args "," arg_value  */
-  /* "src/parser/parse.y":2975  */
+  /* "src/parser/parse.y":2977  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(2));
                         nodes.push(  Node::from(yystack.owned_value_at(0)) );
@@ -7442,7 +7444,7 @@ impl Parser {
 
 
   307 =>  /* args: args "," "*" arg_value  */
-  /* "src/parser/parse.y":2981  */
+  /* "src/parser/parse.y":2983  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(3));
                         let splat = *self.builder.splat( Token::from(yystack.owned_value_at(1)), Some( BoxedNode::from(yystack.owned_value_at(0))));
@@ -7452,7 +7454,7 @@ impl Parser {
 
 
   308 =>  /* args: args "," "*"  */
-  /* "src/parser/parse.y":2988  */
+  /* "src/parser/parse.y":2990  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(2));
                         nodes.push(*self.builder.forwarded_restarg( Token::from(yystack.owned_value_at(0)))?);
@@ -7461,7 +7463,7 @@ impl Parser {
 
 
   309 =>  /* mrhs_arg: mrhs  */
-  /* "src/parser/parse.y":2996  */
+  /* "src/parser/parse.y":2998  */
                     {
                         yyval = Value::Node(
                             self.builder.array(None,  NodeList::from(yystack.owned_value_at(0)), None)
@@ -7470,14 +7472,14 @@ impl Parser {
 
 
   310 =>  /* mrhs_arg: arg_value  */
-  /* "src/parser/parse.y":3002  */
+  /* "src/parser/parse.y":3004  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   311 =>  /* mrhs: args "," arg_value  */
-  /* "src/parser/parse.y":3008  */
+  /* "src/parser/parse.y":3010  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(2));
                         nodes.push(  Node::from(yystack.owned_value_at(0)) );
@@ -7486,7 +7488,7 @@ impl Parser {
 
 
   312 =>  /* mrhs: args "," "*" arg_value  */
-  /* "src/parser/parse.y":3014  */
+  /* "src/parser/parse.y":3016  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(3));
                         nodes.push(
@@ -7497,7 +7499,7 @@ impl Parser {
 
 
   313 =>  /* mrhs: "*" arg_value  */
-  /* "src/parser/parse.y":3022  */
+  /* "src/parser/parse.y":3024  */
                     {
                         yyval = Value::NodeList(
                             Box::new(
@@ -7513,77 +7515,77 @@ impl Parser {
 
 
   314 =>  /* primary: literal  */
-  /* "src/parser/parse.y":3037  */
+  /* "src/parser/parse.y":3039  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   315 =>  /* primary: strings  */
-  /* "src/parser/parse.y":3041  */
+  /* "src/parser/parse.y":3043  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   316 =>  /* primary: xstring  */
-  /* "src/parser/parse.y":3045  */
+  /* "src/parser/parse.y":3047  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   317 =>  /* primary: regexp  */
-  /* "src/parser/parse.y":3049  */
+  /* "src/parser/parse.y":3051  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   318 =>  /* primary: words  */
-  /* "src/parser/parse.y":3053  */
+  /* "src/parser/parse.y":3055  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   319 =>  /* primary: qwords  */
-  /* "src/parser/parse.y":3057  */
+  /* "src/parser/parse.y":3059  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   320 =>  /* primary: symbols  */
-  /* "src/parser/parse.y":3061  */
+  /* "src/parser/parse.y":3063  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   321 =>  /* primary: qsymbols  */
-  /* "src/parser/parse.y":3065  */
+  /* "src/parser/parse.y":3067  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   322 =>  /* primary: var_ref  */
-  /* "src/parser/parse.y":3069  */
+  /* "src/parser/parse.y":3071  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   323 =>  /* primary: backref  */
-  /* "src/parser/parse.y":3073  */
+  /* "src/parser/parse.y":3075  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   324 =>  /* primary: "method"  */
-  /* "src/parser/parse.y":3077  */
+  /* "src/parser/parse.y":3079  */
                     {
                         yyval = Value::Node(
                             self.builder.call_method(
@@ -7599,14 +7601,14 @@ impl Parser {
 
 
   325 =>  /* @12: %empty  */
-  /* "src/parser/parse.y":3090  */
+  /* "src/parser/parse.y":3092  */
                     {
                         yyval = Value::Cmdarg(self.yylexer.enter_cmdarg());
                     },
 
 
   326 =>  /* primary: k_begin @12 bodystmt k_end  */
-  /* "src/parser/parse.y":3095  */
+  /* "src/parser/parse.y":3097  */
                     {
                         self.yylexer.leave_cmdarg( Cmdarg::from(yystack.owned_value_at(2)));
 
@@ -7617,7 +7619,7 @@ impl Parser {
 
 
   327 =>  /* primary: "( arg" ")"  */
-  /* "src/parser/parse.y":3103  */
+  /* "src/parser/parse.y":3105  */
                     {
                         self.yylexer.lex_state.set(EXPR_ENDARG);
                         yyval = Value::Node(self.builder.begin( Token::from(yystack.owned_value_at(1)), None,  Token::from(yystack.owned_value_at(0))));
@@ -7625,12 +7627,12 @@ impl Parser {
 
 
   328 =>  /* @13: %empty  */
-  /* "src/parser/parse.y":3107  */
+  /* "src/parser/parse.y":3109  */
                                                        { self.yylexer.lex_state.set(EXPR_ENDARG); yyval = Value::None; },
 
 
   329 =>  /* primary: "( arg" paren_arg_start compstmt @13 ")"  */
-  /* "src/parser/parse.y":3108  */
+  /* "src/parser/parse.y":3110  */
                     {
                         if self.yylexer.version < 24 {
                             self.yylexer.cmdarg =  Cmdarg::from(yystack.owned_value_at(3));
@@ -7653,7 +7655,7 @@ impl Parser {
 
 
   330 =>  /* primary: "(" compstmt ")"  */
-  /* "src/parser/parse.y":3128  */
+  /* "src/parser/parse.y":3130  */
                     {
                         yyval = Value::Node(
                             self.builder.begin(
@@ -7666,7 +7668,7 @@ impl Parser {
 
 
   331 =>  /* primary: primary_value "::" "constant"  */
-  /* "src/parser/parse.y":3138  */
+  /* "src/parser/parse.y":3140  */
                     {
                         yyval = Value::Node(
                             self.builder.const_fetch(
@@ -7679,7 +7681,7 @@ impl Parser {
 
 
   332 =>  /* primary: ":: at EXPR_BEG" "constant"  */
-  /* "src/parser/parse.y":3148  */
+  /* "src/parser/parse.y":3150  */
                     {
                         yyval = Value::Node(
                             self.builder.const_global( Token::from(yystack.owned_value_at(1)),  Token::from(yystack.owned_value_at(0)))
@@ -7688,7 +7690,7 @@ impl Parser {
 
 
   333 =>  /* primary: "[" aref_args "]"  */
-  /* "src/parser/parse.y":3154  */
+  /* "src/parser/parse.y":3156  */
                     {
                         yyval = Value::Node(
                             self.builder.array(
@@ -7701,7 +7703,7 @@ impl Parser {
 
 
   334 =>  /* primary: "{" assoc_list "}"  */
-  /* "src/parser/parse.y":3164  */
+  /* "src/parser/parse.y":3166  */
                     {
                         yyval = Value::Node(
                             self.builder.associate(
@@ -7714,7 +7716,7 @@ impl Parser {
 
 
   335 =>  /* primary: k_return  */
-  /* "src/parser/parse.y":3174  */
+  /* "src/parser/parse.y":3176  */
                     {
                         yyval = Value::Node(
                             self.builder.keyword_cmd(
@@ -7729,7 +7731,7 @@ impl Parser {
 
 
   336 =>  /* primary: "`yield'" "( (tLPAREN2)" call_args rparen  */
-  /* "src/parser/parse.y":3186  */
+  /* "src/parser/parse.y":3188  */
                     {
                         yyval = Value::Node(
                             self.builder.keyword_cmd(
@@ -7744,7 +7746,7 @@ impl Parser {
 
 
   337 =>  /* primary: "`yield'" "( (tLPAREN2)" block_command rparen  */
-  /* "src/parser/parse.y":3198  */
+  /* "src/parser/parse.y":3200  */
                     {
                         self.builder.since(34, yystack.location_at (1))?;
                         yyval = Value::Node(
@@ -7760,7 +7762,7 @@ impl Parser {
 
 
   338 =>  /* primary: "`yield'" "( (tLPAREN2)" rparen  */
-  /* "src/parser/parse.y":3211  */
+  /* "src/parser/parse.y":3213  */
                     {
                         yyval = Value::Node(
                             self.builder.keyword_cmd(
@@ -7775,7 +7777,7 @@ impl Parser {
 
 
   339 =>  /* primary: "`yield'"  */
-  /* "src/parser/parse.y":3223  */
+  /* "src/parser/parse.y":3225  */
                     {
                         yyval = Value::Node(
                             self.builder.keyword_cmd(
@@ -7790,7 +7792,7 @@ impl Parser {
 
 
   340 =>  /* @14: %empty  */
-  /* "src/parser/parse.y":3235  */
+  /* "src/parser/parse.y":3237  */
                     {
                         self.context.set_in_defined(true);
                         yyval = Value::None;
@@ -7798,7 +7800,7 @@ impl Parser {
 
 
   341 =>  /* primary: "`defined?'" opt_nl "( (tLPAREN2)" @14 expr rparen  */
-  /* "src/parser/parse.y":3240  */
+  /* "src/parser/parse.y":3242  */
                     {
                         self.context.set_in_defined(false);
                         yyval = Value::Node(
@@ -7814,7 +7816,7 @@ impl Parser {
 
 
   342 =>  /* primary: "`not'" "( (tLPAREN2)" expr rparen  */
-  /* "src/parser/parse.y":3253  */
+  /* "src/parser/parse.y":3255  */
                     {
                         yyval = Value::Node(
                             self.builder.not_op(
@@ -7828,7 +7830,7 @@ impl Parser {
 
 
   343 =>  /* primary: "`not'" "( (tLPAREN2)" rparen  */
-  /* "src/parser/parse.y":3264  */
+  /* "src/parser/parse.y":3266  */
                     {
                         yyval = Value::Node(
                             self.builder.not_op(
@@ -7842,7 +7844,7 @@ impl Parser {
 
 
   344 =>  /* primary: fcall brace_block  */
-  /* "src/parser/parse.y":3275  */
+  /* "src/parser/parse.y":3277  */
                     {
                         let method_call = self.builder.call_method(
                             None,
@@ -7867,14 +7869,14 @@ impl Parser {
 
 
   345 =>  /* primary: method_call  */
-  /* "src/parser/parse.y":3297  */
+  /* "src/parser/parse.y":3299  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   346 =>  /* primary: method_call brace_block  */
-  /* "src/parser/parse.y":3301  */
+  /* "src/parser/parse.y":3303  */
                     {
                         let BraceBlock { begin_t, args_type, body, end_t } =  BraceBlock::from(yystack.owned_value_at(0));
                         let method_call =  BoxedNode::from(yystack.owned_value_at(1));
@@ -7894,14 +7896,14 @@ impl Parser {
 
 
   347 =>  /* primary: lambda  */
-  /* "src/parser/parse.y":3318  */
+  /* "src/parser/parse.y":3320  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   348 =>  /* primary: k_if expr_value then compstmt if_tail k_end  */
-  /* "src/parser/parse.y":3325  */
+  /* "src/parser/parse.y":3327  */
                     {
                         let IfTail { keyword_t, body: else_body } =  IfTail::from(yystack.owned_value_at(1));
 
@@ -7920,7 +7922,7 @@ impl Parser {
 
 
   349 =>  /* primary: k_unless expr_value then compstmt opt_else k_end  */
-  /* "src/parser/parse.y":3344  */
+  /* "src/parser/parse.y":3346  */
                     {
                         let (else_t, body) =  OptElse::from(yystack.owned_value_at(1)).map(|else_| (Some(else_.else_t), else_.body)).unwrap_or_else(|| (None, None));
 
@@ -7939,7 +7941,7 @@ impl Parser {
 
 
   350 =>  /* primary: k_while expr_value_do compstmt k_end  */
-  /* "src/parser/parse.y":3362  */
+  /* "src/parser/parse.y":3364  */
                     {
                         let ExprValueDo { value, do_t } =  ExprValueDo::from(yystack.owned_value_at(2));
                         yyval = Value::Node(
@@ -7956,7 +7958,7 @@ impl Parser {
 
 
   351 =>  /* primary: k_until expr_value_do compstmt k_end  */
-  /* "src/parser/parse.y":3378  */
+  /* "src/parser/parse.y":3380  */
                     {
                         let ExprValueDo { value, do_t } =  ExprValueDo::from(yystack.owned_value_at(2));
                         yyval = Value::Node(
@@ -7973,7 +7975,7 @@ impl Parser {
 
 
   352 =>  /* @15: %empty  */
-  /* "src/parser/parse.y":3392  */
+  /* "src/parser/parse.y":3394  */
                     {
                         // TODO: there's a warning that wq/parser doesn't trigger,
                         // search for `p->case_labels`
@@ -7982,9 +7984,10 @@ impl Parser {
 
 
   353 =>  /* primary: k_case expr_value opt_terms @15 case_body k_end  */
-  /* "src/parser/parse.y":3399  */
+  /* "src/parser/parse.y":3401  */
                     {
-                        let CaseBody { when_bodies, opt_else } =  CaseBody::from(yystack.owned_value_at(1));
+                        let CaseBody { mut when_bodies, opt_else } =  CaseBody::from(yystack.owned_value_at(1));
+                        when_bodies.reverse();
                         let (else_t, else_body) = opt_else.map(|else_| (Some(else_.else_t), else_.body)).unwrap_or_else(|| (None, None));
 
                         yyval = Value::Node(
@@ -8001,7 +8004,7 @@ impl Parser {
 
 
   354 =>  /* @16: %empty  */
-  /* "src/parser/parse.y":3415  */
+  /* "src/parser/parse.y":3418  */
                     {
                         // TODO: there's a warning that wq/parser doesn't trigger,
                         // search for `p->case_labels`
@@ -8010,9 +8013,10 @@ impl Parser {
 
 
   355 =>  /* primary: k_case opt_terms @16 case_body k_end  */
-  /* "src/parser/parse.y":3422  */
+  /* "src/parser/parse.y":3425  */
                     {
-                        let CaseBody { when_bodies, opt_else } =  CaseBody::from(yystack.owned_value_at(1));
+                        let CaseBody { mut when_bodies, opt_else } =  CaseBody::from(yystack.owned_value_at(1));
+                        when_bodies.reverse();
                         let (else_t, else_body) = opt_else.map(|else_| (Some(else_.else_t), else_.body)).unwrap_or_else(|| (None, None));
 
                         yyval = Value::Node(
@@ -8029,9 +8033,10 @@ impl Parser {
 
 
   356 =>  /* primary: k_case expr_value opt_terms p_case_body k_end  */
-  /* "src/parser/parse.y":3440  */
+  /* "src/parser/parse.y":3444  */
                     {
-                        let PCaseBody { in_bodies, opt_else } =  PCaseBody::from(yystack.owned_value_at(1));
+                        let PCaseBody { mut in_bodies, opt_else } =  PCaseBody::from(yystack.owned_value_at(1));
+                        in_bodies.reverse();
                         let (else_t, else_body) = opt_else.map(|else_| (Some(else_.else_t), else_.body)).unwrap_or_else(|| (None, None));
 
                         yyval = Value::Node(
@@ -8048,7 +8053,7 @@ impl Parser {
 
 
   357 =>  /* primary: k_for for_var "`in'" expr_value_do compstmt k_end  */
-  /* "src/parser/parse.y":3458  */
+  /* "src/parser/parse.y":3463  */
                     {
                         let ExprValueDo { value, do_t } =  ExprValueDo::from(yystack.owned_value_at(2));
                         yyval = Value::Node(
@@ -8066,7 +8071,7 @@ impl Parser {
 
 
   358 =>  /* @17: %empty  */
-  /* "src/parser/parse.y":3473  */
+  /* "src/parser/parse.y":3478  */
                     {
                         self.local_push();
                         self.context.set_in_class(true);
@@ -8075,7 +8080,7 @@ impl Parser {
 
 
   359 =>  /* primary: k_class cpath superclass @17 bodystmt k_end  */
-  /* "src/parser/parse.y":3480  */
+  /* "src/parser/parse.y":3485  */
                     {
                         let TokenWithContext { token: k_class, ctx } =  TokenWithContext::from(yystack.owned_value_at(5));
                         if self.context.in_def() {
@@ -8101,7 +8106,7 @@ impl Parser {
 
 
   360 =>  /* @18: %empty  */
-  /* "src/parser/parse.y":3503  */
+  /* "src/parser/parse.y":3508  */
                     {
                         let in_class = self.version >= 34 && !self.context.in_def();
                         self.context.set_in_def(false);
@@ -8112,7 +8117,7 @@ impl Parser {
 
 
   361 =>  /* primary: k_class "<<" expr @18 term bodystmt k_end  */
-  /* "src/parser/parse.y":3513  */
+  /* "src/parser/parse.y":3518  */
                     {
                         let TokenWithContext { token: k_class, ctx } =  TokenWithContext::from(yystack.owned_value_at(6));
                         yyval = Value::Node(
@@ -8132,7 +8137,7 @@ impl Parser {
 
 
   362 =>  /* @19: %empty  */
-  /* "src/parser/parse.y":3530  */
+  /* "src/parser/parse.y":3535  */
                     {
                         self.local_push();
                         self.context.set_in_class(true);
@@ -8141,7 +8146,7 @@ impl Parser {
 
 
   363 =>  /* primary: k_module cpath @19 bodystmt k_end  */
-  /* "src/parser/parse.y":3537  */
+  /* "src/parser/parse.y":3542  */
                     {
                         let TokenWithContext { token: k_module, ctx } =  TokenWithContext::from(yystack.owned_value_at(4));
                         if self.context.in_def() {
@@ -8163,7 +8168,7 @@ impl Parser {
 
 
   364 =>  /* primary: defn_head f_arglist bodystmt k_end  */
-  /* "src/parser/parse.y":3556  */
+  /* "src/parser/parse.y":3561  */
                     {
                         let DefnHead { def_t, name_t } =  DefnHead::from(yystack.owned_value_at(3));
                         let TokenWithContext { token: name_t, ctx } = name_t;
@@ -8185,7 +8190,7 @@ impl Parser {
 
 
   365 =>  /* primary: defs_head f_arglist bodystmt k_end  */
-  /* "src/parser/parse.y":3575  */
+  /* "src/parser/parse.y":3580  */
                     {
                         let DefsHead { def_t, definee, dot_t, name_t } =  DefsHead::from(yystack.owned_value_at(3));
                         let TokenWithContext { token: name_t, ctx } = name_t;
@@ -8209,7 +8214,7 @@ impl Parser {
 
 
   366 =>  /* primary: "`break'"  */
-  /* "src/parser/parse.y":3596  */
+  /* "src/parser/parse.y":3601  */
                     {
                         yyval = Value::Node(
                             self.builder.keyword_cmd(
@@ -8224,7 +8229,7 @@ impl Parser {
 
 
   367 =>  /* primary: "`next'"  */
-  /* "src/parser/parse.y":3608  */
+  /* "src/parser/parse.y":3613  */
                     {
                         yyval = Value::Node(
                             self.builder.keyword_cmd(
@@ -8239,7 +8244,7 @@ impl Parser {
 
 
   368 =>  /* primary: "`redo'"  */
-  /* "src/parser/parse.y":3620  */
+  /* "src/parser/parse.y":3625  */
                     {
                         yyval = Value::Node(
                             self.builder.keyword_cmd(
@@ -8254,7 +8259,7 @@ impl Parser {
 
 
   369 =>  /* primary: "`retry'"  */
-  /* "src/parser/parse.y":3632  */
+  /* "src/parser/parse.y":3637  */
                     {
                         yyval = Value::Node(
                             self.builder.keyword_cmd(
@@ -8269,7 +8274,7 @@ impl Parser {
 
 
   370 =>  /* primary_value: primary  */
-  /* "src/parser/parse.y":3646  */
+  /* "src/parser/parse.y":3651  */
                     {
                         let primary =  BoxedNode::from(yystack.owned_value_at(0));
                         self.value_expr(&primary)?;
@@ -8278,14 +8283,14 @@ impl Parser {
 
 
   371 =>  /* k_begin: "`begin'"  */
-  /* "src/parser/parse.y":3654  */
+  /* "src/parser/parse.y":3659  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   372 =>  /* k_if: "`if'"  */
-  /* "src/parser/parse.y":3660  */
+  /* "src/parser/parse.y":3665  */
                     {
                         self.warn_eol(yystack.location_at (0), "if");
                         yyval =  yystack.owned_value_at(0);
@@ -8293,42 +8298,42 @@ impl Parser {
 
 
   373 =>  /* k_unless: "`unless'"  */
-  /* "src/parser/parse.y":3667  */
+  /* "src/parser/parse.y":3672  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   374 =>  /* k_while: "`while'"  */
-  /* "src/parser/parse.y":3673  */
+  /* "src/parser/parse.y":3678  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   375 =>  /* k_until: "`until'"  */
-  /* "src/parser/parse.y":3679  */
+  /* "src/parser/parse.y":3684  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   376 =>  /* k_case: "`case'"  */
-  /* "src/parser/parse.y":3685  */
+  /* "src/parser/parse.y":3690  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   377 =>  /* k_for: "`for'"  */
-  /* "src/parser/parse.y":3691  */
+  /* "src/parser/parse.y":3696  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   378 =>  /* k_class: "`class'"  */
-  /* "src/parser/parse.y":3697  */
+  /* "src/parser/parse.y":3702  */
                     {
                         yyval = Value::TokenWithContext(
                             Box::new(
@@ -8342,7 +8347,7 @@ impl Parser {
 
 
   379 =>  /* k_module: "`module'"  */
-  /* "src/parser/parse.y":3710  */
+  /* "src/parser/parse.y":3715  */
                     {
                         yyval = Value::TokenWithContext(
                             Box::new(
@@ -8356,7 +8361,7 @@ impl Parser {
 
 
   380 =>  /* k_def: "`def'"  */
-  /* "src/parser/parse.y":3723  */
+  /* "src/parser/parse.y":3728  */
                     {
                         yyval =  yystack.owned_value_at(0);
                         self.context.set_in_argdef(true);
@@ -8364,49 +8369,49 @@ impl Parser {
 
 
   381 =>  /* k_do: "`do'"  */
-  /* "src/parser/parse.y":3730  */
+  /* "src/parser/parse.y":3735  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   382 =>  /* k_do_block: "`do' for block"  */
-  /* "src/parser/parse.y":3736  */
+  /* "src/parser/parse.y":3741  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   383 =>  /* k_rescue: "`rescue'"  */
-  /* "src/parser/parse.y":3742  */
+  /* "src/parser/parse.y":3747  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   384 =>  /* k_ensure: "`ensure'"  */
-  /* "src/parser/parse.y":3748  */
+  /* "src/parser/parse.y":3753  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   385 =>  /* k_when: "`when'"  */
-  /* "src/parser/parse.y":3754  */
+  /* "src/parser/parse.y":3759  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   386 =>  /* k_else: "`else'"  */
-  /* "src/parser/parse.y":3760  */
+  /* "src/parser/parse.y":3765  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   387 =>  /* k_elsif: "`elsif'"  */
-  /* "src/parser/parse.y":3766  */
+  /* "src/parser/parse.y":3771  */
                     {
                         self.warn_eol(yystack.location_at (0), "elsif");
                         yyval =  yystack.owned_value_at(0);
@@ -8414,14 +8419,14 @@ impl Parser {
 
 
   388 =>  /* k_end: "`end'"  */
-  /* "src/parser/parse.y":3773  */
+  /* "src/parser/parse.y":3778  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   389 =>  /* k_return: "`return'"  */
-  /* "src/parser/parse.y":3779  */
+  /* "src/parser/parse.y":3784  */
                     {
                         if self.version >= 25 && self.context.in_class() && !self.context.in_def() && !(self.context.in_block() || self.context.in_lambda()) {
                             return self.yyerror(yystack.location_at (0), DiagnosticMessage::InvalidReturnInClassOrModuleBody {});
@@ -8431,42 +8436,42 @@ impl Parser {
 
 
   390 =>  /* then: term  */
-  /* "src/parser/parse.y":3788  */
+  /* "src/parser/parse.y":3793  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   391 =>  /* then: "`then'"  */
-  /* "src/parser/parse.y":3792  */
+  /* "src/parser/parse.y":3797  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   392 =>  /* then: term "`then'"  */
-  /* "src/parser/parse.y":3796  */
+  /* "src/parser/parse.y":3801  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   393 =>  /* do: term  */
-  /* "src/parser/parse.y":3802  */
+  /* "src/parser/parse.y":3807  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   394 =>  /* do: "`do' for condition"  */
-  /* "src/parser/parse.y":3806  */
+  /* "src/parser/parse.y":3811  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   395 =>  /* if_tail: opt_else  */
-  /* "src/parser/parse.y":3812  */
+  /* "src/parser/parse.y":3817  */
                     {
                         let (keyword_t, body) =  OptElse::from(yystack.owned_value_at(0)).map(|else_| (Some(else_.else_t), else_.body)).unwrap_or_else(|| (None, None));
                         yyval = Value::new_if_tail(IfTail { keyword_t, body });
@@ -8474,7 +8479,7 @@ impl Parser {
 
 
   396 =>  /* if_tail: k_elsif expr_value then compstmt if_tail  */
-  /* "src/parser/parse.y":3819  */
+  /* "src/parser/parse.y":3824  */
                     {
                         let IfTail { keyword_t, body: else_body } =  IfTail::from(yystack.owned_value_at(0));
 
@@ -8500,14 +8505,14 @@ impl Parser {
 
 
   397 =>  /* opt_else: none  */
-  /* "src/parser/parse.y":3844  */
+  /* "src/parser/parse.y":3849  */
                     {
                         yyval = Value::new_opt_else(None);
                     },
 
 
   398 =>  /* opt_else: k_else compstmt  */
-  /* "src/parser/parse.y":3848  */
+  /* "src/parser/parse.y":3853  */
                     {
                         let else_t =  Token::from(yystack.owned_value_at(1));
                         let body   =  MaybeBoxedNode::from(yystack.owned_value_at(0));
@@ -8516,21 +8521,21 @@ impl Parser {
 
 
   399 =>  /* for_var: lhs  */
-  /* "src/parser/parse.y":3856  */
+  /* "src/parser/parse.y":3861  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   400 =>  /* for_var: mlhs  */
-  /* "src/parser/parse.y":3860  */
+  /* "src/parser/parse.y":3865  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   401 =>  /* f_marg: f_norm_arg  */
-  /* "src/parser/parse.y":3866  */
+  /* "src/parser/parse.y":3871  */
                     {
                         yyval = Value::Node(
                             self.builder.arg( Token::from(yystack.owned_value_at(0)))?
@@ -8539,7 +8544,7 @@ impl Parser {
 
 
   402 =>  /* f_marg: "(" f_margs rparen  */
-  /* "src/parser/parse.y":3872  */
+  /* "src/parser/parse.y":3877  */
                     {
                         yyval = Value::Node(
                             self.builder.multi_lhs(
@@ -8552,14 +8557,14 @@ impl Parser {
 
 
   403 =>  /* f_marg_list: f_marg  */
-  /* "src/parser/parse.y":3884  */
+  /* "src/parser/parse.y":3889  */
                     {
                         yyval = Value::NodeList( Box::new(vec![  Node::from(yystack.owned_value_at(0)) ]) );
                     },
 
 
   404 =>  /* f_marg_list: f_marg_list "," f_marg  */
-  /* "src/parser/parse.y":3888  */
+  /* "src/parser/parse.y":3893  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(2));
                         nodes.push(  Node::from(yystack.owned_value_at(0)) );
@@ -8568,14 +8573,14 @@ impl Parser {
 
 
   405 =>  /* f_margs: f_marg_list  */
-  /* "src/parser/parse.y":3896  */
+  /* "src/parser/parse.y":3901  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   406 =>  /* f_margs: f_marg_list "," f_rest_marg  */
-  /* "src/parser/parse.y":3900  */
+  /* "src/parser/parse.y":3905  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(2));
                         nodes.push(  Node::from(yystack.owned_value_at(0)) );
@@ -8584,7 +8589,7 @@ impl Parser {
 
 
   407 =>  /* f_margs: f_marg_list "," f_rest_marg "," f_marg_list  */
-  /* "src/parser/parse.y":3906  */
+  /* "src/parser/parse.y":3911  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(4));
                         let f_rest_marg =  Node::from(yystack.owned_value_at(2));
@@ -8599,14 +8604,14 @@ impl Parser {
 
 
   408 =>  /* f_margs: f_rest_marg  */
-  /* "src/parser/parse.y":3918  */
+  /* "src/parser/parse.y":3923  */
                     {
                         yyval = Value::NodeList( Box::new(vec![  Node::from(yystack.owned_value_at(0)) ]) );
                     },
 
 
   409 =>  /* f_margs: f_rest_marg "," f_marg_list  */
-  /* "src/parser/parse.y":3922  */
+  /* "src/parser/parse.y":3927  */
                     {
                         let f_rest_marg =  Node::from(yystack.owned_value_at(2));
                         let mut f_marg_list =  NodeList::from(yystack.owned_value_at(0));
@@ -8620,7 +8625,7 @@ impl Parser {
 
 
   410 =>  /* f_rest_marg: "*" f_norm_arg  */
-  /* "src/parser/parse.y":3935  */
+  /* "src/parser/parse.y":3940  */
                     {
                         yyval = Value::Node(
                             self.builder.restarg( Token::from(yystack.owned_value_at(1)), Some( Token::from(yystack.owned_value_at(0))))?
@@ -8629,7 +8634,7 @@ impl Parser {
 
 
   411 =>  /* f_rest_marg: "*"  */
-  /* "src/parser/parse.y":3941  */
+  /* "src/parser/parse.y":3946  */
                     {
                         yyval = Value::Node(
                             self.builder.restarg( Token::from(yystack.owned_value_at(0)), None)?
@@ -8638,21 +8643,21 @@ impl Parser {
 
 
   412 =>  /* f_any_kwrest: f_kwrest  */
-  /* "src/parser/parse.y":3949  */
+  /* "src/parser/parse.y":3954  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   413 =>  /* f_any_kwrest: f_no_kwarg  */
-  /* "src/parser/parse.y":3953  */
+  /* "src/parser/parse.y":3958  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   414 =>  /* @20: %empty  */
-  /* "src/parser/parse.y":3958  */
+  /* "src/parser/parse.y":3963  */
                     {
                         self.context.set_in_argdef(false);
                         yyval = Value::None;
@@ -8660,14 +8665,14 @@ impl Parser {
 
 
   415 =>  /* f_eq: @20 "="  */
-  /* "src/parser/parse.y":3963  */
+  /* "src/parser/parse.y":3968  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   416 =>  /* block_args_tail: f_block_kwarg "," f_kwrest opt_f_block_arg  */
-  /* "src/parser/parse.y":3969  */
+  /* "src/parser/parse.y":3974  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(3));
                         let mut f_kwrest =  NodeList::from(yystack.owned_value_at(1));
@@ -8682,7 +8687,7 @@ impl Parser {
 
 
   417 =>  /* block_args_tail: f_block_kwarg opt_f_block_arg  */
-  /* "src/parser/parse.y":3981  */
+  /* "src/parser/parse.y":3986  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(1));
                         nodes.append(&mut  NodeList::from(yystack.owned_value_at(0)));
@@ -8692,7 +8697,7 @@ impl Parser {
 
 
   418 =>  /* block_args_tail: f_any_kwrest opt_f_block_arg  */
-  /* "src/parser/parse.y":3988  */
+  /* "src/parser/parse.y":3993  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(1));
                         nodes.append(&mut  NodeList::from(yystack.owned_value_at(0)));
@@ -8702,35 +8707,35 @@ impl Parser {
 
 
   419 =>  /* block_args_tail: f_block_arg  */
-  /* "src/parser/parse.y":3995  */
+  /* "src/parser/parse.y":4000  */
                     {
                         yyval = Value::NodeList( Box::new(vec![  Node::from(yystack.owned_value_at(0)) ]) );
                     },
 
 
   420 =>  /* opt_block_args_tail: "," block_args_tail  */
-  /* "src/parser/parse.y":4002  */
+  /* "src/parser/parse.y":4007  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   421 =>  /* opt_block_args_tail: %empty  */
-  /* "src/parser/parse.y":4006  */
+  /* "src/parser/parse.y":4011  */
                     {
                         yyval = Value::NodeList( Box::default() );
                     },
 
 
   422 =>  /* excessed_comma: ","  */
-  /* "src/parser/parse.y":4012  */
+  /* "src/parser/parse.y":4017  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   423 =>  /* block_param: f_arg "," f_block_optarg "," f_rest_arg opt_block_args_tail  */
-  /* "src/parser/parse.y":4018  */
+  /* "src/parser/parse.y":4023  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(5));
                         let mut f_block_optarg =  NodeList::from(yystack.owned_value_at(3));
@@ -8747,7 +8752,7 @@ impl Parser {
 
 
   424 =>  /* block_param: f_arg "," f_block_optarg "," f_rest_arg "," f_arg opt_block_args_tail  */
-  /* "src/parser/parse.y":4032  */
+  /* "src/parser/parse.y":4037  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(7));
                         let mut f_block_optarg =  NodeList::from(yystack.owned_value_at(5));
@@ -8766,7 +8771,7 @@ impl Parser {
 
 
   425 =>  /* block_param: f_arg "," f_block_optarg opt_block_args_tail  */
-  /* "src/parser/parse.y":4048  */
+  /* "src/parser/parse.y":4053  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(3));
                         let mut f_block_optarg =  NodeList::from(yystack.owned_value_at(1));
@@ -8781,7 +8786,7 @@ impl Parser {
 
 
   426 =>  /* block_param: f_arg "," f_block_optarg "," f_arg opt_block_args_tail  */
-  /* "src/parser/parse.y":4060  */
+  /* "src/parser/parse.y":4065  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(5));
                         let mut f_block_optarg =  NodeList::from(yystack.owned_value_at(3));
@@ -8798,7 +8803,7 @@ impl Parser {
 
 
   427 =>  /* block_param: f_arg "," f_rest_arg opt_block_args_tail  */
-  /* "src/parser/parse.y":4074  */
+  /* "src/parser/parse.y":4079  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(3));
                         let mut f_rest_arg =  NodeList::from(yystack.owned_value_at(1));
@@ -8813,14 +8818,14 @@ impl Parser {
 
 
   428 =>  /* block_param: f_arg excessed_comma  */
-  /* "src/parser/parse.y":4086  */
+  /* "src/parser/parse.y":4091  */
                     {
                         yyval =  yystack.owned_value_at(1);
                     },
 
 
   429 =>  /* block_param: f_arg "," f_rest_arg "," f_arg opt_block_args_tail  */
-  /* "src/parser/parse.y":4090  */
+  /* "src/parser/parse.y":4095  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(5));
                         let mut f_rest_arg =  NodeList::from(yystack.owned_value_at(3));
@@ -8837,7 +8842,7 @@ impl Parser {
 
 
   430 =>  /* block_param: f_arg opt_block_args_tail  */
-  /* "src/parser/parse.y":4104  */
+  /* "src/parser/parse.y":4109  */
                     {
                         let f_arg =  BoxedNodeList::from(yystack.owned_value_at(1));
                         let mut opt_block_args_tail =  NodeList::from(yystack.owned_value_at(0));
@@ -8858,7 +8863,7 @@ impl Parser {
 
 
   431 =>  /* block_param: f_block_optarg "," f_rest_arg opt_block_args_tail  */
-  /* "src/parser/parse.y":4122  */
+  /* "src/parser/parse.y":4127  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(3));
                         let mut f_rest_arg =  NodeList::from(yystack.owned_value_at(1));
@@ -8873,7 +8878,7 @@ impl Parser {
 
 
   432 =>  /* block_param: f_block_optarg "," f_rest_arg "," f_arg opt_block_args_tail  */
-  /* "src/parser/parse.y":4134  */
+  /* "src/parser/parse.y":4139  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(5));
                         let mut f_rest_arg =  NodeList::from(yystack.owned_value_at(3));
@@ -8890,7 +8895,7 @@ impl Parser {
 
 
   433 =>  /* block_param: f_block_optarg opt_block_args_tail  */
-  /* "src/parser/parse.y":4148  */
+  /* "src/parser/parse.y":4153  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(1));
                         nodes.append(&mut  NodeList::from(yystack.owned_value_at(0)));
@@ -8900,7 +8905,7 @@ impl Parser {
 
 
   434 =>  /* block_param: f_block_optarg "," f_arg opt_block_args_tail  */
-  /* "src/parser/parse.y":4155  */
+  /* "src/parser/parse.y":4160  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(3));
                         let mut f_arg =  NodeList::from(yystack.owned_value_at(1));
@@ -8915,7 +8920,7 @@ impl Parser {
 
 
   435 =>  /* block_param: f_rest_arg opt_block_args_tail  */
-  /* "src/parser/parse.y":4167  */
+  /* "src/parser/parse.y":4172  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(1));
                         nodes.append(&mut  NodeList::from(yystack.owned_value_at(0)));
@@ -8925,7 +8930,7 @@ impl Parser {
 
 
   436 =>  /* block_param: f_rest_arg "," f_arg opt_block_args_tail  */
-  /* "src/parser/parse.y":4174  */
+  /* "src/parser/parse.y":4179  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(3));
                         let mut f_arg =  NodeList::from(yystack.owned_value_at(1));
@@ -8940,14 +8945,14 @@ impl Parser {
 
 
   437 =>  /* block_param: block_args_tail  */
-  /* "src/parser/parse.y":4186  */
+  /* "src/parser/parse.y":4191  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   438 =>  /* opt_block_param: none  */
-  /* "src/parser/parse.y":4192  */
+  /* "src/parser/parse.y":4197  */
                     {
                         yyval = Value::MaybeNode(
                             self.builder.args(None, vec![], None)
@@ -8956,7 +8961,7 @@ impl Parser {
 
 
   439 =>  /* opt_block_param: block_param_def  */
-  /* "src/parser/parse.y":4198  */
+  /* "src/parser/parse.y":4203  */
                     {
                         self.yylexer.command_start = true;
                         yyval =  yystack.owned_value_at(0);
@@ -8964,7 +8969,7 @@ impl Parser {
 
 
   440 =>  /* block_param_def: "|" opt_bv_decl "|"  */
-  /* "src/parser/parse.y":4205  */
+  /* "src/parser/parse.y":4210  */
                     {
                         self.max_numparam_stack.set_has_ordinary_params();
                         self.current_arg_stack.set(None);
@@ -8981,7 +8986,7 @@ impl Parser {
 
 
   441 =>  /* block_param_def: "|" block_param opt_bv_decl "|"  */
-  /* "src/parser/parse.y":4219  */
+  /* "src/parser/parse.y":4224  */
                     {
                         self.max_numparam_stack.set_has_ordinary_params();
                         self.current_arg_stack.set(None);
@@ -9001,28 +9006,28 @@ impl Parser {
 
 
   442 =>  /* opt_bv_decl: opt_nl  */
-  /* "src/parser/parse.y":4239  */
+  /* "src/parser/parse.y":4244  */
                     {
                         yyval = Value::NodeList( Box::default() );
                     },
 
 
   443 =>  /* opt_bv_decl: opt_nl ";" bv_decls opt_nl  */
-  /* "src/parser/parse.y":4243  */
+  /* "src/parser/parse.y":4248  */
                     {
                         yyval =  yystack.owned_value_at(1);
                     },
 
 
   444 =>  /* bv_decls: bvar  */
-  /* "src/parser/parse.y":4249  */
+  /* "src/parser/parse.y":4254  */
                     {
                         yyval = Value::NodeList( Box::new(vec![  Node::from(yystack.owned_value_at(0)) ]) );
                     },
 
 
   445 =>  /* bv_decls: bv_decls "," bvar  */
-  /* "src/parser/parse.y":4253  */
+  /* "src/parser/parse.y":4258  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(2));
                         nodes.push(  Node::from(yystack.owned_value_at(0)) );
@@ -9031,7 +9036,7 @@ impl Parser {
 
 
   446 =>  /* bvar: "local variable or method"  */
-  /* "src/parser/parse.y":4261  */
+  /* "src/parser/parse.y":4266  */
                     {
                         let ident_t =  Token::from(yystack.owned_value_at(0));
                         self.static_env.declare(clone_value(&ident_t).as_str());
@@ -9042,14 +9047,14 @@ impl Parser {
 
 
   447 =>  /* bvar: f_bad_arg  */
-  /* "src/parser/parse.y":4269  */
+  /* "src/parser/parse.y":4274  */
                     {
                         yyval = Value::None;
                     },
 
 
   448 =>  /* paren_arg_start: %empty  */
-  /* "src/parser/parse.y":4275  */
+  /* "src/parser/parse.y":4280  */
                     {
                         yyval = Value::Cmdarg(self.yylexer.cmdarg.clone());
                         if self.yylexer.version < 24 {
@@ -9059,7 +9064,7 @@ impl Parser {
 
 
   449 =>  /* @21: %empty  */
-  /* "src/parser/parse.y":4284  */
+  /* "src/parser/parse.y":4289  */
                     {
                         self.static_env.extend_dynamic();
                         self.max_numparam_stack.push(false);
@@ -9069,7 +9074,7 @@ impl Parser {
 
 
   450 =>  /* @22: %empty  */
-  /* "src/parser/parse.y":4290  */
+  /* "src/parser/parse.y":4295  */
                     {
                         yyval = Value::Context(self.context.dump());
                         self.context.set_in_lambda(true);
@@ -9077,7 +9082,7 @@ impl Parser {
 
 
   451 =>  /* @23: %empty  */
-  /* "src/parser/parse.y":4295  */
+  /* "src/parser/parse.y":4300  */
                     {
                         yyval = Value::Cmdarg(if self.yylexer.version == 20 {
                             self.yylexer.cmdarg.clone()
@@ -9088,7 +9093,7 @@ impl Parser {
 
 
   452 =>  /* lambda: "->" @21 @22 f_larglist @23 lambda_body  */
-  /* "src/parser/parse.y":4303  */
+  /* "src/parser/parse.y":4308  */
                     {
                         self.yylexer.lpar_beg =  Num::from(yystack.owned_value_at(4));
 
@@ -9119,7 +9124,7 @@ impl Parser {
 
 
   453 =>  /* f_larglist: "( (tLPAREN2)" f_args opt_bv_decl ")"  */
-  /* "src/parser/parse.y":4333  */
+  /* "src/parser/parse.y":4338  */
                     {
                         self.context.set_in_argdef(false);
                         self.max_numparam_stack.set_has_ordinary_params();
@@ -9138,7 +9143,7 @@ impl Parser {
 
 
   454 =>  /* f_larglist: f_args  */
-  /* "src/parser/parse.y":4349  */
+  /* "src/parser/parse.y":4354  */
                     {
                         self.context.set_in_argdef(false);
                         let args =  NodeList::from(yystack.owned_value_at(0));
@@ -9152,7 +9157,7 @@ impl Parser {
 
 
   455 =>  /* @24: %empty  */
-  /* "src/parser/parse.y":4362  */
+  /* "src/parser/parse.y":4367  */
                     {
                         yyval = Value::Context(self.context.dump());
                         self.context.set_in_lambda(true);
@@ -9160,7 +9165,7 @@ impl Parser {
 
 
   456 =>  /* lambda_body: tLAMBEG @24 compstmt "}"  */
-  /* "src/parser/parse.y":4367  */
+  /* "src/parser/parse.y":4372  */
                     {
                         self.context.set_in_lambda( Context::from(yystack.owned_value_at(2)).in_lambda());
                         yyval = Value::new_lambda_body(
@@ -9174,7 +9179,7 @@ impl Parser {
 
 
   457 =>  /* @25: %empty  */
-  /* "src/parser/parse.y":4378  */
+  /* "src/parser/parse.y":4383  */
                     {
                         yyval = Value::Context(self.context.dump());
                         self.context.set_in_lambda(true);
@@ -9182,7 +9187,7 @@ impl Parser {
 
 
   458 =>  /* lambda_body: "`do' for lambda" @25 bodystmt k_end  */
-  /* "src/parser/parse.y":4383  */
+  /* "src/parser/parse.y":4388  */
                     {
                         self.check_plain_body(26)?;
                         self.context.set_in_lambda( Context::from(yystack.owned_value_at(2)).in_lambda());
@@ -9197,7 +9202,7 @@ impl Parser {
 
 
   459 =>  /* @26: %empty  */
-  /* "src/parser/parse.y":4397  */
+  /* "src/parser/parse.y":4402  */
                     {
                         yyval = Value::Context(self.context.dump());
                         self.context.set_in_block(true);
@@ -9205,7 +9210,7 @@ impl Parser {
 
 
   460 =>  /* do_block: k_do_block @26 do_body k_end  */
-  /* "src/parser/parse.y":4402  */
+  /* "src/parser/parse.y":4407  */
                     {
                         self.context.set_in_block( Context::from(yystack.owned_value_at(2)).in_block());
                         let DoBody { args_type, body } =  DoBody::from(yystack.owned_value_at(1));
@@ -9221,7 +9226,7 @@ impl Parser {
 
 
   461 =>  /* block_call: command do_block  */
-  /* "src/parser/parse.y":4417  */
+  /* "src/parser/parse.y":4422  */
                     {
                         let DoBlock { begin_t, args_type, body, end_t } =  DoBlock::from(yystack.owned_value_at(0));
                         yyval = Value::Node(
@@ -9237,7 +9242,7 @@ impl Parser {
 
 
   462 =>  /* block_call: block_call call_op2 operation2 opt_paren_args  */
-  /* "src/parser/parse.y":4430  */
+  /* "src/parser/parse.y":4435  */
                     {
                         let OptParenArgs { begin_t, args, end_t } =  OptParenArgs::from(yystack.owned_value_at(0));
                         yyval = Value::Node(
@@ -9254,7 +9259,7 @@ impl Parser {
 
 
   463 =>  /* block_call: block_call call_op2 paren_args  */
-  /* "src/parser/parse.y":4444  */
+  /* "src/parser/parse.y":4449  */
                     {
                         self.builder.since(40, yystack.location_at (1))?;
                         let ParenArgs { begin_t, args, end_t } =  ParenArgs::from(yystack.owned_value_at(0));
@@ -9272,7 +9277,7 @@ impl Parser {
 
 
   464 =>  /* block_call: block_call call_op2 operation2 opt_paren_args brace_block  */
-  /* "src/parser/parse.y":4459  */
+  /* "src/parser/parse.y":4464  */
                     {
                         let OptParenArgs { begin_t, args, end_t } =  OptParenArgs::from(yystack.owned_value_at(1));
                         let method_call = self.builder.call_method(
@@ -9298,7 +9303,7 @@ impl Parser {
 
 
   465 =>  /* block_call: block_call call_op2 operation2 command_args do_block  */
-  /* "src/parser/parse.y":4482  */
+  /* "src/parser/parse.y":4487  */
                     {
                         let method_call = self.builder.call_method(
                             Some( BoxedNode::from(yystack.owned_value_at(4))),
@@ -9323,7 +9328,7 @@ impl Parser {
 
 
   466 =>  /* method_call: fcall paren_args  */
-  /* "src/parser/parse.y":4506  */
+  /* "src/parser/parse.y":4511  */
                     {
                         let ParenArgs { begin_t, args, end_t } =  ParenArgs::from(yystack.owned_value_at(0));
 
@@ -9341,7 +9346,7 @@ impl Parser {
 
 
   467 =>  /* method_call: primary_value call_op operation2 opt_paren_args  */
-  /* "src/parser/parse.y":4521  */
+  /* "src/parser/parse.y":4526  */
                     {
                         let OptParenArgs { begin_t, args, end_t } =  OptParenArgs::from(yystack.owned_value_at(0));
 
@@ -9359,7 +9364,7 @@ impl Parser {
 
 
   468 =>  /* method_call: primary_value "::" operation2 paren_args  */
-  /* "src/parser/parse.y":4536  */
+  /* "src/parser/parse.y":4541  */
                     {
                         let ParenArgs { begin_t, args, end_t } =  ParenArgs::from(yystack.owned_value_at(0));
 
@@ -9377,7 +9382,7 @@ impl Parser {
 
 
   469 =>  /* method_call: primary_value "::" operation3  */
-  /* "src/parser/parse.y":4551  */
+  /* "src/parser/parse.y":4556  */
                     {
                         yyval = Value::Node(
                             self.builder.call_method(
@@ -9393,7 +9398,7 @@ impl Parser {
 
 
   470 =>  /* method_call: primary_value call_op paren_args  */
-  /* "src/parser/parse.y":4564  */
+  /* "src/parser/parse.y":4569  */
                     {
                         let ParenArgs { begin_t, args, end_t } =  ParenArgs::from(yystack.owned_value_at(0));
 
@@ -9411,7 +9416,7 @@ impl Parser {
 
 
   471 =>  /* method_call: primary_value "::" paren_args  */
-  /* "src/parser/parse.y":4579  */
+  /* "src/parser/parse.y":4584  */
                     {
                         let ParenArgs { begin_t, args, end_t } =  ParenArgs::from(yystack.owned_value_at(0));
 
@@ -9429,7 +9434,7 @@ impl Parser {
 
 
   472 =>  /* method_call: "`super'" paren_args  */
-  /* "src/parser/parse.y":4594  */
+  /* "src/parser/parse.y":4599  */
                     {
                         let ParenArgs { begin_t, args, end_t } =  ParenArgs::from(yystack.owned_value_at(0));
 
@@ -9446,7 +9451,7 @@ impl Parser {
 
 
   473 =>  /* method_call: "`super'"  */
-  /* "src/parser/parse.y":4608  */
+  /* "src/parser/parse.y":4613  */
                     {
                         yyval = Value::Node(
                             self.builder.keyword_cmd(
@@ -9461,7 +9466,7 @@ impl Parser {
 
 
   474 =>  /* method_call: primary_value "[ (tLBRACK2)" block_command rbracket  */
-  /* "src/parser/parse.y":4620  */
+  /* "src/parser/parse.y":4625  */
                     {
                         self.builder.since(34, yystack.location_at (1))?;
                         yyval = Value::Node(
@@ -9476,7 +9481,7 @@ impl Parser {
 
 
   475 =>  /* method_call: primary_value "[ (tLBRACK2)" opt_call_args rbracket  */
-  /* "src/parser/parse.y":4632  */
+  /* "src/parser/parse.y":4637  */
                     {
                         yyval = Value::Node(
                             self.builder.index(
@@ -9490,7 +9495,7 @@ impl Parser {
 
 
   476 =>  /* @27: %empty  */
-  /* "src/parser/parse.y":4645  */
+  /* "src/parser/parse.y":4650  */
                     {
                         yyval = Value::Context(self.context.dump());
                         self.context.set_in_block(true);
@@ -9498,7 +9503,7 @@ impl Parser {
 
 
   477 =>  /* brace_block: "{ (tLCURLY)" @27 brace_body "}"  */
-  /* "src/parser/parse.y":4650  */
+  /* "src/parser/parse.y":4655  */
                     {
                         let BraceBody { args_type, body } =  BraceBody::from(yystack.owned_value_at(1));
                         self.context.set_in_block( Context::from(yystack.owned_value_at(2)).in_block());
@@ -9515,7 +9520,7 @@ impl Parser {
 
 
   478 =>  /* @28: %empty  */
-  /* "src/parser/parse.y":4664  */
+  /* "src/parser/parse.y":4669  */
                     {
                         yyval = Value::Context(self.context.dump());
                         self.context.set_in_block(true);
@@ -9523,7 +9528,7 @@ impl Parser {
 
 
   479 =>  /* brace_block: k_do @28 do_body k_end  */
-  /* "src/parser/parse.y":4669  */
+  /* "src/parser/parse.y":4674  */
                     {
                         let DoBody { args_type, body } =  DoBody::from(yystack.owned_value_at(1));
                         self.context.set_in_block( Context::from(yystack.owned_value_at(2)).in_block());
@@ -9540,7 +9545,7 @@ impl Parser {
 
 
   480 =>  /* @29: %empty  */
-  /* "src/parser/parse.y":4684  */
+  /* "src/parser/parse.y":4689  */
                     {
                         self.static_env.extend_dynamic();
                         self.max_numparam_stack.push(false);
@@ -9549,7 +9554,7 @@ impl Parser {
 
 
   481 =>  /* brace_body: @29 opt_block_param compstmt  */
-  /* "src/parser/parse.y":4690  */
+  /* "src/parser/parse.y":4695  */
                     {
                         let args_type = self.max_numparam_stack.args_type( MaybeBoxedNode::from(yystack.owned_value_at(1)));
 
@@ -9566,7 +9571,7 @@ impl Parser {
 
 
   482 =>  /* @30: %empty  */
-  /* "src/parser/parse.y":4705  */
+  /* "src/parser/parse.y":4710  */
                     {
                         self.static_env.extend_dynamic();
                         self.max_numparam_stack.push(false);
@@ -9578,7 +9583,7 @@ impl Parser {
 
 
   483 =>  /* do_body: @30 opt_block_param bodystmt  */
-  /* "src/parser/parse.y":4714  */
+  /* "src/parser/parse.y":4719  */
                     {
                         self.check_plain_body(25)?;
                         let args_type = self.max_numparam_stack.args_type( MaybeBoxedNode::from(yystack.owned_value_at(1)));
@@ -9596,14 +9601,14 @@ impl Parser {
 
 
   484 =>  /* case_args: arg_value  */
-  /* "src/parser/parse.y":4731  */
+  /* "src/parser/parse.y":4736  */
                     {
                         yyval = Value::NodeList( Box::new(vec![  Node::from(yystack.owned_value_at(0)) ]) );
                     },
 
 
   485 =>  /* case_args: "*" arg_value  */
-  /* "src/parser/parse.y":4735  */
+  /* "src/parser/parse.y":4740  */
                     {
                         yyval = Value::NodeList(
                             Box::new(
@@ -9619,7 +9624,7 @@ impl Parser {
 
 
   486 =>  /* case_args: case_args "," arg_value  */
-  /* "src/parser/parse.y":4748  */
+  /* "src/parser/parse.y":4753  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(2));
                         nodes.push(  Node::from(yystack.owned_value_at(0)) );
@@ -9628,7 +9633,7 @@ impl Parser {
 
 
   487 =>  /* case_args: case_args "," "*" arg_value  */
-  /* "src/parser/parse.y":4754  */
+  /* "src/parser/parse.y":4759  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(3));
                         let splat = *self.builder.splat( Token::from(yystack.owned_value_at(1)), Some( BoxedNode::from(yystack.owned_value_at(0))));
@@ -9638,28 +9643,24 @@ impl Parser {
 
 
   488 =>  /* case_body: k_when case_args then compstmt cases  */
-  /* "src/parser/parse.y":4765  */
+  /* "src/parser/parse.y":4770  */
                     {
                         let when = *self.builder.when( Token::from(yystack.owned_value_at(4)),  NodeList::from(yystack.owned_value_at(3)),  Token::from(yystack.owned_value_at(2)),  MaybeBoxedNode::from(yystack.owned_value_at(1)));
                         let Cases { mut when_bodies, opt_else } =  Cases::from(yystack.owned_value_at(0));
-
-                        let mut nodes = Vec::with_capacity(1 + when_bodies.len());
-                        nodes.push(when);
-                        nodes.append(&mut when_bodies);
-
-                        yyval = Value::new_case_body(CaseBody { when_bodies: nodes, opt_else });
+                        when_bodies.push(when);
+                        yyval = Value::new_case_body(CaseBody { when_bodies, opt_else });
                     },
 
 
   489 =>  /* cases: opt_else  */
-  /* "src/parser/parse.y":4778  */
+  /* "src/parser/parse.y":4779  */
                     {
                         yyval = Value::new_cases(Cases { when_bodies: vec![], opt_else:  OptElse::from(yystack.owned_value_at(0)) });
                     },
 
 
   490 =>  /* cases: case_body  */
-  /* "src/parser/parse.y":4782  */
+  /* "src/parser/parse.y":4783  */
                     {
                         let CaseBody { when_bodies, opt_else } =  CaseBody::from(yystack.owned_value_at(0));
                         yyval = Value::new_cases(Cases { when_bodies, opt_else });
@@ -9667,7 +9668,7 @@ impl Parser {
 
 
   491 =>  /* @31: %empty  */
-  /* "src/parser/parse.y":4789  */
+  /* "src/parser/parse.y":4790  */
                     {
                         self.builder.since(27, yystack.location_at (0))?;
                         self.yylexer.lex_state.set(EXPR_BEG|EXPR_LABEL);
@@ -9681,7 +9682,7 @@ impl Parser {
 
 
   492 =>  /* @32: %empty  */
-  /* "src/parser/parse.y":4800  */
+  /* "src/parser/parse.y":4801  */
                     {
                         self.context.set_in_kwarg( Bool::from(yystack.owned_value_at(2)));
                         self.pattern_variables.pop();
@@ -9691,13 +9692,12 @@ impl Parser {
 
 
   493 =>  /* p_case_body: "`in'" @31 p_top_expr then @32 compstmt p_cases  */
-  /* "src/parser/parse.y":4808  */
+  /* "src/parser/parse.y":4809  */
                     {
                         let PCases { mut in_bodies, opt_else } =  PCases::from(yystack.owned_value_at(0));
                         let PTopExpr { pattern, guard } =  PTopExpr::from(yystack.owned_value_at(4));
 
-                        let mut nodes = Vec::with_capacity(1 + in_bodies.len());
-                        nodes.push(
+                        in_bodies.push(
                             *self.builder.in_pattern(
                                  Token::from(yystack.owned_value_at(6)),
                                 pattern,
@@ -9706,21 +9706,19 @@ impl Parser {
                                  MaybeBoxedNode::from(yystack.owned_value_at(1))
                             )
                         );
-                        nodes.append(&mut in_bodies);
-
-                        yyval = Value::new_p_case_body(PCaseBody { in_bodies: nodes, opt_else  });
+                        yyval = Value::new_p_case_body(PCaseBody { in_bodies, opt_else });
                     },
 
 
   494 =>  /* p_cases: opt_else  */
-  /* "src/parser/parse.y":4829  */
+  /* "src/parser/parse.y":4827  */
                     {
                         yyval = Value::new_p_cases(PCases { in_bodies: vec![], opt_else:  OptElse::from(yystack.owned_value_at(0)) });
                     },
 
 
   495 =>  /* p_cases: p_case_body  */
-  /* "src/parser/parse.y":4833  */
+  /* "src/parser/parse.y":4831  */
                     {
                         let PCaseBody { in_bodies, opt_else } =  PCaseBody::from(yystack.owned_value_at(0));
                         yyval = Value::new_p_cases(PCases { in_bodies, opt_else });
@@ -9728,14 +9726,14 @@ impl Parser {
 
 
   496 =>  /* p_top_expr: p_top_expr_body  */
-  /* "src/parser/parse.y":4840  */
+  /* "src/parser/parse.y":4838  */
                     {
                         yyval = Value::new_p_top_expr(PTopExpr { pattern:  BoxedNode::from(yystack.owned_value_at(0)), guard: None });
                     },
 
 
   497 =>  /* p_top_expr: p_top_expr_body "`if' modifier" expr_value  */
-  /* "src/parser/parse.y":4844  */
+  /* "src/parser/parse.y":4842  */
                     {
                         let guard = self.builder.if_guard( Token::from(yystack.owned_value_at(1)),  BoxedNode::from(yystack.owned_value_at(0)));
                         yyval = Value::new_p_top_expr(PTopExpr { pattern:  BoxedNode::from(yystack.owned_value_at(2)), guard: Some(guard) });
@@ -9743,7 +9741,7 @@ impl Parser {
 
 
   498 =>  /* p_top_expr: p_top_expr_body "`unless' modifier" expr_value  */
-  /* "src/parser/parse.y":4849  */
+  /* "src/parser/parse.y":4847  */
                     {
                         let guard = self.builder.unless_guard( Token::from(yystack.owned_value_at(1)),  BoxedNode::from(yystack.owned_value_at(0)));
                         yyval = Value::new_p_top_expr(PTopExpr { pattern:  BoxedNode::from(yystack.owned_value_at(2)), guard: Some(guard) });
@@ -9751,14 +9749,14 @@ impl Parser {
 
 
   499 =>  /* p_top_expr_body: p_expr  */
-  /* "src/parser/parse.y":4856  */
+  /* "src/parser/parse.y":4854  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   500 =>  /* p_top_expr_body: p_expr ","  */
-  /* "src/parser/parse.y":4860  */
+  /* "src/parser/parse.y":4858  */
                     {
                         yyval = Value::Node(
                             self.builder.array_pattern(
@@ -9772,7 +9770,7 @@ impl Parser {
 
 
   501 =>  /* p_top_expr_body: p_expr "," p_args  */
-  /* "src/parser/parse.y":4871  */
+  /* "src/parser/parse.y":4869  */
                     {
                         let MatchPatternWithTrailingComma { mut elements, trailing_comma } =  MatchPatternWithTrailingComma::from(yystack.owned_value_at(0));
 
@@ -9787,7 +9785,7 @@ impl Parser {
 
 
   502 =>  /* p_top_expr_body: p_find  */
-  /* "src/parser/parse.y":4883  */
+  /* "src/parser/parse.y":4881  */
                     {
                         yyval = Value::Node(
                             self.builder.find_pattern(None,  NodeList::from(yystack.owned_value_at(0)), None)
@@ -9796,7 +9794,7 @@ impl Parser {
 
 
   503 =>  /* p_top_expr_body: p_args_tail  */
-  /* "src/parser/parse.y":4889  */
+  /* "src/parser/parse.y":4887  */
                     {
                         yyval = Value::Node(
                             self.builder.array_pattern(None,  NodeList::from(yystack.owned_value_at(0)), None, None)
@@ -9805,7 +9803,7 @@ impl Parser {
 
 
   504 =>  /* p_top_expr_body: p_kwargs  */
-  /* "src/parser/parse.y":4895  */
+  /* "src/parser/parse.y":4893  */
                     {
                         yyval = Value::Node(
                             self.builder.hash_pattern(None,  NodeList::from(yystack.owned_value_at(0)), None)
@@ -9814,14 +9812,14 @@ impl Parser {
 
 
   505 =>  /* p_expr: p_as  */
-  /* "src/parser/parse.y":4903  */
+  /* "src/parser/parse.y":4901  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   506 =>  /* p_as: p_expr "=>" p_variable  */
-  /* "src/parser/parse.y":4909  */
+  /* "src/parser/parse.y":4907  */
                     {
                         yyval = Value::Node(
                             self.builder.match_as(
@@ -9834,14 +9832,14 @@ impl Parser {
 
 
   507 =>  /* p_as: p_alt  */
-  /* "src/parser/parse.y":4919  */
+  /* "src/parser/parse.y":4917  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   508 =>  /* p_alt: p_alt "|" p_expr_basic  */
-  /* "src/parser/parse.y":4925  */
+  /* "src/parser/parse.y":4923  */
                     {
                         yyval = Value::Node(
                             self.builder.match_alt(
@@ -9854,14 +9852,14 @@ impl Parser {
 
 
   509 =>  /* p_alt: p_expr_basic  */
-  /* "src/parser/parse.y":4935  */
+  /* "src/parser/parse.y":4933  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   510 =>  /* p_lparen: "( (tLPAREN2)"  */
-  /* "src/parser/parse.y":4941  */
+  /* "src/parser/parse.y":4939  */
                     {
                         yyval =  yystack.owned_value_at(0);
                         self.pattern_hash_keys.push();
@@ -9869,7 +9867,7 @@ impl Parser {
 
 
   511 =>  /* p_lbracket: "[ (tLBRACK2)"  */
-  /* "src/parser/parse.y":4948  */
+  /* "src/parser/parse.y":4946  */
                     {
                         yyval =  yystack.owned_value_at(0);
                         self.pattern_hash_keys.push();
@@ -9877,21 +9875,21 @@ impl Parser {
 
 
   512 =>  /* p_expr_basic: p_value  */
-  /* "src/parser/parse.y":4955  */
+  /* "src/parser/parse.y":4953  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   513 =>  /* p_expr_basic: p_variable  */
-  /* "src/parser/parse.y":4959  */
+  /* "src/parser/parse.y":4957  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   514 =>  /* p_expr_basic: p_const p_lparen p_args rparen  */
-  /* "src/parser/parse.y":4963  */
+  /* "src/parser/parse.y":4961  */
                     {
                         self.pattern_hash_keys.pop();
                         let MatchPatternWithTrailingComma { elements, trailing_comma } =  MatchPatternWithTrailingComma::from(yystack.owned_value_at(1));
@@ -9908,7 +9906,7 @@ impl Parser {
 
 
   515 =>  /* p_expr_basic: p_const p_lparen p_find rparen  */
-  /* "src/parser/parse.y":4977  */
+  /* "src/parser/parse.y":4975  */
                     {
                         self.pattern_hash_keys.pop();
                         let pattern = self.builder.find_pattern(None,  NodeList::from(yystack.owned_value_at(1)), None);
@@ -9924,7 +9922,7 @@ impl Parser {
 
 
   516 =>  /* p_expr_basic: p_const p_lparen p_kwargs rparen  */
-  /* "src/parser/parse.y":4990  */
+  /* "src/parser/parse.y":4988  */
                     {
                         self.pattern_hash_keys.pop();
                         let pattern = self.builder.hash_pattern(None,  NodeList::from(yystack.owned_value_at(1)), None);
@@ -9940,7 +9938,7 @@ impl Parser {
 
 
   517 =>  /* p_expr_basic: p_const "( (tLPAREN2)" rparen  */
-  /* "src/parser/parse.y":5003  */
+  /* "src/parser/parse.y":5001  */
                     {
                         let lparen =  Token::from(yystack.owned_value_at(1));
                         let rparen =  Token::from(yystack.owned_value_at(0));
@@ -9962,7 +9960,7 @@ impl Parser {
 
 
   518 =>  /* p_expr_basic: p_const p_lbracket p_args rbracket  */
-  /* "src/parser/parse.y":5022  */
+  /* "src/parser/parse.y":5020  */
                     {
                         self.pattern_hash_keys.pop();
                         let MatchPatternWithTrailingComma { elements, trailing_comma } =  MatchPatternWithTrailingComma::from(yystack.owned_value_at(1));
@@ -9979,7 +9977,7 @@ impl Parser {
 
 
   519 =>  /* p_expr_basic: p_const p_lbracket p_find rbracket  */
-  /* "src/parser/parse.y":5036  */
+  /* "src/parser/parse.y":5034  */
                     {
                         self.pattern_hash_keys.pop();
                         let pattern = self.builder.find_pattern(None,  NodeList::from(yystack.owned_value_at(1)), None);
@@ -9995,7 +9993,7 @@ impl Parser {
 
 
   520 =>  /* p_expr_basic: p_const p_lbracket p_kwargs rbracket  */
-  /* "src/parser/parse.y":5049  */
+  /* "src/parser/parse.y":5047  */
                     {
                         self.pattern_hash_keys.pop();
                         let pattern = self.builder.hash_pattern(None,  NodeList::from(yystack.owned_value_at(1)), None);
@@ -10011,7 +10009,7 @@ impl Parser {
 
 
   521 =>  /* p_expr_basic: p_const "[ (tLBRACK2)" rbracket  */
-  /* "src/parser/parse.y":5062  */
+  /* "src/parser/parse.y":5060  */
                     {
                         let lparen =  Token::from(yystack.owned_value_at(1));
                         let rparen =  Token::from(yystack.owned_value_at(0));
@@ -10033,7 +10031,7 @@ impl Parser {
 
 
   522 =>  /* p_expr_basic: "[" p_args rbracket  */
-  /* "src/parser/parse.y":5081  */
+  /* "src/parser/parse.y":5079  */
                     {
                         let MatchPatternWithTrailingComma { elements, trailing_comma } =  MatchPatternWithTrailingComma::from(yystack.owned_value_at(1));
                         yyval = Value::Node(
@@ -10048,7 +10046,7 @@ impl Parser {
 
 
   523 =>  /* p_expr_basic: "[" p_find rbracket  */
-  /* "src/parser/parse.y":5093  */
+  /* "src/parser/parse.y":5091  */
                     {
                         yyval = Value::Node(
                             self.builder.find_pattern(
@@ -10061,7 +10059,7 @@ impl Parser {
 
 
   524 =>  /* p_expr_basic: "[" rbracket  */
-  /* "src/parser/parse.y":5103  */
+  /* "src/parser/parse.y":5101  */
                     {
                         yyval = Value::Node(
                             self.builder.array_pattern(
@@ -10075,7 +10073,7 @@ impl Parser {
 
 
   525 =>  /* @33: %empty  */
-  /* "src/parser/parse.y":5114  */
+  /* "src/parser/parse.y":5112  */
                     {
                         self.pattern_hash_keys.push();
                         yyval = Value::Bool(self.context.in_kwarg());
@@ -10084,7 +10082,7 @@ impl Parser {
 
 
   526 =>  /* p_expr_basic: "{" @33 p_kwargs rbrace  */
-  /* "src/parser/parse.y":5120  */
+  /* "src/parser/parse.y":5118  */
                     {
                         self.pattern_hash_keys.pop();
                         self.context.set_in_kwarg( Bool::from(yystack.owned_value_at(2)));
@@ -10099,7 +10097,7 @@ impl Parser {
 
 
   527 =>  /* p_expr_basic: "{" rbrace  */
-  /* "src/parser/parse.y":5132  */
+  /* "src/parser/parse.y":5130  */
                     {
                         yyval = Value::Node(
                             self.builder.hash_pattern(
@@ -10112,7 +10110,7 @@ impl Parser {
 
 
   528 =>  /* @34: %empty  */
-  /* "src/parser/parse.y":5142  */
+  /* "src/parser/parse.y":5140  */
                     {
                         self.pattern_hash_keys.push();
                         yyval = Value::None;
@@ -10120,7 +10118,7 @@ impl Parser {
 
 
   529 =>  /* p_expr_basic: "(" @34 p_expr rparen  */
-  /* "src/parser/parse.y":5147  */
+  /* "src/parser/parse.y":5145  */
                     {
                         self.pattern_hash_keys.pop();
                         yyval = Value::Node(
@@ -10134,7 +10132,7 @@ impl Parser {
 
 
   530 =>  /* p_args: p_expr  */
-  /* "src/parser/parse.y":5160  */
+  /* "src/parser/parse.y":5158  */
                     {
                         yyval = Value::new_match_pattern_with_trailing_comma(
                             MatchPatternWithTrailingComma {
@@ -10146,14 +10144,14 @@ impl Parser {
 
 
   531 =>  /* p_args: p_args_head  */
-  /* "src/parser/parse.y":5169  */
+  /* "src/parser/parse.y":5167  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   532 =>  /* p_args: p_args_head p_arg  */
-  /* "src/parser/parse.y":5173  */
+  /* "src/parser/parse.y":5171  */
                     {
                         let mut elements =  MatchPatternWithTrailingComma::from(yystack.owned_value_at(1)).elements;
                         elements.push( Node::from(yystack.owned_value_at(0)));
@@ -10168,7 +10166,7 @@ impl Parser {
 
 
   533 =>  /* p_args: p_args_head p_rest  */
-  /* "src/parser/parse.y":5185  */
+  /* "src/parser/parse.y":5183  */
                     {
                         let mut elements =  MatchPatternWithTrailingComma::from(yystack.owned_value_at(1)).elements;
                         let p_rest =  Node::from(yystack.owned_value_at(0));
@@ -10184,7 +10182,7 @@ impl Parser {
 
 
   534 =>  /* p_args: p_args_head p_rest "," p_args_post  */
-  /* "src/parser/parse.y":5198  */
+  /* "src/parser/parse.y":5196  */
                     {
                         let mut elements =  MatchPatternWithTrailingComma::from(yystack.owned_value_at(3)).elements;
                         let p_rest =  Node::from(yystack.owned_value_at(2));
@@ -10204,7 +10202,7 @@ impl Parser {
 
 
   535 =>  /* p_args: p_args_tail  */
-  /* "src/parser/parse.y":5215  */
+  /* "src/parser/parse.y":5213  */
                     {
                         yyval = Value::new_match_pattern_with_trailing_comma(
                             MatchPatternWithTrailingComma {
@@ -10216,7 +10214,7 @@ impl Parser {
 
 
   536 =>  /* p_args_head: p_arg ","  */
-  /* "src/parser/parse.y":5226  */
+  /* "src/parser/parse.y":5224  */
                     {
                         yyval = Value::new_match_pattern_with_trailing_comma(
                             MatchPatternWithTrailingComma {
@@ -10228,7 +10226,7 @@ impl Parser {
 
 
   537 =>  /* p_args_head: p_args_head p_arg ","  */
-  /* "src/parser/parse.y":5235  */
+  /* "src/parser/parse.y":5233  */
                     {
                         let mut elements =  MatchPatternWithTrailingComma::from(yystack.owned_value_at(2)).elements;
                         elements.push( Node::from(yystack.owned_value_at(1)));
@@ -10243,14 +10241,14 @@ impl Parser {
 
 
   538 =>  /* p_args_tail: p_rest  */
-  /* "src/parser/parse.y":5249  */
+  /* "src/parser/parse.y":5247  */
                     {
                         yyval = Value::NodeList( Box::new(vec![  Node::from(yystack.owned_value_at(0)) ]) );
                     },
 
 
   539 =>  /* p_args_tail: p_rest "," p_args_post  */
-  /* "src/parser/parse.y":5253  */
+  /* "src/parser/parse.y":5251  */
                     {
                         let mut p_args_post =  NodeList::from(yystack.owned_value_at(0));
                         let mut nodes = Box::new(Vec::with_capacity(1 + p_args_post.len()));
@@ -10262,7 +10260,7 @@ impl Parser {
 
 
   540 =>  /* p_find: p_rest "," p_args_post "," p_rest  */
-  /* "src/parser/parse.y":5264  */
+  /* "src/parser/parse.y":5262  */
                     {
                         self.builder.since(30, yystack.location_at (0))?;
                         let mut p_args_post =  NodeList::from(yystack.owned_value_at(2));
@@ -10276,7 +10274,7 @@ impl Parser {
 
 
   541 =>  /* p_rest: "*" "local variable or method"  */
-  /* "src/parser/parse.y":5278  */
+  /* "src/parser/parse.y":5276  */
                     {
                         yyval = Value::Node(
                             self.builder.match_rest( Token::from(yystack.owned_value_at(1)), Some( Token::from(yystack.owned_value_at(0))))?
@@ -10285,7 +10283,7 @@ impl Parser {
 
 
   542 =>  /* p_rest: "*"  */
-  /* "src/parser/parse.y":5284  */
+  /* "src/parser/parse.y":5282  */
                     {
                         yyval = Value::Node(
                             self.builder.match_rest( Token::from(yystack.owned_value_at(0)), None)?
@@ -10294,14 +10292,14 @@ impl Parser {
 
 
   543 =>  /* p_args_post: p_arg  */
-  /* "src/parser/parse.y":5292  */
+  /* "src/parser/parse.y":5290  */
                     {
                         yyval = Value::NodeList( Box::new(vec![  Node::from(yystack.owned_value_at(0)) ]) );
                     },
 
 
   544 =>  /* p_args_post: p_args_post "," p_arg  */
-  /* "src/parser/parse.y":5296  */
+  /* "src/parser/parse.y":5294  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(2));
                         nodes.push(  Node::from(yystack.owned_value_at(0)) );
@@ -10310,14 +10308,14 @@ impl Parser {
 
 
   545 =>  /* p_arg: p_expr  */
-  /* "src/parser/parse.y":5304  */
+  /* "src/parser/parse.y":5302  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   546 =>  /* p_kwargs: p_kwarg "," p_any_kwrest  */
-  /* "src/parser/parse.y":5310  */
+  /* "src/parser/parse.y":5308  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(2));
                         nodes.append(&mut  NodeList::from(yystack.owned_value_at(0)));
@@ -10327,35 +10325,35 @@ impl Parser {
 
 
   547 =>  /* p_kwargs: p_kwarg  */
-  /* "src/parser/parse.y":5317  */
+  /* "src/parser/parse.y":5315  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   548 =>  /* p_kwargs: p_kwarg ","  */
-  /* "src/parser/parse.y":5321  */
+  /* "src/parser/parse.y":5319  */
                     {
                         yyval =  yystack.owned_value_at(1);
                     },
 
 
   549 =>  /* p_kwargs: p_any_kwrest  */
-  /* "src/parser/parse.y":5325  */
+  /* "src/parser/parse.y":5323  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   550 =>  /* p_kwarg: p_kw  */
-  /* "src/parser/parse.y":5331  */
+  /* "src/parser/parse.y":5329  */
                     {
                         yyval = Value::NodeList( Box::new(vec![  Node::from(yystack.owned_value_at(0)) ]) );
                     },
 
 
   551 =>  /* p_kwarg: p_kwarg "," p_kw  */
-  /* "src/parser/parse.y":5335  */
+  /* "src/parser/parse.y":5333  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(2));
                         nodes.push(  Node::from(yystack.owned_value_at(0)) );
@@ -10364,7 +10362,7 @@ impl Parser {
 
 
   552 =>  /* p_kw: p_kw_label p_expr  */
-  /* "src/parser/parse.y":5343  */
+  /* "src/parser/parse.y":5341  */
                     {
                         yyval = Value::Node(
                             self.builder.match_pair(
@@ -10376,7 +10374,7 @@ impl Parser {
 
 
   553 =>  /* p_kw: p_kw_label  */
-  /* "src/parser/parse.y":5352  */
+  /* "src/parser/parse.y":5350  */
                     {
                         yyval = Value::Node(
                             self.builder.match_label(
@@ -10387,7 +10385,7 @@ impl Parser {
 
 
   554 =>  /* p_kw_label: "label"  */
-  /* "src/parser/parse.y":5362  */
+  /* "src/parser/parse.y":5360  */
                     {
                         yyval = Value::new_p_kw_label(
                             PKwLabel::PlainLabel( Token::from(yystack.owned_value_at(0)))
@@ -10396,7 +10394,7 @@ impl Parser {
 
 
   555 =>  /* p_kw_label: "string begin" string_contents tLABEL_END  */
-  /* "src/parser/parse.y":5368  */
+  /* "src/parser/parse.y":5366  */
                     {
                         yyval = Value::new_p_kw_label(
                             PKwLabel::QuotedLabel( ( Token::from(yystack.owned_value_at(2)),  NodeList::from(yystack.owned_value_at(1)),  Token::from(yystack.owned_value_at(0))) )
@@ -10405,7 +10403,7 @@ impl Parser {
 
 
   556 =>  /* p_kwrest: kwrest_mark "local variable or method"  */
-  /* "src/parser/parse.y":5376  */
+  /* "src/parser/parse.y":5374  */
                     {
                         yyval = Value::NodeList(
                             Box::new(
@@ -10421,7 +10419,7 @@ impl Parser {
 
 
   557 =>  /* p_kwrest: kwrest_mark  */
-  /* "src/parser/parse.y":5389  */
+  /* "src/parser/parse.y":5387  */
                     {
                         yyval = Value::NodeList(
                             Box::new(
@@ -10437,7 +10435,7 @@ impl Parser {
 
 
   558 =>  /* p_kwnorest: kwrest_mark "`nil'"  */
-  /* "src/parser/parse.y":5404  */
+  /* "src/parser/parse.y":5402  */
                     {
                         yyval = Value::new_no_kw_rest(
                             NoKwRest {
@@ -10449,14 +10447,14 @@ impl Parser {
 
 
   559 =>  /* p_any_kwrest: p_kwrest  */
-  /* "src/parser/parse.y":5415  */
+  /* "src/parser/parse.y":5413  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   560 =>  /* p_any_kwrest: p_kwnorest  */
-  /* "src/parser/parse.y":5419  */
+  /* "src/parser/parse.y":5417  */
                     {
                         let NoKwRest { kwrest_mark, k_nil } =  NoKwRest::from(yystack.owned_value_at(0));
                         yyval = Value::NodeList(
@@ -10473,14 +10471,14 @@ impl Parser {
 
 
   561 =>  /* p_value: p_primitive  */
-  /* "src/parser/parse.y":5435  */
+  /* "src/parser/parse.y":5433  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   562 =>  /* p_value: p_primitive ".." p_primitive  */
-  /* "src/parser/parse.y":5439  */
+  /* "src/parser/parse.y":5437  */
                     {
                         let left =  BoxedNode::from(yystack.owned_value_at(2));
                         self.value_expr(&left)?;
@@ -10499,7 +10497,7 @@ impl Parser {
 
 
   563 =>  /* p_value: p_primitive "..." p_primitive  */
-  /* "src/parser/parse.y":5455  */
+  /* "src/parser/parse.y":5453  */
                     {
                         let left =  BoxedNode::from(yystack.owned_value_at(2));
                         self.value_expr(&left)?;
@@ -10518,7 +10516,7 @@ impl Parser {
 
 
   564 =>  /* p_value: p_primitive ".."  */
-  /* "src/parser/parse.y":5471  */
+  /* "src/parser/parse.y":5469  */
                     {
                         let left =  BoxedNode::from(yystack.owned_value_at(1));
                         self.value_expr(&left)?;
@@ -10534,7 +10532,7 @@ impl Parser {
 
 
   565 =>  /* p_value: p_primitive "..."  */
-  /* "src/parser/parse.y":5484  */
+  /* "src/parser/parse.y":5482  */
                     {
                         let left =  BoxedNode::from(yystack.owned_value_at(1));
                         self.value_expr(&left)?;
@@ -10550,28 +10548,28 @@ impl Parser {
 
 
   566 =>  /* p_value: p_var_ref  */
-  /* "src/parser/parse.y":5497  */
+  /* "src/parser/parse.y":5495  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   567 =>  /* p_value: p_expr_ref  */
-  /* "src/parser/parse.y":5501  */
+  /* "src/parser/parse.y":5499  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   568 =>  /* p_value: p_const  */
-  /* "src/parser/parse.y":5505  */
+  /* "src/parser/parse.y":5503  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   569 =>  /* p_value: "(.." p_primitive  */
-  /* "src/parser/parse.y":5509  */
+  /* "src/parser/parse.y":5507  */
                     {
                         let right =  BoxedNode::from(yystack.owned_value_at(0));
                         self.value_expr(&right)?;
@@ -10587,7 +10585,7 @@ impl Parser {
 
 
   570 =>  /* p_value: "(..." p_primitive  */
-  /* "src/parser/parse.y":5522  */
+  /* "src/parser/parse.y":5520  */
                     {
                         let right =  BoxedNode::from(yystack.owned_value_at(0));
                         self.value_expr(&right)?;
@@ -10603,63 +10601,63 @@ impl Parser {
 
 
   571 =>  /* p_primitive: literal  */
-  /* "src/parser/parse.y":5537  */
+  /* "src/parser/parse.y":5535  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   572 =>  /* p_primitive: strings  */
-  /* "src/parser/parse.y":5541  */
+  /* "src/parser/parse.y":5539  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   573 =>  /* p_primitive: xstring  */
-  /* "src/parser/parse.y":5545  */
+  /* "src/parser/parse.y":5543  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   574 =>  /* p_primitive: regexp  */
-  /* "src/parser/parse.y":5549  */
+  /* "src/parser/parse.y":5547  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   575 =>  /* p_primitive: words  */
-  /* "src/parser/parse.y":5553  */
+  /* "src/parser/parse.y":5551  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   576 =>  /* p_primitive: qwords  */
-  /* "src/parser/parse.y":5557  */
+  /* "src/parser/parse.y":5555  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   577 =>  /* p_primitive: symbols  */
-  /* "src/parser/parse.y":5561  */
+  /* "src/parser/parse.y":5559  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   578 =>  /* p_primitive: qsymbols  */
-  /* "src/parser/parse.y":5565  */
+  /* "src/parser/parse.y":5563  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   579 =>  /* p_primitive: keyword_variable  */
-  /* "src/parser/parse.y":5569  */
+  /* "src/parser/parse.y":5567  */
                     {
                         yyval = Value::Node(
                             self.builder.accessible( BoxedNode::from(yystack.owned_value_at(0)))
@@ -10668,14 +10666,14 @@ impl Parser {
 
 
   580 =>  /* p_primitive: lambda  */
-  /* "src/parser/parse.y":5575  */
+  /* "src/parser/parse.y":5573  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   581 =>  /* p_variable: "local variable or method"  */
-  /* "src/parser/parse.y":5581  */
+  /* "src/parser/parse.y":5579  */
                     {
                         yyval = Value::Node(
                             self.builder.assignable(
@@ -10686,7 +10684,7 @@ impl Parser {
 
 
   582 =>  /* p_var_ref: "^" "local variable or method"  */
-  /* "src/parser/parse.y":5591  */
+  /* "src/parser/parse.y":5589  */
                     {
                         let ident_t =  Token::from(yystack.owned_value_at(0));
                         let name = clone_value(&ident_t);
@@ -10707,7 +10705,7 @@ impl Parser {
 
 
   583 =>  /* p_var_ref: "^" nonlocal_var  */
-  /* "src/parser/parse.y":5609  */
+  /* "src/parser/parse.y":5607  */
                     {
                         self.builder.since(31, yystack.location_at (0))?;
                         let non_lvar = self.builder.accessible( BoxedNode::from(yystack.owned_value_at(0)));
@@ -10721,7 +10719,7 @@ impl Parser {
 
 
   584 =>  /* p_expr_ref: "^" "(" expr_value rparen  */
-  /* "src/parser/parse.y":5622  */
+  /* "src/parser/parse.y":5620  */
                     {
                         self.builder.since(31, yystack.location_at (2))?;
                         if self.yylexer.has_newline(yystack.location_at (0).begin, yystack.location_at (0).end) {
@@ -10742,7 +10740,7 @@ impl Parser {
 
 
   585 =>  /* p_const: ":: at EXPR_BEG" cname  */
-  /* "src/parser/parse.y":5642  */
+  /* "src/parser/parse.y":5640  */
                     {
                         yyval = Value::Node(
                             self.builder.const_global( Token::from(yystack.owned_value_at(1)),  Token::from(yystack.owned_value_at(0)))
@@ -10751,7 +10749,7 @@ impl Parser {
 
 
   586 =>  /* p_const: p_const "::" cname  */
-  /* "src/parser/parse.y":5648  */
+  /* "src/parser/parse.y":5646  */
                     {
                         yyval = Value::Node(
                             self.builder.const_fetch(
@@ -10764,14 +10762,14 @@ impl Parser {
 
 
   587 =>  /* p_const: "constant"  */
-  /* "src/parser/parse.y":5658  */
+  /* "src/parser/parse.y":5656  */
                     {
                         yyval = Value::Node(self.builder.const_( Token::from(yystack.owned_value_at(0))));
                     },
 
 
   588 =>  /* opt_rescue: k_rescue exc_list exc_var then compstmt opt_rescue  */
-  /* "src/parser/parse.y":5666  */
+  /* "src/parser/parse.y":5664  */
                     {
                         let ExcVar { assoc_t, exc_var } =  ExcVar::from(yystack.owned_value_at(3));
 
@@ -10790,45 +10788,43 @@ impl Parser {
                             Some( Token::from(yystack.owned_value_at(2))),
                              MaybeBoxedNode::from(yystack.owned_value_at(1))
                         );
-                        let mut opt_rescue =  NodeList::from(yystack.owned_value_at(0));
-                        let mut nodes = Box::new(Vec::with_capacity(1 + opt_rescue.len()));
+                        let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(0));
                         nodes.push(rescue_body);
-                        nodes.append(&mut opt_rescue);
 
                         yyval = Value::NodeList(nodes);
                     },
 
 
   589 =>  /* opt_rescue: none  */
-  /* "src/parser/parse.y":5692  */
+  /* "src/parser/parse.y":5688  */
                     {
                         yyval = Value::NodeList( Box::default() );
                     },
 
 
   590 =>  /* exc_list: arg_value  */
-  /* "src/parser/parse.y":5698  */
+  /* "src/parser/parse.y":5694  */
                     {
                         yyval = Value::NodeList( Box::new(vec![  Node::from(yystack.owned_value_at(0)) ]) );
                     },
 
 
   591 =>  /* exc_list: mrhs  */
-  /* "src/parser/parse.y":5702  */
+  /* "src/parser/parse.y":5698  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   592 =>  /* exc_list: none  */
-  /* "src/parser/parse.y":5706  */
+  /* "src/parser/parse.y":5702  */
                     {
                         yyval = Value::NodeList( Box::default() );
                     },
 
 
   593 =>  /* exc_var: "=>" lhs  */
-  /* "src/parser/parse.y":5712  */
+  /* "src/parser/parse.y":5708  */
                     {
                         let assoc_t = Some( Token::from(yystack.owned_value_at(1)));
                         let exc_var = Some( BoxedNode::from(yystack.owned_value_at(0)));
@@ -10837,14 +10833,14 @@ impl Parser {
 
 
   594 =>  /* exc_var: none  */
-  /* "src/parser/parse.y":5718  */
+  /* "src/parser/parse.y":5714  */
                     {
                         yyval = Value::new_exc_var(ExcVar { assoc_t: None, exc_var: None });
                     },
 
 
   595 =>  /* opt_ensure: k_ensure compstmt  */
-  /* "src/parser/parse.y":5724  */
+  /* "src/parser/parse.y":5720  */
                     {
                         let ensure_t =  Token::from(yystack.owned_value_at(1));
                         let body =  MaybeBoxedNode::from(yystack.owned_value_at(0));
@@ -10853,28 +10849,28 @@ impl Parser {
 
 
   596 =>  /* opt_ensure: none  */
-  /* "src/parser/parse.y":5730  */
+  /* "src/parser/parse.y":5726  */
                     {
                         yyval = Value::new_opt_ensure(None);
                     },
 
 
   597 =>  /* literal: numeric  */
-  /* "src/parser/parse.y":5736  */
+  /* "src/parser/parse.y":5732  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   598 =>  /* literal: symbol  */
-  /* "src/parser/parse.y":5740  */
+  /* "src/parser/parse.y":5736  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   599 =>  /* strings: string  */
-  /* "src/parser/parse.y":5746  */
+  /* "src/parser/parse.y":5742  */
                     {
                         yyval = Value::Node(
                             self.builder.string_compose(
@@ -10887,7 +10883,7 @@ impl Parser {
 
 
   600 =>  /* string: "char literal"  */
-  /* "src/parser/parse.y":5758  */
+  /* "src/parser/parse.y":5754  */
                     {
                         yyval = Value::NodeList(
                             Box::new(
@@ -10900,14 +10896,14 @@ impl Parser {
 
 
   601 =>  /* string: string1  */
-  /* "src/parser/parse.y":5768  */
+  /* "src/parser/parse.y":5764  */
                     {
                         yyval = Value::NodeList( Box::new(vec![  Node::from(yystack.owned_value_at(0)) ]) );
                     },
 
 
   602 =>  /* string: string string1  */
-  /* "src/parser/parse.y":5772  */
+  /* "src/parser/parse.y":5768  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(1));
                         nodes.push(  Node::from(yystack.owned_value_at(0)) );
@@ -10916,7 +10912,7 @@ impl Parser {
 
 
   603 =>  /* string1: "string begin" string_contents "string end"  */
-  /* "src/parser/parse.y":5780  */
+  /* "src/parser/parse.y":5776  */
                     {
                         let mut string = self.builder.string_compose(
                             Some( Token::from(yystack.owned_value_at(2))),
@@ -10931,7 +10927,7 @@ impl Parser {
 
 
   604 =>  /* xstring: "backtick literal" xstring_contents "string end"  */
-  /* "src/parser/parse.y":5794  */
+  /* "src/parser/parse.y":5790  */
                     {
                         let mut string = self.builder.xstring_compose(
                              Token::from(yystack.owned_value_at(2)),
@@ -10946,7 +10942,7 @@ impl Parser {
 
 
   605 =>  /* regexp: "regexp literal" regexp_contents tREGEXP_END  */
-  /* "src/parser/parse.y":5808  */
+  /* "src/parser/parse.y":5804  */
                     {
                         let regexp_end =  Token::from(yystack.owned_value_at(0));
                         let opts = self.builder.regexp_options(regexp_end.clone());
@@ -10968,7 +10964,7 @@ impl Parser {
 
 
   606 =>  /* words: "word list" " " word_list "string end"  */
-  /* "src/parser/parse.y":5829  */
+  /* "src/parser/parse.y":5825  */
                     {
                         yyval = Value::Node(
                             self.builder.words_compose(
@@ -10981,7 +10977,7 @@ impl Parser {
 
 
   607 =>  /* word_list: %empty  */
-  /* "src/parser/parse.y":5841  */
+  /* "src/parser/parse.y":5837  */
                     {
                         yyval = Value::NodeList( Box::default() );
 
@@ -10989,7 +10985,7 @@ impl Parser {
 
 
   608 =>  /* word_list: word_list word " "  */
-  /* "src/parser/parse.y":5846  */
+  /* "src/parser/parse.y":5842  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(2));
                         nodes.push(
@@ -11000,14 +10996,14 @@ impl Parser {
 
 
   609 =>  /* word: string_content  */
-  /* "src/parser/parse.y":5856  */
+  /* "src/parser/parse.y":5852  */
                     {
                         yyval = Value::NodeList( Box::new(vec![  Node::from(yystack.owned_value_at(0)) ]) );
                     },
 
 
   610 =>  /* word: word string_content  */
-  /* "src/parser/parse.y":5860  */
+  /* "src/parser/parse.y":5856  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(1));
                         nodes.push(  Node::from(yystack.owned_value_at(0)) );
@@ -11016,7 +11012,7 @@ impl Parser {
 
 
   611 =>  /* symbols: "symbol list" " " symbol_list "string end"  */
-  /* "src/parser/parse.y":5868  */
+  /* "src/parser/parse.y":5864  */
                     {
                         yyval = Value::Node(
                             self.builder.symbols_compose(
@@ -11029,14 +11025,14 @@ impl Parser {
 
 
   612 =>  /* symbol_list: %empty  */
-  /* "src/parser/parse.y":5880  */
+  /* "src/parser/parse.y":5876  */
                     {
                         yyval = Value::NodeList( Box::default() );
                     },
 
 
   613 =>  /* symbol_list: symbol_list word " "  */
-  /* "src/parser/parse.y":5884  */
+  /* "src/parser/parse.y":5880  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(2));
                         nodes.push(
@@ -11047,7 +11043,7 @@ impl Parser {
 
 
   614 =>  /* qwords: "verbatim word list" " " qword_list "string end"  */
-  /* "src/parser/parse.y":5894  */
+  /* "src/parser/parse.y":5890  */
                     {
                         yyval = Value::Node(
                             self.builder.words_compose(
@@ -11060,7 +11056,7 @@ impl Parser {
 
 
   615 =>  /* qsymbols: "verbatim symbol list" " " qsym_list "string end"  */
-  /* "src/parser/parse.y":5906  */
+  /* "src/parser/parse.y":5902  */
                     {
                         yyval = Value::Node(
                             self.builder.symbols_compose(
@@ -11073,14 +11069,14 @@ impl Parser {
 
 
   616 =>  /* qword_list: %empty  */
-  /* "src/parser/parse.y":5918  */
+  /* "src/parser/parse.y":5914  */
                     {
                         yyval = Value::NodeList( Box::default() );
                     },
 
 
   617 =>  /* qword_list: qword_list "literal content" " "  */
-  /* "src/parser/parse.y":5922  */
+  /* "src/parser/parse.y":5918  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(2));
                         nodes.push(
@@ -11091,14 +11087,14 @@ impl Parser {
 
 
   618 =>  /* qsym_list: %empty  */
-  /* "src/parser/parse.y":5932  */
+  /* "src/parser/parse.y":5928  */
                     {
                         yyval = Value::NodeList( Box::default() );
                     },
 
 
   619 =>  /* qsym_list: qsym_list "literal content" " "  */
-  /* "src/parser/parse.y":5936  */
+  /* "src/parser/parse.y":5932  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(2));
                         nodes.push(
@@ -11109,14 +11105,14 @@ impl Parser {
 
 
   620 =>  /* string_contents: %empty  */
-  /* "src/parser/parse.y":5946  */
+  /* "src/parser/parse.y":5942  */
                     {
                         yyval = Value::NodeList( Box::default() );
                     },
 
 
   621 =>  /* string_contents: string_contents string_content  */
-  /* "src/parser/parse.y":5950  */
+  /* "src/parser/parse.y":5946  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(1));
                         nodes.push( Node::from(yystack.owned_value_at(0)));
@@ -11125,14 +11121,14 @@ impl Parser {
 
 
   622 =>  /* xstring_contents: %empty  */
-  /* "src/parser/parse.y":5958  */
+  /* "src/parser/parse.y":5954  */
                     {
                         yyval = Value::NodeList( Box::default() );
                     },
 
 
   623 =>  /* xstring_contents: xstring_contents string_content  */
-  /* "src/parser/parse.y":5962  */
+  /* "src/parser/parse.y":5958  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(1));
                         nodes.push( Node::from(yystack.owned_value_at(0)));
@@ -11141,14 +11137,14 @@ impl Parser {
 
 
   624 =>  /* regexp_contents: %empty  */
-  /* "src/parser/parse.y":5970  */
+  /* "src/parser/parse.y":5966  */
                     {
                         yyval = Value::NodeList( Box::default() );
                     },
 
 
   625 =>  /* regexp_contents: regexp_contents string_content  */
-  /* "src/parser/parse.y":5974  */
+  /* "src/parser/parse.y":5970  */
                     {
                         let mut  nodes =  BoxedNodeList::from(yystack.owned_value_at(1));
                         nodes.push(  Node::from(yystack.owned_value_at(0)) );
@@ -11157,7 +11153,7 @@ impl Parser {
 
 
   626 =>  /* string_content: "literal content"  */
-  /* "src/parser/parse.y":5982  */
+  /* "src/parser/parse.y":5978  */
                     {
                         yyval = Value::Node(
                             self.builder.string_internal( Token::from(yystack.owned_value_at(0)))
@@ -11166,7 +11162,7 @@ impl Parser {
 
 
   627 =>  /* @35: %empty  */
-  /* "src/parser/parse.y":5988  */
+  /* "src/parser/parse.y":5984  */
                     {
                         yyval = Value::MaybeStrTerm(std::mem::take(&mut self.yylexer.strterm));
                         self.yylexer.lex_state.set(EXPR_BEG);
@@ -11174,7 +11170,7 @@ impl Parser {
 
 
   628 =>  /* string_content: tSTRING_DVAR @35 string_dvar  */
-  /* "src/parser/parse.y":5993  */
+  /* "src/parser/parse.y":5989  */
                     {
                         self.yylexer.strterm =  MaybeStrTerm::from(yystack.owned_value_at(1));
                         yyval =  yystack.owned_value_at(0);
@@ -11182,7 +11178,7 @@ impl Parser {
 
 
   629 =>  /* @36: %empty  */
-  /* "src/parser/parse.y":5998  */
+  /* "src/parser/parse.y":5994  */
                     {
                         self.yylexer.cmdarg.push(false);
                         self.yylexer.cond.push(false);
@@ -11191,14 +11187,14 @@ impl Parser {
 
 
   630 =>  /* @37: %empty  */
-  /* "src/parser/parse.y":6003  */
+  /* "src/parser/parse.y":5999  */
                     {
                         yyval = Value::MaybeStrTerm(std::mem::take(&mut self.yylexer.strterm));
                     },
 
 
   631 =>  /* @38: %empty  */
-  /* "src/parser/parse.y":6006  */
+  /* "src/parser/parse.y":6002  */
                     {
                         yyval = Value::Num( self.yylexer.lex_state.get() );
                         self.yylexer.lex_state.set(EXPR_BEG);
@@ -11206,7 +11202,7 @@ impl Parser {
 
 
   632 =>  /* @39: %empty  */
-  /* "src/parser/parse.y":6010  */
+  /* "src/parser/parse.y":6006  */
                     {
                         yyval = Value::Num( self.yylexer.brace_nest );
                         self.yylexer.brace_nest = 0;
@@ -11214,7 +11210,7 @@ impl Parser {
 
 
   633 =>  /* @40: %empty  */
-  /* "src/parser/parse.y":6014  */
+  /* "src/parser/parse.y":6010  */
                     {
                         yyval = Value::Num( self.yylexer.buffer.heredoc_indent );
                         self.yylexer.buffer.heredoc_indent = 0;
@@ -11222,7 +11218,7 @@ impl Parser {
 
 
   634 =>  /* string_content: tSTRING_DBEG @36 @37 @38 @39 @40 compstmt "tRCURLY"  */
-  /* "src/parser/parse.y":6019  */
+  /* "src/parser/parse.y":6015  */
                     {
                         self.yylexer.pop_brackets();
                         self.yylexer.resume_literal( MaybeStrTerm::from(yystack.owned_value_at(5)));
@@ -11242,14 +11238,14 @@ impl Parser {
 
 
   635 =>  /* string_dvar: "global variable"  */
-  /* "src/parser/parse.y":6038  */
+  /* "src/parser/parse.y":6034  */
                     {
                         yyval = Value::Node(self.builder.gvar( Token::from(yystack.owned_value_at(0))));
                     },
 
 
   636 =>  /* string_dvar: "instance variable"  */
-  /* "src/parser/parse.y":6042  */
+  /* "src/parser/parse.y":6038  */
                     {
                         yyval = Value::Node(self.builder.ivar( Token::from(yystack.owned_value_at(0))));
 
@@ -11257,14 +11253,14 @@ impl Parser {
 
 
   637 =>  /* string_dvar: "class variable"  */
-  /* "src/parser/parse.y":6047  */
+  /* "src/parser/parse.y":6043  */
                     {
                         yyval = Value::Node(self.builder.cvar( Token::from(yystack.owned_value_at(0))));
                     },
 
 
   638 =>  /* string_dvar: backref  */
-  /* "src/parser/parse.y":6051  */
+  /* "src/parser/parse.y":6047  */
                     {
                         let node = match  Node::from(yystack.owned_value_at(0)) {
                             Node::BackRef(nodes::BackRef { name, expression_l }) if self.version < 33 => {
@@ -11277,17 +11273,17 @@ impl Parser {
 
 
   639 =>  /* symbol: ssym  */
-  /* "src/parser/parse.y":6062  */
+  /* "src/parser/parse.y":6058  */
                        { yyval =  yystack.owned_value_at(0); },
 
 
   640 =>  /* symbol: dsym  */
-  /* "src/parser/parse.y":6063  */
+  /* "src/parser/parse.y":6059  */
                        { yyval =  yystack.owned_value_at(0); },
 
 
   641 =>  /* ssym: "symbol literal" sym  */
-  /* "src/parser/parse.y":6067  */
+  /* "src/parser/parse.y":6063  */
                     {
                         self.yylexer.lex_state.set(EXPR_END);
                         yyval = Value::Node(
@@ -11297,27 +11293,27 @@ impl Parser {
 
 
   642 =>  /* sym: fname  */
-  /* "src/parser/parse.y":6075  */
+  /* "src/parser/parse.y":6071  */
                         { yyval =  yystack.owned_value_at(0); },
 
 
   643 =>  /* sym: "instance variable"  */
-  /* "src/parser/parse.y":6076  */
+  /* "src/parser/parse.y":6072  */
                         { yyval =  yystack.owned_value_at(0); },
 
 
   644 =>  /* sym: "global variable"  */
-  /* "src/parser/parse.y":6077  */
+  /* "src/parser/parse.y":6073  */
                         { yyval =  yystack.owned_value_at(0); },
 
 
   645 =>  /* sym: "class variable"  */
-  /* "src/parser/parse.y":6078  */
+  /* "src/parser/parse.y":6074  */
                         { yyval =  yystack.owned_value_at(0); },
 
 
   646 =>  /* dsym: "symbol literal" string_contents "string end"  */
-  /* "src/parser/parse.y":6082  */
+  /* "src/parser/parse.y":6078  */
                     {
                         self.yylexer.lex_state.set(EXPR_END);
                         yyval = Value::Node(
@@ -11327,14 +11323,14 @@ impl Parser {
 
 
   647 =>  /* numeric: simple_numeric  */
-  /* "src/parser/parse.y":6091  */
+  /* "src/parser/parse.y":6087  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   648 =>  /* numeric: tUMINUS_NUM simple_numeric  */
-  /* "src/parser/parse.y":6095  */
+  /* "src/parser/parse.y":6091  */
                     {
                         yyval = Value::Node(
                             self.builder.unary_num(
@@ -11346,7 +11342,7 @@ impl Parser {
 
 
   649 =>  /* simple_numeric: "integer literal"  */
-  /* "src/parser/parse.y":6106  */
+  /* "src/parser/parse.y":6102  */
                     {
                         yyval = Value::Node(
                             self.builder.integer( Token::from(yystack.owned_value_at(0)))
@@ -11355,7 +11351,7 @@ impl Parser {
 
 
   650 =>  /* simple_numeric: "float literal"  */
-  /* "src/parser/parse.y":6112  */
+  /* "src/parser/parse.y":6108  */
                     {
                         yyval = Value::Node(
                             self.builder.float( Token::from(yystack.owned_value_at(0)))
@@ -11364,7 +11360,7 @@ impl Parser {
 
 
   651 =>  /* simple_numeric: "rational literal"  */
-  /* "src/parser/parse.y":6118  */
+  /* "src/parser/parse.y":6114  */
                     {
                         yyval = Value::Node(
                             self.builder.rational( Token::from(yystack.owned_value_at(0)))
@@ -11373,7 +11369,7 @@ impl Parser {
 
 
   652 =>  /* simple_numeric: "imaginary literal"  */
-  /* "src/parser/parse.y":6124  */
+  /* "src/parser/parse.y":6120  */
                     {
                         yyval = Value::Node(
                             self.builder.complex( Token::from(yystack.owned_value_at(0)))
@@ -11382,7 +11378,7 @@ impl Parser {
 
 
   653 =>  /* nonlocal_var: "instance variable"  */
-  /* "src/parser/parse.y":6132  */
+  /* "src/parser/parse.y":6128  */
                     {
                         yyval = Value::Node(
                             self.builder.ivar( Token::from(yystack.owned_value_at(0)))
@@ -11391,7 +11387,7 @@ impl Parser {
 
 
   654 =>  /* nonlocal_var: "global variable"  */
-  /* "src/parser/parse.y":6138  */
+  /* "src/parser/parse.y":6134  */
                     {
                         yyval = Value::Node(
                             self.builder.gvar( Token::from(yystack.owned_value_at(0)))
@@ -11400,7 +11396,7 @@ impl Parser {
 
 
   655 =>  /* nonlocal_var: "class variable"  */
-  /* "src/parser/parse.y":6144  */
+  /* "src/parser/parse.y":6140  */
                     {
                         yyval = Value::Node(
                             self.builder.cvar( Token::from(yystack.owned_value_at(0)))
@@ -11409,7 +11405,7 @@ impl Parser {
 
 
   656 =>  /* user_variable: "local variable or method"  */
-  /* "src/parser/parse.y":6152  */
+  /* "src/parser/parse.y":6148  */
                     {
                         yyval = Value::Node(
                             self.builder.lvar( Token::from(yystack.owned_value_at(0)))
@@ -11418,7 +11414,7 @@ impl Parser {
 
 
   657 =>  /* user_variable: "instance variable"  */
-  /* "src/parser/parse.y":6158  */
+  /* "src/parser/parse.y":6154  */
                     {
                         yyval = Value::Node(
                             self.builder.ivar( Token::from(yystack.owned_value_at(0)))
@@ -11427,7 +11423,7 @@ impl Parser {
 
 
   658 =>  /* user_variable: "global variable"  */
-  /* "src/parser/parse.y":6164  */
+  /* "src/parser/parse.y":6160  */
                     {
                         yyval = Value::Node(
                             self.builder.gvar( Token::from(yystack.owned_value_at(0)))
@@ -11436,7 +11432,7 @@ impl Parser {
 
 
   659 =>  /* user_variable: "constant"  */
-  /* "src/parser/parse.y":6170  */
+  /* "src/parser/parse.y":6166  */
                     {
                         yyval = Value::Node(
                             self.builder.const_( Token::from(yystack.owned_value_at(0)))
@@ -11445,7 +11441,7 @@ impl Parser {
 
 
   660 =>  /* user_variable: "class variable"  */
-  /* "src/parser/parse.y":6176  */
+  /* "src/parser/parse.y":6172  */
                     {
                         yyval = Value::Node(
                             self.builder.cvar( Token::from(yystack.owned_value_at(0)))
@@ -11454,7 +11450,7 @@ impl Parser {
 
 
   661 =>  /* keyword_variable: "`nil'"  */
-  /* "src/parser/parse.y":6184  */
+  /* "src/parser/parse.y":6180  */
                     {
                         yyval = Value::Node(
                             self.builder.nil( Token::from(yystack.owned_value_at(0)))
@@ -11463,7 +11459,7 @@ impl Parser {
 
 
   662 =>  /* keyword_variable: "`self'"  */
-  /* "src/parser/parse.y":6190  */
+  /* "src/parser/parse.y":6186  */
                     {
                         yyval = Value::Node(
                             self.builder.self_( Token::from(yystack.owned_value_at(0)))
@@ -11472,7 +11468,7 @@ impl Parser {
 
 
   663 =>  /* keyword_variable: "`true'"  */
-  /* "src/parser/parse.y":6196  */
+  /* "src/parser/parse.y":6192  */
                     {
                         yyval = Value::Node(
                             self.builder.true_( Token::from(yystack.owned_value_at(0)))
@@ -11481,7 +11477,7 @@ impl Parser {
 
 
   664 =>  /* keyword_variable: "`false'"  */
-  /* "src/parser/parse.y":6202  */
+  /* "src/parser/parse.y":6198  */
                     {
                         yyval = Value::Node(
                             self.builder.false_( Token::from(yystack.owned_value_at(0)))
@@ -11490,7 +11486,7 @@ impl Parser {
 
 
   665 =>  /* keyword_variable: "`__FILE__'"  */
-  /* "src/parser/parse.y":6208  */
+  /* "src/parser/parse.y":6204  */
                     {
                         yyval = Value::Node(
                             self.builder.__file__( Token::from(yystack.owned_value_at(0)))
@@ -11499,7 +11495,7 @@ impl Parser {
 
 
   666 =>  /* keyword_variable: "`__LINE__'"  */
-  /* "src/parser/parse.y":6214  */
+  /* "src/parser/parse.y":6210  */
                     {
                         yyval = Value::Node(
                             self.builder.__line__( Token::from(yystack.owned_value_at(0)))
@@ -11508,7 +11504,7 @@ impl Parser {
 
 
   667 =>  /* keyword_variable: "`__ENCODING__'"  */
-  /* "src/parser/parse.y":6220  */
+  /* "src/parser/parse.y":6216  */
                     {
                         yyval = Value::Node(
                             self.builder.__encoding__( Token::from(yystack.owned_value_at(0)))
@@ -11517,7 +11513,7 @@ impl Parser {
 
 
   668 =>  /* var_ref: user_variable  */
-  /* "src/parser/parse.y":6228  */
+  /* "src/parser/parse.y":6224  */
                     {
                         yyval = Value::Node(
                             self.builder.accessible( BoxedNode::from(yystack.owned_value_at(0)))
@@ -11526,7 +11522,7 @@ impl Parser {
 
 
   669 =>  /* var_ref: keyword_variable  */
-  /* "src/parser/parse.y":6234  */
+  /* "src/parser/parse.y":6230  */
                     {
                         yyval = Value::Node(
                             self.builder.accessible( BoxedNode::from(yystack.owned_value_at(0)))
@@ -11535,7 +11531,7 @@ impl Parser {
 
 
   670 =>  /* var_lhs: user_variable  */
-  /* "src/parser/parse.y":6242  */
+  /* "src/parser/parse.y":6238  */
                     {
                         yyval = Value::Node(
                             self.builder.assignable( BoxedNode::from(yystack.owned_value_at(0)))?
@@ -11544,7 +11540,7 @@ impl Parser {
 
 
   671 =>  /* var_lhs: keyword_variable  */
-  /* "src/parser/parse.y":6248  */
+  /* "src/parser/parse.y":6244  */
                     {
                         yyval = Value::Node(
                             self.builder.assignable( BoxedNode::from(yystack.owned_value_at(0)))?
@@ -11553,7 +11549,7 @@ impl Parser {
 
 
   672 =>  /* backref: "numbered reference"  */
-  /* "src/parser/parse.y":6256  */
+  /* "src/parser/parse.y":6252  */
                     {
                         yyval = Value::Node(
                             self.builder.nth_ref( Token::from(yystack.owned_value_at(0)))
@@ -11562,7 +11558,7 @@ impl Parser {
 
 
   673 =>  /* backref: "back reference"  */
-  /* "src/parser/parse.y":6262  */
+  /* "src/parser/parse.y":6258  */
                     {
                         yyval = Value::Node(
                             self.builder.back_ref( Token::from(yystack.owned_value_at(0)))
@@ -11571,7 +11567,7 @@ impl Parser {
 
 
   674 =>  /* @41: %empty  */
-  /* "src/parser/parse.y":6270  */
+  /* "src/parser/parse.y":6266  */
                     {
                         self.yylexer.lex_state.set(EXPR_BEG);
                         self.yylexer.command_start = true;
@@ -11580,7 +11576,7 @@ impl Parser {
 
 
   675 =>  /* superclass: "<" @41 expr_value term  */
-  /* "src/parser/parse.y":6276  */
+  /* "src/parser/parse.y":6272  */
                     {
                         let lt_t  = Some( Token::from(yystack.owned_value_at(3)));
                         let value = Some( BoxedNode::from(yystack.owned_value_at(1)));
@@ -11591,7 +11587,7 @@ impl Parser {
 
 
   676 =>  /* superclass: %empty  */
-  /* "src/parser/parse.y":6284  */
+  /* "src/parser/parse.y":6280  */
                     {
                         if self.version < 23 && !self.yylexer.is_before_term((yyloc).end) {
                             self.builder.since(23, &(yyloc))?;
@@ -11601,7 +11597,7 @@ impl Parser {
 
 
   677 =>  /* superclass: error term  */
-  /* "src/parser/parse.y":6291  */
+  /* "src/parser/parse.y":6287  */
                     {
                         self.yyerrstatus_ = 0;
                         yyval = Value::new_superclass(Superclass { lt_t: None, value: None });
@@ -11609,14 +11605,14 @@ impl Parser {
 
 
   678 =>  /* f_opt_paren_args: f_paren_args  */
-  /* "src/parser/parse.y":6298  */
+  /* "src/parser/parse.y":6294  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   679 =>  /* f_opt_paren_args: none  */
-  /* "src/parser/parse.y":6302  */
+  /* "src/parser/parse.y":6298  */
                     {
                         self.context.set_in_argdef(false);
                         yyval = Value::MaybeNode(None);
@@ -11624,7 +11620,7 @@ impl Parser {
 
 
   680 =>  /* f_paren_args: "( (tLPAREN2)" f_args rparen  */
-  /* "src/parser/parse.y":6309  */
+  /* "src/parser/parse.y":6305  */
                     {
                         let args =  NodeList::from(yystack.owned_value_at(1));
                         self.builder.check_forward_arg(&args, true)?;
@@ -11644,14 +11640,14 @@ impl Parser {
 
 
   681 =>  /* f_arglist: f_paren_args  */
-  /* "src/parser/parse.y":6328  */
+  /* "src/parser/parse.y":6324  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   682 =>  /* @42: %empty  */
-  /* "src/parser/parse.y":6331  */
+  /* "src/parser/parse.y":6327  */
                     {
                         yyval = Value::Context(self.context.dump());
                         self.context.set_in_kwarg(true);
@@ -11661,7 +11657,7 @@ impl Parser {
 
 
   683 =>  /* f_arglist: @42 f_args term  */
-  /* "src/parser/parse.y":6338  */
+  /* "src/parser/parse.y":6334  */
                     {
                         self.context.set_in_kwarg( Context::from(yystack.owned_value_at(2)).in_kwarg());
                         self.context.set_in_argdef(false);
@@ -11676,7 +11672,7 @@ impl Parser {
 
 
   684 =>  /* args_tail: f_kwarg "," f_kwrest opt_f_block_arg  */
-  /* "src/parser/parse.y":6352  */
+  /* "src/parser/parse.y":6348  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(3));
                         let mut f_kwrest =  NodeList::from(yystack.owned_value_at(1));
@@ -11691,7 +11687,7 @@ impl Parser {
 
 
   685 =>  /* args_tail: f_kwarg opt_f_block_arg  */
-  /* "src/parser/parse.y":6364  */
+  /* "src/parser/parse.y":6360  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(1));
                         nodes.append(&mut  NodeList::from(yystack.owned_value_at(0)));
@@ -11701,7 +11697,7 @@ impl Parser {
 
 
   686 =>  /* args_tail: f_any_kwrest opt_f_block_arg  */
-  /* "src/parser/parse.y":6371  */
+  /* "src/parser/parse.y":6367  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(1));
                         nodes.append(&mut  NodeList::from(yystack.owned_value_at(0)));
@@ -11711,7 +11707,7 @@ impl Parser {
 
 
   687 =>  /* args_tail: f_block_arg  */
-  /* "src/parser/parse.y":6378  */
+  /* "src/parser/parse.y":6374  */
                     {
                         yyval = Value::NodeList(
                             Box::new(
@@ -11722,7 +11718,7 @@ impl Parser {
 
 
   688 =>  /* args_tail: args_forward  */
-  /* "src/parser/parse.y":6386  */
+  /* "src/parser/parse.y":6382  */
                     {
                         let forward_arg = *self.builder.forward_arg( Token::from(yystack.owned_value_at(0)));
                         self.static_env.declare_forward_args();
@@ -11735,21 +11731,21 @@ impl Parser {
 
 
   689 =>  /* opt_args_tail: "," args_tail  */
-  /* "src/parser/parse.y":6398  */
+  /* "src/parser/parse.y":6394  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   690 =>  /* opt_args_tail: %empty  */
-  /* "src/parser/parse.y":6402  */
+  /* "src/parser/parse.y":6398  */
                     {
                         yyval = Value::NodeList( Box::default() );
                     },
 
 
   691 =>  /* f_args: f_arg "," f_optarg "," f_rest_arg opt_args_tail  */
-  /* "src/parser/parse.y":6408  */
+  /* "src/parser/parse.y":6404  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(5));
                         let mut f_optarg =  NodeList::from(yystack.owned_value_at(3));
@@ -11766,7 +11762,7 @@ impl Parser {
 
 
   692 =>  /* f_args: f_arg "," f_optarg "," f_rest_arg "," f_arg opt_args_tail  */
-  /* "src/parser/parse.y":6422  */
+  /* "src/parser/parse.y":6418  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(7));
                         let mut f_optarg =  NodeList::from(yystack.owned_value_at(5));
@@ -11785,7 +11781,7 @@ impl Parser {
 
 
   693 =>  /* f_args: f_arg "," f_optarg opt_args_tail  */
-  /* "src/parser/parse.y":6438  */
+  /* "src/parser/parse.y":6434  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(3));
                         let mut f_optarg =  NodeList::from(yystack.owned_value_at(1));
@@ -11800,7 +11796,7 @@ impl Parser {
 
 
   694 =>  /* f_args: f_arg "," f_optarg "," f_arg opt_args_tail  */
-  /* "src/parser/parse.y":6450  */
+  /* "src/parser/parse.y":6446  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(5));
                         let mut f_optarg =  NodeList::from(yystack.owned_value_at(3));
@@ -11817,7 +11813,7 @@ impl Parser {
 
 
   695 =>  /* f_args: f_arg "," f_rest_arg opt_args_tail  */
-  /* "src/parser/parse.y":6464  */
+  /* "src/parser/parse.y":6460  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(3));
                         let mut f_rest_arg =  NodeList::from(yystack.owned_value_at(1));
@@ -11832,7 +11828,7 @@ impl Parser {
 
 
   696 =>  /* f_args: f_arg "," f_rest_arg "," f_arg opt_args_tail  */
-  /* "src/parser/parse.y":6476  */
+  /* "src/parser/parse.y":6472  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(5));
                         let mut f_rest_arg =  NodeList::from(yystack.owned_value_at(3));
@@ -11849,7 +11845,7 @@ impl Parser {
 
 
   697 =>  /* f_args: f_arg opt_args_tail  */
-  /* "src/parser/parse.y":6490  */
+  /* "src/parser/parse.y":6486  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(1));
                         nodes.append(&mut  NodeList::from(yystack.owned_value_at(0)));
@@ -11859,7 +11855,7 @@ impl Parser {
 
 
   698 =>  /* f_args: f_optarg "," f_rest_arg opt_args_tail  */
-  /* "src/parser/parse.y":6497  */
+  /* "src/parser/parse.y":6493  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(3));
                         let mut f_rest_arg =  NodeList::from(yystack.owned_value_at(1));
@@ -11874,7 +11870,7 @@ impl Parser {
 
 
   699 =>  /* f_args: f_optarg "," f_rest_arg "," f_arg opt_args_tail  */
-  /* "src/parser/parse.y":6509  */
+  /* "src/parser/parse.y":6505  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(5));
                         let mut f_rest_arg =  NodeList::from(yystack.owned_value_at(3));
@@ -11891,7 +11887,7 @@ impl Parser {
 
 
   700 =>  /* f_args: f_optarg opt_args_tail  */
-  /* "src/parser/parse.y":6523  */
+  /* "src/parser/parse.y":6519  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(1));
                         nodes.append(&mut  NodeList::from(yystack.owned_value_at(0)));
@@ -11901,7 +11897,7 @@ impl Parser {
 
 
   701 =>  /* f_args: f_optarg "," f_arg opt_args_tail  */
-  /* "src/parser/parse.y":6530  */
+  /* "src/parser/parse.y":6526  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(3));
                         let mut f_arg =  NodeList::from(yystack.owned_value_at(1));
@@ -11916,7 +11912,7 @@ impl Parser {
 
 
   702 =>  /* f_args: f_rest_arg opt_args_tail  */
-  /* "src/parser/parse.y":6542  */
+  /* "src/parser/parse.y":6538  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(1));
                         nodes.append(&mut  NodeList::from(yystack.owned_value_at(0)));
@@ -11926,7 +11922,7 @@ impl Parser {
 
 
   703 =>  /* f_args: f_rest_arg "," f_arg opt_args_tail  */
-  /* "src/parser/parse.y":6549  */
+  /* "src/parser/parse.y":6545  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(3));
                         let mut f_arg =  NodeList::from(yystack.owned_value_at(1));
@@ -11941,63 +11937,63 @@ impl Parser {
 
 
   704 =>  /* f_args: args_tail  */
-  /* "src/parser/parse.y":6561  */
+  /* "src/parser/parse.y":6557  */
                     {
                         yyval = Value::NodeList( BoxedNodeList::from(yystack.owned_value_at(0)));
                     },
 
 
   705 =>  /* f_args: %empty  */
-  /* "src/parser/parse.y":6565  */
+  /* "src/parser/parse.y":6561  */
                     {
                         yyval = Value::NodeList( Box::default() );
                     },
 
 
   706 =>  /* args_forward: "(..."  */
-  /* "src/parser/parse.y":6571  */
+  /* "src/parser/parse.y":6567  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   707 =>  /* f_bad_arg: "constant"  */
-  /* "src/parser/parse.y":6577  */
+  /* "src/parser/parse.y":6573  */
                     {
                         return self.yyerror(yystack.location_at (0), DiagnosticMessage::ConstArgument {});
                     },
 
 
   708 =>  /* f_bad_arg: "instance variable"  */
-  /* "src/parser/parse.y":6581  */
+  /* "src/parser/parse.y":6577  */
                     {
                         return self.yyerror(yystack.location_at (0), DiagnosticMessage::IvarArgument {});
                     },
 
 
   709 =>  /* f_bad_arg: "global variable"  */
-  /* "src/parser/parse.y":6585  */
+  /* "src/parser/parse.y":6581  */
                     {
                         return self.yyerror(yystack.location_at (0), DiagnosticMessage::GvarArgument {});
                     },
 
 
   710 =>  /* f_bad_arg: "class variable"  */
-  /* "src/parser/parse.y":6589  */
+  /* "src/parser/parse.y":6585  */
                     {
                         return self.yyerror(yystack.location_at (0), DiagnosticMessage::CvarArgument {});
                     },
 
 
   711 =>  /* f_norm_arg: f_bad_arg  */
-  /* "src/parser/parse.y":6595  */
+  /* "src/parser/parse.y":6591  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   712 =>  /* f_norm_arg: "local variable or method"  */
-  /* "src/parser/parse.y":6599  */
+  /* "src/parser/parse.y":6595  */
                     {
                         let ident_t =  Token::from(yystack.owned_value_at(0));
                         let name = clone_value(&ident_t);
@@ -12008,7 +12004,7 @@ impl Parser {
 
 
   713 =>  /* f_arg_asgn: f_norm_arg  */
-  /* "src/parser/parse.y":6609  */
+  /* "src/parser/parse.y":6605  */
                     {
                         let arg_t =  Token::from(yystack.owned_value_at(0));
                         let arg_name = clone_value(&arg_t);
@@ -12018,7 +12014,7 @@ impl Parser {
 
 
   714 =>  /* f_arg_item: f_arg_asgn  */
-  /* "src/parser/parse.y":6618  */
+  /* "src/parser/parse.y":6614  */
                     {
                         self.current_arg_stack.set(None);
                         yyval = Value::Node(
@@ -12028,7 +12024,7 @@ impl Parser {
 
 
   715 =>  /* f_arg_item: "(" f_margs rparen  */
-  /* "src/parser/parse.y":6625  */
+  /* "src/parser/parse.y":6621  */
                     {
                         yyval = Value::Node(
                             self.builder.multi_lhs(
@@ -12041,14 +12037,14 @@ impl Parser {
 
 
   716 =>  /* f_arg: f_arg_item  */
-  /* "src/parser/parse.y":6637  */
+  /* "src/parser/parse.y":6633  */
                     {
                         yyval = Value::NodeList( Box::new(vec![  Node::from(yystack.owned_value_at(0)) ]) );
                     },
 
 
   717 =>  /* f_arg: f_arg "," f_arg_item  */
-  /* "src/parser/parse.y":6641  */
+  /* "src/parser/parse.y":6637  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(2));
                         nodes.push(  Node::from(yystack.owned_value_at(0)) );
@@ -12057,7 +12053,7 @@ impl Parser {
 
 
   718 =>  /* f_label: "label"  */
-  /* "src/parser/parse.y":6650  */
+  /* "src/parser/parse.y":6646  */
                     {
                         let ident_t =  Token::from(yystack.owned_value_at(0));
                         self.check_kwarg_name(&ident_t)?;
@@ -12075,7 +12071,7 @@ impl Parser {
 
 
   719 =>  /* f_kw: f_label arg_value  */
-  /* "src/parser/parse.y":6667  */
+  /* "src/parser/parse.y":6663  */
                     {
                         self.current_arg_stack.set(None);
                         self.context.set_in_argdef(true);
@@ -12086,7 +12082,7 @@ impl Parser {
 
 
   720 =>  /* f_kw: f_label  */
-  /* "src/parser/parse.y":6675  */
+  /* "src/parser/parse.y":6671  */
                     {
                         self.current_arg_stack.set(None);
                         self.context.set_in_argdef(true);
@@ -12097,7 +12093,7 @@ impl Parser {
 
 
   721 =>  /* f_block_kw: f_label primary_value  */
-  /* "src/parser/parse.y":6685  */
+  /* "src/parser/parse.y":6681  */
                     {
                         self.context.set_in_argdef(true);
                         yyval = Value::Node(
@@ -12107,7 +12103,7 @@ impl Parser {
 
 
   722 =>  /* f_block_kw: f_label  */
-  /* "src/parser/parse.y":6692  */
+  /* "src/parser/parse.y":6688  */
                     {
                         self.context.set_in_argdef(true);
                         yyval = Value::Node(
@@ -12117,14 +12113,14 @@ impl Parser {
 
 
   723 =>  /* f_block_kwarg: f_block_kw  */
-  /* "src/parser/parse.y":6701  */
+  /* "src/parser/parse.y":6697  */
                     {
                         yyval = Value::NodeList( Box::new(vec![  Node::from(yystack.owned_value_at(0)) ]) );
                     },
 
 
   724 =>  /* f_block_kwarg: f_block_kwarg "," f_block_kw  */
-  /* "src/parser/parse.y":6705  */
+  /* "src/parser/parse.y":6701  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(2));
                         nodes.push(  Node::from(yystack.owned_value_at(0)) );
@@ -12133,14 +12129,14 @@ impl Parser {
 
 
   725 =>  /* f_kwarg: f_kw  */
-  /* "src/parser/parse.y":6714  */
+  /* "src/parser/parse.y":6710  */
                     {
                         yyval = Value::NodeList( Box::new(vec![  Node::from(yystack.owned_value_at(0)) ]) );
                     },
 
 
   726 =>  /* f_kwarg: f_kwarg "," f_kw  */
-  /* "src/parser/parse.y":6718  */
+  /* "src/parser/parse.y":6714  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(2));
                         nodes.push(  Node::from(yystack.owned_value_at(0)) );
@@ -12149,21 +12145,21 @@ impl Parser {
 
 
   727 =>  /* kwrest_mark: "**"  */
-  /* "src/parser/parse.y":6726  */
+  /* "src/parser/parse.y":6722  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   728 =>  /* kwrest_mark: "**arg"  */
-  /* "src/parser/parse.y":6730  */
+  /* "src/parser/parse.y":6726  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   729 =>  /* f_no_kwarg: p_kwnorest  */
-  /* "src/parser/parse.y":6736  */
+  /* "src/parser/parse.y":6732  */
                     {
                         let NoKwRest { kwrest_mark, k_nil } =  NoKwRest::from(yystack.owned_value_at(0));
                         self.builder.since(27, &k_nil.loc)?;
@@ -12181,7 +12177,7 @@ impl Parser {
 
 
   730 =>  /* f_kwrest: kwrest_mark "local variable or method"  */
-  /* "src/parser/parse.y":6753  */
+  /* "src/parser/parse.y":6749  */
                     {
                         let ident_t =  Token::from(yystack.owned_value_at(0));
                         self.static_env.declare(clone_value(&ident_t).as_str());
@@ -12196,7 +12192,7 @@ impl Parser {
 
 
   731 =>  /* f_kwrest: kwrest_mark  */
-  /* "src/parser/parse.y":6765  */
+  /* "src/parser/parse.y":6761  */
                     {
                         self.static_env.declare_anonymous_kwrestarg(self.version >= 33 && !self.max_numparam_stack.is_static());
                         yyval = Value::NodeList(
@@ -12210,7 +12206,7 @@ impl Parser {
 
 
   732 =>  /* f_opt: f_arg_asgn f_eq arg_value  */
-  /* "src/parser/parse.y":6778  */
+  /* "src/parser/parse.y":6774  */
                     {
                         self.current_arg_stack.set(None);
                         self.context.set_in_argdef(true);
@@ -12225,7 +12221,7 @@ impl Parser {
 
 
   733 =>  /* f_block_opt: f_arg_asgn f_eq primary_value  */
-  /* "src/parser/parse.y":6792  */
+  /* "src/parser/parse.y":6788  */
                     {
                         self.current_arg_stack.set(None);
                         self.context.set_in_argdef(true);
@@ -12240,14 +12236,14 @@ impl Parser {
 
 
   734 =>  /* f_block_optarg: f_block_opt  */
-  /* "src/parser/parse.y":6806  */
+  /* "src/parser/parse.y":6802  */
                     {
                         yyval = Value::NodeList( Box::new(vec![  Node::from(yystack.owned_value_at(0)) ]) );
                     },
 
 
   735 =>  /* f_block_optarg: f_block_optarg "," f_block_opt  */
-  /* "src/parser/parse.y":6810  */
+  /* "src/parser/parse.y":6806  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(2));
                         nodes.push(  Node::from(yystack.owned_value_at(0)) );
@@ -12256,14 +12252,14 @@ impl Parser {
 
 
   736 =>  /* f_optarg: f_opt  */
-  /* "src/parser/parse.y":6818  */
+  /* "src/parser/parse.y":6814  */
                     {
                         yyval = Value::NodeList( Box::new(vec![  Node::from(yystack.owned_value_at(0)) ]) );
                     },
 
 
   737 =>  /* f_optarg: f_optarg "," f_opt  */
-  /* "src/parser/parse.y":6822  */
+  /* "src/parser/parse.y":6818  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(2));
                         nodes.push(  Node::from(yystack.owned_value_at(0)) );
@@ -12272,21 +12268,21 @@ impl Parser {
 
 
   738 =>  /* restarg_mark: "* (tSTAR2)"  */
-  /* "src/parser/parse.y":6830  */
+  /* "src/parser/parse.y":6826  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   739 =>  /* restarg_mark: "*"  */
-  /* "src/parser/parse.y":6834  */
+  /* "src/parser/parse.y":6830  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   740 =>  /* f_rest_arg: restarg_mark "local variable or method"  */
-  /* "src/parser/parse.y":6840  */
+  /* "src/parser/parse.y":6836  */
                     {
                         let ident_t =  Token::from(yystack.owned_value_at(0));
                         self.static_env.declare(clone_value(&ident_t).as_str());
@@ -12302,7 +12298,7 @@ impl Parser {
 
 
   741 =>  /* f_rest_arg: restarg_mark  */
-  /* "src/parser/parse.y":6853  */
+  /* "src/parser/parse.y":6849  */
                     {
                         self.static_env.declare_anonymous_restarg(self.version >= 33 && !self.max_numparam_stack.is_static());
                         yyval = Value::NodeList(
@@ -12316,21 +12312,21 @@ impl Parser {
 
 
   742 =>  /* blkarg_mark: "& (tAMPER2)"  */
-  /* "src/parser/parse.y":6866  */
+  /* "src/parser/parse.y":6862  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   743 =>  /* blkarg_mark: "&"  */
-  /* "src/parser/parse.y":6870  */
+  /* "src/parser/parse.y":6866  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   744 =>  /* f_block_arg: blkarg_mark "local variable or method"  */
-  /* "src/parser/parse.y":6876  */
+  /* "src/parser/parse.y":6872  */
                     {
                         let ident_t =  Token::from(yystack.owned_value_at(0));
                         self.static_env.declare(clone_value(&ident_t).as_str());
@@ -12344,7 +12340,7 @@ impl Parser {
 
 
   745 =>  /* f_block_arg: blkarg_mark  */
-  /* "src/parser/parse.y":6887  */
+  /* "src/parser/parse.y":6883  */
                     {
                         self.builder.since_after(31, yystack.location_at (0))?;
                         self.static_env.declare_anonymous_blockarg(self.version >= 33 && !self.max_numparam_stack.is_static());
@@ -12358,21 +12354,21 @@ impl Parser {
 
 
   746 =>  /* opt_f_block_arg: "," f_block_arg  */
-  /* "src/parser/parse.y":6900  */
+  /* "src/parser/parse.y":6896  */
                     {
                         yyval = Value::NodeList( Box::new(vec![  Node::from(yystack.owned_value_at(0)) ]) );
                     },
 
 
   747 =>  /* opt_f_block_arg: none  */
-  /* "src/parser/parse.y":6904  */
+  /* "src/parser/parse.y":6900  */
                     {
                         yyval = Value::NodeList( Box::default() );
                     },
 
 
   748 =>  /* singleton: var_ref  */
-  /* "src/parser/parse.y":6910  */
+  /* "src/parser/parse.y":6906  */
                     {
                         let var_ref =  BoxedNode::from(yystack.owned_value_at(0));
                         self.value_expr(&var_ref)?;
@@ -12386,12 +12382,12 @@ impl Parser {
 
 
   749 =>  /* @43: %empty  */
-  /* "src/parser/parse.y":6920  */
+  /* "src/parser/parse.y":6916  */
                            { self.yylexer.lex_state.set(EXPR_BEG); yyval = Value::None; },
 
 
   750 =>  /* singleton: "( (tLPAREN2)" @43 expr rparen  */
-  /* "src/parser/parse.y":6921  */
+  /* "src/parser/parse.y":6917  */
                     {
                         let expr =  BoxedNode::from(yystack.owned_value_at(1));
 
@@ -12425,28 +12421,28 @@ impl Parser {
 
 
   751 =>  /* assoc_list: none  */
-  /* "src/parser/parse.y":6954  */
+  /* "src/parser/parse.y":6950  */
                     {
                         yyval = Value::NodeList( Box::default() );
                     },
 
 
   752 =>  /* assoc_list: assocs trailer  */
-  /* "src/parser/parse.y":6958  */
+  /* "src/parser/parse.y":6954  */
                     {
                         yyval =  yystack.owned_value_at(1);
                     },
 
 
   753 =>  /* assocs: assoc  */
-  /* "src/parser/parse.y":6964  */
+  /* "src/parser/parse.y":6960  */
                     {
                         yyval = Value::NodeList( Box::new(vec![  Node::from(yystack.owned_value_at(0)) ]) );
                     },
 
 
   754 =>  /* assocs: assocs "," assoc  */
-  /* "src/parser/parse.y":6968  */
+  /* "src/parser/parse.y":6964  */
                     {
                         let mut nodes =  BoxedNodeList::from(yystack.owned_value_at(2));
                         nodes.push( Node::from(yystack.owned_value_at(0)));
@@ -12455,7 +12451,7 @@ impl Parser {
 
 
   755 =>  /* assoc: arg_value "=>" arg_value  */
-  /* "src/parser/parse.y":6976  */
+  /* "src/parser/parse.y":6972  */
                     {
                         yyval = Value::Node(
                             self.builder.pair(
@@ -12468,7 +12464,7 @@ impl Parser {
 
 
   756 =>  /* assoc: "label" arg_value  */
-  /* "src/parser/parse.y":6986  */
+  /* "src/parser/parse.y":6982  */
                     {
                         yyval = Value::Node(
                             self.builder.pair_keyword(
@@ -12480,7 +12476,7 @@ impl Parser {
 
 
   757 =>  /* assoc: "label"  */
-  /* "src/parser/parse.y":6995  */
+  /* "src/parser/parse.y":6991  */
                     {
                         self.builder.since_after(31, yystack.location_at (0))?;
                         yyval = Value::Node(
@@ -12490,7 +12486,7 @@ impl Parser {
 
 
   758 =>  /* assoc: "string begin" string_contents tLABEL_END arg_value  */
-  /* "src/parser/parse.y":7002  */
+  /* "src/parser/parse.y":6998  */
                     {
                         self.builder.since(22, yystack.location_at (1))?;
                         yyval = Value::Node(
@@ -12505,7 +12501,7 @@ impl Parser {
 
 
   759 =>  /* assoc: "**arg" arg_value  */
-  /* "src/parser/parse.y":7014  */
+  /* "src/parser/parse.y":7010  */
                     {
                         yyval = Value::Node(
                             self.builder.kwsplat( Token::from(yystack.owned_value_at(1)),  BoxedNode::from(yystack.owned_value_at(0)))
@@ -12514,7 +12510,7 @@ impl Parser {
 
 
   760 =>  /* assoc: "**arg"  */
-  /* "src/parser/parse.y":7020  */
+  /* "src/parser/parse.y":7016  */
                     {
                         yyval = Value::Node(
                             self.builder.forwarded_kwrestarg( Token::from(yystack.owned_value_at(0)))?
@@ -12523,175 +12519,175 @@ impl Parser {
 
 
   761 =>  /* operation: "local variable or method"  */
-  /* "src/parser/parse.y":7028  */
+  /* "src/parser/parse.y":7024  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   762 =>  /* operation: "constant"  */
-  /* "src/parser/parse.y":7032  */
+  /* "src/parser/parse.y":7028  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   763 =>  /* operation: "method"  */
-  /* "src/parser/parse.y":7036  */
+  /* "src/parser/parse.y":7032  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   764 =>  /* operation2: operation  */
-  /* "src/parser/parse.y":7042  */
+  /* "src/parser/parse.y":7038  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   765 =>  /* operation2: op  */
-  /* "src/parser/parse.y":7046  */
+  /* "src/parser/parse.y":7042  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   766 =>  /* operation3: "local variable or method"  */
-  /* "src/parser/parse.y":7052  */
+  /* "src/parser/parse.y":7048  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   767 =>  /* operation3: "method"  */
-  /* "src/parser/parse.y":7056  */
+  /* "src/parser/parse.y":7052  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   768 =>  /* operation3: op  */
-  /* "src/parser/parse.y":7060  */
+  /* "src/parser/parse.y":7056  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   769 =>  /* dot_or_colon: tDOT  */
-  /* "src/parser/parse.y":7066  */
+  /* "src/parser/parse.y":7062  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   770 =>  /* dot_or_colon: "::"  */
-  /* "src/parser/parse.y":7070  */
+  /* "src/parser/parse.y":7066  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   771 =>  /* call_op: tDOT  */
-  /* "src/parser/parse.y":7076  */
+  /* "src/parser/parse.y":7072  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   772 =>  /* call_op: "&."  */
-  /* "src/parser/parse.y":7080  */
+  /* "src/parser/parse.y":7076  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   773 =>  /* call_op2: call_op  */
-  /* "src/parser/parse.y":7086  */
+  /* "src/parser/parse.y":7082  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   774 =>  /* call_op2: "::"  */
-  /* "src/parser/parse.y":7090  */
+  /* "src/parser/parse.y":7086  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   775 =>  /* opt_terms: %empty  */
-  /* "src/parser/parse.y":7096  */
+  /* "src/parser/parse.y":7092  */
                     {
                         yyval = Value::None;
                     },
 
 
   776 =>  /* opt_terms: terms  */
-  /* "src/parser/parse.y":7100  */
+  /* "src/parser/parse.y":7096  */
                     {
                         yyval = Value::None;
                     },
 
 
   777 =>  /* opt_nl: %empty  */
-  /* "src/parser/parse.y":7106  */
+  /* "src/parser/parse.y":7102  */
                     {
                         yyval = Value::None;
                     },
 
 
   778 =>  /* opt_nl: "\n"  */
-  /* "src/parser/parse.y":7110  */
+  /* "src/parser/parse.y":7106  */
                     {
                         yyval = Value::None;
                     },
 
 
   779 =>  /* rparen: opt_nl ")"  */
-  /* "src/parser/parse.y":7116  */
+  /* "src/parser/parse.y":7112  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   780 =>  /* rbracket: opt_nl "]"  */
-  /* "src/parser/parse.y":7122  */
+  /* "src/parser/parse.y":7118  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   781 =>  /* rbrace: opt_nl "}"  */
-  /* "src/parser/parse.y":7128  */
+  /* "src/parser/parse.y":7124  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   782 =>  /* trailer: %empty  */
-  /* "src/parser/parse.y":7134  */
+  /* "src/parser/parse.y":7130  */
                     {
                         yyval = Value::None;
                     },
 
 
   783 =>  /* trailer: "\n"  */
-  /* "src/parser/parse.y":7138  */
+  /* "src/parser/parse.y":7134  */
                     {
                         yyval = Value::None;
                     },
 
 
   784 =>  /* trailer: ","  */
-  /* "src/parser/parse.y":7142  */
+  /* "src/parser/parse.y":7138  */
                     {
                         yyval = Value::None;
                     },
 
 
   785 =>  /* term: ";"  */
-  /* "src/parser/parse.y":7148  */
+  /* "src/parser/parse.y":7144  */
                     {
                         self.yyerrstatus_ = 0;
                         yyval =  yystack.owned_value_at(0);
@@ -12699,35 +12695,35 @@ impl Parser {
 
 
   786 =>  /* term: "\n"  */
-  /* "src/parser/parse.y":7153  */
+  /* "src/parser/parse.y":7149  */
                     {
                         yyval =  yystack.owned_value_at(0);
                     },
 
 
   787 =>  /* terms: term  */
-  /* "src/parser/parse.y":7159  */
+  /* "src/parser/parse.y":7155  */
                     {
                         yyval = Value::None;
                     },
 
 
   788 =>  /* terms: terms ";"  */
-  /* "src/parser/parse.y":7163  */
+  /* "src/parser/parse.y":7159  */
                     {
                         yyval = Value::None;
                     },
 
 
   789 =>  /* none: %empty  */
-  /* "src/parser/parse.y":7169  */
+  /* "src/parser/parse.y":7165  */
                   {
                         yyval = Value::None;
                   },
 
 
 
-/* "src/parser/parse.rs":11691  */
+/* "src/parser/parse.rs":11687  */
 
             _ => {}
         }
@@ -14891,59 +14887,59 @@ impl Parser {
     /* YYRLINE[YYN] -- Source line where rule number YYN was defined.  */
     #[allow(non_upper_case_globals)]
     const yyrline_: &'static [i32] = &[
-        0, 355, 355, 355, 375, 384, 388, 392, 398, 404, 408, 417, 429, 453, 477, 486, 490, 494,
-        500, 506, 511, 510, 521, 520, 531, 542, 553, 557, 566, 577, 588, 599, 610, 630, 645, 649,
-        662, 679, 723, 733, 739, 749, 759, 774, 791, 808, 825, 842, 846, 858, 869, 891, 912, 938,
-        975, 998, 1039, 1045, 1068, 1078, 1082, 1093, 1104, 1115, 1127, 1126, 1160, 1159, 1192,
-        1198, 1216, 1228, 1227, 1248, 1256, 1256, 1274, 1278, 1284, 1288, 1304, 1303, 1323, 1329,
-        1342, 1364, 1377, 1399, 1412, 1434, 1446, 1458, 1470, 1482, 1496, 1506, 1518, 1528, 1540,
-        1544, 1550, 1557, 1569, 1576, 1588, 1601, 1612, 1625, 1638, 1642, 1654, 1658, 1666, 1670,
-        1678, 1684, 1690, 1701, 1716, 1726, 1741, 1753, 1764, 1774, 1780, 1786, 1797, 1807, 1817,
-        1827, 1839, 1850, 1860, 1864, 1870, 1876, 1882, 1894, 1898, 1902, 1906, 1911, 1917, 1923,
-        1929, 1934, 1933, 1946, 1947, 1948, 1949, 1950, 1951, 1952, 1953, 1954, 1955, 1956, 1957,
-        1958, 1959, 1960, 1961, 1962, 1963, 1964, 1965, 1966, 1967, 1968, 1969, 1970, 1971, 1972,
-        1973, 1974, 1975, 1978, 1979, 1980, 1981, 1982, 1983, 1984, 1985, 1986, 1987, 1988, 1989,
-        1990, 1991, 1992, 1993, 1994, 1995, 1996, 1997, 1998, 1999, 2000, 2001, 2002, 2003, 2004,
-        2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014, 2015, 2016, 2017, 2018, 2021,
-        2031, 2041, 2056, 2073, 2090, 2107, 2124, 2140, 2150, 2166, 2182, 2196, 2210, 2223, 2236,
-        2242, 2248, 2254, 2260, 2266, 2272, 2285, 2294, 2303, 2309, 2315, 2321, 2327, 2331, 2337,
-        2343, 2349, 2355, 2365, 2376, 2385, 2391, 2397, 2408, 2420, 2419, 2437, 2452, 2473, 2494,
-        2531, 2554, 2593, 2599, 2603, 2607, 2611, 2617, 2627, 2644, 2652, 2656, 2660, 2672, 2688,
-        2694, 2719, 2729, 2740, 2761, 2777, 2787, 2800, 2804, 2808, 2812, 2819, 2835, 2841, 2846,
-        2853, 2864, 2876, 2882, 2882, 2914, 2923, 2939, 2943, 2949, 2953, 2966, 2974, 2980, 2987,
-        2995, 3001, 3007, 3013, 3021, 3036, 3040, 3044, 3048, 3052, 3056, 3060, 3064, 3068, 3072,
-        3076, 3090, 3089, 3102, 3107, 3107, 3127, 3137, 3147, 3153, 3163, 3173, 3185, 3197, 3210,
-        3222, 3235, 3234, 3252, 3263, 3274, 3296, 3300, 3317, 3321, 3340, 3359, 3375, 3392, 3391,
-        3415, 3414, 3437, 3455, 3473, 3472, 3503, 3502, 3530, 3529, 3555, 3574, 3595, 3607, 3619,
-        3631, 3645, 3653, 3659, 3666, 3672, 3678, 3684, 3690, 3696, 3709, 3722, 3729, 3735, 3741,
-        3747, 3753, 3759, 3765, 3772, 3778, 3787, 3791, 3795, 3801, 3805, 3811, 3816, 3843, 3847,
-        3855, 3859, 3865, 3871, 3883, 3887, 3895, 3899, 3905, 3917, 3921, 3934, 3940, 3948, 3952,
-        3958, 3958, 3968, 3980, 3987, 3994, 4001, 4006, 4011, 4017, 4031, 4047, 4059, 4073, 4085,
-        4089, 4103, 4121, 4133, 4147, 4154, 4166, 4173, 4185, 4191, 4197, 4204, 4218, 4238, 4242,
-        4248, 4252, 4260, 4268, 4274, 4284, 4290, 4295, 4283, 4332, 4348, 4362, 4361, 4378, 4377,
-        4397, 4396, 4416, 4429, 4443, 4458, 4481, 4505, 4520, 4535, 4550, 4563, 4578, 4593, 4607,
-        4619, 4631, 4645, 4644, 4664, 4663, 4684, 4684, 4705, 4705, 4730, 4734, 4747, 4753, 4762,
-        4777, 4781, 4789, 4800, 4788, 4828, 4832, 4839, 4843, 4848, 4855, 4859, 4870, 4882, 4888,
-        4894, 4902, 4908, 4918, 4924, 4934, 4940, 4947, 4954, 4958, 4962, 4976, 4989, 5002, 5021,
-        5035, 5048, 5061, 5080, 5092, 5102, 5114, 5113, 5131, 5142, 5141, 5159, 5168, 5172, 5184,
-        5197, 5214, 5225, 5234, 5248, 5252, 5263, 5277, 5283, 5291, 5295, 5303, 5309, 5316, 5320,
-        5324, 5330, 5334, 5342, 5351, 5361, 5367, 5375, 5388, 5403, 5414, 5418, 5434, 5438, 5454,
-        5470, 5483, 5496, 5500, 5504, 5508, 5521, 5536, 5540, 5544, 5548, 5552, 5556, 5560, 5564,
-        5568, 5574, 5580, 5590, 5608, 5621, 5641, 5647, 5657, 5663, 5691, 5697, 5701, 5705, 5711,
-        5717, 5723, 5729, 5735, 5739, 5745, 5757, 5767, 5771, 5779, 5793, 5807, 5828, 5841, 5845,
-        5855, 5859, 5867, 5880, 5883, 5893, 5905, 5918, 5921, 5932, 5935, 5946, 5949, 5958, 5961,
-        5970, 5973, 5981, 5988, 5987, 5998, 6003, 6006, 6010, 6014, 5997, 6037, 6041, 6046, 6050,
-        6062, 6063, 6066, 6075, 6076, 6077, 6078, 6081, 6090, 6094, 6105, 6111, 6117, 6123, 6131,
-        6137, 6143, 6151, 6157, 6163, 6169, 6175, 6183, 6189, 6195, 6201, 6207, 6213, 6219, 6227,
-        6233, 6241, 6247, 6255, 6261, 6270, 6269, 6283, 6290, 6297, 6301, 6308, 6327, 6331, 6331,
-        6351, 6363, 6370, 6377, 6385, 6397, 6402, 6407, 6421, 6437, 6449, 6463, 6475, 6489, 6496,
-        6508, 6522, 6529, 6541, 6548, 6560, 6565, 6570, 6576, 6580, 6584, 6588, 6594, 6598, 6608,
-        6617, 6624, 6636, 6640, 6649, 6666, 6674, 6684, 6691, 6700, 6704, 6713, 6717, 6725, 6729,
-        6735, 6752, 6764, 6777, 6791, 6805, 6809, 6817, 6821, 6829, 6833, 6839, 6852, 6865, 6869,
-        6875, 6886, 6899, 6903, 6909, 6920, 6920, 6953, 6957, 6963, 6967, 6975, 6985, 6994, 7001,
-        7013, 7019, 7027, 7031, 7035, 7041, 7045, 7051, 7055, 7059, 7065, 7069, 7075, 7079, 7085,
-        7089, 7096, 7099, 7106, 7109, 7115, 7121, 7127, 7134, 7137, 7141, 7147, 7152, 7158, 7162,
-        7169,
+        0, 355, 355, 355, 375, 384, 388, 392, 398, 404, 408, 417, 429, 454, 479, 488, 492, 496,
+        502, 508, 513, 512, 523, 522, 533, 544, 555, 559, 568, 579, 590, 601, 612, 632, 647, 651,
+        664, 681, 725, 735, 741, 751, 761, 776, 793, 810, 827, 844, 848, 860, 871, 893, 914, 940,
+        977, 1000, 1041, 1047, 1070, 1080, 1084, 1095, 1106, 1117, 1129, 1128, 1162, 1161, 1194,
+        1200, 1218, 1230, 1229, 1250, 1258, 1258, 1276, 1280, 1286, 1290, 1306, 1305, 1325, 1331,
+        1344, 1366, 1379, 1401, 1414, 1436, 1448, 1460, 1472, 1484, 1498, 1508, 1520, 1530, 1542,
+        1546, 1552, 1559, 1571, 1578, 1590, 1603, 1614, 1627, 1640, 1644, 1656, 1660, 1668, 1672,
+        1680, 1686, 1692, 1703, 1718, 1728, 1743, 1755, 1766, 1776, 1782, 1788, 1799, 1809, 1819,
+        1829, 1841, 1852, 1862, 1866, 1872, 1878, 1884, 1896, 1900, 1904, 1908, 1913, 1919, 1925,
+        1931, 1936, 1935, 1948, 1949, 1950, 1951, 1952, 1953, 1954, 1955, 1956, 1957, 1958, 1959,
+        1960, 1961, 1962, 1963, 1964, 1965, 1966, 1967, 1968, 1969, 1970, 1971, 1972, 1973, 1974,
+        1975, 1976, 1977, 1980, 1981, 1982, 1983, 1984, 1985, 1986, 1987, 1988, 1989, 1990, 1991,
+        1992, 1993, 1994, 1995, 1996, 1997, 1998, 1999, 2000, 2001, 2002, 2003, 2004, 2005, 2006,
+        2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019, 2020, 2023,
+        2033, 2043, 2058, 2075, 2092, 2109, 2126, 2142, 2152, 2168, 2184, 2198, 2212, 2225, 2238,
+        2244, 2250, 2256, 2262, 2268, 2274, 2287, 2296, 2305, 2311, 2317, 2323, 2329, 2333, 2339,
+        2345, 2351, 2357, 2367, 2378, 2387, 2393, 2399, 2410, 2422, 2421, 2439, 2454, 2475, 2496,
+        2533, 2556, 2595, 2601, 2605, 2609, 2613, 2619, 2629, 2646, 2654, 2658, 2662, 2674, 2690,
+        2696, 2721, 2731, 2742, 2763, 2779, 2789, 2802, 2806, 2810, 2814, 2821, 2837, 2843, 2848,
+        2855, 2866, 2878, 2884, 2884, 2916, 2925, 2941, 2945, 2951, 2955, 2968, 2976, 2982, 2989,
+        2997, 3003, 3009, 3015, 3023, 3038, 3042, 3046, 3050, 3054, 3058, 3062, 3066, 3070, 3074,
+        3078, 3092, 3091, 3104, 3109, 3109, 3129, 3139, 3149, 3155, 3165, 3175, 3187, 3199, 3212,
+        3224, 3237, 3236, 3254, 3265, 3276, 3298, 3302, 3319, 3323, 3342, 3361, 3377, 3394, 3393,
+        3418, 3417, 3441, 3460, 3478, 3477, 3508, 3507, 3535, 3534, 3560, 3579, 3600, 3612, 3624,
+        3636, 3650, 3658, 3664, 3671, 3677, 3683, 3689, 3695, 3701, 3714, 3727, 3734, 3740, 3746,
+        3752, 3758, 3764, 3770, 3777, 3783, 3792, 3796, 3800, 3806, 3810, 3816, 3821, 3848, 3852,
+        3860, 3864, 3870, 3876, 3888, 3892, 3900, 3904, 3910, 3922, 3926, 3939, 3945, 3953, 3957,
+        3963, 3963, 3973, 3985, 3992, 3999, 4006, 4011, 4016, 4022, 4036, 4052, 4064, 4078, 4090,
+        4094, 4108, 4126, 4138, 4152, 4159, 4171, 4178, 4190, 4196, 4202, 4209, 4223, 4243, 4247,
+        4253, 4257, 4265, 4273, 4279, 4289, 4295, 4300, 4288, 4337, 4353, 4367, 4366, 4383, 4382,
+        4402, 4401, 4421, 4434, 4448, 4463, 4486, 4510, 4525, 4540, 4555, 4568, 4583, 4598, 4612,
+        4624, 4636, 4650, 4649, 4669, 4668, 4689, 4689, 4710, 4710, 4735, 4739, 4752, 4758, 4767,
+        4778, 4782, 4790, 4801, 4789, 4826, 4830, 4837, 4841, 4846, 4853, 4857, 4868, 4880, 4886,
+        4892, 4900, 4906, 4916, 4922, 4932, 4938, 4945, 4952, 4956, 4960, 4974, 4987, 5000, 5019,
+        5033, 5046, 5059, 5078, 5090, 5100, 5112, 5111, 5129, 5140, 5139, 5157, 5166, 5170, 5182,
+        5195, 5212, 5223, 5232, 5246, 5250, 5261, 5275, 5281, 5289, 5293, 5301, 5307, 5314, 5318,
+        5322, 5328, 5332, 5340, 5349, 5359, 5365, 5373, 5386, 5401, 5412, 5416, 5432, 5436, 5452,
+        5468, 5481, 5494, 5498, 5502, 5506, 5519, 5534, 5538, 5542, 5546, 5550, 5554, 5558, 5562,
+        5566, 5572, 5578, 5588, 5606, 5619, 5639, 5645, 5655, 5661, 5687, 5693, 5697, 5701, 5707,
+        5713, 5719, 5725, 5731, 5735, 5741, 5753, 5763, 5767, 5775, 5789, 5803, 5824, 5837, 5841,
+        5851, 5855, 5863, 5876, 5879, 5889, 5901, 5914, 5917, 5928, 5931, 5942, 5945, 5954, 5957,
+        5966, 5969, 5977, 5984, 5983, 5994, 5999, 6002, 6006, 6010, 5993, 6033, 6037, 6042, 6046,
+        6058, 6059, 6062, 6071, 6072, 6073, 6074, 6077, 6086, 6090, 6101, 6107, 6113, 6119, 6127,
+        6133, 6139, 6147, 6153, 6159, 6165, 6171, 6179, 6185, 6191, 6197, 6203, 6209, 6215, 6223,
+        6229, 6237, 6243, 6251, 6257, 6266, 6265, 6279, 6286, 6293, 6297, 6304, 6323, 6327, 6327,
+        6347, 6359, 6366, 6373, 6381, 6393, 6398, 6403, 6417, 6433, 6445, 6459, 6471, 6485, 6492,
+        6504, 6518, 6525, 6537, 6544, 6556, 6561, 6566, 6572, 6576, 6580, 6584, 6590, 6594, 6604,
+        6613, 6620, 6632, 6636, 6645, 6662, 6670, 6680, 6687, 6696, 6700, 6709, 6713, 6721, 6725,
+        6731, 6748, 6760, 6773, 6787, 6801, 6805, 6813, 6817, 6825, 6829, 6835, 6848, 6861, 6865,
+        6871, 6882, 6895, 6899, 6905, 6916, 6916, 6949, 6953, 6959, 6963, 6971, 6981, 6990, 6997,
+        7009, 7015, 7023, 7027, 7031, 7037, 7041, 7047, 7051, 7055, 7061, 7065, 7071, 7075, 7081,
+        7085, 7092, 7095, 7102, 7105, 7111, 7117, 7123, 7130, 7133, 7137, 7143, 7148, 7154, 7158,
+        7165,
     ];
 
     // Report on the debug stream that the rule yyrule is going to be reduced.
@@ -15018,9 +15014,9 @@ impl Parser {
 
 // pre-code
 
-/* "src/parser/parse.rs":15972  */
+/* "src/parser/parse.rs":15968  */
 
-/* "src/parser/parse.y":7174  */
+/* "src/parser/parse.y":7170  */
 
 const SNAPSHOT_DISTANCE: usize = 256;
 const MAX_SNAPSHOTS: usize = 16;

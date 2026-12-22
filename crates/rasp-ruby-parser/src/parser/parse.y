@@ -432,7 +432,8 @@ use crate::Loc;
                   opt_ensure
                     {
                         let compound_stmt = $<MaybeBoxedNode>1;
-                        let rescue_bodies = $<NodeList>2;
+                        let mut rescue_bodies = $<NodeList>2;
+                        rescue_bodies.reverse();
                         self.body_clause = Some(if rescue_bodies.is_empty() { @3 } else { @2 }.to_owned());
                         if rescue_bodies.is_empty() && self.version >= 26 {
                             return self.yyerror(@3, DiagnosticMessage::ElseWithoutRescue {});
@@ -455,7 +456,8 @@ use crate::Loc;
                   opt_ensure
                     {
                         let compound_stmt = $<MaybeBoxedNode>1;
-                        let rescue_bodies = $<NodeList>2;
+                        let mut rescue_bodies = $<NodeList>2;
+                        rescue_bodies.reverse();
                         let ensure = $<OptEnsure>3.map(|ensure| (ensure.ensure_t, ensure.body));
                         self.body_clause = if !rescue_bodies.is_empty() {
                             Some(@2.to_owned())
@@ -3397,7 +3399,8 @@ endless_command_def: defn_head f_opt_paren_args tEQL command
                   case_body
                   k_end
                     {
-                        let CaseBody { when_bodies, opt_else } = $<CaseBody>5;
+                        let CaseBody { mut when_bodies, opt_else } = $<CaseBody>5;
+                        when_bodies.reverse();
                         let (else_t, else_body) = opt_else.map(|else_| (Some(else_.else_t), else_.body)).unwrap_or_else(|| (None, None));
 
                         $$ = Value::Node(
@@ -3420,7 +3423,8 @@ endless_command_def: defn_head f_opt_paren_args tEQL command
                   case_body
                   k_end
                     {
-                        let CaseBody { when_bodies, opt_else } = $<CaseBody>4;
+                        let CaseBody { mut when_bodies, opt_else } = $<CaseBody>4;
+                        when_bodies.reverse();
                         let (else_t, else_body) = opt_else.map(|else_| (Some(else_.else_t), else_.body)).unwrap_or_else(|| (None, None));
 
                         $$ = Value::Node(
@@ -3438,7 +3442,8 @@ endless_command_def: defn_head f_opt_paren_args tEQL command
                   p_case_body
                   k_end
                     {
-                        let PCaseBody { in_bodies, opt_else } = $<PCaseBody>4;
+                        let PCaseBody { mut in_bodies, opt_else } = $<PCaseBody>4;
+                        in_bodies.reverse();
                         let (else_t, else_body) = opt_else.map(|else_| (Some(else_.else_t), else_.body)).unwrap_or_else(|| (None, None));
 
                         $$ = Value::Node(
@@ -4765,12 +4770,8 @@ opt_block_args_tail:
                     {
                         let when = *self.builder.when($<Token>1, $<NodeList>2, $<Token>3, $<MaybeBoxedNode>4);
                         let Cases { mut when_bodies, opt_else } = $<Cases>5;
-
-                        let mut nodes = Vec::with_capacity(1 + when_bodies.len());
-                        nodes.push(when);
-                        nodes.append(&mut when_bodies);
-
-                        $$ = Value::new_case_body(CaseBody { when_bodies: nodes, opt_else });
+                        when_bodies.push(when);
+                        $$ = Value::new_case_body(CaseBody { when_bodies, opt_else });
                     }
                 ;
 
@@ -4809,8 +4810,7 @@ opt_block_args_tail:
                         let PCases { mut in_bodies, opt_else } = $<PCases>7;
                         let PTopExpr { pattern, guard } = $<PTopExpr>3;
 
-                        let mut nodes = Vec::with_capacity(1 + in_bodies.len());
-                        nodes.push(
+                        in_bodies.push(
                             *self.builder.in_pattern(
                                 $<Token>1,
                                 pattern,
@@ -4819,9 +4819,7 @@ opt_block_args_tail:
                                 $<MaybeBoxedNode>6
                             )
                         );
-                        nodes.append(&mut in_bodies);
-
-                        $$ = Value::new_p_case_body(PCaseBody { in_bodies: nodes, opt_else  });
+                        $$ = Value::new_p_case_body(PCaseBody { in_bodies, opt_else });
                     }
                 ;
 
@@ -5681,10 +5679,8 @@ opt_block_args_tail:
                             Some($<Token>4),
                             $<MaybeBoxedNode>5
                         );
-                        let mut opt_rescue = $<NodeList>6;
-                        let mut nodes = Box::new(Vec::with_capacity(1 + opt_rescue.len()));
+                        let mut nodes = $<BoxedNodeList>6;
                         nodes.push(rescue_body);
-                        nodes.append(&mut opt_rescue);
 
                         $$ = Value::NodeList(nodes);
                     }

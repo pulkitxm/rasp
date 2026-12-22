@@ -24,7 +24,13 @@ use std::rc::Rc;
 #[derive(Debug, Clone, Default)]
 pub struct StaticEnvironment {
     pub(crate) variables: Rc<RefCell<BTreeSet<String>>>,
-    pub(crate) stack: Rc<RefCell<Vec<BTreeSet<String>>>>,
+    pub(crate) stack: Rc<RefCell<Vec<Scope>>>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum Scope {
+    Static { outer: BTreeSet<String> },
+    Dynamic { own: Vec<String> },
 }
 
 const FORWARD_ARGS: &str = "FORWARD_ARGS";
@@ -51,30 +57,44 @@ impl StaticEnvironment {
     /// Handles class/module scopes
     pub fn extend_static(&self) {
         let variables = std::mem::take(&mut *self.variables.borrow_mut());
-        self.stack.borrow_mut().push(variables);
+        let scope = Scope::Static { outer: variables };
+        self.stack.borrow_mut().push(scope);
     }
 
     /// Performs a push, inherits previously declared variables in the new scope
     ///
     /// Handles block/lambda scopes
     pub fn extend_dynamic(&self) {
-        self.stack
-            .borrow_mut()
-            .push(self.variables.borrow().clone());
+        let scope = Scope::Dynamic { own: Vec::new() };
+        self.stack.borrow_mut().push(scope);
     }
 
     /// Performs pop
     pub fn unextend(&self) {
-        *self.variables.borrow_mut() = self
+        let scope = self
             .stack
             .borrow_mut()
             .pop()
             .expect("expected static_env to have at least one frame");
+        let mut variables = self.variables.borrow_mut();
+        match scope {
+            Scope::Static { outer } => *variables = outer,
+            Scope::Dynamic { own } => {
+                for name in own {
+                    variables.remove(&name);
+                }
+            }
+        }
     }
 
     /// Declares a new variable in the current scope
     pub fn declare(&self, name: &str) {
-        self.variables.borrow_mut().insert(name.to_string());
+        let is_new = self.variables.borrow_mut().insert(name.to_string());
+        if is_new {
+            if let Some(Scope::Dynamic { own }) = self.stack.borrow_mut().last_mut() {
+                own.push(name.to_string());
+            }
+        }
     }
 
     /// Returns `true` if variable with a given `name` is declared in the current scope
@@ -171,4 +191,30 @@ fn test_unextend() {
 
     assert!(env.is_declared("foo"));
     assert!(!env.is_declared("bar"));
+}
+
+#[test]
+fn a_scope_ends_with_its_own_variables() {
+    let env = StaticEnvironment::new();
+
+    env.declare("outer");
+    env.extend_dynamic();
+    env.declare("outer");
+    env.declare("block");
+    env.extend_static();
+    env.declare("block");
+    env.declare("method");
+    env.extend_dynamic();
+    env.declare("inner");
+    env.unextend();
+    assert!(env.is_declared("block"));
+    assert!(env.is_declared("method"));
+    assert!(!env.is_declared("inner"));
+    env.unextend();
+    assert!(env.is_declared("outer"));
+    assert!(env.is_declared("block"));
+    assert!(!env.is_declared("method"));
+    env.unextend();
+    assert!(env.is_declared("outer"));
+    assert!(!env.is_declared("block"));
 }
