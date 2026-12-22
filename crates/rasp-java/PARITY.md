@@ -53,8 +53,25 @@ changed, and the result was compared with one run of rasp.
 | Style  | Files | Identical | The official tool never settles |
 | ------ | ----: | --------: | ------------------------------: |
 | Google |   521 |       519 |                               2 |
+| AOSP   | 4,098 |     4,095 |                               3 |
 
-AOSP style is being compared.
+### Switches
+
+3,000 files of the corpus were compared with each of `--skip-sorting-imports`,
+`--skip-removing-unused-imports`, `--skip-reflowing-long-strings` and `--skip-javadoc-formatting`:
+0 different.
+
+### Speed
+
+2,000 files (23 MB on disk), 4 cores, no cache, copied fresh before each run:
+
+| Tool                                 |  Wall |   CPU |
+| ------------------------------------ | ----: | ----: |
+| `rasp fmt`, thin LTO, median of 3    | 2.9 s | 9.2 s |
+| google-java-format 2.0.0 jar, 1 run  |  22.7 s |  87.0 s |
+
+rasp formats every file twice in that time, to prove that a second run changes nothing. A later
+change cut the instructions for one large file by 40%; the table is from before that change.
 
 ### Parser
 
@@ -69,12 +86,19 @@ are removed. `tests/java_format_parity.rs` compares rasp with the official tool 
 default options and with each of the five switches. Java lint still uses the official checkstyle
 and PMD.
 
+## Lint: checkstyle
+
+The rules of `google_checks.xml` are written from the public description of the rules and from the
+output of the official 14.5.0 binary. No checkstyle source, test or message text is used.
+The comparison is the set of file, line, column and rule. Work in progress, not used by `rasp lint`.
+Done so far on a sample: the brace, switch and statement rules and the line rules. In work:
+indentation, whitespace, javadoc, names and imports.
+
 ## Not measured yet
 
-- Speed against the official tool on a quiet machine.
 - Size added to the binary.
 
 ## Next
 
-1. Compare the four switches on a sample of the corpus.
-2. The default rules of checkstyle and PMD.
+1. The default rules of checkstyle.
+2. The default rules of PMD.
