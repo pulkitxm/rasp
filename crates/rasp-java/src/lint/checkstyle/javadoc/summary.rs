@@ -134,12 +134,8 @@ fn returns(doc: &Doc<'_>) -> Vec<(u32, bool)> {
 }
 
 fn ends_sentence(text: &str) -> bool {
-    text.match_indices('.').any(|(at, _)| {
-        text[at + 1..]
-            .chars()
-            .next()
-            .is_none_or(is_space)
-    })
+    text.match_indices('.')
+        .any(|(at, _)| text[at + 1..].chars().next().is_none_or(is_space))
 }
 
 fn has_sentence(doc: &Doc<'_>) -> bool {

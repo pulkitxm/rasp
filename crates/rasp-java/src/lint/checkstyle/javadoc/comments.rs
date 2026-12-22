@@ -57,7 +57,11 @@ pub(super) fn position(file: &File<'_>, docs: &Docs, found: &mut Vec<Finding>) {
 pub(super) fn plain(file: &File<'_>, docs: &Docs, found: &mut Vec<Finding>) {
     let mut exempt: Vec<(u32, u32)> = Vec::new();
     for (id, node) in file.nodes() {
-        exempt.extend(unfinished(file, id, node.start, node.end).into_iter().flatten());
+        exempt.extend(
+            unfinished(file, id, node.start, node.end)
+                .into_iter()
+                .flatten(),
+        );
     }
     exempt.sort_unstable();
     for (index, comment) in file.lexed.comments.iter().enumerate() {
@@ -90,7 +94,10 @@ pub(super) fn plain(file: &File<'_>, docs: &Docs, found: &mut Vec<Finding>) {
 fn unfinished(file: &File<'_>, id: Id, start: u32, end: u32) -> [Option<(u32, u32)>; 3] {
     let closing = || {
         let tokens = file.tokens(start, end);
-        let close = tokens.iter().rev().find(|token| token.kind == TokenKind::RightParen);
+        let close = tokens
+            .iter()
+            .rev()
+            .find(|token| token.kind == TokenKind::RightParen);
         close.map(|token| (token.end, end))
     };
     match file.data(id) {
@@ -106,7 +113,8 @@ fn unfinished(file: &File<'_>, id: Id, start: u32, end: u32) -> [Option<(u32, u3
                 let next = file.next(from).filter(|token| {
                     matches!(
                         token.kind,
-                        TokenKind::Keyword(Keyword::Throws | Keyword::Default) | TokenKind::Semicolon
+                        TokenKind::Keyword(Keyword::Throws | Keyword::Default)
+                            | TokenKind::Semicolon
                     )
                 });
                 next.map(|token| (from, token.start))
@@ -132,7 +140,9 @@ fn after_parameters(file: &File<'_>, id: Id, method: &Method<'_>, end: u32) -> O
         }
     };
     let brackets = [TokenKind::LeftBracket, TokenKind::RightBracket];
-    let last = tokens.take_while(|token| brackets.contains(&token.kind)).last();
+    let last = tokens
+        .take_while(|token| brackets.contains(&token.kind))
+        .last();
     Some(last.unwrap_or(close).end)
 }
 

@@ -219,7 +219,11 @@ fn is_code_block(doc: &Doc<'_>, node: &Node) -> bool {
 }
 
 fn leads_to_code_block(doc: &Doc<'_>, first: usize, filled: bool) -> bool {
-    let is_block = |at: usize| doc.nodes.get(at).is_some_and(|node| is_code_block(doc, node));
+    let is_block = |at: usize| {
+        doc.nodes
+            .get(at)
+            .is_some_and(|node| is_code_block(doc, node))
+    };
     let text = doc.nodes.get(first).filter(|node| node.kind == Kind::Text);
     is_block(first)
         || is_block(first + 1) && text.is_some_and(|text| filled || is_blank(doc.text(text)))
@@ -255,7 +259,10 @@ fn continuation(file: &File<'_>, doc: &Doc<'_>, block: usize, found: &mut Vec<Fi
         if node.kind == Kind::Newline
             && let Some(asterisk) = doc.nodes.get(index)
             && asterisk.is_asterisk()
-            && doc.nodes.get(index + 1).is_some_and(|next| next.kind == Kind::Text)
+            && doc
+                .nodes
+                .get(index + 1)
+                .is_some_and(|next| next.kind == Kind::Text)
         {
             let end = file
                 .source
@@ -265,7 +272,10 @@ fn continuation(file: &File<'_>, doc: &Doc<'_>, block: usize, found: &mut Vec<Fi
             let indent = line.chars().take_while(|c| is_space(*c)).count();
             if indent < 5
                 && !is_blank(line)
-                && doc.nodes.get(index + 2).is_none_or(|next| next.kind != Kind::Block)
+                && doc
+                    .nodes
+                    .get(index + 2)
+                    .is_none_or(|next| next.kind != Kind::Block)
                 && !leads_to_code_block(doc, index + 1, filled.contains(&node.parent))
             {
                 let message = "Indent the continuation of a block tag by at least 4 spaces";

@@ -36,7 +36,6 @@ struct Container {
     inline: bool,
     balanced: bool,
     depth: u32,
-    open: HashMap<String, Vec<usize>>,
 }
 
 impl Container {
@@ -45,7 +44,6 @@ impl Container {
             inline,
             balanced,
             depth: 0,
-            open: HashMap::new(),
         }
     }
 }
@@ -58,6 +56,7 @@ pub(super) struct Scanner<'s> {
     pub missing: Vec<usize>,
     dropped: Option<usize>,
     containers: Vec<Container>,
+    open: HashMap<String, Vec<usize>>,
     unquoted: [bool; 2],
 }
 
@@ -98,11 +97,19 @@ impl<'s> Scanner<'s> {
             missing: Vec::new(),
             dropped: None,
             containers: vec![Container::new(false, false)],
+            open: HashMap::new(),
             unquoted: [false; 2],
         }
     }
 
     pub fn run(&mut self) -> Scan {
+        let result = self.scan();
+        self.balance()?;
+        result?;
+        self.dropped.map_or(Ok(()), Err)
+    }
+
+    fn scan(&mut self) -> Scan {
         self.line_start(true)?;
         while self.at < self.end {
             self.content()?;
@@ -110,7 +117,47 @@ impl<'s> Scanner<'s> {
         if self.containers.last().is_some_and(|top| top.inline) {
             return Err(self.end);
         }
-        self.dropped.map_or(Ok(()), Err)
+        Ok(())
+    }
+
+    fn balance(&self) -> Scan {
+        let mut containers: Vec<Vec<bool>> = vec![Vec::new()];
+        for item in &self.items {
+            let Some(open) = containers.last_mut() else {
+                return Ok(());
+            };
+            match item.event {
+                Event::Element(shape) => {
+                    if let Some(filled) = open.last_mut() {
+                        *filled = true;
+                    }
+                    if shape == Shape::Closed {
+                        open.push(false);
+                    }
+                }
+                Event::Comment => {
+                    if let Some(filled) = open.last_mut() {
+                        *filled = true;
+                    }
+                }
+                Event::ClosingTag => {
+                    open.pop().ok_or(item.start)?;
+                }
+                Event::Inline => containers.push(Vec::new()),
+                Event::InlineEnd | Event::Block => {
+                    if open.contains(&true) {
+                        return Err(item.start);
+                    }
+                    if item.event == Event::Block {
+                        open.clear();
+                    } else {
+                        containers.pop();
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     fn rest(&self) -> &'s str {
@@ -310,9 +357,7 @@ impl<'s> Scanner<'s> {
         let shape = if VOID.contains(&name.as_str()) {
             Shape::Void
         } else {
-            if let Some(top) = self.containers.last_mut() {
-                top.open.entry(name).or_default().push(index);
-            }
+            self.open.entry(name).or_default().push(index);
             if !empty {
                 return Ok(());
             }
@@ -394,16 +439,12 @@ impl<'s> Scanner<'s> {
         self.at += 2;
         let name = self.take(is_name);
         let name = self.source[name..self.at].to_ascii_lowercase();
-        let index = self
-            .containers
-            .last_mut()
-            .and_then(|top| top.open.get_mut(&name))
-            .and_then(Vec::pop);
-        let index = index.ok_or(start)?;
-        if self.items[index].event == Event::Element(Shape::Empty) {
-            return Err(start);
+        if let Some(index) = self.open.get_mut(&name).and_then(Vec::pop)
+            && let Some(item) = self.items.get_mut(index)
+            && item.event == Event::Element(Shape::Unclosed)
+        {
+            item.event = Event::Element(Shape::Closed);
         }
-        self.items[index].event = Event::Element(Shape::Closed);
         self.push(Event::ClosingTag, start);
         while let Some(c) = self.peek() {
             if self.blank(Event::NameNewline) {
