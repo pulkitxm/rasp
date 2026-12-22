@@ -215,7 +215,8 @@ impl Config {
     pub fn firsts<'p>(&self, paths: impl IntoIterator<Item = &'p str>) -> Vec<bool> {
         let mut folders = HashSet::new();
         let mut is_first = |path: &'p str| {
-            let is_read = !self.filters.iter().any(|filter| filter.excludes(path));
+            let is_module = path.rsplit(['/', '\\']).next() == Some("module-info.java");
+            let is_read = !is_module && !self.filters.iter().any(|filter| filter.excludes(path));
             is_read && folders.insert(Path::new(path).parent())
         };
         paths.into_iter().map(&mut is_first).collect()
@@ -265,12 +266,15 @@ impl Config {
         let rules = self.rules.iter();
         let rules = rules.filter(|rule| rule.tab_width == file.tab_width);
         for rule in rules.filter(|rule| has_code || !rule.is_tree || rule.reads_text) {
-            let hidden = filters.hidden(&Subject {
-                class: &rule.class,
-                id: rule.id.as_deref(),
-                severity: rule.severity,
-                is_tree: rule.is_tree,
-            });
+            let hidden = filters.hidden(
+                &Subject {
+                    class: &rule.class,
+                    id: rule.id.as_deref(),
+                    severity: rule.severity,
+                    is_tree: rule.is_tree,
+                },
+                &source,
+            );
             if hidden.everything {
                 continue;
             }
