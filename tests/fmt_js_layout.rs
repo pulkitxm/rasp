@@ -405,3 +405,8 @@ fn comments_and_ignored_code_behind_extends_of_an_assigned_class_stay() {
 fn a_comment_in_the_branch_of_a_condition_leaves_the_union_alone() {
     matches_prettier("line-comment-behind-extended-union.ts");
 }
+
+#[test]
+fn blank_lines_between_the_comments_of_an_empty_body_stay() {
+    matches_prettier("comments-before-body.js");
+}
