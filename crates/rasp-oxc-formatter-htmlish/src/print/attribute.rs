@@ -80,11 +80,7 @@ pub fn write_attributes<'a>(t: &'a Tree<'a>, id: NodeId, f: &mut HtmlishFormatte
                 && item.first_child.is_none())
                 // Astro's `jsx`: a tag JS cannot lay out (a hole's, `<pre class="…">`) breaks as JSX's,
                 // not with one string attribute of one line
-                || (t.rules().jsx_template
-                    && only.value.is_some_and(|value| {
-                        matches!(value.quote, Quote::Double | Quote::Single)
-                            && t.line_breaks(value.span.start, value.span.end) == 0
-                    }))
+                || (t.rules().jsx_template && is_one_line_string(t, only))
         }
         _ => false,
     };
@@ -129,11 +125,14 @@ pub fn write_attributes<'a>(t: &'a Tree<'a>, id: NodeId, f: &mut HtmlishFormatte
         }))
     );
 
+    let slash_on_own_line = slash
+        && t.rules().template_expressions == TemplateExpressions::Astro
+        && !matches!(el.attributes.as_slice(), [only] if is_one_line_string(t, only));
     // Nothing follows a `//` comment on its line, the tag's end neither (DIVERGENCES.md#angular-start-tag-line-comment-end)
     let hug_end = (opening_end_borrowed(t, id)
         || (item.self_closing && t[t.parent(id)].borrows.last_child_closing_end)
         || force_not_to_break
-        || bracket_same_line)
+        || (bracket_same_line && !slash_on_own_line))
         && !el.attributes.last().is_some_and(|last| is_line_comment(last));
     if hug_end {
         if slash {
@@ -144,6 +143,13 @@ pub fn write_attributes<'a>(t: &'a Tree<'a>, id: NodeId, f: &mut HtmlishFormatte
     } else {
         write!(f, soft_line_break());
     }
+}
+
+fn is_one_line_string(t: &Tree<'_>, attribute: &Attribute<'_>) -> bool {
+    attribute.value.is_some_and(|value| {
+        matches!(value.quote, Quote::Double | Quote::Single)
+            && t.line_breaks(value.span.start, value.span.end) == 0
+    })
 }
 
 /// A start-tag comment `//` (Angular), which runs to the line's end.
