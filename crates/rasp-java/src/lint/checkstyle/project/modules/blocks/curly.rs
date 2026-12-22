@@ -279,7 +279,7 @@ fn right_message(source: &Source<'_, '_>, close: &Close, policy: Right) -> Optio
             is_on_line(following(source, close.whole))
         }
         _ if is_single => is_on_line(following_statement(source, close.whole)),
-        _ => is_on_line(following(source, close.whole)),
+        _ => !is_double_brace(source, close.whole) && is_on_line(following(source, close.whole)),
     };
     let is_bad = match policy {
         Right::Same if close.chained.is_some() => {
@@ -290,11 +290,19 @@ fn right_message(source: &Source<'_, '_>, close: &Close, policy: Right) -> Optio
         }
         Right::Alone => {
             let next = close.chained.or_else(|| following(source, close.whole));
-            !is_first || is_on_line(next)
+            let is_double = !is_single && is_double_brace(source, close.whole);
+            !is_first || !is_double && is_on_line(next)
         }
         _ => !is_first && !is_single || is_followed(),
     };
     is_bad.then_some("Put `}` on its own line")
+}
+
+fn is_double_brace(source: &Source<'_, '_>, block: Ref) -> bool {
+    let body = source.parent(block);
+    source.kind(block) == Kind::InstanceInit
+        && source.is(source.next(block), Kind::Rcurly)
+        && body.and_then(|body| source.parent_kind(body)) == Some(Kind::LiteralNew)
 }
 
 fn following(source: &Source<'_, '_>, at: Ref) -> Option<Ref> {
