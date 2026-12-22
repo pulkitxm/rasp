@@ -61,8 +61,6 @@ pub(crate) struct Invocation {
     mode: Mode,
     pub(crate) user_args: Vec<OsString>,
     notebook_stdout: bool,
-    writes: bool,
-    selection: Vec<OsString>,
     overrides: Vec<String>,
     pub(crate) files: Vec<PathBuf>,
     pub(crate) stdin: bool,
@@ -724,16 +722,6 @@ pub(crate) fn parse(
             .into_iter()
             .any(flag)
             || explicit("add_noqa"));
-    let writes = !stdin
-        && !diff
-        && match mode {
-            Mode::Check => !flag("no_fix"),
-            Mode::Format => !check,
-        };
-    let selection = match mode {
-        Mode::Format => user_args.to_vec(),
-        Mode::Check => selection_args(sub, &files),
-    };
     let notebook_stdout = sub
         .get_one::<PathBuf>("stdin_filename")
         .is_some_and(|name| name.extension().is_some_and(|ext| ext == "ipynb"))
@@ -747,54 +735,12 @@ pub(crate) fn parse(
         mode,
         user_args: user_args.to_vec(),
         notebook_stdout,
-        writes,
-        selection,
         overrides: overrides.to_vec(),
         files,
         stdin,
         range,
         standalone,
     })
-}
-
-const SELECTION_VALUES: &[(&str, &str)] = &[
-    ("exclude", "--exclude"),
-    ("extend_exclude", "--extend-exclude"),
-    ("extension", "--extension"),
-];
-
-const SELECTION_FLAGS: &[(&str, &str)] = &[
-    ("respect_gitignore", "--respect-gitignore"),
-    ("no_respect_gitignore", "--no-respect-gitignore"),
-    ("force_exclude", "--force-exclude"),
-    ("no_force_exclude", "--no-force-exclude"),
-];
-
-fn selection_args(sub: &clap::ArgMatches, files: &[PathBuf]) -> Vec<OsString> {
-    let explicit = |id: &str| {
-        matches!(
-            sub.value_source(id),
-            Some(ValueSource::CommandLine | ValueSource::EnvVariable)
-        )
-    };
-    let mut args: Vec<OsString> = Vec::new();
-    for (id, flag) in SELECTION_VALUES {
-        if explicit(id)
-            && let Some(values) = sub.get_raw(id)
-        {
-            for value in values {
-                args.push((*flag).into());
-                args.push(value.to_owned());
-            }
-        }
-    }
-    for (id, flag) in SELECTION_FLAGS {
-        if explicit(id) && sub.get_flag(id) {
-            args.push((*flag).into());
-        }
-    }
-    args.extend(files.iter().map(|file| file.as_os_str().to_owned()));
-    args
 }
 
 impl Invocation {
@@ -820,10 +766,10 @@ pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
     ruff::finish_notebooks(|before, after| {
         sort_notebook(&after, &wide_integers(before)).unwrap_or(after)
     });
-    code(match invocation.mode {
+    Ok(code(match invocation.mode {
         Mode::Format => crate::fmt::on_large_stacks(|| ruff::run(invocation.args))??,
         Mode::Check => ruff::run(invocation.args)?,
-    })
+    }))
 }
 
 fn relay(mode: Mode, user_args: &[OsString]) -> Result<u8> {
