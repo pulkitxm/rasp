@@ -359,3 +359,29 @@ fn links_to_headings_of_mdx_are_not_reported() {
         ["docs/ids.md#code", "docs/ids.md#gone", "docs/page.mdx#gone"]
     );
 }
+
+#[test]
+fn links_to_the_root_of_a_site_are_checked_only_when_the_root_is_known() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join("docs")).unwrap();
+    std::fs::write(
+        root.join("docs/start.md"),
+        "# Start\n\n[Guide](/guide.md) and [lost](/lost.md) and [gone](gone.md).\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("docs/guide.md"), "# Guide\n").unwrap();
+    let missing = |links: &[&str]| -> Vec<String> {
+        links
+            .iter()
+            .map(|link| {
+                format!("File not found. Check if file exists and path is correct: docs/{link}")
+            })
+            .collect()
+    };
+    let (_, messages) = rasp_findings(&root);
+    assert_eq!(messages, missing(&["gone.md"]));
+    std::fs::write(root.join("lychee.toml"), "root_dir = \"docs\"\n").unwrap();
+    let (_, messages) = rasp_findings(&root);
+    assert_eq!(messages, missing(&["lost.md", "gone.md"]));
+}
