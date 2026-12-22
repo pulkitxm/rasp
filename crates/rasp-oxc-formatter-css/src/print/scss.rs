@@ -2,7 +2,7 @@
 //! control directives, mixins/includes/functions, module system.
 
 use oxc_css_parser::ast::{
-    ComponentValue, InterpolableStr, SassBinaryOperatorKind, SassEach, SassFor,
+    ComponentValue, InterpolableIdent, InterpolableStr, SassBinaryOperatorKind, SassEach, SassFor,
     SassForBoundaryKind, SassForward, SassForwardVisibilityModifierKind, SassFunction,
     SassIfAtRule, SassInclude, SassList, SassMap, SassMixin, SassModuleConfig, SassParameters,
     SassUnaryOperatorKind, SassUse, SassUseNamespaceKind, SassVariableDeclaration, SimpleBlock,
@@ -193,6 +193,14 @@ fn is_paren_block(value: &ComponentValue<'_>) -> bool {
     matches!(value, ComponentValue::SassMap(_) | ComponentValue::SassParenthesizedExpression(_))
 }
 
+fn is_computed_key(key: &ComponentValue<'_>) -> bool {
+    matches!(
+        key,
+        ComponentValue::SassBinaryExpression(_)
+            | ComponentValue::InterpolableIdent(InterpolableIdent::SassInterpolated(_))
+    )
+}
+
 /// `(key: value, ...)`: SCSS maps in map-item positions always break,
 /// one item per line, with a trailing comma per the `trailingComma` option.
 pub(super) fn write_sass_map<'a>(
@@ -235,7 +243,7 @@ pub(super) fn write_sass_map<'a>(
     // Maps break only in "map item" positions
     // (`$var:` values, map item values, function arguments, Prettier's `isSCSSMapItemNode`).
     // In key position or elsewhere (e.g. `@each ... in (k: v)`) they stay inline.
-    if ctx.map_key || !ctx.map_break {
+    if ctx.map_key || !ctx.map_break || is_computed_key(&map.items[0].key) {
         let source = f.context().source_text();
         let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
             write!(f, soft_line_break());
