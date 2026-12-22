@@ -112,8 +112,11 @@ impl FormattedSnippet {
 pub fn format(text: &str, config: &Config) -> Result<String, Error> {
     bug::run_limited(text.len(), || {
         let mut current = format_checked(text, config)?;
-        if current == text {
-            return Ok(current);
+        let only_line_ends_differ = || {
+            config.newline_style() == NewlineStyle::Auto && current == text.replace("\r\n", "\n")
+        };
+        if current == text || only_line_ends_differ() {
+            return Ok(text.to_owned());
         }
         for _ in 0..MAX_PASSES {
             let next = format_checked(&current, config).map_err(|error| {

@@ -145,3 +145,11 @@ fn literals_may_only_change_the_way_the_options_ask_for() {
         "const A: f64 = 1.0;\nconst B: &str = \"one two three four \\\n                 five six seven eight\";\n"
     );
 }
+
+#[test]
+fn a_formatted_file_with_windows_line_ends_keeps_them_as_cargo_fmt_does() {
+    let clean = "fn f() {\r\n    g();\r\n}\r\n";
+    assert_eq!(formatted(clean), clean);
+    let untidy = "fn  f() {\r\n    g();\r\n}\r\n";
+    assert_eq!(formatted(untidy), "fn f() {\n    g();\n}\n");
+}
