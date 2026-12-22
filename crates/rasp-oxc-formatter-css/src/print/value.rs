@@ -1384,7 +1384,7 @@ fn write_led_comma_group<'a>(
                     filler.entry(&hard_line_break(), &content);
                 }
                 _ if ctx.no_break => {
-                    filler.entry(&text(" "), &content);
+                    filler.entry(&space(), &content);
                 }
                 Separator::SoftBreak => {
                     filler.entry(&soft_line_break(), &content);
@@ -1411,6 +1411,8 @@ fn write_led_comma_group<'a>(
                     });
                     if ctx.is_grid() && comment_is_own_line(comment, source) {
                         filler.entry(&hard_line_break(), &entry);
+                    } else if ctx.no_break {
+                        filler.entry(&space(), &entry);
                     } else {
                         filler.entry(&soft_line_break_or_space(), &entry);
                     }

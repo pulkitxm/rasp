@@ -645,12 +645,14 @@ fn write_token_value<'a>(
     let source = f.context().source_text();
     // Split at top-level commas
     let mut groups: Vec<&[TokenWithSpan<'a>]> = vec![];
+    let mut commas = vec![];
     let mut depth = 0i32;
     let mut start = 0;
     for (i, tok) in tokens.iter().enumerate() {
         depth += value::token_depth_delta(&tok.token);
         if depth == 0 && matches!(&tok.token, Token::Comma(_)) {
             groups.push(&tokens[start..i]);
+            commas.push(tok.span.start);
             start = i + 1;
         }
     }
@@ -676,6 +678,7 @@ fn write_token_value<'a>(
         return;
     }
     let groups_ref = &groups;
+    let commas_ref = &commas;
     if top_level {
         // Top level: fill (as many groups per line as fit)
         let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
@@ -685,7 +688,7 @@ fn write_token_value<'a>(
                 let content = format_with(move |f: &mut CssFormatter<'_, 'a>| {
                     write_token_comma_group_grouped(group_tokens, i == 0, f);
                     if !is_last {
-                        write!(f, ",");
+                        value::write_group_comma(commas_ref.get(i).copied(), f);
                     }
                 });
                 filler.entry(&soft_line_break_or_space(), &content);
@@ -699,7 +702,7 @@ fn write_token_value<'a>(
         // blank lines are preserved after key-value-ish groups.
         for (i, group_tokens) in groups_ref.iter().enumerate() {
             if i > 0 {
-                write!(f, ",");
+                value::write_group_comma(commas.get(i - 1).copied(), f);
                 let sep_blank =
                     groups_ref[i - 1].iter().any(|t| matches!(&t.token, Token::Colon(_))) && {
                         let prev_end = groups_ref[i - 1].last().map_or(0, |t| t.span.end);

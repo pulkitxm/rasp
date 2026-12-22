@@ -384,8 +384,10 @@ pub(super) fn write_declaration_until<'a>(
                 && source.slice_range(span.end, between_upper).trim_ascii() == ":"
         });
     if let Some(span) = merge_marker {
-        write!(f, text(source.text_for(&span)));
-        write!(f, ":");
+        write!(f, [text(source.text_for(&span)), ":"]);
+        if value_start.is_some() {
+            write!(f, space());
+        }
     } else if tail_end.is_some() {
         value::write_colon(decl.colon_span.start, f);
         value::flush_trailing_value_comments(between_upper, f);
