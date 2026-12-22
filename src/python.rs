@@ -823,6 +823,7 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
 }
 
 pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
+    crate::child::watch_signals();
     let before = notebooks(&invocation)?;
     let status = code(match invocation.mode {
         Mode::Format => crate::fmt::on_large_stacks(|| ruff_run(invocation.args))??,
@@ -1011,11 +1012,16 @@ fn sort_notebook(bytes: &[u8], integers: &[WideInteger]) -> Option<Vec<u8>> {
     let mut serializer = serde_json::Serializer::with_formatter(&mut out, formatter);
     sorted(value).serialize(&mut serializer).ok()?;
     if !integers.is_empty() {
-        let mut text = String::from_utf8(out).ok()?;
-        for (index, integer) in integers.iter().enumerate() {
-            text = text.replacen(&format!("\"{mark}{index}\""), &integer.digits, 1);
+        let text = String::from_utf8(out).ok()?;
+        let quoted = format!("\"{mark}");
+        let mut parts = text.split(&quoted);
+        let mut exact = parts.next()?.to_owned();
+        for part in parts {
+            let (index, rest) = part.split_once('"')?;
+            exact.push_str(&integers.get(index.parse::<usize>().ok()?)?.digits);
+            exact.push_str(rest);
         }
-        out = text.into_bytes();
+        out = exact.into_bytes();
     }
     if bytes.ends_with(b"\n") {
         out.push(b'\n');
