@@ -48,6 +48,7 @@ mod line_length;
 mod lower_acl_than_parent;
 mod missing_docs;
 mod modifier_order;
+mod nimble_operator;
 mod no_extension_access_modifier;
 mod no_fallthrough_only;
 mod no_grouping_extension;
@@ -56,6 +57,7 @@ mod non_overridable_class_declaration;
 mod one_declaration_per_file;
 mod overridden_super_call;
 mod override_in_extension;
+mod prefer_nimble;
 mod prefer_type_checking;
 mod prefixed_toplevel_constant;
 mod private_action;
@@ -64,6 +66,9 @@ mod private_subject;
 mod private_swiftui_state;
 mod prohibited_interface_builder;
 mod prohibited_super_call;
+mod quick_discouraged_call;
+mod quick_discouraged_focused_test;
+mod quick_discouraged_pending_test;
 mod raw_value_for_camel_cased_codable_enum;
 mod reduce_boolean;
 mod redundant_final;
@@ -89,6 +94,7 @@ mod untyped_error_in_catch;
 mod unused_control_flow_label;
 mod unused_enumerated;
 mod weak_delegate;
+mod xct_specific_matcher;
 mod xctfail_message;
 mod yoda_condition;
 
@@ -200,6 +206,7 @@ pub static RULES: &[Rule] = &[
     lower_acl_than_parent::RULE,
     missing_docs::RULE,
     modifier_order::RULE,
+    nimble_operator::RULE,
     no_extension_access_modifier::RULE,
     no_fallthrough_only::RULE,
     no_grouping_extension::RULE,
@@ -208,6 +215,7 @@ pub static RULES: &[Rule] = &[
     one_declaration_per_file::RULE,
     overridden_super_call::RULE,
     override_in_extension::RULE,
+    prefer_nimble::RULE,
     prefer_type_checking::RULE,
     prefixed_toplevel_constant::RULE,
     private_action::RULE,
@@ -216,6 +224,9 @@ pub static RULES: &[Rule] = &[
     private_swiftui_state::RULE,
     prohibited_interface_builder::RULE,
     prohibited_super_call::RULE,
+    quick_discouraged_call::RULE,
+    quick_discouraged_focused_test::RULE,
+    quick_discouraged_pending_test::RULE,
     raw_value_for_camel_cased_codable_enum::RULE,
     reduce_boolean::RULE,
     redundant_final::RULE,
@@ -241,6 +252,7 @@ pub static RULES: &[Rule] = &[
     unused_control_flow_label::RULE,
     unused_enumerated::RULE,
     weak_delegate::RULE,
+    xct_specific_matcher::RULE,
     xctfail_message::RULE,
     yoda_condition::RULE,
 ];

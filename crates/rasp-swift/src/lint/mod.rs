@@ -7,12 +7,14 @@ pub mod config_file;
 mod custom_rules;
 pub mod declarations;
 pub mod file;
+pub mod folding;
 mod kinds;
 #[cfg(test)]
 mod marked;
 pub mod modifiers;
 pub mod options;
 pub mod ordering;
+pub mod quick;
 pub mod report;
 pub mod rules;
 pub mod scopes;

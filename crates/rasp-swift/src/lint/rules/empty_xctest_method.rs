@@ -1,46 +1,37 @@
 use super::Rule;
 use crate::lint::attributes::has_modifier;
-use crate::lint::declarations::{is_declaration, members_with_conditional};
+use crate::lint::declarations::is_declaration;
 use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
 use crate::lint::test_classes::TestParents;
-use crate::syntax::{ClassDeclSyntax, FunctionDeclSyntax, Keyword, SyntaxCollection};
+use crate::syntax::{ClassDeclSyntax, FunctionDeclSyntax, Keyword, Syntax, SyntaxCollection};
 
 pub const RULE: Rule = Rule::warning("empty_xctest_method", check).opt_in();
 
 fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
     let parents = TestParents::new(options);
-    for class in file.nodes::<ClassDeclSyntax<'_>>() {
-        let is_checked = parents.has_child(class)
-            && class
-                .ancestors()
-                .filter(|node| is_declaration(*node))
-                .all(|node| {
-                    node.as_::<ClassDeclSyntax<'_>>()
-                        .is_some_and(|class| parents.has_child(class))
-                });
-        if is_checked {
-            check_methods(class, report);
-        }
-    }
-}
-
-fn check_methods(class: ClassDeclSyntax<'_>, report: &mut Report<'_, '_>) {
-    let methods = members_with_conditional(class.member_block().members())
-        .into_iter()
-        .filter_map(|member| member.as_::<FunctionDeclSyntax<'_>>());
-    for method in methods {
+    for method in file.nodes::<FunctionDeclSyntax<'_>>() {
         let is_empty = method
             .body()
             .is_some_and(|body| body.statements().is_empty());
-        if is_empty && belongs_to_tests(method) {
+        if is_empty && belongs_to_tests(method) && is_visible(*method, &parents) {
             report.at(
                 method.func_keyword().start_position(),
                 "Empty XCTest method should be avoided",
             );
         }
     }
+}
+
+fn is_visible(method: Syntax<'_>, parents: &TestParents) -> bool {
+    method
+        .ancestors()
+        .filter(|node| is_declaration(*node))
+        .all(|node| {
+            node.as_::<ClassDeclSyntax<'_>>()
+                .is_some_and(|class| parents.has_child(class))
+        })
 }
 
 fn belongs_to_tests(method: FunctionDeclSyntax<'_>) -> bool {
@@ -59,6 +50,12 @@ mod tests {
     fn every_override_counts() {
         let source = "class A: XCTestCase { override func b(c: Int) {}; func d() {} }\n";
         assert_eq!(positions(RULE, source), [(1, 32)]);
+    }
+
+    #[test]
+    fn global_functions_count() {
+        let source = "func testA() {}\nfunc b() { func testC() {} }\n";
+        assert_eq!(positions(RULE, source), [(1, 1)]);
     }
 
     #[test]
