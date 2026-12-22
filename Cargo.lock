@@ -4598,6 +4598,7 @@ dependencies = [
 name = "rasp-go"
 version = "0.1.5"
 dependencies = [
+ "bumpalo",
  "memchr",
  "unicode-general-category",
 ]
