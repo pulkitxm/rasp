@@ -70,7 +70,7 @@ const guide: CommandGuide = {
               [
                 "Java",
                 "Google style from Checkstyle 14.5.0, or the quickstart rules of PMD 7.30.0",
-                "compiled into rasp; with your own rules file, managed and on your Java",
+                "compiled into rasp; managed and on your Java when your rules file has something else",
                 "`checkstyle/WhitespaceAround`, `pmd/UnnecessaryImport`",
               ],
               [
@@ -263,7 +263,7 @@ const guide: CommandGuide = {
             ],
             [
               "`[lint.java]`",
-              "`engine` is `checkstyle` (the default) or `pmd`. `config` names the rules file. Without it, rasp looks for `checkstyle.xml` or `config/checkstyle/checkstyle.xml`, or for PMD `pmd.xml`, `pmd-ruleset.xml` or `config/pmd/pmd.xml`, and falls back to Google style or PMD's quickstart rules. The fallback rules are built into rasp and need no Java and no download. With your own rules file, rasp runs the official tool on your Java.",
+              "`engine` is `checkstyle` (the default) or `pmd`. `config` names the rules file. Without it, rasp uses the Checkstyle file named in `pom.xml` or a Gradle file, then looks for `checkstyle.xml` or `config/checkstyle/checkstyle.xml`, or for PMD `pmd.xml`, `pmd-ruleset.xml` or `config/pmd/pmd.xml`, and falls back to Google style or PMD's quickstart rules. All of this is built into rasp. Only a rules file with something that rasp does not have runs the official tool on your Java.",
             ],
             [
               "`[lint.terraform]`",
