@@ -82,24 +82,30 @@ const BATCH: usize = 32;
 
 const DRIVER: &str = include_str!("rubocop_batch.rb");
 
-const CONFIGS: [&str; 3] = [
+const PROJECT: [&str; 9] = [
     ".rubocop.yml",
     ".config/.rubocop.yml",
     ".config/rubocop/config.yml",
+    ".ruby-version",
+    ".tool-versions",
+    "mise.toml",
+    ".mise.toml",
+    "Gemfile",
+    "gems.rb",
 ];
 
 type Source<'a> = (&'a Path, &'a str);
 
-fn config_dir(path: &Path) -> Option<&Path> {
+fn project_dir(path: &Path) -> Option<&Path> {
     path.ancestors()
         .skip(1)
-        .find(|dir| CONFIGS.iter().any(|name| dir.join(name).is_file()))
+        .find(|dir| PROJECT.iter().any(|name| dir.join(name).is_file()))
 }
 
 pub(crate) fn format_all(files: &[Source<'_>]) -> Vec<Result<String>> {
     let mut groups: BTreeMap<Option<&Path>, Vec<usize>> = BTreeMap::new();
     for (index, (path, _)) in files.iter().enumerate() {
-        groups.entry(config_dir(path)).or_default().push(index);
+        groups.entry(project_dir(path)).or_default().push(index);
     }
     let chunks: Vec<&[usize]> = groups
         .values()
