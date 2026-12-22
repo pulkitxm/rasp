@@ -98,27 +98,25 @@ The rules of `google_checks.xml` are written from the public description of the 
 output of the official 14.5.0 binary. No checkstyle source, test or message text is used.
 The comparison is the set of file, line, column and rule. Work in progress, not used by `rasp lint`.
 
-46,675 files of the corpus, `@SuppressWarnings` and `CHECKSTYLE.OFF` comments included (1,040 more
-files are being compared, the first run of the official tool over them was cut off):
+All 47,715 files of the corpus, `@SuppressWarnings` and `CHECKSTYLE.OFF` comments included:
 
-- 82 rules report exactly the same places, 2,345,123 findings in total. The largest: FileTabCharacter
-  1,075,838, LineLength 330,951, ParenPad 185,072, MissingJavadocMethod 104,741, CustomImportOrder
-  91,227, SummaryJavadoc 56,869, EmptyLineSeparator 52,018, LeftCurlyEol 50,853.
+- 81 rules report exactly the same places, 2,407,677 findings in total. The largest: FileTabCharacter
+  1,075,839, LineLength 345,661, ParenPad 185,091, MissingJavadocMethod 109,386, CustomImportOrder
+  95,918, LeftCurlyEol 72,337, SummaryJavadoc 58,091, EmptyLineSeparator 53,338. (Earlier versions of
+  this file said 82 rules, a counting mistake.)
 - The others so far:
 
 | Rule                |      Same | Missing | Extra |
 | ------------------- | --------: | ------: | ----: |
-| Indentation         | 2,662,329 |      10 |    61 |
-| CommentsIndentation |         0 |   1,472 |     0 |
+| Indentation         | 2,722,013 |      16 |    63 |
+| CommentsIndentation |         0 |   1,496 |     0 |
 
-`tests/checkstyle` holds 20 synthetic files with the findings of the official binary.
+`tests/checkstyle` holds 30 synthetic files with the findings of the official binary.
 
-Known differences, none of them in the corpus. OneStatementPerLine: when several anonymous classes
-with members are nested in the arguments of one constructor call or enum constant on a single line,
-the official tool carries the end of an inner statement over to the outer one, as in
-`N n = new N(new N() { int a; }) { };`, and reports it. rasp does not. The official tool also reads `@SuppressWarnings` on the use of a type, such as
-`new @SuppressWarnings("all") A()`, and then drops every finding up to the end of the file. The
-language does not allow the annotation there, so rasp ignores it.
+Known differences, none of them in the corpus. The official tool also reads `@SuppressWarnings` on
+the use of a type, such as `new @SuppressWarnings("all") A()`, and then drops every finding up to the
+end of the file. The language does not allow the annotation there, so rasp ignores it. The official
+tool stops with an exception on doc comments with `{@snippet}` or `<!---->`; rasp carries on.
 
 ## Lint: PMD
 
@@ -128,13 +126,13 @@ position and rule. Work in progress, not used by `rasp lint`.
 
 2,994 files of the corpus (the 6 others of the 3,000 make PMD itself fail with an exception):
 
-- 62 of the 122 rules are ported and in use. 43 of them occur in these files, and 40 of those report
-  exactly the same places, 27,708 findings.
-- SimplifyBooleanReturns: 161 the same, 16 missing. UselessParentheses: 219 the same, 2 missing.
-  IdenticalCatchBranches: 7 the same, 1 extra. All three need the types of expressions.
-- The other 60 rules need types, overridden methods or the uses of a variable. The part that resolves
-  names, types and calls the way PMD does is written and is now checked against PMD. PMD resolves
-  classes from the JDK and from its own libraries, so the crate holds a table with their names and
+- 57 of the rules that occur in these files report exactly the same places, 28,387 findings.
+- 25 rules that occur there are not in use yet, 4,593 findings. The largest: UnnecessaryImport 1,391,
+  MissingOverride 914, LooseCoupling 713, UnnecessaryFullyQualifiedName 463, GuardLogStatement 397.
+- Many rules need types, overridden methods or the uses of a variable. The part that resolves
+  names, types and calls the way PMD does is written. On 2,996 files 2,383,489 values
+  (types, symbols, signatures, uses) are those of PMD, 18 differ, 1 is missing, 11 are extra. PMD
+  resolves classes from the JDK and from its own libraries, so the crate holds a table with their names and
   public signatures, `data/classes.bin`, 786 KB. `data/Classes.java` writes it.
 
 ## Size
@@ -144,6 +142,6 @@ starts from 108,519,696 bytes: 566,848 bytes more.
 
 ## Next
 
-1. The two open checkstyle rules, then the 1,040 files left.
-2. The other 60 rules of PMD, then all 47,715 files.
+1. The two open checkstyle rules.
+2. The other rules of PMD, then all 47,715 files.
 3. Use both in `rasp lint` for the default configurations and drop the download of the two tools.
