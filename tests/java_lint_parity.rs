@@ -738,3 +738,21 @@ fn a_gradle_checkstyle_config_can_refer_to_its_own_folder() {
         )])
     );
 }
+
+#[test]
+fn the_google_style_reads_the_suppressions_of_the_project() {
+    let Some(java) = parity("RASP_PARITY_JAVA") else {
+        return;
+    };
+    let (_dir, root) = demo(None);
+    let all = rasp_findings(&root, Path::new("no-java-here"), "checkstyle/");
+    write(
+        &root,
+        &[("checkstyle-suppressions.xml", NAMED_SUPPRESSIONS)],
+    );
+    let rest = rasp_findings(&root, &java, "checkstyle/");
+    let (hidden, shown): (Vec<Key>, Vec<Key>) =
+        all.into_iter().partition(|key| key.0.ends_with("Box.java"));
+    assert!(!hidden.is_empty() && !shown.is_empty());
+    assert_eq!(rest, shown.into_iter().collect());
+}
