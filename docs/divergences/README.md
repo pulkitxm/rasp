@@ -27,6 +27,9 @@ Places where `rasp fmt` deliberately prints something other than the formatter i
 - [MkDocs pages keep what their renderer reads](markdown-mkdocs.md)
 - [A tag line directly below a list item or a quote continues its text](markdown-tag-lines.md)
 
+## MDX
+
+- [A file is never formatted into something MDX reads differently](mdx.md)
 ## PHP
 
 - [The project's oldest PHP version decides the syntax](php-version.md)

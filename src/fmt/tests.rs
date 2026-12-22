@@ -29,6 +29,8 @@ const FIXTURES: &[(&str, &str)] = &[
     #[cfg(feature = "js")]
     fixture!("messy.md"),
     #[cfg(feature = "js")]
+    fixture!("messy.mdx"),
+    #[cfg(feature = "js")]
     fixture!("messy.css"),
     #[cfg(feature = "js")]
     fixture!("messy.scss"),

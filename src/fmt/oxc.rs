@@ -21,7 +21,7 @@ use oxc_formatter_htmlish::{
     JsInVueTemplate,
 };
 use oxc_formatter_json::{JsonFormatOptions, JsonVariant};
-use oxc_formatter_markdown::{MarkdownFormatOptions, XxxInMarkdownCodeBlock};
+use oxc_formatter_markdown::{MarkdownFormatOptions, XxxInMarkdownCodeBlock, mdx};
 use oxc_formatter_toml::TomlFormatOptions;
 use oxc_formatter_yaml::{YamlFormatContext, YamlFormatOptions};
 use oxc_span::Span;
@@ -36,6 +36,7 @@ pub(crate) enum Language {
     Json(JsonVariant),
     Yaml,
     Markdown,
+    Mdx,
     Toml,
     Graphql,
     Html(HtmlishVariant),
@@ -138,7 +139,14 @@ pub(crate) fn verbatim_lines(markdown: &str, is_fragment: fn(&str) -> bool) -> V
 }
 
 pub(crate) fn format(options: &Options, language: Language, text: &str) -> Result<String> {
-    format_with(&Arc::new(Settings::new(options, text)), language, text, 0)
+    match language {
+        Language::Mdx => super::mdx::format(
+            text,
+            &|text, markup| format_mdx(&Arc::new(Settings::new(options, text)), text, markup),
+            &|language, code| format(options, language, code).ok(),
+        ),
+        _ => format_with(&Arc::new(Settings::new(options, text)), language, text, 0),
+    }
 }
 
 #[cfg(feature = "markup")]
@@ -153,6 +161,50 @@ pub(crate) fn format_marking_verbatim_lines(
     format_with(&Arc::new(settings), language, text, column)
 }
 
+pub(crate) fn check_mdx(options: &Options, before: &str, after: &str) -> Result<()> {
+    super::mdx::check(before, after, &|language, code| {
+        format(options, language, code).ok()
+    })
+}
+
+fn keeps_meaning(settings: &Arc<Settings>, jsx: &str) -> bool {
+    jsx.strip_prefix(&format!("<{}>", mdx::JSX_ROOT))
+        .and_then(|jsx| jsx.strip_suffix(&format!("</{}>", mdx::JSX_ROOT)))
+        .is_some_and(|jsx| {
+            format_mdx(settings, jsx, mdx::Markup::Formatted)
+                .and_then(|formatted| {
+                    super::mdx::check(jsx, &formatted, &|language, code| {
+                        format_with(settings, language, code, 0).ok()
+                    })
+                })
+                .is_ok()
+        })
+}
+
+fn session<'a>(allocator: &'a Allocator, settings: &Arc<Settings>) -> FormatSession<'a> {
+    FormatSession::with_services(
+        allocator,
+        InputKind::PhysicalFile,
+        SessionServices {
+            dispatcher: Some(dispatcher(Arc::clone(settings))),
+            string_embedder: None,
+            tailwind_sorter: None,
+            embedded_languages_off: !settings.embedded,
+        },
+    )
+}
+
+fn format_mdx(settings: &Arc<Settings>, text: &str, markup: mdx::Markup) -> Result<String> {
+    if text.trim().is_empty() {
+        return Ok(String::new());
+    }
+    let allocator = Allocator::default();
+    let session = session(&allocator, settings);
+    let formatted = mdx::format_with_session(&session, text, settings.markdown, markup)
+        .map_err(super::mdx::kept)?;
+    print(formatted).map_err(|error| anyhow!("{}", describe(&error, text)))
+}
+
 fn format_with(
     settings: &Arc<Settings>,
     language: Language,
@@ -163,18 +215,7 @@ fn format_with(
         return Ok(String::new());
     }
     let allocator = Allocator::default();
-    let session = || {
-        FormatSession::with_services(
-            &allocator,
-            InputKind::PhysicalFile,
-            SessionServices {
-                dispatcher: Some(dispatcher(Arc::clone(settings))),
-                string_embedder: None,
-                tailwind_sorter: None,
-                embedded_languages_off: !settings.embedded,
-            },
-        )
-    };
+    let session = || session(&allocator, settings);
     let result = match language {
         Language::Js(source_type) if source_type.is_javascript() && has_flow_pragma(text) => {
             let at = u32::try_from(header_start(text)).unwrap_or(u32::MAX);
@@ -200,6 +241,7 @@ fn format_with(
             oxc_formatter_markdown::format_with_session(&session(), text, settings.markdown)
                 .and_then(print)
         }
+        Language::Mdx => return format_mdx(settings, text, mdx::Markup::Formatted),
         Language::Toml => {
             oxc_formatter_toml::format(&allocator, text, settings.toml).and_then(print)
         }
@@ -336,7 +378,10 @@ fn dispatch<'a>(
         return DispatchResponse::PreserveOriginal;
     };
     let text = request.text;
-    if breaks_template_tags(settings, request, language) {
+    if breaks_template_tags(settings, request, language)
+        || (request.parent_context_as::<mdx::MdxCode>() == Some(&mdx::MdxCode::CheckedJsx)
+            && !keeps_meaning(settings, text))
+    {
         return DispatchResponse::PreserveOriginal;
     }
     let ir: Result<EmbeddedIr<'a>, EmbeddedError> = match language {
@@ -404,6 +449,7 @@ fn dispatch<'a>(
             oxc_formatter_markdown::format_to_ir(session, text, settings.markdown, in_js_template)
                 .map_err(Into::into)
         }
+        Language::Mdx => return DispatchResponse::PreserveOriginal,
         Language::Toml => {
             oxc_formatter_toml::format_to_ir(session, text, settings.toml).map_err(Into::into)
         }
@@ -493,6 +539,24 @@ fn js_root_of(request: &DispatchRequest<'_, '_>) -> (JsRoot, JsEmbeddedIn) {
             root,
             JsEmbeddedIn {
                 in_html_attribute: true,
+                ..JsEmbeddedIn::default()
+            },
+        );
+    }
+    if matches!(
+        request.parent_context_as::<mdx::MdxCode>(),
+        Some(mdx::MdxCode::Jsx | mdx::MdxCode::CheckedJsx)
+    ) {
+        let markup = JsxMarkup {
+            children: mdx::JSX_ROOT,
+            in_markdown: true,
+            reads_raw_text: |_| false,
+            js_string_attributes: |_| false,
+        };
+        return (
+            JsRoot::Expression(expression(ExpressionLayout::Bare)),
+            JsEmbeddedIn {
+                jsx_markup: Some(markup),
                 ..JsEmbeddedIn::default()
             },
         );
@@ -606,6 +670,7 @@ fn astro_root(part: JsInAstroExpression) -> (JsRoot, JsEmbeddedIn) {
         markup_as_html,
         jsx_markup: Some(JsxMarkup {
             children: JsInAstroExpression::MARKUP_CHILDREN,
+            in_markdown: false,
             reads_raw_text: JsInAstroExpression::READS_RAW_TEXT,
             js_string_attributes: JsInAstroExpression::JS_STRING_ATTRIBUTES,
         }),
