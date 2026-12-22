@@ -257,7 +257,8 @@ pub fn write_block<'a>(
         Block::CodeBlock(c) => code::write_code_block(c, f),
         Block::HtmlBlock(h) => {
             let is_last_in_root = parent == Parent::Root && index + 1 == siblings.len();
-            write_html_block(h, is_last_in_root, f);
+            let after_list = index > 0 && matches!(siblings[index - 1], Block::List(_));
+            write_html_block(h, is_last_in_root, after_list, f);
         }
         Block::Blockquote(q) => blockquote::write_blockquote(q, f),
         Block::List(l) => list::write_list(l, siblings, index, f),
@@ -398,11 +399,11 @@ fn write_footnote_definition<'a>(
 
 /// `---`, except inside a list
 /// (alternating with `***` by the list's sibling parity so the marker never collides with a bullet)
-/// and as the first block of the document (`***`, so it never reads as front matter).
+/// and as the first block of a document without front matter (`***`, so it never reads as front matter).
 fn write_thematic_break(index: usize, parent: Parent, f: &mut MarkdownFormatter<'_, '_>) {
     let frame = f.context().lists().borrow().last().copied();
     let star = match frame {
-        None => index == 0 && parent == Parent::Root,
+        None => index == 0 && parent == Parent::Root && !f.context().has_front_matter(),
         Some(frame) => !frame.alternate_marker,
     };
     write!(f, token(if star { "***" } else { "---" }));
@@ -415,16 +416,22 @@ fn write_thematic_break(index: usize, parent: Parent, f: &mut MarkdownFormatter<
 fn write_html_block<'a>(
     html: &'a HtmlBlock<'a>,
     is_last_in_root: bool,
+    after_list: bool,
     f: &mut MarkdownFormatter<'_, 'a>,
 ) {
     let mut value = join_pieces(&html.lines, f);
     if is_last_in_root {
         value = value.trim_end_matches(['\n', ' ', '\t']);
     }
+    if after_list && !value.trim_start().starts_with("<!--") {
+        let indent = value.len() - value.trim_start_matches(' ').len();
+        value = &value[indent.saturating_sub(1)..];
+    }
     if is_html_comment(value) {
         write_indented_lines(value, f);
         return;
     }
+    value = value.trim_end_matches([' ', '\t']);
     // micromark keeps the closing line ending as content in a few shapes (`HtmlBlock::trailing_newline`);
     // Prettier prints it, and the block gains a line on every pass. It is not printed.
     write!(

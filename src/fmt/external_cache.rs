@@ -95,7 +95,7 @@ fn namespace(
             key.tool(&tools::shell::SHFMT)?;
             key.ancestors(files, &[".editorconfig"])?;
         }
-        Formatter::Gofmt => key.tool(&tools::golang::GOFMT)?,
+        Formatter::Gofmt => return None,
         Formatter::Terraform => key.tool(&tools::terraform::TERRAFORM)?,
         Formatter::ClangFormat => {
             key.tool(&tools::cfamily::CLANG_FORMAT)?;
@@ -110,7 +110,8 @@ fn namespace(
         }
         Formatter::Mago => {
             key.tool(&tools::php::MAGO)?;
-            key.ancestors(files, &["mago.toml", "composer.json"])?;
+            key.ancestors(files, &tools::php::CONFIG_NAMES)?;
+            key.ancestors(files, &["composer.json"])?;
             key.file(root.join("mago.toml"));
             key.file(root.join("composer.json"));
             key.env(&["MAGO_"]);

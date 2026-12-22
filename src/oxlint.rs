@@ -93,7 +93,13 @@ impl Invocation {
             .ignore_options
             .ignore_pattern
             .clone_from(&self.command.ignore_options.ignore_pattern);
+        json.accept_no_files();
         Ok(json)
+    }
+
+    pub(crate) fn accept_no_files(&mut self) {
+        self.command.misc_options.no_error_on_unmatched_pattern |=
+            self.command.paths.iter().all(|path| path.exists());
     }
 
     pub(crate) fn args(&self) -> &[OsString] {
@@ -190,6 +196,12 @@ pub(crate) fn capture(root: &Path, args: &[OsString]) -> Result<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_running_thread_pool_is_reused() {
+        rayon::join(|| (), || ());
+        super::parse(&[]).unwrap().command.handle_threads();
+    }
+
     #[test]
     fn maps_eslint_names_to_oxlint() {
         assert_eq!(super::plugin("@typescript-eslint"), Some("typescript"));
