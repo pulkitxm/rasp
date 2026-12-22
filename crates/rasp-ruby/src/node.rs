@@ -638,6 +638,17 @@ impl<'a> Node<'a> {
     }
 
     #[must_use]
+    pub fn dstr_value(self) -> Option<String> {
+        self.child_nodes()
+            .map(|child| match child.kind() {
+                Kind::Str => child.str_value().map(str::to_owned),
+                Kind::Dstr => child.dstr_value(),
+                _ => Some(child.source().to_owned()),
+            })
+            .collect()
+    }
+
+    #[must_use]
     pub fn condition(self) -> Option<Node<'a>> {
         self.node(0)
     }

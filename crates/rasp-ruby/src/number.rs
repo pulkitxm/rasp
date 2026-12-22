@@ -1,7 +1,8 @@
 use crate::ast::parse_int;
 use crate::config::Value;
 
-const fn gcd(mut a: i128, mut b: i128) -> i128 {
+#[must_use]
+pub const fn gcd(mut a: i128, mut b: i128) -> i128 {
     while b != 0 {
         (a, b) = (b, a % b);
     }
