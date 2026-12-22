@@ -89,8 +89,38 @@ const fn quoted_part(word: &Word) -> Option<&WordPart> {
     }
 }
 
-fn base_name(name: &str) -> &str {
+pub(super) fn base_name(name: &str) -> &str {
     name.rsplit('/').next().unwrap_or(name)
+}
+
+pub(super) fn let_span<'c>(
+    stmt: &Stmt,
+    cmd: &'c LetClause,
+    src: &str,
+) -> ((usize, usize), Option<&'c WordPart>) {
+    let quoted = cmd.exprs.last().and_then(|expr| match expr {
+        ArithmExpr::Word(word) => quoted_part(word),
+        _ => None,
+    });
+    let mut start = cmd.let_pos.offset() as usize;
+    let mut stop = cmd
+        .exprs
+        .last()
+        .map_or(start + 3, |expr| expr.end().offset() as usize);
+    let rest = src.get(stop..).unwrap_or_default();
+    let after = rest.trim_start_matches([' ', '\t']);
+    let spaces = rest.len() - after.len();
+    let last = quoted.filter(|_| spaces == 0);
+    if last.is_some() {
+        stop -= 1;
+    } else if !after.starts_with('#') {
+        stop += spaces;
+    }
+    for redir in &stmt.redirs {
+        stop = redir.word.end().offset() as usize;
+        start = start.min(redir.pos().offset() as usize);
+    }
+    ((start, stop), last)
 }
 
 impl Posix<'_, '_, '_> {
@@ -129,29 +159,8 @@ impl Posix<'_, '_, '_> {
     }
 
     fn let_command(&mut self, stmt: &Stmt, cmd: &LetClause) {
-        let quoted = cmd.exprs.last().and_then(|expr| match expr {
-            ArithmExpr::Word(word) => quoted_part(word),
-            _ => None,
-        });
-        let mut start = cmd.let_pos.offset() as usize;
-        let mut stop = cmd
-            .exprs
-            .last()
-            .map_or(start + 3, |expr| expr.end().offset() as usize);
-        let rest = self.tree.src.get(stop..).unwrap_or_default();
-        let after = rest.trim_start_matches([' ', '\t']);
-        let spaces = rest.len() - after.len();
-        let last = quoted.filter(|_| spaces == 0);
-        if last.is_some() {
-            stop -= 1;
-        } else if !after.starts_with('#') {
-            stop += spaces;
-        }
-        for redir in &stmt.redirs {
-            stop = redir.word.end().offset() as usize;
-            start = start.min(redir.pos().offset() as usize);
-        }
-        self.all(3039, (start, stop), "POSIX sh has no `let`. Use `$((..))`.");
+        let (span, last) = let_span(stmt, cmd, self.tree.src);
+        self.all(3039, span, "POSIX sh has no `let`. Use `$((..))`.");
         if let Some(part) = last {
             self.quoted_expression(part);
         }

@@ -1,9 +1,12 @@
 mod commands;
 mod expansions;
+mod loops;
 mod names;
 mod patterns;
+mod printf;
 mod syntax;
 mod tests;
+mod usage;
 
 use std::collections::HashSet;
 
@@ -54,6 +57,7 @@ pub(super) fn shebang(header: &mut Header, line: &str, span: (usize, usize), nam
 }
 
 pub(super) fn run(lint: &mut Lint<'_, '_>) {
+    usage::run(lint);
     if !matches!(lint.shell, Shell::Sh | Shell::Dash | Shell::Busybox) {
         return;
     }

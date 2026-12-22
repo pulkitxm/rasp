@@ -109,15 +109,6 @@ impl Posix<'_, '_, '_> {
 
     pub(super) fn function(&mut self, func: &FuncDecl, start: usize) {
         let stop = self.function_end(func);
-        if func.rsrv_word {
-            let code = if func.parens { 2112 } else { 2113 };
-            self.lint.span(
-                code,
-                super::Severity::Warning,
-                (start, stop),
-                "The `function` keyword is not standard. Write `name() { ..; }`.",
-            );
-        }
         if func.names.iter().any(|name| {
             name.value.starts_with(|c: char| c.is_ascii_digit())
                 || !name
