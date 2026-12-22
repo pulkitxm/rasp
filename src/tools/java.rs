@@ -7,6 +7,7 @@ use serde::Deserialize;
 
 use super::lint_cache::Linted;
 use super::managed::{Archive, Asset, Tool};
+use super::tool_key::Key;
 use super::{FileFailure, Found};
 
 #[derive(
@@ -179,7 +180,7 @@ pub(crate) fn is_java(name: &str) -> bool {
 }
 
 impl JavaFormat {
-    const fn with(&self, style: Style) -> rasp_java::Options {
+    const fn options(&self, style: Style) -> rasp_java::Options {
         rasp_java::Options {
             style: match style {
                 Style::Google => rasp_java::Style::Google,
@@ -193,11 +194,22 @@ impl JavaFormat {
     }
 }
 
+pub(crate) fn format_identity(
+    key: &mut Key,
+    files: &[PathBuf],
+    options: &JavaFormat,
+) -> Option<()> {
+    key.part(Some(super::project_formatter::identity(files, |path| {
+        let style = super::project_formatter::java_style(path, options.style);
+        format!("{style:?}")
+    })))
+}
+
 pub(crate) fn format(path: &Path, text: &str, options: &JavaFormat) -> Result<String> {
     let Some(style) = super::project_formatter::java_style(path, options.style) else {
         return Ok(text.to_owned());
     };
-    let options = options.with(style);
+    let options = options.options(style);
     let formatted = crate::fmt::on_large_stacks(|| rasp_java::format(text, &options))?;
     formatted.map_err(|error| place(path, text, &error))
 }
@@ -525,15 +537,16 @@ mod tests {
         let empty: JavaFormat = toml::from_str("").unwrap();
         let config = crate::config::Config::parse("", Path::new("rasp.toml")).unwrap();
         for options in [&JavaFormat::default(), &empty, &config.fmt.java] {
-            assert_eq!(options.with(Style::Google), all);
+            assert_eq!(options.options(Style::Google), all);
         }
-        let set: JavaFormat = toml::from_str("sort_imports = false\n").unwrap();
+        let set: JavaFormat = toml::from_str("style = \"aosp\"\nsort_imports = false\n").unwrap();
         let expected = rasp_java::Options {
             style: rasp_java::Style::Aosp,
             sort_imports: false,
             ..all
         };
-        assert_eq!(set.with(Style::Aosp), expected);
+        assert_eq!(set.style, Some(Style::Aosp));
+        assert_eq!(set.options(Style::Aosp), expected);
     }
 
     #[test]

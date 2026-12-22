@@ -239,28 +239,27 @@ pub(crate) fn format(
     not_emptied(text, output)
 }
 
-fn format_groups<K: Ord + Copy>(
+fn format_chosen(
     files: &[(&Path, &str)],
-    group: impl Fn(&Path) -> Option<K>,
-    format: impl Fn(&[(&Path, &str)], K) -> Result<Vec<Result<String>>>,
+    chosen: impl Fn(&Path) -> bool,
+    format: impl Fn(&[(&Path, &str)]) -> Result<Vec<Result<String>>>,
 ) -> Result<Vec<Result<String>>> {
-    let mut groups: BTreeMap<K, Vec<usize>> = BTreeMap::new();
-    let mut results: Vec<Result<String>> = Vec::with_capacity(files.len());
-    for (at, (path, text)) in files.iter().enumerate() {
-        if let Some(group) = group(path) {
-            groups.entry(group).or_default().push(at);
-        }
-        results.push(Ok((*text).to_owned()));
+    let (places, sources): (Vec<usize>, Vec<(&Path, &str)>) = files
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|(_, (path, _))| chosen(path))
+        .unzip();
+    let mut results: Vec<Result<String>> = files
+        .iter()
+        .map(|(_, text)| Ok((*text).to_owned()))
+        .collect();
+    if sources.is_empty() {
+        return Ok(results);
     }
-    for (group, members) in groups {
-        let chosen: Vec<(&Path, &str)> = members
-            .iter()
-            .filter_map(|at| files.get(*at).copied())
-            .collect();
-        for (at, result) in members.into_iter().zip(format(&chosen, group)?) {
-            if let Some(slot) = results.get_mut(at) {
-                *slot = result;
-            }
+    for (place, result) in places.into_iter().zip(format(&sources)?) {
+        if let Some(slot) = results.get_mut(place) {
+            *slot = result;
         }
     }
     Ok(results)

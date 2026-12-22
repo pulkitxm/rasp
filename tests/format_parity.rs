@@ -34,7 +34,6 @@ fn rasp(root: &Path, args: &[&str]) -> std::process::Output {
         .args(args)
         .current_dir(root)
         .env_remove("RASP_CLANG_FORMAT")
-        .env_remove("RASP_GOOGLE_JAVA_FORMAT")
         .env_remove("RASP_BUF")
         .env_remove("GITHUB_ACTIONS")
         .output()
