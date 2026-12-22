@@ -44,19 +44,21 @@
 28 61 28 74 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.util': 'Map' is already in scope because it is imported in this file
 28 91 28 103 UselessParentheses 4 Useless parentheses around `int[]::new`.
 28 107 28 147 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.util': 'Map' is already in scope because it is imported in this file
-31 13 31 17 UnusedLocalVariable 3 Avoid unused local variables such as 'lone'.
-31 20 31 34 UselessParentheses 4 Useless parentheses around `'?' - 1`.
-32 16 32 20 UnusedLocalVariable 3 Avoid unused local variables such as 'pair'.
-32 23 32 57 UselessParentheses 4 Useless parentheses around `"😀" + "😀" + "?"`.
-33 16 33 21 UnusedLocalVariable 3 Avoid unused local variables such as 'cut43'.
-33 24 33 85 UselessParentheses 4 Useless parentheses around `"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀a...`.
-34 16 34 21 UnusedLocalVariable 3 Avoid unused local variables such as 'cut44'.
-34 24 34 86 UselessParentheses 4 Useless parentheses around `"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀...`.
-35 16 35 21 UnusedLocalVariable 3 Avoid unused local variables such as 'cut45'.
-35 24 35 87 UselessParentheses 4 Useless parentheses around `"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa?...`.
-36 16 36 21 UnusedLocalVariable 3 Avoid unused local variables such as 'cut46'.
-36 24 36 88 UselessParentheses 4 Useless parentheses around `"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...`.
-37 16 37 21 UnusedLocalVariable 3 Avoid unused local variables such as 'cut47'.
-37 24 37 89 UselessParentheses 4 Useless parentheses around `"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...`.
-38 16 38 21 UnusedLocalVariable 3 Avoid unused local variables such as 'cut48'.
-38 24 38 90 UselessParentheses 4 Useless parentheses around `"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...`.
+32 16 32 21 UnusedLocalVariable 3 Avoid unused local variables such as 'block'.
+32 24 34 23 UselessParentheses 4 Useless parentheses around `none ? """\n            text\ttab\n            """...`.
+35 13 35 17 UnusedLocalVariable 3 Avoid unused local variables such as 'lone'.
+35 20 35 34 UselessParentheses 4 Useless parentheses around `'?' - 1`.
+36 16 36 20 UnusedLocalVariable 3 Avoid unused local variables such as 'pair'.
+36 23 36 57 UselessParentheses 4 Useless parentheses around `"😀" + "😀" + "?"`.
+37 16 37 21 UnusedLocalVariable 3 Avoid unused local variables such as 'cut43'.
+37 24 37 85 UselessParentheses 4 Useless parentheses around `"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀a...`.
+38 16 38 21 UnusedLocalVariable 3 Avoid unused local variables such as 'cut44'.
+38 24 38 86 UselessParentheses 4 Useless parentheses around `"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀...`.
+39 16 39 21 UnusedLocalVariable 3 Avoid unused local variables such as 'cut45'.
+39 24 39 87 UselessParentheses 4 Useless parentheses around `"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa?...`.
+40 16 40 21 UnusedLocalVariable 3 Avoid unused local variables such as 'cut46'.
+40 24 40 88 UselessParentheses 4 Useless parentheses around `"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...`.
+41 16 41 21 UnusedLocalVariable 3 Avoid unused local variables such as 'cut47'.
+41 24 41 89 UselessParentheses 4 Useless parentheses around `"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...`.
+42 16 42 21 UnusedLocalVariable 3 Avoid unused local variables such as 'cut48'.
+42 24 42 90 UselessParentheses 4 Useless parentheses around `"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa...`.
