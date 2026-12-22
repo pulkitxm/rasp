@@ -975,6 +975,22 @@ fn undo_leaves_an_empty_project_empty() {
 }
 
 #[test]
+fn undo_for_one_agent_keeps_what_another_uses() {
+    let dir = git_repo();
+    drop(init(dir.path(), &["codex"]));
+    let codex = tree(dir.path());
+    drop(init(dir.path(), &["cursor"]));
+    let printed = init(dir.path(), &["cursor", "--undo"]);
+    assert!(
+        printed.contains(".agents/skills/rasp/SKILL.md: kept, because another agent uses it"),
+        "{printed}"
+    );
+    assert_eq!(tree(dir.path()), codex, "codex keeps its settings");
+    drop(init(dir.path(), &["codex", "--undo"]));
+    assert_eq!(tree(dir.path()), std::collections::BTreeMap::new(), "gone");
+}
+
+#[test]
 fn undo_restores_existing_settings() {
     let dir = git_repo();
     write_all(dir.path(), &EXISTING);

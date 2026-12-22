@@ -28,6 +28,16 @@ pub(super) enum Part {
     },
 }
 
+impl Part {
+    pub(super) fn file(&self) -> &str {
+        match self {
+            Self::Json(settings) => settings.file,
+            Self::CodexServer(file) => file,
+            Self::Owned { file, .. } => file,
+        }
+    }
+}
+
 pub(super) struct Settings {
     pub(super) file: &'static str,
     pub(super) alternatives: &'static [&'static str],

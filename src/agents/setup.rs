@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
@@ -88,10 +89,6 @@ struct Plan {
 }
 
 impl Plan {
-    fn has(&self, file: &str) -> bool {
-        self.edits.iter().any(|edit| edit.file == file)
-    }
-
     fn add(&mut self, root: &Path, part: Part) -> Result<()> {
         match part {
             Part::Json(mut settings) => {
@@ -117,7 +114,7 @@ impl Plan {
                 content,
                 executable,
             } => {
-                if self.has(&file) || root.join(&file).exists() {
+                if root.join(&file).exists() {
                     return Ok(());
                 }
                 self.changes.push(format!("{file}: created"));
@@ -148,16 +145,13 @@ impl Plan {
                 self.edit(root, file, &text, edited)
             }
             Part::Owned { file, content, .. } => {
-                if self.has(&file) || !root.join(&file).exists() {
+                if !root.join(&file).exists() {
                     return Ok(());
                 }
                 if read_text(root, &file)?.replace("\r\n", "\n") != content {
-                    let kept = format!(
+                    self.kept.push(format!(
                         "{file}: kept, because it is not the file this version of rasp writes; delete it if you no longer want it"
-                    );
-                    if !self.kept.contains(&kept) {
-                        self.kept.push(kept);
-                    }
+                    ));
                     return Ok(());
                 }
                 self.changes.push(format!("{file}: removed"));
@@ -217,7 +211,20 @@ pub(crate) fn run(root: &Path, requested: &[Target], undo: bool) -> Result<ExitC
     } else {
         resolve(root, requested)
     };
-    for part in targets.into_iter().flat_map(parts::of) {
+    let mut parts: Vec<Part> = Vec::new();
+    for part in targets.iter().copied().flat_map(parts::of) {
+        if !parts.iter().any(|known| known.file() == part.file()) {
+            parts.push(part);
+        }
+    }
+    if undo {
+        for file in used_by_others(root, &targets, &parts) {
+            parts.retain(|part| part.file() != file);
+            plan.kept
+                .push(format!("{file}: kept, because another agent uses it"));
+        }
+    }
+    for part in parts {
         if undo {
             plan.remove(root, part)?;
         } else {
@@ -246,6 +253,31 @@ pub(crate) fn run(root: &Path, requested: &[Target], undo: bool) -> Result<ExitC
         )?;
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn used_by_others(root: &Path, targets: &[Target], parts: &[Part]) -> BTreeSet<String> {
+    let mut used = BTreeSet::new();
+    for other in Target::EVERY {
+        if targets.contains(&other) {
+            continue;
+        }
+        let (shared, own): (Vec<_>, Vec<_>) = parts::of(other)
+            .into_iter()
+            .partition(|part| parts.iter().any(|known| known.file() == part.file()));
+        let mut plan = Plan::default();
+        let is_set_up = own
+            .into_iter()
+            .any(|part| plan.remove(root, part).is_err() || !plan.changes.is_empty());
+        if is_set_up {
+            used.extend(
+                shared
+                    .iter()
+                    .map(|part| part.file().to_owned())
+                    .filter(|file| root.join(file).exists()),
+            );
+        }
+    }
+    used
 }
 
 fn stays_inside(root: &Path, file: &str) -> Result<()> {
