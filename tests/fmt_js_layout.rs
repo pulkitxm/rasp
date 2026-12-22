@@ -341,3 +341,8 @@ fn call_behind_a_line_comment_before_the_operator() {
 fn type_parameters_and_return_type_of_a_last_argument() {
     matches_prettier("arrow-type-parameters-return.ts");
 }
+
+#[test]
+fn parentheses_around_jsx_in_keys_and_instantiations() {
+    matches_prettier("jsx-parentheses-keys.tsx");
+}
