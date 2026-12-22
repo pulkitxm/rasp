@@ -291,8 +291,11 @@ impl Reader {
         while self.peek() == Some('!') {
             self.at += 1;
             self.separated = false;
-            if !self.space() {
+            if !self.space() && self.peek() != Some('#') {
                 self.note_at(1035, self.at);
+            }
+            if self.comment() {
+                return Err(self.fail());
             }
             if self.done() || self.peek() == Some('\n') {
                 return Err(self.fail());
@@ -315,10 +318,16 @@ impl Reader {
             }
             _ = self.space();
             if self.eat("-p") {
+                if self.peek() == Some('(') {
+                    self.note_at(1036, self.at);
+                }
                 _ = self.space();
+                if !self.starts_statement() {
+                    return self.within(start, |reader| Err(reader.fail()));
+                }
             }
             if self.starts_statement() && !matches!(self.peek(), Some('\n' | '#')) {
-                return self.pipeline();
+                return self.within(start, Self::pipeline);
             }
             return Ok(());
         }
@@ -424,6 +433,9 @@ impl Reader {
                 continue;
             }
             let Some(word) = self.argument()? else {
+                if text == "eval" && self.peek() == Some('(') {
+                    self.note_at(1098, self.at);
+                }
                 self.sourced_nothing(&sourcing, name);
                 return Ok(());
             };
@@ -518,8 +530,7 @@ impl Reader {
             if !reader.checked_word()?.is_empty() {
                 return Ok(());
             }
-            let ahead = usize::from(matches!(reader.peek(), Some('<' | '>')));
-            Err(reader.fail_at(reader.at + ahead))
+            Err(reader.fail())
         })?;
         Ok(true)
     }
@@ -581,7 +592,7 @@ impl Reader {
             return true;
         }
         self.note_at(1065, self.at);
-        _ = self.eat_while(|c| !matches!(c, ')' | '\n'));
+        _ = self.eat_while(|c| !matches!(c, ')' | '\n' | '{'));
         self.eat(")")
     }
 
@@ -589,7 +600,7 @@ impl Reader {
         self.all_space()?;
         if !matches!(self.peek(), Some('{' | '(')) {
             self.note_at(1064, self.at);
-            return Err(self.fail());
+            return Err(self.fail_at(self.at));
         }
         let start = self.at;
         _ = self.compound()?;
@@ -628,6 +639,9 @@ impl Reader {
                 self.at = value;
             }
             return Ok(true);
+        }
+        if matches!(self.peek(), Some('<' | '>')) && self.look(1) != Some('(') {
+            return self.within(start, |reader| Err(reader.fail()));
         }
         self.value()?;
         Ok(true)
@@ -673,6 +687,9 @@ impl Reader {
 
     pub(super) fn array(&mut self) -> Res<()> {
         let start = self.at;
+        if self.sees("((") {
+            self.note_at(1116, start);
+        }
         self.within(start, |reader| {
             reader.at += 1;
             loop {

@@ -63,6 +63,7 @@ impl Reader {
         if self.attempt(commands).is_err() {
             return Err(fail);
         }
+        self.open.push(offset);
         self.note_at(code, start);
         Ok(())
     }

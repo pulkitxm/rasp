@@ -183,6 +183,10 @@ const fn symbols(code: u16) -> (Severity, &'static str) {
         1097 => (Error, "`==` compares only in tests. Use one `=` to assign."),
         1099 => (Error, "Put a space before `#`."),
         1100 => (Error, "This is a Unicode dash. Replace it with `-`."),
+        1098 => (
+            Warning,
+            "Quote this `(`, or `eval` reads the text as several words.",
+        ),
         1101 => (
             Error,
             "Spaces after this backslash stop it from joining the lines.",
@@ -223,6 +227,10 @@ const fn rest(code: u16) -> (Severity, &'static str) {
         1113 => (Error, "Write `#!`, not `#`, to name the shell."),
         1114 => (Error, "Remove the spaces before `#!`."),
         1115 => (Error, "Remove the space between `#` and `!`."),
+        1116 => (
+            Error,
+            "Is this arithmetic? Then a `$` is missing before `((`.",
+        ),
         1118 => (Error, "Remove the spaces after the end token."),
         1119 => (Error, "Put a newline between the end token and `)`."),
         1120 => (Error, "No comment may follow the end token."),

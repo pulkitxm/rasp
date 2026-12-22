@@ -31,7 +31,7 @@ impl Reader {
             _ = self.test_space(double)?;
         }
         if self.peek() != Some(']') {
-            return Err(self.fail());
+            return Err(self.fail_at(self.at));
         }
         let close = self.at;
         self.at += 1;
@@ -58,16 +58,18 @@ impl Reader {
 
     fn test_space(&mut self, double: bool) -> Res<bool> {
         let start = self.at;
+        let mut commented = false;
         loop {
             _ = self.space();
             if self.comment() {
+                commented = true;
                 continue;
             }
             if self.peek() != Some('\n') {
                 break;
             }
             if !double {
-                self.note_at(1080, self.at);
+                self.note_at(1080, if commented { start } else { self.at });
             }
             _ = self.newline()?;
         }
@@ -122,7 +124,9 @@ impl Reader {
         let before = self.at;
         _ = self.space();
         if self.newline_ahead() {
-            self.at = before;
+            if !self.comment() {
+                self.at = before;
+            }
             return Ok(());
         }
         self.binary(double)
@@ -232,8 +236,12 @@ impl Reader {
             return Err(self.fail());
         }
         let operand = self.at;
+        if self.peek() == Some(']') {
+            self.note_at(1027, op);
+            return Err(self.fail_at(operand + 1));
+        }
         let read = self.operand_word(double);
-        if read.is_err() && self.char_at(operand) == Some(']') {
+        if read.is_err() && self.at == operand {
             self.note_at(1027, op);
         }
         read.map(|_| ())
@@ -287,7 +295,7 @@ impl Reader {
             }
         }
         if self.at == start {
-            return Err(self.fail());
+            return Err(self.fail_at(self.at));
         }
         Ok(())
     }
@@ -336,12 +344,12 @@ impl Reader {
         if self.at == start {
             return Err(self.fail());
         }
+        if self.peek() == Some('(') {
+            self.note_at(1036, self.at);
+        }
         if closes {
             if self.char_at(start) != Some(']') {
                 self.note_at(1020, self.at);
-            }
-            if self.peek() == Some('(') {
-                self.note_at(1036, self.at);
             }
             return Err(self.fail());
         }

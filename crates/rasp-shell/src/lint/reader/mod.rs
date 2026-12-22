@@ -46,7 +46,7 @@ struct Text {
     offsets: Vec<usize>,
 }
 
-const UNREAD: [u16; 2] = [1090, 1091];
+const UNREAD: [u16; 8] = [1001, 1012, 1037, 1087, 1090, 1091, 1102, 1105];
 
 struct Reader {
     text: Text,
@@ -203,7 +203,8 @@ impl Reader {
     }
 
     fn fail(&self) -> Fail {
-        self.fail_at(self.directive_body().unwrap_or(self.at))
+        let ahead = usize::from(matches!(self.peek(), Some('<' | '>')));
+        self.fail_at(self.directive_body().unwrap_or(self.at + ahead))
     }
 
     fn within<T>(&mut self, start: usize, read: impl FnOnce(&mut Self) -> Res<T>) -> Res<T> {
@@ -245,8 +246,10 @@ impl Reader {
             self.heredocs.len(),
             self.backquotes.len(),
         );
+        let open = self.open.len();
         let read = read(self);
         if read.is_err() {
+            self.open.truncate(open);
             self.at = at;
             self.notes.truncate(notes);
             self.heredocs.truncate(heredocs);

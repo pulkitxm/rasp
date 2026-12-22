@@ -24,7 +24,7 @@ impl Reader {
         } else if self.keyword("for") {
             self.within(start, |reader| reader.for_clause(start))?;
         } else if self.keyword("select") {
-            self.within(start, |reader| reader.loop_over_words(start, 6))?;
+            self.within(start, |reader| reader.select_clause(start))?;
         } else if self.keyword("case") {
             self.within(start, Self::case_clause)?;
         } else if self.sees_keyword("function") {
@@ -180,7 +180,9 @@ impl Reader {
             return Err(match (width, done) {
                 (5, _) => self.stuck(),
                 (_, true) => self.fail_at(start + 2),
-                _ => self.fail(),
+                _ => {
+                    self.fail_at(start + usize::from(matches!(self.peek(), Some('d' | '<' | '>'))))
+                }
             });
         }
         _ = self.space();
@@ -212,10 +214,10 @@ impl Reader {
                 _ = reader.space();
                 _ = reader.eat(";");
                 reader.all_space()?;
-                reader.loop_body(head, 3)
+                reader.loop_body(head)
             });
         }
-        self.loop_over_words(head, 3)
+        self.loop_over_words(head)
     }
 
     fn for_arithmetic(&mut self) -> Res<()> {
@@ -244,15 +246,36 @@ impl Reader {
         }
     }
 
-    fn loop_body(&mut self, head: usize, width: usize) -> Res<()> {
+    fn loop_body(&mut self, head: usize) -> Res<()> {
         if self.peek() == Some('{') {
             let start = self.at;
             return self.within(start, Self::group_of_commands);
         }
-        self.do_group(head, width)
+        self.do_group(head, 3)
     }
 
-    fn loop_over_words(&mut self, head: usize, width: usize) -> Res<()> {
+    fn select_clause(&mut self, head: usize) -> Res<()> {
+        _ = self.space();
+        if !self.peek().is_some_and(is_name_start) {
+            return Err(self.fail());
+        }
+        _ = self.eat_while(is_name);
+        self.all_space()?;
+        if self.sees("in") && !self.look(2).is_some_and(is_name) {
+            self.at += 2;
+            if self.peek().is_some_and(|c| !ends_word(c)) {
+                return Err(self.fail());
+            }
+            self.loop_words()?;
+        } else if self.eat(";") {
+            self.all_space()?;
+        } else if self.char_at(self.at - 1) != Some('\n') {
+            return Err(self.fail_at(self.at + usize::from(self.peek() == Some('i'))));
+        }
+        self.do_group(head, 6)
+    }
+
+    fn loop_over_words(&mut self, head: usize) -> Res<()> {
         _ = self.space();
         if self.peek() == Some('$') {
             self.note_at(1086, self.at);
@@ -271,10 +294,14 @@ impl Reader {
             }
             self.loop_words()?;
         } else {
+            if self.peek() == Some('i') {
+                self.note_at(1058, self.at);
+                return Err(self.fail_at(self.at + if self.sees("in") { 2 } else { 1 }));
+            }
             _ = self.eat(";");
             self.all_space()?;
         }
-        self.loop_body(head, width)
+        self.loop_body(head)
     }
 
     fn loop_words(&mut self) -> Res<()> {
@@ -315,7 +342,7 @@ impl Reader {
         }
         self.all_space()?;
         if !self.sees("in") {
-            return Err(self.fail());
+            return Err(self.fail_at(self.at + usize::from(self.peek() == Some('i'))));
         }
         self.at += 2;
         if self
@@ -427,7 +454,7 @@ impl Reader {
         if self.peek().is_some_and(is_name_start) {
             _ = self.eat_while(is_name);
             _ = self.space();
-            if !matches!(self.peek(), Some('{')) {
+            if !matches!(self.peek(), Some('{' | '(')) {
                 self.at = start;
             }
         }

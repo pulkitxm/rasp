@@ -18,16 +18,7 @@ enum Line {
 }
 
 fn unescaped(text: &[char]) -> Vec<char> {
-    let mut chars = text.iter().copied();
-    let mut out = Vec::with_capacity(text.len());
-    while let Some(c) = chars.next() {
-        out.push(if c == '\\' {
-            chars.next().unwrap_or(c)
-        } else {
-            c
-        });
-    }
-    out
+    text.iter().copied().filter(|c| *c != '\\').collect()
 }
 
 fn classify(line: &[char], doc: &Heredoc) -> Line {
