@@ -218,7 +218,7 @@ pub(crate) fn format(
         Formatter::SwiftFormat => swift::format(path, text),
         Formatter::Ktlint => kotlin::format(path, text),
         Formatter::Dart => dart::format(path, text),
-        Formatter::Terraform => terraform::format(path, text),
+        Formatter::Terraform => terraform::format(text),
         Formatter::Rustfmt => rust::format(path, text),
         Formatter::ClangFormat => cfamily::format(path, text),
         Formatter::GoogleJavaFormat => java::format(path, text, &config.java),
@@ -771,7 +771,7 @@ const ECOSYSTEMS: &[Ecosystem] = &[
     },
     Ecosystem {
         name: "terraform",
-        tools: &[&terraform::TERRAFORM, &terraform::TFLINT],
+        tools: &[&terraform::TFLINT],
     },
     Ecosystem {
         name: "c-family",
@@ -830,6 +830,7 @@ const TOOLCHAINS: &[(&str, &str)] = &[
     ("ruby", "your RuboCop"),
     ("java", "your Java to run Checkstyle or PMD"),
     ("sql", "sqruff, compiled into rasp"),
+    ("terraform", "a Terraform formatter, compiled into rasp"),
 ];
 
 pub(crate) fn walk(roots: &[PathBuf]) -> impl Iterator<Item = PathBuf> {

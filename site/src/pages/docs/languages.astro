@@ -141,9 +141,9 @@ const overview: string[][] = [
   ],
   [
     "Terraform",
-    "terraform fmt 1.17.3",
+    "built in, as terraform fmt 1.17.3",
     "tflint 0.66.0",
-    "managed",
+    "tflint managed",
     "`.tflint.hcl`, `[lint.terraform]`",
     "`tflint/terraform_required_version`",
   ],
@@ -225,7 +225,7 @@ const sections: Section[] = [
               "Never download. A tool that is not cached fails with `shellcheck 0.12.0 is not installed and RASP_OFFLINE is set`, or the same message for another tool.",
             ],
             [
-              "`RASP_SHFMT`, `RASP_SHELLCHECK`, `RASP_HADOLINT`, `RASP_ACTIONLINT`, `RASP_GOFMT`, `RASP_SWIFTLINT`, `RASP_KTLINT`, `RASP_TERRAFORM`, `RASP_TFLINT`, `RASP_CLANG_FORMAT`, `RASP_CLANG_TIDY`, `RASP_GOOGLE_JAVA_FORMAT`, `RASP_GOOGLE_JAVA_FORMAT_JAR`, `RASP_CHECKSTYLE`, `RASP_PMD`, `RASP_BUF`, `RASP_MAGO`, `RASP_LYCHEE`",
+              "`RASP_SHFMT`, `RASP_SHELLCHECK`, `RASP_HADOLINT`, `RASP_ACTIONLINT`, `RASP_GOFMT`, `RASP_SWIFTLINT`, `RASP_KTLINT`, `RASP_TFLINT`, `RASP_CLANG_FORMAT`, `RASP_CLANG_TIDY`, `RASP_GOOGLE_JAVA_FORMAT`, `RASP_GOOGLE_JAVA_FORMAT_JAR`, `RASP_CHECKSTYLE`, `RASP_PMD`, `RASP_BUF`, `RASP_MAGO`, `RASP_LYCHEE`",
               "Use this binary instead of the managed one. Needed on a platform the tool publishes no build for.",
             ],
             [
@@ -238,7 +238,7 @@ const sections: Section[] = [
       { h3: "Install tools ahead of time" },
       "`rasp init` with no flags lists the ecosystems it finds, downloads their managed tools, and names the toolchain each of the others needs. Run it in a CI setup step so the tools land in the cache before the real work:",
       {
-        code: "$ rasp init\ngo: uses go vet and go mod tidy from your Go toolchain\nsql: uses sqruff, compiled into rasp\ngo: gofmt 1.27.5 at ~/.cache/rasp/tools/gofmt-1.27.5/gofmt\nterraform: terraform 1.17.3 at ~/.cache/rasp/tools/terraform-1.17.3/terraform\nterraform: tflint 0.66.0 at ~/.cache/rasp/tools/tflint-0.66.0/tflint\nc-family: clang-format 23.1.8 at ~/.cache/rasp/tools/clang-format-23.1.8/clang-format\nc-family: clang-tidy 23.1.7 at ~/.cache/rasp/tools/clang-tidy-23.1.7/clang_tidy/data/bin/clang-tidy\nprotobuf: buf 1.76.0 at ~/.cache/rasp/tools/buf-1.76.0/buf\nphp: mago 1.66.3 at ~/.cache/rasp/tools/mago-1.66.3/mago\nSet up 6 ecosystems in 3.4s",
+        code: "$ rasp init\ngo: uses go vet and go mod tidy from your Go toolchain\nsql: uses sqruff, compiled into rasp\nterraform: uses a Terraform formatter, compiled into rasp\ngo: gofmt 1.27.5 at ~/.cache/rasp/tools/gofmt-1.27.5/gofmt\nterraform: tflint 0.66.0 at ~/.cache/rasp/tools/tflint-0.66.0/tflint\nc-family: clang-format 23.1.8 at ~/.cache/rasp/tools/clang-format-23.1.8/clang-format\nc-family: clang-tidy 23.1.7 at ~/.cache/rasp/tools/clang-tidy-23.1.7/clang_tidy/data/bin/clang-tidy\nprotobuf: buf 1.76.0 at ~/.cache/rasp/tools/buf-1.76.0/buf\nphp: mago 1.66.3 at ~/.cache/rasp/tools/mago-1.66.3/mago\nSet up 6 ecosystems in 3.4s",
       },
       { h3: "Downloads and offline use" },
       "A managed tool is downloaded once and then read from the cache, so a machine without a network keeps working with every tool it has already used, every engine compiled into rasp and every toolchain tool. A download that cannot connect within 10 seconds, stops sending data for 30 seconds, cannot find the host or gets a 429 or 5xx answer is retried twice, 1 and 3 seconds apart, with a line such as `rasp: retrying download of shfmt 3.15.0 (attempt 2 of 3): ...` on stderr. With `RASP_OFFLINE=1` rasp does not try at all and the error is `shfmt 3.15.0 is not installed and RASP_OFFLINE is set`.",
@@ -358,7 +358,7 @@ const sections: Section[] = [
   {
     title: "Terraform",
     blocks: [
-      "`rasp fmt` formats `.tf`, `.tfvars` and `.tftest.hcl` files with `terraform fmt` from Terraform 1.17.3. `rasp lint` runs tflint 0.66.0 over every module (`tflint --recursive`) and reports findings as `tflint/<rule>`. It reads `.tflint.hcl` from the project root, or the file in `[lint.terraform]`. When that file declares `plugin` blocks, rasp runs `tflint --init` first:",
+      "`rasp fmt` formats `.tf`, `.tfvars` and `.tftest.hcl` files itself, with the output of `terraform fmt` from Terraform 1.17.3 and without the Terraform binary. It differs only where `terraform fmt` breaks a file: it keeps a block label that holds a `%` or a `$`, a comment before a label, and an index that is only `true`, `false` or `null`, all of which `terraform fmt` deletes. A file that does not parse is left as it is and reported with its line and column. `rasp lint` runs tflint 0.66.0 over every module (`tflint --recursive`) and reports findings as `tflint/<rule>`. It reads `.tflint.hcl` from the project root, or the file in `[lint.terraform]`. When that file declares `plugin` blocks, rasp runs `tflint --init` first:",
       { code: '[lint.terraform]\nconfig = "ci/tflint.hcl"' },
       {
         code: 'main.tf:1:1: warning [tflint/terraform_required_providers] Missing version constraint for provider "null" in `required_providers`\nmain.tf:1:1: warning [tflint/terraform_required_version] terraform "required_version" attribute is required',

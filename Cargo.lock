@@ -4446,6 +4446,7 @@ dependencies = [
  "portable-pty",
  "quick-xml",
  "rasp-grep",
+ "rasp-infra",
  "rasp-markup-fmt",
  "rasp-oxc-formatter",
  "rasp-oxc-formatter-core",

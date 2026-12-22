@@ -94,7 +94,7 @@ fn namespace(
             key.ancestors(files, &[".editorconfig"])?;
         }
         Formatter::Gofmt => key.tool(&tools::golang::GOFMT)?,
-        Formatter::Terraform => key.tool(&tools::terraform::TERRAFORM)?,
+        Formatter::Terraform => return None,
         Formatter::ClangFormat => {
             key.tool(&tools::cfamily::CLANG_FORMAT)?;
             key.ancestors(
