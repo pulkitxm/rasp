@@ -751,19 +751,36 @@ fn check_file(
     let mut found = analyze(rel, &text, lang, plan);
     let mut fixes = 0;
     let mut current = text;
-    if fix {
-        let edits = wanted_fixes(&current, &found);
-        let count = edits.len();
-        if let Some(updated) = apply_fixes(&current, edits) {
-            fixes = count;
-            if crate::write::replace(path, &updated).is_ok() {
-                current = updated;
-                found = analyze(rel, &current, lang, plan);
-            }
-        }
+    if fix
+        && let Some(updated) = fixed_text(rel, &current, &found, plan)
+        && crate::write::replace(path, &updated).is_ok()
+    {
+        fixes = wanted_fixes(&current, &found).len();
+        current = updated;
+        found = analyze(rel, &current, lang, plan);
     }
     diagnostics.extend(to_diagnostics(rel, &current, found));
     Some(FileResult { diagnostics, fixes })
+}
+
+const FIX_PASSES: usize = 10;
+
+fn fixed_text(
+    rel: &str,
+    text: &str,
+    found: &[(String, Severity, Finding)],
+    plan: &Plan,
+) -> Option<String> {
+    let mut current = apply_fixes(text, wanted_fixes(text, found))?;
+    for _ in 1..FIX_PASSES {
+        let mut found = analyze(rel, &current, Lang::detect(rel), plan);
+        found.retain(|(rule, _, _)| !rule.starts_with("custom/"));
+        let Some(updated) = apply_fixes(&current, wanted_fixes(&current, &found)) else {
+            break;
+        };
+        current = updated;
+    }
+    Some(current)
 }
 
 pub(crate) fn wanted_fixes(text: &str, found: &[(String, Severity, Finding)]) -> Vec<Fix> {
@@ -897,7 +914,7 @@ pub(crate) fn preview_fix(path: &Path, rel: &str, plan: &Plan) -> Option<(String
     }
     let text = std::fs::read_to_string(path).ok()?;
     let found = analyze(rel, &text, Lang::detect(rel), plan);
-    let updated = apply_fixes(&text, wanted_fixes(&text, &found))?;
+    let updated = fixed_text(rel, &text, &found, plan)?;
     Some((text, updated))
 }
 
