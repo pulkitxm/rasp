@@ -2,36 +2,32 @@
 
 Places where `rasp fmt` deliberately prints something other than the formatter it otherwise matches, because matching it would change what the code does or renders.
 
-## Markdown: MkDocs pages keep what their renderer reads
+## Swift: the line after a shebang stays on its own line
 
-MkDocs renders pages with Python-Markdown, where an indent of four spaces decides what belongs to an admonition, a collapsible block, a content tab or a list item. Prettier 3.10.3 reads the same text as CommonMark and removes or shortens that indent, so the page renders differently.
+swift-format 6.4.4 moves a comment that follows a `#!` line onto the `#!` line, and another one on every further run. The script then no longer starts, because the comment becomes part of the interpreter's name or arguments. It also misses a `// swift-format-ignore-file` there. rasp formats the code below the shebang on its own and puts the shebang back as written, with one blank line after it where the source had any.
 
-With the source `docs/page.md`, next to a `mkdocs.yml`:
-
-```text
-!!! warning "Careful"
-    - one
-    - two
-
-- a
-    - b
-```
-
-Prettier prints the following, which renders one paragraph without a box and one flat list:
+With the source:
 
 ```text
-!!! warning "Careful" - one - two
-
-- a
-  - b
+#!/usr/bin/env swift
+// Prints a greeting.
+print( "hi" )
 ```
 
-rasp prints the source.
+swift-format prints:
 
-- A `!!!`, `???`, `???+`, `=== "Tab"` or `///` line with an indented block under it stays as written, with its block, in every Markdown file. Inside a list item the whole block moves with the item.
-- In the pages of a MkDocs site, the files under `docs_dir` of the nearest `mkdocs.yml`, content inside a list item is indented by at least four spaces, and a list that follows a line of text directly gets no blank line before it. Everywhere else lists look as Prettier prints them.
+```text
+#!/usr/bin/env swift  // Prints a greeting.
+print("hi")
+```
 
-Checked with Python-Markdown 3.11.4 and pymdown-extensions 14.0.1.
+rasp prints:
+
+```text
+#!/usr/bin/env swift
+// Prints a greeting.
+print("hi")
+```
 
 ## Astro: text inside a component keeps its edge whitespace
 
@@ -68,3 +64,45 @@ rasp prints the following, which renders `<p>Read the<em>\n    docs\n  </em>toda
 ```
 
 Checked with `astro build` on Astro 7.4.14.
+
+## Markdown: a code span line that would open a block stays indented
+
+Prettier 3.10.3 prints the later lines of a code span without the indentation of the list or quote around it, so each run moves such a line further to the left. Once it is far enough left, a line that starts like a list item, a heading or another block is no longer part of the code span. rasp keeps the indentation of those lines and moves the others where repeated runs of Prettier put them.
+
+With the source:
+
+```text
+- a `b(
+      - c)` d
+```
+
+which renders one item, Prettier prints the following on its second run, which renders a list inside the item:
+
+```text
+- a `b(
+  - c)` d
+```
+
+rasp prints the source as it is.
+
+## `.inc`, `.scd`, `.yy` and `.ice` files are left alone
+
+Prettier 3.10.3 picks a parser from the file extension and reads `.inc` as HTML, `.scd` as Markdown, and `.yy` and `.ice` as JSON. In most projects these extensions belong to other languages: `.inc` is a C, assembly, BitBake or PHP include, `.scd` a scdoc manual page, `.yy` a Bison grammar and `.ice` a Slice interface.
+
+Prettier turns this C include:
+
+```text
+// Opcodes.
+#ifndef OP
+#define OP(name)
+#endif
+OP(ADD)
+```
+
+into this, where the first comment has swallowed `#ifndef OP`:
+
+```text
+// Opcodes. #ifndef OP #define OP(name) #endif OP(ADD)
+```
+
+rasp formats none of these files.
