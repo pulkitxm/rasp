@@ -11,6 +11,7 @@ pub(crate) mod kotlin;
 mod links;
 mod lint_cache;
 pub(crate) mod managed;
+mod message;
 mod mirror;
 pub(crate) mod php;
 pub(crate) mod project_formatter;
@@ -161,9 +162,20 @@ pub(crate) fn run_tool(
     cwd: Option<&Path>,
     limits: crate::child::Limits,
 ) -> Result<Output> {
+    run_tool_with(tool, args, &[], stdin, cwd, limits)
+}
+
+fn run_tool_with(
+    tool: &'static managed::Tool,
+    args: &[String],
+    settings: &[(&str, &Path)],
+    stdin: Option<&str>,
+    cwd: Option<&Path>,
+    limits: crate::child::Limits,
+) -> Result<Output> {
     let binary = tool.binary()?;
     let mut command = Command::new(&binary);
-    _ = command.args(args);
+    _ = command.args(args).envs(settings.iter().copied());
     if let Some(dir) = cwd.filter(|dir| !dir.as_os_str().is_empty()) {
         _ = command.current_dir(dir);
     }
@@ -247,10 +259,10 @@ pub(crate) fn format(
     not_emptied(text, output)
 }
 
-fn format_groups<K: Ord + Copy>(
+fn format_groups<K: Ord + Copy + Sync>(
     files: &[(&Path, &str)],
     group: impl Fn(&Path) -> Option<K>,
-    format: impl Fn(&[(&Path, &str)], K) -> Result<Vec<Result<String>>>,
+    format: impl Fn(&[(&Path, &str)], K) -> Result<Vec<Result<String>>> + Sync,
 ) -> Result<Vec<Result<String>>> {
     let mut groups: BTreeMap<K, Vec<usize>> = BTreeMap::new();
     let mut results: Vec<Result<String>> = Vec::with_capacity(files.len());
@@ -261,15 +273,54 @@ fn format_groups<K: Ord + Copy>(
         results.push(Ok((*text).to_owned()));
     }
     for (group, members) in groups {
-        let chosen: Vec<(&Path, &str)> = members
-            .iter()
-            .filter_map(|at| files.get(*at).copied())
+        let format = |files: &[(&Path, &str)]| format(files, group);
+        let is_large = |at: &usize| {
+            files
+                .get(*at)
+                .is_some_and(|(_, text)| text.len() > LARGE_FILE)
+        };
+        let (large, small): (Vec<usize>, Vec<usize>) = members.into_iter().partition(is_large);
+        let parts: Vec<Vec<usize>> = large
+            .into_iter()
+            .map(|at| vec![at])
+            .chain((!small.is_empty()).then_some(small))
             .collect();
-        for (at, result) in members.into_iter().zip(format(&chosen, group)?) {
-            if let Some(slot) = results.get_mut(at) {
-                *slot = result;
+        let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+        let runs = run_bounded(parts, cores, |members| {
+            let chosen: Vec<(&Path, &str)> = members
+                .iter()
+                .filter_map(|at| files.get(*at).copied())
+                .collect();
+            Ok(members.into_iter().zip(format_halves(&chosen, &format)?))
+        });
+        for run in runs {
+            let run: Result<_> = run.map_err(|_| anyhow::anyhow!("the formatter panicked"))?;
+            for (at, result) in run? {
+                if let Some(slot) = results.get_mut(at) {
+                    *slot = result;
+                }
             }
         }
+    }
+    Ok(results)
+}
+
+const LARGE_FILE: usize = 128 * 1024;
+
+fn format_halves(
+    files: &[(&Path, &str)],
+    format: &impl Fn(&[(&Path, &str)]) -> Result<Vec<Result<String>>>,
+) -> Result<Vec<Result<String>>> {
+    let stopped = match format(files) {
+        Ok(results) => return Ok(results),
+        Err(error) => error.downcast::<crate::child::Stopped>()?,
+    };
+    if files.len() == 1 {
+        return Ok(vec![Err(stopped.into())]);
+    }
+    let mut results = Vec::with_capacity(files.len());
+    for half in files.chunks(files.len().div_ceil(2)) {
+        results.extend(format_halves(half, format)?);
     }
     Ok(results)
 }
@@ -473,7 +524,7 @@ pub(crate) fn take_notes() -> impl Iterator<Item = String> {
 }
 
 fn reason(output: &Output) -> String {
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    let stderr = message::message(&String::from_utf8_lossy(&output.stderr));
     if !stderr.is_empty() {
         return stderr;
     }
@@ -488,15 +539,15 @@ fn reason(output: &Output) -> String {
 }
 
 fn reason_from(output: &Output, marker: &str) -> String {
-    let all = reason(output);
-    let lines: Vec<&str> = all
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let lines: Vec<&str> = stderr
         .lines()
         .skip_while(|line| !line.contains(marker))
         .collect();
     if lines.is_empty() {
-        all
+        reason(output)
     } else {
-        lines.join("\n")
+        message::message(&lines.join("\n"))
     }
 }
 
