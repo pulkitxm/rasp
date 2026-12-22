@@ -1,7 +1,7 @@
 use super::super::super::Check;
 use super::super::super::options::Options;
 use super::super::super::source::Source;
-use super::scope::{has_annotation, is_field, is_implicit_constant};
+use super::scope::{has_annotation, in_interface, is_field};
 use crate::lint::checkstyle::tree::{Kind, Ref};
 
 struct Ignored {
@@ -65,9 +65,7 @@ impl Ignored {
             Kind::VariableDef => {
                 let is_static = source.has_modifier(at, Kind::LiteralStatic);
                 let is_final = source.has_modifier(at, Kind::Final);
-                if (is_static && is_final)
-                    || (is_field(source, at) && is_implicit_constant(source, at))
-                {
+                if (is_static && is_final) || (is_field(source, at) && in_interface(source, at)) {
                     self.constants
                 } else {
                     (is_static && self.static_ones) || (is_final && self.final_ones)
