@@ -50,6 +50,24 @@ class C {
   ;
   f(): void
 }
+while (a)
+
+;
+for (;;)
+
+;
+if (a) b(); else
+
+;
+a:
+
+;
+declare module 'a'
+
+;
+export declare module 'b'
+
+;
 type T = [a
 
 , b,
@@ -92,6 +110,19 @@ interface I { a: 1
 c: 3 }
 ";
 
+const DIRECTIVES_ONLY: &str = "'use strict'
+
+;
+";
+
+const DIRECTIVES_IN_A_FUNCTION: &str = "function f() { 'use strict'
+
+}
+function g() { 'use strict'
+
+a() }
+";
+
 const NARROW_MEMBERS: &str = "class A extends B {
   #aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa = 1;
   a(b) {
@@ -128,8 +159,15 @@ foo(a // a
 , /* d */ d) // e
 foo(); /** a */ /** @type {b} */
 const x = 1
-type A = number[ /* a */ ] | string[ // b
+type A = number[ /* a */ ]
+type B = string[ // b
 ]
+type C = A[
+ /* a
+ */ ]
+type D = A[ // b
+ /* a
+ */ ]
 ";
 
 const COMMENTS_BEHIND_KEYS: &str = "o = { a // a
@@ -189,7 +227,9 @@ const COMMENTS_THAT_PRETTIER_MERGES: &str = "interface A { a? // one
 : B; /**
  * two
  */
- b: C }
+ b: C // three
+; // four
+}
 ";
 
 const COMMENT_IN_ARRAY_TYPE: &str = "type A = number[ /* one
@@ -290,6 +330,31 @@ fn only_a_blank_line_after_a_node_stays_a_blank_line() {
 }
 
 #[test]
+fn a_blank_line_after_the_last_directive_needs_a_statement() {
+    assert_matches_prettier("directive.js", DIRECTIVES_ONLY);
+    assert_matches_prettier("directives.js", DIRECTIVES_IN_A_FUNCTION);
+}
+
+#[test]
+fn many_short_arrays_without_a_trailing_comma_take_linear_time() {
+    let text = "x[i] = [a];\ntype T = [a];\n".repeat(20_000);
+    let start = std::time::Instant::now();
+    let output = format_stdin(
+        Path::new(env!("CARGO_BIN_EXE_rasp")),
+        &["fmt"],
+        "{}",
+        "arrays.ts",
+        &text,
+    );
+    assert_eq!(output, text);
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(20),
+        "{:?}",
+        start.elapsed()
+    );
+}
+
+#[test]
 fn a_member_of_this_breaks_before_the_dot() {
     assert_matches_prettier("members.ts", NARROW_MEMBERS);
 }
@@ -341,7 +406,8 @@ fn a_line_comment_is_not_printed_into_a_block_comment() {
   /**
    * two
    */
-  b: C;
+  b: C; // three
+  // four
 }
 ",
     );

@@ -6,7 +6,7 @@ use oxc_span::GetSpan;
 
 use crate::{
     Format,
-    ast_nodes::AstNode,
+    ast_nodes::{AstNode, AstNodes},
     formatter::{prelude::*, trivia::FormatTrailingComments},
     ir_transform::sort_imports_chunk,
     print::semicolon::{OptionalSemicolon, suppressed_statement_content_end},
@@ -180,9 +180,17 @@ impl<'a> Format<'a, JsFormatContext<'a>> for AstNode<'_, 'a, ArenaVec<'a, Direct
         //```
         // so we should keep an extra empty line after the last directive.
 
-        let need_extra_empty_line = [last_directive.span.end, last_directive.expression.span.end]
-            .into_iter()
-            .any(|end| f.source_text().is_next_line_empty(end));
+        let statements: &[Statement<'a>] = match self.parent() {
+            AstNodes::Program(program) => &program.body,
+            AstNodes::FunctionBody(body) => &body.statements,
+            AstNodes::TSModuleBlock(block) => &block.body,
+            _ => &[],
+        };
+        let has_statement = !statements.iter().all(is_dropped_statement);
+        let need_extra_empty_line = has_statement
+            && [last_directive.span.end, last_directive.expression.span.end]
+                .into_iter()
+                .any(|end| f.source_text().is_next_line_empty(end));
 
         let mut join = f.join_nodes_with_hardline();
         for directive in self {

@@ -24,8 +24,29 @@ pub fn line_breaks(text: &str) -> impl Iterator<Item = char> + '_ {
     })
 }
 
-fn strip_line_terminator(text: &str) -> Option<&str> {
-    text.strip_prefix("\r\n").or_else(|| text.strip_prefix(is_line_terminator))
+/// The length of the line terminator at the start of `bytes`: `\n`, `\r`, `\r\n`, U+2028 or U+2029.
+fn line_terminator_length(bytes: &[u8]) -> usize {
+    match bytes {
+        [b'\r', b'\n', ..] => 2,
+        [b'\n' | b'\r', ..] => 1,
+        [0xE2, 0x80, 0xA8 | 0xA9, ..] => 3,
+        _ => 0,
+    }
+}
+
+/// The length of the line at the start of `bytes`, without its terminator.
+fn line_length(bytes: &[u8]) -> usize {
+    (0..bytes.len())
+        .find(|start| line_terminator_length(&bytes[*start..]) > 0)
+        .unwrap_or(bytes.len())
+}
+
+/// The length of the block comment at the start of `bytes`, or `0` when there is none.
+fn block_comment_length(bytes: &[u8]) -> usize {
+    if !bytes.starts_with(b"/*") {
+        return 0;
+    }
+    bytes[2..].windows(2).position(|pair| pair == b"*/").map_or(0, |length| length + 4)
 }
 
 /// JS/TS-specific source scanning, layered on the core mechanical [`SourceText`].
@@ -215,35 +236,36 @@ impl SourceTextExt for SourceText<'_> {
 
     fn is_next_line_empty(&self, end: u32) -> bool {
         let text: &str = self;
-        let mut rest = &text[end as usize..];
+        let bytes = text.as_bytes();
+        let mut position = end as usize;
         loop {
-            rest = rest.trim_start_matches([',', ';', ' ', '\t']);
-            let Some(comment) = rest.strip_prefix("/*") else { break };
-            let Some(comment_end) = comment.find("*/") else { break };
-            rest = &comment[comment_end + 2..];
+            while matches!(bytes.get(position), Some(b',' | b';' | b' ' | b'\t')) {
+                position += 1;
+            }
+            match block_comment_length(&bytes[position..]) {
+                0 => break,
+                length => position += length,
+            }
         }
-        if rest.starts_with("//") {
-            rest = &rest[rest.find(is_line_terminator).unwrap_or(rest.len())..];
+        if bytes[position..].starts_with(b"//") {
+            position += line_length(&bytes[position..]);
         }
-        if let Some(next_line) = strip_line_terminator(rest) {
-            rest = next_line;
+        position += line_terminator_length(&bytes[position..]);
+        while matches!(bytes.get(position), Some(b' ' | b'\t')) {
+            position += 1;
         }
-        rest.trim_start_matches([' ', '\t']).starts_with(is_line_terminator)
+        line_terminator_length(&bytes[position..]) > 0
     }
 
     fn next_comma(&self, end: u32) -> u32 {
         let text: &str = self;
         let bytes = text.as_bytes();
         let mut position = end as usize;
-        while position < bytes.len() && bytes[position] != b',' {
+        while bytes.get(position).is_some_and(|byte| *byte != b',') {
             position += 1;
-            if text.is_char_boundary(position) {
-                let rest = &text[position..];
-                if let Some(comment) = rest.strip_prefix("/*") {
-                    position += comment.find("*/").map_or(0, |length| length + 4);
-                } else if rest.starts_with("//") {
-                    position += rest.find(is_line_terminator).unwrap_or(rest.len());
-                }
+            position += block_comment_length(&bytes[position..]);
+            if bytes[position..].starts_with(b"//") {
+                position += line_length(&bytes[position..]);
             }
         }
         #[expect(clippy::cast_possible_truncation)]

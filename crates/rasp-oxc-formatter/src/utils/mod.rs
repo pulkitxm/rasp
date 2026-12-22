@@ -63,10 +63,31 @@ pub fn statement_ends(stmt: &Statement<'_>, f: &JsFormatter<'_, '_>) -> (u32, u3
             | Statement::TSExportAssignment(_)
             | Statement::TSNamespaceExportDeclaration(_)
             | Statement::FunctionDeclaration(_)
-    ) {
+            | Statement::TSExternalModuleDeclaration(_)
+    ) || matches!(stmt, Statement::ExportDeclaration(export)
+        if matches!(export.declaration, Declaration::TSExternalModuleDeclaration(_)))
+        || ends_in_empty_statement(stmt)
+    {
         return (end, end);
     }
     (end, content_end(end, f))
+}
+
+/// Is the innermost body of the statement a lone `;`, which is a node of its own and not the end of the statement?
+fn ends_in_empty_statement(mut stmt: &Statement<'_>) -> bool {
+    loop {
+        stmt = match stmt {
+            Statement::EmptyStatement(_) => return true,
+            Statement::IfStatement(stmt) => stmt.alternate.as_ref().unwrap_or(&stmt.consequent),
+            Statement::ForStatement(stmt) => &stmt.body,
+            Statement::ForInStatement(stmt) => &stmt.body,
+            Statement::ForOfStatement(stmt) => &stmt.body,
+            Statement::WhileStatement(stmt) => &stmt.body,
+            Statement::WithStatement(stmt) => &stmt.body,
+            Statement::LabeledStatement(stmt) => &stmt.body,
+            _ => return false,
+        }
+    }
 }
 
 /// [`statement_ends`] for the members of a class.

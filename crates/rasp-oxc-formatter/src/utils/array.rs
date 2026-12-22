@@ -51,13 +51,15 @@ pub fn write_array_node<'b, 'a, T>(
                 }
             }));
         } else {
-            let separator = join.fmt().source_text().next_comma(span.end);
+            let is_last = next_start.is_none() && !has_rest;
+            let separator =
+                if is_last { span.end } else { join.fmt().source_text().next_comma(span.end) };
             join.entry_with_content_end(
                 separator,
                 separator,
                 &format_once(|f| {
                     write!(f, group(&element));
-                    if next_start.is_none() && !has_rest {
+                    if is_last {
                         write!(f, FormatTrailingCommas::ES5);
                     } else {
                         ",".fmt(f);

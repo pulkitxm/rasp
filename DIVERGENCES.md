@@ -313,7 +313,7 @@ interface Props {
 }
 ```
 
-rasp starts the second comment on a line of its own:
+Two `//` comments on both sides of a `;` end up on one line in the same way. rasp starts the second comment on a line of its own:
 
 ```ts
 interface Props {
