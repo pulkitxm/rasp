@@ -105,9 +105,9 @@ The comparison is the set of file, line, column and rule. The official tool prin
 there are places, because it reports some places twice for one rule, such as a `<p>` with two faults.
 rasp mostly prints one line for such a place.
 
-| Files  | Rules that occur | Places, the same   | Missing | Extra |
-| -----: | ---------------: | -----------------: | ------: | ----: |
-| 47,715 |               83 |          5,131,202 |       0 |     0 |
+|  Files | Rules that occur | Places, the same | Missing | Extra |
+| -----: | ---------------: | ---------------: | ------: | ----: |
+| 47,715 |               83 |        5,131,202 |       0 |     0 |
 
 `@SuppressWarnings` and `CHECKSTYLE.OFF` comments are included. The largest rules: Indentation
 2,722,029, FileTabCharacter 1,075,839, LineLength 345,661, ParenPad 185,091, MissingJavadocMethod
@@ -144,7 +144,7 @@ The rules of `rulesets/java/quickstart.xml` are ported from the sources of PMD 7
 in `src/lint/pmd/mod.rs`, text in `LICENSE-pmd`). All 122 rules are in use. The comparison is the set of
 file, begin and end position and rule; priority and message text were compared as well.
 
-| Files  | Rules that occur | Findings, the same | Missing | Extra |
+|  Files | Rules that occur | Findings, the same | Missing | Extra |
 | -----: | ---------------: | -----------------: | ------: | ----: |
 | 47,685 |              114 |            255,564 |       0 |     0 |
 
@@ -158,8 +158,8 @@ rasp prints each of them once.
 PMD stops with an error on 30 files of the corpus and reports nothing for them. They compile, so rasp
 checks them like any other file, and they are not in the table above. Examples:
 
-- 7 files of byte-buddy: `IllegalStateException: Disambiguation pass should resolve everything except
-  qualified ctor calls`.
+- 7 files of byte-buddy with the exception
+  `IllegalStateException: Disambiguation pass should resolve everything except qualified ctor calls`.
 - `org/apache/kafka/streams/processor/api/Processor.java`: PMD takes the class `Record` of the same
   package for `java.lang.Record` and says `Cannot parameterize java/lang/Record with [KIn, VIn]`.
 - 4 `module-info.java` files of JUnit: PMD does not parse `requires static transitive org.jspecify;`.
