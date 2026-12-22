@@ -13,7 +13,7 @@ use super::yaml::{Document, Kind, Node, NodeId, load};
 static POPULAR_ACTIONS: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
     include_str!("data/popular_actions.tsv")
         .lines()
-        .filter_map(|line| line.split_once('\t'))
+        .map(|line| line.split_once('\t').unwrap_or((line, "")))
         .collect()
 });
 

@@ -13,18 +13,33 @@ def workflows(corpus):
         if not (repository / ".commit").exists() or not folder.is_dir():
             continue
         for path in sorted(folder.iterdir()):
-            if path.suffix in (".yml", ".yaml") and path.is_file() and not path.is_symlink():
+            if (
+                path.suffix in (".yml", ".yaml")
+                and path.is_file()
+                and not path.is_symlink()
+            ):
                 yield f"{repository}\t{path.relative_to(repository)}"
 
 
 def reference(actionlint, shellcheck, key):
     root, path = key.split("\t")
-    command = [actionlint, "-format", "{{json .}}", "-no-color", "-pyflakes=", f"-shellcheck={shellcheck}", path]
+    command = [
+        actionlint,
+        "-format",
+        "{{json .}}",
+        "-no-color",
+        "-pyflakes=",
+        f"-shellcheck={shellcheck}",
+        path,
+    ]
     result = subprocess.run(command, cwd=root, capture_output=True, timeout=120)
     if result.returncode not in (0, 1):
         return [[0, 0, "error", result.stderr.decode(errors="replace").strip(), 0]]
     found = json.loads(result.stdout or b"[]")
-    return [[e["line"], e["column"], e["kind"], e["message"], e["end_column"]] for e in found]
+    return [
+        [e["line"], e["column"], e["kind"], e["message"], e["end_column"]]
+        for e in found
+    ]
 
 
 def load_reference(args, keys):
@@ -34,7 +49,10 @@ def load_reference(args, keys):
             cache = dict(json.loads(line) for line in lines)
     missing = [key for key in keys if key not in cache]
     with args.cache.open("a") as out, ThreadPoolExecutor(args.jobs) as pool:
-        for key, found in zip(missing, pool.map(lambda k: reference(args.actionlint, args.shellcheck, k), missing)):
+        for key, found in zip(
+            missing,
+            pool.map(lambda k: reference(args.actionlint, args.shellcheck, k), missing),
+        ):
             cache[key] = found
             out.write(json.dumps([key, found]) + "\n")
     return cache
@@ -46,12 +64,18 @@ def ours(args, keys):
         environment["SHELLCHECK"] = args.shellcheck
 
     def run(chunk):
-        result = subprocess.run([args.ours], input="\n".join(chunk).encode(), capture_output=True, env=environment, timeout=3000)
+        result = subprocess.run(
+            [args.ours],
+            input="\n".join(chunk).encode(),
+            capture_output=True,
+            env=environment,
+            timeout=3000,
+        )
         if result.returncode:
             raise SystemExit(result.stderr.decode(errors="replace"))
         return [json.loads(line) for line in result.stdout.splitlines()]
 
-    chunks = [keys[at::args.jobs] for at in range(args.jobs)]
+    chunks = [keys[at :: args.jobs] for at in range(args.jobs)]
     with ThreadPoolExecutor(args.jobs) as pool:
         return dict(item for chunk in pool.map(run, chunks) for item in chunk)
 
@@ -102,9 +126,14 @@ def main():
                 if item not in other:
                     causes[f"{sign} {item[2]}"].append((key, item))
     identical = len(keys) - different - len(unstable)
-    print(f"files {len(keys)}, identical {identical}, explained by reruns of the reference {len(unstable)}, different {different}")
+    print(
+        f"files {len(keys)}, identical {identical}, explained by reruns of the reference {len(unstable)}, different {different}"
+    )
     for key in unstable:
-        print("   unstable reference:", key.replace("\t", "/").removeprefix(f"{args.corpus}/"))
+        print(
+            "   unstable reference:",
+            key.replace("\t", "/").removeprefix(f"{args.corpus}/"),
+        )
     print("findings", sum(findings.values()), dict(findings.most_common()))
     for cause, items in sorted(causes.items(), key=lambda cause: -len(cause[1])):
         print(f"\n{cause}: {len(items)}")

@@ -8,7 +8,7 @@ use twox_hash::XxHash3_128;
 
 use super::managed::Tool;
 use super::tool_key::Key;
-use super::{Found, Linter, actions, docker, kotlin, links, shell};
+use super::{Found, Linter, docker, kotlin, links, shell};
 use crate::cache::{Lookup, Pending, ResultCache};
 
 struct Policy {
@@ -31,18 +31,11 @@ fn policy(linter: Linter) -> Option<Policy> {
             whole_run: true,
         }),
         Linter::Hadolint => Some(Policy {
-            tools: vec![&docker::HADOLINT],
+            tools: vec![&shell::SHELLCHECK],
             java: false,
-            configs: &[".hadolint.yaml", ".hadolint.yml"],
-            home_configs: &[
-                ".config/hadolint.yaml",
-                ".config/hadolint.yml",
-                ".hadolint/hadolint.yaml",
-                ".hadolint/hadolint.yml",
-                "hadolint.yaml",
-                "hadolint.yml",
-            ],
-            env_prefixes: &["HADOLINT_", "NO_COLOR"],
+            configs: &[],
+            home_configs: &[],
+            env_prefixes: &["HADOLINT_", "SHELLCHECK_"],
             whole_run: false,
         }),
         Linter::Ktlint => Some(Policy {
@@ -54,11 +47,11 @@ fn policy(linter: Linter) -> Option<Policy> {
             whole_run: false,
         }),
         Linter::Actionlint => Some(Policy {
-            tools: vec![&actions::ACTIONLINT, &shell::SHELLCHECK],
+            tools: vec![&shell::SHELLCHECK],
             java: false,
-            configs: &[".shellcheckrc", "shellcheckrc"],
-            home_configs: &[".shellcheckrc", ".config/shellcheckrc"],
-            env_prefixes: &["SHELLCHECK_", "ACTIONLINT_"],
+            configs: &[],
+            home_configs: &[],
+            env_prefixes: &["SHELLCHECK_"],
             whole_run: true,
         }),
         Linter::Lychee => Some(Policy {
@@ -115,14 +108,14 @@ pub(crate) struct Linted {
     pub(crate) found: Vec<Found>,
     pub(crate) deps: BTreeMap<String, Vec<Dependency>>,
     pub(crate) failed: Vec<super::FileFailure>,
+    pub(crate) unchecked: Option<anyhow::Error>,
 }
 
 impl From<Vec<Found>> for Linted {
     fn from(found: Vec<Found>) -> Self {
         Self {
             found,
-            deps: BTreeMap::new(),
-            failed: Vec::new(),
+            ..Self::default()
         }
     }
 }
@@ -268,6 +261,9 @@ fn namespace(
                 .iter()
                 .map(|name| root.join(".github").join(name)),
         );
+    }
+    if linter == Linter::Hadolint {
+        key.files(docker::config_file(root));
     }
     key.env(policy.env_prefixes);
     key.finish(&format!("lint-{}", linter.tool()), reads_outside_inputs)

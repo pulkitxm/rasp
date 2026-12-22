@@ -11,7 +11,7 @@ pub enum Dialect {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Script {
     pub text: String,
-    pub dialect: Dialect,
+    pub dialect: Option<Dialect>,
     pub excluded: Vec<u32>,
 }
 

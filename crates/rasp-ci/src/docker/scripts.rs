@@ -1,7 +1,7 @@
 use super::ast::{Arguments, Dockerfile, Instruction, Kind, Run};
 use super::pragma::{self, Pragma};
 use super::rules::Sources;
-use crate::shell::{Dialect, Script};
+use crate::shell::Script;
 
 const DEFAULT_SHELL: &str = "/bin/sh -c";
 const PROXIES: [&str; 8] = [
@@ -78,7 +78,7 @@ impl State {
         full.push_str(text);
         Some(Script {
             text: full,
-            dialect: dialect(&shell),
+            dialect: None,
             excluded: EXCLUDED.to_vec(),
         })
     }
@@ -99,16 +99,6 @@ fn heredoc_shell(body: &str, current: &str) -> Option<String> {
         Some(String::from(shebang))
     } else {
         Some(String::from("/bin/sh"))
-    }
-}
-
-fn dialect(shell: &str) -> Dialect {
-    let program = shell.split_whitespace().next().unwrap_or_default();
-    match program.rsplit('/').next().unwrap_or_default() {
-        "bash" => Dialect::Bash,
-        "dash" | "ash" => Dialect::Dash,
-        "ksh" => Dialect::Ksh,
-        _ => Dialect::Sh,
     }
 }
 

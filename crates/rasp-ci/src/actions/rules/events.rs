@@ -21,7 +21,7 @@ fn is_timezone(name: &str) -> bool {
 fn activity_types(hook: &str) -> Option<Vec<&'static str>> {
     include_str!("../data/webhooks.tsv")
         .lines()
-        .filter_map(|line| line.split_once('\t'))
+        .map(|line| line.split_once('\t').unwrap_or((line, "")))
         .find(|(name, _)| *name == hook)
         .map(|(_, types)| types.split('|').filter(|ty| !ty.is_empty()).collect())
 }

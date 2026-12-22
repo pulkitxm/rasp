@@ -105,7 +105,7 @@ impl<'a> Rule<'a> for Shellcheck {
         self.positions.push(run.run_pos);
         self.scripts.push(Script {
             text: format!("{setup}\n{}\n", mask_expressions(&source.value)),
-            dialect,
+            dialect: Some(dialect),
             excluded: EXCLUDED.to_vec(),
         });
     }
