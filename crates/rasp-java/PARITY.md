@@ -155,7 +155,7 @@ file, begin and end position and rule; priority and message text were compared a
 
 |  Files | Rules that occur | Findings, the same | Missing | Extra |
 | -----: | ---------------: | -----------------: | ------: | ----: |
-| 54,382 |              114 |            259,927 |       0 |     0 |
+| 55,182 |              114 |            262,053 |       0 |     0 |
 
 The largest rules: UnnecessaryFullyQualifiedName 40,371, ControlStatementBraces 38,519,
 TypeParameterNamingConventions 25,919, UnnecessaryModifier 19,692. The 8 rules that never occur have
@@ -165,8 +165,8 @@ rasp prints each of them once.
 ### Files where PMD itself fails
 
 PMD stops with an error on 29 files of the corpus and reports nothing for them. They compile, so rasp
-checks them like any other file, and they are not in the table above. 1,000 more files wait for a second
-run, because one of them ends PMD with a `StackOverflowError`. Examples:
+checks them like any other file, and they are not in the table above. 200 more files are not
+compared, because one of them ends PMD with a `StackOverflowError`. Examples:
 
 - 6 files, such as `BoundedBuffer.java` of caffeine, with the exception
   `IllegalStateException: Disambiguation pass should resolve everything except qualified ctor calls`.
