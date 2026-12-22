@@ -8,7 +8,7 @@ use table::{Definition, Table};
 mod rules;
 mod table;
 
-pub(super) use rules::{RULES, is_private, singular_fields};
+pub(super) use rules::{RULES, is_private, is_read, singular_fields};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Certainty {
@@ -30,6 +30,7 @@ pub struct Dataflow {
     falls: BTreeMap<Id, Certainty>,
     entries: Vec<Entry>,
     used: Vec<bool>,
+    killers: Option<Killers>,
     ends: Vec<End>,
     replacing: BTreeSet<(Id, u32)>,
 }
@@ -44,9 +45,11 @@ struct End {
 pub struct Entry {
     pub variable: Id,
     pub value: Id,
+    pub is_formal: bool,
 }
 
 type Key = (Id, bool);
+type Killers = HashMap<u32, BTreeSet<(Id, bool)>>;
 type At = usize;
 
 #[derive(Debug, Clone)]
@@ -96,6 +99,14 @@ struct Pass<'f, 's> {
 
 impl Dataflow {
     pub fn new(file: &File<'_>) -> Self {
+        Self::run(file, None)
+    }
+
+    pub fn with_killers(file: &File<'_>) -> Self {
+        Self::run(file, Some(Killers::new()))
+    }
+
+    fn run(file: &File<'_>, killers: Option<Killers>) -> Self {
         let mut pass = Pass {
             file,
             enums: Enums::new(file),
@@ -106,7 +117,10 @@ impl Dataflow {
             index: HashMap::new(),
             slots: HashMap::new(),
             visits_left: file.ast.len().saturating_mul(VISITS_PER_NODE),
-            result: Self::default(),
+            result: Self {
+                killers,
+                ..Self::default()
+            },
         };
         if let Data::CompilationUnit { types, .. } = file.data(file.root) {
             for id in types {
@@ -149,14 +163,27 @@ impl Dataflow {
     }
 
     pub fn unused<'d>(&'d self, file: &'d File<'_>) -> impl Iterator<Item = Entry> + 'd {
+        self.unused_with_killers(file).map(|(entry, _)| entry)
+    }
+
+    pub fn unused_with_killers<'d>(
+        &'d self,
+        file: &'d File<'_>,
+    ) -> impl Iterator<Item = (Entry, Vec<Id>)> + 'd {
         let used = self.used.iter().copied().chain(std::iter::repeat(false));
         let is_default = move |entry: &Entry| {
-            entry.variable == entry.value && is_field(tree::role(file, entry.variable))
+            entry.variable == entry.value
+                && !entry.is_formal
+                && is_field(tree::role(file, entry.variable))
         };
-        let entries = self.entries.iter().zip(used);
+        let entries = (0_u32..).zip(self.entries.iter().zip(used));
         entries
-            .filter(move |(entry, used)| !used && !is_default(entry))
-            .map(|(entry, _)| *entry)
+            .filter(move |(_, (entry, used))| !used && !is_default(entry))
+            .map(|(at, (entry, _))| {
+                let killers = self.killers.as_ref().and_then(|killers| killers.get(&at));
+                let killers = killers.into_iter().flatten().map(|(value, _)| *value);
+                (*entry, killers.collect())
+            })
     }
 }
 
@@ -273,6 +300,7 @@ impl<'f, 's> Pass<'f, 's> {
             self.result.entries.push(Entry {
                 variable: key.0,
                 value,
+                is_formal: key.1,
             });
             self.result.used.push(false);
             self.result.ends.push(End::default());
@@ -285,6 +313,7 @@ impl<'f, 's> Pass<'f, 's> {
         if let Some(previous) = previous.as_ref().filter(|_| !key.1) {
             self.replace(&previous.values, entry);
         }
+        self.overwrite(previous.as_ref(), (value, false));
         previous
     }
 
@@ -298,6 +327,17 @@ impl<'f, 's> Pass<'f, 's> {
                 && is_default(self.file, *entry)
             {
                 self.result.replacing.insert((entry.variable, by));
+            }
+        }
+    }
+
+    fn overwrite(&mut self, previous: Option<&Definition>, killer: (Id, bool)) {
+        let (Some(previous), Some(killers)) = (previous, &mut self.result.killers) else {
+            return;
+        };
+        for killed in previous.values.iter() {
+            if self.result.used.get(*killed as usize) == Some(&false) {
+                killers.entry(*killed).or_default().insert(killer);
             }
         }
     }
@@ -375,7 +415,8 @@ impl<'f, 's> Pass<'f, 's> {
     fn declare_initial(&mut self, at: At, context: Context<'_>, only_static: bool) {
         for (field, is_static) in context.fields {
             if !only_static || *is_static {
-                self.define(at, (*field, false), initial());
+                let previous = self.define(at, (*field, false), initial());
+                self.overwrite(previous.as_ref(), (*field, true));
             }
         }
     }

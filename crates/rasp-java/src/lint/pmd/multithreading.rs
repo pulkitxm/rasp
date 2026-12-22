@@ -1,8 +1,10 @@
+use super::project::Check;
 use super::report::{Kind, report};
 use super::tree::{self, Role};
 use super::typing::{is_exactly, is_same_variable};
 use super::{File, Rule, Violation, singletons};
 use crate::ast::{Data, Flags, Id};
+use crate::lint::checkstyle::project::Options;
 
 const FORMATTER: Kind = ("UnsynchronizedStaticFormatter", 3);
 const GROUP: Kind = ("AvoidThreadGroup", 3);
@@ -69,6 +71,15 @@ fn thread_runs(file: &File<'_>, found: &mut Vec<Violation>) {
 }
 
 fn static_formatters(file: &File<'_>, found: &mut Vec<Violation>) {
+    formatters(file, false, found);
+}
+
+pub(super) fn static_formatters_with(options: &mut Options<'_>) -> Check {
+    let with_methods = options.flag("allowMethodLevelSynchronization", false);
+    Box::new(move |file, found| formatters(file, with_methods, found))
+}
+
+fn formatters(file: &File<'_>, with_methods: bool, found: &mut Vec<Violation>) {
     let types = file.types();
     for (id, variable) in tree::first_declarators(file, Role::Field) {
         let is_formatter = tree::effective(file, id).contains(Flags::STATIC)
@@ -80,7 +91,10 @@ fn static_formatters(file: &File<'_>, found: &mut Vec<Violation>) {
             continue;
         }
         for usage in types.usages(id).iter() {
-            if !is_receiver(file, *usage) || is_guarded(file, *usage) {
+            if !is_receiver(file, *usage)
+                || is_guarded(file, *usage)
+                || with_methods && is_in_locked_method(file, *usage)
+            {
                 continue;
             }
             let message = "Static Formatter objects should be accessed in a synchronized manner";
@@ -103,6 +117,15 @@ fn is_receiver(file: &File<'_>, usage: Id) -> bool {
     file.ancestors(tree::outermost(file, usage))
         .take(2)
         .any(is_target)
+}
+
+fn is_in_locked_method(file: &File<'_>, usage: Id) -> bool {
+    let method = file
+        .ancestors(usage)
+        .find(|above| tree::method(file, *above).is_some_and(|method| !method.constructor));
+    method.is_some_and(|method| {
+        tree::effective(file, method).contains(Flags::SYNCHRONIZED.with(Flags::STATIC))
+    })
 }
 
 fn is_guarded(file: &File<'_>, usage: Id) -> bool {

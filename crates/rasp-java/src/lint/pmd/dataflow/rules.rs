@@ -5,6 +5,7 @@ use super::super::{Rule, Violation, comments};
 use super::{Certainty, Dataflow, File, is_field};
 use crate::ast::{Data, Flags, Id, LiteralKind};
 use crate::lint::checkstyle::project::Options;
+use crate::lint::pmd::errorprone::list;
 use crate::lint::pmd::project::Check;
 
 const FALL_THROUGH: Kind = ("ImplicitSwitchFallThrough", 3);
@@ -198,7 +199,8 @@ fn yielded(file: &File<'_>, switch: Id, cases: &[Id], values: &mut Vec<Id>) {
 }
 
 pub fn singular_fields(options: &mut Options<'_>) -> Check {
-    let ignored = options.names(
+    let ignored = list(
+        options,
         "ignoredAnnotations",
         "lombok.Setter,lombok.Getter,java.lang.Deprecated,lombok.experimental.Delegate,javafx.fxml.FXML",
     );
@@ -251,7 +253,7 @@ pub fn is_private(file: &File<'_>, field: Id) -> bool {
             .any(|above| matches!(file.data(above), Data::Class(_)) && is_hidden(above))
 }
 
-fn is_read(file: &File<'_>, usage: Id) -> bool {
+pub fn is_read(file: &File<'_>, usage: Id) -> bool {
     if !tree::is_written(file, usage) {
         return true;
     }

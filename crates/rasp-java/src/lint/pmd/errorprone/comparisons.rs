@@ -1,8 +1,11 @@
+use super::settings::list;
 use crate::ast::{BinaryOp, Data, Id, LiteralKind};
+use crate::lint::checkstyle::project::Options;
 use crate::lint::pmd::expressions::{
     accessed, equality, is_null, is_operand, variable_access, within,
 };
 use crate::lint::pmd::paths::Path;
+use crate::lint::pmd::project::Check;
 use crate::lint::pmd::report::{Kind, report};
 use crate::lint::pmd::tree;
 use crate::lint::pmd::types::Ty;
@@ -18,6 +21,22 @@ const UNUSED_CHECK: Kind = ("UnusedNullCheckInEquals", 3);
 const BY_REFERENCE: [&str; 2] = ["java.lang.Enum", "java.lang.Class"];
 
 pub fn references(file: &File<'_>, found: &mut Vec<Violation>) {
+    compared(file, &BY_REFERENCE, true, found);
+}
+
+pub fn objects(options: &mut Options<'_>) -> Check {
+    let names = list(
+        options,
+        "typesThatCompareByReference",
+        "java.lang.Enum,java.lang.Class",
+    );
+    Box::new(move |file, found| {
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        compared(file, &names, false, found);
+    })
+}
+
+fn compared(file: &File<'_>, by_reference: &[&str], has_strings: bool, found: &mut Vec<Violation>) {
     let types = file.types();
     let is_method =
         |_: Id, data: &Data<'_>| matches!(data, Data::Method(method) if !method.constructor);
@@ -38,16 +57,17 @@ pub fn references(file: &File<'_>, found: &mut Vec<Violation>) {
             continue;
         }
         let span = tree::location(file, id);
-        if kinds
-            .iter()
-            .all(|ty| types.is_exactly(*ty, "java.lang.String"))
+        if has_strings
+            && kinds
+                .iter()
+                .all(|ty| types.is_exactly(*ty, "java.lang.String"))
         {
             let message = "Use equals() to compare strings instead of '==' or '!='";
             report(file, found, STRINGS, span, message);
         }
         let is_compared = |ty: &Ty| {
             types.is_subtype_of(*ty, "java.lang.Object")
-                && !BY_REFERENCE
+                && !by_reference
                     .iter()
                     .any(|name| types.is_subtype_of(*ty, name))
         };

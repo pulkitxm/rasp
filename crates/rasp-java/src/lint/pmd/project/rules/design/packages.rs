@@ -1,5 +1,6 @@
 use crate::ast::Data;
 use crate::lint::checkstyle::project::Options;
+use crate::lint::pmd::errorprone::list;
 use crate::lint::pmd::project::Check;
 use crate::lint::pmd::report::{Kind, report};
 use crate::lint::pmd::types::dotted;
@@ -8,9 +9,9 @@ use crate::lint::pmd::{File, tree};
 const LOOSE: Kind = ("LoosePackageCoupling", 3);
 
 pub fn loose(options: &mut Options<'_>) -> Check {
-    let mut packages = options.names("packages", "");
+    let mut packages = list(options, "packages", "");
     packages.sort_by(|left, right| right.cmp(left));
-    let classes = options.names("classes", "");
+    let classes = list(options, "classes", "");
     Box::new(move |file, found| {
         if packages.is_empty() {
             return;

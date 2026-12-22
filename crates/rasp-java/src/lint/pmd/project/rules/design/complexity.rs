@@ -5,6 +5,7 @@ use super::{number, positive};
 use crate::ast::{Class, ClassKind, Data, Id, Method};
 use crate::lint::checkstyle::project::Options;
 use crate::lint::pmd::File;
+use crate::lint::pmd::errorprone::list;
 use crate::lint::pmd::project::Check;
 use crate::lint::pmd::report::{Kind, report};
 use crate::lint::pmd::tree::{self, Role};
@@ -78,7 +79,7 @@ pub fn paths(options: &mut Options<'_>) -> Check {
 }
 
 fn choices(options: &mut Options<'_>, name: &'static str, known: &[&str]) -> Vec<String> {
-    let chosen = options.names(name, "");
+    let chosen = list(options, name, "");
     if chosen.iter().any(|word| !known.contains(&word.as_str())) {
         options.refuse(name);
     }

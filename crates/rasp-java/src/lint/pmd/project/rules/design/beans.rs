@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::ast::{Class, ClassKind, Flags, Id, Method};
 use crate::lint::checkstyle::project::Options;
+use crate::lint::pmd::errorprone::list;
 use crate::lint::pmd::project::Check;
 use crate::lint::pmd::report::{Kind, report};
 use crate::lint::pmd::tree;
@@ -25,7 +26,11 @@ type Properties = BTreeMap<String, Property>;
 
 pub fn invalid(options: &mut Options<'_>) -> Check {
     let needs_serial = options.flag("ensureSerialization", false);
-    let packages = options.names("packages", "org.example.beans");
+    let packages = list(options, "packages", "org.example.beans");
+    let has_blank = |text: &str| text.split(',').any(|word| word.trim().is_empty());
+    if !packages.is_empty() && has_blank(options.text("packages", "org.example.beans")) {
+        options.refuse("packages");
+    }
     Box::new(move |file, found| {
         let own = super::packages::own_package(file);
         if !packages.is_empty() && !packages.contains(&own) {

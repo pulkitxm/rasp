@@ -4,7 +4,7 @@ use crate::ast::{Data, Id, Method};
 use crate::lint::{File, Finding};
 use crate::token::{Keyword, Token, TokenKind};
 
-pub(super) fn is_javadoc(text: &str) -> bool {
+pub fn is_javadoc(text: &str) -> bool {
     text.starts_with("/**") && text.len() > 4
 }
 

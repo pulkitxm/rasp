@@ -1,13 +1,14 @@
 use std::collections::BTreeSet;
 
 use super::super::tree::Kind;
+use super::modules::Reader;
 use super::pattern::Pattern;
 
-#[derive(Debug)]
 pub struct Options<'m> {
     properties: &'m [(String, String)],
     used: BTreeSet<&'static str>,
     wrong: Vec<String>,
+    reader: Option<Reader>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -17,6 +18,10 @@ impl Kinds {
     pub fn has(&self, kind: Kind) -> bool {
         self.0.contains(&kind)
     }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
 }
 
 impl<'m> Options<'m> {
@@ -25,6 +30,7 @@ impl<'m> Options<'m> {
             properties,
             used: BTreeSet::new(),
             wrong: Vec::new(),
+            reader: None,
         }
     }
 
@@ -33,7 +39,7 @@ impl<'m> Options<'m> {
         self.properties
             .iter()
             .rev()
-            .find(|(known, _)| known == name)
+            .find(|(known, _)| known.trim() == name)
             .map(|(_, value)| value.as_str())
     }
 
@@ -67,21 +73,24 @@ impl<'m> Options<'m> {
         })
     }
 
+    pub fn java_version(&mut self, name: &'static str, default: usize) -> usize {
+        let Some(value) = self.given(name) else {
+            return default;
+        };
+        let value = value.trim();
+        let value = value.strip_prefix("1.").unwrap_or(value);
+        value.parse().unwrap_or_else(|_| {
+            self.refuse(name);
+            default
+        })
+    }
+
     pub fn words(&mut self, name: &'static str, default: &'static str) -> Vec<String> {
         let words = self.text(name, default).split(',').map(str::trim);
         words
             .filter(|word| !word.is_empty())
             .map(str::to_owned)
             .collect()
-    }
-
-    pub fn names(&mut self, name: &'static str, default: &'static str) -> Vec<String> {
-        let text = self.text(name, default);
-        let has_blank = || text.split(',').any(|word| word.trim().is_empty());
-        if text.contains('\\') || !text.trim().is_empty() && has_blank() {
-            self.refuse(name);
-        }
-        self.words(name, default)
     }
 
     pub fn pattern(&mut self, name: &'static str, default: &'static str) -> Pattern {
@@ -148,10 +157,30 @@ impl<'m> Options<'m> {
         Kinds(kinds)
     }
 
+    pub fn reads(&mut self, reader: Reader) {
+        self.reader = Some(reader);
+    }
+
+    pub fn reader(&mut self) -> Option<Reader> {
+        self.reader.take()
+    }
+
+    pub fn any_kinds(&mut self, name: &'static str, default: &'static str) -> Kinds {
+        let words = self.words(name, default);
+        let kinds = words.iter().filter_map(|word| {
+            let kind = Kind::parse(word);
+            if kind.is_none() {
+                self.refuse(name);
+            }
+            kind
+        });
+        Kinds(kinds.collect())
+    }
+
     pub fn unknown(self) -> Vec<String> {
         let given = self.properties.iter();
         let mut unknown: Vec<String> = given
-            .filter(|(name, value)| !self.used.contains(name.as_str()) || value.contains("${"))
+            .filter(|(name, value)| !self.used.contains(name.trim()) || value.contains("${"))
             .map(|(name, _)| name.clone())
             .collect();
         unknown.extend(self.wrong);
