@@ -305,14 +305,17 @@ pub fn has_container_end_comment(
     prev_end: u32,
     f: &YamlFormatter<'_, '_>,
 ) -> bool {
-    f.context()
+    let mut comments = f
+        .context()
         .comments()
         .iter_remaining()
-        .find(|comment| comment.span.start >= prev_end && comment.own_line_column.is_some())
-        .is_some_and(|comment| {
-            comment.own_line_column.is_some_and(|column| column > item_column)
-                && gap_is_trivia_only(&f.context().source_text(), prev_end, comment.span.start)
-        })
+        .skip_while(|comment| comment.span.start < prev_end)
+        .peekable();
+    comments.next_if(|comment| comment.own_line_column.is_none());
+    comments.next().is_some_and(|comment| {
+        comment.own_line_column.is_some_and(|column| column > item_column)
+            && gap_is_trivia_only(&f.context().source_text(), prev_end, comment.span.start)
+    })
 }
 
 /// Claims pending comments indented strictly deeper than `item_column` as the preceding item's end comments,
