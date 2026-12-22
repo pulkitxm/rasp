@@ -6259,12 +6259,17 @@ f_opt_paren_args: f_paren_args
                     {
                         let args = $<NodeList>2;
                         self.builder.check_forward_arg(&args, true)?;
+                        let keeps_state = self.yylexer.version < 31
+                            && args.len() > 1
+                            && matches!(args.last(), Some(Node::ForwardArg(_)));
                         $$ = Value::MaybeNode(
                             self.builder.args(Some($<Token>1), args, Some($<Token>3))
                         );
 
-                        self.yylexer.lex_state.set(EXPR_BEG);
-                        self.yylexer.command_start = true;
+                        if !keeps_state {
+                            self.yylexer.lex_state.set(EXPR_BEG);
+                            self.yylexer.command_start = true;
+                        }
                         self.context.set_in_argdef(false);
                     }
                 ;

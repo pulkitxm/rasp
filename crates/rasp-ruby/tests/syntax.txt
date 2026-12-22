@@ -4537,3 +4537,73 @@ tCONSTANT 2-3
 tNEQ 3-5
 tIDENTIFIER 5-6
 COMMENTS
+@@ def m(a, ...)\n  if @a; end\nend
+== 20 22 24 25 26
+invalid
+== 27 30
+def 0-30 keyword:0-3,end:27-30,name:4-5 [:m @ @]
+ args 5-13 begin:5-6,end:12-13 [@ @]
+  arg 6-7 name:6-7 [:a]
+  forward_arg 9-12  []
+ if 16-26 keyword:16-18,begin:21-22,end:23-26 [@ nil nil]
+  ivar 19-21 name:19-21 [:@a]
+TOKENS
+kDEF 0-3
+tIDENTIFIER 4-5
+tLPAREN2 5-6
+tIDENTIFIER 6-7
+tCOMMA 7-8
+tBDOT3 9-12
+tRPAREN 12-13
+tNL 13-14
+kIF 16-18
+tIVAR 19-21
+tSEMI 21-22
+kEND 23-26
+tNL 26-27
+kEND 27-30
+COMMENTS
+== 31 32 33 34 40
+def 0-30 keyword:0-3,end:27-30,name:4-5 [:m @ @]
+ args 5-13 begin:5-6,end:12-13 [@ @]
+  arg 6-7 name:6-7 [:a]
+  forward_arg 9-12  []
+ if 16-26 keyword:16-18,begin:21-22,end:23-26 [@ nil nil]
+  ivar 19-21 name:19-21 [:@a]
+TOKENS
+kDEF 0-3
+tIDENTIFIER 4-5
+tLPAREN2 5-6
+tIDENTIFIER 6-7
+tCOMMA 7-8
+tBDOT3 9-12
+tRPAREN 12-13
+kIF 16-18
+tIVAR 19-21
+tSEMI 21-22
+kEND 23-26
+tNL 26-27
+kEND 27-30
+COMMENTS
+@@ def m(a, ...) -b end
+== 20 22 24 25 26 27 30
+invalid
+== 31 32 33 34 40
+def 0-20 keyword:0-3,end:17-20,name:4-5 [:m @ @]
+ args 5-13 begin:5-6,end:12-13 [@ @]
+  arg 6-7 name:6-7 [:a]
+  forward_arg 9-12  []
+ send 14-16 selector:14-15 [@ :-@]
+  send 15-16 selector:15-16 [nil :b]
+TOKENS
+kDEF 0-3
+tIDENTIFIER 4-5
+tLPAREN2 5-6
+tIDENTIFIER 6-7
+tCOMMA 7-8
+tBDOT3 9-12
+tRPAREN 12-13
+tUMINUS 14-15
+tIDENTIFIER 15-16
+kEND 17-20
+COMMENTS
