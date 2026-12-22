@@ -729,14 +729,17 @@ pub(crate) fn run(
                     if count.is_multiple_of(64) {
                         progress(count);
                     }
-                    if let Kind::External(formatter) = kind {
-                        return external(&caches, *formatter, path, rel, resolver.external(), mode)
-                            .map(|outcome| (outcome, None));
-                    }
-                    if let Some(results) = &results {
-                        return cached(results, resolver, mode, path, rel, *kind);
-                    }
-                    uncached(resolver, mode, path, rel, *kind)
+                    contained(rel, || {
+                        if let Kind::External(formatter) = kind {
+                            let config = resolver.external();
+                            return external(&caches, *formatter, path, rel, config, mode)
+                                .map(|outcome| (outcome, None));
+                        }
+                        if let Some(results) = &results {
+                            return cached(results, resolver, mode, path, rel, *kind);
+                        }
+                        uncached(resolver, mode, path, rel, *kind)
+                    })
                 })
                 .collect()
         });
@@ -801,6 +804,22 @@ pub(crate) fn run(
     report.sources.sort();
     report.duration = started.elapsed();
     Ok(report)
+}
+
+fn contained(rel: &str, work: impl FnOnce() -> Option<Outcome>) -> Option<Outcome> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or_else(|panic| {
+        let reason = panic
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| panic.downcast_ref::<&str>().copied())
+            .unwrap_or("no reason given");
+        let failed = Failed {
+            path: rel.to_owned(),
+            message: format!("the formatter crashed on this file: {reason}"),
+            missing: None,
+        };
+        Some((FileOutcome::Failed(failed), None))
+    })
 }
 
 fn uncached(
@@ -970,7 +989,8 @@ const fn verbatim_lines(_: &str, _: fn(&str) -> bool) -> Vec<std::ops::Range<usi
     Vec::new()
 }
 
-type Outcomes = Vec<(FileOutcome, Option<(String, String)>)>;
+type Outcome = (FileOutcome, Option<(String, String)>);
+type Outcomes = Vec<Outcome>;
 
 fn external_caches(
     root: &Path,

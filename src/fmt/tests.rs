@@ -1010,3 +1010,33 @@ fn a_config_that_leaves_a_timer_running_still_loads() {
         "node exits once the config is printed"
     );
 }
+
+#[test]
+fn a_crash_on_one_file_is_reported_as_its_failure() {
+    let missing: Vec<u8> = Vec::new();
+    let crashes: [(&str, &dyn Fn() -> Option<super::Outcome>); 2] = [
+        ("range end index 1", &|| {
+            Some((
+                super::FileOutcome::NotText(missing[..1].len().to_string()),
+                None,
+            ))
+        }),
+        ("no more input", &|| panic!("no more input")),
+    ];
+    for (reason, crash) in crashes {
+        let Some((super::FileOutcome::Failed(failed), None)) = super::contained("a.sql", crash)
+        else {
+            panic!("{reason} was not reported as a failure");
+        };
+        assert_eq!(failed.path, "a.sql");
+        assert!(
+            failed
+                .message
+                .starts_with(&format!("the formatter crashed on this file: {reason}")),
+            "{}",
+            failed.message
+        );
+    }
+    let kept = super::contained("b.sql", || Some((super::FileOutcome::Clean, None)));
+    assert!(matches!(kept, Some((super::FileOutcome::Clean, None))));
+}
