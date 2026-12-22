@@ -34,6 +34,7 @@ mod ibinspectable_in_extension;
 mod ids;
 mod implicit_getter;
 mod implicitly_unwrapped_optional;
+mod incompatible_concurrency_annotation;
 mod invalid_swiftlint_command;
 mod is_disjoint;
 mod last_where;
@@ -48,8 +49,14 @@ mod no_extension_access_modifier;
 mod no_fallthrough_only;
 mod no_grouping_extension;
 mod non_optional_string_data_conversion;
+mod non_overridable_class_declaration;
+mod one_declaration_per_file;
+mod overridden_super_call;
+mod override_in_extension;
 mod prefer_type_checking;
+mod prefixed_toplevel_constant;
 mod private_swiftui_state;
+mod prohibited_super_call;
 mod reduce_boolean;
 mod redundant_nil_coalescing;
 mod redundant_objc_attribute;
@@ -165,6 +172,7 @@ pub static RULES: &[Rule] = &[
     ibinspectable_in_extension::RULE,
     implicit_getter::RULE,
     implicitly_unwrapped_optional::RULE,
+    incompatible_concurrency_annotation::RULE,
     invalid_swiftlint_command::RULE,
     is_disjoint::RULE,
     last_where::RULE,
@@ -179,8 +187,14 @@ pub static RULES: &[Rule] = &[
     no_fallthrough_only::RULE,
     no_grouping_extension::RULE,
     non_optional_string_data_conversion::RULE,
+    non_overridable_class_declaration::RULE,
+    one_declaration_per_file::RULE,
+    overridden_super_call::RULE,
+    override_in_extension::RULE,
     prefer_type_checking::RULE,
+    prefixed_toplevel_constant::RULE,
     private_swiftui_state::RULE,
+    prohibited_super_call::RULE,
     reduce_boolean::RULE,
     redundant_nil_coalescing::RULE,
     redundant_objc_attribute::RULE,

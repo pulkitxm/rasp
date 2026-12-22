@@ -4,8 +4,8 @@ use crate::lint::file::File;
 use crate::lint::options::Options;
 use crate::lint::report::Report;
 use crate::syntax::{
-    ExprSyntax, FunctionCallExprSyntax, InitializerClauseSyntax, Keyword, MemberAccessExprSyntax,
-    SyntaxCollection, SyntaxKind, TryExprSyntax, VariableDeclSyntax,
+    ExprSyntax, FunctionCallExprSyntax, Keyword, MemberAccessExprSyntax, SyntaxCollection,
+    SyntaxKind, TryExprSyntax, VariableDeclSyntax,
 };
 
 pub const RULE: Rule = Rule::warning("explicit_type_interface", check).opt_in();
@@ -64,11 +64,10 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
             continue;
         }
         for binding in variable.bindings().iter() {
-            let value = binding.initializer().map(InitializerClauseSyntax::value);
-            if let Some(value) = value
-                && binding.type_annotation().is_none()
-                && !(allows_redundancy && names_its_type(value))
-            {
+            let is_redundant = binding
+                .initializer()
+                .is_some_and(|initializer| names_its_type(initializer.value()));
+            if binding.type_annotation().is_none() && !(allows_redundancy && is_redundant) {
                 report.at(binding.start_position(), REASON);
             }
         }
@@ -97,6 +96,14 @@ mod tests {
         let options = "{allow_redundancy: true}";
         assert_eq!(positions_with(RULE, options, source), [(1, 30), (1, 37)]);
         assert_eq!(positions(RULE, source).len(), 4);
+    }
+
+    #[test]
+    fn variables_without_a_value_are_checked() {
+        assert_eq!(
+            positions(RULE, "@A(b) var c\nlet d, e: Int\n"),
+            [(1, 11), (2, 5)]
+        );
     }
 
     #[test]

@@ -15,6 +15,7 @@ pub mod ordering;
 pub mod report;
 pub mod rules;
 pub mod scopes;
+pub mod super_calls;
 #[cfg(test)]
 mod testing;
 

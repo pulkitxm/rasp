@@ -57,6 +57,23 @@ pub fn type_declarations<'a>(file: &File<'a>) -> impl Iterator<Item = TypeDeclar
         .filter_map(TypeDeclaration::new)
 }
 
+pub fn is_in_protocol(node: Syntax<'_>) -> bool {
+    node.ancestors()
+        .any(|ancestor| ancestor.kind() == SyntaxKind::ProtocolDecl)
+}
+
+pub fn is_declaration(node: Syntax<'_>) -> bool {
+    TypeDeclaration::new(node).is_some()
+        || matches!(
+            node.kind(),
+            SyntaxKind::DeinitializerDecl
+                | SyntaxKind::FunctionDecl
+                | SyntaxKind::InitializerDecl
+                | SyntaxKind::SubscriptDecl
+                | SyntaxKind::VariableDecl
+        )
+}
+
 pub fn qualified_name<'a>(file: &File<'a>, node: Syntax<'a>, name: &'a str) -> String {
     let mut parts: Vec<_> = node
         .ancestors()
