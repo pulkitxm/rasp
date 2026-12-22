@@ -262,6 +262,7 @@ pub(super) fn write_sass_map<'a>(
                         write!(f, soft_line_break_or_space());
                     }
                 }
+                value::flush_value_comments(item.span().start, f);
                 // `key: value` may break after the colon when too long
                 let pair = format_with(move |f: &mut CssFormatter<'_, 'a>| {
                     let mut filler = f.fill();
@@ -283,6 +284,7 @@ pub(super) fn write_sass_map<'a>(
             if ctx.map_key && f.options().allow_trailing_comma() {
                 write!(f, if_group_breaks(&text(",")));
             }
+            value::flush_paren_tail_comments(map.span().end.saturating_sub(1), false, true, f);
         });
         write!(
             f,
