@@ -19,7 +19,7 @@ use rayon::prelude::*;
 use serde_json::Value as Json;
 
 use self::config::{KnipConfig, Scope, matches_name};
-use self::parse::{ExportKind, Module, ReExportKind};
+use self::parse::{ExportKind, Import, ImportGlob, Module, ReExportKind};
 use self::plugins::Plugin;
 use super::glob::{Patterns, base_dir};
 use super::report::{Issue, Kind, Position};
@@ -485,6 +485,64 @@ impl Graph<'_> {
         }
     }
 
+    fn globbed(&self, from: &Path, glob: &ImportGlob) -> Vec<PathBuf> {
+        let Some(folder) = from.parent() else {
+            return Vec::new();
+        };
+        let project = self
+            .owner(from)
+            .and_then(|ws| self.workspace_paths.get(ws))
+            .unwrap_or(&self.root);
+        let filter = glob
+            .filter
+            .as_deref()
+            .and_then(|filter| regex::Regex::new(filter).ok());
+        let base = |mut pattern: &str| {
+            let mut dir = if pattern.starts_with('/') {
+                pattern = pattern.trim_start_matches('/');
+                project.clone()
+            } else {
+                folder.to_path_buf()
+            };
+            loop {
+                if let Some(rest) = pattern.strip_prefix("./") {
+                    pattern = rest;
+                } else if let Some(rest) = pattern.strip_prefix("../") {
+                    pattern = rest;
+                    _ = dir.pop();
+                } else {
+                    return (dir, pattern.to_owned());
+                }
+            }
+        };
+        let matched = |pattern: &str| {
+            let (dir, pattern) = glob.folder.as_ref().map_or_else(
+                || base(pattern),
+                |folder| {
+                    let (dir, rest) = base(&format!("{folder}/"));
+                    (dir.join(rest), pattern.to_owned())
+                },
+            );
+            let mut files = config_matches(&dir, &[pattern]);
+            files.retain(|path| {
+                let name = format!("./{}", rel_path(&dir, path));
+                is_script(path) && filter.as_ref().is_none_or(|filter| filter.is_match(&name))
+            });
+            files
+        };
+        let (excluded, wanted): (Vec<&String>, Vec<&String>) =
+            glob.patterns.iter().partition(|p| p.starts_with('!'));
+        let excluded: HashSet<PathBuf> = excluded
+            .into_iter()
+            .flat_map(|pattern| matched(pattern.trim_start_matches('!')))
+            .collect();
+        wanted
+            .into_iter()
+            .flat_map(|pattern| matched(pattern))
+            .filter(|path| !excluded.contains(path) && path != from)
+            .collect()
+    }
+
     fn build(&mut self, entries: &BTreeSet<PathBuf>) {
         let mut frontier: Vec<PathBuf> = entries
             .iter()
@@ -510,16 +568,32 @@ impl Graph<'_> {
                     let source = crate::engine::read_bytes(path)
                         .and_then(|bytes| String::from_utf8(bytes).ok())
                         .unwrap_or_default();
-                    let module = if is_script(path) {
+                    let mut module = if is_script(path) {
                         parse::parse(path, &source, self.string_files.contains(path))
                     } else {
                         Module::default()
                     };
-                    let imports = module
+                    let mut imports: Vec<(Target, Option<PathBuf>)> = module
                         .imports
                         .iter()
                         .map(|i| self.target(path, &i.specifier))
                         .collect();
+                    let found: Vec<PathBuf> = module
+                        .globs
+                        .iter()
+                        .flat_map(|g| self.globbed(path, g))
+                        .collect();
+                    for file in found {
+                        module.imports.push(Import {
+                            specifier: String::new(),
+                            pos: 0,
+                            names: Vec::new(),
+                            all: true,
+                            type_only: false,
+                            namespace: None,
+                        });
+                        imports.push((Target::Skip, Some(file)));
+                    }
                     let reexports = module
                         .reexports
                         .iter()
@@ -975,6 +1049,23 @@ fn yaml_runs(value: &serde_yaml_ng::Value, out: &mut Vec<String>) {
     }
 }
 
+const COMPILERS: &[&str] = &[
+    "@mdx-js/esbuild",
+    "@mdx-js/loader",
+    "@mdx-js/mdx",
+    "@mdx-js/node-loader",
+    "@mdx-js/preact",
+    "@mdx-js/react",
+    "@mdx-js/rollup",
+    "@mdx-js/vue",
+    "less",
+    "node-sass",
+    "remark-mdx",
+    "sass",
+    "sass-embedded",
+    "stylus",
+];
+
 fn hook_scripts(root: &Path) -> Vec<String> {
     let mut out = Vec::new();
     if let Ok(read) = std::fs::read_dir(root.join(".husky")) {
@@ -1038,6 +1129,9 @@ fn tsconfig_refs(dir: &Path) -> Vec<String> {
             _ => {}
         }
         let options = value.get("compilerOptions");
+        if options.and_then(|o| o.get("importHelpers")) == Some(&Json::Bool(true)) {
+            out.push("tslib".to_owned());
+        }
         if let Some(Json::Array(types)) = options.and_then(|o| o.get("types")) {
             for t in types.iter().filter_map(Json::as_str) {
                 out.push(t.to_owned());
@@ -1303,6 +1397,11 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 .ignore_unresolved
                 .extend(plugin.ignore_unresolved.iter().cloned());
         }
+        if ws.plugins.iter().any(|p| p.name == "rails-importmap") {
+            ws.scope
+                .ignore_dependencies
+                .extend(plugins::pinned_names(&ws.dir));
+        }
         let mut entry: Vec<String> = ws.scope.entry.clone().map_or_else(
             || {
                 vec![
@@ -1476,6 +1575,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
             }
         }
         config_texts.extend(css_dependencies(&ws.dir).into_iter().map(|d| (index, d)));
+        config_texts.extend(COMPILERS.iter().map(|name| (index, (*name).to_owned())));
         for reference in tsconfig_refs(&ws.dir) {
             config_texts.push((index, reference));
         }
@@ -1492,6 +1592,10 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     for (index, script, report) in ws_scripts {
         let parsed = scripts::parse(&script);
         if let Some(ws) = workspaces.get(index) {
+            if script.contains("vitest") && script.contains("--coverage") {
+                config_texts.push((index, "@vitest/coverage-v8".to_owned()));
+                config_texts.push((index, "@vitest/coverage-istanbul".to_owned()));
+            }
             for file in &parsed.files {
                 for path in source_candidates(&ws.dir, file)
                     .into_iter()
