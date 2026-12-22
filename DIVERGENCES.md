@@ -1271,3 +1271,4 @@ For a few files, a second run of rustfmt changes its own output. rasp formats su
 ## Rust: a file that opts out keeps its line endings
 
 With `#![rustfmt::skip]` or `disable_all_formatting = true`, rustfmt still turns Windows line endings into Unix ones when it reads from standard input. rasp leaves the file untouched.
+||||||| 6a9a0b8e
