@@ -128,7 +128,9 @@ fn write_list_item<'a>(
             );
             if lazy_html && !blank {
                 write!(f, dedent(&hard_line_break()));
-            } else if !python_block::write_inner_gap(&item.children, i, f) {
+            } else if !python_block::write_inner_gap(&item.children, i, f)
+                && !block::write_hard_break_beside_tag(&item.children, i, f)
+            {
                 write_gap(blank, f);
             }
         }
@@ -229,9 +231,33 @@ fn uses_alternate_marker(
             ListMarker::Bullet { marker } => marker == b'*',
             ListMarker::Ordered { delimiter } => delimiter == b')',
         },
-        _ => false,
+        _ => {
+            !ordered
+                && run_makes_rule(&siblings[start..], *b"-*", f)
+                && !run_makes_rule(&siblings[start..], *b"*-", f)
+        }
     };
     first_alternate ^ ((index - start) % 2 == 1)
+}
+
+fn run_makes_rule(run: &[Block<'_>], markers: [u8; 2], f: &MarkdownFormatter<'_, '_>) -> bool {
+    run.iter()
+        .map_while(|block| match block {
+            Block::List(list) if !is_ordered(list) => Some(list),
+            _ => None,
+        })
+        .zip(markers.iter().cycle())
+        .any(|(list, marker)| list.children.iter().any(|item| item_makes_rule(item, *marker, f)))
+}
+
+fn item_makes_rule(item: &ListItem<'_>, marker: u8, f: &MarkdownFormatter<'_, '_>) -> bool {
+    let Some(Block::Paragraph(paragraph)) = item.children.first() else {
+        return false;
+    };
+    let line = f.context().slice(paragraph.span).lines().next().unwrap_or_default();
+    item.checkbox.is_none()
+        && line.bytes().filter(|byte| *byte == marker).count() >= 2
+        && line.bytes().all(|byte| byte == marker || matches!(byte, b' ' | b'\t'))
 }
 
 /// The item's number, leading zeros dropped.

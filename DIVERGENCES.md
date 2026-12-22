@@ -435,6 +435,40 @@ result.should
 - `Style/RedundantRegexpEscape` turns `/[^#\{b}]/` into `/[^#{b}]/`, where `#{` starts an interpolation. rasp keeps that backslash.
 - When the corrections of a run would turn a file with valid syntax into one with a syntax error, rasp applies only those that keep the syntax valid.
 
+## HTML: the ends of a conditional comment stay in one piece
+
+Outlook and old versions of Internet Explorer read the text between `<!--[if gte mso 9]>` and `<![endif]-->`. When no space stands next to these marks, Prettier 3.10.3 breaks the lines inside them, so `<!` and `[endif]-->` land on two lines and Outlook does not find the end. rasp breaks the line on the inner side of the mark. Browsers read the whole text as a comment, so nothing changes for them.
+
+With the source:
+
+```text
+<!--[if gte mso 9]><style>li { text-indent: -1em; }</style><![endif]-->
+```
+
+Prettier prints:
+
+```text
+<!--[if gte mso 9
+  ]><style>
+    li {
+      text-indent: -1em;
+    }
+  </style><!
+[endif]-->
+```
+
+rasp prints:
+
+```text
+<!--[if gte mso 9]>
+  <style>
+    li {
+      text-indent: -1em;
+    }
+  </style>
+<![endif]-->
+```
+
 ## HTML: Django and Jinja tags stay as written
 
 Prettier 3.10.3 reads `{% if %}`, `{{ value }}` and `{# note #}` in an HTML file as text, attributes or script code. It breaks tags over several lines, which Django does not accept, joins the spaces inside them, splits one tag into several attributes and changes the quotes around them. rasp writes every tag back exactly as it was and lays out the page around it.
@@ -741,9 +775,9 @@ rasp prints:
 | c   | d   |
 ```
 
-## `.inc`, `.scd`, `.yy` and `.ice` files are left alone
+## `.inc`, `.scd`, `.syntax`, `.yy` and `.ice` files are left alone
 
-Prettier 3.10.3 picks a parser from the file extension and reads `.inc` as HTML, `.scd` as Markdown, and `.yy` and `.ice` as JSON. In most projects these extensions belong to other languages: `.inc` is a C, assembly, BitBake or PHP include, `.scd` a scdoc manual page, `.yy` a Bison grammar and `.ice` a Slice interface.
+Prettier 3.10.3 picks a parser from the file extension and reads `.inc` as HTML, `.scd` as Markdown, `.syntax` as YAML, and `.yy` and `.ice` as JSON. In most projects these extensions belong to other languages: `.inc` is a C, assembly, BitBake or PHP include, `.scd` a scdoc manual page, `.syntax` a Midnight Commander highlighting file, `.yy` a Bison grammar and `.ice` a Slice interface.
 
 Prettier turns this C include:
 
@@ -1046,6 +1080,18 @@ text
 more
 ```
 
+## Markdown: a list item that holds only dashes stays a list item
+
+Prettier 3.10.3 writes every list with `-` as its marker. An item whose text is `--` then becomes `- --`, which is a horizontal rule, and the list is cut in two:
+
+```text
+* one
+* --
+* two
+```
+
+rasp uses `*` for such a list, so nothing changes in the example. A list with an item `**` gets `-`.
+
 ## Markdown: a nested list keeps the blank line above it
 
 A numbered list that starts with another number than 1 needs a blank line above it, or it is text. Inside a list item, Prettier 3.10.3 removes the blank line between a template tag, a formula or a link definition and the list below it.
@@ -1217,3 +1263,17 @@ option (x) = {
   bar: 1
 };
 ```
+
+## Markdown: a hard line break beside a template tag stays
+
+Two spaces at the end of a line are a line break on the page. Prettier 3.10.3 reads a line that starts with a `{{ }}` or `{% %}` tag as a block of its own and drops the spaces after it and before it. Jekyll and Hugo fill in the tag before or while they read the Markdown, so the break is lost on their pages. rasp keeps it.
+
+With the source, where the first two lines end with two spaces:
+
+```text
+{{ page.author }}
+{{ page.date }}
+Berlin
+```
+
+Prettier prints the lines without the spaces. rasp prints them as they are.
