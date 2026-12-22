@@ -150,7 +150,7 @@ fn a_file_that_cannot_be_parsed_is_named() {
 fn lint_names_a_file_that_it_could_not_read_in_full() {
     let dir = project(&[("a.sql", "SELECT a FROM t\nSELECT b FROM u\n")]);
     let output = rasp(dir.path(), &["lint", "."]);
-    let message = "sqruff could not lint a.sql: it could not be parsed as ansi SQL at line 2";
+    let message = "checked only a part of a.sql: it could not be parsed as ansi SQL at line 2";
     assert!(stderr(&output).contains(message), "{output:?}");
 }
 

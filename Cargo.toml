@@ -315,3 +315,12 @@ strip = "symbols"
 
 [profile.dev]
 debug = 1
+
+[profile.dev.package.sqruff-lib]
+opt-level = 1
+
+[profile.dev.package.sqruff-lib-core]
+opt-level = 1
+
+[profile.dev.package.sqruff-lib-dialects]
+opt-level = 1

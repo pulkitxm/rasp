@@ -172,18 +172,14 @@ fn lint_files(root: &Path, files: &[PathBuf]) -> Linted {
     for file in files {
         let path = crate::engine::relative(root, file);
         if let Err(error) = lint_file(file, &path, &mut linted) {
-            linted.failed.push(failure(path, format!("{error:#}")));
+            linted.failed.push(FileFailure {
+                tool: "sqruff",
+                path,
+                reason: format!("{error:#}"),
+            });
         }
     }
     linted
-}
-
-const fn failure(path: String, reason: String) -> FileFailure {
-    FileFailure {
-        tool: "sqruff",
-        path,
-        reason,
-    }
 }
 
 fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
@@ -212,9 +208,7 @@ fn lint_file(file: &Path, rel: &str, linted: &mut Linted) -> Result<()> {
     if result.has_parse_or_templating_errors()
         && let Some(reason) = setup.unparsed(&result)
     {
-        linted
-            .failed
-            .push(failure(rel.to_owned(), format!("it {reason}")));
+        crate::skipped::report_part(file, &format!("it {reason}"));
     }
     linted.found.extend(
         result
