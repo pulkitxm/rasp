@@ -376,8 +376,7 @@ pub(super) fn write_sass_map<'a>(
                     .comments()
                     .iter_before(r_paren)
                     .skip_while(|c| c.span.start < last_comma);
-                after_comma.next().is_some()
-                    && (ctx.in_args || after_comma.next().is_some_and(|c| !c.inline))
+                after_comma.next().is_some() && (ctx.in_args || after_comma.next().is_some())
             };
             if has_comment_after_comma {
                 write!(f, [",", soft_line_break_or_space()]);

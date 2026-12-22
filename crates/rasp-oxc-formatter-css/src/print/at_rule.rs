@@ -373,7 +373,10 @@ pub(super) fn write_verbatim_at_rule_tail<'a>(
 }
 
 fn interpolates_a_string(selector: &str) -> bool {
-    selector.split_once("#{").is_some_and(|(_, rest)| rest.contains(['"', '\'']))
+    selector
+        .split("#{")
+        .skip(1)
+        .any(|rest| rest.split('}').next().is_some_and(|inner| inner.contains(['"', '\''])))
 }
 
 fn ends_at_rule_name(prelude: &str) -> bool {
@@ -523,7 +526,11 @@ fn write_at_rule_prelude<'a>(prelude: &AtRulePrelude<'a>, f: &mut CssFormatter<'
             });
             write!(f, group(&indent(&body)));
             if let Some(optional) = &extend.optional {
-                write!(f, [space(), text(source.text_for(&to_span(optional.span)))]);
+                let start = optional.span.start;
+                if source.bytes_range(start - 1, start)[0].is_ascii_whitespace() {
+                    write!(f, space());
+                }
+                write!(f, text(source.text_for(&to_span(optional.span))));
             }
         }
         AtRulePrelude::SassExpr(value) => {

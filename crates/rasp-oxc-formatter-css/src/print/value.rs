@@ -141,21 +141,23 @@ fn write_token<'a>(tok: &TokenWithSpan<'a>, f: &mut CssFormatter<'_, 'a>) {
     }
 }
 
-/// Prettier's `printUnit`.
 fn without_escape_end(word: Span, source: SourceText<'_>) -> &str {
     let raw = source.text_for(&word);
     if !raw.as_bytes().last().is_some_and(u8::is_ascii_whitespace) {
         return raw;
     }
     let name = raw.trim_ascii_end();
-    let is_followed_by_separator =
-        source.as_bytes().get(word.end as usize).is_none_or(|byte| b" \t\n;!,)}".contains(byte));
+    let is_followed_by_separator = source
+        .as_bytes()
+        .get(word.end as usize)
+        .is_none_or(|byte| b" \t\n;!,)}/+*%=<>".contains(byte));
     let is_hex_escape = name.rfind('\\').is_some_and(|at| {
         name.len() > at + 1 && name.as_bytes()[at + 1..].iter().all(u8::is_ascii_hexdigit)
     });
     if is_followed_by_separator && is_hex_escape { name } else { raw }
 }
 
+/// Prettier's `printUnit`.
 fn print_unit<'a>(raw_unit: &'a str, f: &mut CssFormatter<'_, 'a>) {
     let lowered = raw_unit.cow_to_ascii_lowercase();
     if let Some(canonical) = canonical_unit(&lowered) {
@@ -504,7 +506,6 @@ fn is_solidus(value: &ComponentValue<'_>) -> bool {
 
 /// A `/` outside a math function keeps the source's choice, made symmetric (DIVERGENCES.md#slash-spacing):
 /// tight when glued on both sides, otherwise one space on both sides.
-/// [`splits_glued_slash`] spaces some of the glued ones too.
 pub(super) fn is_slash_spaced(
     left: oxc_css_parser::pos::Span,
     slash: oxc_css_parser::pos::Span,
@@ -526,6 +527,7 @@ pub(super) fn splits_glued_slash(
         || is_negated
         || is_interpolated(left)
         || is_interpolated(right)
+        || matches!(left, ComponentValue::BracketBlock(_))
         || swallows_slash(left)
     {
         return false;
@@ -585,9 +587,12 @@ fn swallows_slash(value: &ComponentValue<'_>) -> bool {
     }
 }
 
+const LONGEST_GLUED_WORD: usize = 100;
+
 fn ends_glued_word<'b, 'a: 'b>(before: impl IntoIterator<Item = &'b ComponentValue<'a>>) -> bool {
     before
         .into_iter()
+        .take(LONGEST_GLUED_WORD)
         .find_map(|operand| {
             if swallows_slash(operand) {
                 Some(true)
@@ -1660,6 +1665,7 @@ pub(super) fn write_key_value<'a>(
             write_led_comma_group(&[], Some(&head), list.elements, ctx, f);
         }
         ComponentValue::SassBinaryExpression(binary) => {
+            let ctx = ValueContext { paren_break: false, ..ctx };
             write_sass_binary(Some(&head), binary, ctx, f);
         }
         _ => write_led_comma_group(&[], Some(&head), std::slice::from_ref(value), ctx, f),
@@ -1855,7 +1861,7 @@ fn write_led_comma_group<'a>(
                         || is_glued_number_head(values, run_start + j)
                         || is_glued_hash_head(values, run_start + j, ctx, source)
                     {
-                        write!(f, text(source.text_for(&to_span(v.span()))));
+                        write_verbatim(to_span(v.span()), f);
                         continue;
                     }
                     write_component_value(v, ctx, f);
@@ -2370,7 +2376,7 @@ pub(super) fn write_component_value<'a>(
             write_number(&ratio.denominator, f);
         }
         ComponentValue::HexColor(hex) => {
-            write_hash(hex.raw, f);
+            write_hash(&source.text_for(&to_span(hex.span))[1..], f);
         }
         ComponentValue::TokenWithSpan(tok) => write_token(tok, f),
         ComponentValue::InterpolableIdent(InterpolableIdent::Literal(ident)) => {
@@ -2548,7 +2554,7 @@ pub(super) fn write_component_value<'a>(
         }
         ComponentValue::SassBinaryExpression(binary) => write_sass_binary(None, binary, ctx, f),
         ComponentValue::SassKeywordArgument(kw) => {
-            // Block values (maps/parens) hug the colon without pair indent
+            // Block values (maps/parens) hug the colon
             if matches!(
                 &*kw.value,
                 ComponentValue::SassMap(_) | ComponentValue::SassParenthesizedExpression(_)
@@ -2665,7 +2671,7 @@ fn is_in_glued_word(
     ends_glued_word(std::iter::once(parts[end].0).chain(glued))
 }
 
-/// SCSS binary expression: a flat fill of `operand op` entries;
+/// SCSS binary expression: a fill of `operand op` entries;
 /// spaces follow the source around each operator, breaking after operators.
 fn write_sass_binary<'a>(
     head: Option<PairHead<'_, 'a>>,
@@ -3449,11 +3455,9 @@ pub(super) fn write_url<'a>(url: &Url<'a>, f: &mut CssFormatter<'_, 'a>) {
                     // SCSS only, in Css mode (postcss-simple-vars `$var`s)
                     // Prettier keeps the raw url contents verbatim.
                     if matches!(f.options().variant, crate::options::CssVariant::Scss)
-                        && trimmed.contains('$')
-                        && trimmed.contains('+')
-                        && !trimmed.contains(' ')
+                        && ![" ", "/+", "+/"].iter().any(|kept| trimmed.contains(kept))
+                        && let Some(spaced) = spaced_concatenation(trimmed)
                     {
-                        let spaced = trimmed.cow_replace('+', " + ");
                         write!(f, text(f.allocator().alloc_str(&spaced)));
                     } else {
                         write!(f, text(trimmed));
@@ -3465,6 +3469,35 @@ pub(super) fn write_url<'a>(url: &Url<'a>, f: &mut CssFormatter<'_, 'a>) {
         }
     }
     write!(f, ")");
+}
+
+fn spaced_concatenation(url: &str) -> Option<String> {
+    let mut spaced = String::with_capacity(url.len() + 2);
+    let mut depth = 0_usize;
+    let mut quote = None;
+    let mut is_expression = false;
+    let mut previous = ' ';
+    for c in url.chars() {
+        let is_code = depth == 0 && quote.is_none();
+        match c {
+            '{' if previous == '#' || depth > 0 => depth += 1,
+            '}' if depth > 0 => depth -= 1,
+            '"' | '\'' if depth == 0 && previous != '\\' => match quote {
+                None => quote = Some(c),
+                Some(open) if open == c => quote = None,
+                Some(_) => {}
+            },
+            '$' if is_code => is_expression = true,
+            _ => {}
+        }
+        if c == '+' && is_code {
+            spaced.push_str(" + ");
+        } else {
+            spaced.push(c);
+        }
+        previous = c;
+    }
+    (is_expression && spaced.len() > url.len()).then_some(spaced)
 }
 
 pub(super) fn is_compound_argument(values: &[ComponentValue<'_>]) -> bool {

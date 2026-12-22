@@ -199,9 +199,11 @@ fn statement_start(source: &str) -> usize {
     0
 }
 
+const DEEPEST_INTERPOLATION: usize = 200;
+
 fn matching_brace(source: &str) -> Option<usize> {
     let mut depth = 0_usize;
-    source.rmatch_indices(['{', '}']).find_map(|(at, brace)| {
+    source.rmatch_indices(['{', '}']).take(DEEPEST_INTERPOLATION).find_map(|(at, brace)| {
         if brace == "}" {
             depth += 1;
             return None;
@@ -582,14 +584,19 @@ fn parse_stylesheet<'a>(
         return Err(OxcDiagnostic::error("Syntax error: unterminated string").with_label(span));
     }
 
-    let comments: &'a [CssComment] = ArenaVec::from_iter_in(
+    let mut comments = ArenaVec::from_iter_in(
         parser.comments().iter().map(|c| CssComment {
             span: to_span(c.span),
             inline: matches!(c.kind, oxc_css_parser::token::CommentKind::Line),
         }),
         &allocator,
-    )
-    .into_arena_slice();
+    );
+    let is_read_once = comments.is_sorted_by(|a, b| a.span.start < b.span.start);
+    if !is_read_once {
+        comments.sort_unstable_by_key(|c| c.span.start);
+        comments.dedup_by_key(|c| c.span.start);
+    }
+    let comments: &'a [CssComment] = comments.into_arena_slice();
 
     Ok((stylesheet, comments))
 }
