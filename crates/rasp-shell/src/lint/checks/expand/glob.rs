@@ -60,13 +60,24 @@ fn leading(lint: &mut Lint<'_, '_>, cmd: &Command) {
             .filter(|arg| arg.name.is_none())
             .filter_map(|arg| arg.value.as_ref())
             .collect(),
+        Command::Let(_) => Vec::new(),
         _ => return,
     };
+    let sums = match cmd {
+        Command::Let(sums) => sums.exprs.as_slice(),
+        _ => &[],
+    };
+    let sums = sums.iter().map(|sum| sum.pos().offset() as usize);
+    let sums = sums.filter(|at| {
+        let rest = lint.tree.src.get(*at..).unwrap_or_default();
+        rest.starts_with(['*', '?'])
+    });
     let globs: Vec<usize> = words
         .into_iter()
         .take_while(|word| literal(word).is_none_or(|text| text != "--"))
         .filter(|word| starts_with_glob(word))
         .map(|word| word.pos().offset() as usize)
+        .chain(sums)
         .collect();
     let name = match cmd {
         Command::Call(call) => utility(&call.args),

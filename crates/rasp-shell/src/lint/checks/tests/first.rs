@@ -451,7 +451,7 @@ fn mixed_target(lint: &mut Lint<'_, '_>, target: &Target<'_>, word: (usize, usiz
     for part in target.before {
         match part {
             WordPart::Double(double) if double.dollar => name.push('_'),
-            WordPart::Single(single) if single.dollar => name.push('_'),
+            WordPart::Single(single) if single.dollar => name.push_str(&decoded(&single.value)),
             WordPart::Double(_) | WordPart::Single(_) | WordPart::Glob(_) => name.push('"'),
             WordPart::Param(param) if every_element(lint.tree, param) => name.push('"'),
             _ => name.push_str(part_literal(part, false).as_deref().unwrap_or("_")),

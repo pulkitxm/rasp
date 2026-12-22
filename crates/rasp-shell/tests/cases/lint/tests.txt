@@ -9322,3 +9322,99 @@ for i in "$@",; do b $i; done
 ---
 1108 2:3-2:5 error
 2078 2:3-2:5 error
+=== pairs 529|case.sh|all
+#!/bin/bash
+$'\t'x=1
+---
+2276 2:1-2:9 error
+2289 2:1-2:9 error
+=== pairs 530|case.sh|all
+#!/bin/bash
+$'\x20'=1
+---
+2276 2:1-2:10 error
+=== pairs 531|case.sh|all
+#!/bin/bash
+$' '=1
+---
+2276 2:1-2:7 error
+=== pairs 532|case.sh|all
+#!/bin/bash
+$'\\'=1
+---
+2276 2:1-2:8 error
+=== pairs 533|case.sh|all
+#!/bin/bash
+$'a b'=1
+---
+2276 2:1-2:9 error
+=== pairs 534|case.sh|all
+#!/bin/bash
+$'é'=1
+---
+2276 2:1-2:7 error
+=== pairs 535|case.sh|all
+#!/bin/bash
+$'a\tb'=1
+---
+2276 2:1-2:10 error
+2289 2:1-2:10 error
+=== pairs 536|case.sh|all
+#!/bin/bash
+$x$'a'=1
+---
+2271 2:1-2:9 error
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+=== pairs 537|case.sh|all
+#!/bin/bash
+$x$'\r'=1
+---
+2276 2:1-2:10 error
+2154 2:1-2:3 warning
+2086 2:1-2:3 info
+=== pairs 538|case.sh|all
+#!/bin/bash
+let *
+---
+2219 2:1-2:6 style
+2035 2:5-2:6 info
+=== pairs 539|case.sh|all
+#!/bin/bash
+let ?
+---
+2219 2:1-2:6 style
+2035 2:5-2:6 info
+=== pairs 540|case.sh|all
+#!/bin/bash
+let *a
+---
+2219 2:1-2:7 style
+2035 2:5-2:6 info
+=== pairs 541|case.sh|all
+#!/bin/bash
+let a*
+---
+2219 2:1-2:7 style
+2034 2:5-2:7 warning
+=== pairs 542|case.sh|all
+#!/bin/bash
+let "a*b"
+---
+2219 2:1-2:9 style
+2154 2:6-2:7 warning
+2154 2:8-2:9 warning
+=== pairs 543|case.sh|all
+#!/bin/bash
+let * b
+---
+2219 2:1-2:8 style
+2035 2:5-2:6 info
+2154 2:7-2:8 warning
+=== pairs 544|case.sh|all
+#!/bin/bash
+let b *
+---
+2219 2:1-2:8 style
+2154 2:5-2:6 warning
+2035 2:7-2:8 info

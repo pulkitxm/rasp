@@ -91,6 +91,7 @@ The codes that differ, and the largest ones:
 Flaws of the official tool found on the way:
 
 - After `{ a; } # shellcheck disable=SC2086` (any compound command with such a comment on its last line) it stops reading and says nothing about the rest of the file.
+- ``[[ $a =~ `c` ]]``, backquotes without double quotes after `=~`, is valid bash. The official tool reports a syntax error and checks nothing else. rasp checks the script.
 - `$a > a` runs the command named in `a` and writes the file `a`. The official tool reports SC2094 (the same file is read and written) because the names are equal. rasp does not. One file has this: `Configure` of perl writes a file `tr` with a here-document that holds `$tr`.
 
 The table leaves out 35 large files, mostly `configure` scripts, where the official binary needs more than 5 GB of memory or 40 seconds. They are checked apart, with 14 GB and up to 10 minutes:
@@ -106,7 +107,7 @@ The 12 optional checks (`enable=`, off by default) are written too. With all of 
 
 Large inputs: 124 odd shapes (long lists, deep nesting, unclosed quotes and brackets) with 16,000 repeats each take less than a second. More than 2,000,000 damaged pieces of the files, read as sh, bash, ksh, mksh, bats and zsh, gave no crash, no slow case and no formatting that changes on a second run.
 
-Speed: in an earlier run on an idle machine all files took 4.9 s with four threads. This is not measured again with the current code.
+Speed: 1,000 files picked at random, one thread, idle machine: shellcheck needs 40.8 s (20 files in each call), rasp-shell 1.1 s, with the same findings. All 14,203 files, with the 35 large ones, take rasp-shell 31 s with one thread and 8 s with four.
 
 Fixes: 7,031 files have findings with a fix. All fixes applied, rasp writes the same bytes as the official tool on 6,888 of them. The other 143 are left different on purpose, because the official fix changes or breaks the script: 46 of them parse before the official fix and do not parse after it. No file stops parsing after the fixes of rasp. The causes:
 
@@ -121,7 +122,7 @@ As a last check, `rasp lint --fix` parses a script again after its fixes. If it 
 
 `.shellcheckrc`: 7 projects have one, with 689 files. 687 had the same findings, 1 had one extra SC2320 (fixed since), and 1 got no answer from the official tool.
 
-Rare differences are still open in odd or damaged code that no file of the projects has, for example `declare -p x=1`, `[ \($a \) ]` or `coproc [ a ]`. To find more, random pieces of the files (single functions, or 3 to 50 lines) go through both tools. So far about 200,000 pieces ran and 25 differed. All causes are fixed but two: the position of the note about a `coproc` block that is never closed, and the end of a finding inside a multi-line `alias`. A new check puts every pair of 52 word pieces (`$x`, `*`, `[[:space:]]`, `{a,b}`, quotes and so on) in 57 places of a script. In its first run of 77,000 lines, 1 in 100 differed. The causes are being fixed now.
+Rare differences are still open in odd or damaged code that no file of the projects has, for example `declare -p x=1`, `[ \($a \) ]` or `coproc [ a ]`. To find more, random pieces of the files (single functions, or 3 to 50 lines) go through both tools. So far about 200,000 pieces ran and 25 differed. All causes are fixed but two: the position of the note about a `coproc` block that is never closed, and the end of a finding inside a multi-line `alias`. A new check puts every pair of 52 word pieces (`$x`, `*`, `[[:space:]]`, `{a,b}`, quotes and so on) in 57 places of a script. In its first run of 77,000 lines, 1 in 100 differed. Most causes are fixed. In the last random sample of 9,048 lines, 37 differed (1 in 240). What is left are forms like `(( $'\t'{a,b} ))` or `y===$x`, which no file of the projects has.
 
 `SHELLCHECK_OPTS` is not read. Use `.shellcheckrc`.
 
@@ -146,5 +147,4 @@ The crate adds 1.7 MB to a program that already has the `regex` crate, as rasp d
 
 ## Next
 
-1. More random pieces of the files, until a long run shows no difference.
-2. The speed of the linter again, on an idle machine.
+The formatter and the linter are complete and wired in. The rare differences above are what is left.
