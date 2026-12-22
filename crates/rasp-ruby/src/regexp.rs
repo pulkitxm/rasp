@@ -260,6 +260,7 @@ impl Pattern {
         if first.is_none_or(|c| c == '-' || c.is_ascii_digit()) {
             return Err(INVALID_NAME);
         }
+        self.at += 1;
         self.reference(closing)
     }
 
@@ -412,9 +413,10 @@ impl Pattern {
 mod tests {
     use super::{Captures, captures, check};
 
-    const VALID: [&str; 57] = [
+    const VALID: [&str; 58] = [
         r"(?-)a",
         r"(?<a b>c)",
+        r"(?<)>c)",
         r"(?<a\>b)",
         r"(a)(?(1)b|c)",
         r"(?<a>b)(?(<a>)c|d)",
