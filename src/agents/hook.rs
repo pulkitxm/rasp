@@ -36,10 +36,14 @@ pub(crate) struct Reply {
 }
 
 pub(crate) fn run(agent: Agent, event: Event) -> Result<ExitCode> {
-    let mut input = String::new();
-    _ = std::io::stdin()
-        .read_to_string(&mut input)
-        .context("cannot read hook payload from stdin")?;
+    let input = crate::crash::once("hook payload", || {
+        let mut input = String::new();
+        _ = std::io::stdin()
+            .read_to_string(&mut input)
+            .context("cannot read hook payload from stdin")?;
+        Ok(input)
+    })?;
+    crate::crash::may_restart(true);
     let payload: Value = if input.trim().is_empty() {
         json!({})
     } else {

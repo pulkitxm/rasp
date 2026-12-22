@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::{OsStr, OsString};
-use std::hash::{Hash, Hasher};
 use std::io::{Read as _, Write};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -818,28 +817,13 @@ pub(crate) fn run(invocation: Invocation) -> Result<u8> {
 
 pub(crate) fn run_here(invocation: Invocation) -> Result<u8> {
     crate::child::watch_signals();
-    let before = notebooks(&invocation)?;
-    let status = code(match invocation.mode {
+    ruff::finish_notebooks(|before, after| {
+        sort_notebook(&after, &wide_integers(before)).unwrap_or(after)
+    });
+    code(match invocation.mode {
         Mode::Format => crate::fmt::on_large_stacks(|| ruff::run(invocation.args))??,
         Mode::Check => ruff::run(invocation.args)?,
-    });
-    for Notebook {
-        path,
-        digest,
-        integers,
-    } in before
-    {
-        let Ok(bytes) = std::fs::read(&path) else {
-            continue;
-        };
-        if hash(&bytes) != digest
-            && let Some(sorted) = sort_notebook(&bytes, &integers)
-            && sorted != bytes
-        {
-            crate::write::replace(&path, sorted)?;
-        }
-    }
-    Ok(status)
+    })
 }
 
 fn relay(mode: Mode, user_args: &[OsString]) -> Result<u8> {
@@ -868,49 +852,6 @@ fn relay(mode: Mode, user_args: &[OsString]) -> Result<u8> {
         .code()
         .and_then(|code| u8::try_from(code).ok())
         .unwrap_or(2))
-}
-
-fn hash(bytes: &[u8]) -> u64 {
-    let mut hasher = std::hash::DefaultHasher::new();
-    bytes.hash(&mut hasher);
-    hasher.finish()
-}
-
-struct Notebook {
-    path: PathBuf,
-    digest: u64,
-    integers: Vec<WideInteger>,
-}
-
-fn notebooks(invocation: &Invocation) -> Result<Vec<Notebook>> {
-    let plain_files = !invocation.files.is_empty()
-        && invocation
-            .files
-            .iter()
-            .all(|file| file.extension().is_none_or(|ext| ext != "ipynb") && file.is_file());
-    if !invocation.writes || plain_files {
-        return Ok(Vec::new());
-    }
-    let paths: Vec<PathBuf> =
-        discover(&invocation.selection, &invocation.overrides, |files, _| {
-            files
-                .iter()
-                .map(ResolvedFile::path)
-                .filter(|path| path.extension().is_some_and(|ext| ext == "ipynb"))
-                .map(Path::to_path_buf)
-                .collect()
-        })?;
-    Ok(paths
-        .into_iter()
-        .filter_map(|path| {
-            let bytes = std::fs::read(&path).ok()?;
-            Some(Notebook {
-                path,
-                digest: hash(&bytes),
-                integers: wide_integers(&bytes),
-            })
-        })
-        .collect())
 }
 
 fn sorted(value: serde_json::Value) -> serde_json::Value {

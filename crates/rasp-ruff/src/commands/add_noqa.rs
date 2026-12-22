@@ -89,6 +89,7 @@ pub(crate) fn add_noqa(
             {
                 return Ok(0);
             }
+            let _reading = rasp_crash::reading(crate::diagnostics::ENGINE, path);
             let source_kind = match SourceKind::from_path(path, source_type) {
                 Ok(Some(source_kind)) => source_kind,
                 Ok(None) => return Ok(0),
@@ -221,7 +222,7 @@ fn add_suppressions_to_path(
     }
     output.push_str(&contents[TextRange::new(last_append, TextSize::of(contents))]);
 
-    rasp_write::replace(path, output)?;
+    rasp_write::replace(path, crate::finished(path, output.into_bytes())?)?;
     Ok(by_line.len())
 }
 

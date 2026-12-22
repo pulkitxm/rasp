@@ -329,10 +329,15 @@ pub(crate) fn format_path(
                 formatted
                     .write(&mut text)
                     .map_err(|err| FormatCommandError::Write(Some(path.to_path_buf()), err))?;
-                rasp_write::replace_and(path, text, || {
-                    rasp_crash::keep(ENGINE, path, String::new());
-                })
-                .map_err(|err| FormatCommandError::Write(Some(path.to_path_buf()), err.into()))?;
+                crate::finished(path, text)
+                    .and_then(|text| {
+                        rasp_write::replace_and(path, text, || {
+                            rasp_crash::keep(ENGINE, path, String::new());
+                        })
+                    })
+                    .map_err(|err| {
+                        FormatCommandError::Write(Some(path.to_path_buf()), err.into())
+                    })?;
 
                 // Formatting can change script metadata or turn `#/// script` into a valid
                 // opening marker. The rewritten file may now use different settings.

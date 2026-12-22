@@ -366,6 +366,12 @@ fn collect(found: Found) -> Languages {
     languages
 }
 
+impl LocArgs {
+    pub(crate) fn reads_no_input(&self) -> bool {
+        self.file_input.is_none()
+    }
+}
+
 fn read_input(input: &str) -> Option<Languages> {
     let contents = std::fs::read_to_string(input).ok().or_else(|| {
         if input == "stdin" {

@@ -304,7 +304,10 @@ pub(crate) fn run() -> Result<ExitCode> {
         }
         Some(Command::Schema {
             command: Some(command),
-        }) => crate::schema::command(command),
+        }) => {
+            crash::may_restart(true);
+            crate::schema::command(command)
+        }
         Some(Command::Env { command }) => crate::env::command(command),
         Some(Command::Schema { command: None }) => {
             let mut out = std::io::stdout().lock();
@@ -314,7 +317,10 @@ pub(crate) fn run() -> Result<ExitCode> {
         }
         Some(Command::Grep { args }) => Ok(grep(args)),
         Some(Command::Files(args)) => Ok(files::run(*args)),
-        Some(Command::Loc(args)) => loc::run(&args),
+        Some(Command::Loc(args)) => {
+            crash::may_restart(args.reads_no_input());
+            loc::run(&args)
+        }
         Some(Command::Hooks { command }) => hooks::command(command),
         Some(Command::Config { command }) => crate::migrate::command(&command),
         Some(Command::Workspaces(args)) => workspaces::run(&args),
@@ -739,6 +745,7 @@ fn scope(
 type Engine = fn(&Request<'_>, &(dyn Fn(usize) + Sync)) -> Result<engine::Outcome>;
 
 fn diagnose(args: &CheckArgs, label: &str, gone: Gone, run: Engine) -> Result<ExitCode> {
+    crash::may_restart(true);
     let scope = scope(
         gone,
         args.config.as_deref(),
@@ -1032,6 +1039,7 @@ fn combine(codes: &[u8]) -> ExitCode {
 const DENY_WARNINGS: &str = "--deny-warnings";
 
 fn lint_files(raw: Vec<OsString>) -> Result<ExitCode> {
+    crash::may_restart(true);
     if let Some(at) = raw.iter().position(|arg| arg == "--explain") {
         let Some(rule) = raw.get(at + 1).and_then(|r| r.to_str()) else {
             bail!("--explain needs a rule code, like `rasp lint --explain F401`");
@@ -1890,12 +1898,7 @@ fn lint_with(
         setup.extras.changed.as_deref(),
         setup.extras.affected.as_deref(),
     )?;
-    let mut incomplete = None;
-    let external = crash::once("external", || {
-        let (code, unfinished) = lint_external(&setup)?;
-        incomplete = unfinished;
-        Ok(code)
-    })?;
+    let (external, incomplete) = crash::once("external", || lint_external(&setup))?;
     let quiet = setup
         .extras
         .rest
@@ -1933,9 +1936,7 @@ fn lint_with(
         setup.extras.rest = engine_args(&setup.extras.rest).0;
         let mut prepared = prepare_parsed(python::Mode::Check, setup, first)?;
         if let Some(invocation) = prepared.invocation.take() {
-            if invocation.stdin {
-                crash::runs_once();
-            }
+            crash::may_restart(!invocation.stdin && !invocation.standalone);
             codes.push(python::run(invocation)?);
         }
     }
@@ -2305,6 +2306,7 @@ fn python_tally(
 }
 
 fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
+    crash::may_restart(true);
     let (flags, mut rest) = web_flags(raw)?;
     if let Some(path) = flags
         .stdin_filepath
@@ -2352,7 +2354,7 @@ fn format_files(raw: Vec<OsString>) -> Result<ExitCode> {
     {
         native = !invocation.stdin && invocation.range.is_none();
         if invocation.stdin {
-            crash::runs_once();
+            crash::may_restart(false);
             codes.push(python::run(invocation)?);
         } else {
             let summarized = native && !flags.diff;
@@ -2652,7 +2654,7 @@ fn format_stdin(
     range: Option<fmt::Span>,
     level: LogLevel,
 ) -> Result<u8> {
-    crash::runs_once();
+    crash::may_restart(false);
     let mut bytes = Vec::new();
     _ = std::io::stdin().read_to_end(&mut bytes)?;
     let text = match String::from_utf8(bytes) {

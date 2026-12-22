@@ -189,6 +189,20 @@ fn earlier_fixes(path: &Path) -> FixTable {
     fixed
 }
 
+fn show_diff(path: &Path, diff: &SourceKindDiff<'_>) -> io::Result<()> {
+    const SHOWN: &str = "ruff diff";
+    if rasp_crash::kept(SHOWN, path).is_some() {
+        return Ok(());
+    }
+    rasp_write::undivided(|| {
+        let mut out = io::stdout().lock();
+        write!(out, "{diff}")?;
+        out.flush()?;
+        rasp_crash::keep(SHOWN, path, String::new());
+        Ok(())
+    })
+}
+
 impl Diagnostics {
     pub(crate) fn with_earlier_fixes(self, path: &Path) -> Self {
         let earlier = earlier_fixes(path);
@@ -301,14 +315,13 @@ pub(crate) fn lint_path(
                                 })?;
                             }
                             flags::FixMode::Diff => {
-                                write!(
-                                    &mut io::stdout().lock(),
-                                    "{}",
-                                    SourceKindDiff::from_text(
+                                show_diff(
+                                    path,
+                                    &SourceKindDiff::from_text(
                                         &contents,
                                         transformed.as_ref(),
                                         Some(path),
-                                    )
+                                    ),
                                 )?;
                             }
                             flags::FixMode::Generate => {}
@@ -392,16 +405,16 @@ pub(crate) fn lint_path(
                         flags::FixMode::Apply => {
                             let mut contents = Vec::new();
                             transformed.write(&mut contents)?;
-                            rasp_write::replace_and(path, contents, || {
-                                keep_fixes(path, &fixed);
-                            })?;
+                            rasp_write::replace_and(
+                                path,
+                                crate::finished(path, contents)?,
+                                || {
+                                    keep_fixes(path, &fixed);
+                                },
+                            )?;
                         }
                         flags::FixMode::Diff => {
-                            write!(
-                                &mut io::stdout().lock(),
-                                "{}",
-                                source_kind.diff(&transformed, Some(path)).unwrap()
-                            )?;
+                            show_diff(path, &source_kind.diff(&transformed, Some(path)).unwrap())?;
                         }
                         flags::FixMode::Generate => {}
                     }

@@ -11,6 +11,11 @@ pub fn wait_and_block() -> RwLockWriteGuard<'static, ()> {
     WRITING.write().unwrap_or_else(PoisonError::into_inner)
 }
 
+pub fn undivided<T>(work: impl FnOnce() -> T) -> T {
+    let _writing = WRITING.read().unwrap_or_else(PoisonError::into_inner);
+    work()
+}
+
 pub fn replace(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     replace_and(path, contents, || {})
 }
@@ -20,10 +25,11 @@ pub fn replace_and(
     contents: impl AsRef<[u8]>,
     written: impl FnOnce(),
 ) -> io::Result<()> {
-    let _writing = WRITING.read().unwrap_or_else(PoisonError::into_inner);
-    put(path, contents.as_ref())?;
-    written();
-    Ok(())
+    undivided(|| {
+        put(path, contents.as_ref())?;
+        written();
+        Ok(())
+    })
 }
 
 fn put(path: &Path, contents: &[u8]) -> io::Result<()> {

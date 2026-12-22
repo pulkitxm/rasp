@@ -10,6 +10,7 @@ pub const ENGINE_LIMIT: usize = 10;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Crash {
     pub engine: String,
+    #[serde(with = "exact")]
     pub path: PathBuf,
     pub reason: String,
 }
@@ -21,10 +22,84 @@ pub struct Work {
     pub optional: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Kept {
+    pub what: String,
+    #[serde(with = "exact")]
+    pub path: PathBuf,
+    pub value: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Earlier {
     pub crashes: Vec<Crash>,
-    pub kept: Vec<(String, PathBuf, String)>,
+    pub kept: Vec<Kept>,
+}
+
+mod exact {
+    use std::path::{Path, PathBuf};
+
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(untagged)]
+    enum Name {
+        Text(String),
+        Raw(Vec<u16>),
+    }
+
+    pub(crate) fn serialize<S: Serializer>(path: &Path, serializer: S) -> Result<S::Ok, S::Error> {
+        path.to_str()
+            .map_or_else(|| Name::Raw(raw(path)), |text| Name::Text(text.to_owned()))
+            .serialize(serializer)
+    }
+
+    pub(crate) fn deserialize<'a, D: Deserializer<'a>>(from: D) -> Result<PathBuf, D::Error> {
+        Ok(match Name::deserialize(from)? {
+            Name::Text(text) => text.into(),
+            Name::Raw(units) => name(&units),
+        })
+    }
+
+    #[cfg(unix)]
+    fn raw(path: &Path) -> Vec<u16> {
+        use std::os::unix::ffi::OsStrExt as _;
+        path.as_os_str()
+            .as_bytes()
+            .iter()
+            .copied()
+            .map(u16::from)
+            .collect()
+    }
+
+    #[cfg(unix)]
+    fn name(units: &[u16]) -> PathBuf {
+        use std::os::unix::ffi::OsStringExt as _;
+        let bytes = units.iter().filter_map(|unit| u8::try_from(*unit).ok());
+        std::ffi::OsString::from_vec(bytes.collect()).into()
+    }
+
+    #[cfg(windows)]
+    fn raw(path: &Path) -> Vec<u16> {
+        use std::os::windows::ffi::OsStrExt as _;
+        path.as_os_str().encode_wide().collect()
+    }
+
+    #[cfg(windows)]
+    fn name(units: &[u16]) -> PathBuf {
+        use std::os::windows::ffi::OsStringExt as _;
+        std::ffi::OsString::from_wide(units).into()
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    fn raw(path: &Path) -> Vec<u16> {
+        path.to_string_lossy().encode_utf16().collect()
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    fn name(units: &[u16]) -> PathBuf {
+        String::from_utf16_lossy(units).into()
+    }
 }
 
 #[derive(Debug, Default)]
@@ -36,7 +111,7 @@ struct Known {
 
 static KNOWN: OnceLock<Known> = OnceLock::new();
 static TOLD: Mutex<Vec<(String, PathBuf)>> = Mutex::new(Vec::new());
-static KEPT: Mutex<Vec<(String, PathBuf, String)>> = Mutex::new(Vec::new());
+static KEPT: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
 
 thread_local! {
     static WORK: RefCell<Vec<Work>> = const { RefCell::new(Vec::new()) };
@@ -105,7 +180,7 @@ pub fn recall(earlier: Earlier) {
             kept: earlier
                 .kept
                 .into_iter()
-                .map(|(what, path, value)| ((what, path), value))
+                .map(|kept| ((kept.what, kept.path), kept.value))
                 .collect(),
         }),
     );
@@ -164,18 +239,23 @@ fn told_by(engine: &str) -> String {
 
 pub fn keep_told() {
     let told = TOLD.lock().unwrap_or_else(PoisonError::into_inner);
-    KEPT.lock().unwrap_or_else(PoisonError::into_inner).extend(
-        told.iter()
-            .map(|(engine, path)| (told_by(engine), path.clone(), String::new())),
-    );
+    KEPT.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .extend(told.iter().map(|(engine, path)| Kept {
+            what: told_by(engine),
+            path: path.clone(),
+            value: String::new(),
+        }));
 }
 
 pub fn keep(what: &'static str, path: &Path, value: String) {
-    KEPT.lock().unwrap_or_else(PoisonError::into_inner).push((
-        what.to_owned(),
-        path.to_path_buf(),
-        value,
-    ));
+    KEPT.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(Kept {
+            what: what.to_owned(),
+            path: path.to_path_buf(),
+            value,
+        });
 }
 
 #[must_use]
@@ -188,16 +268,16 @@ pub fn kept(what: &str, path: &Path) -> Option<&'static str> {
 }
 
 #[must_use]
-pub fn all_kept() -> Vec<(String, PathBuf, String)> {
+pub fn all_kept() -> Vec<Kept> {
     let mut all = KNOWN
         .get()
         .map(|known| known.kept.clone())
         .unwrap_or_default();
-    for (what, path, value) in KEPT.lock().unwrap_or_else(PoisonError::into_inner).iter() {
-        drop(all.insert((what.clone(), path.clone()), value.clone()));
+    for kept in KEPT.lock().unwrap_or_else(PoisonError::into_inner).iter() {
+        drop(all.insert((kept.what.clone(), kept.path.clone()), kept.value.clone()));
     }
     all.into_iter()
-        .map(|((what, path), value)| (what, path, value))
+        .map(|((what, path), value)| Kept { what, path, value })
         .collect()
 }
 
@@ -241,6 +321,20 @@ mod tests {
         assert_eq!(current(), None);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_name_that_is_not_utf_8_survives() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let path = Path::new(std::ffi::OsStr::from_bytes(b"caf\xe9.css"));
+        let crash = Crash {
+            engine: "a".to_owned(),
+            path: path.to_path_buf(),
+            reason: String::new(),
+        };
+        let text = serde_json::to_string(&crash).unwrap();
+        assert_eq!(serde_json::from_str::<Crash>(&text).unwrap(), crash);
+    }
+
     #[test]
     fn a_crash_leaves_out_one_file_and_ten_stop_the_engine() {
         let crash = |engine: &str, path: String| Crash {
@@ -255,7 +349,11 @@ mod tests {
         keep("fmt", Path::new("new"), "3".to_owned());
         recall(Earlier {
             crashes,
-            kept: vec![("fmt".to_owned(), "old".into(), "2".to_owned())],
+            kept: vec![Kept {
+                what: "fmt".to_owned(),
+                path: "old".into(),
+                value: "2".to_owned(),
+            }],
         });
         assert_eq!(
             left_out("sqruff", Path::new("a.sql")).unwrap(),

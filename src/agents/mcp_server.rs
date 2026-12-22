@@ -28,7 +28,6 @@ const LIST_LIFETIME_MS: u64 = 3_600_000;
 type Running = Mutex<HashMap<String, Arc<AtomicBool>>>;
 
 pub(crate) fn serve() -> Result<ExitCode> {
-    crate::crash::runs_once();
     let running = &Running::default();
     std::thread::scope(|scope| {
         for line in std::io::stdin().lock().split(b'\n') {

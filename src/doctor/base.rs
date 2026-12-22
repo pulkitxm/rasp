@@ -148,10 +148,7 @@ pub(crate) fn checkout(root: &Path, sha: &str) -> Result<Tree> {
         .strip_prefix(&top)
         .unwrap_or_else(|_| Path::new(""))
         .to_path_buf();
-    let dir = tempfile::Builder::new()
-        .prefix("rasp-doctor-base-")
-        .tempdir()
-        .context("cannot create a folder for the base commit")?;
+    let dir = crate::crash::folder().context("cannot create a folder for the base commit")?;
     let base_top = dir.path().canonicalize()?;
     extract(&top, sha, &base_top)?;
     for (old, new) in renames(&top, sha)? {

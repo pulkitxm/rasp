@@ -4,6 +4,7 @@ use std::fs::File;
 use std::io::{self, BufWriter, Write, stdout};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::OnceLock;
 use std::sync::mpsc::channel;
 
 use anyhow::Result;
@@ -31,6 +32,23 @@ mod printer;
 pub mod resolve;
 mod stdin;
 mod version;
+
+pub type Finish = fn(&[u8], Vec<u8>) -> Vec<u8>;
+
+static FINISH_NOTEBOOK: OnceLock<Finish> = OnceLock::new();
+
+pub fn finish_notebooks(finish: Finish) {
+    _ = FINISH_NOTEBOOK.set(finish);
+}
+
+pub(crate) fn finished(path: &Path, contents: Vec<u8>) -> io::Result<Vec<u8>> {
+    match FINISH_NOTEBOOK.get() {
+        Some(finish) if path.extension().is_some_and(|ext| ext == "ipynb") => {
+            Ok(finish(&std::fs::read(path)?, contents))
+        }
+        _ => Ok(contents),
+    }
+}
 
 #[derive(Copy, Clone)]
 pub enum ExitStatus {

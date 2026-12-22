@@ -385,7 +385,8 @@ fn a_state_file_of_another_process_is_not_read() {
     .unwrap();
     let output = project
         .command(&["fmt", "a.css"])
-        .env("RASP_CRASH_STATE", format!("1 {}", state.display()))
+        .env("RASP_CRASH_STATE", &state)
+        .env("RASP_CRASH_RESTARTED", "1")
         .output()
         .unwrap();
     assert_eq!(
@@ -454,4 +455,219 @@ fn a_crash_in_loc_and_schema_leaves_out_one_file() {
         "{}",
         text(&output)
     );
+}
+
+#[test]
+fn a_notebook_keeps_its_wide_integers_when_another_file_crashes() {
+    let notebook = "{\n \"cells\": [\n  {\n   \"cell_type\": \"code\",\n   \"execution_count\": null,\n   \"metadata\": {\"id\": 123456789012345678901234567890},\n   \"outputs\": [],\n   \"source\": [\"import os\\n\", \"x=1\"]\n  }\n ],\n \"metadata\": {},\n \"nbformat\": 4,\n \"nbformat_minor\": 5\n}\n";
+    let names: Vec<String> = (0..6).map(|n| format!("n{n}.ipynb")).collect();
+    let mut files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), notebook)).collect();
+    files.push(("z.py", "x=1\n"));
+    for (arguments, engine) in [
+        (&["fmt", "."][..], "ruff format"),
+        (&["lint", "--fix", "."], "ruff"),
+    ] {
+        let expected = Project::new(&files);
+        _ = expected.rasp(arguments, "");
+        for _ in 0..5 {
+            let project = Project::new(&files);
+            let output = project.rasp(arguments, &format!("{engine}=z.py"));
+            assert_left_out(&output, engine, "z.py");
+            for name in &names {
+                assert_eq!(project.read(name), expected.read(name), "{arguments:?}");
+                assert!(
+                    project
+                        .read(name)
+                        .contains("123456789012345678901234567890")
+                );
+                assert_ne!(project.read(name), notebook, "{arguments:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_diff_of_fixes_is_printed_once_for_each_file() {
+    let names: Vec<String> = (0..30).map(|n| format!("n{n}.py")).collect();
+    let mut files: Vec<(&str, &str)> = names
+        .iter()
+        .map(|name| (name.as_str(), "import os\n"))
+        .collect();
+    files.push(("z.py", "import os\n"));
+    let project = Project::new(&files);
+    let output = project.rasp(&["lint", "--diff", "."], "ruff=z.py");
+    assert_left_out(&output, "ruff", "z.py");
+    assert_eq!(
+        stdout(&output).matches("\n+++ ").count(),
+        30,
+        "{}",
+        text(&output)
+    );
+}
+
+#[test]
+fn python_fixes_made_before_the_crash_are_still_counted() {
+    let names: Vec<String> = (0..30).map(|n| format!("n{n}.py")).collect();
+    let mut files: Vec<(&str, &str)> = names
+        .iter()
+        .map(|name| (name.as_str(), "import os\n"))
+        .collect();
+    files.push(("z.py", "import os\n"));
+    let project = Project::new(&files);
+    let output = project.rasp(&["lint", "--fix", "."], "ruff=z.py");
+    assert_left_out(&output, "ruff", "z.py");
+    assert!(stdout(&output).contains("30 fixed"), "{}", text(&output));
+    assert_eq!(project.read("z.py"), "import os\n");
+    assert_eq!(project.read("n7.py"), "");
+}
+
+fn piped(project: &Project, arguments: &[&str], crashes: &str, input: &str) -> Output {
+    let mut child = project
+        .command(arguments)
+        .env("RASP_CRASH_ON", crashes)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(input.as_bytes()).unwrap();
+    drop(stdin);
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn an_agent_hook_still_reports_the_other_files() {
+    let project = Project::new(&[
+        ("a.sh", "<<<<<<< a\n=======\n>>>>>>> b\n"),
+        ("bad.sh", "echo\n"),
+    ]);
+    let payload = serde_json::json!({
+        "cwd": project.folder.path(),
+        "tool_input": { "patch": "*** Update File: a.sh\n*** Update File: bad.sh\n" },
+        "file_path": "a.sh",
+        "path": "bad.sh",
+    });
+    let output = piped(
+        &project,
+        &["hook", "claude", "post-tool"],
+        "check=bad.sh",
+        &payload.to_string(),
+    );
+    assert_left_out(&output, "check", "bad.sh");
+    assert!(text(&output).contains("a.sh:1"), "{}", text(&output));
+}
+
+#[test]
+fn a_server_and_a_run_that_reads_its_input_end_when_they_crash() {
+    let project = Project::new(&[("a.js", "debugger\n")]);
+    let uri = if cfg!(windows) {
+        format!("file:///{}", project.path("a.js").display()).replace('\\', "/")
+    } else {
+        format!("file://{}", project.path("a.js").display())
+    };
+    let message = |body: serde_json::Value| {
+        let body = body.to_string();
+        format!("Content-Length: {}\r\n\r\n{body}", body.len())
+    };
+    let folder = uri.trim_end_matches("/a.js");
+    let messages = [
+        serde_json::json!({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {
+                "processId": null, "rootUri": folder, "capabilities": {},
+                "workspaceFolders": [{ "uri": folder, "name": "a" }],
+            },
+        }),
+        serde_json::json!({ "jsonrpc": "2.0", "method": "initialized", "params": {} }),
+        serde_json::json!({
+            "jsonrpc": "2.0", "method": "textDocument/didOpen",
+            "params": { "textDocument": {
+                "uri": uri, "languageId": "javascript", "version": 1, "text": "debugger\n",
+            } },
+        }),
+    ]
+    .map(message)
+    .concat();
+    let mut child = project
+        .command(&["lint", "--lsp"])
+        .env("RASP_CRASH_ON", "oxlint=a.js")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(messages.as_bytes()).unwrap();
+    let output = child.wait_with_output().unwrap();
+    drop(stdin);
+    assert_left_out(&output, "oxlint", "a.js");
+    let output = piped(
+        &project,
+        &["loc", "--input", "stdin", "."],
+        "the line counter=a.js",
+        "{}",
+    );
+    assert_left_out(&output, "the line counter", "a.js");
+    assert_eq!(stdout(&output), "");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_name_that_is_not_utf_8_does_not_stop_the_recovery() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let project = Project::new(&[("z.css", "a{b:c;}")]);
+    let odd = project
+        .folder
+        .path()
+        .join(std::ffi::OsStr::from_bytes(b"caf\xe9.css"));
+    std::fs::write(&odd, "a{b:c;}").unwrap();
+    let scratch = project
+        .scratch
+        .path()
+        .join(std::ffi::OsStr::from_bytes(b"t\xe9mp"));
+    std::fs::create_dir(&scratch).unwrap();
+    let output = project
+        .command(&["fmt", "."])
+        .env("RASP_CRASH_ON", "the CSS formatter=z.css")
+        .env("TMPDIR", &scratch)
+        .output()
+        .unwrap();
+    assert_left_out(&output, "the CSS formatter", "z.css");
+    assert_ne!(std::fs::read_to_string(&odd).unwrap(), "a{b:c;}");
+    assert_eq!(std::fs::read_dir(&scratch).unwrap().count(), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_run_that_lost_its_state_does_not_start_again() {
+    let project = Project::new(&[("a.css", "a{b:c;}")]);
+    let script = "RASP_CRASH_RESTARTED=$$ RASP_CRASH_STATE=/missing exec \"$0\" fmt .";
+    let output = Command::new("sh")
+        .args(["-c", script])
+        .arg(binary())
+        .current_dir(project.folder.path())
+        .env("RASP_NO_CACHE", "1")
+        .env("RASP_CRASH_ON", "the CSS formatter=a.css")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output));
+    assert_eq!(times(&output, ISSUES), 1, "{}", text(&output));
+}
+
+#[test]
+fn a_doctor_run_that_crashes_reports_no_score() {
+    let project = Project::new(&[
+        ("package.json", "{\"name\":\"a\"}"),
+        ("a.js", "debugger\n"),
+        ("b.js", "debugger\n"),
+    ]);
+    let output = project.rasp(&["doctor"], "oxlint=b.js");
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output));
+    assert!(
+        text(&output).contains("oxlint crashed on"),
+        "{}",
+        text(&output)
+    );
+    assert!(!stdout(&output).contains("/100"), "{}", text(&output));
 }

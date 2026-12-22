@@ -1153,6 +1153,7 @@ fn format_batch(
         };
         let mut unsettled = Vec::new();
         for (path, rel, mut passes, pending) in active {
+            let _working = rasp_crash::working(tool.name(), path);
             let output = results
                 .next()
                 .unwrap_or_else(|| bail!("the formatter returned no result"));

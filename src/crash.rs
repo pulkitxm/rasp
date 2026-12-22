@@ -12,27 +12,32 @@ use serde::{Serialize, de::DeserializeOwned};
 use crate::engine::{Problem, ToolFailure};
 
 const STATE: &str = "RASP_CRASH_STATE";
+const RESTARTED: &str = "RASP_CRASH_RESTARTED";
 const DETAILS: &str = "RASP_CRASH_DETAILS";
 const ISSUES: &str = "https://github.com/pulkitxm/rasp/issues";
 const LONGEST_REASON: usize = 200;
 
-static ALONE: AtomicBool = AtomicBool::new(false);
+static RESTARTS: AtomicBool = AtomicBool::new(false);
+static STUCK: AtomicBool = AtomicBool::new(false);
 static LEADING: AtomicBool = AtomicBool::new(false);
 static FOLDERS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static CRASHED: Mutex<Vec<Crash>> = Mutex::new(Vec::new());
 
 pub(crate) fn watch() {
-    if let Some(earlier) = std::env::var(STATE).ok().and_then(|state| earlier(&state)) {
-        rasp_crash::recall(earlier);
+    if std::env::var(RESTARTED).is_ok_and(|by| cfg!(not(unix)) || by == process()) {
+        match std::env::var_os(STATE).and_then(|path| earlier(Path::new(&path))) {
+            Some(earlier) => rasp_crash::recall(earlier),
+            None => STUCK.store(true, Ordering::Release),
+        }
     }
     std::panic::set_hook(Box::new(crashed));
 }
 
-fn earlier(state: &str) -> Option<Earlier> {
-    let (pid, path) = state.split_once(' ')?;
-    if cfg!(unix) && pid.parse() != Ok(std::process::id()) {
-        return None;
-    }
+fn process() -> String {
+    std::process::id().to_string()
+}
+
+fn earlier(path: &Path) -> Option<Earlier> {
     let text = std::fs::read_to_string(path).ok()?;
     drop(std::fs::remove_file(path));
     serde_json::from_str(&text).ok()
@@ -47,8 +52,18 @@ pub(crate) fn folder() -> std::io::Result<tempfile::TempDir> {
     Ok(folder)
 }
 
-pub(crate) fn runs_once() {
-    ALONE.store(true, Ordering::Release);
+pub(crate) fn may_restart(may: bool) {
+    RESTARTS.store(may, Ordering::Release);
+}
+
+fn remove_folders() {
+    for folder in FOLDERS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+    {
+        drop(std::fs::remove_dir_all(folder));
+    }
 }
 
 fn crashed(info: &PanicHookInfo<'_>) {
@@ -64,8 +79,10 @@ fn crashed(info: &PanicHookInfo<'_>) {
     let again = work
         .as_ref()
         .is_some_and(|work| rasp_crash::left_out(work.engine, &work.path).is_some());
-    let restarts =
-        !ALONE.load(Ordering::Acquire) && !again && work.as_ref().is_some_and(|work| work.optional);
+    let restarts = RESTARTS.load(Ordering::Acquire)
+        && !STUCK.load(Ordering::Acquire)
+        && !again
+        && work.as_ref().is_some_and(|work| work.optional);
     if restarts && let Some(work) = &work {
         CRASHED
             .lock()
@@ -81,13 +98,7 @@ fn crashed(info: &PanicHookInfo<'_>) {
     }
     let _written = rasp_write::wait_and_block();
     crate::child::end_all();
-    for folder in FOLDERS
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .iter()
-    {
-        drop(std::fs::remove_dir_all(folder));
-    }
+    remove_folders();
     #[cfg(feature = "python")]
     crate::ruff_capture::restore_stdout();
     if std::io::stderr().is_terminal() {
@@ -176,9 +187,11 @@ fn restart() -> Result<()> {
     )?;
     file.flush()?;
     let path = file.into_temp_path().keep()?;
-    let state = format!("{} {}", std::process::id(), path.display());
     let mut command = Command::new(this_program()?);
-    _ = command.args(std::env::args_os().skip(1)).env(STATE, state);
+    _ = command
+        .args(std::env::args_os().skip(1))
+        .env(STATE, &path)
+        .env(RESTARTED, process());
     let error = replace_with(&mut command);
     drop(std::fs::remove_file(&path));
     Err(error.into())
@@ -204,7 +217,10 @@ fn replace_with(command: &mut Command) -> std::io::Error {
 #[cfg(not(unix))]
 fn replace_with(command: &mut Command) -> std::io::Error {
     match command.status() {
-        Ok(status) => end(status.code().unwrap_or(2)),
+        Ok(status) => {
+            remove_folders();
+            end(status.code().unwrap_or(2))
+        }
         Err(error) => error,
     }
 }
