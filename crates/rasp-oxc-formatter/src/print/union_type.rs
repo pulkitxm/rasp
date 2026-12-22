@@ -274,11 +274,27 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TSUnionType<'a>> {
         });
 
         if should_indent && !self.needs_parentheses(f) {
-            write!(f, [group(&indent(&format_inner_content))]);
+            let should_expand = is_extends_type_before_line_comment(union_type_at_top, f);
+            write!(f, [group(&indent(&format_inner_content)).should_expand(should_expand)]);
         } else {
             write!(f, [group(&format_inner_content)]);
         }
     }
+}
+
+fn is_extends_type_before_line_comment<'a>(
+    union: &AstNode<'_, 'a, TSUnionType<'a>>,
+    f: &JsFormatter<'_, 'a>,
+) -> bool {
+    let AstNodes::TSConditionalType(conditional) = union.parent() else {
+        return false;
+    };
+    let end = union.span().end;
+    conditional.extends_type.span() == union.span()
+        && f.comments()
+            .all_comments_in_range(end, conditional.true_type.span().start)
+            .take_while(|comment| !comment.preceded_by_newline())
+            .any(Comment::is_line)
 }
 
 #[derive(Clone, Copy, Debug, Default)]

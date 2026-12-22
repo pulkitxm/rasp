@@ -190,3 +190,8 @@ fn computed_factory_names_stay_on_the_first_line() {
 fn broken_return_types_break_curried_arguments() {
     matches_prettier("curried-return-type.ts");
 }
+
+#[test]
+fn unions_in_extends_break_before_a_line_comment() {
+    matches_prettier("extends-union-comment.ts");
+}
