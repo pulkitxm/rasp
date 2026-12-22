@@ -293,6 +293,10 @@
   white-space: nowrap;
   min-width: 0;
 }
+.bench .loose-head :is(th:first-child, td.row-head) {
+  position: static;
+  box-shadow: none;
+}
 .bench .state {
   margin-left: 8px;
   padding: 1px 6px;

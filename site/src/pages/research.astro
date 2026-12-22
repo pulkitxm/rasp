@@ -371,7 +371,7 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
         of {sweep.repos} repositories ran. The checks that failed:
       </p>
       <div
-        class="table data-table wrap-cells"
+        class="table data-table wrap-cells loose-head"
         tabindex="0"
         role="region"
         aria-label="Failed stability checks table"
@@ -432,7 +432,7 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
         Where it is fixed, the pull request carries the before and after.
       </p>
       <div
-        class="table data-table wrap-cells"
+        class="table data-table wrap-cells loose-head"
         tabindex="0"
         role="region"
         aria-label="Stability issues table"
@@ -456,12 +456,14 @@ const ratio = (value: number) => `${value.toFixed(2)}x`;
                 <td>{entry.kind}</td>
                 <td>{entry.problem}</td>
                 <td>
-                  {entry.repos.map((name, index) => (
-                    <>
-                      {index > 0 && ", "}
-                      <a href={github(name)}>{name}</a>
-                    </>
-                  ))}
+                  {entry.repos.length === 0
+                    ? "a synthetic reproduction"
+                    : entry.repos.map((name, index) => (
+                        <>
+                          {index > 0 && ", "}
+                          <a href={github(name)}>{name}</a>
+                        </>
+                      ))}
                 </td>
                 <td>
                   {entry.prs.map((number, index) => (
