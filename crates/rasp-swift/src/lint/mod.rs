@@ -1,14 +1,17 @@
+pub mod access;
 pub mod attributes;
 pub mod calls;
 pub mod commands;
 pub mod config;
 pub mod config_file;
 mod custom_rules;
+pub mod declarations;
 pub mod file;
 mod kinds;
 #[cfg(test)]
 mod marked;
 pub mod options;
+pub mod ordering;
 pub mod report;
 pub mod rules;
 pub mod scopes;

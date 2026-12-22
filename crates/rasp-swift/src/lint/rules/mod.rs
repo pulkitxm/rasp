@@ -4,6 +4,7 @@ mod contains_over_filter_count;
 mod contains_over_filter_is_empty;
 mod contains_over_first_not_nil;
 mod contains_over_range_nil_comparison;
+mod convenience_type;
 mod discouraged_assert;
 mod discouraged_direct_init;
 mod duplicate_conditions;
@@ -12,6 +13,9 @@ mod empty_collection_literal;
 mod empty_count;
 mod empty_string;
 mod fatal_error_message;
+mod file_name;
+mod file_name_no_space;
+mod file_types_order;
 mod first_where;
 mod flatmap_over_map_reduce;
 mod for_where;
@@ -28,6 +32,8 @@ mod legacy_hashing;
 mod legacy_random;
 mod legacy_swiftui_aspect_ratio;
 mod line_length;
+mod missing_docs;
+mod modifier_order;
 mod no_fallthrough_only;
 mod non_optional_string_data_conversion;
 mod prefer_type_checking;
@@ -35,6 +41,7 @@ mod private_swiftui_state;
 mod reduce_boolean;
 mod redundant_nil_coalescing;
 mod redundant_objc_attribute;
+mod required_enum_case;
 mod shorthand_optional_binding;
 mod sorted_first_last;
 mod static_operator;
@@ -42,6 +49,8 @@ mod static_over_final_class;
 mod strict_fileprivate;
 mod superfluous_disable_command;
 mod trailing_whitespace;
+mod type_contents_order;
+mod unavailable_function;
 mod unneeded_override;
 mod unowned_variable_capture;
 mod untyped_error_in_catch;
@@ -115,6 +124,7 @@ pub static RULES: &[Rule] = &[
     contains_over_filter_is_empty::RULE,
     contains_over_first_not_nil::RULE,
     contains_over_range_nil_comparison::RULE,
+    convenience_type::RULE,
     discouraged_assert::RULE,
     discouraged_direct_init::RULE,
     duplicate_conditions::RULE,
@@ -123,6 +133,9 @@ pub static RULES: &[Rule] = &[
     empty_count::RULE,
     empty_string::RULE,
     fatal_error_message::RULE,
+    file_name::RULE,
+    file_name_no_space::RULE,
+    file_types_order::RULE,
     first_where::RULE,
     flatmap_over_map_reduce::RULE,
     for_where::RULE,
@@ -138,6 +151,8 @@ pub static RULES: &[Rule] = &[
     legacy_random::RULE,
     legacy_swiftui_aspect_ratio::RULE,
     line_length::RULE,
+    missing_docs::RULE,
+    modifier_order::RULE,
     no_fallthrough_only::RULE,
     non_optional_string_data_conversion::RULE,
     prefer_type_checking::RULE,
@@ -145,6 +160,7 @@ pub static RULES: &[Rule] = &[
     reduce_boolean::RULE,
     redundant_nil_coalescing::RULE,
     redundant_objc_attribute::RULE,
+    required_enum_case::RULE,
     shorthand_optional_binding::RULE,
     sorted_first_last::RULE,
     static_operator::RULE,
@@ -152,6 +168,8 @@ pub static RULES: &[Rule] = &[
     strict_fileprivate::RULE,
     superfluous_disable_command::RULE,
     trailing_whitespace::RULE,
+    type_contents_order::RULE,
+    unavailable_function::RULE,
     unneeded_override::RULE,
     unowned_variable_capture::RULE,
     untyped_error_in_catch::RULE,
