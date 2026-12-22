@@ -56,6 +56,10 @@ impl Reader {
         self.repairs.negations.push(self.offset(start));
     }
 
+    pub(super) fn plain_bracket(&mut self, start: usize) {
+        self.repairs.negations.push(self.offset(start));
+    }
+
     pub(super) fn plain_parentheses(&mut self, start: usize) {
         self.repairs.plain.push(self.offset(start));
     }

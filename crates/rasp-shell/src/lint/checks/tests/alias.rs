@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use super::super::expand::name;
 use super::cond::source;
 use super::words::flag_text;
 use super::{Lint, Severity};
@@ -45,16 +46,7 @@ pub(super) fn command_word<'a>(tree: &Tree<'a>, id: Id) -> &'a str {
 }
 
 pub(super) fn command_span(tree: &Tree<'_>, id: Id) -> (usize, usize) {
-    let (mut start, mut stop) = tree.span(id);
-    if let Some(stmt) = tree.parent(id) {
-        for id in tree.children(stmt) {
-            if matches!(tree.node(id), Node::Redirect(_)) {
-                let span = tree.span(id);
-                start = start.min(span.0);
-                stop = stop.max(span.1);
-            }
-        }
-    }
+    let (start, stop) = name::command_span(tree, id);
     let text = tree.src.get(start..stop).unwrap_or_default();
     let escaped = text
         .strip_prefix('\\')

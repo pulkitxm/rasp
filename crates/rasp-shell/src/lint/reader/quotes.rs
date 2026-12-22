@@ -197,6 +197,7 @@ impl Reader {
                 (Some('\''), _) => out.push(c),
                 (_, '$') if quote.is_none() && chars.peek() == Some(&'\'') => {}
                 (_, '$' | '`') => return None,
+                (None, '[') if chars.clone().any(|c| c == ']') => return None,
                 (_, '\\') => {
                     let next = chars.next()?;
                     let escaped = quote.is_none() || matches!(next, '$' | '`' | '"' | '\\');

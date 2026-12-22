@@ -1,7 +1,6 @@
 use super::{NOT_POSIX, Parser, follow_err, quote};
 use crate::ast::{ArrayElem, ArrayExpr, Assign, Lit, Word, WordPart};
 use crate::error::Res;
-use crate::lexer::valid_name;
 use crate::token::Token;
 
 impl Parser<'_> {
@@ -18,7 +17,7 @@ impl Parser<'_> {
         } else {
             name
         };
-        valid_name(name)
+        self.name_ok(name)
     }
 
     fn appends(&self) -> bool {
@@ -110,7 +109,7 @@ impl Parser<'_> {
             return Ok(false);
         }
         if self.tok == Token::AssgnParen {
-            if !self.is_zsh() {
+            if !self.is_zsh() && !self.loose {
                 return Err(self.cur_err("arrays cannot be nested"));
             }
             self.tok = Token::LeftParen;
@@ -170,7 +169,9 @@ impl Parser<'_> {
             if self.tok == Token::AssgnParen {
                 return Err(self.cur_err("arrays cannot be nested"));
             }
-            self.follow(left, "[x]", Token::Assgn)?;
+            if !self.loose || self.tok == Token::Assgn {
+                self.follow(left, "[x]", Token::Assgn)?;
+            }
         }
         elem.value = self.get_word()?;
         if elem.value.is_none()

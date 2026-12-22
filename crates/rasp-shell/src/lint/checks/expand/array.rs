@@ -46,7 +46,7 @@ const fn subscript(param: &ParamExp) -> Option<&str> {
     }
 }
 
-pub(super) fn every_element(param: &ParamExp) -> bool {
+pub(in super::super) fn every_element(param: &ParamExp) -> bool {
     match param.prefix {
         ParamPrefix::None => param_name(param) == Some("@") || subscript(param) == Some("@"),
         ParamPrefix::Excl => subscript(param) == Some("@"),

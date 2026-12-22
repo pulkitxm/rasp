@@ -716,9 +716,6 @@ impl Reader {
             self.note_at(1097, self.at);
         }
         for (start, stop) in subscripts {
-            if self.sees_at(stop, "][") {
-                self.fill(stop, stop + 2, '_');
-            }
             self.mask_index(start, stop);
             self.arithmetic_notes(start, stop);
         }

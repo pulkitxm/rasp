@@ -54,6 +54,23 @@ fn binary_op(val: &str) -> Option<Token> {
 }
 
 impl Parser<'_> {
+    fn closes_test(&self) -> bool {
+        self.val == "]]" || (self.loose && self.val == "]")
+    }
+
+    fn test_op(&self) -> Option<Token> {
+        let val = if self.loose {
+            self.val.trim_start_matches('\\')
+        } else {
+            &self.val
+        };
+        match val {
+            "-a" if self.loose => Some(Token::AndAnd),
+            "-o" if self.loose => Some(Token::OrOr),
+            val => binary_op(val),
+        }
+    }
+
     pub(super) fn test_clause(&mut self, stmt: &mut Stmt) -> Res<()> {
         let left = self.pos;
         let old = self.pre_nested(quote::TEST_EXPR);
@@ -62,7 +79,13 @@ impl Parser<'_> {
             return Err(follow_err_exp(left, "[["));
         };
         stmt.comments.append(&mut self.acc_coms);
-        let right = self.matched_rsrv(left, Token::DblLeftBrack, Token::DblRightBrack)?;
+        let right = if self.loose && self.is_word("]") {
+            let right = self.pos;
+            self.next()?;
+            right
+        } else {
+            self.matched_rsrv(left, Token::DblLeftBrack, Token::DblRightBrack)?
+        };
         self.post_nested(old);
         stmt.cmd = Some(Command::Test(Box::new(TestClause { left, right, x })));
         Ok(())
@@ -88,8 +111,8 @@ impl Parser<'_> {
         let op = match self.tok {
             Token::AndAnd | Token::OrOr | Token::RdrIn | Token::RdrOut => self.tok,
             Token::Eof | Token::RightParen => return Ok(x),
-            Token::LitWord if self.val == "]]" => return Ok(x),
-            Token::LitWord => binary_op(&self.val).ok_or_else(|| {
+            Token::LitWord if self.closes_test() => return Ok(x),
+            Token::LitWord => self.test_op().ok_or_else(|| {
                 self.cur_err(format!("not a valid test operator: {}", quoted(&self.val)))
             })?,
             Token::Lit => {
@@ -154,7 +177,7 @@ impl Parser<'_> {
                 x,
             }))));
         }
-        if self.is_word("]]") {
+        if self.tok == Token::LitWord && self.closes_test() {
             return Ok(None);
         }
         Ok(self.get_word()?.map(TestExpr::Word))
