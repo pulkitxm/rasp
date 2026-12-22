@@ -361,3 +361,22 @@ fn line_break_beside_a_comment_in_an_interpolation() {
 fn a_waiting_comment_is_not_printed_inside_a_multi_line_comment() {
     matches_prettier("comment-inside-comment.ts");
 }
+
+#[test]
+fn comments_around_the_semicolon_before_a_keyword_all_stay() {
+    let rasp = Path::new(env!("CARGO_BIN_EXE_rasp"));
+    for text in [
+        "if (a) b\n// first\n; // second\nelse c;\n",
+        "do a\n// first\n; // second\nwhile (b);\n",
+    ] {
+        let formatted = format_stdin(rasp, &["fmt"], "comments.js", text);
+        for comment in ["// first\n", "// second\n"] {
+            assert_eq!(formatted.matches(comment).count(), 1, "{formatted}");
+        }
+    }
+}
+
+#[test]
+fn a_comment_before_the_semicolon_in_front_of_else() {
+    matches_prettier("comment-before-else.js");
+}

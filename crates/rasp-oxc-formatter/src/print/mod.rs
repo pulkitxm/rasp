@@ -740,7 +740,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, DoWhileStatement<'a>> {
         }
 
         // Lexical scan for the keyword's first byte: the gap holds only trivia and `while`
-        let comments = f.context().comments().comments_before_character(body.span().end, b'w');
+        let comments = f.context().comments().comments_before_keyword(body.span().end, b'w');
         if write_comments_between_blocks(comments, f) {
             if is_block_body {
                 write!(f, space());
@@ -1121,7 +1121,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, IfStatement<'a>> {
         if let Some(alternate) = alternate {
             // Lexical scan for the keyword's first byte: the gap holds only trivia and `else`.
             let comments =
-                f.context().comments().comments_before_character(consequent.span().end, b'e');
+                f.context().comments().comments_before_keyword(consequent.span().end, b'e');
             if write_comments_between_blocks(comments, f) {
                 if matches!(consequent.as_ref(), Statement::BlockStatement(_)) {
                     write!(f, space());

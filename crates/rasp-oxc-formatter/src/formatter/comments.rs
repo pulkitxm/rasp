@@ -197,6 +197,13 @@ impl<'a> Comments<'a> {
         self.unprinted_comments().first().map(|c| c.span)
     }
 
+    /// The comments before a keyword that starts with `character` behind a statement that ends at `end`,
+    /// with the ones on their own line before the statement's `;`, which the statement leaves unprinted.
+    pub fn comments_before_keyword(&self, end: u32, character: u8) -> &'a [Comment] {
+        let start = self.first_unprinted_span().map_or(end, |span| span.start.min(end));
+        self.comments_before_character(start, character)
+    }
+
     /// **Critical method**: Advances the printed cursor by one.
     ///
     /// This MUST be called after formatting each comment to maintain system integrity.
