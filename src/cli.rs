@@ -2313,6 +2313,7 @@ fn format_stdin(
             .notes()
             .into_iter()
             .chain(tools::rust::take_notes())
+            .chain(tools::ruby::take_notes())
         {
             writeln!(err, "warning: {note}")?;
         }

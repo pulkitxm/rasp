@@ -4470,6 +4470,7 @@ dependencies = [
  "rasp-oxc-formatter-yaml",
  "rasp-oxc-linter",
  "rasp-oxlint",
+ "rasp-ruby",
  "rayon",
  "regex",
  "regex-syntax",

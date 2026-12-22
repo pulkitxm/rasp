@@ -174,25 +174,7 @@ fn namespace(
             key.ancestors(files, &[".swift-format", ".swift-version"])?;
             key.env(&["TOOLCHAINS", "DEVELOPER_DIR", "SWIFTLY_", "SDKROOT"]);
         }
-        Formatter::Rubocop => {
-            tools::ruby::format_identity(&mut key, root)?;
-            key.ancestors(
-                files,
-                &[
-                    ".rubocop.yml",
-                    ".rubocop_todo.yml",
-                    ".ruby-version",
-                    ".tool-versions",
-                    "Gemfile",
-                    "Gemfile.lock",
-                    "gems.rb",
-                    "gems.locked",
-                ],
-            )?;
-            key.home(&[".rubocop.yml", ".config/rubocop/config.yml"]);
-            key.follow_yaml(&["inherit_from", "require", "plugins"])?;
-            key.env(&["RUBOCOP_", "BUNDLE_", "GEM_", "RUBY", "RBENV_", "ASDF_"]);
-        }
+        Formatter::Rubocop => return None,
         #[cfg(feature = "sql")]
         Formatter::Sqruff => return None,
     }

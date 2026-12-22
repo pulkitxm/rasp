@@ -188,7 +188,7 @@ pub(crate) fn formatter(name: &str) -> Option<Formatter> {
     if php::is_php(name) {
         return Some(Formatter::Mago);
     }
-    if ruby::is_ruby(name) && ruby::available() {
+    if ruby::is_ruby(name) {
         return Some(Formatter::Rubocop);
     }
     if rust::is_rust(name) && rust::can_format() {
@@ -532,7 +532,7 @@ fn run_linter(
         Linter::Clippy => rust::lint(root, files, options.online),
         Linter::Buf => proto::lint(root, files),
         Linter::Mago => php::lint(root, files),
-        Linter::Rubocop => ruby::lint(root, files),
+        Linter::Rubocop => return ruby::lint(root, files),
         Linter::Lychee => Ok(Vec::new()),
         Linter::ClangTidy => {
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
@@ -565,12 +565,6 @@ const DART: Requirement = Requirement {
     available: dart::available,
 };
 
-const RUBOCOP: Requirement = Requirement {
-    name: "RuboCop",
-    install: "run `gem install rubocop`",
-    available: ruby::available,
-};
-
 const GO: Requirement = Requirement {
     name: "Go",
     install: "install Go or set RASP_GO",
@@ -588,7 +582,6 @@ const fn requirement(linter: Linter) -> Option<(&'static Requirement, &'static s
         Linter::Ktlint => Some((&JAVA, "Kotlin")),
         Linter::Java => Some((&JAVA, "Java")),
         Linter::Dart => Some((&DART, "Dart")),
-        Linter::Rubocop => Some((&RUBOCOP, "Ruby")),
         Linter::Govet => Some((&GO, "Go")),
         Linter::Clippy => Some((&CARGO, "Rust")),
         _ => None,
@@ -738,6 +731,7 @@ pub(crate) fn lint(
         .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
         .collect();
     let mut warnings = missing_runtimes(files);
+    warnings.extend(ruby::take_notes());
     warnings.extend(jobs_warning);
     Ok((outcome, failures, warnings))
 }
@@ -827,7 +821,7 @@ const TOOLCHAINS: &[(&str, &str)] = &[
     ("kotlin", "your Java to run ktlint"),
     ("dart", "dart format and dart analyze from your Dart SDK"),
     ("rust", "rustfmt and cargo clippy from your Rust toolchain"),
-    ("ruby", "your RuboCop"),
+    ("ruby", "RuboCop's cops, compiled into rasp"),
     ("java", "your Java to run Checkstyle or PMD"),
     ("sql", "sqruff, compiled into rasp"),
 ];

@@ -567,7 +567,8 @@ pub(crate) fn format_file(
         bail!("no formatter handles {rel}");
     };
     if let Kind::External(formatter) = kind {
-        let formatted = crate::tools::format(formatter, path, text, resolver.external())?;
+        let formatted =
+            on_large_stack(|| crate::tools::format(formatter, path, text, resolver.external()))??;
         return Ok(Some(match range {
             Some(span) => splice_range(text, &formatted, span),
             None => formatted,
@@ -609,6 +610,12 @@ pub(crate) fn run(
         .collect();
     let total = files.len();
     let caches = external_caches(request.root, &files, resolver, mode);
+    crate::tools::ruby::load_configs(
+        files
+            .iter()
+            .filter(|(_, _, kind)| *kind == Kind::External(crate::tools::Formatter::Rubocop))
+            .map(|(path, _, _)| path.as_path()),
+    );
     let (files, batched) = split_batched(files);
     let done = AtomicUsize::new(total - files.len());
     let results = (mode.range.is_none())
@@ -663,6 +670,7 @@ pub(crate) fn run(
         ..Report::default()
     };
     report.notes.extend(crate::tools::rust::take_notes());
+    report.notes.extend(crate::tools::ruby::take_notes());
     let mut broken = BTreeSet::new();
     for (outcome, trace) in outcomes.into_iter().chain(batched_outcomes) {
         report.sources.extend(trace);

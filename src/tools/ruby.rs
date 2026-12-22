@@ -1,13 +1,19 @@
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::OnceLock;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
-use anyhow::{Context as _, Result, bail};
-use serde::Deserialize;
+use anyhow::{Result, anyhow, bail};
+use rasp_ruby::config::{Config, ConfigStore, Environment, Options as ConfigOptions, Unsupported};
+use rasp_ruby::cop::{Offense, Options, Severity as CopSeverity, Status};
+use rasp_ruby::runner::{Error, Outcome, Request, run};
+use rayon::prelude::*;
 
-use super::Found;
-use super::tool_key::Key;
+use super::lint_cache::Linted;
+use super::{FileFailure, Found};
 use crate::diagnostic::Severity;
+
+static STORE: LazyLock<ConfigStore> = LazyLock::new(|| store(Path::new(".")));
+static NOTES: LazyLock<Mutex<BTreeSet<String>>> = LazyLock::new(Mutex::default);
 
 pub(crate) fn is_ruby(name: &str) -> bool {
     name.rsplit_once('.')
@@ -15,157 +21,208 @@ pub(crate) fn is_ruby(name: &str) -> bool {
         || matches!(name, "Gemfile" | "Rakefile")
 }
 
-fn rubocop() -> Option<&'static PathBuf> {
-    static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
-    FOUND
-        .get_or_init(|| {
-            if let Some(path) = std::env::var_os("RASP_RUBOCOP") {
-                return Some(PathBuf::from(path));
-            }
-            let names: &[&str] = if cfg!(windows) {
-                &["rubocop.bat", "rubocop.cmd", "rubocop.exe"]
-            } else {
-                &["rubocop"]
-            };
-            std::env::split_paths(&std::env::var_os("PATH")?).find_map(|dir| {
-                names
-                    .iter()
-                    .map(|name| dir.join(name))
-                    .find(|path| path.is_file())
-            })
-        })
-        .as_ref()
+fn store(root: &Path) -> ConfigStore {
+    let options = ConfigOptions {
+        ignore_unrecognized_cops: true,
+        ..ConfigOptions::default()
+    };
+    ConfigStore::new(root, options, Environment::from_process())
 }
 
-pub(crate) fn format_identity(key: &mut Key, root: &Path) -> Option<()> {
-    let rubocop = rubocop()?;
-    key.binary(rubocop)?;
-    key.probe(rubocop, &["--version"], root)
+pub(crate) fn take_notes() -> Vec<String> {
+    std::mem::take(&mut *NOTES.lock().unwrap_or_else(PoisonError::into_inner))
+        .into_iter()
+        .collect()
 }
 
-pub(crate) fn available() -> bool {
-    rubocop().is_some()
+fn note(text: String) {
+    _ = NOTES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(text);
 }
 
-fn run(
-    args: &[String],
-    stdin: Option<&str>,
-    dir: &Path,
-    limits: crate::child::Limits,
-) -> Result<Output> {
-    let rubocop = rubocop().context("RuboCop is not installed; run `gem install rubocop`")?;
-    let mut command = Command::new(rubocop);
-    _ = command.args(args).current_dir(dir);
-    crate::child::output(&mut command, stdin, limits)
-        .with_context(|| format!("cannot run {}", rubocop.display()))
+fn config(store: &ConfigStore, path: &Path) -> Result<Arc<Config>> {
+    let config = store.for_file(path).map_err(|error| anyhow!("{error}"))?;
+    let extensions: Vec<String> = config
+        .unsupported()
+        .iter()
+        .filter(|item| !matches!(item, Unsupported::Cop(_)))
+        .map(ToString::to_string)
+        .collect();
+    if !extensions.is_empty() {
+        note(format!(
+            "rasp runs RuboCop's own cops only, so it leaves out what {} adds",
+            extensions.join(", ")
+        ));
+    }
+    Ok(config)
+}
+
+pub(crate) fn load_configs<'a>(files: impl Iterator<Item = &'a Path>) {
+    let dirs: BTreeSet<_> = files.filter_map(Path::parent).collect();
+    for dir in dirs {
+        drop(STORE.for_dir(dir));
+    }
+}
+
+fn explain(text: &str, error: Error) -> anyhow::Error {
+    match error {
+        Error::Syntax((offset, message)) => {
+            let line = text.chars().take(offset).filter(|c| *c == '\n').count() + 1;
+            anyhow!("line {line}: {message}")
+        }
+        Error::BrokenByCorrection(_) => {
+            anyhow!("left unchanged, because the corrections would break its syntax")
+        }
+        Error::Config(message) => anyhow!("{message}"),
+    }
+}
+
+fn check_corrections(outcome: &Outcome) -> Result<()> {
+    if let Some(cops) = &outcome.endless {
+        bail!(
+            "left unchanged, because the corrections of {} undo each other",
+            cops.join(" and ")
+        );
+    }
+    Ok(())
 }
 
 pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let args = [
-        "--fix-layout".to_owned(),
-        "--stderr".to_owned(),
-        "--format=quiet".to_owned(),
-        "--stdin".to_owned(),
-        path.display().to_string(),
-    ];
-    let output = run(&args, Some(text), dir, crate::child::Limits::per_file(1))?;
-    if output.status.code().is_none_or(|code| code > 1) {
-        bail!("{}", super::reason(&output));
+    let config = config(&STORE, path)?;
+    if config.file_excluded(path) {
+        return Ok(text.to_owned());
     }
-    Ok(String::from_utf8(output.stdout)?)
+    let request = Request {
+        only: &["Layout"],
+        options: Options {
+            autocorrect: true,
+            stdin: true,
+            ..Options::default()
+        },
+        ..Request::default()
+    };
+    let outcome = run(&path.to_string_lossy(), text, &config, request)
+        .map_err(|error| explain(text, error))?;
+    check_corrections(&outcome)?;
+    if !outcome.same_meaning {
+        bail!("left unchanged, because the layout corrections would change what the code does");
+    }
+    Ok(outcome.output.unwrap_or_else(|| text.to_owned()))
 }
 
-#[derive(Deserialize)]
-struct Report {
-    files: Vec<FileReport>,
+fn inspect(store: &ConfigStore, rel: &str, text: &str, autocorrect: bool) -> Result<Outcome> {
+    let config = config(store, Path::new(rel))?;
+    if config.file_excluded(Path::new(rel)) {
+        return Ok(Outcome::default());
+    }
+    let request = Request {
+        options: Options {
+            autocorrect,
+            safe: true,
+            ..Options::default()
+        },
+        ..Request::default()
+    };
+    run(rel, text, &config, request).map_err(|error| explain(text, error))
 }
 
-#[derive(Deserialize)]
-struct FileReport {
-    path: String,
-    offenses: Vec<Offense>,
+#[cfg(unix)]
+fn make_executable(file: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let mut permissions = std::fs::metadata(file)?.permissions();
+    permissions.set_mode(permissions.mode() | 0o111);
+    std::fs::set_permissions(file, permissions)?;
+    Ok(())
 }
 
-#[derive(Deserialize)]
-struct Offense {
-    severity: String,
-    message: String,
-    cop_name: String,
-    location: Location,
+#[cfg(not(unix))]
+fn make_executable(_: &Path) -> Result<()> {
+    Ok(())
 }
 
-#[derive(Deserialize)]
-struct Location {
-    start_line: usize,
-    start_column: usize,
-    last_line: usize,
-    last_column: usize,
+fn fix_file(store: &ConfigStore, root: &Path, file: &Path) -> Result<bool> {
+    let text = std::fs::read_to_string(file)?;
+    let outcome = inspect(store, &crate::engine::relative(root, file), &text, true)?;
+    check_corrections(&outcome)?;
+    if outcome.make_executable {
+        make_executable(file)?;
+    }
+    if let Some(output) = &outcome.output {
+        std::fs::write(file, output)?;
+    }
+    Ok(outcome.output.is_some())
 }
 
 pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
-    if !available() {
-        return Ok(0);
-    }
-    let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
-    for chunk in files.chunks(256) {
-        let mut args = vec!["--autocorrect".to_owned(), "--format=quiet".to_owned()];
-        args.extend(chunk.iter().map(|p| crate::engine::relative(root, p)));
-        let output = run(
-            &args,
-            None,
-            root,
-            crate::child::Limits::per_file(chunk.len()),
-        )?;
-        if output.status.code().is_none_or(|code| code > 1) {
-            bail!("rubocop --autocorrect failed: {}", super::reason(&output));
-        }
-    }
-    Ok(files
-        .iter()
-        .zip(before)
-        .filter(|(file, old)| std::fs::read(file).ok() != *old)
-        .count())
+    let store = store(root);
+    let fixed = crate::fmt::on_large_stacks(|| {
+        files
+            .par_iter()
+            .map(|file| {
+                fix_file(&store, root, file).unwrap_or_else(|error| {
+                    note(format!(
+                        "{}: {error:#}",
+                        crate::engine::relative(root, file)
+                    ));
+                    false
+                })
+            })
+            .filter(|fixed| *fixed)
+            .count()
+    })?;
+    Ok(fixed)
 }
 
-pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
-    if !available() {
-        return Ok(Vec::new());
+fn found(path: &str, offense: Offense) -> Found {
+    Found {
+        rule: format!("rubocop/{}", offense.cop),
+        severity: if offense.severity >= CopSeverity::Warning {
+            Severity::Error
+        } else {
+            Severity::Warn
+        },
+        path: path.to_owned(),
+        line: offense.line,
+        column: offense.column + 1,
+        end_line: offense.last_line,
+        end_column: offense.last_column,
+        message: offense.message,
+        fixes: Vec::new(),
     }
-    let mut found = Vec::new();
-    for chunk in files.chunks(256) {
-        let mut args = vec!["--format=json".to_owned(), "--force-exclusion".to_owned()];
-        args.extend(chunk.iter().map(|p| crate::engine::relative(root, p)));
-        let output = run(
-            &args,
-            None,
-            root,
-            crate::child::Limits::per_file(chunk.len()),
-        )?;
-        let Ok(report) = serde_json::from_slice::<Report>(&output.stdout) else {
-            bail!("rubocop failed: {}", super::reason(&output));
-        };
-        for file in report.files {
-            let path = crate::engine::relative(root, &root.join(&file.path));
-            for offense in file.offenses {
-                found.push(Found {
-                    rule: format!("rubocop/{}", offense.cop_name),
-                    severity: if matches!(offense.severity.as_str(), "fatal" | "error" | "warning")
-                    {
-                        Severity::Error
-                    } else {
-                        Severity::Warn
-                    },
-                    path: path.clone(),
-                    line: offense.location.start_line,
-                    column: offense.location.start_column,
-                    end_line: offense.location.last_line,
-                    end_column: offense.location.last_column,
-                    message: offense.message,
-                    fixes: Vec::new(),
-                });
-            }
+}
+
+pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
+    let store = store(root);
+    let results: Vec<_> = crate::fmt::on_large_stacks(|| {
+        files
+            .par_iter()
+            .map(|file| {
+                let rel = crate::engine::relative(root, file);
+                let outcome = std::fs::read_to_string(file)
+                    .map_err(anyhow::Error::from)
+                    .and_then(|text| inspect(&store, &rel, &text, false));
+                (rel, outcome)
+            })
+            .collect()
+    })?;
+    let mut linted = Linted::default();
+    for (path, outcome) in results {
+        match outcome {
+            Ok(outcome) => linted.found.extend(
+                outcome
+                    .offenses
+                    .into_iter()
+                    .filter(|offense| offense.status != Status::Disabled)
+                    .map(|offense| found(&path, offense)),
+            ),
+            Err(error) => linted.failed.push(FileFailure {
+                tool: "rasp",
+                path,
+                reason: format!("{error:#}"),
+            }),
         }
     }
-    Ok(found)
+    Ok(linted)
 }
