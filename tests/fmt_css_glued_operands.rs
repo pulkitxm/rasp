@@ -89,6 +89,24 @@ fn a_sign_before_a_sign_or_beside_a_slash_keeps_its_space() {
 }
 
 #[test]
+fn comments_and_addresses_beside_a_slash_do_not_hide_the_sign() {
+    for sheet in [
+        "$half: 1 / // see a/b\n  - 2;\n",
+        "$half: 1 / // see http://x.y/z/\n  - 2;\n",
+        "$half: 1 // c /\n  / - 2;\n",
+        "$half: 1 // c */\n  / - 2;\n",
+        "a { b: url(http://a.b/x.png); c: 1 / - 2; }",
+        "a { b: \"http://a.b\" 1 / - 2; }",
+        "$s: \"//cdn/x\"; $half: 1 / - 2;",
+        "$s: \"é\"; $half: 1 /\r\n - 2;",
+    ] {
+        let once = formatted("input.scss", sheet);
+        assert!(once.contains("- 2;"), "{once}");
+        assert_eq!(formatted("input.scss", &once), once);
+    }
+}
+
+#[test]
 fn a_sign_that_decides_nothing_loses_its_space() {
     assert_values(
         "scss",
@@ -114,6 +132,8 @@ fn a_glued_double_minus_in_less_stays_an_operation() {
             ("50%--(1%)", "50%--(1%)"),
             ("@m[@b]--1px", "@m[@b]--1px"),
             ("abs(1)--@b", "abs(1)--@b"),
+            ("#fff--@a", "#fff--@a"),
+            ("1px--@b", "1px--@b"),
         ],
     );
 }

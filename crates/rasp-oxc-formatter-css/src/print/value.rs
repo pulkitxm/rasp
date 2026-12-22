@@ -1947,7 +1947,9 @@ fn base_separator(
         return Separator::Tight;
     }
     let is_variable_apart = matches!(curr, ComponentValue::LessVariable(_))
-        && !(i > 1 && computes(&values[i - 2]) && values[i - 2].span().end == prev.span().start);
+        && !(i > 1 && computes(&values[i - 2]) && values[i - 2].span().end == prev.span().start)
+        && !(matches!(prev, ComponentValue::HexColor(_))
+            && source.text_for(&to_span(prev.span())).ends_with("--"));
     if gap_empty
         && ends_with(prev, '-', source)
         && !is_variable_apart
@@ -2258,7 +2260,7 @@ pub(super) fn write_component_value<'a>(
             let expr_start = unary.expr.span().start;
             let gap = f.context().source_text().slice_range(unary.op.span.end, expr_start);
             if !keyword_not
-                && (is_func_like(&unary.expr) || sign_needs_its_space(unary, source))
+                && (is_func_like(&unary.expr) || sign_needs_its_space(unary, f.context()))
                 && !gap.is_empty()
                 && gap.trim_ascii().is_empty()
             {
