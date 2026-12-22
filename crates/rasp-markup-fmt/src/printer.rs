@@ -627,6 +627,9 @@ impl<'a> Printer<'a, '_> {
         let (Some(first), Some(last)) = (nodes.first(), nodes.last()) else {
             return EMPTY;
         };
+        if place.pre {
+            return indent(Doc::List(self.children(nodes, place, false)));
+        }
         let start_line = first.starts_with_line_break();
         let end_line = last.ends_with_line_breaks(1);
         let line = |has_space: bool| {
@@ -666,7 +669,11 @@ impl<'a> Printer<'a, '_> {
             self.ignore_next = false;
             return match node.kind {
                 Kind::Text(text) => Doc::List(block_breaks(text)),
-                _ => self.raw(node.start, node.end),
+                _ if place.pre => self.raw(node.start, node.end),
+                _ => {
+                    let written = self.text.get(node.start..node.end).unwrap_or_default();
+                    Doc::List(block_breaks(written.trim_end_matches(is_space)))
+                }
             };
         }
         let inner = Place {
@@ -809,7 +816,12 @@ impl<'a> Printer<'a, '_> {
             single_line: true,
             ..Js::default()
         };
-        let mut docs = vec![Doc::Text("{#each "), self.js(each.expression, js)];
+        let expression = if each.context.is_none() && each.expression.contains("//") {
+            as_written(each.expression)
+        } else {
+            self.js(each.expression, js)
+        };
+        let mut docs = vec![Doc::Text("{#each "), expression];
         if each.context.is_some() {
             docs.push(Doc::Text(" as"));
             docs.push(self.pattern(each.context));
@@ -932,9 +944,9 @@ impl<'a> Printer<'a, '_> {
             return self.embedded_tag(element.name, &element.attributes, content, ignored);
         }
         let name = element.name;
-        let pre = place.pre
-            || (regular
-                && (name.eq_ignore_ascii_case("pre") || name.eq_ignore_ascii_case("textarea")));
+        let opens_pre =
+            regular && (name.eq_ignore_ascii_case("pre") || name.eq_ignore_ascii_case("textarea"));
+        let pre = place.pre || opens_pre;
         let is_block = self.is_block_element(&element);
         let is_inline = regular && !is_block && !pre;
         let supported = !(name == "template"
@@ -945,7 +957,10 @@ impl<'a> Printer<'a, '_> {
                 )
             }));
         let is_empty = element.children.iter().all(|node| {
-            node.is_blank_text() && (!pre || matches!(node.kind, Kind::Text("" | "\n")))
+            let Kind::Text(text) = node.kind else {
+                return false;
+            };
+            text.is_empty() || (opens_pre && text == "\n") || (!pre && is_blank(text))
         });
         let doctype = name.eq_ignore_ascii_case("!doctype");
         let source = self.text.as_bytes();

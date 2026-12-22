@@ -206,13 +206,26 @@ pub(crate) fn holds_code(attributes: &[Attribute<'_>]) -> bool {
     let Some(kind) = attribute_text(attributes, "type") else {
         return true;
     };
-    let kind = kind.trim().to_ascii_lowercase();
-    kind.is_empty()
-        || ["module", "importmap"].contains(&kind.as_str())
-        || ["babel", "jsx", "json", "script", "ts"]
-            .iter()
-            .any(|end| kind.ends_with(end))
+    let kind = kind.split(';').next().unwrap_or_default().trim();
+    let kind = kind.to_ascii_lowercase();
+    let name = kind.strip_prefix("text/").unwrap_or(&kind);
+    let name = name.strip_prefix("application/").unwrap_or(name);
+    name.ends_with("json") || CODE_TYPES.contains(&name)
 }
+
+const CODE_TYPES: [&str; 11] = [
+    "",
+    "babel",
+    "ecmascript",
+    "importmap",
+    "javascript",
+    "jsx",
+    "module",
+    "ts",
+    "tsx",
+    "typescript",
+    "x-javascript",
+];
 
 pub(crate) fn is_space(c: char) -> bool {
     matches!(c, '\t' | '\n' | '\x0c' | '\r' | ' ')

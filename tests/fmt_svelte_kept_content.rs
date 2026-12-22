@@ -53,7 +53,7 @@ fn a_comment_after_the_last_attribute_stays_in_the_tag() {
 fn an_unfinished_closing_tag_takes_nothing_with_it() {
     for source in [
         "<script>\nlet a\n</script\n\n<Widget name=\"x\" />\n<p   >text</p>\n",
-        "<p   >text</p>\n<style>\na{b:c}\n</style\n<!-- a long note -->\n",
+        "<p   >text</p>\n<style>\na{ b:c }\n</style\n<!-- a long note -->\n",
         "<textarea>a</textarea\n<Widget   name=\"x\" />\n",
     ] {
         let project = tempfile::tempdir().unwrap();
@@ -73,7 +73,7 @@ fn an_unfinished_closing_tag_takes_nothing_with_it() {
     }
     check(
         "{}",
-        "<style>\na{b:c}\n</style  \n>\n",
+        "<style>\na{ b:c }\n</style  \n>\n",
         "<style>\n  a {\n    b: c;\n  }\n</style>\n",
     );
 }
@@ -112,4 +112,37 @@ fn text_that_is_not_code_stays_as_written() {
         "<div>\n  <script type=\"text/javascript\">\na( )\n  </script>\n</div>\n",
         "<div>\n  <script type=\"text/javascript\">\n    a();\n  </script>\n</div>\n",
     );
+}
+
+#[test]
+fn preformatted_text_keeps_every_line_break_around_blocks() {
+    check(
+        "{}",
+        "<pre><code>{#each lines as line}\n{line}\n{/each}</code></pre>\n",
+        "<pre><code\n    >{#each lines as line}\n{line}\n{/each}</code\n  ></pre>\n",
+    );
+    for source in [
+        "<pre>x\n{#if a}\n  one\n    two\n{:else if b}\n <b>q</b>\n{:else}\n  z\n{/if}</pre>\n",
+        "<pre>{#await p}\n  w\n{:then v}\n  {v}\n{/await}{#key a}\n k\n{/key}</pre>\n",
+        "<pre>x<b>\n</b>y<C>\n</C></pre>\n",
+    ] {
+        check("{}", source, source);
+    }
+    check("{}", "<pre>\n</pre>\n", "<pre></pre>\n");
+}
+
+#[test]
+fn a_line_comment_in_an_each_without_a_name_stays_in_its_brackets() {
+    for source in [
+        "{#each [1, 2 // c\n], i}{i}{/each}\n",
+        "{#each f(a // c\n)}q{/each}\n",
+    ] {
+        check("{}", source, source);
+    }
+}
+
+#[test]
+fn an_ignored_element_without_a_closing_tag_stays_as_written() {
+    let source = "<ul>\n  <!-- prettier-ignore -->\n  <li>b   c\n  <li>d</li>\n</ul>\n<ul>\n  <!-- prettier-ignore -->\n  <li>b   c\n</ul>\n";
+    check("{}", source, source);
 }
