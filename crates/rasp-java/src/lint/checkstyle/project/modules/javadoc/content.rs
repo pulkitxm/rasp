@@ -175,6 +175,7 @@ pub fn summary(options: &mut Options<'_>) -> Check {
         let forbidden = summaries::Forbidden {
             is_forbidden: &|text| pattern.finds(text),
             longest: LONGEST,
+            reads_sentence: true,
         };
         summaries::check(file, doc, &forbidden, found);
     })
