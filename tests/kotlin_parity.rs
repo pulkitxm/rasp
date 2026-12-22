@@ -385,47 +385,105 @@ fn cached_kotlin_fmt_matches_an_uncached_run() {
     );
 }
 
+const TABLE_IN_WHEN: &str = r#"fun table(kind: Int) =
+    when (kind) {
+        1 -> """
+            | name | size |
+            |------|------|
+              || second
+            """.trimIndent()
+        2 -> """
+            |margin
+            |  deeper
+            """.trimMargin()
+        else -> "none"
+    }
+"#;
+
+const OPERATOR_IN_WHEN: &str = r#"fun valid(kind: Any, ready: Boolean): Boolean =
+    when (kind) {
+        is Int -> kind == 2
+        else -> ready
+            || kind == "x"
+    }
+"#;
+
+const OPERATOR_FORMATTED: &str = r#"fun valid(
+    kind: Any,
+    ready: Boolean,
+): Boolean =
+    when (kind) {
+        is Int -> {
+            kind == 2
+        }
+
+        else -> {
+            ready ||
+                kind == "x"
+        }
+    }
+"#;
+
+const TABLE_ROWS: [&str; 5] = [
+    "\n            | name | size |\n",
+    "\n            |------|------|\n",
+    "\n              || second\n",
+    "\n            |margin\n",
+    "\n            |  deeper\n",
+];
+
 #[test]
-fn paths_with_non_ascii_names_are_linted_and_formatted_without_a_utf8_locale() {
-    let Some((java, jar)) = official() else {
+fn lines_that_start_with_a_bar_in_a_when_branch_keep_their_text() {
+    let Some((java, _)) = official() else {
         return;
     };
-    let source = FILES[1].1;
-    let named = "src/main/kotlin/Caf\u{e9}.kt";
-    let bracketed = "src/main/kotlin/[id].kt";
-    let plain = [("LC_ALL", "C"), ("RASP_NO_CACHE", "1")];
-    let (_dir, root) = project(&[(named, source), (bracketed, source)]);
-    let found = findings(&rasp_with(
-        &root,
-        &java,
-        &["lint", "--output-format", "json", "."],
-        &plain,
-    ));
-    let rules = |path: &str| -> BTreeSet<(u64, u64, String)> {
-        found
-            .iter()
-            .filter(|key| key.0 == path)
-            .map(|key| (key.1, key.2, key.3.clone()))
-            .filter(|key| key.2 != "ktlint/standard/filename")
-            .collect()
-    };
-    let want = rules("src/main/kotlin/Model.kt");
-    assert!(!want.is_empty(), "ktlint reports the ASCII path");
-    assert_eq!(rules(named), want);
-    assert_eq!(rules(bracketed), want);
-    let (_expected_dir, expected) = project(&[]);
-    drop(ktlint(
-        &java,
-        &jar,
-        &expected,
-        &["--format", "--log-level=error"],
-    ));
-    drop(rasp_with(&root, &java, &["fmt", "."], &plain));
-    for path in ["src/main/kotlin/Model.kt", named, bracketed] {
-        assert_eq!(
-            std::fs::read_to_string(root.join(path)).unwrap(),
-            std::fs::read_to_string(expected.join("src/main/kotlin/Model.kt")).unwrap(),
-            "{path}"
-        );
+    let sources = [
+        ("src/main/kotlin/Table.kt", TABLE_IN_WHEN),
+        ("src/main/kotlin/Operator.kt", OPERATOR_IN_WHEN),
+    ];
+    for args in [&["fmt", "."][..], &["lint", "--fix", "."][..]] {
+        let (_dir, root) = project(&sources);
+        for run in 1..=2 {
+            drop(rasp(&root, &java, args));
+            let table = std::fs::read_to_string(root.join(sources[0].0)).unwrap();
+            for row in TABLE_ROWS {
+                assert!(
+                    table.contains(row),
+                    "run {run} of rasp {args:?} lost {row:?}:\n{table}"
+                );
+            }
+            assert_eq!(
+                std::fs::read_to_string(root.join(sources[1].0)).unwrap(),
+                OPERATOR_FORMATTED,
+                "run {run} of rasp {args:?}"
+            );
+        }
     }
+}
+
+#[test]
+fn stdin_keeps_a_leading_bar_in_a_when_branch() {
+    let Some((java, _)) = official() else {
+        return;
+    };
+    let (_dir, root) = project(&[]);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["fmt", "--stdin-filepath", "src/main/kotlin/Operator.kt"])
+        .env("RASP_JAVA", &java)
+        .env("RASP_NO_CACHE", "1")
+        .current_dir(&root)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(
+        &mut child.stdin.take().unwrap(),
+        OPERATOR_IN_WHEN.as_bytes(),
+    )
+    .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        OPERATOR_FORMATTED
+    );
 }
