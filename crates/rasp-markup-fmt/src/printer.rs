@@ -1346,9 +1346,7 @@ impl<'s> DocGen<'s> for NativeAttribute<'s> {
                         Cow::from(value)
                     }
                 }
-                Language::Svelte if is_type_params => {
-                    Cow::from(ctx.format_type_params(value, value_start))
-                }
+                Language::Svelte if is_type_params => Cow::from(value),
                 Language::Svelte => {
                     if let Some((expr, value_start)) = lone_expr {
                         let (formatted_expr, expr) = format_svelte_attr_expr(
