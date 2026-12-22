@@ -69,8 +69,8 @@ const guide: CommandGuide = {
               ],
               [
                 "Java",
-                "Checkstyle 14.5.0, or PMD 7.30.0",
-                "managed, runs on your Java",
+                "Google style from Checkstyle 14.5.0, or the quickstart rules of PMD 7.30.0",
+                "compiled into rasp; with your own rules file, managed and on your Java",
                 "`checkstyle/WhitespaceAround`, `pmd/UnnecessaryImport`",
               ],
               [
@@ -263,7 +263,7 @@ const guide: CommandGuide = {
             ],
             [
               "`[lint.java]`",
-              "`engine` is `checkstyle` (the default) or `pmd`. `config` names the rules file. Without it, rasp looks for `checkstyle.xml` or `config/checkstyle/checkstyle.xml`, or for PMD `pmd.xml`, `pmd-ruleset.xml` or `config/pmd/pmd.xml`, and falls back to Google style or PMD's quickstart rules.",
+              "`engine` is `checkstyle` (the default) or `pmd`. `config` names the rules file. Without it, rasp looks for `checkstyle.xml` or `config/checkstyle/checkstyle.xml`, or for PMD `pmd.xml`, `pmd-ruleset.xml` or `config/pmd/pmd.xml`, and falls back to Google style or PMD's quickstart rules. The fallback rules are built into rasp and need no Java and no download. With your own rules file, rasp runs the official tool on your Java.",
             ],
             [
               "`[lint.terraform]`",
@@ -385,7 +385,7 @@ const guide: CommandGuide = {
           list: [
             "`[rules]` levels apply to the official tools and sqruff only. Configure ruff in `[lint.python]` or `ruff.toml`, and oxlint in `.oxlintrc.json`.",
             "`--fix` applies every fix a tool offers, including fixes for rules you set to `off` in `[rules]`.",
-            "If a tool cannot run, rasp still lints with the others and prints their findings, then prints `rasp: hadolint failed: ...` or the like for the broken tool and exits `2`. Java and Kotlin linting need a working `java`, Dart linting the Dart SDK, Ruby linting RuboCop, Go linting `go` and Rust linting `cargo`. When one is missing, or is a stub such as the macOS `/usr/bin/java` without a JDK, rasp skips those files with one warning, like `warning: Java is not installed, so Java and Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA`, and the exit code comes from the other tools.",
+            "If a tool cannot run, rasp still lints with the others and prints their findings, then prints `rasp: hadolint failed: ...` or the like for the broken tool and exits `2`. Kotlin linting, and Java linting with your own Checkstyle or PMD file, need a working `java`, Dart linting the Dart SDK, Ruby linting RuboCop, Go linting `go` and Rust linting `cargo`. When one is missing, or is a stub such as the macOS `/usr/bin/java` without a JDK, rasp skips those files with one warning, like `warning: Java is not installed, so Java and Kotlin files were not linted; install a JDK or set JAVA_HOME or RASP_JAVA`, and the exit code comes from the other tools.",
             "`go vet` runs per module and fails when the module does not build, for example with C files in a Go package that does not use cgo. A Terraform file that does not parse is a `tflint/error` finding at its position, and the other modules are still linted.",
             "`dart analyze` runs per package, so Dart files outside a folder with `pubspec.yaml` are not analyzed.",
             "The first run that meets a managed language downloads its tool. [Downloads and offline use](/docs/languages/#how-tools-are-installed) explains retries, `RASP_OFFLINE=1` and what fails without a network.",

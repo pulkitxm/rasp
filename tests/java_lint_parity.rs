@@ -26,7 +26,31 @@ const FILES: &[(&str, &str)] = &[
     ),
 ];
 
-fn project(config: Option<&str>) -> (tempfile::TempDir, PathBuf) {
+fn cases(folder: &str) -> Vec<(String, Vec<u8>)> {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("crates/rasp-java/tests")
+        .join(folder);
+    let mut found: Vec<_> = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "java")
+        })
+        .map(|path| {
+            let name = path.file_name().unwrap().to_str().unwrap();
+            (format!("cases/{name}"), std::fs::read(&path).unwrap())
+        })
+        .collect();
+    found.extend(
+        FILES
+            .iter()
+            .map(|(name, text)| ((*name).to_owned(), text.as_bytes().to_vec())),
+    );
+    found
+}
+
+fn project(files: &[(String, Vec<u8>)], config: Option<&str>) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     _ = Command::new("git")
@@ -34,7 +58,7 @@ fn project(config: Option<&str>) -> (tempfile::TempDir, PathBuf) {
         .current_dir(&root)
         .status()
         .unwrap();
-    for (rel, text) in FILES {
+    for (rel, text) in files {
         let path = root.join(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
@@ -45,20 +69,16 @@ fn project(config: Option<&str>) -> (tempfile::TempDir, PathBuf) {
     (dir, root)
 }
 
-fn rasp(root: &Path, java: &Path, args: &[&str]) -> std::process::Output {
-    Command::new(env!("CARGO_BIN_EXE_rasp"))
-        .args(args)
+fn rasp_findings(root: &Path, java: &Path, prefix: &str) -> BTreeSet<Key> {
+    let output = Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--output-format", "json", "."])
         .current_dir(root)
         .env("RASP_JAVA", java)
         .env_remove("RASP_CHECKSTYLE")
         .env_remove("RASP_PMD")
         .env_remove("GITHUB_ACTIONS")
         .output()
-        .unwrap()
-}
-
-fn rasp_findings(root: &Path, java: &Path, prefix: &str) -> BTreeSet<Key> {
-    let output = rasp(root, java, &["lint", "--output-format", "json", "."]);
+        .unwrap();
     assert!(
         output.status.code().is_some_and(|code| code < 2),
         "rasp lint failed: {}",
@@ -96,118 +116,45 @@ fn relative(root: &Path, path: &str) -> String {
         .replace('\\', "/")
 }
 
-#[test]
-fn lint_matches_checkstyle() {
+fn checkstyle(root: &Path, config: &str, names: &[String]) -> Option<BTreeSet<Key>> {
     let (Some(java), Some(jar)) = (parity("RASP_PARITY_JAVA"), parity("RASP_PARITY_CHECKSTYLE"))
     else {
-        return;
+        return None;
     };
-    let (_dir, root) = project(None);
-    let output = Command::new(&java)
+    let output = Command::new(java)
         .arg("-jar")
-        .arg(&jar)
-        .args(["-c", "/google_checks.xml"])
-        .args(FILES.iter().map(|(rel, _)| *rel))
-        .current_dir(&root)
+        .arg(jar)
+        .args(["-c", config])
+        .args(names)
+        .current_dir(root)
         .output()
         .unwrap();
     let pattern =
         regex::Regex::new(r"^\[(?:WARN|ERROR|INFO)\] (.+?):(\d+):(?:(\d+):)? .* \[(\w+)\]$")
             .unwrap();
-    let want: BTreeSet<Key> = String::from_utf8_lossy(&output.stdout)
+    let found = String::from_utf8_lossy(&output.stdout)
         .lines()
         .filter_map(|line| pattern.captures(line))
         .map(|caps| {
             (
-                relative(&root, &caps[1]),
+                relative(root, &caps[1]),
                 caps[2].parse().unwrap(),
                 caps.get(3).map_or(1, |m| m.as_str().parse().unwrap()),
                 format!("checkstyle/{}", &caps[4]),
             )
         })
         .collect();
-    assert!(want.len() >= 5, "{want:?}");
-    assert_eq!(rasp_findings(&root, &java, "checkstyle/"), want);
+    Some(found)
 }
 
-#[test]
-fn lint_over_many_chunks_matches_one_checkstyle_run() {
-    let (Some(java), Some(jar)) = (parity("RASP_PARITY_JAVA"), parity("RASP_PARITY_CHECKSTYLE"))
-    else {
-        return;
-    };
-    let (_dir, root) = project(None);
-    let names: Vec<String> = (0..600)
-        .map(|n| format!("src/main/java/demo/many/Item{n}.java"))
-        .collect();
-    std::fs::create_dir_all(root.join("src/main/java/demo/many")).unwrap();
-    for (n, name) in names.iter().enumerate() {
-        std::fs::write(
-            root.join(name),
-            format!(
-                "package demo.many;\nimport java.util.List;\npublic class Item{n} {{\n  int Value{n};\n  void set(int v){{ if(v==1){{}} Value{n}=v; }}\n}}\n"
-            ),
-        )
-        .unwrap();
-    }
-    let output = Command::new(&java)
-        .arg("-jar")
-        .arg(&jar)
-        .args(["-c", "/google_checks.xml"])
-        .args(FILES.iter().map(|(rel, _)| *rel))
-        .args(&names)
-        .current_dir(&root)
-        .output()
-        .unwrap();
-    let pattern =
-        regex::Regex::new(r"^\[(?:WARN|ERROR|INFO)\] (.+?):(\d+):(?:(\d+):)? .* \[(\w+)\]$")
-            .unwrap();
-    let want: BTreeSet<Key> = String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .filter_map(|line| pattern.captures(line))
-        .map(|caps| {
-            (
-                relative(&root, &caps[1]),
-                caps[2].parse().unwrap(),
-                caps.get(3).map_or(1, |m| m.as_str().parse().unwrap()),
-                format!("checkstyle/{}", &caps[4]),
-            )
-        })
-        .collect();
-    let files: BTreeSet<&str> = want.iter().map(|key| key.0.as_str()).collect();
-    assert_eq!(
-        files.len(),
-        names.len() + FILES.len(),
-        "every file has findings"
-    );
-    assert_eq!(rasp_findings(&root, &java, "checkstyle/"), want);
-}
-
-#[test]
-fn lint_matches_pmd() {
+fn pmd(root: &Path, rules: &str, names: &[String]) -> Option<BTreeSet<Key>> {
     let (Some(java), Some(pmd)) = (parity("RASP_PARITY_JAVA"), parity("RASP_PARITY_PMD")) else {
-        return;
+        return None;
     };
-    let (_dir, root) = project(Some("[lint.java]\nengine = \"pmd\"\n"));
-    let output = Command::new(&pmd)
-        .args([
-            "check",
-            "--no-cache",
-            "--no-progress",
-            "-f",
-            "json",
-            "-R",
-            "rulesets/java/quickstart.xml",
-            "-d",
-        ])
-        .arg(
-            FILES
-                .iter()
-                .map(|(rel, _)| *rel)
-                .collect::<Vec<_>>()
-                .join(","),
-        )
-        .current_dir(&root)
+    let output = Command::new(pmd)
+        .args(["check", "--no-cache", "--no-progress", "-f", "json", "-R"])
+        .args([rules, "-d", &names.join(",")])
+        .current_dir(root)
         .env("JAVA_HOME", java.parent().unwrap().parent().unwrap())
         .output()
         .unwrap();
@@ -217,17 +164,114 @@ fn lint_matches_pmd() {
             String::from_utf8_lossy(&output.stderr)
         )
     });
-    let mut want = BTreeSet::new();
+    let mut found = BTreeSet::new();
     for file in report["files"].as_array().unwrap() {
         for violation in file["violations"].as_array().unwrap() {
-            _ = want.insert((
-                relative(&root, file["filename"].as_str().unwrap()),
+            _ = found.insert((
+                relative(root, file["filename"].as_str().unwrap()),
                 violation["beginline"].as_u64().unwrap(),
                 violation["begincolumn"].as_u64().unwrap(),
                 format!("pmd/{}", violation["rule"].as_str().unwrap()),
             ));
         }
     }
-    assert!(want.len() >= 3, "{want:?}");
-    assert_eq!(rasp_findings(&root, &java, "pmd/"), want);
+    Some(found)
+}
+
+fn names(files: &[(String, Vec<u8>)]) -> Vec<String> {
+    files.iter().map(|(name, _)| name.clone()).collect()
+}
+
+fn assert_same(found: &BTreeSet<Key>, want: &BTreeSet<Key>) {
+    let missing: Vec<&Key> = want.difference(found).take(20).collect();
+    let extra: Vec<&Key> = found.difference(want).take(20).collect();
+    assert!(
+        missing.is_empty() && extra.is_empty(),
+        "missing {missing:#?}\nextra {extra:#?}"
+    );
+}
+
+#[test]
+fn built_in_rules_match_checkstyle() {
+    let files = cases("checkstyle");
+    let (_dir, root) = project(&files, None);
+    let Some(want) = checkstyle(&root, "/google_checks.xml", &names(&files)) else {
+        return;
+    };
+    assert!(want.len() >= 1000, "{}", want.len());
+    let found = rasp_findings(&root, Path::new("no-java-here"), "checkstyle/");
+    assert_same(&found, &want);
+}
+
+#[test]
+fn built_in_rules_match_pmd() {
+    let files = cases("pmd");
+    let (_dir, root) = project(&files, Some("[lint.java]\nengine = \"pmd\"\n"));
+    let Some(want) = pmd(&root, "rulesets/java/quickstart.xml", &names(&files)) else {
+        return;
+    };
+    assert!(want.len() >= 300, "{}", want.len());
+    let found = rasp_findings(&root, Path::new("no-java-here"), "pmd/");
+    assert_same(&found, &want);
+}
+
+#[test]
+fn a_checkstyle_file_of_the_project_runs_checkstyle_in_chunks() {
+    let mut files = cases("checkstyle");
+    files.extend((0..600).map(|n| {
+        let text = format!("package demo.many;\n\nclass Item{n} {{\n\tint value;\n}}\n");
+        (format!("many/Item{n}.java"), text.into_bytes())
+    }));
+    files.push((
+        "checkstyle.xml".to_owned(),
+        concat!(
+            "<?xml version=\"1.0\"?>\n",
+            "<!DOCTYPE module PUBLIC \"-//Checkstyle//DTD Checkstyle Configuration 1.3//EN\"\n",
+            "  \"https://checkstyle.org/dtds/configuration_1_3.dtd\">\n",
+            "<module name=\"Checker\">\n",
+            "  <module name=\"FileTabCharacter\"/>\n",
+            "</module>\n",
+        )
+        .as_bytes()
+        .to_vec(),
+    ));
+    let (_dir, root) = project(&files, None);
+    let sources: Vec<String> = names(&files)
+        .into_iter()
+        .filter(|name| name.ends_with(".java"))
+        .collect();
+    let Some(want) = checkstyle(&root, "checkstyle.xml", &sources) else {
+        return;
+    };
+    assert!(want.len() >= 600, "{}", want.len());
+    let java = parity("RASP_PARITY_JAVA").unwrap();
+    assert_same(&rasp_findings(&root, &java, "checkstyle/"), &want);
+}
+
+#[test]
+fn a_pmd_file_of_the_project_runs_pmd() {
+    let mut files = cases("pmd");
+    files.push((
+        "pmd.xml".to_owned(),
+        concat!(
+            "<?xml version=\"1.0\"?>\n",
+            "<ruleset name=\"own\" xmlns=\"http://pmd.sourceforge.net/ruleset/2.0.0\">\n",
+            "  <description>Own rules</description>\n",
+            "  <rule ref=\"category/java/codestyle.xml/ShortVariable\"/>\n",
+            "</ruleset>\n",
+        )
+        .as_bytes()
+        .to_vec(),
+    ));
+    let (_dir, root) = project(&files, Some("[lint.java]\nengine = \"pmd\"\n"));
+    let sources: Vec<String> = names(&files)
+        .into_iter()
+        .filter(|name| name.ends_with(".java"))
+        .collect();
+    let Some(want) = pmd(&root, "pmd.xml", &sources) else {
+        return;
+    };
+    assert!(want.len() >= 10, "{}", want.len());
+    let java = parity("RASP_PARITY_JAVA").unwrap();
+    assert_same(&rasp_findings(&root, &java, "pmd/"), &want);
 }

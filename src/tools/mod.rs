@@ -536,7 +536,7 @@ fn run_linter(
         Linter::ClangTidy => {
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
         }
-        Linter::Java => java::lint(root, files, &config.lint.java),
+        Linter::Java => return java::lint(root, files, &config.lint.java),
         Linter::Tflint => terraform::lint(root, files, &config.lint.terraform),
         #[cfg(feature = "sql")]
         Linter::Sqruff => sql::lint(root, files),
@@ -582,10 +582,14 @@ const CARGO: Requirement = Requirement {
     available: rust::available,
 };
 
-const fn requirement(linter: Linter) -> Option<(&'static Requirement, &'static str)> {
+fn requirement(
+    linter: Linter,
+    root: &Path,
+    config: &Config,
+) -> Option<(&'static Requirement, &'static str)> {
     match linter {
         Linter::Ktlint => Some((&JAVA, "Kotlin")),
-        Linter::Java => Some((&JAVA, "Java")),
+        Linter::Java if java::needs_java(root, &config.lint.java) => Some((&JAVA, "Java")),
         Linter::Dart => Some((&DART, "Dart")),
         Linter::Rubocop => Some((&RUBOCOP, "Ruby")),
         Linter::Govet => Some((&GO, "Go")),
@@ -594,11 +598,11 @@ const fn requirement(linter: Linter) -> Option<(&'static Requirement, &'static s
     }
 }
 
-fn missing_runtimes(files: &[PathBuf]) -> Vec<String> {
+fn missing_runtimes(root: &Path, config: &Config, files: &[PathBuf]) -> Vec<String> {
     let mut skipped: BTreeMap<&'static str, (&'static str, BTreeSet<&'static str>)> =
         BTreeMap::new();
     for engine in files.iter().filter_map(|file| linter(file)) {
-        if let Some((needed, language)) = requirement(engine)
+        if let Some((needed, language)) = requirement(engine, root, config)
             && !(needed.available)()
         {
             skipped
@@ -729,14 +733,16 @@ pub(crate) fn lint(
     outcome.files_checked = files
         .iter()
         .filter_map(|file| linter(file))
-        .filter(|engine| requirement(*engine).is_none_or(|(needed, _)| (needed.available)()))
+        .filter(|engine| {
+            requirement(*engine, root, config).is_none_or(|(needed, _)| (needed.available)())
+        })
         .count();
     outcome.duration = started.elapsed();
     outcome.failed = failures
         .iter()
         .map(|(linter, error)| ToolFailure::new(linter.tool(), error))
         .collect();
-    let mut warnings = missing_runtimes(files);
+    let mut warnings = missing_runtimes(root, config, files);
     warnings.extend(jobs_warning);
     Ok((outcome, failures, warnings))
 }
@@ -775,10 +781,6 @@ const ECOSYSTEMS: &[Ecosystem] = &[
     Ecosystem {
         name: "c-family",
         tools: &[&cfamily::CLANG_FORMAT, &cfamily::CLANG_TIDY],
-    },
-    Ecosystem {
-        name: "java",
-        tools: &[&java::CHECKSTYLE],
     },
     Ecosystem {
         name: "protobuf",
@@ -827,7 +829,10 @@ const TOOLCHAINS: &[(&str, &str)] = &[
     ("dart", "dart format and dart analyze from your Dart SDK"),
     ("rust", "rustfmt and cargo clippy from your Rust toolchain"),
     ("ruby", "your RuboCop"),
-    ("java", "your Java to run Checkstyle or PMD"),
+    (
+        "java",
+        "rules compiled into rasp, and your Java only for a Checkstyle or PMD file of the project",
+    ),
     ("sql", "sqruff, compiled into rasp"),
 ];
 
