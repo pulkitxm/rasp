@@ -231,3 +231,22 @@ fn a_registry_dependency_is_not_downloaded_and_a_warning_says_so() {
     assert!(!shown.contains("buf/COMPILE"), "{shown}");
     assert!(shown.contains("buf.build/googleapis/googleapis"), "{shown}");
 }
+
+#[test]
+fn a_file_outside_the_lint_that_does_not_compile_gives_a_warning() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(root.join("good.proto"), "syntax = \"proto3\";\n").unwrap();
+    std::fs::create_dir_all(root.join("third_party")).unwrap();
+    std::fs::write(
+        root.join("third_party/broken.proto"),
+        "syntax = \"proto3\";\n\nmessage A {\n  Missing b = 1;\n}\n",
+    )
+    .unwrap();
+    let output = rasp(&root, &["lint", "."]);
+    let shown = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        shown.contains("third_party/broken.proto:4:3: ") && shown.contains("were not checked"),
+        "{shown}"
+    );
+}

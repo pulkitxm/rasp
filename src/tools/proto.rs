@@ -36,10 +36,24 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
         let input = crate::engine::relative(root, &dir);
         let input = if input.is_empty() { "." } else { &input };
         let report = buf::lint(&project, input).map_err(|error| anyhow!("{input}: {error}"))?;
+        let unchecked = report
+            .findings
+            .iter()
+            .filter(|finding| finding.rule == buf::COMPILE && !wanted.contains(&finding.path))
+            .map(|finding| {
+                format!(
+                    "{}:{}:{}: {}. The buf rules were not checked in the files that need it.",
+                    finding.path,
+                    finding.range.start_line.max(1),
+                    finding.range.start_column.max(1),
+                    finding.message
+                )
+            });
         let notices: Vec<String> = report
             .notices
             .iter()
             .map(|notice| format!("{}: {}", notice.path, notice.message))
+            .chain(unchecked)
             .collect();
         super::notes(&notices);
         found.extend(
