@@ -1018,11 +1018,11 @@ fn write_token_pair_space<'a>(
             | Token::Comma(_)
             | Token::Colon(_)
             | Token::Semicolon(_)
-            | Token::Equal(_)
             | Token::DotDotDot(_)
             | Token::Dot(_),
         ) => false,
-        (Token::Equal(_) | Token::Dot(_), _) => false,
+        (Token::Dot(_), _) => false,
+        (_, Token::Equal(_)) | (Token::Equal(_), _) => gap,
         (_, Token::LParen(_)) if j == 1 && hug_lparen => false,
         (Token::Colon(_) | Token::Comma(_), _) => true,
         (Token::Ident(_), Token::Asterisk(_))
