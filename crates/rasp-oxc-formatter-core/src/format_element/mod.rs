@@ -11,7 +11,7 @@ use std::hash::{Hash, Hasher};
 use std::ops::Deref;
 use std::ptr;
 
-use oxc_allocator::ArenaVec;
+use oxc_allocator::{Allocator, ArenaVec};
 
 use crate::{IndentWidth, LineWidth, string_width};
 
@@ -293,6 +293,16 @@ impl<'a> BestFittingElement<'a> {
             "Requires at least the least expanded and most expanded variants"
         );
 
+        Self { variants: ThinSlice::new(variants.into_arena_slice()) }
+    }
+
+    #[must_use]
+    pub fn map_variants(
+        &self,
+        allocator: &'a Allocator,
+        map: impl FnMut(&'a [FormatElement<'a>]) -> &'a [FormatElement<'a>],
+    ) -> Self {
+        let variants = ArenaVec::from_iter_in(self.variants().iter().copied().map(map), &allocator);
         Self { variants: ThinSlice::new(variants.into_arena_slice()) }
     }
 

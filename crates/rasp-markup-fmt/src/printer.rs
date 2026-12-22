@@ -1670,34 +1670,28 @@ impl<'s> DocGen<'s> for SvelteAwaitBlock<'s> {
     {
         let mut head = Vec::with_capacity(5);
         head.push(Doc::text("{#await "));
-        head.push(Doc::text(ctx.format_expr(self.expr.0, false, self.expr.1)));
+        head.push(ctx.single_line_expr(self.expr));
 
         if let Some(then) = self.then_binding {
-            head.push(Doc::line_or_space());
+            head.push(Doc::space());
             head.push(Doc::text("then"));
-            if let Some((binding, start)) = then {
+            if let Some(binding) = then {
                 head.push(Doc::space());
-                head.push(Doc::text(ctx.format_binding(binding, start, state)));
+                head.push(ctx.single_line_pattern(binding, state));
             }
         }
 
         if let Some(catch) = self.catch_binding {
-            head.push(Doc::line_or_space());
+            head.push(Doc::space());
             head.push(Doc::text("catch"));
-            if let Some((binding, start)) = catch {
+            if let Some(binding) = catch {
                 head.push(Doc::space());
-                head.push(Doc::text(ctx.format_binding(binding, start, state)));
+                head.push(ctx.single_line_pattern(binding, state));
             }
         }
 
-        let mut docs = Vec::with_capacity(5);
-        docs.push(
-            Doc::list(head)
-                .nest(ctx.indent_width)
-                .append(Doc::line_or_nil())
-                .append(Doc::char('}'))
-                .group(),
-        );
+        head.push(Doc::char('}'));
+        let mut docs = head;
         docs.push(format_control_structure_block_children(
             &self.children,
             ctx,
@@ -1723,9 +1717,9 @@ impl<'s> DocGen<'s> for SvelteCatchBlock<'s> {
         F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
     {
         let children = format_control_structure_block_children(&self.children, ctx, state);
-        if let Some((binding, start)) = self.binding {
+        if let Some(binding) = self.binding {
             Doc::text("{:catch ")
-                .append(Doc::text(ctx.format_binding(binding, start, state)))
+                .append(ctx.single_line_pattern(binding, state))
                 .append(Doc::char('}'))
                 .append(children)
         } else {
@@ -1741,13 +1735,10 @@ impl<'s> DocGen<'s> for SvelteEachBlock<'s> {
     {
         let mut docs = Vec::with_capacity(5);
         docs.push(Doc::text("{#each "));
-        docs.extend(reflow_with_indent(
-            &ctx.format_expr(self.expr.0, false, self.expr.1),
-            false,
-        ));
+        docs.push(ctx.single_line_expr(self.expr));
         if let Some(binding) = self.binding {
             docs.push(Doc::text(" as "));
-            docs.push(Doc::text(ctx.format_binding(binding.0, binding.1, state)));
+            docs.push(ctx.single_line_pattern(binding, state));
         }
 
         if let Some(index) = self.index {
@@ -1755,9 +1746,9 @@ impl<'s> DocGen<'s> for SvelteEachBlock<'s> {
             docs.push(Doc::text(index));
         }
 
-        if let Some((key, start)) = self.key {
+        if let Some(key) = self.key {
             docs.push(Doc::text(" ("));
-            docs.push(Doc::text(ctx.format_expr(key, false, start)));
+            docs.push(ctx.single_line_expr(key));
             docs.push(Doc::char(')'));
         }
 
@@ -1786,7 +1777,7 @@ impl<'s> DocGen<'s> for SvelteElseIfBlock<'s> {
         F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
     {
         Doc::text("{:else if ")
-            .append(Doc::text(ctx.format_expr(self.expr.0, false, self.expr.1)))
+            .append(ctx.single_line_expr(self.expr))
             .append(Doc::char('}'))
             .append(format_control_structure_block_children(
                 &self.children,
@@ -1803,7 +1794,7 @@ impl<'s> DocGen<'s> for SvelteIfBlock<'s> {
     {
         let mut docs = Vec::with_capacity(5);
         docs.push(Doc::text("{#if "));
-        docs.push(Doc::text(ctx.format_expr(self.expr.0, false, self.expr.1)));
+        docs.push(ctx.single_line_expr(self.expr));
         docs.push(Doc::char('}'));
         docs.push(format_control_structure_block_children(
             &self.children,
@@ -1864,7 +1855,7 @@ impl<'s> DocGen<'s> for SvelteKeyBlock<'s> {
         F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
     {
         Doc::text("{#key ")
-            .append(Doc::text(ctx.format_expr(self.expr.0, false, self.expr.1)))
+            .append(ctx.single_line_expr(self.expr))
             .append(Doc::char('}'))
             .append(format_control_structure_block_children(
                 &self.children,
@@ -1915,9 +1906,9 @@ impl<'s> DocGen<'s> for SvelteThenBlock<'s> {
     {
         let mut docs = Vec::with_capacity(5);
         docs.push(Doc::text("{:then"));
-        if let Some((binding, start)) = self.binding {
+        if let Some(binding) = self.binding {
             docs.push(Doc::space());
-            docs.push(Doc::text(ctx.format_binding(binding, start, state)));
+            docs.push(ctx.single_line_pattern(binding, state));
         }
         docs.push(Doc::char('}'));
         docs.push(format_control_structure_block_children(

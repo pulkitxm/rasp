@@ -5,11 +5,11 @@ use markup_fmt::{ExprKind, Expressions, FlatExpr, Place};
 use oxc_allocator::{Allocator, ArenaVec};
 use oxc_formatter::{
     ExpressionLayout, JsEmbeddedIn, JsFormatOptions, JsRoot, ProgramLayout, ProgramSemicolons,
-    QuoteStyle, Semicolons, SourceType,
+    QuoteProperties, QuoteStyle, Semicolons, SourceType,
 };
 use oxc_formatter_core::{
     Document, EmbeddedIr, FormatElement, FormatOptions, FormatSession, IndentWidth, InputKind,
-    LineEnding, PrintMode, PrintWidth, SessionServices, Tag, text_width,
+    LineEnding, LineMode, PrintMode, PrintWidth, SessionServices, Tag, text_width,
 };
 
 use super::super::options::Options;
@@ -29,6 +29,12 @@ impl SvelteExpressions<'_> {
         let mut settings = Settings::new(self.0, code);
         match kind {
             ExprKind::InAttribute => settings.js.quote_style = QuoteStyle::Single,
+            ExprKind::Pattern => {
+                settings.js.quote_properties = QuoteProperties::Preserve;
+                if code.contains('\'') {
+                    settings.js.quote_style = QuoteStyle::Single;
+                }
+            }
             ExprKind::Declaration => settings.js.semicolons = Semicolons::AsNeeded,
             _ => {}
         }
@@ -42,10 +48,13 @@ impl SvelteExpressions<'_> {
         let allocator = Allocator::default();
         let session = FormatSession::with_services(&allocator, InputKind::PhysicalFile, services);
         let root = match kind {
-            ExprKind::Expression | ExprKind::InAttribute => {
+            ExprKind::Expression | ExprKind::InAttribute | ExprKind::SingleLine => {
                 JsRoot::Expression(expression(ExpressionLayout::Statement))
             }
             ExprKind::Declarator => JsRoot::Expression(expression(ExpressionLayout::Bare)),
+            ExprKind::Pattern => JsRoot::FunctionParams {
+                parens_when_many: false,
+            },
             ExprKind::Declaration | ExprKind::Signature => JsRoot::Program {
                 semicolons: ProgramSemicolons::AsOptions,
                 layout: ProgramLayout::Bare,
@@ -68,12 +77,13 @@ impl SvelteExpressions<'_> {
             None,
         )
         .ok()?;
-        let ir = if kind == ExprKind::Signature {
-            signature(&ir)?
-        } else {
-            &ir
-        };
-        print(&allocator, ir, &options)
+        match kind {
+            ExprKind::SingleLine | ExprKind::Pattern => {
+                print(&allocator, &without_lines(&ir, &allocator), &options)
+            }
+            ExprKind::Signature => print(&allocator, signature(&ir)?, &options),
+            _ => print(&allocator, &ir, &options),
+        }
     }
 
     fn print(
@@ -107,9 +117,8 @@ impl SvelteExpressions<'_> {
     }
 
     fn ends_in_comment(&self, text: &str) -> bool {
-        let last_line = text.lines().next_back().unwrap_or_default();
         text.ends_with("*/")
-            || last_line.contains("//")
+            || text.contains("//")
                 && self
                     .format(&format!("[{text}]"), ExprKind::Expression, |_, _, _| {
                         Some(())
@@ -124,7 +133,7 @@ impl SvelteExpressions<'_> {
         skipped: &mut usize,
     ) -> ControlFlow<()> {
         for element in elements {
-            if skip(element, skipped) {
+            if skip(element, PrintMode::Expanded, skipped) {
                 continue;
             }
             let text = match element {
@@ -202,13 +211,13 @@ fn signature<'i, 'a>(function: &'i [FormatElement<'a>]) -> Option<&'i [FormatEle
     signature.get(..signature.len() - spaces)
 }
 
-fn skip(element: &FormatElement<'_>, skipped: &mut usize) -> bool {
+fn skip(element: &FormatElement<'_>, printed: PrintMode, skipped: &mut usize) -> bool {
     match element {
         FormatElement::Tag(Tag::StartConditionalContent(condition)) => {
             let mode = if condition.group_id().is_some() {
                 PrintMode::Flat
             } else {
-                PrintMode::Expanded
+                printed
             };
             if *skipped > 0 || condition.mode() != mode {
                 *skipped += 1;
@@ -220,5 +229,64 @@ fn skip(element: &FormatElement<'_>, skipped: &mut usize) -> bool {
             true
         }
         _ => *skipped > 0,
+    }
+}
+
+fn space_arguments(call: &mut ArenaVec<'_, FormatElement<'_>>) {
+    let is_text = |element: &&FormatElement<'_>| !matches!(element, FormatElement::Tag(_));
+    if call
+        .iter()
+        .find(is_text)
+        .is_some_and(|first| is_token(first, "("))
+        && call
+            .iter()
+            .rfind(is_text)
+            .is_some_and(|last| is_token(last, ")"))
+        && let Some(open) = call.iter().position(|element| is_token(element, "("))
+        && let Some(close) = call.iter().rposition(|element| is_token(element, ")"))
+    {
+        call.insert(close, FormatElement::Space);
+        call.insert(open + 1, FormatElement::Space);
+    }
+}
+
+fn without_lines<'a>(
+    elements: &[FormatElement<'a>],
+    allocator: &'a Allocator,
+) -> ArenaVec<'a, FormatElement<'a>> {
+    let mut out = ArenaVec::with_capacity_in(elements.len(), &allocator);
+    push_without_lines(elements, allocator, &mut 0, &mut out);
+    out
+}
+
+fn push_without_lines<'a>(
+    elements: &[FormatElement<'a>],
+    allocator: &'a Allocator,
+    skipped: &mut usize,
+    out: &mut ArenaVec<'a, FormatElement<'a>>,
+) {
+    for element in elements {
+        if skip(element, PrintMode::Flat, skipped) {
+            continue;
+        }
+        match element {
+            FormatElement::Line(LineMode::Soft) => {}
+            FormatElement::Line(LineMode::SoftOrSpace) => out.push(FormatElement::Space),
+            FormatElement::Interned(inner) => push_without_lines(inner, allocator, skipped, out),
+            FormatElement::BestFitting(best) => {
+                let last = best.most_expanded();
+                out.push(FormatElement::BestFitting(best.map_variants(
+                    allocator,
+                    |variant| {
+                        let mut elements = without_lines(variant, allocator);
+                        if std::ptr::eq(variant, last) {
+                            space_arguments(&mut elements);
+                        }
+                        elements.into_arena_slice()
+                    },
+                )));
+            }
+            element => out.push(element.clone()),
+        }
     }
 }

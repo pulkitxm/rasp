@@ -29,6 +29,8 @@ pub(crate) struct Expr {
 pub enum ExprKind {
     Expression,
     InAttribute,
+    SingleLine,
+    Pattern,
     Declarator,
     Declaration,
     Signature,

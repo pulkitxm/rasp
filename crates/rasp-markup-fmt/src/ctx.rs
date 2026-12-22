@@ -139,6 +139,20 @@ where
         })
     }
 
+    pub(crate) fn single_line_expr<'d>(&mut self, (code, start): (&str, usize)) -> Doc<'d> {
+        self.embed_expr(code, ExprKind::SingleLine)
+            .unwrap_or_else(|| Doc::text(self.format_expr(code, false, start)))
+    }
+
+    pub(crate) fn single_line_pattern<'d>(
+        &mut self,
+        (code, start): (&str, usize),
+        state: &State,
+    ) -> Doc<'d> {
+        self.embed_expr(code, ExprKind::Pattern)
+            .unwrap_or_else(|| Doc::text(self.format_binding(code, start, state)))
+    }
+
     pub(crate) fn format_expr(&mut self, code: &str, attr: bool, start: usize) -> String {
         match self.try_format_expr(code, attr, start) {
             Ok(formatted) => formatted,
