@@ -135,7 +135,12 @@ fn annotations(file: &File<'_>, found: &mut Vec<Finding>) {
 }
 
 fn covers(file: &File<'_>, range: &Range, finding: &Finding) -> bool {
-    let at = |offset: u32| (file.line(offset), file.column(offset));
+    let at = |offset: u32| {
+        let index = file.line_index(offset);
+        let before = &file.source[file.line_start(index)..offset as usize];
+        let column = u32::try_from(before.chars().count() + 1).unwrap_or(u32::MAX);
+        (file.line(offset), column)
+    };
     let (start, end) = (at(range.start), range.end.map(at));
     match finding.column {
         Some(column) => {

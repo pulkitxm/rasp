@@ -7,10 +7,11 @@ mod summary;
 mod tree;
 
 use super::Rule;
-use crate::ast::{Class, ClassKind, Data, Id};
+use crate::ast::{Class, ClassKind, Data, Id, Method};
 use crate::lint::{File, Finding};
-use crate::token::TokenKind;
+use crate::token::{Keyword, TokenKind};
 use std::collections::{HashMap, HashSet};
+use tree::Doc;
 
 pub(super) const RULES: &[Rule] = &[check];
 
@@ -36,9 +37,11 @@ impl Docs {
         for (id, node) in file.nodes() {
             if let Some(index) = by_start.get(&node.start)
                 && is_documented(file, id)
+                && !is_detached(file, id, *index)
             {
                 valid[*index] = true;
                 lines.insert(file.line(node.start));
+                lines.extend(comments.get(*index).map(|comment| file.line(comment.start)));
             }
         }
         Self {
@@ -81,56 +84,125 @@ fn is_documented(file: &File<'_>, id: Id) -> bool {
     }
 }
 
+fn is_detached(file: &File<'_>, id: Id, comment: usize) -> bool {
+    let start = file.ast[id].start;
+    let between = file.lexed.comments.get(comment + 1..).unwrap_or_default();
+    matches!(file.data(id), Data::Package { .. })
+        && file
+            .next(start)
+            .is_some_and(|token| token.kind == TokenKind::Keyword(Keyword::Package))
+        && between
+            .iter()
+            .take_while(|other| other.start < start)
+            .any(|other| file.text(other.start, other.end).starts_with("/*"))
+}
+
 fn is_field(class: &Class<'_>, id: Id) -> bool {
     !class.record_components.contains(&id)
 }
 
 fn check(file: &File<'_>, found: &mut Vec<Finding>) {
+    if file
+        .lexed
+        .tokens
+        .first()
+        .is_none_or(|token| token.kind == TokenKind::Eof)
+    {
+        return;
+    }
     let docs = Docs::new(file);
     missing::check(file, &docs, found);
     comments::location(file, &docs, found);
     comments::position(file, &docs, found);
     comments::plain(file, &docs, found);
-    let mut done = vec![false; file.lexed.comments.len()];
-    for (id, node) in file.nodes() {
-        let Some(index) = docs.by_start.get(&node.start).copied() else {
+    let mut targets: Vec<(usize, Id)> = file
+        .nodes()
+        .filter_map(|(id, node)| Some((*docs.by_start.get(&node.start)?, id)))
+        .filter(|(index, id)| docs.is_valid(*index) && is_documented(file, *id))
+        .collect();
+    targets.sort_unstable();
+    targets.dedup_by_key(|(index, _)| *index);
+    let mut shared: Option<(u32, Result<Doc<'_>, u32>)> = None;
+    for (index, id) in targets {
+        let Some(comment) = file.lexed.comments.get(index) else {
             continue;
         };
-        if done[index] || !is_documented(file, id) {
-            continue;
+        let line = file.line(comment.start);
+        let parse = || Doc::parse(file, comment.start + 3, comment.end - 2);
+        match &shared {
+            Some((first, doc)) if *first == line => {
+                repeated(file, id, doc, parse, found);
+            }
+            _ => {
+                let doc = parse();
+                documented(file, id, &doc, found);
+                shared = Some((line, doc));
+            }
         }
-        done[index] = true;
-        documented(file, id, index, found);
     }
 }
 
-fn documented(file: &File<'_>, id: Id, index: usize, found: &mut Vec<Finding>) {
-    let Some(comment) = file.lexed.comments.get(index) else {
-        return;
-    };
-    let method = match file.data(id) {
+fn checked<'f, 's>(file: &'f File<'s>, id: Id) -> Option<&'f Method<'s>> {
+    match file.data(id) {
         Data::Method(method) if method::is_checked(file, id, method) => Some(method),
         _ => None,
-    };
-    match tree::Doc::parse(file, comment.start + 3, comment.end - 2) {
+    }
+}
+
+fn repeated<'s>(
+    file: &'s File<'_>,
+    id: Id,
+    shared: &Result<Doc<'s>, u32>,
+    parse: impl Fn() -> Result<Doc<'s>, u32>,
+    found: &mut Vec<Finding>,
+) {
+    let mut more = Vec::new();
+    match shared {
         Ok(doc) => {
-            summary::check(file, &doc, found);
-            content::paragraphs(file, &doc, found);
-            content::blocks(file, &doc, is_ordered(file, id), found);
-            content::asterisks(file, &doc, found);
+            if let Ok(own) = parse() {
+                content::alignment(file, &own, &[], found);
+            }
+            if let Some(method) = checked(file, id) {
+                method::check(file, doc, id, method, &mut more);
+            }
+        }
+        Err(at) if checked(file, id).is_some() => {
+            more.push(content::line_finding(
+                file,
+                "JavadocMethod",
+                *at,
+                UNREADABLE,
+            ));
+        }
+        Err(_) => {}
+    }
+    more.retain(|finding| !found.contains(finding));
+    found.append(&mut more);
+}
+
+fn documented(file: &File<'_>, id: Id, doc: &Result<Doc<'_>, u32>, found: &mut Vec<Finding>) {
+    let method = checked(file, id);
+    match doc {
+        Ok(doc) => {
+            summary::check(file, doc, found);
+            content::paragraphs(file, doc, found);
+            content::blocks(file, doc, is_ordered(file, id), found);
+            content::alignment(file, doc, &doc.nodes, found);
+            content::asterisks(file, doc, found);
             if let Some(method) = method {
-                method::check(file, &doc, id, method, found);
+                method::check(file, doc, id, method, found);
             }
         }
         Err(at) => {
             let method = method.map(|_| "JavadocMethod");
             for rule in PARSED.into_iter().chain(method) {
-                let message = "The Javadoc comment has a syntax error here";
-                found.push(content::line_finding(file, rule, at, message));
+                found.push(content::line_finding(file, rule, *at, UNREADABLE));
             }
         }
     }
 }
+
+const UNREADABLE: &str = "The Javadoc comment has a syntax error here";
 
 const PARSED: [&str; 9] = [
     "AtclauseOrder",
@@ -145,12 +217,22 @@ const PARSED: [&str; 9] = [
 ];
 
 fn is_ordered(file: &File<'_>, id: Id) -> bool {
+    let is_qualified = |modifiers: Id, ty: Option<Id>| {
+        missing::is_plain(file, modifiers)
+            && ty.and_then(|ty| missing::qualifier(file, ty)).is_some()
+    };
     match file.data(id) {
         Data::Class(class) => class.kind != ClassKind::Annotation,
-        Data::Variable(variable) => !variable.enum_constant,
-        Data::Method(_) => !file.parent(id).is_some_and(|parent| {
-            matches!(file.data(parent), Data::Class(class) if class.kind == ClassKind::Annotation)
-        }),
+        Data::Variable(variable) => {
+            !variable.enum_constant && !is_qualified(variable.modifiers, variable.ty)
+        }
+        Data::Method(method) => {
+            let parent = file.parent(id).map(|parent| file.data(parent));
+            let is_generic = !method.type_params.is_empty();
+            !(is_generic && missing::is_plain(file, method.modifiers))
+                && !is_qualified(method.modifiers, method.return_type)
+                && !matches!(parent, Some(Data::Class(class)) if class.kind == ClassKind::Annotation)
+        }
         _ => false,
     }
 }

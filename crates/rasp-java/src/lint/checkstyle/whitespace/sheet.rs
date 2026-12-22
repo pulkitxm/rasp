@@ -3,7 +3,7 @@ use crate::lint::{File, Finding};
 use crate::token::{Token, TokenKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(super) struct Marks(u32);
+pub struct Marks(u32);
 
 impl Marks {
     pub const BINARY: Self = Self(1);
@@ -13,7 +13,6 @@ impl Marks {
     pub const CASE_END: Self = Self(1 << 4);
     pub const LABEL_COLON: Self = Self(1 << 5);
     pub const CAST: Self = Self(1 << 6);
-    pub const ANNOTATION_START: Self = Self(1 << 7);
     pub const ANNOTATION_END: Self = Self(1 << 8);
     pub const ANNOTATION_ARGUMENTS: Self = Self(1 << 9);
     pub const YIELD: Self = Self(1 << 10);
@@ -44,7 +43,7 @@ impl Marks {
     }
 }
 
-pub(super) struct Sheet<'f, 's> {
+pub struct Sheet<'f, 's> {
     pub file: &'f File<'s>,
     pub marks: Vec<Marks>,
     pub partners: Vec<usize>,
@@ -265,7 +264,7 @@ impl<'f, 's> Sheet<'f, 's> {
         }
     }
 
-    fn pattern_anchor(&self, pattern: Id) -> Option<usize> {
+    pub fn pattern_anchor(&self, pattern: Id) -> Option<usize> {
         let ty = match self.file.data(pattern) {
             Data::BindingPattern { variable } => match self.file.data(*variable) {
                 Data::Variable(variable)
@@ -280,6 +279,15 @@ impl<'f, 's> Sheet<'f, 's> {
             _ => return None,
         };
         Some(self.operator_of(ty))
+    }
+
+    pub fn is_constructor(&self, select: Id) -> bool {
+        match self.file.data(select) {
+            Data::Identifier { name } | Data::MemberSelect { name, .. } => {
+                matches!(*name, "this" | "super")
+            }
+            _ => false,
+        }
     }
 
     pub fn operator_of(&self, id: Id) -> usize {
@@ -310,7 +318,7 @@ impl<'f, 's> Sheet<'f, 's> {
         }
     }
 
-    fn partner(&self, index: usize) -> usize {
+    pub fn partner(&self, index: usize) -> usize {
         self.partners.get(index).copied().unwrap_or(index)
     }
 
@@ -399,7 +407,6 @@ impl<'f, 's> Sheet<'f, 's> {
             Data::Labeled { .. } => self.mark(first() + 1, Marks::LABEL_COLON),
             Data::TypeCast { .. } => self.mark_pair(first(), Marks::CAST),
             Data::Annotation { ty, .. } => {
-                self.mark(first(), Marks::ANNOTATION_START);
                 self.mark(last(), Marks::ANNOTATION_END);
                 self.mark(file.token_index(end_of(*ty)), Marks::ANNOTATION_ARGUMENTS);
             }
@@ -440,6 +447,14 @@ impl<'f, 's> Sheet<'f, 's> {
                 self.mark_pair(last(), Marks::BLOCK);
                 for mark in self.block_marks(id, *is_static) {
                     self.mark_pair(last(), mark);
+                }
+                if matches!(parent, Some(Data::Method(method)) if method.constructor || method.compact)
+                {
+                    let open = self.partner(last());
+                    if self.is_empty_body(open) {
+                        self.mark(open, Marks::EXACT_BLOCK);
+                        self.mark(open, Marks::FREE_AFTER);
+                    }
                 }
                 if let Some(Data::Case { statements, .. }) = parent {
                     self.mark_only_case_block(id, statements);
@@ -580,7 +595,9 @@ impl<'f, 's> Sheet<'f, 's> {
             None => false,
             Some(byte) if is_line_end(*byte) => false,
             _ => {
-                (width > 1 || width == 1 && before.last() != Some(&b' ')) && !self.ends_comment(gap)
+                let line = self.file.line_start(self.file.line_index(at));
+                let is_wide = width > 1 || before.last() != Some(&b' ') && at as usize > line + 2;
+                width > 0 && is_wide && !self.ends_comment(gap)
             }
         }
     }

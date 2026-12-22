@@ -1,0 +1,9 @@
+3 1 3 23 UnnecessaryImport 4 Unused import 'java.util.List'
+5 31 5 40 DoNotExtendJavaLangThrowable 3 Exceptions should not extend java.lang.Throwable
+6 32 6 37 DoNotExtendJavaLangError 3 Exceptions should not extend java.lang.Error
+8 33 8 47 DoNotExtendJavaLangError 3 Exceptions should not extend java.lang.Error
+10 32 10 47 DoNotExtendJavaLangError 3 Exceptions should not extend java.lang.Error
+10 32 10 47 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.lang': 'Error' is already in scope because it is declared in java.lang
+12 33 12 52 DoNotExtendJavaLangThrowable 3 Exceptions should not extend java.lang.Throwable
+12 33 12 52 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.lang': 'Throwable' is already in scope because it is declared in java.lang
+16 32 16 37 DoNotExtendJavaLangError 3 Exceptions should not extend java.lang.Error

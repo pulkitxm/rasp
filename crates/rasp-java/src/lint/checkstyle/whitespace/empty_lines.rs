@@ -1,7 +1,7 @@
 use super::sheet::Sheet;
 use crate::ast::{Class, ClassKind, Data, Id, Method, UnaryOp, Variable};
 use crate::lint::{File, Finding};
-use crate::token::TokenKind;
+use crate::token::{Token, TokenKind};
 
 const RULE: &str = "EmptyLineSeparator";
 
@@ -109,6 +109,46 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
         self.sheet.report(found, RULE, at, message);
     }
 
+    fn owns_no_comments(&self, kind: TokenKind, next: Option<Id>) -> bool {
+        kind == TokenKind::Semicolon
+            || next.is_some_and(|next| match self.file.data(next) {
+                Data::Block { is_static, .. } => *is_static || !self.is_member(next),
+                Data::If { .. }
+                | Data::While { .. }
+                | Data::DoWhile { .. }
+                | Data::For { .. }
+                | Data::ForEach { .. }
+                | Data::Switch { .. }
+                | Data::Synchronized { .. }
+                | Data::Try { .. }
+                | Data::Return { .. }
+                | Data::Throw { .. }
+                | Data::Break { .. }
+                | Data::Continue { .. }
+                | Data::Assert { .. } => true,
+                Data::ExpressionStatement { expr } => matches!(
+                    self.file.data(*expr),
+                    Data::MethodInvocation { select, .. }
+                        if matches!(self.file.data(*select), Data::Identifier { .. })
+                            && self.sheet.is_constructor(*select)
+                ),
+                _ => false,
+            })
+    }
+
+    fn separate_next(&self, from: u32, next: Token, id: Option<Id>, found: &mut Vec<Finding>) {
+        let at = self.next_anchor(next.kind, next.start, id);
+        let second = self
+            .comments_before(next.start)
+            .nth(1)
+            .filter(|_| self.owns_no_comments(next.kind, id));
+        let first = self.file.line_index(from.saturating_sub(1)) + 1;
+        let last = self.file.line_index(second.unwrap_or(at));
+        if self.blank_lines(first, last) == 0 {
+            self.report(at, found);
+        }
+    }
+
     fn separate(&self, from: u32, at: u32, found: &mut Vec<Finding>) {
         let first = self.file.line_index(from.saturating_sub(1)) + 1;
         if self.blank_lines(first, self.file.line_index(at)) == 0 {
@@ -182,15 +222,6 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
         }
     }
 
-    fn is_constructor(&self, select: Id) -> bool {
-        match self.file.data(select) {
-            Data::Identifier { name } | Data::MemberSelect { name, .. } => {
-                matches!(*name, "this" | "super")
-            }
-            _ => false,
-        }
-    }
-
     fn type_anchor(&self, id: Id) -> u32 {
         let mut id = id;
         loop {
@@ -228,7 +259,7 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
                         .file
                         .token_index(self.file.ast[*expr].end)
                         .saturating_sub(1),
-                    Data::MethodInvocation { select, .. } if self.is_constructor(*select) => {
+                    Data::MethodInvocation { select, .. } if self.sheet.is_constructor(*select) => {
                         let end = self.file.ast[*select].end;
                         self.file.token_index(end).saturating_sub(1)
                     }
@@ -267,7 +298,8 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
         };
         let first_type = types.first().or(module.as_ref()).copied();
         if let Some(package) = package {
-            self.package(*package, first_type, found);
+            let types: Vec<Id> = types.iter().chain(module).copied().collect();
+            self.package(*package, imports, &types, found);
         }
         for id in imports {
             if !self.is_import(*id) {
@@ -284,8 +316,7 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
                     .binary_search_by_key(&next.start, |id| self.file.ast[*id].start)
                     .is_ok();
                 if !is_import {
-                    let at = self.next_anchor(next.kind, next.start, first_type);
-                    self.separate(end, at, found);
+                    self.separate_next(end, next, first_type, found);
                 }
             }
         }
@@ -301,13 +332,25 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
         }
     }
 
+    fn has_plain_modifier(&self, id: Id) -> bool {
+        let modifiers = match self.file.data(id) {
+            Data::Class(class) => class.modifiers,
+            Data::Method(method) => method.modifiers,
+            Data::Variable(variable) => variable.modifiers,
+            _ => return false,
+        };
+        let modifiers = &self.file.ast[modifiers];
+        let first = self.sheet.kind(self.file.token_index(modifiers.start));
+        modifiers.start < modifiers.end && first != TokenKind::At
+    }
+
     fn follows_doc(&self, at: u32) -> bool {
         let last = self.comments_before(at).last();
         let text = last.map(|start| self.file.text(start, at).trim_end());
         text.is_some_and(|text| text.starts_with("/**") && text != "/**/")
     }
 
-    fn package(&self, id: Id, first_type: Option<Id>, found: &mut Vec<Finding>) {
+    fn package(&self, id: Id, imports: &[Id], types: &[Id], found: &mut Vec<Finding>) {
         let Data::Package {
             annotations, name, ..
         } = self.file.data(id)
@@ -332,20 +375,43 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
         let Some(next) = self.file.next(end) else {
             return;
         };
-        let declared = first_type.filter(|id| self.file.ast[*id].start == next.start);
-        if next.kind != TokenKind::Semicolon && declared.is_some() {
-            self.separate(
-                end,
-                self.next_anchor(next.kind, next.start, declared),
-                found,
-            );
+        let from = self.file.line_index(end.saturating_sub(1));
+        let line = |at: u32| self.file.line_index(at);
+        let nodes: Vec<Id> = imports.iter().chain(types).copied().collect();
+        let node_at = |at: u32| {
+            let index = nodes.binary_search_by_key(&at, |id| self.file.ast[*id].start);
+            index.ok().and_then(|index| nodes.get(index)).copied()
+        };
+        let mut token = next;
+        while line(token.start) == from {
+            let end = node_at(token.start).map_or(token.end, |id| self.file.ast[id].end);
+            match self.file.next(end) {
+                Some(after) => token = after,
+                None => break,
+            }
+        }
+        let node = node_at(token.start);
+        let is_import = |id: Id| {
+            matches!(
+                self.file.data(id),
+                Data::Import { .. } | Data::EmptyStatement
+            )
+        };
+        let comment = self
+            .comments_before(token.start)
+            .filter(|_| node.is_none_or(|id| is_import(id) || self.has_plain_modifier(id)))
+            .find(|comment| line(*comment) > from);
+        let at = comment.unwrap_or(node.map_or(token.start, |id| self.anchor(id)));
+        let first = node_at(next.start);
+        let first_at = first.map_or(next.start, |id| self.anchor(id));
+        if line(next.start) == from {
+            let close = line(at) == from + 1;
+            self.report(if close { at } else { first_at }, found);
         } else {
-            let line = self.file.line_index(end.saturating_sub(1));
-            let at = self
-                .comments_before(next.start)
-                .find(|comment| self.file.line_index(*comment) > line)
-                .unwrap_or(next.start);
             self.separate(end, at, found);
+            if first.is_some_and(|id| !is_import(id)) {
+                self.separate(end, first_at, found);
+            }
         }
     }
 
@@ -381,7 +447,14 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
                 && next.kind != TokenKind::Semicolon
                 && after.is_some_and(|after| matches!(self.file.data(after), Data::Variable(_)));
             if !fields {
-                self.separate(end, self.next_anchor(next.kind, next.start, after), found);
+                let shared = matches!(
+                    self.file.data(*id),
+                    Data::Variable(variable) if self.is_later_declarator(*id, variable)
+                );
+                let last = last.filter(|_| shared);
+                let before = last.and_then(|last| self.file.previous(last.start));
+                let end = before.map_or(end, |before| before.end);
+                self.separate_next(end, next, after, found);
             }
         }
     }
@@ -423,11 +496,15 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
         let mut far = is_far(at);
         if let Some(ty) = ty {
             let holds_comments = self.type_anchor(ty) == self.file.ast[ty].start;
-            far |= is_far(self.type_anchor(ty));
+            let shares_type = self
+                .sheet
+                .previous_kind(self.file.token_index(self.file.ast[id].end))
+                == TokenKind::Comma;
+            far |= is_far(self.type_anchor(ty)) || self.breaks_type(ty);
             far |= holds_comments
                 && self
                     .comments_before(self.file.ast[ty].start)
-                    .any(|comment| self.is_far_comment(comment));
+                    .any(|comment| self.is_far_comment(comment) || shares_type && is_far(comment));
             if first == Some(TokenKind::At) {
                 let line = self.file.line_index(start);
                 far |= line > 0
@@ -444,7 +521,41 @@ impl<'c, 'f, 's> Gaps<'c, 'f, 's> {
     }
 
     fn is_far_comment(&self, comment: u32) -> bool {
-        self.comment_line(self.file.line_index(comment)).is_some()
+        let line = self.file.line_index(comment);
+        let before = self.file.previous(comment);
+        self.is_far(line)
+            && before.is_none_or(|before| self.file.line_index(before.end.saturating_sub(1)) < line)
+    }
+
+    fn breaks_type(&self, id: Id) -> bool {
+        let is_far = |at: u32| self.is_far(self.file.line_index(at));
+        let follows_far = |at: u32| self.comments_before(at).any(|at| self.is_far_comment(at));
+        let mut id = id;
+        loop {
+            match self.file.data(id) {
+                Data::ArrayType { element } => {
+                    let close = self
+                        .file
+                        .token_index(self.file.ast[id].end)
+                        .saturating_sub(1);
+                    let open = self.sheet.token(self.sheet.partner(close));
+                    let open = open.filter(|open| open.kind == TokenKind::LeftBracket);
+                    if open.is_some_and(|open| is_far(open.start) || follows_far(open.start)) {
+                        return true;
+                    }
+                    id = *element;
+                }
+                Data::ParameterizedType { ty, .. } => {
+                    let open = self.file.next(self.file.ast[*ty].end);
+                    if open.is_some_and(|open| is_far(open.start)) {
+                        return true;
+                    }
+                    id = *ty;
+                }
+                Data::MemberSelect { .. } => return follows_far(self.type_anchor(id)),
+                _ => return false,
+            }
+        }
     }
 
     fn parts(&self, parts: &[Part], found: &mut Vec<Finding>) {

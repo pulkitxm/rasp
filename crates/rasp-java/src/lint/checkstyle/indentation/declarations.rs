@@ -1,7 +1,7 @@
-use super::checker::{Checker, Parent, Task};
+use super::checker::{Checker, Parent, Place, Task, is_skipped, merged};
 use super::levels::{Levels, STEP, WRAP};
 use crate::ast::{Class, ClassKind, Data, Id, Method};
-use crate::token::{Keyword, TokenKind};
+use crate::token::{Keyword, Token, TokenKind};
 use std::rc::Rc;
 
 impl Checker<'_, '_> {
@@ -47,36 +47,36 @@ impl Checker<'_, '_> {
         let Data::Variable(variable) = self.file.data(id) else {
             return;
         };
+        self.annotations(variable.modifiers, None);
         let Some(init) = variable.init else {
             return;
         };
         let Data::NewClass { args, body, .. } = self.file.data(init) else {
             return;
         };
-        self.annotations(variable.modifiers);
         let parent = Rc::new(Parent {
             line: usize::MAX,
             same: levels.clone(),
             call: levels.clone(),
-            levels: levels.plus(WRAP),
-            direct: levels.plus(WRAP),
-            lambda: levels.plus(WRAP),
+            levels: levels.clone(),
+            lambda: Levels::one(self.line_column(self.start(id)) + WRAP),
             extra: None,
             is_call: true,
         });
         for id in args {
-            self.nested(*id, &parent);
+            self.nested(*id, &parent, Place::Plain);
         }
         if let Some(body) = body
             && let Data::Class(class) = self.file.data(*body)
         {
-            let mut inner = levels.plus(STEP);
-            if self
-                .left_brace(*body)
-                .is_some_and(|open| self.is_first(open))
-            {
-                inner = inner.union(&levels.plus(WRAP));
-            }
+            let open = self.left_brace(*body).filter(|open| self.is_first(*open));
+            let inner = match open {
+                Some(open) if levels.is_open() => {
+                    Levels::one(self.column(open) + STEP).with(levels.min() + WRAP)
+                }
+                Some(_) => levels.plus(STEP).union(&levels.plus(WRAP)),
+                None => levels.plus(STEP),
+            };
             self.members(&class.members, &inner);
         }
     }
@@ -96,37 +96,161 @@ impl Checker<'_, '_> {
         at
     }
 
-    fn token_kind(&self, at: u32) -> Option<TokenKind> {
-        self.file.next(at).map(|token| token.kind)
+    fn modifier_lines(&self, from: u32, modifiers: Id) -> Vec<u32> {
+        let Data::Modifiers { annotations, .. } = self.file.data(modifiers) else {
+            return Vec::new();
+        };
+        let inside = |at: u32| {
+            annotations
+                .iter()
+                .any(|id| self.start(*id) < at && at < self.end(*id))
+        };
+        self.first_tokens(from, self.end(modifiers))
+            .iter()
+            .map(|token| token.start)
+            .filter(|at| !inside(*at))
+            .collect()
     }
 
-    fn next_token(&self, at: u32) -> u32 {
+    pub fn wrap_tokens(&self, id: Id, modifiers: Id, to: u32) -> Vec<Token> {
+        let start = self.start(id);
+        let mut lines = self.first_tokens(start, to);
+        let Data::Modifiers { annotations, .. } = self.file.data(modifiers) else {
+            return lines;
+        };
+        if annotations
+            .first()
+            .is_none_or(|id| self.start(*id) != start)
+        {
+            return lines;
+        }
+        let place = |lines: &[Token], line: usize| {
+            lines.partition_point(|token| self.line(token.start) < line)
+        };
+        let first = place(&lines, self.line(start) + 1);
+        let mut kept = vec![true; lines.len()];
+        kept[..first].fill(false);
+        let mut head = first;
+        let mut group = None;
+        for id in annotations {
+            let from = group.unwrap_or(self.start(*id));
+            let end = self.end(*id);
+            let next = self.next_token(end);
+            let last = self.file.previous(end).map_or(end, |token| token.start);
+            let joined = self.line(next) == self.line(last)
+                && annotations
+                    .binary_search_by_key(&next, |id| self.start(*id))
+                    .is_ok();
+            group = joined.then_some(from);
+            if joined {
+                continue;
+            }
+            let line = self.line(from);
+            let from = place(&lines, line);
+            let after = place(&lines, self.line(last) + 1);
+            let is_kept = lines
+                .get(from)
+                .is_some_and(|token| self.line(token.start) == line)
+                && kept[from];
+            let is_last = self.line(next) != self.line(last);
+            if is_kept && is_last {
+                kept[from..after].fill(false);
+            } else if is_kept {
+                kept[from + 1..after].fill(false);
+            } else {
+                kept[from..after].fill(false);
+                while kept.get(head) == Some(&false) {
+                    head += 1;
+                }
+                if let Some(kept) = kept.get_mut(head) {
+                    *kept = false;
+                }
+            }
+        }
+        let mut kept = kept.into_iter();
+        lines.retain(|_| kept.next().unwrap_or(true));
+        lines
+    }
+
+    pub fn next_token(&self, at: u32) -> u32 {
         self.file.next(at).map_or(at, |token| token.start)
     }
 
-    fn annotations(&mut self, modifiers: Id) {
+    fn annotations(&mut self, modifiers: Id, wrap: Option<i32>) {
         let Data::Modifiers { annotations, .. } = self.file.data(modifiers) else {
             return;
         };
         for id in annotations {
-            self.annotation(*id);
+            if let Some(wrap) = wrap {
+                self.annotation(*id, wrap);
+            } else {
+                self.annotation_arrays(*id);
+            }
         }
     }
 
-    fn annotation(&mut self, id: Id) {
+    pub fn annotation_arrays(&mut self, id: Id) {
+        let Data::Annotation { args, .. } = self.file.data(id) else {
+            return;
+        };
         let start = self.start(id);
+        let parent = self.parent(start, &Levels::one(self.line_column(start)));
+        for id in args {
+            self.nested(*id, &parent, Place::Plain);
+        }
+    }
+
+    fn declared_annotations(&mut self, declarations: &[Id]) {
+        for id in declarations {
+            if let Data::Variable(variable) = self.file.data(*id) {
+                self.annotations(variable.modifiers, None);
+            }
+        }
+    }
+
+    pub fn annotation(&mut self, id: Id, wrap: i32) {
+        let start = self.start(id);
+        let end = self.end(id);
         let Data::Annotation { args, .. } = self.file.data(id) else {
             return;
         };
         let mut skip = Vec::new();
         for id in args {
+            skip.extend(self.array_ranges(*id));
             skip.extend(self.exclusions(*id));
         }
-        self.wrapped(start, self.end(id), &skip, WRAP);
-        let parent = self.parent(start, &Levels::one(self.line_column(start) + STEP), 0);
-        for id in args {
-            self.nested(*id, &parent);
+        let mut skip = merged(skip);
+        if let Some(close) = self
+            .file
+            .previous(end)
+            .filter(|token| token.kind == TokenKind::RightParen)
+        {
+            skip.push((close.start, close.end));
+            if self.column(close.start) < self.line_column(start) {
+                self.at_least(close.start, self.line_column(start));
+            }
         }
+        for token in self.first_tokens(start, end) {
+            if !is_skipped(&skip, token.start) {
+                self.at_least(token.start, self.line_column(start) + wrap);
+            }
+        }
+        self.annotation_arrays(id);
+    }
+
+    pub fn array_ranges(&self, root: Id) -> Vec<(u32, u32)> {
+        let mut ranges = Vec::new();
+        self.file.ast.walk(root, &mut |id, _| {
+            let Data::NewArray { .. } = self.file.data(id) else {
+                return true;
+            };
+            let end = self.end(id);
+            if let Some(open) = self.token_in(self.start(id), end, TokenKind::LeftBrace) {
+                ranges.push((open + 1, end));
+            }
+            false
+        });
+        ranges
     }
 
     pub fn class(&mut self, id: Id, levels: &Levels) {
@@ -139,7 +263,12 @@ impl Checker<'_, '_> {
             return;
         }
         let start = self.start(id);
-        self.annotations(class.modifiers);
+        if class.kind == ClassKind::Annotation {
+            self.annotation_type(id, class, levels);
+            return;
+        }
+        self.annotations(class.modifiers, Some(WRAP));
+        self.declared_annotations(&class.record_components);
         if self.is_first(start) && !levels.has(self.line_column(start)) {
             let at = self.class_mark(start, class);
             self.report(at, &levels.describe());
@@ -148,16 +277,63 @@ impl Checker<'_, '_> {
             return;
         };
         let from = self.after_annotations(id, class.modifiers);
-        if from != start {
-            if class.kind == ClassKind::Annotation && self.token_kind(from) == Some(TokenKind::At) {
-                self.at_least(from, levels.min());
-            } else if self.start(class.modifiers) < self.end(class.modifiers)
-                && from < self.end(class.modifiers)
-            {
-                self.exact_first(from, levels);
+        let modifiers = self.end(class.modifiers);
+        if from != start && from < modifiers {
+            self.exact_first(from, levels);
+            for token in self.modifier_lines(from, class.modifiers) {
+                self.exact(token, levels);
             }
         }
-        self.wrapped_from(self.line_column(start), from, open, &[], WRAP);
+        let close = self.record_paren(class, from, open);
+        if let Some((open, close)) = close {
+            self.close_paren(open, close, levels);
+        }
+        let skip: Vec<(u32, u32)> = close.iter().map(|(_, at)| (*at, at + 1)).collect();
+        let tokens = self.wrap_tokens(id, class.modifiers, open);
+        self.wrapped_tokens(self.line_column(start), &tokens, &skip, WRAP);
+        self.body(id, class, open, levels);
+    }
+
+    fn annotation_type(&mut self, id: Id, class: &Class<'_>, levels: &Levels) {
+        let Data::Modifiers { annotations, .. } = self.file.data(class.modifiers) else {
+            return;
+        };
+        self.annotations(class.modifiers, None);
+        let Some(open) = self.left_brace(id) else {
+            return;
+        };
+        let start = self.start(id);
+        let tokens = self.file.tokens(start, open);
+        let mark = tokens
+            .windows(2)
+            .find(|pair| {
+                pair[0].kind == TokenKind::At
+                    && pair[1].kind == TokenKind::Keyword(Keyword::Interface)
+            })
+            .map_or(start, |pair| pair[0].start);
+        if mark != start {
+            self.exact_first(start, levels);
+        }
+        for token in self.modifier_lines(start, class.modifiers) {
+            if token < mark {
+                self.exact(token, levels);
+            }
+        }
+        let last = self.file.previous(mark).map(|token| token.end);
+        let bare = mark == start || annotations.last().map(|id| self.end(*id)) == last;
+        if bare {
+            let mut skip = Vec::new();
+            for id in annotations {
+                skip.extend(self.array_ranges(*id));
+            }
+            self.at_least(mark, levels.min());
+            let skip = merged(skip);
+            for token in self.first_tokens(start, open) {
+                if !is_skipped(&skip, token.start) {
+                    self.at_least(token.start, levels.min());
+                }
+            }
+        }
         self.body(id, class, open, levels);
     }
 
@@ -167,7 +343,7 @@ impl Checker<'_, '_> {
         self.members(&class.members, &inner);
     }
 
-    fn class_mark(&self, start: u32, class: &Class<'_>) -> u32 {
+    pub fn class_mark(&self, start: u32, class: &Class<'_>) -> u32 {
         let keyword = self.file.next(start);
         let bare = keyword.is_some_and(|token| {
             matches!(
@@ -184,8 +360,10 @@ impl Checker<'_, '_> {
 
     pub fn method(&mut self, id: Id, method: &Method<'_>, levels: &Levels) {
         let start = self.start(id);
-        self.exact_first(start, levels);
-        self.annotations(method.modifiers);
+        if !self.is_qualified(start, method) {
+            self.exact_first(start, levels);
+        }
+        self.annotations(method.modifiers, Some(WRAP));
         let from = self.after_annotations(id, method.modifiers);
         let base = self.line_column(start);
         let end = method.body.map_or(self.end(id), |body| self.start(body));
@@ -196,7 +374,8 @@ impl Checker<'_, '_> {
         };
         let close = open.and_then(|open| self.matching(open, end));
         let header = close.unwrap_or(end);
-        self.wrapped_from(base, from, header, &[], WRAP);
+        let tokens = self.wrap_tokens(id, method.modifiers, header);
+        self.wrapped_tokens(base, &tokens, &self.brace_marks(from, header), WRAP);
         if let (Some(open), Some(close), Some(_)) = (open, close, method.body) {
             self.close_paren(open, close, levels);
         }
@@ -209,20 +388,51 @@ impl Checker<'_, '_> {
                 WRAP,
             );
         }
-        for param in &method.params {
-            if let Data::Variable(variable) = self.file.data(*param) {
-                self.annotations(variable.modifiers);
-            }
-        }
+        self.declared_annotations(&method.params);
         if let Some(value) = method.default_value {
-            let parent = self.parent(self.start(value), levels, WRAP);
-            self.nested(value, &parent);
+            let parent = self.parent(self.start(value), levels);
+            self.nested(value, &parent, Place::Result { switches: true });
         }
         if let Some(body) = method.body {
             let open = self.start(body);
             let close = self.right_brace(body);
             let inner = self.braces(open, close, levels);
             self.block_children(body, open, close, &inner, false);
+        }
+    }
+
+    fn record_paren(&self, class: &Class<'_>, from: u32, to: u32) -> Option<(u32, u32)> {
+        if class.kind != ClassKind::Record {
+            return None;
+        }
+        let open = self.parameters_start(from, to)?;
+        Some((open, self.matching(open, to)?))
+    }
+
+    fn brace_marks(&self, from: u32, end: u32) -> Vec<(u32, u32)> {
+        self.file
+            .tokens(from, end)
+            .iter()
+            .filter(|token| token.kind == TokenKind::RightBrace)
+            .map(|token| (token.start, token.end))
+            .collect()
+    }
+
+    fn is_qualified(&self, start: u32, method: &Method<'_>) -> bool {
+        let mut id = match method.return_type {
+            Some(id) => id,
+            None => return false,
+        };
+        if self.start(id) != start {
+            return false;
+        }
+        loop {
+            id = match self.file.data(id) {
+                Data::ArrayType { element } => *element,
+                Data::ParameterizedType { ty, .. } => *ty,
+                Data::MemberSelect { .. } => return true,
+                _ => return false,
+            }
         }
     }
 
@@ -267,20 +477,31 @@ impl Checker<'_, '_> {
         let name = self.variable_name(id);
         let previous = self.file.previous(name);
         let later = previous.filter(|token| token.kind == TokenKind::Comma && token.start > start);
-        let from = if let Some(comma) = later {
-            comma.start
-        } else {
-            self.annotations(variable.modifiers);
-            self.after_annotations(id, variable.modifiers)
+        if later.is_none() {
+            self.annotations(variable.modifiers, Some(WRAP));
+        }
+        let skip = variable.init.map_or_else(Vec::new, |init| {
+            if let Data::NewArray { .. } = self.file.data(init) {
+                let mut skip = self.array_ranges(init);
+                skip.extend(self.exclusions(init));
+                merged(skip)
+            } else {
+                self.exclusions(init)
+            }
+        });
+        let end = self
+            .file
+            .previous(self.end(id))
+            .filter(|token| token.kind == TokenKind::Semicolon)
+            .map_or(self.end(id), |token| token.start);
+        let tokens = match later {
+            Some(comma) => self.first_tokens(comma.start, end),
+            None => self.wrap_tokens(id, variable.modifiers, end),
         };
-        let skip = variable
-            .init
-            .map(|init| self.exclusions(init))
-            .unwrap_or_default();
-        self.wrapped_from(self.line_column(start), from, self.end(id), &skip, WRAP);
+        self.wrapped_tokens(self.line_column(start), &tokens, &skip, WRAP);
         if let Some(init) = variable.init {
-            let parent = self.parent(name, levels, WRAP);
-            self.nested(init, &parent);
+            let parent = self.parent(name, levels);
+            self.nested(init, &parent, Place::Result { switches: true });
         }
     }
 

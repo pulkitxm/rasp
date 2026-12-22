@@ -7,13 +7,24 @@ Project Agency (DARPA). See LICENSE-pmd.
 
 mod bestpractices;
 mod codestyle;
+mod comments;
+mod conditionals;
+pub mod dataflow;
 mod design;
 mod documentation;
 mod errorprone;
+mod literal;
 mod multithreading;
 mod performance;
+mod printing;
+mod report;
+mod singletons;
 mod suppress;
+mod testing;
+mod tree;
 pub mod types;
+mod typing;
+mod utility;
 
 use super::File;
 use crate::token::SyntaxError;
@@ -29,10 +40,13 @@ pub struct Violation {
 
 type Rule = fn(&File<'_>, &mut Vec<Violation>);
 
+const BYTE_ORDER_MARK: char = '\u{feff}';
+
 const GROUPS: &[&[Rule]] = &[
     bestpractices::RULES,
     codestyle::RULES,
     design::RULES,
+    dataflow::RULES,
     documentation::RULES,
     errorprone::RULES,
     multithreading::RULES,
@@ -40,6 +54,7 @@ const GROUPS: &[&[Rule]] = &[
 ];
 
 pub fn check(path: &str, source: &str) -> Result<Vec<Violation>, SyntaxError> {
+    let source = source.strip_prefix(BYTE_ORDER_MARK).unwrap_or(source);
     let file = File::new(path, source)?;
     let mut found = Vec::new();
     for rule in GROUPS.iter().copied().flatten() {

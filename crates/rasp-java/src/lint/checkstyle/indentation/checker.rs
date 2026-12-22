@@ -2,6 +2,7 @@ use super::levels::{Levels, WRAP};
 use crate::ast::{Data, Id};
 use crate::lint::{File, Finding};
 use crate::token::{Token, TokenKind};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 #[derive(Debug, Clone)]
@@ -10,10 +11,95 @@ pub(super) struct Parent {
     pub same: Levels,
     pub call: Levels,
     pub levels: Levels,
-    pub direct: Levels,
     pub lambda: Levels,
     pub extra: Option<Levels>,
     pub is_call: bool,
+}
+
+impl Parent {
+    pub fn shifted(&self, step: i32) -> Self {
+        Self {
+            levels: self.levels.plus(step),
+            ..self.clone()
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Place {
+    Plain,
+    Result { switches: bool },
+    Assigned,
+    Operand,
+    Choice { depth: i32, assigned: bool },
+}
+
+impl Place {
+    fn below(self, data: &Data<'_>) -> Self {
+        match (self, data) {
+            (
+                _,
+                Data::Parenthesized { .. }
+                | Data::MemberSelect { .. }
+                | Data::MethodInvocation { .. },
+            ) if !matches!(self, Self::Operand) => self,
+            (Self::Operand, Data::Parenthesized { .. }) => self,
+            (Self::Result { .. }, Data::Conditional { .. }) => Self::Choice {
+                depth: 1,
+                assigned: false,
+            },
+            (Self::Assigned, Data::Conditional { .. }) => Self::Choice {
+                depth: 1,
+                assigned: true,
+            },
+            (Self::Choice { depth, .. }, Data::Conditional { .. }) => Self::Choice {
+                depth: depth + 1,
+                assigned: false,
+            },
+            (Self::Assigned, _) => Self::Operand,
+            _ => Self::Plain,
+        }
+    }
+
+    pub fn receiver(self) -> Self {
+        match self {
+            Self::Operand => Self::Plain,
+            _ => self,
+        }
+    }
+
+    fn child(self, data: &Data<'_>, child: Id) -> Self {
+        match data {
+            Data::Assignment { value, .. } if *value == child => Self::Assigned,
+            Data::Variable(variable) if variable.init == Some(child) => {
+                Self::Result { switches: true }
+            }
+            Data::Assignment { .. } | Data::Variable(_) => Self::Plain,
+            Data::ArrayAccess { index, .. } if *index == child => Self::Plain,
+            _ => self,
+        }
+    }
+
+    pub fn step(self, is_switch: bool) -> i32 {
+        match self {
+            Self::Plain => 0,
+            Self::Result { switches } if is_switch && !switches => 0,
+            Self::Choice { depth, assigned } if is_switch => {
+                if depth == 1 && assigned {
+                    WRAP
+                } else {
+                    0
+                }
+            }
+            Self::Choice { depth, .. } => depth.saturating_mul(WRAP),
+            _ => WRAP,
+        }
+    }
+
+    pub fn children(self, data: &Data<'_>, mut each: impl FnMut(Id, Self)) {
+        let below = self.below(data);
+        data.children(&mut |id| each(id, below.child(data, id)));
+    }
 }
 
 #[derive(Debug)]
@@ -32,8 +118,10 @@ struct Head {
 pub(super) struct Checker<'a, 's> {
     pub file: &'a File<'s>,
     pub tasks: Vec<Task>,
+    pub arguments: Vec<(u32, u32)>,
     heads: Vec<Head>,
     found: &'a mut Vec<Finding>,
+    before: usize,
 }
 
 impl<'a, 's> Checker<'a, 's> {
@@ -50,7 +138,9 @@ impl<'a, 's> Checker<'a, 's> {
         Self {
             file,
             tasks: Vec::new(),
+            arguments: arguments(file),
             heads,
+            before: found.len(),
             found,
         }
     }
@@ -78,21 +168,40 @@ impl<'a, 's> Checker<'a, 's> {
                 Task::Nested(id, parent) => self.nested_node(id, &parent),
             }
         }
+        self.one_per_line();
+    }
+
+    fn one_per_line(&mut self) {
+        let own = self.found.split_off(self.before);
+        let mut lines = BTreeMap::new();
+        for finding in own {
+            lines.entry(finding.line).or_insert(finding);
+        }
+        self.found.extend(lines.into_values());
     }
 
     fn top_line(&mut self, id: Id) {
-        let node = &self.file.ast[id];
-        self.exact(node.start, &Levels::one(0));
-        self.wrapped(node.start, node.end, &[], 4);
+        let end = self.end(id);
+        let mut start = self.start(id);
+        if let Data::Package { annotations, .. } = self.file.data(id) {
+            for id in annotations {
+                self.annotation(*id, WRAP);
+                start = self
+                    .file
+                    .next(self.end(*id))
+                    .map_or(start, |token| token.start);
+            }
+        }
+        self.exact_first(start, &Levels::one(0));
+        self.wrapped(start, end, &[], WRAP);
     }
 
-    pub fn parent(&self, at: u32, levels: &Levels, step: i32) -> Rc<Parent> {
+    pub fn parent(&self, at: u32, levels: &Levels) -> Rc<Parent> {
         Rc::new(Parent {
             line: self.line(at),
             same: levels.clone(),
             call: levels.clone(),
             levels: levels.clone(),
-            direct: levels.plus(step),
             lambda: Levels::one(self.line_column(at) + WRAP),
             extra: None,
             is_call: false,
@@ -123,6 +232,11 @@ impl<'a, 's> Checker<'a, 's> {
         self.heads
             .get(self.line(at))
             .is_some_and(|head| head.at == at)
+    }
+
+    pub fn is_tabbed(&self, at: u32) -> bool {
+        u32::try_from(self.file.line_start(self.file.line_index(at)))
+            .is_ok_and(|start| self.file.text(start, at).contains('\t'))
     }
 
     pub fn report(&mut self, at: u32, expected: &str) {
@@ -180,7 +294,12 @@ impl<'a, 's> Checker<'a, 's> {
         skip: &[(u32, u32)],
         step: i32,
     ) {
-        for token in self.first_tokens(start, end) {
+        let tokens = self.first_tokens(start, end);
+        self.wrapped_tokens(base, &tokens, skip, step);
+    }
+
+    pub fn wrapped_tokens(&mut self, base: i32, tokens: &[Token], skip: &[(u32, u32)], step: i32) {
+        for token in tokens {
             if is_skipped(skip, token.start) {
                 continue;
             }
@@ -240,4 +359,29 @@ impl<'a, 's> Checker<'a, 's> {
 pub(super) fn is_skipped(skip: &[(u32, u32)], at: u32) -> bool {
     let index = skip.partition_point(|(start, _)| *start <= at);
     skip[..index].last().is_some_and(|(_, end)| at < *end)
+}
+
+pub(super) fn merged(mut ranges: Vec<(u32, u32)>) -> Vec<(u32, u32)> {
+    ranges.sort_unstable();
+    let mut merged: Vec<(u32, u32)> = Vec::with_capacity(ranges.len());
+    for (start, end) in ranges {
+        match merged.last_mut() {
+            Some(last) if start < last.1 => last.1 = last.1.max(end),
+            _ => merged.push((start, end)),
+        }
+    }
+    merged
+}
+
+fn arguments(file: &File<'_>) -> Vec<(u32, u32)> {
+    let mut spans = Vec::new();
+    file.ast.walk(file.root, &mut |id, _| {
+        if let Data::MethodInvocation { args, .. } | Data::NewClass { args, .. } = file.data(id)
+            && let (Some(first), Some(last)) = (args.first(), args.last())
+        {
+            spans.push((file.ast[*first].start, file.ast[*last].end));
+        }
+        true
+    });
+    merged(spans)
 }
