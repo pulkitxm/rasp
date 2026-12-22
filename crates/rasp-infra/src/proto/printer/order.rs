@@ -1,5 +1,5 @@
 use super::super::keyword::Keyword;
-use super::super::token::{TokenId, Tokens};
+use super::super::token::Tokens;
 use super::super::tree::{Decl, DefKind, Expr, Import, Path};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -52,19 +52,46 @@ fn is_extension(tokens: &Tokens<'_>, path: Path) -> bool {
         .is_some_and(|first| first.extension(tokens).is_some())
 }
 
+fn is_canonical(tokens: &Tokens<'_>, path: Path) -> bool {
+    let mut previous = None;
+    for component in path.components(tokens) {
+        let Some(name) = component.name else {
+            return false;
+        };
+        let name = tokens.span(name);
+        let separator = component.separator.map(|token| tokens.span(token));
+        let start = separator.map_or(name.start, |separator| separator.start);
+        if separator.is_some_and(|separator| separator.end != name.start)
+            || previous.is_some_and(|end| separator.is_none() || end != start)
+        {
+            return false;
+        }
+        if let Some(inner) = component.extension(tokens) {
+            let span = inner.span(tokens);
+            if name.start + 1 != span.start
+                || name.end != span.end + 1
+                || !is_canonical(tokens, inner)
+            {
+                return false;
+            }
+        }
+        previous = Some(name.end);
+    }
+    true
+}
+
 fn sort_name(tokens: &Tokens<'_>, path: Path) -> String {
-    let inner = path.start.0..=tokens.ends(path.end).1.0;
-    if !inner.map(TokenId).any(|id| tokens.kind(id).is_trivia()) {
+    if is_canonical(tokens, path) {
         return tokens.slice(path.span(tokens)).to_owned();
     }
-    let mut name = String::new();
-    for component in path.components(tokens) {
-        let ident = component.ident(tokens);
-        for token in component.separator.into_iter().chain(ident) {
-            name.push_str(tokens.text(token));
-        }
-    }
-    name
+    path.components(tokens)
+        .filter(|component| component.name.is_some())
+        .flat_map(|component| {
+            let ident = component.ident(tokens);
+            component.separator.into_iter().chain(ident)
+        })
+        .map(|token| tokens.text(token))
+        .collect()
 }
 
 fn key<'a>(tokens: &Tokens<'a>, decl: &Decl) -> Key<'a> {

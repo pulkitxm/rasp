@@ -37,6 +37,14 @@ fn sorts_the_header() {
 }
 
 #[test]
+fn keeps_the_official_order_of_malformed_option_names() {
+    check(
+        "option (a).b = 1;\noption (,a).b = 2;\n",
+        "option (a).b = 1;\noption (,a).b = 2;\n",
+    );
+}
+
+#[test]
 fn spaces_fields_and_bodies() {
     check(
         "syntax = \"proto3\";\nmessage  Foo{\nreserved 1,2 to 5 , 9 to max;\n  map < string,int32 > a=1[deprecated=true];\n\n\n  repeated .foo.Bar b = 2 [ (x).y = \"z\", json_name=\"b\" ];\n  oneof c { string d = 3; }\n  enum E{A=0;B=-1;};\n  message Empty {\n\n  }\n}\n",
