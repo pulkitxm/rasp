@@ -155,6 +155,26 @@ impl PartialEq for Child<'_> {
     }
 }
 
+impl Hash for Child<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        std::mem::discriminant(self).hash(state);
+        match self {
+            Self::None => {}
+            Self::Node(node) => node.hash(state),
+            Self::Sym(text) => text.hash(state),
+            Self::Str(bytes) => bytes.hash(state),
+            Self::Int(text) => match parse_int(text) {
+                Some(value) => value.hash(state),
+                None => text.hash(state),
+            },
+            Self::Float(_) => self
+                .float()
+                .map(|value| (value + 0.0).to_bits())
+                .hash(state),
+        }
+    }
+}
+
 fn int_parts(text: &str) -> (bool, u32, String) {
     let text = text.replace('_', "");
     let (negative, digits) = match text.strip_prefix('-') {
@@ -260,12 +280,7 @@ impl Hash for Node<'_> {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.kind().hash(state);
         for child in self.children() {
-            match child {
-                Child::Node(node) => node.hash(state),
-                Child::Sym(text) => text.hash(state),
-                Child::Str(bytes) => bytes.hash(state),
-                Child::Int(_) | Child::Float(_) | Child::None => {}
-            }
+            child.hash(state);
         }
     }
 }
@@ -524,5 +539,56 @@ impl<'a> Iterator for Descendants<'a> {
         self.stack.extend(node.child_nodes());
         self.stack[from..].reverse();
         Some(node)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+    use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+
+    use super::Node;
+    use crate::parse::parse;
+    use crate::source::Source;
+
+    fn with_items(text: &str, visit: impl FnOnce(Vec<Node<'_>>)) {
+        let src = Source::new("a.rb", text.to_owned());
+        let parsed = parse(&src, 34);
+        assert!(parsed.is_valid(), "{:?}", parsed.errors);
+        visit(parsed.tree.root().unwrap().child_nodes().collect());
+    }
+
+    fn hash(node: Node<'_>) -> u64 {
+        BuildHasherDefault::<DefaultHasher>::default().hash_one(node)
+    }
+
+    #[test]
+    fn different_numbers_have_different_hashes() {
+        let items: String = (0..1000).map(|i| format!("{i}, {i}.5, -{i}r, ")).collect();
+        with_items(&format!("[{items}]"), |nodes| {
+            let hashes: HashSet<_> = nodes.iter().map(|&node| hash(node)).collect();
+            assert_eq!(hashes.len(), nodes.len());
+        });
+    }
+
+    #[test]
+    fn equal_nodes_have_equal_hashes() {
+        let huge = "9".repeat(60);
+        let text = format!(
+            "[1, 0x1, 0b1, 01, 0_1, 1.0, 1.00, 1e0, 0.0, -0.0, 0, -0, 1e999, 2e999, {huge}, \
+             {huge}, nil, :a, 'a', \"a\", [1], [0x1], [1.0], [1.00]]"
+        );
+        with_items(&text, |nodes| {
+            let mut equal = 0;
+            for &left in &nodes {
+                for &right in &nodes {
+                    if left == right {
+                        equal += 1;
+                        assert_eq!(hash(left), hash(right), "{left:?} {right:?}");
+                    }
+                }
+            }
+            assert!(equal > nodes.len() + 30, "{equal}");
+        });
     }
 }
