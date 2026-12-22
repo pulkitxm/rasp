@@ -1,3 +1,4 @@
+mod class_delegate_protocol;
 mod comma;
 mod compiler_protocol_init;
 mod deployment_target;
@@ -72,6 +73,7 @@ impl Rule {
 }
 
 pub static RULES: &[Rule] = &[
+    class_delegate_protocol::RULE,
     comma::RULE,
     compiler_protocol_init::RULE,
     deployment_target::RULE,
