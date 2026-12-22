@@ -84,6 +84,11 @@ impl Invocation {
         self.command.paths = paths;
     }
 
+    pub(crate) fn allow_no_files(&mut self, cwd: &Path) {
+        self.command.misc_options.no_error_on_unmatched_pattern |=
+            self.paths().iter().all(|path| cwd.join(path).exists());
+    }
+
     pub(crate) fn as_json(&self, args: &[OsString]) -> Result<Self> {
         let mut json = parse(args).map_err(|rejected| {
             anyhow::anyhow!("oxlint rejected its arguments: {:?}", rejected.0)

@@ -1297,6 +1297,7 @@ fn engine_reports(
             .chain(without_format(script.args()))
             .collect();
         let mut script = script.as_json(&args)?;
+        script.allow_no_files(&setup.cwd);
         if pick_scripts(setup, only.as_ref(), &mut script) {
             codes.push(oxlint::run_into(script, &mut json)?);
         }
@@ -1677,6 +1678,12 @@ fn lint_with(
     })
     .transpose()?;
     let mut codes = vec![external];
+    let script = script.map(|mut script| {
+        if std::env::var_os(LINT_JSON).is_some() {
+            script.allow_no_files(&setup.cwd);
+        }
+        script
+    });
     if let Some(mut script) = script
         && pick_scripts(&setup, only.as_ref(), &mut script)
     {
