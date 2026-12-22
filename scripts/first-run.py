@@ -2,6 +2,7 @@ import argparse
 import concurrent.futures
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -66,7 +67,7 @@ RULES = {
     "swiftlint": "src/a.swift",
     "tflint": "main.tf",
 }
-FORMATTED = (
+FORMATTED = {
     "main.tf",
     "src/a.css",
     "src/a.php",
@@ -78,7 +79,20 @@ FORMATTED = (
     "src/main.c",
     "src/main.go",
     "src/run.sh",
-)
+}
+
+
+MACHINE = platform.machine().replace("arm64", "aarch64").replace("AMD64", "x86_64")
+
+
+def unsupported(system):
+    if system == "native" and os.name == "nt":
+        return {"src/a.swift"}
+    clang_tidy = "distroless" not in system and (system, MACHINE) != (
+        "alpine:latest",
+        "aarch64",
+    )
+    return set() if clang_tidy else {"src/main.c"}
 
 
 class System:
@@ -88,7 +102,8 @@ class System:
         self.project = work / "project"
         self.home = work / "home"
         self.home.mkdir()
-        for path, text in FILES.items():
+        self.files = {p: t for p, t in FILES.items() if p not in unsupported(name)}
+        for path, text in self.files.items():
             target = self.project / path
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(text.encode())
@@ -161,9 +176,7 @@ def check(system):
             problems.append(f"{name}: {failed['message'][:300]}")
         found = {(d["rule"].split("/")[0], d["path"]) for d in report["diagnostics"]}
         for tool, path in RULES.items():
-            if tool == "swiftlint" and os.name == "nt":
-                continue
-            if (tool, path) not in found:
+            if path in system.files and (tool, path) not in found:
                 problems.append(f"{name}: {tool} reported nothing in {path}")
         return {(d["rule"], d["path"], d["line"]) for d in report["diagnostics"]}, took
 
@@ -183,7 +196,7 @@ def check(system):
         problems.append(f"second lint: other findings: {sorted(first ^ second)[:5]}")
     done, _ = system.rasp("fmt", "--check")
     listed = (done.stdout + done.stderr).replace("\\", "/")
-    for path in FORMATTED:
+    for path in system.files.keys() & FORMATTED:
         if not re.search(rf"(would reformat|-->) {re.escape(path)}\b", listed):
             problems.append(f"fmt --check: {path} is not listed")
     for line in listed.splitlines():
@@ -194,7 +207,7 @@ def check(system):
     expect("fmt", done, (0,))
     done, _ = system.rasp("fmt", "--check")
     expect("fmt --check after fmt", done, (0,))
-    known = {*FILES, "rasp.toml"}
+    known = {*system.files, "rasp.toml"}
     for path in system.project.rglob("*"):
         rel = path.relative_to(system.project).as_posix()
         if (
@@ -224,10 +237,7 @@ def main():
     parser.add_argument("--image", action="append", help="check only this image")
     parser.add_argument("--native", action="store_true", help="check this machine")
     args = parser.parse_args()
-    images = (
-        args.image or IMAGES[os.uname().machine if hasattr(os, "uname") else "x86_64"]
-    )
-    names = ["native"] if args.native else images
+    names = ["native"] if args.native else args.image or IMAGES[MACHINE]
     failed = 0
     with concurrent.futures.ThreadPoolExecutor(3) as pool:
         results = pool.map(lambda name: first_run(name, args.binary), names)
