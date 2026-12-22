@@ -111,6 +111,7 @@ pub(crate) struct ReExport {
 pub(crate) struct Module {
     pub(crate) imports: Vec<Import>,
     pub(crate) globs: Vec<ImportGlob>,
+    pub(crate) urls: Vec<(u32, String)>,
     pub(crate) exports: Vec<Export>,
     pub(crate) reexports: Vec<ReExport>,
     pub(crate) strings: Vec<String>,
@@ -185,7 +186,7 @@ pub(crate) fn blank(source: &str, keep: &[(usize, usize)]) -> String {
     out
 }
 
-fn script_blocks(source: &str) -> Vec<(usize, usize)> {
+pub(crate) fn script_blocks(source: &str) -> Vec<(usize, usize)> {
     let mut keep = Vec::new();
     let lower = source.to_ascii_lowercase();
     let mut from = 0;
@@ -321,6 +322,7 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
     let program = &ret.program;
     let mut collector = Collector {
         uses: HashMap::new(),
+        urls: Vec::new(),
         imports: Vec::new(),
         globs: Vec::new(),
         strings: Vec::new(),
@@ -339,6 +341,7 @@ pub(crate) fn parse(path: &Path, raw: &str, strings: bool) -> Module {
             ..ImportGlob::default()
         });
     }
+    module.urls = collector.urls;
     module.strings = collector.strings;
     if path
         .extension()
@@ -908,6 +911,7 @@ use oxc_span::GetSpan as _;
 #[derive(Debug)]
 struct Collector<'a> {
     uses: HashMap<&'a str, Usage>,
+    urls: Vec<(u32, String)>,
     imports: Vec<Import>,
     globs: Vec<ImportGlob>,
     strings: Vec<String>,
@@ -1135,6 +1139,18 @@ impl<'a> Visit<'a> for Collector<'a> {
             }
         }
         walk::walk_call_expression(self, it);
+    }
+
+    fn visit_new_expression(&mut self, it: &oxc_ast::ast::NewExpression<'a>) {
+        if it.callee.is_specific_id("URL")
+            && let [Argument::StringLiteral(file), base] = it.arguments.as_slice()
+            && let Some(Expression::StaticMemberExpression(base)) = base.as_expression()
+            && matches!(base.object, Expression::ImportMeta(_))
+            && base.property.name == "url"
+        {
+            self.urls.push((file.span.start, text(file.value)));
+        }
+        walk::walk_new_expression(self, it);
     }
 
     fn visit_ts_import_type(&mut self, it: &oxc_ast::ast::TSImportType<'a>) {

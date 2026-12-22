@@ -6,6 +6,7 @@
 mod alias;
 pub(crate) mod config;
 pub(crate) mod fix;
+mod html;
 mod pages;
 mod parse;
 pub(crate) mod plugins;
@@ -23,7 +24,7 @@ use serde_json::Value as Json;
 use self::config::{KnipConfig, Scope, matches_name};
 use self::parse::{ExportKind, Import, ImportGlob, Module, ReExportKind};
 use self::plugins::Plugin;
-use super::glob::{Patterns, base_dir};
+use super::glob::{Patterns, absolute, base_dir};
 use super::report::{Issue, Kind, Position};
 
 const PLATFORMS: &[&str] = &["native", "ios", "android", "web", "windows", "macos"];
@@ -665,6 +666,25 @@ impl Graph<'_> {
                         });
                         imports.push((Target::Skip, Some(file)));
                     }
+                    for (pos, url) in std::mem::take(&mut module.urls) {
+                        let specifier = if url.starts_with(['.', '/']) {
+                            url
+                        } else {
+                            format!("./{url}")
+                        };
+                        let (target, Some(file)) = self.target(path, &specifier) else {
+                            continue;
+                        };
+                        module.imports.push(Import {
+                            specifier,
+                            pos,
+                            names: Vec::new(),
+                            all: true,
+                            type_only: false,
+                            namespace: None,
+                        });
+                        imports.push((target, Some(file)));
+                    }
                     let reexports = module
                         .reexports
                         .iter()
@@ -1228,6 +1248,86 @@ fn config_matches(dir: &Path, patterns: &[String]) -> Vec<PathBuf> {
         }
     }
     out
+}
+
+const HTML_PLUGINS: &[&str] = &["bun", "electron-vite", "parcel", "vite", "webpack", "wxt"];
+
+fn html_entries(root_dir: &Path, ws: &Ws) -> (Vec<PathBuf>, Vec<String>) {
+    if !ws
+        .plugins
+        .iter()
+        .any(|plugin| HTML_PLUGINS.contains(&plugin.name.as_str()))
+    {
+        return (Vec::new(), Vec::new());
+    }
+    let mut roots = vec![ws.dir.clone()];
+    let mut pages = vec!["index.html".to_owned()];
+    let scripts = ws.manifest.get("scripts").and_then(Json::as_object);
+    for script in scripts
+        .into_iter()
+        .flatten()
+        .filter_map(|(_, s)| s.as_str())
+    {
+        pages.extend(tokens(script).into_iter().filter(|t| is_html(t)));
+    }
+    let configs: BTreeSet<PathBuf> = ws
+        .plugins
+        .iter()
+        .flat_map(|plugin| config_matches(&ws.dir, &plugin.config))
+        .collect();
+    for path in &configs {
+        let Ok(text) = crate::engine::read_text(path) else {
+            continue;
+        };
+        pages.extend(tokens(&text).into_iter().filter(|t| is_html(t)));
+        if is_script(path)
+            && let Some(config) = parse::config_object(path, &text)
+            && let Some(root) = config.get("root").and_then(Json::as_str)
+        {
+            roots.push(ws.dir.join(root));
+        }
+    }
+    let mut out = Vec::new();
+    let mut globs = Vec::new();
+    for root in &roots {
+        for page in &pages {
+            let path = root.join(page.trim_start_matches('/'));
+            let Ok(text) = crate::engine::read_text(&path) else {
+                continue;
+            };
+            let dir = path.parent().unwrap_or(root);
+            let page = html::page(&text);
+            globs.extend(page.globs.iter().map(|glob| {
+                let (sign, body) = glob
+                    .strip_prefix('!')
+                    .map_or(("", glob.as_str()), |rest| ("!", rest));
+                let path = body
+                    .strip_prefix('/')
+                    .map_or_else(|| absolute(dir, body), |rest| absolute(root, rest));
+                format!("{sign}{}", rel_path(root_dir, Path::new(&path)))
+            }));
+            for script in page.scripts {
+                let script = script.split(['?', '#']).next().unwrap_or(&script);
+                let bases = script.strip_prefix('/').map_or_else(
+                    || vec![dir.join(script)],
+                    |rest| vec![root.join(rest), root.join("public").join(rest)],
+                );
+                out.extend(
+                    bases
+                        .into_iter()
+                        .filter(|p| p.is_file() && is_script(p))
+                        .filter_map(|p| dunce::canonicalize(p).ok()),
+                );
+            }
+        }
+    }
+    (out, globs)
+}
+
+fn is_html(token: &str) -> bool {
+    Path::new(token)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("html"))
 }
 
 fn tokens(text: &str) -> Vec<String> {
@@ -1808,6 +1908,7 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
     let mut entries: BTreeSet<PathBuf> = BTreeSet::new();
     let mut string_files: HashSet<PathBuf> = HashSet::new();
     let mut config_texts: Vec<(usize, String)> = Vec::new();
+    let mut config_patterns = Patterns::default();
     let mut ws_scripts: Vec<(usize, String, bool)> = Vec::new();
     let mut project_sets: Vec<BTreeSet<PathBuf>> = vec![BTreeSet::new(); workspaces.len()];
     entries.extend(
@@ -1945,6 +2046,11 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
                 }
             }
         }
+        let (scripts, globs) = html_entries(root, ws);
+        entries.extend(scripts);
+        for glob in &globs {
+            config_patterns.add(glob);
+        }
         config_texts.extend(css_dependencies(&ws.dir).into_iter().map(|d| (index, d)));
         config_texts.extend(COMPILERS.iter().map(|name| (index, (*name).to_owned())));
         for reference in tsconfig_refs(&ws.dir) {
@@ -1981,6 +2087,14 @@ pub(crate) fn analyze(root: &Path, options: &Options) -> Result<Analysis> {
         }
         parsed_scripts.push((index, parsed, report));
     }
+    entries.extend(
+        owned
+            .iter()
+            .flatten()
+            .map(|(path, _)| path)
+            .filter(|path| config_patterns.matches(&rel_path(root, path)))
+            .cloned(),
+    );
 
     let primary = resolver(root, &config.root.paths, true);
     let fallback = resolver(root, &config.root.paths, false);
