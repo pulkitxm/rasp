@@ -15,7 +15,7 @@ use super::Rule;
 use crate::lint::{File, Finding};
 use sheet::Sheet;
 
-pub(super) const RULES: &[Rule] = &[whitespace, empty_lines::check];
+pub(super) const RULES: &[Rule] = &[whitespace];
 
 fn whitespace(file: &File<'_>, found: &mut Vec<Finding>) {
     let sheet = Sheet::new(file);
@@ -30,6 +30,7 @@ fn whitespace(file: &File<'_>, found: &mut Vec<Finding>) {
         single::check,
         line_wrap::check,
         text_blocks::check,
+        empty_lines::check,
     ] {
         check(&sheet, found);
     }

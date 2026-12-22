@@ -127,8 +127,8 @@ impl<'f, 's> Sheet<'f, 's> {
             Some(Data::Variable(variable)) => {
                 let component = matches!(
                     holders.next(),
-                    Some(Data::Class(class)) if class.record_components.iter().any(|component| {
-                        self.file.parent(id) == Some(*component)
+                    Some(Data::Class(class)) if class.record_components.last().is_some_and(|last| {
+                        self.file.ast[id].start <= self.file.ast[*last].start
                     })
                 );
                 if variable.enum_constant || component {
@@ -282,7 +282,7 @@ impl<'f, 's> Sheet<'f, 's> {
         Some(self.operator_of(ty))
     }
 
-    fn operator_of(&self, id: Id) -> usize {
+    pub fn operator_of(&self, id: Id) -> usize {
         let file = self.file;
         let node = &file.ast[id];
         let last = file.token_index(node.end).saturating_sub(1);
