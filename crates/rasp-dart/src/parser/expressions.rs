@@ -1,16 +1,15 @@
 use super::Parser;
 use super::kinds::{
-    ASSIGNMENT, BITWISE_OR, CASCADE, CONDITIONAL, EQUALITY, MULTIPLICATIVE, POSTFIX,
-    RELATIONAL, SELECTOR, is_binary_operator, is_identifier, precedence,
+    ASSIGNMENT, BITWISE_OR, CASCADE, CONDITIONAL, EQUALITY, MULTIPLICATIVE, POSTFIX, RELATIONAL,
+    SELECTOR, is_binary_operator, is_identifier, precedence,
 };
 use super::lookahead::{Place, TypeShape, place};
 use crate::Result;
 use crate::ast::{
     ArgumentList, AsExpression, AssignmentExpression, AwaitExpression, BinaryExpression,
-    CascadeExpression, ConditionalExpression, ConstructorName, DotShorthandInvocation,
-    DotShorthandPropertyAccess, FunctionExpressionInvocation, FunctionReference,
-    ImportPrefixReference, IndexExpression, InstanceCreationExpression, IsExpression,
-    MethodInvocation, NamedArgument, NamedType, Node, NodeId, PostfixExpression, PrefixExpression,
+    CascadeExpression, ConditionalExpression, DotShorthandInvocation, DotShorthandPropertyAccess,
+    FunctionExpressionInvocation, FunctionReference, IndexExpression, IsExpression,
+    MethodInvocation, NamedArgument, Node, NodeId, PostfixExpression, PrefixExpression,
     PrefixedIdentifier, PropertyAccess, SimpleIdentifier, SuperExpression, ThisExpression,
     ThrowExpression,
 };
@@ -160,21 +159,14 @@ impl Parser {
         if self.at(TokenKind::OpenParen) {
             return Ok((function, Some(type_arguments)));
         }
-        let instantiated = self.at(TokenKind::Period)
-            && self.is_constructor_name(self.next_of(self.cursor))
-            && self.kind_after(self.next_of(self.cursor)) == TokenKind::OpenParen;
-        if constant != Constant::No && !instantiated {
+        if constant != Constant::No {
             return self.fail_at(
                 start,
                 "this expression can't be used as a constant pattern without parentheses",
             );
         }
-        let named = matches!(
-            self.ast.node(function),
-            Node::SimpleIdentifier(_) | Node::PrefixedIdentifier(_)
-        );
         self.require(
-            self.features.constructor_tearoffs || (instantiated && named),
+            self.features.constructor_tearoffs,
             start,
             "constructor-tearoffs",
         )?;
@@ -512,20 +504,6 @@ impl Parser {
                 property_name: send.name,
             });
         };
-        if send.type_arguments.is_none()
-            && let Some(ty) = target.and_then(|target| self.instantiated_type(target))
-        {
-            let constructor_name = self.add(ConstructorName {
-                ty,
-                period: Some(operator),
-                name: Some(send.name),
-            });
-            return self.add(InstanceCreationExpression {
-                keyword: None,
-                constructor_name,
-                argument_list,
-            });
-        }
         self.add(MethodInvocation {
             target,
             operator: Some(operator),
@@ -533,38 +511,6 @@ impl Parser {
             type_arguments: send.type_arguments,
             argument_list,
         })
-    }
-
-    fn identifier_token(&self, node: NodeId) -> Option<TokenId> {
-        match self.ast.node(node) {
-            Node::SimpleIdentifier(SimpleIdentifier { token }) => Some(*token),
-            _ => None,
-        }
-    }
-
-    fn instantiated_type(&mut self, node: NodeId) -> Option<NodeId> {
-        let Node::FunctionReference(reference) = *self.ast.node(node) else {
-            return None;
-        };
-        let (import_prefix, name) = match *self.ast.node(reference.function) {
-            Node::SimpleIdentifier(identifier) => (None, identifier.token),
-            Node::PrefixedIdentifier(prefixed) => {
-                let name = self.identifier_token(prefixed.prefix)?;
-                let identifier = self.identifier_token(prefixed.identifier)?;
-                let prefix = self.add(ImportPrefixReference {
-                    name,
-                    period: prefixed.period,
-                });
-                (Some(prefix), identifier)
-            }
-            _ => return None,
-        };
-        Some(self.add(NamedType {
-            import_prefix,
-            name,
-            type_arguments: reference.type_arguments,
-            question: None,
-        }))
     }
 
     fn call(&mut self, function: NodeId, type_arguments: Pending, argument_list: NodeId) -> NodeId {
@@ -745,8 +691,27 @@ impl Parser {
             T::Bang | T::Tilde | T::Minus | T::PlusPlus | T::MinusMinus => {
                 self.prefix(cascades, constant)
             }
+            _ if self.starts_implicit_creation() => self.creation(None),
             _ => self.primary(constant),
         }
+    }
+
+    fn starts_implicit_creation(&self) -> bool {
+        let mut name = self.here();
+        if is_identifier(self.kind_at(name)) && self.kind_at(self.past(name)) == TokenKind::Period {
+            name = self.past(self.past(name));
+        }
+        let open = self.past(name);
+        if !is_identifier(self.kind_at(name)) || self.kind_at(open) != TokenKind::Lt {
+            return false;
+        }
+        let Some(type_arguments) = self.type_arguments_at(open) else {
+            return false;
+        };
+        let constructor = self.past(type_arguments.end);
+        self.kind_at(type_arguments.end) == TokenKind::Period
+            && self.is_constructor_name(constructor.token)
+            && self.kind_at(self.past(constructor)) == TokenKind::OpenParen
     }
 
     fn prefix(&mut self, cascades: bool, constant: Constant) -> Result<NodeId> {

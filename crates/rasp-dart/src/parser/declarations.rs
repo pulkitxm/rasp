@@ -915,10 +915,16 @@ impl Parser {
         let name = self.declared_name()?;
         let type_parameters = self.type_parameters(true)?;
         let augment_keyword = start.modifiers.get(TokenKind::KwAugment);
-        if augment_keyword.is_none()
-            && !matches!(self.kind(), TokenKind::OpenParen | TokenKind::Period)
-        {
-            return self.fail("an extension type declaration must have a primary constructor");
+        let has_constructor = matches!(self.kind(), TokenKind::OpenParen | TokenKind::Period);
+        match (augment_keyword, has_constructor) {
+            (None, false) => {
+                return self.fail("an extension type declaration must have a primary constructor");
+            }
+            (Some(_), true) => {
+                return self
+                    .fail("an extension type augmentation can't have a primary constructor");
+            }
+            _ => {}
         }
         let name_part = self.name_part(const_keyword, name, type_parameters, true)?;
         let implements_clause = self.implements_clause()?;
