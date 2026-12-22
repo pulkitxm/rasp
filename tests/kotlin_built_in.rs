@@ -1,7 +1,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const UNSAFE: &str = "fun f(x: Any) =\n    when (x) {\n        1 -> x is Int\n            || x is Long\n        else -> false\n    }\n";
+const UNSAFE: &str = "fun f() {\n    try {\n        g()\n    }\n    // Why\n    catch (e: Exception) {\n        h()\n    }\n}\n";
+
+const BARS: &str = "fun f(x: Any) =\n    when (x) {\n        1 -> x is Int\n            || x is Long\n        else -> false\n    }\n";
 
 fn project(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
@@ -56,6 +58,18 @@ fn a_file_the_rules_would_break_is_left_as_it_was() {
         assert_ne!(code, Some(0), "{text}");
         assert!(text.contains("not valid Kotlin"), "{text}");
         assert_eq!(read(&root, "Unsafe.kt"), UNSAFE);
+    }
+}
+
+#[test]
+fn a_line_that_starts_with_a_bar_keeps_it() {
+    let bars = |text: &str| text.matches('|').count();
+    for args in [["fmt", "."].as_slice(), &["lint", "--fix", "."]] {
+        let (_dir, root) = project(&[("Bars.kt", BARS)]);
+        let (_, text) = rasp(&root, args);
+        let formatted = read(&root, "Bars.kt");
+        assert_ne!(formatted, BARS, "{text}");
+        assert_eq!(bars(&formatted), bars(BARS), "{formatted}");
     }
 }
 
