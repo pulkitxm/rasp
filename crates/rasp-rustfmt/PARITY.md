@@ -158,7 +158,7 @@ The formatter adds 1.7 MB to the binary, from 108.4 MB to 110.2 MB, measured wit
 
 ## Options that are not stable
 
-As in stable rustfmt, they are ignored. They apply when the nearest `rust-toolchain.toml` or `rust-toolchain` names a nightly toolchain, and so do `format_generated_files` and `required_version`. `ignore` is the exception: files that match it are left as they are on every toolchain.
+As in stable rustfmt, they are ignored, and rasp names them once per run. They apply when the nearest `rust-toolchain.toml` or `rust-toolchain` names a nightly toolchain, and so do `format_generated_files` and `required_version`. `ignore` is the exception: files that match it are left as they are on every toolchain.
 
 ## Tests
 

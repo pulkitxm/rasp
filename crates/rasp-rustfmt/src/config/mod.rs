@@ -27,6 +27,7 @@ macro_rules! create_config {
         pub struct Config {
             $($name: $type,)+
             explicit: BTreeSet<&'static str>,
+            nightly_only: BTreeSet<&'static str>,
             channel: Channel,
         }
 
@@ -35,6 +36,7 @@ macro_rules! create_config {
                 Self {
                     $($name: $default,)+
                     explicit: BTreeSet::new(),
+                    nightly_only: BTreeSet::new(),
                     channel: Channel::Stable,
                 }
             }
@@ -46,11 +48,13 @@ macro_rules! create_config {
             })+
 
             fn fill(&mut self, table: &toml::Table, channel: Channel) -> Result<(), String> {
-                $(if let Some(value) = parse::<$type>(table, stringify!($name))?
-                    && channel >= Channel::$channel
-                {
-                    self.$name = value;
-                    self.explicit.insert(stringify!($name));
+                $(if let Some(value) = parse::<$type>(table, stringify!($name))? {
+                    if channel >= Channel::$channel {
+                        self.$name = value;
+                        self.explicit.insert(stringify!($name));
+                    } else {
+                        self.nightly_only.insert(stringify!($name));
+                    }
                 })+
                 $(parse::<$checked_type>(table, stringify!($checked))?;)+
                 Ok(())
@@ -233,6 +237,10 @@ impl Config {
             config.fn_params_layout = config.fn_args_layout();
         }
         Ok(config)
+    }
+
+    pub fn nightly_only(&self) -> Vec<&'static str> {
+        self.nightly_only.iter().copied().collect()
     }
 
     pub fn ignored(&self) -> Vec<PathBuf> {

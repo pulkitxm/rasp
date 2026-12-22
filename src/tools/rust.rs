@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 use anyhow::{Context as _, Result, bail};
 use ignore::gitignore::GitignoreBuilder;
@@ -26,6 +27,32 @@ fn program(env: &str, name: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?)
         .map(|dir| dir.join(&name))
         .find(|path| path.is_file())
+}
+
+static NOTES: LazyLock<Mutex<BTreeSet<String>>> = LazyLock::new(Mutex::default);
+
+pub(crate) fn take_notes() -> Vec<String> {
+    std::mem::take(&mut *NOTES.lock().unwrap_or_else(PoisonError::into_inner))
+        .into_iter()
+        .collect()
+}
+
+fn note_nightly_options(config: &Config) {
+    let mut names = config.nightly_only();
+    let Some(last) = names.pop() else {
+        return;
+    };
+    let names = if names.is_empty() {
+        last.to_owned()
+    } else {
+        format!("{} and {last}", names.join(", "))
+    };
+    _ = NOTES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(format!(
+            "only nightly rustfmt reads {names} from rustfmt.toml, so Rust files were formatted without; name a nightly toolchain in rust-toolchain.toml to apply them"
+        ));
 }
 
 fn manifest(path: &Path) -> Option<PathBuf> {
@@ -110,6 +137,7 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     if skipped(&config, source.as_deref(), &path)? {
         return Ok(text.to_owned());
     }
+    note_nightly_options(&config);
     rasp_rustfmt::format(text, &config).map_err(anyhow::Error::msg)
 }
 

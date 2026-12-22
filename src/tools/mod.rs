@@ -1,5 +1,7 @@
 mod actions;
 pub(crate) mod cfamily;
+mod checkstyle_compat;
+mod checkstyle_config;
 pub(crate) mod dart;
 mod docker;
 pub(crate) mod golang;
@@ -29,13 +31,15 @@ pub(crate) use self::links::LinksLint;
 pub(crate) use self::shell::ShellFormat;
 pub(crate) use self::terraform::TerraformLint;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Output};
 use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail};
+use rayon::prelude::*;
+use twox_hash::XxHash3_128;
 
 use crate::config::{Config, FmtConfig};
 use crate::diagnostic::{Diagnostic, Fix, LineIndex, Severity};
@@ -437,8 +441,9 @@ fn collect(
 }
 
 pub(crate) fn take_notes() -> impl Iterator<Item = String> {
-    swift::take_notes()
+    rust::take_notes()
         .into_iter()
+        .chain(swift::take_notes())
         .chain(project_formatter::take_notes())
 }
 
@@ -615,7 +620,7 @@ fn run_linter(
         Linter::ClangTidy => {
             return cfamily::lint(root, files, &config.lint.cpp, !options.fix);
         }
-        Linter::Java => java::lint(root, files, &config.lint.java),
+        Linter::Java => return java::lint(root, files, &config.lint.java),
         Linter::Tflint => terraform::lint(root, files, &config.lint.terraform),
         #[cfg(feature = "sql")]
         Linter::Sqruff => return sql::lint(root, files),
@@ -713,6 +718,49 @@ fn missing_runtimes(files: &[PathBuf]) -> Vec<String> {
         .collect()
 }
 
+fn digests(files: &[PathBuf]) -> HashMap<PathBuf, u128> {
+    files
+        .par_iter()
+        .filter(|file| linter(file).is_some())
+        .filter_map(|file| {
+            let bytes = std::fs::read(file).ok()?;
+            Some((file.clone(), XxHash3_128::oneshot(&bytes)))
+        })
+        .collect()
+}
+
+fn write_fixes(
+    root: &Path,
+    found: &mut [Found],
+    before: &HashMap<PathBuf, u128>,
+    outcome: &mut Outcome,
+) -> Result<()> {
+    let mut edits: BTreeMap<String, Vec<Fix>> = BTreeMap::new();
+    for item in found {
+        edits
+            .entry(item.path.clone())
+            .or_default()
+            .append(&mut item.fixes);
+    }
+    for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
+        let absolute = root.join(&path);
+        let text = std::fs::read_to_string(&absolute)?;
+        let now = XxHash3_128::oneshot(text.as_bytes());
+        if before.get(&absolute).is_some_and(|digest| *digest != now) {
+            continue;
+        }
+        let count = fixes.len();
+        if let Some(updated) = engine::apply_fixes(&text, fixes)
+            && updated != text
+        {
+            crate::write::replace(&absolute, updated)?;
+            outcome.files_fixed += 1;
+            outcome.fixes_applied += count;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn lint(
     root: &Path,
     config: &Config,
@@ -764,27 +812,10 @@ pub(crate) fn lint(
         std::thread::available_parallelism().map_or(1, std::num::NonZero::get),
     );
     let mut failures = Vec::new();
+    let before = if fix { digests(files) } else { HashMap::new() };
     let mut found = collect(root, config, files, options, jobs, &mut failures);
     if fix {
-        let mut edits: BTreeMap<String, Vec<Fix>> = BTreeMap::new();
-        for item in &mut found {
-            edits
-                .entry(item.path.clone())
-                .or_default()
-                .append(&mut item.fixes);
-        }
-        for (path, fixes) in edits.into_iter().filter(|(_, f)| !f.is_empty()) {
-            let absolute = root.join(&path);
-            let text = std::fs::read_to_string(&absolute)?;
-            let count = fixes.len();
-            if let Some(updated) = engine::apply_fixes(&text, fixes)
-                && updated != text
-            {
-                crate::write::replace(&absolute, updated)?;
-                outcome.files_fixed += 1;
-                outcome.fixes_applied += count;
-            }
-        }
+        write_fixes(root, &mut found, &before, &mut outcome)?;
         if outcome.files_fixed > 0 {
             failures.clear();
             found = collect(root, config, files, options, jobs, &mut failures);
