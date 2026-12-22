@@ -2,6 +2,7 @@ mod comma;
 mod ids;
 mod implicit_optional_initialization;
 mod line_length;
+mod syntactic_sugar;
 mod trailing_whitespace;
 
 use super::file::File;
@@ -59,5 +60,6 @@ pub static RULES: &[Rule] = &[
     comma::RULE,
     implicit_optional_initialization::RULE,
     line_length::RULE,
+    syntactic_sugar::RULE,
     trailing_whitespace::RULE,
 ];
