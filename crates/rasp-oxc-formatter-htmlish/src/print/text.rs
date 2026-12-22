@@ -86,18 +86,13 @@ fn words(value: &str) -> impl Iterator<Item = (&str, bool)> {
     })
 }
 
-/// `value` without its trailing whitespace and leading blank lines.
+/// `value` without its trailing whitespace and first line, if blank.
 pub fn trim_preserving_indentation(value: &str) -> &str {
     let value = value.trim_ascii_end();
-    let mut start = 0;
-    while let Some(newline) = value[start..].find('\n') {
-        if value[start..start + newline].trim_ascii().is_empty() {
-            start += newline + 1;
-        } else {
-            break;
-        }
+    match value.split_once('\n') {
+        Some((first, rest)) if first.trim_ascii().is_empty() => rest,
+        _ => value,
     }
-    &value[start..]
 }
 
 /// The lines of `value` with their common indentation removed, as one text; borrowed when no line is indented.
