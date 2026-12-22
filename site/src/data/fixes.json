@@ -1,6 +1,12 @@
 {
   "fixes": [
     {
+      "prs": [341],
+      "open": true,
+      "before": "a line comment after else, as in apache/openwhisk's owperf.js, broke a braceless if consequent onto its own line, and the next rasp fmt joined it back",
+      "after": "the consequent stays on the if line as in Prettier, and the file is stable on the first pass"
+    },
+    {
       "prs": [295],
       "open": true,
       "before": "rasp lint ran actionlint once over all workflows, and actionlint reports a broken local action at only one of the workflows that use it, a different one from run to run",
