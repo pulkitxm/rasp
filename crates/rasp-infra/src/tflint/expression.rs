@@ -139,7 +139,19 @@ pub(super) fn start(expr: &Expr<'_>) -> Span {
         };
         return first.unwrap_or(expr.span);
     }
-    expr.span
+    let from = match &expr.kind {
+        ExprKind::Binary(_, parts) => parts.first().map_or(expr.span.start, inside),
+        ExprKind::Conditional(parts) => parts.first().map_or(expr.span.start, inside),
+        _ => expr.span.start,
+    };
+    Span::new(from, expr.span.end)
+}
+
+fn inside(expr: &Expr<'_>) -> usize {
+    match &expr.kind {
+        ExprKind::Paren(inner) => inside(inner),
+        _ => expr.span.start,
+    }
 }
 
 #[derive(Debug, Clone)]

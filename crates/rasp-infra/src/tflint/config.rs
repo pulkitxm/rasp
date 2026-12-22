@@ -6,9 +6,9 @@ use regex::Regex;
 use super::eval::constant;
 use super::rules::RULES;
 use super::source::Source;
-use super::value::Value;
+use super::value::{Type, Value, convert};
 use crate::Error;
-use crate::hcl::ast::{Attribute, Block, Body, Item};
+use crate::hcl::ast::{Attribute, Block, Body, Expr, ExprKind, Item, Part};
 use crate::text::Span;
 
 type Values = BTreeMap<String, Value>;
@@ -73,8 +73,33 @@ fn schema(path: &[&str]) -> Option<usize> {
     }
 }
 
+fn place(value: &Expr<'_>) -> Span {
+    match &value.kind {
+        ExprKind::Template(template) => match template.parts.first() {
+            Some(Part::Literal(part)) => part.span,
+            Some(_) => value.span,
+            None => Span::new(value.span.end, value.span.end),
+        },
+        _ => value.span,
+    }
+}
+
 struct Reader<'a> {
     source: &'a Source,
+}
+
+fn values(body: &Body<'_>) -> Values {
+    body.items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Attribute(attribute) => Some((
+                attribute.name.text.to_owned(),
+                constant(&attribute.value).unwrap_or(Value::Unknown(Type::Any)),
+            )),
+            Item::Block(_) => None,
+        })
+        .filter(|(name, _)| !matches!(name.as_str(), "enabled" | "ignorable"))
+        .collect()
 }
 
 impl Reader<'_> {
@@ -100,18 +125,19 @@ impl Reader<'_> {
     fn bool(&self, attribute: &Attribute<'_>) -> Result<bool, Error> {
         self.value(attribute)?
             .bool()
-            .ok_or_else(|| self.error(attribute.value.span, "expected `true` or `false`"))
+            .ok_or_else(|| self.error(place(&attribute.value), "expected `true` or `false`"))
     }
 
     fn text(&self, attribute: &Attribute<'_>) -> Result<String, Error> {
         self.value(attribute)?
             .text()
-            .ok_or_else(|| self.error(attribute.value.span, "expected a string"))
+            .ok_or_else(|| self.error(place(&attribute.value), "expected a string"))
     }
 
     fn list(&self, attribute: &Attribute<'_>) -> Result<Vec<String>, Error> {
-        let wrong = || self.error(attribute.value.span, "expected a list of strings");
+        let wrong = || self.error(place(&attribute.value), "expected a list of strings");
         match self.value(attribute)? {
+            Value::Null => Ok(Vec::new()),
             Value::List(items) => items
                 .iter()
                 .map(Value::text)
@@ -133,45 +159,61 @@ impl Reader<'_> {
     }
 
     fn label<'b>(&self, block: &Block<'b>) -> Result<&'b str, Error> {
-        match &block.labels[..] {
-            [label] => Ok(label.text),
-            _ => Err(self.error(
-                block.name.span,
-                format!("a `{}` block needs one name", block.name.text),
+        let wrong = match &block.labels[..] {
+            [label] => return Ok(label.text),
+            [_, second, ..] => second.span,
+            [] => block.open,
+        };
+        Err(self.error(
+            wrong,
+            format!("a `{}` block needs one name", block.name.text),
+        ))
+    }
+
+    fn label_free(&self, block: &Block<'_>) -> Result<(), Error> {
+        match block.labels.first() {
+            Some(label) => Err(self.error(
+                label.span,
+                format!("a `{}` block has no name", block.name.text),
             )),
+            None => Ok(()),
         }
     }
 
-    fn values(&self, body: &Body<'_>) -> Result<Values, Error> {
-        let mut values = Values::new();
-        for item in &body.items {
-            if let Item::Attribute(attribute) = item {
-                _ = values.insert(attribute.name.text.to_owned(), self.value(attribute)?);
-            }
-        }
-        Ok(values)
+    fn enabled(&self, block: &Block<'_>) -> Result<bool, Error> {
+        self.flag(block, "enabled")?.ok_or_else(|| {
+            self.error(
+                block.open,
+                format!("a `{}` block needs `enabled`", block.name.text),
+            )
+        })
+    }
+
+    fn flag(&self, block: &Block<'_>, name: &str) -> Result<Option<bool>, Error> {
+        block
+            .body
+            .items
+            .iter()
+            .find_map(|item| match item {
+                Item::Attribute(attribute) if attribute.name.text == name => {
+                    Some(self.bool(attribute))
+                }
+                _ => None,
+            })
+            .transpose()
     }
 
     fn rule(&self, config: &mut Config, block: &Block<'_>) -> Result<(), Error> {
         let name = self.label(block)?;
-        let mut options = self.values(&block.body)?;
-        let Some(enabled) = options.remove("enabled").and_then(|value| value.bool()) else {
-            return Err(self.error(
-                Span::new(block.open.end, block.open.end),
-                format!("the rule `{name}` needs `enabled = true` or `enabled = false`"),
-            ));
-        };
+        let enabled = self.enabled(block)?;
+        let ignorable = self.flag(block, "ignorable")?.unwrap_or(true);
         if name.starts_with("terraform_") && !RULES.iter().any(|rule| rule.name == name) {
             return Err(self.error(block.name.span, format!("the rule `{name}` does not exist")));
         }
-        let ignorable = options
-            .remove("ignorable")
-            .and_then(|value| value.bool())
-            .unwrap_or(true);
         let mut blocks = BTreeMap::new();
         for item in &block.body.items {
             if let Item::Block(inner) = item {
-                _ = blocks.insert(inner.name.text.to_owned(), self.values(&inner.body)?);
+                _ = blocks.insert(inner.name.text.to_owned(), values(&inner.body));
             }
         }
         _ = config.rules.insert(
@@ -179,7 +221,7 @@ impl Reader<'_> {
             Rule {
                 enabled,
                 ignorable,
-                options,
+                options: values(&block.body),
                 blocks,
             },
         );
@@ -188,14 +230,7 @@ impl Reader<'_> {
 
     fn plugin(&self, config: &mut Config, block: &Block<'_>) -> Result<(), Error> {
         let name = self.label(block)?;
-        let values = self.values(&block.body)?;
-        let enabled = values.get("enabled").and_then(Value::bool);
-        let Some(enabled) = enabled else {
-            return Err(self.error(
-                Span::new(block.open.end, block.open.end),
-                format!("the plugin `{name}` needs `enabled = true` or `enabled = false`"),
-            ));
-        };
+        let enabled = self.enabled(block)?;
         if name != "terraform" {
             if enabled {
                 config.plugins.push(name.to_owned());
@@ -203,7 +238,18 @@ impl Reader<'_> {
             return Ok(());
         }
         config.enabled = enabled;
-        config.preset = match values.get("preset").map(Value::text) {
+        if !enabled {
+            return Ok(());
+        }
+        let known = ["enabled", "preset", "version", "source", "signing_key"];
+        let wrong = block.body.items.iter().find(|item| match item {
+            Item::Attribute(attribute) => !known.contains(&attribute.name.text),
+            Item::Block(_) => true,
+        });
+        if let Some(item) = wrong {
+            return Err(self.unknown(item, "the plugin `terraform`"));
+        }
+        config.preset = match values(&block.body).get("preset").map(Value::text) {
             None => None,
             Some(Some(preset)) if preset == "all" => Some(Preset::All),
             Some(Some(preset)) if preset == "recommended" => Some(Preset::Recommended),
@@ -213,9 +259,6 @@ impl Reader<'_> {
                 );
             }
         };
-        if config.preset.is_none() && !config.disabled_by_default {
-            config.preset = Some(Preset::All);
-        }
         Ok(())
     }
 
@@ -235,14 +278,20 @@ impl Reader<'_> {
                         "all" | "local" => true,
                         "none" => false,
                         _ => {
-                            return Err(self
-                                .error(attribute.value.span, "expected `all`, `local` or `none`"));
+                            return Err(self.error(
+                                place(&attribute.value),
+                                "expected `all`, `local` or `none`",
+                            ));
                         }
                     }
                 }
                 "ignore_module" => {
-                    if !matches!(self.value(attribute)?, Value::Object(_)) {
-                        return Err(self.error(attribute.value.span, "expected an object"));
+                    let wrong = match self.value(attribute)? {
+                        Value::Object(items) => items.values().any(|item| item.bool().is_none()),
+                        value => value != Value::Null,
+                    };
+                    if wrong {
+                        return Err(self.error(place(&attribute.value), "expected an object"));
                     }
                 }
                 _ => return Err(self.unknown(item, "`config`")),
@@ -264,7 +313,17 @@ impl Reader<'_> {
                 _ => return Err(self.unknown(item, "this file")),
             }
         }
-        blocks.sort_by_key(|block| block.name.text != "config");
+        for block in &blocks {
+            if matches!(block.name.text, "config" | "tflint") {
+                self.label_free(block)?;
+            } else {
+                _ = self.label(block)?;
+            }
+        }
+        let mut tflint = blocks.iter().filter(|block| block.name.text == "tflint");
+        if let Some(second) = tflint.nth(1) {
+            return Err(self.error(second.name.span, "only one `tflint` block is possible"));
+        }
         for block in blocks {
             match block.name.text {
                 "config" => self.options(&mut config, block)?,
@@ -273,13 +332,14 @@ impl Reader<'_> {
                 _ => {}
             }
         }
-        if config.disabled_by_default
-            && !body.items.iter().any(|item| {
-                matches!(item, Item::Block(block) if block.name.text == "plugin"
-                    && block.labels.first().is_some_and(|label| label.text == "terraform"))
-            })
-        {
+        let chosen = body.items.iter().any(|item| {
+            matches!(item, Item::Block(block) if block.name.text == "plugin"
+                && block.labels.first().is_some_and(|label| label.text == "terraform"))
+        });
+        if config.disabled_by_default && !chosen {
             config.preset = None;
+        } else if config.preset.is_none() && !config.disabled_by_default {
+            config.preset = Some(Preset::All);
         }
         let disabled = body.items.iter().find_map(|item| match item {
             Item::Block(block) if !config.enabled && block.name.text == "rule" => block
@@ -345,6 +405,29 @@ impl Config {
 
     pub(super) fn is_ignorable(&self, name: &str) -> bool {
         self.rules.get(name).is_none_or(|rule| rule.ignorable)
+    }
+
+    pub(super) fn is_active(&self, rule: &str) -> bool {
+        self.enabled && self.rules.get(rule).is_some_and(|rule| rule.enabled)
+    }
+
+    pub(super) fn check(&self, rule: &str, known: &[(&str, Type)]) -> Result<(), String> {
+        let Some(found) = self.rules.get(rule).filter(|_| self.is_active(rule)) else {
+            return Ok(());
+        };
+        if let Some(name) = found.blocks.keys().next() {
+            return Err(format!("`{name}` is not a block of the rule `{rule}`"));
+        }
+        for (name, value) in &found.options {
+            let Some((_, kind)) = known.iter().find(|(known, _)| known == name) else {
+                return Err(format!("`{name}` is not an option of the rule `{rule}`"));
+            };
+            let wrong = matches!(value, Value::Null | Value::Unknown(_));
+            if wrong || convert(value, kind).is_err() {
+                return Err(format!("wrong value for `{name}` in the rule `{rule}`"));
+            }
+        }
+        Ok(())
     }
 
     fn option(&self, rule: &str, name: &str) -> Option<&Value> {

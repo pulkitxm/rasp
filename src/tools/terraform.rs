@@ -59,13 +59,32 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
         .collect();
     let modules: Vec<PathBuf> = modules.into_iter().collect();
     let report = tflint::lint(root, &modules, config.as_deref().zip(text.as_deref()))
-        .with_context(|| config.map_or_default(|path| path.display().to_string()))?;
+        .with_context(|| {
+            config
+                .as_ref()
+                .map_or_default(|path| path.display().to_string())
+        })?;
     super::notes(&report.notices);
+    let config = config.map_or_default(|path| crate::engine::relative(root, &path));
     let mut seen = HashSet::new();
     Ok(report
         .findings
         .into_iter()
-        .filter(|finding| selected.contains(&finding.path) || !root.join(&finding.path).exists())
+        .map(|finding| {
+            if finding.path.is_empty() {
+                tflint::Finding {
+                    path: config.clone(),
+                    ..finding
+                }
+            } else {
+                finding
+            }
+        })
+        .filter(|finding| {
+            finding.path == config
+                || selected.contains(&finding.path)
+                || !root.join(&finding.path).exists()
+        })
         .filter(|finding| {
             seen.insert((
                 finding.path.clone(),
