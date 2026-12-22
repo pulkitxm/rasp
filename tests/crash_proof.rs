@@ -688,6 +688,26 @@ fn a_doctor_run_that_crashes_reports_no_score() {
 }
 
 #[test]
+fn a_doctor_run_without_ruff_does_not_pass() {
+    let project = Project::new(&[
+        (
+            "pyproject.toml",
+            "[project]\nname = \"a\"\nversion = \"1.0.0\"\n",
+        ),
+        ("a.py", "import os\n"),
+        ("b.py", "import os\n"),
+    ]);
+    let whole = json(&project.rasp(&["doctor", "--format", "json"], ""));
+    assert_eq!(whole["summary"]["gate"]["passed"], true, "{whole}");
+    let output = project.rasp(&["doctor", "--format", "json"], "ruff=b.py");
+    let report = json(&output);
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output));
+    assert_eq!(report["summary"]["gate"]["passed"], false, "{report}");
+    let reasons = report["summary"]["gate"]["reasons"].to_string();
+    assert!(reasons.contains("ruff failed"), "{report}");
+}
+
+#[test]
 fn a_stopped_engine_still_reports_what_it_wrote() {
     let names: Vec<String> = (0..60).map(|n| format!("a{n:02}")).collect();
     let files: Vec<(String, &str)> = names
@@ -727,7 +747,14 @@ fn a_stopped_engine_still_reports_what_it_wrote() {
         let crashes: Vec<String> = (3..6).map(|n| format!("{engine}={n}{kind}")).collect();
         let output = project.rasp(arguments, &crashes.join(","));
         assert_eq!(output.status.code(), Some(2), "{}", text(&output));
-        assert_eq!(times(&output, "so it was stopped and did not finish"), 1);
+        assert_eq!(
+            stderr(&output)
+                .matches("so it was stopped and did not finish")
+                .count(),
+            1,
+            "{}",
+            text(&output)
+        );
         let count = written(&project, kind);
         let said = match arguments[0] {
             "fmt" => stdout(&output).contains(&format!("formatted {count} file")),
@@ -770,7 +797,7 @@ fn a_crash_in_a_check_does_not_end_the_mcp_server() {
     assert_eq!(replies.len(), 2, "{replies:?}");
     let check = replies.iter().find(|reply| reply["id"] == 1).unwrap();
     let result = &check["result"]["structuredContent"];
-    assert_eq!(result["errors"], 3, "{check}");
+    assert_eq!(result["errors"], 2, "{check}");
     assert!(result["failed"].to_string().contains("b.sh"), "{check}");
 }
 

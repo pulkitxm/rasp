@@ -28,12 +28,6 @@ pub(crate) enum Status {
     Failed,
 }
 
-impl Status {
-    pub(crate) const fn left_files_out(self) -> bool {
-        matches!(self, Self::Unavailable | Self::Failed)
-    }
-}
-
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct EngineRun {
     pub(crate) name: &'static str,
