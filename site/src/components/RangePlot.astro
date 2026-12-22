@@ -1,6 +1,6 @@
 ---
 import { ranges, type Range } from "../data/research";
-import { tick, times } from "../data/benchmarks";
+import { percent, tick, times } from "../data/benchmarks";
 
 interface Props {
   label: string;
@@ -11,7 +11,7 @@ const all = ranges.flatMap((row) => [row.p25, row.p75, row.median]);
 const low = Math.floor(Math.log10(Math.min(...all)));
 const high = Math.ceil(Math.log10(Math.max(...all)));
 const position = (value: number) =>
-  ((Math.log10(value) - low) / (high - low)) * 100;
+  percent(((Math.log10(value) - low) / (high - low)) * 100);
 const ticks = Array.from(
   { length: high - low + 1 },
   (_, index) => 10 ** (low + index),
@@ -46,7 +46,7 @@ const describe = (row: Range) =>
           ))}
           <rect
             x={`${position(row.p25)}%`}
-            width={`${Math.max(0.5, position(row.p75) - position(row.p25))}%`}
+            width={`${percent(Math.max(0.5, position(row.p75) - position(row.p25)))}%`}
             y="8"
             height="8"
             rx="2"

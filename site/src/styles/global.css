@@ -204,10 +204,6 @@ p {
   border-color: color-mix(in srgb, var(--warning) 35%, transparent);
   color: var(--warning);
 }
-.badge.success {
-  border-color: color-mix(in srgb, var(--success) 35%, transparent);
-  color: var(--success);
-}
 
 kbd {
   display: inline-block;

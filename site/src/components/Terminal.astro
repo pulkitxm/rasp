@@ -11,7 +11,6 @@ import { reference } from "../data/site";
     {reference.demo.map((step, index) => (
       <label>
         <input
-          class="sr-only"
           type="radio"
           name="recorded-run"
           value={String(index)}
@@ -69,9 +68,13 @@ import { reference } from "../data/site";
   label:has(:checked) {
     background: var(--background);
   }
-  label:has(:focus-visible) {
-    outline: 2px solid var(--ring);
-    outline-offset: 1px;
+  input {
+    appearance: none;
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    margin: 0;
+    cursor: pointer;
   }
   .terminal-bar span {
     margin-left: auto;

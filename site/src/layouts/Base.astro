@@ -1,4 +1,5 @@
 ---
+import icon from "../assets/favicon.svg?raw";
 import geistLatin from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url";
 import geistMonoLatin from "@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2?url";
 import "../styles/fonts.css";
@@ -36,6 +37,7 @@ const structuredData = JSON.stringify({
     ),
   ),
 });
+const favicon = `data:image/svg+xml,${encodeURIComponent(icon.trim())}`;
 ---
 
 <!doctype html>
@@ -79,7 +81,7 @@ const structuredData = JSON.stringify({
       crossorigin
     />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href={favicon} type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
     <link rel="sitemap" href="/sitemap-index.xml" />

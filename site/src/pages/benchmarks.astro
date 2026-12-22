@@ -130,6 +130,8 @@ const sizeRows = [
 
 const plain = (value: number) => times(value).replace("x", "");
 const count = (value: number) => Math.round(value).toLocaleString("en-US");
+const sortKey = (value?: number | null) =>
+  value == null ? "" : Number(value.toPrecision(6));
 const cell = (value: number | null) => (value == null ? "n/a" : plain(value));
 const dispatch = `gh repo fork pulkitxm/rasp --clone=false
 gh workflow enable bench.yml --repo YOUR_NAME/rasp
@@ -266,11 +268,7 @@ python3 eval/run.py report --results local/repos --local swr.md`;
                   cy={point.y}
                   r="4"
                 >
-                  <title>
-                      {point.repo}: {times(point.speedup)} ({row.tool}{" "}
-                      {seconds(point.toolSeconds)}, rasp{" "}
-                      {seconds(point.raspSeconds)})
-                    </title>
+                  <title>{`${point.repo}: ${times(point.speedup)} (${row.tool} ${seconds(point.toolSeconds)}, rasp ${seconds(point.raspSeconds)})`}</title>
                 </circle>
               ))}
             </svg>
@@ -524,17 +522,17 @@ python3 eval/run.py report --results local/repos --local swr.md`;
               <td data-value={row.codeLines}>
                 {row.codeLines.toLocaleString("en-US")}
               </td>
-              <td data-value={row.check ?? ""}>
+              <td data-value={sortKey(row.check)}>
                 {row.check == null ? "n/a" : count(row.check * 1000)}
               </td>
-              <td data-value={row.prettier ?? ""}>{cell(row.prettier)}</td>
-              <td data-value={row.eslint ?? ""}>{cell(row.eslint)}</td>
-              <td data-value={row.black ?? ""}>{cell(row.black)}</td>
-              <td data-value={row.flake8 ?? ""}>{cell(row.flake8)}</td>
-              <td data-value={row.ci?.[0] ?? ""}>
+              <td data-value={sortKey(row.prettier)}>{cell(row.prettier)}</td>
+              <td data-value={sortKey(row.eslint)}>{cell(row.eslint)}</td>
+              <td data-value={sortKey(row.black)}>{cell(row.black)}</td>
+              <td data-value={sortKey(row.flake8)}>{cell(row.flake8)}</td>
+              <td data-value={sortKey(row.ci?.[0])}>
                 {row.ci ? row.ci[0].toFixed(1) : "n/a"}
               </td>
-              <td data-value={row.ci?.[1] ?? ""}>
+              <td data-value={sortKey(row.ci?.[1])}>
                 {row.ci ? row.ci[1].toFixed(1) : "n/a"}
               </td>
             </tr>

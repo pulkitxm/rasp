@@ -165,9 +165,6 @@
 .report tr.total td {
   font-weight: 500;
 }
-.report td.wide {
-  white-space: normal;
-}
 @media (max-width: 639px) {
   .report .axis .minor {
     display: none;

@@ -52,19 +52,32 @@ const json = (value: unknown) => JSON.stringify(value, null, 2);
         rule.message ??
         `${article(engineLabels[rule.engine])} ${engineLabels[rule.engine]} that rasp doctor runs.`}
     </p>
-    <ul>
-      <li>
-        Category:{" "}
-        {categoryLabels[rule.category ?? "uncategorized"] ?? rule.category}
-      </li>
-      <li>Engine: {engineLabels[rule.engine]}</li>
-      {rule.message && rule.hint && <li>Message: {rule.message}</li>}
-      {rule.files && (
-        <li>
-          Files: <code>{rule.files.join(", ")}</code>
-        </li>
+    <dl class="facts" data-pagefind-ignore>
+      <div>
+        <dt>Category</dt>
+        <dd>
+          {categoryLabels[rule.category ?? "uncategorized"] ?? rule.category}
+        </dd>
+      </div>
+      <div>
+        <dt>Engine</dt>
+        <dd>{engineLabels[rule.engine]}</dd>
+      </div>
+      {rule.message && rule.hint && (
+        <div class="row">
+          <dt>Message</dt>
+          <dd>{rule.message}</dd>
+        </div>
       )}
-    </ul>
+      {rule.files && (
+        <div class="row">
+          <dt>Files</dt>
+          <dd>
+            <code>{rule.files.join(", ")}</code>
+          </dd>
+        </div>
+      )}
+    </dl>
     <h2 id="packs">Packs that set it</h2>
     <table>
       <thead>
