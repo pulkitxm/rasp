@@ -16,7 +16,7 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                     Severity::Info,
                     lint.tree.function(id),
                     "Nothing calls this function before the script ends".to_owned(),
-                )
+                );
             }
             Node::Stmt(stmt) if lint.flow.is_dead(id) && !inside_dead(lint, id) => {
                 let joined = matches!(

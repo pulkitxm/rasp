@@ -1,6 +1,6 @@
 # Shell parity
 
-Date: 2026-12-22. Formatter: matches, not wired in. Linter: started, 1 of about 310 codes done.
+Date: 2026-12-22. Formatter: matches, not wired in. Linter: 8 of about 310 codes in, 6 of them without a difference.
 
 Official tools: shfmt 3.15.0, shellcheck 0.12.0.
 
@@ -60,15 +60,24 @@ shellcheck is GPL-3.0, so its source, tests and message texts are not read. The 
 
 The official binary runs on each of the 14,203 files with `--norc`. It reports 211,131 findings with 318 different codes in 10,724 files. A finding counts as the same when code, line and column are the same.
 
-| Code   | Official |    Same | Missing | Extra | About                       |
-| ------ | -------: | ------: | ------: | ----: | --------------------------- |
-| SC2086 |  129,341 | 129,321 |      20 |    39 | Expansion without quotes    |
-| SC2148 |      554 |     554 |       0 |    25 | No shell named              |
-| SC1071 |       22 |      22 |       0 |     0 | Shell that is not supported |
+| Code   | Official |    Same | Missing | Extra | About                         |
+| ------ | -------: | ------: | ------: | ----: | ----------------------------- |
+| SC2086 |  129,341 | 129,322 |      19 |    30 | Expansion without quotes      |
+| SC2034 |   11,654 |  11,654 |       0 |     0 | Variable that is never read   |
+| SC2154 |    4,438 |   4,438 |       0 |     0 | Variable that is never set    |
+| SC2329 |    3,553 |   3,553 |       0 |     0 | Function that nothing calls   |
+| SC2148 |      554 |     554 |       0 |    25 | No shell named                |
+| SC2317 |      446 |     446 |       0 |     0 | Command that never runs       |
+| SC2153 |      147 |     147 |       0 |     0 | Name close to one that is set |
+| SC1071 |       22 |      22 |       0 |     0 | Shell that is not supported   |
+
+About 270 more codes are being written on local branches and are not counted here.
+
+A flaw of the official tool found on the way: after `{ a; } # shellcheck disable=SC2086` (any compound command with such a comment on its last line) it stops reading and says nothing about the rest of the file.
 
 The counts leave out 133 files: 35 where the official binary needs more than 5 GB of memory or 40 seconds, mostly large `configure` scripts, and 98 it cannot read. rasp-shell cannot read 53 files yet.
 
-All files take 3.2 s with four threads.
+All files take 3.3 s with four threads.
 
 ## Safety
 
@@ -92,5 +101,5 @@ Not measured yet.
 ## Next
 
 1. Size.
-2. The other checks of shellcheck, most common codes first: SC2034, SC2016, SC2006, SC1091, SC2154, SC2329, SC2046, SC2155.
+2. The other checks of shellcheck, most common codes first: SC2016, SC2006, SC1091, SC2046, SC2155.
 3. Wire both into rasp when every file matches.
