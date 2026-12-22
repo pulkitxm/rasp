@@ -175,3 +175,8 @@ fn assigned_classes_wrap_a_broken_superclass() {
 fn assignments_to_member_chains_break_after_the_operator() {
     matches_prettier("chain-assignment-target.ts");
 }
+
+#[test]
+fn checked_unions_in_parentheses_start_without_a_space() {
+    matches_prettier("checked-union-space.ts");
+}
