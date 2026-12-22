@@ -119,3 +119,9 @@ fn markdown_outside_the_site_nests_lists_as_prettier_does() {
         "- one\n  - two\n\nText\n\n- tight\n"
     );
 }
+
+#[test]
+fn a_block_of_python_markdown_in_a_list_needs_no_site_config() {
+    let page = "1. first:\n\n    === \"Linux\"\n\n        ```sh\n        ls\n        ```\n\n    text\n\n2. second\n    - inner\n\n    !!! note\n\n        Text of the note.\n";
+    assert_eq!(format(&[("docs/page.md", page)], "docs/page.md"), page);
+}
