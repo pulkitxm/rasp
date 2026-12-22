@@ -1,7 +1,8 @@
 use super::super::super::tree::Id;
 use super::array::brace_parts;
+use super::concat::holds_array;
 use super::flat::{expands_to_files, has_glob};
-use super::{Lint, Severity};
+use super::{Lint, Severity, continues, mark};
 use crate::ast::{Command, Loop, ParamExp, TestExpr, WordPart};
 use crate::lint::fix::Edit;
 use crate::token::Token;
@@ -14,7 +15,8 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
             Node::CaseItem(_) => {
                 for (pattern, word) in tree.words(id) {
                     if word.parts.iter().any(is_expansion) && !has_glob(word) {
-                        lint.at(
+                        mark(
+                            lint,
                             2254,
                             Severity::Warning,
                             pattern,
@@ -29,8 +31,10 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                 if let TestExpr::Word(word) = &test.y
                     && matches!(word.parts.as_slice(), [WordPart::Param(_)])
                     && let Some(right) = tree.children(id).nth(1)
+                    && !continues(tree, right)
                 {
-                    lint.at(
+                    mark(
+                        lint,
                         2053,
                         Severity::Warning,
                         right,
@@ -43,8 +47,10 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
                     && let Some((value, word)) = tree.words(id).last()
                     && assign.value.is_some()
                     && expands_to_files(word)
+                    && !holds_array(tree, word)
                 {
-                    lint.at(
+                    mark(
+                        lint,
                         2125,
                         Severity::Warning,
                         value,
@@ -108,7 +114,8 @@ fn looped(lint: &mut Lint<'_, '_>, id: Id) {
         for (at, part) in tree.children(word_id).enumerate() {
             let expands = matches!(tree.node(part), Node::Part(part) if is_expansion(part));
             if expands && !braces.hold(at) {
-                lint.at(
+                mark(
+                    lint,
                     2231,
                     Severity::Info,
                     part,

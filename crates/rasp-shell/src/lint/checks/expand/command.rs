@@ -4,7 +4,7 @@ use super::super::super::words::{is_name, literal, part_literal, unescape};
 use super::array::brace_parts;
 use super::name::command_span;
 use super::tool::base;
-use super::{Lint, Severity};
+use super::{Lint, Severity, mark};
 use crate::ast::{Command, Word, WordPart};
 use crate::walk::Node;
 
@@ -56,7 +56,8 @@ fn set(lint: &mut Lint<'_, '_>, id: Id, at: usize, args: &[Word]) {
         && brace_parts(first).is_empty();
     if named || assigns {
         let word = argument(lint, id, at);
-        lint.at(
+        mark(
+            lint,
             2121,
             Severity::Warning,
             word,
@@ -78,7 +79,8 @@ fn echo(lint: &mut Lint<'_, '_>, id: Id, args: &[Word]) {
     let words: Vec<Id> = lint.tree.words(id).skip(1).map(|(word, _)| word).collect();
     for at in escapes {
         if let Some(word) = words.get(at) {
-            lint.at(
+            mark(
+                lint,
                 2028,
                 Severity::Info,
                 *word,

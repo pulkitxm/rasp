@@ -1,4 +1,4 @@
-use super::super::context::{Context, context};
+use super::super::context::{Context, context, split_element};
 use super::super::flow::CLEAN;
 use super::super::flow::plain;
 use super::super::tree::{Id, Tree};
@@ -14,7 +14,9 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
     for id in 0..tree.len() {
         if let Node::Part(WordPart::Param(param)) = tree.node(id) {
             let context = context(tree, lint.shell, id);
-            if matches!(context, Context::Argument | Context::Redirect)
+            let split = matches!(context, Context::Argument | Context::Redirect)
+                || context == Context::Element && split_element(tree, lint.shell, id);
+            if split
                 && splits(param)
                 && !assigned_name(tree, id, param)
                 && lint.flow.value(id) != CLEAN

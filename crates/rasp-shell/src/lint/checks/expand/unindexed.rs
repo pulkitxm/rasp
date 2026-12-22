@@ -6,10 +6,10 @@ use super::super::super::tree::{Id, Tree};
 use super::super::super::words::{assign_name, is_name, literal, param_name, part_literal};
 use super::bracket::{Operand, operands};
 use super::command::leading_text;
-use super::flat::expands_to_files;
+use super::flat::{continued, expands_to_files};
 use super::quoted::prefixes_command;
 use super::tool::{Step, steps};
-use super::{Lint, Severity};
+use super::{Lint, Severity, mark};
 use crate::ast::{ArithmExpr, Assign, Command, Loop, Redirect, TestExpr, Word, WordPart};
 use crate::token::Token;
 use crate::walk::Node;
@@ -118,7 +118,8 @@ impl<'a> Arrays<'_, '_, 'a> {
                     return;
                 };
                 if param.simple() && self.held.contains(name) {
-                    self.lint.at(
+                    mark(
+                        self.lint,
                         2128,
                         Severity::Warning,
                         id,
@@ -287,7 +288,7 @@ impl<'a> Arrays<'_, '_, 'a> {
                 if let Some((name, args)) = args.split_first()
                     && let Some(name) = literal(name)
                 {
-                    self.builtin(id, &name, args);
+                    self.builtin(tree, id, &name, args);
                 }
             }
             Command::For(cmd) => {
@@ -357,11 +358,14 @@ impl<'a> Arrays<'_, '_, 'a> {
         }
     }
 
-    fn builtin(&mut self, id: Id, name: &str, args: &'a [Word]) {
+    fn builtin(&mut self, tree: &Tree<'a>, id: Id, name: &str, args: &'a [Word]) {
         match name {
             "read" => {
                 for word in expanded_names(args) {
                     let span = (word.pos().offset() as usize, word.end().offset() as usize);
+                    if continued(tree, span.1) != span.1 {
+                        continue;
+                    }
                     self.lint.span(
                         2229,
                         Severity::Warning,
@@ -504,7 +508,7 @@ fn options<'a>(args: &'a [Word], plain_flags: &str, valued: &str) -> Option<Opti
         while let Some(flag) = flags.next() {
             if valued.contains(flag) {
                 let inline = flags.next().is_some();
-                let value = if inline { None } else { args.next() };
+                let value = if inline { None } else { Some(args.next()?) };
                 found.flags.push((flag, value));
                 break;
             }
