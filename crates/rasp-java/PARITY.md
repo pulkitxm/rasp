@@ -107,9 +107,10 @@ default options and with each of the five switches.
 Checkstyle file, also one that `pom.xml` or a Gradle file names, a PMD ruleset or `[lint.java] config`,
 rasp reads that file. When it has every rule
 and every property of the file, it reports the findings itself. Otherwise the official tool runs with
-the file for all files, and a note names what rasp does not have. It also runs for the Google style when
-the project has a `checkstyle-suppressions.xml` or `checkstyle-xpath-suppressions.xml`. Only such a
-project needs Java and the download. `tests/java_lint_parity.rs` compares both paths in CI.
+the file for all files, and a note names what rasp does not have. Only such a
+project needs Java and the download. The Google style takes the project's
+`checkstyle-suppressions.xml` and `checkstyle-xpath-suppressions.xml` into account, as the official
+tool does. `tests/java_lint_parity.rs` compares both paths in CI.
 
 ## Lint: checkstyle
 
@@ -182,6 +183,15 @@ Files used whole, as a project has them:
 | 23 `checkstyle.xml`, each 500 files |  444,615 |       0 |     0 |
 | 3 PMD rulesets, each 1,000 files    |   14,529 |       0 |     0 |
 
+The styles that come with Checkstyle, on 500 files:
+
+| File                                               | The same | Missing | Extra |
+| -------------------------------------------------- | -------: | ------: | ----: |
+| `sun_checks.xml` of 14.5.0                         |   51,538 |       0 |     0 |
+| copy of `google_checks.xml` of 14.5.0              |   58,686 |       0 |     0 |
+| copy of `google_checks.xml` of 10.20.1             |   57,427 |       0 |     0 |
+| built-in Google style, two suppression files (300) |   23,437 |       0 |     0 |
+
 Properties that 14.5.0 no longer knows were taken out of the Checkstyle files first, because the
 official tool stops at them. Four more published PMD rulesets are for PMD 5, and PMD 7.30.0 cannot load
 them.
@@ -190,7 +200,9 @@ A file goes to the official tool, with a note, when it has something that is not
 
 - a Checkstyle module or property that 14.5.0 does not have; rasp takes it out, runs the official tool
   with the rest and names it in a finding
-- custom Checkstyle modules, PMD rule classes of the project, and XPath rules or XPath suppressions
+- custom Checkstyle modules, PMD rule classes of the project, and PMD's XPath rules
+- Checkstyle path queries outside the grammar that rasp reads, and suppressions by the `id` of a module
+  of the built-in Google style
 - a Checkstyle file without a published document type, which the official tool refuses too
 - JavadocMethod `validateThrows`, `violateExecutionOnNonTightHtml`, SummaryJavadoc with another `period`
 - regular expressions with syntax that only Java has, and values that are out of range
@@ -275,9 +287,8 @@ official tools ran once:
 
 ## Size
 
-A thin LTO build of rasp with the formatter and the two default rule sets is 111,668,184 bytes, the
-build of the main branch it starts from 108,763,800 bytes: 2,904,384 bytes more. The rules files of
-projects are not in this number.
+Thin LTO builds of rasp: 98,046,744 bytes for the main branch at f25f69a3, 102,898,328 bytes with this
+crate, its two default rule sets and the rules files of projects. That is 4,851,584 bytes more.
 
 ## Next
 
