@@ -7,7 +7,7 @@ use oxc_css_parser::ast::{
 use oxc_span::Span;
 
 use oxc_formatter_core::{
-    arena_cow_str,
+    SourceText, arena_cow_str,
     builders::{block_indent, hard_line_break, if_group_breaks, indent, space, text, token},
     write,
 };
@@ -73,6 +73,10 @@ pub(super) fn end_with_semicolon(end: u32, f: &CssFormatter<'_, '_>) -> u32 {
     if i < bytes.len() && bytes[i] == b';' { u32::try_from(i + 1).unwrap_or(end) } else { end }
 }
 
+fn is_else(statement: &Statement<'_>, source: SourceText<'_>) -> bool {
+    matches!(statement, Statement::AtRule(at_rule) if source.text_for(&to_span(at_rule.name.span())) == "else")
+}
+
 /// Emits `statements` separated by hard lines, preserving at most one blank line
 /// between consecutive statements, flushing comments at their source positions.
 /// Trailing same-line comments are only claimed when they end before `upper`
@@ -101,6 +105,8 @@ pub(super) fn write_statement_sequence_bounded<'a>(
         if i > 0 {
             let prev_end = stmt_end(&statements[i - 1], f);
             is_glued = prev_end == start;
+            let joins_else =
+                is_else(stmt, source) && f.context().comments().iter_before(start).next().is_none();
             // Trailing comment on the same line as the previous statement
             // (but not one that sits after the NEXT statement on that line).
             write_trailing_same_line_comments(prev_end, upper.min(start), f);
@@ -124,6 +130,8 @@ pub(super) fn write_statement_sequence_bounded<'a>(
                 && gap_text.trim_ascii().is_empty()
             {
                 write!(f, text(gap_text));
+            } else if joins_else {
+                write!(f, space());
             } else {
                 write_statement_separator(gap, style_attribute, f);
             }
