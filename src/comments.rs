@@ -98,7 +98,7 @@ impl Lexed {
             .filter(|comment| at < comment.end)
     }
 
-    fn shifted(self, by: usize) -> Self {
+    pub(crate) fn shifted(self, by: usize) -> Self {
         Self {
             comments: self
                 .comments
@@ -392,13 +392,12 @@ impl Lexer<'_> {
             Literals::Quoted => None,
             Literals::Rust => rust_literal(bytes, i),
             Literals::Triple => triple_string(bytes, i, Fence::Escaped),
-            Literals::Python => triple_string(bytes, i, Fence::Escaped)
-                .or_else(|| hole_string(bytes, i, Hole::Python)),
-            Literals::Kotlin => triple_string(bytes, i, Fence::Three)
-                .or_else(|| hole_string(bytes, i, Hole::Kotlin)),
-            Literals::Swift => raw_swift_string(bytes, i)
-                .or_else(|| triple_string(bytes, i, Fence::Escaped))
-                .or_else(|| hole_string(bytes, i, Hole::Swift)),
+            Literals::Python => hole_string(bytes, i, Hole::Python)
+                .or_else(|| triple_string(bytes, i, Fence::Escaped)),
+            Literals::Kotlin => hole_string(bytes, i, Hole::Kotlin),
+            Literals::Swift => {
+                raw_swift_string(bytes, i).or_else(|| hole_string(bytes, i, Hole::Swift))
+            }
             Literals::Css => bare_url(bytes, i),
             Literals::Cpp => cpp_raw_string(bytes, i),
             Literals::CSharp => verbatim_string(bytes, i)
@@ -622,7 +621,12 @@ fn hole_string(bytes: &[u8], start: usize, hole: Hole) -> Option<usize> {
 fn skip_holes(bytes: &[u8], start: usize, hole: Hole, depth: usize) -> usize {
     let quote = bytes.get(start).copied().unwrap_or(b'"');
     let (open, _, _) = hole.marks();
-    let mut i = start + 1;
+    let quotes = |from: usize| {
+        let rest = bytes.get(from..).unwrap_or(&[]);
+        rest.iter().take_while(|byte| **byte == quote).count()
+    };
+    let is_triple = quotes(start) >= 3 && hole != Hole::CSharp;
+    let mut i = start + if is_triple { 3 } else { 1 };
     while let Some(&byte) = bytes.get(i) {
         let rest = bytes.get(i..).unwrap_or(&[]);
         if rest.starts_with(open) {
@@ -633,11 +637,17 @@ fn skip_holes(bytes: &[u8], start: usize, hole: Hole, depth: usize) -> usize {
             } else {
                 skip_hole(bytes, i + open.len(), hole, depth + 1)
             };
-        } else if byte == b'\\' {
+        } else if byte == b'\\' && !(is_triple && hole == Hole::Kotlin) {
             i += 2;
+        } else if byte == quote && is_triple {
+            let closing = quotes(i);
+            if closing >= 3 {
+                return i + if hole == Hole::Kotlin { closing } else { 3 };
+            }
+            i += closing;
         } else if byte == quote {
             return i + 1;
-        } else if byte == b'\n' {
+        } else if byte == b'\n' && !is_triple {
             return i;
         } else {
             i += 1;
@@ -661,13 +671,12 @@ fn skip_hole(bytes: &[u8], from: usize, hole: Hole, depth: usize) -> usize {
         } else if byte == open {
             nested += 1;
         } else if matches!(byte, b'"' | b'\'') {
-            i = triple_string(bytes, i, hole.fence()).unwrap_or_else(|| {
-                if (byte == b'"' || is_python) && hole.opens_at(bytes, i) {
-                    skip_holes(bytes, i, hole, depth)
-                } else {
-                    skip_quoted(bytes, i, byte, false)
-                }
-            });
+            i = if (byte == b'"' || is_python) && hole.opens_at(bytes, i) {
+                skip_holes(bytes, i, hole, depth)
+            } else {
+                triple_string(bytes, i, hole.fence())
+                    .unwrap_or_else(|| skip_quoted(bytes, i, byte, false))
+            };
             continue;
         } else if is_python {
             match byte {
@@ -986,6 +995,9 @@ mod tests {
         for (lang, text) in [
             (Lang::Python, "f\"{d[\"q\"]}{{\""),
             (Lang::Python, "rf'{d['}']:>{w}}'"),
+            (Lang::Python, "f\"\"\"a{\"\"\"x\ny\"\"\"}b\"\"\""),
+            (Lang::Kotlin, "\"${\"\"\"x\ny\"\"\"}\""),
+            (Lang::Kotlin, "\"\"\"a \\ \"x\" ${b(\"\"\"c\"\"\")}\"\"\"\""),
             (Lang::Kotlin, "\"${f(\"${g(\"}\")}\")}\""),
             (Lang::Swift, "\"\\(f(\"q)\"))\""),
             (Lang::CSharp, "\"{f(\"q\")}\""),

@@ -31,6 +31,7 @@ mod files;
 mod fmt;
 mod footer;
 mod github;
+mod grammars;
 mod hooks;
 mod i18n;
 #[cfg(feature = "js")]
@@ -39,6 +40,7 @@ mod jvm_package;
 mod kept_spaces;
 mod lang;
 mod loc;
+mod markup;
 mod migrate;
 mod output;
 #[cfg(feature = "js")]
@@ -49,6 +51,7 @@ mod oxlint;
 mod pipeline;
 mod process_tree;
 mod progress;
+mod prose;
 #[cfg(feature = "python")]
 mod python;
 #[cfg(not(feature = "python"))]

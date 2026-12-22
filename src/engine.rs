@@ -880,7 +880,9 @@ fn cached_check(
         .map_err(|error| crate::skipped::read_error(path, &error))
         .ok()?;
     let file = plan.for_file(rel);
-    let found = if state.len > file.options.max_bytes {
+    let is_oversized =
+        state.len > file.options.max_bytes && file.level("max-file-size") != Severity::Off;
+    let found = if is_oversized {
         file.oversized(rel, state.len)
     } else {
         results.get_or_compute_known(path, rel, &state, |bytes| {
@@ -906,13 +908,9 @@ fn cached_check(
 
 impl FilePlan<'_> {
     fn oversized(&self, rel: &str, len: u64) -> Vec<Diagnostic> {
-        let severity = self.level("max-file-size");
-        if severity == Severity::Off {
-            return Vec::new();
-        }
         vec![Diagnostic {
             rule: "max-file-size".to_owned(),
-            severity,
+            severity: self.level("max-file-size"),
             path: rel.to_owned(),
             line: 1,
             column: 1,
@@ -1049,6 +1047,7 @@ impl FilePlan<'_> {
 
     fn built_in(&self, rel: &str, text: &str, lang: Lang) -> Vec<(String, Severity, Finding)> {
         let ctx = FileCtx::new(rel, text, lang);
+        let is_recorded = crate::kept_spaces::is_recorded(rel);
         let mut out: Vec<(String, Severity, Finding)> = Vec::new();
         let mut run = |id: &'static str, check: &dyn Fn(&mut Vec<Finding>)| {
             let level = self.level(id);
@@ -1057,6 +1056,11 @@ impl FilePlan<'_> {
             }
             let mut findings = Vec::new();
             check(&mut findings);
+            if is_recorded {
+                for finding in &mut findings {
+                    finding.fix = None;
+                }
+            }
             out.extend(findings.into_iter().map(|f| (id.to_owned(), level, f)));
         };
         let options = &*self.options;

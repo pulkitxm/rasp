@@ -34,7 +34,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: [
       "`rasp --fix` replaces each em-dash with a comma and a space, and removes the spaces that surrounded it. `Fast <U+2014> and small.` becomes `Fast, and small.` and `End<U+2014>here.` becomes `End, here.` Read the result: a colon or a new sentence is sometimes the better choice.",
-      "Only prose is changed: comments, Markdown, and `.txt`, `.rst` and `.adoc` files. An em-dash in a string, in JSON, YAML, TOML, CSV or HTML, in a Markdown code block or link target, or alone in a table cell or at the edge of a line is reported and left for you, since a program may depend on it.",
+      "Only prose is changed: comments, Markdown, and `.txt`, `.rst` and `.adoc` files. An em-dash in a string, in JSON, YAML, TOML, CSV or HTML, in Markdown front matter, code, math, an HTML tag or a link target, or alone in a table cell or at the edge of a line is reported and left for you, since a program may depend on it.",
     ],
     notes: [
       "The en-dash (U+2013) and the hyphen are not flagged.",
@@ -174,7 +174,8 @@ export const ruleDocs: Record<string, RuleDoc> = {
     },
     fix: [
       "`rasp --fix` removes the trailing spaces and tabs.",
-      "Spaces that belong to a value are reported and left for you, because removing them changes what the program reads: inside a string, a template literal or a heredoc over several lines, a YAML block (`|` or `>`), `<pre>` and `<textarea>`, and after a backslash.",
+      "Spaces that belong to a value are reported and left for you, because removing them changes what the program reads: inside a string, a template literal or a heredoc over several lines, a YAML block (`|` or `>`), an HTML attribute, `<pre>` and `<textarea>`, the text of an XML element, a variable in a Makefile, and after a backslash.",
+      "The same holds for every fix of `rasp check`: a file of a kind rasp cannot read, such as `.properties`, `.env` or recorded output, and every file in a folder that holds recorded data (`fixtures`, `__fixtures__`, `testdata`, `test-data`, `test_data`, `snapshots`, `__snapshots__`, `golden`, `goldens`, `expected`, `baseline`, `baselines`) is reported and never changed.",
     ],
   },
   "final-newline": {
@@ -206,6 +207,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
       legend: "`<CR><LF>` stands for a Windows line ending.",
     },
     fix: [
+      "A CRLF inside a string or a heredoc is reported and left for you in a language that keeps it in the value, such as shell, PHP, C# and SQL, and so is one in a file of a kind rasp cannot read.",
       "`rasp --fix` rewrites CRLF to LF. To stop CRLF coming back, add `* text=auto eol=lf` to `.gitattributes` or set `core.autocrlf` on Windows machines.",
     ],
     notes: [
@@ -239,7 +241,7 @@ export const ruleDocs: Record<string, RuleDoc> = {
   },
   "max-file-size": {
     flags: [
-      "Text files larger than a byte budget. Large files slow every tool down and are often generated output that should not be committed. A file over the budget is reported once and no other rule reads it.",
+      "Text files larger than a byte budget. Large files slow every tool down and are often generated output that should not be committed. A file over the budget is reported once and no other rule reads it. With the rule off, the other rules read files of any size.",
     ],
     example: {
       path: "data/dump.json",

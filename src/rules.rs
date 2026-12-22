@@ -1,4 +1,4 @@
-use std::cell::{LazyCell, OnceCell};
+use std::cell::OnceCell;
 use std::sync::LazyLock;
 
 use aho_corasick::{AhoCorasick, MatchKind};
@@ -9,6 +9,7 @@ use crate::config::{Config, Preset, RuleSetting};
 use crate::diagnostic::{Finding, Severity};
 use crate::kept_spaces::{
     Place, Places, Spaces, has_extension, keeps_blank_lines, keeps_missing_newline,
+    reads_crlf_as_lf,
 };
 use crate::lang::Lang;
 
@@ -354,21 +355,6 @@ pub(crate) fn no_comments(ctx: &FileCtx<'_>, options: &Options, out: &mut Vec<Fi
 
 const EM_DASH: &str = "\u{2014}";
 
-static KEPT_IN_PROSE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(
-        r"(?ms)^[ \t>]*```.*?(?:^[ \t>]*```|\z)|^[ \t>]*~~~.*?(?:^[ \t>]*~~~|\z)|(?-s:``.+?``|`[^`\n]+`|\]\([^)\n]*\)|\[\[[^\]\n]*\]\]|</?[a-zA-Z][^<>]*>|https?://\S+)",
-    )
-    .ok()
-});
-
-fn kept_in_prose(text: &str) -> Vec<(usize, usize)> {
-    KEPT_IN_PROSE
-        .iter()
-        .flat_map(|re| re.find_iter(text))
-        .map(|found| (found.start(), found.end()))
-        .collect()
-}
-
 fn between_words(text: &str, from: usize, start: usize, end: usize) -> bool {
     const QUOTES: [char; 5] = ['"', '\'', '`', '(', ')'];
     let before = text.get(from..start).unwrap_or("");
@@ -386,11 +372,6 @@ pub(crate) fn no_em_dash(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         return;
     }
     let places = ctx.places();
-    let kept = if places.is_prose() {
-        kept_in_prose(ctx.text)
-    } else {
-        Vec::new()
-    };
     for at in found {
         let end = at + EM_DASH.len();
         let fixable = match places.at(at) {
@@ -398,7 +379,7 @@ pub(crate) fn no_em_dash(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
                 let from = places.comment(at).map_or(0, |comment| comment.start);
                 between_words(ctx.text, from, at, end)
             }
-            Place::Prose => !comments::is_within(&kept, at) && between_words(ctx.text, 0, at, end),
+            Place::Prose => between_words(ctx.text, 0, at, end),
             Place::Code | Place::Value => false,
         };
         let finding = Finding::new(
@@ -661,7 +642,6 @@ pub(crate) fn invisible_unicode(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
     if ctx.text.is_ascii() {
         return;
     }
-    let kept = LazyCell::new(|| kept_in_prose(ctx.text));
     let (mut last_visible, mut run_end) = (None, 0);
     let mut next_visible = (0, None);
     for at in memchr::memchr3_iter(0xC2, 0xE2, 0xEF, ctx.text.as_bytes()) {
@@ -696,10 +676,7 @@ pub(crate) fn invisible_unicode(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
                 .map_or((ctx.text.len(), None), |(by, next)| (end + by, Some(next)));
         }
         let fixable = match ctx.places().at(at) {
-            Place::Comment => !holds_apart(last_visible, next_visible.1),
-            Place::Prose => {
-                !holds_apart(last_visible, next_visible.1) && !comments::is_within(&kept, at)
-            }
+            Place::Comment | Place::Prose => !holds_apart(last_visible, next_visible.1),
             Place::Code => !may_be_in_a_name(ctx.lang, c),
             Place::Value => false,
         };
@@ -862,7 +839,14 @@ pub(crate) fn no_crlf(ctx: &FileCtx<'_>, out: &mut Vec<Finding>) {
         return;
     }
     for at in memchr::memmem::find_iter(ctx.text.as_bytes(), b"\r\n") {
-        out.push(Finding::new(at, at + 2, "CRLF line ending").with_fix("\n"));
+        let finding = Finding::new(at, at + 2, "CRLF line ending");
+        out.push(
+            if !reads_crlf_as_lf(ctx.lang) && ctx.places().keep_line_end(at) {
+                finding
+            } else {
+                finding.with_fix("\n")
+            },
+        );
     }
 }
 

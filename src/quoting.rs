@@ -4,247 +4,11 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::comments::{Comment, Lexed, Marks, position as find};
+use crate::grammars::{
+    DOCKERFILE, Dialect, Grammar, Interpolation, MAKEFILE, MYSQL, MYSQL_COMMENTS, NIX, ORACLE, PHP,
+    POSTGRES, POWERSHELL, Quote, RUBY, SHELL, SQL, TERRAFORM, TOML, TSQL, YAML, quote,
+};
 use crate::lang::Lang;
-
-#[derive(Clone, Copy)]
-struct Quote {
-    open: &'static str,
-    close: &'static str,
-    escape: Option<u8>,
-    one_line: bool,
-    interpolates: bool,
-}
-
-const fn quote(open: &'static str, close: &'static str) -> Quote {
-    Quote {
-        open,
-        close,
-        escape: None,
-        one_line: false,
-        interpolates: false,
-    }
-}
-
-impl Quote {
-    const fn escaped_by(mut self, byte: u8) -> Self {
-        self.escape = Some(byte);
-        self
-    }
-
-    const fn on_one_line(mut self) -> Self {
-        self.one_line = true;
-        self
-    }
-
-    const fn interpolated(mut self) -> Self {
-        self.interpolates = true;
-        self
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Heredoc {
-    Shell,
-    Ruby,
-    Php,
-    Terraform,
-    Dollar,
-}
-
-struct Interpolation {
-    open: &'static str,
-    nests: u8,
-    close: u8,
-}
-
-struct Grammar {
-    line_comments: &'static [&'static str],
-    hash_after: Option<&'static [u8]>,
-    block_comment: Option<(&'static str, &'static str)>,
-    quotes: &'static [Quote],
-    escape: Option<u8>,
-    interpolation: &'static [Interpolation],
-    heredoc: Option<Heredoc>,
-}
-
-const PLAIN: Grammar = Grammar {
-    line_comments: &["#"],
-    hash_after: None,
-    block_comment: None,
-    quotes: &[],
-    escape: None,
-    interpolation: &[],
-    heredoc: None,
-};
-
-const COMMAND: &[Interpolation] = &[Interpolation {
-    open: "$(",
-    nests: b'(',
-    close: b')',
-}];
-
-const SHELL: Grammar = Grammar {
-    hash_after: Some(b";()&|`"),
-    quotes: &[
-        quote("$'", "'").escaped_by(b'\\'),
-        quote("'", "'"),
-        quote("\"", "\"").escaped_by(b'\\').interpolated(),
-    ],
-    escape: Some(b'\\'),
-    interpolation: COMMAND,
-    heredoc: Some(Heredoc::Shell),
-    ..PLAIN
-};
-
-const DOCKERFILE: Grammar = Grammar {
-    hash_after: Some(b""),
-    quotes: &[
-        quote("'", "'").escaped_by(b'\\').on_one_line(),
-        quote("\"", "\"").escaped_by(b'\\').on_one_line(),
-    ],
-    escape: Some(b'\\'),
-    heredoc: Some(Heredoc::Shell),
-    ..PLAIN
-};
-
-const MAKEFILE: Grammar = Grammar {
-    heredoc: None,
-    ..DOCKERFILE
-};
-
-const RUBY: Grammar = Grammar {
-    block_comment: Some(("\n=begin", "\n=end")),
-    quotes: &[
-        quote("'", "'").escaped_by(b'\\'),
-        quote("\"", "\"").escaped_by(b'\\').interpolated(),
-        quote("`", "`").escaped_by(b'\\').interpolated(),
-        quote("\n__END__\n", "\0"),
-        quote("\n__END__\r\n", "\0"),
-    ],
-    escape: Some(b'\\'),
-    interpolation: &[Interpolation {
-        open: "#{",
-        nests: b'{',
-        close: b'}',
-    }],
-    heredoc: Some(Heredoc::Ruby),
-    ..PLAIN
-};
-
-const PHP: Grammar = Grammar {
-    line_comments: &["//", "#"],
-    block_comment: Some(("/*", "*/")),
-    quotes: &[
-        quote("'", "'").escaped_by(b'\\'),
-        quote("\"", "\"").escaped_by(b'\\').interpolated(),
-        quote("`", "`").escaped_by(b'\\'),
-    ],
-    interpolation: &[
-        Interpolation {
-            open: "{$",
-            nests: b'{',
-            close: b'}',
-        },
-        Interpolation {
-            open: "${",
-            nests: b'{',
-            close: b'}',
-        },
-    ],
-    heredoc: Some(Heredoc::Php),
-    ..PLAIN
-};
-
-const POWERSHELL: Grammar = Grammar {
-    hash_after: Some(b";(){}|&,"),
-    block_comment: Some(("<#", "#>")),
-    quotes: &[
-        quote("@\"", "\n\"@"),
-        quote("@'", "\n'@"),
-        quote("\"", "\"").escaped_by(b'`').interpolated(),
-        quote("'", "'"),
-    ],
-    escape: Some(b'`'),
-    interpolation: COMMAND,
-    ..PLAIN
-};
-
-const TERRAFORM: Grammar = Grammar {
-    line_comments: &["#", "//"],
-    block_comment: Some(("/*", "*/")),
-    quotes: &[quote("\"", "\"")
-        .escaped_by(b'\\')
-        .on_one_line()
-        .interpolated()],
-    interpolation: &[
-        Interpolation {
-            open: "${",
-            nests: b'{',
-            close: b'}',
-        },
-        Interpolation {
-            open: "%{",
-            nests: b'{',
-            close: b'}',
-        },
-    ],
-    heredoc: Some(Heredoc::Terraform),
-    ..PLAIN
-};
-
-const NIX: Grammar = Grammar {
-    block_comment: Some(("/*", "*/")),
-    quotes: &[
-        quote("''", "''").interpolated(),
-        quote("\"", "\"").escaped_by(b'\\').interpolated(),
-    ],
-    interpolation: &[Interpolation {
-        open: "${",
-        nests: b'{',
-        close: b'}',
-    }],
-    ..PLAIN
-};
-
-const SQL: Grammar = Grammar {
-    line_comments: &["--"],
-    block_comment: Some(("/*", "*/")),
-    quotes: &[quote("'", "'"), quote("\"", "\""), quote("`", "`")],
-    ..PLAIN
-};
-
-const MYSQL: Grammar = Grammar {
-    quotes: &[
-        quote("'", "'").escaped_by(b'\\'),
-        quote("\"", "\"").escaped_by(b'\\'),
-        quote("`", "`"),
-    ],
-    ..SQL
-};
-
-const POSTGRES: Grammar = Grammar {
-    heredoc: Some(Heredoc::Dollar),
-    ..SQL
-};
-
-const TOML: Grammar = Grammar {
-    quotes: &[
-        quote("\"\"\"", "\"\"\"").escaped_by(b'\\'),
-        quote("'''", "'''"),
-        quote("\"", "\"").escaped_by(b'\\').on_one_line(),
-        quote("'", "'").on_one_line(),
-    ],
-    ..PLAIN
-};
-
-const TEXT: Grammar = Grammar {
-    line_comments: &[],
-    quotes: &[
-        quote("\"\"\"", "\"\"\"").escaped_by(b'\\'),
-        quote("'''", "'''"),
-    ],
-    ..PLAIN
-};
 
 pub(crate) fn lex(text: &str, lang: Lang) -> Option<Lexed> {
     let grammar = match lang {
@@ -258,33 +22,70 @@ pub(crate) fn lex(text: &str, lang: Lang) -> Option<Lexed> {
         Lang::Nix => &NIX,
         Lang::Sql => return Some(sql(text)),
         Lang::Toml => &TOML,
-        Lang::Text if !text.contains("\"\"\"") && !text.contains("'''") => {
-            return Some(Lexed::default());
-        }
-        Lang::Text => &TEXT,
+        Lang::Yaml => &YAML,
+        Lang::Text => return Some(Lexed::default()),
         _ => return None,
     };
     Some(scan(text, 0, grammar))
 }
 
 fn sql(text: &str) -> Lexed {
-    let mut found = scan(text, 0, &SQL);
-    if text.contains('$') {
-        found.strings.extend(scan(text, 0, &POSTGRES).strings);
-        join(&mut found.strings);
-    }
-    if memchr::memmem::find(text.as_bytes(), b"\\'").is_some()
-        || memchr::memmem::find(text.as_bytes(), b"\\\"").is_some()
-    {
-        let mut escaped = Scanner::new(text, &MYSQL);
-        _ = escaped.code(0, None);
-        found.strings.append(&mut escaped.found.strings);
-        join(&mut found.strings);
-        if !escaped.is_unclosed && escapes_quotes(text) {
-            found.comments = escaped.found.comments;
+    let bodies = with_bodies(text);
+    let is_open = bodies.is_none();
+    let mut found = bodies.unwrap_or_else(|| scan(text, 0, &SQL));
+    let holds = |marks: &[&str]| marks.iter().any(|mark| text.contains(mark));
+    for (grammar, is_used, has_comments) in [
+        (&POSTGRES, is_open && holds(&["$"]), false),
+        (&MYSQL, has_escaped_quote(text), true),
+        (&MYSQL_COMMENTS, is_open && holds(&["#"]), false),
+        (&TSQL, is_open && holds(&["["]), false),
+        (&ORACLE, is_open && holds(&["q'", "Q'"]), false),
+    ] {
+        if is_used {
+            let mut other = Scanner::new(text, grammar);
+            _ = other.code(0, None);
+            found.strings.append(&mut other.found.strings);
+            if has_comments && !other.is_unclosed && escapes_quotes(text) {
+                found.comments = other.found.comments;
+            }
         }
     }
+    join(&mut found.strings);
     found
+}
+
+fn with_bodies(text: &str) -> Option<Lexed> {
+    let sets_a_delimiter = |line: &str| {
+        line.trim_start()
+            .get(..9)
+            .is_some_and(|word| word.eq_ignore_ascii_case("delimiter"))
+    };
+    if !text.contains('$') || text.lines().any(sets_a_delimiter) {
+        return None;
+    }
+    let mut outer = Scanner::new(text, &POSTGRES);
+    _ = outer.code(0, None);
+    if outer.is_unclosed || outer.bodies.is_empty() {
+        return None;
+    }
+    let mut found = outer.found;
+    for (start, end) in outer.bodies {
+        let body = text.get(start..end).unwrap_or("");
+        let inner = scan(body, 0, &SQL).shifted(start);
+        found.comments.extend(inner.comments);
+    }
+    found.comments.sort_by_key(|comment| comment.start);
+    Some(found)
+}
+
+fn has_escaped_quote(text: &str) -> bool {
+    let mut bytes = text.bytes();
+    while let Some(byte) = bytes.next() {
+        if byte == b'\\' && matches!(bytes.next(), Some(b'\'' | b'"')) {
+            return true;
+        }
+    }
+    false
 }
 
 fn escapes_quotes(text: &str) -> bool {
@@ -327,7 +128,7 @@ pub(crate) fn join(spans: &mut Vec<(usize, usize)>) {
     });
 }
 
-fn scan(text: &str, from: usize, grammar: &Grammar) -> Lexed {
+pub(crate) fn scan(text: &str, from: usize, grammar: &Grammar) -> Lexed {
     let mut scanner = Scanner::new(text, grammar);
     _ = scanner.code(from, None);
     let mut found = scanner.found;
@@ -343,18 +144,22 @@ const RUBY_KEYWORDS: &[&[u8]] = &[
     b"else", b"elsif", b"do", b"in", b"puts", b"yield", b"begin", b"case", b"raise",
 ];
 
-fn marks(grammar: &Grammar) -> Marks {
+fn marks(grammar: &Grammar, is_inner: bool) -> Marks {
     let first = |mark: &str| mark.bytes().next();
-    let special = match grammar.heredoc {
-        Some(Heredoc::Shell) => &b"\n<("[..],
-        Some(Heredoc::Ruby) => b"\n<$=?/%",
-        Some(Heredoc::Php) => b"\n<?",
-        Some(Heredoc::Terraform) => b"\n<",
-        Some(Heredoc::Dollar) => b"\n<$",
+    let special = match grammar.dialect {
+        Some(Dialect::Shell) if is_inner => &b"\n<($ce"[..],
+        Some(Dialect::Shell) => b"\n<($",
+        Some(Dialect::Ruby) => b"\n<$=?/%",
+        Some(Dialect::Php) => b"\n<?",
+        Some(Dialect::Terraform) => b"\n<",
+        Some(Dialect::Dollar) => b"\n<$",
+        Some(Dialect::Yaml) => b"\"'",
+        Some(Dialect::Groovy) => b"/",
+        Some(Dialect::Elixir) => b"~",
         None => b"",
     };
     let comments = grammar.line_comments.iter().copied();
-    let blocks = grammar.block_comment.iter().map(|(open, _)| *open);
+    let blocks = grammar.block_comments.iter().map(|(open, _)| *open);
     let quotes = grammar.quotes.iter().map(|quote| quote.open);
     let inner = grammar.interpolation.iter();
     Marks::new(
@@ -370,6 +175,7 @@ fn marks(grammar: &Grammar) -> Marks {
 
 struct Scanner<'a> {
     marks: Marks,
+    inner_marks: Marks,
     text: &'a str,
     bytes: &'a [u8],
     grammar: &'a Grammar,
@@ -378,6 +184,7 @@ struct Scanner<'a> {
     absent: HashSet<(&'a str, bool)>,
     found: Lexed,
     is_unclosed: bool,
+    bodies: Vec<(usize, usize)>,
     depth: usize,
     last: Option<usize>,
     has_no_more_slashes: bool,
@@ -410,7 +217,8 @@ static SHELL_HEREDOC: LazyLock<Option<Regex>> = LazyLock::new(|| {
 impl<'a> Scanner<'a> {
     fn new(text: &'a str, grammar: &'a Grammar) -> Self {
         Self {
-            marks: marks(grammar),
+            marks: marks(grammar, false),
+            inner_marks: marks(grammar, true),
             text,
             bytes: text.as_bytes(),
             grammar,
@@ -419,6 +227,7 @@ impl<'a> Scanner<'a> {
             absent: HashSet::new(),
             found: Lexed::default(),
             is_unclosed: false,
+            bodies: Vec::new(),
             depth: 0,
             last: None,
             has_no_more_slashes: false,
@@ -432,11 +241,18 @@ impl<'a> Scanner<'a> {
     }
 
     fn code(&mut self, from: usize, until: Option<&Interpolation>) -> usize {
-        let is_php = self.grammar.heredoc == Some(Heredoc::Php);
+        let is_php = self.grammar.dialect == Some(Dialect::Php);
+        let is_shell = self.grammar.dialect == Some(Dialect::Shell);
         let mut open = 0_usize;
+        let mut cases = 0_usize;
         let mut i = from;
         loop {
-            i = self.marks.next(self.bytes, i, &mut self.last);
+            let marks = if until.is_some() {
+                &self.inner_marks
+            } else {
+                &self.marks
+            };
+            i = marks.next(self.bytes, i, &mut self.last);
             let Some(&byte) = self.bytes.get(i) else {
                 break;
             };
@@ -479,14 +295,21 @@ impl<'a> Scanner<'a> {
                 i = end;
                 continue;
             }
+            if is_shell && until.is_some() {
+                if self.is_word(i, "case") && self.starts_a_command(i) {
+                    cases += 1;
+                } else if self.is_word(i, "esac") {
+                    cases = cases.saturating_sub(1);
+                }
+            }
             if let Some(until) = until {
                 if byte == until.nests {
                     open += 1;
                 } else if byte == until.close {
-                    if open == 0 {
+                    if open == 0 && cases == 0 {
                         return i + 1;
                     }
-                    open -= 1;
+                    open = open.saturating_sub(1);
                 }
             }
             if !byte.is_ascii_whitespace() {
@@ -497,12 +320,42 @@ impl<'a> Scanner<'a> {
         self.bytes.len()
     }
 
+    fn starts_a_command(&self, at: usize) -> bool {
+        let Some(last) = self.last else {
+            return true;
+        };
+        let gap = self.bytes.get(last + 1..at).unwrap_or(&[]);
+        let before = self.bytes.get(..=last).unwrap_or(&[]);
+        gap.contains(&b'\n')
+            || before.last().is_some_and(|byte| b";&|()`{".contains(byte))
+            || [&b" do"[..], b" then", b" else"]
+                .iter()
+                .any(|word| before.ends_with(word))
+    }
+
+    fn is_word(&self, at: usize, word: &str) -> bool {
+        let is_edge = |at: Option<usize>| {
+            at.and_then(|at| self.bytes.get(at))
+                .is_none_or(|byte| byte.is_ascii_whitespace() || b";&|()`".contains(byte))
+        };
+        self.starts(at, word) && is_edge(at.checked_sub(1)) && is_edge(Some(at + word.len()))
+    }
+
     fn special(&mut self, at: usize) -> Option<usize> {
-        match self.grammar.heredoc? {
-            Heredoc::Shell => self.arithmetic(at),
-            Heredoc::Ruby => self.ruby_literal(at),
-            Heredoc::Dollar => self.dollar_string(at),
-            Heredoc::Php | Heredoc::Terraform => None,
+        match self.grammar.dialect? {
+            Dialect::Shell => self
+                .arithmetic(at)
+                .or_else(|| self.starts(at, "${").then(|| self.expansion(at, true))),
+            Dialect::Ruby => self.ruby_literal(at),
+            Dialect::Dollar => self.dollar_string(at),
+            Dialect::Yaml => self.yaml_string(at),
+            Dialect::Groovy => (self.bytes.get(at) == Some(&b'/')
+                && !self.has_no_more_slashes
+                && self.is_operand(at))
+            .then(|| self.ruby_regex(at))
+            .flatten(),
+            Dialect::Elixir => self.sigil(at),
+            Dialect::Php | Dialect::Terraform => None,
         }
     }
 
@@ -531,13 +384,89 @@ impl<'a> Scanner<'a> {
         None
     }
 
+    fn expansion(&mut self, at: usize, is_bare: bool) -> usize {
+        let mut i = at + 2;
+        while let Some(&byte) = self.bytes.get(i) {
+            i = match byte {
+                b'\\' => i + 2,
+                b'}' => return i + 1,
+                b'"' if self.depth < DEEPEST => {
+                    self.depth += 1;
+                    let end = self.string(i, quote("\"", "\"").escaped_by(b'\\').interpolated());
+                    self.depth -= 1;
+                    end
+                }
+                b'\'' if is_bare => {
+                    let end = find(self.bytes, i + 1, b"'").map_or(self.bytes.len(), |end| end + 1);
+                    self.found.strings.push((i, end));
+                    end
+                }
+                b'$' if self.starts(i, "${") && self.depth < DEEPEST => {
+                    self.depth += 1;
+                    let end = self.expansion(i, is_bare);
+                    self.depth -= 1;
+                    end
+                }
+                _ => i + 1,
+            };
+        }
+        self.bytes.len()
+    }
+
+    fn yaml_string(&mut self, at: usize) -> Option<usize> {
+        let mark = *self.bytes.get(at)?;
+        if !matches!(mark, b'"' | b'\'') || !self.starts_a_yaml_value(at) {
+            return None;
+        }
+        Some(if mark == b'"' {
+            self.string(at, quote("\"", "\"").escaped_by(b'\\'))
+        } else {
+            self.string(at, quote("'", "'"))
+        })
+    }
+
+    fn starts_a_yaml_value(&self, at: usize) -> bool {
+        let Some(last) = self.last else {
+            return true;
+        };
+        let gap = self.bytes.get(last + 1..at).unwrap_or(&[]);
+        let before = self.bytes.get(..=last).unwrap_or(&[]);
+        let token = before.rsplit(u8::is_ascii_whitespace).next().unwrap_or(&[]);
+        match before.last() {
+            _ if gap.contains(&b'\n') => true,
+            Some(b'[' | b'{' | b',') => true,
+            Some(b':') if gap.is_empty() => matches!(token, [.., b'"' | b'\'', _]),
+            Some(b':' | b'-' | b'?') => !gap.is_empty(),
+            _ => token.starts_with(b"!") || token.starts_with(b"&"),
+        }
+    }
+
+    fn sigil(&mut self, at: usize) -> Option<usize> {
+        if self.bytes.get(at) != Some(&b'~') {
+            return None;
+        }
+        let letters = self
+            .bytes
+            .get(at + 1..)?
+            .iter()
+            .take_while(|byte| byte.is_ascii_alphabetic())
+            .count();
+        let open = at + 1 + letters;
+        (letters > 0 && !self.starts(open, "\"\"\"") && !self.starts(open, "'''"))
+            .then(|| self.delimited(at, open, b"([{<|/\"'"))
+            .flatten()
+    }
+
     fn dollar_string(&mut self, at: usize) -> Option<usize> {
         if self.bytes.get(at) != Some(&b'$') {
             return None;
         }
         let tag = DOLLAR.as_ref()?.find(self.text.get(at..)?)?.as_str();
-        let end = find(self.bytes, at + tag.len(), tag.as_bytes())
-            .map_or(self.bytes.len(), |close| close + tag.len());
+        let start = at + tag.len();
+        let close = find(self.bytes, start, tag.as_bytes());
+        self.is_unclosed |= close.is_none();
+        let end = close.map_or(self.bytes.len(), |close| close + tag.len());
+        self.bodies.push((start, close.unwrap_or(end)));
         self.found.strings.push((at, end));
         Some(end)
     }
@@ -592,6 +521,10 @@ impl<'a> Scanner<'a> {
         } else {
             (at + 1, &b"([{<|!"[..])
         };
+        self.delimited(at, open_at, delimiters)
+    }
+
+    fn delimited(&mut self, at: usize, open_at: usize, delimiters: &[u8]) -> Option<usize> {
         let open = *self
             .bytes
             .get(open_at)
@@ -676,8 +609,11 @@ impl<'a> Scanner<'a> {
     }
 
     fn comment(&self, at: usize) -> Option<usize> {
-        if let Some((open, close)) = self.grammar.block_comment
-            && self.starts(at, open)
+        if let Some((open, close)) = self
+            .grammar
+            .block_comments
+            .iter()
+            .find(|(open, _)| self.starts(at, open))
             && (self.heredocs.is_empty() || !open.starts_with('\n'))
         {
             let body = at + open.len();
@@ -700,7 +636,7 @@ impl<'a> Scanner<'a> {
             return None;
         }
         let line = find(self.bytes, at, b"\n").unwrap_or(self.bytes.len());
-        if self.grammar.heredoc != Some(Heredoc::Php) {
+        if self.grammar.dialect != Some(Dialect::Php) {
             return Some(line);
         }
         if self.starts(at, "#[") {
@@ -761,12 +697,19 @@ impl<'a> Scanner<'a> {
                 self.found.strings.push((segment, i));
                 return i;
             }
-            if self.grammar.heredoc == Some(Heredoc::Shell)
+            if self.grammar.dialect == Some(Dialect::Shell)
                 && quote.interpolates
                 && self.starts(i, "$((")
                 && let Some(end) = self.arithmetic(i + 1)
             {
                 i = end;
+                continue;
+            }
+            if self.grammar.dialect == Some(Dialect::Shell)
+                && quote.interpolates
+                && self.starts(i, "${")
+            {
+                i = self.expansion(i, false);
                 continue;
             }
             if quote.interpolates
@@ -783,7 +726,7 @@ impl<'a> Scanner<'a> {
                 let waiting = std::mem::take(&mut self.heredocs);
                 i = self.code(i + inner.open.len(), Some(inner));
                 let pending = std::mem::replace(&mut self.heredocs, waiting);
-                if self.grammar.heredoc == Some(Heredoc::Ruby) {
+                if self.grammar.dialect == Some(Dialect::Ruby) {
                     self.heredocs.extend(pending);
                 }
                 self.depth -= 1;
@@ -798,21 +741,21 @@ impl<'a> Scanner<'a> {
     }
 
     fn heredoc(&mut self, at: usize) -> Option<usize> {
-        let kind = self.grammar.heredoc?;
+        let kind = self.grammar.dialect?;
         if !self.starts(at, "<<") {
             return None;
         }
         let is_triple = self.starts(at, "<<<");
-        if kind == Heredoc::Dollar {
+        if kind == Dialect::Dollar {
             return Some(at + 2);
         }
-        if is_triple != (kind == Heredoc::Php) {
+        if is_triple != (kind == Dialect::Php) {
             return Some(at + if is_triple { 3 } else { 2 });
         }
-        if kind == Heredoc::Shell {
+        if kind == Dialect::Shell {
             return Some(self.shell_heredoc(at).unwrap_or(at + 2));
         }
-        if kind == Heredoc::Ruby {
+        if kind == Dialect::Ruby {
             return Some(self.ruby_heredoc(at).unwrap_or(at + 2));
         }
         let found = HEREDOC
@@ -823,12 +766,12 @@ impl<'a> Scanner<'a> {
         };
         let part = |group: usize| found.get(group).map_or("", |part| part.as_str());
         let is_spaced = !part(2).is_empty();
-        if is_spaced && kind == Heredoc::Terraform {
+        if is_spaced && kind == Dialect::Terraform {
             return Some(at + 2);
         }
         self.heredocs.push(Tag {
             name: found.get(4).map_or("", |name| name.as_str()),
-            indented: !part(1).is_empty() || matches!(kind, Heredoc::Php | Heredoc::Terraform),
+            indented: !part(1).is_empty() || matches!(kind, Dialect::Php | Dialect::Terraform),
             certain: !part(3).is_empty() || !is_spaced,
         });
         Some(at + found.get(0).map_or(2, |all| all.len()))
@@ -873,7 +816,7 @@ impl<'a> Scanner<'a> {
     }
 
     fn heredoc_bodies(&mut self, from: usize) -> usize {
-        let kind = self.grammar.heredoc;
+        let kind = self.grammar.dialect;
         let mut start = from;
         for tag in std::mem::take(&mut self.heredocs) {
             let key = (tag.name, tag.indented);
@@ -914,15 +857,15 @@ impl<'a> Scanner<'a> {
     }
 }
 
-fn closes(line: &str, tag: &Tag<'_>, kind: Option<Heredoc>) -> bool {
+fn closes(line: &str, tag: &Tag<'_>, kind: Option<Dialect>) -> bool {
     let line = line.trim_end_matches(['\n', '\r']);
     let line = match kind {
         _ if !tag.indented => line,
-        Some(Heredoc::Shell) => line.trim_start_matches('\t'),
+        Some(Dialect::Shell) => line.trim_start_matches('\t'),
         _ => line.trim_start(),
     };
     line.strip_prefix(tag.name).is_some_and(|rest| {
-        if kind == Some(Heredoc::Php) {
+        if kind == Some(Dialect::Php) {
             !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_')
         } else {
             rest.is_empty()
@@ -1013,6 +956,13 @@ mod tests {
     }
 
     #[test]
+    fn a_dollar_body_in_sql_is_read_on_its_own() {
+        let text = "a $f$\n-- b\nit's $f$; -- c\nselect 'd'; -- e\n";
+        assert_eq!(comments(text, Lang::Sql), ["-- b", "-- c", "-- e"]);
+        assert_eq!(strings(text, Lang::Sql), ["$f$\n-- b\nit's $f$", "'d'"]);
+    }
+
+    #[test]
     fn a_backslash_before_a_quote_in_sql_is_read_as_the_file_means_it() {
         for (text, expected) in [
             ("a ('it\\'s'); -- b\n-- c\n", vec!["-- b", "-- c"]),
@@ -1083,6 +1033,50 @@ mod tests {
             let text = format!("cat {open}\nx # y \n{close}\n# z\n");
             assert_eq!(strings(&text, Lang::Shell), ["x # y \n"], "{open}");
             assert_eq!(comments(&text, Lang::Shell), ["# z"], "{open}");
+        }
+    }
+
+    #[test]
+    fn shell_strings_hold_expansions_and_commands_with_their_own_quotes() {
+        for text in [
+            "a=\"${b:-\"x # y\"}\"",
+            "a=\"${b:-it's}\"",
+            "a=\"`echo \"x # y\"`\"",
+            "a=\"$(case x in x) echo \"x # y\" ;; esac)\"",
+            "a=\"$(echo case)\"",
+            "a=${b# # } c=${d:-'x # y'}",
+            "a=${#b} c=${d#\\}}",
+        ] {
+            let text = format!("{text}\n# z\n");
+            assert_eq!(comments(&text, Lang::Shell), ["# z"], "{text}");
+        }
+    }
+
+    #[test]
+    fn yaml_quotes_open_only_where_a_value_starts() {
+        for (text, expected) in [
+            ("a: 'x\n  # y'\n", vec!["'x\n  # y'"]),
+            ("a: it's # c\n", vec![]),
+            ("- \"x\": 'y'\n", vec!["\"x\"", "'y'"]),
+            (
+                "a: {\"b\":\"c\", d: ['e']}\n",
+                vec!["\"b\"", "\"c\"", "'e'"],
+            ),
+            ("a: !!str 'b'\nc: d 'e\n", vec!["'b'"]),
+        ] {
+            assert_eq!(strings(text, Lang::Yaml), expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn sql_quotes_of_every_dialect_count() {
+        for (text, held) in [
+            ("# it's\nselect 'x -- y';\n", "x -- y"),
+            ("select [it's], 'x -- y';\n", "x -- y"),
+            ("select q'[it's x]', 'y -- z' from t;\n", "y -- z"),
+        ] {
+            let at = text.find(held).unwrap();
+            assert!(lex(text, Lang::Sql).unwrap().in_string(at), "{text}");
         }
     }
 
