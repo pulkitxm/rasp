@@ -696,6 +696,37 @@ fn write_sass_parameters<'a>(parameters: &SassParameters<'a>, f: &mut CssFormatt
 
 /// `@include name(args...) [using (params)]`
 pub(super) fn write_sass_include<'a>(include: &SassInclude<'a>, f: &mut CssFormatter<'_, 'a>) {
+    let Some(content_params) = &include.content_block_params else {
+        write_include_call(include, f);
+        return;
+    };
+    let using_span = to_span(content_params.using_span);
+    let params_start = content_params.params.span.start;
+    let is_glued = using_span.end == params_start;
+    let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+        let mut filler = f.fill();
+        let call = format_with(move |f: &mut CssFormatter<'_, 'a>| write_include_call(include, f));
+        filler.entry(&soft_line_break_or_space(), &call);
+        let params = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+            value::flush_value_comments(params_start, f);
+            write_sass_parameters(&content_params.params, f);
+        });
+        let using = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+            value::write_text_with_leading_comments(using_span, f);
+            if is_glued {
+                write!(f, params);
+            }
+        });
+        filler.entry(&soft_line_break_or_space(), &using);
+        if !is_glued {
+            filler.entry(&soft_line_break_or_space(), &params);
+        }
+        filler.finish();
+    });
+    write!(f, group(&indent(&body)));
+}
+
+fn write_include_call<'a>(include: &SassInclude<'a>, f: &mut CssFormatter<'_, 'a>) {
     let source = f.context().source_text();
     let name_span = to_span(include.name.span());
     write!(f, text(source.text_for(&name_span)));
@@ -752,16 +783,6 @@ pub(super) fn write_sass_include<'a>(include: &SassInclude<'a>, f: &mut CssForma
                 write!(f, ")");
             }))
         );
-    }
-    if let Some(content_params) = &include.content_block_params {
-        let head = format_with(move |f: &mut CssFormatter<'_, 'a>| {
-            value::flush_trailing_value_comments(content_params.using_span.start, f);
-            write!(f, [space(), "using"]);
-            value::flush_trailing_value_comments(content_params.params.span.start, f);
-            write!(f, space());
-        });
-        write!(f, indent(&head));
-        write_sass_parameters(&content_params.params, f);
     }
 }
 
