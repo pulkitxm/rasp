@@ -145,7 +145,7 @@ impl<'s> Engine<'_, 's> {
         self.is_named(ty, name)
     }
 
-    fn named(&mut self, name: &str) -> Ty {
+    pub fn named(&mut self, name: &str) -> Ty {
         if let Some(name) = name.strip_suffix("[]") {
             let component = self.named(name);
             return self.array(component);
