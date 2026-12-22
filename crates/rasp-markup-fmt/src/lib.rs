@@ -17,7 +17,7 @@ use crate::{
 };
 pub use crate::{
     ctx::Hints,
-    doc::{AsWritten, Expressions, FlatExpr, Place},
+    doc::{AsWritten, ExprKind, Expressions, FlatExpr, Place},
     error::*,
     parser::Language,
 };

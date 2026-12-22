@@ -21,7 +21,17 @@ pub(crate) enum Doc<'a> {
 #[derive(Clone, Debug)]
 pub(crate) struct Expr {
     pub(crate) code: String,
+    pub(crate) kind: ExprKind,
     pub(crate) flat: FlatExpr,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExprKind {
+    Expression,
+    InAttribute,
+    Declarator,
+    Declaration,
+    Signature,
 }
 
 #[derive(Clone, Debug)]
@@ -38,19 +48,19 @@ pub struct Place {
 }
 
 pub trait Expressions {
-    fn flat(&self, code: &str) -> Option<FlatExpr>;
-    fn placed(&self, code: &str, place: Place) -> Option<String>;
+    fn flat(&self, code: &str, kind: ExprKind) -> Option<FlatExpr>;
+    fn placed(&self, code: &str, kind: ExprKind, place: Place) -> Option<String>;
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct AsWritten;
 
 impl Expressions for AsWritten {
-    fn flat(&self, _: &str) -> Option<FlatExpr> {
+    fn flat(&self, _: &str, _: ExprKind) -> Option<FlatExpr> {
         None
     }
 
-    fn placed(&self, _: &str, _: Place) -> Option<String> {
+    fn placed(&self, _: &str, _: ExprKind, _: Place) -> Option<String> {
         None
     }
 }
@@ -312,6 +322,7 @@ impl Printer<'_> {
         } else {
             self.expressions.placed(
                 &expr.code,
+                expr.kind,
                 Place {
                     levels: action.indent / self.layout.indent_width.max(1),
                     column: self.column,

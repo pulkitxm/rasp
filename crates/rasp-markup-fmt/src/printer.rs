@@ -3,7 +3,7 @@ use crate::{
     ast::*,
     config::{Quotes, ScriptFormatter, VSlotStyle, VueComponentCase, WhitespaceSensitivity},
     ctx::{AttrExpr, Ctx, Hints},
-    doc::Doc,
+    doc::{Doc, ExprKind},
     helpers,
     parser::parse_as_interpolated,
     state::State,
@@ -1294,7 +1294,7 @@ impl<'s> DocGen<'s> for NativeAttribute<'s> {
                 }));
                 if let Some((expr, _)) = expr {
                     docs.push(Doc::char('{'));
-                    match ctx.embed_expr(expr) {
+                    match ctx.embed_expr(expr, ExprKind::InAttribute) {
                         Some(expr) => docs.push(expr),
                         None => docs.extend(reflow_owned(expr)),
                     }
@@ -1567,6 +1567,17 @@ impl<'s> DocGen<'s> for SvelteAtTag<'s> {
         docs.push(Doc::text("{@"));
         docs.push(Doc::text(self.name));
         docs.push(Doc::space());
+        let kind = if self.name == "const" {
+            ExprKind::Declarator
+        } else {
+            ExprKind::Expression
+        };
+        if self.name != "debug"
+            && let Some(expr) = ctx.embed_expr(self.expr.0, kind)
+        {
+            docs.push(expr);
+            return Doc::list(docs).append(Doc::char('}'));
+        }
         let expr = if self.name == "const" {
             ctx.format_binding(self.expr.0, self.expr.1, state)
         } else {
@@ -1642,6 +1653,9 @@ impl<'s> DocGen<'s> for SvelteAttachment<'s> {
     where
         F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
     {
+        if let Some(expr) = ctx.embed_expr(self.expr.0, ExprKind::Expression) {
+            return Doc::text("{@attach ").append(expr).append(Doc::char('}'));
+        }
         let expr_code = ctx.format_expr(self.expr.0, false, self.expr.1);
         Doc::text("{@attach ")
             .concat(reflow_with_indent(&expr_code, true))
@@ -1820,6 +1834,21 @@ impl<'s> DocGen<'s> for SvelteInterpolation<'s> {
     where
         F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
     {
+        let is_declaration = ["const", "let"].iter().any(|keyword| {
+            self.expr
+                .0
+                .trim_ascii_start()
+                .strip_prefix(keyword)
+                .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_whitespace()))
+        });
+        let kind = if is_declaration {
+            ExprKind::Declaration
+        } else {
+            ExprKind::Expression
+        };
+        if let Some(expr) = ctx.embed_expr(self.expr.0, kind) {
+            return Doc::char('{').append(expr).append(Doc::char('}'));
+        }
         Doc::char('{')
             .concat(reflow_with_indent(
                 &ctx.format_expr(self.expr.0, false, self.expr.1),
@@ -1851,19 +1880,24 @@ impl<'s> DocGen<'s> for SvelteSnippetBlock<'s> {
     where
         F: for<'a> FnMut(&'a str, Hints) -> Result<Cow<'a, str>, Error>,
     {
-        let wrapped = format!("function {}{{}}", self.signature.0);
-        let formatted = ctx.format_script(&wrapped, "ts", self.signature.1, state);
+        let signature = ctx
+            .embed_expr(self.signature.0, ExprKind::Signature)
+            .unwrap_or_else(|| {
+                let wrapped = format!("function {}{{}}", self.signature.0);
+                let formatted = ctx.format_script(&wrapped, "ts", self.signature.1, state);
+                Doc::text(
+                    formatted
+                        .trim()
+                        .strip_prefix("function ")
+                        .and_then(|s| s.trim_end().strip_suffix('}'))
+                        .and_then(|s| s.trim_end().strip_suffix('{'))
+                        .map(|s| s.trim())
+                        .unwrap_or(&formatted)
+                        .to_owned(),
+                )
+            });
         Doc::text("{#snippet ")
-            .append(Doc::text(
-                formatted
-                    .trim()
-                    .strip_prefix("function ")
-                    .and_then(|s| s.trim_end().strip_suffix('}'))
-                    .and_then(|s| s.trim_end().strip_suffix('{'))
-                    .map(|s| s.trim())
-                    .unwrap_or(&formatted)
-                    .to_owned(),
-            ))
+            .append(signature)
             .append(Doc::char('}'))
             .append(format_control_structure_block_children(
                 &self.children,

@@ -1,7 +1,7 @@
 use crate::{
     Language,
     config::{LanguageOptions, Quotes, WhitespaceSensitivity},
-    doc::{Doc, Expr, Expressions},
+    doc::{Doc, Expr, ExprKind, Expressions},
     helpers,
     state::State,
 };
@@ -128,11 +128,12 @@ where
         }
     }
 
-    pub(crate) fn embed_expr<'d>(&self, code: &str) -> Option<Doc<'d>> {
+    pub(crate) fn embed_expr<'d>(&self, code: &str, kind: ExprKind) -> Option<Doc<'d>> {
         let code = code.trim_ascii();
-        self.expressions.flat(code).map(|flat| {
+        self.expressions.flat(code, kind).map(|flat| {
             Doc::Expr(Box::new(Expr {
                 code: code.to_owned(),
+                kind,
                 flat,
             }))
         })

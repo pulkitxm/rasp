@@ -1,10 +1,11 @@
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
-use markup_fmt::{Expressions, FlatExpr, Place};
+use markup_fmt::{ExprKind, Expressions, FlatExpr, Place};
 use oxc_allocator::{Allocator, ArenaVec};
 use oxc_formatter::{
-    ExpressionLayout, JsEmbeddedIn, JsFormatOptions, JsRoot, QuoteStyle, SourceType,
+    ExpressionLayout, JsEmbeddedIn, JsFormatOptions, JsRoot, ProgramLayout, ProgramSemicolons,
+    QuoteStyle, Semicolons, SourceType,
 };
 use oxc_formatter_core::{
     Document, EmbeddedIr, FormatElement, FormatOptions, FormatSession, IndentWidth, InputKind,
@@ -22,10 +23,15 @@ impl SvelteExpressions<'_> {
     fn format<T>(
         &self,
         code: &str,
+        kind: ExprKind,
         print: impl for<'a> FnOnce(&'a Allocator, &[FormatElement<'a>], &JsFormatOptions) -> Option<T>,
     ) -> Option<T> {
         let mut settings = Settings::new(self.0, code);
-        settings.js.quote_style = QuoteStyle::Single;
+        match kind {
+            ExprKind::InAttribute => settings.js.quote_style = QuoteStyle::Single,
+            ExprKind::Declaration => settings.js.semicolons = Semicolons::AsNeeded,
+            _ => {}
+        }
         let options = settings.js.clone();
         let services = SessionServices {
             embedded_languages_off: !settings.embedded,
@@ -35,17 +41,39 @@ impl SvelteExpressions<'_> {
         };
         let allocator = Allocator::default();
         let session = FormatSession::with_services(&allocator, InputKind::PhysicalFile, services);
+        let root = match kind {
+            ExprKind::Expression | ExprKind::InAttribute => {
+                JsRoot::Expression(expression(ExpressionLayout::Statement))
+            }
+            ExprKind::Declarator => JsRoot::Expression(expression(ExpressionLayout::Bare)),
+            ExprKind::Declaration | ExprKind::Signature => JsRoot::Program {
+                semicolons: ProgramSemicolons::AsOptions,
+                layout: ProgramLayout::Bare,
+            },
+        };
+        let function;
+        let code = if kind == ExprKind::Signature {
+            function = format!("function {code} {{}}");
+            &function
+        } else {
+            code
+        };
         let EmbeddedIr { ir } = oxc_formatter::format_to_ir(
             &session,
             code,
             SourceType::ts(),
             options.clone(),
-            JsRoot::Expression(expression(ExpressionLayout::Statement)),
+            root,
             JsEmbeddedIn::default(),
             None,
         )
         .ok()?;
-        print(&allocator, &ir, &options)
+        let ir = if kind == ExprKind::Signature {
+            signature(&ir)?
+        } else {
+            &ir
+        };
+        print(&allocator, ir, &options)
     }
 
     fn print(
@@ -83,7 +111,9 @@ impl SvelteExpressions<'_> {
         text.ends_with("*/")
             || last_line.contains("//")
                 && self
-                    .format(&format!("[{text}]"), |_, _, _| Some(()))
+                    .format(&format!("[{text}]"), ExprKind::Expression, |_, _, _| {
+                        Some(())
+                    })
                     .is_none()
     }
 
@@ -122,8 +152,8 @@ impl SvelteExpressions<'_> {
 }
 
 impl Expressions for SvelteExpressions<'_> {
-    fn flat(&self, code: &str) -> Option<FlatExpr> {
-        self.format(code, |allocator, ir, options| {
+    fn flat(&self, code: &str, kind: ExprKind) -> Option<FlatExpr> {
+        self.format(code, kind, |allocator, ir, options| {
             let mut before_line = 0;
             let breaks = Self::width_to_line(ir, options.indent_width(), &mut before_line, &mut 0)
                 .is_break();
@@ -139,11 +169,37 @@ impl Expressions for SvelteExpressions<'_> {
         })
     }
 
-    fn placed(&self, code: &str, place: Place) -> Option<String> {
-        self.format(code, |allocator, ir, options| {
+    fn placed(&self, code: &str, kind: ExprKind, place: Place) -> Option<String> {
+        self.format(code, kind, |allocator, ir, options| {
             self.print(allocator, ir, options, Some(place))
         })
     }
+}
+
+fn is_token(element: &FormatElement<'_>, token: &str) -> bool {
+    matches!(element, FormatElement::Token { text } if text.as_str() == token)
+}
+
+fn signature<'i, 'a>(function: &'i [FormatElement<'a>]) -> Option<&'i [FormatElement<'a>]> {
+    let [
+        FormatElement::Token { .. },
+        FormatElement::Space,
+        signature @ ..,
+        body,
+        end,
+    ] = function
+    else {
+        return None;
+    };
+    if !is_token(body, "{") || !is_token(end, "}") {
+        return None;
+    }
+    let spaces = signature
+        .iter()
+        .rev()
+        .take_while(|element| matches!(element, FormatElement::Space))
+        .count();
+    signature.get(..signature.len() - spaces)
 }
 
 fn skip(element: &FormatElement<'_>, skipped: &mut usize) -> bool {
