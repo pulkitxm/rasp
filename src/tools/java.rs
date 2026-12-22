@@ -560,12 +560,20 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &JavaLint) -> Result
 }
 
 fn checkstyle(root: &Path, sources: &[String], config: &str, found: &mut Vec<Found>) -> Result<()> {
-    let mut args = vec![
+    let config_file = Path::new(config);
+    let mut args: Vec<String> = config_file
+        .is_file()
+        .then(|| config_file.parent())
+        .flatten()
+        .map(|dir| format!("-Dconfig_loc={}", dir.display()))
+        .into_iter()
+        .collect();
+    args.extend([
         "-jar".to_owned(),
         CHECKSTYLE.binary()?.to_string_lossy().into_owned(),
         "-c".to_owned(),
         config.to_owned(),
-    ];
+    ]);
     args.extend(sources.iter().cloned());
     let output = run_java(
         &args,

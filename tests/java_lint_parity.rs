@@ -212,3 +212,34 @@ fn jvm_format_matches_the_native_build() {
         assert_eq!(got, String::from_utf8(expected.stdout).unwrap(), "{rel}");
     }
 }
+
+#[test]
+fn a_gradle_checkstyle_config_can_refer_to_its_own_folder() {
+    let Some(java) = parity("RASP_PARITY_JAVA") else {
+        return;
+    };
+    let (_dir, root) = project(None);
+    let config = root.join("config/checkstyle");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("checkstyle.xml"),
+        "<?xml version=\"1.0\"?>\n<!DOCTYPE module PUBLIC \"-//Checkstyle//DTD Checkstyle Configuration 1.3//EN\" \"https://checkstyle.org/dtds/configuration_1_3.dtd\">\n<module name=\"Checker\">\n  <module name=\"SuppressionFilter\">\n    <property name=\"file\" value=\"${config_loc}/suppressions.xml\"/>\n  </module>\n  <module name=\"TreeWalker\">\n    <module name=\"MemberName\"/>\n    <module name=\"EmptyBlock\"/>\n  </module>\n</module>\n",
+    )
+    .unwrap();
+    std::fs::write(
+        config.join("suppressions.xml"),
+        "<?xml version=\"1.0\"?>\n<!DOCTYPE suppressions PUBLIC \"-//Checkstyle//DTD SuppressionFilter Configuration 1.2//EN\" \"https://checkstyle.org/dtds/suppressions_1_2.dtd\">\n<suppressions>\n  <suppress checks=\"MemberName\" files=\"Box\\.java\"/>\n</suppressions>\n",
+    )
+    .unwrap();
+    let rules: BTreeSet<(String, String)> = rasp_findings(&root, &java, "checkstyle/")
+        .into_iter()
+        .map(|(path, _, _, rule)| (path, rule))
+        .collect();
+    assert_eq!(
+        rules,
+        BTreeSet::from([(
+            "src/main/java/demo/App.java".to_owned(),
+            "checkstyle/EmptyBlock".to_owned()
+        )])
+    );
+}
