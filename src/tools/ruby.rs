@@ -64,12 +64,13 @@ pub(crate) fn format(path: &Path, text: &str) -> Result<String> {
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     let args = [
         "--fix-layout".to_owned(),
+        "--force-exclusion".to_owned(),
         "--stderr".to_owned(),
         "--format=quiet".to_owned(),
         "--stdin".to_owned(),
         path.display().to_string(),
     ];
-    let output = run(&args, Some(text), dir, crate::child::Limits::per_file(1))?;
+    let output = run_correction(&args, Some(text), dir, crate::child::Limits::per_file(1))?;
     if output.status.code().is_none_or(|code| code > 1) {
         bail!("{}", super::reason(&output));
     }
@@ -82,6 +83,21 @@ fn undo_text_mode(piped: String) -> String {
     } else {
         piped
     }
+}
+
+const KEEP_LITERALS: &str = include_str!("rubocop_literals.rb");
+
+fn run_correction(
+    args: &[String],
+    stdin: Option<&str>,
+    dir: &Path,
+    limits: crate::child::Limits,
+) -> Result<Output> {
+    let script = tempfile::Builder::new().suffix(".rb").tempfile()?;
+    std::fs::write(script.path(), KEEP_LITERALS)?;
+    let mut guarded = vec!["--require".to_owned(), script.path().display().to_string()];
+    guarded.extend_from_slice(args);
+    run(&guarded, stdin, dir, limits)
 }
 
 #[derive(Deserialize)]
@@ -117,9 +133,13 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
     }
     let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
     for chunk in files.chunks(256) {
-        let mut args = vec!["--autocorrect".to_owned(), "--format=quiet".to_owned()];
+        let mut args = vec![
+            "--autocorrect".to_owned(),
+            "--force-exclusion".to_owned(),
+            "--format=quiet".to_owned(),
+        ];
         args.extend(chunk.iter().map(|p| crate::engine::relative(root, p)));
-        let output = run(
+        let output = run_correction(
             &args,
             None,
             root,
