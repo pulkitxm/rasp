@@ -77,6 +77,9 @@ static ALLOC: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() -> ExitCode {
+    if let Some(code) = tools::clippy_wrapper::run() {
+        return code;
+    }
     child::end_with_parent();
     footer::start();
     let mut args = std::env::args_os();

@@ -897,10 +897,7 @@ const DEPENDENT_FILES: &[(&str, &str)] = &[
         "beta/Cargo.toml",
         "[package]\nname = \"beta\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
     ),
-    (
-        "beta/src/lib.rs",
-        "#![deny(clippy::needless_return)]\npub fn one() -> i32 {\n    return 1;\n}\n",
-    ),
+    ("beta/src/lib.rs", MISTYPED),
     (
         "gamma/Cargo.toml",
         "[package]\nname = \"gamma\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
@@ -916,7 +913,7 @@ fn lint_names_every_crate_that_another_crate_kept_from_being_checked() {
     };
     let (_dir, root) = project_with("dependent", DEPENDENT_FILES);
     let (_, stdout, stderr) = linted(&root, &["."]);
-    assert!(stdout.contains("clippy/needless_return"), "{stdout}");
+    assert!(stdout.contains("rustc/E0308"), "{stdout}");
     assert!(stdout.contains("\"complete\": false"), "{stdout}");
     for expected in [
         "clippy could not lint alpha/Cargo.toml: could not compile `beta`",

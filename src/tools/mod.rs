@@ -1,7 +1,9 @@
 mod actions;
+mod cargo_units;
 pub(crate) mod cfamily;
 mod checkstyle_compat;
 mod checkstyle_config;
+pub(crate) mod clippy_wrapper;
 pub(crate) mod dart;
 mod docker;
 pub(crate) mod golang;
@@ -960,6 +962,9 @@ pub(crate) fn lint(
             item.severity
         };
         if severity == Severity::Off {
+            if let Some(failure) = rust::turned_off(&item) {
+                failures.push((Linter::Clippy, anyhow::Error::new(failure)));
+            }
             continue;
         }
         let (text, index) = texts.entry(item.path.clone()).or_insert_with(|| {
@@ -994,6 +999,7 @@ pub(crate) fn lint(
     let mut warnings = missing_runtimes(files);
     warnings.extend(cfamily::missing_headers(root, config, &outcome.diagnostics));
     warnings.extend(jobs_warning);
+    warnings.extend(rust::take_notes());
     Ok((outcome, failures, warnings))
 }
 
