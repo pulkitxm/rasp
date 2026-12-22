@@ -2,10 +2,7 @@ use std::ops::Range;
 
 use crate::config::Value;
 use crate::cop::Cx;
-use crate::cops::shared::line_length::{indentation_difference, line_length};
-use crate::cops::shared::uri::{self, Validity};
-use crate::source::{RubyStr, is_space};
-use crate::util::signed;
+use crate::cops::shared::line_length::{excessive_range, last_uri, line_length};
 
 crate::regexes! {
     QUALIFIED_NAME = r"\b(?:[A-Z][A-Za-z0-9_]*::)+[A-Za-z_][A-Za-z0-9_]*\b";
@@ -46,8 +43,9 @@ impl Exemptions {
         } else {
             None
         };
-        let excessive =
-            |found: Option<Range<usize>>| found.and_then(|bytes| excessive(cx, line, bytes, max));
+        let excessive = |found: Option<Range<usize>>| {
+            found.and_then(|bytes| excessive_range(cx, line, bytes, max))
+        };
         let (uri, name) = (excessive(last_uri), excessive(last_name));
         let length = line_length(cx, line);
         let is_allowed = |range: &Range<i64>| range.start < max && range.end == length;
@@ -58,40 +56,4 @@ impl Exemptions {
             Exemption::Until(uri.or(name))
         }
     }
-}
-
-fn last_uri(cx: &Cx<'_>, line: &str, schemes: Option<&[String]>) -> Option<Range<usize>> {
-    let mut last = None;
-    for found in uri::find_uris(line, schemes) {
-        match uri::validity(&line[found.clone()]) {
-            Validity::Valid => last = Some(found),
-            Validity::Invalid => {}
-            Validity::Raises => {
-                cx.abort();
-                return None;
-            }
-        }
-    }
-    last
-}
-
-fn extended_end(line: &str, mut end: usize) -> usize {
-    if line.ends_with('}')
-        && line.find('{').is_some_and(|open| open < line.len() - 1)
-        && let Some(close) = line[end..].rfind('}')
-    {
-        end += close + 1;
-    }
-    let rest = &line[end..];
-    end + rest.find(is_space).unwrap_or(rest.len())
-}
-
-fn excessive(cx: &Cx<'_>, line: &str, bytes: Range<usize>, max: i64) -> Option<Range<i64>> {
-    let difference = indentation_difference(cx, line);
-    let position = |byte: usize| signed(line[..byte].char_len()) + difference;
-    let (begin, end) = (
-        position(bytes.start),
-        position(extended_end(line, bytes.end)),
-    );
-    (begin >= max || end >= max).then_some(begin..end)
 }
