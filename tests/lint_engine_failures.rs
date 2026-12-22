@@ -157,7 +157,7 @@ fn go_that_needs_a_download_says_how_to_fix_it() {
 #[test]
 fn a_sql_file_that_is_not_utf8_leaves_the_other_sql_files_linted() {
     let (_dir, root) = project(&[("good.sql", "SELECT a  from t\n")]);
-    std::fs::write(root.join("latin.sql"), b"SELECT 'caf\xe9'\n").unwrap();
+    std::fs::write(root.join("latin.sql"), b"SELECT 'cafe\xe9'\n").unwrap();
     for args in [&["."][..], &["--fix", "."][..]] {
         std::fs::write(root.join("good.sql"), "SELECT a  from t\n").unwrap();
         let (_, stdout, stderr) = lint(&root, args, &[]);
