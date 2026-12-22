@@ -1,0 +1,24 @@
+3 1 3 39 UnnecessaryImport 4 Unused import 'java.lang.annotation.Retention'
+9 9 9 11 AvoidDollarSigns 3 Avoid using dollar signs in variable/method/class/interface names
+10 9 10 11 AvoidDollarSigns 3 Avoid using dollar signs in variable/method/class/interface names
+18 74 18 82 UnusedLocalVariable 3 Avoid unused local variables such as 'Bad_five'.
+19 44 19 51 UnusedLocalVariable 3 Avoid unused local variables such as 'Bad_six'.
+19 44 19 51 LocalVariableNamingConventions 1 The local variable name 'Bad_six' doesn't match '[a-z][a-zA-Z0-9]*'
+20 41 20 50 LocalVariableNamingConventions 1 The local variable name 'Bad_seven' doesn't match '[a-z][a-zA-Z0-9]*'
+21 65 21 74 UnusedLocalVariable 3 Avoid unused local variables such as 'Bad_eight'.
+21 65 21 74 LocalVariableNamingConventions 1 The local variable name 'Bad_eight' doesn't match '[a-z][a-zA-Z0-9]*'
+21 65 21 74 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+21 80 21 88 UnusedLocalVariable 3 Avoid unused local variables such as 'Bad_nine'.
+21 80 21 88 LocalVariableNamingConventions 1 The local variable name 'Bad_nine' doesn't match '[a-z][a-zA-Z0-9]*'
+24 17 24 20 UnusedLocalVariable 3 Avoid unused local variables such as 'I_J'.
+24 17 24 20 LocalVariableNamingConventions 1 The local variable name 'I_J' doesn't match '[a-z][a-zA-Z0-9]*'
+28 6 28 32 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.lang': 'SuppressWarnings' is already in scope because it is declared in java.lang
+30 13 30 20 UnusedLocalVariable 3 Avoid unused local variables such as 'Bad_two'.
+30 13 30 20 LocalVariableNamingConventions 1 The local variable name 'Bad_two' doesn't match '[a-z][a-zA-Z0-9]*'
+33 58 33 65 FormalParameterNamingConventions 1 The method parameter name 'Bad_two' doesn't match '[a-z][a-zA-Z0-9]*'
+42 10 42 16 AvoidDollarSigns 3 Avoid using dollar signs in variable/method/class/interface names
+42 10 42 16 ClassNamingConventions 1 The enum name 'Other$' doesn't match '[A-Z][a-zA-Z0-9]*'
+43 38 43 40 AvoidDollarSigns 3 Avoid using dollar signs in variable/method/class/interface names
+60 7 60 13 AvoidDollarSigns 3 Avoid using dollar signs in variable/method/class/interface names
+60 7 60 13 ClassNamingConventions 1 The class name 'Later$' doesn't match '[A-Z][a-zA-Z0-9]*'
+61 5 61 21 DanglingJavadoc 3 Javadoc comment does not belong to any class, method or field

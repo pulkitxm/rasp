@@ -1,0 +1,74 @@
+7 29 7 30 UnnecessaryModifier 3 Unnecessary modifiers 'public static final' on field 'A': the field is declared in an interface type
+7 29 7 30 OneDeclarationPerLine 4 Use one line for each declaration, it enhances code readability.
+8 16 8 17 UnnecessaryModifier 3 Unnecessary modifier 'static' on field 'C': the field is declared in an interface type
+11 26 11 29 UnnecessaryModifier 3 Unnecessary modifiers 'public abstract' on method 'one': the method is declared in an interface type
+13 19 13 22 UnnecessaryModifier 3 Unnecessary modifier 'abstract' on method 'two': the method is declared in an interface type
+15 17 15 22 UnnecessaryModifier 3 Unnecessary modifier 'public' on method 'three': the method is declared in an interface type
+17 25 17 29 UnnecessaryModifier 3 Unnecessary modifier 'public' on method 'four': the method is declared in an interface type
+26 24 26 28 UnnecessaryModifier 3 Unnecessary modifier 'public' on method 'five': the method is declared in an interface type
+26 31 27 6 UncommentedEmptyMethodBody 3 Document empty method body
+29 18 29 21 UnusedPrivateMethod 3 Avoid unused private methods such as 'six()'.
+29 24 30 6 UncommentedEmptyMethodBody 3 Document empty method body
+32 25 32 31 UnnecessaryModifier 3 Unnecessary modifiers 'public static' on class 'Nested': the class is declared in an interface type
+33 35 34 10 UncommentedEmptyMethodBody 3 Document empty method body
+36 28 36 33 UnusedPrivateMethod 3 Avoid unused private methods such as 'eight()'.
+36 28 36 33 UnnecessaryModifier 3 Unnecessary modifier 'final' on method 'eight': private methods cannot be overridden
+36 36 37 10 UncommentedEmptyMethodBody 3 Document empty method body
+39 34 40 10 UncommentedEmptyMethodBody 3 Document empty method body
+43 24 43 28 UnnecessaryModifier 3 Unnecessary modifier 'public' on enum 'Kind': the enum is declared in an interface type
+43 24 43 28 UnnecessaryModifier 3 Unnecessary modifier 'static' on enum 'Kind': nested enums are implicitly static
+45 27 46 10 UncommentedEmptyMethodBody 3 Document empty method body
+49 17 49 26 UnnecessaryModifier 3 Unnecessary modifier 'public' on enum 'OtherKind': the enum is declared in an interface type
+52 29 52 33 UnnecessaryModifier 3 Unnecessary modifiers 'public static' on interface 'Deep': the interface is declared in an interface type
+53 36 53 37 UnnecessaryModifier 3 Unnecessary modifiers 'public static final' on field 'S': the field is declared in an interface type
+53 36 53 37 ConstantsInInterface 3 Using constants in interfaces is a bad practice.
+56 30 56 34 UnnecessaryModifier 3 Unnecessary modifier 'public' on annotation 'Mark': the annotation is declared in an interface type
+56 30 56 34 UnnecessaryModifier 3 Unnecessary modifier 'static' on annotation 'Mark': nested annotation types are implicitly static
+57 33 57 34 UnnecessaryModifier 3 Unnecessary modifiers 'public static final' on field 'E': the field is declared in an annotation type
+59 29 59 34 UnnecessaryModifier 3 Unnecessary modifiers 'public abstract' on method 'value': the method is declared in an annotation type
+61 29 61 35 UnnecessaryModifier 3 Unnecessary modifiers 'public static' on class 'Inside': the class is declared in an annotation type
+64 28 64 38 UnnecessaryModifier 3 Unnecessary modifier 'public' on enum 'InsideEnum': the enum is declared in an annotation type
+64 28 64 38 UnnecessaryModifier 3 Unnecessary modifier 'static' on enum 'InsideEnum': nested enums are implicitly static
+67 33 67 48 UnnecessaryModifier 3 Unnecessary modifiers 'public static' on interface 'InsideInterface': the interface is declared in an annotation type
+71 32 71 37 UnnecessaryModifier 3 Unnecessary modifier 'final' on record 'Point': records are implicitly final
+71 32 71 37 UnnecessaryModifier 3 Unnecessary modifier 'static' on record 'Point': records are implicitly static
+72 26 72 27 UnnecessaryModifier 3 Unnecessary modifier 'final' on method 'y': the method is already in a final class
+79 16 79 19 UnnecessaryModifier 3 Unnecessary modifier 'final' on method 'one': the method is already in a final class
+79 22 80 6 UncommentedEmptyMethodBody 3 Document empty method body
+83 34 84 6 UncommentedEmptyMethodBody 3 Document empty method body
+86 6 86 27 UnnecessaryFullyQualifiedName 4 Unnecessary qualifier 'java.lang': 'SafeVarargs' is already in scope because it is declared in java.lang
+87 28 87 33 UnusedPrivateMethod 3 Avoid unused private methods such as 'three(T[])'.
+87 39 87 42 UnusedFormalParameter 3 Avoid unused method parameters such as 'all'.
+87 44 88 6 UncommentedEmptyMethodBody 3 Document empty method body
+90 24 90 28 UnusedPrivateMethod 3 Avoid unused private methods such as 'four()'.
+90 24 90 28 UnnecessaryModifier 3 Unnecessary modifier 'final' on method 'four': private methods cannot be overridden
+91 16 91 17 UnusedLocalVariable 3 Avoid unused local variables such as 'o'.
+92 24 92 28 UnnecessaryModifier 3 Unnecessary modifier 'final' on method 'five': an anonymous class cannot be extended
+92 31 93 14 UncommentedEmptyMethodBody 3 Document empty method body
+95 32 95 35 UnusedPrivateMethod 3 Avoid unused private methods such as 'six()'.
+95 32 95 35 UnnecessaryModifier 3 Unnecessary modifier 'final' on method 'six': private methods cannot be overridden
+95 38 96 14 UncommentedEmptyMethodBody 3 Document empty method body
+104 13 104 18 UnnecessaryModifier 3 Unnecessary modifier 'private' on constructor 'Plain()': enum constructors are implicitly private
+107 13 107 18 UnnecessaryModifier 3 Unnecessary modifier 'private' on constructor 'Plain(int, List<String>, Map<String, ? extends List<?>>[], int[], int[][])': enum constructors are implicitly private
+107 23 107 24 UnusedFormalParameter 3 Avoid unused constructor parameters such as 'a'.
+107 39 107 40 UnusedFormalParameter 3 Avoid unused constructor parameters such as 'b'.
+107 75 107 76 UnusedFormalParameter 3 Avoid unused constructor parameters such as 'c'.
+107 82 107 85 UnusedFormalParameter 3 Avoid unused constructor parameters such as 'e'.
+107 96 107 97 UnusedFormalParameter 3 Avoid unused constructor parameters such as 'd'.
+110 16 110 19 UnnecessaryModifier 3 Unnecessary modifier 'final' on method 'one': the method is already in a final class
+110 22 111 6 UncommentedEmptyMethodBody 3 Document empty method body
+116 20 116 23 UnnecessaryModifier 3 Unnecessary modifier 'final' on method 'one': an anonymous class cannot be extended
+116 26 117 10 UncommentedEmptyMethodBody 3 Document empty method body
+120 22 121 6 UncommentedEmptyMethodBody 3 Document empty method body
+124 20 124 25 UnnecessaryModifier 3 Unnecessary modifier 'abstract' on interface 'Wrong': interface types are implicitly abstract
+128 22 128 25 UnnecessaryModifier 3 Unnecessary modifier 'static' on interface 'One': member interfaces are implicitly static
+131 17 131 20 UnnecessaryModifier 3 Unnecessary modifier 'static' on enum 'Two': nested enums are implicitly static
+134 23 134 28 UnnecessaryModifier 3 Unnecessary modifier 'static' on annotation 'Three': nested annotation types are implicitly static
+137 25 137 29 UnnecessaryModifier 3 Unnecessary modifier 'abstract' on annotation 'Four': annotations types are implicitly abstract
+140 24 140 28 UnnecessaryModifier 3 Unnecessary modifier 'abstract' on interface 'Five': interface types are implicitly abstract
+143 25 143 28 UnnecessaryModifier 3 Unnecessary modifier 'final' on record 'Six': records are implicitly final
+143 25 143 28 UnnecessaryModifier 3 Unnecessary modifier 'static' on record 'Six': records are implicitly static
+150 14 150 43 UnnecessaryModifier 3 Unnecessary modifier 'final' on resource specification 'a': resource specifications are implicitly final
+150 45 150 72 UnnecessaryModifier 3 Unnecessary modifier 'final' on resource specification 'b': resource specifications are implicitly final
+150 67 150 68 UnusedLocalVariable 3 Avoid unused local variables such as 'b'.
+150 92 150 93 UnusedLocalVariable 3 Avoid unused local variables such as 'd'.

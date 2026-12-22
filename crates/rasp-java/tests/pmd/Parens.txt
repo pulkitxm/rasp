@@ -1,0 +1,116 @@
+11 29 11 32 UselessParentheses 4 Useless parentheses around `3`.
+11 34 11 41 AssignmentInOperand 3 Avoid assignment to a in operand
+12 20 12 34 UselessParentheses 4 Useless parentheses around `new Object()`.
+15 16 15 23 UselessParentheses 4 Useless parentheses around `a + b`.
+19 13 19 20 AssignmentInOperand 3 Avoid assignment to b in operand
+19 13 19 20 UselessParentheses 4 Useless parentheses around `b = 2`.
+20 13 20 20 UselessParentheses 4 Useless parentheses around `b * 2`.
+22 14 22 17 UselessParentheses 4 Useless parentheses around `b`.
+23 13 23 18 UselessParentheses 4 Duplicate parentheses around `b`.
+24 13 24 24 UselessParentheses 4 Duplicate parentheses around `a + b`.
+27 17 27 24 UselessParentheses 4 Useless parentheses around `b * 2`.
+30 13 30 20 UselessParentheses 4 Useless parentheses around `a * b`.
+31 17 31 24 UselessParentheses 4 Useless parentheses around `2 + 3`.
+33 13 33 20 UselessParentheses 4 Useless parentheses around `1 + 2`.
+34 13 34 20 UselessParentheses 4 Useless parentheses around `1 - 2`.
+36 19 36 28 UselessParentheses 4 Useless parentheses around `"y" + 2`.
+38 13 38 22 UselessParentheses 4 Useless parentheses around `"a" + 2`.
+40 13 40 21 UselessParentheses 4 Useless parentheses around `a == 1`.
+41 18 41 26 UselessParentheses 4 Useless parentheses around `t && t`.
+43 13 43 21 UselessParentheses 4 Useless parentheses around `t || t`.
+44 17 44 24 UselessParentheses 4 Useless parentheses around `b & 1`.
+45 13 45 21 UselessParentheses 4 Useless parentheses around `a << 1`.
+47 14 47 17 UselessParentheses 4 Useless parentheses around `t`.
+49 14 49 17 UselessParentheses 4 Useless parentheses around `a`.
+50 13 50 18 AvoidMultipleUnaryOperators 2 Using multiple unary operators may be a bug, and/or is confusing.
+50 14 50 18 UselessParentheses 4 Useless parentheses around `-a`.
+51 19 51 22 UselessParentheses 4 Useless parentheses around `l`.
+53 28 53 31 UselessParentheses 4 Useless parentheses around `l`.
+55 13 55 16 UselessParentheses 4 Useless parentheses around `t`.
+55 19 55 22 UselessParentheses 4 Useless parentheses around `a`.
+55 25 55 28 UselessParentheses 4 Useless parentheses around `b`.
+59 17 59 27 AssignmentInOperand 3 Avoid assignment to t in operand
+60 19 60 22 UselessParentheses 4 Useless parentheses around `1`.
+62 13 62 20 UselessParentheses 4 Useless parentheses around `array`.
+64 13 64 16 UselessParentheses 4 Useless parentheses around `s`.
+66 22 66 25 UselessParentheses 4 Useless parentheses around `o`.
+67 16 67 19 UselessParentheses 4 Useless parentheses around `1`.
+67 21 67 28 UselessParentheses 4 Useless parentheses around `a + b`.
+68 16 68 23 AssignmentInOperand 3 Avoid assignment to a in operand
+68 16 68 23 UselessParentheses 4 Useless parentheses around `a = 1`.
+68 25 68 30 UselessParentheses 4 Duplicate parentheses around `o`.
+69 13 69 34 UselessParentheses 4 Useless parentheses around `o instanceof String`.
+72 13 72 16 UselessParentheses 4 Useless parentheses around `o`.
+73 16 73 17 UnusedLocalVariable 3 Avoid unused local variables such as 'n'.
+73 29 73 47 UselessParentheses 4 Useless parentheses around `new int[]{ ... }`.
+74 16 74 17 UnusedLocalVariable 3 Avoid unused local variables such as 'm'.
+74 31 74 38 UselessParentheses 4 Useless parentheses around `1 + 2`.
+75 9 75 12 UselessParentheses 4 Useless parentheses around `a`.
+76 9 76 15 UselessParentheses 4 Useless parentheses around `this`.
+77 13 77 18 AssignmentInOperand 3 Avoid assignment to a in operand
+81 27 81 30 UnusedLocalVariable 3 Avoid unused local variables such as 'one'.
+81 39 81 46 UselessParentheses 4 Useless parentheses around `a + b`.
+82 27 82 30 UnusedLocalVariable 3 Avoid unused local variables such as 'two'.
+82 39 82 50 UselessParentheses 4 Useless parentheses around `t ? 1 : 2`.
+83 37 83 42 UnusedLocalVariable 3 Avoid unused local variables such as 'three'.
+83 51 83 60 UselessParentheses 4 Useless parentheses around `() -> 1`.
+84 27 84 31 UnusedLocalVariable 3 Avoid unused local variables such as 'four'.
+84 34 84 43 UselessParentheses 4 Useless parentheses around `() -> 1`.
+85 27 85 31 UnusedLocalVariable 3 Avoid unused local variables such as 'five'.
+86 36 86 39 UnusedLocalVariable 3 Avoid unused local variables such as 'six'.
+87 16 87 21 UnusedLocalVariable 3 Avoid unused local variables such as 'seven'.
+88 13 88 18 UnusedLocalVariable 3 Avoid unused local variables such as 'eight'.
+88 21 88 22 UselessParentheses 4 Useless parentheses around `switch (k) { ... }`.
+91 13 91 17 UnusedLocalVariable 3 Avoid unused local variables such as 'nine'.
+91 20 91 21 UselessParentheses 4 Useless parentheses around `switch (k) { ... }`.
+91 29 91 32 UselessParentheses 4 Useless parentheses around `k`.
+92 18 92 21 UselessParentheses 4 Useless parentheses around `1`.
+92 25 92 32 UselessParentheses 4 Useless parentheses around `2 + 3`.
+95 16 95 19 UnusedLocalVariable 3 Avoid unused local variables such as 'ten'.
+101 13 101 48 UselessParentheses 4 Useless parentheses around `Collections.emptyList()`.
+102 13 102 56 UselessParentheses 4 Useless parentheses around `Collections.<String>emptyList()`.
+103 13 103 80 UselessParentheses 4 Useless parentheses around `new ArrayList<Entry<String, Integer>>(12)`.
+104 13 104 30 UselessParentheses 4 Useless parentheses around `new int[3][2][]`.
+105 13 105 32 UselessParentheses 4 Useless parentheses around `new int[][]{ ... }`.
+106 13 106 30 UselessParentheses 4 Useless parentheses around `new String[]{}`.
+107 13 107 28 UselessParentheses 4 Useless parentheses around `new String[0]`.
+108 13 108 40 UselessParentheses 4 Useless parentheses around `this.a + super.hashCode()`.
+109 13 109 39 UselessParentheses 4 Useless parentheses around `Parens.this.array[0] - 1`.
+109 14 109 20 UselessQualifiedThis 3 Useless qualified this usage in the same class.
+110 13 110 27 UselessParentheses 4 Useless parentheses around `String.class`.
+111 13 111 26 UselessParentheses 4 Useless parentheses around `int[].class`.
+112 13 112 30 UselessParentheses 4 Useless parentheses around `String::valueOf`.
+113 13 113 39 UselessParentheses 4 Useless parentheses around `ArrayList::new`.
+114 13 114 21 UselessParentheses 4 Useless parentheses around `x -> x`.
+115 13 115 26 UselessParentheses 4 Useless parentheses around `(x, y) -> x`.
+116 13 117 11 UselessParentheses 4 Useless parentheses around `() -> { ... }`.
+118 13 118 20 AssignmentInOperand 3 Avoid assignment to a in operand
+118 13 118 20 UselessParentheses 4 Useless parentheses around `a = b`.
+119 13 119 21 AssignmentInOperand 3 Avoid assignment to a in operand
+119 13 119 21 UselessParentheses 4 Useless parentheses around `a = b`.
+120 13 120 38 UselessParentheses 4 Useless parentheses around `t ? "one" : ("two" + 1)`.
+121 13 121 34 UselessParentheses 4 Useless parentheses around `o instanceof String`.
+122 13 122 51 UselessParentheses 4 Useless parentheses around `o instanceof <<NOT_IMPLEMENTED: !debug only! [P...`.
+123 13 123 60 UselessParentheses 4 Useless parentheses around `compute(first(), second(), third()...)`.
+124 13 124 64 UselessParentheses 4 Useless parentheses around `compute("0123456789012345678"...)`.
+125 13 125 70 UselessParentheses 4 Useless parentheses around `compute(first(second(third(fourth(1, 2), 2)...)...`.
+126 13 126 36 UselessParentheses 4 Useless parentheses around `-a + ~b + (a + b) * 2`.
+127 13 127 32 UselessParentheses 4 Useless parentheses around `(int) a + b * 2`.
+128 13 128 29 UselessParentheses 4 Useless parentheses around `!(t && t) || t`.
+129 13 129 75 UselessParentheses 4 Useless parentheses around `"a string literal that is quite a bit longer th...`.
+130 13 130 92 UselessParentheses 4 Useless parentheses around `"é😀 wide \t 😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀...`.
+131 13 131 46 UselessParentheses 4 Useless parentheses around `a + b`.
+133 13 134 21 UselessParentheses 4 Useless parentheses around `a + b`.
+149 23 149 34 UselessParentheses 4 Useless parentheses around `"a" + "b"`.
+151 13 151 16 UselessParentheses 4 Useless parentheses around `t`.
+152 20 152 28 UselessParentheses 4 Useless parentheses around `t && t`.
+153 31 153 37 UselessParentheses 4 Useless parentheses around `this`.
+154 27 154 51 UselessParentheses 4 Useless parentheses around `new RuntimeException()`.
+158 22 158 25 UselessParentheses 4 Useless parentheses around `0`.
+158 27 158 34 UselessParentheses 4 Useless parentheses around `i < 1`.
+158 40 158 47 UselessParentheses 4 Useless parentheses around `i + 1`.
+159 20 159 27 UselessParentheses 4 Useless parentheses around `i > 0`.
+159 30 159 36 UselessParentheses 4 Useless parentheses around `"no"`.
+161 25 161 40 UselessParentheses 4 Useless parentheses around `new Object[0]`.
+163 21 163 24 UselessParentheses 4 Useless parentheses around `o`.
+164 22 164 25 UselessParentheses 4 Useless parentheses around `t`.
