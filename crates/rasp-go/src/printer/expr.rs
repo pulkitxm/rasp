@@ -105,43 +105,8 @@ fn depth_increase(expr: &Expr<'_>, precedence: u8) -> i32 {
     }
 }
 
-#[derive(Default)]
-struct Operators {
-    has4: bool,
-    has5: bool,
-    max_problem: u8,
-}
-
-impl Operators {
-    fn walk(&mut self, expr: &BinaryExpr<'_>) {
-        let precedence = expr.op.precedence();
-        self.has4 |= precedence == 4;
-        self.has5 |= precedence == 5;
-        if let Expr::Binary(left) = &expr.x
-            && left.op.precedence() >= precedence
-        {
-            self.walk(left);
-        }
-        match &expr.y {
-            Expr::Binary(right) if right.op.precedence() > precedence => self.walk(right),
-            Expr::Star(_) if expr.op == Token::Quo => self.max_problem = 5,
-            Expr::Unary(right) => match (expr.op, right.op) {
-                (Token::Quo, Token::Mul) | (Token::And, Token::And | Token::Xor) => {
-                    self.max_problem = 5;
-                }
-                (Token::Add, Token::Add) | (Token::Sub, Token::Sub) => {
-                    self.max_problem = self.max_problem.max(4);
-                }
-                _ => {}
-            },
-            _ => {}
-        }
-    }
-}
-
 fn cutoff(expr: &BinaryExpr<'_>, depth: i32) -> u8 {
-    let mut operators = Operators::default();
-    operators.walk(expr);
+    let operators = expr.operators;
     if operators.max_problem > 0 {
         return operators.max_problem + 1;
     }

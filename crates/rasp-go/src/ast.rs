@@ -235,12 +235,71 @@ pub struct UnaryExpr<'s> {
     pub x: Expr<'s>,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct Operators {
+    pub has4: bool,
+    pub has5: bool,
+    pub max_problem: u8,
+}
+
+impl Operators {
+    fn new(x: &Expr<'_>, op: Token, y: &Expr<'_>) -> Self {
+        let precedence = op.precedence();
+        let mut operators = Self {
+            has4: precedence == 4,
+            has5: precedence == 5,
+            max_problem: 0,
+        };
+        if let Expr::Binary(left) = x
+            && left.op.precedence() >= precedence
+        {
+            operators.include(left.operators);
+        }
+        match y {
+            Expr::Binary(right) if right.op.precedence() > precedence => {
+                operators.include(right.operators);
+            }
+            Expr::Star(_) if op == Token::Quo => operators.max_problem = 5,
+            Expr::Unary(right) => match (op, right.op) {
+                (Token::And, Token::And | Token::Xor) => operators.max_problem = 5,
+                (Token::Add, Token::Add) | (Token::Sub, Token::Sub) => {
+                    operators.max_problem = operators.max_problem.max(4);
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+        operators
+    }
+
+    fn include(&mut self, other: Self) {
+        self.has4 |= other.has4;
+        self.has5 |= other.has5;
+        self.max_problem = self.max_problem.max(other.max_problem);
+    }
+}
+
 #[derive(Debug)]
 pub struct BinaryExpr<'s> {
+    pub start: Pos,
     pub x: Expr<'s>,
     pub op_pos: Pos,
     pub op: Token,
     pub y: Expr<'s>,
+    pub operators: Operators,
+}
+
+impl<'s> BinaryExpr<'s> {
+    pub fn new(x: Expr<'s>, op_pos: Pos, op: Token, y: Expr<'s>) -> Self {
+        Self {
+            start: x.pos(),
+            operators: Operators::new(&x, op, &y),
+            x,
+            op_pos,
+            op,
+            y,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -332,7 +391,7 @@ impl<'s> Expr<'s> {
                 Self::Call(x) => &x.fun,
                 Self::Star(x) => return x.star,
                 Self::Unary(x) => return x.op_pos,
-                Self::Binary(x) => &x.x,
+                Self::Binary(x) => return x.start,
                 Self::KeyValue(x) => &x.key,
                 Self::Array(x) => return x.lbrack,
                 Self::Struct(x) => return x.pos,

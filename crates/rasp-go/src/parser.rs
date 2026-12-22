@@ -16,6 +16,7 @@ use crate::source::{Lines, Pos};
 use crate::token::{LOWEST_PRECEDENCE, Token};
 
 const MAX_FILE_SIZE: usize = 1 << 29;
+const MAX_OPEN_BRACES: usize = 5000;
 
 #[derive(Debug)]
 pub(crate) enum ParseFailure {
@@ -79,6 +80,7 @@ struct Parser<'s, 'l> {
     in_rhs: bool,
     depth: usize,
     limit: usize,
+    braces: usize,
 }
 
 fn at(lines: &Lines, pos: Pos, message: String) -> SyntaxError {
@@ -113,6 +115,7 @@ pub(crate) fn parse_file<'s>(src: &'s str, lines: &Lines, limit: usize) -> Parse
         in_rhs: false,
         depth: 0,
         limit,
+        braces: 0,
     };
     parser.next()?;
     parser.file()
@@ -152,8 +155,10 @@ fn split_name(x: Expr<'_>, force: bool) -> Split<'_> {
         },
         Expr::Binary(binary) if binary.op == Token::Or => {
             let force = force || binary.y.is_type_element();
-            let BinaryExpr { x, op_pos, op, y } = *binary;
-            let join = |x| Expr::Binary(Box::new(BinaryExpr { x, op_pos, op, y }));
+            let BinaryExpr {
+                x, op_pos, op, y, ..
+            } = *binary;
+            let join = |x| Expr::Binary(Box::new(BinaryExpr::new(x, op_pos, op, y)));
             match split_name(x, force) {
                 Split::Name(name, Some(lhs)) => Split::Name(name, Some(join(lhs))),
                 Split::Name(name, None) => Split::Whole(join(Expr::Ident(name))),
@@ -230,6 +235,14 @@ impl<'s> Parser<'s, '_> {
                 error.message,
             ))
         })?;
+        match token {
+            Token::LBrace if self.braces == MAX_OPEN_BRACES => {
+                return Err(FormatError::TooDeep.into());
+            }
+            Token::LBrace => self.braces += 1,
+            Token::RBrace => self.braces = self.braces.saturating_sub(1),
+            _ => {}
+        }
         self.pos = pos;
         self.end = end;
         self.tok = token;
@@ -870,12 +883,7 @@ impl<'s> Parser<'s, '_> {
             let op_pos = self.pos;
             self.next()?;
             let y = self.embedded_term()?;
-            x = Expr::Binary(Box::new(BinaryExpr {
-                x,
-                op_pos,
-                op: Token::Or,
-                y,
-            }));
+            x = Expr::Binary(Box::new(BinaryExpr::new(x, op_pos, Token::Or, y)));
         }
         self.depth = outer;
         Ok(x)
@@ -1360,7 +1368,7 @@ impl<'s> Parser<'s, '_> {
             }
             let op_pos = self.expect(op)?;
             let y = self.binary_expr(None, precedence + 1)?;
-            x = Expr::Binary(Box::new(BinaryExpr { x, op_pos, op, y }));
+            x = Expr::Binary(Box::new(BinaryExpr::new(x, op_pos, op, y)));
         }
     }
 
