@@ -38,7 +38,7 @@ pub fn is_utility(file: &File<'_>, id: Id, class: &Class<'_>) -> bool {
     has_visible_member
 }
 
-fn is_main(file: &File<'_>, class: &Class<'_>, id: Id, method: &Method<'_>) -> bool {
+pub fn is_main(file: &File<'_>, class: &Class<'_>, id: Id, method: &Method<'_>) -> bool {
     if !may_be_main(file, id, method) {
         return false;
     }
