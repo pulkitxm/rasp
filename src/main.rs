@@ -33,6 +33,7 @@ mod footer;
 mod github;
 mod hooks;
 mod i18n;
+mod jvm_package;
 mod lang;
 mod loc;
 mod migrate;
@@ -43,6 +44,7 @@ mod oxlint;
 #[path = "oxlint_lean.rs"]
 mod oxlint;
 mod pipeline;
+mod process_tree;
 mod progress;
 #[cfg(feature = "python")]
 mod python;

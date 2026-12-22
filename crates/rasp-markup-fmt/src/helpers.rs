@@ -144,6 +144,13 @@ static SVELTE_BLOCK_ELEMENTS: [&str; 34] = [
     "ul",
 ];
 
+pub(crate) fn is_svelte_regular_element(name: &str) -> bool {
+    !name.starts_with(|c: char| c.is_uppercase())
+        && !name.contains('.')
+        && !name.starts_with("svelte:")
+        && name != "slot"
+}
+
 static VOID_ELEMENTS: [&str; 14] = [
     "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track",
     "wbr", "param",
@@ -211,6 +218,14 @@ pub(crate) fn parse_vento_tag(tag: &str) -> (&str, &str) {
 
 pub(crate) static UNESCAPING_AC: LazyLock<AhoCorasick> =
     LazyLock::new(|| AhoCorasick::new(["&quot;", "&#x22;", "&#x27;"]).unwrap());
+
+pub(crate) fn is_tag(tag_name: &str, name: &str, language: Language) -> bool {
+    if language == Language::Svelte {
+        tag_name == name
+    } else {
+        tag_name.eq_ignore_ascii_case(name)
+    }
+}
 
 pub(crate) fn detect_indent(s: &str) -> usize {
     s.lines()
