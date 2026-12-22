@@ -55,13 +55,17 @@ pub(crate) fn available() -> bool {
     dart().is_some()
 }
 
+pub(super) fn sdk() -> Result<&'static PathBuf> {
+    dart().context("the Dart SDK is not installed; install it or set RASP_DART")
+}
+
 fn run(
     args: &[&str],
     stdin: Option<&str>,
     dir: &Path,
     limits: crate::child::Limits,
 ) -> Result<Output> {
-    let dart = dart().context("the Dart SDK is not installed; install it or set RASP_DART")?;
+    let dart = sdk()?;
     let mut command = Command::new(dart);
     _ = command.args(args).current_dir(dir);
     crate::child::output(&mut command, stdin, limits)
@@ -144,17 +148,33 @@ struct Analyzer {
     exclude: Option<Vec<String>>,
 }
 
-fn runs(targets: BTreeMap<PathBuf, usize>) -> Vec<Vec<PathBuf>> {
-    let mut runs: Vec<Vec<PathBuf>> = Vec::new();
-    let mut size = 0;
+type Targets = BTreeMap<PathBuf, Vec<PathBuf>>;
+
+fn targets(root: &Path, files: &[PathBuf]) -> Targets {
+    let mut targets = Targets::new();
+    let mut scopes: BTreeMap<&Path, Option<PathBuf>> = BTreeMap::new();
+    for file in files {
+        let scope = scopes
+            .entry(file.parent().unwrap_or(root))
+            .or_insert_with(|| plugin_scope(root, file));
+        let target = scope
+            .clone()
+            .or_else(|| package(file))
+            .unwrap_or_else(|| file.clone());
+        targets.entry(target).or_default().push(file.clone());
+    }
+    targets
+}
+
+fn runs(targets: Targets) -> Vec<(Vec<PathBuf>, Vec<PathBuf>)> {
+    let mut runs: Vec<(Vec<PathBuf>, Vec<PathBuf>)> = Vec::new();
     for (target, files) in targets {
-        size += files;
         match runs.last_mut() {
-            Some(run) if size <= FILES_PER_RUN => run.push(target),
-            _ => {
-                runs.push(vec![target]);
-                size = files;
+            Some((targets, run)) if run.len() + files.len() <= FILES_PER_RUN => {
+                targets.push(target);
+                run.extend(files);
             }
+            _ => runs.push((vec![target], files)),
         }
     }
     runs
@@ -215,7 +235,7 @@ fn in_scope(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
         .collect()
 }
 
-fn package(file: &Path) -> Option<PathBuf> {
+pub(super) fn package(file: &Path) -> Option<PathBuf> {
     file.ancestors()
         .skip(1)
         .find(|dir| dir.join("pubspec.yaml").is_file())
@@ -227,63 +247,15 @@ pub(crate) fn fix(root: &Path, files: &[PathBuf]) -> Result<usize> {
         return Ok(0);
     }
     let files = in_scope(root, files);
-    let before: Vec<_> = files.iter().map(|f| std::fs::read(f).ok()).collect();
-    let wanted: BTreeSet<&PathBuf> = files.iter().collect();
-    let limits = crate::child::Limits::per_file(files.len());
-    let packages: BTreeSet<PathBuf> = files.iter().filter_map(|file| package(file)).collect();
-    for package in packages {
-        fix_package(&package, &wanted, limits)?;
+    let mut fixed = 0;
+    for (roots, files) in runs(targets(root, &files)) {
+        let limits = crate::child::Limits::per_file(files.len());
+        fixed += super::dart_fix::fix(root, &roots, &files, limits).context("dart fix failed")?;
     }
-    Ok(files
-        .iter()
-        .zip(before)
-        .filter(|(file, old)| std::fs::read(file).ok() != *old)
-        .count())
+    Ok(fixed)
 }
 
-fn fixed(args: &[&str], package: &Path, limits: crate::child::Limits) -> Result<String> {
-    let output = run(args, None, package, limits)?;
-    if !output.status.success() {
-        bail!(
-            "dart fix failed in {}: {}",
-            package.display(),
-            super::reason(&output)
-        );
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-}
-
-fn proposed(package: &Path, dry_run: &str) -> BTreeSet<PathBuf> {
-    let lines: Vec<&str> = dry_run.lines().collect();
-    let fixes = |line: &str| {
-        line.strip_prefix("  ")
-            .and_then(|line| line.rsplit_once(" - "))
-            .is_some_and(|(_, count)| count.ends_with(" fix") || count.ends_with(" fixes"))
-    };
-    lines
-        .windows(3)
-        .filter_map(|window| match window {
-            ["", file, fix] if fixes(fix) => Some(package.join(file)),
-            _ => None,
-        })
-        .collect()
-}
-
-fn mentions(text: &[u8], needle: &str) -> bool {
-    memchr::memmem::find(text, needle.as_bytes()).is_some()
-}
-
-fn is_part(text: &[u8]) -> bool {
-    mentions(text, "part of")
-}
-
-fn names(library: &[u8], part: &Path) -> bool {
-    part.file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| mentions(library, name))
-}
-
-fn sources(dir: &Path) -> impl Iterator<Item = PathBuf> {
+pub(super) fn sources(dir: &Path) -> impl Iterator<Item = PathBuf> {
     ignore::WalkBuilder::new(dir)
         .standard_filters(false)
         .hidden(true)
@@ -291,92 +263,6 @@ fn sources(dir: &Path) -> impl Iterator<Item = PathBuf> {
         .flatten()
         .map(ignore::DirEntry::into_path)
         .filter(|path| is_dart(&path.to_string_lossy()) && path.is_file())
-}
-
-fn read(file: PathBuf) -> Result<(PathBuf, Vec<u8>)> {
-    let bytes = std::fs::read(&file).with_context(|| format!("cannot read {}", file.display()))?;
-    Ok((file, bytes))
-}
-
-type Saved = BTreeMap<PathBuf, Vec<u8>>;
-
-fn gained_an_import(library: &Path, before: &[u8]) -> bool {
-    let imports = |text: &[u8]| memchr::memmem::find_iter(text, "import").count();
-    std::fs::read(library).is_ok_and(|after| imports(&after) > imports(before))
-}
-
-fn unasked(
-    changed: &Saved,
-    proposed: &BTreeSet<PathBuf>,
-    wanted: &BTreeSet<&PathBuf>,
-) -> BTreeSet<PathBuf> {
-    let parts: Vec<&PathBuf> = changed
-        .iter()
-        .filter(|(file, text)| proposed.contains(*file) && is_part(text))
-        .map(|(file, _)| file)
-        .collect();
-    let mut back = BTreeSet::new();
-    for (file, before) in changed {
-        let asked = wanted.contains(file);
-        if !asked {
-            _ = back.insert(file.clone());
-        }
-        if !gained_an_import(file, before) {
-            continue;
-        }
-        let (kept, others): (Vec<&PathBuf>, Vec<&PathBuf>) = parts
-            .iter()
-            .filter(|part| names(before, part))
-            .partition(|part| wanted.contains(*part));
-        if !asked {
-            back.extend(kept.into_iter().cloned());
-        } else if kept.is_empty() && !others.is_empty() {
-            _ = back.insert(file.clone());
-        }
-    }
-    back
-}
-
-fn fix_package(
-    package: &Path,
-    wanted: &BTreeSet<&PathBuf>,
-    limits: crate::child::Limits,
-) -> Result<()> {
-    let proposed = proposed(package, &fixed(&["fix", "--dry-run"], package, limits)?);
-    if !proposed.iter().any(|file| wanted.contains(file)) {
-        return Ok(());
-    }
-    let mut saved = proposed
-        .iter()
-        .cloned()
-        .map(read)
-        .collect::<Result<Saved>>()?;
-    if saved.values().any(|text| is_part(text)) {
-        for file in sources(package) {
-            if !saved.contains_key(&file) {
-                saved.extend(read(file).ok());
-            }
-        }
-    }
-    let applied = fixed(&["fix", "--apply"], package, limits);
-    let mut changed = saved;
-    changed.retain(|file, text| {
-        std::fs::read(file).ok().as_ref() != Some(text)
-            && (proposed.contains(file) || gained_an_import(file, text))
-    });
-    let back = if applied.is_ok() {
-        unasked(&changed, &proposed, wanted)
-    } else {
-        changed.keys().cloned().collect()
-    };
-    let mut kept = Ok(());
-    for (file, text) in changed.iter().filter(|(file, _)| back.contains(*file)) {
-        let written = crate::write::replace(file, text)
-            .with_context(|| format!("cannot put back {}", file.display()));
-        kept = kept.and(written);
-    }
-    kept?;
-    applied.map(drop)
 }
 
 fn fields(line: &str) -> Vec<String> {
@@ -450,21 +336,9 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Vec<Found>> {
         .iter()
         .map(|file| crate::engine::relative(root, file))
         .collect();
-    let mut targets: BTreeMap<PathBuf, usize> = BTreeMap::new();
-    let mut scopes: BTreeMap<&Path, Option<PathBuf>> = BTreeMap::new();
-    for file in &files {
-        let scope = scopes
-            .entry(file.parent().unwrap_or(root))
-            .or_insert_with(|| plugin_scope(root, file));
-        let target = scope
-            .clone()
-            .or_else(|| package(file))
-            .unwrap_or_else(|| file.clone());
-        *targets.entry(target).or_default() += 1;
-    }
     let mut found = Vec::new();
     let mut seen = BTreeSet::new();
-    for run_targets in runs(targets) {
+    for (run_targets, _) in runs(targets(root, &files)) {
         let mut args = vec!["analyze".to_owned(), "--format=machine".to_owned()];
         args.extend(
             run_targets
@@ -522,15 +396,19 @@ mod tests {
             ("e", 5),
             ("f", 6),
         ];
-        let names: Vec<Vec<String>> =
-            runs(targets.map(|(name, files)| (name.into(), files)).into())
+        let names: Vec<Vec<String>> = runs(
+            targets
+                .map(|(name, files)| (name.into(), vec![name.into(); files]))
+                .into(),
+        )
+        .iter()
+        .map(|(targets, _)| {
+            targets
                 .iter()
-                .map(|run| {
-                    run.iter()
-                        .map(|target| target.display().to_string())
-                        .collect()
-                })
-                .collect();
+                .map(|target| target.display().to_string())
+                .collect()
+        })
+        .collect();
         assert_eq!(
             names,
             [vec!["a", "b"], vec!["c"], vec!["d"], vec!["e", "f"]]

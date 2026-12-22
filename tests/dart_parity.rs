@@ -414,8 +414,341 @@ fn part_and_library(dart: &Path, library: &str) {
     assert!(read("lib/part.dart").contains("C x = make();"));
 }
 
+fn tree(files: &[(&str, &str)]) -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for (rel, text) in files {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    (dir, root)
+}
+
+const PUBSPEC: (&str, &str) = ("pubspec.yaml", "name: demo\nenvironment:\n  sdk: ^3.10.0\n");
+
+const TYPED: (&str, &str) = (
+    "analysis_options.yaml",
+    "linter:\n  rules:\n    - always_specify_types\n    - unnecessary_new\n    - unused_import\n",
+);
+
+const PART: &str = "part of 'library.dart';\n\nvoid f() {\n  var x = make();\n  print(x);\n}\n";
+
+const MAKER: (&str, &str) = ("lib/b.dart", "import 'c.dart';\n\nC make() => C();\n");
+
+#[test]
+fn an_asked_library_keeps_its_own_fixes_when_only_its_part_needs_an_import() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let (_dir, root) = tree(&[
+        PUBSPEC,
+        TYPED,
+        MAKER,
+        ("lib/c.dart", "class C {}\n"),
+        (
+            "lib/library.dart",
+            "import 'b.dart';\n\npart 'part.dart';\n\nObject made() => new Object();\n",
+        ),
+        ("lib/part.dart", PART),
+    ]);
+    drop(rasp(&root, &dart, &["lint", "--fix", "lib/library.dart"]));
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+    assert_eq!(
+        read("lib/library.dart"),
+        "import 'b.dart';\n\npart 'part.dart';\n\nObject made() => Object();\n"
+    );
+    assert_eq!(read("lib/part.dart"), PART);
+}
+
+#[test]
+fn a_part_is_left_alone_when_its_library_would_swap_an_import() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let library = "import 'b.dart';\nimport 'unused.dart';\n\npart 'part.dart';\n";
+    for (part, name) in [
+        (PART, ""),
+        (
+            &*PART.replace("'library.dart'", "demo.lib"),
+            "library demo.lib;\n\n",
+        ),
+    ] {
+        let library = format!("{name}{library}");
+        let (_dir, root) = tree(&[
+            PUBSPEC,
+            TYPED,
+            MAKER,
+            ("lib/c.dart", "class C {}\n"),
+            ("lib/unused.dart", "class Unused {}\n"),
+            ("lib/library.dart", &library),
+            ("lib/part.dart", part),
+        ]);
+        drop(rasp(&root, &dart, &["lint", "--fix", "lib/part.dart"]));
+        let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+        assert_eq!(read("lib/library.dart"), library);
+        assert_eq!(read("lib/part.dart"), part, "C is not imported");
+        drop(rasp(&root, &dart, &["lint", "--fix", "."]));
+        assert!(read("lib/library.dart").contains("import 'c.dart';"));
+        assert!(!read("lib/library.dart").contains("unused"));
+        assert!(read("lib/part.dart").contains("C x = make();"));
+    }
+}
+
+#[test]
+fn a_part_gets_the_fixes_that_need_nothing_from_its_library() {
+    let Some(dart) = official() else {
+        return;
+    };
+    for named in [
+        "'../library.dart'",
+        "'package:demo/library.dart'",
+        "demo.lib",
+    ] {
+        let part = format!("// part\npart of {named};\n\nObject made() => new Object();\n");
+        let library =
+            "library demo.lib;\n\npart 'src/a part.dart';\n\nObject other() => new Object();\n";
+        let (_dir, root) = tree(&[
+            PUBSPEC,
+            TYPED,
+            ("lib/library.dart", library),
+            ("lib/src/a part.dart", &part),
+        ]);
+        drop(rasp(
+            &root,
+            &dart,
+            &["lint", "--fix", "lib/src/a part.dart"],
+        ));
+        let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+        assert_eq!(
+            read("lib/src/a part.dart"),
+            part.replace("new ", ""),
+            "{named}"
+        );
+        assert_eq!(read("lib/library.dart"), library);
+    }
+}
+
+#[test]
+fn a_fix_that_would_stop_the_file_from_compiling_is_not_written() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let prefixed = "import 'dart:async' as async;\n\nfinal made = async.Completer<int>();\nObject other() => new Object();\n";
+    let extension = "extension Search<E> on List<E> {\n  int find(E value, [int Function(E, E)? compare]) {\n    compare ??= (a, b) => 0;\n    var first = this[0];\n    return compare(first, value);\n  }\n}\n\nvoid all<T>(List<T> values, int Function(T, T)? order) {\n  sort(values, order ?? (a, b) => 0);\n}\n\nvoid sort<S>(List<S> values, int Function(S, S) order) {}\n";
+    let (_dir, root) = tree(&[
+        PUBSPEC,
+        TYPED,
+        ("lib/prefixed.dart", prefixed),
+        ("lib/extension.dart", extension),
+        ("lib/fine.dart", "Object made() => new Object();\n"),
+    ]);
+    let errors = || {
+        analyze_findings(&dart, &root)
+            .into_iter()
+            .filter(|(_, _, _, rule)| {
+                ![
+                    "dart/always_specify_types",
+                    "dart/unnecessary_new",
+                    "dart/unused_import",
+                ]
+                .contains(&rule.as_str())
+            })
+            .collect::<Vec<_>>()
+    };
+    let before = errors();
+    drop(rasp(&root, &dart, &["lint", "--fix", "."]));
+    assert_eq!(errors(), before);
+    assert_eq!(
+        std::fs::read_to_string(root.join("lib/fine.dart")).unwrap(),
+        "Object made() => Object();\n"
+    );
+}
+
+#[test]
+fn lint_fix_keeps_every_byte_that_no_fix_asks_for() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let (_dir, root) = tree(&[
+        PUBSPEC,
+        TYPED,
+        ("lib/empty.dart", ""),
+        (
+            "lib/broken.dart",
+            "void f( {\nObject a() => new Object();\n",
+        ),
+        (
+            "lib/marked.dart",
+            "\u{feff}// é😀\r\nString b = '😀'; Object a() => new Object();\r\nObject c() => new Object();",
+        ),
+        ("a folder/tool.dart", "Object a() => new Object();\n"),
+    ]);
+    let invalid = b"// \xff\nObject a() => new Object();\n";
+    std::fs::write(root.join("lib/invalid.dart"), invalid).unwrap();
+    drop(rasp(&root, &dart, &["lint", "--fix", "."]));
+    let read = |rel: &str| std::fs::read(root.join(rel)).unwrap();
+    assert_eq!(read("lib/empty.dart"), b"");
+    assert_eq!(
+        read("lib/broken.dart"),
+        b"void f( {\nObject a() => new Object();\n"
+    );
+    assert_eq!(read("lib/invalid.dart"), invalid);
+    assert_eq!(
+        String::from_utf8(read("lib/marked.dart")).unwrap(),
+        "\u{feff}// é😀\r\nString b = '😀'; Object a() => Object();\r\nObject c() => Object();"
+    );
+    assert_eq!(read("a folder/tool.dart"), b"Object a() => Object();\n");
+}
+
+#[test]
+fn lint_fix_leaves_a_file_an_included_config_excludes() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let untidy = "Object a() => new Object();\n";
+    let (_dir, root) = tree(&[
+        PUBSPEC,
+        ("analysis_options.yaml", "include: base.yaml\n"),
+        (
+            "base.yaml",
+            "analyzer:\n  exclude:\n    - lib/generated/**\nlinter:\n  rules:\n    - unnecessary_new\n",
+        ),
+        ("lib/generated/a.dart", untidy),
+        ("lib/b.dart", untidy),
+    ]);
+    drop(rasp(
+        &root,
+        &dart,
+        &["lint", "--fix", "lib/generated/a.dart", "lib/b.dart"],
+    ));
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap();
+    assert_eq!(read("lib/generated/a.dart"), untidy);
+    assert_ne!(read("lib/b.dart"), untidy);
+}
+
 #[cfg(unix)]
-fn old_dart(outside: &Path, apply_ends_with: u8) -> PathBuf {
+#[test]
+fn lint_fix_writes_a_linked_file_once_and_a_read_only_one_as_dart_would() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let Some(dart) = official() else {
+        return;
+    };
+    let untidy = "Object a() => new Object();\n";
+    let (_dir, root) = tree(&[PUBSPEC, TYPED, ("lib/a.dart", untidy)]);
+    std::os::unix::fs::symlink("a.dart", root.join("lib/link.dart")).unwrap();
+    let mode = std::fs::Permissions::from_mode(0o640);
+    std::fs::set_permissions(root.join("lib/a.dart"), mode).unwrap();
+    let output = rasp(
+        &root,
+        &dart,
+        &["lint", "--fix", "lib/a.dart", "lib/link.dart"],
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        std::fs::read_to_string(root.join("lib/a.dart")).unwrap(),
+        "Object a() => Object();\n"
+    );
+    assert!(
+        std::fs::symlink_metadata(root.join("lib/link.dart"))
+            .unwrap()
+            .is_symlink()
+    );
+    let kept = std::fs::metadata(root.join("lib/a.dart")).unwrap();
+    assert_eq!(kept.permissions().mode() & 0o777, 0o640);
+}
+
+const CROWD: usize = 60;
+
+fn crowd() -> (tempfile::TempDir, PathBuf) {
+    let (dir, root) = tree(&[
+        PUBSPEC,
+        (
+            "analysis_options.yaml",
+            "linter:\n  rules:\n    - unnecessary_new\n    - depend_on_referenced_packages\n",
+        ),
+        ("lib/asked.dart", UNASKED),
+    ]);
+    for number in 0..CROWD {
+        std::fs::write(root.join(format!("lib/other{number}.dart")), UNASKED).unwrap();
+    }
+    (dir, root)
+}
+
+const UNASKED: &str = "import 'package:other/other.dart';\n\nObject made() => new Object();\n";
+
+fn disturbed(root: &Path) -> Option<String> {
+    let changed = |rel: &str, text: &str| {
+        std::fs::read_to_string(root.join(rel)).is_ok_and(|now| now != text)
+    };
+    if changed(PUBSPEC.0, PUBSPEC.1) {
+        return Some(PUBSPEC.0.to_owned());
+    }
+    (0..CROWD)
+        .map(|number| format!("lib/other{number}.dart"))
+        .find(|rel| changed(rel, UNASKED))
+}
+
+fn fixing(root: &Path, dart: &Path) -> std::process::Child {
+    Command::new(env!("CARGO_BIN_EXE_rasp"))
+        .args(["lint", "--fix", "lib/asked.dart"])
+        .current_dir(root)
+        .env("RASP_DART", dart)
+        .env("RASP_NO_CACHE", "1")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap()
+}
+
+fn interrupt(child: &mut std::process::Child) {
+    if cfg!(unix) {
+        let id = child.id().to_string();
+        drop(Command::new("kill").args(["-INT", &id]).status());
+    } else {
+        drop(child.kill());
+    }
+    drop(child.wait());
+}
+
+#[test]
+fn an_interrupted_lint_fix_leaves_the_files_nobody_asked_for() {
+    let Some(dart) = official() else {
+        return;
+    };
+    let (_dir, root) = crowd();
+    let started = std::time::Instant::now();
+    let mut child = fixing(&root, &dart);
+    while child.try_wait().unwrap().is_none() {
+        if let Some(rel) = disturbed(&root) {
+            interrupt(&mut child);
+            panic!("{rel} changes while rasp fixes another file");
+        }
+    }
+    let whole = started.elapsed();
+    let asked = root.join("lib/asked.dart");
+    let fixed = UNASKED.replace("new ", "");
+    assert_eq!(std::fs::read_to_string(&asked).unwrap(), fixed);
+    for moment in 0..24_u32 {
+        std::fs::write(&asked, UNASKED).unwrap();
+        let mut child = fixing(&root, &dart);
+        std::thread::sleep(whole * moment / 24);
+        interrupt(&mut child);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert_eq!(disturbed(&root), None, "interrupted at {moment}/24");
+        let now = std::fs::read_to_string(&asked).unwrap();
+        assert!(now == UNASKED || now == fixed, "at {moment}/24: {now}");
+    }
+    let left = std::fs::read_dir(root.join("lib")).unwrap().count();
+    assert!(
+        cfg!(windows) || left == CROWD + 1,
+        "no half written file stays"
+    );
+}
+
+#[cfg(unix)]
+fn server(outside: &Path, answer: &str) -> PathBuf {
     use std::os::unix::fs::PermissionsExt as _;
 
     let dart = outside.join("dart");
@@ -423,21 +756,26 @@ fn old_dart(outside: &Path, apply_ends_with: u8) -> PathBuf {
         &dart,
         format!(
             r#"#!/bin/sh
-echo "$*" >> '{}'
-[ "$1" = fix ] || exit 0
-[ "$#" = 2 ] || {{ echo "Directory doesn't exist: $3"; exit 64; }}
-if [ "$2" = --dry-run ]; then
-  printf 'Computing fixes in demo (dry run)...\n\n4 proposed fixes in 4 files.\n\n'
-  for file in 'lib/a - 1 fix.dart' lib/b.dart lib/c.dart pubspec.yaml; do
-    printf '%s\n  unnecessary_new - 1 fix\n\n' "$file"
-  done
-  printf 'To fix all diagnostics, run:\n  dart fix --apply \n'
-  exit 0
-fi
-for file in lib/*.dart pubspec.yaml; do echo changed > "$file"; done
-exit {apply_ends_with}
-"#,
-            outside.join("log").display()
+[ "$1" = language-server ] || exit 0
+file="$PWD/lib/a.dart"
+reply() {{ printf '{{"id":"%s"%s}}\n' "$id" "$1"; }}
+printf 'a line that is no message\n{{"event":"server.connected","params":{{}}}}\n'
+while read -r line; do
+  id=${{line#*\"id\":\"}}
+  id=${{id%%\"*}}
+  case "$line" in
+  *setAnalysisRoots*)
+    reply
+    printf '{{"event":"analysis.errors","params":{{"file":"%s","errors":[]}}}}\n' "$file"
+    printf '{{"event":"server.status","params":{{"analysis":{{"isAnalyzing":false}}}}}}\n'
+    ;;
+  *bulkFixes*)
+    {answer}
+    ;;
+  *) reply ;;
+  esac
+done
+"#
         ),
     )
     .unwrap();
@@ -447,40 +785,79 @@ exit {apply_ends_with}
 
 #[cfg(unix)]
 #[test]
-fn lint_fix_runs_dart_fix_once_and_puts_the_other_files_back() {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    let asked = "lib/a - 1 fix.dart";
-    let files = [asked, "lib/b.dart", "lib/c.dart", "pubspec.yaml"];
-    for (ends_with, changed) in [(0, vec![asked]), (1, vec![])] {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().canonicalize().unwrap();
-        std::fs::create_dir_all(root.join("lib")).unwrap();
-        let original = |rel: &str| format!("name: demo\r\n# {rel}").into_bytes();
-        for rel in files {
-            std::fs::write(root.join(rel), original(rel)).unwrap();
-        }
-        let mode = std::fs::Permissions::from_mode(0o640);
-        std::fs::set_permissions(root.join("lib/b.dart"), mode).unwrap();
+fn a_server_that_fails_is_named_and_nothing_is_written() {
+    let edit = r#"reply ",\"result\":{\"edits\":[{\"file\":\"$file\",\"edits\":[{\"offset\":OFFSET,\"length\":4,\"replacement\":\"\"}]}]}""#;
+    let good = format!(
+        "if [ -n \"$answered\" ]; then reply; else answered=1; {}; fi",
+        edit.replace("OFFSET", "14")
+    );
+    let far = edit.replace("OFFSET", "9000");
+    let saved = format!("[ -e saved ] || {{ : > saved; echo '// saved' >> \"$file\"; }}; {good}");
+    let source = "Object a() => new Object();\n";
+    for (answer, limit, reason, now) in [
+        ("echo 'out of luck' >&2; exit 3", "", "out of luck", source),
+        ("exit 3", "", "stopped with", source),
+        ("printf '{\"id\":4}\\n'", "", "cannot read", source),
+        (
+            r#"reply ',"error":{"code":"UNKNOWN_REQUEST","message":"no such request"}'"#,
+            "",
+            "no such request",
+            source,
+        ),
+        (&*far, "", "do not fit the file", source),
+        (
+            "sleep 60",
+            "[limits]\ntimeout = 2\n",
+            "timed out after 2s",
+            source,
+        ),
+        (
+            &*saved,
+            "",
+            "changed while rasp was running",
+            "Object a() => new Object();\n// saved\n",
+        ),
+    ] {
+        let (_dir, root) = tree(&[PUBSPEC, ("lib/a.dart", source), ("rasp.toml", limit)]);
         let outside = tempfile::tempdir().unwrap();
-        let dart = old_dart(outside.path(), ends_with);
-        let output = rasp(&root, &dart, &["lint", "--fix", asked]);
-        let now: Vec<&str> = files
-            .into_iter()
-            .filter(|rel| std::fs::read(root.join(rel)).unwrap() != original(rel))
-            .collect();
-        assert_eq!(now, changed, "{output:?}");
-        let kept = std::fs::metadata(root.join("lib/b.dart")).unwrap();
-        assert_eq!(kept.permissions().mode() & 0o777, 0o640);
-        let log = std::fs::read_to_string(outside.path().join("log")).unwrap();
-        let runs: Vec<&str> = log.lines().filter(|line| line.starts_with("fix")).collect();
-        assert_eq!(runs, ["fix --dry-run", "fix --apply"], "{output:?}");
+        let dart = server(outside.path(), answer);
+        let output = rasp(&root, &dart, &["lint", "--fix", "lib/a.dart"]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{answer}: {output:?}");
+        assert!(stderr.contains(reason), "{answer}: {stderr}");
         assert_eq!(
-            output.status.code() == Some(2),
-            ends_with != 0,
-            "{output:?}"
+            std::fs::read_to_string(root.join("lib/a.dart")).unwrap(),
+            now
         );
     }
+    let (_dir, root) = tree(&[PUBSPEC, ("lib/a.dart", source)]);
+    let outside = tempfile::tempdir().unwrap();
+    let dart = server(outside.path(), &good);
+    let output = rasp(&root, &dart, &["lint", "--fix", "lib/a.dart"]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(
+        std::fs::read_to_string(root.join("lib/a.dart")).unwrap(),
+        "Object a() => Object();\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn lint_fix_says_which_dart_it_needs() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let (_dir, root) = tree(&[PUBSPEC, ("lib/a.dart", "Object a() => new Object();\n")]);
+    let outside = tempfile::tempdir().unwrap();
+    let dart = outside.path().join("dart");
+    std::fs::write(
+        &dart,
+        "#!/bin/sh\n[ \"$1\" = analyze ] && exit 0\necho 'Could not find an option named \"protocol\".' >&2\nexit 64\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&dart, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let output = rasp(&root, &dart, &["lint", "--fix", "."]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("Dart 2.12 or newer"), "{stderr}");
 }
 
 #[test]
