@@ -229,8 +229,10 @@ fn misspelled(lint: &mut Lint<'_, '_>, vars: &Vars<'_>) {
         .iter()
         .map(|used| used.name.as_ref())
         .collect();
-    let mut candidates: Vec<&str> = assigned.union(&vars.guarded).copied().collect();
+    let guarded = vars.guarded.iter().map(AsRef::as_ref);
+    let mut candidates: Vec<&str> = assigned.iter().copied().chain(guarded).collect();
     candidates.sort_unstable();
+    candidates.dedup();
     let mut seen = HashSet::new();
     for Use {
         name, span, safe, ..

@@ -277,7 +277,7 @@ fn script(path: &Path, text: &str, mut reading: Reading, options: LintOptions<'_
     );
     if checked {
         let flow = if reading.directives.extended.unwrap_or(true) {
-            flow::analyse(&tree, lang == Lang::Bats)
+            flow::analyse(&tree)
         } else {
             Flow::without_analysis(&tree)
         };

@@ -1,10 +1,10 @@
 use super::super::super::tree::{Id, Tree};
 use super::super::super::words::{literal, part_literal};
-use super::command::leading_text;
 use super::flat::searched_text;
 use super::tool::{base, invoked};
 use super::{Lint, Severity, mark, word_span};
 use crate::ast::{Command, Word, WordPart};
+use crate::lint::words::leading_text;
 use crate::walk::Node;
 use std::collections::{BTreeSet, HashMap};
 

@@ -223,15 +223,12 @@ fn unary(lint: &mut Lint<'_, '_>, double: bool, op: &Op, x: Operand<'_>) {
     if matches!(op.text.as_str(), "-n" | "-z") && searches(x.word) {
         search(lint, op.span);
     }
-    if is_glob(x.word) {
+    if op.text != "-v" && is_glob(x.word) {
         unary_glob(lint, double, op, x.id);
     }
 }
 
 fn unary_glob(lint: &mut Lint<'_, '_>, double: bool, op: &Op, id: Id) {
-    if op.text == "-v" {
-        return;
-    }
     if lint.shell == Shell::Ksh && !double {
         if !matches!(op.text.as_str(), "-a" | "-e" | "-n" | "-o" | "-t" | "-z") {
             lint.at(

@@ -1636,15 +1636,15 @@ a x]
 2057 4:5-4:9 warning
 === tests on several lines|case.sh|all
 #!/bin/bash
-if [ a 
+if [ a␠
 ]; then b; fi
-[ a 
+[ a␠
 ]
-[ $x = b 
+[ $x = b␠
 ] && c
 [ $x
 -a b ]
-[ $x 
+[ $x␠
 
 ]
 [ a &&
@@ -1655,11 +1655,11 @@ b
 [ $(cat <<X
 b
 X
-) = a 
+) = a␠
 ]
 [ a # b
 ]
-[[ a 
+[[ a␠
 ]]
 [[ a &&
  b ]]
@@ -3591,7 +3591,7 @@ function[ a
 2288 7:1-7:10 warning
 === words before a line continuation 3|case.sh|all
 #!/bin/bash
-function[  main {time [ 
+function[  main {time [␠
 function; a
 function$a
 ---
@@ -3768,13 +3768,13 @@ function "$x"
 echo $(($a+1))
 function || b
 echo $(($a+1))
-function }a { 
+function }a {␠
 a b $c
 function "$x"
 H{=C &&
-function ||g { 
+function ||g {␠
 =$${1:-"all"}
-function[  main {time [ 
+function[  main {time [␠
 =$a
 function "$x" b $c
 .[Service+=].
