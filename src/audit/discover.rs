@@ -140,6 +140,7 @@ fn prefixes(path: &str) -> Vec<String> {
         prefix = format!("{prefix}/{part}");
         all.push(prefix.clone());
     }
+    all.retain(|prefix| prefix.is_empty() || prefix != path);
     all
 }
 
@@ -179,7 +180,9 @@ fn mount_of(dir: &Path, files: &[PathBuf]) -> String {
             links.extend(
                 tag.get("href")
                     .or_else(|| tag.get("src"))
-                    .filter(|link| link.starts_with('/') && !link.starts_with("//"))
+                    .filter(|link| {
+                        link.starts_with('/') && !link.starts_with("//") && !link.ends_with('/')
+                    })
                     .map(str::to_owned),
             );
         }

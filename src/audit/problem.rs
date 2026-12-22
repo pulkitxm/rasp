@@ -358,7 +358,14 @@ fn shape(selector: &str) -> String {
             _ => out.push(c),
         }
     }
-    out
+    let parts: Vec<&str> = out
+        .split(" > ")
+        .map(|part| match part.split('.').next() {
+            Some(root @ ("html" | "body")) => root,
+            _ => part,
+        })
+        .collect();
+    parts.join(" > ")
 }
 
 impl Place {
@@ -427,6 +434,11 @@ mod tests {
         assert_eq!(
             shape("main > h4#why-rasp.title:nth-child(3) > a"),
             "main > h4.title > a"
+        );
+        assert_eq!(
+            shape("body.homepage > div.navbar > button"),
+            shape("body > div.navbar > button"),
+            "the class of the page is not a part of the template"
         );
         let resource = Place {
             resource: Some("/app.js?v=1".to_owned()),

@@ -174,6 +174,14 @@ fn a_mount_is_read_from_the_links_when_there_is_no_sitemap() {
 }
 
 #[test]
+fn a_file_outside_of_the_folder_is_not_a_mount() {
+    let page = "<!doctype html><html><head><script src=\"/usr/share/mathjax/MathJax.js\"></script><link rel=\"home\" href=\"/manual/\"></head><body>a</body></html>";
+    let (_dir, root) = folder(&[("out/index.html", page), ("out/a.html", page)]);
+    let found = look(&root, &[Target::Dir(root.join("out"))], &[], "").unwrap();
+    assert_eq!(mount(&found), "");
+}
+
+#[test]
 fn urls_from_adds_pages_with_their_own_settings() {
     let (_dir, root) = folder(&[
         ("dist/index.html", PAGE),

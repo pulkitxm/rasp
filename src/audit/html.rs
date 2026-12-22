@@ -269,7 +269,7 @@ const STYLE: &str = concat!(
     "--good:#0b6b2c;--good-back:#dcf5e3;--mid:#7a4f00;--mid-back:#fff0cc;--bad:#a4161a;--bad-back:#fde2e1;--link:#0b57d0}",
     "@media(prefers-color-scheme:dark){:root{--back:#0f1216;--card:#181c22;--text:#e6e9ee;--soft:#a3adb8;--line:#2b323b;",
     "--good:#7ee2a0;--good-back:#123a21;--mid:#ffcf70;--mid-back:#40300a;--bad:#ff9d98;--bad-back:#4a1715;--link:#9cc2ff}}",
-    "*{box-sizing:border-box}body{font:15px/1.5 system-ui,sans-serif;margin:0;background:var(--back);color:var(--text)}",
+    "*{box-sizing:border-box}body{font:15px/1.5 system-ui,sans-serif;margin:0;background:var(--back);color:var(--text);overflow-wrap:anywhere}",
     "main{max-width:1200px;margin:0 auto;padding:32px 20px}h1{font-size:24px;margin:0 0 8px}h2{font-size:18px;margin:0 0 12px}",
     "p{margin:0 0 8px}a{color:var(--link)}small,.meta,.reach{color:var(--soft);font-weight:400}",
     "section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px;margin:16px 0}",

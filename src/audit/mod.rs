@@ -566,7 +566,11 @@ fn conclude(
     match output.format.unwrap_or_else(default_format) {
         ReportFormat::Pretty => {
             report::pretty(&mut out, &report, Style::stdout())?;
-            crate::footer::say(format!("Audited {}", plural(report.pages(), "page")));
+            crate::footer::say(if report.lighthouse.is_some() {
+                format!("Audited {}", plural(report.pages(), "page"))
+            } else {
+                "Ran the static audit".to_owned()
+            });
         }
         ReportFormat::Json => report::json(&mut out, &report)?,
         ReportFormat::Markdown => write!(out, "{}", report::markdown(&report))?,

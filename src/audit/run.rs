@@ -166,8 +166,13 @@ fn scores(result: &TargetResult) -> String {
         .join(", ")
 }
 
-fn first_line(text: &str) -> &str {
-    text.lines().next().unwrap_or(text)
+fn in_short(text: &str) -> String {
+    let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+    let first = lines.next().unwrap_or(text);
+    lines
+        .next()
+        .filter(|_| first.ends_with(':'))
+        .map_or_else(|| first.to_owned(), |reason| format!("{first} {reason}"))
 }
 
 fn tell(job: &Job, done: &Done, finished: usize, total: usize) {
@@ -178,7 +183,7 @@ fn tell(job: &Job, done: &Done, finished: usize, total: usize) {
             for reason in retried {
                 progress(&format!(
                     "rasp audit: {page} needed a second try: {}",
-                    first_line(reason)
+                    in_short(reason)
                 ));
             }
             progress(&format!("{head} {}", scores(&record.result)));
@@ -186,7 +191,7 @@ fn tell(job: &Job, done: &Done, finished: usize, total: usize) {
         Done::Reused(record) => {
             progress(&format!("{head} {} (unchanged)", scores(&record.result)));
         }
-        Done::Failed(reason) => progress(&format!("{head} failed: {}", first_line(reason))),
+        Done::Failed(reason) => progress(&format!("{head} failed: {}", in_short(reason))),
     }
 }
 

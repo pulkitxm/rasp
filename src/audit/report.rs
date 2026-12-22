@@ -82,12 +82,19 @@ pub(crate) fn cells(median: &Measurement) -> Vec<String> {
 
 pub(crate) fn summary_line(report: &Report) -> String {
     let warnings = report.static_findings.len() - report.static_errors();
-    let mut text = format!(
-        "{}, {} budget or regression failure(s), {} static error(s), {} static warning(s)",
-        plural(report.pages(), "page"),
-        report.failures(),
-        report.static_errors(),
-        warnings
+    let mut text = String::new();
+    if report.lighthouse.is_some() {
+        _ = write!(
+            text,
+            "{}, {} budget or regression failure(s), ",
+            plural(report.pages(), "page"),
+            report.failures()
+        );
+    }
+    _ = write!(
+        text,
+        "{} static error(s), {warnings} static warning(s)",
+        report.static_errors()
     );
     if !report.failed.is_empty() {
         _ = write!(
@@ -337,12 +344,14 @@ fn pretty_problems(out: &mut dyn Write, report: &Report, style: Style) -> Result
             style.dim(&format!("{} of {pages} pages", problem.pages.len()))
         )?;
         for cause in problem.causes.iter().take(TERMINAL.causes) {
+            let place = cause_place(cause);
             writeln!(
                 out,
-                "    {} {} {}",
+                "    {} {}{}{}",
                 clipped(&cause.place.shown(), 100),
                 style.dim(&cause_reach(cause)),
-                style.cyan(&cause_place(cause))
+                if place.is_empty() { "" } else { " " },
+                style.cyan(&place)
             )?;
         }
         let more = problem.causes.len().saturating_sub(TERMINAL.causes) + problem.more_causes;

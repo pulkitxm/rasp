@@ -275,6 +275,12 @@ fn a_crash_is_retried_once_and_never_loses_the_other_pages() {
     let update = site.audit(&["--update-baseline"]);
     assert_eq!(update.status.code(), Some(2), "{}", text(&update.stderr));
     assert!(
+        text(&update.stderr).contains("/crash/ [mobile] failed: Lighthouse failed on")
+            && text(&update.stderr).contains("(mobile): Chrome went away"),
+        "progress names the reason: {}",
+        text(&update.stderr)
+    );
+    assert!(
         text(&update.stderr).contains("the baseline was not written"),
         "{}",
         text(&update.stderr)
