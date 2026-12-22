@@ -77,6 +77,16 @@ fn command(lint: &mut Lint<'_, '_>, id: Id, stmt: &Stmt, simple: &Simple) {
         "let" if direct => arithmetic(lint, simple.span()),
         "printf" => printf::check(lint, args, words),
         "alias" => aliases(lint, args),
+        "." if matches!(lint.shell, Shell::Sh | Shell::Dash) => {
+            if let Some(second) = args.get(1) {
+                lint.span(
+                    2240,
+                    Severity::Warning,
+                    second.span(),
+                    "This shell gives a sourced file no arguments. Use `set --` first.",
+                );
+            }
+        }
         "local" => local(lint, id, first),
         _ if base_name(name) == "chmod" => {
             for arg in args {
