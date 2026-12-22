@@ -207,3 +207,23 @@ fn a_call_in_the_arguments_of_a_spaced_mixin_keeps_them_as_written() {
 ",
     );
 }
+
+#[test]
+fn an_empty_line_between_the_entries_of_a_map_is_kept() {
+    check(
+        "a.scss",
+        "$a: (
+  b: 1,
+
+  // c
+  d: 2,
+
+
+  e: 3
+);
+$f: () !default;
+$g: map.merge((), $h);
+a { @include a-mixin-with-a-name-that-is-longer-than-the-width-of-a-line-in-this-file-here(); }
+",
+    );
+}

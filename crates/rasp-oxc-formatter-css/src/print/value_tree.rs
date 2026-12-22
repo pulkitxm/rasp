@@ -3,7 +3,7 @@ use cow_utils::CowUtils;
 use oxc_formatter_core::{
     arena_cow_str,
     builders::{
-        dedent, group, hard_line_break, if_group_breaks, indent, soft_line_break,
+        dedent, empty_line, group, hard_line_break, if_group_breaks, indent, soft_line_break,
         soft_line_break_or_space, space, text, token,
     },
     write,
@@ -1128,6 +1128,10 @@ fn write_paren<'a>(
         groups.len() == 1 && !groups[0].is_pair() && !parent.is_some_and(Node::is_function);
     let here = &here;
     let body = format_with(move |f: &mut CssFormatter<'_, 'a>| {
+        if groups.is_empty() {
+            write!(f, if_group_breaks(&empty_line().without_expand_parent()));
+            return;
+        }
         write!(f, soft_line_break());
         for (i, group) in groups.iter().enumerate() {
             if i > 0 {
@@ -1143,7 +1147,7 @@ fn write_paren<'a>(
                     matches!(group.kind, Kind::Group(_))
                         && is_next_line_empty(root.source, last.end)
                 }) {
-                    write!(f, hard_line_break());
+                    write!(f, empty_line());
                 }
                 continue;
             }
