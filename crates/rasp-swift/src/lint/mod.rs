@@ -122,19 +122,18 @@ fn fix_once(
     rules: &[&Rule],
 ) -> Result<Vec<&'static str>, SyntaxError> {
     let mut changed = Vec::new();
-    for rule in rules {
-        let options = config.options(rule);
-        let edits = with_file(path, text, |file| {
-            let commands = Commands::new(file);
-            let mut edits = run(rule, file, &options).edits;
+    let mut rules = rules.iter();
+    while let Some((rule, fixed)) = with_file(path, text, |file| {
+        let commands = Commands::new(file);
+        rules.find_map(|rule| {
+            let mut edits = run(rule, file, &config.options(rule)).edits;
             edits.retain(|edit| commands.is_enabled(&rule.identifiers(), edit.location));
-            edits
-        })?;
-        let fixed = with_edits(text, edits);
-        if fixed != *text && with_file(path, &fixed, |_| ()).is_ok() {
-            *text = fixed;
-            changed.push(rule.id);
-        }
+            let fixed = with_edits(text, edits);
+            (fixed != *text && with_file(path, &fixed, |_| ()).is_ok()).then_some((rule, fixed))
+        })
+    })? {
+        *text = fixed;
+        changed.push(rule.id);
     }
     Ok(changed)
 }
