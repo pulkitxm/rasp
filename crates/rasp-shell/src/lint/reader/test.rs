@@ -305,6 +305,9 @@ impl Reader {
 
     fn negated(&mut self, double: bool) -> Res<()> {
         if self.peek() == Some('!') {
+            if double {
+                self.plain_mark(self.at);
+            }
             self.at += 1;
             if !self.test_space(double)? {
                 self.note_at(1035, self.at);

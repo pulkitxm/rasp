@@ -326,6 +326,7 @@ impl Reader {
                     self.fill(stop - 1, stop, ']');
                 }
             }
+            '\n' if !open.is_empty() => self.fill(at, at + 1, ' '),
             _ if !open.is_empty() || is_name(c) => {}
             '.' => self.fill(at, at + 1, MASK),
             '@' if self.look(1).is_some_and(is_name) && self.look(2).is_some_and(is_name) => {

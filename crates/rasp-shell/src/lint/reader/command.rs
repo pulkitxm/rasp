@@ -171,6 +171,9 @@ impl Reader {
         if matches!(code, 1129 | 1130) {
             return false;
         }
+        if code == 1099 {
+            self.blank_line(after);
+        }
         self.at = after;
         true
     }
@@ -766,8 +769,10 @@ impl Reader {
         if self.eat(")") {
             return true;
         }
-        self.note_at(1065, self.at);
+        let start = self.at;
+        self.note_at(1065, start);
         _ = self.eat_while(|c| !matches!(c, ')' | '\n' | '{'));
+        self.blank(start, self.at);
         self.eat(")")
     }
 
@@ -852,6 +857,7 @@ impl Reader {
         }
         let start = self.at;
         if self.comment() {
+            self.repairs.force();
             self.blank(start, self.at);
             return Ok(());
         }

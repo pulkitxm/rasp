@@ -431,7 +431,9 @@ impl Parser<'_> {
                     self.decl_clause(stmt, Vec::new())?;
                 }
             }
-            "time" if !posix => self.time_clause(stmt)?,
+            "time" if !posix && (!self.loose || stmt.redirs.is_empty()) => {
+                self.time_clause(stmt)?;
+            }
             "coproc" if self.lang.is_bash() => self.coproc_clause(stmt)?,
             "@test" if self.lang == Lang::Bats && !self.plain_token() => self.test_decl(stmt)?,
             _ => {}

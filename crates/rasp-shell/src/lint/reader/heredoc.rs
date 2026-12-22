@@ -1,6 +1,6 @@
 use super::command::SWALLOWED;
 use super::word::{QUOTES_DOUBLE, ends_word};
-use super::{Fail, Reader, Res, Text, is_space};
+use super::{Fail, Reader, Res, Text, is_name, is_space};
 
 pub(super) struct Heredoc {
     op: usize,
@@ -108,6 +108,9 @@ impl Reader {
         if self.line_ends_with_return() {
             token.push('\r');
         }
+        if !quoted && token.contains(&'$') {
+            self.mask(start, self.at, |c| !is_name(c));
+        }
         self.heredocs.push(Heredoc {
             op: self.offset(op),
             outer: self.open.iter().rev().nth(1).copied(),
@@ -145,7 +148,12 @@ impl Reader {
             self.at = (stop + 1).min(self.end_at());
             match kind {
                 Line::Text => {}
-                Line::Ends => return self.expansions(doc, start, line),
+                Line::Ends => {
+                    if !doc.quoted && doc.token.contains(&'$') {
+                        self.mask(line, stop, |c| !is_name(c) && c != '\t');
+                    }
+                    return self.expansions(doc, start, line);
+                }
                 Line::Close(code, at) => {
                     self.note_at(code, line + at);
                     if code == 1118 {

@@ -174,6 +174,7 @@ impl Reader {
                 _ = reader.space();
                 if reader.peek() == Some(';') && reader.look(1) != Some(';') {
                     reader.note_at(1053, reader.at);
+                    reader.fill(reader.at, reader.at + 1, ' ');
                     reader.at += 1;
                 } else if reader.sees_keyword("if") && reader.at > after {
                     reader.note_at(1075, at);
@@ -212,6 +213,7 @@ impl Reader {
         _ = self.space();
         if self.peek() == Some(';') && self.look(1) != Some(';') {
             self.note_at(code, self.at);
+            self.fill(self.at, self.at + 1, ' ');
             self.at += 1;
         }
         self.body(1048)
@@ -399,6 +401,7 @@ impl Reader {
         let skipped = self.after_continuations(0);
         if self.peek() == Some('#') {
             self.note_at(1099, self.at);
+            self.blank_line(self.at);
         } else if self.peek() == Some('[') {
             self.note_at(1069, self.at);
         } else if !self.keyword_ends(0) {
@@ -547,6 +550,7 @@ impl Reader {
         }
         self.at += 8;
         self.all_space()?;
+        self.fill(start + 8, self.at, ' ');
         let name = self.at;
         while self
             .peek()
