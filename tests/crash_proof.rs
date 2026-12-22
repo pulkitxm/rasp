@@ -240,8 +240,11 @@ fn a_crash_changes_nothing_in_the_findings_for_other_files() {
 #[test]
 fn files_written_before_the_crash_are_still_reported() {
     let names: Vec<String> = (0..40).map(|n| format!("f{n:02}.css")).collect();
-    let mut files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "a{b:c}")).collect();
-    files.push(("z.css", "a{b:c}"));
+    let mut files: Vec<(&str, &str)> = names
+        .iter()
+        .map(|name| (name.as_str(), "a{b:c;}"))
+        .collect();
+    files.push(("z.css", "a{b:c;}"));
     files.push(("one.py", "x=1\n"));
     files.push(("two.py", "x=1\n"));
     files.push(("bad.py", "x = (\n"));
@@ -249,7 +252,7 @@ fn files_written_before_the_crash_are_still_reported() {
     let output = project.rasp(&["fmt", "."], "the CSS formatter=z.css,ruff format=two.py");
     assert_left_out(&output, "CSS formatter", "z.css");
     assert_left_out(&output, "ruff format", "two.py");
-    assert_eq!(project.read("z.css"), "a{b:c}");
+    assert_eq!(project.read("z.css"), "a{b:c;}");
     assert_eq!(project.read("two.py"), "x=1\n");
     assert_eq!(project.read("one.py"), "x = 1\n");
     for name in &names {
@@ -295,7 +298,10 @@ fn fixes_made_before_the_crash_are_still_counted() {
 #[test]
 fn an_engine_that_crashes_on_every_file_is_stopped_and_the_rest_goes_on() {
     let names: Vec<String> = (0..60).map(|n| format!("f{n:02}.css")).collect();
-    let mut files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "a{b:c}")).collect();
+    let mut files: Vec<(&str, &str)> = names
+        .iter()
+        .map(|name| (name.as_str(), "a{b:c;}"))
+        .collect();
     files.push(("a.js", "a\n"));
     let project = Project::new(&files);
     let output = project.rasp(&["fmt", "."], "the CSS formatter=.css");
@@ -307,7 +313,7 @@ fn an_engine_that_crashes_on_every_file_is_stopped_and_the_rest_goes_on() {
         text(&output)
     );
     assert_eq!(project.read("a.js"), "a;\n");
-    assert_eq!(project.read("f59.css"), "a{b:c}");
+    assert_eq!(project.read("f59.css"), "a{b:c;}");
     assert!(
         stdout(&output).contains("60 files could not be formatted"),
         "{}",
@@ -353,7 +359,7 @@ fn a_crash_on_piped_text_prints_no_text_and_names_the_file() {
 
 #[test]
 fn details_show_the_place_of_the_crash() {
-    let project = Project::new(&[("a.css", "a{b:c}")]);
+    let project = Project::new(&[("a.css", "a{b:c;}")]);
     let output = project
         .command(&["fmt", "."])
         .env("RASP_CRASH_ON", "the CSS formatter=a.css")
@@ -370,7 +376,7 @@ fn details_show_the_place_of_the_crash() {
 
 #[test]
 fn a_state_file_of_another_process_is_not_read() {
-    let project = Project::new(&[("a.css", "a{b:c}")]);
+    let project = Project::new(&[("a.css", "a{b:c;}")]);
     let state = project.path("state");
     std::fs::write(
         &state,
@@ -404,7 +410,7 @@ fn an_analysis_of_a_whole_project_stops_and_names_the_file() {
     ]);
     for (arguments, engine, file) in [
         (&["deadcode", "."][..], "deadcode", "b.js"),
-        (&["deadcode", "."], "deadcode", "c.py"),
+        (&["deadcode", "--lang", "python", "."], "deadcode", "c.py"),
         (&["i18n", "check"], "the i18n check", "fr.json"),
         (
             &["audit", "web", "dist", "--static-only"],
