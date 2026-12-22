@@ -3,12 +3,16 @@ use super::look::LoopProgress;
 use super::modifiers::DECLARATION_MODIFIERS;
 use super::recovery::TokenPrecedence;
 use super::validate::{contains_editor_placeholder, validate};
-use super::{PResult, Parser};
+use super::{LanguageMode, PResult, Parser};
 use crate::arena::Arena;
 use crate::syntax::{Keyword, Raw, RawToken, SourceFileSyntax, SyntaxKind, SyntaxNode, TokenKind};
 
-pub fn parse_source_file<'a>(arena: &'a Arena, source: &'a str) -> PResult<SourceFileSyntax<'a>> {
-    let mut parser = Parser::new(arena, source);
+pub fn parse_source_file<'a>(
+    arena: &'a Arena,
+    source: &'a str,
+    language_mode: LanguageMode,
+) -> PResult<SourceFileSyntax<'a>> {
+    let mut parser = Parser::new(arena, source, language_mode);
     let source_file = parser.parse_source_file()?;
     parser.finish()?;
     let source_file = SourceFileSyntax::cast_unchecked(arena.root(source_file));

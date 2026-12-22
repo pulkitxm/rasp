@@ -1,7 +1,7 @@
 use super::FormatRule;
 use crate::format::context::Context;
 use crate::format::convenience::with_children;
-use crate::parser::Parser;
+use crate::parser::{LanguageMode, Parser};
 use crate::syntax::{
     ArrayExprSyntax, ArrayTypeSyntax, DictionaryExprSyntax, DictionaryTypeSyntax,
     FunctionCallExprSyntax, FunctionParameterSyntax, InitializerClauseSyntax, PatternBindingSyntax,
@@ -121,7 +121,11 @@ impl<'a> AlwaysUseLiteralForEmptyCollectionInit<'a> {
 
     fn parsed_type(&self, literal: Syntax<'a>) -> Option<Syntax<'a>> {
         let arena = self.context.arena;
-        let mut parser = Parser::new(arena, arena.str(&literal.description()));
+        let mut parser = Parser::new(
+            arena,
+            arena.str(&literal.description()),
+            LanguageMode::Swift6,
+        );
         let parsed = parser.parse_type().ok()?;
         if !parser.at(TokenKind::EndOfFile) {
             return None;

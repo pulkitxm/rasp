@@ -72,10 +72,17 @@ impl ParseError {
 
 pub type PResult<T> = Result<T, ParseError>;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LanguageMode {
+    Swift5,
+    Swift6,
+}
+
 #[derive(Debug)]
 pub struct Parser<'a> {
     pub arena: &'a Arena,
     look: Look<'a>,
+    language_mode: LanguageMode,
     nesting_level: usize,
     error: Option<ParseError>,
 }
@@ -89,9 +96,10 @@ impl<'a> std::ops::Deref for Parser<'a> {
 }
 
 impl<'a> Parser<'a> {
-    pub fn new(arena: &'a Arena, source: &'a str) -> Self {
+    pub fn new(arena: &'a Arena, source: &'a str, language_mode: LanguageMode) -> Self {
         Self {
             arena,
+            language_mode,
             look: Look::new(arena, source),
             nesting_level: 0,
             error: None,

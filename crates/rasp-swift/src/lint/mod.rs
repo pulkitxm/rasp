@@ -26,7 +26,7 @@ use std::borrow::Cow;
 use std::path::Path;
 
 use crate::arena::Arena;
-use crate::parser::{SyntaxError, parse_source_file};
+use crate::parser::{LanguageMode, SyntaxError, parse_source_file};
 use commands::Commands;
 use config::Configuration;
 use custom_rules::CUSTOM_RULES;
@@ -106,7 +106,8 @@ fn with_file<T>(
     read: impl FnOnce(&File<'_>) -> T,
 ) -> Result<T, SyntaxError> {
     let arena = Arena::new();
-    let root = parse_source_file(&arena, source).map_err(|error| error.at(source))?;
+    let root = parse_source_file(&arena, source, LanguageMode::Swift5)
+        .map_err(|error| error.at(source))?;
     Ok(read(&File::new(path, source, root)))
 }
 

@@ -22,7 +22,7 @@ use std::fmt;
 
 use crate::arena::Arena;
 use crate::operators::fold_all;
-use crate::parser::{SyntaxError, parse_source_file};
+use crate::parser::{LanguageMode, SyntaxError, parse_source_file};
 use crate::syntax::{Raw, SyntaxNode};
 use config::Configuration;
 use context::{Context, Repair};
@@ -126,7 +126,7 @@ fn with_transformed(
         return Ok(original.to_owned());
     }
     let arena = Arena::new();
-    let source_file = parse_source_file(&arena, source)
+    let source_file = parse_source_file(&arena, source, LanguageMode::Swift6)
         .map_err(|error| FormatError::InvalidSyntax(error.at(source)))?;
     let folded = fold_all(source_file.syntax());
     let context = Context::new(&arena, config, source, folded, repair);
@@ -140,7 +140,7 @@ fn without_byte_order_mark(source: &str) -> &str {
 
 fn check_output(transformed: Raw<'_>, output: &str) -> Result<(), FormatError> {
     let arena = Arena::new();
-    let source_file = parse_source_file(&arena, output).map_err(|error| {
+    let source_file = parse_source_file(&arena, output, LanguageMode::Swift6).map_err(|error| {
         FormatError::Unsafe(format!("the result has an error: {}", error.at(output)))
     })?;
     safety::check_same_code(transformed, source_file.syntax().raw()).map_err(FormatError::Unsafe)

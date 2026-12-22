@@ -28,9 +28,14 @@ fn check(file: &File<'_>, options: &Options, report: &mut Report<'_, '_>) {
 }
 
 fn ends_in_comment(file: &File<'_>, line: &Line<'_>, end: usize) -> bool {
+    let indentation = line.text.len() - line.text.trim_start_matches([' ', '\t']).len();
     file.comments_between(0, line.end())
         .last()
-        .is_some_and(|comment| comment.end() >= end && comment.end() > line.start)
+        .is_some_and(|comment| {
+            comment.end() >= end
+                && comment.end() > line.start
+                && (comment.text.starts_with("//") || comment.start <= line.start + indentation)
+        })
 }
 
 fn ends_in_string(file: &File<'_>, line: &Line<'_>) -> bool {

@@ -2,7 +2,7 @@ use super::declarations::DeclarationParseContext;
 use super::expressions::{ExprFlavor, PatternContext};
 use super::look::{Look, LoopProgress};
 use super::names::DeclNameOptions;
-use super::{PResult, Parser, TokenSpec, has_trailing_trivia};
+use super::{LanguageMode, PResult, Parser, TokenSpec, has_trailing_trivia};
 use crate::syntax::{Keyword, Raw, SyntaxKind, TokenKind};
 
 pub(super) const DECLARATION_ATTRIBUTES_WITH_SPECIAL_SYNTAX: [Keyword; 20] = [
@@ -76,7 +76,9 @@ impl<'a> Parser<'a> {
         if !should_parse_argument {
             return Ok(self.attribute(at_sign, attribute_name, None));
         }
-        if name_has_trailing_space || self.current.leading_len > 0 {
+        if self.language_mode == LanguageMode::Swift6
+            && (name_has_trailing_space || self.current.leading_len > 0)
+        {
             return self.error("extraneous whitespace before '(' is not permitted");
         }
         let left_paren = self.expect(TokenKind::LeftParen, "'(' in attribute")?;
@@ -90,7 +92,8 @@ impl<'a> Parser<'a> {
     }
 
     fn expect_attribute_at_sign(&mut self) -> PResult<Raw<'a>> {
-        if self.at(TokenKind::AtSign)
+        if self.language_mode == LanguageMode::Swift6
+            && self.at(TokenKind::AtSign)
             && (self.current.trailing_len > 0 || self.peek().leading_len > 0)
         {
             return self.error("extraneous whitespace after '@' is not permitted");
