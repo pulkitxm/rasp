@@ -77,28 +77,7 @@ struct Reader {
 }
 
 pub(super) fn read(text: &str) -> Reading {
-    let mut offsets: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
-    offsets.push(text.len());
-    let mut reader = Reader {
-        text: Text {
-            chars: text.chars().collect(),
-            offsets,
-        },
-        at: 0,
-        depth: 0,
-        separated: true,
-        open: Vec::new(),
-        notes: Vec::new(),
-        heredocs: Vec::new(),
-        directives: Directives::default(),
-        backquotes: Vec::new(),
-        shebang: None,
-        commands_at: HashMap::new(),
-        literal_braces: HashSet::new(),
-        expansions: HashMap::new(),
-        sources: Vec::new(),
-        repairs: Repairs::default(),
-    };
+    let mut reader = Reader::new(text);
     let end = reader.file();
     reader.directives.annotated.sort_unstable();
     Reading {
@@ -109,6 +88,11 @@ pub(super) fn read(text: &str) -> Reading {
         shebang: reader.shebang,
         repairs: reader.repairs,
     }
+}
+
+pub(super) fn is_sum(text: &str) -> bool {
+    let mut reader = Reader::new(text);
+    reader.arithmetic_sequence().is_ok() && reader.done()
 }
 
 const fn is_space(c: char) -> bool {
@@ -131,6 +115,31 @@ const fn is_name(c: char) -> bool {
 }
 
 impl Reader {
+    fn new(text: &str) -> Self {
+        let mut offsets: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
+        offsets.push(text.len());
+        Self {
+            text: Text {
+                chars: text.chars().collect(),
+                offsets,
+            },
+            at: 0,
+            depth: 0,
+            separated: true,
+            open: Vec::new(),
+            notes: Vec::new(),
+            heredocs: Vec::new(),
+            directives: Directives::default(),
+            backquotes: Vec::new(),
+            shebang: None,
+            commands_at: HashMap::new(),
+            literal_braces: HashSet::new(),
+            expansions: HashMap::new(),
+            sources: Vec::new(),
+            repairs: Repairs::default(),
+        }
+    }
+
     fn peek(&self) -> Option<char> {
         self.look(0)
     }

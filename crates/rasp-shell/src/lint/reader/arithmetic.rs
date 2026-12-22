@@ -1,5 +1,6 @@
 use super::word::Word;
 use super::{Reader, Res, Text, is_name, is_name_start};
+use crate::lexer::MASK;
 
 const OPERATORS: [&str; 27] = [
     "<<=", ">>=", "**", "&&", "||", "<<", ">>", "<=", ">=", "==", "!=", "+=", "-=", "*=", "/=",
@@ -7,6 +8,25 @@ const OPERATORS: [&str; 27] = [
 ];
 const COMPARISONS: [&str; 3] = ["<", ">", "="];
 const TEST_OPERATORS: [&str; 6] = ["-lt", "-gt", "-le", "-ge", "-eq", "-ne"];
+
+fn named(target: &[char]) -> bool {
+    let mut open = 0_usize;
+    let start = target
+        .iter()
+        .rposition(|c| {
+            match c {
+                ']' => open += 1,
+                '[' => open = open.saturating_sub(1),
+                _ if open > 0 || is_name(*c) => {}
+                _ => return true,
+            }
+            false
+        })
+        .map_or(0, |at| at + 1);
+    let before = start.checked_sub(1).and_then(|at| target.get(at));
+    before.is_none_or(|c| matches!(c, '(' | '=' | ',' | '?' | ':'))
+        && target.get(start).is_some_and(|c| is_name_start(*c))
+}
 
 fn is_literal(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '_' | '#' | '.')
@@ -81,19 +101,92 @@ impl Reader {
         self.arithmetic_notes(word.start + 1, word.stop - 1);
     }
 
+    pub(super) fn sum_word(&mut self, word: Word) {
+        let mut plain = Vec::new();
+        let outer = self.at;
+        _ = self.attempt(|reader| {
+            reader.at = word.start;
+            while reader.at < word.stop
+                && let Some(c) = reader.peek()
+            {
+                if matches!(c, '\'' | '"' | '`' | '$' | '\\') {
+                    _ = reader.part(c)?;
+                } else {
+                    plain.push(reader.at);
+                    reader.at += 1;
+                }
+            }
+            Err::<(), _>(reader.fail())
+        });
+        let quoted = matches!(
+            self.slice(word.start, word.stop),
+            ['"', .., '"'] | ['\'', .., '\'']
+        );
+        let dotted = plain.iter().any(|at| self.char_at(*at) == Some('.'));
+        let sum = self.is_sum(word) && !dotted && (plain.is_empty() || !quoted);
+        self.at = outer;
+        if !sum {
+            self.repairs.force();
+            for at in plain {
+                self.fill(at, at + 1, MASK);
+            }
+            return;
+        }
+        let whole = self.slice(word.start, word.stop).to_vec();
+        for at in plain {
+            let near = |back: usize| {
+                (at - word.start)
+                    .checked_sub(back)
+                    .and_then(|at| whole.get(at))
+            };
+            let sign = |c: &char| "+-*/%&|^<>!=".contains(*c);
+            if self.char_at(at) != Some('=') || self.char_at(at + 1) == Some('=') {
+                continue;
+            }
+            let shift = usize::from(near(1).is_some_and(sign));
+            if near(1) == Some(&'=') {
+                continue;
+            }
+            let target = whole.get(..at - word.start - shift).unwrap_or_default();
+            if named(target) {
+                continue;
+            }
+            self.fill(at, at + 1, if shift == 0 { '+' } else { '~' });
+        }
+    }
+
+    fn is_sum(&mut self, word: Word) -> bool {
+        self.apart(word.start, word.stop, |reader| {
+            let mut whole = false;
+            _ = reader.attempt(|reader| {
+                reader.arithmetic_sequence()?;
+                whole = reader.peek().is_none();
+                Err::<(), _>(reader.fail())
+            });
+            whole
+        })
+    }
+
     pub(super) fn arithmetic_notes(&mut self, start: usize, stop: usize) {
+        self.apart(start, stop, |reader| {
+            _ = reader.attempt(|reader| {
+                reader.arithmetic_sequence()?;
+                Err::<(), _>(reader.fail())
+            });
+        });
+    }
+
+    fn apart<T>(&mut self, start: usize, stop: usize, read: impl FnOnce(&mut Self) -> T) -> T {
         let inner = Text {
             chars: self.slice(start, stop).to_vec(),
             offsets: (start..=stop).map(|at| self.offset(at)).collect(),
         };
         let outer = std::mem::replace(&mut self.text, inner);
         let at = std::mem::take(&mut self.at);
-        _ = self.attempt(|reader| {
-            reader.arithmetic_sequence()?;
-            Err::<(), _>(reader.fail())
-        });
+        let read = read(self);
         self.text = outer;
         self.at = at;
+        read
     }
 
     pub(super) fn arithmetic_space(&mut self) -> Res<()> {

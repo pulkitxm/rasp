@@ -1,6 +1,6 @@
 use super::shell::Shell;
 use super::tree::{Id, Tree};
-use super::words::{literal, plain_command};
+use super::words::{assign_name, literal, loose_sum, plain_command};
 use crate::ast::{Command, WordPart};
 use crate::walk::Node;
 
@@ -22,9 +22,19 @@ pub(super) fn context(tree: &Tree<'_>, shell: Shell, id: Id) -> Context {
             Node::Part(WordPart::Double(_) | WordPart::Param(_) | WordPart::Arithm(_))
             | Node::Heredoc(_)
             | Node::Test(_)
-            | Node::Arithm(_)
             | Node::CaseItem(_)
             | Node::Command(_) => return Context::Quoted,
+            Node::Arithm(expr) => {
+                let within = tree.parent(id).map(|id| tree.node(id));
+                match within {
+                    Some(Node::Arithm(_)) => {}
+                    Some(Node::Command(Command::Let(_))) if loose_sum(expr) => {
+                        return Context::Argument;
+                    }
+                    Some(Node::Assign(assign)) if assign.naked => {}
+                    _ => return Context::Quoted,
+                }
+            }
             Node::Elem(_) => return Context::Element,
             Node::List(name) => {
                 return if name == "in" {
@@ -37,7 +47,8 @@ pub(super) fn context(tree: &Tree<'_>, shell: Shell, id: Id) -> Context {
             Node::Assign(assign) => {
                 let split = tree.parent(id).is_some_and(|id| match tree.node(id) {
                     Node::Command(Command::Decl(decl)) => {
-                        assign.name.is_none()
+                        assign_name(assign).is_none()
+                            || (assign.naked && assign.index.is_some())
                             || shell == Shell::Sh
                             || decl.variant.value == "nameref"
                     }
@@ -57,14 +68,19 @@ pub(super) fn context(tree: &Tree<'_>, shell: Shell, id: Id) -> Context {
 }
 
 fn argument(tree: &Tree<'_>, call_id: Id, inner: Id, call: &crate::ast::CallExpr) -> Context {
-    let mut first = call.args.first();
     let mut at = 0;
-    while let Some(word) = first
-        && literal(word).is_some_and(|name| plain_command(&name))
+    if let Some(name) = call.args.first().and_then(literal)
+        && plain_command(&name)
     {
-        at += 1;
-        first = call.args.get(at);
+        at = 1;
+        while name == "exec"
+            && let Some(flag) = call.args.get(at).and_then(literal)
+            && let Some(flags) = flag.strip_prefix('-')
+        {
+            at += 1 + usize::from(flags.ends_with('a'));
+        }
     }
+    let first = call.args.get(at);
     let leads = tree.words(call_id).take(at + 1).any(|(id, _)| id == inner);
     if leads && first.is_some_and(|word| word.parts.len() == 1) {
         Context::CommandName

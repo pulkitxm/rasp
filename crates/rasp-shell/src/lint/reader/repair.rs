@@ -1,16 +1,26 @@
 use super::word::Word;
 use super::{Reader, is_name};
+use crate::lexer::MASK;
 
 #[derive(Default)]
 pub(in super::super) struct Repairs {
     negations: Vec<usize>,
     plain: Vec<usize>,
     edits: Vec<(usize, usize, char)>,
+    forced: bool,
 }
 
 impl Repairs {
     pub(super) const fn lengths(&self) -> (usize, usize) {
         (self.plain.len(), self.edits.len())
+    }
+
+    pub(super) const fn force(&mut self) {
+        self.forced = true;
+    }
+
+    pub(in super::super) const fn forced(&self) -> bool {
+        self.forced
     }
 
     pub(super) fn truncate(&mut self, (plain, edits): (usize, usize)) {
@@ -66,7 +76,7 @@ impl Reader {
     pub(super) fn mask(&mut self, start: usize, stop: usize, odd: impl Fn(char) -> bool) {
         for at in start..stop {
             if self.char_at(at).is_some_and(&odd) {
-                self.fill(at, at + 1, '_');
+                self.fill(at, at + 1, MASK);
             }
         }
     }
@@ -96,7 +106,12 @@ impl Reader {
             .take(name)
             .any(|c| matches!(c, '[' | '"' | '\'' | '`' | '('));
         if plain {
-            self.mask(word.start, word.start + name, |c| !is_name(c) && c != '+');
+            let name = name
+                - usize::from(
+                    text.get(..name)
+                        .is_some_and(|name| name.last() == Some(&'+')),
+                );
+            self.mask(word.start, word.start + name, |c| !is_name(c));
         }
     }
 }

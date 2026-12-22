@@ -7235,7 +7235,7 @@ a = b && c
 a = b = c
 a = $(foo)
 a == $(foo) b
-a == 
+a ==␠
  b
 { a = b; }
 $(a = b)
@@ -7532,7 +7532,7 @@ a\$
 === command names and arguments 11|case.sh|2294,2211,2210,2275,2281,2280,2283,2284,2276,2287,2288,2291,2215,2026
 #!/bin/bash
 "a "
-a\ 
+a\␠
 ' '
 "a b"
 $x/
@@ -7933,7 +7933,7 @@ echo a    b
 echo c    d
 foo echo a    b
 sudo echo a    b
-echo a    b    
+echo a    b   ␠
 echo a        b
 echo a    -n
 echo -n a    b

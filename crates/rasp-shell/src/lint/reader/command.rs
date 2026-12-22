@@ -505,8 +505,11 @@ impl Reader {
             };
             sourcing = self.sourcing(&sourcing, word);
             last = Some(word);
-            if declares || text == "let" {
+            if declares {
                 self.mask_assigned(word);
+            }
+            if text == "let" {
+                self.sum_word(word);
             }
             if traps {
                 self.trap(word);

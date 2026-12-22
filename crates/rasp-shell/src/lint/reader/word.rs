@@ -1,4 +1,5 @@
 use super::{Reader, Res, is_name, is_name_start, is_space, is_wide_space};
+use crate::lexer::MASK;
 
 pub(super) const QUOTES_SINGLE: [char; 2] = ['\u{2018}', '\u{2019}'];
 pub(super) const QUOTES_DOUBLE: [char; 2] = ['\u{201c}', '\u{201d}'];
@@ -297,10 +298,11 @@ impl Reader {
                 }
             }
             _ if *open > 0 || is_name(c) => {}
-            '.' => self.fill(at, at + 1, '_'),
+            '.' => self.fill(at, at + 1, MASK),
             '@' if self.look(1).is_some_and(is_name) && self.look(2).is_some_and(is_name) => {
-                self.fill(at, at + 1, '_');
+                self.fill(at, at + 1, MASK);
             }
+            '@' if at > start && self.look(1) == Some('}') => self.fill(at, at + 1, MASK),
             '!' | '#' if at == start => {}
             _ => return false,
         }

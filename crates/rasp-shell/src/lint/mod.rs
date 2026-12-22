@@ -187,10 +187,15 @@ fn run(path: &Path, text: &str) -> Vec<Finding> {
         End::Stopped(at) => text.get(..at).unwrap_or(text),
         End::Broken => "",
     };
-    let file = parse(readable, lang, header.ksh, &reading.repairs.negations()).or_else(|_| {
+    let repaired = || {
         let repaired = reading.repairs.apply(readable);
         parse(&repaired, lang, header.ksh, &reading.repairs.plain())
-    });
+    };
+    let file = if reading.repairs.forced() {
+        repaired()
+    } else {
+        parse(readable, lang, header.ksh, &reading.repairs.negations()).or_else(|_| repaired())
+    };
     let checked = reading.end != End::Broken && file.is_ok();
     let file = file.unwrap_or_default();
     let mut tree = Tree::new(text, &file);

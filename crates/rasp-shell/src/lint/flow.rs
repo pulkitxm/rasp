@@ -505,7 +505,8 @@ impl<'a> Engine<'_, 'a> {
     fn part(&mut self, id: Id, part: &'a WordPart, state: &mut State) {
         match part {
             WordPart::Param(param) => {
-                let value = param_name(param).map_or(DIRTY | GLOBAL, |name| self.get(state, name));
+                let name = param_name(param).filter(|_| param.names.is_none());
+                let value = name.map_or(DIRTY | GLOBAL, |name| self.get(state, name));
                 let value = value & (VALUE | PLACES);
                 let values = if state.live {
                     &mut self.flow.values

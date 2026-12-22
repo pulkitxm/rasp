@@ -5,7 +5,8 @@ use crate::ast::{
 };
 use crate::error::{Res, quoted};
 use crate::lexer::{
-    EOF, ESC_NEWL, NO_BYTE, is_name_char, is_name_start, is_number, is_single_param, valid_name,
+    EOF, ESC_NEWL, MASK, NO_BYTE, is_name_char, is_name_start, is_number, is_single_param,
+    valid_name,
 };
 use crate::pos::Pos;
 use crate::token::Token;
@@ -369,7 +370,7 @@ impl Parser<'_> {
             }
             _ => {
                 self.new_lit(self.r);
-                while is_name_char(self.r) || self.r == ESC_NEWL {
+                while is_name_char(self.r) || self.r == ESC_NEWL || (self.r == MASK && !pe.short) {
                     _ = self.rune();
                 }
                 self.val = self.end_lit();

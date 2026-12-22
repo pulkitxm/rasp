@@ -2,7 +2,7 @@ use super::super::context::{Context, context};
 use super::super::flow::CLEAN;
 use super::super::flow::plain;
 use super::super::tree::{Id, Tree};
-use super::super::words::{literal, plain_command};
+use super::super::words::{is_field, literal, plain_command};
 use super::{Lint, Severity};
 use crate::ast::{ArithmExpr, Command, ParamExp, ParamPrefix, WordPart};
 use crate::token::Token;
@@ -56,15 +56,12 @@ fn assigned_name(tree: &Tree<'_>, id: Id, param: &ParamExp) -> bool {
 
 fn splits(param: &ParamExp) -> bool {
     let name = param.param.as_ref().map_or("", |lit| lit.value.as_str());
-    if name == "@"
-        || all_elements(param)
-        || param.prefix == ParamPrefix::Length
-        || param.names.is_some()
-    {
+    if name == "@" || all_elements(param) || param.prefix == ParamPrefix::Length {
         return false;
     }
     if let Some(exp) = &param.exp
         && matches!(exp.op, Token::Plus | Token::ColPlus)
+        && !is_field(param)
     {
         return false;
     }
@@ -73,6 +70,7 @@ fn splits(param: &ParamExp) -> bool {
 
 fn default_assignment(tree: &Tree<'_>, id: Id, param: &ParamExp) -> bool {
     let assigns = param.index.is_none()
+        && !is_field(param)
         && param
             .exp
             .as_ref()

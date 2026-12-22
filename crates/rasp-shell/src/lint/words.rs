@@ -1,4 +1,5 @@
-use crate::ast::{Assign, Command, ParamExp, Word, WordPart};
+use crate::ast::{ArithmExpr, Assign, Command, ParamExp, Word, WordPart};
+use crate::lexer::MASK;
 
 pub(super) fn unescape(text: &str, quoted: bool) -> String {
     let mut out = String::with_capacity(text.len());
@@ -42,15 +43,22 @@ pub(super) fn literal(word: &Word) -> Option<String> {
 }
 
 pub(super) fn param_name(param: &ParamExp) -> Option<&str> {
-    param.param.as_ref().map(|lit| lit.value.as_str())
+    let name = param.param.as_ref()?.value.as_str();
+    Some(name.split_once(MASK).map_or(name, |(name, _)| name))
+}
+
+pub(super) fn is_field(param: &ParamExp) -> bool {
+    let name = param.param.as_ref();
+    name.is_some_and(|name| name.value.contains(MASK))
 }
 
 pub(super) fn is_name(text: &str) -> bool {
-    crate::lexer::valid_name(text)
+    !text.contains(MASK) && crate::lexer::valid_name(text)
 }
 
 pub(super) fn assign_name(assign: &Assign) -> Option<&str> {
-    assign.name.as_ref().map(|lit| lit.value.as_str())
+    let name = assign.name.as_ref()?.value.as_str();
+    is_name(name).then_some(name)
 }
 
 pub(super) fn command_name(cmd: &Command) -> Option<String> {
@@ -60,6 +68,12 @@ pub(super) fn command_name(cmd: &Command) -> Option<String> {
         Command::Let(_) => Some("let".to_owned()),
         _ => None,
     }
+}
+
+pub(super) fn loose_sum(expr: &ArithmExpr) -> bool {
+    matches!(expr, ArithmExpr::Word(word) if word.parts.iter().any(|part| {
+        matches!(part, WordPart::Lit(lit) if lit.value.contains(MASK))
+    }))
 }
 
 pub(super) fn plain_command(name: &str) -> bool {

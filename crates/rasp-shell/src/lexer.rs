@@ -75,10 +75,12 @@ pub(crate) const fn is_name_start(byte: u8) -> bool {
     is_single_param(byte as char) || is_name_char(byte as char)
 }
 
+pub(crate) const MASK: char = '\u{1}';
+
 pub(crate) fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && !name.starts_with(|c: char| c.is_ascii_digit())
-        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        && name.chars().all(|c| is_name_char(c) || c == MASK)
 }
 
 pub(crate) fn is_number(text: &str) -> bool {

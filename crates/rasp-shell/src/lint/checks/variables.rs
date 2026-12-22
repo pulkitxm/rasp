@@ -144,6 +144,9 @@ pub(super) fn run(lint: &mut Lint<'_, '_>) {
 }
 
 fn unused(lint: &mut Lint<'_, '_>, vars: &Vars<'_>) {
+    if vars.exports {
+        return;
+    }
     let read: HashSet<&str> = vars.read.iter().map(|used| used.name.as_ref()).collect();
     let mut seen = HashSet::new();
     for Use { name, span, .. } in vars.assigned.iter().rev() {
