@@ -126,7 +126,7 @@ rasp prints the source. Real at-rules such as `@Media` still get small letters.
 
 ## Markdown: MkDocs pages keep what their renderer reads
 
-MkDocs renders pages with Python-Markdown, where an indent of four spaces decides what belongs to an admonition, a collapsible block, a content tab or a list item. Prettier 3.10.3 reads the same text as CommonMark and removes or shortens that indent, so the page renders differently.
+MkDocs and Zensical render pages with Python-Markdown, where an indent of four spaces decides what belongs to an admonition, a collapsible block, a content tab or a list item. Prettier 3.10.3 reads the same text as CommonMark and removes or shortens that indent, so the page renders differently.
 
 With the source `docs/page.md`, next to a `mkdocs.yml`:
 
@@ -151,7 +151,7 @@ Prettier prints the following, which renders one paragraph without a box and one
 rasp prints the source.
 
 - A `!!!`, `???`, `???+`, `=== "Tab"` or `///` line with an indented block under it stays as written, with its block, in every Markdown file. Inside a list item the whole block moves with the item.
-- In the pages of a MkDocs site, the files under `docs_dir` of the nearest `mkdocs.yml`, content inside a list item is indented by at least four spaces, and a list that follows a line of text directly gets no blank line before it. Everywhere else lists look as Prettier prints them.
+- In the pages of such a site, the files under `docs_dir` of the nearest `mkdocs.yml` or `zensical.toml`, content inside a list item is indented by at least four spaces, and a list that follows a line of text directly gets no blank line before it. Everywhere else lists look as Prettier prints them. A site in several languages can have one file for each, such as `mkdocs.de.yml` or `zensical.fr.yml`.
 
 Checked with Python-Markdown 3.11.4 and pymdown-extensions 14.0.1.
 
@@ -497,6 +497,28 @@ Prettier prints the following, which includes neither file:
 
 rasp prints the source as it is.
 
+## Markdown: the blocks inside a definition stay there
+
+Hugo, Jekyll, PHP Markdown Extra and Pandoc read `: text` below a term as its definition, and indented blocks below it as a part of it. Prettier 3.10.3 does not know definitions. It moves those blocks to the first column, which takes them out of the definition. rasp prints a definition with indented blocks below it as written.
+
+With the source:
+
+```text
+term
+: def
+
+  second paragraph
+```
+
+Prettier prints the following, rasp keeps the source:
+
+```text
+term
+: def
+
+second paragraph
+```
+
 ## `.inc`, `.scd`, `.yy` and `.ice` files are left alone
 
 Prettier 3.10.3 picks a parser from the file extension and reads `.inc` as HTML, `.scd` as Markdown, and `.yy` and `.ice` as JSON. In most projects these extensions belong to other languages: `.inc` is a C, assembly, BitBake or PHP include, `.scd` a scdoc manual page, `.yy` a Bison grammar and `.ice` a Slice interface.
@@ -608,3 +630,42 @@ The files in `tests/fixtures/css-comment-positions` list the positions: a commen
 ## PHP: an empty file stays empty
 
 mago 1.66.3 writes a line break into an empty PHP file. PHP sends everything outside of `<?php` to the browser, so including such a file starts the page, and a later `header()` or `session_start()` fails with "headers already sent". rasp leaves an empty file as it is.
+
+## Python: no dependency findings when the dependencies are dynamic
+
+`dynamic = ["dependencies"]` leaves the list to the build backend, for example
+to a Hatch plugin or to `setup.py`. deptry 0.25.1 then sees a project with no
+dependencies and reports every import as missing. rasp reads the files that
+`[tool.setuptools.dynamic]` names, and in the other cases it prints a warning
+and leaves the dependency checks out. Test: `tests/deadcode_deptry.rs`.
+
+deptry also skips notebook cells whose `source` is one string instead of a list
+of lines. rasp reads both forms.
+
+## Markdown: a pipe after two backslashes stays in its cell
+
+GitHub and markdown-it read a `|` after any backslash as part of the cell. Prettier counts the backslashes, so it splits the cell at `\\|` and puts spaces there. On GitHub the text then moves to the next column and the last cell of the row is cut off.
+
+With the source:
+
+```text
+| x        | y |
+| -------- | - |
+| `a\\|b` | c |
+```
+
+Prettier 3.10.3 prints:
+
+```text
+| x    | y   |
+| ---- | --- |
+| `a\\ | b`  | c   |
+```
+
+rasp prints:
+
+```text
+| x        | y   |
+| -------- | --- |
+| `a\\|b` | c   |
+```

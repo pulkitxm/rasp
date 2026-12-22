@@ -11,6 +11,7 @@ mod kotlin_tokens;
 mod links;
 mod lint_cache;
 pub(crate) mod managed;
+mod message;
 mod mirror;
 pub(crate) mod php;
 pub(crate) mod project_formatter;
@@ -161,9 +162,20 @@ pub(crate) fn run_tool(
     cwd: Option<&Path>,
     limits: crate::child::Limits,
 ) -> Result<Output> {
+    run_tool_with(tool, args, &[], stdin, cwd, limits)
+}
+
+fn run_tool_with(
+    tool: &'static managed::Tool,
+    args: &[String],
+    settings: &[(&str, &Path)],
+    stdin: Option<&str>,
+    cwd: Option<&Path>,
+    limits: crate::child::Limits,
+) -> Result<Output> {
     let binary = tool.binary()?;
     let mut command = Command::new(&binary);
-    _ = command.args(args);
+    _ = command.args(args).envs(settings.iter().copied());
     if let Some(dir) = cwd.filter(|dir| !dir.as_os_str().is_empty()) {
         _ = command.current_dir(dir);
     }
@@ -478,7 +490,7 @@ pub(crate) fn take_notes() -> impl Iterator<Item = String> {
 }
 
 fn reason(output: &Output) -> String {
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    let stderr = message::message(&String::from_utf8_lossy(&output.stderr));
     if !stderr.is_empty() {
         return stderr;
     }
@@ -493,15 +505,15 @@ fn reason(output: &Output) -> String {
 }
 
 fn reason_from(output: &Output, marker: &str) -> String {
-    let all = reason(output);
-    let lines: Vec<&str> = all
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let lines: Vec<&str> = stderr
         .lines()
         .skip_while(|line| !line.contains(marker))
         .collect();
     if lines.is_empty() {
-        all
+        reason(output)
     } else {
-        lines.join("\n")
+        message::message(&lines.join("\n"))
     }
 }
 

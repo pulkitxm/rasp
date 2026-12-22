@@ -115,6 +115,7 @@ const guide: CommandGuide = {
             ],
           },
         },
+        "Files that a used file loads with `import.meta.glob(...)`, `require.context(...)` or an import such as `./*_controller.js` are used.",
         "Exports of entry files are not reported by default, since other packages or tools use them. `--include-entry-exports` reports them too.",
         'A script file that the config of a build tool names is an entry file, for example `laravel({ input: ["resources/js/app.js"] })` in `vite.config.js` or `mix.js(...)` in the `webpack.mix.js` of Laravel Mix. The same goes for a `gulpfile.js`, a `Gruntfile.js` and a build script that `package.json` starts with node. With `@inertiajs/vite` the files in `resources/js/pages` are entry files.',
         { h3: "Python" },
@@ -135,7 +136,7 @@ const guide: CommandGuide = {
           },
         },
         "A `# noqa` comment on the line silences every finding there, and `# noqa: V103` silences one code. `F401` and `F841` work as aliases for `V104` and `V107`, as in vulture.",
-        "Then the dependency checks run, like deptry. rasp reads the dependencies declared in `pyproject.toml` (PEP 621 dependencies and optional dependencies, dependency groups, and the Poetry, uv and PDM tables) or, when there are none, in `requirements.txt`, `requirements.in` and the dev requirements files, and compares them with the imports in your code:",
+        "Then the dependency checks run, like deptry. rasp reads the dependencies declared in `pyproject.toml` (PEP 621 dependencies and optional dependencies, dependency groups, the Poetry, uv and PDM tables, and the files named by `[tool.setuptools.dynamic]`) or, when there are none, in `requirements.in` or `requirements.txt` and the dev requirements files, and compares them with the imports in your code:",
         {
           defs: [
             [
@@ -148,6 +149,10 @@ const guide: CommandGuide = {
               "A module is imported that only arrives as a dependency of another package.",
             ],
             ["`DEP004`", "A dev dependency is imported by regular code."],
+            [
+              "`DEP005`",
+              "A dependency is declared that is part of the Python standard library.",
+            ],
           ],
         },
         { h3: "Rust" },
@@ -355,7 +360,7 @@ const guide: CommandGuide = {
         { h3: "pyproject.toml for Python" },
         {
           title: "pyproject.toml",
-          code: '[tool.vulture]\nmin_confidence = 70\nignore_names = ["legacy_*"]\nignore_decorators = ["@app.route"]\nexclude = ["migrations"]\npaths = ["app"]\n\n[tool.deptry]\nknown_first_party = ["app"]\nignore = ["click"]\nextend_exclude = ["scripts"]\n\n[tool.deptry.per_rule_ignores]\nDEP001 = ["yaml"]\n\n[tool.deptry.package_module_name_map]\npyyaml = "yaml"',
+          code: '[tool.vulture]\nmin_confidence = 70\nignore_names = ["legacy_*"]\nignore_decorators = ["@app.route"]\nexclude = ["migrations"]\npaths = ["app"]\n\n[tool.deptry]\nknown_first_party = ["app"]\nignore = ["DEP003"]\nextend_exclude = ["scripts"]\n\n[tool.deptry.per_rule_ignores]\nDEP001 = ["yaml"]\n\n[tool.deptry.package_module_name_map]\npyyaml = "yaml"',
         },
         {
           defs: [
@@ -367,15 +372,24 @@ const guide: CommandGuide = {
               "`[tool.deptry]` `known_first_party`",
               "Your own modules, so importing them is never `DEP001`.",
             ],
-            [
-              "`ignore`",
-              "Package names to leave out of every dependency check.",
-            ],
+            ["`ignore`", "Rules to turn off, such as `DEP003`."],
             [
               "`exclude`, `extend_exclude`",
               "Paths to skip in the dependency checks. `exclude` replaces the defaults, `extend_exclude` adds to them.",
             ],
             ["`per_rule_ignores`", "Package names to leave out of one rule."],
+            [
+              "`optional_dependencies_dev_groups`, `non_dev_dependency_groups`",
+              "Optional dependency groups that hold dev dependencies, and dependency groups that hold regular ones.",
+            ],
+            [
+              "`requirements_files`, `requirements_files_dev`",
+              "The requirements files to read instead of the default ones.",
+            ],
+            [
+              "`ignore_notebooks`, `experimental_namespace_package`",
+              "Leave notebooks out, and count a folder as your own when Python files are only in its subfolders.",
+            ],
             [
               "`package_module_name_map`",
               "Maps a distribution to the modules it provides, for packages whose import name differs.",
@@ -565,7 +579,7 @@ const guide: CommandGuide = {
               [
                 "deptry",
                 "the Python dependency checks",
-                "Tested on fixtures for `DEP001` and `DEP002`, and matched against deptry on a real project during development.",
+                "Tested on fixtures for every rule except `DEP003`, and compared with deptry 0.25.1 on real projects. There is no automated comparison in CI.",
               ],
               [
                 "cargo-machete",
@@ -575,7 +589,7 @@ const guide: CommandGuide = {
             ],
           },
         },
-        "Two differences from the original tools: rasp exits `1` when vulture would exit `3`, and `[tool.deptry] ignore` takes package names, not rule codes. Use `per_rule_ignores` to skip one rule for a package.",
+        "One difference from the original tools: rasp exits `1` when vulture would exit `3`. A comment `# deptry: ignore` or `# deptry: ignore[DEP001]` on the line of an import turns the dependency checks off for it.",
       ],
     },
     {
@@ -590,6 +604,10 @@ const guide: CommandGuide = {
             [
               "A test or config file is reported as unused",
               "Its plugin is off because the workspace does not list the package, or the file does not match the plugin's globs. Add the file to `entry` in your knip config.",
+            ],
+            [
+              "A script of a Rails app is reported as unused",
+              "In a folder with `config/application.rb` or `bin/rails`, the files directly in `app/javascript`, its `packs` and `entrypoints` folders, Stimulus controllers and the scripts of the asset pipeline are entry files. With `config/importmap.rb` every file in `app/javascript` is one. Add any other script that a view loads to `entry`.",
             ],
             [
               "An export that a framework uses is reported",
