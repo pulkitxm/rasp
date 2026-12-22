@@ -16,8 +16,10 @@ pub(super) fn todo(options: &mut Options<'_>) -> Check {
                 let text = text.strip_prefix("/*").unwrap_or(text);
                 text.strip_suffix("*/").unwrap_or(text)
             });
+            let ends_line =
+                text.starts_with("//") && (comment.end as usize) < source.file.source.len();
             let mut lines = content.split(['\n', '\r']);
-            if lines.any(|line| format.finds(line)) {
+            if ends_line && format.finds("") || lines.any(|line| format.finds(line)) {
                 found.token(comment.start + 2, "The comment matches the pattern");
             }
         }
@@ -37,7 +39,7 @@ pub(super) fn illegal_token(options: &mut Options<'_>) -> Check {
 }
 
 pub(super) fn illegal_text(options: &mut Options<'_>) -> Check {
-    let kinds = any_tokens(options, "");
+    let kinds = options.kinds("tokens", &[], &WITH_TEXT);
     let flags = if options.flag("ignoreCase", false) {
         "i"
     } else {
@@ -70,6 +72,17 @@ pub(super) fn unicode_escapes(options: &mut Options<'_>) -> Check {
         });
     })
 }
+
+const WITH_TEXT: [Kind; 8] = [
+    Kind::Ident,
+    Kind::StringLiteral,
+    Kind::CharLiteral,
+    Kind::NumInt,
+    Kind::NumLong,
+    Kind::NumFloat,
+    Kind::NumDouble,
+    Kind::TextBlockContent,
+];
 
 const COMMENTS: [Kind; 4] = [
     Kind::SingleLineComment,

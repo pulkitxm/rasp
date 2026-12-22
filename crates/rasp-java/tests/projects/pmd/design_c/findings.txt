@@ -1,0 +1,5 @@
+A1.java 1 42 1 43 CouplingBetweenObjects 3
+A2.java 1 42 1 43 CouplingBetweenObjects 3
+A3.java 1 42 1 43 CouplingBetweenObjects 3
+A4.java 1 42 1 43 CouplingBetweenObjects 3
+A5.java 1 42 1 43 CouplingBetweenObjects 3

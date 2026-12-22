@@ -157,12 +157,27 @@ fn unicode_escapes(text: &str) -> impl Iterator<Item = u32> {
     })
 }
 
-fn all_in(text: &str, ranges: &[(u32, u32)]) -> bool {
-    unicode_escapes(text).all(|code| {
-        ranges
-            .iter()
-            .any(|(first, last)| (*first..=*last).contains(&code))
+fn raw_escapes(text: &str) -> impl Iterator<Item = (usize, u32)> {
+    text.match_indices('\\').filter_map(|(at, _)| {
+        let after = &text[at + 1..];
+        let code = after.trim_start_matches('u');
+        let value = u32::from_str_radix(code.get(..4)?, 16).ok()?;
+        (code.len() < after.len()).then_some((after.len() - code.len(), value))
     })
+}
+
+fn has(ranges: &[(u32, u32)], code: u32) -> bool {
+    ranges
+        .iter()
+        .any(|(first, last)| (*first..=*last).contains(&code))
+}
+
+fn is_control(text: &str) -> bool {
+    raw_escapes(text).all(|(_, code)| has(CONTROLS, code))
+}
+
+fn is_unprintable(text: &str) -> bool {
+    raw_escapes(text).all(|(marks, code)| marks == 1 && has(UNPRINTABLE, code))
 }
 
 pub(super) struct Allowed {
@@ -173,9 +188,50 @@ pub(super) struct Allowed {
 }
 
 fn is_whole(text: &str) -> bool {
-    let text = text.trim_matches('"');
-    let count = text.match_indices("\\u").count();
-    count * 6 == text.len()
+    let block = text
+        .strip_prefix("\"\"\"")
+        .and_then(|text| text.strip_suffix("\"\"\""));
+    let content = block.map(strip_indent);
+    let mut rest = content
+        .as_deref()
+        .unwrap_or_else(|| text.get(1..text.len() - 1).unwrap_or(""));
+    while !rest.is_empty() {
+        let after = rest.trim_start_matches('\\');
+        rest = if after.len() < rest.len() {
+            after_escape(after)
+        } else if let Some(next) = rest.strip_prefix(['"', '\'', '\n']) {
+            next
+        } else {
+            return false;
+        };
+    }
+    true
+}
+
+fn after_escape(text: &str) -> &str {
+    if let Some(rest) = text.strip_prefix(['b', 'f', 'n', 'r', 's', 't']) {
+        return rest;
+    }
+    let code = text.trim_start_matches('u');
+    let is_unicode = code.len() < text.len()
+        && code
+            .get(..4)
+            .is_some_and(|code| code.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    if is_unicode { &code[4..] } else { text }
+}
+
+fn strip_indent(block: &str) -> String {
+    let mut lines: Vec<&str> = block.lines().skip(1).collect();
+    while lines.last().is_some_and(|line| line.is_empty()) {
+        _ = lines.pop();
+    }
+    let width = lines
+        .iter()
+        .map(|line| line.len() - line.trim_start().len());
+    let width = width.min().unwrap_or(0);
+    let lines = lines.iter().map(|line| line.get(width..).unwrap_or(""));
+    let lines: Vec<&str> = lines.map(str::trim_end).collect();
+    lines.join("\n")
 }
 
 fn escapes(file: &File<'_>, found: &mut Vec<Finding>) {
@@ -199,8 +255,8 @@ pub(super) fn unicode_literals(
     for token in file.lexed.tokens.iter().filter(|token| is_text(token.kind)) {
         let text = file.token_text(*token);
         let is_allowed = unicode_escapes(text).next().is_none()
-            || (allowed.control && all_in(text, CONTROLS))
-            || (allowed.unprintable && all_in(text, UNPRINTABLE))
+            || (allowed.control && is_control(text))
+            || (allowed.unprintable && is_unprintable(text))
             || (allowed.explained && is_explained(file, *token))
             || (allowed.whole && is_whole(text));
         if !is_allowed {

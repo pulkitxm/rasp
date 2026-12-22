@@ -186,23 +186,7 @@ impl<'s> Walk<'_, 's> {
                 let inner = self.fork(state, point);
                 at(self.switch_expression(expr, inner).here)
             }
-            Data::Conditional {
-                condition,
-                then,
-                otherwise,
-            } => {
-                let start = self.copy(point);
-                let condition = self.decide(*condition, state, start, true);
-                let start = self.copy(condition.yes);
-                let then = self.decide(*then, state, start, counts);
-                let start = self.copy(condition.no);
-                let otherwise = self.decide(*otherwise, state, start, counts);
-                Decision {
-                    end: self.joined(then.end, otherwise.end),
-                    yes: self.joined(then.yes, otherwise.yes),
-                    no: self.joined(then.no, otherwise.no),
-                }
-            }
+            Data::Conditional { .. } => self.choice(expr, state, point, counts),
             Data::Unary {
                 op: UnaryOp::Not,
                 expr,
@@ -215,16 +199,60 @@ impl<'s> Walk<'_, 's> {
                 }
             }
             Data::Binary { .. } => self.operands(expr, state, point, counts),
-            data => {
-                let mut children = Vec::new();
-                data.children(&mut |child| children.push(child));
-                let mut point = point;
-                for child in children {
-                    point = self.decide(child, state, point, counts).end;
-                }
-                at(point)
-            }
+            _ => self.chain(expr, state, point, counts),
         }
+    }
+
+    fn chain(&mut self, expr: Id, state: &State<'s>, mut point: Point, counts: bool) -> Decision {
+        let mut links = vec![vec![expr]];
+        let mut next = Some(expr);
+        while let Some(id) = next {
+            let mut children = Vec::new();
+            self.file
+                .data(id)
+                .children(&mut |child| children.push(child));
+            next = children.first().copied().filter(|first| {
+                matches!(
+                    self.file.data(*first),
+                    Data::MethodInvocation { .. }
+                        | Data::MemberSelect { .. }
+                        | Data::ArrayAccess { .. }
+                )
+            });
+            if let Some(link) = links.last_mut() {
+                link.remove(0);
+            }
+            links.push(children);
+        }
+        for child in links.into_iter().rev().flatten() {
+            point = self.decide(child, state, point, counts).end;
+        }
+        at(point)
+    }
+
+    fn choice(&mut self, expr: Id, state: &State<'s>, point: Point, counts: bool) -> Decision {
+        let mut thens = Vec::new();
+        let mut last = expr;
+        let mut point = point;
+        while let Data::Conditional {
+            condition,
+            then,
+            otherwise,
+        } = self.file.data(last)
+        {
+            let start = self.copy(point);
+            let condition = self.decide(*condition, state, start, true);
+            let start = self.copy(condition.yes);
+            thens.push(self.decide(*then, state, start, counts));
+            point = self.copy(condition.no);
+            last = tree::strip(self.file, *otherwise);
+        }
+        let last = self.decide(last, state, point, counts);
+        thens.into_iter().rev().fold(last, |other, then| Decision {
+            end: self.joined(then.end, other.end),
+            yes: self.joined(then.yes, other.yes),
+            no: self.joined(then.no, other.no),
+        })
     }
 
     fn operands(&mut self, expr: Id, state: &State<'s>, point: Point, counts: bool) -> Decision {
@@ -349,20 +377,50 @@ impl<'s> Walk<'_, 's> {
         } else {
             (state, None)
         };
-        let condition = self.condition(condition, &state, state.here);
-        let start = self.fork(&state, condition.yes);
-        let then = self.visit(then, start);
-        let no = match otherwise {
-            Some(otherwise) => {
-                let start = self.fork(&state, condition.no);
-                self.visit(otherwise, start).here
-            }
-            None => condition.no,
-        };
-        self.connect(no, then.here);
+        let then = self.branches((condition, then, otherwise), state);
         match exits {
             Some(exits) => self.leave(then, &exits, false),
             None => then,
+        }
+    }
+
+    fn branches(
+        &mut self,
+        (mut condition, mut then, mut otherwise): (Id, Id, Option<Id>),
+        mut state: State<'s>,
+    ) -> State<'s> {
+        let mut earlier = Vec::new();
+        loop {
+            let decision = self.condition(condition, &state, state.here);
+            let start = self.fork(&state, decision.yes);
+            let mut end = self.visit(then, start);
+            let next = otherwise.map(|otherwise| (otherwise, self.file.data(otherwise)));
+            let no = match next {
+                Some((
+                    _,
+                    Data::If {
+                        condition: c,
+                        then: t,
+                        otherwise: o,
+                    },
+                )) => {
+                    (condition, then, otherwise) = (*c, *t, *o);
+                    state = self.fork(&state, decision.no);
+                    earlier.push(end);
+                    continue;
+                }
+                Some((otherwise, _)) => {
+                    let start = self.fork(&state, decision.no);
+                    self.visit(otherwise, start).here
+                }
+                None => decision.no,
+            };
+            self.connect(no, end.here);
+            while let Some(before) = earlier.pop() {
+                self.connect(end.here, before.here);
+                end = before;
+            }
+            return end;
         }
     }
 

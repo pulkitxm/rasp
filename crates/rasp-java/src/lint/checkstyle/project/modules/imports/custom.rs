@@ -2,8 +2,9 @@ use super::super::super::Check;
 use super::super::super::options::Options;
 use super::super::super::pattern::Pattern;
 use super::super::super::source::Source;
-use super::{Import, imports, no_tokens};
+use super::{Import, imports, no_tokens, utf16_order};
 use crate::lint::checkstyle::tree::Kind;
+use std::cmp::Ordering;
 use std::collections::HashSet;
 
 enum Rule {
@@ -29,16 +30,17 @@ pub(super) fn build(options: &mut Options<'_>) -> Check {
         let known: HashSet<usize> = groups.iter().copied().collect();
         let other = rules.len();
         let next = |group: usize| (group + 1..other).find(|next| known.contains(next));
-        let line = |import: &Import| source.file.line_index(source.start(import.at));
         let mut last: Option<(usize, &Import)> = None;
         let mut before = 0;
         let mut blanks = 0;
         for (import, group) in imports.iter().zip(groups) {
-            let line = line(import);
+            let line = source.file.line_index(source.start(import.at));
             let gap = (before + 1..line)
                 .filter(|index| source.file.line_text(*index).trim().is_empty())
                 .count();
-            before = line;
+            before = source
+                .file
+                .line_index(source.end(source.deepest(import.at)) - 1);
             blanks += gap;
             let name = &import.name;
             let Some((current, sorted)) = last else {
@@ -52,7 +54,7 @@ pub(super) fn build(options: &mut Options<'_>) -> Check {
                     let message = format!("Do not separate the import `{name}` from its group");
                     found.node(source, import.at, message);
                 }
-                if is_sorted && sorted.name > *name {
+                if is_sorted && utf16_order(&sorted.name, name) == Ordering::Greater {
                     let message = format!("Sort the import `{name}` before `{}`", sorted.name);
                     found.node(source, import.at, message);
                 } else {
@@ -152,9 +154,10 @@ fn best_match(rules: &[Rule], name: &str) -> Option<usize> {
         };
         for (start, end) in pattern.all(name) {
             let length = end - start;
-            if best.is_none_or(|(longest, from, _)| {
+            let is_better = best.is_none_or(|(longest, from, _)| {
                 length > longest || length == longest && start < from
-            }) {
+            });
+            if length > 0 && is_better {
                 best = Some((length, start, index));
             }
         }
