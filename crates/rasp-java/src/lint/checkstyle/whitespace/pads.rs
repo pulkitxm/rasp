@@ -33,7 +33,9 @@ pub(super) fn check(sheet: &Sheet<'_, '_>, found: &mut Vec<Finding>) {
             TokenKind::LeftBrace
                 if sheet.is_empty_body(index)
                     && sheet.touches_before(token.start)
-                    && marks.has(Marks::BODY) =>
+                    && !sheet.follows_comment(token.start)
+                    && marks.has(Marks::BODY)
+                    && !(marks.has(Marks::BLOCK) && sheet.has_comment_after(index)) =>
             {
                 let message = "Put a space before the empty body";
                 sheet.report(found, "WhitespaceBeforeEmptyBody", token.start, message);

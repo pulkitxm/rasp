@@ -24,12 +24,13 @@ pub(super) fn check(sheet: &Sheet<'_, '_>, found: &mut Vec<Finding>) {
             continue;
         }
         if token.kind == TokenKind::Ellipsis
-            && index > 0
-            && sheet.has(index - 1, Marks::ANNOTATION_END)
+            && (marks.has(Marks::ANNOTATED_ELLIPSIS)
+                || index > 0 && sheet.has(index - 1, Marks::ANNOTATION_END))
         {
             continue;
         }
-        if sheet.space_before(token.start) && !sheet.file.is_first_on_line(token.start) {
+        let first = sheet.file.is_first_on_line(token.start);
+        if sheet.space_before(token.start) && !first || marks.has(Marks::FAR_COLON) {
             let text = sheet.file.token_text(token);
             let message = format!("Remove the space before `{text}`");
             sheet.report(found, rule, token.start, &message);

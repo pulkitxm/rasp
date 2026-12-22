@@ -20,6 +20,7 @@ impl Marks {
     pub const WHEN: Self = Self(1 << 11);
     pub const ARRAY_BRACE: Self = Self(1 << 12);
     pub const EMPTY_HEADER_PART: Self = Self(1 << 13);
+    pub const BLOCK: Self = Self(1 << 31);
     pub const BODY: Self = Self(1 << 14);
     pub const CASE_BLOCK: Self = Self(1 << 15);
     pub const EXPLICIT_ARGUMENTS: Self = Self(1 << 16);
@@ -30,6 +31,12 @@ impl Marks {
     pub const TIGHT_ARGUMENTS: Self = Self(1 << 21);
     pub const TYPE_PARAMETERS: Self = Self(1 << 23);
     pub const LATER_FIELD_END: Self = Self(1 << 24);
+    pub const INDEX: Self = Self(1 << 25);
+    pub const EXACT_BLOCK: Self = Self(1 << 26);
+    pub const ANNOTATED_ELLIPSIS: Self = Self(1 << 27);
+    pub const FREE_BEFORE: Self = Self(1 << 28);
+    pub const FREE_AFTER: Self = Self(1 << 29);
+    pub const FAR_COLON: Self = Self(1 << 30);
     pub const NESTED_SWITCH: Self = Self(1 << 22);
 
     pub const fn has(self, other: Self) -> bool {
@@ -93,8 +100,7 @@ impl<'f, 's> Sheet<'f, 's> {
 
     fn mark_pair(&mut self, index: usize, mark: Marks) {
         self.mark(index, mark);
-        let partner = self.partners.get(index).copied().unwrap_or(index);
-        self.mark(partner, mark);
+        self.mark(self.partner(index), mark);
     }
 
     fn mark_explicit_arguments(&mut self, arguments: &[Id]) {
@@ -196,7 +202,8 @@ impl<'f, 's> Sheet<'f, 's> {
         }
     }
 
-    fn block_mark(&self, id: Id, is_static: bool) -> Marks {
+    fn block_marks(&self, id: Id, is_static: bool) -> [Marks; 2] {
+        let none = Marks::default();
         match self.file.parent(id).map(|parent| self.file.data(parent)) {
             Some(
                 Data::Method(_)
@@ -204,17 +211,143 @@ impl<'f, 's> Sheet<'f, 's> {
                 | Data::DoWhile { .. }
                 | Data::For { .. }
                 | Data::ForEach { .. }
-                | Data::If { .. }
-                | Data::Try { .. }
-                | Data::Catch { .. }
-                | Data::Synchronized { .. }
                 | Data::Lambda { .. },
-            ) => Marks::BODY,
-            Some(Data::Class(_)) if is_static => Marks::BODY,
-            Some(Data::Case { statements, .. }) if statements.first() == Some(&id) => {
-                Marks::CASE_BLOCK
+            ) => [Marks::BODY, none],
+            Some(
+                Data::If { .. } | Data::Try { .. } | Data::Catch { .. } | Data::Synchronized { .. },
+            ) => [Marks::BODY, Marks::EXACT_BLOCK],
+            Some(Data::Class(_)) if is_static => [Marks::BODY, Marks::EXACT_BLOCK],
+            Some(Data::Case { rule: true, .. }) => [none, none],
+            Some(Data::Case { statements, .. }) if statements.first() == Some(&id) => [none, none],
+            _ => [none, Marks::EXACT_BLOCK],
+        }
+    }
+
+    fn mark_initializers(&mut self, members: &[Id], close: usize) {
+        let open = self.partner(close);
+        for member in members {
+            if !matches!(
+                self.file.data(*member),
+                Data::Block {
+                    is_static: false,
+                    ..
+                }
+            ) {
+                continue;
             }
-            _ => Marks::default(),
+            let node = &self.file.ast[*member];
+            let first = self.file.token_index(node.start);
+            let last = self.file.token_index(node.end).saturating_sub(1);
+            self.mark(first, Marks::FREE_BEFORE);
+            if first == open + 1 {
+                self.mark(open, Marks::FREE_AFTER);
+            }
+            if last + 1 == close {
+                self.mark(last, Marks::FREE_AFTER);
+                self.mark(close, Marks::FREE_BEFORE);
+            }
+        }
+    }
+
+    fn mark_case_colon(&mut self, colon: usize, label: Id) {
+        let file = self.file;
+        let node = &file.ast[label];
+        let last = || file.token_index(node.end).saturating_sub(1);
+        let first = file.token_index(node.start);
+        let anchor = match &node.data {
+            Data::ConstantCaseLabel { expr } => self.operator_of(*expr),
+            Data::PatternCaseLabel { pattern } => self.pattern_anchor(*pattern).unwrap_or(first),
+            Data::DefaultCaseLabel => first,
+            _ => last(),
+        };
+        if self.breaks_from(anchor, colon) {
+            self.mark(colon, Marks::FAR_COLON);
+        }
+    }
+
+    fn pattern_anchor(&self, pattern: Id) -> Option<usize> {
+        let ty = match self.file.data(pattern) {
+            Data::BindingPattern { variable } => match self.file.data(*variable) {
+                Data::Variable(variable)
+                    if self.file.ast[variable.modifiers].end
+                        == self.file.ast[variable.modifiers].start =>
+                {
+                    variable.ty?
+                }
+                _ => return None,
+            },
+            Data::DeconstructionPattern { deconstructor, .. } => *deconstructor,
+            _ => return None,
+        };
+        Some(self.operator_of(ty))
+    }
+
+    fn operator_of(&self, id: Id) -> usize {
+        let file = self.file;
+        let node = &file.ast[id];
+        let last = file.token_index(node.end).saturating_sub(1);
+        let after = |id: Id| file.token_index(file.ast[id].end);
+        match &node.data {
+            Data::Binary { left, .. } => after(*left),
+            Data::Assignment { target, .. } | Data::CompoundAssignment { target, .. } => {
+                after(*target)
+            }
+            Data::InstanceOf { expr, .. } | Data::MemberReference { expr, .. } => after(*expr),
+            Data::Conditional { condition, .. } => after(*condition),
+            Data::MethodInvocation { .. } | Data::ArrayAccess { .. } => self.partner(last),
+            Data::MemberSelect { .. } => last.saturating_sub(1),
+            Data::NewClass {
+                enclosing: Some(enclosing),
+                ..
+            } => after(*enclosing),
+            Data::Lambda { params, .. }
+                if self.kind(file.token_index(node.start)) != TokenKind::LeftParen =>
+            {
+                params.last().map_or(last, |param| after(*param))
+            }
+            Data::Lambda { .. } => self.partner(file.token_index(node.start)) + 1,
+            _ => file.token_index(node.start),
+        }
+    }
+
+    fn partner(&self, index: usize) -> usize {
+        self.partners.get(index).copied().unwrap_or(index)
+    }
+
+    fn mark_only_case_block(&mut self, id: Id, statements: &[Id]) {
+        if let [only] = statements
+            && *only == id
+        {
+            let open = self.file.token_index(self.file.ast[id].start);
+            if !self.has_comment_after(open.saturating_sub(1)) {
+                self.mark(open, Marks::CASE_BLOCK);
+            }
+        }
+    }
+
+    fn mark_ellipsis(&mut self, ty: Id, ellipsis: usize) {
+        if self.kind(ellipsis) != TokenKind::Ellipsis {
+            return;
+        }
+        let mut id = ty;
+        loop {
+            match self.file.data(id) {
+                Data::ArrayType { element } => id = *element,
+                Data::AnnotatedType { annotations, ty }
+                    if matches!(self.file.data(*ty), Data::ArrayType { .. }) =>
+                {
+                    let has_arguments = annotations.iter().any(|annotation| {
+                        let last = self.file.token_index(self.file.ast[*annotation].end);
+                        self.previous_kind(last) == TokenKind::RightParen
+                    });
+                    if has_arguments {
+                        self.mark(ellipsis, Marks::ANNOTATED_ELLIPSIS);
+                        return;
+                    }
+                    id = *ty;
+                }
+                _ => return,
+            }
         }
     }
 
@@ -249,12 +382,17 @@ impl<'f, 's> Sheet<'f, 's> {
             } => self.mark(file.token_index(end_of(*condition)), Marks::SPACED_COLON),
             Data::Case { labels, guard, .. } => {
                 if let Some(label) = labels.last() {
-                    let label = file.token_index(end_of(*label));
+                    let after = file.token_index(end_of(*label));
                     if let Some(guard) = guard {
-                        self.mark(label, Marks::WHEN);
-                        self.mark(file.token_index(end_of(*guard)), Marks::CASE_END);
+                        self.mark(after, Marks::WHEN);
+                        let end = file.token_index(end_of(*guard));
+                        self.mark(end, Marks::CASE_END);
+                        if self.breaks_from(after, end) {
+                            self.mark(end, Marks::FAR_COLON);
+                        }
                     } else {
-                        self.mark(label, Marks::CASE_END);
+                        self.mark(after, Marks::CASE_END);
+                        self.mark_case_colon(after, *label);
                     }
                 }
             }
@@ -270,6 +408,15 @@ impl<'f, 's> Sheet<'f, 's> {
             | Data::Module { annotations, .. }
             | Data::TypeParameter { annotations, .. }
             | Data::AnnotatedType { annotations, .. } => self.mark_annotations(annotations),
+            Data::Variable(variable) => {
+                if let Some(ty) = variable.ty {
+                    self.mark_ellipsis(ty, last().saturating_sub(1));
+                }
+            }
+            Data::ArrayAccess { index, .. } => {
+                let open = file.token_index(file.ast[*index].start).saturating_sub(1);
+                self.mark(open, Marks::INDEX);
+            }
             Data::Yield { .. } => self.mark(first(), Marks::YIELD),
             Data::NewArray {
                 ty,
@@ -290,7 +437,13 @@ impl<'f, 's> Sheet<'f, 's> {
                 }
             }
             Data::Block { is_static, .. } => {
-                self.mark_pair(last(), self.block_mark(id, *is_static));
+                self.mark_pair(last(), Marks::BLOCK);
+                for mark in self.block_marks(id, *is_static) {
+                    self.mark_pair(last(), mark);
+                }
+                if let Some(Data::Case { statements, .. }) = parent {
+                    self.mark_only_case_block(id, statements);
+                }
             }
             Data::Switch { .. } => self.mark_pair(last(), Marks::BODY),
             Data::SwitchExpression { .. } => {
@@ -306,14 +459,17 @@ impl<'f, 's> Sheet<'f, 's> {
                 if !constant {
                     self.mark_pair(last(), Marks::BODY);
                 }
+                self.mark_initializers(&class.members, last());
                 for pair in class.members.windows(2) {
                     if let [before, after] = pair
                         && let Data::Variable(field) = file.data(*after)
                         && field.init.is_none()
                         && file.ast[*before].start == file.ast[*after].start
                     {
-                        let end = file.token_index(end_of(*after));
-                        self.mark(end.saturating_sub(2), Marks::LATER_FIELD_END);
+                        let end = file.token_index(end_of(*after)).saturating_sub(1);
+                        if self.kind(end) == TokenKind::Semicolon {
+                            self.mark(end.saturating_sub(1), Marks::LATER_FIELD_END);
+                        }
                     }
                 }
             }
@@ -427,8 +583,49 @@ impl<'f, 's> Sheet<'f, 's> {
         self.byte_at(end).is_some_and(|byte| !is_space(byte))
     }
 
-    pub fn ends_line(&self, end: u32) -> bool {
-        self.byte_at(end).is_none()
+    fn breaks_from(&self, first: usize, second: usize) -> bool {
+        match (self.token(first), self.token(second)) {
+            (Some(first), Some(second)) => {
+                let text = self.file.source.as_bytes();
+                let text = text.get(first.start as usize..second.start as usize);
+                text.unwrap_or_default().iter().copied().any(is_line_end)
+            }
+            _ => false,
+        }
+    }
+
+    fn between(&self, first: usize, second: usize) -> &[u8] {
+        match (self.token(first), self.token(second)) {
+            (Some(first), Some(second)) => {
+                let gap = first.end as usize..second.start as usize;
+                self.file.source.as_bytes().get(gap).unwrap_or_default()
+            }
+            _ => &[],
+        }
+    }
+
+    pub fn breaks_between(&self, first: usize, second: usize) -> bool {
+        self.between(first, second).iter().copied().any(is_line_end)
+    }
+
+    pub fn has_comment_after(&self, index: usize) -> bool {
+        self.between(index, index + 1).contains(&b'/')
+    }
+
+    pub fn is_last_on_line(&self, end: u32) -> bool {
+        let rest = self.file.source.as_bytes().get(end as usize..);
+        rest.unwrap_or_default()
+            .iter()
+            .find(|byte| !is_space(**byte))
+            .is_none_or(|byte| is_line_end(*byte))
+    }
+
+    pub fn follows_comment(&self, at: u32) -> bool {
+        self.byte_before(at) == Some(b'/')
+    }
+
+    pub fn touches_any(&self, end: u32, bytes: &[u8]) -> bool {
+        self.byte_at(end).is_some_and(|byte| bytes.contains(&byte))
     }
 
     pub fn report(&self, found: &mut Vec<Finding>, rule: &'static str, at: u32, message: &str) {

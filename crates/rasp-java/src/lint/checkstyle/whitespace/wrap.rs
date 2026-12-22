@@ -3,37 +3,88 @@ use crate::lint::Finding;
 use crate::token::{Keyword, TokenKind};
 
 pub(super) fn check(sheet: &Sheet<'_, '_>, found: &mut Vec<Finding>) {
-    for (_, token, marks) in sheet.tokens() {
+    for (index, token, marks) in sheet.tokens() {
         let text = sheet.file.token_text(token);
-        let (rule, ends) = match token.kind {
-            TokenKind::Operator if marks.has(Marks::BINARY) || marks.has(Marks::TERNARY) => {
-                ("OperatorWrapNL", true)
+        let starts = || sheet.file.is_first_on_line(token.start);
+        let ends = || sheet.is_last_on_line(token.end);
+        let (rule, bad) = match token.kind {
+            TokenKind::Operator
+                if marks.has(Marks::BINARY)
+                    || marks.has(Marks::TERNARY)
+                    || matches!(text, "&" | "|") =>
+            {
+                ("OperatorWrapNL", breaks_before_operand(sheet, index))
             }
-            TokenKind::Operator if text == "&" || text == "|" => ("OperatorWrapNL", true),
-            TokenKind::Keyword(Keyword::InstanceOf) => ("OperatorWrapNL", true),
+            TokenKind::Keyword(Keyword::InstanceOf) => {
+                ("OperatorWrapNL", sheet.breaks_between(index, index + 1))
+            }
             TokenKind::DoubleColon => {
-                if sheet.ends_line(token.end) {
+                if breaks_before_name(sheet, index) {
                     let message = "Move `::` to the next line";
-                    sheet.report(found, "SeparatorWrapMethodRef", token.start, message);
+                    sheet.report(found, "OperatorWrapNL", token.start, message);
                 }
-                ("OperatorWrapNL", true)
+                ("SeparatorWrapMethodRef", ends())
             }
-            TokenKind::Dot => ("SeparatorWrapDot", true),
-            TokenKind::Arrow => ("OperatorWrapEOL", false),
-            TokenKind::Comma => ("SeparatorWrapComma", false),
-            TokenKind::Ellipsis => ("SeparatorWrapEllipsis", false),
-            TokenKind::LeftBracket => ("SeparatorWrapArrayDeclarator", false),
+            TokenKind::Dot => ("SeparatorWrapDot", ends()),
+            TokenKind::Arrow => {
+                let breaks = index > 0 && sheet.breaks_between(index - 1, index);
+                ("OperatorWrapEOL", breaks)
+            }
+            TokenKind::Comma => ("SeparatorWrapComma", starts()),
+            TokenKind::Ellipsis => ("SeparatorWrapEllipsis", starts()),
+            TokenKind::LeftBracket if !marks.has(Marks::INDEX) => {
+                ("SeparatorWrapArrayDeclarator", starts())
+            }
             _ => continue,
         };
-        let bad = if ends {
-            sheet.ends_line(token.end)
-        } else {
-            sheet.file.is_first_on_line(token.start)
-        };
         if bad {
-            let place = if ends { "next" } else { "previous" };
+            let place = if rule == "OperatorWrapNL" || ends() {
+                "next"
+            } else {
+                "previous"
+            };
             let message = format!("Move `{text}` to the {place} line");
             sheet.report(found, rule, token.start, &message);
         }
     }
+}
+
+fn breaks_before_operand(sheet: &Sheet<'_, '_>, operator: usize) -> bool {
+    let mut index = operator;
+    loop {
+        if sheet.breaks_between(index, index + 1) {
+            return true;
+        }
+        index += 1;
+        let Some(token) = sheet.token(index) else {
+            return false;
+        };
+        let opens_operand = match token.kind {
+            TokenKind::Operator => true,
+            TokenKind::Keyword(Keyword::New | Keyword::Switch) => true,
+            TokenKind::LeftParen => sheet.has(index, Marks::CAST),
+            _ => false,
+        };
+        if !opens_operand {
+            return false;
+        }
+    }
+}
+
+fn breaks_before_name(sheet: &Sheet<'_, '_>, colons: usize) -> bool {
+    let mut index = colons;
+    while let Some(token) = sheet.token(index + 1) {
+        if sheet.breaks_between(index, index + 1) {
+            return true;
+        }
+        index += 1;
+        let explicit = sheet.kind(colons + 1) == TokenKind::Operator;
+        if !explicit || sheet.has(index, Marks::EXPLICIT_ARGUMENTS) {
+            return explicit && sheet.breaks_between(index, index + 1);
+        }
+        if token.kind == TokenKind::Semicolon {
+            return false;
+        }
+    }
+    false
 }

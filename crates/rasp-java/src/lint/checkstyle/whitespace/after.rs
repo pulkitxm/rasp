@@ -3,14 +3,12 @@ use crate::lint::Finding;
 use crate::token::{Keyword, TokenKind};
 
 pub(super) fn check(sheet: &Sheet<'_, '_>, found: &mut Vec<Finding>) {
-    for (index, token, marks) in sheet.tokens() {
-        let next = sheet.kind(index + 1);
+    for (_, token, marks) in sheet.tokens() {
         let checked = match token.kind {
             TokenKind::Ellipsis | TokenKind::Keyword(Keyword::Case) => true,
-            TokenKind::Comma => next != TokenKind::Semicolon,
+            TokenKind::Comma => !sheet.touches_any(token.end, b";"),
             TokenKind::Semicolon => {
-                !marks.has(Marks::EMPTY_STATEMENT)
-                    && !matches!(next, TokenKind::Semicolon | TokenKind::RightParen)
+                !marks.has(Marks::EMPTY_STATEMENT) && !sheet.touches_any(token.end, b";)")
             }
             TokenKind::RightParen => marks.has(Marks::CAST),
             TokenKind::Identifier => marks.has(Marks::YIELD),

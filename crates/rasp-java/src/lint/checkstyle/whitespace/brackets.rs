@@ -10,7 +10,7 @@ pub(super) fn check(sheet: &Sheet<'_, '_>, found: &mut Vec<Finding>) {
             TokenKind::LeftBracket => {
                 let annotated = index > 0 && sheet.has(index - 1, Marks::ANNOTATION_END);
                 let before = if annotated {
-                    sheet.touches_before(token.start)
+                    !sheet.space_before(token.start)
                 } else {
                     sheet.space_before(token.start)
                 };
@@ -23,9 +23,9 @@ pub(super) fn check(sheet: &Sheet<'_, '_>, found: &mut Vec<Finding>) {
                 let after = if sheet.has(index, Marks::LATER_FIELD_END) {
                     false
                 } else if must_touch(sheet, index + 1) {
-                    sheet.space_after(token.end)
+                    sheet.space_after(token.end) && !sheet.breaks_between(index, index + 1)
                 } else {
-                    sheet.touches_after(token.end)
+                    sheet.touches_after(token.end) && !sheet.breaks_between(index, index + 1)
                 };
                 if sheet.space_before(token.start) || after {
                     let message = "Fix the space around `]`";

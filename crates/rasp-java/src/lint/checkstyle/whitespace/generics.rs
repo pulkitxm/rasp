@@ -49,8 +49,8 @@ fn close(
     if sheet.space_before(token.start) && !sheet.file.is_first_on_line(token.start) {
         sheet.report(found, RULE, token.start, message);
     }
-    let bad = if sheet.space_after(token.end) {
-        must_touch_next(sheet, index, nested)
+    let bad = if must_touch_next(sheet, index, nested) {
+        sheet.space_after(token.end)
     } else {
         sheet.touches_after(token.end) && !may_touch_next(sheet, index, token)
     };
@@ -78,11 +78,10 @@ fn must_touch_next(sheet: &Sheet<'_, '_>, index: usize, nested: bool) -> bool {
 }
 
 fn may_touch_next(sheet: &Sheet<'_, '_>, index: usize, token: Token) -> bool {
-    let after = sheet.file.source.as_bytes().get(token.end as usize);
     let named = matches!(
         sheet.kind(index + 1),
         TokenKind::Identifier | TokenKind::Keyword(Keyword::New)
     );
     named && sheet.has(index, Marks::EXPLICIT_ARGUMENTS)
-        || after.is_some_and(|after| b"()[.,;:>".contains(after))
+        || sheet.touches_any(token.end, b"()[.,;:>")
 }

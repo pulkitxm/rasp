@@ -7,9 +7,12 @@ pub(super) fn check(sheet: &Sheet<'_, '_>, found: &mut Vec<Finding>) {
         if !is_checked(sheet, index, token, marks) {
             continue;
         }
-        let missing = if sheet.touches_before(token.start) {
+        let missing = if sheet.touches_before(token.start) && !marks.has(Marks::FREE_BEFORE) {
             "before"
-        } else if sheet.touches_after(token.end) && !may_touch_next(sheet, index, token) {
+        } else if sheet.touches_after(token.end)
+            && !marks.has(Marks::FREE_AFTER)
+            && !may_touch_next(sheet, index, token)
+        {
             "after"
         } else {
             continue;
@@ -48,27 +51,27 @@ fn is_checked(sheet: &Sheet<'_, '_>, index: usize, token: Token, marks: Marks) -
         TokenKind::LeftBrace => {
             !marks.has(Marks::ARRAY_BRACE)
                 && !marks.has(Marks::CASE_BLOCK)
-                && !sheet.is_empty_body(index)
+                && is_checked_body(sheet, index, marks)
         }
         TokenKind::RightBrace => {
             !marks.has(Marks::ARRAY_BRACE)
                 && sheet
                     .partners
                     .get(index)
-                    .is_some_and(|open| !sheet.is_empty_body(*open))
+                    .is_some_and(|open| is_checked_body(sheet, *open, marks))
         }
         _ => false,
     }
 }
 
 fn may_touch_next(sheet: &Sheet<'_, '_>, index: usize, token: Token) -> bool {
-    let next = sheet.kind(index + 1);
     match token.kind {
-        TokenKind::Keyword(Keyword::Return) => next == TokenKind::Semicolon,
-        TokenKind::RightBrace => matches!(
-            next,
-            TokenKind::RightParen | TokenKind::Semicolon | TokenKind::Comma | TokenKind::Dot
-        ),
+        TokenKind::Keyword(Keyword::Return) => sheet.kind(index + 1) == TokenKind::Semicolon,
+        TokenKind::RightBrace => sheet.touches_any(token.end, b");,."),
         _ => false,
     }
+}
+
+fn is_checked_body(sheet: &Sheet<'_, '_>, open: usize, marks: Marks) -> bool {
+    !sheet.is_empty_body(open) || marks.has(Marks::EXACT_BLOCK) && sheet.has_comment_after(open)
 }
