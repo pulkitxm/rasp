@@ -556,7 +556,7 @@ impl Outline {
             }
             Node::ThematicBreak(_) => self.leaf("rule".to_owned()),
             Node::InlineCode(inline) => {
-                self.leaf(format!("code {}", inline.value.replace('\n', " ")))
+                self.leaf(format!("code {}", inline.value.replace('\n', " ")));
             }
             Node::Code(fence) => {
                 self.fence(fence.lang.as_deref(), fence.meta.as_deref(), &fence.value);

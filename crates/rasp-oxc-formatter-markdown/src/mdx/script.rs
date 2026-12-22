@@ -1,6 +1,6 @@
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{Expression, ObjectPropertyKind, Program, Statement};
-use oxc_parser::Parser;
+use oxc_parser::Source;
 use oxc_span::{GetSpan, SourceType};
 use oxc_syntax::identifier::{is_identifier_part, is_identifier_start};
 
@@ -23,7 +23,7 @@ impl Script {
                 program.directives.is_empty()
                     && program.body.iter().all(Statement::is_module_declaration)
             }),
-            Self::Expression => is_expression(code) || program(code, |program| program.is_empty()),
+            Self::Expression => is_expression(code) || program(code, holds_no_code),
             Self::AttributeValue => is_expression(code),
             Self::Spread => program(&format!("({{{code}\n}})"), |program| {
                 let [Statement::ExpressionStatement(statement)] = program.body.as_slice() else {
@@ -36,9 +36,13 @@ impl Script {
     }
 }
 
+fn holds_no_code(program: &Program<'_>) -> bool {
+    program.is_empty()
+}
+
 fn program(code: &str, accepts: impl FnOnce(&Program<'_>) -> bool) -> bool {
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, code, SourceType::jsx()).parse();
+    let parsed = Source::from_str(code, SourceType::jsx(), &allocator).parse();
     parsed.diagnostics.is_empty() && accepts(&parsed.program)
 }
 

@@ -14,7 +14,7 @@ use crate::{
     options::MarkdownFormatOptions,
     print::{self, MarkdownFormatter},
     python_blocks::part_python_blocks,
-    tag_lines::{join_tag_lines, outside_lines},
+    tag_lines::{MovedTag, join_tag_lines, outside_lines},
 };
 
 /// Parse `source_text` as a Markdown document and build its formatter IR.
@@ -227,8 +227,11 @@ fn parse_root<'a>(
 
     let outside_lines = outside_lines(root, source, &outside_tags);
     let outside_lines: &'a [(usize, usize)] = allocator.alloc_slice_copy(&outside_lines);
-    let moved_tags: Vec<(usize, &'a str)> =
-        outside_tags.iter().map(|tag| (tag.at, &*allocator.alloc_str(&tag.before))).collect();
+    let moved_tag = |tag: &MovedTag| {
+        let before: &'a str = allocator.alloc_str(&tag.before);
+        (tag.at, before)
+    };
+    let moved_tags: Vec<(usize, &'a str)> = outside_tags.iter().map(moved_tag).collect();
     let moved_tags: &'a [(usize, &'a str)] = allocator.alloc_slice_copy(&moved_tags);
 
     Ok(ParsedMarkdown { root, blanks, source, outside_lines, moved_tags, front_matter, has_bom })

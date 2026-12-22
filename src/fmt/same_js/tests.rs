@@ -1,31 +1,22 @@
 use super::{Code, same};
 
-fn no_format(_: &str) -> Option<String> {
-    None
-}
+const NO_FORMAT: super::FormatJs<'_> = &|_| None;
 
-fn squeezed(code: &str) -> Option<String> {
-    Some(code.split_whitespace().collect::<Vec<_>>().join(" "))
-}
+const SQUEEZED: super::FormatJs<'_> =
+    &|code| Some(code.split_whitespace().collect::<Vec<_>>().join(" "));
 
 fn assert_same(code: Code, before: &str, after: &str) {
-    assert!(
-        same(code, before, after, &no_format),
-        "{before:?} {after:?}"
-    );
-    assert!(
-        same(code, after, before, &no_format),
-        "{after:?} {before:?}"
-    );
+    assert!(same(code, before, after, NO_FORMAT), "{before:?} {after:?}");
+    assert!(same(code, after, before, NO_FORMAT), "{after:?} {before:?}");
 }
 
 fn assert_differs(code: Code, before: &str, after: &str) {
     assert!(
-        !same(code, before, after, &no_format),
+        !same(code, before, after, NO_FORMAT),
         "{before:?} {after:?}"
     );
     assert!(
-        !same(code, after, before, &no_format),
+        !same(code, after, before, NO_FORMAT),
         "{after:?} {before:?}"
     );
 }
@@ -171,7 +162,7 @@ fn attributes_are_compared_by_value() {
 
 #[test]
 fn embedded_styles_and_queries_are_compared_once_formatted() {
-    assert!(same(Code::Expression, "css`a:  b`", "css`a: b`", &squeezed));
+    assert!(same(Code::Expression, "css`a:  b`", "css`a: b`", SQUEEZED));
     assert!(!same(
         Code::Expression,
         "css`a: ${b}`",
@@ -182,12 +173,12 @@ fn embedded_styles_and_queries_are_compared_once_formatted() {
         Code::Expression,
         "html`a:  b`",
         "html`a: b`",
-        &squeezed
+        SQUEEZED
     ));
 }
 
 #[test]
 fn code_that_does_not_parse_is_only_equal_to_itself() {
-    assert!(same(Code::Expression, "a b", "a b", &no_format));
+    assert!(same(Code::Expression, "a b", "a b", NO_FORMAT));
     assert_differs(Code::Expression, "a b", "a  b");
 }

@@ -786,6 +786,12 @@ fn not_text_note(root: &Path, path: &str) -> Option<String> {
     Some(format!("{path} {reason}, so it was left unformatted"))
 }
 
+fn unparsed_note(path: &str, parser: &str) -> String {
+    format!(
+        "{path} is set to prettier's `{parser}` parser, which rasp does not support, so it was left unformatted"
+    )
+}
+
 pub(crate) fn run(
     request: &Request<'_>,
     resolver: &Resolver,
@@ -883,10 +889,7 @@ pub(crate) fn run(
                 continue;
             }
             FileOutcome::Unparsed(path, parser) => {
-                report.notes.push(format!(
-                    "{path} is set to prettier's `{}` parser, which rasp does not support, so it was left unformatted",
-                    parser.name()
-                ));
+                report.notes.push(unparsed_note(&path, parser.name()));
                 continue;
             }
             FileOutcome::Unsettled(path) => {
