@@ -28,6 +28,8 @@ struct Reader<'s, 'l> {
     outline: Outline<'s>,
 }
 
+const LAYOUT_TAGS: [&str; 4] = ["p", "li", "dt", "dd"];
+
 const MODIFIERS: [&str; 12] = [
     "public",
     "protected",
@@ -264,9 +266,15 @@ fn words(comment: &str) -> String {
     let mut out = String::with_capacity(comment.len());
     let mut rest = comment;
     let is_markdown = comment.starts_with("///");
+    let is_doc = comment.starts_with("/**");
     while let Some(c) = rest.chars().next() {
-        if let Some(end) = layout_tag_end(rest) {
+        if let Some(end) = tag_end(rest, &LAYOUT_TAGS) {
             out.push(' ');
+            rest = &rest[end..];
+            continue;
+        }
+        if let Some(end) = tag_end(rest, &["br"]).filter(|_| is_doc) {
+            out.push_str("<br>");
             rest = &rest[end..];
             continue;
         }
@@ -280,13 +288,13 @@ fn words(comment: &str) -> String {
     out
 }
 
-fn layout_tag_end(text: &str) -> Option<usize> {
+fn tag_end(text: &str, names: &[&str]) -> Option<usize> {
     let tag = text.strip_prefix('<')?;
     let tag = tag.strip_prefix('/').unwrap_or(tag);
     let name = &tag[..tag.find(|c: char| !c.is_ascii_alphanumeric())?];
-    ["p", "li", "dt", "dd"]
+    names
         .iter()
-        .any(|layout| name.eq_ignore_ascii_case(layout))
+        .any(|known| name.eq_ignore_ascii_case(known))
         .then(|| text.find('>'))?
         .map(|at| at + 1)
 }
@@ -333,6 +341,7 @@ mod tests {
             ("/* a */ a(); b();", "a(); /* a */ b();"),
             ("a(); // Keep", "a(); // keep"),
             ("a(); // one", "a();"),
+            ("a(); // <BR>", "a(); // <br>"),
         ] {
             assert!(
                 same_meaning(&body(before), &body(after)).is_err(),
@@ -377,6 +386,10 @@ mod tests {
             ("final static class C {}", "static final class C {}"),
             ("final non-sealed class C {}", "non-sealed final class C {}"),
             ("class C {}; ;", "class C {}"),
+            (
+                "/** a<BR>b<br/> */ class C {}",
+                "/** a<br>\n * b<br> */ class C {}",
+            ),
         ] {
             let result = same_meaning(before, after);
             assert!(result.is_ok(), "{before}: {result:?}");
