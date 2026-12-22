@@ -339,14 +339,32 @@ pub(crate) fn linter(path: &Path) -> Option<Linter> {
     docker::is_dockerfile(name).then_some(Linter::Hadolint)
 }
 
+fn named(config: &Config, key: &str) -> bool {
+    config.rules.contains_key(key) || config.overrides.iter().any(|o| o.rules.contains_key(key))
+}
+
 fn configured(config: &Config, rule: &str) -> bool {
     let family = rule.split_once('/').map_or(rule, |(family, _)| family);
-    let keys = [rule, family];
-    keys.iter().any(|key| config.rules.contains_key(*key))
-        || config
-            .overrides
-            .iter()
-            .any(|o| keys.iter().any(|key| o.rules.contains_key(*key)))
+    named(config, rule) || named(config, family)
+}
+
+fn reported_rule(config: &Config, rule: String) -> String {
+    let Some((family, names)) = rule
+        .split_once('/')
+        .filter(|(_, names)| names.contains(','))
+    else {
+        return rule;
+    };
+    let aliases: Vec<String> = names
+        .split(',')
+        .map(|name| format!("{family}/{name}"))
+        .collect();
+    aliases
+        .iter()
+        .find(|alias| named(config, alias))
+        .or_else(|| aliases.first())
+        .cloned()
+        .unwrap_or(rule)
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -438,6 +456,19 @@ fn reason(output: &Output) -> String {
         || "exited without a status".to_owned(),
         |code| format!("exited with code {code} and printed no error"),
     )
+}
+
+fn reason_from(output: &Output, marker: &str) -> String {
+    let all = reason(output);
+    let lines: Vec<&str> = all
+        .lines()
+        .skip_while(|line| !line.contains(marker))
+        .collect();
+    if lines.is_empty() {
+        all
+    } else {
+        lines.join("\n")
+    }
 }
 
 fn panic_message(panic: &(dyn std::any::Any + Send)) -> &str {
@@ -578,7 +609,7 @@ fn run_linter(
         Linter::Ktlint => kotlin::lint(root, files),
         Linter::Dart => dart::lint(root, files),
         Linter::Clippy => rust::lint(root, files, options.online),
-        Linter::Buf => proto::lint(root, files),
+        Linter::Buf => return proto::lint(root, files),
         Linter::Mago => php::lint(root, files),
         Linter::Rubocop => ruby::lint(root, files),
         Linter::Lychee => Ok(Vec::new()),
@@ -598,36 +629,48 @@ type Fixer = fn(&Path, &[PathBuf]) -> Result<usize>;
 struct Requirement {
     name: &'static str,
     install: &'static str,
+    fallback: Option<&'static str>,
     available: fn() -> bool,
+}
+
+impl Requirement {
+    fn is_met(&self) -> bool {
+        self.fallback.is_some() || (self.available)()
+    }
 }
 
 const JAVA: Requirement = Requirement {
     name: "Java",
     install: "install a JDK or set JAVA_HOME or RASP_JAVA",
+    fallback: None,
     available: kotlin::available,
 };
 
 const DART: Requirement = Requirement {
     name: "the Dart SDK",
     install: "install it or set RASP_DART",
+    fallback: None,
     available: dart::available,
 };
 
 const RUBOCOP: Requirement = Requirement {
     name: "RuboCop",
     install: "run `gem install rubocop`",
+    fallback: None,
     available: ruby::available,
 };
 
 const GO: Requirement = Requirement {
     name: "Go",
     install: "install Go or set RASP_GO",
+    fallback: Some("were only checked for what vet finds without types"),
     available: golang::available,
 };
 
 const CARGO: Requirement = Requirement {
     name: "cargo",
     install: "install Rust with rustup or set RASP_CARGO",
+    fallback: None,
     available: rust::available,
 };
 
@@ -644,7 +687,7 @@ const fn requirement(linter: Linter) -> Option<(&'static Requirement, &'static s
 }
 
 fn missing_runtimes(files: &[PathBuf]) -> Vec<String> {
-    let mut skipped: BTreeMap<&'static str, (&'static str, BTreeSet<&'static str>)> =
+    let mut skipped: BTreeMap<&'static str, (&'static Requirement, BTreeSet<&'static str>)> =
         BTreeMap::new();
     for engine in files.iter().filter_map(|file| linter(file)) {
         if let Some((needed, language)) = requirement(engine)
@@ -652,18 +695,20 @@ fn missing_runtimes(files: &[PathBuf]) -> Vec<String> {
         {
             skipped
                 .entry(needed.name)
-                .or_insert_with(|| (needed.install, BTreeSet::new()))
+                .or_insert_with(|| (needed, BTreeSet::new()))
                 .1
                 .extend([language]);
         }
     }
     skipped
         .into_iter()
-        .map(|(name, (install, languages))| {
+        .map(|(name, (needed, languages))| {
             let languages: Vec<&str> = languages.into_iter().collect();
             format!(
-                "{name} is not installed, so {} files were not linted; {install}",
-                languages.join(" and ")
+                "{name} is not installed, so {} files {}; {}",
+                languages.join(" and "),
+                needed.fallback.unwrap_or("were not linted"),
+                needed.install
             )
         })
         .collect()
@@ -747,7 +792,8 @@ pub(crate) fn lint(
         }
     }
     let mut texts: BTreeMap<String, (String, LineIndex)> = BTreeMap::new();
-    for item in found {
+    for mut item in found {
+        item.rule = reported_rule(config, item.rule);
         let severity = if configured(config, &item.rule) {
             plan.engine_level(&item.rule, &item.path)
         } else {
@@ -778,7 +824,7 @@ pub(crate) fn lint(
     outcome.files_checked = files
         .iter()
         .filter_map(|file| linter(file))
-        .filter(|engine| requirement(*engine).is_none_or(|(needed, _)| (needed.available)()))
+        .filter(|engine| requirement(*engine).is_none_or(|(needed, _)| needed.is_met()))
         .count();
     outcome.duration = started.elapsed();
     outcome.failed = failures
@@ -804,10 +850,6 @@ const ECOSYSTEMS: &[Ecosystem] = &[
     Ecosystem {
         name: "dockerfile",
         tools: &[&docker::HADOLINT],
-    },
-    Ecosystem {
-        name: "go",
-        tools: &[&golang::GOFMT],
     },
     Ecosystem {
         name: "swift",
@@ -870,7 +912,10 @@ fn ecosystem(path: &Path) -> Option<&'static str> {
 }
 
 const TOOLCHAINS: &[(&str, &str)] = &[
-    ("go", "go vet and go mod tidy from your Go toolchain"),
+    (
+        "go",
+        "gofmt built into rasp, go vet and go mod tidy from your Go toolchain",
+    ),
     ("swift", "swift-format from your Swift toolchain"),
     ("kotlin", "your Java to run ktlint"),
     ("dart", "dart format and dart analyze from your Dart SDK"),
