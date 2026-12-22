@@ -1,5 +1,7 @@
+use crate::ast::Node;
 use crate::cop::Cx;
 use crate::cops::shared::magic_comment::{Keyword, MagicComment};
+use crate::kind::Kind;
 
 pub const FROZEN_STRING_LITERAL_ENABLED: &str = "# frozen_string_literal: true";
 
@@ -37,4 +39,15 @@ pub fn is_frozen_string_literals_enabled(cx: &Cx<'_>) -> bool {
 #[must_use]
 pub fn is_frozen_string_literals_disabled(cx: &Cx<'_>) -> bool {
     leading_magic_comments(cx).any(|comment| comment.frozen_string_literal() == Some(false))
+}
+
+#[must_use]
+pub fn is_frozen_string_literal(cx: &Cx<'_>, node: Node<'_>) -> bool {
+    let is_string = node.is(Kind::Str)
+        || (node.is(Kind::Dstr)
+            && (cx.ruby < 30
+                || !node
+                    .descendants()
+                    .any(|n| n.is_any(&[Kind::Begin, Kind::Ivar, Kind::Cvar, Kind::Gvar]))));
+    is_string && is_frozen_string_literals_enabled(cx)
 }
