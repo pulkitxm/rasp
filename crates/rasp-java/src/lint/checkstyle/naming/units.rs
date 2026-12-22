@@ -117,14 +117,14 @@ pub(super) fn directive_order(file: &File<'_>, found: &mut Vec<Finding>) {
     let Data::Module { directives, .. } = file.data(*module) else {
         return;
     };
-    let mut last = 0;
+    let mut seen = [false; 5];
     for pair in directives.windows(2) {
         let [before, id] = *pair else {
             continue;
         };
         let rank = directive_rank(file.data(id));
         let previous = directive_rank(file.data(before));
-        last = last.max(previous);
+        seen[previous] = true;
         let start = file.ast[id].start;
         let blank = file.blank_lines(file.ast[before].end, start);
         let message = if rank == previous {
@@ -132,7 +132,7 @@ pub(super) fn directive_order(file: &File<'_>, found: &mut Vec<Finding>) {
                 continue;
             }
             "Remove the blank line between module directives of the same kind"
-        } else if rank <= last {
+        } else if rank < previous || seen[rank] {
             "Order module directives: requires, exports, opens, uses, provides"
         } else if blank != 1 {
             "Put one blank line between module directives of different kinds"

@@ -1,4 +1,4 @@
-use super::{is_override, method_anchor, raw_column};
+use super::{MARKERS, is_marked, method_anchor, raw_column};
 use crate::ast::{Class, ClassKind, Data, Id, Method};
 use crate::lint::{File, Finding};
 use crate::token::TokenKind;
@@ -92,7 +92,7 @@ pub(super) fn accessors(file: &File<'_>, found: &mut Vec<Finding>) {
             if !method.constructor
                 && method.params.is_empty()
                 && components.contains(&method.name)
-                && !is_override(file, method.modifiers)
+                && !is_marked(file, method.modifiers, &MARKERS)
             {
                 let message = format!("Add `@Override` to the accessor `{}`", method.name);
                 let at = method_anchor(file, id);
