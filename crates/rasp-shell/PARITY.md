@@ -121,10 +121,10 @@ rasp-shell formats a file that changes twice and compares the trees, shfmt forma
 
 ## Size
 
-Not measured yet.
+The crate adds 1.7 MB to a program that already has the `regex` crate, as rasp does (release profile of rasp: fat LTO, one codegen unit, stripped). The two binaries that rasp no longer downloads are 3.7 MB (shfmt) and 8.4 MB (shellcheck) on Linux.
 
 ## Next
 
 1. Documented codes that never appear in these files, and changed copies of the files, to find differences these files do not show.
 2. `.shellcheckrc`, compared on the projects that have one.
-3. Size, and the speed of the linter again.
+3. The speed of the linter again.
