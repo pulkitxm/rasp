@@ -116,7 +116,7 @@ fn namespace(
                 project_formatter::formats_kotlin(path).to_string()
             })))?;
         }
-        Formatter::GoogleJavaFormat => {
+        Formatter::Java => {
             tools::java::format_identity(&mut key, files, &config.java)?;
         }
         Formatter::Rustfmt => {

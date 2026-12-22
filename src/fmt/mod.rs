@@ -1076,18 +1076,7 @@ fn format_batch(
             .iter()
             .map(|(path, _, passes, _)| (path.as_path(), passes.latest()))
             .collect();
-        let formatted = crate::tools::format_all(tool, &sources, config);
-        let mut results = match formatted {
-            Ok(results) => results.into_iter(),
-            Err(error) => {
-                outcomes.extend(
-                    active
-                        .iter()
-                        .map(|(_, rel, ..)| (FileOutcome::external_error(rel, &error), None)),
-                );
-                break;
-            }
-        };
+        let mut results = crate::tools::format_all(tool, &sources, config).into_iter();
         let mut unsettled = Vec::new();
         for (path, rel, mut passes, pending) in active {
             let output = results

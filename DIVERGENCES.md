@@ -214,6 +214,94 @@ The same goes for the comma after the last parameter of a function, which PHP 7.
 
 When the project has no mago config, rasp gives mago the oldest version that `require.php` in the nearest `composer.json` allows, and PHP 7.4 when nothing names a version. `rasp lint` passes the version of `composer.json` too, so it does not ask for functions that PHP version does not have. With a mago config or `MAGO_PHP_VERSION`, rasp prints what mago prints.
 
+## Java: a doc comment that never settles stays as written
+
+google-java-format 2.0.0 adds one more `<p>` on every run to a doc comment that has a paragraph before a `<pre>` inside `{@code}`. rasp leaves the doc comments of such a file as they are and formats the rest.
+
+With the source:
+
+```java
+/**
+ * {@code
+ * a
+ *
+ * b
+ * <pre>c</pre>
+ * }
+ */
+class A {   int x;}
+```
+
+google-java-format prints this on its third run, and a longer comment on the next one:
+
+```java
+/**
+ * {@code a
+ *
+ * <p><p><p>b <pre>c</pre> }
+ */
+class A {
+  int x;
+}
+```
+
+rasp prints:
+
+```java
+/**
+ * {@code
+ * a
+ *
+ * b
+ * <pre>c</pre>
+ * }
+ */
+class A {
+  int x;
+}
+```
+
+A file whose long strings never settle keeps those strings as they are in the same way.
+
+Known files where this happens: `package-info.java` of netty-testsuite-autobahn, `JarArtifactLauncher.java` of quarkus-test-common, and the Quarkus samples `MyEntity.java` and `MyRemoteService.java`.
+
+## Java: tabs before a Markdown doc comment that cannot be parsed
+
+google-java-format 2.0.0 leaves a `///` comment alone when its Markdown parser fails, for example at a list item that starts with a tab after an empty line. It then also keeps the tabs in front of every line but the first, in a file it indents with spaces. rasp keeps the text of the comment and indents its lines like the code. An example is `MatchingIdSelectionHelper.java` of hibernate-core. Below, `<tab>` is a tab character.
+
+With the source:
+
+```text
+class A {
+<tab>/// a
+<tab>///
+<tab>/// <tab>* b
+<tab>int x;
+}
+```
+
+google-java-format prints:
+
+```text
+class A {
+  /// a
+<tab>///
+<tab>/// <tab>* b
+  int x;
+}
+```
+
+rasp prints:
+
+```text
+class A {
+  /// a
+  ///
+  /// <tab>* b
+  int x;
+}
+```
+
 ## HTML: Django and Jinja tags stay as written
 
 Prettier 3.10.3 reads `{% if %}`, `{{ value }}` and `{# note #}` in an HTML file as text, attributes or script code. It breaks tags over several lines, which Django does not accept, joins the spaces inside them, splits one tag into several attributes and changes the quotes around them. rasp writes every tag back exactly as it was and lays out the page around it.

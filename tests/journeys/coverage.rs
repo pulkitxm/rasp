@@ -1400,7 +1400,7 @@ const SCRIPT: &str =
 const JAVA: &str = "package a;\n\n/**\n * Doc   with   spaces.\n *   indented\n */\nclass A {\n  String s = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\";\n}\n";
 
 #[test]
-fn shell_and_java_formatter_settings_reach_shfmt_and_google_java_format() {
+fn shell_and_java_formatter_settings_reach_their_formatters() {
     let repo = Journey::new(&[("run.sh", SCRIPT)]);
     let plain = repo.command(RASP, &["fmt", "run.sh"]);
     if unavailable(&plain.out) {
@@ -1456,10 +1456,7 @@ fn shell_and_java_formatter_settings_reach_shfmt_and_google_java_format() {
     ] {
         repo.write("rasp.toml", &format!("[fmt.java]\n{key} = false\n"));
         repo.write("A.java", JAVA);
-        let ran = repo.command(RASP, &["fmt", "A.java"]);
-        if unavailable(&ran.out) {
-            return;
-        }
+        drop(repo.rasp(&["fmt", "A.java"], 0));
         let want = official(&[flag]);
         assert_ne!(want, full, "{key} does not change this sample");
         assert_eq!(

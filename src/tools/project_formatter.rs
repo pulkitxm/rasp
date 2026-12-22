@@ -267,7 +267,7 @@ pub(crate) fn java_style(path: &Path, configured: Option<Style>) -> Option<Style
                 "Java",
                 &build,
                 tool,
-                "set `style` in `[fmt.java]` to format them with google-java-format",
+                "set `style` in `[fmt.java]` to format them in a google-java-format style",
             );
             None
         }
