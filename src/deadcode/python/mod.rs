@@ -4,7 +4,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Context as _, Result};
 use rayon::prelude::*;
 use regex::Regex;
 use ruff_python_ast::visitor::{self, Visitor};
@@ -915,11 +915,14 @@ fn decode(bytes: &[u8]) -> Result<String> {
         "cp949" => Some(encoding_rs::EUC_KR),
         "cp936" => Some(encoding_rs::GBK),
         label => encoding_rs::Encoding::for_label(label.as_bytes()),
-    }
-    .with_context(|| format!("unknown encoding {name}"))?;
-    let (text, _, invalid) = encoding.decode(bytes);
-    ensure!(!invalid, "it is not valid {name}");
-    Ok(text.into_owned())
+    };
+    [encoding, Some(encoding_rs::UTF_8)]
+        .into_iter()
+        .flatten()
+        .map(|encoding| encoding.decode(bytes))
+        .find(|(_, _, invalid)| !invalid)
+        .map(|(text, _, _)| text.into_owned())
+        .with_context(|| format!("it is not valid {name}"))
 }
 
 fn is_test_file(path: &Path) -> bool {
