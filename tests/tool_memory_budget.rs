@@ -82,6 +82,7 @@ fn small_tool_children_run_side_by_side_within_the_budget() {
     assert!(lint_with("[limits]\ntotal_memory = 4096\n", 1) >= 2);
 }
 
+#[cfg(target_os = "linux")]
 fn growing_formatter(dir: &Path, log: &Path, mib: u64) -> PathBuf {
     let path = dir.join("clang-format");
     let script = format!(
@@ -93,6 +94,7 @@ fn growing_formatter(dir: &Path, log: &Path, mib: u64) -> PathBuf {
     path
 }
 
+#[cfg(target_os = "linux")]
 fn held_mib(dir: &Path) -> u64 {
     std::fs::read_dir(dir)
         .unwrap()

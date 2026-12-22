@@ -239,12 +239,13 @@ pub(crate) fn take_notes() -> BTreeSet<String> {
 }
 
 fn left_alone(language: &str, build: &Path, tool: &str, how: &str) {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let build = crate::engine::relative(&cwd, dunce::simplified(build));
     _ = NOTES
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .insert(format!(
-            "left the {language} files that {} formats with {tool} as they are; {how}",
-            build.display()
+            "left the {language} files that {build} formats with {tool} as they are; {how}"
         ));
 }
 
