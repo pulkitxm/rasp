@@ -92,30 +92,24 @@ fn stamp(_path: &Path, _meta: &Metadata) -> Option<Stamp> {
 
 const WORTH_OPENING: usize = 3;
 
-#[derive(Debug)]
-pub(crate) struct Folder {
-    open: Option<File>,
-}
-
-impl Folder {
-    pub(crate) fn holding(files: &[impl AsRef<Path>]) -> Self {
-        Self {
-            open: files
-                .first()
-                .filter(|_| cfg!(unix) && files.len() >= WORTH_OPENING)
-                .and_then(|file| File::open(file.as_ref().parent()?).ok()),
-        }
-    }
-
-    pub(crate) fn state(&self, path: &Path) -> std::io::Result<FileState> {
-        self.open
-            .as_ref()
-            .and_then(|folder| seen_from_inside(folder, path))
-            .map_or_else(
-                || std::fs::metadata(path).map(|meta| FileState::of(path, &meta)),
-                Ok,
-            )
-    }
+pub(crate) fn states(files: &[impl AsRef<Path>]) -> Vec<std::io::Result<FileState>> {
+    let folder = files
+        .first()
+        .filter(|_| cfg!(unix) && files.len() >= WORTH_OPENING)
+        .and_then(|file| File::open(file.as_ref().parent()?).ok());
+    files
+        .iter()
+        .map(AsRef::as_ref)
+        .map(|path| {
+            folder
+                .as_ref()
+                .and_then(|folder| seen_from_inside(folder, path))
+                .map_or_else(
+                    || std::fs::metadata(path).map(|meta| FileState::of(path, &meta)),
+                    Ok,
+                )
+        })
+        .collect()
 }
 
 #[cfg(unix)]
@@ -170,16 +164,16 @@ mod tests {
                 .unwrap();
         }
         std::thread::sleep(RACY_WINDOW + Duration::from_millis(100));
-        let folder = Folder::holding(&files);
-        for file in &files {
-            let inside = folder.state(file).unwrap();
+        for (file, inside) in files.iter().zip(states(&files)) {
+            let inside = inside.unwrap();
             let outside = FileState::of(file, &std::fs::metadata(file).unwrap());
             assert_eq!((inside.len, inside.stamp), (outside.len, outside.stamp));
             assert!(inside.stamp.known());
         }
-        assert_eq!(
-            folder.state(&dir.path().join("gone")).unwrap_err().kind(),
-            std::io::ErrorKind::NotFound
+        let gone = states(&["x", "y", "z"].map(|name| dir.path().join(name)));
+        assert!(
+            gone.iter()
+                .all(|state| state.as_ref().unwrap_err().kind() == std::io::ErrorKind::NotFound)
         );
     }
 
@@ -188,9 +182,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("new");
         std::fs::write(&file, "x").unwrap();
-        let state = Folder::holding(std::slice::from_ref(&file))
-            .state(&file)
-            .unwrap();
+        let state = states(&[&file]).remove(0).unwrap();
         assert_eq!(state.len, 1);
         assert!(!state.stamp.known());
     }

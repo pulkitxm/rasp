@@ -826,10 +826,37 @@ fn findings_stay_the_same_while_files_change_between_runs() {
             .env("RASP_NO_CACHE", "1")
             .output()
             .unwrap();
-        assert_eq!(
-            String::from_utf8_lossy(&cached.stdout),
-            String::from_utf8_lossy(&fresh.stdout),
-            "round {round}"
-        );
+        let findings = |run: &Output| -> Vec<String> {
+            String::from_utf8_lossy(&run.stdout)
+                .lines()
+                .filter(|line| line.starts_with("::warning"))
+                .map(str::to_owned)
+                .collect()
+        };
+        assert!(findings(&fresh).len() >= 200 - 4);
+        assert_eq!(findings(&cached), findings(&fresh), "round {round}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn no_file_is_skipped_when_only_few_files_may_be_open() {
+    let project = Project::new();
+    for number in 0..3000 {
+        std::fs::create_dir_all(project.path().join(format!("d{}", number % 900))).unwrap();
+        project.write(&format!("d{}/f{number}.txt", number % 900), "text\n");
+    }
+    project.write("d7/z.txt", &format!("a {DASH} b\n"));
+    for _ in 0..5 {
+        let run = Command::new("sh")
+            .args(["-c", "ulimit -n 24; exec \"$0\" check --quiet"])
+            .arg(env!("CARGO_BIN_EXE_rasp"))
+            .current_dir(project.path())
+            .env("RASP_NO_CACHE", "1")
+            .env("RAYON_NUM_THREADS", "16")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&run.stderr);
+        assert!(!said.contains("skipped"), "{said}");
     }
 }

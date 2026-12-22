@@ -12,7 +12,7 @@ use globset::GlobSet;
 use rayon::prelude::*;
 use regex::Regex;
 
-use crate::cache::{self, Computed, Folder, ResultCache};
+use crate::cache::{self, Computed, FileState, ResultCache};
 use crate::config::{self, Config, RuleSetting};
 use crate::diagnostic::{Diagnostic, Finding, Fix, LineIndex, Severity};
 use crate::lang::Lang;
@@ -720,6 +720,8 @@ pub(crate) fn result_cache(request: &Request<'_>, tool: &str) -> ResultCache {
     ResultCache::open(request.root, tool, namespace)
 }
 
+const STATES_AT_ONCE: usize = 256;
+
 pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> Result<Outcome> {
     let started = Instant::now();
     let plan = Plan::new(request.config, &request.rule_filter)?;
@@ -739,15 +741,11 @@ pub(crate) fn run(request: &Request<'_>, progress: &(dyn Fn(usize) + Sync)) -> R
     let fixes_applied = AtomicUsize::new(0);
     let mut diagnostics: Vec<Diagnostic> = files
         .par_chunk_by(|a, b| a.parent() == b.parent())
-        .map(|files| (Arc::new(Folder::holding(files)), files))
-        .flat_map(|(folder, files)| {
-            files
-                .par_iter()
-                .map(move |path| (Arc::clone(&folder), path))
-        })
-        .flat_map_iter(|(folder, path)| {
+        .flat_map(|files| files.par_chunks(STATES_AT_ONCE))
+        .flat_map(|files| files.par_iter().zip(cache::states(files)))
+        .flat_map_iter(|(path, state)| {
             let rel = relative(request.root, path);
-            let result = cached_check(&results, (&folder, path), &rel, &plan, request.fix);
+            let result = cached_check(&results, (path, state), &rel, &plan, request.fix);
             let done = checked.fetch_add(1, Ordering::Relaxed) + 1;
             if done.is_multiple_of(64) {
                 progress(done);
@@ -786,7 +784,7 @@ struct FileResult {
 
 fn cached_check(
     results: &ResultCache,
-    (folder, path): (&Folder, &Path),
+    (path, state): (&Path, std::io::Result<FileState>),
     rel: &str,
     plan: &Plan,
     fix: bool,
@@ -794,8 +792,7 @@ fn cached_check(
     if skip_by_name(rel) {
         return None;
     }
-    let state = folder
-        .state(path)
+    let state = state
         .map_err(|error| crate::skipped::read_error(path, &error))
         .ok()?;
     let file = plan.for_file(rel);

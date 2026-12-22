@@ -1,5 +1,6 @@
 use std::collections::HashMap;
-use std::io::Write as _;
+use std::fs::File;
+use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
@@ -14,7 +15,7 @@ use twox_hash::{XxHash3_64, XxHash3_128};
 mod stamp;
 mod table;
 
-pub(crate) use stamp::{FileState, Folder};
+pub(crate) use stamp::{FileState, states};
 use stamp::{Stamp, nanos};
 use table::{Entry, Fresh, OnDisk, Peek, Table};
 
@@ -30,6 +31,7 @@ const PERSIST_ATTEMPTS: usize = 5;
 const PERSIST_PAUSE: Duration = Duration::from_millis(5);
 const DEFAULT_MAX_BYTES: u64 = 1 << 30;
 const CAP_EVERY: Duration = Duration::from_hours(1);
+const KEEP_UNFINISHED: Duration = Duration::from_hours(1);
 const CAP_FILE: &str = ".capped";
 const USED_FILE: &str = "used";
 const USE_STAMP_EVERY: Duration = Duration::from_secs(60);
@@ -303,6 +305,18 @@ struct Stored {
 }
 
 type Seen = Option<(u64, SystemTime)>;
+
+#[expect(
+    clippy::verbose_file_reads,
+    reason = "the stamp has to come from the file that is read"
+)]
+fn read(path: &Path) -> std::io::Result<(Stamp, Vec<u8>)> {
+    let mut file = File::open(path)?;
+    let state = FileState::of(path, &file.metadata()?);
+    let mut bytes = Vec::with_capacity(usize::try_from(state.len).unwrap_or(0));
+    _ = file.read_to_end(&mut bytes)?;
+    Ok((state.stamp, bytes))
+}
 
 fn seen(dir: &Path) -> [Seen; 2] {
     [STORE_FILE, RECENT_FILE].map(|name| {
@@ -632,7 +646,7 @@ impl ResultCache {
         {
             return Lookup::Hit(found);
         }
-        let Ok(bytes) = std::fs::read(path) else {
+        let Ok((stamp, bytes)) = read(path) else {
             return Lookup::Miss(None);
         };
         let content = content(&bytes);
@@ -824,7 +838,9 @@ fn remove_other_stores(dir: &Path) {
         return;
     };
     for path in entries.filter_map(Result::ok).map(|entry| entry.path()) {
-        if path.extension().is_some_and(|ext| ext == "bin") && !path.ends_with(STORE_FILE) {
+        let left_over =
+            path.extension().is_some_and(|ext| ext == "bin") || older_than(&path, KEEP_UNFINISHED);
+        if left_over && !path.ends_with(STORE_FILE) {
             drop(std::fs::remove_file(path));
         }
     }

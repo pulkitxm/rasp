@@ -393,6 +393,53 @@ fn concurrent_writers_leave_a_readable_store() {
 }
 
 #[test]
+fn only_old_unfinished_files_are_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = dir.path().join("check");
+    std::fs::create_dir_all(&store).unwrap();
+    for name in [".tmpold", ".tmpnew"] {
+        std::fs::write(store.join(name), "x").unwrap();
+    }
+    set_mtime(
+        &store.join(".tmpold"),
+        SystemTime::now() - 2 * super::KEEP_UNFINISHED,
+    );
+    fill(&store, &store_files(dir.path(), 1), 1);
+    assert!(store.join(".tmpnew").exists());
+    assert!(!store.join(".tmpold").exists());
+}
+
+#[test]
+fn a_result_is_never_kept_for_another_file_that_was_at_the_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = dir.path().join("store");
+    let here = dir.path().join("here");
+    let path = here.join("a.txt");
+    for (folder, text) in [("here", "one"), ("there", "two")] {
+        std::fs::create_dir_all(dir.path().join(folder)).unwrap();
+        std::fs::write(dir.path().join(folder).join("a.txt"), text).unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(2100));
+    let swap = |from: &str, to: &str| {
+        std::fs::rename(&here, dir.path().join(from)).unwrap();
+        std::fs::rename(dir.path().join(to), &here).unwrap();
+    };
+    let upper = |bytes: Option<Vec<u8>>| {
+        String::from_utf8(bytes?)
+            .ok()
+            .map(|text| Computed::keep(text.to_uppercase()))
+    };
+    let state = super::states(&[&path]).remove(0).unwrap();
+    swap("away", "there");
+    let cache = ResultCache::at(store, 1);
+    let value = cache.get_or_compute_known(&path, "a.txt", &state, upper);
+    assert_eq!(value.as_deref(), Some("TWO"));
+    swap("there", "away");
+    let value = cache.get_or_compute(&path, "a.txt", upper);
+    assert_eq!(value.as_deref(), Some("ONE"));
+}
+
+#[test]
 fn stores_in_an_older_format_are_removed() {
     let dir = tempfile::tempdir().unwrap();
     let store = dir.path().join("check");
