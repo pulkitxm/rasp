@@ -15,6 +15,7 @@ exclude = [".github/", "site/", "bench/", "assets/", "npm/", "packaging/", "scri
 
 [workspace]
 members = [
+  "crates/rasp-go",
   "crates/rasp-grep",
   "crates/rasp-java",
   "crates/rasp-markup-fmt",
@@ -32,6 +33,7 @@ members = [
   "crates/rasp-oxc-linter",
   "crates/rasp-oxc-macros",
   "crates/rasp-oxlint",
+  "crates/rasp-write",
 ]
 
 [workspace.package]
@@ -58,8 +60,10 @@ globset = "0.4"
 quick-xml = "0.42"
 dialoguer = { version = "0.12", default-features = false }
 grep-searcher = "0.1.18"
+rasp-go = { version = "=0.1.5", path = "crates/rasp-go" }
 rasp-grep = { version = "=0.1.5", path = "crates/rasp-grep" }
 rasp-java = { version = "=0.1.5", path = "crates/rasp-java" }
+rasp-write = { version = "=0.1.5", path = "crates/rasp-write" }
 ignore = "0.4"
 indicatif = "0.18"
 memchr = "2.8"
@@ -86,6 +90,7 @@ serde_json = { version = "1.0", features = ["preserve_order", "raw_value"] }
 serde_yaml_ng = "0.10"
 schemars = "1.2"
 json5 = "1.3"
+jsonc-parser = { version = "0.34", features = ["cst", "serde_json"] }
 configparser = { version = "3.3", features = ["indexmap"] }
 indexmap = "2"
 ec4rs = "1.2"

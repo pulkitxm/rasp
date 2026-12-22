@@ -2,6 +2,28 @@
 
 Places where `rasp fmt` deliberately prints something other than the formatter it otherwise matches, because matching it would change what the code does or renders.
 
+## YAML: template values in double braces stay together
+
+Go templates, Jinja and Helm write a value as `{{ name }}`. Without quotes, YAML reads that as a mapping inside a mapping, and Prettier 3.10.3 prints a space between the braces. The file is no template any more then. rasp prints a value that is wrapped in `{{` and `}}` as written.
+
+With the source:
+
+```text
+replicas:   {{ .Values.replicas }}
+```
+
+Prettier prints:
+
+```text
+replicas: { { .Values.replicas } }
+```
+
+rasp prints:
+
+```text
+replicas: {{ .Values.replicas }}
+```
+
 ## Swift: the line after a shebang stays on its own line
 
 swift-format 6.4.4 moves a comment that follows a `#!` line onto the `#!` line, and another one on every further run. The script then no longer starts, because the comment becomes part of the interpreter's name or arguments. It also misses a `// swift-format-ignore-file` there. rasp formats the code below the shebang on its own and puts the shebang back as written, with one blank line after it where the source had any.
@@ -96,29 +118,54 @@ rasp prints the following, which renders `<p>Read the<em>\n    docs\n  </em>toda
 
 Checked with `astro build` on Astro 7.4.14.
 
-## Java: the output is settled in one run
+## Java: a doc comment that never settles stays as written
 
-google-java-format 2.0.0 changes its own output when run again on some files. It re-indents the continuation of a long string it split, and it re-wraps some comments and doc comments. rasp repeats the formatting in memory until nothing changes and writes that result, so `rasp fmt` then `rasp fmt --check` passes.
+google-java-format 2.0.0 adds one more `<p>` on every run to a doc comment that has a paragraph before a `<pre>` inside `{@code}`. rasp leaves the doc comments of such a file as they are and formats the rest.
 
-With `style = "aosp"`, a long string argument is first split like this:
-
-```java
-        call(
-                "the first part of a string that is too long for one line and the rest of it, which"
-                    + " goes on",
-                1);
-```
-
-and the second run of google-java-format, like the first run of rasp, gives:
+With the source:
 
 ```java
-        call(
-                "the first part of a string that is too long for one line and the rest of it, which"
-                        + " goes on",
-                1);
+/**
+ * {@code
+ * a
+ *
+ * b
+ * <pre>c</pre>
+ * }
+ */
+class A {   int x;}
 ```
 
-When the result never settles, rasp leaves the doc comments, then the long strings, of that file as they are, and formats the rest.
+google-java-format prints this on its third run, and a longer comment on the next one:
+
+```java
+/**
+ * {@code a
+ *
+ * <p><p><p>b <pre>c</pre> }
+ */
+class A {
+  int x;
+}
+```
+
+rasp prints:
+
+```java
+/**
+ * {@code
+ * a
+ *
+ * b
+ * <pre>c</pre>
+ * }
+ */
+class A {
+  int x;
+}
+```
+
+A file whose long strings never settle keeps those strings as they are in the same way.
 
 ## HTML: Django and Jinja tags stay as written
 
@@ -190,6 +237,35 @@ which renders one item, Prettier prints the following on its second run, which r
 ```
 
 rasp prints the source as it is.
+
+## Markdown: a tag line directly below a list item or a quote continues its text
+
+Prettier 3.10.3 reads a line that holds only a tag as an HTML block when it follows the text of a list item or a quote. CommonMark does not let such a line end a paragraph, so on GitHub, with Hugo and with markdown-it it is part of the text. Lines after it can leave the item, and Markdown below it is printed as raw HTML. rasp reads the line as text.
+
+With the source:
+
+```text
+- a
+<br>
+b
+```
+
+Prettier prints the following, which moves `b` out of the list:
+
+```text
+- a
+<br>
+
+b
+```
+
+rasp prints:
+
+```text
+- a
+  <br>
+  b
+```
 
 ## `.inc`, `.scd`, `.yy` and `.ice` files are left alone
 
