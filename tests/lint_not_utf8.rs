@@ -1,6 +1,6 @@
 use std::process::Command;
 
-const SCRIPT: &[u8] = b"#!/bin/sh\n# caf\xe9\necho $1\n";
+const SCRIPT: &[u8] = b"#!/bin/sh\n# caf\xe9\nfoo=`date`\necho \"$foo\"\n";
 
 #[test]
 fn fix_leaves_files_that_are_not_utf8_and_fixes_the_others() {
@@ -9,7 +9,7 @@ fn fix_leaves_files_that_are_not_utf8_and_fixes_the_others() {
         ("latin.sql", &b"-- caf\xe9\nselect 1\n"[..]),
         ("latin.sh", SCRIPT),
         ("plain.sql", b"SELECT a from b\n"),
-        ("plain.sh", b"#!/bin/sh\necho $1\n"),
+        ("plain.sh", b"#!/bin/sh\nfoo=`date`\necho \"$foo\"\n"),
     ] {
         std::fs::write(project.path().join(name), text).unwrap();
     }
@@ -27,6 +27,10 @@ fn fix_leaves_files_that_are_not_utf8_and_fixes_the_others() {
     );
     assert_eq!(read("latin.sh"), SCRIPT, "{shown}");
     assert_eq!(read("latin.sql"), b"-- caf\xe9\nselect 1\n", "{shown}");
-    assert_eq!(read("plain.sh"), b"#!/bin/sh\necho \"$1\"\n", "{shown}");
+    assert_eq!(
+        read("plain.sh"),
+        b"#!/bin/sh\nfoo=$(date)\necho \"$foo\"\n",
+        "{shown}"
+    );
     assert_ne!(read("plain.sql"), b"SELECT a from b\n", "{shown}");
 }

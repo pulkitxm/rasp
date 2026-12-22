@@ -292,15 +292,16 @@ fn config_file(root: &Path, options: &TerraformLint) -> Result<Option<PathBuf>> 
     Ok(default.is_file().then_some(default))
 }
 
-fn init_plugins(root: &Path, config: &Path) -> Result<()> {
+fn init_plugins(root: &Path, config: &Path, dir: Option<&str>) -> Result<()> {
     let text = std::fs::read_to_string(config)?;
     if !text.contains("plugin ") {
         return Ok(());
     }
-    let args = [
+    let mut args = vec![
         "--init".to_owned(),
         format!("--config={}", config.display()),
     ];
+    args.extend(dir.map(|dir| format!("--chdir={dir}")));
     let output = run_tool(
         &TFLINT,
         &args,
@@ -338,28 +339,33 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf], options: &TerraformLint) -> R
         .map(|file| crate::engine::relative(root, file))
         .collect();
     let modules: BTreeSet<&str> = selected.iter().map(|file| dir_of(file)).collect();
-    let own_config = |dir: &str| {
-        (options.config.is_none() && !dir.is_empty())
-            .then(|| root.join(dir).join(CONFIG))
-            .filter(|config| config.is_file())
-    };
-    let (own, shared): (Vec<&str>, Vec<&str>) = modules
-        .into_iter()
-        .partition(|dir| own_config(dir).is_some());
+    let (own, shared): (Vec<&str>, Vec<&str>) = modules.into_iter().partition(|dir| {
+        options.config.is_none() && !dir.is_empty() && root.join(dir).join(CONFIG).is_file()
+    });
     let mut linted = if shared.is_empty() {
         Linted::default()
     } else {
         let config = config_file(root, options)?;
+        if let Some(config) = &config {
+            init_plugins(root, config, None)?;
+        }
         lint_modules(root, config.as_deref(), None, &selected, &shared)?
     };
-    for dir in own {
-        match lint_modules(
-            root,
-            own_config(dir).as_deref(),
-            Some(dir),
-            &selected,
-            &[dir],
-        ) {
+    let ready: Vec<Result<PathBuf>> = own
+        .iter()
+        .map(|dir| {
+            let config = root.join(dir).join(CONFIG);
+            init_plugins(root, &config, Some(dir))?;
+            Ok(config)
+        })
+        .collect();
+    let results: Vec<Result<Linted>> = own
+        .par_iter()
+        .zip(ready)
+        .map(|(dir, config)| lint_modules(root, Some(&config?), Some(dir), &selected, &[dir]))
+        .collect();
+    for (dir, result) in own.into_iter().zip(results) {
+        match result {
             Ok(module) => {
                 linted.found.extend(module.found);
                 linted.failed.extend(module.failed);
@@ -381,9 +387,6 @@ fn lint_modules(
     selected: &HashSet<String>,
     modules: &[&str],
 ) -> Result<Linted> {
-    if let Some(config) = config {
-        init_plugins(root, config)?;
-    }
     let report = report(root, config, dir, selected.len())?;
     let wanted = |path: &str| {
         modules.contains(&dir_of(path)) && (selected.contains(path) || !root.join(path).exists())
@@ -417,7 +420,8 @@ fn lint_modules(
             continue;
         };
         let module = failed.replace('\\', "/");
-        if !modules.contains(&module.trim_start_matches('.')) {
+        let known = if module == "." { "" } else { &module };
+        if !modules.contains(&known) {
             continue;
         }
         let errors = self::report(root, config, Some(failed), 1)?.errors;

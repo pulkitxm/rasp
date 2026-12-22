@@ -85,7 +85,7 @@ pub(crate) fn lint(root: &Path, files: &[PathBuf]) -> Result<Linted> {
         linted.failed.push(FileFailure {
             tool: ACTIONLINT.name,
             path: rel.clone(),
-            reason: "a script of 64 KiB or more is too long for ShellCheck, so the file was linted without it"
+            reason: "a script of about 64 KiB or more is too long for ShellCheck, so the file was linted without it"
                 .to_owned(),
         });
     }
