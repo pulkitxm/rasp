@@ -35,17 +35,17 @@ fn text(output: &Output) -> String {
 fn fmt_leaves_a_file_saved_while_it_was_being_formatted() {
     let project = tempfile::tempdir().unwrap();
     let tools = tempfile::tempdir().unwrap();
-    let path = project.path().join("main.go");
-    std::fs::write(&path, "package   main\n").unwrap();
-    let gofmt = tool(
+    let path = project.path().join("a.sh");
+    std::fs::write(&path, "echo   a\n").unwrap();
+    let shfmt = tool(
         tools.path(),
-        "gofmt",
-        "cat > /dev/null\nprintf 'package   main\\n\\nvar saved = 1\\n' > main.go\nprintf 'package main\\n'",
+        "shfmt",
+        "cat > /dev/null\nprintf 'echo   a\\necho saved\\n' > a.sh\nprintf 'echo a\\n'",
     );
-    let output = rasp(project.path(), &["fmt"], "RASP_GOFMT", &gofmt);
+    let output = rasp(project.path(), &["fmt"], "RASP_SHFMT", &shfmt);
     assert_eq!(
         std::fs::read_to_string(&path).unwrap(),
-        "package   main\n\nvar saved = 1\n"
+        "echo   a\necho saved\n"
     );
     assert_eq!(output.status.code(), Some(2), "{}", text(&output));
     assert!(
