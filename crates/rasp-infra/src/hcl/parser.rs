@@ -315,6 +315,9 @@ impl<'a, 't> Parser<'a, 't> {
         loop {
             self.skip_newlines();
             let token = self.peek();
+            if limit::step() {
+                return Err(self.fail_always(token.span, OUT_OF_TIME));
+            }
             if token.kind != end && token.kind != Kind::Ident {
                 if let (Kind::End, Some(open)) = (token.kind, open) {
                     return Err(self.unclosed(open, "`}`"));
@@ -507,6 +510,9 @@ impl<'a, 't> Parser<'a, 't> {
         }
         let before = self.errors;
         let span = self.current().span;
+        if limit::step() {
+            return Err(self.fail_always(span, OUT_OF_TIME));
+        }
         self.depth += 1;
         let result = self.checked(Self::conditional);
         self.depth -= 1;

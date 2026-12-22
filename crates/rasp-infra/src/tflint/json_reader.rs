@@ -1,5 +1,6 @@
 use super::json::{Json, Member, Problem, first};
 use crate::hcl::ast::Name;
+use crate::limit;
 use crate::text::Span;
 
 const MAX_DEPTH: usize = 128;
@@ -69,7 +70,7 @@ fn scan(text: &str) -> Vec<Token> {
             span: Span::new(at, at + length),
         });
         at += length;
-        if kind == Kind::Invalid {
+        if kind == Kind::Invalid || limit::step() {
             break;
         }
     }
@@ -226,6 +227,10 @@ impl<'a> Reader<'a> {
 
     fn value(&mut self) -> Option<Json<'a>> {
         let token = self.current();
+        if limit::step() {
+            self.at = self.tokens.len();
+            return None;
+        }
         let word = token.span.text(self.text);
         let value = match token.kind {
             Kind::OpenBrace | Kind::OpenBracket => {

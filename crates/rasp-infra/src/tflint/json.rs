@@ -1,6 +1,9 @@
+use std::collections::HashSet;
+
 use super::json_reader::{decode, string_length};
 use crate::hcl::ast::{Attribute, Block, Body, Expr, ExprKind, Item, Label, Name, Part, Template};
 use crate::hcl::{lexer, parser};
+use crate::limit;
 use crate::text::Span;
 
 pub(super) type Problem = (Span, String);
@@ -78,6 +81,12 @@ pub(super) fn terraform(path: &[&str]) -> Option<usize> {
 
 pub(super) type Schema = fn(&[&str]) -> Option<usize>;
 
+#[derive(Default)]
+struct Items<'a> {
+    all: Vec<Item<'a>>,
+    names: HashSet<&'a str>,
+}
+
 pub(super) struct Converter<'a> {
     shadow: &'a str,
     pub(super) errors: Vec<Problem>,
@@ -114,15 +123,18 @@ impl<'a> Converter<'a> {
     }
 
     pub(super) fn body(&mut self, value: &Json<'a>, path: &[&str], schema: Schema) -> Body<'a> {
-        let mut body = Body {
-            items: Vec::new(),
+        let mut items = Items::default();
+        self.fill(value, path, schema, &mut items);
+        Body {
+            items: items.all,
             end: value.span().end,
-        };
-        self.fill(value, path, schema, &mut body.items);
-        body
+        }
     }
 
-    fn fill(&mut self, value: &Json<'a>, path: &[&str], schema: Schema, items: &mut Vec<Item<'a>>) {
+    fn fill(&mut self, value: &Json<'a>, path: &[&str], schema: Schema, items: &mut Items<'a>) {
+        if limit::step() {
+            return;
+        }
         match value {
             Json::Array(values, _) if path != ["locals"] => {
                 for value in values {
@@ -153,7 +165,7 @@ impl<'a> Converter<'a> {
         member: &Member<'a>,
         path: &[&str],
         schema: Schema,
-        items: &mut Vec<Item<'a>>,
+        items: &mut Items<'a>,
     ) {
         if member.name.text == "//" {
             return;
@@ -169,16 +181,13 @@ impl<'a> Converter<'a> {
             } else {
                 self.expression(&member.value)
             };
-            let again = items.iter().any(
-                |item| matches!(item, Item::Attribute(known) if known.name.text == member.name.text),
-            );
-            if again {
+            if !items.names.insert(member.name.text) {
                 self.errors.push((
                     member.name.span,
                     format!("the argument `{}` is set more than once", member.name.text),
                 ));
             }
-            items.push(Item::Attribute(Attribute {
+            items.all.push(Item::Attribute(Attribute {
                 name: member.name,
                 value,
             }));
@@ -197,7 +206,7 @@ impl<'a> Converter<'a> {
         name: Name<'a>,
         value: &Json<'a>,
         (missing, labels): (usize, Vec<Label<'a>>),
-        (path, schema, items): (&[&str], Schema, &mut Vec<Item<'a>>),
+        (path, schema, items): (&[&str], Schema, &mut Items<'a>),
     ) {
         let open = first(value.span());
         if missing == 0 {
@@ -208,7 +217,7 @@ impl<'a> Converter<'a> {
             };
             for value in bodies {
                 let body = self.body(value, path, schema);
-                items.push(Item::Block(Block {
+                items.all.push(Item::Block(Block {
                     name,
                     labels: labels.clone(),
                     open,

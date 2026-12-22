@@ -1,6 +1,7 @@
 use super::ast::{Attribute, Block, Body, Expr, ExprKind, For, Item, Name, Part, Step, Template};
 use super::format::{legacy_type, wrapped};
 use super::label::decode;
+use crate::limit;
 
 pub(super) fn same_body(before: &Body<'_>, after: &Body<'_>, top: bool) -> bool {
     all(&before.items, &after.items, |left, right| {
@@ -84,6 +85,9 @@ fn same_option(left: Option<&Expr<'_>>, right: Option<&Expr<'_>>) -> bool {
 }
 
 fn same(left: &Expr<'_>, right: &Expr<'_>) -> bool {
+    if limit::step() {
+        return true;
+    }
     match (&left.kind, &right.kind) {
         (ExprKind::Number(left), ExprKind::Number(right))
         | (ExprKind::Variable(left), ExprKind::Variable(right)) => left == right,

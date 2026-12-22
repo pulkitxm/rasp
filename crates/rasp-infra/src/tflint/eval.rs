@@ -32,13 +32,19 @@ pub(super) struct Scope<'m, 'a> {
     pub(super) variables: HashMap<String, Value>,
     pub(super) wrong: HashMap<String, (usize, Span)>,
     pub(super) locals: HashMap<&'a str, (usize, &'m Expr<'a>)>,
-    pub(super) calls: Vec<(usize, &'m Attribute<'a>)>,
+    calls: HashMap<&'a str, Vec<(usize, &'m Attribute<'a>)>>,
     known: RefCell<HashMap<&'a str, Value>>,
-    clean: RefCell<HashSet<usize>>,
+    todo: RefCell<HashMap<&'a str, Vec<usize>>>,
     held: Cell<usize>,
 }
 
-impl Scope<'_, '_> {
+impl<'m, 'a> Scope<'m, 'a> {
+    pub(super) fn add_call(&mut self, file: usize, attribute: &'m Attribute<'a>) {
+        let same = self.calls.entry(attribute.name.text).or_default();
+        let todo = self.todo.get_mut().entry(attribute.name.text).or_default();
+        todo.push(same.len());
+        same.push((file, attribute));
+    }
     pub(super) fn new(base: PathBuf, module: String) -> Self {
         Self {
             base,
@@ -315,30 +321,41 @@ impl<'m, 'a> Evaluator<'m, 'a> {
         let outer = self.file;
         let active = std::mem::take(&mut self.active);
         let before = self.problems.len();
-        for (index, (file, attribute)) in scope.calls.iter().enumerate() {
-            if scope.clean.borrow().contains(&index) {
+        let inputs = std::mem::take(&mut self.inputs);
+        for name in inputs
+            .iter()
+            .map(String::as_str)
+            .chain(["count", "for_each"])
+        {
+            let Some((name, calls)) = scope.calls.get_key_value(name) else {
                 continue;
+            };
+            let mut todo = scope.todo.take();
+            if let Some(todo) = todo.get_mut(name) {
+                todo.retain(|index| calls.get(*index).is_some_and(|call| !self.is_clean(*call)));
             }
-            if limit::step() {
-                break;
-            }
-            let outer = std::mem::take(&mut self.cut);
-            let before = self.problems.len();
-            if matches!(attribute.name.text, "count" | "for_each") {
-                _ = repeat(*file, attribute, self);
-            } else if self.inputs.contains(attribute.name.text) {
-                _ = self.resolve(*file, &attribute.value);
-            } else {
-                continue;
-            }
-            if self.problems.len() == before && !self.cut {
-                _ = scope.clean.borrow_mut().insert(index);
-            }
-            self.cut |= outer;
+            _ = scope.todo.replace(todo);
         }
+        self.inputs = inputs;
         self.file = outer;
         self.active = active;
         self.problems.len() == before
+    }
+
+    fn is_clean(&mut self, (file, attribute): (usize, &'m Attribute<'a>)) -> bool {
+        if limit::step() {
+            return true;
+        }
+        let outer = std::mem::take(&mut self.cut);
+        let before = self.problems.len();
+        if matches!(attribute.name.text, "count" | "for_each") {
+            _ = repeat(file, attribute, self);
+        } else {
+            _ = self.resolve(file, &attribute.value);
+        }
+        let clean = self.problems.len() == before && !self.cut;
+        self.cut |= outer;
+        clean
     }
 
     fn local(&mut self, scope: &'m Scope<'m, 'a>, name: &'a str) -> Option<Value> {
