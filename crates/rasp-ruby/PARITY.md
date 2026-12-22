@@ -20,9 +20,9 @@ Last update: 2026-12-22, 09:20 UTC.
 Lint except `Lint/Syntax`, and Style except the last 32 cops. Nothing is wired into rasp's commands.
 
 The rows for the ported cops were measured with these 579 cops and with the configuration, options and
-versions that the projects really use: 196776 offenses with the same cop, line and column. The only
-offenses of RuboCop there that rasp-ruby does not report come from the cops that are not ported (57
-offenses of 6 cops) and from the project's own plugins.
+versions that the projects really use: 196776 offenses with the same cop, line and column. 128
+more offenses are not compared: 57 of 5 cops that are not ported, 15 of `Lint/RedundantCopDisableDirective`,
+which depends on all other cops, and 56 of the plugins rubocop-minitest and rubocop-rspec.
 
 The row for `--autocorrect` covers the projects whose reference run is finished. 30 of its files are
 not compared, because a cop that is not ported corrects them.
@@ -33,8 +33,8 @@ compared by cop, line, column and whether they were corrected.
 Other checks:
 
 - Each cop alone, with 8 sets of options, on the snippets of RuboCop's own test suite and on real
-  files: 121993 results for Layout and 133735 for 270 other cops, all identical but 6, which are
-  corrected since then.
+  files: 121993 results for Layout, all identical, and 267 other cops with 133741 identical and 6
+  different results. The cause of the 6, the escapes for control characters, is corrected since then.
 - The resolved configuration of all 306 projects in the test data that have a `.rubocop.yml`: all
   identical, 103597 cop configurations. This covers `inherit_from`, `inherit_gem`, `inherit_mode`
   and nested directories.
