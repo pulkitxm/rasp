@@ -687,6 +687,107 @@ fn a_doctor_run_that_crashes_reports_no_score() {
     assert!(!stdout(&output).contains("/100"), "{}", text(&output));
 }
 
+#[test]
+fn a_stopped_engine_still_reports_what_it_wrote() {
+    let names: Vec<String> = (0..60).map(|n| format!("a{n:02}")).collect();
+    let files: Vec<(String, &str)> = names
+        .iter()
+        .flat_map(|name| {
+            [
+                (format!("{name}.css"), "a{b:c;}"),
+                (format!("{name}.py"), "import os\n"),
+                (format!("{name}.txt"), "recieve\n"),
+            ]
+        })
+        .collect();
+    let files: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(name, text)| (name.as_str(), *text))
+        .collect();
+    let written = |project: &Project, kind: &str| {
+        files
+            .iter()
+            .filter(|(name, text)| name.ends_with(kind) && project.read(name) != *text)
+            .count()
+    };
+    for (arguments, engine, kind) in [
+        (&["fmt", "."][..], "the CSS formatter", ".css"),
+        (
+            &["lint", "--fix", "--output-format", "full", "."],
+            "ruff",
+            ".py",
+        ),
+        (
+            &["spell", "--fix", "--format", "json", "."],
+            "spell",
+            ".txt",
+        ),
+    ] {
+        let project = Project::new(&files);
+        let crashes: Vec<String> = (3..6).map(|n| format!("{engine}={n}{kind}")).collect();
+        let output = project.rasp(arguments, &crashes.join(","));
+        assert_eq!(output.status.code(), Some(2), "{}", text(&output));
+        assert_eq!(times(&output, "so it was stopped and did not finish"), 1);
+        let count = written(&project, kind);
+        let said = match arguments[0] {
+            "fmt" => stdout(&output).contains(&format!("formatted {count} file")),
+            "lint" => {
+                count == 0 || stdout(&output).contains(&format!("({count} fixed, 0 remaining)"))
+            }
+            _ => json(&output)["summary"]["fixesApplied"] == count,
+        };
+        assert!(said, "{count} {kind}: {}", text(&output));
+    }
+}
+
+#[test]
+fn a_crash_in_a_check_does_not_end_the_mcp_server() {
+    let project = Project::new(&[
+        ("rasp.toml", ""),
+        ("a.sh", "<<<<<<< a\n=======\n>>>>>>> b\n"),
+        ("b.sh", "echo\n"),
+    ]);
+    let request = |id: u8, method: &str, params: serde_json::Value| {
+        serde_json::json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })
+            .to_string()
+            + "\n"
+    };
+    let input = [
+        request(
+            1,
+            "tools/call",
+            serde_json::json!({ "name": "check", "arguments": {} }),
+        ),
+        request(2, "ping", serde_json::json!({})),
+    ]
+    .concat();
+    let output = piped(&project, &["mcp"], "check=b.sh", &input);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output));
+    let replies: Vec<serde_json::Value> = stdout(&output)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(replies.len(), 2, "{replies:?}");
+    let check = replies.iter().find(|reply| reply["id"] == 1).unwrap();
+    let result = &check["result"]["structuredContent"];
+    assert_eq!(result["errors"], 3, "{check}");
+    assert!(result["failed"].to_string().contains("b.sh"), "{check}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_run_that_cannot_write_to_its_temporary_folder_still_goes_on() {
+    let project = Project::new(&[("a.css", "a{b:c;}"), ("b.css", "a{b:c;}")]);
+    let output = project
+        .command(&["fmt", "."])
+        .env("RASP_CRASH_ON", "the CSS formatter=a.css")
+        .env("TMPDIR", "/nonexistent")
+        .output()
+        .unwrap();
+    assert_left_out(&output, "the CSS formatter", "a.css");
+    assert_ne!(project.read("b.css"), "a{b:c;}");
+}
+
 fn stopped(project: &Project, arguments: &[&str], crashes: &str, how: &str) -> Output {
     let output = project
         .command(arguments)

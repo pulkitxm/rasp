@@ -409,14 +409,14 @@ mod checker {
                 if count.is_multiple_of(64) {
                     progress(count);
                 }
-                let Some(_working) = rasp_crash::working(ENGINE, path) else {
-                    return Vec::new();
-                };
                 let before = fixed_before(path);
                 if let Some(before) = before {
                     _ = fixed_files.fetch_add(1, Ordering::Relaxed);
                     _ = fixes_applied.fetch_add(before, Ordering::Relaxed);
                 }
+                let Some(_working) = rasp_crash::working(ENGINE, path) else {
+                    return Vec::new();
+                };
                 let rel = engine::relative(request.root, path);
                 let level = plan.engine_level(RULE, &rel);
                 let Some(resolved) = speller.policy(path).filter(|_| level != Severity::Off) else {

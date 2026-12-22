@@ -171,7 +171,9 @@ fn fix_files(root: &Path, files: &[PathBuf]) -> Result<usize> {
     let (linter, config) = linter(root, true)?;
     let mut fixed = 0;
     for file in files {
+        let before = rasp_crash::kept(FIXED, file).is_some();
         let Some(_working) = rasp_crash::working(ENGINE, file) else {
+            fixed += usize::from(before);
             continue;
         };
         let Ok(text) = std::fs::read_to_string(file) else {
@@ -182,8 +184,8 @@ fn fix_files(root: &Path, files: &[PathBuf]) -> Result<usize> {
             let written = || rasp_crash::keep(FIXED, file, String::new());
             crate::engine::overwrite(file, &text, &updated, written)?;
             fixed += 1;
-        } else if rasp_crash::kept(FIXED, file).is_some() {
-            fixed += 1;
+        } else {
+            fixed += usize::from(before);
         }
     }
     Ok(fixed)

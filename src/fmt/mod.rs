@@ -777,7 +777,7 @@ pub(crate) fn run(
                         progress(count);
                     }
                     let Some(_working) = rasp_crash::working(kind.engine(), path) else {
-                        return Some((left_out(kind.engine(), path, rel), None));
+                        return Some((left_out(kind.engine(), path, rel, mode), None));
                     };
                     if let Kind::External(formatter) = kind {
                         return external(&caches, *formatter, path, rel, resolver.external(), mode)
@@ -853,7 +853,11 @@ pub(crate) fn run(
     Ok(report)
 }
 
-fn left_out(engine: &str, path: &Path, rel: &str) -> FileOutcome {
+fn left_out(engine: &str, path: &Path, rel: &str, mode: &Mode) -> FileOutcome {
+    let before = clean(path, rel, mode);
+    if matches!(before, FileOutcome::Changed(_)) {
+        return before;
+    }
     rasp_crash::tell(engine, path);
     FileOutcome::Failed(Failed {
         path: rel.to_owned(),
@@ -1109,7 +1113,7 @@ fn format_batch(
     let mut active = Vec::with_capacity(files.len());
     for (path, rel, _) in files {
         let Some(_working) = rasp_crash::working(tool.name(), path) else {
-            outcomes.push((left_out(tool.name(), path, rel), None));
+            outcomes.push((left_out(tool.name(), path, rel, mode), None));
             continue;
         };
         let pending = match caches.lookup(tool, path, rel) {

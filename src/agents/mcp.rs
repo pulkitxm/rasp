@@ -118,9 +118,11 @@ fn tools() -> Value {
                     "omitted": { "type": "integer", "description": "Findings left out of `diagnostics`; pass fewer paths to see them" },
                     "errors": { "type": "integer" },
                     "warnings": { "type": "integer" },
-                    "files_checked": { "type": "integer" }
+                    "files_checked": { "type": "integer" },
+                    "fixed": { "type": "integer", "description": "Always 0; use `fix` to write fixes" },
+                    "failed": { "type": "array", "items": {}, "description": "Files or tools that could not run; these files were not checked" }
                 },
-                "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked"]
+                "required": ["diagnostics", "omitted", "errors", "warnings", "files_checked", "fixed", "failed"]
             },
             "annotations": read_only()
         },
@@ -286,9 +288,8 @@ fn call(params: &Value, cancelled: &AtomicBool) -> Result<Value, String> {
         return Err("`arguments` must be a JSON object".to_owned());
     }
     let outcome = match name {
-        "check" => tool_check(&args),
+        "check" | "lint" | "spell" => commands::findings(name, &args, cancelled),
         "fix" => tool_fix(&args, cancelled),
-        "lint" | "spell" => commands::findings(name, &args, cancelled),
         "format" => commands::format(&args, cancelled),
         "deadcode" => commands::deadcode(&args, cancelled),
         "audit" => audit::audit(&args, cancelled),
@@ -405,36 +406,6 @@ pub(super) fn path_args(args: &Value, root: &Path) -> Result<Vec<PathBuf>, ToolE
             Ok(path)
         })
         .collect()
-}
-
-fn tool_check(args: &Value) -> ToolResult {
-    let _reading = FILES.read().unwrap_or_else(PoisonError::into_inner);
-    let (root, config) = project()?;
-    let paths = path_args(args, &root)?;
-    let only = if bool_arg(args, "changed")? {
-        Some(changed_files(&root).map_err(|e| {
-            ToolError(format!(
-                "{e:#}; `changed` needs a git repository, call without it to check everything"
-            ))
-        })?)
-    } else {
-        None
-    };
-    let outcome = check(&root, &config, paths, only, false).map_err(|e| fail(&e))?;
-    let found = outcome
-        .diagnostics
-        .iter()
-        .map(serde_json::to_value)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| fail(&anyhow!(e)))?;
-    let (diagnostics, omitted) = limited(found);
-    Ok(json!({
-        "diagnostics": diagnostics,
-        "omitted": omitted,
-        "errors": outcome.count(Severity::Error),
-        "warnings": outcome.count(Severity::Warn),
-        "files_checked": outcome.files_checked
-    }))
 }
 
 fn tool_fix(args: &Value, cancelled: &AtomicBool) -> ToolResult {

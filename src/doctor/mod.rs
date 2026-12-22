@@ -180,6 +180,7 @@ fn gate(
     min_score: Option<u8>,
     score: u8,
     only_new: bool,
+    engines: &[engines::EngineRun],
 ) -> Gate {
     let mut reasons = Vec::new();
     let new = if only_new { "new " } else { "" };
@@ -208,6 +209,12 @@ fn gate(
     {
         reasons.push(format!("score {score} is below {min}"));
     }
+    reasons.extend(
+        engines
+            .iter()
+            .filter(|engine| engine.status == engines::Status::Failed)
+            .map(|engine| format!("{} failed", engine.name)),
+    );
     Gate {
         passed: reasons.is_empty(),
         reasons,
@@ -509,6 +516,7 @@ fn build(
         args.min_score.or(doctor.min_score),
         head.scored.score,
         has_base,
+        &head.engines,
     );
     let shown: BTreeSet<Category> = args.category.iter().copied().collect();
     let visible: Vec<Finding> = head
@@ -520,7 +528,7 @@ fn build(
     let partial = head
         .engines
         .iter()
-        .any(|engine| engine.status == engines::Status::Unavailable);
+        .any(|engine| engine.status.left_files_out());
     let (base, fixed) = compared.map_or((None, Vec::new()), |(base, fixed)| (Some(base), fixed));
     let mut unsupported = effective.unsupported.clone();
     unsupported.extend(notes);

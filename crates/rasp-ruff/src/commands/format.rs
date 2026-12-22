@@ -253,16 +253,18 @@ fn format_or_leave_out(
     range: Option<FormatRange>,
     cache: Option<&Cache>,
 ) -> Result<FormatResult, FormatCommandError> {
+    let written = rasp_crash::kept(ENGINE, path).is_some();
     if let Some(reason) = rasp_crash::left_out(ENGINE, path) {
+        if written {
+            return Ok(FormatResult::Formatted);
+        }
         rasp_crash::tell(ENGINE, path);
         return Err(FormatCommandError::Crashed(path.to_path_buf(), reason));
     }
     let _working = rasp_crash::working(ENGINE, path);
     let result = format_path(path, project, overrides, source_type, mode, range, cache)?;
     Ok(match result {
-        FormatResult::Unchanged if rasp_crash::kept(ENGINE, path).is_some() => {
-            FormatResult::Formatted
-        }
+        FormatResult::Unchanged if written => FormatResult::Formatted,
         result => result,
     })
 }
