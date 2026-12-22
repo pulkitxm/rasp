@@ -151,13 +151,13 @@ fn wide_matrix(rows: usize, excludes: usize) -> String {
     let items: Vec<String> = (0..rows)
         .map(|index| format!("{{a: *b, i: {index}, z: 0}}"))
         .collect();
-    let excluded: Vec<String> = (0..excludes)
+    let removed: Vec<String> = (0..excludes)
         .map(|index| format!("{{v: {{a: *b, i: {rows}, z: '${{{{ github.sha }}}}{index}'}}}}"))
         .collect();
     format!(
         "env:\n  B: &b [{shared}]\non: push\njobs:\n  a:\n    strategy:\n      matrix:\n        v: [{}]\n        exclude: [{}]\n    runs-on: ubuntu-latest\n    steps: [{{run: make}}]\n",
         items.join(","),
-        excluded.join(",")
+        removed.join(",")
     )
 }
 
@@ -176,7 +176,7 @@ fn an_incomplete_check_is_always_reported() {
         );
     }
     let labels: Vec<String> = (0..20_000).map(|index| format!("l{index}")).collect();
-    let uses = ["'${{ matrix.v }}'"; 20_000].join(",");
+    let uses = vec!["'${{ matrix.v }}'"; 20_000].join(",");
     let source = format!(
         "on: push\njobs:\n  a:\n    strategy: {{matrix: {{v: [{}]}}}}\n    runs-on: [{uses}]\n    steps: [{{run: make}}]\n",
         labels.join(",")

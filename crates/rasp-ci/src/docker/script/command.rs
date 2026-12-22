@@ -62,6 +62,14 @@ impl Reader<'_> {
             });
             return self.nested(Self::command);
         }
+        if self.eat_keyword("coproc") {
+            self.skip_blanks();
+            self.coprocess_name();
+            if !self.command_follows() {
+                return Ok(());
+            }
+            return self.nested(Self::command);
+        }
         let condition = self.starts_with("[");
         if !self.compound()? {
             return self.simple();
@@ -71,6 +79,18 @@ impl Reader<'_> {
             return Err(Halt::Early);
         }
         after
+    }
+
+    fn coprocess_name(&mut self) {
+        let rest = || self.chars.iter().skip(self.position);
+        let is_name = |c: &&char| c.is_ascii_alphanumeric() || **c == '_';
+        let is_blank = |c: &&char| matches!(c, ' ' | '\t');
+        let name = rest().take_while(is_name).count();
+        let blanks = rest().skip(name).take_while(is_blank).count();
+        let body = name + blanks;
+        if name > 0 && blanks > 0 && matches!(self.at(body), Some('{' | '(')) {
+            self.advance(body);
+        }
     }
 
     fn after_compound(&mut self) -> Step<()> {

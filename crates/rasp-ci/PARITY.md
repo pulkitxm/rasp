@@ -64,7 +64,8 @@ The comparison reruns actionlint on such a file up to 40 times. It accepts the f
 - Shell code goes through the `ShellLinter` trait in `src/shell.rs`, so that the shell linter can be plugged in later. The comparison uses the official shellcheck behind that trait.
 - `libyaml-safer` was tried first as the YAML parser and dropped. It panics when a block scalar ends the file without a line break, which 73 of the workflows do. The scanner and parser that actionlint itself uses are ported instead.
 - actionlint is no longer an external tool, so `RASP_ACTIONLINT` has no effect, and rasp says so when it is set. shellcheck stays a managed download until the shell linter is ready, and rasp gives it all scripts of a run in batches.
-- YAML nested more than 1,000 levels deep is refused with an error.
+- YAML nested more than 200 levels deep is refused with an error.
+- The `ignore` patterns of `actionlint.yaml` use the syntax of Go, and patterns that Go refuses are refused. `parity/patterns.go` writes random patterns with the answers of Go, and the ignored test `random_go_patterns_match_the_same_texts` in `src/actions/project.rs` compares them.
 
 ### Run it
 
@@ -90,6 +91,7 @@ Last run, 2026-12-22:
 | Files named like a Dockerfile in the modules                     | 1,114 | 2,704       | 1,114     | 0                | 0         |
 | Randomly mutated Dockerfiles of them, seeds 701 and 702          | 2,000 | not counted | 1,999     | 0                | 1         |
 | Random instructions made from Dockerfile syntax, seeds 21 and 22 | 8,000 | not counted | 7,988     | 9                | 3         |
+| Random `$((` and `((` scripts, rule names only, seeds 31 and 32  | 8,000 | not counted | 7,998     | 0                | 2         |
 
 The first run on the 1,114 files had one difference: a dot inside a variable, as in `FROM ${A:-host.io/b}`, was taken for the name of a registry. It is fixed.
 
@@ -98,6 +100,7 @@ python3 crates/rasp-ci/parity/docker_reference.py CORPUS CACHE HADOLINT
 SHELLCHECK=SHELLCHECK target/debug/examples/docker_lint compare CORPUS CACHE
 HADOLINT=HADOLINT SHELLCHECK=SHELLCHECK python3 crates/rasp-ci/parity/docker_mutate.py CORPUS target/debug/examples/docker_lint 1000 701
 HADOLINT=HADOLINT SHELLCHECK=SHELLCHECK python3 crates/rasp-ci/parity/docker_grammar.py target/debug/examples/docker_lint 4000 21
+HADOLINT=HADOLINT SHELLCHECK=SHELLCHECK python3 crates/rasp-ci/parity/docker_arithmetic.py target/debug/examples/docker_lint 4000 31
 ```
 
 Earlier run, commit `858c2bc`:

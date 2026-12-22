@@ -733,6 +733,26 @@ const HEREDOCS: &[Case] = &[
 ];
 
 const SHELL_SYNTAX: &[Case] = &[
+    ("", "FROM a:1\nRUN coproc sudo ls\n", &["DL3004 2:1 error"]),
+    (
+        "",
+        "FROM a:1\nRUN coproc NAME { cd /x; }\n",
+        &["DL3003 2:1 warning"],
+    ),
+    ("", "FROM a:1\nRUN coproc NAME sudo ls\n", &[]),
+    (
+        "",
+        "FROM a:1\nRUN echo $((cd /x; ls))\n",
+        &["DL3003 2:1 warning"],
+    ),
+    ("", "FROM a:1\nRUN x=$((sudo ls))\n", &["DL3004 2:1 error"]),
+    ("", "FROM a:1\nRUN ((sudo a && b))\n", &["DL3004 2:1 error"]),
+    ("", "FROM a:1\nRUN ((sudo - ls))\n", &[]),
+    (
+        "",
+        "FROM a:1\nRUN echo $((sudo + a[1 + $b]++, ~c ? -1 : \"d\"))\n",
+        &[],
+    ),
     (
         "",
         "FROM a:1\nRUN if a; then sudo b; fi\n",

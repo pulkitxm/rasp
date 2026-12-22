@@ -1,5 +1,9 @@
+use regex::{Regex, RegexBuilder};
+
 use std::fmt::Write as _;
 
+const SIZE_LIMIT: usize = 256 << 20;
+const NEST_LIMIT: u32 = 1000;
 const MAX_REPEAT: u32 = 1000;
 const POSIX_CLASSES: [&str; 14] = [
     "alnum", "alpha", "ascii", "blank", "cntrl", "digit", "graph", "lower", "print", "punct",
@@ -415,4 +419,11 @@ pub(super) fn translate(pattern: &str) -> Result<String, String> {
         }
     }
     translator.fault.map_or(Ok(translator.out), Err)
+}
+
+pub(crate) fn compile(translated: &str) -> Result<Regex, regex::Error> {
+    RegexBuilder::new(translated)
+        .size_limit(SIZE_LIMIT)
+        .nest_limit(NEST_LIMIT)
+        .build()
 }

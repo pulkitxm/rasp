@@ -80,7 +80,7 @@ impl Reader<'_> {
         for child in &node.content {
             let pattern = &self.decoder.node(*child).value;
             let compiled = go_regex::translate(pattern).and_then(|pattern| {
-                Regex::new(&pattern).map_err(|error| {
+                go_regex::compile(&pattern).map_err(|error| {
                     let reason = error.to_string();
                     reason.lines().last().unwrap_or_default().to_owned()
                 })
@@ -252,9 +252,10 @@ mod tests {
             (r"\<a\>", "b <a>", true),
             (r"\141\012", "a\n", true),
             ("(?)a(?ii-s:B)", "ab", true),
+            (r"^\p{L}{0,1000}!", "a!", true),
             ("a{01}", "a{01}", true),
         ] {
-            let regex = Regex::new(&go_regex::translate(pattern).unwrap()).unwrap();
+            let regex = go_regex::compile(&go_regex::translate(pattern).unwrap()).unwrap();
             assert_eq!(regex.is_match(text), matches, "{pattern}");
         }
     }
@@ -306,8 +307,9 @@ mod tests {
         for line in std::fs::read_to_string(file).unwrap().lines() {
             let (pattern, matches): (String, Option<std::collections::BTreeMap<String, bool>>) =
                 serde_json::from_str(line).unwrap();
-            let compiled = go_regex::translate(&pattern)
-                .and_then(|text| Regex::new(&text).map_err(|error| format!("{text}: {error}")));
+            let compiled = go_regex::translate(&pattern).and_then(|text| {
+                go_regex::compile(&text).map_err(|error| format!("{text}: {error}"))
+            });
             compared += 1;
             match (compiled, matches) {
                 (Err(_), None) => {}
