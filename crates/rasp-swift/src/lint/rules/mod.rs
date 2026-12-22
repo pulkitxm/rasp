@@ -7,6 +7,7 @@ mod line_length;
 mod no_fallthrough_only;
 mod non_optional_string_data_conversion;
 mod trailing_whitespace;
+mod xctfail_message;
 
 use super::file::File;
 use super::options::{Options, Severity};
@@ -68,4 +69,5 @@ pub static RULES: &[Rule] = &[
     no_fallthrough_only::RULE,
     non_optional_string_data_conversion::RULE,
     trailing_whitespace::RULE,
+    xctfail_message::RULE,
 ];
