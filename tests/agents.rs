@@ -1194,3 +1194,27 @@ fn opencode_settings_go_into_the_file_the_project_has() {
         );
     }
 }
+
+#[test]
+fn init_agents_leaves_a_settings_file_that_repeats_a_key_as_it_was() {
+    let dir = git_repo();
+    let path = dir.path().join(".cursor/mcp.json");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let before = "{\n  // old\n  \"mcpServers\": {},\n  \"mcpServers\": { \"db\": { \"command\": \"db-mcp\" } }\n}\n";
+    std::fs::write(&path, before).unwrap();
+    let output = rasp(dir.path(), &["init", "--agents", "cursor"], "");
+    let stderr = text(&output.stderr);
+    assert_ne!(output.status.code(), Some(0), "{stderr}");
+    assert!(stderr.contains("more than once"), "{stderr}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+    let output = rasp(dir.path(), &["init", "--agents", "cursor", "--undo"], "");
+    let stderr = text(&output.stderr);
+    assert_ne!(output.status.code(), Some(0), "{stderr}");
+    assert!(stderr.contains("more than once"), "{stderr}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+    let unrelated = "{\n  \"note\": 1,\n  \"note\": 2\n}\n";
+    std::fs::write(&path, unrelated).unwrap();
+    drop(init(dir.path(), &["cursor"]));
+    drop(init(dir.path(), &["cursor", "--undo"]));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), unrelated);
+}
