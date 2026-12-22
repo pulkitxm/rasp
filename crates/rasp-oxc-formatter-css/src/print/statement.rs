@@ -373,6 +373,7 @@ pub(super) fn write_declaration_until<'a>(
     let value_start = decl.value.first().map(|value| value.span().start);
     let between_upper = value_start.unwrap_or(colon_end);
     let trimmed_between = source.slice_range(name_span.end, between_upper).trim_ascii();
+    let mut between_breaks = false;
     // A Less merge marker (`prop+: val` / `prop+_: val`)
     // glues to the property name and its spaces drop, leaving only `:`
     // (as Prettier since #19517; the SPACED `+_` is ours alone, postcss-less cannot parse it).
@@ -397,7 +398,7 @@ pub(super) fn write_declaration_until<'a>(
         {
             write!(f, space());
         }
-        write_between(name_span.end, colon_end, value_start, f);
+        between_breaks = write_between(name_span.end, colon_end, value_start, f);
     }
     // A custom property's whitespace-only value is printed as written, `!important` glued to it
     let mut verbatim_empty_value = false;
@@ -498,7 +499,7 @@ pub(super) fn write_declaration_until<'a>(
                 no_break: prop_lower == "composes",
                 // Prettier's printer counts a multi-line between's FULL width,
                 // so the first trailing comment always wraps.
-                tail_break: tail_end.is_none() && trimmed_between.contains('\n'),
+                tail_break: between_breaks,
                 ..ValueContext::default()
             };
 
@@ -545,17 +546,18 @@ pub(super) fn write_declaration_until<'a>(
 /// postcss-less keeps `//` comments out of `raws.between`: the first one follows it on its line,
 /// the others stay pending.
 /// When its last line holds a `//` (`lastLineHasInlineComment`) the value starts the next line.
+/// Returns whether what it wrote before the value spans lines.
 pub(super) fn write_between(
     name_end: u32,
     colon_end: u32,
     value_start: Option<u32>,
     f: &mut CssFormatter<'_, '_>,
-) {
+) -> bool {
     let source = f.context().source_text();
     let Some(value_start) = value_start else {
         let _ = f.context().comments().take_before(colon_end);
         write!(f, text(source.slice_range(name_end, colon_end).trim_ascii()));
-        return;
+        return false;
     };
     let comment = f
         .context()
@@ -570,7 +572,7 @@ pub(super) fn write_between(
         let _ = f.context().comments().take_before(comment.span.end);
         write!(f, [text(head), space(), text(source.text_for(&comment.span).trim_end())]);
         write_value_line(value_start, f);
-        return;
+        return head.contains('\n');
     }
     let between = source.slice_range(name_end, value_start).trim_ascii();
     let _ = f.context().comments().take_before(value_start);
@@ -583,6 +585,7 @@ pub(super) fn write_between(
     } else {
         write!(f, space());
     }
+    between.contains('\n')
 }
 
 /// Starts the line of a value that follows a `//`, one level in.

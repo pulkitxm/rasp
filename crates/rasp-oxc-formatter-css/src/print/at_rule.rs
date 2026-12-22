@@ -896,6 +896,9 @@ fn write_token_run<'a>(
     let mut j = 0;
     while j < run.len() {
         let tok = &run[j];
+        if j > 0 {
+            value::flush_trailing_value_comments(tok.span.start, f);
+        }
         // A paren region: recurse
         if matches!(&tok.token, Token::LParen(_) | Token::LBracket(_) | Token::LBrace(_)) {
             let mut depth = 0i32;
