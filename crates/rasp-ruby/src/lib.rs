@@ -12,6 +12,7 @@ pub mod meaning;
 pub mod node;
 pub mod parse;
 pub mod pattern;
+mod regexp;
 pub mod rewriter;
 pub mod ruby_regex;
 pub mod runner;

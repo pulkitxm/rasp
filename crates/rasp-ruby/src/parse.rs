@@ -4,6 +4,7 @@ use lib_ruby_parser::{Loc, Node as Ast, Parser, ParserOptions};
 
 use crate::ast::{LocKey as L, NO_PARENT, NodeData, Slot, Tree};
 use crate::kind::Kind as K;
+use crate::regexp;
 use crate::source::{Source, to_u32};
 use crate::strings::{Dedenter, Mode, Piece, indent_of, pieces};
 use crate::tokens::{self, Token};
@@ -30,6 +31,7 @@ struct Convert<'s> {
     heredocs: Vec<(usize, usize)>,
     version: u16,
     inherited_then: Option<Span>,
+    error: Option<(usize, String)>,
 }
 
 #[must_use]
@@ -65,6 +67,7 @@ pub fn parse(src: &Source, version: u16) -> Parsed<'_> {
         heredocs: Vec::new(),
         version,
         inherited_then: None,
+        error: None,
     };
     let mut error = result
         .diagnostics
@@ -76,10 +79,11 @@ pub fn parse(src: &Source, version: u16) -> Parsed<'_> {
     } else {
         None
     };
+    error = error.or_else(|| convert.error.take());
     if version >= 33 && error.is_none() {
         error = convert.invalid_retry();
-        root = root.filter(|_| error.is_none());
     }
+    root = root.filter(|_| error.is_none());
     let comments = result
         .comments
         .iter()
@@ -1363,6 +1367,7 @@ impl Convert<'_> {
             }
             Ast::Regexp(n) => {
                 let mut children = self.parts(&n.parts, Some(&n.begin_l), Some(&n.end_l));
+                self.check_regexp(n, &children);
                 if let Some(options) = &n.options {
                     children.push(self.convert(options));
                 } else {
@@ -1707,6 +1712,31 @@ impl Convert<'_> {
             }
         }
         out
+    }
+
+    fn check_regexp(&mut self, n: &nodes::Regexp, parts: &[Slot]) {
+        let mut pattern = Vec::new();
+        for part in parts {
+            let Slot::Node(id) = part else { return };
+            let node = &self.nodes[*id as usize];
+            if node.kind != K::Str {
+                return;
+            }
+            let Slot::Str(value) = &self.slots[node.children.0 as usize] else {
+                return;
+            };
+            pattern.extend_from_slice(value);
+        }
+        let options = match n.options.as_deref() {
+            Some(Ast::RegOpt(options)) => options.options.as_deref().unwrap_or_default(),
+            _ => "",
+        };
+        if let Ok(pattern) = str::from_utf8(&pattern)
+            && let Err(message) = regexp::check(pattern, options, self.version)
+            && self.error.is_none()
+        {
+            self.error = Some((self.pos(n.expression_l.begin) as usize, message.to_owned()));
+        }
     }
 
     fn collapse(
