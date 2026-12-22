@@ -589,6 +589,7 @@ fn push_group<'a>(
     } else {
         Place::Other
     };
+    let opens_closure = matches!(inner.as_slice(), [Leaf("|"), second, ..] if *second != Leaf("|"));
     let inner = normalize(inner, place);
     match open {
         "(" if inner.is_empty() && out.ends_with(&[Leaf("-"), Leaf(">")]) => {
@@ -650,6 +651,7 @@ fn push_group<'a>(
                 body = inner.clone();
             }
             let last = body.len().saturating_sub(1);
+            out.extend(opens_closure.then_some(Leaf("|")));
             out.extend(
                 body.into_iter()
                     .enumerate()
@@ -722,9 +724,12 @@ fn is_operator(node: &Node<'_>) -> bool {
 }
 
 fn binds_weaker_than_try(nodes: &[Node<'_>]) -> bool {
+    let calls_macro = |pair: &[Node<'_>]| matches!(pair, [name, Leaf("!")] if is_word(name));
     nodes.windows(2).any(|pair| pair == [Leaf("."), Leaf(".")])
-        || nodes.iter().any(|node| {
-            is_operator(node) || matches!(node, Leaf("return" | "break" | "yield" | "become"))
+        || nodes.iter().enumerate().any(|(index, node)| {
+            let is_call = index > 0 && nodes.get(index - 1..=index).is_some_and(calls_macro);
+            is_operator(node) && !is_call
+                || matches!(node, Leaf("return" | "break" | "yield" | "become"))
         })
 }
 

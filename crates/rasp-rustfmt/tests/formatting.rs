@@ -178,6 +178,22 @@ fn a_harmless_rewrite_is_not_refused() {
 }
 
 #[test]
+fn a_closure_may_move_into_the_block_of_its_arm() {
+    let config = Config::from_toml(
+        "use_small_heuristics = \"Max\"\nmax_width = 60\n",
+        None,
+        Channel::Stable,
+    )
+    .unwrap();
+    let closure = "|x| c(ddddddddddddddddd, eeeeeeeeeeeeeeeee)";
+    let text = format!("fn f() {{\n    match a {{\n        Bbbbbbbbb => {closure},\n    }}\n}}\n");
+    let expected = format!(
+        "fn f() {{\n    match a {{\n        Bbbbbbbbb => {{\n            {closure}\n        }}\n    }}\n}}\n"
+    );
+    assert_eq!(format(&text, &config).unwrap(), expected);
+}
+
+#[test]
 fn a_macro_gets_the_tokens_that_were_written() {
     for (text, expected) in [
         (
@@ -204,6 +220,10 @@ fn a_try_that_would_bind_differently_is_refused() {
     assert_eq!(
         format("fn f() {\n    try!(a.b());\n}\n", &config).unwrap(),
         "fn f() {\n    a.b()?;\n}\n"
+    );
+    assert_eq!(
+        format("fn f() {\n    try!(write!(a, \"b\"));\n}\n", &config).unwrap(),
+        "fn f() {\n    write!(a, \"b\")?;\n}\n"
     );
     for text in [
         "fn f() {\n    try!(a..b);\n}\n",
