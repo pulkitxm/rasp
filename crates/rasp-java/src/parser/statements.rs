@@ -185,7 +185,28 @@ impl<'s> Parser<'s, '_> {
 
     pub fn statement_expression(&mut self) -> Parse<Id> {
         let expr = self.expression()?;
+        if self.assigns_to_type(expr) {
+            return self.fail_at(self.start_of(expr), "not a statement");
+        }
         self.as_statement(expr)
+    }
+
+    fn assigns_to_type(&self, expr: Id) -> bool {
+        let (Data::Assignment { target, .. } | Data::CompoundAssignment { target, .. }) =
+            self.ast[expr].data
+        else {
+            return false;
+        };
+        let mut current = target;
+        while let Data::Binary {
+            op: BinaryOp::Less,
+            left,
+            ..
+        } = self.ast[current].data
+        {
+            current = left;
+        }
+        current != target && self.is_name_path(current)
     }
 
     fn as_statement(&mut self, expr: Id) -> Parse<Id> {

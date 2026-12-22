@@ -8,6 +8,9 @@ impl Parser<'_, '_> {
         let package = self.package()?;
         let imports = self.imports()?;
         let mut types = Vec::new();
+        if self.at == 0 && self.tag() == Tag::Semicolon {
+            self.first_doc = Some(self.doc_before(0));
+        }
         let mut members = false;
         let mut module = None;
         while self.tag() != Tag::Eof {
@@ -18,11 +21,14 @@ impl Parser<'_, '_> {
             }
             let at = self.at;
             let modifiers = self.modifiers()?;
+            if self.tag() == Tag::Identifier && !types.is_empty() && self.only_semicolons(&types) {
+                return self.fail("extraneous semicolon");
+            }
             if self.starts_class() {
                 types.push(self.class_declaration(modifiers, Some(at))?);
                 continue;
             }
-            if self.starts_module() {
+            if types.is_empty() && self.starts_module() {
                 let annotations = self.module_annotations(modifiers)?;
                 module = Some(self.module(annotations, at)?);
                 break;
@@ -39,10 +45,7 @@ impl Parser<'_, '_> {
         }
         if members {
             types = vec![self.implicit_class(types)];
-        } else if types
-            .iter()
-            .all(|&id| matches!(self.ast[id].data, Data::EmptyStatement))
-        {
+        } else if self.only_semicolons(&types) {
             types.clear();
         }
         Ok(self.node(
@@ -145,9 +148,13 @@ impl Parser<'_, '_> {
     }
 
     fn starts_module(&self) -> bool {
-        self.tag() == Tag::Identifier
-            && self.peek(1) == Tag::Identifier
-            && matches!(self.text(), "open" | "module")
+        self.tag() == Tag::Identifier && matches!(self.text(), "open" | "module")
+    }
+
+    fn only_semicolons(&self, types: &[Id]) -> bool {
+        types
+            .iter()
+            .all(|&id| matches!(self.ast[id].data, Data::EmptyStatement))
     }
 
     fn module_annotations(&mut self, modifiers: Id) -> Parse<Vec<Id>> {
