@@ -988,13 +988,14 @@ impl Reader {
             }
             self.at = start;
             self.repairs.truncate(repairs);
-            if !read {
-                self.fill(start, start + 1, MASK);
-            } else if self
-                .look(1)
-                .is_none_or(|c| is_space(c) || matches!(c, ')' | '\n'))
+            if read
+                && self
+                    .look(1)
+                    .is_none_or(|c| is_space(c) || matches!(c, ')' | '\n'))
             {
                 self.plain_mark(start);
+            } else if !read || self.char_at(close) != Some('[') {
+                self.fill(start, start + 1, MASK);
             }
         }
         let word = self.checked_word()?;

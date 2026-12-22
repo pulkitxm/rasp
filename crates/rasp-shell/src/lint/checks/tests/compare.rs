@@ -404,7 +404,12 @@ fn order(lint: &mut Lint<'_, '_>, double: bool, op: &Op, x: Operand<'_>, y: Oper
     }
     let portable = lint.shell == Shell::Sh;
     let known = !portable || matches!(op.text.as_str(), "<" | ">");
-    if known && (counts(lint, x) || counts(lint, y)) {
+    let empty = |side: Operand<'_>| constant(side.word).is_some_and(|text| text.is_empty());
+    if known
+        && [x, y]
+            .iter()
+            .any(|side| counts(lint, *side) || empty(*side))
+    {
         lint.span(
             2071,
             Severity::Error,

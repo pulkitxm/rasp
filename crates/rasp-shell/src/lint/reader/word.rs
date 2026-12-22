@@ -368,6 +368,11 @@ impl Reader {
 
     fn odd_slice(&mut self, start: usize, slice: usize) {
         let stop = self.at;
+        for at in slice..stop {
+            if self.char_at(at) == Some('\n') {
+                self.fill(at, at + 1, ' ');
+            }
+        }
         let mut from = slice;
         let mut sums = 0;
         for at in slice..=stop {
