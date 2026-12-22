@@ -1,3 +1,4 @@
+use crate::yaml_parser::ast::{FlowMapping, FlowSequence, FlowSequenceEntry};
 use oxc_formatter_core::{
     builders::{
         align, empty_line, group, hard_line_break, if_group_breaks, soft_line_break,
@@ -6,7 +7,6 @@ use oxc_formatter_core::{
     write,
 };
 use oxc_span::Span;
-use oxc_yaml_parser::ast::{FlowMapping, FlowSequence, FlowSequenceEntry};
 
 use crate::{
     comments::{
@@ -19,6 +19,12 @@ use crate::{
 /// Ports Prettier's `printFlowMapping` / `printFlowSequence`.
 /// The caller wraps the result in a group.
 pub fn write_flow_mapping<'a>(flow: &'a FlowMapping<'a>, f: &mut YamlFormatter<'_, 'a>) {
+    let span = Span::new(flow.span.start, flow.span.end);
+    let raw = f.context().source_text().text_for(&span);
+    if flow.children.len() == 1 && raw.starts_with("{{") && raw.ends_with("}}") {
+        write_suppressed_node(span, f);
+        return;
+    }
     let is_empty_last_item = flow
         .children
         .last()
